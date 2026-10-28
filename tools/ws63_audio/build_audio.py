@@ -64,6 +64,9 @@ def audit_llcp_link(disassembly):
         'event_completion_observes_sync':'<evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_evt_cbk'),
         'sync_observer_keeps_native_update':'<native_evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_save_time_info'),
         'sync_observer_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('evt_task_gle_acb_save_time_info'),
+        'parent_snapshot_uses_native_map_converter':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_parent'),
+        'parent_validation_reads_live_snapshot':'<ws63_native_llcp_parent>' in body('ws63_native_llcp_parent_validate'),
+        'parent_snapshot_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('ws63_native_llcp_parent'),
     }
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}

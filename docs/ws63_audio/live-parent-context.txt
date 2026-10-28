@@ -1,0 +1,100 @@
+Live parent ACB context for normal IOB construction
+=================================================
+2026-10-29 Asia/Singapore. Full M0-M5 goal remains ACTIVE and incomplete.
+This is a source/host/static/build prerequisite, not positive ISO or PCM RF proof.
+
+Problem and implementation
+--------------------------
+The diagnostic IOB path copies startup fields and disconnects its ACB before
+starting paired anchors. It cannot prove a normal child lifetime or admission.
+platform/ws63_native_llcp now exposes ws63_native_llcp_parent and
+ws63_native_llcp_parent_validate to the private adapter, without native pointers.
+Bind retains the native LM identity as well as event/Host identities. Every
+liveness check requires the same LM/event/Host and ACB SED type. Destruction and
+global deinit still invalidate before native event free; generation cannot be
+reused. No application callback, allocation or radio-clock latch is added.
+
+On the owner task under IRQ exclusion the snapshot reads:
+- Actual fresh ACB time observation, never predicted ready alone.
+- LM role/address type/peer, cross-checked with bound peer and Host address.
+- Native supervision timeout, interval and two scheduler duration inputs.
+- LM protocol channel map and five discontiguous active SED map halfwords.
+The pinned native map converter must produce exactly the active SED map. A
+disagreement, empty map, inconsistent interval or invalid duration returns BUSY;
+invalid object identity/bounds returns STATE; stale time returns STALE. The
+initial supported parent subset is native 1MHz TX/RX and divisor1; other PHY or
+divisor combinations return UNSUPPORTED. None of these errors changes the output.
+Validation repeats this live read, rejects changed configuration and returns the
+latest actual radio reference, not an artificially refreshed old association.
+
+ABI evidence (local primary library, not foreign SDK structures)
+--------------------------------------------------------------
+libbgtp.a SHA256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+artifacts/ws63-audio/abi-live-parent-r1 retains exact objects, relocation-aware
+disassembly, driver and repository provenance:
+  lm_gle_acb_init_desc: LM52 role,68 address type,69..74 peer,56 interval,
+   95..104 protocol channel map.
+  lm_gle_hci_rd_chnl_map_act: copies LM95..104 into the channel-map response.
+  lm_gle_acb_sed_init: converts LM95 using lm_gle_acb_llcp_map_to_sed_map;
+   writes SED28,30,32,138,140; SED140 high bit is control, excluded from map.
+  evt_task_gle_acb_init: event70 native timeout,84 interval,53/54 PHY,
+   59 divisor and88/92 duration inputs.
+  evt_task_gle_acb_create_es_task: durations88/92 multiplied by125us in task
+   parameters; interval descriptor retains them as ticks.
+  evt_task_gle_acb_get_duration_slot: returns event88.
+The API names duration_88_ticks and duration_92_ticks preserve that evidence;
+it does not infer min/max semantics or claim an admission bound from their sum.
+Native timeout is deliberately not renamed milliseconds.
+
+Validation and reproduction
+---------------------------
+From repository root, new directory names are required:
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1
+No command above flashes/resets/accesses devices. Tools and tests are tracked;
+raw evidence/source snapshots/ELF/map/images remain in ignored artifacts.
+
+artifacts/ws63-audio/host-live-parent-r3/result.json: 12/12 CTest groups PASS,
+Clang ASan+UBSan; LeakSanitizer disabled for the existing ptrace restriction.
+New native model cases exercise distinct wire/SED maps, all five SED words,
+control-bit exclusion, EM bounds/alignment, wrong task/ISR, replaced LM, mismatched
+peer/role, unsupported PHY/divisor, pending map/interval update, zero/out-of-range
+durations, changed timeout/address type, stale radio observation and same-handle
+generation reuse. Successful revalidation returns a newer observed reference.
+These fixtures test adapter contracts, not the target's converter implementation.
+
+artifacts/ws63-audio/build-live-parent-r1: failed compilation retained. SDK
+-Werror=jump-misses-init rejected the first cleanup-goto form. Refactored the
+bounded read into a helper with direct error returns; no warning suppression.
+artifacts/ws63-audio/build-live-parent-r2: SDK compile/sign/package PASS.
+Final ELF: 18 LLCP,12 Host,22 native configuration call checks PASS, including
+the actual map-converter call, snapshot revalidation and original cleanup hooks.
+Signed image SHA256:
+ea7c1a5de5ba4bf73885f07d956afaad0e8e4a3fb48a355c01c968b55115ffef
+ELF SHA256:
+d5a943a4ac0edc61e87e0c2a3867c9dde406832c50c0ecd27f767774f5ccd1a6
+Build base commit:83f4b95564cadf59590540393aa5da946b9898ba plus recorded changes;
+the manifest's source hashes identify this binary, not the base commit alone.
+The commit containing this note is discoverable with git log -- this path;
+artifacts/ws63-audio/live-parent-milestone/release.json records that source commit
+and compares retained build sources with committed/current sources.
+
+Open integration gates
+----------------------
+No hardware run or device mutation in this milestone; both boards retain r45.
+The control test entry links this API but does not call it yet. A linked function
+is not a successful runtime snapshot. Next integrate bounded context records
+and independent checks into the existing control campaign in both radio roles.
+Snapshot/validation is a value read, not a retained parent lease or scheduler
+reservation. Changes after return remain possible. The actual constructor must
+revalidate inside its scheduling-publication boundary, check future-instant
+lead/uncertainty, reserve coexistence and handle pending updates/cancellation.
+The interval sum alone cannot prove phase compatibility or acquisition-window fit.
+Parent channel-map changes after child creation need explicit lifecycle handling.
+No keys/authentication state are inherited; encrypted ISO remains M4 work.
+Positive standard establish, native completion, live-parent termination ACK and
+cascade cleanup remain open. Existing RX queue is task-delivered raw native data;
+standard SDU adaptation, formal PCM services, credit/completion and the full
+M2-M5 acceptance are still required. r44 loss/heap-growth failures remain open.

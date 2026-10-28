@@ -306,3 +306,17 @@ Computes local RX phase and differential shift; never subtracts remote clocks or
 reports calibrated one-way latency. Writes timing checks into the existing JSON;
 no baseline or wrong profile/phase prevents overall pass. Three analyzer unittest
 groups cover timing counterexamples. See docs/ws63_audio/native-timing-milestone.txt.
+
+Live parent ACB prerequisite (read-only tests/build)
+--------------------------------------------------
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1
+Existing drivers/dependencies above; no additional one-off tool. Host tests cover
+the pinned snapshot adapter using fake native objects/MMIO; the ABI audit now
+retains LM identity/map and event scheduling consumers. SDK final-ELF checks
+include native map conversion and parent revalidation. Inputs: tracked component,
+pinned libraries and SDK; outputs: ignored artifacts/ws63-audio/NEW_* with source,
+commands/logs/results and build hashes. None flashes, resets or accesses devices.
+These commands alone cannot prove parent/IOB coexistence, actual ISO establishment,
+termination or PCM. See docs/ws63_audio/live-parent-context.txt and execution-plan.txt.

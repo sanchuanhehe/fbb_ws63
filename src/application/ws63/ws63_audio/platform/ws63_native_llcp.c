@@ -3,6 +3,14 @@
 #include "tcxo.h"
 #include <string.h>
 
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern uint8_t ws63_test_em[];
+#define EM_BASE ((uintptr_t)ws63_test_em)
+#else
+#define EM_BASE ((uintptr_t)0x49010000u)
+_Static_assert(sizeof(void *)==4, "WS63 native ABI requires 32-bit pointers");
+#endif
+
 /* Pinned libbgtp / libbth_gle only. Descriptor offsets audited with relocation
  * records, not foreign SDK structs. This file is excluded from repair probes. */
 extern const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count);
@@ -12,6 +20,10 @@ extern void native_evt_task_gle_acb_env_deinit(void);
 extern void native_evt_task_gle_acb_save_time_info(void *,const void *);
 extern void *gle_device_link_get_by_rmt_addr(const uint8_t *);
 extern void *evt_task_comm_env_get(uint16_t);
+extern void *lm_comm_get_desc_env(uint16_t);
+extern void lm_gle_acb_llcp_map_to_sed_map(const uint8_t *,uint8_t *);
+extern uint32_t g_em_size;
+extern uint16_t g_em_comm_sed_offset;
 extern uint8_t em_get_sed_type(uint16_t);
 extern uint8_t g_max_nb_active_link;
 extern int evt_task_gle_acb_llcp_allowed_rx(void *,const void *);
@@ -25,7 +37,7 @@ extern void fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
 #define TOTAL (AUDIO_IOB_WIRE_MAX+3u)
 typedef struct { uint16_t op,length; uint8_t bytes[AUDIO_IOB_WIRE_MAX]; } ingress;
 typedef struct {
-    void *env,*host; uint32_t generation,last_generation;
+    void *env,*host,*lm; uint32_t generation,last_generation;
     uint16_t acb; uint8_t role,active,closing,polling,dead,tx_pending,tx_acked;
     uint8_t peer[6],tx[TOTAL]; uint16_t tx_length;
     audio_result fault; unsigned head,used;
@@ -50,7 +62,8 @@ static int live(binding *b)
 {
     /* Host identity is checked only from its owning task. Destructor hook
      * invalidates env BEFORE native free, including global reset/deinit. */
-    if(b->dead || evt_task_comm_env_get(b->acb)!=b->env) return 0;
+    if(b->dead || evt_task_comm_env_get(b->acb)!=b->env ||
+       lm_comm_get_desc_env(b->acb)!=b->lm || em_get_sed_type(b->acb)!=7) return 0;
     const uint8_t *host=gle_device_link_get_by_rmt_addr(b->peer);
     return host==b->host && host[1]==0 && u16(host+18)==b->acb && ((uint8_t *)b->env)[46]==b->role;
 }
@@ -98,7 +111,8 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     uint16_t handle=u16(host+18);
     if(handle>=g_max_nb_active_link) { osal_irq_restore(k);return AUDIO_E_STATE; }
     const uint8_t *env=evt_task_comm_env_get(handle);
-    if(!env || em_get_sed_type(handle)!=7 || u16(env+44)!=handle || env[46]>1) {
+    void *lm=lm_comm_get_desc_env(handle);
+    if(!env || !lm || em_get_sed_type(handle)!=7 || u16(env+44)!=handle || env[46]>1) {
         osal_irq_restore(k);return AUDIO_E_STATE;
     }
     if(find(handle)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
@@ -106,7 +120,7 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     for(unsigned n=0;n<LINKS;n++) if(!links[n].active && generation>links[n].last_generation) { b=&links[n];break; }
     if(!b) { osal_irq_restore(k);return AUDIO_E_RESOURCE; }
     memset(b,0,sizeof(*b));b->active=1;b->generation=generation;b->last_generation=generation;highest_generation=generation;
-    b->env=(void *)env;b->host=(void *)host;b->acb=handle;b->role=env[46];b->callback=cb;b->user=user;
+    b->env=(void *)env;b->host=(void *)host;b->lm=lm;b->acb=handle;b->role=env[46];b->callback=cb;b->user=user;
     b->owner=osal_get_current_tid();memcpy(b->peer,peer,6);*acb=handle;*role=b->role;
     osal_irq_restore(k);return AUDIO_OK;
 }
@@ -196,25 +210,94 @@ void evt_task_gle_acb_save_time_info(void *env,const void *event_info)
     osal_irq_restore(k);
 }
 
+/* Caller holds IRQ exclusion and has checked owner/generation/liveness. */
+static audio_result reference_locked(binding *b,audio_radio_reference *out)
+{
+    if(b->reference_invalid) return AUDIO_E_STALE;
+    if(!b->reference.sequence) return AUDIO_E_BUSY;
+    const uint8_t *e=b->env;uint64_t t=uapi_tcxo_get_us();
+    if((b->role && !e[103]) || u32(e+84)!=b->reference.interval_ticks ||
+       t<b->reference.observed_us || t-b->reference.observed_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)
+        return AUDIO_E_STALE;
+    *out=b->reference;return AUDIO_OK;
+}
+
+static audio_result parent_binding(uint16_t acb,uint32_t generation,binding **out)
+{
+    binding *b=find(acb);
+    if(!b) return AUDIO_E_STATE;
+    if(b->owner!=osal_get_current_tid()) return AUDIO_E_CONTEXT;
+    if(b->generation!=generation) return AUDIO_E_STALE;
+    if(b->closing || b->fault || !live(b)) return AUDIO_E_STATE;
+    *out=b;return AUDIO_OK;
+}
+
 audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_radio_reference *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     if(!out || !generation) return AUDIO_E_ARGUMENT;
-    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result result=AUDIO_OK;
-    if(!b) result=AUDIO_E_STATE;
-    else if(b->owner!=osal_get_current_tid()) result=AUDIO_E_CONTEXT;
-    else if(b->generation!=generation) result=AUDIO_E_STALE;
-    else if(b->closing || b->fault || !live(b)) result=AUDIO_E_STATE;
-    else if(b->reference_invalid) result=AUDIO_E_STALE;
-    else if(!b->reference.sequence) result=AUDIO_E_BUSY;
-    else {
-        const uint8_t *e=b->env;uint64_t t=uapi_tcxo_get_us();
-        if((b->role && !e[103]) || u32(e+84)!=b->reference.interval_ticks ||
-           t<b->reference.observed_us || t-b->reference.observed_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)
-            result=AUDIO_E_STALE;
-        else *out=b->reference;
-    }
+    unsigned k=osal_irq_lock();binding *b=NULL;
+    audio_result result=parent_binding(acb,generation,&b);
+    if(result==AUDIO_OK) result=reference_locked(b,out);
     osal_irq_restore(k);return result;
+}
+
+static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)
+{
+    ws63_iob_parent p={0};
+    audio_result r=reference_locked(b,&p.reference);
+    if(r!=AUDIO_OK) return r;
+    const uint8_t *e=b->env,*lm=b->lm;
+    /* init_desc: LM52 role,68 address type,69..74 peer,95..104 LLCP map.
+     * init/create_es_task: event70 timeout,84 interval,88/92 durations. */
+    if(lm[52]!=b->role || memcmp(lm+69,b->peer,6) ||
+       memcmp((const uint8_t *)b->host+12,b->peer,6)) { return AUDIO_E_STATE; }
+    if(e[53] || e[54] || e[59]!=1) { return AUDIO_E_UNSUPPORTED; }
+    p.acb=b->acb;p.address_type=lm[68];memcpy(p.peer,b->peer,6);
+    p.timeout_native=u16(e+70);p.duration_88_ticks=u32(e+88);p.duration_92_ticks=u32(e+92);
+    if(!p.timeout_native || !p.duration_88_ticks || !p.duration_92_ticks || p.duration_88_ticks>p.reference.interval_ticks ||
+       p.duration_92_ticks>p.reference.interval_ticks || u16(lm+56)!=p.reference.interval_ticks) {
+        return AUDIO_E_BUSY;
+    }
+    uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+    if((offset&1u) || offset>g_em_size || g_em_size-offset<196u) { return AUDIO_E_STATE; }
+    const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+offset);
+    /* Halfword MMIO only. The high bit of SED140 is a control bit, not map. */
+    const unsigned words[5]={14,15,16,69,70};unsigned nonzero=0;
+    for(unsigned n=0;n<5;n++) {
+        uint16_t value=s[words[n]];
+        if(n==4) value&=0x7fffu;
+        p.sed_map[2*n]=(uint8_t)value;p.sed_map[2*n+1]=(uint8_t)(value>>8);nonzero|=value;
+    }
+    memcpy(p.llcp_map,lm+95,10);uint8_t expected[10]={0};
+    lm_gle_acb_llcp_map_to_sed_map(p.llcp_map,expected);
+    if(!nonzero || memcmp(expected,p.sed_map,10)) { return AUDIO_E_BUSY; }
+    *out=p;return AUDIO_OK;
+}
+
+audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,ws63_iob_parent *out)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!out || !generation) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=NULL;
+    audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK) r=snapshot_locked(b,out);
+    osal_irq_restore(k);return r;
+}
+
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *current)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!p || !current) return AUDIO_E_ARGUMENT;
+    ws63_iob_parent fresh;
+    audio_result r=ws63_native_llcp_parent(p->acb,p->reference.generation,&fresh);
+    if(r!=AUDIO_OK) return r;
+    if(p->reference.role!=fresh.reference.role || p->reference.interval_ticks!=fresh.reference.interval_ticks ||
+       p->timeout_native!=fresh.timeout_native || p->duration_88_ticks!=fresh.duration_88_ticks ||
+       p->duration_92_ticks!=fresh.duration_92_ticks || p->address_type!=fresh.address_type ||
+       memcmp(p->peer,fresh.peer,6) || memcmp(p->llcp_map,fresh.llcp_map,10) ||
+       memcmp(p->sed_map,fresh.sed_map,10)) return AUDIO_E_STALE;
+    *current=fresh.reference;return AUDIO_OK;
 }
 
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)

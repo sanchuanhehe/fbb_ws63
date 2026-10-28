@@ -2,6 +2,14 @@ WS63 PCM implementation: scope, gates and evidence
 =================================================
 Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
 
+Latest live-parent prerequisite: live-parent-context.txt records a bounded,
+owner-task snapshot and configuration revalidation, retaining native LM/event
+identity and comparing protocol-map conversion to actual SED halfwords. This
+has host/static/build evidence only; no new RF result. It does not reserve the
+scheduler or authorize construction. Next: live-parent two-board checks,
+atomic dispatch-time admission/conversion, then normal establishment/termination.
+The full M0-M5 goal was checked active; it remains incomplete.
+
 Current evidence: control-milestone.txt records real two-board SSAP method/error
 transactions. iob-negotiation-milestone.txt records standard wire/source and
 native-version gaps. native-llcp-abi.txt records the new Controller control

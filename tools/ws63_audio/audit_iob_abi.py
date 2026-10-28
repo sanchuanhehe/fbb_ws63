@@ -58,7 +58,8 @@ def main():
     (out/'controller-symbols.txt').write_text(nm)
     for name in ('lm_gle_iob.c.obj', 'lm_gle_iob_fsm.c.obj', 'evt_task_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
                  'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj',
-                 'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj'):
+                 'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj',
+                 'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj'):
         obj(name)
     setup = run('objdump', '-dr', '-j', '.text.lm_gle_img_tnode_setup_act',
                 out/'lm_gle_acb_srv_imb.c.obj').decode()
@@ -100,7 +101,10 @@ def main():
             'evt_task_gle_iob_connection_established','evt_task_gle_iob_event_start_config_sed',
             'evt_task_gle_iob_config_tx_flush_time','evt_task_gle_iob_update_dataid'),
         'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
-        'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init','evt_task_gle_acb_config_aa'),
+        'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init','evt_task_gle_acb_config_aa',
+            'evt_task_gle_acb_create_es_task','evt_task_gle_acb_get_duration_slot'),
+        'lm_gle_acb.c.obj':('lm_gle_acb_init_desc','lm_gle_acb_sed_init'),
+        'lm_gle_acb_srv_map.c.obj':('lm_gle_acb_llcp_map_to_sed_map','lm_gle_hci_rd_chnl_map_act'),
         'evt_task_gle_comm.c.obj':('evt_task_gle_get_time','evt_task_gle_frame_type_convert',
             'evt_task_gle_phy_convert','evt_task_gle_pilot_ratio_convert',
             'evt_task_gle_generate_access_addr','evt_task_gle_generate_access_addr_msb','evt_task_gle_gfdeconv'),

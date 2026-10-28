@@ -31,6 +31,28 @@ void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
  * latch the radio clock (unsafe while idle) or claim an E2E timing bound. */
 audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
     audio_radio_reference *out);
+/* Private live-parent input to the normal IOB constructor. The two maps are
+ * deliberately distinct: LM stores LLCP bits, while IOB's legacy input needs
+ * SED bits. Snapshot only supports the audited 1MHz, divisor1 parent subset.
+ * No key material, borrowed pointers, reservation or establishment permission.
+ * Native duration/timeout values retain their units; timeout is NOT ms here. */
+typedef struct {
+    audio_radio_reference reference;
+    uint16_t acb, timeout_native;
+    uint32_t duration_88_ticks, duration_92_ticks;
+    uint8_t peer[6], address_type, llcp_map[10], sed_map[10];
+} ws63_iob_parent;
+/* Atomic bounded snapshot on the binding's owner task. BUSY if live LM/SED
+ * configuration disagrees (e.g. a pending update), STALE for old radio time.
+ * Output untouched on failure. Never latch the idle radio clock. */
+audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,
+    ws63_iob_parent *out);
+/* Re-read identity/configuration and return the latest radio reference only
+ * when they still match. STALE on changed configuration, including timeout.
+ * This does not reserve the scheduler or close a later dispatch-time race;
+ * the final constructor must validate inside its own publication boundary. */
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
+    audio_radio_reference *current);
 /* Original native sync update still runs exactly once, including unbound ACBs.
  * Adds only a bounded observation; no application callback or allocation. */
 void evt_task_gle_acb_save_time_info(void *env,const void *event_info);
