@@ -1,0 +1,320 @@
+Preserved historical diagnostic notes (predate native audio repair).
+These are historical scope/claims; see current implementation-status.txt and
+native-rx-milestone.txt for new verification. Not all old claims were rerun.
+
+WS63 IOB/IMB diagnostic work
+
+This is an opt-in measurement harness, not an ISO implementation.
+Source: src/application/ws63/ws63_liteos_application/iso_probe.c
+Build: python3 tools/iso_probe/build_probe.py build-<new-version>
+The build selects local ws63-liteos-app and sets WS63_ISO_PROBE=1.
+Ordinary SDK builds without that variable do not include the probe.
+
+The builder preserves source, ELF, map, signed image, application-only FWPKG,
+configuration, build log, and hashes under artifacts/ws63-iso/<new-version>.
+It uses the installed hs-fbb Python/CMake environment. It does not flash devices.
+The FWPKG includes a RAM loader and the application at 0x230000. Before flashing,
+confirm the board partition table and preserve its original complete Flash.
+
+Commands (UART0, 115200 baud):
+  AT+ISOSTAT: EM layout, SED fields, interrupt counters.
+  AT+ISOBASE: ordinary nonconnectable/nonscannable announcement for two seconds.
+  AT+ISOSCAN: eight-second passive seek; records matching ISOPROBE + sequence.
+  AT+ISOTRACE: first 64 captured baseband IRQ records.
+  AT+ISORES: allocate/free software SED resource types 9 and 10 only.
+  AT+ISOROM: bounded 8 KiB controller-ROM dump.
+  AT+ISOLISTEN (r3): bounded connectable announcement with scan-response data.
+  AT+ISOCONNECT (r3): connect to the last matched probe, hold 3 s, disconnect.
+
+dual_baseline.py <new-name> runs two rounds in each direction and retains UART
+bytes plus host command times. With r3, --connect also exercises normal ACB links.
+reset_pin.py <J-Link serial> <new-directory> pulses nRESET and captures startup.
+Never invoke it while another process is programming that board.
+
+The local ISR table is verified as 100 bytes (25 RV32 pointers). The wrappers
+preserve the original handlers and do no printing or allocation inside ISR.
+Receive callbacks copy bounded data; the worker prints records after stopping.
+Scanning records the first 16 reports; the match counter accepts only complete
+reports matching the probe's 14-byte AD record.
+Use matching advertiser address and sequence, not just report count, to establish
+peer reception. This baseline is ordinary SLE and is not IOB/IMB evidence.
+
+Initial hardware: J-Link 23121301 and 23121305 on USB hub 7-1.
+USB UART ports 7-1.1 and 7-1.2 must be mapped by captured reset output, not guessed.
+SWDIO GPIO13, SWCLK GPIO14, GPIO04 high before power-on.
+
+Version evidence is in artifacts/ws63-iso/initial/version-check.json and
+artifacts/ws63-iso/static-local/comparison.json. Although archive SHA256 differs
+from the handed-off mesh SDK, seven investigated IOB/IMB/scheduler/IRQ object
+disassemblies match after removing filenames and whitespace. The ROM slice
+0x138000..0x139fff matches the handoff as well. Other ABI equivalence is unproven.
+
+Use hardware breakpoints and snapshots for ABI investigation. CPU halts disrupt
+radio timing: do timing/peer validation while both CPUs run normally. Do not
+count resource allocation, descriptor modes, or lone IRQs as ISO interoperability.
+
+Additional runtime commands:
+  AT+ISONODE1 / AT+ISONODE2 (r4): use distinct diagnostic addresses ending01/02.
+  AT+ISOIOB (r5+): bounded native IOB candidate with no payload, followed by
+    asynchronous native stop and environment/SED ownership checks. This uses
+    an adapted ACB prefix with unresolved semantic fields, not a validated IOB
+    negotiation. r5 used the wrong clock register; r6 uses the native ROM clock.
+iob_candidate.py <new-name> --firmware r6 requires a matching ready firmware,
+learns the ordinary peer, runs the candidate, and resets on fault/unreleased
+ownership. Exit0 means resources were released, NOT that ISO packets arrived.
+
+serial_flash.py <serial> <build-dir> <new-output-dir> flashes the application-only
+FWPKG using the user-authorized J-Link nRESET connection and UART. It resolves
+by-path names to actual tty paths because hisiflash matches enumeration names.
+
+Evidence caveat: ordinary ACB also uses SED modes4/5. Software kind9/event0x83,
+scheduler callbacks, hardware completion, peer payload and stop/reclamation are
+separate evidence levels; mode4/5 alone cannot identify IOB.
+
+r7 adds a per-environment native IOB ISR callback wrapper and samples the first
+eight RX descriptor status words. Both boards produced callbacks5/9/10 and
+status0x8081(sync-error branch), then released resources cleanly. This is not
+successful peer reception. dual-r7-after-iob passed the ordinary regression.
+r8 adds an opt-in linker wrapper to capture84bytes of ACB creation parameters
+and logs live ACB synchronization fields. build-r8 includes CMakeLists.txt and
+wrapper/callsite disassembly. First60bytes matched between actual connected
+peers; T-role clocks require coarse/fine conversion. First r8 two-direction
+run included one failed connection and must not be called a full baseline pass.
+analyze_baseline.py <name> checks retained logs, matched peer sequences,
+connection closure, resource reuse and idle IRQ; writes observations.json.
+
+R8 follow-up: after nRESET both boards, dual-r8-acb-sync-retry passed the full
+ordinary baseline. analyze_acb_sync.py <name> extracts84byte captures and matches
+opposite-role peers by identical first60bytes; two paired connections matched.
+The first r8 failed attempt remains preserved; no ISO peer claim follows from
+this capture. Current status and validation matrix are under artifacts/ws63-iso.
+
+R9-R12 paired candidates:
+  AT+ISOPREP prints fresh actual ACB clock capture; AT+ISOPAIR=<G-anchor>
+  requires a matching capture and bounded future anchor. iob_pair.py sets node
+  addresses, establishes an ordinary ACB, checks shared first60bytes and roles,
+  derives one future anchor and starts both native IOB roles. r10 queues one
+  16byte role/anchor marker per side; exit0 means lifecycle only, inspect
+  bidirectional_raw_payload_match separately. r11 fixes native RX count/mask
+  sampling and records TXPD/SED/sync state. r12 advances only T first anchor by
+  half the initial1000us RX window as an explicitly experimental comparison.
+  Hardware access limited to23121301/23121305; reset on unreleased ownership.
+See static-local/sync-receive-notes.txt for evidence and unresolved boundaries.
+
+R13-R15 bounded stream and acquisition comparisons:
+  iob_pair.py NAME --firmware r15 --stream
+  iob_pair.py NAME --firmware r15 --stream --wide
+  iob_pair.py NAME --firmware r15 --stream --center
+  Native timing is ISOSTREAM; ISOWIDE skips T first-RX transition and holds
+  the1000us window/initial ACB anchor; ISOCENTER retains native80us window
+  but reissues the same future instant40us earlier after first accepted RX.
+  These are diagnostic candidates,not standard negotiation or drift tracking.
+ 16 packets are queued,sequence1..16 in payload byte7,about500ms apart.
+ R15 stores up to32 nonempty accepted RX packets,full72byte descriptor and
+ receive clock; separately counts empty frames and payload frames. This
+ corrects R14 sample exhaustion by zero-length frames. Comparison always
+ requires exact raw_length16,remote role,current anchor and sequence.
+ Exit0 remains lifecycle only; all_sequences_bidirectional is the stronger
+ stream predicate. Full raw UART,timeline,host script and parsed result saved.
+  analyze_iob_stream.py NAME [NAME...] independently checks retained raw UART,
+  exact packet lengths/role/anchor/sequence,receive timestamps and EM restoration.
+  R15 wide mode passes16/16 bothways including reversedroles;center mode is a
+  FAILED comparison (onlysequence1),not a usable narrow-window fix.
+
+R16-R20 native IMB investigation:
+  AT+ISOIMBG / AT+ISOIMBT: bounded standalone G/T lifecycle, 1 s interval.
+  AT+ISOIMBPAIR=<G-anchor>: paired fixture using an actual ordinary ACB clock.
+  python3 tools/iso_probe/imb_candidate.py NAME --serial 23121301 --firmware r20 --role G --rounds 2
+  python3 tools/iso_probe/imb_pair.py NAME --firmware r20 [--master 23121305]
+  python3 tools/iso_probe/analyze_imb_pair.py NAME [NAME...]
+Both runners only access the two authorized WS63 ports. A fault or failed
+cleanup triggers nRESET recovery. Runner exit 0 means lifecycle success;
+peer payload is a separate result. The independent analyzer requires both.
+
+IMB uses independent 300-byte event records and SED modes 25/26. Its native
+T initializer centers the 240 us acquisition window 120 us early, then native
+save_time_info and refresh_next_peripheral_time update the receive reference.
+The paired fixture uses matching PIDs, an ACB coarse/fine clock conversion,
+one 16-byte role/anchor marker per side, and a bounded 4.4 s run.
+
+Two diagnostic state/cleanup repairs are explicit: event-notification byte 84
+matches the manually activated LM member, preventing a duplicate first-RX
+active-count increment; the saved 48-byte scheduler interval is removed only
+after native stop acknowledgement and list_contain proof that it remains.
+Neither change implements standard negotiation or a host ISO API.
+
+IMB init enables MIC. Raw RX length is 22: native helper returns 18 after MIC,
+then the 2-byte IMB header leaves the 16-byte marker. The independent analyzer
+checks descriptor status, both lengths, header length, remote role, current
+anchor, exact bytes, resource restoration, LM 1->0, and idle IRQ stability.
+The r19 run is preserved as a failure: its old matcher required raw length 18,
+and it did not suppress duplicate LM activation. Read the reviewed observation
+alongside the original result; do not relabel its failed lifecycle as a pass.
+
+The 1 s interval avoids the observed 10 ms failure. Native slot calculator
+values and ~40.9 ms measured event duration still need unit reconciliation;
+this interval is a diagnostic bound, not a production timing fix.
+See artifacts/ws63-iso/static-local/imb-lifecycle-notes.txt and the validation
+matrix for source evidence, preserved failures, and the current test results.
+
+r21 formal IOB receive delivery (local ABI adapter)
+-------------------------------------------------
+Source ws63_iob_rx.c/.h is opt-in alongside iso_probe.c. Native RX descriptors
+remain controller-owned; a bounded copy queue owns callback buffers until return.
+Callbacks run in iob_rx_host, never controller IRQ. ISOAPPWIDE disables diagnostic
+payload snapshots and sends64 sequence/CRC32/session-tagged16byte packets.
+
+  python3 tools/iso_probe/build_probe.py build-NEW
+  python3 tools/iso_probe/iob_pair.py RUN --firmware r21 --appwide
+  python3 tools/iso_probe/analyze_iob_app.py RUN
+  python3 tools/iso_probe/iob_pair.py REVERSE --firmware r21 --appwide --master 23121305
+  python3 tools/iso_probe/analyze_iob_app.py REVERSE
+  python3 tools/iso_probe/dual_baseline.py REGRESSION --node-addresses --connect
+  python3 tools/iso_probe/analyze_baseline.py REGRESSION
+
+The legacy paired runner's raw-snapshot match fields intentionally remain empty
+in app mode; use application-observations.json. First r21 run64/64 each; reverse
+63/64 and60/64, no queue overflow/invalid/duplicate/reorder. Reverse fails strict
+full coverage. Stops drained all queues; ordinary SLE regression passed without
+reset. These bounded wide-window results do not prove drift/recovery.
+
+r22 --apptrack selects ISOAPPTRACK and the continuous timing candidate. It uses
+valid RX timestamps including empty PDUs, native counter and future-instant ABI;
+400us tracking/1000us acquisition/recovery windows. Hardware validation pending.
+Do not infer that update API return0 proves correct timing or that application
+stream success alone proves induced loss recovery.
+
+r24 coarse-clock coherence correction and measured results
+---------------------------------------------------------
+Native ACB/IMB also update SED clock offset when the scheduled coarse anchor
+changes. Doing the same for IOB before native start fixes the r22/r23 failures.
+r24 --appnarrow (ISOAPPNARROW) uses500us, --apptrack uses1000us with tracking,
+and --appwide remains the original fixed1000us comparison.
+Both r24 narrow role mappings:64/64 valid app packets ineachdirection,0loss,
+0duplicate/reorder/invalid,32updates perT,offset correction exercised,drift-9/+8ppm.
+dual-r24-after-tracking ordinary SLE regression passed without reset.
+r24 wide tracking control had63/64each (sequence34lost),no synchronization loss.
+
+r25 adds240packets (still16byte IOBA wireformat) and two explicit fault tests:
+ --apprecover / ISOAPPRECOVER: T requests a real1500us window phase error at
+ sequence80. No fake packets or observations are injected. Lost-state detection
+ clears the error and must reacquire from last trusted timestamp with1000us,
+ then return to500us. Missing packets during the induced gap remain reported.
+ --appoverflow / ISOAPPOVERFLOW: slow the application worker400ms for early
+ sequence<=20. Native ISR must continue to free descriptors even when the
+ bounded16slot application queue is full. Require accepted=queued+overflow,
+ delivered=queued, used=attached=0 after stop, native pools restored.
+These tests require actual measured results before they can be marked passed.
+The paired runner now invokes the independent app analyzer; snapshot fields
+remain legacy diagnostic fields and never contribute to formal acceptance.
+
+Business payload extension (2026-10-28)
+See artifacts/ws63-iso/business-protocol.txt and goal-scope.json. Runtimecapacity
+is1532,not ELFdefault260; r27 role-swapped fullcallbackbytes validate all23tested
+lengths to1532total/1516businessbytes withsporadicRF loss. Ordinarypost-r27SLEpassed.
+Use iob_pair.py NAME --firmware rNN --business MODE, where MODE is length,wide,
+sensor,burst,sustain,recover,overflow,fragment,rtt,burstpaced. Modes require the
+corresponding builtfirmware; inspect savedsource/manifest. The runner checks
+actual firmwaremarker beforeRFwork. Each run saves rawUART, commands, formal
+callback fullbytes, firmwareidentity, analyzer source and independentresults.
+Businessanalyzer reports measuredrate, content/CRC, businessgoodput, missing/
+duplicate/reorderedframes, same-clock latency/jitter, guards,queues andnativepools.
+Do not interpret scenario_pass as strictzero-loss: recovery/overflow/fragment
+have explicitscenario predicates andfull_sequence_coverage_pass remainsseparate.
+
+R28 campaign stopped onbusinessrecoveryfailure: aftertwo1000frame sustained
+runs, Tfailedtoreacquire, schedulerstalled, TXbuffers exhausted, stopfailed.
+Bothresetbyharness. Failurepreserved; overflow/restart/ordinarycampaignstages
+notexecuted. r32 addsanchoroutlier rejection andpost-injection trace; mustbe
+validatedbeforeclaimingfix. --retain-failure-state disablesautomaticresetafter
+failure fordebugging; explicitlyrecoverbefore subsequenttests. Neverleave
+retainedfailedstateunreported. OtherJ-LinkprobesareWS53 andoutofscope.
+
+business_campaign.py performs sequentialrole-swapped tests, stopsifcontent/
+ownershipfailsorresetoccurs. Strictsequencefailure frommeasuredRF lossdoesnot
+silentlybecomepass; continueonlytocharacterizeindependentrequiredscenarios.
+The saved campaignfixture itself is evidence,not aproductionbenchmark.
+
+Current r36 evidence and reproduction
+------------------------------------
+Read artifacts/ws63-iso/business-validation-r36.txt first. All bounded business
+scenarios have been executed, including role swaps and final ordinary regression.
+Measured gaps and historical failures are retained; currentgoal remainsactive.
+The source currently matches savedbuild-r36; bothboards are idle onthatfirmware.
+
+Read-only offline verification:
+  python3 tools/iso_probe/audit_business_evidence.py
+  python3 tools/iso_probe/summarize_business.py
+  python3 tools/iso_probe/analyze_iob_business.py business-r36-resume1-sustain --check-only
+The last command intentionally returns1 forstrictsequencegaps; this is not an
+analyzer crash. Recover/overflow/fragment/RTT expose separate scenario predicates.
+Each trial keeps its rawUART, exactcommands, firmwaremarker, savedanalyzer and
+full independentbytechecks. See business-protocol.txt for currentformat details.
+
+Reproduction on the authorized boards (use NEW output names; inspect tool --help):
+  python3 tools/iso_probe/build_probe.py build-NEW
+  python3 tools/iso_probe/serial_flash.py 23121301 artifacts/ws63-iso/build-r36 FLASH301-NEW --baud 921600
+  python3 tools/iso_probe/serial_flash.py 23121305 artifacts/ws63-iso/build-r36 FLASH305-NEW --baud 921600
+  python3 tools/iso_probe/business_campaign.py CAMPAIGN-NEW --firmware r36 --stage followup
+  python3 tools/iso_probe/business_campaign.py BOUNDARY-NEW --firmware r36 --stage boundary
+Followupincludesfragment/RTT/pacedburst/sustain/recovery/restart inbothroles and
+ordinaryregression; useindividual --business sensor/burst torepeatunpacedcontrols.
+HostUART fullbyte logging limitsrate. These arebounded correctness/stress fixtures,
+notmaximalairthroughput orproductionstandard-IOB interoperability demonstrations.
+
+Current r38 IMB RX ownership repair
+----------------------------------
+See artifacts/ws63-iso/imb-rx-release-r38.txt. r36 IMB->ordinarySLE failure was
+reproduced: both RX ring heads pointed at an unreleased22byteIMB descriptor.
+The local transport lacks0xa4 packing/release. The opt-in IMB adapter copies
+into4slots, frees nativeRX/EM andFSM ownership once, and calls theapp inimb_rx_host.
+R38 adds malformedbufferindex protection. Bothrole formalIMB tests pass; one
+intermediateACB setupfailure remains separate. No-reset IOBretry andfinalordinary
+pass; cross-r38/results.json remainsfailed atits originalstop, notrewritten.
+
+  python3 tools/iso_probe/cross_protocol_campaign.py NEW --firmware r38
+  python3 tools/iso_probe/imb_pair.py NEW --firmware r38 --require-app
+  python3 tools/iso_probe/analyze_imb_pair.py cross-r38-imb cross-r38-imb-reverse --require-app
+  python3 tools/iso_probe/test_imb_rx.py --name HOST-NEW
+  python3 tools/iso_probe/test_baseline_closures.py --name CLOSURE-NEW
+
+IMB validation isone16bytepacket perdirection,1seventinterval,~4.4srun;notfull
+sustained/businessIMB orstandardnegotiation. RX ring snapshots arehaltedidle
+reads; supplythecorrect --build ELF. Ordinaryanalyzer nowmatches eachcurrent
+newconnectiontoitsownnormalclose; failedinitiationcanaddDOWNwithoutUP.
+The r36 audittool replays historicalevidence andverifiessavedbuildhashes;
+--check-current additionallyrequiresworktreetoexactlymatchr36 andwillfail onr38.
+The originalaudit ispreserved; subsequentreplayswritebusiness-r36-offline-replay-latest.json.
+
+r39 controlled stale-timestamp experiment (diagnostic only)
+  python3 tools/iso_probe/iob_pair.py NAME --firmware r39 --business stale --retain-failure-state
+  Add --master 23121305 for reversed roles. The runner saves full UART logs and
+  invokes analyze_iob_business.py. A failed preparation is not an IOB result.
+  T arms a one-observation -160ms synchronizer timestamp at local TX sequence80;
+  payload bytes, EM timestamp and application callback timestamp remain genuine.
+  At sequence120, an actual1500us RX-window phase fault exercises recovery.
+  APP_STALE records rejection and unchanged reference before/after. Acceptance
+  also requires formal sensor callbacks between faults and after recovery,
+  exact content/CRC, no malformed copies, drained queue and restored native pools.
+  Full sequence coverage remains a separate field; induced/other losses persist.
+  Passing this controlled experiment does not establish the cause of the r28
+  scheduler stall or eliminate transient ordinary ACB preparation failures.
+  Host checks: test_sync_reference.py --name NEW; test_stale_analyzer.py --name NEW.
+
+r40 natural16bit event-counter wrap test (diagnostic only)
+  python3 tools/iso_probe/iob_pair.py NAME --firmware r40 --business wrap --retain-failure-state
+  Repeat with --master 23121305 for reversed roles. Each event lasts740s;
+  1000 formal80byte sensor frames use700ms task delays. The host allows850s.
+  Native10ms event counters wrap naturally near655.36s, without modifying RAM
+  or accelerating clocks. BIZ_RX includes the copied native RX event counter.
+  At TXsequence960, T injects a real1500us window phase fault only if its native
+  scheduled counter has already wrapped. APP_WRAP_FAULT records that precondition.
+  The analyzer requires a consistent counter/timestamp transition in full-byte
+  formal callbacks from both boards, >=800 valid callbacks before wrap and>=40
+  after, observed payload span>655.36s, no callback gap>=3s, and>=20 callbacks
+  with sequence>970. These are this experiment's explicit continuity thresholds,
+  not a zero-loss or maximum-throughput guarantee. NativeT scheduling must report
+  one wrap, then one loss/reacquisition, state2/window500us, no timing errors,
+  no queue overflow, valid payloads and complete stop/reclamation.
+  APP_HEAP stages101..110 are in-run snapshots every100TXframes; stages0..3 retain
+  their original before/after/settled meanings. Packet counts fit existing1201slots.

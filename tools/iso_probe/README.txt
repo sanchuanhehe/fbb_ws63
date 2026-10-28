@@ -1,0 +1,47 @@
+WS63 historical ISO diagnostic/regression tools
+=================================================
+
+Preserved r40 source: src/application/ws63/ws63_liteos_application/iso_probe.c
+and ws63_iob_rx / ws63_imb_rx adapters. They remain diagnostic fixtures, separate
+from ws63_audio. Historical ABI/version/experiment notes moved without loss to
+ docs/ws63_audio/iso-probe-history.txt. Do not infer normal ISO or PCM acceptance.
+
+Run from repository root. Python3 and pyserial are needed for UART tools;
+builds use the installed SDK RISC-V toolchain and ~/.hs-fbb/venv. Reset/flash
+need installed hs-openocd/J-Link access; serial_flash also needs hisiflash.
+Inputs: source, firmware package or captured logs as appropriate. All outputs
+are new directories under ignored artifacts/ws63-iso unless an explicit output
+path is supplied. Existing runs/backups must not be overwritten.
+
+Core regression entries (preserved and versioned):
+  python3 tools/iso_probe/build_probe.py NEW_BUILD
+    Builds r40 ELF/map/signed image/FWPKG/source+hash manifest. No device access.
+  python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_OUTPUT_DIR
+    Writes application at0x230000 and resets via J-Link nRESET. Saves flash log.
+  python3 tools/iso_probe/reset_pin.py SERIAL NEW_OUTPUT_DIR
+    Pulses J-Link nRESET and captures startup. Never use while flashing.
+  python3 tools/iso_probe/dual_baseline.py NEW_RUN --connect --node-addresses
+    Runs both-direction ordinary SLE announce/scan/connect/close/resource tests.
+  python3 tools/iso_probe/analyze_baseline.py RUN
+    Offline audit of peer matches, closures, resource return and idle IRQ.
+  python3 tools/iso_probe/iob_pair.py NEW_RUN --firmware r40 --appnarrow
+    Experimental paired-anchor bidirectional IOB; --master 23121305 exchanges G/T. May reset boards on failure. Saves raw UART,
+    timeline, parsed data; invokes application analyzer. See --help for modes.
+  python3 tools/iso_probe/analyze_iob_app.py RUN
+    Offline 16B application callback sequence/CRC audit, excludes snapshots.
+  python3 tools/iso_probe/analyze_iob_business.py RUN
+    Offline business-mode length/payload/reassembly/rate audit. Not PCM protocol.
+  python3 tools/iso_probe/test_iob_rx.py --name NEW_HOST_RUN
+  python3 tools/iso_probe/test_imb_rx.py --name NEW_HOST_RUN
+    Compile actual adapters against fake OS/native/EM; no hardware access.
+
+UART mapping: artifacts/ws63-iso/initial/devices.json (machine-specific captured
+mapping, not a guessed USB enumeration). Authorized boards23121301/23121305 only.
+IOB pair first learns ACB timing, disconnects it, then creates experimental IOB.
+Neither paired anchors nor queue submission proves normal ISO negotiation.
+The new native repair diagnostic is built with tools/ws63_audio/build_audio.py
+--repair-probe. Its limits, build selectors and analyzer are documented there.
+
+Other pre-existing scripts remain in this directory for historical campaigns.
+They were not deleted, renamed or silently included in this native RX milestone.
+Use the historical notes to resolve their dependencies before later cleanup.

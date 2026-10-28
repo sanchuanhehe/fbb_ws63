@@ -10,6 +10,14 @@ set(SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/clock_init.c
 )
 
+if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")
+    list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/iso_probe.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/ws63_iob_rx.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/ws63_imb_rx.c)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/iso_probe.c
+        PROPERTIES COMPILE_DEFINITIONS WS63_ISO_PROBE)
+endif()
+
 set(PUBLIC_HEADER
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
@@ -39,3 +47,8 @@ set(MAIN_COMPONENT
 )
 
 build_component()
+
+if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=evt_task_gle_acb_create)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=hci_gle_rx_icb_data)
+endif()
