@@ -269,3 +269,19 @@ unverified standard-to-native mappings. Existing serial_flash.py flashes0x230000
 and resets the selected authorized board; existing iob_pair.py --firmware r44config
 --appnarrow runs radio/AT tests and may reset on failure. Capture both role mappings
 and analyze_native_rx.py; a successful native constructor is not RX evidence.
+
+Native configuration evidence (offline)
+  python3 tools/ws63_audio/analyze_native_config.py RUN
+  python3 tools/ws63_audio/test_native_config_analyzer.py
+Reads artifacts/ws63-iso/RUN raw UART and pair metadata, recomputes existing
+application/RX checks, derives the expected r44 syncword independently, and writes
+native-config-observations.json plus analyzer snapshot. No hardware access.
+Constructor/cleanup, callback ownership and complete sequence verdicts are separate;
+any missing frame keeps overall pass=false. Release/flash manifests establish the
+binary hash; the log marker alone does not. Python3 standard library only.
+
+Post-IOB ordinary SLE short regression on resource-enabled r44:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/resource_campaign.py NEW --firmware r44config --rounds 2 --settle 3
+The default remains r43resource. --firmware accepts only these two known resource
+variants. Same dependencies/outputs and radio side effects as the resource campaign
+above; no flash/reset. Two alternating ACB rounds are not full SLE regression.

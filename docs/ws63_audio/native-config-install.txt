@@ -95,6 +95,7 @@ ELF SHA256:47e05288ba042e4d111565b3a177c7759d3bd6ee2bd6a2cde78635f220590b6c
 signed SHA256:f206afbd2de43c7896c22d442057c3660cfd6e1f3965ae185ce265d5f03729c3
 Manifests contain all source snapshots, build commands and per-file hashes.
 At this source milestone no board was flashed with this installer yet.
+Subsequent real two-role diagnostic results and failures: native-config-hardware.txt.
 
 Open work / next gate
 --------------------

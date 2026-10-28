@@ -22,6 +22,13 @@ explicit count/syncword persistence, readback failure gate and lifecycle hooks.
 11 host groups and diagnostic/formal SDK static checks pass. Standard-to-native
 airtime/gap conversion and actual positive normal establishment remain open;
 linked private native configuration is not a usable audio backend.
+Follow-up native-config-hardware.txt: actual r44 installer and cleanup work on
+both boards/roles, reusing handle0 without reset. Forward16B callbacks240/240 both;
+reverse301 misses sequence24 (239/240), so that full-sequence test FAILS. Post-stop
+ordinary SLE discovery/connect/disconnect runs, but heap stability FAILS on301
+(+60B/one node). Announcement deletion reclaims3TXPD and all SED/event objects;
+exact heap attribution/cold baseline remains open. These are scoped diagnostics,
+not PCM, normal ISO or full SLE acceptance.
 Later sections retain earlier milestone
 history; they must not override these current scoped results.
 

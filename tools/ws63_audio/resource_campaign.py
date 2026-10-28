@@ -9,7 +9,7 @@ import shutil
 import time
 from hardware_session import Session, ROOT
 from provenance import repository_state
-from make_repair_probe import RESOURCE_FIRMWARE
+from make_repair_probe import RESOURCE_FIRMWARE, CONFIG_FIRMWARE
 
 FIELDS = {'clock_us', 'connected', 'buffers', 'txpd', 'seds', 'events', 'heap_status',
           'heap_used', 'heap_free', 'heap_nodes', 'rx_used', 'rx_queued', 'rx_delivered', 'rx_released'}
@@ -26,6 +26,8 @@ def parse_snapshot(raw):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('name'); p.add_argument('--rounds', type=int, default=10)
+    p.add_argument('--firmware', choices=(RESOURCE_FIRMWARE,CONFIG_FIRMWARE),default=RESOURCE_FIRMWARE,
+                   help='expected resource-enabled diagnostic variant; does not flash')
     p.add_argument('--settle', type=float, default=3.0, help='seconds after each ACB closure')
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--release-announcement-only', action='store_true',
@@ -38,7 +40,7 @@ def main():
     for name in ('resource_campaign.py', 'hardware_session.py', 'provenance.py', 'make_repair_probe.py'):
         shutil.copy2(Path(__file__).with_name(name), out / name)
     result = {'scope': 'ordinary SLE discovery and ACB only; no IOB/PCM acceptance',
-              'repository': repository_state(), 'requested_rounds': a.rounds, 'settle_s': a.settle,
+              'repository': repository_state(), 'expected_firmware': a.firmware, 'requested_rounds': a.rounds, 'settle_s': a.settle,
               'mode': 'observe' if a.observe_only else ('release-announcement' if a.release_announcement_only else 'acb'),
               'snapshots': [], 'connections': [], 'completed': False}
     try:
@@ -49,8 +51,8 @@ def main():
                 sample = {'stage': stage, 'seconds': time.monotonic() - session.started, 'boards': {}}
                 for sn in serials:
                     raw = session.command(sn, 'ISOSTAT', 1)
-                    if f'fedora-{RESOURCE_FIRMWARE}-'.encode() not in raw or b'ready=1 enable_status=0x0' not in raw:
-                        raise RuntimeError(f'{sn}: require ready {RESOURCE_FIRMWARE} firmware')
+                    if f'fedora-{a.firmware}-'.encode() not in raw or b'ready=1 enable_status=0x0' not in raw:
+                        raise RuntimeError(f'{sn}: require ready {a.firmware} firmware')
                     sample['boards'][sn] = parse_snapshot(raw)
                 result['snapshots'].append(sample)
                 print(stage, {sn: {k: b[k] for k in ('txpd', 'buffers', 'seds', 'events', 'heap_used')}

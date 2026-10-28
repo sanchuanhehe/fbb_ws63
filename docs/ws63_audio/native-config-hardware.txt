@@ -1,0 +1,120 @@
+Native configuration installer: two-board diagnostic evidence
+=============================================================
+2026-10-29; source/firmware commit18d0167533cf3a3f6c1cb97b0026d2dac78b47bb.
+Goal ACTIVE. This verifies explicit native-field installation, not standard ISO
+admission, successful normal negotiation, PCM transport or M1 acceptance.
+
+Binary / equipment / sequence
+-----------------------------
+Both authorized J-Link23121301/23121305 received the same r44config image:
+artifacts/ws63-audio/build-native-config-r2/
+signed SHA256:f206afbd2de43c7896c22d442057c3660cfd6e1f3965ae185ce265d5f03729c3
+ELF SHA256:47e05288ba042e4d111565b3a177c7759d3bd6ee2bd6a2cde78635f220590b6c
+Flash receipts:artifacts/ws63-audio/flash-native-config301-r1/metadata.json and
+flash-native-config305-r1/metadata.json. Application0x230000 only plus RAM loader;
+original ROM/Flash backups unchanged. Both flashing commands completed normally.
+Hardware: same connected desktop/HUB/boards; ambient RF not instrumented or
+certified low-interference. No precise distance/interference condition recorded.
+
+Forward run:23121301=G,23121305=T.
+Reverse run:23121305=G,23121301=T, same powered session, no intervening reset/flash.
+Both runs used diagnostic ACB-derived paired anchors after parent disconnect.
+They do not test parent-ACB coexistence or standard establishment/termination.
+GFSK1MHz/shared PID0x123456/CRC24seed0x555555; native ticks group80/event40/
+first_offset20/reservation75/count1. This is the initial narrow installer subset.
+The existing r40-derived500us tracking/window logic remains diagnostic.
+
+Evidence / independent checks
+-----------------------------
+artifacts/ws63-iso/native-config-forward-r1/
+artifacts/ws63-iso/native-config-reverse-r1/
+Each contains raw UART, exact command timeline, constructor log, application
+observations, native-rx-observations.json, native-config-observations.json and
+independent-audit.log. Full payload snapshots were disabled; only APP_RX task
+callbacks count as delivery. Raw-mode matched_sequences fields are unused here.
+Native syncword0x199cf4c6 is independently derived by syncword_reference.py.
+All four constructor records:status0/native0/installed1/scheduler1/retained0,
+handle0. Reuse of the same handle after actual destruction worked across roles.
+The pre-scheduler guard checks SED/env readback before the native call. Runtime
+logs are corroborated by real task RX and complete cleanup, not construction alone.
+
+Observed16B diagnostic data (not PCM / not extra business content)
+----------------------------------------------------------------
+Run/direction               Valid/expected  Missing   Duplicate/reorder/invalid
+forward305->301             240/240         none      0/0/0
+forward301->305             240/240         none      0/0/0
+reverse305->301             239/240         seq24     0/0/0
+reverse301->305             240/240         none      0/0/0
+
+Every delivered callback irq=0. Native queue high-water1, overflow0, invalid0,
+quarantined0; used0 after detach. Cumulative queue=delivered=released after reverse:
+301:479;305:480. Application and native counters are separate observations.
+Low-level diagnostic sync/status-error counters were nonzero (1–2 per board/run);
+these were not delivered as successful payloads. Do not report zero radio errors.
+
+Configured delay50ms; observed submit spacing is about60ms with controller/task
+scheduling. TX sequence2..240 local spans (first packet has a distinct log):
+forward301:14.280500s/16.666083Hz; forward305:14.686500s/16.205359Hz;
+reverse301:14.676375s/16.216538Hz; reverse305:14.280375s/16.666229Hz.
+Per run240 frames/direction, total exchange/stop around20s. This is NOT100SDU/s,
+320/640B testing or long-duration qualification. No one-way latency is measured;
+unsynchronized remote timestamps are never subtracted. No100ms claim.
+
+Forward full-sequence diagnostic passes. Reverse full-sequence diagnostic FAILS:
+301 misses24 (239/240=99.5833%), despite constructor/ownership/cleanup passing.
+The failed run was preserved, not replaced with a rerun. TX queued=1 is not an
+actual TX completion: sequence24 loss is not yet localized to transmit, air or
+native RX. Empty/native observations cannot establish formal SDU reliability.
+T tracking remained locked in both runs; final drift estimates -9/+8ppm, no
+reported recovery/loss transition. This does not exercise induced recovery.
+
+Both runs release native event/SED, detach RX, and restore their per-run pools:
+forward301 buffers6->6/TXPD10->10;305 buffers6->6/TXPD9->9;
+reverse both buffers6->6/TXPD7->7. Cross-run discovery/advertising resources also remain allocated; these
+per-run restorations do not attribute every cross-run delta or prove no heap leak.
+Independent SLE/resource short regression after these runs is recorded below.
+
+Reproduce (new output names; hardware commands modify/run the authorized boards)
+-------------------------------------------------------------------------------
+Build commands and dependencies: native-config-install.txt and tools/ws63_audio/README.txt.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py 23121301 artifacts/ws63-audio/build-native-config-r2 artifacts/ws63-audio/NEW_FLASH301 --baud 921600
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py 23121305 artifacts/ws63-audio/build-native-config-r2 artifacts/ws63-audio/NEW_FLASH305 --baud 921600
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/iob_pair.py NEW_FORWARD --firmware r44config --appnarrow
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/iob_pair.py NEW_REVERSE --firmware r44config --appnarrow --master 23121305
+  python3 tools/ws63_audio/analyze_native_config.py NEW_FORWARD
+  python3 tools/ws63_audio/analyze_native_config.py NEW_REVERSE
+Analyzer performs no hardware access. Nonzero exit on missing sequence is expected
+for this recorded reverse run. Constructor/ownership/full-sequence verdicts are
+reported separately. Analyzer counterexamples reject bad generation/syncword,
+missing or duplicate records, nonzero native status and retained resources.
+  python3 tools/ws63_audio/test_native_config_analyzer.py
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/resource_campaign.py NEW_SLE --firmware r44config --rounds 2 --settle 3
+  python3 tools/ws63_audio/analyze_resources.py NEW_SLE
+The SLE campaign discovers both ways and alternates normal ACB connect/disconnect;
+it does not reset/flash and does not constitute full SSAP/security/SLE regression.
+
+Remaining gates
+---------------
+Native timing/airtime conversion from standard parameters, future anchor deadline,
+normal parent coexistence/admission/establishment, real peer termination and
+Host TX completion/credits still open. Formal PCM320/640B, security, reconfiguration,
+induced failure recovery, calibrated delay,1000 cycles,24h tests and GT-TE unexecuted.
+The reverse missing frame and earlier scheduling/ACB failures remain open evidence.
+
+Post-stop SLE and retained-resource observation
+----------------------------------------------
+artifacts/ws63-audio/native-config-post-sle-r1/: completed both-direction discovery
+and two alternating ordinary ACB connect/disconnect rounds without reset/flash.
+TXPD7/buffers6/allocatedSED1/event1 stay stable on both. Heap stability check FAILS:
+301 first-settled112780 -> final112840 (+60B, one additional used node);
+305 remains112804. Preserve the failed resource-observations.json; operations
+completing does not mean resource acceptance or a complete SLE regression pass.
+
+artifacts/ws63-audio/native-config-post-release-r1/: SDK SLERMVADV=1 deletes each
+stopped retained announcement. Both return3TXPD (7->10), SED/event1->0, buffers6,
+RXused0. After3s settling and10s idle, heap301=111552 and305=111540, stable within
+that observation. Release-observed check passes. This demonstrates substantial
+retained announcement reclamation, but does not localize the preceding60B node
+or prove recovery to this image's cold heap baseline. That attribution remains open.
+No post-test reset performed; both boards remain r44config, disconnected, with
+announcement removed. No hardware process is left running by these campaigns.
