@@ -1,0 +1,156 @@
+WS63 native standard IOB LLCP bridge — 2026-10-29
+================================================
+Source parent926389598. Local commit carrying this file identifies the change:
+git log -1 --format=%H -- docs/ws63_audio/native-llcp-abi.txt
+M0/M1 remain incomplete; the transport does not establish an IOB or start PCM.
+Wire revision, standard SHA and original gaps: iob-negotiation-milestone.txt.
+libbgtp SHA256017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f;
+libbth_gle SHA256b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+
+Implemented native control boundary
+-----------------------------------
+platform/ws63_native_llcp.c/.h owns0x22..26 in the FORMAL audio entry. It copies
+the46 native6-byte descriptors, changes0x22 total length60->59, and appends
+0x23/24/25/26 with total lengths55/55/6/12. The other45 entries are byte-identical.
+The native TX formatter still allocates/copies by descriptor length and writes
+the payload length at envelope+2; native TX queue/scheduler/ARQ remain owners.
+Legacy IMB0x22 is deliberately unavailable in this selected V2.2.0 formal profile;
+unbound ISO receives unknown response and cannot reach the old IMB handler.
+Ordinary non-ISO LLCP uses original receive logic. Repair probes and ordinary
+SDK builds retain the old table/receiver. No original library is overwritten.
+
+prepare_overlay(standard_llcp=True) adds original aliases and weakens receive,
+ACB destruction and global deinit in an artifact archive copy. This handles
+same-object calls which --wrap alone cannot replace. It preserves the existing
+ACK repair in that same object. The table getter is an external --wrap point.
+Build audit checks actual final call sites, not just strong symbol existence:
+receive ISR, descriptor lookup, opcode lookup, TX formatter, ACKed TXPD,
+scheduler stop, original receive/free/deinit fallbacks and L2_reset/L2_deinit.
+
+Identity / context / lifecycle
+-----------------------------
+Host-task bind looks up the NORMAL peer link via gle_device_link_get_by_rmt_addr.
+Host link peer bytes+12, native handleLE16+18. Connected statusbyte+1 is0, NOT
+public SLE state1 and NOT2. gle_connect_create_cfm activates TM and SSAP only
+when this byte is0; the initial model's2 assumption failed real hardware and
+was corrected. Handle must be below g_max_nb_active_link, SED type7, environment
+handle+44 must match; actual role at+46 is0G/1T. No public conn_id=SED assumption.
+Binding keeps Host pointer, environment pointer, peer, generation and owner task.
+Generations strictly increase across successful module binds; exhaustion/wrap
+requires a fresh module lifetime. Two bindings; all share one Host owner task.
+
+RX wrapper receives borrowed EM bytes from native descriptor processing. It
+never frees that descriptor, retains no EM pointer, and does not call the
+application. Its owned-ingress copy is fixed-pool and allocation-free. Delegated
+ordinary LLCP and native unknown/security-error helpers retain their existing
+FSM allocation behavior; this is a control boundary, not the PCM ISR data path.
+The original caller remains descriptor owner.
+The wrapper preserves native security-transition eligibility via
+evt_task_gle_acb_llcp_allowed_rx. On failure it invokes native MIC-failure
+termination, as the original receiver does. This is NOT encrypted-ISO proof.
+It verifies envelope length/descriptor length, binding/env identity and G/T
+sender direction. Each binding has four fixed ingress slots of at most56bytes.
+Full queue latches a fault; Host poll reports it and discards queued ingress.
+Host poll decodes standard fields and invokes callbacks with explicit result.
+Invalid payload yields DATA, never valid configuration. A matching0x03 reject
+or0x0c unknown-feature response is delivered to this owner; it must not reach
+the old IMB unknown/reject route. Other responses retain original dispatch.
+Procedure matching (including unsolicited/late rejection) belongs to the upper
+lifecycle; this transport is not itself a request/accept state machine.
+
+TX accepts only one outstanding envelope per binding. Allocation failure is
+NO_CREDIT and publishes no pending ownership. fsm_send_msg transfers native
+allocation ownership; submit OK means queued, NOT radio completion or acceptance.
+The existing actual TXPD ACK interceptor calls this bridge before old routing.
+It matches bound parent env/handle and the complete packet bytes/length. Only
+then is TX_ACK queued for Host delivery. An ACK is NOT peer ISO admission.
+No application callback occurs in the ACK ISR. Full PCM credit semantics remain
+separate. Control send uses native heap/FSM allocation; steady PCM must not.
+
+Close disables new ingress/submits and cancels queued ingress. It returnsBUSY
+while a callback or native TX is outstanding. A Host state/role change faults
+the session but does NOT retire native TX ownership. Only actual ACK or parent
+destruction can do that. The destructor hook marks dead BEFORE original free;
+L2 reset/deinit invalidates all bindings. Parent loss is reported from Host poll,
+not Controller teardown. Reentrant callback close is asynchronous BUSY. A fresh
+bind cannot reuse an active/closing slot, and a dead binding cannot revive if
+the allocator reuses the same env address. Upper2s stop guard/FAULTED policy and
+request timers still need integration; this bridge does not force-free on timeout.
+
+Validation scope and commands
+-----------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1
+python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2
+python3 tools/ws63_audio/build_audio.py REPAIR --repair-probe --resource-audit
+Builds do not touch devices. Flash/reset commands are documented in tools README.
+Host evidence: artifacts/ws63-audio/host-native-llcp-r4,7/7 ASan/UBSan groupsPASS;
+LSan disabled for ptrace environment. New model covers exact descriptor copying,
+G/T restrictions, borrowed RX copy before reuse, queue overflow, callback task,
+allocation failure, pending TX, mismatched/short/duplicate ACK, reject/unknown
+routing, security gating, wrong task, stale generation, reentrant close,
+Host-state change without premature retirement, per-parent destruction and
+global reset. Models are NOT radio ACK/security/procedure success evidence.
+tools/ws63_audio/test_control.py tests missing/wrong role, cleanup, context and
+unexpected-traffic counterexamples for the independent hardware log analyzer.
+
+The control candidate only binds and observes this transport while completing
+the existing standard SSAP invalid-handle transaction. It sends ZERO ISO PDUs.
+Its LLCP_END must show submitted=0/received=0, queued=0, destroyed=1 and close0;
+its parent-loss callback must occur once in task context. Opposite native roles
+must be observed on the two boards. This is ACB binding/cleanup and ordinary
+control regression, NOT normal IOB establishment, RF ACK or full SLE regression.
+
+Remaining next work
+-------------------
+Implement the establishment/admission state machine and translate standard
+parameters to the verified native startup structure; initialize the missing
+IOB LM tail and derive activation from live ACB timing. Standard fig90 establishes
+at the indicated instant; fig92 parameter exchange assumes IOB already exists.
+Do not claim a pre-link parameter round trip as establishment. Then connect real
+native completion, negotiated24bit IDs, peer termination/ACK and scheduler-stop
+cleanup, before moving to Host data paths and PCM services. Security/MIC capacity,
+full SLE regression, recovery/long runs and M5 remain open.
+
+Retained build / hardware record
+-------------------------------
+All paths below are under artifacts/ws63-audio/.
+build-control-llcp-node1-r3 and build-control-llcp-node2-r3 compile/sign/package
+and12-point LLCP final-call-site audit PASS. Component sources are byte-checked
+against retained snapshots (source-verification.json). Original vendor inputs
+remain hash-pinned and unchanged.
+Node1 signed SHA256 ae7a2b684a70d5640529b5db5611bba6f255578fe60ec50a6aaff079bbd81e46
+Node1 ELF SHA256 8ee5173d295cf2474c385947371162671fa8ad0f77095263f3f172757ea2272b
+Node2 signed SHA256 d874870367f22ee8b0845520f9173b936e30d38601fe4e8dadb65d9901cf8254
+Node2 ELF SHA256 9e1f99beb1d65df263d0a2f49f67e2961adbe7e8868dc5c6d97bf6712d1b2c2e
+build-native-llcp-repair-regression (r43resource): SDK PASS; llcp-exclusion.json
+confirms new standard LLCP transport/aliases absent. Not flashed in this milestone.
+
+control-llcp-reverse-r1 FAILED: both normal ACB and SSAP exchange succeeded, then
+LLCP bind rejected because the model incorrectly assumed native Host status2.
+Original logs and r1 builds remain; this failure is not overwritten by r3 passes.
+r2 builds corrected that status; only node1 was flashed before an additional
+unknown-feedback routing fix. No paired r2 pass is claimed.
+control-llcp-reverse-r3 PASS (scoped regression):305=node1/G,301=node2/T, both
+native ACB0 and Host task15. Each completed the actual SSAP invalid-handle method
+transaction, observed one native parent destroy, one deferred STATE callback,
+close0 and empty queue. submitted=received=0 confirms no ISO packet test.
+Flash records flash-control-llcp305-r3 and flash-control-llcp301-r3 identify the
+expected installed hashes; this is backed by successful programming logs, not
+claimed debugger readback. Older r1/r2 flash logs are retained separately.
+control-llcp-forward-r3 also PASS after swapping images:301=node1/G,305=node2/T.
+Both again report ACB0, Host15, exactly one parent-loss callback, destroyed1,
+close0, queued0 and zero ISO traffic. Programming logs:
+flash-control-llcp-swap301-r3 and flash-control-llcp-swap305-r3.
+CURRENT installed images are this forward mapping; both ACBs disconnected after
+the one-shot campaign. No active capture/flash process remains at milestone end.
+
+Reproduce after installing matching node images using documented flasher:
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+  --node1-build artifacts/ws63-audio/build-control-llcp-node1-r3 \
+  --node2-build artifacts/ws63-audio/build-control-llcp-node2-r3 --client-serial 23121305
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN
+Campaign opens both UARTs exclusively and pulses nRESET on23121301/23121305.
+For swapped images use --client-serial 23121301.
+Raw UART, reset offsets, commands, tool snapshots and independent result JSON
+are retained per run. This is a small normal SLE/SSAP regression, not all W5/M5.

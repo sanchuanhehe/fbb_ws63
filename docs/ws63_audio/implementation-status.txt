@@ -2,15 +2,22 @@ WS63 PCM implementation: scope, gates and evidence
 =================================================
 Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
 
+Current evidence: control-milestone.txt records real two-board SSAP method/error
+transactions. iob-negotiation-milestone.txt records standard wire/source and
+native-version gaps. native-llcp-abi.txt records the new Controller control
+bridge, task ownership and actual ACB binding/cleanup regression. Normal IOB
+establishment and PCM are still absent. Later sections retain earlier milestone
+history; they must not override these current scoped results.
+
 Target: digital bidirectional unicast PCM, 16kHz signed LE16 mono, 10ms/320B,
 100 SDU/s/direction; 20ms/640B reconfiguration. Formal asynchronous APIs,
 exclusive SSAP owner, negotiated ISO, authenticated encryption, bounded pools,
 task-context callbacks and verified stop/recovery. No private IB header in
 standard PCM SDUs. No codec, physical I2S or T/XS30022 certification claim.
 
-This first source milestone provides portable lifecycle/PCM/buffer/time-model
-code, native RX and terminate repairs, and host tests. SDK integration and the
-existing r40 diagnostic dependencies are a separate milestone. The portable
+The implementation provides portable lifecycle/PCM/buffer/time-model code,
+native RX/terminate repairs, SSAP control and a native LLCP bridge, with separate
+SDK and diagnostic builds. The portable
 host CMake target is independently buildable. Normal ws63_platform currently
 reports no verified backend capabilities and rejects requests as UNSUPPORTED.
 That is an explicit open integration gate, not completion of the requested plan.

@@ -7,6 +7,9 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef WS63_AUDIO_LLCP
+#include "ws63_native_llcp.h"
+#endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint8_t ws63_test_em[];
@@ -249,6 +252,9 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
     uint32_t offset=u16(pd+4);
     if (offset>g_em_size || g_em_size-offset<7) { return; }
     const volatile uint8_t *p=(const volatile uint8_t *)(EM_BASE+offset);
+#ifdef WS63_AUDIO_LLCP
+    if(ws63_native_llcp_ack(env,(uint16_t)fsm_id,p,g_em_size-offset)) { return; }
+#endif
     uint16_t opcode=u16(p);
     if (opcode==0x1e) {
         uint32_t id=p[3]|((uint32_t)p[4]<<8)|((uint32_t)p[5]<<16);

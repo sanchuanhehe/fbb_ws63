@@ -37,5 +37,19 @@ class ControlEvidence(unittest.TestCase):
             m={'expected_boards':boards,'reset_offsets':{'23121301':len(b'[AUDIOCTRL] FAIL synthetic\n')}}
             (out/'campaign.json').write_text(json.dumps(m))
             self.assertTrue(analyze(out)['pass'])
+            for sn,board in boards.items():
+                board['llcp_binding_audit']=True
+                logs[sn]+=(f'[AUDIOCTRL] LLCP_BOUND acb=3 role={board["node"]-1} generation=1 host_tid=15\n'
+                    '[AUDIOCTRL] LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0\n'
+                    '[AUDIOCTRL] LLCP_END close=0 destroyed=1 queued=0 submitted=0 received=0\n').encode()
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertTrue(analyze(out)['pass'])
+            for old,new in [(b'role=0',b'role=1'),(b'destroyed=1',b'destroyed=0'),
+                            (b'queued=0',b'queued=1'),(b'submitted=0',b'submitted=1'),
+                            (b'event=3',b'event=0'),(b'result=-3',b'result=0'),
+                            (b'LLCP_BOUND ',b'MISSING '),(b'host_tid=15',b'host_tid=16')]:
+                (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
+                self.assertFalse(analyze(out)['pass'],(old,new))
 
 if __name__=='__main__': unittest.main()

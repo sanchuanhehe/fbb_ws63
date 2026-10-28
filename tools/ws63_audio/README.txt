@@ -123,8 +123,9 @@ checks actual receive registration + native queue call sites in final ELF.
 host-link-audit.json is static evidence, never an on-air pass. No command here
 opens USB/UART, flashes, resets or creates an actual SSAP channel. Archive input
 is unchanged. Normal SDK/repair-probe configurations remove the Host cache hook.
-The bridge is linked but not bound until normal lifecycle/service ownership and
-periodic Host task polling are integrated. See docs/ws63_audio/native-ssap-abi.txt.
+The default idle entry does not bind a peer. The explicit --control-node entry
+binds on the real Host task after normal SLE/SSAP setup; full audio-service
+ownership remains open. See docs/ws63_audio/native-ssap-abi.txt.
 
 The formal Host link audit also checks disconnect/global-cleanup routing and
 initial-information request/response wrappers. The latter validates optional
@@ -173,3 +174,17 @@ the audit reproduced known gaps, NOT that ISO works; normal_iso_ready=false.
 The host suite includes six-payload V2.2.0 IOB codec vectors/invalid lengths/
 reserved/range/atomic-output tests. See docs/ws63_audio/iob-negotiation-milestone.txt
 for exact scope, standard revision, native0x22 collision and remaining steps.
+
+Formal native LLCP transport integration
+Formal builds now use a version-selected0x22..26 table, bounded Host ingress,
+actual-TXPD ACK ownership and ACB destroy/reset hooks. build_audio.py saves
+llcp-link-audit.json with12 final-call-site checks; repair builds exclude these
+new LLCP routes. No hardware success follows from this static audit.
+The existing --control-node candidates additionally bind the real parent ACB,
+log its native G/T role, and verify task-context invalidation on disconnect.
+They send no ISO PDU. control_campaign.py copies llcp_binding_audit from each
+build manifest; analyze_control.py requires the new binding/cleanup evidence
+and opposite roles when that flag is true. Old control-r4 artifacts retain
+their original scope and do not become LLCP-binding passes retroactively.
+Input/output/dependencies and reset effects are unchanged from the M0 campaign
+above. See docs/ws63_audio/native-llcp-abi.txt for ownership, ABI and limitations.

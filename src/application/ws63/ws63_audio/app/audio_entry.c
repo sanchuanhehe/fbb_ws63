@@ -3,10 +3,12 @@
 #include "soc_osal.h"
 #include "ws63_native_work.h"
 #include "ws63_native_ssap.h"
+#include "ws63_native_llcp.h"
 #ifdef WS63_AUDIO_CONTROL_NODE
 #include "audio_control.h"
 #else
-static void audio_host_poll(void *unused) { (void)unused; (void)ws63_native_ssap_poll(); }
+static void audio_host_poll(void *unused)
+{ (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll(); }
 #endif
 
 /* Distinct marker: this is an integration candidate, not a passed PCM release. */

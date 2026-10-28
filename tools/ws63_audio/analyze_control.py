@@ -25,9 +25,19 @@ def analyze(out):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
-        boards[sn]={'node':expected['node'],'checks':checks,'pass':all(checks.values())}
+        native_role=None
+        if expected.get('llcp_binding_audit'):
+            binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)
+            checks['llcp_binding']=len(binding)==1
+            checks['llcp_cleanup']=len(re.findall(rb'LLCP_END close=0 destroyed=1 queued=0 submitted=0 received=0',data))==1
+            checks['llcp_fault_context']=len(re.findall(rb'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0',data))==1 and data.count(b'LLCP_EVENT ')==1
+            if len(binding)==1: native_role=int(binding[0][1])
+        boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+    role_audit=any(e.get('llcp_binding_audit') for e in manifest['expected_boards'].values())
+    opposite_roles=not role_audit or sorted(b['native_role'] for b in boards.values() if b['native_role'] is not None)==[0,1]
     result={'scope':'two-board standard invalid-handle method round trip and native cleanup; NOT PCM/ISO/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()),'boards':boards}
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles,
+            'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}
     (out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n'); return result
 
 

@@ -3,6 +3,7 @@
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
 #include "ws63_native_ssap.h"
+#include "ws63_native_llcp.h"
 #include "sle_device_discovery.h"
 #include "sle_connection_manager.h"
 #include "sle_ssap_client.h"
@@ -24,6 +25,8 @@ static unsigned stage,method_done,method_ok,bound;
  * declaration has no library implementation. Do not fake a registration API. */
 static uint8_t client_id=1,server_id;
 static uint16_t lcid;
+static uint16_t native_acb;
+static uint8_t native_role;
 static uint64_t deadline,not_before;
 static uint32_t generation=1;
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
@@ -97,6 +100,16 @@ static void method_complete(void *u,uint32_t gen,uint16_t handle,audio_result re
 }
 static void method_fault(void *u,audio_result result) { (void)u; fail("method_fault",(unsigned)result); }
 static const audio_ssap_ops method_ops={NULL,NULL,NULL,access_method,unsupported_method,method_complete,method_fault};
+static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t opcode,
+                       const audio_iob_wire *value,audio_result result)
+{
+    (void)user;(void)value;
+    osal_printk("[AUDIOCTRL] LLCP_EVENT generation=%u event=%u opcode=%u result=%d irq=%d\r\n",gen,event,opcode,result,osal_in_interrupt());
+    /* This existing control exercise sends no ISO packet. Parent disappearance
+     * during its normal disconnect is expected; any other event is a failure. */
+    if(gen!=generation || event!=WS63_LLCP_FAULT || result!=AUDIO_E_STATE || stage<9)
+        fail("unexpected_llcp_event",event);
+}
 void ws63_audio_control_init(void)
 {
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
@@ -112,7 +125,7 @@ void ws63_audio_control_init(void)
 }
 void ws63_audio_control_poll(void *unused)
 {
-    (void)unused; (void)ws63_native_ssap_poll();
+    (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
     unsigned k=osal_irq_lock();
     unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
     unsigned connected=mailbox.connected,info_done=mailbox.info,server_done=mailbox.server_info,discovery_done=mailbox.discovery,down=mailbox.down;
@@ -164,6 +177,9 @@ void ws63_audio_control_poll(void *unused)
         if(r==AUDIO_E_BUSY) return;
         if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
+        r=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
+        if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
+        osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
         ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE,.start_hdl=1,.end_hdl=0xffff};
         if(!check(ssapc_find_structure(client_id,conn,&find),"find_services")) return;
         stage=6;
@@ -184,6 +200,11 @@ void ws63_audio_control_poll(void *unused)
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;
         stage=10; deadline=t+10000;
     } else if(stage==10 && down) {
+        audio_result close_result=ws63_native_llcp_close(native_acb);
+        if(close_result==AUDIO_E_BUSY) return;
+        if(close_result!=AUDIO_OK) { fail("llcp_close",(unsigned)close_result);return; }
+        ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
+        osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
         osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
         if(WS63_AUDIO_CONTROL_NODE==2) { (void)sle_stop_announce(1); (void)sle_remove_announce(1); }

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Create a hash-pinned weak-symbol overlay; never modify the vendor archive.
 
---wrap alone cannot reliably replace same-object defined calls. Weakening only
-the four audited definitions lets the new strong source definitions win while
-keeping every relocation/call site. The final ELF must be inspected separately.
+--wrap alone cannot reliably replace same-object defined calls. Four base
+repairs, plus three optional formal LLCP lifecycle definitions, are weakened
+so the new strong definitions win. Original fallbacks use explicit aliases.
+The final ELF must be inspected separately.
 """
 import argparse
 import hashlib
@@ -68,7 +69,7 @@ def prepare_host(out):
     return archive
 
 
-def prepare(out):
+def prepare(out, standard_llcp=False):
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -81,6 +82,21 @@ def prepare(out):
         (out/(name+'.before.asm')).write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',obj]))
         subprocess.run([TOOL/'riscv32-linux-musl-objcopy', *['--weaken-symbol='+s for s in symbols], obj], check=True)
         subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj], check=True)
+    # Formal V2.2.0 control owns the old opcode0x22 collision. Repair probes
+    # retain the legacy IMB table and receive/destruction functions unchanged.
+    llcp_aliases = {
+        'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp'],
+        'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
+    } if standard_llcp else {}
+    for name, names in llcp_aliases.items():
+        obj=out/name
+        # May already include the ACK repair above: extract from OVERLAY.
+        obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,name]))
+        for symbol in names:
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
+                '--weaken-symbol='+symbol,obj],check=True)
+        subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     symbols = subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',archive], text=True)
     for names in REPAIRS.values():
         for name in names:
@@ -91,6 +107,7 @@ def prepare(out):
         'original': str(LIB), 'original_sha256': digest, 'repairs': REPAIRS,
         'overlay_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope': 'link-time replacement, not evidence of on-air interoperability',
+        'standard_llcp': standard_llcp, 'llcp_aliases': llcp_aliases,
     }, indent=2)+'\n')
     assert hashlib.sha256(LIB.read_bytes()).hexdigest() == PIN
     return archive

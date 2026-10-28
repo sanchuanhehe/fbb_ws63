@@ -40,7 +40,30 @@ def audit_host_link(nm, disassembly):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
     checks['info_task_identity_alias_matches']=address('native_ssapc_exchange_info_task_send')==address('ssapc_exchange_info_task_send')
     if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
-    return {'scope':'static ELF/ABI inspection only; no real channel bound','checks':checks}
+    return {'scope':'static ELF/ABI inspection only; no runtime verification','checks':checks}
+
+
+def audit_llcp_link(disassembly):
+    def body(name):
+        match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not match: raise RuntimeError('Missing LLCP function: '+name)
+        return match.group(2)
+    checks={
+        'receive_isr_uses_owner':'<evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp_isr'),
+        'owner_keeps_original_rx_fallback':'<native_evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp'),
+        'descriptor_lookup_uses_selected_version':'<__wrap_evt_task_gle_acb_get_llcp_desc_tbl>' in body('evt_task_gle_acb_llcp_find_desc'),
+        'opcode_lookup_uses_selected_version':'<__wrap_evt_task_gle_acb_get_llcp_desc_tbl>' in body('evt_task_gle_acb_llcp_find_opcode'),
+        'native_tx_uses_selected_lengths':'<__wrap_evt_task_gle_acb_get_llcp_desc_tbl>' in body('evt_task_gle_acb_prog_llcp'),
+        'actual_txpd_ack_checks_owner':'<ws63_native_llcp_ack>' in body('evt_task_gle_acb_tx_ack_tx_node'),
+        'scheduler_stop_invalidates_binding':'<evt_task_gle_acb_destory>' in body('lm_gle_acb_event_sched_stop_act'),
+        'destroy_preserves_native_free':'<native_evt_task_gle_acb_destory>' in body('evt_task_gle_acb_destory'),
+        'reset_preserves_native_deinit':'<native_evt_task_gle_acb_env_deinit>' in body('evt_task_gle_acb_env_deinit'),
+        'L2_reset_invalidates_bindings':'<evt_task_gle_acb_env_deinit>' in body('L2_reset'),
+        'L2_deinit_invalidates_bindings':'<evt_task_gle_acb_env_deinit>' in body('L2_deinit'),
+        'original_destroy_does_not_reenter':'<evt_task_gle_acb_destory>' not in body('native_evt_task_gle_acb_destory'),
+    }
+    if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
+    return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
 
 
 def main():
@@ -54,7 +77,7 @@ def main():
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
-    overlay=prepare(out/'controller-overlay')
+    overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -120,6 +143,7 @@ def main():
     (out/'linked.asm').write_text(disassembly)
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
+        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -132,7 +156,8 @@ def main():
            for q in sorted(out.rglob('*')) if q.is_file()}
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
-        'repository':provenance,'control_node':a.control_node,'hardware_execution':False,'files':files},indent=2)+'\n')
+        'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
+        'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 
 

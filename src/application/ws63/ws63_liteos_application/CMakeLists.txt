@@ -82,6 +82,7 @@ build_component()
 
 if("$ENV{WS63_AUDIO}" STREQUAL "1")
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=hci_gle_rx_icb_data)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=evt_task_gle_acb_get_llcp_desc_tbl)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=ssap_recv_tm_data_cbk)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=gle_ssap_delete_tl_link_by_addr)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=ssapc_exchange_info_rsp_handle -Wl,--wrap=ssaps_exchange_info_req_handle)
@@ -101,6 +102,12 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         -Wl,--undefined=ws63_native_ssap_close
         -Wl,--undefined=ws63_native_ssap_detach
         -Wl,--undefined=ws63_native_ssap_get_stats)
+    target_link_options(${TARGET_NAME} PRIVATE
+        -Wl,--undefined=ws63_native_llcp_bind_peer
+        -Wl,--undefined=ws63_native_llcp_send
+        -Wl,--undefined=ws63_native_llcp_reject
+        -Wl,--undefined=ws63_native_llcp_poll
+        -Wl,--undefined=ws63_native_llcp_close)
 endif()
 
 if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")
