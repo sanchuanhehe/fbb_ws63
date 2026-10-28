@@ -406,3 +406,13 @@ audit_iob_abi.py retains and verifies the original state/event tables and
 native stop actions, alongside the map-instant consumers still under study.
 Inputs/outputs/dependencies and flashing/reset effects otherwise match the
 normal IOB campaign above. See parent-loss-milestone.txt for measured results.
+
+Event time and map ABI prerequisite
+----------------------------------
+test_host.py includes local->G time arithmetic and IRQ-safe parent-event-time
+model tests (14 groups total). audit_iob_abi.py now extracts the map preinstall,
+effective callback, TX refresh, ACK/late-T and IOB event-time consumers; offsets
+are manually interpreted and hash-pinned, not a runtime map-switch proof.
+Commands, inputs, evidence and boundaries: docs/ws63_audio/event-time-map-abi.txt.
+Same existing CMake/Clang/GCC/RISC-V-toolchain dependencies. Outputs go only to
+new artifacts/ws63-audio directories; these tools neither flash nor reset.

@@ -225,3 +225,12 @@ waiting for peer ACK, cancels its timer, and retains native stop completion.
 hardware scope is controlled parent disconnect with active EMPTY-frame IOB;
 WAIT_ACK competition is host-model-only. Maps, PCM, security, full SLE and
 M0-M5 acceptance remain open. Goal active.
+
+Controller event-time/map prerequisite (2026-10-29)
+--------------------------------------------------
+See event-time-map-abi.txt: local->G offset projection and an IRQ-safe fresh
+parent-reference consumer now exist.14 host groups, pinned ABI extraction and
+SDK build pass. New consumer is not yet called in firmware and is link-GCed;
+there is no new hardware result or live map-update completion. The map path
+requires preinstall/actual instant, TX instant refresh, late T and ACK handling.
+Goal active; next implement those hooks and persistent child map application.

@@ -28,4 +28,13 @@ typedef struct { uint32_t coarse; uint16_t fine_us; } audio_radio_instant;
 audio_result audio_radio_project(const audio_radio_reference *reference,
     uint32_t generation,uint64_t now_us,uint32_t instant,uint32_t anchor_delay_us,
     audio_radio_instant *out);
+/* Inverse local->G association, allowing either side of the reference, zero,
+ * and wraps. Both endpoints must be within1s in microseconds. No drift/rate
+ * estimate or uncertainty bound is invented: this is an offset projection
+ * from a fresh observation, NOT calibrated application latency. The input is
+ * the actual local point of interest; RX window advance must be handled by the
+ * caller before comparison with a protocol instant. Output untouched on error. */
+audio_result audio_radio_unproject(const audio_radio_reference *reference,
+    uint32_t generation,uint64_t now_us,audio_radio_instant local,
+    audio_radio_instant *out);
 #endif

@@ -242,10 +242,55 @@ static void parents(void)
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);clock_us=saved;
     assert(ws63_native_llcp_parent(2,1,&bad)==AUDIO_E_STALE);
 }
+static void event_time_rejected(uint16_t acb,uint32_t generation,audio_radio_instant local,audio_result expected)
+{
+    ws63_radio_event_time out,canary;memset(&canary,0xa5,sizeof(canary));out=canary;
+    unsigned held=locks,cb_before=callbacks,alloc_before=allocated,conv_before=converter_calls;
+    assert(ws63_native_llcp_event_time(acb,generation,local,&out)==expected);
+    assert(!memcmp(&out,&canary,sizeof(out)) && locks==held && callbacks==cb_before &&
+           allocated==alloc_before && converter_calls==conv_before);
+}
+static void event_times(void)
+{
+    /* G's previous reference is stale. A fresh real native event publishes it. */
+    uint8_t event[12]={0};put32(event,1000);put16(event+8,12);put16(env[0]+128,13);
+    irq=1;evt_task_gle_acb_save_time_info(env[0],event);irq=0;
+    audio_radio_reference r;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK);
+    audio_radio_instant local={r.local_tick+10,(uint16_t)(r.local_fine_us-1)};
+    ws63_radio_event_time out;
+    unsigned cb_before=callbacks,alloc_before=allocated,conv_before=converter_calls;
+    /* Non-Host thread and nested IRQ lock are allowed; Host lookup stub aborts
+     * if called in IRQ. No native map converter or user callback is invoked. */
+    tid=99;irq=1;unsigned key=osal_irq_lock();
+    assert(ws63_native_llcp_event_time(2,2,local,&out)==AUDIO_OK &&
+           out.remote.coarse==r.remote_tick+9 && out.remote.fine_us==124 &&
+           out.reference_sequence==r.sequence && out.reference_age_us==clock_us-r.observed_us);
+    assert(locks==key+1 && callbacks==cb_before && allocated==alloc_before && converter_calls==conv_before);
+    audio_radio_instant g={1001,124};
+    assert(ws63_native_llcp_event_time(1,1,g,&out)==AUDIO_OK && out.remote.coarse==1001 && out.remote.fine_us==124);
+    event_time_rejected(2,1,local,AUDIO_E_STALE);
+    event_time_rejected(3,2,local,AUDIO_E_STATE);
+    event_time_rejected(2,0,local,AUDIO_E_ARGUMENT);
+    audio_radio_instant invalid={AUDIO_RADIO_MASK+1,0};
+    event_time_rejected(2,2,invalid,AUDIO_E_ARGUMENT);
+    invalid=(audio_radio_instant){r.local_tick,125};event_time_rejected(2,2,invalid,AUDIO_E_ARGUMENT);
+    assert(ws63_native_llcp_event_time(2,2,local,NULL)==AUDIO_E_ARGUMENT);
+    lm_replaced=1;event_time_rejected(2,2,local,AUDIO_E_STATE);lm_replaced=0;
+    present[1]=0;event_time_rejected(2,2,local,AUDIO_E_STATE);present[1]=1;
+    env[1][46]=0;event_time_rejected(2,2,local,AUDIO_E_STATE);env[1][46]=1;
+    env[1][103]=0;event_time_rejected(2,2,local,AUDIO_E_STALE);env[1][103]=1;
+    put32(env[1]+84,160);event_time_rejected(2,2,local,AUDIO_E_STALE);put32(env[1]+84,80);
+    uint64_t saved=clock_us;
+    clock_us=r.observed_us+100000;
+    assert(ws63_native_llcp_event_time(2,2,local,&out)==AUDIO_OK && out.reference_age_us==100000);
+    ++clock_us;event_time_rejected(2,2,local,AUDIO_E_STALE);
+    clock_us=0;event_time_rejected(2,2,local,AUDIO_E_STALE);clock_us=saved;
+    osal_irq_restore(key);irq=0;tid=15;
+}
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
-    references();parents();
+    references();parents();event_times();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
@@ -286,10 +331,12 @@ int main(void)
     host[0][1]=1;
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==2);
     assert(ws63_native_llcp_close(1)==AUDIO_E_BUSY);
+    irq=1;event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STATE);irq=0;
     assert(evt_task_gle_acb_destory(1)==17 && destroy==1);
     assert(!ws63_native_llcp_parent_alive(1,1) && parent_retire_before[1]==1 && parent_retire_after[1]==1);
     audio_radio_reference reference;
     assert(ws63_native_llcp_reference(1,1,&reference)==AUDIO_E_STATE);
+    irq=1;event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STATE);irq=0;
     ws63_iob_parent parent;
     assert(ws63_native_llcp_parent(1,1,&parent)==AUDIO_E_STATE);
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
@@ -299,6 +346,10 @@ int main(void)
     assert(ws63_native_llcp_parent(1,1,&parent)==AUDIO_E_STALE);
     assert(ws63_native_llcp_parent(1,3,&parent)==AUDIO_E_BUSY);
     assert(ws63_native_llcp_reference(1,3,&reference)==AUDIO_E_BUSY);
+    irq=1;
+    event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STALE);
+    event_time_rejected(1,3,(audio_radio_instant){100,0},AUDIO_E_BUSY);
+    irq=0;
     assert(ws63_native_llcp_reference(2,4,&reference)==AUDIO_E_BUSY);
     assert(!ws63_native_llcp_ack(env[0],1,sent,59));
     /* Invalid standard body is reported as DATA, not a valid establishment. */

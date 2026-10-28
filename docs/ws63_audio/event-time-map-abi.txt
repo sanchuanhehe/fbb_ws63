@@ -1,0 +1,125 @@
+Controller event-time projection and live-map ABI (2026-10-29)
+==============================================================
+Scope: a prerequisite for M1 live channel-map updates. Goal remains active.
+This change does NOT install an active IOB map-update hook, establish PCM,
+measure drift bounds, or pass a two-board map-update test.
+
+Source baseline:4576fa5602c399033f451ec4b0a2ef30b3a7403e.
+The implementation is the Git commit containing this document; exact commit
+and evidence hashes are recorded after commit in
+artifacts/ws63-audio/event-time-milestone/release.json. This distinguishes the
+pre-commit provenance in test/build manifests from the final committed source.
+
+Implemented boundary
+--------------------
+audio_radio_unproject maps a local coarse/fine point to G using a fresh actual
+ACB observation. It handles signed displacement,30-bit wrap and negative fine
+borrow; a point1us before the reference maps to previous coarse tick+124us.
+It permits exactly +/-1s relative to the observation, including equality.
+References older than100ms, malformed samples and wrong generations fail
+without changing the output. Existing forward projection shares validation.
+
+ws63_native_llcp_event_time is the private Controller consumer. Under IRQ
+exclusion it checks the bound generation, native event/LM identity, parent
+retirement/close/fault and SED type, then reads the latest reference and TCXO
+age once. It neither looks up Host objects nor allocates, calls applications,
+converts maps, or latches the wireless clock. Output carries the reference
+sequence and age so a future map consumer can report its actual association.
+This is an offset estimate, not rate correction or a calibrated error bound.
+The caller must supply the local point it means: the API does not silently
+add the current T acquisition advance500us. It does not infer nominal IOB
+anchor semantics from an early RX-window timestamp.
+
+Pinned native map path
+----------------------
+Controller libbgtp.a SHA256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+All functions below are extracted reproducibly by audit_iob_abi.py into
+artifacts/ws63-audio/abi-event-time-r1; raw objects and disassembly retained.
+Offsets are manually interpreted from this exact RV32 library, not C struct
+declarations from another SDK. See also native-startup-time-abi.txt.
+
+- lm_gle_create_map_srv_fsm allocates24B service data. service+36 points to:
+  byte0 ACK status,word4 pre-instant,word8 effective instant,bytes12..21 new
+  protocol map. lm_gle_acb_map_add_instant_prog creates the scheduler input.
+- evt_task_gle_acb_add_instant_prog allocates28B and copies24B to node+4.
+  Allocation failure returns silently. Parent event+244 is the list; node
+  fields:opcode4,pre8,actual12,FSM16,pre_pending20,callback24.
+  Merely observing this call cannot prove that a program was queued.
+- evt_task_gle_acb_instant_prog invokes map callback phase1 at pre-instant,
+  then phase0 at effective instant and frees the node. The native callback
+  phase1 calls lm_gle_acb_set_map; phase0 queues0xb0080 for the service FSM.
+- lm_gle_acb_set_map reads LM95..104 and the pending service. G without ACK
+  installs union(old,new); T or ACKed G installs new. SED readback is thus
+  not necessarily the committed map and may already change before instant.
+- lm_gle_map_instant_cmp_act copies the new map to LM95..104 in a later task.
+  Reading only committed LM map from an IOB event can therefore apply it late.
+- evt_task_gle_acb_refresh_map_instant updates actual transmitted bytes13..16
+  and refresh_prog_instant updates node8/12. The service data4/8 is not
+  refreshed. Capturing only the initially allocated service instant is wrong.
+- lm_gle_llcp_chnl_map_ind_act can accept a late T update by changing LM map
+  and calling set_map directly, without adding an instant program.
+- G ACK-before-instant, ACK-after-instant and ACK-timeout have distinct native
+  actions. An implementation must preserve their real outcomes; unACKed union
+  cannot silently become a successful new child map.
+- evt_task_gle_iob_start_cbk calls event_process_start, then
+  event_start_config_sed before TX programming. Event info has local coarse
+  at0,counter at8,fine at10. IOB env84 is the startup offset; env156 increments
+  one group in start/cancel callbacks. Neither is yet proved a continuous
+  drift-corrected G clock across arbitrary skips.
+
+Relevant local standard:
+opensparklink/sparklink-standards/10_接入层/
+T-XS-10002-2025_V2.2.0_星闪无线通信系统-接入层-同步低功耗空口SLE技术要求和测试方法.pdf
+SHA256:2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7.
+Sections6.5.2.1,6.10.3,7.2.9,7.3.2.21 provide parent association, hopping,
+effective-instant and channel-map indication requirements. The observations
+above describe this implementation; they are not a standard conformance pass.
+
+Validation and reproducibility
+------------------------------
+Run from repository root; tools do not flash/reset devices:
+  export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish
+
+host-event-time-r1:14/14 ASan+UBSan groups passed. Independent absolute-us
+oracle covers20,000 inverse points and20,000 forward/inverse pairs. Boundary
+tests include +/-1s and1us beyond, half-range ambiguity, every fine phase,
+both wraps, stale/malformed samples and untouched outputs. Native bridge
+model exercises IRQ/nested locks/non-Host task, real observation publication,
+parent identity/close/destruction, same-address rebind and wrong generation.
+Only two comment/whitespace edits followed this test; release.json records
+exact snapshot differences. No functional/test change followed.
+
+abi-event-time-r1: pinned archive/table checks and all requested function
+extractions passed. Map interpretations are explicitly manual, not an
+automated proof of timing or field meaning.
+
+build-event-time-node1-r1: SDK build passed; existing final ELF call-site
+checks12 Host/32 LLCP/24 config all pass. The new uncalled event-time API is
+garbage-collected from this candidate ELF; this proves compilation and
+existing integration regression only, not a new live consumer.
+Signed firmware SHA256:
+07e89e854468678c114ee39cd68b35f24f79ec71e62ab8f309032eba0d3f0c15
+ELF SHA256:
+40669ba2c08e138db3783f55aca0d9aee263aad9ddb69d5be2dfc871904b8f41
+No flash/reset or new hardware experiment was performed. Boards retain the
+previous parent-loss candidates; existing hardware evidence remains separate.
+
+Next implementation, not completed
+----------------------------------
+1. Capture accepted map transactions, actual refreshed instant and immediate
+   T path; bound shadow state by parent generation and actual child identity.
+2. Choose the child event's correct protocol point, including T RX advance,
+   then select old/new map at its actual instant using a fresh reference.
+   Handle no ACK, missed/ambiguous observations and silent allocation failure
+   as explicit recovery/fault outcomes, not guessed successful switches.
+3. Update persistent child config map plus required LM/SED copies together,
+   so later update_sed cannot restore the startup map.
+4. Test early/pre/effective/late transitions, refresh, generation reuse,
+   counter/coarse wrap and resource cleanup in models and both real roles;
+   retain UART/raw data and distinguish empty-frame observations from PCM.
+5. Continue formal PCM service, actual TX credit/completion and320B/10ms
+   delivery. M0-M5, security, full SLE and long-run acceptance remain open.

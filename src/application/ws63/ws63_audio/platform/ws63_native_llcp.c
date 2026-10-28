@@ -212,17 +212,20 @@ void evt_task_gle_acb_save_time_info(void *env,const void *event_info)
     osal_irq_restore(k);
 }
 
-/* Caller holds IRQ exclusion and has checked owner/generation/liveness. */
-static audio_result reference_locked(binding *b,audio_radio_reference *out)
+/* Caller holds IRQ exclusion and has checked its required identity/generation. */
+static audio_result reference_locked_at(binding *b,uint64_t t,audio_radio_reference *out)
 {
     if(b->reference_invalid) return AUDIO_E_STALE;
     if(!b->reference.sequence) return AUDIO_E_BUSY;
-    const uint8_t *e=b->env;uint64_t t=uapi_tcxo_get_us();
+    const uint8_t *e=b->env;
     if((b->role && !e[103]) || u32(e+84)!=b->reference.interval_ticks ||
        t<b->reference.observed_us || t-b->reference.observed_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)
         return AUDIO_E_STALE;
     *out=b->reference;return AUDIO_OK;
 }
+
+static audio_result reference_locked(binding *b,audio_radio_reference *out)
+{ return reference_locked_at(b,uapi_tcxo_get_us(),out); }
 
 static audio_result parent_binding(uint16_t acb,uint32_t generation,binding **out)
 {
@@ -307,13 +310,44 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
     *current=fresh.reference;return AUDIO_OK;
 }
 
+/* Caller holds IRQ exclusion. Unlike live(), this never touches Host state. */
+static int controller_live(binding *b)
+{
+    return b && !b->dead && !b->closing && !b->fault &&
+        evt_task_comm_env_get(b->acb)==b->env && lm_comm_get_desc_env(b->acb)==b->lm &&
+        em_get_sed_type(b->acb)==7 && ((const uint8_t *)b->env)[46]==b->role;
+}
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
 {
     unsigned k=osal_irq_lock();binding *b=find(acb);
-    int alive=b && b->generation==generation && !b->dead && !b->closing && !b->fault &&
-        evt_task_comm_env_get(acb)==b->env && lm_comm_get_desc_env(acb)==b->lm &&
-        em_get_sed_type(acb)==7 && ((const uint8_t *)b->env)[46]==b->role;
+    int alive=b && b->generation==generation && controller_live(b);
     osal_irq_restore(k);return alive;
+}
+audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,
+    audio_radio_instant local,ws63_radio_event_time *out)
+{
+    if(!out || !generation || local.coarse>AUDIO_RADIO_MASK ||
+       local.fine_us>=AUDIO_RADIO_TICK_US) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);
+    audio_result result=AUDIO_OK;
+    if(!b) result=AUDIO_E_STATE;
+    else if(b->generation!=generation) result=AUDIO_E_STALE;
+    else if(!controller_live(b)) result=AUDIO_E_STATE;
+    if(result==AUDIO_OK) {
+        uint64_t now=uapi_tcxo_get_us();
+        audio_radio_reference reference;
+        result=reference_locked_at(b,now,&reference);
+        if(result==AUDIO_OK) {
+            ws63_radio_event_time value={0};
+            result=audio_radio_unproject(&reference,generation,now,local,&value.remote);
+            if(result==AUDIO_OK) {
+                value.reference_sequence=reference.sequence;
+                value.reference_age_us=now-reference.observed_us;
+                *out=value;
+            }
+        }
+    }
+    osal_irq_restore(k);return result;
 }
 
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)

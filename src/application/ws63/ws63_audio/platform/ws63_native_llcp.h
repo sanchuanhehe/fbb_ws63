@@ -56,6 +56,19 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
 /* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
  * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);
+/* Private Controller event boundary. IRQ/task safe after Host-owned bind;
+ * checks native identities and generation without Host lookup, allocation,
+ * callbacks or radio-clock latch. Reads latest real ACB observation and TCXO
+ * age atomically, then projects the supplied local point to G. This is not
+ * evidence of IOB RX, a drift/uncertainty bound, or a map switch. It does not
+ * add T's500us acquisition advance. Failed reads leave output unchanged. */
+typedef struct {
+    audio_radio_instant remote;
+    uint32_t reference_sequence;
+    uint64_t reference_age_us;
+} ws63_radio_event_time;
+audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,
+    audio_radio_instant local,ws63_radio_event_time *out);
 /* Original native sync update still runs exactly once, including unbound ACBs.
  * Adds only a bounded observation; no application callback or allocation. */
 void evt_task_gle_acb_save_time_info(void *env,const void *event_info);
