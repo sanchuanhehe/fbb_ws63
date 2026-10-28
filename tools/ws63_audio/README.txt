@@ -320,3 +320,23 @@ pinned libraries and SDK; outputs: ignored artifacts/ws63-audio/NEW_* with sourc
 commands/logs/results and build hashes. None flashes, resets or accesses devices.
 These commands alone cannot prove parent/IOB coexistence, actual ISO establishment,
 termination or PCM. See docs/ws63_audio/live-parent-context.txt and execution-plan.txt.
+
+Live-parent control campaign
+  python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1
+  python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2
+After explicit application flashing with the existing serial_flash.py driver:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 --seconds 60
+Swap the installed node images and add --client-serial 23121305 for reversed
+physical roles. The campaign resets both authorized boards and runs normal SLE,
+SSAP and an IOB rejection transaction; it does not flash or establish ISO.
+It saves raw UART/reset logs, expected image hashes, driver snapshots and result
+JSON. Build manifests enable parent_context_audit, so old evidence keeps its scope.
+analyze_control.py independently selects the native map bits, checks two fresh
+references and peer identity, and requires old-plan STALE iff captured configuration
+changed. Dynamic maps are allowed; silently ignoring stale configuration is not.
+Both snapshots must be valid currently; disconnect must retire the old context.
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN
+  python3 tools/ws63_audio/test_control.py
+Offline analysis/tests have no device effects. Three test groups include changed
+maps/fields, false success/staleness, wrong peer/generation/handle, malformed,
+duplicate/missing records and absent retirement. See parent-control-milestone.txt.

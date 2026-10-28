@@ -7,6 +7,45 @@ import re
 from syncword_reference import expected as syncword_expected
 
 
+def native_sed_map(protocol):
+    """Independent bit selection from pinned lm_gle_acb_llcp_map_to_sed_map.
+    Native mapping excludes input bits0/22 and only consumes through bit77.
+    This is an ABI reference, not a general standard channel-map validator.
+    """
+    if len(protocol)!=10: raise ValueError('ten-byte native protocol map required')
+    src=int.from_bytes(protocol,'little')
+    bits=[i for i in range(1,78) if i!=22]
+    return sum(((src>>bit)&1)<<n for n,bit in enumerate(bits)).to_bytes(10,'little')
+
+
+def parent_context_checks(data,node,role,acb,references):
+    pattern=(rb'PARENT sample=(\d+) acb=(\d+) generation=(\d+) role=(\d+) seq=(\d+) '
+             rb'interval=(\d+) duration88=(\d+) duration92=(\d+) timeout_native=(\d+) addr_type=(\d+) '
+             rb'peer=([0-9a-f]{12}) wire_map=([0-9a-f]{20}) sed_map=([0-9a-f]{20}) revalidated=1 prior_result=(-?\d+) irq=0\r?\n')
+    names=('sample','acb','generation','role','sequence','interval','duration88','duration92','timeout_native','addr_type')
+    rows=[]
+    for row in re.findall(pattern,data):
+        values=dict(zip(names,map(int,row[:10])))
+        values.update(zip(('peer','wire_map','sed_map'),(x.decode() for x in row[10:13])))
+        values['prior_result']=int(row[13])
+        rows.append(values)
+    checks={'parent_count':len(rows)==2 and data.count(b'PARENT ')==2,
+            'parent_fields':False,'parent_maps':False,'parent_revalidation':False,
+            'parent_retired':len(re.findall(rb'PARENT_RETIRED result=-3\r?\n',data))==1 and data.count(b'PARENT_RETIRED ')==1}
+    if len(rows)==2 and len(references)==2:
+        checks['parent_fields']=all(
+            p['sample']==n+1 and p['acb']==acb and p['generation']==1 and p['role']==role and
+            p['sequence']==references[n]['sequence'] and p['interval']==references[n]['interval']==80 and
+            0<p['duration88']<=80 and 0<p['duration92']<=80 and p['timeout_native']>0 and
+            p['addr_type']==0 and p['peer']==f'0263000000{3-node:02x}' for n,p in enumerate(rows))
+        checks['parent_maps']=all(int(p['sed_map'],16)!=0 and
+            native_sed_map(bytes.fromhex(p['wire_map'])).hex()==p['sed_map'] for p in rows)
+        stable=tuple(k for k in rows[0] if k not in ('sample','sequence','prior_result'))
+        changed=any(rows[0][k]!=rows[1][k] for k in stable)
+        checks['parent_revalidation']=rows[0]['prior_result']==0 and rows[1]['prior_result']==(-7 if changed else 0)
+    return checks,rows
+
+
 def iob_reject_payload(instant):
     """Test profile, independent standard448-bit packing; no C codec import."""
     fields=[(1,8),(1,8),(instant,32),(80,16),(80,16),(125,16),(125,16),(1,8),
@@ -47,14 +86,14 @@ def analyze(out):
             signature=(f"SYNCWORD vectors={vectors['vectors']} hash={vectors['hash']} "
                        f"rejected_fsk={vectors['rejected_fsk']} mismatch=0 irq=0 scope=local-ABI").encode()
             checks['syncword_native_abi']=(data.count(b'SYNCWORD ')==1 and data.count(signature)==1)
-        native_role=None
+        native_role=None;native_acb=None
         if expected.get('llcp_binding_audit'):
             binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)
             checks['llcp_binding']=len(binding)==1
             count=1 if expected.get('iob_reject_audit') else 0
             checks['llcp_cleanup']=len(re.findall(f'LLCP_END close=0 destroyed=1 queued=0 submitted={count} received={count}'.encode(),data))==1
             checks['llcp_fault_context']=len(re.findall(rb'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0',data))==1 and data.count(b'LLCP_EVENT ')==(3 if expected.get('iob_reject_audit') else 1)
-            if len(binding)==1: native_role=int(binding[0][1])
+            if len(binding)==1: native_acb,native_role=map(int,binding[0])
         iob_payload=None
         if expected.get('iob_reject_audit'):
             role=native_role
@@ -102,7 +141,12 @@ def analyze(out):
                     4000<(last['remote']-first['remote'])%(2**30)<24000 and
                     4000<(last['local']-first['local'])%(2**30)<24000)
             checks['radio_reference_retired']=len(re.findall(rb'CLOCK_RETIRED result=-3\r?\n',data))==1
+        parents=[]
+        if expected.get('parent_context_audit'):
+            parent_checks,parents=parent_context_checks(data,expected['node'],native_role,native_acb,references)
+            checks.update(parent_checks)
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if parents: boards[sn]['parent_contexts']=parents
         if references: boards[sn]['radio_references']=references
         if iob_payload: boards[sn]['iob_establish_payload']=iob_payload
     role_audit=any(e.get('llcp_binding_audit') for e in manifest['expected_boards'].values())

@@ -4,9 +4,49 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from analyze_control import analyze, iob_reject_payload
+from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_parent_context_evidence(self):
+        self.assertEqual(native_sed_map(bytes.fromhex('feffffffffffffffff3f')),bytes.fromhex('ffffffffffffffffff0f'))
+        # Dropped bits0/22/78/79 must not leak into the native map.
+        for bit in (0,22,78,79):
+            self.assertEqual(native_sed_map((1<<bit).to_bytes(10,'little')),bytes(10))
+        self.assertEqual(int.from_bytes(native_sed_map((1<<23).to_bytes(10,'little')),'little'),1<<21)
+        for node,role in ((1,0),(2,1)):
+            refs=[{'sequence':n,'interval':80} for n in (5,105)]
+            log=b''
+            for sample,seq in ((1,5),(2,105)):
+                log+=(f'[AUDIOCTRL] PARENT sample={sample} acb=3 generation=1 role={role} seq={seq} interval=80 '
+                    f'duration88=4 duration92=8 timeout_native=500 addr_type=0 peer=0263000000{3-node:02x} '
+                    'wire_map=feffffffffffffffff3f sed_map=ffffffffffffffffff0f revalidated=1 prior_result=0 irq=0\n').encode()
+            log+=b'[AUDIOCTRL] PARENT_RETIRED result=-3\n'
+            check=lambda data: all(parent_context_checks(data,node,role,3,refs)[0].values())
+            self.assertTrue(check(log))
+            for old,new in ((b'PARENT sample=1',b'MISSING sample=1'),(b'acb=3',b'acb=2'),
+                (b'generation=1',b'generation=2'),(b'seq=105',b'seq=106'),(b'interval=80',b'interval=40'),
+                (b'duration88=4',b'duration88=0'),(b'duration92=8',b'duration92=81'),
+                (b'timeout_native=500',b'timeout_native=0'),(b'addr_type=0',b'addr_type=1'),
+                (b'peer=0263',b'peer=0264'),(b'sed_map=ff',b'sed_map=fe'),
+                (b'revalidated=1',b'revalidated=0'),(b'irq=0',b'irq=1'),(b'result=-3',b'result=0')):
+                self.assertFalse(check(log.replace(old,new)),(node,old,new))
+            self.assertFalse(check(log.replace(b'timeout_native=500',b'timeout_native=501',1)))
+            # A real update invalidates the OLD plan, while the fresh snapshot
+            # remains usable. Merely ignoring STALE must not turn this green.
+            updated=log.replace(b'timeout_native=500',b'timeout_native=501',1)
+            lines=updated.splitlines(keepends=True)
+            lines[1]=lines[1].replace(b'prior_result=0',b'prior_result=-7')
+            self.assertTrue(check(b''.join(lines)))
+            maps=log.splitlines(keepends=True)
+            maps[1]=maps[1].replace(b'wire_map=feffffffffffffffff3f',b'wire_map=0effbf3ff0ffffffff3f').replace(
+                b'sed_map=ffffffffffffffffff0f',b'sed_map=87ffff0ffcffffffff0f')
+            self.assertFalse(check(b''.join(maps)))
+            maps[1]=maps[1].replace(b'prior_result=0',b'prior_result=-7')
+            self.assertTrue(check(b''.join(maps)))
+            self.assertFalse(check(log.replace(b'prior_result=0',b'prior_result=-7')))
+            self.assertFalse(check(log+log.splitlines(keepends=True)[0]))
+            self.assertFalse(check(log+b'[AUDIOCTRL] PARENT_RETIRED result=-3\n'))
+
     def test_strict_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             out=Path(directory)

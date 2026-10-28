@@ -32,6 +32,7 @@ def main():
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
+                      'parent_context_audit':m.get('parent_context_audit',False),
                       'syncword_audit':m.get('syncword_audit',False),
                       'iob_reject_audit':m.get('iob_reject_audit',False),
                       'identity_scope':'expected installed image; not device readback'}

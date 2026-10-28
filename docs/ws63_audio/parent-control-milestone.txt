@@ -1,0 +1,115 @@
+Live-parent ACB control hardware milestone
+=========================================
+2026-10-29 Asia/Singapore. Full M0-M5 goal ACTIVE, not complete.
+Predecessor:e6a97e672dc579532812934500947cc22d2c1955.
+
+Result and scope
+----------------
+Both physical-board role mappings pass the new parent-context checks and the
+existing one-shot SLE/SSAP/standard IOB-rejection checks. This proves runtime
+read/revalidate/retire on the live parent. It does NOT create an IOB task, send
+PCM, demonstrate terminate0x1e, or pass full ordinary SLE regression.
+G is application node1/client, T node2/server in both runs; only the physical
+boards exchange roles. Independent radio/application-role permutations remain.
+Each board has two snapshots roughly one second apart, not a stability long test.
+
+Important observed configuration change
+---------------------------------------
+Common initial protocol map: feffbfffffffffffff3f
+Common initial SED map:      ffffffffffffffffff0f
+Forward second protocol map:0effbf3ff0ffffffff3f
+Forward second SED map:     87ffff0ffcffffffff0f
+Reverse second protocol map:feffbf0f00f8ffffff3f
+Reverse second SED map:     ffffff0300feffffff0f
+Both boards agree within each run. Native conversion and an independent Python
+bit-selection reference agree on all four snapshots/run. This is native ABI
+evidence, not a general validation of every standard channel-map combination.
+All samples: interval80 native ticks=10ms; event88 and92 both8 ticks=1000us;
+timeout_native500 (units not inferred); address type0 and expected peer address.
+Old snapshot revalidation returns STALE(-7) after the map changes; the current
+snapshot revalidates successfully. After native disconnect it returns STATE(-3).
+All recorded callback/control events have irq0. Queued LLCP ingress ends at0,
+destroyed1,submitted1,received1 per board; SSAP native detach_failed0.
+No cross-device timestamp subtraction or calibrated latency claim is made.
+
+The first hardware run is retained as FAIL:
+  artifacts/ws63-audio/control-parent-forward-r1
+It incorrectly assumed the first configuration would stay unchanged for1s and
+treated any old-snapshot STALE as a campaign failure. Both boards then requested
+normal disconnect. The corrected test keeps current-snapshot validation and
+records old-snapshot status. Offline analysis only accepts STALE when the captured
+configuration actually differs; it rejects unconditionally ignored errors or
+claimed stability. This changes a test assumption, not the adapter's stale guard.
+
+Artifacts and provenance
+------------------------
+All paths below are relative to artifacts/ws63-audio/:
+  build-parent-control-node1-r2, build-parent-control-node2-r2
+  flash-parent-control301-r2, flash-parent-control305-r2
+  control-parent-forward-r2:301 G/client,305 T/server; independent result PASS
+  flash-parent-control301-reverse-r2, flash-parent-control305-reverse-r2
+  control-parent-reverse-r2:305 G/client,301 T/server; independent result PASS
+Each campaign includes raw .uart.bin, reset logs, device mapping, campaign.json,
+control-result.json and snapshots of the analyzer/driver. No debugger writes to
+connection parameters. Flash receipts contain image/package SHA256 and command
+exits; reset and flash processes completed before each next device operation.
+The separate QEMU research job in its own artifacts worktree was not interrupted.
+Both boards currently have the reverse mapping's r2 control images and completed
+their normal disconnect. Original ROM/Flash and all r40/r44/r45 artifacts remain.
+
+Node1 signed SHA256:
+308bcf213ab74b4eb684d275b4519c8b626875afd7c8727c50d130b1a46a1a84
+Node1 ELF SHA256:
+0a3dcf32a689c3e64e280fdf53de373abb5028a1d78e32ae69d2c0bed14fb6ea
+Node2 signed SHA256:
+aaf20ccc42d40dcc22f064d229e6436c270f0cb359649dfcac70c9c507b4c78d
+Node2 ELF SHA256:
+8997e827de90018b6faf095800581bbc7a364a971eb6df2f31d68ebab910090e
+Both SDK builds/sign/package and final Host/LLCP/native-config audits pass.
+parent-control-milestone/analyzer-tests-r2.log and .json retain3/3 offline unittest
+groups PASS; driver/analyzer snapshots are alongside them. Initial test logs
+are preserved too. The12 host C groups
+remain at host-live-parent-r3 from the predecessor; no new core/platform C change
+in this milestone. Do not describe them as newly executed hardware tests.
+Builds were based on e6a97e672 plus recorded source changes. Their source hashes,
+not the predecessor alone, identify each firmware. parent-control-milestone/
+release.json records the source/evidence commit and source-to-build comparison.
+
+Reproduction (root directory; use new artifact names)
+----------------------------------------------------
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1
+python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py 23121301 artifacts/ws63-audio/NEW_NODE1 artifacts/ws63-audio/NEW_FLASH301 --entry ws63-audio --baud 921600
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py 23121305 artifacts/ws63-audio/NEW_NODE2 artifacts/ws63-audio/NEW_FLASH305 --entry ws63-audio --baud 921600
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_FORWARD --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 --seconds 60
+For reverse: flash node2 to301, node1 to305, then use a new campaign directory and
+--client-serial 23121305. Offline recomputation:
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_FORWARD
+Flash changes application0x230000 and resets; campaign resets/runs radio; offline
+analysis/build/test do not change devices. Dependencies in tools README.
+
+Consequences for the next normal IOB integration
+----------------------------------------------
+Do not wait for a permanently stable map or freeze ordinary ACB updates to make
+a test pass. A pending or later map change must invalidate/replan pending IOB
+construction or be applied to the child with the verified effective-time rules.
+The snapshot is not a scheduler reservation: future instant, acquisition window,
+parent phase and publication races still need admission/revalidation.
+T/XS10002 V2.2.0 sections7.2.9/7.3.2.21 describe map changes at an effective slot;
+the pinned lm_gle_acb_set_map even has an old/new-map combination path while a
+map service exists. Exact parent/child propagation and pending-state ABI remain
+to be verified, not inferred from two periodic snapshots.
+
+Additional local ABI evidence: abi-live-parent-r1/evt_task_gle_iob.c.obj.asm,
+evt_task_gle_iob_process_rx_desc_isr+0x38..0x68 calls connection_established when
+RX status bit0 is clear, BEFORE checking the fuller0x3b3f error mask. Its name/
+env118 flag cannot establish valid peer data reception. Normal completion must
+also require valid actual RX/data-path evidence; constructor0 and LLCP ACK are
+insufficient. Existing native RX adapter already filters errors before queuing.
+That same object shows update_sed calling config_map, which initially writes a
+single-channel map; lm_gle_iob_sed_init later writes the supplied legacy map.
+Do not assume arbitrary later update_sed calls preserve an inherited parent map.
+Keep initialization ordering, later-map lifetime and active update callers in the
+next audit. Standard PCM framing/capacity/credits, normal termination and all
+M2-M5 gates, including prior r44 loss/heap failures, remain incomplete.

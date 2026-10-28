@@ -9,6 +9,12 @@ has host/static/build evidence only; no new RF result. It does not reserve the
 scheduler or authorize construction. Next: live-parent two-board checks,
 atomic dispatch-time admission/conversion, then normal establishment/termination.
 The full M0-M5 goal was checked active; it remains incomplete.
+Follow-up parent-control-milestone.txt now supplies runtime checks in both
+physical-board radio-role mappings. Native channel maps change within one second;
+current converted maps agree with SED, old-context revalidation returns STALE and
+parent disconnect invalidates the snapshot. Original failed stability assumption
+is retained. Normal ISO construction, child map-update timing, admission and
+termination remain open; these short control runs do not establish IOB or PCM.
 
 Current evidence: control-milestone.txt records real two-board SSAP method/error
 transactions. iob-negotiation-milestone.txt records standard wire/source and
