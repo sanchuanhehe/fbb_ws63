@@ -4,7 +4,7 @@
 static uint16_t le16(const uint8_t *p) { return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1]<<8)); }
 static void put16(uint8_t *p, uint16_t n) { p[0]=(uint8_t)n; p[1]=(uint8_t)(n>>8); }
 static int context(audio_ssap *s) { return s && s->ops.in_task && s->ops.in_task(s->ops.user); }
-static int ready(audio_ssap *s) { return s->active && !s->closing && !s->faulted; }
+static int ready(audio_ssap *s) { return s->active && !s->closing && !s->faulted && s->transport_error==AUDIO_OK; }
 static void complete(audio_ssap *s,audio_result r,uint8_t error,const uint8_t *p,uint16_t n)
 {
     uint16_t handle=s->pending_handle; s->pending=0; s->request_sent=0;
@@ -180,6 +180,14 @@ static void transmit(audio_ssap *s)
         memset(t,0,sizeof(*t)); s->tx_head=(uint8_t)((s->tx_head+1u)%AUDIO_SSAP_QUEUE); --s->tx_count;
     } else t->offset=(uint16_t)(t->offset+take);
 }
+audio_result audio_ssap_transport_failed(audio_ssap *s,audio_result error)
+{
+    if (!context(s)) return AUDIO_E_CONTEXT;
+    if (!s->active || s->closing) return AUDIO_E_STATE;
+    if (error==AUDIO_OK) return AUDIO_E_ARGUMENT;
+    if (s->transport_error==AUDIO_OK) s->transport_error=error;
+    return AUDIO_OK;
+}
 audio_result audio_ssap_poll(audio_ssap *s,uint64_t now)
 {
     if (!context(s) || s->polling) return AUDIO_E_CONTEXT;
@@ -192,6 +200,7 @@ audio_result audio_ssap_poll(audio_ssap *s,uint64_t now)
         memset(s->rx,0,sizeof(s->rx)); memset(s->tx,0,sizeof(s->tx)); memset(s->assembly,0,sizeof(s->assembly));
         s->rx_count=0; s->tx_count=0; s->peer_pending=0; s->polling=0; return AUDIO_OK;
     }
+    if (s->transport_error!=AUDIO_OK) fault(s,s->transport_error);
     if (s->pending && now>=s->request_deadline_ms) fault(s,AUDIO_E_TIMEOUT);
     if (s->peer_pending && now>=s->peer_deadline_ms) fault(s,AUDIO_E_TIMEOUT);
     for (unsigned i=0;i<3 && ready(s);++i) {

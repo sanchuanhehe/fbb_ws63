@@ -62,4 +62,12 @@ set(MAIN_COMPONENT
 
 set(LIB_OUT_PATH ${BIN_DIR}/${CHIP}/libs/bluetooth/bth/${TARGET_COMMAND})
 
+if("$ENV{WS63_AUDIO}" STREQUAL "1")
+    if(NOT EXISTS "$ENV{WS63_AUDIO_HOST_OVERLAY}")
+        message(FATAL_ERROR "Build audio with tools/ws63_audio/build_audio.py (audited Host overlay required)")
+    endif()
+    set(LINK_LIB_bth_gle "$ENV{WS63_AUDIO_HOST_OVERLAY}" CACHE FILEPATH "Audio Host ABI overlay" FORCE)
+else()
+    unset(LINK_LIB_bth_gle CACHE)
+endif()
 build_component()

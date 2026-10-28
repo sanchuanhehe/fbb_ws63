@@ -21,6 +21,44 @@ REPAIRS = {
     'lm_gle_iob_disc.c.obj': ['lm_gle_send_llcp_iob_terminate_ind', 'lm_gle_iob_send_terminate_process'],
     'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_tx_ack_tx_node'],
 }
+HOST_LIB = ROOT / 'src/protocol/bt/host/gle/ws63-liteos-app/libbth_gle.a'
+HOST_PIN = 'b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0'
+
+
+def prepare_host(out):
+    """Keep the original task sender under an alias; gate every relocated call."""
+    if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
+        raise RuntimeError('Host ABI hash changed; re-audit before overlaying')
+    out.mkdir(parents=True, exist_ok=False)
+    archive = out / HOST_LIB.name
+    shutil.copy2(HOST_LIB, archive)
+    obj = out / 'cs_ui.c.obj'
+    obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,obj.name]))
+    before = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',obj], text=True)
+    (out/'cs_ui.before.asm').write_text(before)
+    symbols = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',obj], text=True)
+    if not any('.text.cs_task_send' in l and l.endswith(' cs_task_send') and l.startswith('00000000') for l in symbols.splitlines()):
+        raise RuntimeError('Host sender section/offset no longer matches audited alias')
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_cs_task_send=.text.cs_task_send:0,global,function',
+        '--weaken-symbol=cs_task_send',obj],check=True)
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
+    after = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',obj], text=True)
+    (out/'cs_ui.after.asm').write_text(after)
+    nm = subprocess.check_output([TOOL/'riscv32-linux-musl-nm',obj],text=True)
+    if ' W cs_task_send' not in nm or ' T native_cs_task_send' not in nm:
+        raise RuntimeError('Host overlay gate/alias binding mismatch')
+    # Calls inside this object must still name cs_task_send, not a local alias.
+    if 'R_RISCV_CALL\tcs_task_send' not in after and 'R_RISCV_CALL_PLT\tcs_task_send' not in after:
+        raise RuntimeError('No interposable native task calls found')
+    (out/'manifest.json').write_text(json.dumps({
+        'original':str(HOST_LIB),'original_sha256':HOST_PIN,
+        'alias':'native_cs_task_send','weak':'cs_task_send',
+        'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
+        'scope':'link-time ABI adaptation; no channel binding or RF verification',
+    },indent=2)+'\n')
+    assert hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() == HOST_PIN
+    return archive
 
 
 def prepare(out):

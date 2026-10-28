@@ -1,0 +1,134 @@
+/* Host ABI model: deliberately not RF interoperability evidence. */
+#include "ws63_native_ssap.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+static unsigned irq_depth, in_irq, alloc_fail, allocations, frees, sends, delegates, resumes;
+static unsigned methods, completions, faults, close_in_fault;
+static long tid=7;
+static uint64_t clock_us;
+static int native_status, connected=1;
+static uint8_t link_bytes[40], borrowed[300], envelope[10], sent[256], completed[256];
+static uint16_t sent_length, completed_length;
+static audio_result completed_result, fault_result;
+static uint32_t generation;
+static void put16(uint8_t *p,unsigned v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
+static unsigned get16(const uint8_t *p) { return p[0]+256u*p[1]; }
+unsigned int osal_irq_lock(void) { return irq_depth++; }
+void osal_irq_restore(unsigned int key) { assert(irq_depth==key+1); irq_depth=key; }
+int osal_in_interrupt(void) { return (int)in_irq; }
+long osal_get_current_tid(void) { return tid; }
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+void *ws63_ssap_test_pointer(uint32_t p) { assert(p==123); return borrowed; }
+void *cs_tl_find_by_lcid(uint8_t protocol,uint16_t lcid)
+{ assert(protocol==1); return connected && lcid==7?link_bytes:NULL; }
+void native_cs_task_send(void *link) { assert(!irq_depth && !in_irq); assert(link); ++resumes; }
+void __real_ssap_recv_tm_data_cbk(uint32_t type,void *msg)
+{ assert(!irq_depth); assert(type==7 && msg==envelope); ++delegates; }
+void *btos_new(uint32_t n)
+{ assert(!irq_depth && !in_irq); if (alloc_fail) return NULL; ++allocations; return malloc(n); }
+static int native_send(void *buffer,void *link)
+{
+    uint8_t *p=buffer; assert(link==link_bytes && !irq_depth && !in_irq);
+    assert(get16(p+2)==16 && p[8]==1 && get16(p)>=16);
+    sent_length=(uint16_t)(get16(p)-16); assert(sent_length<=sizeof(sent));
+    memcpy(sent,p+20,sent_length); ++sends; ++frees; free(buffer); return native_status;
+}
+typedef int (*send_fn)(void *,void *);
+send_fn cs_protocol_send_pdu_cbk_get(uint8_t protocol) { assert(protocol==1); return native_send; }
+static void callback_context(void) { assert(!irq_depth && !in_irq && tid==7); }
+static uint8_t access_method(void *u,uint16_t handle)
+{ (void)u; callback_context(); return handle==0x1234?0:1; }
+static uint8_t method(void *u,uint16_t handle,int cmd,const uint8_t *p,uint16_t n,uint8_t *out,uint16_t *len)
+{
+    (void)u; callback_context(); assert(handle==0x1234 && cmd==0 && n==1 && p[0]==0x5a);
+    assert(*len>=1); out[0]=0xa5; *len=1; ++methods; return 0;
+}
+static void complete(void *u,uint32_t gen,uint16_t handle,audio_result r,uint8_t error,const uint8_t *p,uint16_t n)
+{
+    (void)u; callback_context(); assert(gen==generation && handle==0x1234 && error==0);
+    completed_result=r; completed_length=n; if(n) memcpy(completed,p,n); ++completions;
+    assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT);
+}
+static void fault(void *u,audio_result r)
+{
+    (void)u; callback_context(); fault_result=r; ++faults;
+    assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT);
+    if(close_in_fault) assert(ws63_native_ssap_close(7)==AUDIO_OK);
+}
+static audio_ssap_ops app={NULL,NULL,NULL,access_method,method,complete,fault};
+static void bind_next(void)
+{
+    connected=1; memset(link_bytes,0,sizeof(link_bytes)); put16(link_bytes+22,7);
+    link_bytes[26]=1; link_bytes[30]=2; ++generation;
+    assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_OK);
+}
+static void teardown(void)
+{
+    assert(ws63_native_ssap_close(7)==AUDIO_OK);
+    assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(ws63_native_ssap_detach(7)==AUDIO_E_BUSY); /* native TL still alive */
+    connected=0; assert(ws63_native_ssap_detach(7)==AUDIO_OK);
+}
+static void ingress(const uint8_t *p,unsigned n)
+{
+    memset(envelope,0,sizeof(envelope)); put16(envelope,7); envelope[6]=123;
+    put16(borrowed,n+16); put16(borrowed+2,16); memcpy(borrowed+20,p,n);
+    __wrap_ssap_recv_tm_data_cbk(7,envelope);
+    /* Borrowed memory can disappear immediately. The component has no refs. */
+    memset(borrowed,0xcc,sizeof(borrowed));
+}
+int main(void)
+{
+    const uint8_t request[]={0x13,3,0x34,0x12,0x5a}, response[]={0x14,3,0xa5}, other[]={2,3};
+    bind_next(); assert(ws63_native_ssap_bind(7,2,251,1,&app)==AUDIO_E_BUSY);
+    /* Existing native request/queued task blocks a new local method request. */
+    link_bytes[4]=1; assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_E_BUSY); link_bytes[4]=0;
+    link_bytes[8]=1; assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_E_BUSY); link_bytes[8]=0;
+    link_bytes[31]=1; assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_E_BUSY); link_bytes[31]=0;
+    assert(ws63_native_ssap_call(7,0x1234,0,request+4,1)==AUDIO_OK);
+    cs_task_send(link_bytes); assert(resumes==0);
+    alloc_fail=1; assert(ws63_native_ssap_poll()==AUDIO_OK); assert(!sends && !faults);
+    alloc_fail=0; assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(sends==1 && sent_length==sizeof(request) && !memcmp(sent,request,sizeof(request)));
+    ingress(response,sizeof(response)); assert(!completions);
+    assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(completions==1 && completed_result==AUDIO_OK && completed_length==1 && completed[0]==0xa5 && resumes==1);
+    ingress(other,sizeof(other)); assert(delegates==1);
+    ingress(request,sizeof(request)); assert(!methods);
+    assert(ws63_native_ssap_poll()==AUDIO_OK); assert(methods==1);
+    assert(sent_length==sizeof(response) && !memcmp(sent,response,sizeof(response)));
+    tid=8; assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_E_CONTEXT);
+    assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT); tid=7;
+    /* Pending copied RX is dropped during close, without late application calls. */
+    ingress(request,sizeof(request)); teardown(); assert(methods==1);
+    assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_STATE);
+    connected=1; assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_ARGUMENT);
+    bind_next(); assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_OK);
+    for(unsigned i=0;i<AUDIO_SSAP_QUEUE+1;++i) ingress(request,sizeof(request));
+    assert(!faults); assert(ws63_native_ssap_poll()==AUDIO_E_STATE);
+    assert(faults==1 && fault_result==AUDIO_E_QUEUE_FULL && completions==2 && completed_result==AUDIO_E_QUEUE_FULL && methods==1);
+    cs_task_send(link_bytes); assert(resumes==1); teardown();
+    bind_next(); close_in_fault=1;
+    in_irq=1; ingress(request,sizeof(request)); assert(faults==1); in_irq=0;
+    assert(ws63_native_ssap_poll()==AUDIO_E_STATE); assert(faults==2 && fault_result==AUDIO_E_CONTEXT);
+    teardown(); close_in_fault=0;
+    bind_next(); native_status=5;
+    assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_OK);
+    assert(ws63_native_ssap_poll()==AUDIO_E_STATE);
+    unsigned old_sends=sends; assert(ws63_native_ssap_poll()==AUDIO_E_STATE && sends==old_sends);
+    assert(completed_result==AUDIO_E_DATA && faults==3 && allocations==frees); teardown(); native_status=0;
+    bind_next(); assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_OK);
+    connected=0; assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(completed_result==AUDIO_E_CANCELLED); assert(ws63_native_ssap_detach(7)==AUDIO_OK);
+    bind_next(); put16(envelope,7); envelope[6]=123; put16(borrowed,16); put16(borrowed+2,16);
+    __wrap_ssap_recv_tm_data_cbk(7,envelope); assert(faults==3);
+    assert(ws63_native_ssap_poll()==AUDIO_E_STATE && faults==4 && fault_result==AUDIO_E_DATA); teardown();
+    put16(envelope,99); __wrap_ssap_recv_tm_data_cbk(7,envelope); assert(delegates==2);
+    ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
+    assert(stats.queue_overflow==1 && stats.native_resumed==1 && stats.send_failed==1 && stats.stale==1);
+    assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
+    return 0;
+}

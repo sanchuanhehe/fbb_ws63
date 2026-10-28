@@ -47,6 +47,7 @@ typedef struct {
 } audio_ssap_tx;
 typedef struct {
     audio_ssap_ops ops;
+    audio_result transport_error; /* latched; callbacks only from poll */
     uint32_t generation;
     uint64_t now_ms, request_deadline_ms, peer_deadline_ms;
     uint16_t mtu, pending_handle;
@@ -70,5 +71,6 @@ audio_result audio_ssap_call(audio_ssap *, uint16_t handle, int command,
  * Owned malformed methods are consumed and rejected by poll(), never delegated.
  * QUEUE_FULL requires transport backpressure or channel teardown, not drop. */
 audio_result audio_ssap_receive(audio_ssap *, uint32_t generation, const uint8_t *, uint16_t);
+audio_result audio_ssap_transport_failed(audio_ssap *, audio_result);
 audio_result audio_ssap_poll(audio_ssap *, uint64_t now_ms);
 #endif

@@ -122,3 +122,12 @@ See ssap-method-milestone.txt: bounded standard method transactions and ordered
 fragmentation implemented and3/3 host groups pass; SDK compilation passes.
 Native sole-owner dispatch/send bridge, service discovery and real transactions
 remain absent. AUDIO_BACKEND_SSAP is still not claimed; M0 remains incomplete.
+
+Native SSAP bridge milestone (not channel activation)
+----------------------------------------------------
+See native-ssap-abi.txt. Pinned Host RX wrapper and native client task gate are
+linked into the formal candidate, with exact call-site/static ownership audit.
+4/4 ASan/UBSan host groups pass; SDK compile/sign/package pass. No native channel
+is bound yet: normal lifecycle/initial info, Host polling, service access and
+real peer transaction remain open. Neither board changed in this milestone.
+M0-M5 remain active; ordinary SLE, ISO termination and PCM acceptance not claimed.

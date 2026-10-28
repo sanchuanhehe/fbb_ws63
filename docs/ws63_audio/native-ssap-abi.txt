@@ -1,0 +1,118 @@
+WS63 native SSAP method bridge: ABI, ownership and remaining gates
+================================================================
+2026-10-29. Source parent6153df510fb7c4b825feca84f3698d8e9fe806a0;
+implementation is the Git commit containing this document. Build manifest keeps
+parent/dirty provenance and exact source snapshots/hashes. M0-M5 remains ACTIVE.
+No board was flashed, reset or accessed for this milestone. Both remain onr43resource.
+
+Pinned input and evidence
+-------------------------
+src/protocol/bt/host/gle/ws63-liteos-app/libbth_gle.a
+SHA256 b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+Controller input remains pinned by native-iob-abi.txt. No vendor archive changes.
+artifacts/ws63-audio/control-abi/: original manager/manager_ui/PDU disassembly.
+artifacts/ws63-audio/build-native-ssap-r2/host-overlay/: archive, before/after
+cs_ui disassembly, pinned manifest; linked.asm/symbols.txt show final resolution.
+prepare_host() can reproduce extracted inputs from the pinned shipped archive.
+Primary standard/wire contract remains ssap-method-milestone.txt. ABI below is
+from this WS63 library, not inferred from a different SDK's struct declaration.
+
+RX: borrowed transport indication before vendor asynchronous copy
+----------------------------------------------------------------
+gle_tm_init registers ssap_recv_tm_data_cbk on fixed TCID10. --wrap substitutes
+the new producer at that external relocation. In the pinned implementation the
+10-byte envelope is BORROWED: LCID LE16+0, TCID LE16+2, buffer pointer LE32+6.
+Buffer: size LE16+0, offset LE16+2, bytes+4; PDU=buffer+4+offset, size-offset.
+The original producer allocates a copied envelope/buffer and posts the normal
+ssap_recv_data_ind_cbk to Host FSM. Its consumer frees only these copies.
+The new bridge therefore never frees the borrowed envelope/buffer.
+
+Unbound channels and non-method PDUs delegate to the original producer once.
+Bound method CMD/REQ/RSP and matching method-error PDUs are copied into a fixed
+4-slot ingress ring, with the channel generation captured at original ingress.
+There are two binding slots. Copy bounded by negotiated MTU251..256; assembled
+method bound1024 is separate. All rings/assemblies are static, total linked
+bindings BSS21040bytes (r2); this is not proof of sufficient runtime Host heap.
+Producer never invokes application logic. IRQ ingress for a bound channel,
+malformed buffer metadata, oversized PDU or full ring latches a fatal error.
+Host poll feeds copies to the method engine, which reports failure to a pending
+request and then the fault callback. Fault requires real channel teardown.
+Queued borrowed pointers are never retained. The test overwrites the input
+immediately after producer return to detect delayed reads or ownership mistakes.
+
+Bound pointer metadata is trusted native memory; this does not validate an
+arbitrary forged physical pointer. Both borrowed lifetime and actual Host task
+binding still need verification on hardware. No address or key is fabricated.
+
+TX: audited ownership transfer, not an air-completion claim
+---------------------------------------------------------
+cs_protocol_send_pdu_cbk_get(1) returns the SSAP send function. Allocation PDU+20:
+u16size=PDU+16,u16offset=16,byte8=1,PDU at+20. This recreates the audited native
+cs_pdu_new/_buff_new headroom layout without unchecked interior-null arithmetic.
+ssaps_pdu_data_send allocates its10-byte envelope and uses fixed TCID10. Missing
+link/allocation/transport rejection paths consume the payload allocation;
+accepted transport sends transfer it downstream. The bridge transfers once on
+calling this pinned function, including hard error results. A pre-transfer
+allocation failure retries the same PDU; a consumed hard failure faults without
+retry or double-free. This is control traffic allocation, not per-frame PCM.
+Result0 means Host acceptance ONLY; it is not PCM credit or RF completion.
+
+One local SSAP transaction owner
+-------------------------------
+Native client link: +4 current transaction pointer,+8 queued-task head,+22 LCID,
++26 protocol1,+30 state2 connected,+31 bit0 task-active. A local method request
+starts only when all three native transaction/queue/active indications are idle.
+While the method request is outstanding, cs_task_send is deferred; after response
+completion it resumes the original native queue. Commands and the opposite
+request direction retain the standard independent semantics. Fault/close holds
+the gate until the actual channel is removed, rather than draining stale tasks.
+
+cs_ui.c.obj calls its own cs_task_send. --wrap alone is insufficient. The isolated
+Host overlay weakens that definition and adds native_cs_task_send at the original
+section start. A new strong gate receives all audited native start/completion
+calls. The alias preserves the original sender and is never a recursive gate.
+Vendor archive hash is checked before and after; ordinary SDK and repair-probe
+builds unset the Host overlay cache. Only WS63_AUDIO uses this overlay/wrapper.
+Final-ELF audit checks registration TCID10 -> wrapper, both original queue entry
+call sites -> gate, gate -> original alias, and unowned RX -> original producer.
+
+Context/lifecycle contract and OPEN integration
+----------------------------------------------
+Bind/call/poll/close/detach must run on the actual single Host FSM task. Binding
+captures/checks that task identity, but cannot prove an arbitrary caller really
+is the native FSM. Owner must bind only after normal channel and initial info
+exchange, supply actual negotiated MTU/fragment capability and real service
+access/authentication callbacks, install periodic Host polling, and detach on
+native destruction before LCID/pointer reuse. Generation increases on fresh
+channels; timeout never permits reopening the same transport. Close from an
+application callback is deferred. Recursive poll/bind/detach is rejected.
+Detach requires native link disappearance, inactive core and empty ingress.
+
+These lifecycle hooks and real standard service discovery/access checks ARE NOT
+YET WIRED. No production caller binds this bridge. Native wrapper/gate are linked
+and passthrough while unbound; firmware verified-capability bits remain zero.
+The bridge does not advertise fake method handles, events, encryption or ISO.
+Periodic Host scheduler, channel event adapter, service DB, normal initial
+exchange, actual peer method response and ordinary SLE hardware regression are
+next. No claim of M0 completion, normal ISO, PCM or original termination RF pass.
+
+Validation and reproducibility
+------------------------------
+python3 tools/ws63_audio/test_host.py host-native-ssap-r2 --sanitize
+  4/4 groups PASS, Clang ASan+UBSan. LSan disabled for ptrace restriction.
+  Native SSAP model covers borrowed-copy lifetime, exact TX headroom/wire,
+  original-path delegation, native queue/transaction interlock and resume,
+  allocator retry, consumed TX error/no retry, close with queued ingress,
+  generation rejection, native disappearance cancellation, ISR/wrong-task,
+  recursive poll, callback-close, queue overflow and malformed buffer offset.
+  All modeled allocation transfers balanced; no IRQ/lock-held app callbacks.
+  Independent RF/controller behavior, two simultaneous bindings and platform
+  cross-thread teardown/reuse are not established by this model.
+python3 tools/ws63_audio/build_audio.py build-native-ssap-r2
+  SDK compile/sign/package PASS. host-link-audit.json six checks PASS.
+  Source snapshot comparison PASS; no audio/probe entry mixing.
+  signed SHA256 fa6aa083cb5f0b772c590bc546f37fdc4e8b9b148326f82e2c82cea180fa510b
+  ELF SHA256 d1e304826169f0bb98235dfc37aa6b493c606d35fe6f1b094de3b03e4494628a
+These exact output names already exist; use new artifact directory names to rerun.
+Raw logs, snapshots, overlay, ELF/map/package, manifests are under artifacts/.
+No hardware success is inferred from these four test groups or six static checks.

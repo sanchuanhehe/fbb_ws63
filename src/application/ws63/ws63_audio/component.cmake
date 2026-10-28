@@ -7,5 +7,6 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
     ${WS63_AUDIO_DIR}/platform/ws63_platform.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
+    ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
 list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core)

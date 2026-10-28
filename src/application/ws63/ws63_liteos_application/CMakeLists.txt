@@ -82,6 +82,7 @@ build_component()
 
 if("$ENV{WS63_AUDIO}" STREQUAL "1")
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=hci_gle_rx_icb_data)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=ssap_recv_tm_data_cbk)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=lm_gle_llcp_terminate_act)
     # Keep the integration candidate's native entry points for ABI inspection.
     # These roots do not enable RF or bypass the normal backend capability gate.
@@ -91,7 +92,13 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         -Wl,--undefined=evt_task_gle_acb_tx_ack_tx_node
         -Wl,--undefined=ws63_native_iob_bind
         -Wl,--undefined=ws63_native_iob_init
-        -Wl,--undefined=ws63_native_iob_poll)
+        -Wl,--undefined=ws63_native_iob_poll
+        -Wl,--undefined=ws63_native_ssap_bind
+        -Wl,--undefined=ws63_native_ssap_call
+        -Wl,--undefined=ws63_native_ssap_poll
+        -Wl,--undefined=ws63_native_ssap_close
+        -Wl,--undefined=ws63_native_ssap_detach
+        -Wl,--undefined=ws63_native_ssap_get_stats)
 endif()
 
 if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")

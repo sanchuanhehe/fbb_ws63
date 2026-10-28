@@ -4,13 +4,35 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
-from prepare_overlay import prepare, ROOT, TOOL, REPAIRS
+from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
+
+
+def audit_host_link(nm, disassembly):
+    """Check final call sites too: strong symbol presence alone is insufficient."""
+    def body(name):
+        match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not match: raise RuntimeError('Missing linked function: '+name)
+        return match.group(2)
+    wrapper=int(next(l.split()[0] for l in nm.splitlines() if l.endswith(' __wrap_ssap_recv_tm_data_cbk')),16)
+    init=body('gle_tm_init')
+    pattern=r'l\.li\s+a1,0x'+format(wrapper,'x')+r'\n[^\n]*\bli\s+a0,10\n[^\n]*<gle_tm_reg_fixed_tcid_cbk>'
+    checks={
+        'transport_tcid10_callback_is_wrapper':bool(re.search(pattern,init)),
+        'native_queue_start_is_gated':'<cs_task_send>' in body('cs_task_create_tl_connection'),
+        'native_queue_completion_is_gated':'<cs_task_send>' in body('cs_task_complete'),
+        'gate_has_original_fallback':'<native_cs_task_send>' in body('cs_task_send'),
+        'original_sender_does_not_reenter_gate':'<cs_task_send>' not in body('native_cs_task_send'),
+        'unowned_receive_has_original_fallback':'<ssap_recv_tm_data_cbk>' in body('__wrap_ssap_recv_tm_data_cbk'),
+    }
+    if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
+    return {'scope':'static ELF/ABI inspection only; no real channel bound','checks':checks}
 
 
 def main():
@@ -23,12 +45,13 @@ def main():
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
     overlay=prepare(out/'controller-overlay')
+    host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
     shutil.copytree(Path(__file__).parent,out/'tools',ignore=shutil.ignore_patterns('__pycache__'))
     sdk=ROOT/'src'; venv=Path('/home/sanchuanhehe/.hs-fbb/venv/bin')
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
-             WS63_AUDIO_BGTP_OVERLAY=str(overlay),CCACHE_DISABLE='1')
+             WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),CCACHE_DISABLE='1')
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
         from make_repair_probe import generate, RESOURCE_FIRMWARE
@@ -61,10 +84,18 @@ def main():
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
     for source in ('application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
-                   'protocol/bt/controller/bgtp/audio_overlay.cmake'):
+                   'protocol/bt/controller/bgtp/audio_overlay.cmake','protocol/bt/host/gle/bth_gle.cmake'):
         shutil.copy2(sdk/source,out/Path(source).name)
     nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',out/(prefix+'.elf')],text=True)
     (out/'symbols.txt').write_text(nm)
+    if not a.repair_probe:
+        addresses=[]
+        for name in ('cs_task_send','native_cs_task_send','__wrap_ssap_recv_tm_data_cbk','ws63_native_ssap_bind','ws63_native_ssap_poll'):
+            lines=[l for l in nm.splitlines() if l.endswith(' '+name)]
+            if len(lines)!=1 or ' T ' not in lines[0]:
+                raise RuntimeError('Host implementation not linked: '+name)
+            addresses.append(lines[0].split()[0])
+        if addresses[0]==addresses[1]: raise RuntimeError('Host gate aliases itself')
     for names in REPAIRS.values():
         for name in names:
             lines=[l for l in nm.splitlines() if l.endswith(' '+name)]
@@ -72,6 +103,8 @@ def main():
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
     (out/'linked.asm').write_text(disassembly)
+    if not a.repair_probe:
+        (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')

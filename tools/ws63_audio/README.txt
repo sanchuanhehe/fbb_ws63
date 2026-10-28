@@ -110,3 +110,18 @@ output: global env pointers, owned TXPD/common-buffer pointers, descriptor words
 It briefly halts/resumes the CPU (timing intrusive), never resets/flashes/frees
 or modifies application memory. Do not run during any RF test or build/flash.
 Read failures attempt resume before exit. Do not use it as real-time evidence.
+
+Native SSAP bridge (formal audio build only)
+  python3 tools/ws63_audio/test_host.py NEW_HOST_RUN --sanitize
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD
+Dependencies: existing pinned WS63 toolchain/Host archive, SDK Python environment;
+host tests additionally require Clang/CMake/CTest. No new Python package.
+prepare_overlay.py also exposes prepare_host(): makes a separate hash-pinned
+libbth_gle overlay with original sender alias and weak interposition point.
+Build driver invokes it only for WS63_AUDIO, keeps snapshots/ELF/map/symbols and
+checks actual receive registration + native queue call sites in final ELF.
+host-link-audit.json is static evidence, never an on-air pass. No command here
+opens USB/UART, flashes, resets or creates an actual SSAP channel. Archive input
+is unchanged. Normal SDK/repair-probe configurations remove the Host cache hook.
+The bridge is linked but not bound until normal lifecycle/service ownership and
+periodic Host task polling are integrated. See docs/ws63_audio/native-ssap-abi.txt.
