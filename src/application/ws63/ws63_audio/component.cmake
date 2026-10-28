@@ -5,6 +5,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
     ${WS63_AUDIO_DIR}/core/audio_media.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
+    ${WS63_AUDIO_DIR}/core/audio_iob_wire.c
     ${WS63_AUDIO_DIR}/platform/ws63_platform.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c

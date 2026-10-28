@@ -1,0 +1,108 @@
+IOB normal negotiation: wire contract and native dispatch gap
+===========================================================
+2026-10-29. Goal ACTIVE; M0-M5 incomplete. This is source/static/host evidence,
+NOT successful normal ISO negotiation, termination ACK, or PCM hardware proof.
+Source parent: cf5cc1de91f26241c76daa12781a812325498134. The local commit adding
+this file contains the codec, tests and reproducible ABI audit; resolve its hash
+with git log -1 --format=%H -- docs/ws63_audio/iob-negotiation-milestone.txt.
+Build source snapshot matches the component in that commit. Unrelated dirty
+.gitignore and historical tools were not incorporated.
+
+Pinned standard and representation
+----------------------------------
+Local opensparklink/sparklink-standards/10_接入层/
+T-XS-10002-2025_V2.2.0_星闪无线通信系统-接入层-同步低功耗空口SLE技术要求和测试方法.pdf
+SHA256 2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7.
+The previously extracted /tmp/ws63-audio-standards/10002.txt was byte-compared
+with pdftotext -layout output and is V2.2.0, not V2.1.1. Do not describe it as
+an unspecified revision. V2.1.1 is separately present, SHA256
+5df8f9ec6fa70978f538f26a0092c71c07dbe59b8cd73d192ebea9492e61adc1.
+Section6.1 defines least-significant bit/byte first. Sections7.3.2.32,37..41:
+
+opcode  payload bytes  function
+0x001e  4              terminate logical24bit ID/reason
+0x0022  56             unicast establishment indication
+0x0023  52             unicast parameter request
+0x0024  52             unicast parameter response
+0x0025  3              parameter update request
+0x0026  9              parameter update indication
+
+Use the normative field tables for0x25/26: the annex listing has different
+lengths (7/7), and is not silently used in place of the3/9-byte field tables.
+REQ and RSP tables also differ in raw max-time/new-packet +1 conventions;
+ESTABLISH's flush range differs from REQ/RSP. These differences remain explicit.
+The codec exposes RAW wire values and validates the particular opcode's table;
+it does not turn these into scheduler units or claim the ambiguity is resolved.
+Admission/scheduling requires a deliberate version-specific interpretation.
+
+Implemented core/audio_iob_wire.c/.h uses bytewise bit packing, no C bitfields
+or Controller struct casts. Supports the above six payloads; exact decode
+length, reserved-bit checks, enum/range checks, 30bit instant within32bit
+field, 24bit logical IDs, 12bit SDU and20bit period fields. Encoding validates
+before publishing bytes; failure leaves destination and written length intact.
+Decoding publishes no partial object. No heap, no callbacks, no device access.
+Payload excludes the native three-byte opcode/length envelope; it must NOT be
+passed straight into lm_gle_iob_start or the legacy0x22 handler.
+Frame-format capability, direction availability, RF capacity, MIC cost,
+security, parameter intersection and instant freshness are not codec decisions.
+
+Actual native gap (not inferred from symbol names alone)
+------------------------------------------------------
+Controller pinned SHA256017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+audit_iob_abi.py extracts original objects, relocation records, table bytes and
+symbol references. No patch is made by this audit.
+The46 native LLCP descriptors have6-byte entries: opcodeLE16, total lengthu8,
+destination moduleu8, flagsu16. find_desc/find_opcode iterate by6; prog_llcp
+sets byte2 to total_length-3, allocates/copies total_length. Receive rejects a
+different total length BEFORE handing off its copied FSM message.
+0x22 descriptor expects60bytes including3-byte envelope, versus59 for the
+standard56-byte payload. It routes to ACB LM module0x1f/event0x60022.
+The connected ACB action table routes0x60022 to lm_gle_img_tnode_setup_act.
+Relocations prove that handler invokes lm_gle_tnode_img_setup,
+lm_gle_imb_send_connect_req_evt and lm_gle_acb_create_tnode_imb_srv. It is a
+legacy IMB path, not the missing new unicast negotiation implementation.
+0x23..26 have NO native descriptor. Native TX drops an unrecognized opcode;
+native RX sends unknown response. Appending sender code alone cannot fix this.
+Original lm_gle_iob_init_desc is ret; archive has no undefined references to
+lm_gle_iob_start_master/slave outside their defining object. This is an archive
+call-site fact, not a proof that all ROM function-pointer paths are absent.
+The HCI command-group/normal ISO Host API audit is still outstanding.
+
+Required integration next
+-------------------------
+1. Add one version-selected Controller dispatch owner for0x22..26 with correct
+   descriptor lengths, G/T rules, encryption checks and bounded task delivery.
+   Preserve ordinary SLE routes. Do not simply forward these PDUs to old IMB.
+2. Implement group/member request/accept/reject, logical ID allocation, timeouts
+   and generation/ACB binding. Obtain actual ACB role/reference at task boundary.
+3. Translate agreed parameters into pinned local IOB startup layout and choose
+   future activation from ACB timing. Audit all consumed offsets and initialize
+   the otherwise-empty IOB LM descriptor; do not manually prewrite two anchors.
+4. Connect native completion/peer terminate/radio ACK/scheduler stop/cleanup.
+   Only after this can native_iob_bind use a genuinely negotiated logical ID.
+5. Connect Host commands/credits/data paths and actual PCM services. Current
+   backend stays unsupported; codec support is NOT advertised as ISO readiness.
+
+Validation / reproduction
+-------------------------
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI_RUN
+python3 tools/ws63_audio/test_host.py NEW_HOST_RUN --sanitize
+python3 tools/ws63_audio/build_audio.py NEW_BUILD
+These three commands do not flash or reset a board. New directory names required.
+Authoritative evidence under artifacts/ws63-audio/:
+  abi-iob-lifecycle-r2/result.json + extracted objects/asm/data: pinned facts
+    match; normal_iso_ready=false. r1 lacked the explicit handler call-chain audit.
+  host-iob-wire-r1/:6/6 CTest groups PASS with Clang ASan/UBSan. LSan disabled
+    because environment uses ptrace. Independent56byte golden vector checks
+    decoded values and encoding;52byteREQ/RSP,3/9byteupdate,4byteterminate;
+    all short lengths, extra length, unknown opcode, reserved/enum/width failures,
+    raw RSP zero versus REQ restrictions, output guards/unchanged failures,
+    maximum field sizes and448 single-bit mutations. Wire maxima are NOT radio
+    capacity evidence and no cross-vendor vector is claimed.
+  build-iob-wire-r1/:SDK compile/sign/package PASS; source snapshot matches.
+    Default idle formal entry; codec compiled but unused sections may be GC'd.
+    Signed SHA256 b9587bf7c74739d8e63b226a9113d5337f6324ecb99a2c763e1f974212817aa3
+    ELF SHA256 43c03124cf916944c72efe60e760b7eb21987ef7114d44b4800c712bc9be72fb
+No device operation this milestone. Both boards retain control-r4 (301=node2,
+305=node1). Previous normal SSAP control passes remain separate; PCM/ISO/ACK,
+full SLE regression, security, role long-runs and M5 are NOT newly tested.

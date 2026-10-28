@@ -160,3 +160,16 @@ single boot and native owner cleanup; a firmware success flag alone is rejected.
 The1000ms inter-phase pause is a controlled test pacing choice, not protocol
 readiness, ISO synchronization or end-to-end latency evidence. There is no audio
 service, PCM stream, encryption or full SLE-regression pass in this campaign.
+
+Normal IOB wire/ABI audit (read-only; no device operation)
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI_RUN
+  python3 tools/ws63_audio/test_host.py NEW_HOST_RUN --sanitize
+Inputs: pinned original Controller archive and bundled RISC-V ar/nm/objdump/
+objcopy; Python standard library. Output: artifacts/ws63-audio/NEW_ABI_RUN
+with original object/relocation/table evidence, all46 LLCP descriptors,
+required-opcode mapping, source provenance and result.json. Fails on changed
+archive or contradictory baseline facts. facts_match_pinned_baseline means
+the audit reproduced known gaps, NOT that ISO works; normal_iso_ready=false.
+The host suite includes six-payload V2.2.0 IOB codec vectors/invalid lengths/
+reserved/range/atomic-output tests. See docs/ws63_audio/iob-negotiation-milestone.txt
+for exact scope, standard revision, native0x22 collision and remaining steps.
