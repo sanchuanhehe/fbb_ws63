@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+from devices import load_devices
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,7 +28,7 @@ def main():
     if not package.is_file() or not (0 < image.stat().st_size <= 0x240000):
         p.error("Missing package or image exceeds the confirmed application partition")
     args.output.mkdir(parents=True, exist_ok=False)
-    mapping = json.loads((ROOT / "artifacts/ws63-iso/initial/devices.json").read_text())
+    mapping = load_devices(args.output)
     hs = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
     reset = [str(hs / "openocd"), "-s", str(hs), "-f", "jlink.cfg", "-c",
              f"adapter serial {args.serial}; adapter speed 4000; gdb_port disabled; "

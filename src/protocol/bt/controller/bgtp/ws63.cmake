@@ -66,6 +66,8 @@ endif()
 # ram组件，编译BTC_RAM_LIST
 set(COMPONENT_NAME "bgtp")
 
+include(${CMAKE_CURRENT_LIST_DIR}/audio_overlay.cmake)
+
 if("${BTC_RAM_LIST}" STREQUAL "")
     set(BTC_RAM_LIST "__null__")
 endif()

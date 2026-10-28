@@ -1,0 +1,115 @@
+Native IOB repair integration milestone — 2026-10-29
+==================================================
+
+Source commits:
+ d7a4bd904e6980ffc03711a204f6bbeb637180b7: independent core/native repairs and
+ host models, docs, test driver. 2/2 ASan+UBSan tests passed; LSan unavailable.
+ cd82634de25e5cd3c0ba97c7bbe3d8cf90c763c4: preserved r40 source and selected
+ regression dependencies. Actual IOB/IMB adapter host tests passed. r40 rebuilt
+ after audio with entry-marker isolation; no new r40 radio acceptance claimed.
+ This document accompanies the separate build integration/native audit commit.
+
+Build integration:
+ WS63_AUDIO=1: component source without iso_probe. Backend capability gate
+ remains closed until SSAP/ISO is real. This is a build candidate, not a release.
+ WS63_ISO_PROBE=1: original r40 fixture, no native overlay.
+ WS63_ISO_PROBE=1 + WS63_AUDIO_REPAIR_PROBE=1: generated r40-derived native RX
+ test, old queue observes synchronization only, new queue alone feeds APP_RX.
+ Ordinary SDK entry: all selectors unset/zero; no probe/audio component.
+ CMake regenerates entry selection; generated application archive is recreated
+ so removed source members cannot persist. Original libbgtp.a is unchanged.
+ prepare_overlay.py pins its SHA256, weakens only four audited definitions in
+ an artifact copy and checks bindings; build verifies strong replacements in
+ final ELF. Both source/config snapshots and linked assembly are retained.
+
+Build evidence (all builds below succeeded):
+ artifacts/ws63-audio/build-m0-committable: formal-entry build, no radio enabled.
+ Signed SHA256:f9c9141c12f67e867595e8b135e1cc5eef5557702e993918352fd84ea60ad714
+ artifacts/ws63-iso/build-r40-preserved-git: r40 after audio; no native/audio marker.
+ artifacts/ws63-audio/build-ordinary-entry: ordinary SDK build after repair;
+ no audio/probe marker. Build-only check, not flashed or new RF acceptance.
+ Reproduce from src/ with the installed hs-fbb venv on PATH:
+ WS63_AUDIO=0 WS63_ISO_PROBE=0 WS63_AUDIO_REPAIR_PROBE=0 CCACHE_DISABLE=1 \
+ python3 build.py ws63-liteos-app -j8 -nhso -release
+ artifacts/ws63-audio/build-native-rx-committable: repair entry after r40. Signed
+ image is BYTE-IDENTICAL to build-native-rx-probe-r1 (SHA256 below), as are the
+ native repair source and generated bridge. Build base cd82634de plus recorded
+ integration diff; no extra flash needed to test identical bytes.
+ artifacts/ws63-audio/build-native-rx-probe-r1: hardware-tested diagnostic image.
+ Hardware image SHA256 (signed):
+ 65df578669360a3f0f61f9c424a1528540a09c1cf9f780061a9ac40188d59319
+ ELF SHA256:75ead354f2390bb8a644ffaa2327846f25e0c1b3548aa5b9a2abb73ac172dd22
+ This image predates local commits and was built from dirty sources based on
+ 563498f47. Its manifest/source snapshot identifies it; do NOT relabel it as a
+ clean build of d7a4bd904 or cd82634de. New builds capture Git state as well.
+
+Hardware results (diagnostic ONLY):
+ Both boards flashed at app0x230000; logs in artifacts/ws63-audio/flash-native-r1-*
+ and boot-native-r1-*. J-Link nRESET; no debugger parameter edits during traffic.
+
+ artifacts/ws63-iso/native-rx-r1-forward
+  G23121301, T23121305. 240 sends/direction,16B,configured inter-submit50ms;
+  native event interval80*125us=10ms. Measured task submission pacing is below
+  nominal20/s (see local clock spans). This is NOT320B/10ms PCM or100 SDU/s acceptance.
+  Receiver23121301:240 unique valid callbacks; receiver23121305:239 (missing210).
+  Independent full-sequence result FAIL. Native ownership checks PASS.
+
+ artifacts/ws63-iso/native-rx-r1-reverse
+  G23121305, T23121301. Same payload/count/configuration. 240/240 each direction.
+  Independent full-sequence and native ownership checks PASS.
+
+ Each scheduled experiment window was20.7s (APP_SHARED_END); active submission
+ spans below exclude the first prequeued frame and final drain.
+ Sender-local sequence2..240 spans: forward23121301=14.290750s (16.654Hz),
+ forward23121305=14.686500s (16.205Hz); reverse23121301=14.696375s (16.194Hz),
+ reverse23121305=14.290625s (16.654Hz). These are submission intervals on each
+ sender's own125us clock, not successful RF throughput or one-way latency.
+
+ Both runs: zero callback content errors, duplicates, reorder or ISR callbacks;
+ native queue high-water1/12, no overflow/quarantine, drained at detach. Native
+ descriptor release count equals queued/delivered cumulative count. Captured
+ buffer/TXPD free-list sizes match before/after each isolated IOB experiment.
+ Generation checked against session; raw payload snapshots never count as RX.
+ Native counters are since boot; per-run differences are not inferred by audit.
+
+ IMPORTANT open resource boundary: between the two full campaigns (which also
+ scan/connect/disconnect ACB), available TX descriptors changed10->7 on23121301
+ and9->7 on23121305; heap used also rose about1.3KiB before the next experiment.
+ Isolated IOB equality does not establish campaign-wide leak freedom. Determine
+ whether deferred cleanup/caches or leaked ACB resources cause this before
+ claiming start/stop endurance, full resource recovery or ordinary SLE pass.
+
+ artifacts/ws63-iso/native-rx-r1-sle-baseline
+  Both-direction ordinary announce/scan peer matching, two new connections per
+  board with matching closures, six SED allocation/release checks, idle IRQ and
+  no-fault checks PASS. This suite does NOT check SSAP services, encryption,
+  complete heap/TXPD recovery or coexistence during sustained PCM traffic.
+
+Independent verification:
+ python3 tools/ws63_audio/analyze_native_rx.py native-rx-r1-forward  # exit1
+ python3 tools/ws63_audio/analyze_native_rx.py native-rx-r1-reverse  # exit0
+ python3 tools/iso_probe/analyze_baseline.py native-rx-r1-sle-baseline  # exit0
+ python3 tools/ws63_audio/test_native_analyzer.py  # four model checks
+ Full commands/dependencies/side effects: tools/ws63_audio/README.txt.
+
+Not verified / no completion claim:
+ - Real IOB terminate wire delivery, peer ACK and peer cleanup on a live parent
+   ACB. RX-only diagnostic binds explicitly prohibit sending termination.
+ - Normal ISO creation, bidirectional formal PCM SDUs, SSAP methods/services,
+   standard DLI/air fragmentation, security/MIC,100Hz load or640B radio delivery.
+ - Hardware queue pressure/slow consumer/reacquisition on the new queue; old
+   synchronization observer remains a diagnostic dependency, not migrated core.
+ - Calibrated one-way latency, endurance1000cycles/1h/24h and fault campaigns.
+ - GT-TE execution or third-party interoperability. Extraction is not execution.
+ M0-M5 remain incomplete. First-run loss and resource trend remain in evidence.
+
+Git/workspace policy applied:
+ Stage only milestone paths; no push/reset/history rewrite. /artifacts/ alone
+ was added to tracked ignores; other existing .gitignore edits remain unstaged.
+ Preserved historical scripts not needed by this milestone remain untracked;
+ no cleanup operation deleted, hid, renamed or silently committed those files.
+ Selected hardware tools now share devices.py and versioned devices.json;
+ the configured paths match the original captured mapping. Each new hardware
+ run saves its selected mapping; WS63_DEVICES can override after verification.
+ Offline tests reject missing/extra boards, duplicate or invalid paths and
+ verify snapshot output. No new device operations were needed for this change.

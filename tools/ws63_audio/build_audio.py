@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Build an isolated audio candidate, archive source/ELF/map/log/hash; no flash."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+from prepare_overlay import prepare, ROOT, TOOL, REPAIRS
+from provenance import repository_state
+
+
+def main():
+    p=argparse.ArgumentParser(); p.add_argument('name')
+    p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
+    a=p.parse_args()
+    if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
+    out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
+    provenance=repository_state()
+    overlay=prepare(out/'controller-overlay')
+    component=ROOT/'src/application/ws63/ws63_audio'
+    shutil.copytree(component,out/'source')
+    shutil.copytree(Path(__file__).parent,out/'tools',ignore=shutil.ignore_patterns('__pycache__'))
+    sdk=ROOT/'src'; venv=Path('/home/sanchuanhehe/.hs-fbb/venv/bin')
+    env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
+             WS63_AUDIO_BGTP_OVERLAY=str(overlay),CCACHE_DISABLE='1')
+    prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
+    if a.repair_probe:
+        from make_repair_probe import generate
+        source=out/'iso_probe_native.c'; generate(ROOT,source)
+        for old in ('iso_probe.c','ws63_iob_rx.c','ws63_iob_rx.h','ws63_imb_rx.c','ws63_imb_rx.h'):
+            shutil.copy2(sdk/'application/ws63/ws63_liteos_application'/old,out/old)
+        env.update(WS63_AUDIO='0',WS63_ISO_PROBE='1',WS63_AUDIO_REPAIR_PROBE='1',WS63_AUDIO_PROBE_SOURCE=str(source))
+        prefix='iso-probe'; marker=b'ws63-iso-probe-fedora-r41native-'
+    env['PATH']=str(venv)+os.pathsep+env['PATH']
+    command=[str(venv/'python3'),'build.py','ws63-liteos-app','-j8','-nhso','-release']
+    # SDK archives are updated in-place with ar; removed SOURCES can otherwise
+    # remain as stale members (e.g. iso_probe/ws63_imb_rx) in a different entry.
+    generated=sdk/'output/ws63/acore/ws63-liteos-app/application/ws63/ws63_liteos_application/libws63_liteos_app.a'
+    generated.unlink(missing_ok=True)
+    cmake_stamp=sdk/'output/ws63/acore/ws63-liteos-app/cmake_command.txt'
+    cmake_stamp.unlink(missing_ok=True)  # environment selectors are not in the SDK's command cache key
+    started=time.time()
+    with (out/'build.log').open('w') as log:
+        result=subprocess.run(command,cwd=sdk,env=env,stdout=log,stderr=subprocess.STDOUT)
+    cmake_stamp.unlink(missing_ok=True)  # next ordinary/probe build must reconfigure too
+    if result.returncode:
+        print((out/'build.log').read_text()[-7000:]); return result.returncode
+    base=sdk/'output/ws63/acore/ws63-liteos-app'
+    raw=base/'ws63-liteos-app.bin'; signed=base/'ws63-liteos-app-sign.bin'
+    if signed.stat().st_mtime < started or marker not in raw.read_bytes():
+        raise RuntimeError('stale image or missing audio marker')
+    if not a.repair_probe and b'ws63-iso-probe-fedora-' in raw.read_bytes(): raise RuntimeError('probe linked into formal audio entry')
+    for suffix in ('.elf','.map','.bin','-sign.bin'):
+        shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
+    shutil.copy2(base/'mconfig.h',out/'mconfig.h')
+    for source in ('application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
+                   'protocol/bt/controller/bgtp/audio_overlay.cmake'):
+        shutil.copy2(sdk/source,out/Path(source).name)
+    nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',out/(prefix+'.elf')],text=True)
+    (out/'symbols.txt').write_text(nm)
+    for names in REPAIRS.values():
+        for name in names:
+            lines=[l for l in nm.splitlines() if l.endswith(' '+name)]
+            if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
+                raise RuntimeError('new implementation not linked: '+name)
+    disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    (out/'linked.asm').write_text(disassembly)
+    # Produce the same loader/app package shape used by the authorized flasher,
+    # while the candidate retains a distinct name and never rewrites backups.
+    shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
+    sys.path.insert(0,str(sdk/'tools/pkg')); from packet_create import packet_bin
+    packet_bin(str(out/(prefix+'-app.fwpkg')),[
+        f"{out/'loaderboot.bin'}|0x0|0x200000|0",
+        f"{out/(prefix+'-sign.bin')}|0x230000|{signed.stat().st_size:#x}|1",
+    ])
+    files={str(q.relative_to(out)):{'size':q.stat().st_size,'sha256':hashlib.sha256(q.read_bytes()).hexdigest()}
+           for q in sorted(out.rglob('*')) if q.is_file()}
+    (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
+        'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
+        'repository':provenance,'hardware_execution':False,'files':files},indent=2)+'\n')
+    print(out); return 0
+
+
+if __name__=='__main__': raise SystemExit(main())

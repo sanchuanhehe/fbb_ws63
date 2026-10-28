@@ -96,7 +96,11 @@ Add --master 23121305 to exchange radio roles.
 See tools/ws63_audio/README.txt for dependencies, outputs and hardware effects.
 
 Original pre-commit evidence was built from dirty sources based on563498f47;
-its retained source hashes are authoritative. New tools also record Git HEAD,
+its retained source hashes are authoritative. Core source is now committed at
+d7a4bd904e6980ffc03711a204f6bbeb637180b7; preserved regression dependencies at
+cd82634de25e5cd3c0ba97c7bbe3d8cf90c763c4. See native-rx-milestone.txt for exchanged
+roles, isolated SLE baseline, byte-identical rebuild and open cross-run resource
+trend. New tools also record Git HEAD,
 dirty status and tracked-diff hash. The source commit containing this document
 is found with git log -- docs/ws63_audio/implementation-status.txt; subsequent
 milestone notes record explicit predecessor/source commits and firmware hashes.

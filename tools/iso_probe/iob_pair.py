@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 import serial
+from devices import load_devices
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,7 +53,7 @@ def main():
     (out / "host-script.py").write_bytes(Path(__file__).read_bytes())
     timeline = []
     started = time.monotonic()
-    mapping = json.loads((ROOT / "artifacts/ws63-iso/initial/devices.json").read_text())
+    mapping = load_devices(out)
     ports, logs, data = {}, {}, {}
     need_reset = False
 

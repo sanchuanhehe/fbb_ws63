@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import time
 import serial
+from devices import load_devices
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,7 +20,7 @@ def main():
         parser.error("name must be one directory component")
     out = ROOT / "artifacts/ws63-iso" / args.name
     out.mkdir(exist_ok=False)
-    devices = json.loads((ROOT / "artifacts/ws63-iso/initial/devices.json").read_text())
+    devices = load_devices(out)
     ports, logs, received, timeline = {}, {}, {}, []
     start = time.monotonic()
 

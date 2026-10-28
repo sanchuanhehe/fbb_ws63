@@ -25,6 +25,35 @@ set(PUBLIC_HEADER
 set(PRIVATE_HEADER
 )
 
+if("$ENV{WS63_AUDIO_REPAIR_PROBE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_ISO_PROBE}" STREQUAL "1" OR "$ENV{WS63_AUDIO}" STREQUAL "1")
+        message(FATAL_ERROR "Native repair probe is diagnostic only, separate from WS63_AUDIO")
+    endif()
+    if(NOT EXISTS "$ENV{WS63_AUDIO_PROBE_SOURCE}")
+        message(FATAL_ERROR "Missing generated native repair probe source")
+    endif()
+    list(REMOVE_ITEM SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/iso_probe.c)
+    list(APPEND SOURCES "$ENV{WS63_AUDIO_PROBE_SOURCE}"
+        ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform/ws63_native_iob.c)
+    set_source_files_properties("$ENV{WS63_AUDIO_PROBE_SOURCE}" PROPERTIES COMPILE_DEFINITIONS WS63_ISO_PROBE)
+    # Preserve the diagnostic IMB wrapper; IOB tests enter at the new ISR hook.
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform/ws63_native_iob.c
+        PROPERTIES COMPILE_DEFINITIONS "__wrap_hci_gle_rx_icb_data=ws63_repair_hci_rx_unused")
+    list(APPEND PRIVATE_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform)
+endif()
+
+if("$ENV{WS63_AUDIO}" STREQUAL "1")
+    if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")
+        message(FATAL_ERROR "WS63_AUDIO and WS63_ISO_PROBE are separate firmware entries")
+    endif()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/component.cmake)
+endif()
+
+if("$ENV{WS63_AUDIO_REPAIR_PROBE}" STREQUAL "1")
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=lm_gle_llcp_terminate_act)
+endif()
+
 set(PRIVATE_DEFINES
 )
 
@@ -46,7 +75,24 @@ set(MAIN_COMPONENT
     true
 )
 
+# The SDK updates static archives in-place. Drop the generated application
+# archive on configuration so switching entries cannot retain removed members.
+file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/libws63_liteos_app.a)
 build_component()
+
+if("$ENV{WS63_AUDIO}" STREQUAL "1")
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=hci_gle_rx_icb_data)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=lm_gle_llcp_terminate_act)
+    # Keep the integration candidate's native entry points for ABI inspection.
+    # These roots do not enable RF or bypass the normal backend capability gate.
+    target_link_options(${TARGET_NAME} PRIVATE
+        -Wl,--undefined=evt_task_gle_iob_process_rx_content_isr
+        -Wl,--undefined=lm_gle_iob_send_terminate_process
+        -Wl,--undefined=evt_task_gle_acb_tx_ack_tx_node
+        -Wl,--undefined=ws63_native_iob_bind
+        -Wl,--undefined=ws63_native_iob_init
+        -Wl,--undefined=ws63_native_iob_poll)
+endif()
 
 if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=evt_task_gle_acb_create)

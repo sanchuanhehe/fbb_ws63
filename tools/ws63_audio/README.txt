@@ -43,5 +43,16 @@ Hardware regression uses existing tools/iso_probe/ entries (see its README):
   python3 tools/iso_probe/dual_baseline.py RUN --connect
 Flasher writes the application at 0x230000 and resets; reset_pin pulses nRESET.
 Pair/baseline tests change radio state and may reset on fault. UART mapping is
-machine-specific, from artifacts/ws63-iso/initial/devices.json. Only authorized
+machine-specific, in versioned tools/iso_probe/devices.json. Override with
+WS63_DEVICES after verifying a topology change. Only authorized
 boards 23121301 and 23121305 are used. Do not interrupt a running flash/test.
+
+Independent native RX audit (offline; no device access)
+  python3 tools/ws63_audio/analyze_native_rx.py RUN
+  python3 tools/ws63_audio/test_native_analyzer.py
+Reuses the preserved 16B application CRC/sequence analyzer, then additionally
+checks the NEW native queue's detach/release/occupancy counters and generation.
+Writes native-rx-observations.json beside the raw pair logs. A missing frame
+fails full-sequence acceptance even if ownership checks pass. Native counters
+are cumulative since boot; the analyzer does not invent per-run counter deltas.
+These checks do not prove PCM negotiation, encrypted RX or peer termination.

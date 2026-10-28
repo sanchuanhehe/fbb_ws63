@@ -35,8 +35,13 @@ Core regression entries (preserved and versioned):
   python3 tools/iso_probe/test_imb_rx.py --name NEW_HOST_RUN
     Compile actual adapters against fake OS/native/EM; no hardware access.
 
-UART mapping: artifacts/ws63-iso/initial/devices.json (machine-specific captured
-mapping, not a guessed USB enumeration). Authorized boards23121301/23121305 only.
+UART mapping: versioned devices.json, copied from the captured initial mapping;
+WS63_DEVICES=/absolute/config.json overrides it after a verified topology change.
+Shared devices.py validates the authorized pair and saves the selected mapping
+with each new hardware run. No dependency on an unversioned initial artifact is
+required. Only boards23121301/23121305 are permitted. Mapping validation reads
+configuration, not devices; it cannot detect physically swapped UART cables.
+Check configuration handling offline: python3 tools/iso_probe/test_devices.py
 IOB pair first learns ACB timing, disconnects it, then creates experimental IOB.
 Neither paired anchors nor queue submission proves normal ISO negotiation.
 The new native repair diagnostic is built with tools/ws63_audio/build_audio.py
