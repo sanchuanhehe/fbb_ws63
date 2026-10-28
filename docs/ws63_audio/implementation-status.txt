@@ -16,6 +16,9 @@ MIC/geometry rejection (9 host groups and SDK build only). No verified native
 airtime adapter or parameter installer exists yet; no additional hardware pass.
 syncword-milestone.txt adds standard BCH/LFSR generation and invalid-sequence
 checks; the native IOB still writes fixed syncwords and needs an installer.
+iob-rejection-milestone.txt adds the first real56-byte standard IOB indication
+and explicit unsupported rejection with actual TXPD ACKs. This negative control
+transaction does not establish IOB; native installation remains unimplemented.
 Later sections retain earlier milestone
 history; they must not override these current scoped results.
 

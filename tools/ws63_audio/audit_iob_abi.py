@@ -15,6 +15,7 @@ from provenance import repository_state
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
+    parser.add_argument('--rom', type=Path, help='optional saved0x100000/0x4c000 ROM dump; read-only, hash pinned')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
@@ -91,11 +92,13 @@ def main():
     startup_functions={
         'lm_gle_iob.c.obj':('lm_gle_iob_create_desc','lm_gle_iob_init_desc','lm_gle_iob_start',
                            'lm_gle_iob_save_parameter','lm_gle_iob_sed_init'),
+        'lm_gle_iob_fsm.c.obj':('lm_gle_iob_fsm_create','lm_gle_iob_fsm_delete'),
         'evt_task_gle_iob.c.obj':('evt_task_gle_iob_create','evt_task_gle_iob_init',
             'evt_task_gle_iob_create_es_task','evt_task_gle_iob_update_sed',
             'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param','evt_task_gle_iob_set_param',
             'evt_task_gle_iob_config_enc','evt_task_gle_iob_fill_txpd',
-            'evt_task_gle_iob_connection_established','evt_task_gle_iob_event_start_config_sed'),
+            'evt_task_gle_iob_connection_established','evt_task_gle_iob_event_start_config_sed',
+            'evt_task_gle_iob_config_tx_flush_time','evt_task_gle_iob_update_dataid'),
         'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
         'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init','evt_task_gle_acb_config_aa'),
         'evt_task_gle_comm.c.obj':('evt_task_gle_get_time','evt_task_gle_frame_type_convert',
@@ -139,6 +142,23 @@ def main():
             'No HCI command-group audit or timing/admission proof',
             'No negotiated peer IDs or hardware termination ACK proof'],
     }
+    if args.rom:
+        rom=args.rom.read_bytes();rom_pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
+        if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:
+            raise RuntimeError('ROM size/hash changed; do not interpret pinned crypto addresses')
+        evidence={}
+        for label,start,end in [('crypto-dispatch',0x138e8a,0x139054),('crypto-flags',0x138584,0x138758)]:
+            assembly=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+                         f'--start-address={start}',f'--stop-address={end}',args.rom)
+            name=label+'-rom.asm';(out/name).write_bytes(assembly)
+            evidence[name]={'start':hex(start),'end_exclusive':hex(end),'sha256':hashlib.sha256(assembly).hexdigest()}
+        result['rom_crypto']={'source':str(args.rom.resolve()),'sha256':rom_pin,'consumers':evidence,
+            'interpretation':'manual pinned-ROM decoding, not live function-table or encrypted-IOB proof',
+            'enable_signature':'algorithm, protection_mode, SED, tx_enable, rx_enable; dispatcher drops algorithm',
+            'mode':'0 cipher+MIC;1 MIC only;2 cipher only;3 neither',
+            'SED4':'bit9 TX cipher,bit8 RX cipher,bit11 TX MIC,bit10 RX MIC',
+            'legacy_IOB':'enable(1,0,id,0,0) disables both TX/RX; subsequent static key/IV writes do not enable encryption',
+            'open':'verify live dispatch registration, authenticated ISO key/IV binding and fresh counters before M4'}
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     print(json.dumps({'facts_match_pinned_baseline': True, 'normal_iso_ready': False,

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from analyze_control import analyze
+from analyze_control import analyze, iob_reject_payload
 
 class ControlEvidence(unittest.TestCase):
     def test_strict_evidence(self):
@@ -67,6 +67,32 @@ class ControlEvidence(unittest.TestCase):
                             (b'LLCP_BOUND ',b'MISSING '),(b'host_tid=15',b'host_tid=16')]:
                 (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
                 self.assertFalse(analyze(out)['pass'],(old,new))
+
+            for sn,board in boards.items():
+                board['iob_reject_audit']=True
+                role=board['node']-1
+                logs[sn]=logs[sn].replace(b'submitted=0 received=0',b'submitted=1 received=1')
+                payload=iob_reject_payload(12345).hex()
+                direction='tx' if role==0 else 'rx'
+                logs[sn]+=(f'[AUDIOCTRL] IOB_WIRE direction={direction} opcode=34 payload={payload}\n'
+                    f'[AUDIOCTRL] LLCP_EVENT generation=1 event=1 opcode={34 if role==0 else 3} result=0 irq=0\n'
+                    f'[AUDIOCTRL] LLCP_EVENT generation=1 event={2 if role==0 else 0} opcode=34 result=0 irq=0\n'
+                    f'[AUDIOCTRL] IOB_REJECT_END role={role} tx_acked=1 peer_rejected={1 if role==0 else 0} native_start=0 irq=0\n').encode()
+                logs[sn]+=(b'[AUDIOCTRL] IOB_REJECT_RECEIVED request=34 reason=14 irq=0\n' if role==0 else
+                           b'[AUDIOCTRL] IOB_REJECT_SUBMIT request=34 reason=14 native_start=0\n')
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertTrue(analyze(out)['pass'])
+            for old,new in ((b'reason=14',b'reason=0'),(b'event=1 opcode=34',b'event=1 opcode=3'),
+                            (b'peer_rejected=1',b'peer_rejected=0'),(b'direction=tx',b'direction=rx'),
+                            (b'IOB_WIRE ',b'MISSING '),(b'event=2 opcode=34',b'event=2 opcode=35'),
+                            (b'payload=0101',b'payload=0201'),(b'native_start=0',b'native_start=1')):
+                (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
+                self.assertFalse(analyze(out)['pass'],(old,new))
+            # Another structurally valid instant is still NOT the sent peer payload.
+            (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(
+                iob_reject_payload(12345).hex().encode(),iob_reject_payload(12346).hex().encode()))
+            self.assertFalse(analyze(out)['pass'])
 
     def test_radio_reference_evidence(self):
         # Reuse the ordinary-control fixture's minimal required events, with

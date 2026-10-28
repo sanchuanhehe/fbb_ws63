@@ -22,6 +22,7 @@ static struct {
     uint16_t conn_id,mtu; sle_addr_t peer;
 } mailbox;
 static unsigned stage,method_done,method_ok,bound;
+static unsigned iob_sent,iob_received,iob_acked,iob_rejected;
 /* This pinned SDK exposes one SSAP client (ID1); the advertised register_client
  * declaration has no library implementation. Do not fake a registration API. */
 static uint8_t client_id=1,server_id;
@@ -143,15 +144,75 @@ static int syncword_audit(void)
     if(mismatch || osal_in_interrupt()) { fail("syncword_abi",mismatch);return 0; }
     return 1;
 }
+static audio_iob_wire iob_candidate(uint32_t instant)
+{
+    audio_iob_wire w={0};w.set_id=1;w.group_id=1;w.instant=instant;
+    w.group_interval=80;w.event_interval=80;w.intra_us=125;w.inter_us=125;w.events=1;
+    w.slot=4;w.receiver_order=1;w.first_id=w.second_id=0x123456;
+    w.first_pilot=w.second_pilot=3;w.first_sdu=w.second_sdu=320;
+    w.first_period_us=w.second_period_us=10000;w.first_pdu=w.second_pdu=320;
+    w.first_max_time=w.second_max_time=24;w.first_new_packets=w.second_new_packets=1;
+    w.first_flush=w.second_flush=1;w.first_crc=w.second_crc=0x555555;
+    w.first_feedback=26;w.second_feedback=7;return w;
+}
+static int iob_wire_record(const char *direction,const audio_iob_wire *w)
+{
+    uint8_t bytes[56];size_t length=0;
+    if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,w,bytes,sizeof(bytes),&length)!=AUDIO_OK) return 0;
+    /* Bounded control payload capture, never per-frame PCM logging. */
+    osal_printk("[AUDIOCTRL] IOB_WIRE direction=%s opcode=34 payload=",direction);
+    for(unsigned i=0;i<length;i++) osal_printk("%02x",bytes[i]);
+    osal_printk("\r\n");return 1;
+}
 static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t opcode,
                        const audio_iob_wire *value,audio_result result)
 {
-    (void)user;(void)value;
+    (void)user;
     osal_printk("[AUDIOCTRL] LLCP_EVENT generation=%u event=%u opcode=%u result=%d irq=%d\r\n",gen,event,opcode,result,osal_in_interrupt());
-    /* This existing control exercise sends no ISO packet. Parent disappearance
-     * during its normal disconnect is expected; any other event is a failure. */
-    if(gen!=generation || event!=WS63_LLCP_FAULT || result!=AUDIO_E_STATE || stage<9)
-        fail("unexpected_llcp_event",event);
+    if(gen!=generation || osal_in_interrupt()) { fail("llcp_context",event);return; }
+    if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage>=9) return;
+    if(result!=AUDIO_OK) { fail("llcp_result",(unsigned)result);return; }
+    if(event==WS63_LLCP_TX_ACK && iob_sent && !iob_acked &&
+       opcode==(native_role?3:AUDIO_IOB_ESTABLISH)) { iob_acked=1;return; }
+    if(event==WS63_LLCP_RX && native_role==1 && opcode==AUDIO_IOB_ESTABLISH && value && !iob_received) {
+        if(!iob_wire_record("rx",value)) { fail("iob_wire",0);return; }
+        iob_received=1;return;
+    }
+    if(event==WS63_LLCP_PEER_REJECT && native_role==0 && opcode==AUDIO_IOB_ESTABLISH &&
+       iob_sent && !iob_rejected && value && value->reason==14) {
+        iob_rejected=1;
+        osal_printk("[AUDIOCTRL] IOB_REJECT_RECEIVED request=34 reason=%u irq=%d\r\n",value->reason,osal_in_interrupt());
+        return;
+    }
+    fail("unexpected_llcp_event",event);
+}
+static int iob_reject_exchange(void)
+{
+    if(!iob_sent) {
+        audio_result r;
+        if(native_role==0) {
+            audio_radio_reference reference;r=ws63_native_llcp_reference(native_acb,generation,&reference);
+            if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE) return 0;
+            if(r!=AUDIO_OK) { fail("iob_reference",(unsigned)r);return 0; }
+            audio_iob_wire w=iob_candidate((reference.remote_tick+4000u)&AUDIO_RADIO_MASK);
+            r=ws63_native_llcp_send(native_acb,AUDIO_IOB_ESTABLISH,&w);
+            if(r==AUDIO_OK) (void)iob_wire_record("tx",&w);
+        } else {
+            if(!iob_received) return 0;
+            /* Explicit negative M0 transaction. The native installer/airtime
+             * boundary remains unavailable, so standard reason14 accurately
+             * rejects unsupported peer features. Do not construct a radio task
+             * or interpret LL ACK as acceptance/establishment. */
+            r=ws63_native_llcp_reject(native_acb,AUDIO_IOB_ESTABLISH,14);
+            if(r==AUDIO_OK) osal_printk("[AUDIOCTRL] IOB_REJECT_SUBMIT request=34 reason=14 native_start=0\r\n");
+        }
+        if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT) return 0;
+        if(r!=AUDIO_OK) { fail("iob_submit",(unsigned)r);return 0; }
+        iob_sent=1;
+    }
+    if(!iob_acked || (native_role==0 && !iob_rejected)) return 0;
+    osal_printk("[AUDIOCTRL] IOB_REJECT_END role=%u tx_acked=1 peer_rejected=%u native_start=0 irq=%d\r\n",native_role,iob_rejected,osal_in_interrupt());
+    return 1;
 }
 void ws63_audio_control_init(void)
 {
@@ -240,6 +301,7 @@ void ws63_audio_control_poll(void *unused)
         stage=8; deadline=t+35000;
     } else if(stage==8 && method_done) {
         if(!method_ok) { fail("method_result",0); return; }
+        if(!iob_reject_exchange()) return;
         not_before=t+1500; stage=9;
     } else if(stage==9 && (down || t>=not_before)) {
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;

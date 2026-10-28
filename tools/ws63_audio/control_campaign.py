@@ -33,6 +33,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
                       'syncword_audit':m.get('syncword_audit',False),
+                      'iob_reject_audit':m.get('iob_reject_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('control_campaign.py','analyze_control.py','syncword_reference.py','hardware_session.py','provenance.py'):

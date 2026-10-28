@@ -1,0 +1,117 @@
+Real standard IOB establishment rejection and native startup audit
+=================================================================
+2026-10-29. Goal ACTIVE. M0 incomplete; M1-M5 not passed.
+Source predecessor:031d8f382c192f8febb0f54f637e804df379a965.
+Find this milestone's source commit using git log -1 --format=%H -- this file.
+Retained dirty-build source snapshots identify binaries independently of HEAD.
+
+Implemented and actual scope
+----------------------------
+The explicit control-node test app now sends one real V2.2.0 ESTABLISH IND
+(opcode0x0022,56-byte body) over its normally established parent ACB, G to T.
+T receives the decoded fields through the bounded native LLCP Host callback,
+then sends standard REJECT(opcode0x0003,request0x0022,reason14 unsupported peer
+feature). The native installer/airtime boundary is genuinely unavailable, so
+this is an explicit negative transaction, not a fabricated success interface.
+Both sides require actual matched TXPD ACK callbacks; G additionally requires
+the peer's rejection. A send return alone cannot complete the phase. Host task
+context, generation and request opcode are checked. Deadline or unexpected
+events fail the test and request normal ACB cleanup.
+
+Only the diagnostic control build contains this one-shot exchange. It is not a
+general ISO procedure state machine, service admission policy or complete
+negative-case suite. No IOB scheduler task is created and no PCM is submitted.
+The phase retains SSAP method/error4, live references and normal disconnect
+regressions. The normal PCM backend still does not advertise verified ISO.
+
+Profile and independent evidence
+--------------------------------
+Set/group1,125us slots,10ms group/event,one event,intra/inter125us,
+G first/T second,periodic adaptation,common PID0x123456,GFSK1MHz,no pilot,
+SDU/PDU320B each direction,period10000us,max-frame24slots,new_packets1,
+CRC24 seed0x555555,flush1,TB feedback26/7. The instant is derived from a fresh
+G ACB reference +4000ticks (500ms). This is a wire candidate, not a proven
+radio capacity, scheduling/airtime or PCM configuration.
+
+analyze_control.py independently packs the448 bits for this fixture, verifies
+all fixed fields and30bit instant, compares G TX and T RX56-byte payloads,
+requires real ACK and reject events in task context, checks three LLCP events
+per board and submitted=received=1/queued=0 after parent destruction.
+iob_reject_audit is copied from each build manifest; old runs retain their old
+scope. test_control.py rejects wrong ACK/opcode/reason/direction, altered or
+missing payload, fake native-start claims and a different but valid instant
+on one board. Codec/metadata alone does not establish a pass.
+The control payload is recorded once in raw UART, not per-frame PCM printing.
+
+Target and hardware evidence
+----------------------------
+artifacts/ws63-audio/build-iob-reject-node1-r1 and build-iob-reject-node2-r1:
+formal control entry compile/sign/package PASS; existing final Host/LLCP
+call-site audits PASS. Core protocol source is unchanged this milestone; the
+previous10-group host result is not described as a fresh hardware acceptance.
+Node1 signed SHA256:9d20b97094f796b30fe426084d5db1fb88729f8f78bebf4d863ee26df3db0468
+Node1 ELF SHA256:6cbd0b36862b550b8f4af5ac08b0edc332ab4d05c0422233a8f50bcaa84a4351
+Node2 signed SHA256:fdbc21cae061ce6c92a055b4bf0d90d2a89b59828ba062ef9fe50727e393d1dd
+Node2 ELF SHA256:7310998ec6458743127bc8b49743b2d2418bdf248565198c7ed66e41c2d8ef90
+Authorized app0x230000 flash logs:flash-iob-reject301-r1,flash-iob-reject305-r1,
+flash-iob-reject-swap301-r1,flash-iob-reject-swap305-r1 under artifacts/ws63-audio/.
+control-iob-reject-forward-r1:PASS;301 G/node1,305 T/node2. Matching56B body,
+actual ACKs,reason14,IRQ0,then native disconnect and empty queues.
+control-iob-reject-reverse-r1:PASS;305 G/node1,301 T/node2,with the same checks.
+Each mapping sends one establishment and one rejection only. No long-run or
+repeat-recovery statistics are inferred. Boards retain this reverse mapping
+and have completed normal ACB disconnect. Both target source snapshots match
+the component sources in this milestone byte-for-byte.
+No IOB radio startup, true termination of an established IOB, PCM payload,
+encryption, repeated recovery or full ordinary SLE suite passed here.
+
+ROM/configuration findings (do not guess installation)
+-----------------------------------------------------
+Audit:artifacts/ws63-audio/abi-native-install-r2/result.json, extracted native
+consumers and crypto-*-rom.asm. Only reads an existing backup; no live debugger
+memory modification or key extraction. Both original board ROM images have
+SHA256:22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db
+Size0x4c000,base0x100000. Backup301:
+artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+Pinned Controller archive/hash is recorded in iob-parameters-milestone.txt.
+
+The ROM dispatcher encrypt_enable_ccmctr_enc at0x138ec2 takes
+(algorithm,protection_mode,SED,tx_enable,rx_enable), selects a24-byte table entry
+at0x1802b8 and forwards the last four arguments. ROM AES/SM4 handlers at0x1385be/
+0x1386ac set SED4 bits9=TX cipher,8=RX cipher,11=TX MIC,10=RX MIC. Modes0/1/2/3
+select cipher+MIC/MIC-only/cipher-only/neither. The original IOB call is
+(1,0,id,0,0): default handlers disable both TX/RX, despite later static key/IV
+writes. This resolves the previous static flag ambiguity. Live table
+registration, authenticated ISO key/IV derivation and counter lifecycle still
+need verification; this disassembly is NOT encrypted-IOB hardware acceptance.
+
+Native create initializes SED then starts scheduling before return, so patching
+parameters afterward is too late. init_link_param derives an8bit event count
+from(group_ticks-10)/SED100, rather than the negotiated count. TX flush consumes
+env351,SED98 packet-count bits and SED100 interval; update_dataid also consumes
+env351/353. Exact native SED156 first/second offset and intra/inter-gap semantics
+remain insufficiently verified for a general standards-compliant installer.
+No source installer was enabled this milestone. A reliable installation needs
+these consumers corrected before scheduler start, matching actual native units
+and readback, without guessing a max-frame/gap conversion or enabling static keys.
+
+Reproduction
+------------
+  python3 tools/ws63_audio/test_control.py
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom \
+    artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+  python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1
+  python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2
+These commands do not modify devices. Flash only the authorized pair with
+serial_flash.py --entry ws63-audio as documented in tools/ws63_audio/README.txt.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RF \
+    --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2
+After swapping installed images use --client-serial 23121305. Campaign pulses
+both nRESET pins and captures UART; no flashing. It saves manifest, raw UART,
+exact commands, reset offsets and the independent analyzer result. The local
+analyzer counterexample log is native-install-audit-r1/analyzer-tests.log.
+
+Remaining path: finish native timing/syncword/PHY/security installation, source
+establish/admission/cancel/timeout/late-event lifecycle and actual completion;
+then real peer terminate/ACK/cleanup, Host SDU/credit and PCM services. M0-M5
+and all user-specified throughput, latency, long-run and resource gates remain.

@@ -232,3 +232,22 @@ independent analyzer check; old logs do not gain this result retroactively.
 The campaign retains syncword_reference.py with its analyzer. No SED programming,
 normal IOB start or PCM payload success is implied by a local helper match.
 See docs/ws63_audio/syncword-milestone.txt for source and on-board evidence.
+
+Actual IOB establish/reject control transaction (still no ISO stream)
+New --control-node builds also exercise one standard0x0022 ESTABLISH IND with
+56-byte parameters, from the actual G to T parent ACB. T explicitly rejects with
+standard0x0003/reason14 because native installation/admission is unavailable.
+Both require actual TXPD ACK callbacks; G additionally requires the peer reject.
+No IOB radio task or PCM data path starts. SSAP/reference/cleanup checks remain.
+Use the same build/flash/control_campaign commands above; the flasher replaces
+app0x230000 and the campaign resets both boards. iob_reject_audit in the manifest
+activates exact56-byte independent field checks, cross-board payload matching,
+actual ACK/reject/context checks and submitted=received=1 cleanup accounting.
+Old manifests retain their old scope. test_control.py includes missing/wrong
+ACK, reason, payload, direction and mismatched-instant counterexamples.
+Optional read-only ROM audit:
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom SAVED_ROM_BIN
+Input must be the original0x100000/0x4c000 backup with the pinned hash. The tool
+reads the saved file only, never a live board; it saves crypto dispatcher and
+flag-consumer disassemblies under artifacts/ws63-audio/NEW_ABI. No keys are
+extracted. See docs/ws63_audio/iob-rejection-milestone.txt for scoped results.
