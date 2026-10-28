@@ -14,6 +14,16 @@ static const uint8_t hardware_map[10]={0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0
 static unsigned locks,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 static unsigned callbacks,rx_count,acks,faults,rejects,unknowns;static long tid=15;
 static uint8_t present[2]={1,1};static uint16_t last_length;static audio_result last_result;
+static unsigned parent_retire_before[16],parent_retire_after[16];
+void ws63_native_iob_parent_retire(uint16_t h,int complete)
+{
+    assert(h<16);
+    if(complete) {
+        assert(parent_retire_before[h]>parent_retire_after[h]);
+        if(h==1 || h==2) assert(!present[h-1]);
+        ++parent_retire_after[h];
+    } else ++parent_retire_before[h];
+}
 uint8_t g_max_nb_active_link=16;
 static uint32_t last_generation;static audio_iob_wire last_value;
 static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update;
@@ -36,7 +46,7 @@ void osal_irq_restore(unsigned int k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 void *gle_device_link_get_by_rmt_addr(const uint8_t *p)
-{ for(unsigned n=0;n<2;n++) if(!memcmp(p,peer[n],6)) return host[n];return NULL; }
+{ assert(!irq);for(unsigned n=0;n<2;n++) if(!memcmp(p,peer[n],6)) return host[n];return NULL; }
 void *evt_task_comm_env_get(uint16_t h) { return h>=1 && h<=2 && present[h-1]?env[h-1]:NULL; }
 void *lm_comm_get_desc_env(uint16_t h)
 { return h>=1 && h<=2 && present[h-1]?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
@@ -60,8 +70,9 @@ void fsm_send_msg(uint32_t s,uint32_t d,uint32_t event,void *p)
     allocated=0;++send_count;
 }
 int native_evt_task_gle_acb_destory(uint16_t h)
-{ assert(h>=1 && h<=2);present[h-1]=0;++destroy;return 17; }
-void native_evt_task_gle_acb_env_deinit(void) { present[0]=present[1]=0;++deinit; }
+{ assert(h>=1 && h<=2 && parent_retire_before[h]>parent_retire_after[h]);present[h-1]=0;++destroy;return 17; }
+void native_evt_task_gle_acb_env_deinit(void)
+{ for(unsigned h=0;h<16;h++) assert(parent_retire_before[h]>parent_retire_after[h]);present[0]=present[1]=0;++deinit; }
 static void cb(void *u,uint32_t gen,ws63_llcp_event event,uint16_t op,const audio_iob_wire *v,audio_result r)
 {
     assert(!irq && !locks && tid==15);++callbacks;last_result=r;last_generation=gen;
@@ -105,6 +116,8 @@ static void bind(unsigned n,uint32_t gen)
     uint16_t acb;uint8_t role;
     assert(ws63_native_llcp_bind_peer(peer[n],gen,cb,(void *)(uintptr_t)(n+1),&acb,&role)==AUDIO_OK);
     assert(acb==n+1 && role==n);
+    irq=1;assert(ws63_native_llcp_parent_alive(acb,gen));
+    assert(!ws63_native_llcp_parent_alive(acb,gen+1));irq=0;
 }
 static void feed(unsigned n,const uint8_t *p,uint16_t length)
 { irq=1;evt_task_gle_acb_recv_llcp(env[n],p,length);irq=0; }
@@ -265,6 +278,7 @@ int main(void)
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==2);
     assert(ws63_native_llcp_close(1)==AUDIO_E_BUSY);
     assert(evt_task_gle_acb_destory(1)==17 && destroy==1);
+    assert(!ws63_native_llcp_parent_alive(1,1) && parent_retire_before[1]==1 && parent_retire_after[1]==1);
     audio_radio_reference reference;
     assert(ws63_native_llcp_reference(1,1,&reference)==AUDIO_E_STATE);
     ws63_iob_parent parent;

@@ -41,16 +41,18 @@ extern uint16_t g_em_gle_rx_desc_offset, g_em_comm_rx_buff_size;
 extern uint8_t g_em_gle_rx_desc_count, g_em_comm_rx_buff_count, g_max_nb_active_link;
 
 typedef struct {
-    void *env;
-    uint32_t generation, logical_id;
+    void *env,*lm,*parent_env;
+    uint32_t generation, logical_id,cookie;
     uint16_t iob, acb;
-    uint8_t active, terminating;
+    uint8_t active, terminating,dead,parent_dead,observed;
+    ws63_native_iob_observation observation;
 } binding;
 static binding links[2];
 static ws63_native_rx queue[AUDIO_RX_SLOTS];
 static ws63_native_stats stats;
 static uint16_t head, tail;
 static uint8_t initialized, polling;
+static uint32_t next_cookie;
 static ws63_native_rx_callback callback;
 static void *callback_user;
 static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -59,6 +61,45 @@ static binding *find(uint16_t h)
 {
     for (unsigned i=0;i<2;i++) { if (links[i].active && links[i].iob==h) { return &links[i]; } }
     return NULL;
+}
+static int parent_live(const binding *b)
+{
+    if(b->acb==UINT16_MAX) return 1;
+    if(b->parent_dead || evt_task_comm_env_get(b->acb)!=b->parent_env) return 0;
+#ifdef WS63_AUDIO_LLCP
+    if(!ws63_native_llcp_parent_alive(b->acb,b->generation)) return 0;
+#endif
+    return 1;
+}
+static int child_live(const binding *b)
+{
+    return !b->dead && evt_task_comm_env_get(b->iob)==b->env &&
+        (!b->lm || lm_comm_get_desc_env(b->iob)==b->lm) && em_get_sed_type(b->iob)==9;
+}
+void ws63_native_iob_retire(uint16_t iob)
+{
+    unsigned k=osal_irq_lock();binding *b=find(iob);
+    if(b && !b->dead) { b->dead=1;++stats.retired; }
+    osal_irq_restore(k);
+}
+void ws63_native_iob_retire_all(void)
+{
+    unsigned k=osal_irq_lock();
+    for(unsigned i=0;i<2;i++) if(links[i].active && !links[i].dead) { links[i].dead=1;++stats.retired; }
+    osal_irq_restore(k);
+}
+void ws63_native_iob_parent_retire(uint16_t acb,int complete)
+{
+    unsigned k=osal_irq_lock();
+    for(unsigned i=0;i<2;i++) {
+        binding *b=&links[i];
+        if(!b->active || b->acb!=acb) continue;
+        if(!complete) b->parent_dead=1;
+        else if(b->parent_dead && evt_task_comm_env_get(acb)!=b->parent_env) {
+            b->terminating=0;
+        }
+    }
+    osal_irq_restore(k);
 }
 audio_result ws63_native_iob_init(ws63_native_rx_callback cb, void *user)
 {
@@ -78,9 +119,18 @@ audio_result ws63_native_iob_bind(uint16_t iob,uint16_t acb,uint32_t id,uint32_t
     uint8_t *env=evt_task_comm_env_get(iob);
     if (!initialized || find(iob) || !env || env[6]!=0x83 || em_get_sed_type(iob)!=9 ||
         !evt_task_comm_env_get(acb) || !lm_comm_get_desc_env(iob)) { osal_irq_restore(k); return AUDIO_E_STATE; }
+#ifdef WS63_AUDIO_LLCP
+    if(!ws63_native_llcp_parent_alive(acb,gen)) { osal_irq_restore(k);return AUDIO_E_STATE; }
+#endif
+    if(next_cookie==UINT32_MAX) { osal_irq_restore(k);return AUDIO_E_RESOURCE; }
+    for(unsigned i=0;i<2;i++) if(links[i].active && links[i].acb==acb && links[i].logical_id==id) {
+        osal_irq_restore(k);return AUDIO_E_BUSY;
+    }
     for (unsigned i=0;i<2;i++) {
         if (!links[i].active) {
-            links[i]=(binding){env,gen,id,iob,acb,1,0}; osal_irq_restore(k); return AUDIO_OK;
+            links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.parent_env=evt_task_comm_env_get(acb),
+                .generation=gen,.logical_id=id,.cookie=++next_cookie,.iob=iob,.acb=acb,.active=1};
+            osal_irq_restore(k); return AUDIO_OK;
         }
     }
     osal_irq_restore(k); return AUDIO_E_RESOURCE;
@@ -93,9 +143,11 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob,uint32_t gen)
     if (!initialized || find(iob) || !env || env[6]!=0x83 || em_get_sed_type(iob)!=9) {
         osal_irq_restore(k); return AUDIO_E_STATE;
     }
+    if(next_cookie==UINT32_MAX) { osal_irq_restore(k);return AUDIO_E_RESOURCE; }
     for (unsigned i=0;i<2;i++) {
         if (!links[i].active) {
-            links[i]=(binding){env,gen,0,iob,UINT16_MAX,1,0}; osal_irq_restore(k); return AUDIO_OK;
+            links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.generation=gen,
+                .cookie=++next_cookie,.iob=iob,.acb=UINT16_MAX,.active=1};osal_irq_restore(k);return AUDIO_OK;
         }
     }
     osal_irq_restore(k); return AUDIO_E_RESOURCE;
@@ -107,11 +159,53 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
     if (!b) { osal_irq_restore(k); return AUDIO_E_STATE; }
     /* End-event acknowledgment and descriptor destruction must precede unbind.
      * Do not detach during a callback, or while owned queued records remain. */
-    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used) {
+    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating) {
         osal_irq_restore(k); return AUDIO_E_BUSY;
     }
     b->active=0; osal_irq_restore(k); return AUDIO_OK;
 }
+
+audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_native_iob_observation *out)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!out || !generation) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(iob);audio_result r=AUDIO_OK;
+    if(!b) r=AUDIO_E_STATE;
+    else if(b->generation!=generation) r=AUDIO_E_STALE;
+    else if(!child_live(b) || !parent_live(b)) r=AUDIO_E_STATE;
+    else if(!b->observed) r=AUDIO_E_BUSY;
+    else *out=b->observation;
+    osal_irq_restore(k);return r;
+}
+
+#ifdef WS63_AUDIO_LLCP
+extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
+/* The original descriptor ISR calls this BEFORE its full error mask check.
+ * Do not narrow the acquisition window or publish readiness on CRC/MIC errors.
+ * Still execute the native transition once for valid owned frames, and retain
+ * exact original behavior for links outside this adapter. */
+void evt_task_gle_iob_connection_established(void *env,uint8_t index)
+{
+    unsigned k=osal_irq_lock();binding *b=env?find(u16((const uint8_t *)env+40)):NULL;
+    if(!b || b->env!=env) {
+        osal_irq_restore(k);native_evt_task_gle_iob_connection_established(env,index);return;
+    }
+    uint32_t offset=(uint32_t)g_em_gle_rx_desc_offset+72u*index;
+    if(!child_live(b) || !parent_live(b) || index>=g_em_gle_rx_desc_count ||
+       offset>g_em_size || g_em_size-offset<72) { ++stats.invalid_observation;osal_irq_restore(k);return; }
+    const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
+    uint16_t status=u16(pd+2),fine=(uint16_t)(u16(pd+16)&0x3ffu);
+    if(!(status&0x8000u) || (status&0x3b3fu) || ((const uint8_t *)env)[265] || fine>125) {
+        ++stats.invalid_observation;osal_irq_restore(k);return;
+    }
+    ws63_native_iob_observation observed={b->generation,
+        u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(125u-fine),status};
+    /* No descriptor release/retention here: original RX caller owns it. */
+    native_evt_task_gle_iob_connection_established(env,index);
+    if(!b->observed) { b->observed=1;b->observation=observed;++stats.valid_observation; }
+    osal_irq_restore(k);
+}
+#endif
 
 /* IRQ lock held. Copy before release. Invalid descriptor/buffer indexes are
  * quarantined: handing them to the ROM free-list would corrupt its allocator. */
@@ -125,6 +219,11 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     uint16_t status=u16(pd+2);
     if (!(status&0x8000) || pd[34]>=g_em_comm_rx_buff_count) {
         stats.invalid++; stats.quarantined++; return;
+    }
+    /* The FSM may outlive its original native environment. Validate ownership
+     * before consulting length/environment, but still release a valid owned PD. */
+    if(!child_live(b) || !parent_live(b)) {
+        ++stats.stale_rx;em_free_gle_rx_desc(index);++stats.released;return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);
     uint32_t data_offset=em_get_rx_buff_offset(pd[34]);
@@ -153,7 +252,7 @@ void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,const void 
     (void)info; /* Third argument is not assumed to be an SDU sequence/time ABI. */
     unsigned int k=osal_irq_lock();
     binding *b=env ? find(u16((const uint8_t *)env+40)) : NULL;
-    if (b && b->env==env) { receive_descriptor(b,index,0,0); }
+    if (b && b->env==env && child_live(b) && parent_live(b)) { receive_descriptor(b,index,0,0); }
     else {
         /* Preserve original disposal for unowned IOB links. Other protocols do
          * not acquire a second consumer. This function is only called for the
@@ -186,9 +285,15 @@ audio_result ws63_native_iob_poll(void)
     for (unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
         k=osal_irq_lock();
         if (!stats.used) { osal_irq_restore(k); break; }
-        const ws63_native_rx *r=&queue[tail]; osal_irq_restore(k);
-        callback(r,callback_user);
-        k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--; stats.delivered++;
+        const ws63_native_rx *r=&queue[tail];binding *b=find(r->handle);
+        /* This is callback admission. Retirement may race an already admitted
+         * callback; polling pins the copied record until return. Stop must wait
+         * for unbind/quiescence, not treat retire() as synchronous completion. */
+        int deliver=b && b->generation==r->generation && child_live(b) && parent_live(b);
+        osal_irq_restore(k);
+        if(deliver) callback(r,callback_user);
+        k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;
+        if(deliver) ++stats.delivered;else ++stats.stale_rx;
         osal_irq_restore(k);
     }
     k=osal_irq_lock(); polling=0; osal_irq_restore(k); return AUDIO_OK;
@@ -199,7 +304,7 @@ void ws63_native_iob_stats(ws63_native_stats *out)
 void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob,uint8_t reason)
 {
     binding snapshot; unsigned int k=osal_irq_lock(); binding *b=find(iob);
-    if (!b || b->acb==UINT16_MAX || !evt_task_comm_env_get(b->acb)) { stats.terminate_failed++; osal_irq_restore(k); return; }
+    if (!b || b->acb==UINT16_MAX || !child_live(b) || !parent_live(b)) { stats.terminate_failed++; osal_irq_restore(k); return; }
     snapshot=*b; osal_irq_restore(k);
     /* Same native LLCP envelope as lm_gle_send_llcp_terminate_ind:
      * opcode(LE16), internal control byte, logical-link-id(LE24), reason.
@@ -211,12 +316,12 @@ void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob,uint8_t reason)
     p[3]=(uint8_t)snapshot.logical_id; p[4]=(uint8_t)(snapshot.logical_id>>8);
     p[5]=(uint8_t)(snapshot.logical_id>>16); p[6]=reason;
     k=osal_irq_lock(); b=find(iob);
-    if (!b || b->generation!=snapshot.generation || b->terminating) {
+    if (!b || b->cookie!=snapshot.cookie || b->terminating || !child_live(b) || !parent_live(b)) {
         stats.terminate_failed++; osal_irq_restore(k); fsm_msg_buf_free(p); return;
     }
-    b->terminating=1; osal_irq_restore(k);
+    b->terminating=1;
     fsm_send_msg(0x200000u|iob,0x2d0000u|snapshot.acb,0xb0006,p);
-    k=osal_irq_lock(); stats.terminate_queued++; osal_irq_restore(k);
+    stats.terminate_queued++; osal_irq_restore(k);
 }
 
 void lm_gle_iob_send_terminate_process(void *env,uint16_t iob,uint8_t reason)
@@ -238,7 +343,6 @@ void lm_gle_iob_send_terminate_process(void *env,uint16_t iob,uint8_t reason)
  * Other LLCP/data traffic retains the native behavior exactly. */
 void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint32_t fsm_id)
 {
-    (void)env;
     const uint8_t *n=node, *pd=txpd;
     if (!n || !pd) { return; }
     const uint8_t *kind;
@@ -261,9 +365,13 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
         unsigned int k=osal_irq_lock();
         for (unsigned i=0;i<2;i++) {
             binding *b=&links[i];
-            if (b->active && b->terminating && b->acb==(uint16_t)fsm_id && b->logical_id==id) {
-                uint16_t iob=b->iob; b->terminating=0; stats.terminate_acked++;
-                osal_irq_restore(k); fsm_send_basic_msg(fsm_id,0x200000u|iob,0xb0048); return;
+            if (b->active && b->acb==(uint16_t)fsm_id && b->logical_id==id) {
+                if(b->parent_env!=env) { ++stats.late_terminate_ack;osal_irq_restore(k);return; }
+                uint16_t iob=b->iob;int pending=b->terminating;b->terminating=0;
+                if(pending) ++stats.terminate_acked;
+                if(pending && child_live(b) && parent_live(b)) fsm_send_basic_msg(fsm_id,0x200000u|iob,0xb0048);
+                else ++stats.late_terminate_ack;
+                osal_irq_restore(k);return;
             }
         }
         osal_irq_restore(k);
@@ -278,19 +386,29 @@ int __wrap_lm_gle_llcp_terminate_act(void *message)
     /* Invoked after the native LLCP table's length/role/security checks.
      * Its 7-byte envelope begins at FSM payload+20. */
     uint32_t id=m[23]|((uint32_t)m[24]<<8)|((uint32_t)m[25]<<16);
-    uint16_t acb=u16(m+12), target=UINT16_MAX;
+    uint16_t acb=u16(m+12), target=UINT16_MAX;uint32_t cookie=0;
     unsigned int k=osal_irq_lock();
     for (unsigned i=0;i<2;i++) {
-        if (links[i].active && links[i].acb==acb && links[i].logical_id==id) { target=links[i].iob; break; }
+        binding *b=&links[i];
+        if (b->active && b->acb==acb && b->logical_id==id) {
+            /* A retired owned PID must never fall through to ACB termination. */
+            if(!child_live(b) || !parent_live(b)) { ++stats.terminate_failed;osal_irq_restore(k);return 0; }
+            target=b->iob;cookie=b->cookie;break;
+        }
     }
     osal_irq_restore(k);
     if (target==UINT16_MAX) { return __real_lm_gle_llcp_terminate_act(message); }
     uint8_t *p=fsm_msg_alloc(7);
     if (!p) { k=osal_irq_lock(); stats.terminate_failed++; osal_irq_restore(k); return 0; }
     memcpy(p,m+20,7);
+    k=osal_irq_lock();binding *b=find(target);
+    if(!b || b->cookie!=cookie || b->acb!=acb || b->logical_id!=id ||
+       !child_live(b) || !parent_live(b)) {
+        ++stats.terminate_failed;osal_irq_restore(k);fsm_msg_buf_free(p);return 0;
+    }
     /* 0x6004c is the LOCAL legacy IOB FSM event, never an on-air opcode.
      * Sending opcode0x004c on air would mean a different operation in V2.2. */
     fsm_send_msg(u32(m+8),0x200000u|target,0x6004c,p);
-    k=osal_irq_lock(); stats.terminate_received++; osal_irq_restore(k);
+    stats.terminate_received++; osal_irq_restore(k);
     return 0; /* native dispatcher releases the original message once */
 }

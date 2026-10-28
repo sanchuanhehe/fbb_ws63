@@ -31,6 +31,7 @@ extern void evt_task_gle_acb_send_mic_failure_terminate(uint16_t);
 extern void evt_task_gle_acb_send_unknown_rsp(uint32_t,uint32_t,uint16_t);
 extern void *fsm_msg_alloc(uint16_t);
 extern void fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
+extern void ws63_native_iob_parent_retire(uint16_t acb,int complete);
 
 #define LINKS 2u
 #define SLOTS 4u
@@ -300,6 +301,15 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
     *current=fresh.reference;return AUDIO_OK;
 }
 
+int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
+{
+    unsigned k=osal_irq_lock();binding *b=find(acb);
+    int alive=b && b->generation==generation && !b->dead && !b->closing && !b->fault &&
+        evt_task_comm_env_get(acb)==b->env && lm_comm_get_desc_env(acb)==b->lm &&
+        em_get_sed_type(acb)==7 && ((const uint8_t *)b->env)[46]==b->role;
+    osal_irq_restore(k);return alive;
+}
+
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
 {
     /* Borrowed EM buffer: original RX owner frees its descriptor. Never free
@@ -347,14 +357,19 @@ static void parent_dead(binding *b)
 }
 int evt_task_gle_acb_destory(uint16_t acb)
 {
-    unsigned k=osal_irq_lock();parent_dead(find(acb));osal_irq_restore(k);
-    return native_evt_task_gle_acb_destory(acb);
+    unsigned k=osal_irq_lock();parent_dead(find(acb));
+    ws63_native_iob_parent_retire(acb,0);osal_irq_restore(k);
+    int result=native_evt_task_gle_acb_destory(acb);
+    /* Only AFTER native free may outstanding child terminate TX be retired. */
+    ws63_native_iob_parent_retire(acb,1);return result;
 }
 void evt_task_gle_acb_env_deinit(void)
 {
     unsigned k=osal_irq_lock();
     for(unsigned n=0;n<LINKS;n++) if(links[n].active) parent_dead(&links[n]);
+    for(uint16_t n=0;n<g_max_nb_active_link;n++) ws63_native_iob_parent_retire(n,0);
     osal_irq_restore(k);native_evt_task_gle_acb_env_deinit();
+    for(uint16_t n=0;n<g_max_nb_active_link;n++) ws63_native_iob_parent_retire(n,1);
 }
 audio_result ws63_native_llcp_close(uint16_t acb)
 {

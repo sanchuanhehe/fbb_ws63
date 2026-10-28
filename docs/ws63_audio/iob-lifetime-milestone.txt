@@ -1,0 +1,101 @@
+IOB receive readiness and native lifetime milestone
+==================================================
+2026-10-29. Scope: source, host ABI models and SDK/static verification only.
+Full M0-M5 goal remains active. No board flashed/reset in this milestone.
+Predecessor: 074f71fc4f4e856e0c1044a77c9dd3ff1178ffaf.
+Source commit: git log -1 --format=%H -- docs/ws63_audio/iob-lifetime-milestone.txt
+The post-commit artifacts/ws63-audio/iob-lifetime-milestone/release.json records
+the exact commit, retained-source comparisons and firmware/evidence hashes.
+
+Problem and pinned evidence
+---------------------------
+Library libbgtp SHA256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+artifacts/ws63-audio/abi-iob-lifetime-r1 retains original objects/disassembly.
+evt_task_gle_iob_process_rx_desc_isr first checks RXPD status bit0, calls
+connection_established at section+0x40, then rejects full status0x3b3f at+0x58..68.
+The original established function sets env118 immediately; for T it narrows
+SED20 to80 and updates scheduling from the RX timestamp. A native ready flag
+could therefore come from a frame that the same ISR subsequently rejects.
+Original ACB destory frees TX lists (+0x54), frees the environment (+0x5e), and
+clears its registry pointer (+0x6a). Invalidating an adapter before these calls
+is not proof that an outstanding child terminate TX has been reclaimed.
+
+Changes
+-------
+Formal overlay interposes readiness without replacing the full native RX ISR.
+For an owned IOB it requires live child/event/LM and parent identity, bounded
+RXPD, descriptor ownership, full native error mask clear, environment RX gate
+clear and valid fine timestamp before executing the original transition.
+It retains the first observation (including an empty radio frame) for a task
+query. This is raw RF observation, NOT SDU delivery, authenticated reception or
+successful PCM. Unowned links and repair-probe readiness keep native behavior.
+No allocation, application callback or descriptor release in this observer.
+
+Child destroy/global deinit invalidate RX bindings before native free. Parent
+destruction invalidates ingress first; only after actual native destruction,
+and loss of the captured parent environment, can pending child terminate TX
+ownership retire. A close request, changed Host state or a failed destruction
+that retained the environment does not allow premature unbind.
+
+Queued copied RX checks the binding and its lifetime before callback admission;
+stale records drain without delivery. The alternative FSM RX path releases a
+valid owned descriptor without dereferencing a retired environment. Already
+admitted callbacks may finish; their copied slot remains pinned. Unbind stays
+BUSY during polling, queued records, native child references or outstanding TX.
+An asynchronous stop from a callback must wait for quiescence; retirement alone
+is not a synchronous stop-complete event. No callback runs in ISR/IRQ lock.
+
+Termination rechecks lifetime after allocation and publishes its FSM message
+under the IRQ gate. A private monotonic binding cookie prevents replacement
+during allocation from passing checks even if parent session generation, child
+handle, PID and native addresses are all reused. Cookie exhaustion rejects new
+binds rather than wrapping. Formal child binding uses its parent LLCP session
+generation; the cookie is internal, not a wire field or new application handle.
+Late/duplicate owned-PID ACKs do not fall through to parent ACB termination;
+wrong-parent ACKs cannot release ownership. Dead-child ACKs retire actual TX
+without messaging a reused IOB FSM. Stale incoming owned-PID termination is
+consumed without routing to ACB; unrelated traffic retains native handling.
+These hooks do not themselves perform normal establishment or cascade-stop.
+
+Verification and reproduction
+-----------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+python3 tools/ws63_audio/build_audio.py NEW_FORMAL --control-node 1
+python3 tools/ws63_audio/build_audio.py NEW_REPAIR --repair-probe --resource-audit --native-config-audit --native-timing-profile offset23
+All commands above are local and do not flash/reset/access boards.
+SDK variants share output: build them sequentially. Details: tools README.txt.
+
+Final host evidence: artifacts/ws63-audio/host-iob-lifetime-r4,12/12 ASan+UBSan
+groups. Tests cover every native error-mask bit before readiness, missing
+ownership, bad fine/index, task-only observation, empty-frame versus SDU
+separation,320/640B bounded copy and overflow, stale queued/FSM records, same
+address reuse, retirement inside callback, allocation-time teardown/rebinding,
+late/duplicate/wrong-parent ACK, failed versus completed parent destruction,
+and before-free hook ordering. Models stimulate ACK; no on-air ACK is implied.
+Final formal build: artifacts/ws63-audio/build-iob-lifetime-r3.
+  signed SHA256 da2db02dc3757c68fc6fe8512f9df9aca66a3378352a5a2ecef4a031873f6ae3
+  ELF SHA256 9b1d9696a386a6bb86872aafbaa5205d01812acd6f8b6a4dc9abcaf506792a88
+Final repair build: artifacts/ws63-audio/build-iob-lifetime-repair-r2.
+  signed SHA256 fdf4ce066fca5d8b4c676cfba01eb0efc5ba5ace211e29758875e2c807eedbbb
+  ELF SHA256 e51d4de6781033e3962f28c9f6d166f7403cc003553d450aee41f01761022455
+Builds/signing/packaging pass. Additional artifacts/hashes in release.json; formal
+audits require12 Host,23 LLCP and24 IOB-config checks; repair requires24 config
+checks. These verify linked call sites, not runtime correctness or RF reception.
+The initial build-iob-lifetime-r1 failed when the sandboxed SDK linker could
+not write its temporary /tmp response file. Its raw log is retained; subsequent
+authorized local builds outside that sandbox restriction succeeded.
+
+Open gates / next work
+---------------------
+Standard plan -> legacy80 conversion, dispatch-time future-anchor admission,
+parent pending/effective map updates and normal positive0x22 installation are
+still required. The observer must be bound before the first owned RX. Binding
+after native construction does not by itself close that timing race.
+Real0x1e TX ACK + peer stop + scheduler completion + both LM/event cleanup while
+parent ACB survives remain untested. Timeout/parent-loss cascade must drive
+native termination/stop, not call retire() and claim completion.
+No new hardware acceptance,320B/10ms PCM, security, calibrated latency, full
+ordinary SLE regression, role long-run or GT-TE result. Prior r44 loss and heap
+growth failures remain open. Keep r40/16B/wide-window originals unchanged.

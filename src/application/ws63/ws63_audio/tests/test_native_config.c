@@ -14,6 +14,9 @@ static uint8_t environments[8][368], lm[8], active[8];
 static unsigned irq, task_lock, in_irq, starts, scheduled, init_calls, updates, links, destroys;
 static uint16_t next_id=1;
 static unsigned failure, corrupt, nested;
+static uint8_t rx_retired[8];static unsigned rx_retired_all;
+void ws63_native_iob_retire(uint16_t id) { assert(id<8);rx_retired[id]=1; }
+void ws63_native_iob_retire_all(void) { ++rx_retired_all; }
 static int expected_native_status;
 static ws63_native_iob_config requested;
 static uint8_t input[80], copied[80];
@@ -78,10 +81,11 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 }
 int native_evt_task_gle_iob_destory(uint16_t id)
 {
+    assert(rx_retired[id]);rx_retired[id]=0;
     destroys++;active[id]=0;memset(environments[id],0xdd,368);return 0;
 }
 void native_evt_task_gle_iob_env_deinit(void)
-{ memset(active,0,sizeof(active));memset(environments,0xdd,sizeof(environments)); }
+{ assert(rx_retired_all);--rx_retired_all;memset(active,0,sizeof(active));memset(environments,0xdd,sizeof(environments)); }
 static int start(uint16_t *id,void *parameters,unsigned role)
 {
     assert(task_lock && !irq);starts++;memcpy(copied,parameters,80);

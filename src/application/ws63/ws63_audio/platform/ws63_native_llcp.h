@@ -53,6 +53,9 @@ audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,
  * the final constructor must validate inside its own publication boundary. */
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
     audio_radio_reference *current);
+/* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
+ * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
+int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);
 /* Original native sync update still runs exactly once, including unbound ACBs.
  * Adds only a bounded observation; no application callback or allocation. */
 void evt_task_gle_acb_save_time_info(void *env,const void *event_info);

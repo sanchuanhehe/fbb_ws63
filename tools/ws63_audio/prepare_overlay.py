@@ -95,9 +95,11 @@ def prepare(out, standard_llcp=False, native_config=False):
     llcp_aliases = {
         'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
+        'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established'],
     } if standard_llcp else {}
-    aliases = dict(llcp_aliases)
-    if native_config: aliases.update(IOB_CONFIG_ALIASES)
+    aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
+    if native_config:
+        for name,symbols in IOB_CONFIG_ALIASES.items(): aliases.setdefault(name,[]).extend(symbols)
     for name, names in aliases.items():
         obj=out/name
         # May already include the ACK repair above: extract from OVERLAY.

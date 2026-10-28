@@ -28,6 +28,8 @@ extern void native_evt_task_gle_iob_update_sed(void *env);
 extern int native_evt_task_gle_iob_create_es_task(void *env, const void *parameters);
 extern int native_evt_task_gle_iob_destory(uint16_t id);
 extern void native_evt_task_gle_iob_env_deinit(void);
+extern void ws63_native_iob_retire(uint16_t);
+extern void ws63_native_iob_retire_all(void);
 
 typedef struct {
     ws63_native_iob_config config;
@@ -165,6 +167,7 @@ int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
 int evt_task_gle_iob_destory(uint16_t id)
 {
     unsigned key=osal_irq_lock();
+    ws63_native_iob_retire(id);
     for (unsigned i=0;i<2;i++) {
         if (slots[i].used && slots[i].handle==id) {
             slots[i].env=NULL; slots[i].used=0;
@@ -176,6 +179,7 @@ int evt_task_gle_iob_destory(uint16_t id)
 void evt_task_gle_iob_env_deinit(void)
 {
     unsigned key=osal_irq_lock();
+    ws63_native_iob_retire_all();
     for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=0; }
     osal_irq_restore(key);
     native_evt_task_gle_iob_env_deinit();

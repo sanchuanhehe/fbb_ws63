@@ -2,6 +2,12 @@ WS63 PCM implementation: scope, gates and evidence
 =================================================
 Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
 
+Latest source milestone: iob-lifetime-milestone.txt gates owned readiness on
+fully error-checked RX, retires stale RX before task delivery and preserves
+pending child termination ownership until actual ACK/native parent destruction.
+Includes allocation-time same-address/session rebinding and callback quiescence
+models. Host/static/SDK evidence only; no new board run or normal ISO acceptance.
+
 Latest live-parent prerequisite: live-parent-context.txt records a bounded,
 owner-task snapshot and configuration revalidation, retaining native LM/event
 identity and comparing protocol-map conversion to actual SED halfwords. This

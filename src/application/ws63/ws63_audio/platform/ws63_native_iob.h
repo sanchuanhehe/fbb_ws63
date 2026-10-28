@@ -6,7 +6,8 @@
 /* Version-pinned Controller integration API, not an application API. A bind
  * must come from successful normal ISO negotiation, with its parent ACB and
  * peer-visible 24-bit logical link id. Never derive the logical id from a
- * local SED handle. Current probe/manual anchors are not negotiation evidence. */
+ * local SED handle. Formal bind uses the parent LLCP session generation.
+ * Current probe/manual anchors are not negotiation evidence. */
 typedef struct {
     uint32_t generation, coarse;
     uint16_t handle, length, status, fine;
@@ -16,6 +17,7 @@ typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);
 typedef struct {
     uint32_t queued, delivered, overflow, invalid, released, quarantined;
     uint32_t terminate_queued, terminate_failed, terminate_acked, terminate_received, callback_in_irq;
+    uint32_t stale_rx, retired, valid_observation, invalid_observation, late_terminate_ack;
     uint16_t used, high_water;
 } ws63_native_stats;
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
@@ -26,10 +28,27 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob, uint32_t generation);
 audio_result ws63_native_iob_unbind(uint16_t iob);
 audio_result ws63_native_iob_poll(void);
 void ws63_native_iob_stats(ws63_native_stats *out);
+typedef struct {
+    uint32_t generation, coarse;
+    uint16_t fine, status;
+} ws63_native_iob_observation;
+/* First full-error-checked native RX, including an empty radio frame. Task-only
+ * observation, NOT application SDU reception, encryption or ISO data-path proof. */
+audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,
+    ws63_native_iob_observation *out);
+/* Native lifecycle hooks: invalidate before free, retain owned queued records
+ * until the worker drains them. Retirement is asynchronous: a callback already
+ * admitted may finish; unbind remains BUSY until it and queued records drain.
+ * Parent TX ownership retires only after native
+ * parent destruction completes, not merely on an API close/disconnect request. */
+void ws63_native_iob_retire(uint16_t iob);
+void ws63_native_iob_retire_all(void);
+void ws63_native_iob_parent_retire(uint16_t acb,int complete);
 
 /* Exact local symbol replacements; installed by the audited archive overlay.
  * No application callbacks or allocations in the RX interrupt path. */
 void evt_task_gle_iob_process_rx_content_isr(void *env, uint8_t index, const void *event_info);
+void evt_task_gle_iob_connection_established(void *env, uint8_t index);
 void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob, uint8_t reason);
 void lm_gle_iob_send_terminate_process(void *lm_env, uint16_t iob, uint8_t reason);
 int __wrap_hci_gle_rx_icb_data(void *message, uint16_t transport_length);

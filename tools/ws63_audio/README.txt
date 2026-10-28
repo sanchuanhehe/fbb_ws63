@@ -4,6 +4,8 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Latest lifetime/readiness model and build evidence: iob-lifetime-milestone.txt
+in that directory. Its raw-RX observation never counts as application PCM.
 
 Host verification (no device access)
   python3 tools/ws63_audio/test_host.py host-example

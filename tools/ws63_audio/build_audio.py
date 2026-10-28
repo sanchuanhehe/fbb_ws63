@@ -67,6 +67,11 @@ def audit_llcp_link(disassembly):
         'parent_snapshot_uses_native_map_converter':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_parent'),
         'parent_validation_reads_live_snapshot':'<ws63_native_llcp_parent>' in body('ws63_native_llcp_parent_validate'),
         'parent_snapshot_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('ws63_native_llcp_parent'),
+        'raw_rx_readiness_interposed':'<evt_task_gle_iob_connection_established>' in body('evt_task_gle_iob_process_rx_desc_isr'),
+        'valid_rx_preserves_native_transition':'<native_evt_task_gle_iob_connection_established>' in body('evt_task_gle_iob_connection_established'),
+        'readiness_no_alias_recursion':'<evt_task_gle_iob_connection_established>' not in body('native_evt_task_gle_iob_connection_established'),
+        'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
+        'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
     }
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
@@ -88,6 +93,8 @@ def audit_config_link(disassembly):
         'stop_retires_binding':('lm_gle_iob_event_sched_stop_act','evt_task_gle_iob_destory'),
         'reset_retires_binding':('L2_reset','evt_task_gle_iob_env_deinit'),
         'deinit_retires_binding':('L2_deinit','evt_task_gle_iob_env_deinit'),
+        'destroy_retires_rx':('evt_task_gle_iob_destory','ws63_native_iob_retire'),
+        'reset_retires_rx':('evt_task_gle_iob_env_deinit','ws63_native_iob_retire_all'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
     for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit'):
