@@ -22,9 +22,11 @@ def main():
     p.add_argument("output", type=Path)
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--verbose", action="store_true")
+    p.add_argument("--entry", choices=["iso-probe", "ws63-audio"], default="iso-probe",
+                   help="select existing diagnostic or formal audio package name")
     args = p.parse_args()
-    package = (args.build / "iso-probe-app.fwpkg").resolve()
-    image = args.build / "iso-probe-sign.bin"
+    package = (args.build / (args.entry + "-app.fwpkg")).resolve()
+    image = args.build / (args.entry + "-sign.bin")
     if not package.is_file() or not (0 < image.stat().st_size <= 0x240000):
         p.error("Missing package or image exceeds the confirmed application partition")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -45,7 +47,7 @@ def main():
     if args.verbose:
         flash.insert(1, "-vvv")
     reset_log = args.output / "reset.log"
-    metadata = {"serial": args.serial, "reset": reset, "flash": flash,
+    metadata = {"serial": args.serial, "entry": args.entry, "image_sha256": hashlib.sha256(image.read_bytes()).hexdigest(), "reset": reset, "flash": flash,
                 "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest()}
     with reset_log.open("wb") as log, (args.output / "flash.log").open("wb") as output:
         reset_process = subprocess.Popen(reset, stdout=log, stderr=subprocess.STDOUT)

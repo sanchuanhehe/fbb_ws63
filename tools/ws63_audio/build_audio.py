@@ -47,8 +47,10 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
     p.add_argument('--resource-audit',action='store_true',help='with --repair-probe: task-context Controller/heap resource snapshots')
+    p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
     a=p.parse_args()
     if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
+    if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
@@ -59,7 +61,8 @@ def main():
     shutil.copytree(Path(__file__).parent,out/'tools',ignore=shutil.ignore_patterns('__pycache__'))
     sdk=ROOT/'src'; venv=Path('/home/sanchuanhehe/.hs-fbb/venv/bin')
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
-             WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),CCACHE_DISABLE='1')
+             WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
+             WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),CCACHE_DISABLE='1')
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
         from make_repair_probe import generate, RESOURCE_FIRMWARE
@@ -88,6 +91,10 @@ def main():
     if signed.stat().st_mtime < started or marker not in raw.read_bytes():
         raise RuntimeError('stale image or missing audio marker')
     if not a.repair_probe and b'ws63-iso-probe-fedora-' in raw.read_bytes(): raise RuntimeError('probe linked into formal audio entry')
+    if a.control_node and f'ws63-audio-control-node-{a.control_node}'.encode() not in raw.read_bytes():
+        raise RuntimeError('missing expected control-node marker')
+    if not a.control_node and b'ws63-audio-control-node-' in raw.read_bytes():
+        raise RuntimeError('active control exercise leaked into an idle/repair entry')
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -125,7 +132,7 @@ def main():
            for q in sorted(out.rglob('*')) if q.is_file()}
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
-        'repository':provenance,'hardware_execution':False,'files':files},indent=2)+'\n')
+        'repository':provenance,'control_node':a.control_node,'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 
 

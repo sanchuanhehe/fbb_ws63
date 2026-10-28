@@ -1,0 +1,140 @@
+Normal two-board SSAP control path: Host integration and evidence
+================================================================
+2026-10-29. Source parentbffc3560e480970a9e84707e0abdcc24e682d4f3;
+implementation is the Git commit containing this file. Goal M0-M5 stays active.
+This milestone is a real CONTROL-path exercise. It does not implement or accept
+PCM services, normal ISO negotiation, encrypted audio or the complete SLE suite.
+
+Implementation and verified ABI
+-------------------------------
+platform/ws63_native_work uses the pinned Host fsm_event_func_external boundary
+(instance,function,cancellation,borrowed-argument,functional-event flag1).
+One static pending item coalesces repeated kicks. Callback remains pending while
+running; stop refuses quiescence until queued/executing work retires. Cancellation
+never frees the static slot. ISR execution and unexpected Host thread reject the
+work without calling the application. Captured Host instance must still match.
+The caller retains user context until stop returns OK. There is no per-tick
+component heap allocation; the original native shared event queue may allocate
+when full. Its unchecked allocation path remains an underlying resource risk,
+not proof of bounded total Host queue memory or PCM data-plane readiness.
+
+The ordinary formal entry now kicks native SSAP polling every10ms; it does not
+automatically enable RF unless explicitly built with --control-node1 or2.
+The controlled M0 entry uses public SLE APIs for enable/address/scan/announce,
+normal ACB connection, symmetric initial-info, service discovery and disconnect.
+Both roles install the bounded method owner only from the native Host task.
+cs_find_tl_by_addr(protocol1,address) locates the actual native link; LCID+22 and
+negotiated MTU+28 are used. Public connection ID is never assumed to equal LCID.
+No debugger writes environment fields, shared anchors, or readiness flags.
+
+The pinned SDK has no implementation of the public ssapc_register_client
+header declaration. Its official speed-client example uses client ID1 directly.
+The control entry uses that real singleton ID, without a fake successful register
+function. Public server registration returns ID1. All public client callbacks
+are dispatched with ID0: btsrv_handle_sle_ssap_client_msg explicitly loads a0=0
+before invoking the registered function. Channel-level server info also uses0.
+Actual two-board callbacks confirmed both INFO IDs0. Matching uses this verified
+ID plus the public connection ID; it does not discard or arbitrarily remap peers.
+
+No audio service or invented method is registered. The control test queries the
+actual native item-list head through cs_find_item_by_handle, confirms0xffff is
+absent, then sends the standard method REQ and expects error invalid-handle0x04.
+Known non-method entries get method-access error0x0c. Application method logic
+is never run for an absent item. Receiving the peer error through the formal
+completion callback proves that negative control transaction only; it is not a
+successful audio configuration, PCM reception, or complete service discovery.
+Both directions must report completion, IRQ0, and native cleanup on disconnect.
+A1000ms pacing gap between discovery and the method exercise is a controlled test
+choice, not a standard peer-readiness signal. Production audio service readiness
+still needs actual discovery/configuration/event semantics.
+
+Also corrected an error in the preceding native exchange wrapper: invalid PDU
+is standard0x01, not0x04 (invalid handle). T/XS20001-2025 table51 and this SDK's
+sle_errcode.h agree. Core method error encoding already used the correct values.
+The native-wrapper test previously repeated the mistaken0x04 expectation; it now
+requires the independently checked0x01. Prior lifecycle firmware is superseded.
+
+Reproduction and acceptance scope
+---------------------------------
+See tools/ws63_audio/README.txt for full build, explicit flash, reset/capture and
+offline analysis commands. --control-node1/2 builds separate from iso_probe and
+preserves r40/raw ROM/Flash artifacts. serial_flash.py --entry ws63-audio reuses
+the authorized0x230000 application package flow; default diagnostic entry stays.
+Control campaign opens the selected pair exclusively, records per-board pre-reset
+UART offsets, pulses nRESET server then client, and stores raw logs and hashes.
+The analyzer does not trust firmware expected_rejection alone: it checks actual
+result-11, peer_error4, matching generation/handle, IRQ0, one completion, one boot,
+connection/info/discovery and the native detach result. Counterexample tests
+reject wrong error/result, ISR callback, cleanup failure and duplicate boots.
+Flash hashes identify input images, not a claimed debugger readback.
+
+Host evidence: artifacts/ws63-audio/host-control-work-r2 (5/5 Clang ASan+UBSan
+PASS; LSan disabled under ptrace). test_control.py offline counterexamples PASS.
+Both r3 SDK builds pass signing/packaging and12 final Host-link checks. Build
+snapshots/manifests retain the exact sources, selected node, configuration,
+ELF/map/image/package, library overlays and hashes. Native libraries unchanged.
+
+Hardware iterations (retain failures)
+-------------------------------------
+boot-control-node2-r2: authorized23121305 boot, normal enable and advertising;
+READY reports actual Host task15. No method transaction claimed by this boot.
+control-pair-r2: both normal ACBs connected and exchanged MTU251 successfully;
+callbacks reported client/server ID0. The initial app filter expected ID1, so
+both sides timed out at stage5 and disconnected. Round FAILED, not a radio loss
+or method acceptance. Raw logs/campaign metadata/control-result.json retained.
+The r3 correction follows both this observation and dispatcher disassembly.
+
+Node1 r3 build: artifacts/ws63-audio/build-control-node1-r3
+ws63-audio-sign.bin SHA256 b2b59a6f7b4c58342e2329a00ef8a5fa3646858e8c5ae213650cd64d583c6984
+ws63-audio.elf SHA256 628f5782535ea1cd04fd77dd0baaa8ebea8d6d3c8cc52ee988347e953b3c93f6
+
+Node2 r3 build: artifacts/ws63-audio/build-control-node2-r3
+ws63-audio-sign.bin SHA256 4fa8706fa143a5eadc658e936426486b4d0a757e1f8f9eac7f3fe1114f42170e
+ws63-audio.elf SHA256 f2f04615012678f1b0071969ae48ec2f3718d778602a792e5e040b992f671320
+
+control-pair-r3: normal binding succeeded on Host15, both service-discovery
+callbacks reported raw0x0b. The app expected the public API's base-prefixed code,
+so both stopped at stage6; round FAILED and retained. Native event adapter carries
+the protocol error byte unchanged. r4 normalizes only the exact SSAP error domain
+and accepts0/standard entries-not-found for this empty-service test. Other errors
+remain failures. Failure now also requests a normal asynchronous disconnect.
+
+control-pair-r4: PASS for the bounded control exercise, mapping301=node1(scan/initiator),
+305=node2(announcer). Both sides enable, connect, exchange MTU251, bind on Host task15,
+discover an empty service set (raw0x0b), submit method handle65535 and receive
+AUDIO_E_DATA=-11/peer_error4/length0 through the formal completion callback with
+IRQ0. Both native counters end rx2/tx2/native_disconnect1/detach_failed0.
+No method side-effect/PCM callback is claimed; each board exercised one request
+and one response only. Raw logs and independent control-result.json are in
+artifacts/ws63-audio/control-pair-r4. Serial flash inputs are in flash-control-
+node1-r4/node2-r4. 921600 transfer succeeded; boot UART remains115200.
+
+Candidate node1: artifacts/ws63-audio/build-control-node1-r4
+ws63-audio-sign.bin SHA256 1fb304e8d4388823197e928e9a8cf81be243ca5cd3be3a468e6547e07269c2b8
+ws63-audio.elf SHA256 3ddbaa4b2e80cf8111f8121b6cdcdeabd7c766aad24a6a089143b4e47a42b340
+
+Candidate node2: artifacts/ws63-audio/build-control-node2-r4
+ws63-audio-sign.bin SHA256 18895c5b9b37f656b436a78f8a0d6a4264cee55bc04d2f36868a50da0e1534b7
+ws63-audio.elf SHA256 1bb920deb67223804bc2b3be9038aa4baeb40f9eeb7fff4a54b331bbc48af972
+
+Idle formal build-control-idle-r4 also passes: no active control-node marker or
+iso_probe marker leaked into its image. It was not flashed. Current normal
+backend capability bits remain zero pending full negotiated audio/ISO support.
+
+control-pair-reverse-r4: PASS with305=node1 and301=node2. Both repeat the same
+formal negative method result and rx2/tx2/native_disconnect1/detach_failed0.
+Both mappings used requested G_CAN_NEGO/T_CAN_NEGO; the final negotiated radio
+G/T role was not separately captured, so this proves initiator/announcer and
+physical-board exchange, not all radio/application role permutations.
+Current installed state after this milestone:23121301 node2-r4,23121305 node1-r4;
+both control sessions ended disconnected. Source hashes are the r4 hashes above.
+No live capture/flash process remains. r43resource is preserved in artifacts but
+is no longer installed, so its ISOSTAT/resource campaign cannot run on these
+images without explicitly restoring its candidate first.
+
+Outstanding boundaries: positive method service registration/discovery, event
+protocols, normal ISO negotiation and real IOB termination/ACK, authenticated
+PCM, Host completion credits, sustainable payload capacity, full SLE positive
+read/write regression, long runs, calibrated latency and stop/recovery stress.
+The two control runs exchange one4-byte method REQ and one6-byte error RSP per
+board, not320B/10ms PCM. These results cannot establish the M2-M5 criteria.

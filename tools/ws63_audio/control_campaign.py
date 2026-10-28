@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Reset the authorized pair and capture a one-shot normal SLE/SSAP exercise.
+No flashing; requires the matching --control-node 1/2 builds already installed.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import time
+from hardware_session import ROOT, Session
+from provenance import repository_state
+from analyze_control import analyze
+
+
+def main():
+    p=argparse.ArgumentParser(); p.add_argument('name')
+    p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
+    p.add_argument('--client-serial',choices=('23121301','23121305'),default='23121301')
+    p.add_argument('--seconds',type=int,default=100); a=p.parse_args()
+    if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
+    if not 15<=a.seconds<=180: p.error('seconds15..180 required')
+    server='23121305' if a.client_serial=='23121301' else '23121301'
+    order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
+    expected={}
+    for sn,b in builds.items():
+        m=json.loads((b/'manifest.json').read_text()); node=1 if sn==a.client_serial else 2
+        if m.get('control_node')!=node: p.error('build control-node mismatch')
+        image=b/'ws63-audio-sign.bin'; digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        if digest!=m['files']['ws63-audio-sign.bin']['sha256']: p.error('build image hash mismatch')
+        expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
+                      'identity_scope':'expected installed image; not device readback'}
+    out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
+    for name in ('control_campaign.py','analyze_control.py','hardware_session.py','provenance.py'):
+        shutil.copy2(Path(__file__).with_name(name),out/name)
+    manifest={'scope':'normal SLE/SSAP control only; not PCM/ISO/security acceptance',
+              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}
+    (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
+    try:
+        with Session(out) as session:
+            for sn in order:
+                manifest['reset_offsets'][sn]=len(session.data[sn])
+                cmd=[str(hs/'openocd'),'-s',str(hs),'-f','jlink.cfg','-c',
+                    f'adapter serial {sn}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; reset_config srst_only srst_nogate',
+                    '-f','ws63.cfg','-c','init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown']
+                manifest['reset_commands'].append(cmd)
+                with (out/f'{sn}.reset.log').open('wb') as log:
+                    proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
+                    until=time.monotonic()+15
+                    while proc.poll() is None and time.monotonic()<until: session.collect(0.1)
+                    if proc.poll() is None: raise RuntimeError(f'live reset process {proc.pid} exceeded observation deadline; do not start another reset')
+                    if proc.returncode: raise RuntimeError(f'{sn} reset failed')
+                print('reset',sn,flush=True)
+            until=time.monotonic()+a.seconds; printed={sn:0 for sn in order}
+            while time.monotonic()<until:
+                session.collect(0.2)
+                for sn in order:
+                    data=bytes(session.data[sn]); new=data[printed[sn]:]; cut=new.rfind(b'\n')
+                    if cut>=0:
+                        for line in new[:cut+1].splitlines():
+                            if b'[AUDIO' in line: print(sn,line.decode(errors='replace'),flush=True)
+                        printed[sn]+=cut+1
+                current={sn:bytes(session.data[sn]).split(b'[AUDIOCTRL] BOOT')[-1] for sn in order}
+                if any(b'[AUDIOCTRL] FAIL' in data for data in current.values()): break
+                if all(b'[AUDIOCTRL] END' in data for data in current.values()): session.collect(1); break
+    except Exception as error:
+        manifest['error']=str(error); print(str(error),flush=True)
+    finally:
+        (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    result=analyze(out); print(json.dumps(result,indent=2)); return 0 if result['pass'] else 1
+
+
+if __name__=='__main__': raise SystemExit(main())

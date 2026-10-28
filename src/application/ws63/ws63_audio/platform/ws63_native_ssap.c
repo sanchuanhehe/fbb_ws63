@@ -9,6 +9,9 @@
  * TX allocation n+20: u16size=n+16,u16offset=16,kind byte8=1,PDU at+20.
  * Native send consumes this allocation on EVERY audited result path. */
 extern void *cs_tl_find_by_lcid(uint8_t protocol,uint16_t lcid);
+extern void *cs_find_tl_by_addr(uint8_t protocol,const uint8_t *address);
+extern void *cs_find_item_by_handle(void *head,uint16_t handle);
+extern void *g_ssap_item_list[2];
 extern void native_cs_task_send(void *link); /* original alias in pinned overlay */
 extern void __real_ssap_recv_tm_data_cbk(uint32_t type,void *message);
 extern void __real_gle_ssap_delete_tl_link_by_addr(const uint8_t *,uint32_t,uint32_t);
@@ -144,6 +147,25 @@ audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,con
     if (!same_link(b)) return AUDIO_E_STALE;
     if (!command && !native_idle(b)) return AUDIO_E_BUSY;
     return audio_ssap_call(&b->core,handle,command,p,n,now_ms());
+}
+audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
+    const audio_ssap_ops *app,uint16_t *lcid)
+{
+    if (osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if (!address || !lcid) return AUDIO_E_ARGUMENT;
+    const uint8_t *link=cs_find_tl_by_addr(1,address);
+    if (!link) return AUDIO_E_STATE;
+    uint16_t id=u16(link+22);
+    /* Base fragmentation is part of base SSAP; extended fragment sequence
+     * numbers/transaction IDs are never advertised by this native revision. */
+    audio_result r=ws63_native_ssap_bind(id,generation,u16(link+28),1,app);
+    if (r==AUDIO_OK) *lcid=id;
+    return r;
+}
+int ws63_native_ssap_handle_exists(uint16_t handle)
+{
+    if (osal_in_interrupt()) return 0;
+    return cs_find_item_by_handle(g_ssap_item_list[0],handle)!=NULL;
 }
 audio_result ws63_native_ssap_poll(void)
 {
@@ -328,7 +350,7 @@ void __wrap_ssaps_exchange_info_req_handle(void *link,const uint8_t *p,uint32_t 
     uint16_t lcid=u16((const uint8_t *)link+22);
     uint8_t normalized[6];
     if (!info_normalize(link,p,n,2,normalized)) {
-        ++stats.info_rejected; cs_pdu_error_rsp(link,2,0,4); /* invalid PDU; leave MTU unchanged */
+        ++stats.info_rejected; cs_pdu_error_rsp(link,2,0,1); /* invalid PDU; leave MTU unchanged */
         return;
     }
     ++stats.info_validated;

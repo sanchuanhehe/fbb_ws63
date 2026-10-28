@@ -50,3 +50,9 @@ The new native repair diagnostic is built with tools/ws63_audio/build_audio.py
 Other pre-existing scripts remain in this directory for historical campaigns.
 They were not deleted, renamed or silently included in this native RX milestone.
 Use the historical notes to resolve their dependencies before later cleanup.
+
+serial_flash.py also accepts --entry ws63-audio to consume the independently
+built ws63-audio-app.fwpkg/ws63-audio-sign.bin. Default remains iso-probe. Both
+entries use the same explicit authorized serial, nRESET and application0x230000
+flow; metadata records selected entry and input image/package hashes. The audio
+control campaign/build instructions are in tools/ws63_audio/README.txt.

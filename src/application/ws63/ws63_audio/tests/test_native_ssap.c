@@ -14,6 +14,11 @@ static uint8_t link_bytes[40], borrowed[300], envelope[10], sent[256], completed
 static uint16_t sent_length, completed_length;
 static audio_result completed_result, fault_result;
 static uint32_t generation;
+void *g_ssap_item_list[2];
+void *cs_find_tl_by_addr(uint8_t protocol,const uint8_t *address)
+{ assert(protocol==1 && address); return connected?link_bytes:NULL; }
+void *cs_find_item_by_handle(void *head,uint16_t handle)
+{ assert(!head); (void)handle; return NULL; }
 static unsigned deletions, expect_cancel_before_delete;
 static uint8_t info_task[32], normalized_info[6];
 static unsigned info_requests, info_responses, info_failures, error_replies;
@@ -47,7 +52,7 @@ void __real_ssapc_exchange_info_rsp_handle(void *link,const uint8_t *p,uint32_t 
 void __real_ssaps_exchange_info_req_handle(void *link,const uint8_t *p,uint32_t n)
 { ++info_requests; original_info(link,p,n); }
 void cs_pdu_error_rsp(void *link,uint8_t op,uint16_t handle,uint8_t error)
-{ assert(link==link_bytes && op==2 && handle==0 && error==4); ++error_replies; }
+{ assert(link==link_bytes && op==2 && handle==0 && error==1); ++error_replies; }
 void *cs_tl_find_by_lcid(uint8_t protocol,uint16_t lcid)
 { assert(protocol==1); return connected && lcid==7?link_bytes:NULL; }
 void native_cs_task_send(void *link) { assert(!irq_depth && !in_irq); assert(link); ++resumes; }

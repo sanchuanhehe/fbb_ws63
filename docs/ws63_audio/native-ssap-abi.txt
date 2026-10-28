@@ -146,7 +146,7 @@ unknown0. Extension/reliable capability fields are consumed, not advertised or
 negotiated into support. Base native response still declares its real version1.1.
 A legal peer MTU above1500 is clamped only for the native input view: local native
 capacity is <=1500, so this preserves min(local,peer) and avoids fallback to251.
-Malformed server requests get standard invalid-PDU0x04 with unchanged MTU; invalid
+Malformed server requests get standard invalid-PDU0x01 with unchanged MTU; invalid
 client responses use the native failure-completion path, not success. Response
 processing requires an active task whose send function is the audited initial-
 information sender. Otherwise it is ignored without completing a different task.

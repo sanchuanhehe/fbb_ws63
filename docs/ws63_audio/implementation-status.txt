@@ -131,3 +131,13 @@ linked into the formal candidate, with exact call-site/static ownership audit.
 is bound yet: normal lifecycle/initial info, Host polling, service access and
 real peer transaction remain open. Neither board changed in this milestone.
 M0-M5 remain active; ordinary SLE, ISO termination and PCM acceptance not claimed.
+
+Normal control integration
+--------------------------
+See control-milestone.txt. A coalesced Host work item now drives polling; the
+explicit --control-node build uses normal SLE/SSAP APIs and actual peer lookup
+for binding on Host15. Two boards exchanged real method requests and standard
+invalid-handle errors via formal task callbacks, then detached on native close.
+This is a negative control-transaction milestone, not positive audio service
+configuration, ISO negotiation, PCM reception, encryption or full SLE regression.
+The r2/r3 failed ABI assumptions and corrected r4 evidence are retained.

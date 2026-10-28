@@ -1,0 +1,192 @@
+/* M0 two-node control exercise. Normal SLE/SSAP APIs, no synthetic ISO state.
+ * No audio service is advertised yet. The method test expects a real standard
+ * invalid-handle response for an actually absent item, never fabricated success. */
+#include "audio_control.h"
+#include "ws63_native_ssap.h"
+#include "sle_device_discovery.h"
+#include "sle_connection_manager.h"
+#include "sle_ssap_client.h"
+#include "sle_ssap_server.h"
+#include "sle_errcode.h"
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <string.h>
+#define STR_(v) #v
+#define STR(v) STR_(v)
+const char ws63_audio_control_id[]="ws63-audio-control-node-" STR(WS63_AUDIO_CONTROL_NODE);
+static struct {
+    unsigned enable,found,seek_stopped,connected,info,server_info,discovery,services,down;
+    errcode_t enable_status,info_status,discovery_status;
+    uint16_t conn_id,mtu; sle_addr_t peer;
+} mailbox;
+static unsigned stage,method_done,method_ok,bound;
+/* This pinned SDK exposes one SSAP client (ID1); the advertised register_client
+ * declaration has no library implementation. Do not fake a registration API. */
+static uint8_t client_id=1,server_id;
+static uint16_t lcid;
+static uint64_t deadline,not_before;
+static uint32_t generation=1;
+static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
+static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
+static void fail(const char *where,unsigned code)
+{
+    osal_printk("[AUDIOCTRL] FAIL where=%s code=0x%x stage=%u\r\n",where,code,stage); stage=99;
+    unsigned k=osal_irq_lock(); unsigned connected=mailbox.connected; sle_addr_t peer=mailbox.peer; osal_irq_restore(k);
+    if(connected) osal_printk("[AUDIOCTRL] FAIL_CLEANUP request=0x%x\r\n",sle_disconnect_remote_device(&peer));
+}
+static uint32_t protocol_error(errcode_t value)
+{
+    /* Native callback carries the raw protocol byte; public synchronous API
+     * errors may carry ERRCODE_SLE_SSAP_BASE. Preserve every other error domain. */
+    return value>=ERRCODE_SLE_SSAP_BASE && value<=ERRCODE_SLE_SSAP_BASE+255u ? value-ERRCODE_SLE_SSAP_BASE:value;
+}
+static int check(errcode_t result,const char *where)
+{ if(result) { fail(where,result); return 0; } return 1; }
+static void enabled(errcode_t status)
+{ unsigned k=osal_irq_lock(); mailbox.enable_status=status; mailbox.enable=1; osal_irq_restore(k); }
+static void seek_stopped(errcode_t status)
+{ unsigned k=osal_irq_lock(); mailbox.seek_stopped=status?2u:1u; osal_irq_restore(k); }
+static void found(sle_seek_result_info_t *r)
+{
+    if(!r || !r->data || r->data_status || r->data_length!=sizeof(name) || memcmp(r->data,name,sizeof(name))) return;
+    if(r->addr.addr[5]!=2) return;
+    unsigned k=osal_irq_lock(); mailbox.peer=r->addr; mailbox.found=1; osal_irq_restore(k);
+}
+static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
+{
+    (void)pair;
+    unsigned k=osal_irq_lock(); mailbox.conn_id=id;
+    if(address) mailbox.peer=*address;
+    if(state==SLE_ACB_STATE_CONNECTED) mailbox.connected=1;
+    if(state==SLE_ACB_STATE_DISCONNECTED) { mailbox.connected=0; mailbox.down=1; }
+    osal_irq_restore(k);
+    osal_printk("[AUDIOCTRL] CONNECTION id=%u state=%u reason=%u irq=%d\r\n",id,state,reason,osal_in_interrupt());
+}
+static void info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t status)
+{
+    unsigned k=osal_irq_lock();
+    /* Pinned SDK channel-level exchange callbacks use ID0, not app ID1. */
+    if(id==0 && conn==mailbox.conn_id) { mailbox.info=1; mailbox.info_status=status; mailbox.mtu=p?(uint16_t)p->mtu_size:0; }
+    osal_irq_restore(k);
+    osal_printk("[AUDIOCTRL] INFO client=%u conn=%u status=0x%x mtu=%u\r\n",id,conn,status,p?p->mtu_size:0);
+}
+static void server_info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t status)
+{
+    (void)p;
+    osal_printk("[AUDIOCTRL] SERVER_INFO server=%u conn=%u status=0x%x\r\n",id,conn,status);
+    unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) mailbox.server_info=1; osal_irq_restore(k);
+}
+static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errcode_t status)
+{ (void)p; unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) ++mailbox.services; osal_irq_restore(k); }
+static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,errcode_t status)
+{
+    (void)p; unsigned k=osal_irq_lock();
+    if(id==0 && conn==mailbox.conn_id) { mailbox.discovery=1; mailbox.discovery_status=status; }
+    osal_irq_restore(k);
+    osal_printk("[AUDIOCTRL] DISCOVERY client=%u conn=%u status=0x%x\r\n",id,conn,status);
+}
+static uint8_t access_method(void *u,uint16_t handle)
+{ (void)u; return ws63_native_ssap_handle_exists(handle)?0x0c:0x04; }
+static uint8_t unsupported_method(void *u,uint16_t h,int cmd,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
+{ (void)u;(void)h;(void)cmd;(void)p;(void)n;(void)reply;(void)length; return 0x0c; }
+static void method_complete(void *u,uint32_t gen,uint16_t handle,audio_result result,uint8_t error,const uint8_t *p,uint16_t n)
+{
+    (void)u;(void)p;
+    method_done=1; method_ok=gen==generation && handle==0xffff && result==AUDIO_E_DATA && error==4 && n==0 && !osal_in_interrupt();
+    osal_printk("[AUDIOCTRL] METHOD_COMPLETE generation=%u handle=%u result=%d peer_error=%u len=%u expected_rejection=%u irq=%d\r\n",gen,handle,result,error,n,method_ok,osal_in_interrupt());
+}
+static void method_fault(void *u,audio_result result) { (void)u; fail("method_fault",(unsigned)result); }
+static const audio_ssap_ops method_ops={NULL,NULL,NULL,access_method,unsupported_method,method_complete,method_fault};
+void ws63_audio_control_init(void)
+{
+    static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
+    static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection};
+    static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
+    static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
+    osal_printk("[AUDIOCTRL] BOOT %s scope=control-only-no-PCM\r\n",ws63_audio_control_id);
+    if(!check(sle_announce_seek_register_callbacks(&discovery_callbacks),"discovery_callbacks") ||
+       !check(sle_connection_register_callbacks(&connection_callbacks),"connection_callbacks") ||
+       !check(ssapc_register_callbacks(&client_callbacks),"client_callbacks") ||
+       !check(ssaps_register_callbacks(&server_callbacks),"server_callbacks") || !check(enable_sle(),"enable")) return;
+    stage=1; deadline=now()+15000;
+}
+void ws63_audio_control_poll(void *unused)
+{
+    (void)unused; (void)ws63_native_ssap_poll();
+    unsigned k=osal_irq_lock();
+    unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
+    unsigned connected=mailbox.connected,info_done=mailbox.info,server_done=mailbox.server_info,discovery_done=mailbox.discovery,down=mailbox.down;
+    errcode_t enable_status=mailbox.enable_status,info_status=mailbox.info_status,discovery_status=mailbox.discovery_status;
+    uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
+    osal_irq_restore(k);
+    if(stage==0 || stage==98 || stage==99) return;
+    uint64_t t=now();
+    if(t>deadline) { fail("deadline",stage); return; }
+    if(stage==1 && enabled_done) {
+        if(!check(enable_status,"enable_callback")) return;
+        sle_addr_t address={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
+        /* Application identity is local registration, not an advertised service. */
+        sle_uuid_t app={.len=16,.uuid={0xb2,0x63,0x4a,0x17,0x62,0xc0,0x4f,0x9e,0x82,0x44,0x71,0xab,0x38,0x63,0,1}};
+        ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
+        if(!check(sle_set_local_addr(&address),"local_address") ||
+           !check(ssaps_register_server(&app,&server_id),"server_register") || !check(ssaps_set_info(server_id,&parameters),"local_info")) return;
+        osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
+        if(WS63_AUDIO_CONTROL_NODE==1) {
+            sle_seek_param_t seek={0}; seek.seek_phys=1; seek.seek_interval[0]=800; seek.seek_window[0]=800;
+            if(!check(sle_set_seek_param(&seek),"seek_parameters") || !check(sle_start_seek(),"seek_start")) return;
+            stage=2;
+        } else {
+            sle_announce_param_t announce={0}; announce.own_addr=address; announce.announce_handle=1;
+            announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=SLE_ANNOUNCE_ROLE_T_CAN_NEGO;
+            announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
+            announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=80; announce.conn_interval_max=80; announce.conn_supervision_timeout=500;
+            sle_announce_data_t data={.announce_data=(uint8_t *)name,.announce_data_len=sizeof(name),.seek_rsp_data=(uint8_t *)name,.seek_rsp_data_len=sizeof(name)};
+            if(!check(sle_set_announce_param(1,&announce),"announce_parameters") || !check(sle_set_announce_data(1,&data),"announce_data") || !check(sle_start_announce(1),"announce_start")) return;
+            stage=4;
+        }
+        deadline=t+60000;
+    } else if(stage==2 && peer_found) {
+        if(!check(sle_stop_seek(),"seek_stop")) return;
+        stage=3;
+    } else if(stage==3 && seek_done) {
+        if(seek_done!=1) { fail("seek_stop_callback",seek_done); return; }
+        sle_default_connect_param_t p={0}; p.gt_negotiate=SLE_ANNOUNCE_ROLE_G_CAN_NEGO; p.initiate_phys=1;
+        p.min_interval=80;p.max_interval=80;p.scan_interval=400;p.scan_window=400;p.timeout=500;
+        if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
+        stage=4;
+    } else if(stage==4 && connected) {
+        ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
+        if(!check(ssapc_exchange_info_req(client_id,conn,&parameters),"exchange_info")) return;
+        stage=5; deadline=t+35000;
+    } else if(stage==5 && info_done && server_done) {
+        if(!check(info_status,"exchange_info_callback") || mtu!=251) { if(stage!=99) fail("negotiated_mtu",mtu); return; }
+        audio_result r=ws63_native_ssap_bind_peer(peer.addr,generation,&method_ops,&lcid);
+        if(r==AUDIO_E_BUSY) return;
+        if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
+        bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
+        ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE,.start_hdl=1,.end_hdl=0xffff};
+        if(!check(ssapc_find_structure(client_id,conn,&find),"find_services")) return;
+        stage=6;
+    } else if(stage==6 && discovery_done) {
+        if(discovery_status && protocol_error(discovery_status)!=0x0b) { fail("discovery_callback",discovery_status); return; }
+        not_before=t+1000; stage=7;
+    } else if(stage==7 && t>=not_before) {
+        if(ws63_native_ssap_handle_exists(0xffff)) { fail("test_handle_exists",0xffff); return; }
+        audio_result r=ws63_native_ssap_call(lcid,0xffff,0,NULL,0);
+        if(r==AUDIO_E_BUSY) return;
+        if(r!=AUDIO_OK) { fail("method_submit",(unsigned)r); return; }
+        osal_printk("[AUDIOCTRL] METHOD_SUBMIT lcid=%u handle=65535 accepted=1\r\n",lcid);
+        stage=8; deadline=t+35000;
+    } else if(stage==8 && method_done) {
+        if(!method_ok) { fail("method_result",0); return; }
+        not_before=t+1500; stage=9;
+    } else if(stage==9 && (down || t>=not_before)) {
+        if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;
+        stage=10; deadline=t+10000;
+    } else if(stage==10 && down) {
+        ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
+        osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
+        if(WS63_AUDIO_CONTROL_NODE==2) { (void)sle_stop_announce(1); (void)sle_remove_announce(1); }
+        stage=98;
+    }
+}

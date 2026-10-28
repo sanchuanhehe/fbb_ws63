@@ -1,6 +1,13 @@
 #include "ws63_audio_backend.h"
 #include "app_init.h"
 #include "soc_osal.h"
+#include "ws63_native_work.h"
+#include "ws63_native_ssap.h"
+#ifdef WS63_AUDIO_CONTROL_NODE
+#include "audio_control.h"
+#else
+static void audio_host_poll(void *unused) { (void)unused; (void)ws63_native_ssap_poll(); }
+#endif
 
 /* Distinct marker: this is an integration candidate, not a passed PCM release. */
 const char ws63_audio_build_id[] = "ws63-audio-m0-candidate-1";
@@ -11,8 +18,16 @@ static int audio_task(void *unused)
     audio_result r=audio_ws63_init(&callbacks,&context);
     osal_printk("[AUDIO] %s init=%d\r\n",ws63_audio_build_id,r);
     osal_printk("[AUDIO] %s\r\n",audio_ws63_backend_status());
-    /* No diagnostic injection, private notifications or fabricated success.
-     * Do not enable an automatic RF experiment with an incomplete backend. */
+    osal_msleep(3000);
+#ifdef WS63_AUDIO_CONTROL_NODE
+    r=ws63_native_work_configure(ws63_audio_control_poll,NULL);
+    if(r==AUDIO_OK) ws63_audio_control_init();
+#else
+    r=ws63_native_work_configure(audio_host_poll,NULL);
+#endif
+    osal_printk("[AUDIO] host_work_configure=%d\r\n",r);
+    if(r!=AUDIO_OK) return 0;
+    for(;;) { (void)ws63_native_work_kick(); osal_msleep(10); }
     return 0;
 }
 static void audio_entry(void)

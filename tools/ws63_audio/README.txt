@@ -130,3 +130,33 @@ The formal Host link audit also checks disconnect/global-cleanup routing and
 initial-information request/response wrappers. The latter validates optional
 field lengths, MTU and active task identity; it does not certify negotiation
 success. These wrappers are excluded from ordinary SDK/repair-probe builds.
+
+M0 normal control campaign (no PCM/ISO capability claim)
+  python3 tools/ws63_audio/build_audio.py NODE1_BUILD --control-node 1
+  python3 tools/ws63_audio/build_audio.py NODE2_BUILD --control-node 2
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py \
+    23121301 artifacts/ws63-audio/NODE1_BUILD artifacts/ws63-audio/FLASH1 --entry ws63-audio
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py \
+    23121305 artifacts/ws63-audio/NODE2_BUILD artifacts/ws63-audio/FLASH2 --entry ws63-audio
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py RUN \
+    --node1-build artifacts/ws63-audio/NODE1_BUILD --node2-build artifacts/ws63-audio/NODE2_BUILD
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN
+  python3 tools/ws63_audio/test_control.py
+Build only compiles/packages; explicit flash commands pulse nRESET and replace
+application0x230000 using the existing authorized-pair flasher. The campaign
+opens both UARTs exclusively and resets BOTH boards through J-Link. It observes
+a one-shot automatic normal discovery/connect, bidirectional initial-info,
+service discovery, invalid-handle method request/standard error response and
+native disconnect. Node1 scans; node2 advertises. Both own a client/server role.
+--client-serial 23121305 reverses the mapping, provided those node builds were
+actually flashed to the matching boards.
+Dependencies: pyserial in the existing venv, local OpenOCD/libusb and authorized
+J-Link pair; no GT-TE equipment. Do not overlap with another UART/RF experiment.
+Inputs/build hashes, source snapshot, reset commands/offsets, raw UART and
+control-result.json stay in artifacts/. Build hash is expected identity backed
+by flash logs, not claimed as a debugger readback. The offline analyzer checks
+both formal method completion callbacks with actual DATA/error4, task context,
+single boot and native owner cleanup; a firmware success flag alone is rejected.
+The1000ms inter-phase pause is a controlled test pacing choice, not protocol
+readiness, ISO synchronization or end-to-end latency evidence. There is no audio
+service, PCM stream, encryption or full SLE-regression pass in this campaign.

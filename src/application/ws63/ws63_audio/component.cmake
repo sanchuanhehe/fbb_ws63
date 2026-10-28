@@ -8,5 +8,11 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_platform.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
+    ${WS63_AUDIO_DIR}/platform/ws63_native_work.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
-list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core)
+list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS63_AUDIO_DIR}/platform)
+if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_control.c)
+    set_source_files_properties(${WS63_AUDIO_DIR}/app/audio_entry.c ${WS63_AUDIO_DIR}/app/audio_control.c
+        PROPERTIES COMPILE_DEFINITIONS "WS63_AUDIO_CONTROL_NODE=$ENV{WS63_AUDIO_CONTROL_NODE}")
+endif()

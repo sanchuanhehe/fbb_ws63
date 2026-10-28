@@ -17,6 +17,10 @@ typedef struct {
 } ws63_native_ssap_stats;
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,
     int fragmentation,const audio_ssap_ops *application);
+/* Host-only peer lookup avoids treating public conn_id as a native LCID. */
+audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
+    const audio_ssap_ops *application,uint16_t *lcid);
+int ws63_native_ssap_handle_exists(uint16_t handle);
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,
     const uint8_t *data,uint16_t length);
 audio_result ws63_native_ssap_poll(void);
