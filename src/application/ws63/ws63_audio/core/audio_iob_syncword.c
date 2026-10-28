@@ -1,0 +1,49 @@
+#include "audio_iob_syncword.h"
+
+static uint64_t remainder(uint64_t dividend,uint64_t generator,unsigned degree,unsigned highest)
+{
+    for(unsigned bit=highest+1;bit-- > degree;)
+        if(dividend&(UINT64_C(1)<<bit)) dividend^=generator<<(bit-degree);
+    return dividend;
+}
+static uint64_t sequence(unsigned width,unsigned tap)
+{
+    unsigned mask=(1u<<width)-1u,state=mask;
+    uint64_t result=0;
+    /* Figures5/7: shift0->...->width-1, output last stage, all-one seed;
+     * feedback is output XOR stage1 (five stages) / stage0 (six stages). */
+    for(unsigned bit=0;bit<mask;bit++) {
+        unsigned output=(state>>(width-1))&1u;
+        result|=(uint64_t)output<<bit;
+        state=((state<<1)|(output^((state>>tap)&1u)))&mask;
+    }
+    return result;
+}
+audio_result audio_iob_syncword_encode(uint32_t pid,uint8_t frame,uint32_t words[2])
+{
+    if(!words || pid>0xffffffu) return AUDIO_E_ARGUMENT;
+    uint64_t code;
+    if(frame==0) {
+        uint64_t input=1u|((uint64_t)pid<<2);
+        uint64_t parity=remainder(input<<5,045u,5,30);
+        code=(input|(parity<<26))^sequence(5,1);
+    } else if(frame==1) {
+        uint64_t parity=remainder((uint64_t)pid<<39,UINT64_C(017323260404441),39,62);
+        code=((uint64_t)pid|(parity<<24))^sequence(6,0);
+    } else return AUDIO_E_UNSUPPORTED;
+    words[0]=(uint32_t)code;words[1]=(uint32_t)(code>>32);return AUDIO_OK;
+}
+audio_result audio_iob_syncword_validate(uint32_t pid,uint8_t frame)
+{
+    uint32_t words[2];audio_result result=audio_iob_syncword_encode(pid,frame,words);
+    if(result!=AUDIO_OK) return result;
+    if(frame==1) return words[0]==0x6d226540u && words[1]==0x7de7585cu ? AUDIO_E_DATA:AUDIO_OK;
+    if(words[0]==0x5a2bda62u) return AUDIO_E_DATA;
+    unsigned previous=words[0]&1u,run=1,transitions=0;
+    for(unsigned bit=1;bit<32;bit++) {
+        unsigned current=(words[0]>>bit)&1u;
+        if(current==previous) { if(++run>=7) return AUDIO_E_DATA; }
+        else { ++transitions;run=1;previous=current; }
+    }
+    return transitions>=26 ? AUDIO_E_DATA:AUDIO_OK;
+}

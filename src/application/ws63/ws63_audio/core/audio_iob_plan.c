@@ -1,4 +1,5 @@
 #include "audio_iob_plan.h"
+#include "audio_iob_syncword.h"
 #include <string.h>
 
 static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_limits *lim,
@@ -14,6 +15,7 @@ static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_
     /* Other feedback values encode multicast, not this unicast profile. */
     if((first && feedback!=0 && feedback!=26) || (!first && feedback!=6 && feedback!=7))
         return AUDIO_E_UNSUPPORTED;
+    if(frame<=1 && audio_iob_syncword_validate(VALUE(id),(uint8_t)frame)!=AUDIO_OK) return AUDIO_E_DATA;
     d->logical_id=VALUE(id);d->crc_initial=VALUE(crc)&(crc?UINT32_MAX:0xffffffu);
     d->period_us=VALUE(period_us);d->max_frame_us=VALUE(max_time)*125u;
     d->sdu_max=(uint16_t)sdu;d->pdu_max=(uint16_t)pdu;d->storage_bytes=(uint16_t)storage;
@@ -46,7 +48,7 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
        (lim.mic_bytes!=0 && lim.mic_bytes!=4)) return AUDIO_E_ARGUMENT;
     if(!lim.airtime) return AUDIO_E_UNSUPPORTED;
     if(!w.group_interval || !w.event_interval || !w.events) return AUDIO_E_DATA;
-    if(w.slot!=4 || w.first_adaptation || w.second_adaptation || w.first_id==w.second_id)
+    if(w.slot!=4 || w.first_adaptation || w.second_adaptation)
         return AUDIO_E_UNSUPPORTED;
     audio_iob_plan p={0};audio_iob_direction first={0},second={0};
     audio_result r=direction(&w,1,&lim,&first);

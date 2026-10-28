@@ -34,6 +34,21 @@ class ControlEvidence(unittest.TestCase):
             self.assertFalse(analyze(out)['pass'])
             (out/'23121301.uart.bin').write_bytes(b'[AUDIOCTRL] FAIL synthetic\n'+logs['23121301'])
             self.assertFalse(analyze(out)['pass'])
+            # Native BCH output requires an independent digest, one record,
+            # explicit zero mismatches and task context. Old runs stay scoped.
+            for sn,board in boards.items():
+                board['syncword_audit']=True
+                logs[sn]+=b'[AUDIOCTRL] SYNCWORD vectors=512 hash=7aa2d5c7 rejected_fsk=43 mismatch=0 irq=0 scope=local-ABI\n'
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertTrue(analyze(out)['pass'])
+            for old,new in ((b'vectors=512',b'vectors=511'),(b'hash=7aa2d5c7',b'hash=7aa2d5c6'),
+                            (b'rejected_fsk=43',b'rejected_fsk=0'),(b'mismatch=0',b'mismatch=1'),
+                            (b'irq=0 scope=local-ABI',b'irq=1 scope=local-ABI'),
+                            (b'SYNCWORD ',b'MISSING ')):
+                (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
+                self.assertFalse(analyze(out)['pass'],(old,new))
+            (out/'23121301.uart.bin').write_bytes(b'[AUDIOCTRL] FAIL synthetic\n'+logs['23121301'])
             # Pre-reset data must be explicitly identified, not hidden by finding the last boot.
             m={'expected_boards':boards,'reset_offsets':{'23121301':len(b'[AUDIOCTRL] FAIL synthetic\n')}}
             (out/'campaign.json').write_text(json.dumps(m))

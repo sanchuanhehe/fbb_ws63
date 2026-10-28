@@ -217,3 +217,18 @@ Inputs/dependencies are unchanged: pinned archive, bundled RISC-V tools, Python,
 Clang/CMake for host tests and local SDK for target build. Outputs are retained
 under artifacts/ws63-audio/<run>; none of these commands flashes/resets devices.
 See docs/ws63_audio/iob-parameters-milestone.txt for exact results and open gates.
+
+Standard syncword / native helper ABI comparison
+  python3 tools/ws63_audio/syncword_reference.py
+The independent Python bit-list reference prints the expected digest for256
+PIDs in standard GFSK/PSK formats (512 vectors), including boundary/one-hot/seeded
+PRNG inputs. It does not access devices. test_host.py additionally checks the C
+BCH/LFSR encoder, illegal sequences and plan rejection (10 groups total).
+New --control-node builds call the pinned native helper on the same corpus and
+log its digest, comparisons and task context once before normal discovery. Use
+the existing explicit flash/control_campaign commands above; reset/flash effects
+are unchanged. syncword_audit in each build/campaign manifest activates the
+independent analyzer check; old logs do not gain this result retroactively.
+The campaign retains syncword_reference.py with its analyzer. No SED programming,
+normal IOB start or PCM payload success is implied by a local helper match.
+See docs/ws63_audio/syncword-milestone.txt for source and on-board evidence.

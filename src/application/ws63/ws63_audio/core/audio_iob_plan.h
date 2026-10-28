@@ -42,8 +42,8 @@ typedef struct {
 } audio_iob_limits;
 
 /* Compile only ESTABLISH IND parameters, never raw REQ/RSP (+1 conventions
- * differ). Initially125us slots, periodic SDUs once/group, distinct directional
- * IDs and unicast feedback. Other valid standard modes return UNSUPPORTED.
+ * differ). Initially125us slots, periodic SDUs once/group
+ * and unicast feedback. Equal directional IDs are not forbidden by this profile. Other valid standard modes return UNSUPPORTED.
  * Checks geometry, per-direction capacity and reported airtime upper bounds atomically.
  * OK is a validated PLAN, not admission, resource reservation, authentication,
  * installed native fields, dispatch-time freshness, or established ISO. The

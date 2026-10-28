@@ -32,9 +32,10 @@ def main():
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
+                      'syncword_audit':m.get('syncword_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control only; not PCM/ISO/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}

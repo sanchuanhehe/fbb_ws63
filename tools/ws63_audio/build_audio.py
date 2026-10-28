@@ -165,7 +165,7 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
-        'radio_reference_audit':bool(a.control_node),
+        'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 

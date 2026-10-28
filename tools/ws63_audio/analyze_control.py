@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from syncword_reference import expected as syncword_expected
 
 
 def analyze(out):
@@ -25,6 +26,11 @@ def analyze(out):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        if expected.get('syncword_audit'):
+            vectors=syncword_expected()
+            signature=(f"SYNCWORD vectors={vectors['vectors']} hash={vectors['hash']} "
+                       f"rejected_fsk={vectors['rejected_fsk']} mismatch=0 irq=0 scope=local-ABI").encode()
+            checks['syncword_native_abi']=(data.count(b'SYNCWORD ')==1 and data.count(signature)==1)
         native_role=None
         if expected.get('llcp_binding_audit'):
             binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)

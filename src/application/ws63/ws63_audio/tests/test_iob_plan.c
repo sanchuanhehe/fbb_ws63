@@ -80,7 +80,7 @@ int main(void)
     rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED); /*11-bit native length incl MIC*/
     lim=limits(&o);w=wire();w.slot=3;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.first_adaptation=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
-    w=wire();w.first_id=w.second_id;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
+    w=wire();w.first_id=w.second_id;reset(&o);assert(build(&w,&r,&lim,&p)==AUDIO_OK);
     w=wire();w.first_feedback=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.second_feedback=0;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.first_period_us=20000;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);

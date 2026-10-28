@@ -4,6 +4,7 @@
 #include "audio_control.h"
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
+#include "audio_iob_syncword.h"
 #include "sle_device_discovery.h"
 #include "sle_connection_manager.h"
 #include "sle_ssap_client.h"
@@ -119,6 +120,29 @@ static int clock_observation(unsigned sample)
         r.interval_ticks,(unsigned)(t-r.observed_us),instant,target.coarse,target.fine_us,osal_in_interrupt());
     return 1;
 }
+/* Read-only native helper ABI cross-check before discovery/connect; no SED
+ * programming, radio admission or simulated peer success. Kept in the explicit
+ * control-test build, never the normal PCM entry. */
+extern void evt_task_gle_generate_access_addr(uint32_t pid,uint8_t standard_frame,uint32_t *out);
+static int syncword_audit(void)
+{
+    uint32_t state=0x38636301u,hash=2166136261u;unsigned mismatch=0,rejected=0;
+    for(unsigned n=0;n<256;n++) {
+        state^=state<<13;state^=state>>17;state^=state<<5;
+        uint32_t pid=n==0?0:n==1?0xffffffu:n<26?1u<<(n-2):state&0xffffffu;
+        for(uint8_t frame=0;frame<2;frame++) {
+            uint32_t native[2]={0,0},expected[2];
+            evt_task_gle_generate_access_addr(pid,frame,native);
+            if(audio_iob_syncword_encode(pid,frame,expected)!=AUDIO_OK || memcmp(native,expected,sizeof(native))) ++mismatch;
+            for(unsigned word=0;word<2;word++) for(unsigned byte=0;byte<4;byte++)
+                hash=(hash^((native[word]>>(byte*8))&255u))*16777619u;
+            if(!frame && audio_iob_syncword_validate(pid,frame)!=AUDIO_OK) ++rejected;
+        }
+    }
+    osal_printk("[AUDIOCTRL] SYNCWORD vectors=512 hash=%08x rejected_fsk=%u mismatch=%u irq=%d scope=local-ABI\r\n",hash,rejected,mismatch,osal_in_interrupt());
+    if(mismatch || osal_in_interrupt()) { fail("syncword_abi",mismatch);return 0; }
+    return 1;
+}
 static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t opcode,
                        const audio_iob_wire *value,audio_result result)
 {
@@ -155,7 +179,7 @@ void ws63_audio_control_poll(void *unused)
     uint64_t t=now();
     if(t>deadline) { fail("deadline",stage); return; }
     if(stage==1 && enabled_done) {
-        if(!check(enable_status,"enable_callback")) return;
+        if(!check(enable_status,"enable_callback") || !syncword_audit()) return;
         sle_addr_t address={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
         /* Application identity is local registration, not an advertised service. */
         sle_uuid_t app={.len=16,.uuid={0xb2,0x63,0x4a,0x17,0x62,0xc0,0x4f,0x9e,0x82,0x44,0x71,0xab,0x38,0x63,0,1}};
