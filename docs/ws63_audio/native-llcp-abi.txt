@@ -105,7 +105,10 @@ Remaining next work
 -------------------
 Implement the establishment/admission state machine and translate standard
 parameters to the verified native startup structure; initialize the missing
-IOB LM tail and derive activation from live ACB timing. Standard fig90 establishes
+IOB logical association and derive activation from live ACB timing. Subsequent
+audit confirmed create_desc zeros all128bytes; missing logical initialization
+must not be described as uninitialized heap. See native-startup-time-abi.txt for
+new live observation and hardcoded scheduler/configuration gaps. Standard fig90 establishes
 at the indicated instant; fig92 parameter exchange assumes IOB already exists.
 Do not claim a pre-link parameter round trip as establishment. Then connect real
 native completion, negotiated24bit IDs, peer termination/ACK and scheduler-stop

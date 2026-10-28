@@ -61,6 +61,9 @@ def audit_llcp_link(disassembly):
         'L2_reset_invalidates_bindings':'<evt_task_gle_acb_env_deinit>' in body('L2_reset'),
         'L2_deinit_invalidates_bindings':'<evt_task_gle_acb_env_deinit>' in body('L2_deinit'),
         'original_destroy_does_not_reenter':'<evt_task_gle_acb_destory>' not in body('native_evt_task_gle_acb_destory'),
+        'event_completion_observes_sync':'<evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_evt_cbk'),
+        'sync_observer_keeps_native_update':'<native_evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_save_time_info'),
+        'sync_observer_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('evt_task_gle_acb_save_time_info'),
     }
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
@@ -157,6 +160,7 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
+        'radio_reference_audit':bool(a.control_node),
         'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 

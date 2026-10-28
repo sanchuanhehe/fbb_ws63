@@ -1,0 +1,186 @@
+WS63 IOB startup consumers and live ACB reference — 2026-10-29
+============================================================
+Source parent904d31df0a2c71b1040ab4bdea7d91eb84decc98. The commit carrying this
+file identifies this milestone: git log -1 --format=%H -- docs/ws63_audio/native-startup-time-abi.txt
+Goal remains ACTIVE. This is an M0/M1 prerequisite, NOT an established IOB,
+PCM path, resynchronization implementation or calibrated latency result.
+
+Reproducible native inspection
+-----------------------------
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+Original pinned Controller SHA256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Evidence: artifacts/ws63-audio/abi-iob-startup-r1/{result.json,*.asm,*.obj}.
+The tool now retains startup/sync consumers individually as well as the original
+objects/relocations. Offset descriptions below are manual disassembly analysis,
+not automatically recovered C types. Changing the library requires re-audit.
+
+Native startup contract and gaps
+-------------------------------
+1. lm_gle_iob_create_desc allocates128bytes and zeros all128. init_desc is ret,
+   but this is NOT evidence of uninitialized heap memory. Logical association,
+   timer/list semantics and completion state still need explicit initialization.
+   fsm_create installs module0x20, FSM id0x200000|id, state74 and native tables.
+
+2. lm_gle_iob_start consumes an80byte parameter block. It copies the first60
+   bytes to an event config and builds its extension. This layout is NOT the
+   standard56byte LLCP establishment payload; no struct cast is legitimate.
+   Source parameter -> consumer:
+     p60 role -> LM52 / event_cfg60 -> event_env42
+     p48 u16 timeout -> LM58 / event_env70
+     p61 address type,p62..67 peer -> LM60 / LM61..66
+     p50..59 channel map -> LM76..85 -> SED map fields
+     p9..10 interval -> event_env100 -> scheduler interval
+     p20 word bits24..27/28..31 -> cfg62/63 -> env60/61
+     p32 word bits0..1/2..3 -> cfg76/77 -> env62/63
+     p24 bit0 -> cfg65 -> env119 CRCtype
+     p38..41 -> env120..123 CRC initialization
+   Actual semantic interpretation/role direction of each packed PHY field must
+   be verified before building a translator; matching field width is insufficient.
+
+3. Native time construction:
+     delay=LE24(p4); local_base=LE32(p68); fine=LE16(p72)
+     cfg80=local_base + uint16((delay+fine)/125)
+     cfg84=(delay+fine)%125
+   That uint16 quotient truncates a large otherwise24bit delay! No native range
+   protection or30bit masking is visible at this site. A future translator must
+   validate its admissible range and normalize carries/wrap explicitly.
+   For T: cfg92=p0+delay/125; cfg96=p0-p68; env156/84 respectively.
+   Subtracting half the acquisition window changes p68 and hence this offset;
+   the old diagnostic does this, but formal window centering needs a verified
+   reference convention. Do not copy that adjustment as a proven standard rule.
+
+4. evt_task_gle_iob_create allocates/zeros368bytes and directly calls init then
+   create_es_task. set_param is ret. init fixes env104=env108=75; scheduler task
+   uses both multiplied by125us =9375us. With a10ms interval, compatibility with
+   the parent ACB and opposite direction is NOT established by successful create.
+   init fixes env74=20,env76=40; init_sed writes these into SED156/SED100 and
+   init_link_param derives event count using (interval-10)/SED100.
+   update_sed fixes SED186 low7=125, SED20 to8*125us acquisition window and other
+   format/descriptor fields. RoleT init also sets env88/92=1000us.
+   Full negotiated SDU/PDU/period/flush/feedback/security fields are not applied.
+   Existing diagnostic16byte success cannot validate320B/10ms or640B/20ms.
+
+5. Real end remains asynchronous: IOB event task end sends0xb004b to LM;
+   lm_gle_iob_event_sched_stop_act clears timer, destroys event task, sends
+   0x30005 disconnect completion then deletes FSM/descriptor. Start returning0
+   proves construction only. Establishment completion and controller ownership
+   of queued TX must be connected before enabling the public backend.
+
+Live ACB reference implementation
+--------------------------------
+platform/ws63_native_llcp.c reuses the existing generation/parent binding rather
+than introducing a second independently owned ACB table. An additional pinned
+weak-symbol replacement intercepts evt_task_gle_acb_save_time_info, preserving
+the original exactly once for bound AND unbound links. Final ELF audit checks
+the event-completion call site and original fallback. Repair builds exclude it.
+
+Important recovered distinction: ACB init calls predict_first_syncp_time and
+sets env103 ready=1. A ready-byte poll therefore accepts predicted timestamps
+as if observed. The new hook only publishes a T reference when that precise
+native save_time_info call changed the104..115 tuple and saved the current
+event number. The original function updates it only for aligned events and
+SED82 high bits0xc000. Its fine conversion is124-(SED82&1023), NOT125-minus;
+IOB RX timestamp handling has a different convention and is not substituted.
+Tuple: remote coarse104,local coarse108,local fine112,event114,interval84;
+role46,subevent divisor59,expected event128. First observation must occur after
+bind. Repeated event numbers never refresh sample age;16bit counter wrap works.
+
+G references its own protocol coarse domain using the native event target at
+event_info+0; fine=0 is coarse identity, not an ISR-phase calibration. This is
+distinct from T's received sync packet mapping. No idle radio latch is read.
+uapi_tcxo_get_us is used only to age observations; its HAL has a bounded valid
+poll and returns0 on failure. Zero, backwards time, malformed fresh tuples,
+native-ready clear and interval changes invalidate the usable reference.
+Host reads require the exact generation/owner/live identity and <=100ms sample
+age. Parent destruction invalidates before native free; close/rebind cannot
+revive the old reference. No heap allocation or application callback is added
+to the IRQ path. A valid new observation restores the reference; this alone is
+not the full required IOB失步恢复 state machine.
+
+core/audio_radio_time.c maps a G coarse instant plus microsecond anchor delay
+through this pair. It rejects nonfuture/half-range/old/over1s projections and
+handles30bit wrap plus fine carry without mutating output on failure. It does
+NOT know dispatch latency or oscillator-error bounds, reserve scheduler airtime,
+center a receive window or prove that its output will still be future at dispatch.
+The TCXO observation time is not the radio event time. These outputs must never
+be promoted to AUDIO_TIME_CALIBRATED or used to claim a100ms E2E pass.
+
+Tests / artifacts
+-----------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1
+python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2
+Host result: artifacts/ws63-audio/host-radio-reference-r3,8/8 ASan/UBSan groups
+PASS (LSan disabled under ptrace). Includes initial predicted-ready rejection,
+native observation/copy, duplicates, age boundary, malformed new tuple, TCXO0
+and backwards time, interval/ready changes, wrong task/generation, destruction,
+same-address rebind and16bit wrap. Arithmetic includes20,000 cases against an
+independent absolute-microsecond modulo oracle and half-range/range/fine tests.
+This is model coverage, not physical counter-wrap/failure-injection evidence.
+The hardware analyzer independently checks two observations per board, forward
+event/clock progress,125us arithmetic, local age, no calibrated-time claim and
+retirement on disconnect. Its counterexamples reject static snapshots, stale
+samples, bad fine phase/result, wrong generation/role and fabricated quality.
+
+Initial r2 forward hardware: artifacts/ws63-audio/control-radio-reference-forward-r2
+PASS scoped ordinary control/reference test,301G/305T. T seq3->104, event9->110,
+remote28800->36880,local31226->39306,fine44->34. The observed fine change is
+not a calibrated drift bound. r2 reverse images were programmed but no paired
+reverse-r2 test was run; subsequent r3 adds invalid-clock/new-invalid-sample
+handling. r1 node1 was built, not flashed. All intermediate evidence retained.
+
+Final r3 build records (all under artifacts/ws63-audio/):
+build-radio-reference-node1-r3 and build-radio-reference-node2-r3 compiled,
+signed and packaged;15-point final LLCP call-site audit PASS. Each component
+snapshot matches the current component byte-for-byte (source-verification.json).
+Node1 signed SHA256 aaf07e9b00c3e996d3d1418736eba8de09eaad4dc10983381eb00c30a9e6f9d5
+Node1 ELF SHA256 445eb921a83ba71cbb4b634056372290f17d56231f9aa40e3f70f6e2a59b72dc
+Node2 signed SHA256 1cfdbd9c9b1663517f3b3b60aba80756aaf92ed76d1deb19fdecfd61d0b1d6e4
+Node2 ELF SHA256 593d89572f0d2d81c9de59422df1c7cf81f164c16af7c946eebeea8864f3779b
+build-radio-reference-repair-regression: r43resource SDK build PASS; new live
+reference/LLCP symbols and sync-save alias excluded (reference-exclusion.json).
+This repair image was not flashed in this milestone.
+
+control-radio-reference-reverse-r3 PASS:305G/301T, both nativeACB0 and Host15.
+G seq4->105; T seq3->103,event9->110,remote28800->36880,local31237->39318,
+fine121->7. First T arithmetic projection crossed a125us boundary (fine121+37
+=158, coarse carry1,fine33). Both completed the standard absent-method error
+transaction and retired the reference after normal parent disconnect. No ISO
+PDUs were submitted or received; these results do not exercise IOB termination.
+Programming evidence: flash-radio-reference305-r3 and flash-radio-reference301-r3.
+control-radio-reference-forward-r3 also PASS after swapping the same r3 images:
+301G/305T. G seq4->105; T seq5->105,event11->112,remote28960->37040,
+local31388->39468,fine88->76. First T projection reached an exact fine boundary
+(88+37=125 -> carry1,fine0). Both references retired and both ordinary method
+transactions completed. Programming logs: flash-radio-reference-swap301-r3 and
+flash-radio-reference-swap305-r3. These are the CURRENT installed roles/images;
+both ACBs disconnected at test end. No live build/flash/capture remains.
+Hardware source clocks did not naturally30bit-wrap; long-wrap claims remain
+model-only. The one-event difference in observed counts is not measured PCM
+loss, and no loss/throughput/audio delivery claim follows from this experiment.
+
+Reproduce after flashing matching node images (flasher commands in tools README):
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+  --node1-build artifacts/ws63-audio/build-radio-reference-node1-r3 \
+  --node2-build artifacts/ws63-audio/build-radio-reference-node2-r3 --client-serial 23121305
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN
+The campaign pulses both authorized nRESET pins and opens both UARTs exclusively;
+it does not flash. Use --client-serial 23121301 after
+swapping the images to the forward mapping. The manifest's image identity is
+expected installation, backed by successful flasher logs, NOT debugger readback.
+
+Next implementation order (still required by the active goal)
+-------------------------------------------------------------
+1. Recover/replace the startup configuration consumers above; define supported
+   admission limits, parent-map/security inheritance, logical24bit IDs and
+   actual scheduler budget. Fail unsupported cases without allocating/starting.
+2. Establish via normal0x22 signaling and its indicated instant (standardfig90),
+   reject unsupported config, await real native establishment; parameterREQ/RSP
+   is for an already-existing IOB (fig92), not a pre-link success substitute.
+3. Integrate native completion/termination/ACK/stop and parent-loss cleanup.
+   Bind the repaired RX path only to the negotiated association, then formal
+   Host TX credit/data paths and320B/10ms PCM services.
+4. Full clock drift/error bounds, resynchronization, security, reconfiguration,
+   resource stress and M5 remain open as specified in execution-plan.txt.

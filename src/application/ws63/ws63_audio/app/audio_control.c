@@ -29,6 +29,8 @@ static uint16_t native_acb;
 static uint8_t native_role;
 static uint64_t deadline,not_before;
 static uint32_t generation=1;
+static uint32_t clock_sequence;
+static unsigned clock_samples;
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 static void fail(const char *where,unsigned code)
@@ -100,6 +102,23 @@ static void method_complete(void *u,uint32_t gen,uint16_t handle,audio_result re
 }
 static void method_fault(void *u,audio_result result) { (void)u; fail("method_fault",(unsigned)result); }
 static const audio_ssap_ops method_ops={NULL,NULL,NULL,access_method,unsupported_method,method_complete,method_fault};
+static int clock_observation(unsigned sample)
+{
+    if(clock_samples>=sample) return 1;
+    audio_radio_reference r;audio_result status=ws63_native_llcp_reference(native_acb,generation,&r);
+    if(status==AUDIO_E_BUSY || status==AUDIO_E_STALE) return 0;
+    if(status!=AUDIO_OK) { fail("clock_reference",(unsigned)status);return 0; }
+    uint32_t instant=(r.remote_tick+800u)&AUDIO_RADIO_MASK;
+    uint64_t t=uapi_tcxo_get_us();audio_radio_instant target;
+    status=audio_radio_project(&r,generation,t,instant,37,&target);
+    if(status!=AUDIO_OK || r.sequence<=clock_sequence) { fail("clock_projection",(unsigned)status);return 0; }
+    clock_sequence=r.sequence;
+    clock_samples=sample;
+    osal_printk("[AUDIOCTRL] CLOCK_REFERENCE sample=%u generation=%u role=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u age_us=%u instant=%u delay_us=37 projected=%u projected_fine=%u quality=uncalibrated irq=%d\r\n",
+        sample,r.generation,r.role,r.sequence,r.event_count,r.remote_tick,r.local_tick,r.local_fine_us,
+        r.interval_ticks,(unsigned)(t-r.observed_us),instant,target.coarse,target.fine_us,osal_in_interrupt());
+    return 1;
+}
 static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t opcode,
                        const audio_iob_wire *value,audio_result result)
 {
@@ -185,8 +204,10 @@ void ws63_audio_control_poll(void *unused)
         stage=6;
     } else if(stage==6 && discovery_done) {
         if(discovery_status && protocol_error(discovery_status)!=0x0b) { fail("discovery_callback",discovery_status); return; }
+        if(!clock_observation(1)) return;
         not_before=t+1000; stage=7;
     } else if(stage==7 && t>=not_before) {
+        if(!clock_observation(2)) return;
         if(ws63_native_ssap_handle_exists(0xffff)) { fail("test_handle_exists",0xffff); return; }
         audio_result r=ws63_native_ssap_call(lcid,0xffff,0,NULL,0);
         if(r==AUDIO_E_BUSY) return;
@@ -200,9 +221,13 @@ void ws63_audio_control_poll(void *unused)
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;
         stage=10; deadline=t+10000;
     } else if(stage==10 && down) {
+        audio_radio_reference retired;
+        audio_result reference_result=ws63_native_llcp_reference(native_acb,generation,&retired);
+        if(reference_result!=AUDIO_E_STATE) { fail("clock_retired",(unsigned)reference_result);return; }
         audio_result close_result=ws63_native_llcp_close(native_acb);
         if(close_result==AUDIO_E_BUSY) return;
         if(close_result!=AUDIO_OK) { fail("llcp_close",(unsigned)close_result);return; }
+        osal_printk("[AUDIOCTRL] CLOCK_RETIRED result=%d\r\n",reference_result);
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);

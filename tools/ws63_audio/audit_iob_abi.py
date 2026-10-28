@@ -55,7 +55,7 @@ def main():
                for event, _ in [struct.unpack_from('<II', lm_table, offset)]}
     nm = run('nm', '-A', LIB).decode()
     (out/'controller-symbols.txt').write_text(nm)
-    for name in ('lm_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
+    for name in ('lm_gle_iob.c.obj', 'lm_gle_iob_fsm.c.obj', 'evt_task_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
                  'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj'):
         obj(name)
     setup = run('objdump', '-dr', '-j', '.text.lm_gle_img_tnode_setup_act',
@@ -84,6 +84,23 @@ def main():
     assert not any(callers.values())
     assert all(evidence[f'0x{op:04x}']['native_descriptor'] is None
                for op in range(0x23, 0x27))
+    # Preserve the exact consumer functions used to reconstruct the startup
+    # ABI. These are manually interpreted, hash-pinned offsets, not inferred
+    # C structs or proof that a negotiated configuration can be installed.
+    startup_functions={
+        'lm_gle_iob.c.obj':('lm_gle_iob_create_desc','lm_gle_iob_init_desc','lm_gle_iob_start',
+                           'lm_gle_iob_save_parameter','lm_gle_iob_sed_init'),
+        'evt_task_gle_iob.c.obj':('evt_task_gle_iob_create','evt_task_gle_iob_init',
+            'evt_task_gle_iob_create_es_task','evt_task_gle_iob_update_sed',
+            'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param','evt_task_gle_iob_set_param'),
+        'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
+        'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init'),
+    }
+    for name,functions in startup_functions.items():
+        for fn in functions:
+            assembly=run('objdump','-dr','-j','.text.'+fn,out/name).decode()
+            if '<'+fn+'>:' not in assembly: raise RuntimeError('Missing startup consumer: '+fn)
+            (out/(fn+'.asm')).write_text(assembly)
     result = {
         'scope': 'STATIC ABI ONLY; no radio, scheduling or normal ISO pass',
         'repository': repository_state(), 'library_sha256': PIN,
@@ -92,6 +109,18 @@ def main():
         'descriptors': descriptors, 'required_operations': evidence,
         'archive_external_start_callers': callers,
         'native_0x22_action_calls': setup_calls,
+        'startup_consumers':startup_functions,
+        'startup_findings':{
+            'interpretation':'manual disassembly interpretation; exact functions retained; not a compiler or RF proof',
+            'lm_descriptor':'create_desc allocates128 and zeros it; init_desc is ret, not an uninitialized-heap claim',
+            'scheduler_duration':'init writes75 to env104/108; create_es_task multiplies each by125us',
+            'interval':'init extracts cfg9..10 into env100; create_es_task uses env100',
+            'subevent':'init writes env74=20,env76=40; init_sed/init_link_param consume these fixed values',
+            'acquisition_window':'role1 init env88/92=1000; update_sed encodes8*125us in SED20',
+            'payload_limits':'full standard SDU/PDU/period negotiation is not applied by set_param (ret)',
+            'T_reference':'init predicts pair104/108/112 and sets ready103=1; ready is not actual RX proof',
+            'T_observation':'save_time_info actual SED sync timestamp uses124-(SED82&1023), not125',
+        },
         'limitations': ['No ROM-wide function-pointer reachability proof',
             'No HCI command-group audit or timing/admission proof',
             'No negotiated peer IDs or hardware termination ACK proof'],

@@ -31,6 +31,7 @@ def main():
         if digest!=m['files']['ws63-audio-sign.bin']['sha256']: p.error('build image hash mismatch')
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
+                      'radio_reference_audit':m.get('radio_reference_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('control_campaign.py','analyze_control.py','hardware_session.py','provenance.py'):

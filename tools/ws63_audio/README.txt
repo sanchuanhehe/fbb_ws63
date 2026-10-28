@@ -178,7 +178,7 @@ for exact scope, standard revision, native0x22 collision and remaining steps.
 Formal native LLCP transport integration
 Formal builds now use a version-selected0x22..26 table, bounded Host ingress,
 actual-TXPD ACK ownership and ACB destroy/reset hooks. build_audio.py saves
-llcp-link-audit.json with12 final-call-site checks; repair builds exclude these
+llcp-link-audit.json with15 final-call-site checks; repair builds exclude these
 new LLCP routes. No hardware success follows from this static audit.
 The existing --control-node candidates additionally bind the real parent ACB,
 log its native G/T role, and verify task-context invalidation on disconnect.
@@ -188,3 +188,19 @@ and opposite roles when that flag is true. Old control-r4 artifacts retain
 their original scope and do not become LLCP-binding passes retroactively.
 Input/output/dependencies and reset effects are unchanged from the M0 campaign
 above. See docs/ws63_audio/native-llcp-abi.txt for ownership, ABI and limitations.
+
+Live ACB time reference / startup audit
+audit_iob_abi.py also saves individual IOB startup and ACB timestamp-consumer
+disassemblies with manually interpreted pinned offsets in result.json. It is
+read-only and does not generate a usable native configuration or start ISO.
+The formal control entry now requires two advancing radio references a second
+apart and rejects references after disconnect. T references come from real
+native sync updates, not the predicted ready byte. Age uses local TCXO; the
+projection is NOT a calibrated latency measurement or scheduler reservation.
+build_audio.py records radio_reference_audit; control_campaign.py propagates
+it so analyze_control.py requires this evidence only for matching new images.
+Run the same documented build/flash/control_campaign commands; only the flasher
+programs the application, and only the campaign pulses both nRESET pins. The
+offline host/analyzer/ABI tools neither reset nor modify devices. Sources and
+boundaries: docs/ws63_audio/native-startup-time-abi.txt. Original/r40 diagnostic
+entry points remain unchanged for regression.

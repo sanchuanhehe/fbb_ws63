@@ -2,7 +2,7 @@
 """Create a hash-pinned weak-symbol overlay; never modify the vendor archive.
 
 --wrap alone cannot reliably replace same-object defined calls. Four base
-repairs, plus three optional formal LLCP lifecycle definitions, are weakened
+repairs, plus optional formal LLCP lifecycle/timing definitions, are weakened
 so the new strong definitions win. Original fallbacks use explicit aliases.
 The final ELF must be inspected separately.
 """
@@ -85,7 +85,7 @@ def prepare(out, standard_llcp=False):
     # Formal V2.2.0 control owns the old opcode0x22 collision. Repair probes
     # retain the legacy IMB table and receive/destruction functions unchanged.
     llcp_aliases = {
-        'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp'],
+        'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
     } if standard_llcp else {}
     for name, names in llcp_aliases.items():

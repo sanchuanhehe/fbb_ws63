@@ -32,7 +32,36 @@ def analyze(out):
             checks['llcp_cleanup']=len(re.findall(rb'LLCP_END close=0 destroyed=1 queued=0 submitted=0 received=0',data))==1
             checks['llcp_fault_context']=len(re.findall(rb'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0',data))==1 and data.count(b'LLCP_EVENT ')==1
             if len(binding)==1: native_role=int(binding[0][1])
+        references=[]
+        if expected.get('radio_reference_audit'):
+            pattern=(rb'CLOCK_REFERENCE sample=(\d+) generation=(\d+) role=(\d+) seq=(\d+) event=(\d+) '
+                     rb'remote=(\d+) local=(\d+) fine=(\d+) interval=(\d+) age_us=(\d+) instant=(\d+) '
+                     rb'delay_us=(\d+) projected=(\d+) projected_fine=(\d+) quality=uncalibrated irq=0\r?\n')
+            names=('sample','generation','role','sequence','event','remote','local','fine','interval','age_us',
+                   'instant','delay_us','projected','projected_fine')
+            references=[dict(zip(names,map(int,row))) for row in re.findall(pattern,data)]
+            checks['radio_reference_count']=len(references)==2 and data.count(b'CLOCK_REFERENCE ')==2
+            checks['radio_reference_math']=False;checks['radio_reference_advances']=False
+            if len(references)==2:
+                checks['radio_reference_math']=all(
+                    r['sample']==n+1 and r['generation']==1 and r['role']==native_role and r['sequence']>0 and
+                    0<=r['event']<=65535 and 0<=r['remote']<2**30 and 0<=r['local']<2**30 and
+                    r['fine']<125 and r['interval']==80 and r['age_us']<=100000 and
+                    (r['role']==1 or (r['remote']==r['local'] and r['fine']==0)) and
+                    (r['instant']-r['remote'])%(2**30)==800 and r['delay_us']==37 and
+                    r['projected']*125+r['projected_fine']==
+                        (r['local']*125+r['fine']+800*125+37)%((2**30)*125) and r['projected_fine']<125
+                    for n,r in enumerate(references))
+                first,last=references
+                # One second between samples; require ongoing native observations,
+                # not two reads of the same initial predicted/latched fields.
+                checks['radio_reference_advances']=(last['sequence']>first['sequence'] and
+                    0<(last['event']-first['event'])%65536<32768 and
+                    4000<(last['remote']-first['remote'])%(2**30)<24000 and
+                    4000<(last['local']-first['local'])%(2**30)<24000)
+            checks['radio_reference_retired']=len(re.findall(rb'CLOCK_RETIRED result=-3\r?\n',data))==1
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if references: boards[sn]['radio_references']=references
     role_audit=any(e.get('llcp_binding_audit') for e in manifest['expected_boards'].values())
     opposite_roles=not role_audit or sorted(b['native_role'] for b in boards.values() if b['native_role'] is not None)==[0,1]
     result={'scope':'two-board standard invalid-handle method round trip and native cleanup; NOT PCM/ISO/full SLE regression',

@@ -6,7 +6,12 @@ Current evidence: control-milestone.txt records real two-board SSAP method/error
 transactions. iob-negotiation-milestone.txt records standard wire/source and
 native-version gaps. native-llcp-abi.txt records the new Controller control
 bridge, task ownership and actual ACB binding/cleanup regression. Normal IOB
-establishment and PCM are still absent. Later sections retain earlier milestone
+establishment and PCM are still absent. native-startup-time-abi.txt adds the live
+ACB observation boundary, time arithmetic and recovered hardcoded startup gaps.
+The native ready byte can denote a prediction; it is not actual sync evidence.
+The new boundary passed8 host groups and a short two-board control/reference
+campaign in both G/T mappings; it does not establish IOB or calibrate latency.
+Later sections retain earlier milestone
 history; they must not override these current scoped results.
 
 Target: digital bidirectional unicast PCM, 16kHz signed LE16 mono, 10ms/320B,

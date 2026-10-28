@@ -1,5 +1,6 @@
 #include "ws63_native_llcp.h"
 #include "soc_osal.h"
+#include "tcxo.h"
 #include <string.h>
 
 /* Pinned libbgtp / libbth_gle only. Descriptor offsets audited with relocation
@@ -8,6 +9,7 @@ extern const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count);
 extern void native_evt_task_gle_acb_recv_llcp(void *,const uint8_t *,uint16_t);
 extern int native_evt_task_gle_acb_destory(uint16_t);
 extern void native_evt_task_gle_acb_env_deinit(void);
+extern void native_evt_task_gle_acb_save_time_info(void *,const void *);
 extern void *gle_device_link_get_by_rmt_addr(const uint8_t *);
 extern void *evt_task_comm_env_get(uint16_t);
 extern uint8_t em_get_sed_type(uint16_t);
@@ -28,6 +30,8 @@ typedef struct {
     uint8_t peer[6],tx[TOTAL]; uint16_t tx_length;
     audio_result fault; unsigned head,used;
     ingress rx[SLOTS]; ws63_llcp_callback callback; void *user; long owner;
+    audio_radio_reference reference;
+    uint8_t reference_invalid;
 } binding;
 static binding links[LINKS];
 static ws63_llcp_stats stats;
@@ -140,6 +144,77 @@ audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request,uint8_t reaso
     if(!iso(request)) return AUDIO_E_ARGUMENT;
     const uint8_t p[]={3,0,3,(uint8_t)request,(uint8_t)(request>>8),reason};
     return submit(acb,p,sizeof(p));
+}
+
+void evt_task_gle_acb_save_time_info(void *env,const void *event_info)
+{
+    /* Pinned native function is called at ACB event completion BEFORE receive
+     * processing. It updates T+104/108/112/114 only on a valid sync observation;
+     * init/predict also writes these fields and even sets ready+103=1. A poll
+     * of ready alone therefore cannot distinguish acquisition from prediction.
+     * Compare across this exact call; unchanged/duplicate events never refresh
+     * age. Do not copy predicted fields at bind or read the radio latch here. */
+    uint8_t before[12];
+    memcpy(before,(const uint8_t *)env+104,sizeof(before));
+    native_evt_task_gle_acb_save_time_info(env,event_info);
+    unsigned k=osal_irq_lock();
+    const uint8_t *e=env,*info=event_info;
+    binding *b=find(u16(e+44));
+    if(!b || b->env!=env || b->dead || b->closing || b->fault || e[46]!=b->role ||
+       !e[59] || (uint16_t)(u16(e+128)-u16(info+8))%e[59]) {
+        osal_irq_restore(k);return;
+    }
+    uint16_t event=u16(info+8);
+    audio_radio_reference r={0};
+    r.generation=b->generation;r.role=b->role;r.event_count=event;
+    r.interval_ticks=u32(e+84);
+    if(!r.role) {
+        /* G's protocol reference is its coarse clock, not the time the ISR
+         * executes. The event's coarse target is used by native instant logic.
+         * Fine phase/TCXO calibration is intentionally not inferred from it. */
+        r.remote_tick=r.local_tick=u32(info);
+    } else {
+        if(!e[103] || u16(e+114)!=event || !memcmp(before,e+104,sizeof(before))) {
+            osal_irq_restore(k);return;
+        }
+        r.remote_tick=u32(e+104);r.local_tick=u32(e+108);r.local_fine_us=u16(e+112);
+    }
+    if(!r.interval_ticks || r.interval_ticks>65535 || r.remote_tick>AUDIO_RADIO_MASK ||
+       r.local_tick>AUDIO_RADIO_MASK || r.local_fine_us>=125) {
+        b->reference_invalid=1;osal_irq_restore(k);return;
+    }
+    if(b->reference.sequence && b->reference.event_count==event) {
+        osal_irq_restore(k);return;
+    }
+    if(b->reference.sequence==UINT32_MAX) {
+        b->fault=AUDIO_E_RESOURCE;osal_irq_restore(k);return;
+    }
+    r.sequence=b->reference.sequence+1;r.observed_us=uapi_tcxo_get_us();
+    /* TCXO HAL returns0 on latch failure; it is never a valid age stamp. */
+    if(!r.observed_us) { b->reference_invalid=1;osal_irq_restore(k);return; }
+    b->reference=r;b->reference_invalid=0;
+    osal_irq_restore(k);
+}
+
+audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_radio_reference *out)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!out || !generation) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result result=AUDIO_OK;
+    if(!b) result=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid()) result=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation) result=AUDIO_E_STALE;
+    else if(b->closing || b->fault || !live(b)) result=AUDIO_E_STATE;
+    else if(b->reference_invalid) result=AUDIO_E_STALE;
+    else if(!b->reference.sequence) result=AUDIO_E_BUSY;
+    else {
+        const uint8_t *e=b->env;uint64_t t=uapi_tcxo_get_us();
+        if((b->role && !e[103]) || u32(e+84)!=b->reference.interval_ticks ||
+           t<b->reference.observed_us || t-b->reference.observed_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)
+            result=AUDIO_E_STALE;
+        else *out=b->reference;
+    }
+    osal_irq_restore(k);return result;
 }
 
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)

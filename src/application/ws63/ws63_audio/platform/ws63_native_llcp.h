@@ -1,6 +1,7 @@
 #ifndef WS63_NATIVE_LLCP_H
 #define WS63_NATIVE_LLCP_H
 #include "audio_iob_wire.h"
+#include "audio_radio_time.h"
 /* V2.2.0 control transport, NOT ISO establishment. Bind on the Host task after
  * normal ACB connection. Upper lifecycle owns admission/instant/procedure rules.
  * Generation must strictly increase across this module's successful binds.
@@ -25,6 +26,14 @@ audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request_opcode,uint8_
 audio_result ws63_native_llcp_close(uint16_t acb);
 audio_result ws63_native_llcp_poll(void);
 void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
+/* Host-owner snapshot, from a NEW native event after bind, never the initial
+ * predicted T fields. Returns BUSY until observed, STALE after100ms. Does not
+ * latch the radio clock (unsafe while idle) or claim an E2E timing bound. */
+audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
+    audio_radio_reference *out);
+/* Original native sync update still runs exactly once, including unbound ACBs.
+ * Adds only a bounded observation; no application callback or allocation. */
+void evt_task_gle_acb_save_time_info(void *env,const void *event_info);
 /* Called only with the actually ACKed packet, before its native TXPD is freed.
  * Returns1 iff this binding owns that exact packet; never calls application. */
 int ws63_native_llcp_ack(void *env,uint16_t acb,const volatile uint8_t *packet,size_t available);

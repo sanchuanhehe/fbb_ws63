@@ -1,0 +1,31 @@
+#ifndef AUDIO_RADIO_TIME_H
+#define AUDIO_RADIO_TIME_H
+#include "ws63_audio.h"
+
+#define AUDIO_RADIO_MASK UINT32_C(0x3fffffff)
+#define AUDIO_RADIO_TICK_US 125u
+#define AUDIO_RADIO_REFERENCE_MAX_AGE_US 100000u
+#define AUDIO_RADIO_PROJECTION_MAX_TICKS 8000u
+
+/* Controller clock association, NOT calibrated application/TCXO time. The
+ * observed TCXO timestamp only ages a sample; ISR latency is not a known bound.
+ * G: local coarse clock identity. T: actual ACB sync packet observation.
+ * No pointer, scheduler reservation, RX window advance, or native resource. */
+typedef struct {
+    uint32_t generation, sequence, remote_tick, local_tick, interval_ticks;
+    uint16_t local_fine_us, event_count;
+    uint8_t role;
+    uint64_t observed_us;
+} audio_radio_reference;
+typedef struct { uint32_t coarse; uint16_t fine_us; } audio_radio_instant;
+
+/* Map a future G coarse instant plus a nonnegative microsecond anchor delay.
+ * Both the instant and delayed endpoint must be <=1s beyond the observation;
+ * wrap is modular30-bit, half-range/old/zero leads are rejected. This is ONLY
+ * arithmetic: it does not prove the instant is still future at radio dispatch,
+ * reserve airtime, compensate drift, or authorize native IOB construction.
+ * Output untouched on failure; caller must supply the live session generation. */
+audio_result audio_radio_project(const audio_radio_reference *reference,
+    uint32_t generation,uint64_t now_us,uint32_t instant,uint32_t anchor_delay_us,
+    audio_radio_instant *out);
+#endif

@@ -8,6 +8,21 @@ static unsigned callbacks,rx_count,acks,faults,rejects,unknowns;static long tid=
 static uint8_t present[2]={1,1};static uint16_t last_length;static audio_result last_result;
 uint8_t g_max_nb_active_link=16;
 static uint32_t last_generation;static audio_iob_wire last_value;
+static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update;
+static uint32_t sync_remote,sync_local;static uint16_t sync_fine;
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
+static void put32(uint8_t *p,uint32_t v)
+{ for(unsigned n=0;n<4;n++) p[n]=(uint8_t)(v>>(n*8)); }
+void native_evt_task_gle_acb_save_time_info(void *e,const void *event)
+{
+    ++native_sync_calls;
+    if(sync_update) {
+        uint8_t *p=e;const uint8_t *i=event;p[103]=1;
+        put32(p+104,sync_remote);put32(p+108,sync_local);put16(p+112,sync_fine);
+        memcpy(p+114,i+8,2);
+    }
+}
 unsigned int osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned int k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -54,6 +69,7 @@ static void setup(void)
     for(unsigned n=0;n<2;n++) {
         host[n][1]=0;host[n][18]=(uint8_t)(n+1);memcpy(host[n]+12,peer[n],6);
         env[n][44]=(uint8_t)(n+1);env[n][46]=(uint8_t)n;env[n][16]=(uint8_t)(n+1);env[n][18]=0x2d;
+        env[n][59]=1;put32(env[n]+84,80);
     }
     table[0][0]=0x22;table[0][2]=60;table[0][3]=0x1f;
     table[1][0]=3;table[1][2]=6;table[1][3]=0x1f;table[1][4]=1;
@@ -81,9 +97,66 @@ static audio_iob_wire value(void)
     v.first_flush=v.second_flush=1;v.first_period_us=v.second_period_us=10000;
     v.group_interval=80;v.event_interval=80;v.events=1;return v;
 }
+static void references(void)
+{
+    audio_radio_reference r,untouched;memset(&untouched,0x5a,sizeof(untouched));r=untouched;
+    assert(ws63_native_llcp_reference(1,1,&r)==AUDIO_E_BUSY && !memcmp(&r,&untouched,sizeof(r)));
+    env[1][103]=1; /* Initial native predicted ready is NOT observed sync. */
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_BUSY);
+    uint8_t event[12]={0};put32(event,100);put16(event+8,10);put16(env[0]+128,11);
+    irq=1;evt_task_gle_acb_save_time_info(env[0],event);irq=0;
+    assert(native_sync_calls==1 && !callbacks);
+    assert(ws63_native_llcp_reference(1,1,&r)==AUDIO_OK);
+    assert(r.sequence==1 && r.remote_tick==100 && r.local_tick==100 && !r.local_fine_us && r.observed_us==1000);
+    clock_us=2000;irq=1;evt_task_gle_acb_save_time_info(env[0],event);irq=0;
+    assert(ws63_native_llcp_reference(1,1,&r)==AUDIO_OK && r.sequence==1 && r.observed_us==1000);
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_BUSY); /* Native did not acquire. */
+    sync_update=1;sync_remote=AUDIO_RADIO_MASK-3;sync_local=500;sync_fine=124;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK && r.sequence==1 && r.event_count==10);
+    assert(r.remote_tick==AUDIO_RADIO_MASK-3 && r.local_tick==500 && r.local_fine_us==124);
+    audio_radio_instant target;
+    assert(audio_radio_project(&r,2,clock_us,4,2,&target)==AUDIO_OK && target.coarse==509 && target.fine_us==1);
+    clock_us+=100000;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK);++clock_us;
+    r=untouched;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE && !memcmp(&r,&untouched,sizeof(r)));
+    /* Stale/duplicate native calls cannot keep an association fresh. */
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);
+    put16(event+8,11);sync_update=1;sync_remote=76;sync_local=580;sync_fine=125;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE); /* malformed fine */
+    put16(event+8,12);sync_update=1;sync_remote=156;sync_local=660;sync_fine=3;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK && r.sequence==2 && r.event_count==12);
+    env[1][103]=0;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);env[1][103]=1;
+    put32(env[1]+84,160);assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);put32(env[1]+84,80);
+    assert(ws63_native_llcp_reference(2,1,&r)==AUDIO_E_STALE);
+    tid=16;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_CONTEXT);irq=0;
+    uint64_t saved=clock_us;clock_us=0;assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);clock_us=saved;
+    /* Native16-bit event wrap must not freeze observation sequence. */
+    put16(event+8,65535);sync_update=1;sync_remote=300;sync_local=800;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;
+    put16(event+8,0);sync_remote=380;sync_local=880;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK && r.sequence==4 && r.event_count==0);
+    /* A malformed new observation invalidates even a still-fresh old pair. */
+    put16(event+8,1);sync_update=1;sync_local=960;sync_remote=460;sync_fine=125;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);
+    put16(event+8,2);sync_update=1;sync_local=1040;sync_remote=540;sync_fine=4;clock_us=0;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_E_STALE);
+    clock_us=saved;put16(event+8,3);sync_update=1;sync_local=1120;sync_remote=620;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_reference(2,2,&r)==AUDIO_OK && r.sequence==5);
+}
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
+    references();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
@@ -125,10 +198,14 @@ int main(void)
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==2);
     assert(ws63_native_llcp_close(1)==AUDIO_E_BUSY);
     assert(evt_task_gle_acb_destory(1)==17 && destroy==1);
+    audio_radio_reference reference;
+    assert(ws63_native_llcp_reference(1,1,&reference)==AUDIO_E_STATE);
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
     present[0]=1;host[0][1]=0;uint16_t h;uint8_t role;
     assert(ws63_native_llcp_bind_peer(peer[0],1,cb,NULL,&h,&role)==AUDIO_E_STALE);
     bind(0,3);bind(1,4);
+    assert(ws63_native_llcp_reference(1,3,&reference)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_reference(2,4,&reference)==AUDIO_E_BUSY);
     assert(!ws63_native_llcp_ack(env[0],1,sent,59));
     /* Invalid standard body is reported as DATA, not a valid establishment. */
     sent[24]=5;feed(1,sent,59);assert(ws63_native_llcp_poll()==AUDIO_OK && last_result==AUDIO_E_DATA);
