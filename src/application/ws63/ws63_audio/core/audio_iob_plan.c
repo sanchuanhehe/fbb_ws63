@@ -17,7 +17,10 @@ static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_
         return AUDIO_E_UNSUPPORTED;
     if(frame<=1 && audio_iob_syncword_validate(VALUE(id),(uint8_t)frame)!=AUDIO_OK) return AUDIO_E_DATA;
     d->logical_id=VALUE(id);d->crc_initial=VALUE(crc)&(crc?UINT32_MAX:0xffffffu);
-    d->period_us=VALUE(period_us);d->max_frame_us=VALUE(max_time)*125u;
+    d->period_us=VALUE(period_us);d->max_offset_us=VALUE(max_time)*125u;
+    d->following_gap_us=first?w->intra_us:w->inter_us;
+    if(d->max_offset_us<=d->following_gap_us) return AUDIO_E_DATA;
+    d->max_frame_us=d->max_offset_us-d->following_gap_us;
     d->sdu_max=(uint16_t)sdu;d->pdu_max=(uint16_t)pdu;d->storage_bytes=(uint16_t)storage;
     d->frame=(uint8_t)frame;d->bandwidth=(uint8_t)bw;d->pilot=(uint8_t)pilot;
     d->crc_type=(uint8_t)crc;d->feedback=(uint8_t)feedback;
@@ -60,8 +63,12 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
      * new_packets to SDU fragments or derive a throughput proof from it. */
     if(first.period_us!=p.group_us || second.period_us!=p.group_us) return AUDIO_E_UNSUPPORTED;
     first.flush_us=p.group_us*first.flush_groups;second.flush_us=p.group_us*second.flush_groups;
-    uint64_t event_span=(uint64_t)first.max_frame_us+w.intra_us+second.max_frame_us;
-    if(event_span>p.event_us || (w.events>1 && event_span+w.inter_us>p.event_us)) return AUDIO_E_DATA;
+    /* Both encoded offsets INCLUDE their gap and slot alignment. Adding
+     * intra/inter again double counts gaps; comparing PHY airtime against
+     * the full offset instead would incorrectly admit an oversized frame.
+     * Reserve the final inter-event gap too, conservatively. */
+    uint64_t event_span=(uint64_t)first.max_offset_us+second.max_offset_us;
+    if(event_span>p.event_us) return AUDIO_E_DATA;
     uint64_t occupied=(uint64_t)(w.events-1)*p.event_us+event_span;
     if(occupied>p.group_us) return AUDIO_E_DATA;
     uint64_t reserved=occupied+lim.parent_reserved_us+lim.guard_us;

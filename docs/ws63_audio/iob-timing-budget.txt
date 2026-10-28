@@ -1,0 +1,70 @@
+IOB timing budget correction and standard GFSK airtime
+=====================================================
+2026-10-29. Base efe1dae1f; implementation is the commit containing this file.
+Goal ACTIVE. This corrects the plan before standard-to-native admission; it
+neither enables the backend nor establishes normal IOB/PCM.
+
+Primary standard evidence
+-------------------------
+/home/sanchuanhehe/Documents/opensparklink/sparklink-standards/10_接入层/
+T-XS-10002-2025_V2.2.0_星闪无线通信系统-接入层-同步低功耗空口SLE技术要求和测试方法.pdf
+SHA256:2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7.
+Section6.5.2.2 printed43–44 (PDF49–50), rendered and visually checked:
+artifacts/ws63-audio/timing-standard-audit-r1/timing-049.png and timing-050.png.
+Maximum first offset includes first maximum PHY transmit time, intra-event gap,
+and forward slot alignment. Maximum second offset similarly includes the
+inter-event gap. Maximum event length is the SUM of both offsets.
+The field table at7.3.2.37 names maximum offsets but abbreviates its description
+as maximum frame duration. This implementation follows the explicit6.5.2.2 timing
+parameter definitions; the abbreviated table is not treated as a new pure-airtime
+field. A third-party interpretation/interop check remains outstanding.
+
+Previous defect and correction
+------------------------------
+Previously audio_iob_plan treated max_time*125 as pure frame time, added intra
+again for event geometry, and compared required PHY time against the full offset.
+That both double-counted gaps in reservation and could ACCEPT too-long frames
+whose gap would exceed the negotiated offset.
+Now max_offset_us=wire maximum offset*125; following_gap_us=intra/inter;
+max_frame_us=max_offset_us-following_gap_us. Nonpositive frame budgets reject.
+Event span=first_max_offset_us+second_max_offset_us; reservation conservatively
+includes the final inter-event gap. Native scheduler admission is still separate.
+
+New core/audio_iob_airtime.[ch] calculates standard type1/GFSK/A3 duration from
+sections6.2.1.1,6.3.2 and6.4.1.4:10us fixed preamble,32bit sync,40bit uncoded A3,
+uncoded complete PHY data+MIC,24/32bit CRC. No pilots or FEC in this profile.
+1/2/4MHz are supported; non-GFSK, pilots, unicast-incompatible feedback, invalid
+CRC/MIC/11-bit lengths are rejected. Output is unchanged on failure.
+The PDU/storage arguments must already include ALL bytes carried as PHY data;
+the helper does not silently add SDU/MAC framing or diagnostic headers.
+
+Examples at1MHz/CRC24/noMIC (NOT hardware capacity proof):
+complete PHY data16B ->234us;320B ->2666us;327B ->2722us;
+640B ->5226us;647B ->5282us.
+For327B plus125us gap,23 slots=2875us suffice,22 do not.
+For647B plus125us gap,44 slots=5500us suffice,43 do not.
+327/647 explicitly illustrate PCM plus a separately supplied7-byte frame layout;
+this arithmetic does NOT prove WS63 generates/consumes that layout. Standard
+periodic data formatting and native RX/header/length mapping remain open.
+No nominal bitrate shortcut, reverse-frame omission or double-counted MIC/CRC.
+
+Validation and reproducibility
+-----------------------------
+  python3 tools/ws63_audio/test_host.py host-standard-timing-r1 --sanitize
+12/12 host CTest groups pass, including atomic failure output and exact offset
+boundaries (one additional us rejects), event equality,320/640B configurations,
+CRC32/MIC/bandwidth arithmetic, rejected PHY modes and malformed lengths.
+  python3 tools/ws63_audio/build_audio.py build-standard-timing-r1 --control-node 1
+Formal SDK compile/sign/package and Host/LLCP/configuration final-link audits
+pass. The standard airtime symbol is linked for inspection; native capability
+still disabled. These are source/model/static checks, not new radio execution.
+Artifacts contain source snapshots, commands, ELF/map/log and hashes.
+ws63-audio.elf SHA256:1275ef24920d0beb96323df4b3c8d31530ed1e919a17db33a694d64efd2d7a77
+ws63-audio-sign.bin SHA256:09003faad1e65a046af49bb94c7bd0348735672e3f36cc199c11264e46c5d514
+
+Next step
+---------
+Verify the native first-offset/period/reservation consumers under RF at a changed
+configuration, then bind the validated subset to a live normal parent ACB.
+A standard airtime calculator alone is not a verified WS63 airtime oracle; no
+normal establishment/admission/PCM success may be reported from this change.

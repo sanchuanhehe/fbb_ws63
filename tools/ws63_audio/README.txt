@@ -285,3 +285,10 @@ Post-IOB ordinary SLE short regression on resource-enabled r44:
 The default remains r43resource. --firmware accepts only these two known resource
 variants. Same dependencies/outputs and radio side effects as the resource campaign
 above; no flash/reset. Two alternating ACB rounds are not full SLE regression.
+
+Standard timing and GFSK airtime
+------------------------------
+Included in test_host.py (12 groups) and formal SDK component. No hardware access
+from tests/build. See docs/ws63_audio/iob-timing-budget.txt for primary clauses,
+offset-versus-frame correction, complete PHY byte contract, vectors and limits.
+The standard calculator does not claim the native PHY/header mapping is verified.

@@ -9,6 +9,10 @@
  * receiver_order. This must not be inferred from application client/server. */
 typedef struct {
     uint32_t logical_id, crc_initial, period_us, max_frame_us, flush_us;
+    /* Section6.5.2.2: maximum start-to-start offset already includes the
+     * following gap and slot alignment. max_frame_us=offset-gap is the
+     * conservative PHY frame budget, never the encoded offset itself. */
+    uint32_t max_offset_us, following_gap_us;
     uint16_t sdu_max, pdu_max, storage_bytes;
     uint8_t frame, bandwidth, pilot, crc_type, feedback, new_packets, flush_groups;
 } audio_iob_direction;

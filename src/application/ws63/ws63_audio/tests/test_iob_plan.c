@@ -47,13 +47,27 @@ int main(void)
     oracle o;reset(&o);audio_iob_limits lim=limits(&o);audio_iob_wire w=wire();
     audio_radio_reference r=reference();audio_iob_plan p;
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && o.calls==2);
-    assert(p.group_us==10000 && p.event_us==5000 && p.occupied_us==9400 && p.reserved_us==10000);
+    assert(p.group_us==10000 && p.event_us==5000 && p.occupied_us==9250 && p.reserved_us==9850);
     assert(p.anchor.coarse==1801 && p.anchor.fine_us==12 && p.reference_sequence==5);
     assert(p.tx.logical_id==0x654321 && p.rx.logical_id==0x123456 && !p.local_first);
     assert(p.tx.new_packets==3 && p.rx.new_packets==2 && p.tx.flush_us==20000 && p.rx.flush_us==10000);
     assert(p.rx.crc_initial==0x987654 && p.tx.crc_initial==0xdeadbeef);
     assert(p.negotiated.first_crc==0xff987654 && p.reference_delay_us==125);
     assert(o.seen[0].logical_id==0x123456 && o.seen[1].logical_id==0x654321);
+    assert(p.rx.max_offset_us==2000 && p.rx.following_gap_us==150 && p.rx.max_frame_us==1850);
+    assert(p.tx.max_offset_us==2250 && p.tx.following_gap_us==200 && p.tx.max_frame_us==2050);
+    /* PHY frame + gap exactly fits the encoded offset; one extra us must
+     * fail, even though the uncorrected offset-only airtime test accepted it. */
+    reset(&o);o.required[0]=1850;o.required[1]=2050;
+    assert(build(&w,&r,&lim,&p)==AUDIO_OK);
+    reset(&o);o.required[0]=1851;
+    assert(build(&w,&r,&lim,&p)==AUDIO_E_UNSUPPORTED);
+    reset(&o);o.required[1]=2051;
+    assert(build(&w,&r,&lim,&p)==AUDIO_E_UNSUPPORTED);
+    /* Tight5000us event:20+20 slots fits, without adding two gaps again. */
+    w.first_max_time=w.second_max_time=20;w.events=1;reset(&o);
+    assert(build(&w,&r,&lim,&p)==AUDIO_OK && p.occupied_us==5000);
+    w=wire();reset(&o);
     /* All G/T x first/second mappings; application roles are absent. */
     for(unsigned role=0;role<2;role++) for(unsigned order=0;order<2;order++) {
         reset(&o);r=reference();r.role=(uint8_t)role;
@@ -73,7 +87,7 @@ int main(void)
     /*640B/20ms is normalized without truncating to the old diagnostic payload. */
     w.group_interval=160;w.first_period_us=w.second_period_us=20000;
     w.first_sdu=w.second_sdu=640;w.events=4;reset(&o);
-    assert(build(&w,&r,&lim,&p)==AUDIO_OK && p.tx.sdu_max==640 && p.group_us==20000 && p.occupied_us==19400);
+    assert(build(&w,&r,&lim,&p)==AUDIO_OK && p.tx.sdu_max==640 && p.group_us==20000 && p.occupied_us==19250);
     w.first_sdu=641;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.first_pdu=513;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();lim.max_pdu=2047;lim.buffer_bytes=2051;lim.mic_bytes=4;w.first_pdu=2044;
@@ -86,12 +100,12 @@ int main(void)
     w=wire();w.first_period_us=20000;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.events=0;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.events=3;rejected(&w,&r,&lim,AUDIO_E_DATA);
-    w=wire();w.inter_us=601;rejected(&w,&r,&lim,AUDIO_E_DATA);
+    w=wire();w.inter_us=2250;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.first_max_time=40;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.first_new_packets=0;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.first_frame=UINT32_MAX;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();lim.frame_mask=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
-    lim=limits(&o);lim.guard_us=201;rejected(&w,&r,&lim,AUDIO_E_RESOURCE);
+    lim=limits(&o);lim.guard_us=351;rejected(&w,&r,&lim,AUDIO_E_RESOURCE);
     lim.guard_us=UINT32_MAX;lim.parent_reserved_us=UINT32_MAX;rejected(&w,&r,&lim,AUDIO_E_RESOURCE);
     lim=limits(&o);lim.airtime=NULL;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);lim=limits(&o);
     reset(&o);o.result=AUDIO_E_UNSUPPORTED;assert(build(&w,&r,&lim,&p)==AUDIO_E_UNSUPPORTED && o.calls==1);
