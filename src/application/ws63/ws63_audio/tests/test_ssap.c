@@ -1,0 +1,196 @@
+#include "audio_ssap.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct fixture fixture;
+struct fixture {
+    audio_ssap s; fixture *peer;
+    unsigned task, calls, commands, completions, faults, sends, busy, close_in_method;
+    uint16_t last_length, received_length, completed_handle;
+    uint8_t last[AUDIO_SSAP_MTU], received[AUDIO_SSAP_MESSAGE], denied, peer_error;
+    audio_result result;
+};
+static int in_task(void *u) { return ((fixture *)u)->task!=0; }
+static audio_result send_packet(void *u,const uint8_t *p,uint16_t n)
+{
+    fixture *f=u; assert(f->task && n<=sizeof(f->last));
+    if (f->busy) return AUDIO_E_NO_CREDIT;
+    memcpy(f->last,p,n); f->last_length=n; ++f->sends;
+    return f->peer?audio_ssap_receive(&f->peer->s,f->peer->s.generation,p,n):AUDIO_OK;
+}
+static uint8_t access_method(void *u,uint16_t handle)
+{
+    fixture *f=u; assert(f->task);
+    return f->denied?f->denied:(handle==0x1234?0:4);
+}
+static uint8_t method(void *u,uint16_t handle,int command,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
+{
+    fixture *f=u; assert(f->task && handle==0x1234 && *length>=n);
+    assert(audio_ssap_poll(&f->s,f->s.now_ms)==AUDIO_E_CONTEXT);
+    ++f->calls; f->commands+=(unsigned)command;
+    if (f->close_in_method) assert(audio_ssap_close(&f->s)==AUDIO_OK);
+    for (unsigned i=0;i<n;++i) reply[i]=(uint8_t)(p[i]^0x5a);
+    *length=n; return 0;
+}
+static void completed(void *u,uint32_t gen,uint16_t handle,audio_result r,uint8_t error,const uint8_t *p,uint16_t n)
+{
+    fixture *f=u; assert(f->task && gen==f->s.generation);
+    ++f->completions; f->completed_handle=handle; f->result=r; f->peer_error=error; f->received_length=n;
+    if (n) memcpy(f->received,p,n);
+}
+static void faulted(void *u,audio_result r) { fixture *f=u; assert(f->task && r!=AUDIO_OK); ++f->faults; }
+static void init(fixture *f,uint16_t mtu,int fragment)
+{
+    memset(f,0,sizeof(*f)); f->task=1;
+    audio_ssap_ops o={f,in_task,send_packet,access_method,method,completed,faulted};
+    assert(audio_ssap_init(&f->s,&o)==AUDIO_OK);
+    assert(audio_ssap_open(&f->s,1,mtu,fragment,0)==AUDIO_OK);
+}
+static void rx(fixture *f,const uint8_t *p,uint16_t n) { assert(audio_ssap_receive(&f->s,1,p,n)==AUDIO_OK); }
+static void poll(fixture *f,uint64_t now) { assert(audio_ssap_poll(&f->s,now)==AUDIO_OK); }
+static void test_wire_and_deferred_callbacks(void)
+{
+    fixture a,b; init(&a,32,1); init(&b,32,1); a.peer=&b; b.peer=&a;
+    uint8_t data[]={0x10,0x20};
+    assert(audio_ssap_call(&a.s,0x1234,0,data,2,0)==AUDIO_OK); data[0]=0xff;
+    assert(audio_ssap_call(&a.s,0x1234,0,NULL,0,0)==AUDIO_E_BUSY);
+    poll(&a,0);
+    const uint8_t req[]={0x13,3,0x34,0x12,0x10,0x20};
+    assert(a.last_length==sizeof(req) && !memcmp(a.last,req,sizeof(req)) && !b.calls);
+    poll(&b,0);
+    const uint8_t rsp[]={0x14,3,0x4a,0x7a};
+    assert(b.last_length==sizeof(rsp) && !memcmp(b.last,rsp,sizeof(rsp)) && b.calls==1 && !a.completions);
+    poll(&a,0); assert(a.completions==1 && a.result==AUDIO_OK && a.completed_handle==0x1234);
+    rx(&a,rsp,sizeof(rsp)); poll(&a,1); assert(a.completions==1); /* unsolicited duplicate */
+}
+static void test_bidirectional_fragmentation(void)
+{
+    fixture a,b; init(&a,17,1); init(&b,17,1); a.peer=&b; b.peer=&a;
+    uint8_t data[AUDIO_SSAP_MESSAGE];
+    for (unsigned i=0;i<sizeof(data);++i) data[i]=(uint8_t)(i*73u+17u);
+    assert(audio_ssap_call(&a.s,0x1234,0,data,sizeof(data),0)==AUDIO_OK);
+    assert(audio_ssap_call(&b.s,0x1234,0,data,sizeof(data),0)==AUDIO_OK);
+    for (unsigned i=0;i<200;++i) { poll(&a,i); poll(&b,i); }
+    assert(a.calls==1 && b.calls==1 && a.completions==1 && b.completions==1);
+    assert(a.received_length==sizeof(data) && b.received_length==sizeof(data));
+    for (unsigned i=0;i<sizeof(data);++i) assert(a.received[i]==(uint8_t)(data[i]^0x5a) && b.received[i]==a.received[i]);
+    assert(!a.s.tx_count && !a.s.rx_count && !b.s.tx_count && !b.s.rx_count);
+}
+static void test_errors_commands_and_backpressure(void)
+{
+    fixture f; init(&f,16,0);
+    const uint8_t invalid[]={0x13,3,0,0}; rx(&f,invalid,4); poll(&f,0);
+    const uint8_t expected[]={1,0,0x13,0,0,4};
+    assert(f.last_length==6 && !memcmp(f.last,expected,6) && !f.calls);
+    const uint8_t req[]={0x13,3,0x34,0x12,1};
+    for (unsigned code=8;code<=10;++code) {
+        f.denied=(uint8_t)code; rx(&f,req,sizeof(req)); poll(&f,code);
+        assert(f.last[5]==code && !f.calls);
+    }
+    const uint8_t cmd[]={0x12,3,0x34,0x12,1}; unsigned sends=f.sends;
+    rx(&f,cmd,sizeof(cmd)); poll(&f,11); assert(f.sends==sends && !f.calls);
+    f.denied=0; rx(&f,cmd,sizeof(cmd)); poll(&f,12); assert(f.sends==sends && f.commands==1);
+    f.busy=1;
+    for (unsigned i=0;i<AUDIO_SSAP_QUEUE;++i) assert(audio_ssap_call(&f.s,0x1234,1,NULL,0,12)==AUDIO_OK);
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,12)==AUDIO_E_QUEUE_FULL && !f.s.pending);
+    poll(&f,13); assert(f.s.tx_count==AUDIO_SSAP_QUEUE && f.sends==sends);
+    f.busy=0; for (unsigned i=14;i<18;++i) poll(&f,i);
+    assert(!f.s.tx_count);
+    uint8_t large[13]={0}; assert(audio_ssap_call(&f.s,0x1234,0,large,sizeof(large),18)==AUDIO_E_UNSUPPORTED);
+}
+static void test_timeout_generation_and_context(void)
+{
+    fixture f; init(&f,32,1);
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,0)==AUDIO_OK); poll(&f,0);
+    assert(audio_ssap_poll(&f.s,30000)==AUDIO_E_STATE);
+    assert(f.faults==1 && f.completions==1 && f.result==AUDIO_E_TIMEOUT);
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,30000)==AUDIO_E_STATE);
+    const uint8_t late[]={0x14,3,0x42}; assert(audio_ssap_receive(&f.s,1,late,3)==AUDIO_E_STATE);
+    assert(audio_ssap_close(&f.s)==AUDIO_OK); poll(&f,30000);
+    assert(audio_ssap_open(&f.s,1,32,1,30000)==AUDIO_E_ARGUMENT);
+    assert(audio_ssap_open(&f.s,2,32,1,30000)==AUDIO_OK);
+    assert(audio_ssap_receive(&f.s,1,late,3)==AUDIO_E_STALE);
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,30000)==AUDIO_OK);
+    f.task=0;
+    assert(audio_ssap_poll(&f.s,30001)==AUDIO_E_CONTEXT);
+    assert(audio_ssap_receive(&f.s,2,late,3)==AUDIO_E_CONTEXT);
+    assert(audio_ssap_close(&f.s)==AUDIO_E_CONTEXT); f.task=1;
+    assert(audio_ssap_close(&f.s)==AUDIO_OK); poll(&f,30001);
+    assert(f.completions==2 && f.result==AUDIO_E_CANCELLED && !f.s.tx_count && !f.s.rx_count);
+}
+static void test_malformed_fragment_and_overflow(void)
+{
+    fixture f; init(&f,256,1);
+    const uint8_t short_req[]={0x13}; rx(&f,short_req,1); poll(&f,0); assert(f.last[5]==1 && !f.calls);
+    const uint8_t extended[]={0x93,3,0,0,0,0}; rx(&f,extended,sizeof(extended)); poll(&f,0);
+    assert(f.last[2]==0x93 && f.last[5]==2);
+    const uint8_t first[]={0x13,0,0x34,0x12,0xaa}; rx(&f,first,5); poll(&f,0);
+    rx(&f,short_req,1); poll(&f,0);
+    assert(!f.s.assembly[1].active); /* One error terminates the incomplete request. */
+    rx(&f,first,5); poll(&f,0);
+    poll(&f,1000); assert(f.last[5]==0x13 && !f.calls && !f.s.assembly[1].active);
+    const uint8_t orphan[]={0x13,2,0x34,0x12,0xbb}; rx(&f,orphan,5); poll(&f,1001); assert(f.last[5]==1);
+    uint8_t fragment[256]={0x13,0,0x34,0x12};
+    rx(&f,fragment,256); poll(&f,1002); fragment[1]=1;
+    for (unsigned i=0;i<4;++i) { rx(&f,fragment,256); poll(&f,1003+i); }
+    assert(f.last[5]==5 && !f.calls && !f.s.assembly[1].active);
+    const uint8_t command[]={0x12,3,0x34,0x12};
+    for (unsigned i=0;i<AUDIO_SSAP_QUEUE;++i) rx(&f,command,4);
+    assert(audio_ssap_receive(&f.s,1,command,4)==AUDIO_E_QUEUE_FULL);
+    poll(&f,1008); assert(f.calls==AUDIO_SSAP_QUEUE);
+    const uint8_t other[]={0x08,0}; assert(audio_ssap_receive(&f.s,1,other,2)==AUDIO_E_UNSUPPORTED);
+}
+static void test_peer_flow_and_close_from_callback(void)
+{
+    fixture f; init(&f,32,1); f.busy=1;
+    const uint8_t req[]={0x13,3,0x34,0x12}; rx(&f,req,4); poll(&f,0);
+    assert(f.calls==1 && f.s.peer_pending);
+    rx(&f,req,4); assert(audio_ssap_poll(&f.s,1)==AUDIO_E_STATE && f.faults==1 && f.calls==1);
+    init(&f,32,1); f.close_in_method=1; rx(&f,req,4); poll(&f,0);
+    assert(f.calls==1 && !f.sends); poll(&f,1); assert(!f.s.active && !f.s.tx_count);
+    init(&f,32,1); f.busy=1;
+    for (unsigned i=0;i<AUDIO_SSAP_QUEUE;++i) assert(audio_ssap_call(&f.s,0x1234,1,NULL,0,0)==AUDIO_OK);
+    rx(&f,req,4); assert(audio_ssap_poll(&f.s,0)==AUDIO_E_STATE);
+    assert(!f.calls && f.faults==1); /* No method side effect without reply space. */
+}
+static void test_command_interleaving_and_peer_error(void)
+{
+    fixture f; init(&f,32,1);
+    const uint8_t start[]={0x13,0,0x34,0x12,1};
+    const uint8_t cmd[]={0x12,3,0x34,0x12,2};
+    const uint8_t end[]={0x13,2,3};
+    rx(&f,start,5); rx(&f,cmd,5); rx(&f,end,3); poll(&f,1);
+    assert(f.calls==2 && f.commands==1 && f.sends==1);
+    assert(f.last_length==4 && f.last[2]==0x5b && f.last[3]==0x59);
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,1)==AUDIO_OK); poll(&f,1);
+    uint8_t error[]={1,0,0x13,0x35,0x12,8}; rx(&f,error,6); poll(&f,2);
+    assert(!f.completions); /* An unrelated error must not finish this request. */
+    error[3]=0x34; error[1]=0xf0; rx(&f,error,6); poll(&f,3);
+    assert(f.completions==1 && f.peer_error==8 && f.result==AUDIO_E_DATA);
+}
+static void test_independent_fragment_vectors(void)
+{
+    /* OpenSparkLink SSAP_BuildFragBuff repeats only the two-byte base header.
+     * A pair of mutually compatible local encoders is not sufficient evidence. */
+    fixture f; init(&f,6,1);
+    const uint8_t data[]={0xaa,0xbb,0xcc,0xdd};
+    const uint8_t first[]={0x13,0,0x34,0x12,0xaa,0xbb};
+    const uint8_t end[]={0x13,2,0xcc,0xdd};
+    assert(audio_ssap_call(&f.s,0x1234,0,data,4,0)==AUDIO_OK); poll(&f,0);
+    assert(f.last_length==sizeof(first) && !memcmp(f.last,first,sizeof(first)));
+    poll(&f,1); assert(f.last_length==sizeof(end) && !memcmp(f.last,end,sizeof(end)));
+    fixture receiver; init(&receiver,6,1); rx(&receiver,first,sizeof(first)); rx(&receiver,end,sizeof(end)); poll(&receiver,0);
+    const uint8_t reply[]={0x14,3,0xf0,0xe1,0x96,0x87};
+    assert(receiver.calls==1 && receiver.last_length==sizeof(reply) && !memcmp(receiver.last,reply,sizeof(reply)));
+}
+int main(void)
+{
+    test_wire_and_deferred_callbacks(); test_bidirectional_fragmentation();
+    test_errors_commands_and_backpressure(); test_timeout_generation_and_context();
+    test_malformed_fragment_and_overflow(); test_peer_flow_and_close_from_callback();
+    test_command_interleaving_and_peer_error();
+    test_independent_fragment_vectors();
+    puts("SSAP method wire/ownership/fragment/timeout models PASS; no hardware acceptance");
+    return 0;
+}

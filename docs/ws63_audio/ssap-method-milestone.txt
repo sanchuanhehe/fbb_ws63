@@ -1,0 +1,123 @@
+SSAP method protocol implementation and native integration boundary
+=================================================================
+2026-10-29. Source baseline731bc668865fd8dc89bc40da0583b4e4023095a0.
+M0-M5 remains active/incomplete. This is a protocol-core milestone, not an
+on-air SSAP transaction or PCM acceptance. Both boards remain onr43resource;
+no flash/reset/radio experiment was performed in this milestone.
+
+Standard contract and implementation
+-----------------------------------
+Primary source: local sparklink-standards/20_基础服务层/
+T-XS-20001-2025_V1.2.0_星闪无线通信系统-基础服务层-设备发现与服务管理.pdf
+7.4.2.1/7.4.2.2,7.4.4.2 and7.4.4.8; tables50/51,81/82/83.
+Local extraction:/tmp/ws63-audio-standards/20001.txt (recreate with pdftotext -layout).
+OpenSparkLink ssap_pkt.h,ssapc_client.c,ssaps_server.c informed comparison of
+wire layouts; new code is independently written, not copied OpenHarmony code.
+
+core/audio_ssap.[ch] implements one bounded method engine per owned SSAP channel:
+- CMD0x12 and REQ0x13: opcode,control,LE16handle,parameters.
+- RSP0x14: opcode,control,result (NO handle or private transaction ID).
+- ERROR0x01: opcode,reserved,request-opcode,LE16handle,error-code.
+- Fragment control0=start,1=continue,2=end,3=single. TX reserved bits zero;
+  RX base-format reserved bits ignored. Extended opcodebit7 is not advertised;
+  an extended method request receives standard unsupported-PDU error0x02.
+- Engine packet bound6..256 (the native owner must enforce legal negotiated MTU); maximum assembled method message1024bytes;
+  four RX PDU slots/four TX message slots; independent CMD/REQ/RSP assemblers.
+  These are implementation capacities, NOT measured radio/PCM payload limits.
+  Synthetic6/17-byte bounds exercise fragmentation, not legal MTU negotiation.
+  Local reference default SSAP MTU is251; normal initial exchange must retain
+  the channel default and enforce standard minimums before calling this engine.
+- Fragmentation only when enabled by the owner after real information exchange.
+  Ordered fragments repeat ONLY opcode/control. The handle is part of the
+  logical payload and occurs once; continuation data must not repeat it.
+  Overflow/orphan continuation or
+  incomplete1s assembly never invokes the method. Request errors are standard
+  invalid-PDU/resource/fragment errors. Commands never receive responses.
+- Ingress copies bytes. Only poll on the serialized owning Host task calls access,
+  method and completion callbacks. Authorization/handle type/encryption must be
+  obtained from actual service/session state by the owner, never inferred here.
+- One outstanding local request; a command remains allowed during that request.
+  Simultaneous peer requests use separate assembly/state. Reserve reply capacity
+  before invoking methods; no side effects followed by lost reply due to full TX.
+- send success means copied transport acceptance. BUSY/NO_CREDIT holds the same
+  fragment; hard send failures fault the channel. Peer completion is separate.
+-30s transaction timeout faults the channel; no next request until actual channel
+  recreation with a strictly increasing generation. Base responses carry no
+  handle/transaction ID, so clearing a timeout and reusing the channel is unsafe.
+- Close is deferred and allowed inside a callback. It cancels the local pending
+  request, clears every fixed pool/assembly and rejects stale-generation ingress.
+
+This engine requires ONE protocol owner for the channel. It does not by itself
+serialize native discovery/read/write requests: the owner must coordinate those
+with method requests and route each PDU exactly once. Unsupported/non-method
+PDUs return to that owner's existing handlers, not a competing stack instance.
+Service discovery, method database/permissions, event services, initial feature
+negotiation, native channel lifecycle and native send/receive glue remain open.
+Extended control, transaction IDs and reliable-mode channels are not implemented
+or advertised. Baseline ordered fragmentation is not DTAP/DLI/PCM fragmentation.
+
+Native ABI findings that determine next implementation
+-----------------------------------------------------
+Host library src/protocol/bt/host/gle/ws63-liteos-app/libbth_gle.a SHA256:
+b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+Raw object disassembly/relocations:artifacts/ws63-audio/control-abi/.
+
+ssap_recv_tm_data_cbk in gle_ssap_manager_ui.c.obj copies a10byte message and a
+buffer (uint16size,uint16offset,data). It posts ssap_recv_data_ind_cbk via
+fsm_event_func_external into g_gle_fsminst, with gle_fsm_free_arg as destructor.
+The target callback is an external relocation, so a version-pinned link wrapper
+is a candidate single dispatch boundary. Caller/destructor ownership must be
+validated before activation; a named symbol alone is not a safe interface.
+
+ssap_recv_data_ind_cbk looks up cs_tl_find_by_lcid(1,LE16msg[0..1]); copied buffer
+pointer is unaligned LE32msg[6..9]. Its current dispatch lacks0x12/0x13/0x14;
+requests fall into unsupported and responses into unhandled branches. The normal
+callback frees the copied buffer then message. A replacement must either delegate
+both untouched, or consume and release each once, never both. Also audit empty
+PDU/offset bounds before reading opcode; the original callback reads it directly.
+
+cs_pdu_new and cs_pdu_tl_send cannot be called with a guessed C buffer struct:
+cs_pdu_new returns an interior pointer. Native cs_pdu_error_rsp subtracts20 from
+that pointer and calls cs_pdu_tl_send(buffer_base,link). cs_pdu_tl_send selects a
+protocol send callback via link+26. The allocation headroom/destructor and send
+failure/credit contract are NOT yet proven. No unsafe native TX bridge installed.
+
+IOB normal establishment is still distinct work. In the linked diagnostic ELF,
+lm_gle_iob_start_master/slave callers are the diagnostic probe; public headers
+have no IOB creation API. Standard10002 sections7.3.2.37..41 use opcodes0x22..26
+for establishment/parameter exchange/update. Logical IDs come from negotiated
+24bit fields, not the local SED. Normal Host commands10003 section8.10 and their
+actual local command/LLCP dispatch tables still require source completion.
+Do not claim those missing paths are supplied by this SSAP module.
+
+Verification and artifacts
+--------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/build_audio.py NEW_BUILD
+Authoritative current runs:host-ssap-method-r4 and build-ssap-method-r4 under
+artifacts/ws63-audio.3/3 CTest groups PASS with Clang ASan+UBSan (LSan disabled
+for ptrace environment). SSAP cases cover exact independent wire vectors,
+independent6-byte fragment vectors (continuation has no repeated handle),
+1024byte bidirectional messages at17-byte synthetic packet bound, deferred callbacks/input copying,
+security rejection, invalid/extended PDU, malformed/timeout/oversize fragments,
+command interleaving, error-handle matching, busy transport, full queues without
+method side effects, request timeout/late ingress, generation and callback-close.
+The2 existing PCM/native-ABI model groups also pass; no hardware test implied.
+
+SDK compiler successfully compiled audio_ssap.c in the separate normal audio
+entry. The platform still exposes zero verified capabilities; there is no caller
+from the entry yet, so the linker can discard the method engine. This firmware
+is NOT an active SSAP implementation. ELF/map/build log/source snapshots retained.
+Signed SHA256:f9c9141c12f67e867595e8b135e1cc5eef5557702e993918352fd84ea60ad714
+ELF SHA256:d3681cbd32aff16b37039603459b3a8546a9aa56a193ab178d0381677b77fbec
+Buildr1/r2 predate the independent fragment vectors and used an incorrect
+repeated-handle continuation layout. Their local roundtrip tests were not proof
+of interoperability; they are superseded and must not be used as acceptance.
+r3 corrected fragmentation; r4 also aborts assembly on malformed request errors.
+Use r4 as the source verification record. Host result.json and build manifest identify dirty source
+hashes; git log -1 -- docs/ws63_audio/ssap-method-milestone.txt identifies the
+commit that packages this milestone. Neither firmware has been flashed.
+
+Next: implement/audit native ownership and unified request dispatch, expose real
+method discovery/access points, then run two-board standard method transactions
+and ordinary read/write/service regression before asserting AUDIO_BACKEND_SSAP.

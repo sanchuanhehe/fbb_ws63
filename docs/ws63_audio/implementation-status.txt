@@ -115,3 +115,10 @@ has been copied into this component; future reuse must retain licenses.
 
 Later scope: after M0-M5, 48kHz, multicast/broadcast/sets, third device and real
 interoperability, then codecs/audio HAL. None count towards current completion.
+
+Later SSAP method source milestone
+---------------------------------
+See ssap-method-milestone.txt: bounded standard method transactions and ordered
+fragmentation implemented and3/3 host groups pass; SDK compilation passes.
+Native sole-owner dispatch/send bridge, service discovery and real transactions
+remain absent. AUDIO_BACKEND_SSAP is still not claimed; M0 remains incomplete.

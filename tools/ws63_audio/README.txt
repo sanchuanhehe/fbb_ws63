@@ -12,7 +12,9 @@ Needs Python 3, CMake, GCC; --sanitize uses /usr/bin/clang and ASan/UBSan.
 Inputs: component source and tests. Outputs: source snapshot, compiler/test
 logs, JUnit XML, result.json with source hashes and Git provenance. LeakSanitizer
 is disabled for this environment's ptrace restriction. Tests exercise host
-models and native ABI stubs; passing them does not establish RF acceptance.
+models, native ABI stubs and standard SSAP method wire/fragment/timeout cases;
+passing them does not establish RF acceptance. The SSAP module is not yet wired
+to native channel dispatch; see docs/ws63_audio/ssap-method-milestone.txt.
 
 Firmware build (no flashing, reset or device access)
   python3 tools/ws63_audio/build_audio.py audio-example
