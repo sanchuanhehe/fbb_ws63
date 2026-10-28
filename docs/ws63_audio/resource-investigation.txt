@@ -1,0 +1,152 @@
+Resource investigation — active, 2026-10-29
+=========================================
+Goal M0-M5 remains active. This work investigates the open cross-campaign TXPD
+and heap trend; it does not replace normal ISO/PCM lifecycle acceptance.
+
+Source baseline:72d1a8998 (r42 diagnostic observation generator); earlier native
+repair4088aca24 and preserved r40 remain in Git. Original ROM/Flash untouched.
+
+r42 observation failure (not original resource-leak evidence)
+-----------------------------------------------------------
+Image signed SHA256:
+d30e4a6ac1722f94a07a2855ad20e4ac0815cedbee21819455b3c327f942852d
+Build artifacts/ws63-audio/build-native-resource-observation; application-only
+flash logs flash-resource-23121301 and flash-resource-23121305, boot logs
+boot-resource-23121301 and boot-resource-23121305 under artifacts/ws63-audio.
+Both booted and initially reported12TXPD,6buffers,0allocated SED/0event. However
+resource-acb-isolation failed on its first idle ISOSTAT before any discovery or
+ACB operation. The observation itself was unsafe after the radio entered idle.
+
+Independent idle-only reproduction on23121305: resource-idle-fault-repro.
+Full UART reports mcause0x8000000c, mepc0x13659a and traceback return0x24fd04,
+then automatic device reboot cause0x2008. No host reset was requested. The first
+board was later halted for analysis, but had already rebooted: its late stack
+snapshot is NOT the original fault context. The second complete UART is the
+strong evidence for the fault location.
+
+ROM evidence: original20261027 ROM backup and resource-acb-isolation/clock-rom.bin.
+dts_gle_read_cur_clock0x136576 starts a hardware latch in0x49001500 then spins
+at0x13658e..0x13659a until bit31 clears, with no timeout. Linked resource snapshot
+calls that function at0x24fd00. Idle use of this radio-domain function caused the
+new diagnostic's watchdog/NMI. ROM list_size0x134726 is merely a count load;
+it is not an unbounded list traversal. No speculative memory-free patch applied.
+Historical imb-r16-debug/openocd.log also contains pc0x0013659a, but that log has
+OpenOCD/Tcl failure noise; it is a lead, not proof all historical failures share
+this root cause. r38 scheduler/ACB failures remain separately open.
+
+Verified idle-observation fix r43resource
+------------------------
+Use uapi_tcxo_get_us() low32bits as clock_us in resource observations. It is a
+local time (wraps about71.6min), not a radio reference or a one-way latency basis.
+Do not wake or modify radio scheduling to take idle resource measurements.
+Default r41 generation remains byte-identical; r40 original source unchanged.
+Build artifacts/ws63-audio/build-native-resource-tcxo succeeded; signed SHA256:
+6916401188233ac443ecd72cef685aec6ce2f9c36bf586a6b93603076d325772
+Both boards flashed/reset successfully (flash-resource-tcxo-SERIAL and
+boot-resource-tcxo-SERIAL). resource-acb-tcxo-isolation completed10 alternating
+ACB create/close rounds,5 per direction, without NMI. The experiment includes
+idle snapshots before discovery, after closures and final10s idle. This closes
+the reproduced r42 idle snapshot NMI for these conditions, not all historical
+radio scheduler failures or long-duration robustness.
+
+Resource results and explicit release
+-------------------------------------
+Resource counters seds/events count allocated objects, NOT active scheduled
+radio events. The original counter variable names are retained in the tested
+firmware; interpret them using this definition.
+
+Stage                           TXPD301/305   SED/env each   heap301/305
+cold idle                       12/12        0/0            109952/109952
+addresses                       12/12        0/0            109984/109984
+after both discovery directions  8/8         1/1            112000/112048
+first ACB round settled           7/8         1/1            112744/112392
+second ACB round settled          7/7         1/1            112804/112828
+last round +10s idle              7/7         1/1            112804/112816
+
+Rounds2..9 remained7TXPD and6TXbuffers on both boards. Heap ranged112804..112820
+on301 and112816..112832 on305. No continuing TXPD decrease observed, but strict
+post-first-round resource stability FAILS; resource-observations.json preserves
+this failure and every delta. Small heap changes remain unresolved allocations;
+no claim of zero leaks or1000-cycle endurance.
+
+Without resetting, resource-explicit-announce-release called SDK AT+SLERMVADV=1
+(sle_remove_announce(1)) on each board. Both recovered3TXPD; allocated SED/env
+became0/0. After3s and10s both were10TXPD/6TXbuffers and heap111544. This is
+actual reclamation following explicit delete, unlike the preceding stop-only
+operations. Offline release_observed passes ONLY this narrow criterion. Relative
+to cold idle2TXPD and1592heap bytes remain; their exact ownership is still open.
+No internal free routine or forced reset was used to manufacture recovery.
+
+Local linked ABI shows scan and initiate objects each can retain oneTXPD plus a
+common TX buffer (scan env+388/+392; initiate+264/+268). Their normal destroy
+functions free those; deinit functions differ. The subsequent read-only inspection below verifies both actual descriptor
+owners; the remaining total heap is not completely attributed byte-for-byte. Source slices are in
+artifacts/ws63-audio/acb-resource-abi/discovery-lifecycle.asm; do not invoke
+internal destroy against a possibly live native object.
+
+IOB addition after release
+-------------------------
+native-rx-resource-forward under artifacts/ws63-iso usedr43resource,240x16B
+per direction through the NEW task callback.301 received238 (missing12,191);
+305 received239 (missing106). Independent native audit: ownership passes,
+full_sequence_pass=false. No duplicate/reorder/content-invalid frames; RX pool
+empty after detach; isolated TXPD10->10 on301 and7->7 on305, TXbuffers6->6.
+No diagnostic payload snapshots counted as reception. Observed submission rate
+about16Hz, NOT100SDU/s PCM; no one-way latency measurement.
+resource-after-iob-forward snapshots show301still10TXPD/0SED/env/heap111544;
+3057TXPD/1SED/env/heap112812 (it recreated an advertisement). Both stable at10s.
+native-rx-resource-reverse swapped G/T:301 received240/240,305 received239/240
+(missing38). Content/duplicates/reorder/ISR callbacks remained0; native queues
+empty and isolatedTXPD7->7, buffers6->6 each. Full sequence acceptance FAILS.
+No reset between the ten ACB rounds, release, and either IOB role mapping.
+These two runs each contain a20.7s IOB experiment with~16Hz payload submission;
+no claim from build or resource balance substitutes for received coverage.
+
+Reproduction
+------------
+python3 tools/ws63_audio/build_audio.py NEW --repair-probe --resource-audit
+python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_FLASH_DIR
+python3 tools/iso_probe/reset_pin.py SERIAL NEW_BOOT_DIR
+python3 tools/ws63_audio/resource_campaign.py NEW_RUN --rounds 10 --settle 3
+python3 tools/ws63_audio/analyze_resources.py RUN
+python3 tools/ws63_audio/test_resources.py
+
+The campaign performs discovery separately then alternating ACB create/close,
+records immediate/3s-delayed/final10s-idle values. It stops before a new round
+when freeTXPD<4 or a connection is still active, waits10s and captures the guard
+state without attempting more connections. Device auto-reboots are distinct
+from host actions. Fault collection drains3s of UART to retain register dumps.
+Host tests cover malformed snapshots, incomplete campaigns, missing rounds and
+late resource growth; no host test is a hardware stability pass.
+
+Follow-up release and native ownership evidence
+----------------------------------------------
+resource-after-iob-release again returned BOTH boards to10TXPD/6buffers,
+0allocated SED/env and111544heap after3s and10s. Same settled heap as before
+both IOB runs. No extra retained resources observed from either IOB mapping.
+
+After all RF experiments finished, native_resource_owners.tcl briefly halted
+and resumed each CPU without reset or application-memory writes. The linked
+r43 image fixes global initiate/scan pointers at0xa44960/0xa44964. Readback:
+  301 initiate env0xa643e0 TXPD0xa4482c, scan env0xa63c5c TXPD0xa447ec
+  305 initiate env0xa6440c TXPD0xa4488c, scan env0xa64104 TXPD0xa4481c
+Each descriptor's allocation-return word is respectively0x30996a (initiate) or
+0x30cb48 (scan), matching this ELF's em_alloc_txpd call-return locations. Each
+environment also retains a common TXbuffer. This accounts for the two remaining
+TXPDs as live discovery/initiator object ownership, not abandoned IOB nodes.
+The SED-table count does not include these global retained environments.
+Full raw OpenOCD logs/Tcl/commands:artifacts/ws63-audio/resource-native-owners.
+The inspection changes timing by halting; it is NOT a real-time performance
+measurement. Do not invoke native destroy functions to force a cold baseline.
+Remaining heap accounting, SLE-disable destruction and longer resource stress
+are not verified here. These results allow normal-control work to continue;
+P0 is not an assertion that all resource/teardown requirements passed.
+
+Relevant host checks:5 resource-parser/analyzer tests pass. They cover malformed
+observations, missing/incomplete runs, counter drift, late growth and release
+that leaves allocated environments. Hardware evidence is separate above.
+Current changes are based on72d1a8998; the commit containing this document is
+the reproducible source milestone (git log -1 -- docs/ws63_audio/resource-investigation.txt).
+Build source/hash snapshot in build-native-resource-tcxo identifies the tested
+pre-commit image exactly. Neither unrelated .gitignore edits nor legacy scripts
+are part of this milestone.

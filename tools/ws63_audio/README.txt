@@ -35,12 +35,15 @@ The normal audio candidate still has incomplete SSAP/ISO backend integration.
 The repair probe tests native RX task delivery using experimental anchors and
 IB test payloads. It is not normal ISO negotiation or standard PCM acceptance.
 Only <=640-byte native records are supported by this repair candidate.
---resource-audit selects r42resource and adds task-context read-only resource
+--resource-audit selects r43resource and adds task-context read-only resource
 snapshots to ISOSTAT after SLE is ready. Fields cover free TX buffers/TXPD,
-active SED/events, heap status/usage and native RX queue ownership. Heap and
+allocated SED/event environments (not scheduled/running events), heap status/usage and native RX queue ownership. Heap and
 Controller samples are separate observations, not an atomic combined snapshot.
 This flag requires --repair-probe; the original r41 generated source remains
 byte-identical when the option is omitted. No build command resets or flashes.
+Resource clock_us is the low32bits of local TCXO microseconds, not RF time.
+Retired r42resource used the radio latch while idle and triggered watchdog NMI;
+do not use that image for resource campaigns. The failure evidence is retained.
 
 Hardware regression uses existing tools/iso_probe/ entries (see its README):
   python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_OUTPUT_DIR
@@ -63,3 +66,45 @@ Writes native-rx-observations.json beside the raw pair logs. A missing frame
 fails full-sequence acceptance even if ownership checks pass. Native counters
 are cumulative since boot; the analyzer does not invent per-run counter deltas.
 These checks do not prove PCM negotiation, encrypted RX or peer termination.
+
+Resource attribution (ordinary SLE only, requires r43resource on both boards)
+  python3 tools/ws63_audio/resource_campaign.py NEW_RUN --rounds 10 --settle 3
+  python3 tools/ws63_audio/resource_campaign.py RELEASE_RUN --release-announcement-only
+  python3 tools/ws63_audio/resource_campaign.py OBSERVE_RUN --observe-only
+  python3 tools/ws63_audio/analyze_resources.py RUN
+  python3 tools/ws63_audio/test_resources.py
+The campaign opens the authorized UART pair exclusively, sets diagnostic node
+addresses, exercises discovery then alternating ACB create/close, and captures
+immediate/delayed/final idle resource counters. It does not flash or reset; on
+fault, unexpected connection state or fewer than4 free TXPD before a new round,
+it stops and preserves the state. Do not run alongside another board experiment.
+hardware_session.py is the shared command/log collector. Raw UART, selected
+mapping, source scripts, Git provenance, timeline and result.json are stored in
+artifacts/ws63-audio/NEW_RUN. Campaign exit0 means operations completed, not
+leak freedom. Offline audit writes deltas and separately checks stability after
+the first ACB round, including final idle. First-round costs remain in the data.
+Tests are host counterexamples; they never open devices. Stable counters alone
+do not prove ownership, normal PCM, encrypted operation or1000-cycle endurance.
+
+--release-announcement-only deletes the stopped diagnostic announce handle1 via
+SDK AT+SLERMVADV=1, then observes delayed reclamation. It requires both ACBs
+closed, does not start discovery/connections, and never resets. The AT OK only
+acknowledges a request; the offline release criterion requires observed TXPD,
+SED/env and heap reclamation. It does not assert full cold-baseline restoration.
+--observe-only takes two ready-firmware idle snapshots10s apart without radio
+state changes. The ACB stability analyzer has no acceptance criterion for this
+mode; its deltas are observations only. r43resource must already be installed.
+
+Native discovery-owner inspection (debugger, idle boards only)
+  ../hs-openocd/output/openocd-linux-x64/openocd \
+    -s ../hs-openocd/output/openocd-linux-x64 -f jlink.cfg \
+    -c 'adapter serial 23121301; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0' \
+    -f ws63.cfg -f tools/ws63_audio/native_resource_owners.tcl
+Repeat for23121305. Requires local OpenOCD/libusb/J-Link. Save stdout/stderr in
+artifacts/. This address-specific inspection is ONLY for the signed r43 image
+SHA2566916401188233ac443ecd72cef685aec6ce2f9c36bf586a6b93603076d325772.
+Check loaded firmware/build before use. Inputs: pinned ELF-derived addresses;
+output: global env pointers, owned TXPD/common-buffer pointers, descriptor words.
+It briefly halts/resumes the CPU (timing intrusive), never resets/flashes/frees
+or modifies application memory. Do not run during any RF test or build/flash.
+Read failures attempt resume before exit. Do not use it as real-time evidence.

@@ -31,13 +31,13 @@ def main():
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),CCACHE_DISABLE='1')
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
-        from make_repair_probe import generate
+        from make_repair_probe import generate, RESOURCE_FIRMWARE
         source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit)
         for old in ('iso_probe.c','ws63_iob_rx.c','ws63_iob_rx.h','ws63_imb_rx.c','ws63_imb_rx.h'):
             shutil.copy2(sdk/'application/ws63/ws63_liteos_application'/old,out/old)
         env.update(WS63_AUDIO='0',WS63_ISO_PROBE='1',WS63_AUDIO_REPAIR_PROBE='1',WS63_AUDIO_PROBE_SOURCE=str(source))
         prefix='iso-probe'; marker=b'ws63-iso-probe-fedora-r41native-'
-        if a.resource_audit: marker=b'ws63-iso-probe-fedora-r42resource-'
+        if a.resource_audit: marker=f'ws63-iso-probe-fedora-{RESOURCE_FIRMWARE}-'.encode()
     env['PATH']=str(venv)+os.pathsep+env['PATH']
     command=[str(venv/'python3'),'build.py','ws63-liteos-app','-j8','-nhso','-release']
     # SDK archives are updated in-place with ar; removed SOURCES can otherwise

@@ -6,6 +6,8 @@ task queue. This tests the patch, not normal ISO negotiation or PCM services.
 """
 from pathlib import Path
 
+RESOURCE_FIRMWARE = 'r43resource'
+
 RESOURCE_SNAPSHOT=r'''
 /* Diagnostic read-only snapshots in the command worker, never radio ISR.
  * Heap and Controller samples are separate observations, not one atomic state. */
@@ -25,8 +27,10 @@ static void probe_resource_snapshot(void)
     LOS_MEM_POOL_STATUS heap={0};
     uint32_t heap_status=LOS_MemInfoGet(m_aucSysMem0,&heap);
     ws63_native_stats native; ws63_native_iob_stats(&native);
-    osal_printk("[AUDIT] RESOURCE clock=%u connected=%u buffers=%u txpd=%u seds=%u events=%u heap_status=%u heap_used=%u heap_free=%u heap_nodes=%u rx_used=%u rx_queued=%u rx_delivered=%u rx_released=%u\r\n",
-        dts_gle_read_cur_clock(),g_connected,free_buffers,free_txpd,active_seds,active_events,
+    /* The radio clock latch waits indefinitely when the radio domain sleeps.
+     * Use always-available local TCXO time; this is not an RF reference time. */
+    osal_printk("[AUDIT] RESOURCE clock_us=%u connected=%u buffers=%u txpd=%u seds=%u events=%u heap_status=%u heap_used=%u heap_free=%u heap_nodes=%u rx_used=%u rx_queued=%u rx_delivered=%u rx_released=%u\r\n",
+        (uint32_t)uapi_tcxo_get_us(),g_connected,free_buffers,free_txpd,active_seds,active_events,
         heap_status,heap.uwTotalUsedSize,heap.uwTotalFreeSize,heap.uwUsedNodeNum,
         native.used,native.queued,native.delivered,native.released);
 }
@@ -97,11 +101,12 @@ def generate(root: Path, output: Path, resources=False):
     if text.count(before)!=1: raise RuntimeError('initialization anchor mismatch')
     text=text.replace(before,'    probe_repair_init();\n'+before)
     if resources:
+        text=text.replace('#include "ws63_native_iob.h"','#include "ws63_native_iob.h"\n#include "tcxo.h"')
         before='static void probe_status(void)'
         if text.count(before)!=1: raise RuntimeError('status source anchor mismatch')
         text=text.replace(before,RESOURCE_SNAPSHOT+'\n'+before)
         before='    osal_printk("[ISO] EM size=%u sed=0x%x count=%u txpd=0x%x rxpd=0x%x\\r\\n",'
         if text.count(before)!=1: raise RuntimeError('ready-only resource anchor mismatch')
         text=text.replace(before,'    probe_resource_snapshot();\n'+before)
-        text=text.replace('ws63-iso-probe-fedora-r41native-','ws63-iso-probe-fedora-r42resource-')
+        text=text.replace('ws63-iso-probe-fedora-r41native-',f'ws63-iso-probe-fedora-{RESOURCE_FIRMWARE}-')
     output.write_text(text)
