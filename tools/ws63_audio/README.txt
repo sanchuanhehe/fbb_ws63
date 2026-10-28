@@ -251,3 +251,21 @@ Input must be the original0x100000/0x4c000 backup with the pinned hash. The tool
 reads the saved file only, never a live board; it saves crypto dispatcher and
 flag-consumer disassemblies under artifacts/ws63-audio/NEW_ABI. No keys are
 extracted. See docs/ws63_audio/iob-rejection-milestone.txt for scoped results.
+
+Native configuration installer (private M1 prerequisite)
+------------------------------------------------------
+  python3 tools/ws63_audio/build_audio.py NEW --repair-probe --resource-audit --native-config-audit
+The opt-in r44config variant replaces native constructor defaults before the
+first scheduler call, using explicit native ticks and standard shared GFSK PID.
+It keeps diagnostic paired anchors; it is not normal ISO or PCM. Without this
+flag, r41/r43 generated source stays identical. Formal builds link the installer
+but do not enable a supported ISO backend. No build command flashes or resets.
+Inputs: preserved r40, component, pinned Controller library; dependencies same
+as build_audio.py above. Output: ignored artifacts/ws63-audio/NEW, source/ELF/map,
+signed image, package, manifest and config-link-audit.json (22 linked call checks).
+Host model tests are included in test_host.py (11 CTest groups total).
+See docs/ws63_audio/native-config-install.txt for fields, ABI evidence, errors and
+unverified standard-to-native mappings. Existing serial_flash.py flashes0x230000
+and resets the selected authorized board; existing iob_pair.py --firmware r44config
+--appnarrow runs radio/AT tests and may reset on failure. Capture both role mappings
+and analyze_native_rx.py; a successful native constructor is not RX evidence.

@@ -69,18 +69,47 @@ def audit_llcp_link(disassembly):
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
 
 
+def audit_config_link(disassembly):
+    def body(name):
+        match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not match: raise RuntimeError('Missing configuration function: '+name)
+        return match.group(2)
+    pairs={
+        'initialization_interposed':('evt_task_gle_iob_init','evt_task_gle_iob_init_sed'),
+        'syncword_update_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_update_sed'),
+        'event_count_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param'),
+        'before_scheduler_gate':('evt_task_gle_iob_create','evt_task_gle_iob_create_es_task'),
+        'scheduler_behind_original':('native_evt_task_gle_iob_create_es_task','__wrap_evt_task_comm_task_start'),
+        'scheduler_rom_redirect':('__wrap_evt_task_comm_task_start','evt_task_comm_task_start'),
+        'scheduler_inserts_task':('evt_task_comm_task_start','evt_sched_insert_task'),
+        'stop_retires_binding':('lm_gle_iob_event_sched_stop_act','evt_task_gle_iob_destory'),
+        'reset_retires_binding':('L2_reset','evt_task_gle_iob_env_deinit'),
+        'deinit_retires_binding':('L2_deinit','evt_task_gle_iob_env_deinit'),
+    }
+    checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
+    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit'):
+        symbol='evt_task_gle_iob_'+name
+        checks[name+'_original_fallback']='<native_'+symbol+'>' in body(symbol)
+        checks[name+'_no_alias_recursion']='<'+symbol+'>' not in body('native_'+symbol)
+    if not all(checks.values()): raise RuntimeError('IOB configuration call-site audit failed: '+repr(checks))
+    return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks}
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
     p.add_argument('--resource-audit',action='store_true',help='with --repair-probe: task-context Controller/heap resource snapshots')
+    p.add_argument('--native-config-audit',action='store_true',help='with --repair-probe: pre-scheduler native field experiment, not normal ISO')
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
     a=p.parse_args()
+    if a.native_config_audit and not a.repair_probe: p.error('--native-config-audit requires --repair-probe')
     if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
     if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
-    overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe)
+    native_config=not a.repair_probe or a.native_config_audit
+    overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -88,16 +117,17 @@ def main():
     sdk=ROOT/'src'; venv=Path('/home/sanchuanhehe/.hs-fbb/venv/bin')
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
-             WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),CCACHE_DISABLE='1')
+             WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
-        from make_repair_probe import generate, RESOURCE_FIRMWARE
-        source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit)
+        from make_repair_probe import generate, RESOURCE_FIRMWARE, CONFIG_FIRMWARE
+        source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit,native_config=a.native_config_audit)
         for old in ('iso_probe.c','ws63_iob_rx.c','ws63_iob_rx.h','ws63_imb_rx.c','ws63_imb_rx.h'):
             shutil.copy2(sdk/'application/ws63/ws63_liteos_application'/old,out/old)
         env.update(WS63_AUDIO='0',WS63_ISO_PROBE='1',WS63_AUDIO_REPAIR_PROBE='1',WS63_AUDIO_PROBE_SOURCE=str(source))
         prefix='iso-probe'; marker=b'ws63-iso-probe-fedora-r41native-'
         if a.resource_audit: marker=f'ws63-iso-probe-fedora-{RESOURCE_FIRMWARE}-'.encode()
+        if a.native_config_audit: marker=f'ws63-iso-probe-fedora-{CONFIG_FIRMWARE}-'.encode()
     env['PATH']=str(venv)+os.pathsep+env['PATH']
     command=[str(venv/'python3'),'build.py','ws63-liteos-app','-j8','-nhso','-release']
     # SDK archives are updated in-place with ar; removed SOURCES can otherwise
@@ -144,6 +174,8 @@ def main():
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
     (out/'linked.asm').write_text(disassembly)
+    if native_config:
+        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly),indent=2)+'\n')
@@ -166,6 +198,7 @@ def main():
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node), 'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
+        'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 

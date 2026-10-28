@@ -1,0 +1,108 @@
+Native IOB configuration installation — bounded M1 prerequisite
+=============================================================
+2026-10-29. Goal ACTIVE; M0–M5 incomplete. Base commit c1d2eff2f390a16dcfa2d4ffc6109bf5ec5fefaf.
+Implementation is the commit containing this file; exact release/source mapping
+is retained in artifacts/ws63-audio/native-config-milestone/release.json.
+This is a PRIVATE native-field constructor. It is not standard admission,
+positive IOB establishment, authenticated ISO, PCM delivery or M1 acceptance.
+
+Problem and implementation
+--------------------------
+The native lm_gle_iob_start creates the event and calls create_es_task BEFORE
+returning. Post-return SED edits race the scheduler. Native defaults also ignore
+negotiated PID and infer an event count from (group-10)/event_interval.
+
+platform/ws63_native_iob_config.[ch] adds an aligned80B parameter copy, two fixed
+binding records and a scoped constructor. Task scheduling is locked during native
+construction; IRQs remain enabled outside bounded metadata/field operations.
+The original allocation/FSM/channel-map/scheduler implementation remains in use.
+Six pinned weak definitions plus explicit original aliases interpose same-object
+calls; GNU --wrap alone cannot guarantee these calls are replaced.
+
+1. init_sed hook binds only the constructing task's allocated handle/environment,
+   checks native role and EM bounds, installs known environment fields before the
+   original initializer. The input80B is never modified/retained.
+2. update_sed calls original once, then installs the standard generated GFSK
+   syncword in SED6/8. Later native updates cannot restore the fixed0x78000014.
+3. init_link_param calls original once, then writes explicit count into SED98low8,
+   SED62low13, SED91 and env346. The event-start consumer reuses env346.
+4. create_es_task checks all installed env/SED fields and rejects missing hooks,
+   mismatched readback, duplicate scheduling and unexpected cipher/MIC bits BEFORE
+   calling the original scheduler path. Native create and LM FSM creation unwind
+   their own allocations on failure; the wrapper does not force-free them.
+5. destory (vendor spelling) and independent global env_deinit retire binding
+   metadata before original free. Unknown/legacy paths keep original behavior.
+6. After return, result distinguishes native status, initializer execution,
+   scheduler invocation and retained resources. If native env/LM objects remain
+   on failure the record stays reserved; report fault, never stopped/success.
+
+Current subset and field contract
+---------------------------------
+Only native roles0/1, unencrypted GFSK/1MHz, same bidirectional24-bit PID/CRC24,
+new_packet=1 and flush=1. Standard-valid syncword required (including rejecting
+broadcast/reserved sequence). Explicit native group/event/first-offset/reservation
+values are125us ticks, NOT a claimed conversion of standard airtime/gap fields.
+Bounds check finite counts,9-bit first offset, final nominal event offset within
+reservation/group, EM196B bank range and aligned halfword access.
+The bounds are necessary, not sufficient airtime/capacity/schedulability proof.
+
+env100=group_ticks; env104/108=reservation_ticks (native scheduler multiplies125);
+env74=first_offset_ticks; env76=event_ticks; env60/61=0 and62/63=0;
+env119=CRC24 selector0; env120..123=CRC seed; env351..354=1.
+Native SED consumers and exact assembly are retained under
+artifacts/ws63-audio/abi-native-install-r2/ and documented in earlier ABI notes.
+Controller SHA256:017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+Default ROM crypto handlers' enable bits are checked, but live registration/key
+ownership is still unverified. No API here claims authenticated/encrypted ISO.
+
+Build separation and reproducibility
+------------------------------------
+Formal builds link the installer for ABI inspection; ws63_platform still declares
+no usable ISO capability. The existing negative establishment control test still
+rejects unsupported parameters. No successful audio operation is fabricated.
+Diagnostic r44config is opt-in and derives from preserved r40. It uses RX repair,
+optional r43 resource observation, the standard PID0x123456 and CRC0x555555 while
+keeping group80/event40/first20/reservation75/count1 timing as control.
+Paired debugger/AT anchors remain diagnostic and do not meet normal negotiation.
+r41native and r43resource generated source outputs are byte-identical without
+this new flag (legacy-generator-check.json). Original r40/ROM/Flash are untouched.
+
+Commands (repository root; these commands do NOT flash/reset):
+  python3 tools/ws63_audio/test_host.py host-native-config-r3 --sanitize
+  python3 tools/ws63_audio/build_audio.py build-native-config-r2 --repair-probe --resource-audit --native-config-audit
+  python3 tools/ws63_audio/build_audio.py build-native-config-formal-r2 --control-node 1
+Use new output names when reproducing; evidence directories are never overwritten.
+Dependencies, authorized flashing/pair commands: tools/ws63_audio/README.txt.
+
+Validation at source milestone
+------------------------------
+Host:11/11 CTest groups pass under ASan/UBSan; evidence host-native-config-r3.
+New model covers pre-scheduler fields, inferred-count replacement, repeated native
+updates, role swap, parameter-copy ownership, nested busy, ISR rejection, damaged
+syncword/count, cipher enabled, missing hooks, allocation/scheduler failure,
+retained references, capacity exhaustion, same-address reuse and global reset.
+This model emulates audited consumers; it is NOT execution of the vendor binary.
+
+SDK: r44 diagnostic and formal control entries compile/sign/package;22 final ELF
+configuration call checks trace init/update/count/gate/cleanup and the actual ROM
+redirect __wrap_evt_task_comm_task_start -> evt_task_comm_task_start -> scheduler.
+Formal build additionally retains Host/LLCP call-site checks. The first build
+attempts failed the audit because it expected a direct scheduler call; inspection
+identified the real redirect, now explicitly checked rather than bypassed.
+
+Diagnostic artifact:artifacts/ws63-audio/build-native-config-r2
+ELF SHA256:47e05288ba042e4d111565b3a177c7759d3bd6ee2bd6a2cde78635f220590b6c
+signed SHA256:f206afbd2de43c7896c22d442057c3660cfd6e1f3965ae185ce265d5f03729c3
+Manifests contain all source snapshots, build commands and per-file hashes.
+At this source milestone no board was flashed with this installer yet.
+
+Open work / next gate
+--------------------
+Execute the installed native binary on both boards, verify pre-scheduler readback
+and actual task RX plus destruction, exchange radio roles, retain failures.
+Then verify standard frame airtime upper bounds, native first/second gap mapping,
+anchor deadline at dispatch, normal parent-ACB coexistence, admission and lifecycle
+completion. Connect typed standard plans only after those boundaries are proven.
+Successful constructor return != peer acceptance/establishment. Positive normal
+ISO, real peer termination ACK/cleanup, PCM320/640B, TX credits, encryption,
+continuous drift/recovery, resource stress, full SLE and GT-TE remain incomplete.

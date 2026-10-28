@@ -7,6 +7,7 @@ task queue. This tests the patch, not normal ISO negotiation or PCM services.
 from pathlib import Path
 
 RESOURCE_FIRMWARE = 'r43resource'
+CONFIG_FIRMWARE = 'r44config'
 
 RESOURCE_SNAPSHOT=r'''
 /* Diagnostic read-only snapshots in the command worker, never radio ISR.
@@ -76,7 +77,7 @@ static void probe_repair_detach(uint16_t id)
 '''
 
 
-def generate(root: Path, output: Path, resources=False):
+def generate(root: Path, output: Path, resources=False, native_config=False):
     original=root/'src/application/ws63/ws63_liteos_application/iso_probe.c'
     text=original.read_text()
     if 'ws63-iso-probe-fedora-r40-' not in text:
@@ -109,4 +110,23 @@ def generate(root: Path, output: Path, resources=False):
         if text.count(before)!=1: raise RuntimeError('ready-only resource anchor mismatch')
         text=text.replace(before,'    probe_resource_snapshot();\n'+before)
         text=text.replace('ws63-iso-probe-fedora-r41native-',f'ws63-iso-probe-fedora-{RESOURCE_FIRMWARE}-')
+    if native_config:
+        text=text.replace('#include "ws63_native_iob.h"','#include "ws63_native_iob.h"\n#include "ws63_native_iob_config.h"')
+        before='    int status = role == 0 ? lm_gle_iob_start_master(&id, parameters) : lm_gle_iob_start_slave(&id, parameters);'
+        after=r"""    /* Native-field experiment only. Paired anchors are diagnostic, not M1.
+     * Keep r40 timing first20/event40/group80 and75-tick reservation as control;
+     * replace its invalid fixed syncword and explicitly install event_count=1. */
+    ws63_native_iob_config config={.generation=master_anchor ? master_anchor : 1,
+        .shared_pid=0x123456,.shared_crc24=0x555555,.group_ticks=80,.event_ticks=40,
+        .first_offset_ticks=20,.reservation_ticks=75,.event_count=1,.role=(uint8_t)role};
+    ws63_native_iob_build built;
+    int status=ws63_native_iob_start_configured(parameters,&config,&built);
+    id=built.handle;
+    osal_printk("[NATIVE] CONFIG status=%d native=%d id=%u generation=%u installed=%u scheduler=%u retained=%u syncword=%08x diagnostic=1 normal_negotiation=0\r\n",
+        status,built.native_status,id,built.generation,built.installed,built.scheduler_called,built.retained,built.syncword);
+    if (built.retained) { g_iob_needs_reset=1; }"""
+        if text.count(before)!=1: raise RuntimeError('native constructor source anchor mismatch')
+        text=text.replace(before,after)
+        old=RESOURCE_FIRMWARE if resources else 'r41native'
+        text=text.replace(f'ws63-iso-probe-fedora-{old}-',f'ws63-iso-probe-fedora-{CONFIG_FIRMWARE}-')
     output.write_text(text)

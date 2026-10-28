@@ -36,6 +36,11 @@ if("$ENV{WS63_AUDIO_REPAIR_PROBE}" STREQUAL "1")
     list(APPEND SOURCES "$ENV{WS63_AUDIO_PROBE_SOURCE}"
         ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform/ws63_native_iob.c)
     set_source_files_properties("$ENV{WS63_AUDIO_PROBE_SOURCE}" PROPERTIES COMPILE_DEFINITIONS WS63_ISO_PROBE)
+    if("$ENV{WS63_AUDIO_NATIVE_CONFIG}" STREQUAL "1")
+        list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform/ws63_native_iob_config.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/core/audio_iob_syncword.c)
+        list(APPEND PRIVATE_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/core)
+    endif()
     # Preserve the diagnostic IMB wrapper; IOB tests enter at the new ISR hook.
     set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/platform/ws63_native_iob.c
         PROPERTIES COMPILE_DEFINITIONS "__wrap_hci_gle_rx_icb_data=ws63_repair_hci_rx_unused")
@@ -109,7 +114,7 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         -Wl,--undefined=ws63_native_llcp_poll
         -Wl,--undefined=ws63_native_llcp_close)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=ws63_native_llcp_reference -Wl,--undefined=audio_radio_project)
-    target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=audio_iob_plan_build)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=audio_iob_plan_build -Wl,--undefined=ws63_native_iob_start_configured)
 endif()
 
 if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")

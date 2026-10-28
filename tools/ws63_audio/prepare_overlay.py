@@ -69,7 +69,15 @@ def prepare_host(out):
     return archive
 
 
-def prepare(out, standard_llcp=False):
+IOB_CONFIG_ALIASES = {
+    'evt_task_gle_iob.c.obj': [
+        'evt_task_gle_iob_init_sed', 'evt_task_gle_iob_update_sed',
+        'evt_task_gle_iob_init_link_param', 'evt_task_gle_iob_create_es_task',
+        'evt_task_gle_iob_destory', 'evt_task_gle_iob_env_deinit'],
+}
+
+
+def prepare(out, standard_llcp=False, native_config=False):
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -88,11 +96,17 @@ def prepare(out, standard_llcp=False):
         'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
     } if standard_llcp else {}
-    for name, names in llcp_aliases.items():
+    aliases = dict(llcp_aliases)
+    if native_config: aliases.update(IOB_CONFIG_ALIASES)
+    for name, names in aliases.items():
         obj=out/name
         # May already include the ACK repair above: extract from OVERLAY.
         obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,name]))
+        table = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',obj],text=True)
         for symbol in names:
+            if not any(line.startswith('00000000') and '.text.'+symbol in line and
+                       line.endswith(' '+symbol) for line in table.splitlines()):
+                raise RuntimeError('Native alias section/offset changed: '+symbol)
             subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
                 '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
                 '--weaken-symbol='+symbol,obj],check=True)
@@ -103,11 +117,17 @@ def prepare(out, standard_llcp=False):
             matches = [line for line in symbols.splitlines() if line.endswith(' '+name) and ' W ' in line]
             if len(matches) != 1:
                 raise RuntimeError('Overlay symbol binding mismatch: '+name)
+    for names in aliases.values():
+        for name in names:
+            if sum(' W ' in line and line.endswith(' '+name) for line in symbols.splitlines())!=1 or \
+               sum(' T ' in line and line.endswith(' native_'+name) for line in symbols.splitlines())!=1:
+                raise RuntimeError('Native alias binding mismatch: '+name)
     (out/'manifest.json').write_text(json.dumps({
         'original': str(LIB), 'original_sha256': digest, 'repairs': REPAIRS,
         'overlay_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope': 'link-time replacement, not evidence of on-air interoperability',
         'standard_llcp': standard_llcp, 'llcp_aliases': llcp_aliases,
+        'native_config': native_config, 'iob_config_aliases': IOB_CONFIG_ALIASES if native_config else {},
     }, indent=2)+'\n')
     assert hashlib.sha256(LIB.read_bytes()).hexdigest() == PIN
     return archive
