@@ -1,0 +1,98 @@
+Standard indication -> native construction boundary
+===================================================
+2026-10-29. Predecessor32ef90a92f2c1e0f894d40b74f2662e0e3f52b62.
+Source commit: git log -1 --format=%H -- docs/ws63_audio/native-negotiated-start.txt
+Exact release record: artifacts/ws63-audio/native-start-milestone/release.json.
+Scope is host/ABI/build. No hardware ISO, PCM, authenticated-link or M1 pass.
+The normal audio backend still advertises no verified capabilities.
+
+Implementation
+--------------
+ws63_native_iob_start.[ch] translates an actual standard ESTABLISH indication
+and a live parent snapshot through the existing canonical codec/plan compiler.
+It builds a zero-initialized, aligned80byte legacy input, rather than copying a
+56byte LLCP payload or a captured diagnostic ACB config. Writes are limited to
+audited consumers: remote/local anchors, fine, group, role, timeout, peer, map
+and CRC. Anchor delay is normalized before conversion, avoiding the native
+uint16 quotient truncation and unmasked30bit carry. T retains the experimental
+500us advance in the1000us acquisition window; this is not a calibrated bound.
+
+Native profile is G first, shared PID/CRC24, GFSK1MHz,125us intra/inter gap,
+periodic adaptation, one new packet/flush1. Other valid standard configurations
+return UNSUPPORTED. Cipher/MIC parent state returns SECURITY pending actual
+authenticated ISO implementation; it is never silently downgraded.
+The parent snapshot now records SED4 protection flags and native map service
+presence via lm_gle_acb_fsm_find_srv(LM,0x4b0000|ACB), the exact query used by
+lm_gle_acb_set_map. A matching LM/SED map can still have a pending update; such
+a snapshot cannot currently authorize startup. Waiting here does not implement
+active child map updates or justify waiting forever for an immutable map.
+
+Phase admission requires the complete occupied interval to fit between actual
+successive parent events. It includes500us acquisition advance on T and500us
+edge margins.320B SDU/327B standard PDU at10ms passes the arithmetic model with
+23+23 slots,46-slot event/reservation on G,50 slots on T. This does NOT prove
+native MAC/SDU overhead or327B RF reception. A640B/20ms single reservation that
+crosses a10ms parent event is rejected; real fragmentation/scheduling is open.
+
+The configured constructor can now install a supplied SED map before initial
+publication, and restore it after native update_sed overwrites its default map.
+It also copies the same map to legacy50..59 so the later native LM SED init
+cannot undo it. Readback includes discontiguous halfwords and map-enable flags.
+The old optional-map-disabled diagnostic behavior remains available.
+
+An optional private publication guard runs with IRQ exclusion before AND after
+the native scheduler call, inside the existing task-scheduling exclusion.
+It revalidates parent identity/configuration and requires the same observed
+reference sequence, reads a bounded coarse radio latch, checks>10ms lead before
+and>1ms after publication, and binds RX before the scheduler can expose an event.
+Clock entry already busy returns BUSY without another request; new requests
+poll at most256 times and return TIMEOUT if the latch does not clear.
+The saved ROM0x136576 transaction is retained in abi-native-start-r1; its native
+infinite busy loop is not called. dts_disable_int/enable_int in the linked ELF
+preserve an already disabled mstatus.MIE across native nested critical sections.
+Actual IRQ-off runtime and clock-latch behavior still require live verification.
+
+Guard failure before scheduler publication uses native unwind. Failure after
+successful publication marks the result retained/FAULT rather than returning a
+synthetic scheduler error: the original create error path would otherwise free
+an event still referenced by the scheduler. The caller must request native stop
+and await real cleanup. Failed unbind also retains the fault; no forced free.
+Guard context is stack-borrowed only until construction returns and is cleared
+from the persistent config binding. OK means construction, never readiness.
+
+Verification / commands (no device effects)
+------------------------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+python3 tools/ws63_audio/build_audio.py NEW_FORMAL --control-node 1
+python3 tools/ws63_audio/build_audio.py NEW_REPAIR --repair-probe --resource-audit --native-config-audit --native-timing-profile offset23
+Host evidence: host-native-start-r2,13/13 ASan/UBSan groups PASS. Independent
+absolute-us oracle covers G/T fine carry and30bit wrap. Tests reject protected
+parents, pending maps, unsupported wire fields, parent-overlapping phases and
+640B single-reservation geometry. They model clock-busy,256-poll timeout,
+stale/changed parent observation, RX binding failure, pre-publication unwind,
+post-publication failure retention and exact map readback before scheduling.
+Existing LLCP tests cover changed protection/pending state invalidating snapshots.
+SDK builds/signing/package PASS:
+  build-native-start-r2 formal signed SHA256
+  19cb80d83cefc86a7ac2e90fff2453602c797313f60003190035e87d1fcf421f
+  ELF df023bc96aee3850ff86f19af744607f1cba6cf7b1ba55b2786851436db071c9
+  build-native-start-repair-r1 diagnostic signed SHA256
+  7066a13d91b5263dc13c8379056f1b22aa7f68156e055477ec31edfc7a4579d0
+  ELF d70ecd3ab83d650cfa5f81640ac576170a68d62287fdb9495ec3d0d425b085c9
+Additional build/source comparisons in release.json. Host snapshot predates a
+comment-only clarification in native_iob_config.h; tested C code is unchanged.
+Formal ELF checks include conversion -> installer, parent service lookup,
+publication guard -> parent validation and RX bind, and avoidance of the ROM
+unbounded clock function. Static calls do not prove timing or live admission.
+Formal audits12 Host/29 LLCP/24 configuration PASS; diagnostic24 configuration PASS.
+
+Next mandatory integration
+--------------------------
+Connect normal received0x22 and G actual TX-ACK to this constructor, with an
+opt-in lifecycle campaign; obtain valid empty-frame observation on both peers,
+then real0x1e termination/ACK/peer stop and complete native cleanup while parent
+ACB remains alive. Handle stale admission/rejection/cancel/duplicate separately.
+Active map effective instants and parent-loss stop cascade are still missing;
+the low-level constructor alone does not satisfy M1. Follow with native SDU/TX
+credit path, formal PCM callbacks, security/recovery and all M0-M5 acceptance.

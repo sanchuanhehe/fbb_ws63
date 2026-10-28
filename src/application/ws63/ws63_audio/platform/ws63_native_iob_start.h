@@ -1,0 +1,31 @@
+#ifndef WS63_NATIVE_IOB_START_H
+#define WS63_NATIVE_IOB_START_H
+#include "ws63_native_iob_config.h"
+#include "ws63_native_llcp.h"
+#include "audio_iob_plan.h"
+
+/* Private M1 integration candidate, not a public capability advertisement.
+ * Native profile: G first, shared PID/CRC24, unencrypted GFSK/1MHz,125us gaps,
+ * periodic SDUs, one new packet/flush1. T acquisition advances500us inside the
+ * original1000us window. Standard airtime/phase accounting is conservative;
+ * actual native SDU/PDU adaptation and RF admission still require validation.
+ * No allocation, hardware access or state mutation in translate(). */
+typedef struct {
+    uint32_t legacy[20]; /* aligned80byte input, NOT standard LLCP bytes */
+    ws63_native_iob_config config;
+    audio_iob_plan plan;
+    uint32_t phase_us;
+} ws63_native_iob_start_plan;
+audio_result ws63_native_iob_translate(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,uint64_t now_us,ws63_native_iob_start_plan *out);
+
+/* Owner-task only, requires native RX init and an already bound parent.
+ * Installs map and RX binding BEFORE scheduling. Revalidates parent/reference,
+ * polls the radio coarse latch at most256 times under IRQ exclusion and keeps
+ * at least10ms lead before /1ms after publication. Output is construction only;
+ * wait for real valid observation and protocol state before declaring ready.
+ * Retained means fault with possible scheduler references: do not free/reuse.
+ * Active parent map changes and native stop completion remain lifecycle work. */
+audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,ws63_native_iob_build *out);
+#endif

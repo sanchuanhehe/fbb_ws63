@@ -6,6 +6,9 @@ files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
 Latest lifetime/readiness model and build evidence: iob-lifetime-milestone.txt
 in that directory. Its raw-RX observation never counts as application PCM.
+Native indication conversion/publication model: native-negotiated-start.txt.
+test_host.py now includes native_iob_start_model; no device access. The optional
+audit_iob_abi.py --rom SAVED_DUMP also retains the pinned coarse clock latch ABI.
 
 Host verification (no device access)
   python3 tools/ws63_audio/test_host.py host-example

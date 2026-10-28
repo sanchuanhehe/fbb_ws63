@@ -1,0 +1,118 @@
+/* Independent consumer/clock publication model; no RF acceptance. */
+#include "ws63_native_iob_start.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static unsigned irq,in_irq,constructed,binds,unbinds,validations,fail_validation;
+static unsigned clock_reads,clock_writes,clock_stuck,clock_busy,post_clock_stuck,advance_seq,native_fail;
+static uint32_t tick,post_tick;static uint8_t bound;static audio_result bind_result;
+static ws63_iob_parent live;
+static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+static uint32_t rd32(const uint8_t *p) { return rd16(p)|((uint32_t)rd16(p+2)<<16); }
+unsigned osal_irq_lock(void) { return irq++; }
+void osal_irq_restore(unsigned key) { assert(irq==key+1);irq=key; }
+int osal_in_interrupt(void) { return (int)in_irq; }
+uint64_t uapi_tcxo_get_us(void) { return 10000; }
+uint32_t ws63_test_radio_clock_read(void)
+{ assert(irq);++clock_reads;return (clock_busy || clock_stuck==1)?0x80000000u:tick; }
+void ws63_test_radio_clock_write(uint32_t v)
+{ assert(irq && (v&0x80000000u));++clock_writes;if(clock_stuck==2) clock_stuck=1; }
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
+{
+    assert(p->acb==live.acb);++validations;
+    if(fail_validation && validations==fail_validation) return AUDIO_E_STALE;
+    *r=live.reference;if(advance_seq && validations>1) ++r->sequence;return AUDIO_OK;
+}
+audio_result ws63_native_iob_bind(uint16_t h,uint16_t acb,uint32_t pid,uint32_t gen)
+{ assert(irq && h==3 && acb==1 && pid==0x123456 && gen==11 && !bound);++binds;if(!bind_result) bound=1;return bind_result; }
+audio_result ws63_native_iob_unbind(uint16_t h)
+{ assert(!irq && h==3 && bound);bound=0;++unbinds;return AUDIO_OK; }
+audio_result ws63_native_iob_start_configured(const void *legacy,const ws63_native_iob_config *c,ws63_native_iob_build *o)
+{
+    assert(!irq && c->guard && c->guard_user && c->map_valid);++constructed;
+    const uint8_t *p=legacy;assert(!rd32(p+4) && !memcmp(p+50,live.sed_map,10));
+    assert(rd16(p+48)==500 && p[60]==live.reference.role && rd16(p+72)<125);
+    *o=(ws63_native_iob_build){.handle=3,.generation=11};
+    unsigned k=osal_irq_lock();audio_result r=c->guard(c->guard_user,3,0);o->admission=r;
+    if(r!=AUDIO_OK) { osal_irq_restore(k);return r; }
+    assert(bound);o->scheduler_called=1;
+    if(native_fail) { osal_irq_restore(k);return AUDIO_E_RESOURCE; }
+    tick=post_tick;clock_stuck=post_clock_stuck;
+    r=c->guard(c->guard_user,3,1);o->admission=r;
+    o->retained=(uint8_t)(r!=AUDIO_OK);o->installed=1;
+    osal_irq_restore(k);return r==AUDIO_OK?AUDIO_OK:AUDIO_E_STATE;
+}
+static audio_iob_wire wire(void)
+{
+    audio_iob_wire w={0};w.slot=4;w.receiver_order=1;w.set_id=w.group_id=1;
+    w.instant=3220;w.group_interval=80;w.event_interval=46;w.events=1;
+    w.first_id=w.second_id=0x123456;w.first_crc=w.second_crc=0x555555;
+    w.first_pilot=w.second_pilot=3;w.first_sdu=w.second_sdu=320;w.first_pdu=w.second_pdu=327;
+    w.first_period_us=w.second_period_us=10000;w.first_max_time=w.second_max_time=23;
+    w.first_new_packets=w.second_new_packets=w.first_flush=w.second_flush=1;
+    w.intra_us=w.inter_us=125;w.first_feedback=26;w.second_feedback=7;return w;
+}
+static void reset(void)
+{
+    assert(!irq);constructed=binds=unbinds=validations=fail_validation=0;
+    clock_reads=clock_writes=clock_stuck=clock_busy=post_clock_stuck=advance_seq=native_fail=0;
+    bound=0;bind_result=AUDIO_OK;tick=100;post_tick=101;
+    live=(ws63_iob_parent){.acb=1,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
+        .reference={.generation=11,.sequence=2,.interval_ticks=80,.observed_us=10000},.peer={2,0x63,0,0,0,2}};
+    memset(live.sed_map,0xff,10);live.sed_map[9]=15;
+}
+static void rejected(audio_iob_wire *w,audio_result expected)
+{
+    ws63_native_iob_start_plan p,sentinel;memset(&sentinel,0xa5,sizeof(sentinel));p=sentinel;
+    assert(ws63_native_iob_translate(w,&live,10000,&p)==expected);
+    assert(!memcmp(&p,&sentinel,sizeof(p)));
+}
+int main(void)
+{
+    reset();audio_iob_wire w=wire();ws63_native_iob_start_plan p;ws63_native_iob_build out;
+    assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+    assert(p.phase_us==2500 && p.config.first_offset_ticks==23 && p.config.reservation_ticks==46);
+    assert(p.legacy[17]==3220 && rd32((uint8_t *)p.legacy)==3220 && p.plan.occupied_us==5750);
+    assert(!memcmp((uint8_t *)p.legacy+62,live.peer,6));
+    live.reference.role=1;live.reference.local_tick=1000;live.reference.local_fine_us=124;
+    assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+    assert(p.legacy[17]==4216 && rd16((uint8_t *)p.legacy+72)==124 && p.config.reservation_ticks==50);
+    /* Independent absolute-time oracle: normalized native addition must retain
+     * fine carry and30bit wrap; T's500us acquisition advance is separate. */
+    for(unsigned role=0;role<2;role++) for(unsigned fine=0;fine<125;fine++) {
+        live.reference.role=(uint8_t)role;live.reference.remote_tick=AUDIO_RADIO_MASK-100u;
+        live.reference.local_tick=role?AUDIO_RADIO_MASK-50u:live.reference.remote_tick;
+        live.reference.local_fine_us=(uint16_t)(role?fine:0);
+        w.instant=(live.reference.remote_tick+3220u)&AUDIO_RADIO_MASK;w.anchor_delay_us=37;
+        assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+        uint64_t expected=(uint64_t)live.reference.local_tick*125u+3220u*125u+live.reference.local_fine_us+37u-(role?500u:0u);
+        uint64_t period=((uint64_t)AUDIO_RADIO_MASK+1)*125u;
+        assert(((uint64_t)p.legacy[17]*125u+rd16((uint8_t *)p.legacy+72))==expected%period);
+        assert(p.legacy[0]==((w.instant+37u/125u)&AUDIO_RADIO_MASK));
+    }
+    reset();w=wire();live.map_pending=1;rejected(&w,AUDIO_E_BUSY);live.map_pending=0;
+    live.protection=0x100;rejected(&w,AUDIO_E_SECURITY);live.protection=0;
+    w.second_id=0x654321;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
+    w.receiver_order=0;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
+    w.reference_delay_us=1;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
+    w.instant=3210;rejected(&w,AUDIO_E_RESOURCE);w=wire();
+    w.instant=3235;rejected(&w,AUDIO_E_RESOURCE);w=wire();
+    /*20ms does NOT admit one11ms reservation across its10ms parent event. */
+    w.group_interval=160;w.first_period_us=w.second_period_us=20000;
+    w.first_sdu=w.second_sdu=640;w.first_pdu=w.second_pdu=647;
+    w.first_max_time=w.second_max_time=44;w.event_interval=88;rejected(&w,AUDIO_E_RESOURCE);
+    reset();w=wire();assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_OK && binds==1 && bound && clock_writes==2);
+    reset();fail_validation=2;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !binds && !clock_reads);
+    reset();advance_seq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
+    reset();clock_busy=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_BUSY && clock_reads==1 && !clock_writes);
+    reset();clock_stuck=2;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_TIMEOUT && clock_reads==257 && clock_writes==1 && !binds);
+    reset();tick=3140;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !binds);
+    reset();tick=3219;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !binds);
+    reset();tick=3221;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !binds);
+    reset();post_tick=3212;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STATE && out.retained && bound && !unbinds);
+    reset();post_clock_stuck=2;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STATE && out.retained && !unbinds && out.admission==AUDIO_E_TIMEOUT && clock_reads==259);
+    reset();bind_result=AUDIO_E_RESOURCE;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_RESOURCE && !bound);
+    reset();native_fail=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_RESOURCE && unbinds==1 && !bound);
+    reset();in_irq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_CONTEXT && !constructed);in_irq=0;
+    puts("native startup conversion/publication model PASS; not RF/PCM acceptance");return 0;
+}

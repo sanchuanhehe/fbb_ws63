@@ -167,6 +167,14 @@ def main():
             'SED4':'bit9 TX cipher,bit8 RX cipher,bit11 TX MIC,bit10 RX MIC',
             'legacy_IOB':'enable(1,0,id,0,0) disables both TX/RX; subsequent static key/IV writes do not enable encryption',
             'open':'verify live dispatch registration, authenticated ISO key/IV binding and fresh counters before M4'}
+        clock=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            '--start-address=0x136576','--stop-address=0x1365a8',args.rom)
+        (out/'coarse-clock-rom.asm').write_bytes(clock)
+        result['rom_clock']={'source':str(args.rom.resolve()),'sha256':rom_pin,
+            'function':'dts_gle_read_cur_clock@0x136576','evidence':'coarse-clock-rom.asm',
+            'evidence_sha256':hashlib.sha256(clock).hexdigest(),
+            'interpretation':'MMIO0x49001500 request bit31, unbounded native busy poll, result low30bits',
+            'limitation':'read-only saved-ROM ABI; no live radio-clock or publication-latency acceptance'}
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     print(json.dumps({'facts_match_pinned_baseline': True, 'normal_iso_ready': False,

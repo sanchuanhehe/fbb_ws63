@@ -7,6 +7,9 @@ _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
 static unsigned lm_replaced,converter_calls;
+static unsigned map_pending;
+void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
+{ assert((id==0x4b0001u && p==lm[0]) || (id==0x4b0002u && p==lm[1]));return map_pending?p:NULL; }
 /* Deliberately distinct representations; wrapper must invoke the native
  * converter and compare all five discontiguous SED halfwords, not memcpy LM. */
 static const uint8_t wire_map[10]={0xfe,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x3f};
@@ -193,6 +196,12 @@ static void parents(void)
     assert(!memcmp(p.peer,peer[1],6) && !memcmp(p.llcp_map,wire_map,10) && !memcmp(p.sed_map,hardware_map,10));
     audio_radio_reference r;
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_OK && r.sequence==5);
+    map_pending=1;ws63_iob_parent updating;
+    assert(ws63_native_llcp_parent(2,2,&updating)==AUDIO_OK && updating.map_pending==1);
+    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);map_pending=0;
+    ws63_test_em[196*2+5]=0x0f;
+    assert(ws63_native_llcp_parent(2,2,&updating)==AUDIO_OK && updating.protection==0x0f00);
+    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);ws63_test_em[196*2+5]=0;
     unsigned conversions=converter_calls;
     tid=16;bad=sentinel;assert(ws63_native_llcp_parent(2,2,&bad)==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(ws63_native_llcp_parent(2,2,&bad)==AUDIO_E_CONTEXT);irq=0;

@@ -4,6 +4,9 @@ Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 重设时系统 get_goal 返回 null；本次按用户要求重新建立完整目标。
 2026-10-29本轮复核：get_goal已返回active，完整M0～M5目标仍在，未重新创建或关闭。
 本阶段前置源码基线074f71fc4。下述历史阶段记录保留；最新执行队列优先按此处推进。
+当前构造边界前置提交32ef90a92；native-negotiated-start.txt记录新标准输入转换、
+调度前地图/RX安装、父状态与有界时钟检查。仅主机/ABI/构建通过；下一步把正常
+0x22/TX ACK接入构造并做真实建立/终止，尚未达到M1出口。
 已补入存活父ACB读取/重校验：身份、代次、两种信道图、原生调度参数及实际时间
 参考；仅主机/静态/构建验证，证据及局限见live-parent-context.txt。
 后续两板前置检查见parent-control-milestone.txt；本轮新增iob-lifetime-milestone.txt：

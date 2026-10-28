@@ -1,0 +1,121 @@
+#include "ws63_native_iob_start.h"
+#include "ws63_native_iob.h"
+#include "audio_iob_airtime.h"
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <string.h>
+
+static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
+static void put32(uint8_t *p,uint32_t v) { put16(p,(uint16_t)v);put16(p+2,(uint16_t)(v>>16)); }
+
+audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *parent,
+    uint64_t now,ws63_native_iob_start_plan *out)
+{
+    if(!w || !parent || !out) return AUDIO_E_ARGUMENT;
+    if(parent->protection) return AUDIO_E_SECURITY; /* authenticated ISO not yet implemented */
+    if(parent->map_pending) return AUDIO_E_BUSY;
+    const audio_radio_reference *r=&parent->reference;
+    if(!r->interval_ticks || r->interval_ticks>65535u || !parent->timeout_native || parent->address_type>1 || !parent->duration_88_ticks ||
+       !parent->duration_92_ticks || parent->duration_88_ticks>r->interval_ticks ||
+       parent->duration_92_ticks>r->interval_ticks || (parent->sed_map[9]&0xf0u)) return AUDIO_E_DATA;
+    unsigned any=0;for(unsigned n=0;n<10;n++) any|=parent->sed_map[n];
+    if(!any) return AUDIO_E_DATA;
+    uint32_t parent_ticks=parent->duration_88_ticks>parent->duration_92_ticks?
+        parent->duration_88_ticks:parent->duration_92_ticks;
+    audio_iob_limits limits={.airtime=audio_iob_gfsk_airtime,.max_sdu=AUDIO_MAX_SDU,
+        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u,.frame_mask=1,
+        .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=1500};
+    ws63_native_iob_start_plan p={0};
+    audio_result result=audio_iob_plan_build(w,r->role,r,r->generation,now,&limits,&p.plan);
+    if(result!=AUDIO_OK) return result;
+    const audio_iob_wire *v=&p.plan.negotiated;
+    /* Native consumers have only one syncword/CRC, fixed G-first order and
+     *125us gaps. Reject rather than silently erase negotiated differences. */
+    if(v->receiver_order!=1 || v->first_id!=v->second_id ||
+       p.plan.tx.crc_initial!=p.plan.rx.crc_initial || v->intra_us!=125 || v->inter_us!=125 ||
+       v->first_new_packets!=1 || v->second_new_packets!=1 || v->first_flush!=1 || v->second_flush!=1 ||
+       v->first_feedback!=26 || v->second_feedback!=7 || v->reference_delay_us ||
+       v->group_interval%r->interval_ticks) return AUDIO_E_UNSUPPORTED;
+    /* Phase against the live parent anchor, including modular30bit wrap.
+     * Require the WHOLE reservation to fit between successive parent events,
+     * not merely sum durations over a20ms group containing two10ms parents. */
+    uint32_t delta=(v->instant-r->remote_tick)&AUDIO_RADIO_MASK;
+    p.phase_us=(uint32_t)(((uint64_t)delta*125u+v->anchor_delay_us)%((uint64_t)r->interval_ticks*125u));
+    if(p.phase_us<parent_ticks*125u+1000u ||
+       (uint64_t)p.phase_us+p.plan.occupied_us+500u>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
+    uint32_t advance=r->role?4u:0u;
+    uint32_t reservation=(p.plan.occupied_us+124u)/125u+advance;
+    if(reservation>UINT16_MAX || v->first_max_time>511) return AUDIO_E_UNSUPPORTED;
+    p.config=(ws63_native_iob_config){.generation=r->generation,.shared_pid=v->first_id,
+        .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
+        .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
+        .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1};
+    memcpy(p.config.sed_map,parent->sed_map,10);
+    uint8_t *legacy=(uint8_t *)p.legacy;
+    /* Normalize delay into both anchors. Leaving legacy+4 zero avoids native
+     * uint16 quotient truncation and unmasked carry at the30bit wrap. */
+    put32(legacy,(v->instant+v->anchor_delay_us/125u)&AUDIO_RADIO_MASK);
+    put16(legacy+9,p.config.group_ticks);put32(legacy+38,p.config.shared_crc24);
+    put16(legacy+48,parent->timeout_native);memcpy(legacy+50,parent->sed_map,10);
+    legacy[60]=r->role;legacy[61]=parent->address_type;memcpy(legacy+62,parent->peer,6);
+    put32(legacy+68,(p.plan.anchor.coarse-advance)&AUDIO_RADIO_MASK);
+    put16(legacy+72,p.plan.anchor.fine_us);
+    *out=p;return AUDIO_OK;
+}
+
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern uint32_t ws63_test_radio_clock_read(void);
+extern void ws63_test_radio_clock_write(uint32_t);
+#define CLOCK_READ() ws63_test_radio_clock_read()
+#define CLOCK_WRITE(v) ws63_test_radio_clock_write(v)
+#else
+#define CLOCK_READ() (*(volatile uint32_t *)(uintptr_t)0x49001500u)
+#define CLOCK_WRITE(v) (*(volatile uint32_t *)(uintptr_t)0x49001500u=(v))
+#endif
+/* Pinned ROM0x136576 coarse latch transaction, with a bounded busy poll.
+ * Never used idle: the publication guard has validated a live parent first.
+ * No fine latch, TCXO-to-radio calibration or application latency claim. */
+static audio_result radio_now(uint32_t *out)
+{
+    uint32_t v=CLOCK_READ();if(v&0x80000000u) return AUDIO_E_BUSY;
+    CLOCK_WRITE((v&0x7fffffffu)|0x80000000u);
+    for(unsigned n=0;n<256;n++) { v=CLOCK_READ();if(!(v&0x80000000u)) { *out=v&AUDIO_RADIO_MASK;return AUDIO_OK; } }
+    return AUDIO_E_TIMEOUT;
+}
+typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;uint8_t bound; } startup;
+static audio_result native_start_admit(void *user,uint16_t handle,int published)
+{
+    startup *s=user;audio_radio_reference current;
+    audio_result result=ws63_native_llcp_parent_validate(s->parent,&current);
+    if(result!=AUDIO_OK) return result;
+    if(current.sequence!=s->parent->reference.sequence) return AUDIO_E_STALE;
+    uint32_t tick;result=radio_now(&tick);if(result!=AUDIO_OK) return result;
+    uint32_t anchor=s->plan->legacy[17];
+    uint32_t lead=(anchor-tick)&AUDIO_RADIO_MASK;
+    if(lead<(published?9u:81u) || lead>AUDIO_RADIO_PROJECTION_MAX_TICKS) return AUDIO_E_STALE;
+    if(!published) {
+        result=ws63_native_iob_bind(handle,s->parent->acb,s->plan->config.shared_pid,s->plan->config.generation);
+        if(result!=AUDIO_OK) return result;
+        s->bound=1;
+    }
+    return AUDIO_OK;
+}
+audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,ws63_native_iob_build *out)
+{
+    if(!out) return AUDIO_E_ARGUMENT;
+    *out=(ws63_native_iob_build){.handle=UINT16_MAX,.native_status=-1};
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    ws63_native_iob_start_plan plan;
+    audio_result r=ws63_native_iob_translate(wire,parent,uapi_tcxo_get_us(),&plan);
+    if(r!=AUDIO_OK) return r;
+    audio_radio_reference current;r=ws63_native_llcp_parent_validate(parent,&current);
+    if(r!=AUDIO_OK) return r;
+    startup s={.parent=parent,.plan=&plan};plan.config.guard=native_start_admit;plan.config.guard_user=&s;
+    r=ws63_native_iob_start_configured(plan.legacy,&plan.config,out);
+    if(r!=AUDIO_OK && s.bound && !out->retained) {
+        audio_result detached=ws63_native_iob_unbind(out->handle);
+        if(detached!=AUDIO_OK) { out->retained=1;return AUDIO_E_STATE; }
+    }
+    return r;
+}

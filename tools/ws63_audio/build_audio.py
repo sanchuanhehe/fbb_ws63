@@ -72,6 +72,12 @@ def audit_llcp_link(disassembly):
         'readiness_no_alias_recursion':'<evt_task_gle_iob_connection_established>' not in body('native_evt_task_gle_iob_connection_established'),
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
+        'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in body('ws63_native_llcp_parent'),
+        'negotiated_start_uses_translation':'<ws63_native_iob_translate>' in body('ws63_native_iob_start_negotiated'),
+        'negotiated_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_negotiated'),
+        'publication_guard_revalidates_parent':'<ws63_native_llcp_parent_validate>' in body('native_start_admit'),
+        'publication_guard_binds_rx':'<ws63_native_iob_bind>' in body('native_start_admit'),
+        'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
     }
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}

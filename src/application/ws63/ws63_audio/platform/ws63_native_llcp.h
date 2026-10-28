@@ -38,9 +38,9 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
  * Native duration/timeout values retain their units; timeout is NOT ms here. */
 typedef struct {
     audio_radio_reference reference;
-    uint16_t acb, timeout_native;
+    uint16_t acb, timeout_native, protection;
     uint32_t duration_88_ticks, duration_92_ticks;
-    uint8_t peer[6], address_type, llcp_map[10], sed_map[10];
+    uint8_t peer[6], address_type, llcp_map[10], sed_map[10], map_pending;
 } ws63_iob_parent;
 /* Atomic bounded snapshot on the binding's owner task. BUSY if live LM/SED
  * configuration disagrees (e.g. a pending update), STALE for old radio time.

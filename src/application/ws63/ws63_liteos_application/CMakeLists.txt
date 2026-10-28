@@ -115,7 +115,7 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         -Wl,--undefined=ws63_native_llcp_close)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=ws63_native_llcp_reference -Wl,--undefined=audio_radio_project)
     target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=ws63_native_llcp_parent -Wl,--undefined=ws63_native_llcp_parent_validate)
-    target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=audio_iob_plan_build -Wl,--undefined=audio_iob_gfsk_airtime -Wl,--undefined=ws63_native_iob_start_configured)
+    target_link_options(${TARGET_NAME} PRIVATE -Wl,--undefined=audio_iob_plan_build -Wl,--undefined=audio_iob_gfsk_airtime -Wl,--undefined=ws63_native_iob_start_configured -Wl,--undefined=ws63_native_iob_start_negotiated)
 endif()
 
 if("$ENV{WS63_ISO_PROBE}" STREQUAL "1")

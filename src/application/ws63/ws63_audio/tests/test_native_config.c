@@ -19,6 +19,13 @@ void ws63_native_iob_retire(uint16_t id) { assert(id<8);rx_retired[id]=1; }
 void ws63_native_iob_retire_all(void) { ++rx_retired_all; }
 static int expected_native_status;
 static ws63_native_iob_config requested;
+static unsigned guard_calls;static audio_result guard_pre,guard_post;
+static audio_result guard(void *user,uint16_t handle,int published)
+{
+    assert(user==&requested && irq && task_lock && handle<8);
+    assert(guard_calls==(unsigned)published);++guard_calls;
+    return published?guard_post:guard_pre;
+}
 static uint8_t input[80], copied[80];
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t rd32(const uint8_t *p) { return rd16(p)|((uint32_t)rd16(p+2)<<16); }
@@ -41,6 +48,7 @@ void native_evt_task_gle_iob_update_sed(void *ptr)
     s[46]=(uint16_t)(((uint16_t)e[62]<<8)|e[63]);
     s[84]=(uint16_t)((s[84]&0xf3ffu)|((uint32_t)e[60]<<10));
     s[77]=(uint16_t)((s[77]&0x9fffu)|((uint32_t)e[61]<<13));
+    s[8]&=0x7fffu;s[14]=1;s[15]=s[16]=s[69]=0;s[70]=0x8000;
 }
 void native_evt_task_gle_iob_init_link_param(void *ptr)
 {
@@ -68,6 +76,7 @@ void native_evt_task_gle_iob_init_sed(void *ptr)
 int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 {
     (void)parameters; uint8_t *e=ptr; scheduled++;
+    assert(!!irq==!!requested.guard || !task_lock);
     if (task_lock) {
         /* Observe the fields at the scheduling boundary, not after return. */
         assert(rd32(e+100)==requested.group_ticks);
@@ -76,6 +85,11 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
         assert(rd16(e+346)==requested.event_count);
         uint32_t words[2];assert(audio_iob_syncword_encode(requested.shared_pid,0,words)==AUDIO_OK);
         assert(sed(rd16(e+40))[3]==(uint16_t)words[0]);
+        if(requested.map_valid) {
+            const unsigned offsets[5]={14,15,16,69,70};
+            for(unsigned n=0;n<5;n++) assert((sed(rd16(e+40))[offsets[n]]&(n==4?0x7fffu:0xffffu))==rd16(requested.sed_map+2*n));
+            assert((sed(rd16(e+40))[8]&0x8080u)==0x8000u);
+        }
     }
     return expected_native_status;
 }
@@ -100,6 +114,7 @@ static int start(uint16_t *id,void *parameters,unsigned role)
     if (corrupt==1) { sed(*id)[3]^=1; }
     if (corrupt==2) { sed(*id)[2]|=0x400; }
     if (corrupt==3) { wr16(e+346,0); }
+    if (corrupt==4) { sed(*id)[14]^=1; }
     int status=evt_task_gle_iob_create_es_task(e,copied);
     if (status && failure!=5) { active[*id]=lm[*id]=0;memset(e,0xdd,368); }
     return status ? 31 : 0;
@@ -114,6 +129,7 @@ static void reset(void)
     requested=(ws63_native_iob_config){.generation=9,.shared_pid=0x123456,.shared_crc24=0x555555,
         .group_ticks=160,.event_ticks=40,.first_offset_ticks=20,.reservation_ticks=100,.event_count=2,.role=0};
     memset(input,0x5a,sizeof(input));
+    guard_calls=0;guard_pre=guard_post=AUDIO_OK;
 }
 static void stop(uint16_t id) { assert(evt_task_gle_iob_destory(id)==0);lm[id]=0; }
 int main(void)
@@ -134,6 +150,20 @@ int main(void)
     unsigned called=scheduled;
     assert(evt_task_gle_iob_create_es_task(environments[out.handle],input)==-1 && scheduled==called);
     stop(out.handle);
+    reset();requested.map_valid=1;memset(requested.sed_map,0xff,10);requested.sed_map[9]=0x0f;
+    requested.guard=guard;requested.guard_user=&requested;
+    assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK && guard_calls==2);
+    assert(!memcmp(copied+50,requested.sed_map,10));
+    evt_task_gle_iob_update_sed(environments[out.handle]);assert(sed(out.handle)[14]==0xffff);
+    stop(out.handle);guard_calls=0;guard_pre=AUDIO_E_STALE;called=scheduled;
+    assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_STALE);
+    assert(out.admission==AUDIO_E_STALE && !out.retained && !out.scheduler_called && scheduled==called && guard_calls==1);
+    guard_calls=0;guard_pre=AUDIO_OK;guard_post=AUDIO_E_TIMEOUT;
+    assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_STATE);
+    assert(out.admission==AUDIO_E_TIMEOUT && out.retained && out.scheduler_called && active[out.handle] && guard_calls==2);
+    stop(out.handle);guard_calls=0;guard_post=AUDIO_OK;corrupt=4;called=scheduled;
+    assert(ws63_native_iob_start_configured(input,&requested,&out)!=AUDIO_OK && scheduled==called && !guard_calls);
+    reset();
     /* Reuse exactly the same handle/address after teardown with fresh config. */
     next_id=out.handle;requested.role=1;requested.generation++;requested.shared_crc24=0x123456;
     assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);

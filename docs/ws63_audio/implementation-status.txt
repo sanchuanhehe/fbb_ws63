@@ -2,6 +2,12 @@ WS63 PCM implementation: scope, gates and evidence
 =================================================
 Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
 
+Latest construction boundary: native-negotiated-start.txt adds explicit standard
+IND -> legacy80 translation, phase admission, pending-map/security rejection,
+pre-scheduler map/RX installation and bounded radio-clock publication guards.
+13 host groups and SDK/static validation only. Normal LLCP lifecycle activation
+and real termination evidence are next; this is not a verified audio backend.
+
 Latest source milestone: iob-lifetime-milestone.txt gates owned readiness on
 fully error-checked RX, retires stale RX before task delivery and preserves
 pending child termination ownership until actual ACK/native parent destruction.

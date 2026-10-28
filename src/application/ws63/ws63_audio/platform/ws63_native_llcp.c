@@ -32,6 +32,7 @@ extern void evt_task_gle_acb_send_unknown_rsp(uint32_t,uint32_t,uint16_t);
 extern void *fsm_msg_alloc(uint16_t);
 extern void fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
 extern void ws63_native_iob_parent_retire(uint16_t acb,int complete);
+extern void *lm_gle_acb_fsm_find_srv(void *lm,uint32_t id);
 
 #define LINKS 2u
 #define SLOTS 4u
@@ -263,6 +264,10 @@ static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)
     uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
     if((offset&1u) || offset>g_em_size || g_em_size-offset<196u) { return AUDIO_E_STATE; }
     const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+offset);
+    p.protection=(uint16_t)(s[2]&0x0f00u);
+    /* Same service lookup used by native lm_gle_acb_set_map. A temporary
+     * union/unchanged SED alone cannot exclude a pending effective instant. */
+    p.map_pending=(uint8_t)(lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb)!=NULL);
     /* Halfword MMIO only. The high bit of SED140 is a control bit, not map. */
     const unsigned words[5]={14,15,16,69,70};unsigned nonzero=0;
     for(unsigned n=0;n<5;n++) {
@@ -296,6 +301,7 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
     if(p->reference.role!=fresh.reference.role || p->reference.interval_ticks!=fresh.reference.interval_ticks ||
        p->timeout_native!=fresh.timeout_native || p->duration_88_ticks!=fresh.duration_88_ticks ||
        p->duration_92_ticks!=fresh.duration_92_ticks || p->address_type!=fresh.address_type ||
+       p->protection!=fresh.protection || p->map_pending!=fresh.map_pending ||
        memcmp(p->peer,fresh.peer,6) || memcmp(p->llcp_map,fresh.llcp_map,10) ||
        memcmp(p->sed_map,fresh.sed_map,10)) return AUDIO_E_STALE;
     *current=fresh.reference;return AUDIO_OK;
