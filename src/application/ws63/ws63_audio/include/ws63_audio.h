@@ -1,0 +1,127 @@
+#ifndef WS63_AUDIO_H
+#define WS63_AUDIO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define AUDIO_MAX_SDU 640u
+#define AUDIO_RX_SLOTS 12u
+#define AUDIO_TX_SLOTS 8u
+
+typedef enum {
+    AUDIO_OK = 0, AUDIO_E_ARGUMENT = -1, AUDIO_E_UNSUPPORTED = -2,
+    AUDIO_E_STATE = -3, AUDIO_E_BUSY = -4, AUDIO_E_NO_CREDIT = -5,
+    AUDIO_E_QUEUE_FULL = -6, AUDIO_E_STALE = -7, AUDIO_E_TIMEOUT = -8,
+    AUDIO_E_CANCELLED = -9, AUDIO_E_SECURITY = -10, AUDIO_E_DATA = -11,
+    AUDIO_E_CONTEXT = -12, AUDIO_E_RESOURCE = -13
+} audio_result;
+
+typedef enum {
+    AUDIO_DISCONNECTED, AUDIO_DISCOVERED, AUDIO_CONFIGURED, AUDIO_READY,
+    AUDIO_STREAMING, AUDIO_STOPPING, AUDIO_RECOVERING, AUDIO_FAULTED
+} audio_state;
+
+typedef enum {
+    AUDIO_DISCOVER, AUDIO_CONFIGURE, AUDIO_ENABLE, AUDIO_START,
+    AUDIO_STOP, AUDIO_RELEASE
+} audio_operation;
+
+typedef enum { AUDIO_TIME_LOCAL, AUDIO_TIME_CALIBRATED } audio_time_quality;
+typedef enum { AUDIO_RX_VALID, AUDIO_RX_INVALID, AUDIO_RX_LOST } audio_rx_status;
+typedef enum { AUDIO_SYNC_NONE, AUDIO_SYNC_LOCKED, AUDIO_SYNC_STARVED, AUDIO_SYNC_LOST } audio_sync_state;
+typedef enum { AUDIO_EVENT_COMPLETE, AUDIO_EVENT_FAILED, AUDIO_EVENT_SYNC, AUDIO_EVENT_FAULT } audio_event_type;
+
+typedef struct {
+    uint32_t sample_rate_hz;
+    uint32_t interval_us;
+    uint16_t sdu_bytes;
+    uint8_t bits, channels, signed_samples, little_endian;
+} audio_pcm_format;
+
+typedef struct {
+    uint16_t max_sdu;
+    uint32_t interval_us, transport_deadline_us, buffer_us;
+    uint8_t retransmissions;
+} audio_qos;
+
+/* The id identifies a local direction, never a Controller address/handle. */
+typedef struct { uint32_t generation; uint16_t id; } audio_stream_handle;
+
+typedef struct {
+    uint16_t sequence, length;
+    audio_rx_status status;
+    audio_time_quality time_quality;
+    /* Source-generation instant mapped into the LOCAL monotonic domain.
+     * Meaningful only with CALIBRATED and a conservative conversion error. */
+    uint64_t reference_us;
+    uint32_t time_error_us;
+} audio_rx_info;
+
+typedef struct {
+    audio_event_type type;
+    audio_operation operation;
+    audio_result result;
+    audio_state state;
+    audio_sync_state sync;
+    uint32_t generation;
+} audio_event;
+
+typedef struct {
+    uint64_t submitted, tx_completed, tx_failed, tx_cancelled, tx_expired;
+    uint64_t rx_accepted, rx_delivered, rx_bytes, rx_invalid, rx_late;
+    uint64_t rx_duplicate, rx_reordered, rx_overflow, stale_events;
+    uint64_t consumed, zero_filled, consumer_skipped, callback_in_isr;
+    uint64_t latency_verified, latency_unverified, latency_over_deadline;
+    uint64_t latency_upper_max_us, local_residence_max_us;
+    uint32_t tx_used, rx_used, tx_high_water, rx_high_water, credits;
+} audio_stats;
+
+typedef struct audio_context audio_context;
+typedef struct {
+    void (*event)(void *user, const audio_event *event);
+    /* Borrowed PCM remains valid ONLY until callback returns. No ISR callbacks. */
+    void (*receive)(void *user, audio_stream_handle stream, const uint8_t *pcm,
+                    const audio_rx_info *info);
+    void (*sent)(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result);
+    /* missing=1 means synthesized zero samples, never successful reception. */
+    void (*consume)(void *user, const uint8_t *pcm, uint16_t length,
+                    uint16_t sequence, uint64_t due_us, int missing);
+    void *user;
+} audio_callbacks;
+
+/* Thread-safe, nonblocking admission. Completion is asynchronous, emitted by
+ * the single audio worker. Requests are not protocol-success indications.
+ * STOP may be requested in a callback; poll/wait/reinitialization may not. */
+audio_result audio_request(audio_context *ctx, audio_operation op, const audio_pcm_format *format);
+audio_result audio_submit(audio_context *ctx, audio_stream_handle stream,
+                          const void *pcm, uint16_t length, uint64_t generated_us,
+                          uint32_t *ticket);
+audio_result audio_get_streams(audio_context *ctx, audio_stream_handle *tx, audio_stream_handle *rx);
+audio_state audio_get_state(audio_context *ctx);
+void audio_get_stats(audio_context *ctx, audio_stats *stats);
+audio_pcm_format audio_pcm_16k(uint32_t interval_us);
+audio_result audio_pcm_validate(const audio_pcm_format *format);
+
+/* T/XS 30003-2025 §11.1 codec-specific TLVs only, NOT a complete SSAP PDU.
+ * Capability and configuration encodings are different. Codec id is 0 (PCM).
+ * This implementation supports mono None Location, no in-SDU timestamp. */
+audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *length);
+audio_result audio_pcm_encode_config(const audio_pcm_format *format, uint8_t *out,
+                                     size_t capacity, size_t *length);
+audio_result audio_pcm_decode_config(const uint8_t *tlv, size_t length, audio_pcm_format *format);
+audio_result audio_pcm_check_peer(const uint8_t *tlv, size_t length, const audio_pcm_format *format);
+
+typedef enum { AUDIO_PCM_ZERO, AUDIO_PCM_RAMP, AUDIO_PCM_RANDOM, AUDIO_PCM_SINE } audio_pcm_pattern;
+/* Stateless indexed samples: reproducible across losses/role exchange. Seed is
+ * out-of-band test configuration, never a private header in the PCM SDU. */
+audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64_t first_sample,
+                               uint8_t *out, size_t bytes);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

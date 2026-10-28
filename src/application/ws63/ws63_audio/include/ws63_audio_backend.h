@@ -1,0 +1,48 @@
+#ifndef WS63_AUDIO_BACKEND_H
+#define WS63_AUDIO_BACKEND_H
+#include "ws63_audio.h"
+
+/* Private platform boundary; no native Controller structs cross this interface.
+ * The backend MUST exclusively own the connection's SSAP dispatcher. These
+ * capability bits describe VERIFIED adapter functions, not chip advertising. */
+enum {
+    AUDIO_BACKEND_SSAP = 1u, AUDIO_BACKEND_ISO = 2u,
+    AUDIO_BACKEND_TX_DONE = 4u, AUDIO_BACKEND_RX = 8u,
+    AUDIO_BACKEND_QUIESCE = 16u, AUDIO_BACKEND_SECURITY = 32u,
+    AUDIO_BACKEND_REQUIRED = 63u
+};
+
+typedef struct {
+    void *user;
+    uint32_t capabilities;
+    uint16_t tx_credits;
+    uintptr_t (*lock)(void *user);
+    void (*unlock)(void *user, uintptr_t key);
+    int (*in_isr)(void *user);
+    uint64_t (*now_us)(void *user);
+    /* Returning OK accepts an asynchronous operation. For STOP/RELEASE,
+     * successful completion guarantees all native references are quiescent.
+     * Failed/timed-out STOP MUST NOT be followed by unsafe buffer reclamation.
+     * For DISCOVER success peer capability/security checks are backend duties. */
+    audio_result (*request)(void *user, audio_operation op, uint32_t generation,
+                            uint32_t token, const audio_pcm_format *format);
+    /* Borrowed owned-pool storage until tx_done or successful quiescence.
+     * Failure MUST mean no native references were retained. */
+    audio_result (*transmit)(void *user, uint32_t generation, uint32_t ticket,
+                             const uint8_t *pcm, uint16_t length, uint64_t deadline_us);
+} audio_backend;
+
+/* Ingress may run in ISR; copies bounded metadata/PCM under backend lock.
+ * An overflow is explicit. The backend retains its own RX descriptor ownership. */
+audio_result audio_backend_complete(audio_context *ctx, uint32_t generation, uint32_t token,
+                                     audio_result result);
+audio_result audio_backend_tx_done(audio_context *ctx, uint32_t generation, uint32_t ticket,
+                                    audio_result result);
+audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle stream,
+                                    const uint8_t *pcm, const audio_rx_info *info);
+/* Single worker only. Bounded work per call; returns CONTEXT for ISR/reentrance.
+ * now_us must be monotonic, already extended across native counter wraps. */
+audio_result audio_poll(audio_context *ctx);
+const char *audio_ws63_backend_status(void);
+audio_result audio_ws63_init(const audio_callbacks *callbacks, audio_context **ctx);
+#endif

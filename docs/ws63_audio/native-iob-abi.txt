@@ -1,0 +1,44 @@
+Native IOB repair ABI evidence — 2026-10-29
+
+Pinned libbgtp SHA256017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+Content ISR call: a0=368-byte event environment,a1=RX descriptor index;
+a2 is deliberately opaque. Caller rejects errors via status&0x3b3f, ignores
+zero-length packets. Old content function only em_free_gle_rx_desc(index).
+Event env+40=localSED,+6=0x83; kind9. RXPD72bytes,+2status/bit15owned,
++34buffer index,+16fine,+18/+20coarse. Bounds use runtime EM configuration.
+Old recv_iob_data task accepts nativeFSM message: destination+12, payload+20,
+length+22,index+24; hci_gle_rx_icb_data(msg,length+4), then returns2 (transferred).
+New ISR queue copies raw bytes BEFORE descriptor free. No invented SDU sequence.
+New task HCI wrapper frees nativeFSM payload(msg+20) once; fallback leaves others.
+
+Termination original send function=ret; original process setsLMstate77, deletes
+serviceFSMs, restores messages, starts0xb0044timer, NEVER sends a request.
+Replacement adds a real0x001e standard LLCP message carried by the parentACB.
+Uses explicitly bound peer logicalID24bits, NOT localSED number or ACB PID.
+Native envelope7bytes: opcodeLE16,internalcontrol1,logicalIDLE24,reason1.
+T/XS10002-2025 §7.3.2.32 defines4-byte payload with24bitID and8bitreason.
+Native ACB sender (lm_gle_acb_disc.c.obj) establishes envelope layout and
+FSMsend(sourceLM,destination0x2d|ACB,event0xb0006,payload).
+Set wait state/timer before queueing. Allocation failure remains failure, noACK.
+ACK table has no PID dispatch: patch actual ACKed TXPD at acb_tx_ack_tx_node;
+source/eventenv low16is parentACB. Match24bitID andpending binding, then send
+internal0xb0048 toIOBLM0x20. Other traffic uses original llcp_ack function.
+Receive native LLCP is length/role/security-checked before LM terminate action;
+matching IOB logicalID is routed tointernal0x6004c andnativeIOB cleanup.
+IMPORTANT0x6004c is local FSM ID, NOT on-air opcode0x004c (different standard
+operation). NativeACK/timeout eventually waits0xb004b scheduler-stop event,
+destroys environment, reportsdisconnect, deletesLM/SED. No forced memory free.
+
+Current proof levels: original object disassembly, actual linked RISC-V call
+sites and host fake-ABI ownership/vector/routing tests. Two-board native RX
+verification is separate. Actual peer termination, radioACK andnormalISO
+negotiation are NOT established by source linking/modelACK stimuli.
+RX-only diagnostic binds deliberately cannot send terminate signaling.
+
+Overlay only weakens4 definitions in an artifact archive copy. Global strong
+source definitions replace intra-object calls (plain --wrap would miss those).
+HCI receive and LM terminate dispatch are cross-object --wrap points.
+Original vendor lib and ROM/Flash backups remain unchanged.
+
+Tracked implementation: src/application/ws63/ws63_audio/platform/ws63_native_iob.c
+Raw original object/assembly evidence stays in artifacts/ws63-audio/native-abi/.

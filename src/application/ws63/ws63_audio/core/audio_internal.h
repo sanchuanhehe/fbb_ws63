@@ -1,0 +1,39 @@
+#ifndef AUDIO_INTERNAL_H
+#define AUDIO_INTERNAL_H
+#include "ws63_audio_backend.h"
+
+typedef struct {
+    uint8_t state; /* 0 free, 1 queued, 2 native in-flight, 3 completion pending */
+    uint32_t ticket, generation;
+    uint64_t deadline_us;
+    audio_result result;
+    uint8_t data[AUDIO_MAX_SDU];
+} audio_tx_slot;
+typedef struct {
+    uint8_t state; /* 0 free, 1 formal callback pending, 2 delivered */
+    uint64_t arrival_us;
+    audio_rx_info info;
+    uint8_t data[AUDIO_MAX_SDU];
+} audio_rx_slot;
+
+struct audio_context {
+    audio_backend backend;
+    audio_callbacks callbacks;
+    audio_pcm_format format, pending_format;
+    audio_stats stats;
+    audio_state state;
+    audio_sync_state sync;
+    uint32_t generation, token, ticket;
+    uint8_t pending, dispatched, completed, polling, have_playout, have_highest;
+    audio_operation operation;
+    audio_result completion;
+    uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
+    uint64_t poll_time;
+    uint16_t next_sequence, highest_sequence;
+    audio_tx_slot tx[AUDIO_TX_SLOTS];
+    audio_rx_slot rx[AUDIO_RX_SLOTS];
+};
+/* Owned by the platform/static singleton or host-test fixture. Not public ABI. */
+audio_result audio_core_init(audio_context *ctx, const audio_backend *backend,
+                              const audio_callbacks *callbacks);
+#endif

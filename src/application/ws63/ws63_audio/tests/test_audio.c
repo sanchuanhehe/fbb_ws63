@@ -1,0 +1,191 @@
+#include "audio_internal.h"
+#include "ws63_audio_media.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    audio_context core;
+    uint64_t time;
+    unsigned locked, irq, events, received, consumed, zeros, sent;
+    unsigned stop_in_rx, stop_in_sink, hold_control;
+    audio_result control_result;
+    uint8_t copied[AUDIO_MAX_SDU];
+    uint32_t last_ticket, last_generation;
+    const uint8_t *borrowed;
+} fixture;
+static uintptr_t take(void *u) { fixture *f=u; assert(!f->locked); f->locked=1; return 0; }
+static void give(void *u,uintptr_t k) { fixture *f=u; (void)k; assert(f->locked); f->locked=0; }
+static int irq(void *u) { return ((fixture *)u)->irq; }
+static uint64_t clock_now(void *u) { return ((fixture *)u)->time; }
+static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *format)
+{
+    fixture *f=u; (void)op; (void)format; assert(!f->locked && !f->irq);
+    if (!f->hold_control) { assert(audio_backend_complete(&f->core,gen,token,f->control_result)==AUDIO_OK); }
+    return AUDIO_OK;
+}
+static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t n,uint64_t due)
+{
+    fixture *f=u; assert(!f->locked && !f->irq && due>f->time);
+    memcpy(f->copied,data,n); f->borrowed=data; f->last_ticket=ticket; f->last_generation=gen;
+    return AUDIO_OK;
+}
+static void event(void *u,const audio_event *e) { fixture *f=u; assert(!f->locked && !f->irq); assert(e); f->events++; }
+static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{
+    fixture *f=u; assert(!f->locked && !f->irq); assert(h.id==2 && p && i->status==AUDIO_RX_VALID);
+    f->received++; memcpy(f->copied,p,i->length);
+    assert(audio_poll(&f->core)==AUDIO_E_CONTEXT);
+    if (f->stop_in_rx) { f->stop_in_rx=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
+}
+static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    fixture *f=u; (void)seq; assert(!f->locked && !f->irq && due<=f->time);
+    if (missing) { for (unsigned j=0;j<n;++j) { assert(!p[j]); } f->zeros++; }
+    else { f->consumed++; }
+    if (f->stop_in_sink) { f->stop_in_sink=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
+}
+static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
+{ fixture *f=u; (void)r; assert(!f->locked && !f->irq && h.id==1 && ticket); f->sent++; }
+static void init(fixture *f,unsigned credits)
+{
+    memset(f,0,sizeof(*f)); f->time=1000000;
+    audio_backend b={f,AUDIO_BACKEND_REQUIRED,(uint16_t)credits,take,give,irq,clock_now,request,transmit};
+    audio_callbacks cb={event,received,sent,consumed,f};
+    assert(audio_core_init(&f->core,&b,&cb)==AUDIO_OK);
+}
+static void op(fixture *f,audio_operation action,const audio_pcm_format *format)
+{ assert(audio_request(&f->core,action,format)==AUDIO_OK); assert(audio_poll(&f->core)==AUDIO_OK); }
+static void start(fixture *f,uint32_t interval)
+{
+    audio_pcm_format fmt=audio_pcm_16k(interval);
+    op(f,AUDIO_DISCOVER,NULL); op(f,AUDIO_CONFIGURE,&fmt); op(f,AUDIO_ENABLE,NULL); op(f,AUDIO_START,NULL);
+    assert(audio_get_state(&f->core)==AUDIO_STREAMING);
+}
+static audio_stream_handle rx_handle(fixture *f)
+{ audio_stream_handle tx,rx; assert(audio_get_streams(&f->core,&tx,&rx)==AUDIO_OK); return rx; }
+static audio_result receive_frame(fixture *f,uint16_t seq,const uint8_t *p,audio_time_quality q)
+{
+    audio_rx_info info={seq,f->core.format.sdu_bytes,AUDIO_RX_VALID,q,f->time,50};
+    return audio_backend_receive(&f->core,rx_handle(f),p,&info);
+}
+static void test_format(void)
+{
+    uint8_t b[80],c[80]; size_t n=0,m=0;
+    audio_pcm_format f=audio_pcm_16k(10000), decoded={0};
+    assert(audio_pcm_encode_config(&f,b,sizeof(b),&n)==AUDIO_OK && n==30);
+    /* Independent standard vector, not a round-trip-only assertion. */
+    const uint8_t expected[]={1,1,2,2,1,1,3,9,1,0,0,0,0,0,0,0,0,4,1,1,5,1,1,6,2,0x40,1,7,1,0};
+    assert(!memcmp(b,expected,n));
+    assert(audio_pcm_decode_config(b,n,&decoded)==AUDIO_OK && decoded.sdu_bytes==320);
+    for (size_t i=0;i<n;i++) { assert(audio_pcm_decode_config(b,i,&decoded)!=AUDIO_OK); }
+    memcpy(c,b,n); c[7]=255; assert(audio_pcm_decode_config(c,n,&decoded)==AUDIO_E_DATA);
+    memcpy(c,b,n); c[2]=7; assert(audio_pcm_decode_config(c,n,&decoded)==AUDIO_E_UNSUPPORTED);
+    memcpy(c,b,n); memcpy(c+n,b,3); assert(audio_pcm_decode_config(c,n+3,&decoded)==AUDIO_E_DATA);
+    assert(audio_pcm_encode_capability(c,sizeof(c),&m)==AUDIO_OK && m==20);
+    assert(audio_pcm_check_peer(c,m,&f)==AUDIO_OK);
+    c[18]=0xff; c[19]=0; assert(audio_pcm_check_peer(c,m,&f)==AUDIO_E_UNSUPPORTED);
+    f=audio_pcm_16k(20000); assert(audio_pcm_encode_config(&f,b,sizeof(b),&n)==AUDIO_OK);
+    assert(audio_pcm_decode_config(b,n,&decoded)==AUDIO_OK && decoded.interval_us==20000);
+    for (unsigned pattern=0;pattern<4;pattern++) {
+        assert(audio_pcm_generate((audio_pcm_pattern)pattern,123,0,b,64)==AUDIO_OK);
+        assert(audio_pcm_generate((audio_pcm_pattern)pattern,123,16,c,32)==AUDIO_OK);
+        assert(!memcmp(b+32,c,32));
+    }
+}
+static void test_lifecycle(void)
+{
+    fixture f; init(&f,2); assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_E_STATE);
+    start(&f,10000); unsigned ev=f.events;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_get_state(&f.core)==AUDIO_STOPPING && f.events==ev);
+    assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_E_BUSY);
+    assert(audio_poll(&f.core)==AUDIO_OK && audio_get_state(&f.core)==AUDIO_READY);
+    audio_pcm_format fmt=audio_pcm_16k(20000); f.control_result=AUDIO_E_UNSUPPORTED;
+    op(&f,AUDIO_CONFIGURE,&fmt); assert(f.core.format.sdu_bytes==320 && f.core.state==AUDIO_READY);
+    f.control_result=AUDIO_OK; op(&f,AUDIO_CONFIGURE,&fmt); op(&f,AUDIO_ENABLE,NULL); op(&f,AUDIO_START,NULL);
+    assert(f.core.format.sdu_bytes==640);
+    for (unsigned i=0;i<1000;i++) {
+        op(&f,AUDIO_STOP,NULL); assert(!f.core.stats.tx_used && !f.core.stats.rx_used);
+        op(&f,AUDIO_START,NULL);
+    }
+    op(&f,AUDIO_STOP,NULL); op(&f,AUDIO_RELEASE,NULL); assert(f.core.state==AUDIO_DISCONNECTED);
+    f.core.backend.capabilities=0; assert(audio_request(&f.core,AUDIO_DISCOVER,NULL)==AUDIO_E_UNSUPPORTED);
+}
+static void test_ownership(void)
+{
+    fixture f; init(&f,2); start(&f,10000); uint8_t data[320]; memset(data,0x17,sizeof(data));
+    audio_stream_handle tx,rx; assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    uint32_t a,b,c;
+    assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_OK); memset(data,0x29,sizeof(data));
+    assert(audio_poll(&f.core)==AUDIO_OK && f.copied[0]==0x17 && !f.sent);
+    assert(audio_submit(&f.core,tx,data,320,f.time,&b)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,data,320,f.time,&c)==AUDIO_E_NO_CREDIT);
+    assert(audio_backend_tx_done(&f.core,tx.generation,a,AUDIO_OK)==AUDIO_OK);
+    assert(audio_backend_tx_done(&f.core,tx.generation,a,AUDIO_OK)==AUDIO_E_STALE);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.core.stats.credits==1);
+    f.hold_control=1; assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK); assert(audio_poll(&f.core)==AUDIO_OK);
+    f.time+=2000000; assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.state==AUDIO_FAULTED && f.core.stats.tx_used==1 && f.borrowed[0]==0x29);
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_E_STALE);
+    /* Late TRUE native completion can safely release its own buffer in FAULTED. */
+    assert(audio_backend_tx_done(&f.core,tx.generation,b,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.tx_used);
+    init(&f,8); start(&f,10000); assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    for (unsigned i=0;i<8;i++) { assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_OK); }
+    assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_E_QUEUE_FULL);
+    op(&f,AUDIO_STOP,NULL); assert(f.sent==8 && f.core.stats.credits==8);
+    op(&f,AUDIO_START,NULL); assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_E_STALE);
+    f.irq=1; assert(audio_poll(&f.core)==AUDIO_E_CONTEXT); f.irq=0;
+}
+static void test_receive(void)
+{
+    fixture f; init(&f,2); start(&f,10000); uint8_t data[320]={0x12};
+    audio_stream_handle old=rx_handle(&f);
+    f.irq=1; assert(receive_frame(&f,65535,data,AUDIO_TIME_CALIBRATED)==AUDIO_OK); f.irq=0;
+    assert(!f.received); assert(receive_frame(&f,65535,data,AUDIO_TIME_CALIBRATED)==AUDIO_E_DATA);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1);
+    f.time+=10000; assert(receive_frame(&f,1,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(receive_frame(&f,0,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.rx_reordered==1);
+    f.time+=50000; assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==1);
+    f.time+=10000; assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==2);
+    f.time+=10000; assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==3);
+    f.time+=10000; assert(audio_poll(&f.core)==AUDIO_OK && f.zeros==1);
+    assert(f.core.stats.latency_verified==1 && f.core.stats.latency_unverified==2);
+    f.time+=200000; assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.consumer_skipped==19);
+    assert(f.core.sync==AUDIO_SYNC_STARVED);
+    op(&f,AUDIO_STOP,NULL); op(&f,AUDIO_START,NULL);
+    audio_rx_info info={0,320,AUDIO_RX_VALID,AUDIO_TIME_LOCAL,0,0};
+    assert(audio_backend_receive(&f.core,old,data,&info)==AUDIO_E_STALE);
+    for (unsigned i=0;i<12;i++) { assert(receive_frame(&f,(uint16_t)i,data,AUDIO_TIME_LOCAL)==AUDIO_OK); }
+    assert(receive_frame(&f,12,data,AUDIO_TIME_LOCAL)==AUDIO_E_QUEUE_FULL);
+    f.stop_in_rx=1; assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.rx_used && f.core.state==AUDIO_READY);
+}
+static void test_media(void)
+{
+    audio_reassembly a; uint8_t data[640], out[640]; const uint8_t *sdu; uint16_t n;
+    assert(audio_pcm_generate(AUDIO_PCM_RANDOM,0x763,0,data,sizeof(data))==AUDIO_OK);
+    audio_reassembly_reset(&a,2);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,640,data,100,1,100,&sdu,&n)==AUDIO_OK && !sdu);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_MIDDLE,9,640,data+100,200,2,100,&sdu,&n)==AUDIO_OK);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_LAST,9,640,data+300,340,3,100,&sdu,&n)==AUDIO_OK);
+    assert(n==640 && !memcmp(sdu,data,640)); memcpy(out,sdu,n);
+    assert(audio_reassembly_push(&a,1,AUDIO_FRAGMENT_FIRST,9,640,data,100,1,100,&sdu,&n)==AUDIO_E_STALE);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,640,data,100,1,100,&sdu,&n)==AUDIO_OK);
+    assert(audio_reassembly_expire(&a,100)==1 && !a.used);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_LAST,9,640,data,540,101,200,&sdu,&n)==AUDIO_E_STATE);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,641,data,100,1,100,&sdu,&n)==AUDIO_E_DATA);
+    audio_clock_map m; uint64_t local; uint32_t error;
+    assert(audio_clock_calibrate(&m,UINT32_MAX-499,1000000,100,50,10,10000000)==AUDIO_OK);
+    assert(audio_clock_convert(&m,500,&local,&error)==AUDIO_OK && local==1001000 && error==52);
+    assert(audio_clock_convert(&m,UINT32_MAX-500,&local,&error)==AUDIO_E_TIMEOUT);
+    assert(audio_clock_convert(&m,10000000,&local,&error)==AUDIO_E_TIMEOUT);
+}
+int main(void)
+{
+    test_format(); test_lifecycle(); test_ownership(); test_receive(); test_media();
+    puts("PASS host-only: PCM vectors; lifecycle + 1000 cycles; credit/ownership; stop timeout; ISR ingress; stale/reorder/wrap; reassembly; clock error");
+    return 0;
+}

@@ -1,0 +1,123 @@
+#include "ws63_audio.h"
+#include <string.h>
+
+audio_pcm_format audio_pcm_16k(uint32_t interval_us)
+{
+    audio_pcm_format f = {16000, interval_us, 0, 16, 1, 1, 1};
+    if (interval_us == 10000 || interval_us == 20000) {
+        f.sdu_bytes = (uint16_t)(interval_us * 32u / 1000u);
+    }
+    return f;
+}
+
+audio_result audio_pcm_validate(const audio_pcm_format *f)
+{
+    if (!f) { return AUDIO_E_ARGUMENT; }
+    if (f->sample_rate_hz != 16000 || f->bits != 16 || f->channels != 1 ||
+        f->signed_samples != 1 || f->little_endian != 1 ||
+        (f->interval_us != 10000 && f->interval_us != 20000) ||
+        f->sdu_bytes != f->interval_us * 32u / 1000u) { return AUDIO_E_UNSUPPORTED; }
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *length)
+{
+    /* Tables 62..67: 16kHz bitmap bit2; 16bit bit1; one channel;
+     * signed integer bit1; LE enum1; maximum SDU=640 little endian. */
+    static const uint8_t cap[] = {1,2,4,0, 2,1,2, 3,1,1, 4,1,2, 5,1,1, 6,2,0x80,2};
+    if (!out || !length) { return AUDIO_E_ARGUMENT; }
+    if (capacity < sizeof(cap)) { return AUDIO_E_QUEUE_FULL; }
+    memcpy(out, cap, sizeof(cap)); *length = sizeof(cap);
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_encode_config(const audio_pcm_format *f, uint8_t *out,
+                                     size_t capacity, size_t *length)
+{
+    /* Table70: system type1 + 64bit None Location (§7.2 table31), NOT
+     * channel-count=1. Table74: timestamp disabled (no private SDU header). */
+    uint8_t cfg[] = {1,1,2, 2,1,1, 3,9,1,0,0,0,0,0,0,0,0,
+                     4,1,1, 5,1,1, 6,2,0,0, 7,1,0};
+    audio_result r = audio_pcm_validate(f);
+    if (r != AUDIO_OK) { return r; }
+    if (!out || !length) { return AUDIO_E_ARGUMENT; }
+    if (capacity < sizeof(cfg)) { return AUDIO_E_QUEUE_FULL; }
+    cfg[25] = (uint8_t)f->sdu_bytes; cfg[26] = (uint8_t)(f->sdu_bytes >> 8);
+    memcpy(out, cfg, sizeof(cfg)); *length = sizeof(cfg);
+    return AUDIO_OK;
+}
+
+/* Transactional parsing: callers' destination is unchanged on any error. */
+static audio_result parse(const uint8_t *data, size_t length, const uint8_t **values,
+                           uint8_t *sizes, uint8_t required)
+{
+    uint8_t seen = 0;
+    if (!data || !length) { return AUDIO_E_ARGUMENT; }
+    for (size_t pos = 0; pos < length;) {
+        if (length - pos < 2) { return AUDIO_E_DATA; }
+        uint8_t type = data[pos++], size = data[pos++];
+        if (size > length - pos) { return AUDIO_E_DATA; }
+        if (!type || type > 7 || !(required & (1u << type))) { return AUDIO_E_UNSUPPORTED; }
+        if (!size || (seen & (1u << type))) { return AUDIO_E_DATA; }
+        seen |= (uint8_t)(1u << type); values[type] = data + pos; sizes[type] = size;
+        pos += size;
+    }
+    return seen == required ? AUDIO_OK : AUDIO_E_DATA;
+}
+
+audio_result audio_pcm_decode_config(const uint8_t *data, size_t length, audio_pcm_format *f)
+{
+    const uint8_t *v[8] = {0}; uint8_t n[8] = {0};
+    if (!f) { return AUDIO_E_ARGUMENT; }
+    audio_result r = parse(data, length, v, n, 0xfe);
+    if (r != AUDIO_OK) { return r; }
+    if (n[1]!=1 || n[2]!=1 || n[3]!=9 || n[4]!=1 || n[5]!=1 || n[6]!=2 || n[7]!=1) {
+        return AUDIO_E_DATA;
+    }
+    if (*v[1]!=2 || *v[2]!=1 || *v[3]!=1 || *v[4]!=1 || *v[5]!=1 || *v[7]!=0) {
+        return AUDIO_E_UNSUPPORTED;
+    }
+    for (size_t i=1; i<9; ++i) { if (v[3][i]) { return AUDIO_E_UNSUPPORTED; } }
+    uint16_t size = (uint16_t)(v[6][0] | ((uint16_t)v[6][1] << 8));
+    if (size != 320 && size != 640) { return AUDIO_E_UNSUPPORTED; }
+    *f = audio_pcm_16k(size == 320 ? 10000 : 20000);
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_check_peer(const uint8_t *data, size_t length, const audio_pcm_format *f)
+{
+    const uint8_t *v[8] = {0}; uint8_t n[8] = {0};
+    audio_result r = audio_pcm_validate(f);
+    if (r != AUDIO_OK) { return r; }
+    r = parse(data, length, v, n, 0x7e);
+    if (r != AUDIO_OK) { return r; }
+    if (n[1]!=2 || n[2]!=1 || n[3]!=1 || n[4]!=1 || n[5]!=1 || n[6]!=2) { return AUDIO_E_DATA; }
+    if (!(v[1][0]&4) || !(v[2][0]&2) || !*v[3] || !(v[4][0]&2) ||
+        (*v[5]!=1 && *v[5]!=2) || (uint16_t)(v[6][0] | ((uint16_t)v[6][1]<<8)) < f->sdu_bytes) {
+        return AUDIO_E_UNSUPPORTED;
+    }
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64_t sample,
+                                uint8_t *out, size_t bytes)
+{
+    static const int16_t sine[] = {0,12539,23170,30273,32767,30273,23170,12539,
+                                  0,-12539,-23170,-30273,-32767,-30273,-23170,-12539};
+    if (!out || bytes % 2 || pattern > AUDIO_PCM_SINE || pattern < AUDIO_PCM_ZERO) { return AUDIO_E_ARGUMENT; }
+    for (size_t i=0; i<bytes; i+=2, ++sample) {
+        uint32_t x = 0;
+        switch (pattern) {
+        case AUDIO_PCM_ZERO: break;
+        case AUDIO_PCM_RAMP: x = (uint32_t)sample; break;
+        case AUDIO_PCM_RANDOM:
+            x = (uint32_t)sample ^ (uint32_t)(sample >> 32) ^ seed;
+            x ^= x >> 16; x *= UINT32_C(0x7feb352d);
+            x ^= x >> 15; x *= UINT32_C(0x846ca68b); x ^= x >> 16;
+            break;
+        case AUDIO_PCM_SINE: x = (uint16_t)sine[sample % 16]; break;
+        }
+        out[i] = (uint8_t)x; out[i+1] = (uint8_t)(x >> 8);
+    }
+    return AUDIO_OK;
+}

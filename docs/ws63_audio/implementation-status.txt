@@ -1,0 +1,113 @@
+WS63 PCM implementation: scope, gates and evidence
+=================================================
+Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
+
+Target: digital bidirectional unicast PCM, 16kHz signed LE16 mono, 10ms/320B,
+100 SDU/s/direction; 20ms/640B reconfiguration. Formal asynchronous APIs,
+exclusive SSAP owner, negotiated ISO, authenticated encryption, bounded pools,
+task-context callbacks and verified stop/recovery. No private IB header in
+standard PCM SDUs. No codec, physical I2S or T/XS30022 certification claim.
+
+This first source milestone provides portable lifecycle/PCM/buffer/time-model
+code, native RX and terminate repairs, and host tests. SDK integration and the
+existing r40 diagnostic dependencies are a separate milestone. The portable
+host CMake target is independently buildable. Normal ws63_platform currently
+reports no verified backend capabilities and rejects requests as UNSUPPORTED.
+That is an explicit open integration gate, not completion of the requested plan.
+
+Milestone gates still required
+-----------------------------
+M0: verified SSAP method/event discovery and one-owner dispatch; minimal real
+    control transaction; ISO creation/accept/reject, TX credit/completion and
+    encrypted RX ABI. Minimal ordinary SLE baseline is not full SLE regression.
+M1: normal negotiated bidirectional ISO lifecycle, parameter effective time,
+    data paths, real terminate/ACK/peer cleanup, timeout/cancel and late events.
+M2: PCM services, source/sink capability negotiation, 320B/10ms two-way traffic,
+    640B/20ms reconfiguration and invalid configuration refusal.
+M3: native SDU sequence/status/DLI/air adaptation; full deadlines, clock error
+    bounds, queue pressure, radio drift tracking/reacquisition and resource
+    accounting. Current ordered-fragment primitive is not a wire DLI decoder.
+M4: verified pairing/authentication, encryption/MIC/error-key paths, controls
+    (media/volume/mute/gain/call/device information), reconnect consistency.
+M5: each role mapping 1h then candidate 24h; >=99.9% deadline-valid delivery in
+    recorded conditions; zero content corruption/duplicate delivery/ISR app
+    callbacks/ownership violations; calibrated <=100ms generation-to-consume;
+    1000 hardware start/stop cycles and 100 faults per role; ordinary SLE suite.
+    GT-TE/third-party tests remain unexecuted without the companion environment.
+
+Portable implementation
+-----------------------
+Fixed 8 TX/12 RX pools, 640B maximum slots; copy-on-submit, completion-based
+credits, generation checks, task callbacks, stop-from-callback, 2s stop timeout
+retains references in FAULTED. A new context must not evade that retention.
+60ms prebuffer, 100ms calibrated consume deadline, separately counted missing
+silence, bounded queue; PCM zero/ramp/seeded PRNG/sine generators and TLV vectors.
+T/XS30003-2025 section11.1 channel location is an 8-byte zero NoneLocation,
+not a mono-count byte. Model clock mapping includes wrap and uncertainty;
+there is no current hardware one-way latency pass or radio resync pass.
+
+Native repair
+-------------
+See native-iob-abi.txt for pinned library and message/descriptor evidence.
+Content ISR now copies into an owned queue before releasing the RX descriptor.
+Worker invokes the registered callback outside IRQ context. Bad descriptor
+indexes are quarantined. Alternate FSM RX wrapper accounts for message transfer.
+Terminate sender builds native standard-opcode0x001e signaling on the parent
+ACB; caller enters WAIT_ACK and starts the timer before enqueue. ACK and incoming
+terminate route by the peer-visible logical ID to the IOB FSM. Native cleanup
+still waits for scheduler completion. Actual RF termination is not yet tested.
+RX-only diagnostic binds cannot enable signaling and use no invented LLCP IDs.
+
+Verification and evidence separation
+------------------------------------
+artifacts/ws63-audio/host-native-r1 and host-native-git-milestone:
+2/2 Clang ASan+UBSan tests PASS. LeakSanitizer
+disabled for environment ptrace restriction. Includes 1000 model cycles, raw
+native fake-ABI ownership, queue pressure, exact termination bytes and routing.
+These are host models, not hardware start/stop or peer-termination acceptance.
+
+artifacts/ws63-audio/build-m0-native-r3: SDK formal-entry build succeeded and
+linked native replacements; backend not active. Earlier build-r1/r2 failures
+are retained (stale archive members, then linker garbage collection).
+artifacts/ws63-audio/build-native-rx-probe-r1: r40-derived diagnostic build,
+flashed only to application0x230000 on authorized23121301/23121305. Original
+ROM/Flash backups and r40 source are preserved. Candidate uses paired anchors
+and IB payloads; it does not demonstrate normal negotiated PCM or M1/M2.
+Signed image SHA256:65df578669360a3f0f61f9c424a1528540a09c1cf9f780061a9ac40188d59319
+ELF SHA256:75ead354f2390bb8a644ffaa2327846f25e0c1b3548aa5b9a2abb73ac172dd22
+The old RX queue supplies synchronization observations only; its application
+callback is disabled. APP_RX callbacks originate solely from the new queue.
+
+artifacts/ws63-iso/native-rx-r1-forward: 16B,240 frames/direction, configured
+delay from raw APP_CONFIG. New task callbacks received240/240 and239/240;
+no invalid content, duplicate or reordered frames. Queue emptied, descriptor
+and buffer pools restored. Strict full-sequence test FAIL (missing210 on23121305).
+Do not erase this loss when later runs pass. Native detach counters and raw
+application callbacks are evidence; diagnostic payload snapshots are excluded.
+
+Reproduction and provenance
+---------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST_RUN --sanitize
+python3 tools/ws63_audio/build_audio.py NEW_BUILD --repair-probe
+python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_FLASH_LOG_DIR
+python3 tools/iso_probe/reset_pin.py SERIAL NEW_BOOT_LOG_DIR
+python3 tools/iso_probe/iob_pair.py NEW_RF_RUN --firmware r41native --appnarrow
+Add --master 23121305 to exchange radio roles.
+See tools/ws63_audio/README.txt for dependencies, outputs and hardware effects.
+
+Original pre-commit evidence was built from dirty sources based on563498f47;
+its retained source hashes are authoritative. New tools also record Git HEAD,
+dirty status and tracked-diff hash. The source commit containing this document
+is found with git log -- docs/ws63_audio/implementation-status.txt; subsequent
+milestone notes record explicit predecessor/source commits and firmware hashes.
+Never retroactively label an earlier dirty binary as built from a clean commit.
+
+References: local opensparklink/sparklink-standards T/XS10002,10003,30003,30022;
+local libbgtp and ROM disassembly, not ABI guesses from other SDK names.
+artifacts/ws63-audio-gap-20261028 retains reference inventory and extracted
+GT-TE cases. Extraction is not execution. Preserve duplicate IDs and original
+ASCTM/ACSTM spellings in later tracked traceability. No Hi3322/OpenHarmony code
+has been copied into this component; future reuse must retain licenses.
+
+Later scope: after M0-M5, 48kHz, multicast/broadcast/sets, third device and real
+interoperability, then codecs/audio HAL. None count towards current completion.

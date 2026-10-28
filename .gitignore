@@ -5,3 +5,6 @@ src/interim_binary
 src/build.log
 __pycache__
 *.hiproj
+
+# Local firmware, device backups and raw experiment outputs.
+/artifacts/

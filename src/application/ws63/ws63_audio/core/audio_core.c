@@ -1,0 +1,346 @@
+#include "audio_internal.h"
+#include <limits.h>
+#include <string.h>
+
+static uintptr_t lock(audio_context *c) { return c->backend.lock(c->backend.user); }
+static void unlock(audio_context *c, uintptr_t k) { c->backend.unlock(c->backend.user, k); }
+static uint64_t now(audio_context *c) { return c->backend.now_us(c->backend.user); }
+static int isr(audio_context *c) { return c->backend.in_isr(c->backend.user); }
+static int seq_delta(uint16_t a, uint16_t b)
+{
+    uint16_t d = (uint16_t)(a-b);
+    return d < 32768 ? d : (int)d-65536;
+}
+
+audio_result audio_core_init(audio_context *c, const audio_backend *b, const audio_callbacks *cb)
+{
+    if (!c || !b || !cb || !b->lock || !b->unlock || !b->in_isr || !b->now_us ||
+        b->tx_credits > AUDIO_TX_SLOTS) { return AUDIO_E_ARGUMENT; }
+    if (b->in_isr(b->user)) { return AUDIO_E_CONTEXT; }
+    /* Init is for virgin/static storage only. Reinitializing a live engine is
+     * not a way to escape a failed stop; its native references may still live. */
+    memset(c, 0, sizeof(*c));
+    c->backend = *b; c->callbacks = *cb; c->generation = 1;
+    c->format = audio_pcm_16k(10000); c->stats.credits = b->tx_credits;
+    return AUDIO_OK;
+}
+
+static int allowed(audio_state s, audio_operation op)
+{
+    switch (op) {
+    case AUDIO_DISCOVER: return s == AUDIO_DISCONNECTED;
+    case AUDIO_CONFIGURE: return s == AUDIO_DISCOVERED || s == AUDIO_CONFIGURED || s == AUDIO_READY;
+    case AUDIO_ENABLE: return s == AUDIO_CONFIGURED;
+    case AUDIO_START: return s == AUDIO_READY;
+    case AUDIO_STOP: return s == AUDIO_STREAMING || s == AUDIO_READY || s == AUDIO_RECOVERING;
+    case AUDIO_RELEASE: return s == AUDIO_DISCOVERED || s == AUDIO_CONFIGURED || s == AUDIO_READY;
+    }
+    return 0;
+}
+
+audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm_format *f)
+{
+    if (!c || op < AUDIO_DISCOVER || op > AUDIO_RELEASE) { return AUDIO_E_ARGUMENT; }
+    if (isr(c)) { return AUDIO_E_CONTEXT; }
+    if (op == AUDIO_CONFIGURE) {
+        audio_result r = audio_pcm_validate(f);
+        if (r != AUDIO_OK) { return r; }
+    }
+    uintptr_t k = lock(c);
+    audio_result r = AUDIO_OK;
+    if ((c->backend.capabilities & AUDIO_BACKEND_REQUIRED) != AUDIO_BACKEND_REQUIRED ||
+        !c->backend.request || !c->backend.transmit) { r = AUDIO_E_UNSUPPORTED; }
+    else if (c->pending) { r = AUDIO_E_BUSY; }
+    else if (!allowed(c->state, op)) { r = AUDIO_E_STATE; }
+    else if (c->token == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
+    else {
+        c->pending = 1; c->dispatched = 0; c->completed = 0;
+        c->operation = op; c->token++;
+        c->pending_format = op == AUDIO_CONFIGURE ? *f : c->format;
+        c->operation_deadline = now(c) + (op == AUDIO_STOP ? 2000000u : 1000000u);
+        if (op == AUDIO_STOP) { c->state = AUDIO_STOPPING; }
+    }
+    unlock(c,k); return r;
+}
+
+audio_state audio_get_state(audio_context *c)
+{
+    if (!c) { return AUDIO_FAULTED; }
+    uintptr_t k = lock(c); audio_state s = c->state; unlock(c,k); return s;
+}
+void audio_get_stats(audio_context *c, audio_stats *s)
+{
+    if (!c || !s) { return; }
+    uintptr_t k = lock(c); *s = c->stats; unlock(c,k);
+}
+audio_result audio_get_streams(audio_context *c, audio_stream_handle *tx, audio_stream_handle *rx)
+{
+    if (!c || !tx || !rx) { return AUDIO_E_ARGUMENT; }
+    uintptr_t k = lock(c);
+    if (c->state != AUDIO_READY && c->state != AUDIO_STREAMING) { unlock(c,k); return AUDIO_E_STATE; }
+    *tx = (audio_stream_handle){c->generation, 1}; *rx = (audio_stream_handle){c->generation, 2};
+    unlock(c,k); return AUDIO_OK;
+}
+
+audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *pcm,
+                          uint16_t length, uint64_t generated, uint32_t *ticket)
+{
+    if (!c || !pcm || !ticket) { return AUDIO_E_ARGUMENT; }
+    if (isr(c)) { return AUDIO_E_CONTEXT; }
+    uintptr_t k = lock(c);
+    audio_result r = AUDIO_OK;
+    uint64_t t = now(c);
+    if (h.id != 1 || h.generation != c->generation) { r = AUDIO_E_STALE; }
+    else if (c->state != AUDIO_STREAMING || c->pending) { r = AUDIO_E_STATE; }
+    else if (length != c->format.sdu_bytes) { r = AUDIO_E_ARGUMENT; }
+    else if (generated > t || t-generated >= 100000) { r = AUDIO_E_TIMEOUT; }
+    else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
+    else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
+    else if (c->ticket == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
+    else {
+        for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+            audio_tx_slot *s = &c->tx[i];
+            if (s->state) { continue; }
+            memcpy(s->data, pcm, length);
+            s->state = 1; s->ticket = ++c->ticket; s->generation = c->generation;
+            s->deadline_us = generated+100000; *ticket = s->ticket;
+            c->stats.credits--; c->stats.submitted++; c->stats.tx_used++;
+            if (c->stats.tx_used > c->stats.tx_high_water) { c->stats.tx_high_water = c->stats.tx_used; }
+            break;
+        }
+    }
+    unlock(c,k); return r;
+}
+
+audio_result audio_backend_complete(audio_context *c, uint32_t gen, uint32_t token, audio_result r)
+{
+    if (!c) { return AUDIO_E_ARGUMENT; }
+    uintptr_t k = lock(c);
+    if (!c->pending || !c->dispatched || gen != c->generation || token != c->token || c->completed) {
+        c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
+    }
+    c->completion = r; c->completed = 1; unlock(c,k); return AUDIO_OK;
+}
+
+audio_result audio_backend_tx_done(audio_context *c, uint32_t gen, uint32_t ticket, audio_result r)
+{
+    if (!c) { return AUDIO_E_ARGUMENT; }
+    uintptr_t k = lock(c);
+    for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+        audio_tx_slot *s = &c->tx[i];
+        if (s->state == 2 && s->generation == gen && s->ticket == ticket) {
+            s->result = r; s->state = 3; unlock(c,k); return AUDIO_OK;
+        }
+    }
+    c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
+}
+
+audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
+                                    const uint8_t *pcm, const audio_rx_info *info)
+{
+    if (!c || !info || (!pcm && info->length)) { return AUDIO_E_ARGUMENT; }
+    uintptr_t k = lock(c);
+    uint64_t t = now(c);
+    if (h.id != 2 || h.generation != c->generation) {
+        c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
+    }
+    if (c->state != AUDIO_STREAMING) { unlock(c,k); return AUDIO_E_STATE; }
+    if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
+        (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
+        c->stats.rx_invalid++; unlock(c,k); return AUDIO_E_DATA;
+    }
+    if (info->time_quality == AUDIO_TIME_CALIBRATED &&
+        (info->reference_us > t || t-info->reference_us >= 100000 || info->time_error_us >= 100000)) {
+        c->stats.rx_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
+    }
+    if (c->have_playout && seq_delta(info->sequence, c->next_sequence) < 0) {
+        c->stats.rx_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
+    }
+    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+        if (c->rx[i].state && c->rx[i].info.sequence == info->sequence) {
+            c->stats.rx_duplicate++; unlock(c,k); return AUDIO_E_DATA;
+        }
+    }
+    /* Slot reclamation is performed only by the worker: an ingress ISR must
+     * never invalidate storage currently borrowed by an application callback. */
+    if (c->stats.rx_used == AUDIO_RX_SLOTS) { c->stats.rx_overflow++; unlock(c,k); return AUDIO_E_QUEUE_FULL; }
+    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+        audio_rx_slot *s = &c->rx[i];
+        if (s->state) { continue; }
+        s->info = *info; s->arrival_us = t; memcpy(s->data,pcm,info->length); s->state = 1;
+        c->stats.rx_used++; c->stats.rx_accepted++;
+        if (c->stats.rx_used > c->stats.rx_high_water) { c->stats.rx_high_water = c->stats.rx_used; }
+        if (c->have_highest && seq_delta(info->sequence,c->highest_sequence)<0) { c->stats.rx_reordered++; }
+        if (!c->have_highest || seq_delta(info->sequence,c->highest_sequence)>0) { c->highest_sequence=info->sequence; }
+        c->have_highest = 1; c->last_rx_us = t;
+        if (!c->have_playout) {
+            c->have_playout = 1; c->next_sequence = info->sequence;
+            c->next_playout = (info->time_quality == AUDIO_TIME_CALIBRATED ? info->reference_us : t) + 60000;
+        }
+        break;
+    }
+    unlock(c,k); return AUDIO_OK;
+}
+
+static void notify(audio_context *c, audio_event_type type, audio_operation op, audio_result r)
+{
+    uintptr_t k = lock(c);
+    audio_event e = {type,op,r,c->state,c->sync,c->generation};
+    unlock(c,k);
+    if (c->callbacks.event) { c->callbacks.event(c->callbacks.user,&e); }
+}
+
+static void clear_quiescent(audio_context *c)
+{
+    for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+        if (c->tx[i].state && c->tx[i].state != 3) {
+            c->tx[i].state = 3; c->tx[i].result = AUDIO_E_CANCELLED;
+        }
+    }
+    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) { c->rx[i].state = 0; }
+    c->stats.rx_used = 0; c->have_playout = 0; c->have_highest = 0; c->sync = AUDIO_SYNC_NONE;
+}
+
+static void control_poll(audio_context *c, uint64_t t)
+{
+    uintptr_t k = lock(c);
+    if (!c->pending) { unlock(c,k); return; }
+    audio_operation op = c->operation;
+    uint32_t gen = c->generation, token = c->token;
+    audio_pcm_format fmt = c->pending_format;
+    if (!c->dispatched) {
+        c->dispatched = 1; unlock(c,k);
+        audio_result r = c->backend.request(c->backend.user, op, gen, token, &fmt);
+        if (r != AUDIO_OK) { (void)audio_backend_complete(c,gen,token,r); }
+        k = lock(c);
+    }
+    if (!c->completed && t < c->operation_deadline) { unlock(c,k); return; }
+    audio_result r = c->completed ? c->completion : AUDIO_E_TIMEOUT;
+    c->pending = 0; c->completed = 0;
+    if (r == AUDIO_OK) {
+        switch (op) {
+        case AUDIO_DISCOVER: c->state = AUDIO_DISCOVERED; break;
+        case AUDIO_CONFIGURE: c->format = c->pending_format; c->state = AUDIO_CONFIGURED; break;
+        case AUDIO_ENABLE: c->state = AUDIO_READY; break;
+        case AUDIO_START:
+            c->state = AUDIO_STREAMING; c->streaming_since = c->last_rx_us = t; break;
+        case AUDIO_STOP: case AUDIO_RELEASE:
+            clear_quiescent(c);
+            if (c->generation == UINT32_MAX) { r = AUDIO_E_RESOURCE; c->state = AUDIO_FAULTED; }
+            else { c->generation++; c->state = op == AUDIO_STOP ? AUDIO_READY : AUDIO_DISCONNECTED; }
+            break;
+        }
+    } else if (op == AUDIO_STOP || op == AUDIO_RELEASE || r == AUDIO_E_TIMEOUT) {
+        c->state = AUDIO_FAULTED; /* Keep storage with possible native references. */
+    }
+    audio_event_type type = r == AUDIO_OK ? AUDIO_EVENT_COMPLETE :
+                            c->state == AUDIO_FAULTED ? AUDIO_EVENT_FAULT : AUDIO_EVENT_FAILED;
+    unlock(c,k); notify(c,type,op,r);
+}
+
+static void tx_poll(audio_context *c, uint64_t t)
+{
+    for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+        uintptr_t k = lock(c);
+        audio_tx_slot *s = &c->tx[i];
+        if (s->state == 1) {
+            if (c->state != AUDIO_STREAMING || t >= s->deadline_us) {
+                s->state = 3; s->result = c->state == AUDIO_STREAMING ? AUDIO_E_TIMEOUT : AUDIO_E_CANCELLED;
+            } else {
+                s->state = 2;
+                uint32_t ticket=s->ticket, gen=s->generation;
+                unlock(c,k);
+                audio_result r = c->backend.transmit(c->backend.user,gen,ticket,s->data,c->format.sdu_bytes,s->deadline_us);
+                if (r != AUDIO_OK) { (void)audio_backend_tx_done(c,gen,ticket,r); }
+                k = lock(c);
+            }
+        }
+        if (s->state != 3) { unlock(c,k); continue; }
+        audio_result r = s->result; uint32_t ticket = s->ticket;
+        audio_stream_handle h = {s->generation,1};
+        s->state = 0; c->stats.tx_used--; c->stats.credits++;
+        if (r == AUDIO_OK) { c->stats.tx_completed++; }
+        else if (r == AUDIO_E_CANCELLED) { c->stats.tx_cancelled++; }
+        else if (r == AUDIO_E_TIMEOUT) { c->stats.tx_expired++; }
+        else { c->stats.tx_failed++; }
+        unlock(c,k);
+        if (c->callbacks.sent) { c->callbacks.sent(c->callbacks.user,h,ticket,r); }
+    }
+}
+
+static void rx_poll(audio_context *c, uint64_t t)
+{
+    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+        uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
+        if (c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
+        int expired = seq_delta(s->info.sequence,c->next_sequence)<0;
+        if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
+        if (expired) { s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
+        audio_stream_handle h = {c->generation,2};
+        /* The slot remains occupied through the callback; ingress cannot reuse. */
+        unlock(c,k);
+        if (c->callbacks.receive) { c->callbacks.receive(c->callbacks.user,h,s->data,&s->info); }
+        k=lock(c); s->state=2; c->stats.rx_delivered++; c->stats.rx_bytes+=s->info.length; unlock(c,k);
+    }
+}
+
+static void sink_poll(audio_context *c, uint64_t t)
+{
+    static const uint8_t silence[AUDIO_MAX_SDU] = {0};
+    /* Never run unbounded catch-up or burst stale PCM after worker starvation. */
+    uintptr_t k=lock(c);
+    if (c->state != AUDIO_STREAMING || !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
+    uint64_t missed = (t-c->next_playout)/c->format.interval_us;
+    c->stats.consumer_skipped += missed;
+    c->next_sequence = (uint16_t)(c->next_sequence + missed);
+    c->next_playout += missed*c->format.interval_us;
+    audio_rx_slot *selected = NULL;
+    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+        audio_rx_slot *s=&c->rx[i];
+        if (!s->state) { continue; }
+        if (seq_delta(s->info.sequence,c->next_sequence)<0) {
+            s->state=0; c->stats.rx_used--; c->stats.rx_late++;
+        } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
+    }
+    if (selected && selected->info.time_quality==AUDIO_TIME_CALIBRATED &&
+        t-selected->info.reference_us+selected->info.time_error_us>100000) {
+        selected->state=0; c->stats.rx_used--; c->stats.rx_late++; c->stats.latency_over_deadline++;
+        selected=NULL;
+    }
+    uint16_t seq=c->next_sequence++, size=c->format.sdu_bytes;
+    uint64_t due=c->next_playout; c->next_playout+=c->format.interval_us;
+    if (selected) {
+        c->stats.consumed++;
+        uint64_t local=t-selected->arrival_us;
+        if (local>c->stats.local_residence_max_us) { c->stats.local_residence_max_us=local; }
+        if (selected->info.time_quality==AUDIO_TIME_CALIBRATED) {
+            uint64_t upper=t-selected->info.reference_us+selected->info.time_error_us;
+            c->stats.latency_verified++;
+            if (upper>c->stats.latency_upper_max_us) { c->stats.latency_upper_max_us=upper; }
+        } else { c->stats.latency_unverified++; }
+    } else { c->stats.zero_filled++; }
+    unlock(c,k);
+    if (c->callbacks.consume) { c->callbacks.consume(c->callbacks.user,selected?selected->data:silence,size,seq,due,!selected); }
+    if (selected) { k=lock(c); selected->state=0; c->stats.rx_used--; unlock(c,k); }
+}
+
+audio_result audio_poll(audio_context *c)
+{
+    if (!c) { return AUDIO_E_ARGUMENT; }
+    if (isr(c)) { return AUDIO_E_CONTEXT; }
+    uintptr_t k=lock(c);
+    if (c->polling) { unlock(c,k); return AUDIO_E_CONTEXT; }
+    uint64_t t=now(c);
+    if (t<c->poll_time) { unlock(c,k); return AUDIO_E_ARGUMENT; }
+    c->poll_time=t; c->polling=1; unlock(c,k);
+    control_poll(c,t); tx_poll(c,t); rx_poll(c,t); sink_poll(c,t);
+    k=lock(c);
+    audio_sync_state previous=c->sync;
+    if (c->state==AUDIO_STREAMING) {
+        c->sync = t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
+                  c->have_playout ? AUDIO_SYNC_LOCKED : AUDIO_SYNC_NONE;
+    }
+    int changed=c->sync!=previous; unlock(c,k);
+    if (changed) { notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK); }
+    k=lock(c); c->polling=0; unlock(c,k); return AUDIO_OK;
+}
