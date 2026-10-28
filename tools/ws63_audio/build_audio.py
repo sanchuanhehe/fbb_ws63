@@ -100,8 +100,10 @@ def main():
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
     p.add_argument('--resource-audit',action='store_true',help='with --repair-probe: task-context Controller/heap resource snapshots')
     p.add_argument('--native-config-audit',action='store_true',help='with --repair-probe: pre-scheduler native field experiment, not normal ISO')
+    p.add_argument('--native-timing-profile',choices=('baseline','offset23'),default='baseline',help='native diagnostic timing only, no PCM payload claim')
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
     a=p.parse_args()
+    if a.native_timing_profile!='baseline' and not a.native_config_audit: p.error('--native-timing-profile requires --native-config-audit')
     if a.native_config_audit and not a.repair_probe: p.error('--native-config-audit requires --repair-probe')
     if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
     if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
@@ -120,14 +122,16 @@ def main():
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
-        from make_repair_probe import generate, RESOURCE_FIRMWARE, CONFIG_FIRMWARE
-        source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit,native_config=a.native_config_audit)
+        from make_repair_probe import generate, RESOURCE_FIRMWARE, CONFIG_FIRMWARE, TIMING_FIRMWARE
+        source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit,native_config=a.native_config_audit,timing_profile=a.native_timing_profile)
         for old in ('iso_probe.c','ws63_iob_rx.c','ws63_iob_rx.h','ws63_imb_rx.c','ws63_imb_rx.h'):
             shutil.copy2(sdk/'application/ws63/ws63_liteos_application'/old,out/old)
         env.update(WS63_AUDIO='0',WS63_ISO_PROBE='1',WS63_AUDIO_REPAIR_PROBE='1',WS63_AUDIO_PROBE_SOURCE=str(source))
         prefix='iso-probe'; marker=b'ws63-iso-probe-fedora-r41native-'
         if a.resource_audit: marker=f'ws63-iso-probe-fedora-{RESOURCE_FIRMWARE}-'.encode()
-        if a.native_config_audit: marker=f'ws63-iso-probe-fedora-{CONFIG_FIRMWARE}-'.encode()
+        if a.native_config_audit:
+            firmware=CONFIG_FIRMWARE if a.native_timing_profile=='baseline' else TIMING_FIRMWARE
+            marker=f'ws63-iso-probe-fedora-{firmware}-'.encode()
     env['PATH']=str(venv)+os.pathsep+env['PATH']
     command=[str(venv/'python3'),'build.py','ws63-liteos-app','-j8','-nhso','-release']
     # SDK archives are updated in-place with ar; removed SOURCES can otherwise
@@ -181,6 +185,8 @@ def main():
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
+        if not any(line.endswith(' audio_iob_gfsk_airtime') and ' T ' in line for line in nm.splitlines()):
+            raise RuntimeError('standard GFSK airtime calculator not linked')
         (out/'iob-plan-link.json').write_text(json.dumps({
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
@@ -199,6 +205,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node), 'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
+        'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')
     print(out); return 0
 

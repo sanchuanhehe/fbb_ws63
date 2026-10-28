@@ -8,6 +8,7 @@ from pathlib import Path
 
 RESOURCE_FIRMWARE = 'r43resource'
 CONFIG_FIRMWARE = 'r44config'
+TIMING_FIRMWARE = 'r45timing'
 
 RESOURCE_SNAPSHOT=r'''
 /* Diagnostic read-only snapshots in the command worker, never radio ISR.
@@ -77,7 +78,9 @@ static void probe_repair_detach(uint16_t id)
 '''
 
 
-def generate(root: Path, output: Path, resources=False, native_config=False):
+def generate(root: Path, output: Path, resources=False, native_config=False, timing_profile="baseline"):
+    if timing_profile not in ('baseline','offset23') or (timing_profile!='baseline' and not native_config):
+        raise ValueError('timing profile requires the native configuration experiment')
     original=root/'src/application/ws63/ws63_liteos_application/iso_probe.c'
     text=original.read_text()
     if 'ws63-iso-probe-fedora-r40-' not in text:
@@ -126,7 +129,17 @@ def generate(root: Path, output: Path, resources=False, native_config=False):
         status,built.native_status,id,built.generation,built.installed,built.scheduler_called,built.retained,built.syncword);
     if (built.retained) { g_iob_needs_reset=1; }"""
         if text.count(before)!=1: raise RuntimeError('native constructor source anchor mismatch')
+        if timing_profile=='offset23':
+            after=after.replace('first20/event40/group80 and75-tick reservation',
+                                'first23/event46/group80 and46-tick reservation')
+            after=after.replace('.group_ticks=80,.event_ticks=40,','.group_ticks=80,.event_ticks=46,')
+            after=after.replace('.first_offset_ticks=20,.reservation_ticks=75,',
+                                '.first_offset_ticks=23,.reservation_ticks=46,')
+            after=after.replace('    ws63_native_iob_build built;',
+                '    osal_printk("[NATIVE] TIMING group_ticks=80 event_ticks=46 first_offset_ticks=23 reservation_ticks=46\\r\\n");\n'
+                '    ws63_native_iob_build built;')
         text=text.replace(before,after)
         old=RESOURCE_FIRMWARE if resources else 'r41native'
-        text=text.replace(f'ws63-iso-probe-fedora-{old}-',f'ws63-iso-probe-fedora-{CONFIG_FIRMWARE}-')
+        firmware=CONFIG_FIRMWARE if timing_profile=='baseline' else TIMING_FIRMWARE
+        text=text.replace(f'ws63-iso-probe-fedora-{old}-',f'ws63-iso-probe-fedora-{firmware}-')
     output.write_text(text)

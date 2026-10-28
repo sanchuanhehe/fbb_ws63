@@ -1,0 +1,95 @@
+Native IOB timing profile: two-board evidence
+=============================================
+2026-10-29. Standard budget implementation commit1e16e97c9. Diagnostic generator,
+analyzer and evidence are the commit containing this file; exact commits and
+hashes are linked in artifacts/ws63-audio/native-timing-milestone/release.json.
+Goal ACTIVE; M0–M5 incomplete. Normal ISO/PCM acceptance is NOT implied.
+
+Why this follows the standard correction
+---------------------------------------
+iob-timing-budget.txt corrects maximum offsets to include their following gaps
+and slot alignment. Before connecting standard plans to the native constructor,
+verify a changed native first offset and a smaller scheduler reservation in real
+hardware. No debugger parameter injection participates in the receive decision;
+the AT paired anchor remains diagnostic and still does not meet normal negotiation.
+
+Build/profile
+-------------
+  python3 tools/ws63_audio/build_audio.py build-native-timing23-r1 --repair-probe --resource-audit --native-config-audit --native-timing-profile offset23
+r45timing selects group80/event46/first23/reservation46/count1 (125us ticks).
+The prior r44 baseline uses group80/event40/first20/reservation75/count1.
+GFSK1MHz/shared PID0x123456/CRC24seed0x555555 and16B test payload stay the same.
+Reservation changes from9375us to5750us. This does not prove concurrent ACB
+admission or airtime capacity for full PCM. First offset, event interval and
+reservation changed together; this is a joint-profile test, not an isolated
+single-variable RF experiment. Native static consumers identify the field writes.
+
+Signed SHA256:048be104d5363e1da5cc5c51e4b266120457b7b495959d6a377f98fdfbea9d2d
+ELF SHA256:fbe1d2c7941faf29f6ca9f8c075f7701ba33384a8403c384455f44618ec16da4
+Build source/ELF/map/log/22 linked native call checks/manifest:
+artifacts/ws63-audio/build-native-timing23-r1/.
+Opt-in only: r41/r43/r44 generated outputs are byte-identical without the new
+profile (legacy-generator-check.json). Original r40/ROM/Flash untouched.
+Flash receipts:artifacts/ws63-audio/flash-native-timing301-r1/metadata.json,
+flash-native-timing305-r1/metadata.json. Both completed; application0x230000 plus
+RAM loader only, authorized J-Link23121301/23121305.
+
+Actual runs / independent evidence
+----------------------------------
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/iob_pair.py native-timing23-forward-r1 --firmware r45timing --appnarrow
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/iob_pair.py native-timing23-reverse-r1 --firmware r45timing --appnarrow --master 23121305
+  python3 tools/ws63_audio/analyze_native_config.py native-timing23-forward-r1 --baseline native-config-forward-r1
+  python3 tools/ws63_audio/analyze_native_config.py native-timing23-reverse-r1 --baseline native-config-reverse-r1
+Use fresh output names when reproducing. The pair commands perform radio/AT
+operations and may nRESET on failure; analyzers perform no device access.
+Raw UART/timeline/results/independent-audit.log are retained under
+artifacts/ws63-iso/<run>/; native-config-observations.json records baseline raw SHA.
+
+Forward:301G/305T. Reverse:305G/301T, without intervening reset/flash.
+Both runs: constructor status/native0, installed1, scheduler1, retained0, handle0;
+240/240 valid16B task callbacks each direction, duplicate/reorder/invalid0,
+callback IRQ0, RX used0/high-water1, queued=delivered=released, overflow/quarantine0.
+Cumulative native RX count after reverse480 per board. No diagnostic payload
+snapshot was accepted as delivery. Native destruction/detach completed in both.
+Pool restoration: forward301 buffers6/TXPD10,305 buffers6/TXPD9;
+reverse both buffers6/TXPD7, unchanged before/after each IOB run.
+Low-level diagnostic sync/status errors1–3 still occur; no zero-radio-error claim.
+T tracking stayed locked; reported final drift estimates -7/+9ppm, no induced
+loss/recovery. r40-derived500us tracking is still a diagnostic adapter.
+
+Timing observation uses ONLY each G receiver's local timestamp minus its own
+zero-fine scheduling anchor, modulo80 ticks. The same physical G receiver is
+required for the corresponding r44 baseline. NO remote-clock subtraction.
+Both G receivers: r44 phase2494–2495us(median2495); r45 phase2869–2870us(median2870).
+Median difference375us =3*125us, matching the requested offset change.
+The timestamp is about5us before the nominal2875us offset; its radio reference
+bias is not calibrated. The2us differential check and20us absolute bias guard
+are diagnostic tolerances, not an end-to-end clock-error bound or100ms result.
+
+Payload rate is still the old16B diagnostic schedule, not100SDU/s or PCM:
+forward301 TX seq2..240 spans14.280625s/16.665937Hz;
+forward305 spans14.676500s/16.216400Hz;
+reverse301 spans14.676375s/16.216538Hz;
+reverse305 spans14.280500s/16.666083Hz.
+Each run contains240 frames/direction and around20s of exchange/stop observation.
+The reverse setup includes ordinary SLE discovery and ACB connect/disconnect
+following the first IOB teardown. It is not full SLE service/security regression.
+Both boards remain r45timing, no active IOB/ACB; announcement state may remain
+allocated as in prior campaigns. No campaign/flasher is left running.
+
+Tool verification and outstanding work
+--------------------------------------
+  python3 tools/ws63_audio/test_native_config_analyzer.py
+Three unittest groups cover constructor failures, timestamp/generation/IRQ checks,
+30bit wrap, wrong profile, missing baseline, duplicate timing record, nonzero fine
+anchor and a wrong phase difference. Raw frame/CRC/queue validation reuses the
+existing independent native/application analyzers. Native framing is not inferred
+from a timing pass. A new timing pass does NOT clear r44 missing seq24, the +60B
+heap attribution failure, historical scheduler stalls or occasional ACB failures.
+
+Next: complete the standard-to-native adapter against a live, version-checked
+parent ACB (peer/address/channel map/time reference and parent lifetime). Recheck
+future dispatch deadline and shared scheduling capacity. Then normal establish/
+reject/terminate with actual native completion and real peer ACK/cleanup, followed
+by formal PCM headers/lengths/TX credits. Full native PHY/MAC mapping,327/647B
+on-air proof, encrypted capacity,20ms,100SDU/s,latency,stress and GT-TE remain open.

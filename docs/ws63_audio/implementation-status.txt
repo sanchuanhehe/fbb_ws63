@@ -29,6 +29,13 @@ ordinary SLE discovery/connect/disconnect runs, but heap stability FAILS on301
 (+60B/one node). Announcement deletion reclaims3TXPD and all SED/event objects;
 exact heap attribution/cold baseline remains open. These are scoped diagnostics,
 not PCM, normal ISO or full SLE acceptance.
+iob-timing-budget.txt corrects encoded maximum-offset semantics (gap/slot alignment
+already included) and adds standard GFSK/A3 airtime accounting;12 host groups pass.
+native-timing-milestone.txt records the opt-in r45 joint timing-profile change:
+first20->23,event40->46,reservation75->46 ticks. Both radio mappings deliver240/240
+16B task callbacks in each direction and restore their per-run pools; local G RX
+phase shifts375us against the same receiver's r44 baseline. This is no native
+full-PCM airtime/admission proof and does not clear prior loss/heap failures.
 Later sections retain earlier milestone
 history; they must not override these current scoped results.
 

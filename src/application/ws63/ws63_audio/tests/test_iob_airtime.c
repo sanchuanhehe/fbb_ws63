@@ -21,8 +21,11 @@ int main(void)
     d.bandwidth=2;assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==698);
     for(unsigned field=0;field<5;field++) {
         audio_iob_direction bad=d;
-        if(field==0) bad.frame=1;if(field==1) bad.bandwidth=3;
-        if(field==2) bad.pilot=0;if(field==3) bad.crc_type=2;if(field==4) bad.feedback=1;
+        if(field==0) bad.frame=1;
+        if(field==1) bad.bandwidth=3;
+        if(field==2) bad.pilot=0;
+        if(field==3) bad.crc_type=2;
+        if(field==4) bad.feedback=1;
         us=0xdeadbeef;assert(audio_iob_gfsk_airtime(NULL,&bad,&us)==AUDIO_E_UNSUPPORTED && us==0xdeadbeef);
     }
     d.storage_bytes=330;assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_E_DATA);

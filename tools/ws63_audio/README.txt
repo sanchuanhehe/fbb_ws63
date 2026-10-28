@@ -292,3 +292,17 @@ Included in test_host.py (12 groups) and formal SDK component. No hardware acces
 from tests/build. See docs/ws63_audio/iob-timing-budget.txt for primary clauses,
 offset-versus-frame correction, complete PHY byte contract, vectors and limits.
 The standard calculator does not claim the native PHY/header mapping is verified.
+
+Opt-in native timing profile (r45timing)
+  python3 tools/ws63_audio/build_audio.py NEW --repair-probe --resource-audit --native-config-audit --native-timing-profile offset23
+Uses native group80/event46/first23/reservation46/count1; payload remains16B
+and anchors remain diagnostic. Build does not flash/reset. Requires the native
+config audit flag. Default baseline still generates unchanged r41/r43/r44 source.
+Input/dependencies/output/firmware side effects are the same as above; manifests
+record native_timing_profile and generated C prints explicit TIMING parameters.
+  python3 tools/ws63_audio/analyze_native_config.py RUN --baseline R44_RUN
+For r45, requires an r44 baseline with the same G receiver and zero-fine anchor.
+Computes local RX phase and differential shift; never subtracts remote clocks or
+reports calibrated one-way latency. Writes timing checks into the existing JSON;
+no baseline or wrong profile/phase prevents overall pass. Three analyzer unittest
+groups cover timing counterexamples. See docs/ws63_audio/native-timing-milestone.txt.
