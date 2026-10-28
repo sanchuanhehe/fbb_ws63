@@ -1,0 +1,99 @@
+父异步链路断开后的 IOB 级联清理
+================================
+2026-10-29，Goal active。前置提交c03cff9c47dbe53d42939ddfdbda0323d4ede1ba。
+本文件提交号：git log -1 -- docs/ws63_audio/parent-loss-milestone.txt。
+artifacts/ws63-audio/parent-loss-milestone/release.json保存精确提交、原始输入哈希、
+固件哈希和独立结果。本轮没有完成PCM数据面或M0～M5。
+
+问题与实现
+----------
+T/XS10002-2025 V2.2.0 §6.5.2.1要求绑定的异步链路断开时同步链路也断开。
+原有适配在父事件环境销毁时只标记parent_dead、阻断RX并在实际父销毁后解除
+terminate TX所有权，没有主动停止仍在调度的子IOB，可能留下事件/LM/SED。
+现在由Host工作任务在poll中发起本地停止，禁止在父销毁/ISR中分配或调用应用。
+每次poll最多处理两个绑定；分配失败记录并在下一次poll重试。分配后重查私有
+cookie、子生命周期和父失效状态，防止退休/复用期间向错误对象发消息。
+同一绑定只入队一次cascade；已发起对端停止也不能阻止必要的父断链清理。
+unbind仍等待实际原生环境销毁、TX所有权释放及工作回调/队列静止。
+
+原生FSM状态74允许0xb004a本地停止，但77等待终止ACK状态只有超时、ACK、
+对端终止三个事件。因此仅从任务再发0xb004a不能处理等待ACK期间父断链。
+正式构建增加版本受控状态表：
+  74保持原生三项；
+  77增加本地停止：取消0xb0044定时器，再调用原生disc_without_terminate_act；
+  78等待调度结束增加重复本地停止的无操作处理，避免重复结束调度。
+其余原生ACK、超时、对端终止、调度结束及销毁路径保留。没有合成对端ACK，
+没有把父断链伪装为接收到对端IOB终止，也没有直接释放仍被调度引用的对象。
+表项RV32布局/偏移有静态断言，最终ELF核查FSM构造引用新表、停止处理取消
+定时器且调用原生停止。原厂archive不修改；repair/iso_probe仍用原表。
+
+ABI证据
+-------
+Controller SHA256 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
+abi-parent-loss-r2保留lm_gle_iob_disc.c.obj、lm_gle_iob_fsm_tbl.c.obj的反汇编、
+重定位和原始表：state/count=(74,3),(77,3),(78,1)。
+audit_iob_abi.py独立解包并断言各原生事件列表，保存停止/ACK/超时处理消费者。
+新状态表只解决本地停止入口缺失；原生end_evt_task内部申请消息失败仍可能
+导致等待完成，此时2秒保护应报告失败并保留资源，未把该情况计为成功。
+该分配失败与硬件故障组合仍待后续专门注入，当前没有证明全部停止边界。
+
+验证结果
+--------
+host-parent-loss-r1：14/14 ASan+UBSan主机组PASS，LSan按既有环境限制关闭。
+新增覆盖：ISR不分配、closing不能当销毁、分配失败重试、重复poll不重复停止、
+原先stop_requested不能阻止cascade、分配时退休、WAIT_ACK本地停止先取消
+定时器且无ACK/对端终止调用、WAIT_STOP重复请求不再次结束调度。
+测试的原生实现/头文件/测试快照与本次提交一致；随后加入的app实验模式不属于
+主机模型覆盖。4组Python证据反例测试PASS，缺cascade、错误计数、伪ACK、
+父仍存活、错误断开返回值以及错误scope均不能作为成功。
+
+两份正式固件SDK构建/签名/打包及12 Host、32 LLCP、24配置调用点检查PASS：
+build-parent-loss-node1-r1
+ signed a4e5026f7320d286850d1b9a6c79e7620e29a638e7d8ccd92822a1fcf149181f
+ ELF    5b8614081b95c99c453842e98c9fb2a9b0a9fd031059ba262edb3ba3b0a402bc
+build-parent-loss-node2-r1
+ signed 2ef80f4d44aba305cbe8a2d0c501423326c5a0185c6004d07ca918fe84c9bcca
+ ELF    2fdbe7bbb9e849409e41d267c7ab8d5b4342c5044fb5297d22208c3ce2bdf31c
+构建基于c03cff9c的工作区；提交前仅补了一条poll返回2含义的头文件注释。
+实际C实现与保存的两份固件源码一致，release.json记录该差异，不冒称干净构建。
+
+control-parent-loss-forward-r1：23121301=G、23121305=T，PASS。
+control-parent-loss-reverse-r1：23121305=G、23121301=T，PASS。
+每种映射一次：正常IND/实际ACK建立，两端有效空帧status0x8080后，
+G在约100ms处通过普通SLE断开父链路；两端先收到真实父失效事件，
+各入队一次cascade，alloc_failed=0；随后子unbind=1、parent_alive=0、
+SED type=0、RX used/queued/delivered=0，IOB term_tx/ack/rx均为0。
+父SSAP/LLCP清理完成。两个原始UART及campaign工具/命令快照保留。
+这是受控正常父断开，不是远端硬复位或自然失联；等待ACK断链竞争分支本轮
+仅主机模型验证，不能把该模型写成硬件通过。
+捕获上限60秒，测试是单次短时空帧生命周期，没有PCM载荷或连续60秒流测试。
+最终设备23121305=node1/G、23121301=node2/T，实验已正常结束，未留运行构建。
+
+复现命令（所有输出在artifacts/ws63-audio）
+------------------------------------------
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish --iob-parent-loss
+python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2 --iob-establish --iob-parent-loss
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/NODE1_OR_2 artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 921600
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NODE1 --node2-build artifacts/ws63-audio/NODE2 --client-serial 23121301 --seconds 60
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN
+互换需交换两板固件并用--client-serial 23121305。SDK变体串行构建。
+依赖/输入输出/设备副作用见tools/ws63_audio/README.txt。
+四份烧录记录：flash-parent-loss-301-r1、flash-parent-loss-305-r1、
+flash-parent-loss-305-swap-r1、flash-parent-loss-301-swap-r1。
+只烧录已授权两板应用0x230000，原ROM/Flash及r40/16B/宽窗口对照不动。
+本机/tmp配额问题时设置TMPDIR为已有的artifacts/ws63-audio/native-start-milestone/tmp，
+不清理其他任务目录；本轮没有改动他人的实验或Git文件。
+
+下一步与开放边界
+----------------
+运行中的父信道图应用仍未实现。此次保存了evt_task_gle_acb_refresh_map_instant、
+lm_gle_acb_map_instant_prog_cbk和set_map消费者：set_map存在旧/新并集路径，
+instant callback还区分调用阶段，不能从任意SED快照推断最终生效图。
+标准§7.2.9要求生效时刻前旧图、从生效时刻起新图；下一步结合原生时刻
+调度/生效回调把更新应用到绑定IOB，并验证不中断父链路与空口同步。
+其后补生产会话的请求/拒绝/取消/超时、远端复位及恢复、实际TX完成/credit、
+SSAP音频服务和PCM载荷、加密控制、长测与普通SLE全回归。r44丢帧和堆+60B
+仍开放。本轮正常SLE控制交互不是完整SLE回归；PCM和M0～M5均未验收。

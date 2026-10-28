@@ -18,6 +18,7 @@ typedef struct {
     uint32_t queued, delivered, overflow, invalid, released, quarantined;
     uint32_t terminate_queued, terminate_failed, terminate_acked, terminate_received, callback_in_irq;
     uint32_t stale_rx, retired, valid_observation, invalid_observation, late_terminate_ack;
+    uint32_t cascade_queued, cascade_alloc_failed;
     uint16_t used, high_water;
 } ws63_native_stats;
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
@@ -30,6 +31,7 @@ audio_result ws63_native_iob_unbind(uint16_t iob);
  * requests return BUSY. signal_peer=0 is local cascade/cancel after parent loss.
  * Caller must await native destruction + drained RX/TX before unbind succeeds. */
 audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer);
+/* Also queues bounded, retryable local child stops after native parent loss. */
 audio_result ws63_native_iob_poll(void);
 void ws63_native_iob_stats(ws63_native_stats *out);
 typedef struct {

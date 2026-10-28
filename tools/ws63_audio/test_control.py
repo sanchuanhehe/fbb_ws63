@@ -234,6 +234,26 @@ class ControlEvidence(unittest.TestCase):
                 (out/f'{sn}.uart.bin').write_bytes(logs[sn].replace(line,b'')+line)
                 self.assertFalse(analyze(out)['pass'])
                 (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            # Parent loss is separate evidence: zero peer-termination counts,
+            # one native local cascade per board, fault before child cleanup.
+            for sn,board in boards.items():
+                board['iob_parent_loss_audit']=True
+                d=logs[sn].replace(b'normal-lifecycle-empty-frames',b'normal-lifecycle-parent-loss')
+                d=d.replace(b'IOB_STOP_SUBMIT role=0 handle=3 result=0 irq=0',b'IOB_PARENT_DROP result=0 irq=0')
+                d=d.replace(b'parent_alive=1',b'parent_alive=0').replace(b'term_tx=1',b'term_tx=0').replace(b'term_ack=1',b'term_ack=0').replace(b'term_rx=1',b'term_rx=0')
+                fault=b'[AUDIOCTRL] LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0\n'
+                d=d.replace(fault,b'').replace(b'[AUDIOCTRL] IOB_END ',fault+b'[AUDIOCTRL] IOB_END ')
+                d+=b'[AUDIOCTRL] IOB_CASCADE queued=1 alloc_failed=0 irq=0\n'
+                logs[sn]=d
+                (out/f'{sn}.uart.bin').write_bytes(d)
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertTrue(analyze(out)['pass'])
+            for old,new in ((b'IOB_CASCADE ',b'MISSING '),(b'IOB_CASCADE queued=1',b'IOB_CASCADE queued=0'),
+                (b'parent_alive=0',b'parent_alive=1'),(b'term_ack=0',b'term_ack=1'),
+                (b'IOB_PARENT_DROP result=0',b'IOB_PARENT_DROP result=1')):
+                (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
+                self.assertFalse(analyze(out)['pass'],(old,new))
+            (out/'23121301.uart.bin').write_bytes(logs['23121301'])
             # Deleting the audit flag must not downgrade a lifecycle log to control-only.
             boards['23121301']['iob_establish_audit']=False
             (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))

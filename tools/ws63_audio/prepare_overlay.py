@@ -96,6 +96,7 @@ def prepare(out, standard_llcp=False, native_config=False):
         'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
         'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established'],
+        'lm_gle_iob_fsm_tbl.c.obj': ['lm_gle_iob_get_sta_tbl'],
     } if standard_llcp else {}
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
     if native_config:

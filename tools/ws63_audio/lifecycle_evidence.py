@@ -2,7 +2,7 @@
 import re
 
 
-def lifecycle_checks(data, role):
+def lifecycle_checks(data, role, parent_loss=False):
     checks = {}
     rows = {}
     positions = {}
@@ -16,13 +16,14 @@ def lifecycle_checks(data, role):
         suffix = ' scope=raw-valid-frame-not-PCM' if name == 'observed' else ''
         pattern = tag + ' '.join(field + r'=(-?\d+)' for field in fields.split()) + suffix + r'\r?\n'
         matches = list(re.finditer(pattern.encode(), data))
-        wanted = 0 if name == 'stop' and role == 1 else 1
+        wanted = 0 if name == 'stop' and (role == 1 or parent_loss) else 1
         checks['iob_' + name + '_count'] = len(matches) == wanted and data.count(tag.encode()) == wanted
         if len(matches) == 1:
             rows[name] = dict(zip(fields.split(), map(int, matches[0].groups())))
             positions[name] = matches[0].start()
+    scope=b'normal-lifecycle-parent-loss' if parent_loss else b'normal-lifecycle-empty-frames'
     checks['iob_profile'] = data.count(b'IOB_PROFILE ') == 1 and len(re.findall(
-        rb'IOB_PROFILE ws63-audio-iob-lifecycle-1 scope=normal-lifecycle-empty-frames\r?\n', data)) == 1
+        rb'IOB_PROFILE ws63-audio-iob-lifecycle-1 scope='+scope+rb'\r?\n', data)) == 1
     maps = re.findall(rb'IOB_START_MAP ([0-9a-f]{20})\r?\n', data)
     checks['iob_start_map'] = len(maps) == 1 and data.count(b'IOB_START_MAP ') == 1 and int(maps[0], 16) != 0 and int.from_bytes(bytes.fromhex(maps[0].decode()), 'little') < 2**76
     if len(maps) == 1: rows['map'] = maps[0].decode()
@@ -36,19 +37,31 @@ def lifecycle_checks(data, role):
         o['generation'] == 1 and o['irq'] == 0 and 0 <= o['coarse'] < 2**30 and 0 <= o['fine'] <= 125 and
         0 <= o['status'] < 65536 and bool(o['status'] & 0x8000) and not (o['status'] & 0x3b3f))
     checks['iob_native_cleanup'] = bool(e) and all(e[k] == v for k, v in {
-        'role': role, 'handle': s.get('handle'), 'unbound': 1, 'parent_alive': 1, 'sed_type': 0, 'queued': 0,
-        'delivered': 0, 'used': 0, 'term_tx': int(role == 0), 'term_ack': int(role == 0),
-        'term_rx': int(role == 1), 'term_failed': 0, 'unexpected_payloads': 0, 'irq': 0}.items()) and e['valid'] >= 1
+        'role': role, 'handle': s.get('handle'), 'unbound': 1, 'parent_alive': int(not parent_loss), 'sed_type': 0, 'queued': 0,
+        'delivered': 0, 'used': 0, 'term_tx': int(role == 0 and not parent_loss), 'term_ack': int(role == 0 and not parent_loss),
+        'term_rx': int(role == 1 and not parent_loss), 'term_failed': 0, 'unexpected_payloads': 0, 'irq': 0}.items()) and e['valid'] >= 1
     stop = rows.get('stop', {})
-    checks['iob_stop_fields'] = role == 1 or bool(stop) and all(stop[k] == v for k, v in {
+    checks['iob_stop_fields'] = parent_loss or role == 1 or bool(stop) and all(stop[k] == v for k, v in {
         'role': role, 'handle': s.get('handle'), 'result': 0, 'irq': 0}.items())
     event = b'LLCP_EVENT generation=1 event=' + (b'1' if role == 0 else b'0') + b' opcode=34 result=0 irq=0'
-    checks['iob_actual_control_event'] = data.count(event) == 1
-    required = ('start', 'observed', 'stop', 'end') if role == 0 else ('start', 'observed', 'end')
+    checks['iob_actual_control_event'] = data.count(event) == 1 and len(re.findall(event+rb'\r?\n',data)) == 1
+    required = ('start', 'observed', 'stop', 'end') if role == 0 and not parent_loss else ('start', 'observed', 'end')
     ordered = [positions.get(k, -1) for k in required]
     checks['iob_lifecycle_order'] = all(n >= 0 for n in ordered) and all(a < b for a, b in zip(ordered, ordered[1:]))
     checks['iob_event_before_start'] = event in data and positions.get('start', -1) > data.find(event)
     disconnected = list(re.finditer(rb'CONNECTION id=\d+ state=2 reason=\d+ irq=0', data))
-    checks['iob_cleanup_before_parent_disconnect'] = len(disconnected) == 1 and 0 <= positions.get('end', -1) < disconnected[0].start()
+    if parent_loss:
+        fault=b'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0'
+        checks['iob_parent_lost_before_cleanup']=len(disconnected)==1 and data.count(fault)==1 and 0<=data.find(fault)<positions.get('end',-1)
+        drop=list(re.finditer(rb'IOB_PARENT_DROP result=0 irq=0\r?\n',data))
+        wanted=int(role==0)
+        checks['iob_parent_drop_count']=len(drop)==wanted and data.count(b'IOB_PARENT_DROP ')==wanted
+        checks['iob_parent_drop_order']=role==1 or len(drop)==1 and positions.get('observed',-1)<drop[0].start()<positions.get('end',-1)
+        cascade=re.findall(rb'IOB_CASCADE queued=1 alloc_failed=(\d+) irq=0\r?\n',data)
+        checks['iob_cascade']=len(cascade)==1 and data.count(b'IOB_CASCADE ')==1
+        if len(cascade)==1: rows['cascade_alloc_failed']=int(cascade[0])
+    else:
+        checks['iob_cleanup_before_parent_disconnect'] = len(disconnected) == 1 and 0 <= positions.get('end', -1) < disconnected[0].start()
+        checks['iob_no_cascade']=b'IOB_CASCADE ' not in data and b'IOB_PARENT_DROP ' not in data
     checks['iob_no_abort'] = b'IOB_ABORT ' not in data
     return checks, rows

@@ -116,11 +116,12 @@ def analyze(out):
                        b'IOB_REJECT_SUBMIT request=34 reason=14 native_start=0')
             checks['iob_explicit_rejection']=data.count(rejection)==1
             checks['iob_no_start_result']=data.count(f'IOB_REJECT_END role={role} tx_acked=1 peer_rejected={1 if role==0 else 0} native_start=0 irq=0'.encode())==1
+        checks['parent_loss_manifest_consistent']=not expected.get('iob_parent_loss_audit') or bool(expected.get('iob_establish_audit'))
         lifecycle={}
         checks['lifecycle_manifest_consistent']=(bool(expected.get('iob_establish_audit'))==(b'IOB_PROFILE ' in data))
         if expected.get('iob_establish_audit'):
             checks['lifecycle_audit_flags']=bool(expected.get('llcp_binding_audit')) and not expected.get('iob_reject_audit')
-            extra,lifecycle=lifecycle_checks(data,native_role)
+            extra,lifecycle=lifecycle_checks(data,native_role,bool(expected.get('iob_parent_loss_audit')))
             checks.update(extra)
             wire=re.findall(rb'IOB_WIRE direction=(tx|rx) opcode=34 payload=([0-9a-f]{112})\r?\n',data)
             checks['iob_wire_profile']=False

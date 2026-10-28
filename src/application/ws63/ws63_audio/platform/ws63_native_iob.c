@@ -44,7 +44,7 @@ typedef struct {
     void *env,*lm,*parent_env;
     uint32_t generation, logical_id,cookie;
     uint16_t iob, acb;
-    uint8_t active, terminating,dead,parent_dead,observed,stop_requested;
+    uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued;
     ws63_native_iob_observation observation;
 } binding;
 static binding links[2];
@@ -297,12 +297,42 @@ int __wrap_hci_gle_rx_icb_data(void *message,uint16_t transport_length)
     osal_irq_restore(k); fsm_msg_buf_free((uint8_t *)message+20); return 0;
 }
 
+#ifdef WS63_AUDIO_LLCP
+/* Parent destruction is observed in native context. Enqueue local cleanup
+ * only from this task worker, with an allocation-time identity recheck.
+ * A prior peer-stop request may be in WAIT_ACK: the formal FSM extension
+ * accepts local stop there, cancels its timer and never fabricates an ACK. */
+static void cascade_parent_loss(void)
+{
+    for(unsigned n=0;n<2;n++) {
+        unsigned k=osal_irq_lock();binding *b=&links[n];
+        if(!b->active || !b->parent_dead || b->cascade_queued || !child_live(b)) {
+            osal_irq_restore(k);continue;
+        }
+        uint32_t cookie=b->cookie;uint16_t handle=b->iob;osal_irq_restore(k);
+        uint8_t *p=fsm_msg_alloc(1);
+        if(!p) { k=osal_irq_lock();++stats.cascade_alloc_failed;osal_irq_restore(k);continue; }
+        *p=0x16;
+        k=osal_irq_lock();b=find(handle);
+        if(!b || b->cookie!=cookie || !b->parent_dead || b->cascade_queued || !child_live(b)) {
+            osal_irq_restore(k);fsm_msg_buf_free(p);continue;
+        }
+        b->stop_requested=1;b->cascade_queued=1;
+        fsm_send_msg(0x200000u|handle,0x200000u|handle,0xb004a,p);
+        ++stats.cascade_queued;osal_irq_restore(k);
+    }
+}
+#endif
+
 audio_result ws63_native_iob_poll(void)
 {
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
     unsigned int k=osal_irq_lock();
     if (!initialized || polling) { osal_irq_restore(k); return AUDIO_E_STATE; }
     polling=1; osal_irq_restore(k);
+#ifdef WS63_AUDIO_LLCP
+    cascade_parent_loss();
+#endif
     for (unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
         k=osal_irq_lock();
         if (!stats.used) { osal_irq_restore(k); break; }

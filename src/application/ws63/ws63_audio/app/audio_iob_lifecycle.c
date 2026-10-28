@@ -9,15 +9,17 @@ const char ws63_iob_lifecycle_id[]="ws63-audio-iob-lifecycle-1";
 static uint16_t acb,iob=UINT16_MAX;
 static uint8_t role,sent,received,acked,created,observed,stopping,done;
 static uint32_t generation,unexpected_payloads;
+static int loss_mode;
 static uint64_t limit,stop_at;
 static audio_iob_wire indication;
 extern uint8_t em_get_sed_type(uint16_t);
 static uint64_t now_ms(void) { return uapi_tcxo_get_us()/1000u; }
 static void raw_rx(const ws63_native_rx *rx,void *user)
 { (void)rx;(void)user;++unexpected_payloads; /* no SDUs submitted in this campaign */ }
-audio_result audio_iob_lifecycle_init(void)
+audio_result audio_iob_lifecycle_init(int parent_loss)
 {
-    osal_printk("[AUDIOCTRL] IOB_PROFILE %s scope=normal-lifecycle-empty-frames\r\n",ws63_iob_lifecycle_id);
+    loss_mode=parent_loss;
+    osal_printk("[AUDIOCTRL] IOB_PROFILE %s scope=%s\r\n",ws63_iob_lifecycle_id,loss_mode?"normal-lifecycle-parent-loss":"normal-lifecycle-empty-frames");
     return ws63_native_iob_init(raw_rx,NULL);
 }
 void audio_iob_lifecycle_bind(uint16_t parent,uint8_t radio_role,uint32_t gen)
@@ -102,6 +104,7 @@ int audio_iob_lifecycle_poll(void)
             role,iob,observation.generation,observation.coarse,observation.fine,observation.status,osal_in_interrupt());
     }
     if(!role && !stopping && t>=stop_at) {
+        if(loss_mode) { stopping=1;limit=t+2000;return 2; }
         audio_result r=ws63_native_iob_stop(iob,generation,0x16,1);
         osal_printk("[AUDIOCTRL] IOB_STOP_SUBMIT role=%u handle=%u result=%d irq=%d\r\n",role,iob,r,osal_in_interrupt());
         if(r!=AUDIO_OK) return r;
@@ -116,11 +119,19 @@ int audio_iob_lifecycle_poll(void)
     osal_printk("[AUDIOCTRL] IOB_END role=%u handle=%u unbound=1 parent_alive=%d sed_type=%u queued=%u delivered=%u used=%u term_tx=%u term_ack=%u term_rx=%u term_failed=%u valid=%u invalid=%u unexpected_payloads=%u irq=%d\r\n",
         role,iob,parent_alive,sed_type,s.queued,s.delivered,s.used,s.terminate_queued,s.terminate_acked,s.terminate_received,
         s.terminate_failed,s.valid_observation,s.invalid_observation,unexpected_payloads,osal_in_interrupt());
+    if(loss_mode) osal_printk("[AUDIOCTRL] IOB_CASCADE queued=%u alloc_failed=%u irq=%d\r\n",s.cascade_queued,s.cascade_alloc_failed,osal_in_interrupt());
     created=0;iob=UINT16_MAX;
+    if(loss_mode) {
+        if(parent_alive || s.used || unexpected_payloads || s.terminate_failed || s.terminate_queued ||
+            s.terminate_acked || s.terminate_received || s.cascade_queued!=1 || sed_type) return AUDIO_E_DATA;
+        done=1;return 1;
+    }
     if(!parent_alive || s.used || unexpected_payloads || s.terminate_failed ||
        (role?s.terminate_received!=1:(s.terminate_queued!=1 || s.terminate_acked!=1))) return AUDIO_E_DATA;
     done=1;return 1;
 }
+int audio_iob_lifecycle_expects_parent_loss(void)
+{ return loss_mode && created && observed; }
 void audio_iob_lifecycle_abort(void)
 {
     if(created) {

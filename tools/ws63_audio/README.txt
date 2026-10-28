@@ -385,3 +385,24 @@ repeated-start state machine, dynamic parent-map application while running,
 parent-disconnect cascade, stop-loss/timeout hardware cases, encryption, long
 resource trends or full SLE regression are established by this campaign.
 See docs/ws63_audio/normal-lifecycle-milestone.txt for actual measured scope.
+
+Parent-disconnect cascade campaign
+----------------------------------
+Add --iob-parent-loss to BOTH --control-node N --iob-establish builds.
+Flash the matching images and use the same control_campaign.py command.
+The command resets/captures the authorized pair; the opt-in firmware then
+disconnects the parent via the normal SLE API after valid IOB empty frames.
+Native parent retirement queues a task-context local child stop. The formal
+FSM accepts local stop in WAIT_ACK, cancels its timer, and leaves destruction
+to native scheduler completion; repeated local stop in WAIT_STOP is a no-op.
+The repair/iso_probe table remains original.
+
+Independent checks require parent fault before child cleanup, SED0/unbind,
+zero IOB peer-terminate/ACK counts and exactly one local cascade per board.
+This is a controlled parent disconnect, not a remote hard-reset, dropped-ACK
+or encrypted PCM test. Counterexamples are in test_control.py; native task
+ownership/allocation/retry tests and the FSM model run through test_host.py.
+audit_iob_abi.py retains and verifies the original state/event tables and
+native stop actions, alongside the map-instant consumers still under study.
+Inputs/outputs/dependencies and flashing/reset effects otherwise match the
+normal IOB campaign above. See parent-loss-milestone.txt for measured results.

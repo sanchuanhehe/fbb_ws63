@@ -77,6 +77,9 @@ def audit_llcp_link(disassembly):
         'negotiated_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_negotiated'),
         'publication_guard_revalidates_parent':'<ws63_native_llcp_parent_validate>' in body('native_start_admit'),
         'publication_guard_binds_rx':'<ws63_native_iob_bind>' in body('native_start_admit'),
+        'iob_fsm_uses_extended_state_table':'<lm_gle_iob_get_sta_tbl>' in body('lm_gle_iob_fsm_create'),
+        'local_stop_wait_ack_cancels_timer':'<btc_timer_cancel>' in body('ws63_iob_local_stop_wait_ack'),
+        'local_stop_wait_ack_uses_native_stop':'<lm_gle_iob_disc_without_terminate_act>' in body('ws63_iob_local_stop_wait_ack'),
         'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
     }
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
@@ -119,7 +122,9 @@ def main():
     p.add_argument('--native-timing-profile',choices=('baseline','offset23'),default='baseline',help='native diagnostic timing only, no PCM payload claim')
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
     p.add_argument('--iob-establish',action='store_true',help='with --control-node: normal IOB lifecycle, empty frames, no PCM claim')
+    p.add_argument('--iob-parent-loss',action='store_true',help='with --iob-establish: drop the parent while IOB is active')
     a=p.parse_args()
+    if a.iob_parent_loss and not a.iob_establish: p.error('--iob-parent-loss requires --iob-establish')
     if a.iob_establish and not a.control_node: p.error('--iob-establish requires --control-node')
     if a.native_timing_profile!='baseline' and not a.native_config_audit: p.error('--native-timing-profile requires --native-config-audit')
     if a.native_config_audit and not a.repair_probe: p.error('--native-config-audit requires --repair-probe')
@@ -139,6 +144,7 @@ def main():
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
+    env['WS63_AUDIO_IOB_PARENT_LOSS']=str(int(a.iob_parent_loss))
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
         from make_repair_probe import generate, RESOURCE_FIRMWARE, CONFIG_FIRMWARE, TIMING_FIRMWARE
@@ -224,7 +230,7 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
-        'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,
+        'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'parent_context_audit':bool(a.control_node),
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,

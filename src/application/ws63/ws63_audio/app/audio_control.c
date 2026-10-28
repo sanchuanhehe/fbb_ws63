@@ -201,6 +201,9 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
     osal_printk("[AUDIOCTRL] LLCP_EVENT generation=%u event=%u opcode=%u result=%d irq=%d\r\n",gen,event,opcode,result,osal_in_interrupt());
     if(gen!=generation || osal_in_interrupt()) { fail("llcp_context",event);return; }
     if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage>=9) return;
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+    if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage==8 && audio_iob_lifecycle_expects_parent_loss()) return;
+#endif
     if(result!=AUDIO_OK) { fail("llcp_result",(unsigned)result);return; }
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_result r=audio_iob_lifecycle_event(gen,event,opcode,value);
@@ -259,7 +262,7 @@ void ws63_audio_control_init(void)
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-only-no-PCM\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
-    audio_result iob_init=audio_iob_lifecycle_init();
+    audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS);
     if(iob_init!=AUDIO_OK) { fail("iob_init",(unsigned)iob_init);return; }
 #endif
     if(!check(sle_announce_seek_register_callbacks(&discovery_callbacks),"discovery_callbacks") ||
@@ -350,6 +353,12 @@ void ws63_audio_control_poll(void *unused)
         if(!method_ok) { fail("method_result",0); return; }
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         int iob_result=audio_iob_lifecycle_poll();
+        if(iob_result==2) {
+            errcode_t r=sle_disconnect_remote_device(&peer);
+            osal_printk("[AUDIOCTRL] IOB_PARENT_DROP result=%u irq=%d\r\n",r,osal_in_interrupt());
+            if(!check(r,"iob_parent_drop")) return;
+            return;
+        }
         if(iob_result<0) { fail("iob_lifecycle",(unsigned)iob_result);return; }
         if(!iob_result) return;
 #else

@@ -213,6 +213,33 @@ int main(void)
     present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);rebind_on_alloc=1;
     assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_STALE && stop_requests==2);
     rebind_on_alloc=0;ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    /* Parent destruction must schedule child cleanup even after a prior
+     * stop request. Closing alone is not destruction; no ISR allocation. */
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    parent_closing=1;unsigned old_stops=stop_requests;
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops);
+    in_irq=1;ws63_native_iob_parent_retire(1,0);
+    assert(ws63_native_iob_poll()==AUDIO_E_CONTEXT && stop_requests==old_stops);in_irq=0;
+    allocation_failure=1;
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops);
+    ws63_native_iob_stats(&s);assert(s.cascade_alloc_failed==1 && !s.cascade_queued);
+    allocation_failure=0;
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops+1 && stop_event==0xb004a);
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops+1);
+    ws63_native_iob_stats(&s);assert(s.cascade_queued==1);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    parent_closing=0;present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_OK);
+    old_stops=stop_requests;ws63_native_iob_parent_retire(1,0);
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops+1 && stop_event==0xb004a);
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops+1);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    /* Retirement during allocation invalidates the pending cascade. Worker
+     * pins unbind, so actual replacement cannot occur until poll returns. */
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    ws63_native_iob_parent_retire(1,0);old_stops=stop_requests;old_freed=msg_freed;retire_on_alloc=1;
+    assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops && msg_freed==old_freed+1);
+    retire_on_alloc=0;present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
     puts("PASS host native-ABI model: RX copy/release/task delivery; 320/640 boundaries; bounded queue; quarantine; FSM transfer; real terminate envelope + state/timer ordering");
     return 0;
 }

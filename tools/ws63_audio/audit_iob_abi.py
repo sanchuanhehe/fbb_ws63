@@ -59,8 +59,22 @@ def main():
     for name in ('lm_gle_iob.c.obj', 'lm_gle_iob_fsm.c.obj', 'evt_task_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
                  'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj',
                  'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj',
-                 'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj'):
+                 'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj',
+                 'lm_gle_iob_disc.c.obj','lm_gle_iob_fsm_tbl.c.obj','evt_task_gle_acb_instant.c.obj'):
         obj(name)
+    iob_fsm=out/'lm_gle_iob_fsm_tbl.c.obj'
+    state_bytes=section(iob_fsm,'.rodata.g_lm_gle_iob_sta_tbl')
+    original_states=[(state,count) for state,count,_ in struct.iter_unpack('<HHI',state_bytes)]
+    assert original_states==[(74,3),(77,3),(78,1)]
+    original_events={}
+    for label,expected in (
+        ('conn',[0x6004c,0xb0049,0xb004a]),
+        ('wait_disc_tx_ack',[0xb0044,0xb0048,0x6004c]),
+        ('wait_sched_stop',[0xb004b])):
+        raw=section(iob_fsm,'.rodata.g_lm_gle_iob_'+label+'_tbl')
+        events=[event for event,_ in struct.iter_unpack('<II',raw)]
+        assert events==expected
+        original_events[label]=events
     setup = run('objdump', '-dr', '-j', '.text.lm_gle_img_tnode_setup_act',
                 out/'lm_gle_acb_srv_imb.c.obj').decode()
     setup_calls = sorted(set(re.findall(r'R_RISCV_CALL\s+(\S+)', setup)))
@@ -91,6 +105,10 @@ def main():
     # ABI. These are manually interpreted, hash-pinned offsets, not inferred
     # C structs or proof that a negotiated configuration can be installed.
     startup_functions={
+        'lm_gle_iob_disc.c.obj':('lm_gle_iob_disc_without_terminate_act','lm_gle_iob_terminate_to_act',
+            'lm_gle_iob_terminate_ack_act','lm_gle_iob_event_sched_stop_act'),
+        'lm_gle_iob_fsm_tbl.c.obj':('lm_gle_iob_get_sta_tbl',),
+        'evt_task_gle_acb_instant.c.obj':('evt_task_gle_acb_refresh_map_instant',),
         'lm_gle_iob.c.obj':('lm_gle_iob_create_desc','lm_gle_iob_init_desc','lm_gle_iob_start',
                            'lm_gle_iob_save_parameter','lm_gle_iob_sed_init'),
         'lm_gle_iob_fsm.c.obj':('lm_gle_iob_fsm_create','lm_gle_iob_fsm_delete'),
@@ -127,6 +145,7 @@ def main():
         'archive_external_start_callers': callers,
         'native_0x22_action_calls': setup_calls,
         'startup_consumers':startup_functions,
+        'native_iob_states':original_states,'native_iob_state_events':original_events,
         'startup_findings':{
             'interpretation':'manual disassembly interpretation; exact functions retained; not a compiler or RF proof',
             'lm_descriptor':'create_desc allocates128 and zeros it; init_desc is ret, not an uninitialized-heap claim',

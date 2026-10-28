@@ -215,3 +215,13 @@ builds pass; strict UART evidence and negative analyzer cases are retained.
 This closes the short successful lifecycle experiment only. Dynamic map
 application, parent-loss cascade, failure/timeouts, full session negotiation,
 PCM payload/credit/completions, security and M0-M5 acceptance remain active.
+
+Parent-disconnect cascade (2026-10-29)
+-------------------------------------
+See parent-loss-milestone.txt. Native parent retirement now causes bounded,
+retryable task-context local child stop. Formal FSM accepts local stop while
+waiting for peer ACK, cancels its timer, and retains native stop completion.
+14 host groups, both SDK builds and two physical role mappings pass. The
+hardware scope is controlled parent disconnect with active EMPTY-frame IOB;
+WAIT_ACK competition is host-model-only. Maps, PCM, security, full SLE and
+M0-M5 acceptance remain open. Goal active.
