@@ -97,6 +97,9 @@ def prepare(out, standard_llcp=False, native_config=False):
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
         'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established'],
         'lm_gle_iob_fsm_tbl.c.obj': ['lm_gle_iob_get_sta_tbl'],
+        'evt_task_gle_acb_instant.c.obj': ['evt_task_gle_acb_add_instant_prog', 'evt_task_gle_acb_refresh_map_instant'],
+        'lm_gle_acb_srv_map.c.obj': ['lm_gle_acb_map_instant_prog_cbk', 'lm_gle_map_ind_ack_act',
+            'lm_gle_llcp_chnl_map_ind_act', 'lm_gle_acb_set_map', 'lm_gle_map_ind_ack_instant_past_act'],
     } if standard_llcp else {}
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
     if native_config:

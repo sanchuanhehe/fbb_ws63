@@ -4,6 +4,7 @@
 #include "audio_control.h"
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
+#include "ws63_native_map.h"
 #include "audio_iob_syncword.h"
 #ifdef WS63_AUDIO_IOB_ESTABLISH
 #include "audio_iob_lifecycle.h"
@@ -147,6 +148,16 @@ static int clock_observation(unsigned sample)
     osal_printk(" sed_map=");
     for(unsigned i=0;i<10;i++) osal_printk("%02x",parent.sed_map[i]);
     osal_printk(" revalidated=1 prior_result=%d irq=%d\r\n",prior,osal_in_interrupt());
+    ws63_native_map_snapshot map={0};
+    audio_result mr=ws63_native_llcp_map_snapshot(native_acb,generation,&map);
+    osal_printk("[AUDIOCTRL] MAP sample=%u result=%d generation=%u revision=%u instant=%u queued=%u refreshed=%u pre=%u effective=%u acked=%u late=%u failed=%u approved=%u seen_pre=%u seen_effective=%u old=",
+        sample,mr,map.generation,map.revision,map.instant,map.queued,map.refreshed,map.pre,map.effective,
+        map.acked,map.late,map.failed,map.approved,map.seen_pre,map.seen_effective);
+    for(unsigned i=0;i<10;i++) osal_printk("%02x",map.old_map[i]);
+    osal_printk(" new=");
+    for(unsigned i=0;i<10;i++) osal_printk("%02x",map.new_map[i]);
+    osal_printk(" scope=native-transaction-not-child-map irq=%d\r\n",osal_in_interrupt());
+
     return 1;
 }
 /* Read-only native helper ABI cross-check before discovery/connect; no SED

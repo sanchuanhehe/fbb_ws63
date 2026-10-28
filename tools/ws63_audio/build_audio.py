@@ -80,8 +80,21 @@ def audit_llcp_link(disassembly):
         'iob_fsm_uses_extended_state_table':'<lm_gle_iob_get_sta_tbl>' in body('lm_gle_iob_fsm_create'),
         'local_stop_wait_ack_cancels_timer':'<btc_timer_cancel>' in body('ws63_iob_local_stop_wait_ack'),
         'local_stop_wait_ack_uses_native_stop':'<lm_gle_iob_disc_without_terminate_act>' in body('ws63_iob_local_stop_wait_ack'),
+        'map_program_creation_interposed':'<evt_task_gle_acb_add_instant_prog>' in body('lm_gle_acb_map_add_instant_prog'),
+        'map_program_keeps_native_allocation':'<native_evt_task_gle_acb_add_instant_prog>' in body('evt_task_gle_acb_add_instant_prog'),
+        'map_tx_refresh_interposed':'<evt_task_gle_acb_refresh_map_instant>' in body('evt_task_gle_acb_refresh_llcp_instant'),
+        'map_tx_refresh_keeps_native':'<native_evt_task_gle_acb_refresh_map_instant>' in body('evt_task_gle_acb_refresh_map_instant'),
+        'map_effective_keeps_native':'<native_lm_gle_acb_map_instant_prog_cbk>' in body('lm_gle_acb_map_instant_prog_cbk'),
+        'map_ack_keeps_native':'<native_lm_gle_map_ind_ack_act>' in body('lm_gle_map_ind_ack_act'),
+        'map_late_T_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_llcp_chnl_map_ind_act'),
+        'map_late_G_ack_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_map_ind_ack_instant_past_act'),
+        'map_set_keeps_native':'<native_lm_gle_acb_set_map>' in body('lm_gle_acb_set_map'),
         'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
     }
+    callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
+    checks['map_program_callback_is_observer']=bool(callback and re.search(
+        r'l\.li\s+\w+,0x'+format(int(callback.group(1),16),'x')+r'\b',
+        body('lm_gle_acb_map_add_instant_prog')))
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
 
@@ -123,7 +136,9 @@ def main():
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
     p.add_argument('--iob-establish',action='store_true',help='with --control-node: normal IOB lifecycle, empty frames, no PCM claim')
     p.add_argument('--iob-parent-loss',action='store_true',help='with --iob-establish: drop the parent while IOB is active')
+    p.add_argument('--require-map-transaction',action='store_true',help='with --control-node: require an observed completed native map transaction; does not trigger one')
     a=p.parse_args()
+    if a.require_map_transaction and not a.control_node: p.error('--require-map-transaction requires --control-node')
     if a.iob_parent_loss and not a.iob_establish: p.error('--iob-parent-loss requires --iob-establish')
     if a.iob_establish and not a.control_node: p.error('--iob-establish requires --control-node')
     if a.native_timing_profile!='baseline' and not a.native_config_audit: p.error('--native-timing-profile requires --native-config-audit')
@@ -232,7 +247,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

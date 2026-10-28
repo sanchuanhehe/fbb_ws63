@@ -18,6 +18,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_work.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+    ${WS63_AUDIO_DIR}/platform/ws63_native_map.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
 set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
     PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_LLCP=1)

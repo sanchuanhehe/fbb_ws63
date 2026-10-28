@@ -1,0 +1,109 @@
+原生信道图事务入口与未触发的两板验证
+=====================================
+2026-10-29。Goal active，M0～M5未完成。
+前置提交ecd1f3b198f3e22735425aba2373d80a03a3b0c3。
+本文件提交号可用git log -1 -- docs/ws63_audio/map-producer-milestone.txt查询；
+artifacts/ws63-audio/map-producer-milestone/release.json在提交后记录精确提交号、
+源码对应关系、固件和原始证据哈希。
+
+实现范围
+--------
+正式ws63_audio新增ws63_native_map.c，通过版本固定的原生符号别名接入：
+- evt_task_gle_acb_add_instant_prog：原生函数执行后检查真实链表节点，避免把
+  原生静默分配失败记为已排程。最多遍历16个节点，重复opcode/环/过长均失败。
+- evt_task_gle_acb_refresh_map_instant：保留原函数，核对实际发送的instant与
+  节点相同，记录刷新后的值；内部envelope byte2不是可假设的载荷长度。
+- lm_gle_acb_map_instant_prog_cbk：在原生phase0删除节点前捕获实际instant；
+  phase1预装、phase0生效通知分开记录，不把预装视作生效完成。
+- lm_gle_map_ind_ack_act：实际原生ACK动作后记录批准状态，不用service旧instant
+  覆盖发送重试后的值。
+- lm_gle_map_ind_ack_instant_past_act及lm_gle_acb_set_map：在迟到ACK动作的同步
+  set_map内部捕获批准状态，此后原生会删除service。
+- lm_gle_llcp_chnl_map_ind_act及set_map：仅当原生T动作实际执行即时set_map、
+  当前任务/父身份/LM图都匹配时捕获迟到更新。动作返回0也可能代表拒绝，不能
+  用返回0判定接受；保存/转发消息同样不冒充接受。
+
+原生操作仍各运行一次。新增观察逻辑不改线上报文、不写父/子地图、不发应用回调、
+不新增动态分配。指针仅作为当前事务身份比较，不暴露给应用，也不在回调后解引用。
+记录归属现有两个父LLCP绑定，按实际事件/LM身份和会话代次隔离；父断链/close
+后不可读取，新代次重新绑定不继承旧记录。保留累计失败计数，不用下一成功事务
+抹除曾失败的历史。
+
+这是事务生产端，不是完整IOB地图更新。当前只保留最近一个事务与计数，没有可供
+任意迟到子事件查询的完整时间线；IOB event_start尚未安装消费者，持久config及
+LM/SED还未随运行中的父更新改变。禁止据此延长PCM流或宣布地图切换通过。
+下一消费者须补明确的旧/新图生效选择、时间歧义故障、代次和持久副本一致性。
+
+验证
+----
+host-map-producer-r1：15/15 ASan+UBSan主机组通过，LSan仍按环境限制关闭。
+新增用例覆盖静默分配失败、原生回调先记录再删除、刷新instant与陈旧service值、
+ACK保留刷新结果、迟到ACK在free前记录、T拒绝/保存/实际接受区分、节点环、
+错误身份、ISR查询限制、借用输入复制、代次复用、错误事务token及输出不变。
+主机源码快照和两份固件component快照均与提交源码逐字节一致。
+test_control.py：5组Python证据反例测试通过；结果/代次/序号/地图/instant/IRQ/
+未生效/未ACK/重复记录均不能变成通过。map_pair_matches要求双方新旧图与实际
+instant一致；这些记录本身不是SDU或IOB SED交付证据。
+
+build-map-producer-node1-r2及node2-r1：SDK构建与12 Host/42 LLCP/24 config
+静态检查通过。新增10项检查覆盖真实调用点、原生回退和instant回调函数指针。
+node1-r1构建本身完成，但审计正则多转义导致callback检查失败；失败目录保留，
+修正正则后重新构建node1-r2，不把原失败改写成通过。
+
+node1 signed:
+fa7beb89119f3a86f363b0434078bf4bed4bb0c177bf3a9367da9e0ad181d1d2
+node1 ELF:
+b4ad7bc085e2f0edcff20d01d07aeb206cd2d96396117522e11620ab79b75fed
+node2 signed:
+82e3088dcdfd4a20c6665c96374a5da7f820ce86eebf8def3112845099c3dcea
+node2 ELF:
+c5658a76d6526c7f2a883e6c89dc9b749dc6d385420d70a0d748014f9611c82b
+
+两板实际结果：未通过地图事务验收
+------------------------------
+control-map-producer-reverse-r1：23121305=G/node1，23121301=T/node2。
+两板均正常连接、SSAP错误事务、0x22/真实ACK、有效空帧0x8080、0x1e真实终止
+及清理；这些原有控制/空帧生命周期检查全通过。
+但两次相隔约1秒的MAP读取都返回BUSY(-4)，父图始终为
+feffbfffffffffffff3f，SED为ffffffffffffffffff0f。本轮没有观测到任何地图事务。
+独立校验的map_native_completion、map_committed_matches及双方事务匹配失败，
+总结果pass=false。没有因普通控制路径通过而降低地图验收要求。
+原始UART、reset日志、失败结果和所用工具快照均保留；未重复等待自然干扰、
+未交换角色重复同一无触发实验、未把调试器写图当正常协议更新。
+当前两板安装上述固件，实验已结束；硬件对调尚未执行，无PCM载荷或长测。
+
+后续新增--require-map-transaction参数，明确这是验收要求，不是触发器。
+未使用此参数的普通控制回归不要求环境恰好产生地图更新；本次失败构建的原始
+manifest已经声明map_transaction_audit=true，原结果保持不变。新参数不会改变
+固件线上行为或使没有事件的地图实验通过。
+
+正常可控触发入口核查
+--------------------
+abi-map-producer-r1/r2保存新增dm_gle、Host HCI队列消费者及原始反汇编。
+Controller仍固定017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f；
+Host固定b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0。
+dm_gle_hci_set_chnl_cls_act处理本机HCI opcode0x0409：
+读取message+20的10B分类图、屏蔽保留位、限制连续请求、更新Host分类缓存，
+通过0xb0082通知ACB；G随后请求正常地图更新，而非直接覆盖SED。
+本机公开SLE头文件没有对应封装。Host gle_hci_command_send接收队列对象，
+gle_hci_cmd_send_proc复制载荷并把所有权转给内部队列；command_remove负责
+删除计时器、回调和释放。不能把栈对象或原生Controller注入当已验证Host接口。
+下一步继续核实命令对象创建、credit及完成回调，补版本受控测试入口，从Host
+发起分类变更并验证实际完成。该入口尚未实现，不伪造HCI/LLCP成功。
+
+复现命令
+--------
+在仓库根目录，输出名须新建：
+  export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/test_control.py
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish --require-map-transaction
+  python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2 --iob-establish --require-map-transaction
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/NODE artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 921600
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NODE1 --node2-build artifacts/ws63-audio/NODE2 --client-serial 23121305 --seconds 60
+
+test_host、test_control、audit及build不操作设备。serial_flash只按已有授权处理
+对应应用固件；control_campaign通过nRESET复位已安装固件并捕获UART。捕获上限
+60秒不代表连续60秒流验收。没有受控地图触发时上述地图验收可失败，结果必须保留。
+下一出口是可控真实事务+IOB事件按时切图，随后正式PCM、流控、安全与M0～M5。

@@ -1,0 +1,136 @@
+/* Pinned libbgtp017a773c...f6ddc7f, see event-time-map-abi.txt.
+ * Original native procedures run exactly once. No new application callback,
+ * wire packet, allocation or map write. Records accepted native transactions
+ * for the child event consumer; this module does not claim child installation. */
+#include "ws63_native_map.h"
+#include "soc_osal.h"
+#include <string.h>
+extern void *evt_task_comm_env_get(uint16_t);
+extern void *lm_comm_get_desc_env(uint16_t);
+extern void *lm_gle_acb_fsm_find_srv(void *,uint32_t);
+extern void *list_head(const void *);
+extern void native_evt_task_gle_acb_add_instant_prog(uint16_t,const void *);
+extern void native_evt_task_gle_acb_refresh_map_instant(void *,void *);
+extern void native_lm_gle_acb_map_instant_prog_cbk(uint32_t,uint8_t);
+extern int native_lm_gle_map_ind_ack_act(void *);
+extern int native_lm_gle_map_ind_ack_instant_past_act(void *);
+extern int native_lm_gle_llcp_chnl_map_ind_act(void *);
+extern void native_lm_gle_acb_set_map(void *,uint16_t);
+static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+static uint32_t u32(const uint8_t *p)
+{ return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern void *ws63_test_map_pointer(uint32_t);
+#define NATIVE_POINTER(v) ws63_test_map_pointer(v)
+#else
+_Static_assert(sizeof(void *)==4,"Pinned RV32 map ABI");
+#define NATIVE_POINTER(v) ((void *)(uintptr_t)(v))
+#endif
+static uint8_t *ptr(const uint8_t *p) { return NATIVE_POINTER(u32(p)); }
+/* Bounded traversal, never retain a node: native phase0 frees it immediately
+ * after the callback. Native next pointer at0; list_head handles list layout.
+ * A duplicate opcode/loop/excess length is a failed observation, not success. */
+static uint8_t *map_node(uint8_t *env)
+{
+    uint8_t *found=NULL,*node=list_head(env+244);
+    for(unsigned n=0;node && n<16;n++) {
+        if(u16(node+4)==0x13) { if(found) return NULL;found=node; }
+        node=ptr(node);
+    }
+    return node?NULL:found;
+}
+static void record(uint16_t acb,ws63_map_phase phase,int require_node)
+{
+    uint8_t *env=evt_task_comm_env_get(acb),*lm=lm_comm_get_desc_env(acb);
+    if(!env || !lm) return;
+    uint8_t *svc=lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb);
+    uint8_t *data=svc?ptr(svc+36):NULL;
+    uint8_t *node=require_node?map_node(env):NULL;
+    if(!data || (require_node && (!node || u32(node+16)!=(0x4b0000u|acb)))) {
+        ws63_native_llcp_map_record(acb,env,lm,(uintptr_t)svc,WS63_MAP_FAILED,0,NULL,NULL,0);
+        return;
+    }
+    /* ACK must not restore service+8: TX retries may have rewritten node/wire
+     * instant while leaving that initial service value unchanged. */
+    uint32_t instant=node?u32(node+12):0;
+    ws63_native_llcp_map_record(acb,env,lm,(uintptr_t)svc,phase,instant,
+        lm+95,data+12,lm[52]==1 || data[0]!=0);
+}
+void evt_task_gle_acb_add_instant_prog(uint16_t acb,const void *parameters)
+{
+    native_evt_task_gle_acb_add_instant_prog(acb,parameters);
+    const uint8_t *p=parameters;
+    if(u16(p)!=0x13) return;
+    unsigned k=osal_irq_lock();record(acb,WS63_MAP_QUEUED,1);osal_irq_restore(k);
+}
+void evt_task_gle_acb_refresh_map_instant(void *env,void *packet)
+{
+    native_evt_task_gle_acb_refresh_map_instant(env,packet);
+    unsigned k=osal_irq_lock();
+    uint16_t acb=u16((uint8_t *)env+44);
+    uint8_t *node=map_node(env),*lm=lm_comm_get_desc_env(acb);
+    if(evt_task_comm_env_get(acb)!=env || !lm) { osal_irq_restore(k);return; }
+    /* Verify the actual transmitted envelope agrees with the live program. */
+    const uint8_t *p=packet;
+    if(u16(p)!=0x13 || !node || u32(p+13)!=u32(node+12)) {
+        ws63_native_llcp_map_record(acb,env,lm,0,WS63_MAP_FAILED,0,NULL,NULL,0);
+    } else record(acb,WS63_MAP_REFRESH,1);
+    osal_irq_restore(k);
+}
+void lm_gle_acb_map_instant_prog_cbk(uint32_t fsm_id,uint8_t phase)
+{
+    unsigned k=osal_irq_lock();
+    if((fsm_id&0xffff0000u)==0x4b0000u)
+        record((uint16_t)fsm_id,phase?WS63_MAP_PRE:WS63_MAP_EFFECTIVE,1);
+    osal_irq_restore(k);
+    native_lm_gle_acb_map_instant_prog_cbk(fsm_id,phase);
+}
+int lm_gle_map_ind_ack_act(void *message)
+{
+    int result=native_lm_gle_map_ind_ack_act(message);
+    unsigned k=osal_irq_lock();record(u16((uint8_t *)message+12),WS63_MAP_ACK,0);osal_irq_restore(k);
+    return result;
+}
+/* Only a synchronous set_map inside the native T IND action establishes the
+ * accepted immediate path. Return0 also covers invalid-map rejection and
+ * must NOT be treated as acceptance. Deferred/saved messages are not records. */
+typedef struct {
+    uint8_t *message,*lm,*env;
+    uint8_t old_map[10];
+    uint16_t acb;
+    long task;
+    uint8_t is_ack;
+} late_context;
+static late_context *late;
+static int scoped_action(void *message,int is_ack)
+{
+    int (*action)(void *)=is_ack?native_lm_gle_map_ind_ack_instant_past_act:native_lm_gle_llcp_chnl_map_ind_act;
+    if(osal_in_interrupt()) return action(message);
+    unsigned k=osal_irq_lock();
+    late_context context={.message=message,.acb=u16((uint8_t *)message+12),.task=osal_get_current_tid()};
+    context.is_ack=(uint8_t)is_ack;
+    context.lm=lm_comm_get_desc_env(context.acb);context.env=evt_task_comm_env_get(context.acb);
+    if(context.lm) memcpy(context.old_map,context.lm+95,10);
+    late_context *previous=late;late=&context;osal_irq_restore(k);
+    int result=action(message);
+    k=osal_irq_lock();late=previous;osal_irq_restore(k);return result;
+}
+int lm_gle_llcp_chnl_map_ind_act(void *message) { return scoped_action(message,0); }
+int lm_gle_map_ind_ack_instant_past_act(void *message) { return scoped_action(message,1); }
+void lm_gle_acb_set_map(void *lm,uint16_t acb)
+{
+    unsigned k=osal_irq_lock();
+    late_context *c=late;
+    if(c && !osal_in_interrupt() && osal_get_current_tid()==c->task &&
+       c->acb==acb && c->lm==lm && c->env==evt_task_comm_env_get(acb)) {
+        if(c->is_ack && !((uint8_t *)lm)[52]) record(acb,WS63_MAP_ACK,0);
+        else if(!c->is_ack && ((uint8_t *)lm)[52]==1 &&
+                !lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb) &&
+                !memcmp((uint8_t *)lm+95,c->message+23,10)) {
+            ws63_native_llcp_map_record(acb,c->env,lm,(uintptr_t)c->message,WS63_MAP_LATE,
+                u32(c->message+33),c->old_map,c->message+23,1);
+        }
+    }
+    osal_irq_restore(k);
+    native_lm_gle_acb_set_map(lm,acb);
+}

@@ -234,3 +234,13 @@ SDK build pass. New consumer is not yet called in firmware and is link-GCed;
 there is no new hardware result or live map-update completion. The map path
 requires preinstall/actual instant, TX instant refresh, late T and ACK handling.
 Goal active; next implement those hooks and persistent child map application.
+
+Native map transaction producers (2026-10-29)
+--------------------------------------------
+map-producer-milestone.txt records real native interposition and15 host groups,
+two SDK builds and78 static checks. Hooks capture successful queue insertion,
+TX instant refresh, pre/effective callbacks, actual ACK actions and accepted late
+T updates without writing a child map. The one real reversed-role campaign had
+no map change: both snapshots BUSY. Control/empty-frame lifecycle checks passed;
+map acceptance explicitly FAILED. Normal Host0x0409 trigger and the IOB event
+consumer remain next; no PCM, live child map-update or M0-M5 completion claim.

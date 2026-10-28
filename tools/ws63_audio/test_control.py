@@ -7,6 +7,28 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_map_transaction_evidence(self):
+        from map_evidence import map_transaction_checks,map_pair_matches
+        log=(b'[AUDIOCTRL] MAP sample=1 result=-4 generation=0 revision=0 instant=0 queued=0 refreshed=0 pre=0 effective=0 acked=0 late=0 failed=0 approved=0 seen_pre=0 seen_effective=0 old=00000000000000000000 new=00000000000000000000 scope=native-transaction-not-child-map irq=0\n'
+             b'[AUDIOCTRL] MAP sample=2 result=0 generation=1 revision=1 instant=1000 queued=1 refreshed=2 pre=1 effective=1 acked=1 late=0 failed=0 approved=1 seen_pre=1 seen_effective=1 old=feffffffffffffffff3f new=0effbf3ff0ffffffff3f scope=native-transaction-not-child-map irq=0\n')
+        parent=[{}, {'wire_map':'0effbf3ff0ffffffff3f'}]
+        refs=[{}, {'remote':1100}]
+        def check(raw):
+            return all(map_transaction_checks(raw,0,parent,refs)[0].values())
+        self.assertTrue(check(log))
+        for old,new in ((b'sample=2',b'sample=3'),(b'generation=1',b'generation=2'),
+            (b'queued=1',b'queued=0'),(b'failed=0',b'failed=1'),(b'approved=1',b'approved=0'),
+            (b'seen_effective=1',b'seen_effective=0'),(b'acked=1',b'acked=0'),
+            (b'new=0e',b'new=0f'),(b'instant=1000',b'instant=1200'),(b'irq=0',b'irq=1'),
+            (b'result=0',b'result=-9'),(b'revision=1',b'revision=0')):
+            self.assertFalse(check(log.replace(old,new)),(old,new))
+        self.assertFalse(check(log+log.splitlines(keepends=True)[-1]))
+        rows=map_transaction_checks(log,0,parent,refs)[1]
+        boards={1:{'map_transactions':rows},2:{'map_transactions':[dict(r) for r in rows]}}
+        self.assertTrue(map_pair_matches(boards))
+        boards[2]['map_transactions'][-1]['instant']+=1
+        self.assertFalse(map_pair_matches(boards))
+
     def test_parent_context_evidence(self):
         self.assertEqual(native_sed_map(bytes.fromhex('feffffffffffffffff3f')),bytes.fromhex('ffffffffffffffffff0f'))
         # Dropped bits0/22/78/79 must not leak into the native map.

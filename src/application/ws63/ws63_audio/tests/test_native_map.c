@@ -1,0 +1,111 @@
+#include "ws63_native_map.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static uint8_t env[300],lm[128],svc[48],data[24],node[28],params[24],message[40],packet[17];
+static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
+static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
+static ws63_map_phase last_phase;
+static uint32_t last_instant;
+static uintptr_t last_token;
+static int last_approved;
+static uint8_t last_old[10],last_new[10];
+static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
+static void put32(uint8_t *p,uint32_t v)
+{ for(unsigned i=0;i<4;i++) p[i]=(uint8_t)(v>>(8*i)); }
+static uint32_t get32(const uint8_t *p)
+{ return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+unsigned osal_irq_lock(void) { return locks++; }
+void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
+int osal_in_interrupt(void) { return (int)irq; }
+long osal_get_current_tid(void) { return 15; }
+void *ws63_test_map_pointer(uint32_t p)
+{ assert(p<=2);return p==1?data:p==2?node:NULL; }
+void *evt_task_comm_env_get(uint16_t h) { assert(h==1);return present?env:NULL; }
+void *lm_comm_get_desc_env(uint16_t h) { assert(h==1);return present?lm:NULL; }
+void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
+{ assert(p==lm && id==0x4b0001);return service?svc:NULL; }
+void *list_head(const void *p) { assert(p==env+244 && locks);return linked?node:NULL; }
+void ws63_native_llcp_map_record(uint16_t acb,void *e,void *l,uintptr_t token,
+    ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,const uint8_t *new_map,int approved)
+{
+    assert(acb==1 && e==env && l==lm && locks);
+    ++records;last_phase=phase;last_instant=instant;last_token=token;last_approved=approved;
+    if(old_map) memcpy(last_old,old_map,10);
+    if(new_map) memcpy(last_new,new_map,10);
+}
+void native_evt_task_gle_acb_add_instant_prog(uint16_t h,const void *p)
+{ assert(h==1 && p==params);++add_calls;if(!fail_alloc) { memcpy(node+4,p,24);linked=1; } }
+void native_evt_task_gle_acb_refresh_map_instant(void *e,void *p)
+{
+    assert(e==env && p==packet);++refresh_calls;
+    put32(packet+13,900);
+    if(linked && !refresh_mismatch) put32(node+12,900);
+}
+void native_lm_gle_acb_map_instant_prog_cbk(uint32_t id,uint8_t phase)
+{ assert(id==0x4b0001);++phase_calls;if(!phase) linked=0; }
+int native_lm_gle_map_ind_ack_act(void *p)
+{ assert(p==message);++ack_calls;data[0]=1;return 7; }
+int native_lm_gle_llcp_chnl_map_ind_act(void *p)
+{
+    assert(p==message);++ind_calls;
+    if(ind_mode==2) {
+        memcpy(lm+95,message+23,10);lm_gle_acb_set_map(lm,1);
+    }
+    return ind_mode==1?1:0; /* invalid and accepted-immediate both return0 */
+}
+void native_lm_gle_acb_set_map(void *p,uint16_t h) { assert(p==lm && h==1);++set_calls; }
+int native_lm_gle_map_ind_ack_instant_past_act(void *p)
+{
+    assert(p==message);++late_ack_calls;data[0]=1;lm_gle_acb_set_map(lm,1);
+    service=0;return 11;
+}
+int main(void)
+{
+    put16(env+44,1);put32(svc+36,1);put32(data+8,800);
+    memset(lm+95,0x11,10);memset(data+12,0x22,10);
+    put16(params,0x13);put32(params+4,720);put32(params+8,800);
+    put32(params+12,0x4b0001);params[16]=1;
+    put32(message+12,1);put16(packet,0x13);
+    evt_task_gle_acb_add_instant_prog(1,params);
+    assert(add_calls==1 && records==1 && last_phase==WS63_MAP_QUEUED && last_instant==800 &&
+           last_token==(uintptr_t)svc && !last_approved && !memcmp(last_old,lm+95,10));
+    /* Internal envelope byte2 is not assumed to be a payload length. */
+    packet[2]=0x80;irq=1;evt_task_gle_acb_refresh_map_instant(env,packet);irq=0;
+    assert(refresh_calls==1 && last_phase==WS63_MAP_REFRESH && last_instant==900 && get32(data+8)==800);
+    assert(lm_gle_map_ind_ack_act(message)==7 && ack_calls==1 && last_phase==WS63_MAP_ACK &&
+           last_approved && last_instant==0); /* ACK must keep stored900, never restore800 */
+    irq=1;lm_gle_acb_map_instant_prog_cbk(0x4b0001,1);
+    assert(last_phase==WS63_MAP_PRE && last_instant==900 && linked);
+    lm_gle_acb_map_instant_prog_cbk(0x4b0001,0);irq=0;
+    assert(last_phase==WS63_MAP_EFFECTIVE && last_instant==900 && !linked && phase_calls==2);
+    /* Silent native allocation failure is observed as failure, not queued. */
+    fail_alloc=1;evt_task_gle_acb_add_instant_prog(1,params);
+    assert(last_phase==WS63_MAP_FAILED && add_calls==2);fail_alloc=0;
+    /* Native callback/data still run for unrelated instant opcodes. */
+    unsigned before=records;put16(params,0x12);evt_task_gle_acb_add_instant_prog(1,params);
+    assert(records==before && add_calls==3);put16(params,0x13);
+    evt_task_gle_acb_add_instant_prog(1,params);
+    refresh_mismatch=1;evt_task_gle_acb_refresh_map_instant(env,packet);
+    assert(last_phase==WS63_MAP_FAILED);refresh_mismatch=0;
+    /* Corrupt/duplicate/cyclic list cannot make unbounded observation work. */
+    put32(node,2);evt_task_gle_acb_refresh_map_instant(env,packet);
+    assert(last_phase==WS63_MAP_FAILED);put32(node,0);
+    /* Real late G ACK is captured inside set_map, before native frees service. */
+    lm[52]=0;data[0]=0;
+    assert(lm_gle_map_ind_ack_instant_past_act(message)==11 && late_ack_calls==1 &&
+           last_phase==WS63_MAP_ACK && last_approved && !service);
+    /* T rejects/deferred messages are not accepted merely because action returned. */
+    lm[52]=1;memset(message+23,0x33,10);put32(message+33,950);before=records;
+    ind_mode=0;assert(lm_gle_llcp_chnl_map_ind_act(message)==0 && records==before);
+    ind_mode=1;assert(lm_gle_llcp_chnl_map_ind_act(message)==1 && records==before);
+    uint8_t old[10];memcpy(old,lm+95,10);
+    ind_mode=2;assert(lm_gle_llcp_chnl_map_ind_act(message)==0);
+    assert(last_phase==WS63_MAP_LATE && last_instant==950 && last_approved &&
+           !memcmp(last_old,old,10) && !memcmp(last_new,message+23,10));
+    assert(ind_calls==3 && set_calls==2);
+    before=records;lm_gle_acb_set_map(lm,1);assert(records==before && set_calls==3);
+    present=0;evt_task_gle_acb_add_instant_prog(1,params);assert(records==before);
+    assert(!locks);
+    puts("Native map producers PASS; models only, no child map or RF claim");return 0;
+}

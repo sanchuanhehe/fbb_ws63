@@ -8,7 +8,7 @@ import re
 import struct
 import subprocess
 
-from prepare_overlay import LIB, PIN, ROOT, TOOL
+from prepare_overlay import LIB, PIN, ROOT, TOOL, HOST_LIB, HOST_PIN
 from provenance import repository_state
 
 
@@ -27,9 +27,9 @@ def main():
     def run(tool, *argv):
         return subprocess.check_output([TOOL/('riscv32-linux-musl-'+tool), *argv])
 
-    def obj(name):
+    def obj(name,library=LIB):
         path = out/name
-        path.write_bytes(run('ar', 'p', LIB, name))
+        path.write_bytes(run('ar', 'p', library, name))
         (out/(name+'.asm')).write_bytes(run('objdump', '-dr', path))
         (out/(name+'.data')).write_bytes(run('objdump', '-sr', path))
         return path
@@ -60,8 +60,12 @@ def main():
                  'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj',
                  'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj',
                  'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj',
-                 'lm_gle_iob_disc.c.obj','lm_gle_iob_fsm_tbl.c.obj','evt_task_gle_acb_instant.c.obj'):
+                 'lm_gle_iob_disc.c.obj','lm_gle_iob_fsm_tbl.c.obj','evt_task_gle_acb_instant.c.obj','dm_gle.c.obj'):
         obj(name)
+    if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest()!=HOST_PIN:
+        raise RuntimeError('Host changed; re-audit before interpreting command ABI')
+    for name in ('gle_hci_ui.c.obj','gle_hci_cmd.c.obj','gle_manager_ui.c.obj'):
+        obj(name,HOST_LIB)
     iob_fsm=out/'lm_gle_iob_fsm_tbl.c.obj'
     state_bytes=section(iob_fsm,'.rodata.g_lm_gle_iob_sta_tbl')
     original_states=[(state,count) for state,count,_ in struct.iter_unpack('<HHI',state_bytes)]
@@ -105,6 +109,10 @@ def main():
     # ABI. These are manually interpreted, hash-pinned offsets, not inferred
     # C structs or proof that a negotiated configuration can be installed.
     startup_functions={
+        'gle_hci_ui.c.obj':('gle_hci_command_send',),
+        'gle_hci_cmd.c.obj':('gle_hci_command_check_send','gle_hci_internal_command_send'),
+        'gle_manager_ui.c.obj':('gle_hci_cmd_send_proc',),
+        'dm_gle.c.obj':('dm_gle_hci_set_chnl_cls_act','dm_gle_host_set_chnl_to_act','dm_gle_get_host_chnl_cls_map'),
         'lm_gle_iob_disc.c.obj':('lm_gle_iob_disc_without_terminate_act','lm_gle_iob_terminate_to_act',
             'lm_gle_iob_terminate_ack_act','lm_gle_iob_event_sched_stop_act'),
         'lm_gle_iob_fsm_tbl.c.obj':('lm_gle_iob_get_sta_tbl',),
@@ -146,7 +154,7 @@ def main():
             (out/(fn+'.asm')).write_text(assembly)
     result = {
         'scope': 'STATIC ABI ONLY; no radio, scheduling or normal ISO pass',
-        'repository': repository_state(), 'library_sha256': PIN,
+        'repository': repository_state(), 'library_sha256': PIN,'host_library_sha256':HOST_PIN,
         'standard': 'T/XS10002-2025 V2.2.0 sections7.3.2.32,37..41',
         'facts_match_pinned_baseline': True, 'normal_iso_ready': False,
         'descriptors': descriptors, 'required_operations': evidence,

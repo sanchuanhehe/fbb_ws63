@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
 from lifecycle_evidence import lifecycle_checks
+from map_evidence import map_transaction_checks, map_pair_matches
 
 
 def native_sed_map(protocol):
@@ -164,9 +165,14 @@ def analyze(out):
         if expected.get('parent_context_audit'):
             parent_checks,parents=parent_context_checks(data,expected['node'],native_role,native_acb,references)
             checks.update(parent_checks)
+        map_rows=[]
+        if expected.get('map_transaction_audit'):
+            map_checks,map_rows=map_transaction_checks(data,native_role,parents,references)
+            checks.update(map_checks)
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if lifecycle: boards[sn]['lifecycle']=lifecycle
         if parents: boards[sn]['parent_contexts']=parents
+        if map_rows: boards[sn]['map_transactions']=map_rows
         if references: boards[sn]['radio_references']=references
         if iob_payload: boards[sn]['iob_establish_payload']=iob_payload
     role_audit=any(e.get('llcp_binding_audit') for e in manifest['expected_boards'].values())
@@ -177,8 +183,11 @@ def analyze(out):
     establish=any(e.get('iob_establish_audit') for e in manifest['expected_boards'].values())
     maps=[b.get('lifecycle',{}).get('map') for b in boards.values()]
     same_map=not establish or (len(maps)==2 and all(maps) and maps[0]==maps[1])
+    map_audit=any(e.get('map_transaction_audit') for e in manifest['expected_boards'].values())
+    same_transaction=not map_audit or map_pair_matches(boards)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal empty-frame IOB lifecycle or establish/reject; NOT PCM/full M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction,
+            'native_map_transaction_matches':same_transaction if map_audit else None,
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}

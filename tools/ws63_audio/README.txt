@@ -416,3 +416,26 @@ are manually interpreted and hash-pinned, not a runtime map-switch proof.
 Commands, inputs, evidence and boundaries: docs/ws63_audio/event-time-map-abi.txt.
 Same existing CMake/Clang/GCC/RISC-V-toolchain dependencies. Outputs go only to
 new artifacts/ws63-audio directories; these tools neither flash nor reset.
+
+Native map transaction observation
+---------------------------------
+Formal builds include pinned map producer hooks; repair probes retain originals.
+test_host.py now runs15 groups, including silent native allocation failure,
+TX instant refresh, ACK and accepted late-T models. Dependencies are unchanged.
+audit_iob_abi.py also pins the Host archive and extracts HCI/classification
+consumers for the next controlled-trigger boundary.
+
+build_audio.py --control-node N --require-map-transaction makes the campaign
+require a completed actual native map transaction. It does NOT cause an update.
+The default ordinary control regression retains its former acceptance scope.
+map_evidence.py is shared by analyze_control.py and test_control.py; it compares
+native records, committed parent maps and both peers' effective instants. It
+never treats transaction observations as child SED updates or PCM reception.
+Campaign snapshots include this dependency for independent offline replay.
+
+Same commands/inputs/outputs as the control campaign above. Builds/tests/audits/
+offline analysis do not touch devices; control_campaign resets the authorized
+pair and captures UART, serial_flash writes firmware. The first map campaign
+failed because no map changed; do not replace it with a weaker success flag.
+Detailed hashes, exact role mapping and next boundary:
+docs/ws63_audio/map-producer-milestone.txt.

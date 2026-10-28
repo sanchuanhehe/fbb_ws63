@@ -32,14 +32,14 @@ def main():
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
-                      'parent_context_audit':m.get('parent_context_audit',False),
+                      'parent_context_audit':m.get('parent_context_audit',False),'map_transaction_audit':m.get('map_transaction_audit',False),
                       'syncword_audit':m.get('syncword_audit',False),
                       'iob_reject_audit':m.get('iob_reject_audit',False),
                       'iob_establish_audit':m.get('iob_establish_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional empty-frame IOB lifecycle; not PCM/full M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}

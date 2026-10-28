@@ -1,4 +1,5 @@
 #include "ws63_native_llcp.h"
+#include "ws63_native_map.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -287,10 +288,39 @@ static void event_times(void)
     clock_us=0;event_time_rejected(2,2,local,AUDIO_E_STALE);clock_us=saved;
     osal_irq_restore(key);irq=0;tid=15;
 }
+static void map_records(void)
+{
+    ws63_native_map_snapshot s,canary;memset(&canary,0xa5,sizeof(canary));s=canary;
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_BUSY && !memcmp(&s,&canary,sizeof(s)));
+    uint8_t old[10]={2},next[10]={4};
+    irq=1;ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_QUEUED,800,old,next,0);irq=0;
+    old[0]=next[0]=0x55;
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==1 && s.generation==1 &&
+           s.queued==1 && s.instant==800 && s.old_map[0]==2 && s.new_map[0]==4);
+    old[0]=2;next[0]=4;
+    ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_REFRESH,900,old,next,0);
+    ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_ACK,0,old,next,1);
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.instant==900 && s.approved &&
+           s.refreshed==1 && s.acked==1);
+    ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_PRE,900,old,next,1);
+    ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_EFFECTIVE,900,old,next,1);
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.pre==1 && s.effective==1 &&
+           s.seen_pre && s.seen_effective && s.revision==1);
+    s=canary;irq=1;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_llcp_map_snapshot(1,2,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
+    ws63_native_llcp_map_record(1,env[1],lm[0],17,WS63_MAP_FAILED,0,NULL,NULL,0);
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK); /* wrong native identity ignored */
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,old,next,1);
+    s=canary;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_DATA && !memcmp(&s,&canary,sizeof(s)));
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_LATE,1000,old,next,1);
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==2 && s.late==1 && s.failed==1 &&
+           !s.seen_pre && !s.seen_effective && s.instant==1000);
+}
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
-    references();parents();event_times();
+    references();parents();event_times();map_records();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
@@ -343,6 +373,9 @@ int main(void)
     present[0]=1;host[0][1]=0;uint16_t h;uint8_t role;
     assert(ws63_native_llcp_bind_peer(peer[0],1,cb,NULL,&h,&role)==AUDIO_E_STALE);
     bind(0,3);bind(1,4);
+    ws63_native_map_snapshot map;
+    assert(ws63_native_llcp_map_snapshot(1,1,&map)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_map_snapshot(1,3,&map)==AUDIO_E_BUSY);
     assert(ws63_native_llcp_parent(1,1,&parent)==AUDIO_E_STALE);
     assert(ws63_native_llcp_parent(1,3,&parent)==AUDIO_E_BUSY);
     assert(ws63_native_llcp_reference(1,3,&reference)==AUDIO_E_BUSY);
