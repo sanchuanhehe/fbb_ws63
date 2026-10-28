@@ -6,6 +6,32 @@ task queue. This tests the patch, not normal ISO negotiation or PCM services.
 """
 from pathlib import Path
 
+RESOURCE_SNAPSHOT=r'''
+/* Diagnostic read-only snapshots in the command worker, never radio ISR.
+ * Heap and Controller samples are separate observations, not one atomic state. */
+static void probe_resource_snapshot(void)
+{
+    uint32_t free_buffers,free_txpd,active_seds=0,active_events=0;
+    unsigned int key=osal_irq_lock();
+    free_buffers=list_size(hw_em_get_gle_tx_buff_free_list());
+    free_txpd=list_size(hw_em_tx_desc_get_txpd_free_list());
+    uint32_t handles=g_max_nb_active_link;
+    if (handles>64) { osal_irq_restore(key); return; }
+    for (uint16_t id=0;id<handles;id++) {
+        if (em_get_sed_type(id)) { active_seds++; }
+        if (evt_task_comm_env_get(id)) { active_events++; }
+    }
+    osal_irq_restore(key);
+    LOS_MEM_POOL_STATUS heap={0};
+    uint32_t heap_status=LOS_MemInfoGet(m_aucSysMem0,&heap);
+    ws63_native_stats native; ws63_native_iob_stats(&native);
+    osal_printk("[AUDIT] RESOURCE clock=%u connected=%u buffers=%u txpd=%u seds=%u events=%u heap_status=%u heap_used=%u heap_free=%u heap_nodes=%u rx_used=%u rx_queued=%u rx_delivered=%u rx_released=%u\r\n",
+        dts_gle_read_cur_clock(),g_connected,free_buffers,free_txpd,active_seds,active_events,
+        heap_status,heap.uwTotalUsedSize,heap.uwTotalFreeSize,heap.uwUsedNodeNum,
+        native.used,native.queued,native.delivered,native.released);
+}
+'''
+
 BRIDGE=r'''
 static void probe_app_receive(const ws63_iob_rx_message *, void *);
 static void probe_repair_observe(const ws63_iob_rx_message *message, void *user)
@@ -46,7 +72,7 @@ static void probe_repair_detach(uint16_t id)
 '''
 
 
-def generate(root: Path, output: Path):
+def generate(root: Path, output: Path, resources=False):
     original=root/'src/application/ws63/ws63_liteos_application/iso_probe.c'
     text=original.read_text()
     if 'ws63-iso-probe-fedora-r40-' not in text:
@@ -70,4 +96,12 @@ def generate(root: Path, output: Path):
     before='    osal_printk("[ISO] APP_RX_INIT status=%d\\r\\n", ws63_iob_rx_init(probe_repair_observe, NULL));'
     if text.count(before)!=1: raise RuntimeError('initialization anchor mismatch')
     text=text.replace(before,'    probe_repair_init();\n'+before)
+    if resources:
+        before='static void probe_status(void)'
+        if text.count(before)!=1: raise RuntimeError('status source anchor mismatch')
+        text=text.replace(before,RESOURCE_SNAPSHOT+'\n'+before)
+        before='    osal_printk("[ISO] EM size=%u sed=0x%x count=%u txpd=0x%x rxpd=0x%x\\r\\n",'
+        if text.count(before)!=1: raise RuntimeError('ready-only resource anchor mismatch')
+        text=text.replace(before,'    probe_resource_snapshot();\n'+before)
+        text=text.replace('ws63-iso-probe-fedora-r41native-','ws63-iso-probe-fedora-r42resource-')
     output.write_text(text)

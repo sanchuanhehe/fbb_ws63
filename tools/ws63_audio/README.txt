@@ -17,6 +17,7 @@ models and native ABI stubs; passing them does not establish RF acceptance.
 Firmware build (no flashing, reset or device access)
   python3 tools/ws63_audio/build_audio.py audio-example
   python3 tools/ws63_audio/build_audio.py native-rx-example --repair-probe
+  python3 tools/ws63_audio/build_audio.py resource-example --repair-probe --resource-audit
 Needs the installed SDK RISC-V compiler and /home/sanchuanhehe/.hs-fbb/venv.
 Inputs: component, SDK, pinned libbgtp.a; repair mode also uses the preserved
 iso_probe and IOB/IMB adapters. Outputs: source/config snapshot, ELF, map, signed
@@ -34,6 +35,12 @@ The normal audio candidate still has incomplete SSAP/ISO backend integration.
 The repair probe tests native RX task delivery using experimental anchors and
 IB test payloads. It is not normal ISO negotiation or standard PCM acceptance.
 Only <=640-byte native records are supported by this repair candidate.
+--resource-audit selects r42resource and adds task-context read-only resource
+snapshots to ISOSTAT after SLE is ready. Fields cover free TX buffers/TXPD,
+active SED/events, heap status/usage and native RX queue ownership. Heap and
+Controller samples are separate observations, not an atomic combined snapshot.
+This flag requires --repair-probe; the original r41 generated source remains
+byte-identical when the option is omitted. No build command resets or flashes.
 
 Hardware regression uses existing tools/iso_probe/ entries (see its README):
   python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_OUTPUT_DIR

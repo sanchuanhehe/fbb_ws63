@@ -16,7 +16,9 @@ from provenance import repository_state
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
+    p.add_argument('--resource-audit',action='store_true',help='with --repair-probe: task-context Controller/heap resource snapshots')
     a=p.parse_args()
+    if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
@@ -30,11 +32,12 @@ def main():
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
         from make_repair_probe import generate
-        source=out/'iso_probe_native.c'; generate(ROOT,source)
+        source=out/'iso_probe_native.c'; generate(ROOT,source,resources=a.resource_audit)
         for old in ('iso_probe.c','ws63_iob_rx.c','ws63_iob_rx.h','ws63_imb_rx.c','ws63_imb_rx.h'):
             shutil.copy2(sdk/'application/ws63/ws63_liteos_application'/old,out/old)
         env.update(WS63_AUDIO='0',WS63_ISO_PROBE='1',WS63_AUDIO_REPAIR_PROBE='1',WS63_AUDIO_PROBE_SOURCE=str(source))
         prefix='iso-probe'; marker=b'ws63-iso-probe-fedora-r41native-'
+        if a.resource_audit: marker=b'ws63-iso-probe-fedora-r42resource-'
     env['PATH']=str(venv)+os.pathsep+env['PATH']
     command=[str(venv/'python3'),'build.py','ws63-liteos-app','-j8','-nhso','-release']
     # SDK archives are updated in-place with ar; removed SOURCES can otherwise
