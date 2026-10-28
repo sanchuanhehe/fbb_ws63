@@ -1,0 +1,56 @@
+#ifndef AUDIO_IOB_PLAN_H
+#define AUDIO_IOB_PLAN_H
+#include "audio_iob_wire.h"
+#include "audio_radio_time.h"
+
+/* Standard fields normalized for a local single-member, periodic, unicast
+ * Controller adapter. All times below are us, never native packed bitfields.
+ * first/second are transmission order; TX/RX depend on BOTH G/T and the IND's
+ * receiver_order. This must not be inferred from application client/server. */
+typedef struct {
+    uint32_t logical_id, crc_initial, period_us, max_frame_us, flush_us;
+    uint16_t sdu_max, pdu_max, storage_bytes;
+    uint8_t frame, bandwidth, pilot, crc_type, feedback, new_packets, flush_groups;
+} audio_iob_direction;
+typedef struct {
+    uint32_t generation, reference_sequence;
+    uint32_t group_us, event_us, occupied_us, reserved_us;
+    uint16_t group_ticks, event_ticks, intra_us, inter_us;
+    uint8_t events, set_id, group_id, local_first;
+    audio_radio_instant anchor;
+    uint32_t reference_delay_us;
+    audio_iob_direction tx,rx;
+    /* Keep exact negotiated wire values, including ignored upper CRC24 bits,
+     * for procedure identity/duplicate matching; do not re-encode normalized
+     * direction fields as a changed peer configuration. */
+    audio_iob_wire negotiated;
+} audio_iob_plan;
+
+/* Limits are supplied by a version-verified radio adapter, not advertised
+ * capabilities. No WS63 implementation currently supplies a verified airtime
+ * oracle; tests use explicit models. The oracle includes MAC/PHY overhead,
+ * CRC, feedback and MIC for this direction's maximum PDU and must return a
+ * conservative upper bound, not a lower bound or average. It must be read-only,
+ * bounded and return UNSUPPORTED for unverified combinations. A nominal bit
+ * rate division is not a valid oracle. No allocation/scheduling in this call. */
+typedef audio_result (*audio_iob_airtime)(void *user,const audio_iob_direction *,uint32_t *required_us);
+typedef struct {
+    void *user; audio_iob_airtime airtime;
+    uint16_t max_sdu, max_pdu, buffer_bytes, frame_mask;
+    uint8_t bandwidth_mask, pilot_mask, crc_mask, mic_bytes;
+    uint32_t parent_reserved_us, guard_us;
+} audio_iob_limits;
+
+/* Compile only ESTABLISH IND parameters, never raw REQ/RSP (+1 conventions
+ * differ). Initially125us slots, periodic SDUs once/group, distinct directional
+ * IDs and unicast feedback. Other valid standard modes return UNSUPPORTED.
+ * Checks geometry, per-direction capacity and reported airtime upper bounds atomically.
+ * OK is a validated PLAN, not admission, resource reservation, authentication,
+ * installed native fields, dispatch-time freshness, or established ISO. The
+ * caller must still reserve against live ACB scheduling, install all fields,
+ * revalidate timing and wait for actual native completion. No fallback to
+ * native hardcoded values, truncation, private headers or synthetic success. */
+audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t local_role,
+    const audio_radio_reference *reference,uint32_t generation,uint64_t now_us,
+    const audio_iob_limits *limits,audio_iob_plan *out);
+#endif

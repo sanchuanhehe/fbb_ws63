@@ -56,7 +56,8 @@ def main():
     nm = run('nm', '-A', LIB).decode()
     (out/'controller-symbols.txt').write_text(nm)
     for name in ('lm_gle_iob.c.obj', 'lm_gle_iob_fsm.c.obj', 'evt_task_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
-                 'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj'):
+                 'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj',
+                 'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj'):
         obj(name)
     setup = run('objdump', '-dr', '-j', '.text.lm_gle_img_tnode_setup_act',
                 out/'lm_gle_acb_srv_imb.c.obj').decode()
@@ -92,9 +93,14 @@ def main():
                            'lm_gle_iob_save_parameter','lm_gle_iob_sed_init'),
         'evt_task_gle_iob.c.obj':('evt_task_gle_iob_create','evt_task_gle_iob_init',
             'evt_task_gle_iob_create_es_task','evt_task_gle_iob_update_sed',
-            'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param','evt_task_gle_iob_set_param'),
+            'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param','evt_task_gle_iob_set_param',
+            'evt_task_gle_iob_config_enc','evt_task_gle_iob_fill_txpd'),
         'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
         'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init'),
+        'evt_task_gle_comm.c.obj':('evt_task_gle_get_time','evt_task_gle_frame_type_convert',
+            'evt_task_gle_phy_convert','evt_task_gle_pilot_ratio_convert'),
+        'evt_task_gle_adv_isr.c.obj':('evt_task_gle_adv_get_aux_req_offset',),
+        'evt_task_gle_initiate_isr.c.obj':('evt_task_gle_initiate_get_req_intv',),
     }
     for name,functions in startup_functions.items():
         for fn in functions:
@@ -120,6 +126,10 @@ def main():
             'payload_limits':'full standard SDU/PDU/period negotiation is not applied by set_param (ret)',
             'T_reference':'init predicts pair104/108/112 and sets ready103=1; ready is not actual RX proof',
             'T_observation':'save_time_info actual SED sync timestamp uses124-(SED82&1023), not125',
+            'crypto':'config_enc unconditionally copies static16+8byte material to session-key/IV setters; authenticated parent inheritance absent at this consumer',
+            'MIC_length':'fill_txpd adds4bytes when encrypt_is_tx_mic_en and masks with0x7ff; caller must reject overflow',
+            'airtime_helper':'get_time consumes10byte fields at0/1/2/3/4/6/8; floor division and16bit truncation, not a proven IOB upper bound',
+            'format_translation':'frame_type_convert/phy_convert distinguish standard and native encodings; direct field copying is unsafe',
         },
         'limitations': ['No ROM-wide function-pointer reachability proof',
             'No HCI command-group audit or timing/admission proof',

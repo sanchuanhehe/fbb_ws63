@@ -147,6 +147,11 @@ def main():
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly),indent=2)+'\n')
+        plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
+        if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
+        (out/'iob-plan-link.json').write_text(json.dumps({
+            'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
+            'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')

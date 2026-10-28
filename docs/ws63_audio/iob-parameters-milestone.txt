@@ -1,0 +1,106 @@
+IOB standard parameter plan and native installation boundary
+===========================================================
+2026-10-29. Goal active. M0 incomplete; M1-M5 have not passed.
+Source predecessor: 298d792203bfb7abbb0105d3d5d267ea70ddb58a.
+This milestone's commit is obtainable with:
+  git log -1 --format=%H -- docs/ws63_audio/iob-parameters-milestone.txt
+Pre-commit artifacts retain exact source snapshots and hashes, not a claim
+that a dirty build came from its predecessor alone.
+
+Implemented
+-----------
+core/audio_iob_plan.[ch] compiles an ESTABLISH IND into typed, generation-bound
+TX/RX parameters. It reuses the wire codec before any narrowing or shift,
+retains exact canonical negotiated fields, maps direction using both G/T and
+receiver_order, and masks ignored CRC24 upper bits only in local parameters.
+It checks 125us-slot periodic single-member unicast geometry, SDU/PDU and
+PDU+MIC storage limits, frame/PHY capability masks, event/group occupancy,
+parent/guard budget arithmetic and fresh radio-reference projection. Unsupported
+standard modes are rejected, not silently mapped to native defaults. Failure
+leaves output unchanged. No allocation or radio side effect occurs.
+
+The adapter must supply a conservative airtime UPPER bound including complete
+PHY/MAC/CRC/feedback/MIC costs; no verified native adapter supplies it yet.
+Tests explicitly use a model oracle. Missing/unknown airtime returns
+UNSUPPORTED. A successful plan is not actual admission or resource reservation.
+The wire codec now rejects reserved frame encodings14/15 (standard table17).
+new_packets is preserved, not equated to fragment count or throughput proof.
+Both directions' configured SDU period must equal the group period in this
+initial profile. This is a selected profile limitation, not a universal rule
+of the standard. The plan cannot yet prove dispatch-time future-anchor margin.
+
+Primary evidence and ABI findings
+---------------------------------
+Local T/XS10002-2025 V2.2.0, table17 and section7.3.2.37 (ESTABLISH IND):
+/home/sanchuanhehe/Documents/opensparklink/sparklink-standards/10_接入层/
+T-XS-10002-2025_V2.2.0_星闪无线通信系统-接入层-同步低功耗空口SLE技术要求和测试方法.pdf
+SHA256:2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7
+Controller src/protocol/bt/controller/bgtp/ws63-liteos-app/libbgtp.a
+SHA256:017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Read-only evidence: artifacts/ws63-audio/abi-iob-parameters-r2/result.json,
+individual function .asm files and original object files. These are manually
+interpreted pinned consumers; the audit does not prove complete ROM reachability.
+
+1. evt_task_gle_frame_type_convert(0,wire) maps standard0->native0 and
+   standard1->native2. evt_task_gle_phy_convert(0,wire) maps0/1/2->0/1/4.
+   The legacy IOB initializer copies packed fields directly, without these
+   converters; its two-bit bandwidth field cannot represent native4. A blind
+   standard56B-to-legacy80B conversion cannot correctly configure every PHY.
+2. evt_task_gle_get_time consumes a ten-byte record: native PHY at0, native
+   frame at1, pilot at2, rate at3, polar coefficient at4, LE16 length at6,
+   CRC selector at8. Advertising and initiation consumers populate these
+   fields, but no verified IOB complete-frame caller was found in this audit.
+   FSK divides (8*(length+CRCbytes)+82) by PHY denominator1/2/4, truncating
+   downward and returning16bits. PSK uses table factors, integer division and
+   further16bit truncation. Therefore this helper is not an established IOB
+   airtime upper bound, especially for feedback and scheduler margins. Do not
+   use nominal bit rate or this result alone to admit320/640B on hardware.
+3. evt_task_gle_iob_config_enc copies static16-byte and8-byte material into
+   session-key/IV setters. Authenticated-parent inheritance is absent at this
+   consumer. The enable-call flag ABI is unresolved; this does not prove that
+   encryption is enabled. Static material is not an acceptable session binding.
+4. evt_task_gle_iob_fill_txpd adds4 MIC bytes when the native TX MIC predicate
+   is true and nonzero data exists, then masks length to11bits. The new plan
+   rejects overflow before handoff; actual encrypted IOB remains unverified.
+5. Earlier fixed9375us scheduling duration, fixed subevent/window and empty
+   set_param remain unresolved; see native-startup-time-abi.txt. This milestone
+   does not install fields, patch those consumers or start IOB.
+
+Validation and reproduction (from repository root)
+--------------------------------------------------
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD
+All are host-only/read-only with respect to devices. NEW names must be unused.
+Host artifacts/ws63-audio/host-iob-plan-r2:9/9 ASan/UBSan groups PASS;
+LeakSanitizer disabled for ptrace environment. New cases cover320B/10ms and
+640B/20ms model plans; four direction mappings; MIC/11bit limits; CRC24;
+invalid geometry, unsupported modes, budget overflow, missing/invalid airtime,
+stale generation/reference, and448 single-bit wire mutations. Existing codec
+cases reject14/15 in either frame field. These are models, not RF payload tests.
+ABI artifacts/ws63-audio/abi-iob-parameters-r2: pinned baseline facts reproduced,
+normal_iso_ready=false. Additional crypto/airtime consumers saved for review.
+SDK artifacts/ws63-audio/build-iob-plan-r2: formal idle entry compile/sign/package
+PASS, final LLCP15-call-site audit PASS, iob-plan-link.json confirms linked plan.
+Component source snapshot compared byte-for-byte with working sources: no
+mismatch at validation. This image has NOT been flashed or hardware-tested.
+Signed SHA256:d7ce5a7ab25832c069557a310b9426ac27d254f2011bbe8852d5253f8e28e242
+ELF SHA256:8ba1eee7a87b7f21f5eb5847cf3f27f67219345104ad4e6b2ca52f6cbcc8ede3
+Package SHA256:058ef53335bb5e2478e9f96f7b6879e751085f3c6828a997b15315a2e2989e81
+Earlier r1 evidence is retained; r2 clarifies required conservative upper-bound
+contract. No board reset, reflash or radio campaign occurred in this milestone.
+Boards retain radio-reference-r3 control builds from the preceding milestone.
+
+Next concrete integration gates
+-------------------------------
+Recover native SED/frame/feedback configuration and authenticated crypto flags;
+implement a version-checked configuration installer with explicit rejection for
+unverified modes. Derive and verify a complete airtime bound, then reserve
+against live parent ACB scheduling and recheck future anchor at dispatch.
+Implement standard establish/reject/cancel/timeout procedure with native actual
+start/completion and cleanup, not constructor return or link-layer ACK as success.
+Then exercise true IOB termination, actual ACK and peer cleanup over the retained
+ACB. Install formal Host SDU paths/credits, PCM services and security before
+claiming M1/M2. Full ordinary SLE regression, native timing/drift bounds, 1000
+hardware cycles, recovery, PCM long runs and GT-TE remain outstanding. Original
+ROM/Flash/r40 and wide-window/16B regression entry points remain unchanged.

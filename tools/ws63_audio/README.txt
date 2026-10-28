@@ -204,3 +204,16 @@ programs the application, and only the campaign pulses both nRESET pins. The
 offline host/analyzer/ABI tools neither reset nor modify devices. Sources and
 boundaries: docs/ws63_audio/native-startup-time-abi.txt. Original/r40 diagnostic
 entry points remain unchanged for regression.
+
+Typed IOB parameter plan (host-only validation)
+The same test_host.py command now runs9 groups, including ESTABLISH parameter
+normalization, role/order mapping, MIC/11bit capacity, geometry and freshness.
+Its airtime callback is an explicit model, not a measured WS63 radio capacity.
+The formal build emits iob-plan-link.json to distinguish linked compiler code
+from installed native configuration (normal_iso_ready=false). No verified native
+airtime provider is active. audit_iob_abi.py additionally extracts PHY converters,
+get_time and its advertising/initiation callers, plus IOB crypto/MIC consumers.
+Inputs/dependencies are unchanged: pinned archive, bundled RISC-V tools, Python,
+Clang/CMake for host tests and local SDK for target build. Outputs are retained
+under artifacts/ws63-audio/<run>; none of these commands flashes/resets devices.
+See docs/ws63_audio/iob-parameters-milestone.txt for exact results and open gates.

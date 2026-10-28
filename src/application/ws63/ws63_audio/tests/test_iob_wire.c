@@ -79,8 +79,8 @@ static void rejection_and_boundaries(void)
     assert_bad(0x27,establish,56);
     assert_bad(0x22,NULL,56);
     /* Reserved and enumerated fields, including the full 32-bit instant. */
-    const unsigned positions[]={5,21,21,29,54,55};
-    const uint8_t values[]={0x40,0xac,0xa5,0x4b,0xfe,0x0f};
+    const unsigned positions[]={5,21,21,29,54,55,28,28,28,28};
+    const uint8_t values[]={0x40,0xac,0xa5,0x4b,0xfe,0x0f,0x2e,0x2f,0xe1,0xf1};
     for(size_t k=0;k<sizeof(values);k++) {
         memcpy(bad,establish,56);bad[positions[k]]=values[k];assert_bad(0x22,bad,56);
     }

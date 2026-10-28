@@ -11,6 +11,9 @@ ACB observation boundary, time arithmetic and recovered hardcoded startup gaps.
 The native ready byte can denote a prediction; it is not actual sync evidence.
 The new boundary passed8 host groups and a short two-board control/reference
 campaign in both G/T mappings; it does not establish IOB or calibrate latency.
+iob-parameters-milestone.txt adds typed standard-parameter normalization and
+MIC/geometry rejection (9 host groups and SDK build only). No verified native
+airtime adapter or parameter installer exists yet; no additional hardware pass.
 Later sections retain earlier milestone
 history; they must not override these current scoped results.
 

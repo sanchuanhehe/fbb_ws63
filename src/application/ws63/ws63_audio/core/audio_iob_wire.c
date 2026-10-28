@@ -15,7 +15,8 @@ static const field tag[]={F(tag,4,15),R(1)};
 static const field tail[]={
     F(receiver_order,1,1),F(first_adaptation,1,1),F(second_adaptation,1,1),
     F(first_id,24,0xffffff),F(second_id,24,0xffffff),
-    F(first_frame,4,15),F(second_frame,4,15),
+    /* Section7.3.2.37 refers to table17: encodings14/15 are reserved. */
+    F(first_frame,4,13),F(second_frame,4,13),
     F(first_bw,2,2),F(second_bw,2,2),F(first_pilot,2,3),F(second_pilot,2,3),
     F(first_sdu,12,4095),F(second_sdu,12,4095),
     F(first_period_us,20,0xfffff),F(second_period_us,20,0xfffff),

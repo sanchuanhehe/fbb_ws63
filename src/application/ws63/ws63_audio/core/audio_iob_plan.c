@@ -1,0 +1,88 @@
+#include "audio_iob_plan.h"
+#include <string.h>
+
+static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_limits *lim,
+                              audio_iob_direction *d)
+{
+#define VALUE(n) (first?w->first_##n:w->second_##n)
+    uint32_t sdu=VALUE(sdu),pdu=VALUE(pdu),frame=VALUE(frame),bw=VALUE(bw),pilot=VALUE(pilot);
+    uint32_t crc=VALUE(crc_type),feedback=VALUE(feedback),storage=pdu+lim->mic_bytes;
+    if(!sdu || !pdu || !VALUE(period_us)) return AUDIO_E_DATA;
+    if(sdu>lim->max_sdu || pdu>lim->max_pdu || storage>lim->buffer_bytes || storage>2047 ||
+       !(lim->frame_mask&(UINT32_C(1)<<frame)) || !(lim->bandwidth_mask&(1u<<bw)) ||
+       !(lim->pilot_mask&(1u<<pilot)) || !(lim->crc_mask&(1u<<crc))) return AUDIO_E_UNSUPPORTED;
+    /* Other feedback values encode multicast, not this unicast profile. */
+    if((first && feedback!=0 && feedback!=26) || (!first && feedback!=6 && feedback!=7))
+        return AUDIO_E_UNSUPPORTED;
+    d->logical_id=VALUE(id);d->crc_initial=VALUE(crc)&(crc?UINT32_MAX:0xffffffu);
+    d->period_us=VALUE(period_us);d->max_frame_us=VALUE(max_time)*125u;
+    d->sdu_max=(uint16_t)sdu;d->pdu_max=(uint16_t)pdu;d->storage_bytes=(uint16_t)storage;
+    d->frame=(uint8_t)frame;d->bandwidth=(uint8_t)bw;d->pilot=(uint8_t)pilot;
+    d->crc_type=(uint8_t)crc;d->feedback=(uint8_t)feedback;
+    d->new_packets=(uint8_t)VALUE(new_packets);d->flush_groups=(uint8_t)VALUE(flush);
+#undef VALUE
+    return AUDIO_OK;
+}
+
+audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
+    const audio_radio_reference *reference,uint32_t generation,uint64_t now,
+    const audio_iob_limits *limits,audio_iob_plan *out)
+{
+    if(!ind || !reference || !limits || !out || role>1 || !generation) return AUDIO_E_ARGUMENT;
+    /* First validate ALL encoded widths/enumerations before shifts/narrowing.
+     * Reuse the exact standard codec, not a diverging second field table. */
+    audio_iob_wire w=*ind;uint8_t encoded[AUDIO_IOB_WIRE_MAX];size_t length=0;
+    if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,encoded,sizeof(encoded),&length)!=AUDIO_OK)
+        return AUDIO_E_DATA;
+    /* Discard fields belonging only to REQ/RSP/update/terminate, so procedure
+     * identity uses exactly what the peer could observe on this IND. */
+    if(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,encoded,length,&w)!=AUDIO_OK) return AUDIO_E_DATA;
+    if(reference->generation!=generation) return AUDIO_E_STALE;
+    if(reference->role!=role) return AUDIO_E_STATE;
+    audio_iob_limits lim=*limits;
+    if(!lim.max_sdu || lim.max_sdu>AUDIO_MAX_SDU || !lim.max_pdu || lim.max_pdu>2047 ||
+       !lim.buffer_bytes || !lim.frame_mask || !lim.bandwidth_mask || (lim.bandwidth_mask&~7u) ||
+       !lim.pilot_mask || (lim.pilot_mask&~15u) || !lim.crc_mask || (lim.crc_mask&~3u) ||
+       (lim.mic_bytes!=0 && lim.mic_bytes!=4)) return AUDIO_E_ARGUMENT;
+    if(!lim.airtime) return AUDIO_E_UNSUPPORTED;
+    if(!w.group_interval || !w.event_interval || !w.events) return AUDIO_E_DATA;
+    if(w.slot!=4 || w.first_adaptation || w.second_adaptation || w.first_id==w.second_id)
+        return AUDIO_E_UNSUPPORTED;
+    audio_iob_plan p={0};audio_iob_direction first={0},second={0};
+    audio_result r=direction(&w,1,&lim,&first);
+    if(r!=AUDIO_OK) return r;
+    r=direction(&w,0,&lim,&second);
+    if(r!=AUDIO_OK) return r;
+    p.group_us=w.group_interval*125u;p.event_us=w.event_interval*125u;
+    /* One periodic SDU per event group is the first profile. Do not equate
+     * new_packets to SDU fragments or derive a throughput proof from it. */
+    if(first.period_us!=p.group_us || second.period_us!=p.group_us) return AUDIO_E_UNSUPPORTED;
+    first.flush_us=p.group_us*first.flush_groups;second.flush_us=p.group_us*second.flush_groups;
+    uint64_t event_span=(uint64_t)first.max_frame_us+w.intra_us+second.max_frame_us;
+    if(event_span>p.event_us || (w.events>1 && event_span+w.inter_us>p.event_us)) return AUDIO_E_DATA;
+    uint64_t occupied=(uint64_t)(w.events-1)*p.event_us+event_span;
+    if(occupied>p.group_us) return AUDIO_E_DATA;
+    uint64_t reserved=occupied+lim.parent_reserved_us+lim.guard_us;
+    if(reserved>p.group_us) return AUDIO_E_RESOURCE;
+    p.occupied_us=(uint32_t)occupied;p.reserved_us=(uint32_t)reserved;
+    r=audio_radio_project(reference,generation,now,w.instant,w.anchor_delay_us,&p.anchor);
+    if(r!=AUDIO_OK) return r;
+    /* Check both maximum frame budgets with the radio adapter's bounded-airtime oracle. A
+     * successful parameter encode or a large TXPD length mask is not capacity. */
+    uint32_t required=0;r=lim.airtime(lim.user,&first,&required);
+    if(r!=AUDIO_OK) return r;
+    if(!required) return AUDIO_E_DATA;
+    if(required>first.max_frame_us) return AUDIO_E_UNSUPPORTED;
+    required=0;r=lim.airtime(lim.user,&second,&required);
+    if(r!=AUDIO_OK) return r;
+    if(!required) return AUDIO_E_DATA;
+    if(required>second.max_frame_us) return AUDIO_E_UNSUPPORTED;
+    p.generation=generation;p.reference_sequence=reference->sequence;
+    p.group_ticks=(uint16_t)w.group_interval;p.event_ticks=(uint16_t)w.event_interval;
+    p.intra_us=(uint16_t)w.intra_us;p.inter_us=(uint16_t)w.inter_us;
+    p.events=(uint8_t)w.events;p.set_id=(uint8_t)w.set_id;p.group_id=(uint8_t)w.group_id;
+    p.local_first=(uint8_t)(role?w.receiver_order==0:w.receiver_order==1);
+    p.tx=p.local_first?first:second;p.rx=p.local_first?second:first;
+    p.reference_delay_us=w.reference_delay_us;p.negotiated=w;
+    *out=p;return AUDIO_OK;
+}
