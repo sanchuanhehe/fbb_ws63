@@ -1,0 +1,54 @@
+"""Strict evidence for the opt-in normal IOB lifecycle (no PCM payload)."""
+import re
+
+
+def lifecycle_checks(data, role):
+    checks = {}
+    rows = {}
+    positions = {}
+    specs = {
+        'start': ('IOB_START ', ('role handle result native installed scheduled retained admission generation remote local fine phase reservation irq')),
+        'observed': ('IOB_OBSERVED ', 'role handle generation coarse fine status irq'),
+        'stop': ('IOB_STOP_SUBMIT ', 'role handle result irq'),
+        'end': ('IOB_END ', 'role handle unbound parent_alive sed_type queued delivered used term_tx term_ack term_rx term_failed valid invalid unexpected_payloads irq'),
+    }
+    for name, (tag, fields) in specs.items():
+        suffix = ' scope=raw-valid-frame-not-PCM' if name == 'observed' else ''
+        pattern = tag + ' '.join(field + r'=(-?\d+)' for field in fields.split()) + suffix + r'\r?\n'
+        matches = list(re.finditer(pattern.encode(), data))
+        wanted = 0 if name == 'stop' and role == 1 else 1
+        checks['iob_' + name + '_count'] = len(matches) == wanted and data.count(tag.encode()) == wanted
+        if len(matches) == 1:
+            rows[name] = dict(zip(fields.split(), map(int, matches[0].groups())))
+            positions[name] = matches[0].start()
+    checks['iob_profile'] = data.count(b'IOB_PROFILE ') == 1 and len(re.findall(
+        rb'IOB_PROFILE ws63-audio-iob-lifecycle-1 scope=normal-lifecycle-empty-frames\r?\n', data)) == 1
+    maps = re.findall(rb'IOB_START_MAP ([0-9a-f]{20})\r?\n', data)
+    checks['iob_start_map'] = len(maps) == 1 and data.count(b'IOB_START_MAP ') == 1 and int(maps[0], 16) != 0 and int.from_bytes(bytes.fromhex(maps[0].decode()), 'little') < 2**76
+    if len(maps) == 1: rows['map'] = maps[0].decode()
+    s, o, e = (rows.get(k, {}) for k in ('start', 'observed', 'end'))
+    checks['iob_start_fields'] = bool(s) and all(s[k] == v for k, v in {
+        'role': role, 'result': 0, 'native': 0, 'installed': 1, 'scheduled': 1,
+        'retained': 0, 'admission': 0, 'generation': 1, 'irq': 0,
+        'reservation': 46 if role == 0 else 50, 'phase': 2500}.items()) and (
+        0 <= s['handle'] < 32 and 0 <= s['remote'] < 2**30 and 0 <= s['local'] < 2**30 and 0 <= s['fine'] < 125)
+    checks['iob_valid_observation'] = bool(o) and o['role'] == role and o['handle'] == s.get('handle') and (
+        o['generation'] == 1 and o['irq'] == 0 and 0 <= o['coarse'] < 2**30 and 0 <= o['fine'] <= 125 and
+        0 <= o['status'] < 65536 and bool(o['status'] & 0x8000) and not (o['status'] & 0x3b3f))
+    checks['iob_native_cleanup'] = bool(e) and all(e[k] == v for k, v in {
+        'role': role, 'handle': s.get('handle'), 'unbound': 1, 'parent_alive': 1, 'sed_type': 0, 'queued': 0,
+        'delivered': 0, 'used': 0, 'term_tx': int(role == 0), 'term_ack': int(role == 0),
+        'term_rx': int(role == 1), 'term_failed': 0, 'unexpected_payloads': 0, 'irq': 0}.items()) and e['valid'] >= 1
+    stop = rows.get('stop', {})
+    checks['iob_stop_fields'] = role == 1 or bool(stop) and all(stop[k] == v for k, v in {
+        'role': role, 'handle': s.get('handle'), 'result': 0, 'irq': 0}.items())
+    event = b'LLCP_EVENT generation=1 event=' + (b'1' if role == 0 else b'0') + b' opcode=34 result=0 irq=0'
+    checks['iob_actual_control_event'] = data.count(event) == 1
+    required = ('start', 'observed', 'stop', 'end') if role == 0 else ('start', 'observed', 'end')
+    ordered = [positions.get(k, -1) for k in required]
+    checks['iob_lifecycle_order'] = all(n >= 0 for n in ordered) and all(a < b for a, b in zip(ordered, ordered[1:]))
+    checks['iob_event_before_start'] = event in data and positions.get('start', -1) > data.find(event)
+    disconnected = list(re.finditer(rb'CONNECTION id=\d+ state=2 reason=\d+ irq=0', data))
+    checks['iob_cleanup_before_parent_disconnect'] = len(disconnected) == 1 and 0 <= positions.get('end', -1) < disconnected[0].start()
+    checks['iob_no_abort'] = b'IOB_ABORT ' not in data
+    return checks, rows

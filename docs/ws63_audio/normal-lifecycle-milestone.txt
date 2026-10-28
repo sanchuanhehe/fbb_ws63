@@ -1,0 +1,94 @@
+正常父连接上的 IOB 建立、空帧观测与终止
+=========================================
+2026-10-29；Goal active，M0～M5未完成。
+前置提交cb348d3944d0f0da49a31bd339bbaedf704c9b25。
+本文件所在源码提交用 git log -1 -- docs/ws63_audio/normal-lifecycle-milestone.txt 查询；
+artifacts/ws63-audio/normal-lifecycle-milestone/release.json记录落地后的精确提交、
+日志输入哈希及校验器版本。构建时工作区有未提交改动，未把它伪称为干净构建；
+两份固件及主机测试保存的整个组件源码与本次提交逐文件一致，已独立核对。
+
+已实现
+------
+显式 --control-node N --iob-establish 使用独立audio_iob_lifecycle入口。
+T只在正常LLCP0x22实际接收后构造，G只在实际TXPD ACK后构造；参数由标准56B
+IND解码，future instant来自父链路真实无线参考。本机原生调度开始前的地图、
+RX绑定、同步字、参数及预算检查沿用cb348d39。调试器只用于烧录与nRESET，
+未预写双方anchor、未写运行时环境来假装完成。
+父ACB10ms/1000us，IOB相位2500us，G46tick、T50tick预约；协商320B SDU、
+327B PDU、10ms组间隔，但本轮实际只发送原生空帧，没有提交320B业务数据。
+
+新增ws63_native_iob_stop返回异步请求接受结果，使用原生0xb0049/4a FSM事件。
+分配失败、错误代次、重复请求、上下文错误和分配期间复用均不会假成功。
+成功入队后阻止新RX交付；所有权保留到真实终止ACK或实际父销毁，并等待
+原生LM/事件销毁、工作回调静止和队列排空才能unbind。返回0不是停止完成。
+调用方可见的停止超时与失败仍由上层处理，本测试失败只记录失败并尝试
+本地停止/父断链，不强制释放或把复位计作正常停止。
+
+硬件结果（各角色映射一次短时测试）
+-----------------------------------
+control-lifecycle-reverse-r1：23121305=G/node1，23121301=T/node2，PASS。
+control-lifecycle-forward-r1：23121301=G/node1，23121305=T/node2，PASS。
+两轮均证明：
+- 标准IND两端字节一致，G真实发送ACK，T真实Host控制接收；
+- 构造installed/scheduled=1、retained=0，两个启动地图一致；
+- 两端有效原生空帧观测status=32896(0x8080)，错误掩码0x3b3f清零，任务读取；
+- G在首次有效观测后约100ms提交终止：queued=1/acked=1；
+- T收到0x1e终止：received=1；双方terminate_failed=0；
+- 双方unbind成功，SED type=0，RX used/queued/delivered=0，
+  unexpected_payloads=0；此时parent_alive=1；
+- 随后父链路正常断开，SSAP/LLCP解除绑定，旧参考/上下文返回STATE。
+这是原生空帧同步及生命周期证据，不是PCM接收回调，不是吞吐或交付率证据。
+捕获上限60秒，实际一次生命周期约首次观测后的100ms后终止；不称为60秒流测试。
+没有空口协议分析仪抓包：控制路径证据来自真实RX和实际TXPD ACK日志，
+不将本轮自有两板校验冒称第三方互通或联盟认证。
+
+固件、主机验证及原始证据
+------------------------
+以下路径相对于artifacts/ws63-audio/：
+build-lifecycle-node1-r1：
+ signed ad11d030fdc33fdded71bb80dee5dcf53447217d8447f2a96ad2e25a78b16eea
+ ELF    e80140b641160c134a3892828ecfb9eecfdd9b4510c9093c61de5a4015a7ca86
+build-lifecycle-node2-r1：
+ signed 569df06053afb7e1410efd052d4369735cd458a356a6608f7d113fb7d2310f5f
+ ELF    18c67d07e7a77a4381d02c9a1852816691acad852f4808df7a0721224565ecda
+两者SDK构建、签名、封包及原生调用点审计通过；12 Host/29 LLCP/24配置检查。
+host-lifecycle-r1：13/13 ASan+UBSan主机组通过，LeakSanitizer因运行环境限制关闭。
+新增停止模型覆盖ISR拒绝、分配失败、ABA、重复/旧代次、停止后RX丢弃、
+父链路失效下本地停止；它们不是对应硬件故障注入通过。
+normal-lifecycle-milestone/counterexamples.log：4组Python证据反例测试通过；
+缺ACK/RX/观测/停止/清理、非法状态、过期代次、错误图、未释放/重复记录、
+错误顺序、把IOB日志降级为control-only等均不能通过。
+该目录保存严格重放的两个结果和原始判定；反向首轮之后增加了SED0与
+清理先于父断链的要求，保留原始判定及校验器，不覆盖原始UART。
+flash-lifecycle-305-r1、flash-lifecycle-301-r1、
+flash-lifecycle-301-role-swap-r1、flash-lifecycle-305-role-swap-r1：
+四次应用分区烧录记录，沿用已授权23121301/23121305，原始ROM/Flash不动。
+两轮campaign目录保存UART、reset命令/结果、工具快照、构建路径和镜像哈希。
+最终设备：23121301=node1/G，23121305=node2/T；测试后父链路已正常断开。
+
+复现
+----
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish
+python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2 --iob-establish
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/NEW_NODE1_OR_2 artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 921600
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 --client-serial 23121301 --seconds 60
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN
+交换角色需交换两板镜像，再指定--client-serial 23121305；不能只改日志标签。
+SDK构建串行运行。此机器/tmp用户配额耗尽；本轮命令设置TMPDIR到已有的
+artifacts/ws63-audio/native-start-milestone/tmp，不删除其他任务文件。
+正式工具依赖、硬件副作用及输入输出见tools/ws63_audio/README.txt。
+
+尚未完成及下一出口
+------------------
+1. 运行中的父地图变化在相同生效时刻应用到IOB；当前只核验/复制启动时的图。
+   必须从原生map服务/调度消费者及标准核实，不能用主机任务晚拷贝替代。
+2. 父断链级联、对端复位、停止丢ACK/超时/迟到事件、重复建立取消及资源长期对账。
+   先将这些补为可复用会话状态机；当前app仅一次成功路径，不是完整ISO服务。
+3. 正式SSAP音频能力/配置方法、Host TX credit/完成、标准SDU数据路径、
+   320B/10ms PCM应用回调，640B重配置与分片，时钟误差/期限与恢复。
+4. 加密同步链路及控制服务、业务边界数据、普通SLE全回归、千次启停及长测。
+5. 历史r44漏24号帧和堆增长+60B仍开放。成功短测不覆盖或解释它们。
+本轮没有更改caps=0的正式业务后端声明；未支持能力仍显式拒绝。
+原16B、宽窗口、r40及不带--iob-establish的拒绝测试保留。

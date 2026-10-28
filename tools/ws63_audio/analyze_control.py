@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
+from lifecycle_evidence import lifecycle_checks
 
 
 def native_sed_map(protocol):
@@ -46,13 +47,13 @@ def parent_context_checks(data,node,role,acb,references):
     return checks,rows
 
 
-def iob_reject_payload(instant):
+def iob_reject_payload(instant, establish=False):
     """Test profile, independent standard448-bit packing; no C codec import."""
-    fields=[(1,8),(1,8),(instant,32),(80,16),(80,16),(125,16),(125,16),(1,8),
+    fields=[(1,8),(1,8),(instant,32),(80,16),(46 if establish else 80,16),(125,16),(125,16),(1,8),
             (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
             (0x123456,24),(0x123456,24),(0,4),(0,4),(0,2),(0,2),(3,2),(3,2),
-            (320,12),(320,12),(10000,20),(10000,20),(320,11),(320,11),
-            (24,9),(24,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
+            (320,12),(320,12),(10000,20),(10000,20),(327 if establish else 320,11),(327 if establish else 320,11),
+            (23 if establish else 24,9),(23 if establish else 24,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
             (1,8),(1,8),(0,1),(0,1),(26,6),(7,3),(0,5)]
     value=0;shift=0
     for field,width in fields:
@@ -90,10 +91,12 @@ def analyze(out):
         if expected.get('llcp_binding_audit'):
             binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)
             checks['llcp_binding']=len(binding)==1
-            count=1 if expected.get('iob_reject_audit') else 0
-            checks['llcp_cleanup']=len(re.findall(f'LLCP_END close=0 destroyed=1 queued=0 submitted={count} received={count}'.encode(),data))==1
-            checks['llcp_fault_context']=len(re.findall(rb'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0',data))==1 and data.count(b'LLCP_EVENT ')==(3 if expected.get('iob_reject_audit') else 1)
             if len(binding)==1: native_acb,native_role=map(int,binding[0])
+            count=1 if expected.get('iob_reject_audit') else 0
+            tx,rx=(int(native_role==0),int(native_role==1)) if expected.get('iob_establish_audit') else (count,count)
+            checks['llcp_cleanup']=len(re.findall(f'LLCP_END close=0 destroyed=1 queued=0 submitted={tx} received={rx}'.encode(),data))==1
+            events=2 if expected.get('iob_establish_audit') else (3 if count else 1)
+            checks['llcp_fault_context']=len(re.findall(rb'LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0',data))==1 and data.count(b'LLCP_EVENT ')==events
         iob_payload=None
         if expected.get('iob_reject_audit'):
             role=native_role
@@ -113,6 +116,21 @@ def analyze(out):
                        b'IOB_REJECT_SUBMIT request=34 reason=14 native_start=0')
             checks['iob_explicit_rejection']=data.count(rejection)==1
             checks['iob_no_start_result']=data.count(f'IOB_REJECT_END role={role} tx_acked=1 peer_rejected={1 if role==0 else 0} native_start=0 irq=0'.encode())==1
+        lifecycle={}
+        checks['lifecycle_manifest_consistent']=(bool(expected.get('iob_establish_audit'))==(b'IOB_PROFILE ' in data))
+        if expected.get('iob_establish_audit'):
+            checks['lifecycle_audit_flags']=bool(expected.get('llcp_binding_audit')) and not expected.get('iob_reject_audit')
+            extra,lifecycle=lifecycle_checks(data,native_role)
+            checks.update(extra)
+            wire=re.findall(rb'IOB_WIRE direction=(tx|rx) opcode=34 payload=([0-9a-f]{112})\r?\n',data)
+            checks['iob_wire_profile']=False
+            if len(wire)==1 and data.count(b'IOB_WIRE ')==1:
+                direction,payload=wire[0];binary=bytes.fromhex(payload.decode())
+                instant=int.from_bytes(binary[2:6],'little')
+                checks['iob_wire_profile']=(direction==(b'tx' if native_role==0 else b'rx') and
+                    instant<2**30 and binary==iob_reject_payload(instant,True))
+                iob_payload=payload.decode()
+                checks['iob_start_instant']=lifecycle.get('start',{}).get('remote')==instant
         references=[]
         if expected.get('radio_reference_audit'):
             pattern=(rb'CLOCK_REFERENCE sample=(\d+) generation=(\d+) role=(\d+) seq=(\d+) event=(\d+) '
@@ -146,16 +164,21 @@ def analyze(out):
             parent_checks,parents=parent_context_checks(data,expected['node'],native_role,native_acb,references)
             checks.update(parent_checks)
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if lifecycle: boards[sn]['lifecycle']=lifecycle
         if parents: boards[sn]['parent_contexts']=parents
         if references: boards[sn]['radio_references']=references
         if iob_payload: boards[sn]['iob_establish_payload']=iob_payload
     role_audit=any(e.get('llcp_binding_audit') for e in manifest['expected_boards'].values())
     opposite_roles=not role_audit or sorted(b['native_role'] for b in boards.values() if b['native_role'] is not None)==[0,1]
-    iob_audit=any(e.get('iob_reject_audit') for e in manifest['expected_boards'].values())
+    iob_audit=any(e.get('iob_reject_audit') or e.get('iob_establish_audit') for e in manifest['expected_boards'].values())
     payloads=[b.get('iob_establish_payload') for b in boards.values()]
     same_iob=not iob_audit or (len(payloads)==2 and all(payloads) and payloads[0]==payloads[1])
-    result={'scope':'two-board standard control transactions and native cleanup; optional IOB establish/reject only, NOT established ISO/PCM/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob,
+    establish=any(e.get('iob_establish_audit') for e in manifest['expected_boards'].values())
+    maps=[b.get('lifecycle',{}).get('map') for b in boards.values()]
+    same_map=not establish or (len(maps)==2 and all(maps) and maps[0]==maps[1])
+    result={'scope':'two-board standard control transactions and native cleanup; optional normal empty-frame IOB lifecycle or establish/reject; NOT PCM/full M1/security/full SLE regression',
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map,
+            'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}
     (out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n'); return result

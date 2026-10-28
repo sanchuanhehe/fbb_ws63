@@ -118,7 +118,9 @@ def main():
     p.add_argument('--native-config-audit',action='store_true',help='with --repair-probe: pre-scheduler native field experiment, not normal ISO')
     p.add_argument('--native-timing-profile',choices=('baseline','offset23'),default='baseline',help='native diagnostic timing only, no PCM payload claim')
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
+    p.add_argument('--iob-establish',action='store_true',help='with --control-node: normal IOB lifecycle, empty frames, no PCM claim')
     a=p.parse_args()
+    if a.iob_establish and not a.control_node: p.error('--iob-establish requires --control-node')
     if a.native_timing_profile!='baseline' and not a.native_config_audit: p.error('--native-timing-profile requires --native-config-audit')
     if a.native_config_audit and not a.repair_probe: p.error('--native-config-audit requires --repair-probe')
     if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
@@ -136,6 +138,7 @@ def main():
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
+    env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
     if a.repair_probe:
         from make_repair_probe import generate, RESOURCE_FIRMWARE, CONFIG_FIRMWARE, TIMING_FIRMWARE
@@ -171,6 +174,8 @@ def main():
         raise RuntimeError('missing expected control-node marker')
     if not a.control_node and b'ws63-audio-control-node-' in raw.read_bytes():
         raise RuntimeError('active control exercise leaked into an idle/repair entry')
+    if (b'ws63-audio-iob-lifecycle-1' in raw.read_bytes())!=a.iob_establish:
+        raise RuntimeError('IOB lifecycle campaign marker mismatch')
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -219,7 +224,8 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
-        'iob_reject_audit': bool(a.control_node), 'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
+        'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,
+        'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'parent_context_audit':bool(a.control_node),
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,

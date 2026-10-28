@@ -5,6 +5,10 @@
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "audio_iob_syncword.h"
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+#include "audio_iob_lifecycle.h"
+#include "ws63_native_iob.h"
+#endif
 #include "sle_device_discovery.h"
 #include "sle_connection_manager.h"
 #include "sle_ssap_client.h"
@@ -22,7 +26,9 @@ static struct {
     uint16_t conn_id,mtu; sle_addr_t peer;
 } mailbox;
 static unsigned stage,method_done,method_ok,bound;
+#ifndef WS63_AUDIO_IOB_ESTABLISH
 static unsigned iob_sent,iob_received,iob_acked,iob_rejected;
+#endif
 /* This pinned SDK exposes one SSAP client (ID1); the advertised register_client
  * declaration has no library implementation. Do not fake a registration API. */
 static uint8_t client_id=1,server_id;
@@ -39,6 +45,9 @@ static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 static void fail(const char *where,unsigned code)
 {
     osal_printk("[AUDIOCTRL] FAIL where=%s code=0x%x stage=%u\r\n",where,code,stage); stage=99;
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+    audio_iob_lifecycle_abort();
+#endif
     unsigned k=osal_irq_lock(); unsigned connected=mailbox.connected; sle_addr_t peer=mailbox.peer; osal_irq_restore(k);
     if(connected) osal_printk("[AUDIOCTRL] FAIL_CLEANUP request=0x%x\r\n",sle_disconnect_remote_device(&peer));
 }
@@ -163,6 +172,7 @@ static int syncword_audit(void)
     if(mismatch || osal_in_interrupt()) { fail("syncword_abi",mismatch);return 0; }
     return 1;
 }
+#ifndef WS63_AUDIO_IOB_ESTABLISH
 static audio_iob_wire iob_candidate(uint32_t instant)
 {
     audio_iob_wire w={0};w.set_id=1;w.group_id=1;w.instant=instant;
@@ -183,6 +193,7 @@ static int iob_wire_record(const char *direction,const audio_iob_wire *w)
     for(unsigned i=0;i<length;i++) osal_printk("%02x",bytes[i]);
     osal_printk("\r\n");return 1;
 }
+#endif
 static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t opcode,
                        const audio_iob_wire *value,audio_result result)
 {
@@ -191,6 +202,10 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
     if(gen!=generation || osal_in_interrupt()) { fail("llcp_context",event);return; }
     if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage>=9) return;
     if(result!=AUDIO_OK) { fail("llcp_result",(unsigned)result);return; }
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+    audio_result r=audio_iob_lifecycle_event(gen,event,opcode,value);
+    if(r!=AUDIO_OK) fail("iob_signal",(unsigned)r);
+#else
     if(event==WS63_LLCP_TX_ACK && iob_sent && !iob_acked &&
        opcode==(native_role?3:AUDIO_IOB_ESTABLISH)) { iob_acked=1;return; }
     if(event==WS63_LLCP_RX && native_role==1 && opcode==AUDIO_IOB_ESTABLISH && value && !iob_received) {
@@ -204,7 +219,9 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
         return;
     }
     fail("unexpected_llcp_event",event);
+#endif
 }
+#ifndef WS63_AUDIO_IOB_ESTABLISH
 static int iob_reject_exchange(void)
 {
     if(!iob_sent) {
@@ -233,6 +250,7 @@ static int iob_reject_exchange(void)
     osal_printk("[AUDIOCTRL] IOB_REJECT_END role=%u tx_acked=1 peer_rejected=%u native_start=0 irq=%d\r\n",native_role,iob_rejected,osal_in_interrupt());
     return 1;
 }
+#endif
 void ws63_audio_control_init(void)
 {
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
@@ -240,6 +258,10 @@ void ws63_audio_control_init(void)
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-only-no-PCM\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+    audio_result iob_init=audio_iob_lifecycle_init();
+    if(iob_init!=AUDIO_OK) { fail("iob_init",(unsigned)iob_init);return; }
+#endif
     if(!check(sle_announce_seek_register_callbacks(&discovery_callbacks),"discovery_callbacks") ||
        !check(sle_connection_register_callbacks(&connection_callbacks),"connection_callbacks") ||
        !check(ssapc_register_callbacks(&client_callbacks),"client_callbacks") ||
@@ -249,6 +271,9 @@ void ws63_audio_control_init(void)
 void ws63_audio_control_poll(void *unused)
 {
     (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+    (void)ws63_native_iob_poll();
+#endif
     unsigned k=osal_irq_lock();
     unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
     unsigned connected=mailbox.connected,info_done=mailbox.info,server_done=mailbox.server_info,discovery_done=mailbox.discovery,down=mailbox.down;
@@ -303,6 +328,9 @@ void ws63_audio_control_poll(void *unused)
         r=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
         if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
         osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+        audio_iob_lifecycle_bind(native_acb,native_role,generation);
+#endif
         ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE,.start_hdl=1,.end_hdl=0xffff};
         if(!check(ssapc_find_structure(client_id,conn,&find),"find_services")) return;
         stage=6;
@@ -320,7 +348,13 @@ void ws63_audio_control_poll(void *unused)
         stage=8; deadline=t+35000;
     } else if(stage==8 && method_done) {
         if(!method_ok) { fail("method_result",0); return; }
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+        int iob_result=audio_iob_lifecycle_poll();
+        if(iob_result<0) { fail("iob_lifecycle",(unsigned)iob_result);return; }
+        if(!iob_result) return;
+#else
         if(!iob_reject_exchange()) return;
+#endif
         not_before=t+1500; stage=9;
     } else if(stage==9 && (down || t>=not_before)) {
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;

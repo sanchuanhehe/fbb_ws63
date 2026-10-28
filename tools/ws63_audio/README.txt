@@ -345,3 +345,43 @@ Both snapshots must be valid currently; disconnect must retire the old context.
 Offline analysis/tests have no device effects. Three test groups include changed
 maps/fields, false success/staleness, wrong peer/generation/handle, malformed,
 duplicate/missing records and absent retirement. See parent-control-milestone.txt.
+
+Normal IOB lifecycle campaign (empty frames, opt-in)
+--------------------------------------------------
+  python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish
+  python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2 --iob-establish
+Flash the two saved builds with the serial_flash.py commands above, then:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py RUN --node1-build artifacts/ws63-audio/NODE1 --node2-build artifacts/ws63-audio/NODE2 --client-serial 23121305 --seconds 60
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN
+  python3 tools/ws63_audio/test_control.py
+Dependencies: SDK toolchain/build prerequisites; Python3; hardware Session
+requires the existing hs-fbb venv/serial package and local OpenOCD. Builds write
+ELF/map/signed binary/package, source/config/tool snapshots and hash manifests
+under artifacts/ws63-audio/. They do not flash or reset. The separate flasher
+writes the application partition and resets; control_campaign resets only the
+authorized23121301/23121305, opens their UARTs exclusively and stores raw logs.
+Offline analysis/test_control have no device effects. A name must be new.
+
+The opt-in app starts T only after normal0x22 receive and G only after actual
+TX ACK. The candidate uses the live parent reference and map, standard56B IND,
+320B SDU/327B PDU parameters,10ms group and a2.5ms parent-relative phase.
+NO PCM SDU is submitted: the radio exchanges native empty frames. After a valid
+observation, G requests asynchronous native termination; both retain bindings
+until native event/LM teardown and real termination ownership release. Parent
+ACB remains alive through this check, then the ordinary control path closes it.
+This is a one-shot engineering campaign, not a production audio service/API.
+
+lifecycle_evidence.py checks publication, descriptor status, G actual ACK/T RX,
+peer termination, native teardown/SED0, task context, ordering and zero owned
+queue use. analyze_control independently packs the standard candidate and
+compares both peers' payload/map. test_control includes malformed/missing/
+duplicate/retained/late/incorrect-role evidence; audit flags cannot silently
+downgrade a lifecycle log to control-only. Existing no--iob-establish control
+entry continues its standard rejection test. tools/iso_probe stays a separate
+diagnostic baseline.
+
+Limits: no PCM content/rate/deadline, production admission/rejection/cancel/
+repeated-start state machine, dynamic parent-map application while running,
+parent-disconnect cascade, stop-loss/timeout hardware cases, encryption, long
+resource trends or full SLE regression are established by this campaign.
+See docs/ws63_audio/normal-lifecycle-milestone.txt for actual measured scope.

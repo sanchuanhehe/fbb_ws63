@@ -26,6 +26,10 @@ audio_result ws63_native_iob_bind(uint16_t iob, uint16_t acb, uint32_t logical_i
  * termination and is not evidence of a negotiated/standard ISO connection. */
 audio_result ws63_native_iob_bind_rx(uint16_t iob, uint32_t generation);
 audio_result ws63_native_iob_unbind(uint16_t iob);
+/* Asynchronous native FSM request; OK means enqueued, never stopped. Duplicate
+ * requests return BUSY. signal_peer=0 is local cascade/cancel after parent loss.
+ * Caller must await native destruction + drained RX/TX before unbind succeeds. */
+audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer);
 audio_result ws63_native_iob_poll(void);
 void ws63_native_iob_stats(ws63_native_stats *out);
 typedef struct {

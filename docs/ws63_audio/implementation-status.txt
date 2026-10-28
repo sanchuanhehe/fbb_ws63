@@ -204,3 +204,14 @@ invalid-handle errors via formal task callbacks, then detached on native close.
 This is a negative control-transaction milestone, not positive audio service
 configuration, ISO negotiation, PCM reception, encryption or full SLE regression.
 The r2/r3 failed ABI assumptions and corrected r4 evidence are retained.
+
+Normal negotiated IOB lifecycle (2026-10-29)
+-------------------------------------------
+See normal-lifecycle-milestone.txt. Both physical role mappings now pass a
+one-shot normal0x22/actual-ACK start, valid native EMPTY-frame observation and
+real0x1e/ACK/peer termination. Child LM/event/SED are released while the parent
+ACB is still alive; parent normal close follows.13 host groups and both SDK
+builds pass; strict UART evidence and negative analyzer cases are retained.
+This closes the short successful lifecycle experiment only. Dynamic map
+application, parent-loss cascade, failure/timeouts, full session negotiation,
+PCM payload/credit/completions, security and M0-M5 acceptance remain active.

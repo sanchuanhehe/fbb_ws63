@@ -44,7 +44,7 @@ typedef struct {
     void *env,*lm,*parent_env;
     uint32_t generation, logical_id,cookie;
     uint16_t iob, acb;
-    uint8_t active, terminating,dead,parent_dead,observed;
+    uint8_t active, terminating,dead,parent_dead,observed,stop_requested;
     ws63_native_iob_observation observation;
 } binding;
 static binding links[2];
@@ -165,6 +165,27 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
     b->active=0; osal_irq_restore(k); return AUDIO_OK;
 }
 
+audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!generation || (signal_peer!=0 && signal_peer!=1)) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(iob);audio_result result=AUDIO_OK;
+    if(!b || !child_live(b)) result=AUDIO_E_STATE;
+    else if(b->generation!=generation) result=AUDIO_E_STALE;
+    else if(b->stop_requested) result=AUDIO_E_BUSY;
+    else if(signal_peer && (b->acb==UINT16_MAX || !parent_live(b))) result=AUDIO_E_STATE;
+    uint32_t cookie=b?b->cookie:0;osal_irq_restore(k);
+    if(result!=AUDIO_OK) return result;
+    uint8_t *p=fsm_msg_alloc(1);if(!p) return AUDIO_E_RESOURCE;*p=reason;
+    k=osal_irq_lock();b=find(iob);
+    if(!b || b->cookie!=cookie || !child_live(b) || b->stop_requested || (signal_peer && !parent_live(b))) {
+        osal_irq_restore(k);fsm_msg_buf_free(p);return AUDIO_E_STALE;
+    }
+    b->stop_requested=1;
+    fsm_send_msg(0x200000u|iob,0x200000u|iob,signal_peer?0xb0049u:0xb004au,p);
+    osal_irq_restore(k);return AUDIO_OK;
+}
+
 audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_native_iob_observation *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
@@ -222,7 +243,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     }
     /* The FSM may outlive its original native environment. Validate ownership
      * before consulting length/environment, but still release a valid owned PD. */
-    if(!child_live(b) || !parent_live(b)) {
+    if(b->stop_requested || !child_live(b) || !parent_live(b)) {
         ++stats.stale_rx;em_free_gle_rx_desc(index);++stats.released;return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);
@@ -289,7 +310,7 @@ audio_result ws63_native_iob_poll(void)
         /* This is callback admission. Retirement may race an already admitted
          * callback; polling pins the copied record until return. Stop must wait
          * for unbind/quiescence, not treat retire() as synchronous completion. */
-        int deliver=b && b->generation==r->generation && child_live(b) && parent_live(b);
+        int deliver=b && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);
         k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;

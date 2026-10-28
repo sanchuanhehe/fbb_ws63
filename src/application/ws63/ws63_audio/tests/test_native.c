@@ -9,6 +9,7 @@ uint8_t g_em_gle_rx_desc_count=6,g_em_comm_rx_buff_count=6,g_max_nb_active_link=
 static uint8_t env[368],parent[368],lm[128],payload[7],expected[640];
 static unsigned nesting,in_irq,freed,callbacks,msg_freed,fallback,step,queued,allocation_failure;
 static unsigned acked,ack_fallback,rx_termination,rx_fallback;
+static unsigned stop_requests;static uint32_t stop_event;
 static unsigned established,retire_on_alloc,rebind_on_alloc,retire_in_callback,parent_present=1,parent_closing;
 static uint16_t length=320;
 static uint8_t present=1;
@@ -33,7 +34,7 @@ void em_free_gle_rx_desc(uint8_t i)
 }
 void *fsm_msg_alloc(uint16_t size)
 {
-    assert(!in_irq && !nesting && size==7);
+    assert(!in_irq && !nesting && (size==7 || size==1));
     if(retire_on_alloc) ws63_native_iob_retire(3);
     if(rebind_on_alloc) {
         /* Same session, handle, PID and memory addresses: generation/pointer
@@ -47,6 +48,10 @@ void *fsm_msg_alloc(uint16_t size)
 void fsm_msg_buf_free(void *p) { assert(p); msg_freed++; }
 void fsm_send_msg(uint32_t src,uint32_t dst,uint32_t ev,void *p)
 {
+    if(ev==0xb0049 || ev==0xb004a) {
+        assert(nesting && src==0x200003 && dst==0x200003 && *(uint8_t *)p==0x16);
+        ++stop_requests;stop_event=ev;return;
+    }
     if (ev==0x6004c) { assert(src==0x2d0001 && dst==0x200003); rx_termination++; return; }
     assert(step==4); assert(src==0x200003 && dst==0x2d0001 && ev==0xb0006 && p==payload);
     const uint8_t vector[]={0x1e,0,0,0x56,0x34,0x12,17}; assert(!memcmp(p,vector,7)); queued++;
@@ -193,6 +198,21 @@ int main(void)
     assert(__wrap_lm_gle_llcp_terminate_act(incoming)==0 && rx_termination==1 && msg_freed==old_freed+1);
     rebind_on_alloc=0;ws63_native_iob_retire(3);present=0;
     assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_stop(3,12,0x16,1)==AUDIO_E_STALE);
+    in_irq=1;assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_CONTEXT);in_irq=0;
+    allocation_failure=1;assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_RESOURCE);allocation_failure=0;
+    assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_OK && stop_requests==1 && stop_event==0xb0049);
+    assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_BUSY && stop_requests==1);
+    old_callbacks=callbacks;interrupt_feed();assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_callbacks);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);parent_closing=1;
+    assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_STATE);
+    assert(ws63_native_iob_stop(3,11,0x16,0)==AUDIO_OK && stop_event==0xb004a && stop_requests==2);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);parent_closing=0;
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);rebind_on_alloc=1;
+    assert(ws63_native_iob_stop(3,11,0x16,1)==AUDIO_E_STALE && stop_requests==2);
+    rebind_on_alloc=0;ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
     puts("PASS host native-ABI model: RX copy/release/task delivery; 320/640 boundaries; bounded queue; quarantine; FSM transfer; real terminate envelope + state/timer ordering");
     return 0;
 }

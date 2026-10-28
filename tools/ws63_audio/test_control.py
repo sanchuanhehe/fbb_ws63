@@ -172,4 +172,71 @@ class ControlEvidence(unittest.TestCase):
                 (out/'23121305.uart.bin').write_bytes(logs['23121305'].replace(old,new))
                 self.assertFalse(analyze(out)['pass'],(old,new))
 
+
+    def test_normal_lifecycle_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out=Path(directory); boards={};logs={}
+            payload=iob_reject_payload(12345,True).hex()
+            for node,sn in enumerate(('23121301','23121305'),1):
+                role=node-1
+                boards[sn]={'node':node,'llcp_binding_audit':True,'iob_establish_audit':True}
+                logs[sn]=(f'[AUDIOCTRL] BOOT ws63-audio-control-node-{node}\n'
+                    '[AUDIOCTRL] IOB_PROFILE ws63-audio-iob-lifecycle-1 scope=normal-lifecycle-empty-frames\n'
+                    '[AUDIOCTRL] CONNECTION id=0 state=1 reason=0 irq=0\n'
+                    '[AUDIOCTRL] INFO client=0 conn=0 status=0x0 mtu=251\n'
+                    '[AUDIOCTRL] DISCOVERY client=0 conn=0 status=0x0\n'
+                    '[AUDIOCTRL] BOUND lcid=0 generation=1 host_tid=15\n'
+                    '[AUDIOCTRL] METHOD_SUBMIT lcid=0 handle=65535 accepted=1\n'
+                    '[AUDIOCTRL] METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0\n'
+                    f'[AUDIOCTRL] LLCP_BOUND acb=0 role={role} generation=1 host_tid=15\n'
+                    f'[AUDIOCTRL] IOB_WIRE direction={"tx" if role==0 else "rx"} opcode=34 payload={payload}\n'
+                    f'[AUDIOCTRL] LLCP_EVENT generation=1 event={1 if role==0 else 0} opcode=34 result=0 irq=0\n'
+                    f'[AUDIOCTRL] IOB_START role={role} handle=3 result=0 native=0 installed=1 scheduled=1 retained=0 admission=0 generation=1 remote=12345 local=12345 fine=0 phase=2500 reservation={46 if role==0 else 50} irq=0\n'
+                    '[AUDIOCTRL] IOB_START_MAP ffffffffffffffffff0f\n'
+                    f'[AUDIOCTRL] IOB_OBSERVED role={role} handle=3 generation=1 coarse=12346 fine=125 status=32768 irq=0 scope=raw-valid-frame-not-PCM\n').encode()
+                if role==0: logs[sn]+=b'[AUDIOCTRL] IOB_STOP_SUBMIT role=0 handle=3 result=0 irq=0\n'
+                logs[sn]+=(f'[AUDIOCTRL] IOB_END role={role} handle=3 unbound=1 parent_alive=1 sed_type=0 queued=0 delivered=0 used=0 term_tx={int(role==0)} term_ack={int(role==0)} term_rx={int(role==1)} term_failed=0 valid=1 invalid=0 unexpected_payloads=0 irq=0\n'
+                    '[AUDIOCTRL] CONNECTION id=0 state=2 reason=16 irq=0\n'
+                    '[AUDIOCTRL] LLCP_EVENT generation=1 event=3 opcode=0 result=-3 irq=0\n'
+                    f'[AUDIOCTRL] LLCP_END close=0 destroyed=1 queued=0 submitted={int(role==0)} received={int(role==1)}\n'
+                    '[AUDIOCTRL] END expected_rejection=1 bound=1 native_disconnect=1 detach_failed=0 rx=2 tx=2 scope=control-only\n').encode()
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertTrue(analyze(out)['pass'])
+            for sn,role in (('23121301',0),('23121305',1)):
+                mutations=[(b'IOB_PROFILE ',b'MISSING '),(b'IOB_START ',b'MISSING '),
+                    (b'retained=0',b'retained=1'),(b'admission=0',b'admission=-7'),
+                    (b'installed=1',b'installed=0'),(b'scheduled=1',b'scheduled=0'),
+                    (b'IOB_OBSERVED ',b'MISSING '),(b'status=32768',b'status=0'),
+                    (b'status=32768',b'status=32769'),(b'fine=125',b'fine=126'),
+                    (b'parent_alive=1',b'parent_alive=0'),(b'unbound=1',b'unbound=0'),
+                    (b'sed_type=0',b'sed_type=9'),(b'CONNECTION id=0 state=2',b'MISSING id=0 state=2'),
+                    (b'used=0',b'used=1'),(b'valid=1 invalid=0',b'valid=0 invalid=1'),
+                    (b'unexpected_payloads=0',b'unexpected_payloads=1'),
+                    (b'IOB_END ',b'MISSING '),(b'phase=2500',b'phase=0'),
+                    (b'generation=1 remote=',b'generation=2 remote='),
+                    (b'IOB_START_MAP ff',b'IOB_START_MAP fe'),
+                    (b'remote=12345',b'remote=12346'),
+                    (b'irq=0 scope=raw',b'irq=1 scope=raw')]
+                mutations+=([(b'event=1 opcode=34',b'event=0 opcode=34'),
+                    (b'term_ack=1',b'term_ack=0'),(b'IOB_STOP_SUBMIT ',b'MISSING ')] if role==0 else
+                    [(b'event=0 opcode=34',b'event=1 opcode=34'),(b'term_rx=1',b'term_rx=0')])
+                for old,new in mutations:
+                    self.assertIn(old,logs[sn])
+                    (out/f'{sn}.uart.bin').write_bytes(logs[sn].replace(old,new))
+                    self.assertFalse(analyze(out)['pass'],(sn,old,new))
+                # Duplicate records and observation-before-publication cannot pass.
+                for prefix in (b'[AUDIOCTRL] IOB_END ',b'[AUDIOCTRL] IOB_OBSERVED '):
+                    line=next(x for x in logs[sn].splitlines(keepends=True) if x.startswith(prefix))
+                    (out/f'{sn}.uart.bin').write_bytes(logs[sn]+line)
+                    self.assertFalse(analyze(out)['pass'])
+                line=next(x for x in logs[sn].splitlines(keepends=True) if b'IOB_START role=' in x)
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn].replace(line,b'')+line)
+                self.assertFalse(analyze(out)['pass'])
+                (out/f'{sn}.uart.bin').write_bytes(logs[sn])
+            # Deleting the audit flag must not downgrade a lifecycle log to control-only.
+            boards['23121301']['iob_establish_audit']=False
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':boards}))
+            self.assertFalse(analyze(out)['pass'])
+
 if __name__=='__main__': unittest.main()

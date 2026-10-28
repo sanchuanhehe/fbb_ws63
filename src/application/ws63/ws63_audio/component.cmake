@@ -23,6 +23,11 @@ set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
 list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS63_AUDIO_DIR}/platform)
 if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_control.c)
+    set(AUDIO_CONTROL_DEFINITIONS "WS63_AUDIO_CONTROL_NODE=$ENV{WS63_AUDIO_CONTROL_NODE}")
+    if("$ENV{WS63_AUDIO_IOB_ESTABLISH}" STREQUAL "1")
+        list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_iob_lifecycle.c)
+        list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_IOB_ESTABLISH=1)
+    endif()
     set_source_files_properties(${WS63_AUDIO_DIR}/app/audio_entry.c ${WS63_AUDIO_DIR}/app/audio_control.c
-        PROPERTIES COMPILE_DEFINITIONS "WS63_AUDIO_CONTROL_NODE=$ENV{WS63_AUDIO_CONTROL_NODE}")
+        PROPERTIES COMPILE_DEFINITIONS "${AUDIO_CONTROL_DEFINITIONS}")
 endif()
