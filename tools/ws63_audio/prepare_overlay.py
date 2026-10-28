@@ -51,9 +51,16 @@ def prepare_host(out):
     # Calls inside this object must still name cs_task_send, not a local alias.
     if 'R_RISCV_CALL\tcs_task_send' not in after and 'R_RISCV_CALL_PLT\tcs_task_send' not in after:
         raise RuntimeError('No interposable native task calls found')
+    client = out / 'gle_ssap_client.c.obj'
+    client.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,client.name]))
+    (out/'ssap_client.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',client]))
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_ssapc_exchange_info_task_send=.text.ssapc_exchange_info_task_send:0,global,function',client],check=True)
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,client],check=True)
     (out/'manifest.json').write_text(json.dumps({
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
+        'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope':'link-time ABI adaptation; no channel binding or RF verification',
     },indent=2)+'\n')

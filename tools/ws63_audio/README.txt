@@ -125,3 +125,8 @@ opens USB/UART, flashes, resets or creates an actual SSAP channel. Archive input
 is unchanged. Normal SDK/repair-probe configurations remove the Host cache hook.
 The bridge is linked but not bound until normal lifecycle/service ownership and
 periodic Host task polling are integrated. See docs/ws63_audio/native-ssap-abi.txt.
+
+The formal Host link audit also checks disconnect/global-cleanup routing and
+initial-information request/response wrappers. The latter validates optional
+field lengths, MTU and active task identity; it does not certify negotiation
+success. These wrappers are excluded from ordinary SDK/repair-probe builds.

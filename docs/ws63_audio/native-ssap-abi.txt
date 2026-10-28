@@ -116,3 +116,68 @@ python3 tools/ws63_audio/build_audio.py build-native-ssap-r2
 These exact output names already exist; use new artifact directory names to rerun.
 Raw logs, snapshots, overlay, ELF/map/package, manifests are under artifacts/.
 No hardware success is inferred from these four test groups or six static checks.
+
+Lifecycle/initial-information repair, source parent3e66c767fc10c7658e6e7a589ecc8534aa07b7e9
+--------------------------------------------------------------------------------------
+The disconnect path is now wired, even though automatic initial binding is not.
+Both gle_disconnect_create_cfm and gle_device_link_remove_all reference the
+external gle_ssap_delete_tl_link_by_addr; the final ELF must route both through
+the wrapper. For a bound peer: close and poll first (cancel pending method, drop
+queued ingress), keep native task gate held while original cs_tl_done cancels
+its queue, call original deletion exactly once, then detach before LCID/pointer
+reuse. Native source still owns/frees the link. Unbound deletion is passthrough.
+Wrong-task/reentrant deletion retains references and latches a task fault; it
+does NOT report successful cleanup. The owner must handle that failure/recovery.
+Model verifies cancellation before native deletion, no task start during drain,
+no stale RX after same-address/LCID rebind, and wrong-task retention/fault.
+
+Additional audit found that native ssapc_exchange_info_rsp_handle completes
+success for an invalid MTU251..1500 range, and server request handler substitutes
+251 for invalid input. Native handlers also assume six-byte fixed MTU/version
+layout, whereas T/XS20001-2025 section7.4.4.2 tables52/53 pack optional fields.
+The dispatcher invokes response handlers without checking the current task type.
+These are unsafe prerequisites for declaring a method channel ready.
+
+Formal-audio wrappers now validate the exact optional-field length and MTU>=251,
+normalize the INTERNAL borrowed view to the native six-byte layout, and retain
+native callbacks/ownership. No received wire bytes are changed. Optional absent
+MTU retains the existing link value; absent version is represented internally as
+unknown0. Extension/reliable capability fields are consumed, not advertised or
+negotiated into support. Base native response still declares its real version1.1.
+A legal peer MTU above1500 is clamped only for the native input view: local native
+capacity is <=1500, so this preserves min(local,peer) and avoids fallback to251.
+Malformed server requests get standard invalid-PDU0x04 with unchanged MTU; invalid
+client responses use the native failure-completion path, not success. Response
+processing requires an active task whose send function is the audited initial-
+information sender. Otherwise it is ignored without completing a different task.
+The overlay exports an identity alias for that local function, without changing
+its code. Model tests distinguish absent task, queued/not-started task and wrong
+task. Bound method MTU follows the actual native result; beyond component capacity
+faults the method owner. Bind now rejects a caller MTU different from link+28.
+
+OPEN: native server callback still does not prove its response allocation/send
+succeeded; it remains unsuitable as the sole ready criterion. Native response
+advertises the negotiated minimum rather than independently retained local
+receive capacity. Full symmetric initial-info ownership, unified client/server
+local capability, actual response-send completion, standard service discovery,
+automatic binding and periodic Host scheduling are still required. No code here
+turns those missing events into ready/success. This is not M0 completion.
+
+Next concrete integration: formal app normal SLE enable/connect + public SSAP
+exchange/discovery, with one coalesced Host work item for callbacks and timers;
+then bind only from that Host task after verified control state. First hardware
+checkpoint is a real standard control request/response and ordinary service
+regression, before ISO/PCM activation. It must not use private service success
+or debugger parameter injection. Board authorization remains23121301/23121305.
+
+Lifecycle validation evidence (no hardware execution)
+---------------------------------------------------
+python3 tools/ws63_audio/test_host.py host-ssap-lifecycle-r3 --sanitize
+  PASS4/4 groups, Clang ASan/UBSan; LSan disabled under ptrace.
+python3 tools/ws63_audio/build_audio.py build-ssap-lifecycle-r2
+  SDK build/sign/package PASS; final ELF audit12/12 PASS.
+ws63-audio-sign.bin SHA256 804e8f4a8b38b04afbdcfadc242b17d3926cb44235ccc90f28404fbf88513af5
+ws63-audio.elf SHA256 7db74986359d513f4263a55a7de132d300ae2f30cebcff4687611ed99b832373
+Snapshots match current component source; original Host/Controller hashes unchanged.
+Artifacts retain exact source/tool/config/ELF/map/logs and static checks. Both
+boards remain unchanged onr43resource. Real control transaction/PCM not executed.

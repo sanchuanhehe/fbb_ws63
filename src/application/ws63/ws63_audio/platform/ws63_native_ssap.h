@@ -12,6 +12,8 @@
 typedef struct {
     uint32_t delegated, received, invalid, stale, send_accepted, send_failed;
     uint32_t native_deferred, native_resumed, queue_overflow, wrong_task;
+    uint32_t native_disconnect, detach_failed;
+    uint32_t info_rejected, info_unsolicited, info_validated;
 } ws63_native_ssap_stats;
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,
     int fragmentation,const audio_ssap_ops *application);
@@ -24,4 +26,7 @@ audio_result ws63_native_ssap_detach(uint16_t lcid);
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out);
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *borrowed_message);
 void cs_task_send(void *link);
+void __wrap_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t length,uint32_t reason);
+void __wrap_ssapc_exchange_info_rsp_handle(void *link,const uint8_t *pdu,uint32_t length);
+void __wrap_ssaps_exchange_info_req_handle(void *link,const uint8_t *pdu,uint32_t length);
 #endif

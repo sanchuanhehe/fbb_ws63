@@ -11,6 +11,11 @@
 extern void *cs_tl_find_by_lcid(uint8_t protocol,uint16_t lcid);
 extern void native_cs_task_send(void *link); /* original alias in pinned overlay */
 extern void __real_ssap_recv_tm_data_cbk(uint32_t type,void *message);
+extern void __real_gle_ssap_delete_tl_link_by_addr(const uint8_t *,uint32_t,uint32_t);
+extern void __real_ssapc_exchange_info_rsp_handle(void *,const uint8_t *,uint32_t);
+extern void __real_ssaps_exchange_info_req_handle(void *,const uint8_t *,uint32_t);
+extern void native_ssapc_exchange_info_task_send(void *,void *);
+extern void cs_pdu_error_rsp(void *,uint8_t,uint16_t,uint8_t);
 extern void *btos_new(uint32_t length);
 typedef int (*native_send_fn)(void *buffer,void *link);
 extern native_send_fn cs_protocol_send_pdu_cbk_get(uint8_t protocol);
@@ -112,7 +117,7 @@ audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mt
     for (unsigned i=0;i<2;++i) if (bindings[i].used && !task(&bindings[i])) return AUDIO_E_CONTEXT;
     if (find(lcid)) return AUDIO_E_BUSY;
     void *link=cs_tl_find_by_lcid(1,lcid);
-    if (!link || ((uint8_t *)link)[26]!=1 || ((uint8_t *)link)[30]!=2 || u16((uint8_t *)link+22)!=lcid)
+    if (!link || ((uint8_t *)link)[26]!=1 || ((uint8_t *)link)[30]!=2 || u16((uint8_t *)link+22)!=lcid || u16((uint8_t *)link+28)!=mtu)
         return AUDIO_E_STATE;
     binding *b=NULL;
     for (unsigned i=0;i<2;++i) if (!bindings[i].used) { b=&bindings[i]; break; }
@@ -234,4 +239,99 @@ void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out)
 {
     if (!out) return;
     unsigned int key=osal_irq_lock(); *out=stats; osal_irq_restore(key);
+}
+void __wrap_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t length,uint32_t reason)
+{
+    /* Both normal disconnect and device cleanup call this external boundary.
+     * Close before native task callbacks/free; retain the gate during native
+     * queue cancellation. Detach before the same LCID/address can be reused. */
+    if (!address || length!=6) {
+        __real_gle_ssap_delete_tl_link_by_addr(address,length,reason); return;
+    }
+    uint8_t peer[6]; memcpy(peer,address,sizeof(peer));
+    uint16_t closing[2]; unsigned count=0;
+    for (unsigned i=0;i<2;++i) {
+        binding *b=&bindings[i];
+        if (!b->used || !same_link(b) || memcmp((uint8_t *)b->link+16,peer,6)) continue;
+        /* These native entry points must be serialized on Host. Do not run
+         * application callbacks recursively or in an interrupt. A violating
+         * caller cannot safely release a live referenced object. */
+        if (!task(b) || polling) {
+            unsigned int key=osal_irq_lock(); b->ingress_error=AUDIO_E_CONTEXT;
+            ++stats.wrong_task; ++stats.detach_failed; osal_irq_restore(key); return;
+        }
+        closing[count++]=b->lcid;
+        (void)audio_ssap_close(&b->core);
+    }
+    if (count) {
+        ++stats.native_disconnect;
+        (void)ws63_native_ssap_poll();
+    }
+    __real_gle_ssap_delete_tl_link_by_addr(peer,length,reason);
+    for (unsigned i=0;i<count;++i) {
+        if (ws63_native_ssap_detach(closing[i])!=AUDIO_OK) ++stats.detach_failed;
+    }
+}
+static int info_normalize(const uint8_t *link,const uint8_t *p,uint32_t n,uint8_t opcode,uint8_t out[6])
+{
+    /* Standard optional fields are packed, unlike this native revision's fixed
+     * offsets. Normalize only the internal view, never rewrite the received
+     * wire buffer or advertise unsupported extension/reliable capabilities. */
+    if (!link || !p || n<2 || p[0]!=opcode) return 0;
+    uint32_t expected=2u+((p[1]&1u)?2u:0u)+((p[1]&2u)?2u:0u)+((p[1]&4u)?4u:0u);
+    if (n!=expected) return 0;
+    unsigned offset=2;
+    uint16_t mtu=u16(link+28),version=0;
+    if (p[1]&1u) { mtu=u16(p+offset); offset+=2; }
+    if (p[1]&2u) version=u16(p+offset);
+    if (mtu<251 || u16(link+28)<251 || u16(link+28)>1500) return 0;
+    /* The native local maximum is1500. A larger legal peer receive capacity
+     * must not trigger its erroneous fallback to251; min(local,peer) is equal
+     * to min(local,1500) here. The peer value on the wire is left untouched. */
+    if (mtu>1500) mtu=1500;
+    out[0]=opcode; out[1]=3; put16(out+2,mtu); put16(out+4,version);
+    return 1;
+}
+static void info_mtu_changed(void *link,uint16_t lcid)
+{
+    if (cs_tl_find_by_lcid(1,lcid)!=link) return; /* callback may have closed it */
+    binding *b=find(lcid);
+    if (!b || b->link!=link) return;
+    uint16_t mtu=u16((const uint8_t *)link+28);
+    if (mtu<251 || mtu>AUDIO_SSAP_MTU) ingress_fault(b,AUDIO_E_UNSUPPORTED);
+    else b->core.mtu=mtu;
+}
+void __wrap_ssapc_exchange_info_rsp_handle(void *link,const uint8_t *p,uint32_t n)
+{
+    if (!link || osal_in_interrupt()) { ++stats.wrong_task; return; }
+    uint32_t address=u32((const uint8_t *)link+8);
+    uint16_t lcid=u16((const uint8_t *)link+22);
+    const uint8_t *native_task=address?DECODE_POINTER(address):NULL;
+    /* The native dispatcher calls response handlers even without a matching
+     * transaction. Never complete the head of a different client request. */
+    if (!native_task || !(((const uint8_t *)link)[31]&1u) || (uintptr_t)DECODE_POINTER(u32(native_task+24))!=(uintptr_t)native_ssapc_exchange_info_task_send) {
+        ++stats.info_unsolicited; return;
+    }
+    uint8_t normalized[6];
+    if (!info_normalize(link,p,n,3,normalized)) {
+        ++stats.info_rejected;
+        __real_ssapc_exchange_info_rsp_handle(link,NULL,0); /* native failure completion */
+        return;
+    }
+    ++stats.info_validated;
+    __real_ssapc_exchange_info_rsp_handle(link,normalized,sizeof(normalized));
+    info_mtu_changed(link,lcid);
+}
+void __wrap_ssaps_exchange_info_req_handle(void *link,const uint8_t *p,uint32_t n)
+{
+    if (!link || osal_in_interrupt()) { ++stats.wrong_task; return; }
+    uint16_t lcid=u16((const uint8_t *)link+22);
+    uint8_t normalized[6];
+    if (!info_normalize(link,p,n,2,normalized)) {
+        ++stats.info_rejected; cs_pdu_error_rsp(link,2,0,4); /* invalid PDU; leave MTU unchanged */
+        return;
+    }
+    ++stats.info_validated;
+    __real_ssaps_exchange_info_req_handle(link,normalized,sizeof(normalized));
+    info_mtu_changed(link,lcid);
 }

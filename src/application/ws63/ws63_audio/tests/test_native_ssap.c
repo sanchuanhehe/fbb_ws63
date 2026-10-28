@@ -14,6 +14,9 @@ static uint8_t link_bytes[40], borrowed[300], envelope[10], sent[256], completed
 static uint16_t sent_length, completed_length;
 static audio_result completed_result, fault_result;
 static uint32_t generation;
+static unsigned deletions, expect_cancel_before_delete;
+static uint8_t info_task[32], normalized_info[6];
+static unsigned info_requests, info_responses, info_failures, error_replies;
 static void put16(uint8_t *p,unsigned v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
 static unsigned get16(const uint8_t *p) { return p[0]+256u*p[1]; }
 unsigned int osal_irq_lock(void) { return irq_depth++; }
@@ -21,10 +24,44 @@ void osal_irq_restore(unsigned int key) { assert(irq_depth==key+1); irq_depth=ke
 int osal_in_interrupt(void) { return (int)in_irq; }
 long osal_get_current_tid(void) { return tid; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
-void *ws63_ssap_test_pointer(uint32_t p) { assert(p==123); return borrowed; }
+void native_ssapc_exchange_info_task_send(void *a,void *b) { (void)a; (void)b; }
+void *ws63_ssap_test_pointer(uint32_t p)
+{
+    if(p==321) return info_task;
+    if(p==222) return (void *)(uintptr_t)native_ssapc_exchange_info_task_send;
+    if(p==0) return NULL;
+    assert(p==123); return borrowed;
+}
+static void original_info(void *link,const uint8_t *p,uint32_t n)
+{
+    assert(link==link_bytes && !irq_depth && !in_irq);
+    assert(p && n==6 && p[1]==3); memcpy(normalized_info,p,6);
+    unsigned mtu=get16(p+2),current=get16(link_bytes+28);
+    put16(link_bytes+28,mtu<current?mtu:current);
+}
+void __real_ssapc_exchange_info_rsp_handle(void *link,const uint8_t *p,uint32_t n)
+{
+    if(!p) { assert(n==0); ++info_failures; return; }
+    ++info_responses; original_info(link,p,n);
+}
+void __real_ssaps_exchange_info_req_handle(void *link,const uint8_t *p,uint32_t n)
+{ ++info_requests; original_info(link,p,n); }
+void cs_pdu_error_rsp(void *link,uint8_t op,uint16_t handle,uint8_t error)
+{ assert(link==link_bytes && op==2 && handle==0 && error==4); ++error_replies; }
 void *cs_tl_find_by_lcid(uint8_t protocol,uint16_t lcid)
 { assert(protocol==1); return connected && lcid==7?link_bytes:NULL; }
 void native_cs_task_send(void *link) { assert(!irq_depth && !in_irq); assert(link); ++resumes; }
+void __real_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t length,uint32_t reason)
+{
+    assert(address && length==6 && reason==17 && !irq_depth && !in_irq);
+    if (expect_cancel_before_delete) {
+        assert(completions==expect_cancel_before_delete && completed_result==AUDIO_E_CANCELLED);
+        unsigned before=resumes;
+        cs_task_send(link_bytes); /* native cs_tl_done drains queued requests */
+        assert(resumes==before); /* no new request while native object is freed */
+    }
+    ++deletions; connected=0;
+}
 void __real_ssap_recv_tm_data_cbk(uint32_t type,void *msg)
 { assert(!irq_depth); assert(type==7 && msg==envelope); ++delegates; }
 void *btos_new(uint32_t n)
@@ -62,7 +99,7 @@ static audio_ssap_ops app={NULL,NULL,NULL,access_method,method,complete,fault};
 static void bind_next(void)
 {
     connected=1; memset(link_bytes,0,sizeof(link_bytes)); put16(link_bytes+22,7);
-    link_bytes[26]=1; link_bytes[30]=2; ++generation;
+    link_bytes[26]=1; link_bytes[30]=2; put16(link_bytes+28,251); ++generation;
     assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_OK);
 }
 static void teardown(void)
@@ -127,8 +164,65 @@ int main(void)
     __wrap_ssap_recv_tm_data_cbk(7,envelope); assert(faults==3);
     assert(ws63_native_ssap_poll()==AUDIO_E_STATE && faults==4 && fault_result==AUDIO_E_DATA); teardown();
     put16(envelope,99); __wrap_ssap_recv_tm_data_cbk(7,envelope); assert(delegates==2);
+    bind_next();
+    assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_OK);
+    ingress(request,sizeof(request));
+    uint8_t peer[6]={0}; unsigned before_methods=methods;
+    expect_cancel_before_delete=completions+1;
+    __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17);
+    assert(deletions==1 && !connected && methods==before_methods);
+    assert(ws63_native_ssap_detach(7)==AUDIO_E_STATE); /* hook already detached */
+    /* Same native address and LCID, fresh generation: no inherited RX/callback. */
+    bind_next(); assert(ws63_native_ssap_poll()==AUDIO_OK && methods==before_methods);
+    teardown(); expect_cancel_before_delete=0;
+    __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17); assert(deletions==2);
     ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
-    assert(stats.queue_overflow==1 && stats.native_resumed==1 && stats.send_failed==1 && stats.stale==1);
+    assert(stats.queue_overflow==1 && stats.native_resumed==1 && stats.send_failed==1 && stats.stale==2);
+    assert(stats.native_disconnect==1 && stats.detach_failed==0);
+    connected=1; put16(link_bytes+28,1000);
+    const uint8_t bad_mtu[]={2,3,250,0,1,1};
+    __wrap_ssaps_exchange_info_req_handle(link_bytes,bad_mtu,sizeof(bad_mtu));
+    assert(error_replies==1 && get16(link_bytes+28)==1000 && info_requests==0);
+    const uint8_t mtu_only[]={2,1,0,2}; /*512, no version field*/
+    __wrap_ssaps_exchange_info_req_handle(link_bytes,mtu_only,sizeof(mtu_only));
+    const uint8_t normalized_mtu[]={2,3,0,2,0,0};
+    assert(info_requests==1 && !memcmp(normalized_info,normalized_mtu,6) && get16(link_bytes+28)==512);
+    const uint8_t version_only[]={2,2,1,2};
+    __wrap_ssaps_exchange_info_req_handle(link_bytes,version_only,sizeof(version_only));
+    assert(info_requests==2 && get16(normalized_info+2)==512 && get16(normalized_info+4)==0x0201);
+    const uint8_t ext_only[]={2,4,0x0c,7,0,0};
+    __wrap_ssaps_exchange_info_req_handle(link_bytes,ext_only,sizeof(ext_only));
+    assert(info_requests==3 && normalized_info[1]==3 && get16(normalized_info+4)==0);
+    __wrap_ssaps_exchange_info_req_handle(link_bytes,ext_only,sizeof(ext_only)-1);
+    assert(error_replies==2 && info_requests==3);
+    const uint8_t response_info[]={3,3,0,2,1,1};
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,response_info,sizeof(response_info));
+    assert(!info_responses); /* no pending native task */
+    put16(link_bytes+8,321); put16(info_task+24,222);
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,response_info,sizeof(response_info));
+    assert(!info_responses); /* queued but not sent */
+    link_bytes[31]=1; put16(info_task+24,0);
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,response_info,sizeof(response_info));
+    assert(!info_responses); /* different request */
+    put16(info_task+24,222);
+    const uint8_t bad_rsp[]={3,3,250,0,1,1};
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,bad_rsp,sizeof(bad_rsp));
+    assert(info_failures==1 && get16(link_bytes+28)==512);
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,response_info,sizeof(response_info));
+    assert(info_responses==1 && !memcmp(normalized_info,response_info,6));
+    put16(link_bytes+28,1000);
+    const uint8_t large_peer[]={3,1,0xff,0xff};
+    __wrap_ssapc_exchange_info_rsp_handle(link_bytes,large_peer,sizeof(large_peer));
+    assert(info_responses==2 && get16(link_bytes+28)==1000 && get16(normalized_info+2)==1500);
+    ws63_native_ssap_get_stats(&stats);
+    assert(stats.info_unsolicited==3 && stats.info_rejected==3 && stats.info_validated==5);
+    connected=0; bind_next();
+    tid=8; __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17); tid=7;
+    assert(connected && deletions==2); /* retain referenced native object */
+    assert(ws63_native_ssap_poll()==AUDIO_E_STATE && fault_result==AUDIO_E_CONTEXT);
+    __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17);
+    assert(!connected && deletions==3);
+    ws63_native_ssap_get_stats(&stats); assert(stats.detach_failed==1);
     assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
     return 0;
 }

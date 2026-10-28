@@ -30,7 +30,15 @@ def audit_host_link(nm, disassembly):
         'gate_has_original_fallback':'<native_cs_task_send>' in body('cs_task_send'),
         'original_sender_does_not_reenter_gate':'<cs_task_send>' not in body('native_cs_task_send'),
         'unowned_receive_has_original_fallback':'<ssap_recv_tm_data_cbk>' in body('__wrap_ssap_recv_tm_data_cbk'),
+        'disconnect_closes_method_owner':'<__wrap_gle_ssap_delete_tl_link_by_addr>' in body('gle_disconnect_create_cfm'),
+        'cleanup_closes_method_owner':'<__wrap_gle_ssap_delete_tl_link_by_addr>' in body('gle_device_link_remove_all'),
+        'close_has_native_cleanup':'<gle_ssap_delete_tl_link_by_addr>' in body('__wrap_gle_ssap_delete_tl_link_by_addr'),
+        'info_request_validated':'<__wrap_ssaps_exchange_info_req_handle>' in body('ssap_recv_data_ind_cbk'),
+        'info_response_validated':'<__wrap_ssapc_exchange_info_rsp_handle>' in body('ssap_recv_data_ind_cbk'),
     }
+    def address(name):
+        return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
+    checks['info_task_identity_alias_matches']=address('native_ssapc_exchange_info_task_send')==address('ssapc_exchange_info_task_send')
     if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
     return {'scope':'static ELF/ABI inspection only; no real channel bound','checks':checks}
 
