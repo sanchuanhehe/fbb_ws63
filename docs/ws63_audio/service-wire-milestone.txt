@@ -1,0 +1,99 @@
+Standard PCM service wire foundation (2026-10-29)
+================================================
+Predecessor:3a7ca9bc3 (Hi3322 evidence integration); goal remains active M0-M5.
+This is a protocol implementation increment, NOT an audio-service/RF acceptance.
+No board was flashed/reset; installed r3 images and all prior failures remain.
+
+Source and protocol boundary
+----------------------------
+src/application/ws63/ws63_audio/core/audio_service_wire.[ch] is shared by the
+normal firmware component and host library. It reuses audio_pcm.c; no duplicate
+PCM encoding table or new session/lifecycle state machine is introduced.
+Local opensparklink T/XS30003-2025, extracted at
+/tmp/ws63-audio-standards/30003.txt, tables2,9-10,13-18,26-28 are the source.
+Original PDF: /home/sanchuanhehe/Documents/opensparklink/sparklink-standards/
+30_基础应用层/T-XS-30003-2025_V1.1.0_星闪无线通信系统-基础应用层-音频流配置与传输管理.pdf
+Source PDF hash, fresh pdftotext command/output and comparison against the text
+reviewed here are in artifacts/ws63-audio/service-wire-milestone/standard.json.
+
+Implemented:
+- Table28 complete capability envelope: codec count, five-byte PCM codec ID,
+  codec-specific TLVs, unicast bitmap and supported stream-type bitmap.
+  Explicit maximum320/640 prevents mistaking AUDIO_MAX_SDU for tested RF capacity.
+  No5ms/160B support or radio advertisement is added by this codec.
+- Peer capability validation with bounded traversal of unknown codecs, matching
+  PCM capability, communication and stream type; malformed lengths/duplicates
+  are rejected. Existing PCM validation rejects unsupported sampling/SDU modes.
+- Table26/27 property-group encoder references actual capability/type handles
+  in bitmap order. Group0 is valid here; table2 access-point group/AP IDs must
+  be nonzero. Unconfigured AP encodes content length0, not fake configuration.
+- Config/open/start/stop/release request envelopes: structural validation before
+  exposing borrowed views, LE16 configuration lengths, exact count/length,
+  trailing-byte/truncation/duplicate-AP rejection. Up to255 entries can be
+  validated using a32-byte bitmap and iterator; no per-entry heap or copies.
+  Unknown/zero AP IDs remain available for the SERVICE to return result04.
+- Table10 PCM codec-item decoding validates the full five-byte standard ID and
+  inner codec parameter length; consumed length permits later QoS/metadata
+  parsing. This function DOES NOT validate a complete configuration transaction.
+- Table17 per-AP response encoding preserves request order/count and enforces
+  mandatory extra information for errors05-0a. High bit is encoded only with
+  additional information (other-errorff is already defined by the standard).
+  Capacity/format failure occurs before writing output. Result01 recommendation
+  layout and application-specific result formats are deliberately not faked.
+
+No requests are accepted on the real radio merely because these codecs compile.
+The normal backend capability gate remains closed and the existing service-db
+fixture still rejects method execution. Native property registration/read,
+capability publication and positive configuration dispatch are not connected.
+
+Validation and retained failure
+-------------------------------
+artifacts/ws63-audio/host-service-wire-r1/:20/21 passed, new request-vector test
+failed because its codec parameter length said29 while the independently listed
+standard PCM configuration contains30 bytes. The parser correctly rejected the
+inconsistent vector. r1 source/log/results are retained; production parser was
+not weakened. Corrected the vector's length field to30.
+artifacts/ws63-audio/host-service-wire-r2/:21/21 ASan+UBSan host test groups PASS.
+New test_service_wire.c covers literal capability/group/AP/request/response
+vectors, every truncation of valid envelopes/items, unknown/duplicate codec,
+all255 AP entries, duplicate IDs, foreign vendor ID, unsupported PCM parameter,
+reply-capacity atomicity, required extra-info and unsupported recommendations.
+These are host protocol/model results, not hardware results. LeakSanitizer is
+disabled by the existing harness's ptrace environment limitation.
+
+artifacts/ws63-audio/build-service-wire-core-r1/:normal independent ws63-audio
+RISC-V build succeeded with WS63_ISO_PROBE=0, no control-node/diagnostic flags.
+ELF/map/signed image/FWPKG/config/source snapshots/ABI audits retained; Host21,
+config27 and LLCP63 call-site checks all pass. Linking
+may discard unreferenced wire functions: build success does not prove runtime
+service binding. This candidate was NOT flashed.
+Signed image SHA256:
+85fc6ff76f02306367e52a98fe6c0e2cae4cd21ffc50b9e3283e18b34eece596
+ELF SHA256:
+bfccb647ea46b968293272d50ea662f79eba0b7026532ca030f04590848744c7
+Only a header contract comment was added after the build/test snapshot; executable
+source matches that snapshot. Release evidence records the exact comparison.
+
+Reproduction from repository root (new artifact names required):
+TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp
+export TMPDIR
+python3 tools/ws63_audio/test_host.py NAME --sanitize
+python3 tools/ws63_audio/build_audio.py NAME
+Do not overlap SDK builds. Neither command flashes/resets a board.
+
+Next actual service work / unchanged acceptance
+-----------------------------------------------
+Bind0605 source/sink properties and0606 groups/capabilities to native SSAP,
+read them from the peer and verify actual handles/values. Implement full
+single-step and staged configuration, metadata/codec/QoS recommendations,
+native backend admission and transactional rollback. In particular, section
+8.2.3.1 rejects a failed single-step configuration to unconfigured state;
+8.2.3.2 retains prior completed stages for retry. A generic memcpy rollback is
+not sufficient. Result00 cannot mean merely parsed/queued, and result01 must
+include the correct recommendation or assigned port information.
+Open/start/stop/release must use normal asynchronous ISO completion and events,
+with one SSAP channel owner and actual security checks. Then exercise320B/10ms
+and640B/20ms via formal callbacks. Keep Hi3322 reference timing distinctions,
+10ms/320B+60ms RX baseline and unresolved host-field units.
+Historical79/80 loss and content-failure cleanup gap remain open alongside this
+work; source/parser models do not resolve them. M0-M5 remain incomplete.

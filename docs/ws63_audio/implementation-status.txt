@@ -126,6 +126,15 @@ is not100SDU/s PCM. ROM/Flash/r40/16B/wide-window artifacts are preserved.
 No calibrated one-way100ms, encrypted PCM, long-running PCM or certification
 pass is claimed. See execution-plan.txt for all original acceptance thresholds.
 
+Standard service wire foundation (2026-10-29)
+--------------------------------------------
+service-wire-milestone.txt records bounded PCM capability/AP/group envelopes,
+control-request iteration, codec-item validation and per-AP response encoding.
+21/21 host groups pass ASan/UBSan; normal RISC-V build and ABI audits pass.
+No hardware run, native property binding, configuration commit/rollback,
+recommendation semantics or positive audio-service acceptance is established.
+The full M0-M5 scope and capability gate remain unchanged.
+
 Hi3322 reference integration (2026-10-29; static only)
 ---------------------------------------------------
 hi3322-reference.md is the maintained evidence/design/implementation/result

@@ -19,8 +19,13 @@ Inputs: component source and tests. Outputs: source snapshot, compiler/test
 logs, JUnit XML, result.json with source hashes and Git provenance. LeakSanitizer
 is disabled for this environment's ptrace restriction. Tests exercise host
 models, native ABI stubs and standard SSAP method wire/fragment/timeout cases;
-passing them does not establish RF acceptance. The SSAP module is not yet wired
-to native channel dispatch; see docs/ws63_audio/ssap-method-milestone.txt.
+passing them does not establish RF acceptance. The method engine now has a
+single-owner native channel binding; service-discovery-milestone.txt records
+typed discovery RF evidence. Positive audio-service dispatch remains incomplete.
+The current21st group audio_service_standard_wire checks T/XS30003 capability,
+group/AP, control-request and response envelopes; service-wire-milestone.txt
+records scope and retained failure. Its pass does not establish native property
+binding, positive configuration, ISO completion or radio PCM acceptance.
 
 Hi3322 static reference audit (read-only source; NO build/flash/reset/device access)
   python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-reference-example
