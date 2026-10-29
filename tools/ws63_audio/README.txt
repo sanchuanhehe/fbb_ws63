@@ -27,6 +27,14 @@ group/AP, control-request and response envelopes; service-wire-milestone.txt
 records scope and retained failure. Its pass does not establish native property
 binding, positive configuration, ISO completion or radio PCM acceptance.
 
+Configuration planner (host/core only; no positive native method yet)
+The23rd host group audio_service_configuration_transactions checks single-step
+and staged rollback, PCM/SLE recommendations, AP TLVs, truncation and explicit
+320/640B admission. See docs/ws63_audio/service-config-milestone.txt for the
+limited metadata/QoS policy and remaining service-owner/backend work. The
+normal build includes this source; unreferenced code may be link-GC removed.
+No configuration success, ISO establishment or latency is inferred from tests.
+
 PCM close ownership regression (same host runner; no device access)
 The22nd group pcm_fixture_close_ownership executes the actual PDU fixture and
 periodic RX code with native TX/resource stubs. It feeds79/80 callback frames,
@@ -70,6 +78,12 @@ commands supplied in the manifest. Output: a NEW artifacts/ws63-audio/NAME with
 result.json, object hashes, all replay commands, nine complete object disassemblies
 and symbol tables, three raw group tables, header copies and repository provenance.
 All182 retained objects must byte-match archive members; any mismatch exits1.
+Optional --configuration on both audit/test entry points performs an incremental
+review of saf_asm_commom.c.obj and saf_asm_server.c.obj only: verifies the pinned
+SAF archive hash/member count and both object bytes, then saves full disassembly
+and symbols. It does not re-extract the original178 objects or audit all four
+libraries; result.review_scope records this distinction. Outputs remain under a
+fresh NAME. Tests corrupt temporary manifest/object copies, never original files.
 The test entry verifies a real matching audit and two negative cases (manifest
 hash and retained-object corruption) using temporary copies; it never alters
 the original artifacts/libraries. Outputs include per-case logs and results.

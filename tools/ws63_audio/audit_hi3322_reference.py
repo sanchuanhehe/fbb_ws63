@@ -38,7 +38,7 @@ def object_path(reference, library, member):
     return reference / library / ('' if library == 'libbth_gle' else 'objects') / member
 
 
-def audit(reference, sdk, tool_dir, output):
+def audit(reference, sdk, tool_dir, output, configuration=False):
     output.mkdir(parents=True, exist_ok=False)
     report = {'scope': 'static provenance and regenerated evidence only; no RF/latency acceptance',
               'repository': repository_state(), 'libraries': {}, 'commands': [],
@@ -62,7 +62,9 @@ def audit(reference, sdk, tool_dir, output):
         manifest = json.loads(manifest_bytes)
         if set(manifest) != set(PINNED):
             raise ValueError('Manifest library set differs from reviewed version')
-        for name, (expected_hash, count) in PINNED.items():
+        selected_libraries = {'libbth_saf.a': PINNED['libbth_saf.a']} if configuration else PINNED
+        configuration_objects = ('saf_asm_commom.c.obj', 'saf_asm_server.c.obj')
+        for name, (expected_hash, count) in selected_libraries.items():
             entry = manifest[name]
             source = Path(entry['source'])
             actual = sha(source.read_bytes())
@@ -71,7 +73,7 @@ def audit(reference, sdk, tool_dir, output):
             members = run([tool_dir / 'llvm-ar', 't', source]).decode().splitlines()
             if len(members) != len(set(members)):
                 raise ValueError(f'{name}: duplicate member names require explicit review')
-            selected = members if count is not None else list(HOST_OBJECTS)
+            selected = list(configuration_objects) if configuration else members if count is not None else list(HOST_OBJECTS)
             if count is not None and (len(members) != count or entry['members'] != count):
                 raise ValueError(f'{name}: member count mismatch')
             if count is None and entry['objects'] != selected:
@@ -89,26 +91,28 @@ def audit(reference, sdk, tool_dir, output):
                                          'archive_members': len(members), 'objects': verified}
         # Old excerpts remain untouched. Re-derive complete reviewed objects so
         # local OUTLINED_FUNCTION names cannot be confused across object files.
-        for library, member in REVIEW_OBJECTS:
+        review = tuple(('libbth_saf', member) for member in configuration_objects) if configuration else REVIEW_OBJECTS
+        for library, member in review:
             obj = object_path(reference, library, member)
             save(f'{library}-{member}.asm', run([tool_dir / 'llvm-objdump', '-dr', obj]))
             save(f'{library}-{member}.symbols', run([tool_dir / 'llvm-nm', '-a', obj]))
-        for member, section in (
+        for member, section in (() if configuration else (
             ('ssf_as_client.c.obj', 'g_sle_as_tws_music_group_param'),
             ('ssf_as_client.c.obj', 'g_sle_as_tws_tele_group_param'),
             ('ssf_autorate_config.c.obj', 'g_default_ssf_iso_group_param'),
-        ):
+        )):
             save(section + '.txt', run([tool_dir / 'llvm-objdump', '-s',
                  '--section=.data.' + section, object_path(reference, 'libsle_service', member)]))
-        for rel in ('protocol/bt/host/include/sle/sle_service/ssf_as_stru.h',
-                    'include/middleware/services/bts/sle/sle_errcode.h'):
+        for rel in (() if configuration else ('protocol/bt/host/include/sle/sle_service/ssf_as_stru.h',
+                    'include/middleware/services/bts/sle/sle_errcode.h')):
             header = sdk / rel
             data = header.read_bytes()
             report['inputs'][str(header)] = sha(data)
             save(header.name, data)
         # Inventory all side-thread inputs; these hashes identify what was read,
         # not a semantic endorsement of prose, symbols or previously cut excerpts.
-        for path in sorted(reference.rglob('*')):
+        inventory = [reference/'manifest.json'] if configuration else sorted(reference.rglob('*'))
+        for path in inventory:
             if path.is_file():
                 report['inputs'][str(path.relative_to(reference))] = sha(path.read_bytes())
         for tool in ('llvm-ar', 'llvm-objdump', 'llvm-nm'):
@@ -117,6 +121,7 @@ def audit(reference, sdk, tool_dir, output):
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
         report['errors'].append(str(error))
     report['passed'] = not report['errors']
+    report['review_scope'] = 'configuration: two SAF objects only' if configuration else 'full original reference set'
     report['verified_objects'] = sum(len(lib['objects']) for lib in report['libraries'].values())
     (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({'passed': report['passed'], 'verified_objects': report['verified_objects'],
@@ -130,11 +135,12 @@ def main():
     parser.add_argument('--reference', type=Path, default=DEFAULT_REFERENCE)
     parser.add_argument('--sdk', type=Path, default=DEFAULT_SDK, help='Header source root')
     parser.add_argument('--tool-dir', type=Path, default=DEFAULT_TOOLS)
+    parser.add_argument('--configuration', action='store_true', help='Incremental review of two SAF configuration objects only')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
         parser.error('name must be one new directory name')
     return audit(args.reference.resolve(), args.sdk.resolve(), args.tool_dir.resolve(),
-                 ROOT / 'artifacts/ws63-audio' / args.name)
+                 ROOT / 'artifacts/ws63-audio' / args.name, args.configuration)
 
 
 if __name__ == '__main__':

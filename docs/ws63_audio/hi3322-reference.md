@@ -40,6 +40,8 @@
 
 后续增量验证见 `pcm-close-milestone.txt`：分离夹具资源退役与内容判定，22项主机测试及两种物理角色各80帧/方向短测通过，属性读取也已交换角色。两轮均未触发负面PCM判定；失败后的完整硬件清理仍未验收，旧79/80失败不被抵消。H5/H8的完整公共数据面、时钟与延迟边界保持未完成。
 
+增量 H9 **D/I**：`saf_asm_server.c.obj::asms_encode_ep_data_field`写入1B类型和1B长度，`asm_encode_ep_field`分别打包codec、QoS和元信息；`asms_encode_ep_rsp`的SLE QoS推荐为1+2+11B。`hi3322-configuration-r1`仅核验两个SAF对象。**S/实现**：`core/audio_service_config.[ch]`和`audio_service_wire.[ch]`分别实现配置提案、属性外层TLV和推荐响应，避免将方法配置字节当属性。**验证**：23项主机测试及普通构建通过，原生方法尚未绑定，媒体ID归属/活动重配置仍待接入；细节与精确证据见 `service-config-milestone.txt`。不据此宣称Hi3322 PCM或WS63 M2完成。
+
 更精确的回调引用：原产物 `sle_as_iso_label_report_cbk-0.asm` 是客户端路径，不能用它证明服务端复制入队；核查入队必须使用服务端对象的 report/update 及同对象 outlined helper。即使看到释放分支，也不能推断所有成功/失败路径无泄漏。
 
 ## 固定设计边界与后续实现顺序

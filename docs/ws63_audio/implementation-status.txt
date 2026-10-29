@@ -7,14 +7,21 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:bfbb81b5dad14996f03010a5d3e845b24e258f41.
+Current source predecessor:4da488ee309596cd890a5cc927a6e052d1d34d1e.
 For this change's commit, firmware hashes, exact tests and limitations see
-pcm-close-milestone.txt and artifacts/ws63-audio/pcm-close-milestone/release.json.
+service-config-milestone.txt and artifacts/ws63-audio/service-config-milestone/release.json.
+Latest hardware evidence remains pcm-close-milestone.txt; config core is not flashed.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
 Implemented boundaries and evidence
 -----------------------------------
+Configuration transaction core:
+  service-config-milestone.txt: single-step/staged proposals, failure rollback,
+  PCM/SLE QoS recommendations and configured AP TLVs;23 host sanitizer groups
+  and ordinary RISC-V build pass. Native1017 dispatch still rejects; media-ID
+  ownership, optional metadata, active reconfiguration and real ISO admission
+  remain open. No firmware flashed and no public capability gate enabled.
 Native RX:
   ISR bounded copy into owned pool, descriptor release, Host worker callback;
   bad descriptor quarantine and alternate FSM ownership.

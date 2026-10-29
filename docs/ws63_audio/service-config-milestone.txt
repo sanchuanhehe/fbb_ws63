@@ -1,0 +1,77 @@
+音频配置事务核心：单步、分步、推荐参数与访问点编码
+==================================================
+2026-10-29。前置提交4da488ee309596cd890a5cc927a6e052d1d34d1e。
+当前M0～M5 goal仍active。本阶段没有烧录或复位，不是正向SSAP配置真机验收。
+当前板上仍为pcm-close候选：23121305=node1/G、23121301=node2/T。
+
+规范与静态证据
+--------------
+T/XS30003-2025 V1.1：表2/3访问点、表6单播SLE QoS、表10/11配置/元信息、
+表17～19逐AP响应/推荐，§8.2.3.1单步失败未配置、§8.2.3.2分步失败可重试。
+固定PDF及提取文本见service-wire-milestone的standard.json和standard-30003.txt。
+表6引用的10003 §8.4.5与本机V1.1目录不符；实查参数命令在§8.10.1：
+SDU周期为3B、255..0xfffff us，组/集合0..0xef，SDU最大0..0xfff B，
+最大传输时延5..4000ms，重传次数1B；缓存时延由30003定义为LE16 ms。
+原PDF SHA和重新提取的10003文本保存在artifacts/ws63-audio/service-config-milestone。
+未把这些服务/DLI值直接写入WS63或Hi3322 HCI结构；125us单位不得跨版本套用。
+
+Hi3322增量核查：沿用已核查libbth_saf归档SHA，--configuration仅比对两个原对象，
+保存完整反汇编/符号表，不重复提取178个对象。hi3322-configuration-r1/result.json。
+- saf_asm_server.c.obj::asms_encode_ep_data_field 0x0c分配2字节，0x14写type，
+  0x24调用asm_encode_ep_field，0x2c～0x34以新增长度写入第二字节：属性外层T/L各1B。
+- saf_asm_commom.c.obj::asm_encode_ep_field codec分支写5B ID+1B参数长度+参数；
+  QoS分支写2B通信/透传及13B参数，其中SDU间隔通过bg_put_le24打包。
+- saf_asm_server.c.obj::asms_encode_ep_rsp 0xd6～0x130的SLE推荐分支写
+  type1B+通信/透传2B+11B，省去集合/组ID；QoS字段顺序与表19交叉核对。
+上述为指令及重定位的静态推导，不是Hi3322硬件结果，也不证明PCM服务或时延。
+未复制Hi3322代码、OpenHarmony运行时；仅以行为和标准指导独立实现。
+
+实现
+----
+core/audio_service_config.[ch]：不拥有链路的配置提案器。输入current只读，输出next
+和标准逐AP结果，调用方必须先保证响应所有权，再提交next；不能将返回AUDIO_OK
+当成配置成功，仍须检查outcome。各客户端/AP实例、实际权限、代次、媒体ID归属、
+活动通道禁止修改及最终后端能力由Host服务所有者负责，尚未接入原生方法回调。
+单步有效参数更新codec/QoS/metadata；参数拒绝清空next。分步依次metadata→codec→
+QoS；失败保留前序配置，metadata/codec成功重试清除后续阶段。完整配置后拒绝再次
+直接配置，须由后续生命周期重配置/释放事务处理。格式/API错误保持输出不变。
+返回码0x01时携带真实PCM或QoS推荐内容，表17编码设置附加信息位，不产生ISO成功。
+访问点属性按外层TLV编码；不得把没有外层长度的配置请求直接当属性返回。
+
+当前显式策略（不是全部标准配置能力）
+------------------------------------
+16kHz/signedLE16/mono、320B/10ms；只有调用者明确admit640才接受640B/20ms。
+周期单播SLE、20ms传输要求、60ms缓存要求、请求重传次数0。这些是拟协商参数，
+尚未验证后端能按该请求完成建链/时延；不能因此开放公共平台能力门。
+元信息要求undefined stream+long duration+1..8个不重复媒体ID。ID必须再与真实媒体
+服务核对，测试ID7只是主机向量。其他媒体角色/可选元信息、非透传端口、活动通道
+重配置、缺失字段的互通策略仍待补；本阶段不宣称完整30003或M2通过。
+已有60ms RX目标与10ms/320B基线不变；未实现真实sink或缩短缓存，没有5ms能力。
+
+验证与复现
+----------
+TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp; export TMPDIR
+python3 tools/ws63_audio/test_host.py NAME --sanitize
+python3 tools/ws63_audio/build_audio.py NAME
+python3 tools/ws63_audio/audit_hi3322_reference.py NAME --configuration
+python3 tools/ws63_audio/test_hi3322_reference.py NAME --configuration
+工具均不访问设备；依赖和输出见tools/ws63_audio/README.txt。
+host-service-config-r1：23/23 ASan/UBSan主机测试通过，LSan按既有环境限制关闭。
+独立字节向量验证配置项六种顺序、三个阶段/失败回滚、完整配置属性74B、推荐0x81
+响应、截断不改输出、短buffer不写、640B显式门限；没有替代原生SSAP/实际ISO测试。
+hi3322-configuration-tests-r1：匹配2对象通过、错误manifest哈希和对象改坏两项拒绝，3/3。
+新增审计分支后，hi3322-configuration-default-regression-r1的原默认模式3/3回归也通过；
+这是工具回归核验，不是重复恢复源码或重新进行语义分析。
+build-service-config-core-r1：普通RISC-V构建通过；未烧录，未接入的函数可被链接GC。
+签名镜像4e0d370050293216d5b98264acfe6474d6b6bd9d02320cf233ca330cafdf4f63。
+ELF 0b1df8a60b8afdbebedd555526fdd46ee8102639583a6d173a35321212720f41。
+精确源码commit/快照一致性/证据哈希见artifacts/ws63-audio/service-config-milestone/release.json。
+
+下一接入与未完成边界
+--------------------
+由当前SSAP唯一处理者路由实际1017方法，将配置状态映射到各客户端源/宿AP，
+响应入队前提交能力/资源审查并更新可读属性；成功不等于开启或传输。核实所选PCM
+应用角色的元信息需求/媒体实例，不能拿主机ID伪装实际服务。随后接正常ISO开启、
+异步完成、开始/停止/释放/事件，以及活动重配置与失败回滚。当前方法仍明确拒绝。
+负面内容清理硬件验收、自然79/80、同步/恢复、公开数据面、640B空口、安全、时延
+校准、长测和完整普通SLE/GT-TE保持未完成。原失败及r40/16B/宽窗口对照不变。

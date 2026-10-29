@@ -13,6 +13,7 @@ from audit_hi3322_reference import (DEFAULT_REFERENCE, DEFAULT_SDK, DEFAULT_TOOL
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='Fresh artifact directory name')
+    parser.add_argument('--configuration', action='store_true', help='Test the two-object incremental review')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
         parser.error('name must be one new directory name')
@@ -23,13 +24,13 @@ def main():
     def check(case, reference, expected_error=None):
         target = output / case
         with (output / (case + '.log')).open('w') as log, redirect_stdout(log):
-            rc = audit(reference, DEFAULT_SDK, DEFAULT_TOOLS, target)
+            rc = audit(reference, DEFAULT_SDK, DEFAULT_TOOLS, target, args.configuration)
         result = json.loads((target / 'result.json').read_text())
         if expected_error:
             ok = (rc == 1 and not result['passed'] and
                   any(expected_error in error for error in result['errors']))
         else:
-            ok = rc == 0 and result['passed'] and result['verified_objects'] == 182
+            ok = rc == 0 and result['passed'] and result['verified_objects'] == (2 if args.configuration else 182)
         checks.append({'case': case, 'passed': ok, 'returncode': rc,
                        'expected_error': expected_error, 'result': str(target / 'result.json')})
 
@@ -43,7 +44,10 @@ def main():
             else:
                 objects = reference / 'libbth_saf/objects'
                 objects.mkdir(parents=True)
-                for index, src in enumerate(sorted((DEFAULT_REFERENCE / 'libbth_saf/objects').iterdir())):
+                sources=sorted((DEFAULT_REFERENCE / 'libbth_saf/objects').iterdir())
+                if args.configuration:
+                    sources=[src for src in sources if src.name in ('saf_asm_commom.c.obj','saf_asm_server.c.obj')]
+                for index, src in enumerate(sources):
                     dst = objects / src.name
                     if index == 0:
                         dst.write_bytes(src.read_bytes() + b'bad')

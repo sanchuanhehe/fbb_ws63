@@ -39,8 +39,21 @@ audio_result audio_as_encode_unconfigured_ap(uint8_t group,uint8_t ap,uint8_t *,
 /* Encode a table17 response for the verified request. Each result belongs to
  * the corresponding AP in request order. High-bit/additional-info rules are
  * checked. Runtime, not this codec, decides success and commits/rolls back.
- * Result01 recommendation layouts are deliberately not implemented here yet. */
+ * Result01 supports PCM recommendations and unicast SLE QoS recommendations;
+ * these serialize a proposal, not an installed or measured radio schedule. */
 typedef struct { uint8_t code; const uint8_t *information; uint16_t length; } audio_as_result;
 audio_result audio_as_encode_response(const audio_as_request *,const audio_as_result *,size_t count,
                                      uint8_t *,size_t,size_t *);
+/* Table19: type1/count1/PCM-id/parameter-length/parameters. */
+audio_result audio_as_recommend_pcm(const audio_pcm_format *,uint8_t *,size_t,size_t *);
+/* Table6 values; SDU interval in us, transport/playout delays in ms. This is
+ * the service wire contract, NOT a WS63/Hi3322 HCI structure or tick unit. */
+typedef struct {
+    uint32_t interval_us;
+    uint16_t maximum_sdu,transport_ms,buffer_ms;
+    uint8_t set_id,group_id,adaptation,retransmissions;
+} audio_as_sle_qos;
+audio_result audio_as_decode_qos_item(const uint8_t *,size_t,audio_as_sle_qos *,size_t *);
+audio_result audio_as_encode_qos_item(const audio_as_sle_qos *,uint8_t *,size_t,size_t *);
+audio_result audio_as_recommend_qos(const audio_as_sle_qos *,uint8_t *,size_t,size_t *);
 #endif

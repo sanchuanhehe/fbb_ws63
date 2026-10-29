@@ -4,6 +4,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_core.c
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
     ${WS63_AUDIO_DIR}/core/audio_service_wire.c
+    ${WS63_AUDIO_DIR}/core/audio_service_config.c
     ${WS63_AUDIO_DIR}/core/audio_media.c
     ${WS63_AUDIO_DIR}/core/audio_periodic.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c

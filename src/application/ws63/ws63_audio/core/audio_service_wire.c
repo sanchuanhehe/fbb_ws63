@@ -7,6 +7,54 @@ static uint32_t get32(const uint8_t *p)
 static void put16(uint8_t *p,uint16_t n) { p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8); }
 static void put32(uint8_t *p,uint32_t n)
 { put16(p,(uint16_t)n);put16(p+2,(uint16_t)(n>>16)); }
+static uint32_t get24(const uint8_t *p) { return get16(p)|((uint32_t)p[2]<<16); }
+static void put24(uint8_t *p,uint32_t n) { put16(p,(uint16_t)n);p[2]=(uint8_t)(n>>16); }
+static int valid_qos(const audio_as_sle_qos *q)
+{
+    /* T/XS10003-2025 V1.1 §8.10.1 (30003's §8.4.5 reference is stale).
+     * Keep DLI range validation separate from the platform admission policy. */
+    return q && q->set_id<=0xef && q->group_id<=0xef && q->adaptation<=1 &&
+        q->interval_us>=255 && q->interval_us<=0xfffff && q->maximum_sdu<=0xfff &&
+        q->transport_ms>=5 && q->transport_ms<=4000;
+}
+audio_result audio_as_decode_qos_item(const uint8_t *p,size_t n,audio_as_sle_qos *out,size_t *used)
+{
+    if(!p || !out || !used)return AUDIO_E_ARGUMENT;
+    if(n<3)return AUDIO_E_DATA;
+    if(p[0]!=2 || p[1]!=0 || p[2]!=2)return AUDIO_E_UNSUPPORTED;
+    if(n<16)return AUDIO_E_DATA;
+    audio_as_sle_qos q={get24(p+6),get16(p+9),get16(p+12),get16(p+14),p[3],p[4],p[5],p[11]};
+    if(!valid_qos(&q))return AUDIO_E_UNSUPPORTED;
+    *out=q;*used=16;return AUDIO_OK;
+}
+audio_result audio_as_encode_qos_item(const audio_as_sle_qos *q,uint8_t *p,size_t cap,size_t *length)
+{
+    if(!p || !length || !q)return AUDIO_E_ARGUMENT;
+    if(!valid_qos(q))return AUDIO_E_UNSUPPORTED;
+    if(cap<16)return AUDIO_E_QUEUE_FULL;
+    p[0]=2;p[1]=0;p[2]=2;p[3]=q->set_id;p[4]=q->group_id;p[5]=q->adaptation;
+    put24(p+6,q->interval_us);put16(p+9,q->maximum_sdu);p[11]=q->retransmissions;
+    put16(p+12,q->transport_ms);put16(p+14,q->buffer_ms);*length=16;return AUDIO_OK;
+}
+audio_result audio_as_recommend_qos(const audio_as_sle_qos *q,uint8_t *p,size_t cap,size_t *length)
+{
+    if(!q || !p || !length)return AUDIO_E_ARGUMENT;
+    if(!valid_qos(q))return AUDIO_E_UNSUPPORTED;
+    if(cap<14)return AUDIO_E_QUEUE_FULL;
+    /* Recommendation omits set/group identifiers. Hi3322 asms_encode_ep_rsp
+     * independently packs 1+2+11 bytes for this branch; no HCI units inferred. */
+    p[0]=2;p[1]=0;p[2]=2;p[3]=q->adaptation;put24(p+4,q->interval_us);
+    put16(p+7,q->maximum_sdu);p[9]=q->retransmissions;
+    put16(p+10,q->transport_ms);put16(p+12,q->buffer_ms);*length=14;return AUDIO_OK;
+}
+audio_result audio_as_recommend_pcm(const audio_pcm_format *format,uint8_t *p,size_t cap,size_t *length)
+{
+    if(!p || !length)return AUDIO_E_ARGUMENT;
+    uint8_t bytes[38]={1,1,0,0,0,0,0};size_t size=0;
+    audio_result r=audio_pcm_encode_config(format,bytes+8,30,&size);if(r!=AUDIO_OK)return r;
+    if(cap<8+size)return AUDIO_E_QUEUE_FULL;
+    bytes[7]=(uint8_t)size;memcpy(p,bytes,8+size);*length=8+size;return AUDIO_OK;
+}
 
 audio_result audio_as_next(audio_as_iterator *it,audio_as_entry *out)
 {
@@ -105,6 +153,21 @@ audio_result audio_as_encode_unconfigured_ap(uint8_t group,uint8_t ap,uint8_t *o
 static int valid_result(const audio_as_result *r)
 {
     if(r->length && !r->information)return 0;
+    if(r->code==1) {
+        const uint8_t *p=r->information;size_t n=r->length;
+        if(!p || !n)return 0;
+        if(p[0]==1) {
+            if(n==2 && p[1]==0)return 1;
+            if(n<8 || p[1]!=1 || n!=8u+p[7])return 0;
+            for(unsigned i=2;i<7;i++)if(p[i])return 0;
+            audio_pcm_format f;return audio_pcm_decode_config(p+8,p[7],&f)==AUDIO_OK;
+        }
+        if(p[0]==2 && n==14 && p[1]==0 && p[2]==2) {
+            audio_as_sle_qos q={get24(p+4),get16(p+7),get16(p+10),get16(p+12),0,0,p[3],p[9]};
+            return valid_qos(&q);
+        }
+        return 0; /* Non-transparent ports require their actual allocator. */
+    }
     if(r->code==0 || (r->code>=2 && r->code<=4) || r->code==11 || r->code==12 || r->code==255)
         return r->length==0;
     if(r->code>=5 && r->code<=8) {
@@ -116,7 +179,7 @@ static int valid_result(const audio_as_result *r)
         for(unsigned i=1;i<r->length;i++)if(!r->information[i])return 0;
         return 1;
     }
-    return 0; /* recommendations and application-specific results need their own codecs */
+    return 0; /* application-specific results need their own codecs */
 }
 audio_result audio_as_encode_response(const audio_as_request *req,const audio_as_result *results,size_t count,
                                      uint8_t *out,size_t cap,size_t *length)
