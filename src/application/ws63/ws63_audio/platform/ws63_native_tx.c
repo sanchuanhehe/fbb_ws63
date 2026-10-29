@@ -45,6 +45,10 @@ static struct {
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
 } path;
+#ifdef WS63_AUDIO_NATIVE_TEST
+/* Counter-wrap model injection; absent from every device build. */
+void ws63_native_tx_test_submitted_count(uint32_t value) { path.stats.submitted=value; }
+#endif
 static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 #ifndef WS63_AUDIO_NATIVE_TEST
 static uint32_t u32(const uint8_t *p) { return u16(p)|((uint32_t)u16(p+2)<<16); }
@@ -131,7 +135,7 @@ audio_result ws63_native_tx_start_at(uint16_t h,uint32_t gen,uint64_t local_us)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
     if(r==AUDIO_OK && !live())r=AUDIO_E_STATE;
-    if(r==AUDIO_OK && (path.stats.submitted || path.not_before))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && (path.order || path.not_before))r=AUDIO_E_STATE;
     uint64_t now=uapi_tcxo_get_us();
     if(r==AUDIO_OK && (local_us<=now || local_us-now>100000u))r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK)path.not_before=local_us;

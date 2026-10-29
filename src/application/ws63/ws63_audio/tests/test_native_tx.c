@@ -84,6 +84,7 @@ static void retired_close(void)
     assert(ws63_native_tx_close(1,11)==AUDIO_OK);
     for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
 }
+extern void ws63_native_tx_test_submitted_count(uint32_t);
 int main(void)
 {
     env[351]=env[353]=1;
@@ -156,7 +157,10 @@ int main(void)
     retired_close();
     /* Reopen clears eligibility; expired stale time cannot carry into restart. */
     live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_test_submitted_count(UINT32_MAX);
     assert(ws63_native_tx_submit(1,11,1,data,320,80000)==AUDIO_OK);
+    ws63_native_tx_stats wrapped;ws63_native_tx_stats_get(&wrapped);assert(wrapped.submitted==0);
+    /* Statistics wrapping cannot reauthorize a before-first-submit operation. */
     assert(ws63_native_tx_start_at(1,11,70000)==AUDIO_E_STATE);
     program();returned(0x80,0);assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
     retired_close();

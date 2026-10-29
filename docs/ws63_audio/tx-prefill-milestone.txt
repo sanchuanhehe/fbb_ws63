@@ -136,3 +136,20 @@ contains full dependency, flash, capture and replay commands. Hardware steps
 write only authorized23121301/23121305 app0x230000 and reset them. Every build,
 flash and campaign uses a fresh artifact directory; never overlap operations
 on the same board or start a second shared-output SDK build.
+
+Host-only follow-up: submitted-statistic wrap (2026-10-29)
+-------------------------------------------------------
+Base source/hardware evidence: b07fd4b94a14bbd66bc91916edccaf5cfe4bea5a.
+The start-at gate previously used the 32-bit submitted statistic to decide
+whether the stream had accepted its first PCM. Wrapping that diagnostic count
+could permit a second start-at operation. Use the existing 64-bit admission
+order, which rejects further admissions at UINT64_MAX, for this lifecycle check.
+A test-only injection reproduces the wrap without billions of allocations;
+it is excluded from device builds by WS63_AUDIO_NATIVE_TEST.
+Reproduction: TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp
+python3 tools/ws63_audio/test_host.py host-tx-admission-wrap-r2 --sanitize
+Evidence: artifacts/ws63-audio/host-tx-admission-wrap-r1.console.log fails
+native_tx_ownership_model on the old guard (19/20); r2.console.log passes20/20
+with ASan/UBSan on the corrected guard. These are HOST MODEL results only.
+Installed r3 firmware remains the b07fd4b9 snapshot; this follow-up has NOT
+been flashed or verified at the counter boundary on hardware. M0-M5 stay open.
