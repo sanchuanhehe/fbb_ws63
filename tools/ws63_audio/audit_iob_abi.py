@@ -59,12 +59,12 @@ def main():
     for name in ('lm_gle_iob.c.obj', 'lm_gle_iob_fsm.c.obj', 'evt_task_gle_iob.c.obj', 'evt_task_gle_acb.c.obj',
                  'evt_task_gle_acb_isr.c.obj', 'hci_gle.c.obj', 'lm_gle_acb_srv_imb.c.obj',
                  'evt_task_gle_comm.c.obj','evt_task_gle_adv_isr.c.obj','evt_task_gle_initiate_isr.c.obj',
-                 'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj',
+                 'lm_gle_acb.c.obj','lm_gle_acb_srv_map.c.obj','lm_chnl_scan_gle.c.obj',
                  'lm_gle_iob_disc.c.obj','lm_gle_iob_fsm_tbl.c.obj','evt_task_gle_acb_instant.c.obj','dm_gle.c.obj'):
         obj(name)
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest()!=HOST_PIN:
         raise RuntimeError('Host changed; re-audit before interpreting command ABI')
-    for name in ('gle_hci_ui.c.obj','gle_hci_cmd.c.obj','gle_manager_ui.c.obj'):
+    for name in ('gle_hci_ui.c.obj','gle_hci_cmd.c.obj','gle_manager_ui.c.obj','gle_aa_manager_ui.c.obj','gle_hci_ev.c.obj','gle_manager.c.obj'):
         obj(name,HOST_LIB)
     iob_fsm=out/'lm_gle_iob_fsm_tbl.c.obj'
     state_bytes=section(iob_fsm,'.rodata.g_lm_gle_iob_sta_tbl')
@@ -109,8 +109,12 @@ def main():
     # ABI. These are manually interpreted, hash-pinned offsets, not inferred
     # C structs or proof that a negotiated configuration can be installed.
     startup_functions={
-        'gle_hci_ui.c.obj':('gle_hci_command_send',),
-        'gle_hci_cmd.c.obj':('gle_hci_command_check_send','gle_hci_internal_command_send'),
+        'lm_chnl_scan_gle.c.obj':('lm_chnl_scan_get_gle_chnl_map','lm_chnl_scan_compensate_gle_chnl_map'),
+        'gle_aa_manager_ui.c.obj':('gle_aa_cmd_set_public_address','gle_aa_reg_cfm_cbk','gle_aa_get_cfm_cbk_proc'),
+        'gle_hci_ev.c.obj':('gle_hci_cbk',),
+        'gle_manager.c.obj':('gle_hci_cmd_send_proc_cbk',),
+        'gle_hci_ui.c.obj':('gle_hci_command_send','pack_hci_gle_par'),
+        'gle_hci_cmd.c.obj':('gle_hci_command_check_send','gle_hci_internal_command_send','gle_hci_command_remove','gle_hci_command_clear','gle_hci_get_event_code_by_opscode'),
         'gle_manager_ui.c.obj':('gle_hci_cmd_send_proc',),
         'dm_gle.c.obj':('dm_gle_hci_set_chnl_cls_act','dm_gle_host_set_chnl_to_act','dm_gle_get_host_chnl_cls_map'),
         'lm_gle_iob_disc.c.obj':('lm_gle_iob_disc_without_terminate_act','lm_gle_iob_terminate_to_act',

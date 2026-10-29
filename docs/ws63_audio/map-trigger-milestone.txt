@@ -1,0 +1,135 @@
+正常Host信道分类命令、真实完成和双板地图事务
+============================================
+2026-10-29。Goal ACTIVE，完整M0～M5未完成。
+前置提交00e0a466b3133e273a093726668d414200d4ea28。
+本文件所在提交由 git log -1 -- docs/ws63_audio/map-trigger-milestone.txt 查询；
+提交后 artifacts/ws63-audio/map-trigger-milestone/release.json 记录准确源码提交、
+component源码逐字节对应、固件哈希和原始证据哈希。构建manifest仍保留实际
+构建时dirty状态，不倒改成干净构建。
+
+实现及真实ABI
+-------------
+新增platform/ws63_native_hci.[ch]，只提供版本受控Host0x0409分类入口，不是
+通用HCI绕过层或ISO准入。Host SHA:
+b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+Controller SHA:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+abi-map-trigger-r1/r2/r3保留原始对象/反汇编；r3补入扫描分类合并函数。
+
+pack_hci_gle_par(0x409,43,0x10409,7)创建40B节点，前置8B原生链表头。
+节点+4 opcode，+20事件，+24模式，+36确认槽。封装在发布前分配10B负载，
+复制输入，设置+0原生标志0x10000100、+12长度、+16负载地址、+32请求cookie。
+全部分配成功并再次核实存活G父代次及Host/HCI FSM身份后才交给原生队列；
+发布前失败释放自己所有的两块分配，发布后从不释放/取消原生命令。
+这避开了gle_hci_cmd_send_proc的void静默分配失败返回，不把void当接受证据。
+
+gle_hci_command_send→原生internal_command_send/check_send继续管理排队、credit、
+编码、定时器。command_remove及command_clear都先回调、后释放节点/负载。
+正式Host覆盖仅为gle_hci_cmd_send_proc_cbk新增原函数别名并弱化旧符号：
+- 精确匹配本组件拥有的节点，验证opcode、cookie和确认槽，复制实际结果。
+- 所有其他节点完整回退原函数，不抢占或注册第二个全局确认处理者。
+- 回调不调应用、不释放资源；状态留到原Host owner任务take_result消费。
+- 单未决命令；错误任务/代次不能消费，BUSY不允许复用；父断开后仍可收取真实
+  native clear结果，不因应用超时强制释放可能仍被引用的内存。
+- 原生确认槽43仅作自身节点标识，不注册或覆盖原槽43回调。
+
+command-complete真实4B载荷为opcode16、credit8、status8。回调status=0本身不
+代表Controller成功，封装核查响应长度/opcode/byte3；清队列status18为CANCELLED，
+其他错误保留原始状态。IRQ或错误任务回调记录上下文错误，不记成功。
+此边界没有通用生产请求取消/安全命令能力，不据此宣称ISO credit已实现。
+
+正式构建加入别名审计及真实gle_manager_init注册指针检查，原函数回退无递归。
+--map-update仅在--control-node启用G端一次请求，不在普通固件自动改分类图。
+分类作用于整个Controller，测试使用已授权隔离的两板环境。
+APP打印MAP_SUBMIT与MAP_COMPLETE分开；一秒后的父事务快照还必须通过独立检查。
+此前--require-map-transaction仍只是验收要求，不触发任何事件。
+
+关键判据修正与失败保留
+----------------------
+第一次正向映射control-map-trigger-forward-r1的唯一失败是map_requested_applied：
+Host请求00ffbfffffffffffff3f，但两端实际生效00ffbf3f00fcffffff3f，instant30320；
+HCI、原生ACK、事务一致性、SSAP错误事务和空帧IOB正常建立/终止均通过。
+原始control-result.json仍为pass=false，未覆盖或重写。
+
+源码ABI确认lm_gle_req_map_upd_act把Host分类图复制到局部，再调用
+lm_chnl_scan_get_gle_chnl_map；后者使用dm_co_get_air_used_chnl_map与可选扫描结果，
+按位移除不可用信道；不足最低数还会调用compensate。故Host分类不是最终地图命令。
+修正判据不要求图完全相等，仍要求：
+1. 真实HCI完成且status0，严格4B/opcode，只有G提交。
+2. 原旧图确实包含本次要求排除的信道；实际新图全部排除，至少两个信道、
+   新旧图不同；实际新图中不得含请求外位。
+3. 原生事务批准/实际生效（或已接受迟到T）、G真实ACK、父已提交图一致；
+   两端新图/旧图/instant一致，时间与最新参考有效。
+补充反例：请求外位、空图/仅单信道、无变化、缺完成/错误status/长度/代次/IRQ/
+重复日志都失败。最低数补偿重新启用请求外信道不在此测试档覆盖，仍严格拒绝；
+没有声称这是所有PHY/最低数补偿行为的通用判据。
+
+analyze_control.py新增--output，重放写到独立结果，保留历史结论。
+map-trigger-milestone/*-recheck.json分别记录当前判据重放；forward-r1原失败在
+当前正确语义下通过，这是离线重判，不能更名为新的真机执行。
+
+验证及硬件边界
+--------------
+host-map-trigger-r1：16/16 Clang ASan+UBSan模型组通过，LSan按现有环境限制禁用。
+新组覆盖输入复制、两处分配失败/释放、分配后父失效、单未决/结果占用、外部
+命令回退、真实完成/Controller错误、clear、错误响应长度/opcode/cookie/任务/IRQ、
+旧代次拒绝及父消失后的真实取消。它们不是硬件故障注入或1000次启停。
+test_control.py：6组通过；完整输出map-trigger-milestone/test-control.log。
+build-map-trigger-node1-r1、node2-r1：SDK构建/签名通过；每份15 Host、42 LLCP、
+24 config静态检查通过。新注册指针和真实回退审计已执行，不仅检查符号存在。
+
+node1 signed SHA256:
+b8f213230cf807f7f4ee236f16c001bf1e6f68c472b33b172a8b9bc64986c45e
+node1 ELF SHA256:
+e037a0ed532a4a3753677eaef211a78e2ceb6a6a035815b0b2b96ac8f3321b3b
+node2 signed SHA256:
+78897a969656bc94e378e8bc4747e194a7c52d4276d82ce1b03005e992972230
+node2 ELF SHA256:
+0eee9f17f13eea7c5875ad0a93377d98abd0f665688bc9998a770c1cb0e93508
+
+真机执行：
+- control-map-trigger-reverse-r1：23121305=G/node1、23121301=T/node2，通过。
+- control-map-trigger-forward-r1：23121301=G/node1、23121305=T/node2，旧相等判据
+  失败，原因及原始记录如上；不得丢弃。
+- control-map-trigger-forward-r2：同正向映射重新执行，修正判据通过。
+两次通过执行各观察一条分类事务，G queued/refreshed/pre/effective/ACK均为1，
+T走已接受迟到路径，双方instant30320、新图00ffbfffffffffffff3f。
+均在新图上正常0x22/实际ACK建立IOB，观察有效空帧，0x1e/ACK/对端清理成功；
+Host回调IRQ0，IOB队列/used为0，父最后正常断开。只有短时控制事务，没有PCM。
+forward-r1后续IOB启动图进一步变为0080ffffffffffffff0f，说明后续自然变化仍存在，
+更不能用本次建立前通过替代运行中的子图同步。
+
+现在23121301安装node1、23121305安装node2；最后试验结束，没有运行长测。
+flash-map-trigger-301/305-r1/r2保存四次烧录日志，应用地址0x230000，原始备份不改。
+
+下一步及未覆盖
+--------------
+本次只证明正常Host触发及父图事务/新图启动。必须继续实现存活IOB事件的动态
+旧/新图选择与持久config/LM/SED同步；保留真实时间线或明确事件跨度/过期故障，
+处理TX刷新instant、pre/actual、迟到T与ACK失败。禁止长流继续沿用启动图。
+仍缺正式PCM服务/数据面/credit/分片、持续漂移与恢复、加密、负载边界/慢消费、
+M5长测/循环/故障/full SLE。实际HCI分配失败/错误密钥/队列clear没有真机注入，
+对应模型不能写成硬件通过。主线goal继续active。
+
+复现
+----
+仓库根目录：
+  export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/test_control.py
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish --map-update
+  python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2 --iob-establish --map-update
+顺序构建后，使用.hs-fbb/venv/bin/python3：
+  tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_FLASH_DIR --entry ws63-audio --baud 921600
+  tools/ws63_audio/control_campaign.py NEW_RUN --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121301 --seconds 60
+换两板安装的node固件并使用--client-serial23121305（参数与值之间需空格）交换角色。
+离线重判：
+  python3 tools/ws63_audio/analyze_control.py RUN_DIR --output NEW_RESULT.json
+工具依赖/副作用见tools/ws63_audio/README.txt；测试/构建/离线分析不操作设备，
+烧录/复位工具只用于用户明确授权两板。普通SLE回归仅本轮连接/SSAP/清理范围。
+
+计划维护
+--------
+execution-plan.txt整理为当前完整M0～M5契约、顺序与出口；implementation-status.txt
+改为事实索引，旧阶段细节仍在独立文档/Git历史。没有删除目标、失败实验或回归入口。

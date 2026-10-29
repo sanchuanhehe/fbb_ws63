@@ -1,246 +1,94 @@
-WS63 PCM implementation: scope, gates and evidence
-=================================================
-Updated 2026-10-29. M0 remains incomplete; M1-M5 have not passed.
+WS63 PCM audio implementation status
+====================================
+2026-10-29. Goal ACTIVE; M0-M5 are incomplete. This file is the current status
+index, not a copy of historical progress notes. execution-plan.txt contains the
+remaining contracts and ordered work packages. The complete goal is still
+present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Latest construction boundary: native-negotiated-start.txt adds explicit standard
-IND -> legacy80 translation, phase admission, pending-map/security rejection,
-pre-scheduler map/RX installation and bounded radio-clock publication guards.
-13 host groups and SDK/static validation only. Normal LLCP lifecycle activation
-and real termination evidence are next; this is not a verified audio backend.
+Current source predecessor:00e0a466b3133e273a093726668d414200d4ea28.
+For this change's commit, firmware hashes, exact tests and limitations see
+map-trigger-milestone.txt and artifacts/ws63-audio/map-trigger-milestone/release.json.
+No complete formal PCM backend is advertised. ws63_platform.c still rejects
+unverified capabilities; that gate is an open integration requirement.
 
-Latest source milestone: iob-lifetime-milestone.txt gates owned readiness on
-fully error-checked RX, retires stale RX before task delivery and preserves
-pending child termination ownership until actual ACK/native parent destruction.
-Includes allocation-time same-address/session rebinding and callback quiescence
-models. Host/static/SDK evidence only; no new board run or normal ISO acceptance.
+Implemented boundaries and evidence
+-----------------------------------
+Native RX:
+  ISR bounded copy into owned pool, descriptor release, Host worker callback;
+  bad descriptor quarantine and alternate FSM ownership.
+  native-iob-abi.txt, native-rx-milestone.txt, resource-investigation.txt.
+  Two-board 16B diagnostic callbacks exist, including retained missing-frame
+  results. Not standard PCM, 320/640B capacity or 100SDU/s acceptance.
+Native termination/lifecycle:
+  Standard0x1e construction on the live parent, real TX ACK and peer termination,
+  scheduler-safe native destruction. Normal0x22/ACK establishment, valid EMPTY
+  frames, release while parent alive passed both physical role mappings.
+  normal-lifecycle-milestone.txt. Parent-disconnect cascade passed both mappings;
+  WAIT_ACK competition is host-only. parent-loss-milestone.txt.
+  Failure/timeout/cancel/late-event lifecycle and complete M1 remain open.
+SSAP:
+  Sole-owner method dispatch, native queue gate, initial-info validation,
+  disconnect cleanup and coalesced Host-task polling. Real negative method
+  transaction/standard invalid-handle response and ordinary connection cleanup.
+  ssap-method-milestone.txt, native-ssap-abi.txt, control-milestone.txt.
+  Positive audio services, method/event discovery and capability/configuration
+  workflow are not complete.
+Parameters/time/maps:
+  Pinned live-parent snapshots, generation and fresh-reference validation,
+  standard syncword, negotiated-start conversion and pre-scheduler installer.
+  native-negotiated-start.txt, native-config-install.txt, syncword-milestone.txt.
+  Local/G time projection includes wrap and microsecond borrowing, but no proven
+  cross-board timing error bound. event-time-map-abi.txt.
+  Native map queue/TX-refresh/pre/effective/ACK/accepted-late-T hooks exist.
+  Earlier natural-update experiment failed with no transaction; preserved in
+  map-producer-milestone.txt. The new normal Host classification trigger and
+  actual completion passed short tests in both physical role mappings; see
+  map-trigger-milestone.txt, including the retained initial equality-test failure.
+  Running IOB event-time map selection and persistent config/LM/SED updates
+  remain unimplemented. Do not infer them from parent map success.
+Portable PCM/core:
+  Fixed8TX/12RX,640B slots, copy-on-submit, completion-based model credits,
+  generation isolation, task callbacks, callback-safe asynchronous stop,
+ 2s stop timeout retaining possible references; bounded60ms prebuffer/100ms
+  deadline model and missing-silence distinction. Ramp/seeded PRNG/zero/sine
+  generators. Model ownership and clock arithmetic are not native TX completion,
+  wire DLI implementation, continuous radio sync or latency verification.
 
-Latest live-parent prerequisite: live-parent-context.txt records a bounded,
-owner-task snapshot and configuration revalidation, retaining native LM/event
-identity and comparing protocol-map conversion to actual SED halfwords. This
-has host/static/build evidence only; no new RF result. It does not reserve the
-scheduler or authorize construction. Next: live-parent two-board checks,
-atomic dispatch-time admission/conversion, then normal establishment/termination.
-The full M0-M5 goal was checked active; it remains incomplete.
-Follow-up parent-control-milestone.txt now supplies runtime checks in both
-physical-board radio-role mappings. Native channel maps change within one second;
-current converted maps agree with SED, old-context revalidation returns STALE and
-parent disconnect invalidates the snapshot. Original failed stability assumption
-is retained. Normal ISO construction, child map-update timing, admission and
-termination remain open; these short control runs do not establish IOB or PCM.
+Still required
+--------------
+M0: complete ABI matrix and verified SSAP discovery/events, ISO completion,
+    native TX/RX status/credit and encrypted data boundaries; full ordinary SLE.
+M1: runtime map/parameter effective time, lifecycle failures, cancellation,
+    real paths and recovery; short empty-frame tests do not close M1.
+M2: standard audio services and two-way320B/10ms,640B/20ms reconfiguration,
+    positive/negative configuration and formal application callbacks.
+M3: native credit, standard DLI and air fragmentation, deadlines, clock error
+    bounds, continuous drift/reacquisition, queue/slow-consumer pressure and
+    ownership/resource accounting under repeated stop/restart.
+M4: authenticated encrypted PCM, MIC and wrong-key tests, rekey/reconnect;
+    media/volume/mute/gain/call/device-info protocol/state integration.
+M5: each role1h then24h,>=99.9% deadline delivery, zero corruption/duplicate/
+    ISR callback/ownership faults, calibrated<=100ms,1000 hardware start/stops,
+    100 recoveries per role and full ordinary SLE regression.
+    Third-party/GT-TE results remain unexecuted without companion equipment.
+    Extraction alone is not execution. Preserve duplicate IDs and ASCTM/ACSTM.
 
-Current evidence: control-milestone.txt records real two-board SSAP method/error
-transactions. iob-negotiation-milestone.txt records standard wire/source and
-native-version gaps. native-llcp-abi.txt records the new Controller control
-bridge, task ownership and actual ACB binding/cleanup regression. Normal IOB
-establishment and PCM are still absent. native-startup-time-abi.txt adds the live
-ACB observation boundary, time arithmetic and recovered hardcoded startup gaps.
-The native ready byte can denote a prediction; it is not actual sync evidence.
-The new boundary passed8 host groups and a short two-board control/reference
-campaign in both G/T mappings; it does not establish IOB or calibrate latency.
-iob-parameters-milestone.txt adds typed standard-parameter normalization and
-MIC/geometry rejection (9 host groups and SDK build only). No verified native
-airtime adapter exists yet; no additional positive normal-ISO hardware pass.
-syncword-milestone.txt adds standard BCH/LFSR generation and invalid-sequence
-checks. iob-rejection-milestone.txt adds a real56-byte standard IOB indication
-and explicit unsupported rejection with actual TXPD ACKs; it does not establish IOB.
-native-config-install.txt now adds a bounded pre-scheduler native-field installer,
-explicit count/syncword persistence, readback failure gate and lifecycle hooks.
-11 host groups and diagnostic/formal SDK static checks pass. Standard-to-native
-airtime/gap conversion and actual positive normal establishment remain open;
-linked private native configuration is not a usable audio backend.
-Follow-up native-config-hardware.txt: actual r44 installer and cleanup work on
-both boards/roles, reusing handle0 without reset. Forward16B callbacks240/240 both;
-reverse301 misses sequence24 (239/240), so that full-sequence test FAILS. Post-stop
-ordinary SLE discovery/connect/disconnect runs, but heap stability FAILS on301
-(+60B/one node). Announcement deletion reclaims3TXPD and all SED/event objects;
-exact heap attribution/cold baseline remains open. These are scoped diagnostics,
-not PCM, normal ISO or full SLE acceptance.
-iob-timing-budget.txt corrects encoded maximum-offset semantics (gap/slot alignment
-already included) and adds standard GFSK/A3 airtime accounting;12 host groups pass.
-native-timing-milestone.txt records the opt-in r45 joint timing-profile change:
-first20->23,event40->46,reservation75->46 ticks. Both radio mappings deliver240/240
-16B task callbacks in each direction and restore their per-run pools; local G RX
-phase shifts375us against the same receiver's r44 baseline. This is no native
-full-PCM airtime/admission proof and does not clear prior loss/heap failures.
-Later sections retain earlier milestone
-history; they must not override these current scoped results.
-
-Target: digital bidirectional unicast PCM, 16kHz signed LE16 mono, 10ms/320B,
-100 SDU/s/direction; 20ms/640B reconfiguration. Formal asynchronous APIs,
-exclusive SSAP owner, negotiated ISO, authenticated encryption, bounded pools,
-task-context callbacks and verified stop/recovery. No private IB header in
-standard PCM SDUs. No codec, physical I2S or T/XS30022 certification claim.
-
-The implementation provides portable lifecycle/PCM/buffer/time-model code,
-native RX/terminate repairs, SSAP control and a native LLCP bridge, with separate
-SDK and diagnostic builds. The portable
-host CMake target is independently buildable. Normal ws63_platform currently
-reports no verified backend capabilities and rejects requests as UNSUPPORTED.
-That is an explicit open integration gate, not completion of the requested plan.
-
-Milestone gates still required
------------------------------
-M0: verified SSAP method/event discovery and one-owner dispatch; minimal real
-    control transaction; ISO creation/accept/reject, TX credit/completion and
-    encrypted RX ABI. Minimal ordinary SLE baseline is not full SLE regression.
-M1: normal negotiated bidirectional ISO lifecycle, parameter effective time,
-    data paths, real terminate/ACK/peer cleanup, timeout/cancel and late events.
-M2: PCM services, source/sink capability negotiation, 320B/10ms two-way traffic,
-    640B/20ms reconfiguration and invalid configuration refusal.
-M3: native SDU sequence/status/DLI/air adaptation; full deadlines, clock error
-    bounds, queue pressure, radio drift tracking/reacquisition and resource
-    accounting. Current ordered-fragment primitive is not a wire DLI decoder.
-M4: verified pairing/authentication, encryption/MIC/error-key paths, controls
-    (media/volume/mute/gain/call/device information), reconnect consistency.
-M5: each role mapping 1h then candidate 24h; >=99.9% deadline-valid delivery in
-    recorded conditions; zero content corruption/duplicate delivery/ISR app
-    callbacks/ownership violations; calibrated <=100ms generation-to-consume;
-    1000 hardware start/stop cycles and 100 faults per role; ordinary SLE suite.
-    GT-TE/third-party tests remain unexecuted without the companion environment.
-
-Portable implementation
------------------------
-Fixed 8 TX/12 RX pools, 640B maximum slots; copy-on-submit, completion-based
-credits, generation checks, task callbacks, stop-from-callback, 2s stop timeout
-retains references in FAULTED. A new context must not evade that retention.
-60ms prebuffer, 100ms calibrated consume deadline, separately counted missing
-silence, bounded queue; PCM zero/ramp/seeded PRNG/sine generators and TLV vectors.
-T/XS30003-2025 section11.1 channel location is an 8-byte zero NoneLocation,
-not a mono-count byte. Model clock mapping includes wrap and uncertainty;
-there is no current hardware one-way latency pass or radio resync pass.
-
-Native repair
--------------
-See native-iob-abi.txt for pinned library and message/descriptor evidence.
-Content ISR now copies into an owned queue before releasing the RX descriptor.
-Worker invokes the registered callback outside IRQ context. Bad descriptor
-indexes are quarantined. Alternate FSM RX wrapper accounts for message transfer.
-Terminate sender builds native standard-opcode0x001e signaling on the parent
-ACB; caller enters WAIT_ACK and starts the timer before enqueue. ACK and incoming
-terminate route by the peer-visible logical ID to the IOB FSM. Native cleanup
-still waits for scheduler completion. Actual RF termination is not yet tested.
-RX-only diagnostic binds cannot enable signaling and use no invented LLCP IDs.
-
-Verification and evidence separation
-------------------------------------
-artifacts/ws63-audio/host-native-r1 and host-native-git-milestone:
-2/2 Clang ASan+UBSan tests PASS. LeakSanitizer
-disabled for environment ptrace restriction. Includes 1000 model cycles, raw
-native fake-ABI ownership, queue pressure, exact termination bytes and routing.
-These are host models, not hardware start/stop or peer-termination acceptance.
-
-artifacts/ws63-audio/build-m0-native-r3: SDK formal-entry build succeeded and
-linked native replacements; backend not active. Earlier build-r1/r2 failures
-are retained (stale archive members, then linker garbage collection).
-artifacts/ws63-audio/build-native-rx-probe-r1: r40-derived diagnostic build,
-flashed only to application0x230000 on authorized23121301/23121305. Original
-ROM/Flash backups and r40 source are preserved. Candidate uses paired anchors
-and IB payloads; it does not demonstrate normal negotiated PCM or M1/M2.
-Signed image SHA256:65df578669360a3f0f61f9c424a1528540a09c1cf9f780061a9ac40188d59319
-ELF SHA256:75ead354f2390bb8a644ffaa2327846f25e0c1b3548aa5b9a2abb73ac172dd22
-The old RX queue supplies synchronization observations only; its application
-callback is disabled. APP_RX callbacks originate solely from the new queue.
-
-artifacts/ws63-iso/native-rx-r1-forward: 16B,240 frames/direction, configured
-delay from raw APP_CONFIG. New task callbacks received240/240 and239/240;
-no invalid content, duplicate or reordered frames. Queue emptied, descriptor
-and buffer pools restored. Strict full-sequence test FAIL (missing210 on23121305).
-Do not erase this loss when later runs pass. Native detach counters and raw
-application callbacks are evidence; diagnostic payload snapshots are excluded.
+Open historical defects/coverage
+-------------------------------
+r44 reverse run missing sequence24, ordinary SLE heap+60B, historical scheduler
+hang/ACB preparation failure remain tracked; later short passes do not erase
+them. native-config-hardware.txt, native-timing-milestone.txt and
+resource-investigation.txt hold exact scope. r45 240/240 at diagnostic rate
+is not100SDU/s PCM. ROM/Flash/r40/16B/wide-window artifacts are preserved.
+No calibrated one-way100ms, encrypted PCM, long-running PCM or certification
+pass is claimed. See execution-plan.txt for all original acceptance thresholds.
 
 Reproduction and provenance
 ---------------------------
-python3 tools/ws63_audio/test_host.py NEW_HOST_RUN --sanitize
-python3 tools/ws63_audio/build_audio.py NEW_BUILD --repair-probe
-python3 tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_FLASH_LOG_DIR
-python3 tools/iso_probe/reset_pin.py SERIAL NEW_BOOT_LOG_DIR
-python3 tools/iso_probe/iob_pair.py NEW_RF_RUN --firmware r41native --appnarrow
-Add --master 23121305 to exchange radio roles.
-See tools/ws63_audio/README.txt for dependencies, outputs and hardware effects.
-
-Original pre-commit evidence was built from dirty sources based on563498f47;
-its retained source hashes are authoritative. Core source is now committed at
-d7a4bd904e6980ffc03711a204f6bbeb637180b7; preserved regression dependencies at
-cd82634de25e5cd3c0ba97c7bbe3d8cf90c763c4. See native-rx-milestone.txt for exchanged
-roles, isolated SLE baseline, byte-identical rebuild and open cross-run resource
-trend. New tools also record Git HEAD,
-dirty status and tracked-diff hash. The source commit containing this document
-is found with git log -- docs/ws63_audio/implementation-status.txt; subsequent
-milestone notes record explicit predecessor/source commits and firmware hashes.
-Never retroactively label an earlier dirty binary as built from a clean commit.
-
-References: local opensparklink/sparklink-standards T/XS10002,10003,30003,30022;
-local libbgtp and ROM disassembly, not ABI guesses from other SDK names.
-artifacts/ws63-audio-gap-20261028 retains reference inventory and extracted
-GT-TE cases. Extraction is not execution. Preserve duplicate IDs and original
-ASCTM/ACSTM spellings in later tracked traceability. No Hi3322/OpenHarmony code
-has been copied into this component; future reuse must retain licenses.
-
-Later scope: after M0-M5, 48kHz, multicast/broadcast/sets, third device and real
-interoperability, then codecs/audio HAL. None count towards current completion.
-
-Later SSAP method source milestone
----------------------------------
-See ssap-method-milestone.txt: bounded standard method transactions and ordered
-fragmentation implemented and3/3 host groups pass; SDK compilation passes.
-Native sole-owner dispatch/send bridge, service discovery and real transactions
-remain absent. AUDIO_BACKEND_SSAP is still not claimed; M0 remains incomplete.
-
-Native SSAP bridge milestone (not channel activation)
-----------------------------------------------------
-See native-ssap-abi.txt. Pinned Host RX wrapper and native client task gate are
-linked into the formal candidate, with exact call-site/static ownership audit.
-4/4 ASan/UBSan host groups pass; SDK compile/sign/package pass. No native channel
-is bound yet: normal lifecycle/initial info, Host polling, service access and
-real peer transaction remain open. Neither board changed in this milestone.
-M0-M5 remain active; ordinary SLE, ISO termination and PCM acceptance not claimed.
-
-Normal control integration
---------------------------
-See control-milestone.txt. A coalesced Host work item now drives polling; the
-explicit --control-node build uses normal SLE/SSAP APIs and actual peer lookup
-for binding on Host15. Two boards exchanged real method requests and standard
-invalid-handle errors via formal task callbacks, then detached on native close.
-This is a negative control-transaction milestone, not positive audio service
-configuration, ISO negotiation, PCM reception, encryption or full SLE regression.
-The r2/r3 failed ABI assumptions and corrected r4 evidence are retained.
-
-Normal negotiated IOB lifecycle (2026-10-29)
--------------------------------------------
-See normal-lifecycle-milestone.txt. Both physical role mappings now pass a
-one-shot normal0x22/actual-ACK start, valid native EMPTY-frame observation and
-real0x1e/ACK/peer termination. Child LM/event/SED are released while the parent
-ACB is still alive; parent normal close follows.13 host groups and both SDK
-builds pass; strict UART evidence and negative analyzer cases are retained.
-This closes the short successful lifecycle experiment only. Dynamic map
-application, parent-loss cascade, failure/timeouts, full session negotiation,
-PCM payload/credit/completions, security and M0-M5 acceptance remain active.
-
-Parent-disconnect cascade (2026-10-29)
--------------------------------------
-See parent-loss-milestone.txt. Native parent retirement now causes bounded,
-retryable task-context local child stop. Formal FSM accepts local stop while
-waiting for peer ACK, cancels its timer, and retains native stop completion.
-14 host groups, both SDK builds and two physical role mappings pass. The
-hardware scope is controlled parent disconnect with active EMPTY-frame IOB;
-WAIT_ACK competition is host-model-only. Maps, PCM, security, full SLE and
-M0-M5 acceptance remain open. Goal active.
-
-Controller event-time/map prerequisite (2026-10-29)
---------------------------------------------------
-See event-time-map-abi.txt: local->G offset projection and an IRQ-safe fresh
-parent-reference consumer now exist.14 host groups, pinned ABI extraction and
-SDK build pass. New consumer is not yet called in firmware and is link-GCed;
-there is no new hardware result or live map-update completion. The map path
-requires preinstall/actual instant, TX instant refresh, late T and ACK handling.
-Goal active; next implement those hooks and persistent child map application.
-
-Native map transaction producers (2026-10-29)
---------------------------------------------
-map-producer-milestone.txt records real native interposition and15 host groups,
-two SDK builds and78 static checks. Hooks capture successful queue insertion,
-TX instant refresh, pre/effective callbacks, actual ACK actions and accepted late
-T updates without writing a child map. The one real reversed-role campaign had
-no map change: both snapshots BUSY. Control/empty-frame lifecycle checks passed;
-map acceptance explicitly FAILED. Normal Host0x0409 trigger and the IOB event
-consumer remain next; no PCM, live child map-update or M0-M5 completion claim.
+tools/ws63_audio/README.txt documents commands, dependencies and device effects.
+Build/test/audit outputs, ELF/map/firmware/source snapshots, raw UART, independent
+analyzers and hashes live in ignored artifacts/ws63-audio/<named-run>.
+Each milestone note records exact evidence paths and predecessor/source identity;
+post-commit release.json binds exact committed component bytes to candidate hashes.
+Never relabel earlier dirty-source binaries as having a different source revision.
+Only selective local commits are authorized; do not push or mix unrelated changes.

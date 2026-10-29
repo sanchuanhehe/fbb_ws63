@@ -439,3 +439,33 @@ pair and captures UART, serial_flash writes firmware. The first map campaign
 failed because no map changed; do not replace it with a weaker success flag.
 Detailed hashes, exact role mapping and next boundary:
 docs/ws63_audio/map-producer-milestone.txt.
+
+Normal Host classification trigger
+----------------------------------
+build_audio.py NEW --control-node N --iob-establish --map-update enables one
+normal Host0x0409 classification request on G, before IOB startup. The pinned
+Host queue owns command/payload, credit, timer and release; only its actual
+completion is collected. No debugger map writes or synthesized completion.
+This option implies map-transaction acceptance; --require-map-transaction alone
+still only requires evidence and does not trigger an update.
+
+Run test_host.py NEW --sanitize (16 model groups), test_control.py (6 evidence
+groups), build both nodes sequentially, flash via tools/iso_probe/serial_flash.py,
+then control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2
+--client-serial 23121301 --seconds 60; exchange images and use23121305 to swap
+roles. Use each script --help for positional arguments. Dependencies and output
+layout are unchanged. Builds/tests/offline analysis do not modify boards.
+serial_flash writes the selected authorized application image and resets;
+control_campaign pulses nRESET on BOTH authorized boards and captures UART.
+Classification affects the entire local Controller, so this test is for the
+isolated two-board setup, not an unrelated live connection.
+
+The analyzer requires actual Host completion, requested channel exclusions, native
+transaction approval/effective time, peer agreement and existing lifecycle
+checks. This test does not update an already-running IOB map or deliver PCM.
+See docs/ws63_audio/map-trigger-milestone.txt for exact evidence and limitations.
+
+Offline replay can use analyze_control.py RUN --output NEW_RESULT.json to
+preserve the original verdict. A classification map is further filtered by the
+native air-use/scan logic; the strict test checks exclusions and peer agreement,
+not equality to the Host hint. Minimum-count compensation remains untested.

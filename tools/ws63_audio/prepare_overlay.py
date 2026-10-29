@@ -58,9 +58,24 @@ def prepare_host(out):
     subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
         '--add-symbol=native_ssapc_exchange_info_task_send=.text.ssapc_exchange_info_task_send:0,global,function',client],check=True)
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,client],check=True)
+    manager=out/'gle_manager.c.obj'
+    manager.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,manager.name]))
+    (out/'gle_manager.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',manager]))
+    symbol='gle_hci_cmd_send_proc_cbk'
+    table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',manager],text=True)
+    if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in table.splitlines()):
+        raise RuntimeError('Host command completion ABI changed')
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function','--weaken-symbol='+symbol,manager],check=True)
+    manager_nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',manager],text=True)
+    if ' W '+symbol not in manager_nm or ' T native_'+symbol not in manager_nm:
+        raise RuntimeError('Host command callback alias binding mismatch')
+    (out/'gle_manager.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',manager]))
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,manager],check=True)
     (out/'manifest.json').write_text(json.dumps({
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
+        'command_completion_alias':'native_gle_hci_cmd_send_proc_cbk; owned command only',
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope':'link-time ABI adaptation; no channel binding or RF verification',

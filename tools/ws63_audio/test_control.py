@@ -7,6 +7,27 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_host_classification_evidence(self):
+        from map_evidence import classification_checks
+        data=(b'[AUDIOCTRL] MAP_SUBMIT result=0 generation=1 map=00ffbfffffffffffff3f irq=0\n'
+              b'[AUDIOCTRL] MAP_COMPLETE generation=1 result=0 native=0 controller=0 length=4 irq=0\n')
+        rows=[{},dict(old='feffbfffffffffffff3f',new='00ffbfffffffffffff3f')]
+        check=lambda log: all(classification_checks(log,0,rows).values())
+        self.assertTrue(check(data))
+        for old,new in ((b'result=0',b'result=-3'),(b'controller=0',b'controller=11'),
+                        (b'native=0',b'native=18'),(b'length=4',b'length=0'),
+                        (b'irq=0',b'irq=1'),(b'generation=1',b'generation=2')):
+            self.assertFalse(check(data.replace(old,new)))
+        self.assertFalse(check(data.splitlines(keepends=True)[0]))
+        self.assertFalse(check(data+data))
+        self.assertFalse(all(classification_checks(data,1,rows).values()))
+        self.assertTrue(all(classification_checks(b'',1,rows).values()))
+        rows[-1]['new']='00ffbf3f00fcffffff3f';self.assertTrue(check(data))
+        rows[-1]['new']='02ffbf3f00fcffffff3f';self.assertFalse(check(data))
+        rows[-1]['new']='00010000000000000000';self.assertFalse(check(data))
+        rows[-1]['new']='00000000000000000000';self.assertFalse(check(data))
+        rows[-1]['new']=rows[-1]['old'];self.assertFalse(check(data))
+
     def test_map_transaction_evidence(self):
         from map_evidence import map_transaction_checks,map_pair_matches
         log=(b'[AUDIOCTRL] MAP sample=1 result=-4 generation=0 revision=0 instant=0 queued=0 refreshed=0 pre=0 effective=0 acked=0 late=0 failed=0 approved=0 seen_pre=0 seen_effective=0 old=00000000000000000000 new=00000000000000000000 scope=native-transaction-not-child-map irq=0\n'

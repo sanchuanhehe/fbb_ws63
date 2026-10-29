@@ -5,6 +5,11 @@
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
+#ifdef WS63_AUDIO_MAP_UPDATE
+#include "ws63_native_hci.h"
+static unsigned classification_done;
+static const uint8_t classification_map[10]={0x00,0xff,0xbf,0xff,0xff,0xff,0xff,0xff,0xff,0x3f};
+#endif
 #include "audio_iob_syncword.h"
 #ifdef WS63_AUDIO_IOB_ESTABLISH
 #include "audio_iob_lifecycle.h"
@@ -351,8 +356,27 @@ void ws63_audio_control_poll(void *unused)
     } else if(stage==6 && discovery_done) {
         if(discovery_status && protocol_error(discovery_status)!=0x0b) { fail("discovery_callback",discovery_status); return; }
         if(!clock_observation(1)) return;
+#ifdef WS63_AUDIO_MAP_UPDATE
+        if(!native_role) {
+            audio_result r=ws63_native_hci_classify(native_acb,generation,classification_map);
+            osal_printk("[AUDIOCTRL] MAP_SUBMIT result=%d generation=%u map=00ffbfffffffffffff3f irq=%d\r\n",r,generation,osal_in_interrupt());
+            if(r!=AUDIO_OK) { fail("classification_submit",(unsigned)r);return; }
+        }
+#endif
         not_before=t+1000; stage=7;
     } else if(stage==7 && t>=not_before) {
+#ifdef WS63_AUDIO_MAP_UPDATE
+        if(!native_role && !classification_done) {
+            ws63_native_hci_result result;
+            audio_result r=ws63_native_hci_take_result(native_acb,generation,&result);
+            if(r==AUDIO_E_BUSY) return;
+            if(r!=AUDIO_OK) { fail("classification_result",(unsigned)r);return; }
+            osal_printk("[AUDIOCTRL] MAP_COMPLETE generation=%u result=%d native=%u controller=%u length=%u irq=%d\r\n",
+                result.generation,result.result,result.native_status,result.controller_status,result.response_length,osal_in_interrupt());
+            classification_done=1;
+            if(result.result!=AUDIO_OK) { fail("classification_complete",(unsigned)result.result);return; }
+        }
+#endif
         if(!clock_observation(2)) return;
         if(ws63_native_ssap_handle_exists(0xffff)) { fail("test_handle_exists",0xffff); return; }
         audio_result r=ws63_native_ssap_call(lcid,0xffff,0,NULL,0);

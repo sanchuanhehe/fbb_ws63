@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
 from lifecycle_evidence import lifecycle_checks
-from map_evidence import map_transaction_checks, map_pair_matches
+from map_evidence import map_transaction_checks, map_pair_matches, classification_checks
 
 
 def native_sed_map(protocol):
@@ -64,7 +64,7 @@ def iob_reject_payload(instant, establish=False):
     return value.to_bytes(56,'little')
 
 
-def analyze(out):
+def analyze(out, *, result_path=None):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     for sn,expected in manifest['expected_boards'].items():
         path=out/f'{sn}.uart.bin'; raw=path.read_bytes() if path.exists() else b''
@@ -169,6 +169,8 @@ def analyze(out):
         if expected.get('map_transaction_audit'):
             map_checks,map_rows=map_transaction_checks(data,native_role,parents,references)
             checks.update(map_checks)
+        if expected.get('map_update_audit'):
+            checks.update(classification_checks(data,native_role,map_rows))
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if lifecycle: boards[sn]['lifecycle']=lifecycle
         if parents: boards[sn]['parent_contexts']=parents
@@ -191,9 +193,12 @@ def analyze(out):
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}
-    (out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n'); return result
+    destination=out/'control-result.json' if result_path is None else Path(result_path)
+    destination.write_text(json.dumps(result,indent=2)+'\n'); return result
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('run',type=Path);a=p.parse_args();r=analyze(a.run)
+    p=argparse.ArgumentParser();p.add_argument('run',type=Path)
+    p.add_argument('--output',type=Path,help='write a separate reanalysis result, preserving the original campaign verdict')
+    a=p.parse_args();r=analyze(a.run,result_path=a.output)
     print(json.dumps(r,indent=2));raise SystemExit(0 if r['pass'] else 1)

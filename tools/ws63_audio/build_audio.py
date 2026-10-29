@@ -39,6 +39,11 @@ def audit_host_link(nm, disassembly):
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
     checks['info_task_identity_alias_matches']=address('native_ssapc_exchange_info_task_send')==address('ssapc_exchange_info_task_send')
+    completion=int(address('gle_hci_cmd_send_proc_cbk'),16)
+    checks['command_removal_callback_is_owner_hook']=bool(re.search(
+        r'l\.li\s+a0,0x'+format(completion,'x')+r'\n[^\n]*<gle_hci_reg_cmd_rmv_cbk>',body('gle_manager_init')))
+    checks['foreign_command_keeps_original_completion']='<native_gle_hci_cmd_send_proc_cbk>' in body('gle_hci_cmd_send_proc_cbk')
+    checks['original_completion_does_not_reenter']='<gle_hci_cmd_send_proc_cbk>' not in body('native_gle_hci_cmd_send_proc_cbk')
     if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
     return {'scope':'static ELF/ABI inspection only; no runtime verification','checks':checks}
 
@@ -137,7 +142,9 @@ def main():
     p.add_argument('--iob-establish',action='store_true',help='with --control-node: normal IOB lifecycle, empty frames, no PCM claim')
     p.add_argument('--iob-parent-loss',action='store_true',help='with --iob-establish: drop the parent while IOB is active')
     p.add_argument('--require-map-transaction',action='store_true',help='with --control-node: require an observed completed native map transaction; does not trigger one')
+    p.add_argument('--map-update',action='store_true',help='with --control-node: submit native Host classification and require actual completion/map transaction')
     a=p.parse_args()
+    if a.map_update and not a.control_node: p.error('--map-update requires --control-node')
     if a.require_map_transaction and not a.control_node: p.error('--require-map-transaction requires --control-node')
     if a.iob_parent_loss and not a.iob_establish: p.error('--iob-parent-loss requires --iob-establish')
     if a.iob_establish and not a.control_node: p.error('--iob-establish requires --control-node')
@@ -158,6 +165,7 @@ def main():
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
+    env['WS63_AUDIO_MAP_UPDATE']=str(int(a.map_update))
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
     env['WS63_AUDIO_IOB_PARENT_LOSS']=str(int(a.iob_parent_loss))
     prefix='ws63-audio'; marker=b'ws63-audio-m0-candidate-1'
@@ -247,7 +255,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')
