@@ -68,6 +68,26 @@ def prepare_host(out):
     subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
         '--add-symbol=native_ssapc_exchange_info_task_send=.text.ssapc_exchange_info_task_send:0,global,function',client],check=True)
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,client],check=True)
+    # Locate the owning object from the pinned archive rather than assume a name.
+    symbol='ssapc_encode_discovery_service.isra.12'
+    import re
+    listing=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-A',HOST_LIB],text=True)
+    owners=re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ t '+re.escape(symbol)+r'$',listing,re.M)
+    if len(owners)!=1: raise RuntimeError('Native discovery encoder owner changed')
+    encoder=out/owners[0]
+    if not encoder.exists():
+        encoder.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,encoder.name]))
+    (out/'discovery_encoder.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',encoder]))
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--globalize-symbol='+symbol,encoder],check=True)
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_ssapc_encode_discovery_service=.text.'+symbol+':0,global,function',
+        '--weaken-symbol='+symbol,encoder],check=True)
+    encoder_nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',encoder],text=True)
+    if ' W '+symbol not in encoder_nm or ' T native_ssapc_encode_discovery_service' not in encoder_nm:
+        raise RuntimeError('Discovery encoder alias binding mismatch')
+    (out/'discovery_encoder.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',encoder]))
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,encoder],check=True)
     manager=out/'gle_manager.c.obj'
     manager.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,manager.name]))
     (out/'gle_manager.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',manager]))
@@ -86,6 +106,7 @@ def prepare_host(out):
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
         'command_completion_alias':'native_gle_hci_cmd_send_proc_cbk; owned command only',
+        'discovery_encoder_alias':'native_ssapc_encode_discovery_service; claimed services member mask only',
         'service_registration_alias':'native_cs_reg_character; explicit claimed members only',
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),

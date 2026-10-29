@@ -11,10 +11,13 @@ from provenance import repository_state
 
 FUNCTIONS = (
     'check_property_info', 'ssaps_add_property_sync', 'sapi_ssaps_add_service',
+    'ssapc_find_structure', 'ssapc_discovery_services_req', 'ssapc_discovery_services_decode',
     'sapi_ssaps_add_property', 'cs_add_property', 'cs_reg_service',
     'cs_server_reg_tree', 'cs_reg_character', 'cs_item_reg', 'cs_item_new',
     'cs_find_item_by_handle', 'cs_free_service_var', 'cs_free_properties',
-    'uuid_setu2', 'uuid_getu2',
+    'uuid_check_std_base', 'ssapc_split_service_by_type.constprop.16', 'ssapc_discovery_service_rsp',
+    'uuid_setu2', 'uuid_getu2', 'uuid_get', 'ssapc_create_service',
+    'ssapc_internal_discovery_service_cbk', 'ssapc_encode_discovery_service.isra.12',
 )
 
 

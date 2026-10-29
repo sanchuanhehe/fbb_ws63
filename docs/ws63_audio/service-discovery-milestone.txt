@@ -1,0 +1,152 @@
+Typed SSAP discovery through the native database and channel
+=============================================================
+2026-10-29. Full M0-M5 objective remains unfinished. get_goal still contains the
+complete objective but reports BLOCKED; the user requested continuation. Current
+goal tools cannot resume/replace an unfinished goal. Do not falsely mark complete.
+Source predecessor:eff3dfb606a3415b05b3f77c2724c65ea43b33f6.
+The resulting local commit, component snapshot comparisons, image/raw evidence
+hashes are recorded after commit in
+artifacts/ws63-audio/service-discovery-milestone/release.json.
+
+Scope and missing native behavior
+----------------------------------
+This is an explicitly enabled --service-db fixture, not a complete PCM service.
+It registers native primary0605 with real method1017 and event1018, then finds
+them remotely before the existing negative method transaction and short PCM
+exercise. No access points, capability0606, positive configuration/start method,
+subscription or event delivery is implied. Public PCM backend remains gated.
+
+Pinned Host SHA256:
+b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+Local T/XS20001-2025 tables31/37/38/58/59/61 define categories, security fields,
+primary member masks and typed discovery wire records. T/XS30003 appendixA
+assigns0605/1017/1018. No external SDK implementation was copied.
+
+Original code/relocations are preserved in abi-service-discovery-r6:
+- ssapc_find_structure's public entry rejects type4/5 despite public enum values.
+- ssapc_discovery_services_req and client discovery decoder implement only
+  primary/property kinds. Calling an internal request function alone is not a
+  sufficient fix for remote typed discovery.
+- uuid_check_std_base compares the14 base bytes, independent of length. Native
+  uuid_setu2 supplies37bea880fc7011eab72000000000 followed by the little-endian
+  standard identifier. A zero base with length2 is still classified custom.
+- The private ssapc_encode_discovery_service.isra.12 writes mask=end>start?2:0,
+  incorrectly reporting every nonempty service as properties only.
+
+Implementation/ownership
+--------------------------
+Native registration remains the actual SDK builder/allocator from the preceding
+service-db milestone. Canonical UUIDs now use the pinned native helper; claim
+matching also checks the standard base before retyping a member.
+
+The isolated Host overlay globalizes/weakens the private discovery encoder and
+retains native_ssapc_encode_discovery_service. Its original writer owns range,
+UUID format, capacity and response payload. The wrapper repairs ONLY explicitly
+claimed live services' mask from their actual registered item categories. Foreign
+services, reference layouts, malformed sizes and stale claims stay unchanged.
+No original vendor library is edited. Final ELF verifies original response ->
+strong adapter -> original writer, with no recursion; existing identity alias in
+the SAME gle_ssap_client object is preserved, not overwritten by re-extraction.
+
+The existing sole SSAP owner now handles type4/5 request/response, sharing bounded
+queues, native transaction gate, timeout, generation and task callback semantics
+with methods. Primary/property/other traffic stays with the native dispatcher.
+Catalog is copied from resolved native handles and immutable until channel close;
+caller must close before native DB deletion. The current fixture retains local
+service registration until reboot; dynamic service delete/re-register is not RF
+validated by this run.
+
+Supported subset: at most8 standard zero-operation, descriptor-free method/event
+members; whole response fits negotiated MTU. Request04 + type + LE16 range;
+response05/03 + records(handle2, UUID2, operations4=0, descriptor count1=0).
+Empty range returns standard entries-not-found11. Unknown/invalid ranges, busy,
+wrong task, stale channel, malformed response, timeout and cancellation are
+explicit. Timeout/ambiguous response faults the channel; no late completion can
+be silently assigned to a new request. Custom UUID, descriptor-bearing and
+multi-PDU discovery remain unimplemented, not reported as full standard support.
+
+The fixture's four bounded primary-PDU samples are read-only borrowed transport
+observations outside ISR, up to80 bytes each. They verify the native primary
+encoding independently; they do not participate in protocol decisions. Typed
+callbacks execute from the existing Host worker, not transport ISR.
+
+Retained failures and diagnosis
+--------------------------------
+control-service-discovery-forward-r2/r4: native local registration yielded17/18,
+but remote primary UUID length16 prevented catalog match. Stage6 failed and
+requested parent disconnect. No discovery/PCM acceptance claimed.
+control-service-discovery-wire-r5 (node1r5/node2r4 observation candidates):
+ request04110100ffff; response050b0081100012000000000000000000000000000000050602.
+This is actual mixed-format discovery with a custom128bit UUID and property mask2,
+not merely SDK callback conversion. It justified canonical-base and mask fixes;
+matching the last two bytes while ignoring the custom base would hide the bug.
+
+Validation
+-----------
+host-service-discovery-r6:20/20 ASan/UBSan model groups PASS. Added independent
+wire vectors, duplex discovery/method exclusion, queued copy lifetime, native
+queue resumption, timeout/close/error/length cases, canonical UUID discrimination,
+actual category masks, mixed property/reference/event categories, sparse/stale
+DB and unowned layout preservation. Host results are not radio acceptance.
+service-discovery-evidence-tests-r7.log:11/11 evidence groups PASS, including
+wrong mask/UUID/status/handles/ISR/ordering and missing/duplicate evidence.
+Both build-service-discovery-node1-r6/node2-r6 pass RISC-V build and final
+Host21/config27/LLCP63 call-site checks. Original compiler/test logs retained.
+Signed images:
+ node1:1fff7dff3710f5f81271f6e3a5aa35d768832d441246e32b163ee18c53f33d10
+ node2:33620cb41e05dda0831c2b31a95e41c6277565aa8a184181390036b166ef2b2e
+
+control-service-discovery-forward-r6 (301G/node1,305T/node2):
+ Both actual primary responses05031000120005060c: standard0605, range16..18,
+ method+event mask12. Native callbacks report canonical UUID len2. Type4 finds
+ method17; type5 finds event18, each one item/status0/task context. Both peer
+ catalogs match opposite native handles; negative method and normal cleanup pass.
+ Each direction delivered80 typed callback SDUs of320B (25600 bytes), independent
+ PCM digests match, no content/duplicate/reorder/ISR errors, all pools restored.
+ HOWEVER overall campaign FAILS the existing continuous-SDU-counter checks:
+ 305T TX sequence3 uses actual counter7 after4,5, and ends84 for80 frames.
+ 301G RX records the SAME gap and digest7c4c45bf. Opposite direction4..83 matches
+ digest7b588535. This localizes the gap to the TX/event schedule, not a fabricated
+ RX number or observed content loss. Poll-vs-radio phase is a hypothesis, not
+ yet a proven root cause. Submission span800ms(T),790ms(G). Do not relax checks
+ or report sustained100SDU/s/latency success from80 eventual payload deliveries.
+ Native private expired=80 classification still does not mean peer payload loss
+ or end-to-end deadline failure; public TX completion semantics remain open.
+control-service-discovery-reverse-r6 (305G/node1,301T/node2): overall PASS.
+ Both directions repeat the same correct primary/type4/type5 discovery and
+ matching real handles. Each delivers80/80 typed320B SDUs (25600 bytes), with
+ no content/duplicate/reorder/ISR errors, no SDU expiry/overflow/stale/used slots.
+ G TX4..83 / T RX4..83 hash7b588535; T TX5..84 / G RX5..84 hash1c748105.
+ Both submit spans790ms; TXPD restored10/10(G),9/9(T), buffers6/6 each; actual
+ termination/ACK/peer cleanup and limited ordinary SLE baseline pass.
+ Independent offline replays preserve forward FAIL and reverse PASS. A reverse
+ pass does not erase the unexplained forward event gap. Each capture permits60s
+ but contains only the80-frame burst (~0.8s), NOT60s/1h/24h continuous streaming.
+ Firmware identity is retained image/flash-record based, not device readback.
+ Initial reverse301 flash failed at921600, block48 offset0x8bc00, followed by
+ loader timeouts. That flasher exited; a fresh reset/460800 full reflash passed.
+ Records flash-service-discovery-reverse-301-r6 and -r6-retry preserve both.
+ Final installed mapping is301=node2/T,305=node1/G; both campaigns exited, no
+ running flash/build experiment remains at this milestone.
+
+Reproduction and remaining gates
+---------------------------------
+Repository root; TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp.
+Build node1/node2 sequentially using --control-node N --iob-establish --pcm-pdu
+--service-db. Flash only23121301/23121305 with the existing serial_flash.py
+SN BUILD OUTPUT --entry ws63-audio --baud 921600 (writes app0x230000, resets).
+Only after each flasher terminates, run control_campaign.py NEW --node1-build
+BUILD1 --node2-build BUILD2 --client-serial 23121301 --seconds 60. Swap images and client serial for reverse.
+Run analyze_control.py RUN --output RUN/independent-replay.json offline. Builds,
+test_host.py NEW --sanitize, test_control.py and audit_service_abi.py NEW never
+access devices. See tools/ws63_audio/README.txt for copyable commands/dependencies.
+
+Next: investigate observed TX event gap without masking failures; implement real
+0605 access points/0606 capabilities and method/event operations, then bind
+configure/open/start/stop/rollback to public sessions and native ISO completion.
+Full M0/M1/M2, DLI,640B reconfiguration, continuous drift/recovery, slow consumer/
+queue pressure, authenticated/encrypted PCM/MIC capacity, positive controls,
+clock-error-bounded latency, start/stop/fault campaigns and1h/24h role tests remain
+open. Only limited scan/connect/info/find/negative-method/disconnect SLE baseline
+was exercised; full ordinary SLE regression and GT-TE/third-party were NOT RUN.
+Original ROM/Flash,r40,16B and wide-window baselines remain preserved.

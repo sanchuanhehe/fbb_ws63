@@ -151,3 +151,40 @@ def lifecycle_checks(data, role, parent_loss=False,pcm_pdu=False):
         checks['iob_no_cascade']=b'IOB_CASCADE ' not in data and b'IOB_PARENT_DROP ' not in data
     checks['iob_no_abort'] = b'IOB_ABORT ' not in data
     return checks, rows
+
+
+def service_db_checks(data):
+    """Typed discovery only; no method execution or audio service admission."""
+    submit=list(re.finditer(rb'SERVICE_DB_SUBMIT server=(\d+) provisional=(\d+) result=0 irq=0 scope=typed-registration-not-audio-service\r?\n',data))
+    local=list(re.finditer(rb'SERVICE_DB_LOCAL result=0 method=(\d+) event=(\d+) irq=0\r?\n',data))
+    found=list(re.finditer(rb'SERVICE_DB_DISCOVERY type=([45]) status=(\d+) count=1 method=(\d+) event=(\d+) first=(\d+) last=(\d+) irq=0\r?\n',data))
+    checks={'service_submit':len(submit)==data.count(b'SERVICE_DB_SUBMIT ')==1,
+            'service_local':len(local)==data.count(b'SERVICE_DB_LOCAL ')==1,
+            'service_remote':len(found)==data.count(b'SERVICE_DB_DISCOVERY ')==2,
+            'service_order':False,'service_handles':False,'service_primary_wire':False,'service_standard_uuid':False}
+    row={}
+    if len(local)==1:
+        row['local_method'],row['local_event']=map(int,local[0].groups())
+    if len(found)==2 and len(local)==1 and len(submit)==1:
+        a,b=[tuple(map(int,x.groups())) for x in found]
+        checks['service_handles']=(16<=row['local_method']<row['local_event']<=65535 and
+            a[0]==4 and b[0]==5 and a[1]==0 and b[1]==0 and
+            a[2]==b[2] and a[3]==0 and 16<=a[4]<a[2]<b[3]<=a[5]<=65535 and a[4:]==b[4:])
+        checks['service_order']=(submit[0].start()<local[0].start()<data.find(b'READY ')<
+            data.find(b'DISCOVERY client=')<found[0].start()<found[1].start()<data.find(b'METHOD_SUBMIT '))
+        row.update(peer_method=b[2],peer_event=b[3])
+        primary=list(re.finditer(rb'SERVICE_DB_FOUND first=(\d+) last=(\d+) len=2 uuid=37bea880fc7011eab720000000000506 irq=0\r?\n',data))
+        checks['service_standard_uuid']=(len(primary)==data.count(b'SERVICE_DB_FOUND ')==1 and tuple(map(int,primary[0].groups()))==a[4:])
+        wire=list(re.finditer(rb'SERVICE_DB_WIRE lcid=\d+ length=9 pdu=([0-9a-f]{18}) irq=0\r?\n',data))
+        # Independent table58/59 decode: standard0605, real native handle range,
+        # method+event bits12; old native property-only bit2 must fail.
+        expected=bytes([5,3])+a[4].to_bytes(2,'little')+a[5].to_bytes(2,'little')+bytes([5,6,12])
+        checks['service_primary_wire']=(len(wire)==1 and bytes.fromhex(wire[0].group(1).decode())==expected and wire[0].start()<found[0].start())
+    return checks,row
+
+
+def service_db_pair_matches(boards):
+    rows=[b.get('service_db',{}) for b in boards.values()]
+    return len(rows)==2 and all(rows) and all(
+        rows[0].get('local_'+kind)==rows[1].get('peer_'+kind) and
+        rows[1].get('local_'+kind)==rows[0].get('peer_'+kind) for kind in ('method','event'))

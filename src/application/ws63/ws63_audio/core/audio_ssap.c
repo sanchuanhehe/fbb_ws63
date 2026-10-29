@@ -8,7 +8,8 @@ static int ready(audio_ssap *s) { return s->active && !s->closing && !s->faulted
 static void complete(audio_ssap *s,audio_result r,uint8_t error,const uint8_t *p,uint16_t n)
 {
     uint16_t handle=s->pending_handle; s->pending=0; s->request_sent=0;
-    s->ops.complete(s->ops.user,s->generation,handle,r,error,p,n);
+    if(s->pending_opcode==4) s->found(s->found_user,s->generation,s->discovery_type,r,error,NULL,0);
+    else s->ops.complete(s->ops.user,s->generation,handle,r,error,p,n);
 }
 static void fault(audio_ssap *s,audio_result r)
 {
@@ -28,8 +29,8 @@ static audio_result enqueue(audio_ssap *s,uint8_t opcode,uint16_t handle,const u
 }
 static void error_reply(audio_ssap *s,uint8_t opcode,uint16_t handle,uint8_t error)
 {
-    if ((opcode&0x7fu)!=AUDIO_SSAP_REQ) return; /* Commands never get a response. */
-    s->assembly[AUDIO_SSAP_REQ-AUDIO_SSAP_CMD].active=0;
+    if ((opcode&0x7fu)!=AUDIO_SSAP_REQ && opcode!=4) return; /* Commands never get a response. */
+    if(opcode!=4)s->assembly[AUDIO_SSAP_REQ-AUDIO_SSAP_CMD].active=0;
     if (enqueue(s,1,handle,NULL,0)!=AUDIO_OK) { fault(s,AUDIO_E_RESOURCE); return; }
     s->peer_pending=1; s->peer_deadline_ms=s->now_ms+AUDIO_SSAP_REQUEST_MS;
     audio_ssap_tx *t=&s->tx[(s->tx_head+s->tx_count-1u)%AUDIO_SSAP_QUEUE];
@@ -68,7 +69,7 @@ audio_result audio_ssap_call(audio_ssap *s,uint16_t handle,int command,const uin
     if ((uint32_t)n+4u>s->mtu && !s->fragment_supported) return AUDIO_E_UNSUPPORTED;
     audio_result r=enqueue(s,command?AUDIO_SSAP_CMD:AUDIO_SSAP_REQ,handle,p,n);
     if (r==AUDIO_OK && !command) {
-        s->pending=1; s->pending_handle=handle; s->request_sent=0;
+        s->pending=1; s->pending_opcode=AUDIO_SSAP_REQ; s->pending_handle=handle; s->request_sent=0;
         s->request_deadline_ms=now+AUDIO_SSAP_REQUEST_MS;
     }
     s->now_ms=now; return r;
@@ -79,18 +80,82 @@ audio_result audio_ssap_receive(audio_ssap *s,uint32_t generation,const uint8_t 
     if (!ready(s)) return AUDIO_E_STATE;
     if (generation!=s->generation) return AUDIO_E_STALE;
     if (!p || !n || n>s->mtu) return AUDIO_E_ARGUMENT;
-    uint8_t op=p[0]&0x7fu;
-    if (op<AUDIO_SSAP_CMD || op>AUDIO_SSAP_RSP) {
-        if (p[0]!=1 || n<3 || (p[2]&0x7fu)!=AUDIO_SSAP_REQ) return AUDIO_E_UNSUPPORTED;
-    }
+    if(!audio_ssap_owns(s,p,n))return AUDIO_E_UNSUPPORTED;
     if (s->rx_count==AUDIO_SSAP_QUEUE) return AUDIO_E_QUEUE_FULL;
     audio_ssap_packet *r=&s->rx[(s->rx_head+s->rx_count)%AUDIO_SSAP_QUEUE];
     memcpy(r->data,p,n); r->length=n; ++s->rx_count; return AUDIO_OK;
 }
+int audio_ssap_owns(const audio_ssap *s,const uint8_t *p,uint16_t n)
+{
+    if(!s || !p || !n)return 0;
+    uint8_t op=p[0]&0x7fu;
+    return (op>=AUDIO_SSAP_CMD && op<=AUDIO_SSAP_RSP) ||
+        (p[0]==1 && n>=3 && ((p[2]&0x7fu)==AUDIO_SSAP_REQ ||
+            (p[2]==4 && s->pending && s->pending_opcode==4))) ||
+        (s->found && p[0]==4 && n>=2 && ((p[1]&7u)==4 || (p[1]&7u)==5)) ||
+        (p[0]==5 && s->pending && s->pending_opcode==4);
+}
+audio_result audio_ssap_catalog(audio_ssap *s,const audio_ssap_member *members,uint8_t count,audio_ssap_found found,void *user)
+{
+    if(!context(s) || s->polling)return AUDIO_E_CONTEXT;
+    if(!ready(s) || s->found || s->pending)return AUDIO_E_STATE;
+    if(!found || count>AUDIO_SSAP_MEMBERS || (count && !members) || 2u+9u*count>s->mtu)return AUDIO_E_ARGUMENT;
+    for(unsigned i=0;i<count;i++)if(members[i].handle<16 || !members[i].uuid ||
+        (members[i].category!=3 && members[i].category!=4) || (i && members[i-1].handle>=members[i].handle))return AUDIO_E_ARGUMENT;
+    if(count)memcpy(s->members,members,count*sizeof(*members));
+    s->member_count=count;s->found=found;s->found_user=user;return AUDIO_OK;
+}
+audio_result audio_ssap_discover(audio_ssap *s,uint8_t type,uint16_t first,uint16_t last,uint64_t now)
+{
+    if(!context(s) || s->polling)return AUDIO_E_CONTEXT;
+    if(!ready(s) || !s->found)return AUDIO_E_STATE;
+    if(s->pending)return AUDIO_E_BUSY;
+    if((type!=4 && type!=5) || !first || last<first || s->mtu<11 || now<s->now_ms || now>UINT64_MAX-AUDIO_SSAP_REQUEST_MS)return AUDIO_E_ARGUMENT;
+    uint8_t range[4];put16(range,first);put16(range+2,last);
+    audio_result r=enqueue(s,4,first,range,4);
+    if(r!=AUDIO_OK)return r;
+    s->tx[(s->tx_head+s->tx_count-1u)%AUDIO_SSAP_QUEUE].error=type;
+    s->pending=1;s->pending_opcode=4;s->pending_handle=first;s->request_sent=0;
+    s->discovery_type=type;s->discovery_end=last;s->request_deadline_ms=now+AUDIO_SSAP_REQUEST_MS;s->now_ms=now;
+    return AUDIO_OK;
+}
+static void discovery_packet(audio_ssap *s,const uint8_t *p,uint16_t n)
+{
+    if(p[0]==4) {
+        if(s->peer_pending) { fault(s,AUDIO_E_DATA);return; }
+        if(n!=6) { error_reply(s,4,0,1);return; }
+        uint16_t first=le16(p+2),last=le16(p+4);
+        if(!first || last<first) { error_reply(s,4,first,4);return; }
+        unsigned mode=(p[1]>>3)&3u;
+        if(mode==3) { error_reply(s,4,first,2);return; }
+        uint8_t reply[9*AUDIO_SSAP_MEMBERS];uint16_t length=0;
+        for(unsigned i=0;i<s->member_count && mode!=1;i++) {
+            const audio_ssap_member *m=&s->members[i];
+            if(m->category!=(p[1]&7u)-1u || m->handle<first || m->handle>last)continue;
+            put16(reply+length,m->handle);put16(reply+length+2,m->uuid);
+            memset(reply+length+4,0,5);length=(uint16_t)(length+9u);
+        }
+        if(!length) { error_reply(s,4,first,11);return; }
+        if(enqueue(s,5,0,reply,length)!=AUDIO_OK) { fault(s,AUDIO_E_RESOURCE);return; }
+        s->peer_pending=1;s->peer_deadline_ms=s->now_ms+AUDIO_SSAP_REQUEST_MS;
+    } else {
+        if(!s->pending || s->pending_opcode!=4 || !s->request_sent)return;
+        if(n<11 || p[1]!=3 || (n-2u)%9u || (n-2u)/9u>AUDIO_SSAP_MEMBERS) { fault(s,AUDIO_E_DATA);return; }
+        audio_ssap_member members[AUDIO_SSAP_MEMBERS];unsigned count=(n-2u)/9u;
+        for(unsigned i=0;i<count;i++) {
+            const uint8_t *v=p+2+9*i;
+            members[i]=(audio_ssap_member){le16(v),le16(v+2),(uint8_t)(s->discovery_type-1u)};
+            if(members[i].handle<s->pending_handle || members[i].handle>s->discovery_end || !members[i].uuid ||
+                (i && members[i-1].handle>=members[i].handle) || v[4] || v[5] || v[6] || v[7] || v[8]) { fault(s,AUDIO_E_DATA);return; }
+        }
+        s->pending=0;s->request_sent=0;
+        s->found(s->found_user,s->generation,s->discovery_type,AUDIO_OK,0,members,(uint8_t)count);
+    }
+}
 static void dispatch(audio_ssap *s,uint8_t op,uint16_t handle,const uint8_t *p,uint16_t n)
 {
     if (op==AUDIO_SSAP_RSP) {
-        if (s->pending && s->request_sent) complete(s,AUDIO_OK,0,p,n);
+        if (s->pending && s->pending_opcode==AUDIO_SSAP_REQ && s->request_sent) complete(s,AUDIO_OK,0,p,n);
         return;
     }
     if (op==AUDIO_SSAP_REQ && s->peer_pending) { fault(s,AUDIO_E_DATA); return; }
@@ -109,8 +174,9 @@ static void dispatch(audio_ssap *s,uint8_t op,uint16_t handle,const uint8_t *p,u
 static void consume(audio_ssap *s,const uint8_t *p,uint16_t n)
 {
     uint8_t op=p[0]&0x7fu;
+    if (p[0]==4 || p[0]==5) { discovery_packet(s,p,n);return; }
     if (p[0]==1) {
-        if (n==6 && p[2]==AUDIO_SSAP_REQ && s->pending && s->request_sent &&
+        if (n==6 && p[2]==s->pending_opcode && s->pending && s->request_sent &&
             le16(p+3)==s->pending_handle && p[5]) complete(s,AUDIO_E_DATA,p[5],NULL,0);
         return;
     }
@@ -159,6 +225,10 @@ static void transmit(audio_ssap *s)
     packet[0]=t->opcode;
     if (t->opcode==1) {
         packet[1]=0; packet[2]=t->request_opcode; put16(packet+3,t->handle); packet[5]=t->error; n=6;
+    } else if(t->opcode==4 || t->opcode==5) {
+        packet[1]=t->opcode==4?t->error:3;
+        if(t->length)memcpy(packet+2,t->data,t->length);
+        n=(uint16_t)(t->length+2u);
     } else {
         uint16_t prefix=t->opcode==AUDIO_SSAP_RSP?0:2;
         uint16_t total=(uint16_t)(t->length+prefix);
@@ -175,8 +245,8 @@ static void transmit(audio_ssap *s)
     if (r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT) return;
     if (r!=AUDIO_OK) { fault(s,r); return; }
     if (last) {
-        if (t->opcode==AUDIO_SSAP_REQ) s->request_sent=1;
-        if (t->opcode==AUDIO_SSAP_RSP || t->opcode==1) s->peer_pending=0;
+        if (t->opcode==AUDIO_SSAP_REQ || t->opcode==4) s->request_sent=1;
+        if (t->opcode==AUDIO_SSAP_RSP || t->opcode==1 || t->opcode==5) s->peer_pending=0;
         memset(t,0,sizeof(*t)); s->tx_head=(uint8_t)((s->tx_head+1u)%AUDIO_SSAP_QUEUE); --s->tx_count;
     } else t->offset=(uint16_t)(t->offset+take);
 }

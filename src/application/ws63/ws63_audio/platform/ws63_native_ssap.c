@@ -148,6 +148,21 @@ audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,con
     if (!command && !native_idle(b)) return AUDIO_E_BUSY;
     return audio_ssap_call(&b->core,handle,command,p,n,now_ms());
 }
+audio_result ws63_native_ssap_catalog(uint16_t lcid,const audio_ssap_member *m,uint8_t count,audio_ssap_found found,void *user)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    return audio_ssap_catalog(&b->core,m,count,found,user);
+}
+audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first,uint16_t last)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    if(!native_idle(b))return AUDIO_E_BUSY;
+    return audio_ssap_discover(&b->core,type,first,last,now_ms());
+}
 audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
     const audio_ssap_ops *app,uint16_t *lcid)
 {
@@ -213,6 +228,10 @@ audio_result ws63_native_ssap_detach(uint16_t lcid)
     if (b->count) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     b->used=0; b->link=NULL; b->deferred=0; osal_irq_restore(key); return AUDIO_OK;
 }
+/* Read-only bounded control tracing is supplied only by an explicit fixture.
+ * The buffer remains borrowed; never retain or mutate it. */
+__attribute__((weak)) void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)
+{ (void)lcid;(void)p;(void)n; }
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
 {
     /* This is the BORROWED transport indication before the vendor creates its
@@ -240,11 +259,11 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
         ++stats.invalid; b->ingress_error=AUDIO_E_DATA; osal_irq_restore(key); return;
     }
     const uint8_t *p=buffer+4u+offset;
-    uint16_t length=(uint16_t)(size-offset); uint8_t op=p[0]&0x7fu;
-    int owned=(op>=AUDIO_SSAP_CMD && op<=AUDIO_SSAP_RSP) ||
-        (p[0]==1 && length>=3 && (p[2]&0x7fu)==AUDIO_SSAP_REQ);
+    uint16_t length=(uint16_t)(size-offset);
+    int owned=audio_ssap_owns(&b->core,p,length);
     if (!owned) {
         osal_irq_restore(key); ++stats.delegated;
+        ws63_native_ssap_observe(u16(msg),p,length);
         __real_ssap_recv_tm_data_cbk(type,message); return;
     }
     if (length>b->core.mtu) {

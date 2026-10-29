@@ -20,6 +20,8 @@ audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mt
 /* Host-only peer lookup avoids treating public conn_id as a native LCID. */
 audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
     const audio_ssap_ops *application,uint16_t *lcid);
+audio_result ws63_native_ssap_catalog(uint16_t lcid,const audio_ssap_member *,uint8_t,audio_ssap_found,void *);
+audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first,uint16_t last);
 int ws63_native_ssap_handle_exists(uint16_t handle);
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,
     const uint8_t *data,uint16_t length);

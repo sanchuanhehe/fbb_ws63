@@ -36,6 +36,10 @@ typedef struct {
     void (*fault)(void *user, audio_result result);
 } audio_ssap_ops;
 
+#define AUDIO_SSAP_MEMBERS 8u
+typedef struct { uint16_t handle,uuid; uint8_t category; } audio_ssap_member;
+typedef void (*audio_ssap_found)(void *user,uint32_t generation,uint8_t type,
+    audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count);
 typedef struct { uint16_t length; uint8_t data[AUDIO_SSAP_MTU]; } audio_ssap_packet;
 typedef struct {
     uint8_t active, opcode; uint16_t handle, length;
@@ -52,6 +56,11 @@ typedef struct {
     uint64_t now_ms, request_deadline_ms, peer_deadline_ms;
     uint16_t mtu, pending_handle;
     uint8_t active, closing, faulted, polling, fragment_supported;
+    audio_ssap_member members[AUDIO_SSAP_MEMBERS];
+    audio_ssap_found found;
+    void *found_user;
+    uint16_t discovery_end;
+    uint8_t member_count,discovery_type,pending_opcode;
     uint8_t pending, request_sent, peer_pending, rx_head, rx_count, tx_head, tx_count;
     audio_ssap_packet rx[AUDIO_SSAP_QUEUE];
     audio_ssap_tx tx[AUDIO_SSAP_QUEUE];
@@ -59,6 +68,13 @@ typedef struct {
     uint8_t reply[AUDIO_SSAP_MESSAGE];
 } audio_ssap;
 
+/* Standard type4/5, single-complete-response discovery of zero-operation,
+ * descriptor-free method/event items. Immutable catalog while channel is live;
+ * owner must close before deleting native items. Other discovery stays native. */
+audio_result audio_ssap_catalog(audio_ssap *,const audio_ssap_member *,uint8_t,
+    audio_ssap_found,void *);
+audio_result audio_ssap_discover(audio_ssap *,uint8_t type,uint16_t first,uint16_t last,uint64_t now_ms);
+int audio_ssap_owns(const audio_ssap *,const uint8_t *,uint16_t);
 audio_result audio_ssap_init(audio_ssap *, const audio_ssap_ops *);
 /* A new generation requires a freshly established transport channel; peer
  * fragmentation is the result of real initial information exchange. */

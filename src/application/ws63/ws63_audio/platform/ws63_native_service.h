@@ -13,4 +13,7 @@ audio_result ws63_native_service_resolve(uint16_t service_uuid,uint16_t member_u
 audio_result ws63_native_service_forget(void);
 /* Exact same-object native call interception; original remains an alias. */
 uint16_t cs_reg_character(void *service,void *member);
+/* Pinned same-object encoder interception; native payload ownership unchanged. */
+uint16_t ws63_native_service_encode(void *,uint8_t *,uint16_t,uint8_t,uint8_t)
+    __asm__("ssapc_encode_discovery_service.isra.12");
 #endif

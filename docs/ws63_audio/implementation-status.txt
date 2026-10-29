@@ -1,13 +1,15 @@
 WS63 PCM audio implementation status
 ====================================
-2026-10-29. Goal ACTIVE; M0-M5 are incomplete. This file is the current status
+2026-10-29. Full goal EXISTS, system status BLOCKED; M0-M5 are incomplete.
+The user has explicitly requested continuation. Current goal tools cannot resume
+or replace an unfinished goal; implementation continues without a false complete. This file is the current status
 index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:f927c32ebafe336cdb337ff1e6b607c7da2a18f6.
+Current source predecessor:eff3dfb606a3415b05b3f77c2724c65ea43b33f6.
 For this change's commit, firmware hashes, exact tests and limitations see
-service-db-milestone.txt and artifacts/ws63-audio/service-db-milestone/release.json.
+service-discovery-milestone.txt and artifacts/ws63-audio/service-discovery-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -54,9 +56,15 @@ SSAP:
   Explicit native method/event type registration is now implemented with native
   allocator/permissions preserved, post-registration lookup and delete guards.
   service-db-milestone.txt:20 host groups and final ELF call-site checks pass.
-  No production service-registration caller or remote typed-discovery evidence
-  yet. Positive services, method/event delivery and capability/configuration
-  workflow are not complete.
+  Explicit --service-db test builds register0605/1017/1018 and query real
+  typed discovery via the existing sole SSAP owner. Canonical UUID base and
+  native primary-service method/event member mask are repaired. Current results
+  are in service-discovery-milestone.txt. This partial service fixture does not
+  implement access points, capability0606, positive control methods or event
+  delivery. Forward-r6 discovery passes but the full campaign FAILS because T TX
+  skips an event, matched by peer RX counters despite80 valid callback payloads.
+  Preserve the failure and investigate source/event phase; do not relax criteria.
+  Full services and capability/configuration workflow remain open.
 Parameters/time/maps:
   Pinned live-parent snapshots, generation and fresh-reference validation,
   standard syncword, negotiated-start conversion and pre-scheduler installer.

@@ -1,7 +1,12 @@
 /* M0 two-node control exercise. Normal SLE/SSAP APIs, no synthetic ISO state.
- * No audio service is advertised yet. The method test expects a real standard
+ * Optional service-db builds advertise a partial typed-member fixture only.
+ * The absent-handle method test expects a real standard
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
+#ifdef WS63_AUDIO_SERVICE_DB
+#include "audio_service_catalog.h"
+static unsigned catalog_submitted;
+#endif
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
@@ -100,10 +105,17 @@ static void server_info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode
     unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) mailbox.server_info=1; osal_irq_restore(k);
 }
 static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errcode_t status)
-{ (void)p; unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) ++mailbox.services; osal_irq_restore(k); }
+{
+#ifdef WS63_AUDIO_SERVICE_DB
+    audio_service_catalog_service(p,status);
+#else
+    (void)p;
+#endif
+    unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) ++mailbox.services; osal_irq_restore(k); }
 static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,errcode_t status)
 {
-    (void)p; unsigned k=osal_irq_lock();
+    (void)p;
+    unsigned k=osal_irq_lock();
     if(id==0 && conn==mailbox.conn_id) { mailbox.discovery=1; mailbox.discovery_status=status; }
     osal_irq_restore(k);
     osal_printk("[AUDIOCTRL] DISCOVERY client=%u conn=%u status=0x%x\r\n",id,conn,status);
@@ -285,6 +297,9 @@ void ws63_audio_control_init(void)
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection};
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
+#ifdef WS63_AUDIO_SERVICE_DB
+    server_callbacks.start_service_cb=audio_service_catalog_started;
+#endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS,WS63_AUDIO_LIVE_MAP_UPDATE,WS63_AUDIO_PCM_PDU);
@@ -312,6 +327,9 @@ void ws63_audio_control_poll(void *unused)
     uint64_t t=now();
     if(t>deadline) { fail("deadline",stage); return; }
     if(stage==1 && enabled_done) {
+#ifdef WS63_AUDIO_SERVICE_DB
+        if(!catalog_submitted) {
+#endif
         if(!check(enable_status,"enable_callback") || !syncword_audit()) return;
         sle_addr_t address={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
         /* Application identity is local registration, not an advertised service. */
@@ -319,13 +337,23 @@ void ws63_audio_control_poll(void *unused)
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
         if(!check(sle_set_local_addr(&address),"local_address") ||
            !check(ssaps_register_server(&app,&server_id),"server_register") || !check(ssaps_set_info(server_id,&parameters),"local_info")) return;
+#ifdef WS63_AUDIO_SERVICE_DB
+        audio_result cr=audio_service_catalog_start(server_id);
+        if(cr!=AUDIO_OK) { fail("service_register",(unsigned)cr);return; }
+        catalog_submitted=1;
+        }
+        audio_result cr=audio_service_catalog_ready();
+        if(cr==AUDIO_E_BUSY)return;
+        if(cr!=AUDIO_OK) { fail("service_ready",(unsigned)cr);return; }
+#endif
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
         if(WS63_AUDIO_CONTROL_NODE==1) {
             sle_seek_param_t seek={0}; seek.seek_phys=1; seek.seek_interval[0]=800; seek.seek_window[0]=800;
             if(!check(sle_set_seek_param(&seek),"seek_parameters") || !check(sle_start_seek(),"seek_start")) return;
             stage=2;
         } else {
-            sle_announce_param_t announce={0}; announce.own_addr=address; announce.announce_handle=1;
+            sle_addr_t own={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
+            sle_announce_param_t announce={0}; announce.own_addr=own; announce.announce_handle=1;
             announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=SLE_ANNOUNCE_ROLE_T_CAN_NEGO;
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
             announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=80; announce.conn_interval_max=80; announce.conn_supervision_timeout=500;
@@ -352,6 +380,10 @@ void ws63_audio_control_poll(void *unused)
         audio_result r=ws63_native_ssap_bind_peer(peer.addr,generation,&method_ops,&lcid);
         if(r==AUDIO_E_BUSY) return;
         if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
+#ifdef WS63_AUDIO_SERVICE_DB
+        r=audio_service_catalog_bind(lcid,generation);
+        if(r!=AUDIO_OK) { fail("catalog_bind",(unsigned)r);return; }
+#endif
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
         r=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
         if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
@@ -364,6 +396,11 @@ void ws63_audio_control_poll(void *unused)
         stage=6;
     } else if(stage==6 && discovery_done) {
         if(discovery_status && protocol_error(discovery_status)!=0x0b) { fail("discovery_callback",discovery_status); return; }
+#ifdef WS63_AUDIO_SERVICE_DB
+        audio_result cr=audio_service_catalog_peer(lcid);
+        if(cr==AUDIO_E_BUSY)return;
+        if(cr!=AUDIO_OK) { fail("service_discovery",(unsigned)cr);return; }
+#endif
         if(!clock_observation(1)) return;
 #ifdef WS63_AUDIO_MAP_UPDATE
         if(!native_role) {

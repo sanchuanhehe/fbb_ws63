@@ -122,6 +122,12 @@ static void ingress(const uint8_t *p,unsigned n)
     /* Borrowed memory can disappear immediately. The component has no refs. */
     memset(borrowed,0xcc,sizeof(borrowed));
 }
+static unsigned typed_callbacks;
+static void typed_found(void *user,uint32_t gen,uint8_t type,audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count)
+{
+    (void)user;callback_context();assert(gen==generation && type==4 && result==AUDIO_OK && !error && count==1);
+    assert(members[0].handle==17 && members[0].uuid==0x1017 && members[0].category==3);++typed_callbacks;
+}
 int main(void)
 {
     const uint8_t request[]={0x13,3,0x34,0x12,0x5a}, response[]={0x14,3,0xa5}, other[]={2,3};
@@ -228,6 +234,22 @@ int main(void)
     __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17);
     assert(!connected && deletions==3);
     ws63_native_ssap_get_stats(&stats); assert(stats.detach_failed==1);
+    connected=0;bind_next();
+    const audio_ssap_member typed[]={{17,0x1017,3},{18,0x1018,4}};
+    assert(ws63_native_ssap_catalog(7,typed,2,typed_found,NULL)==AUDIO_OK);
+    link_bytes[4]=1;assert(ws63_native_ssap_discover(7,4,16,18)==AUDIO_E_BUSY);link_bytes[4]=0;
+    tid=8;assert(ws63_native_ssap_discover(7,4,16,18)==AUDIO_E_CONTEXT);tid=7;
+    assert(ws63_native_ssap_discover(7,4,16,18)==AUDIO_OK);
+    unsigned prior=resumes;cs_task_send(link_bytes);assert(resumes==prior);
+    assert(ws63_native_ssap_poll()==AUDIO_OK);
+    const uint8_t typed_req[]={4,4,16,0,18,0},typed_rsp[]={5,3,17,0,0x17,0x10,0,0,0,0,0};
+    assert(sent_length==6 && !memcmp(sent,typed_req,6));
+    ingress(typed_rsp,sizeof(typed_rsp));assert(!typed_callbacks);
+    assert(ws63_native_ssap_poll()==AUDIO_OK && typed_callbacks==1 && resumes==prior+1);
+    prior=delegates;ingress(typed_rsp,sizeof(typed_rsp));assert(delegates==prior+1);
+    ingress(typed_req,sizeof(typed_req));assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(sent_length==sizeof(typed_rsp) && !memcmp(sent,typed_rsp,sizeof(typed_rsp)));
+    teardown();
     assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
     return 0;
 }

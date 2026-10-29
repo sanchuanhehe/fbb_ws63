@@ -1,0 +1,12 @@
+#ifndef AUDIO_SERVICE_CATALOG_H
+#define AUDIO_SERVICE_CATALOG_H
+#include "sle_ssap_client.h"
+#include "ws63_audio.h"
+/* Explicit two-board typed-discovery fixture. No PCM service admission. */
+audio_result audio_service_catalog_start(uint8_t server);
+void audio_service_catalog_started(uint8_t server,uint16_t handle,errcode_t status);
+audio_result audio_service_catalog_ready(void);
+void audio_service_catalog_service(const ssapc_find_service_result_t *,errcode_t);
+audio_result audio_service_catalog_bind(uint16_t lcid,uint32_t generation);
+audio_result audio_service_catalog_peer(uint16_t lcid);
+#endif

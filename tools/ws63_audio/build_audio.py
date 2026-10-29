@@ -41,6 +41,9 @@ def audit_host_link(nm, disassembly):
     checks['service_tree_calls_typed_adapter']='<cs_reg_character>' in body('cs_server_reg_tree')
     checks['typed_adapter_keeps_native_allocator']='<native_cs_reg_character>' in body('cs_reg_character')
     checks['original_registration_does_not_reenter']='<cs_reg_character>' not in body('native_cs_reg_character')
+    checks['discovery_response_calls_member_encoder']='<ssapc_encode_discovery_service.isra.12>' in body('ssapc_discovery_service_rsp')
+    checks['member_encoder_keeps_original']='<native_ssapc_encode_discovery_service>' in body('ssapc_encode_discovery_service.isra.12')
+    checks['original_encoder_does_not_reenter']='<ssapc_encode_discovery_service.isra.12>' not in body('native_ssapc_encode_discovery_service')
     checks['info_task_identity_alias_matches']=address('native_ssapc_exchange_info_task_send')==address('ssapc_exchange_info_task_send')
     completion=int(address('gle_hci_cmd_send_proc_cbk'),16)
     checks['command_removal_callback_is_owner_hook']=bool(re.search(
@@ -170,7 +173,9 @@ def main():
     p.add_argument('--map-update',action='store_true',help='with --control-node: submit native Host classification and require actual completion/map transaction')
     p.add_argument("--live-map-update",action="store_true",help="with --iob-establish: classify while IOB is running, validate persistent event map")
     p.add_argument('--pcm-pdu',action='store_true',help='with --iob-establish:80 raw320B PCM ramp PDUs through bounded native TX/task RX; not service acceptance')
+    p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
     a=p.parse_args()
+    if a.service_db and not a.control_node: p.error('--service-db requires --control-node')
     if a.pcm_pdu and (not a.iob_establish or a.iob_parent_loss or a.live_map_update or a.map_update): p.error('--pcm-pdu requires --iob-establish and separate map/parent-loss campaigns')
     if a.live_map_update and (not a.iob_establish or a.map_update or a.iob_parent_loss): p.error("--live-map-update requires --iob-establish and excludes pre-start map update/parent loss")
     if a.map_update and not a.control_node: p.error('--map-update requires --control-node')
@@ -195,6 +200,7 @@ def main():
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
+    env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
     env['WS63_AUDIO_PCM_PDU']=str(int(a.pcm_pdu))
     env['WS63_AUDIO_MAP_UPDATE']=str(int(a.map_update))
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
@@ -286,7 +292,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'service_db_audit':a.service_db,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

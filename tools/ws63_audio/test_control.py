@@ -7,6 +7,27 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_typed_service_discovery(self):
+        from lifecycle_evidence import service_db_checks,service_db_pair_matches
+        log=(b'SERVICE_DB_SUBMIT server=1 provisional=16 result=0 irq=0 scope=typed-registration-not-audio-service\n'
+             b'SERVICE_DB_LOCAL result=0 method=17 event=18 irq=0\nREADY node=1\n'
+             b'SERVICE_DB_WIRE lcid=0 length=9 pdu=05031000120005060c irq=0\n'
+             b'SERVICE_DB_FOUND first=16 last=18 len=2 uuid=37bea880fc7011eab720000000000506 irq=0\nDISCOVERY client=0\n'
+             b'SERVICE_DB_DISCOVERY type=4 status=0 count=1 method=17 event=0 first=16 last=18 irq=0\n'
+             b'SERVICE_DB_DISCOVERY type=5 status=0 count=1 method=17 event=18 first=16 last=18 irq=0\nMETHOD_SUBMIT x\n')
+        check=lambda data:all(service_db_checks(data)[0].values())
+        self.assertTrue(check(log))
+        for old,new in ((b'type=4',b'type=3'),(b'status=0',b'status=11'),(b'count=1',b'count=0'),
+                        (b'event=18',b'event=19'),(b'method=17',b'method=16'),(b'irq=0',b'irq=1'),
+                        (b'SERVICE_DB_LOCAL',b'MISSING'),(b'first=16',b'first=18'),
+                        (b'05060c',b'050602'),(b'len=2',b'len=16'),(b'37bea8',b'000000'),
+                        (b'05031000',b'050b1000'),(b'SERVICE_DB_WIRE',b'MISSING_WIRE')):
+            self.assertFalse(check(log.replace(old,new)),(old,new))
+        self.assertFalse(check(log+log))
+        row=service_db_checks(log)[1];pair={1:{'service_db':dict(row)},2:{'service_db':dict(row)}}
+        self.assertTrue(service_db_pair_matches(pair));pair[2]['service_db']['local_method']=19
+        self.assertFalse(service_db_pair_matches(pair))
+
     def test_periodic_sdu_metadata(self):
         from lifecycle_evidence import periodic_sdu_checks,periodic_pair_matches,periodic_counter_digest
         self.assertEqual(periodic_counter_digest(4),'7b588535')

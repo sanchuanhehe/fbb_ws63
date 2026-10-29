@@ -4,6 +4,8 @@
 extern uint16_t native_cs_reg_character(void *,void *);
 extern void *cs_find_item_by_handle(void *,uint16_t);
 extern void *g_ssap_item_list[2];
+extern int uuid_check_std_base(const void *);
+extern uint16_t native_ssapc_encode_discovery_service(void *,uint8_t *,uint16_t,uint8_t,uint8_t);
 typedef struct {
     uint16_t service_uuid,member_uuid,handle,service_handle;
     uint8_t category,used,attempted;
@@ -15,7 +17,7 @@ static uint8_t have_owner,registering;
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 /* Native UUID struct is len +16 bytes; 16-bit value is in bytes15..16,
  * NOT bytes1..2. Verified uuid_setu2/uuid_getu2 in the pinned Host archive. */
-static int uuid(const uint8_t *p,uint16_t wanted) { return p[0]==2 && u16(p+15)==wanted; }
+static int uuid(const uint8_t *p,uint16_t wanted) { return p[0]==2 && uuid_check_std_base(p) && u16(p+15)==wanted; }
 static int context(void) { return !osal_in_interrupt() && (!have_owner || osal_get_current_tid()==owner); }
 static claim *find(uint16_t service,uint16_t member)
 {
@@ -63,7 +65,8 @@ audio_result ws63_native_service_forget(void)
 uint16_t cs_reg_character(void *service,void *member)
 {
     uint8_t *s=service,*m=member;claim *c=NULL;
-    if(s && m && s[47]==1 && s[45]==0 && s[4]==2 && m[3]==2)c=find(u16(s+19),u16(m+18));
+    if(s && m && s[47]==1 && s[45]==0 && s[4]==2 && m[3]==2 &&
+        uuid_check_std_base(s+4) && uuid_check_std_base(m+3))c=find(u16(s+19),u16(m+18));
     if(!c)return native_cs_reg_character(service,member);
     if(!context() || registering) { c->result=AUDIO_E_CONTEXT;return 0; }
     if(c->attempted) { c->result=AUDIO_E_STATE;return 0; }
@@ -85,4 +88,31 @@ uint16_t cs_reg_character(void *service,void *member)
     if(!c->handle) { m[2]=2;c->result=AUDIO_E_RESOURCE;return 0; }
     c->result=live(c)?AUDIO_OK:AUDIO_E_DATA;
     return c->result==AUDIO_OK?c->handle:0;
+}
+
+/* The original encoder already owns ordering, capacity, UUID format and DB
+ * ranges. Repair table59's member mask ONLY for explicitly claimed services.
+ * Walk actual registered items; holes and unclaimed properties are preserved.
+ * The native encoder's (end>start ? 2 : 0) loses methods/events. */
+uint16_t ws63_native_service_encode(void *list,uint8_t *out,uint16_t capacity,uint8_t base,uint8_t uuid_length)
+{
+    uint16_t used=native_ssapc_encode_discovery_service(list,out,capacity,base,uuid_length);
+    unsigned step=(unsigned)base+uuid_length;
+    if(!context() || !out || base!=5 || (uuid_length!=2 && uuid_length!=16) ||
+       used>capacity || used%step)return used;
+    for(unsigned offset=0;offset<used;offset+=step) {
+        uint8_t *record=out+offset;
+        uint16_t first=u16(record),last=u16(record+2);
+        unsigned owned=0;
+        for(unsigned n=0;n<WS63_SERVICE_MEMBERS;n++)if(claims[n].used &&
+            claims[n].result==AUDIO_OK && claims[n].service_handle==first && live(&claims[n]))owned=1;
+        if(!owned || last<first)continue;
+        uint8_t mask=0;
+        for(uint32_t handle=(uint32_t)first+1u;handle<=last;handle++) {
+            const uint8_t *item=cs_find_item_by_handle(g_ssap_item_list[0],(uint16_t)handle);
+            if(item && item[2]>=1 && item[2]<=4)mask|=(uint8_t)(1u<<(item[2]-1u));
+        }
+        record[4u+uuid_length]=mask;
+    }
+    return used;
 }

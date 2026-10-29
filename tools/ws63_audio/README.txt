@@ -564,9 +564,52 @@ artifacts/ws63-audio/NEW_ABI. Does not access, flash or reset devices.
 
 prepare_overlay.py now also aliases/weaken cs_reg_character in the isolated
 Host overlay. It never changes the vendor library. build_audio.py checks all
-three final tree/adapter/original call relationships (18 Host checks total).
+three final tree/adapter/original call relationships (now21 Host checks including discovery encoding).
 test_host.py NEW --sanitize runs20 model groups including typed registration,
 permission/data restrictions, native allocation failure, stale handles and
 native-delete-before-forget. No remote service discovery is claimed by models
 or ELF checks. Production service admission remains open; see
  docs/ws63_audio/service-db-milestone.txt for the exact next integration gate.
+
+Typed remote discovery fixture (not a complete PCM service)
+-----------------------------------------------------------
+Build sequentially (shared SDK output):
+  python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish --pcm-pdu --service-db
+  python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2 --iob-establish --pcm-pdu --service-db
+--service-db requires a control node. It registers0605's1017/1018 native method/
+event items, discovers both remotely before the absent-handle method test and
+existing short periodic PCM exercise. No positive audio configuration or event
+subscription/delivery is implemented. Incomplete fixture is explicitly opt-in.
+
+Dependencies: Python3, bundled SDK toolchain/build prerequisites; hardware tools
+also need the existing hs-fbb Python environment, pyserial, pinned OpenOCD and
+access to the authorized J-Links/UARTs. Builds/audits/tests do not touch devices.
+Images, ELF/map, exact source/tool snapshots and hashes go to artifacts/ws63-audio.
+Install each matching node image using the existing tools/iso_probe/serial_flash.py
+SN BUILD OUTPUT --entry ws63-audio --baud 921600 (WRITES app0x230000 and RESETS).
+Wait for each flasher to exit; do not flash/reset concurrently on one device.
+Then run (RESETS both authorized boards; no flash):
+  python3 tools/ws63_audio/control_campaign.py RUN --node1-build artifacts/ws63-audio/NODE1 --node2-build artifacts/ws63-audio/NODE2 --client-serial 23121301 --seconds 60
+Swap installed node images and use --client-serial 23121305 for the reverse role
+mapping. Preserve each run directory.
+Offline independent replay (no device effects):
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/test_control.py
+20 host model groups and11 evidence groups cover typed discovery, timeout,
+queue ownership, independent wire vectors and counterexamples. The analyzer
+requires actual native/remote handle agreement, canonical standard UUID and
+captured standard primary response with method+event mask12, not merely logs
+claiming success. Each test fixture captures at most4 primary request/reply PDUs
+(up to80B), outside ISR; no PCM is printed. Normal builds have no capture hook.
+
+prepare_overlay.py also aliases/globalizes/weakens the pinned private encoder
+in its copied Host object; the original writer owns buffer/ranges/UUID encoding.
+Only explicit live claimed services have their member mask repaired from actual
+registered categories. Other services keep original behavior. audit_service_abi.py
+preserves original discovery/UUID functions; final linked call sites are checked.
+The new bounded type4/5 engine supports at most8 standard zero-operation,
+descriptor-free members, one complete response fitting negotiated MTU. Custom
+UUIDs, descriptor-bearing/multi-part discovery and full standard services are
+not claimed. See docs/ws63_audio/service-discovery-milestone.txt for failures,
+actual RF outcomes and open integration requirements.

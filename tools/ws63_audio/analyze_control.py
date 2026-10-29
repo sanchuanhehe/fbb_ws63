@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
+from lifecycle_evidence import service_db_checks, service_db_pair_matches
 import json
 from pathlib import Path
 import re
@@ -83,6 +84,10 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        service_row={}
+        checks['service_db_manifest']=bool(expected.get('service_db_audit'))==bool(b'SERVICE_DB_' in data)
+        if expected.get('service_db_audit'):
+            service_checks,service_row=service_db_checks(data);checks.update(service_checks)
         if expected.get('syncword_audit'):
             vectors=syncword_expected()
             signature=(f"SYNCWORD vectors={vectors['vectors']} hash={vectors['hash']} "
@@ -185,7 +190,7 @@ def analyze(out, *, result_path=None):
             checks['live_map_manifest']=bool(expected.get('iob_establish_audit') and not expected.get('iob_parent_loss_audit') and not expected.get('map_update_audit'))
             live_checks,live_samples,map_rows=live_map_checks(data,native_role,native_sed_map)
             checks.update(live_checks)
-        boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        boards[sn]={'node':expected['node'],'service_db':service_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if lifecycle: boards[sn]['lifecycle']=lifecycle
         if periodic: boards[sn]['periodic_sdu']=periodic
         if parents: boards[sn]['parent_contexts']=parents
@@ -205,8 +210,11 @@ def analyze(out, *, result_path=None):
     same_transaction=not map_audit or map_pair_matches(boards)
     sdu_audit=any(e.get('periodic_sdu_audit') for e in manifest['expected_boards'].values())
     same_sdu=not sdu_audit or periodic_pair_matches(boards)
+    service_audit=any(e.get('service_db_audit') for e in manifest['expected_boards'].values())
+    same_service=not service_audit or service_db_pair_matches(boards)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service,
+            'service_db_pair_matches':same_service if service_audit else None,
             'periodic_counter_pair_matches':same_sdu if sdu_audit else None,
             'native_map_transaction_matches':same_transaction if map_audit else None,
             'iob_start_maps_match':same_map if establish else None,

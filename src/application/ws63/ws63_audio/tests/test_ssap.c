@@ -7,6 +7,7 @@ typedef struct fixture fixture;
 struct fixture {
     audio_ssap s; fixture *peer;
     unsigned task, calls, commands, completions, faults, sends, busy, close_in_method;
+    unsigned discoveries;uint8_t found_type,found_count;audio_ssap_member found[AUDIO_SSAP_MEMBERS];
     uint16_t last_length, received_length, completed_handle;
     uint8_t last[AUDIO_SSAP_MTU], received[AUDIO_SSAP_MESSAGE], denied, peer_error;
     audio_result result;
@@ -184,8 +185,65 @@ static void test_independent_fragment_vectors(void)
     const uint8_t reply[]={0x14,3,0xf0,0xe1,0x96,0x87};
     assert(receiver.calls==1 && receiver.last_length==sizeof(reply) && !memcmp(receiver.last,reply,sizeof(reply)));
 }
+static void found_members(void *user,uint32_t generation,uint8_t type,audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count)
+{
+    fixture *f=user;assert(generation==1 && f->task && f->s.polling);
+    assert(audio_ssap_poll(&f->s,f->s.now_ms)==AUDIO_E_CONTEXT);
+    ++f->discoveries;f->found_type=type;f->found_count=count;f->result=result;f->peer_error=error;
+    if(count)memcpy(f->found,members,count*sizeof(*members));
+}
+static void catalog(fixture *f)
+{
+    const audio_ssap_member members[]={{17,0x1017,3},{18,0x1018,4}};
+    assert(audio_ssap_catalog(&f->s,members,2,found_members,f)==AUDIO_OK);
+}
+static void test_typed_discovery(void)
+{
+    fixture a,b;init(&a,64,1);init(&b,64,1);catalog(&a);catalog(&b);a.peer=&b;b.peer=&a;
+    assert(audio_ssap_discover(&a.s,4,16,18,0)==AUDIO_OK);
+    assert(audio_ssap_call(&a.s,0x1234,0,NULL,0,0)==AUDIO_E_BUSY);
+    assert(audio_ssap_discover(&a.s,5,16,18,0)==AUDIO_E_BUSY);
+    poll(&a,0);const uint8_t request[]={4,4,16,0,18,0};
+    assert(a.last_length==6 && !memcmp(a.last,request,6));
+    poll(&b,0);const uint8_t response[]={5,3,17,0,0x17,0x10,0,0,0,0,0};
+    assert(b.last_length==11 && !memcmp(b.last,response,11));
+    assert(!a.discoveries);poll(&a,1);assert(a.discoveries==1 && a.found_count==1 && a.found[0].handle==17 && a.found[0].category==3);
+    assert(!audio_ssap_owns(&a.s,response,11)); /* old response returns to native owner */
+    assert(audio_ssap_discover(&a.s,5,16,18,2)==AUDIO_OK);
+    assert(audio_ssap_discover(&b.s,4,16,18,2)==AUDIO_OK);
+    for(unsigned t=2;t<6;t++) { poll(&a,t);poll(&b,t); }
+    assert(a.discoveries==2 && a.found[0].handle==18 && a.found[0].category==4 && b.discoveries==1);
+    assert(audio_ssap_discover(&a.s,4,19,20,6)==AUDIO_OK);poll(&a,6);poll(&b,6);poll(&a,7);
+    assert(a.result==AUDIO_E_DATA && a.peer_error==11 && !a.found_count && !a.faults);
+    assert(audio_ssap_call(&a.s,0x1234,0,NULL,0,8)==AUDIO_OK);
+    poll(&a,8);poll(&b,8);poll(&a,9);assert(a.completions==1 && a.result==AUDIO_OK);
+    const uint8_t primary[]={4,1,1,0,255,255};assert(!audio_ssap_owns(&a.s,primary,6));
+    /* Unrelated method response cannot finish a discovery request. */
+    a.peer=NULL;assert(audio_ssap_discover(&a.s,4,16,18,10)==AUDIO_OK);poll(&a,10);
+    const uint8_t method_reply[]={0x14,3};rx(&a,method_reply,2);poll(&a,11);assert(a.s.pending);
+    assert(audio_ssap_poll(&a.s,30010)==AUDIO_E_STATE && a.result==AUDIO_E_TIMEOUT && a.faults==1);
+    assert(audio_ssap_close(&a.s)==AUDIO_OK);poll(&a,30011);assert(!a.s.active && !a.s.tx_count);
+    for(unsigned n=0;n<9;n++) {
+        fixture f;init(&f,64,1);catalog(&f);
+        assert(audio_ssap_discover(&f.s,4,16,18,0)==AUDIO_OK);poll(&f,0);
+        uint8_t malformed[11];memcpy(malformed,response,11);
+        if(n<7)malformed[4+n]=1;else if(n==7)malformed[1]=0;else malformed[2]=19;
+        /* UUID changes are valid, so separately test only invalid structural fields. */
+        if(n<2)malformed[4]=malformed[5]=0;
+        rx(&f,malformed,11);assert(audio_ssap_poll(&f.s,1)==AUDIO_E_STATE && f.faults==1);
+    }
+    for(uint16_t n=1;n<11;n++) {
+        fixture f;init(&f,64,1);catalog(&f);
+        assert(audio_ssap_discover(&f.s,4,16,18,0)==AUDIO_OK);poll(&f,0);rx(&f,response,n);
+        assert(audio_ssap_poll(&f.s,1)==AUDIO_E_STATE && f.faults==1);
+    }
+    fixture f;init(&f,64,1);catalog(&f);f.busy=1;
+    assert(audio_ssap_discover(&f.s,4,16,18,0)==AUDIO_OK);poll(&f,0);assert(f.s.pending && !f.s.request_sent && !f.sends);
+    assert(audio_ssap_close(&f.s)==AUDIO_OK);poll(&f,1);assert(f.result==AUDIO_E_CANCELLED && !f.s.tx_count);
+}
 int main(void)
 {
+    test_typed_discovery();
     test_wire_and_deferred_callbacks(); test_bidirectional_fragmentation();
     test_errors_commands_and_backpressure(); test_timeout_generation_and_context();
     test_malformed_fragment_and_overflow(); test_peer_flow_and_close_from_callback();

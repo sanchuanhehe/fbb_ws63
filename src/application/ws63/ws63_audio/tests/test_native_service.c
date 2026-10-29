@@ -6,13 +6,20 @@
 static uint8_t service[48],member[40],db_service[44],db_member[44];
 static unsigned calls,allocation_fail,corrupt,live_service,live_member,in_irq;
 static long tid=7;
+static const uint8_t std_base[14]={0x37,0xbe,0xa8,0x80,0xfc,0x70,0x11,0xea,0xb7,0x20,0,0,0,0};
+int uuid_check_std_base(const void *p) { return !memcmp((const uint8_t *)p+1,std_base,14); }
+static uint8_t extra[44],encoded[64];
+static uint16_t encoded_size;
+uint16_t native_ssapc_encode_discovery_service(void *list,uint8_t *out,uint16_t cap,uint8_t base,uint8_t len)
+{ (void)list;(void)base;(void)len;assert(cap>=encoded_size);memcpy(out,encoded,encoded_size);return encoded_size; }
+
 void *g_ssap_item_list[2];
 int osal_in_interrupt(void) { return (int)in_irq; }
 long osal_get_current_tid(void) { return tid; }
 static void put16(uint8_t *p,unsigned n) { p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8); }
-static void uuid(uint8_t *p,unsigned id) { memset(p,0,17);p[0]=2;put16(p+15,id); }
+static void uuid(uint8_t *p,unsigned id) { memset(p,0,17);memcpy(p+1,std_base,14);p[0]=2;put16(p+15,id); }
 void *cs_find_item_by_handle(void *head,uint16_t h)
-{ assert(!head);return h==16 && live_service?db_service:h==17 && live_member?db_member:NULL; }
+{ assert(!head);return h==16 && live_service?db_service:h==17 && live_member?db_member:h==18 && extra[2]?extra:NULL; }
 uint16_t native_cs_reg_character(void *s,void *m)
 {
     assert(s==service && m==member);++calls;
@@ -31,8 +38,33 @@ static void setup(void)
     uuid(member+3,0x1017);member[2]=2;member[36]=0x0c;
     live_service=1;allocation_fail=corrupt=0;
 }
+static void encoding(void)
+{
+    uint8_t out[64];
+    setup();assert(ws63_native_service_prepare(0x605,0x1017,3)==AUDIO_OK);
+    assert(cs_reg_character(service,member)==17);
+    /* Independent table58/59 vector: method17 + event18, no property. */
+    const uint8_t original[]={16,0,18,0,5,6,2,32,0,34,0,6,6,2};
+    memcpy(encoded,original,sizeof(original));encoded_size=sizeof(original);extra[2]=4;
+    memset(out,0xa5,sizeof(out));
+    assert(ws63_native_service_encode(NULL,out,sizeof(out),5,2)==14);
+    assert(out[6]==12 && !memcmp(out,original,6) && !memcmp(out+7,original+7,7) && out[14]==0xa5);
+    extra[2]=2;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(out[6]==6);
+    extra[2]=1;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(out[6]==5);
+    extra[2]=0;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(out[6]==4);
+    live_member=0;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(!memcmp(out,original,14));live_member=1;
+    tid=8;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(!memcmp(out,original,14));tid=7;
+    encoded_size=6;ws63_native_service_encode(NULL,out,sizeof(out),5,2);assert(!memcmp(out,original,6));
+    /* Reference/base layouts and foreign services remain native. */
+    encoded_size=14;ws63_native_service_encode(NULL,out,sizeof(out),7,2);assert(!memcmp(out,original,14));
+    /* Full UUID records also preserve payload and only repair the mask. */
+    memset(encoded,0,21);encoded_size=21;put16(encoded,16);put16(encoded+2,18);encoded[20]=2;
+    ws63_native_service_encode(NULL,out,sizeof(out),5,16);assert(out[20]==4 && !memcmp(out,encoded,20));
+    deleted();
+}
 int main(void)
 {
+    encoding();
     uint16_t h=123;
     assert(ws63_native_service_prepare(0,0x1017,3)==AUDIO_E_ARGUMENT);
     assert(ws63_native_service_prepare(0x605,0x1017,2)==AUDIO_E_ARGUMENT);
@@ -73,5 +105,7 @@ int main(void)
     uuid(service+4,0x606);assert(cs_reg_character(service,member)==17 && db_member[2]==2);deleted();
     for(unsigned n=0;n<WS63_SERVICE_MEMBERS;n++)assert(ws63_native_service_prepare(0x605,(uint16_t)(0x1017+n),3)==AUDIO_OK);
     assert(ws63_native_service_prepare(0x605,0x1030,4)==AUDIO_E_RESOURCE);deleted();
-    puts("native typed service registration model passed");return 0;
+    setup();assert(ws63_native_service_prepare(0x605,0x1017,3)==AUDIO_OK);
+    memset(member+4,0,14);assert(cs_reg_character(service,member)==17 && db_member[2]==2);deleted();
+    puts("native typed service registration and discovery mask model passed");return 0;
 }

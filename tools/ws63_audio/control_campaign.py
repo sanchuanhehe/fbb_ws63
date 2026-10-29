@@ -33,7 +33,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
                       'parent_context_audit':m.get('parent_context_audit',False),'map_transaction_audit':m.get('map_transaction_audit',False),
-                      'map_update_audit':m.get('map_update_audit',False),'live_map_audit':m.get('live_map_audit',False),'pcm_pdu_audit':m.get('pcm_pdu_audit',False),'periodic_sdu_audit':m.get('periodic_sdu_audit',False),
+                      'map_update_audit':m.get('map_update_audit',False),'live_map_audit':m.get('live_map_audit',False),'pcm_pdu_audit':m.get('pcm_pdu_audit',False),'periodic_sdu_audit':m.get('periodic_sdu_audit',False),'service_db_audit':m.get('service_db_audit',False),
                       'syncword_audit':m.get('syncword_audit',False),
                       'iob_reject_audit':m.get('iob_reject_audit',False),
                       'iob_establish_audit':m.get('iob_establish_audit',False),
