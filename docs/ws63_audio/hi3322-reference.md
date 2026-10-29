@@ -38,6 +38,8 @@
 | H7 **D/I** `ssf_as_util.c.obj::ssf_as_get_codec_payload_len` 对 codec0 返回0x80006003；对1/2/255写24并返回0。头文件 PCM ID=0，`sle_errcode.h` 将相应值定义为参数错误；`ssf_as_get_attribute_group_len` 调用并处理非零错误。 | **S** PCM 能力、配置、QoS 与服务接入要自行按标准补齐；不能假定声明 PCM ID 就已有完整 PCM 服务。这里24是**能力编码长度，不是PCM SDU容量上限**。 | `core/audio_service_wire.c`、`app/audio_service_properties.c`、`platform/ws63_native_service.c`。`bfbb81b5` 已接入0605访问点/0606能力：301G/305T两端各8项实际属性读取及句柄对应通过；正向配置方法、状态事件和正式会话联动仍未实现。该轮PCM为79/80与80/80，整体失败，不能以属性通过判M2完成。 |
 | H8 **D/I/U** `sle_srv_isom.c.obj::sle_iso_send_data` 分配/复制后送 `sapi_gle_iso_send_data`；`gle_isom_core.c.obj::gle_iso_send_data_handle`→`gle_aa_iso_send_data`→`gle_hci_imb_data_send`。RX handler 复制、调用 `gle_iso_exter_cbk(7,…)` 后释放；所查路径无编码调用，不证明端到端原始 PCM 服务可用。 | **S** 提交成功复制到组件固定池；RX 借用到任务回调返回；实际完成/credit 独立于提交。保留同步参考和消费时刻的映射接口。 | `platform/ws63_native_tx.c`、`core/audio_periodic.c`、`include/ws63_audio_media.h::audio_clock_map`。原生flush分类尚不等于对端ACK；仿射时钟原语不是已测漂移跟踪/校准算法，100ms端到端仍未通过。 |
 
+后续增量验证见 `pcm-close-milestone.txt`：分离夹具资源退役与内容判定，22项主机测试及两种物理角色各80帧/方向短测通过，属性读取也已交换角色。两轮均未触发负面PCM判定；失败后的完整硬件清理仍未验收，旧79/80失败不被抵消。H5/H8的完整公共数据面、时钟与延迟边界保持未完成。
+
 更精确的回调引用：原产物 `sle_as_iso_label_report_cbk-0.asm` 是客户端路径，不能用它证明服务端复制入队；核查入队必须使用服务端对象的 report/update 及同对象 outlined helper。即使看到释放分支，也不能推断所有成功/失败路径无泄漏。
 
 ## 固定设计边界与后续实现顺序

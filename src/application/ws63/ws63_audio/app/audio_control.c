@@ -491,6 +491,10 @@ void ws63_audio_control_poll(void *unused)
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
         osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
         if(WS63_AUDIO_CONTROL_NODE==2) { (void)sle_stop_announce(1); (void)sle_remove_announce(1); }
+#ifdef WS63_AUDIO_IOB_ESTABLISH
+        audio_result verdict=audio_iob_lifecycle_verdict();
+        if(verdict!=AUDIO_OK) { fail("pcm_verdict_after_cleanup",(unsigned)verdict);return; }
+#endif
         stage=98;
     }
 }

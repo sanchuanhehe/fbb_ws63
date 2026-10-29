@@ -6,6 +6,10 @@
 audio_result audio_pdu_exercise_begin(uint16_t handle,uint32_t generation,uint8_t role);
 void audio_pdu_exercise_receive(const ws63_native_rx *rx);
 audio_result audio_pdu_exercise_poll(uint64_t now_ms);
-audio_result audio_pdu_exercise_close(void);
+/* Return value describes ownership cleanup ONLY. On OK all fixture resources
+ * are retired and *verdict reports content/accounting success or failure.
+ * A bad verdict must not prevent native unbind/parent cleanup. On any other
+ * result verdict is unchanged; BUSY retains resources and permits retry. */
+audio_result audio_pdu_exercise_close(audio_result *verdict);
 void audio_pdu_exercise_report(void);
 #endif

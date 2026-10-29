@@ -15,6 +15,7 @@ static uint32_t generation,unexpected_payloads;
 static int loss_mode;
 static int live_map_mode;
 static int pcm_mode,pcm_open;
+static audio_result pcm_verdict;
 static unsigned map_after,map_complete,map_submitted;
 static uint64_t map_after_at;
 static uint64_t limit,stop_at;
@@ -187,7 +188,10 @@ int audio_iob_lifecycle_poll(void)
     if(pcm_open) {
         extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
         if(!evt_task_comm_env_get(iob) && !lm_comm_get_desc_env(iob)) {
-            audio_result r=audio_pdu_exercise_close();if(r!=AUDIO_OK)return r;pcm_open=0;
+            audio_result r=audio_pdu_exercise_close(&pcm_verdict);
+            if(r==AUDIO_E_BUSY)return 0;
+            if(r!=AUDIO_OK)return r;
+            pcm_open=0;
         }
     }
     audio_result closed=ws63_native_iob_unbind(iob);
@@ -212,6 +216,8 @@ int audio_iob_lifecycle_poll(void)
 }
 int audio_iob_lifecycle_expects_parent_loss(void)
 { return loss_mode && created && observed; }
+audio_result audio_iob_lifecycle_verdict(void)
+{ return done?pcm_verdict:AUDIO_E_BUSY; }
 void audio_iob_lifecycle_abort(void)
 {
     if(pcm_open)audio_pdu_exercise_report();

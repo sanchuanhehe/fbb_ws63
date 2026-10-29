@@ -51,6 +51,26 @@ def periodic_pair_matches(boards):
     return all(pair[a]['tx_'+field]==pair[1-a]['rx_'+field] for a in (0,1) for field in ('first','last','hash'))
 
 
+def pcm_retirement_checks(data, required):
+    """Resource retirement does not turn a negative PCM verdict into a pass."""
+    rows=list(re.finditer(rb'PCM_PDU_VERDICT result=(-?\d+) retired=1 irq=0\r?\n',data))
+    checks={'pcm_retirement_manifest':bool(required)==(b'PCM_PDU_VERDICT ' in data)}
+    if not required:return checks
+    checks.update(pcm_retirement_record=False,pcm_verdict_ok=False,pcm_retirement_order=False)
+    if len(rows)==data.count(b'PCM_PDU_VERDICT ')==1:
+        row=rows[0];checks['pcm_retirement_record']=True
+        checks['pcm_verdict_ok']=int(row[1])==0
+        positions=[data.find(b'PCM_PDU_RESULT '),data.find(b'PCM_SDU_RESULT '),row.start(),
+                   data.find(b'IOB_END '),data.find(b'PARENT_RETIRED '),
+                   data.find(b'LLCP_END '),data.find(b'END expected_rejection=')]
+        checks['pcm_retirement_order']=all(a>=0 and a<b for a,b in zip(positions,positions[1:]))
+        if int(row[1])!=0:
+            failure=list(re.finditer(rb'FAIL where=pcm_verdict_after_cleanup code=0x([0-9a-f]+) stage=10\r?\n',data))
+            checks['pcm_failed_after_cleanup']=(len(failure)==1 and failure[0].start()>positions[-1] and
+                int(failure[0][1],16)==(int(row[1])&0xffffffff))
+    return checks
+
+
 def pcm_pdu_digest(peer_role):
     """Independent LE16 ramp stream reference; no firmware code imported."""
     value = 2166136261

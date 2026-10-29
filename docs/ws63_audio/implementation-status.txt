@@ -7,9 +7,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:1a3f8c122ad2a55c662960e2f086b88c5e0ad582.
+Current source predecessor:bfbb81b5dad14996f03010a5d3e845b24e258f41.
 For this change's commit, firmware hashes, exact tests and limitations see
-tx-prefill-milestone.txt and artifacts/ws63-audio/tx-prefill-milestone/release.json.
+pcm-close-milestone.txt and artifacts/ws63-audio/pcm-close-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -38,6 +38,11 @@ Native TX / periodic PCM PDU boundary:
   Natural prior counter gap and new79/80 reception loss remain unexplained; the
   fixture's content-failure path lacks complete unbind/cleanup proof. Preserve
   these failures. They are not fixed by the successful controlled comparison.
+  pcm-close-milestone.txt separates retired resources from the content verdict;
+  22 host sanitizer groups and15 log counterexample tests pass. Both physical
+  role mappings pass80 callbacks/direction and8 actual properties/board, with
+  complete positive-path cleanup. Negative content cleanup remains HOST-ONLY;
+  neither new RF run reproduced79/80, so the old failure remains unresolved.
   This is not SSAP PCM service,640B/20ms,latency/security/long-run acceptance.
 Periodic air SDU ingress:
   Correct native third RX argument (event count), copied base/SN/group metadata,

@@ -1,0 +1,69 @@
+PCM 内容判定与资源退役分离
+==========================
+2026-10-29；当前M0～M5 goal仍active。本阶段未改变PCM周期、聚合、调度或缓存。
+遵循hi3322-reference.md H5/H8：任务交付、明确所有权、独立完成与验收证据。
+不把退役完成、原生TX回收或Hi3322静态调用链当成PCM成功。
+
+修复动机与边界
+--------------
+保留bfbb81b5及control-service-properties-forward-r1整轮FAIL：301收到79/80后，
+原audio_pdu_exercise_close已释放TX和periodic资源，却返回内容错误，导致上层
+跳过IOB unbind、父链和SSAP清理。305的80/80和资源计数不能抵消该失败。
+
+close现在以返回值表示所有权退役，仅成功退役后写出独立内容verdict。
+BUSY保留资源并允许Host重试；停止期间不再生成新的PCM。TX已退役而RX缓冲
+仍被借用时，拒绝释放RX，后续重试不再次关闭TX。异常返回不改调用方verdict。
+IOB生命周期在资源成功退役后继续unbind；控制任务等待父链/LLCP清理，再记录
+pcm_verdict_after_cleanup失败。PCM_PDU_VERDICT不能覆盖原PCM计数或独立摘要。
+这些是现有单次诊断夹具的修复，不代表正式公开会话、所有失败出口或重启隔离完成。
+
+主机及构建验证
+--------------
+artifacts/ws63-audio/host-pcm-close-r1：22/22 ASan/UBSan通过，LeakSanitizer因
+环境ptrace限制关闭。新测试执行实际fixture close和periodic RX，用native TX桩，
+真实逐帧调用任务接收路径79/80与80/80；覆盖忙、资源错误、ISR拒绝、回调借用、
+无新增提交及重试不双重释放。这是主机所有权模型，不是丢包RF或完整生命周期验收。
+artifacts/ws63-audio/pcm-close-evidence-tests-r1.log：15项分析器反例测试通过；
+负面内容判定即使清理顺序完整也必须FAIL，缺日志/错误上下文/重复记录均拒绝。
+两个build-pcm-close-node{1,2}-r1正常RISC-V构建及现有静态ABI调用点审计通过。
+签名固件：
+node1 90daefe0106ec158d74e9be43d01d0d9f1a8475c362b346b6fecdb85418e95a8
+node2 a2001bf2a3747d580d6fcb9a94221d834545f19b080255919a34f46860d90070
+编译来源由各manifest/源快照与本阶段release.json绑定；不能只用dirty构建base SHA。
+
+复现（新NAME目录）
+-----------------
+TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp; export TMPDIR
+python3 tools/ws63_audio/test_host.py NAME --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/build_audio.py NAME --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --pcm-prefill --pcm-source-stall
+node2改为--control-node 2，顺序构建。工具依赖/输入输出/设备影响见tools/ws63_audio/README.txt。
+烧录仅已授权应用分区，先确认flasher退出再复位或开始下一次实验。
+
+两板验证（与主机证据分开）
+--------------------------
+control-pcm-close-forward-r1及independent-replay.json均PASS；301=node1/G，305=node2/T。
+两端8项属性读取和句柄对应通过；每方向实际任务回调80/80、25600B，内容/重复/
+乱序/ISR回调错误0。源提交跨度811ms；不是60s连续业务或长测。两端均记录
+PCM_PDU_VERDICT=0、IOB_END、PARENT_RETIRED、LLCP_END及END。
+TXPD G10/10、T9/9，缓冲6/6，原生队列used=0。原生回收仍将80个PDU分类为
+expired；这不是对端ACK或公共发送完成语义，本次未修改该分类。
+本轮未自然出现79/80，故负面内容判定后的完整硬件清理尚未由该轮证明。
+原失败control-service-properties-forward-r1经新工具重放仍FAIL，失败项保持一致，
+保存为其cleanup-tool-replay.json；不能用本轮成功覆盖它。
+
+control-pcm-close-reverse-r1及independent-replay.json亦PASS；305=node1/G，301=node2/T。
+两端均8项属性实际读取通过，每方向80/80任务回调，25600B，内容/重复/乱序/ISR
+错误0，源提交跨度分别811/809ms。退役、IOB和父链清理记录齐全，资源与正向一致。
+两种角色均未复现79/80；负面内容清理仅主机已验证，完整负面硬件路径仍未验收。
+当前安装反向映射；四次flash-pcm-close-{301,305}{,-reverse}-r1均已正常退出，
+对应metadata.json记录包/镜像哈希及复位/烧录命令。原始备份和对照固件未覆盖。
+原始UART、campaign.json、独立回放、host/build/flash记录统一索引在
+artifacts/ws63-audio/pcm-close-milestone/release.json，提交后写入精确源码commit。
+组件86文件与两构建及主机快照逐字节一致；不把工具manifest的构建base替代源码标识。
+
+未完成
+------
+不得因此关闭M0～M5：正向配置方法/状态事件/正式会话桥接、所有错误回收路径、
+持续漂移与恢复、640B无线重配置、加密/MIC、60ms数字sink与校准后100ms期限、
+长测/启停1000次/故障100次、完整普通SLE及第三方仍待验收。5ms不声明为已支持。

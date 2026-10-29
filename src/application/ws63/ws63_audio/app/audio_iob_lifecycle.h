@@ -9,5 +9,8 @@ audio_result audio_iob_lifecycle_event(uint32_t generation,ws63_llcp_event event
     uint16_t opcode,const audio_iob_wire *value);
 int audio_iob_lifecycle_poll(void); /*2 request parent drop once,1 complete,0 pending,negative failure*/
 int audio_iob_lifecycle_expects_parent_loss(void);
+/* Available only after poll reports completed cleanup. Report failure after
+ * parent/SSAP cleanup rather than skipping it when payload verification fails. */
+audio_result audio_iob_lifecycle_verdict(void);
 void audio_iob_lifecycle_abort(void);
 #endif

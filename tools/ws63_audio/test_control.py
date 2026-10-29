@@ -7,6 +7,22 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_pcm_retirement_verdict(self):
+        from lifecycle_evidence import pcm_retirement_checks
+        log=(b'PCM_PDU_RESULT x\nPCM_SDU_RESULT x\nPCM_PDU_VERDICT result=0 retired=1 irq=0\n'
+             b'IOB_END x\nPARENT_RETIRED x\nLLCP_END x\nEND expected_rejection=1\n')
+        self.assertTrue(all(pcm_retirement_checks(log,True).values()))
+        self.assertFalse(all(pcm_retirement_checks(log,False).values()))
+        for bad in (log.replace(b'retired=1',b'retired=0'),log.replace(b'irq=0',b'irq=1'),
+                    log.replace(b'IOB_END ',b'missing '),log+log):
+            self.assertFalse(all(pcm_retirement_checks(bad,True).values()))
+        failure=log.replace(b'result=0',b'result=-11')+b'FAIL where=pcm_verdict_after_cleanup code=0xfffffff5 stage=10\n'
+        checks=pcm_retirement_checks(failure,True)
+        self.assertTrue(checks['pcm_retirement_order'] and checks['pcm_failed_after_cleanup'])
+        self.assertFalse(checks['pcm_verdict_ok']);self.assertFalse(all(checks.values()))
+        self.assertFalse(pcm_retirement_checks(failure.replace(b'fffffff5',b'fffffff4'),True)['pcm_failed_after_cleanup'])
+        self.assertFalse(pcm_retirement_checks(failure.replace(b'FAIL where=',b'missing where='),True)['pcm_failed_after_cleanup'])
+
     def test_pcm_properties(self):
         from lifecycle_evidence import property_checks,property_pair_matches
         values={0x1015:'01010000',0x1016:'02020000',0x1019:'012122002300',

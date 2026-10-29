@@ -23,7 +23,7 @@ static struct {
     uint8_t tx_samples,rx_samples;
     metadata_sample tx_meta[8],rx_meta[8];
     uint64_t submit_time[8],program_time[8],return_time[8];
-    uint8_t role,seen[FRAMES+1],active;
+    uint8_t role,seen[FRAMES+1],active,closing,tx_closed;
     uint64_t first_at,last_at,source_origin;
     unsigned source_started,source_stalled;
     uint32_t txpd_before,buffers_before;
@@ -116,6 +116,7 @@ void audio_pdu_exercise_receive(const ws63_native_rx *rx)
 audio_result audio_pdu_exercise_poll(uint64_t t)
 {
     if(!test.active)return AUDIO_E_STATE;
+    if(test.closing)return AUDIO_OK;
     audio_result collected=collect();if(collected!=AUDIO_OK)return collected;
     collected=audio_periodic_poll(&periodic,t*1000u);if(collected!=AUDIO_OK)return collected;
     uint64_t current=uapi_tcxo_get_us();
@@ -157,13 +158,20 @@ audio_result audio_pdu_exercise_poll(uint64_t t)
     }
     return AUDIO_OK;
 }
-audio_result audio_pdu_exercise_close(void)
+audio_result audio_pdu_exercise_close(audio_result *verdict)
 {
+    if(!verdict)return AUDIO_E_ARGUMENT;
+    if(!test.active)return AUDIO_E_STATE;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    test.closing=1;
     /* Keep completion collection available after native destruction. */
-    audio_result collected=collect();if(collected!=AUDIO_OK)return collected;
-    audio_result r=ws63_native_tx_close(test.handle,test.generation);
-    if(r!=AUDIO_OK)return r;
-    r=audio_periodic_stop(&periodic);if(r!=AUDIO_OK)return r;
+    if(!test.tx_closed) {
+        audio_result collected=collect();if(collected!=AUDIO_OK)return collected;
+        audio_result r=ws63_native_tx_close(test.handle,test.generation);
+        if(r!=AUDIO_OK)return r;
+        test.tx_closed=1;
+    }
+    audio_result r=audio_periodic_stop(&periodic);if(r!=AUDIO_OK)return r;
     uint32_t txpd=list_size(hw_em_tx_desc_get_txpd_free_list()),buffers=list_size(hw_em_get_gle_tx_buff_free_list());
     osal_printk("[AUDIOCTRL] PCM_PDU_RESULT sent=%u native_done=%u expired=%u cancelled=%u rx=%u bytes=%u invalid=%u duplicate=%u reordered=%u rx_irq=%u span_ms=%u txpd_before=%u txpd_after=%u buffers_before=%u buffers_after=%u irq=%d\r\n",
         test.next-1u,test.done,test.expired,test.cancelled,test.received,test.received*BYTES,test.invalid,test.duplicate,test.reordered,test.rx_irq,
@@ -184,9 +192,11 @@ audio_result audio_pdu_exercise_close(void)
         n,test.tx_meta[n].sequence,test.tx_meta[n].counter,(unsigned long long)test.submit_time[n],
         (unsigned long long)test.program_time[n],(unsigned long long)test.return_time[n],osal_in_interrupt());
     test.active=0;
-    return test.next==FRAMES+1 && test.done+test.expired+test.cancelled==FRAMES && test.received==FRAMES &&
+    *verdict=test.next==FRAMES+1 && test.done+test.expired+test.cancelled==FRAMES && test.received==FRAMES &&
         !test.invalid && !test.duplicate && !test.reordered && !test.rx_irq && !test.meta_invalid &&
         s->delivered==FRAMES && !s->used && !s->cancelled && txpd==test.txpd_before && buffers==test.buffers_before?AUDIO_OK:AUDIO_E_DATA;
+    osal_printk("[AUDIOCTRL] PCM_PDU_VERDICT result=%d retired=1 irq=%d\r\n",*verdict,osal_in_interrupt());
+    return AUDIO_OK;
 }
 void audio_pdu_exercise_report(void)
 {

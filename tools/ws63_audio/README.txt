@@ -27,6 +27,18 @@ group/AP, control-request and response envelopes; service-wire-milestone.txt
 records scope and retained failure. Its pass does not establish native property
 binding, positive configuration, ISO completion or radio PCM acceptance.
 
+PCM close ownership regression (same host runner; no device access)
+The22nd group pcm_fixture_close_ownership executes the actual PDU fixture and
+periodic RX code with native TX/resource stubs. It feeds79/80 callback frames,
+checks BUSY/resource/context rejection, unchanged verdict on failed close,
+no generation during close, and no double TX close on RX-stop retry. It does
+not model radio loss or prove all lifecycle failure paths.
+New PCM builds record pcm_retirement_audit. The campaign preserves that flag;
+analyze_control.py requires the explicit task-context verdict after PCM results
+and before IOB/parent cleanup. A negative content verdict remains a failed run,
+even when retirement order passes. test_control.py checks this distinction.
+See docs/ws63_audio/pcm-close-milestone.txt for actual evidence and limits.
+
 PCM property integration (explicit partial-service hardware candidate)
   python3 tools/ws63_audio/build_audio.py NAME --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --pcm-prefill --pcm-source-stall
 Build node2 separately with --control-node 2.

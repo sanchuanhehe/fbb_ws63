@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks
+from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
 import re
@@ -135,6 +135,8 @@ def analyze(out, *, result_path=None):
         checks['lifecycle_manifest_consistent']=(bool(expected.get('iob_establish_audit'))==(b'IOB_PROFILE ' in data))
         checks['pcm_pdu_manifest']=bool(expected.get('pcm_pdu_audit'))==(b'PCM_PDU_OPEN ' in data or b'PCM_PDU_RESULT ' in data or b'PCM_PDU_FAULT ' in data)
         checks['pcm_pdu_flags']=not expected.get('pcm_pdu_audit') or bool(expected.get('iob_establish_audit') and not expected.get('iob_parent_loss_audit') and not expected.get('live_map_audit') and not expected.get('map_update_audit'))
+        checks.update(pcm_retirement_checks(data,expected.get('pcm_retirement_audit',False)))
+        checks['pcm_retirement_flags']=not expected.get('pcm_retirement_audit') or bool(expected.get('pcm_pdu_audit'))
         periodic={}
         checks['periodic_sdu_manifest']=bool(expected.get('periodic_sdu_audit'))==(b'PCM_SDU_RESULT ' in data)
         checks['periodic_sdu_flags']=not expected.get('periodic_sdu_audit') or bool(expected.get('pcm_pdu_audit'))
