@@ -1,6 +1,6 @@
 # Hi3322 静态证据与 WS63 PCM 工程对照
 
-更新：2026-10-29，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有本轮硬件验收；本轮没有烧录、复位或改变无线配置。
+更新：2026-10-29，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有硬件验收；静态参考复核本身不烧录、复位或改变无线配置。下文 WS63 真机证据单独标注。
 
 ## 版本与证据入口
 
@@ -35,7 +35,7 @@
 | H4 **D/I/U** `ssf_autorate_config.c.obj::ssf_iso_get_member_param` 输出数量5，循环复制5×30B，引用 level0…4 配置；不能证明运行时选择、切换门限、回退或效果。 | **S** 先固定可重现基线；自适应必须记录旧/新参数、生效时刻、决策输入和失败回退。不得套用未经证实的五档算法。 | `platform/ws63_native_map.c` 有原生地图事务/生效时刻边界，**不是**音频自适应速率实现。自适应音频策略 **U/未实现**，不作为 M0～M5 已完成项。 |
 | H5 **D/I** `ssf_as_server.c.obj::sle_as_iso_label_update_cbk` 0x44 分配4B、0x56 `memcpy_s`、0x64 同对象 `OUTLINED_FUNCTION_X1_5` → `ssf_send_simple_msg`；失败分支0x82释放。`ssf_thread.c.obj::ssf_send_simple_msg` 0x6a 调 `osal_msg_queue_write_head_copy`；同对象任务侧有 `osal_msg_queue_read_copy`。report 同名回调有客户端/服务端两份，不能混淆。 | **S** ISR 有界处理，复制必要记录到有界池，Host 任务投递；队列满和停止要对账、回收。Hi3322 控制消息模式不能证明 PCM 延迟、上下文全部安全或完整同步算法。 | `platform/ws63_native_work.c`、`ws63_native_iob.c`、`ws63_native_tx.c`，`app/audio_pdu_exercise.c::pcm_receive`。任务回调/资源短测与主机模型已有；公共数据面、所有失败出口及慢消费者仍未验收。不照搬逐帧堆分配。 |
 | H6 **D/U** music/tele 组表前两 u32 均20000、offset8 u16=80；后续字节分别05/05和03/03。default 表为10000/10000、40、0f/0f。Host `gle_aa_ios_set_group_param_v1` 有字段打包及 `gle_hci_cmd_send_proc` 调用。 | **S** 表值首先作为原始整数保存；只有匹配该版本头文件、Host/HCI 命令结构及单位定义后才能换算。**禁止把 WS63 原生125μs单位套用到 Hi3322 的80/40。** | `platform/ws63_native_iob_config.c` 的 WS63 换算只适用于本机已验证 ABI。Hi3322 表中字段单位、完整约束、生效周期仍 **U**；不据此声称固定5/10/20ms无线周期。 |
-| H7 **D/I** `ssf_as_util.c.obj::ssf_as_get_codec_payload_len` 对 codec0 返回0x80006003；对1/2/255写24并返回0。头文件 PCM ID=0，`sle_errcode.h` 将相应值定义为参数错误；`ssf_as_get_attribute_group_len` 调用并处理非零错误。 | **S** PCM 能力、配置、QoS 与服务接入要自行按标准补齐；不能假定声明 PCM ID 就已有完整 PCM 服务。这里24是**能力编码长度，不是PCM SDU容量上限**。 | `core/audio_pcm.c`、`app/audio_service_catalog.c`、`platform/ws63_native_service.c`。当前0605类型发现夹具通过，0605访问点/0606能力、正向方法和状态事件仍是下一协议工作包。 |
+| H7 **D/I** `ssf_as_util.c.obj::ssf_as_get_codec_payload_len` 对 codec0 返回0x80006003；对1/2/255写24并返回0。头文件 PCM ID=0，`sle_errcode.h` 将相应值定义为参数错误；`ssf_as_get_attribute_group_len` 调用并处理非零错误。 | **S** PCM 能力、配置、QoS 与服务接入要自行按标准补齐；不能假定声明 PCM ID 就已有完整 PCM 服务。这里24是**能力编码长度，不是PCM SDU容量上限**。 | `core/audio_service_wire.c`、`app/audio_service_properties.c`、`platform/ws63_native_service.c`。`bfbb81b5` 已接入0605访问点/0606能力：301G/305T两端各8项实际属性读取及句柄对应通过；正向配置方法、状态事件和正式会话联动仍未实现。该轮PCM为79/80与80/80，整体失败，不能以属性通过判M2完成。 |
 | H8 **D/I/U** `sle_srv_isom.c.obj::sle_iso_send_data` 分配/复制后送 `sapi_gle_iso_send_data`；`gle_isom_core.c.obj::gle_iso_send_data_handle`→`gle_aa_iso_send_data`→`gle_hci_imb_data_send`。RX handler 复制、调用 `gle_iso_exter_cbk(7,…)` 后释放；所查路径无编码调用，不证明端到端原始 PCM 服务可用。 | **S** 提交成功复制到组件固定池；RX 借用到任务回调返回；实际完成/credit 独立于提交。保留同步参考和消费时刻的映射接口。 | `platform/ws63_native_tx.c`、`core/audio_periodic.c`、`include/ws63_audio_media.h::audio_clock_map`。原生flush分类尚不等于对端ACK；仿射时钟原语不是已测漂移跟踪/校准算法，100ms端到端仍未通过。 |
 
 更精确的回调引用：原产物 `sle_as_iso_label_report_cbk-0.asm` 是客户端路径，不能用它证明服务端复制入队；核查入队必须使用服务端对象的 report/update 及同对象 outlined helper。即使看到释放分支，也不能推断所有成功/失败路径无泄漏。
@@ -99,6 +99,10 @@ python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-review-tests
 
 本轮正式集成检查 `artifacts/ws63-audio/hi3322-reference-tests-r1/result.json`：正常182对象核查通过；临时manifest哈希改坏和首个对象追加字节两项均按预期拒绝（退出码1），共3/3检查通过。负例仅使用临时副本，原库和原产物未修改。该测试入口及固定版本契约随文档提交；没有运行Hi3322硬件测试。
 
-本次静态核验不产生新固件。现有两板安装的是 `build-tx-prefill-node1-r3/node2-r3`，源码对应b07fd4b9；固件哈希、源快照与原始日志索引在 `artifacts/ws63-audio/tx-prefill-milestone/release.json`。两种物理角色短测各80帧/方向的范围见 `tx-prefill-milestone.txt`；不能把60s捕获窗口当成60s持续业务，更不是1h/24h验收。251a11f4仅主机20/20 ASan/UBSan测试，尚未烧入。
+初次参考集成提交为 `3a7ca9bc3da0de15346c8edc225ea14f022f8704`，提交后复核保存在 `artifacts/ws63-audio/hi3322-reference-committed-r1/result.json`。本次增量更新核对 README、manifest、PCM_FINDINGS 的 SHA-256 与该记录一致，未重复提取对象。证据索引复核结果在 `artifacts/ws63-audio/hi3322-reference-refresh-r1/result.json`；只检查原输入及下述阶段证据的固定哈希，不重新宣称静态或硬件验收。
+
+后续 WS63 部分服务提交 `bfbb81b5dad14996f03010a5d3e845b24e258f41` 已独立构建并烧入两板：`build-service-properties-node1-r1/node2-r1`，23121301=node1/G、23121305=node2/T。签名固件 SHA-256 分别为 `e3f66830fffb66c56d687849d98a958f9e930deb88e439b3c81d0308091bbf5c`、`d3997f56a3af36ee31922d82135041ca7bf3899d6e7bbf894c349c67ff87f999`。完整源快照差异（仅说明注释）、构建/ABI/主机21项测试、原始UART及独立回放哈希见 `artifacts/ws63-audio/service-properties-milestone/release.json`；重现命令见 `service-properties-milestone.txt`。
+
+`control-service-properties-forward-r1` 两端属性检查通过，但整体及独立回放均 **FAIL**：301仅收79/80帧，305收80/80。G侧内容失败导致既有生命周期提前返回、跳过unbind/IOB_END与父链清理；修复仍须独立验证。TXPD和缓冲计数恢复不能替代完整生命周期结束。源提交跨度811ms；60s捕获窗口不是60s持续PCM，更不是1h/24h验收。此轮维持320B/10ms、20ms本机TX预缓冲的原对照；尚无60ms RX消费端或校准后的100ms端到端结果。属性角色互换尚未验证。
 
 必须继续保留自然计数跳变未完整归因、79/80接收失败及内容失败出口清理证据缺口。完整PCM服务、双向持续数据面、640B无线重配置、加密/MIC、校准后100ms、1000次启停/100次恢复、完整普通SLE、GT-TE/第三方仍未完成；本参考整理不关闭任何一个M里程碑。第三方没有陪测设备时明确“未执行”。
