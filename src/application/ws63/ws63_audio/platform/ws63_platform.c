@@ -11,15 +11,15 @@ static uint64_t platform_now(void *user) { (void)user; return uapi_tcxo_get_us()
 
 const char *audio_ws63_backend_status(void)
 {
-    return "BLOCKED M0: SSAP method dispatch / native ISO negotiation / TX completion / encrypted ISO ABI unverified";
+    return "INCOMPLETE: PCM service / standard ISO SDU adapter / encrypted ISO not integrated; private control/PDU exercises only";
 }
 
 audio_result audio_ws63_init(const audio_callbacks *cb, audio_context **ctx)
 {
-    /* Deliberately advertise ZERO verified backend capabilities. In particular,
-     * do not forward into the diagnostic start_master/slave with copied anchors,
-     * nor into lm_gle_send_llcp_iob_terminate_ind (empty in this library).
-     * Portable components are usable; real audio requests fail UNSUPPORTED. */
+    /* Public service integration remains incomplete. Private native RX,
+     * negotiated start/terminate and bounded TX do not establish the complete
+     * backend contract. Advertise zero capabilities until service/SDU/security
+     * admission is connected; real audio requests fail UNSUPPORTED. */
     audio_backend b = {0};
     if (!cb || !ctx) { return AUDIO_E_ARGUMENT; }
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }

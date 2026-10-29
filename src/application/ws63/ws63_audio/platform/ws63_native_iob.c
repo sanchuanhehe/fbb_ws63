@@ -86,6 +86,13 @@ void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason)
     }
     osal_irq_restore(k);
 }
+int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation)
+{
+    unsigned k=osal_irq_lock();binding *b=find(iob);
+    int live=b && b->acb!=UINT16_MAX && b->generation==generation && !b->fault && !b->stop_requested &&
+        child_live(b) && parent_live(b);
+    osal_irq_restore(k);return live;
+}
 void ws63_native_iob_retire(uint16_t iob)
 {
     unsigned k=osal_irq_lock();binding *b=find(iob);
@@ -167,6 +174,10 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
     unsigned int k=osal_irq_lock(); binding *b=find(handle);
     if (!b) { osal_irq_restore(k); return AUDIO_E_STATE; }
+#ifdef WS63_AUDIO_LLCP
+    extern int ws63_native_tx_attached(uint16_t,uint32_t);
+    if(ws63_native_tx_attached(handle,b->generation)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
+#endif
     /* End-event acknowledgment and descriptor destruction must precede unbind.
      * Do not detach during a callback, or while owned queued records remain. */
     if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating) {

@@ -1,8 +1,45 @@
-"""Strict evidence for the opt-in normal IOB lifecycle (no PCM payload)."""
+"""Strict evidence for opt-in IOB lifecycle and periodic PCM PDU exercises."""
 import re
 
 
-def lifecycle_checks(data, role, parent_loss=False):
+def pcm_pdu_digest(peer_role):
+    """Independent LE16 ramp stream reference; no firmware code imported."""
+    value = 2166136261
+    for sample in range(160, 12960):
+        for byte in (sample + 32768 * peer_role).to_bytes(2, 'little'):
+            value = ((value ^ byte) * 16777619) & 0xffffffff
+    return f'{value:08x}'.encode()
+
+
+def pcm_pdu_checks(data, role):
+    """Task RX content checks, not complete audio service/latency acceptance."""
+    opened = list(re.finditer(rb'PCM_PDU_OPEN result=0 bytes=320 frames=80 interval_us=10000 credits=2 irq=0 scope=periodic-PDU-not-service-acceptance\r?\n', data))
+    fields = 'sent native_done expired cancelled rx bytes invalid duplicate reordered rx_irq span_ms txpd_before txpd_after buffers_before buffers_after irq'.split()
+    results = list(re.finditer(('PCM_PDU_RESULT ' + ' '.join(f + r'=(\d+)' for f in fields) + r'\r?\n').encode(), data))
+    checks = {'pcm_open': len(opened) == data.count(b'PCM_PDU_OPEN ') == 1,
+              'pcm_result': len(results) == data.count(b'PCM_PDU_RESULT ') == 1,
+              'pcm_content': False, 'pcm_completion_accounting': False,
+              'pcm_pool_restored': False, 'pcm_submit_span': False, 'pcm_order': False}
+    digest = list(re.finditer(rb'PCM_PDU_DIGEST peer_role=([01]) fnv1a=([0-9a-f]{8}) bytes=25600 irq=0 scope=task-callback-bytes\r?\n', data))
+    checks['pcm_callback_digest'] = (role in (0, 1) and len(digest) == data.count(b'PCM_PDU_DIGEST ') == 1 and
+        int(digest[0][1]) == 1-role and digest[0][2] == pcm_pdu_digest(1-role))
+    if len(results) == 1:
+        row = dict(zip(fields, map(int, results[0].groups())))
+        checks['pcm_content'] = all(row[k] == v for k, v in {
+            'sent': 80, 'rx': 80, 'bytes': 25600, 'invalid': 0, 'duplicate': 0,
+            'reordered': 0, 'rx_irq': 0, 'irq': 0}.items())
+        checks['pcm_completion_accounting'] = row['native_done'] + row['expired'] + row['cancelled'] == 80
+        checks['pcm_pool_restored'] = (row['txpd_before'] == row['txpd_after'] >= 2 and
+                                       row['buffers_before'] == row['buffers_after'] >= 2)
+        # Task submission span only. This cannot establish RF rate or latency.
+        checks['pcm_submit_span'] = 780 <= row['span_ms'] <= 850
+        checks['pcm_order'] = (len(opened) == 1 and 0 <= data.find(b'IOB_START ') < opened[0].start() <
+                               results[0].start() < data.find(b'IOB_END ') < data.find(b'CONNECTION id=', data.find(b'IOB_END ')))
+        checks['pcm_digest_order'] = len(digest) == 1 and results[0].start() < digest[0].start() < data.find(b'IOB_END ')
+    return checks
+
+
+def lifecycle_checks(data, role, parent_loss=False,pcm_pdu=False):
     checks = {}
     rows = {}
     positions = {}
@@ -21,7 +58,7 @@ def lifecycle_checks(data, role, parent_loss=False):
         if len(matches) == 1:
             rows[name] = dict(zip(fields.split(), map(int, matches[0].groups())))
             positions[name] = matches[0].start()
-    scope=b'normal-lifecycle-parent-loss' if parent_loss else b'normal-lifecycle-empty-frames'
+    scope=b'normal-lifecycle-parent-loss' if parent_loss else b'normal-lifecycle-periodic-PDU' if pcm_pdu else b'normal-lifecycle-empty-frames'
     checks['iob_profile'] = data.count(b'IOB_PROFILE ') == 1 and len(re.findall(
         rb'IOB_PROFILE ws63-audio-iob-lifecycle-1 scope='+scope+rb'\r?\n', data)) == 1
     maps = re.findall(rb'IOB_START_MAP ([0-9a-f]{20})\r?\n', data)
@@ -37,8 +74,8 @@ def lifecycle_checks(data, role, parent_loss=False):
         o['generation'] == 1 and o['irq'] == 0 and 0 <= o['coarse'] < 2**30 and 0 <= o['fine'] <= 125 and
         0 <= o['status'] < 65536 and bool(o['status'] & 0x8000) and not (o['status'] & 0x3b3f))
     checks['iob_native_cleanup'] = bool(e) and all(e[k] == v for k, v in {
-        'role': role, 'handle': s.get('handle'), 'unbound': 1, 'parent_alive': int(not parent_loss), 'sed_type': 0, 'queued': 0,
-        'delivered': 0, 'used': 0, 'term_tx': int(role == 0 and not parent_loss), 'term_ack': int(role == 0 and not parent_loss),
+        'role': role, 'handle': s.get('handle'), 'unbound': 1, 'parent_alive': int(not parent_loss), 'sed_type': 0, 'queued': 80 if pcm_pdu else 0,
+        'delivered': 80 if pcm_pdu else 0, 'used': 0, 'term_tx': int(role == 0 and not parent_loss), 'term_ack': int(role == 0 and not parent_loss),
         'term_rx': int(role == 1 and not parent_loss), 'term_failed': 0, 'unexpected_payloads': 0, 'irq': 0}.items()) and e['valid'] >= 1
     stop = rows.get('stop', {})
     checks['iob_stop_fields'] = parent_loss or role == 1 or bool(stop) and all(stop[k] == v for k, v in {

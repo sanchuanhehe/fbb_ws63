@@ -135,6 +135,10 @@ def main():
             'evt_task_gle_iob_connection_established','evt_task_gle_iob_event_start_config_sed',
             'evt_task_gle_iob_process_rx_desc_isr','evt_task_gle_iob_destory','evt_task_gle_iob_env_deinit',
             'evt_task_gle_iob_config_tx_flush_time','evt_task_gle_iob_update_dataid',
+            'evt_task_gle_iob_send_iob_data','evt_task_gle_iob_prog_hci_data','evt_task_gle_iob_prog_tx',
+            'evt_task_gle_iob_prog_tx_node','evt_task_gle_iob_tx_node_alloc','evt_task_gle_iob_tx_node_free',
+            'evt_task_gle_iob_flush_and_free_txnode','evt_task_gle_iob_free_tx_prog_queue',
+            'evt_task_gle_iob_free_iob_tx_queue','evt_task_gle_iob_cal_basecnt','evt_task_gle_iob_init_txpd',
             'evt_task_gle_iob_event_process_start','evt_task_gle_iob_start_cbk','evt_task_gle_iob_cancel_cbk'),
         'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
         'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init','evt_task_gle_acb_config_aa',
@@ -168,6 +172,16 @@ def main():
         'native_0x22_action_calls': setup_calls,
         'startup_consumers':startup_functions,
         'native_iob_states':original_states,'native_iob_state_events':original_events,
+        'tx_findings':{
+            'scope':'manual pinned ABI interpretation, not peer delivery or standard Host ISO acceptance',
+            'input':'32B node: handle12, length22, EM buffer pointer28; send_iob_data appends env240 and returns acceptance',
+            'programmed':'env252 list; TXPD node index4, flags6, auxiliary pointer12; auxiliary32B type2/flags3/length4/flush8/counter16/EM buffer24',
+            'allocation':'original prog_hci_data allocates TXPD auxiliary per input, frees input after programming; allocation failure requeues input',
+            'return':'flush_and_free_txnode and teardown pop native programmed list before tx_node_free',
+            'completion':'native completion event counts released EM buffers; does not establish peer application receipt',
+            'status':'TXPD8 bit7 and TXPD10 bit7 are native release indications; peer-ACK semantics not established',
+            'counter':'cal_basecnt consumes extended native event counter and negotiated flush/new parameters; update_dataid writes modulo32 difference',
+        },
         'startup_findings':{
             'interpretation':'manual disassembly interpretation; exact functions retained; not a compiler or RF proof',
             'lm_descriptor':'create_desc allocates128 and zeros it; init_desc is ret, not an uninitialized-heap claim',
@@ -228,6 +242,13 @@ def main():
             'evidence_sha256':hashlib.sha256(clock).hexdigest(),
             'interpretation':'MMIO0x49001500 request bit31, unbounded native busy poll, result low30bits',
             'limitation':'read-only saved-ROM ABI; no live radio-clock or publication-latency acceptance'}
+        tx=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            '--start-address=0x1384f8','--stop-address=0x138584',args.rom)
+        (out/'txpd-allocation-rom.asm').write_bytes(tx)
+        result['rom_txpd']={'source':str(args.rom.resolve()),'sha256':rom_pin,
+            'evidence':'txpd-allocation-rom.asm','evidence_sha256':hashlib.sha256(tx).hexdigest(),
+            'interpretation':'em_alloc_txpd0x138538 pops fixed node then heap-allocates auxiliary; em_free_txpd0x1384f8 returns node and frees auxiliary',
+            'limitation':'saved-ROM ABI; no steady-state runtime allocation proof'}
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     print(json.dumps({'facts_match_pinned_baseline': True, 'normal_iso_ready': False,

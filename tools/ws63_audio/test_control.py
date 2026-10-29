@@ -7,6 +7,31 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_periodic_pcm_evidence(self):
+        from lifecycle_evidence import pcm_pdu_checks, pcm_pdu_digest
+        self.assertEqual(pcm_pdu_digest(0), b'92fe6685')
+        self.assertEqual(pcm_pdu_digest(1), b'fc645485')
+        log=(b'IOB_START role=0\n'
+             b'PCM_PDU_OPEN result=0 bytes=320 frames=80 interval_us=10000 credits=2 irq=0 scope=periodic-PDU-not-service-acceptance\n'
+             b'PCM_PDU_RESULT sent=80 native_done=80 expired=0 cancelled=0 rx=80 bytes=25600 invalid=0 duplicate=0 reordered=0 rx_irq=0 span_ms=790 txpd_before=8 txpd_after=8 buffers_before=10 buffers_after=10 irq=0\n'
+             b'PCM_PDU_DIGEST peer_role=1 fnv1a=fc645485 bytes=25600 irq=0 scope=task-callback-bytes\n'
+             b'IOB_END role=0\nCONNECTION id=0 state=2 reason=0 irq=0\n')
+        check=lambda data: all(pcm_pdu_checks(data,0).values())
+        self.assertTrue(check(log))
+        for old,new in ((b'sent=80',b'sent=79'),(b'native_done=80',b'native_done=79'),
+            (b'rx=80',b'rx=79'),(b'bytes=25600',b'bytes=25599'),(b'invalid=0',b'invalid=1'),
+            (b'duplicate=0',b'duplicate=1'),(b'reordered=0',b'reordered=1'),(b'rx_irq=0',b'rx_irq=1'),
+            (b'span_ms=790',b'span_ms=1000'),(b'txpd_after=8',b'txpd_after=7'),
+            (b'buffers_after=10',b'buffers_after=9'),(b'irq=0',b'irq=1'),
+            (b'PCM_PDU_OPEN ',b'MISSING '),(b'PCM_PDU_RESULT ',b'MISSING '),
+            (b'fnv1a=fc645485',b'fnv1a=fc645484'),(b'peer_role=1',b'peer_role=0')):
+            self.assertFalse(check(log.replace(old,new)),(old,new))
+        self.assertFalse(check(log+log))
+        lines=log.splitlines(keepends=True)
+        self.assertFalse(check(b''.join(lines[:1]+lines[2:3]+lines[1:2]+lines[3:])))
+        # Native expiry can coexist with confirmed RX: release flags are not ACKs.
+        self.assertTrue(check(log.replace(b'native_done=80 expired=0',b'native_done=79 expired=1')))
+
     @staticmethod
     def sync_log(role,frames=111):
         data=f'[AUDIOCTRL] IOB_RX_COUNTS descriptors={frames} valid={frames} errors=0 last_status=32896 irq=0\n'

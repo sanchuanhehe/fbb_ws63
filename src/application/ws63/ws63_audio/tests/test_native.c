@@ -21,6 +21,7 @@ void *lm_comm_get_desc_env(uint16_t h) { return h==3 && present ? lm : NULL; }
 uint8_t em_get_sed_type(uint16_t h) { return h==3 ? 9 : 7; }
 int ws63_native_llcp_parent_alive(uint16_t h,uint32_t gen)
 { return h==1 && gen==11 && parent_present && !parent_closing; }
+int ws63_native_tx_attached(uint16_t h,uint32_t gen) { (void)h;(void)gen;return 0; }
 int ws63_native_llcp_ack(void *e,uint16_t h,const volatile uint8_t *p,uint32_t n)
 { (void)e;(void)h;(void)p;(void)n;return 0; }
 void native_evt_task_gle_iob_connection_established(void *e,uint8_t index)

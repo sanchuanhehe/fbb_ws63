@@ -110,7 +110,8 @@ def prepare(out, standard_llcp=False, native_config=False):
     llcp_aliases = {
         'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
-        'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established','evt_task_gle_iob_process_rx_desc_isr'],
+        'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established','evt_task_gle_iob_process_rx_desc_isr',
+            'evt_task_gle_iob_prog_hci_data','evt_task_gle_iob_tx_node_free'],
         'lm_gle_iob_fsm_tbl.c.obj': ['lm_gle_iob_get_sta_tbl'],
         'evt_task_gle_acb_instant.c.obj': ['evt_task_gle_acb_add_instant_prog', 'evt_task_gle_acb_refresh_map_instant'],
         'lm_gle_acb_srv_map.c.obj': ['lm_gle_acb_map_instant_prog_cbk', 'lm_gle_map_ind_ack_act',

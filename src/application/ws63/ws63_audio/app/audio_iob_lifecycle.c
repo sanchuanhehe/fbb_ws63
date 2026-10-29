@@ -5,6 +5,7 @@
 #include "tcxo.h"
 #include "audio_control.h"
 #include "ws63_native_hci.h"
+#include "audio_pdu_exercise.h"
 #include <string.h>
 
 const char ws63_iob_lifecycle_id[]="ws63-audio-iob-lifecycle-1";
@@ -13,6 +14,7 @@ static uint8_t role,sent,received,acked,created,observed,stopping,done;
 static uint32_t generation,unexpected_payloads;
 static int loss_mode;
 static int live_map_mode;
+static int pcm_mode,pcm_open;
 static unsigned map_after,map_complete,map_submitted;
 static uint64_t map_after_at;
 static uint64_t limit,stop_at;
@@ -20,12 +22,13 @@ static audio_iob_wire indication;
 extern uint8_t em_get_sed_type(uint16_t);
 static uint64_t now_ms(void) { return uapi_tcxo_get_us()/1000u; }
 static void raw_rx(const ws63_native_rx *rx,void *user)
-{ (void)rx;(void)user;++unexpected_payloads; /* no SDUs submitted in this campaign */ }
-audio_result audio_iob_lifecycle_init(int parent_loss,int live_map)
+{ (void)user;if(pcm_mode)audio_pdu_exercise_receive(rx);else ++unexpected_payloads; }
+audio_result audio_iob_lifecycle_init(int parent_loss,int live_map,int pcm_pdu)
 {
     loss_mode=parent_loss;
     live_map_mode=live_map;
-    osal_printk("[AUDIOCTRL] IOB_PROFILE %s scope=%s\r\n",ws63_iob_lifecycle_id,loss_mode?"normal-lifecycle-parent-loss":"normal-lifecycle-empty-frames");
+    pcm_mode=pcm_pdu;
+    osal_printk("[AUDIOCTRL] IOB_PROFILE %s scope=%s\r\n",ws63_iob_lifecycle_id,loss_mode?"normal-lifecycle-parent-loss":pcm_mode?"normal-lifecycle-periodic-PDU":"normal-lifecycle-empty-frames");
     return ws63_native_iob_init(raw_rx,NULL);
 }
 static audio_result event_map_record(unsigned sample)
@@ -121,7 +124,8 @@ int audio_iob_lifecycle_poll(void)
             generation,plan.legacy[0],plan.legacy[17],(unsigned)((uint8_t *)plan.legacy)[72],plan.phase_us,plan.config.reservation_ticks,osal_in_interrupt());
         if(build.retained || r==AUDIO_OK) { iob=build.handle;created=1; }
         if(r!=AUDIO_OK) return r;
-        limit=t+(live_map_mode?4000u:1500u);
+        limit=t+((live_map_mode || pcm_mode)?4000u:1500u);
+        if(pcm_mode) { r=audio_pdu_exercise_begin(iob,generation,role);if(r!=AUDIO_OK)return r;pcm_open=1; }
         osal_printk("[AUDIOCTRL] IOB_START_MAP ");for(unsigned n=0;n<10;n++) osal_printk("%02x",p.sed_map[n]);osal_printk("\r\n");
     }
     (void)ws63_native_iob_poll();
@@ -130,7 +134,7 @@ int audio_iob_lifecycle_poll(void)
         audio_result r=ws63_native_iob_observed(iob,generation,&observation);
         if(r==AUDIO_E_BUSY) return 0;
         if(r!=AUDIO_OK) return r;
-        observed=1;stop_at=t+100;
+        observed=1;stop_at=t+(pcm_mode?1400u:100u);
         osal_printk("[AUDIOCTRL] IOB_OBSERVED role=%u handle=%u generation=%u coarse=%u fine=%u status=%u irq=%d scope=raw-valid-frame-not-PCM\r\n",
             role,iob,observation.generation,observation.coarse,observation.fine,observation.status,osal_in_interrupt());
         if(live_map_mode) {
@@ -138,6 +142,9 @@ int audio_iob_lifecycle_poll(void)
             map_after_at=t+1100;stop_at=t+1400;limit=t+4000;
 
         }
+    }
+    if(pcm_open) {
+        audio_result r=audio_pdu_exercise_poll(t);if(r!=AUDIO_OK)return r;
     }
     if(live_map_mode && !role && !map_submitted) {
         ws63_iob_parent parent;audio_result r=ws63_native_llcp_parent(acb,generation,&parent);
@@ -177,6 +184,12 @@ int audio_iob_lifecycle_poll(void)
         if(r!=AUDIO_OK) return r;
         stopping=1;limit=t+2000;
     }
+    if(pcm_open) {
+        extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
+        if(!evt_task_comm_env_get(iob) && !lm_comm_get_desc_env(iob)) {
+            audio_result r=audio_pdu_exercise_close();if(r!=AUDIO_OK)return r;pcm_open=0;
+        }
+    }
     audio_result closed=ws63_native_iob_unbind(iob);
     if(closed==AUDIO_E_BUSY) return 0;
     if(closed!=AUDIO_OK) return closed;
@@ -201,6 +214,7 @@ int audio_iob_lifecycle_expects_parent_loss(void)
 { return loss_mode && created && observed; }
 void audio_iob_lifecycle_abort(void)
 {
+    if(pcm_open)audio_pdu_exercise_report();
     if(created) {
         audio_result r=ws63_native_iob_stop(iob,generation,0x16,0);
         osal_printk("[AUDIOCTRL] IOB_ABORT handle=%u local_stop_request=%d stopped=0\r\n",iob,r);

@@ -495,3 +495,35 @@ Original failed campaigns and intermediate candidates remain in artifacts.
 Use analyze_control.py RUN --output NEW_RESULT.json for a separate replay
 verdict. Exact hashes, failure causes and next required work are recorded in
 docs/ws63_audio/live-map-milestone.txt.
+
+Bounded native periodic PCM PDU exercise
+----------------------------------------
+build_audio.py NEW --control-node N --iob-establish --pcm-pdu reserves two
+native TXPD/EM buffers and sends80 raw320B LE16 mono PCM ramp PDUs per direction
+at nominal10ms intervals. Build N=1 and N=2 sequentially. It excludes map-update,
+live-map-update and parent-loss options to keep this initial boundary explicit.
+Use serial_flash.py SERIAL BUILD OUT --entry ws63-audio --baud 921600, then
+control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2
+--client-serial 23121301 --seconds 60. Swap installed images and select23121305
+for the other physical mapping. Flashing writes the authorized app partition;
+the campaign resets BOTH authorized boards and captures UART. No other J-Link
+is selected. Existing hardware dependencies described above apply.
+
+Outputs retain sources, ELF/map/firmware/hashes, raw UART, actual TX/receive/pool
+counts, task-callback content digest and strict result.json/control-result.json.
+No raw PCM is printed per frame. lifecycle_evidence.py independently constructs
+the peer ramp and verifies the callback FNV1a digest, counts, context, sequence
+errors, submission span and pool restoration. Native flush/release is not ACK.
+The reported span measures task submissions, not calibrated RF latency.
+Older r1/r2 campaigns lack the digest and retain their original scoped verdicts;
+the new analyzer deliberately does not upgrade them to the new digest criterion.
+
+test_host.py NEW --sanitize now runs18 groups, including native fixed-pool
+ownership/failure/reuse; test_control.py runs9 negative-evidence groups. Neither
+accesses devices. audit_iob_abi.py NEW --rom SAVED_DUMP retains pinned original
+TX consumer functions and ROM allocation/release evidence. Final ELF audits
+verify the overridden real programming/free call sites and unbind guard.
+Use analyze_control.py RUN --output NEW_RESULT.json for independent replay.
+Read docs/ws63_audio/native-tx-milestone.txt for failure evidence and limits.
+This is not complete PCM service/Host ISO DLI/security/latency/full SLE acceptance;
+the public backend remains capability-gated until those contracts are integrated.

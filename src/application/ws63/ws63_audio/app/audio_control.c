@@ -285,9 +285,9 @@ void ws63_audio_control_init(void)
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection};
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
-    osal_printk("[AUDIOCTRL] BOOT %s scope=control-only-no-PCM\r\n",ws63_audio_control_id);
+    osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
-    audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS,WS63_AUDIO_LIVE_MAP_UPDATE);
+    audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS,WS63_AUDIO_LIVE_MAP_UPDATE,WS63_AUDIO_PCM_PDU);
     if(iob_init!=AUDIO_OK) { fail("iob_init",(unsigned)iob_init);return; }
 #endif
     if(!check(sle_announce_seek_register_callbacks(&discovery_callbacks),"discovery_callbacks") ||

@@ -1,0 +1,135 @@
+#include "ws63_native_tx.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+uint8_t ws63_test_em[4096];
+uint32_t g_em_size=sizeof(ws63_test_em);
+uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=640;
+static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
+static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
+static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queue;
+static long tid=15;
+static uint64_t clock_us=1000,counter=100;
+static void *last_node;
+static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+static void p16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
+unsigned osal_irq_lock(void) { return depth++; }
+void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
+int osal_in_interrupt(void) { return (int)irq; }
+long osal_get_current_tid(void) { return tid; }
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
+void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
+{ assert(h==1 && g==11 && r!=AUDIO_OK);live=0;++errors; }
+void *evt_task_comm_env_get(uint16_t h) { return h==1 && present?env:NULL; }
+void *lm_comm_get_desc_env(uint16_t h) { return h==1 && present?lm:NULL; }
+int encrypt_is_tx_mic_en(uint16_t h) { assert(h==1);return (int)mic; }
+uint32_t list_size(const void *q) { assert(q==env+240 || q==env+252);return legacy_queue; }
+void *em_alloc_txpd(uint32_t size)
+{
+    assert(!irq && !depth && size==32);++alloc_calls;
+    if(alloc_calls==failed_at)return NULL;
+    if(alloc_calls==retire_at)live=0;
+    for(unsigned n=0;n<2;n++)if(!allocated[n]) {
+        allocated[n]=1;memset(nodes[n],0,32);p16(nodes[n]+4,(uint16_t)n);
+        void *p=aux[n];memcpy(nodes[n]+12,&p,sizeof(p));return nodes[n];
+    }
+    assert(0);return NULL;
+}
+void *em_alloc_gle_pri_tx_buff(void)
+{
+    assert(!irq && !depth);++alloc_calls;
+    if(alloc_calls==failed_at)return NULL;
+    if(alloc_calls==retire_at)live=0;
+    for(unsigned n=0;n<2;n++)if(!buffer_used[n]) { buffer_used[n]=1;p16(buffers[n]+4,(uint16_t)(512+n*1024));return buffers[n]; }
+    assert(0);return NULL;
+}
+void em_free_txpd(void *p)
+{
+    assert(!irq && !depth);
+    for(unsigned n=0;n<2;n++)if(p==nodes[n]) { assert(allocated[n]);allocated[n]=0;++free_calls;return; }
+    assert(0);
+}
+void em_free_gle_pri_tx_buff(void *p)
+{
+    assert(!irq && !depth);
+    for(unsigned n=0;n<2;n++)if(p==buffers[n]) { assert(buffer_used[n]);buffer_used[n]=0;++buf_free_calls;return; }
+    assert(0);
+}
+void evt_task_gle_iob_init_txpd(uint16_t i) { assert(irq && depth && i<2);memset(ws63_test_em+64+28*i,0,28); }
+void native_evt_task_gle_iob_prog_hci_data(void *e) { assert(e);++fallback; }
+int native_evt_task_gle_iob_tx_node_free(void *node) { assert(node==(void *)99);++foreign;return 7; }
+void evt_task_gle_iob_config_tx_flush_time(void *a,void *e,unsigned n)
+{ assert(irq && depth && (a==aux[0] || a==aux[1]) && e==env && n==0); }
+uint64_t evt_task_gle_iob_cal_basecnt(uint8_t flush,uint8_t count,void *e)
+{ assert(irq && depth && flush==1 && count==1 && e==env);return counter++; }
+void evt_task_gle_iob_prog_tx_node(void *e,void *node)
+{
+    assert(irq && depth && e==env);last_node=node;++programs;
+    uint16_t index=u16((uint8_t *)node+4);assert(index<2 && u16(aux[index]+4)==320);
+    void *buf;memcpy(&buf,aux[index]+24,sizeof(buf));assert(buf==buffers[index]);
+    assert(ws63_test_em[u16(buffers[index]+4)]==0x63);
+}
+static void program(void) { irq=1;evt_task_gle_iob_prog_hci_data(env);irq=0; }
+static void returned(uint16_t status8,uint16_t status10)
+{
+    unsigned i=u16((uint8_t *)last_node+4);p16(ws63_test_em+64+28*i+8,status8);p16(ws63_test_em+64+28*i+10,status10);
+    irq=1;assert(evt_task_gle_iob_tx_node_free(last_node)==0);irq=0;
+}
+static void retired_close(void)
+{
+    live=0;present=0;ws63_native_tx_result r;
+    while(ws63_native_tx_take(1,11,&r)==AUDIO_OK)assert(r.result==AUDIO_E_CANCELLED);
+    assert(ws63_native_tx_close(1,11)==AUDIO_OK);
+    for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
+}
+int main(void)
+{
+    env[351]=env[353]=1;
+    for(unsigned fail=1;fail<=4;fail++) {
+        alloc_calls=0;failed_at=fail;
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);
+        for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
+    }
+    failed_at=0;retire_at=4;alloc_calls=0;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_STALE);live=1;retire_at=0;
+    mic=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);mic=0;
+    g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=640;
+    legacy_queue=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY);legacy_queue=0;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    unsigned saved_alloc=alloc_calls,saved_free=free_calls,saved_buf_free=buf_free_calls;
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit(1,11,1,data,320,2000)==AUDIO_OK);memset(data,0,320);
+    assert(ws63_native_tx_submit(1,11,1,data,320,2000)==AUDIO_E_BUSY);
+    memset(data,0x63,320);assert(ws63_native_tx_submit(1,11,2,data,320,2000)==AUDIO_OK);
+    assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_NO_CREDIT);
+    assert(ws63_native_tx_submit(1,12,3,data,320,2000)==AUDIO_E_STALE);
+    tid=99;assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_CONTEXT);irq=0;
+    ws63_native_tx_result r,canary;memset(&canary,0xa5,sizeof(canary));r=canary;
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY && !memcmp(&r,&canary,sizeof(r)));
+    program();assert(programs==1);returned(0x80,0);
+    assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_NO_CREDIT); /* pending completion owns credit */
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.packet_counter==100 && r.result==AUDIO_OK);
+    program();returned(0,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_TIMEOUT);
+    /* Steady-state reuse requires no heap/EM allocator or free calls. */
+    for(unsigned n=3;n<103;n++) {
+        assert(ws63_native_tx_submit(1,11,n,data,320,2000)==AUDIO_OK);program();returned(0x80,0);
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==n);
+    }
+    assert(alloc_calls==saved_alloc && free_calls==saved_free && buf_free_calls==saved_buf_free);
+    assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_submit(1,11,200,data,320,1100)==AUDIO_OK);clock_us=1100;program();
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_TIMEOUT);
+    assert(ws63_native_tx_submit(1,11,201,data,320,2000)==AUDIO_OK);program();
+    assert(ws63_native_tx_submit(1,11,202,data,320,2000)==AUDIO_OK);
+    live=0;present=0;assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);returned(0x80,0x80);
+    retired_close();
+    assert(evt_task_gle_iob_tx_node_free((void *)99)==7 && foreign==1);
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    assert(ws63_native_tx_submit(1,11,300,data,320,2000)==AUDIO_OK);
+    legacy_queue=1;program();assert(errors==1);legacy_queue=0;retired_close();
+    assert(!depth && !irq);
+    puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
+}

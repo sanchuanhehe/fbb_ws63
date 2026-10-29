@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
-from lifecycle_evidence import lifecycle_checks
+from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks
 from map_evidence import map_transaction_checks, map_pair_matches, classification_checks, live_map_checks
 
 
@@ -120,10 +120,14 @@ def analyze(out, *, result_path=None):
         checks['parent_loss_manifest_consistent']=not expected.get('iob_parent_loss_audit') or bool(expected.get('iob_establish_audit'))
         lifecycle={}
         checks['lifecycle_manifest_consistent']=(bool(expected.get('iob_establish_audit'))==(b'IOB_PROFILE ' in data))
+        checks['pcm_pdu_manifest']=bool(expected.get('pcm_pdu_audit'))==(b'PCM_PDU_OPEN ' in data or b'PCM_PDU_RESULT ' in data or b'PCM_PDU_FAULT ' in data)
+        checks['pcm_pdu_flags']=not expected.get('pcm_pdu_audit') or bool(expected.get('iob_establish_audit') and not expected.get('iob_parent_loss_audit') and not expected.get('live_map_audit') and not expected.get('map_update_audit'))
         if expected.get('iob_establish_audit'):
             checks['lifecycle_audit_flags']=bool(expected.get('llcp_binding_audit')) and not expected.get('iob_reject_audit')
-            extra,lifecycle=lifecycle_checks(data,native_role,bool(expected.get('iob_parent_loss_audit')))
+            extra,lifecycle=lifecycle_checks(data,native_role,bool(expected.get('iob_parent_loss_audit')),bool(expected.get('pcm_pdu_audit')))
             checks.update(extra)
+            if expected.get('pcm_pdu_audit'):
+                checks.update(pcm_pdu_checks(data,native_role))
             wire=re.findall(rb'IOB_WIRE direction=(tx|rx) opcode=34 payload=([0-9a-f]{112})\r?\n',data)
             checks['iob_wire_profile']=False
             if len(wire)==1 and data.count(b'IOB_WIRE ')==1:
@@ -193,7 +197,7 @@ def analyze(out, *, result_path=None):
     same_map=not establish or (len(maps)==2 and all(maps) and maps[0]==maps[1])
     map_audit=any(e.get('map_transaction_audit') or e.get('live_map_audit') for e in manifest['expected_boards'].values())
     same_transaction=not map_audit or map_pair_matches(boards)
-    result={'scope':'two-board standard control transactions and native cleanup; optional normal empty-frame IOB lifecycle or establish/reject; NOT PCM/full M1/security/full SLE regression',
+    result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
             'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction,
             'native_map_transaction_matches':same_transaction if map_audit else None,
             'iob_start_maps_match':same_map if establish else None,

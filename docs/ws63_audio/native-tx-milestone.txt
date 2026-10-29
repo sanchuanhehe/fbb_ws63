@@ -1,0 +1,146 @@
+Bounded native TX and task-callback PCM PDU milestone
+====================================================
+2026-10-29. Goal ACTIVE; complete M0-M5 PCM service remains unfinished.
+Predecessor:00c62e817cd76d9087bc4c0806ef83c7ac6922db.
+Exact resulting commit/source comparisons/firmware hashes are bound by
+artifacts/ws63-audio/native-tx-milestone/release.json after local commit.
+This is a private periodic PDU integration boundary, not full Host ISO/DLI,
+standard audio service, calibrated latency, security or long-run acceptance.
+
+Implementation and ABI
+----------------------
+ws63_native_tx reserves two native TXPD auxiliaries and two EM buffers once
+per open. Submission copies to owned EM storage; rejection takes no caller
+buffer. FREE -> QUEUED -> INFLIGHT -> DONE -> FREE is generation/task-owned.
+Credit returns only after actual native list removal or pending cancellation
+and task collection. Descriptor reuse performs native TXPD initialization.
+Open validates live normal IOB ownership, security/capacity/EM bounds and no
+competing legacy queue. Queue check and original reconfiguration are atomic;
+foreign producer causes fault rather than a second consumer or hidden malloc.
+Foreign native links retain the original programming/release implementation.
+No per-PDU input node or TX auxiliary allocation occurs on the owned path.
+
+The original release callback frees buffers and reports their count through
+an allocated HCI completion event. Our reserved nodes return0 there: no legacy
+Host credit was consumed, so no duplicate credit event is synthesized. Actual
+status8/status10 and packet counter remain available in private task results.
+Native status completion/flush is NOT peer reception. In the measured r2 run,
+all80 releases used the conservative native-flush/expired result despite80
+valid peer callbacks. The current private TIMEOUT result denotes absence of
+the selected native completion bit, not a proven end-to-end missed deadline.
+These results must not be exposed as finalized public TX delivery semantics.
+Stop cancels queued work; native teardown retires in-flight nodes; task drains
+results before close. Close requires event and LM gone and every slot FREE;
+unbind refuses while TX resources are attached. No forced free on timeout.
+
+Evidence: abi-native-tx-r1 retains pinned Controller017a773c...f6ddc7f and Host
+b7f381be...6279fc0 functions and saved ROM22d92fbb...75f39db. It includes:
+  send_iob_data input32(handle12,length22,EM pointer28), pending env240;
+  programmed env252, TXPD index4/auxiliary12, auxiliary32 length4/flush8/
+  packet counter16/EM pointer24; native cal_basecnt and update_dataid;
+  prog_hci_data per-frame allocation, flush/free/teardown call sites;
+  ROM em_alloc_txpd0x138538 and em_free_txpd0x1384f8.
+Build ELF audit proves calls reach the new programmer/release/unbind guards.
+Saved-ROM/disassembly evidence is distinct from hardware execution evidence.
+
+Controlled payload exercise
+----------------------------
+--control-node N --iob-establish --pcm-pdu uses normal SLE/SSAP control and
+0x22/real TX ACK IOB establishment. Each role submits80 raw320B PCM PDUs,
+nominal10ms interval, one packet per native event. LE16 mono ramp samples are
+160*frame+sample_index+32768*radio_role, frame1..80/sample0..159. No IB header,
+private on-air sequence or CRC tail. Pattern-derived sequence is ONLY a test
+oracle, not standard SDU sequence metadata. Native packet-ID mapping remains
+private; full DLI/SDU adaptation and service admission are still required.
+
+Actual ws63_native_iob task callback checks every sample, role, length and
+generation, and counts duplicate/reordered frames. It computes FNV1a over
+actual callback bytes; one post-stop sideband digest is independently matched
+by Python generation of the entire25600B peer stream: role0=92fe6685,
+role1=fc645485. This is a content regression digest, not a security primitive
+or saved full-payload capture. No per-frame UART output or debugger injection.
+TX/RX counters and native TXPD/EM pool counts are printed after native stop.
+The resource comparison covers those pools; it is not a full heap leak proof.
+
+Retained failures and timing correction
+---------------------------------------
+build-native-tx-node{1,2}-r1 / control-native-tx-forward-r1 FAILED. Normal IOB
+started, but the exercise reached its1.4s stop with fewer than80 submissions.
+After failure, read-only halted diagnostic memory on301 showed69 submissions,
+68 programmed/reclaimed,68 valid peer callback records, one queued cancellation;
+the observed first-to-last submit span was1359ms. No snapshot is counted as
+application success; no complete result record existed and the run stays failed.
+The fault log is23121301.fault-memory.log in that run directory.
+
+Cause: SDK LOS_Msleep rounds milliseconds up then adds one compensating tick;
+osal_msleep(10) therefore waited two10ms ticks. The worker now waits one
+LOS_TaskDelay tick and source deadlines use TCXO time, not a guessed tick
+duration. It still coalesces Host work and performs callbacks only in task.
+r2 forward observed80/80 callbacks each way,790ms submission span and restored
+pools. r2 predates the independent digest and atomic producer guard; its original
+verdict is retained, not upgraded using a newer analyzer.
+
+Current candidate and validation
+--------------------------------
+build-native-tx-node{1,2}-r3 includes the producer guard, sideband callback digest,
+corrected worker cadence and accurate incomplete-backend banners.
+host-native-tx-r3:18/18ASan/UBSan model groups pass, including allocation failure
+rollback, stale generations/tasks/ISR, copy ownership, no-credit, actual return
+before reuse,100 steady reuses without allocator/free calls, expiry, competing
+producer and retained teardown ownership. This is NOT hardware acceptance.
+test_control.py:9 evidence/negative groups pass; malformed/duplicate/missing
+records, bad digest/role, wrong counts/resources/order/context do not pass.
+Both final builds pass15 Host,27 native configuration and61 LLCP/TX final-ELF
+call-site checks. All component source bytes match both retained build snapshots.
+
+Hardware results (two physical mappings, unencrypted short exercise only):
+  control-native-tx-reverse-r3:305G/301T, PASS; each80 submissions/80 task RX,
+    25600B,790ms submission span, invalid/duplicate/reordered/RX-in-ISR all0.
+    G peer digestfc645485; T peer digest92fe6685. G TXPD10->10, T9->9;
+    each EM buffers6->6. Native release classification0done/80flush/0cancelled.
+  control-native-tx-forward-r3:301G/305T, PASS with the same per-role results.
+  Each run: normal0x22/actual ACK start,0x1e/actual ACK and peer termination,
+    LM/event/SED cleanup while parent remains alive, then ACB disconnect.
+    ISR queue80/task delivered80/remaining0. No debugger parameter injection.
+  independent-replay.json in each run separately passes54 strict checks per
+    board and paired map/role/indication agreement. Raw UART remains *.uart.bin.
+  Approximate IOB lifetime1.4s;80-frame source spans790ms (nominal0.8s audio).
+    No longer-run loss percentile, latency/jitter, calibrated digital consumption,
+    heap plateau or full SLE conclusion is inferred from these short results.
+
+Signed application SHA256:
+  build-native-tx-node1-r3:
+    cb9fdad1fae96837d1a701907a02c2b8d8ef0d36f5409f5922ca30263b3777c8
+  build-native-tx-node2-r3:
+    df7e06f99246fbba62b8b16f3aed6e969ae77c1538797051cad9b840158d6138
+Flashing records: flash-native-tx-{reverse,forward}-{301,305}-r3. Campaign
+manifests identify expected installed images from these retained hashes; this
+is not a separate device flash readback attestation. M2 remains incomplete.
+
+Reproduction (repository root; outputs under artifacts/ws63-audio)
+------------------------------------------------------------------
+export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --rom \
+ artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish --pcm-pdu
+python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2 --iob-establish --pcm-pdu
+Build sequentially. Flash authorized applications with serial_flash.py, then:
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+ --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 \
+ --client-serial 23121301 --seconds 60
+Swap installed node images and use
+--client-serial 23121305 for the reverse physical mapping. Campaign resets both
+boards and reads UART; builds/models/offline analyzers do not touch hardware.
+python3 tools/ws63_audio/analyze_control.py RUN --output NEW_REPLAY.json
+
+Remaining boundary
+------------------
+Public PCM backend remains capability-gated. Standard source/sink service
+discovery/configuration/methods/events, true SDU sequence/status, DLI fragmentation,
+640B reconfiguration, encryption/MIC, digital sink/calibrated100ms deadline,
+continuous drift/recovery, resource pressure/repeated restart,1h/24h and full
+ordinary SLE/GT-TE are unfinished. Existing control checks cover scan/connect,
+negative SSAP method/cleanup only. No claim of full ordinary SLE regression.
+The preserved16B/r40/wide-window and historical failure records remain intact.

@@ -4,6 +4,7 @@
 #include "ws63_native_work.h"
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
+#include "los_task.h"
 #ifdef WS63_AUDIO_CONTROL_NODE
 #include "audio_control.h"
 #else
@@ -29,7 +30,10 @@ static int audio_task(void *unused)
 #endif
     osal_printk("[AUDIO] host_work_configure=%d\r\n",r);
     if(r!=AUDIO_OK) return 0;
-    for(;;) { (void)ws63_native_work_kick(); osal_msleep(10); }
+    /* LiteOS LOS_Msleep rounds up and adds a compensating tick: 10ms
+     * becomes two 10ms ticks here. Wake once per native tick; PCM deadlines
+     * use TCXO time in the task and do not infer elapsed time from this wait. */
+    for(;;) { (void)ws63_native_work_kick(); (void)LOS_TaskDelay(1); }
     return 0;
 }
 static void audio_entry(void)

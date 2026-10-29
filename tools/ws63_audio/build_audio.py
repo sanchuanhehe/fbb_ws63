@@ -106,6 +106,14 @@ def audit_llcp_link(disassembly):
         'iob_event_uses_map_consumer':'<ws63_native_llcp_event_map>' in body('evt_task_gle_iob_start_cbk'),
         'iob_event_fault_requests_task_cleanup':'<ws63_native_iob_fail>' in body('evt_task_gle_iob_start_cbk'),
         'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
+        'tx_program_uses_bounded_owner':'<evt_task_gle_iob_prog_hci_data>' in body('evt_task_gle_iob_prog_tx'),
+        'tx_owner_keeps_native_reconfigure':'<native_evt_task_gle_iob_prog_hci_data>' in body('evt_task_gle_iob_prog_hci_data'),
+        'tx_owner_uses_native_programmer':'<evt_task_gle_iob_prog_tx_node>' in body('evt_task_gle_iob_prog_hci_data'),
+        'tx_owner_uses_native_base_counter':'<evt_task_gle_iob_cal_basecnt>' in body('evt_task_gle_iob_prog_hci_data'),
+        'tx_flush_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_flush_and_free_txnode'),
+        'tx_teardown_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_free_tx_prog_queue'),
+        'tx_foreign_release_keeps_native':'<native_evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_tx_node_free'),
+        'tx_unbind_waits_for_pool_close':'<ws63_native_tx_attached>' in body('ws63_native_iob_unbind'),
     }
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
     checks['map_program_callback_is_observer']=bool(callback and re.search(
@@ -156,7 +164,9 @@ def main():
     p.add_argument('--require-map-transaction',action='store_true',help='with --control-node: require an observed completed native map transaction; does not trigger one')
     p.add_argument('--map-update',action='store_true',help='with --control-node: submit native Host classification and require actual completion/map transaction')
     p.add_argument("--live-map-update",action="store_true",help="with --iob-establish: classify while IOB is running, validate persistent event map")
+    p.add_argument('--pcm-pdu',action='store_true',help='with --iob-establish:80 raw320B PCM ramp PDUs through bounded native TX/task RX; not service acceptance')
     a=p.parse_args()
+    if a.pcm_pdu and (not a.iob_establish or a.iob_parent_loss or a.live_map_update or a.map_update): p.error('--pcm-pdu requires --iob-establish and separate map/parent-loss campaigns')
     if a.live_map_update and (not a.iob_establish or a.map_update or a.iob_parent_loss): p.error("--live-map-update requires --iob-establish and excludes pre-start map update/parent loss")
     if a.map_update and not a.control_node: p.error('--map-update requires --control-node')
     if a.require_map_transaction and not a.control_node: p.error('--require-map-transaction requires --control-node')
@@ -180,6 +190,7 @@ def main():
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
+    env['WS63_AUDIO_PCM_PDU']=str(int(a.pcm_pdu))
     env['WS63_AUDIO_MAP_UPDATE']=str(int(a.map_update))
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
     env['WS63_AUDIO_IOB_PARENT_LOSS']=str(int(a.iob_parent_loss))
@@ -270,7 +281,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

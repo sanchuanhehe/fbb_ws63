@@ -5,9 +5,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:33df2c9d9852c507d2015747b0274473ecda7dfd.
+Current source predecessor:00c62e817cd76d9087bc4c0806ef83c7ac6922db.
 For this change's commit, firmware hashes, exact tests and limitations see
-live-map-milestone.txt and artifacts/ws63-audio/live-map-milestone/release.json.
+native-tx-milestone.txt and artifacts/ws63-audio/native-tx-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -18,7 +18,18 @@ Native RX:
   bad descriptor quarantine and alternate FSM ownership.
   native-iob-abi.txt, native-rx-milestone.txt, resource-investigation.txt.
   Two-board 16B diagnostic callbacks exist, including retained missing-frame
-  results. Not standard PCM, 320/640B capacity or 100SDU/s acceptance.
+  results. These old diagnostic tests are not standard PCM acceptance.
+Native TX / periodic PCM PDU boundary:
+  Two reserved TXPD auxiliaries/EM buffers, copied submissions, native-release
+  credits collected in task, generation/context checks, cancellation and retained
+  teardown resources. Atomic producer guard preserves one owner. Owned steady
+  TX does not allocate per PDU; full Host worker allocation audit remains open.
+  Private320B/10ms80-frame bidirectional exercise validates task callback bytes,
+  duplicates/reordering, independent stream digest and TXPD/EM pool recovery.
+  See native-tx-milestone.txt for actual role runs, hashes and retained20ms tick
+  failure. Native flush result is not peer ACK or calibrated missed deadline;
+  public completion semantics and standard SDU sequence/status still need work.
+  This is not SSAP PCM service,640B/20ms,latency/security/long-run acceptance.
 Native termination/lifecycle:
   Standard0x1e construction on the live parent, real TX ACK and peer termination,
   scheduler-safe native destruction. Normal0x22/ACK establishment, valid EMPTY

@@ -56,6 +56,8 @@ void ws63_native_iob_parent_retire(uint16_t acb,int complete);
 /* ISR-safe fault publication; suppress new RX delivery and request bounded,
  * retryable native local stop from the Host worker. Never frees resources. */
 void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason);
+/* Internal admission guard for the bounded native data path; IRQ-safe. */
+int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation);
 
 /* Exact local symbol replacements; installed by the audited archive overlay.
  * No application callbacks or allocations in the RX interrupt path. */
