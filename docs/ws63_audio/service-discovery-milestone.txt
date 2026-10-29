@@ -1,8 +1,8 @@
 Typed SSAP discovery through the native database and channel
 =============================================================
-2026-10-29. Full M0-M5 objective remains unfinished. get_goal still contains the
-complete objective but reports BLOCKED; the user requested continuation. Current
-goal tools cannot resume/replace an unfinished goal. Do not falsely mark complete.
+2026-10-29. Full M0-M5 objective remains unfinished. Initial get_goal returned
+BLOCKED with the full objective retained; latest query after6337e55ce reports
+ACTIVE. Continue implementation; this milestone does not complete the goal.
 Source predecessor:eff3dfb606a3415b05b3f77c2724c65ea43b33f6.
 The resulting local commit, component snapshot comparisons, image/raw evidence
 hashes are recorded after commit in

@@ -1,13 +1,13 @@
 WS63 PCM audio implementation status
 ====================================
-2026-10-29. Full goal EXISTS, system status BLOCKED; M0-M5 are incomplete.
-The user has explicitly requested continuation. Current goal tools cannot resume
-or replace an unfinished goal; implementation continues without a false complete. This file is the current status
+2026-10-29. Latest get_goal status ACTIVE; complete M0-M5 remain unfinished.
+The initial check returned BLOCKED; the system restored ACTIVE after milestone
+6337e55ce. No deletion, scope reduction or false completion was performed. This file is the current status
 index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:eff3dfb606a3415b05b3f77c2724c65ea43b33f6.
+Current code milestone:6337e55ce7e9ad7673ab076296dacca8cad192a8.
 For this change's commit, firmware hashes, exact tests and limitations see
 service-discovery-milestone.txt and artifacts/ws63-audio/service-discovery-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
