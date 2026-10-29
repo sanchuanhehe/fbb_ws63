@@ -527,3 +527,29 @@ Use analyze_control.py RUN --output NEW_RESULT.json for independent replay.
 Read docs/ws63_audio/native-tx-milestone.txt for failure evidence and limits.
 This is not complete PCM service/Host ISO DLI/security/latency/full SLE acceptance;
 the public backend remains capability-gated until those contracts are integrated.
+
+Periodic air SDU callback and metadata audit
+-------------------------------------------
+The same --iob-establish --pcm-pdu build now sets periodic_sdu_audit in its
+manifest. No new hardware command or private payload header is introduced.
+Use the build/flash/campaign commands immediately above, with fresh output
+names; reset/flash effects and dependencies are unchanged. Campaigns retain
+raw UART, per-board callback statistics,16 bounded metadata samples per board,
+paired air-counter digests, firmware manifests and independent replay inputs.
+
+The task-owned periodic assembler uses verified native base+air SN, not PCM
+oracle bytes, to form SDUs and audio_rx_info.sequence. lifecycle_evidence.py
+checks both directions against peer TX counters, validates bounded samples,
+counts only typed SDU callbacks, requires empty assembly/TX pools, and checks
+content digests independently. A successful80-frame run remains a short native
+boundary test; public service admission, DLI and calibrated playout are open.
+Old PCM runs without periodic_sdu_audit retain their previous limited scope.
+
+test_host.py NEW --sanitize:19 model groups (including640B fragment ownership,
+timeout, replay, overflow and callback reentry). test_control.py:10 evidence
+groups, including counter/metadata corruption and mismatched peer rejection.
+These tests and analyze_control.py RUN --output NEW_RESULT.json do not access
+hardware. audit_iob_abi.py records actual native event/base consumers; final ELF
+audits now include63 LLCP/TX/RX conditions.640B RF is not claimed from models.
+See docs/ws63_audio/periodic-sdu-milestone.txt for exact source, raw evidence,
+firmware hashes, reproduction and unverified boundaries.

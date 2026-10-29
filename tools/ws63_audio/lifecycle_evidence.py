@@ -2,6 +2,55 @@
 import re
 
 
+def periodic_counter_digest(first):
+    value = 2166136261
+    for sequence in range(1, 81):
+        for byte in sequence.to_bytes(2, 'little') + (first+sequence-1).to_bytes(8, 'little'):
+            value = ((value ^ byte) * 16777619) & 0xffffffff
+    return f'{value:08x}'
+
+
+def periodic_sdu_checks(data):
+    matches = list(re.finditer(rb'PCM_META_SUMMARY tx_first=(\d+) tx_last=(\d+) rx_first=(\d+) rx_last=(\d+) tx_hash=([0-9a-f]{8}) rx_hash=([0-9a-f]{8}) invalid=0 irq=0 scope=native-counter-ABI\r?\n', data))
+    checks = {'sdu_metadata_summary': len(matches) == data.count(b'PCM_META_SUMMARY ') == 1,
+              'sdu_counter_stream': False, 'sdu_callback_result': False, 'sdu_bounded_samples': False,
+              'sdu_evidence_order': False}
+    rows = {}
+    if len(matches) != 1: return checks, rows
+    m = matches[0]
+    rows = dict(zip(('tx_first','tx_last','rx_first','rx_last'), map(int, m.groups()[:4])))
+    rows.update(zip(('tx_hash','rx_hash'), (v.decode() for v in m.groups()[4:])))
+    checks['sdu_counter_stream'] = all(0 <= rows[d+'_first'] <= 65535-79 and
+        rows[d+'_last'] == rows[d+'_first']+79 and rows[d+'_hash'] == periodic_counter_digest(rows[d+'_first']) for d in ('tx','rx'))
+    sdu_fields = 'accepted delivered duplicate stale invalid expired overflow used cancelled first last irq'.split()
+    sdu = list(re.finditer(('PCM_SDU_RESULT '+' '.join(f+r'=(\d+)' for f in sdu_fields)+r' scope=periodic-air-SDU-not-service\r?\n').encode(),data))
+    checks['sdu_callback_result'] = len(sdu) == data.count(b'PCM_SDU_RESULT ') == 1 and dict(zip(sdu_fields,map(int,sdu[0].groups()))) == {
+        'accepted':80,'delivered':80,'duplicate':0,'stale':0,'invalid':0,'expired':0,'overflow':0,'used':0,'cancelled':0,
+        'first':rows['rx_first'],'last':rows['rx_last'],'irq':0}
+    fields = 'sample rx sequence counter program event group control irq'.split()
+    samples = list(re.finditer(('PCM_META '+' '.join(f+r'=(\d+)' for f in fields)+r'\r?\n').encode(),data))
+    valid = len(samples) == data.count(b'PCM_META ') == 16
+    for number, sample in enumerate(samples):
+        r = dict(zip(fields,map(int,sample.groups())))
+        direction, index = divmod(number,8)
+        first = rows['rx_first' if direction else 'tx_first']
+        valid &= (r['rx']==direction and r['sample']==index and r['sequence']==index+1 and
+                  r['counter']==r['event']==first+index and r['irq']==0)
+        valid &= (r['program']==0 and r['group']==first+index and (r['control']>>3)&31==0) if direction else (
+                   r['program']==first+index+1 and r['group']==0 and r['control']==0)
+    checks['sdu_bounded_samples'] = valid
+    checks['sdu_evidence_order'] = (len(sdu)==1 and len(samples)==16 and
+        0 <= data.find(b'PCM_PDU_RESULT ') < m.start() < sdu[0].start() < samples[0].start() <
+        samples[-1].start() < data.find(b'IOB_END '))
+    return checks, rows
+
+
+def periodic_pair_matches(boards):
+    pair = [v.get('periodic_sdu',{}) for v in boards.values()]
+    if len(pair)!=2 or not all(pair): return False
+    return all(pair[a]['tx_'+field]==pair[1-a]['rx_'+field] for a in (0,1) for field in ('first','last','hash'))
+
+
 def pcm_pdu_digest(peer_role):
     """Independent LE16 ramp stream reference; no firmware code imported."""
     value = 2166136261

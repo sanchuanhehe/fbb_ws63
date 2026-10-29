@@ -38,6 +38,8 @@ extern void btc_timer_set(uint32_t event, uint32_t destination, uint32_t duratio
 extern int __real_hci_gle_rx_icb_data(void *message, uint16_t length);
 extern uint32_t g_em_size;
 extern uint16_t g_em_gle_rx_desc_offset, g_em_comm_rx_buff_size;
+extern uint16_t g_em_comm_sed_offset;
+extern uint64_t evt_task_gle_iob_get_base(uint16_t handle,unsigned receive);
 extern uint8_t g_em_gle_rx_desc_count, g_em_comm_rx_buff_count, g_max_nb_active_link;
 
 typedef struct {
@@ -275,7 +277,8 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
 
 /* IRQ lock held. Copy before release. Invalid descriptor/buffer indexes are
  * quarantined: handing them to the ROM free-list would corrupt its allocator. */
-static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, int check_length)
+static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, int check_length,
+                               uint16_t event_count,int event_known)
 {
     uint32_t offset=g_em_gle_rx_desc_offset+72u*index;
     if (index>=g_em_gle_rx_desc_count || offset>g_em_size || g_em_size-offset<72) {
@@ -300,6 +303,15 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     else if (stats.used==AUDIO_RX_SLOTS) { stats.overflow++; }
     else {
         ws63_native_rx *record=&queue[head];
+        record->metadata_valid=0;record->native_base=0;record->native_event=0;
+        record->group_counter=0;record->air_control=u16(pd+4);
+        uint32_t sed_offset=(uint32_t)g_em_comm_sed_offset+196u*b->iob;
+        if(event_known && b->acb!=UINT16_MAX && sed_offset<=g_em_size && g_em_size-sed_offset>=196u) {
+            const volatile uint8_t *s=(const volatile uint8_t *)(EM_BASE+sed_offset);
+            record->native_base=evt_task_gle_iob_get_base(b->iob,1);
+            record->group_counter=u16(s+76);record->native_event=event_count;
+            record->metadata_valid=1;
+        }
         record->generation=b->generation; record->handle=b->iob; record->length=length; record->status=status;
         record->coarse=u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fff)<<16);
         uint16_t fine=(uint16_t)(u16(pd+16)&0x3ff);
@@ -313,12 +325,11 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     em_free_gle_rx_desc(index); stats.released++;
 }
 
-void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,const void *info)
+void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,uint16_t event_count)
 {
-    (void)info; /* Third argument is not assumed to be an SDU sequence/time ABI. */
     unsigned int k=osal_irq_lock();
     binding *b=env ? find(u16((const uint8_t *)env+40)) : NULL;
-    if (b && b->env==env && child_live(b) && parent_live(b)) { receive_descriptor(b,index,0,0); }
+    if (b && b->env==env && child_live(b) && parent_live(b)) { receive_descriptor(b,index,0,0,event_count,1); }
     else {
         /* Preserve original disposal for unowned IOB links. Other protocols do
          * not acquire a second consumer. This function is only called for the
@@ -338,7 +349,8 @@ int __wrap_hci_gle_rx_icb_data(void *message,uint16_t transport_length)
      * intercepted. IMB has a different two-byte air prefix and is untouched. */
     uint16_t length=u16(m+22);
     if (transport_length!=(uint32_t)length+4) { length=UINT16_MAX; }
-    receive_descriptor(b,m[24],length,1);
+    /* This alternative FSM envelope has no verified event counter. */
+    receive_descriptor(b,m[24],length,1,0,0);
     osal_irq_restore(k); fsm_msg_buf_free((uint8_t *)message+20); return 0;
 }
 

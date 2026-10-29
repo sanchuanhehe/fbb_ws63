@@ -9,8 +9,11 @@
  * local SED handle. Formal bind uses the parent LLCP session generation.
  * Current probe/manual anchors are not negotiation evidence. */
 typedef struct {
+    uint64_t native_base;
     uint32_t generation, coarse;
     uint16_t handle, length, status, fine;
+    uint16_t native_event,group_counter,air_control;
+    uint8_t metadata_valid;
     uint8_t payload[AUDIO_MAX_SDU];
 } ws63_native_rx;
 typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);
@@ -61,7 +64,8 @@ int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation);
 
 /* Exact local symbol replacements; installed by the audited archive overlay.
  * No application callbacks or allocations in the RX interrupt path. */
-void evt_task_gle_iob_process_rx_content_isr(void *env, uint8_t index, const void *event_info);
+/* Native third argument is event_info+8's uint16 event counter, not a pointer. */
+void evt_task_gle_iob_process_rx_content_isr(void *env, uint8_t index, uint16_t event_count);
 void evt_task_gle_iob_connection_established(void *env, uint8_t index);
 void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count);
 void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob, uint8_t reason);

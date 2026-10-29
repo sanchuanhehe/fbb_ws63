@@ -5,9 +5,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:00c62e817cd76d9087bc4c0806ef83c7ac6922db.
+Current source predecessor:4f461ef3409f6f70c0c18718ec8d2f10fb7654b2.
 For this change's commit, firmware hashes, exact tests and limitations see
-native-tx-milestone.txt and artifacts/ws63-audio/native-tx-milestone/release.json.
+periodic-sdu-milestone.txt and artifacts/ws63-audio/periodic-sdu-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -28,8 +28,17 @@ Native TX / periodic PCM PDU boundary:
   duplicates/reordering, independent stream digest and TXPD/EM pool recovery.
   See native-tx-milestone.txt for actual role runs, hashes and retained20ms tick
   failure. Native flush result is not peer ACK or calibrated missed deadline;
-  public completion semantics and standard SDU sequence/status still need work.
+  public completion semantics still need work; periodic SDU ingress is below.
   This is not SSAP PCM service,640B/20ms,latency/security/long-run acceptance.
+Periodic air SDU ingress:
+  Correct native third RX argument (event count), copied base/SN/group metadata,
+  separate programming versus actual air counter, typed task SDU callback.
+  Twelve fixed640B slots, counter-derived sequence, ordered fragment offsets,
+  timeout/invalid whole-SDU discard, duplicate suppression and generation guard.
+  19ASan/UBSan model groups and10 evidence groups;640B remains MODEL-ONLY.
+  periodic-sdu-milestone.txt records actual320B role results and image hashes.
+  DLI framing, whole-missing timeline, zero/error native ingress, counter extension,
+  playout calibration and full public service/backend bridge remain open.
 Native termination/lifecycle:
   Standard0x1e construction on the live parent, real TX ACK and peer termination,
   scheduler-safe native destruction. Normal0x22/ACK establishment, valid EMPTY

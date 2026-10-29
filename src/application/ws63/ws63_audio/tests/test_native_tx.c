@@ -18,6 +18,7 @@ void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx && depth);return counter-2; }
 int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
 void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
 { assert(h==1 && g==11 && r!=AUDIO_OK);live=0;++errors; }

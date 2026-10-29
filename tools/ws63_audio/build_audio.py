@@ -114,6 +114,8 @@ def audit_llcp_link(disassembly):
         'tx_teardown_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_free_tx_prog_queue'),
         'tx_foreign_release_keeps_native':'<native_evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_tx_node_free'),
         'tx_unbind_waits_for_pool_close':'<ws63_native_tx_attached>' in body('ws63_native_iob_unbind'),
+        'tx_wire_counter_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('evt_task_gle_iob_prog_hci_data'),
+        'rx_metadata_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('receive_descriptor'),
     }
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
     checks['map_program_callback_is_observer']=bool(callback and re.search(
@@ -281,7 +283,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

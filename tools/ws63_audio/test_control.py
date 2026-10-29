@@ -7,6 +7,35 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_periodic_sdu_metadata(self):
+        from lifecycle_evidence import periodic_sdu_checks,periodic_pair_matches,periodic_counter_digest
+        self.assertEqual(periodic_counter_digest(4),'7b588535')
+        self.assertEqual(periodic_counter_digest(5),'1c748105')
+        log=(b'PCM_PDU_RESULT sent=80\n'
+             b'PCM_META_SUMMARY tx_first=4 tx_last=83 rx_first=5 rx_last=84 tx_hash=7b588535 rx_hash=1c748105 invalid=0 irq=0 scope=native-counter-ABI\n'
+             b'PCM_SDU_RESULT accepted=80 delivered=80 duplicate=0 stale=0 invalid=0 expired=0 overflow=0 used=0 cancelled=0 first=5 last=84 irq=0 scope=periodic-air-SDU-not-service\n')
+        for rx in (0,1):
+            for n in range(8):
+                counter=4+rx+n
+                log+=(f'PCM_META sample={n} rx={rx} sequence={n+1} counter={counter} program={0 if rx else counter+1} event={counter} group={counter if rx else 0} control={256 if rx else 0} irq=0\n').encode()
+        log+=b'IOB_END role=0\n'
+        check=lambda data:all(periodic_sdu_checks(data)[0].values())
+        self.assertTrue(check(log))
+        for old,new in ((b'rx_last=84',b'rx_last=85'),(b'rx_hash=1c748105',b'rx_hash=1c748104'),
+            (b'first=5 last=84',b'first=1 last=80'),(b'delivered=80',b'delivered=79'),
+            (b'duplicate=0',b'duplicate=1'),(b'used=0',b'used=1'),(b'invalid=0',b'invalid=1'),
+            (b'control=256',b'control=264'),(b'program=5',b'program=4'),(b'group=5',b'group=6'),
+            (b'event=4',b'event=5'),(b'sequence=1',b'sequence=2'),(b'irq=0',b'irq=1'),
+            (b'PCM_SDU_RESULT ',b'MISSING '),(b'PCM_META sample=7',b'MISSING sample=7')):
+            self.assertFalse(check(log.replace(old,new)),(old,new))
+        self.assertFalse(check(log+log))
+        row=periodic_sdu_checks(log)[1]
+        peer={direction+'_'+field:row[('rx' if direction=='tx' else 'tx')+'_'+field]
+              for direction in ('tx','rx') for field in ('first','last','hash')}
+        pair={1:{'periodic_sdu':row},2:{'periodic_sdu':peer}}
+        self.assertTrue(periodic_pair_matches(pair));peer['rx_first']+=1
+        self.assertFalse(periodic_pair_matches(pair))
+
     def test_periodic_pcm_evidence(self):
         from lifecycle_evidence import pcm_pdu_checks, pcm_pdu_digest
         self.assertEqual(pcm_pdu_digest(0), b'92fe6685')

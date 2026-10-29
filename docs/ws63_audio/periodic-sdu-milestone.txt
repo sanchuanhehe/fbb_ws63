@@ -1,0 +1,145 @@
+Periodic air SDU assembly and native metadata
+=============================================
+2026-10-29. Goal ACTIVE; complete M0-M5 remains unfinished.
+Predecessor:4f461ef3409f6f70c0c18718ec8d2f10fb7654b2.
+Exact commit/source comparisons/image and raw-log hashes are bound by
+artifacts/ws63-audio/periodic-sdu-milestone/release.json after local commit.
+
+Actual ABI correction and evidence
+----------------------------------
+Native evt_task_gle_iob_process_rx_content_isr's third argument is uint16 event
+count, NOT an event-info pointer. evt_cbk/rx_cbk read event_info+8 and pass it
+through recv_data_isr/process_rx_desc_isr unchanged. The previous replacement
+ignored that argument; the corrected signature now preserves its actual value.
+ISR copies event, RXPD4 air control, SED76 group counter and native get_base(h,1)
+into the bounded task queue before releasing the descriptor. The alternative
+FSM envelope has no verified event count and is marked metadata_valid=0;
+diagnostic RX-only bindings likewise do not manufacture formal metadata.
+
+Pinned get_base(h,0/1) reads TX/RX39bit SED counters at64/70 respectively.
+RXPD4 bits3..7 are the candidate transmit SN, matching the pinned parser and
+T/XS10002-2025 6.5.2.4 frame1/2 payload-counter construction. Current verified
+profile is one new packet/flush1/one event per group. Hardware below tests SN0;
+nonzero SN/retransmission behavior is not claimed from this test.
+Native event_start_config_sed sets bases before incrementing env164; the old
+programming helper cal_basecnt runs AFTER that increment. Consequently the
+programming auxiliary counter is one ahead of the actual SED+wire SN counter.
+TX task results now preserve both separately; no claim that input ticket,
+auxiliary counter and actual air payload counter are interchangeable.
+
+abi-periodic-sdu-r1 retains the pinned Controller/Host/ROM and exact base,
+event dispatch and RX consumer disassembly. Final ELF independent rechecks
+verify63 LLCP/TX/RX call-site conditions, including actual get_base consumers.
+These static checks do not establish radio behavior by themselves.
+
+control-sdu-metadata-forward-r1 (intermediate instrumentation):
+ 301G actual TX counters4..83,305T reconstructed RX4..83, digest7b588535.
+ 305T actual TX counters5..84,301G reconstructed RX5..84, digest1c748105.
+ Each80-frame metadata digest includes test-oracle sequence and full64bit
+ native counter; the oracle never supplies the native sequence. Eight bounded
+ records per direction confirm program=air+1, event/group consistency and SN0.
+ Existing PDU content/lifecycle checks passed. That intermediate run had no
+ SDU assembler and must not be relabeled as the new SDU acceptance result.
+
+Implementation
+---------------
+audio_periodic.c implements T/XS10002-2025 6.5.3.2 periodic air reassembly.
+The caller supplies verified extended payload counter and a local deadline.
+ceil(max_sdu/max_pdu) determines fixed fragments per SDU. Counter/fragments is
+the SDU index; modulo16bits becomes audio_rx_info.sequence. Payload bytes are
+never parsed for protocol metadata. Up to15 fragments and12 SDU slots are
+bounded; maximum assembled storage is640B per slot. No heap allocation.
+
+Fragments may arrive out of order; their counter-derived offsets/masks retain
+ownership. Identical repeats are suppressed; conflicting repeats invalidate
+the entire partial SDU. A short fragment may only be followed by empty padding.
+Oversized/out-of-range data cannot cross a slot. Completion borrows the complete
+copy to the callback; partial expiry emits LOST with no payload. A64-SDU
+completion window rejects repeats/old traffic. Generation mismatch, full pool
+and callback reentry are explicit errors. Stop cancels partial copies; reset
+for a new generation clears prior counters and buffers. No native pointers
+cross this component interface.
+
+The PCM fixture feeds the actual raw task ingress into this assembler and uses
+the public audio_callbacks.receive signature (stream id+generation, borrowed
+PCM, audio_rx_info) for its content oracle. The application sequence is the
+native periodic SDU index, NOT the ramp's test sequence. This is a real typed
+receive boundary, but the full audio_context/backend service remains gated.
+Reference quality remains LOCAL, with no source-generation timing assertion.
+The current fixture uses first-arrival+10ms as assembly timeout; this does not
+implement the negotiated radio-anchor/playout timing policy.
+
+Validation
+-----------
+host-periodic-sdu-r1:19/19ASan/UBSan groups pass. New assembler cases cover
+320/640B, reversed fragment order, truncation/padding, identical/conflicting
+repeats, deadline non-extension, timeout/replay suppression,12-slot pressure,
+stop reclamation, stale generation, callback reentry and16bit sequence wrap.
+Native RX tests distinguish known ISR metadata from unknown FSM metadata and
+verify the copy survives descriptor release. First metadata model compile
+failure (test stub before its lock variable declaration) is preserved as
+host-sdu-metadata-r1; corrected model pass is host-sdu-metadata-r2.
+test_control.py:10 negative-evidence groups. New strict checks require paired
+TX/RX counter digests, every bounded metadata sample, actual SDU callback
+sequence range, delivered count/context and empty assembly pool. A payload-
+derived1..80 sequence cannot pass when actual native counters begin4 or5.
+
+Both final hardware campaigns and separate independent replays PASS:
+ control-periodic-sdu-forward-r1:301G/node1,305T/node2.
+ control-periodic-sdu-reverse-r1:305G/node1,301T/node2 (same candidate images).
+ Each direction delivered80/80 actual320B SDUs (25600 PCM bytes), native SDU
+ indices4..83 and paired counter digest7b588535. Typed callback payload digests
+ match independent LE16 references: G source92fe6685, T sourcefc645485.
+ No content/duplicate/reorder/ISR-callback errors; assembler used=0, no expiry,
+ stale/invalid/overflow/cancel. TXPD counts restore10/10(G),9/9(T); buffers6/6.
+ Submission span790ms(G),791ms(T); each60s UART capture contains only this short
+ 80-frame exchange, NOT60s streaming or an RF-throughput/latency measurement.
+ Native TX still reports80 private expired results despite80 peer deliveries;
+ this is the retained no-native-ACK-bit/flush classification, NOT evidence of
+ missed end-to-end deadlines. Public completion semantics remain unfinished.
+ Native termination/ACK/peer cleanup and limited ordinary SLE baseline pass.
+ Original control-result.json and independent-replay.json are both retained.
+
+Signed images (build-periodic-sdu-node1-r1/node2-r1 respectively):
+ node1:6c4c19af1ae3ba9c7bf5d4f8b06f0e3f711cd486038d12588545ba441cb53515
+ node2:547e166760167bf1ca9efe439ed637cccf16c1397b82b6033bf23d6a6e296f25
+ Both RISC-V builds pass; Host15/config27/final independent LLCP63 checks pass.
+ Firmware identity comes from retained images/flash records, not device readback.
+ Committed component bytes must match both retained build snapshots; release.json
+ records that comparison and raw evidence hashes without rewriting old manifests.
+640B fragmented reception is MODEL-ONLY until its negotiated RF profile is
+implemented and tested. No host/model result is a hardware acceptance result.
+
+Reproduction (repository root)
+-------------------------------
+export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_control.py
+python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish --pcm-pdu
+python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2 --iob-establish --pcm-pdu
+Build sequentially; flash only23121301/23121305 with existing serial_flash.py,
+--entry ws63-audio --baud 921600.
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+ --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 \
+ --client-serial 23121301 --seconds 60
+Swap installed node images and select23121305 for reverse physical roles.
+python3 tools/ws63_audio/analyze_control.py RUN --output NEW_REPLAY.json
+Build/models/audits/replay do not access devices; flashing modifies the app
+partition and resets; campaigns pulse both authorized nRESET and capture UART.
+
+Remaining integration requirements
+----------------------------------
+No positive SSAP audio capability/configuration/start service admission yet.
+No full public audio_context TX/RX bridge or finalized native TX delivery status;
+native flush still cannot prove ACK or end-to-end expiry. Standard DLI wire
+framing is separate and remains to be implemented/connected. This air assembler
+cannot invent completely absent SDUs, zero-length native frames discarded by
+the old parser, or CRC-invalid payload counters: negotiated timeline/loss ingress
+is needed. It does not implement digital playout,60ms buffering, calibrated
+100ms latency, continuous drift/recovery, native39bit-counter extension, or
+hardware16bit-event wrap. It emits periodic slot sequence, not Host ticket;
+session start/t0 and DLI SDU numbering still need explicit integration.
+640B/20ms RF configuration, encryption/MIC, load/fault/long-run tests and full
+ordinary SLE/GT-TE remain open. Existing SLE scan/connect/negative SSAP/cleanup
+checks are only a limited baseline. Preserve all earlier failure/regression
+artifacts; the complete goal must not close on this milestone.

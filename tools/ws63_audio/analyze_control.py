@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
-from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks
+from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks, periodic_sdu_checks, periodic_pair_matches
 from map_evidence import map_transaction_checks, map_pair_matches, classification_checks, live_map_checks
 
 
@@ -122,6 +122,11 @@ def analyze(out, *, result_path=None):
         checks['lifecycle_manifest_consistent']=(bool(expected.get('iob_establish_audit'))==(b'IOB_PROFILE ' in data))
         checks['pcm_pdu_manifest']=bool(expected.get('pcm_pdu_audit'))==(b'PCM_PDU_OPEN ' in data or b'PCM_PDU_RESULT ' in data or b'PCM_PDU_FAULT ' in data)
         checks['pcm_pdu_flags']=not expected.get('pcm_pdu_audit') or bool(expected.get('iob_establish_audit') and not expected.get('iob_parent_loss_audit') and not expected.get('live_map_audit') and not expected.get('map_update_audit'))
+        periodic={}
+        checks['periodic_sdu_manifest']=bool(expected.get('periodic_sdu_audit'))==(b'PCM_SDU_RESULT ' in data)
+        checks['periodic_sdu_flags']=not expected.get('periodic_sdu_audit') or bool(expected.get('pcm_pdu_audit'))
+        if expected.get('periodic_sdu_audit'):
+            extra,periodic=periodic_sdu_checks(data);checks.update(extra)
         if expected.get('iob_establish_audit'):
             checks['lifecycle_audit_flags']=bool(expected.get('llcp_binding_audit')) and not expected.get('iob_reject_audit')
             extra,lifecycle=lifecycle_checks(data,native_role,bool(expected.get('iob_parent_loss_audit')),bool(expected.get('pcm_pdu_audit')))
@@ -182,6 +187,7 @@ def analyze(out, *, result_path=None):
             checks.update(live_checks)
         boards[sn]={'node':expected['node'],'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if lifecycle: boards[sn]['lifecycle']=lifecycle
+        if periodic: boards[sn]['periodic_sdu']=periodic
         if parents: boards[sn]['parent_contexts']=parents
         if map_rows: boards[sn]['map_transactions']=map_rows
         if live_samples: boards[sn]['live_map_samples']=live_samples
@@ -197,8 +203,11 @@ def analyze(out, *, result_path=None):
     same_map=not establish or (len(maps)==2 and all(maps) and maps[0]==maps[1])
     map_audit=any(e.get('map_transaction_audit') or e.get('live_map_audit') for e in manifest['expected_boards'].values())
     same_transaction=not map_audit or map_pair_matches(boards)
+    sdu_audit=any(e.get('periodic_sdu_audit') for e in manifest['expected_boards'].values())
+    same_sdu=not sdu_audit or periodic_pair_matches(boards)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu,
+            'periodic_counter_pair_matches':same_sdu if sdu_audit else None,
             'native_map_transaction_matches':same_transaction if map_audit else None,
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,

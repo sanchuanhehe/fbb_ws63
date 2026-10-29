@@ -25,6 +25,7 @@ extern void evt_task_gle_iob_init_txpd(uint16_t);
 extern void evt_task_gle_iob_config_tx_flush_time(void *,void *,unsigned);
 extern void evt_task_gle_iob_prog_tx_node(void *,void *);
 extern uint64_t evt_task_gle_iob_cal_basecnt(uint8_t,uint8_t,void *);
+extern uint64_t evt_task_gle_iob_get_base(uint16_t,unsigned);
 extern uint32_t list_size(const void *);
 enum { FREE,QUEUED,INFLIGHT,DONE };
 typedef struct {
@@ -177,6 +178,10 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             put32(s->aux+16,(uint32_t)counter);put32(s->aux+20,(uint32_t)(counter>>32));
             s->result.packet_counter=counter;s->state=INFLIGHT;++path.stats.programmed;
             evt_task_gle_iob_prog_tx_node(env,s->node);
+            const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
+            s->result.wire_sequence=(uint8_t)(u16(pd+2)&31u);
+            s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
+            s->result.native_event=u16(path.env+148);
         }
     }
     osal_irq_restore(k);

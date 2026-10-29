@@ -135,6 +135,8 @@ def main():
             'evt_task_gle_iob_connection_established','evt_task_gle_iob_event_start_config_sed',
             'evt_task_gle_iob_process_rx_desc_isr','evt_task_gle_iob_destory','evt_task_gle_iob_env_deinit',
             'evt_task_gle_iob_config_tx_flush_time','evt_task_gle_iob_update_dataid',
+            'evt_task_gle_iob_get_base','evt_task_gle_iob_set_basecnt','evt_task_gle_iob_update_base_and_nesn',
+            'evt_task_gle_iob_rx_cbk','evt_task_gle_iob_evt_cbk','evt_task_gle_iob_recv_data_isr',
             'evt_task_gle_iob_send_iob_data','evt_task_gle_iob_prog_hci_data','evt_task_gle_iob_prog_tx',
             'evt_task_gle_iob_prog_tx_node','evt_task_gle_iob_tx_node_alloc','evt_task_gle_iob_tx_node_free',
             'evt_task_gle_iob_flush_and_free_txnode','evt_task_gle_iob_free_tx_prog_queue',

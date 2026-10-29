@@ -10,7 +10,10 @@
 typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;
+    uint64_t wire_counter;
     uint16_t status8,status10,length;
+    uint16_t native_event;
+    uint8_t wire_sequence;
     audio_result result;
 } ws63_native_tx_result;
 typedef struct {
