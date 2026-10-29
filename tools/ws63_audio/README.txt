@@ -4,6 +4,7 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Hi3322 continuous reference/review contract: docs/ws63_audio/hi3322-reference.md.
 Latest lifetime/readiness model and build evidence: iob-lifetime-milestone.txt
 in that directory. Its raw-RX observation never counts as application PCM.
 Native indication conversion/publication model: native-negotiated-start.txt.
@@ -20,6 +21,25 @@ is disabled for this environment's ptrace restriction. Tests exercise host
 models, native ABI stubs and standard SSAP method wire/fragment/timeout cases;
 passing them does not establish RF acceptance. The SSAP module is not yet wired
 to native channel dispatch; see docs/ws63_audio/ssap-method-milestone.txt.
+
+Hi3322 static reference audit (read-only source; NO build/flash/reset/device access)
+  python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-reference-example
+  python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-tests-example
+Needs Python3 and the local HS-FBB BiSheng llvm-ar/llvm-nm/llvm-objdump. Default
+inputs: artifacts/hi3322-audio-reference-jv8358sr/manifest.json + extracted objects,
+the four ORIGINAL libraries listed there, and ../hs-fbb/src headers. Optional
+--reference, --sdk and --tool-dir select paths; reviewed archive hashes remain
+pinned in the tool and require a new review to change. It does not execute shell
+commands supplied in the manifest. Output: a NEW artifacts/ws63-audio/NAME with
+result.json, object hashes, all replay commands, nine complete object disassemblies
+and symbol tables, three raw group tables, header copies and repository provenance.
+All182 retained objects must byte-match archive members; any mismatch exits1.
+The test entry verifies a real matching audit and two negative cases (manifest
+hash and retained-object corruption) using temporary copies; it never alters
+the original artifacts/libraries. Outputs include per-case logs and results.
+Audit PASS means pinned static identity/regeneration only, not semantic proof,
+wireless acceptance, default active configuration, PCM support or latency.
+Library80/40 values cannot inherit WS63's125us native unit without ABI evidence.
 
 Firmware build (no flashing, reset or device access)
   python3 tools/ws63_audio/build_audio.py audio-example

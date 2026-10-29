@@ -1,0 +1,104 @@
+# Hi3322 静态证据与 WS63 PCM 工程对照
+
+更新：2026-10-29，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有本轮硬件验收；本轮没有烧录、复位或改变无线配置。
+
+## 版本与证据入口
+
+仓库根目录：`/home/sanchuanhehe/Documents/hispark/fbb_ws63`。下文工程和证据路径均相对于此目录；Hi3322 原库位于相邻 `../hs-fbb/src/`。
+
+- 侧线程入口：`artifacts/hi3322-audio-reference-jv8358sr/README.md`、`manifest.json`；同目录另有 `PCM_FINDINGS.md`，本轮一并核查。
+- 独立复核：`artifacts/ws63-audio/hi3322-reference-audit-r1/result.json`，4 个原库 SHA-256 全部匹配；178 个音频/服务对象及 4 个 Host 对象逐字节与原归档成员一致，共 **182/182**。
+- 上述复核目录重新生成了 9 个关键对象的完整反汇编及符号表、3 份组参数表，保存所查头文件、工具/输入/输出哈希和完整命令。完整对象保留局部 outlined 函数，避免同名符号跨对象误连。
+- 自动工具的 `passed` 只表示固定版本、对象一致性和证据再生成成功；下列调用链及语义由人工审阅，不是自动工具证明的协议或硬件结果。旧摘录/说明的哈希只标识输入，不等于语义背书。
+- 工程参考基线 `b07fd4b94a14bbd66bc91916edccaf5cfe4bea5a`；TX 统计回绕主机修复 `251a11f4`。本轮文档与工具的精确提交用 `git log -1 --format=%H -- docs/ws63_audio/hi3322-reference.md` 查询；复核 JSON 保留执行时 base commit、dirty diff 与状态，不把未提交工作冒称已提交固件。
+
+| 库（diting-community） | 成员核查 | SHA-256 |
+|---|---:|---|
+| libbth_saf.a | 64/64 | c421e2a0ea6da963792e47fa2b7e1c87a4aaf9178365526025f7a4a5d6b64944 |
+| libsle_service.a | 83/83 | c70a98652b0a72c2b97784f7f1e03e8e46c39c8be986ee82933bcbde90d478ab |
+| libbth_saf_private.a | 31/31 | 809f1e004c3b5300c4dc986d035ad83da7623c912ee63774da2fc6d22aa8b327 |
+| libbth_gle.a | 4 个指定对象，非全库分析 | 421cd40fc56be74d4ee1d1babfe6a566bff9e4e4a41797d853d777765cec1c75 |
+
+库升级必须重做结构、调用链和单位审查；不能只更新哈希继续沿用结论。原库/头文件版权保留，不把反汇编重新包装成自行恢复的 C 源码；当前只引用行为，未移植 Hi3322 代码或完整 OpenHarmony 环境。
+
+## 证据 → 设计 → 实现 → 验证
+
+证据分类：**D** 为可直接核对的字节、重定位或头文件；**I** 为根据指令和寄存器数据流作出的静态推导；**S** 为 WS63 设计选择；**U** 为未验证假设或待补证据。D/I 都不代表 Hi3322 运行时已发生。
+
+下表对象默认来自 `libsle_service/objects/`；重新生成的文件在复核目录中命名为 `libsle_service-OBJECT.asm`。WS63 实现位置前缀为 `src/application/ws63/ws63_audio/`。
+
+| ID / Hi3322 证据与边界 | WS63 设计选择 | 实现位置与实际验证 |
+|---|---|---|
+| H1 **D/I** `ssf_as_util.c.obj::sle_as_get_frame_length`：4 分支返回 `4096+904=5000`，8 分支返回 `8192+1808=10000`；其他值记录日志后落到 10000。`ssf_as_stru.h:132–133` 对应 L2HC 5ms/10ms 枚举，支持按微秒解释。不是 PCM 支持列表或无线周期声明。 | **S** PCM/编码帧时长、SDU 周期分别命名，不能把编码模式直接填入调度单位。 | `core/audio_pcm.c` 与 `include/ws63_audio.h`：PCM 能力/配置原语及主机模型已有；完整服务与无线协商仍未完成。5ms 不加入当前能力声明。 |
+| H2 **D/I** `ssf_as_server.c.obj::sle_server_audio_stream_dispatch` 0x410 调转换函数，0x418 `divu`，0x42c/0x430 比较商是否 ≥2，0x432 写 flag；分子源自配置字段，帧长来自另一字段。把该 flag 解释为帧聚合是静态数据流推导，不是实际聚合吞吐证据。 | **S** 区分帧与传输周期；低时延 PCM 默认不额外聚合多个 SDU。若启用聚合，明确聚合层、容量收益和首帧新增等待；不把标准分片/重组叫作聚合。 | `core/audio_periodic.c`、`core/audio_media.c`：空口组装与 DLI 原语各自有界；640B 空口分片、正式 DLI 接入未验收。当前 320B 私有夹具无额外多 SDU 聚合。 |
+| H3 **D/I** `ssf_as_client.c.obj::sle_as_asmc_operation_result_callback` 0xbf8/0xbfc 选择分支；0xbfe/0xc02 取 music 组/成员表，0xc26/0xc2a 取 tele 表，0xc62 调 `sle_iso_set_group_param_v1`，随后检查返回值。可证表被配置调用引用，不能证某个设备默认运行哪一分支。 | **S** 会话参数按协商结果配置并等待真实异步完成，拒绝把静态表存在当成生效。保留版本受控转换边界。 | `platform/ws63_native_hci.c`、`ws63_native_iob_config.c`、`ws63_native_iob_start.c`：本机短测已有真实建立/完成；完整公共音频配置→ISO 联动、失败回滚仍需完成。 |
+| H4 **D/I/U** `ssf_autorate_config.c.obj::ssf_iso_get_member_param` 输出数量5，循环复制5×30B，引用 level0…4 配置；不能证明运行时选择、切换门限、回退或效果。 | **S** 先固定可重现基线；自适应必须记录旧/新参数、生效时刻、决策输入和失败回退。不得套用未经证实的五档算法。 | `platform/ws63_native_map.c` 有原生地图事务/生效时刻边界，**不是**音频自适应速率实现。自适应音频策略 **U/未实现**，不作为 M0～M5 已完成项。 |
+| H5 **D/I** `ssf_as_server.c.obj::sle_as_iso_label_update_cbk` 0x44 分配4B、0x56 `memcpy_s`、0x64 同对象 `OUTLINED_FUNCTION_X1_5` → `ssf_send_simple_msg`；失败分支0x82释放。`ssf_thread.c.obj::ssf_send_simple_msg` 0x6a 调 `osal_msg_queue_write_head_copy`；同对象任务侧有 `osal_msg_queue_read_copy`。report 同名回调有客户端/服务端两份，不能混淆。 | **S** ISR 有界处理，复制必要记录到有界池，Host 任务投递；队列满和停止要对账、回收。Hi3322 控制消息模式不能证明 PCM 延迟、上下文全部安全或完整同步算法。 | `platform/ws63_native_work.c`、`ws63_native_iob.c`、`ws63_native_tx.c`，`app/audio_pdu_exercise.c::pcm_receive`。任务回调/资源短测与主机模型已有；公共数据面、所有失败出口及慢消费者仍未验收。不照搬逐帧堆分配。 |
+| H6 **D/U** music/tele 组表前两 u32 均20000、offset8 u16=80；后续字节分别05/05和03/03。default 表为10000/10000、40、0f/0f。Host `gle_aa_ios_set_group_param_v1` 有字段打包及 `gle_hci_cmd_send_proc` 调用。 | **S** 表值首先作为原始整数保存；只有匹配该版本头文件、Host/HCI 命令结构及单位定义后才能换算。**禁止把 WS63 原生125μs单位套用到 Hi3322 的80/40。** | `platform/ws63_native_iob_config.c` 的 WS63 换算只适用于本机已验证 ABI。Hi3322 表中字段单位、完整约束、生效周期仍 **U**；不据此声称固定5/10/20ms无线周期。 |
+| H7 **D/I** `ssf_as_util.c.obj::ssf_as_get_codec_payload_len` 对 codec0 返回0x80006003；对1/2/255写24并返回0。头文件 PCM ID=0，`sle_errcode.h` 将相应值定义为参数错误；`ssf_as_get_attribute_group_len` 调用并处理非零错误。 | **S** PCM 能力、配置、QoS 与服务接入要自行按标准补齐；不能假定声明 PCM ID 就已有完整 PCM 服务。这里24是**能力编码长度，不是PCM SDU容量上限**。 | `core/audio_pcm.c`、`app/audio_service_catalog.c`、`platform/ws63_native_service.c`。当前0605类型发现夹具通过，0605访问点/0606能力、正向方法和状态事件仍是下一协议工作包。 |
+| H8 **D/I/U** `sle_srv_isom.c.obj::sle_iso_send_data` 分配/复制后送 `sapi_gle_iso_send_data`；`gle_isom_core.c.obj::gle_iso_send_data_handle`→`gle_aa_iso_send_data`→`gle_hci_imb_data_send`。RX handler 复制、调用 `gle_iso_exter_cbk(7,…)` 后释放；所查路径无编码调用，不证明端到端原始 PCM 服务可用。 | **S** 提交成功复制到组件固定池；RX 借用到任务回调返回；实际完成/credit 独立于提交。保留同步参考和消费时刻的映射接口。 | `platform/ws63_native_tx.c`、`core/audio_periodic.c`、`include/ws63_audio_media.h::audio_clock_map`。原生flush分类尚不等于对端ACK；仿射时钟原语不是已测漂移跟踪/校准算法，100ms端到端仍未通过。 |
+
+更精确的回调引用：原产物 `sle_as_iso_label_report_cbk-0.asm` 是客户端路径，不能用它证明服务端复制入队；核查入队必须使用服务端对象的 report/update 及同对象 outlined helper。即使看到释放分支，也不能推断所有成功/失败路径无泄漏。
+
+## 固定设计边界与后续实现顺序
+
+| 时间维度 | 必须分别记录 | 当前边界 |
+|---|---|---|
+| PCM/编码帧 | 采样率、样本数、字节数、帧时长、codec ID | 本期无压缩编码；16kHz/16bit/mono，160样本=320B=10ms |
+| SDU 产生/提交 | 源采样计数、绝对产生基准、提交时刻、credit等待、是否聚合 | 基线每方向100 SDU/s；拒绝提交不能偷偷重置源时间轴 |
+| 无线事件组/机会 | 参数原值及单位证据、组周期、组内机会、首次可发送时刻、重传预算 | 本机ABI单独验证；Hi3322原值不直接迁移；实际编程时刻不等于空口/对端ACK |
+| RX/播放 | 到达、任务回调、计划播放、实际消费、缺帧标志、时间转换误差 | 目标60ms接收缓存、12 SDU上限、100ms产生至数字消费期限；这些仍是完整链路待验收指标 |
+
+1. **先协议完整性**：维持10ms/320B双向及60ms RX目标缓存；完成现有 M0～M5，包括20ms/640B重配置、安全、恢复、资源和普通SLE。保留r40、16B、宽窗口和无预缓冲源暂停对照。侧线程不改变验收门槛，不恢复本期暂缓的编解码/I2S。
+2. **消除额外排队**：以绝对周期基准和源采样计数定位 PCM 准备时刻，逐步接入任务通知并对齐无线发送机会；避免多个相对延时循环叠加等待。当前 `audio_pdu_exercise.c` 只是固定源时钟+Host轮询重试+20ms本地TX预缓冲的诊断夹具，**还不是**通知驱动的正式音频任务，也不是60ms RX sink。
+3. **ISR/所有权**：ISR保持有界，应用逻辑只在任务运行。全部热路径有界池；满队列先处理过期项，仍满则丢新到项并计数。停止后等待底层引用静止，不能强行释放并报告成功。
+4. **5ms实验门槛**：后续单独构建配置16kHz/16bit/mono，80样本/160B，每方向200 SDU/s，PCM字节率仍32000B/s；它是**待验证实验，不是已支持能力**。启用前确认双向事件机会、加密/MIC长度、分片与重传预算、credit回收和CPU/任务处理能力。需要重新实测有效长度上限；不能从L2HC 5ms或未加密短测推定。
+5. **不默认聚合**：低时延 PCM 不额外聚合多个 SDU。若试验聚合，记录收益、队首帧最大等待、迟到率和期限剩余量，不能借聚合掩盖供数不足。标准DLI/空口分片分别核查。
+6. **循证缩缓存**：先取得迟到/丢帧/队列水位、调度抖动和时钟转换误差，再逐档降低播放目标缓存并保留对照；仅将10ms改成5ms不构成降低端到端时延的证据。
+7. **期限与恢复**：超过播放期限丢弃整帧并释放片段；按时间轴输出等长零样本，保留缺失标志，补零不计成功。重传/积压不得延长播放期限；重建清除旧会话缓存。100ms缺流、32次10ms同步事件缺观测、1s重建及退避仍按批准方案；换周期时须审查这些计数/时间的关系，不机械沿用“32次”。
+8. **2.5ms**：只留后续探索；不写入当前能力、通过结论或低时延宣传。
+
+## 每次周期、聚合、缓存或调度变更的评审记录
+
+以下项目必须附在对应阶段文档和 artifact manifest 中。没有校准误差上界时只能报告本地延迟/RTT，不能判端到端100ms通过。
+
+```text
+变更理由 / 关联H1-H8 / M里程碑 / 仍未验证假设：
+源码commit + dirty快照hash；两端固件SHA-256；角色映射：
+PCM采样率/位深/声道/样本数/字节数/帧时长：
+SDU产生与提交周期；绝对源epoch；聚合层/数量/新增等待：
+无线组/成员原始字段、ABI版本/单位证据、实际生效时刻/发送机会：
+加密/MIC、有效长度、分片、重传预算；credit/队列上限：
+RX目标/上限/播放期限；缺帧补零/丢弃/回收策略：
+时延起点=发送端PCM生成；终点=接收端数字消费（回调时延另记）：
+跨时钟校准方法/参考采样/误差上界/有效期/漂移及回绕处理：
+本机提交→编程/回收、接收→回调→消费分段；RTT定义：
+包长/速率/持续时间/测试条件；任务通知/ISR上下文证据：
+正式回调业务有效字节、按期限交付率、迟到/丢失/重复/乱序/CRC或内容错误：
+队列峰值、信用耗尽、慢消费、重组超时、启停/失步/父断链/普通SLE结果：
+原始日志、独立分析命令/结果hash；对照配置；未覆盖边界及保留失败：
+```
+
+## 后续 Hi3322 补查清单
+
+- H3/H6：从服务配置源字段→选择分支→Host组/成员打包→HCI命令定义→Controller实际生效逐级确认。特别确认80/40的字段、单位及与SDU间隔、组内机会的约束。当前只追到部分Host打包，不能跳过缺失ABI定义。
+- H4：找出五档的调用方、指标采样、门限/迟滞、切换事务、完成事件与失败回退；静态可达性和真机实际效果分开记录。
+- H5/H8：核对完成事件/credit、RX所有权/失败回收、同步参考质量和播放时刻映射；排队模型与实际任务调度分开。
+- 预编译库不构成停止分析的理由。继续按需抽取对象、符号/重定位、完整局部调用链，与头文件、本地opensparklink标准和WS63实际ROM ABI交叉核验。不要重新拆出已核实的178个对象，也不要为分析中断其他构建或实验。
+
+## 本轮验证与原工程未完成边界
+
+只读复核重现：
+
+```sh
+python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-reference-review
+python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-review-tests
+```
+
+新目录名不得已存在；工具依赖和输出详见 `tools/ws63_audio/README.txt`。原始文件保留在忽略的artifacts；正式复核工具及此文档入Git。工具失败必须非零退出，不应在库/对象不匹配时继续沿用旧结论。
+
+本轮正式集成检查 `artifacts/ws63-audio/hi3322-reference-tests-r1/result.json`：正常182对象核查通过；临时manifest哈希改坏和首个对象追加字节两项均按预期拒绝（退出码1），共3/3检查通过。负例仅使用临时副本，原库和原产物未修改。该测试入口及固定版本契约随文档提交；没有运行Hi3322硬件测试。
+
+本次静态核验不产生新固件。现有两板安装的是 `build-tx-prefill-node1-r3/node2-r3`，源码对应b07fd4b9；固件哈希、源快照与原始日志索引在 `artifacts/ws63-audio/tx-prefill-milestone/release.json`。两种物理角色短测各80帧/方向的范围见 `tx-prefill-milestone.txt`；不能把60s捕获窗口当成60s持续业务，更不是1h/24h验收。251a11f4仅主机20/20 ASan/UBSan测试，尚未烧入。
+
+必须继续保留自然计数跳变未完整归因、79/80接收失败及内容失败出口清理证据缺口。完整PCM服务、双向持续数据面、640B无线重配置、加密/MIC、校准后100ms、1000次启停/100次恢复、完整普通SLE、GT-TE/第三方仍未完成；本参考整理不关闭任何一个M里程碑。第三方没有陪测设备时明确“未执行”。

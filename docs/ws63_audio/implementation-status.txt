@@ -126,6 +126,19 @@ is not100SDU/s PCM. ROM/Flash/r40/16B/wide-window artifacts are preserved.
 No calibrated one-way100ms, encrypted PCM, long-running PCM or certification
 pass is claimed. See execution-plan.txt for all original acceptance thresholds.
 
+Hi3322 reference integration (2026-10-29; static only)
+---------------------------------------------------
+hi3322-reference.md is the maintained evidence/design/implementation/result
+matrix for this active goal. Four pinned archives and182 retained objects
+match; key disassembly/relocations, tables and headers were regenerated and
+reviewed. This is NOT Hi3322 hardware, PCM latency or WS63 M0-M5 acceptance.
+Keep10ms/320B and60ms RX target baseline. Review frame/SDU/radio/playout units
+separately; Hi3322 Host80/40 fields have no confirmed unit here. The5ms/160B
+duplex experiment remains unsupported/unexecuted until scheduling, encrypted
+capacity, retry/credit and processing gates are met. No codec scope expansion.
+Formal tools: audit_hi3322_reference.py, test_hi3322_reference.py; commands and
+device-free scope in tools/ws63_audio/README.txt. Raw evidence stays artifacts.
+
 Reproduction and provenance
 ---------------------------
 tools/ws63_audio/README.txt documents commands, dependencies and device effects.
