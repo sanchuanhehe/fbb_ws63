@@ -7,9 +7,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current code milestone:6337e55ce7e9ad7673ab076296dacca8cad192a8.
+Current source predecessor:1a3f8c122ad2a55c662960e2f086b88c5e0ad582.
 For this change's commit, firmware hashes, exact tests and limitations see
-service-discovery-milestone.txt and artifacts/ws63-audio/service-discovery-milestone/release.json.
+tx-prefill-milestone.txt and artifacts/ws63-audio/tx-prefill-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -31,6 +31,13 @@ Native TX / periodic PCM PDU boundary:
   See native-tx-milestone.txt for actual role runs, hashes and retained20ms tick
   failure. Native flush result is not peer ACK or calibrated missed deadline;
   public completion semantics still need work; periodic SDU ingress is below.
+  New local eligibility gate and bounded fixed-cadence source retry provide20ms
+  prebuffer without moving negotiated anchors or creating future PCM. Controlled
+  source-stall baseline fails; both prebuffered physical-role80-frame runs pass.
+  tx-prefill-milestone.txt retains exact comparisons and local timing samples.
+  Natural prior counter gap and new79/80 reception loss remain unexplained; the
+  fixture's content-failure path lacks complete unbind/cleanup proof. Preserve
+  these failures. They are not fixed by the successful controlled comparison.
   This is not SSAP PCM service,640B/20ms,latency/security/long-run acceptance.
 Periodic air SDU ingress:
   Correct native third RX argument (event count), copied base/SN/group metadata,

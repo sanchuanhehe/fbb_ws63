@@ -40,7 +40,7 @@ static struct {
     uint8_t *env,*lm;
     uint16_t handle,maximum;
     uint32_t generation;
-    uint64_t order;
+    uint64_t order,not_before;
     long owner;
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
@@ -127,13 +127,23 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(r!=AUDIO_OK) { release_resources();k=osal_irq_lock();memset(&path,0,sizeof(path));osal_irq_restore(k); }
     return r;
 }
+audio_result ws63_native_tx_start_at(uint16_t h,uint32_t gen,uint64_t local_us)
+{
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && !live())r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && (path.stats.submitted || path.not_before))r=AUDIO_E_STATE;
+    uint64_t now=uapi_tcxo_get_us();
+    if(r==AUDIO_OK && (local_us<=now || local_us-now>100000u))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK)path.not_before=local_us;
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,uint64_t deadline)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
     if(r==AUDIO_OK && (!ticket || !data || !len || len>path.maximum)) r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
     if(r==AUDIO_OK && (path.env[264] || path.env[265] || encrypt_is_tx_mic_en(h))) r=AUDIO_E_SECURITY;
-    if(r==AUDIO_OK && deadline<=uapi_tcxo_get_us()) r=AUDIO_E_TIMEOUT;
+    if(r==AUDIO_OK && (deadline<=uapi_tcxo_get_us() || deadline<=path.not_before)) r=AUDIO_E_TIMEOUT;
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
         for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
@@ -146,6 +156,7 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const
         volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
         for(unsigned n=0;n<len;n++) dst[n]=data[n];
         s->result=(ws63_native_tx_result){.generation=gen,.ticket=ticket,.length=len};
+        s->result.submitted_us=uapi_tcxo_get_us();
         s->deadline=deadline;s->order=++path.order;s->state=QUEUED;++path.stats.submitted;
     }
     osal_irq_restore(k);return r;
@@ -164,6 +175,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
      * legacy enqueue in between could allocate a per-frame auxiliary. */
     native_evt_task_gle_iob_prog_hci_data(env); /* existing descriptor reconfiguration */
     if(!live()) { cancel_pending();osal_irq_restore(k);return; }
+    if(uapi_tcxo_get_us()<path.not_before) { osal_irq_restore(k);return; }
     slot *s=NULL;
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED && (!s || path.slots[n].order<s->order)) s=&path.slots[n];
     if(s) {
@@ -182,6 +194,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.wire_sequence=(uint8_t)(u16(pd+2)&31u);
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
+            s->result.programmed_us=uapi_tcxo_get_us();
         }
     }
     osal_irq_restore(k);
@@ -194,6 +207,7 @@ int evt_task_gle_iob_tx_node_free(void *node)
         if(s->state!=INFLIGHT) { ++path.stats.invalid;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA); }
         else {
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
+            s->result.returned_us=uapi_tcxo_get_us();
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
             s->result.result=!live()?AUDIO_E_CANCELLED:
                 ((s->result.status8&0x80u) && !(s->result.status10&0x80u))?AUDIO_OK:AUDIO_E_TIMEOUT;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from lifecycle_evidence import service_db_checks, service_db_pair_matches
+from lifecycle_evidence import service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks
 import json
 from pathlib import Path
 import re
@@ -84,6 +84,10 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        timing_row={}
+        if expected.get("tx_timing_audit") or b"PCM_TX_TIME " in data:
+            time_checks,timing_row=tx_timing_checks(data);checks.update(time_checks)
+        checks.update(pcm_source_checks(data,expected.get("pcm_prefill_audit",False),expected.get("pcm_source_stall_audit",False),timing_row))
         service_row={}
         checks['service_db_manifest']=bool(expected.get('service_db_audit'))==bool(b'SERVICE_DB_' in data)
         if expected.get('service_db_audit'):
@@ -192,6 +196,7 @@ def analyze(out, *, result_path=None):
             checks.update(live_checks)
         boards[sn]={'node':expected['node'],'service_db':service_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if lifecycle: boards[sn]['lifecycle']=lifecycle
+        if timing_row: boards[sn]['tx_timing']=timing_row
         if periodic: boards[sn]['periodic_sdu']=periodic
         if parents: boards[sn]['parent_contexts']=parents
         if map_rows: boards[sn]['map_transactions']=map_rows

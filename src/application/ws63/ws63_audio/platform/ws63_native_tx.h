@@ -11,6 +11,7 @@ typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;
     uint64_t wire_counter;
+    uint64_t submitted_us,programmed_us,returned_us;
     uint16_t status8,status10,length;
     uint16_t native_event;
     uint8_t wire_sequence;
@@ -21,6 +22,10 @@ typedef struct {
     uint16_t free,queued,inflight,completed;
 } ws63_native_tx_stats;
 audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
+/* Optional one-shot local eligibility gate, before any submit. Does not alter
+ * negotiated radio anchors or create PCM; caller must submit already generated
+ * data and retain/retry on NO_CREDIT. No programming before this TCXO time. */
+audio_result ws63_native_tx_start_at(uint16_t handle,uint32_t generation,uint64_t local_us);
 /* Task-only copy-on-submit. Rejection retains no caller buffer; OK consumes
  * one credit until a real native return/cancellation is collected in task. */
 audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t ticket,

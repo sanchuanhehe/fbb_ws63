@@ -1,0 +1,138 @@
+Local TX eligibility, source cadence and bounded prebuffer
+===========================================================
+2026-10-29. Goal ACTIVE; full M0-M5 remain incomplete.
+Source predecessor:1a3f8c122ad2a55c662960e2f086b88c5e0ad582.
+Commit, source/firmware identity and evidence hashes are bound after commit in
+artifacts/ws63-audio/tx-prefill-milestone/release.json. All paths below are under
+artifacts/ws63-audio unless explicitly tools/ or docs/.
+
+Problem and evidence
+---------------------
+service-discovery-forward-r6 had80 eventual PCM deliveries but T's source
+sequence3 used native counter7 after4,5. Strict continuity checks failed. That
+old firmware has no submit timestamps, so its exact root cause cannot be proven
+retroactively. Keep that natural failure open rather than relabeling it fixed.
+
+Native TX now retains three LOCAL TCXO timestamps with each actual ownership
+record: copied submission, native descriptor programming, and native release.
+The fixture prints only the first8 completed samples after shutdown; existing
+80-frame native-counter and actual callback-byte digests remain mandatory.
+No peer clocks are subtracted. Programming/return timestamps are software
+observations, not air timestamps or end-to-end PCM latency.
+
+build-tx-timing-node1-r1/node2-r1 and control-tx-timing-forward-r1..r4:
+ r1/r2/r3 PASS existing short-campaign criteria. Observed G queue wait in r1's
+ eight samples is590..1372us, T6938..7289us; native hold about6.8ms. This shows
+ little task scheduling margin in one phase, not a clock-error-bound guarantee.
+ r4 FAIL: G receives79/80, T80/80. T TX counters4..83 are continuous, while G
+ RX digest differs because one payload is missing. This is a DISTINCT issue
+ from a source-side counter gap. No fallback success or average hides it.
+ On this content-failure path the fixture returns before IOB_END/unbind proof;
+ native TXPD/EM counts restore, but full failure cleanup is not proven. That
+ lifecycle evidence gap must be addressed before repeated start/stop acceptance.
+
+The source previously submitted at most one due frame per10ms task poll with
+no initial queue reserve. Nominal polling frequency alone does not ensure a
+frame is ready before every native programming event. In a controlled comparison:
+ control-tx-stall-baseline-r2 uses301 node1-timing-r1 and305 node2-stall-r2.
+ Only305 suppresses source submissions for the fixed20..30ms source window
+ after the first two frames. No Host task sleep, radio manipulation or modified
+ online PDU is used. The exact source injection is explicitly logged.
+ T's sequence3 submit interval19655us, programming interval19972us, counter
+ delta2; submission occurs5614us after previous programming+10000us. This
+ establishes the controlled source starvation case. Whole campaign remains
+ FAIL, also with G79/80 and incomplete cleanup proof, separately retained.
+
+Implementation and limits
+---------------------------
+ws63_native_tx_start_at(handle,generation,local_us) is a task-only one-shot
+eligibility gate, called after normal negotiated native open but before any
+submit. It accepts a future TCXO time no more than100ms away. Wrong context,
+stale generation, repeat/late arming, past/too-far time and deadline<=eligibility
+are rejected. It does not write radio anchors, negotiate a new interval, create
+PCM, call applications in IRQ or allocate memory per frame.
+
+The native hook still performs original descriptor maintenance, then leaves
+queued owned payloads untouched before eligibility. Actual descriptor release
+alone produces completion/credit. Stop never force-frees native references;
+new open clears the prior eligibility. Two TXPD/EM resources remain reserved.
+
+Explicit --pcm-prefill enables20ms eligibility delay in the digital source
+fixture. The source epoch and every10ms generated-frame time remain fixed.
+A Host poll attempts at most two due frames. NO_CREDIT retains the pending
+source frame for a later poll; it never increments the source sequence, creates
+future samples or rebases time to conceal a delay. Each accepted frame keeps
+its original generated+40ms local programming deadline. A too-late source is
+an explicit failure, not success after arbitrary catch-up.
+
+--pcm-source-stall is a test-only suppression window at source epoch+20..30ms,
+after the first two samples. No input/online protocol bytes change. The old
+unbuffered source remains the explicit comparison by omitting --pcm-prefill;
+normal source operation omits --pcm-source-stall. A requested injection with
+no execution log fails evidence checks. This does not simulate every possible
+OS/ISR/Controller stall or prove robustness beyond the actual tested window.
+
+Verification
+--------------
+host-tx-timing-r1 and host-tx-prefill-r3:20/20 ASan/UBSan groups PASS.
+New native model cases cover exact submit/program/return timestamps, pre-start
+resource retention, gating at boundary, context/generation/interval rejection,
+no credit until real return and collection, original sample lifetime, cancellation,
+close and clean reopen. Intermediate host-tx-prefill-r2 compile failure from a
+malformed conditional edit is preserved; it was corrected before either RF build.
+tx-prefill-evidence-tests-r2.log:13 evidence groups PASS. New tests reject early
+or future samples, invalid/missing timing, counter/sample mismatch, duplicate
+logs, absent injection and wrong prebuffer parameters. Timing checks augment,
+never relax, prior strict SDU continuity/content/ownership checks.
+
+build-tx-prefill-node1-r3/node2-r3: both RISC-V builds PASS; Host21/config27/
+LLCP63 final linked-call checks PASS. Both enable prefill and source-stall.
+Signed image SHA256:
+ node1:5a38d526d1c2318ae75322114011a242e1d78f957103544790ad6c5ee2c6a661
+ node2:2c126304b465bd7a11da222f2f01b485f2f6d320c25eee8315add9bbe24ae231
+Firmware identity uses retained images and flash records, not device readback.
+
+control-tx-prefill-forward-r3 (301G,node1;305T,node2): PASS, independent replay PASS.
+ Both source pauses actually execute. Each direction delivers80/80 typed320B
+ callback SDUs (25600 bytes), native counters4..83/hash7b588535, correct
+ role-dependent PCM digests, no content/duplicate/reorder/ISR errors. Bounded
+ timing samples are generated before submission and programmed after eligibility
+ and before generated+40ms. Submission spans810/811ms; this is NOT radio bitrate.
+ TXPD counts restore10/10(G),9/9(T); buffers6/6 and assembly used0. Normal real
+ termination/ACK/peer cleanup, standard service discovery and limited SLE baseline
+ pass. Private native flush still classifies80 completions as expired despite
+ peer receipt; public completion/ACK semantics are not fixed by this work.
+control-tx-prefill-reverse-r3 (305G,node1;301T,node2): PASS, independent replay PASS.
+ Both injection logs are present, both directions80/80 with actual counter4..83,
+ digest7b588535 and correct callback-byte digests. Submission spans810/811ms;
+ TXPD10/10(G),9/9(T), buffers6/6, assembly slots0. All original strict discovery,
+ native lifecycle and limited ordinary-SLE checks pass. Each capture permits60s
+ but contains only an80-frame burst, NOT60s continuous PCM. No full service or
+ long-duration acceptance follows from this result.
+Final installed mapping:301=node2/T,305=node1/G, both r3 with explicit test source
+stall. Flash/build/capture processes have terminated. The component's80 tracked
+files match BOTH retained r3 build source snapshots before the milestone commit.
+
+Remaining end-to-end work and reproduction
+-------------------------------------------
+The full public PCM backend is still capability-gated. This is a native data
+path/pacing improvement, not a complete service, digital sink or M3 acceptance.
+Natural prior event gap is not fully attributed; the newly retained79/80 loss
+and content-failure cleanup path must be investigated. Do not claim99.9%,100ms
+end-to-end, continuous clock drift recovery or1h/24h stability from80 frames.
+640B/DLI, security/MIC, queued consumption, source clock adaptation and normal
+reconfiguration are still open. Full SLE and GT-TE/third-party tests were NOT RUN.
+
+Next protocol work remains0605 source/sink access points,0606 PCM capabilities,
+positive configuration method/state events and real session/ISO completion.
+Carry the resource/timing/failure work into that path rather than leaving it as
+standalone diagnostic logic or blocking all service implementation on RF tuning.
+
+From repository root, use TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp.
+Build sequentially with build_audio.py NAME --control-node N --iob-establish
+--pcm-pdu --service-db --pcm-prefill --pcm-source-stall. These commands do NOT
+access devices. Omit --pcm-prefill for the starvation comparison. Tools README
+contains full dependency, flash, capture and replay commands. Hardware steps
+write only authorized23121301/23121305 app0x230000 and reset them. Every build,
+flash and campaign uses a fresh artifact directory; never overlap operations
+on the same board or start a second shared-output SDK build.

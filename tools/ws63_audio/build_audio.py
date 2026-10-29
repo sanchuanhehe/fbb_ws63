@@ -174,7 +174,10 @@ def main():
     p.add_argument("--live-map-update",action="store_true",help="with --iob-establish: classify while IOB is running, validate persistent event map")
     p.add_argument('--pcm-pdu',action='store_true',help='with --iob-establish:80 raw320B PCM ramp PDUs through bounded native TX/task RX; not service acceptance')
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
+    p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
+    p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if (a.pcm_prefill or a.pcm_source_stall) and not a.pcm_pdu: p.error('PCM source options require --pcm-pdu')
     if a.service_db and not a.control_node: p.error('--service-db requires --control-node')
     if a.pcm_pdu and (not a.iob_establish or a.iob_parent_loss or a.live_map_update or a.map_update): p.error('--pcm-pdu requires --iob-establish and separate map/parent-loss campaigns')
     if a.live_map_update and (not a.iob_establish or a.map_update or a.iob_parent_loss): p.error("--live-map-update requires --iob-establish and excludes pre-start map update/parent loss")
@@ -201,6 +204,8 @@ def main():
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
+    env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
+    env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
     env['WS63_AUDIO_PCM_PDU']=str(int(a.pcm_pdu))
     env['WS63_AUDIO_MAP_UPDATE']=str(int(a.map_update))
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
@@ -292,7 +297,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'service_db_audit':a.service_db,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

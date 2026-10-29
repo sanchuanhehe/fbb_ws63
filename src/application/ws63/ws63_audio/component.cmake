@@ -45,3 +45,11 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
     set_source_files_properties(${WS63_AUDIO_DIR}/app/audio_entry.c ${WS63_AUDIO_DIR}/app/audio_control.c
         PROPERTIES COMPILE_DEFINITIONS "${AUDIO_CONTROL_DEFINITIONS}")
 endif()
+
+# Source-side backpressure/latency comparison; no online protocol changes.
+foreach(option PCM_PREFILL PCM_SOURCE_STALL)
+    if("$ENV{WS63_AUDIO_${option}}" STREQUAL "1")
+        set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pdu_exercise.c APPEND PROPERTY COMPILE_DEFINITIONS
+            WS63_AUDIO_${option}=1)
+    endif()
+endforeach()

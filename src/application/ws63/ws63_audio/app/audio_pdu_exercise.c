@@ -4,6 +4,12 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifndef WS63_AUDIO_PCM_PREFILL
+#define WS63_AUDIO_PCM_PREFILL 0
+#endif
+#ifndef WS63_AUDIO_PCM_SOURCE_STALL
+#define WS63_AUDIO_PCM_SOURCE_STALL 0
+#endif
 enum { FRAMES=80,SAMPLES=160,BYTES=320 };
 typedef struct { uint32_t counter,program_counter;uint16_t event,group,control,sequence; } metadata_sample;
 static audio_periodic_rx periodic;
@@ -16,8 +22,10 @@ static struct {
     uint32_t tx_meta_hash,rx_meta_hash,tx_first,tx_last,rx_first,rx_last,meta_invalid;
     uint8_t tx_samples,rx_samples;
     metadata_sample tx_meta[8],rx_meta[8];
+    uint64_t submit_time[8],program_time[8],return_time[8];
     uint8_t role,seen[FRAMES+1],active;
-    uint64_t next_at,first_at,last_at;
+    uint64_t first_at,last_at,source_origin;
+    unsigned source_started,source_stalled;
     uint32_t txpd_before,buffers_before;
 } test;
 static uint32_t metadata_hash(uint32_t h,uint16_t sequence,uint64_t counter)
@@ -39,8 +47,11 @@ static audio_result collect(void)
         test.tx_meta_hash=metadata_hash(test.tx_meta_hash,(uint16_t)r.ticket,r.wire_counter);
         if(test.done+test.expired+test.cancelled==1)test.tx_first=(uint32_t)r.wire_counter;
         test.tx_last=(uint32_t)r.wire_counter;
-        if(test.tx_samples<8) test.tx_meta[test.tx_samples++]=(metadata_sample){
-            (uint32_t)r.wire_counter,(uint32_t)r.packet_counter,r.native_event,0,r.wire_sequence,(uint16_t)r.ticket};
+        if(test.tx_samples<8) {
+            unsigned n=test.tx_samples++;
+            test.tx_meta[n]=(metadata_sample){(uint32_t)r.wire_counter,(uint32_t)r.packet_counter,r.native_event,0,r.wire_sequence,(uint16_t)r.ticket};
+            test.submit_time[n]=r.submitted_us;test.program_time[n]=r.programmed_us;test.return_time[n]=r.returned_us;
+        }
     }
     return AUDIO_OK;
 }
@@ -107,17 +118,42 @@ audio_result audio_pdu_exercise_poll(uint64_t t)
     if(!test.active)return AUDIO_E_STATE;
     audio_result collected=collect();if(collected!=AUDIO_OK)return collected;
     collected=audio_periodic_poll(&periodic,t*1000u);if(collected!=AUDIO_OK)return collected;
-    if(!test.next_at)test.next_at=t+30;
-    if(test.next<=FRAMES && t>=test.next_at) {
+    uint64_t current=uapi_tcxo_get_us();
+    if(!test.source_started) {
+        test.source_started=1;
+        test.source_origin=WS63_AUDIO_PCM_PREFILL?current:(t+30u)*1000u;
+        if(WS63_AUDIO_PCM_PREFILL) {
+            audio_result r=ws63_native_tx_start_at(test.handle,test.generation,current+20000u);
+            if(r!=AUDIO_OK)return r;
+            osal_printk("[AUDIOCTRL] PCM_PREFILL origin=%llu eligible=%llu buffer_us=20000 period_us=10000 credits=2 irq=%d scope=local-tx-not-e2e\r\n",
+                (unsigned long long)current,(unsigned long long)(current+20000u),osal_in_interrupt());
+        }
+    }
+    /* A generated frame retains its sample time across credit pressure. Bound
+     * catch-up to the real native pool; never synthesize future samples or
+     * shift the source clock to hide a missed deadline. */
+    for(unsigned budget=0;budget<(WS63_AUDIO_PCM_PREFILL?WS63_TX_CREDITS:1u) && test.next<=FRAMES;budget++) {
+        uint64_t generated=test.source_origin+(uint64_t)(test.next-1u)*10000u;
+        if(current<generated)break;
+        if(WS63_AUDIO_PCM_SOURCE_STALL && test.next>=3 && current>=test.source_origin+20000u && current<test.source_origin+30000u) {
+            if(!test.source_stalled) {
+                test.source_stalled=1;
+                osal_printk("[AUDIOCTRL] PCM_SOURCE_STALL from=%llu until=%llu irq=%d scope=test-source-only\r\n",
+                    (unsigned long long)(test.source_origin+20000u),(unsigned long long)(test.source_origin+30000u),osal_in_interrupt());
+            }
+            break;
+        }
         uint8_t pcm[BYTES];
         for(unsigned n=0;n<SAMPLES;n++) {
             uint16_t sample=(uint16_t)(test.next*SAMPLES+n+(test.role?32768u:0));
             pcm[2*n]=(uint8_t)sample;pcm[2*n+1]=(uint8_t)(sample>>8);
         }
-        audio_result r=ws63_native_tx_submit(test.handle,test.generation,test.next,pcm,BYTES,(t+30)*1000u);
+        uint64_t deadline=WS63_AUDIO_PCM_PREFILL?generated+40000u:(t+30u)*1000u;
+        audio_result r=ws63_native_tx_submit(test.handle,test.generation,test.next,pcm,BYTES,deadline);
+        if(WS63_AUDIO_PCM_PREFILL && r==AUDIO_E_NO_CREDIT)break;
         if(r!=AUDIO_OK)return r;
         if(test.next==1)test.first_at=t;
-        test.last_at=t;++test.next;test.next_at+=10;
+        test.last_at=t;++test.next;
     }
     return AUDIO_OK;
 }
@@ -144,6 +180,9 @@ audio_result audio_pdu_exercise_close(void)
         osal_printk("[AUDIOCTRL] PCM_META sample=%u rx=%u sequence=%u counter=%u program=%u event=%u group=%u control=%u irq=%d\r\n",
             n,direction,sample->sequence,sample->counter,sample->program_counter,sample->event,sample->group,sample->control,osal_in_interrupt());
     }
+    for(unsigned n=0;n<test.tx_samples;n++)osal_printk("[AUDIOCTRL] PCM_TX_TIME sample=%u sequence=%u counter=%u submit=%llu program=%llu returned=%llu irq=%d scope=local-tcxo-not-e2e\r\n",
+        n,test.tx_meta[n].sequence,test.tx_meta[n].counter,(unsigned long long)test.submit_time[n],
+        (unsigned long long)test.program_time[n],(unsigned long long)test.return_time[n],osal_in_interrupt());
     test.active=0;
     return test.next==FRAMES+1 && test.done+test.expired+test.cancelled==FRAMES && test.received==FRAMES &&
         !test.invalid && !test.duplicate && !test.reordered && !test.rx_irq && !test.meta_invalid &&

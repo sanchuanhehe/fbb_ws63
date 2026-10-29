@@ -7,6 +7,32 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_source_prefill_gate(self):
+        from lifecycle_evidence import pcm_source_checks
+        log=(b'PCM_PREFILL origin=100000 eligible=120000 buffer_us=20000 period_us=10000 credits=2 irq=0 scope=local-tx-not-e2e\n'
+             b'PCM_SOURCE_STALL from=120000 until=130000 irq=0 scope=test-source-only\n')
+        samples=[{'sequence':i+1,'submit':100000+i*10000,'program':125000+i*10000} for i in range(8)]
+        check=lambda data,rows:all(pcm_source_checks(data,True,True,{'samples':rows}).values())
+        self.assertTrue(check(log,samples));self.assertFalse(check(log+log,samples))
+        for old,new in [(b'eligible=120000',b'eligible=121000'),(b'irq=0',b'irq=1'),(b'until=130000',b'until=120000')]:
+            self.assertFalse(check(log.replace(old,new),samples))
+        samples[0]['program']=119999;self.assertFalse(check(log,samples))
+        self.assertFalse(all(pcm_source_checks(log,False,False,{}).values()))
+
+    def test_local_tx_time(self):
+        from lifecycle_evidence import tx_timing_checks
+        log=b''
+        for i in range(8):
+            c=i+4+(i>=2);t=100000+(c-4)*10000
+            log+=(f'PCM_META sample={i} rx=0 sequence={i+1} counter={c} x\n'
+                  f'PCM_TX_TIME sample={i} sequence={i+1} counter={c} submit={t} program={t+500} returned={t+1000} irq=0 scope=local-tcxo-not-e2e\n').encode()
+        checks,row=tx_timing_checks(log);self.assertTrue(all(checks.values()))
+        self.assertEqual(row['counter_gaps'],[{'sequence':3,'counter_delta':2,'submit_delta_us':20000,'program_delta_us':20000,'submit_after_previous_program_plus_10ms_us':9500}])
+        for old,new in [(b'program=100500',b'program=99999'),(b'irq=0',b'irq=1'),(b'returned=101000',b'returned=100000'),(b'sequence=1',b'sequence=2'),(b'PCM_META',b'MISSING')]:
+            self.assertFalse(all(tx_timing_checks(log.replace(old,new))[0].values()))
+        self.assertFalse(all(tx_timing_checks(log+log)[0].values()))
+        self.assertFalse(all(tx_timing_checks(b'')[0].values()))
+
     def test_typed_service_discovery(self):
         from lifecycle_evidence import service_db_checks,service_db_pair_matches
         log=(b'SERVICE_DB_SUBMIT server=1 provisional=16 result=0 irq=0 scope=typed-registration-not-audio-service\n'

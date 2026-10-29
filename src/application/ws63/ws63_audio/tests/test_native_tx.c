@@ -109,9 +109,10 @@ int main(void)
     irq=1;assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_CONTEXT);irq=0;
     ws63_native_tx_result r,canary;memset(&canary,0xa5,sizeof(canary));r=canary;
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY && !memcmp(&r,&canary,sizeof(r)));
-    program();assert(programs==1);returned(0x80,0);
+    clock_us=1200;program();assert(programs==1);clock_us=1300;returned(0x80,0);
     assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_NO_CREDIT); /* pending completion owns credit */
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.packet_counter==100 && r.result==AUDIO_OK);
+    assert(r.submitted_us==1000 && r.programmed_us==1200 && r.returned_us==1300);
     program();returned(0,0);
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_TIMEOUT);
     /* Steady-state reuse requires no heap/EM allocator or free calls. */
@@ -121,7 +122,7 @@ int main(void)
     }
     assert(alloc_calls==saved_alloc && free_calls==saved_free && buf_free_calls==saved_buf_free);
     assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
-    assert(ws63_native_tx_submit(1,11,200,data,320,1100)==AUDIO_OK);clock_us=1100;program();
+    assert(ws63_native_tx_submit(1,11,200,data,320,1400)==AUDIO_OK);clock_us=1400;program();
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_TIMEOUT);
     assert(ws63_native_tx_submit(1,11,201,data,320,2000)==AUDIO_OK);program();
     assert(ws63_native_tx_submit(1,11,202,data,320,2000)==AUDIO_OK);
@@ -131,6 +132,34 @@ int main(void)
     live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     assert(ws63_native_tx_submit(1,11,300,data,320,2000)==AUDIO_OK);
     legacy_queue=1;program();assert(errors==1);legacy_queue=0;retired_close();
+    /* Real native credits remain reserved across an eligibility delay. */
+    live=present=1;clock_us=10000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    assert(ws63_native_tx_start_at(1,12,30000)==AUDIO_E_STALE);
+    irq=1;assert(ws63_native_tx_start_at(1,11,30000)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_tx_start_at(1,11,10000)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_start_at(1,11,110001)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_start_at(1,11,30000)==AUDIO_OK);
+    assert(ws63_native_tx_start_at(1,11,40000)==AUDIO_E_STATE);
+    assert(ws63_native_tx_submit(1,11,1,data,320,30000)==AUDIO_E_TIMEOUT);
+    assert(ws63_native_tx_submit(1,11,1,data,320,50000)==AUDIO_OK);
+    clock_us=20000;assert(ws63_native_tx_submit(1,11,2,data,320,60000)==AUDIO_OK);
+    unsigned previous_programs=programs;
+    clock_us=29999;program();assert(programs==previous_programs);
+    assert(ws63_native_tx_submit(1,11,3,data,320,70000)==AUDIO_E_NO_CREDIT);
+    clock_us=30000;program();assert(programs==previous_programs+1);
+    clock_us=37000;returned(0x80,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.submitted_us==10000 && r.programmed_us==30000 && r.returned_us==37000);
+    assert(ws63_native_tx_submit(1,11,3,data,320,70000)==AUDIO_OK);
+    clock_us=40000;program();clock_us=47000;returned(0x80,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.submitted_us==20000 && r.programmed_us==40000);
+    retired_close();
+    /* Reopen clears eligibility; expired stale time cannot carry into restart. */
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    assert(ws63_native_tx_submit(1,11,1,data,320,80000)==AUDIO_OK);
+    assert(ws63_native_tx_start_at(1,11,70000)==AUDIO_E_STATE);
+    program();returned(0x80,0);assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+    retired_close();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

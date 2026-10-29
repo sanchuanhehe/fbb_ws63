@@ -613,3 +613,40 @@ descriptor-free members, one complete response fitting negotiated MTU. Custom
 UUIDs, descriptor-bearing/multi-part discovery and full standard services are
 not claimed. See docs/ws63_audio/service-discovery-milestone.txt for failures,
 actual RF outcomes and open integration requirements.
+
+Local TX timing and prebuffer comparison
+-----------------------------------------
+--pcm-pdu builds now retain8 bounded submit/program/native-return TCXO samples
+per board. analyze_control.py decodes them and joins the actual native counter
+samples; intervals are LOCAL queue/descriptor timings, never RF transmission
+or cross-board/end-to-end latency. Counter discontinuities stay failures.
+
+Optional source controls (both require --pcm-pdu):
+ --pcm-prefill: first native payload eligible20ms after source epoch; source
+ samples keep their10ms cadence and40ms local programming deadline. At most2
+ due frames are attempted per Host poll; NO_CREDIT retries without consuming
+ the sample or changing its generation time. No future PCM generation.
+ --pcm-source-stall: test-only suppression of source submissions during the
+ epoch+20ms..30ms window, after the first two samples; no Host sleep, radio
+ reset, debugger parameter write or change to standard protocol bytes.
+The analyzer requires the injection log when requested. A flag without evidence
+is a failed test. Keep the no-prefill build as the queue-pressure comparison.
+
+Example sequential builds (no device changes):
+ python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish --pcm-pdu --service-db --pcm-prefill --pcm-source-stall
+ python3 tools/ws63_audio/build_audio.py NODE2 --control-node 2 --iob-establish --pcm-pdu --service-db --pcm-prefill --pcm-source-stall
+Omit --pcm-prefill for the unbuffered control, and --pcm-source-stall for normal
+source operation. Flash/reset/capture/replay use the commands above; only the
+explicit flasher and hardware campaign modify devices. Firmware/manifests and
+raw logs remain in fresh ignored artifacts/ws63-audio directories.
+
+ws63_native_tx_start_at is a task-only, one-shot local eligibility gate before
+any submit, bounded to100ms future time. It does not move negotiated anchors.
+Native allocation/completion/close ownership remains unchanged. At most two
+TXPD/EM buffers are reserved; a programmed descriptor cannot be force-freed.
+The new source logic is not a complete public service/backend integration,
+a clock-calibrated sink, proof of99.9% RF delivery or full jitter tolerance.
+20 host groups include eligibility/expiry/context/credit/stop/reopen behavior;
+13 offline evidence groups include timing, early/future submission and missing
+injection counterexamples. Historical pass/fail runs retain their original
+scope. See docs/ws63_audio/tx-prefill-milestone.txt for actual outcomes.

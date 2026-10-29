@@ -188,3 +188,48 @@ def service_db_pair_matches(boards):
     return len(rows)==2 and all(rows) and all(
         rows[0].get('local_'+kind)==rows[1].get('peer_'+kind) and
         rows[1].get('local_'+kind)==rows[0].get('peer_'+kind) for kind in ('method','event'))
+
+
+def tx_timing_checks(data):
+    """One board's TCXO observations only; never subtract peer clocks."""
+    fields='sample sequence counter submit program returned irq'.split()
+    pattern=('PCM_TX_TIME '+' '.join(f+r'=(\d+)' for f in fields)+r' scope=local-tcxo-not-e2e\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
+    checks={'tx_time_count':len(rows)==data.count(b'PCM_TX_TIME ')==8,
+            'tx_time_order':len(rows)==8,
+            'tx_time_metadata':len(rows)==8}
+    meta={int(a):(int(b),int(c)) for a,b,c in re.findall(rb'PCM_META sample=(\d+) rx=0 sequence=(\d+) counter=(\d+) ',data)}
+    observations=[]
+    for i,r in enumerate(rows):
+        checks['tx_time_order'] &= (r['sample']==i and r['sequence']==i+1 and r['irq']==0 and 0<r['submit']<=r['program']<=r['returned'])
+        checks['tx_time_metadata'] &= meta.get(i)==(r['sequence'],r['counter'])
+        r['queue_wait_us']=r['program']-r['submit']
+        r['native_hold_us']=r['returned']-r['program']
+        if i:
+            prev=rows[i-1]
+            checks['tx_time_order'] &= (r['counter']>prev['counter'] and r['submit']>=prev['submit'] and r['program']>prev['program'])
+            r['submit_delta_us']=r['submit']-prev['submit']
+            r['program_delta_us']=r['program']-prev['program']
+            if r['counter']!=prev['counter']+1:
+                observations.append({'sequence':r['sequence'],'counter_delta':r['counter']-prev['counter'],
+                    'submit_delta_us':r['submit_delta_us'],'program_delta_us':r['program_delta_us'],
+                    'submit_after_previous_program_plus_10ms_us':r['submit']-prev['program']-10000})
+    return checks,{'clock':'one-board TCXO; no e2e latency or RF timestamp claim','samples':rows,'counter_gaps':observations}
+
+
+def pcm_source_checks(data,prefill,stall,timing):
+    checks={'pcm_prefill_manifest':bool(prefill)==(b'PCM_PREFILL ' in data),
+            'pcm_stall_manifest':bool(stall)==(b'PCM_SOURCE_STALL ' in data)}
+    if prefill:
+        fields='origin eligible buffer_us period_us credits irq'.split()
+        rows=[dict(zip(fields,map(int,m))) for m in re.findall(('PCM_PREFILL '+' '.join(f+r'=(\d+)' for f in fields)+r' scope=local-tx-not-e2e\r?\n').encode(),data)]
+        samples=timing.get('samples',[])
+        checks['pcm_prefill_gate']=False
+        if len(rows)==data.count(b'PCM_PREFILL ')==1 and len(samples)==8:
+            r=rows[0]
+            checks['pcm_prefill_gate']=(r['buffer_us']==20000 and r['period_us']==10000 and r['credits']==2 and r['irq']==0 and r['eligible']==r['origin']+20000 and
+                all(r['origin']+(t['sequence']-1)*10000<=t['submit']<=t['program']<r['origin']+(t['sequence']-1)*10000+40000 and t['program']>=r['eligible'] for t in samples))
+    if stall:
+        rows=re.findall(rb'PCM_SOURCE_STALL from=(\d+) until=(\d+) irq=0 scope=test-source-only\r?\n',data)
+        checks['pcm_source_stall_executed']=len(rows)==data.count(b'PCM_SOURCE_STALL ')==1 and int(rows[0][1])-int(rows[0][0])==10000
+    return checks
