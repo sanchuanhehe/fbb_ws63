@@ -21,6 +21,8 @@ typedef struct {
     uint16_t group_ticks, event_ticks, first_offset_ticks, reservation_ticks;
     uint8_t event_count, role; /* 0 G, 1 T */
     uint8_t map_valid,sed_map[10];
+    uint8_t follow_parent;
+    uint16_t parent_acb;
     ws63_native_iob_guard guard;
     void *guard_user;
 } ws63_native_iob_config;
@@ -47,4 +49,24 @@ void evt_task_gle_iob_update_sed(void *env);
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters);
 int evt_task_gle_iob_destory(uint16_t handle); /* vendor spelling */
 void evt_task_gle_iob_env_deinit(void);
+int evt_task_gle_iob_start_cbk(void *task,const void *event_info);
+/* First valid native RX has scheduled a future anchor. Keep window changes
+ * at that same instant and center the native80us window; owned T only. */
+audio_result ws63_native_iob_sync_acquired(void *env);
+typedef struct {
+    uint32_t local_tick,clock_offset;
+    uint16_t fine,event,data_id,rx_window;
+} ws63_iob_event_observation;
+typedef struct {
+    uint32_t generation,events,switches,revision,instant,reference_sequence,remote_begin;
+    uint64_t reference_age_us;
+    uint8_t sed_map[10];
+    audio_result fault;
+    uint32_t clock_adjustments,acquisition_adjustments;
+    uint8_t startup_count;
+    ws63_iob_event_observation startup[8];
+} ws63_iob_map_status;
+/* Task observation only; retained after retirement until this slot is reused.
+ * Event-map installation counts are NOT valid RX or application delivery. */
+audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out);
 #endif

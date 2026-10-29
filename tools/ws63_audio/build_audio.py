@@ -72,8 +72,13 @@ def audit_llcp_link(disassembly):
         'parent_snapshot_uses_native_map_converter':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_parent'),
         'parent_validation_reads_live_snapshot':'<ws63_native_llcp_parent>' in body('ws63_native_llcp_parent_validate'),
         'parent_snapshot_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('ws63_native_llcp_parent'),
-        'raw_rx_readiness_interposed':'<evt_task_gle_iob_connection_established>' in body('evt_task_gle_iob_process_rx_desc_isr'),
+        'raw_rx_readiness_interposed':'<evt_task_gle_iob_connection_established>' in body('native_evt_task_gle_iob_process_rx_desc_isr'),
+        'all_rx_descriptors_observed':'<evt_task_gle_iob_process_rx_desc_isr>' in body('evt_task_gle_iob_recv_data_isr'),
+        'rx_observer_keeps_native_parser':'<native_evt_task_gle_iob_process_rx_desc_isr>' in body('evt_task_gle_iob_process_rx_desc_isr'),
         'valid_rx_preserves_native_transition':'<native_evt_task_gle_iob_connection_established>' in body('evt_task_gle_iob_connection_established'),
+        'valid_rx_repairs_acquisition_transition':'<ws63_native_iob_sync_acquired>' in body('evt_task_gle_iob_connection_established'),
+        'acquisition_uses_native_future_instant':'<__wrap_evt_sched_update_acl_param_with_instant>' in body('ws63_native_iob_sync_acquired'),
+        'future_instant_trampoline_targets_native':'<evt_sched_update_acl_param_with_instant>' in body('__wrap_evt_sched_update_acl_param_with_instant'),
         'readiness_no_alias_recursion':'<evt_task_gle_iob_connection_established>' not in body('native_evt_task_gle_iob_connection_established'),
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
@@ -94,6 +99,12 @@ def audit_llcp_link(disassembly):
         'map_late_T_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_llcp_chnl_map_ind_act'),
         'map_late_G_ack_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_map_ind_ack_instant_past_act'),
         'map_set_keeps_native':'<native_lm_gle_acb_set_map>' in body('lm_gle_acb_set_map'),
+        'event_map_consumes_fresh_parent_time':'<ws63_native_llcp_event_time>' in body('ws63_native_llcp_event_map'),
+        'event_map_selects_actual_timeline':'<audio_map_select>' in body('ws63_native_llcp_event_map'),
+        'event_map_converts_protocol_bits':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_event_map'),
+        'native_records_publish_timeline':'<audio_map_record>' in body('ws63_native_llcp_map_record'),
+        'iob_event_uses_map_consumer':'<ws63_native_llcp_event_map>' in body('evt_task_gle_iob_start_cbk'),
+        'iob_event_fault_requests_task_cleanup':'<ws63_native_iob_fail>' in body('evt_task_gle_iob_start_cbk'),
         'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
     }
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
@@ -110,6 +121,7 @@ def audit_config_link(disassembly):
         if not match: raise RuntimeError('Missing configuration function: '+name)
         return match.group(2)
     pairs={
+        'event_start_is_interposed':('evt_task_gle_iob_isr_cbk','evt_task_gle_iob_start_cbk'),
         'initialization_interposed':('evt_task_gle_iob_init','evt_task_gle_iob_init_sed'),
         'syncword_update_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_update_sed'),
         'event_count_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param'),
@@ -124,7 +136,7 @@ def audit_config_link(disassembly):
         'reset_retires_rx':('evt_task_gle_iob_env_deinit','ws63_native_iob_retire_all'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
-    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit'):
+    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk'):
         symbol='evt_task_gle_iob_'+name
         checks[name+'_original_fallback']='<native_'+symbol+'>' in body(symbol)
         checks[name+'_no_alias_recursion']='<'+symbol+'>' not in body('native_'+symbol)
@@ -143,7 +155,9 @@ def main():
     p.add_argument('--iob-parent-loss',action='store_true',help='with --iob-establish: drop the parent while IOB is active')
     p.add_argument('--require-map-transaction',action='store_true',help='with --control-node: require an observed completed native map transaction; does not trigger one')
     p.add_argument('--map-update',action='store_true',help='with --control-node: submit native Host classification and require actual completion/map transaction')
+    p.add_argument("--live-map-update",action="store_true",help="with --iob-establish: classify while IOB is running, validate persistent event map")
     a=p.parse_args()
+    if a.live_map_update and (not a.iob_establish or a.map_update or a.iob_parent_loss): p.error("--live-map-update requires --iob-establish and excludes pre-start map update/parent loss")
     if a.map_update and not a.control_node: p.error('--map-update requires --control-node')
     if a.require_map_transaction and not a.control_node: p.error('--require-map-transaction requires --control-node')
     if a.iob_parent_loss and not a.iob_establish: p.error('--iob-parent-loss requires --iob-establish')
@@ -165,6 +179,7 @@ def main():
     env=dict(os.environ,WS63_AUDIO='1',WS63_ISO_PROBE='0',WS63_AUDIO_REPAIR_PROBE='0',
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
+    env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
     env['WS63_AUDIO_MAP_UPDATE']=str(int(a.map_update))
     env['WS63_AUDIO_IOB_ESTABLISH']=str(int(a.iob_establish))
     env['WS63_AUDIO_IOB_PARENT_LOSS']=str(int(a.iob_parent_loss))
@@ -255,7 +270,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

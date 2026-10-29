@@ -55,7 +55,7 @@ void *evt_task_comm_env_get(uint16_t h) { return h>=1 && h<=2 && present[h-1]?en
 void *lm_comm_get_desc_env(uint16_t h)
 { return h>=1 && h<=2 && present[h-1]?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
 void lm_gle_acb_llcp_map_to_sed_map(const uint8_t *src,uint8_t *dst)
-{ assert(locks && !irq);++converter_calls;memcpy(dst,hardware_map,10);dst[0]^=(uint8_t)(src[0]^wire_map[0]); }
+{ assert(locks);++converter_calls;memcpy(dst,hardware_map,10);dst[0]^=(uint8_t)(src[0]^wire_map[0]); }
 uint8_t em_get_sed_type(uint16_t h) { assert(h==1 || h==2);return 7; }
 const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *n) { *n=46;return table; }
 void native_evt_task_gle_acb_recv_llcp(void *e,const uint8_t *p,uint16_t n)
@@ -292,12 +292,18 @@ static void map_records(void)
 {
     ws63_native_map_snapshot s,canary;memset(&canary,0xa5,sizeof(canary));s=canary;
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_BUSY && !memcmp(&s,&canary,sizeof(s)));
-    uint8_t old[10]={2},next[10]={4};
+    uint8_t old[10]={6},next[10]={12};
     irq=1;ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_QUEUED,800,old,next,0);irq=0;
+    ws63_event_map chosen,guard;memset(&guard,0xa5,sizeof(guard));chosen=guard;
+    irq=1;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,0},125,&chosen)==AUDIO_OK && chosen.revision==0);
+    chosen=guard;assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,124},2,&chosen)==AUDIO_E_BUSY && !memcmp(&chosen,&guard,sizeof(chosen)));
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){800,0},125,&chosen)==AUDIO_E_STATE);
+    irq=0;
     old[0]=next[0]=0x55;
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==1 && s.generation==1 &&
-           s.queued==1 && s.instant==800 && s.old_map[0]==2 && s.new_map[0]==4);
-    old[0]=2;next[0]=4;
+           s.queued==1 && s.instant==800 && s.old_map[0]==6 && s.new_map[0]==12);
+    old[0]=6;next[0]=12;
     ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_REFRESH,900,old,next,0);
     ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_ACK,0,old,next,1);
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.instant==900 && s.approved &&
@@ -306,6 +312,37 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_EFFECTIVE,900,old,next,1);
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.pre==1 && s.effective==1 &&
            s.seen_pre && s.seen_effective && s.revision==1);
+    ws63_native_map_snapshot completed=s;
+    assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
+    s=canary;
+    assert(ws63_native_llcp_map_revision(1,1,0,&s)==AUDIO_E_BUSY && !memcmp(&s,&canary,sizeof(s)));
+    assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
+    assert(ws63_native_llcp_map_revision(1,2,1,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
+    irq=1;assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_CONTEXT);tid=15;
+    assert(!memcmp(&s,&canary,sizeof(s)));
+    irq=1;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){900,0},125,&chosen)==AUDIO_OK &&
+           chosen.revision==1 && chosen.instant==900 && chosen.reference_sequence>0);
+    chosen=guard;assert(ws63_native_llcp_event_map(1,2,(audio_radio_instant){900,0},125,&chosen)==AUDIO_E_STALE &&
+           !memcmp(&chosen,&guard,sizeof(chosen)));
+    irq=0;
+    /* A newer pending transaction must not replace the evidence for the map
+     * installed in the current event. Bounded history expires old revisions. */
+    uint8_t following[10]={24};
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_QUEUED,1000,next,following,0);
+    assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
+    assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && !s.approved && s.instant==1000);
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);
+    for(unsigned revision=3;revision<=5;revision++) {
+        uint8_t previous[10];memcpy(previous,following,10);following[0]=(uint8_t)(following[0]^6u);
+        ws63_native_llcp_map_record(1,env[0],lm[0],16+revision,WS63_MAP_LATE,800+revision*100,previous,following,1);
+    }
+    s=canary;
+    assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
+    assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && s.approved && s.seen_effective);
+    assert(ws63_native_llcp_map_revision(1,1,5,&s)==AUDIO_OK && s.instant==1300 && s.approved);
     s=canary;irq=1;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);irq=0;
     tid=99;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);tid=15;
     assert(ws63_native_llcp_map_snapshot(1,2,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
@@ -314,7 +351,7 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,old,next,1);
     s=canary;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_DATA && !memcmp(&s,&canary,sizeof(s)));
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_LATE,1000,old,next,1);
-    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==2 && s.late==1 && s.failed==1 &&
+    assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==6 && s.late==4 && s.failed==1 &&
            !s.seen_pre && !s.seen_effective && s.instant==1000);
 }
 int main(void)

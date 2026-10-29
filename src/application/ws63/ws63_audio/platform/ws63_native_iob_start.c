@@ -49,7 +49,8 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     p.config=(ws63_native_iob_config){.generation=r->generation,.shared_pid=v->first_id,
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
-        .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1};
+        .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1,
+        .follow_parent=1,.parent_acb=parent->acb};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;
     /* Normalize delay into both anchors. Leaving legacy+4 zero avoids native

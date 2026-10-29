@@ -1,5 +1,6 @@
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
+#include "audio_map_timeline.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -49,6 +50,10 @@ typedef struct {
     uint8_t reference_invalid;
     uintptr_t map_token;
     ws63_native_map_snapshot map;
+    audio_map_timeline timeline;
+    ws63_native_map_snapshot recent[AUDIO_MAP_HISTORY];
+    uint8_t recent_count;
+    uint8_t initial_map[10];
 } binding;
 static binding links[LINKS];
 static ws63_llcp_stats stats;
@@ -127,6 +132,7 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     memset(b,0,sizeof(*b));b->active=1;b->generation=generation;b->last_generation=generation;highest_generation=generation;
     b->env=(void *)env;b->host=(void *)host;b->lm=lm;b->acb=handle;b->role=env[46];b->callback=cb;b->user=user;
     b->owner=osal_get_current_tid();memcpy(b->peer,peer,6);*acb=handle;*role=b->role;
+    memcpy(b->initial_map,(uint8_t *)lm+95,10);
     osal_irq_restore(k);return AUDIO_OK;
 }
 
@@ -359,13 +365,13 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     unsigned k=osal_irq_lock();binding *b=find(acb);
     if(!controller_live(b) || b->env!=env || b->lm!=lm) { osal_irq_restore(k);return; }
     ws63_native_map_snapshot *m=&b->map;
-    if(phase==WS63_MAP_FAILED) { ++m->failed;m->fault=AUDIO_E_DATA;osal_irq_restore(k);return; }
+    if(phase==WS63_MAP_FAILED) { ++m->failed;m->fault=b->timeline.fault=AUDIO_E_DATA;osal_irq_restore(k);return; }
     int starts=phase==WS63_MAP_QUEUED || phase==WS63_MAP_LATE ||
         (!m->revision && phase!=WS63_MAP_ACK);
     if(!old_map || !new_map || !token || phase>WS63_MAP_FAILED ||
        (phase!=WS63_MAP_ACK && instant>AUDIO_RADIO_MASK) ||
        (!starts && (b->map_token!=token || memcmp(m->new_map,new_map,10)))) {
-        ++m->failed;m->fault=AUDIO_E_DATA;osal_irq_restore(k);return;
+        ++m->failed;m->fault=b->timeline.fault=AUDIO_E_DATA;osal_irq_restore(k);return;
     }
     if(starts) {
         if(m->revision==UINT32_MAX) { ++m->failed;m->fault=AUDIO_E_RESOURCE;osal_irq_restore(k);return; }
@@ -384,7 +390,50 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     case WS63_MAP_LATE:++m->late;break;
     default:break;
     }
+    uint64_t now=uapi_tcxo_get_us();audio_radio_reference ref;
+    audio_result checked=reference_locked_at(b,now,&ref);
+    uint32_t forward=checked==AUDIO_OK?(m->instant-ref.remote_tick)&AUDIO_RADIO_MASK:0;
+    if(checked!=AUDIO_OK || (forward>8000u && forward<(1u<<30)-8000u)) {
+        b->timeline.fault=checked!=AUDIO_OK?checked:AUDIO_E_STALE;
+    } else {
+        audio_map_transition entry={.observed_us=now,.revision=m->revision,.instant=m->instant,
+            .approved=m->approved,.settled=(uint8_t)(m->seen_effective || phase==WS63_MAP_LATE)};
+        memcpy(entry.old_map,m->old_map,10);memcpy(entry.new_map,m->new_map,10);
+        if(audio_map_record(&b->timeline,&entry)==AUDIO_OK) {
+            if(!b->recent_count || b->recent[b->recent_count-1u].revision!=m->revision) {
+                if(b->recent_count==AUDIO_MAP_HISTORY) {
+                    memmove(b->recent,b->recent+1,(AUDIO_MAP_HISTORY-1u)*sizeof(b->recent[0]));--b->recent_count;
+                }
+                ++b->recent_count;
+            }
+            b->recent[b->recent_count-1u]=*m;
+        }
+    }
     osal_irq_restore(k);
+}
+audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
+    audio_radio_instant local,uint32_t span,ws63_event_map *out)
+{
+    if(!out || !generation || !span || span>1000000u) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);ws63_radio_event_time time;
+    audio_result r=ws63_native_llcp_event_time(acb,generation,local,&time);
+    if(r==AUDIO_OK && b->map.fault) r=b->map.fault;
+    audio_map_selection selection={0};
+    if(r==AUDIO_OK) {
+        if(b->timeline.count) r=audio_map_select(&b->timeline,time.remote,span,uapi_tcxo_get_us(),&selection);
+        else if(b->timeline.fault) r=b->timeline.fault;
+        else if(memcmp(b->initial_map,(uint8_t *)b->lm+95,10)) r=AUDIO_E_DATA;
+        else memcpy(selection.map,b->initial_map,10);
+    }
+    if(r==AUDIO_OK) {
+        ws63_event_map result={.remote_begin=time.remote,.revision=selection.revision,
+            .instant=selection.instant,.reference_sequence=time.reference_sequence,.reference_age_us=time.reference_age_us};
+        lm_gle_acb_llcp_map_to_sed_map(selection.map,result.sed_map);
+        unsigned any=0;for(unsigned n=0;n<10;n++) any|=result.sed_map[n];
+        if(!any || (result.sed_map[9]&0xf0u)) r=AUDIO_E_DATA;
+        else *out=result;
+    }
+    osal_irq_restore(k);return r;
 }
 audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,ws63_native_map_snapshot *out)
 {
@@ -396,6 +445,19 @@ audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,ws63
         if(b->map.fault) r=b->map.fault;
         else if(!b->map.revision) r=AUDIO_E_BUSY;
         else *out=b->map;
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,uint32_t revision,ws63_native_map_snapshot *out)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!out || !generation) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=NULL;audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK) {
+        r=revision?AUDIO_E_STALE:AUDIO_E_BUSY;
+        for(unsigned n=0;n<b->recent_count;n++) if(b->recent[n].revision==revision) {
+            *out=b->recent[n];r=AUDIO_OK;break;
+        }
     }
     osal_irq_restore(k);return r;
 }

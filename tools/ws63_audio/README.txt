@@ -469,3 +469,29 @@ Offline replay can use analyze_control.py RUN --output NEW_RESULT.json to
 preserve the original verdict. A classification map is further filtered by the
 native air-use/scan logic; the strict test checks exclusions and peer agreement,
 not equality to the Host hint. Minimum-count compensation remains untested.
+
+Running IOB map and first-acquisition transition
+-----------------------------------------------
+build_audio.py NEW --control-node N --iob-establish --live-map-update performs
+one normal Host classification WHILE the child IOB is alive. It excludes
+--map-update (before-start experiment) and --iob-parent-loss. Build node1 and
+node2 sequentially, flash with serial_flash, then use control_campaign as
+above. Swap installed node images and --client-serial for the other mapping.
+Dependencies/output conventions remain unchanged; only flashing/reset tools
+modify boards. Classification affects the local Controller.
+
+map_evidence.py requires the actual installed revision (not a newer pending
+transaction), G completion/ACK, peer map/instant agreement, fresh event time,
+continued error-checked RX, native release, and bounded startup timing evidence.
+Exactly8 startup records verify deferred80us window activation and modulo30
+hopping-clock continuity. ISR records bounded metadata; task code prints it.
+It is an EMPTY-frame acquisition/map test, not a PCM application callback,
+deadline/throughput/latency test, continuous drift or resynchronization proof.
+
+test_host.py NEW --sanitize:17 model groups. test_control.py:8 evidence groups.
+audit_iob_abi.py NEW preserves native first-RX, scheduler future-instant and ACB
+clock-offset consumers. Build audit verifies the real scheduler trampoline.
+Original failed campaigns and intermediate candidates remain in artifacts.
+Use analyze_control.py RUN --output NEW_RESULT.json for a separate replay
+verdict. Exact hashes, failure causes and next required work are recorded in
+docs/ws63_audio/live-map-milestone.txt.

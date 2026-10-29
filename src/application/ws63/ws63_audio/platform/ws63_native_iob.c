@@ -46,6 +46,7 @@ typedef struct {
     uint16_t iob, acb;
     uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued;
     ws63_native_iob_observation observation;
+    audio_result fault;
 } binding;
 static binding links[2];
 static ws63_native_rx queue[AUDIO_RX_SLOTS];
@@ -75,6 +76,15 @@ static int child_live(const binding *b)
 {
     return !b->dead && evt_task_comm_env_get(b->iob)==b->env &&
         (!b->lm || lm_comm_get_desc_env(b->iob)==b->lm) && em_get_sed_type(b->iob)==9;
+}
+void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason)
+{
+    if(reason==AUDIO_OK) return;
+    unsigned k=osal_irq_lock();binding *b=find(iob);
+    if(b && b->generation==generation && child_live(b) && !b->fault) {
+        b->fault=reason;++stats.runtime_faults;
+    }
+    osal_irq_restore(k);
 }
 void ws63_native_iob_retire(uint16_t iob)
 {
@@ -201,6 +211,28 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
 
 #ifdef WS63_AUDIO_LLCP
 extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
+extern audio_result ws63_native_iob_sync_acquired(void *);
+extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
+void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count)
+{
+    unsigned k=osal_irq_lock();binding *b=env?find(u16((const uint8_t *)env+40)):NULL;
+    if(b && b->env==env) {
+        uint32_t offset=(uint32_t)g_em_gle_rx_desc_offset+72u*index;
+        if(index>=g_em_gle_rx_desc_count || offset>g_em_size || g_em_size-offset<72u) {
+            ++stats.quarantined;ws63_native_iob_fail(b->iob,b->generation,AUDIO_E_DATA);
+            osal_irq_restore(k);return;
+        }
+        const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
+        uint16_t status=u16(pd+2);
+        ++stats.rx_descriptors;stats.last_rx_status=status;
+        if(!(status&0x8000u) || (status&0x3b3fu)) ++stats.rx_error_frames;
+        if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
+           !(status&0x3b3fu) && !((const uint8_t *)env)[265]) ++stats.valid_frames;
+    }
+    osal_irq_restore(k);
+    /* Native full parser still owns descriptor release and content dispatch. */
+    native_evt_task_gle_iob_process_rx_desc_isr(env,index,event_count);
+}
 /* The original descriptor ISR calls this BEFORE its full error mask check.
  * Do not narrow the acquisition window or publish readiness on CRC/MIC errors.
  * Still execute the native transition once for valid owned frames, and retain
@@ -212,7 +244,7 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
         osal_irq_restore(k);native_evt_task_gle_iob_connection_established(env,index);return;
     }
     uint32_t offset=(uint32_t)g_em_gle_rx_desc_offset+72u*index;
-    if(!child_live(b) || !parent_live(b) || index>=g_em_gle_rx_desc_count ||
+    if(b->fault || !child_live(b) || !parent_live(b) || index>=g_em_gle_rx_desc_count ||
        offset>g_em_size || g_em_size-offset<72) { ++stats.invalid_observation;osal_irq_restore(k);return; }
     const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
     uint16_t status=u16(pd+2),fine=(uint16_t)(u16(pd+16)&0x3ffu);
@@ -223,6 +255,8 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
         u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(125u-fine),status};
     /* No descriptor release/retention here: original RX caller owns it. */
     native_evt_task_gle_iob_connection_established(env,index);
+    audio_result sync=ws63_native_iob_sync_acquired(env);
+    if(sync!=AUDIO_OK) { ws63_native_iob_fail(b->iob,b->generation,sync);osal_irq_restore(k);return; }
     if(!b->observed) { b->observed=1;b->observation=observed;++stats.valid_observation; }
     osal_irq_restore(k);
 }
@@ -306,7 +340,7 @@ static void cascade_parent_loss(void)
 {
     for(unsigned n=0;n<2;n++) {
         unsigned k=osal_irq_lock();binding *b=&links[n];
-        if(!b->active || !b->parent_dead || b->cascade_queued || !child_live(b)) {
+        if(!b->active || (!b->parent_dead && !b->fault) || b->cascade_queued || !child_live(b)) {
             osal_irq_restore(k);continue;
         }
         uint32_t cookie=b->cookie;uint16_t handle=b->iob;osal_irq_restore(k);
@@ -314,12 +348,13 @@ static void cascade_parent_loss(void)
         if(!p) { k=osal_irq_lock();++stats.cascade_alloc_failed;osal_irq_restore(k);continue; }
         *p=0x16;
         k=osal_irq_lock();b=find(handle);
-        if(!b || b->cookie!=cookie || !b->parent_dead || b->cascade_queued || !child_live(b)) {
+        if(!b || b->cookie!=cookie || (!b->parent_dead && !b->fault) || b->cascade_queued || !child_live(b)) {
             osal_irq_restore(k);fsm_msg_buf_free(p);continue;
         }
         b->stop_requested=1;b->cascade_queued=1;
         fsm_send_msg(0x200000u|handle,0x200000u|handle,0xb004a,p);
-        ++stats.cascade_queued;osal_irq_restore(k);
+        if(b->parent_dead) ++stats.cascade_queued;else ++stats.fault_stops;
+        osal_irq_restore(k);
     }
 }
 #endif
@@ -340,7 +375,7 @@ audio_result ws63_native_iob_poll(void)
         /* This is callback admission. Retirement may race an already admitted
          * callback; polling pins the copied record until return. Stop must wait
          * for unbind/quiescence, not treat retire() as synchronous completion. */
-        int deliver=b && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
+        int deliver=b && !b->fault && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);
         k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;

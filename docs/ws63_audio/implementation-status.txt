@@ -5,9 +5,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:00e0a466b3133e273a093726668d414200d4ea28.
+Current source predecessor:33df2c9d9852c507d2015747b0274473ecda7dfd.
 For this change's commit, firmware hashes, exact tests and limitations see
-map-trigger-milestone.txt and artifacts/ws63-audio/map-trigger-milestone/release.json.
+live-map-milestone.txt and artifacts/ws63-audio/live-map-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -44,8 +44,12 @@ Parameters/time/maps:
   map-producer-milestone.txt. The new normal Host classification trigger and
   actual completion passed short tests in both physical role mappings; see
   map-trigger-milestone.txt, including the retained initial equality-test failure.
-  Running IOB event-time map selection and persistent config/LM/SED updates
-  remain unimplemented. Do not infer them from parent map success.
+  Running IOB event-time selection now uses bounded actual transaction history
+  and fresh parent time; persistent config/LM/SED updates precede native TX.
+  Initial T window changes at the scheduled instant; local-anchor moves update
+  native hopping offsets. Both physical roles passed about1.4s EMPTY-frame
+  tests, after three retained failures. live-map-milestone.txt. Continuous
+  drift/reacquisition and formal loaded PCM remain open.
 Portable PCM/core:
   Fixed8TX/12RX,640B slots, copy-on-submit, completion-based model credits,
   generation isolation, task callbacks, callback-safe asynchronous stop,
@@ -58,7 +62,7 @@ Still required
 --------------
 M0: complete ABI matrix and verified SSAP discovery/events, ISO completion,
     native TX/RX status/credit and encrypted data boundaries; full ordinary SLE.
-M1: runtime map/parameter effective time, lifecycle failures, cancellation,
+M1: runtime parameter changes, loaded map changes, lifecycle failures, cancellation,
     real paths and recovery; short empty-frame tests do not close M1.
 M2: standard audio services and two-way320B/10ms,640B/20ms reconfiguration,
     positive/negative configuration and formal application callbacks.

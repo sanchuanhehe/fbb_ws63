@@ -7,6 +7,50 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    @staticmethod
+    def sync_log(role,frames=111):
+        data=f'[AUDIOCTRL] IOB_RX_COUNTS descriptors={frames} valid={frames} errors=0 last_status=32896 irq=0\n'
+        data+=f'[AUDIOCTRL] IOB_CLOCK adjustments={role} acquisition={role} irq=0\n'
+        for i in range(8):
+            shift=4 if role and i>=2 else 0
+            data+=f'[AUDIOCTRL] IOB_EVENT sample={i} local={1000+i*80+shift} fine=20 event={i} data_id={i} window={80 if role and i>=2 else 32776} offset={200-shift} irq=0\n'
+        return data.encode()
+
+    def test_startup_sync_evidence(self):
+        from map_evidence import startup_sync_checks
+        for role in (0,1):
+            data=self.sync_log(role)
+            check=lambda d:all(startup_sync_checks(d,role,111).values())
+            self.assertTrue(check(data))
+            for old,new in ((b'errors=0',b'errors=1'),(b'descriptors=111',b'descriptors=112'),
+                (b'valid=111',b'valid=110'),(b'last_status=32896',b'last_status=32897'),
+                (b'window=32776',b'window=80'),(b'data_id=4',b'data_id=5'),
+                (b'fine=20',b'fine=125'),(b'offset=200',b'offset=201'),(b'irq=0',b'irq=1')):
+                self.assertFalse(check(data.replace(old,new,1)),(role,old,new))
+            self.assertFalse(check(data+data))
+
+    def test_live_event_map_evidence(self):
+        from map_evidence import live_map_checks
+        before=(b'[AUDIOCTRL] IOB_OBSERVED role=0\n'
+            b'[AUDIOCTRL] IOB_MAP sample=1 generation=1 events=1 switches=0 revision=0 instant=0 ref=10 age=100 begin=1000 fault=0 frames=1 map=ffffffffffffffffff0f irq=0 scope=installed-map-empty-frames\n'
+            b'[AUDIOCTRL] LIVE_MAP sample=1 result=-4 generation=0 revision=0 instant=0 queued=0 refreshed=0 pre=0 effective=0 acked=0 late=0 failed=0 approved=0 seen_pre=0 seen_effective=0 old=00000000000000000000 new=00000000000000000000 scope=native-transaction-not-child-map irq=0\n')
+        command=(b'[AUDIOCTRL] MAP_SUBMIT result=0 generation=1 map=00ffbfffffffffffff3f irq=0\n'
+            b'[AUDIOCTRL] MAP_COMPLETE generation=1 result=0 native=0 controller=0 length=4 irq=0\n')
+        after=(b'[AUDIOCTRL] IOB_MAP sample=2 generation=1 events=111 switches=1 revision=1 instant=2000 ref=120 age=100 begin=9800 fault=0 frames=111 map=80ffffffffffffffff0f irq=0 scope=installed-map-empty-frames\n'
+            b'[AUDIOCTRL] LIVE_MAP sample=2 result=0 generation=1 revision=1 instant=2000 queued=1 refreshed=1 pre=1 effective=1 acked=1 late=0 failed=0 approved=1 seen_pre=1 seen_effective=1 old=feffbfffffffffffff3f new=00ffbfffffffffffff3f scope=native-transaction-not-child-map irq=0\n')
+        end=b'[AUDIOCTRL] IOB_STOP_SUBMIT result=0\n[AUDIOCTRL] IOB_END role=0\n'
+        log=before+command+after+self.sync_log(0)+end
+        check=lambda data: all(live_map_checks(data,0,native_sed_map)[0].values())
+        self.assertTrue(check(log))
+        for old,new in ((b'frames=111',b'frames=1'),(b'events=111',b'events=1'),
+            (b'switches=1',b'switches=0'),(b'ref=120',b'ref=10'),(b'fault=0',b'fault=-7'),
+            (b'map=80',b'map=ff'),(b'begin=9800',b'begin=1999'),(b'acked=1',b'acked=0'),
+            (b'controller=0',b'controller=1'),(b'age=100',b'age=100001'),(b'irq=0',b'irq=1')):
+            self.assertFalse(check(log.replace(old,new)),(old,new))
+        self.assertFalse(check(command+before+after+end))
+        self.assertFalse(check(before+command+end+after))
+        self.assertFalse(check(log+after))
+
     def test_host_classification_evidence(self):
         from map_evidence import classification_checks
         data=(b'[AUDIOCTRL] MAP_SUBMIT result=0 generation=1 map=00ffbfffffffffffff3f irq=0\n'

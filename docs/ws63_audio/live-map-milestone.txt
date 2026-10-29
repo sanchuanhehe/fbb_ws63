@@ -1,0 +1,128 @@
+运行中IOB信道图与首次同步转换
+================================
+2026-10-29。Goal ACTIVE，完整M0～M5未完成。
+前置源码33df2c9d9852c507d2015747b0274473ecda7dfd。
+本文件提交可用 git log -1 --format=%H -- docs/ws63_audio/live-map-milestone.txt 查询。
+提交后 artifacts/ws63-audio/live-map-milestone/release.json 绑定准确源码、生产
+源码快照、主机测试、候选固件及原始日志哈希。构建时dirty记录不倒改。
+本轮仍是正常协议建链后的有效空帧，不是正式PCM接收或完整M1通过。
+
+实现
+----
+core/audio_map_timeline维护固定4笔真实事务；同一revision可刷新instant，批准/
+完成不能倒退，下一笔必须承接前笔新图。失配、失效和过期历史明确失败。
+按实际事件的整个保留区间选择旧/新图；跨instant拒绝，不能猜测未ACK的联合图。
+30位coarse回绕与长期无地图更新分别处理；调用者先验证真实参考与instant范围。
+platform/ws63_native_llcp以新鲜父时钟投影实际事件起点，保留4笔按revision查询的
+事务证据，避免当前事件与“下一笔尚未生效的事务”混淆。
+
+evt_task_gle_iob_start_cbk仅对本组件拥有的正常协商子链路接管：
+在原生TX编程前同步持久config、LM76..85、SED地图，并只读回对应字段。
+沿用原生skip/stop逻辑与原start；诊断/非拥有链路保持原始行为。
+本地实际reservation前后各加125us地图边界保护；这不是校准误差上界。
+旧父代次、时间失效、地图跨界或安装失败发布粘性故障，Host任务重试原生本地
+停止；不在ISR分配、释放会话或执行应用。待原生静止后才允许unbind。
+
+完整RX描述符入口现在计数全部有效/错误帧，原parser仍唯一负责释放及内容分派。
+此前connection_established只在首次RX执行，不能当连续RX计数入口。计数和固定
+8项启动元数据由任务输出；正常数据面没有逐帧打印或无界跟踪。
+
+首次同步缺陷及修复
+------------------
+native connection_established在首次T收包时：
+- 立即把SED20从0x8008（1000us）改成80us。
+- 另安排event+2的未来锚点为收到的同步时间；初始窗口曾提前500us。
+- 原IOB没有随锚点移动补偿env84/SED160..162的跳频时钟偏移。
+
+新适配在通过完整RX错误检查后调用原生转换，再只对拥有的T：
+1. 验证未来instant是当前event+2*stride、fine<125；
+2. 用同一个原生未来instant把80us窗口居中（锚点提前40us，含借位）；
+3. 恢复原采集窗口，直到该instant实际发生才切80us；
+4. 每个事件比较实际coarse和前次coarse+事件差*周期；有界移动时反向补偿
+   env84及SED160..162，保持(local+offset)模30位每周期增加80tick；
+5. 保存实际fine；超出8tick或计数不可信进入故障，不做任意大步校正。
+这是首次捕获转换及跳频一致性修复；尚无持续频偏估计、窗口自适应或失步重获。
+
+ABI及来源
+---------
+本机Controller SHA256：
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Host SHA256：
+b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+artifacts/ws63-audio/abi-live-map-r1保存原始对象及单函数反汇编：
+evt_task_gle_iob_{start_cbk,connection_established,process_rx_desc_isr}、
+evt_sched_update_acl_param_with_instant、evt_task_gle_acb_refresh_clkoff_according_ts。
+scheduler未来分支只替换现有任务pending56/60/64/68，无新增分配/等待；同instant
+更新替换原pending。最终ELF通过SDK __wrap跳板直达该原生函数，审计两级路径。
+ACB时钟偏移修正是本机行为参考；IOB偏移字段用自身env84，而非照搬ACB的env80。
+历史r15 center-only失败仍保留；本次不是把那个失败候选当生产修复。
+
+保留的失败证据
+--------------
+control-live-map-forward-r1：子图已改变，但旧计数入口只记首次RX，且快照取到
+下一笔future revision；判据失败。计数及按实际revision取证后重新执行。
+control-live-map-forward-r2：两端约110次事件后有效RX仍只有1，确认是真实持续失收。
+control-live-map-forward-r3：有界观测显示T111描述符=1有效+110错误，G113=1+112错误，
+最后status32897；T event1已缩80us，event2锚点跳+4tick，未补偿跳频偏移。
+三轮原始control-result.json保留pass=false；没有删除、覆盖或换名为通过。
+
+实际验证
+--------
+host-live-map-r10：17/17 Clang ASan+UBSan模型组通过；LSan沿用环境禁用设置。
+包括地图边界/ACK/refresh/淘汰/长期与回绕、revision证据身份、持久SED/LM安装、
+故障任务停止/分配重试、描述符释放、首次窗口延后/借位/时钟补偿、固定观测上限、
+错误fine/instant/调度失败、旧代次/任务/IRQ拒绝。硬件故障注入不能由这些代替。
+test_control.py：8组通过，反例包括无持续RX、错图/instant/代次、错ACK/完成、
+计数不对账/错误帧、窗口提前变化、跳频时钟不连续、重复日志和IRQ输出。
+build-live-map-node1-r4、node2-r4：SDK构建签名通过。15项Host、27项config检查；
+新增最终LLCP审计独立重放53项，通过。live-map-milestone/node*-llcp-recheck.json。
+非LLCP诊断适配分支Clang严格编译通过（非完整诊断固件/硬件回归）。
+后补测试与工具不会改已烧录生产代码；release记录精确快照差异，禁止只报基线号。
+
+候选签名固件SHA256：
+node1 db580e1c1c221e0ce42e886097ecf5aa3f140ce994400c97a171929a1018dba1
+node2 1a0748489db66512dbd4fda000e0b6641745945a0871173e3a7ec1569efa1c59
+ELF SHA256：
+node1 599ac42a5a8bcafed23ca471bd0b6d1fb0e01cecdfda0ce4cae30c6e62a508cc
+node2 d315e46238e1caa0ca4138486dcb70295cee4e1b2da870713da65f5d20113594
+
+control-live-map-forward-r4：301=G/node1，305=T/node2，通过。
+约1.1s观测点：G113/113、T112/112有效RX描述符、错误0；实际子图已改变。
+双方实际事务instant42640，SED地图0000ffffffff7f87ff0f。T acquisition/clock各1。
+control-live-map-reverse-r4：305=G/node1，301=T/node2，通过。
+约1.1s观测点：G112/112、T112/112有效RX描述符、错误0；实际子图已改变。
+双方instant42720，SED地图0000feffffffffffff0f。T acquisition/clock各1。
+两个方向均在首次观察后约1.4s正常0x1e/真实ACK/对端终止清理，IOB used/queued0，
+父仍存活，之后正常断开。普通SLE仅本轮扫描/连接/负向SSAP事务/清理，非完整回归。
+独立强化判据重放forward-r4-recheck.json；reverse原执行已用强化判据。
+没有声称PCM100SDU/s、业务字节吞吐、应用内容校验、丢包率或端到端时延通过。
+有效空帧比例不能作为正式应用载荷成功率。
+
+重现
+----
+仓库根目录：
+ export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_control.py
+ python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+ python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish --live-map-update
+ python3 tools/ws63_audio/build_audio.py NEW_NODE2 --control-node 2 --iob-establish --live-map-update
+构建需顺序执行。使用/home/sanchuanhehe/.hs-fbb/venv/bin/python3：
+ tools/iso_probe/serial_flash.py SERIAL BUILD_DIR NEW_FLASH_DIR --entry ws63-audio --baud 921600
+ tools/ws63_audio/control_campaign.py NEW_RUN --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121301 --seconds 60
+换两板node固件及--client-serial 23121305复测另一映射。
+离线保留原判据：
+ python3 tools/ws63_audio/analyze_control.py RUN_DIR --output NEW_RESULT.json
+构建/测试/审计/重放不操作设备；烧录只对既有授权应用分区，campaign复位两板并收UART。
+flash-live-map-*/flash-live-map-reverse-*保留日志；原ROM/Flash/r40/宽窗口不覆盖。
+本阶段结束安装301=node2、305=node1；无运行长测。
+
+下一步及开放边界
+----------------
+不能重复空帧成功来代替主线。继续真实Host TX/completion/credit和标准SDU/RX状态
+边界、SSAP音频正向服务/配置，接正式320B双向PCM；同时补生命周期失败出口。
+持续漂移跟踪/重获、地图跨界实际故障/恢复、带载地图切换、并发安全/加密/MIC容量、
+640B分片重组、慢消费/队列满、反复启停及资源对账仍需实现或实测。
+本次80us只观察约1.4s，不声称抗长期漂移。地图保护125us不是单向时延误差保证。
+完整普通SLE、每角色1h/24h、1000启停、100恢复、第三方互通均未验收。
+历史调度卡死、ACB准备失败、r44缺帧和堆+60B继续开放。完整goal不关闭。

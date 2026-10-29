@@ -1,6 +1,7 @@
 /* Independent model of audited native construction/call order. Not RF proof. */
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
+#include "ws63_native_map.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,13 +11,29 @@ alignas(4) uint8_t ws63_test_em[4096];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=128;
 uint8_t g_max_nb_active_link=8;
-static uint8_t environments[8][368], lm[8], active[8];
+static uint8_t environments[8][368], lm[8], lm_env[8][100], active[8];
 static unsigned irq, task_lock, in_irq, starts, scheduled, init_calls, updates, links, destroys;
 static uint16_t next_id=1;
 static unsigned failure, corrupt, nested;
 static uint8_t rx_retired[8];static unsigned rx_retired_all;
 void ws63_native_iob_retire(uint16_t id) { assert(id<8);rx_retired[id]=1; }
 void ws63_native_iob_retire_all(void) { ++rx_retired_all; }
+static unsigned event_starts,map_queries,map_faults;
+static uint32_t sync_update[4];static int sync_result;
+int evt_sched_update_acl_param_with_instant(const uint32_t *p)
+{ assert(irq);memcpy(sync_update,p,sizeof(sync_update));return sync_result; }
+static audio_result map_result;
+static ws63_event_map selected;
+static uint32_t expected_begin=999;static uint16_t expected_fine=20;
+audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t gen,audio_radio_instant begin,uint32_t span,ws63_event_map *out)
+{
+    assert(acb==0 && gen==9 && irq && begin.coarse==expected_begin && begin.fine_us==expected_fine && span==12750);
+    ++map_queries;if(map_result==AUDIO_OK)*out=selected;return map_result;
+}
+void ws63_native_iob_fail(uint16_t id,uint32_t gen,audio_result reason)
+{ assert(id==1 && gen==9 && irq && reason!=AUDIO_OK);++map_faults; }
+int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
+{ assert(task && info);++event_starts;return 0; }
 static int expected_native_status;
 static ws63_native_iob_config requested;
 static unsigned guard_calls;static audio_result guard_pre,guard_post;
@@ -39,7 +56,7 @@ long osal_get_current_tid(void) { return 15; }
 void osal_kthread_lock(void) { task_lock++; }
 void osal_kthread_unlock(void) { assert(task_lock);task_lock--; }
 void *evt_task_comm_env_get(uint16_t id) { return id<8 && active[id] ? environments[id] : NULL; }
-void *lm_comm_get_desc_env(uint16_t id) { return id<8 && lm[id] ? &lm[id] : NULL; }
+void *lm_comm_get_desc_env(uint16_t id) { return id<8 && lm[id] ? lm_env[id] : NULL; }
 uint8_t em_get_sed_type(uint16_t id) { return id<8 && lm[id] ? 9 : 0; }
 void native_evt_task_gle_iob_update_sed(void *ptr)
 {
@@ -106,7 +123,7 @@ static int start(uint16_t *id,void *parameters,unsigned role)
     if (failure==1) { return 6; }
     *id=next_id++; assert(*id<8);uint8_t *e=environments[*id];
     memset(e,0,368);lm[*id]=active[*id]=1;
-    wr16(e+40,*id);wr16(e+56,*id);e[42]=(uint8_t)role;
+    wr16(e+40,*id);wr16(e+56,*id);e[42]=(uint8_t)role;e[49]=1;
     wr32(e+100,rd16(copied+9));wr32(e+104,75);wr32(e+108,75);
     wr16(e+74,20);wr16(e+76,40);e[351]=e[352]=e[353]=e[354]=1;
     if (failure!=2) { evt_task_gle_iob_init_sed(e); }
@@ -132,8 +149,79 @@ static void reset(void)
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
 }
 static void stop(uint16_t id) { assert(evt_task_gle_iob_destory(id)==0);lm[id]=0; }
+static void runtime_maps(void)
+{
+    ws63_native_iob_build build;ws63_iob_map_status status;
+    for(unsigned fail=0;fail<2;fail++) {
+        reset();requested.map_valid=1;requested.follow_parent=1;requested.parent_acb=0;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        uint16_t task=build.handle;uint8_t info[12]={0};wr32(info,1000);wr16(info+10,145);
+        selected=(ws63_event_map){.revision=1,.instant=800,.reference_sequence=12,.reference_age_us=100};
+        memset(selected.sed_map,0xff,10);selected.sed_map[0]=0x80;selected.sed_map[9]=15;
+        map_result=AUDIO_OK;event_starts=map_queries=map_faults=0;in_irq=1;
+        assert(evt_task_gle_iob_start_cbk(&task,info)==0 && event_starts==1 && map_queries==1);
+        assert(!memcmp(lm_env[task]+76,selected.sed_map,10) && sed(task)[14]==0xff80);
+        evt_task_gle_iob_update_sed(environments[task]);assert(sed(task)[14]==0xff80); /* persistent copy */
+        in_irq=0;assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.events==1 && status.switches==1 && !status.fault);
+        assert(ws63_native_iob_map_status(task,10,&status)==AUDIO_E_STATE);
+        in_irq=1;map_result=fail?AUDIO_E_BUSY:AUDIO_E_STALE;
+        assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && event_starts==1 && map_faults==1);
+        assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && map_faults==1);
+        in_irq=0;assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.fault==map_result);
+        stop(task);assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.fault==map_result);
+    }
+}
+static void acquisition(void)
+{
+    reset();requested.map_valid=1;requested.follow_parent=1;requested.parent_acb=0;requested.role=1;
+    memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+    ws63_native_iob_build build;
+    assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+    uint16_t task=build.handle;uint8_t *e=environments[task],info[12]={0};
+    wr32(info,1000);wr16(info+10,20);wr32(e+84,200);sed(task)[10]=0x8008;
+    map_result=AUDIO_OK;event_starts=map_queries=map_faults=0;in_irq=1;
+    assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+    wr32(e+144,1324);wr16(e+142,20);wr16(e+140,2);sed(task)[10]=80; /* native first RX */
+    sync_result=0;assert(ws63_native_iob_sync_acquired(e)==AUDIO_OK);
+    assert(sync_update[1]==160 && sync_update[2]==1323 && sync_update[3]==(105u|(2u<<16)));
+    assert(rd32(e+144)==1323 && rd16(e+142)==105 && sed(task)[10]==0x8008);
+    wr32(info,1160);wr16(info+8,1);expected_begin=1159;
+    assert(evt_task_gle_iob_start_cbk(&task,info)==0 && sed(task)[10]==0x8008 && rd32(e+84)==200);
+    wr32(info,1323);wr16(info+8,2);wr16(info+10,105);expected_begin=1322;expected_fine=105;
+    assert(evt_task_gle_iob_start_cbk(&task,info)==0 && sed(task)[10]==80 && rd32(e+84)==197);
+    assert(sed(task)[80]==197 && rd16(e+72)==105);
+    /* Zero further shift; bounded observations cannot grow during steady state. */
+    for(unsigned n=3;n<12;n++) {
+        wr32(info,1323+(n-2)*160);wr16(info+8,(uint16_t)n);expected_begin=rd32(info)-1;
+        assert(evt_task_gle_iob_start_cbk(&task,info)==0 && rd32(e+84)==197);
+    }
+    in_irq=0;ws63_iob_map_status s;assert(ws63_native_iob_map_status(task,9,&s)==AUDIO_OK);
+    assert(s.acquisition_adjustments==1 && s.clock_adjustments==1 && s.startup_count==8 && s.events==12);
+    assert(s.startup[1].rx_window==0x8008 && s.startup[2].rx_window==80 && s.startup[2].clock_offset==197);
+    /* A discontinuity is a fault, not an unbounded hopping-clock adjustment. */
+    in_irq=1;wr32(info,3000);wr16(info+8,12);expected_begin=2999;
+    assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && map_faults==1 && rd32(e+84)==197);
+    in_irq=0;stop(task);expected_begin=999;expected_fine=20;
+    for(unsigned failure_case=0;failure_case<3;failure_case++) {
+        reset();requested.map_valid=1;requested.follow_parent=1;requested.parent_acb=0;requested.role=1;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        task=build.handle;e=environments[task];memset(info,0,sizeof(info));wr32(info,1000);wr16(info+10,20);
+        sed(task)[10]=0x8008;in_irq=1;
+        assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+        wr32(e+144,1324);wr16(e+142,failure_case==0?125:20);wr16(e+140,failure_case==1?1:2);
+        sync_result=failure_case==2?2:0;
+        assert(ws63_native_iob_sync_acquired(e)==(failure_case==2?AUDIO_E_RESOURCE:AUDIO_E_DATA));
+        in_irq=0;assert(ws63_native_iob_map_status(task,9,&s)==AUDIO_OK && s.fault && !s.acquisition_adjustments);
+        stop(task);
+    }
+    sync_result=0;
+}
 int main(void)
 {
+    runtime_maps();
+    acquisition();
     ws63_native_iob_build out;
     reset();nested=1;uint8_t before[80];memcpy(before,input,80);
     assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);

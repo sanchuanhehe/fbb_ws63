@@ -6,6 +6,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_media.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
     ${WS63_AUDIO_DIR}/core/audio_iob_wire.c
+    ${WS63_AUDIO_DIR}/core/audio_map_timeline.c
     ${WS63_AUDIO_DIR}/core/audio_radio_time.c
     ${WS63_AUDIO_DIR}/core/audio_iob_plan.c
     ${WS63_AUDIO_DIR}/core/audio_iob_airtime.c
@@ -21,7 +22,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_map.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_hci.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
-set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
+set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_LLCP=1)
 list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS63_AUDIO_DIR}/platform)
 if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
@@ -32,7 +33,7 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
     endif()
     if("$ENV{WS63_AUDIO_IOB_ESTABLISH}" STREQUAL "1")
         list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_iob_lifecycle.c)
-        list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_IOB_ESTABLISH=1 WS63_AUDIO_IOB_PARENT_LOSS=$ENV{WS63_AUDIO_IOB_PARENT_LOSS})
+        list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_IOB_ESTABLISH=1 WS63_AUDIO_LIVE_MAP_UPDATE=$ENV{WS63_AUDIO_LIVE_MAP_UPDATE} WS63_AUDIO_IOB_PARENT_LOSS=$ENV{WS63_AUDIO_IOB_PARENT_LOSS})
     endif()
     set_source_files_properties(${WS63_AUDIO_DIR}/app/audio_entry.c ${WS63_AUDIO_DIR}/app/audio_control.c
         PROPERTIES COMPILE_DEFINITIONS "${AUDIO_CONTROL_DEFINITIONS}")

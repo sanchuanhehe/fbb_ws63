@@ -1,6 +1,7 @@
 #ifndef WS63_NATIVE_MAP_H
 #define WS63_NATIVE_MAP_H
 #include "ws63_audio.h"
+#include "audio_radio_time.h"
 /* Private pinned Controller observation, not a child map installation or RF
  * success event. Protocol maps remain distinct from SED representation.
  * No native pointers are exposed to an application. One latest transaction
@@ -25,6 +26,22 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     const uint8_t *new_map,int approved);
 audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,
     ws63_native_map_snapshot *out);
+/* Task evidence for the revision actually installed by an event. Latest
+ * transaction can be in the future; never substitute it for an older one. */
+audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,
+    uint32_t revision,ws63_native_map_snapshot *out);
+typedef struct {
+    audio_radio_instant remote_begin;
+    uint32_t revision,instant,reference_sequence;
+    uint64_t reference_age_us;
+    uint8_t sed_map[10];
+} ws63_event_map;
+/* IRQ-safe whole-window selection from a bounded transaction timeline and a
+ * fresh actual parent reference. No Host lookup. Output untouched on failure;
+ * BUSY for a window crossing an instant, STALE for evicted/old references.
+ * The caller supplies the real local reservation, including any RX advance. */
+audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
+    audio_radio_instant local_begin,uint32_t span_us,ws63_event_map *out);
 
 void evt_task_gle_acb_add_instant_prog(uint16_t acb,const void *parameters);
 void evt_task_gle_acb_refresh_map_instant(void *env,void *packet);

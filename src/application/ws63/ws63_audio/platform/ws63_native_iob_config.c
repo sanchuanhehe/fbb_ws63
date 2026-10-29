@@ -1,11 +1,15 @@
 /* libbgtp 017a773c...f6ddc7f only. See docs/ws63_audio/native-config-install.txt.
- * The six aliases are supplied by prepare_overlay.py, not GNU --wrap: native
+ * The aliases are supplied by prepare_overlay.py, not GNU --wrap: native
  * same-object calls must resolve to these strong definitions before scheduling.
  */
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_LLCP
+#include "ws63_native_map.h"
+#include "ws63_native_iob.h"
+#endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint8_t ws63_test_em[];
@@ -28,12 +32,19 @@ extern void native_evt_task_gle_iob_update_sed(void *env);
 extern int native_evt_task_gle_iob_create_es_task(void *env, const void *parameters);
 extern int native_evt_task_gle_iob_destory(uint16_t id);
 extern void native_evt_task_gle_iob_env_deinit(void);
+extern int native_evt_task_gle_iob_start_cbk(void *,const void *);
+extern int evt_sched_update_acl_param_with_instant(const uint32_t *);
 extern void ws63_native_iob_retire(uint16_t);
 extern void ws63_native_iob_retire_all(void);
 
 typedef struct {
     ws63_native_iob_config config;
     uint8_t *env;
+    uint8_t *lm;
+    ws63_iob_map_status map_status;
+    uint32_t last_local;
+    uint16_t last_event,apply_event,acquisition_window;
+    uint8_t have_schedule,pending_window;
     uint32_t syncword;
     uint16_t handle;
     uint8_t used, installed, scheduler_called, failed;
@@ -71,6 +82,19 @@ static binding *owned(void *env)
 }
 static int constructing(void)
 { return pending && !osal_in_interrupt() && osal_get_current_tid()==pending_owner; }
+static void write_map(volatile uint16_t *s,const uint8_t map[10])
+{
+    const unsigned offsets[5]={14,15,16,69,70};
+    for(unsigned n=0;n<5;n++) s[offsets[n]]=get16(map+2*n);
+    s[70]|=0x8000u;s[8]=(uint16_t)((s[8]|0x8000u)&0xff7fu);s[93]&=0xff7fu;
+}
+static int map_matches(volatile uint16_t *s,const uint8_t map[10])
+{
+    const unsigned offsets[5]={14,15,16,69,70};
+    if(!s) return 0;
+    for(unsigned n=0;n<5;n++) if((s[offsets[n]]&(n==4?0x7fffu:0xffffu))!=get16(map+2*n)) return 0;
+    return (s[8]&0x8080u)==0x8000u && (s[70]&0x8000u) && !(s[93]&0x80u);
+}
 
 void evt_task_gle_iob_init_sed(void *opaque)
 {
@@ -113,10 +137,7 @@ void evt_task_gle_iob_update_sed(void *env)
         else {
             s[3]=(uint16_t)b->syncword; s[4]=(uint16_t)(b->syncword>>16);
             if(b->config.map_valid) {
-                const unsigned offsets[5]={14,15,16,69,70};
-                for(unsigned n=0;n<5;n++) s[offsets[n]]=get16(b->config.sed_map+2*n);
-                s[70]|=0x8000u;s[8]=(uint16_t)((s[8]|0x8000u)&0xff7fu);
-                s[93]&=0xff7fu;
+                write_map(s,b->config.sed_map);
             }
         }
     }
@@ -146,9 +167,7 @@ static int matches(binding *b)
     const uint8_t *e=b->env; const ws63_native_iob_config *c=&b->config;
     volatile uint16_t *s=sed(b->handle);
     if(s && c->map_valid) {
-        const unsigned offsets[5]={14,15,16,69,70};
-        for(unsigned n=0;n<5;n++) if((s[offsets[n]]&(n==4?0x7fffu:0xffffu))!=get16(c->sed_map+2*n)) return 0;
-        if((s[8]&0x8080u)!=0x8000u || !(s[70]&0x8000u) || (s[93]&0x80u)) return 0;
+        if(!map_matches(s,c->sed_map)) return 0;
     }
     return s && b->installed && !b->failed && e[6]==0x83 && e[42]==c->role &&
         get32(e+100)==c->group_ticks && get32(e+104)==c->reservation_ticks &&
@@ -168,6 +187,10 @@ static int matches(binding *b)
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
 {
     unsigned key=osal_irq_lock(); binding *b=owned(env);
+    if(b && b->config.follow_parent) {
+        b->lm=lm_comm_get_desc_env(b->handle);
+        if(!b->lm || b->handle==b->config.parent_acb) b->failed=1;
+    }
     if ((constructing() && b!=pending) || (b && (!matches(b) || b->scheduler_called))) {
         if (pending && constructing()) { pending->failed=1; }
         if (b) { b->failed=1; }
@@ -189,6 +212,126 @@ int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
     if (b) { b->scheduler_called=1; }
     osal_irq_restore(key);
     return native_evt_task_gle_iob_create_es_task(env,parameters);
+}
+
+audio_result ws63_native_iob_sync_acquired(void *env)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
+    if(b && b->config.follow_parent && b->config.role==1) {
+        volatile uint16_t *s=sed(b->handle);uint8_t *e=env;
+        uint16_t fine=get16(e+142),instant=get16(e+140);
+        if(!s || !b->have_schedule || fine>=125 || b->pending_window ||
+           (uint16_t)(instant-b->last_event)!=2u*e[49]) r=AUDIO_E_DATA;
+        else {
+            uint32_t tick=get32(e+144);
+            if(fine<40) { tick=(tick-1u)&AUDIO_RADIO_MASK;fine+=125; }
+            fine-=40;
+            uint32_t update[4]={get32(e),get32(e+100),tick,(uint32_t)fine|((uint32_t)instant<<16)};
+            if(evt_sched_update_acl_param_with_instant(update)) r=AUDIO_E_RESOURCE;
+            else {
+                put32(e+144,tick);put16(e+142,fine);
+                b->apply_event=instant;b->pending_window=1;
+                s[10]=b->acquisition_window;
+                ++b->map_status.acquisition_adjustments;
+            }
+        }
+        if(r!=AUDIO_OK) b->map_status.fault=r;
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)env;return AUDIO_OK;
+#endif
+}
+
+int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();
+    uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
+    binding *b=owned(env);
+    if(b && b->config.follow_parent) {
+        if(b->map_status.fault) { osal_irq_restore(k);return -1; }
+        /* Match the original skip/stop gates before touching the map. */
+        if(event_info && env[49] && !(get32(env+80)&1u) &&
+           (uint16_t)(get16((const uint8_t *)event_info+8)-get16(env+150))%env[49]==0) {
+            const uint8_t *info=event_info;ws63_event_map map;
+            audio_radio_instant start={(get32(info)-1u)&AUDIO_RADIO_MASK,
+                (uint16_t)(get16(info+10)%125u)};
+            /* Whole REAL local reservation, including initial RX advance.
+             * +/-125us is a conservative map-boundary guard, not a proven
+             * clock calibration/latency error bound. Do not add fixed500us:
+             * native T scheduling changes after valid reception. */
+            audio_result r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
+                start,(uint32_t)b->config.reservation_ticks*125u+250u,&map);
+            volatile uint16_t *s=sed(b->handle);
+            if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) r=AUDIO_E_STATE;
+            uint16_t counter=get16(info+8);
+            if(r==AUDIO_OK && b->config.role==1) {
+                if(b->have_schedule) {
+                    uint16_t gap=(uint16_t)(counter-b->last_event);
+                    if(!gap || gap>=0x8000u || gap%env[49]) r=AUDIO_E_STALE;
+                    else {
+                        uint32_t expected=(b->last_local+(uint32_t)(gap/env[49])*b->config.group_ticks)&AUDIO_RADIO_MASK;
+                        uint32_t delta=(get32(info)-expected)&AUDIO_RADIO_MASK;
+                        /* The first native acquisition moves by half its1ms
+                         * window. Larger jumps require recovery, not guessing. */
+                        if(delta>8u && delta<AUDIO_RADIO_MASK-7u) r=AUDIO_E_STALE;
+                        else if(delta) {
+                            uint32_t offset=(get32(env+84)-delta)&AUDIO_RADIO_MASK;
+                            put32(env+84,offset);s[80]=(uint16_t)offset;
+                            s[81]=(uint16_t)((s[81]&0xc000u)|(offset>>16));
+                            ++b->map_status.clock_adjustments;
+                        }
+                    }
+                } else b->acquisition_window=s[10];
+                if(r==AUDIO_OK) {
+                    put16(env+72,(uint16_t)(get16(info+10)%125u));
+                    if(b->pending_window && (uint16_t)(counter-b->apply_event)<0x8000u) {
+                        s[10]=(uint16_t)((s[10]&0x4000u)|80u);b->pending_window=0;
+                    }
+                }
+            }
+            if(r==AUDIO_OK) {
+                b->last_local=get32(info);b->last_event=counter;b->have_schedule=1;
+                if(memcmp(map.sed_map,b->config.sed_map,10)) ++b->map_status.switches;
+                memcpy(b->config.sed_map,map.sed_map,10);
+                memcpy(b->lm+76,map.sed_map,10); /* native lm_gle_iob_sed_init input */
+                write_map(s,map.sed_map);
+                if(!map_matches(s,map.sed_map) || memcmp(b->lm+76,map.sed_map,10)) r=AUDIO_E_DATA;
+            }
+            if(r==AUDIO_OK) {
+                ++b->map_status.events;b->map_status.revision=map.revision;b->map_status.instant=map.instant;
+                b->map_status.reference_sequence=map.reference_sequence;b->map_status.reference_age_us=map.reference_age_us;
+                b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,map.sed_map,10);
+                /* Fixed startup observations, copied to task context later.
+                 * Native start copies env164 to SED76 then increments it. */
+                if(b->map_status.startup_count<8) {
+                    ws63_iob_event_observation *o=&b->map_status.startup[b->map_status.startup_count++];
+                    *o=(ws63_iob_event_observation){get32(info),get32(env+84),get16(info+10),counter,get16(env+164),s[10]};
+                }
+            } else {
+                b->map_status.fault=r;ws63_native_iob_fail(b->handle,b->config.generation,r);
+                osal_irq_restore(k);return -1; /* never program TX with an ambiguous map */
+            }
+        } else if(!event_info || !env[49]) {
+            b->map_status.fault=AUDIO_E_DATA;ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);
+            osal_irq_restore(k);return -1;
+        }
+    }
+    osal_irq_restore(k);
+#endif
+    return native_evt_task_gle_iob_start_cbk(task,event_info);
+}
+audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out)
+{
+    if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(!generation || !out) return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned n=0;n<2;n++) if(slots[n].handle==handle && slots[n].config.generation==generation) {
+        *out=slots[n].map_status;r=AUDIO_OK;break;
+    }
+    osal_irq_restore(k);return r;
 }
 
 int evt_task_gle_iob_destory(uint16_t id)
@@ -222,7 +365,8 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
         !c->event_ticks || !c->first_offset_ticks || c->first_offset_ticks>511 ||
         !c->reservation_ticks || c->reservation_ticks>c->group_ticks || !c->event_count ||
         c->shared_crc24>0xffffffu) { return AUDIO_E_ARGUMENT; }
-    if(c->map_valid>1 || (c->map_valid && (c->sed_map[9]&0xf0u))) return AUDIO_E_ARGUMENT;
+    if(c->map_valid>1 || c->follow_parent>1 || (c->follow_parent && (!c->map_valid || c->parent_acb>=g_max_nb_active_link)) ||
+       (c->map_valid && (c->sed_map[9]&0xf0u))) return AUDIO_E_ARGUMENT;
     if(c->map_valid) {
         unsigned any=0;for(unsigned n=0;n<10;n++) any|=c->sed_map[n];
         if(!any) return AUDIO_E_ARGUMENT;
@@ -249,6 +393,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
+    b->map_status.generation=c->generation;
     uint16_t handle=UINT16_MAX;
     pending=b; pending_handle=&handle; pending_owner=osal_get_current_tid();
     osal_irq_restore(key);

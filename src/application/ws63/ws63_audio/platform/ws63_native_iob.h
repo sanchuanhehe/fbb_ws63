@@ -19,6 +19,9 @@ typedef struct {
     uint32_t terminate_queued, terminate_failed, terminate_acked, terminate_received, callback_in_irq;
     uint32_t stale_rx, retired, valid_observation, invalid_observation, late_terminate_ack;
     uint32_t cascade_queued, cascade_alloc_failed;
+    uint32_t runtime_faults,fault_stops,valid_frames;
+    uint32_t rx_descriptors,rx_error_frames;
+    uint16_t last_rx_status;
     uint16_t used, high_water;
 } ws63_native_stats;
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
@@ -50,11 +53,15 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,
 void ws63_native_iob_retire(uint16_t iob);
 void ws63_native_iob_retire_all(void);
 void ws63_native_iob_parent_retire(uint16_t acb,int complete);
+/* ISR-safe fault publication; suppress new RX delivery and request bounded,
+ * retryable native local stop from the Host worker. Never frees resources. */
+void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason);
 
 /* Exact local symbol replacements; installed by the audited archive overlay.
  * No application callbacks or allocations in the RX interrupt path. */
 void evt_task_gle_iob_process_rx_content_isr(void *env, uint8_t index, const void *event_info);
 void evt_task_gle_iob_connection_established(void *env, uint8_t index);
+void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count);
 void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob, uint8_t reason);
 void lm_gle_iob_send_terminate_process(void *lm_env, uint16_t iob, uint8_t reason);
 int __wrap_hci_gle_rx_icb_data(void *message, uint16_t transport_length);
