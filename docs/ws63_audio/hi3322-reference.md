@@ -67,7 +67,7 @@
 以下项目必须附在对应阶段文档和 artifact manifest 中。没有校准误差上界时只能报告本地延迟/RTT，不能判端到端100ms通过。
 
 ```text
-变更理由 / 关联H1-H8 / M里程碑 / 仍未验证假设：
+变更理由 / 关联H1-H9 / M里程碑 / 仍未验证假设：
 源码commit + dirty快照hash；两端固件SHA-256；角色映射：
 PCM采样率/位深/声道/样本数/字节数/帧时长：
 SDU产生与提交周期；绝对源epoch；聚合层/数量/新增等待：
@@ -107,6 +107,49 @@ python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-review-tests
 
 后续 WS63 部分服务提交 `bfbb81b5dad14996f03010a5d3e845b24e258f41` 已独立构建并烧入两板：`build-service-properties-node1-r1/node2-r1`，23121301=node1/G、23121305=node2/T。签名固件 SHA-256 分别为 `e3f66830fffb66c56d687849d98a958f9e930deb88e439b3c81d0308091bbf5c`、`d3997f56a3af36ee31922d82135041ca7bf3899d6e7bbf894c349c67ff87f999`。完整源快照差异（仅说明注释）、构建/ABI/主机21项测试、原始UART及独立回放哈希见 `artifacts/ws63-audio/service-properties-milestone/release.json`；重现命令见 `service-properties-milestone.txt`。
 
-`control-service-properties-forward-r1` 两端属性检查通过，但整体及独立回放均 **FAIL**：301仅收79/80帧，305收80/80。G侧内容失败导致既有生命周期提前返回、跳过unbind/IOB_END与父链清理；修复仍须独立验证。TXPD和缓冲计数恢复不能替代完整生命周期结束。源提交跨度811ms；60s捕获窗口不是60s持续PCM，更不是1h/24h验收。此轮维持320B/10ms、20ms本机TX预缓冲的原对照；尚无60ms RX消费端或校准后的100ms端到端结果。属性角色互换尚未验证。
+`control-service-properties-forward-r1` 两端属性检查通过，但整体及独立回放均 **FAIL**：301仅收79/80帧，305收80/80。G侧内容失败导致当时的生命周期提前返回、跳过unbind/IOB_END与父链清理。该代码缺陷已由 `4da488ee3` 修复；负面内容判定后的完整硬件路径仍未验收。TXPD和缓冲计数恢复不能替代完整生命周期结束。源提交跨度811ms；60s捕获窗口不是60s持续PCM，更不是1h/24h验收。此轮维持320B/10ms、20ms本机TX预缓冲的原对照；尚无60ms RX消费端或校准后的100ms端到端结果。属性角色互换在后续 `control-pcm-close-reverse-r1` 已短测通过，不能倒推本次失败轮通过。
 
 必须继续保留自然计数跳变未完整归因、79/80接收失败及内容失败出口清理证据缺口。完整PCM服务、双向持续数据面、640B无线重配置、加密/MIC、校准后100ms、1000次启停/100次恢复、完整普通SLE、GT-TE/第三方仍未完成；本参考整理不关闭任何一个M里程碑。第三方没有陪测设备时明确“未执行”。
+
+
+## 2026-10-29 持续参考复核
+
+本轮重新读取侧线程 README、manifest 与 PCM_FINDINGS，并核对 H1～H5 的完整对象
+反汇编引用。复用初次 `3a7ca9bc3` 的已核验记录，不重新拆库。新增 `--check-record`
+只比较原库、保留对象、原输入及既有反汇编/参数表的哈希：
+
+- `artifacts/ws63-audio/hi3322-reference-continuity-r1/result.json`：252 个不同文件匹配，
+  原记录覆盖 4 库及 182 对象；这是证据未变检查，不是重新证明调用语义。
+- `artifacts/ws63-audio/hi3322-configuration-continuity-r1/result.json`：11 个文件匹配，
+  只覆盖 H9 的两个 SAF 对象及相关输入/输出。
+- `artifacts/ws63-audio/hi3322-reference-continuity-tests-r1/result.json`：7/7 检查通过，
+  包含正常记录，以及失败记录、输入哈希错误、输出损坏、输出缺失、版本错误、
+  对象数量错误的拒绝。配置记录对应的 `hi3322-configuration-continuity-tests-r1`
+  同样 7/7 通过，两类合计 14 项。负例使用临时副本，不修改原产物。
+
+复现时将输出名改成未使用的新目录名：
+
+```sh
+python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-reference-continuity-r1 --check-record artifacts/ws63-audio/hi3322-reference-committed-r1/result.json
+python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-configuration-continuity-r1 --check-record artifacts/ws63-audio/hi3322-configuration-r1/result.json
+python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-continuity-tests-r1 --check-record artifacts/ws63-audio/hi3322-reference-committed-r1/result.json
+```
+
+`--check-record` 依赖人工选定的可信旧记录，不是数字签名认证；结果保存记录本身的
+SHA-256、当前源码提交号和 dirty 状态。若库、工具、对象或头文件变化，应回到完整
+审阅入口，不能更改旧记录中的哈希以获取通过。此轮未构建、烧录或复位，也未修改
+周期、聚合、缓存或调度策略，没有新增硬件验收结果。
+
+当前源码前置基线 `816248cc366d20a482bee27d6ee1d4623cb0cb5e`；该阶段为配置核心
+主机/静态验证，原生正向配置和正式 PCM 会话未完成。当前板上最近验证镜像仍为
+`4da488ee309596cd890a5cc927a6e052d1d34d1e` 对应诊断固件，23121305=node1/G、
+23121301=node2/T；精确固件哈希及两种角色日志见 `pcm-close-milestone.txt` 和
+`artifacts/ws63-audio/pcm-close-milestone/release.json`。本轮还核对这两个阶段 release 索引中的 38 项证据文件哈希，结果保存在
+`artifacts/ws63-audio/hi3322-reference-continuity-r1/ws63-evidence.json`；这仅为既有证据
+完整性检查，不增加硬件通过轮次。本轮开始已存在的配置所有者/
+服务属性接线草稿保持未提交、未验收，不能写成已安装功能。
+
+下一实现仍按 execution-plan.txt 的 C/D 工作包：补齐正向 SSAP 配置的实际媒体实例
+归属、原生 ISO 联动和状态事件，同时验证负面清理。H3/H9 用于配置评审，H5/H8 用于
+任务交付和所有权评审；随后才逐项收敛 M3～M5。5ms/160B 仍仅为优化实验计划，
+原始 10ms/320B 与 60ms 接收目标缓存、全部 M0～M5 门槛保持不变。

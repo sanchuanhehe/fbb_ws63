@@ -7,18 +7,72 @@ from pathlib import Path
 import tempfile
 
 from audit_hi3322_reference import (DEFAULT_REFERENCE, DEFAULT_SDK, DEFAULT_TOOLS,
-                                    ROOT, audit)
+                                    ROOT, audit, check_record)
+
+
+def record_tests(record, output):
+    """Corrupt only temporary prior records/evidence; never modify originals."""
+    checks = []
+    cases = ('matching', 'failed-audit', 'input-bytes', 'output-bytes',
+             'missing-output', 'archive-pin', 'object-count')
+    for case in cases:
+        with tempfile.TemporaryDirectory(prefix='ws63-hi3322-record-') as tmp:
+            copied = Path(tmp)
+            prior = json.loads(record.read_text())
+            for name in prior['outputs']:
+                (copied / name).symlink_to(record.parent / name)
+            expected = None
+            if case == 'failed-audit':
+                prior['passed'] = False
+                expected = 'did not pass'
+            elif case == 'input-bytes':
+                # Alter expected bytes; the source itself must remain intact.
+                prior['inputs']['manifest.json'] = '0' * 64
+                expected = 'recorded SHA-256 mismatch'
+            elif case in ('output-bytes', 'missing-output'):
+                target = copied / next(iter(prior['outputs']))
+                target.unlink()
+                if case == 'output-bytes':
+                    target.write_bytes(b'corrupted retained evidence')
+                    expected = 'recorded SHA-256 mismatch'
+                else:
+                    expected = 'No such file'
+            elif case == 'archive-pin':
+                prior['libraries']['libbth_saf.a']['sha256'] = '0' * 64
+                expected = 'pinned version mismatch'
+            elif case == 'object-count':
+                prior['verified_objects'] = 0
+                expected = 'Unexpected prior object count'
+            candidate = copied / 'result.json'
+            candidate.write_text(json.dumps(prior))
+            with (output / (case + '.log')).open('w') as log, redirect_stdout(log):
+                rc = check_record(DEFAULT_REFERENCE, candidate, output / case)
+            result = json.loads((output / case / 'result.json').read_text())
+            ok = (rc == 0 and result['passed']) if expected is None else (
+                rc == 1 and not result['passed'] and
+                any(expected in error for error in result['errors']))
+            checks.append({'case': case, 'passed': ok, 'returncode': rc,
+                           'expected_error': expected})
+    report = {'passed': all(c['passed'] for c in checks), 'checks': checks,
+              'scope': 'prior-record freshness tests only; no extraction/device access'}
+    (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+    return 0 if report['passed'] else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='Fresh artifact directory name')
-    parser.add_argument('--configuration', action='store_true', help='Test the two-object incremental review')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--configuration', action='store_true', help='Test the two-object incremental review')
+    mode.add_argument('--check-record', type=Path, help='Test prior-record freshness without re-extraction')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
         parser.error('name must be one new directory name')
     output = ROOT / 'artifacts/ws63-audio' / args.name
     output.mkdir(parents=True, exist_ok=False)
+    if args.check_record:
+        return record_tests(args.check_record.resolve(), output)
     checks = []
 
     def check(case, reference, expected_error=None):

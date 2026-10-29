@@ -38,6 +38,61 @@ def object_path(reference, library, member):
     return reference / library / ('' if library == 'libbth_gle' else 'objects') / member
 
 
+def check_record(reference, record, output):
+    """Check unchanged evidence against a trusted prior audit, without extraction.
+
+    This is a freshness check, not a new disassembly/semantic review or an
+    authentication of the prior JSON. Its hash is retained for review.
+    """
+    output.mkdir(parents=True, exist_ok=False)
+    report = {'scope': 'prior static audit freshness only; no new semantic/RF acceptance',
+              'repository': repository_state(), 'record': str(record),
+              'checked': {}, 'errors': []}
+
+    def check(path, expected):
+        actual = sha(path.read_bytes())
+        if actual != expected:
+            raise ValueError(f'{path}: recorded SHA-256 mismatch')
+        report['checked'][str(path)] = actual
+
+    try:
+        data = record.read_bytes()
+        report['record_sha256'] = sha(data)
+        previous = json.loads(data)
+        if previous['passed'] is not True or previous['errors']:
+            raise ValueError('Prior audit did not pass')
+        libraries = previous['libraries']
+        if set(libraries) not in (set(PINNED), {'libbth_saf.a'}):
+            raise ValueError('Unexpected prior library set')
+        count = sum(len(lib['objects']) for lib in libraries.values())
+        if count != (182 if len(libraries) == 4 else 2) or previous['verified_objects'] != count:
+            raise ValueError('Unexpected prior object count')
+        report['prior_verified_objects'] = count
+        for name, lib in libraries.items():
+            if lib['sha256'] != PINNED[name][0]:
+                raise ValueError(f'{name}: pinned version mismatch')
+            check(Path(lib['source']), lib['sha256'])
+            for member, digest in lib['objects'].items():
+                if Path(member).name != member:
+                    raise ValueError('Invalid object name')
+                check(object_path(reference, Path(name).stem, member), digest)
+        if not previous['inputs'] or not previous['outputs']:
+            raise ValueError('Missing prior evidence inventory')
+        for name, digest in previous['inputs'].items():
+            check(reference / name, digest)  # Absolute SDK/tool paths stay absolute.
+        for name, digest in previous['outputs'].items():
+            if Path(name).name != name:
+                raise ValueError('Invalid output name')
+            check(record.parent / name, digest)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        report['errors'].append(str(error))
+    report['passed'] = not report['errors']
+    (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps({'passed': report['passed'], 'checked_files': len(report['checked']),
+                      'errors': report['errors'], 'result': str(output / 'result.json')}))
+    return 0 if report['passed'] else 1
+
+
 def audit(reference, sdk, tool_dir, output, configuration=False):
     output.mkdir(parents=True, exist_ok=False)
     report = {'scope': 'static provenance and regenerated evidence only; no RF/latency acceptance',
@@ -135,10 +190,15 @@ def main():
     parser.add_argument('--reference', type=Path, default=DEFAULT_REFERENCE)
     parser.add_argument('--sdk', type=Path, default=DEFAULT_SDK, help='Header source root')
     parser.add_argument('--tool-dir', type=Path, default=DEFAULT_TOOLS)
-    parser.add_argument('--configuration', action='store_true', help='Incremental review of two SAF configuration objects only')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--configuration', action='store_true', help='Incremental review of two SAF configuration objects only')
+    mode.add_argument('--check-record', type=Path, help='Check a trusted prior result and its files without extracting/disassembling')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
         parser.error('name must be one new directory name')
+    if args.check_record:
+        return check_record(args.reference.resolve(), args.check_record.resolve(),
+                            ROOT / 'artifacts/ws63-audio' / args.name)
     return audit(args.reference.resolve(), args.sdk.resolve(), args.tool_dir.resolve(),
                  ROOT / 'artifacts/ws63-audio' / args.name, args.configuration)
 

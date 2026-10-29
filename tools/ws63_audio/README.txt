@@ -720,3 +720,17 @@ a clock-calibrated sink, proof of99.9% RF delivery or full jitter tolerance.
 13 offline evidence groups include timing, early/future submission and missing
 injection counterexamples. Historical pass/fail runs retain their original
 scope. See docs/ws63_audio/tx-prefill-milestone.txt for actual outcomes.
+
+Prior Hi3322 record freshness (no extraction, disassembly, build or device access)
+  python3 tools/ws63_audio/audit_hi3322_reference.py NAME --check-record artifacts/ws63-audio/hi3322-reference-committed-r1/result.json
+  python3 tools/ws63_audio/test_hi3322_reference.py TESTNAME --check-record artifacts/ws63-audio/hi3322-reference-committed-r1/result.json
+Needs Python3 and all files referenced by that trusted prior audit; compiler tools
+are only hashed, never executed. Also accepts a prior --configuration result.
+Checks pinned archives, retained objects, recorded inputs and generated evidence;
+outputs NEW artifacts/ws63-audio/NAME/result.json with prior-record hash, current
+repository provenance, checked hashes and failures. Exit 1 on missing/changed
+files or rejected record. Mutually exclusive with --configuration. This verifies
+unchanged evidence, not authenticity of an arbitrary JSON or semantic/hardware
+acceptance. Changed libraries/ABI require a new full review, not edited old hashes.
+Tests cover matching evidence and six corrupt/missing/failed-record cases using
+temporary copies. Existing original files and records are never modified.
