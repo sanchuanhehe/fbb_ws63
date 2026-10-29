@@ -38,6 +38,9 @@ def audit_host_link(nm, disassembly):
     }
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
+    checks['service_tree_calls_typed_adapter']='<cs_reg_character>' in body('cs_server_reg_tree')
+    checks['typed_adapter_keeps_native_allocator']='<native_cs_reg_character>' in body('cs_reg_character')
+    checks['original_registration_does_not_reenter']='<cs_reg_character>' not in body('native_cs_reg_character')
     checks['info_task_identity_alias_matches']=address('native_ssapc_exchange_info_task_send')==address('ssapc_exchange_info_task_send')
     completion=int(address('gle_hci_cmd_send_proc_cbk'),16)
     checks['command_removal_callback_is_owner_hook']=bool(re.search(

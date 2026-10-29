@@ -553,3 +553,20 @@ hardware. audit_iob_abi.py records actual native event/base consumers; final ELF
 audits now include63 LLCP/TX/RX conditions.640B RF is not claimed from models.
 See docs/ws63_audio/periodic-sdu-milestone.txt for exact source, raw evidence,
 firmware hashes, reproduction and unverified boundaries.
+
+Native typed service registration ABI audit
+--------------------------------------------
+python3 tools/ws63_audio/audit_service_abi.py NEW_ABI
+Reads only the pinned Host archive using the bundled RISC-V nm/ar/objdump;
+requires Python3 and the SDK toolchain. Preserves original builder, registered
+item, UUID and cleanup functions, relocations, source revision and hashes in
+artifacts/ws63-audio/NEW_ABI. Does not access, flash or reset devices.
+
+prepare_overlay.py now also aliases/weaken cs_reg_character in the isolated
+Host overlay. It never changes the vendor library. build_audio.py checks all
+three final tree/adapter/original call relationships (18 Host checks total).
+test_host.py NEW --sanitize runs20 model groups including typed registration,
+permission/data restrictions, native allocation failure, stale handles and
+native-delete-before-forget. No remote service discovery is claimed by models
+or ELF checks. Production service admission remains open; see
+ docs/ws63_audio/service-db-milestone.txt for the exact next integration gate.

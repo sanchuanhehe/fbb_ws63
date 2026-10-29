@@ -44,11 +44,21 @@ def prepare_host(out):
         '--add-symbol=native_cs_task_send=.text.cs_task_send:0,global,function',
         '--weaken-symbol=cs_task_send',obj],check=True)
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
+    # Native tree registration copies member+2 into item+2. Type explicitly
+    # claimed methods/events before that copy; preserve the original allocator.
+    symbol='cs_reg_character'
+    if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in symbols.splitlines()):
+        raise RuntimeError('Host service registration ABI changed')
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
+        '--weaken-symbol='+symbol,obj],check=True)
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     after = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',obj], text=True)
     (out/'cs_ui.after.asm').write_text(after)
     nm = subprocess.check_output([TOOL/'riscv32-linux-musl-nm',obj],text=True)
-    if ' W cs_task_send' not in nm or ' T native_cs_task_send' not in nm:
-        raise RuntimeError('Host overlay gate/alias binding mismatch')
+    for symbol in ('cs_task_send','cs_reg_character'):
+        if ' W '+symbol not in nm or ' T native_'+symbol not in nm:
+            raise RuntimeError('Host overlay gate/alias binding mismatch: '+symbol)
     # Calls inside this object must still name cs_task_send, not a local alias.
     if 'R_RISCV_CALL\tcs_task_send' not in after and 'R_RISCV_CALL_PLT\tcs_task_send' not in after:
         raise RuntimeError('No interposable native task calls found')
@@ -76,6 +86,7 @@ def prepare_host(out):
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
         'command_completion_alias':'native_gle_hci_cmd_send_proc_cbk; owned command only',
+        'service_registration_alias':'native_cs_reg_character; explicit claimed members only',
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope':'link-time ABI adaptation; no channel binding or RF verification',

@@ -1,0 +1,107 @@
+Typed native SSAP service registration
+=======================================
+2026-10-29. Goal ACTIVE; M0-M5 incomplete.
+Source predecessor:f927c32ebafe336cdb337ff1e6b607c7da2a18f6.
+Exact local commit and evidence hashes are bound after commit in
+artifacts/ws63-audio/service-db-milestone/release.json.
+
+Reason and verified local boundary
+-----------------------------------
+The public SDK has service/property registration and method/event discovery,
+but no method/event registration API. T/XS20001-2025 table31 requires category3
+for a standard method and4 for an event; a writable property is not a method.
+T/XS30003-2025 appendixA assigns0605/1017/1018 to stream management/control point/
+state event. The complete service also requires source/sink access points and
+capability publication. This change does not advertise that incomplete service.
+
+Pinned Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0:
+ sapi_ssaps_add_service builds48B service: UUID+4, primary category+45, protocol+47.
+ cs_add_property builds40B member: handle+0, category+2, UUID+3, operation+20,
+ value pointer+24, descriptor list+28, permissions+36.
+ sapi_ssaps_add_property hardcodes member category2.
+ cs_server_reg_tree first registers service, then cs_reg_character for each
+ member; it owns native range allocation and registration callbacks.
+ cs_reg_character copies member category+2, UUID+3, permissions+36 and operations
+ +20 into cs_item_reg; native registered item is44B: handle+0, category+2,
+ UUID+4, operation+24, permissions+28, value pointer+40.
+ uuid_getu2 reads UUID bytes15/16, NOT bytes1/2; byte0 is length2.
+ ssaps_add_property_sync returns a provisional SDK handle, not proof of the
+ eventual native item identity. Resolve must follow actual start completion.
+ cs_reg_character resides in cs_ui.c.obj, same object as cs_server_reg_tree;
+ --wrap alone cannot prove interception. The pinned overlay retains an alias
+ native_cs_reg_character and weakens only the original symbol. Final ELF audit
+ requires native tree -> new adapter -> original allocator, with no recursion.
+
+Original producer/consumer/cleanup functions and relocations are preserved by
+abi-service-db-r1, generated with tools/ws63_audio/audit_service_abi.py.
+No foreign SDK struct layout or address was used. Referenced standards are
+local opensparklink sparklink-standards T/XS20001-2025 sections7.2.3/7.2.4 and
+T/XS30003-2025 section7.1; source service enumeration in opensparklink's
+communication_nearlink_service/.../ssaps_server_find.c was read as architecture
+reference only. No reference implementation was copied.
+
+Adapter contract
+-----------------
+ws63_native_service_prepare reserves up to4 explicit (service UUID,member UUID,
+category) claims on one serialized Host task before normal SDK service start.
+Only standard primary SLE services with an exact claim are adapted. Unclaimed
+members, other UUIDs/protocols and custom services keep the native implementation.
+The builder remains native; this is not a second protocol dispatcher or DB.
+
+A claimed member must have no value, descriptors or operation flags; a method
+may retain security permission bits0x1c only, an event must have no permissions.
+These follow T/XS20001 tables37/38. Illegal property fields are rejected, not
+silently stripped to produce a successful registration. The adapter sets its
+category before native item allocation, then checks actual registered service
+and member UUID/category/handle. It exposes handles only after successful checks.
+Duplicate attempts and wrong task/ISR/reentry fail. Native allocation failure
+returns RESOURCE; inconsistent registered data returns DATA; later removal/type
+or UUID change returns STALE. No new allocation is introduced by the adapter.
+
+On any partial start failure, the caller must delete the actual native service;
+this helper cannot roll back a tree it does not own or report start success.
+forget refuses while any recorded member/service handle remains, including
+corrupt or reused entries. Caller must forget after confirmed native deletion
+and before re-registering an identical service; it must not infer lifecycle from
+UUID equality. One outstanding instance per claimed service/member tuple is
+supported; multi-client runtime session state is a separate service obligation.
+Method dispatch must still check handle type and actual current security. This
+module does not bypass authentication or implement event send/receive semantics.
+
+Validation and boundaries
+---------------------------
+host-service-db-r2:20/20 ASan/UBSan groups PASS. New DB model checks method/event
+categories, permission preservation, no data/operation/descriptors, invalid
+security flags, unowned/protocol/service passthrough, duplicate claims/attempts,
+allocation failure, post-registration corruption, stale lookup, full claim pool,
+wrong-task/ISR calls, and delete-before-forget. These are HOST MODELS, not RF.
+host-service-db-r1/build-service-db-node1-r1 are intermediate artifacts before
+tightening the table37/38 zero-data/operation/security rules; keep them historical.
+build-service-db-node1-r2:RISC-V build PASS; Host18/config27/LLCP63 static
+checks PASS, including actual cs_server_reg_tree interception and original
+allocator fallback. Signed image SHA256:
+fcd3862299178e87ff4421d165cbca2a4a7208647405ac8380df461c947030c1
+Final assertion-only overlay-tool change was independently executed as
+ overlay-service-db-check-r1. Three modified object files match final-build
+ bytes. Initial full-archive equality assertion failed because archive headers
+ differ; comparison.json retains those differences. No claim of whole-archive
+ reproducibility is made from matching object code.
+
+No boards flashed/reset/accessed for this milestone. No positive standard
+method/event discovery, audio configuration, capabilities, PCM service or GT-TE
+pass is claimed. The backend remains capability-gated. The shim is linked but
+has no production registration caller yet; existing control firmware does not
+claim audio-service success. Next work must register the actual service members,
+verify remote discovery and methods/events, then bind real configuration/start/
+stop results to the public session and ISO paths. This boundary does not complete
+M0/M2, security, DLI, long-run recovery or full ordinary SLE regression.
+
+Reproduction (repository root; no device side effects)
+-------------------------------------------------------
+export TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+python3 tools/ws63_audio/audit_service_abi.py NEW_ABI
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish --pcm-pdu
+Requires the installed pinned SDK RISC-V toolchain, Python3, CMake/host compiler
+and ASan/UBSan runtime for models. All outputs go to fresh ignored artifacts
+subdirectories; the original vendor library is hash-checked and never edited.

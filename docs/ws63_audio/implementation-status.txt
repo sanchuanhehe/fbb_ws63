@@ -5,9 +5,9 @@ index, not a copy of historical progress notes. execution-plan.txt contains the
 remaining contracts and ordered work packages. The complete goal is still
 present in get_goal; it must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:4f461ef3409f6f70c0c18718ec8d2f10fb7654b2.
+Current source predecessor:f927c32ebafe336cdb337ff1e6b607c7da2a18f6.
 For this change's commit, firmware hashes, exact tests and limitations see
-periodic-sdu-milestone.txt and artifacts/ws63-audio/periodic-sdu-milestone/release.json.
+service-db-milestone.txt and artifacts/ws63-audio/service-db-milestone/release.json.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -51,7 +51,11 @@ SSAP:
   disconnect cleanup and coalesced Host-task polling. Real negative method
   transaction/standard invalid-handle response and ordinary connection cleanup.
   ssap-method-milestone.txt, native-ssap-abi.txt, control-milestone.txt.
-  Positive audio services, method/event discovery and capability/configuration
+  Explicit native method/event type registration is now implemented with native
+  allocator/permissions preserved, post-registration lookup and delete guards.
+  service-db-milestone.txt:20 host groups and final ELF call-site checks pass.
+  No production service-registration caller or remote typed-discovery evidence
+  yet. Positive services, method/event delivery and capability/configuration
   workflow are not complete.
 Parameters/time/maps:
   Pinned live-parent snapshots, generation and fresh-reference validation,
