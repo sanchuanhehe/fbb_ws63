@@ -6,6 +6,14 @@
 static uint8_t service[48],member[40],db_service[44],db_member[44];
 static unsigned calls,allocation_fail,corrupt,live_service,live_member,in_irq;
 static long tid=7;
+static uint16_t response_id,response_status,response_length;
+static uint8_t response_bytes[256];static unsigned response_fail;
+uint32_t uapi_ssaps_send_response(uint16_t id,uint16_t status,uint16_t length,const uint8_t *value)
+{
+    response_id=id;response_status=status;response_length=length;
+    if(length)memcpy(response_bytes,value,length);
+    return response_fail;
+}
 static const uint8_t std_base[14]={0x37,0xbe,0xa8,0x80,0xfc,0x70,0x11,0xea,0xb7,0x20,0,0,0,0};
 int uuid_check_std_base(const void *p) { return !memcmp((const uint8_t *)p+1,std_base,14); }
 static uint8_t extra[44],encoded[64];
@@ -67,7 +75,7 @@ int main(void)
     encoding();
     uint16_t h=123;
     assert(ws63_native_service_prepare(0,0x1017,3)==AUDIO_E_ARGUMENT);
-    assert(ws63_native_service_prepare(0x605,0x1017,2)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_service_prepare(0x605,0x1017,1)==AUDIO_E_ARGUMENT);
     in_irq=1;assert(ws63_native_service_prepare(0x605,0x1017,3)==AUDIO_E_CONTEXT);in_irq=0;
     setup();assert(cs_reg_character(service,member)==17 && db_member[2]==2);deleted(); /* unowned untouched */
     setup();assert(ws63_native_service_prepare(0x605,0x1017,3)==AUDIO_OK);
@@ -107,5 +115,29 @@ int main(void)
     assert(ws63_native_service_prepare(0x605,0x1030,4)==AUDIO_E_RESOURCE);deleted();
     setup();assert(ws63_native_service_prepare(0x605,0x1017,3)==AUDIO_OK);
     memset(member+4,0,14);assert(cs_reg_character(service,member)==17 && db_member[2]==2);deleted();
+    setup();uuid(member+3,0x1015);member[36]=0x11;member[20]=1;
+    assert(ws63_native_service_prepare(0x605,0x1015,WS63_SERVICE_PROPERTY)==AUDIO_OK);
+    assert(cs_reg_character(service,member)==17 && member[2]==2 && db_member[28]==0x11);
+    assert(ws63_native_service_resolve(0x605,0x1015,&h)==AUDIO_OK && h==17);deleted();
+    setup();assert(ws63_native_service_prepare(0x605,0x1015,WS63_SERVICE_PROPERTY)==AUDIO_OK);
+    uint8_t value[]={1,2,0,0};
+    assert(ws63_native_service_respond(0x1234,0,value,4)==AUDIO_OK);
+    value[0]=9;assert(response_id==0x1234 && !response_status && response_length==4 && response_bytes[0]==1);
+    assert(ws63_native_service_respond(0x1235,9,NULL,0)==AUDIO_OK && response_status==9 && !response_length);
+    assert(ws63_native_service_respond(0x1235,9,value,4)==AUDIO_E_ARGUMENT);
+    tid=8;assert(ws63_native_service_respond(0x1235,0,value,4)==AUDIO_E_CONTEXT);tid=7;
+    in_irq=1;assert(ws63_native_service_respond(0x1235,0,value,4)==AUDIO_E_CONTEXT);in_irq=0;
+    response_fail=22;assert(ws63_native_service_respond(0x1235,0,value,4)==AUDIO_E_RESOURCE);response_fail=0;deleted();
+    /* Authorization cannot be silently removed, nor can writes/value storage
+     * be smuggled into the explicitly dynamic read-only property contract. */
+    for(unsigned kind=0;kind<4;kind++) {
+        setup();uuid(member+3,0x1015);member[36]=0x11;member[20]=1;
+        if(kind==0)member[36]=1;
+        if(kind==1)member[20]=5;
+        if(kind==2)member[24]=1;
+        if(kind==3)member[36]=0x13;
+        assert(ws63_native_service_prepare(0x605,0x1015,WS63_SERVICE_PROPERTY)==AUDIO_OK);
+        before=calls;assert(!cs_reg_character(service,member) && calls==before);deleted();
+    }
     puts("native typed service registration and discovery mask model passed");return 0;
 }

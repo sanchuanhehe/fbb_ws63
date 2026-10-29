@@ -18,6 +18,9 @@ FUNCTIONS = (
     'uuid_check_std_base', 'ssapc_split_service_by_type.constprop.16', 'ssapc_discovery_service_rsp',
     'uuid_setu2', 'uuid_getu2', 'uuid_get', 'ssapc_create_service',
     'ssapc_internal_discovery_service_cbk', 'ssapc_encode_discovery_service.isra.12',
+    'ssaps_read_req_handle', 'ssaps_read_req_cbk_handle', 'ssaps_read_by_uuid_req_handle',
+    'ssaps_send_response', 'gle_ssaps_send_response', 'ssapc_read_req', 'ssapc_read_req_by_uuid',
+    'uapi_ssaps_send_response', 'ssaps_send_user_response',
 )
 
 

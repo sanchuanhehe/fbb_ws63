@@ -7,6 +7,28 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_pcm_properties(self):
+        from lifecycle_evidence import property_checks,property_pair_matches
+        values={0x1015:'01010000',0x1016:'02020000',0x1019:'012122002300',
+                0x101a:'0100000000001401020400020102030101040102050101060240010101000000',
+                0x1077:'01000000',0x101f:'022125002600',
+                0x1020:'0100000000001401020400020102030101040102050101060240010101000000',0x1078:'01000000'}
+        handles=[19,20,33,34,35,36,37,38]
+        lines=['PCM_PROPERTY_SERVICE uuid=0605 first=16 last=20 irq=0',
+               'PCM_PROPERTY_SERVICE uuid=0606 first=32 last=38 irq=0']
+        for (u,v),h in zip(values.items(),handles):
+            lines += [f'PCM_PROPERTY_LOCAL uuid={u:04x} handle={h} irq=0',
+                      f'PCM_PROPERTY_READ uuid={u:04x} handle={h} length={len(v)//2} value={v} irq=0',
+                      f'PCM_PROPERTY_SERVE handle={h} request=1 status=0 length={len(v)//2} result=0 irq=0']
+        log=('\n'.join(lines)+'\n').encode();checks,row=property_checks(log)
+        self.assertTrue(all(checks.values()),checks)
+        self.assertTrue(property_pair_matches({'a':{'properties':row},'b':{'properties':row}}))
+        for before,after in ((b'012122002300',b'012123002200'),(b'irq=0',b'irq=1'),
+                             (b'length=32',b'length=31'),(b'status=0',b'status=9'),
+                             (b'uuid=1015',b'uuid=1016')):
+            self.assertFalse(all(property_checks(log.replace(before,after))[0].values()))
+        self.assertFalse(all(property_checks(log+log)[0].values()))
+
     def test_source_prefill_gate(self):
         from lifecycle_evidence import pcm_source_checks
         log=(b'PCM_PREFILL origin=100000 eligible=120000 buffer_us=20000 period_us=10000 credits=2 irq=0 scope=local-tx-not-e2e\n'

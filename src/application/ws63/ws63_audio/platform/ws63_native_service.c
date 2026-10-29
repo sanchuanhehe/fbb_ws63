@@ -6,6 +6,7 @@ extern void *cs_find_item_by_handle(void *,uint16_t);
 extern void *g_ssap_item_list[2];
 extern int uuid_check_std_base(const void *);
 extern uint16_t native_ssapc_encode_discovery_service(void *,uint8_t *,uint16_t,uint8_t,uint8_t);
+extern uint32_t uapi_ssaps_send_response(uint16_t,uint16_t,uint16_t,const uint8_t *);
 typedef struct {
     uint16_t service_uuid,member_uuid,handle,service_handle;
     uint8_t category,used,attempted;
@@ -19,6 +20,12 @@ static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<
  * NOT bytes1..2. Verified uuid_setu2/uuid_getu2 in the pinned Host archive. */
 static int uuid(const uint8_t *p,uint16_t wanted) { return p[0]==2 && uuid_check_std_base(p) && u16(p+15)==wanted; }
 static int context(void) { return !osal_in_interrupt() && (!have_owner || osal_get_current_tid()==owner); }
+audio_result ws63_native_service_respond(uint16_t request,uint8_t status,const uint8_t *value,uint16_t length)
+{
+    if(!context() || !have_owner || registering)return AUDIO_E_CONTEXT;
+    if(length>256 || (length && !value) || (status && length) || status>0x13)return AUDIO_E_ARGUMENT;
+    return uapi_ssaps_send_response(request,status,length,value)?AUDIO_E_RESOURCE:AUDIO_OK;
+}
 static claim *find(uint16_t service,uint16_t member)
 {
     for(unsigned n=0;n<WS63_SERVICE_MEMBERS;n++)if(claims[n].used &&
@@ -28,7 +35,7 @@ static claim *find(uint16_t service,uint16_t member)
 audio_result ws63_native_service_prepare(uint16_t service,uint16_t member,uint8_t category)
 {
     if(!context() || registering)return AUDIO_E_CONTEXT;
-    if(!service || !member || (category!=WS63_SERVICE_METHOD && category!=WS63_SERVICE_EVENT))return AUDIO_E_ARGUMENT;
+    if(!service || !member || category<WS63_SERVICE_PROPERTY || category>WS63_SERVICE_EVENT)return AUDIO_E_ARGUMENT;
     if(find(service,member))return AUDIO_E_BUSY;
     for(unsigned n=0;n<WS63_SERVICE_MEMBERS;n++)if(!claims[n].used) {
         claims[n]=(claim){.service_uuid=service,.member_uuid=member,.category=category,.used=1,.result=AUDIO_E_BUSY};
@@ -71,15 +78,20 @@ uint16_t cs_reg_character(void *service,void *member)
     if(!context() || registering) { c->result=AUDIO_E_CONTEXT;return 0; }
     if(c->attempted) { c->result=AUDIO_E_STATE;return 0; }
     c->attempted=1;c->service_handle=u16(s);
-    /* Zero-value native builder nodes only. Do not reinterpret a property
-     * with data, descriptors, read/write operations or a foreign category.
+    /* Zero-value native builder nodes only. Methods/events cannot carry data,
+     * descriptors or property operations. Explicit dynamic READ properties
+     * retain their category, READ permission and required app authorization.
      * T/XS20001 tables37/38: methods carry security permissions only; events
      * have neither data nor permissions. Never silently strip unsafe flags. */
     unsigned nonempty=0;
-    for(unsigned n=20;n<36;n++)nonempty|=m[n]; /* operations/value/descriptors */
+    unsigned start=c->category==WS63_SERVICE_PROPERTY?24u:20u;
+    for(unsigned n=start;n<36;n++)nonempty|=m[n]; /* value/descriptors, plus method operations */
     uint16_t permissions=u16(m+36);
+    int flags=c->category==WS63_SERVICE_PROPERTY?
+        (u16(m+20)==1 && !u16(m+22) && (permissions&0x11u)==0x11u && !(permissions&~0x1du)):
+        (!(permissions&~0x1cu) && (c->category!=WS63_SERVICE_EVENT || !permissions));
     if(!c->service_handle || m[2]!=2 || u16(m)!=0 || nonempty ||
-       (permissions&~0x1cu) || (c->category==WS63_SERVICE_EVENT && permissions)) {
+       !flags) {
         c->result=AUDIO_E_DATA;return 0;
     }
     registering=1;m[2]=c->category;

@@ -1,0 +1,107 @@
+PCM properties on real SSAP (2026-10-29; partial milestone)
+=========================================================
+Predecessor63c788943. Goal remains active; no M0-M5 completion is claimed.
+Source: app/audio_service_properties.[ch], audio_service_catalog.c,
+audio_control.c and platform/ws63_native_service.[ch] under
+src/application/ws63/ws63_audio/. Enabled only by --service-properties, which
+requires --service-db. Original method/event comparison remains selectable.
+
+Actual implementation / ABI evidence
+------------------------------------
+Register eight empty dynamic READ properties, preserving the native allocator,
+UUID base, category, permissions and service lifetime. The existing native
+claim registry now reserves12 entries; only explicit claimed read properties
+with READ+AUTHORIZATION, no value/descriptors/write operations, are admitted.
+0605: source1015 and sink1016 AP. 0606: source1019 group/101a capability/1077
+stream type and sink101f group/1020 capability/1078 stream type. Method1017 and
+event1018 still exist and retain their separately typed discovery path.
+Properties advertise the actually exercised320B PCM size, unicast and undefined
+stream type; they do not declare5ms or640B RF support. APs remain unconfigured.
+Readiness waits for actual native service-start completion and resolves every
+native handle. Group values refer to those resolved handles, never guessed ones.
+
+Original static evidence: artifacts/ws63-audio/service-property-abi-r2/.
+audit_service_abi.py pins the existing Host archive and extracts the original
+read, public response, uapi response and queued response-handler objects.
+ssaps_read_req_handle checks READ operation, actual authentication/encryption,
+then AUTHORIZATION. Without authorization it sends DB contents immediately;
+the later callback cannot replace that already-sent value. With authorization
+it retains a pending request and waits for the application response.
+This candidate uses the latter path. A bounded four-entry mailbox copies only
+request metadata; Host poll validates active connection, owned handle and
+value type, builds at most32 bytes, and responds outside ISR. Overflow fails the
+campaign and tears down the connection; no unbounded queue is created.
+
+Important verified SDK gap: ssaps_send_response has a public status field but
+loads a1=0 at offset0x68 before calling uapi_ssaps_send_response. The adapter
+calls the pinned uapi directly with the actual status. That function packs it
+at envelope offset0, copies payload and calls sapi; gle_ssaps_send_response
+copies again into its queued Host message. The stack buffer is no longer
+borrowed after return. Success is enqueue acceptance, not peer ACK.
+The host model covers nonzero error preservation, capacity/argument checks,
+copy lifetime, ISR/foreign-task rejection and native allocation failure.
+No denial/error response has yet been exercised over radio. The test connection
+authorization policy is NOT authentication/encrypted PCM/M4 acceptance.
+
+Peer discovery uses the original native type3 property dispatcher; type4/5
+remain with the sole method engine. Eight reads are serialized. The public SDK
+explicitly reserves read_data.handle/type; correlation uses the actual active
+connection and one pending request. Bytes are copied before callback return.
+The independent analyzer compares literal standard values, group references,
+service ranges and peer/local handles across BOTH boards; flags alone cannot pass.
+
+Evidence / actual result
+-------------------------
+host-service-properties-r1:21/21 ASan+UBSan host groups PASS. New property and
+response checks run in native_typed_service_registration; application scheduling
+is covered by real-board evidence below, not pretended to run in that model.
+service-properties-evidence-tests-r1.log:14/14 analyzer groups PASS, including
+wrong values, swapped group references, duplicate/missing records and ISR logs.
+build-service-properties-node1-r1 and node2-r1: RISC-V builds/ABI audits PASS,
+property poll/peer/ready functions present in final linked ELF. Source snapshots,
+ELF/map/firmware and manifests retained. A later explanatory C comment does not
+change executable source; release manifest records exact differences.
+Signed image hashes:
+node1 e3f66830fffb66c56d687849d98a958f9e930deb88e439b3c81d0308091bbf5c
+node2 d3997f56a3af36ee31922d82135041ca7bf3899d6e7bbf894c349c67ff87f999
+flash-service-properties-301-r1 and -305-r1: serial flash completed, app0x230000
+only; processes exited0. Installed mapping301=node1/G,305=node2/T.
+
+control-service-properties-forward-r1: OVERALL FAIL, independent-replay also FAIL.
+Both boards passed ALL property checks: eight local registrations, eight actual
+peer reads, eight served reads, exact capability/AP/type bytes and correct group
+references; paired handle correspondence PASS. Actual service ranges605=16..20,
+606=21..27; methods/events17/18, AP19/20, groups22/25, capabilities23/26,
+types24/27. All property-serving and read-validation log contexts irq=0.
+This is real two-board property evidence, not positive configuration or PCM
+service acceptance. Runtime method handler still rejects execution.
+
+Subsequent existing periodic PCM regression:305 received80/80,301 received79/80.
+TXPD restored10/10 on G,9/9 on T; buffers6/6. The G content-failure verdict
+caused the existing lifecycle code to return before unbind/IOB_END, while T
+completed its normal cleanup. No averaging/retry removes this failure. The
+source submission spans811ms;60s capture is not60s continuous PCM or long-test
+acceptance. One lost callback frame is not yet fully attributed.
+
+Next work
+---------
+First separate a completed resource close from its payload-test verdict so a
+bad payload result cannot skip IOB unbind and parent/Host cleanup. Keep the
+overall run failed after safe cleanup. Then swap physical roles and repeat
+properties plus the PCM comparison; reverse properties are NOT YET TESTED here.
+Continue actual positive configuration with single-step/staged rollback and
+recommendations, then native ISO and standard state events. These properties
+are a partial service integration, not a replacement for M2 or M0-M5.
+Service delete/re-register, reconnect generation isolation, slow/overflow read
+consumers, pairing/MIC,640B and full SLE remain unverified. Current campaign is
+one connection per boot. Keep Hi3322 timing/aggregation review constraints.
+
+Reproduce from root using fresh NAME directories:
+TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp; export TMPDIR
+python3 tools/ws63_audio/test_host.py NAME --sanitize
+python3 tools/ws63_audio/audit_service_abi.py NAME
+python3 tools/ws63_audio/build_audio.py NAME --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --pcm-prefill --pcm-source-stall
+Build node2 sequentially with --control-node 2. README documents authorized
+serial_flash.py and control_campaign.py commands and device effects.
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-service-properties-forward-r1 --output artifacts/ws63-audio/control-service-properties-forward-r1/independent-replay.json
+Preserve failed evidence and original ROM/Flash/r40/16B/wide-window comparisons.

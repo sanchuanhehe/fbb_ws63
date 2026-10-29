@@ -126,6 +126,14 @@ is not100SDU/s PCM. ROM/Flash/r40/16B/wide-window artifacts are preserved.
 No calibrated one-way100ms, encrypted PCM, long-running PCM or certification
 pass is claimed. See execution-plan.txt for all original acceptance thresholds.
 
+Native PCM properties (2026-10-29; partial RF evidence)
+-----------------------------------------------------
+service-properties-milestone.txt records eight actual peer property reads on
+both301G/305T boards and matching groups/handles. The overall campaign FAILED:
+G received79/80 PCM and skipped unbind after content verdict failure. Preserve
+this failure; cleanup correction and physical-role swap are next. Positive
+configuration, full service lifetime and security remain unimplemented/unverified.
+
 Standard service wire foundation (2026-10-29)
 --------------------------------------------
 service-wire-milestone.txt records bounded PCM capability/AP/group envelopes,

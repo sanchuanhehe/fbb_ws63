@@ -27,6 +27,25 @@ group/AP, control-request and response envelopes; service-wire-milestone.txt
 records scope and retained failure. Its pass does not establish native property
 binding, positive configuration, ISO completion or radio PCM acceptance.
 
+PCM property integration (explicit partial-service hardware candidate)
+  python3 tools/ws63_audio/build_audio.py NAME --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --pcm-prefill --pcm-source-stall
+Build node2 separately with --control-node 2.
+--service-properties requires --service-db. It registers source/sink APs and
+0606 PCM groups/capabilities/stream types, then discovers and reads eight actual
+peer properties. Read authorization is serviced by a four-entry task mailbox;
+only the active test connection and owned property handles are accepted. This
+is not pairing/security acceptance or positive stream-configuration admission.
+The pinned public ssaps_send_response wrapper drops error status; the bounded
+native adapter calls audited uapi_ssaps_send_response to preserve it. Passing
+the response-copy model does not prove denial/error behavior over radio.
+audit_service_abi.py NAME now preserves original read/response function ABI.
+control_campaign.py copies the property manifest flag; analyze_control.py checks
+actual returned bytes, group references and cross-board handle correspondence.
+test_control.py includes missing/duplicate/corrupt/ISR property counterexamples.
+Build/audit/replay do not access devices. Existing serial_flash.py writes the
+authorized application; control_campaign.py resets both boards and captures UART.
+service-properties-milestone.txt records actual runs, hashes and remaining gaps.
+
 Hi3322 static reference audit (read-only source; NO build/flash/reset/device access)
   python3 tools/ws63_audio/audit_hi3322_reference.py hi3322-reference-example
   python3 tools/ws63_audio/test_hi3322_reference.py hi3322-reference-tests-example

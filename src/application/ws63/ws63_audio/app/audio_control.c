@@ -3,6 +3,9 @@
  * The absent-handle method test expects a real standard
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+#include "audio_service_properties.h"
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
 static unsigned catalog_submitted;
@@ -83,6 +86,9 @@ static void found(sle_seek_result_info_t *r)
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
     (void)pair;
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_service_properties_connection(id,state==SLE_ACB_STATE_CONNECTED);
+#endif
     unsigned k=osal_irq_lock(); mailbox.conn_id=id;
     if(address) mailbox.peer=*address;
     if(state==SLE_ACB_STATE_CONNECTED) mailbox.connected=1;
@@ -106,6 +112,9 @@ static void server_info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode
 }
 static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_service_properties_service(p,status);
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
     audio_service_catalog_service(p,status);
 #else
@@ -114,6 +123,9 @@ static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errc
     unsigned k=osal_irq_lock(); if(id==0 && conn==mailbox.conn_id && !status) ++mailbox.services; osal_irq_restore(k); }
 static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_service_properties_discovered(id,conn,p,status);
+#endif
     (void)p;
     unsigned k=osal_irq_lock();
     if(id==0 && conn==mailbox.conn_id) { mailbox.discovery=1; mailbox.discovery_status=status; }
@@ -297,6 +309,11 @@ void ws63_audio_control_init(void)
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection};
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    client_callbacks.ssapc_find_property_cbk=audio_service_properties_found;
+    client_callbacks.read_cfm_cb=audio_service_properties_read;
+    server_callbacks.read_request_cb=audio_service_properties_request;
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
@@ -324,6 +341,10 @@ void ws63_audio_control_poll(void *unused)
     uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
     osal_irq_restore(k);
     if(stage==0 || stage==98 || stage==99) return;
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_result property_poll=audio_service_properties_poll();
+    if(property_poll!=AUDIO_OK) { fail("property_response",(unsigned)property_poll);return; }
+#endif
     uint64_t t=now();
     if(t>deadline) { fail("deadline",stage); return; }
     if(stage==1 && enabled_done) {
@@ -400,6 +421,11 @@ void ws63_audio_control_poll(void *unused)
         audio_result cr=audio_service_catalog_peer(lcid);
         if(cr==AUDIO_E_BUSY)return;
         if(cr!=AUDIO_OK) { fail("service_discovery",(unsigned)cr);return; }
+#endif
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+        audio_result property_peer=audio_service_properties_peer(client_id,conn);
+        if(property_peer==AUDIO_E_BUSY)return;
+        if(property_peer!=AUDIO_OK) { fail("property_peer",(unsigned)property_peer);return; }
 #endif
         if(!clock_observation(1)) return;
 #ifdef WS63_AUDIO_MAP_UPDATE

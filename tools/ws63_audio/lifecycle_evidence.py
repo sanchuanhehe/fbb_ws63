@@ -153,7 +153,7 @@ def lifecycle_checks(data, role, parent_loss=False,pcm_pdu=False):
     return checks, rows
 
 
-def service_db_checks(data):
+def service_db_checks(data, properties=False):
     """Typed discovery only; no method execution or audio service admission."""
     submit=list(re.finditer(rb'SERVICE_DB_SUBMIT server=(\d+) provisional=(\d+) result=0 irq=0 scope=typed-registration-not-audio-service\r?\n',data))
     local=list(re.finditer(rb'SERVICE_DB_LOCAL result=0 method=(\d+) event=(\d+) irq=0\r?\n',data))
@@ -179,6 +179,12 @@ def service_db_checks(data):
         # Independent table58/59 decode: standard0605, real native handle range,
         # method+event bits12; old native property-only bit2 must fail.
         expected=bytes([5,3])+a[4].to_bytes(2,'little')+a[5].to_bytes(2,'little')+bytes([5,6,12])
+        if properties:
+            second=re.findall(rb'PCM_PROPERTY_SERVICE uuid=0606 first=(\d+) last=(\d+) irq=0',data)
+            wire=list(re.finditer(rb'SERVICE_DB_WIRE lcid=\d+ length=16 pdu=([0-9a-f]{32}) irq=0\r?\n',data))
+            expected=expected[:-1]+bytes([14])
+            if len(second)==1:
+                lo,hi=map(int,second[0]);expected+=lo.to_bytes(2,'little')+hi.to_bytes(2,'little')+bytes([6,6,2])
         checks['service_primary_wire']=(len(wire)==1 and bytes.fromhex(wire[0].group(1).decode())==expected and wire[0].start()<found[0].start())
     return checks,row
 
@@ -233,3 +239,38 @@ def pcm_source_checks(data,prefill,stall,timing):
         rows=re.findall(rb'PCM_SOURCE_STALL from=(\d+) until=(\d+) irq=0 scope=test-source-only\r?\n',data)
         checks['pcm_source_stall_executed']=len(rows)==data.count(b'PCM_SOURCE_STALL ')==1 and int(rows[0][1])-int(rows[0][0])==10000
     return checks
+
+
+def property_checks(data):
+    """Actual peer read bytes, independent table vectors; not configuration/PCM acceptance."""
+    ids=(0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078)
+    local=re.findall(rb'PCM_PROPERTY_LOCAL uuid=([0-9a-f]{4}) handle=(\d+) irq=0\r?\n',data)
+    reads=re.findall(rb'PCM_PROPERTY_READ uuid=([0-9a-f]{4}) handle=(\d+) length=(\d+) value=([0-9a-f]+) irq=0\r?\n',data)
+    served=re.findall(rb'PCM_PROPERTY_SERVE handle=(\d+) request=\d+ status=0 length=(\d+) result=0 irq=0\r?\n',data)
+    ranges=re.findall(rb'PCM_PROPERTY_SERVICE uuid=(060[56]) first=(\d+) last=(\d+) irq=0\r?\n',data)
+    checks={'property_local_count':len(local)==data.count(b'PCM_PROPERTY_LOCAL ')==8,
+            'property_read_count':len(reads)==data.count(b'PCM_PROPERTY_READ ')==8,
+            'property_serve_count':len(served)==data.count(b'PCM_PROPERTY_SERVE ')==8,
+            'property_service_ranges':len(ranges)==data.count(b'PCM_PROPERTY_SERVICE ')==2,
+            'property_values':False,'property_handles':False,'property_serve_handles':False}
+    own={int(u,16):int(h) for u,h in local};peer={int(u,16):int(h) for u,h,_,_ in reads}
+    row={'local':{str(k):v for k,v in own.items()},'peer':{str(k):v for k,v in peer.items()}}
+    if len(own)!=8 or len(peer)!=8 or set(own)!=set(ids) or set(peer)!=set(ids):return checks,row
+    regions={int(u,16):(int(lo),int(hi)) for u,lo,hi in ranges}
+    checks['property_handles']=(len(set(own.values()))==len(set(peer.values()))==8 and set(regions)=={0x605,0x606}
+        and all(0<h<=65535 for h in own.values()) and all(regions[0x605 if u in ids[:2] else 0x606][0]<h<=regions[0x605 if u in ids[:2] else 0x606][1] for u,h in peer.items()))
+    def expected(u,handles):
+        if u in ids[:2]:return bytes([1 if u==0x1015 else 2]*2+[0,0])
+        if u in (0x1019,0x101f):
+            source=u==0x1019
+            return bytes([1 if source else 2,0x21])+handles[0x101a if source else 0x1020].to_bytes(2,'little')+handles[0x1077 if source else 0x1078].to_bytes(2,'little')
+        if u in (0x101a,0x1020):return bytes.fromhex('0100000000001401020400020102030101040102050101060240010101000000')
+        return bytes([1,0,0,0])
+    checks['property_values']=([int(u,16) for u,_,_,_ in reads]==list(ids) and all(int(n)==len(bytes.fromhex(v.decode())) and bytes.fromhex(v.decode())==expected(int(u,16),peer) for u,_,n,v in reads))
+    checks['property_serve_handles']=(sorted((int(h),int(n)) for h,n in served)==sorted((h,len(expected(u,own))) for u,h in own.items()))
+    return checks,row
+
+
+def property_pair_matches(boards):
+    rows=[b.get('properties',{}) for b in boards.values()]
+    return len(rows)==2 and all(rows) and rows[0].get('local')==rows[1].get('peer') and rows[1].get('local')==rows[0].get('peer')

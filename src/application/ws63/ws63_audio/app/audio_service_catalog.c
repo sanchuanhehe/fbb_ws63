@@ -5,6 +5,9 @@
 #include "ws63_native_ssap.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+#include "audio_service_properties.h"
+#endif
 static struct {
     uint8_t server,started,reported,query,done,phase;
     uint16_t provisional,first,last,method,event,local_method,local_event;
@@ -36,12 +39,18 @@ audio_result audio_service_catalog_start(uint8_t server)
         e=ssaps_add_property_sync(server,catalog.provisional,&member,&ignored);
         if(e)return AUDIO_E_RESOURCE;
     }
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    r=audio_service_properties_access(server,catalog.provisional);if(r!=AUDIO_OK)return r;
+#endif
     e=ssaps_start_service(server,catalog.provisional);
     osal_printk("[AUDIOCTRL] SERVICE_DB_SUBMIT server=%u provisional=%u result=%u irq=%d scope=typed-registration-not-audio-service\r\n",server,catalog.provisional,e,osal_in_interrupt());
     return e?AUDIO_E_RESOURCE:AUDIO_OK;
 }
 void audio_service_catalog_started(uint8_t server,uint16_t handle,errcode_t status)
 {
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    if(audio_service_properties_started(server,handle,status))return;
+#endif
     unsigned k=osal_irq_lock();
     if(server!=catalog.server || handle!=catalog.provisional || catalog.started)catalog.wrong=1;
     catalog.started=1;catalog.status=status;osal_irq_restore(k);
@@ -51,6 +60,10 @@ audio_result audio_service_catalog_ready(void)
     unsigned k=osal_irq_lock();unsigned started=catalog.started,wrong=catalog.wrong;errcode_t status=catalog.status;osal_irq_restore(k);
     if(!started)return AUDIO_E_BUSY;
     if(wrong || status)return AUDIO_E_DATA;
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_result property_ready=audio_service_properties_ready(catalog.server);
+    if(property_ready!=AUDIO_OK)return property_ready;
+#endif
     if(catalog.reported)return AUDIO_OK;
     uint16_t method=0,event=0;
     audio_result r=ws63_native_service_resolve(0x0605,0x1017,&method);
@@ -62,6 +75,7 @@ audio_result audio_service_catalog_ready(void)
 void audio_service_catalog_service(const ssapc_find_service_result_t *p,errcode_t status)
 {
     if(!p || status)return;
+    if(number(&p->uuid)!=0x0605)return;
     osal_printk("[AUDIOCTRL] SERVICE_DB_FOUND first=%u last=%u len=%u uuid=",p->start_hdl,p->end_hdl,p->uuid.len);
     for(unsigned n=0;n<16;n++)osal_printk("%02x",p->uuid.uuid[n]);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());
