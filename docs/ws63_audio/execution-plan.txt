@@ -424,3 +424,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Evidence hci-rx-owner.txt,reconnect-fragment-abi-20261102-r2. Real nonempty
   hardware fragments and connection-notification serialization still need proof;
   do not call PARKED automatic recovery or close M0-M5.
+  Source8c365d8aa fragment r1 normal+both peer-reset captures now terminal;
+  evidence hci-fragment-evidence-20261102-r1. Actual remove task15 matches HCI
+  consumer15; all four observed survivor/normal links empty at removal. Nonempty
+  cleanup remains model-only. G normal restart observer FAIL with2 zero fills;
+  T PASS, original three combinedFAIL results retained and independently replayed.
+  Observed fault pools retire; still PARKED, no automatic recovery. Next targeted
+  native-fragment diagnostic and service-notification provenance must enable
+  real safe reconnect, not become substitutes for that final behavior.

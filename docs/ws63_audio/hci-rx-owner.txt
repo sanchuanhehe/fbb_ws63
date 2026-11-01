@@ -171,3 +171,46 @@ Single-link native fragment teardown, 2026-11-02 (after a38abd22)
   node2 2e6f6ac2dcfe07f0ebbe7be40db9c3428e74ed30a42491ec6c709f661a39647f
   stack-pcm-hci-fragment-node{1,2}-20261102-r1 and corresponding timer outputs
   retain static evidence; hardware validation is separate below when available.
+
+Fragment candidate hardware regression (source8c365d8aa)
+  Both r1 application images flashed successfully; each build's126 component
+  source files match8c365d8aa7889ea14b4a17e5cd49f4faa36addb8 byte-for-byte.
+  G/client/node1=23121305,T/server/node2=23121301. Normal capture60s contains
+  two1s streams; it is not a sustained60s PCM test.
+  Normal: both removals=1,nonempty=0,cleared=0,faults=0,remove_tid15. Thus the
+  removal executes on the same Host task as HCI consumption; actual fragment
+  list was EMPTY. This validates hook/context regression, not nonempty RF clear.
+  HCI G54/54,T59/59 queued/executed,pending/invalid/context_errors/rejected0.
+  Formal PCM G/T RX194/200,consumed181/194,submitted200/206,bad/duplicate/ISR0;
+  G zero2,T zero0. TX200/206UNCONFIRMED. Public pools0,credit2. Both stack peaks
+  2968/current544 out8192,overflow0. Local consume maxima70475/62425us; no E2E
+  clock calibration or100ms certification.
+  Restart observer G FAIL(callback_progress,final_callback_accounting),T PASS.
+  G cycle1 RX99/consume92/zero1,cycle2 deltaRX95/consume89/zero1. Preserve failure.
+  G native delivered/released204,service stopped8/pushed196,public state-reject2,
+  callback194,consume181,cancel-after13. The dedicated two-stream ownership ledger
+  balances; that does not turn missing or zero-filled PCM into successful data.
+  T native descriptor errors1/masked1/error_or32897 retained in raw RX_NATIVE;
+  formal callback content errors remain0. No cause attributed solely to the new
+  hook, which was reached after these stream observations. Timing/RF/phase cause
+  remains unresolved; do not discard this run or replace it with a green rerun.
+  ResetT400ms after both START: survivorG fault-8,submitted100,RX/consumed59/59,
+  zero35,TX100UNCONFIRMED. HCI48/48,task6->15, no pending/context/rejection.
+  Initial nativeTXPD/buffers2; elapsed2000ms observed pools0,credit2.
+  ResetG: survivorT fault-7,submitted79,RX/consumed67/67,zero2;
+  TX77UNCONFIRMED+2CANCELLED. HCI53/53, no pending/context/rejection.
+  Initial publicTX2/credit0,nativeTXPD/buffers2,queued1/completed1;
+  elapsed2002ms observed pools0,credit2. Both survivor fragment reports show
+  removes1/nonempty0/cleared0/faults0/tid15. Both rearm to core_generation2
+  then PARKED, without fresh PCM; these are recovery prerequisites, not
+  automatic reconnect,2s complete-stop bound or5s audio recovery success.
+  Three terminal campaigns: control-pcm-hci-fragment-{normal,reset-server,
+  reset-client}-20261102-r1. Independent replays exactly equal original results,
+  all combined FAIL preserved. hci-fragment-evidence-20261102-r1/release.json
+  hashes sources/builds/audits/flash logs/raw UART/replays; executed verify.py
+  retained alongside it. Verifier records the G restart failure without treating
+  it as a failure of evidence retention or fabricating PCM acceptance.
+  Next targeted validation must create a genuine retained native fragment in an
+  explicitly diagnostic fixture (not synthetic application success), then prove
+  native clear/reclaim on teardown. Continue service-notification queue ordering
+  and safe reattach/backoff; repeating empty-list RF trials cannot close that gap.

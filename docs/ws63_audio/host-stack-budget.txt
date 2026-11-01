@@ -567,3 +567,7 @@ Single-link HCI fragment cleanup candidates,2026-11-02
   no copied payload pool or additional task. Native fragment traversal length
   and heap cleanup add workload only for retained fragments; no complete latency
   or exceptional-path peak bound inferred. Hardware watermark remains separate.
+  Fragment r1 .su reports link-remove wrapper32B,hci_rx_finish64B (was48B),
+  external enqueue wrapper48B. Normal hardware G/T peak2968/current544,
+  size8192,overflow0. Nonempty native fragment cleanup was not exercised by
+  this short RF fixture, so its additional cleanup depth remains unmeasured.

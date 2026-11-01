@@ -484,3 +484,21 @@ observations; stale queue rejection remains model-only, and automatic reconnect,
 complete fragment lifetime and postfault PCM recovery remain unfinished. See
 `hci-rx-owner.txt` and `hci-rx-evidence-20261102-r2/release.json`. No codec,
 aggregation, radio-period, PCM-period or playback-buffer policy was changed.
+
+## H18: Native fragment lifetime on WS63 single-link teardown
+
+Hi3322 RX copy/callback/release evidence motivates explicit ownership accounting;
+it does not define WS63 teardown or justify a replacement allocator. WS63 pinned
+`reconnect-fragment-abi-20261102-r2` shows native global teardown clears retained
+HCI fragments, while the inspected individual-link path clears QoS TX and unlinks
+before freeing the device. `8c365d8aa` invokes the original RX fragment clear
+before individual unlink and preserves the native return/allocator. Task/context
+faults remain faults. The exact ABI, models and limitations are in
+`hci-rx-owner.txt`.
+
+Two-board normal and peer-reset trials observed link removal on Host task15,
+matching HCI consumption. Lists were empty at every observed removal, so real
+nonempty fragment cleanup remains unverified; models are not substituted for
+that hardware case. The normal G side had two zero-fill frames and its restart
+observer failed. Keep that result, the original aggregate FAIL and all M0-M5
+requirements. No PCM period, aggregation, buffer or TX outcome policy changed.
