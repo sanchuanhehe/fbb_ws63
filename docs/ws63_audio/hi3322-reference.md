@@ -700,3 +700,20 @@ verdicts remain FAIL. No calibrated E2E, physical-role swap, long-run or securit
 claim follows. `startup-supply.txt` holds hashes, local timing boundaries, counts,
 commands and source-dispatch-hardware-evidence-20261102-r1. Next align/verify
 supply under exchanged roles and sustained load, preserving10ms/320B/60ms.
+
+## H31: Initial source phase follows a measured WS63 producer reference
+
+Hi3322's separate frame/transport intervals remain a design reference. WS63
+79eea112 records its own native producer TCXO time and chooses an initial source
+epoch5ms ahead of a predicted subsequent producer. This5ms is preparation lead,
+not a5ms SDU capability or Hi3322 HCI unit. Endpoint queries stay task-bound and
+generation-bound; the ISR only records bounded metadata. Subsequent source
+periods still use local absolute10ms: continuous radio/source drift is NOT fixed.
+
+One G301/T305 T-Host-loss recovery run has fresh first-four wire15..18 matching
+formal peer callbacks; first actual program is104/74us after local prediction.
+Fresh formalRX499/500, zero-fill0/0 and retired pools0/credit2 are bounded hardware
+evidence, not full acceptance. Original fullFAIL and old loss/trace failures stay.
+See startup-supply.txt and source-origin-hardware-evidence-20261102-r1 for precise
+hashes and reproduction. No-loss60s builds are ready; sustained margin and eventual
+clock discipline remain to validate without increasing credits or60ms cache.

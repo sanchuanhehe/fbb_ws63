@@ -249,7 +249,7 @@ Physical-role exchange exposes remaining initial phase risk (e9ce4199)
   Defer these old-phase runs to implement initial source/radio phase margin;
   retaining builds does not constitute a sustained hardware result.
 
-Initial source-origin alignment candidate (hardware pending)
+Initial source-origin alignment candidate (initial build record; hardware below)
   The admitted PCM profile still has10ms SDUs,320B,100SDU/s,60ms RX target and
   two native credits.5ms below is preparation lead, NOT a5ms audio frame mode.
   ws63_native_tx.c saves one local TCXO timestamp after the native producer's
@@ -298,7 +298,49 @@ Initial source-origin alignment candidate (hardware pending)
     node1 a718c03b542eb2701618afaf1d2a00c784a1dc228dea04249c011b4b3d725fd2
     node2 d0dcfff5a27bd844308b7ee81739fd8ce0785fb497a6968dbb0ea65910a6e50f
   Both timer auditsPASS. Selected static OPEN reservation2432B, component SRAM
-  inputs70448/70512B (+40B fixed observation/source fields); exclusions unchanged.
+  inputs70440/70504B (+32B fixed observation/source fields); exclusions unchanged.
+  Correction:79eea112 initially transcribed these as70448/70512(+40); the actual
+  audit JSON above reports70440/70504(+32), used here.
   source-origin-build-evidence-20261102-r1/result.json pins557 files.
   Use prior5s/T-Host-loss build flags with new names; no input protocol fields or
   sample format changed. Hardware and sustained phase-margin proof pending.
+
+Initial phase hardware: one recovered5s stream, G301/T305
+  Source79eea112, control-pcm-source-origin-reverse-20261102-r1,90.063s capture.
+  The T-only Host-ingress loss fixture drops received payloads after20 formal
+  callbacks; it does not create RF loss. Both old resource snapshots are quiet
+  with credit2 before parent/core2 normal reconfiguration and START.
+  New G/T submitted500/504, formalRX499/500, consumed493/497, bad/duplicate0,
+  zero-fill0/0, source skipped/rejected0. Native RX errors0. Old injected-loss
+  zero-fill25/93 is retained, not erased by the recovered stream's result.
+  Final public/native pools0,credit2; measured Host stacks2932/2920 of8192B,
+  overflow0. Local fault-to-formal-RX3581/3649ms is not peer-ready recovery bound.
+
+  Both fresh first-four source indices0..3 map to native wire15..18 and peer
+  formal SAMPLE frame/sequence/CRC. First actual programming minus predicted
+  producer(origin+5000) is G104us/T74us. First native submit-to-program margin
+  is4217/4117us; full-stream native queue means4581.548/4077.679us.
+  These clocks are same-board TCXO stages; no cross-device latency is claimed.
+  This initial phase observation does not prove continuous clock discipline.
+
+  Original full verdictFAIL and missing old startup capture scopes are retained.
+  Independent full replay matches exactly; directed loss and per-board formal
+  recovery observers pass their narrow contracts.45 hashed inputs including
+  UART,flash metadata,replay and build-index reference are pinned in
+  source-origin-hardware-evidence-20261102-r1/release.json, reverified this turn.
+  Use the earlier campaign command with source-origin node1/node2 builds,
+  --client-serial23121301 --seconds90. Images are the hashes directly above.
+
+No-loss60s phase candidates (hardware result to follow)
+  build-pcm-source-origin-duration60-node{1,2}-20261102-r1, source79eea112,
+  same source phase implementation with --pcm-duration-ms60000 and NO media-loss
+  flag; --pcm-recovery remains enabled. Both140-file component snapshots match
+  current component exactly. All263/261 manifest files verify. Timer auditsPASS,
+  selected OPEN2432B, component SRAM inputs70440B both; not total RAM or peak stack.
+  Signed images:
+    node1 adfa9ac5b19c4a151e48fd8beacb70ac791a36456ed997818386e5951180a1dc
+    node2 497676054984ba302f454bab167a2e5c5398115576aee73cfb491d8add2f786f
+  source-origin-duration60-build-evidence-20261102-r1/result.json pins546 files.
+  Run existing build command with --pcm-duration-ms60000, omit loss fixture;
+  use fresh artifact directories and >=75s capture. No sustained success claimed
+  by this build milestone. Full M0-M5 duration,security,SLE,E2E gates stay open.
