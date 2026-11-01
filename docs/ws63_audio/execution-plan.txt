@@ -241,3 +241,10 @@ DONE->Host take mean375/317us versus4076/2505us polling baseline. G max9328us
 remains. Next remove public accepted-copy wait before backend dispatch: owner wake
 on admission, not ISR transmit or extra buffering. See tx-completion-notify.txt.
 Unknown native outcomes remain explicit; M0-M5/automatic recovery not completed.
+
+2026-11-01 admission wake b63dc5fc6: both role mappings recorded in
+tx-completion-notify.txt, artifacts/ws63-audio/tx-supply/release.json. Reverse
+formal RX123/171,forward299/299; both overallFAIL and TX_UNCONFIRMED. All four
+retirement/notification observations pass; source skips51 on reverse T versus0
+on forward T remain unexplained. Next measure cadence gaps/native RX rejects,
+then fault cleanup and software/automatic recovery. No acceptance gates relaxed.

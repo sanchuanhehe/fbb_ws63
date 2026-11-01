@@ -143,3 +143,56 @@ Admission wake implementation (subsequent candidate, hardware pending)
   all production sources match. node2 candidate and runtime comparison to follow.
   This removes an identified scheduling wait; no sustained rate/RX/air outcome
   acceptance is claimed before measurement. Baseline images remain archived.
+
+Admission wake hardware (b63dc5fc6, both role mappings, overall FAIL)
+  Evidence: artifacts/ws63-audio/tx-supply/release.json records image/ELF/map and
+  raw evidence hashes. Original control-result equals independent replay in both
+  control-pcm-tx-supply-{reverse,forward}-20261101-r1. Both boards in both runs
+  pass separate retirement/notification observations; strict PCM TX success fails.
+  node1 signed SHA d600494423407a55ac5d2725cdefaadad347e7dc7acf260e4318c34074610f81
+  node2 signed SHA 645f3a4517b965c535ddac406c153ebb0337bb7f258b36d6683d15ec1cd5f612
+  Both builds pass native/23 PCM checks. Node1 snapshot differs only in the host
+  clock-regression test fixture corrected before commit; production matches.
+  Node2 source matches. Selected OPEN2400B, audio SRAM input sections62583B;
+  neither is a complete runtime budget. All observed Host peaks2888/8192,overflow0.
+
+  Run / physical role      public/native TX  source skip/reject  formal RX  sink/zero
+  reverse 305G             299/299           1/0                 123        123/171
+  reverse 301T             256/256           51/2                171        171/128
+  forward 301G             299/299           1/0                 299        293/1
+  forward 305T             305/305           0/3                 299        297/1
+  RX bytes=frames*320. All content/duplicate/IRQ/late errors0. All native submitted
+  resources returned/collected; public TX/RX0,credit2,post-release TXPD/buffers/RX0.
+  All native TX outcomes UNCONFIRMED, not successes or inferred timeouts.
+  Reverse T rejects credit1/state1; forward T credit2/state1; G rejects0 both.
+  Client sources for3s, server stops asynchronously (hence may submit>300).
+  --seconds60 is capture allowance, NOT60s sustained PCM. Stop-tail buffered
+  receive counts can exceed consumed counts; neither missing nor padded PCM is
+  counted as valid consumption. No 99.9%,1h/24h,100ms E2E or recovery pass claimed.
+
+  Local admission->first dispatch mean/max(us): reverse G202.391/817,T209.938/928;
+  forward G387.957/833,T240.987/623. Native return->collect: reverse G357.251/4830,
+  T351.008/2210; forward G409.281/5841,T252.895/6544. This removes most measured
+  public waiting but retains outliers. Source skip51 in one run did not follow
+  T role in the other; physical board, clock phase and RF are not isolated here.
+  Do not attribute it to T role or claim cadence fixed. RX also varies greatly.
+  Unchanged raw bins00/80/08/88 reverse G128/0/171/0,T123/0/0/133;
+  forward G0/0/299/0,T305/0/0/0. Peer delivery does not define raw-bit semantics.
+  Local sink residence maxima reverse63285/61186us,forward63507/60987us; no
+  cross-device clock subtraction or certified end-to-end delay.
+
+  Reverse-only post-run-rx-diagnostic was a halt/read/resume AFTER campaign exit.
+  It reads counters, never supplies PCM success: queued/delivered/released123/171
+  matches formal callbacks, overflow/invalid/stale0; both descriptor334,error147,
+  valid187,last0x8081. Valid radio frames include empty frames. Error mask meaning
+  is not decoded as CRC, and this is not proof of an RF root cause. Final task
+  diagnostics should replace ad-hoc debugger snapshots for further comparisons.
+
+  Reproduce after installing the corresponding node images via serial_flash.py:
+  control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-tx-supply-node1-20261101-r1 --node2-build artifacts/ws63-audio/build-pcm-tx-supply-node2-20261101-r1 --client-serial SERIAL --seconds 60
+  Use the documented venv Python and tools/ws63_audio path. SERIAL305 for reverse,
+  301 for forward (full23121305/23121301); campaign resets both boards. Replay
+  analyze_control.py RUN --output RUN/independent-replay.json; exit1 is preserved.
+  Next: bound and measure source poll gaps and native RX rejects; do not increase
+  credit/cache or change success criteria. Software restart/automatic recovery
+  and full M0-M5 remain open.
