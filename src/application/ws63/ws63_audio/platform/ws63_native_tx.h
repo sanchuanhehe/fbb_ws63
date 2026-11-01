@@ -20,6 +20,9 @@ typedef struct {
 typedef struct {
     uint32_t submitted,programmed,returned,cancelled,expired,invalid;
     uint16_t free,queued,inflight,completed;
+    /* Actual pointers reserved by this path, distinct from global free pools.
+     * Does not attribute resources owned by ACB or any other native client. */
+    uint16_t reserved_txpd,reserved_buffers;
 } ws63_native_tx_stats;
 audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
 /* Optional one-shot local eligibility gate, before any submit. Does not alter

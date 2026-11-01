@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
+from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
@@ -85,6 +86,9 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        observation_valid,observation_row=observation_checks(data,expected.get('pcm_observation_audit',False))
+        checks.update(observation_valid)
+        checks['pcm_observation_flags']=not expected.get('pcm_observation_audit') or bool(expected.get('pcm_pdu_audit'))
         timing_row={}
         if expected.get("tx_timing_audit") or b"PCM_TX_TIME " in data:
             time_checks,timing_row=tx_timing_checks(data);checks.update(time_checks)
@@ -207,6 +211,7 @@ def analyze(out, *, result_path=None):
             live_checks,live_samples,map_rows=live_map_checks(data,native_role,native_sed_map)
             checks.update(live_checks)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if lifecycle: boards[sn]['lifecycle']=lifecycle
         if timing_row: boards[sn]['tx_timing']=timing_row

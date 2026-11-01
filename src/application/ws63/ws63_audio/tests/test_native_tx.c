@@ -82,6 +82,8 @@ static void retired_close(void)
     live=0;present=0;ws63_native_tx_result r;
     while(ws63_native_tx_take(1,11,&r)==AUDIO_OK)assert(r.result==AUDIO_E_CANCELLED);
     assert(ws63_native_tx_close(1,11)==AUDIO_OK);
+    ws63_native_tx_stats resources;ws63_native_tx_stats_get(&resources);
+    assert(!resources.reserved_txpd && !resources.reserved_buffers);
     for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
 }
 extern void ws63_native_tx_test_submitted_count(uint32_t);
@@ -99,6 +101,8 @@ int main(void)
     g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=640;
     legacy_queue=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY);legacy_queue=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_stats resources;ws63_native_tx_stats_get(&resources);
+    assert(resources.reserved_txpd==2 && resources.reserved_buffers==2);
     unsigned saved_alloc=alloc_calls,saved_free=free_calls,saved_buf_free=buf_free_calls;
     uint8_t data[320];memset(data,0x63,sizeof(data));
     assert(ws63_native_tx_submit(1,11,1,data,320,2000)==AUDIO_OK);memset(data,0,320);

@@ -303,7 +303,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'pcm_observation_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

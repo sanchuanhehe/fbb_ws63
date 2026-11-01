@@ -756,3 +756,23 @@ The Python independent checker requires actual per-AP bytes, serving, handle
 correlation, task context, cleanup and cross-board matching. All evidence and
 firmware remain in artifacts/ws63-audio; see docs/ws63_audio/service-owner-milestone.txt.
 Dependencies and device effects match the preceding documented commands.
+
+Bounded PCM callback and resource observations
+---------------------------------------------
+Current --pcm-pdu builds also emit PCM_CALLBACK_SET and four PCM_TX_POOL records
+at retirement. The80-bit set comes only from content-validated task callbacks;
+bit0 means diagnostic ramp frame1, bit79 frame80. It is sideband test evidence,
+not a private PCM header, sequence source for reassembly or proof of RF failure.
+No per-frame logging, allocation or radio-domain clock latch is added.
+Pool stages0/1 are before/after local TX open; stages2/3 are before/after its
+successful close, preserving snapshots across busy/retry and borrowed RX.
+Each snapshot reads RAM pool totals and this TX path's actual reserved pointers
+under one bounded IRQ guard. Global-plus-local changes remain unattributed:
+these records do not identify ACB ownership and never relax the existing
+whole-pool or content acceptance criteria.
+ python3 tools/ws63_audio/test_pcm_observation_evidence.py
+ python3 tools/ws63_audio/test_host.py HOST_RUN --sanitize
+The build/campaign manifest requires the new records for new candidates, while
+historical fixtures keep their original requirements. analyze_control.py saves
+missing frame indices, reservations and residual totals; all normal commands,
+input/output paths, dependencies and flash/reset effects are as documented above.

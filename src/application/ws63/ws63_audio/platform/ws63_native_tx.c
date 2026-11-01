@@ -251,6 +251,10 @@ void ws63_native_tx_stats_get(ws63_native_tx_stats *out)
 {
     if(!out) return;
     unsigned k=osal_irq_lock();*out=path.stats;
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        if(path.slots[n].node)++out->reserved_txpd;
+        if(path.slots[n].buffer)++out->reserved_buffers;
+    }
     for(unsigned n=0;path.active && n<WS63_TX_CREDITS;n++) {
         switch(path.slots[n].state) {
         case FREE:++out->free;break;case QUEUED:++out->queued;break;

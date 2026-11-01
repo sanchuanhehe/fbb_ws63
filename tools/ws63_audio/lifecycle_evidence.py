@@ -71,12 +71,13 @@ def pcm_retirement_checks(data, required):
     return checks
 
 
-def pcm_pdu_digest(peer_role):
+def pcm_pdu_digest(peer_role, sequences=range(1,81)):
     """Independent LE16 ramp stream reference; no firmware code imported."""
     value = 2166136261
-    for sample in range(160, 12960):
-        for byte in (sample + 32768 * peer_role).to_bytes(2, 'little'):
-            value = ((value ^ byte) * 16777619) & 0xffffffff
+    for sequence in sequences:
+        for sample in range(sequence*160, (sequence+1)*160):
+            for byte in (sample + 32768 * peer_role).to_bytes(2, 'little'):
+                value = ((value ^ byte) * 16777619) & 0xffffffff
     return f'{value:08x}'.encode()
 
 

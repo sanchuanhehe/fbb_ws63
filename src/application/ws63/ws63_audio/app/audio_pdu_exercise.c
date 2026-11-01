@@ -15,6 +15,7 @@
 #endif
 enum { FRAMES=80,SAMPLES=160,BYTES=320 };
 typedef struct { uint32_t counter,program_counter;uint16_t event,group,control,sequence; } metadata_sample;
+typedef struct { uint32_t txpd,buffers;ws63_native_tx_stats owned; } pool_sample;
 static audio_periodic_rx periodic;
 static void pcm_receive(void *,audio_stream_handle,const uint8_t *,const audio_rx_info *);
 static struct {
@@ -30,6 +31,7 @@ static struct {
     uint64_t first_at,last_at,source_origin;
     unsigned source_started,source_stalled;
     uint32_t txpd_before,buffers_before;
+    pool_sample pools[4];
 } test;
 static uint32_t metadata_hash(uint32_t h,uint16_t sequence,uint64_t counter)
 {
@@ -60,14 +62,37 @@ static audio_result collect(void)
 }
 extern void *hw_em_tx_desc_get_txpd_free_list(void),*hw_em_get_gle_tx_buff_free_list(void);
 extern uint32_t list_size(const void *);
+static void sample_pools(unsigned stage)
+{
+    /* RAM list/state observations only; never latch the idle radio clock.
+     * One critical section keeps global/local observations coherent. */
+    unsigned key=osal_irq_lock();pool_sample *s=&test.pools[stage];
+    s->txpd=list_size(hw_em_tx_desc_get_txpd_free_list());
+    s->buffers=list_size(hw_em_get_gle_tx_buff_free_list());
+    ws63_native_tx_stats_get(&s->owned);osal_irq_restore(key);
+}
+static void report_observations(void)
+{
+    uint32_t seen[3]={0};unsigned missing=0;
+    for(unsigned n=0;n<FRAMES;n++) {
+        if(test.seen[n+1u])seen[n/32u]|=UINT32_C(1)<<(n%32u);else ++missing;
+    }
+    osal_printk("[AUDIOCTRL] PCM_CALLBACK_SET frames=80 seen=%04x%08x%08x missing=%u irq=%d scope=validated-task-callback-pattern\r\n",
+        seen[2],seen[1],seen[0],missing,osal_in_interrupt());
+    for(unsigned n=0;n<4;n++) {
+        const pool_sample *s=&test.pools[n];const ws63_native_tx_stats *o=&s->owned;
+        osal_printk("[AUDIOCTRL] PCM_TX_POOL stage=%u txpd=%u buffers=%u owned_txpd=%u owned_buffers=%u free=%u queued=%u inflight=%u completed=%u irq=%d scope=global-and-local-not-ACB-attribution\r\n",
+            n,s->txpd,s->buffers,o->reserved_txpd,o->reserved_buffers,o->free,o->queued,o->inflight,o->completed,osal_in_interrupt());
+    }
+}
 audio_result audio_pdu_exercise_begin(uint16_t h,uint32_t gen,uint8_t role)
 {
     memset(&test,0,sizeof(test));test.handle=h;test.generation=gen;test.role=role;test.next=1;
     test.rx_hash=0x811c9dc5u;
     test.tx_meta_hash=test.rx_meta_hash=0x811c9dc5u;
-    test.txpd_before=list_size(hw_em_tx_desc_get_txpd_free_list());
-    test.buffers_before=list_size(hw_em_get_gle_tx_buff_free_list());
+    sample_pools(0);test.txpd_before=test.pools[0].txpd;test.buffers_before=test.pools[0].buffers;
     audio_result r=ws63_native_tx_open(h,gen,BYTES);test.active=(uint8_t)(r==AUDIO_OK);
+    sample_pools(1);
     if(r==AUDIO_OK) {
         audio_callbacks callbacks={.receive=pcm_receive};
         r=audio_periodic_init(&periodic,(audio_stream_handle){gen,2},BYTES,327,&callbacks);
@@ -175,8 +200,10 @@ audio_result audio_pdu_exercise_close(audio_result *verdict)
     /* Keep completion collection available after native destruction. */
     if(!test.tx_closed) {
         audio_result collected=collect();if(collected!=AUDIO_OK)return collected;
+        sample_pools(2);
         audio_result r=ws63_native_tx_close(test.handle,test.generation);
         if(r!=AUDIO_OK)return r;
+        sample_pools(3);
         test.tx_closed=1;
     }
     audio_result r=audio_periodic_stop(&periodic);if(r!=AUDIO_OK)return r;
@@ -191,6 +218,7 @@ audio_result audio_pdu_exercise_close(audio_result *verdict)
     const audio_periodic_stats *s=&periodic.stats;
     osal_printk("[AUDIOCTRL] PCM_SDU_RESULT accepted=%u delivered=%u duplicate=%u stale=%u invalid=%u expired=%u overflow=%u used=%u cancelled=%u first=%u last=%u irq=%d scope=periodic-air-SDU-not-service\r\n",
         s->accepted,s->delivered,s->duplicates,s->stale,s->invalid,s->expired,s->overflow,s->used,s->cancelled,test.first_sdu,test.last_sdu,osal_in_interrupt());
+    report_observations();
     for(unsigned direction=0;direction<2;direction++)for(unsigned n=0;n<(direction?test.rx_samples:test.tx_samples);n++) {
         const metadata_sample *sample=direction?&test.rx_meta[n]:&test.tx_meta[n];
         osal_printk("[AUDIOCTRL] PCM_META sample=%u rx=%u sequence=%u counter=%u program=%u event=%u group=%u control=%u irq=%d\r\n",

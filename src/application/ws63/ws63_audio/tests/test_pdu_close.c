@@ -10,11 +10,17 @@ static int irq,owned,close_busy,collect_error;
 static unsigned close_calls,submissions,pending,verdict_logs;
 static uint64_t clock_us;
 static uint32_t free_pd=10,free_buffers=6;
+static char callback_set[256];
+unsigned int osal_irq_lock(void) { return 0; }
+void osal_irq_restore(unsigned int key) { (void)key; }
 int osal_in_interrupt(void) { return irq; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 int osal_printk(const char *format,...)
 {
     if(strstr(format,"PCM_PDU_VERDICT"))++verdict_logs;
+    if(strstr(format,"PCM_CALLBACK_SET")) {
+        va_list args;va_start(args,format);vsnprintf(callback_set,sizeof(callback_set),format,args);va_end(args);
+    }
     return 0;
 }
 void *hw_em_tx_desc_get_txpd_free_list(void) { return &free_pd; }
@@ -48,7 +54,8 @@ audio_result ws63_native_tx_close(uint16_t h,uint32_t gen)
     if(close_busy)return AUDIO_E_BUSY;
     owned=0;free_pd+=2;free_buffers+=2;return AUDIO_OK;
 }
-void ws63_native_tx_stats_get(ws63_native_tx_stats *s) { memset(s,0,sizeof(*s)); }
+void ws63_native_tx_stats_get(ws63_native_tx_stats *s)
+{ memset(s,0,sizeof(*s));s->reserved_txpd=s->reserved_buffers=s->free=(uint16_t)(owned?2:0); }
 
 static void begin(void)
 {
@@ -90,6 +97,11 @@ int main(void)
     assert(audio_pdu_exercise_close(&verdict)==AUDIO_OK && verdict==AUDIO_E_DATA);
     assert(!owned && !periodic.initialized && !test.active && verdict_logs==1);
     assert(free_pd==10 && free_buffers==6 && close_calls==2);
+    assert(strstr(callback_set,"seen=7fffffffffffffffffff missing=1 irq=0"));
+    assert(test.pools[0].txpd==10 && !test.pools[0].owned.reserved_txpd);
+    assert(test.pools[1].txpd==8 && test.pools[1].owned.reserved_txpd==2);
+    assert(test.pools[2].txpd==8 && test.pools[2].owned.reserved_buffers==2);
+    assert(test.pools[3].txpd==10 && !test.pools[3].owned.reserved_buffers);
     assert(audio_pdu_exercise_close(&verdict)==AUDIO_E_STATE && close_calls==2);
 
     begin();run(80);verdict=AUDIO_E_UNSUPPORTED;
@@ -110,6 +122,14 @@ int main(void)
     assert(audio_pdu_exercise_close(&verdict)==AUDIO_OK && verdict==AUDIO_OK);
     assert(!periodic.initialized && close_calls==1 && verdict_logs==1);
     assert(free_pd==10 && free_buffers==6);
+    assert(strstr(callback_set,"seen=ffffffffffffffffffff missing=0 irq=0"));
+    /* A different native owner returning one PD must remain observable and
+     * keep the existing global-balance verdict failed, even when our own
+     * two reservations are fully returned. Do not relabel it as a leak. */
+    begin();run(80);++free_pd;
+    assert(audio_pdu_exercise_close(&verdict)==AUDIO_OK && verdict==AUDIO_E_DATA);
+    assert(test.pools[0].txpd==10 && test.pools[2].txpd==9 && test.pools[3].txpd==11);
+    assert(test.pools[2].owned.reserved_txpd==2 && test.pools[3].owned.reserved_txpd==0);
     puts("fixture close: ownership retirement independent from PCM verdict; host model only");
     return 0;
 }

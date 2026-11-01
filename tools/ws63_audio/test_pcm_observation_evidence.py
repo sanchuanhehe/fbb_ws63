@@ -1,0 +1,52 @@
+import unittest
+from pcm_observation_evidence import observation_checks
+from lifecycle_evidence import pcm_pdu_digest
+
+
+def trace(missing=(),extra_pd=0):
+    mask=(1<<80)-1
+    for n in missing:mask&=~(1<<(n-1))
+    count=80-len(missing)
+    digest=pcm_pdu_digest(1,[n for n in range(1,81) if n not in missing]).decode()
+    lines=[f'PCM_PDU_RESULT sent=80 native_done=0 expired=80 cancelled=0 rx={count} bytes={count*320} irq=0',
+           f'PCM_PDU_DIGEST peer_role=1 fnv1a={digest} bytes={count*320} irq=0 scope=task-callback-bytes',
+           'PCM_SDU_RESULT accepted=80',
+           f'PCM_CALLBACK_SET frames=80 seen={mask:020x} missing={len(missing)} irq=0 scope=validated-task-callback-pattern']
+    for stage,owned in enumerate((0,2,2,0)):
+        pd=10-owned+(extra_pd if stage>=2 else 0)
+        lines.append(f'PCM_TX_POOL stage={stage} txpd={pd} buffers={6-owned} owned_txpd={owned} owned_buffers={owned} free={owned} queued=0 inflight=0 completed=0 irq=0 scope=global-and-local-not-ACB-attribution')
+    lines.append('PCM_PDU_VERDICT result=0')
+    return ('\n'.join(lines)+'\n').encode()
+
+
+class Observations(unittest.TestCase):
+    def test_full_and_missing_set(self):
+        checks,row=observation_checks(trace(),True);self.assertTrue(all(checks.values()),checks)
+        self.assertEqual(row['global_plus_local_txpd'],[10]*4)
+        checks,row=observation_checks(trace((17,32,65,80)),True)
+        self.assertTrue(checks['pcm_callback_set_count']);self.assertFalse(checks['pcm_callback_set_complete'])
+        self.assertTrue(checks['pcm_callback_set_digest'])
+        self.assertEqual(row['missing_sequences'],[17,32,65,80])
+
+    def test_external_change_is_not_local_leak_proof(self):
+        checks,row=observation_checks(trace(extra_pd=1),True)
+        self.assertTrue(checks['pcm_local_reservations'])
+        self.assertEqual(row['global_plus_local_txpd'],[10,10,11,11])
+        self.assertIn('unproven',row['other_owner_attribution'])
+
+    def test_missing_duplicate_context_and_counts(self):
+        good=trace()
+        for bad in (b'',good+good,good.replace(b'irq=0',b'irq=1'),
+                    good.replace(b'missing=0',b'missing=4'),good.replace(b'rx=80',b'rx=79'),
+                    good.replace(b'owned_txpd=2',b'owned_txpd=1',1),
+                    good.replace(b'stage=2',b'stage=3'),good.replace(b'PCM_PDU_VERDICT',b'NO_VERDICT')):
+            self.assertFalse(all(observation_checks(bad,True)[0].values()))
+        self.assertFalse(all(observation_checks(good,False)[0].values()))
+        self.assertTrue(all(observation_checks(b'',False)[0].values()))
+        # Same frame count with a different claimed missing frame must fail
+        # the independent digest over the received set, not silently agree.
+        bad=trace((80,)).replace(b'seen=7fffffffffffffffffff',b'seen=bfffffffffffffffffff')
+        self.assertFalse(observation_checks(bad,True)[0]['pcm_callback_set_digest'])
+
+
+if __name__=='__main__':unittest.main()

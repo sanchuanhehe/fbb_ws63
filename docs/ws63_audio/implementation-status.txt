@@ -189,3 +189,13 @@ initial observation failures and the final forward PCM76/80 and TXPD9->10
 failure; negative verdicts now finish native/parent cleanup on hardware. The
 reverse80/80 short pass does not erase the forward failure. OPEN/START/STOP,
 full MCP and public ISO admission remain incomplete; PCM is a separate fixture.
+
+Bounded loss/resource observations (2026-11-01)
+---------------------------------------------
+pcm-observation-milestone.txt records callback80-bit sets, independent sparse
+ramp digests and four coherent global/local TX reservation snapshots.25 host
+groups,22 Python evidence groups and both RISC-V builds pass. Four reset-based
+forward short campaigns each delivered80/80 per direction with0/2/2/0 local
+reservations. The earlier76/80 and TXPD9->10 remain unexplained failures, not
+fixed by instrumentation or later passes. This candidate has no reverse RF run.
+Continue service-driven ISO/events rather than accumulating unchanged short runs.
