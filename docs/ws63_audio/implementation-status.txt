@@ -1,3 +1,11 @@
+Latest stack milestone2026-11-01:d75097805 firmware, evidence in host-stack-budget.txt.
+Independent failed-frame audit corrected OPEN3920B; transactional overlap reduction
+brings selected OPEN2384B/construction2560B, not full peak bounds. Forward/reverse
+formal PCM short tests observed Host peaks2872..3268/8192, normal phase coverage,
+no overflow and normal release pools0. Overall both FAIL: TX errors, rate/loss/late
+remain. Peer-reset fault records phase7/8 peak2872; no automatic recovery, fault
+resource accounting incomplete. No new M0-M5/security/SLE/long-test acceptance.
+
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.

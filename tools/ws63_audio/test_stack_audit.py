@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison
 
 
 class StackAuditTest(unittest.TestCase):
@@ -62,6 +62,14 @@ class StackAuditTest(unittest.TestCase):
         self.assertEqual(path_evidence([a,b,c],['a','b'])['selected_path_reservation'],96)
         self.assertEqual(path_evidence([a,b,c],['a','c'])['selected_path_reservation'],48)
         self.assertFalse(path_evidence([a,b,c],['a','b','c'])['all_edges_present'])
+
+    def test_compiler_report_comparison_is_not_a_bound(self):
+        reports={'a.su':'a.c:1:1:f\t944\tstatic\na.c:2:1:g\t16\tdynamic,bounded\na.c:3:1:h\t48\tstatic\n'}
+        rows=[dict(name='f',address=1,entry_reserved=944),dict(name='g',address=2,entry_reserved=16)]
+        r=compiler_comparison(reports,rows)
+        self.assertEqual([x['status'] for x in r],['entry matches','dynamic/unknown','not linked/renamed'])
+        rows.append(dict(name='f',address=3,entry_reserved=944))
+        self.assertEqual(compiler_comparison(reports,rows)[0]['status'],'ambiguous symbol')
 
     def test_allocated_source_inputs_only(self):
         with TemporaryDirectory() as d:

@@ -1024,3 +1024,18 @@ false data/functions, split SP updates and tail/sequential call accounting.
 PCM phase records are bounded task snapshots; normal completion phase coverage
 is mandatory when BOOT advertises stack_phases=1. Fault/recovery RF execution must
 still be recorded separately. The tool does not flash, reset or modify a device.
+
+Controlled peer-reset observation (MODIFIES DEVICES by nRESET, NO flash)
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_FAULT --node1-build artifacts/ws63-audio/BUILD1 --node2-build artifacts/ws63-audio/BUILD2 --client-serial 23121305 --reset-server-after-stream-ms 100 --seconds 30
+Requires installed corresponding public PCM images, pyserial in the existing
+venv, bundled OpenOCD and access to both UART/J-Link devices. Normal initial reset
+is followed by exactly one server reset after both actual public START records.
+The optional delay is50..1000ms measured by host monotonic time after UART records,
+not RF synchronization. Input image hashes are checked. Output includes raw UART,
+reset command/offset/exit, full observation interval and strict normal verdict.
+Untriggered requested injection errors; a fault does not become a PASS. Separate
+raw cleanup/recovery assessment is required; see host-stack-budget.txt.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest discover -s tools/ws63_audio -p test_control_campaign.py
+This trigger unit test does not access devices. stack_audit.py additionally compares
+available .su entries with unique ELF functions, leaving duplicate symbols,
+unlinked/renamed and dynamic rows explicit. Seven audit model groups now apply.

@@ -14,13 +14,23 @@ from provenance import repository_state
 from analyze_control import analyze
 
 
+def both_streaming(data):
+    """Trigger only after actual public START completion on both UARTs."""
+    marker=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 '
+    return len(data)==2 and all(marker in raw for raw in data.values())
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
     p.add_argument('--client-serial',choices=('23121301','23121305'),default='23121301')
+    p.add_argument('--reset-server-after-stream-ms',type=int,
+                   help='fault injection: nRESET the peer after both real public START events; normal verdict is NOT waived')
     p.add_argument('--seconds',type=int,default=100); a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=180: p.error('seconds15..180 required')
+    if a.reset_server_after_stream_ms is not None and not 50<=a.reset_server_after_stream_ms<=1000:
+        p.error('fault delay must be50..1000ms after both public START records')
     server='23121305' if a.client_serial=='23121301' else '23121301'
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
@@ -43,11 +53,17 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
+    if a.reset_server_after_stream_ms is not None and not all(v['pcm_session_audit'] for v in expected.values()):
+        p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}
+    if a.reset_server_after_stream_ms is not None:
+        manifest['fault_injection']={'kind':'peer_nreset','serial':server,'after_stream_ms':a.reset_server_after_stream_ms,
+            'trigger':'both public START UART records, host monotonic delay; not radio timing','executed':False,
+            'acceptance':'normal analyzer remains strict; recovery/cleanup require separate raw evidence'}
     (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
     try:
@@ -65,7 +81,7 @@ def main():
                     if proc.poll() is None: raise RuntimeError(f'live reset process {proc.pid} exceeded observation deadline; do not start another reset')
                     if proc.returncode: raise RuntimeError(f'{sn} reset failed')
                 print('reset',sn,flush=True)
-            until=time.monotonic()+a.seconds; printed={sn:0 for sn in order}
+            until=time.monotonic()+a.seconds; printed={sn:0 for sn in order};streaming_at=None
             while time.monotonic()<until:
                 session.collect(0.2)
                 for sn in order:
@@ -75,8 +91,28 @@ def main():
                             if b'[AUDIO' in line: print(sn,line.decode(errors='replace'),flush=True)
                         printed[sn]+=cut+1
                 current={sn:bytes(session.data[sn]).split(b'[AUDIOCTRL] BOOT')[-1] for sn in order}
+                if a.reset_server_after_stream_ms is not None:
+                    if streaming_at is None and both_streaming(current):streaming_at=time.monotonic()
+                    if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=a.reset_server_after_stream_ms/1000:
+                        # Reuse the already audited reset command for this peer.
+                        command=manifest['reset_commands'][order.index(server)]
+                        manifest['fault_injection'].update(executed=True,command=command,
+                            uart_offsets={sn:len(session.data[sn]) for sn in order})
+                        with (out/f'{server}.fault-reset.log').open('wb') as log:
+                            proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
+                            deadline=time.monotonic()+15
+                            while proc.poll() is None and time.monotonic()<deadline:session.collect(0.1)
+                            if proc.poll() is None:raise RuntimeError(f'fault reset process{proc.pid} still live; do not reset again')
+                            manifest['fault_injection']['exit']=proc.returncode
+                            if proc.returncode:raise RuntimeError('fault peer reset failed')
+                        print('fault reset',server,flush=True)
+                    # Preserve the full observation interval, including failure
+                    # cleanup and late events. Never turn injection into PASS.
+                    continue
                 if any(b'[AUDIOCTRL] FAIL' in data for data in current.values()): break
                 if all(b'[AUDIOCTRL] END' in data for data in current.values()): session.collect(1); break
+            if a.reset_server_after_stream_ms is not None and not manifest['fault_injection']['executed']:
+                raise RuntimeError('requested peer reset was not triggered; no fault experiment completed')
     except Exception as error:
         manifest['error']=str(error); print(str(error),flush=True)
     finally:

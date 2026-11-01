@@ -267,3 +267,88 @@ Validation before hardware:
  Both firmware builds and native link audits PASS. Models/static/build evidence
  are separate from RF. Hardware results are appended only after capture below.
 Exact commit/source/firmware/log provenance:artifacts/ws63-audio/stack-overlap/release.json.
+
+Hardware closure for the stack milestone (NOT PCM protocol acceptance)
+----------------------------------------------------------------------
+Firmware source commit:d750978053a58ae7b47b0b973fa7a3fd145533e5; retained116
+component files in both final builds and host-stack-overlap-20261101-r3 match
+that commit byte-for-byte. Firmware SHA256:
+ node1:2b6032bfcd6537aa55dd63c14dffc992d513dc43ae6831563875e64cd3f63116
+ node2:1a4f5d39363ff3313c3e36b4a35b0a910eb7d136eebb39edf54d33059f80bf31
+Flashes:flash-pcm-overlap-301/305-20261101-r1, then
+flash-pcm-overlap-reverse-301/305-20261101-r1. All succeeded at460800 baud,
+application0x230000 only. Original ROM/Flash/r40 controls unchanged.
+
+Reproduce, from repository root (commands RESET the authorized pair):
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/build-pcm-overlap-node1-20261101-r2 --node2-build artifacts/ws63-audio/build-pcm-overlap-node2-20261101-r2 --seconds 60
+For reverse mapping, first install node1 on23121305 and node2 on23121301 using
+tools/iso_probe/serial_flash.py, then add --client-serial 23121305.
+Independent replay (NO device access):
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+
+Actual runs:control-pcm-overlap-20261101-r1 and
+control-pcm-overlap-reverse-20261101-r1. Both ORIGINAL and independent verdicts
+are identical FAIL; both boards' only short-trial gate failure is pcm_tx_success.
+The short verifier does NOT certify100SDU/s,99.9%, calibrated100ms or M5.
+
+                                  forward301/G  forward305/T reverse305/G reverse301/T
+submitted                         218           307          272          260
+source skipped/rejected           1/81          0/1          1/27         0/48
+formal RX valid frames             300           218          175          163
+formal RX bytes                    96000         69760        56000        52160
+app content/repeat/ISR errors       0/0/0         0/0/0        0/0/0        0/0/0
+actual TX success/error            0/218         0/307        0/272        1/259
+digital valid/zero-filled           249/0         216/81       160/107      163/134
+RX late                            44            0            15           0
+RX duplicate/reorder/overflow       0/0/0         0/0/0        0/0/0        0/0/0
+local residence max us              70589         60984        70278        60769
+Host stack bytes/peak               8192/2872     8192/3268    8192/2872    8192/2872
+
+All four task logs have DISCOVER/CONFIGURE/OPEN/START/steady/STOP/RELEASE and
+parent-disconnect watermarks, no overflow, peak below7168. This establishes the
+observed engineering margin ONLY for these short unencrypted paths. The prior
+4040B candidate watermark and original4KiB overflow are retained; no4KiB rollback.
+No bound on unwritten reservation, unexecuted errors/security or arbitrary app
+callbacks follows. Measurements include bounded phase logs and one steady
+snapshot/second, so changes in RF counts cannot be attributed solely to stack.
+
+All normal STOP/RELEASE transactions and actual native termination pass. On each
+board native RX queued/TXPD/buffers and public TX/RX used return0, credits2. First
+four sideband digests independently reproduce the peer's raw PCM; the application
+checks each delivered frame. Positive RX never waives TX errors. Source duration
+is3s at10ms/320B; not a long test or a software STOP->START reuse test. Flash/reset
+restarts and combined G/T+client/server exchange were exercised; independent
+application-role permutations,1000 software cycles and full ordinary SLE regression
+are NOT covered. Delays remain local, qualityLOCAL; no synchronized end-to-end
+subtraction or100ms acceptance.60ms buffering/Hi3322 layered timing constraints
+and existing comparison modes are unchanged.
+
+Controlled fault:control-pcm-stack-peer-reset-20261101-r1. Add to reverse command:
+ --reset-server-after-stream-ms 100 --seconds 30
+The tool waits for BOTH actual public START completion UART records, then reuses
+the saved nRESET command for server23121301. It records command, UART byte offsets,
+exit0 and a full30s observation interval; this host-trigger delay is not radio-time
+calibration. It does not flash or modify parameters. Requested-but-untriggered
+injection is an error. Existing normal analyzer is never relaxed for a fault run.
+Raw/replay are identical FAIL. On surviving23121305, phase7 fault before/after
+and phase8 disconnect report peak2872/no overflow. service_channel_poll returns
+-3, requests parent disconnect, then PCM_CONFIG_CLOSE reports inactive/cleared
+configuration. No automatic new session in the observation interval. There is
+no final public pool/native allocator accounting on this failure path, so complete
+fault resource recovery is UNVERIFIED; owner/config close is insufficient proof.
+Pure request timeout, automatic recovery/reacquisition and phase9 remain untested.
+
+Latest static comparison outputs:stack-audit-failure-20261101-r3 and
+stack-audit-overlap-final-node1/node2-20261101-r2. Native node2 has38 compiler
+entry matches,5 duplicate-name ambiguities and1 not-linked/renamed row; do not
+resolve ambiguous local symbols by name alone. Seven audit unit groups pass
+(stack-audit-tests-20261101-r3.log). The historical split prologue is also
+corroborated by matching epilogue SP restoration: e.g. plan_build reserves
+560+208 and restores704+64. Compiler reports agree with the new hot-frame values.
+Fault trigger unit checks are independent models, not fault-recovery RF success.
+
+Next:truthful TX completion semantics, credit cadence/rate and real losses/late
+frames, fault-path resource accounting, software stop/restart and automatic
+recovery. Then20ms/reconfiguration/security/full SLE and original M5 targets.
+The overall WS63 PCM goal remains ACTIVE and incomplete. This milestone neither
+replaces M0-M5 nor resolves the original instruction-level fault attribution.

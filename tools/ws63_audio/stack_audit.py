@@ -182,6 +182,26 @@ def memory_rows(map_text, source, sect):
     return rows
 
 
+def compiler_comparison(reports, rows):
+    result = []
+    for path, content in reports.items():
+        for line in content.splitlines():
+            fields = line.split('\t')
+            if len(fields) != 3 or not fields[1].isdigit():
+                result.append(dict(report=path, line=line, status='unparsed'))
+                continue
+            name = fields[0].rsplit(':', 1)[-1]
+            candidates = [r for r in rows if r['name'] == name]
+            status = ('not linked/renamed' if not candidates else 'ambiguous symbol' if len(candidates) != 1 else
+                      'dynamic/unknown' if fields[2] != 'static' else
+                      'entry matches' if int(fields[1]) == candidates[0]['entry_reserved'] else
+                      'entry differs; inspect later adjustments/shrink wrapping')
+            result.append(dict(report=path, location=fields[0], name=name, compiler_bytes=int(fields[1]),
+                               qualifier=fields[2], status=status,
+                               elf_entries=[dict(address=r['address'], entry=r['entry_reserved']) for r in candidates]))
+    return result
+
+
 def audit(build, out):
     out.mkdir(parents=True, exist_ok=False)
     elf = build / 'ws63-audio.elf'
@@ -206,6 +226,7 @@ def audit(build, out):
     split = any(r['name']=='work_open' for r in rows)
     open_names = OPEN[:4] + (['work_open'] if split else []) + OPEN[4:]
     prefix = open_names[:open_names.index('ws63_native_channel_open')]
+    reports = {str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))}
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},
@@ -217,7 +238,7 @@ def audit(build, out):
                       writable_sram_input_bytes=sum(r['size'] for r in sram if 'W' in r['flags']),
                       code_or_readonly_non_sram_bytes=sum(r['size'] for r in mem if not r['sram']),
                       by_object=by_object, input_sections=mem),
-                  compiler_stack_reports={str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))},
+                  compiler_stack_reports=reports, compiler_comparison=compiler_comparison(reports, rows),
                   exclusions=['entry frames are not complete peak; later stack writes/reservations are explicitly listed',
                               'unknown function pointers, ROM/absolute calls, native dispatch and interrupt/context saves',
                               'SRAM inputs exclude padding, vendor objects, heap/task stacks and Controller EM',
