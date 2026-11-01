@@ -50,6 +50,16 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
 /* Latch a real asynchronous backend failure. Worker emits the fault; native
  * borrowed buffers remain retained until actual completion/quiescence. */
 audio_result audio_backend_fault(audio_context *ctx,audio_result reason);
+/* Private owner-task recovery boundary, NOT a replacement for native cleanup.
+ * Caller must prove old native/media/control transports have detached first.
+ * Requires FAULTED, no poll/callback, no queued/in-flight/completion/RX slots and
+ * all credits returned. Never frees or synthesizes completion. Preserves totals,
+ * token/ticket and monotonic clock; advances generation and clears time mapping.
+ * Does not reconnect, emit success, or advertise audio recovery. */
+audio_result audio_backend_rearm(audio_context *ctx);
+/* Private identity read, including FAULTED while real TX completions drain.
+ * A backend's last request generation may lag after successful STOP/RELEASE. */
+uint32_t audio_backend_generation(audio_context *ctx);
 /* Single worker only. Bounded work per call; returns CONTEXT for ISR/reentrance.
  * now_us must be monotonic, already extended across native counter wraps. */
 audio_result audio_poll(audio_context *ctx);

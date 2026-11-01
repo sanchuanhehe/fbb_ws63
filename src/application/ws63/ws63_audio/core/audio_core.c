@@ -195,6 +195,34 @@ audio_result audio_backend_fault(audio_context *c,audio_result reason)
     if(!c->backend_fault)c->backend_fault=reason;
     unlock(c,k);return AUDIO_OK;
 }
+audio_result audio_backend_rearm(audio_context *c)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->polling)r=AUDIO_E_CONTEXT;
+    else if(c->state!=AUDIO_FAULTED)r=AUDIO_E_STATE;
+    else if(c->pending || c->completed || c->stats.tx_used || c->stats.rx_used ||
+            c->stats.credits!=c->backend.tx_credits)r=AUDIO_E_BUSY;
+    else if(c->generation==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    if(r==AUDIO_OK) {
+        /* Counters alone are insufficient: inspect every actual slot too. */
+        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state)r=AUDIO_E_BUSY;
+        for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(c->rx[i].state)r=AUDIO_E_BUSY;
+    }
+    if(r==AUDIO_OK) {
+        ++c->generation;c->state=AUDIO_DISCONNECTED;c->sync=AUDIO_SYNC_NONE;
+        c->backend_fault=c->completion=AUDIO_OK;c->dispatched=0;
+        c->have_playout=c->have_highest=0;c->next_sequence=c->highest_sequence=0;
+        c->operation_deadline=c->next_playout=c->last_rx_us=c->streaming_since=0;
+    }
+    unlock(c,k);return r;
+}
+uint32_t audio_backend_generation(audio_context *c)
+{
+    if(!c)return 0;
+    uintptr_t k=lock(c);uint32_t generation=c->generation;unlock(c,k);return generation;
+}
 
 static void notify(audio_context *c, audio_event_type type, audio_operation op, audio_result r)
 {

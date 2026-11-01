@@ -11,6 +11,7 @@ static unsigned depth,irq,aborts,local_calls[6],remote_calls[6],events,received,
 static long tid=15;
 static uint8_t remote_op,reply_ready;
 static audio_result reply_result,observe_result;
+static audio_result quiescent_result=AUDIO_E_BUSY;
 static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
 static audio_context *context;
@@ -24,6 +25,8 @@ uint64_t uapi_tcxo_get_us(void) { return now; }
 audio_result audio_service_session_observe(audio_session_observation *s)
 { if(observe_result)return observe_result;*s=observation;return AUDIO_OK; }
 void audio_service_session_abort(audio_result r) { assert(r<0);++aborts; }
+audio_result audio_service_session_quiescent(uint32_t g)
+{ assert(!irq && tid==15 && g==observation.generation);return quiescent_result; }
 audio_result audio_service_session_pcm_bind(uint32_t gen,const audio_callbacks *cb)
 {
     assert(gen>observation.stream_generation && cb->receive && cb->sent && !observation.streaming);
@@ -139,6 +142,9 @@ int main(void)
     now+=60000;poll();assert(consumed==1);
     audio_stats stats;audio_get_stats(context,&stats);assert(stats.latency_unverified==1 && !stats.latency_verified);
     request(AUDIO_STOP);finish_stop();assert(context->generation==2);
+    media.sent(media.user,(audio_stream_handle){1,1},native_ticket,AUDIO_OK);
+    media.receive(media.user,(audio_stream_handle){1,2},pcm,&info);
+    poll();assert(!aborts && sent==1 && received==1 && audio_get_state(context)==AUDIO_READY);
     start(1);assert(observation.stream_generation==2);
     stop_in_rx=1;memset(pcm,0x63,320);info.sequence=200;
     media.receive(media.user,(audio_stream_handle){2,2},pcm,&info);poll();
@@ -174,7 +180,33 @@ int main(void)
     assert(audio_get_state(context)==AUDIO_FAULTED && aborts);
     audio_get_stats(context,&stats);assert(stats.tx_used==1); /* borrowed native ref retained */
     assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_E_STATE);
+    uint32_t old_generation=context->generation,old_token=context->token;
+    audio_callbacks old_media=media;
+    assert(audio_ws63_host_rearm(2)==AUDIO_E_STALE);
+    irq=1;assert(audio_ws63_host_rearm(3)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_ws63_host_rearm(3)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_ws63_host_rearm(3)==AUDIO_E_BUSY);
+    quiescent_result=AUDIO_OK; /* modeled lower layer detached; core still holds TX */
+    assert(audio_ws63_host_rearm(3)==AUDIO_E_BUSY && context->generation==old_generation);
     media.sent(media.user,(audio_stream_handle){native_generation,1},native_ticket,AUDIO_E_CANCELLED);
+    assert(audio_ws63_host_rearm(3)==AUDIO_E_BUSY);
     now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);audio_get_stats(context,&stats);assert(!stats.tx_used);
+    quiescent_result=AUDIO_E_BUSY;assert(audio_ws63_host_rearm(3)==AUDIO_E_BUSY);
+    quiescent_result=AUDIO_OK;assert(audio_ws63_host_rearm(3)==AUDIO_OK);
+    assert(context->generation==old_generation+1 && context->token==old_token && context->stats.credits==2);
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED);
+    assert(audio_ws63_host_rearm(3)==AUDIO_E_STATE);
+    assert(audio_ws63_host_attach(1,1)==AUDIO_E_STALE); /* cannot reuse old parent */
+    unsigned old_aborts=aborts,old_sent=sent,old_received=received;
+    old_media.sent(old_media.user,(audio_stream_handle){old_generation,1},native_ticket,AUDIO_OK);
+    old_media.receive(old_media.user,(audio_stream_handle){old_generation,2},pcm,&info);
+    assert(aborts==old_aborts && !context->backend_fault);
+    observation=(audio_session_observation){.generation=4,.role=0};
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+    old_media.sent(old_media.user,(audio_stream_handle){old_generation,1},native_ticket,AUDIO_OK);
+    old_media.receive(old_media.user,(audio_stream_handle){old_generation,2},pcm,&info);
+    poll();assert(aborts==old_aborts && sent==old_sent && received==old_received && audio_get_state(context)==AUDIO_STREAMING);
+    info.sequence=1;media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
+    poll();assert(received==old_received+1); /* fresh formal task callback */
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }

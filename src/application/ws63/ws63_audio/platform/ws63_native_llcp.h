@@ -56,6 +56,9 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
 /* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
  * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);
+/* Owner's post-close absence check: no binding, native event or LM remains.
+ * Not a close operation or native TX ownership certificate on its own. */
+audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t generation);
 /* Private Controller event boundary. IRQ/task safe after Host-owned bind;
  * checks native identities and generation without Host lookup, allocation,
  * callbacks or radio-clock latch. Reads latest real ACB observation and TCXO

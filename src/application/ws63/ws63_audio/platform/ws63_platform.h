@@ -6,4 +6,8 @@
  * Application callbacks are emitted by audio_poll, never inside native RX. */
 audio_result audio_ws63_host_attach(uint8_t role,int initiator);
 audio_result audio_ws63_host_poll(void);
+/* Host owner only; no reconnect/forced release. Old parent transports, media
+ * and public callback ownership must all be quiescent. Then a new parent and
+ * normal discovery/configuration are still required. */
+audio_result audio_ws63_host_rearm(uint32_t retired_parent_generation);
 #endif

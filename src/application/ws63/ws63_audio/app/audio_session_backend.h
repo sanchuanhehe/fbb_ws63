@@ -10,9 +10,13 @@ typedef struct {
     audio_operation operation;
     uint8_t attached,initiator,role,active,step,released;
     audio_result fault;
+    uint32_t stale_ingress;
 } audio_session_backend;
 audio_result audio_session_backend_attach(audio_session_backend *,audio_context *,uint8_t role,int initiator);
 audio_result audio_session_backend_request(void *,audio_operation,uint32_t,uint32_t,const audio_pcm_format *);
 audio_result audio_session_backend_transmit(void *,uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t);
 audio_result audio_session_backend_poll(audio_session_backend *);
+/* Does not initiate cleanup/reconnection. Exact old parent must be fully
+ * detached and core drained; failures retain every field and resource. */
+audio_result audio_session_backend_rearm(audio_session_backend *,uint32_t parent_generation);
 #endif

@@ -46,6 +46,10 @@ typedef struct {
 } audio_session_observation;
 /* Private Host snapshot of actual owner/consumer state, not synthetic events. */
 audio_result audio_service_session_observe(audio_session_observation *);
+/* Owner task, exact retired parent generation. Read-only proof of service,
+ * media, native IOB and both control transports gone; a fault result alone is
+ * not proof. Caller must continue actual cleanup and close LLCP separately. */
+audio_result audio_service_session_quiescent(uint32_t parent_generation);
 void audio_service_session_abort(audio_result);
 #endif
 #endif

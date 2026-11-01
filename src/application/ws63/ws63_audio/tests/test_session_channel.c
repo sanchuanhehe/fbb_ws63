@@ -9,6 +9,11 @@ audio_result audio_service_properties_check_ap(uint8_t,uint16_t,uint8_t,const ui
 int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
 static unsigned transport_calls;
+static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
+audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t g)
+{ assert(lcid==4 && g && !irq && tid==15);return ssap_quiet; }
+audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t g)
+{ assert(acb==0 && g && !irq && tid==15);return llcp_quiet; }
 static uint8_t transport[160];static uint16_t transport_length;
 static unsigned response_reserved,response_sent;
 static uint8_t final_response[8];static uint16_t final_length;
@@ -172,17 +177,29 @@ int main(void)
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
+    assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
+    assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY); /* LLCP not closed */
+    llcp_quiet=AUDIO_OK;assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY);
+    ssap_quiet=AUDIO_OK;assert(audio_service_session_quiescent(1)==AUDIO_OK);
+    channel.rx.busy=1;assert(audio_service_session_quiescent(1)==AUDIO_E_CONTEXT);channel.rx.busy=0;
+    channel.rx.stats.used=1;assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY);channel.rx.stats.used=0;
+    channel.native.owned=1;assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY);channel.native.owned=0;
+    irq=1;assert(audio_service_session_quiescent(1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_quiescent(1)==AUDIO_E_CONTEXT);tid=15;
     /* Rebind another generation: parent fault before work must still retire
      * accepted work; close cannot erase it while the parent remains alive. */
     parent.reference.generation=2;observed=retired=0;
     assert(audio_service_session_bind(4,2,9)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(!channel.rx_totals.epochs && !channel.rx_totals.accepted);
+    assert(audio_service_session_quiescent(1)==AUDIO_E_STALE);
+    assert(audio_service_session_quiescent(2)==AUDIO_E_BUSY);
     assert(audio_service_session_local(AUDIO_AS_CONFIGURE)==AUDIO_OK);
     assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
     now+=2000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && audio_service_session_needs_parent_close());
     audio_service_session_close();assert(owner.active);
     parent_alive=0;assert(audio_service_session_channel_poll()==AUDIO_E_TIMEOUT);
     audio_service_session_close();assert(!owner.active && !channel.bound);
+    assert(audio_service_session_quiescent(2)==AUDIO_OK);
     puts("Configured session + consumer integration: mocked native boundary, not RF acceptance");return 0;
 }

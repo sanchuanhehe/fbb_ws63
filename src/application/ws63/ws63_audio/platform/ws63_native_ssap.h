@@ -38,6 +38,10 @@ audio_result ws63_native_ssap_poll(void);
 audio_result ws63_native_ssap_close(uint16_t lcid);
 /* Succeeds only after native channel has disappeared AND core is quiescent. */
 audio_result ws63_native_ssap_detach(uint16_t lcid);
+/* Read-only absence check, after this generation's actual service close.
+ * Requires no native TL or extension binding; active/new bindings are rejected.
+ * Caller retains the LCID/generation identity; this does not detach anything. */
+audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation);
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out);
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *borrowed_message);
 void cs_task_send(void *link);

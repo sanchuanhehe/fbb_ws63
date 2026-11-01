@@ -419,3 +419,10 @@ PD+8=0/PD+10=0x80. This is WS63 runtime observation, not proof bit13 is reserved
 or a hardware flush never occurs. Source/PC/hash/log/replay details and failed
 first telemetry attempt:tx-outcome-contract.md. UNCONFIRMED/credit unchanged;
 normal first run has a missing-frame zero fill and remains failed. No M0-M5 waiver.
+
+H12/H14 recovery follow-up:WS63 safe-rearm foundation keeps release/notification
+separate and requires real service/native/control detach plus empty public slots
+and drained callbacks before advancing generation. Stale RX/TX after STOP or new
+attach is rejected using the core's actual generation. Host models exercise the
+barriers and a new formal callback; connection-manager/hardware recovery is still
+unimplemented. No Hi3322 internal timers/offsets were copied. See fault-recovery.txt.

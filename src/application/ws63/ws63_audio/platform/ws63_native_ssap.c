@@ -262,6 +262,17 @@ audio_result ws63_native_ssap_detach(uint16_t lcid)
     if (b->count) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     b->used=0; b->link=NULL; b->deferred=0; osal_irq_restore(key); return AUDIO_OK;
 }
+audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    binding *b=find(lcid);
+    if(b) {
+        if(!task(b))return AUDIO_E_CONTEXT;
+        return b->core.generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;
+    }
+    return cs_tl_find_by_lcid(1,lcid)?AUDIO_E_BUSY:AUDIO_OK;
+}
 /* Read-only bounded control tracing is supplied only by an explicit fixture.
  * The buffer remains borrowed; never retain or mutate it. */
 __attribute__((weak)) void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)

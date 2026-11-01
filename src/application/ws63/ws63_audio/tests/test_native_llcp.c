@@ -357,6 +357,10 @@ static void map_records(void)
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
+    assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_quiescent(1,2)==AUDIO_E_STALE);
+    irq=1;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);tid=15;
     references();parents();event_times();map_records();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
@@ -407,7 +411,9 @@ int main(void)
     ws63_iob_parent parent;
     assert(ws63_native_llcp_parent(1,1,&parent)==AUDIO_E_STATE);
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
+    assert(ws63_native_llcp_quiescent(1,1)==AUDIO_OK);
     present[0]=1;host[0][1]=0;uint16_t h;uint8_t role;
+    assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_BUSY); /* closed binding alone insufficient */
     assert(ws63_native_llcp_bind_peer(peer[0],1,cb,NULL,&h,&role)==AUDIO_E_STALE);
     bind(0,3);bind(1,4);
     ws63_native_map_snapshot map;

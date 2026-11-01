@@ -15,6 +15,7 @@ static audio_as_owner owner;
 #include "ws63_native_work.h"
 static ws63_service_channel channel;
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw;
+static uint16_t recovery_lcid;
 static struct {
     audio_ssap_response_token token;
     uint32_t epoch;
@@ -292,6 +293,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
         was_ready=reported_retired=reported_raw=remote_opcode=0;
+        recovery_lcid=peer.lcid;
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
     }
@@ -513,6 +515,20 @@ audio_result audio_service_session_observe(audio_session_observation *out)
         out->format[i]=owner.ap[i].format;
     }
     return AUDIO_OK;
+}
+audio_result audio_service_session_quiescent(uint32_t generation)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
+       channel.native.polling || channel.rx.busy)return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    if(owner.generation!=generation || channel.generation!=generation)return AUDIO_E_STALE;
+    if(owner.active || channel.bound || channel.working || channel.native.owned ||
+       channel.tx_open || channel.rx.initialized || channel.rx_epoch_active || channel.rx.stats.used ||
+       owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
+       (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
+    audio_result r=ws63_native_llcp_quiescent(channel.acb,generation);
+    if(r!=AUDIO_OK)return r;
+    return ws63_native_ssap_quiescent(recovery_lcid,generation);
 }
 void audio_service_session_abort(audio_result reason)
 {

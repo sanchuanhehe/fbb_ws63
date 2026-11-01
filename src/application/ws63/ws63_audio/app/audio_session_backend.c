@@ -12,14 +12,18 @@ static audio_result fault(audio_session_backend *b,audio_result r)
 static void received(void *user,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     audio_session_backend *b=user;
+    if(!b->attached || b->released || h.generation!=b->generation ||
+       h.generation!=audio_backend_generation(b->context)) { ++b->stale_ingress;return; }
     audio_result r=audio_backend_receive(b->context,h,p,info);
-    /* Queue/late/invalid drops are already counted by the public engine.
-     * Cross-stream generation is a broken ownership contract, not congestion. */
+    /* Old generations were rejected above. Queue/late/invalid drops are
+     * counted by the core; a wrong stream ID in this generation is a fault. */
     if(r==AUDIO_E_STALE)(void)fault(b,r);
 }
 static void sent(void *user,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
     audio_session_backend *b=user;
+    if(!b->attached || b->released || h.generation!=b->generation ||
+       h.generation!=audio_backend_generation(b->context)) { ++b->stale_ingress;return; }
     audio_result r=audio_backend_tx_done(b->context,h.generation,ticket,result);
     if(r!=AUDIO_OK)(void)fault(b,r);
 }
@@ -37,8 +41,23 @@ audio_result audio_session_backend_attach(audio_session_backend *b,audio_context
     audio_session_observation s;audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK)return r;
     if(s.fault || s.role!=role || s.generation<=b->parent_generation)return AUDIO_E_STALE;
-    *b=(audio_session_backend){.context=ctx,.parent_generation=s.generation,.attached=1,
+    *b=(audio_session_backend){.context=ctx,.parent_generation=s.generation,.attached=1,.stale_ingress=b->stale_ingress,
         .role=role,.initiator=(uint8_t)initiator};return AUDIO_OK;
+}
+audio_result audio_session_backend_rearm(audio_session_backend *b,uint32_t parent_generation)
+{
+    if(!b || !parent_generation)return AUDIO_E_ARGUMENT;
+    if(!b->attached || b->released || !b->context)return AUDIO_E_STATE;
+    if(parent_generation!=b->parent_generation)return AUDIO_E_STALE;
+    audio_result r=audio_service_session_quiescent(parent_generation);
+    if(r!=AUDIO_OK)return r;
+    r=audio_backend_rearm(b->context);
+    if(r==AUDIO_OK) {
+        /* Retain identity, counters and history until a strictly newer parent
+         * attaches. Released blocks all old ingress, including before attach. */
+        b->released=1;b->active=0;
+    }
+    return r;
 }
 audio_result audio_session_backend_request(void *user,audio_operation op,uint32_t gen,uint32_t token,
     const audio_pcm_format *format)

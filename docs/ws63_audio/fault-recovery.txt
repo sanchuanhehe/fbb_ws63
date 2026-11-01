@@ -1,0 +1,92 @@
+WS63 PCM fault recovery: safe rearm boundary (2026-11-01)
+
+Status
+  Foundation implemented and Host-model verified; connection-manager integration
+  and hardware automatic recovery remain UNFINISHED. Do not equate rearm with a
+  new connection, START, PCM callback, or <=5s recovery. M0-M5 gates unchanged.
+  Before this change both public engine and session backend permanently latch
+  FAULTED. Recorded peer-reset runs show safe late resource retirement, but no
+  new audio generation. Source:tx-outcome-contract.md,tx-bit13-evidence-20261101-r1.
+
+Recovery contract / implementation
+  Connection owner must keep polling the real service/native/control transports,
+  close the failed service owner, close the LLCP binding, and detach SSAP after
+  native teardown. It must retire/cancel the source deadline timer and old endpoint
+  activity before scheduling a new source. No reset/memset of live context.
+  audio_ws63_host_rearm(old_parent_generation) is private, owning Host task only.
+  It does not perform those cleanup operations or connect a device.
+
+  audio_session_backend_rearm requires the exact attached old parent generation,
+  then calls audio_service_session_quiescent. This checks the retained owner and
+  channel generations, task/reentrancy, closed service binding, no work/native
+  ownership/TX path/assembler/slots/active epoch, and no retained constructor
+  without native retirement. It accepts safely retired fault state without
+  relabeling the failed operation CLOSED/successful.
+
+  ws63_native_llcp_quiescent checks no binding, no native event and no LM.
+  ws63_native_ssap_quiescent checks no extension binding and no native TL.
+  Existing bindings reject BUSY; a different active generation rejects STALE.
+  These are read-only absence checks, not ownership certificates by themselves;
+  the service caller supplies the previously owned identity and closes its media.
+  The saved LCID survives clearing peer metadata. Permanently registered native
+  RX callback code is not a live borrow: native unbind drains its queue and the
+  old service binding is disabled before a new generation can attach.
+
+  audio_backend_rearm then requires FAULTED, no worker or application callback,
+  no control completion/pending request, all actual TX/RX slots free and counters
+  empty, and full credit. Generation overflow fails without mutation. It advances
+  generation, clears old time/sequence mapping, enters DISCONNECTED, and preserves
+  lifetime statistics, token/ticket monotonicity, buffers, callbacks and clock
+  continuity. It does not cancel/free borrowed resources or fabricate completion.
+  A completion waiting for its task callback still prevents rearm.
+
+  Successful rearm marks the old backend released; next attach must discover and
+  bind a strictly newer parent. Retaining the old fault/history until new attach
+  avoids treating late cleanup as success. Same-parent attach fails STALE.
+
+Late-event repair
+  received/sent ingress checks attachment/released status, the backend request
+  generation AND audio_backend_generation(core). The latter is needed because a
+  successful STOP advances the core generation before the backend receives its
+  next request. Previously an old completion in this READY gap could fault the
+  next stream. Now stale ingress is counted separately and discarded. Wrong
+  stream/ticket ownership in the current generation remains an error.
+  Valid completions in FAULTED still drain: generation read works in that state.
+  No completion/credit/result policy changed; TX_UNCONFIRMED remains unchanged.
+
+Verification
+  artifacts/ws63-audio/host-fault-rearm-20261101-r3/:35 ASan+UBSan tests PASS.
+  r1/r2 are retained incremental passing runs; r3 contains final identity gate.
+  Test coverage includes actual core state machine + platform/backend with mocked
+  service boundary, and actual service owner/consumer with mocked native boundary:
+  - still-borrowed TX, queued completion, inconsistent occupied slot/counter,
+    missing credit, ISR/wrong-task/callback reentry and generation overflow reject;
+  - failed rearm preserves generation/resources; real TX completion then task
+    callback drains credit before successful rearm;
+  - transport still bound/native still present blocks readiness;
+  - exact parent generation, no reuse of same parent, preserved counters/tickets,
+    cleared playout mapping, normal configure/OPEN/START after fresh attach;
+  - delayed old RX/TX in the STOP-to-START gap, after rearm and after new attach
+    cannot fault the new generation; new data still reaches the formal callback.
+  These are models, not RF, automatic reconnection, runtime RAM/stack maxima,
+  authentication, security or ordinary SLE hardware regression acceptance.
+
+Reproduce
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Results, source snapshot and compiler commands are in artifacts/ws63-audio/NEW.
+  Uses CMake/Clang, does not flash/reset/access devices. Existing tools README.
+  Cross-build:build_audio.py NEW --control-node N --service-db --service-properties
+    --service-config --service-channel --pcm-session --pcm-restart
+  Set TMPDIR to artifacts/ws63-audio/native-start-milestone/tmp as existing builds.
+
+Required next implementation (not done by this boundary)
+  1. Add a connection-manager retirement phase that actually closes LLCP/SSAP,
+     verifies timer/endpoint inactivity, and invokes this guarded API. Preserve
+     the failed session's result and evidence, retry BUSY without force-free.
+  2. Reset only quiescent connection/catalog/property/endpoint session state;
+     allocate non-reused parent/stream generations. Old native/SSAP callbacks must
+     be impossible or generation-rejected. Do not call audio_core_init again.
+  3. Discover/connect/authenticate with250ms/1s/4s backoff; app stop cancels it.
+     Reconfigure,OPEN,START,prebuffer and prove fresh formal PCM after recovery.
+  4. Two-board both-survivor faults/role exchange, deadlines/resource accounting,
+     controlled restart and long-run security/SLE/M5 requirements remain required.

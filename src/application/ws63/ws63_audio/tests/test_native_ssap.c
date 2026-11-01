@@ -116,10 +116,15 @@ static void bind_next(void)
 }
 static void teardown(void)
 {
+    assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_E_BUSY);
+    assert(ws63_native_ssap_quiescent(7,generation+1)==AUDIO_E_STALE);
     assert(ws63_native_ssap_close(7)==AUDIO_OK);
     assert(ws63_native_ssap_poll()==AUDIO_OK);
     assert(ws63_native_ssap_detach(7)==AUDIO_E_BUSY); /* native TL still alive */
     connected=0; assert(ws63_native_ssap_detach(7)==AUDIO_OK);
+    assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_OK);
+    connected=1;assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_E_BUSY);connected=0;
+    in_irq=1;assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_E_CONTEXT);in_irq=0;
 }
 static void ingress(const uint8_t *p,unsigned n)
 {

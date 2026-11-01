@@ -38,12 +38,14 @@ static void notify_submit(void *u)
 static void event(void *u,const audio_event *e)
 {
     fixture *f=u; assert(!f->locked && !f->irq); assert(e); f->events++;
+    assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     if(e->type==AUDIO_EVENT_COMPLETE && (e->operation==AUDIO_STOP || e->operation==AUDIO_RELEASE))
         assert(!f->core.stats.tx_used); /* old sent callbacks precede completion */
 }
 static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     fixture *f=u; assert(!f->locked && !f->irq); assert(h.id==2 && p && i->status==AUDIO_RX_VALID);
+    assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     f->received++; memcpy(f->copied,p,i->length);
     assert(audio_poll(&f->core)==AUDIO_E_CONTEXT);
     if (f->stop_in_rx) { f->stop_in_rx=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
@@ -55,6 +57,7 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
 static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
     fixture *f=u; (void)seq; assert(!f->locked && !f->irq && due<=f->time);
+    assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     if (missing) { for (unsigned j=0;j<n;++j) { assert(!p[j]); } f->zeros++; }
     else { f->consumed++; }
     if (f->stop_in_sink) { f->stop_in_sink=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
@@ -62,6 +65,7 @@ static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t d
 static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
 {
     fixture *f=u;assert(!f->locked && !f->irq && h.id==1 && ticket);f->sent++;f->last_sent_result=r;
+    assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     if(f->fault_in_sent) { f->fault_in_sent=0;assert(audio_backend_fault(&f->core,AUDIO_E_DATA)==AUDIO_OK); }
 }
 static void init(fixture *f,unsigned credits)
@@ -352,12 +356,54 @@ static void test_rx_retirement_ledger(void)
     assert(audio_poll(&f.core)==AUDIO_OK);rx_balance(&f);
     assert(f.core.stats.rx_cancel_before==12 && !f.core.stats.rx_cancel_after);
 }
+static void test_fault_rearm(void)
+{
+    fixture f;uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
+    init(&f,2);assert(audio_backend_rearm(&f.core)==AUDIO_E_STATE);start(&f,10000);
+    audio_stream_handle tx,rx;assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    uint32_t ticket;assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK);
+    assert(receive_frame(&f,10,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK);
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_STATE); /* fault event not delivered */
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    uint32_t generation=f.core.generation,token=f.core.token;
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY && f.core.generation==generation);
+    assert(!memcmp(f.borrowed,pcm,sizeof(pcm)));
+    assert(audio_backend_tx_done(&f.core,generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY); /* completion still borrowed */
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1);
+    f.irq=1;assert(audio_backend_rearm(&f.core)==AUDIO_E_CONTEXT);f.irq=0;
+    f.core.tx[3].state=2;assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);f.core.tx[3].state=0;
+    f.core.rx[4].state=2;assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);f.core.rx[4].state=0;
+    --f.core.stats.credits;assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);++f.core.stats.credits;
+    f.core.generation=UINT32_MAX;assert(audio_backend_rearm(&f.core)==AUDIO_E_RESOURCE);f.core.generation=generation;
+    audio_stats before=f.core.stats;uint64_t previous_poll=f.core.poll_time;
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK && f.core.generation==generation+1);
+    assert(f.core.state==AUDIO_DISCONNECTED && f.core.sync==AUDIO_SYNC_NONE && !f.core.backend_fault);
+    assert(f.core.ticket==ticket && f.core.token==token && f.core.poll_time==previous_poll);
+    assert(!memcmp(&before,&f.core.stats,sizeof(before)) && !f.core.have_playout && !f.core.have_highest);
+    assert(!f.core.next_playout && !f.core.last_rx_us && !f.core.streaming_since);
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_STATE);
+    start(&f,10000);uint32_t new_ticket;
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&new_ticket)==AUDIO_E_STALE);
+    assert(audio_backend_complete(&f.core,generation,token,AUDIO_OK)==AUDIO_E_STALE);
+    assert(audio_backend_tx_done(&f.core,generation,ticket,AUDIO_OK)==AUDIO_E_STALE);
+    audio_rx_info info={.sequence=10,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&f.core,rx,pcm,&info)==AUDIO_E_STALE);
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&new_ticket)==AUDIO_OK && new_ticket>ticket);
+    assert(receive_frame(&f,1,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STREAMING && f.received==2);
+    assert(f.core.stats.submitted==2 && f.core.stats.rx_cancelled==1);
+}
 int main(void)
 {
     test_rx_retirement_ledger();
     test_admission_wake_and_dispatch_delay();
     test_unconfirmed_retirement();
     test_fault_receive_ownership();
+    test_fault_rearm();
     test_explicit_policy_and_pending_start();
     test_format(); test_lifecycle(); test_ownership(); test_receive(); test_media();
     puts("PASS host-only: PCM vectors; lifecycle + 1000 cycles; credit/ownership; stop timeout; ISR ingress; stale/reorder/wrap; reassembly; clock error");

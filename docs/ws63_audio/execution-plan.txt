@@ -303,3 +303,10 @@ exit lacked output; fix bd1a1967 records at safe TX close. See tx-outcome-contra
 and tx-bit13-evidence-20261101-r1. This closes only this experiment, not M0-M5:
 core/backend/control still latch fault; safe rearm and new-session automatic
 recovery remain next work, followed by sustained PCM/security/SLE requirements.
+
+Safe fault rearm foundation:see fault-recovery.txt. Public core now has a guarded
+private rearm after actual lower-layer detach and all completion callbacks drain;
+old-generation RX/TX ingress no longer faults a READY/new session.35 sanitized
+Host models pass. Not yet called by the connection manager; no automatic recovery
+or hardware result asserted. Next integrate real transport/timer/endpoint cleanup
+and250ms/1s/4s connection recovery, preserving prior failed-session evidence.

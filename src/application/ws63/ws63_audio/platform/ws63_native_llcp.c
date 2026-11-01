@@ -534,6 +534,16 @@ audio_result ws63_native_llcp_close(uint16_t acb)
     uint32_t gen=b->last_generation;memset(b,0,sizeof(*b));b->last_generation=gen;
     osal_irq_restore(k);return AUDIO_OK;
 }
+audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(polling || (b && b->owner!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
+    else if(b)r=b->generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;
+    else if(evt_task_comm_env_get(acb) || lm_comm_get_desc_env(acb))r=AUDIO_E_BUSY;
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_llcp_poll(void)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
