@@ -198,3 +198,30 @@ Lifetime assembler evidence repair (successor candidate, hardware pending)
   selected OPEN2432B,final report208B local frame (+16B),no full peak claim.
   Signed SHA256 node1:96b68b7c1dafd105dcf7f84e237bc4c43e54242b298cc5c2e5cd4af4047e6209
   Signed SHA256 node2:d63041bf0eb5b31558c502d80e8f9050737e7481567dfb3ce2a483a20bb804f3
+
+7efbda1d lifetime ledger hardware (two physical role mappings)
+  control-pcm-rx-lifetime-{reverse,forward}-20261101-r1: independent replays equal
+  originals. Both mappings give G/T TX200/207, formal RX197/200,consumed184/194.
+  Cycle0 deltas:G(100,101,94,7),T(106,100,97,3);cycle1:G(100,96,90,6),
+  T(101,100,97,3), tuples(TX,formalRX,consumed,cancel-after). All content,duplicate,
+  zero-fill,source-skip,submission-refusal and IRQ callback errors0.
+  Now RX_PERIODIC_TOTAL proves two retired epochs,active0,used0,high1:
+    G207 native/service=8 stopped+199 accepted/delivered by assembler;
+    public199=2 state-refused+197 formal;197=184 consumed+13 cancelled-after.
+    T200 native/service/assembler/public/formal=194 consumed+6 cancelled-after.
+  Last periodic epoch is still97/100 for comparison; totals199/200 survive START.
+  Assembler duplicate/stale/invalid/expiry/overflow/cancellation0. Every STOP
+  publicTX/RX0,credits2; final native TXPD/buffers/RX slots/queued/inflight/DONE0.
+  TX air outcomes200/207 UNCONFIRMED, independent of successful resource return
+  and real formal application delivery. The legacy combined result remains FAIL;
+  this does not mean PCM failed to reach the application. Delivery/consumption,
+  resources and TX-status capability must be reported separately.
+  Reverse stack peaks G2920/T3188B;forward G2920/T3316B,all8192B stacks,no overflow.
+  Local residence maxima reverse70456/60781us,forward70475/61547us,not calibrated
+  E2E deadline acceptance. Each role mapping exercises two1s streams only.
+  Current limited restart+lifetime observer passes both endpoints in both runs;
+  no99.9%/1h/24h,1000-cycle,automatic fault recovery/security/general SLE claim.
+  artifacts/ws63-audio/rx-lifetime-evidence-20261101-r1/release.json pins112
+  evidence files. Both122 component sources match7efbda1d,all four flashes exit0.
+  Reproduce using the prior commands with build-pcm-rx-lifetime-node{1,2}-20261101-r1
+  and new output names. Preserve historical original/replay results unchanged.

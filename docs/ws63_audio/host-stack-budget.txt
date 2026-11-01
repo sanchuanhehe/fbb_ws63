@@ -463,3 +463,7 @@ Retired RX epoch totals candidate
   rx_stop local entry16B,work_media32B;tx_ledger_report grows192->208B from64-bit
   final log arguments. No new payload pool/task. Both32-check linked and packed
   timer audits pass. Hardware watermarks pending; ROM/IRQ/full-system unknown.
+  7efbda1d hardware:reverse G/T2920/3188B,forward2920/3316B on8192B;no overflow
+  for exercised normal two-stream paths. This passes only the engineering gate,
+  not encrypted/fault/context upper bounds. rx-lifetime-evidence-20261101-r1 pins
+  actual phase logs. First-stream detailed snapshots remain bounded as previously.
