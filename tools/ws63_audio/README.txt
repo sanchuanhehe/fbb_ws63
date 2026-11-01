@@ -1209,3 +1209,13 @@ Two-cycle software restart experiment
   callback content and STOP pool evidence, not full PCM/M5 or fault recovery.
   Tests: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_restart_evidence.py.
   See docs/ws63_audio/pcm-software-restart.txt for unsupported multi-session gates.
+
+Restart lifetime accounting
+  pcm_restart_evidence requires RX_PERIODIC_TOTAL from the updated firmware:
+  two retired assembler epochs, no active epoch/slot, whole-channel native ->
+  service -> assembler -> public callback -> consume/cancel conservation. It
+  also cross-checks final CYCLE/END/public totals. This is only320B/onePDU and
+  two normal streams; no fragmented/automatic recovery or full PCM acceptance.
+  Replay older evidence with its archived analyze_control.py and companion
+  helpers in the artifact run directory: current checks intentionally reject
+  old firmware missing lifetime totals. Do not overwrite historical verdicts.

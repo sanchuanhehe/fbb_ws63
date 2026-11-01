@@ -12,9 +12,17 @@
  * once; caller must disconnect the actual parent when needs_parent_close is set.
  * Continue poll after errors until retired; never zero live native references. */
 typedef struct {
+    uint64_t accepted,delivered,duplicates,stale,invalid,expired,overflow,cancelled;
+    uint32_t epochs;
+    uint16_t high_water;
+} ws63_service_rx_totals;
+typedef struct {
     audio_as_owner *owner;
     ws63_native_channel native;
     audio_periodic_rx rx;
+    /* Retired assembler epochs only; no payload/reference ownership. */
+    ws63_service_rx_totals rx_totals;
+    uint8_t rx_epoch_active;
     audio_callbacks callbacks;
     audio_as_channel_request work;
     audio_iob_wire wire;

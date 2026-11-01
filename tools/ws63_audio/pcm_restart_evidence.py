@@ -4,6 +4,7 @@ Not a replacement for full PCM, calibrated latency, fault recovery or M5 gates.
 import re
 import struct
 import zlib
+from pcm_session_evidence import rx_ownership_checks
 
 
 def restart_observation(data,node):
@@ -64,5 +65,15 @@ def restart_observation(data,node):
         stops=list(re.finditer(stop_pattern+rb'\r?\n',data))
         checks['stop_responses']=len(stops)==2 and all(events[3 if i==0 else 5].start()<r.start()<events[4 if i==0 else 6].start() for i,r in enumerate(stops))
     checks['one_native_lifecycle']=data.count(b'SERVICE_CHANNEL_BIND ')==data.count(b'SERVICE_CHANNEL_READY ')==data.count(b'SERVICE_CHANNEL_RETIRED ')==1
-    return {'pass':all(checks.values()),'checks':checks,'cycles':rows,
-        'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, multi-session RX ledger, calibrated E2E, fault recovery or M5 acceptance'}
+    ownership=rx_ownership_checks(data,streams=2)
+    checks['rx_lifetime']=ownership['pass']
+    public=ownership['rows'].get('RX_PUBLIC',{})
+    checks['cycle_lifetime_match']=len(rows)==2 and all(public.get(k)==rows[-1].get(k) for k in
+        ('accepted','delivered','consumed','cancel_before','cancel_after'))
+    ends=list(re.finditer(rb'\[AUDIOPCM\] END node=(\d+) fault=0 submitted=(\d+) skipped=0 rejected=0 received=(\d+) bad=0 duplicate=0 sent=(\d+) tx_error=(\d+) consumed=(\d+) zero=0 irq=0\r?\n',data))
+    checks['final_callback_accounting']=(len(ends)==data.count(b'[AUDIOPCM] END ')==1 and len(rows)==2 and
+        int(ends[0][1])==node and [int(ends[0][i]) for i in (2,3,5,6)]==
+        [rows[-1][k] for k in ('submitted','received','tx_error','consumed')] and
+        int(ends[0][4])+int(ends[0][5])==int(ends[0][2]))
+    return {'pass':all(checks.values()),'checks':checks,'cycles':rows,'rx_ownership':ownership,
+        'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, fragmented/multi-channel accounting, calibrated E2E, fault recovery or M5 acceptance'}

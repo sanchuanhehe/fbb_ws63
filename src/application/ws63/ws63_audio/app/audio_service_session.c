@@ -335,6 +335,13 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_PERIODIC fragments=%u accepted=%u delivered=%u duplicates=%u stale=%u invalid=%u expired=%u overflow=%u cancelled=%u used=%u irq=%d\r\n",
         channel.rx.fragments,p->accepted,p->delivered,p->duplicates,p->stale,p->invalid,p->expired,
         p->overflow,p->cancelled,p->used,osal_in_interrupt());
+    const ws63_service_rx_totals *total=&channel.rx_totals;
+    osal_printk("[AUDIOPCM] RX_PERIODIC_TOTAL epochs=%u active=%u accepted=%llu delivered=%llu duplicates=%llu stale=%llu invalid=%llu expired=%llu overflow=%llu cancelled=%llu high=%u used=%u irq=%d\r\n",
+        total->epochs,channel.rx_epoch_active,(unsigned long long)total->accepted,
+        (unsigned long long)total->delivered,(unsigned long long)total->duplicates,
+        (unsigned long long)total->stale,(unsigned long long)total->invalid,
+        (unsigned long long)total->expired,(unsigned long long)total->overflow,
+        (unsigned long long)total->cancelled,total->high_water,channel.rx.stats.used,osal_in_interrupt());
     static ws63_iob_rx_phase_stats phase;static ws63_iob_rx_phase row;
     memset(&phase,0,sizeof(phase));
     audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);

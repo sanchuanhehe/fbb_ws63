@@ -456,3 +456,10 @@ Bounded two-cycle software restart candidate (pcm-software-restart.txt)
   earlier stream maximum remains included in subsequent STOP watermark. No
   encrypted/fault/context upper bound. two-cycle-evidence-20261101-r1/release.json
   pins actual logs; complete PCM checker remains FAIL as documented separately.
+
+Retired RX epoch totals candidate
+  build-pcm-rx-lifetime-node{1,2}-20261101-r1:audio SRAM66875B,writable66861B,
+  +72B fixed owner metadata. OPEN2432B/entry2464B and endpoint poll480B unchanged.
+  rx_stop local entry16B,work_media32B;tx_ledger_report grows192->208B from64-bit
+  final log arguments. No new payload pool/task. Both32-check linked and packed
+  timer audits pass. Hardware watermarks pending; ROM/IRQ/full-system unknown.

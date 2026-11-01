@@ -97,13 +97,22 @@ int main(void)
     assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.streaming==2);
     assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK && o.streaming==3);
     uint8_t pcm[320]={0};assert(ws63_service_channel_submit(&s,1,1,pcm,320,now+10000)==AUDIO_OK);
+    /* Modeled two-fragment partial SDU: cancellation must survive subsequent
+     * TX STOP timeout/parent retirement without being counted twice. */
+    assert(audio_periodic_stop(&s.rx)==AUDIO_OK);
+    assert(audio_periodic_init(&s.rx,(audio_stream_handle){1,2},640,327,&cb)==AUDIO_OK);
+    uint8_t part[327]={0};
+    assert(audio_periodic_push(&s.rx,1,0,part,sizeof(part),now,now+20000)==AUDIO_OK);
+    assert(s.rx.stats.used==1 && s.rx_epoch_active);
     method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+    assert(s.rx_totals.epochs==1 && s.rx_totals.accepted==1 && s.rx_totals.cancelled==1 && !s.rx_totals.delivered && !s.rx_epoch_active);
     now+=2000000;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT);
     assert(o.inflight && o.associated==3 && o.streaming==3 && tx_live && tx_inflight);
     assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
     retired=1;tx_done=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && o.inflight);
     parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && !o.inflight && !o.associated && !o.streaming);
     assert(o.completed_result==AUDIO_E_TIMEOUT && !tx_live && !s.rx.initialized);
+    assert(s.rx_totals.epochs==1 && s.rx_totals.cancelled==1 && s.rx_totals.high_water==1);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

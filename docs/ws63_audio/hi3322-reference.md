@@ -379,3 +379,11 @@ retry. This is WS63 runtime evidence for bounded normal reuse, not Hi3322 hardwa
 or automatic fault recovery. Full multi-epoch periodic accounting/acceptance still
 incomplete; exact counts,hashes,commands and FAILs:pcm-software-restart.txt and
 two-cycle-evidence-20261101-r1/release.json. Original M0-M5 goal stays active.
+
+H12 lifetime accounting follow-up: WS63 assembler retirement now archives each
+stopped epoch exactly once before next START reinitializes per-epoch counters.
+The Host owner retains64-bit totals; callbacks, native ownership and credit rules
+are unchanged. Normal restart and STOP-timeout/partial-cancellation Host models
+pass. This applies release/report separation without inferring Hi3322 completion
+or recovery behavior. Actual new hardware results remain pending; see successor
+candidate in pcm-software-restart.txt. No automatic-recovery completion claim.

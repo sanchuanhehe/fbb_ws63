@@ -55,6 +55,25 @@ static void rx(const ws63_native_rx *r,void *user)
         r->native_base+((r->air_control>>3)&31u),r->payload,r->length,now,now+20000u);
     if(result!=AUDIO_OK)++s->rx_push_failed;else ++s->rx_pushed;
 }
+/* Called only by the serialized Host owner. Archive exactly after successful
+ * stop: callback borrowers must have returned and partial slots been cancelled.
+ * The next init may clear per-epoch statistics, never these lifetime totals. */
+static audio_result rx_stop(ws63_service_channel *s)
+{
+    audio_result r=audio_periodic_stop(&s->rx);
+    if(r!=AUDIO_OK)return r;
+    if(s->rx_epoch_active) {
+#define ACCUMULATE(k) s->rx_totals.k+=s->rx.stats.k
+        ACCUMULATE(accepted);ACCUMULATE(delivered);ACCUMULATE(duplicates);
+        ACCUMULATE(stale);ACCUMULATE(invalid);ACCUMULATE(expired);
+        ACCUMULATE(overflow);ACCUMULATE(cancelled);
+#undef ACCUMULATE
+        if(s->rx.stats.high_water>s->rx_totals.high_water)
+            s->rx_totals.high_water=s->rx.stats.high_water;
+        ++s->rx_totals.epochs;s->rx_epoch_active=0;
+    }
+    return AUDIO_OK;
+}
 static audio_result fail(ws63_service_channel *s,audio_result r)
 {
     if(s->fault==AUDIO_OK)s->fault=r;
@@ -214,7 +233,7 @@ static audio_result retire(ws63_service_channel *s)
         s->tx_open=0;s->tx_final_valid=1;
     }
     if(s->native.native_retired && s->rx.initialized) {
-        audio_result r=audio_periodic_stop(&s->rx);if(r!=AUDIO_OK)return fail(s,r);
+        audio_result r=rx_stop(s);if(r!=AUDIO_OK)return fail(s,r);
     }
     if(s->native.state!=WS63_CHANNEL_EMPTY)(void)ws63_native_channel_poll(&s->native);
     if(s->native.owned || s->tx_open || s->rx.initialized)return AUDIO_E_BUSY;
@@ -257,14 +276,14 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         r=ws63_native_iob_rx_epoch(s->native.handle,s->generation,s->rx_epoch+1u);
         if(r!=AUDIO_OK)return fail(s,r);
         ++s->rx_epoch;
-        if(s->rx.initialized && audio_periodic_stop(&s->rx)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
+        if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
         r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},320,327,&s->callbacks);
         if(r!=AUDIO_OK)return fail(s,r);
-        s->receiving=1;
+        s->rx_epoch_active=1;s->receiving=1;
     } else {
         if(s->work.mask&2u) {
             s->receiving=0;
-            if(s->rx.initialized && audio_periodic_stop(&s->rx)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
+            if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
         }
         if(s->work.mask&1u) {
             s->transmitting=0;r=ws63_native_tx_pause(s->native.handle,s->generation);

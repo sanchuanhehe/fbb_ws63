@@ -313,8 +313,8 @@ def deferred_trace_checks(data):
             'scope':'bounded snapshots captured in callbacks/live stack checks; emission after release, local clock only; not E2E or PCM success'}
 
 
-def rx_ownership_checks(data):
-    """One boot/one 320B unfragmented session: account drops, never count them as RX."""
+def rx_ownership_checks(data, streams=1):
+    """One channel, 320B unfragmented streams; cancellations are not successful RX."""
     specs={
       'RX_NATIVE':'descriptors errors valid queued delivered released overflow invalid stale used high missing_done masked error_or first_error last_status',
       'RX_SERVICE':'seen foreign prestart stopped faulted stale invalid pushed push_failed',
@@ -322,14 +322,22 @@ def rx_ownership_checks(data):
       'RX_PUBLIC':'ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used',
       'SOURCE_STOP':'gates',
       'TX_REJECT':'credit full state busy expired'}
-    parsed={};positions={};checks={'advertised':data.count(b'rx_ledger=1')==1}
+    if streams>1:
+        specs['RX_PERIODIC_TOTAL']='epochs active accepted delivered duplicates stale invalid expired overflow cancelled high used'
+    parsed={};positions={};checks={'advertised':data.count(b'rx_ledger=1')==1,'streams':streams in (1,2)}
     for label,fields in specs.items():
         keys=fields.split();pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(k.encode()+rb'=(\d+)' for k in keys)+rb' irq=0\r?\n'
         rows=list(re.finditer(pattern,data));checks[label.lower()]=len(rows)==data.count(b'[AUDIOPCM] '+label.encode()+b' ')==1
         if len(rows)==1:parsed[label]=dict(zip(keys,map(int,rows[0].groups())));positions[label]=rows[0].start()
     for k in ('native_service','service_partition','periodic_delivery','public_admission','callback_retirement','consume_retirement','quiescent','source_stopped','ordering'):checks[k]=False
     if len(parsed)==len(specs):
-        n,s,p,u,g,t=(parsed[k] for k in specs)
+        n,s,p,u,g,t=(parsed[k] for k in ('RX_NATIVE','RX_SERVICE','RX_PERIODIC','RX_PUBLIC','SOURCE_STOP','TX_REJECT'))
+        if streams>1:
+            total=parsed['RX_PERIODIC_TOTAL']
+            checks['retired_epochs']=(total['epochs']==streams and total['active']==0 and p['fragments']==1 and
+                all(total[k]>=p[k] for k in ('accepted','delivered','duplicates','stale','invalid','expired','overflow','cancelled')) and
+                0<total['high']<=12 and positions['RX_PERIODIC']<positions['RX_PERIODIC_TOTAL']<data.find(b'[AUDIOPCM] END '))
+            p=dict(total,fragments=1)
         checks['native_service']=n['delivered']==s['seen']
         checks['service_partition']=s['seen']==sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid','pushed','push_failed'))
         # This evidence contract is intentionally not a fragmented-session verifier.
@@ -339,11 +347,11 @@ def rx_ownership_checks(data):
         checks['callback_retirement']=u['accepted']==u['delivered']+u['cancel_before']+u['expire_before']
         checks['consume_retirement']=u['delivered']==u['consumed']+u['cancel_after']+u['expire_after']
         checks['quiescent']=n['used']==p['used']==u['used']==0 and not any(s[k] for k in ('foreign','faulted','stale','invalid','push_failed'))
-        checks['source_stopped']=g['gates']<=1 and t['state']==0
+        checks['source_stopped']=g['gates']<=streams and t['state']==0
         retired=data.find(b'SERVICE_CHANNEL_RETIRED ');end=data.find(b'[AUDIOPCM] END ');close=data.find(b'PCM_CONFIG_CLOSE ')
         checks['ordering']=(0<=retired<positions['RX_NATIVE']<positions['RX_SERVICE']<positions['RX_PERIODIC']<end<positions['RX_PUBLIC']<positions['SOURCE_STOP']<close)
     return {'pass':all(checks.values()),'checks':checks,'rows':parsed,
-      'scope':'single initial stream, 320B/one PDU: each layer retirement accounted, cancellation/rejection is NOT successful receive/consume; no TX or recovery acceptance'}
+      'scope':f'{streams} stream(s) in one channel, 320B/one PDU: lifetime retirement accounted, cancellation/rejection is NOT successful receive/consume; no TX or recovery acceptance'}
 
 
 def pcm_session_checks(data, node, role, service, properties):

@@ -164,3 +164,37 @@ Next required engineering work
   or creation of a new native session. Those paths still need safe old-resource
   retirement before reconfiguration and renewed formal PCM delivery. Keep
  250ms/1s/4s policy, baseline320B/10ms/60ms and original M0-M5 gates unchanged.
+
+Lifetime assembler evidence repair (successor candidate, hardware pending)
+  The first0c695cb9 hardware reports retained only the last periodic epoch.
+  ws63_service_channel now owns64-bit retired statistics and an active-epoch
+  marker. rx_stop first calls the real audio_periodic_stop; only after it
+  succeeds are counters accumulated and the marker cleared. STOP waiting for
+  TX, repeated STOP, final RELEASE and parent-loss retirement cannot add the
+  same epoch twice. START resets only the assembler's per-epoch state. Initial
+  OPEN's empty assembler is not a started epoch. Clean new binding resets totals.
+  No new PCM buffer, credit, task, ISR work or callback behavior. Fixed metadata
+  lives in the existing serialized Host owner. Counts do not release resources.
+
+  RX_PERIODIC remains the final epoch; new RX_PERIODIC_TOTAL reports all retired
+  epochs plus active/used state, after native channel retirement. The normal
+  two-stream observer now requires this evidence, cross-checks the full layer
+  ledger and final CYCLE/END/public counts, and rejects missing/old totals. The
+  legacy full PCM checker still rejects unsupported multi-cycle assumptions and
+  unconfirmed TX; no pass from changing unknown air results or tolerating loss.
+  Historical0c695cb9 runs must be replayed with their archived analyzer/helpers;
+  missing lifetime evidence correctly fails the newer limited observer.
+
+  host-rx-lifetime-20261101-r1:35 ASan/UBSan groups pass. Integration tests cover
+  first STOP, redundant STOP, second START retaining totals, final RELEASE and
+  fresh binding. A modeled640B/two-fragment partial SDU is cancelled during STOP;
+  subsequent TX timeout/parent loss retains one cancellation and one epoch.
+  This does not declare640B native support or hardware recovery. Existing generic
+  periodic tests retain busy/reentry checks. rx-lifetime-evidence-tests-20261101-r2
+  has27 synthetic groups pass, including lifetime mismatch, active/wrong epochs
+  and final failure/counter mismatches;19 control groups pass separately.
+  Both build-pcm-rx-lifetime-node{1,2}-20261101-r1 succeed with32 linked checks
+  each and packed timer audits. Stack audits:SRAM66875B,writable66861B (+72B);
+  selected OPEN2432B,final report208B local frame (+16B),no full peak claim.
+  Signed SHA256 node1:96b68b7c1dafd105dcf7f84e237bc4c43e54242b298cc5c2e5cd4af4047e6209
+  Signed SHA256 node2:d63041bf0eb5b31558c502d80e8f9050737e7481567dfb3ce2a483a20bb804f3

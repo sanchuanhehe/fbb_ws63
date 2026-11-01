@@ -132,9 +132,11 @@ int main(void)
     assert(final_length==6 && !memcmp(final_response,stopped,6));
     assert(wire_responses==1);server_flush();
     assert(owner.associated==3 && !owner.streaming && tx_live && !channel.rx.initialized && !closes);
+    assert(channel.rx_totals.epochs==1 && channel.rx_totals.accepted==1 && channel.rx_totals.delivered==1 && !channel.rx_epoch_active);
     server_request(stop,sizeof(stop));
     assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==3 && final_response[3]==12 && final_response[5]==12);
     server_flush();
+    assert(channel.rx_totals.epochs==1 && channel.rx_totals.delivered==1);
     /* Peer may race ahead of this public engine after STOP. It must not arm
      * the sink under the old stream generation, even though owner.streaming=0. */
     assert(rx_epoch==1);
@@ -154,6 +156,7 @@ int main(void)
     assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_OK);
     assert(audio_service_session_local(AUDIO_AS_START)==AUDIO_OK);
     assert(audio_service_session_channel_poll()==AUDIO_OK && rx_epoch==2 && channel.rx_started_generation==102);
+    assert(channel.rx_totals.epochs==1 && channel.rx_totals.delivered==1 && channel.rx_epoch_active && !channel.rx.stats.delivered);
     native_rx(&frame,native_user);assert(delivered==1 && channel.stale_media_rx==2);
     frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==2);
     const uint8_t source_start[]={3,1,1};server_request(source_start,sizeof(source_start));
@@ -165,6 +168,7 @@ int main(void)
     audio_service_session_complete(1,33,AUDIO_OK,0,released,sizeof(released));
     assert(audio_service_session_remote_result()==AUDIO_OK && !audio_service_session_channel_retired());
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+    assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
@@ -173,6 +177,7 @@ int main(void)
     parent.reference.generation=2;observed=retired=0;
     assert(audio_service_session_bind(4,2,9)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
+    assert(!channel.rx_totals.epochs && !channel.rx_totals.accepted);
     assert(audio_service_session_local(AUDIO_AS_CONFIGURE)==AUDIO_OK);
     assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
     now+=2000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && audio_service_session_needs_parent_close());
