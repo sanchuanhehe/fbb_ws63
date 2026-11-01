@@ -462,3 +462,52 @@ Partial0 hardware retest, source1dec153b (2026-11-02)
   calibrated timing/security/ordinary SLE and original M5 remain unverified.
   This one-shot diagnostic cannot substitute for a normal release or all-phase
   cleanup. Goal remains ACTIVE; preserve zero-fill and historical failures.
+
+Partial6 hardware follow-up, source9da3fa96 (2026-11-02)
+  build-pcm-partial6-node{1,2}-20261102-r1 changes only --pcm-fail-after 6,
+  still selected node1. Both SDK/link/stack/timer audits pass and each133-file
+  source snapshot exactly matches9da3fa96. Signed SHA256:
+    node1:0e84d8e4a15375ba834d243f4b9c454b2a521e98ec3342b0fa0881bb0eb32e84
+    node2:988eb6fe44da0542558cb35b6c839809262a06973f6f82bc5883615bd0c3d190
+  G uses flash-pcm-partial6-node1-20261102-r1. T image is byte-identical to the
+  installed partial0 node2/r2; its successful flash record was reused, not a new
+  flash claim. Both campaign manifests explicitly select the same step6 fixture.
+
+  control-pcm-partial6-20261102-r1 captures60.100227s. G has acquired63 (SSAP,
+  catalog,properties,LLCP,service-owner,channel) when failure is injected before
+  Host attach. Actual down/notification drain, PCM_CONFIG_CLOSE active0, complete
+  partial retirement and generation2 retry follow; retry begins395ms after fault.
+  Initial PCM ATTACH is session1,parent2. The independent partial observer passes
+  all identity/retirement/START/callback/CRC/pool checks; formal local RX3617ms.
+
+  Companion T had already attached parent1 but had not sent or received PCM.
+  Real service_channel_event failure uses attached-media cleanup: old public and
+  native pools0,credit2, REARM_RETIRED session1 -> PARKED -> RESUME session2,parent2.
+  Retry begins534ms after its own fault; formal local RX3545ms. Existing observe()
+  in tools/ws63_audio/pcm_recovery_evidence.py independently passes this companion
+  UART, with old/new identities, old pools, new START, sample CRC and final pools.
+  companion-observation.json explicitly records this as an acquisition-failure
+  companion, not a hard-reset campaign. Reproduce its observation without device I/O:
+    PYTHONPATH=tools/ws63_audio python3 -c 'from pathlib import Path; import json; from pcm_recovery_evidence import observe; print(json.dumps(observe(Path("artifacts/ws63-audio/control-pcm-partial6-20261102-r1/23121301.uart.bin").read_bytes(),2),indent=2))'
+
+  G/T new-session formal RX301/300, consumed294/297,bad/duplicate/zero0. TX submitted,
+  programmed,returned,collected G300/T306 each; all UNCONFIRMED, pool0,credit2.
+  Native service close has queues/inflight/TXPD/buffers/RX/associated0, T term ACK1,
+  G term_rx1,failed0. Native state notifications4/4,pending/errors0. Credit ledger
+  observer passes both; G wake/deadline observers pass. T wake/outcome/deadline
+  observer remains FAIL because pre-stream fault and successful recovery produce
+  two outcome/timer snapshots while that observer requires one. In particular
+  one_outcome_snapshot=false and deadline one_task_snapshot=false; do not suppress
+  the first real fault or select the last snapshot solely to obtain PASS. Exact
+  wake-source accounting itself is true. Future multi-session verification needs
+  explicit counter scopes and transition reconciliation, not a weakened count.
+
+  Original aggregate FAIL and independent exact replay retained. Separate partial
+  and companion recovery checks pass, zero_fill_free=true, full_acceptance=false.
+  One successful ~3s PCM segment is not sustained reliability, synchronized E2E
+  or the M5 recovery bound measured from independently known peer availability.
+  Evidence356 files:artifacts/ws63-audio/partial6-recovery-evidence-20261102-r1/release.json.
+  Commands otherwise match partial0 above, with --pcm-fail-after 6. This covers
+  only node1 fault at prefix63 plus the observed attached companion state; it does
+  not prove prefixes1..5 or opposite initiator, every callback interleaving, or
+  pre-CONNECTED cancel. Current boards retain these diagnostic images. Goal ACTIVE.

@@ -533,3 +533,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   continuous or M5. Evidence783files:partial-recovery-evidence-20261102-r1.
   Next deeper acquisition prefixes/opposite initiator, then remaining recovery,
   continuous PCM/security/SLE. See reconnect-manager.txt; full goal stays ACTIVE.
+
+2026-11-02 acquired63 hardware follow-up9da3fa96:
+  Selected G pre-Host rollback and already-attached T companion both independently
+  recover fresh formal PCM:RX301/300,consumed294/297,content/duplicate/zero0,pools0,
+  credit2. Local fault-to-RX3617/3545ms; about3s streaming within60s capture.
+  Original aggregate FAIL and T multi-snapshot wake/deadline observer FAIL remain;
+  no last-snapshot-only workaround. Evidence356files:partial6-recovery-evidence-
+  20261102-r1. Next prefixes1..5,opposite initiator,all-phase cancellation and
+  sustained/repeated recovery; security/SLE/calibrated E2E/M5 still unverified.

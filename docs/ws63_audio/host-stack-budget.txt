@@ -653,3 +653,11 @@ Active application-stop fixtures (2026-11-02)
   7KiB margin gate for this one short plaintext diagnostic only, not security or
   all exception paths. Sources/audits/UART pinned in partial-recovery-evidence-
   20261102-r1/release.json; earlier r1/r2 and failed build audit remain preserved.
+
+2026-11-02 partial6 follow-up9da3fa96:
+  Same selected OPEN2480B and component SRAM inputs69652/69648B as partial0.
+  control-pcm-partial6-20261102-r1 real acquired63 rollback/new session yields
+  G peak2968B,T3364B,size8192,current544,overflow0; T included attached pre-stream
+  fault/rearm/resume. Meets this narrow7KiB margin only; no full exception/security
+  peak bound. Firmware and raw checkpoints pinned in partial6-recovery-evidence-
+  20261102-r1/release.json. Whole-goal memory/stack acceptance remains incomplete.
