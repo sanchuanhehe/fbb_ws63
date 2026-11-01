@@ -166,3 +166,16 @@ Natural rollover hardware, G301/T305 (2026-11-02)
   starvation exit separately. One-hour multiple wraps and24h, cancellation
   across wrap in hardware, secure counters, targeted media-loss recovery,
  1000cycles/100faults per role,640B and full SLE remain open. No M0-M5 completion.
+
+Swapped physical roles started (2026-11-02; PENDING)
+  Same38b385d9 images now installed G305/node1,T301/node2. Both
+  flash-pcm-counter-carry-reverse-node{1,2}-20261102-r1 records have flash/reset0
+  and verified signed hashes. New capture:
+    artifacts/ws63-audio/control-pcm-counter-carry-reverse-20261102-r1
+  Command is the earlier750s campaign with --client-serial23121305 (separate
+  arguments). PID2025604/session88546 confirmed live; both real CONFIG/OPEN/START
+  completed, startup Host peak2968/8192, no fault marker at21s. This is only
+  startup evidence, not completed rollover/delivery validation. Wait for the
+  same process; do not restart from UART silence. No starvation-watchdog image
+  has been flashed. Preserve original/replay results and count all rejected,
+  missing, cancelled and zero-filled frames when this run completes.
