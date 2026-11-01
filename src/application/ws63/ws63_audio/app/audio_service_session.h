@@ -38,5 +38,14 @@ audio_result audio_service_session_remote_result(void);
 audio_result audio_service_session_pcm_bind(uint32_t stream_generation,const audio_callbacks *);
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);
+typedef struct {
+    uint32_t generation,completed_epoch,stream_generation;
+    audio_result fault,completed_result;
+    uint8_t role,configured,associated,streaming,pending_opcode,ready,retired;
+    audio_pcm_format format[2];
+} audio_session_observation;
+/* Private Host snapshot of actual owner/consumer state, not synthetic events. */
+audio_result audio_service_session_observe(audio_session_observation *);
+void audio_service_session_abort(audio_result);
 #endif
 #endif

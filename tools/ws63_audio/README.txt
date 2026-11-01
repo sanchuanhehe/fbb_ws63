@@ -950,3 +950,13 @@ edges. The default boot application still does not register media callbacks.
 See docs/ws63_audio/service-media-control.txt for source, exact build/evidence
 paths, hardware regression scope and next public-engine integration. Existing
 flash/campaign commands retain their documented application-write/reset effects.
+
+Public session backend models (2026-11-01)
+-----------------------------------------
+Existing test_host.py now runs31 groups including the real public engine/WS63
+platform/session coordinator against a modeled service boundary. It covers
+explicit plaintext admission, copied buffers, duplex readiness, peer operations,
+callback-safe stop and retained fault ownership. Same sanitizer dependencies and
+source/log/JUnit outputs; no devices. See docs/ws63_audio/public-session-backend.txt
+for build hashes and activation gap: the default entry still does NOT initialize
+a plaintext PCM endpoint, so build success is not PCM hardware acceptance.

@@ -107,6 +107,10 @@ int main(void)
     uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
     assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_E_STATE);
     assert(audio_service_session_remote(AUDIO_AS_START)==AUDIO_OK && transport_length==3 && !memcmp(transport,start,3));
+    const uint8_t not_ready[]={3,1,2,12};
+    audio_service_session_complete(1,33,AUDIO_OK,0,not_ready,sizeof(not_ready));
+    assert(audio_service_session_remote_result()==AUDIO_E_STATE && !peer.failed && !channel.transmitting);
+    assert(audio_service_session_remote(AUDIO_AS_START)==AUDIO_OK);
     audio_service_session_complete(1,33,AUDIO_OK,0,started,sizeof(started));
     assert(!channel.transmitting);
     assert(audio_service_session_remote_result()==AUDIO_OK && channel.transmitting && owner.streaming==3);

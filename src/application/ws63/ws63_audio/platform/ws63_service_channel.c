@@ -330,3 +330,9 @@ audio_result ws63_service_channel_unbind(ws63_service_channel *s)
     if(r==AUDIO_OK)s->bound=0;
     return r;
 }
+audio_result ws63_service_channel_abort(ws63_service_channel *s,audio_result reason)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(reason>=AUDIO_OK)return AUDIO_E_ARGUMENT;
+    return fail(s,reason);
+}

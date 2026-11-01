@@ -9,7 +9,10 @@ enum {
     AUDIO_BACKEND_SSAP = 1u, AUDIO_BACKEND_ISO = 2u,
     AUDIO_BACKEND_TX_DONE = 4u, AUDIO_BACKEND_RX = 8u,
     AUDIO_BACKEND_QUIESCE = 16u, AUDIO_BACKEND_SECURITY = 32u,
-    AUDIO_BACKEND_REQUIRED = 63u
+    AUDIO_BACKEND_REQUIRED = 63u,
+    /* Local explicit policy, NOT a verified security capability or a wire bit.
+     * Only caller-authorized plaintext experiments may set this alternative. */
+    AUDIO_BACKEND_PLAINTEXT_EXPERIMENT = 64u
 };
 
 typedef struct {
@@ -40,9 +43,14 @@ audio_result audio_backend_tx_done(audio_context *ctx, uint32_t generation, uint
                                     audio_result result);
 audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle stream,
                                     const uint8_t *pcm, const audio_rx_info *info);
+/* Latch a real asynchronous backend failure. Worker emits the fault; native
+ * borrowed buffers remain retained until actual completion/quiescence. */
+audio_result audio_backend_fault(audio_context *ctx,audio_result reason);
 /* Single worker only. Bounded work per call; returns CONTEXT for ISR/reentrance.
  * now_us must be monotonic, already extended across native counter wraps. */
 audio_result audio_poll(audio_context *ctx);
 const char *audio_ws63_backend_status(void);
 audio_result audio_ws63_init(const audio_callbacks *callbacks, audio_context **ctx);
+typedef enum { AUDIO_SECURITY_REQUIRED, AUDIO_SECURITY_PLAINTEXT_EXPERIMENT } audio_security_policy;
+audio_result audio_ws63_init_policy(const audio_callbacks *,audio_security_policy,audio_context **);
 #endif

@@ -1,0 +1,18 @@
+#ifndef AUDIO_SESSION_BACKEND_H
+#define AUDIO_SESSION_BACKEND_H
+#include "ws63_audio_backend.h"
+/* One serialized Host worker; the platform enforces its task identity. This
+ * coordinator uses the actual service owner, never Controller addresses or
+ * synthetic completion. The connection bootstrap supplies verified discovery. */
+typedef struct {
+    audio_context *context;
+    uint32_t parent_generation,generation,token,epoch,start_rejections;
+    audio_operation operation;
+    uint8_t attached,initiator,role,active,step,released;
+    audio_result fault;
+} audio_session_backend;
+audio_result audio_session_backend_attach(audio_session_backend *,audio_context *,uint8_t role,int initiator);
+audio_result audio_session_backend_request(void *,audio_operation,uint32_t,uint32_t,const audio_pcm_format *);
+audio_result audio_session_backend_transmit(void *,uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t);
+audio_result audio_session_backend_poll(audio_session_backend *);
+#endif

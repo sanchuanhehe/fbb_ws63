@@ -48,8 +48,11 @@ audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm
     }
     uintptr_t k = lock(c);
     audio_result r = AUDIO_OK;
-    if ((c->backend.capabilities & AUDIO_BACKEND_REQUIRED) != AUDIO_BACKEND_REQUIRED ||
+    uint32_t caps=c->backend.capabilities;
+    if ((caps & (AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)) != (AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY) ||
+        !(caps & (AUDIO_BACKEND_SECURITY | AUDIO_BACKEND_PLAINTEXT_EXPERIMENT)) ||
         !c->backend.request || !c->backend.transmit) { r = AUDIO_E_UNSUPPORTED; }
+    else if(c->backend_fault) { r=AUDIO_E_STATE; }
     else if (c->pending) { r = AUDIO_E_BUSY; }
     else if (!allowed(c->state, op)) { r = AUDIO_E_STATE; }
     else if (c->token == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
@@ -91,7 +94,7 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
     audio_result r = AUDIO_OK;
     uint64_t t = now(c);
     if (h.id != 1 || h.generation != c->generation) { r = AUDIO_E_STALE; }
-    else if (c->state != AUDIO_STREAMING || c->pending) { r = AUDIO_E_STATE; }
+    else if (c->state != AUDIO_STREAMING || c->pending || c->backend_fault) { r = AUDIO_E_STATE; }
     else if (length != c->format.sdu_bytes) { r = AUDIO_E_ARGUMENT; }
     else if (generated > t || t-generated >= 100000) { r = AUDIO_E_TIMEOUT; }
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
@@ -144,7 +147,8 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     if (h.id != 2 || h.generation != c->generation) {
         c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
     }
-    if (c->state != AUDIO_STREAMING) { unlock(c,k); return AUDIO_E_STATE; }
+    if (c->backend_fault || (c->state != AUDIO_STREAMING &&
+        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) { unlock(c,k); return AUDIO_E_STATE; }
     if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
         c->stats.rx_invalid++; unlock(c,k); return AUDIO_E_DATA;
@@ -181,6 +185,13 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     }
     unlock(c,k); return AUDIO_OK;
 }
+audio_result audio_backend_fault(audio_context *c,audio_result reason)
+{
+    if(!c || reason>=AUDIO_OK)return AUDIO_E_ARGUMENT;
+    uintptr_t k=lock(c);
+    if(!c->backend_fault)c->backend_fault=reason;
+    unlock(c,k);return AUDIO_OK;
+}
 
 static void notify(audio_context *c, audio_event_type type, audio_operation op, audio_result r)
 {
@@ -200,10 +211,16 @@ static void clear_quiescent(audio_context *c)
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) { c->rx[i].state = 0; }
     c->stats.rx_used = 0; c->have_playout = 0; c->have_highest = 0; c->sync = AUDIO_SYNC_NONE;
 }
+static void tx_poll(audio_context *c,uint64_t t);
 
 static void control_poll(audio_context *c, uint64_t t)
 {
     uintptr_t k = lock(c);
+    if(c->backend_fault && c->state!=AUDIO_FAULTED) {
+        audio_result error=c->backend_fault;audio_operation op=c->pending?c->operation:AUDIO_STOP;
+        c->pending=c->completed=0;c->state=AUDIO_FAULTED;c->sync=AUDIO_SYNC_LOST;
+        unlock(c,k);notify(c,AUDIO_EVENT_FAULT,op,error);return;
+    }
     if (!c->pending) { unlock(c,k); return; }
     audio_operation op = c->operation;
     uint32_t gen = c->generation, token = c->token;
@@ -216,7 +233,6 @@ static void control_poll(audio_context *c, uint64_t t)
     }
     if (!c->completed && t < c->operation_deadline) { unlock(c,k); return; }
     audio_result r = c->completed ? c->completion : AUDIO_E_TIMEOUT;
-    c->pending = 0; c->completed = 0;
     if (r == AUDIO_OK) {
         switch (op) {
         case AUDIO_DISCOVER: c->state = AUDIO_DISCOVERED; break;
@@ -226,13 +242,24 @@ static void control_poll(audio_context *c, uint64_t t)
             c->state = AUDIO_STREAMING; c->streaming_since = c->last_rx_us = t; break;
         case AUDIO_STOP: case AUDIO_RELEASE:
             clear_quiescent(c);
+            /* The backend certified native quiescence. Drain every old TX
+             * callback before publishing STOP/RELEASE completion or changing
+             * stream generation. Keep pending set during those callbacks. */
+            unlock(c,k);tx_poll(c,t);k=lock(c);
+            if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED;break; }
             if (c->generation == UINT32_MAX) { r = AUDIO_E_RESOURCE; c->state = AUDIO_FAULTED; }
             else { c->generation++; c->state = op == AUDIO_STOP ? AUDIO_READY : AUDIO_DISCONNECTED; }
             break;
         }
     } else if (op == AUDIO_STOP || op == AUDIO_RELEASE || r == AUDIO_E_TIMEOUT) {
         c->state = AUDIO_FAULTED; /* Keep storage with possible native references. */
+    } else if(op==AUDIO_START) {
+        /* Early receive copies admitted while waiting for duplex START must
+         * never surface in a later stream after rejected START. No native refs. */
+        for(size_t i=0;i<AUDIO_RX_SLOTS;i++)c->rx[i].state=0;
+        c->stats.rx_used=0;c->have_playout=c->have_highest=0;
     }
+    c->pending = 0; c->completed = 0;
     audio_event_type type = r == AUDIO_OK ? AUDIO_EVENT_COMPLETE :
                             c->state == AUDIO_FAULTED ? AUDIO_EVENT_FAULT : AUDIO_EVENT_FAILED;
     unlock(c,k); notify(c,type,op,r);

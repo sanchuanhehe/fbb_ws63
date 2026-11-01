@@ -395,7 +395,17 @@ audio_result audio_service_session_remote_result(void)
     if(!peer.pending || !peer.done)return AUDIO_E_BUSY;
     osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=",remote_opcode,peer.peer_method);bytes(peer.response,peer.length);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());
-    if(!accepted(remote_opcode,peer.response,peer.length)) { peer.failed=1;return AUDIO_E_DATA; }
+    if(!accepted(remote_opcode,peer.response,peer.length)) {
+        /* A structurally valid START cannot-execute response is a real negative
+         * result, not transport corruption. A coordinator may issue a fresh
+         * request within its original deadline; never report this as success. */
+        const uint8_t not_ready[]={3,1,2,12};
+        if(remote_opcode==AUDIO_AS_START && peer.length==sizeof(not_ready) &&
+           !memcmp(peer.response,not_ready,sizeof(not_ready))) {
+            peer.pending=peer.done=0;return AUDIO_E_STATE;
+        }
+        peer.failed=1;return AUDIO_E_DATA;
+    }
     if(remote_opcode==AUDIO_AS_START) {
         audio_result r=ws63_service_channel_source_start(&channel,channel.stream_generation);
         if(r!=AUDIO_OK)return r;
@@ -407,4 +417,27 @@ audio_result audio_service_session_pcm_bind(uint32_t generation,const audio_call
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
 { return ws63_service_channel_submit(&channel,generation,ticket,p,n,deadline); }
+audio_result audio_service_session_observe(audio_session_observation *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(!owner.active || !channel.bound)return AUDIO_E_STATE;
+    *out=(audio_session_observation){.generation=owner.generation,.completed_epoch=owner.completed_epoch,
+        .stream_generation=channel.stream_generation,.fault=channel.fault?channel.fault:owner.channel_fault,
+        .completed_result=owner.completed_result,.role=channel.role,.associated=owner.associated,
+        .streaming=owner.streaming,.pending_opcode=(owner.queued || owner.inflight)?owner.request.opcode:0,
+        .ready=channel.ready,.retired=(uint8_t)audio_service_session_channel_retired()};
+    if(peer.failed && !out->fault)out->fault=AUDIO_E_DATA;
+    for(unsigned i=0;i<2;i++) {
+        if(owner.ap[i].present==AUDIO_AS_CONFIGURED)out->configured|=(uint8_t)(1u<<i);
+        out->format[i]=owner.ap[i].format;
+    }
+    return AUDIO_OK;
+}
+void audio_service_session_abort(audio_result reason)
+{
+    if(osal_in_interrupt() || reason>=AUDIO_OK)return;
+    if(channel.bound)(void)ws63_service_channel_abort(&channel,reason);
+    peer.failed=1;
+}
 #endif

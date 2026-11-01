@@ -1,0 +1,117 @@
+Public audio engine to actual session backend — 2026-11-01
+=========================================================
+Predecessor:77af17b4355a2a2853b7a96557fad90ccf6b01a2.
+Goal ACTIVE; no new hardware execution in this milestone. The public API now has
+an explicit service backend, but the boot entry has not selected it or installed
+an application PCM source/sink. Existing board images remain the preceding
+configured-channel regression. M2/full M0-M5 acceptance is incomplete.
+
+Implementation
+--------------
+app/audio_session_backend coordinates the existing public engine against the
+single actual audio_service_session owner. platform/ws63_platform enforces the
+owning Host task through audio_ws63_host_attach/host_poll. Attach requires an
+actual registered/discovered service session and checks parent generation/radio
+role. It is not debugger injection. Normal connection bootstrap still has to
+supply that discovery before invoking attach; DISCOVER confirms that evidence,
+it does not implement an independent scan/connect stack.
+
+The explicit audio_ws63_init_policy(...,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,...)
+installs service requests/transmit, two fixed native credits and task PCM ingress.
+This policy is local, not a wire capability and NOT AUDIO_BACKEND_SECURITY. The
+security bit stays unset. Existing audio_ws63_init selects SECURITY_REQUIRED;
+its incomplete secure backend still advertises zero capabilities and rejects
+requests. Builds without --service-channel reject plaintext policy initialization.
+No caller silently falls back from requested security to plaintext.
+
+CONFIGURE uses local and actual remote standard transactions for the initiator;
+the responder waits for actual received configuration. ENABLE respects G/T order:
+T prepares local OPEN before asking G; G asks T then opens locally. Completion
+waits for native readiness and association, not the method's accepted reply.
+Both directions issue their own standard sink START requests. Local TX begins
+only after validating the real peer response; public START completes only after
+both local source and sink are streaming. A valid cannot-execute12 START response
+is a negative result, not corruption or success; a fresh standard request may
+retry within the original public deadline. Malformed/unexpected results fault.
+No fixed sleep or private ready notification substitutes for peer state.
+
+STOP queues actual local stop, waits for completion, then requests peer stop and
+waits for its final response. A received peer STOP maps into a public asynchronous
+STOP without echoing another STOP. The associated channel must remain ready.
+RELEASE waits for both actual method response and native retirement; disappearance
+alone cannot skip the response. Peer release maps to a public RELEASE event.
+Normal release permits fresh-generation attachment. Simultaneous competing or
+partial-direction stop coordination is not yet fully supported or RF-tested.
+
+Public audio_submit copies into the existing component pool; the Host worker
+passes it through the existing service/native copy path. Native completion calls
+audio_backend_tx_done; application sent callbacks run from audio_poll. No submit
+return or descriptor flush is reclassified as successful peer delivery.
+The existing unresolved native return-status/ACK semantics remain unresolved.
+
+RX uses the service's validated periodic assembler and stream generation, then
+copies into the public bounded RX pool. During a pending START it may hold early
+duplex frames, but delivers them only once STREAMING. Rejected START discards
+those copies so a later stream cannot inherit them. Existing60ms local digital
+consumption and missing-frame zero fill now exercise this public callback path
+in models. Local time quality remains LOCAL, never calibrated E2E evidence.
+
+Asynchronous backend faults latch without running application code in ingress.
+The worker emits FAULT and suppresses new work; borrowed native TX remains until
+real completion/quiescence. Abort is retried outside callbacks so a consumer
+reentrancy guard cannot strand cleanup. An expired public operation also requests
+real teardown. No forced reinitialization or resource release escapes a fault.
+Automatic recovery from FAULTED is still pending; this does not meet the5s target.
+
+A discovered ordering defect was fixed in audio_core: on verified quiescent
+STOP/RELEASE, cancel/drain old TX callbacks BEFORE publishing operation completion
+and incrementing stream generation. Timeout never takes that successful cleanup
+path. Callback-requested asynchronous STOP remains supported; synchronous worker
+reentry remains rejected. No old sent callback follows successful STOP completion.
+
+Evidence and reproduction
+-------------------------
+Final host:artifacts/ws63-audio/host-public-backend-20261101-r4.
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+31 C groups PASS with ASan/UBSan; LSan remains disabled by existing ptrace policy.
+New public_audio_session_backend runs the real public core, WS63 platform and
+coordinator with modeled service boundary. It checks copied submission and RX,
+no early callbacks,60ms local consumption, valid rejection/retry, real-result
+waiting, callback STOP, G/T initiator ordering, responder peer STOP/RELEASE,
+release response-vs-retirement ordering and faulted native-ref retention.
+Existing configured_session_native_consumer separately runs real SSAP, session,
+owner, consumer and assembler against modeled native device calls. It now checks
+that a structurally valid START12 does not poison a fresh subsequent transaction.
+Core counterexamples require explicit plaintext policy AND all non-security
+adapter functions, clear rejected-START RX and ensure sent callbacks precede
+STOP completion. Earlier r1-r3 host results are retained but superseded by r4.
+
+Ordinary node1 SDK build:
+ artifacts/ws63-audio/build-public-backend-node1-20261101-r2
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Build and existing ABI/link audits PASS. Signed application SHA256:
+ 32844e886febac4a944d177fe8b29480a4924a22a33d90a0b962bf48102ac189
+The default boot entry still calls the secure-disabled initialization, so this
+build does not establish runtime use of the new opt-in backend or PCM endpoint.
+Unused attach/worker functions may be link-GC'd. No flash/reset or RF run; the
+previous milestone's73-check/board result is NOT evidence for this new path.
+Post-commit public-session-backend/release.json records exact source commit,
+full component snapshot matches for final host/build and uncommitted boundaries.
+
+Next required activation
+------------------------
+Add an explicit PCM-session build entry that selects the plaintext experiment,
+initializes application event/receive/sent/consume callbacks, attaches after normal
+discovery, and runs the public worker on the Host task. Add the deterministic
+source and digital sink through audio_request/audio_submit, not private native
+submissions. Keep --service-channel and the80-frame diagnostic entry as controls.
+Use absolute source periods, bounded observation and independent callback-content
+verification; capture both directions before claiming even short PCM success.
+Then test role exchange, stop/restart, failures and persistent source scheduling.
+640B/20ms and active reconfiguration still return unsupported; no capability claim.
+Security/MIC, calibrated clocks, recovery, full SLE and all M5 targets remain open.
+
+Hi3322 constraints are unchanged: PCM frame/SDU cadence/native group interval/
+playout delay stay separate;10ms320B and60ms remain the baseline, no aggregation
+or5ms capability. These Host models do not prove radio throughput, latency or
+Hi3322 behavior. Static reference remains docs/ws63_audio/hi3322-reference.md.

@@ -33,6 +33,7 @@ audio_result ws63_service_channel_event(ws63_service_channel *,uint32_t,ws63_llc
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_channel_poll(ws63_service_channel *);
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
+audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);
 /* Private backend bridge, not a second public audio API. Install only with no
  * active media/work. Stream generation is supplied by the public audio engine;
  * change it after full STOP before restarting. Callback PCM is borrowed only

@@ -1,0 +1,186 @@
+#include "audio_session_backend.h"
+#include "audio_service_session.h"
+
+static int retry(audio_result r)
+{ return r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT || r==AUDIO_E_QUEUE_FULL; }
+static audio_result fault(audio_session_backend *b,audio_result r)
+{
+    if(!b->fault)b->fault=r;
+    audio_service_session_abort(b->fault);
+    (void)audio_backend_fault(b->context,b->fault);return b->fault;
+}
+static void received(void *user,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
+{
+    audio_session_backend *b=user;
+    audio_result r=audio_backend_receive(b->context,h,p,info);
+    /* Queue/late/invalid drops are already counted by the public engine.
+     * Cross-stream generation is a broken ownership contract, not congestion. */
+    if(r==AUDIO_E_STALE)(void)fault(b,r);
+}
+static void sent(void *user,audio_stream_handle h,uint32_t ticket,audio_result result)
+{
+    audio_session_backend *b=user;
+    audio_result r=audio_backend_tx_done(b->context,h.generation,ticket,result);
+    if(r!=AUDIO_OK)(void)fault(b,r);
+}
+static audio_result bind_media(audio_session_backend *b,const audio_session_observation *s)
+{
+    if(s->stream_generation==b->generation)return AUDIO_OK;
+    audio_callbacks cb={.receive=received,.sent=sent,.user=b};
+    return audio_service_session_pcm_bind(b->generation,&cb);
+}
+audio_result audio_session_backend_attach(audio_session_backend *b,audio_context *ctx,uint8_t role,int initiator)
+{
+    if(!b || !ctx || role>1 || (initiator!=0 && initiator!=1))return AUDIO_E_ARGUMENT;
+    if(b->active || (b->attached && !b->released))return AUDIO_E_BUSY;
+    if(audio_get_state(ctx)==AUDIO_FAULTED)return AUDIO_E_STATE;
+    audio_session_observation s;audio_result r=audio_service_session_observe(&s);
+    if(r!=AUDIO_OK)return r;
+    if(s.fault || s.role!=role || s.generation<=b->parent_generation)return AUDIO_E_STALE;
+    *b=(audio_session_backend){.context=ctx,.parent_generation=s.generation,.attached=1,
+        .role=role,.initiator=(uint8_t)initiator};return AUDIO_OK;
+}
+audio_result audio_session_backend_request(void *user,audio_operation op,uint32_t gen,uint32_t token,
+    const audio_pcm_format *format)
+{
+    audio_session_backend *b=user;
+    if(!b || !gen || !token || !format || op<AUDIO_DISCOVER || op>AUDIO_RELEASE)return AUDIO_E_ARGUMENT;
+    if(!b->attached || b->released || b->fault)return AUDIO_E_STATE;
+    if(b->active)return AUDIO_E_BUSY;
+    if(audio_pcm_validate(format)!=AUDIO_OK || format->interval_us!=10000 || format->sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+    if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
+    b->generation=gen;b->token=token;b->operation=op;b->step=0;b->active=1;return AUDIO_OK;
+}
+audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
+    uint16_t n,uint64_t deadline)
+{
+    audio_session_backend *b=user;
+    if(!b || !b->attached || b->released || b->fault || b->active)return AUDIO_E_STATE;
+    return audio_service_session_pcm_submit(gen,ticket,p,n,deadline);
+}
+static audio_result finish(audio_session_backend *b)
+{
+    audio_result r=audio_backend_complete(b->context,b->generation,b->token,AUDIO_OK);
+    if(r!=AUDIO_OK)return fault(b,r);
+    b->active=0;if(b->operation==AUDIO_RELEASE)b->released=1;return AUDIO_OK;
+}
+static audio_result configure(audio_session_backend *b,const audio_session_observation *s)
+{
+    audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
+    if(!b->initiator) {
+        if(s->configured!=3)return AUDIO_E_BUSY;
+        for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||
+            s->format[i].interval_us!=10000 || s->format[i].sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+        return finish(b);
+    }
+    if(!b->step) {
+        r=audio_service_session_local(AUDIO_AS_CONFIGURE);if(r!=AUDIO_OK)return r;
+        b->step=1;
+    }
+    if(b->step==1) {
+        r=audio_service_session_remote(AUDIO_AS_CONFIGURE);if(r!=AUDIO_OK)return r;
+        b->step=2;return AUDIO_E_BUSY;
+    }
+    r=audio_service_session_remote_result();return r==AUDIO_OK?finish(b):r;
+}
+static audio_result enable(audio_session_backend *b,const audio_session_observation *s)
+{
+    if(!b->initiator)return s->ready && s->associated==3?finish(b):AUDIO_E_BUSY;
+    audio_result r;
+    if(!b->step) {
+        if(b->role) { r=audio_service_session_local(AUDIO_AS_OPEN);if(r!=AUDIO_OK)return r; }
+        b->step=1;
+    }
+    if(b->step==1) {
+        r=audio_service_session_remote(AUDIO_AS_OPEN);if(r!=AUDIO_OK)return r;
+        b->step=2;return AUDIO_E_BUSY;
+    }
+    if(b->step==2) {
+        r=audio_service_session_remote_result();if(r!=AUDIO_OK)return r;
+        if(!b->role) { r=audio_service_session_local(AUDIO_AS_OPEN);if(r!=AUDIO_OK)return r; }
+        b->step=3;return AUDIO_E_BUSY;
+    }
+    return s->ready && s->associated==3?finish(b):AUDIO_E_BUSY;
+}
+static audio_result start(audio_session_backend *b,const audio_session_observation *s)
+{
+    audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
+    if(!b->step) {
+        r=audio_service_session_remote(AUDIO_AS_START);if(r!=AUDIO_OK)return r;
+        b->step=1;return AUDIO_E_BUSY;
+    }
+    if(b->step==1) {
+        r=audio_service_session_remote_result();
+        if(r==AUDIO_E_STATE) { ++b->start_rejections;b->step=0;return AUDIO_E_BUSY; }
+        if(r!=AUDIO_OK)return r;
+        b->step=2;return AUDIO_E_BUSY;
+    }
+    return s->ready && s->streaming==3?finish(b):AUDIO_E_BUSY;
+}
+static audio_result stop(audio_session_backend *b,const audio_session_observation *s)
+{
+    if(!s->ready || s->associated!=3)return AUDIO_E_STATE;
+    audio_result r;
+    if(!b->step) {
+        if(s->pending_opcode==AUDIO_AS_STOP) { b->step=4;return AUDIO_E_BUSY; }
+        if(!s->streaming && !s->pending_opcode && s->ready)return finish(b);
+        b->epoch=s->completed_epoch;
+        r=audio_service_session_local(AUDIO_AS_STOP);if(r!=AUDIO_OK)return r;
+        b->step=1;return AUDIO_E_BUSY;
+    }
+    if(b->step==1 || b->step==4) {
+        if(s->pending_opcode || s->streaming)return AUDIO_E_BUSY;
+        if(s->completed_result!=AUDIO_OK)return s->completed_result;
+        if(b->step==4)return finish(b); /* actual peer-owned STOP */
+        if(s->completed_epoch<=b->epoch)return AUDIO_E_BUSY;
+        b->step=2;
+    }
+    if(b->step==2) {
+        r=audio_service_session_remote(AUDIO_AS_STOP);if(r!=AUDIO_OK)return r;
+        b->step=3;return AUDIO_E_BUSY;
+    }
+    r=audio_service_session_remote_result();return r==AUDIO_OK?finish(b):r;
+}
+static audio_result release(audio_session_backend *b,const audio_session_observation *s)
+{
+    audio_result r;
+    if(!b->step && s->associated) {
+        r=audio_service_session_remote(AUDIO_AS_RELEASE);if(r!=AUDIO_OK)return r;
+        b->step=1;return AUDIO_E_BUSY;
+    }
+    if(b->step==1) {
+        r=audio_service_session_remote_result();if(r!=AUDIO_OK)return r;
+        b->step=2;
+    }
+    if(!s->associated && !s->pending_opcode) {
+        if(s->configured) { r=audio_service_session_local(AUDIO_AS_RELEASE);if(r!=AUDIO_OK)return r; }
+        return finish(b);
+    }
+    return AUDIO_E_BUSY; /* actual native retirement, not the method response */
+}
+audio_result audio_session_backend_poll(audio_session_backend *b)
+{
+    if(!b || !b->attached || b->released)return AUDIO_OK;
+    if(b->fault) { audio_service_session_abort(b->fault);return b->fault; }
+    if(audio_get_state(b->context)==AUDIO_FAULTED)return fault(b,AUDIO_E_STATE);
+    audio_session_observation s;audio_result r=audio_service_session_observe(&s);
+    if(r!=AUDIO_OK || s.generation!=b->parent_generation)return fault(b,r!=AUDIO_OK?r:AUDIO_E_STALE);
+    if(s.fault)return fault(b,s.fault);
+    if(!b->active) {
+        audio_state state=audio_get_state(b->context);
+        if(state==AUDIO_STREAMING && (s.pending_opcode==AUDIO_AS_STOP || !s.streaming))
+            return audio_request(b->context,AUDIO_STOP,NULL);
+        if(state==AUDIO_READY && s.retired)return audio_request(b->context,AUDIO_RELEASE,NULL);
+        return AUDIO_OK;
+    }
+    switch(b->operation) {
+    case AUDIO_DISCOVER:r=finish(b);break; /* actual discovery established attach */
+    case AUDIO_CONFIGURE:r=configure(b,&s);break;
+    case AUDIO_ENABLE:r=enable(b,&s);break;
+    case AUDIO_START:r=start(b,&s);break;
+    case AUDIO_STOP:r=stop(b,&s);break;
+    case AUDIO_RELEASE:r=release(b,&s);break;
+    default:r=AUDIO_E_ARGUMENT;break;
+    }
+    return r==AUDIO_OK || retry(r)?r:fault(b,r);
+}

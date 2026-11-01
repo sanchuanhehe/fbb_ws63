@@ -26,7 +26,7 @@ struct audio_context {
     uint32_t generation, token, ticket;
     uint8_t pending, dispatched, completed, polling, have_playout, have_highest;
     audio_operation operation;
-    audio_result completion;
+    audio_result completion,backend_fault;
     uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
     uint64_t poll_time;
     uint16_t next_sequence, highest_sequence;

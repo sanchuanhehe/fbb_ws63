@@ -1,7 +1,13 @@
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
-Current source predecessor:e00ed80e921c9e48340f6e21d09e1a83296840df.
+Current source predecessor:77af17b4355a2a2853b7a96557fad90ccf6b01a2.
+
+Latest public bridge: public-session-backend.txt connects explicit plaintext
+policy to the real service coordinator and existing public pools/callbacks.
+31 sanitizer groups and node1 SDK build pass. STOP callbacks now drain before
+completion/stream-generation change. Secure default stays disabled; boot PCM
+activation and new-path hardware validation are still required. No new RF run.
 
 Latest service integration: service-media-control.txt connects deferred SSAP
 START/STOP responses to real sink readiness, TX quiescence and retained channel

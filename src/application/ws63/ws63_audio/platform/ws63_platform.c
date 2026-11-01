@@ -1,6 +1,25 @@
 #include "audio_internal.h"
 #include "soc_osal.h"
 #include "tcxo.h"
+#include "ws63_platform.h"
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+#include "audio_session_backend.h"
+static audio_session_backend session;
+static long host_task;
+static uint8_t attached,plaintext;
+static audio_result platform_request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
+{
+    (void)u;
+    if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt())return AUDIO_E_CONTEXT;
+    return audio_session_backend_request(&session,op,gen,token,f);
+}
+static audio_result platform_transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
+{
+    (void)u;
+    if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt())return AUDIO_E_CONTEXT;
+    return audio_session_backend_transmit(&session,gen,ticket,p,n,deadline);
+}
+#endif
 
 static audio_context instance;
 static uint8_t initialized;
@@ -11,22 +30,59 @@ static uint64_t platform_now(void *user) { (void)user; return uapi_tcxo_get_us()
 
 const char *audio_ws63_backend_status(void)
 {
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(plaintext)return "EXPERIMENTAL plaintext PCM service backend; security/latency/full acceptance unfinished";
+#endif
     return "INCOMPLETE: PCM service / standard ISO SDU adapter / encrypted ISO not integrated; private control/PDU exercises only";
 }
 
-audio_result audio_ws63_init(const audio_callbacks *cb, audio_context **ctx)
+audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_policy policy,audio_context **ctx)
 {
     /* Public service integration remains incomplete. Private native RX,
      * negotiated start/terminate and bounded TX do not establish the complete
      * backend contract. Advertise zero capabilities until service/SDU/security
      * admission is connected; real audio requests fail UNSUPPORTED. */
     audio_backend b = {0};
-    if (!cb || !ctx) { return AUDIO_E_ARGUMENT; }
+    if (!cb || !ctx || (policy!=AUDIO_SECURITY_REQUIRED && policy!=AUDIO_SECURITY_PLAINTEXT_EXPERIMENT)) { return AUDIO_E_ARGUMENT; }
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
+#ifndef WS63_AUDIO_SERVICE_CHANNEL
+    if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT)return AUDIO_E_UNSUPPORTED;
+#endif
     uintptr_t key=platform_lock(NULL);
     if (initialized) { platform_unlock(NULL,key); return AUDIO_E_STATE; }
     b.lock=platform_lock; b.unlock=platform_unlock; b.in_isr=platform_isr; b.now_us=platform_now;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT) {
+        b.capabilities=(AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT;
+        b.tx_credits=2;b.request=platform_request;b.transmit=platform_transmit;plaintext=1;
+    }
+#endif
     audio_result r=audio_core_init(&instance,&b,cb);
     if (r==AUDIO_OK) { initialized=1; *ctx=&instance; }
     platform_unlock(NULL,key); return r;
+}
+audio_result audio_ws63_init(const audio_callbacks *cb,audio_context **ctx)
+{ return audio_ws63_init_policy(cb,AUDIO_SECURITY_REQUIRED,ctx); }
+audio_result audio_ws63_host_attach(uint8_t role,int initiator)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!initialized || !plaintext)return AUDIO_E_STATE;
+    if(attached && host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    audio_result r=audio_session_backend_attach(&session,&instance,role,initiator);
+    if(r==AUDIO_OK) { host_task=osal_get_current_tid();attached=1; }return r;
+#else
+    (void)role;(void)initiator;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result audio_ws63_host_poll(void)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    audio_result r=audio_session_backend_poll(&session);
+    audio_result worked=audio_poll(&instance);
+    return worked!=AUDIO_OK?worked:r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
 }
