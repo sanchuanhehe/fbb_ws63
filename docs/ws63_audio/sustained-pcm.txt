@@ -78,6 +78,34 @@ Physical exchange with identical images: G305/T30160s
   M5 is still incomplete. Next1h candidate keeps the exact phase implementation
   with --pcm-duration-ms3600000, not a claim of continuous source clock control.
 
+One-hour phase candidate: launch record, result pending
+  At2026-11-02 07:12:08 +08:00, process2066619 is live and both G305/T301 boot
+  records declare3600000000us, with normal successful DISCOVER/CONFIGURE/OPEN/
+  START events. This is a point-in-time observation; revalidate process/session
+  and campaign output before resuming work, never infer liveness from this text.
+  Capture control-pcm-source-origin-duration1h-20261102-r1 uses --seconds3660;
+  requested media duration3600000ms. No loss/reset/restart fixture. Do not reset
+  or flash these devices while the campaign is live. Raw UART remains mutable
+  during collection; it is not a finalized evidence index or acceptance result.
+
+  Builds build-pcm-source-origin-duration1h-node{1,2}-20261102-r1 have base
+  f5815d44; all140 component snapshots match implementation79eea112/current source.
+  Node1 signed b25ae70fb5ff74cb93c3c197b2ee9d591cfce39378abce50350e0d841a3902d8
+  Node2 signed a847c4ee726498a7fa7281e4236952ff1832deed29d6278224e92e667f775470
+  Manifest262/261 files verified; both timer auditsPASS,selected OPEN2432B,
+  component SRAM70440B each. source-origin-duration1h-build-evidence-20261102-r1
+  indexes545 retained build/audit files. Flash-pcm-source-origin-duration1h-node
+  metadata (lowercase flash directory prefix) records image hashes and flash/
+  reset exit0 for both; authorized application partition0x230000 only.
+
+  Reproduce with existing build command using --pcm-duration-ms3600000;
+  control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2
+  --client-serial23121305 --seconds3660. Treat exit1 and original failures as
+  evidence to investigate, not a reason to restart/replace a capture. This build
+  retains the known multi-call parent snapshot logger; next logging fix must be
+  a separate source/firmware identity and must not rewrite this run's results.
+  Sustained phase drift, calibrated E2E, encryption/fullSLE and M0-M5 remain open.
+
 Purpose
   Advance the existing formal320B/10ms duplex PCM source/sink beyond3s. Preserve
   original3s and two1s restart defaults and every historical aggregate result.
