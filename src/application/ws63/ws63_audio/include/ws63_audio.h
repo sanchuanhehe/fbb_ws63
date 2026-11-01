@@ -17,7 +17,10 @@ typedef enum {
     AUDIO_E_STATE = -3, AUDIO_E_BUSY = -4, AUDIO_E_NO_CREDIT = -5,
     AUDIO_E_QUEUE_FULL = -6, AUDIO_E_STALE = -7, AUDIO_E_TIMEOUT = -8,
     AUDIO_E_CANCELLED = -9, AUDIO_E_SECURITY = -10, AUDIO_E_DATA = -11,
-    AUDIO_E_CONTEXT = -12, AUDIO_E_RESOURCE = -13
+    AUDIO_E_CONTEXT = -12, AUDIO_E_RESOURCE = -13,
+    /* TX buffer is no longer borrowed, but backend cannot certify air outcome.
+     * Neither success nor deadline expiry; never proof of peer delivery. */
+    AUDIO_E_TX_UNCONFIRMED = -14
 } audio_result;
 
 typedef enum {
@@ -72,6 +75,7 @@ typedef struct {
 
 typedef struct {
     uint64_t submitted, tx_completed, tx_failed, tx_cancelled, tx_expired;
+    uint64_t tx_unconfirmed;
     uint64_t rx_accepted, rx_delivered, rx_bytes, rx_invalid, rx_late;
     uint64_t rx_duplicate, rx_reordered, rx_overflow, stale_events;
     uint64_t consumed, zero_filled, consumer_skipped, callback_in_isr;
@@ -87,6 +91,10 @@ typedef struct {
     /* Borrowed PCM remains valid ONLY until callback returns. No ISR callbacks. */
     void (*receive)(void *user, audio_stream_handle stream, const uint8_t *pcm,
                     const audio_rx_info *info);
+    /* Task-only retirement notification: credit and owned copy are reusable.
+     * AUDIO_OK is backend-certified TX completion, not peer application RX.
+     * TX_UNCONFIRMED means safe retirement with unknown air outcome; callers
+     * must not treat it as success, TIMEOUT, or permission for a late retry. */
     void (*sent)(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result);
     /* missing=1 means synthesized zero samples, never successful reception. */
     void (*consume)(void *user, const uint8_t *pcm, uint16_t length,

@@ -299,6 +299,7 @@ static void tx_poll(audio_context *c, uint64_t t)
         if (r == AUDIO_OK) { c->stats.tx_completed++; }
         else if (r == AUDIO_E_CANCELLED) { c->stats.tx_cancelled++; }
         else if (r == AUDIO_E_TIMEOUT) { c->stats.tx_expired++; }
+        else if (r == AUDIO_E_TX_UNCONFIRMED) { c->stats.tx_unconfirmed++; }
         else { c->stats.tx_failed++; }
         unlock(c,k);
         if (c->callbacks.sent) { c->callbacks.sent(c->callbacks.user,h,ticket,r); }

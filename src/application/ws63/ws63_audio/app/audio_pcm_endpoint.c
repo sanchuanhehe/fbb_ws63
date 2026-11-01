@@ -129,6 +129,9 @@ static void report(void)
     osal_printk("[AUDIOPCM] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",
         endpoint.reject_credit,endpoint.reject_full,endpoint.reject_state,endpoint.reject_busy,
         endpoint.reject_expired,endpoint.irq);
+    osal_printk("[AUDIOPCM] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",
+        (unsigned)s.tx_completed,(unsigned)s.tx_unconfirmed,(unsigned)s.tx_expired,
+        (unsigned)s.tx_cancelled,(unsigned)s.tx_failed,endpoint.irq);
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {

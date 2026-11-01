@@ -115,3 +115,37 @@ Actual hardware observation, 2026-11-01 (overall FAIL)
   Offline replay never resets devices or overwrites original results if --output
   is supplied. release.json in artifacts/ws63-audio/tx-credit-ledger records raw
   hashes, source comparisons and actual result paths. Goal remains ACTIVE.
+
+Contract correction after the above hardware round (hardware NOT yet run)
+  The old mapping in9b23d384 is superseded in source: live native returns now
+  report AUDIO_E_TX_UNCONFIRMED=-14 for ALL raw PD combinations. This certifies
+  only safe resource retirement. It neither asserts successful air transmission
+  nor timeout. Explicit queued expiry remains TIMEOUT; lifecycle cancellation
+  remains CANCELLED. Raw words and four-bin ledger remain unchanged.
+  Public sent callback documents this distinction. tx_unconfirmed is a separate
+  exclusive category, not tx_completed/tx_expired/tx_failed; all safely retired
+  results still restore credit exactly once. Existing endpoint tx_error continues
+  counting non-OK (including unconfirmed), and PCM success gates are UNCHANGED.
+  No automatic retry is implied; the original deadline still applies.
+  audio_stats layout changed: rebuild all component callers, not binary ABI stable.
+
+  Evidence reread: artifacts/ws63-audio/tx-unconfirmed-abi-20261101-r1/result.json
+  pins the current Controller hash against abi-native-tx-r1, object/tool hashes
+  and seven focused disassembly commands. In evt_task_gle_iob.c.obj:
+  init_txpd+0x26/+0x32 clears both status words before use;
+  status+0x14..0x24 ORs their bit7s for a retirement predicate;
+  free_tx_prog_queue+0x28..0x2e explicitly sets PD+10 bit7 before node_free;
+  reconfig_txdesc updates dataid/flush metadata but supplies no per-SDU ACK proof;
+  flush_and_free_txnode also retires by native deadline, then calls node_free;
+  original node_free returns a freed-buffer count to aggregate completion, not a
+  per-SDU radio result. Full paths/ROM writers and bit meanings remain unresolved.
+  Thus raw80 cannot currently be certified successful either; unknown is explicit.
+
+  host-tx-unconfirmed-20261101-r1:33 ASan/UBSan groups PASS. Model checks every raw
+  bit combination remains unconfirmed and a public task callback restores credit
+  once, updates only tx_unconfirmed, does not retry or double-deliver. Explicit
+  expiry/security/cancellation tests remain. build-pcm-tx-unconfirmed-node1-
+  20261101-r1 builds and static call-site audits pass; no device install for this
+  contract revision yet. Boards remain9b23d384 hardware described above.
+  This is corrected reporting of an unresolved radio outcome, not completion of
+  the TX protocol gap or a hardware pass. Event-driven supply remains next.

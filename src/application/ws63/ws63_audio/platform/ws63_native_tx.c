@@ -248,8 +248,11 @@ int evt_task_gle_iob_tx_node_free(void *node)
             s->result.returned_us=uapi_tcxo_get_us();
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
             s->result.raw_valid=1;
-            s->result.result=!live()?AUDIO_E_CANCELLED:
-                ((s->result.status8&0x80u) && !(s->result.status10&0x80u))?AUDIO_OK:AUDIO_E_TIMEOUT;
+            /* The pinned native status() ORs these bits for retirement;
+             * teardown also writes PD+10 bit7. Neither establishes an ACK or
+             * per-SDU timeout. Preserve raw words, certify only safe retirement.
+             * Actual pre-program deadline expiry is classified separately. */
+            s->result.result=!live()?AUDIO_E_CANCELLED:AUDIO_E_TX_UNCONFIRMED;
             s->state=DONE;++path.stats.returned;
         }
         /* Reserved resources stay owned. No legacy Host packet credits were

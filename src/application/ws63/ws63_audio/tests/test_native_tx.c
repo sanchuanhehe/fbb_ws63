@@ -150,7 +150,7 @@ static void pause_resume(void)
             assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY);returned(0,0);
         } else assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
         assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1);
-        assert(r.result==((i&1)?AUDIO_E_TIMEOUT:AUDIO_E_CANCELLED));
+        assert(r.result==((i&1)?AUDIO_E_TX_UNCONFIRMED:AUDIO_E_CANCELLED));
         assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY);
         assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);
         assert(ws63_native_tx_resume(1,11)==AUDIO_OK);clock_us+=10000;
@@ -174,7 +174,7 @@ static void retirement_ledger(void)
         returned(bits&1?0x80:0,bits&2?0x80:0);
         ws63_native_tx_stats_get(&s);assert(s.completed==1 && s.free==1 && s.collected==bits);
         clock_us=base+700;
-        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.raw_valid && r.collected_us==clock_us);
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.raw_valid && r.collected_us==clock_us && r.result==AUDIO_E_TX_UNCONFIRMED);
         ws63_native_tx_stats_get(&s);assert(s.free==2 && !s.completed && s.raw[bits]==1);
     }
     assert(s.submitted==4 && s.programmed==4 && s.returned==4 && s.collected==4);
@@ -230,10 +230,10 @@ int main(void)
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY && !memcmp(&r,&canary,sizeof(r)));
     clock_us=1200;program();assert(programs==1);clock_us=1300;returned(0x80,0);
     assert(ws63_native_tx_submit(1,11,3,data,320,2000)==AUDIO_E_NO_CREDIT); /* pending completion owns credit */
-    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.packet_counter==100 && r.result==AUDIO_OK);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.packet_counter==100 && r.result==AUDIO_E_TX_UNCONFIRMED);
     assert(r.submitted_us==1000 && r.programmed_us==1200 && r.returned_us==1300);
     program();returned(0,0);
-    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_TIMEOUT);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_TX_UNCONFIRMED);
     /* Steady-state reuse requires no heap/EM allocator or free calls. */
     for(unsigned n=3;n<103;n++) {
         assert(ws63_native_tx_submit(1,11,n,data,320,2000)==AUDIO_OK);program();returned(0x80,0);

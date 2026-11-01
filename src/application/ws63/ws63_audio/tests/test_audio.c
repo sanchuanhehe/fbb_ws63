@@ -9,7 +9,7 @@ typedef struct {
     uint64_t time;
     unsigned locked, irq, events, received, consumed, zeros, sent;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
-    audio_result control_result;
+    audio_result control_result,last_sent_result;
     uint8_t copied[AUDIO_MAX_SDU];
     uint32_t last_ticket, last_generation;
     const uint8_t *borrowed;
@@ -56,7 +56,7 @@ static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t d
 }
 static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
 {
-    fixture *f=u;(void)r;assert(!f->locked && !f->irq && h.id==1 && ticket);f->sent++;
+    fixture *f=u;assert(!f->locked && !f->irq && h.id==1 && ticket);f->sent++;f->last_sent_result=r;
     if(f->fault_in_sent) { f->fault_in_sent=0;assert(audio_backend_fault(&f->core,AUDIO_E_DATA)==AUDIO_OK); }
 }
 static void init(fixture *f,unsigned credits)
@@ -259,8 +259,26 @@ static void test_fault_receive_ownership(void)
     f.time+=2000001;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
     assert(f.core.stats.rx_cancelled==1 && !f.core.stats.rx_used);
 }
+static void test_unconfirmed_retirement(void)
+{
+    fixture f;init(&f,1);start(&f,10000);uint8_t pcm[320]={0};
+    audio_stream_handle tx,rx;assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    uint32_t ticket;
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.sent && !f.core.stats.credits);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.last_sent_result==AUDIO_E_TX_UNCONFIRMED);
+    assert(f.core.stats.tx_unconfirmed==1 && f.core.stats.credits==1 && !f.core.stats.tx_used);
+    assert(!f.core.stats.tx_completed && !f.core.stats.tx_failed && !f.core.stats.tx_expired && !f.core.stats.tx_cancelled);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_E_STALE);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.core.stats.credits==1);
+    /* No implied retry; a new submission requires an explicit application call. */
+    assert(f.core.stats.submitted==1);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+}
 int main(void)
 {
+    test_unconfirmed_retirement();
     test_fault_receive_ownership();
     test_explicit_policy_and_pending_start();
     test_format(); test_lifecycle(); test_ownership(); test_receive(); test_media();

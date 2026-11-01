@@ -5,7 +5,9 @@
  * Two reserved TXPDs and EM buffers per open path; no per-PDU heap allocation.
  * Current implementation supports one owned unencrypted IOB per Controller.
  * Wire DLI/SDU adaptation, negotiated service admission and RX sequence mapping
- * remain the caller's responsibility. Native return never proves peer receipt. */
+ * remain the caller's responsibility. Native return never proves peer receipt.
+ * Live native retirements currently report TX_UNCONFIRMED for every raw bit
+ * combination; this backend does not advertise certified per-SDU TX outcomes. */
 #define WS63_TX_CREDITS 2u
 typedef struct {
     uint32_t generation,ticket;
