@@ -168,3 +168,36 @@ H5 的任务所有权审查增加 `pcm-observation-milestone.txt`：在既有回
 输出有界接收集合，在本路径 TX 打开/关闭两侧保存全局与本地持有量。四轮正向
 短测一致，旧缺帧/全局资源变化仍未解释；没有采用 Hi3322 未验证的自适应参数，
 没有修改无线周期、聚合或播放缓存，不能据此推断端到端时延改善。
+
+## 2026-11-01 TX、credit 与异常生命周期增量复核
+
+本节替代旧段落中的“当前板上/当前实现”时间描述，不改变旧轮结果。
+基线源码 `9416ad11351fe8ba2e104970a65fa1001bc66154`，最近硬件及固件哈希
+见 `fault-receive-ownership.txt` 和 `artifacts/ws63-audio/fault-rx/release.json`。
+正常正式 PCM 短测仍 FAIL（TX 全部报告错误、供给不足及缺帧），自动恢复未实现。
+
+重新读取侧线程 README/manifest/PCM_FINDINGS；`hi3322-tx-continuity-20261101-r1/result.json`
+核对 252 文件，包括四原库，全部匹配。为完成链补充抽取十个完整对象，未重拆178对象：
+`artifacts/ws63-audio/hi3322-lifecycle-20261101-r1/result.json` 保存两库固定 SHA、
+工具 SHA、对象 SHA、完整反汇编/符号 SHA 及每条命令。下表偏移均为该版本对象的
+**函数内偏移**，不是 WS63 地址。`--lifecycle` 提取成功不证明语义或硬件通过。
+
+| Hi3322 证据及分级 | WS63 选择 / 实现位置 | 验证与未知项 |
+|---|---|---|
+| H10 D/I：`libbth_gle/gle_hci_ev.c.obj::gle_hci_ev_number_of_completed_packets` 0x76/0x86 分别查询group/member；0x96–0xbc 将完成数限制在当前未完成数以内再扣减；0xc2 调 `gle_tx_icb_num_add`；0xe4/0xe8 用编号69调用 `gle_aa_get_cfm_cbk_proc`。`gle_hci_data.c.obj::gle_tx_icb_num_add` 0x4–0xe 只增加配置内额度字节。 | 提交接受、底层退休/归还credit、发送结果、对端应用交付四层分账。`platform/ws63_native_tx.c` 的 DONE→take→FREE 和 `core/audio_core.c` 的公开完成分别记账。 | 计数不是逐SDU ACK，也不是应用交付。WS63 PD+8/+10 bit7 的真实含义仍U；保留旧错误轮，不统一改成功。 |
+| H11 D/I：`gle_isom_core.c.obj::gle_iso_reg_cbk_cfm` 0x1bc–0x1c8 将69注册到 `gle_iso_packet_complete_evt`；后者0x44读完成数量，0x8c/0x92向 `gle_iso_exter_cbk(6,…)` 报告。外部回调分发使用注册表及间接跳转。`sle_srv_isom.c.obj::btsrv_sle_iso_conn_data_send_cbk` 0x8分配7B、0x1a复制、0x26–0x2e向 `btsrv_send_simple_msg(23,7,…)` 入队。 | 完成处理与下一次提交在资源所属Host任务执行，ISR不执行应用逻辑。先测退休→Host取回耗时，再选择安全通知边界；不直接在ISR调用目前仅支持任务的 `ws63_native_work_kick`。 | 编号69注册关系已核对；外部回调表的最终绑定、服务消息23/7消费者及是否促发补数仍U。不能把分配成功当入队成功或全失败路径无泄漏。ACB的0x6e `gle_hci_acb_data_send_pending` 仅属于ACB分支。 |
+| H12 D/I：`gle_isom_core.c.obj::gle_iso_release_connection_handle` 0x12/0x20查组成员，0x2e检查状态6，0x36调用 `gle_aa_iso_remove_member`，0x54释放请求副本；`gle_iso_report_disconnect_state` 0x48/0x4a独立调用 `gle_iso_exter_cbk(1,…)`。 | 停止请求、实际底层退休、资源清理与断开通知分开。`platform/ws63_service_channel.c` 保留INFLIGHT引用，`core/audio_core.c`只清组件拥有RX副本。 | 请求对象释放不证明TXPD/EM/Host池释放；状态6不映射为WS63状态。正常两板清理已有短测，远端复位记录0/2002/5002ms观测；待接收RX取消覆盖、软件重启/自动恢复未通过。 |
+| H13 D/I：`libsle_service/ssf_auto_conn.c.obj` 的连接状态回调0x26设置超时、0x30继续串行重连；`sle_auto_conn_reconnect_serially` 0x8c定向广播、0xba停扫描、0xd4停定向广播、0xe6启扫描、0x11c设置超时；`sle_auto_conn_timer_callback` 0x1c检查本地模式，0x28–0x32投递SSF消息13；`sle_auto_conn_stop_connect` 0x10/0x18/0x20/0x28停止定时/定向广播/普通广播/扫描。 | 连接管理、音频会话恢复、旧代次资源静止分开；沿用250ms/1s/4s，主动STOP立即取消，不复制Hi3322内部数值。 | 可见阶段与任务化行为，尚未证明所有返回值失败处理、消息消费者与取消竞态。WS63自动恢复仍未实现；重新连接不能当音频恢复。 |
+
+本轮 `hi3322-lifecycle-tests-20261101-r1/result.json` 三项通过：固定版本提取，
+错误manifest哈希拒绝、缺失原库拒绝。只读工具不烧录/复位。复现：
+
+```sh
+python3 tools/ws63_audio/audit_hi3322_reference.py NEW --lifecycle
+python3 tools/ws63_audio/test_hi3322_reference.py NEW-TESTS --lifecycle
+```
+
+新目录名不得存在。十对象输出保留完整局部helper和重定位，避免把不同对象的
+`OUTLINED_FUNCTION`连错。后续应继续跟踪H11的回调表/消息消费者、H12的异步完成、
+H13的超时/取消失败出口；当前证据不足以声称Hi3322稳定持续PCM或完整播放时钟。
+WS63实际TX分段统计与后续硬件轮次见 `tx-credit-ledger.txt`。

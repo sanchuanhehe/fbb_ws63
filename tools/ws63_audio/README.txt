@@ -1049,3 +1049,22 @@ and final public/native owned-pool retirement. It NEVER overrides normal pass.
 This is not global heap/EM accounting, a strict2s bound, recovery or full PCM
 acceptance. Missing older telemetry fails this narrow observation. Actual firmware,
 source/ABI and reproduction limits are in docs/ws63_audio/fault-receive-ownership.txt.
+
+Hi3322 TX / lifecycle reference extension (read-only)
+  python3 tools/ws63_audio/audit_hi3322_reference.py NAME --lifecycle
+  python3 tools/ws63_audio/test_hi3322_reference.py NAME-TESTS --lifecycle
+Uses the same fixed archive hashes and local BiSheng llvm-ar/objdump/nm as the
+reference audit. Reads the reference manifest, extracts ten selected Host/service
+objects into a NEW artifacts/ws63-audio/NAME directory, and records commands plus
+input/output hashes in result.json. Original reference/library files are untouched.
+No build, flashing, reset or device access. A pass means extraction/provenance only;
+function semantics, indirect callbacks and hardware behavior need separate review.
+--check-record continues to apply to the original full/configuration audit records,
+not this incremental lifecycle result format. See docs/ws63_audio/hi3322-reference.md.
+
+PCM native TX ledger: normal authorized control_campaign captures TX_LEDGER and
+TX_DELAY after actual channel retirement, plus endpoint TX_REJECT. No extra device
+control command is needed. Stage0=submit/program,1=program/native-return,2=return/
+Host-collect; all local TCXO, not cross-device latency. Raw bit bins are not ACKs.
+Counters are snapshotted before close; post-close pool evidence remains separate.
+Missing ledger or invalid timing never implies success. See tx-credit-ledger.txt.

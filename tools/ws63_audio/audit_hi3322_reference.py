@@ -28,10 +28,62 @@ REVIEW_OBJECTS = (
     ('libsle_service', 'ssf_autorate_config.c.obj'),
     ('libsle_service', 'ssf_thread.c.obj'),
 ) + tuple(('libbth_gle', name) for name in HOST_OBJECTS)
+LIFECYCLE_OBJECTS = {
+    'libbth_gle.a': ('gle_hci_ev.c.obj', 'gle_hci_data.c.obj',
+                     'gle_hci_imb_data.c.obj', 'gle_dm_isom_ui.c.obj',
+                     'gle_aa_iso_con_ui.c.obj', 'gle_isom_core.c.obj',
+                     'sapi_gle_iso_con.c.obj', 'sle_srv_isom.c.obj'),
+    'libsle_service.a': ('ssf_auto_conn.c.obj', 'ssf_thread.c.obj'),
+}
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def lifecycle(reference, tool_dir, output):
+    """Extract only the fixed-version completion/release/reconnect call frontier.
+
+    Original reference files are not changed. A successful extraction is not a
+    semantic proof; full objects preserve local outlined helpers/relocations.
+    """
+    output.mkdir(parents=True, exist_ok=False)
+    report = {'scope': 'static lifecycle evidence, no hardware/semantic acceptance',
+              'repository': repository_state(), 'inputs': {}, 'outputs': {},
+              'commands': [], 'errors': []}
+    try:
+        data = (reference / 'manifest.json').read_bytes()
+        report['inputs'][str(reference / 'manifest.json')] = sha(data)
+        manifest = json.loads(data)
+        for tool in ('llvm-ar', 'llvm-objdump', 'llvm-nm'):
+            path = tool_dir / tool
+            report['inputs'][str(path)] = sha(path.read_bytes())
+        for name, members in LIFECYCLE_OBJECTS.items():
+            source = Path(manifest[name]['source'])
+            digest = sha(source.read_bytes())
+            if digest != PINNED[name][0] or manifest[name]['sha256'] != digest:
+                raise ValueError(f'{name}: archive SHA-256/version mismatch')
+            report['inputs'][str(source)] = digest
+            for member in members:
+                obj = output / f'{source.stem}-{member}'
+                for destination, command in (
+                    (obj, [tool_dir / 'llvm-ar', 'p', source, member]),
+                    (obj.with_suffix('.obj.asm'), [tool_dir / 'llvm-objdump', '-dr', obj]),
+                    (obj.with_suffix('.obj.symbols'), [tool_dir / 'llvm-nm', '-a', obj]),
+                ):
+                    report['commands'].append([str(arg) for arg in command])
+                    result = subprocess.run(command, capture_output=True, check=True)
+                    if not result.stdout:
+                        raise ValueError(f'Empty extraction: {command}')
+                    destination.write_bytes(result.stdout)
+                    report['outputs'][destination.name] = sha(result.stdout)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        report['errors'].append(str(error))
+    report['passed'] = not report['errors']
+    (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps({'passed': report['passed'], 'errors': report['errors'],
+                      'result': str(output / 'result.json')}))
+    return 0 if report['passed'] else 1
 
 
 def object_path(reference, library, member):
@@ -192,6 +244,7 @@ def main():
     parser.add_argument('--tool-dir', type=Path, default=DEFAULT_TOOLS)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--configuration', action='store_true', help='Incremental review of two SAF configuration objects only')
+    mode.add_argument('--lifecycle', action='store_true', help='Extract fixed-version TX/credit/release/reconnect objects for review')
     mode.add_argument('--check-record', type=Path, help='Check a trusted prior result and its files without extracting/disassembling')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
@@ -199,6 +252,9 @@ def main():
     if args.check_record:
         return check_record(args.reference.resolve(), args.check_record.resolve(),
                             ROOT / 'artifacts/ws63-audio' / args.name)
+    if args.lifecycle:
+        return lifecycle(args.reference.resolve(), args.tool_dir.resolve(),
+                         ROOT / 'artifacts/ws63-audio' / args.name)
     return audit(args.reference.resolve(), args.sdk.resolve(), args.tool_dir.resolve(),
                  ROOT / 'artifacts/ws63-audio' / args.name, args.configuration)
 

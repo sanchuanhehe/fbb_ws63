@@ -7,7 +7,31 @@ from pathlib import Path
 import tempfile
 
 from audit_hi3322_reference import (DEFAULT_REFERENCE, DEFAULT_SDK, DEFAULT_TOOLS,
-                                    ROOT, audit, check_record)
+                                    ROOT, audit, check_record, lifecycle)
+
+
+def lifecycle_tests(output):
+    checks = []
+    for case in ('matching', 'manifest-hash', 'missing-archive'):
+        with tempfile.TemporaryDirectory(prefix='ws63-hi3322-lifecycle-') as tmp:
+            reference = Path(tmp)
+            manifest = json.loads((DEFAULT_REFERENCE / 'manifest.json').read_text())
+            if case == 'manifest-hash':
+                manifest['libbth_gle.a']['sha256'] = '0' * 64
+            elif case == 'missing-archive':
+                manifest['libbth_gle.a']['source'] = str(reference / 'absent.a')
+            (reference / 'manifest.json').write_text(json.dumps(manifest))
+            with (output / (case + '.log')).open('w') as log, redirect_stdout(log):
+                rc = lifecycle(reference, DEFAULT_TOOLS, output / case)
+            result = json.loads((output / case / 'result.json').read_text())
+            ok = (rc == 0 and result['passed'] and len(result['outputs']) == 30) if case == 'matching' else (
+                rc == 1 and not result['passed'] and not result['outputs'])
+            checks.append({'case': case, 'passed': ok, 'returncode': rc})
+    report = {'passed': all(c['passed'] for c in checks), 'checks': checks,
+              'scope': 'static extraction fail-closed checks, no semantic/hardware acceptance'}
+    (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+    return 0 if report['passed'] else 1
 
 
 def record_tests(record, output):
@@ -65,6 +89,7 @@ def main():
     parser.add_argument('name', help='Fresh artifact directory name')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--configuration', action='store_true', help='Test the two-object incremental review')
+    mode.add_argument('--lifecycle', action='store_true', help='Test fixed-version lifecycle extraction and rejection')
     mode.add_argument('--check-record', type=Path, help='Test prior-record freshness without re-extraction')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
@@ -73,6 +98,8 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     if args.check_record:
         return record_tests(args.check_record.resolve(), output)
+    if args.lifecycle:
+        return lifecycle_tests(output)
     checks = []
 
     def check(case, reference, expected_error=None):
