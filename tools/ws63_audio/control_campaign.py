@@ -82,6 +82,7 @@ def main():
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
+                      'pcm_stop_test_node':m.get('pcm_stop_test_node'),
                       'hci_fragment_probe':m.get('hci_fragment_probe',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
                       'parent_context_audit':m.get('parent_context_audit',False),'map_transaction_audit':m.get('map_transaction_audit',False),

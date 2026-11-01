@@ -5,6 +5,9 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_STOP_TEST
+#include "audio_control.h"
+#endif
 
 #ifndef WS63_AUDIO_PCM_RESTART
 #define WS63_AUDIO_PCM_RESTART 0
@@ -24,6 +27,8 @@ static struct {
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
     unsigned node,phase,pending,reported,last_request;
+    unsigned stop_requested,stop_submitted;
+    uint64_t stop_due;
     audio_result fault;
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -183,6 +188,15 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
         info->status!=AUDIO_RX_VALID || !validate(p,info->length,&frame)) { ++endpoint.bad;return; }
     if(endpoint.seen[frame/8]&(1u<<(frame%8)))++endpoint.duplicates;
     endpoint.seen[frame/8]|=(uint8_t)(1u<<(frame%8));++endpoint.received;
+#ifdef WS63_AUDIO_PCM_STOP_TEST
+    /* Explicit hardware fixture: actual application callback requests stop.
+     * No native state injection, reset, protocol bypass or altered SDU bytes. */
+    if(endpoint.node==WS63_AUDIO_PCM_STOP_TEST && endpoint.received==40) {
+        audio_result r=ws63_audio_control_request_stop();
+        osal_printk("[AUDIOPCM] APP_STOP_REQUEST result=%d received=%u tid=%ld irq=0\r\n",r,endpoint.received,osal_get_current_tid());
+        if(r!=AUDIO_OK)endpoint.fault=r;
+    }
+#endif
     /* Bounded sideband digests, not private bytes in the standard PCM SDU.
      * First four samples only; offline tools independently regenerate content. */
 #if WS63_AUDIO_PCM_RESTART
@@ -251,6 +265,10 @@ static void report(void)
      * placing the growing public statistics object on the shared Host stack. */
     audio_get_stats(endpoint.context,&endpoint_stats);endpoint.reported=1;
     if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
+    if(endpoint.stop_requested)
+        osal_printk("[AUDIOPCM] APP_STOP_RESULT started_us=%llu finished_us=%llu submitted_at_request=%u submitted_final=%u state=%u fault=%d irq=0\r\n",
+            (unsigned long long)(endpoint.stop_due-2000000u),(unsigned long long)uapi_tcxo_get_us(),
+            endpoint.stop_submitted,endpoint.submitted,audio_get_state(endpoint.context),endpoint.fault);
     osal_printk("[AUDIOPCM] SESSION id=%u parent=%u endpoint_scope=session core_stats_scope=lifetime pattern_base=%u irq=0\r\n",
         endpoint.session,endpoint.parent_generation,endpoint.pattern_base_generation);
 #if WS63_AUDIO_PCM_RESTART
@@ -375,6 +393,25 @@ uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation)
     if(owner_context()!=AUDIO_OK || endpoint.parent_generation!=parent_generation || endpoint.fault)return 0;
     return endpoint.received;
 }
+audio_result audio_pcm_endpoint_request_stop(uint64_t requested_us)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+#if WS63_AUDIO_PCM_RESTART
+    (void)requested_us;return AUDIO_E_UNSUPPORTED;
+#else
+    if(endpoint.fault || endpoint.phase==PARKED)return AUDIO_E_STATE;
+    if(endpoint.stop_requested || endpoint.phase==DONE)return AUDIO_OK;
+    if(endpoint.phase!=STREAM && endpoint.phase!=WAIT_STOP && endpoint.phase!=RELEASE && endpoint.phase!=WAIT_RELEASE)
+        return AUDIO_E_BUSY;
+    uint64_t t=uapi_tcxo_get_us();
+    if(requested_us>t)return AUDIO_E_STALE;
+    if(requested_us>UINT64_MAX-2000000u)return AUDIO_E_RESOURCE;
+    if(t-requested_us>=2000000u)return AUDIO_E_TIMEOUT;
+    endpoint.stop_due=requested_us+2000000u;endpoint.stop_requested=1;
+    endpoint.stop_submitted=endpoint.submitted;
+    return AUDIO_OK;
+#endif
+}
 static int pcm_endpoint_poll_owned(void)
 {
     if(!endpoint.context)return AUDIO_E_STATE;
@@ -382,6 +419,12 @@ static int pcm_endpoint_poll_owned(void)
     if(endpoint.fault || endpoint.phase==DONE) {
         audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
         report();return endpoint.fault?endpoint.fault:1;
+    }
+    if(endpoint.stop_requested && uapi_tcxo_get_us()>=endpoint.stop_due) {
+        endpoint.fault=AUDIO_E_TIMEOUT;
+        (void)ws63_native_deadline_cancel();
+        (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
+        return endpoint.fault; /* retain core/native objects until real retirement */
     }
     if(endpoint.pending)return 0;
     audio_operation op=AUDIO_DISCOVER;
@@ -400,6 +443,7 @@ static int pcm_endpoint_poll_owned(void)
             if(r!=AUDIO_OK)endpoint.fault=r;
             return endpoint.fault;
         }
+        if(endpoint.stop_requested) { op=AUDIO_STOP;break; }
         uint64_t now=uapi_tcxo_get_us();
         if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
             endpoint.last_stack=now;

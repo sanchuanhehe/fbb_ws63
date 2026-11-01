@@ -1382,3 +1382,16 @@ Late parent close audit (recovery candidate)
   three static native close call-site checks. Firmware fault polling issues
   normal disconnect requests on the Host task; it never substitutes synthetic
   completion or resource clearing. See docs/ws63_audio/reconnect-manager.txt.
+
+Application-initiated active PCM stop (test fixture)
+  Existing build command adds --pcm-stop-node 1 or2; requires --pcm-recovery,
+  excludes --pcm-restart. Selected node's40th formal RX callback requests normal
+  asynchronous stop. Default off, no altered standard SDU or native injection.
+  build_audio.py records the target in manifest; control_campaign.py copies it.
+  Existing analyze_control.py RUN --output NEW.json reads UART/campaign files
+  and adds application_stop_observation without changing original PCM criteria.
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_stop_evidence.py
+  Python3 parser/model checks do not touch hardware. Cross-build requires the
+  pinned SDK/toolchain; serial_flash/control_campaign still flash/reset devices.
+  Contract, evidence and remaining commissioning/cancellation cases:
+  docs/ws63_audio/application-stop.txt.

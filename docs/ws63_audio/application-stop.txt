@@ -1,0 +1,74 @@
+WS63 active PCM application stop candidate (2026-11-02, base390e2211)
+
+Problem and implementation
+  Recovery's public stop request previously went straight to fail()/parent
+  disconnect even during a healthy stream. The single-cycle endpoint now latches
+  stop in the owning Host task, stops generating PCM, invokes the existing
+  public AUDIO_STOP, waits for native/peer STOP completion, and follows the
+  existing formal RELEASE path. Only endpoint completion permits parent close.
+  Recovery is cancelled immediately and remains cancelled after normal release.
+
+  ws63_audio_control_request_stop accepts task/application callback requests;
+  ISR calls return CONTEXT. First request records local TCXO time under the
+  existing IRQ lock and wakes Host work. Repeated requests preserve that time.
+  audio_pcm_endpoint_request_stop uses that origin for the2-second deadline;
+  Host scheduling delay cannot extend it. Duplicate requests are idempotent.
+  Expiry faults the core, cancels the source timer and retains native-held TX;
+  only actual backend retirement can return its credit. No debugger write,
+  synthetic completion, pool clear or connection generation reuse is introduced.
+
+  APP_STOP_RESULT records actual request-to-local-RELEASE/report time and source
+  submitted counts when Host accepts stop and when it reports completion. The
+  measurement uses one local clock and is not PCM E2E latency. Peer stop/release
+  still follows standard methods; SDU format320B/10ms and60ms cache are unchanged.
+  Node1 remains the fixture's RELEASE initiator; node2 can initiate STOP and then
+  wait for the real peer RELEASE. Neither side changes roles to fake success.
+
+Explicit test fixture and boundaries
+  build_audio.py --pcm-stop-node 1 or2 requires --pcm-session --pcm-recovery
+  and excludes --pcm-restart. On the selected node the40th formal application RX
+  callback invokes the real asynchronous public stop. Both builds record the
+  same selected node, but only that node injects the application request. It is
+  default off; no native status/anchor/descriptor injection or radio bypass.
+  Automatic two-cycle restart is an independent historical diagnostic fixture:
+  audio_pcm_endpoint_request_stop returns UNSUPPORTED there, since the opposite
+  fixture would automatically START after STOP. It is not silently reinterpreted
+  as terminal stop. Existing restart models and hardware evidence are retained.
+
+  This candidate covers an active stream/STOP/RELEASE, not all commissioning
+  phases. Early setup requests still enter fault teardown, not graceful partial
+  rollback. Completion of seek/announce cancellation, simultaneous stop races,
+  late-create hardware, cancellation during every recovery/backoff phase and
+ 1000-cycle acceptance remain open. Do not call request acceptance stop success.
+
+Verification before hardware
+  host-application-stop-20261102-r2:51 ASan/UBSan models PASS; both endpoint roles,
+  callback-safe request, wrong task/ISR, duplicate deadline, no further source
+  submission, real STOP then RELEASE, and withheld native TX at timeout followed
+  by real credit retirement. Restart fixture explicitly rejects the API.
+  application-stop-parser-20261102-r2.log:2 parser tests PASS, four node/initiator
+  combinations and malformed/missing/duplicated/late/unretired/fault adversaries.
+  r1 parser failure was a missing control BOOT space in the fixture; retained.
+  build-pcm-appstop1-node{1,2}-20261102-r2 both SDK builds and13 recovery call-site
+  checks PASS; stack/timer artifacts use corresponding stack-/timer- names.
+  Component SRAM input69618B,writable69604B; selected OPEN2480B, not a peak bound.
+  Memory reduction versus restart builds mostly removes their two-cycle fixture
+  snapshots; it is not a production data-pool optimization or full RAM budget.
+  Signed application hashes:
+    node1 6d8f6d4c40a0de3b4191c0142de7d69fc4c6b9c7637f7f537d75f043a26dc1cf
+    node2 ace36107c981ddaf4e439de2463635c2873f6dc5aea62abc3beb2e5217ab54de
+  r1 builds predate request-origin accounting and are not hardware candidates.
+  All named artifacts are under artifacts/ws63-audio/. Hardware not yet claimed.
+
+Reproduction
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_stop_evidence.py
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-stop-node 1
+  Build nodes serially, then existing serial_flash.py with authorized301/305
+  application targets and control_campaign.py with matching builds. These steps
+  flash/reset; build/models/extraction/replay do not modify devices.
+  analyze_control.py RUN --output NEW.json emits application_stop_observation
+  independently of the original aggregate PCM verdict. It checks the callback
+  request, complete STOP/RELEASE before disconnect, fixed request deadline/source
+  gate, public/native credit accounting, and no reconnect in the captured interval.
+  It does not prove indefinite cancellation or alter throughput/security/M5 gates.

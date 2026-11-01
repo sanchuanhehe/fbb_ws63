@@ -22,6 +22,53 @@ def pcm_boot_epoch(raw):
     return raw[pcm[0].start():],pcm[0].start()
 
 
+def application_stop_checks(data,node,stop_node):
+    """Independent short stop observation; never changes the PCM verdict."""
+    def rows(prefix,tag):
+        marker=b'['+prefix+b'] '+tag+b' '
+        found=list(re.finditer(re.escape(marker)+rb'([^\r\n]*)\r?\n',data))
+        return [(m.start(),{k.decode():int(v) for k,v in re.findall(
+            rb'(\w+)=(-?\d+)(?= |$)',m[1])}) for m in found]
+    events=rows(b'AUDIOPCM',b'EVENT')
+    request=rows(b'AUDIOPCM',b'APP_STOP_REQUEST');result=rows(b'AUDIOPCM',b'APP_STOP_RESULT')
+    control=rows(b'AUDIOCTRL',b'APPLICATION_STOP');cancel=rows(b'AUDIOCTRL',b'RECOVERY_CANCEL')
+    ends=rows(b'AUDIOPCM',b'END');stats=rows(b'AUDIOPCM',b'STATS')
+    down=[r for r in rows(b'AUDIOCTRL',b'CONNECTION') if r[1].get('state')==2]
+    ops={op:[r for r in events if r[1].get('op')==op] for op in (3,4,5)}
+    checks={'valid_nodes':node in (1,2) and stop_node in (1,2),
+            'all_events_success':len(events)==6 and [e.get('op') for _,e in events]==list(range(6)) and all(e.get('type')==e.get('result')==e.get('irq')==0 for _,e in events),
+            'control_retirement_reported':len(rows(b'AUDIOCTRL',b'END'))==1,
+            'one_boot':data.count(b'[AUDIOPCM] BOOT ')==data.count(b'[AUDIOCTRL] BOOT ')==1,
+            'single_stream_stop_release':all(len(ops[o])==1 for o in ops),
+            'ordered_real_completion':False,'request_origin':False,'source_stopped_within_deadline':False,
+            'final_public_pools':len(stats)==1 and all(stats[0][1].get(k)==0 for k in ('tx_used','rx_used')) and stats[0][1].get('credits')==2,
+            'native_credit_retired':tx_credit_checks(data)['pass'],
+            'callback_lifecycle':len(ends)==1 and ends[0][1].get('node')==node and ends[0][1].get('received',0)>0 and
+                all(ends[0][1].get(k)==0 for k in ('fault','bad','duplicate','irq')),
+            'no_fault_or_reconnect':not any(k in data for k in (b'[AUDIOCTRL] FAIL ',b'[AUDIOCTRL] RECOVERY_BEGIN ',b'[AUDIOPCM] RESUME '))}
+    metrics={}
+    if checks['single_stream_stop_release']:
+        start,stop,release=[ops[o][0] for o in (3,4,5)]
+        checks['ordered_real_completion']=(start[0]<stop[0]<release[0] and len(down)==1 and release[0]<down[0][0] and
+            all(e.get('type')==e.get('result')==e.get('irq')==0 and e.get('state')==state and e.get('generation')==g
+                for (_,e),state,g in ((start,4,1),(stop,3,2),(release,0,3))))
+        if node==stop_node and len(request)==len(result)==len(control)==len(cancel)==1:
+            qi,q=request[0];ri,r=result[0];ci,c=control[0];ki,k=cancel[0]
+            checks['request_origin']=(start[0]<qi<ci<ki<stop[0]<release[0]<ri<down[0][0] if len(down)==1 else False) and (
+                q.get('result')==q.get('irq')==0 and q.get('received')==40 and q.get('tid')==15 and
+                c.get('result')==c.get('irq')==k.get('irq')==0 and c.get('generation')==k.get('generation')==1)
+            elapsed=r.get('finished_us',0)-r.get('started_us',0)
+            checks['source_stopped_within_deadline']=(0<=elapsed<=2000000 and r.get('started_us',0)>0 and
+                r.get('submitted_at_request')==r.get('submitted_final') and r.get('submitted_final',0)>0 and
+                r.get('fault')==r.get('state')==r.get('irq')==0)
+            metrics={'request_to_local_release_us':elapsed,'source_submissions':r.get('submitted_final')}
+        elif node!=stop_node:
+            checks['request_origin']=not(request or result or control or cancel)
+            checks['source_stopped_within_deadline']=checks['request_origin']  # peer has no local request clock
+    return {'scope':'single-stream application STOP/RELEASE and retirement in captured interval only; NOT indefinite cancellation, all phases, calibrated E2E or M0-M5',
+            'pass':all(checks.values()),'checks':checks,'metrics':metrics,'full_acceptance':False}
+
+
 def tx_credit_checks(data):
     """Short (<2**32 operations) local retirement accounting, never air success.
 

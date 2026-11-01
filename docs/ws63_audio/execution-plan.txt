@@ -484,3 +484,10 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   later real retirement observed in both. Local recovery5506/8390ms; rebooted
   G has2zero fills in client-reset run. Original reports FAIL; no late-connect
   injection or active-stop hardware claim. See late-close-evidence-20261102-r1.
+2026-11-02 active application-stop candidate, base390e2211:
+  Healthy single-cycle stream uses existing STOP/RELEASE before parent close;
+  cancellation origin is the application call,2s watchdog retains borrowed TX.
+  Explicit callback fixture --pcm-stop-node excludes automatic restart.51 Host
+  models,2 parser tests and both node1-stop builds pass; hardware pending.
+  Early commissioning/late connect/simultaneous stop remain open. See
+  application-stop.txt. M0-M5 unchanged and ACTIVE.

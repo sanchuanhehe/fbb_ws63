@@ -17,6 +17,7 @@
 #include "audio_reconnect.h"
 static audio_reconnect reconnect;
 static unsigned endpoint_parked,stop_requested;
+static uint64_t stop_requested_us;
 static audio_parent_close parent_close;
 /* Lifetime transition serial survives mailbox reuse; callback writes under IRQ
  * lock, only the owning Host task issues close requests. Saturation quarantines. */
@@ -243,7 +244,10 @@ static void fault_parent_close_poll(void)
  * teardown and never waits synchronously for that callback to exit. */
 audio_result ws63_audio_control_request_stop(void)
 {
-    unsigned key=osal_irq_lock();stop_requested=1;osal_irq_restore(key);
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(!stop_requested) { stop_requested_us=uapi_tcxo_get_us();stop_requested=1; }
+    osal_irq_restore(key);
     ws63_native_work_notify();return AUDIO_OK;
 }
 static void recovery_poll(void)
@@ -682,7 +686,11 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_RECOVERY
     if(stop_requested && reconnect.phase!=AUDIO_RECONNECT_CANCELLED) {
         audio_reconnect_cancel(&reconnect);
-        if(stage>0 && stage<9)fail("application_stop",0);
+        if(stage==8 && pcm_attached && method_done && method_ok) {
+            audio_result r=audio_pcm_endpoint_request_stop(stop_requested_us);
+            osal_printk("[AUDIOCTRL] APPLICATION_STOP generation=%u result=%d path=protocol irq=0\r\n",generation,r);
+            if(r!=AUDIO_OK)fail("application_stop_unavailable",(unsigned)r);
+        } else if(stage>0 && stage<9)fail("application_stop_before_stream",0);
         if(WS63_AUDIO_CONTROL_NODE==1)(void)sle_stop_seek();
         else (void)sle_stop_announce(1);
         osal_printk("[AUDIOCTRL] RECOVERY_CANCEL generation=%u irq=0\r\n",generation);
@@ -892,7 +900,11 @@ void ws63_audio_control_poll(void *unused)
             if(probe_result!=AUDIO_OK) { fail("hci_fragment_probe",(unsigned)probe_result);return; }
         }
 #endif
-        not_before=t+1500; stage=9;
+        not_before=t+1500;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+        if(stop_requested)not_before=t; /* real endpoint RELEASE already complete */
+#endif
+        stage=9;
     } else if(stage==9 && (down || t>=not_before)) {
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;
         stage=10; deadline=t+10000;

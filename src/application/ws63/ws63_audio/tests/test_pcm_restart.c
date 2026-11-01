@@ -36,6 +36,7 @@ static void one_cycle(unsigned node,unsigned c)
 }
 int main(void)
 {
+    application_stop(1);application_stop(2);
     fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     for(unsigned node=1;node<=2;node++) {
         reset_restart(node);one_cycle(node,0);one_cycle(node,1);

@@ -121,6 +121,7 @@ def audit_recovery_link(disassembly):
         'ws63_native_connection_quiescent','ws63_native_llcp_quiescent')}
     checks['resume_checks_real_backend']= '<audio_ws63_host_ready>' in body('audio_pcm_endpoint_resume')
     checks['fault_poll_closes_late_parent']='<audio_parent_close_poll>' in control
+    checks['application_stop_uses_endpoint']='<audio_pcm_endpoint_request_stop>' in control
     checks['close_callback_uses_native_request']='<sle_disconnect_remote_device>' in body('parent_close_request')
     address=re.search(r'^([0-9a-f]+) <parent_close_request>:',disassembly,re.M).group(1)
     checks['close_policy_receives_native_callback']=bool(re.search(
@@ -405,6 +406,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
+    p.add_argument('--pcm-stop-node',type=int,choices=(1,2),help='test-only: node requests stop from its 40th formal PCM RX callback; excludes automatic restart')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
@@ -413,6 +415,7 @@ def main():
     a=p.parse_args()
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
+    if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
     if a.pcm_restart and not a.pcm_session:p.error('--pcm-restart requires --pcm-session')
     if a.hci_fragment_probe and not a.pcm_session:p.error('--hci-fragment-probe requires --pcm-session')
     if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
@@ -452,6 +455,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
+    env['WS63_AUDIO_PCM_STOP_NODE']=str(a.pcm_stop_node or 0)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
@@ -580,6 +584,7 @@ def main():
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
+        'pcm_stop_test_node':a.pcm_stop_node,
         'hci_fragment_probe':a.hci_fragment_probe,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
