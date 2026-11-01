@@ -142,3 +142,9 @@ void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)
     for(unsigned i=0;i<n;i++)osal_printk("%02x",p[i]);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());
 }
+audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer)
+{
+    if(!local || !peer)return AUDIO_E_ARGUMENT;
+    if(!catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
+    *local=catalog.local_method;*peer=catalog.method;return AUDIO_OK;
+}

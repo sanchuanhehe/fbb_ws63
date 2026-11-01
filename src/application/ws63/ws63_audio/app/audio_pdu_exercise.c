@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+#include "audio_service_session.h"
+#endif
 #include "audio_pdu_exercise.h"
 #include "ws63_native_tx.h"
 #include "ws63_audio_periodic.h"
@@ -145,10 +148,15 @@ audio_result audio_pdu_exercise_poll(uint64_t t)
             break;
         }
         uint8_t pcm[BYTES];
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+        audio_result rendered=audio_service_session_render((uint64_t)test.next*SAMPLES+(test.role?32768u:0),pcm,BYTES);
+        if(rendered!=AUDIO_OK)return rendered;
+#else
         for(unsigned n=0;n<SAMPLES;n++) {
             uint16_t sample=(uint16_t)(test.next*SAMPLES+n+(test.role?32768u:0));
             pcm[2*n]=(uint8_t)sample;pcm[2*n+1]=(uint8_t)(sample>>8);
         }
+#endif
         uint64_t deadline=WS63_AUDIO_PCM_PREFILL?generated+40000u:(t+30u)*1000u;
         audio_result r=ws63_native_tx_submit(test.handle,test.generation,test.next,pcm,BYTES,deadline);
         if(WS63_AUDIO_PCM_PREFILL && r==AUDIO_E_NO_CREDIT)break;

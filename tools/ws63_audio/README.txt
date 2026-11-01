@@ -734,3 +734,25 @@ unchanged evidence, not authenticity of an arbitrary JSON or semantic/hardware
 acceptance. Changed libraries/ABI require a new full review, not edited old hashes.
 Tests cover matching evidence and six corrupt/missing/failed-record cases using
 temporary copies. Existing original files and records are never modified.
+
+Pre-channel PCM configuration owner (partial service; not ISO admission)
+-----------------------------------------------------------------------
+--service-config requires --service-properties and --service-db. It exposes
+actual per-AP configuration on the existing Host SSAP owner, with partial
+0614 media-source identity discovery, and runs11 standard method transactions
+plus10 AP reads per board. OPEN/START/STOP remain explicit rejections; the
+subsequent short PCM exercise is a separate fixture, not a configured stream.
+Build each node sequentially with:
+ python3 tools/ws63_audio/build_audio.py NODE1 --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Use --control-node 2 for NODE2. Existing serial_flash/control_campaign commands
+above install the application partition and reset the authorized pair; builds,
+host tests and replay do not touch devices. Fixed source-stall/prefill settings
+retain the earlier diagnostic comparison, not a new buffering policy.
+ python3 tools/ws63_audio/test_host.py HOST_RUN --sanitize
+ python3 tools/ws63_audio/test_service_config_evidence.py
+ python3 tools/ws63_audio/test_control.py
+25 C host groups,3 configuration evidence groups and15 earlier evidence groups.
+The Python independent checker requires actual per-AP bytes, serving, handle
+correlation, task context, cleanup and cross-board matching. All evidence and
+firmware remain in artifacts/ws63-audio; see docs/ws63_audio/service-owner-milestone.txt.
+Dependencies and device effects match the preceding documented commands.

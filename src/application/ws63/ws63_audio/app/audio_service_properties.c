@@ -3,13 +3,31 @@
 #include "ws63_native_service.h"
 #include "soc_osal.h"
 #include <string.h>
-enum { COUNT=8, READ_QUEUE=4 };
-static const uint16_t ids[COUNT]={0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078};
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+#include "audio_service_session.h"
+enum { COUNT=10, RANGES=3, READ_QUEUE=4, VALUE_MAX=128 };
+#else
+enum { COUNT=8, RANGES=2, READ_QUEUE=4, VALUE_MAX=32 };
+#endif
+static const uint16_t ids[COUNT]={0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    ,0x1063,0x106f
+#endif
+};
+static const uint16_t services[RANGES]={0x0605,0x0606
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    ,0x0614
+#endif
+};
+static unsigned range_of(unsigned index) { return index<2?0u:index<8?1u:2u; }
 typedef struct { uint16_t conn;ssaps_req_read_cb_t request;errcode_t status; } pending_read;
 static struct {
-    uint16_t provisional,local[COUNT],remote[COUNT],first[2],last[2],conn;
+    uint16_t provisional,local[COUNT],remote[COUNT],first[RANGES],last[RANGES],conn;
+    uint16_t media_provisional;
+    uint8_t media_submitted,media_started,peer_media;
+    errcode_t media_status;
     uint8_t started,submitted,ready,connected,phase,discovered,reading,read_done,index;
-    uint8_t head,count,failed,read_length,read_bytes[32];
+    uint8_t head,count,failed,read_length,read_bytes[VALUE_MAX];
     errcode_t start_status,discovery_status,read_status;
     pending_read queue[READ_QUEUE];
 } properties;
@@ -41,15 +59,27 @@ audio_result audio_service_properties_ready(uint8_t server)
     if(!properties.submitted) {
         sle_uuid_t service=uuid(0x0606);
         if(ssaps_add_service_sync(server,&service,true,&properties.provisional))return AUDIO_E_RESOURCE;
-        audio_result r=add(server,properties.provisional,0x0606,2,COUNT);if(r!=AUDIO_OK)return r;
+        audio_result r=add(server,properties.provisional,0x0606,2,8);if(r!=AUDIO_OK)return r;
         properties.submitted=1;
         if(ssaps_start_service(server,properties.provisional))return AUDIO_E_RESOURCE;
         return AUDIO_E_BUSY;
     }
     if(!properties.started)return AUDIO_E_BUSY;
     if(properties.start_status)return AUDIO_E_RESOURCE;
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    if(!properties.media_submitted) {
+        sle_uuid_t service=uuid(0x0614);
+        if(ssaps_add_service_sync(server,&service,true,&properties.media_provisional))return AUDIO_E_RESOURCE;
+        audio_result r=add(server,properties.media_provisional,0x0614,8,COUNT);if(r!=AUDIO_OK)return r;
+        properties.media_submitted=1;
+        if(ssaps_start_service(server,properties.media_provisional))return AUDIO_E_RESOURCE;
+        return AUDIO_E_BUSY;
+    }
+    if(!properties.media_started)return AUDIO_E_BUSY;
+    if(properties.media_status)return AUDIO_E_RESOURCE;
+#endif
     for(unsigned i=0;i<COUNT;i++) {
-        audio_result r=ws63_native_service_resolve(i<2?0x0605:0x0606,ids[i],&properties.local[i]);
+        audio_result r=ws63_native_service_resolve(services[range_of(i)],ids[i],&properties.local[i]);
         if(r!=AUDIO_OK)return r;
         osal_printk("[AUDIOCTRL] PCM_PROPERTY_LOCAL uuid=%04x handle=%u irq=%d\r\n",ids[i],properties.local[i],osal_in_interrupt());
     }
@@ -58,6 +88,12 @@ audio_result audio_service_properties_ready(uint8_t server)
 int audio_service_properties_started(uint8_t server,uint16_t handle,errcode_t status)
 {
     (void)server;
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    if(properties.media_submitted && handle==properties.media_provisional) {
+        unsigned k=osal_irq_lock();if(properties.media_started)properties.failed=1;
+        properties.media_status=status;properties.media_started=1;osal_irq_restore(k);return 1;
+    }
+#endif
     if(!properties.submitted || handle!=properties.provisional)return 0;
     unsigned k=osal_irq_lock();
     if(properties.started)properties.failed=1;
@@ -68,8 +104,10 @@ void audio_service_properties_connection(uint16_t conn,int connected)
 void audio_service_properties_service(const ssapc_find_service_result_t *p,errcode_t status)
 {
     if(!p || status)return;
-    uint16_t id=number(&p->uuid);if(id!=0x0605 && id!=0x0606)return;
-    unsigned i=id==0x0605?0u:1u,k=osal_irq_lock();
+    uint16_t id=number(&p->uuid);unsigned i;
+    for(i=0;i<RANGES;i++)if(id==services[i])break;
+    if(i==RANGES)return;
+    unsigned k=osal_irq_lock();
     if(properties.first[i] || !p->start_hdl || p->end_hdl<=p->start_hdl)properties.failed=1;
     properties.first[i]=p->start_hdl;properties.last[i]=p->end_hdl;osal_irq_restore(k);
     osal_printk("[AUDIOCTRL] PCM_PROPERTY_SERVICE uuid=%04x first=%u last=%u irq=%d\r\n",id,p->start_hdl,p->end_hdl,osal_in_interrupt());
@@ -79,9 +117,9 @@ void audio_service_properties_found(uint8_t client,uint16_t conn,ssapc_find_prop
     (void)client;
     unsigned k=osal_irq_lock();
     int i=p?index_of(number(&p->uuid)):-1;
-    unsigned range=properties.phase==1?0u:1u;
-    if(status || !p || conn!=properties.conn || (properties.phase!=1 && properties.phase!=2) || i<0 ||
-       (range==0)!=(i<2) || properties.remote[i] || p->handle<=properties.first[range] ||
+    unsigned range=properties.phase?properties.phase-1u:0;
+    if(status || !p || conn!=properties.conn || (properties.phase<1 || properties.phase>RANGES) || i<0 ||
+       range!=range_of((unsigned)i) || properties.remote[i] || p->handle<=properties.first[range] ||
        p->handle>properties.last[range] || p->operate_indication!=1 || p->descriptors_count)properties.failed=1;
     else properties.remote[i]=p->handle;
     osal_irq_restore(k);
@@ -91,7 +129,7 @@ void audio_service_properties_discovered(uint8_t client,uint16_t conn,ssapc_find
     (void)client;
     if(!p || p->type!=SSAP_FIND_TYPE_PROPERTY)return;
     unsigned k=osal_irq_lock();
-    if(conn!=properties.conn || properties.discovered || (properties.phase!=1 && properties.phase!=2))properties.failed=1;
+    if(conn!=properties.conn || properties.discovered || (properties.phase<1 || properties.phase>RANGES))properties.failed=1;
     properties.discovered=1;properties.discovery_status=status;osal_irq_restore(k);
 }
 void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_value_t *p,errcode_t status)
@@ -118,6 +156,11 @@ void audio_service_properties_request(uint8_t server,uint16_t conn,ssaps_req_rea
 }
 static audio_result value(unsigned i,const uint16_t *handles,uint8_t *out,size_t *length)
 {
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    if(i==8) { const char *name=audio_service_session_name();*length=strlen(name);memcpy(out,name,*length);return AUDIO_OK; }
+    if(i==9) { out[0]=audio_service_session_media();*length=1;return AUDIO_OK; }
+    if(i<2 && handles==properties.local)return audio_service_session_ap((uint8_t)(i+1u),out,VALUE_MAX,length);
+#endif
     if(i<2)return audio_as_encode_unconfigured_ap((uint8_t)(i+1u),(uint8_t)(i+1u),out,32,length);
     if(i==2 || i==5)return audio_as_encode_group(i==2?1:2,handles[i+1],handles[i+2],out,32,length);
     if(i==3 || i==6)return audio_as_encode_capability(320,1,out,32,length);
@@ -132,7 +175,7 @@ audio_result audio_service_properties_poll(void)
     pending_read read=properties.queue[properties.head];
     properties.head=(uint8_t)((properties.head+1u)%READ_QUEUE);--properties.count;
     int connected=properties.connected && read.conn==properties.conn;osal_irq_restore(k);
-    uint8_t response[32],error=0;size_t length=0;unsigned i;
+    uint8_t response[VALUE_MAX],error=0;size_t length=0;unsigned i;
     for(i=0;i<COUNT;i++)if(properties.local[i]==read.request.handle)break;
     if(!read.request.need_rsp)return AUDIO_OK; /* native handled unclaimed normal read */
     if(read.status || !connected || !properties.ready)error=9;
@@ -147,9 +190,9 @@ audio_result audio_service_properties_poll(void)
 audio_result audio_service_properties_peer(uint8_t client,uint16_t conn)
 {
     if(properties.failed)return AUDIO_E_DATA;
-    if(properties.phase==4)return AUDIO_OK;
-    if(!properties.phase || (properties.phase==1 && properties.discovered)) {
-        unsigned range=properties.phase?1u:0u;
+    if(properties.phase==RANGES+2)return AUDIO_OK;
+    if(!properties.phase || (properties.phase<RANGES && properties.discovered)) {
+        unsigned range=properties.phase;
         if(properties.phase && properties.discovery_status && properties.discovery_status!=0x0b)return AUDIO_E_DATA;
         if(!properties.first[range])return AUDIO_E_DATA;
         ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PROPERTY,.start_hdl=properties.first[range],.end_hdl=properties.last[range]};
@@ -157,24 +200,51 @@ audio_result audio_service_properties_peer(uint8_t client,uint16_t conn)
         if(ssapc_find_structure(client,conn,&find))return AUDIO_E_RESOURCE;
         return AUDIO_E_BUSY;
     }
-    if(properties.phase==1 || (properties.phase==2 && !properties.discovered))return AUDIO_E_BUSY;
-    if(properties.phase==2) {
+    if(properties.phase<RANGES || (properties.phase==RANGES && !properties.discovered))return AUDIO_E_BUSY;
+    if(properties.phase==RANGES) {
         if(properties.discovery_status && properties.discovery_status!=0x0b)return AUDIO_E_DATA;
         for(unsigned i=0;i<COUNT;i++)if(!properties.remote[i])return AUDIO_E_DATA;
-        properties.phase=3;
+        properties.phase=RANGES+1;
     }
     if(properties.reading) {
         if(!properties.read_done)return AUDIO_E_BUSY;
-        uint8_t expected[32];size_t length=0;
+        uint8_t expected[VALUE_MAX];size_t length=0;
         audio_result r=value(properties.index,properties.remote,expected,&length);
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+        if(properties.index==9) {
+            if(properties.read_length!=1 || !properties.read_bytes[0])return AUDIO_E_DATA;
+            properties.peer_media=properties.read_bytes[0];expected[0]=properties.peer_media;
+        }
+#endif
         if(r!=AUDIO_OK || properties.read_status || length!=properties.read_length || memcmp(expected,properties.read_bytes,length))return AUDIO_E_DATA;
         osal_printk("[AUDIOCTRL] PCM_PROPERTY_READ uuid=%04x handle=%u length=%u value=",ids[properties.index],properties.remote[properties.index],(unsigned)length);
         for(unsigned i=0;i<length;i++)osal_printk("%02x",properties.read_bytes[i]);
         osal_printk(" irq=%d\r\n",osal_in_interrupt());
         ++properties.index;properties.reading=properties.read_done=0;
     }
-    if(properties.index==COUNT) { properties.phase=4;return AUDIO_OK; }
+    if(properties.index==COUNT) { properties.phase=RANGES+2;return AUDIO_OK; }
     properties.reading=1;
     if(ssapc_read_req(client,conn,properties.remote[properties.index],SSAP_PROPERTY_TYPE_VALUE))return AUDIO_E_RESOURCE;
     return AUDIO_E_BUSY;
 }
+
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+uint8_t audio_service_properties_peer_media(void) { return properties.peer_media; }
+audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint8_t ap,
+    const uint8_t *expected,size_t length,unsigned step)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(properties.phase!=RANGES+2 || ap<1 || ap>2 || !expected || length>VALUE_MAX)return AUDIO_E_STATE;
+    if(!properties.reading) {
+        properties.reading=1;properties.read_done=0;
+        if(ssapc_read_req(client,conn,properties.remote[ap-1u],SSAP_PROPERTY_TYPE_VALUE))return AUDIO_E_RESOURCE;
+        return AUDIO_E_BUSY;
+    }
+    if(!properties.read_done)return AUDIO_E_BUSY;
+    if(properties.failed || properties.read_status || properties.read_length!=length || memcmp(expected,properties.read_bytes,length))return AUDIO_E_DATA;
+    osal_printk("[AUDIOCTRL] PCM_AP_READ step=%u ap=%u length=%u value=",step,ap,(unsigned)length);
+    for(unsigned i=0;i<length;i++)osal_printk("%02x",properties.read_bytes[i]);
+    osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    properties.reading=properties.read_done=0;return AUDIO_OK;
+}
+#endif

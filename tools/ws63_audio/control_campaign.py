@@ -33,14 +33,14 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
                       'parent_context_audit':m.get('parent_context_audit',False),'map_transaction_audit':m.get('map_transaction_audit',False),
-                      'map_update_audit':m.get('map_update_audit',False),'live_map_audit':m.get('live_map_audit',False),'pcm_pdu_audit':m.get('pcm_pdu_audit',False),'pcm_retirement_audit':m.get('pcm_retirement_audit',False),'periodic_sdu_audit':m.get('periodic_sdu_audit',False),'tx_timing_audit':m.get('tx_timing_audit',False),'pcm_prefill_audit':m.get('pcm_prefill_audit',False),'pcm_source_stall_audit':m.get('pcm_source_stall_audit',False),'service_db_audit':m.get('service_db_audit',False),'service_properties_audit':m.get('service_properties_audit',False),
+                      'map_update_audit':m.get('map_update_audit',False),'live_map_audit':m.get('live_map_audit',False),'pcm_pdu_audit':m.get('pcm_pdu_audit',False),'pcm_retirement_audit':m.get('pcm_retirement_audit',False),'periodic_sdu_audit':m.get('periodic_sdu_audit',False),'tx_timing_audit':m.get('tx_timing_audit',False),'pcm_prefill_audit':m.get('pcm_prefill_audit',False),'pcm_source_stall_audit':m.get('pcm_source_stall_audit',False),'service_db_audit':m.get('service_db_audit',False),'service_properties_audit':m.get('service_properties_audit',False),'service_config_audit':m.get('service_config_audit',False),
                       'syncword_audit':m.get('syncword_audit',False),
                       'iob_reject_audit':m.get('iob_reject_audit',False),
                       'iob_establish_audit':m.get('iob_establish_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}

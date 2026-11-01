@@ -5,6 +5,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
     ${WS63_AUDIO_DIR}/core/audio_service_wire.c
     ${WS63_AUDIO_DIR}/core/audio_service_config.c
+    ${WS63_AUDIO_DIR}/core/audio_service_owner.c
     ${WS63_AUDIO_DIR}/core/audio_media.c
     ${WS63_AUDIO_DIR}/core/audio_periodic.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
@@ -38,6 +39,11 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_SERVICE_DB=1)
         if("$ENV{WS63_AUDIO_SERVICE_PROPERTIES}" STREQUAL "1")
             list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_service_properties.c)
+            if("$ENV{WS63_AUDIO_SERVICE_CONFIG}" STREQUAL "1")
+                list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_service_session.c)
+                list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_SERVICE_CONFIG=1)
+                set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_session.c ${WS63_AUDIO_DIR}/app/audio_service_properties.c ${WS63_AUDIO_DIR}/app/audio_pdu_exercise.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SERVICE_CONFIG=1)
+            endif()
             list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_SERVICE_PROPERTIES=1)
             set_source_files_properties(${WS63_AUDIO_DIR}/app/audio_service_catalog.c PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_SERVICE_PROPERTIES=1)
         endif()

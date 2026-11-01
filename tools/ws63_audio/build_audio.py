@@ -174,6 +174,7 @@ def main():
     p.add_argument("--live-map-update",action="store_true",help="with --iob-establish: classify while IOB is running, validate persistent event map")
     p.add_argument('--pcm-pdu',action='store_true',help='with --iob-establish:80 raw320B PCM ramp PDUs through bounded native TX/task RX; not service acceptance')
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
+    p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
@@ -193,6 +194,7 @@ def main():
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
+    if a.service_config and not a.service_properties: p.error('--service-config requires --service-properties')
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config)
@@ -206,6 +208,7 @@ def main():
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
+    env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
     env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
@@ -300,7 +303,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

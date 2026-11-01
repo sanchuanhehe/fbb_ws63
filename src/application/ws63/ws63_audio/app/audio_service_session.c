@@ -1,0 +1,157 @@
+#include "audio_service_session.h"
+#include "audio_service_catalog.h"
+#include "audio_service_properties.h"
+#include "ws63_native_ssap.h"
+#include "soc_osal.h"
+#include <string.h>
+/* Single Host task / actual SSAP connection. This partial service owns only
+ * pre-channel configuration. ISO and full MCP controls are not admitted yet. */
+static audio_as_owner owner;
+static struct {
+    uint16_t lcid,peer_method;
+    uint8_t pending,done,failed,step,read_ap,finished;
+    uint16_t length;
+    uint8_t response[84];
+} peer;
+uint8_t audio_service_session_media(void) { return 1; }
+const char *audio_service_session_name(void) { return "WS63 PCM source"; }
+audio_result audio_service_session_render(uint64_t sample,uint8_t *out,size_t bytes)
+{ return audio_pcm_generate(AUDIO_PCM_RAMP,0,sample,out,bytes); }
+audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t media)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(owner.active)return owner.generation==generation && peer.lcid==lcid?AUDIO_OK:AUDIO_E_BUSY;
+    uint16_t local,remote;audio_result r=audio_service_catalog_methods(&local,&remote);
+    if(r!=AUDIO_OK)return r;
+    r=audio_as_owner_open(&owner,generation,local,320,audio_service_session_media(),media);
+    if(r==AUDIO_OK) {
+        memset(&peer,0,sizeof(peer));peer.lcid=lcid;peer.peer_method=remote;
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_BIND generation=%u method=%u peer_method=%u local_media=%u peer_media=%u irq=%d scope=prechannel-config-partial-MCP\r\n",
+            generation,local,remote,owner.local_media,owner.peer_media,osal_in_interrupt());
+    }
+    return r;
+}
+void audio_service_session_close(void)
+{
+    if(osal_in_interrupt())return;
+    if(!owner.active)return;
+    audio_as_owner_close(&owner);memset(&peer,0,sizeof(peer));
+    osal_printk("[AUDIOCTRL] PCM_CONFIG_CLOSE generation=%u active=%u ap1=%u ap2=%u irq=%d\r\n",
+        owner.generation,owner.active,owner.ap[0].present,owner.ap[1].present,osal_in_interrupt());
+}
+uint8_t audio_service_session_access(uint16_t handle)
+{
+    if(osal_in_interrupt())return 12;
+    if(!ws63_native_ssap_handle_exists(handle))return 4;
+    return owner.active && handle==owner.method?0:12;
+}
+static void bytes(const uint8_t *p,size_t n) { for(size_t i=0;i<n;i++)osal_printk("%02x",p[i]); }
+uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
+{
+    if(osal_in_interrupt())return 12;
+    uint8_t result=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
+    osal_printk("[AUDIOCTRL] PCM_CONFIG_SERVE handle=%u error=%u ap1=%u ap2=%u request=",handle,result,owner.ap[0].present,owner.ap[1].present);
+    bytes(p,n);osal_printk(" response=");if(!result)bytes(reply,*length);
+    osal_printk(" irq=%d\r\n",osal_in_interrupt());return result;
+}
+void audio_service_session_complete(uint32_t generation,uint16_t handle,audio_result result,uint8_t error,const uint8_t *p,uint16_t n)
+{
+    /* An old session may finish after teardown/rebind. It cannot fault or
+     * complete the new owner's outstanding transaction. */
+    if(osal_in_interrupt() || !owner.active || generation!=owner.generation)return;
+    if(!peer.pending || peer.done ||
+       handle!=peer.peer_method || result!=AUDIO_OK || error || n>sizeof(peer.response) || !p) { peer.failed=1;return; }
+    memcpy(peer.response,p,n);peer.length=n;peer.done=1;
+}
+audio_result audio_service_session_ap(uint8_t ap,uint8_t *out,size_t cap,size_t *length)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    return owner.active?audio_as_owner_read(&owner,owner.generation,ap,out,cap,length):
+        audio_as_encode_unconfigured_ap(ap,ap,out,cap,length);
+}
+/* Bounded commissioning campaign, separate from normal service semantics.
+ * Wire templates are standard PCM, no private SDU header. External analyzer
+ * independently checks every request, response and actual AP read value. */
+static const uint8_t codec[]={1,0,0,0,0,0,30,1,1,2,2,1,1,3,9,1,0,0,0,0,0,0,0,0,4,1,1,5,1,1,6,2,0x40,1,7,1,0};
+static const uint8_t qos[]={2,0,2,1,1,0,0x10,0x27,0,0x40,1,0,20,0,60,0};
+static const uint8_t metadata[]={3,1,4,1,0,0,0,2,1,1,3,2,1,1};
+static uint8_t remote_media(unsigned ap) { return ap==1?owner.peer_media:owner.local_media; }
+static size_t proposal(unsigned step,unsigned ap,uint8_t *p)
+{
+    if(step==6) { memcpy(p,metadata,sizeof(metadata));p[13]=remote_media(ap);return sizeof(metadata); }
+    if(step==7) { memcpy(p,codec,sizeof(codec));return sizeof(codec); }
+    if(step==8 || step==9) { memcpy(p,qos,sizeof(qos));if(step==8)++p[6];return sizeof(qos); }
+    memcpy(p,codec,sizeof(codec));memcpy(p+sizeof(codec),qos,sizeof(qos));
+    memcpy(p+sizeof(codec)+sizeof(qos),metadata,sizeof(metadata));
+    p[66]=step==1?0:step==2?(uint8_t)(remote_media(ap)==255?254:remote_media(ap)+1u):remote_media(ap);
+    return 67;
+}
+static size_t request(unsigned step,uint8_t *p)
+{
+    p[0]=(step==0 || step==4)?AUDIO_AS_OPEN:(step==5 || step==10)?AUDIO_AS_RELEASE:AUDIO_AS_CONFIGURE;
+    p[1]=2;size_t n=2;
+    for(unsigned ap=1;ap<=2;ap++) {
+        p[n++]=(uint8_t)ap;
+        if(p[0]==AUDIO_AS_CONFIGURE) { size_t used=proposal(step,ap,p+n+2);p[n++]=(uint8_t)used;p[n++]=0;n+=used; }
+    }
+    return n;
+}
+static size_t expected_response(unsigned step,uint8_t *p)
+{
+    p[0]=(step==0 || step==4)?AUDIO_AS_OPEN:(step==5 || step==10)?AUDIO_AS_RELEASE:AUDIO_AS_CONFIGURE;
+    p[1]=2;size_t n=2;
+    for(unsigned ap=1;ap<=2;ap++) {
+        p[n++]=(uint8_t)ap;
+        if(step==0 || step==4)p[n++]=12;
+        else if(step==1 || step==2) { p[n++]=0x89;p[n++]=1;p[n++]=3; }
+        else if(step==8) { p[n++]=0x87;p[n++]=3; }
+        else if(step==6) { p[n++]=0x81;p[n++]=1;p[n++]=1;memcpy(p+n,codec+1,36);n+=36; }
+        else if(step==7) { p[n++]=0x81;p[n++]=2;p[n++]=0;p[n++]=2;memcpy(p+n,qos+5,11);n+=11; }
+        else p[n++]=0;
+    }
+    return n;
+}
+static size_t expected_ap(unsigned step,unsigned ap,uint8_t *p)
+{
+    p[0]=p[1]=(uint8_t)ap;p[2]=p[3]=0;
+    if(step!=3 && step!=9)return 4;
+    p[2]=70;p[4]=1;p[5]=36;memcpy(p+6,codec+1,36);
+    p[42]=2;p[43]=15;memcpy(p+44,qos+1,15);
+    p[59]=3;p[60]=13;memcpy(p+61,metadata+1,13);p[73]=remote_media(ap);return 74;
+}
+audio_result audio_service_session_peer(uint8_t client,uint16_t conn)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(peer.failed)return AUDIO_E_DATA;
+    if(!owner.active)return AUDIO_E_STATE;
+    if(peer.finished)return AUDIO_OK;
+    if(peer.read_ap) {
+        uint8_t value[80];size_t length=expected_ap(peer.step,peer.read_ap,value);
+        audio_result r=audio_service_properties_check_ap(client,conn,peer.read_ap,value,length,peer.step);
+        if(r!=AUDIO_OK)return r;
+        if(peer.read_ap==1) { peer.read_ap=2;return AUDIO_E_BUSY; }
+        peer.read_ap=0;++peer.step;
+    }
+    if(peer.step==11) {
+        peer.finished=1;
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_DONE transactions=11 reads=10 irq=%d scope=prechannel-not-ISO\r\n",osal_in_interrupt());
+        return AUDIO_OK;
+    }
+    if(peer.pending) {
+        if(!peer.done)return AUDIO_E_BUSY;
+        uint8_t expected[84];size_t n=expected_response(peer.step,expected);
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_REPLY step=%u length=%u value=",peer.step,peer.length);bytes(peer.response,peer.length);
+        osal_printk(" irq=%d\r\n",osal_in_interrupt());
+        if(n!=peer.length || memcmp(expected,peer.response,n))return AUDIO_E_DATA;
+        peer.pending=peer.done=0;
+        if(peer.step==2 || peer.step==3 || peer.step==5 || peer.step==9 || peer.step==10)peer.read_ap=1;
+        else ++peer.step;
+        return AUDIO_E_BUSY;
+    }
+    uint8_t p[160];size_t n=request(peer.step,p);
+    audio_result r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
+    if(r!=AUDIO_OK)return r;
+    peer.pending=1;
+    osal_printk("[AUDIOCTRL] PCM_CONFIG_CALL step=%u handle=%u length=%u value=",peer.step,peer.peer_method,(unsigned)n);bytes(p,n);
+    osal_printk(" irq=%d\r\n",osal_in_interrupt());return AUDIO_E_BUSY;
+}

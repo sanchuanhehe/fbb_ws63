@@ -16,4 +16,9 @@ void audio_service_properties_read(uint8_t,uint16_t,ssapc_handle_value_t *,errco
 void audio_service_properties_request(uint8_t,uint16_t,ssaps_req_read_cb_t *,errcode_t);
 audio_result audio_service_properties_poll(void);
 audio_result audio_service_properties_peer(uint8_t,uint16_t);
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+uint8_t audio_service_properties_peer_media(void);
+audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint8_t ap,
+    const uint8_t *expected,size_t length,unsigned step);
+#endif
 #endif

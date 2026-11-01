@@ -3,6 +3,9 @@
  * The absent-handle method test expects a real standard
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+#include "audio_service_session.h"
+#endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
 #include "audio_service_properties.h"
 #endif
@@ -133,12 +136,27 @@ static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,
     osal_printk("[AUDIOCTRL] DISCOVERY client=%u conn=%u status=0x%x\r\n",id,conn,status);
 }
 static uint8_t access_method(void *u,uint16_t handle)
-{ (void)u; return ws63_native_ssap_handle_exists(handle)?0x0c:0x04; }
+{ (void)u;
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    return audio_service_session_access(handle);
+#else
+    return ws63_native_ssap_handle_exists(handle)?0x0c:0x04;
+#endif
+}
 static uint8_t unsupported_method(void *u,uint16_t h,int cmd,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
-{ (void)u;(void)h;(void)cmd;(void)p;(void)n;(void)reply;(void)length; return 0x0c; }
+{ (void)u;
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    return audio_service_session_method(h,cmd,p,n,reply,length);
+#else
+    (void)h;(void)cmd;(void)p;(void)n;(void)reply;(void)length; return 0x0c;
+#endif
+}
 static void method_complete(void *u,uint32_t gen,uint16_t handle,audio_result result,uint8_t error,const uint8_t *p,uint16_t n)
 {
     (void)u;(void)p;
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    if(handle!=0xffff) { audio_service_session_complete(gen,handle,result,error,p,n);return; }
+#endif
     method_done=1; method_ok=gen==generation && handle==0xffff && result==AUDIO_E_DATA && error==4 && n==0 && !osal_in_interrupt();
     osal_printk("[AUDIOCTRL] METHOD_COMPLETE generation=%u handle=%u result=%d peer_error=%u len=%u expected_rejection=%u irq=%d\r\n",gen,handle,result,error,n,method_ok,osal_in_interrupt());
 }
@@ -340,6 +358,9 @@ void ws63_audio_control_poll(void *unused)
     errcode_t enable_status=mailbox.enable_status,info_status=mailbox.info_status,discovery_status=mailbox.discovery_status;
     uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
     osal_irq_restore(k);
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+    if(down)audio_service_session_close();
+#endif
     if(stage==0 || stage==98 || stage==99) return;
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     audio_result property_poll=audio_service_properties_poll();
@@ -427,6 +448,10 @@ void ws63_audio_control_poll(void *unused)
         if(property_peer==AUDIO_E_BUSY)return;
         if(property_peer!=AUDIO_OK) { fail("property_peer",(unsigned)property_peer);return; }
 #endif
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+        audio_result session=audio_service_session_bind(lcid,generation,audio_service_properties_peer_media());
+        if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
+#endif
         if(!clock_observation(1)) return;
 #ifdef WS63_AUDIO_MAP_UPDATE
         if(!native_role) {
@@ -448,6 +473,11 @@ void ws63_audio_control_poll(void *unused)
             classification_done=1;
             if(result.result!=AUDIO_OK) { fail("classification_complete",(unsigned)result.result);return; }
         }
+#endif
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+        audio_result session=audio_service_session_peer(client_id,conn);
+        if(session==AUDIO_E_BUSY)return;
+        if(session!=AUDIO_OK) { fail("service_config_peer",(unsigned)session);return; }
 #endif
         if(!clock_observation(2)) return;
         if(ws63_native_ssap_handle_exists(0xffff)) { fail("test_handle_exists",0xffff); return; }

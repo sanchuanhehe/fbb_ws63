@@ -56,8 +56,10 @@ static audio_as_outcome metadata(const uint8_t *p,size_t n)
         if(type==2 && v[0]!=1)return failure(9,2);
         if(type==3) {
             if(!v[0] || v[0]>8 || length!=1u+v[0])return failure(9,3);
-            for(unsigned i=1;i<length;i++)for(unsigned j=1;j<i;j++)
-                if(v[i]==v[j])return failure(9,3);
+            for(unsigned i=1;i<length;i++) {
+                if(!v[i])return failure(9,3); /* T/XS30010 table14:1..255 */
+                for(unsigned j=1;j<i;j++)if(v[i]==v[j])return failure(9,3);
+            }
         }
     }
     if(n>AUDIO_AS_METADATA_MAX)return failure(9,3);
