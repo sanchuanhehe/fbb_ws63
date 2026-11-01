@@ -1,3 +1,10 @@
+Fault RX follow-up2026-11-01:45610d330 fixes retained copied RX on FAULTED/timeout
+and blocks post-fault callback work while keeping native TX borrows.33 host groups
+and both builds pass. Actual peer reset observes all owned pools clear at2002/5002ms,
+but rx_cancelled0 did not exercise the fixed backlog path; narrow assessment FAIL.
+Normal short regression remains FAIL for TX. See fault-receive-ownership.txt; no
+full recovery, global allocator/SLE/security/M0-M5 acceptance is claimed.
+
 Latest stack milestone2026-11-01:d75097805 firmware, evidence in host-stack-budget.txt.
 Independent failed-frame audit corrected OPEN3920B; transactional overlap reduction
 brings selected OPEN2384B/construction2560B, not full peak bounds. Forward/reverse

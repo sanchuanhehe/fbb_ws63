@@ -3,7 +3,10 @@ Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 更新：2026-11-01（Asia/Singapore）。Goal 保持 active，原M0～M5验收要求不变。
 当前阶段前置提交39218cf7bfb2d101467bb83340c57ec7f3acb6b4。
 新增已定位问题：FAULTED的公开RX缓存未回收。修复和故障资源观测候选见
-fault-receive-ownership.txt；保留原生借用TX直到真实回收，主机/构建已通过。
+fault-receive-ownership.txt；45610d330保留原生借用TX直到真实回收，主机/构建通过。
+对端复位实测2002ms/5002ms公开与原生所有池归零，但RX取消计数0，未命中
+积压RX修复路径，硬件验收保持未完成；正常启停回归整体仍因TX失败。
+继续补可控积压RX故障夹具、追踪TX完成/credit及丢帧来源，不放宽接收成功判据。
 
 最新真实两板结果：host-stack-budget.txt。首次公开PCM运行发生Host栈越界；
 限定PCM入口的8KiB修复复测已通过正式任务回调收到200/201帧，内容/重复交付/

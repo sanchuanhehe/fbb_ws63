@@ -72,3 +72,59 @@ then server23121301 once after both formal START completions; no parameter injec
 Source/firmware hashes and raw evidence:artifacts/ws63-audio/fault-rx/release.json.
 TX completion/rate, real loss/lateness, software restart, recovery, security,
 full ordinary SLE, calibrated latency and M0-M5 remain unfinished.
+
+Actual hardware follow-up — firmware45610d330
+-----------------------------------------------
+Exact source commit45610d330;116 retained component files in each final build
+and host-fault-rx-20261101-r3 match byte-for-byte. Signed image SHA256:
+ node1:4826ebaece9da2a404d0c5c30e8d1e6ba336d6a4e02f67c8bd18b3acf86f2cd0
+ node2:d2b6ae602bcb850fe1ebafe91fcda49e16796ebc9be28f0ffeac8d521641a5c8
+flash-pcm-fault-rx-301/305-20261101-r1 both succeeded at460800, app0x230000;
+installed301=node2/T,305=node1/G. No original backups or comparison images changed.
+
+control-pcm-fault-rx-20261101-r1 performed actual peer23121301 nRESET after both
+public START callbacks plus100ms host delay, observed30s. Original/independent
+normal verdicts are identical FAIL. Surviving23121305 snapshots:
+ elapsed(ms)  public TX/RX  credits RX cancelled native RX TXPD/buffers queued/inflight/done
+ 0            0/0           2       0            0         2/2          0/0/0
+ 2002         0/0           2       0            0         0/0          0/0/0
+ 5002         0/0           2       0            0         0/0          0/0/0
+Fault/disconnect stack peak2920/8192, no overflow/reboot on survivor.
+This directly observes delayed native reserved-resource retirement and empty
+public pools. It does NOT exercise the repaired pending-RX path: RX had drained
+before fault detection, with rx_cancelled0. The narrow fault_pool_observation
+therefore also remains FAIL (rx_cancellation_exercised=false), despite all pool
+checks passing. Do not relax that gate or claim hardware closure of the RX fix.
+Formal callback sample records occurred before loss; STARVED then fault followed.
+No automatic recovery. This is not evidence of global heap/EM restoration or a
+strict<=2s retirement bound. Next hardware fault fixture must deliberately hit
+valid copied RX still pending consumption, and must remain explicitly test-only.
+
+Normal regression after the fault:control-pcm-fault-rx-normal-20261101-r1,
+3s source, normal START/STOP/RELEASE; original and replay identical FAIL, only
+pcm_tx_success failing the limited short-run gates. Node1/305 vs node2/301:
+ submitted269/205, formal RX121/162 (38720/51840B), content/repeat/ISR errors0,
+ TX success0/0 and errors269/205, late12/0, digital valid109/162, zero153/135,
+ source rejected30/103, source skipped1/0. Normal public TX/RX used0,credits2;
+ native queued RX/TXPD/buffers0 at release. Stack peaks2920 each; current464.
+Local residence max70266/60627us remains LOCAL, no calibrated E2E claim. Lost,
+late and rejected work cannot count toward100Hz/99.9% acceptance. This run
+validates the normal ownership path exercised here, not complete ordinary SLE.
+All raw hashes, source comparisons and independent results are in release.json.
+
+TX follow-up evidence, not a semantic fix
+------------------------------------------
+Fresh pdftotext -layout of local opensparklink T/XS10003-2025 V1.1.0 matches the
+previous extraction byte-for-byte. artifacts/ws63-audio/tx-completion-reference-
+20261101-r1/manifest.json records PDF/text hashes and command. Section9.1.8
+specifies event0x0009 with2-byte handle and1-byte successful-packet count.
+Pinned native evt_task_gle_iob_event_send_tx_complete_event at0x3135a4 in the
+node1 candidate instead allocates6 bytes (byte0=1,handle+2,count+4) and passes
+internal event0x30013. Its count comes from native released buffers; flush also
+releases on the modular clock deadline, and teardown sets TXPD+10 bit7 first.
+Original free routine returns resource count, with no per-SDU delivered status.
+The differing internal framing/identifier is NOT proof of a standards violation
+or compatibility; the version-controlled Host/DLI conversion remains to trace.
+It prevents blindly treating buffer-return as standard successful transmission.
+Current private status8/status10->TIMEOUT mapping remains unresolved and unchanged;
+no positive TX semantics or security/airtime delivery is inferred from peer RX.
