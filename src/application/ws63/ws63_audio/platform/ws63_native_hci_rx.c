@@ -27,6 +27,30 @@ static uint32_t epochs[HANDLES];
 static uint8_t closing[HANDLES];
 static uint8_t context_fault;
 static ws63_native_hci_rx_stats stats;
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+extern void *btos_new(uint32_t);
+extern void __real_btos_free(void *);
+extern void *gle_device_link_get_by_handle(uint16_t);
+extern uint32_t gle_hci_acb_data_recv(void *,void *,uint32_t);
+static struct {
+    void *link,*payload,*node;
+    uint32_t attempted,retained,payload_free,node_free,during_remove;
+    unsigned clearing;
+} probe;
+void __wrap_btos_free(void *p)
+{
+    unsigned key=osal_irq_lock();
+    if(p && p==probe.payload) {
+        ++probe.payload_free;probe.payload=NULL;
+        if(probe.clearing)++probe.during_remove;
+    }
+    if(p && p==probe.node) {
+        ++probe.node_free;probe.node=NULL;
+        if(probe.clearing)++probe.during_remove;
+    }
+    osal_irq_restore(key);__real_btos_free(p);
+}
+#endif
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 /* Pinned gle_dm_link_ui/gle_hci_data: native fragment-list head/tail at76/80.
  * Inspect only the two32-bit fields, never walk or independently free nodes. */
@@ -53,7 +77,13 @@ void *__wrap_gle_device_link_remove(void *link)
         /* The native synchronous removal still owns the live link here.
          * Do not run heap/list cleanup under IRQ lock or in an application
          * callback. Original clear frees payload+list node, then drains head. */
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+        if(probe.link==link)probe.clearing=1;
+#endif
         gle_hci_clear_recv_buffer(link);
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+        probe.clearing=0;
+#endif
         key=osal_irq_lock();
         if(fragment_list_nonempty(link)) { ++stats.fragment_faults;context_fault=1; }
         else ++stats.fragment_cleared;
@@ -195,3 +225,40 @@ void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out)
     if(!out)return;
     unsigned key=osal_irq_lock();*out=stats;osal_irq_restore(key);
 }
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+audio_result ws63_native_hci_fragment_probe(uint16_t acb)
+{
+    if(osal_in_interrupt() || !stats.consumer_tid || stats.consumer_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(probe.attempted || context_fault)return AUDIO_E_STATE;
+    audio_result quiet=ws63_native_hci_rx_quiescent(acb);
+    if(quiet!=AUDIO_OK)return quiet;
+    uint8_t *link=gle_device_link_get_by_handle(acb);
+    if(!link || fragment_list_nonempty(link))return AUDIO_E_BUSY;
+    ++probe.attempted;probe.link=link;
+    /* Pinned native buffer ABI: size4,offset0,four test payload bytes. Flag1
+     * retains an incomplete first fragment; it cannot reach SSAP/TM or PCM.
+     * Called after public audio RELEASE, before normal parent disconnect. */
+    uint8_t *payload=btos_new(8);
+    if(!payload)return AUDIO_E_RESOURCE;
+    payload[0]=4;payload[1]=0;payload[2]=0;payload[3]=0;
+    payload[4]=0x71;payload[5]=0x63;payload[6]=0xa5;payload[7]=0x5a;
+    probe.payload=payload;
+    uint32_t native=gle_hci_acb_data_recv(link,payload,1);
+    if(native || probe.payload_free || !fragment_list_nonempty(link))return AUDIO_E_RESOURCE;
+    uint32_t head=(uint32_t)u16(link+76)|((uint32_t)u16(link+78)<<16);
+    uint32_t tail=(uint32_t)u16(link+80)|((uint32_t)u16(link+82)<<16);
+    if(head<8 || head!=tail || link[34]!=1)return AUDIO_E_RESOURCE;
+    probe.node=(void *)(uintptr_t)(head-8u);probe.retained=1;
+    osal_printk("[AUDIOCTRL] HCI_FRAGMENT_PROBE acb=%u retained=1 payload_bytes=4 fragment_flag=1 tid=%ld scope=native-only irq=0\r\n",acb,osal_get_current_tid());
+    return AUDIO_OK; /* Native owns both allocations; no probe-side free. */
+}
+audio_result ws63_native_hci_fragment_probe_report(void)
+{
+    if(osal_in_interrupt() || stats.consumer_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    int ok=probe.attempted==1 && probe.retained==1 && probe.payload_free==1 &&
+        probe.node_free==1 && probe.during_remove==2 && !probe.payload && !probe.node;
+    osal_printk("[AUDIOCTRL] HCI_FRAGMENT_PROBE_RESULT attempted=%u retained=%u payload_free=%u node_free=%u during_remove=%u pass=%u scope=native-only irq=0\r\n",
+        probe.attempted,probe.retained,probe.payload_free,probe.node_free,probe.during_remove,(unsigned)ok);
+    return ok?AUDIO_OK:AUDIO_E_RESOURCE;
+}
+#endif

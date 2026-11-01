@@ -571,3 +571,10 @@ Single-link HCI fragment cleanup candidates,2026-11-02
   external enqueue wrapper48B. Normal hardware G/T peak2968/current544,
   size8192,overflow0. Nonempty native fragment cleanup was not exercised by
   this short RF fixture, so its additional cleanup depth remains unmeasured.
+
+Explicit retained-fragment diagnostic,2026-11-02
+  build/stack-pcm-fragment-probe-node{1,2}-20261102-r2: component allocatedSRAM
+  68761B,writable68747B (+36B test-only pointer/counter state vs8c365d8aa), selected
+  OPEN2480B. Both static timer audits pass. Free observer adds task stack/work
+  during this diagnostic; do not extrapolate its measurements to production or
+  all native fragment depths. Probe-off node1 build excludes probe/free observer.

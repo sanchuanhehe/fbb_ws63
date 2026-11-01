@@ -214,3 +214,57 @@ Fragment candidate hardware regression (source8c365d8aa)
   explicitly diagnostic fixture (not synthetic application success), then prove
   native clear/reclaim on teardown. Continue service-notification queue ordering
   and safe reattach/backoff; repeating empty-list RF trials cannot close that gap.
+
+Targeted retained-fragment diagnostic (after7a1b7350),2026-11-02
+  --hci-fragment-probe is a separate explicit build flag, requires --pcm-session.
+  After real public PCM RELEASE, before normal parent disconnect, each Host task
+  allocates an8-byte native buffer (u16 size4,u16 offset0,four test bytes) through
+  btos_new. It invokes ORIGINAL gle_hci_acb_data_recv(link,buffer,1). Flag1 is an
+  incomplete first fragment, not a complete SSAP/PCM packet. Native reassembly
+  state+34 must become1 and head/tail+76/+80 must agree on one retained node.
+  Probe does not synthesize list nodes or mutate Controller/wire parameters.
+  No matching last fragment is sent. This is on-device native ABI exercise,
+  not RF fragmentation, Host HCI ingress, peer delivery or application success.
+
+  ABI sources: reconnect-fragment-abi-20261102-r2/gle_hci_acb_data_recv.asm:
+  +0xa original recombination; +0xa2 native _list_node_new(4); +0xbc list_add_tail
+  at link+76; +0xc6 stores the retained native buffer pointer; returns0.
+  Native clear frees payload then node-8. Actual candidate linked.asm pins
+  btos_new(size) and btos_free(pointer), including original heap-statistics
+  adjustment; probe never bypasses those allocator semantics.
+  Diagnostic-only __wrap_btos_free records the two exact pointers, then ALWAYS
+  calls original free. Pointers are cleared on observed free to avoid mistaking
+  later allocator address reuse for duplicate release. This observation is not
+  a universal double-free detector. during_remove must equal2: early cleanup
+  elsewhere cannot pass the targeted teardown result. Probe never frees data
+  a second time. HCI_FRAGMENT_PROBE_RESULT is explicitly scope=native-only.
+
+  Formal builds omit probe code/free observer and build metadata explicitly
+  records hci_fragment_probe=false. Diagnostic manifests and raw probe markers
+  independently force pcm_no_diagnostic_substitute=false, even if the probe
+  result says pass1. The normal PCM verdict is not relaxed.
+  verify_fragment_probe.py verifies fresh boot, real prior RELEASE, ordered
+  retention/nonempty-clear/original-free records, matching Host context and
+  build/image hashes, while preserving original combined PCM FAIL.
+  It does not count the injected four bytes as received PCM or RF throughput.
+
+  Models host-hci-fragment-probe-20261102-r1:45 ASan/UBSan PASS, including actual
+  adapter probe with model native allocator/retention/free, early free rejection
+  and wrong-context rejection. Parser23 tests, control23 tests, dedicated
+  verifier2 tests PASS (logs hci-fragment-probe-{parser,control-tests,verifier-tests}
+  -20261102-r1). These are models, not the native binary or hardware verdict.
+  First node1 r1 candidate failed Host link audit because native_finish now calls
+  the diagnostic free observer. Failure retained, never flashed. Audit now
+  verifies observer->original free plus absence of reentry, not just symbol
+  presence. Final diagnostic builds build-pcm-fragment-probe-node{1,2}-20261102-r2
+  each pass24 HCI/39 Host/51 PCM/6 diagnostic call-site checks.
+  Signed images:
+  node1 6f28b8dac41ecc592c3bbaaee788390f368680bc44dcdabc6b4dfb35eb5c886d
+  node2 c048034a9ec02acb22f419cdbebb0be99c096715de5a2200731109096a167af6
+  Static stack/timer evidence uses corresponding stack/timer-pcm-fragment-probe
+  node suffixes. Actual hardware results recorded separately after execution.
+  Probe-off isolation build build-pcm-fragment-probe-off-node1-20261102-r1
+  succeeds: metadata false; probe entry and __wrap_btos_free absent in symbols.
+  Existing non-diagnostic fragment-normal-r1 log replays byte-for-data equal to
+  its prior result under the updated analyzer (hci-fragment-probe-historical-
+  replay-20261102-r1.json); original FAIL unchanged.

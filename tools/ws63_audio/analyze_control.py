@@ -150,7 +150,8 @@ def analyze(out, *, result_path=None):
             checker=pcm_session_checks if pcm_session else channel_checks
             # PCM BOOT precedes the control BOOT marker; retain its phase-audit
             # contract while still slicing at the actual reset boundary.
-            extra,channel_row=checker(pcm_raw if pcm_session else data,expected['node'],native_role,service_row,property_row);checks.update(extra)
+            options={'diagnostic_build':bool(expected.get('hci_fragment_probe'))} if pcm_session else {}
+            extra,channel_row=checker(pcm_raw if pcm_session else data,expected['node'],native_role,service_row,property_row,**options);checks.update(extra)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
             checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1

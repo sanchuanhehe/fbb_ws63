@@ -1316,3 +1316,18 @@ HCI queue epoch guard
   native-clear failure and context fault cases. Hardware evidence must state
   whether a nonempty native fragment list was actually observed; an empty list
   regression does not prove nonempty RF cleanup. No new standalone tool needed.
+
+Retained native HCI fragment diagnostic
+  Add --hci-fragment-probe to the existing --pcm-session build command. It
+  requires PCM session configuration, retains one four-byte incomplete native
+  first fragment AFTER real PCM RELEASE, and observes original payload/node
+  free during parent removal. Normal builds exclude it. Build itself does not
+  touch devices; flashing/running this explicit diagnostic uses the existing
+  authorized serial_flash/control_campaign commands and does reset/modify the
+  two boards' applications. It is not an RF packet or formal PCM success.
+  python3 tools/ws63_audio/verify_fragment_probe.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/NEW_RESULT.json
+  Python3 only; input campaign.json, original control-result.json, UART and saved
+  build manifests/images. Output must be new, records scoped checks and SHA-256;
+  verification has no device access. Raw/manifest probe markers prevent normal
+  PCM acceptance. test_fragment_probe.py and test_pcm_session_evidence.py exercise
+  missing/duplicate/free-order/context/diagnostic-exclusion counterexamples.

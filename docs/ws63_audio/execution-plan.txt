@@ -432,3 +432,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Observed fault pools retire; still PARKED, no automatic recovery. Next targeted
   native-fragment diagnostic and service-notification provenance must enable
   real safe reconnect, not become substitutes for that final behavior.
+
+2026-11-02 targeted fragment diagnostic candidate:
+  Explicit --hci-fragment-probe calls native flag1 reassembly after real PCM
+  release, then observes exact payload/node frees during normal link removal.
+  45 sanitized models,23 PCM parser,23 control and2 verifier tests pass; two
+  diagnostic builds and one probe-off isolation build pass. Updated analyzer
+  keeps historical non-diagnostic verdict identical. Probe cannot certify PCM.
+  Hardware nonempty result still pending; notification ordering and safe
+  reattach remain next mainline requirements, not replaced by this fixture.

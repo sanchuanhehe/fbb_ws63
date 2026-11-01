@@ -17,4 +17,9 @@ void ws63_native_hci_rx_retired(uint16_t acb);
 void ws63_native_hci_rx_retired_all(void);
 audio_result ws63_native_hci_rx_quiescent(uint16_t acb);
 void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out);
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+/* Diagnostic-only native reassembly retention, never a PCM/RF receive path. */
+audio_result ws63_native_hci_fragment_probe(uint16_t acb);
+audio_result ws63_native_hci_fragment_probe_report(void);
+#endif
 #endif

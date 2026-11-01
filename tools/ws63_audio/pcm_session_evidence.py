@@ -354,7 +354,7 @@ def rx_ownership_checks(data, streams=1):
       'scope':f'{streams} stream(s) in one channel, 320B/one PDU: lifetime retirement accounted, cancellation/rejection is NOT successful receive/consume; no TX or recovery acceptance'}
 
 
-def pcm_session_checks(data, node, role, service, properties):
+def pcm_session_checks(data, node, role, service, properties, diagnostic_build=False):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
     calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
@@ -380,7 +380,7 @@ def pcm_session_checks(data, node, role, service, properties):
             ('media_requests',media,b'SERVICE_MEDIA_REQUEST '),('media_responses',responses,b'SERVICE_MEDIA_REPLY '),
             ('events',events,b'[AUDIOPCM] EVENT '),('samples',samples,b'[AUDIOPCM] SAMPLE ')]:
         checks['pcm_parse_'+label]=len(found)==data.count(prefix)
-    checks['pcm_no_diagnostic_substitute']=not any(x in data for x in (b'PCM_PDU_OPEN ',b'PCM_SDU_RESULT ',b'SERVICE_EXERCISE_DONE ',b'PCM_CONFIG_CALL '))
+    checks['pcm_no_diagnostic_substitute']=not diagnostic_build and not any(x in data for x in (b'PCM_PDU_OPEN ',b'PCM_SDU_RESULT ',b'SERVICE_EXERCISE_DONE ',b'PCM_CONFIG_CALL ',b'HCI_FRAGMENT_PROBE'))
     # Set all gates before inspecting partial/failure logs, retaining useful rows.
     for key in ('identity','native_rx','termination','method_wire','method_order','service_wire',
                 'public_lifecycle','callback_digests','callback_counts','completion_accounting',

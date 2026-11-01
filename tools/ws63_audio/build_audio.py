@@ -57,7 +57,11 @@ def audit_host_link(nm, disassembly):
     checks['legacy_execute_uses_epoch_guard']='<native_finish>' in body('native_execute')
     checks['legacy_cancel_uses_owner_cleanup']='<native_finish>' in body('native_cancel')
     checks['legacy_guard_keeps_original_consumer']='<ssap_recv_data_ind_cbk>' in body('native_finish')
-    checks['legacy_guard_has_native_release']='<btos_free>' in body('native_finish')
+    native_free='__wrap_btos_free' if ' __wrap_btos_free' in nm else 'btos_free'
+    checks['legacy_guard_has_native_release']='<'+native_free+'>' in body('native_finish')
+    if native_free!='btos_free':
+        checks['diagnostic_free_preserves_native_release']='<btos_free>' in body(native_free)
+        checks['native_free_does_not_reenter_observer']='<__wrap_btos_free>' not in body('btos_free')
     for callback in ('native_execute','native_cancel'):
         checks['legacy_queue_installs_'+callback]=bool(re.search(r'\bl\.li\s+a[12],0x'+format(int(address(callback),16),'x')+r'\b',queue))
     checks['service_tree_calls_typed_adapter']='<cs_reg_character>' in body('cs_server_reg_tree')
@@ -352,11 +356,13 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
+    p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
     if a.pcm_restart and not a.pcm_session:p.error('--pcm-restart requires --pcm-session')
+    if a.hci_fragment_probe and not a.pcm_session:p.error('--hci-fragment-probe requires --pcm-session')
     if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
     if (a.pcm_prefill or a.pcm_source_stall) and not a.pcm_pdu: p.error('PCM source options require --pcm-pdu')
     if a.service_db and not a.control_node: p.error('--service-db requires --control-node')
@@ -394,6 +400,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
+    env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
     env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
@@ -473,6 +480,23 @@ def main():
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
+        present=' ws63_native_hci_fragment_probe' in nm
+        if present!=a.hci_fragment_probe:raise RuntimeError('Diagnostic fragment probe presence mismatch')
+        if a.hci_fragment_probe:
+            def probe_body(name):
+                m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+                if not m:raise RuntimeError('Missing probe function: '+name)
+                return m.group(1)
+            checks={
+                'probe_called_after_endpoint':'<ws63_native_hci_fragment_probe>' in probe_body('ws63_audio_control_poll'),
+                'uses_native_allocator':'<btos_new>' in probe_body('ws63_native_hci_fragment_probe'),
+                'uses_native_reassembly':'<gle_hci_acb_data_recv>' in probe_body('ws63_native_hci_fragment_probe'),
+                'clear_calls_observed_native_free':'<__wrap_btos_free>' in probe_body('gle_hci_clear_recv_buffer'),
+                'observer_preserves_native_free':'<btos_free>' in probe_body('__wrap_btos_free'),
+                'report_on_retirement':'<ws63_native_hci_fragment_probe_report>' in probe_body('retire_pcm_watch'),
+            }
+            if not all(checks.values()):raise RuntimeError('Fragment diagnostic call-site mismatch: '+repr(checks))
+            (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:
@@ -501,6 +525,7 @@ def main():
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
         'pcm_restart_experiment':a.pcm_restart,
+        'hci_fragment_probe':a.hci_fragment_probe,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),

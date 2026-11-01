@@ -97,6 +97,9 @@ static audio_result retire_pcm_watch(void)
             generation,native_acb,h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.invalid,h.context_errors,h.producer_tid,h.consumer_tid);
         osal_printk("[AUDIOCTRL] HCI_FRAGMENT_RETIRED removes=%u nonempty=%u cleared=%u faults=%u tid=%ld scope=single-link-removal irq=0\r\n",
             h.link_removes,h.fragment_links,h.fragment_cleared,h.fragment_faults,h.remove_tid);
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+        r=ws63_native_hci_fragment_probe_report();
+#endif
     }
     return r;
 }
@@ -759,6 +762,13 @@ void ws63_audio_control_poll(void *unused)
         if(!iob_result) return;
 #else
         if(!iob_reject_exchange()) return;
+#endif
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+        if(connected) {
+            audio_result probe_result=ws63_native_hci_fragment_probe(native_acb);
+            if(probe_result==AUDIO_E_BUSY)return;
+            if(probe_result!=AUDIO_OK) { fail("hci_fragment_probe",(unsigned)probe_result);return; }
+        }
 #endif
         not_before=t+1500; stage=9;
     } else if(stage==9 && (down || t>=not_before)) {

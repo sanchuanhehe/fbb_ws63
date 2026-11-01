@@ -55,6 +55,11 @@ def trace(node,role=None,retry=False):
 
 
 class PublicPCMEvidence(unittest.TestCase):
+    def test_native_fragment_probe_never_certifies_pcm(self):
+        for marker,manifest in ((b'HCI_FRAGMENT_PROBE retained=1\n',False),(b'',True),(b'HCI_FRAGMENT_PROBE_RESULT pass=1\n',True)):
+            checks,_=pcm_session_checks(trace(1)+marker,1,0,{'local_method':17,'peer_method':33},{'peer_media':1},diagnostic_build=manifest)
+            self.assertFalse(checks['pcm_no_diagnostic_substitute'])
+            self.assertFalse(all(checks.values()))
     def test_fault_deadline_does_not_certify_pcm_or_rx_recovery(self):
         import json
         import tempfile

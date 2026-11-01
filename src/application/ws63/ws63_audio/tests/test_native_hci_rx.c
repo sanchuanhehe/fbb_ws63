@@ -35,9 +35,34 @@ void gle_hci_clear_recv_buffer(void *link)
     unsigned i=link==link_storage[0]?0u:1u;
     assert(link==link_storage[i] && fragments[i]);
     if(clear_fails)return;
-    fsm_free(NULL,0,fragments[i]);fragments[i]=NULL;
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+    if(probe.attempted) {
+        __wrap_btos_free(fragments[i]);__wrap_btos_free((void *)(uintptr_t)0x1000);
+    } else
+#endif
+    fsm_free(NULL,0,fragments[i]);
+    fragments[i]=NULL;
     memset(link_storage[i]+76,0,8);
 }
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+void *btos_new(uint32_t size)
+{ void *p=calloc(1,size);assert(p);++allocated;return p; }
+void __real_btos_free(void *p)
+{ if(p && p!=(void *)(uintptr_t)0x1000)fsm_free(NULL,0,p); }
+void *gle_device_link_get_by_handle(uint16_t handle)
+{ assert(!locked && !irq && tid==7);return handle<2?link_storage[handle]:NULL; }
+uint32_t gle_hci_acb_data_recv(void *link,void *payload,uint32_t flag)
+{
+    assert(!locked && !irq && tid==7 && flag==1 && link==link_storage[0]);
+    const uint8_t expected[]={4,0,0,0,0x71,0x63,0xa5,0x5a};
+    assert(!memcmp(payload,expected,sizeof(expected)) && !fragments[0]);
+    fragments[0]=payload;link_storage[0][34]=1;
+    link_storage[0][76]=8;link_storage[0][77]=16;
+    link_storage[0][80]=8;link_storage[0][81]=16;
+    return 0;
+}
+int osal_printk(const char *format,...) { (void)format;return 0; }
+#endif
 void *__real_gle_device_link_remove(void *link)
 {
     assert(!locked && !irq && link);++removes;
@@ -85,6 +110,26 @@ static void settled(void)
 }
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+    if(argc>1 && (!strcmp(argv[1],"probe") || !strcmp(argv[1],"probe-early") || !strcmp(argv[1],"probe-context"))) {
+        stats.consumer_tid=7;
+        if(!strcmp(argv[1],"probe-context")) {
+            assert(ws63_native_hci_fragment_probe(0)==AUDIO_E_CONTEXT);
+            assert(!allocated && !probe.attempted);return 0;
+        }
+        tid=7;assert(ws63_native_hci_fragment_probe(0)==AUDIO_OK);
+        assert(probe.retained==1 && fragments[0] && allocated==1 && !freed);
+        assert(ws63_native_hci_fragment_probe(0)==AUDIO_E_STATE);
+        assert(ws63_native_hci_fragment_probe_report()==AUDIO_E_RESOURCE);
+        int early=!strcmp(argv[1],"probe-early");
+        if(early)gle_hci_clear_recv_buffer(link_storage[0]);
+        assert(__wrap_gle_device_link_remove(link_storage[0])==link_storage[0]);
+        assert(ws63_native_hci_fragment_probe_report()==(early?AUDIO_E_RESOURCE:AUDIO_OK));
+        assert(probe.payload_free==1 && probe.node_free==1 && allocated==freed);
+        assert(probe.during_remove==(early?0u:2u));
+        puts("Diagnostic retention/free model only; no RF or PCM acceptance");return 0;
+    }
+#endif
     if(argc>1) {
         void *p=buffer(0);
         if(!strcmp(argv[1],"irq-producer")) {
