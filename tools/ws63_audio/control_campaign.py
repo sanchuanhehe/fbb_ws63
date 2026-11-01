@@ -83,6 +83,7 @@ def main():
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
                       'pcm_stop_test_node':m.get('pcm_stop_test_node'),
+                      'pcm_fail_acquisition':m.get('pcm_fail_acquisition'),
                       'pcm_preinit_stop_probe':m.get('pcm_preinit_stop_probe',False),
                       'hci_fragment_probe':m.get('hci_fragment_probe',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),

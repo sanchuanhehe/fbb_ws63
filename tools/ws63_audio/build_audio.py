@@ -109,7 +109,7 @@ def audit_connection_link(nm,disassembly):
     return {'scope':'static call-site verification only; connection-state messages, not all Host events','checks':checks}
 
 
-def audit_recovery_link(disassembly):
+def audit_recovery_link(disassembly,stop_probe=False):
     def body(name):
         m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not m:raise RuntimeError('Missing recovery function: '+name)
@@ -122,14 +122,26 @@ def audit_recovery_link(disassembly):
     checks['resume_checks_real_backend']= '<audio_ws63_host_ready>' in body('audio_pcm_endpoint_resume')
     checks['fault_poll_closes_late_parent']='<audio_parent_close_poll>' in control
     checks['application_stop_uses_endpoint']='<audio_pcm_endpoint_request_stop>' in control
-    stop=body('ws63_audio_control_request_stop')
-    checks['stop_wake_is_control_not_tx']=('<ws63_native_work_notify_control>' in stop and '<ws63_native_work_notify>' not in stop)
+    if stop_probe or re.search(r'^[0-9a-f]+ <ws63_audio_control_request_stop>:',disassembly,re.M):
+        stop=body('ws63_audio_control_request_stop')
+        checks['stop_wake_is_control_not_tx']=('<ws63_native_work_notify_control>' in stop and '<ws63_native_work_notify>' not in stop)
     checks['close_callback_uses_native_request']='<sle_disconnect_remote_device>' in body('parent_close_request')
     address=re.search(r'^([0-9a-f]+) <parent_close_request>:',disassembly,re.M).group(1)
     checks['close_policy_receives_native_callback']=bool(re.search(
         r'\bl\.li\s+a4,0x'+format(int(address,16),'x')+r'\b',control))
     if not all(checks.values()):raise RuntimeError('Recovery call-site audit failed: '+repr(checks))
     return {'scope':'static calls only; NOT successful reconnect, fresh PCM or timing acceptance','checks':checks}
+
+
+
+def audit_acquisition_probe_link(disassembly,selected):
+    probe=re.search(r'^[0-9a-f]+ <fail_acquired>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    control=re.search(r'^[0-9a-f]+ <ws63_audio_control_poll>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    call=bool(control and re.search(r'^\s*[0-9a-f]+:\s+(?:[0-9a-f]+\s+)+(?:jal(?:16)?|jalr|j(?:16)?|jr|call)\b[^\n]*<fail_acquired>',control.group(1),re.M))
+    checks={'control_present':bool(control),'fixture_definition_matches_selection':bool(probe)==selected,
+            'fixture_call_matches_selection':call==selected}
+    if not all(checks.values()):raise RuntimeError('Acquisition failure call-site audit failed: '+repr(checks))
+    return {'scope':'default-off fixture definition/call only; not native cleanup or recovery proof','selected':selected,'checks':checks}
 
 
 def audit_stop_probe_link(disassembly,selected):
@@ -425,6 +437,8 @@ def main():
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
     p.add_argument('--pcm-stop-node',type=int,choices=(1,2),help='test-only: node requests stop from its 40th formal PCM RX callback; excludes automatic restart')
+    p.add_argument('--pcm-fail-node',type=int,choices=(1,2),help='test-only: fail one connected attempt on this node after a successful acquisition')
+    p.add_argument('--pcm-fail-after',type=int,choices=range(7),help='with --pcm-fail-node:0 connected cache,1 SSAP,2 catalog,3 properties,4 LLCP,5 service,6 channel')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
@@ -434,6 +448,8 @@ def main():
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
+    if bool(a.pcm_fail_node)!=(a.pcm_fail_after is not None):p.error('--pcm-fail-node and --pcm-fail-after are required together')
+    if a.pcm_fail_node and (not a.pcm_recovery or a.pcm_restart or a.pcm_stop_node):p.error('acquisition failure requires recovery and excludes restart/stop fixtures')
     if a.pcm_restart and not a.pcm_session:p.error('--pcm-restart requires --pcm-session')
     if a.hci_fragment_probe and not a.pcm_session:p.error('--hci-fragment-probe requires --pcm-session')
     if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
@@ -474,6 +490,8 @@ def main():
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_STOP_NODE']=str(a.pcm_stop_node or 0)
+    env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
+    env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
@@ -554,7 +572,8 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
-        if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly),indent=2)+'\n')
+        if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
+        (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
         if a.pcm_stop_node:(out/'preinit-stop-link-audit.json').write_text(json.dumps(audit_stop_probe_link(disassembly,a.control_node==a.pcm_stop_node),indent=2)+'\n')
         (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
@@ -604,6 +623,7 @@ def main():
         'pcm_session_audit':a.pcm_session,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
+        'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,
         'pcm_preinit_stop_probe':bool(a.pcm_stop_node),
         'hci_fragment_probe':a.hci_fragment_probe,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,

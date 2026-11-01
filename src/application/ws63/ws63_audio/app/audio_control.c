@@ -266,6 +266,27 @@ static void fail(const char *where,unsigned code)
     if(connected) osal_printk("[AUDIOCTRL] FAIL_CLEANUP request=0x%x\r\n",sle_disconnect_remote_device(&peer));
 #endif
 }
+#if defined(WS63_AUDIO_PCM_FAIL_NODE) && WS63_AUDIO_PCM_FAIL_NODE==WS63_AUDIO_CONTROL_NODE
+/* Default-off acquisition-failure fixture. Native calls completed normally;
+ * only the local control attempt fails. Never invents a native completion. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static int fail_acquired(unsigned step)
+{
+    static unsigned fired;
+    if(fired || step!=WS63_AUDIO_PCM_FAIL_AFTER)return 0;
+    fired=1;
+    osal_printk("[AUDIOCTRL] PARTIAL_FAIL_PROBE node=%u step=%u generation=%u acquired=%u tid=%ld irq=%d\r\n",
+        WS63_AUDIO_CONTROL_NODE,step,generation,attempt_acquired,osal_get_current_tid(),osal_in_interrupt());
+    fail("partial_acquisition_probe",step);return 1;
+}
+#define ACQUISITION_PROBE(step) do { if(fail_acquired(step))return; } while(0)
+#else
+#define ACQUISITION_PROBE(step) do { } while(0)
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
 static uint32_t parent_close_request(void *peer)
 { return sle_disconnect_remote_device((const sle_addr_t *)peer); }
@@ -832,6 +853,7 @@ void ws63_audio_control_poll(void *unused)
         if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
         stage=4;
     } else if(stage==4 && connected) {
+        ACQUISITION_PROBE(0);
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
         if(!check(ssapc_exchange_info_req(client_id,conn,&parameters),"exchange_info")) return;
         stage=5; deadline=t+35000;
@@ -842,12 +864,14 @@ void ws63_audio_control_poll(void *unused)
         if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_SSAP;
+        ACQUISITION_PROBE(1);
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
         r=audio_service_catalog_bind(lcid,generation);
         if(r!=AUDIO_OK) { fail("catalog_bind",(unsigned)r);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_CATALOG;
+        ACQUISITION_PROBE(2);
 #endif
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
@@ -855,6 +879,7 @@ void ws63_audio_control_poll(void *unused)
         if(r!=AUDIO_OK) { fail("property_bind",(unsigned)r);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_PROPERTIES;
+        ACQUISITION_PROBE(3);
 #endif
 #endif
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
@@ -862,6 +887,7 @@ void ws63_audio_control_poll(void *unused)
         if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_LLCP;
+        ACQUISITION_PROBE(4);
 #endif
         osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
 #ifdef WS63_AUDIO_IOB_ESTABLISH
@@ -887,12 +913,14 @@ void ws63_audio_control_poll(void *unused)
         if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_SESSION;
+        ACQUISITION_PROBE(5);
 #endif
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
         session=audio_service_session_channel_bind(native_acb,native_role);
         if(session!=AUDIO_OK) { fail("service_channel_bind",(unsigned)session);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_CHANNEL;
+        ACQUISITION_PROBE(6);
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);

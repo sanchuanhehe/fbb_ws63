@@ -327,3 +327,20 @@ Partial connected-attempt retirement candidate (base33de46b3,2026-11-02)
   a fully retired/cancelled watch is not silently adopted into a new generation.
   Failures after public Host attach use the existing media/core recovery path;
   this does not repair every partially resumed endpoint. No hardware claim yet.
+
+Partial acquisition failure fixture (baseaa94d3a3)
+  build_audio.py adds paired --pcm-fail-node N --pcm-fail-after S. S0 is after
+  CONNECTED/cache adoption and before MTU;1 SSAP,2 catalog,3 property bind,
+  4 LLCP,5 service owner,6 channel, all before public Host attach. Requires PCM
+  recovery, excludes stop/restart fixtures. Default-off, once per boot, selected
+  node only; real native calls succeeded before injected local failure. Manifest
+  and campaign record selection; no fake native error/completion or payload.
+  Linked control call/fixture-presence audit plus3 parser tests distinguish data
+  references and another function's call. host-partial-retirement-20261102-r5
+  passes52 sanitized models, including fixture wrong-step and one-shot behavior.
+
+  First SDK build build-pcm-partial-retirement-node1-20261102-r1 stopped at the
+  audit: the prior audit required the private stop API even without its fixture;
+  linker GC correctly omitted that unreferenced entry. The audit now requires
+  the stop surface only when selected or present; it does not fabricate a call.
+  Failed build evidence retained. No hardware partial-attempt result yet.

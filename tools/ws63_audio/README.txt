@@ -1430,3 +1430,15 @@ Partial connected-attempt retirement models
   follow the existing host runner; no device access. Failed guard results retain
   resources, and cancellation prevents new generation publication. See
   docs/ws63_audio/reconnect-manager.txt for native/early-init boundaries still open.
+
+Partial acquisition hardware fixture (default off)
+  Add --pcm-fail-node 1 --pcm-fail-after 0 to BOTH existing recovery build commands
+  (node1/node2 built serially).0 fails once after CONNECTED before MTU/LCID bind;
+  1..6 fail after SSAP/catalog/property/LLCP/service/channel acquisition. Requires
+  --pcm-session --pcm-recovery; excludes --pcm-stop-node and --pcm-restart.
+  SDK/toolchain dependencies unchanged. Build emits ELF/map/signed image, exact
+  sources, manifest and acquisition-probe-link-audit.json under fresh artifacts/.
+  Build itself never accesses devices; serial_flash flashes/resets and the
+  existing control_campaign command resets/captures. The injected local failure
+  is diagnostic and cannot count as ordinary firmware acceptance. Raw failures,
+  cleanup and formal post-retry PCM must be evaluated separately.

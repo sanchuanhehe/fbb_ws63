@@ -5,6 +5,8 @@
 #define WS63_AUDIO_CONTROL_NODE 1
 #define WS63_AUDIO_PCM_SESSION 1
 #define WS63_AUDIO_PCM_RECOVERY 1
+#define WS63_AUDIO_PCM_FAIL_NODE 1
+#define WS63_AUDIO_PCM_FAIL_AFTER 3
 #define WS63_AUDIO_SERVICE_DB 1
 #define WS63_AUDIO_SERVICE_PROPERTIES 1
 #define WS63_AUDIO_SERVICE_CONFIG 1
@@ -184,5 +186,9 @@ int main(void)
     assert(generation==6 && stage==1 && !mailbox.connected && !mailbox.down && !mailbox.conn_id);
     assert(mailbox.enable && reconnect.phase==AUDIO_RECONNECT_CONNECTING && reconnect.attempts==1);
     partial_retirement();
+    prepare_partial(7);stage=5;
+    assert(!fail_acquired(2) && stage==5 && !fault_control_retired);
+    assert(fail_acquired(3) && stage==99 && reconnect.phase==AUDIO_RECONNECT_DRAIN);
+    stage=5;assert(!fail_acquired(3) && stage==5); /* one-shot fixture */
     puts("real control stop/init/retry publication models PASS; RF not tested");return 0;
 }
