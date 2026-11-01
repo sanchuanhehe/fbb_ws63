@@ -220,6 +220,40 @@ TXPLD_FLUSH，也不能证明所有条件下都无效；公开结果继续UNCONF
 没有重新烧录、复位或干扰运行中的任务。bit13鉴定继续作为独立支线，
 不阻塞正式PCM接收、启停恢复、安全和普通SLE修复。
 
+### 2026-11-02：计数进位候选的原始位复核
+
+针对用户再次提出的 bit13 实验，先复用已经结束的
+`control-pcm-counter-carry-20261102-r1`，没有重刷或打断正在运行的反向角色采集。
+生产源码提交 `38b385d91`；固件哈希和正式 PCM 结果见 `native-counter-carry.txt`。
+G=23121301 退休72,000次，T=23121305退休71,998次：新增143,998次均为
+装载/退休 `b13_00`，无统计桶溢出，原始计数一致性检查通过。
+加上前述744,932次，本文已列完整观测累计 **888,930次，bit13置位0次**。
+两端原始半字 OR 分别为 +8=0x007f/0x00ff、+10=0x0188/0x0188；
+OR 是总体观测，不可解读为某个 SDU 的完整状态。
+
+本轮返回地址按各自 linked.asm 复核为 G `0x31af72`、T `0x31affa`，
+均在 `evt_task_gle_iob_flush_and_free_txnode+0x62`，紧随真实 node_free 调用。
+这仍不能区分单次软件期限分支与正常退休，也不证明曾触发硬件 flush。
+只读抽样未涵盖两次读取之间可能的短暂置位/清除；不能据此宣布该位永久无效。
+不要手工置位并读回后就宣布支持，也不要改用该位判定 TX 成功或归还 credit。
+结果继续 UNCONFIRMED；安全退休后资源回收与对端正式接收分别统计。
+
+证据：`artifacts/ws63-audio/tx-bit13-counter-carry-review-20261102-r1/result.json`，
+包含原始 UART、解析器、源码、各自反汇编及旧索引哈希、原始位解析和调用指令。
+旧硬件索引364项已核对：363项当前字节一致；正在完善诊断入口的
+`tools/ws63_audio/control_campaign.py` 按本次复核提交 `bff887fd7` 的 Git 内容匹配，
+没有覆盖工作区修改或误判历史数据损坏。复核命令复用现有正式工具：
+
+```sh
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-counter-carry-20261102-r1 --output /tmp/ws63-counter-carry-review.json
+python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+```
+
+6项解析器测试通过。原实验总结果仍为 FAIL，复核不调整验收器，
+也不把原始位计数检查当作 PCM 或 FLUSH 语义验收。本次尚在采集的反向角色轮次
+不加入上述分母。下一项真正有区分力的位鉴定需要确认硬件期限触发并追踪写入/清除，
+单纯重复正常流量不能补足这一证据；它不阻塞主线启停、回收、恢复及安全回归。
+
 候选应用镜像SHA-256（bd1a1967，build-pcm-bit13-node{1,2}-20261101-r2）：
 
 - node1/G：983a6644c01ef4edffb90138200ceb6f6b56cb3af0a2b7c719b2930dd6b143b2
