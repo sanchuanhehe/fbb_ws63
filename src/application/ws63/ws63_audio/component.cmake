@@ -68,7 +68,10 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RESTART=1)
                         endif()
                         if("$ENV{WS63_AUDIO_PCM_STOP_NODE}" MATCHES "^[12]$")
-                            set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c ${WS63_AUDIO_DIR}/app/audio_entry.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_STOP_TEST=$ENV{WS63_AUDIO_PCM_STOP_NODE})
+                            set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_STOP_TEST=$ENV{WS63_AUDIO_PCM_STOP_NODE})
+                            # Entry/control definitions are assigned together below;
+                            # an earlier per-source append would be overwritten.
+                            list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_PCM_STOP_TEST=$ENV{WS63_AUDIO_PCM_STOP_NODE})
                         endif()
                         set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SESSION=1)
                     endif()

@@ -130,6 +130,22 @@ def audit_recovery_link(disassembly):
     return {'scope':'static calls only; NOT successful reconnect, fresh PCM or timing acceptance','checks':checks}
 
 
+def audit_stop_probe_link(disassembly,selected):
+    match=re.search(r'^[0-9a-f]+ <audio_task>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    if not match:raise RuntimeError('Missing audio entry task for stop probe audit')
+    body=match.group(1)
+    def direct_call(symbol):
+        call=re.search(r'^\s*[0-9a-f]+:\s+(?:[0-9a-f]+\s+)+(?:jal(?:16)?|jalr|j(?:16)?|jr|call)\b[^\n]*<'+re.escape(symbol)+r'>',body,re.M)
+        return call.start() if call else -1
+    request=direct_call('ws63_audio_control_request_stop');init=direct_call('ws63_audio_control_init')
+    checks={'control_initialization_present':init>=0,
+            'selected_probe_present_or_peer_absent':(request>=0)==selected,
+            'request_precedes_init':0<=request<init if selected else request<0}
+    if not all(checks.values()):raise RuntimeError('Pre-init stop call-site audit failed: '+repr(checks))
+    return {'scope':'ELF direct call sites only; runtime rejection and clean startup still require hardware',
+            'selected_node':selected,'checks':checks}
+
+
 def audit_hci_rx_link(nm,disassembly):
     """Verify the actual native queue boundary and destruction ordering."""
     def body(name):
@@ -537,6 +553,7 @@ def main():
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly),indent=2)+'\n')
+        if a.pcm_stop_node:(out/'preinit-stop-link-audit.json').write_text(json.dumps(audit_stop_probe_link(disassembly,a.control_node==a.pcm_stop_node),indent=2)+'\n')
         (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
         present=' ws63_native_hci_fragment_probe' in nm

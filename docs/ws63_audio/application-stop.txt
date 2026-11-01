@@ -220,3 +220,24 @@ Pre-initialization refusal and retry publication fix (basefbf18748,2026-11-02)
   All names refer to artifacts/ws63-audio/. Hardware results still pending here;
   partial commissioning rollback, backoff/late-create hardware cancellation and
   simultaneous STOP remain separate work, not implied by model admission checks.
+
+Pre-init probe build correction
+  control-pcm-stop-admission-20261102-r1 did NOT execute STOP_PREINIT. The original
+  manifest claimed the probe, but component.cmake's later entry/control source
+  definitions overwrote the early per-source append. The independent observation
+  correctly failed preinit_request_rejected on T. Active STOP/RELEASE still ran
+  (459562us), which cannot substitute for the missing pre-init test. Keep this
+  failed campaign and its UARTs; no inference of hardware rejection is allowed.
+
+  The probe macro now joins AUDIO_CONTROL_DEFINITIONS before their final source
+  assignment. build_audio.py checks actual audio_task direct calls: selected node
+  must call request_stop before control_init, unselected node must omit it. It
+  excludes data words and references in another function;2 tests pass in
+  stop-probe-link-tests-20261102-r1.log. Additional actual ELF checks in
+  stop-preinit-call-audit-20261102-r1.json reject old node2/r1 and pass both r2
+  builds. Static presence still is not runtime rejection evidence.
+  build-pcm-stop-admission-node{1,2}-20261102-r2 signed hashes:
+    node1 b5234ac5cb4bc7e99960d6afdee1f9f41fcf45cc1592b89d3839af40437855f1
+    node2 fc7d5fd02fa0db3877e929984b42e78b0cda0b882c360a7f62eb98fbc7c5ffc7
+  G's image is byte-identical to installed r1, so its prior flash is reused;
+  only T needs another application flash. Original r1 FAIL remains unchanged.

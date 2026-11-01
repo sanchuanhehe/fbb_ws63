@@ -1408,3 +1408,8 @@ Application-initiated active PCM stop (test fixture)
   runs the actual control init/stop/retry functions with modeled native boundaries.
   See application-stop.txt for the critical-section race and the limits of this
   host model. The public stop request performs no synchronous cleanup or wait.
+  Builds with the pre-init fixture now audit audio_task direct calls in the ELF:
+  selected node calls stop before init; other node omits it. Data/symbol mentions
+  do not qualify. This catches overwritten CMake definitions before flashing.
+  python3 -m unittest discover -s tools/ws63_audio -p test_stop_probe_link.py
+  Static audit only; runtime probe and normal startup still require UART evidence.
