@@ -161,6 +161,33 @@ def fault_pool_checks(data):
         'scope':'Owned pools at recorded elapsed times only; no 2s stop bound, global heap, auto recovery or PCM acceptance'}
 
 
+def fault_deadline_checks(data):
+    """Three same-session post-fault timer snapshots, not recovery acceptance."""
+    fields=('sample elapsed_ms arms fired cancelled stale errors early allocated active armed '
+            'generation late_max_us deadline_signals').split()
+    pattern=rb'\[AUDIOPCM\] FAULT_DEADLINE '+b' '.join(n.encode()+rb'=(\d+)' for n in fields)+rb' irq=0\r?\n'
+    matches=list(re.finditer(pattern,data))
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in matches]
+    pools=fault_pool_checks(data)
+    checks={k:pools['checks'][k] for k in ('survivor_did_not_reboot','no_stack_exception','fault_and_disconnect')}
+    checks.update(three_task_snapshots=len(rows)==data.count(b'[AUDIOPCM] FAULT_DEADLINE ')==3,
+                  paired_pool_times=False,retired_arms=False,stable_after_fault=False,session_fault_before_snapshots=False)
+    if len(rows)==3:
+        checks['paired_pool_times']=(pools['checks']['three_task_snapshots'] and pools['checks']['ordered_observations'] and
+            [(r['sample'],r['elapsed_ms']) for r in rows]==[(r['sample'],r['elapsed_ms']) for r in pools['snapshots']])
+        checks['retired_arms']=all(r['allocated']==1 and r['active']==r['armed']==r['errors']==0 and
+            r['generation']>0 and r['arms']==r['fired']+r['cancelled'] and
+            r['deadline_signals']==r['fired']>0 and r['early']<=r['fired'] for r in rows)
+        checks['stable_after_fault']=all(all(r[k]==rows[0][k] for k in fields[2:]) for r in rows[1:])
+        start=list(re.finditer(rb'\[AUDIOPCM\] EVENT type=0 op=3 result=0 state=4 sync=\d+ generation=(\d+) irq=0\r?\n',data))
+        fault=list(re.finditer(rb'\[AUDIOPCM\] EVENT type=3 op=\d+ result=-\d+ state=7 sync=\d+ generation=(\d+) irq=0\r?\n',data))
+        checks['session_fault_before_snapshots']=(len(start)==len(fault)==1 and
+            int(start[0][1])==int(fault[0][1])==rows[0]['generation'] and
+            start[0].start()<fault[0].start()<matches[0].start())
+    return {'pass':all(checks.values()),'checks':checks,'snapshots':rows,
+            'scope':'Owned timer arms and deadline notifications at three fault samples; no global IRQ bound, RX cancellation or automatic PCM recovery acceptance'}
+
+
 def pcm_session_checks(data, node, role, service, properties):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)

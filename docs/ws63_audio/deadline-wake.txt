@@ -157,3 +157,26 @@ Hardware follow-up (source5b87b1a1, full PCM verdict remains FAIL)
   Hi3322 H10/H14 remain design references: no copied timer ABI, no assumed audio
   completion refill. Next native RX/status, startup gap, abnormal ownership and
   software/automatic recovery remain open; M0-M5 goal stays ACTIVE.
+
+Fault timer observation follow-up (implementation; hardware pending)
+  Existing stage99 continues polling resource retirement but bypasses endpoint
+  final report. audio_control.c now samples the permanent deadline and work stats
+  alongside FAULT_POOLS at0/~2000/~5000ms and emits FAULT_DEADLINE. Static bounded
+  scratch only, no extra samples/task/timer, no callback changes or cleanup actions.
+  Endpoint BOOT advertises fault_deadline=1; analyzer requires records even if all
+  are missing. Each sample binds to the same pool timestamp, completed START and
+  FAULTED generation, one surviving boot and actual successful peer nRESET.
+  Check allocated1,active0,armed0,errors0,arms=fired+cancelled,fired=deadline_signals,
+  and no changes across the observed interval. Post-fault stale callbacks or new
+  arms/signals prevent a stable-observation pass. Counts do not prove physical
+  timer IRQ silence, unrelated-client quiescence or a worst-case cancellation bound.
+  Fault pool check still requires pending-RX cancellation exercise; timer-only
+  observations never modify PCM/fault-pool verdict or establish automatic recovery.
+  Source fault-deadline host run:34 sanitizer groups PASS; evidence tests11 PASS
+  including wrong generation/order/IRQ, live arm, drift, missing samples and false
+  injection. Existing control tests19 PASS. Hardware evidence appended separately.
+  build-pcm-fault-deadline-node{1,2}-20261101-r1 both build successfully;27 PCM
+  call-site checks and both packed timer audits pass. stack-audit-fault-deadline-
+  20261101-r1 reports selected OPEN2432B/entry sum2464B (+16), audio allocated
+  SRAM inputs63199B (+96), writable63185B. Scratch is static; figures exclude
+  vendor objects, heap, stacks, alignment and EM and are not a total RAM bound.

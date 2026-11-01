@@ -1114,3 +1114,14 @@ ROM/patch disassembly and decoded packed timer remap. It does not alter or flash
 devices. Failure rejects changed ROM/addresses/packing; success is static only.
 Tests: python3 -m unittest discover -s tools/ws63_audio -p test_timer_audit.py
 Ownership, cancellation, min50us correction and limits:docs/ws63_audio/deadline-wake.txt.
+
+Fault deadline wake observation (existing campaign/replay, no new tool)
+  PCM BOOT fault_deadline=1 requires three FAULT_DEADLINE task records alongside
+  FAULT_POOLS. Existing --reset-server-after-stream-ms mode resets the peer;
+  analyze_control.py RUN --output NEW_JSON is read-only. The separate
+  fault_deadline_observation verifies same-generation START/fault, real nRESET,
+  pool sample times, retired arms and unchanged deadline notification counters.
+  Missing advertised records fail this observation. It does not waive normal PCM
+  or pending-RX cleanup gates and does not claim automatic audio recovery.
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  See docs/ws63_audio/deadline-wake.txt for source/firmware/raw evidence and limits.

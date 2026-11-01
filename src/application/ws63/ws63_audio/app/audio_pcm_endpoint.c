@@ -122,7 +122,7 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1\r\n",
         ws63_audio_pcm_session_id,node);return AUDIO_OK;
 }
 static void report(void)

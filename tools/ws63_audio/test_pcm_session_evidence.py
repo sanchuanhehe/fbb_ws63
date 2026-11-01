@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -54,6 +54,44 @@ def trace(node,role=None,retry=False):
 
 
 class PublicPCMEvidence(unittest.TestCase):
+    def test_fault_deadline_does_not_certify_pcm_or_rx_recovery(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from analyze_control import analyze
+        data=(b'[AUDIOCTRL] BOOT\n[AUDIOPCM] BOOT fault_deadline=1\n'
+              b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 sync=0 generation=1 irq=0\n'
+              b'[AUDIOPCM] EVENT type=3 op=4 result=-3 state=7 sync=3 generation=1 irq=0\n'
+              b'HOST_STACK_PHASE phase=7 point=0\nHOST_STACK_PHASE phase=8 point=0\n')
+        for i,t in enumerate((0,2002,5002)):
+            data+=f'[AUDIOPCM] FAULT_POOLS sample={i} elapsed_ms={t} tx_used=0 rx_used=0 credits=2 rx_cancelled=0 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'.encode()
+            data+=f'[AUDIOPCM] FAULT_DEADLINE sample={i} elapsed_ms={t} arms=24 fired=23 cancelled=1 stale=0 errors=0 early=0 allocated=1 active=0 armed=0 generation=1 late_max_us=80 deadline_signals=23 irq=0\n'.encode()
+        self.assertTrue(fault_deadline_checks(data)['pass'])
+        self.assertFalse(fault_pool_checks(data)['pass']) # no RX cancellation exercise
+        for old,new in ((b'arms=24',b'arms=25'),(b'active=0',b'active=1'),(b'armed=0',b'armed=1'),
+                        (b'errors=0',b'errors=1'),(b'allocated=1',b'allocated=0'),(b'early=0',b'early=24'),
+                        (b'deadline_signals=23',b'deadline_signals=24'),(b'irq=0',b'irq=1'),
+                        (b'generation=1',b'generation=2'),(b'elapsed_ms=5002',b'elapsed_ms=2001'),
+                        (b'sample=2',b'sample=1'),(b'stale=0',b'stale=1')):
+            self.assertFalse(fault_deadline_checks(data.replace(old,new,1))['pass'],old)
+        for bad in (b'',data+data,data+b'[AUDIOCTRL] BOOT\n',
+                    b'\n'.join(x for x in data.split(b'\n') if b'FAULT_DEADLINE' not in x)):
+            self.assertFalse(fault_deadline_checks(bad)['pass'])
+        # The analyzer requires actual peer injection; timer-only PASS must never
+        # override global PCM or the separately unmet pending-RX cleanup check.
+        with tempfile.TemporaryDirectory() as directory:
+            out=Path(directory)
+            for executed in (False,True):
+                (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{'node':1,'pcm_session_audit':True}},
+                    'fault_injection':{'serial':'305','executed':executed,'exit':0}}))
+                (out/'301.uart.bin').write_bytes(data)
+                result=analyze(out)
+                self.assertFalse(result['pass'])
+                self.assertFalse(result['fault_pool_observation']['301']['pass'])
+                self.assertEqual(result['fault_deadline_observation']['301']['pass'],executed)
+            (out/'301.uart.bin').write_bytes(b'\n'.join(x for x in data.split(b'\n') if b'FAULT_DEADLINE' not in x))
+            self.assertFalse(analyze(out)['fault_deadline_observation']['301']['pass'])
+
     def test_deadline_lease_and_arm_accounting_is_not_pcm_success(self):
         data=(b'[AUDIOPCM] DEADLINE arms=301 fired=299 cancelled=2 stale=1 errors=0 early=3 allocated=1 active=0 armed=0 generation=1 late_max_us=78 irq=0\n'
               b'[AUDIOPCM] TX_WAKE signals=999 deadline_signals=299 irq=0\n')

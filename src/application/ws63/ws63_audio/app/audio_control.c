@@ -9,6 +9,8 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_iob.h"
 #include "ws63_native_tx.h"
+#include "ws63_native_deadline.h"
+#include "ws63_native_work.h"
 static unsigned pcm_attached;
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
@@ -75,6 +77,8 @@ static void fault_pool_observation(void)
     static audio_stats public_stats;
     static ws63_native_stats native_stats;
     static ws63_native_tx_stats tx_stats;
+    static ws63_native_deadline_stats timer_stats;
+    static ws63_native_work_stats work_stats;
     static uint64_t origin;
     static unsigned sample;
     if(audio_pcm_endpoint_fault_snapshot(&public_stats)!=AUDIO_OK) { sample=0;origin=0;return; }
@@ -82,10 +86,18 @@ static void fault_pool_observation(void)
     if(sample>=3 || (sample && t-origin<(sample==1?2000u:5000u)))return;
     if(!sample)origin=t;
     ws63_native_iob_stats(&native_stats);ws63_native_tx_stats_get(&tx_stats);
+    ws63_native_deadline_get_stats(&timer_stats);ws63_native_work_get_stats(&work_stats);
     osal_printk("[AUDIOPCM] FAULT_POOLS sample=%u elapsed_ms=%u tx_used=%u rx_used=%u credits=%u rx_cancelled=%u native_rx=%u txpd=%u buffers=%u queued=%u inflight=%u completed=%u irq=0\r\n",
         sample,(unsigned)(t-origin),public_stats.tx_used,public_stats.rx_used,public_stats.credits,
         (unsigned)public_stats.rx_cancelled,native_stats.used,tx_stats.reserved_txpd,tx_stats.reserved_buffers,
         tx_stats.queued,tx_stats.inflight,tx_stats.completed);
+    /* The failed control stage bypasses endpoint report(). Observe timer
+     * retirement here as well; these three records never drive cleanup. */
+    osal_printk("[AUDIOPCM] FAULT_DEADLINE sample=%u elapsed_ms=%u arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu deadline_signals=%u irq=0\r\n",
+        sample,(unsigned)(t-origin),timer_stats.arms,timer_stats.fired,timer_stats.cancelled,
+        timer_stats.stale,timer_stats.errors,timer_stats.early,timer_stats.allocated,
+        timer_stats.active,timer_stats.armed,timer_stats.generation,
+        (unsigned long long)timer_stats.late_max_us,work_stats.deadline_signals);
     ++sample;
 }
 #endif
