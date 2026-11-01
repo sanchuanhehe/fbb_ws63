@@ -214,3 +214,37 @@ Hardware comparison of source-dispatch candidatee9ce4199
   activation/security/full SLE/calibrated E2E and original repetition/long tests
   remain unfinished. This milestone removes one observed avoidable Host wait,
   not all phase alignment, deadline/recovery or M0-M5 requirements.
+
+Physical-role exchange exposes remaining initial phase risk (e9ce4199)
+  control-pcm-source-dispatch-reverse-20261102-r1 completed90s with G301/node1,
+  T305/node2, same signed images as the previous two runs. Both flash metadata
+  exits0/hash match. New G/T submitted500/505, formal RX499/500, consumed493/497,
+  zero1/0, bad/duplicates0/0; no source skips or rejects. Actual old pools quiet
+  before new parent/core2 and final pools zero/full credit. Independent T loss
+  and both formal recovery observations pass bounded scope; original full FAIL
+  and missing old startup captures remain. Local fault-to-RX3586/3661ms is not
+  a calibrated peer-ready bound. Both Host stack peaks2920/8192B, overflow0.
+
+  Unlike the previous forward r1, both native RX error counts are zero. Fresh
+  T source indices0,1,2,3 program with wire14,15,17,18; G's formal samples match.
+  Index2/ticket124 nominal generation11506073us, actual pre-generation poll
+  11508082us, public return11508156us, native copy11508312us, program11517698us.
+  Same-turn dispatch only takes156us here. The source woke2009us after its
+  absolute generation target and missed the predicted next producer instant
+  (previous11497699+10000). Thus eliminating the extra dispatch turn does not
+  ensure initial source phase margin. Do not describe e9ce4199 as complete
+  source/radio alignment, or blame this observed gap on TX status/air loss.
+
+  Independent full replay matches; 45 retained inputs in
+  source-dispatch-reverse-evidence-20261102-r1/release.json. Reproduce the earlier
+  candidate command with --client-serial23121301, keeping node1/node2 builds.
+  Both sources match the exact e9ce4199 component; no source timing fix was on
+  these devices. Subsequent60s no-loss builds were prepared but NOT flashed:
+  build-pcm-source-duration60-node{1,2}-20261102-r1, evidence index
+  source-duration60-build-evidence-20261102-r1/result.json pins546 files.
+  Node1 bc24e613cdda35d52251966f0138a6d09eb21a21133a9927fe9adfa742436e82
+  Node2 bc5a9068d7672e3a0deddfe1e937079ac541f13b484b39efa7cb6a176e44d07e
+  Both140-file source snapshots match pre-phase code, timer auditsPASS and
+  selected OPEN2432B. SRAM inputs70408B both (Host-loss fixture removed).
+  Defer these old-phase runs to implement initial source/radio phase margin;
+  retaining builds does not constitute a sustained hardware result.
