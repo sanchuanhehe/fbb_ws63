@@ -1072,3 +1072,10 @@ Offline analyze_control.py also emits tx_credit_observation per PCM board. It
 checks one quiescent pre-close ledger and three local timing rows, independently
 of the unchanged PCM pass/fail verdict. It is not an air-success interpretation.
 Negative/parse checks: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+
+Formal --pcm-session candidates enable fixed completion wake via the existing
+bridge task; other build entries retain tick polling. No new run option. Capture
+TX_WAKE (task-only final counters) alongside TX_DELAY, TX_OUTCOME and formal PCM
+callbacks. A notification does not report air success; strict PCM verdict stays.
+Static boot audit verifies opt-in, kernel wait and real native-return signal edges.
+See docs/ws63_audio/tx-completion-notify.txt for concurrency and native queue limits.

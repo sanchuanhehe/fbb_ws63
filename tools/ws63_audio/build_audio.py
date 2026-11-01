@@ -226,6 +226,11 @@ def audit_pcm_session_link(disassembly):
         'watermark_snapshot':('ws63_host_stack_report','stack_snapshot'),
         'watermark_uses_kernel_info':('stack_snapshot','LOS_TaskInfoGet'),
         'phase_watermark_snapshot':('ws63_host_stack_checkpoint','stack_snapshot'),
+        'boot_enables_completion_wake':('audio_task','ws63_native_work_signal_enable'),
+        'bridge_waits_completion_event':('audio_task','ws63_native_work_wait'),
+        'completion_wait_uses_kernel':('ws63_native_work_wait','LOS_EventRead'),
+        'wake_has_static_initialization':('ws63_native_work_signal_enable','LOS_EventInit'),
+        'native_retirement_signals_worker':('evt_task_gle_iob_tx_node_free','ws63_native_work_notify'),
     }
     checks={}
     for label,(caller,callee) in edges.items():

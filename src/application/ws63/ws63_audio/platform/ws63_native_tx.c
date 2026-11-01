@@ -3,6 +3,7 @@
  * Owned preallocated nodes are intercepted only at their real native release. */
 #include "ws63_native_tx.h"
 #include "ws63_native_iob.h"
+#include "ws63_native_work.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -215,10 +216,12 @@ void evt_task_gle_iob_prog_hci_data(void *env)
         if(s->deadline<=uapi_tcxo_get_us()) {
             s->state=DONE;s->result.result=AUDIO_E_TIMEOUT;
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.expired;
+            ws63_native_work_notify();
         }
         else if(path.env[264] || path.env[265] || encrypt_is_tx_mic_en(path.handle)) {
             s->state=DONE;s->result.result=AUDIO_E_SECURITY;
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.security;
+            ws63_native_work_notify();
             ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_SECURITY);
         } else {
             memset(s->aux,0,32);put16(s->aux+4,s->result.length);putpointer(s->aux+24,s->buffer);
@@ -254,6 +257,7 @@ int evt_task_gle_iob_tx_node_free(void *node)
              * Actual pre-program deadline expiry is classified separately. */
             s->result.result=!live()?AUDIO_E_CANCELLED:AUDIO_E_TX_UNCONFIRMED;
             s->state=DONE;++path.stats.returned;
+            ws63_native_work_notify(); /* event only; Host owns collection */
         }
         /* Reserved resources stay owned. No legacy Host packet credits were
          * consumed: returning0 suppresses a second, unrelated HCI completion. */

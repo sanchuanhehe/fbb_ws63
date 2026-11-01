@@ -12,6 +12,7 @@ static audio_as_owner owner;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "ws63_service_channel.h"
 #include "ws63_native_tx.h"
+#include "ws63_native_work.h"
 static ws63_service_channel channel;
 static uint8_t remote_opcode,was_ready,reported_retired;
 static struct {
@@ -317,6 +318,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             channel.generation,i,d->samples,d->invalid,(unsigned long long)d->sum_us,
             (unsigned long long)d->max_us,osal_in_interrupt());
     }
+    static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
+    osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u irq=%d\r\n",
+        w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,osal_in_interrupt());
 }
 audio_result audio_service_session_channel_poll(void)
 {

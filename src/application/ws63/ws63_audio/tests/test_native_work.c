@@ -1,7 +1,9 @@
 #include "ws63_native_work.h"
+#include "los_event.h"
 #include <assert.h>
 #include <stdio.h>
 static unsigned depth,irq,posts,calls,drop_immediately,stop_in_callback;
+static unsigned event_writes,signal_in_callback,stop_in_wait,event_failure;
 static long tid=1;
 static int fsm1,fsm2;
 void *g_gle_fsminst;
@@ -12,6 +14,19 @@ unsigned int osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned int key) { assert(depth==key+1); depth=key; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
+unsigned LOS_EventInit(EVENT_CB_S *e) { assert(!irq && depth);e->bits=0;return LOS_OK; }
+unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned bits)
+{ assert(depth && bits==1);++event_writes;if(event_failure)return 99;e->bits|=bits;return LOS_OK; }
+unsigned LOS_EventRead(EVENT_CB_S *e,unsigned mask,unsigned mode,unsigned ticks)
+{
+    assert(!irq && !depth && tid==1 && mask==1 && mode==3 && ticks==1);
+    if(stop_in_wait) {
+        stop_in_wait=0;assert(ws63_native_work_stop()==AUDIO_OK);
+        assert(ws63_native_work_configure(NULL,NULL)==AUDIO_E_ARGUMENT);
+    }
+    if(e->bits&mask) { e->bits&=~mask;return 1; }
+    return LOS_ERRNO_EVENT_READ_TIMEOUT;
+}
 void fsm_event_func_external(void *instance,callback run,callback cancel,void *arg,uint32_t flag)
 {
     assert(!depth && !irq && flag==1 && !queued); ++posts;
@@ -24,6 +39,12 @@ static void tick(void *user)
 {
     assert(user==&fsm2 && !irq && !depth && tid==7); ++calls;
     assert(ws63_native_work_kick()==AUDIO_E_BUSY);
+    if(signal_in_callback) {
+        signal_in_callback=0;irq=1;ws63_native_work_notify();irq=0;
+        /* Simulate producer consuming wake while Host work still holds slot. */
+        tid=1;assert(ws63_native_work_wait()==AUDIO_OK);
+        assert(ws63_native_work_kick()==AUDIO_E_BUSY);tid=7;
+    }
     if(stop_in_callback) assert(ws63_native_work_stop()==AUDIO_E_BUSY);
 }
 int main(void)
@@ -49,5 +70,34 @@ int main(void)
     assert(calls==2 && ws63_native_work_kick()==AUDIO_E_STATE);
     ws63_native_work_stats s; ws63_native_work_get_stats(&s);
     assert(s.posted==7 && s.executed==2 && s.cancelled==4 && s.context_errors==1 && s.coalesced==102);
+    /* Fixed event never calls enqueue in IRQ, coalesces wakeups, and re-arms
+     * a signal consumed by the producer while the Host callback was running. */
+    assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
+    assert(ws63_native_work_wait()==AUDIO_E_STATE);
+    tid=2;assert(ws63_native_work_signal_enable()==AUDIO_E_CONTEXT);tid=1;
+    assert(ws63_native_work_signal_enable()==AUDIO_OK);
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    unsigned old_posts=posts;
+    irq=1;ws63_native_work_notify();ws63_native_work_notify();
+    assert(ws63_native_work_wait()==AUDIO_E_CONTEXT);irq=0;
+    assert(posts==old_posts && event_writes==2);
+    assert(ws63_native_work_wait()==AUDIO_OK);
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    stop_in_callback=0;signal_in_callback=1;
+    assert(ws63_native_work_kick()==AUDIO_OK);run();
+    assert(ws63_native_work_wait()==AUDIO_OK); /* exit re-arm */
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    assert(ws63_native_work_kick()==AUDIO_OK);run();
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT); /* no stale replay */
+    event_failure=1;irq=1;ws63_native_work_notify();irq=0;event_failure=0;
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT); /* periodic kick still usable */
+    assert(ws63_native_work_kick()==AUDIO_OK);run();
+    stop_in_wait=1;assert(ws63_native_work_wait()==AUDIO_E_STATE);
+    old_posts=event_writes;irq=1;ws63_native_work_notify();irq=0;
+    assert(event_writes==old_posts && ws63_native_work_wait()==AUDIO_E_STATE);
+    assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
+    assert(ws63_native_work_wait()==AUDIO_E_STATE); /* explicit opt-in each configure */
+    ws63_native_work_get_stats(&s);
+    assert(s.signals==4 && s.rearms==1 && s.signal_errors==1 && s.wakes==4 && s.wait_timeouts==5);
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }

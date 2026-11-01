@@ -360,3 +360,9 @@ replaces M0-M5 nor resolves the original instruction-level fault attribution.
   TX counters and static Host report scratch avoid a large new automatic copy.
   Snapshot and timing are observations, not proof of native outcomes. Runtime
   measurements / exact firmware hashes follow tx-credit-ledger.txt.
+
+2026-11-01 completion-notify candidate
+  stack-audit-tx-notify-20261101-r1 / build-pcm-tx-notify-node1-20261101-r1:
+  OPEN selected2400B, SRAM inputs62439B. No extra task/stack; permanent event and
+  fixed counters use static storage. All runtime/indirect/ROM/exception margins
+  remain separate; notification is not a whole-program stack safety proof.

@@ -1,5 +1,6 @@
 #include "ws63_native_work.h"
 #include "soc_osal.h"
+#include "los_event.h"
 #include <stddef.h>
 /* Pinned Host library: external enqueue(instance, function, cancellation,
  * borrowed argument, functional-event flag1). Cancellation must not free our
@@ -9,14 +10,63 @@ typedef void (*native_callback)(void *,uint32_t,void *);
 extern void fsm_event_func_external(void *,native_callback,native_callback,void *,uint32_t);
 static struct {
     void (*callback)(void *); void *user,*instance;
-    long host_tid; unsigned enabled,pending,have_tid;
+    long host_tid,producer_tid; unsigned enabled,pending,have_tid;
+    unsigned signal_ready,signal_enabled,dirty,waiting;
     ws63_native_work_stats stats;
 } work;
+/* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
+ * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
+static EVENT_CB_S wake;
+static void signal_locked(void)
+{
+    if(LOS_EventWrite(&wake,1)!=LOS_OK)++work.stats.signal_errors;
+}
+audio_result ws63_native_work_signal_enable(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || work.pending || work.waiting)r=AUDIO_E_STATE;
+    else if(work.producer_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else {
+        if(!work.signal_ready) {
+            if(LOS_EventInit(&wake)!=LOS_OK)r=AUDIO_E_RESOURCE;
+            else work.signal_ready=1;
+        }
+        if(r==AUDIO_OK)work.signal_enabled=1;
+    }
+    osal_irq_restore(key);return r;
+}
+void ws63_native_work_notify(void)
+{
+    unsigned key=osal_irq_lock();
+    if(work.enabled && work.signal_enabled) {
+        ++work.stats.signals;work.dirty=1;signal_locked();
+    }
+    osal_irq_restore(key);
+}
+audio_result ws63_native_work_wait(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(work.producer_tid!=osal_get_current_tid() || work.waiting) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
+    if(!work.enabled || !work.signal_enabled) { osal_irq_restore(key);return AUDIO_E_STATE; }
+    work.waiting=1;osal_irq_restore(key);
+    unsigned result=LOS_EventRead(&wake,1,LOS_WAITMODE_OR|LOS_WAITMODE_CLR,1);
+    key=osal_irq_lock();work.waiting=0;audio_result r=AUDIO_OK;
+    if(result==1)++work.stats.wakes;
+    else if(result==LOS_ERRNO_EVENT_READ_TIMEOUT) { ++work.stats.wait_timeouts;r=AUDIO_E_TIMEOUT; }
+    else { ++work.stats.signal_errors;r=AUDIO_E_RESOURCE; }
+    if(!work.enabled)r=AUDIO_E_STATE;
+    osal_irq_restore(key);return r;
+}
 static void cancel(void *instance,uint32_t event,void *argument)
 {
     (void)instance; (void)event;
     unsigned int key=osal_irq_lock();
-    if(argument==&work && work.pending) { work.pending=0; ++work.stats.cancelled; }
+    if(argument==&work && work.pending) {
+        work.pending=0; ++work.stats.cancelled;
+        if(work.enabled && work.signal_enabled && work.dirty)signal_locked();
+    }
     osal_irq_restore(key);
 }
 static void execute(void *instance,uint32_t event,void *argument)
@@ -32,18 +82,24 @@ static void execute(void *instance,uint32_t event,void *argument)
         work.pending=0; ++work.stats.cancelled; osal_irq_restore(key); return;
     }
     work.host_tid=osal_get_current_tid(); work.have_tid=1;
+    work.dirty=0;
     void (*callback)(void *)=work.callback; void *user=work.user;
     osal_irq_restore(key);
     callback(user); /* pending stays set: no concurrent/reentrant slot reuse */
-    key=osal_irq_lock(); ++work.stats.executed; work.pending=0; osal_irq_restore(key);
+    key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
+    /* Completion can interrupt the callback after it drained TX; the bridge
+     * may already have consumed its wake and got BUSY. Re-arm after release. */
+    if(work.enabled && work.signal_enabled && work.dirty) { ++work.stats.rearms;signal_locked(); }
+    osal_irq_restore(key);
 }
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     if(!callback) return AUDIO_E_ARGUMENT;
     unsigned int key=osal_irq_lock();
-    if(work.pending || work.enabled) { osal_irq_restore(key); return AUDIO_E_BUSY; }
+    if(work.pending || work.enabled || work.waiting) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
+    work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
     osal_irq_restore(key); return AUDIO_OK;
 }
 audio_result ws63_native_work_kick(void)
@@ -61,6 +117,8 @@ audio_result ws63_native_work_stop(void)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock(); work.enabled=0;
+    work.signal_enabled=0;work.dirty=0;
+    if(work.waiting && work.signal_ready)signal_locked();
     audio_result r=work.pending?AUDIO_E_BUSY:AUDIO_OK; osal_irq_restore(key); return r;
 }
 void ws63_native_work_get_stats(ws63_native_work_stats *out)

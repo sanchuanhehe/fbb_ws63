@@ -40,10 +40,26 @@ static int audio_task(void *unused)
 #endif
     osal_printk("[AUDIO] host_work_configure=%d\r\n",r);
     if(r!=AUDIO_OK) return 0;
+#ifdef WS63_AUDIO_PCM_SESSION
+    r=ws63_native_work_signal_enable();
+    osal_printk("[AUDIO] tx_completion_notify=%d\r\n",r);
+    if(r!=AUDIO_OK)return 0;
+#endif
     /* LiteOS LOS_Msleep rounds up and adds a compensating tick: 10ms
      * becomes two 10ms ticks here. Wake once per native tick; PCM deadlines
      * use TCXO time in the task and do not infer elapsed time from this wait. */
-    for(;;) { (void)ws63_native_work_kick(); (void)LOS_TaskDelay(1); }
+    for(;;) {
+        (void)ws63_native_work_kick();
+#ifdef WS63_AUDIO_PCM_SESSION
+        audio_result wait=ws63_native_work_wait();
+        if(wait!=AUDIO_OK && wait!=AUDIO_E_TIMEOUT) {
+            osal_printk("[AUDIO] tx_completion_wait=%d\r\n",wait);
+            (void)ws63_native_work_stop();return 0;
+        }
+#else
+        (void)LOS_TaskDelay(1);
+#endif
+    }
     return 0;
 }
 static void audio_entry(void)

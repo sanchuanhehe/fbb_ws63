@@ -11,6 +11,8 @@ static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queu
 static long tid=15;
 static uint64_t clock_us=1000,counter=100;
 static void *last_node;
+static unsigned completion_signals;
+void ws63_native_work_notify(void) { assert(irq && depth);++completion_signals; }
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static void p16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 unsigned osal_irq_lock(void) { return depth++; }
@@ -167,6 +169,7 @@ static void retirement_ledger(void)
     live=present=1;clock_us=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     ws63_native_tx_result r;ws63_native_tx_stats s;
+    unsigned signal_start=completion_signals;
     for(unsigned bits=0;bits<4;bits++) {
         uint64_t base=bits*1000u;clock_us=base;
         assert(ws63_native_tx_submit(1,11,bits+1,data,320,base+1000)==AUDIO_OK);
@@ -178,6 +181,7 @@ static void retirement_ledger(void)
         ws63_native_tx_stats_get(&s);assert(s.free==2 && !s.completed && s.raw[bits]==1);
     }
     assert(s.submitted==4 && s.programmed==4 && s.returned==4 && s.collected==4);
+    assert(completion_signals==signal_start+4);
     assert(s.submit_program.samples==4 && s.submit_program.sum_us==400 && s.submit_program.max_us==100);
     assert(s.program_return.sum_us==800 && s.program_return.max_us==200);
     assert(s.return_collect.sum_us==1600 && s.return_collect.max_us==400);
@@ -187,6 +191,7 @@ static void retirement_ledger(void)
     clock_us=4100;program();clock_us=4600;
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && !r.raw_valid && r.returned_us==4100);
     ws63_native_tx_stats_get(&s);assert(s.expired==1 && s.collected==5 && s.return_collect.sum_us==2100);
+    assert(completion_signals==signal_start+5);
     /* Invalid clocks cannot underflow into enormous timings or retain credit. */
     assert(ws63_native_tx_submit(1,11,6,data,320,6000)==AUDIO_OK);
     clock_us=4599;program();clock_us=4598;returned(0,0);clock_us=4597;
@@ -199,6 +204,7 @@ static void retirement_ledger(void)
     mic=1;clock_us=5100;program();mic=0;clock_us=5200;
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_SECURITY && !r.raw_valid && r.returned_us==5100);
     ws63_native_tx_stats_get(&s);assert(s.security==1 && s.collected==7 && s.free==2);
+    assert(completion_signals==signal_start+7);
     retired_close();
 }
 int main(void)

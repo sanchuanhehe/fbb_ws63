@@ -1,0 +1,72 @@
+WS63 completion-driven Host wake candidate — 2026-11-01
+
+Reason / unchanged baseline
+  tx-credit-ledger.txt measured DONE->Host collect mean4076/2505us and maxima
+  13450/10333us on9b23d384, with55/36 no-credit source rejections. This supports
+  removing periodic waiting, not declaring it the sole cause of loss.
+  Keep320B/10ms,16kHz LE16 mono,60ms RX,target100 SDU/s,directions2,credits2.
+  No new task, no source cadence/queue/playback-cache increase, no codec work.
+  c8c3ad1d8 supplies explicit TX_UNCONFIRMED; unchanged strict PCM success gate.
+  Hi3322 H10/H11 are structural reference, not WS63 ABI or hardware proof.
+
+Implementation
+  platform/ws63_native_work: one permanent static EVENT_CB_S, one configure-caller
+  waiter. Explicit signal_enable only in formal PCM builds. notify runs in IRQ or
+  task under short IRQ lock; it sets one bit using LOS_EventWrite and counters.
+  No enqueue, heap allocation, wait, printing or app callback from notify.
+  ws63_native_tx notifies after actual INFLIGHT->DONE, plus before-program expiry
+  or security rejection; queued task cancellations are already in owner processing.
+  Existing bridge task waits for this bit OR one kernel tick, then calls original
+  task-only kick. Native Host callback keeps its coalesced slot pending throughout
+  execution; dirty signal during execution re-arms AFTER pending clears, covering
+  the producer-consumed-wake/BUSY race. Host poll drains completions before public
+  worker/source processing through the existing owner path. No ISR user callbacks.
+  STOP disables signals, wakes an existing waiter, and still refuses quiescence
+  for queued/executing work. Reconfigure rejects while a waiter is active; each
+  configuration must opt in again. Event storage is never freed or destroyed.
+  A stale wake is only a hint: generation/slot/state checks still decide real work.
+  Wait errors stop the bridge visibly; native write errors increment a counter and
+  the one-tick fallback remains. Signals are coalesced; wake count is not SDU count.
+
+Kernel / native boundary review
+  src/kernel/liteos/liteos_v208.5.0/Huawei_LiteOS/kernel/base/los_event.c:
+  LOS_EventWrite -> OsEventWrite sets bits under scheduler lock and wakes waiters;
+  no allocator or ISR rejection in that path. This private event has at most one
+  waiter, bounding its list traversal. Read is called only outside IRQ/lock and
+  uses LOS_WAITMODE_OR|LOS_WAITMODE_CLR with timeout1 native tick. No OSAL timeout
+  wrapper (which logs ordinary timeout errors), no per-wake allocation.
+  Existing pinned bg_common fsm.c.obj::fsm_event_func_external+0x34 calls
+  fsm_q_buf_write. Its+0x1e/+0x22 allocates408B when the shared20-entry chunk fills.
+  One coalesced audio work item does not bound all other native producers. This
+  known vendor overflow/allocation risk remains (control-milestone.txt); no claim
+  of complete Host heap bounding or queue-pressure acceptance. Do not invoke this
+  function from ISR. Reviewed object already archived under each build/host-stack-abi.
+
+Tests / build (hardware pending when committed)
+  host-tx-notify-20261101-r2:33 ASan/UBSan groups PASS. Native work model covers
+  IRQ signal/no enqueue, coalescing, wrong waiter, timeout fallback, callback/BUSY
+  re-arm, stop during wait, reconfigure opt-in and injected event-write failure.
+  Native TX tests verify one signal per actual retirement/expiry/security and
+  unchanged credit ownership. No model pass means device scheduling passed.
+  build-pcm-tx-notify-node1-20261101-r1:build and23 PCM boot/call-site checks pass,
+  alongside existing config/Host/LLCP/service checks. Peer build recorded separately.
+  stack-audit-tx-notify-20261101-r1:OPEN selected path2400B; audio SRAM input
+  sections62439B. This is not a full stack/RAM bound. Runtime8KiB/<=7KiB remains.
+  TX_WAKE logs a bounded final task snapshot: signals,wakes,rearms,timeouts,errors,
+  posted/executed/coalesced/context_errors. No per-frame event log.
+
+Reproduce
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session
+  Repeat control-node2. Builds do not touch devices. Use serial_flash.py and
+  control_campaign.py as documented in tools/ws63_audio/README.txt (device changes).
+  Compare raw TX_DELAY stage2 to9b23d384 using identical role mapping first; then
+  swap both physical roles. Preserve both failing results. No inferred air ACK or
+  success from retired resources. Formal callback counts and content stay decisive.
+
+Remaining
+  Demonstrate notification on hardware, then determine remaining source/receive
+  timing losses. Resolve original raw PD status and full timestamp/clock mapping.
+  Shared native queue pressure/heap bounds, final cleanup/restart/automatic recovery,
+  role duration1h/24h, encryption,640B reconfiguration and ordinary SLE still pending.
+  Goal M0-M5 stays ACTIVE; no milestone closed by this notification change alone.
