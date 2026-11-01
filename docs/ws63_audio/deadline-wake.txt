@@ -199,3 +199,76 @@ Fault harness correction before reverse retest
   Replaying saved pre-injection bytes with the corrected trigger accepts prior
   deadline-peer-reset-r1 and fault-deadline-forward-r1, rejects the invalid reverse
   run on BOTH nodes. Hardware retry requires no firmware change or fresh flash.
+
+Fault timer hardware result (firmwarebec86689, trigger toolcc4bc66a)
+  artifacts/ws63-audio/fault-deadline-wake/release.json pins144 evidence files,
+  four successful flashes, both builds, three fault captures (one invalid), two
+  normal captures and identical original/independent replays for all five runs.
+  Both archived121-file component trees matchbec86689 exactly. Signed SHA256:
+  node1 d0cd0ca6744eb05160c4b7265da419292767be5249bbfccba8434bb8aa93a991
+  node2 b1484d4e930bb04e9b9aa19432e6fce93e5f3507f858667e31c6400d5d7bd8de
+
+  Valid faults:control-pcm-fault-deadline-forward-20261101-r1 and reverse-r2.
+  Both actual peer nRESET after fresh public START+100ms host delay,30s capture.
+  Forward survivor301:timer arms=fired=signals45,late_max53us at0/2002/5002ms.
+  Reverse survivor305:timer arms=fired=signals60,late_max263us at0/2001/5001ms.
+  Both allocated1,active0,armed0,errors0,early0,stale0,cancelled0 and all timer
+  counters unchanged across the three observations. fault_deadline_observation
+  PASS on both. Arms had already fired when fault was reported: these runs do
+  NOT specifically exercise native stop of a still-armed timer at fault. That
+  race remains modeled, with normal-stop cancelled1 observed separately.
+  Both survivors first show publicTX1/RX0/credits1,native queued1/TXPD2/buffers2;
+  later two samples show all these owned resources0,credits2. Fault/disconnect
+  Host peak2920/8192,overflow0. Neither survivor rebooted during the valid run.
+  RX cancelled0 on both: fault_pool_observation stays FAIL, specifically pending
+  RX cancellation unexercised. No new automatic PCM session; no<=2s bound inferred
+  from the2001/2002ms sample. Global heap/EM and unrelated timer clients unmeasured.
+  Reverse-r1 retains the invalid early injection described above; corrected raw
+  trigger replay rejects it. It is not counted as a valid fault recovery trial.
+
+  Normal regressions after each fault (3s source,60s capture allowance):
+    control-pcm-fault-deadline-normal-20261101-r1 (forward)
+    control-pcm-fault-deadline-normal-reverse-20261101-r1
+  role     submitted skipped reject formalRX consumed/zero native descriptors/errors
+  301G     299       0       1      298      292/0         331/0
+  305T     303       0       2      299      296/0         331/0
+  305G     299       1       0      174      174/120       332/142
+  301T     304       0       3      173      173/124       332/142
+  Rejects:forwardG credit1;forwardT credit1/state1;reverseT credit2/state1.
+  All submitted outcomes unconfirmed, no completed/expired/cancelled/failed in
+  these two normal runs. Content, duplicate, late, reordered, overflow and ISR
+  callback errors0. PublicTX/RX0,credits2 and native RX/TXPD/buffers0 after release.
+  Host peaks forward2920/3140 and reverse2920/2920 of8192,overflow0. All four
+  credit/notification/cadence/deadline observations PASS; full PCM remains FAIL.
+  No rate99.9%, calibrated E2E, hour/24h,1000cycle,ordinary SLE or security pass.
+  Forward native copies303/299 vs formal298/299 keep the stop/assembly boundary
+  discrepancy visible. Reverse copies174/173 equal formal deliveries. Reverse
+  sourceG's initial skip remains; forwardG zero in this run is not a proven fix.
+  Local sink maxima63556/61954/63878/60821us respectively, never cross-clock E2E.
+
+  Reproduce with existing campaign commands and this build pair; --client-serial
+  23121301 forward or23121305 reverse. Fault flags --reset-server-after-stream-ms
+  100 --seconds 30; normal --seconds 60. Independent analyze_control.py replay
+  with --output leaves original results intact. Read-only source/hash and trigger
+  replay are recorded in release.json, including invalid trial provenance.
+
+Next source-gap investigation boundary (static evidence, no timing verdict)
+  artifacts/ws63-audio/startup-log-path-20261101-r1 retains exact ELF FUNC-bounded
+  excerpts and input hashes from5b87b1a1. It reuses stack_audit.py's executable
+  section/function parser; adjacent data are excluded. Linked osal_printk0x26abde
+  calls ConsoleVprintf0x24ce70 -> OsVprintf0x24cd32 -> UartPuts0x26bfda. UartPuts
+  first tries uartputs_hso0x26beda, otherwise calls uapi_uart_write0x240090. The
+  latter loops until all bytes enter FIFO (parameter timeout unused); lock at
+  0x26c13e uses an optional task mutex, NOT the no-OS IRQ-disabled branch.
+  Hardware capture is115200 baud; SDK mconfig UART0/UART2=115200,UART1=921600.
+  Confirm actual selected debug port/HSO branch and local callback duration before
+  claiming this explains a particular gap. Source first4 SAMPLE and SYNC prints
+  occur in Host callbacks and can occupy source task time. They must remain true
+  callback evidence if eventually deferred: retain generation, sequence, content
+  digest and capture timing, rather than moving prints and weakening the analyzer.
+  OsVprintf can allocate on oversize output; static observation scratch is not a
+  claim that the generic logger never allocates. Fault rows observed158..189B,
+  three task samples only, not steady per-frame printing. No new buffer/credit/
+  playback delay or source-origin shift is justified by this static finding.
+  Native RX rejection cause/status ABI, safe fault-to-new-generation transition,
+  pending-RX hardware cancellation and automatic recovery stay open. Goal ACTIVE.

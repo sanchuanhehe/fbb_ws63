@@ -273,3 +273,13 @@ owned-credit/timer accounting observations pass, but full PCM verdicts remain
 FAIL. Peer reset drains sampled owned TX resources without automatic new-session
 PCM; fault timer silence has no retained snapshot yet. See deadline-wake.txt and
 artifacts/ws63-audio/deadline-wake/release.json for source/image/log hashes.
+
+H12 follow-up, firmwarebec86689/toolcc4bc66a: separate request, resource retirement
+and notification remain visible in both valid peer-reset trials. PublicTX1 and
+native reservedTXPD2/buffers2 at fault become0 at later2001/2002ms observations;
+credits return2. Local source timer arms/signals are stable at45/60 across three
+fault snapshots, but no pendingRX cancellation or automatic new PCM session was
+exercised. This is WS63 hardware evidence of the sampled ownership transition,
+not proof of Hi3322 release semantics or full WS63 recovery. Strict fault-pool and
+PCM verdicts remain FAIL. Exact hashes, invalid trigger trial and normal role
+regressions:deadline-wake.txt,artifacts/ws63-audio/fault-deadline-wake/release.json.

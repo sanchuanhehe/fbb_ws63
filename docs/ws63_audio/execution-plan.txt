@@ -271,3 +271,14 @@ Peer reset: survivor TX1/credit1 and native reservations at fault become0/credit
 by2002ms observation. No pending RX cancellation, no timer fault snapshot and no
 automatic new session, so fault/recovery acceptance stays open. See deadline-wake.txt
 and artifacts/ws63-audio/deadline-wake/release.json for exact hashes and replays.
+
+2026-11-01 fault timer visibilitybec86689 + trigger isolationcc4bc66a: both valid
+peer-reset mappings show stable timer arms/notifications and delayed owned TX
+retirement, but RX cancellation exercise and automatic new-session PCM remain
+absent. One reverse trial was invalid because old post-flash START bytes triggered
+injection before fresh BOOT; retain it, corrected tool rejects it in raw replay.
+Normal role regressions still FAIL:forward formal298/299,reverse174/173; reverse
+native errors142 each. All normal owned credit/pool/timer observations pass.
+See deadline-wake.txt and fault-deadline-wake/release.json. Next investigate raw
+RX status and source callback blocking, then fault cleanup/new-generation recovery;
+no enlarged queues/cache, no TX success inference or M0-M5 closure.
