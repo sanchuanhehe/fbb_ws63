@@ -252,3 +252,10 @@ One-hour baseline completed: real receive failure (2026-11-02)
   PCM, calibrated E2E,640B reconfiguration,1000 lifecycles,100 recoveries per
   role, complete ordinary SLE and24h candidate runs remain unaccepted. M0-M5
   goal stays active; this failure is not hidden by successful resource release.
+
+First natural counter-wrap repair trial completed (2026-11-02)
+  See native-counter-carry.txt:38b385d9, G301/T305,720s,formalRX71988/71997,
+  observed one carry per board and no periodic stale/duplicate accumulation.
+  First-wrap failure is repaired in this tested mapping; zero fill8/3 and T
+  credit rejects3 remain. Original aggregateFAIL and all prior failure evidence
+  retained. No1h/24h, calibrated E2E, encryption or overall M0-M5 pass inferred.

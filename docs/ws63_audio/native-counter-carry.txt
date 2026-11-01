@@ -98,3 +98,71 @@ Acceptance still pending
   recovery despite valid radio observations is a separate open failure exit.
   HCI deferred timers,640B reconfiguration,secure PCM/nonce validation,calibrated
   <=100ms E2E,1000cycles/100recoveries per role and complete SLE remain open.
+
+Natural rollover hardware, G301/T305 (2026-11-02)
+  Firmware38b385d9 production source (the later starvation-watchdog c4159d713
+  is NOT installed). flash-pcm-counter-carry-node{1,2}-20261102-r1 both return0
+  for flashing and reset; signed hashes match the candidate above. Preflight:
+    artifacts/ws63-audio/pcm-counter-carry-preflight-20261102-r1.json
+  control-pcm-counter-carry-20261102-r1 completes normally after729.663702s
+  post-resets (750s capture allowance,720s configured PCM). No debugger counter
+  writes, no forced anchors, no private PCM header. Both real control lifecycles
+  complete with no native fault, reboot or Host stack overflow.
+
+                                G301/node1        T305/node2
+    submitted                       72000             71998
+    rejected credit / skipped         0/0               3/0
+    formal application RX           71988             71997
+    digital consumed                71982             71993
+    content errors / duplicates       0/0               0/0
+    zero fill                           8                 3
+    native starts / cancels       72033/0           72033/0
+    native wraps / high / low     1/1/6497          1/1/6497
+    native counter faults               0                 0
+    periodic accepted/delivered     71989             71997
+    periodic stale/duplicate          0/0               0/0
+    periodic invalid/overflow         0/0               0/0
+    service stop rejects                4                 0
+    public state rejects                1                 0
+    public cancel after callback        6                 4
+    final public TX/RX slots          0/0               0/0
+    final native free credits           2                 2
+    Host peak / capacity        2968/8192         2968/8192
+    local RX/consume max us          66940             73593
+    local trace span us         720077274         720016973
+
+  Both formal RX counts exceed65536 and the prior65521 stop point, with one
+  observed native carry and no periodic stale/duplicate accumulation. This
+  validates natural first-wrap delivery for THIS mapping and plaintext profile.
+  It is not inferred from a snapshot, controller completed count or software
+  unwrap of PCM content. Four retained sample CRCs independently regenerate;
+  endpoint bytewise checks every delivered frame. No full payload capture.
+
+  Source accepted->peer callback fractions: G->T71997/72000=99.99583333%,
+  T->G71988/71998=99.98611073%. Source accepted->digital consumption including
+  shutdown cancellations:99.99027778%/99.97777716%. These finite-run fractions
+  do not include the three rejected T offers in the accepted denominator; those
+  rejections remain failures in the duration fixture. No source skips.
+  Missing consumed frames and zero fill are not counted as success. Local maxima
+  have no cross-end calibration/error bound and do not prove<=100ms E2E.
+
+  Native RX descriptors72033 each; masked errors5(G)/3(T), queued/delivered/
+  released71993/71997, finalused0. Native TX accepted/programmed/returned/collected
+  all match; queued/inflight/done0. Credit/wake/deadline and counter ledgers PASS;
+  all143998 TX results remainUNCONFIRMED, bit13 observations all0. No claim that
+  a descriptor error or raw TX bit exactly identifies a specific missing SDU.
+  T tracking requested/applied1980/1980,cancelled/pending/invalid/fault0,max4us.
+
+  Original aggregate FAIL preserved and independent replay is exactly equal:
+  both retain pcm_callback_counts/pcm_tx_success failures. Duration observation
+  G PASS (not full acceptance); T FAIL because3rejected and71998submitted<72000.
+  Zero-fill-free is false. No verifier threshold changed to fit this result.
+  Evidence364files independently hashed:
+    artifacts/ws63-audio/pcm-counter-carry-hardware-evidence-20261102-r1/release.json
+  Read-only replay (exit1 is expected for retained aggregate FAIL):
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-counter-carry-20261102-r1 --output artifacts/ws63-audio/control-pcm-counter-carry-20261102-r1/NEW_REPLAY.json
+
+  Next: exchange physical roles with the SAME candidate, then verify the later
+  starvation exit separately. One-hour multiple wraps and24h, cancellation
+  across wrap in hardware, secure counters, targeted media-loss recovery,
+ 1000cycles/100faults per role,640B and full SLE remain open. No M0-M5 completion.
