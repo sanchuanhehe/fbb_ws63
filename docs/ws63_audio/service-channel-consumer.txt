@@ -1,0 +1,95 @@
+Configured native channel consumer — 2026-11-01
+================================================
+Source predecessor:6a8178657af5ebd43eb840723470d0b34420d7eb.
+M0-M5 remains ACTIVE. This private consumer is implemented and tested at mocked
+native boundaries, but NOT yet installed by audio_service_session/audio_control.
+On-air OPEN therefore still rejects; no new radio test or capability claim.
+
+Implementation
+--------------
+platform/ws63_service_channel.[ch] owns one static Host-task channel object.
+It installs a pure service admission hook and monotonic clock, consumes the
+owner's copied AP configurations and preserves its generation/operation epoch.
+The two-second operation deadline starts when the method queues work, including
+queue wait; late native cleanup cannot turn failure into success. The core's
+new channel_lost completion clears retired association on peer/parent loss
+while preserving configuration and fault. It is not a native teardown command.
+
+Only the current verified radio profile is admitted: both APs, 16kHz LE16 mono,
+320B/10ms, transport20ms/buffer60ms, no adaptation/retransmission request, equal
+nonzero set/group IDs. Profile limitations are explicit, not full M1/M2 support.
+Actual copied QoS supplies set/group, SDU length and SDU period. The pinned
+existing radio schedule remains group80*125us, one event, event interval46,
+slot4, pilots3, PDU327, max-time23, new-packets/flush1, CRC0x555555,
+feedback26/7. G selects a future instant from the live parent reference;
+T accepts G's actual instant/logical ID only after comparing all wire fields.
+No debugger or prewritten peer anchor is used by this implementation.
+
+G sends native LLCP establishment and waits for its actual ACK. T consumes the
+received indication, including an arrival between method acceptance and the
+consumer's first poll. Unsupported T parameters send standard reason14 through
+the existing native rejection transport, retry NO_CREDIT/BUSY within the original
+deadline and wait for actual opcode3 ACK. Because G may have created its event
+after the indication's link ACK, parent teardown is still required on this
+failure path. This is not yet a non-disconnecting rejection/retry implementation.
+
+Both roles use ws63_native_channel, requiring actual observed LINK_READY before
+reserving TX resources and initializing the RX assembler. Only then is OPEN work
+completed. The raw RX callback intentionally drops/counts pre-START input; it
+does NOT call the application or count PCM reception. Installing the reusable
+assembler is not a completed public RX path. No START/STOP consumer exists yet.
+
+RELEASE waits for real native retirement, drains bounded TX completion records,
+closes the TX pool, stops the assembler and allows native unbind before finishing
+the service work. Fault paths request actual parent destruction and retain work
+until references retire. A cancelled OPENING owner is closed before polling so
+that later scheduler admission cannot construct it after cancellation. Normal
+release supports reopening on the same parent with a fresh operation epoch.
+Wrong-task/ISR calls and stale generations are rejected. No heap is introduced.
+
+Hi3322 constraint check
+----------------------
+This change keeps separate PCM frame/SDU period, native event schedule and
+60ms requested RX buffering; it does not aggregate SDUs, reduce playback delay
+or infer Host units from Hi3322 parameter tables. No 5ms or2.5ms capability is
+advertised. See hi3322-reference.md. No end-to-end latency measurement was made.
+
+Verification
+------------
+host-service-consumer-20261101-r2:29 C ASan+UBSan groups PASS; LSan remains disabled
+under the documented ptrace restriction. The new group runs the real service
+owner/consumer/assembler with stubbed native device boundaries. It covers actual
+work copying/ACK gates, no pre-START delivery, role-T early indication, release
+retention, clean reopen, stop deadline/late cleanup, parent loss, TX allocation
+failure, cancellation before construction, unsupported profile rejection,
+rejection backpressure/actual-ACK gate, context and stale-event checks.
+r1 preceded rejection and extended timeout tests; r2 is the final snapshot.
+Existing Python evidence tools were not changed or rerun in this increment.
+
+build-service-consumer-node1-20261101-r1:ordinary RISC-V build and existing pinned
+ABI/link audits PASS. build.log confirms the consumer translation unit compiled.
+It is not referenced by the current application, so linker garbage collection
+may discard it; this build is NOT proof of native consumer call-site integration.
+Signed firmware SHA256:
+1749d98f687f5ffb135793b9b6fc3d0be20d901775dbca46fc31be3e758f3840.
+No node2 build, flashing, reset or hardware run in this increment. Existing event
+map images remain installed. Saved artifacts/ws63-audio/service-channel-consumer/
+release.json binds the eventual source commit, source comparisons and evidence.
+
+Reproduction (host files only, no device effects):
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Dependencies/outputs:tools/ws63_audio/README.txt. Raw source/log/ELF/map/firmware
+are under the named artifacts/ws63-audio test/build directories.
+
+Remaining integration and acceptance
+------------------------------------
+Install exactly one consumer in the real session, route ordinary LLCP callbacks,
+poll after failures/disconnect, perform requested parent teardown and unbind
+before closing service state. Connect local and peer accepted methods to one
+shared association without two radio owners or private readiness signaling.
+Then implement formal START/STOP/public PCM and service completion semantics.
+640B reconfiguration, security/MIC, calibrated consumption/recovery, long runs,
+normal SLE regression and all M5 gates remain incomplete. Historical startup
+map mismatch, packet loss, TXPD/heap anomalies and scheduling failures remain
+open; this milestone neither reproduces nor fixes them.

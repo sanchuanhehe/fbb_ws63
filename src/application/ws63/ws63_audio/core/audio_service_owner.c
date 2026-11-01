@@ -23,7 +23,7 @@ audio_result audio_as_owner_channel_backend(audio_as_owner *s,uint32_t gen,audio
     if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
     if(gen!=s->generation)return AUDIO_E_STALE;
     if(s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
-    s->admit=admit;s->channel_user=user;return AUDIO_OK;
+    s->admit=admit;s->channel_user=user;s->clock_us=NULL;return AUDIO_OK;
 }
 audio_result audio_as_owner_channel_take(audio_as_owner *s,uint32_t gen,audio_as_channel_request *out)
 {
@@ -71,6 +71,17 @@ static int media_matches(const audio_as_configuration *c,uint8_t media)
         if(c->metadata[pos]==3)return c->metadata[pos+1]==2 &&
             c->metadata[pos+2]==1 && c->metadata[pos+3]==media;
     return 0;
+}
+audio_result audio_as_owner_channel_lost(audio_as_owner *s,uint32_t gen,uint8_t mask,audio_result error)
+{
+    if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
+    if(gen!=s->generation)return AUDIO_E_STALE;
+    if(!mask || (mask&~3u) || error>=AUDIO_OK)return AUDIO_E_ARGUMENT;
+    if(s->queued || s->inflight)return AUDIO_E_BUSY;
+    if((s->associated&mask)!=mask)return AUDIO_E_STATE;
+    s->associated&=(uint8_t)~mask;
+    if(s->channel_fault==AUDIO_OK)s->channel_fault=error;
+    return AUDIO_OK;
 }
 uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int command,
     const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
@@ -134,8 +145,10 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
     reply[0]=req.opcode;reply[1]=req.count;*length=(uint16_t)offset;
     if(request.mask) {
         request.epoch=s->operation_epoch+1u;
+        s->dispatching=1;
+        if(s->clock_us)request.queued_us=s->clock_us(s->channel_user);
         request.ap[0]=s->ap[0];request.ap[1]=s->ap[1];
-        s->dispatching=1;audio_result admitted=s->admit(s->channel_user,&request);s->dispatching=0;
+        audio_result admitted=s->admit(s->channel_user,&request);s->dispatching=0;
         if(admitted!=AUDIO_OK) {
             for(unsigned i=0;i<2;i++)if(request.mask&(1u<<i))reply[code_offset[i]]=12;
         } else {

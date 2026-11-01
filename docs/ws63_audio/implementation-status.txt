@@ -6,8 +6,14 @@ original evidence boundaries; later entries supersede earlier implementation gap
 execution-plan.txt contains remaining contracts and ordered work packages.
 The goal must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:c17c7b651b9d820c26b016e914861cc4233a70bf.
-Latest increment: service-channel-work.txt adds bounded, copied asynchronous
+Current source predecessor:6a8178657af5ebd43eb840723470d0b34420d7eb.
+Latest increment:service-channel-consumer.txt implements the private native
+consumer of copied OPEN/RELEASE, real LLCP send/ACK/reject calls, native owner
+polling, data resource installation and failure retirement.29 host C groups and
+node1 compile/ABI audits pass. It is NOT installed in the application yet; no
+new hardware result, START/PCM or640B support. Next wire the real session and
+ordinary LLCP callbacks to this single consumer, including failure cleanup.
+Preceding service-channel-work.txt adds bounded, copied asynchronous
 OPEN/RELEASE ownership with generation/epoch and deferred resource retirement.
 28 host C/29 Python groups and node1 build pass. Real session close/local-release
 now refuse to erase retained work. No real admission consumer is installed yet:

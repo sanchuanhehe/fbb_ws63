@@ -877,3 +877,14 @@ component source and native/backend stubs, outputs retained build/log/JUnit and
 source hashes. No device effects. No production dummy backend is installed:
 on-air OPEN stays rejected until the real native consumer exists. See
 service-channel-work.txt in docs/ws63_audio for the exact unfinished bridge.
+
+Native configured-channel consumer (2026-11-01)
+---------------------------------------------
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+The29th C group tests the actual service owner/consumer with native device stubs,
+including ACK-gated open, real rejection-call scheduling, bounded queue/stop
+deadlines and retained failure resources. Same CMake/Clang/sanitizer dependencies,
+retained source/build/log/JUnit output and no device effects as above. A normal
+build compiles this source but the application does not install it yet; no new
+hardware/PCM capability follows. See docs/ws63_audio/service-channel-consumer.txt
+for supported profile, lifecycle responsibilities and pending session integration.

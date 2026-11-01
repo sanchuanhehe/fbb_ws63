@@ -19,6 +19,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_channel.c
+    ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_fsm.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
