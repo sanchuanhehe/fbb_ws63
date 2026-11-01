@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -54,6 +54,22 @@ def trace(node,role=None,retry=False):
 
 
 class PublicPCMEvidence(unittest.TestCase):
+    def test_cadence_and_raw_rx_are_separate_observations(self):
+        data=(b'[AUDIOPCM] END node=1 fault=0 submitted=4 skipped=2 rejected=1 received=3 rest\n'
+              b'[AUDIOPCM] SOURCE_TIMING polls=10 attempts=5 skip_events=1 records=1 gap_max_us=30000 phase_sum_us=1500 phase_max_us=500 scope=local-tcxo irq=0\n'
+              b'[AUDIOPCM] SOURCE_SKIP sample=0 index=3 missed=2 elapsed_us=30321 gap_us=30000 irq=0\n'
+              b'[AUDIOPCM] RX_NATIVE descriptors=8 errors=3 valid=5 queued=4 delivered=3 released=4 overflow=0 invalid=0 stale=1 used=0 high=1 missing_done=1 masked=3 error_or=32771 first_error=32769 last_status=32768 irq=0\n')
+        self.assertTrue(cadence_observation(data)['pass'])
+        for old,new in [(b'attempts=5',b'attempts=4'),(b'records=1',b'records=2'),(b'missed=2',b'missed=1'),
+                        (b'sample=0',b'sample=1'),(b'index=3',b'index=4'),(b'gap_us=30000',b'gap_us=40000'),
+                        (b'phase_max_us=500',b'phase_max_us=10000'),(b'valid=5',b'valid=6'),
+                        (b'masked=3',b'masked=4'),(b'queued=4',b'queued=5'),(b'first_error=32769',b'first_error=32772'),
+                        (b'received=3',b'received=4'),(b'irq=0',b'irq=1')]:
+            self.assertFalse(cadence_observation(data.replace(old,new))['pass'],old)
+        self.assertFalse(cadence_observation(data+data)['pass'])
+        self.assertFalse(cadence_observation(data.split(b'[AUDIOPCM] RX_NATIVE')[0])['pass'])
+        # Observation does not create any of the actual PCM success checks.
+        self.assertNotIn('pcm_tx_success',cadence_observation(data)['checks'])
     def test_fault_pool_evidence_is_narrow_and_requires_real_snapshots(self):
         data=b'[AUDIOCTRL] BOOT\nHOST_STACK_PHASE phase=7 point=0\nHOST_STACK_PHASE phase=8 point=0\n'
         data+=b''.join(f'[AUDIOPCM] FAULT_POOLS sample={i} elapsed_ms={t} tx_used=0 rx_used=0 credits=2 rx_cancelled=6 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'.encode()

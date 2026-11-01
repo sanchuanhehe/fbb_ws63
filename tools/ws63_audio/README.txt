@@ -1089,3 +1089,12 @@ attempt, NOT native acceptance or air delivery. The optional private backend hoo
 only wakes the owner after unlock. Independent analysis checks these counts against
 public submissions/native admission; failures remain failures. Legacy completion-
 only logs remain parsable. Header/context layout changes require component rebuild.
+
+Cadence diagnostic candidates also emit final SOURCE_TIMING, at most eight earliest
+SOURCE_SKIP records, and RX_NATIVE counters. analyze_control.py adds the separate
+cadence_observation only when markers exist; no PCM gate changes. Source phase/gap
+uses local STREAM polling time; raw native frames/status are not application SDUs
+or decoded CRC failures. No per-frame output/new capture command. Existing tests
+above cover malformed/contradictory evidence. See docs/ws63_audio/cadence-observation.txt
+for counter scope and reproduction. Building/analysis does not touch devices;
+control_campaign resets the authorized pair and serial_flash replaces the app.

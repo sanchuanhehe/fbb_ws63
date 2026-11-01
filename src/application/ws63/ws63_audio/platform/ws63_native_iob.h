@@ -26,6 +26,10 @@ typedef struct {
     uint32_t rx_descriptors,rx_error_frames;
     uint16_t last_rx_status;
     uint16_t used, high_water;
+    /* Raw descriptor diagnostics only: missing bit15 and mask0x3b3f may
+     * overlap. Do not name these CRC/MIC or count valid_frames as PCM SDUs. */
+    uint32_t rx_missing_done,rx_masked;
+    uint16_t rx_error_or,rx_first_error;
 } ws63_native_stats;
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
 audio_result ws63_native_iob_bind(uint16_t iob, uint16_t acb, uint32_t logical_id, uint32_t generation);

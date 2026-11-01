@@ -257,7 +257,12 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
         uint16_t status=u16(pd+2);
         ++stats.rx_descriptors;stats.last_rx_status=status;
-        if(!(status&0x8000u) || (status&0x3b3fu)) ++stats.rx_error_frames;
+        if(!(status&0x8000u))++stats.rx_missing_done;
+        if(status&0x3b3fu)++stats.rx_masked;
+        if(!(status&0x8000u) || (status&0x3b3fu)) {
+            if(!stats.rx_error_frames)stats.rx_first_error=status;
+            stats.rx_error_or|=status;++stats.rx_error_frames;
+        }
         if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
            !(status&0x3b3fu) && !((const uint8_t *)env)[265]) ++stats.valid_frames;
     }

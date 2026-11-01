@@ -14,6 +14,11 @@ static struct {
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
+    /* Short diagnostic endpoint only: bounded local source observations. No
+     * new wait, timestamp read, retry or callback on the per-frame path. */
+    uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
+    uint32_t source_polls,source_attempts,skip_events,skip_records;
+    struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
 } endpoint;
 
@@ -135,6 +140,14 @@ static void report(void)
     osal_printk("[AUDIOPCM] TX_PUBLIC_DELAY samples=%llu invalid=%llu sum_us=%llu max_us=%llu scope=local-tcxo irq=%u\r\n",
         (unsigned long long)s.tx_dispatch_samples,(unsigned long long)s.tx_dispatch_invalid,
         (unsigned long long)s.tx_dispatch_sum_us,(unsigned long long)s.tx_dispatch_max_us,endpoint.irq);
+    osal_printk("[AUDIOPCM] SOURCE_TIMING polls=%u attempts=%u skip_events=%u records=%u gap_max_us=%llu phase_sum_us=%llu phase_max_us=%llu scope=local-tcxo irq=%u\r\n",
+        endpoint.source_polls,endpoint.source_attempts,endpoint.skip_events,endpoint.skip_records,
+        (unsigned long long)endpoint.poll_gap_max,(unsigned long long)endpoint.phase_sum,
+        (unsigned long long)endpoint.phase_max,endpoint.irq);
+    for(unsigned i=0;i<endpoint.skip_records;i++)
+        osal_printk("[AUDIOPCM] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",
+            i,endpoint.skip[i].index,endpoint.skip[i].missed,(unsigned long long)endpoint.skip[i].elapsed,
+            (unsigned long long)endpoint.skip[i].gap,endpoint.irq);
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {
@@ -168,8 +181,24 @@ int audio_pcm_endpoint_poll(void)
         if(elapsed>=3000000 && endpoint.node==1) { op=AUDIO_STOP;break; }
         /* Bound both this campaign and the modulo-ramp identity domain. */
         if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
+        uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
+        if(now<previous) { endpoint.fault=AUDIO_E_STALE;return endpoint.fault; }
+        uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
+        if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
         uint32_t index=(uint32_t)(elapsed/10000);
         if(index<endpoint.next)return 0;
+        uint32_t missed=index-endpoint.next;
+        if(missed) {
+            ++endpoint.skip_events;
+            if(endpoint.skip_records<8) {
+                unsigned i=endpoint.skip_records++;
+                endpoint.skip[i].index=index;endpoint.skip[i].missed=missed;
+                endpoint.skip[i].elapsed=elapsed;endpoint.skip[i].gap=gap;
+            }
+        }
+        uint64_t phase=elapsed%10000;endpoint.phase_sum+=phase;
+        if(phase>endpoint.phase_max)endpoint.phase_max=phase;
+        ++endpoint.source_attempts;
         endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
         uint8_t pcm[320];uint32_t ticket;
         audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*160,pcm,sizeof(pcm));

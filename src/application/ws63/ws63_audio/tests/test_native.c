@@ -285,11 +285,13 @@ int main(void)
     present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
     uint8_t *frame_pd=ws63_test_em+g_em_gle_rx_desc_offset;unsigned old_parsed=parsed,old_released=freed;
     ws63_native_iob_stats(&s);uint32_t frames=s.valid_frames;
-    for(unsigned n=0;n<3;n++) {
-        frame_pd[2]=(uint8_t)(n==2?1:0);frame_pd[3]=0x80;env[265]=0;in_irq=1;
+    for(unsigned n=0;n<5;n++) {
+        frame_pd[2]=(uint8_t)(n==2?1:n==3?2:0);frame_pd[3]=0x80;env[265]=0;in_irq=1;
         evt_task_gle_iob_process_rx_desc_isr(env,0,7);in_irq=0;
     }
-    ws63_native_iob_stats(&s);assert(s.valid_frames==frames+2 && parsed==old_parsed+3 && freed==old_released+3);
+    ws63_native_iob_stats(&s);assert(s.valid_frames==frames+3 && parsed==old_parsed+5 && freed==old_released+5);
+    assert(s.rx_descriptors==5 && s.rx_error_frames==2 && s.rx_masked==2 && !s.rx_missing_done);
+    assert(s.rx_error_or==0x8003 && s.rx_first_error==0x8001 && s.last_rx_status==0x8000);
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
     puts("PASS host native-ABI model: RX copy/release/task delivery; 320/640 boundaries; bounded queue; quarantine; FSM transfer; real terminate envelope + state/timer ordering");
     return 0;

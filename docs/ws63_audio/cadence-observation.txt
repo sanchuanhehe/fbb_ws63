@@ -1,0 +1,73 @@
+Local cadence and native RX observation — 2026-11-01
+
+Why
+  b63dc5fc6 admission wake reduced public queue wait but reverse T skipped51
+  periods; forward skipped0. Both overallFAIL. See tx-completion-notify.txt and
+  tx-supply/release.json. Repeated forward with identical images, no changes:
+  control-pcm-tx-supply-forward-20261101-r2 original==independent replay, FAIL.
+  G301: submitted300,skipped0,rejected0,formalRX298; T305:public304/native303,
+  skipped0,credit reject1,formalRX300. One public copy cancels before dispatch.
+  Bad/duplicate/IRQ errors0. This does not reproduce51 skips or isolate cause.
+
+Implementation / scope
+  app/audio_pcm_endpoint.c keeps eight earliest skip records and aggregate source
+  poll/attempt counts, max poll gap and phase sum/max. All use the existing local
+  TCXO sample on STREAM entry, no extra per-frame clock read or prints. First
+  gap starts at START completion; subsequent gaps start at previous STREAM poll.
+  Records carry source elapsed,index,missed periods and poll gap. Phase is elapsed
+  modulo10000 at a generation attempt (including rejected submits), not actual
+  RF transmission time, submission-copy duration or peer time. Polls before the
+  next source index still contribute gap observations. STOP/outside STREAM does
+  not. Regressing source time faults instead of unsigned-underflow statistics.
+  Existing absolute source index/no catch-up bursts and all deadlines unchanged.
+  This short endpoint is bounded to10s; it is not a long-test statistics design.
+
+  platform/ws63_native_iob.c adds bounded counters for missing descriptor bit15,
+  mask0x3b3f nonzero, first raw rejected status and OR of rejected statuses. No
+  change to native parser/ownership; no allocation, printing or loop in ISR.
+  Existing native RX counters are printed once in Host after channel close via
+  static owner scratch, avoiding another large automatic snapshot. Counters are
+  global since adapter initialization, NOT per-session PCM delivery. Missing-bit
+  and mask predicates may overlap; valid frames can include empty radio frames.
+  Do not label unknown status bits CRC/MIC or treat a snapshot as formal RX.
+
+  SOURCE_TIMING/SOURCE_SKIP/RX_NATIVE are final bounded task records. Offline
+  pcm_session_evidence.cadence_observation checks accounting and format separately
+  from all PCM acceptance gates. It appears only for logs carrying these markers;
+  old replays remain unchanged. Observer pass means consistent counters, never
+  loss-free transmission, calibrated latency or successful recovery.
+
+Verification before hardware
+  host-cadence-observe-20261101-r2:33 ASan/UBSan C groups PASS. Native descriptor
+  observer tests retain native release calls, first/OR status and counts; endpoint
+  tests cover starvation, no retry burst,8-record saturation and backward time.
+  r1 failure was an invalid model input: a not-done descriptor was fed through the
+  model parser, whose release helper correctly rejects it. Use ready descriptors
+  with different error masks; production native parser/release gates not changed.
+  Missing-bit predicate is diagnostic for broken upstream assumptions, not proof
+  of safe native processing of such descriptors. Actual fault injection remains.
+  cadence-evidence-tests-20261101-r1.log:9 offline tests PASS, including inconsistent
+  counts, wrong/duplicate/missing records, status OR and IRQ counterexamples.
+  cadence-control-tests-20261101-r1.log:19 regression tests PASS.
+  build-pcm-cadence-node{1,2}-20261101-r1: builds and23 PCM call-site checks PASS,
+  existing config/Host/LLCP/service audits pass. Full hardware result follows.
+  stack-audit-cadence-20261101-r1: allocated audio SRAM inputs62959B, writable
+  inputs62945B. Shared Host/Controller, heap, stacks, alignment and EM excluded;
+  not whole-system budget. Selected OPEN reserved-at-edge2416B, entry sum2448B;
+  +16B versus the admission-wake candidate, not a whole-callgraph peak proof.
+
+Reproduce
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_control.py
+  python3 tools/ws63_audio/stack_audit.py BUILD artifacts/ws63-audio/NEW
+  Build/flash/control campaign use tools/ws63_audio/README.txt. Standard offline
+  analyze_control.py RUN --output RUN/independent-replay.json retains global FAIL.
+  Hardware commands reset/flash only the authorized pair; host/analyze tools do not.
+
+Next
+  Measure new records on both roles; identify skipped-source versus native-reject
+  loss, then change the responsible scheduling/lifecycle path with evidence.
+  No credit/cache enlargement, no raw-status success inference. Hi3322 H10/H11
+  remain structural references, not timing/ABI authority. Automatic recovery,
+  software restart, source rate, radio outcomes and M0-M5 remain incomplete.

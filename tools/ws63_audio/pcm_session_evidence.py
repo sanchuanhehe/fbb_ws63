@@ -87,6 +87,42 @@ def tx_notification_checks(data):
     return result
 
 
+def cadence_observation(data):
+    """Local source/native RX accounting, never a PCM/RF or timing acceptance gate."""
+    def rows(label, names, suffix=rb' irq=0\r?\n'):
+        pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+suffix
+        return [dict(zip(names,map(int,m))) for m in re.findall(pattern,data)]
+    sources=rows('SOURCE_TIMING','polls attempts skip_events records gap_max_us phase_sum_us phase_max_us'.split(),rb' scope=local-tcxo irq=0\r?\n')
+    skips=rows('SOURCE_SKIP','sample index missed elapsed_us gap_us'.split())
+    native=rows('RX_NATIVE','descriptors errors valid queued delivered released overflow invalid stale used high missing_done masked error_or first_error last_status'.split())
+    ends=re.findall(rb'\[AUDIOPCM\] END node=\d+ fault=-?\d+ submitted=(\d+) skipped=(\d+) rejected=(\d+) received=(\d+) ',data)
+    checks={'one_source_snapshot':len(sources)==data.count(b'[AUDIOPCM] SOURCE_TIMING ')==1,
+            'one_native_snapshot':len(native)==data.count(b'[AUDIOPCM] RX_NATIVE ')==1,
+            'source_accounting':False,'bounded_skip_records':False,'native_accounting':False}
+    if len(sources)==len(ends)==1:
+        s=sources[0];submitted,missed,rejected,received=map(int,ends[0]);n=s['attempts']
+        checks['source_accounting']=(0<n==submitted+rejected<=s['polls'] and
+            s['skip_events']<=missed and s['phase_max_us']<10000 and
+            s['phase_max_us']<=s['phase_sum_us']<=n*s['phase_max_us'])
+        total=sum(x['missed'] for x in skips)
+        checks['bounded_skip_records']=(len(skips)==data.count(b'[AUDIOPCM] SOURCE_SKIP ')==s['records']==min(8,s['skip_events']) and
+            (total==missed if s['skip_events']<=8 else total<=missed) and
+            all(x['sample']==i and x['missed']>0 and x['elapsed_us']//10000==x['index'] and
+                0<=x['elapsed_us']<10000000 and x['gap_us']<=s['gap_max_us'] and
+                (not i or skips[i-1]['index']<x['index']) for i,x in enumerate(skips)))
+    if len(native)==len(ends)==1:
+        r=native[0];received=int(ends[0][3]);errors=r['errors']
+        checks['native_accounting']=(errors+r['valid']<=r['descriptors'] and
+            max(r['missing_done'],r['masked'])<=errors<=r['missing_done']+r['masked'] and
+            received<=r['delivered']<=r['queued']<=r['released'] and
+            r['queued']==r['delivered']+r['stale']+r['used'] and r['used']<=r['high']<=12 and
+            r['error_or']<=65535 and r['first_error']<=65535 and r['last_status']<=65535 and
+            (r['error_or']&r['first_error'])==r['first_error'] and
+            (errors>0 or r['error_or']==r['first_error']==0))
+    return {'pass':all(checks.values()),'checks':checks,'sources':sources,'skips':skips,'native':native,
+            'scope':'local source polling and global native counters only; no RF loss cause, successful TX or calibrated E2E claim'}
+
+
 def fault_pool_checks(data):
     """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
     names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()

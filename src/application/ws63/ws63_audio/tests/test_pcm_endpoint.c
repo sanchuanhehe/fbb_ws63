@@ -62,6 +62,8 @@ static void full_lifecycle(unsigned node)
     }
     assert(endpoint.submitted==300 && transmissions==300 && endpoint.sent==300);
     assert(endpoint.received==300 && !endpoint.bad && !endpoint.duplicates && !endpoint.skipped);
+    assert(endpoint.source_polls==300 && endpoint.source_attempts==300 && !endpoint.skip_events);
+    assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     assert(endpoint.consumed==294 && !endpoint.zero && core.stats.latency_verified==0);
     clock_us=endpoint.origin+3000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
@@ -83,7 +85,23 @@ static void backpressure_and_starvation(void)
     clock_us+=50000;assert(audio_pcm_endpoint_poll()==0);
     assert(endpoint.skipped==4 && endpoint.rejected==2 && transmissions==2);
     assert(audio_pcm_endpoint_poll()==0 && endpoint.rejected==2); /* no relative catch-up burst */
+    assert(endpoint.source_polls==5 && endpoint.source_attempts==4 && endpoint.skip_events==1);
+    assert(endpoint.skip_records==1 && endpoint.skip[0].missed==4 && endpoint.skip[0].index==7);
+    assert(endpoint.skip[0].elapsed==70000 && endpoint.skip[0].gap==50000 && endpoint.poll_gap_max==50000);
     irq=1;assert(audio_pcm_endpoint_poll()==AUDIO_E_CONTEXT);irq=0;
+}
+static void bounded_source_observations(void)
+{
+    init(1);
+    for(unsigned i=0;i<20;i++) {
+        clock_us=endpoint.origin+(uint64_t)(i+1)*30000+321;
+        assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    }
+    assert(endpoint.source_attempts==20 && endpoint.source_polls==20 && endpoint.skip_events==20);
+    assert(endpoint.skip_records==8 && endpoint.skipped==41 && endpoint.phase_sum==6420 && endpoint.phase_max==321);
+    assert(endpoint.skip[7].index==24 && endpoint.skip[7].missed==2);
+    clock_us--;assert(audio_pcm_endpoint_poll()==AUDIO_E_STALE);
+    assert(endpoint.source_polls==20 && endpoint.source_attempts==20); /* no unsigned underflow */
 }
 static void validation_and_zero_fill(void)
 {
@@ -104,7 +122,7 @@ static void validation_and_zero_fill(void)
 }
 int main(void)
 {
-    full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();
+    full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();bounded_source_observations();
     for(unsigned op=0;op<6;op++)assert(checkpoints[op][1]);
     assert(checkpoints[6][1]);
     puts("public PCM endpoint Host models PASS; RF not tested");return 0;

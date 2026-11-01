@@ -321,6 +321,13 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,osal_in_interrupt());
+    /* Final task snapshot after channel close. Global since initialization,
+     * not per-session application delivery and not a raw-status decoder. */
+    static ws63_native_stats rx;ws63_native_iob_stats(&rx);
+    osal_printk("[AUDIOPCM] RX_NATIVE descriptors=%u errors=%u valid=%u queued=%u delivered=%u released=%u overflow=%u invalid=%u stale=%u used=%u high=%u missing_done=%u masked=%u error_or=%u first_error=%u last_status=%u irq=%d\r\n",
+        rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
+        rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
+        rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
 }
 audio_result audio_service_session_channel_poll(void)
 {

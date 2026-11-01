@@ -366,3 +366,11 @@ replaces M0-M5 nor resolves the original instruction-level fault attribution.
   OPEN selected2400B, SRAM inputs62439B. No extra task/stack; permanent event and
   fixed counters use static storage. All runtime/indirect/ROM/exception margins
   remain separate; notification is not a whole-program stack safety proof.
+
+2026-11-01 cadence/native RX observation candidate
+  stack-audit-cadence-20261101-r1 / build-pcm-cadence-node1-20261101-r1:
+  selected OPEN reservation2416B, entry sum2448B; audio SRAM allocated inputs
+  62959B (writable62945B), up376B from admission-wake62583B. Bounded8-record source
+  observation and static final RX scratch, no new tasks/stack. Indirect/ROM and
+  context costs remain unbounded by this selected path; hardware watermarks follow
+  cadence-observation.txt. Original4KiB failure and8KiB/7KiB policy unchanged.
