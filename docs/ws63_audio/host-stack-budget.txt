@@ -416,3 +416,8 @@ Deferred streaming snapshots (deferred-stream-trace.txt)
   LOS_TaskInfoGet and7168B enforcement remain; only UART emission is deferred.
   No new task stack or heap frame buffers. Full system/ROM/IRQ bounds unknown.
   Both32-edge audits and packed timer checks pass; hardware pending.
+  9ad1867b hardware: all four endpoint role trials peak2920B/8192B, no overflow.
+  Phase6 capture remains live while output follows release. SRAM writable inputs
+  65473B versus allocated inputs65487B (14B mapped readonly), excluding vendor
+  resources, stacks, heap, EM and padding. No whole-system upper bound claimed.
+  Both role evidence hashes:deferred-evidence-20261101-r1/release.json.

@@ -34,7 +34,7 @@ Evidence validation
 Reproduction (repository root; output paths under artifacts/ws63-audio)
   python3 tools/ws63_audio/test_host.py host-deferred-trace-20261101-r3 --sanitize
   python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
-  python3 -m unittest discover -s tools/ws63_audio -p test_analyze_control.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_control.py
   TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session
   python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
   python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
@@ -51,3 +51,67 @@ Validation before hardware
   Signed node1:c783a1bd1be72caec617a93f4c23a92acbf674471890d4b0c9f8327103fc83a7
   Signed node2:8fd4e5dc24b2599160cb92d9051a37e34d744563499ce17a1df943dd09fb87f2
   Hardware validation pending. Baseline failures remain; no M0–M5 acceptance.
+
+Hardware results for source9ad1867b629c01f210b14044d66643ce50eae2a3
+  artifacts/ws63-audio/deferred-evidence-20261101-r1/release.json pins109 files,
+  four successful flash records, both builds and independent replay comparisons.
+  Each build's121 archived component source files equal this commit. The only
+  additional task edit during campaigns corrected the documentation test command;
+  firmware/analyzer source was unchanged. Existing unrelated dirty files retained.
+
+  Reproduce authorized hardware actions (venv includes pyserial):
+   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/FLASH --entry ws63-audio --baud 460800
+   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py RUN --node1-build artifacts/ws63-audio/build-pcm-deferred-node1-20261101-r1 --node2-build artifacts/ws63-audio/build-pcm-deferred-node2-20261101-r1 --client-serial CLIENT --seconds 60
+   python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+  reverse: CLIENT23121305=node1/G,23121301=node2/T;
+  forward: CLIENT23121301=node1/G,23121305=node2/T.
+  RUN=control-pcm-deferred-{reverse,forward}-20261101-r1.
+  Both flash sessions terminated successfully before each reset/capture began.
+  App-only0x230000 updates; original backups untouched. Capture60s, source G3s
+  (300 periods), T continues until peer STOP (~3.06s). Existing local bench,
+  interference not calibrated/controlled; plaintext,320B/10ms,60ms target cache.
+
+  Role                         reverseG / reverseT / forwardG / forwardT
+  submitted                    300      /306       /300      /306
+  source skipped               0        /0         /0        /0
+  credit/full refusals         0/0      /0/0       /0/0      /0/0
+  state refusal at stop        0        /1         /0        /1
+  formal receive               301      /300       /301      /300
+  native delivered             306      /300       /306      /300
+  consumed                     294      /297       /294      /297
+  zero                         0        /0         /0        /0
+  local max residence us       70513    /61171     /70781    /60904
+  Host peak/8192B              2920     /2920      /2920     /2920
+  TX UNCONFIRMED               300      /306       /300      /306
+  DONE->FREE mean us            550.55   /370.67    /554.97   /199.43
+  DONE->FREE max us             928      /2154      /770      /293
+  T correction request/applied           8/8                 9/9
+
+  All content bad/duplicate/reordered/late/overflow/IRQ counters0; native
+  descriptors332/errors0 per endpoint. First four callback source frames0..3 in
+  all endpoints; independent digests match. Retired public TX/RX/native queue,
+  descriptors and buffers0; both native FREE credits2. TXaccepted/programmed/
+  returned/collected balance300 or306, no cancel/expiry/security in these runs.
+  Deferred trace capture/generation/ordering passes; no streaming sample/sync/
+  phase6 UART prints. Both6 observation groups pass. Both complete PCM results
+  remain FAIL solely pcm_tx_success (no positive air outcome), unchanged policy.
+
+Interpretation and remaining boundaries
+  Compared to bf868aea, source skips/credit refusals and first-four source gaps
+  disappear in both short role trials, supporting avoidable diagnostic blocking
+  as a contributor. No claim that all stalls/loss/root causes are eliminated.
+  G native306 vs formal301 remains a5-frame difference. Code suppresses new RX
+  admission/callbacks during STOPPING and clears receive state after safe native
+  retirement; current counters do not prove which boundary accounts for each
+  missing frame. Add explicit ingress/state/clear accounting before closing it.
+  Both T source polls attempt one submit after STOP has closed admission; it is
+  correctly refused and counted, but source cancellation needs earlier gating.
+  Formal vs consumed differences7/3 are retained; they are not successful digital
+  consumption and must be accounted across stop/discard paths, not counted as
+  delivery success or removed by larger playback buffers.
+  Local residence starts at public RX pool admission, ends at digital consumption;
+  no synchronized source clock or conversion error bound: not end-to-end100ms.
+  These trials do not demonstrate long-run99.9%, encrypted capacity, fault cleanup,
+  pending RX cancellation, software restart, automatic reconnection or M5.
+  Next: close stop-boundary ownership/accounting, trace native positive TX status
+  without equating retirement to success, then safe new-generation recovery.

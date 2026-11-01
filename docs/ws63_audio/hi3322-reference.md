@@ -330,3 +330,12 @@ Hi3322 completion-consumer evidence supports separate notification/resource
 ownership, not automatic ISO refill or UART performance claims. No Hi3322 ABI or
 clock algorithm is transferred. Hardware effect on source gaps is pending; TX
 UNCONFIRMED and recovery boundaries remain unchanged.
+
+9ad1867b WS63 hardware follow-up: both physical role trials have zero source skips
+and credit refusals,300/306 accepted submissions,301/300 formal PCM receives and
+no content/duplicate/native RX errors. DONE-to-FREE mean199–555us by endpoint;
+credits2 and owned pools0 at retirement. This measures WS63 task scheduling,
+not Hi3322 completion behavior. TX remains UNCONFIRMED; T stop-state refusal and
+G native-to-public5-frame difference are open. Local residence up to70.781ms is
+not calibrated E2E. Both full PCM verdicts FAIL; recovery remains incomplete.
+Exact evidence:deferred-stream-trace.txt and deferred-evidence-20261101-r1/release.json.
