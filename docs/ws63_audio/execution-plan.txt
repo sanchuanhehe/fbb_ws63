@@ -310,3 +310,11 @@ old-generation RX/TX ingress no longer faults a READY/new session.35 sanitized
 Host models pass. Not yet called by the connection manager; no automatic recovery
 or hardware result asserted. Next integrate real transport/timer/endpoint cleanup
 and250ms/1s/4s connection recovery, preserving prior failed-session evidence.
+
+0689de4a0 hardware regression:305G/301T normal two-stream observers pass, formal
+callbacks197/200,consume184/194;bad/duplicate/zero0,STOP pools0/credit2 and final
+native pools0. Overall legacy PCM remains FAIL. No rearm/new-session recovery was
+executed; unused APIs are linker-GC'd until manager integration.86 artifact hashes
+and both122-file source snapshots verified: fault-rearm-evidence-20261101-r1.
+Next work must implement manager+peer catalog/property/endpoint reset boundaries,
+not repeat this normal test as proof of recovery. See fault-recovery.txt.

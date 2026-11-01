@@ -90,3 +90,58 @@ Required next implementation (not done by this boundary)
      Reconfigure,OPEN,START,prebuffer and prove fresh formal PCM after recovery.
   4. Two-board both-survivor faults/role exchange, deadlines/resource accounting,
      controlled restart and long-run security/SLE/M5 requirements remain required.
+
+Cross-build boundary (0689de4a0)
+  build-pcm-rearm-node{1,2}-20261101-r1 cross-compiles the modified component.
+  The existing normal experiment does not call rearm. Linker GC omits
+  audio_backend_rearm/audio_ws63_host_rearm; audio_backend_generation is linked
+  through the production ingress gate. Do not claim the new rearm path was
+  executed by these images. It needs connection-manager integration and a fresh
+  link/call audit before hardware validation. Both normal link/timer audits pass.
+  Static audio SRAM inputs67410B/writable67396B, OPEN selected2432B unchanged.
+
+Connection-manager inspection for next step
+  audio_control.c:stage99 still returns before the normal stage10 LLCP close.
+  SSAP deletion wrapper closes native transport and attempts detach; its possible
+  BUSY/failure must be resolved before rearm, not ignored as a disconnect event.
+  audio_service_catalog_bind only changes generation; peer ranges/member counts,
+  phase and completed discovery remain from the old connection. Reset peer-only
+  fields after old callbacks quiesce; retain the once-registered local database.
+  audio_service_properties_connection currently changes conn/connected only.
+  Peer property discovery/read state and copied server requests need explicit
+  cancellation/reset, with old native completion ordering independently audited.
+  Those public native callbacks lack an explicit application generation; a new
+  connection ID alone must not be treated as complete stale-event isolation.
+  audio_pcm_endpoint_init rejects a second initialization. Add a guarded new-
+  session entry, preserve prior failure reports, verify native deadline cancelled,
+  reset per-session source/trace/cycle state, and use baseline lifetime stats.
+  These pending fields are not silently memset by the new core recovery API.
+
+Normal hardware regression of generation ingress (not fault rearm)
+  Firmware source0689de4a0;305=G/node1,301=T/node2. Both flash exits0.
+  control-pcm-rearm-normal-20261101-r1:two1s streams with real software STOP/START,
+  no intervening reset. Both restart observers PASS; original overall checker
+  remains FAIL (including unknown TX outcomes/legacy single-stream assumptions).
+  G/T submit/program/return/collect200/207,formal RX197/200,consume184/194;
+  content errors/duplicate/zero fill/source skip/reject/ISR callback0.
+  Per-STOP public pools0/credit2;final native nodes/TXPD/buffers/RX queues0.
+  Periodic lifetime accepted/delivered199/200 with two retired epochs; public
+  cancellation13/6 accounts for received-but-not-consumed frames. No E2E clock
+  calibration, long run, encrypted path, injected stale hardware event or fault
+  rearm/new-session delivery was exercised by this regression.
+  Host peak2920B/8192B both endpoints, recorded overflow0. Engineering gate only.
+
+  Images (SHA-256):
+  node1 0fc1c778cce07ad1fec551c14eba321a4c021e6477b79bb7eec9b015495d93fe
+  node2 d7d3a62e8492f8042593b288bb9539b3739fc77b6156b683063191516055e98d
+  fault-rearm-evidence-20261101-r1/release.json pins86 raw/artifact files,
+  both builds'122 retained source files equal0689de4a0, and independent raw replay
+  exactly equals the saved result. Files remain in ignored artifacts/ws63-audio/.
+
+  Reproduce hardware using the authorized serial_flash.py with node1->23121305,
+  node2->23121301 at460800baud, each --entry ws63-audio. Then:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/BUILD_G --node2-build artifacts/ws63-audio/BUILD_T --client-serial 23121305 --seconds 60
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+  First command resets both boards/captures UART; second is read-only and exits1
+  on the preserved overall FAIL. Do not rerun with an existing output directory.
+  Current two boards have this candidate and ended in normal release. Goal ACTIVE.

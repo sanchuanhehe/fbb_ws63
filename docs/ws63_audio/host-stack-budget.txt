@@ -477,3 +477,12 @@ TX bit13 bounded observation candidates
   r2 fault survivor G peak2920B/T3204B on8192B, recorded overflow0. Only the
   exercised paths and snapshot times; ROM/IRQ/encryption upper bounds unknown.
   Raw/phase logs,builds and static audits pinned by tx-bit13-evidence-20261101-r1.
+
+Safe rearm foundation / generation ingress regression0689de4a0
+  build-pcm-rearm-node{1,2}-20261101-r1:audio SRAM inputs67410B,writable67396B,
+  +6B retained backend counter/LCID metadata versus bd1a1967;OPEN selected2432B.
+  Unused fault-rearm entry points are linker-GC'd because manager integration is
+  pending; do not infer their hardware stack use from this image. Actual linked
+  generation filter normal two-stream run peaks2920B/8192B on both endpoints,
+  overflow0. Both linked/timer audits pass. No fault/IRQ/security whole-program
+  upper bound. fault-rearm-evidence-20261101-r1 pins86 files and exact source match.
