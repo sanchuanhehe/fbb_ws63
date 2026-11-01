@@ -144,3 +144,73 @@ Same-turn Host dispatch implementation (candidate; hardware pending)
   source-dispatch-build-evidence-20261102-r1/result.json pins builds and audits.
   Build flags and hardware reproduction remain the same as the trace baseline;
   replace startup-trace with source-dispatch in artifact names. Hardware pending.
+
+Hardware comparison of source-dispatch candidatee9ce4199
+  G=23121305/node1 and T=23121301/node2, both signed images above. Application
+  flashes and nRESET exits0, metadata hashes match. Two otherwise identical
+  control-pcm-source-dispatch-20261102-r1/r2 captures completed90.0756/90.0850s
+  after resets. Each has a one-shot T Host-ingress loss, then a normal new parent
+  with five-second G source at100SDU/s,320B. T continues through protocol STOP:
+  506 submissions are measured, not normalized to500. No aggregation or cache
+  change. The second run resets the same installed candidate without reflashing.
+
+  Fresh-session counts (G/T):
+                         submitted  formal RX  consumed  zero  bad/duplicate
+    r1                    500/506    500/500    493/497   1/0     0/0
+    r2                    500/506    501/500    494/497   0/0     0/0
+  No skipped or rejected source submissions in either fresh session. Both old
+  REARM_POOLS and final public/native pools zero, credit2. Directed media-loss
+  observer and separate formal-recovery observer both pass their bounded scope.
+  Local fault-to-RX G/T3736/3821ms inr1,3616/3702ms inr2: these are not calibrated
+  peer-ready recovery bounds. Both original full reports FAIL and archived
+  parser replays exactly match. G's missing old-generation TX_STARTUP capture
+  remains an integrity failure; no old scope is fabricated. TX outcomes remain
+  UNCONFIRMED; endpoint tx_error includes these and is not evidence of air loss.
+
+  Four joined fresh samples per device show public-return->native-submit:
+    r1 G199,158,188,164us; T197,189,144,163us
+    r2 G214,159,154,152us; T202,143,132,159us
+  In both runs native/program and peer formal sample wire sequences are G TX
+  16,17,18,19 and T TX14,15,16,17 for source frames0,1,2,3. Each formal sample
+  CRC regenerates in the independent recovery parser. The startup gap observed
+  in the instrumentation baseline is absent from these bounded captures.
+
+  T native submission->program averages976952/506=1930.74us (r1) and
+  1930978/506=3816.16us (r2), max2877/4306us; baseline5807901/505=11500.79us,
+  max12024us. Different start phases remain visible; no guaranteed margin or
+  cross-device E2E bound is claimed. Public dispatch uses a different boundary:
+  core acceptance->backend dispatch. Its cumulative max G/T109/106us (r1),
+  102/346us (r2), baseline655/2203us. Do not confuse these with the joined
+  API-return->native-copy values above. All are LOCAL TCXO observations.
+
+  Remaining failure: r1 G still zero-fills1. Its native RX phase record has one
+  descriptor error (bit0), ordinal382/event381; T has no native RX error. r2
+  both have zero RX errors and zero new-session zero-fill. No per-zero sequence
+  trace exists, so attribution of that exact zero-fill to event381 is plausible
+  but UNPROVEN. Do not call all missing frames fixed by dispatch or classify the
+  RX bit as a proven PHY/CRC cause without ABI evidence. Baseline's first-four
+  TX sequence gap and this later RX error are distinct observations.
+
+  Both hardware Host stack peaks2920/8192B, overflow0; sampled phase observations
+  are not all security/exception path bounds. Timing/source/generation tests and
+  both hardware reports/logs are pinned in
+  source-dispatch-hardware-evidence-20261102-r1/release.json (84 files), which
+  references source-dispatch-build-evidence-20261102-r1/result.json (552 files).
+  Source matches140 retained files per candidate and final host model snapshot.
+  Both original/replayed FAIL results and failed initial peer-reset-only CLI
+  invocation are retained; formal recovery uses existing observe() for each
+  manifest node, while --media-loss verifies only the selected fixture side.
+
+  Hardware reproduce (mutates authorized devices; existing images required):
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-source-dispatch-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-source-dispatch-node2-20261102-r1 --client-serial 23121305 --seconds 90
+  Read-only independent replay (exit1 preserves original full FAIL):
+    python3 artifacts/ws63-audio/control-pcm-source-dispatch-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-source-dispatch-20261102-r1 --output /tmp/source-dispatch-review.json
+  Directed Host-loss check (fresh output required):
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-source-dispatch-20261102-r1 --media-loss --output /tmp/source-dispatch-recovery.json
+
+  Next: exchange physical roles on this candidate, then sustained supply and
+  existing normal stop/restart/resource regressions. Investigate residual RX
+  errors without masking them with larger buffers.32-event sync loss,640B/20ms
+  activation/security/full SLE/calibrated E2E and original repetition/long tests
+  remain unfinished. This milestone removes one observed avoidable Host wait,
+  not all phase alignment, deadline/recovery or M0-M5 requirements.

@@ -680,3 +680,23 @@ sequence gap, not an ACK, a Hi3322 timing effect or a cross-device latency.
 See `startup-supply.txt` and startup-timing-hardware-evidence-20261102-r1 for
 hashes, local times, counts and remaining ambiguity. Both sessions resumed, but
 G zero-fill1 and original aggregate FAIL remain; M0-M5 stays open.
+
+
+## H30: Bounded same-owner dispatch, measured separately from RX errors
+
+Hi3322 task-driven supply remains a design reference; no native offsets or
+wire-period assumptions were copied. WS63 e9ce4199 uses the existing session/core
+poll once after the local producer returns, only if public TX copies are queued.
+Task/reentry guards, peer STOP, deadlines and native retirement credits remain.
+72 host models and both firmware builds pass their scope. In two G305/T301
+T-Host-loss recovery runs, four fresh T API-return->native-copy samples are
+132..202us, with continuous14..17 native/peer sample sequences. Native queue
+means1.93/3.82ms differ from the baseline11.50ms; phase still matters.
+
+Both runs restore actual old pools and formal new PCM. First run retains one
+G zero-fill and a separate native RX error at event381; exact correspondence is
+not proven. Repeat has zero new-session zero-fill/RX errors. Both original full
+verdicts remain FAIL. No calibrated E2E, physical-role swap, long-run or security
+claim follows. `startup-supply.txt` holds hashes, local timing boundaries, counts,
+commands and source-dispatch-hardware-evidence-20261102-r1. Next align/verify
+supply under exchanged roles and sustained load, preserving10ms/320B/60ms.
