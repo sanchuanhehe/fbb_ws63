@@ -77,3 +77,75 @@ Candidate firmware
   build-pcm-stop-ledger-node{1,2}-20261101-r1,32 linked checks each pass.
   Signed node1:b71a15d8ecbb3d50e4562fdb16066b68475aac04a08fd83683a9604cfab96285
   Signed node2:b7dd901f05492413c299dcd9ea655593ce7a3a625680b2974b2672f4a1b7b062
+
+Hardware evidence — source720c2a9d1
+  artifacts/ws63-audio/stop-ledger-evidence-20261101-r1/release.json pins108 files,
+  four successful flashes, both firmware ELFs/maps/packed images, source equality
+  (121 component files per build), stack/timer audits, raw UART and both independent
+  replays. Each replay equals the original control-result.json. No unrelated
+  worktree files entered the commit or the candidate change.
+
+  Commands (repository root; hardware operations use existing two-board consent):
+   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/FLASH --entry ws63-audio --baud 460800
+   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py RUN --node1-build artifacts/ws63-audio/build-pcm-stop-ledger-node1-20261101-r1 --node2-build artifacts/ws63-audio/build-pcm-stop-ledger-node2-20261101-r1 --client-serial CLIENT --seconds 60
+   python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+  RUN=control-pcm-stop-ledger-{forward,reverse}-20261101-r1.
+  forward CLIENT23121301=node1/G,23121305=node2/T; reverse CLIENT23121305=node1/G,
+  23121301=node2/T. Both flash session handles exited0 and metadata flash_exit0
+  was checked before each reset/capture. App0x230000 only; backups preserved.
+  60s capture, G3s/300 source periods, T306 periods before peer STOP; plaintext,
+  320B/10ms, two credits,60ms target cache. Existing local bench, RF interference
+  not calibrated. No debugger writes configure the negotiated stream.
+
+  Both physical mappings reproduce exactly these counts:
+                                        G           T
+    TX accepted/unconfirmed             300/300     306/306
+    source skipped/rejected             0/0         0/0
+    SOURCE_STOP gates                   0           1
+    native descriptors/errors           333/0       333/0
+    native delivered/service seen       306         300
+    service stopped                     4           0
+    periodic push/SDU delivery           302         300
+    public state refusal                1           0
+    public accepted/formal callbacks    301         300
+    digital consumed                    294         297
+    cancelled after callback            7           3
+    cancelled before callback/expired   0/0         0/0
+    native/public/periodic used at end   0           0
+    credits at end                      2           2
+    Host peak/stack bytes               2920/8192   2920/8192
+  Other service/public rejection classes, invalid content, duplicate, reordered,
+  late, overflow and ISR callback counters0. Native descriptors include empty
+  events and are not counted as PCM delivery. No silence was counted: zero_fill0.
+
+  Cross-layer equations close using independently incremented counters:
+    G:306=4+302;302=1+301;301=294+7.
+    T:300=300=300;300=297+3.
+  The same5-frame gap seen in9ad1867b is reproduced and attributed in this new
+  candidate. This does not retroactively prove the exact split in old logs.
+  Rejected/cleared frames remain discarded, not successfully consumed. Native
+  RX callback to service, periodic SDU delivery and formal app delivery remain
+  separate quantities. No pool-growth or hidden retry masks the differences.
+  Compared to9ad1867b, T SOURCE_STOP gate1 eliminates its state submit refusal1;
+  public/core admission rules are unchanged. Both6 existing observation groups
+  and the new ownership gate pass. Full PCM verdicts remain FAIL pcm_tx_success:
+  all native returns remain UNCONFIRMED, not positive air results or peer ACKs.
+
+  Public-pool admission->digital-consume maxima (local TCXO only):
+    forward G70551us/T61290us; reverse G70556us/T61300us.
+  No cross-device clock calibration/error bound, therefore no E2E100ms claim.
+  Both packed timer checks and32-edge audits pass; both static SRAM sums66031B
+  (writable66017B), selected OPEN2432B/entry2464B. Neither is a whole-system bound.
+
+Remaining work / next real lifecycle boundary
+  This closes normal STOP accounting for the exercised one-shot profile. It does
+  not establish software restart, fault recovery, repeated-session counter scope,
+  encrypted traffic or long-run/M5 acceptance. Current audio_control still exits
+  its one-shot stage; fault cleanup can retire resources but retains FAULTED.
+  Before creating a new generation: prove native/Host callback quiescence, public
+  TX credit balance, RX/partial-copy retirement, unbind old SSAP/native ownership
+  and retain rejection of stale events. Do not memset/reinitialize a live core.
+  Add per-session counter baselines before multi-start ledger verification.
+  Then implement connection discovery/auth/backoff250ms/1s/4s independently of
+  audio reconfigure/OPEN/START/prebuffer, with user-stop cancellation. Positive
+  TX status semantics and calibrated playback timing remain separate open work.

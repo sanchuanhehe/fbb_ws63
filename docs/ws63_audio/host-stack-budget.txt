@@ -430,3 +430,8 @@ STOP/RX ledger candidate (rx-stop-accounting.txt)
   tx_ledger_report176->192B. audio_backend_receive entry64B unchanged. These are
   local frames, not whole-chain/ROM/context maxima; no task/payload pool added.
   Live8KiB/7KiB watermark gate remains. Hardware and fault paths pending.
+  node2 audit matches66031B/66017B and2432B selected OPEN. Packed timer checks
+  pass both nodes. 720c2a9d1 normal role trials: all four endpoint peaks2920B on
+  8192B, no overflow. Configuration/OPEN/START/steady/STOP/RELEASE/parent-close
+  checkpoints pass for exercised paths only. Fault/encrypted/general ISR bounds
+  remain unproven. stop-ledger-evidence-20261101-r1/release.json pins evidence.

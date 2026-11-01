@@ -346,3 +346,13 @@ Hi3322 release/report separation motivates explicit accounting, not inferred
 success. Accepted PCM, formal callback, consumption and cancelled copies stay
 separate. This candidate is host-tested; hardware boundary attribution is pending.
 No positive TX bit, recovery or Hi3322 hardware claim follows from these counters.
+
+720c2a9d1 WS63 hardware: both role mappings close native->service->periodic->public
+RX accounting. G306 native callbacks =4 stop-gated +302 periodic deliveries;
+302 public ingress =1 state refusal +301 formal callbacks;301=294 consumed +7
+cancelled after callback. T300=297 consumed +3 cancelled. Source STOP gate removes
+T's unnecessary post-close TX attempt. This applies H12 separation with WS63
+runtime evidence; cancellations are not successful PCM. Both full PCM verdicts
+still fail unconfirmed TX, no automatic recovery or Hi3322 hardware conclusion.
+Exact hashes/commands/results:rx-stop-accounting.txt and
+artifacts/ws63-audio/stop-ledger-evidence-20261101-r1/release.json.
