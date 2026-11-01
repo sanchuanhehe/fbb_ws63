@@ -6,11 +6,11 @@ original evidence boundaries; later entries supersede earlier implementation gap
 execution-plan.txt contains remaining contracts and ordered work packages.
 The goal must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:467ed6f5c92d705405668f261df92a26bb5a166f.
-Current event-NTF foundation: service-event-notification-milestone.txt and
-artifacts/ws63-audio/service-event-notification-milestone/release.json.
-Latest hardware remains pcm-observation-milestone.txt/service-owner-hardware.txt:
-real pre-channel configuration is tested, but configured ISO OPEN is not.
+Current source predecessor:e1b2fa037cec0bf97fac85e4bbbfc40195d4f781.
+Current service event integration: service-event-hardware.txt and
+artifacts/ws63-audio/service-event-hardware/release.json.
+Latest hardware covers both physical role mappings, actual1018 notifications
+and pre-channel AP release. Configured ISO OPEN is still not implemented.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -210,3 +210,17 @@ validated lists only from poll. Ordinary property and IND/ACK paths delegate.
 The audio service has NOT enabled these APIs yet. IND/shared native ACK flow
 control, server-initiated release ownership and real ISO OPEN/START/STOP remain
 integration requirements. Native event transport is not full service admission.
+
+Server-initiated pre-channel release (2026-11-01; both physical role mappings)
+-------------------------------------------------------------------------
+service-event-hardware.txt supersedes the preceding unbound-event gap. Actual
+registered/discovered1018 handles now route server-initiated release through the
+single Host owner. Queue-full retains configuration, same-drain RSP/NTF order
+cannot resurrect peer state, and stale/ISR callbacks do not mutate this owner.
+26 host sanitizer groups,25 Python evidence groups and both RISC-V builds pass.
+Both role mappings pass10 methods/10 reads and one event TX/RX per endpoint,
+with canonical wire matching, task callback and actual released AP readback.
+The later separate80-frame PCM fixture passes each direction and resources
+return to baseline. Independent replays match; historical76/80/TXPD failures
+remain unexplained. Native ISO association and active-stream release are NOT
+driven by this configuration owner yet. Full event IND/security remain open.

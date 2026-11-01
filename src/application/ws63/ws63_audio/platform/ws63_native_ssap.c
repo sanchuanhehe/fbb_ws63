@@ -62,6 +62,9 @@ static int native_idle(binding *b)
     const uint8_t *p=b->link;
     return !u32(p+4) && !u32(p+8) && !(p[31]&1u);
 }
+/* Optional bounded fixture observation. No protocol decisions or ownership. */
+__attribute__((weak)) void ws63_native_ssap_event_trace(int sent,uint16_t lcid,const uint8_t *p,uint16_t n)
+{ (void)sent;(void)lcid;(void)p;(void)n; }
 static audio_result send_packet(void *user,const uint8_t *p,uint16_t n)
 {
     binding *b=user;
@@ -75,7 +78,7 @@ static audio_result send_packet(void *user,const uint8_t *p,uint16_t n)
     memset(buffer,0,20); put16(buffer,(uint16_t)(n+16u)); put16(buffer+2,16); buffer[8]=1;
     memcpy(buffer+20,p,n);
     int r=send(buffer,b->link); /* ownership transfers, including failed sends */
-    if (r==0) { ++stats.send_accepted; return AUDIO_OK; }
+    if (r==0) { ++stats.send_accepted;ws63_native_ssap_event_trace(1,b->lcid,p,n);return AUDIO_OK; }
     ++stats.send_failed; return AUDIO_E_DATA; /* never retry a transferred PDU */
 }
 static uint8_t access_method(void *user,uint16_t handle)
@@ -291,6 +294,7 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
     ingress_packet *q=&b->ingress[(b->head+b->count)%AUDIO_SSAP_QUEUE];
     q->generation=b->core.generation; q->length=length; memcpy(q->data,p,length);
     ++b->count; ++stats.received; osal_irq_restore(key);
+    ws63_native_ssap_event_trace(0,b->lcid,p,length);
 }
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out)
 {

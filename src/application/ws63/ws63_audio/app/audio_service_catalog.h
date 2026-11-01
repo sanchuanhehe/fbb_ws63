@@ -10,4 +10,5 @@ void audio_service_catalog_service(const ssapc_find_service_result_t *,errcode_t
 audio_result audio_service_catalog_bind(uint16_t lcid,uint32_t generation);
 audio_result audio_service_catalog_peer(uint16_t lcid);
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer);
+audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer);
 #endif

@@ -148,9 +148,26 @@ void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)
     for(unsigned i=0;i<n;i++)osal_printk("%02x",p[i]);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());
 }
+static void event_wire(const char *direction,uint16_t lcid,const uint8_t *p,uint16_t n)
+{
+    static unsigned captured;
+    if(n<2 || n>16 || p[0]!=AUDIO_SSAP_NTF || !(p[1]&4u) || captured>=4)return;
+    static const char hex[]="0123456789abcdef";char value[33];
+    for(unsigned i=0;i<n;i++) { value[2*i]=hex[p[i]>>4];value[2*i+1]=hex[p[i]&15u]; }
+    value[2*n]=0;++captured;
+    osal_printk("[AUDIOCTRL] PCM_EVENT_WIRE direction=%s lcid=%u length=%u pdu=%s irq=%d\r\n",direction,lcid,n,value,osal_in_interrupt());
+}
+void ws63_native_ssap_event_trace(int sent,uint16_t lcid,const uint8_t *p,uint16_t n)
+{ event_wire(sent?"tx":"rx",lcid,p,n); }
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;
     if(!catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_method;*peer=catalog.method;return AUDIO_OK;
+}
+audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer)
+{
+    if(!local || !peer)return AUDIO_E_ARGUMENT;
+    if(!catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
+    *local=catalog.local_event;*peer=catalog.event;return AUDIO_OK;
 }

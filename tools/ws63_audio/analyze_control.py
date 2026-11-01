@@ -3,6 +3,7 @@
 import argparse
 from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
+from service_event_evidence import event_checks, event_pair_matches
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -105,7 +106,12 @@ def analyze(out, *, result_path=None):
         checks['config_manifest']=bool(expected.get('service_config_audit'))==bool(b'PCM_CONFIG_' in data)
         if expected.get('service_config_audit'):
             checks['config_flags']=bool(expected.get('service_properties_audit') and expected.get('service_db_audit'))
-            config_valid,config_row=config_checks(data,service_row,property_row);checks.update(config_valid)
+            config_valid,config_row=config_checks(data,service_row,property_row,expected.get('service_event_audit',False));checks.update(config_valid)
+        event_row={}
+        checks['event_manifest']=bool(expected.get('service_event_audit'))==bool(b'PCM_EVENT_' in data)
+        if expected.get('service_event_audit'):
+            checks['event_flags']=bool(expected.get('service_config_audit'))
+            event_valid,event_row=event_checks(data,service_row);checks.update(event_valid)
         if expected.get('syncword_audit'):
             vectors=syncword_expected()
             signature=(f"SYNCWORD vectors={vectors['vectors']} hash={vectors['hash']} "
@@ -213,6 +219,7 @@ def analyze(out, *, result_path=None):
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
+        if event_row: boards[sn]['service_events']=event_row
         if lifecycle: boards[sn]['lifecycle']=lifecycle
         if timing_row: boards[sn]['tx_timing']=timing_row
         if periodic: boards[sn]['periodic_sdu']=periodic
@@ -239,8 +246,11 @@ def analyze(out, *, result_path=None):
     same_properties=not property_audit or property_pair_matches(boards)
     config_audit=any(e.get('service_config_audit') for e in manifest['expected_boards'].values())
     same_config=not config_audit or config_pair_matches(boards)
+    event_audit=any(e.get('service_event_audit') for e in manifest['expected_boards'].values())
+    same_events=not event_audit or event_pair_matches(boards)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events,
+            'service_event_pair_matches':same_events if event_audit else None,
             'service_config_pair_matches':same_config if config_audit else None,
             'service_db_pair_matches':same_service if service_audit else None,
             'property_pair_matches':same_properties if property_audit else None,

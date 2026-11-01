@@ -793,3 +793,27 @@ commands compile the new opt-in API but the audio service does not call it yet.
 Do not label this as RF event delivery or ISO lifecycle completion. Event IND
 requires shared native indication/ACK flow control; currently not implemented.
 See docs/ws63_audio/service-event-notification-milestone.txt for evidence paths.
+
+Standard1018 server-initiated release on two boards
+--------------------------------------------------
+New --service-config builds enable the event API through the actual local and
+discovered1018 handles. They retain the earlier method release at step5, and
+replace step10's method release with one server-initiated event per endpoint.
+Current sequence:10 method transactions,10 AP readbacks,1 sent/received event.
+The explicit commissioning harness waits for actual configured AP reads before
+requesting local release; this test barrier is not required by the protocol.
+Queue-full does not clear configuration. Task callback updates peer AP state;
+ordinary native property reads independently confirm released configuration.
+ python3 tools/ws63_audio/test_service_event_evidence.py
+ python3 tools/ws63_audio/test_service_config_evidence.py
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+Build/flash/control_campaign commands above remain valid. Build manifests add
+service_event_audit; old artifacts retain the11-method baseline and cannot be
+silently reinterpreted as event runs. service_event_evidence.py checks canonical
+event-bit NTF wire bytes, actual/discovered handles, task-context records,
+cross-board TX/RX and read-after-event order. Campaign snapshots retain it.
+The Python commands are synthetic, device-free tests. serial_flash writes the
+authorized app partition and resets its chosen board; control_campaign resets
+the authorized pair and captures UART. Build/replay do not touch hardware.
+This is pre-channel release, not termination of an active configured PCM stream.
+For actual results, hashes and open gates see service-event-hardware.txt in docs/ws63_audio.

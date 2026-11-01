@@ -50,7 +50,7 @@ def vectors(step, local_media, peer_media):
     return bytes(request), bytes(response), reads
 
 
-def config_checks(data, service, properties):
+def config_checks(data, service, properties, event_release=False):
     def rows(pattern): return list(re.finditer(pattern+rb' irq=0\r?\n', data))
     # The bind scope follows irq, unlike payload lines.
     binds = list(re.finditer(rb'PCM_CONFIG_BIND generation=(\d+) method=(\d+) peer_method=(\d+) local_media=(\d+) peer_media=(\d+) irq=0 scope=prechannel-config-partial-MCP\r?\n', data))
@@ -59,12 +59,13 @@ def config_checks(data, service, properties):
     served = rows(rb'PCM_CONFIG_SERVE handle=(\d+) error=0 ap1=(\d+) ap2=(\d+) request=([0-9a-f]+) response=([0-9a-f]+)')
     reads = rows(rb'PCM_AP_READ step=(\d+) ap=([12]) length=(\d+) value=([0-9a-f]+)')
     closes = rows(rb'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0')
-    done = list(re.finditer(rb'PCM_CONFIG_DONE transactions=11 reads=10 irq=0 scope=prechannel-not-ISO\r?\n', data))
+    transactions = 10 if event_release else 11
+    done = list(re.finditer(rb'PCM_CONFIG_DONE transactions='+str(transactions).encode()+rb' reads=10 irq=0 scope=prechannel-not-ISO\r?\n', data))
     checks = {
         'config_bind': len(binds)==data.count(b'PCM_CONFIG_BIND ')==1,
-        'config_calls': len(calls)==data.count(b'PCM_CONFIG_CALL ')==11,
-        'config_replies': len(replies)==data.count(b'PCM_CONFIG_REPLY ')==11,
-        'config_served': len(served)==data.count(b'PCM_CONFIG_SERVE ')==11,
+        'config_calls': len(calls)==data.count(b'PCM_CONFIG_CALL ')==transactions,
+        'config_replies': len(replies)==data.count(b'PCM_CONFIG_REPLY ')==transactions,
+        'config_served': len(served)==data.count(b'PCM_CONFIG_SERVE ')==transactions,
         'config_readback': len(reads)==data.count(b'PCM_AP_READ ')==10,
         'config_done': len(done)==data.count(b'PCM_CONFIG_DONE ')==1,
         'config_closed': len(closes)==data.count(b'PCM_CONFIG_CLOSE ')==1,
@@ -91,8 +92,9 @@ def config_checks(data, service, properties):
     read_ids = [(int(m[1]),int(m[2])) for m in reads]
     checks['config_order'] = (read_ids==[(n,ap) for n,ap,_ in read_expected]
         and binds[0].start()<calls[0].start() and binds[0].start()<served[0].start()
-        and all(calls[i].start()<replies[i].start()<(calls[i+1].start() if i<10 else done[0].start()) for i in range(11))
-        and all(replies[int(m[1])].start()<m.start()<(calls[int(m[1])+1].start() if int(m[1])<10 else done[0].start()) for m in reads)
+        and all(calls[i].start()<replies[i].start()<(calls[i+1].start() if i+1<transactions else done[0].start()) for i in range(transactions))
+        and all((data.find(b'PCM_EVENT_RX ') if event_release and int(m[1])==10 else replies[int(m[1])].start())<m.start()<
+                (calls[int(m[1])+1].start() if int(m[1])+1<transactions else done[0].start()) for m in reads)
         and served[-1].start()<closes[0].start() and done[0].start()<closes[0].start()<data.find(b'END expected_rejection=1'))
     result = {'calls':[p.hex() for p in call_bytes], 'replies':[p.hex() for p in reply_bytes],
               'served_requests':[m[4].decode() for m in served], 'served_replies':[m[5].decode() for m in served]}

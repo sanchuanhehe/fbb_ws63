@@ -1,0 +1,108 @@
+Standard1018 server-initiated release — 2026-11-01
+=================================================
+Source predecessor:e1b2fa037cec0bf97fac85e4bbbfc40195d4f781.
+Exact committed source, firmware, tests, original UART and independent replay
+hashes are bound in artifacts/ws63-audio/service-event-hardware/release.json.
+M0-M5 remains ACTIVE/incomplete. This is real pre-channel service event traffic,
+not configured ISO OPEN, active-stream release or a complete public PCM backend.
+
+What changed and why
+--------------------
+app/audio_service_catalog.c exposes the actual registered/discovered1018 handles.
+app/audio_service_session.c registers the receive callback with the single native
+Host SSAP owner. No private event UUID, property-notification substitution, CCC
+write or debugger injection is used. T/XS20001 table77 and T/XS30003 table23 /
+8.2.7 are the selected contracts (evidence in the notification foundation note).
+
+audio_service_session_release_local validates unique AP IDs and existing local
+configuration, reserves a copied event in the bounded SSAP queue, then clears
+configuration. Queue-full, bad parameters, unconfigured AP or wrong context do
+not clear state. OK means notification ownership only; NTF has no confirmation.
+The receive callback validates the complete AP list before updating peer state,
+checks generation and actual peer event handle, and ignores a release already
+unconfigured as required by8.2.7. It never calls application logic in ISR.
+START/STOP events cannot start a nonexistent association and remain unhandled
+by this partial service; IND/shared native ACK flow control is still pending.
+
+The current client state mirror belongs to the explicit commissioning harness,
+not the future complete public session API. A successful configuration response
+updates that mirror before a following event in the same Host drain. Merely
+examining the saved response on the next poll must not resurrect released state.
+The local owner still cannot own native ISO resources; do not reuse this release
+routine for active ISO until asynchronous teardown/retained-resource rules exist.
+
+The first method-based release at step5 remains. The last step10 is now the
+alternative standard server-initiated release:10 method transactions,10 actual
+AP readbacks and1 sent/received event per board. A test-only read barrier waits
+until the peer has requested both configured AP values before initiating local
+release, avoiding a race with the preceding read assertions. It is not a new
+wire handshake, normal protocol requirement or hidden successful ISO operation.
+Old11-method artifacts retain their original checks. New build/campaign manifests
+require service_event_audit and cannot silently accept missing event evidence.
+
+Bounded optional observations in ws63_native_ssap.c and the catalog record copied
+RX ingress and native-transport-accepted TX separately. They do not alter protocol
+decisions or replace application receipt. Small event wire logs use one bounded
+print each. Exact observed release NTF with actual handle18:
+  0f 07 12 00 04 00 03 02 01 02
+opcode0f / single-fragment + event-bit07 / handleLE16 / lengthLE16=4 /
+release event03 / count02 / AP1 / AP2. Independent checker requires each board's
+TX bytes to match the other board's RX, a task callback after RX, and subsequent
+unconfigured AP readbacks01010000/02020000. Queue acceptance alone cannot pass.
+
+Builds and reproducibility
+--------------------------
+From repository root, replace NEW names with fresh artifact directories:
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_service_event_evidence.py
+ python3 tools/ws63_audio/test_service_config_evidence.py
+ python3 tools/ws63_audio/test_control.py
+ python3 tools/ws63_audio/test_pcm_observation_evidence.py
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Build node2 sequentially with the same flags and --control-node 2.
+Dependencies and exact flash/reset commands are in tools/ws63_audio/README.txt;
+flash/campaign metadata preserve commands, authorized serial and UART mappings.
+Only app0x230000 was flashed; original ROM/Flash/r40/16B/wide-window backups remain.
+
+Retained artifacts under artifacts/ws63-audio:
+- host-service-event-20261101-r1:26/26 ASan/UBSan C groups,25 Python evidence
+  groups. LSan remains disabled for the existing ptrace restriction. Tests cover
+  failed queue reservation, duplicate/invalid AP, stale/ISR callback, ignored
+  repeated release and same-drain response/event state isolation; no RF claim.
+- build-service-event-node1-20261101-r1 and node2 equivalent: native RISC-V
+  build plus existing ABI/link audits pass. Signed application SHA256:
+  node1:1fe5420178c5b9070ec8656681b24c21274de5e3243d04f4066a960649b3db4d
+  node2:81b9c27c45efe1d3e25c6e56a74b3a16c6419124714f09db98f5cf59692d663e
+- flash-service-event-{301,305}-node{1,2}-20261101-r1: four authorized flashes,
+  forward then swapped mapping,460800baud; all raw flash/reset logs retained.
+- control-service-event-forward-20261101-r1:301G/node1,305T/node2. PASS with
+  matching independent-replay.json. Each endpoint10 methods/10 AP reads,
+  actual event TX/RX and task state update; actual AP reads confirm release.
+  Separate periodic PCM fixture80/80 each direction; global TXPD G10->10,T9->9,
+  buffers6->6 and local reservations0->2->2->0. Native termination/parent cleanup
+  complete. No new attribution of historical loss/pool-change failures.
+- control-service-event-reverse-20261101-r1:305G/node1,301T/node2. PASS with
+  matching independent-replay.json. Each endpoint again10 methods/10 reads,
+  event wire/callback/released-state checks and separate PCM80/80. Global-plus-
+  local TXPD G10/T9 and buffers6 stay constant across all four snapshots;
+  local reservations return0. Native termination and parent cleanup complete.
+
+Capture limit60s is NOT continuous PCM duration. Existing fixture sends80
+320B ramp SDUs per direction at nominal10ms; the configured service was already
+released before that independent fixture. Therefore neither event success nor
+the short PCM pass proves configured-service PCM, one-hour/24-hour stability,
+encrypted traffic, calibrated100ms playout, recovery or complete SLE regression.
+Queue-full and stale-generation event paths are host-only in this milestone.
+GT-TE/third-party interoperability remains unexecuted.
+
+Next: real configured ISO ownership
+-----------------------------------
+Do not emit a fabricated "ISO ready"1018 event:30003 defines none. OPEN response
+acceptance must reserve work; internal completion must follow real LLCP/native
+association and installed paths. Extract the existing one-shot lifecycle's
+normal native calls into an explicit request/complete owner, without its timer-
+driven automatic PCM/start/stop. Both configured APs and actual negotiated QoS
+must drive it; failed or timed-out stop retains possibly referenced resources.
+Then connect START/STOP/RELEASE events and public PCM callbacks to those states.
+Preserve the earlier76/80 and TXPD9->10 failures and all scheduler/ACB records;
+new short passes do not close those investigations or any M0-M5 gate.
