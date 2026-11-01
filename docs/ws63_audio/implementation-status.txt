@@ -1,7 +1,12 @@
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
-Current source predecessor:620849a711c492710412737d00070549265fc63b.
+Current source predecessor:0a1a4088f037dfc99514505ff2c0cdb3fe42992e.
+
+Latest response boundary: deferred-method-response.txt adds a reserved final
+SSAP response with generation/serial isolation and unchanged request timeout.
+30 C sanitizer groups and node1 SDK build pass; no hardware test. START/STOP
+still require the actual consumer and use of this opt-in response path.
 
 Latest prerequisite: native-tx-pause.txt adds task-owned pause/quiescent/resume
 without releasing the associated channel or in-flight native references.30 C

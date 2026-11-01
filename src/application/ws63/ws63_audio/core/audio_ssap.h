@@ -50,9 +50,10 @@ typedef struct {
     uint64_t deadline_ms; uint8_t data[AUDIO_SSAP_MESSAGE+4u]; /* largest logical prefix */
 } audio_ssap_assembly;
 typedef struct {
-    uint8_t active, opcode, error, request_opcode;
+    uint8_t active, opcode, error, request_opcode, deferred;
     uint16_t handle, length, offset; uint8_t data[AUDIO_SSAP_MESSAGE];
 } audio_ssap_tx;
+typedef struct { uint32_t generation,serial; } audio_ssap_response_token;
 typedef struct {
     audio_ssap_ops ops;
     audio_result transport_error; /* latched; callbacks only from poll */
@@ -75,6 +76,9 @@ typedef struct {
     uint16_t peer_events[AUDIO_SSAP_MEMBERS];
     uint8_t peer_event_count;
     uint8_t reply[AUDIO_SSAP_MESSAGE];
+    uint32_t response_serial,deferred_serial;
+    uint16_t invoking_handle;
+    uint8_t invoking,invoking_command,deferred_slot;
 } audio_ssap;
 
 /* Standard type4/5, single-complete-response discovery of zero-operation,
@@ -102,6 +106,21 @@ audio_result audio_ssap_open(audio_ssap *, uint32_t generation, uint16_t mtu,
 audio_result audio_ssap_close(audio_ssap *); /* deferred; allowed in callbacks */
 audio_result audio_ssap_call(audio_ssap *, uint16_t handle, int command,
     const uint8_t *, uint16_t length, uint64_t now_ms);
+/* Called ONLY from this instance's method callback for a REQ. Reserves a fixed
+ * response slot and returns a generation/serial token. On OK the callback must
+ * return error0; its reply bytes are ignored. The application must copy needed
+ * request data before returning, then complete from the owning task. No private
+ * wire opcode or provisional success is emitted. Commands cannot be deferred.
+ * A response reservation is transport ownership, not native resource ownership:
+ * close/fault invalidates the token but the application must still retire its
+ * own work safely. The original30s SSAP deadline is never extended. */
+audio_result audio_ssap_defer(audio_ssap *,audio_ssap_response_token *);
+/* Outside callbacks/poll, copies the final method payload into the reserved
+ * slot. error!=0 emits standard ERROR_RSP and requires no payload. Validation
+ * failures retain the reservation; duplicate/stale/faulted tokens cannot send.
+ * OK means queued final response, not peer receipt. */
+audio_result audio_ssap_respond(audio_ssap *,audio_ssap_response_token,uint8_t error,
+    const uint8_t *,uint16_t length);
 /* Unowned PDUs return UNSUPPORTED for the sole owner's existing dispatcher.
  * Owned malformed PDUs are consumed and rejected by poll(), never delegated.
  * QUEUE_FULL requires transport backpressure or channel teardown, not drop. */

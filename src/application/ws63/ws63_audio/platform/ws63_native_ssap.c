@@ -182,6 +182,21 @@ audio_result ws63_native_ssap_notify(uint16_t lcid,uint16_t handle,const uint8_t
      * requests/indications (20001 7.4.2). Do not borrow the request idle gate. */
     return audio_ssap_notify(&b->core,handle,p,n);
 }
+audio_result ws63_native_ssap_defer(uint16_t lcid,audio_ssap_response_token *token)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    return audio_ssap_defer(&b->core,token);
+}
+audio_result ws63_native_ssap_respond(uint16_t lcid,audio_ssap_response_token token,uint8_t error,
+    const uint8_t *p,uint16_t n)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b) || polling)return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    return audio_ssap_respond(&b->core,token,error,p,n);
+}
 audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
     const audio_ssap_ops *app,uint16_t *lcid)
 {

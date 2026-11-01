@@ -14,6 +14,8 @@ static uint8_t link_bytes[40], borrowed[300], envelope[10], sent[256], completed
 static uint16_t sent_length, completed_length;
 static audio_result completed_result, fault_result;
 static uint32_t generation;
+static unsigned defer_response;
+static audio_ssap_response_token response_token;
 void *g_ssap_item_list[2];
 void *cs_find_tl_by_addr(uint8_t protocol,const uint8_t *address)
 { assert(protocol==1 && address); return connected?link_bytes:NULL; }
@@ -86,7 +88,12 @@ static uint8_t access_method(void *u,uint16_t handle)
 static uint8_t method(void *u,uint16_t handle,int cmd,const uint8_t *p,uint16_t n,uint8_t *out,uint16_t *len)
 {
     (void)u; callback_context(); assert(handle==0x1234 && cmd==0 && n==1 && p[0]==0x5a);
-    assert(*len>=1); out[0]=0xa5; *len=1; ++methods; return 0;
+    assert(*len>=1); out[0]=0xa5; *len=1; ++methods;
+    if(defer_response) {
+        assert(ws63_native_ssap_defer(7,&response_token)==AUDIO_OK);
+        assert(ws63_native_ssap_respond(7,response_token,0,out,1)==AUDIO_E_CONTEXT);
+    }
+    return 0;
 }
 static void complete(void *u,uint32_t gen,uint16_t handle,audio_result r,uint8_t error,const uint8_t *p,uint16_t n)
 {
@@ -275,6 +282,26 @@ int main(void)
     ingress(event_pdu,sizeof(event_pdu));teardown();assert(event_callbacks==1);
     bind_next();prior=delegates;ingress(event_pdu,sizeof(event_pdu));assert(delegates==prior+1);
     teardown();
+    bind_next();defer_response=1;prior=sends;
+    assert(ws63_native_ssap_defer(7,&response_token)==AUDIO_E_CONTEXT);
+    ingress(request,sizeof(request));assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior);
+    assert(response_token.generation==generation);
+    uint8_t payload=0xa5;
+    tid=8;assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_E_CONTEXT);tid=7;
+    in_irq=1;assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_E_CONTEXT);in_irq=0;
+    audio_ssap_response_token old=response_token;old.generation--;
+    assert(ws63_native_ssap_respond(7,old,0,&payload,1)==AUDIO_E_STALE);
+    assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_OK);payload=0;
+    alloc_fail=1;assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior);alloc_fail=0;
+    assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior+1);
+    assert(sent_length==sizeof(response) && !memcmp(sent,response,sizeof(response)));
+    assert(ws63_native_ssap_respond(7,response_token,0,NULL,0)==AUDIO_E_STALE);
+    ingress(request,sizeof(request));assert(ws63_native_ssap_poll()==AUDIO_OK);
+    old=response_token;connected=0;
+    assert(ws63_native_ssap_respond(7,old,0,NULL,0)==AUDIO_E_STALE);
+    assert(ws63_native_ssap_poll()==AUDIO_OK && ws63_native_ssap_detach(7)==AUDIO_OK);
+    bind_next();assert(ws63_native_ssap_respond(7,old,0,NULL,0)==AUDIO_E_STALE);
+    defer_response=0;teardown();
     assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
     return 0;
 }

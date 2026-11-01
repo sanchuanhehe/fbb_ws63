@@ -1,0 +1,87 @@
+Deferred method response ownership — 2026-11-01
+===============================================
+Predecessor:0a1a4088f037dfc99514505ff2c0cdb3fe42992e.
+Goal ACTIVE, M0-M5 incomplete. This step supplies the SSAP response boundary
+needed for real asynchronous START/STOP, not a completed audio media consumer.
+
+Why the synchronous handler is insufficient
+------------------------------------------
+T/XS30003 table14/section8.2.5 permits START success after the sink is ready to
+receive. Section8.2.6 stops data while retaining channel association. The TX
+pause prerequisite can wait for real in-flight return; its admission result
+cannot be sent as a successful completed STOP. Existing method callbacks always
+enqueued their reply immediately, so they could not express that distinction.
+Standard PDF/hash and extracted text are pinned in native-tx-pause.txt.
+
+core/audio_ssap now lets its method callback reserve a final-response slot using
+ audio_ssap_defer(instance, &token)
+The callback returns error0, but its reply scratch bytes are ignored. No new
+opcode, provisional success or empty response is sent. token holds channel
+generation and a monotonic per-channel serial. The bounded TX slot stays owned
+until an actual result is supplied; it counts toward the existing four slots.
+It preserves queue order and can hold later outbound traffic behind the result.
+The existing opposite-direction RX response can still complete a sent request.
+An application must not depend on a new message queued behind its own deferred
+response to complete that response; native STOP completion has no such dependency.
+
+Outside poll/callbacks, the same Host task completes with:
+ audio_ssap_respond(instance, token, error, data, length)
+This copies the final payload into the reserved slot. error!=0 generates the
+standard SSAP ERROR_RSP, with the original request opcode/handle, and disallows
+a simultaneous payload. Normal results use standard RSP and negotiated base
+fragmentation. Transport backpressure retains the copied result; peer_pending
+clears only after its last fragment is accepted by the transport. This is still
+not a peer ACK. Bad length/unsupported fragmentation retains the reservation.
+
+Commands cannot reserve responses. Wrong context, stale generation/serial,
+duplicate completion, close/fault and exhausted serials cannot send. A callback
+that reserves a response and then returns an error violates the local contract
+and faults the channel instead of emitting contradictory replies. The original
+30s SSAP request deadline includes waiting for the application and final send;
+neither BUSY polling nor completion extends it. Application STOP remains subject
+to its separate2s guard. Close discards protocol storage, not application/native
+references: the session still owns safe resource retirement and failure reporting.
+No heap allocation or second SSAP channel consumer was introduced.
+
+platform/ws63_native_ssap exports matching defer/respond wrappers with the same
+LCID/binding, task and native-link identity checks. The token is generation scoped
+through native detach/rebind. Deferred APIs are explicit opt-in: current service
+methods still reject START/STOP until the real consumer is integrated. No fake
+success backend is enabled by this work.
+
+Evidence and reproduction (no device access)
+--------------------------------------------
+Host:artifacts/ws63-audio/host-deferred-response-20261101-r2.
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+All30 C groups PASS under ASan/UBSan; LSan disabled for existing ptrace restriction.
+Real core and native wrapper tests cover no early reply, copied final payload,
+independent fragmented wire vectors, bounded queue ownership, backpressure,
+standard error, malformed completion, command interleaving, bidirectional request
+completion, duplicate/stale tokens, callback/context rejection, timeout before
+and after completion, close/disconnect/rebind and serial exhaustion. Earlier r1
+also passed; r2 includes the additional timeout/close/serial coverage and is final.
+These are model/native-ABI-stub tests, not two-board or GT-TE results.
+
+Ordinary node1 SDK build:
+ artifacts/ws63-audio/build-deferred-response-node1-20261101-r1
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Build and existing ABI/link audits PASS. Signed application SHA256:
+ 7bc44cb2bec4510b8d8c4c46a1190f61d5dac1dc0bb6d6834366e14538493c0e
+No flash/reset/hardware test. New opt-in functions may be removed by link GC
+until the application calls them; compile success does not prove service usage.
+Post-commit deferred-method-response/release.json records exact committed source
+matching both archived component snapshots and remaining unrelated modifications.
+
+Next work and retained limits
+-----------------------------
+Integrate this boundary with the single service owner: copy the request, defer
+its final response, make START sink readiness real, and await STOP quiescence
+without terminating the channel. Preserve failed work on the2s deadline; no
+late success after fault. Handle peer lifecycle notifications and old RX queues.
+Then connect formal PCM APIs/callbacks and source start to actual peer readiness.
+The old synchronous CONFIGURE/OPEN/RELEASE behavior was not reinterpreted here;
+its eventual channel success remains independently observed as documented in
+configured-session-channel.txt. Public PCM, actual TX ACK semantics,640B20ms,
+security, calibrated latency, recovery, full SLE and M5 remain unverified.
+No change to10ms320B,60ms buffering, aggregation or radio timing. Hi3322 remains
+static evidence under hi3322-reference.md, with no new low-latency claim.

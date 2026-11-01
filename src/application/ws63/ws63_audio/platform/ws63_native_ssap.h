@@ -29,6 +29,11 @@ audio_result ws63_native_ssap_notify(uint16_t lcid,uint16_t handle,const uint8_t
 int ws63_native_ssap_handle_exists(uint16_t handle);
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,
     const uint8_t *data,uint16_t length);
+/* Same sole protocol owner. defer only inside its method callback; respond
+ * outside callbacks on the Host task. See audio_ssap response-token contract. */
+audio_result ws63_native_ssap_defer(uint16_t lcid,audio_ssap_response_token *);
+audio_result ws63_native_ssap_respond(uint16_t lcid,audio_ssap_response_token,uint8_t error,
+    const uint8_t *,uint16_t);
 audio_result ws63_native_ssap_poll(void);
 audio_result ws63_native_ssap_close(uint16_t lcid);
 /* Succeeds only after native channel has disappeared AND core is quiescent. */

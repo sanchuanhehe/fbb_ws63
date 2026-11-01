@@ -11,6 +11,8 @@ struct fixture {
     uint16_t last_length, received_length, completed_handle;
     uint8_t last[AUDIO_SSAP_MTU], received[AUDIO_SSAP_MESSAGE], denied, peer_error;
     audio_result result;
+    unsigned defer_method;
+    audio_ssap_response_token token;
 };
 static int in_task(void *u) { return ((fixture *)u)->task!=0; }
 static audio_result send_packet(void *u,const uint8_t *p,uint16_t n)
@@ -31,6 +33,19 @@ static uint8_t method(void *u,uint16_t handle,int command,const uint8_t *p,uint1
     assert(audio_ssap_poll(&f->s,f->s.now_ms)==AUDIO_E_CONTEXT);
     ++f->calls; f->commands+=(unsigned)command;
     if (f->close_in_method) assert(audio_ssap_close(&f->s)==AUDIO_OK);
+    if(f->defer_method) {
+        if(command)assert(audio_ssap_defer(&f->s,&f->token)==AUDIO_E_STATE);
+        else {
+            if(f->defer_method==3) {
+                assert(audio_ssap_defer(&f->s,&f->token)==AUDIO_E_RESOURCE);return 12;
+            }
+            assert(audio_ssap_defer(&f->s,&f->token)==AUDIO_OK);
+            assert(audio_ssap_defer(&f->s,&f->token)==AUDIO_E_BUSY);
+            assert(audio_ssap_respond(&f->s,f->token,0,NULL,0)==AUDIO_E_CONTEXT);
+            *length=UINT16_MAX; /* deferred response never uses callback scratch */
+            return f->defer_method==2?12:0;
+        }
+    }
     for (unsigned i=0;i<n;++i) reply[i]=(uint8_t)(p[i]^0x5a);
     *length=n; return 0;
 }
@@ -241,8 +256,78 @@ static void test_typed_discovery(void)
     assert(audio_ssap_discover(&f.s,4,16,18,0)==AUDIO_OK);poll(&f,0);assert(f.s.pending && !f.s.request_sent && !f.sends);
     assert(audio_ssap_close(&f.s)==AUDIO_OK);poll(&f,1);assert(f.result==AUDIO_E_CANCELLED && !f.s.tx_count);
 }
+static void test_owned_async_response(void)
+{
+    const uint8_t req[]={0x13,3,0x34,0x12,3,1,2};
+    const uint8_t cmd[]={0x12,3,0x34,0x12};
+    fixture f;init(&f,8,1);f.defer_method=1;
+    audio_ssap_response_token token={0};
+    assert(audio_ssap_defer(&f.s,&token)==AUDIO_E_CONTEXT);
+    rx(&f,req,sizeof(req));poll(&f,100);
+    assert(f.calls==1 && !f.sends && f.s.tx_count==1 && f.s.peer_pending);
+    token=f.token;assert(token.generation==1 && token.serial==1);
+    rx(&f,cmd,sizeof(cmd));poll(&f,101);assert(f.commands==1 && !f.sends);
+    for(unsigned i=0;i<3;i++)assert(audio_ssap_call(&f.s,0x1234,1,NULL,0,101)==AUDIO_OK);
+    assert(audio_ssap_call(&f.s,0x1234,1,NULL,0,101)==AUDIO_E_QUEUE_FULL);
+    uint8_t data[10]={3,1,2,0,4,5,6,7,8,9};
+    audio_ssap_response_token bad=token;bad.generation++;
+    assert(audio_ssap_respond(&f.s,bad,0,data,10)==AUDIO_E_STALE);
+    bad=token;bad.serial++;assert(audio_ssap_respond(&f.s,bad,0,data,10)==AUDIO_E_STALE);
+    f.task=0;assert(audio_ssap_respond(&f.s,token,0,data,10)==AUDIO_E_CONTEXT);f.task=1;
+    assert(audio_ssap_respond(&f.s,token,0,NULL,10)==AUDIO_E_ARGUMENT);
+    assert(audio_ssap_respond(&f.s,token,12,data,10)==AUDIO_E_ARGUMENT);
+    assert(audio_ssap_respond(&f.s,token,0,data,10)==AUDIO_OK);memset(data,0,10);
+    assert(audio_ssap_respond(&f.s,token,0,NULL,0)==AUDIO_E_STALE);
+    f.busy=1;poll(&f,102);assert(!f.sends && f.s.peer_pending && f.s.tx_count==4);
+    f.busy=0;poll(&f,103);
+    const uint8_t first[]={0x14,0,3,1,2,0,4,5},last[]={0x14,2,6,7,8,9};
+    assert(f.last_length==sizeof(first) && !memcmp(f.last,first,sizeof(first)) && f.s.peer_pending);
+    poll(&f,104);assert(f.last_length==sizeof(last) && !memcmp(f.last,last,sizeof(last)) && !f.s.peer_pending);
+    for(unsigned i=105;i<108;i++)poll(&f,i);
+    assert(!f.s.tx_count);
+    rx(&f,req,sizeof(req));poll(&f,108);assert(f.token.serial==2);
+    assert(audio_ssap_respond(&f.s,token,0,NULL,0)==AUDIO_E_STALE);
+    assert(audio_ssap_respond(&f.s,f.token,12,NULL,0)==AUDIO_OK);poll(&f,109);
+    const uint8_t error[]={1,0,0x13,0x34,0x12,12};
+    assert(f.last_length==sizeof(error) && !memcmp(f.last,error,sizeof(error)));
+    /* Unnegotiated fragmentation retains the slot on an oversized answer. */
+    init(&f,8,0);f.defer_method=1;rx(&f,req,sizeof(req));poll(&f,0);
+    assert(audio_ssap_respond(&f.s,f.token,0,data,10)==AUDIO_E_UNSUPPORTED);
+    assert(f.s.deferred_serial && !f.sends);
+    assert(audio_ssap_respond(&f.s,f.token,5,NULL,0)==AUDIO_OK);poll(&f,1);
+    /* Deferral does not reset the request deadline, including TX backpressure. */
+    for(unsigned answer=0;answer<2;answer++) {
+        init(&f,8,1);f.defer_method=1;rx(&f,req,sizeof(req));poll(&f,100);
+        poll(&f,30099);assert(!f.sends && f.s.peer_deadline_ms==30100);
+        if(answer) { f.busy=1;assert(audio_ssap_respond(&f.s,f.token,0,NULL,0)==AUDIO_OK); }
+        assert(audio_ssap_poll(&f.s,30100)==AUDIO_E_STATE && f.faults==1 && !f.sends);
+        assert(audio_ssap_respond(&f.s,f.token,0,NULL,0)==AUDIO_E_STATE);
+        token=f.token;assert(audio_ssap_close(&f.s)==AUDIO_OK);poll(&f,30100);
+        assert(!f.s.tx_count && !f.s.deferred_serial);
+        assert(audio_ssap_open(&f.s,2,8,1,30100)==AUDIO_OK);
+        assert(audio_ssap_respond(&f.s,token,0,NULL,0)==AUDIO_E_STALE);
+    }
+    init(&f,8,1);f.defer_method=1;rx(&f,req,sizeof(req));poll(&f,0);
+    rx(&f,req,sizeof(req));assert(audio_ssap_poll(&f.s,1)==AUDIO_E_STATE && f.calls==1);
+    init(&f,8,1);f.defer_method=2;rx(&f,req,sizeof(req));
+    assert(audio_ssap_poll(&f.s,0)==AUDIO_E_STATE && f.faults==1 && !f.sends);
+    init(&f,8,1);f.defer_method=3;f.s.response_serial=UINT32_MAX;
+    rx(&f,req,sizeof(req));poll(&f,0);
+    assert(f.last_length==sizeof(error) && !memcmp(f.last,error,sizeof(error)) && !f.s.deferred_serial);
+    /* Opposite-direction response remains processable while our response is
+     * retained. Closing cancels transport ownership, never emits stale data. */
+    init(&f,8,1);f.defer_method=1;
+    assert(audio_ssap_call(&f.s,0x1234,0,NULL,0,0)==AUDIO_OK);poll(&f,0);
+    unsigned sent=f.sends;rx(&f,req,sizeof(req));poll(&f,1);
+    const uint8_t response[]={0x14,3,0xaa};rx(&f,response,sizeof(response));poll(&f,2);
+    assert(f.completions==1 && f.received[0]==0xaa && f.sends==sent && f.s.peer_pending);
+    token=f.token;assert(audio_ssap_close(&f.s)==AUDIO_OK);
+    assert(audio_ssap_respond(&f.s,token,0,NULL,0)==AUDIO_E_STATE);poll(&f,3);
+    assert(!f.s.tx_count && !f.s.deferred_serial && f.sends==sent);
+}
 int main(void)
 {
+    test_owned_async_response();
     test_typed_discovery();
     test_wire_and_deferred_callbacks(); test_bidirectional_fragmentation();
     test_errors_commands_and_backpressure(); test_timeout_generation_and_context();

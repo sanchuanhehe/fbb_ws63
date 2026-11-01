@@ -85,6 +85,34 @@ audio_result audio_ssap_receive(audio_ssap *s,uint32_t generation,const uint8_t 
     audio_ssap_packet *r=&s->rx[(s->rx_head+s->rx_count)%AUDIO_SSAP_QUEUE];
     memcpy(r->data,p,n); r->length=n; ++s->rx_count; return AUDIO_OK;
 }
+audio_result audio_ssap_defer(audio_ssap *s,audio_ssap_response_token *token)
+{
+    if(!context(s) || !s->polling || !s->invoking)return AUDIO_E_CONTEXT;
+    if(!ready(s) || s->invoking_command)return AUDIO_E_STATE;
+    if(!token)return AUDIO_E_ARGUMENT;
+    if(s->deferred_serial)return AUDIO_E_BUSY;
+    if(s->response_serial==UINT32_MAX)return AUDIO_E_RESOURCE;
+    audio_result r=enqueue(s,AUDIO_SSAP_RSP,s->invoking_handle,NULL,0);
+    if(r!=AUDIO_OK)return r;
+    s->deferred_slot=(uint8_t)((s->tx_head+s->tx_count-1u)%AUDIO_SSAP_QUEUE);
+    s->tx[s->deferred_slot].deferred=1;
+    s->deferred_serial=++s->response_serial;
+    *token=(audio_ssap_response_token){s->generation,s->deferred_serial};return AUDIO_OK;
+}
+audio_result audio_ssap_respond(audio_ssap *s,audio_ssap_response_token token,uint8_t error,
+    const uint8_t *p,uint16_t n)
+{
+    if(!context(s) || s->polling)return AUDIO_E_CONTEXT;
+    if(!ready(s))return AUDIO_E_STATE;
+    if(token.generation!=s->generation || !token.serial || token.serial!=s->deferred_serial)return AUDIO_E_STALE;
+    if(n>AUDIO_SSAP_MESSAGE || (n && !p) || (error && n))return AUDIO_E_ARGUMENT;
+    if(!error && !s->fragment_supported && (uint32_t)n+2u>s->mtu)return AUDIO_E_UNSUPPORTED;
+    audio_ssap_tx *t=&s->tx[s->deferred_slot];
+    if(!s->peer_pending || !t->active || !t->deferred)return AUDIO_E_STATE;
+    t->opcode=error?1:AUDIO_SSAP_RSP;t->error=error;t->request_opcode=AUDIO_SSAP_REQ;
+    t->length=n;if(n)memcpy(t->data,p,n);
+    t->deferred=0;s->deferred_serial=0;return AUDIO_OK;
+}
 int audio_ssap_owns(const audio_ssap *s,const uint8_t *p,uint16_t n)
 {
     if(!s || !p || !n)return 0;
@@ -185,8 +213,17 @@ static void dispatch(audio_ssap *s,uint8_t op,uint16_t handle,const uint8_t *p,u
     uint8_t error=handle?s->ops.access(s->ops.user,handle):4;
     if (!ready(s)) return;
     uint16_t length=AUDIO_SSAP_MESSAGE;
-    if (!error) error=s->ops.method(s->ops.user,handle,op==AUDIO_SSAP_CMD,p,n,s->reply,&length);
+    uint32_t serial=s->response_serial;
+    if (!error) {
+        s->invoking=1;s->invoking_command=op==AUDIO_SSAP_CMD;s->invoking_handle=handle;
+        error=s->ops.method(s->ops.user,handle,op==AUDIO_SSAP_CMD,p,n,s->reply,&length);
+        s->invoking=0;
+    }
     if (!ready(s) || op==AUDIO_SSAP_CMD) return;
+    if(s->response_serial!=serial) {
+        if(error) { fault(s,AUDIO_E_DATA);return; } /* invalid callback contract */
+        s->peer_pending=1;s->peer_deadline_ms=s->now_ms+AUDIO_SSAP_REQUEST_MS;return;
+    }
     if (!error && (length>AUDIO_SSAP_MESSAGE || (!s->fragment_supported && (uint32_t)length+2u>s->mtu))) error=5;
     s->peer_pending=1; s->peer_deadline_ms=s->now_ms+AUDIO_SSAP_REQUEST_MS;
     if (error) error_reply(s,op,handle,error);
@@ -281,6 +318,7 @@ static void transmit(audio_ssap *s)
 {
     if (!s->tx_count) return;
     audio_ssap_tx *t=&s->tx[s->tx_head]; uint8_t packet[AUDIO_SSAP_MTU]; uint16_t n;
+    if(t->deferred)return; /* reserved final response, never an empty success */
     uint16_t take=0; int last=1;
     packet[0]=t->opcode;
     if (t->opcode==1) {
@@ -331,7 +369,7 @@ audio_result audio_ssap_poll(audio_ssap *s,uint64_t now)
         if (s->pending) complete(s,AUDIO_E_CANCELLED,0,NULL,0);
         memset(s->rx,0,sizeof(s->rx)); memset(s->tx,0,sizeof(s->tx)); memset(s->assembly,0,sizeof(s->assembly));
         memset(&s->notification,0,sizeof(s->notification));
-        s->rx_count=0; s->tx_count=0; s->peer_pending=0; s->polling=0; return AUDIO_OK;
+        s->rx_count=0; s->tx_count=0; s->peer_pending=0; s->deferred_serial=0; s->polling=0; return AUDIO_OK;
     }
     if (s->transport_error!=AUDIO_OK) fault(s,s->transport_error);
     if (s->pending && now>=s->request_deadline_ms) fault(s,AUDIO_E_TIMEOUT);

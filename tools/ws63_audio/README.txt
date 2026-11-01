@@ -929,3 +929,12 @@ The existing test_host.py command now covers pause/quiescent/resume ownership
 and1000 modeled pause cycles in test_native_tx. Same dependencies and retained
 outputs as above; no device effects. This is not a two-board START/STOP test.
 See docs/ws63_audio/native-tx-pause.txt for standard semantics and remaining work.
+
+Deferred SSAP method response tests (2026-11-01)
+-----------------------------------------------
+Existing test_host.py now covers opt-in deferred final responses in test_ssap
+and test_native_ssap: bounded reservation, independent wire fragments, timeout,
+backpressure, copied data and stale-token/context rejection. Inputs/dependencies
+and retained source/JUnit/log outputs are unchanged; no device effects. See
+docs/ws63_audio/deferred-method-response.txt for commands and unimplemented
+service START/STOP integration. No third-party or hardware acceptance implied.
