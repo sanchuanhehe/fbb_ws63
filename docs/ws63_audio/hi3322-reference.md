@@ -659,3 +659,24 @@ old queue overflow boundary, original aggregate FAIL and scoped recovery PASS
 are in `fault-recovery.txt` and `media-loss-server-hardware-evidence-20261102-r1`.
 The two directed roles do not close physical-role exchange, repetitions,
 32-event resynchronization, security, E2E or full M0-M5 acceptance.
+
+
+## H29: Same-device startup timing identifies avoidable Host dispatch waiting
+
+The original Hi3322 frame/SDU/event separation and completion-task reference
+remain design guidance, not WS63 ABI. WS63 candidate178c3f67 now joins four
+source/native records per START by ticket. In the T-selected recovery run,
+T source frames0,1,2,3 are programmed with wire14,15,16,18 and match G's formal
+callback samples. Frame3 waits2285us between public acceptance and native submit;
+the native program interval is20055us. This establishes this observed TX-side
+sequence gap, not an ACK, a Hi3322 timing effect or a cross-device latency.
+
+| Evidence class | WS63 implementation / next decision | Validation boundary |
+|---|---|---|
+| Direct local records and matched peer frame/sequence | Endpoint SOURCE_SAMPLE, channel TX_STARTUP | T captures complete; G old-generation native capture missing, retained as FAIL |
+| Source control-flow observation | Regular Host poll precedes generator; pending copy waits another bridge turn | Remove that additional wait with bounded same-owner dispatch; no queue/cache increase |
+| Design recommendation, pending validation | Keep source absolute10ms,60ms playback cache,2 credits and deadline checks | Cannot claim continuous phase margin or improved latency before candidate hardware test |
+
+See `startup-supply.txt` and startup-timing-hardware-evidence-20261102-r1 for
+hashes, local times, counts and remaining ambiguity. Both sessions resumed, but
+G zero-fill1 and original aggregate FAIL remain; M0-M5 stays open.

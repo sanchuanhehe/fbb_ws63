@@ -78,3 +78,40 @@ Completed candidate build checks (before hardware)
   Both timer-pcm-startup-trace-node{1,2}-20261102-r1 audits PASS, static only.
   startup-timing-build-evidence-20261102-r1/result.json pins554 artifacts and
   test/manifest hashes, review basec00d3f82. No hardware result claimed here.
+
+Hardware observation of candidate178c3f67 (no dispatch change yet)
+  control-pcm-startup-trace-20261102-r1 completed the90s capture. G305/node1,
+  T301/node2, signed hashes above; both serial_flash metadata exits0 and match.
+  T one-shot Host media-loss drops100 ingress frames; actual quiet old pools,
+  normal fresh parent/core generation2 and formal PCM callbacks resume.
+  New G/T submitted500/506, formalRX500/500, consumed493/497, bad/duplicate0/0,
+  zero1/0. Host peaks2920/3316B out of8192, no measured overflow. Neither local
+  timestamps nor these five-second streams establish calibrated E2E or M0-M5.
+
+  T newgeneration first four native wire counters14,15,16,18 match G's formal
+  callbacks for ramp source indices0,1,2,3 and CRCs. Source nominal times remain
+  exactly10ms apart. For index3/ticket126, local generated11536342us,
+  before11537240us, public accepted11537326us, native submitted11539611us,
+  programmed11548908us. The public->native wait is2285us. Previous programming
+  was11528853us, so the actual program gap is20055us. Native submission is758us
+  after previous-program+10000; that latter point is an inferred next opportunity,
+  not a sampled no-data event. This directly establishes a TX programming sequence
+  gap for this frame; it does not establish every historical gap's cause or prove
+  a skipped hardware callback. It is not a peer-clock subtraction or TX ACK.
+
+  T complete startup timing captures pass integrity for generations1/2. G has
+  generation1 source samples but no matching old TX_STARTUP scope, so G's whole
+  startup integrity check FAILs. Its generation2 four-ticket join is complete.
+  Keep the missing old capture and original full FAIL; do not weaken the parser.
+  Independent archived full replay equals control-result.json; independent
+  T media-loss/recovery check PASS. Outputs, both flash records and build index
+  pinned by startup-timing-hardware-evidence-20261102-r1/release.json (45 files).
+
+  Source inspection finds the cause of avoidable queueing: control's normal
+  audio_ws63_host_poll runs before audio_pcm_endpoint_poll generates data, so
+  an accepted local frame ordinarily waits for another bridge/FSM turn. The
+  existing notify path is working; this is an extra scheduling round, not proof
+  of a missing notification. Next candidate drains pending local submissions
+  with one bounded existing Host poll after the producer returns. It preserves
+  native scheduling, queue/credit capacities and PCM/cache periods. External
+  producers keep notifications. No claim of a guaranteed phase margin follows.
