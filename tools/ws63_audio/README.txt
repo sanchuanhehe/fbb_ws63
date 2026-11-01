@@ -1499,3 +1499,8 @@ Native security notification fence
   SECURITY_NOTIFICATIONS_RETIRED, independent of CONNECTION_RETIRED. Zero counts
   in plaintext do not validate real security processing. No standalone duplicate
   queue tool is needed; see docs/ws63_audio/security-abi.txt for coverage/gaps.
+  Security audit also retains API caller-side failure, all five security objects,
+  FSM queue and lightweight timer cancellation consumers. Native auth producers
+  can legitimately be different task threads; security stats producer=-1 means
+  mixed task producers, not corruption. ISR remains rejected. Updated host tests
+  preserve modeled caller-side failure callbacks; they are not hardware OOM tests.

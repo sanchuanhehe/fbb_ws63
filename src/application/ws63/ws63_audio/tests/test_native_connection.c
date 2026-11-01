@@ -4,7 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "../platform/ws63_native_connection.c"
-static unsigned locked,irq,synchronous,fail_send,freed,called,other;
+static unsigned locked,irq,synchronous,fail_send,freed,called,other,auth_failures;
 static long tid=15;
 static connection_handler handler;
 static connection_message queue[CONNECTION_SLOTS+1];
@@ -19,6 +19,7 @@ void btsrv_handle_sle_connection_msg(connection_message *m)
 {
     assert(!locked && !irq && tid==9);++called;
     if(m->group!=12 || (m->id!=0 && m->id!=3 && m->id!=4)) { ++other;return; }
+    if(m->id==3 && ((const unsigned char *)m->argument)[9]==8)++auth_failures;
     /* Simulate Host preemption DURING application callback: seeing down must
      * not permit rearm before native node removal/message free finishes. */
     tid=15;assert(ws63_native_connection_quiescent()==((stats.faults || security_stats.faults)?AUDIO_E_STATE:AUDIO_E_BUSY));tid=9;
@@ -44,7 +45,10 @@ int32_t __real_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t arg,ui
     assert(count<CONNECTION_SLOTS+1);queue[count++]=(connection_message){group,id,arg,a,b};
     if(synchronous) {
         consume();
-        if(group==12 && (id==0 || id==3 || id==4))assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        if(group==12 && (id==0 || id==3 || id==4)) {
+            long saved=tid;tid=15;
+            assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);tid=saved;
+        }
     }
     return 0;
 }
@@ -52,6 +56,7 @@ static int32_t post_id(uint32_t id)
 {
     size_t bytes=id==3?52u:id==4?10u:18u;
     void *p=malloc(bytes);assert(p);memset(p,0,bytes);
+    if(id==3 && tid==6)((unsigned char *)p)[9]=8; /* native caller-side allocation failure */
     int32_t result=__wrap_btsrv_send_simple_msg(12,id,(uintptr_t)p,0,0);
     if(result) { free(p);++freed; } /* native producer retains on failure */
     return result;
@@ -93,16 +98,22 @@ int main(int argc,char **argv)
         assert(stats.completed+security_stats.completed==CONNECTION_SLOTS);
         assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
     } else if(argc>1 && !strcmp(argv[1],"security-context")) {
-        assert(post_id(3)==0);consume();tid=6;
+        assert(post_id(3)==0);consume();irq=1;
         assert(post_id(4)==-3 && security_stats.pending==0 && security_stats.faults==1);
-        tid=15;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+        irq=0;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
     } else if(argc>1 && !strcmp(argv[1],"security-cross-context")) {
         assert(post()==0);consume();tid=6;
-        /* First auth event must not adopt a producer different from the
-         * already established native Host producer of connection messages. */
-        assert(post_id(3)==-3 && !security_stats.producer_tid && !security_stats.submitted);
-        assert(freed==2 && called==1 && !security_stats.pending && security_stats.faults==1);
-        tid=15;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+        /* Pair API's OOM path emits an auth-failure notification directly on
+         * its caller, before a Host FSM event exists. Do not drop that event. */
+        assert(post_id(3)==0 && security_stats.producer_tid==6);
+        tid=15;assert(post_id(4)==0 && security_stats.producer_tid==-1);
+        assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        consume();assert(auth_failures==1 && security_stats.pending==1);
+        consume();assert(ws63_native_connection_quiescent()==AUDIO_OK);
+        synchronous=1;tid=6;assert(post_id(3)==0);tid=15;
+        assert(auth_failures==2 && security_stats.producer_tid==-1 && security_stats.consumer_tid==9);
+        assert(freed==4 && called==4 && security_stats.completed==3 && !security_stats.pending && !security_stats.faults);
+        assert(ws63_native_connection_quiescent()==AUDIO_OK);
     } else if(argc>1 && !strcmp(argv[1],"full")) {
         for(unsigned i=0;i<CONNECTION_SLOTS;++i)assert(post()==0);
         assert(post()!=0 && stats.pending==CONNECTION_SLOTS && stats.rejected==1);

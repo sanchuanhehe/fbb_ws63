@@ -173,7 +173,8 @@ A ticket remains pending until BOTH native consumer completion and queue-send
 return, including consumer preemption before the producer returns. Unknown
 ownership, queue loss, slot exhaustion or thread mismatch faults the drain;
 recovery cannot treat a lost event as a successful empty queue. State and security
-producers must agree on the native Host task, even for the first security event.
+producers were required to agree on the native Host task in initial c6690904.
+That restriction is superseded by the caller-side failure correction below.
 Other untracked native subtypes keep original behavior.
 
 Separate security counters avoid changing existing connection-state evidence.
@@ -224,3 +225,100 @@ Final notification-fence candidate validation:
     TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
   Static metadata cost adds one32B stats record on RV32; existing40 tickets and
   payload ownership unchanged. Stack/RAM reports are not complete peak budgets.
+
+Correction: preserve caller-side native auth failure (2026-11-02)
+----------------------------------------------------------------
+Expanded read-only audit: artifacts/ws63-audio/abi-security-20261102-r6/,
+47 functions/15 objects, with original inputs, relocation tables and commands.
+Previous r3/r4/r5 and initial fence commit c6690904 are retained, not rewritten.
+This evidence changes an implementation assumption, not an acceptance threshold.
+
+Direct call-chain proof:
+  sle_pair_remote_device+0x70 -> uapi_gle_start_pairing+0 ->
+  sapi_gle_start_pairing+0x1c -> gle_sm_pairing_start.
+The first three calls do not enqueue. In gle_sm_pairing_start,7B allocation at+6
+fails -> stack52B notification status8 at+0x42 -> gle_sm_exter_cbk(2,...) at+0x46,
+BEFORE the successful path's FSM enqueue at+0x6c. The original auth producer
+then attempts its own52B message allocation and group12/id3 send. If that second
+allocation succeeds, the notification producer is the public API caller task,
+not necessarily the Host. If it fails too, the native producer logs and returns;
+the notification fence cannot observe an event that was never submitted.
+
+Therefore c6690904's security producer identity restriction could suppress a
+legitimate failure response. Corrected adapter still rejects ISR, unknown native
+consumer context, invalid payload shape, queue loss and pool exhaustion, but
+permits multiple TASK producers for the two audited security notification types.
+It records producer_tid=0(no events),positive(one observed task),-1(mixed tasks).
+State/SSAP ownership rules remain as before. Security consumer remains checked
+against its observed SLE service task; each ticket is retained through BOTH
+producer return and consumer completion. No payload/key content is inspected.
+
+Updated test_native_connection models caller-task6 auth status8, Host-task15
+completion, interleaved pending notifications and synchronous consumer preemption;
+the actual adapter delivers the modeled failure and frees each payload once.
+The former rejection fixture now tests ISR rejection. This is an evidence-driven
+correction to the model, not a pairing hardware result. Model command/output:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  artifacts/ws63-audio/host-security-producers-20261102-r1/ :58 tests PASS.
+
+Expanded FSM/timer audit: why secure generation admission is still incomplete
+---------------------------------------------------------------------------
+The extracted five gle_sm_*.c.obj objects show external-queue producers for
+pairing start/remove/remove-all/set-all-unpaired/recover-key, encryption enable,
+parameter reply/negative reply, crypto-capability read, and timer-restart failure.
+The common lightweight timer has an additional timer_expire_lite ->
+fsm_event_func_external -> timer_expire_in_sch_lite path. This inventory covers
+these original objects; it is not proof that other Host/HCI/ROM producers do not
+exist. Do not install a two-function wrapper and call it a complete security fence.
+
+FSM functions in fsm.c.obj:
+- fsm_q_buf_write expands a full20-record chunk via a408B allocation (+0x1e),
+  stores instance/argument/run/cancel/flag; this queue is distinct from the
+  bounded32-message btsrv queue. Its body does not check the allocation result
+  before using the new chunk. This is static risk evidence, not a reproduced OOM.
+- schedule_loop+0x4a..+0x7c chooses run versus cleanup using instance/function
+  presence, then invokes with(instance,event,argument). A security command tied
+  to the still-live shared g_gle_fsminst is not cancelled merely by parent loss.
+- gle_fsm_free_arg frees non-null argument; fsm_q_buf_done invokes queued cleanup
+  globally. fsm_inst_free invalidates matching INSTANCE records, not a specific
+  PCM parent generation. Do not destroy the shared Host FSM to retire one link.
+
+Timer ownership evidence (all function-relative offsets, same Common archive):
+- gle_sm_timer_link_restart allocates2B handle argument at+6, passes it to
+  timer_restart_lite at+0x54. Failure queues gle_sm_timer_rtx with the same arg
+  and gle_fsm_free_arg at+0x8a. Timer callbacks are not necessarily new commands
+  generated by the application and need their own cancellation/retirement proof.
+- timer_add_lite stores argument at node+16 and creates an OS timer whose
+  callback is timer_expire_lite. Expiry queues a node pointer; scheduler callback
+  checks cookie/OS timer identity before invoking the stored security callback.
+- timer_del_lite+0x36 reads node+16, clears/deletes/frees timer storage, and RETURNS
+  that argument at+0x6a. timer_del_free_lite calls it then frees the return value.
+  gle_sm_link_release calls plain timer_del_lite and ignores the return. This
+  exposes a possible2B argument leak on cancellation before expiry; no dynamic
+  loss is claimed until armed/queued/expired ownership states are measured.
+- gle_sm_timer_rtx looks up a security record by the saved handle, then dereferences
+  record+88 at+0x58/+0x5a, before checking state5 later. gle_sm_link_release clears
+  record+88. Whether a queued callback can reach that state remains unproven;
+  do not reset/reuse handles on the assumption the earlier notification fence
+  proves timers quiet. Also examine freed-node/cookie reuse and OS timer callback
+  retirement before making a localized cleanup change.
+
+Next concrete dependency is generation-safe command AND timer ownership, followed
+by bounded auth metadata/public pair integration. Default secure admission stays
+unavailable. Current one-hour plaintext hardware run uses neither this candidate
+nor new pairing behavior and must be reported independently.
+
+Caller-context correction build validation:
+  build-pcm-security-producers-node{1,2}-20261102-r1: both54 PCM and17 notification
+  link checks pass; both timer audits pass; source snapshots match current
+  component byte-for-byte. Static stack/memory reports retained separately.
+  Signed image SHA256:
+    node1 bc10918b97348251c06bd8f5767ca5b2832303df7570c359b727574f5d9a2716
+    node2 c7a43cdf419f5e56c4c8289d65a43583fac0b6389f5530b1f509d14fa43ce858
+  Reproduce with the earlier PCM build/model commands using fresh artifact names.
+  Full hash index and verification script:
+    artifacts/ws63-audio/security-producers-evidence-20261102-r1/result.json
+  Precommit base c6690904, retained source pins the dirty candidate; obtain the
+  implementing commit using the native_connection.c Git-log command above.
+  Neither image has been flashed; caller-side hardware failure and native
+  pairing/encryption/timeout/reconnect remain unverified.

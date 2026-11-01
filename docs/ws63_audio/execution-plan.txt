@@ -582,3 +582,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   cases. Native security-FSM drain, exact peer/parent generation binding and
   real encrypted IOB admission remain open; zero plaintext security counts
   are not acceptance. One-hour baseline remains on its original firmware.
+
+2026-11-02 security caller-context correction
+  Further native ABI tracing proves pairing OOM can notify directly on its API
+  caller. Remove c6690904's security-only single-producer restriction, preserve
+  native task failure delivery, keep bounded tickets/consumer checks/ISR rejection.
+  Updated58 sanitized models pass. Expanded FSM/timer evidence reveals additional
+  queued paths and potential timer-argument lifetime risks; no full security drain
+  or encrypted admission is claimed. Follow security-abi.txt; active one-hour
+  baseline remains on the original images and is not interrupted.

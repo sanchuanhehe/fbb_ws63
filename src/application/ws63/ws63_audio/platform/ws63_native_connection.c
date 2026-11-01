@@ -98,15 +98,19 @@ int32_t __wrap_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t argume
     connection_ticket *t=NULL;
     for(unsigned i=0;i<CONNECTION_SLOTS;++i)if(!tickets[i].used) { t=&tickets[i];break; }
     if(!(registered&(1u<<(group-12))) || (group==12 && (!argument || extra1 || extra2)) || osal_in_interrupt() || !t ||
-       (group==12 && ((stats.producer_tid && stats.producer_tid!=osal_get_current_tid()) ||
-                     (security_stats.producer_tid && security_stats.producer_tid!=osal_get_current_tid()))) ||
-       (st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
+       (st!=&security_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
         ++st->faults;++st->rejected;osal_irq_restore(key);
         /* State/auth/encryption producers free18/52/10-byte payloads on rejection. SSAP
          * ownership varies; faults forbid recovery, never guess a cleanup. */
         return -3; /* pinned CMSIS osErrorResource; no ownership transfer */
     }
-    st->producer_tid=osal_get_current_tid();
+    /* Pairing allocation failure reports auth failure synchronously on the
+     * caller's task, unlike normal Host FSM completion. Preserve that native
+     * path: security producers may differ, consumers remain the SLE task.
+     * -1 records mixed producers without claiming a single Host identity. */
+    if(st==&security_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())
+        st->producer_tid=-1;
+    else st->producer_tid=osal_get_current_tid();
     *t=(connection_ticket){.message={group,id,argument,extra1,extra2},.used=1,.sending=1};
     ++st->submitted;++st->pending;if(st->pending>st->high)st->high=st->pending;
     osal_irq_restore(key);
@@ -130,8 +134,7 @@ audio_result ws63_native_connection_quiescent(void)
     unsigned key=osal_irq_lock();
     audio_result result=AUDIO_OK;
     if(osal_in_interrupt() || registered!=7 || stats.faults || service_stats.faults || security_stats.faults ||
-       (stats.producer_tid && stats.producer_tid!=osal_get_current_tid()) ||
-       (security_stats.producer_tid && security_stats.producer_tid!=osal_get_current_tid()))result=AUDIO_E_STATE;
+       (stats.producer_tid && stats.producer_tid!=osal_get_current_tid()))result=AUDIO_E_STATE;
     else if(stats.pending || service_stats.pending || security_stats.pending)result=AUDIO_E_BUSY;
     osal_irq_restore(key);return result;
 }

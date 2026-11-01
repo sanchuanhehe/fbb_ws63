@@ -13,5 +13,7 @@ typedef struct {
 audio_result ws63_native_connection_quiescent(void);
 void ws63_native_connection_get_stats(ws63_native_connection_stats *out);
 void ws63_native_service_notifications_get_stats(ws63_native_connection_stats *out);
+/* Security producer_tid:0=none,positive=one task,-1=mixed task producers.
+ * Allocation-failure auth notifications can originate on the API caller. */
 void ws63_native_security_notifications_get_stats(ws63_native_connection_stats *out);
 #endif

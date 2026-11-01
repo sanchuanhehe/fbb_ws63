@@ -81,7 +81,7 @@ RECONNECT_CONTROLLER = (
 )
 
 SECURITY_FUNCTIONS = (
-    'sle_pair_remote_device','sle_get_pair_state','sapi_gle_start_pairing',
+    'sle_pair_remote_device','sle_get_pair_state','uapi_gle_start_pairing','sapi_gle_start_pairing',
     'gle_sm_pairing_start','gle_sm_pairing_start_core','gle_sm_pairing_param_check',
     'gle_sm_negotiate_encrypt_algorithm','gle_sm_pairing_negotiate',
     'gle_sm_authentication_succeed_cbk','gle_sm_enable_encryption',
@@ -89,7 +89,13 @@ SECURITY_FUNCTIONS = (
     'gle_sm_link_is_authenticated','gle_sm_link_is_encrypted','gle_sm_link_release',
     'btsrv_sle_authentication_complete_cbk','btsrv_sle_encrypt_complete_cbk',
     'btsrv_handle_sle_connection_msg','gle_aa_enable_encryption',
-    'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle',
+    'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle','gle_fsm_free_arg',
+    'gle_sm_timer_link_restart','gle_sm_timer_repeated_attempts','gle_sm_timer_rtx',
+    'gle_sm_link_key_generate',
+)
+SECURITY_COMMON = LIFECYCLE_COMMON + (
+    'fsm_q_buf_read','fsm_inst_free','timer_add_lite','timer_restart_lite',
+    'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
 )
 SECURITY_CONTROLLER = (
     'lm_gle_acb_encryption_create_srv_act','lm_gle_acb_encryption_cleanup',
@@ -133,7 +139,7 @@ def main():
     if args.lifecycle or args.reconnect or args.security:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
-        libraries.append((COMMON_LIB, common_symbols, RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
+        libraries.append((COMMON_LIB, common_symbols, SECURITY_COMMON if args.security else RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
     if args.reconnect or args.security:
         controller_symbols = run('nm', '-A', LIB).decode()
         (out/'controller-symbols.txt').write_text(controller_symbols)
