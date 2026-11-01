@@ -70,3 +70,48 @@ Next / uncompleted
   250ms/1s/4s automatic reconnect need actual new-session PCM verification.
   No M0-M5, 100Hz, 99.9%, calibrated end-to-end latency, encryption, long-run,
   ordinary SLE or third-party acceptance is newly claimed here.
+
+Actual hardware observation, 2026-11-01 (overall FAIL)
+  Source9b23d384, reference28d69747. Signed firmware SHA-256:
+  node1/G/client on23121305:14aab87eb0ee2ed02665f389a57dd82dac253409b507f37992b3db12ac5a850e
+  node2/T/server on23121301:ecf30d4b01767ff6244f143aa9dc7e70a83d6178d39cccbd10067b404e3aca30
+  Both flash-pcm-tx-ledger-{305,301}-20261101-r1 succeeded at460800 to0x230000.
+  control-pcm-tx-ledger-reverse-20261101-r1: original control-result.json equals
+  independent-replay.json; strict PCM verdict FAIL, both pcm_tx_success=false.
+  Additional tx_credit_observation PASS is retirement accounting ONLY; it never
+  replaces or changes PCM verdict. Seven parser/negative tests pass; malformed,
+  duplicate, incomplete, bad accounting or invalid time rows fail observation.
+
+  Board / native submitted=programmed=returned=collected / app submitted / app RX
+  305G:263 /263 /167 (53440B); sentOK0,error263; no-credit36; skipped1.
+  301T:251 /252 /155 (49600B); sentOK0,error252; no-credit55,state1; skipped0.
+  Public accepted count need not equal native submitted: a copy can retire before
+  reaching native submit. The extra public completion is NOT an extra PD release;
+  this run lacks per-ticket public/native mapping to attribute that one result.
+  Both content/duplicate/ISR errors0, RX late0; sink valid167/155, zero127/143.
+  Source node1 duration3s; capture allowance60s is NOT60s PCM. No100Hz/99.9% claim.
+
+  Local stage mean/max(us),305G then301T:
+  submit->program:2854.042/10355;2795.625/3093
+  program->native return:5607.947/6951;8400.315/14264
+  native return->Host collect:4075.753/13450;2505.215/10333
+  Both timing invalid0. Last stage demonstrates reclaim waiting; it does not
+  by itself prove all no-credit rejects caused by polling. No percentile/jitter
+  distribution was captured; sums/max cannot replace one. No cross-clock E2E.
+  Raw bit bins00/80/08/88:305=96/0/155/12;301=167/0/0/84. Full last words
+  305=(64,264),301=(169,136). These mixed states do not certify an ACK meaning.
+
+  Before native close both free2/queued0/inflight0/done0; after actual release
+  TXPD0/buffers0/nativeRX0. PublicTX/RX0,credit2. Host peak2888 of8192, overflow0.
+  Local residence maxima61119/61128us, not sender-to-sink latency.
+  No new fault/reset campaign, automatic recovery, encrypted PCM or ordinary
+  SLE acceptance. Role-swapped ledger measurement and event-driven comparison
+  remain pending. Native status semantics still block TX outcome acceptance.
+
+  Reproduce after installing that exact role mapping:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-tx-ledger-node1-20261101-r1 --node2-build artifacts/ws63-audio/build-pcm-tx-ledger-node2-20261101-r1 --client-serial 23121305 --seconds 60
+  The campaign resets devices.
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+  Offline replay never resets devices or overwrites original results if --output
+  is supplied. release.json in artifacts/ws63-audio/tx-credit-ledger records raw
+  hashes, source comparisons and actual result paths. Goal remains ACTIVE.

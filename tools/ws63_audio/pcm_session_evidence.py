@@ -6,6 +6,42 @@ from service_config_evidence import vectors
 from service_channel_evidence import native_channel_rows
 
 
+def tx_credit_checks(data):
+    """Short (<2**32 operations) local retirement accounting, never air success.
+
+    Kept separate from existing PCM verdict: no TX result is reclassified here.
+    Missing/duplicate/invalid rows fail observation; old logs remain old results.
+    """
+    names=('generation valid submitted programmed returned cancelled expired security collected '
+           'free queued inflight done raw00 raw80 raw08 raw88 last8 last10').split()
+    pattern=rb'\[AUDIOPCM\] TX_LEDGER '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb' irq=0\r?\n'
+    ledgers=[dict(zip(names,map(int,row))) for row in re.findall(pattern,data)]
+    timing_names='generation stage samples invalid sum_us max_us'.split()
+    timing_pattern=rb'\[AUDIOPCM\] TX_DELAY '+b' '.join(n.encode()+rb'=(\d+)' for n in timing_names)+rb' scope=local-tcxo irq=0\r?\n'
+    timings=[dict(zip(timing_names,map(int,row))) for row in re.findall(timing_pattern,data)]
+    checks={'unique_task_ledger':len(ledgers)==data.count(b'[AUDIOPCM] TX_LEDGER ')==1,
+            'three_task_stages':len(timings)==data.count(b'[AUDIOPCM] TX_DELAY ')==3,
+            'retirement_accounting':False,'quiescent_before_close':False,
+            'raw_accounting':False,'valid_local_timing':False}
+    if len(ledgers)==1:
+        s=ledgers[0]
+        checks['retirement_accounting']=(s['valid']==1 and s['generation']>0 and s['submitted']>0 and
+            s['submitted']==s['collected']+s['queued']+s['inflight']+s['done'] and
+            s['programmed']==s['returned']+s['inflight'] and
+            s['returned']+s['cancelled']+s['expired']+s['security']==s['collected']+s['done'])
+        checks['quiescent_before_close']=s['free']==2 and not any(s[k] for k in ('queued','inflight','done'))
+        checks['raw_accounting']=sum(s[k] for k in ('raw00','raw80','raw08','raw88'))==s['returned'] and all(s[k]<=65535 for k in ('last8','last10'))
+        checks['valid_local_timing']=(len(timings)==3 and [r['stage'] for r in timings]==[0,1,2] and all(
+            r['generation']==s['generation'] and r['invalid']==0 and
+            r['samples']==(s['collected'] if r['stage']==2 else s['returned']) and
+            (r['sum_us']==r['max_us']==0 if not r['samples'] else
+             r['max_us']<=r['sum_us']<=r['max_us']*r['samples']) for r in timings))
+    for row in timings:
+        row['mean_us']=row['sum_us']/row['samples'] if row['samples'] else None
+    return {'pass':all(checks.values()),'checks':checks,'ledgers':ledgers,'timings':timings,
+            'scope':'local native retirement/credit accounting only; NOT air outcome, peer RX or end-to-end latency'}
+
+
 def fault_pool_checks(data):
     """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
     names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()

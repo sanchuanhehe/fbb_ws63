@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -113,6 +113,28 @@ class PublicPCMEvidence(unittest.TestCase):
             self.assertFalse(all(self.parse(data,n)[0].values()))
             data=trace(n);line=next(x for x in data.splitlines(True) if b'op=4 result=0 state=3' in x)
             self.assertFalse(all(self.parse(line+data.replace(line,b''),n)[0].values()))
+
+
+class TxCreditEvidence(unittest.TestCase):
+    def trace(self):
+        return (b'[AUDIOPCM] TX_LEDGER generation=1 valid=1 submitted=5 programmed=3 returned=3 cancelled=1 expired=1 security=0 collected=5 free=2 queued=0 inflight=0 done=0 raw00=1 raw80=0 raw08=1 raw88=1 last8=128 last10=128 irq=0\n'+
+                b''.join(f'[AUDIOPCM] TX_DELAY generation=1 stage={i} samples={n} invalid=0 sum_us=300 max_us=100 scope=local-tcxo irq=0\n'.encode() for i,n in enumerate((3,3,5))))
+    def test_retired_errors_are_accounted_not_promoted_to_tx_success(self):
+        result=tx_credit_checks(self.trace())
+        self.assertTrue(result['pass']);self.assertEqual(result['timings'][2]['mean_us'],60)
+        self.assertEqual(result['ledgers'][0]['raw80'],0)
+        self.assertIn('NOT air outcome',result['scope'])
+    def test_corrupt_incomplete_or_duplicate_ledgers_fail(self):
+        data=self.trace()
+        for old,new in ((b'valid=1',b'valid=0'),(b'submitted=5',b'submitted=6'),
+                        (b'returned=3',b'returned=2'),(b'free=2',b'free=1'),
+                        (b'raw88=1',b'raw88=2'),(b'invalid=0',b'invalid=1'),
+                        (b'samples=5',b'samples=4'),(b'sum_us=300',b'sum_us=301'),
+                        (b'stage=2',b'stage=1'),(b'irq=0',b'irq=1'),
+                        (b'last10=128',b'last10=65536')):
+            self.assertFalse(tx_credit_checks(data.replace(old,new))['pass'],(old,new))
+        for bad in (b'',data+data,data.split(b'[AUDIOPCM] TX_DELAY')[0]):
+            self.assertFalse(tx_credit_checks(bad)['pass'])
 
 
 if __name__=='__main__':unittest.main()

@@ -225,3 +225,12 @@ commit/实际验证/剩余改动。删除旧入口前核查调用及复现，回
 只有M0～M5必需出口全部满足，才将goal设为complete。任务大、需要长测、阶段提交
 或状态汇报均不是完成/暂停理由。先完整交付单播，再做48kHz、组播/广播/集合、
 第三设备与第三方互通、codec/真实HAL；后续能力不提前计首期完成。
+
+2026-11-01 TX credit focus: 28d69747 integrates fixed-version Hi3322 H10-H13;
+9b23d384 adds native stage ledger without changing outcomes or buffer sizes.
+Reverse-role 3s source observation FAIL, formal RX167/155, both owned retirement
+ledgers pass. DONE->Host take max13450/10333us; measured reclaim latency motivates
+safe completion notification, not larger credits. See tx-credit-ledger.txt.
+Unverified raw PD mapping must become an explicit unconfirmed result until proven;
+continue status-write/flush ABI analysis and then event-driven supply. Automatic
+recovery, role-exchanged sustained PCM and full M0-M5 remain uncompleted.

@@ -201,3 +201,10 @@ python3 tools/ws63_audio/test_hi3322_reference.py NEW-TESTS --lifecycle
 `OUTLINED_FUNCTION`连错。后续应继续跟踪H11的回调表/消息消费者、H12的异步完成、
 H13的超时/取消失败出口；当前证据不足以声称Hi3322稳定持续PCM或完整播放时钟。
 WS63实际TX分段统计与后续硬件轮次见 `tx-credit-ledger.txt`。
+
+H10/H11 的首次 WS63 分段实测：`9b23d384` 候选、
+`control-pcm-tx-ledger-reverse-20261101-r1`。正式回调167/155帧，整体FAIL；
+原生退休→Host取回平均4076/2505μs、最大13450/10333μs。两端资源/credit最终
+对账通过，但不能提升为TX/PCM成功。raw状态组合、签名固件哈希、时间起止及
+未覆盖边界见 `tx-credit-ledger.txt`。下一步同时纠正未知状态语义与安全通知路径；
+不能将Hi3322已存在的完成计数当成逐SDU空口结果。

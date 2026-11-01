@@ -5,7 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
-from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks
+from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -242,7 +242,9 @@ def analyze(out, *, result_path=None):
             checks.update(live_checks)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if configured:boards[sn]['service_channel']=channel_row
-        if pcm_session:boards[sn]['pcm_session']=channel_row
+        if pcm_session:
+            boards[sn]['pcm_session']=channel_row
+            boards[sn]['tx_credit_observation']=tx_credit_checks(raw)
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

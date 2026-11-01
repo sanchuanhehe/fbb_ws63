@@ -1068,3 +1068,7 @@ control command is needed. Stage0=submit/program,1=program/native-return,2=retur
 Host-collect; all local TCXO, not cross-device latency. Raw bit bins are not ACKs.
 Counters are snapshotted before close; post-close pool evidence remains separate.
 Missing ledger or invalid timing never implies success. See tx-credit-ledger.txt.
+Offline analyze_control.py also emits tx_credit_observation per PCM board. It
+checks one quiescent pre-close ledger and three local timing rows, independently
+of the unchanged PCM pass/fail verdict. It is not an air-success interpretation.
+Negative/parse checks: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
