@@ -188,3 +188,55 @@ Late connected parent close candidate (2026-11-02, base7e20d016d)
   seek/announce cancellation completion and late-connect hardware injection are
   not validated. Do not advertise a successful stop on request acceptance or on
   this watchdog. M0-M5 and the ordinary security/SLE/long-run gates stay open.
+
+Fault regression after late-close change (source4f737feb0, 2026-11-02)
+  Two authorized application flashes completed using the candidate hashes above:
+  flash-pcm-close-node{1,2}-20261102-r2. Initial sandbox-only r1 invocations could
+  not resolve /dev/serial and exited before hardware access; their logs remain.
+  G/client23121305,node1 and T/server23121301,node2. Both captures60s; each
+  resumed fixture contains two1-second streams, not60s continuous PCM.
+
+  control-pcm-close-reset-server-20261102-r1 resets T400ms after both START:
+    G old failure-8,submit100,RX/consume68,zero26 is retained.
+    FAULT_PARENT_CLOSE serial1 attempt1 native0 accepted1, then watchdog-8
+    ownership=retained. Real retirement occurs later; it is not inferred from0.
+    At2000ms observed pools0/credits2. RECOVERY_BEGIN2805ms; formal RX5506ms.
+    Resumed G submit200,formalRX197,consume184,bad/duplicate/zero0.
+    Rebooted T submit207,formalRX200,consume194,bad/duplicate/zero0.
+  control-pcm-close-reset-client-20261102-r1 resets G after the same trigger:
+    T old failure-7,submit60,RX/consume47,zero3 is retained. Initial publicTX2,
+    credit0,nativeTXPD/buffers2,queued1/completed1; at2006ms all observed pools0,
+    credits2. Close attempt1 accepted0-return, watchdog expires with ownership
+    retained. RECOVERY_BEGIN5440ms; formal RX8390ms.
+    Resumed T submit207,formalRX200,consume195,bad/duplicate/zero0.
+    Rebooted G submit200,formalRX194,consume181,bad/duplicate0,zero2.
+
+  Independent analyze_control replay exactly matches both original FAIL reports.
+  pcm_recovery_evidence reports formal_rx_resumed=true for each survivor, with
+  separately verified four sample CRCs/new parent and session/real START/old and
+  final pool accounting. full_acceptance=false. No acceptance gate changed.
+  Survivor SSAP notifications42/42 before and81/81 after, state2/2->4/4, all
+  pending/rejected/fault counts0. Final public pools0/credits2 on both devices.
+  Host stack observed peak2968/8192,current544,overflow0; previous3364 historical
+  peak retained. Core byte counters remain lifetime (G84800=320*(68+197),
+  T79040=320*(47+200)); legacy tx_error still includes UNCONFIRMED.
+
+  These are fault-detection-to-formal-local-RX observations using one survivor
+  clock, including Host polling delay. Neither meets5s from fault; user-defined
+  peer-ready5s remains unverified. No cross-clock E2E conclusion is drawn.
+  Parent close accepted-but-unretired/watchdog/later cleanup paths exercised on
+  both survivors. Native rejection retries and a CONNECTED arriving only after
+  failure were exercised in models, NOT these hardware captures. Active stop
+  still needs protocol STOP/RELEASE integration. Rebooted G zero2, slow recovery,
+  early partial cleanup, authentication, ordinary SLE and M5 remain unresolved.
+
+  Evidence:artifacts/ws63-audio/late-close-evidence-20261102-r1/release.json pins
+  523 files including both132-file component snapshots matching4f737feb0,
+  build/stack/timer/native ABI/flash records, UARTs and independent replays.
+  verify.py is the retained one-off collection command (fresh output required).
+  Reproduction uses existing documented build/flash commands, followed by:
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-close-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-close-node2-20261102-r1 --client-serial 23121305 --seconds 60 --reset-server-after-stream-ms 400
+  For the other fault use
+  --reset-client-after-stream-ms 400 instead. Run through the existing hardware
+  venv Python; it resets devices. Independent read-only commands are documented
+  above. Original failure logs/results are preserved.

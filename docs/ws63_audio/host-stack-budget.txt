@@ -610,3 +610,7 @@ Late parent-close candidate, base7e20d016d (2026-11-02)
   still a partial path, not all ROM/indirect/context/encryption peak. Close
   policy uses bounded scalar state, no PCM buffers or extra heap allocations.
   Both timer audits PASS. Candidate runtime stack watermark is not yet measured.
+  Subsequent two-peer reset regressions on source4f737feb0 both show runtime
+  peak2968/current544/size8192/overflow0 (including fault/retired/resumed phases).
+  Evidence:late-close-evidence-20261102-r1. Historical3364 peak is not discarded;
+  encrypted paths and a full context/ROM bound remain unmeasured.

@@ -479,3 +479,8 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   See reconnect-manager.txt for native ABI/firmware/evidence. Graceful active
   stop, early-attempt cleanup and actual late-connect cancellation hardware
   remain open. M0-M5 ACTIVE; this does not repeat the completed bit13 trial.
+  Hardware follow-up4f737feb0: resetting either peer resumes formal survivor
+  PCM (197/200 callbacks), pools0/credit2. Native close accepted,2s watchdog,
+  later real retirement observed in both. Local recovery5506/8390ms; rebooted
+  G has2zero fills in client-reset run. Original reports FAIL; no late-connect
+  injection or active-stop hardware claim. See late-close-evidence-20261102-r1.
