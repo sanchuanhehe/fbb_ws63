@@ -67,6 +67,9 @@ static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 static void fail(const char *where,unsigned code)
 {
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(stage!=99)(void)ws63_host_stack_checkpoint(7,0);
+#endif
     osal_printk("[AUDIOCTRL] FAIL where=%s code=0x%x stage=%u\r\n",where,code,stage); stage=99;
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_iob_lifecycle_abort();
@@ -434,7 +437,13 @@ void ws63_audio_control_poll(void *unused)
     if(audio_service_session_needs_parent_close() && connected && stage!=99)
         fail("service_channel_parent_close",0);
 #endif
-    if(down)audio_service_session_close();
+    if(down) {
+#ifdef WS63_AUDIO_PCM_SESSION
+        static unsigned reported_down;
+        if(!reported_down) { reported_down=1;(void)ws63_host_stack_checkpoint(8,0); }
+#endif
+        audio_service_session_close();
+    }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
     if(pcm_attached) {

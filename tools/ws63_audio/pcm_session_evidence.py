@@ -39,6 +39,19 @@ def pcm_session_checks(data, node, role, service, properties):
     row={'samples':[], 'scope':'short plaintext public callback experiment; no calibrated E2E or M5 pass'}
     checks['pcm_host_stack']=len(stack)==data.count(b'[AUDIOPCM] HOST_STACK ')==1 and 0<int(stack[0][1])<=7168 and int(stack[0][2])<=int(stack[0][1])
     if len(stack)==1:row['host_stack']={'bytes':8192,'peak':int(stack[0][1]),'current':int(stack[0][2])}
+    phases=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=(\d+) point=([01]) tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 irq=0')
+    # Historical firmware has only the final record. New boot explicitly opts
+    # into phase evidence; missing/malformed phase rows cannot silently pass.
+    if b'stack_phases=1' in data or b'[AUDIOPCM] HOST_STACK_PHASE ' in data:
+        values=[tuple(map(int,p.groups())) for p in phases]
+        complete=[phase for phase,point,_,_ in values if point==1 and phase<6]
+        checks['pcm_host_stack_phases']=(data.count(b'stack_phases=1')==1 and
+            len(phases)==data.count(b'[AUDIOPCM] HOST_STACK_PHASE ') and
+            complete==list(range(6)) and any(v[:2]==(6,1) for v in values) and
+            any(v[:2]==(8,0) for v in values) and
+            all(phase<=9 and 0<peak<=7168 and current<=peak for phase,_,peak,current in values))
+        row['host_stack_phases']=[dict(phase=phase,point=point,peak=peak,current=current)
+                                 for phase,point,peak,current in values]
     if ends:
         names='node fault submitted skipped rejected received bad duplicate sent tx_error consumed zero irq'.split()
         row['counts']=dict(zip(names,map(int,ends[0].groups())))

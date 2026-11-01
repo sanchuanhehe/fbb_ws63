@@ -79,3 +79,10 @@ foreach(option PCM_PREFILL PCM_SOURCE_STALL)
             WS63_AUDIO_${option}=1)
     endif()
 endforeach()
+
+# Compiler stack evidence for the component only; vendor flags are unchanged.
+foreach(audio_source IN LISTS SOURCES)
+    if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+        set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_OPTIONS -fstack-usage)
+    endif()
+endforeach()

@@ -47,13 +47,13 @@ size_t audio_iob_wire_size(uint16_t opcode)
 
 /* Byte operations avoid packed/unaligned native ABI assumptions. Arrays above
  * describe consecutive LSB-first standard fields; no host C bitfields. */
-static int fields(audio_iob_wire *v,uint8_t *bytes,size_t *bit,
+static int fields(const audio_iob_wire *v,audio_iob_wire *decoded,uint8_t *bytes,size_t *bit,
                   const field *f,size_t count,int read)
 {
     for(size_t n=0;n<count;n++) {
         uint32_t x=0;
         int reserved=f[n].offset==sizeof(*v);
-        if(!read && !reserved) memcpy(&x,(uint8_t *)v+f[n].offset,sizeof(x));
+        if(!read && !reserved) memcpy(&x,(const uint8_t *)v+f[n].offset,sizeof(x));
         if(!read && x>f[n].max) return 0;
         for(unsigned i=0;i<f[n].bits;i++,(*bit)++) {
             size_t at=*bit/8; unsigned shift=(unsigned)(*bit%8);
@@ -61,15 +61,15 @@ static int fields(audio_iob_wire *v,uint8_t *bytes,size_t *bit,
             else bytes[at]|=(uint8_t)(((x>>i)&1u)<<shift);
         }
         if(x>f[n].max) return 0;
-        if(read && !reserved) memcpy((uint8_t *)v+f[n].offset,&x,sizeof(x));
+        if(read && !reserved) memcpy((uint8_t *)decoded+f[n].offset,&x,sizeof(x));
     }
     return 1;
 }
 
-static int transfer(uint16_t opcode,audio_iob_wire *v,uint8_t *p,int read)
+static int transfer(uint16_t opcode,const audio_iob_wire *v,audio_iob_wire *decoded,uint8_t *p,int read)
 {
     size_t bit=0;
-#define PART(a) do { if(!fields(v,p,&bit,a,sizeof(a)/sizeof(a[0]),read)) return 0; } while(0)
+#define PART(a) do { if(!fields(v,decoded,p,&bit,a,sizeof(a)/sizeof(a[0]),read)) return 0; } while(0)
     if(opcode==AUDIO_IOB_TERMINATE) { PART(terminate); }
     else if(opcode==AUDIO_IOB_UPDATE_REQ || opcode==AUDIO_IOB_UPDATE_IND) {
         PART(update_tag); PART(ids);
@@ -97,7 +97,7 @@ audio_result audio_iob_wire_decode(uint16_t opcode,const uint8_t *p,size_t n,aud
     if(n!=expected) return AUDIO_E_DATA;
     audio_iob_wire v={0}; uint8_t bytes[AUDIO_IOB_WIRE_MAX];
     memcpy(bytes,p,n);
-    if(!transfer(opcode,&v,bytes,1)) return AUDIO_E_DATA;
+    if(!transfer(opcode,&v,&v,bytes,1)) return AUDIO_E_DATA;
     *out=v; return AUDIO_OK;
 }
 
@@ -106,7 +106,9 @@ audio_result audio_iob_wire_encode(uint16_t opcode,const audio_iob_wire *v,uint8
     size_t expected=audio_iob_wire_size(opcode);
     if(!expected) return AUDIO_E_UNSUPPORTED;
     if(!p || !v || !written || n<expected) return AUDIO_E_ARGUMENT;
-    audio_iob_wire copy=*v; uint8_t bytes[AUDIO_IOB_WIRE_MAX]={0};
-    if(!transfer(opcode,&copy,bytes,0)) return AUDIO_E_ARGUMENT;
+    /* Encoding only reads fields: no full mutable wire copy is needed.
+     * Keep staged bytes so failure leaves caller output and written unchanged. */
+    uint8_t bytes[AUDIO_IOB_WIRE_MAX]={0};
+    if(!transfer(opcode,v,NULL,bytes,0)) return AUDIO_E_ARGUMENT;
     memcpy(p,bytes,expected); *written=expected; return AUDIO_OK;
 }

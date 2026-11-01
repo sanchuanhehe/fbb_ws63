@@ -59,6 +59,48 @@ def adjustment(op, args):
     return None
 
 
+def stack_flow(body, start):
+    """Constant-SP intraprocedural flow; unresolved paths remain explicit."""
+    by_address = {i[0]: i for i in body}
+    following = {a[0]: b[0] for a, b in zip(body, body[1:])}
+    pending = [(start, 0)]
+    depths, problems = {}, []
+    while pending:
+        address, depth = pending.pop()
+        if address not in by_address:
+            problems.append(f'no instruction at {address:x}')
+            continue
+        seen = depths.setdefault(address, set())
+        if depth in seen:
+            continue
+        if len(seen) >= 16 or not 0 <= depth <= 65536:
+            problems.append(f'nonconstant/unbalanced SP at {address:x}')
+            continue
+        seen.add(depth)
+        _, op, args = by_address[address]
+        change = adjustment(op, args)
+        if change is not None:
+            depth += change
+        elif args.startswith('sp,') and op not in ('sw', 'sd', 'sb', 'sh'):
+            problems.append(f'unmodeled SP write at {address:x}')
+            continue
+        if op in ('ret', 'popret', 'jr'):
+            continue
+        target = re.search(r'(?:^|,)([0-9a-f]+)\s+<', args)
+        if op in ('j', 'j16', 'tail'):
+            if target and int(target[1], 16) in by_address:
+                pending.append((int(target[1], 16), depth))
+            continue
+        if op.startswith('b') and target:
+            if int(target[1], 16) in by_address:
+                pending.append((int(target[1], 16), depth))
+        # Calls resume at the following instruction. Internal outlined calls
+        # are separately listed, not assumed to contribute a new entry frame.
+        if address in following:
+            pending.append((following[address], depth))
+    return depths, sorted(set(problems))
+
+
 def analyze_function(f, insns, known):
     body = [i for i in insns if f['address'] <= i[0] < f['address'] + f['size']]
     reserve = 0
@@ -85,7 +127,10 @@ def analyze_function(f, insns, known):
             unknown.append(dict(address=address, reason='indirect call/jump', instruction=f'{op} {args}'))
         if direct or op.startswith('b') or op in ('jalr', 'jr', 'ret', 'popret'):
             entry = False
-    return dict(**f, entry_reserved=reserve, adjustments=adjustments, edges=calls,
+    depths, problems = stack_flow(body, f['address'])
+    for edge in calls:
+        edge['caller_reserved_at_edge'] = sorted(depths.get(edge['address'], []))
+    return dict(**f, entry_reserved=reserve, adjustments=adjustments, edges=calls, flow_problems=problems,
                 unknown=unknown, later_reservations=[a for a in adjustments if not a['entry'] and a['delta'] > 0])
 
 
@@ -97,12 +142,17 @@ def path_evidence(rows, names):
             return dict(names=names, error=f'ambiguous/missing ELF FUNC: {name}', matches=len(matches))
         selected.append(matches[0])
     edges = []
+    retained = []
     for a, b in zip(selected, selected[1:]):
         actual = [e for e in a['edges'] if e['target'] == b['address']]
         edges.append(dict(caller=a['name'], callee=b['name'], evidence=actual))
+        values = [n for e in actual for n in e.get('caller_reserved_at_edge', [])]
+        retained.append(max(values) if actual and all(e.get('caller_reserved_at_edge') for e in actual) else None)
     return dict(functions=[{k: r[k] for k in ('name', 'address', 'entry_reserved')} for r in selected],
                 edges=edges, all_edges_present=all(e['evidence'] for e in edges),
                 entry_sum=sum(r['entry_reserved'] for r in selected),
+                retained_at_next_edge=retained,
+                selected_path_reservation=(sum(retained)+selected[-1]['entry_reserved'] if all(n is not None for n in retained) else None),
                 note='Selected entry reservation sum only; tail calls, thunks, indirect dispatch, ROM and context need separate review. Not a peak bound.')
 
 
@@ -153,16 +203,21 @@ def audit(build, out):
     by_object = {}
     for r in sram:
         by_object[r['object']] = by_object.get(r['object'], 0) + r['size']
+    split = any(r['name']=='work_open' for r in rows)
+    open_names = OPEN[:4] + (['work_open'] if split else []) + OPEN[4:]
+    prefix = open_names[:open_names.index('ws63_native_channel_open')]
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},
-                  open_path=path_evidence(rows, OPEN),
+                  open_path=path_evidence(rows, open_names),
+                  construction_path=path_evidence(rows, prefix+['ws63_native_channel_poll','ws63_native_iob_start_negotiated']+OPEN[5:]),
+                  proposal_path=path_evidence(rows, prefix+(['send_proposal'] if split else [])+OPEN[5:]),
                   dispatcher_frames=[r for r in rows if r['name'] in ('schedule_loop', 'execute')],
                   functions=rows, memory=dict(sram_input_bytes=sum(r['size'] for r in sram),
                       writable_sram_input_bytes=sum(r['size'] for r in sram if 'W' in r['flags']),
                       code_or_readonly_non_sram_bytes=sum(r['size'] for r in mem if not r['sram']),
                       by_object=by_object, input_sections=mem),
-                  compiler_stack_reports=[str(p) for p in build.rglob('*.su')],
+                  compiler_stack_reports={str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))},
                   exclusions=['entry frames are not complete peak; later stack writes/reservations are explicitly listed',
                               'unknown function pointers, ROM/absolute calls, native dispatch and interrupt/context saves',
                               'SRAM inputs exclude padding, vendor objects, heap/task stacks and Controller EM',

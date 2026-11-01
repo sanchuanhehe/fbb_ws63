@@ -179,3 +179,91 @@ record bounded watermarks at configuration/OPEN/START/steady/STOP/RELEASE and
 failure/recovery phases. Current instrumentation only records after RELEASE;
 no earlier phase coverage is claimed. Only after candidate static/model/build
 verification resume hardware, TX semantics/rate, role exchange and resource tests.
+
+Transactional overlap reduction candidate — 2026-11-01
+------------------------------------------------------
+Predecessor9baa8369944a03f81f8f0f38d651d7dafc2f8f2f. Raw failure and8KiB
+mitigation remain unchanged. This milestone reduces actual native frame overlap;
+it does not identify the original overflow instruction or prove all paths safe.
+
+Implementation:
+- core/audio_iob_wire.c reads const input during encoding. It keeps staged bytes
+  so invalid input still leaves output and written unchanged; no mutable176B
+  wire copy. Decoder transaction remains intact.
+- core/audio_iob_plan.c builds canonical wire and first/second directions inside
+  one local transactional plan. Limits are read-only as already required by the
+  airtime oracle contract. It publishes *out only after every check succeeds.
+  No session-global workspace, dynamic allocation or ownership change.
+- platform/ws63_service_channel.c separates OPEN, proposal validation, peer
+  profile, and START/STOP handlers with explicit noinline stack boundaries.
+  The existing Host owner/busy guard covers all helpers and callbacks. Proposal
+  writes its pending wire directly; peer/native publication still follows checks.
+- platform/ws63_native_channel.c validates into a local start_plan, then commits
+  the aggregate channel in a separate function after translation returns.
+  Failure retains the complete prior owner, including when inputs alias its
+  stored wire/parent. Epoch, task, cancellation and retained-resource rules stay.
+- translate/start_negotiated retain their local transactional plans. Construction
+  still recaptures the parent, checks identity/map/time, translates current values,
+  and runs publication guards. Sequential translation and actual startup are NOT
+  summed together; no freshness check was removed to lower a number.
+
+Final candidate build-pcm-overlap-node1/node2-20261101-r2; independent outputs
+stack-audit-overlap-final-node1/node2-20261101-r1. Failed build re-audited at
+stack-audit-failure-20261101-r2 with the same tool. Compiler .su reports retained
+under each build/stack-usage and embedded in audit.json. Thirty-six source report
+files are available; examined hot-function values match native disassembly.
+
+Function                         failed / candidate entry bytes
+service work                     944 /32
+work_open                        absent /128
+send_proposal                    inline /480
+peer_profile                     inline /400
+native_channel_open              752 /480
+commit_open                      inline /752 (sequential, after validation)
+native_iob_translate             560 /560
+native_iob_start_negotiated       528 /528
+plan_build                       768 /512
+wire_encode                      288 /96
+transfer                         48 /48
+
+OPEN validation selected path:3920 ->2384B retained reservation. Candidate
+sum of entries2416 differs because work pops32B before tail-jumping work_open.
+Actual construction path (through native_channel_poll -> start_negotiated ->
+translate -> plan_build -> wire_encode -> transfer):2560B retained; proposal
+validation:2384B. These are separately verified call paths, NOT a global peak.
+The tool now walks constant SP control flow to record reservation at each edge,
+reports missing/unmodeled/ambiguous paths, and never invents indirect targets.
+Native execute has an indirect callback; ROM/library routines, context/interrupt
+saves, callback callees and unrelated Host paths remain outside these sums.
+Original construction-path flow is unresolved in this model and stays null.
+
+Candidate component SRAM inputs61419B vs failed61303B (+116); bounded observation
+state accounts for the increase, no new PCM/plan pool. Public max640 TX8/RX12 and
+all existing ISR/reassembly/playout pools unchanged. No complete RAM peak claim.
+
+Phase observation:
+platform/ws63_host_stack.c serializes a single bounded task snapshot, rejects ISR
+and nested access, and keeps priority/overflow detection intact. Firmware marks
+stack_phases=1 at PCM BOOT. Phase0..5 correspond to public DISCOVER/CONFIGURE/
+ENABLE(OPEN)/START/STOP/RELEASE; point0=request,1=completion. Phase6 is steady at
+most once/second;7=fault/timeout;8=parent disconnect. No per-frame printing or
+large local stats object was added. Repeated busy requests do not print again.
+The final snapshot remains separately compatible with the original verifier.
+New-log verifier requires all six completion phases, steady and disconnect,
+8192B allocation, no overflow and <=7168B measured peak throughout. Boot parsing
+uses reset-sliced raw UART because PCM BOOT precedes AUDIOCTRL BOOT.
+Recovery phase9 is reserved; automatic recovery does not yet exist and is NOT
+claimed measured. Fault/timeout hook exists; controlled-fault RF coverage remains
+pending. Written watermark cannot bound reserved-but-untouched stack bytes.
+
+Validation before hardware:
+ host-stack-overlap-20261101-r3:33 ASan/UBSan groups PASS, including transactional
+ alias/failure preservation, owner lifecycle, canonical wire vectors, invalid
+ plan output canaries, direction mapping, callback reentry and phase instrumentation.
+ stack-overlap-evidence-tests-20261101-r1.log:19 PASS.
+ stack-overlap-control-tests-20261101-r1.log:19 PASS.
+ stack-audit-tests-20261101-r2.log:6 PASS, including split prologues, ELF data
+ exclusion, later SP changes, sequential calls, tail pop and SRAM exclusions.
+ Both firmware builds and native link audits PASS. Models/static/build evidence
+ are separate from RF. Hardware results are appended only after capture below.
+Exact commit/source/firmware/log provenance:artifacts/ws63-audio/stack-overlap/release.json.

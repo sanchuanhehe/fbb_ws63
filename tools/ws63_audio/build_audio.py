@@ -223,7 +223,9 @@ def audit_pcm_session_link(disassembly):
         'pcm_thread_uses_native_creator':('__wrap_create_thread','sys_bt_thread_new'),
         'other_threads_use_original':('__wrap_create_thread','create_thread'),
         'host_checks_watermark':('ws63_audio_control_poll','ws63_host_stack_report'),
-        'watermark_uses_kernel_info':('ws63_host_stack_report','LOS_TaskInfoGet'),
+        'watermark_snapshot':('ws63_host_stack_report','stack_snapshot'),
+        'watermark_uses_kernel_info':('stack_snapshot','LOS_TaskInfoGet'),
+        'phase_watermark_snapshot':('ws63_host_stack_checkpoint','stack_snapshot'),
     }
     checks={}
     for label,(caller,callee) in edges.items():
@@ -341,6 +343,11 @@ def main():
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
+    # Collect only this component's fresh compiler reports, preserving paths.
+    for report in base.rglob('*.su'):
+        if 'ws63_audio' not in report.parts or report.stat().st_mtime < started:continue
+        target=out/'stack-usage'/report.relative_to(base)
+        target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(report,target)
     for source in ('application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
                    'protocol/bt/controller/bgtp/audio_overlay.cmake','protocol/bt/host/gle/bth_gle.cmake'):
         shutil.copy2(sdk/source,out/Path(source).name)

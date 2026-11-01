@@ -1,4 +1,5 @@
 #include "audio_pcm_endpoint.h"
+#include "ws63_host_stack.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -8,9 +9,9 @@ enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEA
 static struct {
     audio_context *context;
     audio_stream_handle tx,rx;
-    unsigned node,phase,pending,reported;
+    unsigned node,phase,pending,reported,last_request;
     audio_result fault;
-    uint64_t origin;
+    uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
 } endpoint;
@@ -51,7 +52,12 @@ static void event(void *u,const audio_event *e)
     osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
         e->type,e->operation,e->result,e->state,e->sync,e->generation);
     if(e->type==AUDIO_EVENT_SYNC)return;
-    if(e->type!=AUDIO_EVENT_COMPLETE) { endpoint.fault=e->result?e->result:AUDIO_E_STATE;return; }
+    if(e->type!=AUDIO_EVENT_COMPLETE) {
+        (void)ws63_host_stack_checkpoint(7,1);
+        endpoint.fault=e->result?e->result:AUDIO_E_STATE;return;
+    }
+    audio_result stack=ws63_host_stack_checkpoint((unsigned)e->operation,1);
+    if(stack!=AUDIO_OK) { endpoint.fault=stack;return; }
     endpoint.pending=0;
     switch(e->operation) {
     case AUDIO_DISCOVER:endpoint.phase=CONFIGURE;break;
@@ -104,7 +110,7 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1\r\n",
         ws63_audio_pcm_session_id,node);return AUDIO_OK;
 }
 static void report(void)
@@ -135,6 +141,11 @@ int audio_pcm_endpoint_poll(void)
     case RELEASE:op=AUDIO_RELEASE;break;
     case STREAM: {
         uint64_t now=uapi_tcxo_get_us();
+        if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
+            endpoint.last_stack=now;
+            audio_result stack=ws63_host_stack_checkpoint(6,1);
+            if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
+        }
         if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;return endpoint.fault; }
         uint64_t elapsed=now-endpoint.origin;
         if(elapsed>=3000000 && endpoint.node==1) { op=AUDIO_STOP;break; }
@@ -154,6 +165,11 @@ int audio_pcm_endpoint_poll(void)
     default:return 0; /* peer-owned asynchronous STOP/RELEASE */
     }
     audio_pcm_format f=audio_pcm_16k(10000);
+    if(endpoint.last_request!=(unsigned)op+1u) {
+        endpoint.last_request=(unsigned)op+1u;
+        audio_result stack=ws63_host_stack_checkpoint((unsigned)op,0);
+        if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
+    }
     audio_result r=audio_request(endpoint.context,op,op==AUDIO_CONFIGURE?&f:NULL);
     if(r==AUDIO_OK) { endpoint.pending=1;if(op==AUDIO_STOP)endpoint.phase=WAIT_STOP; }
     else if(r!=AUDIO_E_BUSY)endpoint.fault=r;

@@ -308,7 +308,7 @@ endif()
 add_test(NAME public_audio_session_backend COMMAND test_session_backend)
 
 add_executable(test_pcm_endpoint tests/test_pcm_endpoint.c)
-target_include_directories(test_pcm_endpoint PRIVATE include core app tests/native_stubs)
+target_include_directories(test_pcm_endpoint PRIVATE include core app platform tests/native_stubs)
 target_compile_options(test_pcm_endpoint PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 target_link_libraries(test_pcm_endpoint PRIVATE ws63_audio_core)
 if(AUDIO_SANITIZERS)

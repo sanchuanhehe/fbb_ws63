@@ -66,7 +66,18 @@ static void open_ready(ws63_native_channel *c)
 }
 int main(void)
 {
-    ws63_native_channel c;reset(&c);open_ready(&c);
+    ws63_native_channel c;reset(&c);
+    c.state=WS63_CHANNEL_CLOSED;c.epoch=4;c.task=15;c.generation=11;
+    c.wire=wire;c.parent=parent;
+    ws63_native_channel before=c;
+    translate_result=AUDIO_E_RESOURCE;
+    assert(ws63_native_channel_open(&c,5,&c.wire,&c.parent)==AUDIO_E_RESOURCE);
+    assert(!memcmp(&c,&before,sizeof(c))); /* no half-published owner */
+    translate_result=AUDIO_OK;
+    assert(ws63_native_channel_open(&c,5,&c.wire,&c.parent)==AUDIO_OK);
+    assert(c.epoch==5 && c.plan.config.generation==11 && !c.owned && !starts);
+    assert(!memcmp(&c.wire,&before.wire,sizeof(c.wire)) && !memcmp(&c.parent,&before.parent,sizeof(c.parent)));
+    reset(&c);open_ready(&c);
     now+=10000000;assert(ws63_native_channel_poll(&c)==AUDIO_OK && !stops); /* no automatic stop */
     assert(ws63_native_channel_close(&c,0,0x16,1)==AUDIO_E_STALE);
     assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK && !stops);

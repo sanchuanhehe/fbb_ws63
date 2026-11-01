@@ -145,7 +145,9 @@ def analyze(out, *, result_path=None):
         if configured:
             checks['configured_flags']=all(expected.get(k) for k in ('service_config_audit','service_properties_audit','service_db_audit','llcp_binding_audit')) and not any(expected.get(k) for k in ('iob_establish_audit','iob_reject_audit','pcm_pdu_audit','service_event_audit'))
             checker=pcm_session_checks if pcm_session else channel_checks
-            extra,channel_row=checker(data,expected['node'],native_role,service_row,property_row);checks.update(extra)
+            # PCM BOOT precedes the control BOOT marker; retain its phase-audit
+            # contract while still slicing at the actual reset boundary.
+            extra,channel_row=checker(raw if pcm_session else data,expected['node'],native_role,service_row,property_row);checks.update(extra)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
             checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1

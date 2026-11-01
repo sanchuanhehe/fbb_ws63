@@ -16,6 +16,15 @@ static audio_result failed(ws63_native_channel *c,audio_result r)
     if(!c->owned)c->needs_parent_close=1;
     return c->fault;
 }
+/* All inputs have passed translation. Keep the aggregate construction frame
+ * out of the validation chain; the Host caller/poll guard still owns c. */
+static __attribute__((noinline)) void commit_open(ws63_native_channel *c,uint32_t epoch,
+    const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t now,const ws63_native_iob_start_plan *plan)
+{
+    *c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
+        .generation=p->reference.generation,.epoch=epoch,.acb=p->acb,.handle=UINT16_MAX,
+        .deadline_us=now+1500000u,.wire=*w,.parent=*p,.plan=*plan};
+}
 audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
 {
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
@@ -26,9 +35,7 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
     if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
     ws63_native_iob_start_plan plan;
     audio_result r=ws63_native_iob_translate(w,p,now,&plan);if(r!=AUDIO_OK)return r;
-    *c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
-        .generation=p->reference.generation,.epoch=epoch,.acb=p->acb,.handle=UINT16_MAX,
-        .deadline_us=now+1500000u,.wire=*w,.parent=*p,.plan=plan};
+    commit_open(c,epoch,w,p,now,&plan);
     return AUDIO_OK;
 }
 audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t epoch,uint8_t reason,int signal_peer)

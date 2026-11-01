@@ -8,6 +8,9 @@ int osal_printk(const char *,...);
 static audio_context core;
 static uint64_t clock_us;
 static unsigned irq,transmissions,held,locked;
+static unsigned checkpoints[10][2];
+audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
+{ assert(phase<10 && point<2 && !irq);++checkpoints[phase][point];return AUDIO_OK; }
 static uint8_t last_copy[320];
 int osal_in_interrupt(void) { return (int)irq; }
 int osal_printk(const char *f,...) { (void)f;return 0; }
@@ -102,5 +105,7 @@ static void validation_and_zero_fill(void)
 int main(void)
 {
     full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();
+    for(unsigned op=0;op<6;op++)assert(checkpoints[op][1]);
+    assert(checkpoints[6][1]);
     puts("public PCM endpoint Host models PASS; RF not tested");return 0;
 }

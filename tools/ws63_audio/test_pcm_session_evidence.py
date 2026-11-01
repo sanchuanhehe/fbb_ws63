@@ -56,6 +56,17 @@ def trace(node,role=None,retry=False):
 class PublicPCMEvidence(unittest.TestCase):
     def parse(self,data,node,role=None):
         return pcm_session_checks(data,node,node-1 if role is None else role,{'local_method':17,'peer_method':33},{'peer_media':1})
+    def test_phase_watermarks_required_when_advertised(self):
+        phases=b''.join(f'[AUDIOPCM] HOST_STACK_PHASE phase={phase} point={point} tid=15 size=8192 peak=5000 current=640 overflow=0 irq=0\n'.encode()
+                        for phase,point in [(p,1) for p in range(7)]+[(8,0)])
+        data=b'stack_phases=1\n'+trace(1)+phases
+        self.assertTrue(all(self.parse(data,1)[0].values()))
+        for bad in (data.replace(b'phase=2 point=1',b'phase=9 point=1'),
+                    data.replace(b'peak=5000 current=640',b'peak=7169 current=640'),
+                    data.replace(b'stack_phases=1',b''),
+                    data.replace(b'phase=6 point=1',b'phase=6 point=2'),
+                    b'stack_phases=1\n'+trace(1)):
+            self.assertFalse(self.parse(bad,1)[0]['pcm_host_stack_phases'])
     def test_both_roles_and_legitimate_negative_start_retry(self):
         for reverse in (False,True):
             for retry in (False,True):

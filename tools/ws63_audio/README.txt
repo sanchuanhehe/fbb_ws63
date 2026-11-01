@@ -1013,3 +1013,14 @@ Optional compiler .su files are inventoried, not assumed available. This is NOT
 whole-program peak analysis. SRAM input sections exclude padding, vendor objects,
 heap/task stacks and Controller EM. See docs/ws63_audio/host-stack-budget.txt for
 corrected historical undercount, measured candidate, copy ownership and limits.
+
+Stack overlap candidate: same stack_audit.py command now follows constant-SP
+branches to annotate actual call-edge reservations (including pop-before-tail),
+and reports OPEN validation, proposal and construction separately. Unresolved
+paths remain null. Compiler -fstack-usage is enabled only on component sources;
+build_audio.py archives fresh .su reports under stack-usage. These reports do not
+include callees, vendor stack or interrupt context. Six audit unit groups cover
+false data/functions, split SP updates and tail/sequential call accounting.
+PCM phase records are bounded task snapshots; normal completion phase coverage
+is mandatory when BOOT advertises stack_phases=1. Fault/recovery RF execution must
+still be recorded separately. The tool does not flash, reset or modify a device.

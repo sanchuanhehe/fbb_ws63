@@ -5,6 +5,7 @@ int osal_printk(const char *,...);
 #include "../platform/ws63_host_stack.c"
 static unsigned fallback,created,irq,reports;
 static uint32_t result;
+static unsigned locked,reenter;
 static TSK_INFO_S snapshot={.acName="schedule_loop",.uwStackSize=8192,.uwPeakUsed=5000,.uwCurrUsed=640};
 void schedule_loop(void *u) { (void)u; }
 static void other(void *u) { (void)u; }
@@ -14,12 +15,21 @@ uint32_t sys_bt_thread_new(const char *n,host_entry e,void *u,uint32_t stack,uin
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return 15; }
 uint32_t LOS_TaskInfoGet(uint32_t tid,TSK_INFO_S *i) { assert(tid==15);*i=snapshot;return result; }
-int osal_printk(const char *f,...) { (void)f;++reports;return 0; }
+unsigned int osal_irq_lock(void) { assert(!locked);locked=1;return 0; }
+void osal_irq_restore(unsigned int key) { (void)key;assert(locked);locked=0; }
+int osal_printk(const char *f,...) {
+    (void)f;++reports;
+    if(reenter)assert(ws63_host_stack_checkpoint(1,0)==AUDIO_E_CONTEXT);
+    return 0;
+}
 int main(void)
 {
     assert(__wrap_create_thread(other)==27 && fallback==1 && !created);
     assert(__wrap_create_thread(schedule_loop)==15 && fallback==1 && created==1);
     assert(ws63_host_stack_report()==AUDIO_OK && reports==1);
+    reenter=1;assert(ws63_host_stack_checkpoint(2,0)==AUDIO_OK);reenter=0;
+    assert(ws63_host_stack_checkpoint(10,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_host_stack_checkpoint(2,2)==AUDIO_E_ARGUMENT);
     snapshot.uwPeakUsed=7168;assert(ws63_host_stack_report()==AUDIO_OK);
     snapshot.uwPeakUsed=7169;assert(ws63_host_stack_report()==AUDIO_E_RESOURCE);
     snapshot.uwPeakUsed=4000;snapshot.bOvf=1;assert(ws63_host_stack_report()==AUDIO_E_RESOURCE);

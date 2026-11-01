@@ -53,6 +53,16 @@ class StackAuditTest(unittest.TestCase):
         self.assertFalse(path_evidence([a, b], ['a', 'b'])['all_edges_present'])
         self.assertIn('error', path_evidence([a, a], ['a']))
 
+    def test_tail_pop_and_sequential_calls(self):
+        a = analyze_function(dict(name='a',address=0x100,size=16),
+            [(0x100,'push','{ra},-32'),(0x102,'jal','ra,200 <b>'),
+             (0x106,'pop','{ra},32'),(0x108,'j','300 <c>')], {0x100,0x200,0x300})
+        b = dict(name='b',address=0x200,entry_reserved=64,edges=[])
+        c = dict(name='c',address=0x300,entry_reserved=48,edges=[])
+        self.assertEqual(path_evidence([a,b,c],['a','b'])['selected_path_reservation'],96)
+        self.assertEqual(path_evidence([a,b,c],['a','c'])['selected_path_reservation'],48)
+        self.assertFalse(path_evidence([a,b,c],['a','b','c'])['all_edges_present'])
+
     def test_allocated_source_inputs_only(self):
         with TemporaryDirectory() as d:
             source = Path(d)
