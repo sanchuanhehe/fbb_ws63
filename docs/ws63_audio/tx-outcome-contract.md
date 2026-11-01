@@ -95,3 +95,27 @@ python3 tools/ws63_audio/test_hi3322_reference.py NEW_TEST --controller-tx
 
 下一次调整机器报告时应新增独立维度，不把多个事实折叠为一个布尔值；分清“观测到短测交付”“指标未验证”“已知失败”和“状态未知”。
 保留历史 `pcm_tx_success` 作为旧断言，不能替代 M0～M5 的业务交付率、消费期限、恢复和长测门槛。
+
+## WS63 +0x08 bit13 实测设计（待设备结果）
+
+本次以 bit13 为待证假设，不命名为 WS63 TXPLD_FLUSH。新增观测不写描述符，
+不改变原厂 status()、超时、退休、credit 或公开完成结果；没有人为置位后宣称硬件支持。
+
+`ws63_native_tx.c` 在原厂 prog_tx_node 返回后记录 PD+8，在真实 node_free 入口
+记录 PD+8/+10、调用返回地址和当时 paused/live 状态。原有 IRQ 临界区内仅增加有界字段保存。
+Host take 后统计固定四个 `(PC, context)` 桶；超出桶容量明确计入 overflow。
+每桶 b13_00/01/10/11 表示装载后 bit13→退休 bit13；or8/or10 是退休原始字的按位 OR，
+不能替代逐包关联。context bit0=paused，bit1=!live；不是原厂退出原因。
+返回地址需按同一候选 ELF 的实际调用指令解析；软件期限清理与正常完成共用函数，
+仅定位到该函数不能证明某次经过期限分支。没有跨端序号关联，不能单凭置位率推导丢包率。
+
+完整原生通道关闭后，在任务中打印 TX_RAW_SCOPE/TX_RAW_SOURCE。若未能关闭，缺失报告
+必须标记未采集，不作零次置位。此轮覆盖正常两次启停及远端硬复位；待确认其是否真正触发
+原生期限退休，不把提交前软件过期当成硬件 flush。继续保留 UNKNOWN/UNCONFIRMED。
+
+主机 `host-tx-bit13-20261101-r1`：35 项 ASan/UBSan 模型通过。新模型人为枚举
+bit13 装载/退休组合、两个 bit7、四种 live/paused 上下文共64次，验证复制保存、分类不变、
+每次 credit 安全恢复；这是观测实现测试，不是硬件位定义证据。
+`tx-bit13-observer-tests-20261101-r1.log`：28 项既有与新增 PCM 证据解析测试通过。
+`pcm_observation_evidence.tx_raw_observation` 仅核对日志数量和桶统计，作为独立 JSON 项；
+不改变历史总判据，不把解析 PASS 当作 TXPLD_FLUSH 语义通过。

@@ -233,6 +233,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             evt_task_gle_iob_prog_tx_node(env,s->node);
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
             s->result.wire_sequence=(uint8_t)(u16(pd+2)&31u);
+            s->result.programmed_status8=u16(pd+8);
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
@@ -250,12 +251,15 @@ int evt_task_gle_iob_tx_node_free(void *node)
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
             s->result.returned_us=uapi_tcxo_get_us();
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
+            s->result.retire_pc=(uint32_t)(uintptr_t)__builtin_return_address(0);
+            int still_live=live();
+            s->result.retire_context=(uint8_t)((path.paused?1u:0u)|(still_live?0u:2u));
             s->result.raw_valid=1;
             /* The pinned native status() ORs these bits for retirement;
              * teardown also writes PD+10 bit7. Neither establishes an ACK or
              * per-SDU timeout. Preserve raw words, certify only safe retirement.
              * Actual pre-program deadline expiry is classified separately. */
-            s->result.result=!live()?AUDIO_E_CANCELLED:AUDIO_E_TX_UNCONFIRMED;
+            s->result.result=!still_live?AUDIO_E_CANCELLED:AUDIO_E_TX_UNCONFIRMED;
             s->state=DONE;++path.stats.returned;
             ws63_native_work_notify(); /* event only; Host owns collection */
         }
@@ -276,6 +280,20 @@ static void delay_record(ws63_native_tx_delay *d,uint64_t start,uint64_t end)
     uint64_t elapsed=end-start;d->sum_us+=elapsed;++d->samples;
     if(elapsed>d->max_us)d->max_us=elapsed;
 }
+static void raw_record(const ws63_native_tx_result *r)
+{
+    /* Owner task only. Fixed table, no allocations, logging or policy changes.
+     * Unknown additional callers are counted, never silently folded together. */
+    for(unsigned i=0;i<WS63_TX_RAW_SOURCES;i++) {
+        ws63_native_tx_raw_source *s=&path.stats.sources[i];
+        if(s->samples && (s->pc!=r->retire_pc || s->context!=r->retire_context))continue;
+        s->pc=r->retire_pc;s->context=r->retire_context;++s->samples;
+        ++s->bit13[((r->programmed_status8>>12)&2u)|((r->status8>>13)&1u)];
+        s->status8_or|=r->status8;s->status10_or|=r->status10;
+        return;
+    }
+    ++path.stats.raw_source_overflow;
+}
 audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
@@ -287,6 +305,7 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *
             s->result.collected_us=uapi_tcxo_get_us();
             delay_record(&path.stats.return_collect,s->result.returned_us,s->result.collected_us);
             if(s->result.raw_valid) {
+                raw_record(&s->result);
                 path.stats.last_status8=s->result.status8;path.stats.last_status10=s->result.status10;
                 ++path.stats.raw[((s->result.status8>>7)&1u)|((s->result.status10>>6)&2u)];
                 delay_record(&path.stats.submit_program,s->result.submitted_us,s->result.programmed_us);

@@ -15,6 +15,9 @@ typedef struct {
     uint64_t wire_counter;
     uint64_t submitted_us,programmed_us,returned_us,collected_us;
     uint16_t status8,status10,length;
+    uint16_t programmed_status8;
+    uint32_t retire_pc; /* Native return address; resolve against this ELF. */
+    uint8_t retire_context; /* bit0: paused; bit1: no longer live. */
     uint16_t native_event;
     uint8_t wire_sequence;
     uint8_t raw_valid; /* Only a real INFLIGHT native retirement has PD status. */
@@ -24,6 +27,14 @@ typedef struct {
     uint64_t sum_us,max_us;
     uint32_t samples,invalid;
 } ws63_native_tx_delay;
+#define WS63_TX_RAW_SOURCES 4u
+typedef struct {
+    uint32_t pc,context,samples;
+    /* index: programmed PD+8 bit13 << 1 | retired PD+8 bit13.
+     * Observation only. Neither bit13 nor this caller proves air outcome. */
+    uint32_t bit13[4];
+    uint16_t status8_or,status10_or;
+} ws63_native_tx_raw_source;
 typedef struct {
     uint32_t submitted,programmed,returned,cancelled,expired,invalid;
     uint32_t security,collected;
@@ -31,6 +42,8 @@ typedef struct {
      * No ACK/TIMEOUT names: register meaning is still under ABI review. */
     uint32_t raw[4];
     uint16_t last_status8,last_status10;
+    ws63_native_tx_raw_source sources[WS63_TX_RAW_SOURCES];
+    uint32_t raw_source_overflow;
     ws63_native_tx_delay submit_program,program_return,return_collect;
     uint16_t free,queued,inflight,completed;
     /* Actual pointers reserved by this path, distinct from global free pools.

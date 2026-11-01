@@ -1232,3 +1232,17 @@ Hi3322 Controller TX static evidence (extends existing reference audit)
   wrong images/segments. Neither command flashes,resets or writes original SDKs.
   Extraction/provenance PASS is not semantic/RF PASS. Read tx-outcome-contract.md
   for manual control-flow/XML inference, log-token low-bit caveat and boundaries.
+
+WS63 raw TX bit13 observation
+  Existing PCM builds now save program/retirement PD+8 bit13 transitions and
+  native return PC in four bounded (PC,paused/live context) buckets. No writes
+  to descriptor status and no change to result/credit policy. Task-only summary
+  after native close; missing closure means no complete observation.
+  analyze_control.py RUN --output NEW.json includes tx_raw_observation when
+  records exist; Python3 only, reads UART/campaign files, no device mutation.
+  Pass means count/record integrity only, never TXPLD_FLUSH or ACK semantics.
+  Resolve PC in the exact build ELF. Overflow is explicit and fails completeness.
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+  Real capture uses existing control_campaign.py (resets devices); optional
+  --reset-server-after-stream-ms/--reset-client-after-stream-ms inject peer reset.
+  See docs/ws63_audio/tx-outcome-contract.md for interpretation and limits.

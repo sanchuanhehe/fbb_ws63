@@ -311,6 +311,15 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
         s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
         s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_RAW_SCOPE generation=%u returned=%u overflow=%u irq=%d\r\n",
+        channel.generation,s->returned,s->raw_source_overflow,osal_in_interrupt());
+    for(unsigned i=0;i<WS63_TX_RAW_SOURCES;i++) {
+        const ws63_native_tx_raw_source *r=&s->sources[i];
+        if(!r->samples)continue;
+        osal_printk("[AUDIOPCM] TX_RAW_SOURCE slot=%u pc=%u context=%u samples=%u b13_00=%u b13_01=%u b13_10=%u b13_11=%u or8=%u or10=%u irq=%d\r\n",
+            i,r->pc,r->context,r->samples,r->bit13[0],r->bit13[1],r->bit13[2],r->bit13[3],
+            r->status8_or,r->status10_or,osal_in_interrupt());
+    }
     const ws63_native_tx_delay *stages[]={&s->submit_program,&s->program_return,&s->return_collect};
     for(unsigned i=0;i<3;i++) {
         const ws63_native_tx_delay *d=stages[i];

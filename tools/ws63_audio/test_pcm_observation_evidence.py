@@ -1,5 +1,5 @@
 import unittest
-from pcm_observation_evidence import observation_checks
+from pcm_observation_evidence import observation_checks, tx_raw_observation
 from lifecycle_evidence import pcm_pdu_digest
 
 
@@ -47,6 +47,22 @@ class Observations(unittest.TestCase):
         # the independent digest over the received set, not silently agree.
         bad=trace((80,)).replace(b'seen=7fffffffffffffffffff',b'seen=bfffffffffffffffffff')
         self.assertFalse(observation_checks(bad,True)[0]['pcm_callback_set_digest'])
+
+
+class TxRaw(unittest.TestCase):
+    def test_bit13_integrity_is_not_semantics(self):
+        raw=(b'[AUDIOPCM] TX_RAW_SCOPE generation=1 returned=4 overflow=0 irq=0\n'
+             b'[AUDIOPCM] TX_RAW_SOURCE slot=0 pc=1234 context=0 samples=4 b13_00=1 b13_01=1 b13_10=1 b13_11=1 or8=8320 or10=128 irq=0\n')
+        result=tx_raw_observation(raw)
+        self.assertTrue(result['pass'],result)
+        self.assertEqual(result['programmed_bit13_set'],2)
+        self.assertEqual(result['retired_bit13_set'],2)
+        self.assertIn('UNCONFIRMED',result['scope'])
+        for bad in (b'',raw+raw,raw.replace(b'irq=0',b'irq=1'),
+                    raw.replace(b'overflow=0',b'overflow=1'),raw.replace(b'returned=4',b'returned=5'),
+                    raw.replace(b'samples=4',b'samples=3'),raw.replace(b'or8=8320',b'or8=128'),
+                    raw.replace(b'context=0',b'context=4'),raw.replace(b'slot=0',b'slot=4')):
+            self.assertFalse(tx_raw_observation(bad)['pass'],bad)
 
 
 if __name__=='__main__':unittest.main()

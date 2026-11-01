@@ -12,6 +12,7 @@ static long tid=15;
 static uint64_t clock_us=1000,counter=100;
 static void *last_node;
 static unsigned completion_signals;
+static uint16_t programmed_status8;
 void ws63_native_work_notify(void) { assert(irq && depth);++completion_signals; }
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static void p16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
@@ -72,6 +73,7 @@ void evt_task_gle_iob_prog_tx_node(void *e,void *node)
     uint16_t index=u16((uint8_t *)node+4);assert(index<2 && u16(aux[index]+4)==320);
     void *buf;memcpy(&buf,aux[index]+24,sizeof(buf));assert(buf==buffers[index]);
     assert(ws63_test_em[u16(buffers[index]+4)]==0x63);
+    p16(ws63_test_em+64+28*index+8,programmed_status8);
 }
 static void program(void) { irq=1;evt_task_gle_iob_prog_hci_data(env);irq=0; }
 static void returned(uint16_t status8,uint16_t status10)
@@ -207,6 +209,41 @@ static void retirement_ledger(void)
     assert(completion_signals==signal_start+7);
     retired_close();
 }
+static void bit13_observation(void)
+{
+    /* Injected model words, NOT evidence that WS63 hardware uses bit13. */
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    live=present=1;clock_us=100000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_result r;ws63_native_tx_stats s;
+    for(unsigned context=0;context<4;context++)for(unsigned bits=0;bits<16;bits++) {
+        live=1;
+        if((context&1) && bits)assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+        programmed_status8=(bits&2)?0x2000:0;
+        assert(ws63_native_tx_submit(1,11,1,data,320,clock_us+10000)==AUDIO_OK);
+        program();
+        if(context&1)assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+        if(context&2)live=0;
+        returned((uint16_t)(((bits&1)?0x2000:0)|((bits&4)?0x80:0)),(bits&8)?0x80:0);
+        /* The record must survive descriptor reuse/changes until Host take. */
+        memset(ws63_test_em+64,0,56);
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+        assert(r.raw_valid && r.retire_context==context && r.programmed_status8==programmed_status8);
+        assert(((r.status8>>13)&1)==(bits&1));
+        assert(r.result==((context&2)?AUDIO_E_CANCELLED:AUDIO_E_TX_UNCONFIRMED));
+        ws63_native_tx_stats_get(&s);assert(s.free==2 && !s.completed);
+        clock_us+=1000;
+        live=1;
+        if((context&1) && bits==15)assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+    }
+    assert(s.returned==64 && s.collected==64 && !s.raw_source_overflow);
+    for(unsigned i=0;i<4;i++) {
+        assert(s.sources[i].context==i && s.sources[i].samples==16);
+        assert(s.sources[i].status8_or==0x2080 && s.sources[i].status10_or==0x80);
+        for(unsigned j=0;j<4;j++)assert(s.sources[i].bit13[j]==4);
+    }
+    programmed_status8=0;retired_close();
+}
 int main(void)
 {
     env[351]=env[353]=1;
@@ -290,6 +327,7 @@ int main(void)
     retired_close();
     pause_resume();
     retirement_ledger();
+    bit13_observation();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

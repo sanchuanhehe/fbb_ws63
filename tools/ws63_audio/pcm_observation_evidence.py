@@ -3,6 +3,30 @@ import re
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def tx_raw_observation(data):
+    """Integrity of raw bit13 samples; never a flush/ACK or delivery verdict."""
+    def rows(tag, fields):
+        pattern=(r'\[AUDIOPCM\] '+tag+' '+' '.join(f+r'=(\d+)' for f in fields)+r' irq=0\r?\n').encode()
+        return [dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    scopes=rows('TX_RAW_SCOPE','generation returned overflow'.split())
+    samples=rows('TX_RAW_SOURCE','slot pc context samples b13_00 b13_01 b13_10 b13_11 or8 or10'.split())
+    checks={'scope_record':len(scopes)==data.count(b'TX_RAW_SCOPE ')==1,
+            'source_records':0<len(samples)<=4 and len(samples)==data.count(b'TX_RAW_SOURCE '),
+            'sources_unique':len({(s['pc'],s['context']) for s in samples})==len(samples),
+            'slots_unique':len({s['slot'] for s in samples})==len(samples),
+            'row_counts':bool(samples) and all(s['samples']>0 and s['samples']==sum(s[f'b13_{i}'] for i in ('00','01','10','11'))
+                and s['slot']<4 and s['context']<4 and s['pc']>0 and s['or8']<=65535 and s['or10']<=65535
+                and bool(s['or8']&0x2000)==bool(s['b13_01']+s['b13_11']) for s in samples),
+            'all_retirements_collected':False,'no_source_overflow':False}
+    if len(scopes)==1:
+        checks['all_retirements_collected']=sum(s['samples'] for s in samples)+scopes[0]['overflow']==scopes[0]['returned']
+        checks['no_source_overflow']=scopes[0]['overflow']==0
+    return {'scope':'raw observation integrity only; bit13 meaning and air outcome UNCONFIRMED',
+            'checks':checks,'pass':all(checks.values()),'scopes':scopes,'sources':samples,
+            'programmed_bit13_set':sum(s['b13_10']+s['b13_11'] for s in samples),
+            'retired_bit13_set':sum(s['b13_01']+s['b13_11'] for s in samples)}
+
+
 def observation_checks(data, enabled):
     present=b'PCM_CALLBACK_SET ' in data or b'PCM_TX_POOL ' in data
     checks={'pcm_observation_manifest':bool(enabled)==present};result={}
