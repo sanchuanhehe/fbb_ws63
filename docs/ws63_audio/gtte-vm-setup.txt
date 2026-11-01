@@ -1,0 +1,73 @@
+GT-TE 虚拟机许可与持久化配置
+==========================
+日期：2026-11-01（Asia/Singapore）。按用户临时优先任务执行；原 WS63 M0～M5 goal
+保持 active。本记录仅证明测试环境配置，不代表 GT-TE 用例、普通 SLE 或互通通过。
+
+实例与访问
+----------
+复用 /home/sanchuanhehe/Documents/opensparklink/sparklink-hw/build/vm/gtte 下
+sparklink-gtte-jammy。Ubuntu22.04.5，内核6.8.0-90-generic，持久磁盘system.qcow2。
+UUID、网卡MAC、磁盘和密封QEMU配置保持不变；对比原vm.json除network版本锁定外
+逐字段一致。由scripts/hil/gtte_vm.py直接启动QEMU，未注册libvirt，所以virt-manager
+不可见。客体服务自启动已验证；本次未配置宿主开机自动启动VM，也未迁入libvirt。
+
+Web UI：http://127.0.0.1:28089 （实际HTTP200）
+SSH：宿主回环22273，经现有专用密钥；不要把私钥或机器身份材料提交Git。
+管理命令均从 /home/sanchuanhehe/Documents/opensparklink/sparklink-hw 执行：
+  /usr/bin/python3 scripts/hil/gtte_vm.py status
+  /usr/bin/python3 scripts/hil/gtte_vm.py start
+  /usr/bin/python3 scripts/hil/gtte_vm.py ssh
+  /usr/bin/python3 scripts/hil/gtte_vm.py stop
+已有实例正在运行时不要再次start；先status。当前最终状态为running、USB对象为空。
+
+实际配置
+--------
+使用用户指定 /home/sanchuanhehe/Documents/opensparklink/license-tool/gtte_license.py，
+自测4项通过。从客体实际 /api/Auth/GetLincesInfo 获取序列号，在本地生成并回解核验
+许可，再备份旧文件、原子替换客体 /opt/GTTE/license.cd，root:root、0644。
+原许可备份：客体 /var/backups/gtte-20261101/license.cd.before。
+许可落在 /dev/vda1 的ext4根文件系统；不是tmpfs、临时容器或进程内配置。
+GTTE.service已enable并restart。实际接口返回PermissionStatus=2。
+
+来源工具重现（SERIAL取实际接口返回值；OUT是不存在的新文件路径）：
+  /usr/bin/python3 /home/sanchuanhehe/Documents/opensparklink/license-tool/gtte_license.py self-test
+  /usr/bin/python3 /home/sanchuanhehe/Documents/opensparklink/license-tool/gtte_license.py generate --serial SERIAL --out OUT --quiet
+  /usr/bin/python3 /home/sanchuanhehe/Documents/opensparklink/license-tool/gtte_license.py validate --serial SERIAL --file OUT
+客体内核查：
+  systemctl is-enabled GTTE
+  systemctl is-active GTTE
+  sudo sha256sum /opt/GTTE/license.cd
+  curl -fsS http://127.0.0.1:8089/api/Auth/GetLincesInfo
+生成命令只写本地文件；部署、restart和reboot会修改/中断该专用客体。许可内容、
+CPU序列号、SSH密钥不入Git。本次未修改授权判定程序或系统时钟。
+
+启动修复与版本
+--------------
+宿主passt已更新为passt-0^20261002.gcba3570-1.fc44.x86_64，原版本锁定拒绝启动。
+在宿主真实命名空间rpm -V passt无输出且退出0，核查所需启动参数仍支持后更新
+两个固定哈希；QEMU USB保护及回环转发策略不变。scripts/hil/gtte_vm.py的修改已在
+sparklink-hw本地提交95ac1e8（完整号见下述result.json），未混入该仓库其他改动。
+该工程现有39项VM边界单元测试通过，原日志已保存。
+
+另有旧passt记录指向已经消失的/tmp目录。核对专用VM已停、记录PID已不存在、
+没有本用户进程引用该目录后，保留旧记录并将其标记stopped/runtime_removed；
+没有终止其他进程或删除锁/磁盘。原vm.json、passt-process.json和启动脚本备份：
+  /home/sanchuanhehe/Documents/opensparklink/sparklink-hw/build/vm/gtte/configuration-20261101/
+以后若目录消失但进程是否退出不明，不能仅根据旧收据强行清理。
+
+验证结果与证据
+--------------
+原始证据：本仓库 artifacts/gtte-vm/20261101/，已忽略。
+result.json保存两项目提交关联、工具/许可/原始记录SHA-256和各项验证状态。
+1. 部署后授权接口返回2，GTTE为enabled/active。
+2. 客体正常reboot后boot ID变化，授权仍2、许可哈希不变、GTTE自动active。
+3. 管理脚本正常关机，确认QEMU和passt均退出；随后重新start同一磁盘。
+   冷启动后boot ID再次变化，授权仍2、许可哈希不变、服务enabled/active、HTTP200。
+4. 最终QMP观察无USB直通对象。未执行射频、驱动下载或GT-TE测试用例。
+
+保留WS63进度
+------------
+切换到本任务前host-service-owner-r1的24项主机测试通过；
+build-service-owner-node1-r1因宏定义缺失失败，修正后的node1-r2已正常构建完成。
+这批服务配置草稿仍未提交/未烧录/未硬件验收，保持原工作区，不能视为M2完成。
+后续回到正式1017配置/属性读回、ISO联动、资源和恢复验收。
