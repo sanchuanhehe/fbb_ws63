@@ -275,6 +275,18 @@ int main(void)
     unsigned prior_received=received;info.sequence=0;
     media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);poll();
     assert(received==prior_received+1 && audio_get_state(context)==AUDIO_STREAMING);
+    audio_event radio={AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK,AUDIO_STREAMING,AUDIO_SYNC_LOST,context->generation};
+    unsigned before_radio=events,rx_before=received;
+    assert(media.event);media.event(media.user,&radio);assert(events==before_radio && !context->stats.rx_used);
+    media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
+    poll();assert(context->sync==AUDIO_SYNC_LOST && received==rx_before);
+    radio.sync=AUDIO_SYNC_NONE;media.event(media.user,&radio);info.sequence=100;
+    media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
+    poll();assert(context->sync==AUDIO_SYNC_NONE && received==rx_before+1 && context->rebuffering);
+    uint64_t resume=context->rebuffer_due;
+    assert(resume>now && resume-now<=70000);
+    now=resume-1001;poll();assert(context->rebuffering);
+    poll();assert(context->sync==AUDIO_SYNC_LOCKED && !context->rebuffering);
     /* Same-turn dispatch retains deadline and peer-stop semantics. */
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     unsigned native_before=native_submitted,sent_before=sent;

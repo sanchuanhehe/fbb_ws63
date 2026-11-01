@@ -36,6 +36,8 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     }
     return r->opcode==AUDIO_AS_RELEASE && s->ready?AUDIO_OK:AUDIO_E_STATE;
 }
+static audio_result radio_poll(ws63_service_channel *s);
+static audio_result fail(ws63_service_channel *s,audio_result r);
 static void rx(const ws63_native_rx *r,void *user)
 {
     ws63_service_channel *s=user;
@@ -46,6 +48,7 @@ static void rx(const ws63_native_rx *r,void *user)
     if(((s->owner->queued || s->owner->inflight) && s->owner->request.opcode==AUDIO_AS_STOP &&
         (s->owner->request.mask&2u)) || (s->rx_epoch && !s->receiving)) { ++s->rx_stopped;return; }
     if(!s->media_enabled || !s->receiving) { ++s->prestart_rx;return; }
+    if(radio_poll(s)!=AUDIO_OK || s->radio_lost) { ++s->rx_sync_dropped;return; }
     if(r->stream_epoch!=s->rx_epoch) { ++s->stale_media_rx;return; }
     if(!r->metadata_valid || !(r->status&0x8000u) || (r->status&0x3b3fu)) { ++s->invalid_media_rx;return; }
     uint64_t now=uapi_tcxo_get_us();
@@ -72,6 +75,47 @@ static audio_result rx_stop(ws63_service_channel *s)
             s->rx_totals.high_water=s->rx.stats.high_water;
         ++s->rx_totals.epochs;s->rx_epoch_active=0;
     }
+    return AUDIO_OK;
+}
+static audio_result radio_fence(ws63_service_channel *s,int lost)
+{
+    if(s->rx_epoch==UINT32_MAX)return fail(s,AUDIO_E_RESOURCE);
+    audio_result r=ws63_native_iob_rx_epoch(s->native.handle,s->generation,s->rx_epoch+1u);
+    if(r!=AUDIO_OK)return fail(s,r);
+    ++s->rx_epoch;
+    if(s->rx.initialized && (r=rx_stop(s))!=AUDIO_OK)return fail(s,r);
+    if(!lost) {
+        if(s->rx_resyncs==UINT32_MAX)return fail(s,AUDIO_E_RESOURCE);
+        uint64_t highest=s->rx.highest,completed=s->rx.completed;uint8_t have=s->rx.have_highest;
+        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},320,327,&s->callbacks);
+        if(r!=AUDIO_OK)return fail(s,r);
+        /* Same stream: old completed SDUs remain duplicates after radio
+         * recovery. Only partial payload ownership and time mapping reset. */
+        s->rx.highest=highest;s->rx.completed=completed;s->rx.have_highest=have;
+        s->rx_epoch_active=1;++s->rx_resyncs;
+    }
+    s->radio_lost=(uint8_t)lost;
+    if(s->callbacks.event) {
+        audio_event e={AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK,AUDIO_STREAMING,
+            lost?AUDIO_SYNC_LOST:AUDIO_SYNC_NONE,s->stream_generation};
+        s->callbacks.event(s->callbacks.user,&e); /* private task bridge only */
+    }
+    return AUDIO_OK;
+}
+static audio_result radio_poll(ws63_service_channel *s)
+{
+    ws63_iob_sync_status status;
+    audio_result r=ws63_native_iob_sync_status(s->native.handle,s->generation,&status);
+    if(r!=AUDIO_OK)return fail(s,r);
+    if(!status.active)return AUDIO_OK; /* legacy/non-PCM has no radio watch */
+    if(status.expired)return fail(s,AUDIO_E_TIMEOUT);
+    if(status.recovered>status.losses || status.losses-status.recovered!=status.lost)return fail(s,AUDIO_E_DATA);
+    if(status.losses<s->radio_losses || status.recovered<s->radio_recovered)return fail(s,AUDIO_E_STALE);
+    if(status.losses!=s->radio_losses || (status.lost && !s->radio_lost)) {
+        r=radio_fence(s,1);if(r!=AUDIO_OK)return r;
+    }
+    if(!status.lost && s->radio_lost) { r=radio_fence(s,0);if(r!=AUDIO_OK)return r; }
+    s->radio_losses=status.losses;s->radio_recovered=status.recovered;
     return AUDIO_OK;
 }
 static audio_result fail(ws63_service_channel *s,audio_result r)
@@ -282,6 +326,10 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
         r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},320,327,&s->callbacks);
         if(r!=AUDIO_OK)return fail(s,r);
+        ws63_iob_sync_status status;
+        r=ws63_native_iob_sync_status(s->native.handle,s->generation,&status);
+        if(r!=AUDIO_OK)return fail(s,r);
+        s->radio_losses=status.losses;s->radio_recovered=status.recovered;s->radio_lost=0;
         s->rx_epoch_active=1;s->receiving=1;
     } else {
         if(s->work.mask&2u) {
@@ -364,7 +412,10 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
             s->ready=0;s->closing=1;s->receiving=s->transmitting=0;return retire(s);
         }
         r=tx_completions(s);if(r!=AUDIO_OK)return r;
-        if(s->receiving)(void)audio_periodic_poll(&s->rx,now);
+        if(s->receiving) {
+            r=radio_poll(s);if(r!=AUDIO_OK)return r;
+            if(!s->radio_lost)(void)audio_periodic_poll(&s->rx,now);
+        }
     }
     return s->ready?AUDIO_OK:AUDIO_E_BUSY;
 }

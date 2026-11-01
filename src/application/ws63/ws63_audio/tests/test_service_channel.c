@@ -1,4 +1,48 @@
 #include "service_channel_stubs.h"
+static audio_sync_state sync_events[8];static unsigned sync_count;
+static void sync_event(void *user,const audio_event *e)
+{
+    (void)user;assert(!irq && tid==15 && e->generation==1 && e->type==AUDIO_EVENT_SYNC && sync_count<8);
+    sync_events[sync_count++]=e->sync;
+}
+static void radio_delivery(void)
+{
+    for(uint8_t role=0;role<2;role++) {
+        static ws63_service_channel s;audio_as_owner o;setup(&s,&o,role,20+role);sync_count=0;
+        method(&o,2,0);
+        if(role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+        if(!role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
+        observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        audio_callbacks cb={.event=sync_event,.receive=receive,.sent=sent_pcm};
+        assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
+        uint8_t req[3]={3,1,2},response[6];uint16_t length=sizeof(response);
+        assert(!audio_as_owner_method(&o,o.generation,17,0,req,3,response,&length));
+        radio_status.active=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        ws63_native_rx input={.generation=o.generation,.handle=3,.stream_epoch=rx_epoch,
+            .metadata_valid=1,.status=0x8000,.length=320,.native_base=1000};
+        unsigned before=delivered;native_rx(&input,native_user);assert(delivered==before+1);
+        radio_status.losses=radio_status.lost=1;
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.radio_lost && !s.rx.initialized && rx_epoch==2);
+        assert(sync_count==1 && sync_events[0]==AUDIO_SYNC_LOST && s.rx_totals.delivered==1);
+        native_rx(&input,native_user);assert(s.rx_sync_dropped==1 && delivered==before+1);
+        radio_status.lost=0;radio_status.recovered=1;
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.radio_lost && s.rx.initialized && rx_epoch==3);
+        native_rx(&input,native_user);assert(s.stale_media_rx==1 && delivered==before+1);
+        input.stream_epoch=rx_epoch;native_rx(&input,native_user);
+        assert(s.rx.stats.duplicates==1 && delivered==before+1);
+        input.native_base++;native_rx(&input,native_user);assert(delivered==before+2);
+        /* Loss + recovery entirely between task visits still fences backlog. */
+        radio_status.losses=radio_status.recovered=2;native_rx(&input,native_user);
+        assert(rx_epoch==5 && s.stale_media_rx==2 && delivered==before+2 && sync_count==4);
+        assert(sync_events[1]==AUDIO_SYNC_NONE && sync_events[2]==AUDIO_SYNC_LOST && sync_events[3]==AUDIO_SYNC_NONE);
+        input.stream_epoch=rx_epoch;input.native_base++;native_rx(&input,native_user);assert(delivered==before+3);
+        radio_status.losses=3;radio_status.lost=1;radio_status.expired=1;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && s.native.owned && tx_live);
+        parent_alive=0;retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
@@ -124,5 +168,6 @@ int main(void)
     assert(o.completed_result==AUDIO_E_TIMEOUT && !tx_live && !s.rx.initialized);
     assert(s.rx_totals.epochs==1 && s.rx_totals.cancelled==1 && s.rx_totals.high_water==1);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    radio_delivery();
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

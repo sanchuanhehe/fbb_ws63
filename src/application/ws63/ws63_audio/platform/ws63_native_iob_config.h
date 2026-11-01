@@ -56,6 +56,12 @@ void evt_task_gle_iob_judge_flush(void *env);
  * at that same instant and center the native80us window; owned T only. */
 audio_result ws63_native_iob_sync_acquired(void *env);
 typedef struct {
+    uint32_t generation,losses,recovered;
+    uint8_t active,lost,expired;
+} ws63_iob_sync_status;
+/* Small task snapshot; no pointers, callbacks, resets or RX ownership change. */
+audio_result ws63_native_iob_sync_status(uint16_t handle,uint32_t generation,ws63_iob_sync_status *out);
+typedef struct {
     uint32_t local_tick,clock_offset;
     uint16_t fine,event,data_id,rx_window;
     uint32_t remote_tick,revision,instant,reference_sequence,span_us;

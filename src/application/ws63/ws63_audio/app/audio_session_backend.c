@@ -42,10 +42,22 @@ static void sent(void *user,audio_stream_handle h,uint32_t ticket,audio_result r
     audio_result r=audio_backend_tx_done(b->context,h.generation,ticket,result);
     if(r!=AUDIO_OK)(void)fault(b,r);
 }
+static void radio_event(void *user,const audio_event *event)
+{
+    audio_session_backend *b=user;
+    if(!b->attached || b->released || event->generation!=b->generation ||
+       event->generation!=audio_backend_generation(b->context)) { ++b->stale_ingress;return; }
+    if(event->type!=AUDIO_EVENT_SYNC || event->result!=AUDIO_OK ||
+       (event->sync!=AUDIO_SYNC_LOST && event->sync!=AUDIO_SYNC_NONE)) { (void)fault(b,AUDIO_E_DATA);return; }
+    audio_result r=audio_backend_radio(b->context,event->generation,event->sync==AUDIO_SYNC_LOST);
+    /* STOP may have been admitted before a final channel poll. It already
+     * suppresses new media; a late radio transition cannot reopen it. */
+    if(r!=AUDIO_OK && !(r==AUDIO_E_STATE && audio_get_state(b->context)==AUDIO_STOPPING)) (void)fault(b,r);
+}
 static audio_result bind_media(audio_session_backend *b,const audio_session_observation *s)
 {
     if(s->stream_generation==b->generation)return AUDIO_OK;
-    audio_callbacks cb={.receive=received,.sent=sent,.user=b};
+    audio_callbacks cb={.event=radio_event,.receive=received,.sent=sent,.user=b};
     return audio_service_session_pcm_bind(b->generation,&cb);
 }
 audio_result audio_session_backend_attach(audio_session_backend *b,audio_context *ctx,uint8_t role,int initiator)

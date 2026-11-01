@@ -189,6 +189,19 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
 }
 static int constructing(void)
 { return pending && !osal_in_interrupt() && osal_get_current_tid()==pending_owner; }
+audio_result ws63_native_iob_sync_status(uint16_t handle,uint32_t generation,ws63_iob_sync_status *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].used && slots[i].handle==handle &&
+        slots[i].config.generation==generation && owned(slots[i].env)==&slots[i]) {
+        const audio_sync_watch *s=&sync_watch[i];
+        *out=(ws63_iob_sync_status){generation,s->losses,s->recovered,s->active,s->lost,s->expired};
+        r=AUDIO_OK;break;
+    }
+    osal_irq_restore(k);return r;
+}
 void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
     uint32_t rx_coarse,uint16_t rx_fine_raw)
 {

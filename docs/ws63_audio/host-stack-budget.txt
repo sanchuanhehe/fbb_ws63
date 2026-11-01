@@ -2,6 +2,16 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-02 radio delivery/rebuffer candidate (hardware pending)
+  build/stack-pcm-radio-delivery-node1/node2-20261102-r1: selected OPEN2432B;
+  component SRAM inputs70616B/writable70602B, +24B over watch-only (service+16,
+  platform+8 after compiled layout). Entry frames:audio_backend_radio32B,
+  audio_poll64B, native snapshot32B, service fence80B/poll32B/rx32B/work_media64B.
+  No new task/payload pool.74 sanitized model groups,62 parser tests and both
+  packed timer audits PASS. No new hardware watermark; expanded windows, RF
+  recovery and full interrupt/ROM/context safety remain unproven. Reproduce via
+  radio-sync-watch.txt; hashes in radio-delivery-build-evidence-20261102-r1.
+
 2026-11-02 native radio watch candidate (hardware pending)
   build/stack-pcm-radio-watch-node1/node2-20261102-r3: selected OPEN2432B;
   component SRAM inputs70592B/writable70578B, +152B relative to parent-record.

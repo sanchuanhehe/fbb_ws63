@@ -735,3 +735,25 @@ full failures remain, including one parent snapshot interrupted by XO logging.
 See sustained-pcm.txt and the85-file source-origin-duration60-hardware evidence
 index for exact raw counts, stop-tail accounting, firmware hashes and commands.
 Proceed to the1h candidate and missing timing/recovery/security work; M0-M5 open.
+
+## H33: Radio observation recovery is separate from fresh PCM playback
+
+**D/I reference retained:** the previously verified Hi3322 task delivery and
+borrowed RX/release paths (H17–H21) justify keeping notification, ownership and
+application delivery separate. They do not establish a32-event threshold,
+WS63 time units, playback clock map, recovery window or measured latency.
+
+**S, WS63 implementation:** `radio-sync-watch.txt` records the pinned WS63
+START/CANCEL/RX watch, native RX epoch fences, task-only public SYNC notifications,
+partial/public buffer cancellation and same-stream replay-history preservation.
+Fresh PCM must rebuffer for the60ms target, aligned upward by less than one
+consumer interval to retain the silence timeline.10ms/320B, no aggregation,
+2credits and steady60ms baseline remain unchanged. This recovery alignment is
+explicit additional waiting; it is not an E2E improvement claim.
+
+**Verified scope:**74 sanitized host groups and62 parser tests, two SDK builds
+and static stack/timer audits. No new candidate hardware execution. Expanded
+window reacquisition, continuous radio/source/consumer clock calibration and
+original M0–M5 acceptance remain unverified. Exact implementation, firmware
+hashes and reproduction commands are pinned in radio-sync-watch.txt and
+radio-delivery-build-evidence-20261102-r1; no Hi3322 hardware result is implied.

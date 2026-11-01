@@ -150,7 +150,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     if (h.id != 2 || h.generation != c->generation) {
         c->stats.stale_events++;c->stats.rx_reject_stale++; unlock(c,k); return AUDIO_E_STALE;
     }
-    if (c->backend_fault || (c->state != AUDIO_STREAMING &&
+    if (c->backend_fault || c->radio_lost || (c->state != AUDIO_STREAMING &&
         !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) { c->stats.rx_reject_state++;unlock(c,k); return AUDIO_E_STATE; }
     if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
@@ -160,7 +160,10 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         (info->reference_us > t || t-info->reference_us >= 100000 || info->time_error_us >= 100000)) {
         c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
-    if (c->have_playout && seq_delta(info->sequence, c->next_sequence) < 0) {
+    if(t>UINT64_MAX-60000u-c->format.interval_us) {
+        c->stats.rx_late++;c->stats.rx_reject_late++;unlock(c,k);return AUDIO_E_TIMEOUT;
+    }
+    if (c->have_playout && !c->rebuffering && seq_delta(info->sequence, c->next_sequence) < 0) {
         c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
@@ -180,6 +183,19 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         if (c->have_highest && seq_delta(info->sequence,c->highest_sequence)<0) { c->stats.rx_reordered++; }
         if (!c->have_highest || seq_delta(info->sequence,c->highest_sequence)>0) { c->highest_sequence=info->sequence; }
         c->have_highest = 1; c->last_rx_us = t;
+        if(c->rebuffering && !c->rebuffer_ready) {
+            c->rebuffer_ready=1;c->rebuffer_sequence=info->sequence;
+            c->rebuffer_due=(info->time_quality==AUDIO_TIME_CALIBRATED?info->reference_us:t)+60000;
+            if(c->have_playout) {
+                /* Keep the digital sink's absolute cadence through silence
+                 * and rebuffering; round up by less than one interval. */
+                if(c->rebuffer_due<=c->next_playout)c->rebuffer_due=c->next_playout;
+                else {
+                    uint64_t remainder=(c->rebuffer_due-c->next_playout)%c->format.interval_us;
+                    if(remainder)c->rebuffer_due+=c->format.interval_us-remainder;
+                }
+            }
+        }
         if (!c->have_playout) {
             c->have_playout = 1; c->next_sequence = info->sequence;
             c->next_playout = (info->time_quality == AUDIO_TIME_CALIBRATED ? info->reference_us : t) + 60000;
@@ -219,6 +235,7 @@ audio_result audio_backend_rearm(audio_context *c)
         ++c->generation;c->state=AUDIO_DISCONNECTED;c->sync=AUDIO_SYNC_NONE;
         c->backend_fault=c->completion=AUDIO_OK;c->dispatched=0;
         c->have_playout=c->have_highest=0;c->next_sequence=c->highest_sequence=0;
+        c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=c->rebuffering=c->rebuffer_ready=0;
         c->operation_deadline=c->next_playout=c->last_rx_us=c->streaming_since=0;
     }
     unlock(c,k);return r;
@@ -250,6 +267,25 @@ static void clear_receive(audio_context *c)
         c->rx[i].state=0;
     }
     c->stats.rx_used=0;c->have_playout=c->have_highest=0;
+    c->rebuffering=c->rebuffer_ready=0;
+}
+audio_result audio_backend_radio(audio_context *c,uint32_t generation,int lost)
+{
+    if(!c || (lost!=0 && lost!=1))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->polling)r=AUDIO_E_CONTEXT;
+    else if(generation!=c->generation)r=AUDIO_E_STALE;
+    else if(c->backend_fault || (c->state!=AUDIO_STREAMING &&
+        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START)))r=AUDIO_E_STATE;
+    else if(lost && !c->radio_lost) {
+        uint8_t have=c->have_playout;
+        clear_receive(c);c->have_playout=have; /* keep only the silence clock */
+        c->radio_lost=1;c->sync_notice_loss=1;c->sync_notice_restore=0;
+    } else if(!lost && c->radio_lost) {
+        c->radio_lost=0;c->sync_notice_restore=1;c->rebuffering=1;c->rebuffer_ready=0;
+    }
+    unlock(c,k);return r;
 }
 static void clear_quiescent(audio_context *c)
 {
@@ -259,6 +295,20 @@ static void clear_quiescent(audio_context *c)
         }
     }
     clear_receive(c);c->sync=AUDIO_SYNC_NONE;
+    c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
+}
+static void radio_poll(audio_context *c)
+{
+    uintptr_t k=lock(c);
+    int lost=c->state==AUDIO_STREAMING && !c->backend_fault && c->sync_notice_loss;
+    if(lost) { c->sync_notice_loss=0;c->sync=AUDIO_SYNC_LOST; }
+    unlock(c,k);
+    if(lost)notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK);
+    k=lock(c);
+    int restored=c->state==AUDIO_STREAMING && !c->backend_fault && !c->radio_lost && c->sync_notice_restore;
+    if(restored) { c->sync_notice_restore=0;c->sync=AUDIO_SYNC_NONE; }
+    unlock(c,k);
+    if(restored)notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK);
 }
 static void tx_poll(audio_context *c,uint64_t t);
 
@@ -308,6 +358,7 @@ static void control_poll(audio_context *c, uint64_t t)
         /* Early receive copies admitted while waiting for duplex START must
          * never surface in a later stream after rejected START. No native refs. */
         clear_receive(c);
+        c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
     }
     c->pending = 0; c->completed = 0;
     audio_event_type type = r == AUDIO_OK ? AUDIO_EVENT_COMPLETE :
@@ -359,8 +410,8 @@ static void rx_poll(audio_context *c, uint64_t t)
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
-        if (c->backend_fault || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
-        int expired = seq_delta(s->info.sequence,c->next_sequence)<0;
+        if (c->backend_fault || c->radio_lost || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
+        int expired = !c->rebuffering && seq_delta(s->info.sequence,c->next_sequence)<0;
         if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
         if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
         audio_stream_handle h = {c->generation,2};
@@ -376,13 +427,17 @@ static void sink_poll(audio_context *c, uint64_t t)
     static const uint8_t silence[AUDIO_MAX_SDU] = {0};
     /* Never run unbounded catch-up or burst stale PCM after worker starvation. */
     uintptr_t k=lock(c);
+    if(c->rebuffering && c->rebuffer_ready && t>=c->rebuffer_due && !c->radio_lost) {
+        c->next_sequence=c->rebuffer_sequence;c->next_playout=c->rebuffer_due;
+        c->have_playout=1;c->rebuffering=c->rebuffer_ready=0;
+    }
     if (c->backend_fault || c->state != AUDIO_STREAMING || !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
     uint64_t missed = (t-c->next_playout)/c->format.interval_us;
     c->stats.consumer_skipped += missed;
     c->next_sequence = (uint16_t)(c->next_sequence + missed);
     c->next_playout += missed*c->format.interval_us;
     audio_rx_slot *selected = NULL;
-    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+    for (size_t i=0; !c->radio_lost && !c->rebuffering && i<AUDIO_RX_SLOTS; ++i) {
         audio_rx_slot *s=&c->rx[i];
         if (!s->state) { continue; }
         if (seq_delta(s->info.sequence,c->next_sequence)<0) {
@@ -428,11 +483,12 @@ audio_result audio_poll(audio_context *c)
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
        t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
-    control_poll(c,t); tx_poll(c,t); rx_poll(c,t); sink_poll(c,t);
+    control_poll(c,t); radio_poll(c); tx_poll(c,t); rx_poll(c,t); sink_poll(c,t);
     k=lock(c);
     audio_sync_state previous=c->sync;
     if (c->state==AUDIO_STREAMING) {
-        c->sync = t>=c->last_rx_us && t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
+        c->sync = c->radio_lost?AUDIO_SYNC_LOST:c->rebuffering?AUDIO_SYNC_NONE:
+                  t>=c->last_rx_us && t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
                   c->have_playout ? AUDIO_SYNC_LOCKED : AUDIO_SYNC_NONE;
     }
     int changed=c->sync!=previous; unlock(c,k);

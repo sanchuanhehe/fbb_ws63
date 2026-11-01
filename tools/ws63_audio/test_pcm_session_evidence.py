@@ -359,6 +359,20 @@ def ownership_trace(node):
 
 
 class OwnershipEvidence(unittest.TestCase):
+    def test_radio_resync_ownership_accounting(self):
+        data=ownership_trace(1)
+        radio=b'[AUDIOPCM] RX_RADIO_DELIVERY generation=1 dropped=1 resyncs=1 lost=0 irq=0\n'
+        total=b'[AUDIOPCM] RX_PERIODIC_TOTAL epochs=2 active=0 accepted=300 delivered=300 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 high=7 used=0 irq=0\n'
+        data=data.replace(b'queued=305 delivered=305',b'queued=306 delivered=306').replace(b'seen=305',b'seen=306')
+        data=data.replace(b'RX_PERIODIC fragments=1 accepted=300 delivered=300',b'RX_PERIODIC fragments=1 accepted=100 delivered=100')
+        data=data.replace(b'[AUDIOPCM] EVENT type=0 op=5',total+radio+b'[AUDIOPCM] EVENT type=0 op=5')
+        self.assertTrue(self.check(data)['pcm_rx_ownership'])
+        for old,new in ((b'dropped=1',b'dropped=0'),(b'resyncs=1',b'resyncs=0'),
+                        (b'epochs=2',b'epochs=1'),(b'lost=0',b'lost=2'),(b'generation=1 dropped',b'generation=0 dropped')):
+            self.assertFalse(self.check(data.replace(old,new))['pcm_rx_ownership'],(old,new))
+        self.assertFalse(self.check(data+radio)['pcm_rx_ownership'])
+        self.assertFalse(self.check(data.replace(total,b''))['pcm_rx_ownership'])
+
     def check(self,data,node=1):
         return pcm_session_checks(data,node,node-1,{'local_method':17,'peer_method':33},{'peer_media':1})[0]
     def test_cross_layer_stop_accounting_is_not_tx_success(self):

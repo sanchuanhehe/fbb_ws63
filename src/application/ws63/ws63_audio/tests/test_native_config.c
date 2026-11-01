@@ -408,6 +408,11 @@ static void radio_supervision(void)
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK);
 #ifdef WS63_AUDIO_PCM_SESSION
         assert(h.sync_missing==32 && h.sync_lost && h.sync_invalid==3);
+        ws63_iob_sync_status status;
+        assert(ws63_native_iob_sync_status(task,9,&status)==AUDIO_OK && status.generation==9 &&
+            status.active && status.lost && status.losses==1 && !status.recovered && !status.expired);
+        in_irq=1;assert(ws63_native_iob_sync_status(task,9,&status)==AUDIO_E_CONTEXT);in_irq=0;
+        assert(ws63_native_iob_sync_status(task,10,&status)==AUDIO_E_STATE);
 #endif
         assert(ws63_native_iob_sync_track(e,32,6120,65)==AUDIO_OK);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.sync_lost && !h.sync_missing);

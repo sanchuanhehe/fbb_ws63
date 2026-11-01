@@ -12,6 +12,12 @@ observations. Missing records are not zero loss, and consistent records are
 not RF reacquisition or formal PCM acceptance. Run its parser tests with
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence.
 These readers/tests require Python3; they do not flash/reset/modify devices.
+The follow-up RX_RADIO_DELIVERY record accounts service loss drops and assembler
+resync instances in pcm_session_evidence.py::rx_ownership_checks. Captured logs
+with this record also require RX_PERIODIC_TOTAL and balance total retired epochs
+against stream starts plus resyncs. Ledger agreement is not recovery success or
+successful playback. Test with PYTHONPATH=tools/ws63_audio python3 -m unittest
+test_pcm_session_evidence; input/output and device side effects remain as above.
 Hi3322 continuous reference/review contract: docs/ws63_audio/hi3322-reference.md.
 Latest lifetime/readiness model and build evidence: iob-lifetime-milestone.txt
 in that directory. Its raw-RX observation never counts as application PCM.

@@ -18,6 +18,9 @@ static audio_iob_wire sent;
 static ws63_native_rx_callback native_rx;
 static void *native_user;
 static uint32_t rx_epoch,tx_ticket;
+static ws63_iob_sync_status radio_status;
+audio_result ws63_native_iob_sync_status(uint16_t h,uint32_t g,ws63_iob_sync_status *out)
+{ assert(!irq && h==3 && out);*out=radio_status;out->generation=g;return AUDIO_OK; }
 static int tx_paused,tx_inflight,tx_done;
 static unsigned tx_delivered;
 uint64_t uapi_tcxo_get_us(void) { return now; }
@@ -94,6 +97,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     memset(s,0,sizeof(*s));memset(o,0,sizeof(*o));observed=retired=tx_live=0;parent_alive=1;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
+    radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=80,.remote_tick=1000}};
     assert(audio_as_owner_open(o,gen,17,320,7,9)==AUDIO_OK);
     for(unsigned i=0;i<2;i++)o->ap[i]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),

@@ -399,7 +399,10 @@ def rx_ownership_checks(data, streams=1):
       'RX_PUBLIC':'ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used',
       'SOURCE_STOP':'gates',
       'TX_REJECT':'credit full state busy expired'}
-    if streams>1:
+    radio=b'[AUDIOPCM] RX_RADIO_DELIVERY ' in data
+    if radio:
+        specs['RX_RADIO_DELIVERY']='generation dropped resyncs lost'
+    if streams>1 or radio:
         specs['RX_PERIODIC_TOTAL']='epochs active accepted delivered duplicates stale invalid expired overflow cancelled high used'
     parsed={};positions={};checks={'advertised':data.count(b'rx_ledger=1')==1,'streams':streams in (1,2)}
     for label,fields in specs.items():
@@ -409,14 +412,19 @@ def rx_ownership_checks(data, streams=1):
     for k in ('native_service','service_partition','periodic_delivery','public_admission','callback_retirement','consume_retirement','quiescent','source_stopped','ordering'):checks[k]=False
     if len(parsed)==len(specs):
         n,s,p,u,g,t=(parsed[k] for k in ('RX_NATIVE','RX_SERVICE','RX_PERIODIC','RX_PUBLIC','SOURCE_STOP','TX_REJECT'))
-        if streams>1:
+        resyncs=dropped=0
+        if radio:
+            rd=parsed['RX_RADIO_DELIVERY'];resyncs=rd['resyncs'];dropped=rd['dropped']
+            checks['radio_delivery_fields']=(rd['generation']>0 and rd['lost'] in (0,1) and
+                all(0<=v<2**32 for v in rd.values()))
+        if streams>1 or radio:
             total=parsed['RX_PERIODIC_TOTAL']
-            checks['retired_epochs']=(total['epochs']==streams and total['active']==0 and p['fragments']==1 and
+            checks['retired_epochs']=(total['epochs']==streams+resyncs and total['active']==0 and p['fragments']==1 and
                 all(total[k]>=p[k] for k in ('accepted','delivered','duplicates','stale','invalid','expired','overflow','cancelled')) and
                 0<total['high']<=12 and positions['RX_PERIODIC']<positions['RX_PERIODIC_TOTAL']<data.find(b'[AUDIOPCM] END '))
             p=dict(total,fragments=1)
         checks['native_service']=n['delivered']==s['seen']
-        checks['service_partition']=s['seen']==sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid','pushed','push_failed'))
+        checks['service_partition']=s['seen']==dropped+sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid','pushed','push_failed'))
         # This evidence contract is intentionally not a fragmented-session verifier.
         checks['periodic_delivery']=(p['fragments']==1 and p['accepted']==s['pushed']==p['delivered']==u['ingress'] and
             not any(p[k] for k in ('duplicates','stale','invalid','expired','overflow','cancelled')))

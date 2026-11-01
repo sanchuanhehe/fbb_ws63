@@ -116,8 +116,8 @@ sync_track64B, START176B. Do not add sequential calls as simultaneous frames;
 indirect/ROM/interrupt/context costs remain outside this selected audit. No
 new hardware stack watermark or ISR worst-case timing measurement exists yet.
 
-Remaining implementation and hardware boundaries
-------------------------------------------------
+Initial e87b9c75 milestone boundaries (follow-up below)
+------------------------------------------------------
 This adds internal loss/expiry detection and retains narrow-window scheduling
 as the only in-place reacquisition opportunity. It does NOT implement expanded
 window search, dedicated32-event public sync-state notification, time-map
@@ -135,3 +135,106 @@ RF-loss behavior, stop/restart, cancelled events, faults and final owner pools;
 Host RX-discard injection alone cannot validate absence of radio observations.
 M0–M5 timing, delivery rate, encryption,640B reconfiguration, full SLE regression
 and long/cycle tests remain unchanged and incomplete.
+
+Task delivery and rebuffer follow-up — 2026-11-02
+------------------------------------------------
+Base:e87b9c75e175a0c8f738c5ea3d43abe476c98540. Exact follow-up source commit:
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/include/ws63_audio_backend.h
+The following supersedes only the implementation gaps named below; no new
+hardware result is asserted. Reuse the existing native stream_epoch barrier,
+periodic assembler, public fixed RX pool, callbacks and native teardown path.
+
+Flow:
+  native START/CANCEL/RX watch -> small owned task snapshot
+  -> service radio poll before queued PDU assembly and each ready task round
+  -> native RX epoch fence + partial assembler cancellation
+  -> private session event -> audio_backend_radio latch
+  -> audio_poll public SYNC LOST / NONE -> fresh PCM callback/prebuffer/consume.
+No application event is executed by the ISR or directly by the private latch.
+No Controller pointer, descriptor offset or private PCM header crosses the API.
+
+On loss, the service increments RX epoch atomically through the existing native
+owner, archives/cancels assembler storage, rejects radio-loss ingress, then
+latches public loss. Existing queued native records keep their old epochs and
+are rejected. On restoration, another fence rejects records collected during
+loss, then reinitializes assembly with the same stream generation. Preserve the
+prior completed-SDU replay bitmap/highest extended counter: a retransmission of
+an already delivered SDU must remain a duplicate after in-place recovery.
+Loss/recovery counts advancing entirely between two task visits still force
+both fences. Counts observed at each START establish the new media baseline;
+old historical losses are not replayed into a later stream.
+
+The private task-only audio_backend_radio rejects ISR, callback reentry, wrong
+generation and stopped/faulted core state. It cancels public owned RX copies,
+accounting callback-pending vs already-delivered separately. Native borrowed TX
+is untouched and credits are not synthesized. Audio session state remains
+STREAMING while its public sync state becomes LOST; TX can continue to support
+the peer. This is a sync observation, not a new standard service START result.
+Fault/STOP retains its existing priority and asynchronous ownership contract.
+If the application requests STOP from the LOST callback, no restoration event,
+fresh PCM delivery or consumption may reopen that stream.
+
+The digital sink preserves its absolute cadence with equal-size marked zeros
+while lost and while fresh data prebuffers. Restoration reports NONE, not
+LOCKED; the first fresh accepted PCM supplies the new sequence/time origin.
+Nominal prebuffer remains60000us. If an old consumer cadence exists, round the
+fresh target UP to that cadence by strictly less than one negotiated interval:
+for10ms, local fresh-arrival-to-target is60ms..<70ms. This is explicit recovery
+phase alignment, not a change to the steady60ms baseline, unbounded buffering,
+or proof of<=100ms source-generation-to-consume. For example, first old sink
+tick1.060s and fresh arrival1.075s produce first fresh consume1.140s; intervening
+ticks remain zeros. A frame delivered to the formal receive callback during
+prebuffer is still not consumed. Calibrated deadlines and expired-frame drops
+remain active. Zeros and cancelled/late frames never count as PCM success.
+Near-UINT64_MAX ingress is rejected before deadline rounding can overflow.
+
+Observation/accounting:
+  RX_RADIO keeps native cumulative loss/recovery counters.
+  RX_RADIO_DELIVERY adds parent generation, service dropped count, successful
+  assembler resync initializations and last service lost flag, from task only.
+  RX_PERIODIC_TOTAL archives all stopped assembler instances, including radio
+  resets. Final expected epochs = normal stream starts + successful resyncs.
+The existing rx_ownership_checks includes these actual drops and epochs when
+the new record exists; old logs retain their original interpretation. Count
+agreement only proves the ledger. Native/application delivery, consumption,
+loss rate, latency and recovery success remain independent criteria. Historical
+pcm_tx_success/full FAIL and UNCONFIRMED semantics are unchanged.
+
+Validation:
+- host-radio-delivery-20261102-r4:74 ASan/UBSan groups PASS. Real core/bridge/
+  service logic uses modeled device boundaries, not fake hardware success.
+- radio-delivery-parser-tests-20261102-r1.log:62 Python tests PASS.
+- New core cases: pending/delivered RX cancelled, borrowed TX unchanged, ISR/
+  reentrant calls rejected, stale generations, ordered LOST/NONE, silence until
+  aligned fresh target, STOP from sync callback, failed START cleanup and wrap.
+- Real service consumer model in both G/T roles: old-epoch backlog rejected,
+  same-stream duplicate remains rejected, coalesced loss/recovery fences, fresh
+  payload delivery, and timeout retains native resources until real-model retire.
+- Public core/platform/session model verifies private callback routing to the
+  formal task event and fresh receive path. Rebuffer deadline is tested before
+  and after its actual boundary, not by treating raw frame receipt as playback.
+- r1..r3 retained. r2 failed because its new test expected playback exactly60ms
+  after recovery without accounting for cadence rounding; final tests assert
+  the explicit60..<70ms policy and an independent fixed-time example above.
+
+SDK candidates:build-pcm-radio-delivery-node{1,2}-20261102-r1. Stack/timer audit
+names use the matching stack-/timer-pcm-radio-delivery prefix. No flashing yet.
+Hashes/source comparisons:radio-delivery-build-evidence-20261102-r1/result.json.
+Both SDK candidates and packed timer audits PASS. Unsigned image SHA-256:
+  node1 4cb1f5f1731ac50fed3e9acd15caa98bdcd34aa9233bef4678a7d0f39014c6ce
+  node2 81bc1303f06b4842419e36197d35f5da2ada452463d225e2687e3af59d8058c4
+Selected OPEN remains2432B. Component SRAM inputs70616B/writable70602B on each,
+24B above the watch-only candidate (service context+16B, platform context+8B
+after actual compiler layout). This is not total RAM/heap/task/EM usage. Linked
+entry frames:audio_backend_radio32B, audio_poll64B, native sync snapshot32B,
+service radio_fence80B/radio_poll32B/rx32B/work_media64B/work32B. They are local
+frame reservations, not complete path or hardware stack/WCET bounds.
+Reproduce with the same commands above using NEW names; parser regression:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence test_pcm_observation_evidence test_control test_control_campaign
+
+Still incomplete: actual hardware operation of this chain in both roles;
+expanded-window/phase search and a calibrated radio-to-source/consumer clock
+map; independent supervision when native scheduling stalls; measured ISR cost;
+100 controlled recoveries, stop cycles, encrypted PCM, full SLE and original M5.
+No Hi3322 static queue/callback observation proves any of these. Ongoing source-
+origin1h campaign uses preceding firmware and cannot validate these changes.

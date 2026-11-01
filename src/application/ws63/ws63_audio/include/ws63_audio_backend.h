@@ -50,6 +50,12 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
 /* Latch a real asynchronous backend failure. Worker emits the fault; native
  * borrowed buffers remain retained until actual completion/quiescence. */
 audio_result audio_backend_fault(audio_context *ctx,audio_result reason);
+/* Serialized owner task only, outside audio_poll/application callbacks.
+ * The transport must fence its native/assembly queues before each transition.
+ * Loss cancels owned RX copies but keeps TX references and the silence clock;
+ * restoration restarts the60ms prebuffer from fresh ingress. Application sync
+ * events are emitted later by audio_poll, never directly from this function. */
+audio_result audio_backend_radio(audio_context *ctx,uint32_t generation,int lost);
 /* Private latched fault read. Does not clear ownership or acknowledge cleanup. */
 audio_result audio_backend_failure(audio_context *ctx);
 /* Private owner-task recovery boundary, NOT a replacement for native cleanup.

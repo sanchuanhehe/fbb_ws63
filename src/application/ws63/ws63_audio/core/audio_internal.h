@@ -25,10 +25,13 @@ struct audio_context {
     audio_sync_state sync;
     uint32_t generation, token, ticket;
     uint8_t pending, dispatched, completed, polling, have_playout, have_highest;
+    uint8_t radio_lost,sync_notice_loss,sync_notice_restore,rebuffering,rebuffer_ready;
     audio_operation operation;
     audio_result completion,backend_fault;
     uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
     uint64_t poll_time;
+    uint64_t rebuffer_due;
+    uint16_t rebuffer_sequence;
     uint16_t next_sequence, highest_sequence;
     audio_tx_slot tx[AUDIO_TX_SLOTS];
     audio_rx_slot rx[AUDIO_RX_SLOTS];
