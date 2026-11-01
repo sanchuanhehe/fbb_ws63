@@ -9,13 +9,28 @@ import struct
 import zlib
 
 
+
+def _records(data,tag):
+    prefix=rb'AUDIOPCM' if tag in ('END','STATS','SESSION','EVENT') else rb'(?:AUDIOPCM|AUDIOCTRL)'
+    return [(m.start(),{k.decode():int(v) for k,v in re.findall(rb'(\w+)=(-?\d+)(?= |\r?$)',m[1])})
+            for m in re.finditer(rb'\['+prefix+rb'\] '+tag.encode()+rb' ([^\r\n]*)\r?\n',data)]
+
+
+def _pcm_samples_valid(data,node,pattern_base,generation):
+    samples=re.findall(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=\d+ capture_us=(\d+) generation=(\d+) irq=0\r?\n',data)
+    good=len(samples)==data.count(b'[AUDIOPCM] SAMPLE ')==4 and node in (1,2)
+    for seq,frame,crc,captured,g in samples:
+        g=int(g);frame=int(frame)
+        base=(0x8002 if node==1 else 0x1001)+(g-pattern_base)*4
+        pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
+        good &= int(seq)<65536 and int(captured)>0 and g==generation and int(crc,16)==zlib.crc32(pcm)
+    return bool(good and len({int(row[1]) for row in samples})==4)
+
+
 def observe(data,node):
     boot=data.rfind(b'[AUDIOPCM] BOOT ')
     data=data[boot:] if boot>=0 else data
-    def rows(tag,raw=data):
-        prefix=rb'AUDIOPCM' if tag in ('END','STATS','SESSION','EVENT') else rb'(?:AUDIOPCM|AUDIOCTRL)'
-        return [(m.start(),{k.decode():int(v) for k,v in re.findall(rb'(\w+)=(-?\d+)(?= |\r?$)',m[1])})
-                for m in re.finditer(rb'\['+prefix+rb'\] '+tag.encode()+rb' ([^\r\n]*)\r?\n',raw)]
+    def rows(tag,raw=data):return _records(raw,tag)
     resume=rows('RESUME');begin=rows('RECOVERY_BEGIN');retired=rows('REARM_RETIRED')
     proof=rows('RECOVERY_PCM')
     checks={'one_resume':len(resume)==len(begin)==len(retired)==len(proof)==1,
@@ -41,15 +56,7 @@ def observe(data,node):
                 e.get('bad')==e.get('duplicate')==e.get('fault')==e.get('irq')==0)
             checks['final_pools_quiet']=st.get('tx_used')==st.get('rx_used')==0 and st.get('credits')==2
             metrics={k:e.get(k) for k in ('submitted','received','consumed','bad','duplicate','zero','tx_error')}
-            samples=re.findall(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=\d+ capture_us=(\d+) generation=(\d+) irq=0\r?\n',tail)
-            good=len(samples)==tail.count(b'[AUDIOPCM] SAMPLE ')==4 and node in (1,2)
-            for seq,frame,crc,captured,g in samples:
-                g=int(g);frame=int(frame)
-                base=(0x8002 if node==1 else 0x1001)+(g-ss.get('pattern_base',0))*4
-                pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
-                good &= int(seq)<65536 and int(captured)>0 and g==r.get('core_generation') and int(crc,16)==zlib.crc32(pcm)
-            good &= len({int(s[1]) for s in samples})==4
-            checks['sample_crc']=bool(good)
+            checks['sample_crc']=_pcm_samples_valid(tail,node,ss.get('pattern_base',0),r.get('core_generation'))
         metrics['fault_to_local_rx_ms']=p.get('elapsed_ms')
     evidence=all(checks.values())
     return {'scope':'one attached-session fault followed by formal local PCM callbacks; NOT all recovery paths, 5s peer-ready bound, E2E latency or M0-M5 acceptance',
@@ -60,19 +67,74 @@ def observe(data,node):
             'full_acceptance':False}
 
 
+
+def observe_partial(data,node,step):
+    """One acquired connected attempt retired before Host attach, then real PCM."""
+    boot_count=data.count(b'[AUDIOPCM] BOOT ')
+    boot=data.rfind(b'[AUDIOPCM] BOOT ');data=data[boot:] if boot>=0 else data
+    def rows(tag,raw=data):return _records(raw,tag)
+    probe=rows('PARTIAL_FAIL_PROBE');retire=rows('PARTIAL_CONTROL_RETIRED')
+    schedule=rows('RECOVERY_RETIRED');begin=rows('RECOVERY_BEGIN');proof=rows('RECOVERY_PCM')
+    checks={'one_boot':boot_count==1,'selected_once':len(probe)==len(retire)==len(schedule)==len(begin)==len(proof)==1,
+            'real_parent_down':False,'native_callback_drain':False,'acquisition_identity':False,
+            'ordered_retry':False,'no_early_pcm_or_extra_fault':False,'formal_new_start':False,
+            'callback_counts':False,'sample_crc':False,'final_pools':False}
+    metrics={}
+    if checks['selected_once'] and node in (1,2) and step in range(7):
+        pi,p=probe[0];ri,r=retire[0];si,s=schedule[0];bi,b=begin[0];fi,f=proof[0]
+        mask=(0,1,3,7,15,31,63)[step]
+        checks['acquisition_identity']=(p.get('node')==node and p.get('step')==step and
+            p.get('generation')==r.get('generation')==s.get('generation')==1 and
+            p.get('acquired')==r.get('acquired')==mask and r.get('pcm_attached')==0 and
+            b.get('generation')==f.get('generation')==2 and p.get('tid',0)>0 and
+            all(x.get('irq')==0 for x in (p,r,s,b,f)))
+        checks['ordered_retry']=pi<ri<si<bi<fi and s.get('result')==0 and b.get('attempt')==1
+        down=[x for i,x in rows('CONNECTION') if pi<i<ri and x.get('state')==2 and x.get('irq')==0]
+        up=[x for i,x in rows('CONNECTION') if bi<i<fi and x.get('state')==1 and x.get('irq')==0]
+        checks['real_parent_down']=len(down)==len(up)==1 and down[0].get('id')==r.get('conn')
+        fences=[x for i,x in rows('CONNECTION_RETIRED') if pi<i<ri]
+        checks['native_callback_drain']=(len(fences)==1 and fences[0].get('submitted')==fences[0].get('completed')==2 and
+            all(fences[0].get(k)==0 for k in ('pending','rejected','faults','irq')))
+        fails=rows('FAIL');events=rows('EVENT')
+        checks['no_early_pcm_or_extra_fault']=(len(fails)==1 and pi<fails[0][0]<ri and
+            b'where=partial_acquisition_probe ' in data[pi:ri] and not rows('RESUME') and not rows('REARM_RETIRED') and
+            all(i>bi for i,_ in events))
+        tail=data[bi:];end=rows('END',tail);session=rows('SESSION',tail);stats=rows('STATS',tail)
+        starts=[(i,e) for i,e in events if bi<i<fi and e.get('type')==0 and e.get('op')==3 and
+                e.get('result')==0 and e.get('state')==4 and e.get('irq')==0]
+        checks['formal_new_start']=len(starts)==1
+        if len(end)==len(session)==len(stats)==len(starts)==1:
+            e=end[0][1];ss=session[0][1];st=stats[0][1];g=starts[0][1].get('generation')
+            checks['callback_counts']=(e.get('node')==node and ss.get('id')==1 and ss.get('parent')==2 and
+                e.get('received',0)>=4 and 0<e.get('consumed',0)<=e.get('received',0) and
+                e.get('bad')==e.get('duplicate')==e.get('fault')==e.get('irq')==0)
+            checks['sample_crc']=_pcm_samples_valid(tail,node,ss.get('pattern_base',0),g)
+            checks['final_pools']=st.get('tx_used')==st.get('rx_used')==0 and st.get('credits')==2
+            metrics={k:e.get(k) for k in ('submitted','received','consumed','bad','duplicate','zero','tx_error')}
+        metrics['fault_to_local_rx_ms']=f.get('elapsed_ms')
+    passed=all(checks.values())
+    return {'scope':'one diagnostic connected acquisition failure followed by formal PCM; NOT unconnected cancellation, all phases, 5s peer-ready/E2E or M0-M5',
+            'formal_pcm_after_partial_retirement':passed,'checks':checks,'metrics':metrics,
+            'zero_fill_free':passed and metrics.get('zero')==0,'full_acceptance':False}
+
+
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('run',type=Path);parser.add_argument('--output',type=Path,required=True)
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('run',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--partial-attempt',action='store_true',help='explicit one-shot acquisition fixture; no peer reset required')
     args=parser.parse_args();campaign=json.loads((args.run/'campaign.json').read_text())
     fault=campaign.get('fault_injection',{});target=fault.get('serial');boards=campaign['expected_boards']
-    if not fault.get('executed') or fault.get('exit')!=0 or target not in boards:parser.error('completed authorized peer-reset campaign required')
+    if not args.partial_attempt and (not fault.get('executed') or fault.get('exit')!=0 or target not in boards):parser.error('completed authorized peer-reset campaign required')
     result={'scope':'independent recovery observation; original control-result is unchanged','source_hashes':{},'boards':{},'full_acceptance':False}
     for sn,b in boards.items():
-        if sn==target:continue
+        if args.partial_attempt:
+            probe=b.get('pcm_fail_acquisition')
+            if not probe or probe.get('node')!=b['node']:continue
+        elif sn==target:continue
         if not b.get('pcm_recovery_experiment') or b.get('hci_fragment_probe'):parser.error('probe-free recovery candidate manifest required')
         path=args.run/(sn+'.uart.bin');raw=path.read_bytes();result['source_hashes'][str(path)]=hashlib.sha256(raw).hexdigest()
-        result['boards'][sn]=observe(raw,b['node'])
+        result['boards'][sn]=observe_partial(raw,b['node'],probe.get('after')) if args.partial_attempt else observe(raw,b['node'])
+    if len(result['boards'])!=1:parser.error('exactly one selected observation board required')
     with args.output.open('x') as f:f.write(json.dumps(result,indent=2)+'\n')
-    print(json.dumps(result,indent=2));return 0 if all(b['formal_rx_resumed'] for b in result['boards'].values()) else 1
+    print(json.dumps(result,indent=2));return 0 if all(b['formal_pcm_after_partial_retirement' if args.partial_attempt else 'formal_rx_resumed'] for b in result['boards'].values()) else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

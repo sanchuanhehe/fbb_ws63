@@ -344,3 +344,21 @@ Partial acquisition failure fixture (baseaa94d3a3)
   linker GC correctly omitted that unreferenced entry. The audit now requires
   the stop surface only when selected or present; it does not fabricate a call.
   Failed build evidence retained. No hardware partial-attempt result yet.
+
+Independent partial-attempt observation
+  pcm_recovery_evidence.py RUN --partial-attempt --output NEW.json reads the
+  selected fixture manifest and UART only. Requires one boot/probe, exact7-prefix
+  acquisition mask, actual down callback and drained2/2 native notifications,
+  partial retirement before successful retry scheduling/new generation, a new
+  CONNECTED and successful START, formal receive counts plus4 independent PCM
+  sample CRCs and final public pool retirement. It refuses extra faults, earlier
+  PCM, reset/duplicate proof, stale generations or retained pools. It does not
+  synthesize RESUME/REARM records for an endpoint that was never attached.
+  The output remains a bounded observation with full_acceptance=false; original
+  control-result.json and M0-M5 gates are unchanged. Zero fill and local fault-to-RX
+  are reported independently; neither certifies peer-ready5s or calibrated E2E.
+  partial-recovery-parser-20261102-r2.log:38 tests PASS. r1 retained a duplicate-
+  boot counterexample failure, fixed by requiring exactly one PCM boot. Shared
+  CRC extraction preserves previous parser results on all5 retained report inputs;
+  one earliest saved report already differed from the previous parser and its
+  later r2 replay remains preserved. See partial-recovery-parser-compat-20261102-r1.json.

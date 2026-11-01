@@ -1,7 +1,7 @@
 import struct
 import unittest
 import zlib
-from pcm_recovery_evidence import observe
+from pcm_recovery_evidence import observe,observe_partial
 
 
 def trace():
@@ -42,3 +42,55 @@ class Recovery(unittest.TestCase):
         self.assertFalse(observe(raw+raw.split(b'\n',1)[1],1)['formal_rx_resumed'])
         self.assertFalse(observe(raw,2)['formal_rx_resumed'])
         self.assertFalse(observe(raw+b'[AUDIOPCM] BOOT restart=1\n',1)['formal_rx_resumed'])
+
+
+def partial_trace(step=0):
+    mask=(0,1,3,7,15,31,63)[step]
+    lines=['[AUDIOPCM] BOOT restart=0',
+      '[AUDIOCTRL] CONNECTION id=0 state=1 irq=0',
+      f'[AUDIOCTRL] PARTIAL_FAIL_PROBE node=1 step={step} generation=1 acquired={mask} tid=15 irq=0',
+      f'[AUDIOCTRL] FAIL where=partial_acquisition_probe code={step} stage=4',
+      '[AUDIOCTRL] CONNECTION id=0 state=2 irq=0',
+      '[AUDIOCTRL] CONNECTION_RETIRED submitted=2 completed=2 rejected=0 pending=0 faults=0 irq=0',
+      f'[AUDIOCTRL] PARTIAL_CONTROL_RETIRED generation=1 conn=0 acquired={mask} pcm_attached=0 irq=0',
+      '[AUDIOCTRL] RECOVERY_RETIRED generation=1 result=0 attempt=0 due_ms=1250 irq=0',
+      '[AUDIOCTRL] RECOVERY_BEGIN generation=2 attempt=1 elapsed_ms=250 irq=0',
+      '[AUDIOCTRL] CONNECTION id=0 state=1 irq=0',
+      '[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0',
+      '[AUDIOCTRL] RECOVERY_PCM generation=2 elapsed_ms=3500 irq=0',
+      '[AUDIOPCM] SESSION id=1 parent=2 pattern_base=1']
+    for frame in range(4):
+        pcm=struct.pack('<160H',*((0x8002+frame*160+i)&65535 for i in range(160)))
+        lines.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=320 crc={zlib.crc32(pcm):08x} quality=0 capture_us={1000+frame} generation=1 irq=0')
+    lines+=['[AUDIOPCM] END node=1 fault=0 received=295 consumed=282 bad=0 duplicate=0 zero=0 tx_error=300 submitted=300 irq=0',
+            '[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2']
+    return ('\n'.join(lines)+'\n').encode()
+
+
+class PartialRecovery(unittest.TestCase):
+    def test_all_acquisition_prefixes_are_only_bounded_observations(self):
+        for step in range(7):
+            result=observe_partial(partial_trace(step),1,step)
+            self.assertTrue(result['formal_pcm_after_partial_retirement'],result)
+            self.assertTrue(result['zero_fill_free'])
+            self.assertFalse(result['full_acceptance'])
+
+    def test_missing_corrupt_or_out_of_order_cannot_pass(self):
+        raw=partial_trace()
+        changes=[(b'step=0',b'step=6'),(b'acquired=0',b'acquired=63'),
+            (b'parent=2',b'parent=1'),(b'conn=0',b'conn=1'),(b'pending=0',b'pending=1'),
+            (b'completed=2',b'completed=1'),(b'pcm_attached=0',b'pcm_attached=1'),
+            (b'attempt=1',b'attempt=2'),(b'result=0',b'result=-3'),(b'credits=2',b'credits=0'),
+            (b'bytes=320',b'bytes=319'),(b'pattern_base=1',b'pattern_base=2'),(b'bad=0',b'bad=1'),
+            (b'irq=0',b'irq=1'),(b'tid=15',b'tid=0')]
+        for a,b in changes:
+            self.assertFalse(observe_partial(raw.replace(a,b),1,0)['formal_pcm_after_partial_retirement'],(a,b))
+        self.assertFalse(observe_partial(raw,2,0)['formal_pcm_after_partial_retirement'])
+        for bad in (b'',raw+raw,raw+b'[AUDIOCTRL] FAIL where=other code=1 stage=99\n',
+                    raw+b'[AUDIOPCM] BOOT restart=0\n',
+                    raw.replace(b'[AUDIOCTRL] RECOVERY_BEGIN',b'[AUDIOCTRL] MISSING_BEGIN')):
+            self.assertFalse(observe_partial(bad,1,0)['formal_pcm_after_partial_retirement'])
+        # A healthy second connection alone, or PCM produced before retirement,
+        # is insufficient even when a later summary claims fresh delivery.
+        early=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0\n'
+        self.assertFalse(observe_partial(raw.replace(b'[AUDIOCTRL] PARTIAL_FAIL_PROBE',early+b'[AUDIOCTRL] PARTIAL_FAIL_PROBE'),1,0)['formal_pcm_after_partial_retirement'])

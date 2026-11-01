@@ -1442,3 +1442,11 @@ Partial acquisition hardware fixture (default off)
   existing control_campaign command resets/captures. The injected local failure
   is diagnostic and cannot count as ordinary firmware acceptance. Raw failures,
   cleanup and formal post-retry PCM must be evaluated separately.
+
+  Read-only independent partial recovery evidence:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/RUN --partial-attempt --output artifacts/ws63-audio/RUN/partial-observation.json
+  Output must be new; requires selected acquisition fixture metadata, reads raw
+  UARTs and records their hashes. Distinguishes partial retirement/new formal
+  PCM from the existing attached-session peer-reset observer (default mode).
+  Neither mode changes original verdicts or certifies M0-M5. Python3 standard
+  library only, no device access. Unit tests use test_pcm_recovery_evidence.py.
