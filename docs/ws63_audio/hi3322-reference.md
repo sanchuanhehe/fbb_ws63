@@ -407,3 +407,15 @@ application delivery, consumption/calibration, resources and TX-state capability
 separately; M0-M5 rate/duration/recovery/security gates remain unchanged. Field
 analysis is an independent reference, never a prerequisite to continuing the
 software restart, fault recovery, sustained PCM, security or SLE regression work.
+
+## H16: WS63 bit13 hypothesis tested without changing outcomes
+
+Hi3322 +8 bit13 motivated observation, not an ABI port. de95f2fb records the raw
+program-to-retirement bit with return PC; bd1a1967 moves summary to actual TX pool
+close so fault paths do not lose it behind outer-session failure. Across two
+physical-role normal runs and two surviving-peer reset runs,935 native retirements
+show no bit13 set. One is explicitly original free_tx_prog_queue teardown,
+PD+8=0/PD+10=0x80. This is WS63 runtime observation, not proof bit13 is reserved
+or a hardware flush never occurs. Source/PC/hash/log/replay details and failed
+first telemetry attempt:tx-outcome-contract.md. UNCONFIRMED/credit unchanged;
+normal first run has a missing-frame zero fill and remains failed. No M0-M5 waiver.

@@ -467,3 +467,13 @@ Retired RX epoch totals candidate
   for exercised normal two-stream paths. This passes only the engineering gate,
   not encrypted/fault/context upper bounds. rx-lifetime-evidence-20261101-r1 pins
   actual phase logs. First-stream detailed snapshots remain bounded as previously.
+
+TX bit13 bounded observation candidates
+  de95f2fb r1 allocated67403B/writable67389B audio SRAM inputs (+528B fixed
+  metadata, no payload pools/tasks). bd1a1967 r2 adds one report-once byte:
+  allocated67404B/writable67390B. OPEN selected2432B/entry2464B unchanged.
+  r2 raw-report64B,ledger-report208B,native-node-free32B,Host-take32B entries.
+  Both variants/both nodes pass32 linked checks and packed-timer audit.
+  r2 fault survivor G peak2920B/T3204B on8192B, recorded overflow0. Only the
+  exercised paths and snapshot times; ROM/IRQ/encryption upper bounds unknown.
+  Raw/phase logs,builds and static audits pinned by tx-bit13-evidence-20261101-r1.

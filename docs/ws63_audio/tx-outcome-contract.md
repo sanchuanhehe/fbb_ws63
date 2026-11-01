@@ -96,7 +96,7 @@ python3 tools/ws63_audio/test_hi3322_reference.py NEW_TEST --controller-tx
 下一次调整机器报告时应新增独立维度，不把多个事实折叠为一个布尔值；分清“观测到短测交付”“指标未验证”“已知失败”和“状态未知”。
 保留历史 `pcm_tx_success` 作为旧断言，不能替代 M0～M5 的业务交付率、消费期限、恢复和长测门槛。
 
-## WS63 +0x08 bit13 实测设计（待设备结果）
+## WS63 +0x08 bit13 实测设计与结果
 
 本次以 bit13 为待证假设，不命名为 WS63 TXPLD_FLUSH。新增观测不写描述符，
 不改变原厂 status()、超时、退休、credit 或公开完成结果；没有人为置位后宣称硬件支持。
@@ -127,3 +127,64 @@ bit13 装载/退休组合、两个 bit7、四种 live/paused 上下文共64次�
 但外层会话退出未到 TX_RAW 打印条件，因此该轮没有完整 bit13 证据，保留原始失败。
 后续候选把原始观测输出移到 `tx_final_valid`（真实 TX close 成功）后，独立于外层
 会话退休，不改变清理或故障结果；每绑定代次最多一次。只有进一步硬件复测才能确认该出口。
+
+修正后候选 bd1a1967：两端 PCM 构建、32 项链接检查与定时器审计通过。
+交换实体角色，G=23121305、T=23121301，分别在两端正式 START 后400ms通过 nRESET 复位对端。
+
+| 设备实验 | 完整采样的存活端 | 原生退休样本 | 装载后/退休 bit13=1 | 观测到的调用路径 |
+|---|---|---:|---:|---|
+| reset-server r2（复位T） | G 23121305 | 55 | 0/0 | flush_and_free_txnode 55次 |
+| reset-client r2（复位G） | T 23121301 | 69 | 0/0 | flush_and_free_txnode 68次；free_tx_prog_queue 1次 |
+
+路径名仅定位调用者，不是每个 SDU 的空口结果或逐次期限分支证明。
+T 端最后一次样本 context=2（!live），返回地址0x317a46，指向同一 ELF 的
+`evt_task_gle_iob_free_tx_prog_queue+0x30`；原始 +8=0、+10=0x80。
+静态调用前两条关键指令为 `ori ...,128`、`sh ...,10(...)`，符合软件设置 DONE 后清理。
+G 正常退休返回地址0x316c62，T 为0x316ce2，均是对应函数+0x62，不能跨固件混用PC。
+
+两轮存活端在约2秒、5秒故障快照均显示公开TX/RX池、原生RX队列、TXPD与缓冲归零，credit=2；
+前者有1个待发，后者有待发/完成记录，经任务收取后安全清空。它们不证明2秒内完整停止上界，
+也没有证明自动恢复：固件仍停在故障阶段，未重新交付PCM；RX取消场景未触发，原验收继续FAIL。
+被复位设备的在途统计因复位丢失，不能计为安全退休样本。
+
+截至上述实验，没有观察到 bit13 置位，也没有足够证据确认它就是 WS63 TXPLD_FLUSH。
+只能排除“这些已测路径的每次退休/软件清理都会将 bit13 置位”；不能推出该位永久保留或硬件不支持。
+没有修改它、没有人为强制硬件 flush、没有逐包分支跟踪或完整硬件写入/清除历史；
+正常完成与软件期限退休可能经过同一函数。真正的硬件 flush 判据仍未知。
+`+8 bit7`、`+10 bit7` 和 UNCONFIRMED 契约保持不变，主线故障恢复不以该位鉴定为前置条件。
+
+交换角色正常对照 `control-pcm-bit13-reverse-20261101-r2`：G/T退休200/207次，
+bit13装载后及退休时全部0。正式回调197/200、数字消费184/194帧，内容错误/重复/补零0；
+该轮软件重启观察通过，完整PCM仍不通过原总验收。正反映射各只有2个1秒流，
+不是1小时/24小时结果，无跨端时钟误差上界，不宣称≤100ms E2E。
+
+有效完整观测总计935次（正常404+407、故障存活端55+69），没有bit13=1，桶溢出0。
+首次缺失故障日志不加入分母，也不把复位设备的未退休数据计入。
+四组来源均映射回各自ELF的真实调用后指令；原始记录/独立重放/固件与源码核对见
+`artifacts/ws63-audio/tx-bit13-evidence-20261101-r1/release.json`。
+
+候选应用镜像SHA-256（bd1a1967，build-pcm-bit13-node{1,2}-20261101-r2）：
+
+- node1/G：983a6644c01ef4edffb90138200ceb6f6b56cb3af0a2b7c719b2930dd6b143b2
+- node2/T：972406f23d9d02251cc174e26e266b8c208ac977faa22d02200ce0ac58728e90
+
+复现：
+
+```sh
+# 节点分别以N=1/2串行构建，NEW必须是新目录；不自行接触硬件。
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW artifacts/ws63-audio/NEW_STACK
+python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW NEW_TIMER
+# 以下两项会烧录应用分区/复位设备；仅使用已授权301/305。
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 460800
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/BUILD_G --node2-build artifacts/ws63-audio/BUILD_T --client-serial 23121305 --seconds 60
+# 故障试验在上一条增加二选一：
+# --reset-server-after-stream-ms 400 / --reset-client-after-stream-ms 400
+# 仅读取UART和campaign元数据，不接触设备；原总FAIL导致退出码1，保持原结果。
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+```
+
+每份campaign保存实际复位命令、时间触发与镜像身份；候选manifest与release记录
+编译源文件对提交的逐文件比较、ELF/map/bin哈希。输出解析通过仅证明统计完整性。
+当前设备为305 G/node1、301 T/node2，均为bd1a1967候选，最后一轮正常释放；
+主线仍需实现并验收旧资源静止后的新代次自动恢复、持续PCM、安全及普通SLE回归。

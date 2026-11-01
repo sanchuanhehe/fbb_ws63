@@ -294,3 +294,12 @@ Current core/backend latch FAULTED and control stage99; new generation may be
 admitted only after native ownership, callbacks and all public resources quiesce.
 Do not reinitialize a live context. Then implement/cancel250ms/1s/4s reconnect and
 reconfigure/OPEN/START/prebuffer, verify renewed formal PCM. M0-M5 remains open.
+
+2026-11-01 user-requested WS63 bit13 trial completed as bounded field observation:
+935 native retirements across normal physical-role exchange and peer resets,
+bit13 never observed set; one confirmed software queue-cleanup caller. No ABI
+meaning asserted, no TX outcome or acceptance changed. First telemetry fault
+exit lacked output; fix bd1a1967 records at safe TX close. See tx-outcome-contract.md
+and tx-bit13-evidence-20261101-r1. This closes only this experiment, not M0-M5:
+core/backend/control still latch fault; safe rearm and new-session automatic
+recovery remain next work, followed by sustained PCM/security/SLE requirements.
