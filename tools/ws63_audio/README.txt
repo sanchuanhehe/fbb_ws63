@@ -922,3 +922,10 @@ configured mode checks10 discovery property reads; old pre-channel mode still
 requires its additional10 AP readbacks. No checks are disabled in the old mode.
 First forward raw FAIL from this mode-selection bug remains preserved alongside
 independent reassessment and verifier sources. No GT-TE/security/PCM claim.
+
+Native TX retained-channel pause tests (2026-11-01)
+--------------------------------------------------
+The existing test_host.py command now covers pause/quiescent/resume ownership
+and1000 modeled pause cycles in test_native_tx. Same dependencies and retained
+outputs as above; no device effects. This is not a two-board START/STOP test.
+See docs/ws63_audio/native-tx-pause.txt for standard semantics and remaining work.

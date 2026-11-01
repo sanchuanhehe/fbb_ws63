@@ -87,6 +87,80 @@ static void retired_close(void)
     for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
 }
 extern void ws63_native_tx_test_submitted_count(uint32_t);
+static void pause_resume(void)
+{
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    live=present=1;clock_us=100000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    unsigned allocations=alloc_calls,frees=free_calls,buffer_frees=buf_free_calls;
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_STATE);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_STATE);
+    assert(ws63_native_tx_pause(1,12)==AUDIO_E_STALE);
+    assert(ws63_native_tx_pause(2,11)==AUDIO_E_STATE);
+    assert(ws63_native_tx_pause(1,0)==AUDIO_E_ARGUMENT);
+    tid=99;
+    assert(ws63_native_tx_pause(1,11)==AUDIO_E_CONTEXT);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_CONTEXT);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;
+    assert(ws63_native_tx_pause(1,11)==AUDIO_E_CONTEXT);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_CONTEXT);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_tx_submit(1,11,1,data,320,120000)==AUDIO_OK);program();
+    assert(ws63_native_tx_submit(1,11,2,data,320,120000)==AUDIO_OK);
+    clock_us=101000;
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK); /* no duplicate cancellation */
+    assert(ws63_native_tx_submit(1,11,3,data,320,120000)==AUDIO_E_STATE);
+    unsigned programmed=programs,traversed=fallback;
+    program();assert(programs==programmed && fallback==traversed+1);
+    ws63_native_tx_stats stats;ws63_native_tx_stats_get(&stats);
+    assert(stats.paused && stats.inflight==1 && stats.completed==1 && !stats.queued);
+    assert(stats.cancelled==1 && stats.reserved_txpd==2 && stats.reserved_buffers==2);
+    ws63_native_tx_result r;
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_CANCELLED);
+    assert(r.returned_us==101000 && !r.programmed_us);
+    /* Exceeding the session's two-second guard cannot manufacture native
+     * release. The session must fault/retain, not report STOP success. */
+    clock_us=2201000;
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY);
+    returned(0x80,0);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY); /* completion still owned */
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.returned_us==clock_us);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_quiescent(1,12)==AUDIO_E_STALE);
+    assert(ws63_native_tx_resume(1,12)==AUDIO_E_STALE);
+    mic=1;assert(ws63_native_tx_resume(1,11)==AUDIO_E_SECURITY);mic=0;
+    env[264]=1;assert(ws63_native_tx_resume(1,11)==AUDIO_E_SECURITY);env[264]=0;
+    env[265]=1;assert(ws63_native_tx_resume(1,11)==AUDIO_E_SECURITY);env[265]=0;
+    live=0;assert(ws63_native_tx_resume(1,11)==AUDIO_E_STATE);live=1;
+    ws63_native_tx_stats_get(&stats);assert(stats.paused);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+    /* Repeated pauses retain exactly the same reserved pool and can reuse a
+     * ticket only after its prior completion is consumed. Models, not RF. */
+    for(unsigned i=0;i<1000;i++) {
+        assert(ws63_native_tx_submit(1,11,1,data,320,clock_us+10000)==AUDIO_OK);
+        if(i&1) {
+            program();assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+            assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY);returned(0,0);
+        } else assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1);
+        assert(r.result==((i&1)?AUDIO_E_TIMEOUT:AUDIO_E_CANCELLED));
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_E_BUSY);
+        assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);
+        assert(ws63_native_tx_resume(1,11)==AUDIO_OK);clock_us+=10000;
+    }
+    assert(alloc_calls==allocations && free_calls==frees && buf_free_calls==buffer_frees);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    retired_close();
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_stats_get(&stats);assert(!stats.paused);retired_close();
+}
 int main(void)
 {
     env[351]=env[353]=1;
@@ -168,6 +242,7 @@ int main(void)
     assert(ws63_native_tx_start_at(1,11,70000)==AUDIO_E_STATE);
     program();returned(0x80,0);assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
     retired_close();
+    pause_resume();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

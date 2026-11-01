@@ -23,6 +23,7 @@ typedef struct {
     /* Actual pointers reserved by this path, distinct from global free pools.
      * Does not attribute resources owned by ACB or any other native client. */
     uint16_t reserved_txpd,reserved_buffers;
+    uint8_t paused;
 } ws63_native_tx_stats;
 audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
 /* Optional one-shot local eligibility gate, before any submit. Does not alter
@@ -34,6 +35,17 @@ audio_result ws63_native_tx_start_at(uint16_t handle,uint32_t generation,uint64_
 audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *data,uint16_t length,uint64_t deadline_us);
 audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native_tx_result *out);
+/* STOP keeps the associated IOB and its fixed pool alive. pause atomically
+ * rejects new submissions and cancels QUEUED copies, never INFLIGHT nodes.
+ * OK means the admission/programming gate is closed, NOT quiescence. Continue
+ * collecting real completion/cancellation records. quiescent is OK only after
+ * every record was taken and no native references remain. The session owns
+ * its two-second stop deadline; a timeout must retain the live pool.
+ * resume requires paused+quiescent and a live, still-unencrypted native link.
+ * All calls are owner-task only. No allocation/free or native termination. */
+audio_result ws63_native_tx_pause(uint16_t handle,uint32_t generation);
+audio_result ws63_native_tx_quiescent(uint16_t handle,uint32_t generation);
+audio_result ws63_native_tx_resume(uint16_t handle,uint32_t generation);
 /* Requires native event and LM destroyed, no in-flight/queued/done records.
  * Returns BUSY instead of force-free. Consume cancellation results first. */
 audio_result ws63_native_tx_close(uint16_t handle,uint32_t generation);

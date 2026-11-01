@@ -1,7 +1,12 @@
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
-Current source predecessor:eca0018d86a027e6e31f59b354ef86f686d5cb38.
+Current source predecessor:620849a711c492710412737d00070549265fc63b.
+
+Latest prerequisite: native-tx-pause.txt adds task-owned pause/quiescent/resume
+without releasing the associated channel or in-flight native references.30 C
+sanitizer groups and node1 SDK build pass;1000 pause cycles are host models only.
+No new hardware run or application START/STOP consumer is claimed.
 
 Current configured-session path
 -------------------------------

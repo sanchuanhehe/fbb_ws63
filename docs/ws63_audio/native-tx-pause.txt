@@ -1,0 +1,69 @@
+Native TX pause / retained channel groundwork — 2026-11-01
+==========================================================
+Source predecessor:620849a711c492710412737d00070549265fc63b.
+Goal ACTIVE. This is a prerequisite for standard STOP, not implemented on-air
+START/STOP or public PCM acceptance. No firmware was installed for this step.
+
+Standard and implementation contract
+------------------------------------
+T/XS30003-2025 V1.1.0 table14 and section8.2.5 distinguish START of a sink AP
+from source transmission: the method response succeeds when the receiver is
+ready, then the requester begins sending. Do not START both source/sink IDs
+indiscriminately. Table15 and section8.2.6 require STOP to stop media while
+retaining its channel association; a non-streaming AP rejects the method.
+Source PDF in opensparklink/sparklink-standards/30_基础应用层:
+ T-XS-30003-2025_V1.1.0_星闪无线通信系统-基础应用层-音频流配置与传输管理.pdf
+SHA256:618658ad50cc9fd7ebf6ac1553c32dfcabc6ee8e84e90869ef557f6cf430924d.
+Existing extracted text:artifacts/ws63-audio/release-indication/standard-30003.txt.
+These are direct standard requirements, not inferences from Hi3322 libraries.
+
+platform/ws63_native_tx now provides owner-task-only pause/quiescent/resume.
+Pause atomically gates new submissions and new native programming, cancels only
+QUEUED copies and timestamps each cancellation. It is idempotent at this private
+boundary; that does not authorize successful repeated on-air STOP requests.
+Already programmed nodes remain INFLIGHT. Existing native traversal still runs
+so it can retire them. Native return produces a completion; the caller must take
+all completions before quiescent becomes OK. DONE still owns a credit.
+
+The two-second application stop deadline belongs to the service/session. Time
+passing cannot reclaim an INFLIGHT node, release the pool or fake quiescence.
+Resume requires paused, all slots free, a live matching native binding, and no
+active encryption/MIC. Failed resume leaves the gate closed. Both reserved TXPDs
+and buffers survive pause/resume; only the existing native-retired close frees
+them. Wrong generation, handle, task or ISR calls cannot change ownership.
+The new paused statistic exposes gate state independently of resource counts.
+
+Verification and reproducibility
+--------------------------------
+Host:artifacts/ws63-audio/host-tx-pause-20261101-r1.
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+30 C groups PASS under ASan/UBSan. LSan remains disabled for the existing ptrace
+restriction. test_native_tx exercises one INFLIGHT plus one QUEUED node, repeated
+pause, completion collection, no programming while paused, timeout retention,
+security/liveness changes, stale/context rejection and1000 modeled pause/resume
+cycles with unchanged allocator/free counters. Reopen clears pause state.
+Those1000 model cycles are NOT the1000 two-board start/stop acceptance cycles.
+
+Node1 ordinary SDK build:artifacts/ws63-audio/build-tx-pause-node1-20261101-r1.
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Build and existing ABI/link audits PASS. Signed application SHA256:
+ b9707e9da8ce3849ba0282eef65f8c138623d3ba28dfd57702348aa4213c0fdd
+This compiles the modified module; unused new public symbols can be discarded
+by link GC. There is no claim of a linked application START/STOP consumer yet.
+No device reset, flash or RF test was done. Previously installed node images and
+configured-channel hardware evidence remain those of configured-session-channel.
+Post-commit artifacts/ws63-audio/native-tx-pause/release.json records exact source
+commit and comparisons against the archived host/build component snapshots.
+
+Next integration and remaining boundaries
+----------------------------------------
+The service owner still rejects START/STOP, and service RX drops pre-START PCM.
+Wire-level sink readiness, duplex start coordination, task RX application
+callbacks, public async API integration and stop deadlines remain to implement.
+Keep queued pre-START RX and old stream generations isolated on restart.
+Native TX descriptor-return status versus actual peer delivery remains an open
+hardware ABI issue: this change does not reinterpret flushes as successful ACKs.
+No security support, calibrated latency,640B reconfiguration, full SLE regression
+or M1-M5 hardware acceptance is claimed. No PCM period, SDU cadence, native group
+interval, aggregation or60ms buffer target changes; Hi3322 timing constraints
+and static-only evidence classification remain in hi3322-reference.md.
