@@ -622,3 +622,15 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   See native-counter-carry.txt and pcm-counter-carry-reverse-evidence-20261102-r1.
   Both physical mappings now have bounded natural-wrap evidence; do not repeat
   this short trial as a substitute for one-hour/24h or missing recovery gates.
+
+2026-11-02 public media starvation hardware progress:
+  c4159d7131s public liveness fault now exercised using1e4edb03 bounded Host
+  ingress loss. First run resumed formal PCM but independent retirement check
+  FAIL(missing fast-cleanup snapshot), preserved.513f4d5f adds actual one-shot
+  REARM_POOLS; repeated G305/T301 trial has old native/public pools0,credit2,
+  new parent/core2 and CRC-valid formalRX501/500,zero/bad/duplicate0 after recovery.
+  Local fault-to-RX3530/3489ms; peer-ready/E2E bounds still unverified. Original
+  aggregateFAIL unchanged. See fault-recovery.txt,H27 and hardware r2 index.
+  Next: selected T-side Host-loss counterpart, then remaining native32-event
+  resynchronization,normal640B parameter activation/security/full SLE and original
+  duration/repetition gates. Goal ACTIVE; no broad recovery completion claim.

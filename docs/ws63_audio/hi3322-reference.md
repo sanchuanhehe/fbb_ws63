@@ -615,3 +615,28 @@ static candidates validate this boundary; no candidate was flashed. Deferred
 timeout arguments, Controller procedure lifetime and normal20ms activation remain
 unproven. Exact source/images/audit/commands are in parent-parameter-abi.txt and
 hci-node-owner-evidence-20261102-r1; this is not Hi3322 hardware validation.
+
+## H27: Continuing radio ingress does not replace formal PCM liveness
+
+The previously verified Hi3322 separation of resource release, notifications
+and independent reconnection management (H17-H21) remains a design reference.
+It does not supply WS63 playback timing or a hardware flush interpretation.
+WS63 c4159d713 uses actual public receive liveness independently of native
+scheduling. The1e4edb03 diagnostic drops bounded Host ingress after20 admissions;
+513f4d5f adds a real quiet-pool snapshot before rearm, with no cleanup policy
+change. In the G305/T301 hardware repeat,100 continuing Host SDUs were dropped,
+public TIMEOUT occurred, old owned pools/credit were accounted, and parent/core2
+then delivered fresh CRC-checked formal PCM on both boards. Local fault-to-RX
+3530/3489ms is a WS63 observation, not a Hi3322 result or a peer-ready/E2E bound.
+
+| Reference evidence | WS63 choice / implementation | Verified scope and boundary |
+|---|---|---|
+| Native retirement is separate from notification | `audio_control.c` fences, `REARM_POOLS`, endpoint guarded rearm | Both old pools quiet before new parent; first run missing this snapshot retained as FAIL |
+| Separate automatic connection management | `audio_reconnect.c`, `audio_control.c`, session backend | New parent, configuration, START and formal local PCM after G-side Host starvation; one directed case |
+| Task delivery / borrowed RX ownership | `audio_session_backend.c`, bounded `audio_media_loss_probe.c` test build | Native/Host input continues during public loss; no ISR application work or descriptor/status injection |
+
+Exact firmware/source hashes, raw UART, commands, original aggregate FAIL and
+independent scoped PASS are in `fault-recovery.txt` and
+`media-loss-hardware-evidence-20261102-r2`. Keep10ms/320B/60ms, no aggregation,
+UNCONFIRMED TX and original M0-M5 thresholds. This closes neither T-side/physical
+role recovery coverage nor32-event radio-sync, security, repetition or long tests.

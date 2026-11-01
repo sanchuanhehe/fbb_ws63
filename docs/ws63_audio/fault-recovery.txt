@@ -326,3 +326,38 @@ Fast-retirement observation repair (hardware recheck PENDING)
   Additional4B static final-generation marker; selected stack reservation
   varies with compiler layout, not a full peak bound. Models/build evidence:
   artifacts/ws63-audio/rearm-pools-evidence-20261102-r1/result.json.
+
+Directed G-side media starvation: complete bounded evidence (513f4d5f)
+  control-pcm-media-loss-20261102-r2 ran90.078592s, G305/node1 selected,T301/node2.
+  build-pcm-media-loss-node{1,2}-20261102-r3 images match the hashes above;
+  flash-pcm-media-loss-node{1,2}-20261102-r2 exit0 plus source/image preflight
+  verified against513f4d5f. Initial campaign resets only, no peer-reset injection.
+
+  G formal old RX20, then100 dropped Host SDUs. ARM6141869us; drop first6152145,
+  last7141808 (989663us span),max gap10380us; backend report7372384us.
+  Public TIMEOUT=-8 is preserved. Both old parents emit REARM_POOLS with
+  publicTX/RX/nativeRX/TXPD/buffer/queued/inflight/completed all0,credit2,irq0,
+  followed by REARM_RETIRED, new parent/core2, START and formal RECOVERY_PCM.
+  The independent directed observation and both resumed-session checks PASS.
+  This establishes the exact missing-data/retirement/new-delivery path; it is
+  not an RF-no-sync, encryption, all-fault or whole-memory reclamation proof.
+
+  New sessions G/T: submitted500/506,formalRX501/500,consumed495/497,
+  bad0/0,duplicate0/0,zero0/0; sample CRCs independently regenerate, final public
+  pools0 andcredit2. Host measured peak2920/8192B each, no overflow. Old failed
+  session counts remain separately: G20RX/93zero,T119RX/18zero. Fault-to-first
+  formal localRX3530/3489ms; no independently timestamped peer-ready origin or
+  calibrated cross-device <=100ms delay. Zero-fill during failure is not success.
+
+  Original aggregateFAIL remains and archived-parser replay equals it exactly;
+  deliberately failing old sessions and UNCONFIRMED TX cannot become full PCM
+  acceptance. The separate observer's scope/identity/old pool requirements are
+  unchanged by the result. r1 still lacks its quiet snapshot and staysFAIL.
+  Evidence:artifacts/ws63-audio/media-loss-hardware-evidence-20261102-r2/release.json
+  pins46 capture/flash files and references the554-file r3 build/model index.
+  Read-only reproduction:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-media-loss-20261102-r2 --media-loss --output /tmp/media-loss-r2-review.json
+  Parser models now also regenerate the opposite node's payload (same50-test
+  suite), before attempting T-side injection. T selected, reversed physical
+  mappings, repeated faults,32-event sync recovery,stop-during-retry,encrypted
+  PCM and complete SLE/long-run acceptance remain unfinished. Goal ACTIVE.

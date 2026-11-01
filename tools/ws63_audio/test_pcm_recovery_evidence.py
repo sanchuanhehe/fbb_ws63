@@ -4,7 +4,7 @@ import zlib
 from pcm_recovery_evidence import observe,observe_partial,observe_media_loss
 
 
-def trace():
+def trace(node=1):
     lines=['[AUDIOPCM] BOOT restart=1',
       '[AUDIOPCM] FAULT_POOLS tx_used=0 rx_used=0 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 credits=2',
       '[AUDIOPCM] REARM_RETIRED session=1 parent=1 core_generation=2 irq=0',
@@ -14,16 +14,17 @@ def trace():
       '[AUDIOCTRL] RECOVERY_PCM generation=2 elapsed_ms=5366 irq=0',
       '[AUDIOPCM] SESSION id=2 parent=2 pattern_base=2']
     for frame in range(4):
-        pcm=struct.pack('<160H',*((0x8002+frame*160+i)&65535 for i in range(160)))
+        base=0x8002 if node==1 else 0x1001
+        pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
         lines.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=320 crc={zlib.crc32(pcm):08x} quality=0 capture_us={1000+frame} generation=2 irq=0')
-    lines+=['[AUDIOPCM] END node=1 fault=0 received=195 consumed=182 bad=0 duplicate=0 zero=1 tx_error=200 submitted=200 irq=0',
+    lines+=[f'[AUDIOPCM] END node={node} fault=0 received=195 consumed=182 bad=0 duplicate=0 zero=1 tx_error=200 submitted=200 irq=0',
             '[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2',
             '[AUDIOCTRL] END scope=control-only']
     return ('\n'.join(lines)+'\n').encode()
 
 
-def media_loss_trace():
-    raw=trace().replace(b'core_generation=2 irq=0\n[AUDIOCTRL] RECOVERY_BEGIN',
+def media_loss_trace(node=1):
+    raw=trace(node).replace(b'core_generation=2 irq=0\n[AUDIOCTRL] RECOVERY_BEGIN',
         b'core_generation=2 received=20 irq=0\n[AUDIOCTRL] RECOVERY_BEGIN')
     injection=(b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0\n'
         b'[AUDIOPCM] MEDIA_LOSS_ARM parent=1 generation=1 accepted=20 start_us=200000 end_us=1700000 irq=0\n'
@@ -34,10 +35,11 @@ def media_loss_trace():
 
 class MediaLoss(unittest.TestCase):
     def test_directed_drop_recovery_remains_bounded_evidence(self):
-        r=observe_media_loss(media_loss_trace(),1)
-        self.assertTrue(r['pass'],r)
-        self.assertFalse(r['recovery']['local_fault_to_rx_within_5s'])
-        self.assertFalse(r['full_acceptance'])
+        for node in (1,2):
+            r=observe_media_loss(media_loss_trace(node),node)
+            self.assertTrue(r['pass'],r)
+            self.assertFalse(r['recovery']['local_fault_to_rx_within_5s'])
+            self.assertFalse(r['full_acceptance'])
 
     def test_missing_stale_or_non_timeout_fault_cannot_pass(self):
         raw=media_loss_trace()
