@@ -81,6 +81,9 @@ static void callback(const ws63_native_rx *r,void *u)
 {
     (void)u; assert(!in_irq && !nesting && r->generation==11 && r->handle==3);
     assert(r->length==length && !memcmp(r->payload,expected,length));
+    if(callbacks==0)assert(r->stream_epoch==1); /* queued before barrier2 */
+    else if(callbacks<14)assert(r->stream_epoch==2);
+    assert(ws63_native_iob_rx_epoch(3,11,100)==AUDIO_E_BUSY);
     if(callbacks==13) {
         /* Alternative FSM ingress cannot invent absent event metadata. */
         assert(!r->metadata_valid && !r->native_base && !r->native_event);
@@ -108,6 +111,11 @@ int main(void)
     for(unsigned i=0;i<640;i++) { expected[i]=(uint8_t)(i*37+11); }
     assert(ws63_native_iob_init(callback,NULL)==AUDIO_OK);
     assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_rx_epoch(3,12,1)==AUDIO_E_STALE);
+    assert(ws63_native_iob_rx_epoch(3,11,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_iob_rx_epoch(3,11,1)==AUDIO_OK);
+    assert(ws63_native_iob_rx_epoch(3,11,1)==AUDIO_E_STALE);
+    in_irq=1;assert(ws63_native_iob_rx_epoch(3,11,2)==AUDIO_E_CONTEXT);in_irq=0;
     ws63_native_iob_observation observation={0},untouched=observation;
     assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_E_BUSY);
     assert(!memcmp(&observation,&untouched,sizeof(observation)));
@@ -131,7 +139,9 @@ int main(void)
     assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_OK);
     assert(observation.generation==11 && observation.coarse==0x3f781234 && !observation.fine && observation.status==0x8000);
     length=320;
-    interrupt_feed();assert(freed==1 && !callbacks); assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==1);
+    interrupt_feed();assert(freed==1 && !callbacks);
+    assert(ws63_native_iob_rx_epoch(3,11,2)==AUDIO_OK);
+    assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==1);
     length=640;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
     ws63_native_stats s;ws63_native_iob_stats(&s);assert(s.used==12 && s.overflow==1 && freed==14);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==13);

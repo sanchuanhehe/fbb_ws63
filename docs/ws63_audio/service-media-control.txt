@@ -1,0 +1,156 @@
+Service START/STOP and PCM backend bridge — 2026-11-01
+======================================================
+Source predecessor:e00ed80e921c9e48340f6e21d09e1a83296840df.
+Goal ACTIVE. Real service/consumer implementation now has an explicit media path;
+it is not yet connected to the public audio engine in the boot application.
+Default --service-channel remains the configured OPEN/RELEASE comparison. No
+PCM capability or security bit was enabled merely because these tests passed.
+
+Standard decisions and actual implementation
+--------------------------------------------
+T/XS30003 table14/section8.2.5: START addresses local sink AP2. The requester may
+start its source after a successful peer readiness response. AP1 is a source;
+START against it returns cannot-execute12. STOP of a non-streaming AP also returns
+12, and successful STOP retains the channel association (section8.2.6).
+The pinned standard PDF/hash is in native-tx-pause.txt. These requirements are
+direct standard evidence, not a claim derived from Hi3322 firmware timing.
+
+core/audio_service_owner separates associated and streaming masks. Explicit
+media admission is disabled until callbacks are installed. START/STOP reserve
+copied work like OPEN/RELEASE, with an operation epoch, and publish a completed
+epoch/result only after the actual consumer finishes. A failed STOP retains its
+ownership until native retirement. RELEASE and channel loss clear streaming too.
+Removing/replacing a channel backend clears old media admission.
+
+app/audio_service_session uses the SAME owner for local operations and received
+SSAP methods. It reserves a deferred response before changing media state, keeps
+the standard response bytes, and responds from Host polling only after completion
+or failure. Rejections preserve their per-AP codes; a failed accepted AP becomes
+12. Native cleanup continues independently of a failed/closed response transport.
+The actual SSAP engine holds the response slot and its original timeout.
+
+The private backend bridge audio_service_session_pcm_bind registers receive and
+sent ingress plus the public engine's stream generation. It does not expose a
+Controller handle and does not create another public audio API. Local START queues
+only sink AP2. Remote START uses standard bytes030102, verifies03010200, then
+resumes the local TX path and marks source AP1 streaming. Until that real peer
+response is processed, submission remains rejected. Submission copies through
+the existing fixed native TX pool; actual native return records, including errors,
+reach the task sent callback. Submission success never synthesizes completion.
+
+platform/ws63_service_channel opens its two TX credits PAUSED. START verifies the
+live channel, advances an RX barrier and resets the standard periodic assembler
+before enabling reception. Valid raw records enter that assembler with counter
+native_base + ((air_control >> 3) &31), not a sequence decoded from PCM bytes.
+The assembled SDU is borrowed by the registered task callback. Metadata/status,
+generation, stale barrier and invalid data checks remain explicit. In this step
+only320B/10ms and unencrypted native paths are admitted; no private IB/CRC header.
+
+STOP gates selected RX delivery as soon as queued, cancels partial assembly,
+pauses selected TX and waits for actual native returns and consumed completions.
+Success clears streaming, preserves association and the reserved native pool,
+and sends the final method response. Its2s deadline starts at queue admission.
+Timeout latches failure, suppresses new media, requests real channel/parent
+teardown and retains resources until proven retired. A late return cannot turn
+that operation into success. The private backend callbacks must not synchronously
+reenter consumer polling; the public engine bridge must queue application work.
+
+Native RX barrier (local queue isolation, not clock calibration)
+---------------------------------------------------------------
+platform/ws63_native_iob stores a monotonic stream_epoch per native binding.
+ws63_native_iob_rx_epoch updates it under the same IRQ lock used to copy records.
+Every ISR-owned copy captures that epoch. Old queued copies retain their old
+epoch across STOP/START and are dropped before assembly/callback. The setter
+rejects zero/stale epochs, old parent generations, ISR or reentrant poll use,
+dead/faulted native links. It adds only bounded metadata work to the ISR.
+No descriptor format, radio field or peer timing unit changed. This isolates
+already queued local records; it is not proof against old over-air retransmission
+or a complete synchronized restart. Bilateral STOP/restart/fault testing remains
+required after public session integration. No unsynchronized clocks are subtracted.
+
+Host verification
+-----------------
+Final artifacts/ws63-audio/host-service-media-20261101-r5:30 C groups PASS with
+ASan/UBSan. Existing LSan ptrace restriction remains. Earlier r1-r4 passed but are
+superseded as more integration/failure coverage was added; all outputs retained.
+Test session_channel now runs the REAL SSAP core, actual session, owner, consumer
+and periodic assembler; only discovery/transport/radio boundaries are modeled.
+It verifies no wire response before sink readiness, actual standard reply bytes,
+no TX before peer START result,320B callback content/local time quality, pending
+STOP gating, retained association/credits, final response only after native
+completion callback, repeated STOP rejection, source START rejection and restart
+barrier isolation. It is not a mocked success-only service layer.
+Native_iob tests verify a record queued under epoch1 still reports1 after setting
+2, later records report2, and stale/ISR/reentrant barrier changes are rejected.
+Consumer tests keep an in-flight descriptor past2s, then demonstrate retained
+fault through late return/parent retirement. No forced release/late success.
+Existing test_control.py:18 Python tests PASS. Logs:
+ artifacts/ws63-audio/native-start-milestone/service-media-control-tests.log
+
+Reproduction (host/build commands do not touch devices):
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_control.py
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Repeat sequentially for --control-node 2 with a different output name.
+
+Final ordinary SDK builds (artifacts/ws63-audio/):
+ build-service-media-node1-20261101-r2
+ signed SHA256 a15f0c6c2c3afb119695cf734dcafb608035e2d17a8e3b92e25cda56226d7662
+ build-service-media-node2-20261101-r1
+ signed SHA256 f6c8829b2b9268d6fdc55f51bf2aa4b203c5f6a6f79935a13a93bfa61e246d0b
+Both build and existing ABI/link audits PASS. Configured-session audit now checks
+12 actual call edges, including method→defer and Host poll→respond. This verifies
+linked paths, not that the default application registers/enables media callbacks.
+Unused private binding/submission APIs may still be link-GC'd in the comparison.
+Node1r1 preceded the final media-admission reset; it is superseded, not installed.
+
+Hi3322 / timing constraints and next integration
+------------------------------------------------
+hi3322-reference.md remains the static evidence→design reference. This work keeps
+PCM frame10ms, SDU cadence10ms, native group80*125us and requested RX buffer60ms
+separate; no aggregation or5ms capability added. Partial assembly uses the admitted
+20ms transport budget; it does not provide the60ms digital playout buffer or an
+E2E timestamp. Those still belong to the public audio engine and clock mapping.
+
+Next: connect audio_ws63_init/audio_request/audio_submit and actual receive/sent
+callbacks to this single session bridge, with honest explicit plaintext test
+admission while security is incomplete; never set SECURITY merely to bypass its
+current gate. Replace the configured hold driver with actual source/sink behavior
+through that public interface. Coordinate both START directions and bilateral
+STOP/restart, preserve callback-safe asynchronous stop and stream generations.
+Then execute real continuous duplex PCM, both radio/application role mappings,
+640B20ms reconfiguration, deadlines/calibration/drift/recovery/backpressure,
+security/MIC/control services, full SLE and M5 targets. Native TX return flags
+versus peer delivery/ACK remain unresolved; copied completion records do not
+settle those semantics. Old map/scheduler/TXPD/heap regressions remain open.
+
+Two-board configured-channel regression
+---------------------------------------
+artifacts/ws63-audio/control-service-media-regression-20261101-r1.
+301=node1/G/initiator,305=node2/T/responder. Both application images installed
+using existing serial_flash.py --entry ws63-audio --baud 460800 and their mapped
+UARTs. Flash evidence:flash-service-media-301-20261101-r1 and
+flash-service-media-305-20261101-r1 under artifacts/ws63-audio/.
+The command below resets both boards and captures UART, not a PCM test:
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/build-service-media-node1-20261101-r2 --node2-build artifacts/ws63-audio/build-service-media-node2-20261101-r1 --seconds 60
+The60s argument is maximum capture duration, not sustained media runtime. Driver
+holds a configured channel1s and then performs peer RELEASE. Default media is
+unregistered: START/STOP opt-in and PCM APIs were NOT exercised on hardware.
+
+Original control-result.json PASS; independent-replay.json PASS and identical.
+Each board passes73 checks plus enabled cross-board comparisons. Actual native
+RX status32896 on each (empty-frame readiness only), associated3 and TX/RX path
+installed. Identical construction maps0000feffffffffffff0f; identical56B wire:
+010124bd000050002e007d007d00010000000000002456341256341200f040011410270071024739ca850b11555555005555550001016807
+T reports termination queued1/actual ACK1; G reports received termination1.
+Both report native/TX/RX/association/queued/inflight/RX-used/TXPD/buffers0, faults0,
+then ordinary parent disconnect and SSAP owner close. This confirms the newly
+paused TX pool does not prevent this one configured lifecycle. It does not prove
+full SLE regression, role exchange, PCM delivery, START/STOP or M5 endurance.
+
+Independent replay (offline, preserves raw verdict and UART):
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-service-media-regression-20261101-r1 --output artifacts/ws63-audio/control-service-media-regression-20261101-r1/independent-replay.json
+No active capture/build/flash process remains from this milestone. Installed
+mapping remains301=node1,305=node2. Post-commit service-media-control/release.json
+records exact commit, source snapshot comparisons, firmware hashes, raw evidence
+and untouched pre-existing changes. No ROM/original Flash backup overwritten.

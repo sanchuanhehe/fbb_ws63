@@ -14,7 +14,7 @@ audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,
 audio_result audio_as_owner_close(audio_as_owner *s)
 {
     if(!s)return AUDIO_E_ARGUMENT;
-    if(s->dispatching || s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
+    if(s->dispatching || s->queued || s->inflight || s->associated || s->streaming)return AUDIO_E_BUSY;
     uint32_t generation=s->generation;memset(s,0,sizeof(*s));s->generation=generation;
     return AUDIO_OK;
 }
@@ -23,7 +23,7 @@ audio_result audio_as_owner_channel_backend(audio_as_owner *s,uint32_t gen,audio
     if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
     if(gen!=s->generation)return AUDIO_E_STALE;
     if(s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
-    s->admit=admit;s->channel_user=user;s->clock_us=NULL;return AUDIO_OK;
+    s->admit=admit;s->channel_user=user;s->clock_us=NULL;s->media_enabled=0;return AUDIO_OK;
 }
 audio_result audio_as_owner_channel_take(audio_as_owner *s,uint32_t gen,audio_as_channel_request *out)
 {
@@ -32,6 +32,22 @@ audio_result audio_as_owner_channel_take(audio_as_owner *s,uint32_t gen,audio_as
     if(gen!=s->generation)return AUDIO_E_STALE;
     if(!s->queued || s->inflight)return AUDIO_E_BUSY;
     *out=s->request;s->queued=0;s->inflight=1;return AUDIO_OK;
+}
+audio_result audio_as_owner_media_backend(audio_as_owner *s,uint32_t gen,int enabled)
+{
+    if(!s || !s->active || s->dispatching || !s->admit)return AUDIO_E_STATE;
+    if(gen!=s->generation)return AUDIO_E_STALE;
+    if(enabled!=0 && enabled!=1)return AUDIO_E_ARGUMENT;
+    if(s->queued || s->inflight || s->streaming)return AUDIO_E_BUSY;
+    s->media_enabled=(uint8_t)enabled;return AUDIO_OK;
+}
+audio_result audio_as_owner_source_started(audio_as_owner *s,uint32_t gen)
+{
+    if(!s || !s->active || s->dispatching || !s->media_enabled || s->channel_fault)return AUDIO_E_STATE;
+    if(gen!=s->generation)return AUDIO_E_STALE;
+    if(s->queued || s->inflight)return AUDIO_E_BUSY;
+    if(!(s->associated&1u) || (s->streaming&1u))return AUDIO_E_STATE;
+    s->streaming|=1u;return AUDIO_OK;
 }
 static audio_result operation(const audio_as_owner *s,uint32_t gen,uint32_t epoch)
 {
@@ -53,13 +69,19 @@ audio_result audio_as_owner_channel_finish(audio_as_owner *s,uint32_t gen,uint32
     if(s->channel_fault!=AUDIO_OK)result=s->channel_fault;
     if(s->request.opcode==AUDIO_AS_OPEN) {
         if(result==AUDIO_OK)s->associated|=s->request.mask;
+    } else if(s->request.opcode==AUDIO_AS_START) {
+        if(result==AUDIO_OK)s->streaming|=s->request.mask;
+    } else if(s->request.opcode==AUDIO_AS_STOP) {
+        if(result==AUDIO_OK)s->streaming&=(uint8_t)~s->request.mask;
     } else {
         /* finish RELEASE certifies retirement even on a latched timeout.
          * A failed release retains configuration for explicit later recovery. */
         s->associated&=(uint8_t)~s->request.mask;
+        s->streaming&=(uint8_t)~s->request.mask;
         if(result==AUDIO_OK)for(unsigned i=0;i<2;i++)
             if(s->request.clear_mask&(1u<<i))memset(&s->ap[i],0,sizeof(s->ap[i]));
     }
+    s->completed_epoch=epoch;s->completed_result=result;
     s->inflight=0;memset(&s->request,0,sizeof(s->request));return result;
 }
 static int media_matches(const audio_as_configuration *c,uint8_t media)
@@ -80,6 +102,7 @@ audio_result audio_as_owner_channel_lost(audio_as_owner *s,uint32_t gen,uint8_t 
     if(s->queued || s->inflight)return AUDIO_E_BUSY;
     if((s->associated&mask)!=mask)return AUDIO_E_STATE;
     s->associated&=(uint8_t)~mask;
+    s->streaming&=(uint8_t)~mask;
     if(s->channel_fault==AUDIO_OK)s->channel_fault=error;
     return AUDIO_OK;
 }
@@ -102,12 +125,19 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
         if(audio_as_next(&it,&entry)!=AUDIO_OK)return 3;
         audio_as_outcome outcome={0};unsigned index=entry.id==1?0u:1u;
         if(entry.id!=1 && entry.id!=2)outcome.code=4;
-        else if((s->associated&(1u<<index)) && req.opcode!=AUDIO_AS_RELEASE)outcome.code=12;
+        else if((s->associated&(1u<<index)) && req.opcode!=AUDIO_AS_RELEASE &&
+                req.opcode!=AUDIO_AS_START && req.opcode!=AUDIO_AS_STOP)outcome.code=12;
         else if((s->queued || s->inflight) && (s->request.mask&(1u<<index)))outcome.code=12;
         else if(req.opcode==AUDIO_AS_OPEN) {
             if(s->ap[index].present!=AUDIO_AS_CONFIGURED || !s->admit || s->queued || s->inflight ||
                s->channel_fault!=AUDIO_OK || s->operation_epoch==UINT32_MAX)outcome.code=12;
             else request.mask|=(uint8_t)(1u<<index);
+        } else if(req.opcode==AUDIO_AS_START || req.opcode==AUDIO_AS_STOP) {
+            unsigned bit=1u<<index;
+            if(!s->media_enabled || !s->admit || s->queued || s->inflight || s->channel_fault ||
+               s->operation_epoch==UINT32_MAX || !(s->associated&bit) ||
+               (req.opcode==AUDIO_AS_START?(index!=1 || (s->streaming&bit)):!(s->streaming&bit)))outcome.code=12;
+            else request.mask|=(uint8_t)bit;
         } else if(req.opcode==AUDIO_AS_CONFIGURE) {
             audio_as_configuration next;
             audio_result r=audio_as_plan_configure(&s->ap[index],s->maximum,

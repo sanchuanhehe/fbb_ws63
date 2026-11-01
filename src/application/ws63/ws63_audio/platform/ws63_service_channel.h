@@ -4,7 +4,8 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 /* One static Host-task object per Controller. Explicit partial backend:
- *320B/10ms duplex unencrypted profile only, no START/PCM capability yet.
+ *320B/10ms duplex unencrypted profile only. Media opt-in requires real task
+ * callbacks; SSAP START/STOP replies must await owner.completed_epoch/result.
  * Uses real native calls, never diagnostic injection or copied fake completion.
  * Caller owns the ordinary LLCP binding and routes its callbacks here exactly
  * once; caller must disconnect the actual parent when needs_parent_close is set.
@@ -18,11 +19,12 @@ typedef struct {
     audio_iob_wire wire;
     long task;
     uint64_t deadline_us;
-    uint32_t generation,logical_id,prestart_rx;
+    uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;
     uint16_t acb;
     uint8_t role,bound,io_registered,busy,working,sent,received,acked;
     uint8_t tx_open,ready,closing,needs_parent_close;
     uint8_t reject_pending,reject_sent,reject_acked;
+    uint8_t media_enabled,receiving,transmitting;
     audio_result fault;
 } ws63_service_channel;
 audio_result ws63_service_channel_bind(ws63_service_channel *,audio_as_owner *,uint16_t acb,
@@ -31,4 +33,13 @@ audio_result ws63_service_channel_event(ws63_service_channel *,uint32_t,ws63_llc
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_channel_poll(ws63_service_channel *);
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
+/* Private backend bridge, not a second public audio API. Install only with no
+ * active media/work. Stream generation is supplied by the public audio engine;
+ * change it after full STOP before restarting. Callback PCM is borrowed only
+ * until return, completion comes from actual native return, never submit OK. */
+audio_result ws63_service_channel_media(ws63_service_channel *,uint32_t,const audio_callbacks *);
+/* Certifies that the caller validated the actual peer sink START response. */
+audio_result ws63_service_channel_source_start(ws63_service_channel *,uint32_t);
+audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_t,
+    const uint8_t *,uint16_t,uint64_t);
 #endif

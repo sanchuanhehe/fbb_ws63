@@ -17,11 +17,16 @@ static ws63_iob_parent parent;
 static audio_iob_wire sent;
 static ws63_native_rx_callback native_rx;
 static void *native_user;
+static uint32_t rx_epoch,tx_ticket;
+static int tx_paused,tx_inflight,tx_done;
+static unsigned tx_delivered;
 uint64_t uapi_tcxo_get_us(void) { return now; }
 int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
 int ws63_native_llcp_parent_alive(uint16_t a,uint32_t g) { assert(a==0 && g);return parent_alive; }
 audio_result ws63_native_iob_init(ws63_native_rx_callback cb,void *u) { native_rx=cb;native_user=u;return AUDIO_OK; }
+audio_result ws63_native_iob_rx_epoch(uint16_t h,uint32_t g,uint32_t epoch)
+{ assert(h==3 && g && epoch>rx_epoch);rx_epoch=epoch;return AUDIO_OK; }
 audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
 { assert(a==0 && g);*p=parent;p->reference.generation=g;return AUDIO_OK; }
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
@@ -56,17 +61,37 @@ audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t
     return AUDIO_OK;
 }
 audio_result ws63_native_tx_open(uint16_t h,uint32_t g,uint16_t n)
-{ assert(h==3 && g && n==320);++tx_opens;if(tx_result)return tx_result;tx_live=1;return AUDIO_OK; }
+{ assert(h==3 && g && n==320);++tx_opens;if(tx_result)return tx_result;tx_live=1;tx_paused=0;return AUDIO_OK; }
 audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *out)
-{ assert(h==3 && g && out);return AUDIO_E_BUSY; }
+{
+    assert(h==3 && g && out);
+    if(!tx_done)return AUDIO_E_BUSY;
+    *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.result=AUDIO_E_TIMEOUT};
+    tx_done=tx_inflight=0;return AUDIO_OK;
+}
+audio_result ws63_native_tx_pause(uint16_t h,uint32_t g)
+{ assert(h==3 && g && tx_live);tx_paused=1;return AUDIO_OK; }
+audio_result ws63_native_tx_quiescent(uint16_t h,uint32_t g)
+{ assert(h==3 && g && tx_paused);return tx_inflight || tx_done?AUDIO_E_BUSY:AUDIO_OK; }
+audio_result ws63_native_tx_resume(uint16_t h,uint32_t g)
+{ assert(h==3 && g && tx_paused && !tx_inflight && !tx_done);tx_paused=0;return AUDIO_OK; }
+audio_result ws63_native_tx_submit(uint16_t h,uint32_t g,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
+{
+    assert(h==3 && g && ticket && p && n==320 && deadline>now && !tx_paused);
+    if(tx_inflight)return AUDIO_E_NO_CREDIT;
+    tx_inflight=1;tx_ticket=ticket;return AUDIO_OK;
+}
 audio_result ws63_native_tx_close(uint16_t h,uint32_t g)
 { assert(h==3 && g && retired);++tx_closes;tx_live=0;return AUDIO_OK; }
 static void receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 { (void)u;(void)h;(void)p;(void)i;++delivered; }
+static void sent_pcm(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
+{ (void)u;assert(h.id==1 && h.generation && ticket && result==AUDIO_E_TIMEOUT);++tx_delivered; }
 static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_t gen)
 {
     memset(s,0,sizeof(*s));memset(o,0,sizeof(*o));observed=retired=tx_live=0;parent_alive=1;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
+    rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=80,.remote_tick=1000}};
     assert(audio_as_owner_open(o,gen,17,320,7,9)==AUDIO_OK);
     for(unsigned i=0;i<2;i++)o->ap[i]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),

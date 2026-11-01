@@ -1,17 +1,19 @@
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
-Current source predecessor:0a1a4088f037dfc99514505ff2c0cdb3fe42992e.
+Current source predecessor:e00ed80e921c9e48340f6e21d09e1a83296840df.
 
-Latest response boundary: deferred-method-response.txt adds a reserved final
-SSAP response with generation/serial isolation and unchanged request timeout.
-30 C sanitizer groups and node1 SDK build pass; no hardware test. START/STOP
-still require the actual consumer and use of this opt-in response path.
+Latest service integration: service-media-control.txt connects deferred SSAP
+START/STOP responses to real sink readiness, TX quiescence and retained channel
+association. It adds task PCM ingress/completion and an ISR-captured RX epoch
+barrier for old queued frames.30 sanitizer groups,18 Python checks and both SDK
+builds pass. Explicit callback registration is still required: the default boot
+application/public audio engine has not enabled media. This is not PCM hardware
+acceptance. native-tx-pause.txt and deferred-method-response.txt are prerequisites.
+One two-board configured OPEN/RELEASE regression passes73 checks/board and
+independent identical replay; real termination ACK and resources0. New paused TX
+pool is covered by that lifecycle, not hardware START/STOP or PCM reception.
 
-Latest prerequisite: native-tx-pause.txt adds task-owned pause/quiescent/resume
-without releasing the associated channel or in-flight native references.30 C
-sanitizer groups and node1 SDK build pass;1000 pause cycles are host models only.
-No new hardware run or application START/STOP consumer is claimed.
 
 Current configured-session path
 -------------------------------
@@ -32,8 +34,9 @@ Reverse original/replay both pass identically with73 checks/board. Exact hashes
 and role-mapping evidence are in configured-session-channel.txt
 and artifacts/ws63-audio/service-session-channel/release.json.
 
-This is not public PCM acceptance or completed M1. START/STOP, public events and
-PCM callbacks, continuous320B/10ms,640B reconfiguration, security, calibrated
+This is not public PCM acceptance or completed M1. End-to-end START/STOP through
+the public engine, application events/PCM callbacks, continuous320B/10ms,
+640B reconfiguration, security, calibrated
 consumption/recovery and all M5 duration/cycle targets remain open. The old
 pre-channel/diagnostic fixtures remain available as comparisons, not the formal
 business implementation. No empty native frame counts as application PCM.

@@ -79,5 +79,25 @@ int main(void)
     setup(&s,&o,0,6);o.ap[0].format=audio_pcm_16k(20000);method(&o,2,12);assert(!o.queued);
     irq=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_CONTEXT);irq=0;tid=16;assert(ws63_service_channel_poll(&s)==AUDIO_E_CONTEXT);tid=15;
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    /* STOP timeout cannot free an in-flight TX, clear its association or turn
+     * a late native return into successful STOP. Retire on parent loss only. */
+    setup(&s,&o,0,9);method(&o,2,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+    assert(ws63_service_channel_event(&s,9,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
+    observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+    audio_callbacks cb={.receive=receive,.sent=sent_pcm};
+    assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
+    uint8_t start[3]={3,1,2},answer[6];uint16_t length=sizeof(answer);
+    assert(!audio_as_owner_method(&o,9,17,0,start,3,answer,&length));
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.streaming==2);
+    assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK && o.streaming==3);
+    uint8_t pcm[320]={0};assert(ws63_service_channel_submit(&s,1,1,pcm,320,now+10000)==AUDIO_OK);
+    method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+    now+=2000000;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT);
+    assert(o.inflight && o.associated==3 && o.streaming==3 && tx_live && tx_inflight);
+    assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
+    retired=1;tx_done=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && o.inflight);
+    parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && !o.inflight && !o.associated && !o.streaming);
+    assert(o.completed_result==AUDIO_E_TIMEOUT && !tx_live && !s.rx.initialized);
+    assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

@@ -22,7 +22,13 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     ws63_service_channel *s=user;
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(s->fault || s->working || r->generation!=s->generation)return AUDIO_E_STATE;
-    if(r->mask!=3 || r->queued_us>UINT64_MAX-2000000u)return AUDIO_E_UNSUPPORTED;
+    if(r->queued_us>UINT64_MAX-2000000u)return AUDIO_E_UNSUPPORTED;
+    if(r->opcode==AUDIO_AS_START || r->opcode==AUDIO_AS_STOP) {
+        if(!s->media_enabled || !s->ready || !s->tx_open)return AUDIO_E_STATE;
+        if(r->opcode==AUDIO_AS_START)return r->mask==2 && !s->receiving && s->rx_epoch!=UINT32_MAX?AUDIO_OK:AUDIO_E_STATE;
+        return r->mask && !(r->mask&~3u)?AUDIO_OK:AUDIO_E_STATE;
+    }
+    if(r->mask!=3)return AUDIO_E_UNSUPPORTED;
     if(r->opcode==AUDIO_AS_OPEN) {
         if(s->ready || s->native.owned || s->tx_open)return AUDIO_E_BUSY;
         return profile(r->ap);
@@ -33,15 +39,23 @@ static void rx(const ws63_native_rx *r,void *user)
 {
     ws63_service_channel *s=user;
     if(!context(s) || r->generation!=s->generation || r->handle!=s->native.handle)return;
-    /* No START consumer exists yet: do not deliver unsolicited/pre-START data
-     * as application success. Empty valid frames use the native observer. */
-    ++s->prestart_rx;
+    if(!s->media_enabled || !s->receiving || s->fault || s->closing ||
+       ((s->owner->queued || s->owner->inflight) && s->owner->request.opcode==AUDIO_AS_STOP &&
+        (s->owner->request.mask&2u))) { ++s->prestart_rx;return; }
+    if(r->stream_epoch!=s->rx_epoch) { ++s->stale_media_rx;return; }
+    if(!r->metadata_valid || !(r->status&0x8000u) || (r->status&0x3b3fu)) { ++s->invalid_media_rx;return; }
+    uint64_t now=uapi_tcxo_get_us();
+    if(now>UINT64_MAX-20000u || r->native_base>UINT64_MAX-31u) { ++s->invalid_media_rx;return; }
+    /* Air metadata only, never a sequence or private header read from PCM. */
+    audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
+        r->native_base+((r->air_control>>3)&31u),r->payload,r->length,now,now+20000u);
+    if(result!=AUDIO_OK)++s->invalid_media_rx;
 }
 static audio_result fail(ws63_service_channel *s,audio_result r)
 {
     if(s->fault==AUDIO_OK)s->fault=r;
     if(s->working)(void)audio_as_owner_channel_fault(s->owner,s->generation,s->work.epoch,s->fault);
-    s->ready=0;s->closing=1;
+    s->ready=0;s->closing=1;s->receiving=s->transmitting=0;
     /* A transmitted/received indication may have made the peer own an event.
      * Parent teardown is required, including before local construction. */
     s->needs_parent_close=1;
@@ -64,6 +78,50 @@ audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *o
     audio_result r=audio_as_owner_channel_backend(owner,s->generation,admit,s);
     if(r!=AUDIO_OK) { s->bound=0;return r; }
     owner->clock_us=clock_us;return AUDIO_OK;
+}
+audio_result ws63_service_channel_media(ws63_service_channel *s,uint32_t generation,const audio_callbacks *cb)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(!generation || !cb || !cb->receive || !cb->sent)return AUDIO_E_ARGUMENT;
+    if(s->fault || s->closing)return AUDIO_E_STATE;
+    if(s->working || s->receiving || s->transmitting)return AUDIO_E_BUSY;
+    if(generation<=s->stream_generation)return AUDIO_E_STALE;
+    audio_result r=audio_as_owner_media_backend(s->owner,s->generation,1);
+    if(r!=AUDIO_OK)return r;
+    s->callbacks=*cb;s->stream_generation=generation;s->media_enabled=1;return AUDIO_OK;
+}
+audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t generation)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->media_enabled || !s->ready || s->fault || s->closing || s->transmitting)return AUDIO_E_STATE;
+    if(s->working || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    audio_result r=ws63_native_tx_resume(s->native.handle,s->generation);
+    if(r!=AUDIO_OK)return r;
+    r=audio_as_owner_source_started(s->owner,s->generation);
+    if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
+    s->transmitting=1;return AUDIO_OK;
+}
+audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t deadline)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
+    if(n!=320)return AUDIO_E_ARGUMENT;
+    return ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
+}
+static audio_result tx_completions(ws63_service_channel *s)
+{
+    if(!s->tx_open)return AUDIO_OK;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        ws63_native_tx_result result;audio_result r=ws63_native_tx_take(s->native.handle,s->generation,&result);
+        if(r==AUDIO_E_BUSY)break;
+        if(r!=AUDIO_OK)return fail(s,r);
+        if(s->media_enabled)s->callbacks.sent(s->callbacks.user,
+            (audio_stream_handle){s->stream_generation,1},result.ticket,result.result);
+    }
+    return AUDIO_OK;
 }
 static audio_iob_wire proposal(const ws63_service_channel *s,const ws63_iob_parent *p)
 {
@@ -136,11 +194,7 @@ static audio_result retire(ws63_service_channel *s)
         if(s->native.needs_parent_close)s->needs_parent_close=1;
     }
     if(s->native.native_retired && s->tx_open) {
-        for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
-            ws63_native_tx_result result;audio_result r=ws63_native_tx_take(s->native.handle,s->generation,&result);
-            if(r==AUDIO_E_BUSY)break;
-            if(r!=AUDIO_OK)return fail(s,r);
-        }
+        audio_result completed=tx_completions(s);if(completed!=AUDIO_OK)return completed;
         audio_result r=ws63_native_tx_close(s->native.handle,s->generation);
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return fail(s,r);
@@ -156,7 +210,8 @@ static audio_result retire(ws63_service_channel *s)
         audio_result r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,s->fault);
         if(r!=s->fault)return fail(s,r);
         s->working=0;
-    } else if(s->owner->associated) {
+    }
+    if(s->owner->associated) {
         audio_result r=audio_as_owner_channel_lost(s->owner,s->generation,s->owner->associated,
             s->fault);
         if(r!=AUDIO_OK)return fail(s,r);
@@ -171,7 +226,7 @@ static audio_result work(ws63_service_channel *s)
         if(r!=AUDIO_OK)return r;
         s->working=1;s->deadline_us=s->work.queued_us+2000000u;
         if(s->work.opcode==AUDIO_AS_OPEN) { s->sent=s->acked=0; }
-        else { s->ready=0;s->closing=1; }
+        else if(s->work.opcode==AUDIO_AS_RELEASE) { s->ready=0;s->closing=1;s->receiving=s->transmitting=0; }
     }
     if(!ws63_native_llcp_parent_alive(s->acb,s->generation)) {
         if(s->working || s->native.owned || s->owner->associated)(void)fail(s,AUDIO_E_STATE);
@@ -179,6 +234,36 @@ static audio_result work(ws63_service_channel *s)
     }
     if(s->working && now>=s->deadline_us)(void)fail(s,AUDIO_E_TIMEOUT);
     if(s->closing)return retire(s);
+    if(s->working && (s->work.opcode==AUDIO_AS_START || s->work.opcode==AUDIO_AS_STOP)) {
+        audio_result r=ws63_native_channel_poll(&s->native);
+        if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
+        if(s->native.native_retired || s->native.state!=WS63_CHANNEL_LINK_READY)return fail(s,AUDIO_E_STATE);
+        if(s->work.opcode==AUDIO_AS_START) {
+            r=ws63_native_iob_rx_epoch(s->native.handle,s->generation,s->rx_epoch+1u);
+            if(r!=AUDIO_OK)return fail(s,r);
+            ++s->rx_epoch;
+            if(s->rx.initialized && audio_periodic_stop(&s->rx)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
+            r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},320,327,&s->callbacks);
+            if(r!=AUDIO_OK)return fail(s,r);
+            s->receiving=1;
+        } else {
+            if(s->work.mask&2u) {
+                s->receiving=0;
+                if(s->rx.initialized && audio_periodic_stop(&s->rx)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
+            }
+            if(s->work.mask&1u) {
+                s->transmitting=0;r=ws63_native_tx_pause(s->native.handle,s->generation);
+                if(r!=AUDIO_OK)return fail(s,r);
+                r=tx_completions(s);if(r!=AUDIO_OK)return r;
+                r=ws63_native_tx_quiescent(s->native.handle,s->generation);
+                if(r==AUDIO_E_BUSY)return r;
+                if(r!=AUDIO_OK)return fail(s,r);
+            }
+        }
+        r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
+        if(r!=AUDIO_OK)return fail(s,r);
+        s->working=0;return AUDIO_OK;
+    }
     if(s->working && s->work.opcode==AUDIO_AS_OPEN) {
         ws63_iob_parent p;audio_result r=ws63_native_llcp_parent(s->acb,s->generation,&p);
         if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
@@ -212,6 +297,8 @@ static audio_result work(ws63_service_channel *s)
             r=ws63_native_tx_open(s->native.handle,s->generation,320);
             if(r!=AUDIO_OK)return fail(s,r);
             s->tx_open=1;
+            r=ws63_native_tx_pause(s->native.handle,s->generation);
+            if(r!=AUDIO_OK)return fail(s,r);
         }
         r=audio_periodic_init(&s->rx,(audio_stream_handle){s->generation,2},320,327,&s->callbacks);
         if(r!=AUDIO_OK)return fail(s,r);
@@ -223,8 +310,10 @@ static audio_result work(ws63_service_channel *s)
         audio_result r=ws63_native_channel_poll(&s->native);
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
         if(s->native.native_retired || s->native.state==WS63_CHANNEL_CLOSED) {
-            s->ready=0;s->closing=1;return retire(s);
+            s->ready=0;s->closing=1;s->receiving=s->transmitting=0;return retire(s);
         }
+        r=tx_completions(s);if(r!=AUDIO_OK)return r;
+        if(s->receiving)(void)audio_periodic_poll(&s->rx,now);
     }
     return s->ready?AUDIO_OK:AUDIO_E_BUSY;
 }

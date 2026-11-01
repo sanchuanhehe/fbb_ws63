@@ -32,5 +32,11 @@ int audio_service_session_channel_released(void);
 audio_result audio_service_session_local(uint8_t opcode);
 audio_result audio_service_session_remote(uint8_t opcode);
 audio_result audio_service_session_remote_result(void);
+/* Private formal-backend bridge: installs actual task PCM/completion ingress,
+ * not diagnostic sampling. Public audio engine lifecycle/security admission
+ * still has to call it; default configured-channel comparison does not. */
+audio_result audio_service_session_pcm_bind(uint32_t stream_generation,const audio_callbacks *);
+audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
+    const uint8_t *,uint16_t,uint64_t deadline_us);
 #endif
 #endif

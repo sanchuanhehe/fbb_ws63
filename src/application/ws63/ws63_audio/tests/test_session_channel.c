@@ -10,6 +10,47 @@ int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
 static unsigned transport_calls;
 static uint8_t transport[160];static uint16_t transport_length;
+static unsigned response_reserved,response_sent;
+static uint8_t final_response[8];static uint16_t final_length;
+static audio_ssap server;
+static unsigned wire_responses;
+static uint8_t wire_response[16];static uint16_t wire_length;
+static int server_task(void *u) { (void)u;return !irq && tid==15; }
+static uint8_t server_access(void *u,uint16_t handle) { (void)u;return audio_service_session_access(handle); }
+static uint8_t server_method(void *u,uint16_t handle,int command,const uint8_t *p,uint16_t n,uint8_t *out,uint16_t *length)
+{ (void)u;return audio_service_session_method(handle,command,p,n,out,length); }
+static audio_result server_send(void *u,const uint8_t *p,uint16_t n)
+{ (void)u;assert(n<=sizeof(wire_response));memcpy(wire_response,p,n);wire_length=n;++wire_responses;return AUDIO_OK; }
+static void server_complete(void *u,uint32_t g,uint16_t h,audio_result r,uint8_t e,const uint8_t *p,uint16_t n)
+{ (void)u;(void)g;(void)h;(void)r;(void)e;(void)p;(void)n;assert(0); }
+static void server_fault(void *u,audio_result r) { (void)u;(void)r;assert(0); }
+static void server_request(const uint8_t *p,uint16_t n)
+{
+    uint8_t bytes[16]={0x13,3,17,0};assert(n<=12);memcpy(bytes+4,p,n);
+    unsigned before=wire_responses;
+    assert(audio_ssap_receive(&server,1,bytes,(uint16_t)(n+4u))==AUDIO_OK);
+    assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK && wire_responses==before);
+}
+static void server_flush(void)
+{
+    unsigned before=wire_responses;
+    assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK && wire_responses==before+1);
+    assert(wire_length==final_length+2u && wire_response[0]==0x14 && wire_response[1]==3);
+    assert(!memcmp(wire_response+2,final_response,final_length));
+}
+audio_result ws63_native_ssap_defer(uint16_t l,audio_ssap_response_token *t)
+{ assert(l==4);audio_result r=audio_ssap_defer(&server,t);if(r==AUDIO_OK)++response_reserved;return r; }
+audio_result ws63_native_ssap_respond(uint16_t l,audio_ssap_response_token t,uint8_t error,const uint8_t *p,uint16_t n)
+{ assert(l==4 && t.generation==owner.generation && t.serial==response_reserved && !error && n<=sizeof(final_response));
+  audio_result r=audio_ssap_respond(&server,t,error,p,n);
+  if(r==AUDIO_OK) { memcpy(final_response,p,n);final_length=n;++response_sent; }return r; }
+static void pcm_received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{
+    (void)u;assert(!irq && h.id==2 && (h.generation==101 || h.generation==102));
+    assert(i->length==320 && i->status==AUDIO_RX_VALID && i->time_quality==AUDIO_TIME_LOCAL);
+    for(unsigned j=0;j<i->length;j++)assert(p[j]==0x63);
+    ++delivered;
+}
 int osal_printk(const char *f,...) { (void)f;return 0; }
 int ws63_native_ssap_handle_exists(uint16_t h) { return h==17; }
 audio_result audio_service_catalog_methods(uint16_t *l,uint16_t *r) { *l=17;*r=33;return AUDIO_OK; }
@@ -28,6 +69,10 @@ int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
     (void)setup;(void)method;
+    audio_ssap_ops server_ops={.in_task=server_task,.send=server_send,.access=server_access,
+        .method=server_method,.complete=server_complete,.fault=server_fault};
+    assert(audio_ssap_init(&server,&server_ops)==AUDIO_OK);
+    assert(audio_ssap_open(&server,1,251,1,now/1000u)==AUDIO_OK);
     parent=(ws63_iob_parent){.reference={.generation=1,.role=0,.interval_ticks=80,.remote_tick=1000}};
     assert(audio_service_session_bind(4,1,9)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
@@ -51,6 +96,46 @@ int main(void)
     assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && sends==1 && !opens);
     assert(audio_service_session_channel_event(1,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
     observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_ready());
+    audio_callbacks cb={.receive=pcm_received,.sent=sent_pcm};
+    assert(audio_service_session_pcm_bind(101,&cb)==AUDIO_OK);
+    const uint8_t start[]={3,1,2},started[]={3,1,2,0};
+    server_request(start,sizeof(start));
+    assert(response_reserved==1 && !response_sent && !channel.receiving);
+    assert(audio_service_session_channel_poll()==AUDIO_OK && channel.receiving && owner.streaming==2);
+    assert(response_sent==1 && final_length==4 && !memcmp(final_response,started,4));
+    assert(!wire_responses);server_flush();
+    uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
+    assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_E_STATE);
+    assert(audio_service_session_remote(AUDIO_AS_START)==AUDIO_OK && transport_length==3 && !memcmp(transport,start,3));
+    audio_service_session_complete(1,33,AUDIO_OK,0,started,sizeof(started));
+    assert(!channel.transmitting);
+    assert(audio_service_session_remote_result()==AUDIO_OK && channel.transmitting && owner.streaming==3);
+    assert(audio_service_session_pcm_submit(100,1,pcm,320,now+10000)==AUDIO_E_STALE);
+    assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_OK);
+    ws63_native_rx frame={.generation=1,.handle=3,.length=320,.metadata_valid=1,.status=0x8000,.native_base=100};
+    memcpy(frame.payload,pcm,320);native_rx(&frame,native_user);assert(!delivered && channel.stale_media_rx==1);
+    frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==1);
+    const uint8_t stop[]={4,2,1,2},stopped[]={4,2,1,0,2,0};server_request(stop,sizeof(stop));
+    frame.native_base++;native_rx(&frame,native_user);assert(delivered==1); /* queued STOP gates RX */
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && tx_paused && !channel.receiving && response_sent==1);
+    assert(owner.associated==3 && owner.streaming==3 && tx_live);
+    now+=1000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==1);
+    tx_done=1;assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==2 && tx_delivered==1);
+    assert(final_length==6 && !memcmp(final_response,stopped,6));
+    assert(wire_responses==1);server_flush();
+    assert(owner.associated==3 && !owner.streaming && tx_live && !channel.rx.initialized && !closes);
+    server_request(stop,sizeof(stop));
+    assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==3 && final_response[3]==12 && final_response[5]==12);
+    server_flush();
+    assert(audio_service_session_pcm_bind(101,&cb)==AUDIO_E_STALE);
+    assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_OK);
+    assert(audio_service_session_local(AUDIO_AS_START)==AUDIO_OK);
+    assert(audio_service_session_channel_poll()==AUDIO_OK && rx_epoch==2);
+    native_rx(&frame,native_user);assert(delivered==1 && channel.stale_media_rx==2);
+    frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==2);
+    const uint8_t source_start[]={3,1,1};server_request(source_start,sizeof(source_start));
+    assert(audio_service_session_channel_poll()==AUDIO_OK && final_length==4 && final_response[2]==1 && final_response[3]==12);
+    server_flush();assert(owner.streaming==2); /* START addresses a sink only */
     assert(audio_service_session_remote(AUDIO_AS_RELEASE)==AUDIO_OK);
     const uint8_t release[]={5,2,1,1,2,1},released[]={5,2,1,0,2,0};
     assert(transport_length==sizeof(release) && !memcmp(transport,release,sizeof(release)));
@@ -59,7 +144,7 @@ int main(void)
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
-    audio_service_session_close();assert(!owner.active && !channel.bound && !delivered);
+    audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
     /* Rebind another generation: parent fault before work must still retire
      * accepted work; close cannot erase it while the parent remains alive. */
     parent.reference.generation=2;observed=retired=0;

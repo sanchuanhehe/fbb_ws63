@@ -44,7 +44,7 @@ extern uint8_t g_em_gle_rx_desc_count, g_em_comm_rx_buff_count, g_max_nb_active_
 
 typedef struct {
     void *env,*lm,*parent_env;
-    uint32_t generation, logical_id,cookie;
+    uint32_t generation, logical_id,cookie,stream_epoch;
     uint16_t iob, acb;
     uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued,terminal;
     ws63_native_iob_observation observation;
@@ -103,6 +103,16 @@ int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation)
     int live=b && b->acb!=UINT16_MAX && b->generation==generation && !b->fault && !b->stop_requested &&
         child_live(b) && parent_live(b);
     osal_irq_restore(k);return live;
+}
+audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t epoch)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();binding *b=find(iob);
+    audio_result r=!b?AUDIO_E_STATE:b->generation!=generation?AUDIO_E_STALE:
+        !epoch?AUDIO_E_ARGUMENT:epoch<=b->stream_epoch?AUDIO_E_STALE:
+        polling?AUDIO_E_BUSY:!child_live(b) || !parent_live(b) || b->stop_requested?AUDIO_E_STATE:b->fault;
+    if(r==AUDIO_OK)b->stream_epoch=epoch;
+    osal_irq_restore(k);return r;
 }
 void ws63_native_iob_retire(uint16_t iob)
 {
@@ -321,7 +331,8 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
             record->group_counter=u16(s+76);record->native_event=event_count;
             record->metadata_valid=1;
         }
-        record->generation=b->generation; record->handle=b->iob; record->length=length; record->status=status;
+        record->generation=b->generation;record->stream_epoch=b->stream_epoch;
+        record->handle=b->iob; record->length=length; record->status=status;
         record->coarse=u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fff)<<16);
         uint16_t fine=(uint16_t)(u16(pd+16)&0x3ff);
         /* Preserve an invalid timestamp marker; do not claim a calibrated time. */

@@ -176,6 +176,8 @@ def audit_service_channel_link(disassembly):
         'session_close_waits_unbind':('audio_service_session_close','ws63_service_channel_unbind'),
         'consumer_installs_admission':('ws63_service_channel_bind','audio_as_owner_channel_backend'),
         'consumer_installs_task_rx':('ws63_service_channel_bind','ws63_native_iob_init'),
+        'media_method_reserves_response':('audio_service_session_method','ws63_native_ssap_defer'),
+        'media_poll_completes_response':('audio_service_session_channel_poll','ws63_native_ssap_respond'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
     checks['diagnostic_lifecycle_absent']=not re.search(r'^[0-9a-f]+ <audio_iob_lifecycle_init>:',disassembly,re.M)

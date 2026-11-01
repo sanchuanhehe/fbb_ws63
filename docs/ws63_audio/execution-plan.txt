@@ -1,15 +1,15 @@
 Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 =============================================
 更新：2026-11-01（Asia/Singapore）。Goal 保持 active，原M0～M5验收要求不变。
-当前阶段前置提交0a1a4088f037dfc99514505ff2c0cdb3fe42992e。
+当前阶段前置提交e00ed80e921c9e48340f6e21d09e1a83296840df。
 
-SSAP延后响应：deferred-method-response.txt新增固定响应槽和代次/序号令牌，
-应用实际完成后才排入最终响应，等待及背压均不延长原始超时。30组主机及node1
-构建通过；服务START/STOP尚未启用，下一步将此接口接入唯一服务所有者。
-
-START/STOP前置：native-tx-pause.txt记录发送暂停、完成记录排空和恢复接口；
-保留同步通道及固定池，在途描述符只能等真实原生返回。30组主机测试和node1
-构建通过；1000次暂停循环仅为模型测试，线上START/STOP与正式PCM仍未完成。
+当前媒体接入：service-media-control.txt记录真实SSAP延后响应与服务START/STOP，
+音宿准备、暂停/排空、任务PCM交付及ISR接收代次隔离已经连接。30组主机、18组
+Python和两端构建通过。默认启动程序尚未注册媒体，公开audio API仍未启用；
+必须继续接通公开会话/提交/回调，不能把私有边界模型当正式PCM硬件成功。
+前置实现见native-tx-pause.txt和deferred-method-response.txt。
+本轮两板配置/建链/释放回归及独立重放通过，每板73项、真实ACK及资源归零；
+媒体仍未在启动程序注册，不能计入START/STOP或正式PCM硬件验收。
 
 当前推进位置：configured-session-channel.txt
 -------------------------------------------
@@ -24,7 +24,8 @@ START/STOP前置：native-tx-pause.txt记录发送暂停、完成记录排空和
 
 下一实现顺序
 ------------
-1. 在同一真实服务/原生所有者上实现START/STOP、公开异步完成事件和PCM接口，
+1. 将公开audio_request/audio_submit/异步事件与PCM回调接入已有服务媒体桥，
+   明确未加密实验准入，不伪造SECURITY能力；协调双向START及双边STOP/重启，
    接入周期产生、真实TX完成与任务RX交付，不能回到夹具预写或仅查询快照。
 2. 双向320B/10ms连续正式回调、缓冲/credit/所有权与停止期限对账，补640B/20ms
    重配置及参数拒绝/超时/旧事件；补应用发起端与无线G/T角色的独立交换。

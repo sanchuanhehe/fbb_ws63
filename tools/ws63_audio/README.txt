@@ -938,3 +938,15 @@ backpressure, copied data and stale-token/context rejection. Inputs/dependencies
 and retained source/JUnit/log outputs are unchanged; no device effects. See
 docs/ws63_audio/deferred-method-response.txt for commands and unimplemented
 service START/STOP integration. No third-party or hardware acceptance implied.
+
+Service media integration (2026-11-01)
+-------------------------------------
+Existing test_host.py now tests the real SSAP/session/owner/consumer/assembler
+chain for deferred START/STOP, copied320B callbacks, peer-ready TX, stop timeout
+and restart RX barrier. Native device boundaries remain stubs: no RF claim.
+Same CMake/Clang/sanitizer dependencies and retained source/log/JUnit outputs;
+no device effects. Build --service-channel audit now includes defer/respond call
+edges. The default boot application still does not register media callbacks.
+See docs/ws63_audio/service-media-control.txt for source, exact build/evidence
+paths, hardware regression scope and next public-engine integration. Existing
+flash/campaign commands retain their documented application-write/reset effects.

@@ -10,7 +10,7 @@
  * Current probe/manual anchors are not negotiation evidence. */
 typedef struct {
     uint64_t native_base;
-    uint32_t generation, coarse;
+    uint32_t generation, coarse,stream_epoch;
     uint16_t handle, length, status, fine;
     uint16_t native_event,group_counter,air_control;
     uint8_t metadata_valid;
@@ -33,6 +33,10 @@ audio_result ws63_native_iob_bind(uint16_t iob, uint16_t acb, uint32_t logical_i
  * termination and is not evidence of a negotiated/standard ISO connection. */
 audio_result ws63_native_iob_bind_rx(uint16_t iob, uint32_t generation);
 audio_result ws63_native_iob_unbind(uint16_t iob);
+/* Host-only monotonic RX barrier. ISR records capture this epoch under the same
+ * lock; queued old records keep their original epoch. No wire fields changed.
+ * Caller checks epoch before assembly/application delivery. Not clock sync. */
+audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t epoch);
 /* Asynchronous native FSM request; OK means enqueued, never stopped. Duplicate
  * requests return BUSY. signal_peer=0 is local cascade/cancel after parent loss.
  * Caller must await native destruction + drained RX/TX before unbind succeeds. */

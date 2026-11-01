@@ -2,8 +2,9 @@
 #define AUDIO_SERVICE_OWNER_H
 #include "audio_service_config.h"
 /* One serialized Host owner per actual SSAP connection. OPEN remains rejected
- * unless a real lifecycle consumer has installed admission. START/STOP remain
- * closed pending media control integration; a queued OPEN is never READY.
+ * unless a real lifecycle consumer has installed admission. START/STOP require
+ * explicit media admission; their queued response MUST be deferred by the SSAP
+ * owner until channel_finish confirms readiness/quiescence. OPEN is not READY.
  * AP1 is the local source; AP2 is a sink for the discovered peer source.
  * Identities must come from actual registered/discovered media instances,
  * never from parsing the request that is being authorized. */
@@ -23,9 +24,9 @@ typedef struct {
     uint16_t method,maximum;
     uint8_t local_media,peer_media,active;
     audio_as_configuration ap[2];
-    uint8_t associated,queued,inflight,dispatching;
-    uint32_t operation_epoch;
-    audio_result channel_fault;
+    uint8_t associated,queued,inflight,dispatching,streaming,media_enabled;
+    uint32_t operation_epoch,completed_epoch;
+    audio_result channel_fault,completed_result;
     audio_as_channel_admit admit;
     void *channel_user;
     uint64_t (*clock_us)(void *); /* backend's monotonic clock; pure read */
@@ -36,10 +37,17 @@ audio_result audio_as_owner_open(audio_as_owner *,uint32_t generation,uint16_t m
 /* BUSY retains the whole owner while queued/inflight/associated work exists. */
 audio_result audio_as_owner_close(audio_as_owner *);
 audio_result audio_as_owner_channel_backend(audio_as_owner *,uint32_t,audio_as_channel_admit,void *);
+/* Backend-only, while no media/work is active. Caller must own actual callbacks
+ * and defer successful method replies until finish, never expose queue admission
+ * as completed START/STOP. AP1 TX becomes streaming only after peer readiness. */
+audio_result audio_as_owner_media_backend(audio_as_owner *,uint32_t,int enabled);
+audio_result audio_as_owner_source_started(audio_as_owner *,uint32_t);
 audio_result audio_as_owner_channel_take(audio_as_owner *,uint32_t,audio_as_channel_request *);
 /* Fault latches while native resources may remain. It does not retire work.
  * finish is backend-only: OPEN success requires actual native observation AND
- * data-path installation; OPEN failure/RELEASE completion require all affected
+ * data-path installation; START success requires actual sink readiness; STOP
+ * success requires stopped media and drained completion ownership while keeping
+ * association. OPEN failure/RELEASE completion require all affected
  * native/data references retired. Never call finish on a mere request/ACK.
  * A fault cannot turn into success when cleanup finishes late. */
 audio_result audio_as_owner_channel_fault(audio_as_owner *,uint32_t,uint32_t,audio_result);
