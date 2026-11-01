@@ -241,3 +241,35 @@ Pre-init probe build correction
     node2 fc7d5fd02fa0db3877e929984b42e78b0cda0b882c360a7f62eb98fbc7c5ffc7
   G's image is byte-identical to installed r1, so its prior flash is reused;
   only T needs another application flash. Original r1 FAIL remains unchanged.
+
+Runtime follow-up9de614c3 (2026-11-02)
+  control-pcm-stop-admission-20261102-r2 now records on T23121301:
+    STOP_PREINIT result=-3 node=2 tid=14 irq=0
+  before control BOOT; initialization then succeeds. The40th formal RX callback
+  requests active stop from task15, not ISR. Original request6866579us to actual
+  RELEASE callback7315713us =449134us. Source submitted42 at request and finish;
+  T received40/consumed34, G23121305 submitted46/received42/consumed40. Content
+  error, duplicate and zero-fill counts0. Both public TX/RX pools0, native
+  descriptors/buffers/queued/inflight/DONE0 and free credits2 after real retirement.
+  Connection notifications2/2 on each endpoint. No reconnect within45s capture;
+  actual PCM is about400ms, not45s continuous traffic or a role-exchange test.
+
+  Both independent application_stop_observation checks PASS, including real
+  selected-side STOP method traffic. Original control-result.json and independent
+  replay are byte-content-equivalent JSON on r1 and r2; original aggregate FAIL
+  is retained. r1 remains failed for absent pre-init execution. The r2 T TX wake
+  observation also FAILS:127 signals versus42 retired+42 submissions+42 deadlines.
+  The active stop path calls the generic notifier once; this is a source-backed
+  explanation, not an observed categorized control signal. Follow-up must add
+  explicit source accounting and tests, not silently relax the existing equation.
+  All46/42 public outcomes remain UNCONFIRMED, not proven air failure/success.
+
+  Evidence: artifacts/ws63-audio/stop-admission-evidence-20261102-r1/release.json
+  pins707 files including both failed/successful campaigns, all4 builds, source
+  snapshots, flash logs, stack/timer audits and model/parser/link-test outputs.
+  Component source snapshots:133 files/build, r1=e58864b7, r2=9de614c3, all match.
+  G r2 signed image equals r1 and reuses its recorded flash; T r2 flashed once.
+  Reproduction uses the stop-node2 commands above. No physical reset or new
+  experiment was performed while assembling this evidence. Partial commissioning,
+  backoff/late-connect/simultaneous-stop hardware, recovery latency, continuous
+  PCM, security, ordinary SLE and M5 remain incomplete. Goal remains ACTIVE.

@@ -505,3 +505,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   PCM parser tests pass; both stop-target2 builds pass, hardware pending.
   Explicit pre-init probe extends the existing default-off application stop
   fixture. Partial commissioning and full cancellation/recovery/M0-M5 remain open.
+
+2026-11-02 stop-admission hardware follow-up9de614c3:
+  Fixed fixture compile-definition overwrite, retained r1 missing-probe failure.
+  r2 real pre-init STATE then40th-RX active STOP/RELEASE449134us; both independent
+  stop observations PASS, pools0/credits2. Original aggregate FAIL and T wake
+  source-accounting failure retained.707-file evidence index and exact source
+  snapshots in stop-admission-evidence-20261102-r1. Next: account control wake
+  explicitly, then partial commissioning cleanup and cancellation/recovery tests.
+  Short400ms PCM does not meet continuous/long-run goals; M0-M5 stays ACTIVE.

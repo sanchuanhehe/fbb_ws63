@@ -250,3 +250,12 @@ Fault regression after late-close change (source4f737feb0, 2026-11-02)
   control model injects stop/CONNECTED during quiescence and verifies no retry
   publication;52 sanitized Host models pass. See application-stop.txt for exact
   scope, build identities, test-only pre-init probe and unverified boundaries.
+
+2026-11-02 stop admission bounded hardware evidence
+  e58864b7/9de614c3 fix pre-init false acceptance and recheck retry publication.
+  Actual T pre-init request returns STATE(task14); later formal callback stop
+  completes STOP/RELEASE449134us after request and drains both endpoints' pools.
+  See application-stop.txt and stop-admission-evidence-20261102-r1. No recovery
+  injection here: retry cancellation during native quiescence is model-only.
+  Original aggregate and T uncategorized-wake ledger failures remain recorded.
+  Partial-attempt retirement and late-connect/backoff hardware are still open.

@@ -623,3 +623,11 @@ Active application-stop fixtures (2026-11-02)
   Hardware node1-stop G/T peaks2968/2968; node2-stop2968/3364,all size8192,
   current544,overflow0. Historical3364 retained. Evidence application-stop-evidence-
   20261102-r1, details application-stop.txt. Encryption/all context bounds open.
+
+2026-11-02 stop admission hardware follow-up (9de614c3)
+  control-pcm-stop-admission-20261102-r2: schedule_loop size8192, G peak2968B,
+  T peak3188B, current544B both, overflow0 in final Host snapshots. r1 peaks2968B
+  both; r1 omitted the intended pre-init call and is not its runtime validation.
+  This short stop fixture is below the7KiB engineering margin, not a complete
+  security/exception/all-phase stack upper bound. Build/frame/timer evidence
+  is pinned with original UARTs in stop-admission-evidence-20261102-r1/release.json.
