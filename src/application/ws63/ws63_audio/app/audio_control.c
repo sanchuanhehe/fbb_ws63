@@ -7,6 +7,8 @@
 #include "audio_pcm_endpoint.h"
 #include "ws63_platform.h"
 #include "ws63_host_stack.h"
+#include "ws63_native_iob.h"
+#include "ws63_native_tx.h"
 static unsigned pcm_attached;
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
@@ -65,6 +67,28 @@ static unsigned clock_samples;
 static ws63_iob_parent first_parent;
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
+#ifdef WS63_AUDIO_PCM_SESSION
+static void fault_pool_observation(void)
+{
+    /* One Host task; no callbacks in these snapshot APIs. Bounded static
+     * storage avoids putting statistics on the shared task stack again. */
+    static audio_stats public_stats;
+    static ws63_native_stats native_stats;
+    static ws63_native_tx_stats tx_stats;
+    static uint64_t origin;
+    static unsigned sample;
+    if(audio_pcm_endpoint_fault_snapshot(&public_stats)!=AUDIO_OK) { sample=0;origin=0;return; }
+    uint64_t t=now();
+    if(sample>=3 || (sample && t-origin<(sample==1?2000u:5000u)))return;
+    if(!sample)origin=t;
+    ws63_native_iob_stats(&native_stats);ws63_native_tx_stats_get(&tx_stats);
+    osal_printk("[AUDIOPCM] FAULT_POOLS sample=%u elapsed_ms=%u tx_used=%u rx_used=%u credits=%u rx_cancelled=%u native_rx=%u txpd=%u buffers=%u queued=%u inflight=%u completed=%u irq=0\r\n",
+        sample,(unsigned)(t-origin),public_stats.tx_used,public_stats.rx_used,public_stats.credits,
+        (unsigned)public_stats.rx_cancelled,native_stats.used,tx_stats.reserved_txpd,tx_stats.reserved_buffers,
+        tx_stats.queued,tx_stats.inflight,tx_stats.completed);
+    ++sample;
+}
+#endif
 static void fail(const char *where,unsigned code)
 {
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -448,6 +472,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
     if(pcm_attached) {
         audio_result pcm_poll=audio_ws63_host_poll();
+        fault_pool_observation();
         if(stage>0 && stage<9 && pcm_poll!=AUDIO_OK && pcm_poll!=AUDIO_E_BUSY &&
            pcm_poll!=AUDIO_E_NO_CREDIT && pcm_poll!=AUDIO_E_QUEUE_FULL)
             fail("pcm_host_poll",(unsigned)pcm_poll);

@@ -5,7 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
-from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches
+from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -300,6 +300,17 @@ def analyze(out, *, result_path=None):
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}
+    injection=manifest.get('fault_injection')
+    if injection:
+        result['fault_pool_observation']={}
+        for sn in manifest['expected_boards']:
+            if sn==injection.get('serial'):continue
+            raw=(out/f'{sn}.uart.bin').read_bytes()[manifest.get('reset_offsets',{}).get(sn,0):]
+            observation=fault_pool_checks(raw)
+            observation['checks']['actual_peer_reset']=injection.get('executed') is True and injection.get('exit')==0
+            observation['pass']=all(observation['checks'].values())
+            result['fault_pool_observation'][sn]=observation
+        # Deliberately do not modify result['pass']: normal protocol gates stand.
     destination=out/'control-result.json' if result_path is None else Path(result_path)
     destination.write_text(json.dumps(result,indent=2)+'\n'); return result
 

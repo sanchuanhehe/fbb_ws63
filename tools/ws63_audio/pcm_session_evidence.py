@@ -6,6 +6,26 @@ from service_config_evidence import vectors
 from service_channel_evidence import native_channel_rows
 
 
+def fault_pool_checks(data):
+    """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
+    names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()
+    pattern=rb'\[AUDIOPCM\] FAULT_POOLS '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb' irq=0\r?\n'
+    rows=[dict(zip(names,map(int,m))) for m in re.findall(pattern,data)]
+    checks={'three_task_snapshots':len(rows)==data.count(b'[AUDIOPCM] FAULT_POOLS ')==3,
+            'ordered_observations':False,'rx_cancellation_exercised':False,'final_owned_pools_clear':False,
+            'survivor_did_not_reboot':data.count(b'[AUDIOCTRL] BOOT')==1,
+            'no_stack_exception':b'SP error!' not in data and b'APP|exception:' not in data,
+            'fault_and_disconnect':b'HOST_STACK_PHASE phase=7 ' in data and b'HOST_STACK_PHASE phase=8 ' in data}
+    if len(rows)==3:
+        checks['ordered_observations']=([r['sample'] for r in rows]==[0,1,2] and rows[0]['elapsed_ms']==0 and
+            2000<=rows[1]['elapsed_ms']<rows[2]['elapsed_ms'] and rows[2]['elapsed_ms']>=5000)
+        checks['rx_cancellation_exercised']=0<rows[0]['rx_cancelled']<=rows[1]['rx_cancelled']==rows[2]['rx_cancelled']
+        fields='tx_used rx_used native_rx txpd buffers queued inflight completed'.split()
+        checks['final_owned_pools_clear']=all(r['credits']==2 and all(r[n]==0 for n in fields) for r in rows[1:])
+    return {'pass':all(checks.values()),'checks':checks,'snapshots':rows,
+        'scope':'Owned pools at recorded elapsed times only; no 2s stop bound, global heap, auto recovery or PCM acceptance'}
+
+
 def pcm_session_checks(data, node, role, service, properties):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)

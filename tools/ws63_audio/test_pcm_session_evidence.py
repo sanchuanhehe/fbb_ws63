@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -54,6 +54,17 @@ def trace(node,role=None,retry=False):
 
 
 class PublicPCMEvidence(unittest.TestCase):
+    def test_fault_pool_evidence_is_narrow_and_requires_real_snapshots(self):
+        data=b'[AUDIOCTRL] BOOT\nHOST_STACK_PHASE phase=7 point=0\nHOST_STACK_PHASE phase=8 point=0\n'
+        data+=b''.join(f'[AUDIOPCM] FAULT_POOLS sample={i} elapsed_ms={t} tx_used=0 rx_used=0 credits=2 rx_cancelled=6 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'.encode()
+            for i,t in enumerate([0,2004,5001]))
+        self.assertTrue(fault_pool_checks(data)['pass'])
+        for old,new in [(b'rx_used=0',b'rx_used=1'),(b'txpd=0',b'txpd=2'),(b'inflight=0',b'inflight=1'),
+                        (b'credits=2',b'credits=1'),(b'rx_cancelled=6',b'rx_cancelled=0'),
+                        (b'elapsed_ms=2004',b'elapsed_ms=1000'),(b'irq=0',b'irq=1'),
+                        (b'sample=2',b'sample=1'),(b'phase=8',b'phase=9')]:
+            self.assertFalse(fault_pool_checks(data.replace(old,new))['pass'])
+        self.assertFalse(fault_pool_checks(data+b'[AUDIOCTRL] BOOT\n')['pass'])
     def parse(self,data,node,role=None):
         return pcm_session_checks(data,node,node-1 if role is None else role,{'local_method':17,'peer_method':33},{'peer_media':1})
     def test_phase_watermarks_required_when_advertised(self):

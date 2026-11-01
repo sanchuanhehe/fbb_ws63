@@ -1039,3 +1039,13 @@ raw cleanup/recovery assessment is required; see host-stack-budget.txt.
 This trigger unit test does not access devices. stack_audit.py additionally compares
 available .su entries with unique ELF functions, leaving duplicate symbols,
 unlinked/renamed and dynamic rows explicit. Seven audit model groups now apply.
+
+Fault-owned-pool evidence (existing analyzer; read-only replay)
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/FAULT_RUN --output artifacts/ws63-audio/FAULT_RUN/independent-replay.json
+New PCM candidates emit three task FAULT_POOLS snapshots after public FAULTED.
+For peer-reset campaigns the analyzer adds fault_pool_observation for the
+surviving board, independently requiring actual injection, nonzero RX cancellation
+and final public/native owned-pool retirement. It NEVER overrides normal pass.
+This is not global heap/EM accounting, a strict2s bound, recovery or full PCM
+acceptance. Missing older telemetry fails this narrow observation. Actual firmware,
+source/ABI and reproduction limits are in docs/ws63_audio/fault-receive-ownership.txt.

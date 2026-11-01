@@ -77,6 +77,7 @@ typedef struct {
     uint64_t consumed, zero_filled, consumer_skipped, callback_in_isr;
     uint64_t latency_verified, latency_unverified, latency_over_deadline;
     uint64_t latency_upper_max_us, local_residence_max_us;
+    uint64_t rx_cancelled; /* Owned copies discarded on stop, rejected START or fault. */
     uint32_t tx_used, rx_used, tx_high_water, rx_high_water, credits;
 } audio_stats;
 

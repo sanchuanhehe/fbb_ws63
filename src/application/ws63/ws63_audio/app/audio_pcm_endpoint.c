@@ -126,6 +126,13 @@ static void report(void)
         s.tx_used,s.rx_used,s.credits,s.tx_high_water,s.rx_high_water,(unsigned)s.latency_verified,
         (unsigned)s.latency_unverified,(unsigned)s.local_residence_max_us);
 }
+audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!endpoint.context || audio_get_state(endpoint.context)!=AUDIO_FAULTED)return AUDIO_E_STATE;
+    audio_get_stats(endpoint.context,out);return AUDIO_OK;
+}
 int audio_pcm_endpoint_poll(void)
 {
     if(!endpoint.context)return AUDIO_E_STATE;

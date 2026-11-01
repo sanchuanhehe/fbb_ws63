@@ -201,6 +201,16 @@ static void notify(audio_context *c, audio_event_type type, audio_operation op, 
     if (c->callbacks.event) { c->callbacks.event(c->callbacks.user,&e); }
 }
 
+/* Worker only, with lock held and no borrowed application callback active.
+ * RX copies never belong to the Controller. TX in-flight storage does. */
+static void clear_receive(audio_context *c)
+{
+    for(size_t i=0;i<AUDIO_RX_SLOTS;i++) {
+        if(c->rx[i].state)++c->stats.rx_cancelled;
+        c->rx[i].state=0;
+    }
+    c->stats.rx_used=0;c->have_playout=c->have_highest=0;
+}
 static void clear_quiescent(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
@@ -208,8 +218,7 @@ static void clear_quiescent(audio_context *c)
             c->tx[i].state = 3; c->tx[i].result = AUDIO_E_CANCELLED;
         }
     }
-    for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) { c->rx[i].state = 0; }
-    c->stats.rx_used = 0; c->have_playout = 0; c->have_highest = 0; c->sync = AUDIO_SYNC_NONE;
+    clear_receive(c);c->sync=AUDIO_SYNC_NONE;
 }
 static void tx_poll(audio_context *c,uint64_t t);
 
@@ -219,6 +228,7 @@ static void control_poll(audio_context *c, uint64_t t)
     if(c->backend_fault && c->state!=AUDIO_FAULTED) {
         audio_result error=c->backend_fault;audio_operation op=c->pending?c->operation:AUDIO_STOP;
         c->pending=c->completed=0;c->state=AUDIO_FAULTED;c->sync=AUDIO_SYNC_LOST;
+        clear_receive(c); /* Never cancel a still-borrowed native TX here. */
         unlock(c,k);notify(c,AUDIO_EVENT_FAULT,op,error);return;
     }
     if (!c->pending) { unlock(c,k); return; }
@@ -253,11 +263,11 @@ static void control_poll(audio_context *c, uint64_t t)
         }
     } else if (op == AUDIO_STOP || op == AUDIO_RELEASE || r == AUDIO_E_TIMEOUT) {
         c->state = AUDIO_FAULTED; /* Keep storage with possible native references. */
+        clear_receive(c);c->sync=AUDIO_SYNC_LOST;
     } else if(op==AUDIO_START) {
         /* Early receive copies admitted while waiting for duplex START must
          * never surface in a later stream after rejected START. No native refs. */
-        for(size_t i=0;i<AUDIO_RX_SLOTS;i++)c->rx[i].state=0;
-        c->stats.rx_used=0;c->have_playout=c->have_highest=0;
+        clear_receive(c);
     }
     c->pending = 0; c->completed = 0;
     audio_event_type type = r == AUDIO_OK ? AUDIO_EVENT_COMPLETE :
@@ -271,8 +281,8 @@ static void tx_poll(audio_context *c, uint64_t t)
         uintptr_t k = lock(c);
         audio_tx_slot *s = &c->tx[i];
         if (s->state == 1) {
-            if (c->state != AUDIO_STREAMING || t >= s->deadline_us) {
-                s->state = 3; s->result = c->state == AUDIO_STREAMING ? AUDIO_E_TIMEOUT : AUDIO_E_CANCELLED;
+            if (c->backend_fault || c->state != AUDIO_STREAMING || t >= s->deadline_us) {
+                s->state = 3; s->result = !c->backend_fault && c->state == AUDIO_STREAMING ? AUDIO_E_TIMEOUT : AUDIO_E_CANCELLED;
             } else {
                 s->state = 2;
                 uint32_t ticket=s->ticket, gen=s->generation;
@@ -299,7 +309,7 @@ static void rx_poll(audio_context *c, uint64_t t)
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
-        if (c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
+        if (c->backend_fault || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
         int expired = seq_delta(s->info.sequence,c->next_sequence)<0;
         if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
         if (expired) { s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
@@ -316,7 +326,7 @@ static void sink_poll(audio_context *c, uint64_t t)
     static const uint8_t silence[AUDIO_MAX_SDU] = {0};
     /* Never run unbounded catch-up or burst stale PCM after worker starvation. */
     uintptr_t k=lock(c);
-    if (c->state != AUDIO_STREAMING || !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
+    if (c->backend_fault || c->state != AUDIO_STREAMING || !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
     uint64_t missed = (t-c->next_playout)/c->format.interval_us;
     c->stats.consumer_skipped += missed;
     c->next_sequence = (uint16_t)(c->next_sequence + missed);

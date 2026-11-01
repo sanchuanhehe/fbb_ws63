@@ -1,0 +1,74 @@
+Faulted public PCM receive ownership — 2026-11-01
+==================================================
+Predecessor39218cf7bfb2d101467bb83340c57ec7f3acb6b4. Goal ACTIVE/incomplete.
+
+Verified source defect
+-----------------------
+core/audio_core.c latched FAULTED without retiring RX slots. Both rx_poll and
+sink_poll skip non-STREAMING states, so accepted copies could remain occupied
+forever. The preceding peer-reset run had no public pool telemetry; its config
+close record did not establish complete resource recovery. This source finding
+is independent of the still-unexplained TX status8/status10 completion mapping.
+
+Fix and ownership contract
+----------------------------
+clear_receive runs only in the serialized task with the core lock held, outside
+application callbacks. It clears owned pending/delivered RX copies and timeline,
+and counts each occupied slot exactly once in new public stats.rx_cancelled.
+This count denotes discarded cached copies, including already delivered but
+not yet consumed PCM; it is not packet loss or received success. Normal STOP,
+rejected START, backend faults and control timeouts share this cleanup.
+Native in-flight TX is NOT cleared on fault. Its credit/buffer is held until
+actual audio_backend_tx_done; queued copies can cancel in the worker. A fault
+latched during a sent/receive callback prevents later queued TX submission,
+RX callback or sink playback in that poll. The current borrowed callback buffer
+remains valid through return; the next control poll retires RX storage.
+No new session, successful STOP or automatic recovery is synthesized.
+
+Bounded diagnostic observations
+--------------------------------
+Explicit PCM app reports FAULT_POOLS at first observed public FAULTED, then at
+least2s and5s elapsed in the Host task. Three snapshots per fault episode only.
+They include public TX/RX/credits/rx_cancelled and actual native RX queue,
+reserved TXPD/buffers, queued/inflight/completed. Snapshot APIs do not free or
+modify these resources. Static Host-owned scratch avoids large local structs.
+Component SRAM allocated inputs61795B vs preceding61419B (+376B, includes new
+counter and diagnostic scratch). OPEN selected reservation2432B vs2384B:48B
+additional scalar call-argument frame. Still not a whole-system memory/stack bound.
+Retain8192B Host task and observed7168B margin gate. No heap/EM peak claim.
+Public audio_stats source ABI grows; all component consumers must rebuild.
+
+Independent analyzer reports fault_pool_observation separately and NEVER changes
+normal campaign pass. It requires actual peer reset exit0, one surviving boot,
+three correctly ordered task snapshots, nonzero RX cancellation exercise, stable
+cancellation count, and final two observations with all owned pools empty and
+credits2. Actual elapsed times remain visible: these samples alone do not prove
+cleanup within the strict2s STOP deadline. Global allocator/heap and automatic
+recovery remain outside this assessment. Missing legacy observations remain FAIL.
+
+Validation before hardware
+----------------------------
+ host-fault-rx-20261101-r3:33 ASan/UBSan groups PASS. New cases cover delivered+
+ pending RX, stop timeout, fault in RX borrow, fault in sent callback before queued
+ TX, no future RX/sink, retained native TX data/credit, actual completion and no
+ double cancellation. Existing1000 host-model cycles remain MODEL ONLY.
+ fault-rx-evidence-tests-20261101-r1.log:20 PASS, including nonempty/late/missing/
+ malformed fault records and survivor reboot counterexamples.
+ fault-rx-control-tests-20261101-r1.log:20 PASS.
+ build-pcm-fault-rx-node1-20261101-r2 and node2-20261101-r1:both builds pass;
+ config27/Host21/LLCP63/service12/PCM18 linked checks pass.
+ stack-audit-fault-rx-node1-20261101-r1 retains native frames, compiler reports,
+ SRAM input segments and unresolved boundaries. No hardware pass inferred.
+
+Reproduce
+-----------
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node NODE --service-db --service-properties --service-config --service-channel --pcm-session
+Install node1 on23121305, node2 on23121301 via the existing serial_flash.py,
+then run the documented control_campaign peer-reset mode with --client-serial
+23121305 --reset-server-after-stream-ms 100 --seconds 30. It resets both boards,
+then server23121301 once after both formal START completions; no parameter injection.
+Source/firmware hashes and raw evidence:artifacts/ws63-audio/fault-rx/release.json.
+TX completion/rate, real loss/lateness, software restart, recovery, security,
+full ordinary SLE, calibrated latency and M0-M5 remain unfinished.

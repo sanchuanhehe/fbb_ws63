@@ -8,7 +8,7 @@ typedef struct {
     audio_context core;
     uint64_t time;
     unsigned locked, irq, events, received, consumed, zeros, sent;
-    unsigned stop_in_rx, stop_in_sink, hold_control;
+    unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
     audio_result control_result;
     uint8_t copied[AUDIO_MAX_SDU];
     uint32_t last_ticket, last_generation;
@@ -42,6 +42,10 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
     f->received++; memcpy(f->copied,p,i->length);
     assert(audio_poll(&f->core)==AUDIO_E_CONTEXT);
     if (f->stop_in_rx) { f->stop_in_rx=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
+    if(f->fault_in_rx) {
+        f->fault_in_rx=0;assert(audio_backend_fault(&f->core,AUDIO_E_DATA)==AUDIO_OK);
+        assert(!memcmp(f->copied,p,i->length)); /* Current borrow remains valid. */
+    }
 }
 static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
@@ -51,7 +55,10 @@ static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t d
     if (f->stop_in_sink) { f->stop_in_sink=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
 }
 static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
-{ fixture *f=u; (void)r; assert(!f->locked && !f->irq && h.id==1 && ticket); f->sent++; }
+{
+    fixture *f=u;(void)r;assert(!f->locked && !f->irq && h.id==1 && ticket);f->sent++;
+    if(f->fault_in_sent) { f->fault_in_sent=0;assert(audio_backend_fault(&f->core,AUDIO_E_DATA)==AUDIO_OK); }
+}
 static void init(fixture *f,unsigned credits)
 {
     memset(f,0,sizeof(*f)); f->time=1000000;
@@ -212,8 +219,49 @@ static void test_explicit_policy_and_pending_start(void)
     assert(audio_poll(&f.core)==AUDIO_OK && f.events==count+1 && f.core.state==AUDIO_FAULTED);
     assert(audio_poll(&f.core)==AUDIO_OK && f.events==count+1);
 }
+static void test_fault_receive_ownership(void)
+{
+    fixture f;uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
+    init(&f,2);start(&f,10000);
+    audio_stream_handle tx,rx;assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    uint32_t ticket;assert(audio_submit(&f.core,tx,pcm,sizeof(pcm),f.time,&ticket)==AUDIO_OK);
+    assert(receive_frame(&f,10,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1 && f.core.stats.rx_used==1);
+    assert(receive_frame(&f,11,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.rx_used==0 && f.core.stats.rx_cancelled==2);
+    assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && !f.sent && f.received==1);
+    assert(!memcmp(f.borrowed,pcm,sizeof(pcm))); /* Controller still owns TX. */
+    f.time+=100000;assert(audio_poll(&f.core)==AUDIO_OK && !f.consumed && !f.zeros);
+    assert(audio_backend_tx_done(&f.core,f.last_generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && !f.core.stats.tx_used && f.core.stats.credits==2);
+    assert(f.core.stats.rx_cancelled==2); /* Repeated fault polls do not double release. */
+
+    init(&f,2);start(&f,10000);assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,pcm,sizeof(pcm),f.time,&ticket)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);uint32_t second;
+    assert(audio_submit(&f.core,tx,pcm,sizeof(pcm),f.time,&second)==AUDIO_OK);
+    assert(receive_frame(&f,10,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_backend_tx_done(&f.core,f.last_generation,ticket,AUDIO_OK)==AUDIO_OK);f.fault_in_sent=1;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.last_ticket==ticket && f.sent==2 && !f.received);
+    assert(f.core.stats.tx_cancelled==1 && !f.core.stats.tx_used); /* No new native TX after callback fault. */
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.rx_cancelled==1);
+
+    init(&f,2);start(&f,10000);f.fault_in_rx=1;
+    assert(receive_frame(&f,10,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(receive_frame(&f,11,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1 && f.core.stats.rx_used==2);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.rx_cancelled==2 && !f.core.stats.rx_used);
+
+    init(&f,2);start(&f,10000);
+    assert(receive_frame(&f,10,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);assert(audio_poll(&f.core)==AUDIO_OK);
+    f.time+=2000001;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+    assert(f.core.stats.rx_cancelled==1 && !f.core.stats.rx_used);
+}
 int main(void)
 {
+    test_fault_receive_ownership();
     test_explicit_policy_and_pending_start();
     test_format(); test_lifecycle(); test_ownership(); test_receive(); test_media();
     puts("PASS host-only: PCM vectors; lifecycle + 1000 cycles; credit/ownership; stop timeout; ISR ingress; stale/reorder/wrap; reassembly; clock error");
