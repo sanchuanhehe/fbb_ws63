@@ -180,3 +180,22 @@ Fault timer observation follow-up (implementation; hardware pending)
   20261101-r1 reports selected OPEN2432B/entry sum2464B (+16), audio allocated
   SRAM inputs63199B (+96), writable63185B. Scratch is static; figures exclude
   vendor objects, heap, stacks, alignment and EM and are not a total RAM bound.
+
+Fault harness correction before reverse retest
+  control-pcm-fault-deadline-reverse-20261101-r1 is INVALID for the intended
+  post-START fault experiment: old UART START records from post-flash operation
+  triggered nRESET before the fresh control BOOT records. Original full verdict
+  remains FAIL; no pending-RX/deadline/recovery success is inferred. Preserve raw
+  data and the early executed reset. This is a host trigger defect, not evidence
+  that the survivor spontaneously rebooted after a valid injected fault.
+  control_campaign.py now slices at each recorded reset offset, requires a fresh
+  PCM BOOT followed by CONTROL BOOT, excludes a newer incomplete boot epoch, and
+  requires complete successful public START with current STREAMING state. STOP,
+  fault or disconnect cancels the host delay. Manifest trigger_version2 records
+  control_epoch_offsets as well as injection UART offsets. Normal stop conditions
+  also use the scoped boot epoch; old FAIL/END records cannot stop a fresh run.
+  Three offline trigger groups pass (fault-trigger-tests-20261101-r1.log), including
+  pre-reset START, PCM-only boot gap, partial row, wrong IRQ, STOP/fault/disconnect.
+  Replaying saved pre-injection bytes with the corrected trigger accepts prior
+  deadline-peer-reset-r1 and fault-deadline-forward-r1, rejects the invalid reverse
+  run on BOTH nodes. Hardware retry requires no firmware change or fresh flash.

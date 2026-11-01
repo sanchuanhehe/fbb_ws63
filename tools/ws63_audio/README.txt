@@ -1125,3 +1125,10 @@ Fault deadline wake observation (existing campaign/replay, no new tool)
   or pending-RX cleanup gates and does not claim automatic audio recovery.
   python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
   See docs/ws63_audio/deadline-wake.txt for source/firmware/raw evidence and limits.
+
+Peer-reset trigger version2: campaign must see fresh PCM BOOT then CONTROL BOOT
+within each board's reset-offset range before accepting complete public START.
+New BOOT, STOP, fault or disconnect invalidates the prior streaming condition.
+Recorded control_epoch_offsets and uart_offsets identify the actual trigger scope.
+This avoids warm UART START bytes from post-flash operation triggering a fault
+before the experiment's new startup. Invalid earlier runs remain retained failures.

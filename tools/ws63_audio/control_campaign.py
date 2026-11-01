@@ -5,6 +5,7 @@ No flashing; requires the matching --control-node 1/2 builds already installed.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,9 +16,32 @@ from analyze_control import analyze
 
 
 def both_streaming(data):
-    """Trigger only after actual public START completion on both UARTs."""
-    marker=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 '
-    return len(data)==2 and all(marker in raw for raw in data.values())
+    """Both current boot epochs must still report completed STREAMING."""
+    if len(data)!=2:return False
+    pattern=rb'\[AUDIOPCM\] EVENT type=(\d+) op=(\d+) result=(-?\d+) state=(\d+) sync=(\d+) generation=(\d+) irq=0\r?\n'
+    for raw in data.values():
+        events=list(re.finditer(pattern,raw))
+        starts=[m for m in events if m.groups()[:4]==(b'0',b'3',b'0',b'4')]
+        if not starts or not events or events[-1][3]!=b'0' or events[-1][4]!=b'4':return False
+        tail=raw[starts[-1].end():]
+        if b'[AUDIOCTRL] FAIL ' in tail or re.search(rb'\[AUDIOCTRL\] CONNECTION [^\r\n]* state=2 ',tail):return False
+    return True
+
+
+def current_boot(data, reset_offset, pcm_required=False):
+    """Exclude pre-reset UART bytes and wait for the new control startup.
+
+    PCM BOOT precedes CONTROL BOOT by the startup delay. During that gap old
+    START events must not qualify, even when CONTROL BOOT has not arrived yet.
+    A subsequent PCM reboot also invalidates the prior control epoch immediately.
+    """
+    raw=data[reset_offset:]
+    control=raw.rfind(b'[AUDIOCTRL] BOOT ')
+    if control<0:return b''
+    if pcm_required:
+        pcm=raw.rfind(b'[AUDIOPCM] BOOT ')
+        if pcm<0 or pcm>control:return b''
+    return raw[control:]
 
 
 def main():
@@ -62,7 +86,7 @@ def main():
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}
     if a.reset_server_after_stream_ms is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':server,'after_stream_ms':a.reset_server_after_stream_ms,
-            'trigger':'both public START UART records, host monotonic delay; not radio timing','executed':False,
+            'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
             'acceptance':'normal analyzer remains strict; recovery/cleanup require separate raw evidence'}
     (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
@@ -90,14 +114,16 @@ def main():
                         for line in new[:cut+1].splitlines():
                             if b'[AUDIO' in line: print(sn,line.decode(errors='replace'),flush=True)
                         printed[sn]+=cut+1
-                current={sn:bytes(session.data[sn]).split(b'[AUDIOCTRL] BOOT')[-1] for sn in order}
+                current={sn:current_boot(bytes(session.data[sn]),manifest['reset_offsets'][sn],expected[sn]['pcm_session_audit']) for sn in order}
                 if a.reset_server_after_stream_ms is not None:
-                    if streaming_at is None and both_streaming(current):streaming_at=time.monotonic()
+                    if not both_streaming(current):streaming_at=None
+                    elif streaming_at is None:streaming_at=time.monotonic()
                     if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=a.reset_server_after_stream_ms/1000:
                         # Reuse the already audited reset command for this peer.
                         command=manifest['reset_commands'][order.index(server)]
                         manifest['fault_injection'].update(executed=True,command=command,
-                            uart_offsets={sn:len(session.data[sn]) for sn in order})
+                            uart_offsets={sn:len(session.data[sn]) for sn in order},
+                            control_epoch_offsets={sn:len(session.data[sn])-len(current[sn]) for sn in order})
                         with (out/f'{server}.fault-reset.log').open('wb') as log:
                             proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
                             deadline=time.monotonic()+15
