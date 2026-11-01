@@ -1544,3 +1544,16 @@ HCI command node retirement (PCM candidates)
   HCI_COMMANDS_RETIRED reports parent-update/reply/classification NODE ownership;
   it is not a timer/Controller-procedure fence or PCM/interval success. Details:
   docs/ws63_audio/parent-parameter-abi.txt.
+
+Native event-counter carry regression
+  See docs/ws63_audio/native-counter-carry.txt for pinned instruction offsets,
+  ownership/timing limits and exact reproduction. audit_iob_abi.py retains
+  cal_basecnt, START, CANCEL, judge_flush and software dispatch objects.
+  test_host.py --sanitize includes the independent two-wrap/cancellation model;
+  build_audio.py checks actual SED/increment/carry/TX order in the linked ELF.
+  analyze_control.py records optional NATIVE_COUNTER observations from UART;
+  pcm_observation_evidence.native_counter_observation validates only the native
+  unit-step ledger, never substitutes for formal PCM reception or nonce safety.
+  Inputs: pinned local archives, ELF/UART as applicable. Outputs: new ignored
+  artifacts/ws63-audio directories/JSON. These tools do not touch devices;
+  explicitly listed serial_flash/control_campaign commands do flash/reset them.

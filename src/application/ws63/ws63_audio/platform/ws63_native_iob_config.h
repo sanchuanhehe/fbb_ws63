@@ -50,6 +50,8 @@ int evt_task_gle_iob_create_es_task(void *env, const void *parameters);
 int evt_task_gle_iob_destory(uint16_t handle); /* vendor spelling */
 void evt_task_gle_iob_env_deinit(void);
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info);
+int evt_task_gle_iob_cancel_cbk(void *task,const void *event_info);
+void evt_task_gle_iob_judge_flush(void *env);
 /* First valid native RX has scheduled a future anchor. Keep window changes
  * at that same instant and center the native80us window; owned T only. */
 audio_result ws63_native_iob_sync_acquired(void *env);
@@ -81,6 +83,8 @@ audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63
  * and rejects the previous generation, just like the existing map report. */
 typedef struct {
     uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;
+    uint32_t counter_starts,counter_cancels,counter_wraps,counter_high,counter_low;
+    int32_t counter_fault;
     uint32_t first_error_ordinal,last_error_ordinal;
     uint16_t first_error_event,last_error_event;
     uint32_t track_seen,track_requested,track_applied,track_cancelled,track_busy,track_invalid,track_pending;

@@ -1,5 +1,5 @@
 import unittest
-from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation
+from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation
 from lifecycle_evidence import pcm_pdu_digest
 
 
@@ -78,6 +78,18 @@ class ConnectionNotification(unittest.TestCase):
                     raw.replace(b'producer=15',b'producer=6'),raw.replace(b'consumer=9',b'consumer=15'),
                     raw.replace(b'state=2',b'state=1'),raw.replace(b'irq=0',b'irq=1')):
             self.assertFalse(connection_notification_observation(bad)['pass'],bad)
+
+
+class NativeCounter(unittest.TestCase):
+    def test_two_wraps_and_bad_ledgers(self):
+        raw=b'[AUDIOPCM] NATIVE_COUNTER result=0 generation=1 starts=139859 cancels=141 wraps=2 high=2 low=8928 fault=0 irq=0\n'
+        self.assertTrue(native_counter_observation(raw)['pass'])
+        for bad in (b'',raw+raw,raw.replace(b'irq=0',b'irq=1'),
+                    raw.replace(b'fault=0',b'fault=-3'),raw.replace(b'result=0',b'result=-1'),
+                    raw.replace(b'low=8928',b'low=8927'),raw.replace(b'high=2',b'high=0'),
+                    raw.replace(b'wraps=2',b'wraps=1'),raw.replace(b'cancels=141',b'cancels=-1'),
+                    raw.replace(b'generation=1',b'generation=0')):
+            self.assertFalse(native_counter_observation(bad)['pass'],bad)
 
 
 if __name__=='__main__':unittest.main()

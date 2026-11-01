@@ -1,0 +1,100 @@
+Native IOB event-counter carry repair — candidate, hardware pending
+=================================================================
+2026-11-02; baseline64c19f80; full M0-M5 goal stays active.
+
+Problem/evidence
+  One-hour930416237 hardware run control-pcm-duration3600-20261102-r1 stops
+  formal RX at65521 per board; native RX continues and periodic stale/duplicate
+  counters grow. Original aggregate and independent replay FAIL, preserved in
+  sustained-pcm.txt. This is a real delivery failure, independent of TX status.
+
+  Pinned Controller017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f:
+  artifacts/ws63-audio/abi-counter-carry-20261102-r1 retains original objects,
+  relocations and functions. evt_task_gle_iob.c.obj:
+    cal_basecnt+0..0x58: E=((u64(env236)<<32|env232)<<16)+u16(env164);
+      returns max(E+1-flush,0)*packets (within the admitted bounded domain).
+    start_cbk+0x44: config current SED, including current counter/base.
+      +0x4c..0x58 loads step env49, adds it to env164 and SH truncates to16bits.
+      +0x5c calls judge_flush, +0x68 calls prog_tx for the next event.
+    cancel_cbk+0x50..0x5c also adds step and SH stores low16, without high carry.
+    update_base_and_nesn+0x52..0x70 and init_link_param+0x78..0x88 touch
+      offset164 relative to the EM SED, NOT the event environment. Do not count
+      these as native event-counter writers based solely on matching offsets.
+  These inspected START/CANCEL paths have no carry to env232/236. No exhaustive
+  ROM/indirect pointer writer proof is claimed. cal_basecnt uses the high words;
+  generic absence searches alone are not enough to define their entire ABI.
+
+Implementation
+  platform/ws63_native_iob_config.c keeps per-binding pending increment state,
+  associated with the existing owned handle/environment/generation. Only owned
+  follow-parent sessions with admitted one-new-packet/flush1 profile are changed.
+  No unguarded global single-session counter and no change to periodic replay
+  filtering, formal sequence generation, PCM bytes or native cal_basecnt formula.
+
+  Before START/CANCEL, verify low/high against the last observed increment,
+  nonzero step, profile,39-bit capacity and no pending operation. Capture expected
+  increment. The judge_flush wrapper checks exact original low increment and
+  unchanged upper word, then carries env232 BEFORE next-event TX programming.
+  It always retains original flush/retirement handling. CANCEL carries after the
+  original callback and before the next event. Generation/environment rechecks
+  protect post-return observations. Unowned callbacks use native aliases.
+
+  Unexpected increment/high change/missing hook/overflow latches a native fault;
+  formal TX liveness refuses new programming and Host owns cleanup. No guessed
+  sequence, forced resource free or successful stop is reported from that fault.
+  Full39-bit exhaustion is rejected; encryption/nonce correctness is still not
+  validated. Metadata counter saturation also faults rather than silently wraps.
+  New construction clears only its own slot; retirement leaves task-readable
+  evidence until reuse. ISR work is bounded; no formatting or application logic.
+
+  NATIVE_COUNTER task report: generation,starts,cancels,wraps,high,low,fault.
+  The independent parser verifies a zero-origin,unit-step formal-session ledger.
+  Non-unit-step model checks do not turn that parser into an arbitrary-profile
+  validator. Its PASS proves accounting only, not PCM delivery or RF success.
+
+Validation completed before hardware
+  host-counter-carry-20261102-r3:71 ASan/UBSan tests PASS. Expanded independent
+  native call-order model covers each G/T role through140000 increments,
+  cancelled65535->0 and normal131071->0, next TX/current SED counter agreement,
+  two simultaneously owned slots, non-unit step3, handle/generation reuse,
+  changed high/low, missing hook and39-bit exhaustion. This is not RF evidence.
+  counter-parser-20261102-r1.log:6 parser tests PASS, including malformed,
+  duplicated, IRQ-context, negative, inconsistent carry and faulted reports.
+
+  build-pcm-counter-carry-node{1,2}-20261102-r1: both build successfully;
+  each50 Host,31 HCI RX,20 connection,63 LLCP,54 PCM,12 service and13 recovery
+  static checks PASS. Config audit33checks, then independent counter-order
+  audit34checks: current SED < SH env164 < carry hook < prog_tx. Aliases retain
+  native fallback, and native software cancellation targets the new wrapper.
+  Both timer audits PASS. Selected OPEN reservation2480B, allocated component
+  SRAM input segments69940B (+88 vs HCI-owner candidate); neither is a complete
+  runtime stack or total RAM budget. New IRQ stack peak still needs hardware.
+  The two build source snapshots differ from the final host snapshot only in
+  tests/test_native_config.c (additional two-owner/step3 model); production
+  sources are byte-identical. Builds retain their exact earlier model source.
+  Signed application SHA-256:
+    node1 fca97d43d6e2c40c9f72d90ab92e38b974f0698e10a3d5086ea934f1970af68a
+    node2 94b3a2c8653802f8d6d4a31eb1dabcaa7c46f7358a06c35effa0e620073b52d4
+  Evidence:artifacts/ws63-audio/counter-carry-evidence-20261102-r1/result.json.
+
+Reproduce (new artifact directory names required)
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  PYTHONPATH=tools/ws63_audio python3 -m unittest tools/ws63_audio/test_pcm_observation_evidence.py
+  # N=1/2, build serially. No device mutation in these commands.
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 720000
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+  # Authorized hardware: only301/305. These flash application0x230000 and reset.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 460800
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/BUILD1 --node2-build artifacts/ws63-audio/BUILD2 --client-serial 23121301 --seconds 750
+
+Acceptance still pending
+  Natural12-minute320B/10ms duplex PCM,60ms cache,2credits must cross the first
+  event wrap via formal callbacks, then role exchange and renewed1h/24h runs.
+  No debugger counter writes qualify as that evidence. Compare native carry,
+  periodic/public callbacks, content, consumption, resource/credit and stack
+  records. Stop, restart and fault recovery remain distinct gates. Missing-data
+  recovery despite valid radio observations is a separate open failure exit.
+  HCI deferred timers,640B reconfiguration,secure PCM/nonce validation,calibrated
+  <=100ms E2E,1000cycles/100recoveries per role and complete SLE remain open.

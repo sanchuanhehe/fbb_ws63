@@ -33,6 +33,8 @@ extern int native_evt_task_gle_iob_create_es_task(void *env, const void *paramet
 extern int native_evt_task_gle_iob_destory(uint16_t id);
 extern void native_evt_task_gle_iob_env_deinit(void);
 extern int native_evt_task_gle_iob_start_cbk(void *,const void *);
+extern int native_evt_task_gle_iob_cancel_cbk(void *,const void *);
+extern void native_evt_task_gle_iob_judge_flush(void *);
 extern int evt_sched_update_acl_param_with_instant(const uint32_t *);
 extern void ws63_native_iob_retire(uint16_t);
 extern void ws63_native_iob_retire_all(void);
@@ -57,6 +59,7 @@ static binding slots[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
 static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16]; } rx_phase[2];
+static struct { uint32_t high;uint16_t low;uint8_t step,kind; } counter_step[2];
 static binding *pending;
 static uint16_t *pending_handle;
 static long pending_owner;
@@ -85,6 +88,79 @@ static binding *owned(void *env)
             evt_task_comm_env_get(b->handle)==env && em_get_sed_type(b->handle)==9) { return b; }
     }
     return NULL;
+}
+/* The pinned native START and CANCEL increment env164 with SH only. Repair
+ * its carry at judge_flush (before prog_tx), or immediately after CANCEL.
+ * SED164 is a different register; never infer a carry from that NESN field.
+ * Only version-controlled, owned follow-parent sessions enter this boundary.
+ * No RX sequence fabrication, application callback or allocation in IRQ. */
+#ifdef WS63_AUDIO_LLCP
+static audio_result counter_fault(binding *b,audio_result error)
+{
+    rx_phase[b-slots].stats.counter_fault=error;b->map_status.fault=error;
+    ws63_native_iob_fail(b->handle,b->config.generation,error);return error;
+}
+static audio_result counter_begin(binding *b,unsigned kind)
+{
+    unsigned i=(unsigned)(b-slots);ws63_iob_rx_phase_stats *h=&rx_phase[i].stats;
+    uint32_t high=get32(b->env+232);uint16_t low=get16(b->env+164);
+    if(h->counter_fault)return h->counter_fault;
+    if(h->counter_starts==UINT32_MAX || h->counter_cancels==UINT32_MAX ||
+       counter_step[i].kind || !b->env[49] || get32(b->env+236) || high>=0x800000u ||
+       ((h->counter_starts || h->counter_cancels) &&
+        (low!=h->counter_low || high!=h->counter_high)))return counter_fault(b,AUDIO_E_DATA);
+    /* One-new-packet/flush=1 is the admitted native profile. Reserve enough
+     * 39-bit counter space for the following event before programming this one. */
+    if(b->env[351]!=1 || b->env[352]!=1 || b->env[353]!=1 || b->env[354]!=1 ||
+       (high==0x7fffffu && (uint32_t)low+b->env[49]>=0x10000u))
+        return counter_fault(b,AUDIO_E_UNSUPPORTED);
+    counter_step[i].high=high;counter_step[i].low=low;
+    counter_step[i].step=b->env[49];counter_step[i].kind=(uint8_t)kind;
+    return AUDIO_OK;
+}
+static audio_result counter_finish(binding *b,unsigned kind)
+{
+    unsigned i=(unsigned)(b-slots);ws63_iob_rx_phase_stats *h=&rx_phase[i].stats;
+    uint32_t next=(uint32_t)counter_step[i].low+counter_step[i].step;
+    if(counter_step[i].kind!=kind || get16(b->env+164)!=(uint16_t)next ||
+       get32(b->env+232)!=counter_step[i].high || get32(b->env+236) ||
+       b->env[49]!=counter_step[i].step) return counter_fault(b,AUDIO_E_DATA);
+    uint32_t high=counter_step[i].high+(next>>16);
+    if(next>>16) { put32(b->env+232,high);++h->counter_wraps; }
+    h->counter_high=high;h->counter_low=(uint16_t)next;
+    if(kind==1)++h->counter_starts;else ++h->counter_cancels;
+    counter_step[i].kind=0;return AUDIO_OK;
+}
+#endif
+void evt_task_gle_iob_judge_flush(void *env)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();binding *b=owned(env);
+    if(b && b->config.follow_parent) (void)counter_finish(b,1);
+    osal_irq_restore(k);
+#endif
+    /* Always preserve actual retirement/flush ownership, including on fault.
+     * The formal TX producer checks the latched native fault before loading. */
+    native_evt_task_gle_iob_judge_flush(env);
+}
+int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();
+    uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;binding *b=owned(env);
+    uint32_t generation=b?b->config.generation:0;
+    int tracked=b && b->config.follow_parent;
+    if(tracked && (!info || counter_begin(b,2)!=AUDIO_OK)) { osal_irq_restore(k);return -1; }
+    osal_irq_restore(k);
+#endif
+    int result=native_evt_task_gle_iob_cancel_cbk(task,info);
+#ifdef WS63_AUDIO_LLCP
+    k=osal_irq_lock();
+    if(tracked && owned(env)==b && b->config.generation==generation)
+        if(counter_finish(b,2)!=AUDIO_OK)result=-1;
+    osal_irq_restore(k);
+#endif
+    return result;
 }
 static int constructing(void)
 { return pending && !osal_in_interrupt() && osal_get_current_tid()==pending_owner; }
@@ -354,7 +430,7 @@ audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
-    binding *sample_owner=NULL;unsigned sample_index=0;uint32_t sample_generation=0;
+    binding *sample_owner=NULL,*counter_owner=NULL;unsigned sample_index=0;uint32_t sample_generation=0,counter_generation=0;
     unsigned k=osal_irq_lock();
     uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
     binding *b=owned(env);
@@ -419,6 +495,10 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 if(!map_matches(s,map.sed_map) || memcmp(b->lm+76,map.sed_map,10)) r=AUDIO_E_DATA;
             }
             if(r==AUDIO_OK) {
+                r=counter_begin(b,1);
+                if(r==AUDIO_OK) { counter_owner=b;counter_generation=b->config.generation; }
+            }
+            if(r==AUDIO_OK) {
                 ++b->map_status.events;b->map_status.revision=map.revision;b->map_status.instant=map.instant;
                 b->map_status.reference_sequence=map.reference_sequence;b->map_status.reference_age_us=map.reference_age_us;
                 b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,map.sed_map,10);
@@ -449,6 +529,13 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 #endif
     int result=native_evt_task_gle_iob_start_cbk(task,event_info);
 #ifdef WS63_AUDIO_LLCP
+    k=osal_irq_lock();
+    if(counter_owner && owned(env)==counter_owner && counter_owner->config.generation==counter_generation) {
+        unsigned index=(unsigned)(counter_owner-slots);
+        if(counter_step[index].kind) { (void)counter_fault(counter_owner,AUDIO_E_DATA);result=-1; }
+        else if(rx_phase[index].stats.counter_fault)result=-1;
+    }
+    osal_irq_restore(k);
     /* Observe original programming without changing its result or scheduling.
      * Fixed first8 records only; no formatting/allocation/application callbacks.
      * A retired/replaced owner cannot certify the old record's readback. */
@@ -552,6 +639,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
+    memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
     memset(&rx_phase[b-slots],0,sizeof(rx_phase[0]));rx_phase[b-slots].stats.generation=c->generation;
     rx_phase[b-slots].stats.group_ticks=c->group_ticks;
     b->map_status.generation=c->generation;

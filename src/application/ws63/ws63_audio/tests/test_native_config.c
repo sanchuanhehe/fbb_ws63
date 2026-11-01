@@ -33,9 +33,33 @@ audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t gen,audio_radio_in
 }
 void ws63_native_iob_fail(uint16_t id,uint32_t gen,audio_result reason)
 { assert(id==1 && gen==9 && irq && reason!=AUDIO_OK);++map_faults; }
+static uint16_t rd16(const uint8_t *p);
+static uint32_t rd32(const uint8_t *p);
+static void wr16(uint8_t *p,uint16_t v);
+static void wr32(uint8_t *p,uint32_t v);
+static unsigned counter_corrupt,flush_calls;
+static uint64_t before_base,after_base;
+/* Independent transcription of pinned cal_basecnt, flush=packets=1.
+ * Check both current SED and next TX counters, not just the final high word. */
+static uint64_t native_base(const uint8_t *e)
+{ return (((uint64_t)rd32(e+236)<<32)|rd32(e+232))<<16|rd16(e+164); }
+void native_evt_task_gle_iob_judge_flush(void *e) { (void)e;++flush_calls; }
+int native_evt_task_gle_iob_cancel_cbk(void *task,const void *info)
+{
+    (void)info;uint8_t *e=environments[*(uint16_t *)task];
+    wr16(e+164,(uint16_t)(rd16(e+164)+e[49]));return 0;
+}
 int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
 {
     assert(task && info);++event_starts;
+    uint8_t *e=environments[*(uint16_t *)task];
+    if(e[49] && !(rd32(e+80)&1u) && (uint16_t)(rd16((const uint8_t *)info+8)-rd16(e+150))%e[49]==0) {
+        before_base=native_base(e); /* config SED before increment */
+        wr16(e+164,(uint16_t)(rd16(e+164)+e[49]+(counter_corrupt==1?1u:0u)));
+        if(counter_corrupt==2)wr32(e+232,rd32(e+232)+1u);
+        if(counter_corrupt!=3)evt_task_gle_iob_judge_flush(e);
+        after_base=native_base(e); /* prog_tx after judge_flush */
+    }
     if(event_corrupt_map) {
         uint16_t id=*(uint16_t *)task;
         uint16_t *s=(uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id);s[14]^=1;
@@ -155,7 +179,7 @@ static void reset(void)
         .group_ticks=160,.event_ticks=40,.first_offset_ticks=20,.reservation_ticks=100,.event_count=2,.role=0};
     memset(input,0x5a,sizeof(input));
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
-    event_result=event_corrupt_map=0;
+    event_result=event_corrupt_map=0;counter_corrupt=0;
 }
 static void stop(uint16_t id) { assert(evt_task_gle_iob_destory(id)==0);lm[id]=0; }
 static void runtime_maps(void)
@@ -353,8 +377,75 @@ static void continuous_tracking(void)
     reset();expected_begin=999;expected_fine=20;
 }
 
+static void counter_carry(void)
+{
+    for(unsigned role=0;role<2;role++) {
+        reset();requested.map_valid=requested.follow_parent=1;requested.role=(uint8_t)role;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        ws63_native_iob_build out;ws63_iob_rx_phase_stats h;
+        assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);
+        uint16_t task=out.handle;uint8_t *e=environments[task],info[12]={0};
+        map_result=AUDIO_OK;map_faults=0;expected_fine=20;in_irq=1;
+        uint32_t cancelled=0;
+        for(uint32_t n=0;n<140000;n++) {
+            wr32(info,1000+n*160);wr16(info+8,(uint16_t)n);wr16(info+10,20);
+            expected_begin=999+n*160;
+            if(n==65535 || n%997==0) { /* includes cancelled wrap and long empty runs */
+                assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);++cancelled;
+            } else {
+                assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+                assert(before_base==n && after_base==n+1u);
+            }
+            assert(native_base(e)==n+1u && !map_faults);
+        }
+        in_irq=0;
+        assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.counter_wraps==2 &&
+            h.counter_starts+h.counter_cancels==140000 && h.counter_cancels==cancelled && !h.counter_fault);
+        stop(task);assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.counter_wraps==2);
+        /* Same slot/address new generation cannot inherit the old high word. */
+        next_id=task;requested.generation=10;
+        assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);
+        assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_E_STATE);
+        assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.counter_wraps && !h.counter_starts);
+        stop(task);
+    }
+    /* Two live slots interleaved: a cancelled wrap belongs only to its owner.
+     * A non-unit native step must carry by the actual increment, not +1 low. */
+    reset();requested.map_valid=requested.follow_parent=1;
+    memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+    ws63_native_iob_build pair[2];ws63_iob_rx_phase_stats left,right;
+    assert(ws63_native_iob_start_configured(input,&requested,&pair[0])==AUDIO_OK);
+    assert(ws63_native_iob_start_configured(input,&requested,&pair[1])==AUDIO_OK);
+    uint16_t a=pair[0].handle,b=pair[1].handle;uint8_t cancelled_info[12]={0};
+    environments[a][49]=3;in_irq=1;
+    for(unsigned n=0;n<21846;n++) {
+        assert(evt_task_gle_iob_cancel_cbk(&a,cancelled_info)==0);
+        if(n<32)assert(evt_task_gle_iob_cancel_cbk(&b,cancelled_info)==0);
+    }
+    in_irq=0;
+    assert(ws63_native_iob_rx_phase_read(a,9,&left,0,NULL)==AUDIO_OK && left.counter_wraps==1 && left.counter_low==2);
+    assert(ws63_native_iob_rx_phase_read(b,9,&right,0,NULL)==AUDIO_OK && !right.counter_wraps && right.counter_low==32);
+    stop(a);stop(b);
+    for(unsigned bad=1;bad<=5;bad++) {
+        reset();requested.map_valid=requested.follow_parent=1;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        ws63_native_iob_build out;ws63_iob_rx_phase_stats h;
+        assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);
+        uint16_t task=out.handle;uint8_t *e=environments[task],info[12]={0};
+        wr32(info,1000);wr16(info+10,20);expected_begin=999;map_result=AUDIO_OK;map_faults=0;
+        if(bad<=3)counter_corrupt=bad;
+        else if(bad==4) { wr32(e+232,0x7fffff);wr16(e+164,65535); }
+        else wr32(e+236,1);
+        in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && map_faults);
+        in_irq=0;assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.counter_fault && !h.counter_wraps);
+        stop(task);
+    }
+    reset();expected_begin=999;expected_fine=20;
+}
+
 int main(void)
 {
+    counter_carry();
     continuous_tracking();
     runtime_maps();
     acquisition();

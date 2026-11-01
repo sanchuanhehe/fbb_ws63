@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation
+from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
@@ -259,6 +259,8 @@ def analyze(out, *, result_path=None):
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
             if b'TX_RAW_SCOPE ' in pcm_raw or b'TX_RAW_SOURCE ' in pcm_raw:
                 boards[sn]['tx_raw_observation']=tx_raw_observation(pcm_raw)
+                if b'NATIVE_COUNTER ' in pcm_raw:
+                    boards[sn]['native_counter_observation']=native_counter_observation(pcm_raw)
             if b'CONNECTION_RETIRED ' in pcm_raw:
                 boards[sn]['connection_notification_observation']=connection_notification_observation(pcm_raw)
             boards[sn]['tx_notification_observation']=tx_notification_checks(pcm_raw)

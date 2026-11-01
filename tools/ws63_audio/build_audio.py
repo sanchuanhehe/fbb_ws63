@@ -322,6 +322,8 @@ def audit_config_link(disassembly):
         return match.group(2)
     pairs={
         'event_start_is_interposed':('evt_task_gle_iob_isr_cbk','evt_task_gle_iob_start_cbk'),
+        'carry_point_interposed':('native_evt_task_gle_iob_start_cbk','evt_task_gle_iob_judge_flush'),
+        'cancel_carry_interposed':('evt_task_gle_iob_sw_cbk','evt_task_gle_iob_cancel_cbk'),
         'initialization_interposed':('evt_task_gle_iob_init','evt_task_gle_iob_init_sed'),
         'syncword_update_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_update_sed'),
         'event_count_interposed':('native_evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param'),
@@ -336,10 +338,15 @@ def audit_config_link(disassembly):
         'reset_retires_rx':('evt_task_gle_iob_env_deinit','ws63_native_iob_retire_all'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
-    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk'):
+    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk','judge_flush','cancel_cbk'):
         symbol='evt_task_gle_iob_'+name
         checks[name+'_original_fallback']='<native_'+symbol+'>' in body(symbol)
         checks[name+'_no_alias_recursion']='<'+symbol+'>' not in body('native_'+symbol)
+    start=body('native_evt_task_gle_iob_start_cbk')
+    increment=re.search(r'\bsh\s+\w+,164\(\w+\)',start)
+    checks['counter_order_sed_increment_carry_tx']=bool(increment and
+        0<=start.find('<evt_task_gle_iob_event_start_config_sed>')<increment.start()<
+        start.find('<evt_task_gle_iob_judge_flush>')<start.find('<evt_task_gle_iob_prog_tx>'))
     if not all(checks.values()): raise RuntimeError('IOB configuration call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks}
 

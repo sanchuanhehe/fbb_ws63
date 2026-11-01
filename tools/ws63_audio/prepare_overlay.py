@@ -184,7 +184,8 @@ IOB_CONFIG_ALIASES = {
     'evt_task_gle_iob.c.obj': [
         'evt_task_gle_iob_init_sed', 'evt_task_gle_iob_update_sed',
         'evt_task_gle_iob_init_link_param', 'evt_task_gle_iob_create_es_task', 'evt_task_gle_iob_start_cbk',
-        'evt_task_gle_iob_destory', 'evt_task_gle_iob_env_deinit'],
+        'evt_task_gle_iob_destory', 'evt_task_gle_iob_env_deinit',
+        'evt_task_gle_iob_judge_flush', 'evt_task_gle_iob_cancel_cbk'],
 }
 
 

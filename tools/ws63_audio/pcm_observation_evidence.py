@@ -84,3 +84,23 @@ def connection_notification_observation(data):
     }
     return {'scope':'connection-state notification drain only; NOT all-Host quiescence, recovery or PCM acceptance',
             'pass':all(checks.values()),'checks':checks,'rows':rows}
+
+
+def native_counter_observation(data):
+    """Zero-origin one-packet native counter ledger; not application delivery."""
+    fields='result generation starts cancels wraps high low fault'.split()
+    pattern=(r'\[AUDIOPCM\] NATIVE_COUNTER '+
+             ' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    checks={'one_record':len(rows)==data.count(b'NATIVE_COUNTER ')==1,
+            'valid_owner':len(rows)==1 and rows[0]['generation']>0,
+            'no_fault':len(rows)==1 and rows[0]['result']==rows[0]['fault']==0,
+            'accounted':False}
+    if len(rows)==1:
+        r=rows[0]
+        checks['accounted']=(all(0<=r[f]<2**32 for f in ('starts','cancels','wraps')) and
+            r['starts']+r['cancels']>0 and 0<=r['low']<65536 and
+            0<=r['high']<2**23 and r['high']==r['wraps'] and
+            r['starts']+r['cancels']==(r['high']<<16)+r['low'])
+    return {'scope':'native event carry accounting only; NOT PCM delivery, air outcome or secure nonce validation',
+            'pass':all(checks.values()),'checks':checks,'rows':rows}
