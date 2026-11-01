@@ -52,6 +52,8 @@ struct binding {
     uint8_t head,count; audio_result ingress_error;
     ingress_packet ingress[AUDIO_SSAP_QUEUE];
     uint8_t native_pending,detach_requested;
+    uint8_t watching,watch_closing,watch_lcid_known,peer[6];
+    uint32_t watch_generation;
     native_packet native[AUDIO_SSAP_QUEUE];
 };
 static binding bindings[2];
@@ -73,6 +75,72 @@ static int task(void *user)
     return !osal_in_interrupt() && osal_get_current_tid()==b->task;
 }
 static int same_link(binding *b) { return cs_tl_find_by_lcid(1,b->lcid)==b->link; }
+static binding *watched_peer(const uint8_t peer[6])
+{
+    for(unsigned i=0;i<2;++i)if(bindings[i].watching && !memcmp(bindings[i].peer,peer,6))return &bindings[i];
+    return NULL;
+}
+static binding *watched_ingress(uint16_t lcid)
+{
+    /* Keep the old LCID claimed through native deletion and queue drainage.
+     * Pointer equality alone is insufficient if native TL storage is reused. */
+    for(unsigned i=0;i<2;++i)if(bindings[i].watching && bindings[i].watch_lcid_known && bindings[i].lcid==lcid)
+        return &bindings[i];
+    uint8_t *link=cs_tl_find_by_lcid(1,lcid);
+    if(!link || link[26]!=1 || u16(link+22)!=lcid)return NULL;
+    binding *b=watched_peer(link+16);
+    if(!b)return NULL;
+    if(!task(b)) { ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;return b; }
+    if(!b->watch_closing && !b->link) { b->link=link;b->lcid=lcid;b->watch_lcid_known=1; }
+    return b;
+}
+audio_result ws63_native_ssap_watch_peer(const uint8_t peer[6],uint32_t generation)
+{
+    if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(!peer || !generation)return AUDIO_E_ARGUMENT;
+    for(unsigned i=0;i<2;++i)if((bindings[i].used || bindings[i].watching) && !task(&bindings[i]))return AUDIO_E_CONTEXT;
+    binding *b=watched_peer(peer);
+    if(b) {
+        if(!task(b))return AUDIO_E_CONTEXT;
+        return b->watch_generation==generation && !b->watch_closing?b->ingress_error:AUDIO_E_STALE;
+    }
+    /* Reserve before the connection/TL exists. Do not retrofit untracked
+     * earlier native queued messages into a supposedly complete lifetime. */
+    if(cs_find_tl_by_addr(1,peer))return AUDIO_E_BUSY;
+    for(unsigned i=0;i<2;++i)if(bindings[i].watch_generation && !memcmp(bindings[i].peer,peer,6)) {
+        b=&bindings[i];
+        if(b->used || b->watching || b->native_pending)return AUDIO_E_BUSY;
+        if(generation<=b->watch_generation || generation<=b->core.generation)return AUDIO_E_STALE;
+        break;
+    }
+    if(!b)for(unsigned i=0;i<2;++i)if(!bindings[i].used && !bindings[i].watching && !bindings[i].native_pending &&
+        generation>bindings[i].core.generation && generation>bindings[i].watch_generation) { b=&bindings[i];break; }
+    if(!b)return AUDIO_E_RESOURCE;
+    b->task=osal_get_current_tid();b->watch_generation=generation;memcpy(b->peer,peer,6);
+    b->watching=1;b->watch_closing=0;b->watch_lcid_known=0;b->link=NULL;b->ingress_error=AUDIO_OK;
+    return AUDIO_OK;
+}
+audio_result ws63_native_ssap_watch_status(const uint8_t peer[6],uint32_t generation)
+{
+    if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(!peer || !generation)return AUDIO_E_ARGUMENT;
+    binding *b=watched_peer(peer);
+    if(!b || b->watch_generation!=generation)return AUDIO_E_STALE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    return b->ingress_error;
+}
+audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t generation)
+{
+    if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(!peer || !generation)return AUDIO_E_ARGUMENT;
+    binding *b=watched_peer(peer);
+    if(!b || b->watch_generation!=generation)return AUDIO_E_STALE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(b->used || b->native_pending || cs_find_tl_by_addr(1,peer))return AUDIO_E_BUSY;
+    /* No transport existed on an early failed attempt, or actual native delete
+     * already completed. Fault evidence is retained until a later watch starts. */
+    b->watching=0;b->link=NULL;return AUDIO_OK;
+}
 static int native_idle(binding *b)
 {
     const uint8_t *p=b->link;
@@ -125,17 +193,18 @@ static void native_finish(native_packet *q,void *instance,uint32_t event,int can
 {
     binding *b=q->owner;
     if(osal_in_interrupt()) { ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;return; }
+    int owner_live=b->used?(b->core.active && !b->core.closing && !b->core.faulted && b->core.generation==q->generation):
+        (b->watching && !b->watch_closing && b->watch_generation==q->generation && b->ingress_error==AUDIO_OK);
     int valid=!cancelled && instance && instance==q->instance && instance==g_gle_fsminst &&
-        task(b) && b->used && b->core.active && !b->core.closing && !b->core.faulted &&
-        b->core.generation==q->generation && same_link(b);
+        task(b) && owner_live && same_link(b);
     if(valid) {
-        ++stats.native_delivered;
+        ++stats.native_delivered;if(!b->used)++stats.prebind_delivered;
         ssap_recv_data_ind_cbk(instance,event,q->message); /* consumes both */
     } else {
-        ++stats.native_discarded;
+        ++stats.native_discarded;if(!b->used)++stats.prebind_discarded;
         if(cancelled)++stats.native_cancelled;
         btos_free(q->buffer);btos_free(q->message);
-        if(b->used && b->core.active && !b->core.closing)
+        if((b->used && b->core.active && !b->core.closing) || (b->watching && !b->watch_closing))
             b->ingress_error=cancelled?AUDIO_E_CANCELLED:AUDIO_E_STALE;
     }
     /* Keep pending until all original callbacks return; reentrant detach fails. */
@@ -150,7 +219,9 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
 {
     /* Borrowed ingress is serialized on Host, like native link teardown. */
     if(!task(b)) { ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;return; }
-    if(!same_link(b) || !b->core.active || b->core.closing || b->core.faulted) { ++stats.stale;return; }
+    int owner_live=b->used?(b->core.active && !b->core.closing && !b->core.faulted):
+        (b->watching && !b->watch_closing && b->ingress_error==AUDIO_OK);
+    if(!b->link || !same_link(b) || !owner_live) { ++stats.stale;return; }
     native_packet *q=NULL;
     for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
     if(!q) { ++stats.queue_overflow;b->ingress_error=AUDIO_E_QUEUE_FULL;return; }
@@ -162,8 +233,8 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
     }
     memcpy(copy,message,10);memcpy(payload,buffer,(size_t)size+4u);
     put32(copy+6,ENCODE_POINTER(payload));
-    q->owner=b;q->message=copy;q->buffer=payload;q->instance=g_gle_fsminst;q->generation=b->core.generation;
-    ++b->native_pending;++stats.native_queued;
+    q->owner=b;q->message=copy;q->buffer=payload;q->instance=g_gle_fsminst;q->generation=b->used?b->core.generation:b->watch_generation;
+    ++b->native_pending;++stats.native_queued;if(!b->used)++stats.prebind_queued;
     /* FSM may cancel synchronously when shut down. Slot remains live until
      * either callback returns. Do not touch it after handing it to the FSM. */
     fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
@@ -187,16 +258,20 @@ audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mt
     /* Normal SSAP default in the pinned SDK is251. Small model packet budgets
      * are deliberately not valid native MTU negotiation results. */
     if (mtu<251 || mtu>AUDIO_SSAP_MTU) return AUDIO_E_ARGUMENT;
-    for (unsigned i=0;i<2;++i) if (bindings[i].used && !task(&bindings[i])) return AUDIO_E_CONTEXT;
+    for (unsigned i=0;i<2;++i) if ((bindings[i].used || bindings[i].watching) && !task(&bindings[i])) return AUDIO_E_CONTEXT;
     if (find(lcid)) return AUDIO_E_BUSY;
     void *link=cs_tl_find_by_lcid(1,lcid);
     if (!link || ((uint8_t *)link)[26]!=1 || ((uint8_t *)link)[30]!=2 || u16((uint8_t *)link+22)!=lcid || u16((uint8_t *)link+28)!=mtu)
         return AUDIO_E_STATE;
-    binding *b=NULL;
-    for (unsigned i=0;i<2;++i) if (!bindings[i].used) { b=&bindings[i]; break; }
+    binding *b=watched_peer((uint8_t *)link+16);
+    if(b) {
+        if(b->watch_generation!=generation || b->watch_closing || (b->link && b->link!=link))return AUDIO_E_STALE;
+        if(b->ingress_error!=AUDIO_OK)return b->ingress_error;
+        if(b->native_pending)return AUDIO_E_BUSY;
+    } else for(unsigned i=0;i<2;++i)if(!bindings[i].used && !bindings[i].watching) { b=&bindings[i];break; }
     if (!b) return AUDIO_E_RESOURCE;
     b->link=link;
-    if (!native_idle(b)) { b->link=NULL; return AUDIO_E_BUSY; }
+    if (!native_idle(b)) { if(!b->watching)b->link=NULL; return AUDIO_E_BUSY; }
     b->lcid=lcid; b->task=osal_get_current_tid(); b->application=*app;
     audio_ssap_ops ops={b,task,send_packet,access_method,invoke,complete,fault};
     /* Preserve generation history across detach/rebind to reject old ingress. */
@@ -204,10 +279,10 @@ audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mt
     audio_result r=audio_ssap_init(&b->core,&ops);
     b->core.generation=previous;
     if (r==AUDIO_OK) r=audio_ssap_open(&b->core,generation,mtu,fragmentation,now_ms());
-    if (r!=AUDIO_OK) { b->link=NULL; return r; }
+    if (r!=AUDIO_OK) { if(!b->watching)b->link=NULL; return r; }
     unsigned int key=osal_irq_lock();
     b->head=0; b->count=0; b->ingress_error=AUDIO_OK;
-    b->used=1; b->deferred=0;b->detach_requested=0; osal_irq_restore(key); return AUDIO_OK;
+    b->used=1; b->deferred=0;b->detach_requested=0;if(b->watching)b->watch_lcid_known=1; osal_irq_restore(key); return AUDIO_OK;
 }
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,const uint8_t *p,uint16_t n)
 {
@@ -341,6 +416,11 @@ audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
         if(!task(b))return AUDIO_E_CONTEXT;
         return b->core.generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;
     }
+    for(unsigned i=0;i<2;++i)if(bindings[i].watching && bindings[i].watch_lcid_known && bindings[i].lcid==lcid) {
+        if(!task(&bindings[i]))return AUDIO_E_CONTEXT;
+        if(bindings[i].watch_generation!=generation)return AUDIO_E_STALE;
+        if(bindings[i].native_pending)return AUDIO_E_BUSY;
+    }
     return cs_tl_find_by_lcid(1,lcid)?AUDIO_E_BUSY:AUDIO_OK;
 }
 /* Read-only bounded control tracing is supplied only by an explicit fixture.
@@ -357,6 +437,7 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
     uint8_t *msg=message;
     unsigned int key=osal_irq_lock();
     binding *b=find(u16(msg));
+    if(!b)b=watched_ingress(u16(msg));
     if (!b) {
         osal_irq_restore(key); ++stats.delegated;
         __real_ssap_recv_tm_data_cbk(type,message); return;
@@ -375,6 +456,7 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
     }
     const uint8_t *p=buffer+4u+offset;
     uint16_t length=(uint16_t)(size-offset);
+    if(!b->used) { osal_irq_restore(key);++stats.delegated;native_enqueue(b,msg,buffer,size);return; }
     int owned=audio_ssap_owns(&b->core,p,length);
     if (!owned) {
         osal_irq_restore(key); ++stats.delegated;
@@ -406,6 +488,11 @@ void __wrap_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t leng
         __real_gle_ssap_delete_tl_link_by_addr(address,length,reason); return;
     }
     uint8_t peer[6]; memcpy(peer,address,sizeof(peer));
+    binding *watch=watched_peer(peer);
+    if(watch) {
+        if(!task(watch) || polling) { watch->ingress_error=AUDIO_E_CONTEXT;++stats.wrong_task;++stats.detach_failed;return; }
+        watch->watch_closing=1; /* invalidate BEFORE native deletion/callbacks */
+    }
     uint16_t closing[2]; unsigned count=0;
     for (unsigned i=0;i<2;++i) {
         binding *b=&bindings[i];

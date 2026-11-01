@@ -39,13 +39,15 @@ def audit_host_link(nm, disassembly):
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
     ingress=body('__wrap_ssap_recv_tm_data_cbk')
-    checks['bound_legacy_receive_posts_native_fsm']='<fsm_event_func_external>' in ingress
+    queue=body('native_enqueue')
+    checks['guarded_receive_reaches_owned_queue']='<native_enqueue>' in ingress
+    checks['bound_legacy_receive_posts_native_fsm']='<fsm_event_func_external>' in queue
     checks['legacy_execute_uses_epoch_guard']='<native_finish>' in body('native_execute')
     checks['legacy_cancel_uses_owner_cleanup']='<native_finish>' in body('native_cancel')
     checks['legacy_guard_keeps_original_consumer']='<ssap_recv_data_ind_cbk>' in body('native_finish')
     checks['legacy_guard_has_native_release']='<btos_free>' in body('native_finish')
     for callback in ('native_execute','native_cancel'):
-        checks['legacy_queue_installs_'+callback]=bool(re.search(r'\bl\.li\s+a[12],0x'+format(int(address(callback),16),'x')+r'\b',ingress))
+        checks['legacy_queue_installs_'+callback]=bool(re.search(r'\bl\.li\s+a[12],0x'+format(int(address(callback),16),'x')+r'\b',queue))
     checks['service_tree_calls_typed_adapter']='<cs_reg_character>' in body('cs_server_reg_tree')
     checks['typed_adapter_keeps_native_allocator']='<native_cs_reg_character>' in body('cs_reg_character')
     checks['original_registration_does_not_reenter']='<cs_reg_character>' not in body('native_cs_reg_character')
@@ -230,6 +232,10 @@ def audit_pcm_session_link(disassembly):
         'host_uses_session_rearm':('audio_ws63_host_rearm','audio_session_backend_rearm'),
         'session_checks_transport_quiescence':('audio_session_backend_rearm','audio_service_session_quiescent'),
         'session_rearms_real_core':('audio_session_backend_rearm','audio_backend_rearm'),
+        'host_watches_peer_before_bind':('ws63_audio_control_poll','ws63_native_ssap_watch_peer'),
+        'host_checks_prebind_faults':('ws63_audio_control_poll','ws63_native_ssap_watch_status'),
+        'host_retires_prebind_owner':('ws63_audio_control_poll','retire_pcm_watch'),
+        'prebind_retirement_checks_owner':('retire_pcm_watch','ws63_native_ssap_watch_retire'),
         'host_retires_peer_catalog':('ws63_audio_control_poll','audio_service_catalog_retire'),
         'host_retires_peer_properties':('ws63_audio_control_poll','audio_service_properties_retire'),
         'host_drains_connection_transitions':('ws63_audio_control_poll','audio_service_properties_connections_poll'),

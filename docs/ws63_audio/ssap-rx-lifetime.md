@@ -1,3 +1,5 @@
+Latest follow-up: [ssap-prebind-owner.txt](ssap-prebind-owner.txt) reserves an owner before initial peer radio activity and extends the native queued-copy guard to pre-binding RX. Its scope and remaining connection-callback boundary are recorded separately; historical results below retain their original source scope.
+
 # SSAP queued RX lifetime before PCM recovery
 
 2026-11-01. This is a WS63 native ABI repair, not an automatic-recovery or

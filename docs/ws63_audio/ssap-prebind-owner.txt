@@ -1,0 +1,112 @@
+WS63 pre-binding SSAP receive owner (2026-11-01)
+
+Problem / evidence
+  The first information exchange precedes ws63_native_ssap_bind. The previous
+  bound-only guard delegated these PDUs to ssap_recv_tm_data_cbk, which copies
+  envelope10/payload(size+4) into an external FSM event. Its delayed consumer
+  ssap_recv_data_ind_cbk resolves LCID at consumption, not original ingress;
+  original gle_fsm_free_arg cancellation frees only the envelope. Thus a bound
+  transport retirement witness did not account for earlier native queue borrows.
+  Pinned WS63 library/object/instruction evidence is already retained in
+  ssap-lifecycle-abi-20261101-r4 and docs/ws63_audio/ssap-rx-lifetime.md. The new
+  implementation reuses those audited allocation/callback ABIs, no new offset.
+  This is a static hazard; no prior hardware corruption is retroactively claimed.
+
+Implementation and ownership
+  platform/ws63_native_ssap.c adds watch_peer/status/retire. A watch is declared
+  by the owning Host before scan/advertising/connection; an already-present TL
+  rejects watch installation. The PCM fixture names its actual expected peer,
+  and filters discovery/connection notifications by that full address/type.
+  The watch reserves one of the SAME TWO existing binding records. Its early
+  RX uses the SAME FOUR native packet slots as bound RX, not another payload
+  queue. At most those slots own envelope+buffer allocations. No PCM heap use.
+
+  Before binding, native LCID lookup associates an incoming TL with the watched
+  peer. Its actual pointer and LCID are retained; link/address/owner/instance and
+  generation must still match at consume time. The ordinary original consumer
+  still handles every pre-bind PDU. No information exchange response or method
+  success is synthesized. Unwatched peers retain the original native path.
+  The ingress message remains borrowed; the adapter holds only its owned copy.
+
+  Binding adopts the reserved owner only when all pre-bind queued callbacks
+  have returned, no error/closing flag exists, and generation/TL match. It still
+  checks negotiated MTU and original request/task idle state. Callback reentrant
+  bind therefore returns BUSY. Initial info callbacks are not themselves treated
+  as proof that all pre-bind queue items have drained.
+
+  Native deletion invalidates the watch BEFORE deleting its TL. A queued old
+  PDU is discarded even if the allocator reuses the exact TL pointer and LCID.
+  Execute/cancel releases both allocations and decrements pending only after
+  all original application callbacks return. Queue exhaustion/allocation/cancel
+  faults are reported to the Host, not silently counted as successful protocol.
+  ISR ingress does not allocate or run application callbacks. Task ownership is
+  checked on reservation, lookup, bind and retirement. No FIFO/time-delay fence.
+
+  watch_retire requires exact peer/generation, owning Host, no live extension,
+  no native TL and zero queued borrows. An early attempt with no TL can also
+  retire. It does not free a live native object or force queue drainage. Failed
+  ingress can retire once actually quiescent. Per-slot generation history stays
+  after retirement, and rewatch of that retained peer rejects the same epoch.
+  This is a fixed two-owner table, not an unbounded persistent identity database.
+
+  app/audio_control.c installs the watch before initial radio activity, checks
+  its error during stages1..8, and retires it in normal release and failed-session
+  media/control/cache retirement BEFORE endpoint/core rearm. PREBIND_WATCH and
+  PREBIND_RETIRED are task-only markers; queued/delivered/discarded counts in the
+  latter are lifetime native control-message counts, not PCM/air acknowledgments.
+  No retry/backoff/reconnection is implemented by this patch. Stage99 still
+  ends in PARKED after the previous guarded endpoint rearm.
+
+Validation
+  host-prebind-owner-20261101-r3:36 ASan/UBSan models PASS. Actual adapter with
+  modeled native allocation/FSM/TL; covers early queue ownership, borrowed buffer
+  invalidation, pending/reentrant bind rejection, delete+exact-pointer/LCID reuse,
+  fresh epoch delivery, same-epoch rejection, two-owner capacity, wrong task/ISR,
+  both allocation failures, synchronous cancellation, queue overflow, no-TL early
+  attempt retirement, and unowned native delegation. All copied allocations and
+  pre-bind enqueue/deliver/discard counts reconcile.
+  r1 is retained: the new test initially expected3 successful early consumers
+  but its written scenarios execute2; corrected count without changing delivery
+  conditions. r2 passes; r3 additionally prevents a second task reserving another
+  owner while the existing Host owns a binding/watch.
+
+  build-pcm-prebind-owner-node1-20261101-r1 retains a call-site audit failure:
+  compiler outlined native_enqueue, while the old audit required FSM registration
+  in the outer wrapper. The revised audit checks wrapper->native_enqueue->FSM,
+  exact execute/cancel pointers in that helper, and original consumer/free exits.
+  This strengthens the recorded call chain; no behavior or radio verdict waived.
+  Final two-node r2 builds/audits/hardware are recorded below when complete.
+
+Reproduce
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW NEW_TIMER
+  These only build/audit; no flashing/reset. Standard serial_flash.py and
+  control_campaign.py hardware commands and node mapping in endpoint-rearm.txt
+  apply to new paths. They DO flash/reset authorized301/305. Original total PCM
+  verdict remains separate from watch ownership and safe parking evidence.
+
+Remaining boundaries
+  This covers native RX queued AFTER the watch on the declared peer. It does not
+  globally drain all Host queues, tag all native connection/discovery/timer
+  notifications, fix unowned peers, prove pre-bind failure recovery, or provide
+  multi-peer radio regression. Connection notification provenance/ordering must
+  still be audited before a manager reuses IDs. Need real backoff/cancellation,
+  new-parent attachment/resume, post-fault formal PCM, recovery stack phase9,
+  encryption, calibrated timing, long runs and complete ordinary SLE/M0-M5.
+
+Final candidate build evidence (hardware not yet executed at source milestone)
+  build-pcm-prebind-owner-node{1,2}-20261101-r2 both build/package and51 PCM
+  call-site checks pass. Host call-site audit also verifies the outlined queue
+  and unchanged native consumer. stack-pcm-prebind-owner-node{1,2}-20261101-r2,
+  timer-pcm-prebind-owner-node{1,2}-20261101-r2 retain static artifacts.
+  Audio allocated SRAM input sections67899B,writable67885B (+144B vscea1570e);
+  no new packet pool. Selected OPEN retained reservation2464B (+16B), not a peak
+  proof or total stack/RAM budget. Task stacks/EM/dynamic resources remain separate.
+  Signed SHA-256:
+  G/node1 8ac9ad88f886d1f0e500bbcdf6de4e74b0fce7721ad15b4b407b381e184e30eb
+  T/node2 1bb6500138684a3a0d6e616a124803618be7784c45ecdb4e10791e53b74b4289
+  Guard starts at the borrowed native TM callback. Upstream transport events
+  that have not yet reached that callback require their own lifetime/ordering
+  audit; this wrapper cannot retroactively tag them with an audio generation.

@@ -16,7 +16,14 @@ typedef struct {
     uint32_t info_rejected, info_unsolicited, info_validated;
     uint32_t native_queued,native_delivered,native_discarded,native_cancelled,native_alloc_failed;
     uint32_t detach_deferred;
+    uint32_t prebind_queued,prebind_delivered,prebind_discarded;
 } ws63_native_ssap_stats;
+/* Reserve an owner before initiating/accepting this peer connection. Guards
+ * pre-bind native RX using the same fixed packet slots as bound RX. Unwatched
+ * peers keep the original native path. Host-only; exact generation required. */
+audio_result ws63_native_ssap_watch_peer(const uint8_t address[6],uint32_t generation);
+audio_result ws63_native_ssap_watch_status(const uint8_t address[6],uint32_t generation);
+audio_result ws63_native_ssap_watch_retire(const uint8_t address[6],uint32_t generation);
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,
     int fragmentation,const audio_ssap_ops *application);
 /* Host-only peer lookup avoids treating public conn_id as a native LCID. */

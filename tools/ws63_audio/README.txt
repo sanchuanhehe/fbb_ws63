@@ -1269,3 +1269,11 @@ PCM fault endpoint rearm
   no new tool or queue expansion. REARM_RETIRED/FAULT_ENDPOINT_PARKED mean safe
   retirement and no source activity, NOT new audio or <=5s recovery. SESSION
   labels per-session endpoint and lifetime core counters. See endpoint-rearm.txt.
+
+Pre-binding SSAP owner
+  test_host.py covers early native RX queued before typed audio binding, using
+  the existing fixed native slots and original consumer. build_audio.py checks
+  ingress->owned enqueue->native FSM/callback pointers and control watch/retire
+  call edges; no additional device tool. PREBIND_RETIRED lifetime native-control
+  counts do not establish PCM reception/recovery. Same build/flash/capture
+  dependencies and effects as above. See docs/ws63_audio/ssap-prebind-owner.txt.
