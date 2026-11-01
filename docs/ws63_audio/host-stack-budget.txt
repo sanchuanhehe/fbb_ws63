@@ -352,3 +352,11 @@ frames, fault-path resource accounting, software stop/restart and automatic
 recovery. Then20ms/reconfiguration/security/full SLE and original M5 targets.
 The overall WS63 PCM goal remains ACTIVE and incomplete. This milestone neither
 replaces M0-M5 nor resolves the original instruction-level fault attribution.
+
+2026-11-01 TX ledger candidate (not a new whole-program bound)
+  stack-audit-tx-ledger-20261101-r1 examines build-pcm-tx-ledger-node1-20261101-r1.
+  Selected OPEN reserved-at-edge total2400B, entry-frame sum2432B; audio SRAM
+  allocated inputs62331B (+536 from fault-RX candidate61795). Owner-held final
+  TX counters and static Host report scratch avoid a large new automatic copy.
+  Snapshot and timing are observations, not proof of native outcomes. Runtime
+  measurements / exact firmware hashes follow tx-credit-ledger.txt.

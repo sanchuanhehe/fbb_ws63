@@ -3,6 +3,7 @@
 #include "audio_service_owner.h"
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
+#include "ws63_native_tx.h"
 /* One static Host-task object per Controller. Explicit partial backend:
  *320B/10ms duplex unencrypted profile only. Media opt-in requires real task
  * callbacks; SSAP START/STOP replies must await owner.completed_epoch/result.
@@ -17,6 +18,10 @@ typedef struct {
     audio_callbacks callbacks;
     audio_as_channel_request work;
     audio_iob_wire wire;
+    /* Owner-task snapshot immediately before native close resets its counters.
+     * Valid only after close succeeds; not a second resource owner. */
+    ws63_native_tx_stats tx_final;
+    uint8_t tx_final_valid;
     long task;
     uint64_t deadline_us;
     uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;

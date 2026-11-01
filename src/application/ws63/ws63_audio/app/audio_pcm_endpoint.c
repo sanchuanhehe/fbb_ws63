@@ -13,6 +13,7 @@ static struct {
     audio_result fault;
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
+    uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
 } endpoint;
 
@@ -125,6 +126,9 @@ static void report(void)
         (unsigned)s.rx_bytes,(unsigned)s.rx_late,(unsigned)s.rx_duplicate,(unsigned)s.rx_reordered,(unsigned)s.rx_overflow,
         s.tx_used,s.rx_used,s.credits,s.tx_high_water,s.rx_high_water,(unsigned)s.latency_verified,
         (unsigned)s.latency_unverified,(unsigned)s.local_residence_max_us);
+    osal_printk("[AUDIOPCM] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",
+        endpoint.reject_credit,endpoint.reject_full,endpoint.reject_state,endpoint.reject_busy,
+        endpoint.reject_expired,endpoint.irq);
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {
@@ -165,8 +169,17 @@ int audio_pcm_endpoint_poll(void)
         audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*160,pcm,sizeof(pcm));
         if(r==AUDIO_OK)r=audio_submit(endpoint.context,endpoint.tx,pcm,sizeof(pcm),endpoint.origin+(uint64_t)index*10000,&ticket);
         if(r==AUDIO_OK)++endpoint.submitted;
-        else if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT || r==AUDIO_E_QUEUE_FULL || r==AUDIO_E_STATE)++endpoint.rejected;
-        else endpoint.fault=r;
+        else {
+            switch(r) {
+            case AUDIO_E_NO_CREDIT:++endpoint.reject_credit;break;
+            case AUDIO_E_QUEUE_FULL:++endpoint.reject_full;break;
+            case AUDIO_E_STATE:++endpoint.reject_state;break;
+            case AUDIO_E_BUSY:++endpoint.reject_busy;break;
+            case AUDIO_E_TIMEOUT:++endpoint.reject_expired;endpoint.fault=r;break;
+            default:endpoint.fault=r;break;
+            }
+            ++endpoint.rejected;
+        }
         return 0;
     }
     default:return 0; /* peer-owned asynchronous STOP/RELEASE */

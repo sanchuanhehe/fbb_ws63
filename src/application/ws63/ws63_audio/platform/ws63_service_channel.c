@@ -195,10 +195,11 @@ static audio_result retire(ws63_service_channel *s)
     }
     if(s->native.native_retired && s->tx_open) {
         audio_result completed=tx_completions(s);if(completed!=AUDIO_OK)return completed;
+        ws63_native_tx_stats_get(&s->tx_final);
         audio_result r=ws63_native_tx_close(s->native.handle,s->generation);
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return fail(s,r);
-        s->tx_open=0;
+        s->tx_open=0;s->tx_final_valid=1;
     }
     if(s->native.native_retired && s->rx.initialized) {
         audio_result r=audio_periodic_stop(&s->rx);if(r!=AUDIO_OK)return fail(s,r);
@@ -292,7 +293,7 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,
     if(!s->tx_open) {
         r=ws63_native_tx_open(s->native.handle,s->generation,320);
         if(r!=AUDIO_OK)return fail(s,r);
-        s->tx_open=1;
+        s->tx_open=1;s->tx_final_valid=0;
         r=ws63_native_tx_pause(s->native.handle,s->generation);
         if(r!=AUDIO_OK)return fail(s,r);
     }

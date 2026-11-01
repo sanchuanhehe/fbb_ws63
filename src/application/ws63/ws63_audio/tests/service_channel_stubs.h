@@ -83,6 +83,8 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t g,uint32_t ticket,const u
 }
 audio_result ws63_native_tx_close(uint16_t h,uint32_t g)
 { assert(h==3 && g && retired);++tx_closes;tx_live=0;return AUDIO_OK; }
+void ws63_native_tx_stats_get(ws63_native_tx_stats *out)
+{ *out=(ws63_native_tx_stats){.submitted=7,.collected=7,.free=tx_live?2:0}; }
 static void receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 { (void)u;(void)h;(void)p;(void)i;++delivered; }
 static void sent_pcm(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)

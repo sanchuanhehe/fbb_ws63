@@ -1,0 +1,72 @@
+WS63 native TX retirement / credit ledger — 2026-11-01
+
+Scope and contract
+  Reference H10-H13: hi3322-reference.md. Firmware is still the experimental
+  plaintext 320B/10ms duplex service, two native credits, 60ms public RX buffer.
+  No scheduling, credit count, buffering or success gate change in this milestone.
+  Accepted submission != native resource retirement != air outcome != peer app RX.
+  The existing PD+8/+10 bit7 OK/TIMEOUT mapping remains UNVERIFIED and is not an
+  accurate proof of a timeout. This milestone retains it for comparison, records
+  raw state separately, and does NOT bless or broaden its public contract.
+  Resolving this mapping and representing unconfirmed results remains mandatory.
+
+Implementation
+  platform/ws63_native_tx.[ch]: collected_us and raw_valid per result. Timestamp
+  QUEUED expiration/security retirement as well as cancel/real native return.
+  Host take records three local TCXO stages: 0 submit->program, 1 program->return,
+  2 return->collect (DONE->FREE). Stages0/1 only for real native returns; stage2
+  covers all collected retirements. Zero is a valid timestamp. Backward time and
+  sum/count overflow are rejected into invalid counters, never huge delays.
+  Raw bins are PD+8 bit7 | (PD+10 bit7 << 1), collected once. They are NOT ACK bins.
+  ISR adds no printing, application callback, allocation or delay aggregation.
+  Native fixed resources are retained after DONE until owner-task take, regardless
+  of result. Counts are uint32 modulo; duration aggregates are uint64 with explicit
+  validity. Long-run independent analysis must account for count wrap.
+
+  platform/ws63_service_channel.[ch]: owner snapshot immediately before close;
+  valid only after close succeeds, invalidated on new OPEN. It owns no resources.
+  app/audio_service_session.c: after full channel retirement print one TX_LEDGER
+  and three TX_DELAY lines from that snapshot. No per-frame logging. Existing
+  post-close resource observation remains separate (snapshot is pre-close).
+  TX_LEDGER free=2 at safe pre-close is expected; actual reserved pools become0
+  in SERVICE_CHANNEL_RETIRED. A missing final ledger is not assumed quiescent.
+  raw00/raw80/raw08/raw88 correspond to status word bit7 combinations
+  (0,0)/(1,0)/(0,1)/(1,1). last8/last10 are complete last collected raw words.
+  No PD status is invented for a never-programmed cancellation/expiry/security.
+
+  app/audio_pcm_endpoint.c: distinguish submit credit/full/state/busy/expired
+  rejects. Fatal rejects stay fatal; no retry/delay policy change. Absolute source
+  cadence remains unchanged. Counters do not count RX or permit relaxed gates.
+
+Validation at candidate build (hardware pending at this commit)
+  artifacts/ws63-audio/host-tx-ledger-20261101-r3: 33 ASan/UBSan C groups PASS.
+  Earlier r1 failed linking a newly needed model snapshot; r2 found duplicate
+  existing stub. Resolved by one common fixture, no production workaround.
+  Native tests cover all four raw bit combinations, pre-program expiry/security,
+  failure with credit restoration, delayed collection, zero time, backward time,
+  no double collection, safe shutdown and new-OPEN snapshot invalidation.
+  build-pcm-tx-ledger-node1-20261101-r1 and node2-r1: successful isolated builds;
+  each config/Host/LLCP/service/PCM call-site audits pass. Exact source snapshots,
+  ELF/map/signed image SHA and build commands are in each manifest.json.
+  Node1 source snapshot predates only shared host-test fixture repair; candidate
+  executable sources match. This fact must be verified in release provenance.
+  stack-audit-tx-ledger-20261101-r1: selected OPEN reservation 2400B (entry sum2432),
+  allocated audio SRAM input sections62331B. Not full stack peak / RAM budget.
+  Runtime 8KiB Host stack <=7KiB engineering gate still applies.
+
+Reproduce (fresh output names; build command does not touch devices)
+  python3 tools/ws63_audio/test_host.py NAME --sanitize
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NAME --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/AUDIT
+  Use control-node2 for peer. Authorized serial_flash/control_campaign usage is
+  documented in tools/ws63_audio/README.txt; flash/reset commands modify devices.
+
+Next / uncompleted
+  Independent raw-log retirement/credit accounting and actual hardware stage
+  delays, then event-driven supply based on measured bottleneck. Trace native
+  status writes/clears/flush/teardown before changing outcome contract. Continue
+  H11 completion consumer and safe ISR->Host notification boundary. Separate RX
+  native/Host/callback/playback timing. Fault pool cleanup, software restart and
+  250ms/1s/4s automatic reconnect need actual new-session PCM verification.
+  No M0-M5, 100Hz, 99.9%, calibrated end-to-end latency, encryption, long-run,
+  ordinary SLE or third-party acceptance is newly claimed here.

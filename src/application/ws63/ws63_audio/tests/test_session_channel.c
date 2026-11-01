@@ -64,7 +64,6 @@ audio_result audio_service_properties_check_ap(uint8_t c,uint16_t cn,uint8_t a,c
 audio_result ws63_native_ssap_call(uint16_t l,uint16_t h,int command,const uint8_t *p,uint16_t n)
 { assert(l==4 && h==33 && !command && n<=sizeof(transport));memcpy(transport,p,n);transport_length=n;++transport_calls;return AUDIO_OK; }
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
-void ws63_native_tx_stats_get(ws63_native_tx_stats *out) { memset(out,0,sizeof(*out)); }
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */

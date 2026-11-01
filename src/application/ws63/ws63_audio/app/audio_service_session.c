@@ -301,6 +301,23 @@ audio_result audio_service_session_channel_event(uint32_t g,ws63_llcp_event e,ui
     if(!channel.bound)return AUDIO_E_STATE;
     return ws63_service_channel_event(&channel,g,e,op,w,r);
 }
+static __attribute__((noinline)) void tx_ledger_report(void)
+{
+    /* After native close, once per channel. Read the owner-held snapshot, not
+     * an additional large stack copy. Counts measure retirement, not peer RX. */
+    const ws63_native_tx_stats *s=&channel.tx_final;
+    osal_printk("[AUDIOPCM] TX_LEDGER generation=%u valid=%u submitted=%u programmed=%u returned=%u cancelled=%u expired=%u security=%u collected=%u free=%u queued=%u inflight=%u done=%u raw00=%u raw80=%u raw08=%u raw88=%u last8=%u last10=%u irq=%d\r\n",
+        channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
+        s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
+        s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
+    const ws63_native_tx_delay *stages[]={&s->submit_program,&s->program_return,&s->return_collect};
+    for(unsigned i=0;i<3;i++) {
+        const ws63_native_tx_delay *d=stages[i];
+        osal_printk("[AUDIOPCM] TX_DELAY generation=%u stage=%u samples=%u invalid=%u sum_us=%llu max_us=%llu scope=local-tcxo irq=%d\r\n",
+            channel.generation,i,d->samples,d->invalid,(unsigned long long)d->sum_us,
+            (unsigned long long)d->max_us,osal_in_interrupt());
+    }
+}
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
@@ -332,11 +349,13 @@ audio_result audio_service_session_channel_poll(void)
     if(was_ready && !reported_retired && channel.native.state==WS63_CHANNEL_CLOSED &&
        !channel.native.owned && !channel.tx_open && !channel.rx.initialized && !owner.associated && !owner.inflight && !owner.queued) {
         reported_retired=1;ws63_native_stats ns;ws63_native_iob_stats(&ns);
-        ws63_native_tx_stats ts;ws63_native_tx_stats_get(&ts);
+        /* Host owner only; snapshot API has no callback. */
+        static ws63_native_tx_stats ts;ws63_native_tx_stats_get(&ts);
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=%u fault=%d owner_fault=%d native=%u tx=%u rx=%u associated=%u queued=%u inflight=%u term_queued=%u term_ack=%u term_rx=%u term_failed=%u rx_used=%u txpd=%u buffers=%u irq=%d\r\n",
             owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
+        if(channel.media_enabled)tx_ledger_report();
     }
     return peer.failed?AUDIO_E_DATA:r;
 }

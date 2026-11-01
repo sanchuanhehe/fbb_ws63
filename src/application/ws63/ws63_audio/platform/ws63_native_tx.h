@@ -11,14 +11,25 @@ typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;
     uint64_t wire_counter;
-    uint64_t submitted_us,programmed_us,returned_us;
+    uint64_t submitted_us,programmed_us,returned_us,collected_us;
     uint16_t status8,status10,length;
     uint16_t native_event;
     uint8_t wire_sequence;
+    uint8_t raw_valid; /* Only a real INFLIGHT native retirement has PD status. */
     audio_result result;
 } ws63_native_tx_result;
 typedef struct {
+    uint64_t sum_us,max_us;
+    uint32_t samples,invalid;
+} ws63_native_tx_delay;
+typedef struct {
     uint32_t submitted,programmed,returned,cancelled,expired,invalid;
+    uint32_t security,collected;
+    /* Collected raw bit7 combinations: PD+8 bit7 | (PD+10 bit7 << 1).
+     * No ACK/TIMEOUT names: register meaning is still under ABI review. */
+    uint32_t raw[4];
+    uint16_t last_status8,last_status10;
+    ws63_native_tx_delay submit_program,program_return,return_collect;
     uint16_t free,queued,inflight,completed;
     /* Actual pointers reserved by this path, distinct from global free pools.
      * Does not attribute resources owned by ACB or any other native client. */

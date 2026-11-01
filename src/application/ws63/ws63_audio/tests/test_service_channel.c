@@ -15,6 +15,7 @@ int main(void)
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && closes==1 && s.native.owned && !tx_closes);
     assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
     retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.native.owned && !s.tx_open && !s.rx.initialized && !o.ap[0].present && !o.associated);
+    assert(s.tx_final_valid && s.tx_final.submitted==7 && s.tx_final.collected==7 && s.tx_final.free==2);
     /* The same parent can start a fresh channel after clean release. The
      * native owner must receive a new epoch, not stale received/ACK flags. */
     for(unsigned i=0;i<2;i++)o.ap[i]=s.work.ap[i];
@@ -22,7 +23,7 @@ int main(void)
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && !s.acked && !s.received);
     assert(ws63_service_channel_event(&s,1,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.native.epoch>epoch && !s.native.native_retired);
-    observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.associated==3);
+    observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.associated==3 && !s.tx_final_valid);
     method(&o,5,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
     now+=2000000;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT);
     assert(o.inflight && o.associated==3 && s.tx_open && s.rx.initialized && o.ap[0].present==7);

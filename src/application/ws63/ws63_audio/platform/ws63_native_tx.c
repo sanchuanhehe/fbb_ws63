@@ -212,9 +212,14 @@ void evt_task_gle_iob_prog_hci_data(void *env)
     slot *s=NULL;
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED && (!s || path.slots[n].order<s->order)) s=&path.slots[n];
     if(s) {
-        if(s->deadline<=uapi_tcxo_get_us()) { s->state=DONE;s->result.result=AUDIO_E_TIMEOUT;++path.stats.expired; }
+        if(s->deadline<=uapi_tcxo_get_us()) {
+            s->state=DONE;s->result.result=AUDIO_E_TIMEOUT;
+            s->result.returned_us=uapi_tcxo_get_us();++path.stats.expired;
+        }
         else if(path.env[264] || path.env[265] || encrypt_is_tx_mic_en(path.handle)) {
-            s->state=DONE;s->result.result=AUDIO_E_SECURITY;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_SECURITY);
+            s->state=DONE;s->result.result=AUDIO_E_SECURITY;
+            s->result.returned_us=uapi_tcxo_get_us();++path.stats.security;
+            ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_SECURITY);
         } else {
             memset(s->aux,0,32);put16(s->aux+4,s->result.length);putpointer(s->aux+24,s->buffer);
             evt_task_gle_iob_init_txpd(s->index);
@@ -242,6 +247,7 @@ int evt_task_gle_iob_tx_node_free(void *node)
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
             s->result.returned_us=uapi_tcxo_get_us();
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
+            s->result.raw_valid=1;
             s->result.result=!live()?AUDIO_E_CANCELLED:
                 ((s->result.status8&0x80u) && !(s->result.status10&0x80u))?AUDIO_OK:AUDIO_E_TIMEOUT;
             s->state=DONE;++path.stats.returned;
@@ -252,6 +258,17 @@ int evt_task_gle_iob_tx_node_free(void *node)
     }
     osal_irq_restore(k);return native_evt_task_gle_iob_tx_node_free(node);
 }
+static void delay_record(ws63_native_tx_delay *d,uint64_t start,uint64_t end)
+{
+    /* Host task only. Reject discontinuity/overflow rather than invent a delay.
+     * Zero is a valid timestamp; validity comes from the slot transition. */
+    if(end<start || d->samples==UINT32_MAX || end-start>UINT64_MAX-d->sum_us) {
+        if(d->invalid!=UINT32_MAX)++d->invalid;
+        return;
+    }
+    uint64_t elapsed=end-start;d->sum_us+=elapsed;++d->samples;
+    if(elapsed>d->max_us)d->max_us=elapsed;
+}
 audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
@@ -259,7 +276,17 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *
     if(r==AUDIO_OK) {
         cancel_pending();slot *s=NULL;
         for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==DONE && (!s || path.slots[n].order<s->order)) s=&path.slots[n];
-        if(s) { *out=s->result;s->state=FREE; } else r=AUDIO_E_BUSY;
+        if(s) {
+            s->result.collected_us=uapi_tcxo_get_us();
+            delay_record(&path.stats.return_collect,s->result.returned_us,s->result.collected_us);
+            if(s->result.raw_valid) {
+                path.stats.last_status8=s->result.status8;path.stats.last_status10=s->result.status10;
+                ++path.stats.raw[((s->result.status8>>7)&1u)|((s->result.status10>>6)&2u)];
+                delay_record(&path.stats.submit_program,s->result.submitted_us,s->result.programmed_us);
+                delay_record(&path.stats.program_return,s->result.programmed_us,s->result.returned_us);
+            }
+            ++path.stats.collected;*out=s->result;s->state=FREE;
+        } else r=AUDIO_E_BUSY;
     }
     osal_irq_restore(k);return r;
 }
