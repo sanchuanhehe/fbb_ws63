@@ -1277,3 +1277,12 @@ Pre-binding SSAP owner
   call edges; no additional device tool. PREBIND_RETIRED lifetime native-control
   counts do not establish PCM reception/recovery. Same build/flash/capture
   dependencies and effects as above. See docs/ws63_audio/ssap-prebind-owner.txt.
+
+Reconnect ordering ABI extraction
+  python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
+  Reuses Python3 and pinned riscv32 nm/ar/objdump; verifies Host/common library
+  hashes, unique definitions/function sections, retains objects/relocations and
+  commands in artifacts/ws63-audio/NEW. No device writes/reset. Covers initial
+  TM receive queue, native disconnect branch and registered callback dispatch;
+  no inferred C prototypes, offsets ported from Hi3322 or runtime pass. See
+  docs/ws63_audio/reconnect-order-abi.txt for direct evidence and unknowns.

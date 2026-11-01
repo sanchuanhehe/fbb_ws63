@@ -1,0 +1,66 @@
+WS63 native reconnect ordering: upstream queue evidence (2026-11-01)
+
+Source / reproducibility
+  python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
+  Python3 + pinned riscv32 nm/ar/objdump; read-only, no flash/reset/device access.
+  Final extraction:artifacts/ws63-audio/reconnect-order-abi-20261101-r2/.
+  manifest.json pins objects, function disassemblies and exact commands. r1 is
+  the smaller initial selection; r2 also includes lookup/release/dispatch callees.
+  Host libbth_gle.a SHA-256:
+  b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+  Common libbg_common.a SHA-256:
+  c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+  Both originals rechecked by the tool;18 function sections extracted from unique
+  definitions. This is native static evidence, not a hardware recovery result.
+
+Direct evidence (object-relative offsets, not linked image addresses)
+  gle_tm_ui.c.obj:gle_tm_data_recv +0..0x18 passes its input argument unchanged
+    to fsm_event_func_external as argument, with gle_tm_data_recv_core execution
+    and gle_fsm_free_arg cancellation. Thus there is an external FSM queue BEFORE
+    the borrowed SSAP TM callback. It is not covered by a copy made later there.
+
+  gle_tm_data.c.obj:gle_tm_data_recv_core +0x2a looks up the current LCID via
+    gle_dm_trans_find_lcid_node_by_lcid. It decodes a buffer pointer from message
+    bytes6..9; +0xae..0xce selects TCID/fixed-channel handler. +0x128..0x132 advances
+    the buffer offset by4, writes TCID bytes2..3 and invokes the borrowed handler
+    with type7. +0x86..0xaa releases payload then envelope, including no-LCID path.
+    Inference: a queued input is not inherently tied to the original native LCID
+    node just because its envelope carries that integer. Link-node reuse needs
+    an earlier ownership fence or a proven queue-retirement guarantee.
+
+  gle_tm_ui.c.obj:gle_tm_default_tcid_release +0x6 finds current LCID node and
+    +0x2c calls gle_tm_lcid_done. gle_tm_hlp.c.obj:gle_tm_lcid_done +0x6 removes
+    the node, +0x18 dispatches gle_tm_tcid_done, +0x4c/+0x68 frees retained nested
+    data/envelope, +0x92 frees the node allocation. This is not evidence that
+    previously posted gle_tm_data_recv events have all run/cancelled. Its callees
+    and native queue identities still require review; no blanket drain claim.
+
+  gle_cm_core.c.obj:gle_disconnect_create_cfm state2 branch:
+    +0xaa default TCID release -> +0xb4 security link release -> +0xc2 SSAP TL
+    deletion -> +0xce gle_cm_exter_cbk -> +0xd8 device link removal -> later free.
+    This gives an actual ordering for that branch, not all failure branches.
+    gle_cm_exter_cbk +0x20 obtains registered callback table; dispatch goes
+    through its jump table and indirect target. It does not itself identify the
+    final user callback's task or prove a service-queue acknowledgement.
+
+  gle_aa_connect_ui.c.obj:gle_cm_disconnection_cbk +0x3e calls
+    gle_access_link_release_response; that function +0xc finds by device handle,
+    +0x30 changes link state, +0x4a reports access-link status. Trace the registered
+    notification consumers before assuming final application callback retirement.
+
+WS63 design implications / unknowns
+  The5f5a5c58 pre-bind SSAP watch is necessary for the second queued native RX
+  copy and its cancellation, but it starts after the upstream TM consumer's LCID
+  lookup. Do not use its retirement as proof of global Host queue quiescence.
+  Next examine the upstream owned input envelope's producer/ownership and link
+  mapping, then gate/retire those events at their actual queue boundary while
+  retaining the original protocol consumer. Reuse bounded ownership where
+  possible; do not add a delay that merely hopes stale events will run first.
+  Also resolve the indirect native connection notification->service task9->Host15
+  path using the actual registered callbacks. The existing copied transition
+  mailbox fixes task ownership, but tags at delivery are not original provenance.
+  No private success callback, weakened PCM verdict, extra playback buffer or
+  shared local-generation assumption is justified by this analysis.
+  Backoff250ms/1s/4s,cancellation,new attach/resume and formal post-fault PCM remain
+  required implementation. M0-M5 is ACTIVE; no hardware recovery or full ordinary
+  SLE regression pass is claimed by extraction or queue models.

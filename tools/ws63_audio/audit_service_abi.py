@@ -33,6 +33,14 @@ LIFECYCLE_FUNCTIONS = (
     'gle_ssap_delete_tl_link_by_addr', 'gle_fsm_free_arg',
     'ssapc_read_rsp_handle', 'ssapc_task_event_callback', 'cs_task_free', 'cs_tl_done',
 )
+RECONNECT_FUNCTIONS = (
+    'gle_cm_connection_cbk', 'gle_cm_disconnection_cbk', 'gle_disconnect_create_cfm',
+    'gle_connection_create', 'gle_connection_release',
+    'gle_tm_controller_data_cbk', 'gle_tm_data_recv', 'gle_tm_data_recv_core',
+    'gle_tm_default_tcid_release', 'gle_tm_lcid_done',
+    'gle_cm_exter_cbk', 'gle_access_link_release_response',
+    'gle_dm_trans_find_lcid_node_by_lcid', 'gle_aa_get_cfm_cbk_proc',
+)
 LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
 
 
@@ -42,12 +50,13 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
     selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
+    selection.add_argument('--reconnect', action='store_true', help='audit native connection reports, disconnect ordering and upstream TM receive queue')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
         raise RuntimeError('Host ABI changed; do not reuse offsets')
-    if args.lifecycle and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
+    if (args.lifecycle or args.reconnect) and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
         raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
@@ -62,9 +71,9 @@ def main():
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    functions = LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
+    functions = RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
     libraries = [(HOST_LIB, symbols, functions)]
-    if args.lifecycle:
+    if args.lifecycle or args.reconnect:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
         libraries.append((COMMON_LIB, common_symbols, LIFECYCLE_COMMON))
@@ -85,9 +94,9 @@ def main():
             records[function] = {'library':str(library), 'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
-        'selection':'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
+        'selection':'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
-        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle else None,
+        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')
