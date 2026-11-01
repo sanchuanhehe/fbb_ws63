@@ -141,6 +141,54 @@ def cadence_observation(data):
             'scope':'local source polling and global native counters only; no RF loss cause, successful TX or calibrated E2E claim'}
 
 
+def rx_phase_observation(data):
+    """Bounded scheduler-to-parent phase samples; never use bad RX timestamps."""
+    def parse(label,fields):
+        pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(n.encode()+rb'=(-?\d+)' for n in fields)+rb' irq=0\r?\n'
+        return [dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
+    headers=parse('RX_PHASE','result generation group_ticks event_step descriptors errors bit0 missing_done samples saturated first last first_event last_event'.split())
+    rows=parse('RX_PHASE_ROW','i n event scheduled status local fine remote remote_fine window ref age_us rx rx_fine'.split())
+    native=re.findall(rb'\[AUDIOPCM\] RX_NATIVE descriptors=(\d+) errors=(\d+) ',data)
+    checks={'one_boot':data.count(b'[AUDIOCTRL] BOOT')==1,'one_header':len(headers)==data.count(b'[AUDIOPCM] RX_PHASE ')==1,
+            'row_count':len(rows)==data.count(b'[AUDIOPCM] RX_PHASE_ROW '),
+            'bounded_sampling':False,'descriptor_accounting':False,'valid_metadata':False,'sample_errors':False}
+    if len(headers)==1:
+        h=headers[0];n=h['descriptors']
+        # Avoid allocation proportional to a corrupt/long-run descriptor count.
+        expected=list(range(1,min(n,4)+1))+[i*32 for i in range(1,13) if i*32<=n]
+        checks['bounded_sampling']=(0<n<=0xffffffff and h['samples']==len(rows)==len(expected) and
+            [r['i'] for r in rows]==list(range(len(rows))) and [r['n'] for r in rows]==expected)
+        checks['descriptor_accounting']=(all(0<=v<=0xffffffff for v in h.values()) and h['result']==0 and
+            h['generation']>0 and 0<h['group_ticks']<=65535 and 0<h['event_step']<=255 and h['saturated']==0 and
+            0<=h['bit0']<=h['errors']<=n and 0<=h['missing_done']<=h['errors'] and
+            (h['first']==h['last']==h['first_event']==h['last_event']==0 if not h['errors'] else
+             1<=h['first']<=h['last']<=n and 0<=h['first_event']<=65535 and 0<=h['last_event']<=65535) and
+            len(native)==1 and tuple(map(int,native[0]))==(n,h['errors']))
+        checks['valid_metadata']=bool(rows) and all(
+            0<=r['event']==r['scheduled']<=65535 and 0<=r['status']<=65535 and
+            all(0<=r[k]<2**30 for k in ('local','remote','rx')) and
+            0<=r['fine']<125 and 0<=r['remote_fine']<125 and 0<=r['window']<=65535 and
+            0<r['ref']<=0xffffffff and 0<=r['age_us']<=100000 and 0<=r['rx_fine']<=1023
+            for r in rows)
+        bad=[r for r in rows if not r['status']&0x8000 or r['status']&0x3b3f]
+        checks['sample_errors']=(len(bad)<=h['errors'] and
+            sum(bool(r['status']&1) for r in rows)<=h['bit0'] and
+            sum(not bool(r['status']&0x8000) for r in rows)<=h['missing_done'] and
+            all(h['first']<=r['n']<=h['last'] for r in bad))
+    # Keep the initial acquisition jump separate: ordinal4 is the first
+    # reference candidate, never promote this projection to E2E clock quality.
+    baseline=next((r for r in rows if r['n']==4),None)
+    for r in rows:
+        r['rx_timestamp_valid']=bool(r['status']&0x8000 and not r['status']&0x3b3f and r['rx_fine']<=125)
+        if baseline and r['n']>=4 and checks['valid_metadata'] and checks['descriptor_accounting']:
+            events=(r['scheduled']-baseline['scheduled'])&0xffff
+            ticks=(r['remote']-baseline['remote'])&((1<<30)-1)
+            if ticks>=1<<29:ticks-=1<<30
+            r['relative_parent_phase_us']=ticks*125+r['remote_fine']-baseline['remote_fine']-(events//headers[0]['event_step'])*headers[0]['group_ticks']*125 if events<32768 and events%headers[0]['event_step']==0 else None
+    return {'pass':all(checks.values()),'checks':checks,'headers':headers,'rows':rows,
+            'scope':'one-boot native descriptor and scheduled parent projection (WS63 125us group ticks); raw bad RX timestamps are untrusted; NOT PCM, root cause, E2E or drift-recovery acceptance'}
+
+
 def fault_pool_checks(data):
     """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
     names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()

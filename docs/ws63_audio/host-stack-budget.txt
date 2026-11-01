@@ -384,3 +384,11 @@ replaces M0-M5 nor resolves the original instruction-level fault attribution.
   timer1 lease uses the existing ROM driver pool (outside this component sum).
   No new task stack. Deadline ISR does not enqueue Host work or run the app.
   Native timer IRQ can service other clients; no whole IRQ WCET/stack bound.
+
+RX phase candidate (2026-11-01; build-pcm-rx-phase-node{1,2}-20261101-r2)
+  Separate per-owner phase capture adds1480B allocated SRAM input total:
+  audio64679B/writable64665B, not full system RAM. Selected OPEN2432B and entry
+  sum2464B unchanged. ISR recorder entry48B; task reader32B/report176B. These
+  do not include complete callers, ROM or interrupt context. Source, modeled
+  checks and static evidence are in rx-phase-observation.txt; hardware watermarks
+  remain pending for this candidate. 8KiB/7KiB engineering gate unchanged.

@@ -328,6 +328,19 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
         rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
         rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
+    static ws63_iob_rx_phase_stats phase;static ws63_iob_rx_phase row;
+    memset(&phase,0,sizeof(phase));
+    audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
+    osal_printk("[AUDIOPCM] RX_PHASE result=%d generation=%u group_ticks=%u event_step=%u descriptors=%u errors=%u bit0=%u missing_done=%u samples=%u saturated=%u first=%u last=%u first_event=%u last_event=%u irq=%d\r\n",
+        pr,phase.generation,phase.group_ticks,phase.event_step,phase.descriptors,phase.errors,phase.bit0,phase.missing_done,phase.samples,
+        phase.saturated,phase.first_error_ordinal,phase.last_error_ordinal,phase.first_error_event,phase.last_error_event,osal_in_interrupt());
+    for(unsigned i=0;pr==AUDIO_OK && i<phase.samples;i++) {
+        pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,i,&row);
+        if(pr!=AUDIO_OK)break;
+        osal_printk("[AUDIOPCM] RX_PHASE_ROW i=%u n=%u event=%u scheduled=%u status=%u local=%u fine=%u remote=%u remote_fine=%u window=%u ref=%u age_us=%u rx=%u rx_fine=%u irq=%d\r\n",
+            i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
+            row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
+    }
 }
 audio_result audio_service_session_channel_poll(void)
 {

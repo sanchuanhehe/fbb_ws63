@@ -244,6 +244,7 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
 #ifdef WS63_AUDIO_LLCP
 extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
 extern audio_result ws63_native_iob_sync_acquired(void *);
+extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,uint16_t);
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
 void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count)
 {
@@ -256,6 +257,8 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         }
         const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
         uint16_t status=u16(pd+2);
+        ws63_native_iob_rx_phase_record(env,event_count,status,
+            u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
         ++stats.rx_descriptors;stats.last_rx_status=status;
         if(!(status&0x8000u))++stats.rx_missing_done;
         if(status&0x3b3fu)++stats.rx_masked;

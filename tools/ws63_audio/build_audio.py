@@ -231,6 +231,8 @@ def audit_pcm_session_link(disassembly):
         'completion_wait_uses_kernel':('ws63_native_work_wait','LOS_EventRead'),
         'wake_has_static_initialization':('ws63_native_work_signal_enable','LOS_EventInit'),
         'native_retirement_signals_worker':('evt_task_gle_iob_tx_node_free','ws63_native_work_notify'),
+        'native_rx_records_bounded_phase':('evt_task_gle_iob_process_rx_desc_isr','ws63_native_iob_rx_phase_record'),
+        'retired_report_reads_phase':('tx_ledger_report','ws63_native_iob_rx_phase_read'),
         'boot_leases_deadline_timer':('audio_task','ws63_native_deadline_init'),
         'endpoint_arms_absolute_deadline':('audio_pcm_endpoint_poll','ws63_native_deadline_at'),
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),

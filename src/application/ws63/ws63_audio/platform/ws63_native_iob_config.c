@@ -44,6 +44,7 @@ typedef struct {
     ws63_iob_map_status map_status;
     uint32_t last_local;
     uint16_t last_event,apply_event,acquisition_window;
+    uint16_t last_fine,last_remote_fine;
     uint8_t have_schedule,pending_window;
     uint32_t syncword;
     uint16_t handle;
@@ -51,6 +52,9 @@ typedef struct {
     audio_result admission;
 } binding;
 static binding slots[2];
+/* Separate from binding/map_status so construction assignment and existing
+ * status callers do not acquire a larger transient stack frame. */
+static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16]; } rx_phase[2];
 static binding *pending;
 static uint16_t *pending_handle;
 static long pending_owner;
@@ -82,6 +86,50 @@ static binding *owned(void *env)
 }
 static int constructing(void)
 { return pending && !osal_in_interrupt() && osal_get_current_tid()==pending_owner; }
+void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
+    uint32_t rx_coarse,uint16_t rx_fine_raw)
+{
+    unsigned k=osal_irq_lock();binding *b=owned(env);
+    if(b && b->config.follow_parent && b->have_schedule) {
+        unsigned i=(unsigned)(b-slots);ws63_iob_rx_phase_stats *h=&rx_phase[i].stats;
+        if(h->descriptors!=UINT32_MAX) {
+            uint32_t ordinal=++h->descriptors;
+            h->event_step=((const uint8_t *)env)[49];
+            int error=!(status&0x8000u) || (status&0x3b3fu);
+            if(status&1u)++h->bit0;
+            if(!(status&0x8000u))++h->missing_done;
+            if(error) {
+                if(!h->errors) { h->first_error_ordinal=ordinal;h->first_error_event=event; }
+                ++h->errors;h->last_error_ordinal=ordinal;h->last_error_event=event;
+            }
+            volatile uint16_t *s=sed(b->handle);
+            if(s && h->samples<16 && (ordinal<=4 || !(ordinal%32u))) {
+                ws63_iob_rx_phase *r=&rx_phase[i].rows[h->samples++];
+                *r=(ws63_iob_rx_phase){.ordinal=ordinal,.local_tick=b->last_local,
+                    .remote_tick=b->map_status.remote_begin,.reference_sequence=b->map_status.reference_sequence,
+                    .reference_age_us=b->map_status.reference_age_us>UINT32_MAX?UINT32_MAX:(uint32_t)b->map_status.reference_age_us,.rx_coarse=rx_coarse,
+                    .event=event,.scheduled_event=b->last_event,.status=status,.fine=b->last_fine,
+                    .remote_fine=b->last_remote_fine,.window=s[10],.rx_fine_raw=rx_fine_raw};
+            }
+        } else h->saturated=1;
+    }
+    osal_irq_restore(k);
+}
+audio_result ws63_native_iob_rx_phase_read(uint16_t handle,uint32_t generation,
+    ws63_iob_rx_phase_stats *out,unsigned index,ws63_iob_rx_phase *row)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+                              rx_phase[i].stats.generation==generation) {
+        *out=rx_phase[i].stats;
+        if(row && index>=out->samples)result=AUDIO_E_ARGUMENT;
+        else { if(row)*row=rx_phase[i].rows[index];result=AUDIO_OK; }
+        break;
+    }
+    osal_irq_restore(k);return result;
+}
 static void write_map(volatile uint16_t *s,const uint8_t map[10])
 {
     const unsigned offsets[5]={14,15,16,69,70};
@@ -295,6 +343,7 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             }
             if(r==AUDIO_OK) {
                 b->last_local=get32(info);b->last_event=counter;b->have_schedule=1;
+                b->last_fine=(uint16_t)(get16(info+10)%125u);b->last_remote_fine=map.remote_begin.fine_us;
                 if(memcmp(map.sed_map,b->config.sed_map,10)) ++b->map_status.switches;
                 memcpy(b->config.sed_map,map.sed_map,10);
                 memcpy(b->lm+76,map.sed_map,10); /* native lm_gle_iob_sed_init input */
@@ -417,6 +466,8 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
+    memset(&rx_phase[b-slots],0,sizeof(rx_phase[0]));rx_phase[b-slots].stats.generation=c->generation;
+    rx_phase[b-slots].stats.group_ticks=c->group_ticks;
     b->map_status.generation=c->generation;
     uint16_t handle=UINT16_MAX;
     pending=b; pending_handle=&handle; pending_owner=osal_get_current_tid();

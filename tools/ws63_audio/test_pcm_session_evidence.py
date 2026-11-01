@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -218,6 +218,46 @@ class TxCreditEvidence(unittest.TestCase):
                         (b'samples=5 invalid=0 sum_us=1000',b'samples=5 invalid=1 sum_us=1000'),
                         (b' max_us=300',b' max_us=30'),(b'TX_PUBLIC_DELAY ',b'MISSING_PUBLIC_DELAY ')):
             self.assertFalse(tx_notification_checks(modern.replace(old,new))['pass'],(old,new))
+
+
+class RxPhaseEvidence(unittest.TestCase):
+    def trace(self):
+        lines=['[AUDIOCTRL] BOOT',
+            '[AUDIOPCM] RX_NATIVE descriptors=416 errors=247 extra=0',
+            '[AUDIOPCM] RX_PHASE result=0 generation=1 group_ticks=80 event_step=1 descriptors=416 errors=247 bit0=247 missing_done=0 samples=16 saturated=0 first=170 last=416 first_event=169 last_event=415 irq=0']
+        for i,n in enumerate([1,2,3,4]+list(range(32,385,32))):
+            # Cross both the 16-bit event and 30-bit coarse clock boundaries.
+            event=(65530+n)&65535
+            remote=((1<<30)-500+n*80)&((1<<30)-1)
+            bad=n>=170
+            lines.append(f'[AUDIOPCM] RX_PHASE_ROW i={i} n={n} event={event} scheduled={event} status={0x8081 if bad else 0x8080} local={remote} fine=20 remote={remote} remote_fine={30+n//32} window=80 ref={n} age_us=456 rx=999 rx_fine={999 if bad else 100} irq=0')
+        return ('\n'.join(lines)+'\n').encode()
+    def test_wrap_and_bad_timestamp_do_not_fake_clock_evidence(self):
+        result=rx_phase_observation(self.trace())
+        self.assertTrue(result['pass'],result['checks'])
+        self.assertEqual(result['rows'][-1]['relative_parent_phase_us'],12)
+        self.assertFalse(result['rows'][-1]['rx_timestamp_valid'])
+        self.assertTrue(result['rows'][0]['rx_timestamp_valid'])
+        # Corrupted RX clock never changes the independent parent projection.
+        changed=rx_phase_observation(self.trace().replace(b'rx=999',b'rx=123456'))
+        self.assertEqual(changed['rows'][-1]['relative_parent_phase_us'],12)
+    def test_event_step_is_not_assumed_one(self):
+        data=self.trace().replace(b'event_step=1',b'event_step=2').replace(b'group_ticks=80',b'group_ticks=160')
+        result=rx_phase_observation(data)
+        self.assertTrue(result['pass'])
+        self.assertEqual(result['rows'][-1]['relative_parent_phase_us'],12)
+    def test_corrupt_or_incomplete_observations_fail(self):
+        data=self.trace()
+        for old,new in ((b'samples=16',b'samples=15'),(b'errors=247',b'errors=0'),
+            (b'bit0=247',b'bit0=0'),(b'first=170',b'first=400'),(b'result=0',b'result=-3'),
+            (b'group_ticks=80',b'group_ticks=0'),(b'event_step=1',b'event_step=0'),(b'saturated=0',b'saturated=1'),
+            (b'age_us=456',b'age_us=100001'),(b'irq=0',b'irq=1'),(b'i=15 n=384',b'i=15 n=383'),
+            (b'rx_fine=999',b'rx_fine=1024'),(b'fine=20',b'fine=125'),
+            (b'descriptors=416',b'descriptors=4294967296'),(b'ref=1 ',b'ref=0 ')):
+            self.assertFalse(rx_phase_observation(data.replace(old,new))['pass'],(old,new))
+        self.assertFalse(rx_phase_observation(data+data)['pass'])
+        self.assertFalse(rx_phase_observation(data+b'[AUDIOCTRL] BOOT\n')['pass'])
+        self.assertFalse(rx_phase_observation(b'')['pass'])
 
 
 if __name__=='__main__':unittest.main()

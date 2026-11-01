@@ -283,3 +283,12 @@ exercised. This is WS63 hardware evidence of the sampled ownership transition,
 not proof of Hi3322 release semantics or full WS63 recovery. Strict fault-pool and
 PCM verdicts remain FAIL. Exact hashes, invalid trigger trial and normal role
 regressions:deadline-wake.txt,artifacts/ws63-audio/fault-deadline-wake/release.json.
+
+H10/H14 follow-up: source credit retirement and parent-relative RX phase are
+separate observations. WS63 `rx-phase-observation.txt` adds bounded owner-based
+RX/scheduler records to investigate reverse-role native rejects without widening
+the80us acquired window or changing60ms playback buffering. This is a WS63
+measurement design, not a transferred Hi3322 clock algorithm. Bad native RX clock
+fields are retained raw and excluded from phase calculations. Root cause and
+continuous drift correction remain unverified; formal callback and PCM verdicts
+remain authoritative. H12 automatic new-session recovery is still unfinished.

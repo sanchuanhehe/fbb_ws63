@@ -74,4 +74,22 @@ typedef struct {
 /* Task observation only; retained after retirement until this slot is reused.
  * Event-map installation counts are NOT valid RX or application delivery. */
 audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out);
+/* Bounded phase evidence only. Never changes scheduling or trusts an errored
+ * RX timestamp. First4 descriptors then every32nd, at most16 records per owner.
+ * Task reads one row at a time; no large shared-Host stack snapshot.
+ * Retained after retirement/deinit for reporting; slot reuse clears the data
+ * and rejects the previous generation, just like the existing map report. */
+typedef struct {
+    uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;
+    uint32_t first_error_ordinal,last_error_ordinal;
+    uint16_t first_error_event,last_error_event;
+} ws63_iob_rx_phase_stats;
+typedef struct {
+    uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;
+    uint16_t event,scheduled_event,status,fine,remote_fine,window,rx_fine_raw;
+} ws63_iob_rx_phase;
+void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
+    uint32_t rx_coarse,uint16_t rx_fine_raw);
+audio_result ws63_native_iob_rx_phase_read(uint16_t handle,uint32_t generation,
+    ws63_iob_rx_phase_stats *stats,unsigned index,ws63_iob_rx_phase *row);
 #endif

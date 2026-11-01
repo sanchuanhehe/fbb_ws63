@@ -29,6 +29,8 @@ int ws63_native_llcp_ack(void *e,uint16_t h,const volatile uint8_t *p,uint32_t n
 void native_evt_task_gle_iob_connection_established(void *e,uint8_t index)
 { assert(e && index==0);((uint8_t *)e)[118]=1;++established; }
 audio_result ws63_native_iob_sync_acquired(void *e) { assert(e==env && nesting);return AUDIO_OK; }
+void ws63_native_iob_rx_phase_record(void *e,uint16_t event,uint16_t status,uint32_t coarse,uint16_t fine)
+{ assert(e==env && nesting);(void)event;(void)status;(void)coarse;(void)fine; }
 void em_free_gle_rx_desc(uint8_t);
 static unsigned parsed;
 void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t count)

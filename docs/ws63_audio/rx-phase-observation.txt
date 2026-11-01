@@ -1,0 +1,88 @@
+Bounded runtime RX phase observations — 2026-11-01
+
+Purpose and limits
+  Predecessor e419e0f72. Previous bec86689 role-swapped short trials show native
+  errors142/142 and formal RX174/173 in reverse, versus errors0/0 and RX298/299
+  forward. Source skips0/0 or1/0 and retired credits2 do not explain this gap.
+  This change observes the native schedule and parent projection; it changes no
+  window, deadline, credit, PCM payload or acceptance rule. No drift fix claimed.
+
+Evidence and hypothesis
+  Local pinned library evidence:artifacts/ws63-audio/abi-native-tx-r1/
+  evt_task_gle_iob_process_rx_desc_isr.asm and
+  evt_task_gle_iob_connection_established.asm, with object/library hashes and
+  extraction commands in result.json. RXPD+2 bit0 takes early release, full
+  error mask0x3b3f excludes bit6, and first establishment is gated by env+118.
+  This establishes rejection, not the hardware meaning of bit0 (do not call it
+  CRC). The formal adapter centers the first acquired T window at a future
+  instant and narrows to80us; ongoing fine-phase correction has not been found
+  in the inspected path. Coarse offset adjustment alone is not drift tracking.
+  Phase drift beyond the window is a hypothesis, not the demonstrated cause.
+  Hi3322 H10/H14 and H12 remain lifecycle references, not WS63 register ABI or
+  evidence of a Hi3322 playback clock algorithm. See hi3322-reference.md.
+
+Implementation and ownership
+  platform/ws63_native_iob_config.[ch]: two owner-bound records separate from
+  the large binding construction temporary. Per owner stats48B +16 rows40B;
+  binding adds4B; report uses one static48B stats and40B row. Check final map for
+  actual allocated SRAM/alignment. First4 descriptors and every32nd thereafter,
+  maximum16 rows; counters saturate with an explicit flag. No ring overwrite.
+  Record only for validated owner with an accepted schedule, under IRQ lock.
+  No allocation, logging, radio-time read, callback or reschedule in the hook.
+  Captures existing schedule event/local instant, parent projection/ref age,
+  current SED window and raw RX clock/fine/status. Failed RX timestamps remain
+  untrusted. A record's scheduled event must match RX event in replay; mismatch
+  is evidence to investigate, never silently treated as a valid phase sample.
+  Getter is task-only, matches handle/generation and copies one row. Retired
+  snapshots survive deinit like the prior map report; reuse clears the slot and
+  rejects old generation. Session report clears its scratch before the getter.
+  app/audio_service_session.c prints RX_PHASE/ROW only after normal retirement,
+  alongside native counters. No per-frame printk. Generic printer's behavior
+  remains external; this is not a whole-program no-heap claim.
+
+Read-only replay
+  python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Existing campaign is the only hardware runner. BOOT rx_phase=1 requires a
+  separate rx_phase_observation result. It checks one boot, native counts,
+  bounded exact sampling, raw error counts, task context and clock field ranges.
+  Relative parent phase starts at ordinal4, excluding initial acquisition;
+  16-bit events and30-bit coarse clocks wrap; the recorded native env49 step
+  converts event increments to groups, rather than assuming one per group. Only projection deltas are used,
+  never corrupted RX timestamp deltas. Event gaps>=32768 are ambiguous.
+  The125us multiplier comes from WS63 native scheduling, not Hi3322 Host HCI.
+  This observation does not alter PCM verdict, certify RF status, validate drift
+  recovery or establish calibrated end-to-end latency. Sparse samples cannot
+  prove behavior between records or after the16th retained sample.
+
+Verification (candidate, no new hardware result yet)
+  host-rx-phase-20261101-r1 failed at link: session model lacked new reader stub.
+  r2 failed lifecycle assertion: deinit preserves retired snapshots by design.
+  r3 and final r4 sanitizer runs:34/34 groups pass. New model tests exercise pre-schedule,
+  bounded416-descriptor capture, raw errors, IRQ getter rejection, wrong index,
+  old generation, retirement, deinit and same-handle reuse. Model radio only.
+  Python evidence14 groups and control19 pass; wrap, corrupted timestamps,
+  malformed counters, truncated samples, extra boot and IRQ counterexamples.
+  Final linked call-edge audit includes ISR->record and retired report->reader.
+  Build, stack audit and hardware observations will be recorded below separately.
+
+Reproduce build (serial; does not flash)
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 \
+    tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+    --service-properties --service-config --service-channel --pcm-session
+  Repeat for node2 with a new output name. Hardware flash/reset follows existing
+  authorized serial_flash.py/control_campaign.py workflow, not the read-only
+  evidence parser. Baseline320B/10ms/60ms and original failure logs preserved.
+
+Final candidate build/static results
+  build-pcm-rx-phase-node{1,2}-20261101-r2:29/29 PCM linked edges pass.
+  r1 builds are superseded by recorded native event-step support, never flashed.
+  stack-rx-phase-node1-20261101-r3 and node2-20261101-r1: selected OPEN2432B,
+  entry sum2464B; audio SRAM inputs64679B/writable64665B, +1480B versusbec86689.
+  Added owner buffers1376B, binding fields8B and static report scratch88B account
+  for1472B; remaining8B input allocation change is compiler/linker accounting.
+  record/read/report entry frames48/32/176B; not full nested IRQ/context bounds.
+  timer-rx-phase-node{1,2}-20261101-r2:packed patch/ROM checks pass. Earlier stack
+  node1-r1 and timer-r1 commands used an incomplete build path and failed before
+  analysis; retained, not counted as successful audits. All audits are static.
+  Hi3322 original four manifest SHA256 values rechecked, all match; no re-extract
+  or Hi3322 hardware test. Formal WS63 short hardware trial remains next step.

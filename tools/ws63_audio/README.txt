@@ -1132,3 +1132,14 @@ New BOOT, STOP, fault or disconnect invalidates the prior streaming condition.
 Recorded control_epoch_offsets and uart_offsets identify the actual trigger scope.
 This avoids warm UART START bytes from post-flash operation triggering a fault
 before the experiment's new startup. Invalid earlier runs remain retained failures.
+
+Bounded RX phase evidence (existing campaign/replay)
+  BOOT rx_phase=1 advertises RX_PHASE plus up to16 RX_PHASE_ROW records after
+  normal retirement. analyze_control.py RUN --output NEW_JSON reads UART logs,
+  checks native counter/sample accounting and reports relative parent projection
+  across native clock/event wrap. It never derives time from bad RX timestamps.
+  No extra hardware access or modifications; use the existing campaign/flash
+  tools explicitly to run a new candidate. The separate observation cannot turn
+  PCM FAIL into PASS or certify drift recovery/latency. Test with:
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  Implementation, limits and evidence:docs/ws63_audio/rx-phase-observation.txt.
