@@ -154,7 +154,8 @@ Physical-role exchange60s, same93041623 images (2026-11-02)
   Thus BOTH physical mappings now have one60s plaintext run. One-hour/day,
   encryption, calibrated timing, repeated lifecycle/recovery and SLE still open.
 
-One-hour baseline initiated (2026-11-02; result PENDING)
+One-hour baseline initiation record (2026-11-02; PENDING at initiation;
+  superseded by completed FAILURE below, historical startup evidence retained)
   build-pcm-duration3600-node{1,2}-20261102-r1: both retain134 firmware source
   files matching current component source (same firmware code as930416237),
   each54 PCM link checks pass, timer audits pass, stack reports retained.
@@ -174,3 +175,80 @@ One-hour baseline initiated (2026-11-02; result PENDING)
   formal callback/deadline/content counts,16-bit SDU wrap, timer/credit/stop
   accounting and source provenance. Then run exchanged physical roles; do not
   equate one mapping or plaintext stability with M5 or secure final firmware.
+
+One-hour baseline completed: real receive failure (2026-11-02)
+  control-pcm-duration3600-20261102-r1 ended normally, control_complete,
+  3609.598769s observed after resets. Both CONFIG/OPEN/START/STOP/RELEASE
+  complete, no crash/stack overflow/fault. Firmware code is930416237, not the
+  later HCI node-owner candidate fcc6eb912 (not flashed in this experiment).
+  The signed image hashes and reproduction command above remain applicable.
+
+                              G301/node1          T305/node2
+    TX submitted                 360000              359995
+    source rejected                   0                   5
+    source skipped                    0                   0
+    formal PCM RX                 65521               65521
+    digital consumed              65521               65521
+    content errors / duplicates      0/0                 0/0
+    zero fill                    294472              294471
+    RX bytes                   20966720            20966720
+    native delivered/released   359986              359992
+    service stopped                   3                   0
+    service pushed                65521               65521
+    service push_failed          294462              294471
+    periodic stale               294206              294215
+    periodic duplicates             256                 256
+    periodic invalid/overflow       0/0                 0/0
+    final public TX/RX pools        0/0                 0/0
+    final native credits              2                   2
+    Host peak/8192B                 2968                2968
+    local max RX/consume us        70541               70859
+    local stream span us     3600075741          3600009188
+
+  Public ingress/accepted/delivered/consumed all65521 per board; no public
+  rejection/cancellation/expiry accounts for the missing294k frames. Native RX
+  continues while the periodic layer rejects incoming counters. No per-frame
+  PCM printing was enabled. Four captured CRCs independently regenerate and
+  endpoint content-error counts are0, but neither substitutes for missing data.
+  G->T callback delivery65521/360000=18.20027778%; T->G65521/359995=
+  18.20053056%. Thus this is an actual sustained-delivery failure, independent
+  of the retained legacy pcm_tx_success condition. Zero samples are not success.
+
+  Initial formal sequences G14,T15; T65536-15=65521. Application missing-state
+  timestamps661381982us(G),661677390us(T) lie near the first16-bit group/event
+  boundary relative to local stream origins6065830/6356616us. This correlates
+  with a native event/base-counter carry defect; it does not yet prove the
+  writer or justify clearing the periodic replay filter. Audit native cal_basecnt,
+  SED+70/+72/+74 and env+164/+232/+236, including other writers/ROM boundaries.
+  Model extended counters65535->65536 are not hardware wrap proof. Keep genuine
+  counter/SDU metadata; do not synthesize acceptance from PCM bytes.
+
+  Native RX observations continued, but missing formal PCM did not trigger
+  successful audio recovery. No automatic-recovery success can be claimed from
+  the absence of a crash. Investigate this failure exit separately from radio
+  sync observations and preserve the approved1s/5s recovery requirements.
+
+  Native TX programmed/returned/collected equals submitted on each board,
+  final queued/inflight/done0, all resultsUNCONFIRMED. Credit, wake and deadline
+  independent ledgers PASS; they do not prove RF delivery. T tracking seen350048,
+  requested9971,applied9970,cancelled1,busy9972,invalid/pending/fault0,max4us.
+  Local latency above has no cross-device clock calibration/error bound, so
+  <=100ms E2E is still unverified. All719995 bit13 samples0; see
+  tx-outcome-contract.md for the distinct raw-field conclusion.
+
+  Original control-result.json and independent-replay.json are exactly equal,
+  aggregate FAIL; duration_observation FAIL on formal_counts for both boards.
+  Evidence373files, all independently SHA-256 checked:
+    artifacts/ws63-audio/pcm-duration3600-evidence-20261102-r1/release.json
+    artifacts/ws63-audio/pcm-duration3600-evidence-20261102-r1/independent-check.json
+  The index retains134 source files per image matching930416237, ELF/map/signed
+  binaries, both successful flash/reset records, UART, static audits and logs.
+  Read-only reproduction (exit1 reflects the retained failed experiment):
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-duration3600-20261102-r1 --output artifacts/ws63-audio/control-pcm-duration3600-20261102-r1/NEW_REPLAY.json
+
+  Next: native counter carry and recovery failure exit, then natural rollover
+  with formal callbacks, role exchange and renewed one-hour runs. Do not spend
+  the exchanged one-hour run repeating this known defective baseline. Secure
+  PCM, calibrated E2E,640B reconfiguration,1000 lifecycles,100 recoveries per
+  role, complete ordinary SLE and24h candidate runs remain unaccepted. M0-M5
+  goal stays active; this failure is not hidden by successful resource release.
