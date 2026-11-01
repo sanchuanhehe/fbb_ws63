@@ -518,6 +518,29 @@ static void method_complete(void *u,uint32_t gen,uint16_t handle,audio_result re
 }
 static void method_fault(void *u,audio_result result) { (void)u; fail("method_fault",(unsigned)result); }
 static const audio_ssap_ops method_ops={NULL,NULL,NULL,access_method,unsupported_method,method_complete,method_fault};
+static void log_hex(char *out,const uint8_t *bytes,unsigned length)
+{
+    static const char hex[]="0123456789abcdef";
+    for(unsigned i=0;i<length;i++) {
+        out[2*i]=hex[bytes[i]>>4];out[2*i+1]=hex[bytes[i]&15u];
+    }
+    out[2*length]=0;
+}
+static void log_parent(unsigned sample,const ws63_iob_parent *parent,audio_result prior)
+{
+    /* Task-local55 bytes; no shared scratch, IRQ lock or per-byte log calls.
+     * A single native print removes application-created inter-record gaps;
+     * it does not guarantee atomicity of every underlying console backend. */
+    char peer[13],wire[21],sed[21];
+    log_hex(peer,parent->peer,sizeof(parent->peer));
+    log_hex(wire,parent->llcp_map,sizeof(parent->llcp_map));
+    log_hex(sed,parent->sed_map,sizeof(parent->sed_map));
+    const audio_radio_reference *r=&parent->reference;
+    osal_printk("[AUDIOCTRL] PARENT sample=%u acb=%u generation=%u role=%u seq=%u interval=%u duration88=%u duration92=%u timeout_native=%u addr_type=%u peer=%s wire_map=%s sed_map=%s revalidated=1 prior_result=%d irq=%d\r\n",
+        sample,parent->acb,r->generation,r->role,r->sequence,r->interval_ticks,
+        parent->duration_88_ticks,parent->duration_92_ticks,parent->timeout_native,
+        parent->address_type,peer,wire,sed,prior,osal_in_interrupt());
+}
 static int clock_observation(unsigned sample)
 {
     if(clock_samples>=sample) return 1;
@@ -542,15 +565,7 @@ static int clock_observation(unsigned sample)
     osal_printk("[AUDIOCTRL] CLOCK_REFERENCE sample=%u generation=%u role=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u age_us=%u instant=%u delay_us=37 projected=%u projected_fine=%u quality=uncalibrated irq=%d\r\n",
         sample,r.generation,r.role,r.sequence,r.event_count,r.remote_tick,r.local_tick,r.local_fine_us,
         r.interval_ticks,(unsigned)(t-r.observed_us),instant,target.coarse,target.fine_us,osal_in_interrupt());
-    osal_printk("[AUDIOCTRL] PARENT sample=%u acb=%u generation=%u role=%u seq=%u interval=%u duration88=%u duration92=%u timeout_native=%u addr_type=%u peer=",
-        sample,parent.acb,r.generation,r.role,r.sequence,r.interval_ticks,parent.duration_88_ticks,
-        parent.duration_92_ticks,parent.timeout_native,parent.address_type);
-    for(unsigned i=0;i<6;i++) osal_printk("%02x",parent.peer[i]);
-    osal_printk(" wire_map=");
-    for(unsigned i=0;i<10;i++) osal_printk("%02x",parent.llcp_map[i]);
-    osal_printk(" sed_map=");
-    for(unsigned i=0;i<10;i++) osal_printk("%02x",parent.sed_map[i]);
-    osal_printk(" revalidated=1 prior_result=%d irq=%d\r\n",prior,osal_in_interrupt());
+    log_parent(sample,&parent,prior);
     ws63_audio_control_log_map("MAP",sample);
 
     return 1;

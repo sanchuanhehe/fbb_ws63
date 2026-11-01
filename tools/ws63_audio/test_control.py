@@ -319,6 +319,11 @@ class ControlEvidence(unittest.TestCase):
             log+=b'[AUDIOCTRL] PARENT_RETIRED result=-3\n'
             check=lambda data: all(parent_context_checks(data,node,role,3,refs)[0].values())
             self.assertTrue(check(log))
+            temperature=b'xo update temp:4,diff:0,xo:0x3083c\r\n'
+            # Observed hardware failure: never repair an interrupted record
+            # by stripping arbitrary native diagnostics. Separate lines are OK.
+            self.assertFalse(check(log.replace(b'peer=',b'peer='+temperature,1)))
+            self.assertTrue(check(temperature+log))
             for old,new in ((b'PARENT sample=1',b'MISSING sample=1'),(b'acb=3',b'acb=2'),
                 (b'generation=1',b'generation=2'),(b'seq=105',b'seq=106'),(b'interval=80',b'interval=40'),
                 (b'duration88=4',b'duration88=0'),(b'duration92=8',b'duration92=81'),

@@ -17,7 +17,8 @@ Hi3863/WS63 数字 PCM 双向单播：持续执行计划
   原总FAIL保留；反向G父连接快照另被温补日志插入，四项观测失败亦保留。
   详见sustained-pcm.txt及source-origin-duration60-hardware-evidence-20261102-r1。
 - 下一步：同源码1小时持续实验，定位源时钟与无线周期长期漂移并完善持续映射；
-  修正父连接快照多次打印造成的交错，继续32事件无同步恢复、
+  父连接快照已改为单次日志提交，72项主机模型及双端构建通过，尚未烧录，
+  待当前1小时采集结束后验证；继续32事件无同步恢复、
   640B正常协商、安全、全SLE及原定长测/循环验收。详见startup-supply.txt、
   fault-recovery.txt、native-counter-carry.txt和Hi3322参考H29～H32。
 

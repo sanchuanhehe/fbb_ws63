@@ -2,6 +2,18 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-02 parent snapshot logging candidate (hardware pending)
+  build-pcm-parent-record-node1/node2-20261102-r1: selected OPEN2432B unchanged;
+  clock_observation entry288->352B after inlining55-byte local hex preparation.
+  log_hex0B, osal_printk64B, native OsVprintf304B entries. Static component SRAM
+  inputs70440B each, excludes vendor/heap/stacks/EM/alignment as before.
+  Native formatter may allocate512B for records over its256B initial buffer;
+  do not count it as component static RAM or claim all logging is heap-free.
+  Only startup snapshot output changes; steady per-frame behavior unchanged.
+  Both packed timer audits and72 sanitized host groups pass, not stack hardware
+  acceptance. Current1h run has preceding images; no updated stack watermarks
+  claimed. See sustained-pcm.txt and551-file parent-record-build-evidence index.
+
 Observed failure (not a modeled success)
 -----------------------------------------
 artifacts/ws63-audio/control-pcm-session-20261101-r1 is the first real public PCM

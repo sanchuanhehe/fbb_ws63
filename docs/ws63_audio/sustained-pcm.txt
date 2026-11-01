@@ -106,6 +106,39 @@ One-hour phase candidate: launch record, result pending
   a separate source/firmware identity and must not rewrite this run's results.
   Sustained phase drift, calibrated E2E, encryption/fullSLE and M0-M5 remain open.
 
+Parent snapshot interleaving fix (built, NOT installed during1h capture)
+  app/audio_control.c prepares peer/LLCP-map/SED-map in55 task-local bytes and
+  emits PARENT through one osal_printk call, replacing30 calls. Exact schema,
+  validated snapshot and prior_result remain unchanged; no parser rule, native
+  state or interrupt masking changes. This removes application-created gaps,
+  not a proof that every console backend is atomic. The old failure remains.
+
+  SDK osal_debug.c calls ConsoleVprintf. Candidate linked OsVprintf has256-byte
+  initial storage and LOS_MemAlloc/Free extension. The observed parent line is
+  244 bytes; conservative maximal-width fields produce310 bytes includingCRLF.
+  Such a line may use the existing512-byte formatter extension at the two startup
+  samples: no claim of heap-free SDK formatting or full latency bound. Component
+  scratch is fixed per call; no shared static scratch or per-frame logs added.
+
+  host-parent-record-20261102-r1:72 ASan/UBSan groupsPASS, covering one print,
+  exact fields, unchanged source snapshot, high bytes/zero maps/wide counters
+  and termination. parent-record-parser-tests-20261102-r1.log:19 groupsPASS;
+  an interrupted peer field still fails, a separate temperature line is allowed.
+  These are models, not hardware console/concurrency acceptance.
+
+  build-pcm-parent-record-node{1,2}-20261102-r1 complete,140 source files each
+  match candidate; timer auditsPASS, selected OPEN2432B, component SRAM70440B.
+  clock_observation352B (was288B; helper inlined),log_hex0B,osal_printk64B,
+  OsVprintf304B entry frames; not complete task/formatter/interrupt peak bounds.
+  Signed images:
+    node1 917e0cf6f41ab335787b730dbded6fc2261c2001c4c2c33a3bac409cda834709
+    node2 2873769fc056ec19fbdc8d6c4ae1b3a604af88ddae812f71740c87bbc386f4a1
+  parent-record-build-evidence-20261102-r1/result.json pins551 build/audit/test
+  files. Reproduce with test_host.py NEW --sanitize, unittest test_control and
+  existing60s build/stack_audit.py/audit_timer.py commands. No hardware touched;
+  current1h capture stays on previous source-origin images. This fix's runtime
+  stack/log concurrency and physical-role validation await that capture's end.
+
 Purpose
   Advance the existing formal320B/10ms duplex PCM source/sink beyond3s. Preserve
   original3s and two1s restart defaults and every historical aggregate result.
