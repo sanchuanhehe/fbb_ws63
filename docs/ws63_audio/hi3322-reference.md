@@ -369,3 +369,13 @@ STOP/START experiment, retaining new-generation callback content and old-resourc
 quiescence evidence. It uses the same native channel until final release. Hi3322
 static notification/release evidence does not prove this works on WS63; hardware
 results and remaining multi-session/automatic recovery limits are reported apart.
+
+0c695cb9 WS63 follow-up: both physical mappings perform two1s public PCM streams
+with one normal software restart, fresh generation digests and STOP pools0/credit2.
+Final native TX nodes/RX/TXPD/buffers retire; all air TX outcomes remain UNCONFIRMED.
+DONE-to-Host-take means362-602us across endpoints, not acknowledgement or peer RX.
+A premature peer START is rejected until new binding, then succeeds by normal
+retry. This is WS63 runtime evidence for bounded normal reuse, not Hi3322 hardware
+or automatic fault recovery. Full multi-epoch periodic accounting/acceptance still
+incomplete; exact counts,hashes,commands and FAILs:pcm-software-restart.txt and
+two-cycle-evidence-20261101-r1/release.json. Original M0-M5 goal stays active.

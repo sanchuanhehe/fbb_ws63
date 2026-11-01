@@ -450,3 +450,9 @@ Bounded two-cycle software restart candidate (pcm-software-restart.txt)
   entry480B unchanged. Both32-check linked and packed timer audits pass.
   Hardware pending. These are component inputs/local frames, not whole-system,
   ROM, interrupt or encrypted-path peak bounds; live8KiB/7KiB gate remains.
+  0c695cb9 hardware two-cycle role exchange: four endpoints peak2920B/8192B,
+  no overflow during configuration,OPEN,START,STOP,RELEASE and parent close.
+  Streaming snapshots remain bounded/live but only last epoch detail retained;
+  earlier stream maximum remains included in subsequent STOP watermark. No
+  encrypted/fault/context upper bound. two-cycle-evidence-20261101-r1/release.json
+  pins actual logs; complete PCM checker remains FAIL as documented separately.

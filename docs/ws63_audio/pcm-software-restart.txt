@@ -72,3 +72,95 @@ Candidate build evidence
   node1:60e7c57ed96d0ba31457b2823aaa1319114fdc66e1bb3e8af3af011fccb0455b
   node2:d4643222a939a822396f2ac2e1b3e4436f899f0fd6a101f87352639c42e0b19e
   Hardware STOP/START, role exchange and per-phase watermarks remain pending.
+
+First physical role trial (candidate0c695cb9, not overall acceptance)
+  control-pcm-two-cycle-forward-20261101-r1:301G/client,305T/server.
+  Four authorized flash records will accompany the role-exchange evidence.
+  Both122 archived component sources match0c695cb9 exactly. Each direction's
+  source is320B/10ms,60ms target cache,plaintext,2 native credits; client requests
+  STOP after1s in each of two streams. A single configured native channel is kept
+  paused between streams. No intermediate reset, fabricated ACK or core reset.
+  Public event sequence on both boards:
+    DISCOVER1 CONFIGURE1 ENABLE1 START1 STOP2 START2 STOP3 RELEASE4
+  The digits are public generations; native channel generation remains1.
+  A premature second START gets actual0301020c, then fresh binding/retry gets
+  03010200. Both real START responses precede their public completion events.
+
+  Per-cycle deltas(G thenT):
+    cycle0:TX100/106, formalRX101/100, consumed94/97, cancel-after7/3;
+    cycle1:TX100/101, formalRX96/100, consumed90/97, cancel-after6/3.
+  Each STOP publicTX/RX0,credits2. Formal callback digests for both generations
+  independently regenerate; content/duplicate/zero/skip/reject/IRQ errors0.
+  Different TX/RX totals include explicit STOP boundaries, not an inferred RF
+  delivery percentage: G native207=8 service-stopped+199 public ingress;
+  199=2 state-refused+197 formal;197=184 consumed+13 cancelled-after-callback.
+  T200 formal=194 consumed+6 cancelled-after. Cancel-before/expiry0 both.
+  Last-epoch periodic counters97/100 are not whole-channel totals; first-epoch
+  periodic history is missing, so full multi-epoch ledger is still unverified.
+
+  Final native TX submitted/programmed/returned/collected200/207,FREE2 and all
+  QUEUED/INFLIGHT/DONE0. All200/207 air outcomes remain UNCONFIRMED. Native RX
+  descriptors253 each/errors0, queued/delivered/released207/200,used0; actual
+  channel-retired rows have native,TX,RX,associated,queues,TXPD,buffers0.
+  DONE->Host-take local mean525.275/601.783us,max973/2565us. This is resource
+  turnaround, not transmission acknowledgement or peer application delivery.
+  Stack phase checkpoints peak2920/8192B; no overflow. Local PCM residence maxima
+  70490/61109us are uncalibrated local measurements, not E2E100ms acceptance.
+
+  Independent replay exactly matches original FAIL. Separate restart,credit,
+  notification,cadence,deadline,RX phase and tracking observations pass. Full
+  checker rejects single-cycle boot/wire/lifecycle/order/deferred trace/stack
+  and periodic-ledger assumptions plus unknownTX; those FAILs remain visible.
+  This is evidence for two normal streams with one software restart, not automatic fault recovery,
+  99.9% delivery,1000 cycles,encrypted PCM or full M0-M5 acceptance.
+
+Role exchange and evidence closure for this bounded experiment
+  control-pcm-two-cycle-reverse-20261101-r1:305G/client,301T/server.
+  Per-cycle deltas(G thenT):
+    cycle0:TX100/104, formalRX99/100, consumed93/97, cancel-after6/3;
+    cycle1:TX100/101, formalRX96/100, consumed90/97, cancel-after6/3.
+  Again all STOP snapshots publicTX/RX0,credits2; callback content/duplicate,
+  zero-fill,skips,submission refusals and IRQ callbacks0. Generation1/2 digests
+  both match independent regeneration. Final native retirement has TXPD,buffers,
+  RX slots,queued/inflight/DONE0; all200/205 TX outcomes remain UNCONFIRMED.
+  Native RX descriptors252 each/errors0,queued/delivered/released205/200.
+  G205=8 service-stopped+197 public ingress;197=2 state refusals+195 formal;
+  195=183 consumed+12 cancelled-after. T200=194 consumed+6 cancelled-after.
+  Last periodic epoch97/100, not lifetime totals. No pre-callback cancellations
+  or expiry. DONE->Host-take local mean524.030/361.863us,max962/1320us;
+  local PCM residence maxima63889/61012us, not calibrated E2E evidence.
+  Phase watermarks again2920/8192B and no overflow for exercised paths.
+  Independent replay matches original FAIL. The limited observations listed for
+  forward pass here too. No single-cycle/full PCM acceptance gate was weakened.
+
+  Source0c695cb9. Evidence manifest:
+  artifacts/ws63-audio/two-cycle-evidence-20261101-r1/release.json
+  pins112 files: two builds and122 matching archived source files per build,
+  both stack/timer audits, two raw-log campaigns with equal independent replay,
+  four flash metadata records(exit0), tests and tools. Component sources are
+  compared against the exact commit; manifest pins the build/artifact files.
+  Previous admission behavioral counterexample remains separately pinned by
+  restart-admission-evidence-20261101-r1/release.json. Original failures retained.
+
+  Device-changing reproduction (existing authorization, app0x230000):
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 460800
+  Each NEW_FLASH must be new. Install
+  node1 on client and node2 on peer, wait for both flash_exit0 before campaign.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/build-pcm-two-cycle-node1-20261101-r1 --node2-build artifacts/ws63-audio/build-pcm-two-cycle-node2-20261101-r1 --client-serial 23121301 --seconds 60
+  For reverse,
+  install node1 on23121305,node2 on23121301 and select client23121305.
+  The campaign resets once before the experiment, never between its two streams.
+  Read-only replay:
+  python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+  Exit1 is expected for preserved full-checker FAIL; inspect restart_observation
+  separately. Do not turn that limited verdict into a full acceptance result.
+
+Next required engineering work
+  Retain per-epoch assembly/phase/stack evidence rather than replacing the first
+  epoch on restart; validate full multi-epoch ownership, wire transactions and
+  completion/credit results. Only then extend bounded automation to many cycles.
+  Current one software restart per physical mapping does not exercise RELEASE
+  then rediscovery, parent loss, remote reset, authentication, automatic backoff
+  or creation of a new native session. Those paths still need safe old-resource
+  retirement before reconfiguration and renewed formal PCM delivery. Keep
+ 250ms/1s/4s policy, baseline320B/10ms/60ms and original M0-M5 gates unchanged.
