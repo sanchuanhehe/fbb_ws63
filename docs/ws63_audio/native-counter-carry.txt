@@ -179,3 +179,61 @@ Swapped physical roles started (2026-11-02; PENDING)
   same process; do not restart from UART silence. No starvation-watchdog image
   has been flashed. Preserve original/replay results and count all rejected,
   missing, cancelled and zero-filled frames when this run completes.
+
+Swapped physical roles completed (2026-11-02)
+  The preceding PENDING run ended normally at729.672461s after resets;
+  termination_reason=control_complete. PID2025604 is absent and original result
+  exists. No reset or rebuild interrupted the capture. Same38b385d9 images,
+  G305/node1,T301/node2; the later public-starvation fix was NOT installed.
+
+  Metric                                    G305            T301
+  submitted                                 72000           72004
+  rejected / skipped                        0 / 0           1 / 0
+  formal callback RX                        71998           72000
+  digital consumed                          71992           71997
+  bad / duplicate                           0 / 0           0 / 0
+  zero fill                                 1               0
+  local max receive-to-consume us            65523           63004
+  native starts / cancels                    72030 / 0       72030 / 0
+  carry / high / low                         1 / 1 / 6494    1 / 1 / 6494
+  counter fault                             0               0
+  periodic accepted / delivered              71999 / 71999   72000 / 72000
+  periodic stale / duplicate / invalid       0 / 0 / 0       0 / 0 / 0
+  native queued / delivered / released       72003 each      72000 each
+  native errors                             1               0
+  final public TX/RX/nativeRX used           0 / 0 / 0       0 / 0 / 0
+  final credit                              2               2
+  Host peak / stack size                    2968 / 8192     2968 / 8192
+
+  Independent parser replay exactly equals the original aggregate FAIL.
+  Both fail historical pcm_callback_counts and pcm_tx_success gates; do not
+  rewrite these as full PCM PASS. The duration observer passes G but fails T:
+  one rejection and72004 submissions differ from its nominal72000-frame gate.
+  Preserve these measured totals, do not normalize them to the expected count.
+  Credit, wake, deadline and native counter ledgers independently PASS.
+  Both complete normal protocol STOP/RELEASE with no fault or stack overflow.
+  Four captured sample CRCs per end independently regenerate; endpoint checks
+  all received frames, but this is not an external full-payload capture.
+
+  Accepted-source denominator only: G->T formal72000/72000=100%, consumed
+  71997/72000=99.99583333%; T->G formal71998/72004=99.99166713%, consumed
+  71992/72004=99.98333426%. The latter excludes one rejected attempt from its
+  denominator; report the rejection alongside it. Local timestamps cannot
+  establish calibrated <=100ms cross-device latency. No security/SLE long-test
+  acceptance or general clock-drift bound inferred from this twelve-minute run.
+  Both directions remain beyond the former65521-frame stall after a natural
+  counter wrap; this establishes the specific observed repair in both physical
+  role mappings, not all cancellation/high-counter/security paths.
+
+  Evidence:artifacts/ws63-audio/pcm-counter-carry-reverse-evidence-20261102-r1/
+  release.json pins557 files: original/replayed reports, UART, copied capture
+  tools, both exact builds/source snapshots and flash records. Review base
+  ff1196f9; application hashes unchanged from the earlier38b385d9 table.
+  Reproduce the earlier750s command with --client-serial 23121305 and a fresh
+  run directory. Read-only replay:
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-counter-carry-reverse-20261102-r1 --output /tmp/counter-reverse-review.json
+  Parser exits1 because original full gates fail; independent equality is the
+  validation criterion for replay, not a replacement for hardware acceptance.
+  All144004 additional raw TX samples have bit13=0; no change to UNCONFIRMED.
+  Next: validate the already-built starvation exit with bounded Host loss, then
+  resume one-hour/recovery/stop repetition/security/full SLE work. Goal ACTIVE.

@@ -613,3 +613,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   queued paths and potential timer-argument lifetime risks; no full security drain
   or encrypted admission is claimed. Follow security-abi.txt; active one-hour
   baseline remains on the original images and is not interrupted.
+
+2026-11-02 swapped-role natural counter carry completed:
+  Same38b385d9 candidate, G305/T301,720s duplex. FormalRX71998/72000,
+  bad/duplicate0; carry1 each, periodic stale/duplicate0, final pools0/credit2.
+  T submitted72004/rejected1; G zero-filled1. Original aggregateFAIL retained;
+  duration observer T FAIL, no calibrated E2E/security/full SLE acceptance.
+  See native-counter-carry.txt and pcm-counter-carry-reverse-evidence-20261102-r1.
+  Both physical mappings now have bounded natural-wrap evidence; do not repeat
+  this short trial as a substitute for one-hour/24h or missing recovery gates.
