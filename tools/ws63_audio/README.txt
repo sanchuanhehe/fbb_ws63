@@ -1490,3 +1490,12 @@ Security ABI extraction (read-only, no firmware change or device access)
   or symbol/section mismatches fail closed. See docs/ws63_audio/security-abi.txt
   for verified offsets and unimplemented secure-PCM boundaries; extraction is
   not encryption/M4 acceptance. Other selection modes are mutually exclusive.
+
+Native security notification fence
+  test_host.py NEW --sanitize includes five security queue lifetime/context
+  cases in test_native_connection; model passes are not pairing/crypto RF passes.
+  PCM builds retain connection-link-audit.json requiring original auth/encryption
+  producers to use the existing notification wrapper. Final Host reporting adds
+  SECURITY_NOTIFICATIONS_RETIRED, independent of CONNECTION_RETIRED. Zero counts
+  in plaintext do not validate real security processing. No standalone duplicate
+  queue tool is needed; see docs/ws63_audio/security-abi.txt for coverage/gaps.

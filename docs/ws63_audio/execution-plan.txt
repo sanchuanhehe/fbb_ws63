@@ -574,3 +574,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   metadata, standard-derived ISO material before scheduling, encrypted capacity
   and failure/lifecycle validation. Plaintext sustained hardware work proceeds
   independently; complete M0-M5 scope and all failed/unverified gates remain.
+
+2026-11-02 security notification fence implementation (hardware pending)
+  Existing bounded native notification pool now includes auth/encryption3/4,
+  keeps producer/consumer lifetime until both return and separates security
+  accounting.58 sanitized models pass, including five new queue/race/context
+  cases. Native security-FSM drain, exact peer/parent generation binding and
+  real encrypted IOB admission remain open; zero plaintext security counts
+  are not acceptance. One-hour baseline remains on its original firmware.

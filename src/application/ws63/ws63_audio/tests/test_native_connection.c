@@ -18,10 +18,10 @@ void __real_btsrv_register_msg_handle_func(uint32_t group,connection_handler fn)
 void btsrv_handle_sle_connection_msg(connection_message *m)
 {
     assert(!locked && !irq && tid==9);++called;
-    if(m->group!=12 || m->id!=0) { ++other;return; }
+    if(m->group!=12 || (m->id!=0 && m->id!=3 && m->id!=4)) { ++other;return; }
     /* Simulate Host preemption DURING application callback: seeing down must
      * not permit rearm before native node removal/message free finishes. */
-    tid=15;assert(ws63_native_connection_quiescent()==(stats.faults?AUDIO_E_STATE:AUDIO_E_BUSY));tid=9;
+    tid=15;assert(ws63_native_connection_quiescent()==((stats.faults || security_stats.faults)?AUDIO_E_STATE:AUDIO_E_BUSY));tid=9;
     free((void *)m->argument);++freed;
 }
 void btsrv_handle_ssaps_msg(connection_message *m)
@@ -44,17 +44,19 @@ int32_t __real_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t arg,ui
     assert(count<CONNECTION_SLOTS+1);queue[count++]=(connection_message){group,id,arg,a,b};
     if(synchronous) {
         consume();
-        if(group==12 && id==0)assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        if(group==12 && (id==0 || id==3 || id==4))assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
     }
     return 0;
 }
-static int32_t post(void)
+static int32_t post_id(uint32_t id)
 {
-    void *p=malloc(18);assert(p);memset(p,0,18);
-    int32_t result=__wrap_btsrv_send_simple_msg(12,0,(uintptr_t)p,0,0);
+    size_t bytes=id==3?52u:id==4?10u:18u;
+    void *p=malloc(bytes);assert(p);memset(p,0,bytes);
+    int32_t result=__wrap_btsrv_send_simple_msg(12,id,(uintptr_t)p,0,0);
     if(result) { free(p);++freed; } /* native producer retains on failure */
     return result;
 }
+static int32_t post(void) { return post_id(0); }
 int main(int argc,char **argv)
 {
     assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
@@ -62,7 +64,46 @@ int main(int argc,char **argv)
     __wrap_btsrv_register_msg_handle_func(13,btsrv_handle_ssaps_msg);
     __wrap_btsrv_register_msg_handle_func(14,btsrv_handle_sle_ssap_client_msg);
     assert(handler==connection_dispatch && ws63_native_connection_quiescent()==AUDIO_OK);
-    if(argc>1 && !strcmp(argv[1],"full")) {
+    if(argc>1 && !strcmp(argv[1],"security")) {
+        assert(post()==0);consume();
+        assert(post_id(3)==0 && post_id(4)==0 && security_stats.pending==2);
+        assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        consume();assert(security_stats.pending==1 && ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        consume();assert(security_stats.pending==0 && ws63_native_connection_quiescent()==AUDIO_OK);
+        /* Consumer may run and free its native payload before sender returns.
+         * The sender-side pending ticket must still prevent generation reuse. */
+        synchronous=1;
+        for(unsigned i=0;i<1000;++i)assert(post_id(i&1u?3u:4u)==0);
+        ws63_native_connection_stats snapshot;ws63_native_security_notifications_get_stats(&snapshot);
+        assert(snapshot.submitted==1002 && snapshot.completed==1002 && !snapshot.pending && !snapshot.faults);
+        assert(snapshot.producer_tid==15 && snapshot.consumer_tid==9 && snapshot.high==2);
+        assert(stats.submitted==1 && stats.completed==1 && !service_stats.submitted);
+        assert(freed==1003 && ws63_native_connection_quiescent()==AUDIO_OK);
+    } else if(argc>1 && !strcmp(argv[1],"security-failure")) {
+        fail_send=1;assert(post_id(3)==-3 && post_id(4)==-3);
+        assert(freed==2 && !called && !count && !security_stats.pending);
+        assert(security_stats.submitted==2 && security_stats.rejected==2 && security_stats.faults==2);
+        assert(!stats.submitted && ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"security-full")) {
+        for(unsigned i=0;i<CONNECTION_SLOTS;++i)assert(post_id(i%3u==0?0u:i%3u==1?3u:4u)==0);
+        assert(post_id(3)==-3 && security_stats.rejected==1);
+        assert(stats.pending+security_stats.pending==CONNECTION_SLOTS);
+        while(count)consume();
+        assert(freed==CONNECTION_SLOTS+1 && !stats.pending && !security_stats.pending);
+        assert(stats.completed+security_stats.completed==CONNECTION_SLOTS);
+        assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"security-context")) {
+        assert(post_id(3)==0);consume();tid=6;
+        assert(post_id(4)==-3 && security_stats.pending==0 && security_stats.faults==1);
+        tid=15;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"security-cross-context")) {
+        assert(post()==0);consume();tid=6;
+        /* First auth event must not adopt a producer different from the
+         * already established native Host producer of connection messages. */
+        assert(post_id(3)==-3 && !security_stats.producer_tid && !security_stats.submitted);
+        assert(freed==2 && called==1 && !security_stats.pending && security_stats.faults==1);
+        tid=15;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"full")) {
         for(unsigned i=0;i<CONNECTION_SLOTS;++i)assert(post()==0);
         assert(post()!=0 && stats.pending==CONNECTION_SLOTS && stats.rejected==1);
         while(count)consume();

@@ -161,3 +161,66 @@ Implementation implications / remaining evidence:
   parent state. Public pair/auth events alone do not establish this gating.
 - This reference does not yet settle whether and how this native version shares
   the parent SK/IV basis with IOB; that is still an explicit implementation gap.
+
+Native auth/encryption notification drain implementation (2026-11-02)
+--------------------------------------------------------------------
+platform/ws63_native_connection.c now tracks group12/subtypes3 and4 alongside
+state0 and SSAP groups13/14 in the existing40-ticket pool. No second consumer,
+heap allocation, key copy, payload dereference or replacement native callback is
+introduced. The original52/10B producers retain failure ownership; original
+service handlers retain success ownership and free their messages after callback.
+A ticket remains pending until BOTH native consumer completion and queue-send
+return, including consumer preemption before the producer returns. Unknown
+ownership, queue loss, slot exhaustion or thread mismatch faults the drain;
+recovery cannot treat a lost event as a successful empty queue. State and security
+producers must agree on the native Host task, even for the first security event.
+Other untracked native subtypes keep original behavior.
+
+Separate security counters avoid changing existing connection-state evidence.
+retire_pcm_watch reports SECURITY_NOTIFICATIONS_RETIRED from the owning Host
+using the existing small snapshot; no per-frame printing. Quiescence now includes
+security notification pending/fault state. This closes a known omission in that
+fence; it does NOT yet establish generation-bound authenticated ISO admission.
+
+Validation:
+- host-security-notifications-20261102-r2:58 ASan/UBSan tests pass. Five new cases
+  cover interleaved auth/encryption notifications,1000 consumer-before-producer
+  completions, shared pool exhaustion, native send rejection and same-/cross-
+  category producer mismatch. Actual adapter compiled; native queue is modeled.
+- build-pcm-security-fence-node{1,2}-20261102-r1 validates the initial candidate;
+  r2 adds cross-category first-producer rejection. Both r1 artifacts retained,
+  not silently relabeled as the final source.
+- build_audio.py connection-link audit now requires BOTH native security
+  producers to call the wrapper and retirement to call the security stats
+  accessor. This is executable call-site evidence, not an encrypted RF verdict.
+- No new firmware was flashed while the previous one-hour plaintext baseline
+  ran. Thus that run cannot validate this new notification fence.
+
+Critical remaining boundary:
+Original gle_sm_link_release (gle_sm_ui.c.obj) clears parent pointer+88 at+0x2c;
+state5/6 becomes5, other states become0 and a timer is deleted, plus another FSM
+timer. Its visible body does not drain all previously queued security executors.
+Do not conclude those executors are absent/cancelled from a zero btsrv pending
+count. Need independently owned/cancelled security-FSM commands, generation-bound
+peer metadata and key/IV/counter installation before secure backend admission.
+The first hardware pairing test must exercise actual auth/encryption messages,
+notification loss, disconnect-before-completion and new-generation attempts;
+plaintext zero security counts will only show no observed security traffic.
+
+Final notification-fence candidate validation:
+  build-pcm-security-fence-node{1,2}-20261102-r2, each54 PCM and17 notification
+  link checks pass; both timer audits pass, corrected stack audits retained.
+  Both134-file firmware snapshots match the modified component sources exactly.
+  Signed image SHA256:
+    node1 c4eb11180aa3f380eeca43203e82717450584862e1b08ef4af0deb7dc8c1d4bd
+    node2 fedc9ab6e57a3d64bdfde74e6b64da82db6b0bc05b15a8376c52b2667971d841
+  Evidence index with raw outputs and input hashes:
+    artifacts/ws63-audio/security-notifications-evidence-20261102-r1/result.json
+  Precommit builds record base2d7c89c1 plus retained dirty source snapshots;
+  the implementation commit is available through
+    git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_native_connection.c
+  Reproduce models: python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Reproduce candidates (N=1/2 serially, no flashing):
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  Static metadata cost adds one32B stats record on RV32; existing40 tickets and
+  payload ownership unchanged. Stack/RAM reports are not complete peak budgets.

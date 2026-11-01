@@ -79,6 +79,7 @@ audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t gen)
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out) { memset(out,0,sizeof(*out)); }
 void ws63_native_connection_get_stats(ws63_native_connection_stats *out) { memset(out,0,sizeof(*out)); }
 void ws63_native_service_notifications_get_stats(ws63_native_connection_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_security_notifications_get_stats(ws63_native_connection_stats *out) { memset(out,0,sizeof(*out)); }
 void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out) { memset(out,0,sizeof(*out)); }
 /* Initialization registers these real function pointers; this model never
  * invokes discovery/property traffic. Fail immediately if the boundary moves. */
