@@ -119,8 +119,15 @@ int main(void)
         result=audio_service_catalog_ready();
     }
     assert(result==AUDIO_OK && registrations==3 && starts==3);
-    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    tid=42;irq=1;
+    assert(audio_service_properties_post_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_connections_poll()==AUDIO_E_CONTEXT);
+    irq=0;tid=15;assert(audio_service_properties_connections_poll()==AUDIO_OK);
+    tid=42;assert(audio_service_properties_poll()==AUDIO_E_CONTEXT);tid=15;
     assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK); /* no reset */
+    tid=42;for(unsigned i=0;i<4;++i)assert(audio_service_properties_post_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_post_connection(4,1,epoch)==AUDIO_E_QUEUE_FULL);
+    tid=15;assert(audio_service_properties_connections_poll()==AUDIO_OK);
     assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
     catalog_result=AUDIO_E_BUSY;assert(audio_service_catalog_bind(7,epoch)==AUDIO_E_BUSY);
     catalog_result=AUDIO_OK;assert(audio_service_catalog_bind(7,epoch)==AUDIO_OK);
@@ -133,7 +140,8 @@ int main(void)
     ssaps_req_read_cb_t request={.request_id=77,.handle=local(0x1015),.type=SSAP_PROPERTY_TYPE_VALUE,.need_rsp=true,.need_authorize=true};
     audio_service_properties_request(1,4,&request,0);
     assert(audio_service_properties_connection(99,0,epoch)==AUDIO_E_STALE);
-    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+    tid=42;assert(audio_service_properties_post_connection(4,0,epoch)==AUDIO_OK);
+    tid=15;assert(audio_service_properties_connections_poll()==AUDIO_OK);
     assert(audio_service_properties_poll()==AUDIO_E_DATA && responses==0); /* preserve fault; never send old request ID */
     assert(audio_service_properties_connection(4,1,epoch)==AUDIO_E_BUSY);
     assert(audio_service_catalog_retire(7,epoch)==AUDIO_E_BUSY);
@@ -145,6 +153,9 @@ int main(void)
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_CONTEXT);irq=0;tid=16;
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_CONTEXT);tid=15;
     assert(audio_service_catalog_retire(7,epoch)==AUDIO_OK);
+    assert(audio_service_properties_post_connection(99,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_BUSY);
+    assert(audio_service_properties_connections_poll()==AUDIO_OK);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK); /* no double cancellation */
     found_callback(NULL,epoch,4,AUDIO_E_DATA,1,NULL,0);

@@ -69,6 +69,23 @@ compiling the actual catalog and property sources with the SDK's public SSAP
 types. The test tool retains six SDK headers plus hashes in its evidence output;
 it does not introduce replacement protocol structs into production.
 
+The final pre-hardware host run `host-peer-cache-20261101-r3` also passed36.
+Its same-task connection model was insufficient: first hardware candidate
+ed28522a (`build-pcm-peer-cache-node{1,2}-20261101-r2`) failed on BOTH boards at
+stage4 with `property_response=-12` (AUDIO_E_CONTEXT), before PCM. The property
+owner had been captured in the native connection callback, not the task running
+the SSAP Host poll. Preserve `control-pcm-peer-cache-normal-20261101-r1` as a
+failed run; neither normal PCM nor fault cleanup was verified by that image.
+
+Correction: native connection callbacks now only post one of four bounded
+connection transitions. The Host drains them in order, including during stage99,
+before applying peer ownership. ISR/foreign-task producers never run property
+logic. Queue overflow is explicit, retirement waits for pending transitions, and
+`CONNECTION_CONTEXT` records the actual producer TID for hardware confirmation.
+The model now uses producer42/Host15, ISR posting, four queued duplicates/full
+queue, and pending stale disconnects before retirement. Context checks remain
+strict; a timer delay or relaxed task ownership is not the repair.
+
 The new model drives asynchronous service starts, complete typed discovery and
 ten property reads, then faults/disconnects, waits for modeled native quiescence,
 retires, and discovers a second generation with different remote handles/media.

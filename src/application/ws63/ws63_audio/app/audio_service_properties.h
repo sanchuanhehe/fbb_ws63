@@ -9,6 +9,10 @@ audio_result audio_service_properties_access(uint8_t,uint16_t);
 audio_result audio_service_properties_ready(uint8_t);
 int audio_service_properties_started(uint8_t,uint16_t,errcode_t);
 audio_result audio_service_properties_connection(uint16_t conn,int connected,uint32_t generation);
+/* Native callback producer: bounded copied transitions, including in ISR.
+ * Host drains even during fault cleanup. Only the drain adopts Host ownership. */
+audio_result audio_service_properties_post_connection(uint16_t conn,int connected,uint32_t generation);
+audio_result audio_service_properties_connections_poll(void);
 /* Call after actual native SSAP binding; records the LCID used at retirement. */
 audio_result audio_service_properties_bind(uint16_t conn,uint16_t lcid,uint32_t generation);
 /* Exact old peer, disconnected, owning Host task and native SSAP quiescent.

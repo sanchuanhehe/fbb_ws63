@@ -165,8 +165,8 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
     (void)pair;
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     if(state==SLE_ACB_STATE_CONNECTED || state==SLE_ACB_STATE_DISCONNECTED) {
-        audio_result r=audio_service_properties_connection(id,state==SLE_ACB_STATE_CONNECTED,generation);
-        if(r!=AUDIO_OK && !(state==SLE_ACB_STATE_DISCONNECTED && r==AUDIO_E_STALE))property_connection_error=r;
+        audio_result r=audio_service_properties_post_connection(id,state==SLE_ACB_STATE_CONNECTED,generation);
+        if(r!=AUDIO_OK)property_connection_error=r;
     }
 #endif
     unsigned k=osal_irq_lock(); mailbox.conn_id=id;
@@ -175,6 +175,9 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
     if(state==SLE_ACB_STATE_DISCONNECTED) { mailbox.connected=0; mailbox.down=1; }
     osal_irq_restore(k);
     osal_printk("[AUDIOCTRL] CONNECTION id=%u state=%u reason=%u irq=%d\r\n",id,state,reason,osal_in_interrupt());
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    osal_printk("[AUDIOCTRL] CONNECTION_CONTEXT producer_tid=%ld generation=%u queued_error=%d irq=%d\r\n",osal_get_current_tid(),generation,property_connection_error,osal_in_interrupt());
+#endif
 }
 static void info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t status)
 {
@@ -490,6 +493,10 @@ void ws63_audio_control_init(void)
 void ws63_audio_control_poll(void *unused)
 {
     (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    audio_result connection_poll=audio_service_properties_connections_poll();
+    if(connection_poll!=AUDIO_OK)property_connection_error=connection_poll;
+#endif
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     (void)ws63_native_iob_poll();
     audio_iob_lifecycle_cleanup();

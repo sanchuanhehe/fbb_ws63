@@ -225,6 +225,8 @@ def audit_pcm_session_link(disassembly):
         'host_checks_media_before_fault_detach':('ws63_audio_control_poll','audio_service_session_media_quiescent'),
         'host_retires_peer_catalog':('ws63_audio_control_poll','audio_service_catalog_retire'),
         'host_retires_peer_properties':('ws63_audio_control_poll','audio_service_properties_retire'),
+        'host_drains_connection_transitions':('ws63_audio_control_poll','audio_service_properties_connections_poll'),
+        'native_connection_posts_transition':('connection','audio_service_properties_post_connection'),
         'catalog_retire_checks_native_rx_quiet':('audio_service_catalog_retire','ws63_native_ssap_quiescent'),
         'property_retire_checks_native_rx_quiet':('audio_service_properties_retire','ws63_native_ssap_quiescent'),
         'worker_runs_public_core':('audio_ws63_host_poll','audio_poll'),

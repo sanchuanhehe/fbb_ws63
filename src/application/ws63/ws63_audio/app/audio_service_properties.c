@@ -35,6 +35,12 @@ static struct {
     long task;
     uint8_t active,local_failed,polling,bound;
 } properties;
+/* Connection notifications are produced by a native task distinct from the
+ * owning SSAP Host task on hardware. Copy transitions; never adopt producer TID. */
+static struct {
+    struct { uint16_t conn;uint32_t generation;uint8_t connected; } events[4];
+    unsigned head,count;
+} connections;
 extern void uuid_setu2(sle_uuid_t *,uint16_t);
 static sle_uuid_t uuid(uint16_t value) { sle_uuid_t u;uuid_setu2(&u,value);return u; }
 static uint16_t number(const sle_uuid_t *u)
@@ -120,12 +126,38 @@ audio_result audio_service_properties_connection(uint16_t conn,int connected,uin
     properties.generation=generation;properties.conn=conn;properties.active=properties.connected=1;properties.bound=0;
     properties.task=osal_get_current_tid();return AUDIO_OK;
 }
+audio_result audio_service_properties_post_connection(uint16_t conn,int connected,uint32_t generation)
+{
+    if(!generation || (connected!=0 && connected!=1))return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();
+    if(connections.count==4) { osal_irq_restore(k);return AUDIO_E_QUEUE_FULL; }
+    unsigned tail=(connections.head+connections.count)%4;
+    connections.events[tail].conn=conn;connections.events[tail].generation=generation;
+    connections.events[tail].connected=(uint8_t)connected;++connections.count;
+    osal_irq_restore(k);return AUDIO_OK;
+}
+audio_result audio_service_properties_connections_poll(void)
+{
+    if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task))return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();unsigned budget=connections.count;osal_irq_restore(k);
+    while(budget--) {
+        k=osal_irq_lock();unsigned index=connections.head;
+        uint16_t conn=connections.events[index].conn;uint32_t generation=connections.events[index].generation;
+        int connected=connections.events[index].connected;
+        connections.head=(index+1u)%4;--connections.count;osal_irq_restore(k);
+        audio_result r=audio_service_properties_connection(conn,connected,generation);
+        if(r!=AUDIO_OK && !(r==AUDIO_E_STALE && !connected))return r;
+    }
+    return AUDIO_OK;
+}
 audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_t generation)
 {
     if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task) || properties.polling)return AUDIO_E_CONTEXT;
     if(!generation || properties.generation!=generation || properties.conn!=conn || !properties.bound || properties.lcid!=lcid)return AUDIO_E_STALE;
     if(properties.connected)return AUDIO_E_BUSY;
     audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
+    unsigned k=osal_irq_lock();
+    if(connections.count) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     properties.cancelled+=properties.count;
     properties.head=properties.count=properties.active=properties.phase=properties.discovered=0;
     properties.reading=properties.read_done=properties.index=properties.failed=properties.read_length=properties.peer_media=0;
@@ -133,6 +165,7 @@ audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_
     memset(properties.remote,0,sizeof(properties.remote));memset(properties.first,0,sizeof(properties.first));
     memset(properties.last,0,sizeof(properties.last));memset(properties.queue,0,sizeof(properties.queue));
     memset(properties.read_bytes,0,sizeof(properties.read_bytes));
+    osal_irq_restore(k);
     /* Keep local handles, service-registration failures and generation history. */
     return AUDIO_OK;
 }
