@@ -1237,7 +1237,8 @@ WS63 raw TX bit13 observation
   Existing PCM builds now save program/retirement PD+8 bit13 transitions and
   native return PC in four bounded (PC,paused/live context) buckets. No writes
   to descriptor status and no change to result/credit policy. Task-only summary
-  after native close; missing closure means no complete observation.
+  after native TX pool close (independent of outer owner retirement); missing
+  closure means no complete observation.
   analyze_control.py RUN --output NEW.json includes tx_raw_observation when
   records exist; Python3 only, reads UART/campaign files, no device mutation.
   Pass means count/record integrity only, never TXPLD_FLUSH or ACK semantics.

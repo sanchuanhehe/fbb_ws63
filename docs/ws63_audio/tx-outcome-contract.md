@@ -109,7 +109,7 @@ Host take 后统计固定四个 `(PC, context)` 桶；超出桶容量明确计�
 返回地址需按同一候选 ELF 的实际调用指令解析；软件期限清理与正常完成共用函数，
 仅定位到该函数不能证明某次经过期限分支。没有跨端序号关联，不能单凭置位率推导丢包率。
 
-完整原生通道关闭后，在任务中打印 TX_RAW_SCOPE/TX_RAW_SOURCE。若未能关闭，缺失报告
+原生 TX 池安全关闭后，在任务中打印 TX_RAW_SCOPE/TX_RAW_SOURCE。若未能关闭，缺失报告
 必须标记未采集，不作零次置位。此轮覆盖正常两次启停及远端硬复位；待确认其是否真正触发
 原生期限退休，不把提交前软件过期当成硬件 flush。继续保留 UNKNOWN/UNCONFIRMED。
 
@@ -119,3 +119,11 @@ bit13 装载/退休组合、两个 bit7、四种 live/paused 上下文共64次�
 `tx-bit13-observer-tests-20261101-r1.log`：28 项既有与新增 PCM 证据解析测试通过。
 `pcm_observation_evidence.tx_raw_observation` 仅核对日志数量和桶统计，作为独立 JSON 项；
 不改变历史总判据，不把解析 PASS 当作 TXPLD_FLUSH 语义通过。
+
+首次候选 de95f2fb 的正常两次启停：G/T 原生退休200/204次，bit13均为0（含T暂停时1次）。
+正式回调194/200帧；G补零1次，restart观察未通过，不能写成PCM验收成功。
+日志 `control-pcm-bit13-forward-20261101-r1` 与独立重放一致。
+首次远端复位 `control-pcm-bit13-reset-server-20261101-r1` 看到存活端池回收，
+但外层会话退出未到 TX_RAW 打印条件，因此该轮没有完整 bit13 证据，保留原始失败。
+后续候选把原始观测输出移到 `tx_final_valid`（真实 TX close 成功）后，独立于外层
+会话退休，不改变清理或故障结果；每绑定代次最多一次。只有进一步硬件复测才能确认该出口。

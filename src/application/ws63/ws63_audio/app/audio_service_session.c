@@ -14,7 +14,7 @@ static audio_as_owner owner;
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
 static ws63_service_channel channel;
-static uint8_t remote_opcode,was_ready,reported_retired;
+static uint8_t remote_opcode,was_ready,reported_retired,reported_raw;
 static struct {
     audio_ssap_response_token token;
     uint32_t epoch;
@@ -291,7 +291,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
-        was_ready=reported_retired=remote_opcode=0;
+        was_ready=reported_retired=reported_raw=remote_opcode=0;
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
     }
@@ -302,15 +302,11 @@ audio_result audio_service_session_channel_event(uint32_t g,ws63_llcp_event e,ui
     if(!channel.bound)return AUDIO_E_STATE;
     return ws63_service_channel_event(&channel,g,e,op,w,r);
 }
-static __attribute__((noinline)) void tx_ledger_report(void)
+static __attribute__((noinline)) void tx_raw_report(void)
 {
-    /* After native close, once per channel. Read the owner-held snapshot, not
-     * an additional large stack copy. Counts measure retirement, not peer RX. */
+    /* Native TX close has already succeeded; independent of outer audio
+     * owner retirement, which may fail on parent loss. Never drives cleanup. */
     const ws63_native_tx_stats *s=&channel.tx_final;
-    osal_printk("[AUDIOPCM] TX_LEDGER generation=%u valid=%u submitted=%u programmed=%u returned=%u cancelled=%u expired=%u security=%u collected=%u free=%u queued=%u inflight=%u done=%u raw00=%u raw80=%u raw08=%u raw88=%u last8=%u last10=%u irq=%d\r\n",
-        channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
-        s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
-        s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
     osal_printk("[AUDIOPCM] TX_RAW_SCOPE generation=%u returned=%u overflow=%u irq=%d\r\n",
         channel.generation,s->returned,s->raw_source_overflow,osal_in_interrupt());
     for(unsigned i=0;i<WS63_TX_RAW_SOURCES;i++) {
@@ -320,6 +316,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,r->pc,r->context,r->samples,r->bit13[0],r->bit13[1],r->bit13[2],r->bit13[3],
             r->status8_or,r->status10_or,osal_in_interrupt());
     }
+}
+static __attribute__((noinline)) void tx_ledger_report(void)
+{
+    /* After native close, once per channel. Read the owner-held snapshot, not
+     * an additional large stack copy. Counts measure retirement, not peer RX. */
+    const ws63_native_tx_stats *s=&channel.tx_final;
+    osal_printk("[AUDIOPCM] TX_LEDGER generation=%u valid=%u submitted=%u programmed=%u returned=%u cancelled=%u expired=%u security=%u collected=%u free=%u queued=%u inflight=%u done=%u raw00=%u raw80=%u raw08=%u raw88=%u last8=%u last10=%u irq=%d\r\n",
+        channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
+        s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
+        s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
     const ws63_native_tx_delay *stages[]={&s->submit_program,&s->program_return,&s->return_collect};
     for(unsigned i=0;i<3;i++) {
         const ws63_native_tx_delay *d=stages[i];
@@ -372,6 +378,9 @@ audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
     audio_result r=ws63_service_channel_poll(&channel);
+    if(channel.media_enabled && channel.tx_final_valid && !reported_raw) {
+        reported_raw=1;tx_raw_report();
+    }
     if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault)) {
         if(deferred.epoch && (channel.fault || owner.completed_result!=AUDIO_OK))
             for(unsigned i=3;i<deferred.length;i+=2)if(!deferred.value[i])deferred.value[i]=12;
