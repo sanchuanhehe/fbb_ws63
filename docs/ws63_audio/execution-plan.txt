@@ -380,3 +380,12 @@ ownership before the first HCI delayed lookup, through reassembly/TM/SSAP, and
 resolve producer context/connection-notification provenance before enabling
 rewatch. Details and offsets:reconnect-order-abi.txt. No new firmware/hardware
 result;5f5a5c58 remains installed, automatic reconnect/fresh PCM remains due.
+
+2026-11-01 TM queue implementation:
+Owned TM envelopes now share the existing fixed SSAP ownership slots, recording
+generation/native node and preserving the original consumer. Pending spans the
+nested SSAP enqueue; cancel/reject frees both allocations, original errors are
+preserved.36 sanitized models and both candidate ELF checks pass. Details and
+artifact hashes:ssap-prebind-owner.txt. This does NOT close the earlier HCI
+queue/fragment provenance or native connection-notification gap. Continue those
+fences, actual manager recovery, formal fresh PCM and all M0-M5 acceptance.

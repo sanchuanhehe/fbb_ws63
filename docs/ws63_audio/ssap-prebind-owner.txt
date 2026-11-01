@@ -156,3 +156,58 @@ Hardware evidence / firmware source5f5a5c583da4c43d1922eec2eea3196a94ec7cfb
  lookup BEFORE this guard. The next fix must own that earlier input/queue or
  prove its actual retirement, then resolve original connection callback identity
  and implement manager backoff/new session/PCM. Do not bypass this with a sleep.
+
+TM owned-envelope guard (2026-11-01; implementation milestone)
+  platform/ws63_native_ssap.c now interposes gle_tm_data_recv at its actual
+  registration. prepare_overlay.py weakens only the copied gle_tm_ui.c.obj and
+  preserves native_gle_tm_data_recv. The pinned original archive is unchanged.
+  The final ELF audit checks gle_tm_init's actual registered pointer, native
+  fallback, FSM execute/cancel pointers, LCID-node recheck and original consumer.
+
+  Watched/bound LCIDs use the SAME four per-binding native slots as SSAP copies.
+  TM takes the existing owned envelope+buffer; no extra payload allocation/copy.
+  Each slot records watch/core generation, TL, original TM LCID node and FSM
+  instance. Native execution requires matching live owner/task/identities.
+  Pending stays held while gle_tm_data_recv_core runs and may enqueue a nested
+  SSAP copy. The original consumer frees the TM pair; rejected/cancelled TM
+  pairs are freed once by the guard. Unwatched connections retain the original
+  producer. Binding/retirement cannot reuse the owner while either queue owns
+  a slot. TM_RETIRED records queued/delivered/discarded/cancelled/rejected,
+  separate from PREBIND_RETIRED. Delivered means native consumer invoked, NOT
+  PCM application delivery. Rejected counts inputs never posted to owned slots.
+  Keep the first ingress error: clearing later stale messages no longer replaces
+  a specific queue-full/allocation/cancellation failure with STALE.
+
+  Native TM entry is called by the HCI FSM. Unexpected ISR entry does no Host
+  lookup, heap operation, FSM posting or application callback: it latches a
+  context fault and keeps up to four message references for task-poll disposal.
+  Additional invalid-context entries increment tm_quarantine_overflow and cannot
+  be safely accounted/rearmed; reset is required. Even after disposal, the
+  fault prevents bind/watch/retire/quiescent success. This is an ABI-violation
+  containment path, not a supported producer context or normal recovery policy.
+
+  Host validation:host-tm-owner-20261101-r4,36 ASan/UBSan models PASS. Actual
+  adapter test covers owned TM -> borrowed SSAP -> original consumer, no new
+  TM payload allocations, nested pending, pre-bind/bound delivery, TL/node reuse,
+  late close, cancellation (including synchronous), slot exhaustion, wrong task,
+  unowned fallback and ISR quarantine/task disposal. Allocation/free counts
+  reconcile. r1 preserves the failure exposing first-error overwrite; r2/r3
+  are intermediate passing runs. Models do not prove RF or HCI queue retirement.
+
+  Cross-builds:build-pcm-tm-owner-node{1,2}-20261101-r1. Both37 Host link checks
+  and51 PCM link checks PASS. Stack/timer outputs are stack-pcm-tm-owner-nodeN-
+  20261101-r1 and timer-pcm-tm-owner-nodeN-20261101-r1. Selected OPEN reservation
+  2480B (not complete peak); audio allocated SRAM input sections68028B, including
+ 129B added versus5f5a5c58. This is not whole system RAM or dynamic allocation.
+  Signed application SHA-256:
+    node1 dbfc4acc3b6217280b35194b8699202785c07a074c7c4c67d575fdd1707d9a87
+    node2 2f2822869933a282bd7101bb8f43ec27f61d58f786acef3a445a0887c11b3048
+  Source snapshot is retained by the build manifest; this implementation commit
+  supplies the corresponding reviewed source. Hardware results follow separately.
+
+  Remaining boundary is explicit: c1e07dde/reconnect-order-abi.txt shows that
+  HCI already looked up a potentially reused handle before producing this TM
+  envelope. Messages without an attributable watched TL retain the native path.
+  This change protects TM queue ownership, not the earlier HCI queue, fragment
+  provenance, or connection notification provenance. Automatic reconnect stays
+  unimplemented until those fences are real; it remains required by M0-M5.

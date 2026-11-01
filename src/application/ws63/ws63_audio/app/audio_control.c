@@ -87,6 +87,8 @@ static audio_result retire_pcm_watch(void)
         static ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);
         osal_printk("[AUDIOCTRL] PREBIND_RETIRED generation=%u queued=%u delivered=%u discarded=%u scope=lifetime irq=0\r\n",
             generation,s.prebind_queued,s.prebind_delivered,s.prebind_discarded);
+        osal_printk("[AUDIOCTRL] TM_RETIRED generation=%u queued=%u delivered=%u discarded=%u cancelled=%u rejected=%u scope=lifetime irq=0\r\n",
+            generation,s.tm_queued,s.tm_delivered,s.tm_discarded,s.tm_cancelled,s.tm_rejected);
     }
     return r;
 }

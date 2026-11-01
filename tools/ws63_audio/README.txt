@@ -1288,3 +1288,13 @@ Reconnect ordering ABI extraction
   manifest pins the extraction driver as well as objects/function sections.
   no inferred C prototypes, offsets ported from Hi3322 or runtime pass. See
   docs/ws63_audio/reconnect-order-abi.txt for direct evidence and unknowns.
+
+Owned TM receive queue
+  Uses the existing SSAP fixed slots, pinned Host overlay, build_audio.py link
+  audit and test_host.py models. No separate flashing/test script. The native
+  producer transfers envelope+buffer; the adapter owns them until original
+  consumer return or cancellation. TM_RETIRED is a task-only lifetime counter,
+  not an application-delivery verdict. See ssap-prebind-owner.txt for ownership,
+  ISR fault containment, reproduction and the still-unprotected earlier HCI
+  queue. Normal build/serial_flash/control_campaign dependencies and device
+  effects are unchanged; test_host.py/audits alone never access devices.

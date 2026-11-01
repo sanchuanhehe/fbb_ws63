@@ -38,6 +38,17 @@ def audit_host_link(nm, disassembly):
     }
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
+    tm_gate=body('gle_tm_data_recv')
+    tm_address=format(int(address('gle_tm_data_recv'),16),'x')
+    checks['tm_owned_producer_registered']=bool(re.search(r'l\.li\s+a0,0x'+tm_address+
+        r'\n[^\n]*<gle_access_trans_acb_data_handler_reg>',init))
+    checks['tm_unowned_keeps_native_producer']='<native_gle_tm_data_recv>' in tm_gate
+    checks['tm_native_producer_does_not_reenter']='<gle_tm_data_recv>' not in body('native_gle_tm_data_recv')
+    checks['tm_owned_producer_posts_fsm']='<fsm_event_func_external>' in tm_gate
+    checks['tm_guard_retains_original_consumer']='<gle_tm_data_recv_core>' in body('native_finish')
+    checks['tm_guard_rechecks_native_lcid_node']='<gle_dm_trans_find_lcid_node_by_lcid>' in body('native_finish')
+    for callback in ('native_execute','native_cancel'):
+        checks['tm_queue_installs_'+callback]=bool(re.search(r'\bl\.li\s+a[12],0x'+format(int(address(callback),16),'x')+r'\b',tm_gate))
     ingress=body('__wrap_ssap_recv_tm_data_cbk')
     queue=body('native_enqueue')
     checks['guarded_receive_reaches_owned_queue']='<native_enqueue>' in ingress

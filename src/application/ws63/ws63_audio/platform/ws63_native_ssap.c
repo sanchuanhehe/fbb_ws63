@@ -18,6 +18,9 @@ typedef void (*native_event_fn)(void *,uint32_t,void *);
 extern void *g_gle_fsminst;
 extern void fsm_event_func_external(void *,native_event_fn,native_event_fn,void *,uint32_t);
 extern void ssap_recv_data_ind_cbk(void *,uint32_t,void *);
+extern void native_gle_tm_data_recv(void *);
+extern void gle_tm_data_recv_core(void *,uint32_t,void *);
+extern void *gle_dm_trans_find_lcid_node_by_lcid(uint16_t);
 extern void __real_gle_ssap_delete_tl_link_by_addr(const uint8_t *,uint32_t,uint32_t);
 extern void __real_ssapc_exchange_info_rsp_handle(void *,const uint8_t *,uint32_t);
 extern void __real_ssaps_exchange_info_req_handle(void *,const uint8_t *,uint32_t);
@@ -43,8 +46,8 @@ typedef struct {
 } ingress_packet;
 typedef struct binding binding;
 typedef struct {
-    binding *owner; void *message,*buffer,*instance;
-    uint32_t generation;
+    binding *owner; void *message,*buffer,*instance,*tm_node;
+    uint32_t generation; uint8_t tm;
 } native_packet;
 struct binding {
     audio_ssap core; audio_ssap_ops application;
@@ -59,6 +62,11 @@ struct binding {
 static binding bindings[2];
 static ws63_native_ssap_stats stats;
 static uint8_t polling;
+/* Native HCI calls the TM producer from its FSM. An ISR entry violates this
+ * ABI: retain bounded diagnostic references, never allocate/free/post in ISR.
+ * Fault stays latched even after task disposal; overflow requires reset. */
+static uint8_t tm_context_fault;
+static void *tm_quarantine[AUDIO_SSAP_QUEUE];
 static uint16_t u16(const uint8_t *p) { return (uint16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
@@ -97,6 +105,7 @@ static binding *watched_ingress(uint16_t lcid)
 audio_result ws63_native_ssap_watch_peer(const uint8_t peer[6],uint32_t generation)
 {
     if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(tm_context_fault)return AUDIO_E_CONTEXT;
     if(!peer || !generation)return AUDIO_E_ARGUMENT;
     for(unsigned i=0;i<2;++i)if((bindings[i].used || bindings[i].watching) && !task(&bindings[i]))return AUDIO_E_CONTEXT;
     binding *b=watched_peer(peer);
@@ -123,6 +132,7 @@ audio_result ws63_native_ssap_watch_peer(const uint8_t peer[6],uint32_t generati
 audio_result ws63_native_ssap_watch_status(const uint8_t peer[6],uint32_t generation)
 {
     if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(tm_context_fault)return AUDIO_E_CONTEXT;
     if(!peer || !generation)return AUDIO_E_ARGUMENT;
     binding *b=watched_peer(peer);
     if(!b || b->watch_generation!=generation)return AUDIO_E_STALE;
@@ -132,6 +142,7 @@ audio_result ws63_native_ssap_watch_status(const uint8_t peer[6],uint32_t genera
 audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t generation)
 {
     if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(tm_context_fault)return AUDIO_E_CONTEXT;
     if(!peer || !generation)return AUDIO_E_ARGUMENT;
     binding *b=watched_peer(peer);
     if(!b || b->watch_generation!=generation)return AUDIO_E_STALE;
@@ -197,14 +208,23 @@ static void native_finish(native_packet *q,void *instance,uint32_t event,int can
         (b->watching && !b->watch_closing && b->watch_generation==q->generation && b->ingress_error==AUDIO_OK);
     int valid=!cancelled && instance && instance==q->instance && instance==g_gle_fsminst &&
         task(b) && owner_live && same_link(b);
+    if(valid && q->tm && gle_dm_trans_find_lcid_node_by_lcid(b->lcid)!=q->tm_node)valid=0;
     if(valid) {
-        ++stats.native_delivered;if(!b->used)++stats.prebind_delivered;
-        ssap_recv_data_ind_cbk(instance,event,q->message); /* consumes both */
+        if(q->tm) {
+            ++stats.tm_delivered;
+            gle_tm_data_recv_core(instance,event,q->message); /* consumes both */
+        } else {
+            ++stats.native_delivered;if(!b->used)++stats.prebind_delivered;
+            ssap_recv_data_ind_cbk(instance,event,q->message); /* consumes both */
+        }
     } else {
-        ++stats.native_discarded;if(!b->used)++stats.prebind_discarded;
-        if(cancelled)++stats.native_cancelled;
+        if(q->tm) { ++stats.tm_discarded;if(cancelled)++stats.tm_cancelled; }
+        else {
+            ++stats.native_discarded;if(!b->used)++stats.prebind_discarded;
+            if(cancelled)++stats.native_cancelled;
+        }
         btos_free(q->buffer);btos_free(q->message);
-        if((b->used && b->core.active && !b->core.closing) || (b->watching && !b->watch_closing))
+        if(b->ingress_error==AUDIO_OK && ((b->used && b->core.active && !b->core.closing) || (b->watching && !b->watch_closing)))
             b->ingress_error=cancelled?AUDIO_E_CANCELLED:AUDIO_E_STALE;
     }
     /* Keep pending until all original callbacks return; reentrant detach fails. */
@@ -234,9 +254,57 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
     memcpy(copy,message,10);memcpy(payload,buffer,(size_t)size+4u);
     put32(copy+6,ENCODE_POINTER(payload));
     q->owner=b;q->message=copy;q->buffer=payload;q->instance=g_gle_fsminst;q->generation=b->used?b->core.generation:b->watch_generation;
+    q->tm=0;q->tm_node=NULL;
     ++b->native_pending;++stats.native_queued;if(!b->used)++stats.prebind_queued;
     /* FSM may cancel synchronously when shut down. Slot remains live until
      * either callback returns. Do not touch it after handing it to the FSM. */
+    fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
+}
+static void tm_dispose(void *instance,uint32_t event,void *argument)
+{
+    (void)instance;(void)event;
+    const uint8_t *message=argument;
+    if(!message)return;
+    void *buffer=DECODE_POINTER(u32(message+6));
+    if(buffer)btos_free(buffer);
+    btos_free(argument);
+}
+/* Unlike ssap_recv_tm_data_cbk, this native callback owns BOTH allocations.
+ * Same-object gle_tm_init registration is redirected by a pinned weak alias.
+ * This covers the TM queue only: earlier HCI handle lookup is a separate fence. */
+void gle_tm_data_recv(void *argument)
+{
+    uint8_t *message=argument;
+    if(osal_in_interrupt()) {
+        unsigned key=osal_irq_lock();tm_context_fault=1;++stats.wrong_task;++stats.tm_rejected;
+        unsigned i=0;for(;i<AUDIO_SSAP_QUEUE;++i)if(!tm_quarantine[i]) { tm_quarantine[i]=argument;break; }
+        if(i==AUDIO_SSAP_QUEUE)++stats.tm_quarantine_overflow;
+        osal_irq_restore(key);return;
+    }
+    if(!message) { ++stats.invalid;return; }
+    uint16_t lcid=u16(message);
+    binding *b=find(lcid);if(!b)b=watched_ingress(lcid);
+    if(!b) { native_gle_tm_data_recv(argument);return; }
+    if(!task(b)) {
+        ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;
+        ++stats.tm_rejected;tm_dispose(NULL,0,argument);return;
+    }
+    void *buffer=DECODE_POINTER(u32(message+6));
+    void *node=gle_dm_trans_find_lcid_node_by_lcid(lcid);
+    int live=b->used?(b->core.active && !b->core.closing && !b->core.faulted):
+        (b->watching && !b->watch_closing && b->ingress_error==AUDIO_OK);
+    if(!buffer || !node || !b->link || !same_link(b) || !live) {
+        ++stats.tm_rejected;tm_dispose(NULL,0,argument);return;
+    }
+    native_packet *q=NULL;
+    for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
+    if(!q) {
+        ++stats.queue_overflow;++stats.tm_rejected;b->ingress_error=AUDIO_E_QUEUE_FULL;
+        tm_dispose(NULL,0,argument);return;
+    }
+    q->owner=b;q->message=argument;q->buffer=buffer;q->instance=g_gle_fsminst;
+    q->generation=b->used?b->core.generation:b->watch_generation;q->tm=1;q->tm_node=node;
+    ++b->native_pending;++stats.tm_queued;
     fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
 }
 void cs_task_send(void *link)
@@ -254,6 +322,7 @@ void cs_task_send(void *link)
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,int fragmentation,const audio_ssap_ops *app)
 {
     if (osal_in_interrupt() || polling) return AUDIO_E_CONTEXT;
+    if(tm_context_fault)return AUDIO_E_CONTEXT;
     if (!app || !app->access || !app->method || !app->complete || !app->fault) return AUDIO_E_ARGUMENT;
     /* Normal SSAP default in the pinned SDK is251. Small model packet budgets
      * are deliberately not valid native MTU negotiation results. */
@@ -361,8 +430,15 @@ int ws63_native_ssap_handle_exists(uint16_t handle)
 audio_result ws63_native_ssap_poll(void)
 {
     if (osal_in_interrupt() || polling) return AUDIO_E_CONTEXT;
-    for (unsigned i=0;i<2;++i) if (bindings[i].used && !task(&bindings[i])) return AUDIO_E_CONTEXT;
+    for (unsigned i=0;i<2;++i) if ((bindings[i].used || bindings[i].watching) && !task(&bindings[i])) return AUDIO_E_CONTEXT;
     polling=1;
+    if(tm_context_fault) {
+        for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i) {
+            unsigned key=osal_irq_lock();void *message=tm_quarantine[i];tm_quarantine[i]=NULL;osal_irq_restore(key);
+            if(message)tm_dispose(NULL,0,message);
+        }
+        polling=0;return AUDIO_E_CONTEXT;
+    }
     audio_result result=AUDIO_OK;
     for (unsigned i=0;i<2;++i) {
         binding *b=&bindings[i]; if (!b->used) continue;
@@ -410,6 +486,7 @@ audio_result ws63_native_ssap_detach(uint16_t lcid)
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
 {
     if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
+    if(tm_context_fault)return AUDIO_E_CONTEXT;
     if(!generation)return AUDIO_E_ARGUMENT;
     binding *b=find(lcid);
     if(b) {

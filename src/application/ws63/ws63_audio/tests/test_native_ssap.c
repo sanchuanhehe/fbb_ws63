@@ -21,6 +21,9 @@ typedef void (*native_event_fn)(void *,uint32_t,void *);
 static struct { native_event_fn run,cancel;void *instance,*arg; } native_queue[8];
 static unsigned native_count,native_hold,native_calls,native_sync_cancel;
 static unsigned native_close_in_callback,prebind_reentrant;
+static unsigned tm_calls,tm_fallback;
+static uint8_t tm_node_bytes[2];
+static void *tm_node=tm_node_bytes;
 static audio_ssap_ops app;
 static uint8_t watched[6]={2,0x63,0,0,0,2};
 void *g_gle_fsminst=(void *)(uintptr_t)0x1200;
@@ -78,6 +81,25 @@ void ssap_recv_data_ind_cbk(void *instance,uint32_t event,void *msg)
     }
     ++native_calls;btos_free(buffer);btos_free(msg);
 }
+void *gle_dm_trans_find_lcid_node_by_lcid(uint16_t lcid)
+{ assert(!in_irq && tid==7);return connected && lcid==7?tm_node:NULL; }
+static uint8_t *tm_buffer(void *msg)
+{
+    const uint8_t *m=msg;
+    return ws63_ssap_test_pointer((uint32_t)m[6]|((uint32_t)m[7]<<8)|((uint32_t)m[8]<<16)|((uint32_t)m[9]<<24));
+}
+void gle_tm_data_recv_core(void *instance,uint32_t event,void *msg)
+{
+    assert(instance==g_gle_fsminst && event==1 && !irq_depth && !in_irq && tid==7);
+    uint8_t *m=msg,*buffer=tm_buffer(msg);
+    assert(get16(m)==7 && get16(buffer+2)==12 && get16(buffer+16)==10);
+    assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_BUSY);
+    ++tm_calls;put16(buffer+2,16);put16(m+2,10);
+    __wrap_ssap_recv_tm_data_cbk(7,msg); /* borrowed; the original TM frees both */
+    btos_free(buffer);btos_free(msg);
+}
+void native_gle_tm_data_recv(void *msg)
+{ ++tm_fallback;btos_free(tm_buffer(msg));btos_free(msg); }
 void fsm_event_func_external(void *instance,native_event_fn run,native_event_fn cancel,void *arg,uint32_t flag)
 {
     assert(!irq_depth && !in_irq && flag==1);++delegates;
@@ -87,14 +109,15 @@ void fsm_event_func_external(void *instance,native_event_fn run,native_event_fn 
     native_queue[native_count].run=run;native_queue[native_count].cancel=cancel;
     native_queue[native_count].instance=instance;native_queue[native_count++].arg=arg;
 }
-static void drain_native(int cancel)
+static void drain_one(int cancel)
 {
-    for(unsigned i=0;i<native_count;++i) {
-        if(cancel)native_queue[i].cancel(NULL,221,native_queue[i].arg);
-        else native_queue[i].run(native_queue[i].instance,1,native_queue[i].arg);
-    }
-    native_count=0;
+    assert(native_count);
+    native_event_fn run=cancel?native_queue[0].cancel:native_queue[0].run;
+    void *instance=native_queue[0].instance,*arg=native_queue[0].arg;
+    --native_count;memmove(native_queue,native_queue+1,native_count*sizeof(native_queue[0]));
+    run(cancel?NULL:instance,cancel?221u:1u,arg);
 }
+static void drain_native(int cancel) { while(native_count)drain_one(cancel); }
 static void original_info(void *link,const uint8_t *p,uint32_t n)
 {
     assert(link==link_bytes && !irq_depth && !in_irq);
@@ -282,6 +305,81 @@ static void prebind_lifetime(void)
     ws63_native_ssap_stats totals;ws63_native_ssap_get_stats(&totals);
     assert(totals.prebind_queued==totals.prebind_delivered+totals.prebind_discarded);
     assert(totals.prebind_delivered==2 && totals.prebind_discarded==6 && !native_count && allocations==frees);
+}
+static void *owned_tm(void)
+{
+    uint8_t *m=btos_new(10),*buffer=btos_new(22);assert(m && buffer);
+    memset(m,0,10);memset(buffer,0,22);put16(m,7);
+    put16(buffer,18);put16(buffer+2,12);put16(buffer+16,10);put16(buffer+18,2);
+    buffer[20]=2;buffer[21]=3;
+    uint32_t address=ws63_ssap_test_address(buffer);
+    for(unsigned i=0;i<4;++i)m[6+i]=(uint8_t)(address>>(8u*i));
+    return m;
+}
+static void tm_lifetime(void)
+{
+    native_hold=1;
+    watch_start();unsigned before=native_calls;
+    void *message=owned_tm();unsigned allocated=allocations;
+    gle_tm_data_recv(message);
+    assert(allocations==allocated && native_count==1); /* no payload duplication */
+    assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_BUSY);
+    drain_one(0);assert(tm_calls==1 && native_count==1 && native_calls==before);
+    assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_BUSY);
+    drain_native(0);assert(native_calls==before+1 && allocations==frees);
+    __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+    assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+
+    /* Held upstream TM queue, same-address TL/node reuse, and node-only reuse. */
+    for(unsigned scenario=0;scenario<2;++scenario) {
+        watch_start();gle_tm_data_recv(owned_tm());before=tm_calls;
+        if(!scenario) {
+            __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+            assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_E_BUSY);
+            assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_E_BUSY);
+            connected=1;
+        } else tm_node=tm_node_bytes+1;
+        drain_native(0);assert(tm_calls==before && allocations==frees);
+        if(scenario)assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_STALE);
+        tm_node=tm_node_bytes;
+        if(scenario)__wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+        connected=0;assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    }
+    for(unsigned scenario=0;scenario<4;++scenario) {
+        watch_start();before=tm_calls;
+        if(scenario==0)native_sync_cancel=1;
+        unsigned count=scenario==2?AUDIO_SSAP_QUEUE+1:1;
+        if(scenario==3)tid=8;
+        for(unsigned i=0;i<count;++i)gle_tm_data_recv(owned_tm());
+        tid=7;native_sync_cancel=0;
+        if(scenario==1)drain_native(1);else drain_native(0);
+        assert(tm_calls==before && allocations==frees);
+        assert(ws63_native_ssap_watch_status(watched,generation)==(scenario<2?AUDIO_E_CANCELLED:
+            scenario==2?AUDIO_E_QUEUE_FULL:AUDIO_E_CONTEXT));
+        __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+        assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    }
+    /* Successful new generation after cancellations; direct unowned fallback. */
+    watch_start();gle_tm_data_recv(owned_tm());drain_native(0);assert(tm_calls==2);
+    __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+    assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    for(unsigned late=0;late<2;++late) {
+        watch_start();assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_OK);
+        before=tm_calls;gle_tm_data_recv(owned_tm());
+        if(late)__wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+        drain_native(0);assert(tm_calls==before+(late?0u:1u));
+        if(!late)__wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+        assert(ws63_native_ssap_poll()==AUDIO_OK);
+        assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK && allocations==frees);
+    }
+    gle_tm_data_recv(owned_tm());assert(tm_fallback==1 && allocations==frees);
+    ws63_native_ssap_stats totals;ws63_native_ssap_get_stats(&totals);
+    assert(totals.tm_queued==totals.tm_delivered+totals.tm_discarded);
+    assert(totals.tm_delivered==3 && totals.tm_cancelled==2 && totals.tm_rejected==2);
+    /* Impossible native context is latched; no Host lookup/free/app in ISR. */
+    message=owned_tm();in_irq=1;gle_tm_data_recv(message);in_irq=0;
+    assert(!native_count && ws63_native_ssap_quiescent(7,generation)==AUDIO_E_CONTEXT);
+    assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT && allocations==frees);
 }
 int main(void)
 {
@@ -487,6 +585,7 @@ int main(void)
     assert(stats.native_queued==stats.native_delivered+stats.native_discarded);
     assert(stats.native_cancelled==2 && stats.native_alloc_failed==2);
     prebind_lifetime();
+    tm_lifetime();
     assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
     return 0;
 }

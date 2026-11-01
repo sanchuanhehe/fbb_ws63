@@ -17,6 +17,8 @@ typedef struct {
     uint32_t native_queued,native_delivered,native_discarded,native_cancelled,native_alloc_failed;
     uint32_t detach_deferred;
     uint32_t prebind_queued,prebind_delivered,prebind_discarded;
+    uint32_t tm_queued,tm_delivered,tm_discarded,tm_cancelled,tm_rejected;
+    uint32_t tm_quarantine_overflow;
 } ws63_native_ssap_stats;
 /* Reserve an owner before initiating/accepting this peer connection. Guards
  * pre-bind native RX using the same fixed packet slots as bound RX. Unwatched
@@ -54,6 +56,8 @@ audio_result ws63_native_ssap_detach(uint16_t lcid);
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation);
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out);
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *borrowed_message);
+/* Native owned-envelope producer; not an application/test injection API. */
+void gle_tm_data_recv(void *owned_message);
 void cs_task_send(void *link);
 void __wrap_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t length,uint32_t reason);
 void __wrap_ssapc_exchange_info_rsp_handle(void *link,const uint8_t *pdu,uint32_t length);

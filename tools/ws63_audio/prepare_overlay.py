@@ -106,6 +106,22 @@ def prepare_host(out):
         raise RuntimeError('Host command callback alias binding mismatch')
     (out/'gle_manager.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',manager]))
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,manager],check=True)
+    # gle_tm_init references a function defined in the same object: --wrap
+    # cannot reliably intercept this registration. Keep the native fallback.
+    tm=out/'gle_tm_ui.c.obj'
+    tm.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,tm.name]))
+    (out/'gle_tm_ui.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',tm]))
+    symbol='gle_tm_data_recv'
+    table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',tm],text=True)
+    if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in table.splitlines()):
+        raise RuntimeError('Owned TM receive ABI changed')
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+        '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function','--weaken-symbol='+symbol,tm],check=True)
+    tm_nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',tm],text=True)
+    if ' W '+symbol not in tm_nm or ' T native_'+symbol not in tm_nm:
+        raise RuntimeError('Owned TM receive alias binding mismatch')
+    (out/'gle_tm_ui.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',tm]))
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,tm],check=True)
     (out/'manifest.json').write_text(json.dumps({
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'common_fsm':str(COMMON_LIB),'common_fsm_sha256':COMMON_PIN,
@@ -114,6 +130,7 @@ def prepare_host(out):
         'discovery_encoder_alias':'native_ssapc_encode_discovery_service; claimed services member mask only',
         'service_registration_alias':'native_cs_reg_character; explicit claimed members only',
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
+        'tm_receive_alias':'native_gle_tm_data_recv; owned native envelope lifetime gate',
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope':'link-time ABI adaptation; no channel binding or RF verification',
     },indent=2)+'\n')
