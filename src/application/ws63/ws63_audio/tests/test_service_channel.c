@@ -95,8 +95,18 @@ int main(void)
     uint8_t start[3]={3,1,2},answer[6];uint16_t length=sizeof(answer);
     assert(!audio_as_owner_method(&o,9,17,0,start,3,answer,&length));
     assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.streaming==2);
-    assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK && o.streaming==3);
-    uint8_t pcm[320]={0};assert(ws63_service_channel_submit(&s,1,1,pcm,320,now+10000)==AUDIO_OK);
+    s.tx_startup_count=4;
+    assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK && o.streaming==3 && !s.tx_startup_count);
+    uint8_t pcm[320]={0};
+    for(unsigned i=1;i<=6;i++) {
+        assert(ws63_service_channel_submit(&s,1,i,pcm,320,now+10000)==AUDIO_OK);
+        tx_done=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        assert(s.tx_startup_count==(i<4?i:4));
+    }
+    for(unsigned i=0;i<4;i++)assert(s.tx_startup[i].ticket==i+1 && s.tx_startup[i].generation==9 &&
+        s.tx_startup[i].result==AUDIO_E_TIMEOUT && !s.tx_startup[i].raw_valid);
+    assert(ws63_service_channel_source_start(&s,2)==AUDIO_E_STALE && s.tx_startup_count==4);
+    assert(ws63_service_channel_submit(&s,1,7,pcm,320,now+10000)==AUDIO_OK);
     /* Modeled two-fragment partial SDU: cancellation must survive subsequent
      * TX STOP timeout/parent retirement without being counted twice. */
     assert(audio_periodic_stop(&s.rx)==AUDIO_OK);

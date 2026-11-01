@@ -1,0 +1,80 @@
+WS63 PCM source/native startup timing (2026-11-02)
+
+Problem and retained evidence
+  The T-selected Host-loss run control-pcm-media-loss-server-20261102-r1 has
+  fresh G formal sample sequence14,16,17,18 with source ramp frames0,1,2,3.
+  The first callback gap is20035us. G subsequently zero-fills one playback slot.
+  TX outcomes stayUNCONFIRMED. Aggregate native submit->program delay cannot
+  prove why one startup event lacks an SDU; neither a source byte loss nor an
+  air loss has been established by those records. Original aggregateFAIL and
+  scoped recovery observations remain in fault-recovery.txt / hardware index.
+
+Bounded observation, no scheduling change
+  app/audio_pcm_endpoint.c records the first four successful source submissions
+  of the latest START: public ticket, source index, nominal generation time,
+  existing pre-generation poll time and actual return-from-submit time. Rejected
+  submissions are not admission records. Each of these four adds one TCXO read;
+  no further per-frame read/log/wait or new retry. The observation may perturb
+  boundary timing and is not proof of uninstrumented timing equivalence.
+
+  platform/ws63_service_channel.c stores the first four collected native results
+  after a successful source START. Failed/stale START cannot clear them; a real
+  later START resets the bounded capture. Native results already contain copy,
+  program, retirement and collection times, packet/wire counters and raw native
+  event values. No new Controller offset is read. Save results before calling
+  the application's existing completion callback, in the owning Host task.
+  Expired/cancelled/nonprogrammed records remain distinguishable, not fabricated
+  into successful TX. The capture is metadata, never another buffer owner.
+
+  Storage lives in the existing serialized endpoint/channel. Do not append it
+  to generic native stats, which would multiply copies in fault/pool snapshots.
+  ISR logic and descriptor reads/writes are unchanged. app/audio_service_session.c
+  prints TX_STARTUP_SCOPE/TX_STARTUP after actual native TX close, alongside the
+  original ledger. Endpoint report prints SOURCE_SAMPLE. No per-frame UART log.
+  A restart-only run reports the latest START's capture, not all earlier cycles;
+  rearm reports the old endpoint/channel before clearing them for the new parent.
+
+  tools/ws63_audio/pcm_observation_evidence.py::startup_timing_observation joins
+  same-board records by exact public ticket and stream generation. Four matching
+  records, parent identity, task flag and monotonic local times are required.
+  It reports source index delta separately from native wire-counter delta and
+  program interval; a wire gap is never renamed source loss or ACK success.
+  No cross-device timestamp subtraction. Native event values remain raw evidence,
+  not a new asserted time unit. A partial/nonprogrammed capture is incomplete.
+  analyze_control.py adds this optional scoped observation without changing the
+  original full acceptance gates. Models deliberately include a20000us program
+  gap while source cadence remains10000us; missing/duplicate/bad identity/data
+  and reversed timestamp inputs cannot pass the timing check.
+
+Validation initially models/build only
+  host-startup-timing-20261102-r1:72 ASan/UBSan tests PASS. Real service-channel
+  models cover fixed four-entry capture, untouched timeout results and failed
+  START preservation; real endpoint/core model covers exact ticket/times and
+  rejection exclusion.41 relevant Python observation/recovery/session tests PASS
+  in startup-timing-parser-tests-20261102-r1.log. These are not radio results.
+
+  Reproduce (fresh artifact names; no device mutation in these commands):
+    python3 tools/ws63_audio/test_host.py NEW --sanitize
+    PYTHONPATH=tools/ws63_audio /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest test_pcm_observation_evidence test_pcm_recovery_evidence test_pcm_session_evidence
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 5000 --pcm-media-loss-node 2
+  Build N=1 then2 serially. Existing serial_flash.py/control_campaign.py mutate
+  authorized devices; exact hashes/results must be appended after actual runs.
+  Baseline remains16kHz/16bit/mono,320B/10ms,60ms buffer,two native credits.
+  No timing alignment, larger queue/cache/credit or result-classification fix is
+  claimed by this observation milestone. Hi3322's separate preparation/SDU/event/
+  playback timing constraint motivates the investigation, not WS63 ABI values.
+
+Completed candidate build checks (before hardware)
+  build-pcm-startup-trace-node{1,2}-20261102-r1 both completed. Each manifest's
+  artifact hashes verified and all140 retained component files match worktree.
+  Host source snapshot likewise retained with the72 passing model results.
+  Signed images:
+    node1 a68feac8e666fea325e76333490876eb25ec72b965a002d9ae6e2ee08a2ba209
+    node2 bc1fee27b06774dd9a91881eebc30fd01fd0fef8f7575bbf42225024c648ce1f
+  stack-pcm-startup-trace-node{1,2}-20261102-r1 reports selected OPEN path2432B
+  (entry sum2464B, tail-frame accounting differs), not full dynamic/ROM/context
+  peak. Component allocated SRAM input sections70408/70472B, writable70394/
+  70458B; these exclude vendor objects, stack/heap, EM and alignment padding.
+  Both timer-pcm-startup-trace-node{1,2}-20261102-r1 audits PASS, static only.
+  startup-timing-build-evidence-20261102-r1/result.json pins554 artifacts and
+  test/manifest hashes, review basec00d3f82. No hardware result claimed here.

@@ -339,6 +339,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             channel.generation,i,d->samples,d->invalid,(unsigned long long)d->sum_us,
             (unsigned long long)d->max_us,osal_in_interrupt());
     }
+    osal_printk("[AUDIOPCM] TX_STARTUP_SCOPE parent=%u generation=%u count=%u irq=%d\r\n",
+        channel.generation,channel.tx_started_generation,channel.tx_startup_count,osal_in_interrupt());
+    for(unsigned i=0;i<channel.tx_startup_count;i++) {
+        const ws63_native_tx_result *r=&channel.tx_startup[i];
+        osal_printk("[AUDIOPCM] TX_STARTUP slot=%u parent=%u generation=%u ticket=%u bytes=%u raw=%u packet=%llu wire=%llu event=%u submitted_us=%llu programmed_us=%llu returned_us=%llu collected_us=%llu result=%d irq=%d\r\n",
+            i,r->generation,channel.tx_started_generation,r->ticket,r->length,r->raw_valid,
+            (unsigned long long)r->packet_counter,(unsigned long long)r->wire_counter,r->native_event,
+            (unsigned long long)r->submitted_us,(unsigned long long)r->programmed_us,
+            (unsigned long long)r->returned_us,(unsigned long long)r->collected_us,r->result,osal_in_interrupt());
+    }
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,w.control_signals,osal_in_interrupt());

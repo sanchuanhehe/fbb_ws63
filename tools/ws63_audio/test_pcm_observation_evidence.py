@@ -92,4 +92,38 @@ class NativeCounter(unittest.TestCase):
             self.assertFalse(native_counter_observation(bad)['pass'],bad)
 
 
+class StartupTiming(unittest.TestCase):
+    @staticmethod
+    def trace(generation=1,parent=1):
+        rows=[f'[AUDIOPCM] TX_STARTUP_SCOPE parent={parent} generation={generation} count=4 irq=0']
+        for i,wire in enumerate((14,16,17,18)):
+            t=100000+i*10000;programmed=101000+(i+(i>0))*10000
+            rows.append(f'[AUDIOPCM] SOURCE_SAMPLE slot={i} generation={generation} ticket={i+1} index={i} generated_us={t} before_us={t+5} accepted_us={t+10} irq=0')
+            rows.append(f'[AUDIOPCM] TX_STARTUP slot={i} parent={parent} generation={generation} ticket={i+1} bytes=320 raw=1 packet={wire} wire={wire} event={wire} submitted_us={t+100} programmed_us={programmed} returned_us={programmed+6000} collected_us={programmed+6100} result=-14 irq=0')
+        return ('\n'.join(rows)+'\n').encode()
+
+    def test_slot_gap_does_not_become_source_loss_or_air_success(self):
+        from pcm_observation_evidence import startup_timing_observation
+        r=startup_timing_observation(self.trace()+self.trace(2,2))
+        self.assertTrue(r['pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(len(r['streams']),2)
+        for s in r['streams']:
+            self.assertEqual(s['steps'][0],{'source_index_delta':1,'native_wire_delta':2,
+                'program_delta_us':20000,'native_submit_delta_us':10000})
+            self.assertEqual(s['samples'][1]['native_queue_us'],10900)
+
+    def test_missing_ambiguous_or_nonprogrammed_samples_fail(self):
+        from pcm_observation_evidence import startup_timing_observation
+        raw=self.trace()
+        for a,b in ((b'count=4',b'count=3'),(b'parent=1 generation=1 ticket',b'parent=2 generation=1 ticket'),
+                    (b'index=0',b'index=-1'),(b'ticket=1',b'ticket=2'),(b'irq=0',b'irq=1'),
+                    (b'raw=1',b'raw=0'),(b'bytes=320',b'bytes=319'),
+                    (b'programmed_us=101000',b'programmed_us=100001'),
+                    (b'accepted_us=100010',b'accepted_us=100101'),(b'index=1',b'index=3')):
+            self.assertFalse(startup_timing_observation(raw.replace(a,b))['pass'],(a,b))
+        for bad in (b'',raw+raw,raw.replace(b'SOURCE_SAMPLE',b'NO_SOURCE'),
+                    raw.replace(b'TX_STARTUP slot=3',b'MISSING slot=3')):
+            self.assertFalse(startup_timing_observation(bad)['pass'])
+
+
 if __name__=='__main__':unittest.main()

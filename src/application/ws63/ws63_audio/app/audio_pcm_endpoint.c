@@ -42,10 +42,12 @@ static struct {
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
-    /* Diagnostic endpoint only: bounded local source observations. No
-     * new wait, timestamp read, retry or callback on the per-frame path. */
+    /* Diagnostic endpoint only: bounded local source observations. The first
+     * four successful submissions add one TCXO read each, no wait or retry. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
+    uint32_t source_sample_count;
+    struct { uint64_t generated,before,accepted;uint32_t ticket,index; } source_samples[4];
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
     uint64_t trace_end;
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
@@ -178,6 +180,8 @@ static void event_inner(void *u,const audio_event *e)
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
+        endpoint.source_sample_count=0;
+        memset(endpoint.source_samples,0,sizeof(endpoint.source_samples));
 #if WS63_AUDIO_PCM_RESTART
         if(completed_cycles>=2) { endpoint.fault=AUDIO_E_RESOURCE;break; }
         cycles[completed_cycles].generation=endpoint.tx.generation;
@@ -374,6 +378,11 @@ static void report(void)
         endpoint.source_polls,endpoint.source_attempts,endpoint.skip_events,endpoint.skip_records,
         (unsigned long long)endpoint.poll_gap_max,(unsigned long long)endpoint.phase_sum,
         (unsigned long long)endpoint.phase_max,endpoint.irq);
+    for(unsigned i=0;i<endpoint.source_sample_count;i++)
+        osal_printk("[AUDIOPCM] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",
+            i,endpoint.tx.generation,endpoint.source_samples[i].ticket,endpoint.source_samples[i].index,
+            (unsigned long long)endpoint.source_samples[i].generated,(unsigned long long)endpoint.source_samples[i].before,
+            (unsigned long long)endpoint.source_samples[i].accepted);
     for(unsigned i=0;i<endpoint.skip_records;i++)
         osal_printk("[AUDIOPCM] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",
             i,endpoint.skip[i].index,endpoint.skip[i].missed,(unsigned long long)endpoint.skip[i].elapsed,
@@ -545,7 +554,16 @@ static int pcm_endpoint_poll_owned(void)
         uint8_t pcm[320];uint32_t ticket;
         audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*160,pcm,sizeof(pcm));
         if(r==AUDIO_OK)r=audio_submit(endpoint.context,endpoint.tx,pcm,sizeof(pcm),endpoint.origin+(uint64_t)index*10000,&ticket);
-        if(r==AUDIO_OK)++endpoint.submitted;
+        if(r==AUDIO_OK) {
+            ++endpoint.submitted;
+            if(endpoint.source_sample_count<4) {
+                unsigned slot=endpoint.source_sample_count++;
+                endpoint.source_samples[slot].ticket=ticket;endpoint.source_samples[slot].index=index;
+                endpoint.source_samples[slot].generated=endpoint.origin+(uint64_t)index*10000u;
+                endpoint.source_samples[slot].before=now;
+                endpoint.source_samples[slot].accepted=uapi_tcxo_get_us();
+            }
+        }
         else {
             switch(r) {
             case AUDIO_E_NO_CREDIT:++endpoint.reject_credit;break;

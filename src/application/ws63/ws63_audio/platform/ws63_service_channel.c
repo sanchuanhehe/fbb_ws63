@@ -131,7 +131,8 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     if(r!=AUDIO_OK)return r;
     r=audio_as_owner_source_started(s->owner,s->generation);
     if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
-    s->transmitting=1;s->tx_started_generation=generation;return AUDIO_OK;
+    s->transmitting=1;s->tx_started_generation=generation;s->tx_startup_count=0;
+    memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
 audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
@@ -149,6 +150,8 @@ static audio_result tx_completions(ws63_service_channel *s)
         ws63_native_tx_result result;audio_result r=ws63_native_tx_take(s->native.handle,s->generation,&result);
         if(r==AUDIO_E_BUSY)break;
         if(r!=AUDIO_OK)return fail(s,r);
+        if(s->tx_started_generation && s->tx_startup_count<4)
+            s->tx_startup[s->tx_startup_count++]=result;
         if(s->media_enabled)s->callbacks.sent(s->callbacks.user,
             (audio_stream_handle){s->stream_generation,1},result.ticket,result.result);
     }

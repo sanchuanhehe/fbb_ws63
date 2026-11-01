@@ -1587,3 +1587,15 @@ Fast fault retirement observability
   before REARM_RETIRED; no cleanup decisions depend on logging. The existing
   pcm_recovery_evidence.py verifies identity/order and all owned-pool counts.
   Historical runs lacking quiet evidence remain failed, not retroactively fixed.
+
+PCM startup supply observations
+  PCM endpoint/channel retain four source admissions and four collected native
+  results per latest successful START. SOURCE_SAMPLE/TX_STARTUP are Host reports
+  after stop/fault/close, never per-frame IRQ logging. Metadata storage is fixed;
+  no wire/status/credit policy changes. See docs/ws63_audio/startup-supply.txt.
+  Existing analyze_control.py RUN --output NEW.json joins same-board ticket and
+  generation timestamps and reports startup_timing_observation. Python3, reads
+  original UART/campaign files, writes only JSON, no reset/flash. Four complete
+  programmed records are required; partial/cancelled samples cannot certify the
+  timing chain. Pass is capture integrity, never ACK, peer delivery or E2E.
+  Test: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py

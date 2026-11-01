@@ -3,6 +3,58 @@ import re
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def startup_timing_observation(data):
+    """Join bounded same-device source/native records by ticket, never air ACK.
+
+    Sequence gaps are reported separately from source index gaps. No timestamp
+    from the other board is subtracted and a missing record is not an empty SDU.
+    """
+    def rows(tag,fields):
+        pattern=(r'\[AUDIOPCM\] '+tag+' '+' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
+        return [dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    scopes=rows('TX_STARTUP_SCOPE','parent generation count'.split())
+    tx=rows('TX_STARTUP','slot parent generation ticket bytes raw packet wire event submitted_us programmed_us returned_us collected_us result'.split())
+    source=rows('SOURCE_SAMPLE','slot generation ticket index generated_us before_us accepted_us'.split())
+    checks={'records_complete':bool(scopes) and len(scopes)==data.count(b'[AUDIOPCM] TX_STARTUP_SCOPE ') and
+            len(tx)==data.count(b'[AUDIOPCM] TX_STARTUP ') and len(source)==data.count(b'[AUDIOPCM] SOURCE_SAMPLE '),
+            'unique_scopes':len({s['generation'] for s in scopes})==len(scopes),
+            'four_samples_per_scope':len(tx)==len(source)==4*len(scopes),
+            'ticket_identity':True,'local_timestamp_order':True,'absolute_source_period':True,
+            'native_program_records':True}
+    groups=[]
+    for scope in scopes:
+        g=scope['generation'];src=[r for r in source if r['generation']==g];native=[r for r in tx if r['generation']==g]
+        valid=(scope['parent']>0 and g>0 and scope['count']==len(src)==len(native)==4 and
+               {r['slot'] for r in src}=={r['slot'] for r in native}==set(range(4)) and
+               len({r['ticket'] for r in src})==len({r['ticket'] for r in native})==4 and
+               {r['ticket'] for r in src}=={r['ticket'] for r in native} and
+               all(r['index']>=0 for r in src) and
+               all(r['parent']==scope['parent'] and r['ticket']>0 for r in native))
+        checks['ticket_identity'] &= valid
+        if not valid:continue
+        src.sort(key=lambda r:r['slot']);by_ticket={r['ticket']:r for r in native};joined=[]
+        for s in src:
+            n=by_ticket[s['ticket']]
+            checks['local_timestamp_order'] &= (0<=s['generated_us']<=s['before_us']<=s['accepted_us']<=
+                n['submitted_us']<=n['programmed_us']<=n['returned_us']<=n['collected_us'])
+            checks['native_program_records'] &= (n['raw']==1 and n['bytes']==320 and
+                0<=n['packet']<2**40 and 0<=n['wire']<2**40 and 0<=n['event']<65536)
+            joined.append({'source':s,'native':n,'public_to_native_us':n['submitted_us']-s['accepted_us'],
+                'native_queue_us':n['programmed_us']-n['submitted_us'],
+                'program_to_retire_us':n['returned_us']-n['programmed_us'],
+                'retire_to_collect_us':n['collected_us']-n['returned_us']})
+        steps=[]
+        for a,b in zip(joined,joined[1:]):
+            index=b['source']['index']-a['source']['index']
+            checks['absolute_source_period'] &= index>0 and b['source']['generated_us']-a['source']['generated_us']==index*10000
+            steps.append({'source_index_delta':index,'native_wire_delta':b['native']['wire']-a['native']['wire'],
+                'program_delta_us':b['native']['programmed_us']-a['native']['programmed_us'],
+                'native_submit_delta_us':b['native']['submitted_us']-a['native']['submitted_us']})
+        groups.append({'parent':scope['parent'],'generation':g,'samples':joined,'steps':steps})
+    return {'scope':'first four fully programmed source/native samples per recorded stream, local clock only; NOT air result, delivery, E2E or M0-M5',
+            'pass':all(checks.values()),'checks':checks,'streams':groups,'full_acceptance':False}
+
+
 def tx_raw_observation(data):
     """Integrity of raw bit13 samples; never a flush/ACK or delivery verdict."""
     def rows(tag, fields):

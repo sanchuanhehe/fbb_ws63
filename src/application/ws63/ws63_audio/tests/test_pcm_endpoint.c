@@ -112,6 +112,11 @@ static void full_lifecycle(unsigned node)
     assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     assert(endpoint.consumed==294 && !endpoint.zero && core.stats.latency_verified==0);
     assert(!stream_prints && endpoint.sample_count==4 && endpoint.trace_generation==1);
+    assert(endpoint.source_sample_count==4);
+    for(unsigned i=0;i<4;i++)assert(endpoint.source_samples[i].index==i &&
+        endpoint.source_samples[i].ticket==i+1 && endpoint.source_samples[i].generated==endpoint.origin+i*10000u &&
+        endpoint.source_samples[i].before==endpoint.source_samples[i].generated &&
+        endpoint.source_samples[i].accepted==endpoint.source_samples[i].generated);
     for(unsigned i=0;i<4;i++)assert(endpoint.samples[i].generation==1 && endpoint.samples[i].frame==i &&
         endpoint.samples[i].captured==endpoint.origin+i*10000u);
     clock_us=endpoint.origin+3000000;
@@ -133,6 +138,7 @@ static void backpressure_and_starvation(void)
     clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
     clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);
     assert(endpoint.submitted==2 && endpoint.rejected==1 && core.stats.tx_used==2);
+    assert(endpoint.source_sample_count==2); /* rejected submission is not admission evidence */
     clock_us+=50000;assert(audio_pcm_endpoint_poll()==0);
     assert(endpoint.skipped==4 && endpoint.rejected==2 && transmissions==2);
     assert(audio_pcm_endpoint_poll()==0 && endpoint.rejected==2); /* no relative catch-up burst */
