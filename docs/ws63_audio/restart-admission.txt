@@ -75,3 +75,5 @@ Pinned source/evidence
   54 build, model, counterexample and audit files. Node2 SRAM and selected
   OPEN path match node1. No device reset or flash was performed in this milestone;
   boards still run720c2a9d1 from the previous STOP accounting trial.
+  Provenance note:54381ab5 commit body says53 files; the verified manifest and
+  this document correctly contain54. This correction preserves commit history.
