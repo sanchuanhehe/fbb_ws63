@@ -205,6 +205,27 @@ def rx_phase_observation(data):
             'scope':'one-boot native descriptor and scheduled parent projection (WS63 125us group ticks); raw bad RX timestamps are untrusted; NOT PCM, root cause, E2E or drift-recovery acceptance'}
 
 
+def rx_tracking_observation(data,role):
+    """Native accepted/applied/cancelled requests, never PCM or recovery proof."""
+    names='result generation seen requested applied cancelled busy invalid pending fault last_us max_us'.split()
+    pattern=rb'\[AUDIOPCM\] RX_TRACK '+b' '.join(k.encode()+rb'=(-?\d+)' for k in names)+rb' irq=0\r?\n'
+    rows=[dict(zip(names,map(int,r))) for r in re.findall(pattern,data)]
+    phase=rx_phase_observation(data)
+    checks={'phase_evidence':phase['pass'],'one_task_record':len(rows)==data.count(b'[AUDIOPCM] RX_TRACK ')==1,
+            'request_accounting':False,'role_and_sample_bounds':False}
+    if len(rows)==1 and len(phase['headers'])==1:
+        r=rows[0];h=phase['headers'][0]
+        checks['request_accounting']=(r['result']==r['fault']==r['invalid']==r['pending']==0 and
+            r['generation']==h['generation'] and r['requested']==r['applied']+r['cancelled'] and
+            all(0<=r[k]<=h['descriptors'] for k in ('seen','requested','applied','cancelled','busy')) and
+            r['requested']<=r['seen'] and abs(r['last_us'])<=r['max_us']<=32)
+        checks['role_and_sample_bounds']=(role in (0,1) and
+            (r['seen']>0 if role==1 else all(r[k]==0 for k in names[2:])))
+    return {'pass':all(checks.values()),'checks':checks,'rows':rows,
+            'correction_exercised':bool(len(rows)==1 and rows[0]['applied']>0),
+            'scope':'native T future-instant request/apply/retire accounting only; NOT PCM, E2E, loss recovery or whole scheduler safety'}
+
+
 def fault_pool_checks(data):
     """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
     names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()

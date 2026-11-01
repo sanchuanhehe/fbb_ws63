@@ -1153,3 +1153,11 @@ PCM replay boot scope
   Replays to a new --output file preserve original results. This changes no
   completion, delivery, content or cleanup criterion. Evidence tests cover old
   close tails and preserved TX_UNCONFIRMED failure (17 groups).
+
+PCM T phase tracking observation
+  BOOT rx_track=1 requires RX_TRACK accepted/applied/cancelled counters. Existing
+  analyze_control.py reports rx_tracking_observation and correction_exercised
+  separately from PCM. Missing data, invalid timestamps, future-instant mismatch or
+  outstanding requests fail this observation; a G role must not track. It does
+  not certify loss recovery or end-to-end latency. Same Python evidence tests;
+  no new script or device access. See docs/ws63_audio/rx-phase-tracking.txt.

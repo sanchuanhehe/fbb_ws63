@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,pcm_boot_epoch
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,pcm_boot_epoch,rx_tracking_observation
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -258,6 +258,26 @@ class RxPhaseEvidence(unittest.TestCase):
         self.assertFalse(rx_phase_observation(data+data)['pass'])
         self.assertFalse(rx_phase_observation(data+b'[AUDIOCTRL] BOOT\n')['pass'])
         self.assertFalse(rx_phase_observation(b'')['pass'])
+
+
+class RxTrackingEvidence(unittest.TestCase):
+    def test_accepted_applied_and_cancelled_are_distinct(self):
+        phase=RxPhaseEvidence().trace()
+        line=b'[AUDIOPCM] RX_TRACK result=0 generation=1 seen=300 requested=8 applied=7 cancelled=1 busy=18 invalid=0 pending=0 fault=0 last_us=2 max_us=5 irq=0\n'
+        result=rx_tracking_observation(phase+line,1)
+        self.assertTrue(result['pass']);self.assertTrue(result['correction_exercised'])
+        for old,new in ((b'applied=7',b'applied=8'),(b'cancelled=1',b'cancelled=0'),
+            (b'pending=0',b'pending=1'),(b'invalid=0',b'invalid=1'),(b'fault=0',b'fault=-7'),
+            (b'generation=1',b'generation=2'),(b'max_us=5',b'max_us=33'),
+            (b'seen=300',b'seen=500'),(b'last_us=2',b'last_us=-6'),(b'irq=0',b'irq=1')):
+            self.assertFalse(rx_tracking_observation(phase+line.replace(old,new),1)['pass'],(old,new))
+        self.assertFalse(rx_tracking_observation(phase+line+line,1)['pass'])
+        self.assertFalse(rx_tracking_observation(phase,1)['pass'])
+        self.assertFalse(rx_tracking_observation(phase+line,0)['pass'])
+        idle=b'[AUDIOPCM] RX_TRACK result=0 generation=1 seen=0 requested=0 applied=0 cancelled=0 busy=0 invalid=0 pending=0 fault=0 last_us=0 max_us=0 irq=0\n'
+        self.assertTrue(rx_tracking_observation(phase+idle,0)['pass'])
+        self.assertFalse(rx_tracking_observation(phase+idle,1)['pass'])
+        self.assertFalse(rx_tracking_observation(phase+idle,0)['correction_exercised'])
 
 
 class PcmBootEpoch(unittest.TestCase):

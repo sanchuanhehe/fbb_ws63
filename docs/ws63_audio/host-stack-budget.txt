@@ -397,3 +397,10 @@ RX phase candidate (2026-11-01; build-pcm-rx-phase-node{1,2}-20261101-r2)
   7168B gate passes only for exercised paths. RX phase logging remains after
   native retirement; new IRQ recording's worst-case duration is not calibrated.
   Raw logs and phase records:rx-phase-evidence-20261101-r1/release.json.
+
+Continuous-centering candidate (rx-phase-tracking.txt)
+  build-pcm-rx-track-node1-20261101-r3/node2-20261101-r1: audio SRAM64815B,
+  writable64801B (+136B over phase-only), selected OPEN2432B/entry2464B unchanged.
+  RX hook48B, tracking64B, native start wrapper176B and report176B local entry
+  frames. Unknown native/ROM/interrupt context still excluded from full bounds.
+  Both32-edge linked audits and packed timer checks pass; hardware pending.

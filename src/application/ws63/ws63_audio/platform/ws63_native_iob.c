@@ -244,6 +244,7 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
 #ifdef WS63_AUDIO_LLCP
 extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
 extern audio_result ws63_native_iob_sync_acquired(void *);
+extern audio_result ws63_native_iob_sync_track(void *,uint16_t,uint32_t,uint16_t);
 extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,uint16_t);
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
 void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count)
@@ -267,7 +268,16 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
             stats.rx_error_or|=status;++stats.rx_error_frames;
         }
         if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
-           !(status&0x3b3fu) && !((const uint8_t *)env)[265]) ++stats.valid_frames;
+           !(status&0x3b3fu) && !((const uint8_t *)env)[265]) {
+            ++stats.valid_frames;
+#ifdef WS63_AUDIO_PCM_SESSION
+            if(!b->stop_requested) {
+                audio_result tr=ws63_native_iob_sync_track(env,event_count,
+                    u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
+                if(tr!=AUDIO_OK)ws63_native_iob_fail(b->iob,b->generation,tr);
+            }
+#endif
+        }
     }
     osal_irq_restore(k);
     /* Native full parser still owns descriptor release and content dispatch. */

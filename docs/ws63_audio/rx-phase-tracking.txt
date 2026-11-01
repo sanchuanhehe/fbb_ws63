@@ -1,0 +1,93 @@
+Bounded T receive phase tracking — candidate, 2026-11-01
+
+Preceding evidence, not acceptance
+  da07dd3c / rx-phase-observation.txt retain unchanged-window firmware88f7183a.
+  Reverse T valid start-to-RX phase drifts41->58us before native rejects; parent
+  projection-35us versus forward+34us. Both original PCM verdicts remain FAIL.
+  Hi3322 supplies lifecycle separation, not the timestamp or scheduler ABI below.
+
+Pinned local ABI and implementation
+  Reuse artifacts/ws63-audio/abi-native-tx-r1/result.json hashes/commands and:
+   evt_task_gle_iob_connection_established.asm: RXPD+18/+20 coarse30bit;
+    +16 low10bits, native fine=125-raw; env49 event step; env140/142/144 hold
+    future event/fine/coarse. Native first acquisition requests a future instant
+    through evt_sched_update_acl_param_with_instant (call at function+0xd6).
+   evt_sched_update_acl_param_with_instant.asm: four32-bit words carry scheduler
+    task ID, interval, target coarse, packed fine/event. Future branch+0x46..0x56
+    sets pending flag and target; nonzero returns are not accepted updates.
+   evt_task_gle_iob_start_cbk.asm and event_start_config_sed.asm: event callback
+    supplies counter/coarse/fine; SED fine uses modulo125. Existing adapter checks
+    native owner/parent maps and coarse adjustments before original processing.
+  No Hi3322 offsets or Host units used. Current local libbgtp hash remains pinned
+  by the normal overlay/build; original ROM/Flash and old comparison unchanged.
+
+  platform/ws63_native_iob.c invokes sync_track only in formal PCM builds after
+  full descriptor validity, child/parent liveness, no security fault and no stop
+  request. Native parser still owns descriptor release and task RX enqueue.
+  component.cmake scopes PCM macro to that translation unit; diagnostic builds
+  do not call this behavior. First r1 link audit caught the missing macro and
+  rejected the candidate (no tracking call); that candidate was never flashed.
+  r2 did contain the call via the SDK __wrap trampoline. The audit initially
+  expected a direct call and failed. It now verifies both explicit edges to the
+  original native function; altered trampoline/target negative probes fail.
+  r2 is also retained, unpackaged and never flashed; r3 rebuilds full provenance.
+
+  platform/ws63_native_iob_config.c sync_track:
+   - owner, roleT and follow-parent only; skip before acquisition, pending initial
+     centering, native stop, or a still-pending tracking request;
+   - require event==last scheduled event, nonzero event step, raw fine<=125 and
+     coarse in30-bit range. Invalid evidence increments a counter, never drives
+     scheduler correction;
+   - normalize fine125 carry; signed coarse delta checked within[-1,+1] before
+     multiplication. Error is received instant minus scheduled instant minus40us;
+   - ignore error magnitude<4us; reject magnitude>32us rather than chase outliers;
+   - request RX timestamp +two group periods -40us at event+2*step. This retains
+     the80us window, source10ms cadence,2credits and60ms playback target;
+   - publish pending target/native mirror only after native update returns0;
+   - start callback checks actual coarse/fine at that or a later compatible event
+     against the requested target. Only then increment applied. Mismatch faults
+     the owned link through the existing task cleanup path; no silent success.
+  Successful native destruction separately counts unobserved pending updates as
+  cancelled; global native deinit counts cancellation after its return. Generation
+  guards prevent a reentrant replacement from being modified. No success from
+  merely clearing a flag; scheduler request failure retains a diagnostic fault.
+  Invalid tracking observations are not yet a complete loss-recovery controller;
+  sustained invalid/missing sync, reacquisition and automatic reconnect remain
+  unfinished. This candidate tests continuous centering while good packets exist.
+
+  ISR uses fixed owner storage, one bounded update request, no application callback
+  or new PCM buffering. Native list/scheduler internals and complete interrupt
+  context are not a proven WCET bound. Do not claim full IRQ timing safety from
+  the small local frame. All application RX callbacks still run in Host task.
+
+Evidence and verification
+  BOOT rx_track=1 advertises RX_TRACK after retirement. Accepted/applied/cancelled
+  and invalid/busy counters are separate; no app-delivery or TX-outcome promotion.
+  rx_tracking_observation checks same generation, descriptor bounds, role, zero
+  invalid/fault/pending and requested=applied+cancelled; correction_exercised is
+  separate. G should have no tracking activity. Main PCM gates unchanged.
+  Host-rx-track-20261101-r1/r2/r3:34 sanitizer groups pass. Model covers signed
+  thresholds, native timestamp normalization, both clock wraps, stale/malformed
+  observations, pending request, stopped state, rejection before publication,
+  applied-target mismatch, destroy and global-deinit cancellation. It is a mocked
+  native scheduler, not radio proof. 18 Python evidence and19 control groups pass.
+  Builds/static audit and hardware results are recorded below when available.
+
+Reproduction
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 \
+    tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+    --service-properties --service-config --service-channel --pcm-session
+  Build node2 serially. stack_audit.py takes full build/output paths; audit_timer.py
+  takes full build path and a new output name. These commands do not touch devices.
+  Explicit serial_flash.py/control_campaign.py perform authorized flash/reset.
+
+Candidate builds/static audit
+  build-pcm-rx-track-node1-20261101-r3 / node2-20261101-r1:32 linked call-edge
+  checks pass. Both packed timer audits pass at timer-rx-track-node{1,2}-20261101-r1.
+  stack-rx-track-node{1,2}-20261101-r1: selected OPEN2432B, entry sum2464B;
+  component SRAM64815B/writable64801B (+136B versus88f7183a), not whole-system RAM.
+  Native RX hook entry48B, tracking64B, start callback176B, report176B,
+  destroy/global-deinit32B. These are local frames, not nested ISR/task maxima.
+  No hardware tracking result yet. 8KiB/7KiB engineering stack gate unchanged.

@@ -5,7 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
-from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch
+from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch, rx_tracking_observation
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -255,6 +255,8 @@ def analyze(out, *, result_path=None):
                 boards[sn]['deadline_observation']=deadline_observation(pcm_raw)
             if b'[AUDIOPCM] RX_PHASE ' in raw or b'rx_phase=1' in raw:
                 boards[sn]['rx_phase_observation']=rx_phase_observation(pcm_raw)
+            if b'[AUDIOPCM] RX_TRACK ' in raw or b'rx_track=1' in raw:
+                boards[sn]['rx_tracking_observation']=rx_tracking_observation(pcm_raw,native_role)
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

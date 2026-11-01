@@ -304,3 +304,11 @@ continuous centering. These are WS63 observations, not Hi3322 hardware evidence,
 not calibrated end-to-end delay and not proof of completed drift/auto recovery.
 Exact source/image/raw-log hashes and checks:rx-phase-observation.txt and
 artifacts/ws63-audio/rx-phase-evidence-20261101-r1/release.json.
+
+Next WS63 candidate: `rx-phase-tracking.txt` uses the locally audited native
+future-instant scheduler API and valid T RX timestamp to keep the80us window
+centered. Request acceptance, observed application at an event, and cancellation
+after native teardown are counted separately, following the H10/H12 semantic
+separation. These are WS63 implementation choices. Hi3322 RX copy/callback/free
+and completion consumers do not prove this synchronization algorithm; hardware
+validation and automatic loss recovery remain pending for this candidate.

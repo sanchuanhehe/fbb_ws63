@@ -45,6 +45,8 @@ typedef struct {
     uint32_t last_local;
     uint16_t last_event,apply_event,acquisition_window;
     uint16_t last_fine,last_remote_fine;
+    uint32_t track_tick;
+    uint16_t track_event,track_fine;
     uint8_t have_schedule,pending_window;
     uint32_t syncword;
     uint16_t handle;
@@ -292,6 +294,63 @@ audio_result ws63_native_iob_sync_acquired(void *env)
 #endif
 }
 
+/* Formal PCM caller has checked descriptor status/security, parent liveness and
+ * stop state. This owns the native scheduler boundary, not the application.
+ * Same future-instant ABI as first-lock acquisition, with unchanged80us window.
+ * No new source origin, buffer, credit or application callback here. */
+audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse,uint16_t raw)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
+    if(b && b->config.follow_parent && b->config.role==1) {
+        uint8_t *e=env;ws63_iob_rx_phase_stats *h=&rx_phase[b-slots].stats;
+        if(b->map_status.fault) r=b->map_status.fault;
+        else if(!b->have_schedule || !e[118] || b->pending_window || (get32(e+80)&1u)) ++h->track_busy;
+        else if(!e[49] || event!=b->last_event || raw>125 || coarse>AUDIO_RADIO_MASK) {
+            ++h->track_invalid; /* Never update from stale/malformed evidence. */
+        } else if(h->track_pending) ++h->track_busy;
+        else {
+            ++h->track_seen;
+            uint32_t tick=coarse;unsigned fine=125u-raw;
+            if(fine==125u) { fine=0;tick=(tick+1u)&AUDIO_RADIO_MASK; }
+            uint32_t delta=(tick-b->last_local)&AUDIO_RADIO_MASK;
+            int32_t dt=delta>=(1u<<29)?-(int32_t)(((b->last_local-tick)&AUDIO_RADIO_MASK)):(int32_t)delta;
+            /* Check coarse range before multiplying; valid samples should be
+             * near the40us center, never an arbitrary modulo-clock distance. */
+            if(dt < -1 || dt > 1) { ++h->track_invalid; }
+            else {
+                int32_t error=dt*125+(int32_t)fine-b->last_fine-40;
+                int32_t magnitude=error<0?-error:error;
+                h->track_last_error_us=error;
+                if(magnitude>h->track_max_error_us)h->track_max_error_us=magnitude;
+                if(magnitude>32) ++h->track_invalid;
+                else if(magnitude>=4) {
+                    /* Stage two future groups, matching audited first-lock
+                     * lead. Fine normalization may cross either clock wrap. */
+                    tick=(tick+2u*b->config.group_ticks)&AUDIO_RADIO_MASK;
+                    if(fine<40) { tick=(tick-1u)&AUDIO_RADIO_MASK;fine+=125; }
+                    fine-=40;
+                    uint16_t instant=(uint16_t)(event+2u*e[49]);
+                    uint32_t update[4]={get32(e),b->config.group_ticks,tick,
+                        fine|((uint32_t)instant<<16)};
+                    if(evt_sched_update_acl_param_with_instant(update))r=AUDIO_E_RESOURCE;
+                    else {
+                        b->track_tick=tick;b->track_fine=(uint16_t)fine;b->track_event=instant;
+                        put32(e+144,tick);put16(e+142,(uint16_t)fine);put16(e+140,instant);
+                        ++h->track_requested;h->track_pending=1;
+                    }
+                }
+            }
+        }
+        if(r!=AUDIO_OK) { h->track_fault=r;b->map_status.fault=r; }
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)env;(void)event;(void)coarse;(void)raw;return AUDIO_OK;
+#endif
+}
+
+
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
@@ -316,6 +375,15 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             volatile uint16_t *s=sed(b->handle);
             if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) r=AUDIO_E_STATE;
             uint16_t counter=get16(info+8);
+            ws63_iob_rx_phase_stats *tracking=&rx_phase[b-slots].stats;
+            if(r==AUDIO_OK && tracking->track_pending &&
+               (uint16_t)(counter-b->track_event)<0x8000u) {
+                uint16_t gap=(uint16_t)(counter-b->track_event);
+                uint32_t expected=(b->track_tick+(uint32_t)(gap/env[49])*b->config.group_ticks)&AUDIO_RADIO_MASK;
+                if(gap%env[49] || get32(info)!=expected || get16(info+10)%125u!=b->track_fine) {
+                    r=AUDIO_E_STALE;tracking->track_fault=r;
+                } else { tracking->track_pending=0;++tracking->track_applied; }
+            }
             if(r==AUDIO_OK && b->config.role==1) {
                 if(b->have_schedule) {
                     uint16_t gap=(uint16_t)(counter-b->last_event);
@@ -410,22 +478,40 @@ audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63
 int evt_task_gle_iob_destory(uint16_t id)
 {
     unsigned key=osal_irq_lock();
+    uint32_t retired_generation=0;
     ws63_native_iob_retire(id);
     for (unsigned i=0;i<2;i++) {
         if (slots[i].used && slots[i].handle==id) {
+            retired_generation=slots[i].config.generation;
             slots[i].env=NULL; slots[i].used=0;
         }
     }
     osal_irq_restore(key);
-    return native_evt_task_gle_iob_destory(id);
+    int r=native_evt_task_gle_iob_destory(id);
+    if(!r && retired_generation) {
+        key=osal_irq_lock();
+        for(unsigned i=0;i<2;i++)if(!slots[i].used && slots[i].handle==id &&
+            rx_phase[i].stats.generation==retired_generation && rx_phase[i].stats.track_pending) {
+            rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+        }
+        osal_irq_restore(key);
+    }
+    return r;
 }
 void evt_task_gle_iob_env_deinit(void)
 {
     unsigned key=osal_irq_lock();
+    uint32_t generations[2]={slots[0].config.generation,slots[1].config.generation};
     ws63_native_iob_retire_all();
     for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=0; }
     osal_irq_restore(key);
     native_evt_task_gle_iob_env_deinit();
+    key=osal_irq_lock();
+    for(unsigned i=0;i<2;i++)if(!slots[i].used && generations[i] &&
+        rx_phase[i].stats.generation==generations[i] && rx_phase[i].stats.track_pending) {
+        rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+    }
+    osal_irq_restore(key);
 }
 
 audio_result ws63_native_iob_start_configured(const void *legacy,

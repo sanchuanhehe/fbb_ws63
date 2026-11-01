@@ -334,6 +334,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_PHASE result=%d generation=%u group_ticks=%u event_step=%u descriptors=%u errors=%u bit0=%u missing_done=%u samples=%u saturated=%u first=%u last=%u first_event=%u last_event=%u irq=%d\r\n",
         pr,phase.generation,phase.group_ticks,phase.event_step,phase.descriptors,phase.errors,phase.bit0,phase.missing_done,phase.samples,
         phase.saturated,phase.first_error_ordinal,phase.last_error_ordinal,phase.first_error_event,phase.last_error_event,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_TRACK result=%d generation=%u seen=%u requested=%u applied=%u cancelled=%u busy=%u invalid=%u pending=%u fault=%d last_us=%d max_us=%d irq=%d\r\n",
+        pr,phase.generation,phase.track_seen,phase.track_requested,phase.track_applied,phase.track_cancelled,phase.track_busy,
+        phase.track_invalid,phase.track_pending,phase.track_fault,phase.track_last_error_us,phase.track_max_error_us,osal_in_interrupt());
     for(unsigned i=0;pr==AUDIO_OK && i<phase.samples;i++) {
         pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,i,&row);
         if(pr!=AUDIO_OK)break;

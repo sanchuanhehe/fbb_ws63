@@ -276,8 +276,86 @@ static void rx_phase_observation(void)
     assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.descriptors && !h.samples);
     stop(task);reset();
 }
+static uint16_t tracking_setup(uint32_t tick,uint16_t fine,uint16_t event)
+{
+    reset();requested.role=1;requested.map_valid=1;requested.follow_parent=1;
+    memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+    ws63_native_iob_build build;assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+    uint8_t *e=environments[build.handle],info[12]={0};e[118]=1;sed(build.handle)[10]=80;
+    wr32(info,tick);wr16(info+8,event);wr16(info+10,fine);
+    expected_begin=(tick-1u)&AUDIO_RADIO_MASK;expected_fine=fine;
+    selected.remote_begin=(audio_radio_instant){777,30};map_result=AUDIO_OK;sync_result=0;
+    in_irq=1;assert(evt_task_gle_iob_start_cbk(&build.handle,info)==0);in_irq=0;
+    return build.handle;
+}
+static void tracking_apply(uint16_t task,uint32_t tick,uint16_t fine,uint16_t event,int result)
+{
+    uint8_t info[12]={0};wr32(info,tick);wr16(info+8,event);wr16(info+10,fine);
+    expected_begin=(tick-1u)&AUDIO_RADIO_MASK;expected_fine=fine;
+    in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==result);in_irq=0;
+}
+static void continuous_tracking(void)
+{
+    const int errors[]={0,3,-3,4,-4,32,-32,33,-33};
+    for(unsigned i=0;i<sizeof(errors)/sizeof(errors[0]);i++) {
+        uint16_t task=tracking_setup(1000,20,0);uint8_t *e=environments[task];ws63_iob_rx_phase_stats h;
+        int error=errors[i],mag=error<0?-error:error;
+        uint8_t before[8];memcpy(before,e+140,8);
+        assert(ws63_native_iob_sync_track(e,0,1000,(uint16_t)(65-error))==AUDIO_OK);
+        assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_seen==1);
+        assert(h.track_requested==(unsigned)(mag>=4 && mag<=32));
+        assert(h.track_invalid==(unsigned)(mag>32) && !h.track_fault);
+        assert(sed(task)[10]==80); /* No widening. */
+        if(h.track_requested) {
+            uint32_t target=1320;int fine=20+error;
+            if(fine<0) { fine+=125;--target; }
+            assert(sync_update[2]==target && sync_update[3]==((2u<<16)|(unsigned)fine));
+            assert(ws63_native_iob_sync_track(e,0,1000,65)==AUDIO_OK);
+            tracking_apply(task,target,(uint16_t)fine,2,0);
+            assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_applied==1 && !h.track_pending);
+        } else assert(!memcmp(before,e+140,8));
+        stop(task);
+    }
+    /* 30-bit coarse and16-bit event rollover, including fine carry. */
+    uint32_t base=AUDIO_RADIO_MASK-100u;uint16_t task=tracking_setup(base,120,65535);
+    uint8_t *e=environments[task];ws63_iob_rx_phase_stats h;
+    assert(ws63_native_iob_sync_track(e,65535,base+1,82)==AUDIO_OK);
+    assert(sync_update[2]==220 && sync_update[3]==((1u<<16)|3u));
+    tracking_apply(task,220,3,1,0);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_applied==1);
+    stop(task);
+    /* Rejected scheduler request must not publish a partial update. */
+    task=tracking_setup(1000,20,0);e=environments[task];uint8_t before[8];memcpy(before,e+140,8);sync_result=2;
+    assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_E_RESOURCE);
+    assert(!memcmp(before,e+140,8));
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.track_requested && h.track_fault==AUDIO_E_RESOURCE);
+    stop(task);
+    /* Stale/raw/stop evidence cannot trigger an update; teardown cancels an
+     * accepted pending update only after native destroy returns success. */
+    task=tracking_setup(1000,20,0);e=environments[task];
+    assert(ws63_native_iob_sync_track(e,65535,1000,60)==AUDIO_OK);
+    assert(ws63_native_iob_sync_track(e,0,1000,999)==AUDIO_OK);
+    assert(ws63_native_iob_sync_track(e,0,100000,60)==AUDIO_OK);
+    wr32(e+80,1);assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);wr32(e+80,0);
+    assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);stop(task);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_invalid==3 && h.track_requested==1 && h.track_cancelled==1 && !h.track_pending);
+    assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);
+    /* A successful request alone is not proof that the future instant applied. */
+    task=tracking_setup(1000,20,0);e=environments[task];
+    assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);
+    tracking_apply(task,1320,20,2,-1);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_fault==AUDIO_E_STALE && !h.track_applied);
+    stop(task);
+    task=tracking_setup(1000,20,0);e=environments[task];
+    assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);
+    evt_task_gle_iob_env_deinit();
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_cancelled==1 && !h.track_pending);
+    reset();expected_begin=999;expected_fine=20;
+}
+
 int main(void)
 {
+    continuous_tracking();
     runtime_maps();
     acquisition();
     ws63_native_iob_build out;
