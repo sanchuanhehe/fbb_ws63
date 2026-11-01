@@ -4,6 +4,7 @@
 #include "ws63_platform.h"
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "audio_session_backend.h"
+#include "audio_service_session.h"
 #include "ws63_native_work.h"
 static audio_session_backend session;
 static long host_task;
@@ -105,6 +106,17 @@ audio_result audio_ws63_host_flush_submissions(void)
     return queued?audio_ws63_host_poll():AUDIO_OK;
 #else
     return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(generation!=instance.generation)return AUDIO_E_STALE;
+    if(audio_get_state(&instance)!=AUDIO_STREAMING)return AUDIO_E_STATE;
+    return audio_service_session_pcm_source_origin(generation,origin,producer);
+#else
+    (void)generation;(void)origin;(void)producer;return AUDIO_E_UNSUPPORTED;
 #endif
 }
 audio_result audio_ws63_host_rearm(uint32_t retired_parent_generation)

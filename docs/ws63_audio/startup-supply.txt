@@ -248,3 +248,57 @@ Physical-role exchange exposes remaining initial phase risk (e9ce4199)
   selected OPEN2432B. SRAM inputs70408B both (Host-loss fixture removed).
   Defer these old-phase runs to implement initial source/radio phase margin;
   retaining builds does not constitute a sustained hardware result.
+
+Initial source-origin alignment candidate (hardware pending)
+  The admitted PCM profile still has10ms SDUs,320B,100SDU/s,60ms RX target and
+  two native credits.5ms below is preparation lead, NOT a5ms audio frame mode.
+  ws63_native_tx.c saves one local TCXO timestamp after the native producer's
+  existing maintenance, while the owned path is live. Empty/paused producer
+  events are included, so a new stream can select a phase before its first data.
+  This adds one bounded clock read and fixed metadata writes per producer call;
+  no ISR callback, logging, extra wake or descriptor status modification.
+
+  New private source-origin queries pass through platform/session task, stream
+  generation, ready/transmitting/fault/closing guards and native parent ownership.
+  The native query requires a recent producer observation (<=15ms), rejects
+  backwards/overflowing local time, and chooses producer+5ms or producer+15ms
+  with at least1ms of task setup time. This places source preparation5ms before
+  a PREDICTED subsequent10ms producer invocation. No native time-field unit is
+  guessed and no peer clock is subtracted. It is not an RF timestamp calibration.
+
+  The endpoint begins its timer lease after normal START and resolves the origin
+  asynchronously in its task. BUSY retries at1ms with a100ms guard; other errors
+  fault. It emits no PCM before the selected future origin, then uses the same
+  absolute origin+index*10000 sequence and ordinary copy-on-submit/same-turn
+  dispatch. STOP cancels waiting; restart/new parent obtains a fresh origin.
+  Nothing generates future samples to prefill a queue. Readiness to program is
+  still contingent on actual task/interrupt latency. This is INITIAL phase only:
+  subsequent local-source/radio clock drift is not disciplined by this change.
+
+  SOURCE_ORIGIN records are bounded task summaries beside the existing first-four
+  samples. source_origin_observation in the existing parser verifies exact phase
+  arithmetic, unique generation, complete selection and first-source identity.
+  It reports accepted-to-predicted-producer headroom, including negative values;
+  this is not actual airtime, proof of continuous margin or an acceptance waiver.
+  Original startup integrity and full acceptance checks remain unchanged.
+
+  host-source-origin-20261102-r3:72 ASan/UBSan groups PASS. Coverage includes
+  native empty/paused producer references, busy/stale/overflow/context/generation
+  checks, future-origin waiting without submitting, timeout, malformed origin,
+  STOP while waiting, real platform/session forwarding, repeated START and
+  existing ownership/recovery models. r1 failed due missing new model-boundary
+  symbol and an undeclared model variable; retained. r2 passed before the final
+  platform/session forwarding assertions; r3 is the final source snapshot.
+  source-origin-parser-tests-20261102-r1.log:42 relevant Python tests PASS,
+  including malformed/missing origin records and negative predicted headroom.
+  Neither host suite is hardware or long-drift validation.
+
+  build-pcm-source-origin-node{1,2}-20261102-r1 both completed; each140 component
+  source files match final host-source-origin-r3 and working tree. Signed images:
+    node1 a718c03b542eb2701618afaf1d2a00c784a1dc228dea04249c011b4b3d725fd2
+    node2 d0dcfff5a27bd844308b7ee81739fd8ce0785fb497a6968dbb0ea65910a6e50f
+  Both timer auditsPASS. Selected static OPEN reservation2432B, component SRAM
+  inputs70448/70512B (+40B fixed observation/source fields); exclusions unchanged.
+  source-origin-build-evidence-20261102-r1/result.json pins557 files.
+  Use prior5s/T-Host-loss build flags with new names; no input protocol fields or
+  sample format changed. Hardware and sustained phase-margin proof pending.

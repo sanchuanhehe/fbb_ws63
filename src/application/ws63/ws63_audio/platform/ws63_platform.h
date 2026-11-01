@@ -10,6 +10,7 @@ audio_result audio_ws63_host_poll(void);
  * same Host turn. One bounded existing poll, never a wait or an ISR callback.
  * Other-task submissions still use the existing notification/wake path. */
 audio_result audio_ws63_host_flush_submissions(void);
+audio_result audio_ws63_host_source_origin(uint32_t stream_generation,uint64_t *origin_us,uint64_t *producer_us);
 /* Host owner only; no reconnect/forced release. Old parent transports, media
  * and public callback ownership must all be quiescent. Then a new parent and
  * normal discovery/configuration are still required. */

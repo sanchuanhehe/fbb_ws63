@@ -32,6 +32,7 @@ static void one_cycle(unsigned node,unsigned c)
         assert(endpoint.phase==START);clock_us+=1000;
         assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
         assert(endpoint.phase==STREAM && deadline_active && deadline_gen==2);
+        align_source();
     }
 }
 int main(void)

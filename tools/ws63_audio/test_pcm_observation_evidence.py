@@ -20,6 +20,23 @@ def trace(missing=(),extra_pd=0):
 
 
 class Observations(unittest.TestCase):
+    def test_initial_source_origin_is_not_drift_or_air_proof(self):
+        from pcm_observation_evidence import source_origin_observation
+        good=(b'[AUDIOPCM] SOURCE_ORIGIN generation=2 producer_us=20000 origin_us=35000 pending=0 waiting=0 period_us=10000 lead_us=5000 irq=0\n'
+              b'[AUDIOPCM] SOURCE_SAMPLE slot=0 generation=2 ticket=40 index=0 generated_us=35000 before_us=35200 accepted_us=35300 irq=0\n')
+        r=source_origin_observation(good)
+        self.assertTrue(r['pass']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['rows'][0]['accepted_to_prediction_us'],4700)
+        # Late source does not manufacture an earlier timestamp or an air verdict.
+        late=good.replace(b'before_us=35200 accepted_us=35300',b'before_us=41000 accepted_us=41200')
+        self.assertEqual(source_origin_observation(late)['rows'][0]['accepted_to_prediction_us'],-1200)
+        for bad in (b'',good+good,good.replace(b'irq=0',b'irq=1'),
+                    good.replace(b'pending=0',b'pending=1'),good.replace(b'waiting=0',b'waiting=1'),
+                    good.replace(b'lead_us=5000',b'lead_us=1000'),good.replace(b'producer_us=20000',b'producer_us=20001'),
+                    good.replace(b'index=0',b'index=1'),good.replace(b'generated_us=35000',b'generated_us=34000'),
+                    good.replace(b'before_us=35200',b'before_us=34000'),good.split(b'[AUDIOPCM] SOURCE_SAMPLE')[0]):
+            self.assertFalse(source_origin_observation(bad)['pass'],bad)
+
     def test_full_and_missing_set(self):
         checks,row=observation_checks(trace(),True);self.assertTrue(all(checks.values()),checks)
         self.assertEqual(row['global_plus_local_txpd'],[10]*4)

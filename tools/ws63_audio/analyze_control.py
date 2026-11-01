@@ -263,6 +263,9 @@ def analyze(out, *, result_path=None):
             if b'TX_STARTUP_SCOPE ' in pcm_raw or b'SOURCE_SAMPLE ' in pcm_raw:
                 from pcm_observation_evidence import startup_timing_observation
                 boards[sn]['startup_timing_observation']=startup_timing_observation(pcm_raw)
+            if b'[AUDIOPCM] SOURCE_ORIGIN ' in pcm_raw:
+                from pcm_observation_evidence import source_origin_observation
+                boards[sn]['source_origin_observation']=source_origin_observation(pcm_raw)
             if b'TX_RAW_SCOPE ' in pcm_raw or b'TX_RAW_SOURCE ' in pcm_raw:
                 boards[sn]['tx_raw_observation']=tx_raw_observation(pcm_raw)
                 if b'NATIVE_COUNTER ' in pcm_raw:

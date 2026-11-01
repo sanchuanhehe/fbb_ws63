@@ -1599,3 +1599,10 @@ PCM startup supply observations
   programmed records are required; partial/cancelled samples cannot certify the
   timing chain. Pass is capture integrity, never ACK, peer delivery or E2E.
   Test: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+
+  Initial source-origin candidates additionally report SOURCE_ORIGIN and retain
+  the first-four SOURCE_SAMPLE records. analyze_control.py's optional
+  source_origin_observation validates the local5ms preparation-lead arithmetic
+  for the10ms SDU profile, without changing full acceptance gates. Negative
+  predicted headroom is reported, not rewritten as a pass for airtime/latency.
+  Same Python3 dependency, read-only input and JSON output, no device mutation.

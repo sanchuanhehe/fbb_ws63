@@ -14,6 +14,8 @@ static audio_result cancel_result,timer_quiet,transport_quiet;
 static long task_id=15;
 static uint32_t attached_parent=1;
 static unsigned rearm_calls,reenter,report_count;
+static audio_result source_origin_result;
+static unsigned source_origin_invalid;
 long osal_get_current_tid(void) { return task_id; }
 audio_result audio_ws63_host_rearm(uint32_t parent)
 {
@@ -26,6 +28,19 @@ audio_result audio_ws63_host_ready(uint32_t parent)
 {
     if(parent!=attached_parent)return AUDIO_E_STALE;
     return audio_get_state(&core)==AUDIO_DISCONNECTED?AUDIO_OK:AUDIO_E_STATE;
+}
+audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
+{
+    assert(generation==core.generation && !osal_in_interrupt() && task_id==15);
+    if(source_origin_result)return source_origin_result;
+    *producer=clock_us;*origin=clock_us+(source_origin_invalid?20000:5000);return AUDIO_OK;
+}
+static void align_source(void)
+{
+    unsigned before=endpoint.submitted;
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.source_alignment_pending);
+    assert(endpoint.source_origin_wait && endpoint.submitted==before && deadline_due==endpoint.origin);
+    assert(endpoint.origin>clock_us);clock_us=endpoint.origin;
 }
 audio_result ws63_native_deadline_begin(uint32_t g) { assert(g);deadline_gen=g;deadline_active=1;return AUDIO_OK; }
 audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
@@ -67,7 +82,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
     deadline_active=deadline_stuck=rearm_calls=reenter=report_count=0;
-    cancel_result=timer_quiet=transport_quiet=AUDIO_OK;task_id=15;attached_parent=parent;
+    cancel_result=timer_quiet=transport_quiet=source_origin_result=AUDIO_OK;source_origin_invalid=0;task_id=15;attached_parent=parent;
 #if WS63_AUDIO_PCM_RESTART
     memset(cycles,0,sizeof(cycles));completed_cycles=0;
 #endif
@@ -87,6 +102,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
         assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
     }
     assert(endpoint.phase==STREAM && !endpoint.fault);
+    align_source();
 }
 static void init(unsigned node) { init_for_parent(node,1); }
 static void inject(unsigned frame,unsigned seq,int corrupt)
@@ -250,6 +266,7 @@ static void fault_rearm_endpoint(unsigned node)
     for(unsigned i=0;i<4;i++) { assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK); }
     assert(endpoint.phase==STREAM && endpoint.tx.generation==old_generation+1);
     assert(endpoint.pattern_base_generation==old_generation+1);
+    align_source();
     /* A rebooted peer's first stream has a fresh local core generation of1.
      * Pattern ordinal is per PCM session, independent of either local handle. */
     assert(offset(1)==0x1001 && offset(2)==0x8002);
@@ -325,8 +342,31 @@ static void application_stop(unsigned node)
     assert(endpoint.stop_due==clock_us-100+2000000u);
 #endif
 }
+static void initial_source_alignment(void)
+{
+    init(1); /* The initializer has selected the future epoch, no PCM emitted. */
+    assert(!endpoint.submitted && endpoint.source_origin_wait);
+    clock_us=endpoint.origin-1;
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && deadline_due==endpoint.origin);
+    clock_us++;
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.submitted==1 && !endpoint.source_origin_wait);
+    assert(endpoint.source_samples[0].generated==endpoint.origin);
+    for(unsigned failure=0;failure<3;failure++) {
+        init(1);endpoint.source_alignment_pending=1;endpoint.source_alignment_deadline=clock_us+100000;
+        source_origin_result=failure==0?AUDIO_E_BUSY:failure==1?AUDIO_E_STALE:AUDIO_OK;
+        source_origin_invalid=failure==2;
+        if(!failure) {
+            assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && deadline_due==clock_us+1000);
+            clock_us+=100000;assert(audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT && !endpoint.submitted);
+        } else assert(audio_pcm_endpoint_poll()==(failure==1?AUDIO_E_STALE:AUDIO_E_DATA) && !endpoint.submitted);
+    }
+    init(1);clock_us=endpoint.origin-1000;
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && !deadline_active);
+}
 int main(void)
 {
+    initial_source_alignment();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);
     assert(audio_pcm_endpoint_received_frames(1)==0 && endpoint.session==1);

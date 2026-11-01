@@ -40,6 +40,8 @@ static struct {
     uint64_t stop_due,stop_finished;
     audio_result fault;
     uint64_t origin,last_stack;
+    uint64_t source_alignment_deadline,source_producer_us;
+    unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
     /* Diagnostic endpoint only: bounded local source observations. The first
@@ -180,6 +182,10 @@ static void event_inner(void *u,const audio_event *e)
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
+        if(endpoint.origin>UINT64_MAX-100000u) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        endpoint.source_alignment_deadline=endpoint.origin+100000u;
+        endpoint.source_alignment_pending=1;endpoint.source_origin_wait=1;
+        endpoint.source_producer_us=0;
         endpoint.source_sample_count=0;
         memset(endpoint.source_samples,0,sizeof(endpoint.source_samples));
 #if WS63_AUDIO_PCM_RESTART
@@ -383,6 +389,9 @@ static void report(void)
             i,endpoint.tx.generation,endpoint.source_samples[i].ticket,endpoint.source_samples[i].index,
             (unsigned long long)endpoint.source_samples[i].generated,(unsigned long long)endpoint.source_samples[i].before,
             (unsigned long long)endpoint.source_samples[i].accepted);
+    osal_printk("[AUDIOPCM] SOURCE_ORIGIN generation=%u producer_us=%llu origin_us=%llu pending=%u waiting=%u period_us=10000 lead_us=5000 irq=0\r\n",
+        endpoint.tx.generation,(unsigned long long)endpoint.source_producer_us,
+        (unsigned long long)endpoint.origin,endpoint.source_alignment_pending,endpoint.source_origin_wait);
     for(unsigned i=0;i<endpoint.skip_records;i++)
         osal_printk("[AUDIOPCM] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",
             i,endpoint.skip[i].index,endpoint.skip[i].missed,(unsigned long long)endpoint.skip[i].elapsed,
@@ -516,6 +525,31 @@ static int pcm_endpoint_poll_owned(void)
         }
         if(endpoint.stop_requested) { op=AUDIO_STOP;break; }
         uint64_t now=uapi_tcxo_get_us();
+        if(endpoint.source_alignment_pending) {
+            if(now>=endpoint.source_alignment_deadline) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
+            uint64_t origin=0,producer=0;
+            audio_result r=audio_ws63_host_source_origin(endpoint.tx.generation,&origin,&producer);
+            if(r==AUDIO_E_BUSY) {
+                r=ws63_native_deadline_at(endpoint.tx.generation,now+1000u);
+                if(r!=AUDIO_OK)endpoint.fault=r;
+                return endpoint.fault;
+            }
+            if(r!=AUDIO_OK) { endpoint.fault=r;return r; }
+            if(origin<=now || origin-now>15000u || producer>now) { endpoint.fault=AUDIO_E_DATA;return endpoint.fault; }
+            endpoint.origin=origin;endpoint.source_producer_us=producer;
+            endpoint.source_alignment_pending=0;
+#if WS63_AUDIO_PCM_RESTART
+            cycles[completed_cycles].origin=origin;endpoint.last_poll=origin;
+#endif
+        }
+        if(endpoint.source_origin_wait) {
+            if(now<endpoint.origin) {
+                audio_result r=ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin);
+                if(r!=AUDIO_OK)endpoint.fault=r;
+                return endpoint.fault;
+            }
+            endpoint.source_origin_wait=0;
+        }
         if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
             endpoint.last_stack=now;
             audio_result stack=ws63_host_stack_checkpoint(6,1);

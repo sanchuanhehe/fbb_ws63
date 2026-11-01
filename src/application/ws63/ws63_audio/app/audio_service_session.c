@@ -536,6 +536,14 @@ audio_result audio_service_session_remote_result(void)
 }
 audio_result audio_service_session_pcm_bind(uint32_t generation,const audio_callbacks *cb)
 { return ws63_service_channel_media(&channel,generation,cb); }
+audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
+    if(generation!=channel.stream_generation)return AUDIO_E_STALE;
+    if(!channel.bound || !channel.ready || !channel.transmitting || channel.fault || channel.closing ||
+       channel.working || channel.owner->queued)return AUDIO_E_STATE;
+    return ws63_native_tx_source_origin(channel.native.handle,channel.generation,origin,producer);
+}
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
 { return ws63_service_channel_submit(&channel,generation,ticket,p,n,deadline); }

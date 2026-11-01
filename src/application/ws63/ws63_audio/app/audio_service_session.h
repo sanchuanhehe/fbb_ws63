@@ -40,6 +40,8 @@ audio_result audio_service_session_remote_result(void);
  * not diagnostic sampling. Public audio engine lifecycle/security admission
  * still has to call it; default configured-channel comparison does not. */
 audio_result audio_service_session_pcm_bind(uint32_t stream_generation,const audio_callbacks *);
+audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
+    uint64_t *origin_us,uint64_t *producer_us);
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);
 typedef struct {

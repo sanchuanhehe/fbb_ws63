@@ -8,7 +8,7 @@ audio_result audio_service_catalog_events(uint16_t *,uint16_t *);
 audio_result audio_service_properties_check_ap(uint8_t,uint16_t,uint8_t,const uint8_t *,size_t,unsigned);
 int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
-static unsigned transport_calls;
+static unsigned transport_calls,source_phase_calls;
 static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t g)
 { assert(lcid==4 && g && !irq && tid==15);return ssap_quiet; }
@@ -74,6 +74,8 @@ audio_result ws63_native_iob_rx_phase_read(uint16_t h,uint32_t g,
 { (void)h;(void)g;(void)index;(void)row;memset(out,0,sizeof(*out));return AUDIO_E_STATE; }
 #include "ws63_native_work.h"
 void ws63_native_work_get_stats(ws63_native_work_stats *out) { memset(out,0,sizeof(*out)); }
+audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,uint64_t *origin,uint64_t *producer)
+{ assert(handle==3 && generation==1);++source_phase_calls;*producer=now;*origin=now+5000;return AUDIO_OK; }
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
@@ -135,6 +137,13 @@ int main(void)
     assert(audio_service_session_remote_result()==AUDIO_OK && channel.transmitting && owner.streaming==3);
     assert(audio_service_session_pcm_submit(100,1,pcm,320,now+10000)==AUDIO_E_STALE);
     assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_OK);
+    uint64_t origin=0,producer=0;
+    assert(audio_service_session_pcm_source_origin(100,&origin,&producer)==AUDIO_E_STALE && !source_phase_calls);
+    irq=1;assert(audio_service_session_pcm_source_origin(101,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(audio_service_session_pcm_source_origin(101,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_service_session_pcm_source_origin(101,&origin,&producer)==AUDIO_OK);
+    assert(source_phase_calls==1 && origin==now+5000 && producer==now);
+
     ws63_native_rx frame={.generation=1,.handle=3,.length=320,.metadata_valid=1,.status=0x8000,.native_base=100};
     memcpy(frame.payload,pcm,320);native_rx(&frame,native_user);assert(!delivered && channel.stale_media_rx==1);
     frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==1);

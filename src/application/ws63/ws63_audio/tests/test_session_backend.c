@@ -63,6 +63,8 @@ audio_result audio_service_session_pcm_submit(uint32_t gen,uint32_t ticket,const
     assert(!irq && !depth && gen==observation.stream_generation && observation.streaming==3 && n==320 && deadline>now);
     memcpy(native_copy,p,n);native_ticket=ticket;native_generation=gen;++native_submitted;return AUDIO_OK;
 }
+audio_result audio_service_session_pcm_source_origin(uint32_t gen,uint64_t *origin,uint64_t *producer)
+{ assert(gen==context->generation);*origin=now+5000;*producer=now;return AUDIO_OK; }
 static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }
 static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
@@ -142,6 +144,13 @@ int main(void)
     media.receive(media.user,(audio_stream_handle){observation.stream_generation,2},pcm,&info);
     memset(pcm,0,320);assert(!received);respond();assert(!received);poll();assert(received==1);
     audio_stream_handle txh,rxh;assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
+    uint64_t origin=0,producer=0;
+    tid=16;assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_ws63_host_source_origin(txh.generation+1,&origin,&producer)==AUDIO_E_STALE);
+    assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_OK);
+    assert(origin==now+5000 && producer==now);
+
     memset(pcm,0x63,320);uint32_t ticket;
     assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);memset(pcm,0,320);
     /* A source running after the regular poll must dispatch without advancing

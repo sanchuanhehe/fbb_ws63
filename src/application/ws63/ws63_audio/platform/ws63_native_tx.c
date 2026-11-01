@@ -41,7 +41,8 @@ static struct {
     uint8_t *env,*lm;
     uint16_t handle,maximum;
     uint32_t generation;
-    uint64_t order,not_before;
+    uint64_t order,not_before,producer_us;
+    uint8_t have_producer;
     long owner;
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
@@ -169,6 +170,22 @@ audio_result ws63_native_tx_start_at(uint16_t h,uint32_t gen,uint64_t local_us)
     if(r==AUDIO_OK)path.not_before=local_us;
     osal_irq_restore(k);return r;
 }
+audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint64_t *origin,uint64_t *producer)
+{
+    if(!origin || !producer)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    uint64_t now=uapi_tcxo_get_us(),due=0;
+    if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && (now<path.producer_us || path.producer_us>UINT64_MAX-15000u))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (!path.have_producer || now-path.producer_us>15000u))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK) {
+        due=path.producer_us+5000u;
+        if(due<=now || due-now<1000u)due+=10000u;
+        if(due<=now || due-now<1000u)r=AUDIO_E_BUSY;
+    }
+    if(r==AUDIO_OK) { *origin=due;*producer=path.producer_us; }
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,uint64_t deadline)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
@@ -208,6 +225,9 @@ void evt_task_gle_iob_prog_hci_data(void *env)
      * legacy enqueue in between could allocate a per-frame auxiliary. */
     native_evt_task_gle_iob_prog_hci_data(env); /* existing descriptor reconfiguration */
     if(!live()) { cancel_pending();osal_irq_restore(k);return; }
+    /* One bounded local clock observation, including empty/paused events so a
+     * fresh START can prepare before its first data opportunity. No wake/log. */
+    path.producer_us=uapi_tcxo_get_us();path.have_producer=1;
     if(path.paused) { osal_irq_restore(k);return; }
     if(uapi_tcxo_get_us()<path.not_before) { osal_irq_restore(k);return; }
     slot *s=NULL;

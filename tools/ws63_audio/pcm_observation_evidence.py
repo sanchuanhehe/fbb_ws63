@@ -3,6 +3,32 @@ import re
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def source_origin_observation(data):
+    """Initial local phase records only; no claim of air timing or drift lock."""
+    fields='generation producer_us origin_us pending waiting period_us lead_us'.split()
+    pattern=(r'\[AUDIOPCM\] SOURCE_ORIGIN '+' '.join(f+r'=(\d+)' for f in fields)+r' irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    checks={'complete':bool(rows) and len(rows)==data.count(b'[AUDIOPCM] SOURCE_ORIGIN '),
+            'unique_generations':len({r['generation'] for r in rows})==len(rows),
+            'selected_phase':True,'first_source':True}
+    for r in rows:
+        checks['selected_phase'] &= (r['generation']>0 and r['pending']==r['waiting']==0 and
+            r['period_us']==10000 and r['lead_us']==5000 and
+            0<=r['producer_us']<r['origin_us']<2**64-5000 and r['origin_us']-r['producer_us'] in (5000,15000))
+        sample=re.findall((r'\[AUDIOPCM\] SOURCE_SAMPLE slot=0 generation='+str(r['generation'])+
+            r' ticket=(\d+) index=(\d+) generated_us=(\d+) before_us=(\d+) accepted_us=(\d+) irq=0\r?\n').encode(),data)
+        valid=len(sample)==1
+        if valid:
+            ticket,index,generated,before,accepted=map(int,sample[0])
+            valid=(ticket>0 and index==0 and generated==r['origin_us']<=before<=accepted<2**64)
+            r['first_source_late_us']=before-generated
+            r['predicted_producer_us']=r['origin_us']+5000
+            r['accepted_to_prediction_us']=r['predicted_producer_us']-accepted
+        checks['first_source'] &= valid
+    return {'scope':'initial local origin selection only; NOT actual air timing, ongoing phase lock, E2E or M0-M5',
+            'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
+
+
 def startup_timing_observation(data):
     """Join bounded same-device source/native records by ticket, never air ACK.
 
