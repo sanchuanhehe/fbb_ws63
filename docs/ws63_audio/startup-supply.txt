@@ -115,3 +115,32 @@ Hardware observation of candidate178c3f67 (no dispatch change yet)
   with one bounded existing Host poll after the producer returns. It preserves
   native scheduling, queue/credit capacities and PCM/cache periods. External
   producers keep notifications. No claim of a guaranteed phase margin follows.
+
+Same-turn Host dispatch implementation (candidate; hardware pending)
+  platform/ws63_platform.c::audio_ws63_host_flush_submissions is private to the
+  existing Host owner. After audio_pcm_endpoint_poll returns, audio_control.c
+  invokes it once. It checks ISR/task/reentrant-poll guards and scans the fixed
+  public8-slot TX pool under the existing IRQ lock. With queued data it runs one
+  existing audio_ws63_host_poll, including fresh session/fault/peer-STOP checks
+  and normal core deadline/ownership/callback processing. With no queued data
+  it returns immediately. No drain loop, synchronous wait, descriptor policy,
+  future sample generation or bypass of the formal public submit API is added.
+  Other tasks still use notify_submit; a callback may submit for a later turn.
+
+  Host host-source-dispatch-20261102-r2:72 ASan/UBSan groups PASS. Real platform,
+  core and session coordinator model verifies same-time dispatch after accepted
+  copy, no immediate submission-side native transfer, borrowed credit retention,
+  no duplicate transfer, wrong task/ISR/reentrant callback rejection, deadline
+  expiry without native submit and peer STOP cancellation before native submit.
+  r1 also passed, before the additional deadline/STOP assertions; r2 is the
+  final model source snapshot. Models do not prove radio scheduling margin.
+
+  Both build-pcm-source-dispatch-node{1,2}-20261102-r1 candidates match140
+  retained source files, also matching the final host model snapshot. Images:
+    node1 577dfa2dee172b65451bada8b0267e2c18036369ebb64eb9ab241a5cb0e13f12
+    node2 e006bf1c3334aebe898c7bbc62b25d1e5e9ee3d3859b091a3a3e17889ecbfc24
+  Both timer audits PASS; static selected OPEN reservation2432B unchanged,
+  component allocated SRAM inputs70408/70472B unchanged (same exclusions).
+  source-dispatch-build-evidence-20261102-r1/result.json pins builds and audits.
+  Build flags and hardware reproduction remain the same as the trace baseline;
+  replace startup-trace with source-dispatch in artifact names. Hardware pending.

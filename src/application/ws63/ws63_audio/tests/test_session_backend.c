@@ -11,7 +11,7 @@ static unsigned depth,irq,aborts,local_calls[6],remote_calls[6],events,received,
 static long tid=15;
 static uint8_t remote_op,reply_ready;
 static audio_result reply_result,observe_result;
-static unsigned configuration_requests;
+static unsigned configuration_requests,native_submitted;
 static audio_result quiescent_result=AUDIO_E_BUSY;
 static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
@@ -61,7 +61,7 @@ audio_result audio_service_session_remote_result(void)
 audio_result audio_service_session_pcm_submit(uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
 {
     assert(!irq && !depth && gen==observation.stream_generation && observation.streaming==3 && n==320 && deadline>now);
-    memcpy(native_copy,p,n);native_ticket=ticket;native_generation=gen;return AUDIO_OK;
+    memcpy(native_copy,p,n);native_ticket=ticket;native_generation=gen;++native_submitted;return AUDIO_OK;
 }
 static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }
 static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
@@ -70,6 +70,7 @@ static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_inf
     assert(i->length==320 && i->time_quality==AUDIO_TIME_LOCAL);
     for(unsigned n=0;n<320;n++)assert(p[n]==0x63);
     assert(audio_poll(context)==AUDIO_E_CONTEXT);++received;
+    assert(audio_ws63_host_flush_submissions()==AUDIO_E_CONTEXT);
     if(stop_in_rx) { stop_in_rx=0;assert(audio_request(context,AUDIO_STOP,NULL)==AUDIO_OK); }
 }
 static void tx(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
@@ -142,7 +143,17 @@ int main(void)
     memset(pcm,0,320);assert(!received);respond();assert(!received);poll();assert(received==1);
     audio_stream_handle txh,rxh;assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     memset(pcm,0x63,320);uint32_t ticket;
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);memset(pcm,0,320);poll();
+    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);memset(pcm,0,320);
+    /* A source running after the regular poll must dispatch without advancing
+     * the clock or needing a modeled bridge wake. Admission alone never does. */
+    assert(!native_ticket);
+    tid=16;assert(audio_ws63_host_flush_submissions()==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(audio_ws63_host_flush_submissions()==AUDIO_E_CONTEXT);irq=0;
+    assert(!native_ticket);
+    uint64_t admitted_at=now;
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK && now==admitted_at);
+    assert(context->stats.tx_used==1 && context->stats.credits==1 && !sent);
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==1); /* no duplicate send */
     for(unsigned i=0;i<320;i++)assert(native_copy[i]==0x63);
     assert(native_ticket==ticket && !sent);
     media.sent(media.user,(audio_stream_handle){native_generation,1},ticket,AUDIO_E_TIMEOUT);assert(!sent);poll();assert(sent==1);
@@ -255,5 +266,18 @@ int main(void)
     unsigned prior_received=received;info.sequence=0;
     media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);poll();
     assert(received==prior_received+1 && audio_get_state(context)==AUDIO_STREAMING);
+    /* Same-turn dispatch retains deadline and peer-stop semantics. */
+    assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
+    unsigned native_before=native_submitted,sent_before=sent;
+    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);
+    now+=100000;
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
+    assert(native_submitted==native_before && sent==sent_before+1);
+    assert(context->stats.tx_used==0 && context->stats.credits==2);
+    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);
+    observation.pending_opcode=AUDIO_AS_STOP;
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
+    assert(audio_get_state(context)==AUDIO_STOPPING && native_submitted==native_before);
+    assert(context->stats.tx_used==0 && context->stats.credits==2 && sent==sent_before+2);
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }

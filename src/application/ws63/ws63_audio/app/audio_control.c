@@ -1031,6 +1031,12 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
         int pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
+        /* The source runs after the regular Host poll. Do not leave its newly
+         * accepted copy waiting for a second bridge/FSM scheduling round. */
+        audio_result dispatch=audio_ws63_host_flush_submissions();
+        if(dispatch!=AUDIO_OK && dispatch!=AUDIO_E_BUSY && dispatch!=AUDIO_E_NO_CREDIT && dispatch!=AUDIO_E_QUEUE_FULL) {
+            fail("pcm_source_dispatch",(unsigned)dispatch);return;
+        }
 #ifdef WS63_AUDIO_PCM_RECOVERY
         if(reconnect.phase==AUDIO_RECONNECT_CONNECTING && audio_pcm_endpoint_received_frames(generation)) {
             uint64_t elapsed=now()-reconnect.loss_ms;

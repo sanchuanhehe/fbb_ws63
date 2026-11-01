@@ -90,6 +90,23 @@ audio_result audio_ws63_host_poll(void)
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_ws63_host_flush_submissions(void)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(instance.polling) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
+    unsigned queued=0;
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)queued|=instance.tx[i].state==1;
+    osal_irq_restore(key);
+    /* Reuse the session fault/peer-STOP checks and the core's ownership,
+     * deadline and callback guards. No recursive drain loop: a callback may
+     * enqueue another packet, which keeps the ordinary notification path. */
+    return queued?audio_ws63_host_poll():AUDIO_OK;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_ws63_host_rearm(uint32_t retired_parent_generation)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
