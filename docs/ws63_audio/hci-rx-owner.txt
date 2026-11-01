@@ -268,3 +268,49 @@ Targeted retained-fragment diagnostic (after7a1b7350),2026-11-02
   Existing non-diagnostic fragment-normal-r1 log replays byte-for-data equal to
   its prior result under the updated analyzer (hci-fragment-probe-historical-
   replay-20261102-r1.json); original FAIL unchanged.
+
+Retained-fragment diagnostic hardware result, source a225ba6f1
+  Source a225ba6f16f4e1ba7eb9a230086b1174ac9b3cb4 matches126 saved component
+  files in both diagnostic r2 builds and the probe-off isolation build.
+  flash-pcm-fragment-probe-node{1,2}-20261102-r2 completed at application0x230000.
+  control-pcm-fragment-probe-20261102-r2: G305/client,node1 and T301/server,node2,
+  one60s capture with two1s PCM streams then this explicit native-only probe.
+
+  BOTH boards: one original flag1 native buffer retained after real public
+  RELEASE; link removal sees nonempty1 and clears1, faults0, Host task15.
+  Original btos_free called once for the exact payload and once for its native
+  list allocation; both calls occurred inside single-link removal's clear.
+  attempted1/retained1/payload_free1/node_free1/during_remove2/probe-pass1.
+  The four probe bytes were not counted as application PCM or peer reception.
+  HCI G54/54,T59/59 queued/executed, pending/invalid/context_errors/rejected0;
+  probe intentionally calls native reassembly directly, not the HCI queue.
+
+  Independent verify_fragment_probe.py PASS in native-fragment-verification.json.
+  Independent full analyze_control replay equals original combined FAIL; both
+  pcm_no_diagnostic_substitute=false as required. Preliminary normal PCM portion
+  before injection: G/T callback197/200,consume184/194,submit200/207,zero/bad/
+  duplicate/ISR0,public pools0/credit2,TX200/207UNCONFIRMED. Restart observers pass
+  within that short pre-probe portion; diagnostic run is NOT formal PCM acceptance
+  and does not erase the preceding non-diagnostic G two-zero failure.
+  Stack G/T peaks2968/3188 out8192,current544,overflow0, including post-probe
+  phase8 samples. Local consume maxima70417/61110us are not calibrated E2E.
+
+  Evidence retained-fragment-evidence-20261102-r2/release.json pins137 files,
+  exact source/image matches and scoped verifier result; verify.py retains the
+  independent source/hash/replay aggregation commands. All capture processes
+  terminal. Boards currently hold the explicitly diagnostic images, not the
+  probe-off candidate. Subsequent formal PCM/reconnect trials must flash with
+  --hci-fragment-probe omitted and verify manifest false.
+
+  This closes the narrow nonempty ORIGINAL allocation/list/free experiment on
+  both boards. It does not establish air fragmentation, larger SDU boundary,
+  multiple simultaneous fragments, reassembly timeout, encrypted paths or
+  reconnect after failure. Do not repeat empty-list regressions as substitute.
+  Continue connection-notification queue ordering, safe reattach/backoff and
+  fresh postfault application callbacks; automatic recovery/M0-M5 remain open.
+
+  Reproduce diagnostic build by adding --hci-fragment-probe to the saved PCM
+  build command above, flash with existing serial_flash, capture with
+  control_campaign (no early peer-reset option for this post-RELEASE fixture).
+  python3 tools/ws63_audio/verify_fragment_probe.py artifacts/ws63-audio/control-pcm-fragment-probe-20261102-r2 --output artifacts/ws63-audio/NEW_PROBE_RESULT.json
+  Output must be fresh. The original combined PCM FAIL must remain separate.

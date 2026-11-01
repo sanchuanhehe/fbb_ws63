@@ -502,3 +502,17 @@ nonempty fragment cleanup remains unverified; models are not substituted for
 that hardware case. The normal G side had two zero-fill frames and its restart
 observer failed. Keep that result, the original aggregate FAIL and all M0-M5
 requirements. No PCM period, aggregation, buffer or TX outcome policy changed.
+
+## H19: WS63 native nonempty-fragment teardown observed
+
+The H18 empty-list hardware boundary is now supplemented by an explicitly
+isolated on-device probe (`a225ba6f1`). After real PCM RELEASE, original WS63
+`gle_hci_acb_data_recv(...,1)` retained one allocated first fragment; both boards
+then observed the original clear drain the nonempty list and original free
+release its payload and list allocation once each during single-link removal.
+Task15 and exact free-pointer records are preserved in
+`retained-fragment-evidence-20261102-r2` and checked by `verify_fragment_probe.py`.
+This is direct WS63 native retention/free evidence, not Hi3322 ABI transfer or
+an RF/PCM success. Formal builds exclude injection; the diagnostic manifest and
+logs force PCM acceptance false. Notification ordering, reattach, automatic
+recovery and the full M0-M5 requirements remain incomplete.

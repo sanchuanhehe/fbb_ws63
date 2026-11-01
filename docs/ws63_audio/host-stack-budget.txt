@@ -578,3 +578,7 @@ Explicit retained-fragment diagnostic,2026-11-02
   OPEN2480B. Both static timer audits pass. Free observer adds task stack/work
   during this diagnostic; do not extrapolate its measurements to production or
   all native fragment depths. Probe-off node1 build excludes probe/free observer.
+  Retained-fragment r2 actual hardware: G305 peak2968,T301 peak3188,current544,
+  size8192,overflow0. Post-probe phase8 records retain the same peaks after
+  original nonempty-list clear. This is one fragment/one link per board, not
+  arbitrary retained-list depth, encryption or exception-path stack bound.
