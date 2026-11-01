@@ -1,0 +1,44 @@
+#ifndef WS63_NATIVE_CHANNEL_H
+#define WS63_NATIVE_CHANNEL_H
+#include "ws63_native_iob_start.h"
+#include "ws63_native_iob.h"
+
+/* Private native association owner. The caller must already own a successful
+ * standard LLCP negotiation and its parent/session. No service acceptance is
+ * inferred here. It has no automatic start/stop timer, PCM source or app logic.
+ * Zero-initialize once; all calls run on one Host task. Public audio handles
+ * must not expose this private native handle or its copied construction plan. */
+typedef enum { WS63_CHANNEL_EMPTY, WS63_CHANNEL_OPENING, WS63_CHANNEL_ACQUIRING,
+    WS63_CHANNEL_LINK_READY, WS63_CHANNEL_STOPPING, WS63_CHANNEL_CLOSED,
+    WS63_CHANNEL_FAULTED } ws63_channel_state;
+typedef struct {
+    ws63_channel_state state;
+    long task;
+    uint32_t generation,epoch; /* parent generation and independent operation epoch */
+    uint16_t acb,handle;
+    uint8_t owned,native_retired,stop_requested,stop_submitted,signal_peer,reason;
+    uint8_t needs_parent_close,polling;
+    uint64_t deadline_us;
+    audio_result fault;
+    audio_iob_wire wire;
+    ws63_iob_parent parent;
+    ws63_native_iob_start_plan plan;
+    ws63_native_iob_build build;
+    ws63_native_iob_observation observation;
+} ws63_native_channel;
+
+/* Copy negotiated inputs and reserve this owner; no native construction yet.
+ * OK means accepted. poll performs construction and observes a real valid
+ * frame before LINK_READY; that state is NOT SDU path installation or PCM. */
+audio_result ws63_native_channel_open(ws63_native_channel *,uint32_t epoch,const audio_iob_wire *,const ws63_iob_parent *);
+/* Asynchronous stop with two-second guard. Repeated close does not extend it.
+ * signal_peer=0 is only for parent loss/local teardown. A failure is latched:
+ * cleanup may proceed, but never converts that operation into success. */
+audio_result ws63_native_channel_close(ws63_native_channel *,uint32_t epoch,uint8_t reason,int signal_peer);
+/* Caller must keep polling, including after failure. When native_retired is
+ * set, retire TX/SDU owners; native unbind stays BUSY while they reference it.
+ * CLOSED proves native destruction and unbind, not content/latency acceptance.
+ * needs_parent_close requires the higher owner to disconnect the real parent.
+ * FAULTED cannot be reused even after late cleanup; recover a fresh session. */
+audio_result ws63_native_channel_poll(ws63_native_channel *);
+#endif

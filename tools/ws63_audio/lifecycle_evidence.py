@@ -2,6 +2,23 @@
 import re
 
 
+def channel_owner_checks(data):
+    """Request/association/retirement witnesses, not a configured SSAP OPEN."""
+    patterns={
+        'open':rb'IOB_OWNER_OPEN epoch=1 generation=1 accepted=1 native_owned=0 irq=0',
+        'ready':rb'IOB_OWNER_READY epoch=1 generation=1 native_owned=1 irq=0 scope=link-not-PCM',
+        'closed':rb'IOB_OWNER_CLOSED epoch=1 generation=1 native_owned=0 retired=1 fault=0 irq=0',
+    }
+    rows={k:list(re.finditer(p+rb'\r?\n',data)) for k,p in patterns.items()}
+    checks={'channel_owner_'+k:len(v)==1 for k,v in rows.items()}
+    checks['channel_owner_count']=data.count(b'IOB_OWNER_')==3
+    checks['channel_owner_order']=False
+    if all(len(v)==1 for v in rows.values()):
+        checks['channel_owner_order']=(0<=data.find(b'IOB_WIRE ')<rows['open'][0].start()<data.find(b'IOB_START role=')<
+            rows['ready'][0].start()<data.find(b'IOB_OBSERVED ')<rows['closed'][0].start()<data.find(b'IOB_END '))
+    return checks
+
+
 def periodic_counter_digest(first):
     value = 2166136261
     for sequence in range(1, 81):

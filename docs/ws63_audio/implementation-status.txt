@@ -6,13 +6,20 @@ original evidence boundaries; later entries supersede earlier implementation gap
 execution-plan.txt contains remaining contracts and ordered work packages.
 The goal must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:e1b2fa037cec0bf97fac85e4bbbfc40195d4f781.
+Current source predecessor:12c3350747cfa806f9a81ebcf0802a1d818c3deb.
 Current service event integration: service-event-hardware.txt and
 artifacts/ws63-audio/service-event-hardware/release.json.
 Latest hardware covers both physical role mappings, actual1018 notifications
 and pre-channel AP release. Configured ISO OPEN is still not implemented.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
+Latest native lifetime extraction: native-channel-owner.txt and
+artifacts/ws63-audio/native-channel-owner/release.json. Explicit open/close,
+actual observation, epoch isolation and retained failure resources replace
+duplicated native lifetime logic in the existing commissioning fixture.
+27 sanitizer groups,26 Python groups and both RISC-V builds pass; both physical
+role mappings pass80/80 per direction and real termination/resource checks.
+This is not configured-service OPEN, continuous PCM or M1/M2 acceptance.
 
 Implemented boundaries and evidence
 -----------------------------------

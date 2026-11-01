@@ -13,4 +13,6 @@ int audio_iob_lifecycle_expects_parent_loss(void);
  * parent/SSAP cleanup rather than skipping it when payload verification fails. */
 audio_result audio_iob_lifecycle_verdict(void);
 void audio_iob_lifecycle_abort(void);
+/* Continue retirement on the Host task even after the control fixture fails. */
+void audio_iob_lifecycle_cleanup(void);
 #endif

@@ -1,0 +1,111 @@
+Native association request/completion owner — 2026-11-01
+=======================================================
+Source predecessor:12c3350747cfa806f9a81ebcf0802a1d818c3deb.
+Post-commit artifacts/ws63-audio/native-channel-owner/release.json binds exact
+source bytes, builds, test evidence, raw UART and independent replays.
+M0-M5 remains ACTIVE/incomplete. This extracts the real native lifetime beneath
+SSAP; it does NOT yet make positive audio OPEN, public PCM or active-stream
+release work. Do not substitute a valid empty frame for data-path completion.
+
+Implementation boundary
+-----------------------
+platform/ws63_native_channel.[ch] owns one actual negotiated native association.
+The caller supplies copied standard LLCP parameters and a live parent snapshot
+after its normal negotiation. Existing pinned translate/start/observation/stop/
+unbind functions remain authoritative; no new ROM offset or debugger parameter
+is introduced. Service configurations still have to be mapped into this boundary.
+
+OPEN accepts/reserves a copied request without constructing native objects.
+poll re-reads the live parent, validates identity and current admission, then
+calls ws63_native_iob_start_negotiated. Successful construction is ACQUIRING,
+not LINK_READY. Only an actual valid native frame observation makes LINK_READY.
+That state proves association observation only, not installed SDU paths, PCM,
+encryption or calibrated playout. It does not emit an invented1018 ready event.
+
+Explicit close queues work and keeps a fixed two-second guard; duplicates do
+not extend it. Resource/allocation backpressure retries within that guard.
+Actual native object disappearance marks native_retired; the caller then
+retires TX/SDU references. Unbind stays BUSY until native/RX/TX are drained.
+CLOSED requires successful unbind. Timeout is latched BEFORE considering late
+cleanup, so destruction after the deadline cannot turn a failed stop into PASS.
+Faults retain owned handles while the controller may reference them. FAULTED
+owners cannot be reused by simply changing the operation epoch.
+
+Operation epoch is separate from parent LLCP generation. A clean CLOSED owner
+can accept a newer epoch on the same parent; stale closes cannot affect it.
+This is host-model coverage, not1000 hardware cycles. The same owning Host task
+is required; async close from a native RX callback is allowed, recursive poll
+is not. There are no heap allocations or automatic start/stop decisions here.
+Only acquisition/stop failure deadlines are built into the owner.
+
+Cancellation after negotiation but before construction has no local native
+handle with which to finish peer termination. It is therefore latched CANCELLED
+with needs_parent_close, not fabricated CLOSED. Likewise a failed constructor
+may retain lower references. The higher owner must disconnect the actual parent
+when required; fault recovery into a fresh session remains integration work.
+
+Current consumer / ownership preservation
+-----------------------------------------
+app/audio_iob_lifecycle.c now invokes this owner for the existing real-LLCP
+commissioning exercise, rather than duplicating construction/observation/unbind.
+Its existing fixed wire candidate, PCM fixture and short-run stop timer remain
+explicit TEST policy outside the reusable owner. This is not service-driven PCM.
+The first actual construction still precedes TX prefill; sample content, radio
+timing, buffers and wide-window comparison have not been intentionally changed.
+Control failure continues calling audio_iob_lifecycle_cleanup on the Host task,
+instead of stopping all upper retirement at stage99. It can finish data-owner
+close after native destruction while retaining the original failed verdict.
+No forced freeing, false successful stop or reset-based success is added.
+
+Verification and artifacts
+---------------------------
+Under artifacts/ws63-audio:
+- host-channel-owner-20261101-r1:27/27 C groups with ASan/UBSan (existing LSan
+  ptrace limitation),26 Python evidence groups. Independent stub boundaries
+  cover acceptance before native construction, valid observation, no automatic
+  stop, epochs, duplicate close, allocation retry, reference retention, peer
+  stop/parent loss, async close in RX callback, malformed/stale context, and
+  deadline failure even when destruction becomes visible on the deadline poll.
+  Same-parent epoch reuse and negative native lifetime cases remain model-only.
+- build-channel-owner-node1-20261101-r1 and node2 equivalent: RISC-V builds and
+  existing ABI/link audits pass. Signed application SHA256:
+  node1:6db2c963b443578fc44991d656d25ef1b25b84115d5177c0b68b3452b19922ba
+  node2:c840448abd1f7d10630c0c697d556c63606e1320e3fd9374072ce5382f7863c2
+- control-channel-owner-forward-20261101-r1 (301G/305T) and reverse equivalent
+  (305G/301T): both PASS. Each endpoint logs accepted/unconstructed OPEN,
+  actual observed READY, and CLOSED with owned=0/retired=1/fault=0. Each direction
+  delivers80/80 standard320B SDUs through task callbacks. Actual G termination
+  TX/ACK and T termination RX, unbind, SED and pool recovery checks pass. Existing
+  service configuration/event checks also pass. Independent replays match both
+  original JSON results exactly. Capture duration60s includes control/teardown;
+  the fixed80-frame PCM exercise is about0.8s, NOT60s continuous audio.
+  No timeout/fault injection or same-parent reopen was run on this candidate.
+  Historical76/80 and TXPD9->10 failures remain unexplained, not repaired here.
+- Forward replay initially exited120 when stdout hit the user's /tmp quota;
+  its workspace result remained intact. Replaying to /dev/null completed0 and
+  matched. Both role-swapped flashes completed0 without interruption. Following
+  user authorization, inactive old CMake outputs and Rust incremental caches
+  were removed; source, firmware and experiment logs were preserved. Exact
+  paths and preserved old CMake logs: tmp-cleanup-20261101/manifest.json.
+
+Reproduction from repository root, using fresh output names:
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_control.py
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Build node2 sequentially with --control-node 2. README.txt and retained flash /
+campaign metadata contain exact UART/J-Link/reset/replay commands and effects.
+Native owner manifest checks supplement, never replace, existing LLCP TX/ACK,
+actual observation, canonical service events, PCM callbacks and resource checks.
+
+Required next bridge
+--------------------
+Connect the real per-AP configuration owner to positive SSAP OPEN through a
+reserved asynchronous work item. Derive LLCP parameters from admitted QoS and
+actual parent state. Handle accepted/rejected/late peer procedures with the same
+single protocol owner. Associate audio paths only after native completion and
+actual path installation; keep START rejected until that condition holds.
+RELEASE must await native/data retirement before clearing active state; STOP
+keeps the association per standard. No diagnostic side effect may stand in for
+these outcomes. Then connect public continuous PCM and proceed with M3-M5.
+IND/shared ACK flow control, encrypted traffic, resource/loss root causes,
+calibrated latency, recovery, continuous tests and full ordinary SLE stay open.

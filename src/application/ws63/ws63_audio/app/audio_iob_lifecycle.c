@@ -1,6 +1,7 @@
 #include "audio_iob_lifecycle.h"
 #include "ws63_native_iob.h"
 #include "ws63_native_iob_start.h"
+#include "ws63_native_channel.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include "audio_control.h"
@@ -20,6 +21,8 @@ static unsigned map_after,map_complete,map_submitted;
 static uint64_t map_after_at;
 static uint64_t limit,stop_at;
 static audio_iob_wire indication;
+static ws63_native_channel channel;
+static uint8_t aborting,abort_reported;
 extern uint8_t em_get_sed_type(uint16_t);
 static uint64_t now_ms(void) { return uapi_tcxo_get_us()/1000u; }
 static void raw_rx(const ws63_native_rx *rx,void *user)
@@ -111,31 +114,40 @@ int audio_iob_lifecycle_poll(void)
     }
     if(!created) {
         if(role?!received:!acked) return 0;
-        ws63_iob_parent p;audio_result r=ws63_native_llcp_parent(acb,generation,&p);
-        if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE) return 0;
-        if(r!=AUDIO_OK) return r;
-        ws63_native_iob_start_plan plan;
-        r=ws63_native_iob_translate(&indication,&p,uapi_tcxo_get_us(),&plan);
-        if(r==AUDIO_E_BUSY) return 0;
-        if(r!=AUDIO_OK) return r;
-        ws63_native_iob_build build;r=ws63_native_iob_start_negotiated(&indication,&p,&build);
-        if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !build.retained) return 0;
+        audio_result r;
+        if(channel.state==WS63_CHANNEL_EMPTY) {
+            ws63_iob_parent p;r=ws63_native_llcp_parent(acb,generation,&p);
+            if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return 0;
+            if(r!=AUDIO_OK)return r;
+            r=ws63_native_channel_open(&channel,1,&indication,&p);
+            if(r==AUDIO_E_BUSY)return 0;
+            if(r!=AUDIO_OK)return r;
+            osal_printk("[AUDIOCTRL] IOB_OWNER_OPEN epoch=%u generation=%u accepted=1 native_owned=%u irq=%d\r\n",
+                channel.epoch,generation,channel.owned,osal_in_interrupt());
+        }
+        r=ws63_native_channel_poll(&channel);
+        if(!channel.owned)return r==AUDIO_E_BUSY?0:r;
+        ws63_native_iob_build build=channel.build;
+        ws63_native_iob_start_plan plan=channel.plan;
+        ws63_iob_parent p=channel.parent;
+        audio_result construction=channel.fault;
         osal_printk("[AUDIOCTRL] IOB_START role=%u handle=%u result=%d native=%d installed=%u scheduled=%u retained=%u admission=%d generation=%u remote=%u local=%u fine=%u phase=%u reservation=%u irq=%d\r\n",
-            role,build.handle,r,build.native_status,build.installed,build.scheduler_called,build.retained,build.admission,
+            role,build.handle,construction,build.native_status,build.installed,build.scheduler_called,build.retained,build.admission,
             generation,plan.legacy[0],plan.legacy[17],(unsigned)((uint8_t *)plan.legacy)[72],plan.phase_us,plan.config.reservation_ticks,osal_in_interrupt());
-        if(build.retained || r==AUDIO_OK) { iob=build.handle;created=1; }
-        if(r!=AUDIO_OK) return r;
+        iob=build.handle;created=1;
+        if(construction!=AUDIO_OK)return construction;
         limit=t+((live_map_mode || pcm_mode)?4000u:1500u);
         if(pcm_mode) { r=audio_pdu_exercise_begin(iob,generation,role);if(r!=AUDIO_OK)return r;pcm_open=1; }
         osal_printk("[AUDIOCTRL] IOB_START_MAP ");for(unsigned n=0;n<10;n++) osal_printk("%02x",p.sed_map[n]);osal_printk("\r\n");
     }
-    (void)ws63_native_iob_poll();
+    audio_result channel_result=ws63_native_channel_poll(&channel);
+    if(channel_result!=AUDIO_OK && channel_result!=AUDIO_E_BUSY)return channel_result;
     if(!observed) {
-        ws63_native_iob_observation observation;
-        audio_result r=ws63_native_iob_observed(iob,generation,&observation);
-        if(r==AUDIO_E_BUSY) return 0;
-        if(r!=AUDIO_OK) return r;
+        if(channel.state!=WS63_CHANNEL_LINK_READY)return 0;
+        ws63_native_iob_observation observation=channel.observation;
         observed=1;stop_at=t+(pcm_mode?1400u:100u);
+        osal_printk("[AUDIOCTRL] IOB_OWNER_READY epoch=%u generation=%u native_owned=%u irq=%d scope=link-not-PCM\r\n",
+            channel.epoch,generation,channel.owned,osal_in_interrupt());
         osal_printk("[AUDIOCTRL] IOB_OBSERVED role=%u handle=%u generation=%u coarse=%u fine=%u status=%u irq=%d scope=raw-valid-frame-not-PCM\r\n",
             role,iob,observation.generation,observation.coarse,observation.fine,observation.status,osal_in_interrupt());
         if(live_map_mode) {
@@ -180,23 +192,25 @@ int audio_iob_lifecycle_poll(void)
     }
     if(!role && !stopping && t>=stop_at) {
         if(loss_mode) { stopping=1;limit=t+2000;return 2; }
-        audio_result r=ws63_native_iob_stop(iob,generation,0x16,1);
+        audio_result r=ws63_native_channel_close(&channel,channel.epoch,0x16,1);
         osal_printk("[AUDIOCTRL] IOB_STOP_SUBMIT role=%u handle=%u result=%d irq=%d\r\n",role,iob,r,osal_in_interrupt());
         if(r!=AUDIO_OK) return r;
         stopping=1;limit=t+2000;
     }
     if(pcm_open) {
-        extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
-        if(!evt_task_comm_env_get(iob) && !lm_comm_get_desc_env(iob)) {
+        if(channel.native_retired) {
             audio_result r=audio_pdu_exercise_close(&pcm_verdict);
             if(r==AUDIO_E_BUSY)return 0;
             if(r!=AUDIO_OK)return r;
             pcm_open=0;
         }
     }
-    audio_result closed=ws63_native_iob_unbind(iob);
+    audio_result closed=ws63_native_channel_poll(&channel);
     if(closed==AUDIO_E_BUSY) return 0;
     if(closed!=AUDIO_OK) return closed;
+    if(channel.state!=WS63_CHANNEL_CLOSED)return 0;
+    osal_printk("[AUDIOCTRL] IOB_OWNER_CLOSED epoch=%u generation=%u native_owned=%u retired=%u fault=%d irq=%d\r\n",
+        channel.epoch,generation,channel.owned,channel.native_retired,channel.fault,osal_in_interrupt());
     ws63_native_stats s;ws63_native_iob_stats(&s);
     int parent_alive=ws63_native_llcp_parent_alive(acb,generation);
     uint8_t sed_type=em_get_sed_type(iob);
@@ -221,8 +235,25 @@ audio_result audio_iob_lifecycle_verdict(void)
 void audio_iob_lifecycle_abort(void)
 {
     if(pcm_open)audio_pdu_exercise_report();
-    if(created) {
-        audio_result r=ws63_native_iob_stop(iob,generation,0x16,0);
+    aborting=1;
+    if(channel.state!=WS63_CHANNEL_EMPTY && channel.state!=WS63_CHANNEL_CLOSED) {
+        audio_result r=ws63_native_channel_close(&channel,channel.epoch,0x16,0);
         osal_printk("[AUDIOCTRL] IOB_ABORT handle=%u local_stop_request=%d stopped=0\r\n",iob,r);
+    }
+}
+void audio_iob_lifecycle_cleanup(void)
+{
+    if(!aborting || abort_reported || channel.state==WS63_CHANNEL_EMPTY)return;
+    (void)ws63_native_channel_poll(&channel);
+    if(pcm_open && channel.native_retired) {
+        audio_result r=audio_pdu_exercise_close(&pcm_verdict);
+        if(r!=AUDIO_OK)return;
+        pcm_open=0;
+    }
+    (void)ws63_native_channel_poll(&channel);
+    if(!channel.owned && !pcm_open) {
+        abort_reported=1;
+        osal_printk("[AUDIOCTRL] IOB_ABORT_RETIRED epoch=%u owned=0 fault=%d parent_close=%u scope=failed-operation-not-success\r\n",
+            channel.epoch,channel.fault,channel.needs_parent_close);
     }
 }

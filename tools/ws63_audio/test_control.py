@@ -7,6 +7,21 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_native_channel_owner_sequence(self):
+        from lifecycle_evidence import channel_owner_checks
+        log=(b'IOB_WIRE payload=00\n'
+             b'IOB_OWNER_OPEN epoch=1 generation=1 accepted=1 native_owned=0 irq=0\n'
+             b'IOB_START role=0\n'
+             b'IOB_OWNER_READY epoch=1 generation=1 native_owned=1 irq=0 scope=link-not-PCM\n'
+             b'IOB_OBSERVED role=0\n'
+             b'IOB_OWNER_CLOSED epoch=1 generation=1 native_owned=0 retired=1 fault=0 irq=0\n'
+             b'IOB_END unbound=1\n')
+        self.assertTrue(all(channel_owner_checks(log).values()))
+        for bad in (log+log,log.replace(b'fault=0',b'fault=-6'),log.replace(b'retired=1',b'retired=0'),
+                    log.replace(b'IOB_START role=',b'missing '),log.replace(b'irq=0',b'irq=1',1),
+                    log.replace(b'accepted=1 native_owned=0',b'accepted=1 native_owned=1')):
+            self.assertFalse(all(channel_owner_checks(bad).values()))
+
     def test_pcm_retirement_verdict(self):
         from lifecycle_evidence import pcm_retirement_checks
         log=(b'PCM_PDU_RESULT x\nPCM_SDU_RESULT x\nPCM_PDU_VERDICT result=0 retired=1 irq=0\n'

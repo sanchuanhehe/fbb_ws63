@@ -817,3 +817,23 @@ authorized app partition and resets its chosen board; control_campaign resets
 the authorized pair and captures UART. Build/replay do not touch hardware.
 This is pre-channel release, not termination of an active configured PCM stream.
 For actual results, hashes and open gates see service-event-hardware.txt in docs/ws63_audio.
+
+Explicit native association owner
+----------------------------------
+Current --iob-establish builds use ws63_native_channel for native construction,
+valid-frame acquisition, explicit stop and drained unbind. channel_owner_audit
+requires OPEN-accepted/READY/CLOSED records in order, alongside the existing
+LLCP, observation, data, ownership and cleanup checks. Old builds keep their
+old manifest contract; marker-only success is not sufficient.
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_control.py
+Inputs remain pinned native boundaries and component source.27 C groups include
+copied requests, operation epochs, duplicate close, allocator backpressure,
+native retained faults, acquisition/stop timeouts, delayed data retirement,
+late cleanup preserving failure, parent cascade and async callback close.
+The16 control evidence groups include owner-marker counterexamples. These host
+commands do not access devices. Existing build/flash/campaign commands and
+effects remain unchanged. The commissioning fixture still owns its automatic
+short-test timer; the reusable native owner contains only failure deadlines.
+This does not yet connect a positive SSAP OPEN to its negotiated configuration.
+See docs/ws63_audio/native-channel-owner.txt for exact evidence and limits.

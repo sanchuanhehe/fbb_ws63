@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
-from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks, periodic_sdu_checks, periodic_pair_matches
+from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks, periodic_sdu_checks, periodic_pair_matches, channel_owner_checks
 from map_evidence import map_transaction_checks, map_pair_matches, classification_checks, live_map_checks
 
 
@@ -108,6 +108,10 @@ def analyze(out, *, result_path=None):
             checks['config_flags']=bool(expected.get('service_properties_audit') and expected.get('service_db_audit'))
             config_valid,config_row=config_checks(data,service_row,property_row,expected.get('service_event_audit',False));checks.update(config_valid)
         event_row={}
+        checks['channel_owner_manifest']=bool(expected.get('channel_owner_audit'))==bool(b'IOB_OWNER_' in data)
+        if expected.get('channel_owner_audit'):
+            checks['channel_owner_flags']=bool(expected.get('iob_establish_audit'))
+            checks.update(channel_owner_checks(data))
         checks['event_manifest']=bool(expected.get('service_event_audit'))==bool(b'PCM_EVENT_' in data)
         if expected.get('service_event_audit'):
             checks['event_flags']=bool(expected.get('service_config_audit'))

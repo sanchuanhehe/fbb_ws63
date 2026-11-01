@@ -1,0 +1,110 @@
+#include "ws63_native_channel.h"
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <string.h>
+
+extern void *evt_task_comm_env_get(uint16_t);
+extern void *lm_comm_get_desc_env(uint16_t);
+static int context(const ws63_native_channel *c)
+{ return c && !osal_in_interrupt() && (!c->generation || c->task==osal_get_current_tid()); }
+static audio_result failed(ws63_native_channel *c,audio_result r)
+{
+    if(c->fault==AUDIO_OK)c->fault=r;
+    c->state=WS63_CHANNEL_FAULTED;
+    /* Before construction, a negotiated peer may already own its radio event.
+     * A local empty struct is not proof that the peer procedure was cancelled. */
+    if(!c->owned)c->needs_parent_close=1;
+    return c->fault;
+}
+audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
+{
+    if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
+    if(!w || !p || !p->reference.generation || !epoch)return AUDIO_E_ARGUMENT;
+    if(c->state!=WS63_CHANNEL_EMPTY && c->state!=WS63_CHANNEL_CLOSED)return AUDIO_E_BUSY;
+    if(epoch<=c->epoch)return AUDIO_E_STALE;
+    uint64_t now=uapi_tcxo_get_us();
+    if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    ws63_native_iob_start_plan plan;
+    audio_result r=ws63_native_iob_translate(w,p,now,&plan);if(r!=AUDIO_OK)return r;
+    *c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
+        .generation=p->reference.generation,.epoch=epoch,.acb=p->acb,.handle=UINT16_MAX,
+        .deadline_us=now+1500000u,.wire=*w,.parent=*p,.plan=plan};
+    return AUDIO_OK;
+}
+audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t epoch,uint8_t reason,int signal_peer)
+{
+    if(!context(c))return AUDIO_E_CONTEXT;
+    if(!epoch || epoch!=c->epoch)return AUDIO_E_STALE;
+    if(signal_peer!=0 && signal_peer!=1)return AUDIO_E_ARGUMENT;
+    if(c->state==WS63_CHANNEL_EMPTY || c->state==WS63_CHANNEL_CLOSED)return AUDIO_E_STATE;
+    if(c->stop_requested)return AUDIO_E_BUSY;
+    uint64_t now=uapi_tcxo_get_us();if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    c->stop_requested=1;c->reason=reason;c->signal_peer=(uint8_t)signal_peer;
+    c->deadline_us=now+2000000u;
+    if(!c->owned)return failed(c,AUDIO_E_CANCELLED);
+    if(c->fault==AUDIO_OK)c->state=WS63_CHANNEL_STOPPING;
+    return AUDIO_OK;
+}
+static audio_result work(ws63_native_channel *c,uint64_t now)
+{
+    if(c->state==WS63_CHANNEL_EMPTY)return AUDIO_E_STATE;
+    if(c->state==WS63_CHANNEL_CLOSED)return AUDIO_OK;
+    if(c->owned && (c->stop_requested || c->state==WS63_CHANNEL_ACQUIRING) && now>=c->deadline_us)
+        (void)failed(c,AUDIO_E_TIMEOUT); /* latch before accepting late cleanup */
+    if(c->state==WS63_CHANNEL_OPENING) {
+        if(now>=c->deadline_us)return failed(c,AUDIO_E_TIMEOUT);
+        ws63_iob_parent current;
+        audio_result r=ws63_native_llcp_parent(c->acb,c->generation,&current);
+        if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
+        if(r!=AUDIO_OK)return failed(c,r);
+        /* The same parent identity must survive between request and execution.
+         * Map/time may advance normally; translate rechecks live admission. */
+        if(current.reference.role!=c->parent.reference.role || current.address_type!=c->parent.address_type ||
+            memcmp(current.peer,c->parent.peer,6))return failed(c,AUDIO_E_STALE);
+        r=ws63_native_iob_translate(&c->wire,&current,now,&c->plan);
+        if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
+        if(r!=AUDIO_OK)return failed(c,r);
+        c->parent=current;
+        r=ws63_native_iob_start_negotiated(&c->wire,&current,&c->build);
+        if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained)return AUDIO_E_BUSY;
+        if(c->build.retained || r==AUDIO_OK) { c->owned=1;c->handle=c->build.handle; }
+        if(r!=AUDIO_OK)return failed(c,r);
+        c->state=WS63_CHANNEL_ACQUIRING;
+    }
+    if(!c->owned)return c->fault==AUDIO_OK?AUDIO_E_BUSY:c->fault;
+    (void)ws63_native_iob_poll();
+    if(!evt_task_comm_env_get(c->handle) && !lm_comm_get_desc_env(c->handle)) {
+        if(c->state==WS63_CHANNEL_ACQUIRING && !c->stop_requested)(void)failed(c,AUDIO_E_CANCELLED);
+        c->native_retired=1;
+        if(!c->stop_requested) {
+            /* Peer stop or parent cascade: same local resource retirement. */
+            c->stop_requested=1;c->deadline_us=now+2000000u;
+        }
+        if(c->fault==AUDIO_OK)c->state=WS63_CHANNEL_STOPPING;
+        audio_result r=ws63_native_iob_unbind(c->handle);
+        if(r==AUDIO_OK) {
+            c->owned=0;
+            if(c->fault!=AUDIO_OK)return c->fault;
+            c->state=WS63_CHANNEL_CLOSED;return AUDIO_OK;
+        }
+        if(r!=AUDIO_E_BUSY) { c->needs_parent_close=1;return failed(c,r); }
+    } else if(c->stop_requested && !c->stop_submitted) {
+        int signal=c->signal_peer && ws63_native_llcp_parent_alive(c->acb,c->generation);
+        audio_result r=ws63_native_iob_stop(c->handle,c->generation,c->reason,signal);
+        if(r==AUDIO_OK || r==AUDIO_E_BUSY)c->stop_submitted=1;
+        else if(r!=AUDIO_E_RESOURCE && r!=AUDIO_E_NO_CREDIT) {
+            c->needs_parent_close=1;return failed(c,r);
+        }
+    } else if(c->state==WS63_CHANNEL_ACQUIRING) {
+        audio_result r=ws63_native_iob_observed(c->handle,c->generation,&c->observation);
+        if(r==AUDIO_OK)c->state=WS63_CHANNEL_LINK_READY;
+        else if(r!=AUDIO_E_BUSY)return failed(c,r);
+    }
+    if(c->fault!=AUDIO_OK)return c->fault;
+    return c->state==WS63_CHANNEL_LINK_READY?AUDIO_OK:AUDIO_E_BUSY;
+}
+audio_result ws63_native_channel_poll(ws63_native_channel *c)
+{
+    if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
+    c->polling=1;audio_result r=work(c,uapi_tcxo_get_us());c->polling=0;return r;
+}

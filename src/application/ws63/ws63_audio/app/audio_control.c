@@ -351,6 +351,7 @@ void ws63_audio_control_poll(void *unused)
     (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     (void)ws63_native_iob_poll();
+    audio_iob_lifecycle_cleanup();
 #endif
     unsigned k=osal_irq_lock();
     unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
