@@ -410,3 +410,55 @@ Complete partial0 observation and follow-up fixes (2026-11-02)
   initial-parent-parser-20261102-r1.log; partial observer now also requires actual
   ATTACH(parent2) before START, rather than ignoring the uncovered identity gap.
   SDK/hardware retest of these fixes is still pending at this entry.
+
+Partial0 hardware retest, source1dec153b (2026-11-02)
+  build-pcm-partial0-node{1,2}-20261102-r2 both pass SDK/link/timer audits;
+  each retained133-file component snapshot exactly matches1dec153b. Signed SHA256:
+    node1:699399972a1377aa12167f0a8db8bda72d4f7237b5f404ff47a7a2312d1939ce
+    node2:988eb6fe44da0542558cb35b6c839809262a06973f6f82bc5883615bd0c3d190
+  Matching flash-pcm-partial0-node{1,2}-20261102-r2 records successful authorized
+  application writes/reset, G23121305=node1 and T23121301=node2.
+
+  control-pcm-partial0-20261102-r3 captures60.087205s after reset. Selected G
+  fails once at actual CONNECTED/cache adoption, acquired0. Both real down paths
+  drain native state notifications2/2,pending/errors0, retire generation1 cache/
+  watch and retry generation2. G retries407ms after its injected failure; T
+  detects prehost_parent_down at stage5 and retries348ms after its own fault,
+  instead of the historical35s deadline. Both ATTACH session1,parent2 before
+  formal START. First formal local RX occurs3319ms(G)/3258ms(T) after each local
+  fault. These are separate local intervals, not synchronized cross-end latency
+  or an independently measured peer-ready recovery upper bound.
+
+  G/T formal callbacks300/300, digital consumed293/297, content/duplicate errors0.
+  G has1 zero fill, T0; it is not successful received PCM. Public pools return0,
+  credit2; final service retirement has TXPD/buffers/nativeRX/associated/queued/
+  inflight0, native connection notifications4/4,pending/errors0. Real termination:
+  T queued1/ACK1; G received1; term_failed0 on both. Native ledger G submitted/
+  programmed/returned/collected300; T306/305/305/306 plus1 cancelled. Public results
+  G300 UNCONFIRMED,T305 UNCONFIRMED+1 cancelled; no air-success promotion. Credit,
+  wake-source and deadline observations independently PASS.
+
+  partial-observation.json passes exact parent binding, acquisition identity,
+  native retirement/retry, formal START/callbacks, four sampled PCM CRCs and final
+  public pools. zero_fill_free=false, full_acceptance=false. Independent general
+  replay exactly equals original control-result.json FAIL; old single-generation/
+  control/TX criteria and observed zero fill remain visible. Earlier r1/r2 reports
+  also replay identically. This60s capture contains about3s PCM, not60s streaming.
+
+  Evidence index:artifacts/ws63-audio/partial-recovery-evidence-20261102-r1/release.json
+  pins783 source/build/audit/flash/raw/model/parser files, including truncated r1,
+  delayed/parent0 r2 and fixed r3. Host models52 and parser38 remain separate from
+  hardware. Reproduce using README partial acquisition fixture commands with
+  --pcm-fail-node 1 --pcm-fail-after 0 on BOTH sequential builds, then existing
+  serial_flash with G305/T301 and control_campaign --client-serial 23121305
+  --seconds 60. Capture exact commands are in campaign.json and each build/flash
+  manifest; device-changing commands use only the existing301/305 authorization.
+  Independent read-only replay:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/NEW_RUN --partial-attempt --output artifacts/ws63-audio/NEW_RUN/partial-observation.json
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+
+  Next: deeper acquired-resource prefixes1..6 and opposite fault initiator;
+  pre-CONNECTED cancellation/late connection, repeated recovery, continuous PCM,
+  calibrated timing/security/ordinary SLE and original M5 remain unverified.
+  This one-shot diagnostic cannot substitute for a normal release or all-phase
+  cleanup. Goal remains ACTIVE; preserve zero-fill and historical failures.

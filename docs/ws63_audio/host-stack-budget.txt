@@ -641,3 +641,15 @@ Active application-stop fixtures (2026-11-02)
   overflow0 on both; phase0..5 and deferred steady-state/parent-down checkpoints
   retained in raw UARTs. This short no-encryption stop trial does not bound all
   fault/ISR/security paths. Evidence:control-wake-evidence-20261102-r1/release.json.
+
+2026-11-02 partial connected-attempt recovery, source1dec153b:
+  build/stack-pcm-partial0-node{1,2}-20261102-r2 selected OPEN reservation2480B;
+  all selected edges present, not a complete ROM/indirect/context peak bound.
+  Audio component SRAM inputs G69652/T69648B, writable69638/69634B; excludes
+  alignment, heap, Host/task stacks, Controller EM and other vendor components.
+  control-pcm-partial0-20261102-r3 records real early failure, parent down, new
+  configure/OPEN/START/steady/STOP/RELEASE: both Host peaks2968B,size8192,current544,
+  overflow0. Phase0..5, deferred6 and parent-down8 retained. This meets the local
+  7KiB margin gate for this one short plaintext diagnostic only, not security or
+  all exception paths. Sources/audits/UART pinned in partial-recovery-evidence-
+  20261102-r1/release.json; earlier r1/r2 and failed build audit remain preserved.

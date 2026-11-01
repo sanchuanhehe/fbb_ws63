@@ -524,3 +524,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   PCM aggregate remains FAIL; no air-result promotion, continuous or M5 claim.
   Evidence:control-wake-evidence-20261102-r1. Next is partial-attempt acquisition
   ledger and rollback, with source audit in reconnect-manager.txt. Goal ACTIVE.
+
+2026-11-02 partial connected-attempt hardware follow-up1dec153b:
+  Both real parent-down paths now retire acquired0 and retry promptly; first
+  endpoint attaches actual parent2. Selected partial0 diagnostic observation
+  PASS, formal RX300/300,local fault-to-RX3319/3258ms,pools0/credit2. G zero-fill1
+  remains failure; original aggregate FAIL retained.60s capture/~3s PCM is not
+  continuous or M5. Evidence783files:partial-recovery-evidence-20261102-r1.
+  Next deeper acquisition prefixes/opposite initiator, then remaining recovery,
+  continuous PCM/security/SLE. See reconnect-manager.txt; full goal stays ACTIVE.
