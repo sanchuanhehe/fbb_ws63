@@ -542,3 +542,17 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   no last-snapshot-only workaround. Evidence356files:partial6-recovery-evidence-
   20261102-r1. Next prefixes1..5,opposite initiator,all-phase cancellation and
   sustained/repeated recovery; security/SLE/calibrated E2E/M5 still unverified.
+
+2026-11-02 sustained PCM candidate93041623:
+  Explicit duration,64-bit run budget, bounded ramp-period observation and
+  independent duration checks replace the3s-only test limitation.53 sanitized
+  models/40 parser tests and two SDK/link/timer/stack audits pass. Real60s run
+  G305/T301:TX6000/6001,formalRX5996/6000,consumed5990/5996,content/dup/zero0,
+  pools0/credits2. Five T->G callback omissions reconcile to service stopped4+
+  public state rejection1; public playback cancellations6/4 remain explicit.
+  Source-to-consumption T->G99.8167% including stop is below99.9%; no E2E calibration.
+  Original aggregate FAIL retained, duration/credit/wake/deadline checks PASS.
+  Evidence373files:pcm-duration60-evidence-20261102-r1; see sustained-pcm.txt.
+  Next physical-role exchange and longer/repeated PCM; still owe acquisition
+  prefixes1..5/opposite fault, all-phase cancellation/multi-session accounting,
+  security/SLE/calibrated E2E and M5. Goal remains ACTIVE, not reduced to this run.

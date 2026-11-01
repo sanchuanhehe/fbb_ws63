@@ -661,3 +661,12 @@ Active application-stop fixtures (2026-11-02)
   fault/rearm/resume. Meets this narrow7KiB margin only; no full exception/security
   peak bound. Firmware and raw checkpoints pinned in partial6-recovery-evidence-
   20261102-r1/release.json. Whole-goal memory/stack acceptance remains incomplete.
+
+2026-11-02 configured60s candidate93041623:
+  build/stack-pcm-duration60-node{1,2}-20261102-r1 keeps selected OPEN2480B.
+  Component SRAM input69408B,writable69394B on both; the rolling ramp history
+  replaces the lifetime256-byte bitmap. Not a complete device memory budget.
+  control-pcm-duration60-20261102-r1 covers actual60s duplex, both Host peak2968B,
+  current544,size8192,overflow0 with final public/native resources zero. This is
+  one plaintext duration path, not all security/exception paths or repeated heap
+  growth verification. Pinned in pcm-duration60-evidence-20261102-r1/release.json.

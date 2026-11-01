@@ -65,3 +65,75 @@ Validation before hardware
   r2 passes53 models with outer control budget integration; hardware pending. pcm-duration-parser-20261102-r1.log:40 parser tests PASS, including
   short intervals, wrong identity/duration, duplicate boot, faults/recovery,
   retained pools and zero-fill counterexamples. These are not hardware results.
+
+First60s two-board result, implementation93041623
+  Builds:build-pcm-duration60-node{1,2}-20261102-r1;134 retained component files
+  per build match93041623 exactly. SDK/link/duration-marker/stack/timer audits
+  pass; authorized flash/reset metadata in flash-pcm-duration60-node{1,2}-
+  20261102-r1. Signed SHA256:
+    G305/node1:d48825e1f9b4b30c8234acd7383aed2b499ddd2c67a63e57ebc297ab7a4bf8d6
+    T301/node2:bfd0347f0d14e8675981a790b839f911c6f8d56924e4615132fe050bfc14534b
+  --pcm-recovery enabled, but no fail/stop/restart/fragment fixture selected.
+  No recovery occurred. Both runtime BOOT records confirm60000000us.
+
+  control-pcm-duration60-20261102-r1 requested90s capture, ended normally when
+  both control lifecycles completed after69.370605s post-reset. Local START-to-
+  stop/event trace spans G60081459us,T60019133us; not subtraction of device clocks.
+  Configured source100 SDU/s,320B,60ms cache,2credits unchanged.
+
+                       G305/node1              T301/node2
+    TX accepted             6000                    6001
+    formal RX               5996                    6000
+    digital consumed        5990                    5996
+    content/duplicate          0/0                     0/0
+    zero fill                    0                       0
+    source skips/rejects        0/0                     0/0
+    RX late/reorder/overflow  0/0/0                   0/0/0
+    final TX/RX pools          0/0                     0/0
+    free credits                 2                       2
+    Host peak/8192B            2968                    2968
+    local max RX/consume us   60515                   64065
+
+  The last row is local latency evidence only, not calibrated generation-to-
+  remote-consumption E2E. No shared clock error bound was measured. Four captured
+  PCM CRCs per board independently regenerate; endpoint checks every delivered
+  frame. Ramping waveform passed two2048-frame periods; physical16-bit SDU wrap
+  was not reached. The latter remains Host-model evidence, not radio evidence.
+
+  Source-to-formal-callback fractions across both boards:
+    G->T6000/6000=100%; T->G5996/6001=99.916680553%.
+  Source-to-digital-consumption fractions including stop cancellations:
+    G->T5996/6000=99.933333333%; T->G5990/6001=99.816697217%.
+  Do not call the latter99.9% or silently remove stop-cancelled frames. Receive
+  payloads total1918720B(G)/1920000B(T); divided by each destination's own trace
+  interval gives31935.310/31989.799B/s. These finite-run rates include startup/
+  shutdown timing; neither is a calibrated cross-end latency measure.
+
+  The5-frame T->G callback difference is accounted locally, not proved RF loss:
+  G native queued/delivered/released6001, service seen6001, stopped4, pushed5997;
+  periodic accepted/delivered5997; public ingress5997,state-rejected1,accepted/
+  delivered5996. Thus4 were rejected by the service stop gate and1 by public
+  state admission. No per-frame correlation beyond these scoped counters was
+  captured. G public delivered5996=consumed5990+cancel_after6; T6000=5996+4.
+  These cancellations do not count as received-and-consumed success.
+
+  Native TX6000/6001 programmed,retired,collected exactly; all public results
+  remain UNCONFIRMED, not air ACK. Both independent credit/wake/deadline ledgers
+  PASS. Final native TXPD/buffers/RX/queued/inflight/associated0; T termination
+  queued1/ACK1, G term_rx1, failed0. T phase tracking seen5857,requested/applied171,
+  busy173,invalid/pending/fault0,max correction4us; this is observed tracking
+  behavior, not full drift-range or loss/reacquisition proof. G tracking inactive.
+  Deadline source arms/fired6003/6003(G),6024/6024(T),errors0; clocks/counters
+  cannot be reinterpreted as extra submitted PCM frames.
+
+  Independent duration_observation passes both, zero_fill_free=true,
+  full_acceptance=false. Original aggregate remains FAIL (including legacy
+  <1000-frame/TX-success conditions) and replay exactly matches it. No relaxation
+  or rewrite of historical results. Evidence373files:
+    artifacts/ws63-audio/pcm-duration60-evidence-20261102-r1/release.json
+  Original UARTs, manifests, hashes, builds, models, parser counterexamples,
+  independent replay and exact commands are retained there and in campaign.json.
+  Next: swapped physical roles and longer/repeated runs, while retaining all
+  recovery-prefix/cancellation, multi-session accounting, security, ordinary SLE,
+  calibrated E2E and M5 gaps. A successful60s plaintext experiment is not release
+  acceptance,1h/24h coverage or proof of zero heap growth across1000 lifecycles.
