@@ -15,13 +15,15 @@ audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
 { assert(deadline_active && g==deadline_gen);deadline_due=due;return AUDIO_OK; }
 audio_result ws63_native_deadline_cancel(void) { deadline_active=0;return AUDIO_OK; }
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s)); }
-static unsigned irq,transmissions,held,locked;
+static unsigned irq,transmissions,held,locked,stream_prints;
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
 { assert(phase<10 && point<2 && !irq);++checkpoints[phase][point];return AUDIO_OK; }
 static uint8_t last_copy[320];
 int osal_in_interrupt(void) { return (int)irq; }
-int osal_printk(const char *f,...) { (void)f;return 0; }
+int osal_printk(const char *f,...) {
+    (void)f;if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
+}
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 static uint64_t clock_now(void *u) { (void)u;return clock_us; }
 static int isr(void *u) { (void)u;return (int)irq; }
@@ -41,7 +43,7 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 }
 static void init(unsigned node)
 {
-    memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=0;
+    memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=0;
     audio_backend b={.capabilities=(AUDIO_BACKEND_REQUIRED^AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT,
         .tx_credits=2,.lock=lock,.unlock=unlock,.now_us=clock_now,.in_isr=isr,.request=request,.transmit=transmit};
     assert(audio_core_init(&core,&b,audio_pcm_endpoint_callbacks())==AUDIO_OK);
@@ -74,6 +76,9 @@ static void full_lifecycle(unsigned node)
     assert(deadline_due==endpoint.origin+3000000 && deadline_active);
     assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     assert(endpoint.consumed==294 && !endpoint.zero && core.stats.latency_verified==0);
+    assert(!stream_prints && endpoint.sample_count==4 && endpoint.trace_generation==1);
+    for(unsigned i=0;i<4;i++)assert(endpoint.samples[i].generation==1 && endpoint.samples[i].frame==i &&
+        endpoint.samples[i].captured==endpoint.origin+i*10000u);
     clock_us=endpoint.origin+3000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK); /* real peer would trigger coordinator */
@@ -84,6 +89,7 @@ static void full_lifecycle(unsigned node)
     assert(audio_poll(&core)==AUDIO_OK);assert(audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && !endpoint.bad && !endpoint.irq);
     assert(!deadline_active);
+    assert(endpoint.trace_end==endpoint.origin+3000000 && !stream_prints);
 }
 static void backpressure_and_starvation(void)
 {
@@ -130,9 +136,22 @@ static void validation_and_zero_fill(void)
     static const uint8_t check[]="123456789";
     assert(crc32(check,9)==0xcbf43926u);
 }
+static void bounded_sync_capture(void)
+{
+    init(1);audio_event e={.type=AUDIO_EVENT_SYNC,.operation=AUDIO_START,.result=AUDIO_OK,
+        .state=AUDIO_STREAMING,.sync=AUDIO_SYNC_LOCKED,.generation=1};
+    for(unsigned i=0;i<20;i++) { clock_us=endpoint.origin+i*10000u;event(NULL,&e); }
+    e.generation=99;
+    assert(!stream_prints && endpoint.sync_count==20 && endpoint.sync[0].ordinal==0 &&
+        endpoint.sync[6].ordinal==6 && endpoint.sync[7].ordinal==19 && endpoint.sync[7].event.generation==1 &&
+        endpoint.sync[7].captured==endpoint.origin+190000u);
+    event(NULL,&e); /* Old/wrong-generation events must not hide in the dump. */
+    assert(endpoint.fault==AUDIO_E_STALE && endpoint.bad==1 && !deadline_active && endpoint.sync_count==20);
+}
+
 int main(void)
 {
-    full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();bounded_source_observations();
+    full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();bounded_source_observations();bounded_sync_capture();
     for(unsigned op=0;op<6;op++)assert(checkpoints[op][1]);
     assert(checkpoints[6][1]);
     puts("public PCM endpoint Host models PASS; RF not tested");return 0;

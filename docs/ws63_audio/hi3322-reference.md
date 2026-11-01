@@ -323,3 +323,10 @@ Both G- and T-survivor peer-loss trials show sampled TX retirement/timer silence
 but no pendingRX cancellation or automatic PCM recovery. A pre-START connection
 failure is retained, not averaged away. Full hashes and boundaries:
 rx-phase-tracking.txt and artifacts/ws63-audio/rx-track-evidence-20261101-r1/release.json.
+
+H10/H14 continuation: deferred-stream-trace.txt removes avoidable WS63 streaming
+UART output while retaining task callback capture time and live stack enforcement.
+Hi3322 completion-consumer evidence supports separate notification/resource
+ownership, not automatic ISO refill or UART performance claims. No Hi3322 ABI or
+clock algorithm is transferred. Hardware effect on source gaps is pending; TX
+UNCONFIRMED and recovery boundaries remain unchanged.

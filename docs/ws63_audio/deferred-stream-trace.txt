@@ -1,0 +1,53 @@
+Deferred streaming observation — 2026-11-01
+
+Evidence and scope
+  Baseline bf868aea (rx-phase-tracking.txt) has zero native rejects in both short
+  role trials but source skips/credit refusals and first-frame gaps remain.
+  startup-log-path-20261101-r1/{manifest.json,functions.asm} pins the earlier
+  ELF/source and executable function bounds: osal_printk -> ConsoleVprintf ->
+  OsVprintf -> UartPuts fallback -> uapi_uart_write. FIFO polling is visible;
+  actual selected path and runtime blocking duration were not measured. UART
+  contribution is a hypothesis, not a proved complete cause of these gaps.
+
+Implementation and ownership
+  app/audio_pcm_endpoint.c stores first four validated PCM callback digests and
+  eight sync snapshots (first seven plus latest) in endpoint-owned fixed memory.
+  Each snapshot copies metadata, local TCXO time and generation; borrowed PCM
+  does not escape its callback. Wrong-generation/late SYNC faults and cancels
+  supply instead of disappearing from a completed dump. No application ISR work.
+  platform/ws63_host_stack.c still calls LOS_TaskInfoGet at every existing live
+  checkpoint and immediately enforces 8192B/no overflow/peak<=7168B. Only steady
+  phase6 printing is deferred; first seven plus latest snapshots and total count
+  remain bounded. No new task, credit, buffering or relative timer loop.
+  After successful release, TRACE/SAMPLE/SYNC_CAPTURE precede END; live stack
+  captures follow END. BOOT deferred_trace=1 explicitly selects this contract.
+  Callback capture time differs from UART emission time. Neither is calibrated
+  cross-device end-to-end latency. Lifecycle and fault output remain immediate.
+
+Evidence validation
+  pcm_session_evidence.py checks generation, local capture bounds, bounded record
+  ordinals, saturation, stack gate and release/dump ordering. Malformed, missing,
+  duplicate, stale, live-emitted or IRQ records fail. Old firmware keeps the old
+  sample-in-STREAM ordering. TX_UNCONFIRMED still fails pcm_tx_success; ownership,
+  content, formal callback and other existing gates are unchanged.
+
+Reproduction (repository root; output paths under artifacts/ws63-audio)
+  python3 tools/ws63_audio/test_host.py host-deferred-trace-20261101-r3 --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_analyze_control.py
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
+  Build node1 then node2, not concurrently (shared SDK output).
+
+Validation before hardware
+  host-deferred-trace-20261101-r1 failed one stale print-count assertion; preserved.
+  r2 passed34 groups; final r3 passed34 after wrong-generation SYNC guard.
+  deferred-evidence-tests-20261101-r1.log:20 groups pass.
+  deferred-control-tests-20261101-r1.log:19 groups pass.
+  build-pcm-deferred-node{1,2}-20261101-r1: both32 linked checks and packed timer
+  audits pass. stack-deferred-node{1,2}-20261101-r1: selected OPEN2432B/entry2464B,
+  audio SRAM input65487B (+672B), not a whole system RAM/stack bound.
+  Signed node1:c783a1bd1be72caec617a93f4c23a92acbf674471890d4b0c9f8327103fc83a7
+  Signed node2:8fd4e5dc24b2599160cb92d9051a37e34d744563499ce17a1df943dd09fb87f2
+  Hardware validation pending. Baseline failures remain; no M0–M5 acceptance.

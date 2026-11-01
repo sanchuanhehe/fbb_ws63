@@ -1,4 +1,5 @@
 """Synthetic evidence and counterexamples only; no device access."""
+import re
 import struct
 import unittest
 import zlib
@@ -278,6 +279,52 @@ class RxTrackingEvidence(unittest.TestCase):
         self.assertTrue(rx_tracking_observation(phase+idle,0)['pass'])
         self.assertFalse(rx_tracking_observation(phase+idle,1)['pass'])
         self.assertFalse(rx_tracking_observation(phase+idle,0)['correction_exercised'])
+
+
+def deferred_trace(node):
+    out=[b'[AUDIOPCM] BOOT stack_phases=1 deferred_trace=1']
+    original=trace(node).splitlines();samples=[l for l in original if b'[AUDIOPCM] SAMPLE ' in l]
+    for line in original:
+        if b'[AUDIOPCM] SAMPLE ' in line:continue
+        if b'[AUDIOPCM] END ' in line:
+            out.append(b'[AUDIOPCM] TRACE generation=1 origin_us=1000000 end_us=4000000 samples=4 sync_count=2 sync_records=2 scope=local-callback-capture irq=0')
+            for i,sample in enumerate(samples):
+                out.append(sample.replace(b' irq=0',f' capture_us={1000000+i*10000} generation=1 irq=0'.encode()))
+            for i in range(2):out.append(f'[AUDIOPCM] SYNC_CAPTURE sample={i} type=2 op=3 result=0 state=4 sync={i+1} generation=1 capture_us={1010000+i*200000} irq=0'.encode())
+        out.append(line)
+        event=re.search(rb'\[AUDIOPCM\] EVENT type=0 op=(\d)',line)
+        if event:out.append(b'[AUDIOPCM] HOST_STACK_PHASE phase='+event[1]+b' point=1 tid=15 size=8192 peak=5000 current=640 overflow=0 irq=0')
+        if b'[AUDIOPCM] HOST_STACK ' in line:
+            out.append(b'[AUDIOPCM] HOST_STACK_CAPTURE samples=3 records=3 saturated=0 irq=0')
+            for i in range(3):out.append(f'[AUDIOPCM] HOST_STACK_PHASE phase=6 point=1 tid=15 size=8192 peak=5000 current=640 overflow=0 capture_us={1000000+i*1000000} sample={i} deferred=1 irq=0'.encode())
+    out.append(b'[AUDIOPCM] HOST_STACK_PHASE phase=8 point=0 tid=15 size=8192 peak=5000 current=480 overflow=0 irq=0')
+    return b'\n'.join(out)+b'\n'
+
+
+class DeferredTraceEvidence(unittest.TestCase):
+    def check(self,data,node=1):
+        return pcm_session_checks(data,node,node-1,{'local_method':17,'peer_method':33},{'peer_media':1})[0]
+    def test_captured_callbacks_survive_deferred_emission(self):
+        for node in (1,2):
+            data=deferred_trace(node);checks=self.check(data,node)
+            self.assertTrue(all(checks.values()),checks)
+            self.assertFalse(self.check(data.replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300'),node)['pcm_tx_success'])
+    def test_capture_bounds_generation_and_missing_evidence(self):
+        data=deferred_trace(1)
+        for old,new in ((b'capture_us=1010000',b'capture_us=4000001'),
+            (b'capture_us=1000000',b'capture_us=999999'),(b'generation=1 irq=0',b'generation=2 irq=0'),
+            (b'origin_us=1000000',b'origin_us=4000000'),(b'sync_count=2',b'sync_count=3'),
+            (b'deferred_trace=1',b''),(b'deferred=1',b''),(b'saturated=0',b'saturated=1'),
+            (b'samples=3 records=3',b'samples=4 records=3'),(b'capture_us=3000000 sample=2',b'capture_us=3000000 sample=1'),
+            (b'peak=5000',b'peak=7169'),(b'irq=0',b'irq=1')):
+            self.assertFalse(all(self.check(data.replace(old,new)).values()),(old,new))
+        sample=next(l for l in data.splitlines(True) if b'[AUDIOPCM] SAMPLE ' in l)
+        self.assertFalse(all(self.check(data+sample).values()))
+        self.assertFalse(all(self.check(data.replace(sample,b'')).values()))
+        # Dumping while streaming is not accepted even if the timestamps look valid.
+        moved=data.replace(sample,b'').replace(b'[AUDIOPCM] EVENT type=0 op=4',sample+b'[AUDIOPCM] EVENT type=0 op=4')
+        self.assertFalse(self.check(moved)['pcm_deferred_trace'])
+        self.assertFalse(self.check(data+b'[AUDIOPCM] TRACE_FAULT generation=99 state=4 irq=0\n')['pcm_deferred_trace'])
 
 
 class PcmBootEpoch(unittest.TestCase):

@@ -20,6 +20,10 @@ static struct {
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
+    uint64_t trace_end;
+    uint32_t trace_generation,sample_count,sync_count;
+    struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
+    struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
 } endpoint;
 
@@ -56,9 +60,23 @@ static uint32_t crc32(const uint8_t *p,unsigned n)
 static void event(void *u,const audio_event *e)
 {
     (void)u;if(!callback_context())return;
+    if(e->type==AUDIO_EVENT_SYNC) {
+        if(endpoint.phase!=STREAM || endpoint.trace_end || e->generation!=endpoint.trace_generation ||
+           e->state!=AUDIO_STREAMING || endpoint.sync_count==UINT32_MAX) {
+            ++endpoint.bad;endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();
+            osal_printk("[AUDIOPCM] TRACE_FAULT generation=%u state=%u irq=0\r\n",e->generation,e->state);
+            return;
+        }
+        unsigned i=endpoint.sync_count<8?endpoint.sync_count:7;
+        endpoint.sync[i].event=*e;endpoint.sync[i].captured=uapi_tcxo_get_us();
+        endpoint.sync[i].ordinal=endpoint.sync_count;
+        ++endpoint.sync_count;
+        return;
+    }
+    if(endpoint.origin && !endpoint.trace_end &&
+       (e->type!=AUDIO_EVENT_COMPLETE || e->operation==AUDIO_STOP))endpoint.trace_end=uapi_tcxo_get_us();
     osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
         e->type,e->operation,e->result,e->state,e->sync,e->generation);
-    if(e->type==AUDIO_EVENT_SYNC)return;
     if(e->type!=AUDIO_EVENT_COMPLETE) {
         (void)ws63_native_deadline_cancel();
         (void)ws63_host_stack_checkpoint(7,1);
@@ -74,6 +92,7 @@ static void event(void *u,const audio_event *e)
     case AUDIO_START:
         endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
         if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
+        endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;break;
     case AUDIO_STOP:
         endpoint.fault=ws63_native_deadline_cancel();
@@ -92,8 +111,13 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
     endpoint.seen[frame/8]|=(uint8_t)(1u<<(frame%8));++endpoint.received;
     /* Bounded sideband digests, not private bytes in the standard PCM SDU.
      * First four samples only; offline tools independently regenerate content. */
-    if(endpoint.received<=4)osal_printk("[AUDIOPCM] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u irq=0\r\n",
-        info->sequence,frame,info->length,crc32(p,info->length),info->time_quality);
+    if(endpoint.sample_count<4) {
+        unsigned i=endpoint.sample_count++;
+        endpoint.samples[i].captured=uapi_tcxo_get_us();endpoint.samples[i].generation=h.generation;
+        endpoint.samples[i].frame=frame;endpoint.samples[i].sequence=info->sequence;
+        endpoint.samples[i].length=info->length;endpoint.samples[i].quality=(uint8_t)info->time_quality;
+        endpoint.samples[i].crc=crc32(p,info->length);
+    }
 }
 static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
@@ -122,13 +146,27 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1\r\n",
         ws63_audio_pcm_session_id,node);return AUDIO_OK;
 }
 static void report(void)
 {
     if(endpoint.reported)return;
     audio_stats s;audio_get_stats(endpoint.context,&s);endpoint.reported=1;
+    if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
+    osal_printk("[AUDIOPCM] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",
+        endpoint.trace_generation,(unsigned long long)endpoint.origin,(unsigned long long)endpoint.trace_end,
+        endpoint.sample_count,endpoint.sync_count,endpoint.sync_count<8?endpoint.sync_count:8);
+    for(unsigned i=0;i<endpoint.sample_count;i++)
+        osal_printk("[AUDIOPCM] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u capture_us=%llu generation=%u irq=0\r\n",
+            endpoint.samples[i].sequence,endpoint.samples[i].frame,endpoint.samples[i].length,endpoint.samples[i].crc,
+            endpoint.samples[i].quality,(unsigned long long)endpoint.samples[i].captured,endpoint.samples[i].generation);
+    for(unsigned i=0;i<endpoint.sync_count && i<8;i++) {
+        const audio_event *e=&endpoint.sync[i].event;
+        osal_printk("[AUDIOPCM] SYNC_CAPTURE sample=%u type=%u op=%u result=%d state=%u sync=%u generation=%u capture_us=%llu irq=0\r\n",
+            endpoint.sync[i].ordinal,e->type,e->operation,e->result,e->state,e->sync,e->generation,
+            (unsigned long long)endpoint.sync[i].captured);
+    }
     osal_printk("[AUDIOPCM] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",
         endpoint.node,endpoint.fault,endpoint.submitted,endpoint.skipped,endpoint.rejected,endpoint.received,
         endpoint.bad,endpoint.duplicates,endpoint.sent,endpoint.tx_error,endpoint.consumed,endpoint.zero,endpoint.irq);

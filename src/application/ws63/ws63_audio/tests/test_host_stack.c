@@ -6,6 +6,8 @@ int osal_printk(const char *,...);
 static unsigned fallback,created,irq,reports;
 static uint32_t result;
 static unsigned locked,reenter;
+static uint64_t clock_us=1000;
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 static TSK_INFO_S snapshot={.acName="schedule_loop",.uwStackSize=8192,.uwPeakUsed=5000,.uwCurrUsed=640};
 void schedule_loop(void *u) { (void)u; }
 static void other(void *u) { (void)u; }
@@ -26,10 +28,22 @@ int main(void)
 {
     assert(__wrap_create_thread(other)==27 && fallback==1 && !created);
     assert(__wrap_create_thread(schedule_loop)==15 && fallback==1 && created==1);
-    assert(ws63_host_stack_report()==AUDIO_OK && reports==1);
+    assert(ws63_host_stack_report()==AUDIO_OK && reports==2);
     reenter=1;assert(ws63_host_stack_checkpoint(2,0)==AUDIO_OK);reenter=0;
     assert(ws63_host_stack_checkpoint(10,0)==AUDIO_E_ARGUMENT);
     assert(ws63_host_stack_checkpoint(2,2)==AUDIO_E_ARGUMENT);
+    unsigned before=reports;
+    for(unsigned i=0;i<20;i++) {
+        clock_us=1000+i*1000000u;
+        assert(ws63_host_stack_checkpoint(6,1)==AUDIO_OK);
+    }
+    assert(reports==before && stream_count==20 && stream[0].ordinal==0 && stream[6].ordinal==6 && stream[7].ordinal==19);
+    assert(stream[7].captured==19001000 && stream[0].peak==5000);
+    snapshot.uwPeakUsed=7169;
+    assert(ws63_host_stack_checkpoint(6,1)==AUDIO_E_RESOURCE && reports==before);
+    snapshot.uwPeakUsed=5000;
+    assert(ws63_host_stack_report()==AUDIO_OK && reports==before+10);
+    assert(ws63_host_stack_checkpoint(3,1)==AUDIO_OK && !stream_count);
     snapshot.uwPeakUsed=7168;assert(ws63_host_stack_report()==AUDIO_OK);
     snapshot.uwPeakUsed=7169;assert(ws63_host_stack_report()==AUDIO_E_RESOURCE);
     snapshot.uwPeakUsed=4000;snapshot.bOvf=1;assert(ws63_host_stack_report()==AUDIO_E_RESOURCE);

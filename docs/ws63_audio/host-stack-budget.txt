@@ -409,3 +409,10 @@ Continuous-centering candidate (rx-phase-tracking.txt)
   This passes the phase gate for exercised paths only; no encrypted/general ISR
   upper bound or full-system budget claim. Evidence and the failed pre-START
   connection trial are preserved in rx-track-evidence-20261101-r1/release.json.
+
+Deferred streaming snapshots (deferred-stream-trace.txt)
+  build-pcm-deferred-node{1,2}-20261101-r1: audio allocated SRAM inputs65487B
+  (+672B fixed records), selected OPEN2432B/entry2464B unchanged. Live phase6
+  LOS_TaskInfoGet and7168B enforcement remain; only UART emission is deferred.
+  No new task stack or heap frame buffers. Full system/ROM/IRQ bounds unknown.
+  Both32-edge audits and packed timer checks pass; hardware pending.

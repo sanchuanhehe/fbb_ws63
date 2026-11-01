@@ -1172,3 +1172,13 @@ Fault-target coverage
   Both use the unchanged strict analyzer; source resumption is not assumed.
   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest discover \
     -s tools/ws63_audio -p test_control_campaign.py
+
+Deferred streaming trace
+  pcm_session_evidence.py recognizes BOOT deferred_trace=1: fixed callback/stack
+  records carry local capture timestamps and are emitted after release. Validates
+  counts, generations, capture bounds and emission order without treating UART
+  time as callback time or accepting UNCONFIRMED TX. Legacy logs keep old rules.
+  Python3, no device access; analyze_control.py input is a campaign directory,
+  output is its normal JSON evidence. Tests: python3 -m unittest discover
+  -s tools/ws63_audio -p test_pcm_session_evidence.py. See
+  docs/ws63_audio/deferred-stream-trace.txt for build/stack and hardware scope.

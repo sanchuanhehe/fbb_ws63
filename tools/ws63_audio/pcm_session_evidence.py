@@ -273,6 +273,46 @@ def fault_deadline_checks(data):
             'scope':'Owned timer arms and deadline notifications at three fault samples; no global IRQ bound, RX cancellation or automatic PCM recovery acceptance'}
 
 
+def deferred_trace_checks(data):
+    """Callback capture time, not deferred UART emission time. Local clock only."""
+    def rows(pattern):return list(re.finditer(pattern+rb'\r?\n',data))
+    trace=rows(rb'\[AUDIOPCM\] TRACE generation=(\d+) origin_us=(\d+) end_us=(\d+) samples=(\d+) sync_count=(\d+) sync_records=(\d+) scope=local-callback-capture irq=0')
+    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0 capture_us=(\d+) generation=(\d+) irq=0')
+    sync=rows(rb'\[AUDIOPCM\] SYNC_CAPTURE sample=(\d+) type=2 op=3 result=0 state=4 sync=([0-3]) generation=(\d+) capture_us=(\d+) irq=0')
+    stack=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=6 point=1 tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 capture_us=(\d+) sample=(\d+) deferred=1 irq=0')
+    headers=rows(rb'\[AUDIOPCM\] HOST_STACK_CAPTURE samples=(\d+) records=(\d+) saturated=0 irq=0')
+    releases=rows(rb'\[AUDIOPCM\] EVENT type=0 op=5 result=0 state=0 sync=0 generation=3 irq=0')
+    end=data.find(b'[AUDIOPCM] END ')
+    checks={'advertised':data.count(b'deferred_trace=1')==1,'no_trace_fault':b'[AUDIOPCM] TRACE_FAULT ' not in data,
+            'header':len(trace)==data.count(b'[AUDIOPCM] TRACE ')==1,
+            'samples':len(samples)==data.count(b'[AUDIOPCM] SAMPLE ')==4,
+            'sync_rows':len(sync)==data.count(b'[AUDIOPCM] SYNC_CAPTURE '),
+            'stack_header':len(headers)==data.count(b'[AUDIOPCM] HOST_STACK_CAPTURE ')==1,
+            'stack_capture_rows':len(stack)==data.count(b' deferred=1')==data.count(b'HOST_STACK_PHASE phase=6 point=1 '),
+            'capture_bounds':False,'bounded_records':False,'emission_order':False}
+    if len(trace)==1 and len(headers)==1:
+        gen,origin,stop,count,total,records=map(int,trace[0].groups())
+        stack_total,stack_records=map(int,headers[0].groups())
+        bounded=lambda n:list(range(min(n,7)))+([n-1] if n>=8 else [])
+        checks['capture_bounds']=(gen==1 and 0<origin<stop<2**64 and count==4 and
+            all(int(r[5])==gen and origin<=int(r[4])<=stop for r in samples) and
+            all(int(r[3])==gen and origin<=int(r[4])<=stop for r in sync) and
+            all(origin<=int(r[3])<=stop and 0<int(r[1])<=7168 and int(r[2])<=int(r[1]) for r in stack) and
+            all(int(a[4])<=int(b[4]) for a,b in zip(samples,samples[1:])) and
+            all(int(a[4])<=int(b[4]) for a,b in zip(sync,sync[1:])) and
+            all(int(a[3])<int(b[3]) for a,b in zip(stack,stack[1:])))
+        checks['bounded_records']=(0<total<2**32 and records==len(sync)==min(total,8) and
+            [int(r[1]) for r in sync]==bounded(total) and 0<stack_total<2**32 and
+            stack_records==len(stack)==min(stack_total,8) and [int(r[4]) for r in stack]==bounded(stack_total))
+        checks['emission_order']=(len(releases)==1 and releases[0].start()<trace[0].start()<end and
+            all(trace[0].start()<r.start()<end for r in samples+sync) and
+            all(end<r.start() for r in stack) and end<headers[0].start() and
+            not re.search(rb'\[AUDIOPCM\] EVENT type=2 ',data))
+    return {'pass':all(checks.values()),'checks':checks,
+            'trace':[dict(zip(('generation','origin_us','end_us','samples','sync_count','sync_records'),map(int,r.groups()))) for r in trace],
+            'scope':'bounded snapshots captured in callbacks/live stack checks; emission after release, local clock only; not E2E or PCM success'}
+
+
 def pcm_session_checks(data, node, role, service, properties):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
@@ -283,7 +323,9 @@ def pcm_session_checks(data, node, role, service, properties):
     media=rows(rb'SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=0 value=([0-9a-f]+) irq=0')
     responses=rows(rb'SERVICE_MEDIA_REPLY epoch=(\d+) error=0 value=([0-9a-f]+) irq=0')
     events=rows(rb'\[AUDIOPCM\] EVENT type=(\d+) op=(\d+) result=(-?\d+) state=(\d+) sync=(\d+) generation=(\d+) irq=0')
-    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0 irq=0')
+    deferred=b'deferred_trace=1' in data
+    sample_suffix=rb' capture_us=(\d+) generation=(\d+)' if deferred else b''
+    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0'+sample_suffix+rb' irq=0')
     ends=rows(rb'\[AUDIOPCM\] END node=(\d+) fault=(-?\d+) submitted=(\d+) skipped=(\d+) rejected=(\d+) received=(\d+) bad=(\d+) duplicate=(\d+) sent=(\d+) tx_error=(\d+) consumed=(\d+) zero=(\d+) irq=(\d+)')
     stats=rows(rb'\[AUDIOPCM\] STATS rx_bytes=(\d+) rx_late=(\d+) rx_duplicate=(\d+) rx_reordered=(\d+) rx_overflow=(\d+) tx_used=(\d+) rx_used=(\d+) credits=(\d+) tx_high=(\d+) rx_high=(\d+) verified=(\d+) unverified=(\d+) local_max_us=(\d+)')
     stack=rows(rb'\[AUDIOPCM\] HOST_STACK tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 irq=0')
@@ -306,7 +348,11 @@ def pcm_session_checks(data, node, role, service, properties):
     row={'samples':[], 'scope':'short plaintext public callback experiment; no calibrated E2E or M5 pass'}
     checks['pcm_host_stack']=len(stack)==data.count(b'[AUDIOPCM] HOST_STACK ')==1 and 0<int(stack[0][1])<=7168 and int(stack[0][2])<=int(stack[0][1])
     if len(stack)==1:row['host_stack']={'bytes':8192,'peak':int(stack[0][1]),'current':int(stack[0][2])}
-    phases=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=(\d+) point=([01]) tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 irq=0')
+    phase_suffix=rb'(?: capture_us=\d+ sample=\d+ deferred=1)?' if deferred else b''
+    phases=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=(\d+) point=([01]) tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0'+phase_suffix+rb' irq=0')
+    if deferred or b'[AUDIOPCM] TRACE ' in data or b'[AUDIOPCM] SYNC_CAPTURE ' in data:
+        observed=deferred_trace_checks(data);row['deferred_trace']=observed
+        checks['pcm_deferred_trace']=observed['pass']
     # Historical firmware has only the final record. New boot explicitly opts
     # into phase evidence; missing/malformed phase rows cannot silently pass.
     if b'stack_phases=1' in data or b'[AUDIOPCM] HOST_STACK_PHASE ' in data:
@@ -381,7 +427,7 @@ def pcm_session_checks(data, node, role, service, properties):
     checks['pcm_tx_success']=c['tx_error']==0
     checks['pcm_cleanup']=st['tx_used']==st['rx_used']==0 and st['credits']==2 and st['tx_high']<=8 and st['rx_high']<=12
     if len(complete)==6:
-        checks['pcm_ordering']=bind[0].start()<ready[0].start()<complete[2].start()<complete[3].start()<complete[4].start()<retired[0].start()<complete[5].start()<ends[0].start()<stats[0].start()<closed[0].start() and all(complete[3].start()<s.start()<complete[4].start() for s in samples)
+        checks['pcm_ordering']=bind[0].start()<ready[0].start()<complete[2].start()<complete[3].start()<complete[4].start()<retired[0].start()<complete[5].start()<ends[0].start()<stats[0].start()<closed[0].start() and (checks.get('pcm_deferred_trace',False) if deferred else all(complete[3].start()<s.start()<complete[4].start() for s in samples))
         def before(found,event):return bool(found) and all(x.start()<event.start() for x in found)
         checks['pcm_final_response_order']=before([r for r in replies if r[3]==b'03010200'],complete[3]) and before(
             [r for r in responses if r[2]==b'03010200'],complete[3])
