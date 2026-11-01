@@ -135,10 +135,25 @@ int main(void)
     server_request(stop,sizeof(stop));
     assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==3 && final_response[3]==12 && final_response[5]==12);
     server_flush();
+    /* Peer may race ahead of this public engine after STOP. It must not arm
+     * the sink under the old stream generation, even though owner.streaming=0. */
+    assert(rx_epoch==1);
+    assert(ws63_service_channel_source_start(&channel,101)==AUDIO_E_STATE && tx_paused && !owner.streaming);
+    assert(channel.rx_started_generation==101 && channel.tx_started_generation==101);
+    server_request(start,sizeof(start));
+    assert(audio_service_session_channel_poll()==AUDIO_OK && final_response[3]==12);
+    server_flush();assert(!owner.streaming && !channel.receiving && rx_epoch==1);
     assert(audio_service_session_pcm_bind(101,&cb)==AUDIO_E_STALE);
+    /* A safely retired but not yet collected completion also blocks rebinding.
+     * No callback table or generation is published on failure. */
+    tx_done=1;assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_E_BUSY);
+    assert(channel.stream_generation==101 && channel.rx_started_generation==101);
+    tx_done=0;channel.rx.busy=1;assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_E_BUSY);
+    channel.rx.busy=0;channel.rx.stats.used=1;assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_E_BUSY);
+    channel.rx.stats.used=0;
     assert(audio_service_session_pcm_bind(102,&cb)==AUDIO_OK);
     assert(audio_service_session_local(AUDIO_AS_START)==AUDIO_OK);
-    assert(audio_service_session_channel_poll()==AUDIO_OK && rx_epoch==2);
+    assert(audio_service_session_channel_poll()==AUDIO_OK && rx_epoch==2 && channel.rx_started_generation==102);
     native_rx(&frame,native_user);assert(delivered==1 && channel.stale_media_rx==2);
     frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==2);
     const uint8_t source_start[]={3,1,1};server_request(source_start,sizeof(source_start));

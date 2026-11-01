@@ -1190,3 +1190,10 @@ RX stop ownership accounting
   stream; not a fragmented/multi-restart verifier. Drops stay drops, TX remains
   independently judged. Python3; same analyze_control.py input/output and evidence
   unittest command above, no device actions. See docs/ws63_audio/rx-stop-accounting.txt.
+
+Restart admission guard models
+  test_host.py NEW --sanitize runs the real service owner/session/consumer with
+  modeled native boundaries, including premature peer START and callback rebinding
+  blocked by uncollected TX DONE or borrowed RX. Python3/CMake/Clang; outputs under
+  artifacts/ws63-audio/NEW, no flash/reset/device modification. Counterexample
+  reproduction and limits:docs/ws63_audio/restart-admission.txt. Not RF recovery.

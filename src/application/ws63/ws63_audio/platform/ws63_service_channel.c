@@ -25,7 +25,8 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     if(r->queued_us>UINT64_MAX-2000000u)return AUDIO_E_UNSUPPORTED;
     if(r->opcode==AUDIO_AS_START || r->opcode==AUDIO_AS_STOP) {
         if(!s->media_enabled || !s->ready || !s->tx_open)return AUDIO_E_STATE;
-        if(r->opcode==AUDIO_AS_START)return r->mask==2 && !s->receiving && s->rx_epoch!=UINT32_MAX?AUDIO_OK:AUDIO_E_STATE;
+        if(r->opcode==AUDIO_AS_START)return r->mask==2 && !s->receiving && s->rx_epoch!=UINT32_MAX &&
+            s->stream_generation>s->rx_started_generation?AUDIO_OK:AUDIO_E_STATE;
         return r->mask && !(r->mask&~3u)?AUDIO_OK:AUDIO_E_STATE;
     }
     if(r->mask!=3)return AUDIO_E_UNSUPPORTED;
@@ -89,6 +90,13 @@ audio_result ws63_service_channel_media(ws63_service_channel *s,uint32_t generat
     if(s->fault || s->closing)return AUDIO_E_STATE;
     if(s->working || s->receiving || s->transmitting)return AUDIO_E_BUSY;
     if(generation<=s->stream_generation)return AUDIO_E_STALE;
+    /* Rebinding changes the generation used by TX callbacks. A DONE node is
+     * still owned until Host take, even when the radio no longer references it. */
+    if(s->rx.busy || s->rx.stats.used)return AUDIO_E_BUSY;
+    if(s->tx_open) {
+        audio_result quiet=ws63_native_tx_quiescent(s->native.handle,s->generation);
+        if(quiet!=AUDIO_OK)return quiet;
+    }
     audio_result r=audio_as_owner_media_backend(s->owner,s->generation,1);
     if(r!=AUDIO_OK)return r;
     s->callbacks=*cb;s->stream_generation=generation;s->media_enabled=1;return AUDIO_OK;
@@ -97,13 +105,14 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(generation!=s->stream_generation)return AUDIO_E_STALE;
-    if(!s->media_enabled || !s->ready || s->fault || s->closing || s->transmitting)return AUDIO_E_STATE;
+    if(!s->media_enabled || !s->ready || s->fault || s->closing || s->transmitting ||
+       generation<=s->tx_started_generation)return AUDIO_E_STATE;
     if(s->working || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
     audio_result r=ws63_native_tx_resume(s->native.handle,s->generation);
     if(r!=AUDIO_OK)return r;
     r=audio_as_owner_source_started(s->owner,s->generation);
     if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
-    s->transmitting=1;return AUDIO_OK;
+    s->transmitting=1;s->tx_started_generation=generation;return AUDIO_OK;
 }
 audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
@@ -268,6 +277,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
     }
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);
+    if(s->work.opcode==AUDIO_AS_START)s->rx_started_generation=s->stream_generation;
     s->working=0;return AUDIO_OK;
     }
 static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,uint64_t now)

@@ -27,6 +27,7 @@ typedef struct {
     uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;
     /* Host-owned ingress accounting; no payload storage or ISR mutation. */
     uint32_t rx_seen,rx_foreign,rx_stopped,rx_faulted,rx_pushed,rx_push_failed;
+    uint32_t rx_started_generation,tx_started_generation; /* Committed START per direction. */
     uint16_t acb;
     uint8_t role,bound,io_registered,busy,working,sent,received,acked;
     uint8_t tx_open,ready,closing,needs_parent_close;

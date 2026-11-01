@@ -435,3 +435,10 @@ STOP/RX ledger candidate (rx-stop-accounting.txt)
   8192B, no overflow. Configuration/OPEN/START/steady/STOP/RELEASE/parent-close
   checkpoints pass for exercised paths only. Fault/encrypted/general ISR bounds
   remain unproven. stop-ledger-evidence-20261101-r1/release.json pins evidence.
+
+Fresh-generation restart admission (restart-admission.txt)
+  build-pcm-restart-admission-node1-20261101-r1:audio SRAM66039B/writable66025B,
+  +8B direction generation markers. Selected OPEN2432B/entry2464B unchanged.
+  ws63_service_channel_media/source_start and work_media entries32B each.
+  Both32-edge linked and packed timer audits pass. Hardware restart pending;
+  no new payload pool/task, and no whole system/ROM/context upper-bound claim.

@@ -356,3 +356,10 @@ runtime evidence; cancellations are not successful PCM. Both full PCM verdicts
 still fail unconfirmed TX, no automatic recovery or Hi3322 hardware conclusion.
 Exact hashes/commands/results:rx-stop-accounting.txt and
 artifacts/ws63-audio/stop-ledger-evidence-20261101-r1/release.json.
+
+H12/H14 restart follow-up: restart-admission.txt separates paused resources from
+new-stream admission. WS63 now rejects sink/source restart under the old public
+generation and blocks callback rebinding until DONE nodes are collected and RX
+borrowed/queued copies are absent. Old-code behavioral counterexample and fixed
+Host models are retained; neither proves actual two-board restart. Hi3322 release
+and disconnect functions remain design references, not WS63 ABI or recovery proof.

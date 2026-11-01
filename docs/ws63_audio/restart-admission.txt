@@ -1,0 +1,70 @@
+Fresh stream admission after STOP — 2026-11-01
+
+Why this precedes real software restart
+  c15358fa5 closes normal single-stream accounting but not stop/start reuse.
+  The existing session/channel models tested public bind101 -> START -> STOP ->
+  public bind102 -> START. They omitted peer START arriving before bind102.
+  platform/ws63_service_channel.c admitted sink START whenever receiving was0,
+  and source_start resumed whenever transmitting was0. STOP clears these flags.
+  Consequently a peer/late local control path could resume generation101 after
+  STOP, before the public engine had bound its new generation. Receiving then
+  blocked the new binding with BUSY; this is a real missing admission barrier.
+
+Repair and ownership
+  Track the last committed START generation separately for sink/source. Admit a
+  subsequent START only with a strictly newer installed stream generation.
+  The sink publishes its marker only after native RX epoch installation, bounded
+  assembler initialization and actual owner channel_finish succeed. The source
+  publishes only after native TX resume and owner source-start commit succeed.
+  No wire fields or private messages added: premature sink START receives the
+  existing invalid-state method response; public coordinator retries normally.
+  A failed START is never a successful new-stream report.
+
+  Before replacing callbacks/generation, media binding checks RX borrower/used
+  slots and, when the native TX path exists, ws63_native_tx_quiescent(). That API
+  requires paused plus every node FREE, not merely no in-flight radio reference.
+  DONE still blocks until Host take delivers the completion to its old owner.
+  No counter/config reset, forced free, new credit, timer, stack or PCM queue.
+  Bound checks do not certify parent reconnection or full FAULTED recovery.
+
+Reproducible tests / limits
+  tools/ws63_audio/test_host.py host-restart-admission-20261101-r3 --sanitize:
+  34 groups pass. Real owner/session/consumer and periodic assembler are exercised
+  with a mocked native boundary. New cases: old source resume rejected while TX
+  stays paused; peer sink START before new bind returns invalid-state with no
+  RX epoch advance; same-generation bind rejected; uncollected DONE, RX borrower
+  and occupied RX slot block new binding without publishing it; bind102 then
+  starts sink successfully; old RX epoch remains rejected. Existing public
+  engine tests also exercise generation advancement and old callbacks.
+
+  Counterexample restart-admission-before-fix-20261101-r2 under artifacts/ws63-audio:
+  use the current component tests/header with only ws63_service_channel.c restored
+  from git c15358fa5, configure with clang, build/run target test_session_channel.
+  Old code aborts on the behavioral assertion that source_start(101) must reject
+  after STOP and retain paused TX. Commands, exact input files/hashes and output
+  are retained. r1 aborted earlier on a newly added bookkeeping assertion; that
+  alone did not prove external behavior, so r2 moves the behavioral assertion
+  before bookkeeping and preserves both runs. Neither is hardware evidence.
+
+  Hardware multi-stream acceptance is still pending. Existing one-shot builds
+  cannot establish repeated formal delivery, cross-session counter conservation,
+  software restart or automatic recovery. Next extend the endpoint to issue the
+  second normal START after completed STOP, retain per-generation samples/ledger
+  baselines, reject old PCM and run both physical roles without reset in between.
+  Native ISO may remain allocated but paused across STOP; final RELEASE must
+  retire it and restore resources. Failure/timeout must retain unsafe references.
+
+Reproduce
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
+  Build nodes sequentially. These commands build/audit only; no device access.
+
+Candidate build verification
+  build-pcm-restart-admission-node{1,2}-20261101-r1:32 linked checks each pass.
+  Both packed timer audits pass. Node1 static audit:component allocated SRAM
+  66039B/writable66025B (+8B), selected OPEN2432B/entry2464B unchanged. Media bind,
+  source START and work_media local frames32B; ROM/IRQ/full peak not established.
+  Signed node1:7ef14d29273789042ab12bc7df752b58daa1cb3f1991978d4b33a2f9dc845408
+  Signed node2:ccdedee868754eaf515548d2d92b351f6cafb290da1d12f103ee45dd9a40b7ee
