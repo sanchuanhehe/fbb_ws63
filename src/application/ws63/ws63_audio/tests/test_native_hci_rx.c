@@ -13,6 +13,9 @@ static void *env[2]={env_storage,env_storage+1};
 static uint8_t types[2]={7,7};
 static void *retained;
 static unsigned retain_fragment,nested;
+static uint8_t link_storage[2][96];
+static void *fragments[2];
+static unsigned clears,removes,clear_fails;
 static struct { void *instance,*argument;event_fn run,cancel;uint32_t flag; } events[24];
 unsigned osal_irq_lock(void) { return locked++; }
 void osal_irq_restore(unsigned key) { assert(locked==key+1);locked=key; }
@@ -25,6 +28,20 @@ uint8_t em_get_sed_type(uint16_t handle)
 void fsm_free(void *instance,uint32_t event,void *argument)
 {
     (void)instance;(void)event;assert(!locked && !irq && argument);++freed;free(argument);
+}
+void gle_hci_clear_recv_buffer(void *link)
+{
+    assert(!locked && !irq && tid==7);++clears;
+    unsigned i=link==link_storage[0]?0u:1u;
+    assert(link==link_storage[i] && fragments[i]);
+    if(clear_fails)return;
+    fsm_free(NULL,0,fragments[i]);fragments[i]=NULL;
+    memset(link_storage[i]+76,0,8);
+}
+void *__real_gle_device_link_remove(void *link)
+{
+    assert(!locked && !irq && link);++removes;
+    return link; /* Preserve native unlink result; caller owns final link free. */
 }
 void __real_fsm_event_func_external(void *instance,event_fn run,event_fn cleanup,void *argument,uint32_t flag)
 {
@@ -77,13 +94,21 @@ int main(int argc,char **argv)
             post(0);tid=7;drain(0);assert(called==1);
             __wrap_fsm_event_func_external(hci_fsminst,hci_tl_gle_recv_acb_data_proc,fsm_free,p,1);
             tid=8;one(0);assert(called==1 && freed==1 && stats.pending==1);
+        } else if(!strcmp(argv[1],"remove-context") || !strcmp(argv[1],"clear-failed")) {
+            stats.consumer_tid=7;tid=7;
+            fragments[0]=p;link_storage[0][76]=1;link_storage[0][80]=1;
+            if(!strcmp(argv[1],"remove-context"))tid=8;
+            else clear_fails=1;
+            assert(__wrap_gle_device_link_remove(link_storage[0])==link_storage[0]);
+            assert(removes==1 && fragments[0]==p && freed==0 && stats.fragment_faults==1);
+            assert(clears==clear_fails);
         } else {
             assert(!strcmp(argv[1],"bad-abi"));
             __wrap_fsm_event_func_external(hci_fsminst,hci_tl_gle_recv_acb_data_proc,fsm_free,p,2);
             assert(!native_posted && !called && !freed && stats.pending==1);
         }
         assert(ws63_native_hci_rx_quiescent(0)==AUDIO_E_CONTEXT);
-        assert(context_fault && stats.context_errors);
+        assert(context_fault && (stats.context_errors || stats.fragment_faults));
         /* Process-ending simulated power reset, NOT a production cleanup API.
          * Faulted adapter deliberately retains uncertain references. */
         free(p);puts("HCI context/ABI fault retained resources, no false quiescence");return 0;
@@ -111,7 +136,16 @@ int main(int argc,char **argv)
     /* Original consumer owns retained fragment; adapter must not double free. */
     retain_fragment=1;post(0);drain(0);retain_fragment=0;
     assert(retained && stats.pending==0 && allocated==freed+1);
-    fsm_free(NULL,0,retained);retained=NULL;settled();
+    fragments[0]=retained;retained=NULL;
+    link_storage[0][76]=1;link_storage[0][80]=1;
+    fragments[1]=buffer(1);link_storage[1][76]=2;link_storage[1][80]=2;
+    assert(__wrap_gle_device_link_remove(link_storage[0])==link_storage[0]);
+    assert(!fragments[0] && fragments[1] && clears==1 && removes==1);
+    assert(__wrap_gle_device_link_remove(link_storage[0])==link_storage[0]);
+    assert(clears==1 && removes==2); /* no second free for an empty list */
+    assert(__wrap_gle_device_link_remove(link_storage[1])==link_storage[1]);
+    assert(stats.fragment_links==2 && stats.fragment_cleared==2 && !stats.fragment_faults);
+    assert(stats.remove_tid==7 && removes==3 && clears==2);settled();
     for(unsigned i=0;i<SLOTS+1;++i)post(0);
     assert(stats.rejected==1 && queued==SLOTS);drain(0);settled();
     unsigned prior=called;

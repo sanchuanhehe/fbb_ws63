@@ -47,6 +47,9 @@ RECONNECT_FUNCTIONS = (
     'hci_tl_gle_recv_acb_data_proc', 'gle_hci_recv_data_pre_proc',
     'gle_hci_tl_recv_data_buff', 'gle_hci_tl_recv_data_proc.isra.0',
     'gle_init', 'gle_hci_init', 'gle_device_link_get_by_handle',
+    'gle_device_link_remove', 'gle_device_link_remove_all',
+    'gle_aa_remove_cache_data_packets_by_handle',
+    'gle_qos_list_remove_by_hdl',
 )
 LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
 RECONNECT_COMMON = LIFECYCLE_COMMON + (

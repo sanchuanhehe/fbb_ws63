@@ -124,3 +124,50 @@ Two-board execution, source17c7530a296539d622b97c5279ff4fa97da5ccf4
   independent verifier (run from repository root into a fresh evidence directory).
   No original failure was rewritten to pass. Captures are terminal; no live
   experiment is left waiting for this documentation commit.
+
+Single-link native fragment teardown, 2026-11-02 (after a38abd22)
+  Evidence reconnect-fragment-abi-20261102-r2 extracts54 functions, hashes the
+  original pinned libraries and records nm/ar/objdump commands. Direct facts:
+  - gle_disconnect_create_cfm calls gle_device_link_remove at+0xd8, then frees
+    link auxiliary fields+36/+92 and link allocation (link-8). The alternate
+    gle_connect_create_cfm path also removes and frees the link.
+  - gle_device_link_remove only invokes gle_aa_remove_cache_data_packets_by_handle
+    then list_remove_at. The former tail-calls gle_qos_list_remove_by_hdl, which
+    traverses separate QoS lists and frees TX envelopes. It does not traverse the
+    native HCI receive fragment list. No direct fragment-clear call in these
+    single-link removal paths; potential leak requires retained fragments.
+  - gle_device_link_remove_all DOES call gle_hci_clear_recv_buffer before free.
+    Native clear walks list at link+76 and frees payload plus list allocation;
+    reassembly checks tail at+80. List head/tail are two32-bit fields. These are
+    WS63 Host ABI offsets, unrelated to Controller descriptors or Hi3322 fields.
+
+  PCM-only __wrap_gle_device_link_remove now checks those eight bytes before
+  unlink. For a nonempty list on the established HCI consumer task, it calls
+  the ORIGINAL gle_hci_clear_recv_buffer while the caller still owns the link,
+  verifies head/tail empty, then performs original remove, preserving its return.
+  No independent list walk, replacement allocator or second payload release.
+  Empty lists bypass clear. Native global cleanup remains unchanged.
+  Removal task identity is observed and checked against HCI consumer identity.
+  Unexpected context/unestablished consumer for nonempty list/failed clear
+  latches fault, prevents new audio generation; original removal behavior is
+  preserved. This exceptional fallback does not promise leak repair or safe
+  recovery and must not be reported as successful fragment cleanup.
+  IRQ lock only protects counters/short metadata inspection, not native heap
+  cleanup. Runtime serialization must be measured before allowing reattach.
+
+  Host-hci-fragment-20261102-r1:42 ASan/UBSan tests PASS, actual wrapper with
+  model native clear/unlink. Cases: retained fragment then link removal, repeated
+  empty removal, independent links, preserved unlink return, wrong task and
+  failed native clear. Models do not execute the vendor binary or prove RF
+  fragments were retained. The42-test set includes prior queue/epoch models.
+  HCI_FRAGMENT_RETIRED counts removed links, nonempty links and successful list
+  drains, NOT fragments/bytes/SDUs. No runtime PASS claimed by model results.
+  Actual ELF audit additionally requires both single-link paths reach the guard,
+  native clear before original unlink, no reentry and preserved global clear.
+  Reproduction uses the existing commands above with fresh fragment run names.
+  Candidates build-pcm-hci-fragment-node{1,2}-20261102-r1: both compile/link,
+  each24 HCI/37 Host/51 PCM checks pass. Signed image hashes:
+  node1 8c512c6a955d15a2619aa0b87c89f2db24df81dbdcdaed2604c74c2a18be76d7
+  node2 2e6f6ac2dcfe07f0ebbe7be40db9c3428e74ed30a42491ec6c709f661a39647f
+  stack-pcm-hci-fragment-node{1,2}-20261102-r1 and corresponding timer outputs
+  retain static evidence; hardware validation is separate below when available.

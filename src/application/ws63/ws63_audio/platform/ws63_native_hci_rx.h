@@ -7,6 +7,8 @@ typedef struct {
     uint32_t queued,executed,discarded,cancelled,rejected,pending,high;
     uint32_t invalid,context_errors,epoch_exhausted;
     long producer_tid,consumer_tid;
+    uint32_t link_removes,fragment_links,fragment_cleared,fragment_faults;
+    long remove_tid;
 } ws63_native_hci_rx_stats;
 void ws63_native_hci_rx_retire(uint16_t acb);
 void ws63_native_hci_rx_retire_all(void);

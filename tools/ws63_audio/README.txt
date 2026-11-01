@@ -1309,3 +1309,10 @@ HCI queue epoch guard
   HCI_QUEUE_RETIRED reports global queue counters, not formal PCM delivery or
   full reconnect success. See docs/ws63_audio/hci-rx-owner.txt for ownership,
   unsupported-context containment and outstanding lifecycle proof.
+  Single-link fragment cleanup uses the same guard/test/audit tools. The PCM
+  build interposes original native link removal, clears retained native RX
+  fragments before unlink and preserves global teardown. HCI_FRAGMENT_RETIRED
+  counts links, not packets. Host models include independent-link, empty repeat,
+  native-clear failure and context fault cases. Hardware evidence must state
+  whether a nonempty native fragment list was actually observed; an empty list
+  regression does not prove nonempty RF cleanup. No new standalone tool needed.

@@ -95,6 +95,8 @@ static audio_result retire_pcm_watch(void)
         static ws63_native_hci_rx_stats h;ws63_native_hci_rx_get_stats(&h);
         osal_printk("[AUDIOCTRL] HCI_QUEUE_RETIRED generation=%u acb=%u queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u invalid=%u context_errors=%u producer=%ld consumer=%ld scope=global-queues irq=0\r\n",
             generation,native_acb,h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.invalid,h.context_errors,h.producer_tid,h.consumer_tid);
+        osal_printk("[AUDIOCTRL] HCI_FRAGMENT_RETIRED removes=%u nonempty=%u cleared=%u faults=%u tid=%ld scope=single-link-removal irq=0\r\n",
+            h.link_removes,h.fragment_links,h.fragment_cleared,h.fragment_faults,h.remove_tid);
     }
     return r;
 }

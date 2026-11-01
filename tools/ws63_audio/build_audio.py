@@ -100,6 +100,13 @@ def audit_hci_rx_link(nm,disassembly):
         'native_queue_does_not_reenter_gate':'<__wrap_fsm_event_func_external>' not in body('fsm_event_func_external'),
         'llcp_retirement_checks_hci_queue':'<ws63_native_hci_rx_quiescent>' in body('ws63_native_llcp_quiescent'),
         'watch_retirement_checks_hci_queue':'<ws63_native_hci_rx_quiescent>' in body('retire_pcm_watch'),
+        'local_disconnect_reaches_fragment_guard':'<__wrap_gle_device_link_remove>' in body('gle_disconnect_create_cfm'),
+        'peer_disconnect_reaches_fragment_guard':'<__wrap_gle_device_link_remove>' in body('gle_connect_create_cfm'),
+        'fragment_guard_keeps_native_clear':'<gle_hci_clear_recv_buffer>' in body('__wrap_gle_device_link_remove'),
+        'fragment_guard_keeps_native_unlink':'<gle_device_link_remove>' in body('__wrap_gle_device_link_remove'),
+        'fragment_guard_clears_before_unlink':0<=body('__wrap_gle_device_link_remove').find('<gle_hci_clear_recv_buffer>')<body('__wrap_gle_device_link_remove').find('<gle_device_link_remove>'),
+        'native_unlink_does_not_reenter_guard':'<__wrap_gle_device_link_remove>' not in body('gle_device_link_remove'),
+        'global_teardown_keeps_native_fragment_cleanup':'<gle_hci_clear_recv_buffer>' in body('gle_device_link_remove_all'),
     }
     for parent,mark,original,done in (
         ('evt_task_gle_acb_destory','ws63_native_hci_rx_retire','native_evt_task_gle_acb_destory','ws63_native_hci_rx_retired'),

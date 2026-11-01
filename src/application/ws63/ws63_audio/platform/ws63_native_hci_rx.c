@@ -13,6 +13,8 @@ extern void *evt_task_comm_env_get(uint16_t);
 extern uint8_t em_get_sed_type(uint16_t);
 extern void hci_tl_gle_recv_acb_data_proc(void *,uint32_t,void *);
 extern void fsm_free(void *,uint32_t,void *);
+extern void gle_hci_clear_recv_buffer(void *);
+extern void *__real_gle_device_link_remove(void *);
 extern void __real_fsm_event_func_external(void *,event_fn,event_fn,void *,uint32_t);
 typedef struct {
     void *instance,*argument,*env;
@@ -26,6 +28,42 @@ static uint8_t closing[HANDLES];
 static uint8_t context_fault;
 static ws63_native_hci_rx_stats stats;
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+/* Pinned gle_dm_link_ui/gle_hci_data: native fragment-list head/tail at76/80.
+ * Inspect only the two32-bit fields, never walk or independently free nodes. */
+static int fragment_list_nonempty(const uint8_t *link)
+{
+    uint8_t any=0;
+    for(unsigned i=76;i<84;++i)any|=link[i];
+    return any!=0;
+}
+void *__wrap_gle_device_link_remove(void *link)
+{
+    unsigned key=osal_irq_lock();
+    ++stats.link_removes;
+    int valid=!osal_in_interrupt() && link &&
+        (!stats.consumer_tid || stats.consumer_tid==osal_get_current_tid());
+    if(valid && !stats.remove_tid)stats.remove_tid=osal_get_current_tid();
+    int fragments=valid && fragment_list_nonempty(link);
+    if(fragments)++stats.fragment_links;
+    /* A retained fragment must have passed our native HCI consumer first. */
+    if(fragments && !stats.consumer_tid)valid=0;
+    if(!valid) { ++stats.fragment_faults;context_fault=1; }
+    osal_irq_restore(key);
+    if(valid && fragments) {
+        /* The native synchronous removal still owns the live link here.
+         * Do not run heap/list cleanup under IRQ lock or in an application
+         * callback. Original clear frees payload+list node, then drains head. */
+        gle_hci_clear_recv_buffer(link);
+        key=osal_irq_lock();
+        if(fragment_list_nonempty(link)) { ++stats.fragment_faults;context_fault=1; }
+        else ++stats.fragment_cleared;
+        osal_irq_restore(key);
+    }
+    /* Keep native QoS cleanup, unlinking and return value. Its caller owns and
+     * frees the link afterward. Wrong context preserves native behavior but
+     * forbids a new audio generation; it is not a successful fragment repair. */
+    return __real_gle_device_link_remove(link);
+}
 /* Actual queued buffer: size/offset followed by data. HCI type has already
  * been consumed. This only identifies the handle; original validates payload. */
 static int identify(const uint8_t *buffer,uint16_t *handle)
@@ -52,6 +90,9 @@ static void hci_rx_finish(packet *q,void *instance,uint32_t event,int cancelled)
     if(!q->used) { ++stats.context_errors;context_fault=1;osal_irq_restore(key);return; }
     if(!cancelled) {
         if(!stats.consumer_tid)stats.consumer_tid=osal_get_current_tid();
+        if(stats.remove_tid && stats.remove_tid!=stats.consumer_tid) {
+            ++stats.context_errors;context_fault=1;
+        }
         if(stats.consumer_tid!=osal_get_current_tid()) {
             ++stats.context_errors;context_fault=1;osal_irq_restore(key);return;
         }

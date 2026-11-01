@@ -558,3 +558,12 @@ HCI queue epoch guard, 2026-11-02
   evidence, not replaced by this smaller sample. No post-REARM phase9 measurement
   or complete encrypted/exception peak claimed. See hci-rx-owner.txt and pinned
   hci-rx-evidence-20261102-r2 for raw logs and independent verification.
+
+Single-link HCI fragment cleanup candidates,2026-11-02
+  build-pcm-hci-fragment-node{1,2}-20261102-r1, same stack/timer artifact suffix.
+  Component allocated SRAM68725B/writable68711B (+40B counters/snapshot versus
+  17c7530a2), selected OPEN reservation2480B unchanged. Static SRAM exclusions
+  above still apply. Original list cleanup executes task-only outside IRQ lock;
+  no copied payload pool or additional task. Native fragment traversal length
+  and heap cleanup add workload only for retained fragments; no complete latency
+  or exceptional-path peak bound inferred. Hardware watermark remains separate.

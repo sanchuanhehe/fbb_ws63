@@ -215,6 +215,8 @@ add_test(NAME native_hci_rx_epoch_model COMMAND test_native_hci_rx)
 add_test(NAME native_hci_rx_isr_fault COMMAND test_native_hci_rx irq-producer)
 add_test(NAME native_hci_rx_context_fault COMMAND test_native_hci_rx wrong-consumer)
 add_test(NAME native_hci_rx_abi_fault COMMAND test_native_hci_rx bad-abi)
+add_test(NAME native_hci_fragment_context_fault COMMAND test_native_hci_rx remove-context)
+add_test(NAME native_hci_fragment_clear_fault COMMAND test_native_hci_rx clear-failed)
 
 add_executable(test_map_timeline tests/test_map_timeline.c)
 target_include_directories(test_map_timeline PRIVATE core)

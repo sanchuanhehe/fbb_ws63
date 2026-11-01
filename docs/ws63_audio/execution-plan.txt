@@ -414,3 +414,13 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   fragment lifetime/connection-notification serialization, then safe reconnect
   manager and fresh callback validation; do not repeat this short guard baseline
   without a change/failure reason. HCI epoch drops remain model-only coverage.
+
+2026-11-02 single-link fragment cleanup candidate:
+  Native global removal clears RX fragments; inspected individual-link removal
+  only clears QoS TX and unlinks before caller free. PCM guard now drains native
+  RX list before unlink on the established consumer task, preserves native
+  deallocator/return and rejects unsupported cleanup contexts for recovery.
+  42 sanitized models, both builds and24 HCI/37 Host/51 PCM ELF checks pass.
+  Evidence hci-rx-owner.txt,reconnect-fragment-abi-20261102-r2. Real nonempty
+  hardware fragments and connection-notification serialization still need proof;
+  do not call PARKED automatic recovery or close M0-M5.
