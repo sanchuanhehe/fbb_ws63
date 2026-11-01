@@ -158,7 +158,7 @@ static audio_result retire(ws63_service_channel *s)
         s->working=0;
     } else if(s->owner->associated) {
         audio_result r=audio_as_owner_channel_lost(s->owner,s->generation,s->owner->associated,
-            s->fault?s->fault:AUDIO_E_CANCELLED);
+            s->fault);
         if(r!=AUDIO_OK)return fail(s,r);
     }
     s->ready=0;s->closing=0;s->sent=s->received=s->acked=0;return s->fault;

@@ -43,7 +43,7 @@ static struct {
     uint16_t conn_id,mtu; sle_addr_t peer;
 } mailbox;
 static unsigned stage,method_done,method_ok,bound;
-#ifndef WS63_AUDIO_IOB_ESTABLISH
+#if !defined(WS63_AUDIO_IOB_ESTABLISH) && !defined(WS63_AUDIO_SERVICE_CHANNEL)
 static unsigned iob_sent,iob_received,iob_acked,iob_rejected;
 #endif
 /* This pinned SDK exposes one SSAP client (ID1); the advertised register_client
@@ -239,7 +239,7 @@ static int syncword_audit(void)
     if(mismatch || osal_in_interrupt()) { fail("syncword_abi",mismatch);return 0; }
     return 1;
 }
-#ifndef WS63_AUDIO_IOB_ESTABLISH
+#if !defined(WS63_AUDIO_IOB_ESTABLISH) && !defined(WS63_AUDIO_SERVICE_CHANNEL)
 static audio_iob_wire iob_candidate(uint32_t instant)
 {
     audio_iob_wire w={0};w.set_id=1;w.group_id=1;w.instant=instant;
@@ -268,6 +268,10 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
     osal_printk("[AUDIOCTRL] LLCP_EVENT generation=%u event=%u opcode=%u result=%d irq=%d\r\n",gen,event,opcode,result,osal_in_interrupt());
     if(gen!=generation || osal_in_interrupt()) { fail("llcp_context",event);return; }
     if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage>=9) return;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    audio_result r=audio_service_session_channel_event(gen,event,opcode,value,result);
+    if(r!=AUDIO_OK)fail("service_channel_event",(unsigned)r);
+#else
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage==8 && audio_iob_lifecycle_expects_parent_loss()) return;
 #endif
@@ -290,8 +294,9 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
     }
     fail("unexpected_llcp_event",event);
 #endif
+#endif
 }
-#ifndef WS63_AUDIO_IOB_ESTABLISH
+#if !defined(WS63_AUDIO_IOB_ESTABLISH) && !defined(WS63_AUDIO_SERVICE_CHANNEL)
 static int iob_reject_exchange(void)
 {
     if(!iob_sent) {
@@ -319,6 +324,62 @@ static int iob_reject_exchange(void)
     if(!iob_acked || (native_role==0 && !iob_rejected)) return 0;
     osal_printk("[AUDIOCTRL] IOB_REJECT_END role=%u tx_acked=1 peer_rejected=%u native_start=0 irq=%d\r\n",native_role,iob_rejected,osal_in_interrupt());
     return 1;
+}
+#endif
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+/* Bounded verification driver; all control/resource work runs through the
+ * real service APIs. Node1 alone starts operations, independent of G/T role.
+ * No PCM/START acceptance is inferred from the channel-only result. */
+static int configured_channel_exercise(void)
+{
+    static unsigned step;static uint64_t release_at;
+    audio_result r;
+    if(WS63_AUDIO_CONTROL_NODE==2) {
+        if(!audio_service_session_channel_released())return 0;
+        osal_printk("[AUDIOCTRL] SERVICE_EXERCISE_DONE initiator=0 irq=%d scope=channel-only-no-PCM\r\n",osal_in_interrupt());return 1;
+    }
+    switch(step) {
+    case 0:
+        r=audio_service_session_local(AUDIO_AS_CONFIGURE);if(r!=AUDIO_OK)return r;
+        step=1;return 0;
+    case 1:
+        r=audio_service_session_remote(AUDIO_AS_CONFIGURE);if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return 0;
+        if(r!=AUDIO_OK)return r;
+        step=2;return 0;
+    case 2:
+        r=audio_service_session_remote_result();if(r==AUDIO_E_BUSY)return 0;
+        if(r!=AUDIO_OK)return r;
+        if(native_role) { r=audio_service_session_local(AUDIO_AS_OPEN);if(r!=AUDIO_OK)return r; }
+        step=3;return 0;
+    case 3:
+        r=audio_service_session_remote(AUDIO_AS_OPEN);if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return 0;
+        if(r!=AUDIO_OK)return r;
+        step=4;return 0;
+    case 4:
+        r=audio_service_session_remote_result();if(r==AUDIO_E_BUSY)return 0;
+        if(r!=AUDIO_OK)return r;
+        if(!native_role) { r=audio_service_session_local(AUDIO_AS_OPEN);if(r!=AUDIO_OK)return r; }
+        step=5;return 0;
+    case 5:
+        if(!audio_service_session_channel_ready())return 0;
+        release_at=now()+1000;step=6;return 0;
+    case 6:
+        if(now()<release_at)return 0;
+        r=audio_service_session_remote(AUDIO_AS_RELEASE);if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return 0;
+        if(r!=AUDIO_OK)return r;
+        step=7;return 0;
+    case 7:
+        r=audio_service_session_remote_result();if(r==AUDIO_E_BUSY)return 0;
+        if(r!=AUDIO_OK)return r;
+        step=8;return 0;
+    case 8:
+        if(!audio_service_session_channel_retired())return 0;
+        r=audio_service_session_local(AUDIO_AS_RELEASE);if(r!=AUDIO_OK)return r;
+        if(!audio_service_session_channel_released())return AUDIO_E_STATE;
+        osal_printk("[AUDIOCTRL] SERVICE_EXERCISE_DONE initiator=1 irq=%d scope=channel-only-no-PCM\r\n",osal_in_interrupt());
+        step=9;return 1;
+    default:return 1;
+    }
 }
 #endif
 void ws63_audio_control_init(void)
@@ -360,6 +421,13 @@ void ws63_audio_control_poll(void *unused)
     uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
     osal_irq_restore(k);
 #ifdef WS63_AUDIO_SERVICE_CONFIG
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    audio_result channel_poll=audio_service_session_channel_poll();
+    if(stage>0 && stage<9 && channel_poll!=AUDIO_OK && channel_poll!=AUDIO_E_BUSY)
+        fail("service_channel_poll",(unsigned)channel_poll);
+    if(audio_service_session_needs_parent_close() && connected && stage!=99)
+        fail("service_channel_parent_close",0);
+#endif
     if(down)audio_service_session_close();
 #endif
     if(stage==0 || stage==98 || stage==99) return;
@@ -452,6 +520,10 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_SERVICE_CONFIG
         audio_result session=audio_service_session_bind(lcid,generation,audio_service_properties_peer_media());
         if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+        session=audio_service_session_channel_bind(native_acb,native_role);
+        if(session!=AUDIO_OK) { fail("service_channel_bind",(unsigned)session);return; }
+#endif
 #endif
         if(!clock_observation(1)) return;
 #ifdef WS63_AUDIO_MAP_UPDATE
@@ -479,7 +551,7 @@ void ws63_audio_control_poll(void *unused)
          * variable-duration service commissioning campaign. The observation
          * helper records each sample only once across subsequent BUSY polls. */
         if(!clock_observation(2)) return;
-#ifdef WS63_AUDIO_SERVICE_CONFIG
+#if defined(WS63_AUDIO_SERVICE_CONFIG) && !defined(WS63_AUDIO_SERVICE_CHANNEL)
         audio_result session=audio_service_session_peer(client_id,conn);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("service_config_peer",(unsigned)session);return; }
@@ -492,7 +564,11 @@ void ws63_audio_control_poll(void *unused)
         stage=8; deadline=t+35000;
     } else if(stage==8 && method_done) {
         if(!method_ok) { fail("method_result",0); return; }
-#ifdef WS63_AUDIO_IOB_ESTABLISH
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+        int channel_result=configured_channel_exercise();
+        if(channel_result<0) { fail("configured_channel",(unsigned)channel_result);return; }
+        if(!channel_result)return;
+#elif defined(WS63_AUDIO_IOB_ESTABLISH)
         int iob_result=audio_iob_lifecycle_poll();
         if(iob_result==2) {
             errcode_t r=sle_disconnect_remote_device(&peer);

@@ -160,6 +160,29 @@ def audit_config_link(disassembly):
     return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks}
 
 
+def audit_service_channel_link(disassembly):
+    """The configured build must actually call its single consumer."""
+    def body(name):
+        found=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not found: raise RuntimeError('Missing configured-session function: '+name)
+        return found.group(1)
+    edges={
+        'host_polls_session':('ws63_audio_control_poll','audio_service_session_channel_poll'),
+        'host_binds_session':('ws63_audio_control_poll','audio_service_session_channel_bind'),
+        'llcp_routes_session':('llcp_event','audio_service_session_channel_event'),
+        'session_binds_consumer':('audio_service_session_channel_bind','ws63_service_channel_bind'),
+        'session_polls_consumer':('audio_service_session_channel_poll','ws63_service_channel_poll'),
+        'session_routes_llcp':('audio_service_session_channel_event','ws63_service_channel_event'),
+        'session_close_waits_unbind':('audio_service_session_close','ws63_service_channel_unbind'),
+        'consumer_installs_admission':('ws63_service_channel_bind','audio_as_owner_channel_backend'),
+        'consumer_installs_task_rx':('ws63_service_channel_bind','ws63_native_iob_init'),
+    }
+    checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
+    checks['diagnostic_lifecycle_absent']=not re.search(r'^[0-9a-f]+ <audio_iob_lifecycle_init>:',disassembly,re.M)
+    if not all(checks.values()): raise RuntimeError('Configured-session call-site audit failed: '+repr(checks))
+    return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks}
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
@@ -175,6 +198,7 @@ def main():
     p.add_argument('--pcm-pdu',action='store_true',help='with --iob-establish:80 raw320B PCM ramp PDUs through bounded native TX/task RX; not service acceptance')
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
+    p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
@@ -195,6 +219,8 @@ def main():
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
     if a.service_config and not a.service_properties: p.error('--service-config requires --service-properties')
+    if a.service_channel and (not a.service_config or not a.control_node or a.iob_establish or a.map_update):
+        p.error('--service-channel requires --control-node and --service-config; excludes --iob-establish/--map-update')
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config)
@@ -209,6 +235,7 @@ def main():
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
+    env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
     env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
@@ -276,6 +303,8 @@ def main():
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
     (out/'linked.asm').write_text(disassembly)
+    if a.service_channel:
+        (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:
@@ -301,9 +330,10 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
-        'iob_reject_audit': bool(a.control_node) and not a.iob_establish, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
+        'service_channel_audit':a.service_channel,
+        'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
-        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'pcm_observation_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,'service_event_audit':a.service_config,
+        'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'pcm_observation_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,'service_event_audit':a.service_config and not a.service_channel,
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')

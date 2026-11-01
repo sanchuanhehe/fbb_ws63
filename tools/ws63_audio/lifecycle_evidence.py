@@ -284,7 +284,7 @@ def pcm_source_checks(data,prefill,stall,timing):
     return checks
 
 
-def property_checks(data, configuration=False):
+def property_checks(data, configuration=False, *, configuration_readbacks=True):
     """Actual peer read bytes, independent table vectors; not configuration/PCM acceptance."""
     ids=(0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078)
     if configuration:ids+=(0x1063,0x106f)
@@ -295,7 +295,7 @@ def property_checks(data, configuration=False):
     ranges=re.findall(rb'PCM_PROPERTY_SERVICE uuid=(060[56]|0614) first=(\d+) last=(\d+) irq=0\r?\n',data)
     checks={'property_local_count':len(local)==data.count(b'PCM_PROPERTY_LOCAL ')==count,
             'property_read_count':len(reads)==data.count(b'PCM_PROPERTY_READ ')==count,
-            'property_serve_count':len(served)==data.count(b'PCM_PROPERTY_SERVE ')==count+(10 if configuration else 0),
+            'property_serve_count':len(served)==data.count(b'PCM_PROPERTY_SERVE ')==count+(10 if configuration and configuration_readbacks else 0),
             'property_service_ranges':len(ranges)==data.count(b'PCM_PROPERTY_SERVICE ')==(3 if configuration else 2),
             'property_values':False,'property_handles':False,'property_serve_handles':False}
     own={int(u,16):int(h) for u,h in local};peer={int(u,16):int(h) for u,h,_,_ in reads}
@@ -318,7 +318,7 @@ def property_checks(data, configuration=False):
         if u in (0x101a,0x1020):return bytes.fromhex('0100000000001401020400020102030101040102050101060240010101000000')
         return bytes([1,0,0,0])
     checks['property_values']=([int(u,16) for u,_,_,_ in reads]==list(ids) and all(int(n)==len(bytes.fromhex(v.decode())) and bytes.fromhex(v.decode())==expected(int(u,16),peer) for u,_,n,v in reads))
-    extra=[(own[u],n) for u in ids[:2] for n in (4,74,4,74,4)] if configuration else []
+    extra=[(own[u],n) for u in ids[:2] for n in (4,74,4,74,4)] if configuration and configuration_readbacks else []
     checks['property_serve_handles']=(sorted((int(h),int(n)) for h,n in served)==sorted([(h,len(expected(u,own))) for u,h in own.items()]+extra))
     return checks,row
 

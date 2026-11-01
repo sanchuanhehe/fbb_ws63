@@ -4,9 +4,16 @@
 #include "ws63_native_ssap.h"
 #include "soc_osal.h"
 #include <string.h>
-/* Single Host task / actual SSAP connection. This partial service owns only
- * pre-channel configuration. ISO and full MCP controls are not admitted yet. */
+/* Single Host task / actual SSAP connection. The configured-channel build
+ * installs one native consumer; the retained pre-channel comparison does not.
+ * START/PCM and full MCP controls remain unimplemented. */
 static audio_as_owner owner;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+#include "ws63_service_channel.h"
+#include "ws63_native_tx.h"
+static ws63_service_channel channel;
+static uint8_t remote_opcode,was_ready,reported_retired;
+#endif
 static struct {
     uint16_t lcid,peer_method,local_event,peer_event;
     uint8_t pending,done,failed,step,read_ap,finished;
@@ -53,7 +60,12 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
         peer.local_event=local_event;peer.peer_event=remote_event;
         r=ws63_native_ssap_events(lcid,&remote_event,1,event_received,NULL);
         if(r!=AUDIO_OK) { audio_as_owner_close(&owner);return r; }
-        osal_printk("[AUDIOCTRL] PCM_CONFIG_BIND generation=%u method=%u peer_method=%u local_media=%u peer_media=%u irq=%d scope=prechannel-config-partial-MCP\r\n",
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_BIND generation=%u method=%u peer_method=%u local_media=%u peer_media=%u irq=%d scope="
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+            "configured-native-channel-partial-MCP\r\n",
+#else
+            "prechannel-config-partial-MCP\r\n",
+#endif
             generation,local,remote,owner.local_media,owner.peer_media,osal_in_interrupt());
         osal_printk("[AUDIOCTRL] PCM_EVENT_BIND generation=%u local=%u peer=%u irq=%d\r\n",generation,local_event,remote_event,osal_in_interrupt());
     }
@@ -63,6 +75,9 @@ void audio_service_session_close(void)
 {
     if(osal_in_interrupt())return;
     if(!owner.active)return;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(channel.bound && ws63_service_channel_unbind(&channel)!=AUDIO_OK)return;
+#endif
     if(audio_as_owner_close(&owner)!=AUDIO_OK)return;
     memset(&peer,0,sizeof(peer));
     osal_printk("[AUDIOCTRL] PCM_CONFIG_CLOSE generation=%u active=%u ap1=%u ap2=%u irq=%d\r\n",
@@ -92,6 +107,9 @@ void audio_service_session_complete(uint32_t generation,uint16_t handle,audio_re
     if(!peer.pending || peer.done ||
        handle!=peer.peer_method || result!=AUDIO_OK || error || n>sizeof(peer.response) || !p) { peer.failed=1;return; }
     memcpy(peer.response,p,n);peer.length=n;peer.done=1;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(channel.bound)return; /* configured session validates its own operation */
+#endif
     /* Preserve wire order when a response and the next event are drained in
      * one Host poll: establish peer configuration before processing its NTF. */
     uint8_t expected[84];size_t expected_length=expected_response(peer.step,expected);
@@ -233,3 +251,105 @@ audio_result audio_service_session_peer(uint8_t client,uint16_t conn)
     osal_printk("[AUDIOCTRL] PCM_CONFIG_CALL step=%u handle=%u length=%u value=",peer.step,peer.peer_method,(unsigned)n);bytes(p,n);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());return AUDIO_E_BUSY;
 }
+
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+/* Configured service API. These functions contain no automatic test timer or
+ * radio fixture; the separate exercise below the control entry calls them. */
+static void premature_pcm(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{ (void)u;(void)h;(void)p;(void)i;peer.failed=1; }
+audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
+{
+    if(channel.bound)return channel.acb==acb && channel.role==role && channel.generation==owner.generation?AUDIO_OK:AUDIO_E_BUSY;
+    audio_callbacks cb={.receive=premature_pcm};
+    audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
+    if(r==AUDIO_OK) {
+        was_ready=reported_retired=remote_opcode=0;
+        osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
+    }
+    return r;
+}
+audio_result audio_service_session_channel_event(uint32_t g,ws63_llcp_event e,uint16_t op,const audio_iob_wire *w,audio_result r)
+{
+    if(!channel.bound)return AUDIO_E_STATE;
+    return ws63_service_channel_event(&channel,g,e,op,w,r);
+}
+audio_result audio_service_session_channel_poll(void)
+{
+    if(!channel.bound)return AUDIO_OK;
+    audio_result r=ws63_service_channel_poll(&channel);
+    if(channel.ready && !was_ready) {
+        was_ready=1;
+        uint8_t wire[56];size_t n=0;
+        if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&channel.wire,wire,sizeof(wire),&n)!=AUDIO_OK)return AUDIO_E_DATA;
+        osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_READY generation=%u epoch=%u role=%u handle=%u associated=%u tx=%u rx=%u observed_generation=%u status=%u irq=%d wire=",
+            owner.generation,channel.native.epoch,channel.role,channel.native.handle,owner.associated,
+            channel.tx_open,channel.rx.initialized,channel.native.observation.generation,channel.native.observation.status,osal_in_interrupt());
+        bytes(wire,n);osal_printk(" map=");bytes(channel.native.plan.config.sed_map,10);osal_printk("\r\n");
+    }
+    if(was_ready && !reported_retired && channel.native.state==WS63_CHANNEL_CLOSED &&
+       !channel.native.owned && !channel.tx_open && !channel.rx.initialized && !owner.associated && !owner.inflight && !owner.queued) {
+        reported_retired=1;ws63_native_stats ns;ws63_native_iob_stats(&ns);
+        ws63_native_tx_stats ts;ws63_native_tx_stats_get(&ts);
+        osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=%u fault=%d owner_fault=%d native=%u tx=%u rx=%u associated=%u queued=%u inflight=%u term_queued=%u term_ack=%u term_rx=%u term_failed=%u rx_used=%u txpd=%u buffers=%u irq=%d\r\n",
+            owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
+            channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
+            ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
+    }
+    return peer.failed?AUDIO_E_DATA:r;
+}
+int audio_service_session_needs_parent_close(void) { return channel.bound && channel.needs_parent_close; }
+int audio_service_session_channel_ready(void) { return channel.bound && channel.ready && owner.associated==3; }
+int audio_service_session_channel_retired(void)
+{ return channel.bound && was_ready && reported_retired && !channel.fault && !owner.channel_fault; }
+int audio_service_session_channel_released(void)
+{ return audio_service_session_channel_retired() && !owner.ap[0].present && !owner.ap[1].present; }
+static size_t channel_request(uint8_t op,int local,uint8_t p[160])
+{
+    p[0]=op;p[1]=2;size_t n=2;
+    for(unsigned ap=1;ap<=2;ap++) {
+        p[n++]=(uint8_t)ap;
+        if(op==AUDIO_AS_CONFIGURE) {
+            size_t used=proposal(3,ap,p+n+2);
+            if(local)p[n+2+used-1]=ap==1?owner.local_media:owner.peer_media;
+            p[n++]=(uint8_t)used;p[n++]=0;n+=used;
+        } else if(op==AUDIO_AS_RELEASE)p[n++]=1;
+    }
+    return n;
+}
+static int accepted(uint8_t op,const uint8_t *p,size_t n)
+{ const uint8_t expected[6]={op,2,1,0,2,0};return n==sizeof(expected) && !memcmp(p,expected,n); }
+audio_result audio_service_session_local(uint8_t op)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!channel.bound || !owner.active)return AUDIO_E_STATE;
+    if(op!=AUDIO_AS_CONFIGURE && op!=AUDIO_AS_OPEN && op!=AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
+    uint8_t p[160],response[84];size_t n=channel_request(op,1,p);uint16_t len=sizeof(response);
+    uint8_t error=audio_as_owner_method(&owner,owner.generation,owner.method,0,p,(uint16_t)n,response,&len);
+    osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",op,error);bytes(p,n);
+    osal_printk(" response=");if(!error)bytes(response,len);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    return !error && accepted(op,response,len)?AUDIO_OK:AUDIO_E_DATA;
+}
+audio_result audio_service_session_remote(uint8_t op)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!channel.bound || !owner.active || peer.failed)return AUDIO_E_STATE;
+    if(peer.pending)return AUDIO_E_BUSY;
+    if(op!=AUDIO_AS_CONFIGURE && op!=AUDIO_AS_OPEN && op!=AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
+    uint8_t p[160];size_t n=channel_request(op,0,p);
+    audio_result r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
+    if(r!=AUDIO_OK)return r;
+    remote_opcode=op;peer.pending=1;
+    osal_printk("[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=%u handle=%u value=",op,peer.peer_method);bytes(p,n);
+    osal_printk(" irq=%d\r\n",osal_in_interrupt());return AUDIO_OK;
+}
+audio_result audio_service_session_remote_result(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(peer.failed)return AUDIO_E_DATA;
+    if(!peer.pending || !peer.done)return AUDIO_E_BUSY;
+    osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=",remote_opcode,peer.peer_method);bytes(peer.response,peer.length);
+    osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    if(!accepted(remote_opcode,peer.response,peer.length)) { peer.failed=1;return AUDIO_E_DATA; }
+    peer.pending=peer.done=0;return AUDIO_OK;
+}
+#endif

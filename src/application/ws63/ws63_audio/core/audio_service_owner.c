@@ -76,7 +76,7 @@ audio_result audio_as_owner_channel_lost(audio_as_owner *s,uint32_t gen,uint8_t 
 {
     if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
     if(gen!=s->generation)return AUDIO_E_STALE;
-    if(!mask || (mask&~3u) || error>=AUDIO_OK)return AUDIO_E_ARGUMENT;
+    if(!mask || (mask&~3u) || error>AUDIO_OK)return AUDIO_E_ARGUMENT;
     if(s->queued || s->inflight)return AUDIO_E_BUSY;
     if((s->associated&mask)!=mask)return AUDIO_E_STATE;
     s->associated&=(uint8_t)~mask;

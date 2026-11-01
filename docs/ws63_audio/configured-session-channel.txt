@@ -1,0 +1,140 @@
+Configured service to native channel — 2026-11-01
+=================================================
+Source predecessor:eca0018d86a027e6e31f59b354ef86f686d5cb38.
+M0-M5 remains ACTIVE. Positive configured OPEN/RELEASE is now connected to the
+real session and native consumer. START/STOP, public PCM submission/delivery,
+640B reconfiguration, encryption and complete M1-M5 acceptance remain open.
+The runtime still truthfully identifies itself as an incomplete PCM candidate.
+
+Implementation and evidence chain
+---------------------------------
+New --service-channel build mode requires --control-node, --service-db,
+--service-properties and --service-config. It excludes the old diagnostic
+--iob-establish lifecycle/PCM fixture. component.cmake selects one real session
+consumer; final ELF call-site audits verify Host polling/binding, ordinary LLCP
+callback routing, admission installation and retained-resource unbind on close.
+The old negative/pre-channel and80-frame fixture entries remain available.
+
+app/audio_service_session exposes local/peer configuration, OPEN and RELEASE
+operations against the same audio_as_owner used by actual SSAP methods. Copied
+response acceptance is separate from native readiness. Wrong-generation, failed,
+wrong-handle and duplicate responses retain existing isolation checks.
+One initiator configures local and peer APs using discovered media identities,
+then requests peer OPEN. G waits for that response before its local OPEN; a T
+initiator prepares its local receive operation before requesting G OPEN. This
+ordering uses actual service/LLCP results, not private peer-ready messages.
+
+ws63_service_channel uses copied320B/10ms QoS and live parent state to send/
+receive the actual standard establishment indication. Native observation plus
+TX-pool/RX-assembler installation is required before completing owner association.
+The separate bounded configured_channel_exercise in audio_control holds the
+channel for1s after local readiness, then requests only peer RELEASE. The peer
+sends native termination and waits for ACK. The initiator observes real peer
+termination/retirement, then clears its local APs. The protocol core has no
+one-second automatic stop; this timer belongs only to the verification driver.
+
+Graceful peer retirement clears association and retains local configuration
+without faulting the session. This must NOT be inferred from vanished objects:
+ws63_native_iob stores per-binding terminal evidence for the actual received
+termination and actual matching owned TX ACK. ws63_native_iob_terminal returns
+that evidence and the latched runtime fault, even after native destruction but
+before unbind. ws63_native_channel now checks it before declaring CLOSED.
+Unexplained disappearance, missing requested ACK or a runtime fault stays
+FAULTED. Generation mismatch/missing binding cannot prove retirement. Global
+counters remain observability only. Parent-loss cleanup retains its explicit
+failure semantics; close cannot erase live queued/inflight/native/data work.
+
+RX before START is counted/dropped in the task callback. The initialized RX
+assembler is not connected to a public PCM receive stream yet. No received
+empty frame, diagnostic snapshot or SERVICE_CHANNEL_READY is counted as PCM.
+60ms is still requested QoS, not measured/implemented digital playout here.
+
+Verification artifacts
+-----------------------
+All paths below are relative to artifacts/ws63-audio/.
+Host:host-session-channel-20261101-r4 —30 C ASan/UBSan groups PASS, LSan disabled
+under the existing ptrace restriction;33 Python groups PASS. The new session
+integration test runs real service/owner/consumer with discovery, transport and
+native-radio stubs. It covers local/remote media direction, accepted vs ready,
+queued close protection, actual routed LLCP callback, graceful retirement and
+failed generation cleanup. Native tests additionally reject object disappearance
+without termination evidence and local cleanup without actual ACK. Device stubs
+are shared in tests/service_channel_stubs.h, not duplicated implementations.
+
+Builds and signed application SHA256:
+ build-session-channel-node1-20261101-r4
+ b9b085f104086a16e0c99efd96a5ed5756b0a17695e1e9ad064ae85e00c5f0d4
+ build-session-channel-node2-20261101-r2
+ fdc70b46d17e403b01148d647e294ab80e96b948566028632531b88767b5b263
+Both ordinary RISC-V builds and existing ABI/link audits plus the new configured
+session call-site audit PASS. Earlier node1r1 failed misleading-indentation
+-Werror; fixed before final builds. Earlier snapshots/r3 flash are retained but
+superseded; no hardware acceptance is attributed to them.
+
+Forward:control-session-channel-forward-20261101-r1.301=node1/G/initiator,
+305=node2/T/responder. Real configuration, standard OPEN accepted on the wire,
+matching establishment bytes and constructor maps, valid native RX status32896,
+both directions' reserved TX and RX paths installed. T RELEASE sends termination,
+actual ACK1; G receives termination1. Both sides report no native/TX/RX/association
+or queued/inflight owner references, reserved TXPD/buffers0. Normal parent and
+SSAP owners close afterward;10 discovery property reads each and the absent-
+handle method rejection are also checked. Hold is1s, not a PCM endurance test.
+
+Original control-result.json is FAIL on exactly property_serve_count and
+property_serve_handles for each board: the old oracle incorrectly expected the
+old pre-channel campaign's10 additional AP readbacks. This new explicit mode
+executes the10 discovery reads, not that comparison campaign. The verifier now
+requires exactly10 for this mode, retains20 for the old configuration mode and
+rejects missing/additional reads in each. Counterexample tests cover both.
+The raw FAIL is preserved. independent-replay.json PASS with73 checks/board and
+pair request/response, wire and constructor-map matching. reassessment.json and
+reassessment-tools/ preserve the reason and exact independent verifier. This is
+an oracle-mode correction, not a hardware retry or a relaxation of map equality.
+
+Reverse:control-session-channel-reverse-20261101-r1.305=node1/G/initiator,
+301=node2/T/responder. Original verdict and independent-replay.json PASS and
+identical;73 checks per board plus all enabled pair checks. Real method/LLCP,
+valid native RX status32896, T-issued termination/actual ACK and both resource
+retirements succeed. Both constructor maps areffffffffffffffffff0f (forward
+both0000fcffffffffffff0f). These are two physical role mappings, one1s channel
+hold each; not all application-role mappings, PCM traffic or sustained sync.
+Final installed mapping is305=node1,301=node2. Both campaigns finish normal
+parent/SSAP teardown; no hardware command or UART capture remains running.
+
+Reproduction
+------------
+Host-only (no device access):
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_service_channel_evidence.py
+ python3 tools/ws63_audio/test_control.py
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Repeat build sequentially with --control-node 2 and another output name.
+Dependencies and existing flash/reset commands are in tools/ws63_audio/README.txt.
+Flash only authorized301/305 application partition with serial_flash.py --entry
+ws63-audio --baud 460800. No ROM/backup rewrite.
+
+After matching images are installed, this command RESETS both authorized boards
+via nRESET and captures UART; it does not flash or write scheduler parameters:
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 --seconds 60
+Swap physical mapping by flashing opposite images and adding --client-serial
+23121305 to the campaign. Independent offline verification, preserving originals:
+ python3 tools/ws63_audio/analyze_control.py RUN --output RUN/independent-replay.json
+Post-commit service-session-channel/release.json records exact commit, hashes,
+retained component-source comparisons, verdicts and uncommitted unrelated files.
+
+Remaining scope and Hi3322 constraints
+--------------------------------------
+This increments configured lifecycle integration, not full M1/M2 acceptance.
+Still required: public async session events and PCM APIs, START/STOP standard
+semantics, continuous duplex320B/10ms PCM callbacks,640B/20ms reconfiguration,
+credit/completion meaning, playout mapping/error bound and deadlines, recovery,
+backpressure, encryption/MIC/security/control services, all role mappings and
+M5 durations/cycles, ordinary SLE full regression and third-party tests.
+Only physical board G/T mappings are exchanged here; an application initiator
+on radio T remains a hardware-unverified path. No calibrated E2E delay result.
+
+Native event-group interval80*125us is kept distinct from10ms PCM/SDU period
+and requested60ms receive buffering. No extra aggregation or low-latency claim.
+Hi3322 remains static reference per hi3322-reference.md, no5ms capability added.
+Historical map mismatch, packet loss/TXPD/heap anomalies and scheduling failures
+remain open; matching short-run constructor maps does not fix or explain them.

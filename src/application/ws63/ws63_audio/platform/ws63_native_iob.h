@@ -40,6 +40,11 @@ audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reaso
 /* Also queues bounded, retryable local child stops after native parent loss. */
 audio_result ws63_native_iob_poll(void);
 void ws63_native_iob_stats(ws63_native_stats *out);
+/* Private per-binding terminal evidence, available until unbind: bit0 actual
+ * peer termination dispatched, bit1 actual owned termination packet ACKed.
+ * Return the latched runtime fault; absence/old generation never means success.
+ * Task-only bounded snapshot; no native pointers or global counter inference. */
+audio_result ws63_native_iob_terminal(uint16_t iob,uint32_t generation,uint8_t *flags);
 typedef struct {
     uint32_t generation, coarse;
     uint16_t fine, status;

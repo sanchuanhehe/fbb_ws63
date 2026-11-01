@@ -46,7 +46,7 @@ typedef struct {
     void *env,*lm,*parent_env;
     uint32_t generation, logical_id,cookie;
     uint16_t iob, acb;
-    uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued;
+    uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued,terminal;
     ws63_native_iob_observation observation;
     audio_result fault;
 } binding;
@@ -87,6 +87,15 @@ void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason)
         b->fault=reason;++stats.runtime_faults;
     }
     osal_irq_restore(k);
+}
+audio_result ws63_native_iob_terminal(uint16_t iob,uint32_t generation,uint8_t *flags)
+{
+    if(!flags)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();binding *b=find(iob);
+    audio_result r=!b?AUDIO_E_STATE:b->generation!=generation?AUDIO_E_STALE:b->fault;
+    if(b && b->generation==generation)*flags=b->terminal;
+    osal_irq_restore(k);return r;
 }
 int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation)
 {
@@ -477,7 +486,7 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
             if (b->active && b->acb==(uint16_t)fsm_id && b->logical_id==id) {
                 if(b->parent_env!=env) { ++stats.late_terminate_ack;osal_irq_restore(k);return; }
                 uint16_t iob=b->iob;int pending=b->terminating;b->terminating=0;
-                if(pending) ++stats.terminate_acked;
+                if(pending) { ++stats.terminate_acked;b->terminal|=2; }
                 if(pending && child_live(b) && parent_live(b)) fsm_send_basic_msg(fsm_id,0x200000u|iob,0xb0048);
                 else ++stats.late_terminate_ack;
                 osal_irq_restore(k);return;
@@ -517,6 +526,7 @@ int __wrap_lm_gle_llcp_terminate_act(void *message)
     }
     /* 0x6004c is the LOCAL legacy IOB FSM event, never an on-air opcode.
      * Sending opcode0x004c on air would mean a different operation in V2.2. */
+    b->terminal|=1;
     fsm_send_msg(u32(m+8),0x200000u|target,0x6004c,p);
     stats.terminate_received++; osal_irq_restore(k);
     return 0; /* native dispatcher releases the original message once */

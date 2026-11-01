@@ -89,6 +89,21 @@ class ControlEvidence(unittest.TestCase):
                              (b'uuid=1015',b'uuid=1016')):
             self.assertFalse(all(property_checks(log.replace(before,after))[0].values()))
         self.assertFalse(all(property_checks(log+log)[0].values()))
+        # Configured channel mode reads the same10 discovery properties but
+        # does not run the old10 AP configure/readback comparison transactions.
+        # Each mode retains an exact count; neither tolerates omitted reads.
+        lines += ['PCM_PROPERTY_SERVICE uuid=0614 first=48 last=50 irq=0']
+        for u,h,v in ((0x1063,49,b'WS63 PCM source'),(0x106f,50,b'\x01')):
+            lines += [f'PCM_PROPERTY_LOCAL uuid={u:04x} handle={h} irq=0',
+                      f'PCM_PROPERTY_READ uuid={u:04x} handle={h} length={len(v)} value={v.hex()} irq=0',
+                      f'PCM_PROPERTY_SERVE handle={h} request=1 status=0 length={len(v)} result=0 irq=0']
+        configured=('\n'.join(lines)+'\n').encode()
+        self.assertTrue(all(property_checks(configured,True,configuration_readbacks=False)[0].values()))
+        self.assertFalse(all(property_checks(configured,True)[0].values()))
+        self.assertFalse(all(property_checks(configured.replace(b'PCM_PROPERTY_SERVE handle=49',b'missing handle=49'),True,configuration_readbacks=False)[0].values()))
+        extra=b''.join(f'PCM_PROPERTY_SERVE handle={h} request=1 status=0 length={n} result=0 irq=0\n'.encode() for h in handles[:2] for n in (4,74,4,74,4))
+        self.assertTrue(all(property_checks(configured+extra,True)[0].values()))
+        self.assertFalse(all(property_checks(configured+extra,True,configuration_readbacks=False)[0].values()))
 
     def test_source_prefill_gate(self):
         from lifecycle_evidence import pcm_source_checks

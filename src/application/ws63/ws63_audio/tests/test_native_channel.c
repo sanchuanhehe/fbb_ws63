@@ -8,6 +8,10 @@ static long tid=15;
 static int irq,live,tx_attached,parent_alive=1,valid_frame,retain,close_in_poll;
 static unsigned starts,stops,unbinds;
 static audio_result parent_result,start_result,translate_result,stop_result;
+static uint8_t terminal_flags=3;
+static audio_result terminal_result;
+audio_result ws63_native_iob_terminal(uint16_t h,uint32_t g,uint8_t *flags)
+{ assert(h==3 && g==11);*flags=terminal_flags;return terminal_result; }
 static ws63_iob_parent parent;
 static ws63_native_channel *current;
 int osal_in_interrupt(void) { return irq; }
@@ -51,6 +55,7 @@ static void reset(ws63_native_channel *c)
 {
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
     starts=stops=unbinds=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
+    terminal_flags=3;terminal_result=AUDIO_OK;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
 }
 static void open_ready(ws63_native_channel *c)
@@ -87,6 +92,13 @@ int main(void)
     live=0;now=c.deadline_us;assert(ws63_native_channel_poll(&c)==AUDIO_E_TIMEOUT && c.state==WS63_CHANNEL_FAULTED);
     reset(&c);open_ready(&c);live=0; /* remote stop, no local stop signal */
     assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.state==WS63_CHANNEL_CLOSED && !stops);
+    reset(&c);open_ready(&c);live=0;terminal_flags=0;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_CANCELLED && c.state==WS63_CHANNEL_FAULTED && !c.owned);
+    reset(&c);open_ready(&c);terminal_result=AUDIO_E_DATA;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_DATA && c.owned);
+    reset(&c);open_ready(&c);assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);
+    live=0;terminal_flags=0;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_CANCELLED && c.state==WS63_CHANNEL_FAULTED && !c.owned);
     reset(&c);open_ready(&c);parent_alive=0;
     assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && stops==1);
     live=0;assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.state==WS63_CHANNEL_CLOSED);

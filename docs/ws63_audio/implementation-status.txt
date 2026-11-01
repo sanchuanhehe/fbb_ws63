@@ -1,52 +1,47 @@
 WS63 PCM audio implementation status
 ====================================
-2026-11-01. Latest get_goal status ACTIVE; complete M0-M5 remain unfinished.
-This is the current status index. Dated milestone sections below retain their
-original evidence boundaries; later entries supersede earlier implementation gaps.
-execution-plan.txt contains remaining contracts and ordered work packages.
-The goal must not be closed on a diagnostic or host milestone.
+2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
+Current source predecessor:eca0018d86a027e6e31f59b354ef86f686d5cb38.
 
-Current source predecessor:6a8178657af5ebd43eb840723470d0b34420d7eb.
-Latest increment:service-channel-consumer.txt implements the private native
-consumer of copied OPEN/RELEASE, real LLCP send/ACK/reject calls, native owner
-polling, data resource installation and failure retirement.29 host C groups and
-node1 compile/ABI audits pass. It is NOT installed in the application yet; no
-new hardware result, START/PCM or640B support. Next wire the real session and
-ordinary LLCP callbacks to this single consumer, including failure cleanup.
-Preceding service-channel-work.txt adds bounded, copied asynchronous
-OPEN/RELEASE ownership with generation/epoch and deferred resource retirement.
-28 host C/29 Python groups and node1 build pass. Real session close/local-release
-now refuse to erase retained work. No real admission consumer is installed yet:
-on-air OPEN remains rejected, and this is not new hardware acceptance.
-Correction: release-indication.txt supersedes earlier standard release-method
-claims. Previous requests omitted the table16 per-AP indication; both peers
-and their old validators agreed on malformed bytes. Current reassessment fails
-those old service checks, while retaining all raw/native/PCM observations.
-Method parsing/transmission/oracle are corrected; table23 events are unchanged.
-27 host sanitizer and27 Python groups, both builds and forward hardware pass.
-Reverse hardware has correct release bytes and80/80 per direction, but overall
-FAIL: construction maps differ. release-indication.txt records exact maps and
-the unproven map-update timing hypothesis. Preserve gate/failure; next collect
-same-event revision/map evidence before claiming association safety.
-startup-event-maps.txt now records first8 G-time selections plus SED readback
-before/after the original callback.27 C/29 Python groups and both builds pass.
-New reverse hardware passes with all8 group maps equal; initial maps also agree,
-so the previous mismatch is not reproduced or fixed. Original equality gate is
-unchanged. Keep this open regression while continuing configured-service OPEN;
-do not replace protocol integration with repeated unchanged diagnostic runs.
-Current service event integration: service-event-hardware.txt and
-artifacts/ws63-audio/service-event-hardware/release.json.
-Latest hardware covers both physical role mappings, actual1018 notifications
-and pre-channel AP release. Configured ISO OPEN is still not implemented.
-No complete formal PCM backend is advertised. ws63_platform.c still rejects
-unverified capabilities; that gate is an open integration requirement.
-Latest native lifetime extraction: native-channel-owner.txt and
-artifacts/ws63-audio/native-channel-owner/release.json. Explicit open/close,
-actual observation, epoch isolation and retained failure resources replace
-duplicated native lifetime logic in the existing commissioning fixture.
-27 sanitizer groups,26 Python groups and both RISC-V builds pass; both physical
-role mappings pass80/80 per direction and real termination/resource checks.
-This is not configured-service OPEN, continuous PCM or M1/M2 acceptance.
+Current configured-session path
+-------------------------------
+configured-session-channel.txt connects actual SSAP methods and local operations
+to the same native consumer, routes ordinary LLCP callbacks, and keeps cleanup
+polling after failures. New --service-channel mode supports positive configured
+OPEN/RELEASE; it excludes the old native lifecycle/80-frame fixture. Final ELF
+call-site audits verify that this consumer is actually used, not merely compiled.
+Per-binding received termination/actual TX ACK and runtime fault evidence now
+protect graceful closure from being inferred from object disappearance alone.
+
+30 C ASan/UBSan groups,33 Python groups and both RISC-V builds pass. Forward
+hardware performs one-end initiated configuration/OPEN, valid native observation,
+TX/RX path installation, peer RELEASE/actual ACK and clean resource retirement.
+Its original FAIL from an old property-count oracle is retained; independent
+mode-specific reanalysis passes73 checks per board and cross-board agreement.
+Reverse original/replay both pass identically with73 checks/board. Exact hashes
+and role-mapping evidence are in configured-session-channel.txt
+and artifacts/ws63-audio/service-session-channel/release.json.
+
+This is not public PCM acceptance or completed M1. START/STOP, public events and
+PCM callbacks, continuous320B/10ms,640B reconfiguration, security, calibrated
+consumption/recovery and all M5 duration/cycle targets remain open. The old
+pre-channel/diagnostic fixtures remain available as comparisons, not the formal
+business implementation. No empty native frame counts as application PCM.
+
+Retained evidence and open regressions
+--------------------------------------
+release-indication.txt corrected table16 RELEASE to AP/indication pairs. Older
+malformed requests and mirrored validators are not standard conformance evidence;
+the old raw outputs remain preserved. startup-event-maps.txt collected first8
+G-time selections/readback. A later reverse pass did not reproduce or explain
+the earlier constructor-map mismatch. Map equality remains a gate in the new
+configured-channel verifier too. Packet loss, TXPD/heap and scheduler/ACB failures
+remain open, not fixed by short successful runs. Native/data/controller resource
+checks do not substitute for full ordinary SLE or security regression.
+
+The dated milestones below retain their historical evidence limits. Their old
+unimplemented interfaces may have since advanced as described above; the current
+remaining contracts are in execution-plan.txt.
 
 Implemented boundaries and evidence
 -----------------------------------

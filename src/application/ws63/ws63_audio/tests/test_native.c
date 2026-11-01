@@ -157,6 +157,9 @@ int main(void)
     uint8_t incoming[27]={0};incoming[8]=1;incoming[10]=0x2d;incoming[12]=1;
     memcpy(incoming+20,payload,7);
     assert(__wrap_lm_gle_llcp_terminate_act(incoming)==0 && rx_termination==1 && !rx_fallback);
+    uint8_t terminal_flags=0;
+    assert(ws63_native_iob_terminal(3,11,&terminal_flags)==AUDIO_OK && terminal_flags==3);
+    assert(ws63_native_iob_terminal(3,12,&terminal_flags)==AUDIO_E_STALE);
     incoming[23]=0x99;
     assert(__wrap_lm_gle_llcp_terminate_act(incoming)==3 && rx_fallback==1);
     allocation_failure=1;step=0;lm_gle_iob_send_terminate_process(lm,3,17);assert(queued==1);
@@ -184,6 +187,7 @@ int main(void)
     assert(ws63_native_iob_unbind(3)==AUDIO_OK);
 
     present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_terminal(3,11,&terminal_flags)==AUDIO_OK && terminal_flags==0);
     retire_on_alloc=1;old_freed=msg_freed;
     assert(__wrap_lm_gle_llcp_terminate_act(incoming)==0 && rx_termination==1 && msg_freed==old_freed+1);
     retire_on_alloc=0;present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);

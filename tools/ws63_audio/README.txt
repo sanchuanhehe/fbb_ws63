@@ -888,3 +888,37 @@ retained source/build/log/JUnit output and no device effects as above. A normal
 build compiles this source but the application does not install it yet; no new
 hardware/PCM capability follows. See docs/ws63_audio/service-channel-consumer.txt
 for supported profile, lifecycle responsibilities and pending session integration.
+
+Configured service/native channel entry (2026-11-01)
+--------------------------------------------------
+The current positive OPEN/RELEASE path is documented in
+ docs/ws63_audio/configured-session-channel.txt
+Earlier dated descriptions of always-rejected OPEN describe retained historical
+modes. This new mode uses one actual service/native owner; it does not enable
+START/PCM or assert full M1/M2 acceptance.
+
+Build each node sequentially (Python3, existing pinned SDK/toolchain; no devices):
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel
+Repeat for --control-node 2 with another output name. This excludes the old
+--iob-establish/PCM fixture. Outputs include source, ELF/map/signed image and
+service-channel-link-audit.json checking actual application-to-consumer calls.
+Use the existing authorized serial_flash.py command above to install matching
+node images; it writes only the application and pulses the selected nRESET.
+
+After installation (pyserial venv/OpenOCD/USB access; resets both301/305, no flash):
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/NEW_NODE1 --node2-build artifacts/ws63-audio/NEW_NODE2 --seconds 60
+With node1 on305, add --client-serial 23121305. Node1 alone initiates CONFIGURE,
+OPEN and peer RELEASE; the1s hold is a test-driver timer. Raw UART/reset/build
+identity and strict verdicts are retained, never treated as PCM samples.
+
+Offline checks (Python3 only, no device effects):
+ python3 tools/ws63_audio/test_service_channel_evidence.py
+ python3 tools/ws63_audio/test_control.py
+ python3 tools/ws63_audio/analyze_control.py RUN --output RUN/independent-replay.json
+service_channel_evidence.py reuses independent standard vectors, requires real
+served requests/responses, valid native RX, actual termination/ACK, retained
+resource retirement, cross-board wire and constructor-map equality. The explicit
+configured mode checks10 discovery property reads; old pre-channel mode still
+requires its additional10 AP readbacks. No checks are disabled in the old mode.
+First forward raw FAIL from this mode-selection bug remains preserved alongside
+independent reassessment and verifier sources. No GT-TE/security/PCM claim.

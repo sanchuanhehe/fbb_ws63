@@ -73,7 +73,13 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
     }
     if(!c->owned)return c->fault==AUDIO_OK?AUDIO_E_BUSY:c->fault;
     (void)ws63_native_iob_poll();
+    uint8_t terminal=0;
+    audio_result terminal_result=ws63_native_iob_terminal(c->handle,c->generation,&terminal);
+    if(terminal_result!=AUDIO_OK)(void)failed(c,terminal_result);
     if(!evt_task_comm_env_get(c->handle) && !lm_comm_get_desc_env(c->handle)) {
+        if((!c->stop_requested && !(terminal&1u)) ||
+           (c->stop_requested && c->signal_peer && ws63_native_llcp_parent_alive(c->acb,c->generation) && !(terminal&2u)))
+            (void)failed(c,AUDIO_E_CANCELLED);
         if(c->state==WS63_CHANNEL_ACQUIRING && !c->stop_requested)(void)failed(c,AUDIO_E_CANCELLED);
         c->native_retired=1;
         if(!c->stop_requested) {

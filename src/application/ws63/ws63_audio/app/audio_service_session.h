@@ -18,4 +18,19 @@ audio_result audio_service_session_peer(uint8_t client,uint16_t connection);
  * cannot own ISO yet. QUEUE_FULL leaves configuration untouched; retry later.
  * OK is local notification ownership, not peer confirmation (NTF has no ACK). */
 audio_result audio_service_session_release_local(const uint8_t *aps,uint8_t count);
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+#include "ws63_native_llcp.h"
+/* One actual native owner for this service. Driver polls even after failure
+ * and disconnect; close refuses to erase live backend resources. */
+audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role);
+audio_result audio_service_session_channel_event(uint32_t,ws63_llcp_event,uint16_t,const audio_iob_wire *,audio_result);
+audio_result audio_service_session_channel_poll(void);
+int audio_service_session_needs_parent_close(void);
+int audio_service_session_channel_ready(void);
+int audio_service_session_channel_retired(void);
+int audio_service_session_channel_released(void);
+audio_result audio_service_session_local(uint8_t opcode);
+audio_result audio_service_session_remote(uint8_t opcode);
+audio_result audio_service_session_remote_result(void);
+#endif
 #endif

@@ -45,7 +45,9 @@ audio_result audio_as_owner_channel_take(audio_as_owner *,uint32_t,audio_as_chan
 audio_result audio_as_owner_channel_fault(audio_as_owner *,uint32_t,uint32_t,audio_result);
 audio_result audio_as_owner_channel_finish(audio_as_owner *,uint32_t,uint32_t,audio_result);
 /* Native/data retirement without a pending local operation (peer/parent
- * loss). Clear only affected association, retain configuration and fault. */
+ * loss). Clear only affected association, retain configuration and fault.
+ * OK means verified graceful native peer termination; it does not fault the
+ * session. It is NOT valid for parent loss or unobserved resource disappearance. */
 audio_result audio_as_owner_channel_lost(audio_as_owner *,uint32_t,uint8_t,audio_result);
 /* Return a standard SSAP error, or0 with a complete table17 response. Caller
  * must have reserved a method response slot, run on the Host task and checked
