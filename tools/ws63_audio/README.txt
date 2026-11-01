@@ -1531,3 +1531,16 @@ Parent-update Host request epoch guard
   audit now includes HCI enqueue/remove/clear/timeout objects for the next stage.
   Inputs/dependencies as above; artifacts/ws63-audio/NEW outputs. These tools
   alone do not flash, reset, change intervals or read runtime device memory.
+
+HCI command node retirement (PCM candidates)
+  test_host.py NEW --sanitize now also builds the actual bounded node fence and
+  tests remove/clear ordering, queued-vs-listed work, preemption and faults.
+  build_audio.py uses pinned weak-symbol aliases in prepare_overlay.py and
+  validates send/remove/clear/timeout/cleanup call sites in host-link-audit.json.
+  Original SDK archives are unchanged. Optional classification entries are
+  checked only when linked. Inputs: source and pinned SDK archives; dependencies:
+  existing host CMake/sanitizers and RV32 toolchain. Outputs: same fresh artifacts
+  directories, manifests/ELF/map/sources/logs. No flash, reset or device access.
+  HCI_COMMANDS_RETIRED reports parent-update/reply/classification NODE ownership;
+  it is not a timer/Controller-procedure fence or PCM/interval success. Details:
+  docs/ws63_audio/parent-parameter-abi.txt.

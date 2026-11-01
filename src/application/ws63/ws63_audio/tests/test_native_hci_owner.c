@@ -1,0 +1,107 @@
+/* Real node fence, modeled native queues/frees. No Controller or RF evidence. */
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include "../platform/ws63_native_hci_owner.c"
+static unsigned locked,irq,allocated,freed,sends,synchronous,nested,omit_callback;
+static long tid=15;
+static struct { void *node;unsigned listed; } nodes[32];
+unsigned osal_irq_lock(void) { return locked++; }
+void osal_irq_restore(unsigned k) { assert(locked==k+1);locked=k; }
+int osal_in_interrupt(void) { return (int)irq; }
+long osal_get_current_tid(void) { return tid; }
+static void busy(void)
+{
+    audio_result r=ws63_native_hci_owner_quiescent();
+    assert(r==AUDIO_E_BUSY || r==AUDIO_E_RESOURCE || r==AUDIO_E_CONTEXT);
+}
+static unsigned index_of(void *p)
+{
+    for(unsigned i=0;i<32;++i)if(nodes[i].node==p)return i;
+    assert(0);return 0;
+}
+static void *make(uint32_t opcode)
+{
+    uint8_t *p=calloc(1,40);assert(p);memcpy(p+4,&opcode,4);++allocated;return p;
+}
+void native_gle_hci_command_send(void *p)
+{
+    assert(!locked);++sends;
+    if(!p)return;
+    unsigned i=0;while(i<32 && nodes[i].node)++i;assert(i<32);
+    nodes[i].node=p;nodes[i].listed=0;
+    if(synchronous) {
+        nodes[i].listed=1;gle_hci_command_remove(p,NULL,0,258);
+        busy(); /* producer has not yet returned, even though node is freed */
+    }
+}
+static void complete_and_free(unsigned i)
+{
+    void *p=nodes[i].node;nodes[i].listed=0;
+    if(!omit_callback)ws63_native_hci_owner_completion(p);
+    if(find(p))busy(); /* registered callback is BEFORE payload/node free */
+    if(nested) { nested=0;gle_hci_command_clear();busy(); }
+    free(p);nodes[i].node=NULL;++freed;
+    if(stats.pending)busy(); /* native routine still returning */
+}
+void native_gle_hci_command_remove(void *p,void *response,uint32_t length,uint32_t reason)
+{
+    assert(!locked && !response && length==0 && reason==258);
+    unsigned i=index_of(p);assert(nodes[i].listed);complete_and_free(i);
+}
+void native_gle_hci_command_clear(void)
+{
+    assert(!locked);
+    for(unsigned i=0;i<32;++i)if(nodes[i].node && nodes[i].listed)complete_and_free(i);
+}
+static void *send(uint32_t op)
+{ void *p=make(op);gle_hci_command_send(p);return p; }
+static void list(void *p) { nodes[index_of(p)].listed=1; }
+static void remove_node(void *p) { list(p);gle_hci_command_remove(p,NULL,0,258); }
+int main(int argc,char **argv)
+{
+    if(argc>1) {
+        if(!strcmp(argv[1],"full")) {
+            for(unsigned i=0;i<COMMAND_SLOTS+1;++i)list(send(0xff9807));
+            assert(stats.pending==COMMAND_SLOTS && stats.faults==1);
+            gle_hci_command_clear();assert(!stats.pending && allocated==freed);
+            assert(ws63_native_hci_owner_quiescent()==AUDIO_E_RESOURCE);
+        } else if(!strcmp(argv[1],"missing")) {
+            list(send(0x1808));omit_callback=1;gle_hci_command_clear();
+            assert(allocated==freed && stats.pending==1 && !stats.retired);
+            assert(ws63_native_hci_owner_quiescent()==AUDIO_E_BUSY);
+        } else if(!strcmp(argv[1],"context")) {
+            void *p=send(0xff9807);tid=9;remove_node(p);tid=15;
+            assert(allocated==freed && stats.pending==1 && stats.faults);
+            assert(ws63_native_hci_owner_quiescent()==AUDIO_E_RESOURCE);
+        } else {
+            assert(!strcmp(argv[1],"irq"));irq=1;void *p=make(0xff9807);
+            gle_hci_command_send(p);assert(!sends && !freed && stats.faults);
+            irq=0;assert(ws63_native_hci_owner_quiescent()==AUDIO_E_RESOURCE);
+            free(p); /* simulated power reset, not a production cleanup */
+        }
+        puts("HCI command fault model retains failure, not false retirement");return 0;
+    }
+    assert(ws63_native_hci_owner_quiescent()==AUDIO_OK);
+    void *p=send(0xff9807);busy();
+    gle_hci_command_clear(); /* not yet in native command list */
+    assert(stats.pending==1 && !stats.retired && !freed);
+    remove_node(p);assert(stats.retired==1 && stats.removed==1 && !stats.pending);
+    assert(ws63_native_hci_owner_quiescent()==AUDIO_OK);
+    synchronous=1;for(unsigned i=0;i<1000;++i)(void)send(i&1u?0xff9807:0x409);
+    synchronous=0;assert(stats.retired==1001 && !stats.pending && allocated==freed);
+    void *queued=send(0xff9807);list(send(0x1808));list(send(0x409));
+    gle_hci_command_clear();assert(stats.pending==1 && stats.cleared==2);
+    remove_node(queued);assert(!stats.pending);
+    list(send(0xff9807));list(send(0x1808));nested=1;
+    gle_hci_command_clear();assert(!stats.pending && !clear_level && stats.cleared==4);
+    /* Other native commands continue unchanged and do not consume metadata. */
+    unsigned submitted=stats.submitted;p=send(0x1234);remove_node(p);
+    assert(stats.submitted==submitted && allocated==freed && !stats.faults);
+    ws63_native_hci_owner_stats s;ws63_native_hci_owner_get_stats(&s);
+    assert(s.submitted==s.retired && s.retired==s.removed+s.cleared && s.owner_tid==15);
+    assert(ws63_native_hci_owner_quiescent()==AUDIO_OK);
+    tid=9;assert(ws63_native_hci_owner_quiescent()==AUDIO_E_CONTEXT);tid=15;
+    puts("HCI node lifetime model passed; deferred timers/Controller procedures not modeled");return 0;
+}

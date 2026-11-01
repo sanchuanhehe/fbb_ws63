@@ -12,6 +12,7 @@
 #include "ws63_native_deadline.h"
 #include "ws63_native_work.h"
 #include "ws63_native_hci_rx.h"
+#include "ws63_native_hci_owner.h"
 #include "ws63_native_connection.h"
 #ifdef WS63_AUDIO_PCM_RECOVERY
 #include "audio_reconnect.h"
@@ -103,6 +104,8 @@ static audio_result retire_pcm_watch(void)
     if(!pcm_watch)return AUDIO_OK;
     audio_result r=ws63_native_connection_quiescent();
     if(r!=AUDIO_OK)return r;
+    r=ws63_native_hci_owner_quiescent();
+    if(r!=AUDIO_OK)return r;
     r=(attempt_acquired&ACQUIRED_LLCP)?ws63_native_hci_rx_quiescent(native_acb):ws63_native_hci_rx_all_quiescent();
     if(r!=AUDIO_OK)return r;
     r=ws63_native_ssap_watch_retire(pcm_peer,generation);
@@ -135,6 +138,9 @@ static audio_result retire_pcm_watch(void)
         ws63_native_parameter_queue_get_stats(&h);
         osal_printk("[AUDIOCTRL] PARAMETER_QUEUE_RETIRED queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u high=%u invalid=%u context_errors=%u scope=host-request-only irq=0\r\n",
             h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.high,h.invalid,h.context_errors);
+        static ws63_native_hci_owner_stats commands;ws63_native_hci_owner_get_stats(&commands);
+        osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=parameter-classification-nodes irq=0\r\n",
+            commands.submitted,commands.retired,commands.removed,commands.cleared,commands.pending,commands.high,commands.faults,commands.owner_tid);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
         r=ws63_native_hci_fragment_probe_report();
 #endif

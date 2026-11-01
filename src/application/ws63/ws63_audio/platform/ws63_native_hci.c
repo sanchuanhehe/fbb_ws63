@@ -4,6 +4,9 @@
  * Never synthesize credit, invoke an application callback or free after send. */
 #include "ws63_native_hci.h"
 #include "ws63_native_llcp.h"
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "ws63_native_hci_owner.h"
+#endif
 #include "soc_osal.h"
 #include <string.h>
 extern void *g_gle_fsminst,*hci_fsminst;
@@ -76,6 +79,9 @@ audio_result ws63_native_hci_classify(uint16_t acb,uint32_t generation,const uin
 }
 void gle_hci_cmd_send_proc_cbk(void *opaque,const void *response,uint16_t length,uint16_t status)
 {
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_native_hci_owner_completion(opaque);
+#endif
     unsigned k=osal_irq_lock();
     if(!pending.occupied || opaque!=pending.node) {
         osal_irq_restore(k);native_gle_hci_cmd_send_proc_cbk(opaque,response,length,status);return;
@@ -105,6 +111,11 @@ audio_result ws63_native_hci_take_result(uint16_t acb,uint32_t generation,ws63_n
     else if(pending.owner!=osal_get_current_tid()) r=AUDIO_E_CONTEXT;
     else if(pending.acb!=acb || pending.generation!=generation) r=AUDIO_E_STALE;
     else if(!pending.complete) r=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SESSION
+    /* The registered callback runs before original remove/clear frees storage.
+     * A copied result is not permission for reentrant native-node reuse. */
+    else if((r=ws63_native_hci_owner_quiescent())!=AUDIO_OK) { }
+#endif
     else { *out=pending.result;memset(&pending,0,sizeof(pending)); }
     osal_irq_restore(k);return r;
 }

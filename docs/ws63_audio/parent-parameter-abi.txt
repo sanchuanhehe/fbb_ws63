@@ -239,3 +239,76 @@ Final application SHA-256 (source base cab25b205 plus retained exact134 files):
 The milestone index verifies952 file hashes, including retained sources, ELF/map,
 images, audit objects and tool snapshots. The earlier host r1 also passed; r2
 re-runs after the final callback fault/duplicate-return guard clarification.
+
+2026-11-02: HCI command nodes retire after native free
+---------------------------------------------------
+Source base ce17de820; exact commit via git log -1 --format=%H --
+  src/application/ws63/ws63_audio/platform/ws63_native_hci_owner.c
+This increment closes command NODE ownership, not deferred timers or Controller
+procedure ownership. It does not claim normal20ms negotiation or enable640B.
+
+The new PCM-only ws63_native_hci_owner adapter tracks native opcodes0xff9807
+(parent update),0x1808(update reply) and0x409(classification). The reply's producer
+is visible at the start of the retained gle_aa_connect_ui.c.obj.asm, with
+pack_hci_gle_par arguments opcode0x1808,confirm44,event0x11808. Ordinary unrelated
+commands retain original handling. Eight fixed metadata slots add no native
+command capacity and never copy/free/edit command payloads or alter HCI credit.
+
+prepare_overlay.py pins the same Host archive and weakens send/remove/clear,
+retaining explicit native aliases. This covers intra-object timeout-to-remove
+calls, which --wrap alone cannot reliably intercept. All original queue,
+callback, timer, unlink, flow-control and free instructions remain in use.
+
+Ownership rules:
+- A tracked send owns a ticket until its queue call returns AND native removal
+  or clearing has returned after node/payload free. A callback alone is BUSY.
+- Remove retains the ticket across the full original call, never reads the
+  released node afterward, then marks metadata retired.
+- Clear records only nodes actually observed at its registered callback and
+  retires those after original clear returns. A command still in the internal
+  FSM queue is not presumed to be in the cleared list. Missing callback leaves
+  ownership pending; nested clear levels do not clear unrelated tickets.
+- Reentrant duplicate enqueue faults without a second enqueue. Invalid producer
+  context retains uncertain allocations. Metadata exhaustion preserves native
+  dispatch/free but latches a permanent observation fault, preventing false idle.
+  Invalid removal context preserves original native cleanup but quarantines our
+  ownership metadata; no force-zero or fake-success recovery is provided.
+- The existing classification result adapter additionally waits for this node
+  fence in PCM builds. Final watch retirement also requires the fence and logs
+  HCI_COMMANDS_RETIRED once in Host context. No per-frame log was added.
+
+Remaining boundaries: the4B HCI timer argument can already be queued independently
+of the command node; its opcode-only matching has no audio generation. Successful
+node removal does not prove Controller LLCP finished, an interval activated, the
+peer agreed, or all future notifications drained. Keep request, notification,
+node retirement and fresh native parent-time evidence separate. No runtime
+parameter request or encrypted ISO was exercised by this change. Continue these
+lifecycle obligations after the one-hour PCM receiver failure is resolved.
+
+Validation, artifacts/ws63-audio/:
+  host-hci-node-owner-20261102-r2:71 ASan/UBSan host tests pass. New actual-adapter
+  models cover1000 synchronous remove-before-send-return cases, queued-vs-listed
+  clear, nested clear, native free-before-retirement, unrelated commands, missing
+  completion hook, pool exhaustion and invalid task/ISR. A separate test of the
+  real classification adapter enforces BUSY while a modeled node fence is BUSY;
+  it is not an integrated native HCI/Controller test. Earlier70-case r1 retained.
+  build-pcm-hci-node-owner-node1-20261102-r2 (137 exact retained source files):
+    d70017bfdf358eba51dfd624bb26b1b694b6492cb04289a274009c3ca227bba0
+  build-pcm-hci-node-owner-node2-20261102-r1 (137 exact retained source files):
+    d53534cdee919adfcacabcc2d8e82f2b2b89a39db094881f08b00b49d8672b62
+  Both final ELFs pass50 Host,31 RX/request,20 notification,54 PCM and12 service
+  call-site checks, plus timer audit. The Host checks include real cleanup/timeout
+  callers, aliases and post-free fence integration. Optional classification
+  entrypoints are garbage-collected in these PCM builds; their presence is not
+  falsely counted as a linked check. Node1r1 built but its audit incorrectly
+  required those absent optional entries; failure retained, audit corrected.
+  Selected OPEN2480B unchanged; audio SRAM input sections69852B (+132B). Not a
+  whole-task stack peak, total RAM/heap budget or runtime watermark.
+  hci-node-owner-evidence-20261102-r1/result.json verifies976 evidence hashes,
+  including unchanged pinned ABI input and all candidate source/tool snapshots.
+  Candidates NOT flashed. The running one-hour experiment completed on its OLD
+  930416237 firmware; its RX failure cannot be attributed to these uninstalled
+  changes, and is retained separately in sustained-pcm.txt.
+
+Reproduction uses the existing serial build, host-test, stack and timer commands
+above with fresh names; no new hardware-control tool or approval is required.

@@ -76,6 +76,29 @@ def audit_host_link(nm, disassembly):
         r'l\.li\s+a0,0x'+format(completion,'x')+r'\n[^\n]*<gle_hci_reg_cmd_rmv_cbk>',body('gle_manager_init')))
     checks['foreign_command_keeps_original_completion']='<native_gle_hci_cmd_send_proc_cbk>' in body('gle_hci_cmd_send_proc_cbk')
     checks['original_completion_does_not_reenter']='<gle_hci_cmd_send_proc_cbk>' not in body('native_gle_hci_cmd_send_proc_cbk')
+    if ' ws63_native_hci_owner_quiescent' in nm:
+        checks.update({
+            'parameter_command_uses_owned_send':'<gle_hci_command_send>' in body('gle_hci_cmd_send_proc'),
+            'owned_send_keeps_internal_queue':'<native_gle_hci_command_send>' in body('gle_hci_command_send'),
+            'internal_queue_not_reentered':'<gle_hci_command_send>' not in body('native_gle_hci_command_send'),
+            'status_retirement_uses_owned_remove':'<gle_hci_command_remove>' in body('gle_hci_ev_command_status'),
+            'same_object_timeout_uses_owned_remove':'<gle_hci_command_remove>' in body('gle_hci_command_rtx'),
+            'owned_remove_keeps_original':'<native_gle_hci_command_remove>' in body('gle_hci_command_remove'),
+            'owned_clear_keeps_original':'<native_gle_hci_command_clear>' in body('gle_hci_command_clear'),
+            'native_cleanup_uses_owned_clear':'<gle_hci_command_clear>' in body('gle_hci_cleanup'),
+            'original_remove_keeps_free':'<'+native_free+'>' in body('native_gle_hci_command_remove'),
+            'original_clear_keeps_free':'<'+native_free+'>' in body('native_gle_hci_command_clear'),
+            'completion_marks_actual_clear_nodes':'<ws63_native_hci_owner_completion>' in body('gle_hci_cmd_send_proc_cbk'),
+            'watch_retirement_checks_command_nodes':'<ws63_native_hci_owner_quiescent>' in body('retire_pcm_watch'),
+            'watch_retirement_reports_command_nodes':'<ws63_native_hci_owner_get_stats>' in body('retire_pcm_watch'),
+        })
+        # Classification is an optional MAP_UPDATE fixture; normal PCM builds
+        # deliberately garbage-collect its public entry points. Check them
+        # when present, never claim absent code was exercised or linked.
+        if ' ws63_native_hci_classify' in nm:
+            checks['classification_uses_owned_send']='<gle_hci_command_send>' in body('ws63_native_hci_classify')
+        if ' ws63_native_hci_take_result' in nm:
+            checks['take_result_checks_node_retirement']='<ws63_native_hci_owner_quiescent>' in body('ws63_native_hci_take_result')
     if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
     return {'scope':'static ELF/ABI inspection only; no runtime verification','checks':checks}
 

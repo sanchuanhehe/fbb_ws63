@@ -602,3 +602,16 @@ native free and has additional timer ownership still to handle. Exact functions,
 offsets, hashes and pending work are recorded in parent-parameter-abi.txt and
 parent-request-queue-evidence-20261102-r1. This is a WS63 design/implementation
 choice, not a new Hi3322 hardware or complete recovery result.
+
+## H26: Command completion and storage retirement stay separate
+
+The prior Hi3322 release-versus-notification evidence guides the distinction,
+without supplying WS63 offsets or a successful update sequence. Pinned WS63
+remove/clear callbacks run BEFORE node/payload free. The PCM-only
+ws63_native_hci_owner.c now retains bounded ownership metadata through original
+send and actual remove/clear return. Queued-but-unlisted commands survive clear;
+native free/credit/timer behavior is preserved. Seventy-one host models and two
+static candidates validate this boundary; no candidate was flashed. Deferred
+timeout arguments, Controller procedure lifetime and normal20ms activation remain
+unproven. Exact source/images/audit/commands are in parent-parameter-abi.txt and
+hci-node-owner-evidence-20261102-r1; this is not Hi3322 hardware validation.

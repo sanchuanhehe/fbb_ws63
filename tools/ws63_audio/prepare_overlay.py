@@ -106,6 +106,28 @@ def prepare_host(out):
         raise RuntimeError('Host command callback alias binding mismatch')
     (out/'gle_manager.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',manager]))
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,manager],check=True)
+    # Command removal calls back before free, and same-object timeout paths
+    # also call remove. Preserve original functions under exact aliases so
+    # PCM ownership fences cover BOTH external and intra-object relocations.
+    for object_name,names in (
+        ('gle_hci_ui.c.obj',('gle_hci_command_send',)),
+        ('gle_hci_cmd.c.obj',('gle_hci_command_remove','gle_hci_command_clear'))):
+        cmd_obj=out/object_name
+        cmd_obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,object_name]))
+        table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',cmd_obj],text=True)
+        (out/(object_name+'.before.asm')).write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cmd_obj]))
+        for symbol in names:
+            if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in table.splitlines()):
+                raise RuntimeError('Command ownership ABI changed: '+symbol)
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
+                '--weaken-symbol='+symbol,cmd_obj],check=True)
+        listing=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',cmd_obj],text=True)
+        for symbol in names:
+            if ' W '+symbol not in listing or ' T native_'+symbol not in listing:
+                raise RuntimeError('Command ownership alias mismatch: '+symbol)
+        (out/(object_name+'.after.asm')).write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cmd_obj]))
+        subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,cmd_obj],check=True)
     # gle_tm_init references a function defined in the same object: --wrap
     # cannot reliably intercept this registration. Keep the native fallback.
     tm=out/'gle_tm_ui.c.obj'
@@ -144,6 +166,7 @@ def prepare_host(out):
         'common_fsm':str(COMMON_LIB),'common_fsm_sha256':COMMON_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
         'command_completion_alias':'native_gle_hci_cmd_send_proc_cbk; owned command only',
+        'command_lifetime_aliases':['native_gle_hci_command_send','native_gle_hci_command_remove','native_gle_hci_command_clear'],
         'discovery_encoder_alias':'native_ssapc_encode_discovery_service; claimed services member mask only',
         'service_registration_alias':'native_cs_reg_character; explicit claimed members only',
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',

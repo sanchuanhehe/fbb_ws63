@@ -17,6 +17,15 @@ int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
 static void p32(uint8_t *p,uint32_t v) { memcpy(p,&v,4); }
 static uint32_t u32(const uint8_t *p) { uint32_t v;memcpy(&v,p,4);return v; }
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "ws63_native_hci_owner.h"
+static int native_retired=1;
+/* Boundary model: actual owner implementation has its separate queue/free
+ * tests. Here the real classification adapter must obey its BUSY contract. */
+void ws63_native_hci_owner_completion(void *p) { (void)p;native_retired=0; }
+audio_result ws63_native_hci_owner_quiescent(void)
+{ return native_retired?AUDIO_OK:AUDIO_E_BUSY; }
+#endif
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,ws63_iob_parent *out)
 {
     assert(acb==3 && generation==9);
@@ -74,7 +83,17 @@ static void complete(const void *response,uint16_t len,uint16_t status)
     int before=free_count;
     gle_hci_cmd_send_proc_cbk(sent,response,len,status);
     assert(free_count==before); /* hook never frees native-owned data */
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(!irq && tid==15) {
+        ws63_native_hci_result result;
+        assert(ws63_native_hci_take_result(3,9,&result)==AUDIO_E_BUSY);
+        assert(ws63_native_hci_classify(3,9,map)==AUDIO_E_BUSY);
+    }
+#endif
     btos_free(payload);btos_free(node_base);sent=NULL;
+#ifdef WS63_AUDIO_PCM_SESSION
+    native_retired=1;
+#endif
 }
 static ws63_native_hci_result take(audio_result expected)
 {
