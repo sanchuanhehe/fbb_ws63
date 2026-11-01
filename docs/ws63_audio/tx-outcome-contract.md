@@ -324,5 +324,64 @@ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --outpu
 
 每份campaign保存实际复位命令、时间触发与镜像身份；候选manifest与release记录
 编译源文件对提交的逐文件比较、ELF/map/bin哈希。输出解析通过仅证明统计完整性。
-当前设备为305 G/node1、301 T/node2，均为bd1a1967候选，最后一轮正常释放；
+上述早期实验结束时设备为305 G/node1、301 T/node2，均为bd1a1967候选，最后一轮正常释放；
 主线仍需实现并验收旧资源静止后的新代次自动恢复、持续PCM、安全及普通SLE回归。
+
+### 2026-11-02：源相位候选的既有日志补查
+
+响应再次验证 bit13 的请求，先检查工作区及进程；未发现正在运行的构建、烧录或
+采集。本次没有新烧录、复位、描述符写入或主动期限注入，复用已结束的
+`control-pcm-source-origin-reverse-20261102-r1`，生产源码 `79eea1126`。
+该轮是 T 端 Host 接收丢弃夹具及恢复实验，不是无线丢包或已证实的硬件 flush。
+
+| 设备/角色 | 代次1完整退休 | 代次2完整退休 | 装载后/退休 bit13=1 |
+|---|---:|---:|---:|
+| 23121301 / G | 152 | 500 | 0 / 0 |
+| 23121305 / T | 120 | 504 | 0 / 0 |
+
+新增核对1276次，四个代次范围内计数相符、桶溢出均0。与前述列出的独立实验合计
+1,034,210次，均未观测到bit13置位；这是列明范围的累计，不是所有实验的总数。
+以各自linked.asm核对返回PC：G `0x31b8f2`、T `0x31bc8a`，都在实际
+`evt_task_gle_iob_tx_node_free` 调用后，属于 `flush_and_free_txnode+0x62`。
+函数名仍不能区分正常退休、软件期限清退或硬件结果。固件SHA-256：
+
+- G：a718c03b542eb2701618afaf1d2a00c784a1dc228dea04249c011b4b3d725fd2
+- T：d0dcfff5a27bd844308b7ee81739fd8ce0785fb497a6968dbb0ea65910a6e50f
+
+归档的单代次 `tx_raw_observation` 对整份双代次日志返回FAIL（重复scope/slot），
+原总验收也为FAIL，均保留。本次只在原始 `TX_RAW_SCOPE` 边界切分，调用同一个
+归档解析器逐代次核对；没有修改解析器、总门槛或公开完成结果。这只证明上述原始
+观测的完整性，不是PCM验收或FLUSH语义验证。首次导入缺少归档依赖搜索路径失败，
+加入归档目录后完成复核；没有改动原始归档。可复现只读核对：
+
+```sh
+python3 - <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path('artifacts/ws63-audio/control-pcm-source-origin-reverse-20261102-r1')
+sys.path.insert(0, str(p.resolve()))
+from pcm_observation_evidence import tx_raw_observation
+m = json.loads((p / 'campaign.json').read_text())
+for sn in m['expected_boards']:
+    raw = (p / (sn + '.uart.bin')).read_bytes()[m['reset_offsets'][sn]:]
+    starts = [v.start() for v in re.finditer(rb'\[AUDIOPCM\] TX_RAW_SCOPE ', raw)]
+    seen = set()
+    for a, z in zip(starts, starts[1:] + [len(raw)]):
+        r = tx_raw_observation(raw[a:z])
+        assert r['pass'], r
+        generation = r['scopes'][0]['generation']
+        assert generation not in seen
+        seen.add(generation)
+        print(sn, r['scopes'], r['programmed_bit13_set'], r['retired_bit13_set'])
+    assert seen == {1, 2}
+PY
+```
+
+证据索引 `artifacts/ws63-audio/tx-bit13-source-origin-review-20261102-r1/result.json`
+保存UART、归档解析器/依赖、campaign、原判定及反汇编哈希与真实调用指令。
+同时重新核验此前反向计数进位实验索引的557个文件，SHA-256全部一致。
+
+结论仍为 **WS63 +0x08 bit13 的 FLUSH 语义未证实**，不能将0解释为ACK成功，
+也不能由未置位推出永久无效。需要真正区分硬件期限处理与软件清退的受控证据，
+重复正常流量没有这一辨别力；手工置位只证明可写性。公开TX保持UNCONFIRMED，
+安全退休后归还credit，正式PCM应用交付另行统计。该支线不阻塞恢复、持续PCM、
+安全及普通SLE主线；M0～M5 goal保持ACTIVE。
