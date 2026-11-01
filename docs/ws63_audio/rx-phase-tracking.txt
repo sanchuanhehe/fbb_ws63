@@ -91,3 +91,13 @@ Candidate builds/static audit
   Native RX hook entry48B, tracking64B, start callback176B, report176B,
   destroy/global-deinit32B. These are local frames, not nested ISR/task maxima.
   No hardware tracking result yet. 8KiB/7KiB engineering stack gate unchanged.
+
+Fault harness extension (no firmware change)
+  Existing --reset-server-after-stream-ms leaves only G alive in current
+  profiles. Added mutually exclusive --reset-client-after-stream-ms to observe
+  T (the tracking owner) after peer loss. Same fresh-boot/live-START trigger,
+  exact authorized serial/reset command and strict failed normal verdict.
+  fault-target-tests-20261101-r1:4 host-only groups pass, including both serial
+  mappings, invalid delay, conflicting targets and unapproved serial rejection.
+  Existing default/server-reset behavior remains available. Target_node and
+  physical serial are persisted; test selection does not imply recovery.

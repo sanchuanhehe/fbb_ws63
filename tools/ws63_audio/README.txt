@@ -1161,3 +1161,14 @@ PCM T phase tracking observation
   outstanding requests fail this observation; a G role must not track. It does
   not certify loss recovery or end-to-end latency. Same Python evidence tests;
   no new script or device access. See docs/ws63_audio/rx-phase-tracking.txt.
+
+Fault-target coverage
+  --reset-client-after-stream-ms 600 is mutually exclusive with the existing
+  --reset-server-after-stream-ms flag. Both require two fresh public STARTs and
+  reset exactly the selected authorized J-Link using the recorded command.
+  Client reset leaves server/T alive, covering cleanup that server reset cannot.
+  campaign.json records target_node, serial, actual command and UART offsets.
+  This performs nRESET and interrupts the target device; it does not flash.
+  Both use the unchanged strict analyzer; source resumption is not assumed.
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest discover \
+    -s tools/ws63_audio -p test_control_campaign.py

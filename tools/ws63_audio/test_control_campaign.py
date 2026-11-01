@@ -1,9 +1,18 @@
 """Trigger-only models; no reset/UART access. Uses the hardware tool's venv."""
 import unittest
-from control_campaign import both_streaming,current_boot
+from control_campaign import both_streaming,current_boot,fault_reset_request
 
 
 class FaultTriggerTest(unittest.TestCase):
+    def test_exact_physical_fault_target_and_mutual_exclusion(self):
+        for client,server in (('23121301','23121305'),('23121305','23121301')):
+            self.assertEqual(fault_reset_request(client),(None,None))
+            self.assertEqual(fault_reset_request(client,600),(server,600))
+            self.assertEqual(fault_reset_request(client,None,600),(client,600))
+            for a,b in ((49,None),(None,1001),(600,600)):
+                with self.assertRaises(ValueError):fault_reset_request(client,a,b)
+        with self.assertRaises(ValueError):fault_reset_request('unapproved',600)
+
     def test_requires_two_actual_public_start_completions(self):
         row=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 sync=0 generation=1 irq=0\n'
         self.assertTrue(both_streaming({'301':row,'305':row}))

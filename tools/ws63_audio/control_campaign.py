@@ -44,17 +44,30 @@ def current_boot(data, reset_offset, pcm_required=False):
     return raw[control:]
 
 
+def fault_reset_request(client,server_delay=None,client_delay=None):
+    """Select one authorized physical target, independently of G/T survivor."""
+    if client not in ('23121301','23121305') or (server_delay is not None and client_delay is not None):
+        raise ValueError('one authorized client and one fault target required')
+    delay=server_delay if server_delay is not None else client_delay
+    if delay is None:return None,None
+    if not 50<=delay<=1000:raise ValueError('fault delay must be50..1000ms after both public START records')
+    return (('23121305' if client=='23121301' else '23121301') if server_delay is not None else client),delay
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
     p.add_argument('--client-serial',choices=('23121301','23121305'),default='23121301')
-    p.add_argument('--reset-server-after-stream-ms',type=int,
+    fault=p.add_mutually_exclusive_group()
+    fault.add_argument('--reset-server-after-stream-ms',type=int,
                    help='fault injection: nRESET the peer after both real public START events; normal verdict is NOT waived')
+    fault.add_argument('--reset-client-after-stream-ms',type=int,
+                   help='fault injection: nRESET the client so the server/T must retire its resources; no recovery success implied')
     p.add_argument('--seconds',type=int,default=100); a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=180: p.error('seconds15..180 required')
-    if a.reset_server_after_stream_ms is not None and not 50<=a.reset_server_after_stream_ms<=1000:
-        p.error('fault delay must be50..1000ms after both public START records')
+    try:fault_serial,fault_delay=fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
+    except ValueError as error:p.error(str(error))
     server='23121305' if a.client_serial=='23121301' else '23121301'
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
@@ -77,15 +90,15 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
-    if a.reset_server_after_stream_ms is not None and not all(v['pcm_session_audit'] for v in expected.values()):
+    if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}
-    if a.reset_server_after_stream_ms is not None:
-        manifest['fault_injection']={'kind':'peer_nreset','serial':server,'after_stream_ms':a.reset_server_after_stream_ms,
+    if fault_delay is not None:
+        manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
             'acceptance':'normal analyzer remains strict; recovery/cleanup require separate raw evidence'}
     (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
@@ -115,29 +128,29 @@ def main():
                             if b'[AUDIO' in line: print(sn,line.decode(errors='replace'),flush=True)
                         printed[sn]+=cut+1
                 current={sn:current_boot(bytes(session.data[sn]),manifest['reset_offsets'][sn],expected[sn]['pcm_session_audit']) for sn in order}
-                if a.reset_server_after_stream_ms is not None:
+                if fault_delay is not None:
                     if not both_streaming(current):streaming_at=None
                     elif streaming_at is None:streaming_at=time.monotonic()
-                    if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=a.reset_server_after_stream_ms/1000:
+                    if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=fault_delay/1000:
                         # Reuse the already audited reset command for this peer.
-                        command=manifest['reset_commands'][order.index(server)]
+                        command=manifest['reset_commands'][order.index(fault_serial)]
                         manifest['fault_injection'].update(executed=True,command=command,
                             uart_offsets={sn:len(session.data[sn]) for sn in order},
                             control_epoch_offsets={sn:len(session.data[sn])-len(current[sn]) for sn in order})
-                        with (out/f'{server}.fault-reset.log').open('wb') as log:
+                        with (out/f'{fault_serial}.fault-reset.log').open('wb') as log:
                             proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
                             deadline=time.monotonic()+15
                             while proc.poll() is None and time.monotonic()<deadline:session.collect(0.1)
                             if proc.poll() is None:raise RuntimeError(f'fault reset process{proc.pid} still live; do not reset again')
                             manifest['fault_injection']['exit']=proc.returncode
                             if proc.returncode:raise RuntimeError('fault peer reset failed')
-                        print('fault reset',server,flush=True)
+                        print('fault reset',fault_serial,flush=True)
                     # Preserve the full observation interval, including failure
                     # cleanup and late events. Never turn injection into PASS.
                     continue
                 if any(b'[AUDIOCTRL] FAIL' in data for data in current.values()): break
                 if all(b'[AUDIOCTRL] END' in data for data in current.values()): session.collect(1); break
-            if a.reset_server_after_stream_ms is not None and not manifest['fault_injection']['executed']:
+            if fault_delay is not None and not manifest['fault_injection']['executed']:
                 raise RuntimeError('requested peer reset was not triggered; no fault experiment completed')
     except Exception as error:
         manifest['error']=str(error); print(str(error),flush=True)
