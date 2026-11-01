@@ -499,3 +499,14 @@ Bound SSAP native-event ownership3151fff5
   These remain sampled paths, not a maximum for fault/IRQ/security/recovery.
   Raw evidence/source/hash/reproduction:ssap-rx-lifetime.md and
   artifacts/ws63-audio/ssap-epoch-evidence-20261101-r1/release.json.
+
+Peer-cache/control retirement5a37abd2
+  Final build-pcm-peer-cache-node{1,2}-20261101-r3:audio SRAM inputs67699B,
+  writable67685B (+105B versus3151fff5);OPEN selected2448B unchanged. Includes
+  fixed native-connection transition mailbox; no larger PCM pool/credit.
+  Actual normal peaks2936B each; fault survivor G2936B/T2948B,overflow0 on8192B.
+  These sampled paths do not bound pre-binding failure, rearm/reconnection,
+  encryption, all ROM or IRQ contexts. First ed28522a hardware failure was a
+  task ownership error (native connection producer9, Host15), not stack overflow.
+  Both failures and corrected results retained:peer-cache-retirement.md;
+  peer-cache-evidence-20261101-r1 pins244 evidence files.

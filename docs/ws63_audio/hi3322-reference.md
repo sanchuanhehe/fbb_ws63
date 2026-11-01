@@ -436,3 +436,12 @@ Evidence -> design -> platform/ws63_native_ssap.c -> 35 passing host models is
 recorded in ssap-rx-lifetime.md, with pinned WS63 objects/offsets and remaining
 pre-binding/hardware-recovery boundaries. Hi3322's queued-control evidence is a
 design reference, not proof of this implementation or a PCM latency algorithm.
+
+H12/H14 next step:5a37abd2 retains failed-session identity while separately
+retiring WS63 media, LLCP/SSAP and peer caches. Actual native connection callback
+task9 differs from Host15; hardware falsified the initial same-task assumption.
+A bounded transition mailbox fixes ownership without importing Hi3322 task IDs
+or timers. Both remote-reset survivor roles reached real old control retirement,
+but no new START/PCM followed. Source/tests/raw failure and corrected results:
+peer-cache-retirement.md. Independent auto-connection management remains next;
+neither release nor a disconnect notification is labeled audio recovery.

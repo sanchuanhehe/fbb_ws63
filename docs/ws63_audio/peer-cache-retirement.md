@@ -113,3 +113,75 @@ Raw outputs belong under `artifacts/ws63-audio/`; normal/fault results, original
 combined FAIL, formal callbacks, resource retirement and automatic recovery
 must remain separate verdicts. No PCM capacity/credit/timing or TX classification
 change is part of this repair.
+
+## Corrected hardware result (5a37abd2)
+
+Source `5a37abd2168529aeb794ef0ccf50dcf0da9d8f52`;
+`build-pcm-peer-cache-node{1,2}-20261101-r3`. Both123-file source snapshots match
+the commit. Both39-check PCM link audits, other linked audits and timer audits
+pass; application flash exits0. G/node1 is23121305; T/node2 is23121301.
+
+Signed image SHA-256:
+
+- G: `b6b0c25638f31dc8f6cd28e12df7b7ebae7bcb1dbfdd424707d9b387a7982a90`
+- T: `13961d366fea05664804ecf8a1afb5bc07c286f462a424a9145af560a29d0df0`
+
+`control-pcm-peer-cache-normal-20261101-r2` directly records native connection
+producer TID9 and Host TID15 on both boards. This confirms the cause of the
+ed28522a context failure; the corrected image marshals those transitions instead
+of relaxing the check. Both peers report `PEER_CACHE_RETIRED` after disconnect.
+The two1s streams use320B/10ms and60ms cache; both restart observers pass.
+Formal application callbacks197/200, digital consumption184/194, content errors,
+duplicates, zero fill and ISR callbacks0. Final public pools0/credit2; native
+TXPD/buffers/RX queue0. TX200/207 safely retired/collected, still UNCONFIRMED.
+Normal peak stack2936/8192B on both devices, overflow0. The60s capture includes
+setup/teardown; it is not60s sustained PCM. Combined PCM remains FAIL.
+
+Two separate fault campaigns use the same images and reset one peer400ms after
+both fresh official START records, with command exit0:
+
+| Run under artifacts/ws63-audio | Reset peer | Surviving owner |
+|---|---|---|
+| control-pcm-peer-cache-reset-server-20261101-r1 | T23121301 | G23121305 |
+| control-pcm-peer-cache-reset-client-20261101-r1 | G23121305 | T23121301 |
+
+Both survivors emit exactly one `FAULT_CONTROL_RETIRED generation=1 ...
+state=faulted` after the actual failure, disconnected callback and
+`PCM_CONFIG_CLOSE`. Snapshots1/2 at about2s/5s after initial fault observation
+show public TX/RX, native RX, TXPD, buffers and queued/inflight/completed counts0,
+credit2, and source deadline active=0/armed=0. Initial T snapshot has two public
+TX slots still owned (one queued, one completion), credit0; those are genuinely
+drained on later polls, not cleared to manufacture the later result.
+
+The retirement marker falls between snapshots1 and2; it has no independent
+timestamp. This does not prove a complete two-second stop upper bound. There is
+no new START or fresh PCM after the marker. Original fault results stay FAIL;
+core/endpoint remain faulted. These tests verify safe old control/cache retirement,
+**not** automatic reconnect/rearm or the five-second audio recovery target.
+The reset peer's lost in-flight RAM counters cannot be treated as reclaimed
+resource evidence. Pending server request cancellation was modeled, not forced
+on hardware during these steady-stream faults.
+
+Evidence inventory `artifacts/ws63-audio/peer-cache-evidence-20261101-r1/release.json`
+pins244 files: failed and corrected builds/flash metadata, normal/fault original
+UART/campaign/results, independent analyzer replays, host results/SDK headers,
+and static stack/timer reports. All four analyzer replays equal their original
+results; none changes the combined acceptance. Fault inventory additionally
+checks reset execution, failure/disconnect/close/retirement ordering, later zero
+pool snapshots and inactive deadlines, and explicitly records no recovery.
+
+Use `control_campaign.py NEW --node1-build BUILD_G --node2-build BUILD_T
+--client-serial 23121305 --seconds 60` for normal capture; add either
+`--reset-server-after-stream-ms 400` or `--reset-client-after-stream-ms 400` for
+the respective fault. These commands reset the authorized devices. Replay with
+`analyze_control.py RUN --output RUN/independent-replay.json`; its nonzero exit
+is expected while overall PCM acceptance fails. Never waive this exit globally.
+
+Next integration: retire the endpoint/source/report state, invoke guarded core
+rearm, clear connection-manager mailboxes only after producers/old callbacks are
+accounted for, then apply250ms/1s/4s backoff and rebuild the session. The current
+restart test pattern depends on local stream generation; a reset peer's local
+counter differs, so cross-peer generation equality cannot be assumed for future
+recovery content validation. Preserve the existing restart comparison and define
+the recovery test pattern/session evidence explicitly; do not add private PCM
+headers or accept stale payload to make the run pass.

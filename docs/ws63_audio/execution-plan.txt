@@ -330,3 +330,16 @@ consume184/194, final pools0. Full PCM verdict remains FAIL; no recovery claim.
 ssap-rx-lifetime.md. Initial pre-binding/native application callbacks remain
 a separate audit boundary before manager+catalog/property/endpoint integration.
 Do not substitute more normal short runs for actual remote-reset recovery.
+
+ed28522a /5a37abd2:implemented peer-only catalog/property retirement, sticky local
+DB faults, stale read-ID cancellation after actual SSAP quiescence, and stage99
+media-before-control teardown. Initial ed28522a hardware failed before PCM:
+connection producer task9 differed from Host15.5a37abd2 marshals bounded copied
+transitions onto Host;36 sanitized models and39 PCM link checks pass.
+Normal two-stream restart observers pass; both G and T survivors of real peer
+reset now reach FAULT_CONTROL_RETIRED after disconnect/config close, with later
+pools0/credit2 and inactive source timer. Still no rearm/new START or automatic
+PCM recovery. See peer-cache-retirement.md and peer-cache-evidence-20261101-r1.
+Next implement guarded endpoint/core rearm and manager backoff/cancellation,
+including initial callback lifetime and reset-peer pattern-generation mismatch.
+Do not reset all static state or infer shared generation from two local counters.
