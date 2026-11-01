@@ -553,3 +553,8 @@ HCI queue epoch guard, 2026-11-02
   Admission check plus native consumer still requires full dispatch/context
   budgeting;8192B/<=7168B remains an engineering gate, not all-path proof.
   Reproduction and exact signed images: hci-rx-owner.txt.
+  Final r2 normal hardware: G305 peak2968/current544, T301 peak3012/current544,
+  both size8192,overflow0. The prior TM T3364 peak remains valid historical
+  evidence, not replaced by this smaller sample. No post-REARM phase9 measurement
+  or complete encrypted/exception peak claimed. See hci-rx-owner.txt and pinned
+  hci-rx-evidence-20261102-r2 for raw logs and independent verification.

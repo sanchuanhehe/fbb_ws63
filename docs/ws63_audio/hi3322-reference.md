@@ -467,3 +467,20 @@ upstream of this guard. That boundary remains unprotected; neither Hi3322 contro
 queue behavior nor this WS63 retirement proves global callback quiescence or
 PCM recovery. Evidence/design/implementation/results:ssap-prebind-owner.txt;
 next-boundary objects/offsets/pins:reconnect-order-abi.txt. No Hi3322 ABI copied.
+
+## H17: WS63 HCI receive ownership before handle reuse
+
+Hi3322's copied control-message/task hand-off remains an architectural reference,
+not evidence of WS63 buffer layout or task identity. WS63 pinned Host/common/
+Controller extraction `reconnect-order-abi-20261102-r9` supplies the actual ABI.
+Implementation `17c7530a2`, `platform/ws63_native_hci_rx.c`, preserves native
+consumer/reassembly and owns only bounded queue metadata through completion or
+cancellation. Closing spans the original destructor so arrivals during teardown
+cannot acquire the new epoch. Original fragment transfer does not imply release.
+
+Two-board short trials show native HCI producer task6 and Host consumer task15,
+with observed queues drained and no context errors. These are WS63 runtime
+observations; stale queue rejection remains model-only, and automatic reconnect,
+complete fragment lifetime and postfault PCM recovery remain unfinished. See
+`hci-rx-owner.txt` and `hci-rx-evidence-20261102-r2/release.json`. No codec,
+aggregation, radio-period, PCM-period or playback-buffer policy was changed.

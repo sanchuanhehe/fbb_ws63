@@ -83,3 +83,44 @@ Reproduction, repository root, fresh names; SDK builds serially with N=1/2
   These do not access devices. Existing serial_flash/control_campaign in
   tools/ws63_audio/README.txt perform application flash/reset/capture. Preserve
   their original verdicts separately from this guard's evidence.
+
+Two-board execution, source17c7530a296539d622b97c5279ff4fa97da5ccf4
+  G/client/node1=23121305, T/server/node2=23121301. Both final r2 images flashed
+  successfully at application offset0x230000; flash-pcm-hci-rx-node{1,2}-20261102-r2.
+  Each saved build's126 component source files match this commit byte-for-byte.
+  Runtime normal and fault captures use control-pcm-hci-rx-{normal,reset-server,
+  reset-client}-20261102-r2. Each capture60s; normal fixture is TWO1s streams,
+  not60s continuous PCM. Fault targets reset400ms after both real START events.
+
+  Normal G/T HCI queued/executed54/54 and59/59. Both report producer task6,
+  consumer task15, pending/invalid/context_errors/rejected/discarded/cancelled0.
+  TM50/50 and prebind2/2 delivered each. Formal PCM RX197/200, consumption184/194,
+  submitted200/207, content bad/duplicate/zero/ISR0; final public pools0,credit2.
+  TX200/207 remains UNCONFIRMED. Both software-restart observers pass.
+  Local RX-to-consume maxima70418/60702us, no cross-end calibration; NOT an
+  end-to-end latency verdict. Stack peaks2968/3012 out8192,current544,overflow0.
+
+  ResetT: survivorG HCI48/48, zero pending/errors/rejections; TM44/44,prebind2/2.
+  Fault-8 preserved, submitted100,RX/consumed61/61,zero33,TX100UNCONFIRMED.
+  Initial native TXPD/buffers2; elapsed2000ms snapshot shows both0 and public
+  pools/nativeRX/queued/inflight/completed0,credit2. Timer inactive/unarmed/errors0.
+  ResetG: survivorT HCI53/53, zero pending/errors/rejections; TM44/44,prebind2/2.
+  Fault-7 preserved, submitted79,RX/consumed67/67,zero2; TX77UNCONFIRMED+2CANCELLED.
+  Initial publicTX2,credit0,nativeTXPD/buffers2,queued1,completed1; elapsed2003ms
+  snapshot shows observed pools0,credit2. Timer inactive/unarmed/errors0.
+  Both survivors retire HCI before FAULT_CONTROL_RETIRED -> REARM_RETIRED
+  core_generation2 -> FAULT_ENDPOINT_PARKED. No new PCM after park. These samples
+  do not prove a complete2s stop bound, automatic recovery or<=5s recovery.
+
+  All observed HCI data executed before fault retirement, so stale-queue drops
+  and cancellations were model-tested, NOT triggered in this RF campaign.
+  Original combined PCM verdict remains FAIL; in addition to unknown TX outcome,
+  deferred trace/phase/ownership and control checks remain unresolved. Hardware
+  evidence is not full SLE regression/security, role-swap long run or M0-M5 pass.
+
+  Independent replays equal all three original combined FAIL results. Evidence
+  index hci-rx-evidence-20261102-r2/release.json pins builds, captures, flash logs,
+  audits, source matches and runtime counters; verify.py preserves the executed
+  independent verifier (run from repository root into a fresh evidence directory).
+  No original failure was rewritten to pass. Captures are terminal; no live
+  experiment is left waiting for this documentation commit.

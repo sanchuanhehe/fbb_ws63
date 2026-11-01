@@ -406,3 +406,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   connection-notification provenance remain due; automatic recovery is still
   incomplete. Keep PARKED honest, then implement safe reattach/backoff and fresh
   formal PCM; do not close M0-M5 or relax outcome/latency acceptance.
+  Source17c7530a2 two-board r2 validation now complete for this guard's short
+  campaign: HCI producer6/consumer15, normal G/T54/59 executed, reset survivors
+  G48/T53 executed; no pending/errors/rejections. Three independent replays keep
+  original totalFAIL. Resources recover to observed pools0/credit2; still PARKED,
+  no postfault fresh PCM. hci-rx-evidence-20261102-r2 pins evidence. Next: native
+  fragment lifetime/connection-notification serialization, then safe reconnect
+  manager and fresh callback validation; do not repeat this short guard baseline
+  without a change/failure reason. HCI epoch drops remain model-only coverage.
