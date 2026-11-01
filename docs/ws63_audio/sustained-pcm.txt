@@ -153,3 +153,24 @@ Physical-role exchange60s, same93041623 images (2026-11-02)
     artifacts/ws63-audio/pcm-duration60-reverse-evidence-20261102-r1/release.json
   Thus BOTH physical mappings now have one60s plaintext run. One-hour/day,
   encryption, calibrated timing, repeated lifecycle/recovery and SLE still open.
+
+One-hour baseline initiated (2026-11-02; result PENDING)
+  build-pcm-duration3600-node{1,2}-20261102-r1: both retain134 firmware source
+  files matching current component source (same firmware code as930416237),
+  each54 PCM link checks pass, timer audits pass, stack reports retained.
+  Static selected path reservation2480B; allocated audio SRAM inputs69408B.
+  Neither is a complete runtime stack/RAM bound. SHA256 signed images:
+    node1 8ef96206a987de07380c3f38ef46e6939a0a9ee3d49df11e4cb69cf95d52cc1b
+    node2 19db4ab145a2bcd0dd3fe41bce1c8b996561f1d550eae4f721a194c37458c52b
+  flash-pcm-duration3600-node{1,2}-20261102-r1 succeeds; G301/node1,T305/node2.
+  Preflight record: artifacts/ws63-audio/pcm-duration3600-preflight-20261102-r1.json
+  New running campaign: artifacts/ws63-audio/control-pcm-duration3600-20261102-r1
+  Reproduction (mutates boards through authorized reset; captures both UARTs):
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/build-pcm-duration3600-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-duration3600-node2-20261102-r1 --client-serial 23121301 --seconds 3630
+  Both reached real CONFIG/OPEN/START; capture process confirmed live. This is
+  only startup evidence. No1h delivery/resource/clock-wrap verdict exists yet.
+  Poll the live process; do not restart due to silence (no per-frame printing).
+  At completion preserve aggregate failure if present and independently verify
+  formal callback/deadline/content counts,16-bit SDU wrap, timer/credit/stop
+  accounting and source provenance. Then run exchanged physical roles; do not
+  equate one mapping or plaintext stability with M5 or secure final firmware.
