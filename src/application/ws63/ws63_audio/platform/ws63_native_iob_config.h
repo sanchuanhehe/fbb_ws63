@@ -56,6 +56,11 @@ audio_result ws63_native_iob_sync_acquired(void *env);
 typedef struct {
     uint32_t local_tick,clock_offset;
     uint16_t fine,event,data_id,rx_window;
+    uint32_t remote_tick,revision,instant,reference_sequence,span_us;
+    uint64_t reference_age_us;
+    uint16_t remote_fine;
+    uint8_t sed_map[10],map_before_native,map_after_native;
+    int native_result;
 } ws63_iob_event_observation;
 typedef struct {
     uint32_t generation,events,switches,revision,instant,reference_sequence,remote_begin;

@@ -70,6 +70,22 @@ static int wire_record(const char *direction,const audio_iob_wire *w)
     for(unsigned n=0;n<length;n++) osal_printk("%02x",bytes[n]);
     osal_printk("\r\n");return 1;
 }
+static audio_result event_map_evidence(void)
+{
+    ws63_iob_map_status m;audio_result r=ws63_native_iob_map_status(iob,generation,&m);
+    if(r!=AUDIO_OK)return r;
+    osal_printk("[AUDIOCTRL] IOB_EVENT_MAPS generation=%u role=%u anchor=%u group=%u count=%u events=%u fault=%d irq=%d\r\n",
+        generation,role,indication.instant,indication.group_interval,m.startup_count,m.events,m.fault,osal_in_interrupt());
+    for(unsigned n=0;n<m.startup_count;n++) {
+        const ws63_iob_event_observation *o=&m.startup[n];char hex[21];
+        static const char digits[]="0123456789abcdef";
+        for(unsigned j=0;j<10;j++) { hex[j*2]=digits[o->sed_map[j]>>4];hex[j*2+1]=digits[o->sed_map[j]&15]; }hex[20]=0;
+        osal_printk("[AUDIOCTRL] IOB_EVENT_MAP sample=%u local=%u event=%u remote=%u fine=%u revision=%u instant=%u ref=%u age=%u span=%u before=%u after=%u native=%d map=%s irq=%d\r\n",
+            n,o->local_tick,o->event,o->remote_tick,o->remote_fine,o->revision,o->instant,o->reference_sequence,
+            (unsigned)o->reference_age_us,o->span_us,o->map_before_native,o->map_after_native,o->native_result,hex,osal_in_interrupt());
+    }
+    return AUDIO_OK;
+}
 static audio_iob_wire candidate(const audio_radio_reference *r)
 {
     audio_iob_wire w={0};w.set_id=w.group_id=1;
@@ -211,6 +227,7 @@ int audio_iob_lifecycle_poll(void)
     if(channel.state!=WS63_CHANNEL_CLOSED)return 0;
     osal_printk("[AUDIOCTRL] IOB_OWNER_CLOSED epoch=%u generation=%u native_owned=%u retired=%u fault=%d irq=%d\r\n",
         channel.epoch,generation,channel.owned,channel.native_retired,channel.fault,osal_in_interrupt());
+    audio_result evidence=event_map_evidence();if(evidence!=AUDIO_OK)return evidence;
     ws63_native_stats s;ws63_native_iob_stats(&s);
     int parent_alive=ws63_native_llcp_parent_alive(acb,generation);
     uint8_t sed_type=em_get_sed_type(iob);

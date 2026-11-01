@@ -123,3 +123,50 @@ def live_map_checks(data,role,convert_map):
     if role==0:
         checks['live_map_order'] &= positions[1]<data.find(b'] MAP_SUBMIT ')<data.find(b'] MAP_COMPLETE ')<positions[2]<data.find(b'] IOB_STOP_SUBMIT ')<positions[3]
     return checks,samples,rows
+
+
+def event_map_checks(data, role, lifecycle):
+    """Bounded first-eight programmed maps; never PCM or clock calibration proof."""
+    header_fields = 'generation role anchor group count events fault'.split()
+    headers = list(re.finditer(rb'IOB_EVENT_MAPS generation=(\d+) role=(\d+) anchor=(\d+) group=(\d+) count=(\d+) events=(\d+) fault=(-?\d+) irq=0\r?\n', data))
+    fields = 'sample local event remote fine revision instant ref age span before after native'.split()
+    pattern = rb'IOB_EVENT_MAP ' + b' '.join(f.encode()+(rb'=(-?\d+)' if f=='native' else rb'=(\d+)') for f in fields) + rb' map=([0-9a-f]{20}) irq=0\r?\n'
+    matches = list(re.finditer(pattern,data))
+    checks = {'event_map_count':len(headers)==data.count(b'IOB_EVENT_MAPS ')==1 and len(matches)==data.count(b'IOB_EVENT_MAP ')==8,
+              'event_map_fields':False,'event_map_order':False}
+    if not checks['event_map_count']:return checks,{}
+    h=dict(zip(header_fields,map(int,headers[0].groups())))
+    rows=[dict(zip(fields,map(int,m.groups()[:-1])),map=m.groups()[-1].decode()) for m in matches]
+    valid=(h['generation']==1 and h['role']==role and h['count']==8 and h['events']>=8 and h['fault']==0 and
+           h['group']==80 and h['anchor']==lifecycle.get('start',{}).get('remote') and 0<=h['anchor']<2**30)
+    for i,r in enumerate(rows):
+        delta=(r['remote']-h['anchor'])%2**30
+        if delta>=2**29:delta-=2**30
+        offset=delta*125+r['fine'];period=h['group']*125
+        index=(offset+period//2)//period if period else -1
+        r['group_index']=index;r['offset_us']=offset-index*period
+        valid=valid and (r['sample']==i and 0<=r['local']<2**30 and 0<=r['remote']<2**30 and r['event']<65536 and
+            0<=r['fine']<125 and 0<=r['instant']<2**30 and r['ref']>0 and r['age']<=100000 and
+            r['span']==(6000 if role==0 else 6500) and r['before']==r['after']==1 and r['native']==0 and
+            0<int.from_bytes(bytes.fromhex(r['map']),'little')<2**76 and abs(r['offset_us'])<=1000 and index==i)
+    checks['event_map_fields']=bool(valid)
+    checks['event_map_order']=(0<=data.find(b'IOB_OWNER_CLOSED ')<headers[0].start()<matches[0].start() and
+        all(a.end()<=b.start() for a,b in zip(matches,matches[1:])) and matches[-1].end()<=data.find(b'[AUDIOCTRL] IOB_END '))
+    return checks,{'header':h,'samples':rows}
+
+
+def event_map_pair_matches(boards):
+    """Same negotiated group, G-reference window and installed SED bits.
+
+    Local revision numbers need not agree. This strengthens evidence but does
+    not waive construction-map equality or prove all subsequent RF events.
+    """
+    rows=[b.get('event_maps',{}) for b in boards.values()]
+    if len(rows)!=2 or not all(rows):return False
+    a,b=rows
+    if (a['header']['anchor'],a['header']['group'])!=(b['header']['anchor'],b['header']['group']):return False
+    if sorted([a['header']['role'],b['header']['role']])!=[0,1]:return False
+    if len(a['samples'])!=8 or len(b['samples'])!=8:return False
+    return all(x['group_index']==y['group_index']==i and x['map']==y['map'] and
+               abs(x['offset_us']-y['offset_us'])<=1000 and x['before']==x['after']==y['before']==y['after']==1 and
+               x['native']==y['native']==0 for i,(x,y) in enumerate(zip(a['samples'],b['samples'])))

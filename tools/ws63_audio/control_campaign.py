@@ -38,6 +38,7 @@ def main():
                       'iob_reject_audit':m.get('iob_reject_audit',False),
                       'iob_establish_audit':m.get('iob_establish_audit',False),
                       'channel_owner_audit':m.get('channel_owner_audit',False),
+                      'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)

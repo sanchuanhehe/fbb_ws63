@@ -7,6 +7,36 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_event_map_same_group_and_readback(self):
+        from map_evidence import event_map_checks,event_map_pair_matches
+        def trace(role,anchor):
+            log=b'IOB_OWNER_CLOSED epoch=1\n'+f'IOB_EVENT_MAPS generation=1 role={role} anchor={anchor} group=80 count=8 events=150 fault=0 irq=0\n'.encode()
+            for i in range(8):
+                remote=(anchor+i*80-(5 if role else 1))%2**30
+                log+=f'IOB_EVENT_MAP sample={i} local={1000+i*80} event={i} remote={remote} fine=0 revision={1+role} instant=200 ref=10 age=500 span={6500 if role else 6000} before=1 after=1 native=0 map=ffffffffffffffffff0f irq=0\n'.encode()
+            return log+b'[AUDIOCTRL] IOB_END role=0\n'
+        for anchor in (1000,2**30-160,0):
+            boards={}
+            for role in (0,1):
+                data=trace(role,anchor)
+                checks,row=event_map_checks(data,role,{'start':{'remote':anchor}})
+                self.assertTrue(all(checks.values()),checks);boards[role]={'event_maps':row}
+                for old,new in ((b'after=1',b'after=0'),(b'native=0',b'native=-7'),(b'age=500',b'age=100001'),
+                                (b'sample=0',b'sample=1'),(b'fine=0',b'fine=125'),(b'irq=0',b'irq=1'),
+                                (b'events=150',b'events=7'),(b'IOB_OWNER_CLOSED',b'MISSING'),(b'count=8',b'count=7')):
+                    self.assertFalse(all(event_map_checks(data.replace(old,new,1),role,{'start':{'remote':anchor}})[0].values()),(old,new))
+            self.assertTrue(event_map_pair_matches(boards))
+            boards[1]['event_maps']['samples'][0]['map']='feffffffffffffffff0f'
+            self.assertFalse(event_map_pair_matches(boards))
+
+    def test_event_map_missing_or_wrong_group(self):
+        from map_evidence import event_map_checks,event_map_pair_matches
+        self.assertFalse(all(event_map_checks(b'',0,{})[0].values()))
+        self.assertFalse(event_map_pair_matches({}))
+        a={'header':{'role':0,'anchor':1,'group':80},'samples':[]}
+        b={'header':{'role':1,'anchor':81,'group':80},'samples':[]}
+        self.assertFalse(event_map_pair_matches({0:{'event_maps':a},1:{'event_maps':b}}))
+
     def test_native_channel_owner_sequence(self):
         from lifecycle_evidence import channel_owner_checks
         log=(b'IOB_WIRE payload=00\n'

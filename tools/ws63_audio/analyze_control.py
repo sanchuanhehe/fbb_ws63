@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
 from lifecycle_evidence import lifecycle_checks, pcm_pdu_checks, periodic_sdu_checks, periodic_pair_matches, channel_owner_checks
-from map_evidence import map_transaction_checks, map_pair_matches, classification_checks, live_map_checks
+from map_evidence import event_map_checks, event_map_pair_matches, map_transaction_checks, map_pair_matches, classification_checks, live_map_checks
 
 
 def native_sed_map(protocol):
@@ -225,6 +225,11 @@ def analyze(out, *, result_path=None):
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row
         if lifecycle: boards[sn]['lifecycle']=lifecycle
+        checks['event_map_manifest']=bool(expected.get('event_map_audit'))==bool(b'IOB_EVENT_MAPS ' in data)
+        if expected.get('event_map_audit'):
+            extra,event_maps=event_map_checks(data,native_role,lifecycle);checks.update(extra)
+            boards[sn]['event_maps']=event_maps
+        boards[sn]['pass']=all(checks.values())
         if timing_row: boards[sn]['tx_timing']=timing_row
         if periodic: boards[sn]['periodic_sdu']=periodic
         if parents: boards[sn]['parent_contexts']=parents
@@ -252,14 +257,17 @@ def analyze(out, *, result_path=None):
     same_config=not config_audit or config_pair_matches(boards)
     event_audit=any(e.get('service_event_audit') for e in manifest['expected_boards'].values())
     same_events=not event_audit or event_pair_matches(boards)
+    event_map_audit=any(e.get('event_map_audit') for e in manifest['expected_boards'].values())
+    same_event_maps=not event_map_audit or event_map_pair_matches(boards)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events and same_event_maps,
             'service_event_pair_matches':same_events if event_audit else None,
             'service_config_pair_matches':same_config if config_audit else None,
             'service_db_pair_matches':same_service if service_audit else None,
             'property_pair_matches':same_properties if property_audit else None,
             'periodic_counter_pair_matches':same_sdu if sdu_audit else None,
             'native_map_transaction_matches':same_transaction if map_audit else None,
+            'iob_event_maps_match':same_event_maps if event_map_audit else None,
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}

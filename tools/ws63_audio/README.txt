@@ -852,3 +852,17 @@ no device effects. analyze_control.py RUN --output NEW_JSON independently reads
 retained UART/campaign metadata; it never flashes/resets. Write reassessment to
 a new path, not over a historical result. Firmware build/flash/campaign commands
 and effects are documented in the preceding sections.
+
+Startup event maps (2026-11-01)
+-----------------------------
+The existing first8 event snapshots now include projected G time, map version/
+effective instant and SED readback before/after the original native callback.
+They are printed by the Host task after retirement. map_evidence.py reuses the
+map evidence module; test_control.py covers malformed traces and30bit wrap.
+ python3 tools/ws63_audio/test_control.py
+ python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+Python3 inputs are synthetic records or saved UART/campaign metadata; outputs
+are unittest results or an independent JSON verdict. Neither command touches
+devices. New builds set event_map_audit, and missing evidence fails. Existing
+construction-map equality remains required. Only the first8 groups are sampled,
+not the whole stream; see docs/ws63_audio/startup-event-maps.txt for boundaries.

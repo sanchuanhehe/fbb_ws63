@@ -247,6 +247,7 @@ audio_result ws63_native_iob_sync_acquired(void *env)
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
+    binding *sample_owner=NULL;unsigned sample_index=0;uint32_t sample_generation=0;
     unsigned k=osal_irq_lock();
     uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
     binding *b=owned(env);
@@ -307,8 +308,16 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 /* Fixed startup observations, copied to task context later.
                  * Native start copies env164 to SED76 then increments it. */
                 if(b->map_status.startup_count<8) {
-                    ws63_iob_event_observation *o=&b->map_status.startup[b->map_status.startup_count++];
-                    *o=(ws63_iob_event_observation){get32(info),get32(env+84),get16(info+10),counter,get16(env+164),s[10]};
+                    sample_owner=b;sample_generation=b->config.generation;
+                    sample_index=b->map_status.startup_count++;
+                    ws63_iob_event_observation *o=&b->map_status.startup[sample_index];
+                    *o=(ws63_iob_event_observation){.local_tick=get32(info),.clock_offset=get32(env+84),
+                        .fine=get16(info+10),.event=counter,.data_id=get16(env+164),.rx_window=s[10],
+                        .remote_tick=map.remote_begin.coarse,.remote_fine=map.remote_begin.fine_us,
+                        .revision=map.revision,.instant=map.instant,.reference_sequence=map.reference_sequence,
+                        .reference_age_us=map.reference_age_us,.span_us=(uint32_t)b->config.reservation_ticks*125u+250u,
+                        .map_before_native=1,.native_result=-1};
+                    memcpy(o->sed_map,map.sed_map,10);
                 }
             } else {
                 b->map_status.fault=r;ws63_native_iob_fail(b->handle,b->config.generation,r);
@@ -321,7 +330,22 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
     }
     osal_irq_restore(k);
 #endif
-    return native_evt_task_gle_iob_start_cbk(task,event_info);
+    int result=native_evt_task_gle_iob_start_cbk(task,event_info);
+#ifdef WS63_AUDIO_LLCP
+    /* Observe original programming without changing its result or scheduling.
+     * Fixed first8 records only; no formatting/allocation/application callbacks.
+     * A retired/replaced owner cannot certify the old record's readback. */
+    if(sample_owner) {
+        k=osal_irq_lock();
+        if(owned(env)==sample_owner && sample_owner->config.generation==sample_generation) {
+            ws63_iob_event_observation *o=&sample_owner->map_status.startup[sample_index];
+            o->native_result=result;
+            o->map_after_native=(uint8_t)map_matches(sed(sample_owner->handle),o->sed_map);
+        }
+        osal_irq_restore(k);
+    }
+#endif
+    return result;
 }
 audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out)
 {

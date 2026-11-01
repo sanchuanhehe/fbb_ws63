@@ -1,0 +1,88 @@
+Startup event map evidence — 2026-11-01
+======================================
+Predecessor:b7eab8e7bd653c42bff7ae79281bed1f0358a9c7. M0-M5 remains ACTIVE.
+Motivation: control-release-indication-reverse-20261101-r1 failed overall on
+different construction maps despite80/80 PCM and cleanup. See release-indication.
+Do not discard that failure or call an unchanged rerun a repair.
+
+Implementation
+--------------
+ws63_native_iob_config extends the EXISTING fixed first8 event snapshots with
+the projected G-time window, selected map/revision/instant, actual reference
+sequence/age, full protected window span, and native return/readback results.
+The pre-native snapshot is taken only after LM/SED installation has matched.
+After the original start callback returns, the same live generation/owner is
+checked again before certifying the SED readback. Native failure or map corruption
+is recorded without changing its return value or repairing the SED. A retired
+owner cannot certify an old event. No heap, printing, application callback,
+new timer or selection-policy change is introduced in this ISR path.
+The original callback still runs once, including legacy/unowned traffic.
+Pinned disassembly in build-event-map-node1-20261101-r1/linked.asm shows original
+native_evt_task_gle_iob_start_cbk returning0 after normal TX programming, and-1
+on its stop gate; the snapshot follows its skip/stop eligibility conditions.
+
+The commissioning Host task prints one bounded header and8 records AFTER
+native/data retirement, before IOB_END. Each map line is one printk invocation.
+This is selected/programmed map evidence, NOT proof of RF delivery, drift bound,
+encryption, continuous operation or calibrated PCM latency. PCM verdicts remain
+the separate task-callback content/count/resource checks.
+
+Independent checks and unchanged gates
+--------------------------------------
+map_evidence.event_map_checks validates count/order, actual negotiated anchor,
+80tick10ms profile, reference age<=100ms, map width, before/after readback and
+native return. Modular30bit G-time windows are matched to their nearest
+negotiated group; first8 must be indices0..7 within1ms of that group anchor.
+The1ms allowance covers the known startup advance/window, NOT an E2E clock
+calibration claim. The selected protected window span is6000us G /6500us T.
+event_map_pair_matches compares installed map bits for the same8 groups with
+opposite roles, common anchor/period and bounded G-time displacement. Local
+revision counters may differ; no equality of those counters is assumed.
+New manifests require these records. Historical manifests cannot accidentally
+claim this coverage. The existing cross-board construction-map equality gate
+remains mandatory as well; new snapshots do not silently waive old failures.
+
+Verification scope
+------------------
+host-event-map-20261101-r1:27 ASan/UBSan groups (existing LSan/ptrace restriction).
+Native stub checks actual snapshot contents, post-native corruption/error,
+task-only reads and fixed8 retention across12 events.29 Python evidence groups
+include missing/corrupt/readback/IRQ/stale/duplicate records, wrong group and
+30bit wrap vectors. Models do not prove native RF behaviour.
+Both normal RISC-V builds and pinned ABI/link audits pass:
+build-event-map-node{1,2}-20261101-r1. Signed application SHA256:
+node1:8fcb376632736acd82b46ffea4365d53e73f2b76369e477251dbcdd3269b3a4b
+node2:6cd8ed8ab042d00ef081c30e732b44bd54681093791737613bb67080ae7a291e
+control-event-map-reverse-20261101-r1 (305G/301T): overall PASS; independent
+replay matches. Both first8 groups select3f00fcffffffbfceff0f, revision4,
+instant61600, anchor64020; before/after readback1 and native result0 for all16
+records. References are341..887us old across the first samples (all retained
+sample ages315..887us). G window starts125us before each group, T starts628us
+early for groups0/1, then164..165us early after acquisition. These are protected
+window positions, NOT calibrated PCM one-way latency. Both report142 programmed
+events; only8 are sampled. Both task PCM callbacks receive80/80 frames; real
+termination and resource checks pass.60s capture includes the ~0.8s fixture.
+Construction maps also match in this run: the earlier differing-map failure
+has NOT been reproduced or repaired. There is no forward RF run on this build,
+no forced map-transition test and no whole-stream event-map equality proof.
+The historical reverse failure and initial-map gate remain open/unchanged.
+Raw evidence stays artifacts/ws63-audio; post-commit release.json in
+startup-event-maps binds committed source, tests, firmware and raw logs.
+
+Reproduction
+------------
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_control.py
+Use tools/ws63_audio/README.txt standard build/flash/campaign commands with
+--control-node N --iob-establish --pcm-pdu --service-db --service-properties
+--service-config --pcm-prefill --pcm-source-stall. Flash only the authorized
+23121301/23121305 application partition; UART460800. Analyzer replay reads
+retained UART and metadata without touching devices. Use new output names.
+
+Remaining integration
+---------------------
+Retain the unresolved construction-map failure and these enforced observations
+while connecting admitted per-AP configuration/SSAP OPEN to normal LLCP/native owner
+and real path installation. No synthetic ready event, private coordination or
+debugger parameters. Active release, public continuous PCM, security, recovery,
+latency,640B, long-run resources and ordinary SLE/GT-TE still need completion.
