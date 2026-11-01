@@ -1,5 +1,83 @@
 Sustained digital PCM fixture and evidence (2026-11-02)
 
+Latest source-phase candidate,79eea112: G301/T30560s (2026-11-02)
+  No-loss/no-restart build-pcm-source-origin-duration60-node{1,2}-20261102-r1;
+  no media-loss or acquisition fixture. Same320B/10ms,60ms cache,2credits.
+  Source-origin initial alignment is described in startup-supply.txt; it does
+  not discipline subsequent source/radio frequency drift.
+  Signed node1 adfa9ac5b19c4a151e48fd8beacb70ac791a36456ed997818386e5951180a1dc
+  Signed node2 497676054984ba302f454bab167a2e5c5398115576aee73cfb491d8add2f786f
+  Build evidence source-origin-duration60-build-evidence-20261102-r1 indexes546
+  files. Both140 component-source snapshots match current implementation; both
+  timer audits pass; selected static OPEN2432B, component SRAM70440B each.
+
+  control-pcm-source-origin-duration60-20261102-r1 finishes control_complete
+  at69.767721s after resets; local streams60080887/60045228us. Formal application
+  RX5999/6000, submitted6000/6004, consumed5993/5997, bad/duplicate/zero0/0.
+  Source skip/rejection0, RX late/reorder/overflow0, native RX errors0.
+  Raw directional formal delivery: G->T6000/6000; T->G5999/6004 (99.9167%).
+  This finite raw ratio includes startup/stop boundaries, not the M5 sustained
+  by-deadline delivery proof. Do not silently remove stop-tail data from counts.
+
+  Boundary ledger: G native RX6004 = service stopped4 + periodic pushed6000;
+  public ingress6000 = formal accepted5999 + reject_state1. T native/public6000.
+  G/T public cancel_after6/3 accounts received-minus-consumed; no expired frames.
+  Native TX6000/6004 all programmed, retired and collected; queued/inflight/DONE0,
+  native resources/TXPD/buffers0 and public TX/RX pools0,credit2 at release.
+  Actual termination: T term_queued1/ack1; G term_rx1; no term failure.
+  All TX outcomes remainUNCONFIRMED; resource retirement is not an ACK claim.
+
+  Native submit->program mean4557.124/3937.840us,max4635/4285us;
+  native retirement->Host take mean648.626/269.439us,max2571/833us.
+  Source task lateness max487/801us; no skipped nominal source periods.
+  T RX tracker159 requested/applied,161 busy skips,invalid/fault/pending0;
+  this is RX centering, not continuous TX source phase control.
+  Host stack peak2920/8192B each,overflow0;60 steady checkpoints with8 retained
+  records each. Local RX-to-consume max67040/60380us; no inter-device calibration
+  or<=100ms E2E proof. First-four source/native integrity and sample CRCs pass;
+  on-device content validation covers delivered frames, not cancelled data.
+
+  Archived full replay equals original exactly. Original aggregateFAIL retains
+  pcm_callback_counts (legacy<1000frame gate) and pcm_tx_success (UNCONFIRMED
+  outcomes counted in tx_error); independent explicit-duration and resource
+  observations pass their documented scopes. Neither result is rewritten.
+  Images flashed through authorized serial_flash, flash/reset exits0 both.
+  Reproduction: existing build command below with --pcm-duration-ms60000; use
+  above source-origin builds, --client-serial23121301 --seconds90 for capture.
+  Read-only replay uses that campaign's archived analyze_control.py. This is
+  one plaintext60s run, not1h/24h,security,SLE or full M0-M5 acceptance.
+
+Physical exchange with identical images: G305/T30160s
+  control-pcm-source-origin-duration60-reverse-20261102-r1 finishes normally
+  at69.598113s; local streams60080851/60058597us. Submitted6000/6005,
+  formalRX6000/6000, consumed5994/5997, content/duplicate/zero0/0. Source skips
+  and rejected submissions0; RX late/reorder/overflow/native error0. Public and
+  native queues/TXPD/buffers0,free credits2; native retired=collected6000/6005.
+  T termination queued1/ACK1; G indication1. Host peaks2920/8192B,overflow0.
+  Raw G->T delivery6000/6000,T->G6000/6005 (99.9167%). G service stopped4 and
+  public reject_state1 account5 not delivered; cancel_after6/3 account unconsumed
+  formal frames. Native queue means4578.735/4447.512us,max4659/4949us;
+  retirement->take means652.759/262.601us,max2388/928us. T169 RX tracking updates
+  applied,171busy,invalid/fault/pending0; source lateness max446/1471us.
+  Local RX-to-consume max67964/61042us is not calibrated E2E latency.
+
+  Original fullFAIL additionally includes G parent_count/fields/maps/revalidation:
+  raw parent sample1 is split after 'peer=' by 'xo update temp:4,diff:0,...'.
+  The remaining address/maps/revalidation text follows on the next line. Producer
+  audio_control.c emits this record in multiple osal_printk calls. This is direct
+  evidence of log interleaving, not permission to silently reconstruct a PASS.
+  The full replay reproduces all failures. Sample2 is intact; no Parent/ABI
+  acceptance waiver is inferred from successful PCM. Make this bounded snapshot
+  a single log record in a future candidate; do not change current test firmware
+  or erase this capture. Explicit duration and ownership checks pass separately.
+
+  Both roles'85 evidence files plus referenced546-file build index are pinned in
+  source-origin-duration60-hardware-evidence-20261102-r1/release.json; includes
+  four successful flash/reset records, raw UART, archived tools and independent
+  replays. Reproduce the same campaign with --client-serial23121305 --seconds90.
+  M5 is still incomplete. Next1h candidate keeps the exact phase implementation
+  with --pcm-duration-ms3600000, not a claim of continuous source clock control.
+
 Purpose
   Advance the existing formal320B/10ms duplex PCM source/sink beyond3s. Preserve
   original3s and two1s restart defaults and every historical aggregate result.

@@ -717,3 +717,21 @@ evidence, not full acceptance. Original fullFAIL and old loss/trace failures sta
 See startup-supply.txt and source-origin-hardware-evidence-20261102-r1 for precise
 hashes and reproduction. No-loss60s builds are ready; sustained margin and eventual
 clock discipline remain to validate without increasing credits or60ms cache.
+
+## H32: Initial-phase candidate sustained for60s in both physical mappings
+
+The reference design separation of source period, native opportunities and
+playback cache remains explicit. With79eea112 and unchanged10ms/320B/60ms/2credits,
+G301/T305 formalRX5999/6000 and G305/T3016000/6000 follow normal SSAP START,
+STOP/RELEASE. No source skip/rejection, bad/duplicate PCM or zero-fill occurred;
+native retirement/collection and final resources account. Native queue means
+remain about3.94..4.58ms; these local stages are not end-to-end latency.
+
+This demonstrates bounded task supply for these intervals, not automatic ongoing
+source/radio frequency lock. T RX tracking is separately measured and cannot
+stand in for that missing TX clock discipline. No Hi3322 timing units, adaptive
+mode thresholds, hardware ACK or codec performance are inferred. All original
+full failures remain, including one parent snapshot interrupted by XO logging.
+See sustained-pcm.txt and the85-file source-origin-duration60-hardware evidence
+index for exact raw counts, stop-tail accounting, firmware hashes and commands.
+Proceed to the1h candidate and missing timing/recovery/security work; M0-M5 open.
