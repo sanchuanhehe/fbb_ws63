@@ -249,6 +249,9 @@ def analyze(out, *, result_path=None):
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
+            if expected.get('pcm_media_loss_node')==expected['node']:
+                from pcm_recovery_evidence import observe_media_loss
+                boards[sn]['media_loss_observation']=observe_media_loss(pcm_raw,expected['node'])
             if expected.get('pcm_stop_test_node'):
                 boards[sn]['application_stop_observation']=application_stop_checks(pcm_raw,expected['node'],expected['pcm_stop_test_node'],service_row,expected.get('pcm_preinit_stop_probe',False))
             if expected.get('pcm_restart_experiment'):

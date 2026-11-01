@@ -465,6 +465,44 @@ def audit_pcm_session_link(disassembly):
     return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks}
 
 
+def media_loss_link_audit(disassembly):
+    # Multiple objects have static received/fault symbols. Select their actual
+    # unique call bodies, not the first same-named function in the ELF.
+    bodies=re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    rx=[(a,n,c) for a,n,c in bodies if '<audio_media_loss_probe_drop>' in c]
+    faults=[(a,n,c) for a,n,c in bodies if '<audio_media_loss_probe_report>' in c]
+    if len(rx)!=1 or len(faults)!=1:raise RuntimeError('Ambiguous media loss call-site owners')
+    code=rx[0][2]
+    instructions=[(int(a,16),op,args.strip()) for a,op,args in re.findall(
+        r'^\s*([0-9a-f]+):\s+[0-9a-f]+\s+(\S+)\s*(.*)$',code,re.M)]
+    def call(name):
+        found=[i for i,(_,op,args) in enumerate(instructions) if op in ('jal','jal16','j') and '<'+name+'>' in args]
+        if len(found)!=1:raise RuntimeError('Missing or ambiguous media loss edge:'+name)
+        return found[0]
+    drop=call('audio_media_loss_probe_drop');ingress=call('audio_backend_receive')
+    arm=call('audio_media_loss_probe_accepted');by_address={a:i for i,(a,_,_) in enumerate(instructions)}
+    def target(i,op,prefix=''):
+        if i>=len(instructions) or instructions[i][1]!=op:return None
+        m=re.fullmatch(re.escape(prefix)+r'([0-9a-f]+) <[^>]+>',instructions[i][2])
+        return by_address.get(int(m[1],16)) if m else None
+    # GCC lays the drop block AFTER ingress and branches backward on allow.
+    # Text order is not execution order. Require the actual branch destinations:
+    # STREAMING enters drop, zero returns to ingress, nonzero goes to popret.
+    allowed=target(drop+1,'beqz','a0,');rejected=target(drop+2,'j')
+    streaming=[target(i,'beqi','a0,4,') for i in range(ingress)]
+    plain={'lw','mv','lbu','lhu','addi'}
+    checks={'streaming_enters_drop_block':any(t is not None and ingress<t<=drop and
+                all(op in plain or '<uapi_tcxo_get_us>' in args for _,op,args in instructions[t:drop]) for t in streaming),
+            'allowed_ingress_after_drop':allowed is not None and allowed<=ingress and
+                all(op in plain for _,op,_ in instructions[allowed:ingress]),
+            'rejected_drop_returns_without_ingress':rejected is not None and instructions[rejected][1]=='popret',
+            'arm_after_public_ingress':ingress<arm,
+            'fault_reports_fixture':len(faults)==1}
+    if not all(checks.values()):raise RuntimeError('Media loss fixture call order:'+repr(checks))
+    return {'scope':'test-only Host drop placement; not hardware recovery acceptance','checks':checks,
+            'receive_function':rx[0][:2],'fault_function':faults[0][:2]}
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
@@ -483,6 +521,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--pcm-duration-ms',type=int,help='explicit single-stream duration1000..86400000ms, multiple of10; excludes failure/stop/restart/fragment fixtures')
+    p.add_argument('--pcm-media-loss-node',type=int,choices=(1,2),help='test-only: one1500ms Host media drop after20 admitted frames on selected node; requires recovery, excludes other injections')
     p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
     p.add_argument('--pcm-stop-node',type=int,choices=(1,2),help='test-only: node requests stop from its 40th formal PCM RX callback; excludes automatic restart')
     p.add_argument('--pcm-fail-node',type=int,choices=(1,2),help='test-only: fail one connected attempt on this node after a successful acquisition')
@@ -498,6 +537,8 @@ def main():
             p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
         if a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
             p.error('explicit duration excludes restart/stop/acquisition/fragment fixtures')
+    if a.pcm_media_loss_node and (not a.pcm_recovery or a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe or (a.pcm_duration_ms is not None and a.pcm_duration_ms<3000)):
+        p.error('media loss requires recovery and>=3000ms duration; excludes restart/stop/acquisition/fragment fixtures')
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
@@ -542,6 +583,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
+    env['WS63_AUDIO_PCM_MEDIA_LOSS_NODE']=str(a.pcm_media_loss_node or 0)
     env['WS63_AUDIO_PCM_STOP_NODE']=str(a.pcm_stop_node or 0)
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
@@ -672,6 +714,13 @@ def main():
         f"{out/'loaderboot.bin'}|0x0|0x200000|0",
         f"{out/(prefix+'-sign.bin')}|0x230000|{signed.stat().st_size:#x}|1",
     ])
+    if a.pcm_session:
+        selected=a.pcm_media_loss_node==a.control_node
+        present=' audio_media_loss_probe_drop' in nm
+        if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
+        if selected:
+            checks=media_loss_link_audit(disassembly)
+            (out/'media-loss-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     files={str(q.relative_to(out)):{'size':q.stat().st_size,'sha256':hashlib.sha256(q.read_bytes()).hexdigest()}
            for q in sorted(out.rglob('*')) if q.is_file()}
     (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
@@ -683,6 +732,7 @@ def main():
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
+        'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,
         'pcm_preinit_stop_probe':bool(a.pcm_stop_node),
         'hci_fragment_probe':a.hci_fragment_probe,

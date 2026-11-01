@@ -122,23 +122,81 @@ def observe_partial(data,node,step):
             'zero_fill_free':passed and metrics.get('zero')==0,'full_acceptance':False}
 
 
+def observe_media_loss(data,node):
+    """Test-only Host loss despite continuing ingress, then a fresh formal stream.
+
+    ARM time follows the last accepted ingress; its delta is an observation,
+    not an exact measurement of the core's last_rx + 1s watchdog threshold.
+    """
+    arms=_records(data,'MEDIA_LOSS_ARM');faults=_records(data,'MEDIA_LOSS_FAULT')
+    checks={'one_boot':data.count(b'[AUDIOPCM] BOOT ')==1,
+            'one_fixture':len(arms)==len(faults)==1,'old_formal_start':False,
+            'old_formal_receive':False,'identity':False,'timeout_fault':False,
+            'continued_host_ingress':False,'safe_retirement_and_formal_resume':False}
+    metrics={};recovery=observe(data,node)
+    if checks['one_fixture']:
+        ai,a=arms[0];fi,f=faults[0]
+        starts=[e for i,e in _records(data,'EVENT') if i<ai and e.get('type')==0 and
+                e.get('op')==3 and e.get('result')==0 and e.get('state')==4 and
+                e.get('generation')==a.get('generation') and e.get('irq')==0]
+        retired=_records(data,'REARM_RETIRED')
+        checks['old_formal_start']=len(starts)==1
+        checks['identity']=(ai<fi and a.get('parent',0)>0 and a.get('generation',0)>0 and
+            a.get('parent')==f.get('parent') and a.get('generation')==f.get('generation') and
+            a.get('accepted')==20 and a.get('irq')==f.get('irq')==0 and
+            a.get('end_us',0)-a.get('start_us',0)==1500000)
+        checks['old_formal_receive']=(len(retired)==1 and retired[0][0]>fi and
+            retired[0][1].get('parent')==a.get('parent') and
+            retired[0][1].get('core_generation')==a.get('generation',0)+1 and
+            retired[0][1].get('received',0)>=4)
+        # Core FAULT may precede the backend's fixture report on its next poll.
+        events=[e for i,e in _records(data,'EVENT') if i>ai and e.get('type')==3 and
+                e.get('generation')==a.get('generation') and e.get('state')==7 and
+                e.get('result')==-8 and e.get('irq')==0]
+        checks['timeout_fault']=(f.get('reason')==-8 and len(events)==1 and
+            900000<=f.get('fault_us',0)-a.get('start_us',0)<1500000)
+        checks['continued_host_ingress']=(f.get('dropped',0)>=75 and
+            a.get('start_us',0)<=f.get('first_us',-1)<=f.get('last_us',-1)<=f.get('fault_us',-1)<a.get('end_us',0) and
+            f.get('last_us',0)-f.get('first_us',0)>=900000 and
+            0<f.get('max_gap_us',0)<=50000)
+        metrics={k:f.get(k) for k in ('dropped','first_us','last_us','max_gap_us','fault_us')}
+        metrics['arm_to_fault_us']=f.get('fault_us',0)-a.get('start_us',0)
+    checks['safe_retirement_and_formal_resume']=recovery['formal_rx_resumed']
+    return {'scope':'one diagnostic Host drop window; NOT RF loss, peer-ready timing or M0-M5 acceptance',
+            'pass':all(checks.values()),'checks':checks,'metrics':metrics,'recovery':recovery,
+            'full_acceptance':False}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('run',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--partial-attempt',action='store_true',help='explicit one-shot acquisition fixture; no peer reset required')
+    parser.add_argument('--media-loss',action='store_true',help='explicit one-shot Host media-loss fixture; no peer reset')
     args=parser.parse_args();campaign=json.loads((args.run/'campaign.json').read_text())
+    if args.media_loss and args.partial_attempt:parser.error('select one observation fixture')
     fault=campaign.get('fault_injection',{});target=fault.get('serial');boards=campaign['expected_boards']
-    if not args.partial_attempt and (not fault.get('executed') or fault.get('exit')!=0 or target not in boards):parser.error('completed authorized peer-reset campaign required')
+    if args.media_loss:
+        selected=(campaign.get('media_loss_probe') or {}).get('node')
+        if type(selected) is not int or selected not in (1,2) or fault or len(boards)!=2 or any(
+                type(b.get('pcm_media_loss_node')) is not int or b['pcm_media_loss_node']!=selected or
+                b.get('pcm_fail_acquisition') or b.get('pcm_stop_test_node') or b.get('pcm_restart_experiment') for b in boards.values()):
+            parser.error('matching unmixed media loss fixture required')
+    if not args.partial_attempt and not args.media_loss and (not fault.get('executed') or fault.get('exit')!=0 or target not in boards):parser.error('completed authorized peer-reset campaign required')
     result={'scope':'independent recovery observation; original control-result is unchanged','source_hashes':{},'boards':{},'full_acceptance':False}
     for sn,b in boards.items():
-        if args.partial_attempt:
+        if args.media_loss:
+            if b['node']!=selected:continue
+        elif args.partial_attempt:
             probe=b.get('pcm_fail_acquisition')
             if not probe or probe.get('node')!=b['node']:continue
         elif sn==target:continue
         if not b.get('pcm_recovery_experiment') or b.get('hci_fragment_probe'):parser.error('probe-free recovery candidate manifest required')
         path=args.run/(sn+'.uart.bin');raw=path.read_bytes();result['source_hashes'][str(path)]=hashlib.sha256(raw).hexdigest()
-        result['boards'][sn]=observe_partial(raw,b['node'],probe.get('after')) if args.partial_attempt else observe(raw,b['node'])
+        if args.media_loss:raw=raw[campaign.get('reset_offsets',{}).get(sn,0):]
+        result['boards'][sn]=(observe_media_loss(raw,b['node']) if args.media_loss else
+            observe_partial(raw,b['node'],probe.get('after')) if args.partial_attempt else observe(raw,b['node']))
     if len(result['boards'])!=1:parser.error('exactly one selected observation board required')
     with args.output.open('x') as f:f.write(json.dumps(result,indent=2)+'\n')
-    print(json.dumps(result,indent=2));return 0 if all(b['formal_pcm_after_partial_retirement' if args.partial_attempt else 'formal_rx_resumed'] for b in result['boards'].values()) else 1
+    key='pass' if args.media_loss else 'formal_pcm_after_partial_retirement' if args.partial_attempt else 'formal_rx_resumed'
+    print(json.dumps(result,indent=2));return 0 if all(b[key] for b in result['boards'].values()) else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

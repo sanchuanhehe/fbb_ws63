@@ -215,3 +215,57 @@ Public media-starvation exit (2026-11-02; candidate, no hardware acceptance)
   automatic normal re-establishment, stop cancellation during recovery, both
   roles, resource/latency/deadline accounting,32-event radio-sync recovery,
   secure transport, full SLE and original M0-M5 repetition/long-run gates.
+
+Directed Host media-loss fixture (2026-11-02; hardware initially PENDING)
+  The c4159d713 persistent-public-starvation exit now has a test-only two-board
+  fixture, not a change to transport/wire format. --pcm-media-loss-node1 or2
+  (separate CLI arguments) selects one node in both build manifests. Only that
+  node compiles audio_media_loss_probe.c / WS63_AUDIO_MEDIA_LOSS_PROBE. Normal
+  PCM builds and the peer do not contain the probe symbol. It uses64 static
+  bytes owned by the existing Host task, no IRQ application work or allocation.
+
+  app/audio_session_backend.c received() retains identity validation, then calls
+  a one-shot drop gate before public ingress. After20 successful public enqueue
+  admissions while STREAMING, the gate discards only that parent/core generation
+  for1500000us; other generations bypass. Periodic/ISR/native receive continues,
+  borrowed storage is released by the existing owner after callback return.
+  Nothing writes descriptor flags, credit or public last_rx. A true backend
+  fault emits the bounded aggregate once. There is no rearm API for the fixture.
+  This reproduces continuing native/Host input with missing formal public data;
+  it is NOT RF interference, lost synchronization, or a physical remote reset.
+
+  ARM / FAULT records report local tcxo timestamps, admission/drop counts and
+  maximum gap between drops. observe_media_loss() requires old formal START,
+  old callback count, continuing Host ingress spanning at least900ms, actual
+  TIMEOUT fault, quiet old pools, new parent/core identity and CRC-validated
+  formal callback/consume after normal re-establishment. The core threshold is
+  exactly1000000us in model tests; ARM is captured after its last_rx timestamp,
+  so the observed ARM-to-fault delta is not the precise timer origin. No claim
+  of RF continuity at each instant or calibrated E2E derives from these logs.
+  Existing aggregate FAIL and original fault reports remain untouched. New
+  observation PASS would certify only this directed case, never all recovery.
+  A5s local-fault-to-RX flag is separate from unmeasured peer-ready-to-RX time.
+
+  Tools: build_audio.py validates mutually exclusive injections and checks the
+  selected/peer ELF probe presence. media_loss_link_audit follows actual branch
+  targets: GCC places the drop block after ingress text and branches backward
+  to allow delivery. r1 build compiled but its text-order audit failed; preserve
+  that log. r2 five branch/call checks pass, with model negative branches/data
+  references rejected. control_campaign.py checks matching manifests, excludes
+  external peer reset, preserves the entire fault observation window and saves
+  pcm_recovery_evidence.py. analyze_control.py adds an optional observation only;
+  no original acceptance gate is relaxed. Missing/reset/duplicate trace fails.
+
+  Host72 ASan/UBSan models PASS, including one-shot/generation/task/time guards;
+  all140 retained component files match each r2 build and host test sources.
+  Python23 observation/trigger/link tests PASS. Both r2 candidates build, all
+  existing Host50/HCI31/connection20/LLCP63/PCM55/config34/service12/recovery13
+  checks pass; timer audits pass. Selected OPEN reservation2480B each; component
+  SRAM input sum70004B selected,69940B peer. These exclude full vendor/dynamic/
+  EM/context budgets and are not runtime peak bounds. Host stack remains8192B.
+  Signed image SHA-256:
+    node1 7fc65a84eaad11885f9af9cb419b2eac8bb7e7ec1e6b46b3b22792b3263c4eac
+    node2 92c22615c737e5557f35e93f5c09645dee1da8b188a9d7dee9458f15357f1bd3
+  Evidence:artifacts/ws63-audio/media-loss-fixture-evidence-20261102-r1/result.json.
+  Build names build-pcm-media-loss-node{1,2}-20261102-r2. This subsection records
+  preflash model/build validation; later hardware results must be added below.

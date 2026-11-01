@@ -68,6 +68,17 @@ def acquisition_fixture(expected):
     return probe
 
 
+def media_loss_fixture(expected):
+    values=[b.get('pcm_media_loss_node') for b in expected.values()]
+    if all(v is None for v in values):return None
+    if len(values)!=2 or any(type(v) is not int or v not in (1,2) for v in values) or values[0]!=values[1]:raise ValueError('matching media loss fixture required')
+    if not all(b.get('pcm_recovery_experiment') and not b.get('pcm_stop_test_node') and
+               not b.get('pcm_restart_experiment') and not b.get('pcm_fail_acquisition') and
+               not b.get('hci_fragment_probe') for b in expected.values()):
+        raise ValueError('media loss requires unmixed recovery builds')
+    return {'node':values[0],'accepted_before_loss':20,'drop_window_us':1500000}
+
+
 def capture_stop_reason(data,preserve_interval):
     if preserve_interval:return None
     if any(b'[AUDIOCTRL] FAIL' in raw for raw in data.values()):return 'control_failure'
@@ -105,6 +116,7 @@ def main():
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
                       'pcm_stop_test_node':m.get('pcm_stop_test_node'),
+                      'pcm_media_loss_node':m.get('pcm_media_loss_node'),
                       'pcm_fail_acquisition':m.get('pcm_fail_acquisition'),
                       'pcm_preinit_stop_probe':m.get('pcm_preinit_stop_probe',False),
                       'hci_fragment_probe':m.get('hci_fragment_probe',False),
@@ -123,17 +135,20 @@ def main():
         if len(set(durations))!=1 or not all(v['pcm_duration_explicit'] for v in expected.values()):
             p.error('explicit duration must match on both boards')
         if a.seconds*1000<durations[0]+15000:p.error('capture must cover duration plus15s setup/cleanup margin')
-    try:partial_fixture=acquisition_fixture(expected)
+    try:
+        partial_fixture=acquisition_fixture(expected)
+        loss_fixture=media_loss_fixture(expected)
     except ValueError as error:p.error(str(error))
+    if loss_fixture and fault_delay is not None:p.error('media loss and peer reset are separate campaigns')
     if partial_fixture and fault_delay is not None:p.error('acquisition fixture and peer reset are separate campaigns')
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
-              'acquisition_failure_probe':partial_fixture,'termination_reason':'observation_deadline'}
+              'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
@@ -187,7 +202,7 @@ def main():
                     # Preserve the full observation interval, including failure
                     # cleanup and late events. Never turn injection into PASS.
                     continue
-                reason=capture_stop_reason(current,bool(partial_fixture))
+                reason=capture_stop_reason(current,bool(partial_fixture or loss_fixture))
                 if reason:
                     manifest['termination_reason']=reason
                     if reason=='control_complete':session.collect(1)

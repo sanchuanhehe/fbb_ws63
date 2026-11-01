@@ -69,4 +69,21 @@ class AcquisitionWindow(unittest.TestCase):
             bad=dict(b,pcm_fail_acquisition={'node':1,'after':step})
             with self.assertRaises(ValueError):acquisition_fixture({'a':bad,'b':bad})
 
+class MediaLossWindow(unittest.TestCase):
+    def test_matching_unmixed_pair_and_full_capture_window(self):
+        from control_campaign import media_loss_fixture,capture_stop_reason
+        b={'pcm_recovery_experiment':True,'pcm_media_loss_node':1}
+        self.assertEqual(media_loss_fixture({'a':b,'b':b})['node'],1)
+        self.assertIsNone(media_loss_fixture({'a':{},'b':{}}))
+        for field in ('pcm_stop_test_node','pcm_restart_experiment','pcm_fail_acquisition','hci_fragment_probe'):
+            with self.assertRaises(ValueError):media_loss_fixture({'a':b,'b':dict(b,**{field:True})})
+        for value in (None,0,2,3,True,'1'):
+            with self.assertRaises(ValueError):media_loss_fixture({'a':b,'b':dict(b,pcm_media_loss_node=value)})
+        for value in (0,3,True):
+            bad=dict(b,pcm_media_loss_node=value)
+            with self.assertRaises(ValueError):media_loss_fixture({'a':bad,'b':bad})
+        with self.assertRaises(ValueError):media_loss_fixture({'a':b,'b':dict(b,pcm_recovery_experiment=False)})
+        self.assertIsNone(capture_stop_reason({'a':b'[AUDIOCTRL] FAIL injected','b':b'[AUDIOCTRL] END'},True))
+
+
 if __name__=='__main__':unittest.main()

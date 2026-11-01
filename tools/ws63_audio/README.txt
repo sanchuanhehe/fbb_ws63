@@ -1557,3 +1557,26 @@ Native event-counter carry regression
   Inputs: pinned local archives, ELF/UART as applicable. Outputs: new ignored
   artifacts/ws63-audio directories/JSON. These tools do not touch devices;
   explicitly listed serial_flash/control_campaign commands do flash/reset them.
+
+One-shot public-media starvation fixture
+  Build with Python3 and the existing SDK toolchain; serial builds only:
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 5000 --pcm-media-loss-node 1
+  N=1 then2, fresh names, identical selected injection node. Build does not flash
+  or reset; manifests record selection, source/hash/ELF/link evidence. Selected
+  node alone drops Host ingress after20 admissions, once per boot,1500ms maximum.
+  Keep10ms/320B and60ms cache; no descriptor/status injection or PCM header changes.
+  Default builds explicitly disable the probe. No restart/stop/acquisition/
+  fragment/peer-reset injection mixing. Candidate contains diagnostic behavior.
+  Existing serial_flash.py flashes authorized application partitions and resets;
+  then control_campaign.py with --seconds90 (separate arguments) captures both
+  boards and resets them initially, preserving the complete diagnostic interval.
+  Use --node1-build/--node2-build and explicit --client-serial as usual.
+  Read-only proof, Python3, raw UART/campaign -> fresh output JSON, no device I/O:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py RUN --media-loss --output NEW.json
+  Return0 means directed fixture + safe retirement + new formal local PCM only;
+  original aggregate acceptance remains separate. Missing evidence returns1.
+  Unmeasured peer-ready timestamp and cross-device delay remain unverified.
+  Formal tooling tests (venv supplies existing serial dependency, no hardware):
+    PYTHONPATH=tools/ws63_audio /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest test_stop_probe_link test_pcm_recovery_evidence test_control_campaign test_pcm_observation_evidence
+  Fixture C models run via test_host.py --sanitize. See fault-recovery.txt for
+  exact source gates, bounded counters, observation timing and hardware limits.

@@ -1,11 +1,18 @@
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
+#ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
+#include "audio_media_loss_probe.h"
+extern uint64_t uapi_tcxo_get_us(void);
+#endif
 
 static int retry(audio_result r)
 { return r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT || r==AUDIO_E_QUEUE_FULL; }
 static audio_result fault(audio_session_backend *b,audio_result r)
 {
     if(!b->fault)b->fault=r;
+#ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
+    audio_media_loss_probe_report(b->parent_generation,b->generation,b->fault,uapi_tcxo_get_us());
+#endif
     audio_service_session_abort(b->fault);
     (void)audio_backend_fault(b->context,b->fault);return b->fault;
 }
@@ -14,7 +21,15 @@ static void received(void *user,audio_stream_handle h,const uint8_t *p,const aud
     audio_session_backend *b=user;
     if(!b->attached || b->released || h.generation!=b->generation ||
        h.generation!=audio_backend_generation(b->context)) { ++b->stale_ingress;return; }
+#ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
+    if(audio_get_state(b->context)==AUDIO_STREAMING &&
+       audio_media_loss_probe_drop(b->parent_generation,h.generation,uapi_tcxo_get_us()))return;
+#endif
     audio_result r=audio_backend_receive(b->context,h,p,info);
+#ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
+    if(r==AUDIO_OK && audio_get_state(b->context)==AUDIO_STREAMING)
+        audio_media_loss_probe_accepted(b->parent_generation,h.generation,uapi_tcxo_get_us());
+#endif
     /* Old generations were rejected above. Queue/late/invalid drops are
      * counted by the core; a wrong stream ID in this generation is a fault. */
     if(r==AUDIO_E_STALE)(void)fault(b,r);

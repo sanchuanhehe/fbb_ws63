@@ -1,7 +1,7 @@
 import struct
 import unittest
 import zlib
-from pcm_recovery_evidence import observe,observe_partial
+from pcm_recovery_evidence import observe,observe_partial,observe_media_loss
 
 
 def trace():
@@ -20,6 +20,39 @@ def trace():
             '[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2',
             '[AUDIOCTRL] END scope=control-only']
     return ('\n'.join(lines)+'\n').encode()
+
+
+def media_loss_trace():
+    raw=trace().replace(b'core_generation=2 irq=0\n[AUDIOCTRL] RECOVERY_BEGIN',
+        b'core_generation=2 received=20 irq=0\n[AUDIOCTRL] RECOVERY_BEGIN')
+    injection=(b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0\n'
+        b'[AUDIOPCM] MEDIA_LOSS_ARM parent=1 generation=1 accepted=20 start_us=200000 end_us=1700000 irq=0\n'
+        b'[AUDIOPCM] EVENT type=3 op=3 result=-8 state=7 generation=1 irq=0\n'
+        b'[AUDIOPCM] MEDIA_LOSS_FAULT parent=1 generation=1 reason=-8 dropped=99 first_us=210000 last_us=1190000 max_gap_us=10000 fault_us=1201000 irq=0\n')
+    return raw.replace(b'[AUDIOPCM] FAULT_POOLS',injection+b'[AUDIOPCM] FAULT_POOLS')
+
+
+class MediaLoss(unittest.TestCase):
+    def test_directed_drop_recovery_remains_bounded_evidence(self):
+        r=observe_media_loss(media_loss_trace(),1)
+        self.assertTrue(r['pass'],r)
+        self.assertFalse(r['recovery']['local_fault_to_rx_within_5s'])
+        self.assertFalse(r['full_acceptance'])
+
+    def test_missing_stale_or_non_timeout_fault_cannot_pass(self):
+        raw=media_loss_trace()
+        changes=((b'accepted=20',b'accepted=19'),(b'reason=-8',b'reason=-3'),
+            (b'dropped=99',b'dropped=2'),(b'max_gap_us=10000',b'max_gap_us=500001'),
+            (b'last_us=1190000',b'last_us=1201001'),(b'fault_us=1201000',b'fault_us=300000'),
+            (b'end_us=1700000',b'end_us=2700000'),(b'received=20 irq',b'received=0 irq'),
+            (b'generation=1 reason',b'generation=2 reason'),(b'parent=1 generation',b'parent=2 generation'),
+            (b'type=3 op=3 result=-8',b'type=3 op=3 result=-3'),
+            (b'txpd=0',b'txpd=1'),(b'bytes=320',b'bytes=319'),(b'irq=0',b'irq=1'))
+        for a,b in changes:
+            self.assertFalse(observe_media_loss(raw.replace(a,b),1)['pass'],(a,b))
+        for data in (b'',trace(),raw+raw,raw+b'[AUDIOPCM] BOOT restart=1\n'):
+            self.assertFalse(observe_media_loss(data,1)['pass'])
+        self.assertFalse(observe_media_loss(raw,2)['pass'])
 
 
 class Recovery(unittest.TestCase):
