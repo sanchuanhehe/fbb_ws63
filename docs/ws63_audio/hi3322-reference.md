@@ -312,3 +312,14 @@ after native teardown are counted separately, following the H10/H12 semantic
 separation. These are WS63 implementation choices. Hi3322 RX copy/callback/free
 and completion consumers do not prove this synchronization algorithm; hardware
 validation and automatic loss recovery remain pending for this candidate.
+
+bf868aea hardware intervention: T future-instant corrections requested9/applied9
+in both physical role mappings, observed valid error<=4us, no native RX rejects
+in either short trial; reverse formal delivery improved169/167->297/299 against
+88f7183a. This supports WS63 continuous-centering repair in that reproduced case,
+not a Hi3322 algorithm/performance claim. Public/native pools retire with credits2;
+TX still has no positive air result (UNCONFIRMED plus known stop cancellations).
+Both G- and T-survivor peer-loss trials show sampled TX retirement/timer silence,
+but no pendingRX cancellation or automatic PCM recovery. A pre-START connection
+failure is retained, not averaged away. Full hashes and boundaries:
+rx-phase-tracking.txt and artifacts/ws63-audio/rx-track-evidence-20261101-r1/release.json.

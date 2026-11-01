@@ -101,3 +101,92 @@ Fault harness extension (no firmware change)
   mappings, invalid delay, conflicting targets and unapproved serial rejection.
   Existing default/server-reset behavior remains available. Target_node and
   physical serial are persisted; test selection does not imply recovery.
+
+Hardware follow-up — firmwarebf868aea, fault-target toolde7b23c5
+  Evidence manifest:artifacts/ws63-audio/rx-track-evidence-20261101-r1/release.json
+  fixes180 file hashes (verified), builds,4 successful application flashes,
+  5 captured runs including failed startup, raw UART and matching independent
+  replays.121 archived component source files per build matchbf868aea.
+  Signed node1 SHA256:
+   bbe20c134dedde3c62796c8d8781027974a49604b24fc1811efe74216189546e
+  Signed node2 SHA256:
+   bac7560e93b78c908e1e0ea71e7e65f66366e6e91f6408a9d5d3917f802ffe23
+  Normal runs retain3s client source/320B/10ms/60ms buffer; capture limit60s is
+  not60s PCM. Physical role mappings are exchanged; application client stays G.
+
+  run                                      G/client        T/server
+  control-pcm-rx-track-reverse-20261101-r1   23121305        23121301
+   native descriptors/errors               331/0           331/0
+   formal RX/consumed/zero                  297/291/1       299/296/0
+   TX accepted/skipped/rejected             299/0/1         303/0/2
+   TX unconfirmed/cancelled                 299/0           302/1
+   requested/applied/cancelled corrections  0/0/0           9/9/0
+   last sampled relative parent phase      0us             -3us
+   Host stack peak/size                     2920/8192       3316/8192
+  control-pcm-rx-track-forward-20261101-r1   23121301        23121305
+   native descriptors/errors               334/0           334/0
+   formal RX/consumed/zero                  299/293/1       299/297/0
+   TX accepted/skipped/rejected             299/1/0         306/0/2
+   TX unconfirmed/cancelled                 299/0           305/1
+   requested/applied/cancelled corrections  0/0/0           9/9/0
+   last sampled relative parent phase      0us             +2us
+   Host stack peak/size                     2920/8192       2920/8192
+
+  Both T records have max observed valid correction error4us, invalid/fault/
+  pending0; all nine accepted corrections actually applied. Window remains80us.
+  Compare88f7183a reverse150 rejects per board and formal169/167, now0 rejects
+  and297/299. This intervention supports missing continuous centering as a cause
+  of that reproduced reverse-role failure. It is not proof of every loss cause,
+  indefinite synchronization, loss/reacquisition or a calibrated timing bound.
+  Raw bad clocks remain excluded; no use of unsynchronized endpoints' subtraction.
+  Local public-RX-pool arrival-to-consumption maxima:reverse63259/61942us,forward64182/61964us.
+  These are LOCAL metrics only; E2E100ms remains unverified.
+
+  All normal content/duplicate/reordered/late/overflow/ISR callback counters0;
+  public pools and native queued/inflight/DONE/TXPD/buffers retire0, credits2.
+  Six separate credit/wake/cadence/deadline/phase/tracking observations pass in
+  each normal endpoint. Main PCM verdict still FAIL (pcm_tx_success), with no
+  positive air result reported. Native G deliveries302/305 versus formal297/299
+  leave5/6 at the start/stop/assembly boundary to investigate; no delivery inferred
+  from native counters. Source rejection/skip is visible and not waived:reverse
+  G/T each credit rejection1; T also state rejection1 at stop. Forward T has
+  credit1/state1; G has one skipped source period. First callback samples contain
+  source frame gaps (reverse G0,1,2,4; T0,1,3,4). Continuous source timeline and
+  deadline-valid delivery must include those gaps, not just receiver duplicates
+  or content checks. Startup printing remains a measured-path investigation lead.
+
+  Fault trial control-pcm-rx-track-peer-reset-20261101-r1:
+   nRESET23121305/T after both live STARTs+600ms host delay (actual command/offsets
+   retained);301/G survivor initially publicTX1/credit1/nativequeued1/TXPD2/
+   buffers2. At2002ms and5002ms:owned pools0/credit2. Timer arms=fired=signals153,
+   active/armed/errors0 stable across all3 snapshots. Peak2920/8192,no reboot.
+  Fault trial control-pcm-rx-track-client-reset-20261101-r2:
+   nRESET23121301/G;305/T survivor initially publicTX2/credit0/nativequeued1/
+   completed1/TXPD2/buffers2. At2002/5002ms all owned pools0/credit2. Timer count80
+   stable,active/armed/errors0; peak2920/8192,no reboot. Fault code-7 is retained;
+   do not infer whether it is tracking mismatch or stale parent map without an
+   explicit fault-tracking snapshot (not emitted in this run).
+  These sample times do not prove a <=2s retirement deadline. Neither trial had
+  pending RX to cancel (rx_cancelled0), so strict fault-pool verdict remains FAIL;
+  timer observation passes. Fault-path tracking-pending counters were not captured,
+  so the active-update cancellation race is only modeled, not hardware proven.
+  Neither survivor automatically returned to a new formal PCM session.
+
+  Failed startup remains:control-pcm-rx-track-client-reset-20261101-r1 never
+  reached both STARTs, executed=false, so no fault sample is counted. Server
+  INFO status0x2/disconnect reason28 and client disconnect id65535 were logged.
+  No explanation or clean ordinary-SLE regression claimed. The successful retry
+  does not erase this failure or demonstrate stable connection establishment.
+
+Next work (goal remains ACTIVE)
+  1. Determine TX raw status lifetime/retirement reason with pinned local ABI;
+     do not equate these new RX successes with a positive TX air result.
+  2. Remove startup supply stalls with measured ownership/credit sequencing;
+     keep source period, two credits and60ms buffer unchanged. Account rejected
+     source frames and native-to-formal stop boundaries in timeline/metrics.
+  3. Observe pending correction and RX cancellation on fault, then implement safe
+     old-session quiescence and new-generation reconnect/reconfigure/prebuffer.
+     Adopt the approved250ms/1s/4s policy; no automatic recovery exists yet.
+  4. Preserve the startup failure investigation, full SLE regression, encryption,
+    20ms/640B, role/application-role matrix and M5 hour/day/cycle/fault thresholds
+     as unfinished. This short static/model/hardware milestone closes none of them.

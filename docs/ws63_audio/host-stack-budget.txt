@@ -404,3 +404,8 @@ Continuous-centering candidate (rx-phase-tracking.txt)
   RX hook48B, tracking64B, native start wrapper176B and report176B local entry
   frames. Unknown native/ROM/interrupt context still excluded from full bounds.
   Both32-edge linked audits and packed timer checks pass; hardware pending.
+  bf868aea normal hardware peaks:reverse2920/3316B,forward2920/2920B on8192B.
+  G/T survivor fault snapshots both peak2920B, no overflow/reboot observed.
+  This passes the phase gate for exercised paths only; no encrypted/general ISR
+  upper bound or full-system budget claim. Evidence and the failed pre-START
+  connection trial are preserved in rx-track-evidence-20261101-r1/release.json.
