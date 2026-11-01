@@ -195,6 +195,11 @@ audio_result audio_backend_fault(audio_context *c,audio_result reason)
     if(!c->backend_fault)c->backend_fault=reason;
     unlock(c,k);return AUDIO_OK;
 }
+audio_result audio_backend_failure(audio_context *c)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    uintptr_t k=lock(c);audio_result r=c->backend_fault;unlock(c,k);return r;
+}
 audio_result audio_backend_rearm(audio_context *c)
 {
     if(!c)return AUDIO_E_ARGUMENT;
@@ -416,12 +421,18 @@ audio_result audio_poll(audio_context *c)
     if (c->polling) { unlock(c,k); return AUDIO_E_CONTEXT; }
     uint64_t t=now(c);
     if (t<c->poll_time) { unlock(c,k); return AUDIO_E_ARGUMENT; }
+    /* Duplex receive watchdog, independent of valid native radio observations.
+     * STARVED at100ms remains recoverable;1s without accepted media requests
+     * the existing fault/retirement path. Never return borrowed TX credits here.
+     * An ISR may have admitted newer media after this poll captured its clock. */
+    if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
+       t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
     control_poll(c,t); tx_poll(c,t); rx_poll(c,t); sink_poll(c,t);
     k=lock(c);
     audio_sync_state previous=c->sync;
     if (c->state==AUDIO_STREAMING) {
-        c->sync = t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
+        c->sync = t>=c->last_rx_us && t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
                   c->have_playout ? AUDIO_SYNC_LOCKED : AUDIO_SYNC_NONE;
     }
     int changed=c->sync!=previous; unlock(c,k);

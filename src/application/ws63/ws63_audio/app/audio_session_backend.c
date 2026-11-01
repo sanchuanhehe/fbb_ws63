@@ -190,7 +190,10 @@ audio_result audio_session_backend_poll(audio_session_backend *b)
 {
     if(!b || !b->attached || b->released)return AUDIO_OK;
     if(b->fault) { audio_service_session_abort(b->fault);return b->fault; }
-    if(audio_get_state(b->context)==AUDIO_FAULTED)return fault(b,AUDIO_E_STATE);
+    if(audio_get_state(b->context)==AUDIO_FAULTED) {
+        audio_result reason=audio_backend_failure(b->context);
+        return fault(b,reason!=AUDIO_OK?reason:AUDIO_E_STATE);
+    }
     audio_session_observation s;audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK || s.generation!=b->parent_generation)return fault(b,r!=AUDIO_OK?r:AUDIO_E_STALE);
     if(s.fault)return fault(b,s.fault);

@@ -397,8 +397,52 @@ static void test_fault_rearm(void)
     assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STREAMING && f.received==2);
     assert(f.core.stats.submitted==2 && f.core.stats.rx_cancelled==1);
 }
+static void test_starvation_retirement(void)
+{
+    fixture f;uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
+    init(&f,2);start(&f,10000);audio_stream_handle tx,rx;
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);uint32_t ticket;
+    assert(audio_submit(&f.core,tx,pcm,sizeof(pcm),f.time,&ticket)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.borrowed && !f.sent);
+    f.time+=999999;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STREAMING && f.core.sync==AUDIO_SYNC_STARVED);
+    unsigned events=f.events;++f.time;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED && f.core.backend_fault==AUDIO_E_TIMEOUT);
+    assert(f.events==events+1 && f.core.stats.tx_used==1 && f.core.stats.credits==1 && !memcmp(f.borrowed,pcm,320));
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);
+    assert(audio_submit(&f.core,tx,pcm,sizeof(pcm),f.time,&ticket)==AUDIO_E_STATE);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.events==events+1 && !f.sent);
+    assert(audio_backend_tx_done(&f.core,f.last_generation,f.last_ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.core.stats.credits==2 && !f.core.stats.tx_used);
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK);
+
+    /* Fresh admitted media resets the deadline; duplicate/rejected input does
+     * not. No native-radio observation is required by this public-layer model. */
+    init(&f,2);start(&f,10000);f.time+=999999;
+    assert(receive_frame(&f,65535,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1 && f.core.sync==AUDIO_SYNC_LOCKED);
+    uint64_t accepted=f.core.last_rx_us;f.time+=100000;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.sync==AUDIO_SYNC_STARVED);
+    assert(receive_frame(&f,65535,pcm,AUDIO_TIME_LOCAL)!=AUDIO_OK && f.core.last_rx_us==accepted);
+    f.time+=900000;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+
+    /* User STOP cancels media expectation, retaining its own2s retirement
+     * watchdog. A no-RX fault cannot replace a pending normal STOP. */
+    init(&f,2);start(&f,10000);f.time+=999999;f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);++f.time;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING && !f.core.backend_fault);
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    f.time+=2000000;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+
+    /* Simulate ingress between captured poll time and lock processing. No
+     * unsigned underflow may produce STARVED or a terminal fault. */
+    init(&f,2);start(&f,10000);f.core.last_rx_us=f.time+1;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.sync==AUDIO_SYNC_NONE && !f.core.backend_fault);
+}
+
 int main(void)
 {
+    test_starvation_retirement();
     test_rx_retirement_ledger();
     test_admission_wake_and_dispatch_delay();
     test_unconfirmed_retirement();

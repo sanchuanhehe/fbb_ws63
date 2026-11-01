@@ -426,6 +426,7 @@ def audit_pcm_session_link(disassembly):
         'control_attaches_endpoint_parent':('ws63_audio_control_poll','audio_pcm_endpoint_attach'),
         'initial_endpoint_checks_actual_backend':('audio_pcm_endpoint_attach','audio_ws63_host_ready'),
         'worker_runs_public_core':('audio_ws63_host_poll','audio_poll'),
+        'session_preserves_public_fault_reason':('audio_session_backend_poll','audio_backend_failure'),
         'worker_runs_real_session':('audio_ws63_host_poll','audio_session_backend_poll'),
         'endpoint_serializes_worker':('audio_pcm_endpoint_poll','pcm_endpoint_poll_owned'),
         'endpoint_requests_public_control':('pcm_endpoint_poll_owned','audio_request'),

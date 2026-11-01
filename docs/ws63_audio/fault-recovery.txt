@@ -156,3 +156,62 @@ Normal hardware regression of generation ingress (not fault rearm)
   First command resets both boards/captures UART; second is read-only and exits1
   on the preserved overall FAIL. Do not rerun with an existing output directory.
   Current two boards have this candidate and ended in normal release. Goal ACTIVE.
+
+Public media-starvation exit (2026-11-02; candidate, no hardware acceptance)
+  Evidence: one-hour930416237 control-pcm-duration3600-20261102-r1 has valid
+  native RX continuing after formal PCM stops65521; core only transitions to
+  AUDIO_SYNC_STARVED at100ms. audio_pcm_endpoint records that notification,
+  but neither it nor the session backend previously escalated persistent loss.
+  Thus absence of radio loss did not imply a healthy audio stream.
+
+  core/audio_core.c now latches AUDIO_E_TIMEOUT at the first worker poll with
+  >=1000000us since last accepted media, while STREAMING with a receive callback.
+  START establishes the initial deadline even if no frame ever arrives. Valid
+  admitted media resets it; duplicate/late/invalid/full/state-rejected input
+  does not. This is the local duplex-media policy, not a native LLCP timer or
+  proof that32 radio events lacked synchronization. Short STARVED remains
+  recoverable; a fresh admitted frame before1s restores normal playout.
+
+  The existing fault path runs before dispatching new TX: clear owned RX,
+  cancel only not-yet-submitted TX, retain native-borrowed TX until actual
+  completion. Emit a task-context fault, do not synthesize success/credit.
+  audio_backend_failure is a private locked fault read so the session backend
+  preserves TIMEOUT when requesting service abort. The existing parent-retire,
+  quiescence, new-generation and250ms/1s/4s reconnect path remains responsible
+  for actual recovery. Only new formal PCM callbacks can certify recovery.
+
+  STOPPING/READY/other non-streaming states do not use this watchdog; normal
+  STOP retains its separate2s ownership deadline. A newer ISR ingress timestamp
+  than the captured poll clock must not unsigned-underflow into STARVED or
+  TIMEOUT. No application receive callback means no declared receive expectation.
+  Detection latency includes actual Host polling delay;1s is a policy threshold,
+  not a measured worst-case response bound under arbitrary worker starvation.
+
+  host-media-starvation-20261102-r2:71 ASan/UBSan tests PASS. New assertions cover
+  999999/1000000us boundary, initial/no-media, fresh-media reset, rejected duplicate,
+  normal STOP, newer ingress timestamp, exactly-once fault event, borrowed TX
+  retention/late true completion and credit, and real platform/session adapter
+  abort with native observation still streaming. The latter waits for modeled
+  transport quiescence and actual modeled TX return before rearm, then a fresh
+  session receives through the formal callback. It is not RF/automatic-recovery
+  success; native service and clock inputs in that test are controlled models.
+
+  build-pcm-media-starvation-node{1,2}-20261102-r1 both succeed,137 retained
+  component files each byte-identical to this milestone source. Each50 Host,
+  31 HCI RX,20 connection,63 LLCP,34 config,12 service,13 recovery audits PASS;
+  original54 PCM checks and independent expanded55 checks PASS. Both timer
+  audits PASS. Selected OPEN reservation2480B, component SRAM inputs69940B;
+  no additional state allocated by the watchdog, no total RAM/stack bound claim.
+  Signed application SHA-256:
+    node1 6c04568ab5df52df84c029e6f8cb08eaed3eddded0b62adc74a47f30bf411f2d
+    node2 e1b3ad4fe09f9026e731449627a2dce3362d643d854169fa15956d99f51dfaa8
+  Evidence:artifacts/ws63-audio/media-starvation-evidence-20261102-r1/result.json.
+  Reproduce with existing test_host.py --sanitize and build_audio.py command in
+  native-counter-carry.txt, using fresh names. This milestone has NOT been
+  flashed. The active12-minute counter-carry hardware run remains38b385d9 code,
+  without this watchdog; do not attribute its result to the later candidate.
+
+  Pending: targeted hardware media-loss injection while radio stays alive,
+  automatic normal re-establishment, stop cancellation during recovery, both
+  roles, resource/latency/deadline accounting,32-event radio-sync recovery,
+  secure transport, full SLE and original M0-M5 repetition/long-run gates.

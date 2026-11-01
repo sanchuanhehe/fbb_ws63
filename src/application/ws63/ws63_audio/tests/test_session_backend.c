@@ -234,5 +234,26 @@ int main(void)
     observation.format[1]=audio_pcm_16k(20000);reply_ready=1;reply_result=AUDIO_OK;
     now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
     assert(audio_get_state(context)==AUDIO_FAULTED && !remote_op);
+    /* Native session can stay streaming/healthy while public media stops.
+     * The public watchdog must reach service abort without freeing borrowed TX. */
+    quiescent_result=AUDIO_OK;assert(audio_ws63_host_rearm(5)==AUDIO_OK);
+    observation=(audio_session_observation){.generation=6,.role=0};
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+    assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
+    memset(pcm,0x63,320);assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);poll();
+    unsigned before_abort=aborts;now+=1000000;
+    assert(audio_ws63_host_poll()==AUDIO_OK && audio_get_state(context)==AUDIO_FAULTED);
+    assert(audio_backend_failure(context)==AUDIO_E_TIMEOUT && observation.streaming==3 && !observation.fault);
+    assert(audio_ws63_host_poll()==AUDIO_E_TIMEOUT && aborts>before_abort);
+    audio_get_stats(context,&stats);assert(stats.tx_used==1 && stats.credits==1);
+    assert(audio_ws63_host_rearm(6)==AUDIO_E_BUSY);
+    media.sent(media.user,(audio_stream_handle){native_generation,1},native_ticket,AUDIO_E_CANCELLED);
+    assert(audio_ws63_host_poll()==AUDIO_E_TIMEOUT);
+    assert(audio_ws63_host_rearm(6)==AUDIO_OK && audio_backend_failure(context)==AUDIO_OK);
+    observation=(audio_session_observation){.generation=7,.role=0};
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+    unsigned prior_received=received;info.sequence=0;
+    media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);poll();
+    assert(received==prior_received+1 && audio_get_state(context)==AUDIO_STREAMING);
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }

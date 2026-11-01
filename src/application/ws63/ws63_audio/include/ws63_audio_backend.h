@@ -50,6 +50,8 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
 /* Latch a real asynchronous backend failure. Worker emits the fault; native
  * borrowed buffers remain retained until actual completion/quiescence. */
 audio_result audio_backend_fault(audio_context *ctx,audio_result reason);
+/* Private latched fault read. Does not clear ownership or acknowledge cleanup. */
+audio_result audio_backend_failure(audio_context *ctx);
 /* Private owner-task recovery boundary, NOT a replacement for native cleanup.
  * Caller must prove old native/media/control transports have detached first.
  * Requires FAULTED, no poll/callback, no queued/in-flight/completion/RX slots and
