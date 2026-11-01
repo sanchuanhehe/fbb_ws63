@@ -514,3 +514,13 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   snapshots in stop-admission-evidence-20261102-r1. Next: account control wake
   explicitly, then partial commissioning cleanup and cancellation/recovery tests.
   Short400ms PCM does not meet continuous/long-run goals; M0-M5 stays ACTIVE.
+
+2026-11-02 control-wake correctionf710199e:
+  Added explicit task-only control signal counter, retained exact-source ledger
+  and historical failures.52 sanitized models/36 parser tests, both cross-builds
+  and static audits pass. Real two-board short formal stop now independently
+  passes wake/credit/deadline/STOP checks; T450462us request-to-RELEASE, formal
+  RX G42/T40, zero content/duplicate/zero-fill errors, pools0/credits2. Original
+  PCM aggregate remains FAIL; no air-result promotion, continuous or M5 claim.
+  Evidence:control-wake-evidence-20261102-r1. Next is partial-attempt acquisition
+  ledger and rollback, with source audit in reconnect-manager.txt. Goal ACTIVE.

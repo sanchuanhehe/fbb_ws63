@@ -631,3 +631,13 @@ Active application-stop fixtures (2026-11-02)
   This short stop fixture is below the7KiB engineering margin, not a complete
   security/exception/all-phase stack upper bound. Build/frame/timer evidence
   is pinned with original UARTs in stop-admission-evidence-20261102-r1/release.json.
+
+2026-11-02 categorized control-wake candidatef710199e
+  Both SDK candidates: selected OPEN reservation2480B, audio component allocated
+  SRAM input69642B, writable69628B. These exclude padding, vendor objects, heap,
+  task stacks and Controller EM. Relative to stop-admission,12B added across
+  one work counter plus two static stats copies, not a12B total firmware claim.
+  control-pcm-control-wake-20261102-r1 shows size8192, final peak2968/current544,
+  overflow0 on both; phase0..5 and deferred steady-state/parent-down checkpoints
+  retained in raw UARTs. This short no-encryption stop trial does not bound all
+  fault/ISR/security paths. Evidence:control-wake-evidence-20261102-r1/release.json.

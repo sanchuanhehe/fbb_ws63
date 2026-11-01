@@ -292,3 +292,40 @@ Control-wake accounting correction (basea0ff5b2c)
   ISR-refused control wakes. control-wake-parser-20261102-r1.log:36 parser tests
   pass, including missing/miscounted/duplicate/negative control fields. This is
   model validation; categorized wake hardware accounting is still pending.
+
+Categorized wake hardware follow-upf710199e (2026-11-02)
+  Both build-pcm-control-wake-node{1,2}-20261102-r1 cross-builds,14 recovery and
+  3 pre-init call-site checks, stack/timer audits pass. Both133-file component
+  snapshots exactly match f710199e. Application images were flashed at0x230000
+  using serial_flash (both reset/flash exits0); signed SHA256:
+    node1/G23121305 9e7b98762bc7b879ff88b9bfe26c8e31a2c926b75c2cfdaeaffee17b6a9f9312
+    node2/T23121301 0d76a5ac6b14a10b0f85a9280830d4c8bcda06bede6361ff89f9be99c50f0e55
+  Build flags unchanged: --control-node N --service-db --service-properties
+  --service-config --service-channel --pcm-session --pcm-recovery --pcm-stop-node2
+  (CLI syntax uses --pcm-stop-node 2); no restart or diagnostic fragment probe.
+
+  control-pcm-control-wake-20261102-r1,45s capture, same G/T mapping:
+    T STOP_PREINIT STATE(task14,irq0), later40th formal RX callback stop(task15).
+    T request6866710us -> actual RELEASE7317172us =450462us, source count42
+      unchanged at finish. TX ledger submitted/programmed/retired/collected42.
+    G submitted/programmed/retired/collected46. Native free2, queued/inflight/DONE0
+      on both, public pools0. G received42/consumed40; T received40/consumed34.
+      Content errors/duplicates/zero fills0. All TX public results UNCONFIRMED.
+    T wake127=retired42+submit42+deadline42+control1;
+    G wake138=retired46+submit46+deadline46+control0. No wake/context errors.
+    SSAP callbacks42/42, connection notifications2/2, pending/rejected/faults0
+      on each endpoint, original native producer15/consumer9 retained.
+
+  Independent stop, credit, notification and deadline observations all PASS on
+  both. Original aggregate FAIL is retained: fixed-node1 wire/order gates,
+  full-duration callback counts and pcm_tx_success remain unsatisfied. This is
+  a short stop regression, not continuous PCM, encryption, recovery or latency
+  acceptance.450462us measures a same-device control operation, not PCM E2E.
+  New analyzer replay of prior stop-admission/r2 exactly matches its original
+  JSON and preserves its wake failure. New campaign replay exactly matches its
+  own original report. No historical result or threshold was overwritten.
+  artifacts/ws63-audio/control-wake-evidence-20261102-r1/release.json pins362 files,
+  including real UARTs, build/flash/audits, source snapshots, independent results,
+  old-result compatibility replay and52 Host/36 parser tests. Reproduce with
+  existing build/serial_flash/control_campaign/analyze_control commands above,
+  fresh output names and --client-serial23121305 --seconds45 (separate CLI args).

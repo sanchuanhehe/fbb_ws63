@@ -259,3 +259,29 @@ Fault regression after late-close change (source4f737feb0, 2026-11-02)
   injection here: retry cancellation during native quiescence is model-only.
   Original aggregate and T uncategorized-wake ledger failures remain recorded.
   Partial-attempt retirement and late-connect/backoff hardware are still open.
+
+Partial commissioning audit at f710199e (source inspection only)
+  audio_control.c stage5 acquires native SSAP, catalog and property bindings
+  sequentially, then publishes bound and acquires LLCP. A failure between those
+  calls can retain native/catalog state while bound is still0. Stage6 acquires
+  service owner, channel and Host attachment sequentially; pcm_attached becomes1
+  only after the last call. retire_failed_control currently returns immediately
+  unless both pcm_attached and bound are true. Thus early failures are not covered
+  by the existing full-session recovery, even if native parent disconnects.
+
+  A second independent lifetime starts earlier: connection() queues a CONNECTED
+  transition; audio_service_properties_connection marks the property cache active
+  before properties_bind. Current properties_retire requires bound and exact
+  lcid, so it cannot retire that unbound cache. Ignoring STALE or just clearing
+  active would bypass pending native service callbacks and is not a valid fix.
+
+  Required next implementation: record each successful acquisition (including
+  connection cache) in the Host-owned attempt, retire only acquired resources
+  after native parent/notification/HCI/TM quiescence, close service owner/channel
+  according to their real ownership, and separately distinguish attempt retired
+  from PCM endpoint parked. Never call media_quiescent for an uninitialized
+  channel (it requires generation/task), or pass an unassigned ACB sentinel to
+  native environment lookup. Keep pending native connect/advertise operations
+  fenced until a verified terminal path, including late CONNECTED. Model failure
+  after every acquisition and late callbacks before hardware phase cancellation.
+  This audit is a next implementation map, not a fixed/validated cleanup path.
