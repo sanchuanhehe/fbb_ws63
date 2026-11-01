@@ -388,6 +388,21 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
 #endif
     return AUDIO_OK;
 }
+audio_result audio_pcm_endpoint_attach(uint32_t parent_generation)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(!parent_generation)return AUDIO_E_ARGUMENT;
+    if(endpoint.phase!=DISCOVER || endpoint.fault || endpoint.pending || endpoint.session!=1)return AUDIO_E_STATE;
+    if(endpoint.parent_generation && endpoint.parent_generation!=parent_generation)return AUDIO_E_STALE;
+    r=audio_ws63_host_ready(parent_generation);if(r!=AUDIO_OK)return r;
+    if(!endpoint.parent_generation) {
+        endpoint.parent_generation=parent_generation;
+        osal_printk("[AUDIOPCM] ATTACH session=%u parent=%u core_generation=%u irq=0\r\n",
+            endpoint.session,parent_generation,audio_backend_generation(endpoint.context));
+    }
+    return AUDIO_OK;
+}
 audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation)
 {
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
@@ -426,7 +441,7 @@ audio_result audio_pcm_endpoint_request_stop(uint64_t requested_us)
 }
 static int pcm_endpoint_poll_owned(void)
 {
-    if(!endpoint.context)return AUDIO_E_STATE;
+    if(!endpoint.context || !endpoint.parent_generation)return AUDIO_E_STATE;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(endpoint.fault || endpoint.phase==DONE) {
         audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;

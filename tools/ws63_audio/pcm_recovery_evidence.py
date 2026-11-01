@@ -77,7 +77,7 @@ def observe_partial(data,node,step):
     schedule=rows('RECOVERY_RETIRED');begin=rows('RECOVERY_BEGIN');proof=rows('RECOVERY_PCM')
     checks={'one_boot':boot_count==1,'selected_once':len(probe)==len(retire)==len(schedule)==len(begin)==len(proof)==1,
             'real_parent_down':False,'native_callback_drain':False,'acquisition_identity':False,
-            'ordered_retry':False,'no_early_pcm_or_extra_fault':False,'formal_new_start':False,
+            'ordered_retry':False,'no_early_pcm_or_extra_fault':False,'formal_new_start':False,'initial_parent_attach':False,
             'callback_counts':False,'sample_crc':False,'final_pools':False}
     metrics={}
     if checks['selected_once'] and node in (1,2) and step in range(7):
@@ -103,6 +103,10 @@ def observe_partial(data,node,step):
         starts=[(i,e) for i,e in events if bi<i<fi and e.get('type')==0 and e.get('op')==3 and
                 e.get('result')==0 and e.get('state')==4 and e.get('irq')==0]
         checks['formal_new_start']=len(starts)==1
+        attached=rows('ATTACH')
+        checks['initial_parent_attach']=(len(attached)==len(starts)==1 and bi<attached[0][0]<starts[0][0] and
+            attached[0][1].get('session')==1 and attached[0][1].get('parent')==2 and attached[0][1].get('irq')==0 and
+            attached[0][1].get('core_generation')==starts[0][1].get('generation'))
         if len(end)==len(session)==len(stats)==len(starts)==1:
             e=end[0][1];ss=session[0][1];st=stats[0][1];g=starts[0][1].get('generation')
             checks['callback_counts']=(e.get('node')==node and ss.get('id')==1 and ss.get('parent')==2 and

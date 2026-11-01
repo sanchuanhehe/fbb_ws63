@@ -16,6 +16,9 @@ audio_result audio_pcm_endpoint_request_stop(uint64_t requested_us);
  * Not reconnect or recovery success. Busy/failure never clears endpoint state. */
 audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation);
 audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation);
+/* First successful Host attach, which may follow failed commissioning attempts.
+ * Publish only the exact backend parent while the public core is disconnected. */
+audio_result audio_pcm_endpoint_attach(uint32_t parent_generation);
 /* Read-only task snapshot for the bounded fault campaign, never a cleanup API. */
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out);
 uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);

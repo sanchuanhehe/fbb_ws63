@@ -63,11 +63,11 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
     if(!held)assert(audio_backend_tx_done(&core,gen,ticket,AUDIO_OK)==AUDIO_OK);
     return AUDIO_OK;
 }
-static void init(unsigned node)
+static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
     deadline_active=deadline_stuck=rearm_calls=reenter=report_count=0;
-    cancel_result=timer_quiet=transport_quiet=AUDIO_OK;task_id=15;attached_parent=1;
+    cancel_result=timer_quiet=transport_quiet=AUDIO_OK;task_id=15;attached_parent=parent;
 #if WS63_AUDIO_PCM_RESTART
     memset(cycles,0,sizeof(cycles));completed_cycles=0;
 #endif
@@ -76,11 +76,19 @@ static void init(unsigned node)
     assert(audio_core_init(&core,&b,audio_pcm_endpoint_callbacks())==AUDIO_OK);
     assert(audio_pcm_endpoint_init(&core,node)==AUDIO_OK);
     assert(audio_pcm_endpoint_init(&core,node)==AUDIO_E_STATE);
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_STATE && !endpoint.parent_generation);
+    assert(audio_pcm_endpoint_attach(0)==AUDIO_E_ARGUMENT);
+    assert(audio_pcm_endpoint_attach(parent+1)==AUDIO_E_STALE && !endpoint.parent_generation);
+    irq=1;assert(audio_pcm_endpoint_attach(parent)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_pcm_endpoint_attach(parent)==AUDIO_OK && endpoint.parent_generation==parent);
+    assert(audio_pcm_endpoint_attach(parent)==AUDIO_OK);
+    assert(audio_pcm_endpoint_attach(parent+1)==AUDIO_E_STALE && endpoint.parent_generation==parent);
     for(unsigned i=0;i<4;i++) {
         assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
     }
     assert(endpoint.phase==STREAM && !endpoint.fault);
 }
+static void init(unsigned node) { init_for_parent(node,1); }
 static void inject(unsigned frame,unsigned seq,int corrupt)
 {
     uint8_t pcm[320];
@@ -313,6 +321,10 @@ static void application_stop(unsigned node)
 }
 int main(void)
 {
+    init_for_parent(1,7); /* failed attempts before first public Host attachment */
+    inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);
+    assert(audio_pcm_endpoint_received_frames(1)==0 && endpoint.session==1);
+    assert(audio_pcm_endpoint_attach(7)==AUDIO_E_STATE); /* no running reassignment */
     application_stop(1);application_stop(2);
     fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     peer_stop_closes_source(1);peer_stop_closes_source(2);

@@ -56,6 +56,7 @@ def partial_trace(step=0):
       '[AUDIOCTRL] RECOVERY_RETIRED generation=1 result=0 attempt=0 due_ms=1250 irq=0',
       '[AUDIOCTRL] RECOVERY_BEGIN generation=2 attempt=1 elapsed_ms=250 irq=0',
       '[AUDIOCTRL] CONNECTION id=0 state=1 irq=0',
+      '[AUDIOPCM] ATTACH session=1 parent=2 core_generation=1 irq=0',
       '[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0',
       '[AUDIOCTRL] RECOVERY_PCM generation=2 elapsed_ms=3500 irq=0',
       '[AUDIOPCM] SESSION id=1 parent=2 pattern_base=1']
@@ -78,7 +79,7 @@ class PartialRecovery(unittest.TestCase):
     def test_missing_corrupt_or_out_of_order_cannot_pass(self):
         raw=partial_trace()
         changes=[(b'step=0',b'step=6'),(b'acquired=0',b'acquired=63'),
-            (b'parent=2',b'parent=1'),(b'conn=0',b'conn=1'),(b'pending=0',b'pending=1'),
+            (b'parent=2',b'parent=1'),(b'ATTACH ',b'MISSING_ATTACH '),(b'core_generation=1',b'core_generation=2'),(b'conn=0',b'conn=1'),(b'pending=0',b'pending=1'),
             (b'completed=2',b'completed=1'),(b'pcm_attached=0',b'pcm_attached=1'),
             (b'attempt=1',b'attempt=2'),(b'result=0',b'result=-3'),(b'credits=2',b'credits=0'),
             (b'bytes=320',b'bytes=319'),(b'pattern_base=1',b'pattern_base=2'),(b'bad=0',b'bad=1'),

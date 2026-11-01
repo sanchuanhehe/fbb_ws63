@@ -266,6 +266,15 @@ static void fail(const char *where,unsigned code)
     if(connected) osal_printk("[AUDIOCTRL] FAIL_CLEANUP request=0x%x\r\n",sle_disconnect_remote_device(&peer));
 #endif
 }
+#if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+static void fail_prehost_parent_down(unsigned down,unsigned connected)
+{
+    /* A valid parent has already existed, but no public backend can report its
+     * loss yet. Do not wait for MTU/discovery deadlines after actual disconnect. */
+    if(down && !connected && !pcm_attached && stage>0 && stage<9)
+        fail("prehost_parent_down",(unsigned)AUDIO_E_STATE);
+}
+#endif
 #if defined(WS63_AUDIO_PCM_FAIL_NODE) && WS63_AUDIO_PCM_FAIL_NODE==WS63_AUDIO_CONTROL_NODE
 /* Default-off acquisition-failure fixture. Native calls completed normally;
  * only the local control attempt fails. Never invents a native completion. */
@@ -769,6 +778,7 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+    fail_prehost_parent_down(down,connected);
     if(stage==99 && down && !connected)retire_failed_control(conn);
 #ifdef WS63_AUDIO_PCM_RECOVERY
     if(stop_requested && reconnect.phase!=AUDIO_RECONNECT_CANCELLED) {
@@ -931,8 +941,12 @@ void ws63_audio_control_poll(void *unused)
             session=audio_pcm_endpoint_resume(generation);
             if(session!=AUDIO_OK) { fail("pcm_resume",(unsigned)session);return; }
             endpoint_parked=0;
-        }
+        } else
 #endif
+        {
+            session=audio_pcm_endpoint_attach(generation);
+            if(session!=AUDIO_OK) { fail("pcm_initial_attach",(unsigned)session);return; }
+        }
 #endif
 #endif
 #endif

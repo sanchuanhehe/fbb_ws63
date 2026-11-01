@@ -1456,3 +1456,9 @@ Partial acquisition hardware fixture (default off)
   boards are mandatory. Normal runs keep fail-fast/end behavior. campaign.json
   records requested/observed post-reset seconds and termination_reason. This
   avoids counting a fail-fast truncated log as a completed recovery experiment.
+
+  First attach after failed commissioning must log ATTACH with the exact backend
+  parent before START. Partial observer requires it; SESSION parent0 or only a
+  reconnected link cannot pass. Firmware first-attach and pre-Host down handling
+  tests remain in the existing sanitized test_host.py suite. Original partial0
+  r2 failure and its eventual actual PCM counts are preserved in docs/.

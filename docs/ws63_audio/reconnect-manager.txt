@@ -374,3 +374,39 @@ Partial0 first capture issue (2e57d8c1 firmware,0c395874 observer)
   full requested interval even after FAIL or END. It records actual post-reset
   capture seconds and termination reason.5 campaign policy tests pass in
   partial-capture-tests-20261102-r1.log. Rerun uses the same installed images.
+
+Complete partial0 observation and follow-up fixes (2026-11-02)
+  control-pcm-partial0-20261102-r2 used installed2e57d8c1 images; actual post-reset
+  window60.111481s. G23121305 injected once after CONNECTED, acquired0; real down,
+  native drain and PARTIAL_CONTROL_RETIRED occurred, then retry generation2 began
+ 400ms after local failure. T23121301 stayed in stage5 despite real down and only
+  failed at its35s deadline. It then safely retired its own acquired0 cache and
+  retried. Formal PCM eventually arrived: G301RX/294consumed, T300RX/297consumed,
+  source300/306, bad/duplicates/zero0, Host peaks2968/3188. This is real application
+  data after retry, but not timely recovery or full partial-attempt acceptance.
+
+  SESSION parent was0 on the first endpoint run, despite backend parent2. The
+  initial endpoint never adopted its actual parent; only resume previously set
+  that field. Thus received_frames(generation2) remained0 and no RECOVERY_PCM was
+  emitted. Keep partial-observation.json FAIL; do not equate its missing proof
+  with no PCM transport, or relax the verifier to accept an unbound endpoint.
+
+  New source correction: real DISCONNECTED during pre-Host stages1..8 fails the
+  attempt immediately instead of waiting for MTU/discovery deadline. Attached
+  media, still-connected snapshots, normal stopping and prior faults retain their
+  existing paths. Acquisition ownership is unchanged by this fault transition.
+  Initial endpoint attach now requires exact audio_ws63_host_ready(parent), a
+  disconnected core and untouched DISCOVER phase before publishing the parent.
+  Poll refuses an unbound endpoint. Same-parent duplicate attach is idempotent
+  before operations; different/stale or running reassignment is rejected. Parked
+  recovery still uses its existing strictly newer resume path. One bounded ATTACH
+  log makes the real backend/endpoint identity auditable; no native state writes.
+
+  host-prehost-down-20261102-r1 and host-initial-parent-20261102-r2:52 sanitized
+  models PASS. Actual control covers active/down vs no-down/connected/attached/
+  terminal states. Endpoint models cover unavailable/wrong/duplicate/ISR attach
+  and first attach to parent7 after failed commissioning, with matching formal
+  callback count and stale-parent rejection.38 parser tests pass in
+  initial-parent-parser-20261102-r1.log; partial observer now also requires actual
+  ATTACH(parent2) before START, rather than ignoring the uncovered identity gap.
+  SDK/hardware retest of these fixes is still pending at this entry.

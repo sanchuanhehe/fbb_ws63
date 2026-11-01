@@ -186,6 +186,17 @@ int main(void)
     assert(generation==6 && stage==1 && !mailbox.connected && !mailbox.down && !mailbox.conn_id);
     assert(mailbox.enable && reconnect.phase==AUDIO_RECONNECT_CONNECTING && reconnect.attempts==1);
     partial_retirement();
+    const unsigned phases[]={0,1,4,5,6,7,8,9,10,98,99};
+    for(unsigned i=0;i<sizeof(phases)/sizeof(phases[0]);++i) {
+        prepare_partial(7);stage=phases[i];reconnect=(audio_reconnect){0};
+        fail_prehost_parent_down(1,0);
+        unsigned failed=phases[i]>0 && phases[i]<9;
+        assert(stage==(failed?99:phases[i]) && attempt_acquired==7 && pcm_watch);
+        assert(reconnect.phase==(failed?AUDIO_RECONNECT_DRAIN:AUDIO_RECONNECT_IDLE));
+    }
+    prepare_partial(7);stage=5;fail_prehost_parent_down(0,0);assert(stage==5);
+    fail_prehost_parent_down(1,1);assert(stage==5);
+    pcm_attached=1;fail_prehost_parent_down(1,0);assert(stage==5); /* real media fault path */
     prepare_partial(7);stage=5;
     assert(!fail_acquired(2) && stage==5 && !fault_control_retired);
     assert(fail_acquired(3) && stage==99 && reconnect.phase==AUDIO_RECONNECT_DRAIN);

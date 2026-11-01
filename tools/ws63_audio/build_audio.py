@@ -380,6 +380,8 @@ def audit_pcm_session_link(disassembly):
         'native_connection_posts_transition':('connection','audio_service_properties_post_connection'),
         'catalog_retire_checks_native_rx_quiet':('audio_service_catalog_retire','ws63_native_ssap_quiescent'),
         'property_retire_checks_native_rx_quiet':('audio_service_properties_retire','ws63_native_ssap_quiescent'),
+        'control_attaches_endpoint_parent':('ws63_audio_control_poll','audio_pcm_endpoint_attach'),
+        'initial_endpoint_checks_actual_backend':('audio_pcm_endpoint_attach','audio_ws63_host_ready'),
         'worker_runs_public_core':('audio_ws63_host_poll','audio_poll'),
         'worker_runs_real_session':('audio_ws63_host_poll','audio_session_backend_poll'),
         'endpoint_serializes_worker':('audio_pcm_endpoint_poll','pcm_endpoint_poll_owned'),
