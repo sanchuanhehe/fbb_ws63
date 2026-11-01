@@ -109,6 +109,21 @@ def audit_connection_link(nm,disassembly):
     return {'scope':'static call-site verification only; connection-state messages, not all Host events','checks':checks}
 
 
+def audit_recovery_link(disassembly):
+    def body(name):
+        m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not m:raise RuntimeError('Missing recovery function: '+name)
+        return m.group(1)
+    control=body('ws63_audio_control_poll')
+    checks={name:('<'+name+'>' in control) for name in (
+        'audio_reconnect_begin','audio_reconnect_retired','audio_reconnect_received',
+        'audio_reconnect_cancel','audio_pcm_endpoint_resume','audio_pcm_endpoint_received_frames',
+        'ws63_native_connection_quiescent','ws63_native_llcp_quiescent')}
+    checks['resume_checks_real_backend']= '<audio_ws63_host_ready>' in body('audio_pcm_endpoint_resume')
+    if not all(checks.values()):raise RuntimeError('Recovery call-site audit failed: '+repr(checks))
+    return {'scope':'static calls only; NOT successful reconnect, fresh PCM or timing acceptance','checks':checks}
+
+
 def audit_hci_rx_link(nm,disassembly):
     """Verify the actual native queue boundary and destruction ordering."""
     def body(name):
@@ -512,6 +527,7 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
+        if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly),indent=2)+'\n')
         (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
         present=' ws63_native_hci_fragment_probe' in nm

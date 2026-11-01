@@ -1364,3 +1364,11 @@ Post-fault PCM recovery candidate
   See docs/ws63_audio/reconnect-manager.txt for early-attempt/cancel/queue-fault
   limitations. Neither building nor extracting touches devices; flashing and
   control_campaign reset/write only the explicitly selected authorized boards.
+  Independent resumed-session observation (Python3, reads files only):
+    python3 tools/ws63_audio/pcm_recovery_evidence.py RUN --output NEW.json
+    python3 -m unittest discover -s tools/ws63_audio -p test_pcm_recovery_evidence.py
+  Requires an executed peer-reset campaign with probe-free recovery manifest.
+  Verifies survivor's old pools, new session/parent, START, formal PCM counters,
+  sample CRC and final pools; emits separate zero-fill/local fault-to-RX measures.
+  Does not change control-result.json; full_acceptance remains false, including
+  when formal_rx_resumed is true. No peer-ready calibration or E2E claim.

@@ -595,3 +595,11 @@ Connection notification lifetime candidate44091b0d1 (2026-11-02)
   not PCM cache or dynamic heap. Native service32x20 queue and18B messages are
   vendor/dynamic resources outside this component static sum. No whole RAM
   budget or ordinary SLE stress acceptance is inferred.
+
+Recovery candidate6a0307888 (2026-11-02)
+  build/stack-pcm-recovery-node{1,2}-20261102-r3:component SRAM inputs70297B,
+  writable70283B,704B above44091b0d1 notification candidate. Additional SSAP
+  record metadata/control state, no larger PCM pools/credit/playout buffer.
+  Selected OPEN2480B remains partial, not peak bound. Normal and both reset/
+  resumed-session hardware reports peak2968,current544,size8192,overflow0;
+  historical3364 remains higher. No encryption/all-context bound or full RAM sum.

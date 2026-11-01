@@ -462,3 +462,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   implement250ms/1s/4s connection retry,cancel,new parent attach/configure/resume
   and verify fresh formal PCM after fault. This counter alone is not all-Host
   quiescence or automatic recovery. Do not repeat bit13/nonempty-fragment probes.
+
+2026-11-02 actual recovery candidate6a0307888:
+  Added SSAP service callback queue drain plus guarded backoff/reattach/resume.
+  Normal two-board and both peer-reset campaigns now show formal PCM after new
+  parent/session creation:survivor G195RX,T200RX. Not just PARKED/link connected.
+  Local fault-to-RX5366/8269ms,peer-ready origin unverified;G zero-fill1 in each
+  fault campaign. All original PCM aggregate FAIL retained. Source,firmware,raw
+  evidence and exact limitations in reconnect-manager.txt. Early-attempt cleanup,
+  failed retry/cancel and parent-retirement latency are next; M0-M5 remains ACTIVE.

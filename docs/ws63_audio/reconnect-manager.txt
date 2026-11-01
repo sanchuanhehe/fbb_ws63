@@ -59,3 +59,80 @@ Verification commands
   Build nodes serially. This only builds; use existing authorized serial_flash
   and control_campaign tools for device writes/resets. Original acceptance
   reports remain unchanged; recovered sessions need independent evidence.
+
+Hardware milestone: actual post-reset reattach and formal PCM (2026-11-02)
+  Source6a0307888, build-pcm-recovery-node{1,2}-20261102-r3; installed G23121305,
+  T23121301. Both probe-free and pcm_recovery_experiment=true. Signed images:
+    node1 eaa8e7e4424dbb5d26367d8b9ba99ed7f35cb436a0f97a944e9d6941240184ab
+    node2 0fc680caa2f895e4804092351d9c59f089e121ea76a09618f002b8e37ac73eb5
+  Both pass14 notification/24 HCI/51 PCM link checks, timer audit and additional
+  9 recovery call-site checks(recovery-link-node{1,2}-20261102-r3.json).
+  Host-reconnect-manager-20261102-r2:51 ASan/UBSan models pass; this includes
+  failure/quarantine and pure backoff/cancel models, not native cancel hardware.
+
+  Normal baseline:control-pcm-recovery-normal-20261102-r3, two1-second streams.
+  G/T callbacks197/200,consumed184/194,bad/duplicates/zero0,pools0,credits2.
+  Both SSAP notification lifetimes42 submitted/42 completed,pending/errors0,
+  high7,producer15/consumer9. Native state lifetime2/2,errors0. Original aggregate
+  PCM FAIL remains; no sustained60s PCM or long-run is inferred from capture.
+
+  Fault campaigns use real both-START trigger then400ms nRESET of one peer.
+  control-pcm-recovery-reset-server-20261102-r3:
+    G survivor old session fault-8,100 submissions,52RX/consume,41zero; keep failure.
+    At2001ms snapshot old pools0,credit2. Old parent1/core rearm2 -> new parent2,
+    real discovery/configuration/ISO/open/start, endpoint session2/core2.
+    RECOVERY_BEGIN2665ms; RECOVERY_PCM5366ms from LOCAL fault detection.
+    Resumed G formal RX195,consume182,zero1,bad/duplicate0,submissions200.
+    Rebooted T formal RX200,consume193,zero0,bad/duplicate0,submissions206.
+  control-pcm-recovery-reset-client-20261102-r3:
+    T survivor old fault-7,57 submissions,50RX/consume,2zero,3rejections; retained.
+    At2002ms old pools0,credit2. Same new-parent/core retirement sequence.
+    RECOVERY_BEGIN5440ms; RECOVERY_PCM8269ms from LOCAL fault detection.
+    Resumed T formal RX200,consume193,zero0,bad/duplicate0,submissions205.
+    Rebooted G formal RX194,consume181,zero1,bad/duplicate0,submissions200.
+
+  Surviving SSAP lifetimes42/42 before rearm and81/81 after final release, pending/
+  faults/rejected0. Actual normal and both recovery reports retain zero public
+  pools,credits2; native state4/4 on survivors after final disconnect. Host peaks
+  remain2968/8192,current544,overflow0 in these runs. Prior3364 peak still retained.
+  Source SESSION marks endpoint counters per-session and core statistics lifetime;
+  e.g.G rx_bytes79040=320*(52+195), not195 frames worth of new-session bytes.
+  Legacy tx_error includes UNCONFIRMED; resumed TX200/205 is not claimed air error
+  or success. Formal callback content evidence is independent of this capability.
+
+  The time measurements use one survivor's TCXO clock at fault detection and
+  Host observation of first formal RX; observation includes Host polling delay.
+  They are NOT cross-board timestamp subtraction or PCM E2E latency. Both exceed
+  5s from local fault; peer-ready time has not been independently established,
+  so the user-defined peer-ready-to-recovery5s target is UNVERIFIED, not passed.
+  No100-trial fault sweep,role-remapped long-run or encryption is claimed.
+  G zero-fill after either fault prevents a clean loss-free recovery conclusion.
+
+  Independent evidence:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/NEW.json
+  Read-only Python3, fresh output required. Checks old pool retirement, monotonic
+  parent/session identity, real START, formal callback counts, four independent
+  PCM sample CRCs and final pools. Reports zero-fill and local5s separately;
+  full_acceptance is always false. Two parser tests cover missing/stale/corrupt/
+  unretired evidence and scope separation. Both fault survivor observations show
+  formal_rx_resumed=true, with5366/8269ms and1/0zero respectively. No original
+  PCM verdict was rewritten; all three original reports exactly match independent
+  analyze_control replay and remain FAIL. First server observation JSON is a
+  retained parser failure (control END mistaken for PCM END); fixed prefix
+  matching is tested, and recovery-observation-r2.json records corrected output.
+
+  Required next implementation/verification:
+  - Explain native parent retirement waiting, particularly T5.44s begin. The2s
+    pool snapshot is not parent/command completion. Do not shorten an unidentified
+    native timer or discard in-flight ownership to make this number smaller.
+  - Complete early seek/connect/partial service cleanup, retry after failed new
+    attempts, late-connect handling and app-stop/cancellation hardware paths.
+  - Separate production commissioning from optional1s diagnostic clock comparison;
+    any change must retain real parent/time validation and baseline evidence.
+  - Resolve remaining zero-fill, then continuous duplex PCM, recovery sweeps,
+    security,ordinary SLE and M5 long-run with calibrated latency. M0-M5 ACTIVE.
+  Evidence index:artifacts/ws63-audio/reconnect-manager-evidence-20261102-r3/
+  release.json hashes original firmware,ELF/map,static audits,UARTs/campaigns,
+  independent replays and recovery observations; both retained component source
+  trees are byte-compared to6a0307888. verify.py retains the one-off collection
+  command; formal build/campaign/parser tools and tests are tracked in Git.

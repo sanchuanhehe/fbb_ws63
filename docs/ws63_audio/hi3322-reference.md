@@ -529,3 +529,15 @@ See `reconnect-order-abi.txt` for addresses, extraction and validation boundarie
 It does not yet identify provenance of every late authentication/discovery event
 or implement the automatic connection manager. No PCM rate/cache/aggregation,
 TX result classification or M0-M5 requirement changes are implied.
+
+## H21: Connection management now resumes a real WS63 PCM session
+
+Hi3322's independent auto-connection module remains the separation-of-concerns
+reference. WS63 source `6a0307888` uses its own native notification ABI, fixed
+ownership tracking and approved backoff; it does not copy Hi3322 offsets/timers.
+Both remote-reset directions now reattach, configure and receive formal PCM in
+endpoint session2 after old resource retirement. The evidence and commands are
+in `reconnect-manager.txt`. Local fault-to-RX observations are5366/8269ms; peer-ready
+origin is unverified and G has a zero-fill in each fault campaign. This is actual
+WS63 bounded recovery evidence, not complete recovery/security/long-run acceptance.
+Early-attempt cancellation/retry, teardown latency and packet loss remain work.
