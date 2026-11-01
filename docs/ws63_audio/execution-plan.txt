@@ -449,3 +449,16 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   This narrow gap no longer blocks subsequent notification-queue audit and
   safe reattach implementation. Boards hold diagnostic r2 images; formal runs
   must omit the probe flag and confirm manifest false. Goal M0-M5 still active.
+
+2026-11-02 connection notification drain milestone:
+  44091b0d1 closes the native callback-before-free/cache-delete lifetime gap with
+  fixed tickets and original consumer.49 sanitized host models, two cross-builds
+  and actual link audits pass. Normal two-board and both peer-reset directions
+  show state-message2/2,pending/errors0,Host15->service9; fault survivors safely
+  reach PARKED after observed pool retirement. Evidence is
+  connection-notification-evidence-20261102-r2. Original PCM aggregate FAIL and
+  short-stream/loss/uncalibrated latency limits remain; M0-M5 stays ACTIVE.
+  Next: fence remaining relevant asynchronous control callbacks/commands, then
+  implement250ms/1s/4s connection retry,cancel,new parent attach/configure/resume
+  and verify fresh formal PCM after fault. This counter alone is not all-Host
+  quiescence or automatic recovery. Do not repeat bit13/nonempty-fragment probes.

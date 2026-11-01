@@ -1,5 +1,5 @@
 import unittest
-from pcm_observation_evidence import observation_checks, tx_raw_observation
+from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation
 from lifecycle_evidence import pcm_pdu_digest
 
 
@@ -63,6 +63,21 @@ class TxRaw(unittest.TestCase):
                     raw.replace(b'samples=4',b'samples=3'),raw.replace(b'or8=8320',b'or8=128'),
                     raw.replace(b'context=0',b'context=4'),raw.replace(b'slot=0',b'slot=4')):
             self.assertFalse(tx_raw_observation(bad)['pass'],bad)
+
+
+class ConnectionNotification(unittest.TestCase):
+    def test_native_drain_is_not_recovery(self):
+        raw=(b'[AUDIOCTRL] READY node=1 client=1 server=1 host_tid=15\n'
+             b'[AUDIOCTRL] CONNECTION_CONTEXT producer_tid=9 generation=1 queued_error=0 irq=0\n'
+             b'[AUDIOCTRL] CONNECTION id=0 state=2 reason=0 irq=0\n'
+             b'[AUDIOCTRL] CONNECTION_CONTEXT producer_tid=9 generation=1 queued_error=0 irq=0\n'
+             b'[AUDIOCTRL] CONNECTION_RETIRED submitted=2 completed=2 rejected=0 pending=0 high=1 faults=0 producer=15 consumer=9 scope=connection-state-only irq=0\n')
+        self.assertTrue(connection_notification_observation(raw)['pass'])
+        for bad in (b'',raw+raw,raw.replace(b'completed=2',b'completed=1'),
+                    raw.replace(b'pending=0',b'pending=1'),raw.replace(b'faults=0',b'faults=1'),
+                    raw.replace(b'producer=15',b'producer=6'),raw.replace(b'consumer=9',b'consumer=15'),
+                    raw.replace(b'state=2',b'state=1'),raw.replace(b'irq=0',b'irq=1')):
+            self.assertFalse(connection_notification_observation(bad)['pass'],bad)
 
 
 if __name__=='__main__':unittest.main()

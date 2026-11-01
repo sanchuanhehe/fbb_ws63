@@ -1346,3 +1346,7 @@ Native connection notification lifetime
   rejection. They do not prove radio recovery. Real PCM campaign/build commands
   above apply; flashing/campaign resets devices. CONNECTION_RETIRED reports
   connection-state-only lifetime, never an all-Host idle or recovery verdict.
+  analyze_control.py adds connection_notification_observation only when its
+  marker is present; validates exact record count, retirement accounting,
+  Host/consumer contexts and preceding disconnect. It does not alter PCM gates.
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py

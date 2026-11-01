@@ -582,3 +582,16 @@ Explicit retained-fragment diagnostic,2026-11-02
   size8192,overflow0. Post-probe phase8 records retain the same peaks after
   original nonempty-list clear. This is one fragment/one link per board, not
   arbitrary retained-list depth, encryption or exception-path stack bound.
+
+Connection notification lifetime candidate44091b0d1 (2026-11-02)
+  build-pcm-connection-node{1,2}-20261102-r2, corresponding stack/timer artifacts.
+  Entry frames:send wrapper32B,registration wrapper32B,dispatch32B. They execute
+  on different phase/task paths; do not add them all to OPEN. Selected OPEN path
+  remains2480B, not total peak bound. Normal two-board phase/result observations
+  peak2968/current544 of8192,overflow0. Historical3364B remains a higher observed
+  peak from a different run; neither is a safety/encryption/full-context bound.
+  Component SRAM inputs69593B,writable69579B:868B above prior formal68725/68711.
+  Fixed connection tickets/stats/snapshot are additional control bookkeeping,
+  not PCM cache or dynamic heap. Native service32x20 queue and18B messages are
+  vendor/dynamic resources outside this component static sum. No whole RAM
+  budget or ordinary SLE stress acceptance is inferred.

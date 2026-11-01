@@ -516,3 +516,16 @@ This is direct WS63 native retention/free evidence, not Hi3322 ABI transfer or
 an RF/PCM success. Formal builds exclude injection; the diagnostic manifest and
 logs force PCM acceptance false. Notification ordering, reattach, automatic
 recovery and the full M0-M5 requirements remain incomplete.
+
+## H20: Separate WS63 disconnect delivery from notification retirement
+
+Hi3322's separate release/disconnect reporting remains a design reference only.
+Pinned WS63 `sle_srv_cm.c.obj` independently shows its application disconnect
+callback precedes service-node deletion and notification free. Source `44091b0d1`
+tracks the original state message from pre-enqueue through both producer return
+and native consumer return, then gates watch retirement. This uses WS63's actual
+20-byte service record/18-byte payload ABI, not Hi3322 offsets or timing.
+See `reconnect-order-abi.txt` for addresses, extraction and validation boundaries.
+It does not yet identify provenance of every late authentication/discovery event
+or implement the automatic connection manager. No PCM rate/cache/aggregation,
+TX result classification or M0-M5 requirement changes are implied.

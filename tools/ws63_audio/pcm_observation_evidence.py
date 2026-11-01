@@ -61,3 +61,26 @@ def observation_checks(data, enabled):
         checks['pcm_observation_order']=(0<=data.find(b'PCM_SDU_RESULT ')<bitmap[0].start()<records[0].start()
             and records[-1].start()<data.find(b'PCM_PDU_VERDICT '))
     return checks,result
+
+
+def connection_notification_observation(data):
+    """Single-boot native state-message lifetime; not recovery/PCM acceptance."""
+    fields='submitted completed rejected pending high faults producer consumer'.split()
+    pattern=(r'\[AUDIOCTRL\] CONNECTION_RETIRED '+
+        ' '.join(f+r'=(\d+)' for f in fields)+r' scope=connection-state-only irq=0\r?\n').encode()
+    records=list(re.finditer(pattern,data))
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in records]
+    contexts=re.findall(rb'CONNECTION_CONTEXT producer_tid=(\d+) generation=\d+ queued_error=(-?\d+) irq=0\r?\n',data)
+    hosts=re.findall(rb'READY node=\d+ client=\d+ server=\d+ host_tid=(\d+)\r?\n',data)
+    checks={
+        'one_retirement':len(rows)==data.count(b'CONNECTION_RETIRED ')==1,
+        'native_accounting':bool(rows) and all(r['submitted']==r['completed']>=2 and
+            r['rejected']==r['pending']==r['faults']==0 and 0<r['high']<=40 for r in rows),
+        'producer_matches_host':len(hosts)==1 and bool(rows) and all(r['producer']==int(hosts[0])>0 for r in rows),
+        'consumer_matches_callback':len(contexts)>=2 and bool(rows) and
+            all(int(t)==rows[0]['consumer']>0 and int(e)==0 for t,e in contexts),
+        'native_retirement_after_down':len(records)==1 and bool(re.search(
+            rb'\[AUDIOCTRL\] CONNECTION id=\d+ state=2 ',data[:records[0].start()])),
+    }
+    return {'scope':'connection-state notification drain only; NOT all-Host quiescence, recovery or PCM acceptance',
+            'pass':all(checks.values()),'checks':checks,'rows':rows}

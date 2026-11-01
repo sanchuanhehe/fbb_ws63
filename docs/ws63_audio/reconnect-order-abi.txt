@@ -221,3 +221,56 @@ Follow-up: HCI producer and first delayed handle lookup (2026-11-01)
   Candidate build-pcm-connection-node1-20261102-r2 succeeds:10 connection,
   24 HCI and51 PCM static call-site checks pass; fragment probe disabled.
   Hardware results and measured context remain pending at this source milestone.
+
+  On-device follow-up (2026-11-02), source44091b0d162b0973d7ebc911955539b75fbffd09:
+  - build-pcm-connection-node{1,2}-20261102-r2. Retained component snapshots
+    each match129 files at44091b0d1. Node1 was built before source commit with
+    recorded dirty provenance; byte comparison, not base SHA, identifies it.
+  - Both candidates pass10 connection/24 HCI/51 PCM call-site checks and timer
+    patch audit. Fragment probe false; no diagnostic injection/free observer.
+  - Signed application SHA-256:
+    G/node1 929f5e6ff8acefc67c54c6b80a16fa4659ab056cb4c1759e8fced8615c2874ea
+    T/node2 e190f07a77125fa8dda50d35f8b20d335ec4bffa5d4d7fcb163119bd67889d50
+  - Installed G=23121305/ttyUSB0, T=23121301/ttyUSB1 via existing serial_flash.
+    Loaderboot is temporary transfer support; application image at0x230000.
+  - control-pcm-connection-20261102-r2: normal two1-second streams, not60s
+    sustained PCM. Both native state queues submitted2/completed2/pending0/
+    rejected0/faults0/high1; producer15,consumer9. Public callback task remains15.
+    Native consumer and its post-callback frees returned before retirement.
+    G/T formal callbacks197/200, digital consumption184/194, bad/duplicate/zero/
+    ISR callbacks0; public pools0,credits2. TX200/207 remains UNCONFIRMED, not
+    air success. Local maxima70467/60643us are not calibrated end-to-end delay.
+    Both software restart observers true; original aggregate PCM FAIL retained,
+    including the single-cycle/parser contract and TX capability boundaries.
+  - control-pcm-connection-reset-server-20261102-r2: T reset after real START+
+    400ms, G survivor fault-8,submitted100,RX/consumed59,zero35. At0ms native
+    TXPD/buffers2;2000ms snapshot all observed pools0,credit2. State queue2/2,
+    no pending/errors, producer15/consumer9. Endpoint PARKED, no automatic PCM.
+  - control-pcm-connection-reset-client-20261102-r2: G reset after real START+
+    400ms; T0ms publicTX2/credit0/nativeTXPD2/buffers2/queued1/completed1.
+    At2003ms snapshot those resources0,credit2. State queue2/2,pending/errors0,
+    producer15/consumer9; PARKED. These snapshots do not prove a strict2s stop
+    deadline. Reset device's lost in-flight statistics are not safe retirements.
+  - All three preserve original aggregate FAIL. Independent analyze_control
+    replay checks original equality; connection_notification_observation is a
+    separate bounded observation, never substituted for PCM/recovery acceptance.
+    No automatic fresh parent/PCM generation has yet been tested or claimed.
+
+  Reproduction from repository root (NEW names must be unused):
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+    python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW artifacts/ws63-audio/NEW_STACK
+    python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW NEW_TIMER
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/NEW artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 460800
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/G_BUILD --node2-build artifacts/ws63-audio/T_BUILD --client-serial 23121305 --seconds 60
+    Add --reset-server-after-stream-ms 400 or --reset-client-after-stream-ms 400
+    for the respective fault case.
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+  Flash/campaign commands modify/reset only the authorized pair; analysis is
+  read-only with original aggregate FAIL exit1. No fixture success is synthesized.
+  Evidence index:artifacts/ws63-audio/connection-notification-evidence-20261102-r2/
+  release.json pins builds/ELFs/maps,UART logs,original+independent reports,
+  static/host tests,source comparison and exact analysis scripts. verify.py is
+  the retained one-off evidence assembly command; formal reproduction tools and
+  connection parser/tests live under tools/ws63_audio and are tracked in Git.
+  T survivor in the G-reset run:submitted67,RX/consumed55,zero3,fault-7;
+  these losses remain failures. No physical-role swap or long-run added here.
