@@ -1,0 +1,54 @@
+/* Real public engine/endpoint; radio/control are Host models, not RF evidence. */
+#define WS63_AUDIO_PCM_RESTART 1
+#define main single_cycle_models_unused
+#include "test_pcm_endpoint.c"
+#undef main
+static void reset_restart(unsigned node)
+{
+    memset(cycles,0,sizeof(cycles));completed_cycles=0;init(node);
+}
+static void one_cycle(unsigned node,unsigned c)
+{
+    audio_stream_handle old=endpoint.rx;
+    assert(endpoint.phase==STREAM && endpoint.tx.generation==c+1);
+    for(unsigned i=0;i<100;i++) {
+        clock_us=endpoint.origin+(uint64_t)i*10000;
+        assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(i,(c*1000)+i,0);
+    }
+    clock_us=endpoint.origin+1000000;
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else {
+        assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+        assert(audio_pcm_endpoint_poll()==0 && !deadline_active);
+    }
+    assert(audio_poll(&core)==AUDIO_OK && completed_cycles==c+1 && !endpoint.fault);
+    assert(cycles[c].generation==c+1 && cycles[c].submitted==100*(c+1) && cycles[c].received==100*(c+1));
+    assert(cycles[c].consumed==94*(c+1) && cycles[c].cancel_after==6*(c+1));
+    assert(!cycles[c].tx_used && !cycles[c].rx_used && cycles[c].credits==2 && cycles[c].sample_count==4);
+    assert(!deadline_active && !stream_prints && !endpoint.bad && !endpoint.duplicates);
+    uint8_t pcm[320]={0};audio_rx_info info={.sequence=999,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&core,old,pcm,&info)==AUDIO_E_STALE);
+    if(c==0) {
+        assert(endpoint.phase==START);clock_us+=1000;
+        assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+        assert(endpoint.phase==STREAM && deadline_active && deadline_gen==2);
+    }
+}
+int main(void)
+{
+    for(unsigned node=1;node<=2;node++) {
+        reset_restart(node);one_cycle(node,0);one_cycle(node,1);
+        if(node==1)assert(audio_pcm_endpoint_poll()==0);
+        else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
+        assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !endpoint.fault);
+        assert(core.generation==4 && !core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
+        assert(cycles[0].samples[0].crc!=cycles[1].samples[0].crc); /* independent per-generation content */
+    }
+    reset_restart(1);one_cycle(1,0);
+    uint8_t previous[320];assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,0x8002,previous,320)==AUDIO_OK);
+    audio_rx_info info={.sequence=1000,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    unsigned before=endpoint.received;
+    assert(audio_backend_receive(&core,endpoint.rx,previous,&info)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK && endpoint.bad==1 && endpoint.received==before);
+    puts("two formal public STOP/START generation models PASS; no RF/recovery acceptance");return 0;
+}

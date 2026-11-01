@@ -268,10 +268,12 @@ def main():
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
+    p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.pcm_restart and not a.pcm_session:p.error('--pcm-restart requires --pcm-session')
     if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
     if (a.pcm_prefill or a.pcm_source_stall) and not a.pcm_pdu: p.error('PCM source options require --pcm-pdu')
     if a.service_db and not a.control_node: p.error('--service-db requires --control-node')
@@ -308,6 +310,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
+    env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
     env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
@@ -413,6 +416,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_restart_experiment':a.pcm_restart,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),

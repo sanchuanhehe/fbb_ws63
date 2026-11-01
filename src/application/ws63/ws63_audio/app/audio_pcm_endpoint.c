@@ -5,6 +5,14 @@
 #include "tcxo.h"
 #include <string.h>
 
+#ifndef WS63_AUDIO_PCM_RESTART
+#define WS63_AUDIO_PCM_RESTART 0
+#endif
+#if WS63_AUDIO_PCM_RESTART
+#define SOURCE_DURATION_US 1000000u
+#else
+#define SOURCE_DURATION_US 3000000u
+#endif
 const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
 enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE };
 static struct {
@@ -27,9 +35,31 @@ static struct {
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
 } endpoint;
 
+#if WS63_AUDIO_PCM_RESTART
+/* Two bounded real STOP/START cycles, no core reinitialization or device reset.
+ * All counters below are cumulative; timestamps/digests belong to one generation. */
+static struct {
+    uint32_t generation,sample_count,submitted,received,consumed,tx_error,bad,duplicates,zero,skipped,rejected;
+    uint64_t origin,end,accepted,delivered,cancel_before,cancel_after;
+    uint32_t tx_used,rx_used,credits;
+    struct { uint64_t captured;uint32_t frame,crc,generation;uint16_t sequence; } samples[4];
+} cycles[2];
+static unsigned completed_cycles;
+static audio_stats cycle_snapshot;
+#endif
+
 /* Distinct residues modulo32 distinguish peer PCM from our own ramp even
  * after sample-counter wrap; whole-frame offsets alone would alias. */
-static uint32_t offset(unsigned node) { return node==1?0x1001u:0x8002u; }
+static uint32_t offset(unsigned node)
+{
+    uint32_t base=node==1?0x1001u:0x8002u;
+#if WS63_AUDIO_PCM_RESTART
+    /* Distinguish immediately preceding PCM generation by residue modulo32.
+     * Not a globally unique session tag; native generation/epoch guards remain. */
+    if(endpoint.tx.generation)base+=(endpoint.tx.generation-1u)*4u;
+#endif
+    return base;
+}
 static int callback_context(void)
 {
     if(!osal_in_interrupt())return 1;
@@ -93,9 +123,37 @@ static void event(void *u,const audio_event *e)
         endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
         if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
         endpoint.trace_generation=endpoint.tx.generation;
-        endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;break;
+        endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
+#if WS63_AUDIO_PCM_RESTART
+        if(completed_cycles>=2) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        cycles[completed_cycles].generation=endpoint.tx.generation;
+        cycles[completed_cycles].origin=endpoint.origin;
+        endpoint.trace_end=0;endpoint.last_poll=endpoint.origin;
+        memset(endpoint.seen,0,sizeof(endpoint.seen));
+#endif
+        break;
     case AUDIO_STOP:
         endpoint.fault=ws63_native_deadline_cancel();
+#if WS63_AUDIO_PCM_RESTART
+        if(completed_cycles>=2) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        audio_get_stats(endpoint.context,&cycle_snapshot);
+        cycles[completed_cycles].end=uapi_tcxo_get_us();
+#define SAVE_COUNT(x) cycles[completed_cycles].x=endpoint.x
+        SAVE_COUNT(submitted);SAVE_COUNT(received);SAVE_COUNT(consumed);SAVE_COUNT(tx_error);
+        SAVE_COUNT(bad);SAVE_COUNT(duplicates);SAVE_COUNT(zero);SAVE_COUNT(skipped);SAVE_COUNT(rejected);
+#undef SAVE_COUNT
+        cycles[completed_cycles].accepted=cycle_snapshot.rx_accepted;
+        cycles[completed_cycles].delivered=cycle_snapshot.rx_delivered;
+        cycles[completed_cycles].cancel_before=cycle_snapshot.rx_cancel_before;
+        cycles[completed_cycles].cancel_after=cycle_snapshot.rx_cancel_after;
+        cycles[completed_cycles].tx_used=cycle_snapshot.tx_used;
+        cycles[completed_cycles].rx_used=cycle_snapshot.rx_used;
+        cycles[completed_cycles].credits=cycle_snapshot.credits;
+        if(endpoint.fault || cycle_snapshot.tx_used || cycle_snapshot.rx_used || cycle_snapshot.credits!=2 ||
+           audio_get_state(endpoint.context)!=AUDIO_READY) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        ++completed_cycles;
+        if(completed_cycles<2) { endpoint.phase=START;break; }
+#endif
         endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
     case AUDIO_RELEASE:
         endpoint.fault=ws63_native_deadline_cancel();endpoint.phase=DONE;break;
@@ -111,6 +169,17 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
     endpoint.seen[frame/8]|=(uint8_t)(1u<<(frame%8));++endpoint.received;
     /* Bounded sideband digests, not private bytes in the standard PCM SDU.
      * First four samples only; offline tools independently regenerate content. */
+#if WS63_AUDIO_PCM_RESTART
+    if(completed_cycles>=2) { endpoint.fault=AUDIO_E_STALE;return; }
+    if(cycles[completed_cycles].sample_count<4) {
+        unsigned i=cycles[completed_cycles].sample_count++;
+        cycles[completed_cycles].samples[i].captured=uapi_tcxo_get_us();
+        cycles[completed_cycles].samples[i].frame=frame;
+        cycles[completed_cycles].samples[i].crc=crc32(p,info->length);
+        cycles[completed_cycles].samples[i].generation=h.generation;
+        cycles[completed_cycles].samples[i].sequence=info->sequence;
+    }
+#endif
     if(endpoint.sample_count<4) {
         unsigned i=endpoint.sample_count++;
         endpoint.samples[i].captured=uapi_tcxo_get_us();endpoint.samples[i].generation=h.generation;
@@ -146,8 +215,8 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1\r\n",
-        ws63_audio_pcm_session_id,node);return AUDIO_OK;
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=%u security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1 restart=%u\r\n",
+        ws63_audio_pcm_session_id,node,SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART);return AUDIO_OK;
 }
 static void report(void)
 {
@@ -156,6 +225,21 @@ static void report(void)
      * placing the growing public statistics object on the shared Host stack. */
     static audio_stats s;audio_get_stats(endpoint.context,&s);endpoint.reported=1;
     if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
+#if WS63_AUDIO_PCM_RESTART
+    for(unsigned c=0;c<completed_cycles && c<2;c++) {
+        osal_printk("[AUDIOPCM] CYCLE index=%u generation=%u origin_us=%llu end_us=%llu submitted=%u received=%u consumed=%u tx_error=%u bad=%u duplicate=%u zero=%u skipped=%u rejected=%u accepted=%llu delivered=%llu cancel_before=%llu cancel_after=%llu tx_used=%u rx_used=%u credits=%u samples=%u irq=%u\r\n",
+            c,cycles[c].generation,(unsigned long long)cycles[c].origin,(unsigned long long)cycles[c].end,
+            cycles[c].submitted,cycles[c].received,cycles[c].consumed,cycles[c].tx_error,cycles[c].bad,
+            cycles[c].duplicates,cycles[c].zero,cycles[c].skipped,cycles[c].rejected,
+            (unsigned long long)cycles[c].accepted,(unsigned long long)cycles[c].delivered,
+            (unsigned long long)cycles[c].cancel_before,(unsigned long long)cycles[c].cancel_after,
+            cycles[c].tx_used,cycles[c].rx_used,cycles[c].credits,cycles[c].sample_count,endpoint.irq);
+        for(unsigned i=0;i<cycles[c].sample_count;i++)
+            osal_printk("[AUDIOPCM] CYCLE_SAMPLE cycle=%u generation=%u seq=%u frame=%u crc=%08x capture_us=%llu irq=%u\r\n",
+                c,cycles[c].samples[i].generation,cycles[c].samples[i].sequence,cycles[c].samples[i].frame,
+                cycles[c].samples[i].crc,(unsigned long long)cycles[c].samples[i].captured,endpoint.irq);
+    }
+#endif
     osal_printk("[AUDIOPCM] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",
         endpoint.trace_generation,(unsigned long long)endpoint.origin,(unsigned long long)endpoint.trace_end,
         endpoint.sample_count,endpoint.sync_count,endpoint.sync_count<8?endpoint.sync_count:8);
@@ -246,7 +330,7 @@ int audio_pcm_endpoint_poll(void)
         }
         if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t elapsed=now-endpoint.origin;
-        if(elapsed>=3000000 && endpoint.node==1) { op=AUDIO_STOP;break; }
+        if(elapsed>=SOURCE_DURATION_US && endpoint.node==1) { op=AUDIO_STOP;break; }
         /* Bound both this campaign and the modulo-ramp identity domain. */
         if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;

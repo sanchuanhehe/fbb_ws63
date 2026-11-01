@@ -363,3 +363,9 @@ generation and blocks callback rebinding until DONE nodes are collected and RX
 borrowed/queued copies are absent. Old-code behavioral counterexample and fixed
 Host models are retained; neither proves actual two-board restart. Hi3322 release
 and disconnect functions remain design references, not WS63 ABI or recovery proof.
+
+H12/H14 continuation: pcm-software-restart.txt introduces a bounded real public
+STOP/START experiment, retaining new-generation callback content and old-resource
+quiescence evidence. It uses the same native channel until final release. Hi3322
+static notification/release evidence does not prove this works on WS63; hardware
+results and remaining multi-session/automatic recovery limits are reported apart.

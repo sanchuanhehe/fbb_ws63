@@ -1,0 +1,74 @@
+Two-cycle public PCM restart experiment — 2026-11-01
+
+Purpose and boundaries
+  Exercise the actual public AUDIO_STOP -> AUDIO_START path twice on the same
+  configured native ISO channel, without an intermediate nRESET, core init,
+  anchor injection or fabricated completion. Depends on d0398d26 fresh-generation
+  admission. Final RELEASE still requires real native retirement/peer handling.
+  The approved10ms/320B/60ms profile, two native credits and payload pools stay
+  fixed. --pcm-restart selects two1s source cycles only for this bounded exercise;
+  the default single-cycle3s comparison remains. This is not the1h/24h gate.
+
+Application path and evidence
+  audio_pcm_endpoint.c waits for successful public STOP, snapshots cumulative
+  public/callback counters, verifies tx_used=rx_used=0,credits2,stateREADY and
+  cancels the source deadline. Only then does it issue another normal START.
+  Core, Controller and public statistics are never memset/reinitialized.
+  Each new START gets fresh handles and source origin. Duplicate-detection bits
+  are cleared only after safe STOP/new START; the prior native RX epoch is still
+  rejected by the platform. Per-generation source offset adds4 to the old ramp,
+  distinguishing immediately preceding PCM by residue modulo32. This is test
+  content, not an in-SDU session header or a globally unique session identifier.
+  Metadata generation/epoch guards remain necessary. No codec added.
+  Fixed two-cycle records retain local origin/end, cumulative counters, public
+  pool/credit snapshots and four formal receive callback digests per generation.
+  They print only after final release. A second-generation callback containing
+  prior-generation ramp bytes fails content validation. Missing/zero-filled PCM
+  does not count as received. TX_UNCONFIRMED remains an error outcome.
+
+Tools and scope of each verdict
+  build_audio.py --pcm-restart requires --pcm-session. The manifest carries
+  pcm_restart_experiment; control_campaign.py preserves it and archives the new
+  pcm_restart_evidence.py observer. analyze_control.py reports restart_observation
+  separately and checks the boot/manifest opt-in match.
+  The observer requires public generation1 START/STOP then generation2 START/STOP,
+  one native channel lifetime, real accepted START replies before each public
+  START, STOP replies before each public STOP, both formal callback sets with
+  independent PCM regeneration/CRC, local time bounds, monotonic counter deltas
+  and quiescent STOP snapshots. It does not certify air TX outcome or recovery.
+  The existing one-cycle full PCM checker remains strict and does NOT accept
+  this extended trace. Its lifecycle, deferred-trace, periodic lifetime ledger
+  and timing generation assumptions still require a full multi-session validator.
+  Do not reinterpret its FAIL as PASS merely because restart_observation passes.
+  Per-cycle detailed steady stack history is replaced at next START; STOP peak
+  checkpoints still include the preceding stream's watermark. Full multi-epoch
+  phase/periodic accounting and1000-cycle automation are still pending.
+
+Validation and reproduction before hardware
+  host-two-cycle-20261101-r1:35 ASan/UBSan groups pass, including both application
+  nodes executing two complete public cycles, prior handle rejection, second
+  generation content rejection, credits/pools and eventual generation4 RELEASE.
+  Native/SSAP boundaries in these tests are modeled, not hardware evidence.
+  two-cycle-evidence-tests-20261101-r1.log:2 synthetic groups pass including stale
+  payload CRC, missing/duplicate samples, malformed generation/resource/time,
+  fault and reply ordering counterexamples. TX errors do not become air success.
+  two-cycle-control-tests-20261101-r1.log:19 control groups pass.
+
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_restart_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_control.py
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
+  Build nodes serially. These commands only build/test/audit; hardware commands
+  below will explicitly use the existing authorized board pair.
+
+Candidate build evidence
+  Both build-pcm-two-cycle-node{1,2}-20261101-r1 builds completed;32 linked
+  PCM checks per node and timer-two-cycle-node{1,2}-20261101-r1 pass.
+  stack-two-cycle-node{1,2}-20261101-r1: audio SRAM66803B/writable66789B,
+  selected OPEN2432B; endpoint poll entry480B. Not full-system/ROM peak bounds.
+  ws63-audio-sign.bin SHA256:
+  node1:60e7c57ed96d0ba31457b2823aaa1319114fdc66e1bb3e8af3af011fccb0455b
+  node2:d4643222a939a822396f2ac2e1b3e4436f899f0fd6a101f87352639c42e0b19e
+  Hardware STOP/START, role exchange and per-phase watermarks remain pending.

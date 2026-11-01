@@ -1197,3 +1197,15 @@ Restart admission guard models
   blocked by uncollected TX DONE or borrowed RX. Python3/CMake/Clang; outputs under
   artifacts/ws63-audio/NEW, no flash/reset/device modification. Counterexample
   reproduction and limits:docs/ws63_audio/restart-admission.txt. Not RF recovery.
+
+Two-cycle software restart experiment
+  build_audio.py --pcm-session --pcm-restart selects two1s public PCM streams
+  separated by real STOP/START. Default remains one3s stream. Build uses the
+  existing SDK/toolchain; no device access until serial_flash/control_campaign.
+  control_campaign.py uses existing reset/capture behavior (initial pair reset
+  only); there is no reset between cycles. pcm_restart_evidence.py is a read-only
+  Python3 observer invoked by analyze_control.py; input is the fresh PCM boot
+  epoch, output restart_observation in normal JSON. It validates generation,
+  callback content and STOP pool evidence, not full PCM/M5 or fault recovery.
+  Tests: python3 -m unittest discover -s tools/ws63_audio -p test_pcm_restart_evidence.py.
+  See docs/ws63_audio/pcm-software-restart.txt for unsupported multi-session gates.

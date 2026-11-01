@@ -442,3 +442,11 @@ Fresh-generation restart admission (restart-admission.txt)
   ws63_service_channel_media/source_start and work_media entries32B each.
   Both32-edge linked and packed timer audits pass. Hardware restart pending;
   no new payload pool/task, and no whole system/ROM/context upper-bound claim.
+
+Bounded two-cycle software restart candidate (pcm-software-restart.txt)
+  build-pcm-two-cycle-node{1,2}-20261101-r1: allocated audio SRAM66803B,
+  writable66789B (+764B fixed two-cycle records/statistics snapshot). No payload
+  pool, task or credit added. Selected OPEN2432B/entry2464B and endpoint poll
+  entry480B unchanged. Both32-check linked and packed timer audits pass.
+  Hardware pending. These are component inputs/local frames, not whole-system,
+  ROM, interrupt or encrypted-path peak bounds; live8KiB/7KiB gate remains.

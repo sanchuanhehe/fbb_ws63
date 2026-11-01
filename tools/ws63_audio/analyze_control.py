@@ -5,6 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
+from pcm_restart_evidence import restart_observation
 from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch, rx_tracking_observation
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
@@ -242,10 +243,13 @@ def analyze(out, *, result_path=None):
             checks['live_map_manifest']=bool(expected.get('iob_establish_audit') and not expected.get('iob_parent_loss_audit') and not expected.get('map_update_audit'))
             live_checks,live_samples,map_rows=live_map_checks(data,native_role,native_sed_map)
             checks.update(live_checks)
+        checks['restart_manifest']=bool(expected.get('pcm_restart_experiment'))==(b'restart=1' in pcm_raw)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
+            if expected.get('pcm_restart_experiment'):
+                boards[sn]['restart_observation']=restart_observation(pcm_raw,expected['node'])
             boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
             boards[sn]['tx_notification_observation']=tx_notification_checks(pcm_raw)
