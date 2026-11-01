@@ -8,7 +8,12 @@
 audio_result audio_service_properties_access(uint8_t,uint16_t);
 audio_result audio_service_properties_ready(uint8_t);
 int audio_service_properties_started(uint8_t,uint16_t,errcode_t);
-void audio_service_properties_connection(uint16_t,int);
+audio_result audio_service_properties_connection(uint16_t conn,int connected,uint32_t generation);
+/* Call after actual native SSAP binding; records the LCID used at retirement. */
+audio_result audio_service_properties_bind(uint16_t conn,uint16_t lcid,uint32_t generation);
+/* Exact old peer, disconnected, owning Host task and native SSAP quiescent.
+ * Cancel copied read IDs without sending them; retain local service state. */
+audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_t generation);
 void audio_service_properties_service(const ssapc_find_service_result_t *,errcode_t);
 void audio_service_properties_found(uint8_t,uint16_t,ssapc_find_property_result_t *,errcode_t);
 void audio_service_properties_discovered(uint8_t,uint16_t,ssapc_find_structure_result_t *,errcode_t);

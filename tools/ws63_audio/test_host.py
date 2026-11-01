@@ -18,13 +18,17 @@ def main():
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
     source=ROOT/'src/application/ws63/ws63_audio';shutil.copytree(source,out/'source')
+    sdk=out/'sdk-headers';sdk.mkdir()
+    inputs=[ROOT/'src/include/errcode.h']+[ROOT/'src/include/middleware/services/bts/sle'/n for n in
+        ('sle_common.h','sle_ssap_stru.h','sle_ssap_client.h','sle_ssap_server.h','sle_errcode.h')]
+    for header in inputs:shutil.copy2(header,sdk/header.name)
     shutil.copy2(__file__,out/'driver.py')
     shutil.copy2(Path(__file__).with_name('provenance.py'),out/'provenance.py')
     env=dict(os.environ,CCACHE_DISABLE='1')
     if a.sanitize:env['ASAN_OPTIONS']='detect_leaks=0'
     commands=[['cmake','-S',str(out/'source'),'-B',str(out/'build'),
                '-DCMAKE_BUILD_TYPE=Debug','-DCMAKE_C_COMPILER=/usr/bin/'+('clang' if a.sanitize else 'gcc'),
-               '-DAUDIO_SANITIZERS='+('ON' if a.sanitize else 'OFF')],
+               '-DAUDIO_SANITIZERS='+('ON' if a.sanitize else 'OFF'),'-DAUDIO_SDK_HEADERS='+str(sdk)],
               ['cmake','--build',str(out/'build'),'-j4'],
               ['ctest','--test-dir',str(out/'build'),'--output-on-failure','--output-junit',str(out/'tests.xml')]]
     results=[]
@@ -37,6 +41,7 @@ def main():
     (out/'result.json').write_text(json.dumps({'scope':'HOST MODELS ONLY; no radio/normal negotiation/GT-TE execution',
         'repository':provenance,'pass':all(x['exit']==0 for x in results) and len(results)==3,
         'sanitizers':'ASan+UBSan; LeakSanitizer disabled because runtime ptrace restriction' if a.sanitize else 'none',
+        'sdk_headers':{str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs},
         'results':results,'sources':{str(f.relative_to(source)):hashlib.sha256(f.read_bytes()).hexdigest()
                                    for f in source.rglob('*') if f.is_file()}},indent=2)+'\n')
     return results[-1]['exit']

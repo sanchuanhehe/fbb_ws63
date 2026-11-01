@@ -10,11 +10,12 @@
 #endif
 static struct {
     uint8_t server,started,reported,query,done,phase;
-    uint16_t provisional,first,last,method,event,local_method,local_event;
+    uint16_t provisional,first,last,method,event,local_method,local_event,lcid;
+    long task;
     uint32_t generation;
     unsigned services,members;
     errcode_t status,discovery_status;
-    uint8_t wrong;
+    uint8_t wrong,local_wrong,active;
 } catalog;
 /* Pinned native helper supplies the canonical 128-bit base as well as len2.
  * Native discovery classifies by that base, not by len alone. */
@@ -52,12 +53,12 @@ void audio_service_catalog_started(uint8_t server,uint16_t handle,errcode_t stat
     if(audio_service_properties_started(server,handle,status))return;
 #endif
     unsigned k=osal_irq_lock();
-    if(server!=catalog.server || handle!=catalog.provisional || catalog.started)catalog.wrong=1;
+    if(server!=catalog.server || handle!=catalog.provisional || catalog.started)catalog.local_wrong=1;
     catalog.started=1;catalog.status=status;osal_irq_restore(k);
 }
 audio_result audio_service_catalog_ready(void)
 {
-    unsigned k=osal_irq_lock();unsigned started=catalog.started,wrong=catalog.wrong;errcode_t status=catalog.status;osal_irq_restore(k);
+    unsigned k=osal_irq_lock();unsigned started=catalog.started,wrong=catalog.local_wrong;errcode_t status=catalog.status;osal_irq_restore(k);
     if(!started)return AUDIO_E_BUSY;
     if(wrong || status)return AUDIO_E_DATA;
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
@@ -74,7 +75,7 @@ audio_result audio_service_catalog_ready(void)
 }
 void audio_service_catalog_service(const ssapc_find_service_result_t *p,errcode_t status)
 {
-    if(!p || status)return;
+    if(!catalog.active || !p || status)return;
     if(number(&p->uuid)!=0x0605)return;
     /* One bounded log call avoids other task logs splitting this evidence
      * record between individual UUID bytes. Never suppress unrelated logs. */
@@ -93,7 +94,8 @@ static void found(void *user,uint32_t generation,uint8_t type,audio_result resul
 {
     (void)user;
     unsigned k=osal_irq_lock();
-    if(generation!=catalog.generation || type!=catalog.query || catalog.done || result!=AUDIO_OK || error || count!=1 || !members)catalog.wrong=1;
+    if(!catalog.active || generation!=catalog.generation) { osal_irq_restore(k);return; }
+    if(type!=catalog.query || catalog.done || result!=AUDIO_OK || error || count!=1 || !members)catalog.wrong=1;
     else {
         const audio_ssap_member *m=members;
         uint16_t expected=type==4?0x1017:0x1018;
@@ -105,13 +107,31 @@ static void found(void *user,uint32_t generation,uint8_t type,audio_result resul
 }
 audio_result audio_service_catalog_bind(uint16_t lcid,uint32_t generation)
 {
-    if(!catalog.reported)return AUDIO_E_STATE;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(catalog.generation && osal_get_current_tid()!=catalog.task)return AUDIO_E_CONTEXT;
+    if(!catalog.reported || catalog.local_wrong || catalog.status)return AUDIO_E_STATE;
+    if(catalog.active)return AUDIO_E_BUSY;
+    if(!generation || generation<=catalog.generation)return AUDIO_E_STALE;
     const audio_ssap_member members[2]={{catalog.local_method,0x1017,3},{catalog.local_event,0x1018,4}};
-    catalog.generation=generation;
-    return ws63_native_ssap_catalog(lcid,members,2,found,NULL);
+    audio_result r=ws63_native_ssap_catalog(lcid,members,2,found,NULL);
+    if(r==AUDIO_OK) { catalog.generation=generation;catalog.lcid=lcid;catalog.active=1;catalog.task=osal_get_current_tid(); }
+    return r;
+}
+audio_result audio_service_catalog_retire(uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || (catalog.generation && osal_get_current_tid()!=catalog.task))return AUDIO_E_CONTEXT;
+    if(!generation || catalog.generation!=generation || catalog.lcid!=lcid)return AUDIO_E_STALE;
+    audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
+    catalog.active=0;catalog.query=catalog.done=catalog.phase=catalog.wrong=0;
+    catalog.first=catalog.last=catalog.method=catalog.event=0;
+    catalog.services=catalog.members=0;catalog.discovery_status=0;
+    /* Local registered handles and local faults, task and generation history
+     * survive. Old completions remain stale even before the next bind. */
+    return AUDIO_OK;
 }
 audio_result audio_service_catalog_peer(uint16_t lcid)
 {
+    if(!catalog.active || catalog.lcid!=lcid)return AUDIO_E_STATE;
     unsigned k=osal_irq_lock();unsigned phase=catalog.phase,done=catalog.done,wrong=catalog.wrong,members=catalog.members;
     errcode_t status=catalog.discovery_status;osal_irq_restore(k);
     if(wrong) {
@@ -162,12 +182,12 @@ void ws63_native_ssap_event_trace(int sent,uint16_t lcid,const uint8_t *p,uint16
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;
-    if(!catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
+    if(!catalog.active || !catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_method;*peer=catalog.method;return AUDIO_OK;
 }
 audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;
-    if(!catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
+    if(!catalog.active || !catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_event;*peer=catalog.event;return AUDIO_OK;
 }

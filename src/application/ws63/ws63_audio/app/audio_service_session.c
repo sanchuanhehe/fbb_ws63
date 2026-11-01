@@ -516,7 +516,7 @@ audio_result audio_service_session_observe(audio_session_observation *out)
     }
     return AUDIO_OK;
 }
-audio_result audio_service_session_quiescent(uint32_t generation)
+audio_result audio_service_session_media_quiescent(uint32_t generation)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
        channel.native.polling || channel.rx.busy)return AUDIO_E_CONTEXT;
@@ -526,7 +526,13 @@ audio_result audio_service_session_quiescent(uint32_t generation)
        channel.tx_open || channel.rx.initialized || channel.rx_epoch_active || channel.rx.stats.used ||
        owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
        (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
-    audio_result r=ws63_native_llcp_quiescent(channel.acb,generation);
+    return AUDIO_OK;
+}
+audio_result audio_service_session_quiescent(uint32_t generation)
+{
+    audio_result r=audio_service_session_media_quiescent(generation);
+    if(r!=AUDIO_OK)return r;
+    r=ws63_native_llcp_quiescent(channel.acb,generation);
     if(r!=AUDIO_OK)return r;
     return ws63_native_ssap_quiescent(recovery_lcid,generation);
 }

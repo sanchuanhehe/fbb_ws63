@@ -178,6 +178,7 @@ int main(void)
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
+    assert(audio_service_session_media_quiescent(1)==AUDIO_OK); /* safe to start control detach, not rearm */
     assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY); /* LLCP not closed */
     llcp_quiet=AUDIO_OK;assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY);
     ssap_quiet=AUDIO_OK;assert(audio_service_session_quiescent(1)==AUDIO_OK);

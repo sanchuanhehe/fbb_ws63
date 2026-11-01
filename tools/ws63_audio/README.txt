@@ -66,6 +66,11 @@ artifacts/ws63-audio/NEW with objects, disassembly, commands and hash manifest.
 Read-only with respect to SDK/devices: no flash, reset or device modification.
 `--events` and `--lifecycle` are mutually exclusive. Interpretation and bounds:
 docs/ws63_audio/ssap-rx-lifetime.md. Host tests use test_host.py NEW --sanitize.
+test_host.py also retains the six existing SDK SSAP/errcode headers needed by
+the real catalog/property lifecycle model, with hashes in result.json. Retained
+CMake commands set AUDIO_SDK_HEADERS to that snapshot, so replays do not silently
+read changed SDK headers. Native/SSAP operations in this model are mocked; it
+does not flash, reset or prove RF recovery. See peer-cache-retirement.md.
 control_campaign.py copies the property manifest flag; analyze_control.py checks
 actual returned bytes, group references and cross-board handle correspondence.
 test_control.py includes missing/duplicate/corrupt/ISR property counterexamples.

@@ -50,6 +50,9 @@ audio_result audio_service_session_observe(audio_session_observation *);
  * media, native IOB and both control transports gone; a fault result alone is
  * not proof. Caller must continue actual cleanup and close LLCP separately. */
 audio_result audio_service_session_quiescent(uint32_t parent_generation);
+/* Same exact media ownership checks, before the manager closes LLCP/SSAP.
+ * OK certifies neither control teardown nor the public PCM pools. */
+audio_result audio_service_session_media_quiescent(uint32_t parent_generation);
 void audio_service_session_abort(audio_result);
 #endif
 #endif
