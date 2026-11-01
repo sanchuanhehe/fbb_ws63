@@ -211,3 +211,62 @@ TM owned-envelope guard (2026-11-01; implementation milestone)
   This change protects TM queue ownership, not the earlier HCI queue, fragment
   provenance, or connection notification provenance. Automatic reconnect stays
   unimplemented until those fences are real; it remains required by M0-M5.
+
+TM hardware regression (source5470eef6f56fc1145313dbb0ef3479a3e4a32d2f)
+  Both flash-pcm-tm-owner-node{1,2}-20261101-r1 completed with exit0.
+  G/client=node1=23121305;T/server=node2=23121301. Both images match123 retained
+  component source files to5470eef6. Exact image hashes are above. Plaintext
+  320B/10ms,60ms target buffer,two native credits; no tuning or acceptance change.
+
+  control-pcm-tm-owner-normal-20261101-r1:
+    Each side TM queued50/delivered50/discarded0/cancelled0/rejected0 and initial
+    SSAP copy queued2/delivered2/discarded0. Both software-restart observers PASS.
+    Formal PCM RX G/T197/200;digital consume184/194;submitted200/207. Content
+    errors,duplicates,source rejections,zero filling and ISR callbacks all0.
+    Public TX/RX pools0,credit2. TX outcomes200/207 UNCONFIRMED,not air ACKs.
+    G/T peak2968/3364 out of8192,current544,overflow0. The T peak is larger than
+    the prior2952 sample; retain it rather than attributing all variance to a
+    static frame estimate. No complete peak bound or root-cause claim.
+
+  control-pcm-tm-owner-reset-server-20261101-r1:
+    After both formal START markers+400ms,nRESET T301 succeeds. Surviving G305
+    initially has native TXPD/buffers2;at elapsed2000ms all observed public/native
+    pools and queued/inflight/completed counts0,credit2. TM44/44/0/0/0;
+    PREBIND2/2/0 -> TM_RETIRED -> FAULT_CONTROL_RETIRED -> REARM_RETIRED
+    core_generation2 -> PARKED. Original fault-8 retained. Submitted100,
+    formal RX/consume68/68,zero filling26;TX100 UNCONFIRMED. No fresh PCM after park.
+
+  control-pcm-tm-owner-reset-client-20261101-r1:
+    Same trigger,nRESET G305 succeeds. Surviving T301 initially publicTX2,credit0,
+    nativeTXPD/buffers2,queued1,completed1. At elapsed2002ms all observed pools0,
+    credit2. TM44/44/0/0/0 and PREBIND2/2/0 retire in the same order before
+    core_generation2/PARKED. Original fault-7 retained. Submitted79,formal
+    RX/consume66/66,zero filling4;public outcomes77 UNCONFIRMED+2 CANCELLED;
+    native retirement count78. Different layer counts are not air ACK counts.
+
+  Both fault survivors:timer inactive/unarmed/errors0,pre-rearm stack peak2968,
+  overflow0. Still no post-rearm phase9 sample;do not use the previous phase8
+  sample as proof of rearm-stack peak. Pool samples do not establish a precise
+  <=2s complete-stop bound. Recovery remains parked,not <=5s automatic recovery.
+  TM messages in these RF runs had already executed before teardown;no actual
+  stale queued TM cancellation was injected. That coverage is from models only.
+  Normal test is two1s streams,not60s continuous PCM (60s is capture duration).
+  No 1h/24h,role-mapping swap,encrypted PCM,full SLE,calibrated <=100ms E2E or
+  earlier HCI queue retirement claim. Original combined verdicts remain FAIL,
+  including existing deferred-trace/ownership aggregate failures;not only TX
+  UNCONFIRMED. Neither verdict nor checker was relaxed.
+
+  Independently replay all three RUN directories:
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN \
+      --output artifacts/ws63-audio/RUN/independent-replay.json
+  Each replay equals its original control-result.json.145 files are hash-pinned
+  and verified in artifacts/ws63-audio/tm-owner-evidence-20261101-r1/release.json;
+  verify.py retains per-run source/hash/counter/order assertions. Actual command
+  argv and reset outcomes are in campaign.json. Replay exits1 for the unchanged
+  combined FAIL. Reproduce capture (resets devices):
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py RUN \
+      --node1-build artifacts/ws63-audio/build-pcm-tm-owner-node1-20261101-r1 \
+      --node2-build artifacts/ws63-audio/build-pcm-tm-owner-node2-20261101-r1 \
+      --client-serial 23121305 --seconds 60
+  Fault runs add --reset-server-after-stream-ms 400 or
+  --reset-client-after-stream-ms 400. RUN must name a fresh output directory.

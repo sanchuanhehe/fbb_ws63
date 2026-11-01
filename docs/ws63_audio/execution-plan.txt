@@ -389,3 +389,11 @@ preserved.36 sanitized models and both candidate ELF checks pass. Details and
 artifact hashes:ssap-prebind-owner.txt. This does NOT close the earlier HCI
 queue/fragment provenance or native connection-notification gap. Continue those
 fences, actual manager recovery, formal fresh PCM and all M0-M5 acceptance.
+
+5470eef6 hardware follow-up:normal两板每端TM50条完整退休；两种远端复位的存活端
+各TM44条退休，公开/原生池清空、credit2、core_generation2/PARKED。正式PCM正常
+RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察通过。三轮原总
+判据仍FAIL。145项证据哈希和两端各123个源码文件对照通过，见tm-owner-evidence-
+20261101-r1/release.json及ssap-prebind-owner.txt。真实陈旧TM取消仅模型覆盖。
+下一步仍是更早HCI队列/重组与连接通知的原始代次，随后自动恢复并重新交付PCM；
+不要将安全PARKED当最终状态。当前两板安装5470eef6，本轮所有构建/实验已结束。

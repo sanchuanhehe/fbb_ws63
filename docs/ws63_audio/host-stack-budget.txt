@@ -529,3 +529,15 @@ Pre-binding SSAP watch5f5a5c58
   Selected OPEN2464B (+16B),not a complete peak. Both normal and pre-rearm fault
   samples2952/8192B,overflow0. New core rearm/phase9 maximum remains unmeasured.
   Evidence:ssap-prebind-owner.txt;prebind-owner-evidence-20261101-r1/release.json.
+TM owned receive guard candidate (5470eef6;2026-11-01)
+  build-pcm-tm-owner-node{1,2}-20261101-r1;stack/timer audits use matching names.
+  Selected OPEN path2480B (was2464B),not whole peak. Audio SRAM input68028B,
+  writable68014B,+129B versus5f5a5c58;metadata/quarantine/counters only,no extra
+  TM payload copy or native queue/credit increase. Dynamic resources,alignment,
+  shared Host stack and Controller EM remain separate categories.
+  Normal two-cycle hardware G305/T301 peaks2968/3364 of8192,overflow0. Both
+  fault-survivor pre-rearm peaks2968. Retain T's3364 actual sample;the static
+  selected path cannot explain every native callback/dispatch peak. Phase9
+  after rearm still missing. Below7KiB engineering margin for these runs only,
+  not all error/security/encryption/interrupt contexts. Evidence hashes and
+  limitations:tm-owner-evidence-20261101-r1/release.json,ssap-prebind-owner.txt.
