@@ -1,16 +1,16 @@
 WS63 PCM audio implementation status
 ====================================
-2026-10-29. Latest get_goal status ACTIVE; complete M0-M5 remain unfinished.
-The initial check returned BLOCKED; the system restored ACTIVE after milestone
-6337e55ce. No deletion, scope reduction or false completion was performed. This file is the current status
-index, not a copy of historical progress notes. execution-plan.txt contains the
-remaining contracts and ordered work packages. The complete goal is still
-present in get_goal; it must not be closed on a diagnostic or host milestone.
+2026-11-01. Latest get_goal status ACTIVE; complete M0-M5 remain unfinished.
+This is the current status index. Dated milestone sections below retain their
+original evidence boundaries; later entries supersede earlier implementation gaps.
+execution-plan.txt contains remaining contracts and ordered work packages.
+The goal must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:4da488ee309596cd890a5cc927a6e052d1d34d1e.
-For this change's commit, firmware hashes, exact tests and limitations see
-service-config-milestone.txt and artifacts/ws63-audio/service-config-milestone/release.json.
-Latest hardware evidence remains pcm-close-milestone.txt; config core is not flashed.
+Current source predecessor:467ed6f5c92d705405668f261df92a26bb5a166f.
+Current event-NTF foundation: service-event-notification-milestone.txt and
+artifacts/ws63-audio/service-event-notification-milestone/release.json.
+Latest hardware remains pcm-observation-milestone.txt/service-owner-hardware.txt:
+real pre-channel configuration is tested, but configured ISO OPEN is not.
 No complete formal PCM backend is advertised. ws63_platform.c still rejects
 unverified capabilities; that gate is an open integration requirement.
 
@@ -199,3 +199,14 @@ forward short campaigns each delivered80/80 per direction with0/2/2/0 local
 reservations. The earlier76/80 and TXPD9->10 remain unexplained failures, not
 fixed by instrumentation or later passes. This candidate has no reverse RF run.
 Continue service-driven ISO/events rather than accumulating unchanged short runs.
+
+SSAP event notification foundation (2026-11-01; host/build only)
+-------------------------------------------------------------
+service-event-notification-milestone.txt pins20001 table77 and native library
+evidence. The single Host owner can opt into actual discovered event handles,
+send category4 notifications, reassemble bounded base fragments and dispatch
+validated lists only from poll. Ordinary property and IND/ACK paths delegate.
+26 ASan/UBSan groups and node1 RISC-V build pass; no flashing or RF event result.
+The audio service has NOT enabled these APIs yet. IND/shared native ACK flow
+control, server-initiated release ownership and real ISO OPEN/START/STOP remain
+integration requirements. Native event transport is not full service admission.

@@ -22,6 +22,10 @@ audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t genera
     const audio_ssap_ops *application,uint16_t *lcid);
 audio_result ws63_native_ssap_catalog(uint16_t lcid,const audio_ssap_member *,uint8_t,audio_ssap_found,void *);
 audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first,uint16_t last);
+/* Same single Host owner and borrowed-RX copy path as methods. Event NTF only;
+ * properties/IND/ACK are not intercepted by this partial event extension. */
+audio_result ws63_native_ssap_events(uint16_t lcid,const uint16_t *,uint8_t,audio_ssap_event,void *);
+audio_result ws63_native_ssap_notify(uint16_t lcid,uint16_t handle,const uint8_t *,uint16_t);
 int ws63_native_ssap_handle_exists(uint16_t handle);
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,
     const uint8_t *data,uint16_t length);

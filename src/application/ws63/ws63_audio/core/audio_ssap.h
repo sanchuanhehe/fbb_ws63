@@ -2,11 +2,11 @@
 #define AUDIO_SSAP_H
 #include "ws63_audio.h"
 
-/* Private method engine, T/XS 20001-2025 7.4.2 / 7.4.4.2 / 7.4.4.8.
+/* Private method/event-NTF engine, T/XS 20001-2025 7.4.2 / 7.4.4.2 / 7.4.4.7 / 7.4.4.8.
  * One instance belongs to ONE SSAP channel and its single protocol owner.
  * All calls must run on the same serialized Host task, never ISR. receive()
  * only copies; application callbacks run from poll(). Not a second SSAP stack.
- * Discovery, non-method transactions and negotiated feature flags must be
+ * Other discovery/transactions and negotiated feature flags must be
  * coordinated by that owner. This module does not advertise service handles.
  * Base control format only: extended control/transaction IDs not advertised.
  * Ordered fragmentation is bounded; no silent truncation or heap allocation. */
@@ -16,7 +16,7 @@
 #define AUDIO_SSAP_REQUEST_MS 30000u
 #define AUDIO_SSAP_FRAGMENT_MS 1000u
 
-enum { AUDIO_SSAP_CMD=0x12, AUDIO_SSAP_REQ=0x13, AUDIO_SSAP_RSP=0x14 };
+enum { AUDIO_SSAP_NTF=0x0f, AUDIO_SSAP_CMD=0x12, AUDIO_SSAP_REQ=0x13, AUDIO_SSAP_RSP=0x14 };
 typedef struct {
     void *user;
     int (*in_task)(void *user); /* true only on the one owning Host task */
@@ -40,10 +40,14 @@ typedef struct {
 typedef struct { uint16_t handle,uuid; uint8_t category; } audio_ssap_member;
 typedef void (*audio_ssap_found)(void *user,uint32_t generation,uint8_t type,
     audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count);
+/* Borrowed value, valid only during this task-context callback. Unknown peer
+ * handles are ignored. A callback may request close, but must not wait for it. */
+typedef void (*audio_ssap_event)(void *user,uint32_t generation,uint16_t handle,
+    const uint8_t *value,uint16_t length);
 typedef struct { uint16_t length; uint8_t data[AUDIO_SSAP_MTU]; } audio_ssap_packet;
 typedef struct {
     uint8_t active, opcode; uint16_t handle, length;
-    uint64_t deadline_ms; uint8_t data[AUDIO_SSAP_MESSAGE+2u]; /* logical handle + parameters */
+    uint64_t deadline_ms; uint8_t data[AUDIO_SSAP_MESSAGE+4u]; /* largest logical prefix */
 } audio_ssap_assembly;
 typedef struct {
     uint8_t active, opcode, error, request_opcode;
@@ -65,6 +69,11 @@ typedef struct {
     audio_ssap_packet rx[AUDIO_SSAP_QUEUE];
     audio_ssap_tx tx[AUDIO_SSAP_QUEUE];
     audio_ssap_assembly assembly[3]; /* CMD, REQ, RSP can interleave */
+    audio_ssap_assembly notification;
+    audio_ssap_event event;
+    void *event_user;
+    uint16_t peer_events[AUDIO_SSAP_MEMBERS];
+    uint8_t peer_event_count;
     uint8_t reply[AUDIO_SSAP_MESSAGE];
 } audio_ssap;
 
@@ -74,6 +83,16 @@ typedef struct {
 audio_result audio_ssap_catalog(audio_ssap *,const audio_ssap_member *,uint8_t,
     audio_ssap_found,void *);
 audio_result audio_ssap_discover(audio_ssap *,uint8_t type,uint16_t first,uint16_t last,uint64_t now_ms);
+/* Opt-in event NOTIFICATIONS only (20001 table77). Register actual discovered
+ * remote event handles once per channel, in ascending order. Property traffic
+ * and IND/ACK remain with the native owner. This is NOT an indication engine;
+ * adding IND requires the shared per-channel native indication/ACK gate. */
+audio_result audio_ssap_events(audio_ssap *,const uint16_t *,uint8_t,audio_ssap_event,void *);
+/* Local handle must be a registered category4 event. Copies value on OK;
+ * acceptance is NOT peer receipt. One event per outbound logical notification;
+ * bounded multiple-entry reception and negotiated base fragmentation supported.
+ * No response is sent for notifications. No reentrant send from callbacks. */
+audio_result audio_ssap_notify(audio_ssap *,uint16_t,const uint8_t *,uint16_t);
 int audio_ssap_owns(const audio_ssap *,const uint8_t *,uint16_t);
 audio_result audio_ssap_init(audio_ssap *, const audio_ssap_ops *);
 /* A new generation requires a freshly established transport channel; peer
@@ -83,8 +102,8 @@ audio_result audio_ssap_open(audio_ssap *, uint32_t generation, uint16_t mtu,
 audio_result audio_ssap_close(audio_ssap *); /* deferred; allowed in callbacks */
 audio_result audio_ssap_call(audio_ssap *, uint16_t handle, int command,
     const uint8_t *, uint16_t length, uint64_t now_ms);
-/* Non-method PDUs return UNSUPPORTED for the sole owner's existing dispatcher.
- * Owned malformed methods are consumed and rejected by poll(), never delegated.
+/* Unowned PDUs return UNSUPPORTED for the sole owner's existing dispatcher.
+ * Owned malformed PDUs are consumed and rejected by poll(), never delegated.
  * QUEUE_FULL requires transport backpressure or channel teardown, not drop. */
 audio_result audio_ssap_receive(audio_ssap *, uint32_t generation, const uint8_t *, uint16_t);
 audio_result audio_ssap_transport_failed(audio_ssap *, audio_result);

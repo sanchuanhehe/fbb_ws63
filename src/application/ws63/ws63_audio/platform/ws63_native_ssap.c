@@ -163,6 +163,22 @@ audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first
     if(!native_idle(b))return AUDIO_E_BUSY;
     return audio_ssap_discover(&b->core,type,first,last,now_ms());
 }
+audio_result ws63_native_ssap_events(uint16_t lcid,const uint16_t *handles,uint8_t count,audio_ssap_event event,void *user)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    return audio_ssap_events(&b->core,handles,count,event,user);
+}
+audio_result ws63_native_ssap_notify(uint16_t lcid,uint16_t handle,const uint8_t *p,uint16_t n)
+{
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(!same_link(b))return AUDIO_E_STALE;
+    /* Notifications require no ACK and may coexist with pending native
+     * requests/indications (20001 7.4.2). Do not borrow the request idle gate. */
+    return audio_ssap_notify(&b->core,handle,p,n);
+}
 audio_result ws63_native_ssap_bind_peer(const uint8_t address[6],uint32_t generation,
     const audio_ssap_ops *app,uint16_t *lcid)
 {
@@ -235,9 +251,9 @@ __attribute__((weak)) void ws63_native_ssap_observe(uint16_t lcid,const uint8_t 
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
 {
     /* This is the BORROWED transport indication before the vendor creates its
-     * asynchronous copies. Copy only owned method PDUs, with the generation at
-     * ingress. Caller still owns/frees its envelope and buffer. Non-methods
-     * go to the one original path, never also to the new method engine. */
+     * asynchronous copies. Copy owned methods/discovery/event NTF, generation at
+     * ingress. Caller still owns/frees its envelope and buffer. Unowned PDUs
+     * go to the one original path, never also to the extension engine. */
     if (!message) { ++stats.invalid; return; }
     uint8_t *msg=message;
     unsigned int key=osal_irq_lock();

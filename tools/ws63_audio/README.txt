@@ -776,3 +776,20 @@ The build/campaign manifest requires the new records for new candidates, while
 historical fixtures keep their original requirements. analyze_control.py saves
 missing frame indices, reservations and residual totals; all normal commands,
 input/output paths, dependencies and flash/reset effects are as documented above.
+
+SSAP event notification foundation and ABI evidence
+---------------------------------------------------
+ python3 tools/ws63_audio/audit_service_abi.py NEW_EVENT_ABI --events
+ python3 tools/ws63_audio/test_host.py NEW_EVENT_HOST --sanitize
+The audit reuses the pinned Host archive/toolchain extractor, selects10 native
+notification/indication functions, and retains objects, symbols, disassembly,
+driver, extraction commands and hashes in a fresh artifacts/ws63-audio directory.
+Default selection remains the existing property-builder audit. Dependencies:
+Python3, pinned local RISC-V binutils/libbth_gle.a; tests also need CMake/Clang.
+Inputs are local archive/source; outputs are static ABI and26 host test groups,
+including table77 event-NTF vectors, queue/fragment/close and native routing.
+These commands do not flash, reset or access devices. Existing build_audio.py
+commands compile the new opt-in API but the audio service does not call it yet.
+Do not label this as RF event delivery or ISO lifecycle completion. Event IND
+requires shared native indication/ACK flow control; currently not implemented.
+See docs/ws63_audio/service-event-notification-milestone.txt for evidence paths.

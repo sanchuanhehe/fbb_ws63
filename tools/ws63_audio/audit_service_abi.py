@@ -22,11 +22,18 @@ FUNCTIONS = (
     'ssaps_send_response', 'gle_ssaps_send_response', 'ssapc_read_req', 'ssapc_read_req_by_uuid',
     'uapi_ssaps_send_response', 'ssaps_send_user_response',
 )
+EVENT_FUNCTIONS = (
+    'ssaps_notify_indicate', 'ssaps_update_item_value', 'ssaps_update_item_value_by_type',
+    'ssaps_item_value_send', 'ssaps_item_value_rsp', 'cs_get_item_value_by_type',
+    'ssapc_value_handle', 'ssapc_value_cbk_handle', 'ssapc_indication_ack',
+    'ssaps_indicate_cfm_handle',
+)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='fresh artifacts/ws63-audio directory')
+    parser.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
@@ -34,14 +41,19 @@ def main():
         raise RuntimeError('Host ABI changed; do not reuse offsets')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
+    (out/'driver.py').write_bytes(Path(__file__).read_bytes())
+    commands = []
 
     def run(tool, *args):
-        return subprocess.check_output([TOOL/('riscv32-linux-musl-'+tool), *args])
+        command = [str(TOOL/('riscv32-linux-musl-'+tool)), *map(str,args)]
+        commands.append(command)
+        return subprocess.check_output(command)
 
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    for function in FUNCTIONS:
+    functions = EVENT_FUNCTIONS if args.events else FUNCTIONS
+    for function in functions:
         owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', symbols, re.M)
         if len(owners) != 1:
             raise RuntimeError('Unexpected definition count: '+function)
@@ -57,6 +69,9 @@ def main():
         records[function] = {'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
+        'selection':'events' if args.events else 'properties',
+        'host_path':str(HOST_LIB), 'commands':commands,
+        'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')
     print(out)

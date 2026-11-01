@@ -123,6 +123,13 @@ static void ingress(const uint8_t *p,unsigned n)
     memset(borrowed,0xcc,sizeof(borrowed));
 }
 static unsigned typed_callbacks;
+static unsigned event_callbacks;
+static void received_event(void *user,uint32_t gen,uint16_t handle,const uint8_t *p,uint16_t n)
+{
+    (void)user;callback_context();assert(gen==generation && handle==18 && n==4);
+    const uint8_t expected[]={3,2,1,2};assert(!memcmp(p,expected,4));++event_callbacks;
+    assert(ws63_native_ssap_notify(7,18,p,n)==AUDIO_E_CONTEXT);
+}
 static void typed_found(void *user,uint32_t gen,uint8_t type,audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count)
 {
     (void)user;callback_context();assert(gen==generation && type==4 && result==AUDIO_OK && !error && count==1);
@@ -249,6 +256,24 @@ int main(void)
     prior=delegates;ingress(typed_rsp,sizeof(typed_rsp));assert(delegates==prior+1);
     ingress(typed_req,sizeof(typed_req));assert(ws63_native_ssap_poll()==AUDIO_OK);
     assert(sent_length==sizeof(typed_rsp) && !memcmp(sent,typed_rsp,sizeof(typed_rsp)));
+    /* Real wrapper path: one consumer, copied borrowed buffer, task callback;
+     * ordinary property notifications and indication/ACK still delegate. */
+    const uint16_t event_handle=18;
+    assert(ws63_native_ssap_events(7,&event_handle,1,received_event,NULL)==AUDIO_OK);
+    const uint8_t event_pdu[]={15,7,18,0,4,0,3,2,1,2};
+    prior=delegates;ingress(event_pdu,sizeof(event_pdu));
+    assert(delegates==prior && !event_callbacks);
+    assert(ws63_native_ssap_poll()==AUDIO_OK && event_callbacks==1);
+    const uint8_t property_ntf[]={15,3,18,0,0,0},event_ind[]={16,7,18,0,0,0},event_ack[]={17,7,1};
+    ingress(property_ntf,sizeof(property_ntf));ingress(event_ind,sizeof(event_ind));ingress(event_ack,sizeof(event_ack));
+    assert(delegates==prior+3);
+    link_bytes[4]=1; /* notifications are independent of request/response */
+    assert(ws63_native_ssap_notify(7,18,event_pdu+6,4)==AUDIO_OK);
+    assert(ws63_native_ssap_poll()==AUDIO_OK && sent_length==sizeof(event_pdu) && !memcmp(sent,event_pdu,sizeof(event_pdu)));
+    link_bytes[4]=0;
+    tid=8;assert(ws63_native_ssap_notify(7,18,event_pdu+6,4)==AUDIO_E_CONTEXT);tid=7;
+    ingress(event_pdu,sizeof(event_pdu));teardown();assert(event_callbacks==1);
+    bind_next();prior=delegates;ingress(event_pdu,sizeof(event_pdu));assert(delegates==prior+1);
     teardown();
     assert(allocations==frees && irq_depth==0); puts("native SSAP ABI/ownership model passed; no hardware claim");
     return 0;

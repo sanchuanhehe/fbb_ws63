@@ -1,0 +1,111 @@
+SSAP event notification foundation — 2026-11-01
+==============================================
+Scope: implementation + host models + one RISC-V build; NO new hardware run.
+Goal stays ACTIVE. M0-M5, configured ISO OPEN/START/STOP and public PCM admission
+are incomplete. This milestone is a transport prerequisite, not an audio stream.
+Predecessor:467ed6f5c92d705405668f261df92a26bb5a166f.
+The post-commit artifacts/ws63-audio/service-event-notification-milestone/release.json
+records the exact commit, component byte comparisons, firmware and evidence hashes.
+
+Standard and native evidence
+----------------------------
+Selected standard: local GT-TE package T/XS20001-2025 V1.1.0, not silently mixed
+with the separately available V1.2.0. PDF SHA256:
+4811f5c6c624da3e5664f7fc24f3fe9513674053594af45ad8765e19b078f9f0.
+artifacts/ws63-audio/service-event-abi-20261101-r1/manifest.json contains exact
+input path, pdftotext command and text hash; standard-20001.txt retains text.
+Direct standard evidence:
+- 7.2.4.5/table38: event item stores handle/category/UUID, not event data. Do not
+  model event values as persistent property values or invent a CCC requirement.
+- 7.4.4.7/table77: NTF0x0f, control bit2=event, bits1:0=fragment, logical list
+  {handleLE16,lengthLE16,value} repeated. Receiver must not send a response.
+  Unknown notifications before discovery can be ignored.
+- Tables78/79: IND0x10 and ACK0x11 carry event/property bit; ACK contains one
+  success/failure byte per list entry, not merely a two-byte PDU header.
+- 7.4.2: same-channel indications are serialized until ACK, independently of
+  request/response. NTF can coexist with pending request or indication. A new
+  event indication queue must share the gate with native property indications.
+- T/XS30003 text retained in service-wire-milestone/standard-30003.txt:
+  7.1.4/table20 has transmission, stop, release and bitrate events. It has no
+  invented "ISO ready" event. 8.2.4 OPEN ends after data-channel association;
+  8.2.7 method release and server-initiated release event are two alternatives.
+  Receiving/sending arbitrary events is not proof that association happened.
+
+Pinned native library SHA256:
+b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+artifacts/ws63-audio/service-event-native-abi-20261101-r2/manifest.json records
+original archive path,10 selected functions, object hashes and exact commands.
+The existing extraction tool now supports --events; no duplicate audit script.
+Static direct relocations: ssaps_notify_indicate calls
+uapi_ssaps_update_item_value_by_handle[_by_addr]; update-by-type calls
+cs_get_item_value_by_type / cs_update_item_value / cs_update_item_ccc_copy_list.
+The public API has a property/descriptor type but no event flag. The audited
+ssapc_value_handle copies opcode/control and payload to a native task message;
+ssapc_value_cbk_handle dispatches the registered external callback. This evidence
+does NOT establish a usable public event sender, a correct indication gate, or
+full correctness of every native notification handler. No native struct offset
+or guessed indication gate is added by this milestone.
+
+Implementation and ownership
+----------------------------
+core/audio_ssap.[ch]: opt-in audio_ssap_events registers up to8 sorted actual
+remote event handles once per fresh channel generation. audio_ssap_notify only
+accepts local category4 handles already in the registered catalog. TX copies
+up to1024 value bytes into the existing bounded4-entry queue. OK means local
+queue acceptance, not peer delivery. One outgoing logical NTF has one entry.
+RX accepts bounded multiple-entry lists (at most1028 logical bytes), including
+base fragmentation when negotiated. An independent assembly allows methods to
+interleave. Validate the entire list envelope before any callback; unknown peer
+handles are ignored. Bad length/overlap/orphan fragment/overflow/fragment timeout
+fault the owner without a notification response. Payload semantic validation
+belongs to the service callback, still to be integrated. RFU bits are ignored.
+The1s fragment guard is local policy, not a claimed standard timer value.
+receive only copies. poll invokes the callback with generation/handle and a
+borrowed value until return. Async close is allowed; no reentrant send/poll or
+synchronous wait. Close discards queued RX/TX and partial notification; reopening
+requires renewed discovery/registration. Old-generation ingress is rejected.
+
+platform/ws63_native_ssap.[ch]: APIs reuse the existing audited Host transport
+allocation/ownership and the same sole RX consumer. Event-bit NTF is intercepted
+only after opt-in. Ordinary property NTF and all IND/ACK continue to the native
+path exactly once; malformed owned event NTF is never delegated after failure.
+Same Host task/link identity checks remain. Notification send does not borrow
+the native request/response idle gate. There is no new indication implementation.
+As with the existing method extension, native transport allocation is not a
+claim of an allocation-free whole stack. Public PCM/security gates stay closed.
+
+Verification / reproduction (all relative to repository root)
+------------------------------------------------------------
+ python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --events
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Actual retained results:
+- host-event-ntf-20261101-r2:26/26 C groups, ASan+UBSan. LeakSanitizer disabled
+  by existing ptrace runtime restriction. Source/driver/logs/JUnit retained.
+- test_ssap_events: explicit table77 bytes,1024B end-to-end fragmented value,
+  transport backpressure, atomic malformed-tail rejection, unknown handles,
+  repeated entries, callback close, generation reset, queue full, overflow,
+  orphan/duplicate fragments, unsupported extended control/fragmentation,
+  timeout and method interleave. Native wrapper model checks copied borrowed
+  ingress, task-only callback, single delegation and request/NTF independence.
+- build-event-ntf-node1-20261101-r1: RISC-V build and existing native ABI/link
+  audits pass. ELF/map/log/source/firmware retained. Signed application SHA256:
+  af9ccb60623520e233f1e253ece67eb92b7646175385e1731b28daf8a603e926.
+No device accessed, reset or flashed for this milestone. The audio service does
+not call the new APIs yet, so this firmware is NOT an event hardware candidate.
+
+Next integration gates / retained failures
+-----------------------------------------
+1. Bind actual discovered1018 handles; map valid events to real per-AP state and
+   session generation. Reserve an owned event before a local release side
+   effect. Do not emit fake START for an unopened channel or duplicate method
+   responses as fabricated application success. Add independent wire evidence.
+2. Connect configured OPEN to real ISO acceptance/establishment/path completion,
+   rather than the existing independently launched short PCM exercise. OPEN
+   acceptance and completed association must remain distinct.
+3. Complete and verify shared native IND/ACK flow control before claiming full
+   event support. Authentication/authorization and encrypted data still need M4.
+4. Preserve earlier forward76/80 and global TXPD9->10 failures and all prior
+   scheduler/ACB investigations. Four later short passes do not explain them.
+   No new result changes one-hour/24-hour/1000-cycle/recovery/SLE acceptance.
+The unchanged10ms/320B,60ms target and Hi3322 evidence constraints still apply.
