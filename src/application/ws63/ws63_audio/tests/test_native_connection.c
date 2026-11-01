@@ -18,11 +18,11 @@ void __real_btsrv_register_msg_handle_func(uint32_t group,connection_handler fn)
 void btsrv_handle_sle_connection_msg(connection_message *m)
 {
     assert(!locked && !irq && tid==9);++called;
-    if(m->group!=12 || (m->id!=0 && m->id!=3 && m->id!=4)) { ++other;return; }
+    if(m->group!=12 || m->id>4) { ++other;return; }
     if(m->id==3 && ((const unsigned char *)m->argument)[9]==8)++auth_failures;
     /* Simulate Host preemption DURING application callback: seeing down must
      * not permit rearm before native node removal/message free finishes. */
-    tid=15;assert(ws63_native_connection_quiescent()==((stats.faults || security_stats.faults)?AUDIO_E_STATE:AUDIO_E_BUSY));tid=9;
+    tid=15;assert(ws63_native_connection_quiescent()==((stats.faults || security_stats.faults || parameter_stats.faults)?AUDIO_E_STATE:AUDIO_E_BUSY));tid=9;
     free((void *)m->argument);++freed;
 }
 void btsrv_handle_ssaps_msg(connection_message *m)
@@ -45,7 +45,7 @@ int32_t __real_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t arg,ui
     assert(count<CONNECTION_SLOTS+1);queue[count++]=(connection_message){group,id,arg,a,b};
     if(synchronous) {
         consume();
-        if(group==12 && (id==0 || id==3 || id==4)) {
+        if(group==12 && id<=4) {
             long saved=tid;tid=15;
             assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);tid=saved;
         }
@@ -54,7 +54,7 @@ int32_t __real_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t arg,ui
 }
 static int32_t post_id(uint32_t id)
 {
-    size_t bytes=id==3?52u:id==4?10u:18u;
+    size_t bytes=id==1?10u:id==2?19u:id==3?52u:id==4?10u:18u;
     void *p=malloc(bytes);assert(p);memset(p,0,bytes);
     if(id==3 && tid==6)((unsigned char *)p)[9]=8; /* native caller-side allocation failure */
     int32_t result=__wrap_btsrv_send_simple_msg(12,id,(uintptr_t)p,0,0);
@@ -69,7 +69,44 @@ int main(int argc,char **argv)
     __wrap_btsrv_register_msg_handle_func(13,btsrv_handle_ssaps_msg);
     __wrap_btsrv_register_msg_handle_func(14,btsrv_handle_sle_ssap_client_msg);
     assert(handler==connection_dispatch && ws63_native_connection_quiescent()==AUDIO_OK);
-    if(argc>1 && !strcmp(argv[1],"security")) {
+    if(argc>1 && !strcmp(argv[1],"parameters")) {
+        assert(post()==0);consume();
+        assert(post_id(1)==0 && post_id(2)==0 && parameter_stats.pending==2);
+        assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        consume();assert(parameter_stats.pending==1 && ws63_native_connection_quiescent()==AUDIO_E_BUSY);
+        consume();assert(ws63_native_connection_quiescent()==AUDIO_OK);
+        synchronous=1;
+        for(unsigned i=0;i<1000;++i)assert(post_id(i&1u?1u:2u)==0);
+        ws63_native_connection_stats snapshot;ws63_native_parameter_notifications_get_stats(&snapshot);
+        assert(snapshot.submitted==1002 && snapshot.completed==1002 && !snapshot.pending && !snapshot.faults);
+        assert(snapshot.producer_tid==15 && snapshot.consumer_tid==9 && snapshot.high==2);
+        /* Task-side producers may differ; the consumer is still fixed. This
+         * is adapter reentrancy coverage, not a claim about native scheduling. */
+        tid=6;assert(post_id(1)==0);tid=15;assert(post_id(2)==0);
+        assert(parameter_stats.producer_tid==-1 && parameter_stats.completed==1004 && !parameter_stats.pending);
+        assert(freed==1005 && stats.completed==1 && !security_stats.submitted && !service_stats.submitted);
+        assert(ws63_native_connection_quiescent()==AUDIO_OK);
+    } else if(argc>1 && !strcmp(argv[1],"parameters-failure")) {
+        fail_send=1;assert(post_id(1)==-3 && post_id(2)==-3);
+        assert(freed==2 && !called && !count && !parameter_stats.pending);
+        assert(parameter_stats.submitted==2 && parameter_stats.rejected==2 && parameter_stats.faults==2);
+        assert(!stats.submitted && ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"parameters-full")) {
+        for(unsigned i=0;i<CONNECTION_SLOTS;++i)assert(post_id(i%5u)==0);
+        assert(post_id(2)==-3 && parameter_stats.rejected==1);
+        assert(stats.pending+security_stats.pending+parameter_stats.pending==CONNECTION_SLOTS);
+        while(count)consume();
+        assert(freed==CONNECTION_SLOTS+1 && !stats.pending && !security_stats.pending && !parameter_stats.pending);
+        assert(stats.completed+security_stats.completed+parameter_stats.completed==CONNECTION_SLOTS);
+        assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+    } else if(argc>1 && !strcmp(argv[1],"parameters-context")) {
+        assert(post_id(1)==0);consume();irq=1;
+        assert(post_id(2)==-3 && !parameter_stats.pending && parameter_stats.faults==1);
+        irq=0;assert(ws63_native_connection_quiescent()==AUDIO_E_STATE);
+        assert(__wrap_btsrv_send_simple_msg(12,1,0,0,0)==-3);
+        assert(__wrap_btsrv_send_simple_msg(12,2,1,1,0)==-3);
+        assert(!count && parameter_stats.rejected==3 && parameter_stats.completed==1);
+    } else if(argc>1 && !strcmp(argv[1],"security")) {
         assert(post()==0);consume();
         assert(post_id(3)==0 && post_id(4)==0 && security_stats.pending==2);
         assert(ws63_native_connection_quiescent()==AUDIO_E_BUSY);

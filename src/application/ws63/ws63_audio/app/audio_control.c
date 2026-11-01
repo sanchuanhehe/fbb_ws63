@@ -124,6 +124,9 @@ static audio_result retire_pcm_watch(void)
         ws63_native_security_notifications_get_stats(&c);
         osal_printk("[AUDIOCTRL] SECURITY_NOTIFICATIONS_RETIRED submitted=%u completed=%u rejected=%u pending=%u high=%u faults=%u producer=%ld consumer=%ld scope=auth-encryption-callbacks irq=0\r\n",
             c.submitted,c.completed,c.rejected,c.pending,c.high,c.faults,c.producer_tid,c.consumer_tid);
+        ws63_native_parameter_notifications_get_stats(&c);
+        osal_printk("[AUDIOCTRL] PARAMETER_NOTIFICATIONS_RETIRED submitted=%u completed=%u rejected=%u pending=%u high=%u faults=%u producer=%ld consumer=%ld scope=parameter-callbacks irq=0\r\n",
+            c.submitted,c.completed,c.rejected,c.pending,c.high,c.faults,c.producer_tid,c.consumer_tid);
         static ws63_native_hci_rx_stats h;ws63_native_hci_rx_get_stats(&h);
         osal_printk("[AUDIOCTRL] HCI_QUEUE_RETIRED generation=%u acb=%u queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u invalid=%u context_errors=%u producer=%ld consumer=%ld scope=global-queues irq=0\r\n",
             generation,native_acb,h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.invalid,h.context_errors,h.producer_tid,h.consumer_tid);

@@ -91,6 +91,8 @@ def audit_connection_link(nm,disassembly):
         return bool(re.search(r'\bl\.li\s+'+register+r',0x'+format(address,'x')+r'\b',text))
     checks={
         'native_state_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_state_cbk'),
+        'native_parameter_request_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_update_req_cbk'),
+        'native_parameter_complete_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_update_cbk'),
         'native_auth_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_authentication_complete_cbk'),
         'native_encryption_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_encrypt_complete_cbk'),
         'registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_connection_init'),
@@ -107,9 +109,10 @@ def audit_connection_link(nm,disassembly):
         'native_consumer_keeps_free':'<bt_os_free>' in body('btsrv_handle_sle_connection_msg'),
         'retirement_checks_notification_drain':'<ws63_native_connection_quiescent>' in body('retire_pcm_watch'),
         'retirement_reports_security_notifications':'<ws63_native_security_notifications_get_stats>' in body('retire_pcm_watch'),
+        'retirement_reports_parameter_notifications':'<ws63_native_parameter_notifications_get_stats>' in body('retire_pcm_watch'),
     }
     if not all(checks.values()):raise RuntimeError('Connection call-site audit failed: '+repr(checks))
-    return {'scope':'static call-site verification only; state/auth/encryption/SSAP messages, not all Host/security-FSM events','checks':checks}
+    return {'scope':'static call-site verification only; state/parameter/auth/encryption/SSAP messages, not all Host FSM events','checks':checks}
 
 
 def audit_recovery_link(disassembly,stop_probe=False):

@@ -2,10 +2,11 @@
 #include "soc_osal.h"
 #include <stddef.h>
 /* Pinned common btsrv queue:32 records,20 bytes each. Track connection-state
- * messages(group12,id0), authentication/encryption(group12,id3/4), and SSAP
+ * messages(group12,id0), parameter request/completion(group12,id1/2),
+ * authentication/encryption(group12,id3/4), and SSAP
  * groups13/14. Metadata includes queued, consuming and concurrently
  * returning producers; exhaustion is a real error, never an untracked enqueue.
- * Native18/52/10-byte payloads are neither read, copied nor freed by this adapter. */
+ * Native18/10/19/52/10-byte payloads are neither read, copied nor freed here. */
 #define CONNECTION_SLOTS 40u
 typedef struct {
     uint32_t group,id;
@@ -26,12 +27,12 @@ typedef struct {
     unsigned used,sending,entered,finished;
 } connection_ticket;
 static connection_ticket tickets[CONNECTION_SLOTS];
-static ws63_native_connection_stats stats,service_stats,security_stats;
+static ws63_native_connection_stats stats,service_stats,security_stats,parameter_stats;
 static unsigned registered;
 static int tracked(uint32_t group,uint32_t id)
-{ return (group==12 && (id==0 || id==3 || id==4)) || group==13 || group==14; }
+{ return (group==12 && id<=4) || group==13 || group==14; }
 static ws63_native_connection_stats *counters(uint32_t group,uint32_t id)
-{ return group==12?(id==0?&stats:&security_stats):&service_stats; }
+{ return group==12?(id==0?&stats:id<=2?&parameter_stats:&security_stats):&service_stats; }
 static connection_handler original(uint32_t group)
 {
     if(group==13)return btsrv_handle_ssaps_msg;
@@ -70,8 +71,9 @@ static void connection_dispatch(connection_message *message)
     }
     st->consumer_tid=osal_get_current_tid();t->entered=1;
     osal_irq_restore(key);
-    /* The original calls the application, then deletes its connection node
-     * and frees the notification. Keep pending throughout ALL of that work. */
+    /* The original calls the application and performs per-message cleanup
+     * (including node removal for disconnect). Keep pending until it has
+     * returned and freed its notification, not just until callback entry. */
     original_dispatch(message);
     key=osal_irq_lock();t->finished=1;++st->completed;ticket_retire(t);osal_irq_restore(key);
 }
@@ -98,17 +100,19 @@ int32_t __wrap_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t argume
     connection_ticket *t=NULL;
     for(unsigned i=0;i<CONNECTION_SLOTS;++i)if(!tickets[i].used) { t=&tickets[i];break; }
     if(!(registered&(1u<<(group-12))) || (group==12 && (!argument || extra1 || extra2)) || osal_in_interrupt() || !t ||
-       (st!=&security_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
+       (st!=&security_stats && st!=&parameter_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
         ++st->faults;++st->rejected;osal_irq_restore(key);
-        /* State/auth/encryption producers free18/52/10-byte payloads on rejection. SSAP
+        /* The five audited connection producers free their payload on rejection. SSAP
          * ownership varies; faults forbid recovery, never guess a cleanup. */
         return -3; /* pinned CMSIS osErrorResource; no ownership transfer */
     }
     /* Pairing allocation failure reports auth failure synchronously on the
      * caller's task, unlike normal Host FSM completion. Preserve that native
      * path: security producers may differ, consumers remain the SLE task.
+     * Parameter notifications use the same native allocation/queue/free
+     * ownership; don't impose an unproven single producer task on them.
      * -1 records mixed producers without claiming a single Host identity. */
-    if(st==&security_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())
+    if((st==&security_stats || st==&parameter_stats) && st->producer_tid && st->producer_tid!=osal_get_current_tid())
         st->producer_tid=-1;
     else st->producer_tid=osal_get_current_tid();
     *t=(connection_ticket){.message={group,id,argument,extra1,extra2},.used=1,.sending=1};
@@ -119,7 +123,7 @@ int32_t __wrap_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t argume
     if(result) {
         ++st->rejected;++st->faults;
         if(t->entered)++st->faults; /* native queue cannot both accept and fail */
-        /* State/auth/encryption producers free on failure; SSAP producers have different
+        /* Audited connection producers free on failure; SSAP producers have different
          * ownership policies. Quarantine metadata on SSAP failure, do not
          * guess a free or invoke an application callback for a failed enqueue. */
         if(group==12)t->finished=1;
@@ -133,9 +137,9 @@ audio_result ws63_native_connection_quiescent(void)
 {
     unsigned key=osal_irq_lock();
     audio_result result=AUDIO_OK;
-    if(osal_in_interrupt() || registered!=7 || stats.faults || service_stats.faults || security_stats.faults ||
+    if(osal_in_interrupt() || registered!=7 || stats.faults || service_stats.faults || security_stats.faults || parameter_stats.faults ||
        (stats.producer_tid && stats.producer_tid!=osal_get_current_tid()))result=AUDIO_E_STATE;
-    else if(stats.pending || service_stats.pending || security_stats.pending)result=AUDIO_E_BUSY;
+    else if(stats.pending || service_stats.pending || security_stats.pending || parameter_stats.pending)result=AUDIO_E_BUSY;
     osal_irq_restore(key);return result;
 }
 void ws63_native_connection_get_stats(ws63_native_connection_stats *out)
@@ -154,4 +158,10 @@ void ws63_native_security_notifications_get_stats(ws63_native_connection_stats *
 {
     if(!out)return;
     unsigned key=osal_irq_lock();*out=security_stats;osal_irq_restore(key);
+}
+
+void ws63_native_parameter_notifications_get_stats(ws63_native_connection_stats *out)
+{
+    if(!out)return;
+    unsigned key=osal_irq_lock();*out=parameter_stats;osal_irq_restore(key);
 }

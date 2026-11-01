@@ -1,0 +1,147 @@
+WS63 parent interval / notification ownership / EM capacity
+========================================================
+2026-11-02. M3 preparation for640B/20ms; static and host-model evidence only.
+No parent interval was changed, no board was reset/flashed by this milestone.
+The existing320B one-hour campaign keeps its own retained firmware.
+
+Pinned inputs and reproducible extraction
+----------------------------------------
+  python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
+Read-only; requires the existing SDK archives and bundled RV32 binutils.
+Current output: artifacts/ws63-audio/abi-parent-parameters-20261102-r1/
+manifest.json pins30 functions,10 extracted objects/full disassemblies and10
+relocation listings, original archive paths, extraction commands and repository
+state. Archive SHA-256:
+Host       b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+Common     c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+Controller 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Offsets below are within named object's function sections, not ROM addresses.
+No Hi3322 internal offset, bit or timer constant is transplanted.
+
+Request acceptance is not interval activation
+--------------------------------------------
+sle_srv_cm.c.obj::sle_update_connect_param:
+  +0x30 looks up the public connection ID; +0x54 checks native connection state.
+  +0x6a/+0x76 copy min/max interval into a23-byte internal request, unchanged.
+  +0x80..+0x8c place125 in each IFS byte; +0xb6..+0xb8 select slot type4.
+  +0xc6 calls uapi_gle_connection_param_update with that stack-built request.
+sapi_gle_con_manager.c.obj::sapi_gle_connection_param_update_request:
+  +0x6 allocates23B, +0x24 copies; +0x54 transfers to the queue producer.
+gle_cm_ui.c.obj::gle_connection_param_update_request:
+  +0xe supplies gle_fsm_free_arg as cancel function; +0x14 supplies
+  gle_connection_param_update; +0x1a queues on shared g_gle_fsminst; returns0.
+gle_cm_core.c.obj::gle_connection_param_update:
+  +0x1e calls gle_access_link_connect_param_update; +0x2a frees its23B argument.
+gle_aa_connect_ui.c.obj::gle_access_link_connect_param_update:
+  maps peer address to native link, builds command with handle; +0xa6 sends HCI.
+  If the peer lookup fails it only logs/returns. A prior public OK cannot be
+  interpreted as accepted on air or as a guaranteed completion notification.
+
+Controller lm_gle_acb_srv_conn_update.c.obj::lm_gle_conn_upd_instant_cbk:
+  action1 calls evt_task_gle_acb_update_param_with_instant (+0x3a).
+  other action updates LM+56 (+0x42), IFS/timeout/latency and calls
+  evt_task_gle_acb_set_interval (+0x7c), then posts an internal FSM event.
+evt_task_gle_acb.c.obj::evt_task_gle_acb_set_interval stores environment+84
+  (+0xc) and invokes evt_task_gle_acb_update_es_param (+0x10).
+lm_gle_conn_upd_end_process reports HCI completion only when LM+48 bit0 is set,
+  then deletes its procedure FSM and restores deferred messages.
+These are static call/field observations, not proof of a successful two-board
+update. Existing live-parent snapshots validate LM/SED/event identity and timing;
+future OPEN must wait for successful completion AND a fresh matching observation.
+Do not write environment+84 or scheduler fields from the debugger as a substitute.
+
+Notification ownership gap and fix
+----------------------------------
+The native SLE service queue uses group12 and a20B message containing a payload
+pointer. Previously our fence tracked id0(state), id3(auth), id4(encryption), but
+passed id1/id2 through without pending ownership. A callback could therefore be
+queued/running while the fence incorrectly considered these messages absent.
+
+Direct native evidence from sle_srv_cm.c.obj:
+  btsrv_sle_conn_update_req_cbk +0x6 allocates10B; +0x30 copies;
+    +0x3e/+0x40 select id1/group12; +0x42 queues; +0x66 frees on send failure.
+  btsrv_sle_conn_update_cbk +0x6 allocates19B; +0x30 copies;
+    +0x64/+0x66 select id2/group12; +0x68 queues; +0x8c frees on send failure.
+  .rodata.btsrv_handle_sle_connection_msg relocation offsets4/8 map to
+    .L213/.L214. Consumer +0xce selects public callback-table+4 (request),
+    +0x14e selects table+8 (update), called via +0x158. Both converge at +0x9c and
+    common bt_os_free at +0x30a. Null callbacks/absent link also take native free.
+
+platform/ws63_native_connection.c now includes id1/id2 in the existing40-ticket
+pool, with separate parameter counters. It neither reads nor copies/frees native
+payload. A ticket remains pending until both send returns and original consumer
+returns, including higher-priority consumer execution before send returns.
+Task-side producers can differ; -1 reports mixed producers. The SLE consumer
+identity stays fixed. ISR/invalid shape/exhaustion/send failure latch faults;
+native producers retain the documented failure-free ownership. No forced recycle.
+Quiescence checks parameter pending/faults. Host retirement reports bounded
+PARAMETER_NOTIFICATIONS_RETIRED counters, outside the per-frame path.
+
+This is NOT an all-Host fence: the23B request in g_gle_fsminst, outstanding HCI,
+Controller procedure/timer and future app-event copy need their own generation,
+timeout and retirement handling before real interval-update admission. Allocation
+failure before btsrv enqueue produces no tracked ticket; a future operation must
+detect missing completion by deadline. Empty callback counters do not prove the
+requested interval took effect or that every ordinary SLE message has retired.
+
+EM capacity is configured, not inferred from a length mask
+-------------------------------------------------------
+em_map_ram.c.obj::em_dynamic_config selects16/32KiB from dyn_get_em_mem_cfg.
+em_dynamic_config_max_em_size_32k sets g_em_gle_tx_buff_data_size and
+g_em_comm_rx_buff_size to1532;16k sets both to260. Full relocation listings
+identify globals rather than assuming load/store addresses across versions.
+Retained build-pcm-duration3600-node1-20261102-r1/linked.asm:
+  dyn_get_em_mem_cfg at0x38646c returns32; em_dynamic_config at0x30e4de
+  selects the32k branch. This is linked-configuration evidence, not a live read.
+Both completed control-pcm-duration60-20261102-r1 UARTs report APP|EM_SIZE:32 k.
+Their original snapshots/hashes are retained in the sustained evidence records.
+Actual TX open still checks maximum<=g_em_gle_tx_buff_data_size; RX checks
+g_em_comm_rx_buff_size and EM bounds on each copied descriptor. These checks stay.
+640B fits this configured storage dimension, but airtime, MIC, reservation,
+fragmentation, credit and actual delivery remain separate requirements.
+
+Next implementation
+-------------------
+Follow the existing Hi3322 H1/H3/H6 guidance: service frame/SDU period, parent
+interval, IOB event reservation and playout cache are separate parameters.
+For one640B PDU each way at1Mbps, the current10ms parent gap cannot hold the
+reservation; evaluate normal20ms parent negotiation before increasing SDU size.
+The update manager must stop/drain ISO first, own the request and bounded copied
+completion, verify exact current peer/parent generation and fresh native interval,
+then configure/open/start/prebuffer. Failure/cancel must retire the old operation
+before a new generation; no successful method response alone proves activation.
+Keep320B/10ms and60ms receive cache baseline and all original M0--M5 gates.
+
+Validation and candidate evidence
+---------------------------------
+Final source base3189f1903 plus retained candidate snapshots (exact source commit:
+git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_native_connection.c).
+62 ASan/UBSan host models pass in host-parameter-notifications-20261102-r2.
+New cases: id1/id2 interleaving;1000 preempting consumer completions; mixed task
+producers; failed send and native free; shared-slot exhaustion with state/auth/
+encryption; malformed shape and ISR rejection. Host models are not native timing
+or hardware-update acceptance. Native queue capacity is32;40 is our ticket bound,
+including concurrently returning producers, not an increase to the native queue.
+Candidate build/hash/static budget details and input index are in
+artifacts/ws63-audio/parameter-notifications-evidence-20261102-r1/result.json.
+No candidate in this milestone is flashed; no claim of640B or encrypted PCM.
+
+Both candidates have134 exact matching source files;928 input/evidence hashes
+are indexed. Signed application SHA-256:
+  build-pcm-parameter-notifications-node1-20261102-r2
+  54fea1787778f80f6d5e53d858e7db3d17aaaffd5e09d2fa3e1cce5694019d56
+  build-pcm-parameter-notifications-node2-20261102-r1
+  de48dec041c709c0092b4ebae29555742a1da1925edbc05f70c3d24d69fa163c
+Each passes54 PCM,12 service-channel and20 connection-notification linked checks
+and the timer audit. Selected OPEN reservation remains2480B, NOT whole-task peak.
+Allocated audio SRAM input sections69492B (+32B parameter statistics), NOT total
+RAM/heap/stacks/Controller EM. Node1r1 predates a cleanup-comment clarification;
+r2 retains the exact final source. No new hardware stack watermark was measured.
+
+Reproduce, using fresh artifact names (builds SERIAL, no flash/reset):
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --parameters
+For N=1, then N=2:
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER

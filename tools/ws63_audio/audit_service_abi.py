@@ -102,6 +102,24 @@ SECURITY_CONTROLLER = (
     'lm_gle_acb_send_encryption_change_evt','lm_gle_acb_request_encryption_param',
     'evt_task_gle_iob_config_enc','evt_task_gle_iob_init','evt_task_gle_iob_fill_txpd',
 )
+PARAMETER_FUNCTIONS = (
+    'sle_update_connect_param','uapi_gle_connection_param_update',
+    'sapi_gle_connection_param_update_request','gle_connection_param_update_request',
+    'gle_connection_param_update','gle_access_link_connect_param_update',
+    'gle_connect_update_cfm','gle_connect_update_req_cfm',
+    'gle_cm_connection_update_cbk','gle_cm_connection_update_replay_cbk',
+    'btsrv_sle_conn_update_cbk','btsrv_sle_conn_update_req_cbk',
+    'btsrv_handle_sle_connection_msg',
+)
+PARAMETER_CONTROLLER = (
+    'em_dynamic_config','em_dynamic_config_max_em_size_16k',
+    'em_dynamic_config_max_em_size_32k','em_offset_calc',
+    'evt_task_gle_acb_get_interval','evt_task_gle_acb_set_interval',
+    'lm_gle_acb_conn_update_auto_req_act','lm_gle_acb_conn_update_auto_req_srv_act',
+    'lm_gle_acb_conn_update_cmp_act','lm_gle_acb_conn_update_to_act',
+    'lm_gle_llcp_conn_update_ind_act','lm_gle_llcp_conn_update_ind_srv_act',
+    'lm_gle_send_hci_gle_conn_update_cmp',
+)
 
 
 def main():
@@ -112,14 +130,17 @@ def main():
     selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
     selection.add_argument('--reconnect', action='store_true', help='audit connection reports, disconnect ordering, HCI/TM queues and receive ownership')
     selection.add_argument('--security', action='store_true', help='audit pairing/authentication/encryption notifications and IOB crypto consumers; no key or device access')
+    selection.add_argument('--parameters', action='store_true', help='audit parent interval request/completion ownership and EM capacity selection; no device access')
     args = parser.parse_args()
+    need_common = args.lifecycle or args.reconnect or args.security or args.parameters
+    need_controller = args.reconnect or args.security or args.parameters
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
         raise RuntimeError('Host ABI changed; do not reuse offsets')
-    if (args.lifecycle or args.reconnect or args.security) and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
+    if need_common and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
         raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
-    if (args.reconnect or args.security) and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
+    if need_controller and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller transport ABI changed; re-audit receive provenance')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
@@ -134,16 +155,16 @@ def main():
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    functions = SECURITY_FUNCTIONS if args.security else RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
+    functions = PARAMETER_FUNCTIONS if args.parameters else SECURITY_FUNCTIONS if args.security else RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
     libraries = [(HOST_LIB, symbols, functions)]
-    if args.lifecycle or args.reconnect or args.security:
+    if need_common:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
         libraries.append((COMMON_LIB, common_symbols, SECURITY_COMMON if args.security else RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
-    if args.reconnect or args.security:
+    if need_controller:
         controller_symbols = run('nm', '-A', LIB).decode()
         (out/'controller-symbols.txt').write_text(controller_symbols)
-        libraries.append((LIB, controller_symbols, SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
+        libraries.append((LIB, controller_symbols, PARAMETER_CONTROLLER if args.parameters else SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -153,7 +174,7 @@ def main():
             if not obj.exists():
                 obj.write_bytes(run('ar', 'p', library, owners[0]))
                 (out/(obj.name+'.asm')).write_bytes(run('objdump', '-dr', obj))
-                if args.security:
+                if args.security or args.parameters:
                     # Dispatch tables live in data sections: -dr alone does not
                     # identify which case a message number actually selects.
                     (out/(obj.name+'.relocations.txt')).write_bytes(run('objdump', '-r', obj))
@@ -166,10 +187,10 @@ def main():
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
         'driver_sha256':hashlib.sha256((out/'driver.py').read_bytes()).hexdigest(),
-        'selection':'security' if args.security else 'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
+        'selection':'parameters' if args.parameters else 'security' if args.security else 'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
-        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect or args.security else None,
-        'controller_library':{'path':str(LIB),'sha256':PIN} if args.reconnect or args.security else None,
+        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if need_common else None,
+        'controller_library':{'path':str(LIB),'sha256':PIN} if need_controller else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'relocations':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.relocations.txt')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',

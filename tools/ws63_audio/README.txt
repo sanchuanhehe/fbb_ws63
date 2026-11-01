@@ -1504,3 +1504,16 @@ Native security notification fence
   can legitimately be different task threads; security stats producer=-1 means
   mixed task producers, not corruption. ISR remains rejected. Updated host tests
   preserve modeled caller-side failure callbacks; they are not hardware OOM tests.
+
+Parent parameter ABI / notification fence
+  python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
+  Read-only; uses the pinned SDK Host/Common/Controller archives and bundled
+  RV32 binutils. Input version/symbol mismatches fail closed. Saves30 selected
+  functions, full object disassembly/relocations, hashes and commands under
+  artifacts/ws63-audio/NEW. No flash, reset, runtime-memory read or parameter
+  change. Selection is mutually exclusive with --security and other modes.
+  test_host.py NEW --sanitize exercises four parameter queue ownership cases;
+  build_audio.py PCM candidates verify both native producers use the wrapper
+  and that retirement reports PARAMETER_NOTIFICATIONS_RETIRED. These checks
+  cover group12/id1/id2 callback ownership, not interval activation or every
+  outstanding Host/Controller command. See docs/ws63_audio/parent-parameter-abi.txt.
