@@ -254,6 +254,53 @@ python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidenc
 不加入上述分母。下一项真正有区分力的位鉴定需要确认硬件期限触发并追踪写入/清除，
 单纯重复正常流量不能补足这一证据；它不阻塞主线启停、回收、恢复及安全回归。
 
+### 2026-11-02：反向角色记录复核及当前回答
+
+本次读取已结束的 `control-pcm-counter-carry-reverse-20261102-r1`，没有烧录、
+复位或修改描述符，也没有覆盖当前未提交的启动供给观测代码。该实验的硬件结果
+此前已记录于 `native-counter-carry.txt`；这里补齐 bit13 支线的独立核对与累计数，
+不把同一轮记录当作新做了一次硬件实验。
+
+| 设备/角色 | 完整退休记录 | 装载后 bit13=1 | 退休 bit13=1 | 桶溢出 |
+|---|---:|---:|---:|---:|
+| 23121305 / G | 72,000 | 0 | 0 | 0 |
+| 23121301 / T | 72,004 | 0 | 0 | 0 |
+
+T 有一次 paused 上下文退休，仍不能自行称为硬件 flush。使用该轮归档解析器重新
+解析 UART，原始位结果与旧索引逐项相等。557 个证据文件 SHA-256 全部与旧索引
+一致；分别以对应构建的 linked.asm 确认返回 PC 为 G `0x31af72`、T `0x31affa`，
+均在真实 node_free 调用之后，位于 `evt_task_gle_iob_flush_and_free_txnode+0x62`。
+函数名不证明具体退休走了期限分支。生产源码 `38b385d91`，固件 SHA-256：
+
+- node1/G：`fca97d43d6e2c40c9f72d90ab92e38b974f0698e10a3d5086ea934f1970af68a`
+- node2/T：`94b3a2c8653802f8d6d4a31eb1dabcaa7c46f7358a06c35effa0e620073b52d4`
+
+加上此前 888,930 次，本说明列出的互不重复完整观测为 **1,032,934 次，装载后和
+退休时均未观察到 bit13 置位**。这是已测采样点的结果，不能排除两次采样之间的
+短暂变化，也不能排除未触发的硬件条件；不作独立随机样本的概率推断。
+
+对“在 WS63 上有效吗”的当前回答仍为 **未证实**。不能将该位纳入成功、超时或
+credit 的判定。下一步有区分力的实验必须先建立 WS63 原生发送期限的可控触发点，
+确认同一 TXPD 已装载且真正经过硬件期限处理，分别观察正常对照与期限处理，
+并排除 Host 提交前过期及原生软件清退。手工置位后读回不证明硬件语义。
+该定向实验尚未完成，不阻塞 PCM 主线；公开结果继续 UNCONFIRMED，资源安全退休
+后归还 credit，空口结果与正式应用交付独立报告。
+
+本次审核基线 `c2ebaaf74`，输出位于
+`artifacts/ws63-audio/tx-bit13-reverse-review-20261102-r1/result.json`，记录 UART、
+解析器、旧证据索引哈希、真实调用指令及固件身份。原完整验收仍为 FAIL。
+完整解析重放最初因归档未包含 `pcm_recovery_evidence.py` 失败；从原审核版本
+`ff1196f932876ecfc53c2d9fb3554526c6f80952` 提取该依赖后，完整结果与原报告相等。
+保留两次重放日志，不改原归档文件。以下只读命令可重现，退出 1 是原总验收 FAIL：
+
+```sh
+replay_deps=$(mktemp -d /tmp/ws63-bit13-replay.XXXXXX)
+git show ff1196f932876ecfc53c2d9fb3554526c6f80952:tools/ws63_audio/pcm_recovery_evidence.py > "$replay_deps/pcm_recovery_evidence.py"
+PYTHONPATH="$replay_deps" python3 artifacts/ws63-audio/control-pcm-counter-carry-reverse-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-counter-carry-reverse-20261102-r1 --output /tmp/ws63-bit13-reverse-review.json
+```
+
+以下为前述早期 bit13 专用候选的镜像与复现命令，勿混同本节计数进位候选。
+
 候选应用镜像SHA-256（bd1a1967，build-pcm-bit13-node{1,2}-20261101-r2）：
 
 - node1/G：983a6644c01ef4edffb90138200ceb6f6b56cb3af0a2b7c719b2930dd6b143b2
