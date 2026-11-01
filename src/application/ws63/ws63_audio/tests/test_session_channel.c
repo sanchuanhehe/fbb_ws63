@@ -202,5 +202,17 @@ int main(void)
     parent_alive=0;assert(audio_service_session_channel_poll()==AUDIO_E_TIMEOUT);
     audio_service_session_close();assert(!owner.active && !channel.bound);
     assert(audio_service_session_quiescent(2)==AUDIO_OK);
+    /* Service owner acquired but channel bind never completed. */
+    assert(audio_service_session_bind(4,3,9)==AUDIO_OK);
+    ssap_quiet=AUDIO_E_BUSY;deferred.active=1;
+    assert(audio_service_session_retire_prehost(4,3)==AUDIO_E_BUSY && owner.active && deferred.active);
+    ssap_quiet=AUDIO_OK;
+    assert(audio_service_session_retire_prehost(4,2)==AUDIO_E_STALE);
+    assert(audio_service_session_retire_prehost(5,3)==AUDIO_E_STALE);
+    irq=1;assert(audio_service_session_retire_prehost(4,3)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_retire_prehost(4,3)==AUDIO_E_CONTEXT);tid=15;
+    owner.dispatching=1;assert(audio_service_session_retire_prehost(4,3)!=AUDIO_OK && owner.active);owner.dispatching=0;
+    assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK && !owner.active && !deferred.active);
+    assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK);
     puts("Configured session + consumer integration: mocked native boundary, not RF acceptance");return 0;
 }

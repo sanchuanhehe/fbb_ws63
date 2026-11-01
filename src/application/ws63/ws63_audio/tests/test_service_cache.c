@@ -18,6 +18,8 @@ static ssapc_find_structure_param_t query;
 static audio_ssap_found found_callback;
 static audio_result quiet=AUDIO_E_BUSY,catalog_result=AUDIO_OK;
 static int reenter;
+static const uint8_t peer_address[6]={1,2,3,4,5,6};
+static audio_result watch_quiet=AUDIO_E_BUSY;
 static const uint16_t ids[]={0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078,0x1063,0x106f};
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
@@ -44,6 +46,8 @@ audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first
 { assert(lcid==7 && first==base && last==base+99);query_type=type;return AUDIO_OK; }
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
 { assert(lcid==7 && generation==epoch && !irq && tid==15 && !depth);return quiet; }
+audio_result ws63_native_ssap_watch_quiescent(const uint8_t peer[6],uint32_t generation)
+{ assert(!irq && tid==15 && !depth);return generation!=epoch || memcmp(peer,peer_address,6)?AUDIO_E_STALE:watch_quiet; }
 const char *audio_service_session_name(void) { return "PCM model"; }
 uint8_t audio_service_session_media(void) { return 1; }
 audio_result audio_service_session_ap(uint8_t ap,uint8_t *p,size_t capacity,size_t *n)
@@ -179,5 +183,34 @@ int main(void)
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
     assert(audio_service_catalog_ready()==AUDIO_E_DATA && audio_service_properties_ready(1)==AUDIO_E_DATA);
     assert(audio_service_catalog_bind(7,epoch+1)==AUDIO_E_STATE);
+    /* A CONNECTED cache exists before an LCID binding. Keep it until actual
+     * disconnect, exact watch drain and queued transition drain; preserve local
+     * registration failure and reject old generation resurrection afterwards. */
+    ++epoch;assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_BUSY);
+    audio_service_properties_request(1,4,&request,0);
+    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(99,epoch,peer_address)==AUDIO_E_STALE);
+    assert(audio_service_properties_retire_unbound(4,epoch-1,peer_address)==AUDIO_E_STALE);
+    assert(audio_service_properties_retire_unbound(4,epoch,NULL)==AUDIO_E_ARGUMENT);
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_BUSY);
+    watch_quiet=AUDIO_OK;irq=1;
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_CONTEXT);irq=0;tid=42;
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_service_properties_post_connection(4,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_BUSY);
+    assert(audio_service_properties_connections_poll()==AUDIO_OK);
+    unsigned before=responses;
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_OK);
+    audio_service_properties_request(1,4,&request,0);audio_service_properties_read(0,4,NULL,1);
+    assert(responses==before && audio_service_properties_peer(1,4)==AUDIO_E_STATE);
+    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_E_STALE);
+    assert(audio_service_properties_ready(1)==AUDIO_E_DATA); /* local fault kept */
+    ++epoch;assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
+    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_STATE);
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
     assert(!depth);puts("service cache retirement and rediscovery model passed; no hardware claim");return 0;
 }

@@ -139,7 +139,7 @@ audio_result ws63_native_ssap_watch_status(const uint8_t peer[6],uint32_t genera
     if(!task(b))return AUDIO_E_CONTEXT;
     return b->ingress_error;
 }
-audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t generation)
+audio_result ws63_native_ssap_watch_quiescent(const uint8_t peer[6],uint32_t generation)
 {
     if(osal_in_interrupt() || polling)return AUDIO_E_CONTEXT;
     if(tm_context_fault)return AUDIO_E_CONTEXT;
@@ -148,6 +148,13 @@ audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t genera
     if(!b || b->watch_generation!=generation)return AUDIO_E_STALE;
     if(!task(b))return AUDIO_E_CONTEXT;
     if(b->used || b->native_pending || cs_find_tl_by_addr(1,peer))return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t generation)
+{
+    audio_result r=ws63_native_ssap_watch_quiescent(peer,generation);
+    if(r!=AUDIO_OK)return r;
+    binding *b=watched_peer(peer);
     /* No transport existed on an early failed attempt, or actual native delete
      * already completed. Fault evidence is retained until a later watch starts. */
     b->watching=0;b->link=NULL;return AUDIO_OK;

@@ -13,6 +13,9 @@
 
 static unsigned irq,depth,wakes,registrations,fail_registration,inject_stop,inject_connected,quiet_calls;
 static uint64_t clock_us=1000000;
+static audio_result native_quiet,ssap_quiet,llcp_quiet,peer_quiet,cache_quiet,service_quiet,watch_quiet,hci_quiet;
+static unsigned catalog_retired,property_retired,unbound_retired,service_retired,watch_retired,llcp_closed;
+
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned key) { assert(depth==key+1);depth=key; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -47,10 +50,34 @@ audio_result ws63_native_connection_quiescent(void)
         sle_addr_t peer={.type=0,.addr={2,0x63,0,0,0,2}};
         connection(7,&peer,SLE_ACB_STATE_CONNECTED,0,0);
     }
-    return AUDIO_OK;
+    return native_quiet;
 }
 audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t gen)
-{ assert(!depth && acb==1 && gen==5);++quiet_calls;return AUDIO_OK; }
+{ assert(!depth && acb==1 && gen==5);++quiet_calls;return llcp_quiet; }
+audio_result ws63_native_llcp_peer_quiescent(const uint8_t peer[6],uint32_t gen)
+{ assert(!depth && !memcmp(peer,pcm_peer,6) && gen==5);++quiet_calls;return peer_quiet; }
+audio_result ws63_native_llcp_close(uint16_t acb)
+{ assert(acb==1 && (attempt_acquired&ACQUIRED_LLCP));++llcp_closed;return llcp_quiet; }
+audio_result ws63_native_ssap_quiescent(uint16_t id,uint32_t gen)
+{ assert(id==4 && gen==5 && (attempt_acquired&ACQUIRED_SSAP));return ssap_quiet; }
+audio_result audio_service_session_retire_prehost(uint16_t id,uint32_t gen)
+{ assert(id==4 && gen==5 && (attempt_acquired&ACQUIRED_SESSION));++service_retired;return service_quiet; }
+audio_result audio_service_catalog_retire(uint16_t id,uint32_t gen)
+{ assert(id==4 && gen==5 && (attempt_acquired&ACQUIRED_CATALOG));++catalog_retired;return cache_quiet; }
+audio_result audio_service_properties_retire(uint16_t conn,uint16_t id,uint32_t gen)
+{ assert(conn==7 && id==4 && gen==5 && (attempt_acquired&ACQUIRED_PROPERTIES));++property_retired;return cache_quiet; }
+audio_result audio_service_properties_retire_unbound(uint16_t conn,uint32_t gen,const uint8_t peer[6])
+{ assert(conn==7 && gen==5 && !memcmp(peer,pcm_peer,6) && !(attempt_acquired&ACQUIRED_PROPERTIES));++unbound_retired;return cache_quiet; }
+audio_result ws63_native_hci_rx_quiescent(uint16_t acb)
+{ assert(acb==1 && (attempt_acquired&ACQUIRED_LLCP));return hci_quiet; }
+audio_result ws63_native_hci_rx_all_quiescent(void)
+{ assert(!(attempt_acquired&ACQUIRED_LLCP));return hci_quiet; }
+audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t gen)
+{ assert(!memcmp(peer,pcm_peer,6) && gen==5);++watch_retired;return watch_quiet; }
+void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_connection_get_stats(ws63_native_connection_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_service_notifications_get_stats(ws63_native_connection_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out) { memset(out,0,sizeof(*out)); }
 /* Initialization registers these real function pointers; this model never
  * invokes discovery/property traffic. Fail immediately if the boundary moves. */
 void audio_service_properties_found(uint8_t a,uint16_t b,ssapc_find_property_result_t *c,errcode_t d)
@@ -83,13 +110,54 @@ static void reset(void)
     reconnect=(audio_reconnect){0};memset(&mailbox,0,sizeof(mailbox));
     clock_us=1000000;inject_stop=inject_connected=quiet_calls=0;
     connection_serial=connection_serial_fault=0;
+    pcm_attached=endpoint_parked=fault_control_retired=pcm_watch=attempt_acquired=0;
+    native_quiet=ssap_quiet=llcp_quiet=peer_quiet=cache_quiet=service_quiet=watch_quiet=hci_quiet=AUDIO_OK;
+    catalog_retired=property_retired=unbound_retired=service_retired=watch_retired=llcp_closed=0;
 }
 static void prepare_retry(void)
 {
     reset();ws63_audio_control_init();assert(control_initialized && stage==1);
-    stage=99;endpoint_parked=1;generation=5;native_acb=1;
+    stage=99;endpoint_parked=1;generation=5;native_acb=1;attempt_acquired=ACQUIRED_LLCP;
     mailbox.enable=1;mailbox.down=1;mailbox.conn_id=7;
     reconnect=(audio_reconnect){.phase=AUDIO_RECONNECT_WAIT,.deadline_ms=0};
+}
+static void prepare_partial(unsigned acquired)
+{
+    prepare_retry();endpoint_parked=0;pcm_watch=1;attempt_acquired=acquired;
+    lcid=4;native_acb=(acquired&ACQUIRED_LLCP)?1:UINT16_MAX;
+    reconnect.phase=AUDIO_RECONNECT_DRAIN;
+}
+static void partial_retirement(void)
+{
+    /* Real manager function, native/service modules mocked here and covered
+     * independently. Every completed acquisition prefix, before PCM attach. */
+    const unsigned prefixes[]={0,1,3,7,15,31,63};
+    for(unsigned i=0;i<sizeof(prefixes)/sizeof(prefixes[0]);++i) {
+        unsigned acquired=prefixes[i];prepare_partial(acquired);
+        retire_prehost_control(7);
+        assert(fault_control_retired && !pcm_watch && !pcm_attached && !endpoint_parked);
+        assert(catalog_retired==!!(acquired&ACQUIRED_CATALOG));
+        assert(service_retired==!!(acquired&ACQUIRED_SESSION));
+        assert(property_retired==!!(acquired&ACQUIRED_PROPERTIES));
+        assert(unbound_retired==!(acquired&ACQUIRED_PROPERTIES) && watch_retired==1);
+        assert(reconnect.phase==AUDIO_RECONNECT_WAIT && reconnect.deadline_ms==1250);
+        retire_prehost_control(7);assert(watch_retired==1); /* no duplicate release */
+        recovery_poll();assert(generation==5);clock_us=1250000;recovery_poll();
+        assert(generation==6 && stage==1 && !attempt_acquired && !endpoint_parked);
+    }
+    audio_result *gates[]={&native_quiet,&ssap_quiet,&llcp_quiet,&peer_quiet,&cache_quiet,&service_quiet,&watch_quiet,&hci_quiet};
+    for(unsigned i=0;i<sizeof(gates)/sizeof(gates[0]);++i) {
+        prepare_partial(63);*gates[i]=AUDIO_E_BUSY;retire_prehost_control(7);
+        assert(!fault_control_retired && pcm_watch && reconnect.phase==AUDIO_RECONNECT_DRAIN);
+        recovery_poll();assert(generation==5);
+        *gates[i]=AUDIO_OK;retire_prehost_control(7);
+        assert(fault_control_retired && !pcm_watch && reconnect.phase==AUDIO_RECONNECT_WAIT);
+    }
+    prepare_partial(63);audio_reconnect_cancel(&reconnect);stop_requested=1;
+    retire_prehost_control(7);assert(fault_control_retired && reconnect.phase==AUDIO_RECONNECT_CANCELLED);
+    clock_us=9000000;recovery_poll();assert(generation==5 && stage==99);
+    prepare_partial(63);pcm_attached=1;retire_prehost_control(7);
+    assert(!fault_control_retired && !watch_retired); /* full media uses its own drain */
 }
 int main(void)
 {
@@ -115,5 +183,6 @@ int main(void)
     prepare_retry();recovery_poll();
     assert(generation==6 && stage==1 && !mailbox.connected && !mailbox.down && !mailbox.conn_id);
     assert(mailbox.enable && reconnect.phase==AUDIO_RECONNECT_CONNECTING && reconnect.attempts==1);
+    partial_retirement();
     puts("real control stop/init/retry publication models PASS; RF not tested");return 0;
 }

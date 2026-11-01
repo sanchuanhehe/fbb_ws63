@@ -245,6 +245,8 @@ static void prebind_lifetime(void)
     watch_start();ingress(info,sizeof(info));assert(native_count==1 && native_calls==prior);
     assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_BUSY);
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_E_BUSY);
+    assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_E_BUSY);
+    assert(ws63_native_ssap_watch_quiescent(watched,generation+1)==AUDIO_E_STALE);
     assert(ws63_native_ssap_watch_status(watched,generation+1)==AUDIO_E_STALE);
     tid=8;assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_CONTEXT);tid=7;
     prebind_reentrant=1;drain_native(0);prebind_reentrant=0;
@@ -255,7 +257,11 @@ static void prebind_lifetime(void)
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_E_BUSY);
     drain_native(0);assert(native_calls==prior);
     assert(ws63_native_ssap_poll()==AUDIO_OK);
+    assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_OK);
+    assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_OK); /* read-only */
+    tid=8;assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_E_CONTEXT);tid=7;
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_E_STALE);
     assert(ws63_native_ssap_watch_peer(watched,generation)==AUDIO_E_STALE);
 
     /* Never attach an early queued PDU to a new TL at the exact same address. */

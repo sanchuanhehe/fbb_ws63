@@ -7,7 +7,7 @@ static uint8_t env[2][300],host[2][32],lm[2][160],peer[2][6]={{1},{2}},table[46]
 _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
-static unsigned lm_replaced,converter_calls;
+static unsigned lm_replaced,converter_calls,hide_native_peer;
 static unsigned map_pending;
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 { assert((id==0x4b0001u && p==lm[0]) || (id==0x4b0002u && p==lm[1]));return map_pending?p:NULL; }
@@ -50,7 +50,7 @@ void osal_irq_restore(unsigned int k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 void *gle_device_link_get_by_rmt_addr(const uint8_t *p)
-{ assert(!irq);for(unsigned n=0;n<2;n++) if(!memcmp(p,peer[n],6)) return host[n];return NULL; }
+{ assert(!irq);if(hide_native_peer)return NULL;for(unsigned n=0;n<2;n++) if(!memcmp(p,peer[n],6)) return host[n];return NULL; }
 void *evt_task_comm_env_get(uint16_t h) { return h>=1 && h<=2 && present[h-1]?env[h-1]:NULL; }
 void *lm_comm_get_desc_env(uint16_t h)
 { return h>=1 && h<=2 && present[h-1]?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
@@ -357,6 +357,11 @@ static void map_records(void)
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
+    assert(ws63_native_llcp_peer_quiescent(peer[0],1)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_peer_quiescent(peer[0],2)==AUDIO_E_STALE);
+    irq=1;assert(ws63_native_llcp_peer_quiescent(peer[0],1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(ws63_native_llcp_peer_quiescent(peer[0],1)==AUDIO_E_CONTEXT);tid=15;
+    hide_native_peer=1;assert(ws63_native_llcp_peer_quiescent(peer[0],1)==AUDIO_E_BUSY);hide_native_peer=0;
     assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_BUSY);
     assert(ws63_native_llcp_quiescent(1,2)==AUDIO_E_STALE);
     irq=1;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);irq=0;
@@ -440,5 +445,9 @@ int main(void)
     ws63_llcp_stats stats;ws63_native_llcp_get_stats(&stats);
     assert(stats.queued==0 && stats.high_water==4 && stats.overflow==1 && stats.acked==2);
     assert(stats.destroyed==2 && stats.invalid==1 && stats.security_rejected==1);
+    assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_E_BUSY); /* native host link still present */
+    hide_native_peer=1;assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_OK);
+    assert(ws63_native_llcp_peer_quiescent(NULL,3)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_llcp_peer_quiescent(peer[0],0)==AUDIO_E_ARGUMENT);
     puts("Native LLCP bridge model PASS; no hardware ISO claim");return 0;
 }

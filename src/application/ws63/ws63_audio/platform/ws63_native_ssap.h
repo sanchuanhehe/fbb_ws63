@@ -25,6 +25,9 @@ typedef struct {
  * peers keep the original native path. Host-only; exact generation required. */
 audio_result ws63_native_ssap_watch_peer(const uint8_t address[6],uint32_t generation);
 audio_result ws63_native_ssap_watch_status(const uint8_t address[6],uint32_t generation);
+/* Read-only exact watched generation: no bound adapter, native TL or queued
+ * TM/SSAP envelopes. Keeps watch ownership; caller also fences native callbacks. */
+audio_result ws63_native_ssap_watch_quiescent(const uint8_t address[6],uint32_t generation);
 audio_result ws63_native_ssap_watch_retire(const uint8_t address[6],uint32_t generation);
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,
     int fragmentation,const audio_ssap_ops *application);

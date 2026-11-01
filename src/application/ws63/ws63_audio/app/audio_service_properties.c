@@ -150,12 +150,8 @@ audio_result audio_service_properties_connections_poll(void)
     }
     return AUDIO_OK;
 }
-audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_t generation)
+static audio_result retire_cache(void)
 {
-    if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task) || properties.polling)return AUDIO_E_CONTEXT;
-    if(!generation || properties.generation!=generation || properties.conn!=conn || !properties.bound || properties.lcid!=lcid)return AUDIO_E_STALE;
-    if(properties.connected)return AUDIO_E_BUSY;
-    audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
     unsigned k=osal_irq_lock();
     if(connections.count) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     properties.cancelled+=properties.count;
@@ -168,6 +164,24 @@ audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_
     osal_irq_restore(k);
     /* Keep local handles, service-registration failures and generation history. */
     return AUDIO_OK;
+}
+audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task) || properties.polling)return AUDIO_E_CONTEXT;
+    if(!generation || properties.generation!=generation || properties.conn!=conn || !properties.bound || properties.lcid!=lcid)return AUDIO_E_STALE;
+    if(properties.connected)return AUDIO_E_BUSY;
+    audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
+    return retire_cache();
+}
+audio_result audio_service_properties_retire_unbound(uint16_t conn,uint32_t generation,const uint8_t peer[6])
+{
+    if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task) || properties.polling)return AUDIO_E_CONTEXT;
+    if(!peer || !generation)return AUDIO_E_ARGUMENT;
+    if(properties.generation!=generation || properties.conn!=conn)return AUDIO_E_STALE;
+    if(properties.bound)return AUDIO_E_STATE;
+    if(properties.connected)return AUDIO_E_BUSY;
+    audio_result r=ws63_native_ssap_watch_quiescent(peer,generation);if(r!=AUDIO_OK)return r;
+    return retire_cache();
 }
 audio_result audio_service_properties_bind(uint16_t conn,uint16_t lcid,uint32_t generation)
 {

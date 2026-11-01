@@ -563,6 +563,22 @@ audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t generation)
 #endif
     return r;
 }
+audio_result ws63_native_llcp_peer_quiescent(const uint8_t peer[6],uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!peer || !generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=polling?AUDIO_E_CONTEXT:AUDIO_OK;
+    for(unsigned i=0;r==AUDIO_OK && i<LINKS;++i)if(links[i].active && !memcmp(links[i].peer,peer,6)) {
+        if(links[i].owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else r=links[i].generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;
+    }
+    if(r==AUDIO_OK && gle_device_link_get_by_rmt_addr(peer))r=AUDIO_E_BUSY;
+    osal_irq_restore(key);
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(r==AUDIO_OK)r=ws63_native_hci_rx_all_quiescent();
+#endif
+    return r;
+}
 audio_result ws63_native_llcp_poll(void)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;

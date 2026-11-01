@@ -220,6 +220,21 @@ audio_result ws63_native_hci_rx_quiescent(uint16_t acb)
     else for(unsigned i=0;i<SLOTS;++i)if(packets[i].used && packets[i].handle==acb) { r=AUDIO_E_BUSY;break; }
     osal_irq_restore(key);return r;
 }
+audio_result ws63_native_hci_rx_all_quiescent(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(context_fault || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
+    else if(g_max_nb_active_link>HANDLES)r=AUDIO_E_RESOURCE;
+    else {
+        for(unsigned i=0;i<HANDLES;++i) {
+            if(epochs[i]==UINT32_MAX) { r=AUDIO_E_RESOURCE;break; }
+            if(closing[i])r=AUDIO_E_BUSY;
+        }
+        if(r==AUDIO_OK)for(unsigned i=0;i<SLOTS;++i)if(packets[i].used) { r=AUDIO_E_BUSY;break; }
+    }
+    osal_irq_restore(key);return r;
+}
 void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out)
 {
     if(!out)return;

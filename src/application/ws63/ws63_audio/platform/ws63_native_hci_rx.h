@@ -16,6 +16,9 @@ void ws63_native_hci_rx_retire_all(void);
 void ws63_native_hci_rx_retired(uint16_t acb);
 void ws63_native_hci_rx_retired_all(void);
 audio_result ws63_native_hci_rx_quiescent(uint16_t acb);
+/* Conservative global queue/epoch fence when an early failed attempt never
+ * acquired an ACB identity. Does not claim all Controller resources are free. */
+audio_result ws63_native_hci_rx_all_quiescent(void);
 void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
 /* Diagnostic-only native reassembly retention, never a PCM/RF receive path. */

@@ -160,7 +160,9 @@ int main(int argc,char **argv)
     }
     /* Synchronous cancellation on producer9 must not claim consumer task9. */
     sync_cancel=1;post(0);sync_cancel=0;assert(!stats.consumer_tid && freed==1);
+    assert(ws63_native_hci_rx_all_quiescent()==AUDIO_OK);
     post(0);assert(ws63_native_hci_rx_quiescent(0)==AUDIO_E_BUSY);
+    assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_BUSY);
     tid=7;drain(0);assert(called==1 && stats.producer_tid==9 && stats.consumer_tid==7);settled();
     /* Epoch defeats exact pointer reuse, independent handles stay live. */
     post(0);post(1);ws63_native_hci_rx_retire(0);
@@ -203,8 +205,14 @@ int main(int argc,char **argv)
     p=buffer(0);__wrap_fsm_event_func_external(hci_fsminst,fsm_free,fsm_free,p,3);
     assert(queued==1 && events[0].argument==p && events[0].run==fsm_free && events[0].flag==3);
     drain(0);settled();
+    assert(ws63_native_hci_rx_all_quiescent()==AUDIO_OK);
+    irq=1;assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_CONTEXT);irq=0;
+    tid=8;assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_CONTEXT);tid=7;
+    closing[15]=1;assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_BUSY);closing[15]=0;
+    g_max_nb_active_link=HANDLES+1;assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_RESOURCE);g_max_nb_active_link=16;
     epochs[0]=UINT32_MAX-1;post(0);ws63_native_hci_rx_retire(0);drain(0);post(0);drain(0);
     assert(called==prior && ws63_native_hci_rx_quiescent(0)==AUDIO_E_RESOURCE);
     assert(ws63_native_hci_rx_quiescent(1)==AUDIO_OK);settled();
+    assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_RESOURCE);
     puts("HCI queued ownership/epoch models passed; no RF/recovery claim");return 0;
 }

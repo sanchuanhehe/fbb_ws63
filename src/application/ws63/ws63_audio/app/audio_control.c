@@ -26,6 +26,11 @@ static uint32_t connection_serial;
 static unsigned connection_serial_fault;
 #endif
 static unsigned pcm_attached;
+/* Successful acquisitions, retained until the attempt is proven retired.
+ * Do not infer these from a later stage or publish all-or-nothing bound early. */
+enum { ACQUIRED_SSAP=1,ACQUIRED_CATALOG=2,ACQUIRED_PROPERTIES=4,
+       ACQUIRED_LLCP=8,ACQUIRED_SESSION=16,ACQUIRED_CHANNEL=32 };
+static unsigned attempt_acquired;
 static unsigned fault_control_retired;
 static unsigned pcm_watch;
 static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
@@ -80,7 +85,7 @@ static unsigned iob_sent,iob_received,iob_acked,iob_rejected;
  * declaration has no library implementation. Do not fake a registration API. */
 static uint8_t client_id=1,server_id;
 static uint16_t lcid;
-static uint16_t native_acb;
+static uint16_t native_acb=UINT16_MAX;
 static uint8_t native_role;
 static uint64_t deadline,not_before;
 static uint32_t generation=1;
@@ -98,7 +103,7 @@ static audio_result retire_pcm_watch(void)
     if(!pcm_watch)return AUDIO_OK;
     audio_result r=ws63_native_connection_quiescent();
     if(r!=AUDIO_OK)return r;
-    r=ws63_native_hci_rx_quiescent(native_acb);
+    r=(attempt_acquired&ACQUIRED_LLCP)?ws63_native_hci_rx_quiescent(native_acb):ws63_native_hci_rx_all_quiescent();
     if(r!=AUDIO_OK)return r;
     r=ws63_native_ssap_watch_retire(pcm_peer,generation);
     if(r==AUDIO_OK) {
@@ -129,9 +134,52 @@ static audio_result retire_pcm_watch(void)
 }
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+static void retire_prehost_control(uint16_t conn)
+{
+    if(fault_control_retired || pcm_attached || !pcm_watch)return;
+    /* Called only after the actual DISCONNECTED transition. Native service
+     * callbacks finish after publishing that transition; drain them first. */
+    audio_result r=ws63_native_connection_quiescent();if(r!=AUDIO_OK)return;
+    if(attempt_acquired&ACQUIRED_SESSION) {
+        r=audio_service_session_retire_prehost(lcid,generation);if(r!=AUDIO_OK)return;
+    }
+    if(attempt_acquired&ACQUIRED_SSAP) {
+        r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return;
+    }
+    if(attempt_acquired&ACQUIRED_LLCP) {
+        r=ws63_native_llcp_quiescent(native_acb,generation);
+        if(r==AUDIO_E_BUSY) {
+            r=ws63_native_llcp_close(native_acb);
+            if(r!=AUDIO_OK && r!=AUDIO_E_STATE)return;
+            r=ws63_native_llcp_quiescent(native_acb,generation);
+        }
+        if(r!=AUDIO_OK)return;
+    }
+    /* No handle lookup with an unassigned ACB: actual native peer absence plus
+     * the conservative global HCI fence covers early pre-LLCP failures. */
+    r=ws63_native_llcp_peer_quiescent(pcm_peer,generation);if(r!=AUDIO_OK)return;
+    if(attempt_acquired&ACQUIRED_CATALOG) {
+        r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
+    }
+    r=(attempt_acquired&ACQUIRED_PROPERTIES)?audio_service_properties_retire(conn,lcid,generation):
+        audio_service_properties_retire_unbound(conn,generation,pcm_peer);
+    if(r!=AUDIO_OK)return;
+    r=retire_pcm_watch();if(r!=AUDIO_OK)return;
+    fault_control_retired=1;
+    osal_printk("[AUDIOCTRL] PARTIAL_CONTROL_RETIRED generation=%u conn=%u acquired=%u pcm_attached=0 irq=0\r\n",
+        generation,conn,attempt_acquired);
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    if(reconnect.phase==AUDIO_RECONNECT_DRAIN) {
+        r=audio_reconnect_retired(&reconnect,now());
+        osal_printk("[AUDIOCTRL] RECOVERY_RETIRED generation=%u result=%d attempt=%u due_ms=%llu irq=0\r\n",
+            generation,r,reconnect.attempts,(unsigned long long)reconnect.deadline_ms);
+    }
+#endif
+}
 static void retire_failed_control(uint16_t conn)
 {
-    if(!pcm_attached || !bound)return;
+    if(!pcm_attached) { retire_prehost_control(conn);return; }
+    if(!bound)return;
     if(!fault_control_retired) {
         /* Host polling above continues media completions/close. Do not drop LLCP
          * ownership while an IOB constructor, descriptor or callback still needs it. */
@@ -256,11 +304,12 @@ static void recovery_poll(void)
 {
     unsigned key=osal_irq_lock();unsigned stop=stop_requested,connected=mailbox.connected;osal_irq_restore(key);
     if(stop) { audio_reconnect_cancel(&reconnect);return; }
-    if(stage!=99 || !endpoint_parked || reconnect.phase!=AUDIO_RECONNECT_WAIT)return;
+    if(stage!=99 || pcm_attached || (!endpoint_parked && !fault_control_retired) || reconnect.phase!=AUDIO_RECONNECT_WAIT)return;
     if(connection_serial_fault)return;
     if(connected)return; /* never reset a mailbox around a live native parent */
     audio_result quiet=ws63_native_connection_quiescent();
-    if(quiet==AUDIO_OK)quiet=ws63_native_llcp_quiescent(native_acb,generation);
+    if(quiet==AUDIO_OK)quiet=(attempt_acquired&ACQUIRED_LLCP)?ws63_native_llcp_quiescent(native_acb,generation):
+        ws63_native_llcp_peer_quiescent(pcm_peer,generation);
     if(quiet!=AUDIO_OK)return;
     if(generation==UINT32_MAX) { audio_reconnect_cancel(&reconnect);return; }
     uint64_t t=now();
@@ -277,7 +326,7 @@ static void recovery_poll(void)
     unsigned enabled=mailbox.enable;errcode_t status=mailbox.enable_status;
     memset(&mailbox,0,sizeof(mailbox));mailbox.enable=enabled;mailbox.enable_status=status;
     ++generation;osal_irq_restore(key);
-    method_done=method_ok=bound=reported_down=fault_control_retired=0;
+    method_done=method_ok=bound=reported_down=fault_control_retired=attempt_acquired=0;
     property_connection_error=AUDIO_OK;clock_sequence=clock_samples=0;
     memset(&first_parent,0,sizeof(first_parent));lcid=0;native_acb=UINT16_MAX;
     stage=1;deadline=t+15000;not_before=0;
@@ -791,17 +840,29 @@ void ws63_audio_control_poll(void *unused)
         audio_result r=ws63_native_ssap_bind_peer(peer.addr,generation,&method_ops,&lcid);
         if(r==AUDIO_E_BUSY) return;
         if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_SSAP;
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
         r=audio_service_catalog_bind(lcid,generation);
         if(r!=AUDIO_OK) { fail("catalog_bind",(unsigned)r);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_CATALOG;
+#endif
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
         r=audio_service_properties_bind(conn,lcid,generation);
         if(r!=AUDIO_OK) { fail("property_bind",(unsigned)r);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_PROPERTIES;
+#endif
 #endif
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
         r=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
         if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_LLCP;
+#endif
         osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         audio_iob_lifecycle_bind(native_acb,native_role,generation);
@@ -824,9 +885,15 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_SERVICE_CONFIG
         audio_result session=audio_service_session_bind(lcid,generation,audio_service_properties_peer_media());
         if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_SESSION;
+#endif
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
         session=audio_service_session_channel_bind(native_acb,native_role);
         if(session!=AUDIO_OK) { fail("service_channel_bind",(unsigned)session);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        attempt_acquired|=ACQUIRED_CHANNEL;
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);
         if(session!=AUDIO_OK) { fail("pcm_host_attach",(unsigned)session);return; }

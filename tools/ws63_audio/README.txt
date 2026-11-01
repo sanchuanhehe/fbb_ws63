@@ -1422,3 +1422,11 @@ Control wake accounting
   and test_host.py NEW --sanitize for parser/native-event models; no device I/O.
   Existing build/flash/campaign commands produce real counters. Raw historical
   results remain unchanged; see application-stop.txt for the observed mismatch.
+
+Partial connected-attempt retirement models
+  test_host.py NEW --sanitize now exercises unbound property cache retirement,
+  exact watched-peer/native-link/global HCI fences, pre-Host service cleanup and
+  actual control manager acquisition-prefix rollback. Dependencies and output
+  follow the existing host runner; no device access. Failed guard results retain
+  resources, and cancellation prevents new generation publication. See
+  docs/ws63_audio/reconnect-manager.txt for native/early-init boundaries still open.

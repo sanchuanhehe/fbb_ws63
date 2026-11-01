@@ -285,3 +285,45 @@ Partial commissioning audit at f710199e (source inspection only)
   fenced until a verified terminal path, including late CONNECTED. Model failure
   after every acquisition and late callbacks before hardware phase cancellation.
   This audit is a next implementation map, not a fixed/validated cleanup path.
+
+Partial connected-attempt retirement candidate (base33de46b3,2026-11-02)
+  audio_control now records SSAP/catalog/properties/LLCP/service-owner/channel
+  acquisition separately, immediately after each successful call. A later bind
+  failure can no longer hide an already-owned resource behind pcm_attached=0.
+  After an actual DISCONNECTED transition, the pre-Host retirement branch:
+    drains original native connection and SSAP callback tickets;
+    closes any acquired service owner/channel only after SSAP quiescence;
+    verifies acquired SSAP, closes/verifies acquired LLCP;
+    verifies the native peer Host link is absent and all guarded HCI queues quiet;
+    retires only acquired catalog/property bindings (or exact unbound cache);
+    retires the prebind watch, then schedules the existing250ms/1s/4s policy.
+  A never-attached initial PCM endpoint is not falsely rearmed/parked; an already
+  parked endpoint remains parked until its later actual Host attach/resume.
+  Cancellation still drains resources but never schedules or publishes a retry.
+
+  New read-only native fences: SSAP watch exact peer/generation and no TL/queued
+  envelope; LLCP exact peer no extension/native Host link; conservative all-HCI
+  queue/closing/epoch/context fence for attempts without ACB identity. These do
+  not query invalid ACB sentinels, free native resources or prove all Controller
+  allocation classes. An unrelated HCI drain/fault may conservatively defer retry.
+  Pre-Host service close cannot drop accepted owner/channel work or callback
+  borrowers. It forgets deferred response metadata only after real SSAP drain and
+  successful owner/channel retirement. Property unbound retirement rejects bound
+  resources, wrong connection/generation, queued transitions and non-owner/ISR
+  contexts; preserves local service registration/fault and generation history.
+
+  Host validation: host-partial-retirement-20261102-r1 tested native/service
+  primitives; r2 retained a link failure while adding the manager's new peer
+  fence dependency to its model. r3 adds actual production prehost-manager
+  function tests for all7 acquisition prefixes, every busy barrier, repeated
+  retirement, cancelled retry, initial versus attached media, and real retry
+  publication. r4 additionally verifies deferred token retention until safe close.
+  Models mock hardware boundaries and cannot certify native ABI/radio recovery.
+  Existing source-context, queue, epoch-wrap and callback model suites remain.
+
+  Limits: this path requires an actual connected-then-disconnected attempt.
+  Pre-CONNECTED native initiation/advertisement cancellation and local database
+  registration failure still need terminal-event fencing. A late CONNECTED after
+  a fully retired/cancelled watch is not silently adopted into a new generation.
+  Failures after public Host attach use the existing media/core recovery path;
+  this does not repair every partially resumed endpoint. No hardware claim yet.

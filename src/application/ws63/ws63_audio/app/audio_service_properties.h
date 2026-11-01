@@ -18,6 +18,10 @@ audio_result audio_service_properties_bind(uint16_t conn,uint16_t lcid,uint32_t 
 /* Exact old peer, disconnected, owning Host task and native SSAP quiescent.
  * Cancel copied read IDs without sending them; retain local service state. */
 audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_t generation);
+/* Failed connection before LCID bind. Exact conn/generation and peer watch
+ * must be disconnected/quiescent; caller first drains native notification/HCI
+ * queues and verifies native parent absence. Never substitutes for bound retire. */
+audio_result audio_service_properties_retire_unbound(uint16_t conn,uint32_t generation,const uint8_t peer[6]);
 void audio_service_properties_service(const ssapc_find_service_result_t *,errcode_t);
 void audio_service_properties_found(uint8_t,uint16_t,ssapc_find_property_result_t *,errcode_t);
 void audio_service_properties_discovered(uint8_t,uint16_t,ssapc_find_structure_result_t *,errcode_t);

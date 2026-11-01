@@ -16,6 +16,7 @@ static audio_as_owner owner;
 static ws63_service_channel channel;
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw;
 static uint16_t recovery_lcid;
+static long session_task;
 static struct {
     audio_ssap_response_token token;
     uint32_t epoch;
@@ -69,6 +70,9 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
         peer.local_event=local_event;peer.peer_event=remote_event;
         r=ws63_native_ssap_events(lcid,&remote_event,1,event_received,NULL);
         if(r!=AUDIO_OK) { audio_as_owner_close(&owner);return r; }
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+        recovery_lcid=lcid;session_task=osal_get_current_tid();
+#endif
         osal_printk("[AUDIOCTRL] PCM_CONFIG_BIND generation=%u method=%u peer_method=%u local_media=%u peer_media=%u irq=%d scope="
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
             "configured-native-channel-partial-MCP\r\n",
@@ -527,6 +531,19 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
        owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
        (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
     return AUDIO_OK;
+}
+audio_result audio_service_session_retire_prehost(uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!generation || owner.generation!=generation || recovery_lcid!=lcid)return AUDIO_E_STALE;
+    audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
+    if(channel.generation!=generation && (channel.bound || channel.native.owned || channel.tx_open || channel.rx.initialized))return AUDIO_E_BUSY;
+    audio_service_session_close();
+    r=channel.generation==generation?audio_service_session_media_quiescent(generation):
+        (owner.active || owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming?AUDIO_E_BUSY:AUDIO_OK);
+    /* SSAP already retired the real reservation; only now forget its token. */
+    if(r==AUDIO_OK)deferred.active=0;
+    return r;
 }
 audio_result audio_service_session_quiescent(uint32_t generation)
 {
