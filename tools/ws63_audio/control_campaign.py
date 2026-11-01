@@ -44,7 +44,7 @@ def main():
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}

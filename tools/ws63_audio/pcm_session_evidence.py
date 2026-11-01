@@ -1,0 +1,128 @@
+"""Short public PCM session evidence, NOT M5/security/calibrated latency acceptance."""
+import re
+import struct
+import zlib
+from service_config_evidence import vectors
+from service_channel_evidence import native_channel_rows
+
+
+def pcm_session_checks(data, node, role, service, properties):
+    def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
+    bind,ready,retired,closed=native_channel_rows(data)
+    calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
+    replies=rows(rb'SERVICE_REMOTE_REPLY opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
+    local=rows(rb'SERVICE_LOCAL opcode=(\d+) error=0 request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
+    served=rows(rb'PCM_CONFIG_SERVE handle=(\d+) error=0 ap1=\d+ ap2=\d+ request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
+    media=rows(rb'SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=0 value=([0-9a-f]+) irq=0')
+    responses=rows(rb'SERVICE_MEDIA_REPLY epoch=(\d+) error=0 value=([0-9a-f]+) irq=0')
+    events=rows(rb'\[AUDIOPCM\] EVENT type=(\d+) op=(\d+) result=(-?\d+) state=(\d+) sync=(\d+) generation=(\d+) irq=0')
+    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0 irq=0')
+    ends=rows(rb'\[AUDIOPCM\] END node=(\d+) fault=(-?\d+) submitted=(\d+) skipped=(\d+) rejected=(\d+) received=(\d+) bad=(\d+) duplicate=(\d+) sent=(\d+) tx_error=(\d+) consumed=(\d+) zero=(\d+) irq=(\d+)')
+    stats=rows(rb'\[AUDIOPCM\] STATS rx_bytes=(\d+) rx_late=(\d+) rx_duplicate=(\d+) rx_reordered=(\d+) rx_overflow=(\d+) tx_used=(\d+) rx_used=(\d+) credits=(\d+) tx_high=(\d+) rx_high=(\d+) verified=(\d+) unverified=(\d+) local_max_us=(\d+)')
+    checks={}
+    for label,found,prefix in [('bind',bind,b'SERVICE_CHANNEL_BIND '),('ready',ready,b'SERVICE_CHANNEL_READY '),
+            ('retired',retired,b'SERVICE_CHANNEL_RETIRED '),('close',closed,b'PCM_CONFIG_CLOSE '),
+            ('summary',ends,b'[AUDIOPCM] END '),('stats',stats,b'[AUDIOPCM] STATS ')]:
+        checks['pcm_'+label]=len(found)==data.count(prefix)==1
+    for label,found,prefix in [('calls',calls,b'SERVICE_REMOTE_CALL '),('replies',replies,b'SERVICE_REMOTE_REPLY '),
+            ('local',local,b'SERVICE_LOCAL '),('served',served,b'PCM_CONFIG_SERVE '),
+            ('media_requests',media,b'SERVICE_MEDIA_REQUEST '),('media_responses',responses,b'SERVICE_MEDIA_REPLY '),
+            ('events',events,b'[AUDIOPCM] EVENT '),('samples',samples,b'[AUDIOPCM] SAMPLE ')]:
+        checks['pcm_parse_'+label]=len(found)==data.count(prefix)
+    checks['pcm_no_diagnostic_substitute']=not any(x in data for x in (b'PCM_PDU_OPEN ',b'PCM_SDU_RESULT ',b'SERVICE_EXERCISE_DONE ',b'PCM_CONFIG_CALL '))
+    # Set all gates before inspecting partial/failure logs, retaining useful rows.
+    for key in ('identity','native_rx','termination','method_wire','method_order','service_wire',
+                'public_lifecycle','callback_digests','callback_counts','completion_accounting',
+                'tx_success','cleanup','ordering','final_response_order'):
+        checks['pcm_'+key]=False
+    row={'samples':[], 'scope':'short plaintext public callback experiment; no calibrated E2E or M5 pass'}
+    if ends:
+        names='node fault submitted skipped rejected received bad duplicate sent tx_error consumed zero irq'.split()
+        row['counts']=dict(zip(names,map(int,ends[0].groups())))
+    if stats:
+        names='rx_bytes rx_late rx_duplicate rx_reordered rx_overflow tx_used rx_used credits tx_high rx_high verified unverified local_max_us'.split()
+        row['stats']=dict(zip(names,map(int,stats[0].groups())))
+    if len(ready)==1:row.update(wire=ready[0][4].decode(),map=ready[0][5].decode())
+    if not all(checks['pcm_'+k] for k in ('bind','ready','retired','close','summary','stats')):return checks,row
+    checks['pcm_identity']=int(bind[0][1])==int(ready[0][1])==role and row['counts']['node']==node
+    status=int(ready[0][3]);checks['pcm_native_rx']=int(ready[0][2])<256 and status<65536 and bool(status&0x8000) and not status&0x3b3f
+    checks['pcm_termination']=tuple(map(int,retired[0].groups()))==((0,0,1) if node==1 else (1,1,0))
+    request={1:vectors(3,1,properties.get('peer_media',0))[0].hex(),2:'02020102',3:'030102',4:'04020102',5:'050201010201'}
+    response={op:(bytes((3,1,2,0)) if op==3 else bytes((op,2,1,0,2,0))).hex() for op in request}
+    ops=[int(c[1]) for c in calls]
+    expected=([1,2]+[3]*ops.count(3)+[4,5]) if node==1 else [3]*ops.count(3)
+    def valid_reply(op,wire): return wire==response.get(op) or (op==3 and wire=='0301020c')
+    checks['pcm_method_wire']=bool(ops.count(3)) and ops==expected and len(calls)==len(replies) and all(
+        int(c[2])==service.get('peer_method') and c[3].decode()==request.get(op) and
+        int(r[1])==op and int(r[2])==service.get('peer_method') and valid_reply(op,r[3].decode())
+        for c,r,op in zip(calls,replies,ops))
+    starts=[r[3].decode() for r in replies if int(r[1])==3]
+    checks['pcm_method_wire'] &= bool(starts) and starts==['0301020c']*(len(starts)-1)+['03010200']
+    checks['pcm_method_order']=len(calls)==len(replies) and all(c.start()<r.start() for c,r in zip(calls,replies)) and all(
+        replies[i].start()<calls[i+1].start() for i in range(len(calls)-1))
+    local_request=dict(request);local_request[1]=vectors(3,properties.get('peer_media',0),1)[0].hex()
+    local_ops=[int(c[1]) for c in local]
+    local_valid=local_ops==([1,2,4,5] if node==1 else []) and all(
+        c[2].decode()==local_request.get(int(c[1])) and c[3].decode()==response.get(int(c[1])) for c in local)
+    # Match actual received methods to actual final responses, including rejected
+    # START retries. Deferred request/response ordering cannot be inferred from
+    # a public success flag or immediate local request acceptance.
+    received=[];served_valid=True
+    for s in served:
+        req=s[2].decode();op=int(req[:2],16)
+        served_valid &= int(s[1])==service.get('local_method') and req==local_request.get(op) and s[3].decode()==response.get(op)
+        received.append((s.start(),req,s[3].decode()))
+    served_valid &= [int(s[2][:2],16) for s in served]==([] if node==1 else [1,2,5])
+    served_valid &= len(media)==len(responses) and bool(media)
+    for req,rsp in zip(media,responses):
+        value=req[3].decode();op=int(value[:2],16)
+        served_valid &= int(req[1])==service.get('local_method') and op in (3,4) and value==request.get(op) and valid_reply(op,rsp[2].decode())
+        served_valid &= req[2]==rsp[1] and req.start()<rsp.start()
+        if rsp[2].decode()==response.get(op):served_valid &= int(req[2])>0
+        received.append((req.start(),value,rsp[2].decode()))
+    checks['pcm_service_wire']=bool(local_valid and served_valid)
+    complete=[e for e in events if int(e[1])==0]
+    checks['pcm_public_lifecycle']=len(complete)==6 and [tuple(map(int,(e[2],e[3],e[4],e[6]))) for e in complete]==[
+        (0,0,1,1),(1,0,2,1),(2,0,3,1),(3,0,4,1),(4,0,3,2),(5,0,0,3)] and all(int(e[1]) in (0,2) and int(e[3])==0 for e in events)
+    crc_valid=len(samples)==4
+    for s in samples:
+        seq,frame=int(s[1]),int(s[2]);crc=int(s[3],16)
+        source_offset=0x8002 if node==1 else 0x1001
+        pcm=struct.pack('<160H',*((source_offset+frame*160+i)&65535 for i in range(160)))
+        crc_valid &= seq<65536 and frame<1000 and crc==zlib.crc32(pcm)
+        row['samples'].append({'sequence':seq,'frame':frame,'crc32':f'{crc:08x}'})
+    checks['pcm_callback_digests']=bool(crc_valid and len({s['frame'] for s in row['samples']})==4)
+    c=row['counts'];st=row['stats']
+    checks['pcm_callback_counts']=c['fault']==c['bad']==c['duplicate']==c['irq']==0 and c['submitted']>=100 and 100<=c['received']<1000 and 0<c['consumed']<=c['received'] and st['rx_bytes']==320*c['received'] and st['verified']==0 and st['unverified']==c['consumed']
+    checks['pcm_completion_accounting']=c['sent']+c['tx_error']==c['submitted']
+    checks['pcm_tx_success']=c['tx_error']==0
+    checks['pcm_cleanup']=st['tx_used']==st['rx_used']==0 and st['credits']==2 and st['tx_high']<=8 and st['rx_high']<=12
+    if len(complete)==6:
+        checks['pcm_ordering']=bind[0].start()<ready[0].start()<complete[2].start()<complete[3].start()<complete[4].start()<retired[0].start()<complete[5].start()<ends[0].start()<stats[0].start()<closed[0].start() and all(complete[3].start()<s.start()<complete[4].start() for s in samples)
+        def before(found,event):return bool(found) and all(x.start()<event.start() for x in found)
+        checks['pcm_final_response_order']=before([r for r in replies if r[3]==b'03010200'],complete[3]) and before(
+            [r for r in responses if r[2]==b'03010200'],complete[3])
+        if node==1:
+            checks['pcm_final_response_order'] &= before([r for r in replies if int(r[1])==1],complete[1]) and before(
+                [r for r in replies if int(r[1])==4],complete[4]) and before([r for r in replies if int(r[1])==5],complete[5])
+            opens=[c for c in calls if int(c[1])==2];local_opens=[c for c in local if int(c[1])==2]
+            open_replies=[r for r in replies if int(r[1])==2]
+            checks['pcm_final_response_order'] &= len(opens)==len(local_opens)==len(open_replies)==1 and complete[1].start()<min(opens[0].start(),local_opens[0].start()) and (
+                open_replies[0].start()<local_opens[0].start() if role==0 else local_opens[0].start()<opens[0].start())
+        else:
+            checks['pcm_final_response_order'] &= before([s for s in served if s[2].startswith(b'01')],complete[1]) and before(
+                [r for r in responses if r[2]==b'040201000200'],complete[4])
+    row['calls']=[c[3].decode() for c in calls];row['replies']=[r[3].decode() for r in replies]
+    received.sort();row['served']=[x[1] for x in received];row['responses']=[x[2] for x in received]
+    return checks,row
+
+
+def pcm_session_pair_matches(boards):
+    by_node={b['node']:b.get('pcm_session',{}) for b in boards.values()}
+    if set(by_node)!={1,2} or not all(by_node.values()):return False
+    a,b=by_node[1],by_node[2]
+    needed=('wire','map','calls','replies','served','responses','counts')
+    if any(k not in x for x in (a,b) for k in needed):return False
+    return a['wire']==b['wire'] and a['map']==b['map'] and int(a['map'],16)!=0 and all(
+        src['calls']==dst['served'] and src['replies']==dst['responses'] and
+        dst['counts']['received']<=src['counts']['submitted'] for src,dst in ((a,b),(b,a)))

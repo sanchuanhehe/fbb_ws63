@@ -5,6 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
+from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -73,16 +74,14 @@ def analyze(out, *, result_path=None):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     for sn,expected in manifest['expected_boards'].items():
         configured=bool(expected.get('service_channel_audit'))
+        pcm_session=bool(expected.get('pcm_session_audit'))
         path=out/f'{sn}.uart.bin'; raw=path.read_bytes() if path.exists() else b''
         marker=f'[AUDIOCTRL] BOOT ws63-audio-control-node-{expected["node"]}'.encode()
         raw=raw[manifest.get('reset_offsets',{}).get(sn,0):]
         start=raw.find(marker); data=raw[start:] if start>=0 else b''
         cleanup=re.findall(rb'END expected_rejection=1 bound=1 native_disconnect=1 detach_failed=0 rx=(\d+) tx=(\d+) scope=control-only',data)
         checks={
-            # This verifier predates public PCM START/STOP and callback digests.
-            # Preserve raw capture, but never grant its control-only verdict to
-            # the new entry until dedicated session evidence checks are added.
-            'public_pcm_evidence_supported':not expected.get('pcm_session_audit') and b'[AUDIOPCM]' not in raw,
+            'public_pcm_evidence_supported':(configured and b'[AUDIOPCM]' in raw) if pcm_session else b'[AUDIOPCM]' not in raw,
             'expected_boot':start>=0 and raw.count(b'[AUDIOCTRL] BOOT')==1,
             'no_failure':b'[AUDIOCTRL] FAIL' not in raw and b'APP|exception:' not in raw and 'error' not in manifest,
             'connected':bool(re.search(rb'CONNECTION id=\d+ state=1 reason=\d+ irq=0',data)),
@@ -93,6 +92,9 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        if pcm_session:
+            boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL').encode()
+            checks['public_pcm_boot']=raw.count(boot)==raw.count(b'[AUDIOPCM] BOOT ')==1
         observation_valid,observation_row=observation_checks(data,expected.get('pcm_observation_audit',False))
         checks.update(observation_valid)
         checks['pcm_observation_flags']=not expected.get('pcm_observation_audit') or bool(expected.get('pcm_pdu_audit'))
@@ -142,7 +144,8 @@ def analyze(out, *, result_path=None):
         checks['configured_manifest']=configured==bool(b'SERVICE_CHANNEL_' in data)
         if configured:
             checks['configured_flags']=all(expected.get(k) for k in ('service_config_audit','service_properties_audit','service_db_audit','llcp_binding_audit')) and not any(expected.get(k) for k in ('iob_establish_audit','iob_reject_audit','pcm_pdu_audit','service_event_audit'))
-            extra,channel_row=channel_checks(data,expected['node'],native_role,service_row,property_row);checks.update(extra)
+            checker=pcm_session_checks if pcm_session else channel_checks
+            extra,channel_row=checker(data,expected['node'],native_role,service_row,property_row);checks.update(extra)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
             checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1
@@ -237,6 +240,7 @@ def analyze(out, *, result_path=None):
             checks.update(live_checks)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if configured:boards[sn]['service_channel']=channel_row
+        if pcm_session:boards[sn]['pcm_session']=channel_row
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row
@@ -276,9 +280,13 @@ def analyze(out, *, result_path=None):
     event_map_audit=any(e.get('event_map_audit') for e in manifest['expected_boards'].values())
     same_event_maps=not event_map_audit or event_map_pair_matches(boards)
     configured_audit=any(e.get('service_channel_audit') for e in manifest['expected_boards'].values())
-    same_channel=not configured_audit or (all(e.get('service_channel_audit') for e in manifest['expected_boards'].values()) and channel_pair_matches(boards))
+    pcm_audit=any(e.get('pcm_session_audit') for e in manifest['expected_boards'].values())
+    channel_pair=pcm_session_pair_matches if pcm_audit else channel_pair_matches
+    same_channel=not configured_audit or (all(e.get('service_channel_audit') for e in manifest['expected_boards'].values()) and channel_pair(boards))
+    pcm_flags=not pcm_audit or all(e.get('pcm_session_audit') for e in manifest['expected_boards'].values())
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
-            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events and same_event_maps and same_channel,
+            'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events and same_event_maps and same_channel and pcm_flags,
+            'public_pcm_pair_matches':same_channel if pcm_audit else None,
             'configured_channel_pair_matches':same_channel if configured_audit else None,
             'service_event_pair_matches':same_events if event_audit else None,
             'service_config_pair_matches':same_config if config_audit else None,

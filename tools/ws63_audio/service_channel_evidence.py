@@ -8,17 +8,24 @@ import re
 from service_config_evidence import vectors
 
 
-def channel_checks(data, node, role, service, properties):
+def native_channel_rows(data):
+    """Shared raw native lifecycle records; callers apply their own scope gates."""
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind=rows(rb'SERVICE_CHANNEL_BIND generation=1 role=([01]) irq=0')
     ready=rows(rb'SERVICE_CHANNEL_READY generation=1 epoch=1 role=([01]) handle=(\d+) associated=3 tx=1 rx=1 observed_generation=1 status=(\d+) irq=0 wire=([0-9a-f]{112}) map=([0-9a-f]{20})')
     retired=rows(rb'SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued=(\d+) term_ack=(\d+) term_rx=(\d+) term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0')
+    closed=rows(rb'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0')
+    return bind,ready,retired,closed
+
+
+def channel_checks(data, node, role, service, properties):
+    def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
+    bind,ready,retired,closed=native_channel_rows(data)
     calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     replies=rows(rb'SERVICE_REMOTE_REPLY opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     local=rows(rb'SERVICE_LOCAL opcode=(\d+) error=0 request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
     served=rows(rb'PCM_CONFIG_SERVE handle=(\d+) error=0 ap1=7 ap2=7 request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
     done=rows(rb'SERVICE_EXERCISE_DONE initiator=([01]) irq=0 scope=channel-only-no-PCM')
-    closed=rows(rb'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0')
     initiator=node==1;count=3 if initiator else 0
     checks={'configured_bind':len(bind)==data.count(b'SERVICE_CHANNEL_BIND ')==1,
         'configured_ready':len(ready)==data.count(b'SERVICE_CHANNEL_READY ')==1,

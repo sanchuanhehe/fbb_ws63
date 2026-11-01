@@ -970,7 +970,23 @@ and ABI audits under artifacts/ws63-audio/NAME; builds only, no device writes.
 The endpoint generates raw320B/10ms ramps through audio_submit and verifies
 public receive/consume callbacks. Node1 stops after3 seconds; node2 follows
 peer STOP. First four RX digests and bounded counters are sideband logs.
-control_campaign.py still resets/captures authorized devices, but its old
-control-only analyzer explicitly rejects pcm_session_audit/AUDIOPCM until the
-dedicated verifier is implemented. Do not report such output as a PCM pass.
+control_campaign.py resets/captures authorized devices and archives the verifier.
+With pcm_session_audit, pcm_session_evidence.py requires actual standard control
+transactions, public lifecycle events, native cleanup and task callback digests.
+It independently regenerates peer PCM and compares both directions. This is a
+short plaintext trial gate, not M5, encryption or calibrated latency acceptance.
 Details/dependencies/evidence boundaries:docs/ws63_audio/public-pcm-endpoint.txt.
+
+Public PCM evidence tools
+-------------------------
+Dependencies: Python3 standard library for analysis/tests; hardware_session and
+control_campaign additionally require pyserial, the configured OpenOCD and the
+already authorized board/UART mapping. No device access in the verifier/tests.
+ python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/RUN --output artifacts/ws63-audio/RUN/independent-replay.json
+Input: retained campaign.json and raw *.uart.bin. Output: separate JSON verdict,
+per-board gates, callback counts/digests and cross-board transaction checks.
+The analyzer neither flashes nor resets. control_campaign.py does reset both
+boards; use serial_flash.py only with the matching authorized application images.
+A partial trace remains failed; source/frame digest checks do not prove every
+frame captured externally or provide a calibrated cross-device time mapping.

@@ -115,6 +115,8 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
             deferred.value,&deferred.length);
         if(owner.operation_epoch!=epoch)deferred.epoch=owner.operation_epoch;
         if(deferred.error)deferred.length=0;
+        osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=",handle,deferred.epoch,deferred.error);
+        bytes(p,n);osal_printk(" irq=%d\r\n",osal_in_interrupt());
         *length=0;return 0; /* scratch ignored by the reserved SSAP response */
     }
 #endif

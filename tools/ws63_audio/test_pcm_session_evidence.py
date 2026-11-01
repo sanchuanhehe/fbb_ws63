@@ -1,0 +1,94 @@
+"""Synthetic evidence and counterexamples only; no device access."""
+import struct
+import unittest
+import zlib
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches
+from service_config_evidence import vectors
+from analyze_control import iob_reject_payload
+
+
+def trace(node,role=None,retry=False):
+    role=node-1 if role is None else role
+    req={1:vectors(3,1,1)[0].hex(),2:'02020102',3:'030102',4:'04020102',5:'050201010201'}
+    rsp={op:(bytes((3,1,2,0)) if op==3 else bytes((op,2,1,0,2,0))).hex() for op in req}
+    out=[f'SERVICE_CHANNEL_BIND generation=1 role={role} irq=0']
+    def local(op):out.append(f'SERVICE_LOCAL opcode={op} error=0 request={req[op]} response={rsp[op]} irq=0')
+    def call(op,negative=False):
+        out.append(f'SERVICE_REMOTE_CALL opcode={op} handle=33 value={req[op]} irq=0')
+        out.append(f'SERVICE_REMOTE_REPLY opcode={op} handle=33 value={"0301020c" if negative else rsp[op]} irq=0')
+    def served(op):out.append(f'PCM_CONFIG_SERVE handle=17 error=0 ap1=7 ap2=7 request={req[op]} response={rsp[op]} irq=0')
+    def media(op,negative=False):
+        epoch=0 if negative else op
+        out.append(f'SERVICE_MEDIA_REQUEST handle=17 epoch={epoch} error=0 value={req[op]} irq=0')
+        out.append(f'SERVICE_MEDIA_REPLY epoch={epoch} error=0 value={"0301020c" if negative else rsp[op]} irq=0')
+    def event(op,state,g=1):out.append(f'[AUDIOPCM] EVENT type=0 op={op} result=0 state={state} sync=0 generation={g} irq=0')
+    event(0,1)
+    if node==1:local(1);call(1)
+    else:served(1)
+    event(1,2)
+    if node==1:
+        if role==0:call(2);local(2)
+        else:local(2);call(2)
+    else:served(2)
+    out.append(f'SERVICE_CHANNEL_READY generation=1 epoch=1 role={role} handle=3 associated=3 tx=1 rx=1 observed_generation=1 status=32768 irq=0 wire={iob_reject_payload(10000,True).hex()} map=ffffffffffffffffff0f')
+    event(2,3)
+    if retry:call(3,True);media(3,True)
+    call(3);media(3);event(3,4)
+    for frame in range(4):
+        offset=0x8002 if node==1 else 0x1001
+        pcm=struct.pack('<160H',*((offset+frame*160+j)&65535 for j in range(160)))
+        out.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=320 crc={zlib.crc32(pcm):08x} quality=0 irq=0')
+    if node==1:local(4);call(4)
+    else:media(4)
+    event(4,3,2)
+    if node==1:call(5)
+    else:served(5)
+    out.append(f'SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued={int(node==2)} term_ack={int(node==2)} term_rx={int(node==1)} term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0')
+    if node==1:local(5)
+    event(5,0,3)
+    out.extend([f'[AUDIOPCM] END node={node} fault=0 submitted=300 skipped=0 rejected=0 received=300 bad=0 duplicate=0 sent=300 tx_error=0 consumed=294 zero=0 irq=0',
+        '[AUDIOPCM] STATS rx_bytes=96000 rx_late=0 rx_duplicate=0 rx_reordered=0 rx_overflow=0 tx_used=0 rx_used=0 credits=2 tx_high=2 rx_high=7 verified=0 unverified=294 local_max_us=60000',
+        'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0'])
+    return ('\n'.join(out)+'\n').encode()
+
+
+class PublicPCMEvidence(unittest.TestCase):
+    def parse(self,data,node,role=None):
+        return pcm_session_checks(data,node,node-1 if role is None else role,{'local_method':17,'peer_method':33},{'peer_media':1})
+    def test_both_roles_and_legitimate_negative_start_retry(self):
+        for reverse in (False,True):
+            for retry in (False,True):
+                boards={}
+                for n in (1,2):
+                    role=2-n if reverse else n-1
+                    checks,row=self.parse(trace(n,role,retry),n,role)
+                    self.assertTrue(all(checks.values()),checks);boards[n]={'node':n,'pcm_session':row}
+                self.assertTrue(pcm_session_pair_matches(boards))
+                boards[2]['pcm_session']['responses'][0]='00'
+                self.assertFalse(pcm_session_pair_matches(boards))
+    def test_content_counters_and_cleanup_counterexamples(self):
+        for n in (1,2):
+            data=trace(n)
+            for old,new in ((b'fault=0',b'fault=-3'),(b'term_failed=0',b'term_failed=1'),(b'txpd=0',b'txpd=1'),
+                (b'irq=0',b'irq=1'),(b'bad=0',b'bad=1'),(b'duplicate=0',b'duplicate=1'),
+                (b'tx_error=0',b'tx_error=1'),(b'received=300',b'received=0'),(b'consumed=294',b'consumed=0'),
+                (b'rx_bytes=96000',b'rx_bytes=95999'),(b'quality=0',b'quality=1'),(b'frame=0',b'frame=1'),
+                (b'bytes=320',b'bytes=319'),(b'op=4 result=0 state=3',b'op=4 result=0 state=4'),
+                (b'SERVICE_MEDIA_REQUEST',b'MISSING'),(b'SERVICE_MEDIA_REPLY',b'MISSING'),
+                (b'credits=2',b'credits=1'),(b'verified=0',b'verified=294')):
+                self.assertNotEqual(data,data.replace(old,new,1),(n,old))
+                self.assertFalse(all(self.parse(data.replace(old,new,1),n)[0].values()),(n,old))
+            self.assertFalse(all(self.parse(data+data,n)[0].values()))
+            self.assertFalse(all(self.parse(data.split(b'[AUDIOPCM] END')[0],n)[0].values()))
+    def test_local_echo_and_reordered_lifecycle_are_not_success(self):
+        for n in (1,2):
+            data=trace(n);other=trace(3-n)
+            samples=[x for x in data.splitlines(True) if b' SAMPLE ' in x]
+            echoed=[x for x in other.splitlines(True) if b' SAMPLE ' in x]
+            for a,b in zip(samples,echoed):data=data.replace(a,b)
+            self.assertFalse(all(self.parse(data,n)[0].values()))
+            data=trace(n);line=next(x for x in data.splitlines(True) if b'op=4 result=0 state=3' in x)
+            self.assertFalse(all(self.parse(line+data.replace(line,b''),n)[0].values()))
+
+
+if __name__=='__main__':unittest.main()
