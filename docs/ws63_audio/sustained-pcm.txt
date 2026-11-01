@@ -1,0 +1,67 @@
+Sustained digital PCM fixture and evidence (2026-11-02)
+
+Purpose
+  Advance the existing formal320B/10ms duplex PCM source/sink beyond3s. Preserve
+  original3s and two1s restart defaults and every historical aggregate result.
+  This remains plaintext diagnostic PCM, not M4 security or M5 acceptance.
+
+Implementation
+  app/audio_pcm_endpoint.c accepts an explicit build duration in whole10ms units,
+  1000..86400000ms. SOURCE_DURATION_US uses64-bit arithmetic; the peer STOP guard
+  is duration+7s. app/audio_control.c uses the endpoint's immutable duration to
+  extend only its outer commissioning/run budget (35s+duration); per-operation
+  and application2s stop/retained-resource watchdogs remain unchanged.
+  Source still uses absolute TCXO origin+index*10000 and completion/deadline wake;
+  no extra aggregation, buffer, credit, relative wait or per-frame UART output.
+  10ms/320B,60ms cache,2credits and standard SDU payload remain unchanged.
+
+  Original2048-bit lifetime content bitmap was valid only before the ramp's
+  20.48s repeat. It would falsely label later valid waveform periods duplicates.
+  A64-frame sliding content bitmap now advances modulo2048, including wrap;
+  repeated content within the window remains duplicate, unseen reordered content
+  is tracked, older-than-window and ambiguous half-period content is rejected.
+  Advancement is constant work even on a large forward gap. This is a waveform
+  check, NOT the standard SDU sequence tracker or globally unique payload ID.
+  Core sequence/generation/deadline checks remain independent. A replay with
+  freshly forged sequence and identical waveform2048 frames old cannot be
+  distinguished by this repeating ramp alone; no cryptographic freshness claim.
+  No private headers/trailers are added to PCM. Future random/sensor fixtures
+  and security must address their own content/session identity requirements.
+
+Tools
+  build_audio.py --pcm-duration-ms VALUE requires PCM and excludes automatic
+  restart, explicit stop, acquisition failure and fragment fixtures. Both builds
+  must select the same explicit duration. The final binary must contain exactly
+  the requested duration marker; BOOT repeats it and the64-bit microsecond value.
+  Manifest/campaign preserve the configuration. control_campaign allows captures
+  up to90000s and requires at least requested run+15s for explicit duration; a
+  normal error still ends the run as failed, never silently restarts the capture.
+  Supporting a configuration value does not prove the hardware can sustain it.
+
+  Example, sequential builds for N=1/2; build itself does not access devices:
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  Flash uses existing authorized serial_flash command for301/305. Then reset and
+  capture using control_campaign NEW_RUN --node1-build BUILD_G --node2-build
+  BUILD_T --client-serial 23121305 --seconds 90. These commands change devices.
+  Read-only replay:analyze_control.py RUN --output NEW.json.
+
+Evidence interpretation
+  Explicit-duration campaigns add duration_observation, separate from old short
+  checks. It requires one boot/parent/session, no recovery/fault, real START,
+  STOP and RELEASE, an observed local stream interval at least the requested
+  duration, no source skip/rejection, >=99.9% of nominal frame count received,
+  content/duplicate errors0, four independently regenerated sample CRCs and final
+  public pools0/credits2. Zero-fill is separately reported and never successful RX.
+  These per-board nominal counts are not the peer submitted-to-delivered ratio;
+  compare BOTH raw endpoints and report startup/stop cancellations separately.
+  Original <1000-frame/TX-success and other short-test criteria are not weakened.
+  full_acceptance stays false; calibrated E2E, continuous-hour/day reliability,
+  encrypted traffic, ordinary SLE and all original M0-M5 requirements remain.
+
+Validation before hardware
+  host-pcm-duration-20261102-r1:53 ASan/UBSan Host models PASS, including actual
+  endpoint/core6000frames per direction, ramp wraps and SDU65535->0, bounded
+  window70000observations, corruption/duplicates/reordering and STOP guard.
+  r2 passes53 models with outer control budget integration; hardware pending. pcm-duration-parser-20261102-r1.log:40 parser tests PASS, including
+  short intervals, wrong identity/duration, duplicate boot, faults/recovery,
+  retained pools and zero-fill counterexamples. These are not hardware results.

@@ -987,6 +987,11 @@ void ws63_audio_control_poll(void *unused)
         if(r!=AUDIO_OK) { fail("method_submit",(unsigned)r); return; }
         osal_printk("[AUDIOCTRL] METHOD_SUBMIT lcid=%u handle=65535 accepted=1\r\n",lcid);
         stage=8; deadline=t+35000;
+#ifdef WS63_AUDIO_PCM_SESSION
+        /* Commissioning allowance plus configured media run. Per-operation and
+         * application STOP watchdogs still retain their separate deadlines. */
+        deadline+=audio_pcm_endpoint_duration_ms();
+#endif
     } else if(stage==8 && method_done) {
         if(!method_ok) { fail("method_result",0); return; }
 #ifdef WS63_AUDIO_PCM_SESSION

@@ -12,11 +12,20 @@
 #ifndef WS63_AUDIO_PCM_RESTART
 #define WS63_AUDIO_PCM_RESTART 0
 #endif
+#ifndef WS63_AUDIO_PCM_DURATION_MS
 #if WS63_AUDIO_PCM_RESTART
-#define SOURCE_DURATION_US 1000000u
+#define WS63_AUDIO_PCM_DURATION_MS 1000
 #else
-#define SOURCE_DURATION_US 3000000u
+#define WS63_AUDIO_PCM_DURATION_MS 3000
 #endif
+#endif
+#if WS63_AUDIO_PCM_DURATION_MS < 1000 || WS63_AUDIO_PCM_DURATION_MS > 86400000 || WS63_AUDIO_PCM_DURATION_MS % 10
+#error "PCM duration must be 1000..86400000ms in whole 10ms intervals"
+#endif
+#define SOURCE_DURATION_US ((uint64_t)WS63_AUDIO_PCM_DURATION_MS*1000u)
+#define STRING_VALUE_(x) #x
+#define STRING_VALUE(x) STRING_VALUE_(x)
+static const char duration_marker[]="pcm_duration_ms=" STRING_VALUE(WS63_AUDIO_PCM_DURATION_MS);
 const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
 enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE,PARKED };
 static struct {
@@ -33,7 +42,7 @@ static struct {
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
-    /* Short diagnostic endpoint only: bounded local source observations. No
+    /* Diagnostic endpoint only: bounded local source observations. No
      * new wait, timestamp read, retry or callback on the per-frame path. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
@@ -42,10 +51,16 @@ static struct {
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
     struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
-    uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
+    /* 64-frame rolling content window. The PCM ramp repeats every2048 frames;
+     * this is not a globally unique payload/session identifier. Core SDU sequence,
+     * deadline and generation checks remain independent. */
+    uint64_t seen;
+    uint16_t ramp_high;
+    uint8_t ramp_valid;
 } endpoint;
 /* Shared only by the serialized Host report/rearm path, never a callback. */
 static audio_stats endpoint_stats;
+uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_MS; }
 
 #if WS63_AUDIO_PCM_RESTART
 /* Two bounded real STOP/START cycles, no core reinitialization or device reset.
@@ -97,6 +112,24 @@ static int validate(const uint8_t *p,uint16_t n,uint32_t *frame)
         if(sample!=(uint16_t)(first+i))return 0;
     }
     return 1;
+}
+/* Constant work and storage across ramp and 16-bit SDU sequence wrap.
+ * Reordering beyond64 frames cannot pass the100ms playback contract; reject
+ * ambiguous/old content rather than clearing history and accepting it. */
+static int ramp_observe(uint32_t frame)
+{
+    if(!endpoint.ramp_valid) {
+        endpoint.ramp_valid=1;endpoint.ramp_high=(uint16_t)frame;endpoint.seen=1;return 0;
+    }
+    unsigned forward=(frame-endpoint.ramp_high)&2047u;
+    if(forward && forward<1024u) {
+        endpoint.seen=forward>=64u?UINT64_C(1):(endpoint.seen<<forward)|UINT64_C(1);
+        endpoint.ramp_high=(uint16_t)frame;return 0;
+    }
+    unsigned back=(endpoint.ramp_high-frame)&2047u;
+    if(back>=64u)return -1;
+    uint64_t bit=UINT64_C(1)<<back;
+    int duplicate=(endpoint.seen&bit)!=0;endpoint.seen|=bit;return duplicate;
 }
 static uint32_t crc32(const uint8_t *p,unsigned n)
 {
@@ -150,7 +183,7 @@ static void event_inner(void *u,const audio_event *e)
         cycles[completed_cycles].generation=endpoint.tx.generation;
         cycles[completed_cycles].origin=endpoint.origin;
         endpoint.trace_end=0;endpoint.last_poll=endpoint.origin;
-        memset(endpoint.seen,0,sizeof(endpoint.seen));
+        endpoint.seen=0;endpoint.ramp_valid=0;
 #endif
         break;
     case AUDIO_STOP:
@@ -197,8 +230,10 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     uint32_t frame=0;
     if(h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation ||
         info->status!=AUDIO_RX_VALID || !validate(p,info->length,&frame)) { ++endpoint.bad;return; }
-    if(endpoint.seen[frame/8]&(1u<<(frame%8)))++endpoint.duplicates;
-    endpoint.seen[frame/8]|=(uint8_t)(1u<<(frame%8));++endpoint.received;
+    int seen=ramp_observe(frame);
+    if(seen<0) { ++endpoint.bad;return; }
+    if(seen)++endpoint.duplicates;
+    ++endpoint.received;
 #ifdef WS63_AUDIO_PCM_STOP_TEST
     /* Explicit hardware fixture: actual application callback requests stop.
      * No native state injection, reset, protocol bypass or altered SDU bytes. */
@@ -266,8 +301,8 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;endpoint.session=1;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=%u security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1 restart=%u\r\n",
-        ws63_audio_pcm_session_id,node,SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART);return AUDIO_OK;
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1 restart=%u %s\r\n",
+        ws63_audio_pcm_session_id,node,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker);return AUDIO_OK;
 }
 static void report(void)
 {
@@ -480,8 +515,8 @@ static int pcm_endpoint_poll_owned(void)
         if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t elapsed=now-endpoint.origin;
         if(elapsed>=SOURCE_DURATION_US && endpoint.node==1) { op=AUDIO_STOP;break; }
-        /* Bound both this campaign and the modulo-ramp identity domain. */
-        if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;(void)ws63_native_deadline_cancel();return endpoint.fault; }
+        /* Bound peer STOP failure independently of the configured run duration. */
+        if(elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) { endpoint.fault=AUDIO_E_TIMEOUT;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
         if(now<previous) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;

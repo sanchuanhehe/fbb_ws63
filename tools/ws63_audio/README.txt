@@ -1462,3 +1462,20 @@ Partial acquisition hardware fixture (default off)
   reconnected link cannot pass. Firmware first-attach and pre-Host down handling
   tests remain in the existing sanitized test_host.py suite. Original partial0
   r2 failure and its eventual actual PCM counts are preserved in docs/.
+
+Sustained PCM duration (explicit fixture)
+  Add --pcm-duration-ms 60000 to both standard --pcm-session --pcm-recovery
+  builds, built serially. Range1000..86400000ms, multiple10; excludes restart,
+  callback-stop, acquisition-failure and fragment fixtures. Existing SDK/tools
+  dependencies; build outputs sources/ELF/map/image/hash/manifest and validates
+  linked duration marker. Build never flashes or resets. Existing serial_flash
+  writes authorized application partitions; control_campaign resets/captures.
+  Use --seconds 90 for60000ms; capture requires run+15s minimum and supports
+  up to90000s. This configuration capacity is not a long-duration hardware claim.
+  analyze_control.py RUN --output NEW.json adds independent duration_observation;
+  old aggregate short-test checks remain. Its nominal frame fraction is not a
+  cross-peer delivery rate or calibrated E2E measure. See docs/ws63_audio/
+  sustained-pcm.txt for waveform-period ambiguity and reproduction commands.
+  test_host.py NEW --sanitize covers actual core/endpoint duration and wraps;
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*.py' checks evidence
+  and counterexamples. These use models/files only, not devices.

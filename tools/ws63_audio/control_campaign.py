@@ -86,7 +86,7 @@ def main():
                    help='fault injection: nRESET the client so the server/T must retire its resources; no recovery success implied')
     p.add_argument('--seconds',type=int,default=100); a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
-    if not 15<=a.seconds<=180: p.error('seconds15..180 required')
+    if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
     try:fault_serial,fault_delay=fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
     except ValueError as error:p.error(str(error))
     server='23121305' if a.client_serial=='23121301' else '23121301'
@@ -101,6 +101,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
+                      'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
                       'pcm_stop_test_node':m.get('pcm_stop_test_node'),
@@ -117,6 +118,11 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
+    durations=[v['pcm_duration_ms'] for v in expected.values()]
+    if any(v['pcm_duration_explicit'] for v in expected.values()):
+        if len(set(durations))!=1 or not all(v['pcm_duration_explicit'] for v in expected.values()):
+            p.error('explicit duration must match on both boards')
+        if a.seconds*1000<durations[0]+15000:p.error('capture must cover duration plus15s setup/cleanup margin')
     try:partial_fixture=acquisition_fixture(expected)
     except ValueError as error:p.error(str(error))
     if partial_fixture and fault_delay is not None:p.error('acquisition fixture and peer reset are separate campaigns')

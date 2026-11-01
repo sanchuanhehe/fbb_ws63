@@ -414,4 +414,44 @@ class PcmBootEpoch(unittest.TestCase):
             self.assertEqual(pcm_boot_epoch(data),(b'',None),data)
 
 
+class DurationEvidence(unittest.TestCase):
+    @staticmethod
+    def trace(node=1):
+        out=[f'[AUDIOPCM] BOOT x node={node} bytes=320 period_us=10000 buffer_us=60000 duration_us=60000000 security=plaintext time=LOCAL pcm_duration_ms=60000',
+             '[AUDIOPCM] ATTACH session=1 parent=1 core_generation=1 irq=0',
+             '[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0',
+             '[AUDIOPCM] EVENT type=0 op=4 result=0 state=3 generation=2 irq=0',
+             '[AUDIOPCM] EVENT type=0 op=5 result=0 state=0 generation=3 irq=0',
+             '[AUDIOPCM] TRACE generation=1 origin_us=1000000 end_us=61050000 irq=0']
+        for frame in (2046,2047,0,1):
+            base=0x8002 if node==1 else 0x1001
+            pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
+            out.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=320 crc={zlib.crc32(pcm):08x} quality=0 capture_us=1000001 generation=1 irq=0')
+        out += ['[AUDIOPCM] SESSION id=1 parent=1 pattern_base=1 irq=0',
+                f'[AUDIOPCM] END node={node} fault=0 submitted=6000 skipped=0 rejected=0 received=6000 bad=0 duplicate=0 sent=0 tx_error=6000 consumed=5994 zero=0 irq=0',
+                '[AUDIOPCM] STATS rx_bytes=1920000 tx_used=0 rx_used=0 credits=2 rx_late=0 rx_reordered=0 rx_overflow=0 local_max_us=61000']
+        return ('\n'.join(out)+'\n').encode()
+    def test_explicit_local_interval_both_roles(self):
+        from pcm_session_evidence import duration_observation
+        for node in (1,2):
+            r=duration_observation(self.trace(node),node,60000)
+            self.assertTrue(r['pass'],r);self.assertTrue(r['zero_fill_free']);self.assertFalse(r['full_acceptance'])
+            self.assertEqual(r['metrics']['observed_local_stream_us'],60050000)
+    def test_does_not_promote_gaps_corruption_or_retained_resources(self):
+        from pcm_session_evidence import duration_observation
+        raw=self.trace()
+        for old,new in ((b'end_us=61050000',b'end_us=60999999'),(b'bad=0',b'bad=1'),
+                        (b'duplicate=0',b'duplicate=1'),(b'skipped=0',b'skipped=1'),
+                        (b'received=6000',b'received=5900'),(b'tx_used=0',b'tx_used=1'),
+                        (b'parent=1',b'parent=2'),(b'state=0',b'state=7'),
+                        (b'pcm_duration_ms=60000',b'pcm_duration_ms=3000')):
+            self.assertFalse(duration_observation(raw.replace(old,new),1,60000)['pass'],(old,new))
+        for suffix in (raw,b'[AUDIOCTRL] FAIL broken\n',b'[AUDIOPCM] RESUME session=2\n',b'APP|exception: broken\n'):
+            self.assertFalse(duration_observation(raw+suffix,1,60000)['pass'])
+        for value in (None,True,0,999,1001,86400001):
+            self.assertFalse(duration_observation(raw,1,value)['pass'])
+        zero=duration_observation(raw.replace(b'zero=0',b'zero=1'),1,60000)
+        self.assertTrue(zero['pass']);self.assertFalse(zero['zero_fill_free'])
+
+
 if __name__=='__main__':unittest.main()

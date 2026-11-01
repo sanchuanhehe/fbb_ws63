@@ -226,7 +226,7 @@ static void fault_rearm_endpoint(unsigned node)
     assert(audio_pcm_endpoint_rearm(1)==AUDIO_OK);
     assert(report_count==1 && endpoint.phase==PARKED && !endpoint.fault && !endpoint.pending);
     assert(endpoint.session==2 && endpoint.node==node && endpoint.context==&core && !endpoint.submitted && !endpoint.received);
-    assert(!endpoint.sample_count && !endpoint.sync_count && !endpoint.seen[0] && !endpoint.pattern_base_generation);
+    assert(!endpoint.sample_count && !endpoint.sync_count && !endpoint.seen && !endpoint.pattern_base_generation);
     assert(core.generation==old_generation+1 && core.stats.rx_accepted==lifetime_rx && !deadline_active);
     assert(endpoint.accepted_base==lifetime_rx);
 #if WS63_AUDIO_PCM_RESTART

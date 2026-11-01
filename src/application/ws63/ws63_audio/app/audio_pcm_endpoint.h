@@ -1,11 +1,13 @@
 #ifndef AUDIO_PCM_ENDPOINT_H
 #define AUDIO_PCM_ENDPOINT_H
 #include "ws63_audio.h"
-/* Explicit short plaintext experiment. No protocol bypass or RF acceptance. */
+/* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
+/* Immutable build configuration, not an elapsed-time or completion claim. */
+uint32_t audio_pcm_endpoint_duration_ms(void);
 /* Owning task (including its callbacks): latch active-stream stop, do not wait.
  * Completion still requires real STOP/RELEASE. The automatic restart fixture
  * deliberately rejects this API; it is not the production stop policy. */

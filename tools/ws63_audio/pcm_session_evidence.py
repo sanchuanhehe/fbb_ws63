@@ -580,3 +580,46 @@ def pcm_session_pair_matches(boards):
     return a['wire']==b['wire'] and a['map']==b['map'] and int(a['map'],16)!=0 and all(
         src['calls']==dst['served'] and src['replies']==dst['responses'] and
         dst['counts']['received']<=src['counts']['submitted'] for src,dst in ((a,b),(b,a)))
+
+
+def duration_observation(data,node,duration_ms):
+    """Explicit sustained fixture; preserves every legacy aggregate criterion."""
+    from pcm_recovery_evidence import _records, _pcm_samples_valid
+    valid=isinstance(duration_ms,int) and not isinstance(duration_ms,bool) and 1000<=duration_ms<=86400000 and duration_ms%10==0
+    checks={'configuration':valid,'one_boot':False,'one_session':False,'normal_lifecycle':False,
+            'no_recovery_or_fault':False,'requested_interval':False,'formal_counts':False,
+            'sample_crc':False,'final_pools':False}
+    metrics={}
+    if not valid:return {'pass':False,'checks':checks,'metrics':metrics,'full_acceptance':False}
+    boot=(f'node={node} bytes=320 period_us=10000 buffer_us=60000 duration_us={duration_ms*1000} security=plaintext time=LOCAL').encode()
+    checks['one_boot']=(data.count(b'[AUDIOPCM] BOOT ')==1 and data.count(boot)==1 and
+        data.count(f'pcm_duration_ms={duration_ms}\r'.encode())+data.count(f'pcm_duration_ms={duration_ms}\n'.encode())==1)
+    def rows(tag):return _records(data,tag)
+    events=rows('EVENT');ends=rows('END');stats=rows('STATS');sessions=rows('SESSION');traces=rows('TRACE');attached=rows('ATTACH')
+    checks['one_session']=len(ends)==len(stats)==len(sessions)==len(traces)==len(attached)==1
+    checks['no_recovery_or_fault']=(b'[AUDIOCTRL] FAIL ' not in data and b'APP|exception:' not in data and
+        b'SP error!' not in data and not any(rows(t) for t in ('RESUME','REARM_RETIRED','RECOVERY_BEGIN','TRACE_FAULT')) and
+        all(e.get('type') in (0,2) and e.get('result')==0 for _,e in events))
+    if checks['one_session']:
+        ei,e=ends[0];si,st=stats[0];_,ss=sessions[0];_,t=traces[0];ai,a=attached[0]
+        start=[(i,x) for i,x in events if x.get('type')==0 and x.get('op')==3 and x.get('state')==4 and x.get('result')==0 and x.get('irq')==0]
+        stop=[i for i,x in events if x.get('type')==0 and x.get('op')==4 and x.get('state')==3 and x.get('result')==0 and x.get('irq')==0]
+        release=[i for i,x in events if x.get('type')==0 and x.get('op')==5 and x.get('state')==0 and x.get('result')==0 and x.get('irq')==0]
+        checks['normal_lifecycle']=(len(start)==len(stop)==len(release)==1 and ai<start[0][0]<stop[0]<release[0]<ei<si and
+            a.get('parent')==ss.get('parent')==1 and a.get('session')==ss.get('id')==1 and
+            a.get('core_generation')==t.get('generation')==start[0][1].get('generation'))
+        elapsed=t.get('end_us',0)-t.get('origin_us',0);frames=duration_ms//10
+        checks['requested_interval']=t.get('origin_us',0)>0 and duration_ms*1000<=elapsed<duration_ms*1000+7000000
+        checks['formal_counts']=(e.get('node')==node and e.get('fault')==e.get('bad')==e.get('duplicate')==e.get('irq')==0 and
+            e.get('skipped')==e.get('rejected')==0 and frames<=e.get('submitted',0)<=frames+700 and
+            e.get('received',0)*1000>=frames*999 and 0<e.get('consumed',0)<=e.get('received',0) and
+            st.get('rx_bytes')==320*e.get('received',0) and e.get('sent',0)+e.get('tx_error',0)==e.get('submitted',-1))
+        checks['final_pools']=st.get('tx_used')==st.get('rx_used')==0 and st.get('credits')==2
+        checks['sample_crc']=_pcm_samples_valid(data,node,ss.get('pattern_base',0),t.get('generation'))
+        metrics={k:e.get(k) for k in ('submitted','received','consumed','bad','duplicate','zero','skipped','rejected','tx_error')}
+        metrics.update(requested_ms=duration_ms,observed_local_stream_us=elapsed,received_bytes=st.get('rx_bytes'),local_max_us=st.get('local_max_us'),
+            rx_late=st.get('rx_late'),rx_reordered=st.get('rx_reordered'),rx_overflow=st.get('rx_overflow'))
+    passed=all(checks.values())
+    return {'scope':'one configured uninterrupted local PCM interval, counts and four sample CRCs; peer delivery ratio, E2E, encryption and M0-M5 remain separate',
+            'pass':passed,'checks':checks,'metrics':metrics,'zero_fill_free':passed and metrics.get('zero')==0,
+            'full_acceptance':False}

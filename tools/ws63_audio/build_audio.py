@@ -407,6 +407,7 @@ def audit_pcm_session_link(disassembly):
         'retired_report_reads_phase':('tx_ledger_report','ws63_native_iob_rx_phase_read'),
         'boot_leases_deadline_timer':('audio_task','ws63_native_deadline_init'),
         'endpoint_arms_absolute_deadline':('pcm_endpoint_poll_owned','ws63_native_deadline_at'),
+        'control_budget_uses_endpoint_duration':('ws63_audio_control_poll','audio_pcm_endpoint_duration_ms'),
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
@@ -437,6 +438,7 @@ def main():
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
+    p.add_argument('--pcm-duration-ms',type=int,help='explicit single-stream duration1000..86400000ms, multiple of10; excludes failure/stop/restart/fragment fixtures')
     p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
     p.add_argument('--pcm-stop-node',type=int,choices=(1,2),help='test-only: node requests stop from its 40th formal PCM RX callback; excludes automatic restart')
     p.add_argument('--pcm-fail-node',type=int,choices=(1,2),help='test-only: fail one connected attempt on this node after a successful acquisition')
@@ -447,6 +449,11 @@ def main():
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.pcm_duration_ms is not None:
+        if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
+            p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
+        if a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
+            p.error('explicit duration excludes restart/stop/acquisition/fragment fixtures')
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
@@ -495,6 +502,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
+    env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
@@ -542,6 +550,10 @@ def main():
         raise RuntimeError('IOB lifecycle campaign marker mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Public PCM experiment marker mismatch')
+    if a.pcm_session:
+        expected_duration=a.pcm_duration_ms or (1000 if a.pcm_restart else 3000)
+        markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
+        if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -623,6 +635,8 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
+        'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,
