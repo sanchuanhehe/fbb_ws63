@@ -486,3 +486,16 @@ Safe rearm foundation / generation ingress regression0689de4a0
   generation filter normal two-stream run peaks2920B/8192B on both endpoints,
   overflow0. Both linked/timer audits pass. No fault/IRQ/security whole-program
   upper bound. fault-rearm-evidence-20261101-r1 pins86 files and exact source match.
+
+Bound SSAP native-event ownership3151fff5
+  build-pcm-ssap-epoch-node{1,2}-20261101-r2:audio SRAM inputs67594B,
+  writable67580B (+184B versus0689de4a0). OPEN selected2448B (+16B), including
+  the enlarged local SSAP stats snapshot in control_poll. Added native control
+  copies are dynamically allocated and separately bounded to four pairs per
+  binding; these are not included in static SRAM. Vendor FSM blocks/allocator
+  metadata still need their own accounting. No PCM pool capacity changed.
+  Normal two-stream hardware peaks:G2936B,T3508B/8192B,overflow0; higher T
+  watermark is retained, not explained away by the selected OPEN path sum.
+  These remain sampled paths, not a maximum for fault/IRQ/security/recovery.
+  Raw evidence/source/hash/reproduction:ssap-rx-lifetime.md and
+  artifacts/ws63-audio/ssap-epoch-evidence-20261101-r1/release.json.

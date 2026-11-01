@@ -318,3 +318,15 @@ executed; unused APIs are linker-GC'd until manager integration.86 artifact hash
 and both122-file source snapshots verified: fault-rearm-evidence-20261101-r1.
 Next work must implement manager+peer catalog/property/endpoint reset boundaries,
 not repeat this normal test as proof of recovery. See fault-recovery.txt.
+
+3151fff5 prerequisite repair: bound ordinary SSAP RX previously escaped into
+an unversioned native FSM copy, looking up LCID only at delayed consumption.
+New bounded event ownership checks generation/link/instance, frees both native
+allocations on cancellation and prevents detach before callbacks return. The
+original protocol consumer is retained.35 sanitized models and committed two-
+board builds pass; normal two1s restart observers pass, formal RX197/200 and
+consume184/194, final pools0. Full PCM verdict remains FAIL; no recovery claim.
+238 evidence hashes:ssap-epoch-evidence-20261101-r1; explanation/source/ABI:
+ssap-rx-lifetime.md. Initial pre-binding/native application callbacks remain
+a separate audit boundary before manager+catalog/property/endpoint integration.
+Do not substitute more normal short runs for actual remote-reset recovery.

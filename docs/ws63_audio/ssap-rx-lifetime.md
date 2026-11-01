@@ -94,3 +94,62 @@ Hi3322 comparison: its copied control-message/task handoff motivates separating
 ownership from protocol results. The offsets, allocator ownership and guard here
 are established from the pinned WS63 archives above; no Hi3322 internal ABI or
 latency claim is imported.
+
+## Committed candidate and normal hardware regression
+
+Source `3151fff5fb5f60fe3f96f70267eef76d73cc5db6`.
+`build-pcm-ssap-epoch-node{1,2}-20261101-r2` retains 122 component files per
+build; each matches that commit byte-for-byte. Both final link checks (including
+the seven new native RX call-site checks) and timer audits pass. Both application
+flash commands returned0. Installed mapping: 23121305=G/node1, 23121301=T/node2.
+
+Signed SHA-256:
+
+- node1: `32ac4bf8c876e42d7b97d72b63ec7cb30ce7f0ab32e4feb79ab2c874e98ee8a9`
+- node2: `f0373f2c07f23c2d9e9cd23aa3e32d58ec9f67798a56708d6b57415788d2a4dc`
+
+`control-pcm-ssap-epoch-normal-20261101-r1` collected60s including setup and
+teardown; actual PCM is two1s streams,320B/10ms, not60s sustained PCM. Both
+`restart_observation` results pass. Independent analyzer replay equals the
+original JSON. The original combined PCM verdict remains FAIL, unchanged.
+
+| Actual observation | G / T |
+|---|---|
+| submitted / programmed / retired / Host-collected TX | 200 / 207 (all four stages agree per device) |
+| TX result capability | all UNCONFIRMED; historical `tx_error` includes these, not a count of proven air failures |
+| formal application RX callbacks | 197 / 200 |
+| actual digital consumption | 184 / 194 |
+| content errors / duplicate delivery / zero-filled frames / ISR callbacks | all0 |
+| public state rejection / post-callback STOP cancellation | 2 / 0 rejected;13 / 6 cancelled, neither counted as successful consumption |
+| final public TX/RX pool / credit | 0/0,credit2 on each device |
+| final native TXPD / buffers / RX queue | 0/0/0 on each device |
+| native SSAP disconnect / detach failure | 1/0 on each device |
+| sampled Host stack peak / allocation | 2936/8192B and3508/8192B; overflow0 |
+
+These observations verify normal property/control operation and the bounded
+software restart regression with the guard linked. They do not demonstrate a
+hardware-delayed legacy message, queue-full cancellation, remote-reset recovery,
+or a second physical role mapping. Those remain host-model-only or unexecuted.
+No end-to-end latency pass: clock-calibrated samples remain0. Local maximum
+residence G70446us/T60727us is not a synchronized cross-device latency bound.
+
+Evidence inventory: `artifacts/ws63-audio/ssap-epoch-evidence-20261101-r1/release.json`
+pins238 files, including original UART, independent replay, library audit,
+host result, both ELF/map/images, flash metadata and stack/timer reports.
+All paths above are under `artifacts/ws63-audio/`.
+
+Reproduce with fresh names (build serially; flash/reset use existing authorization):
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --lifecycle
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_FLASH --entry ws63-audio --baud 460800
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/BUILD_G --node2-build artifacts/ws63-audio/BUILD_T --client-serial 23121305 --seconds 60
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+```
+
+The analyzer's nonzero exit is preserved while the combined acceptance fails;
+inspect its separate restart, credit, raw TX and application-delivery evidence.
