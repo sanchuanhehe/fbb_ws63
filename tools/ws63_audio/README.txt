@@ -1219,3 +1219,16 @@ Restart lifetime accounting
   Replay older evidence with its archived analyze_control.py and companion
   helpers in the artifact run directory: current checks intentionally reject
   old firmware missing lifetime totals. Do not overwrite historical verdicts.
+
+Hi3322 Controller TX static evidence (extends existing reference audit)
+  python3 tools/ws63_audio/audit_hi3322_reference.py NEW --controller-tx
+  python3 tools/ws63_audio/test_hi3322_reference.py NEW_TEST --controller-tx
+  Reads the pinned sibling hs-fbb/src/tools/pkg/bin/3322/bt_signed.bin, WS53
+  reference segment7/ELF/disassembly, HSO XML and SDK BiSheng objcopy/objdump.
+  Verifies image/segment/ELF bytes and instruction anchors; outputs four review
+  spans, XML, original/tool hashes and commands to fresh artifacts/ws63-audio/NEW.
+  .text is selected at offset addresses and displayed at load base0x4a98; do not
+  reuse AP/NPU floating decoder flags for this Controller binary. Tests reject
+  wrong images/segments. Neither command flashes,resets or writes original SDKs.
+  Extraction/provenance PASS is not semantic/RF PASS. Read tx-outcome-contract.md
+  for manual control-flow/XML inference, log-token low-bit caveat and boundaries.

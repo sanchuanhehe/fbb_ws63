@@ -387,3 +387,23 @@ are unchanged. Normal restart and STOP-timeout/partial-cancellation Host models
 pass. This applies release/report separation without inferring Hi3322 completion
 or recovery behavior. Actual new hardware results remain pending; see successor
 candidate in pcm-software-restart.txt. No automatic-recovery completion claim.
+
+## H15: Controller DONE / flush / shared retirement (2026-11-01)
+
+Independent byte/ELF/decoder review and acceptance implications are maintained in
+[tx-outcome-contract.md](tx-outcome-contract.md). Pinned Hi3322 bt_signed.bin hash
+2f8226b9a9cc39e3282d312a9fc525f845b993c982e6e92cc507ad0f5b73b2da matches.
+The normal0x22f8e completion path checks DONE(+10 bit7), then +8 bit13 selects
+counters+200/+206 before shared recycling. XML names support tx_ack/tx_flushed
+and TXDONE/TXPLD_FLUSH as cross-source inference; low log-token bits differ and
+are explicitly documented. Deadline-based retirement is separately retained.
+Do not transplant these bits to WS63. Unknown WS63 +8 bit7 remains unnamed.
+
+WS63 choice: accepted submit, safe retirement/credit, air outcome and formal
+application delivery remain distinct. UNCONFIRMED is retained and credits return
+on safe ownership retirement even without a known air success. Historical
+pcm_tx_success FAIL must not erase measured PCM callback delivery. Report
+application delivery, consumption/calibration, resources and TX-state capability
+separately; M0-M5 rate/duration/recovery/security gates remain unchanged. Field
+analysis is an independent reference, never a prerequisite to continuing the
+software restart, fault recovery, sustained PCM, security or SLE regression work.

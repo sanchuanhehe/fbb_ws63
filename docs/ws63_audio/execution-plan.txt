@@ -282,3 +282,15 @@ native errors142 each. All normal owned credit/pool/timer observations pass.
 See deadline-wake.txt and fault-deadline-wake/release.json. Next investigate raw
 RX status and source callback blocking, then fault cleanup/new-generation recovery;
 no enlarged queues/cache, no TX success inference or M0-M5 closure.
+
+2026-11-01 continuation:7efbda1d/060cc943 close bounded two-stream RX lifetime
+accounting in both physical role mappings;112 files pinned by rx-lifetime-evidence.
+Application callbacks197/200 are actual delivered PCM, not defeated by unknown TX
+status. Read tx-outcome-contract.md for independent Hi3322 Controller evidence and
+separate delivery/consumption/retirement/TX-capability reporting. Keep legacy FAIL
+records, never force raw bits to success. Main priority remains safe abnormal
+retirement and fresh-session automatic recovery; fields audit is not its blocker.
+Current core/backend latch FAULTED and control stage99; new generation may be
+admitted only after native ownership, callbacks and all public resources quiesce.
+Do not reinitialize a live context. Then implement/cancel250ms/1s/4s reconnect and
+reconfigure/OPEN/START/prebuffer, verify renewed formal PCM. M0-M5 remains open.

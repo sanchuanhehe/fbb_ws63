@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 from audit_hi3322_reference import (DEFAULT_REFERENCE, DEFAULT_SDK, DEFAULT_TOOLS,
-                                    ROOT, audit, check_record, lifecycle)
+                                    ROOT, audit, check_record, lifecycle, controller_tx, CONTROLLER_REFERENCE)
 
 
 def lifecycle_tests(output):
@@ -93,11 +93,34 @@ def record_tests(record, output):
     return 0 if report['passed'] else 1
 
 
+def controller_tests(output):
+    checks=[]
+    for case in ('matching','wrong-image','wrong-segment'):
+        with tempfile.TemporaryDirectory(prefix='ws63-controller-tx-') as tmp:
+            temporary=Path(tmp);sdk=DEFAULT_SDK;reference=CONTROLLER_REFERENCE
+            if case=='wrong-image':
+                sdk=temporary;image=sdk/'tools/pkg/bin/3322/bt_signed.bin'
+                image.parent.mkdir(parents=True);image.write_bytes(b'wrong firmware')
+            if case=='wrong-segment':
+                reference=temporary;(reference/'hs_fbb_bt_segment_7.bin').write_bytes(b'wrong segment')
+            with (output/(case+'.log')).open('w') as log,redirect_stdout(log):
+                rc=controller_tx(sdk,reference,DEFAULT_TOOLS,output/case)
+            result=json.loads((output/case/'result.json').read_text())
+            ok=(rc==0 and len(result.get('instruction_anchors',{}))==11) if case=='matching' else (
+                rc==1 and not result['passed'] and not result['outputs'])
+            checks.append({'case':case,'passed':ok,'returncode':rc})
+    result={'passed':all(x['passed'] for x in checks),'checks':checks,
+            'scope':'pinned Controller provenance/decoder guards, not semantic or RF acceptance'}
+    (output/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))
+    return 0 if result['passed'] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='Fresh artifact directory name')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--configuration', action='store_true', help='Test the two-object incremental review')
+    mode.add_argument('--controller-tx',action='store_true',help='Test Controller image/segment pins and instruction anchors')
     mode.add_argument('--lifecycle', action='store_true', help='Test fixed-version lifecycle extraction and rejection')
     mode.add_argument('--check-record', type=Path, help='Test prior-record freshness without re-extraction')
     args = parser.parse_args()
@@ -105,6 +128,8 @@ def main():
         parser.error('name must be one new directory name')
     output = ROOT / 'artifacts/ws63-audio' / args.name
     output.mkdir(parents=True, exist_ok=False)
+    if args.controller_tx:
+        return controller_tests(output)
     if args.check_record:
         return record_tests(args.check_record.resolve(), output)
     if args.lifecycle:

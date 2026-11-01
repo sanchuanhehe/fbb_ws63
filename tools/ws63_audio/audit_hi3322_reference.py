@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -239,6 +240,80 @@ def audit(reference, sdk, tool_dir, output, configuration=False):
     return 0 if report['passed'] else 1
 
 
+CONTROLLER_SHA = '2f8226b9a9cc39e3282d312a9fc525f845b993c982e6e92cc507ad0f5b73b2da'
+CONTROLLER_REFERENCE = ROOT.parent / 'fbb_ws53/output/iob-analysis/reference'
+
+
+def controller_tx(sdk, reference, tool_dir, output):
+    """Pin Controller image, verify extracted segment/ELF, regenerate review spans.
+
+    Extraction success is not semantic or hardware acceptance. Original inputs
+    are read-only; exact commands/hashes and XML names accompany manual review.
+    """
+    output.mkdir(parents=True, exist_ok=False)
+    report={'scope':'Hi3322 Controller static TX review inputs only; no WS63 ABI or RF verdict',
+            'repository':repository_state(),'inputs':{},'outputs':{},'commands':[],'errors':[]}
+    def read(path):
+        data=path.read_bytes();report['inputs'][str(path)]=sha(data);return data
+    def run(command, destination=None):
+        report['commands'].append([str(a) for a in command])
+        result=subprocess.run(command,capture_output=True,check=True)
+        if destination: destination.write_bytes(result.stdout)
+    try:
+        read(Path(__file__).resolve())
+        original=read(sdk/'tools/pkg/bin/3322/bt_signed.bin')
+        if sha(original)!=CONTROLLER_SHA:raise ValueError('Controller image hash mismatch')
+        segment=read(reference/'hs_fbb_bt_segment_7.bin')
+        # Fixed version: signed image has0x300 header, segment7 load0x31f8.
+        if len(segment)!=0x6bc00-0x4a98 or segment!=original[0x34f8:0x34f8+len(segment)]:
+            raise ValueError('Segment7 differs from pinned image bytes')
+        report['segment']={'virtual_base':0x4a98,'file_offset':0x34f8,'length':len(segment)}
+        elf=reference/'hs_fbb_bt_segment_7.elf';read(elf)
+        for name in ('llvm-objcopy','llvm-objdump'):read(tool_dir/name)
+        dumped=output/'verified-text.bin'
+        run([tool_dir/'llvm-objcopy','--dump-section=.text='+str(dumped),elf,output/'verified-copy.elf'])
+        if dumped.read_bytes()!=segment:raise ValueError('ELF text differs from verified segment')
+        # The binary wrapper has .text VMA0. Use offsets for selection, then
+        # display its load base. Controller compressed integer opcodes overlap
+        # AP/NPU floating forms; do not apply those targets' F/D flags here.
+        for name,begin,end in (('normal-completion',0x22f4e,0x23054),
+                                ('statistics',0x21ce4,0x21d4e),
+                                ('software-retirement',0x22720,0x22840),
+                                ('ready-expiry',0x22840,0x22900)):
+            run([tool_dir/'llvm-objdump','-d','--adjust-vma=0x4a98','--mattr=+m,+c,+b0p92,+xlinxma,+xlinxmb,+xlinxmc,+xlinxmd',
+                 '--start-address='+hex(begin-0x4a98),'--stop-address='+hex(end-0x4a98),elf],output/(name+'.asm'))
+        # Guard both display-base and extension selection. The fixed instruction
+        # anchors below are mechanically checked, not a semantic pass verdict.
+        anchors={0x22f4e:'c.push',0x22f8e:'lbu a0, 10(s1)',0x22f90:'andi a0, a0, 128',
+            0x22f9a:'lbu a1, 9(s1)',0x22f9c:'andi a1, a1, 32',
+            0x22fa4:'lh a0, 200(s5)',0x22fb0:'lh a0, 206(s5)',
+            0x22fd8:'extui a3, a0, 7, 1',0x22fdc:'extui a4, a1, 13, 1',
+            0x21d34:'lhu a2, 200(s1)',0x21d38:'lhu a3, 206(s1)'}
+        instructions={}
+        for path in output.glob('*.asm'):
+            data=path.read_text()
+            if '<unknown>' in data:raise ValueError('Unknown opcode in selected review span')
+            for line in data.splitlines():
+                match=re.match(r'\s*([0-9a-f]+):\s+(?:(?:[0-9a-f]{2})\s+)+(.+)',line)
+                if match:instructions[int(match[1],16)]=' '.join(match[2].split())
+        for address,meaning in anchors.items():
+            if not instructions.get(address,'').startswith(meaning):
+                raise ValueError(f'Address/decoder mismatch at{address:#x}: {instructions.get(address)}')
+        report['instruction_anchors']={hex(a):instructions[a] for a in anchors}
+        read(sdk/'build/config/target_config/3322/target_config.py')
+        xml=sdk/'interim_binary/3322/bt/build_hso_cfg/hso_database/xml/base/bt_core/evt_task_gle_iob.c.xml'
+        (output/'evt_task_gle_iob.c.xml').write_bytes(read(xml))
+        read(reference/'hs_fbb_bt_segments.json');read(reference/'hs_fbb_bt_segment_7.dis')
+    except (OSError,ValueError,subprocess.CalledProcessError) as error:
+        report['errors'].append(str(error))
+    for path in output.iterdir():
+        if path.is_file():report['outputs'][path.name]=sha(path.read_bytes())
+    report['passed']=not report['errors']
+    (output/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps({'passed':report['passed'],'errors':report['errors'],'result':str(output/'result.json')}))
+    return 0 if report['passed'] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='Fresh artifact directory name (single path component)')
@@ -247,11 +322,14 @@ def main():
     parser.add_argument('--tool-dir', type=Path, default=DEFAULT_TOOLS)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--configuration', action='store_true', help='Incremental review of two SAF configuration objects only')
+    mode.add_argument('--controller-tx',action='store_true',help='Verify signed Controller segment and regenerate TX completion/expiry spans')
     mode.add_argument('--lifecycle', action='store_true', help='Extract fixed-version TX/credit/release/reconnect objects for review')
     mode.add_argument('--check-record', type=Path, help='Check a trusted prior result and its files without extracting/disassembling')
     args = parser.parse_args()
     if args.name in ('.', '..') or Path(args.name).name != args.name:
         parser.error('name must be one new directory name')
+    if args.controller_tx:
+        return controller_tx(args.sdk.resolve(),CONTROLLER_REFERENCE,args.tool_dir.resolve(),ROOT/'artifacts/ws63-audio'/args.name)
     if args.check_record:
         return check_record(args.reference.resolve(), args.check_record.resolve(),
                             ROOT / 'artifacts/ws63-audio' / args.name)
