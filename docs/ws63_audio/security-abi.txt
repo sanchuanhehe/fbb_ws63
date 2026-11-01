@@ -112,3 +112,52 @@ configuration and formal PCM delivery. Implementation currently consists of this
 pinned extraction mode and retained fail-closed runtime guards; future metadata
 adapter and secure installation are NOT implemented. Validation here is extraction,
 hash verification, relocation/call-chain review only. No encryption RF test.
+
+Selected standard cross-check (2026-11-02, not runtime implementation)
+--------------------------------------------------------------------
+Same standard already selected for the IOB wire codec: local T/XS10002-2025
+V2.2.0, SHA256 2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7.
+Exact path, pdftotext command/version and output hashes:
+  artifacts/ws63-audio/security-standard-20261102-r1/manifest.json
+Text: sle-v2.2.0.txt. Visual review of original PDF pages386/387 (printed380/381)
+uses security-386.png/security-387.png retained with render command and hashes.
+Do not infer bitfield layout solely from the extracted text: diagrams disappeared
+from text extraction and were inspected in the rendered full pages.
+
+Section9.3.1.1,printed375-378: security start suspends user data and other control
+(except disconnect) until completion. G/T exchange32-bit IV parts and64-bit
+diversifier parts; concatenate each G part then T part. For authenticated cipher,
+SK derives from Link Key and the diversifier using the negotiated HMAC-SM3 or
+AES-CMAC. Separately selected cipher/integrity modes use distinct derivations.
+Missing key rejects and disconnects. Section9.3.1.2,printed378-379: refresh also
+suspends traffic, and security restart follows immediately to avoid plaintext
+user/control traffic. These are requirements, not proof WS63 IOB inherits SK/IV.
+
+Section9.3.1.3,printed380/381 explicitly includes synchronous unicast. For the
+MIC initial block, the diagram (low-to-high order) shows flag0x49,13-byte nonce,
+length-high then length-low bytes. Nonce comprises39-bit payload counter,
+1-bit direction and64-bit IV. Only the low3 bits of length-high carry the upper
+bits of the11-bit payload length; other5 bits zero. The separate fixed16B input1
+has low16bits0x0100, rest zero. Raw MIC output takes low4 bytes, then the cipher
+path masks the MIC with output0. This is NOT a claim of standard software-CCM
+library byte-order equivalence without a known-answer check.
+Cipher blocks use flag0x01, the same13-byte nonce and16-bit processing-block
+counter, high then low byte; counter0 masks MIC, subsequent blocks mask payload.
+Direction1 means first sender -> second sender, direction0 reverse. It must
+follow negotiated first/second order, not assume G/T alone defines direction.
+Frame types1/2 XOR low32bits of IV basis with low32bits of sync sequence;
+frame types3/4 XOR low24bits with24-bit logical-link identifier. Wire enum to
+native frame type and syncword byte order need their existing pinned adapters.
+
+Implementation implications / remaining evidence:
+- Native payload/nonce counters are not the16-bit SDU sequence, event count,
+  Host ticket or application PCM sample counter. Reusing/resetting one as nonce
+  state without the defined key/IV lifetime would be incorrect.
+- Trace actual native counter storage, increment/retransmission/retirement rules,
+  two directions and fresh-session/rekey transitions. No inferred SDK offset or
+  generic CCM byte order should enter the secure backend without a native or
+  independent known-answer comparison and negative MIC tests.
+- Standard start/refresh gating must cover IOB admission/submission as well as
+  parent state. Public pair/auth events alone do not establish this gating.
+- This reference does not yet settle whether and how this native version shares
+  the parent SK/IV basis with IOB; that is still an explicit implementation gap.
