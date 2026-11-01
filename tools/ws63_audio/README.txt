@@ -866,3 +866,14 @@ are unittest results or an independent JSON verdict. Neither command touches
 devices. New builds set event_map_audit, and missing evidence fails. Existing
 construction-map equality remains required. Only the first8 groups are sampled,
 not the whole stream; see docs/ws63_audio/startup-event-maps.txt for boundaries.
+
+Configured channel work ownership (2026-11-01)
+--------------------------------------------
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+The28th C test group exercises service OPEN/RELEASE admission and copied work
+ownership, deferred completion/retirement, epochs, late failure, and cleanup
+bypass prevention. Uses CMake/Clang/ASan/UBSan through test_host.py; inputs are
+component source and native/backend stubs, outputs retained build/log/JUnit and
+source hashes. No device effects. No production dummy backend is installed:
+on-air OPEN stays rejected until the real native consumer exists. See
+service-channel-work.txt in docs/ws63_audio for the exact unfinished bridge.

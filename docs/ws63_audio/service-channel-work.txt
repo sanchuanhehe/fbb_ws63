@@ -1,0 +1,85 @@
+Configured service channel work ownership — 2026-11-01
+======================================================
+Predecessor:c17c7b651b9d820c26b016e914861cc4233a70bf. M0-M5 remains ACTIVE.
+This is the service-side asynchronous ownership part of configured OPEN, not
+a completed native service/ISO integration. No firmware was flashed or reset.
+Boards retain the previous event-map candidate and its open failure history.
+
+Implemented in core/audio_service_owner.[ch]
+-------------------------------------------
+One serialized owner now reserves one bounded copied channel work item, with
+actual per-AP configuration, operation/mask and a session generation plus
+independent monotonic operation epoch. No heap or native pointer is exposed.
+An explicitly installed admission hook is required. It is pure validation:
+no construction, allocation, callbacks or reentry. No hook means OPEN still
+rejects. Installing it obliges the real Host backend to drain and execute work;
+the production session does NOT install a dummy hook to advertise success.
+
+Method parsing/response capacity are validated before admission or state change.
+Rejected admission returns per-AP12, without consuming an epoch/work slot.
+Successful OPEN response means the copied request was queued, not READY.
+take transfers it to inflight while the owner's immutable copy remains alive.
+finish(OPEN,OK) is a backend-only completion contract: it requires real native
+observation AND installed data paths. LLCP ACK or native construction alone
+must never invoke it. The platform consumer is still to be implemented.
+
+Involved APs cannot be reconfigured/released through another request while their
+work is pending. Associated APs cannot be reconfigured or reopened. START/STOP
+remain rejected until real media-control integration. Unknown/unconfigured APs
+retain standard per-AP results; partial acceptance owns only accepted APs.
+The backend must reject a subset it cannot support, e.g. incompatible duplex QoS.
+
+RELEASE for associated APs queues work and preserves configuration/association
+until backend retirement. Both indication1 and this server's indication0 policy
+clear configuration on successful release. finish(RELEASE,...) certifies that
+affected native/data references really retired even when reporting a failure.
+A latched fault survives late cleanup: timeout then finish(OK) returns timeout,
+removes retired association but preserves configuration, and blocks new OPEN
+until the failed session is closed/recreated. Completion alone does not perform
+native cleanup; calling it early violates the backend contract.
+
+Stale generation/epoch completions cannot mutate a newer operation. Duplicate
+completion cannot retire twice; epoch exhaustion rejects instead of wrapping.
+close returns BUSY while queued/inflight/associated work exists. Admission-time
+reentry is blocked. app/audio_service_session now respects BUSY and prevents
+the pre-channel local-release event helper from clearing retained channel state.
+These are the real session's existing cleanup/notification paths, not new
+diagnostic exceptions. All operations still require the serialized Host task.
+
+Validation and reproducibility
+-------------------------------
+host-service-work-20261101-r2:28 ASan/UBSan C groups, existing LSan/ptrace limit;
+29 Python evidence groups. New owner tests use actual standard configuration
+methods, then a model admission consumer. They verify response reservation,
+backend rejection, copied buffers, acceptance vs association, duplicate/old
+completion, partial AP outcomes, active release, late timeout cleanup, no
+resource erasure on close, callback reentry and operation-epoch exhaustion.
+Session tests independently exercise pending/inflight/associated refusal in
+local release and close. These are host models, not native/air completions.
+host-service-work-20261101-r1 passed before the additional session guard tests;
+r2 is the final matching snapshot. Do not substitute the earlier snapshot.
+
+build-service-work-node1-20261101-r1: ordinary RISC-V build and pinned ABI/link
+audits pass. Signed application SHA256:
+95ebc95262858d475f97692c18e9075a6fc331426f6f69efeb86b1923588e438.
+Both final test/build snapshots match100 component files. ELF/map/source/logs
+are retained. Post-commit artifacts/ws63-audio/service-channel-work/release.json
+binds exact commit, firmware and evidence hashes. No new RF or node2 build claim.
+
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --iob-establish --pcm-pdu --service-db --service-properties --service-config --pcm-prefill --pcm-source-stall
+Inputs/dependencies and device-free build scope are in tools/ws63_audio/README.txt.
+
+Required next implementation, not satisfied by this milestone
+------------------------------------------------------------
+Install a real session consumer, deriving LLCP profile from copied AP QoS and
+live parent state, reserving actual native/data resources, executing G/T normal
+negotiation and polling ws63_native_channel. Dispatch finish only after actual
+path installation or retirement. Bound queue wait/procedure/stop deadlines;
+disconnect/fault paths must keep cleanup running. Wire local and remote method
+acceptance into one shared association without double creation or private ready
+signaling. Then route public PCM/START/STOP/RELEASE through this same owner.
+The current on-air service still rejects OPEN; its old80-frame fixture is not
+the consumer of this queue. No M1/M2 capability is newly advertised. Existing
+map mismatch, packet loss/resource anomalies, encryption,640B reconfiguration,
+calibrated playout, recovery and M5 requirements remain open.

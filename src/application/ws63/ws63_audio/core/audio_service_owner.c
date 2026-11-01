@@ -11,10 +11,56 @@ audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,
     memset(s,0,sizeof(*s));s->generation=gen;s->method=method;s->maximum=max;
     s->local_media=local;s->peer_media=peer;s->active=1;return AUDIO_OK;
 }
-void audio_as_owner_close(audio_as_owner *s)
+audio_result audio_as_owner_close(audio_as_owner *s)
 {
-    if(!s)return;
+    if(!s)return AUDIO_E_ARGUMENT;
+    if(s->dispatching || s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
     uint32_t generation=s->generation;memset(s,0,sizeof(*s));s->generation=generation;
+    return AUDIO_OK;
+}
+audio_result audio_as_owner_channel_backend(audio_as_owner *s,uint32_t gen,audio_as_channel_admit admit,void *user)
+{
+    if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
+    if(gen!=s->generation)return AUDIO_E_STALE;
+    if(s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
+    s->admit=admit;s->channel_user=user;return AUDIO_OK;
+}
+audio_result audio_as_owner_channel_take(audio_as_owner *s,uint32_t gen,audio_as_channel_request *out)
+{
+    if(!s || !out)return AUDIO_E_ARGUMENT;
+    if(!s->active || s->dispatching)return AUDIO_E_STATE;
+    if(gen!=s->generation)return AUDIO_E_STALE;
+    if(!s->queued || s->inflight)return AUDIO_E_BUSY;
+    *out=s->request;s->queued=0;s->inflight=1;return AUDIO_OK;
+}
+static audio_result operation(const audio_as_owner *s,uint32_t gen,uint32_t epoch)
+{
+    if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
+    if(gen!=s->generation || epoch!=s->operation_epoch)return AUDIO_E_STALE;
+    return s->inflight?AUDIO_OK:AUDIO_E_STATE;
+}
+audio_result audio_as_owner_channel_fault(audio_as_owner *s,uint32_t gen,uint32_t epoch,audio_result error)
+{
+    audio_result r=operation(s,gen,epoch);if(r!=AUDIO_OK)return r;
+    if(error>=AUDIO_OK)return AUDIO_E_ARGUMENT;
+    if(s->channel_fault==AUDIO_OK)s->channel_fault=error;
+    return AUDIO_OK;
+}
+audio_result audio_as_owner_channel_finish(audio_as_owner *s,uint32_t gen,uint32_t epoch,audio_result result)
+{
+    audio_result r=operation(s,gen,epoch);if(r!=AUDIO_OK)return r;
+    if(result>AUDIO_OK)return AUDIO_E_ARGUMENT;
+    if(s->channel_fault!=AUDIO_OK)result=s->channel_fault;
+    if(s->request.opcode==AUDIO_AS_OPEN) {
+        if(result==AUDIO_OK)s->associated|=s->request.mask;
+    } else {
+        /* finish RELEASE certifies retirement even on a latched timeout.
+         * A failed release retains configuration for explicit later recovery. */
+        s->associated&=(uint8_t)~s->request.mask;
+        if(result==AUDIO_OK)for(unsigned i=0;i<2;i++)
+            if(s->request.clear_mask&(1u<<i))memset(&s->ap[i],0,sizeof(s->ap[i]));
+    }
+    s->inflight=0;memset(&s->request,0,sizeof(s->request));return result;
 }
 static int media_matches(const audio_as_configuration *c,uint8_t media)
 {
@@ -29,12 +75,14 @@ static int media_matches(const audio_as_configuration *c,uint8_t media)
 uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int command,
     const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
 {
-    if(!s || !reply || !length || !s->active || gen!=s->generation)return 12;
+    if(!s || !reply || !length || !s->active || s->dispatching || gen!=s->generation)return 12;
     if(handle!=s->method)return 4;
     if(command)return 12; /* response-owning method calls only */
     audio_as_request req;
     if(audio_as_decode_request(p,n,&req)!=AUDIO_OK)return 3;
     audio_as_configuration proposed[2]={s->ap[0],s->ap[1]};
+    audio_as_channel_request request={.generation=gen,.opcode=req.opcode};
+    size_t code_offset[2]={0};
     audio_as_iterator it;audio_as_entry entry;audio_as_iterate(&req,&it);
     size_t offset=2;
     if(*length<2)return 5;
@@ -43,7 +91,13 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
         if(audio_as_next(&it,&entry)!=AUDIO_OK)return 3;
         audio_as_outcome outcome={0};unsigned index=entry.id==1?0u:1u;
         if(entry.id!=1 && entry.id!=2)outcome.code=4;
-        else if(req.opcode==AUDIO_AS_CONFIGURE) {
+        else if((s->associated&(1u<<index)) && req.opcode!=AUDIO_AS_RELEASE)outcome.code=12;
+        else if((s->queued || s->inflight) && (s->request.mask&(1u<<index)))outcome.code=12;
+        else if(req.opcode==AUDIO_AS_OPEN) {
+            if(s->ap[index].present!=AUDIO_AS_CONFIGURED || !s->admit || s->queued || s->inflight ||
+               s->channel_fault!=AUDIO_OK || s->operation_epoch==UINT32_MAX)outcome.code=12;
+            else request.mask|=(uint8_t)(1u<<index);
+        } else if(req.opcode==AUDIO_AS_CONFIGURE) {
             audio_as_configuration next;
             audio_result r=audio_as_plan_configure(&s->ap[index],s->maximum,
                 entry.configuration,entry.length,&next,&outcome);
@@ -58,20 +112,36 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
                 proposed[index]=next;
             }
         } else if(req.opcode==AUDIO_AS_RELEASE && s->ap[index].present) {
+            if(s->associated&(1u<<index)) {
+                if(!s->admit || s->queued || s->inflight || s->operation_epoch==UINT32_MAX)outcome.code=12;
+                else { request.mask|=(uint8_t)(1u<<index);request.clear_mask|=(uint8_t)(1u<<index); }
+            } else {
             /* Table16 indication1 requires clearing; for indication0 our
              * explicit pre-channel server policy is also to clear. No channel
              * can be opened here yet, hence no outstanding borrowed resources.
              * A future active owner must finish disassociation before clearing. */
             memset(&proposed[index],0,sizeof(proposed[index]));
+            }
         } else outcome.code=12;
         audio_as_request one={req.opcode,1,start,before-it.remaining};
         audio_as_result result={outcome.code,outcome.information,outcome.length};
         uint8_t bytes[42];size_t used=0;
         if(audio_as_encode_response(&one,&result,1,bytes,sizeof(bytes),&used)!=AUDIO_OK)return 5;
         if(used-2u>*length-offset)return 5;
+        if(entry.id==1 || entry.id==2)code_offset[index]=offset+1u;
         memcpy(reply+offset,bytes+2,used-2u);offset+=used-2u;
     }
     reply[0]=req.opcode;reply[1]=req.count;*length=(uint16_t)offset;
+    if(request.mask) {
+        request.epoch=s->operation_epoch+1u;
+        request.ap[0]=s->ap[0];request.ap[1]=s->ap[1];
+        s->dispatching=1;audio_result admitted=s->admit(s->channel_user,&request);s->dispatching=0;
+        if(admitted!=AUDIO_OK) {
+            for(unsigned i=0;i<2;i++)if(request.mask&(1u<<i))reply[code_offset[i]]=12;
+        } else {
+            s->request=request;s->queued=1;s->operation_epoch=request.epoch;
+        }
+    }
     s->ap[0]=proposed[0];s->ap[1]=proposed[1];return 0;
 }
 audio_result audio_as_owner_read(const audio_as_owner *s,uint32_t gen,uint8_t ap,

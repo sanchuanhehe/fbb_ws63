@@ -66,6 +66,14 @@ int main(void)
     owner.ap[0].present=owner.ap[1].present=7;
     audio_as_owner before=owner;
     const uint8_t aps[]={1,2},duplicate[]={1,1},value[]={3,2,1,2};
+    /* A future installed backend must not be bypassed by the old local event
+     * or disconnect helpers while work/references are retained. */
+    for(unsigned state=0;state<3;state++) {
+        owner.queued=(uint8_t)(state==0);owner.inflight=(uint8_t)(state==1);owner.associated=(uint8_t)(state==2?3:0);
+        assert(audio_service_session_release_local(aps,2)==AUDIO_E_BUSY);
+        audio_service_session_close();assert(owner.active && owner.ap[0].present==7 && peer.lcid==4);
+    }
+    owner.queued=owner.inflight=owner.associated=0;
     assert(audio_service_session_release_local(duplicate,2)==AUDIO_E_ARGUMENT && !memcmp(&before,&owner,sizeof(owner)));
     notify_result=AUDIO_E_QUEUE_FULL;
     assert(audio_service_session_release_local(aps,2)==AUDIO_E_QUEUE_FULL && !memcmp(&before,&owner,sizeof(owner)));

@@ -63,7 +63,8 @@ void audio_service_session_close(void)
 {
     if(osal_in_interrupt())return;
     if(!owner.active)return;
-    audio_as_owner_close(&owner);memset(&peer,0,sizeof(peer));
+    if(audio_as_owner_close(&owner)!=AUDIO_OK)return;
+    memset(&peer,0,sizeof(peer));
     osal_printk("[AUDIOCTRL] PCM_CONFIG_CLOSE generation=%u active=%u ap1=%u ap2=%u irq=%d\r\n",
         owner.generation,owner.active,owner.ap[0].present,owner.ap[1].present,osal_in_interrupt());
 }
@@ -112,6 +113,7 @@ audio_result audio_service_session_release_local(const uint8_t *aps,uint8_t coun
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!owner.active || peer.failed)return AUDIO_E_STATE;
+    if(owner.queued || owner.inflight || owner.associated)return AUDIO_E_BUSY;
     if(!aps || !count || count>2)return AUDIO_E_ARGUMENT;
     uint8_t value[4]={3,count,0,0};unsigned mask=0;
     for(unsigned i=0;i<count;i++) {
