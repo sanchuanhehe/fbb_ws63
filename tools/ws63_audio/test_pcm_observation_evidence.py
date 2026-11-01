@@ -20,6 +20,22 @@ def trace(missing=(),extra_pd=0):
 
 
 class Observations(unittest.TestCase):
+    def test_radio_sync_records(self):
+        from pcm_observation_evidence import radio_sync_observation
+        clean=b'[AUDIOPCM] RX_RADIO result=0 generation=1 closed=6000 missing=0 losses=0 recovered=0 invalid=0 lost=0 expired=0 irq=0\r\n'
+        lost=b'[AUDIOPCM] RX_RADIO result=0 generation=1 closed=65 missing=32 losses=2 recovered=1 invalid=3 lost=1 expired=1 irq=0\r\n'
+        for raw in (clean,lost,clean+lost.replace(b'generation=1',b'generation=2')):
+            r=radio_sync_observation(raw)
+            self.assertTrue(r['pass'],r)
+            self.assertFalse(r['full_acceptance'])
+        for raw in (b'',clean+clean,clean[:-1],lost.replace(b'irq=0',b'irq=1'),
+                    clean.replace(b'result=0',b'result=-3'),clean.replace(b'generation=1',b'generation=0'),
+                    clean.replace(b'invalid=0',b'invalid=4294967296'),
+                    clean.replace(b'expired=0',b'expired=1'),lost.replace(b'missing=32',b'missing=31'),
+                    lost.replace(b'closed=65',b'closed=33'),lost.replace(b'recovered=1',b'recovered=2'),
+                    lost.replace(b'lost=1',b'lost=2'),lost.replace(b'missing=32',b'missing=66')):
+            self.assertFalse(radio_sync_observation(raw)['pass'],raw)
+
     def test_initial_source_origin_is_not_drift_or_air_proof(self):
         from pcm_observation_evidence import source_origin_observation
         good=(b'[AUDIOPCM] SOURCE_ORIGIN generation=2 producer_us=20000 origin_us=35000 pending=0 waiting=0 period_us=10000 lead_us=5000 irq=0\n'

@@ -89,6 +89,8 @@ typedef struct {
     uint16_t first_error_event,last_error_event;
     uint32_t track_seen,track_requested,track_applied,track_cancelled,track_busy,track_invalid,track_pending;
     int32_t track_fault,track_last_error_us,track_max_error_us;
+    uint32_t sync_closed,sync_missing,sync_losses,sync_recovered,sync_invalid;
+    uint8_t sync_lost,sync_expired;
 } ws63_iob_rx_phase_stats;
 typedef struct {
     uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;

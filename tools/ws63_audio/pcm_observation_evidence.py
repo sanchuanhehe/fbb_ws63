@@ -3,6 +3,24 @@ import re
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def radio_sync_observation(data):
+    """Validate terminal native supervision records, not reacquisition or PCM."""
+    fields='result generation closed missing losses recovered invalid lost expired'.split()
+    pattern=(r'\[AUDIOPCM\] RX_RADIO '+' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    checks={'complete':bool(rows) and len(rows)==data.count(b'[AUDIOPCM] RX_RADIO '),
+            'unique_generations':len({r['generation'] for r in rows})==len(rows),
+            'owner_and_bounds':True,'state_accounting':True}
+    for r in rows:
+        checks['owner_and_bounds'] &= (r['result']==0 and r['generation']>0 and
+            all(0<=r[f]<2**32 for f in fields[1:]) and r['lost'] in (0,1) and r['expired'] in (0,1))
+        checks['state_accounting'] &= (r['missing']<=r['closed'] and
+            r['losses']==r['recovered']+r['lost'] and r['losses']*32<=r['closed'] and
+            (r['missing']>=32)==bool(r['lost']) and (not r['expired'] or r['lost']==1))
+    return {'scope':'terminal native synchronization counters only; NOT RF reacquisition, application delivery or M0-M5',
+            'checks':checks,'pass':all(checks.values()),'rows':rows,'full_acceptance':False}
+
+
 def source_origin_observation(data):
     """Initial local phase records only; no claim of air timing or drift lock."""
     fields='generation producer_us origin_us pending waiting period_us lead_us'.split()

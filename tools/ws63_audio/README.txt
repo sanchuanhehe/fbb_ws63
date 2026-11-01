@@ -4,6 +4,14 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Native radio supervision: docs/ws63_audio/radio-sync-watch.txt. Existing
+test_host.py includes the watch policy and PCM/legacy native START/CANCEL
+models. analyze_control.py adds radio_sync_observation from terminal RX_RADIO
+records in captured UART input; output remains JSON alongside other scoped
+observations. Missing records are not zero loss, and consistent records are
+not RF reacquisition or formal PCM acceptance. Run its parser tests with
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence.
+These readers/tests require Python3; they do not flash/reset/modify devices.
 Hi3322 continuous reference/review contract: docs/ws63_audio/hi3322-reference.md.
 Latest lifetime/readiness model and build evidence: iob-lifetime-milestone.txt
 in that directory. Its raw-RX observation never counts as application PCM.

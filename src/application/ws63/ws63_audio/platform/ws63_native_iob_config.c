@@ -4,7 +4,9 @@
  */
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
+#include "audio_sync_watch.h"
 #include "soc_osal.h"
+#include "tcxo.h"
 #include <string.h>
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_map.h"
@@ -56,6 +58,7 @@ typedef struct {
     audio_result admission;
 } binding;
 static binding slots[2];
+static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
 static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16]; } rx_phase[2];
@@ -131,6 +134,16 @@ static audio_result counter_finish(binding *b,unsigned kind)
     if(kind==1)++h->counter_starts;else ++h->counter_cancels;
     counter_step[i].kind=0;return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_SESSION
+static audio_result sync_advance(binding *b,const uint8_t *info)
+{
+    /* Stop/fault/parent ownership lives in the formal native binding. Keep
+     * cancellation housekeeping active after stop, but freeze supervision. */
+    if(b->map_status.fault || (get32(b->env+80)&1u) ||
+       !ws63_native_iob_tx_live(b->handle,b->config.generation))return AUDIO_OK;
+    return audio_sync_watch_event(&sync_watch[b-slots],get16(info+8),b->env[49],uapi_tcxo_get_us());
+}
+#endif
 #endif
 void evt_task_gle_iob_judge_flush(void *env)
 {
@@ -151,13 +164,25 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
     uint32_t generation=b?b->config.generation:0;
     int tracked=b && b->config.follow_parent;
     if(tracked && (!info || counter_begin(b,2)!=AUDIO_OK)) { osal_irq_restore(k);return -1; }
+#ifdef WS63_AUDIO_PCM_SESSION
+    audio_result sync_result=tracked?sync_advance(b,info):AUDIO_OK;
+#endif
     osal_irq_restore(k);
 #endif
     int result=native_evt_task_gle_iob_cancel_cbk(task,info);
 #ifdef WS63_AUDIO_LLCP
     k=osal_irq_lock();
-    if(tracked && owned(env)==b && b->config.generation==generation)
+    if(tracked && owned(env)==b && b->config.generation==generation) {
         if(counter_finish(b,2)!=AUDIO_OK)result=-1;
+#ifdef WS63_AUDIO_PCM_SESSION
+        /* CANCEL copies info+8 and advances env164 even when supervision
+         * expires. Preserve that native work and its counter carry first. */
+        if(sync_result!=AUDIO_OK && !b->map_status.fault) {
+            b->map_status.fault=sync_result;
+            ws63_native_iob_fail(b->handle,generation,sync_result);result=-1;
+        }
+#endif
+    }
     osal_irq_restore(k);
 #endif
     return result;
@@ -202,6 +227,9 @@ audio_result ws63_native_iob_rx_phase_read(uint16_t handle,uint32_t generation,
     for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
                               rx_phase[i].stats.generation==generation) {
         *out=rx_phase[i].stats;
+        out->sync_closed=sync_watch[i].closed;out->sync_missing=sync_watch[i].missing;
+        out->sync_losses=sync_watch[i].losses;out->sync_recovered=sync_watch[i].recovered;
+        out->sync_lost=sync_watch[i].lost;out->sync_expired=sync_watch[i].expired;
         if(row && index>=out->samples)result=AUDIO_E_ARGUMENT;
         else { if(row)*row=rx_phase[i].rows[index];result=AUDIO_OK; }
         break;
@@ -374,10 +402,43 @@ audio_result ws63_native_iob_sync_acquired(void *env)
  * stop state. This owns the native scheduler boundary, not the application.
  * Same future-instant ABI as first-lock acquisition, with unchanged80us window.
  * No new source origin, buffer, credit or application callback here. */
+#if defined(WS63_AUDIO_LLCP) && defined(WS63_AUDIO_PCM_SESSION)
+static int sync_in_reservation(const binding *b,uint32_t coarse,uint16_t raw)
+{
+    if(raw>125 || coarse>AUDIO_RADIO_MASK)return 0;
+    unsigned fine=125u-raw;
+    if(fine==125) { fine=0;coarse=(coarse+1u)&AUDIO_RADIO_MASK; }
+    uint32_t delta=(coarse-b->last_local)&AUDIO_RADIO_MASK;
+    if(delta>(uint32_t)b->config.reservation_ticks+1u)return 0;
+    int32_t offset=(int32_t)(delta*125u+fine)-(int32_t)b->last_fine;
+    /* One native tick guard, not a measured cross-device calibration bound. */
+    return offset>=0 && (uint32_t)offset<=(uint32_t)b->config.reservation_ticks*125u+125u;
+}
+#endif
 audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse,uint16_t raw)
 {
 #ifdef WS63_AUDIO_LLCP
     unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(b && !b->map_status.fault && b->config.follow_parent && b->have_schedule &&
+       !(get32((const uint8_t *)env+80)&1u) && ws63_native_iob_tx_live(b->handle,b->config.generation)) {
+        /* Caller has checked native CRC/MIC/done, parent ownership and stop.
+         * Only a current event with an in-reservation timestamp refreshes
+         * radio supervision. Pending centering must not hide good RX. */
+        if(event==b->last_event && event==sync_watch[b-slots].event && sync_in_reservation(b,coarse,raw)) {
+            r=audio_sync_watch_observe(&sync_watch[b-slots],event,uapi_tcxo_get_us());
+            if(r!=AUDIO_OK) {
+                b->map_status.fault=r;osal_irq_restore(k);return r;
+            }
+        } else {
+            if(rx_phase[b-slots].stats.sync_invalid<UINT32_MAX)++rx_phase[b-slots].stats.sync_invalid;
+            else rx_phase[b-slots].stats.saturated=1;
+            /* CANCEL may have advanced supervision beyond last START. An
+             * old descriptor must not steer the next receive reservation. */
+            if(sync_watch[b-slots].event!=b->last_event) { osal_irq_restore(k);return AUDIO_OK; }
+        }
+    }
+#endif
     if(b && b->config.follow_parent && b->config.role==1) {
         uint8_t *e=env;ws63_iob_rx_phase_stats *h=&rx_phase[b-slots].stats;
         if(b->map_status.fault) r=b->map_status.fault;
@@ -451,6 +512,9 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             volatile uint16_t *s=sed(b->handle);
             if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) r=AUDIO_E_STATE;
             uint16_t counter=get16(info+8);
+#ifdef WS63_AUDIO_PCM_SESSION
+            if(r==AUDIO_OK)r=sync_advance(b,info);
+#endif
             ws63_iob_rx_phase_stats *tracking=&rx_phase[b-slots].stats;
             if(r==AUDIO_OK && tracking->track_pending &&
                (uint16_t)(counter-b->track_event)<0x8000u) {
@@ -640,6 +704,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
     memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
+    memset(&sync_watch[b-slots],0,sizeof(sync_watch[0]));
     memset(&rx_phase[b-slots],0,sizeof(rx_phase[0]));rx_phase[b-slots].stats.generation=c->generation;
     rx_phase[b-slots].stats.group_ticks=c->group_ticks;
     b->map_status.generation=c->generation;

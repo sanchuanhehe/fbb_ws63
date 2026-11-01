@@ -1,0 +1,137 @@
+WS63 native radio synchronization supervision — 2026-11-02
+=========================================================
+Goal ACTIVE. This is an implementation/model/build milestone, not RF acceptance.
+Base commit:7cce011077f527dc9fcc54816f139f1e1924bc72. Exact implementation commit:
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/core/audio_sync_watch.c
+Raw artifacts below are relative to artifacts/ws63-audio/. Prior experiments,
+full FAILs, 60ms receive baseline and UNCONFIRMED TX semantics are unchanged.
+
+Problem and ownership
+---------------------
+The existing1s public-media watchdog cannot distinguish missing PCM delivery
+from absence of valid native radio observations. Add per-binding supervision
+at the actual native START/CANCEL boundary and refresh only from validated RX.
+Two fixed owner-local records, reset only on new configured slot/generation;
+IRQ serialization, no per-event heap, no application callbacks/printing in ISR.
+Records are separate from the large construction binding to avoid increasing
+OPEN transaction-copy stack usage. No queue/credit/playout-window growth.
+
+core/audio_sync_watch.{c,h}: first event opens a group; a later native event
+closes the previous group and any skipped groups.16-bit modular event delta
+must be forward, less than half-wrap, and divisible by native env49 step.
+Step is events/group, not microseconds. For the10ms configured group,32 closed
+unobserved groups correspond to320ms; do not assume all configured groups are
+10ms. The models also deliberately use20ms local cadence and step2/3 cases.
+One observed group resets missing count; skipped groups remain missing.
+32 consecutive closed groups without a valid observation latch internal lost.
+Within1s of that transition, valid current RX can clear lost and increment
+recovered. At>=1s, expiration is sticky and enters existing native fault/retire
+handling. Backward local TCXO, inconsistent counters and overflow are errors.
+Time uses monotonic local TCXO differences; no unsynchronized cross-board
+subtraction or E2E latency claim. Expiration is evaluated on START/CANCEL/RX,
+not an independent timer; a complete scheduler stall still relies on the
+existing public-media watchdog. Its1s timeout can precede this radio timeout.
+
+Native ABI evidence and integration
+-----------------------------------
+Pinned libbgtp SHA-256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+build-pcm-parent-record-node1-20261102-r1/controller-overlay/
+evt_task_gle_iob.c.obj.before.asm, function evt_task_gle_iob_cancel_cbk:
+  +0x16/+0x36 lhu from event_info+8;
+  +0x3c sh to env150; +0x40/+0x42 copy info0 to env152;
+  +0x50..0x5c increment env164 by env49 with halfword store.
+This independently confirms CANCEL uses the same native event-number field.
+It does not prove a radio transmission occurred. START counter/SED distinctions
+and the39-bit counter carry fix remain documented in native-counter-carry.txt.
+
+platform/ws63_native_iob_config.c calls the watch on both START and CANCEL for
+formal follow-parent PCM bindings only. For CANCEL, even an expired watch must
+allow the native callback and counter_finish to execute before publishing the
+fault. Identity and generation are rechecked after the native call. No TXPD or
+borrowed payload is freed by the watch. Native stop bit, formal stop_requested,
+fault, missing child/parent ownership freeze supervision; cancellation/counter
+housekeeping remains enabled. ws63_native_iob_tx_live supplies the latter
+gate; its name refers to the native binding, not successful TX or PCM pause.
+native_start_admit binds the owner before publishing the native schedule.
+
+RX caller in platform/ws63_native_iob.c already checks current child/parent,
+binding fault/stop, RX done0x8000, error mask0x3b3f and env265 security state.
+Watch additionally checks current event and timestamp within actual last local
+reservation plus one125us tick guard. raw fine0 normalizes with coarse carry;
+this guard is not a measured clock-calibration bound. Stale/malformed RX cannot
+reset missing. A delayed RX from the last START after CANCEL advanced the watch
+also cannot steer the pending receive-center correction. Valid RX refreshes
+supervision for both G/T even when the existing T centering update is pending.
+No PCM payload/diagnostic snapshot is substituted for valid native observation.
+Conversely, native observation does not prove formal application delivery.
+
+This supervision is enabled only with WS63_AUDIO_PCM_SESSION on BOTH native
+IOB and native config sources; legacy/non-PCM builds do not acquire this new
+timeout without the corresponding RX hook. The legacy model is independently
+compiled from the same tests without that define.
+
+Task-context terminal RX_RADIO records carry generation, closed/missing/losses,
+recovered/invalid/lost/expired and result. Existing generation-aware phase read
+copies bounded storage under IRQ lock. Counter overflow does not wrap silently.
+tools/ws63_audio/pcm_observation_evidence.py::radio_sync_observation checks record
+completeness, IRQ context, generation and state accounting. Missing old records
+remain unavailable/FAIL in this scoped observation; no historical aggregate
+criterion is changed. A consistent expired record can pass integrity checking
+while explicitly reporting loss; this is not recovery or PCM success.
+
+Verification and reproduction
+------------------------------
+host-radio-watch-20261102-r5:74 ASan/UBSan model groups PASS, including native
+PCM and legacy variants. r1..r4 preserved as development evidence.
+radio-watch-observer-tests-20261102-r1.log:35 Python tests PASS.
+Tests cover31/32, skipped groups,16-bit/coarse wrap, step mismatch, stale event,
+invalid timestamp, zero fine carry,999999/1000000us, sticky expiry, counter
+overflow, cancellation-only loss, late RX, native cancel completion after
+timeout, parent/stop gate, safe retained owner and new-generation reset.
+The existing140000-event counter model keeps local time fixed to isolate
+counter carry; it is NOT a140000-event radio supervision duration test.
+
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence test_control test_control_campaign
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
+
+Use distinct NEW names and serialize SDK builds. These commands do not flash
+or reset devices. Candidate build names:build-pcm-radio-watch-node{1,2}-20261102-r3;
+stack/timer audits use corresponding stack-/timer-pcm-radio-watch names.
+Earlier node1 r1/r2 are partial implementation snapshots, not final candidates.
+Artifact hashes and exact source comparison:radio-watch-build-evidence-20261102-r1/result.json.
+Both SDK builds and packed timer audits PASS. Each candidate's143 component
+source files exactly match the current implementation;263/264 manifest files
+respectively rehashed. Unsigned application image SHA-256 (not flashed):
+  node1 95564a50ce199522fe9d58fa6d2b6374420a7fa676062686874cfc74b77cb715
+  node2 8c709516dfddc39097b1b220d9ec5a06bc46d3a0787b110d6a1bd2627b9ee31c
+Selected OPEN reservation stays2432B. Component allocated SRAM inputs70592B,
+writable70578B on both (+152B vs parent-record). These exclude alignment,
+vendor objects, heap, task stacks and Controller EM. Linked entry reservations:
+watch_event32B, watch_observe0B, sync_advance16B, tx_live16B, CANCEL48B,
+sync_track64B, START176B. Do not add sequential calls as simultaneous frames;
+indirect/ROM/interrupt/context costs remain outside this selected audit. No
+new hardware stack watermark or ISR worst-case timing measurement exists yet.
+
+Remaining implementation and hardware boundaries
+------------------------------------------------
+This adds internal loss/expiry detection and retains narrow-window scheduling
+as the only in-place reacquisition opportunity. It does NOT implement expanded
+window search, dedicated32-event public sync-state notification, time-map
+reinitialization/rebuffering on reacquisition, or prove automatic RF recovery.
+Those remain required follow-ups, alongside steady source clock discipline.
+Hi3322 static callbacks/queues do not prove those algorithms; use only the
+version-controlled WS63 ABI here (hi3322-reference.md reference contract).
+Watch faults reuse the existing native teardown/owner quiescence path; models
+do not establish complete abnormal resource recovery or a2s/5s hardware bound.
+
+Current one-hour source-origin campaign runs preceding79eea112 code/images,
+not this candidate. It must finish before any new flashing/reset. Hardware
+follow-up must record both roles' formal PCM callbacks, no-traffic and actual
+RF-loss behavior, stop/restart, cancelled events, faults and final owner pools;
+Host RX-discard injection alone cannot validate absence of radio observations.
+M0–M5 timing, delivery rate, encryption,640B reconfiguration, full SLE regression
+and long/cycle tests remain unchanged and incomplete.

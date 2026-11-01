@@ -2,6 +2,17 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-02 native radio watch candidate (hardware pending)
+  build/stack-pcm-radio-watch-node1/node2-20261102-r3: selected OPEN2432B;
+  component SRAM inputs70592B/writable70578B, +152B relative to parent-record.
+  Separate fixed supervision records avoid growing construction copies.
+  Linked entry frames: START176B, CANCEL48B, sync_track64B, sync_advance16B,
+  watch_event32B, watch_observe0B, tx_live16B. These are not an ISR stack bound;
+  ROM, indirect calls/context and native critical-section duration still need
+  hardware review. No new task/queue/credit/playback buffer.74 sanitized host
+  models and both packed timer audits PASS; no candidate flashed or hardware
+  watermark claimed. See radio-sync-watch.txt and its pinned build evidence.
+
 2026-11-02 parent snapshot logging candidate (hardware pending)
   build-pcm-parent-record-node1/node2-20261102-r1: selected OPEN2432B unchanged;
   clock_observation entry288->352B after inlining55-byte local hex preparation.

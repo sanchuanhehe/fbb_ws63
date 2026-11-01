@@ -382,6 +382,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_TRACK result=%d generation=%u seen=%u requested=%u applied=%u cancelled=%u busy=%u invalid=%u pending=%u fault=%d last_us=%d max_us=%d irq=%d\r\n",
         pr,phase.generation,phase.track_seen,phase.track_requested,phase.track_applied,phase.track_cancelled,phase.track_busy,
         phase.track_invalid,phase.track_pending,phase.track_fault,phase.track_last_error_us,phase.track_max_error_us,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_RADIO result=%d generation=%u closed=%u missing=%u losses=%u recovered=%u invalid=%u lost=%u expired=%u irq=%d\r\n",
+        pr,phase.generation,phase.sync_closed,phase.sync_missing,phase.sync_losses,phase.sync_recovered,
+        phase.sync_invalid,phase.sync_lost,phase.sync_expired,osal_in_interrupt());
     osal_printk("[AUDIOPCM] NATIVE_COUNTER result=%d generation=%u starts=%u cancels=%u wraps=%u high=%u low=%u fault=%d irq=%d\r\n",
         pr,phase.generation,phase.counter_starts,phase.counter_cancels,phase.counter_wraps,
         phase.counter_high,phase.counter_low,phase.counter_fault,osal_in_interrupt());

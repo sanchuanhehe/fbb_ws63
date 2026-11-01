@@ -2,6 +2,7 @@
 set(WS63_AUDIO_DIR ${CMAKE_CURRENT_LIST_DIR})
 list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_core.c
+    ${WS63_AUDIO_DIR}/core/audio_sync_watch.c
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
     ${WS63_AUDIO_DIR}/core/audio_service_wire.c
     ${WS63_AUDIO_DIR}/core/audio_service_config.c
@@ -85,7 +86,7 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             # an earlier per-source append would be overwritten.
                             list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_PCM_STOP_TEST=$ENV{WS63_AUDIO_PCM_STOP_NODE})
                         endif()
-                        set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SESSION=1)
+                        set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SESSION=1)
                     endif()
                     set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_session.c ${WS63_AUDIO_DIR}/app/audio_session_backend.c ${WS63_AUDIO_DIR}/platform/ws63_platform.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SERVICE_CHANNEL=1)
                 endif()
