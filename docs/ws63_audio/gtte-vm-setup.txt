@@ -1,10 +1,10 @@
 GT-TE 虚拟机许可与持久化配置
 ==========================
-日期：2026-11-01（Asia/Singapore）。按用户临时优先任务执行；原 WS63 M0～M5 goal
-保持 active。本记录仅证明测试环境配置，不代表 GT-TE 用例、普通 SLE 或互通通过。
+日期：2026-11-01（Asia/Singapore）。按用户临时优先任务执行；原 WS63 M0～M5
+仍未完成（goal 工具目前返回 usageLimited，不因本次环境迁移标记完成）。本记录仅证明测试环境配置，不代表 GT-TE 用例、普通 SLE 或互通通过。
 
-实例与访问
-----------
+许可配置阶段的历史实例与访问（下文迁移记录覆盖其管理方式）
+--------------------------------------------------------
 复用 /home/sanchuanhehe/Documents/opensparklink/sparklink-hw/build/vm/gtte 下
 sparklink-gtte-jammy。Ubuntu22.04.5，内核6.8.0-90-generic，持久磁盘system.qcow2。
 UUID、网卡MAC、磁盘和密封QEMU配置保持不变；对比原vm.json除network版本锁定外
@@ -71,3 +71,70 @@ result.json保存两项目提交关联、工具/许可/原始记录SHA-256和各
 build-service-owner-node1-r1因宏定义缺失失败，修正后的node1-r2已正常构建完成。
 这批服务配置草稿仍未提交/未烧录/未硬件验收，保持原工作区，不能视为M2完成。
 后续回到正式1017配置/属性读回、ISO联动、资源和恢复验收。
+
+迁入系统 libvirt：当前有效配置
+-----------------------------
+按用户要求核对了 openclaw-ubuntu、ubuntu-root：均由 qemu:///system 管理，磁盘在
+/var/lib/libvirt/images/。GT-TE 已采用相同位置和管理连接，不再使用用户会话实例。
+
+  名称：sparklink-gtte-jammy
+  URI：qemu:///system
+  活动磁盘：/var/lib/libvirt/images/sparklink-gtte-jammy.qcow2
+  运行文件：/var/lib/libvirt/images/sparklink-gtte-runtime/
+  配置：libvirt 持久 domain；virt-manager 的 QEMU/KVM 系统连接下可见
+  Web：http://127.0.0.1:28089；SSH：127.0.0.1:22273，沿用原专用密钥
+
+32 GiB 虚拟磁盘已离线合并 backing chain；qemu-img compare 显示 Images are identical，
+qemu-img check 无错误。通过 default 池 vol-create/vol-upload --sparse 导入；
+vol-dumpxml 确认 qcow2、无 backingStore、qemu(107):qemu(107)、0600。
+安装用 seed/input ISO 不再挂载；已安装客体冷启动正常。UUID、MAC、CPU身份及
+许可不变。固定 QEMU SHA-256 仍为原清单的05a3b654...；VNC键盘映射从本机安装的
+/usr/share/qemu/keymaps 补入专用运行目录，文件哈希保存在迁移结果清单。
+
+旧 qemu:///session 定义在系统实例通过冷启动后 undefine；未删除任何存储。
+原工程的 system.qcow2 移至 configuration-20261101/system-pre-migration-source.qcow2，
+保留同目录原基础镜像和 system-before-libvirt.qcow2 备份，避免原独立入口再次启动
+同一机器身份。原目录 MIGRATED-TO-LIBVIRT.txt 指向新实例。不要再用上方历史 start
+命令；当前管理命令：
+  virsh -c qemu:///system list --all
+  virsh -c qemu:///system start sparklink-gtte-jammy
+  virsh -c qemu:///system shutdown sparklink-gtte-jammy
+  virsh -c qemu:///system domblklist sparklink-gtte-jammy
+
+WS73E 与隔离
+------------
+只分配用户指定的物理 USB 1-2.1.3，VID:PID ffff:3733。配置同时保存序列号，启动
+校验物理路径、序列号和 bus/device。libvirt hostdev 管理设备节点、SELinux及cgroup
+权限；QEMU override 用 hostbus=1、hostport=2.1.3 定位，同一VID/PID的其他板不入客体。
+保留 guest-reset、guest-resets-all、kernel-driver-detach、host-reset、host-retry 全false。
+实际QMP qom-get已确认全部值。来宾lsusb看到一个ffff:3733，QMP显示480Mb/s。
+这只证明USB透传，不代表驱动、协议栈、射频或GT-TE用例通过。
+
+启动器沿用 opensparklink/.dev/ws73-lab.lock，flock由QEMU add-fd持有至退出；运行中
+其他申请得到锁占用，正常关机后锁可获取。只给qemu增加home遍历和该锁读写ACL。
+SELinux保持Enforcing、来宾使用svirt_t带MCS类别。此前禁用单域SELinux的尝试被
+自动审批拒绝，未实施；通过正确文件标签解决，未放宽全局策略。
+
+如插拔/宿主重启改变USB bus/device，启动器会明确拒绝旧地址；正常关机后执行：
+  python3 tools/gtte_vm/refresh_usb.py
+  virsh -c qemu:///system start sparklink-gtte-jammy
+更新只在物理路径与序列号吻合、共享锁空闲、域关闭时执行。没有模拟拔插实测，
+地址变更转换及拒绝条件由主机测试覆盖；不声称已验证跨宿主重启自动重绑。
+不支持绕过工具随意热插设备；QEMU override仅用于启动。宿主开机autostart未启用，
+避免自动占用实验室USB；libvirt配置持久化、客体GTTE服务enabled已验证。
+
+迁移验证及复现材料
+------------------
+原始证据：artifacts/gtte-vm/20261101-libvirt/，本地忽略。
+result.json关联源码提交、工具/运行文件/原始证据哈希；不包含私钥或许可证内容。
+关键文件：system-domain.xml、system-disks.txt、usb-properties.json、
+guest-first-boot.txt、guest-second-boot.txt、host-tests.log、retired-session-domain.xml。
+两次libvirt启动的boot ID不同；均GTTE active/enabled、PermissionStatus=2、许可哈希
+25f5827e06b78743c258b92155b99e3abec8482b954ae44c6533bafbef5b3274不变、来宾USB存在。
+HTTP实际200。openclaw-ubuntu全程保持运行，ubuntu-root未启动。没有烧录或复位WS63。
+
+正式工具：tools/gtte_vm/，README说明依赖、复现步骤、输入输出和设备影响。
+python3 -m unittest discover -s tools/gtte_vm -v：2项通过，包含USB各保护字段缺失/
+变化、错误UUID/重复USB拒绝，以及地址更新不改变来宾端口、身份不匹配拒绝。
+该测试是主机边界测试；实际系统级VM冷启动及USB枚举另有上述来宾证据。
+M0～M5、加密PCM、GT-TE/第三方互通没有因此通过。
