@@ -1143,3 +1143,13 @@ Bounded RX phase evidence (existing campaign/replay)
   PCM FAIL into PASS or certify drift recovery/latency. Test with:
   python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
   Implementation, limits and evidence:docs/ws63_audio/rx-phase-observation.txt.
+
+PCM replay boot scope
+  analyze_control.py retains the manifest reset slice for failure/exception and
+  boot-count checks. Formal PCM rows begin at the single complete PCM BOOT that
+  precedes the single CONTROL BOOT. The absolute file offset is reported as
+  pcm_epoch_offset. Delayed previous-shutdown bytes before that boundary cannot
+  count as current close/callbacks; repeated, partial or reordered boots fail.
+  Replays to a new --output file preserve original results. This changes no
+  completion, delivery, content or cleanup criterion. Evidence tests cover old
+  close tails and preserved TX_UNCONFIRMED failure (17 groups).

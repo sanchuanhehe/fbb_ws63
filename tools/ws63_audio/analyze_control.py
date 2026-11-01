@@ -5,7 +5,7 @@ from pcm_observation_evidence import observation_checks
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
-from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation
+from pcm_session_evidence import pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from pathlib import Path
@@ -79,6 +79,7 @@ def analyze(out, *, result_path=None):
         marker=f'[AUDIOCTRL] BOOT ws63-audio-control-node-{expected["node"]}'.encode()
         raw=raw[manifest.get('reset_offsets',{}).get(sn,0):]
         start=raw.find(marker); data=raw[start:] if start>=0 else b''
+        pcm_raw,pcm_offset=pcm_boot_epoch(raw) if pcm_session else (raw,None)
         cleanup=re.findall(rb'END expected_rejection=1 bound=1 native_disconnect=1 detach_failed=0 rx=(\d+) tx=(\d+) scope=control-only',data)
         checks={
             'public_pcm_evidence_supported':(configured and b'[AUDIOPCM]' in raw) if pcm_session else b'[AUDIOPCM]' not in raw,
@@ -95,6 +96,7 @@ def analyze(out, *, result_path=None):
         if pcm_session:
             boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL').encode()
             checks['public_pcm_boot']=raw.count(boot)==raw.count(b'[AUDIOPCM] BOOT ')==1
+            checks['pcm_boot_epoch']=pcm_offset is not None
         observation_valid,observation_row=observation_checks(data,expected.get('pcm_observation_audit',False))
         checks.update(observation_valid)
         checks['pcm_observation_flags']=not expected.get('pcm_observation_audit') or bool(expected.get('pcm_pdu_audit'))
@@ -147,7 +149,7 @@ def analyze(out, *, result_path=None):
             checker=pcm_session_checks if pcm_session else channel_checks
             # PCM BOOT precedes the control BOOT marker; retain its phase-audit
             # contract while still slicing at the actual reset boundary.
-            extra,channel_row=checker(raw if pcm_session else data,expected['node'],native_role,service_row,property_row);checks.update(extra)
+            extra,channel_row=checker(pcm_raw if pcm_session else data,expected['node'],native_role,service_row,property_row);checks.update(extra)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
             checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1
@@ -244,14 +246,15 @@ def analyze(out, *, result_path=None):
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
-            boards[sn]['tx_credit_observation']=tx_credit_checks(raw)
-            boards[sn]['tx_notification_observation']=tx_notification_checks(raw)
+            boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
+            boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
+            boards[sn]['tx_notification_observation']=tx_notification_checks(pcm_raw)
             if b'[AUDIOPCM] SOURCE_TIMING ' in raw or b'[AUDIOPCM] RX_NATIVE ' in raw:
-                boards[sn]['cadence_observation']=cadence_observation(raw)
+                boards[sn]['cadence_observation']=cadence_observation(pcm_raw)
             if b'[AUDIOPCM] DEADLINE ' in raw or b'deadline_signals=' in raw:
-                boards[sn]['deadline_observation']=deadline_observation(raw)
+                boards[sn]['deadline_observation']=deadline_observation(pcm_raw)
             if b'[AUDIOPCM] RX_PHASE ' in raw or b'rx_phase=1' in raw:
-                boards[sn]['rx_phase_observation']=rx_phase_observation(raw)
+                boards[sn]['rx_phase_observation']=rx_phase_observation(pcm_raw)
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

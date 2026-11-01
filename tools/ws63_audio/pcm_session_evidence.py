@@ -6,6 +6,22 @@ from service_config_evidence import vectors
 from service_channel_evidence import native_channel_rows
 
 
+def pcm_boot_epoch(raw):
+    """One PCM boot preceding one control boot after the recorded reset offset.
+
+    Delayed UART bytes from the old shutdown may precede this boot. Never select
+    the last of multiple boots: a reboot within a trial must remain a failure.
+    Caller retains the full reset slice for exception/failure checks.
+    """
+    pcm=list(re.finditer(rb'^\[AUDIOPCM\] BOOT [^\r\n]+\r?\n',raw,re.M))
+    control=list(re.finditer(rb'^\[AUDIOCTRL\] BOOT [^\r\n]+\r?\n',raw,re.M))
+    if (len(pcm)!=1 or len(control)!=1 or
+        raw.count(b'[AUDIOPCM] BOOT')!=1 or raw.count(b'[AUDIOCTRL] BOOT')!=1 or
+        pcm[0].start()>=control[0].start()):
+        return b'',None
+    return raw[pcm[0].start():],pcm[0].start()
+
+
 def tx_credit_checks(data):
     """Short (<2**32 operations) local retirement accounting, never air success.
 

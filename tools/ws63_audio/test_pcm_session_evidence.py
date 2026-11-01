@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,pcm_boot_epoch
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -258,6 +258,33 @@ class RxPhaseEvidence(unittest.TestCase):
         self.assertFalse(rx_phase_observation(data+data)['pass'])
         self.assertFalse(rx_phase_observation(data+b'[AUDIOCTRL] BOOT\n')['pass'])
         self.assertFalse(rx_phase_observation(b'')['pass'])
+
+
+class PcmBootEpoch(unittest.TestCase):
+    def test_old_close_does_not_replace_new_lifecycle_or_tx_failure(self):
+        current=b'[AUDIOPCM] BOOT candidate\n[AUDIOCTRL] BOOT node\n'+trace(2)
+        old=b'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n'
+        def check(data):
+            return pcm_session_checks(data,2,1,{'local_method':17,'peer_method':33},{'peer_media':1})[0]
+        self.assertFalse(check(old+current)['pcm_close'])
+        scoped,_=pcm_boot_epoch(old+current)
+        self.assertTrue(all(check(scoped).values()))
+        unconfirmed=scoped.replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300')
+        self.assertFalse(check(unconfirmed)['pcm_tx_success'])
+        self.assertFalse(check(scoped+old)['pcm_close'])
+    def test_delayed_previous_shutdown_is_excluded_only_before_new_boot(self):
+        prefix=b'partial old line\n[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n'
+        current=b'[AUDIOPCM] BOOT candidate\n[AUDIOCTRL] BOOT node\n[AUDIOCTRL] PCM_CONFIG_CLOSE new\n'
+        scoped,offset=pcm_boot_epoch(prefix+current)
+        self.assertEqual(scoped,current);self.assertEqual(offset,len(prefix))
+        self.assertEqual(pcm_boot_epoch(current),(current,0))
+        # Exceptions are never removed from the original reset slice by caller.
+        failed=current+b'APP|exception: fault\n'
+        self.assertIn(b'APP|exception:',pcm_boot_epoch(failed)[0])
+    def test_reboot_incomplete_or_reordered_boot_is_rejected(self):
+        p=b'[AUDIOPCM] BOOT candidate\n';c=b'[AUDIOCTRL] BOOT node\n'
+        for data in (b'',p,c,c+p,p+c+p,p+c+c,p+c+b'[AUDIOPCM] BOOT',p[:-1]+c):
+            self.assertEqual(pcm_boot_epoch(data),(b'',None),data)
 
 
 if __name__=='__main__':unittest.main()

@@ -86,3 +86,18 @@ Final candidate build/static results
   analysis; retained, not counted as successful audits. All audits are static.
   Hi3322 original four manifest SHA256 values rechecked, all match; no re-extract
   or Hi3322 hardware test. Formal WS63 short hardware trial remains next step.
+
+Replay boot-boundary correction
+  Raw reverse23121301 reset_offset160 precedes delayed prior-session close bytes;
+  current PCM BOOT begins at1487. Existing analyzer passed the entire reset slice
+  into PCM checks, counting two CLOSE records despite one fresh boot. Original
+  control-result.json and identical independent-replay.json remain unchanged.
+  pcm_boot_epoch now requires exactly one complete PCM BOOT followed by exactly
+  one complete CONTROL BOOT; it rejects partial/duplicate/reordered boot markers.
+  Only PCM lifecycle/observations use this scope. Full reset-slice exceptions and
+  FAIL markers are still checked; no reboot can be selected away by taking last.
+  Reports absolute pcm_epoch_offset; unknown/missing boundaries fail.
+  pcm-epoch-tests-20261101-r1:17 groups; pcm-epoch-control-tests-20261101-r1:19.
+  New epoch-replay.json preserves TX_UNCONFIRMED failure in both role trials,
+  while removing false duplicate-close failures from pre-boot UART tails.
+  No firmware or device behavior changed by this replay correction.
