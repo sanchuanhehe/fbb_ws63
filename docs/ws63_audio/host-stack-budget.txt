@@ -521,3 +521,11 @@ Endpoint/core rearm cea1570e
   recovery peak remains unmeasured. Add bounded manager before/after sampling;
   do not infer it from pre-rearm maxima or the static function frame.
   Evidence: endpoint-rearm.txt;endpoint-rearm-evidence-20261101-r1/release.json.
+
+Pre-binding SSAP watch5f5a5c58
+  Final r2 audio SRAM input sections67899B,writable67885B (+144B vscea1570e):
+  owner metadata,control state/report snapshot;the existing four native packet
+  slots per binding are reused. No additional payload pool/PCM credit/cache.
+  Selected OPEN2464B (+16B),not a complete peak. Both normal and pre-rearm fault
+  samples2952/8192B,overflow0. New core rearm/phase9 maximum remains unmeasured.
+  Evidence:ssap-prebind-owner.txt;prebind-owner-evidence-20261101-r1/release.json.

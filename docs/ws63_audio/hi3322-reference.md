@@ -456,3 +456,14 @@ Both WS63 surviving roles now execute the real rearm after remote reset; neither
 reconnects or delivers new PCM afterwards. Hardware/code/evidence and missing
 recovery stack samples are in endpoint-rearm.txt. Backoff, cancellation, new
 session identity and formal post-recovery PCM remain separate required work.
+
+H5/H12 further WS63 ownership work:5f5a5c58 reserves the peer before radio activity
+and uses existing fixed native-copy slots for initial SSAP information exchange.
+Both WS63 boards actually process2 early control messages, then retire their
+owner before core rearm on either remote-reset survivor. Stale early-copy reuse
+is modeled, not injected on RF. `889a357e` independently extracts the WS63 TM
+producer/consumer and confirms another external queue with late LCID lookup
+upstream of this guard. That boundary remains unprotected; neither Hi3322 control
+queue behavior nor this WS63 retirement proves global callback quiescence or
+PCM recovery. Evidence/design/implementation/results:ssap-prebind-owner.txt;
+next-boundary objects/offsets/pins:reconnect-order-abi.txt. No Hi3322 ABI copied.

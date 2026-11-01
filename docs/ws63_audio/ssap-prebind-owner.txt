@@ -110,3 +110,49 @@ Final candidate build evidence (hardware not yet executed at source milestone)
   Guard starts at the borrowed native TM callback. Upstream transport events
   that have not yet reached that callback require their own lifetime/ordering
   audit; this wrapper cannot retroactively tag them with an audio generation.
+
+Hardware evidence / firmware source5f5a5c583da4c43d1922eec2eea3196a94ec7cfb
+ 305=G/node1,301=T/node2. Both final r2 flashes exit0. Both123-file component
+ snapshots equal source5f5a5c58. Signed hashes are above. All paths below are
+ under artifacts/ws63-audio/. Captures60s;normal PCM is two1s streams only.
+
+ control-pcm-prebind-owner-normal-20261101-r1:
+   Both PREBIND_WATCH precede BOUND. Both normal retirement records show exactly
+   queued2/delivered2/discarded0, after final PCM release. These are early native
+   information/control messages reaching the original consumer, not PCM packets.
+   Both normal restart observers PASS;G/T formal RX197/200,consume184/194,
+   submitted/retired200/207 UNCONFIRMED,content/duplicate/zero/source reject/ISR0.
+   Each STOP pools0/credit2;final native pools0. Host sampled peak2952/8192B each.
+
+ control-pcm-prebind-owner-reset-server-20261101-r1:
+   Both real START+400ms,resetT301(exit0),G305 survives. Original TIMEOUT-8 kept;
+   submitted100,formal RX/consumed61,zero33,all100 TX UNCONFIRMED. Initial native
+   TXPD/buffers2;elapsed2000ms sample native/public pools0,credit2. PREBIND_RETIRED
+   2/2/0 precedes FAULT_CONTROL_RETIRED and core generation2/PARKED. No new START.
+
+ control-pcm-prebind-owner-reset-client-20261101-r1:
+   Both real START+400ms,resetG305(exit0),T301 survives. Original channel error-7
+   kept;initial publicTX1/credit1,nativeTXPD/buffers2,queued1. Elapsed2002ms sample
+   all pools0/credit2. PREBIND_RETIRED2/2/0 precedes real core rearm/PARKED.
+   Submitted66:64UNCONFIRMED+1CANCELLED+1FAILED public outcomes;native retirement64
+   is a distinct layer. Formal RX/consumed58,zero3,submit rejections3; no content
+   error/duplicate/ISR callback. No new START or fresh post-fault PCM.
+
+ Both surviving timers inactive/unarmed/errors0;fault-before-rearm peaks2952B,
+ overflow0. Phase9 runtime recovery peak still unmeasured. Marker order has no
+ calibrated timestamp, so2s complete stop/5s audio recovery are not established.
+ All early messages in these RF runs were consumed BEFORE disconnect: stale
+ early-copy cancellation and exact-address reuse remain Host models, not RF
+ injection results. Reset-peer lost RAM statistics are not counted as retirement.
+
+ Three independent analyze_control.py replays equal original saved results;
+ all combined PCM verdicts remain FAIL. Raw watch/bind/retire order,2/2/0 counts,
+ fault retirement pools/credit,generation2 and no-new-START checks pass.148 files
+ pinned and verified in prebind-owner-evidence-20261101-r1/release.json with
+ retained verification script. No result is promoted to automatic recovery.
+
+ Follow-up native audit is committed separately as889a357e:
+ reconnect-order-abi.txt confirms an upstream TM external queue and delayed LCID
+ lookup BEFORE this guard. The next fix must own that earlier input/queue or
+ prove its actual retirement, then resolve original connection callback identity
+ and implement manager backoff/new session/PCM. Do not bypass this with a sleep.

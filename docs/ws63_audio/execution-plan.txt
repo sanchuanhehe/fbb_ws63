@@ -355,3 +355,16 @@ endpoint-rearm-evidence-20261101-r1. See endpoint-rearm.txt. Next:real manager
 backoff/cancellation,pre-binding callback identity,new-parent attach/resume and
 formal callback delivery;add phase9 stack timestamps around recovery. M0-M5
 and5s recovery remain unfinished;safe parking must not become the final goal.
+
+5f5a5c58:reserve SSAP peer ownership before scan/advertising,using existing fixed
+native slots for initial information exchange. Pending early native callbacks
+block binding/retirement;delete invalidates before possible TL/LCID reuse.
+36 sanitized models,51 PCM link checks,two-node builds and normal/fault captures.
+Both endpoints actually process2 early native messages through the original
+consumer;both survivor roles retire2/2/0 before core rearm/PARKED.148 pinned
+files:prebind-owner-evidence-20261101-r1. Still no automatic reconnect/new PCM.
+889a357e static native audit confirms another upstream external TM queue with
+late LCID lookup,preceding this wrapper. Next protect that actual owned ingress
+boundary and resolve indirect connection callback provenance before manager
+reuse;then backoff/cancel/new parent/PCM and recovery phase9 stack measurement.
+See ssap-prebind-owner.txt and reconnect-order-abi.txt. M0-M5 remain ACTIVE.
