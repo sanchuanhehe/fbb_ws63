@@ -491,3 +491,10 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   models,2 parser tests and both node1-stop builds pass; hardware pending.
   Early commissioning/late connect/simultaneous stop remain open. See
   application-stop.txt. M0-M5 unchanged and ACTIVE.
+  Follow-up4db97993/e4ccd179: real40th RX callback initiates protocol STOP/RELEASE
+  from either application side,480629us upper/report observation(G) or439884us
+  completion(T); pools0,credits2,no content/duplicate/zero errors.45s captures,
+  about400ms PCM,not long-run. Stronger independent stop-wire checks pass while
+  original count/TX/role-fixed gates remain FAIL. See application-stop.txt and
+  application-stop-evidence-20261102-r1. Next:stage0 cancellation acceptance,
+  partial rollback/backoff/simultaneous/late-connect tests; M0-M5 still ACTIVE.

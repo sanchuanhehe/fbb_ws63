@@ -22,7 +22,30 @@ def pcm_boot_epoch(raw):
     return raw[pcm[0].start():],pcm[0].start()
 
 
-def application_stop_checks(data,node,stop_node):
+def application_stop_wire_checks(data,node,stop_node,service):
+    """Real STOP request/response on the selected side, not a success event alone."""
+    def matches(pattern):return list(re.finditer(pattern+rb' irq=0\r?\n',data))
+    complete=matches(rb'\[AUDIOPCM\] EVENT type=0 op=4 result=0 state=3 sync=0 generation=2')
+    calls=matches(rb'\[AUDIOCTRL\] SERVICE_REMOTE_CALL opcode=4 handle=(\d+) value=([0-9a-f]+)')
+    replies=matches(rb'\[AUDIOCTRL\] SERVICE_REMOTE_REPLY opcode=4 handle=(\d+) value=([0-9a-f]+)')
+    local=matches(rb'\[AUDIOCTRL\] SERVICE_LOCAL opcode=4 error=(-?\d+) request=([0-9a-f]+) response=([0-9a-f]+)')
+    media=matches(rb'\[AUDIOCTRL\] SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=(-?\d+) value=(04[0-9a-f]*)')
+    responses=matches(rb'\[AUDIOCTRL\] SERVICE_MEDIA_REPLY epoch=(\d+) error=(-?\d+) value=(04[0-9a-f]*)')
+    if len(complete)!=1 or not service:return False
+    if node==stop_node:
+        if len(calls)!=1 or len(replies)!=1 or len(local)!=1 or media or responses:return False
+        c,r,l=calls[0],replies[0],local[0]
+        return (l.start()<c.start()<r.start()<complete[0].start() and
+            int(c[1])==int(r[1])==service.get('peer_method') and
+            c[2]==l[2]==b'04020102' and r[2]==l[3]==b'040201000200' and l[1]==b'0')
+    if calls or replies or local or len(media)!=1 or len(responses)!=1:return False
+    m,r=media[0],responses[0]
+    return (m.start()<r.start()<complete[0].start() and int(m[1])==service.get('local_method') and
+        int(m[2])>0 and m[2]==r[1] and m[3]==r[2]==b'0' and
+        m[4]==b'04020102' and r[3]==b'040201000200')
+
+
+def application_stop_checks(data,node,stop_node,service=None):
     """Independent short stop observation; never changes the PCM verdict."""
     def rows(prefix,tag):
         marker=b'['+prefix+b'] '+tag+b' '
@@ -36,6 +59,7 @@ def application_stop_checks(data,node,stop_node):
     down=[r for r in rows(b'AUDIOCTRL',b'CONNECTION') if r[1].get('state')==2]
     ops={op:[r for r in events if r[1].get('op')==op] for op in (3,4,5)}
     checks={'valid_nodes':node in (1,2) and stop_node in (1,2),
+            'selected_stop_method_wire':application_stop_wire_checks(data,node,stop_node,service),
             'all_events_success':len(events)==6 and [e.get('op') for _,e in events]==list(range(6)) and all(e.get('type')==e.get('result')==e.get('irq')==0 for _,e in events),
             'control_retirement_reported':len(rows(b'AUDIOCTRL',b'END'))==1,
             'one_boot':data.count(b'[AUDIOPCM] BOOT ')==data.count(b'[AUDIOCTRL] BOOT ')==1,

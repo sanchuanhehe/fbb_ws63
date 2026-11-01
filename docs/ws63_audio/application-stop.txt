@@ -89,3 +89,82 @@ Aggregate deadline follow-up (after4db97993)
   First G-initiated hardware run on4db97993 completed in480629us with complete
   STOP/RELEASE and clean pools on both ends; full evidence follows separately.
   Node2-stop r1 builds predate this aggregate deadline fix and are not flashed.
+
+Two-board application-stop hardware milestone (2026-11-02)
+  G/client23121305,node1; T/server23121301,node2. These trials alternate the
+  application STOP initiator, NOT the physical G/T mapping. Both capture45s;
+  actual PCM is about400ms before stop, not45s continuous audio.
+
+  control-pcm-appstop1-20261102-r2, source4db97993:
+    G's40th formal RX callback (Host15,irq0) called the public stop API. The Host
+    accepted protocol teardown, cancelled recovery, completed STOP generation2
+    and RELEASE generation3 before parent disconnect. Source submissions41 at
+    stop acceptance and41 at report; request-to-RELEASE/report upper observation
+    480629us. G RX40/consume34; T submit46,RX41/consume39. No content/duplicate/
+    zero-fill errors on either end. Both public pools0,credit2; native TX ledger
+    and original RX ownership checks pass. Host peak2968,current544,size8192.
+
+  control-pcm-appstop2-20261102-r2, sourcee4ccd179:
+    T's40th formal RX callback (Host15,irq0) initiated STOP. Node1 still performed
+    the fixture's RELEASE; both public completions precede actual disconnect.
+    T submissions42 at acceptance and42 at completion, local request-to-RELEASE
+    callback439884us. T RX40/consume34; G submit46,RX42/consume40. Both ends have
+    content/duplicate/zero-fill0,public pools0,credit2. Host peak G2968/T3364,
+    current544,size8192,overflow0;3364 matches the retained historical peak.
+    Signed images build-pcm-appstop2-node{1,2}-20261102-r2:
+      node1 1de82e381a3f713afaa4e7db11f766e38a356fa0ea28b47dda4b9c91b02e1a88
+      node2 ac306d41bff8382acde4a5c6c1195a159099cec38eaadb8fa6d496491cecf6af
+    Both builds pass13 recovery link checks and timer audits. Component SRAM
+    input69626B,writable69612B; selected OPEN2480B remains partial.
+
+  Both trials: connection notifications2/2,SSAP42/42, pending/rejected/fault0;
+  original native consumers remain sole payload/free owners. No recovery begins
+  in the captured post-stop interval. This does not prove indefinite silence,
+  simultaneous stop, pre-init/commissioning cancellation, or1000 restart cycles.
+  The two timing observations have different endpoints (first includes report
+  scheduling; second timestamps the RELEASE callback) and different initiators.
+  They are not a latency improvement benchmark or PCM E2E measurement.
+
+  Original aggregate reports remain FAIL and match their first independent
+  replay exactly. Node1-stop fails original >=100-frame and TX-success gates;
+  TX status remains UNCONFIRMED, not an air failure claim. Node2-stop also fails
+  three original checks hard-coded to node1-originated STOP: pcm_method_wire,
+  pcm_service_wire,pcm_final_response_order. Direct source/log review confirms
+  T sent04020102 on discovered handle17, G deferred reply040201000200 with epoch3,
+  T received it before STOP completion; G later sent RELEASE050201010201 and T
+  responded050201000200. No wire format or original result was changed.
+
+  Strengthened separate application_stop_observation now checks actual selected
+  STOP initiator, discovered method handle, exact request/response, local stop
+  result or peer deferred epoch, and response before completion. New tests reject
+  wrong handle/value/epoch/error;34 PCM parser tests pass in
+  application-stop-parser-regression-20261102-r2.log. independent-replay-r2.json
+  adds this check; ALL original fields/gates outside the separate observation
+  are unchanged. Both nodes pass the bounded stop observation in each trial;
+  full_acceptance=false. This is not a replacement for complete standard wire
+  interop, encrypted stop, fault recovery, ordinary SLE or M5 acceptance.
+
+  Evidence:artifacts/ws63-audio/application-stop-evidence-20261102-r1/release.json
+  pins710 files, including four retained132-file component snapshots matched to
+  the exact source commits above, ELF/map/firmware/build/stack/timer/flash, original
+  UART/campaign/FAIL reports and both independent replays. verify.py retains the
+  one-off collection command. Node1-stop r1 and node2-stop r1 builds were not
+  flashed; they remain historical development outputs. Current installed pair
+  is the sourcee4ccd179 node2-stop candidate, default-off fixture enabled.
+
+  Reproduce using the earlier build command with --pcm-stop-node 1 or
+  --pcm-stop-node 2, then authorized
+  serial_flash.py and:
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/BUILD_NODE1 --node2-build artifacts/ws63-audio/BUILD_NODE2 --client-serial 23121305 --seconds 45
+    python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW --output artifacts/ws63-audio/NEW/independent.json
+  Analyzer aggregate exit1 is expected for the short stop fixture; read the
+  separate stop observation and retain all failing original requirements.
+
+Next cancellation obligations
+  Before-init stage0 still accepts a cancellation flag without a verified stop
+  completion path; initialization can subsequently advance despite CANCELLED.
+  Reject that unavailable request or keep an explicit terminal intent through
+  initialization, and add a control-level model. Partial commissioning still
+  faults rather than rolling back normally. Test backoff cancellation, simultaneous
+  STOP, source/credit backpressure and late connections on hardware, then return
+  to continuous PCM, recovery timing,security and ordinary SLE. M0-M5 ACTIVE.

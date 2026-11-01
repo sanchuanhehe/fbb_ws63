@@ -1395,3 +1395,8 @@ Application-initiated active PCM stop (test fixture)
   pinned SDK/toolchain; serial_flash/control_campaign still flash/reset devices.
   Contract, evidence and remaining commissioning/cancellation cases:
   docs/ws63_audio/application-stop.txt.
+  Stop observation also checks the selected initiator's discovered SSAP method
+  handle, exact STOP request/response, peer deferred epoch and completion order.
+  It does not alter historical node1-only method/response predicates; their
+  failures remain visible in node2-initiated trials. All evidence outputs are
+  read-only fresh replays, with original reports retained.

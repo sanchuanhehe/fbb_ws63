@@ -1,5 +1,6 @@
 import unittest
 from pcm_session_evidence import application_stop_checks
+SERVICE={'local_method':17,'peer_method':17}
 
 
 def trace(node=1,stop_node=1):
@@ -10,6 +11,12 @@ def trace(node=1,stop_node=1):
         lines += ['[AUDIOPCM] APP_STOP_REQUEST result=0 received=40 tid=15 irq=0',
                   '[AUDIOCTRL] APPLICATION_STOP generation=1 result=0 path=protocol irq=0',
                   '[AUDIOCTRL] RECOVERY_CANCEL generation=1 irq=0']
+        lines += ['[AUDIOCTRL] SERVICE_LOCAL opcode=4 error=0 request=04020102 response=040201000200 irq=0',
+                  '[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=4 handle=17 value=04020102 irq=0',
+                  '[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=4 handle=17 value=040201000200 irq=0']
+    else:
+        lines += ['[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=3 error=0 value=04020102 irq=0',
+                  '[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=3 error=0 value=040201000200 irq=0']
     lines += ['[AUDIOPCM] EVENT type=0 op=4 result=0 state=3 sync=0 generation=2 irq=0',
               '[AUDIOPCM] EVENT type=0 op=5 result=0 state=0 sync=0 generation=3 irq=0']
     if node==stop_node:
@@ -27,7 +34,7 @@ class StopEvidence(unittest.TestCase):
     def test_both_initiators_and_peers(self):
         for stop in (1,2):
             for node in (1,2):
-                result=application_stop_checks(trace(node,stop),node,stop)
+                result=application_stop_checks(trace(node,stop),node,stop,SERVICE)
                 self.assertTrue(result['pass'],result)
                 self.assertFalse(result['full_acceptance'])
                 if node==stop:self.assertEqual(result['metrics']['request_to_local_release_us'],100000)
@@ -47,9 +54,15 @@ class StopEvidence(unittest.TestCase):
                   raw.replace(b'[AUDIOCTRL] END',b'[AUDIOCTRL] MISSING'),
                   raw+b'[AUDIOCTRL] RECOVERY_BEGIN generation=2\n',
                   raw.replace(b'irq=0',b'irq=1')]
-        for bad in variants:self.assertFalse(application_stop_checks(bad,1,1)['pass'],bad)
-        self.assertFalse(application_stop_checks(raw,2,1)['pass'])
-        self.assertFalse(application_stop_checks(trace(2,1),2,2)['pass'])
+        variants += [raw.replace(b'value=04020102',b'value=04020103'),raw.replace(b'handle=17',b'handle=18'),
+                     raw.replace(b'040201000200',b'040201010200')]
+        for bad in variants:self.assertFalse(application_stop_checks(bad,1,1,SERVICE)['pass'],bad)
+        self.assertFalse(application_stop_checks(raw,2,1,SERVICE)['pass'])
+        self.assertFalse(application_stop_checks(trace(2,1),2,2,SERVICE)['pass'])
+        peer=trace(2,1)
+        for bad in (peer.replace(b'epoch=3 error=0 value=040201000200',b'epoch=4 error=0 value=040201000200'),
+                    peer.replace(b'handle=17',b'handle=18'),peer.replace(b'error=0',b'error=1')):
+            self.assertFalse(application_stop_checks(bad,2,1,SERVICE)['pass'],bad)
 
 
 if __name__=='__main__':unittest.main()

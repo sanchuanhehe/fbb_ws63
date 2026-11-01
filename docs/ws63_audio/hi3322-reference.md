@@ -554,3 +554,14 @@ Implementation: `audio_control.c` transition serial/fault poll and
 late-connect/cancel hardware behavior is not yet proven. The precise offsets,
 hashes, reproduction and outstanding graceful-stop work are recorded in
 `reconnect-manager.txt`. No Hi3322 timer, private offset or state byte was ported.
+
+## H23: Application stop uses native release and distinct completion evidence
+
+The existing Hi3322 release-versus-notification evidence remains the design
+reference; no new Hi3322 hardware or ABI equivalence is asserted. WS63 source
+4db97993/e4ccd179 routes active stop through real STOP/RELEASE, preserves original
+request time and retains outstanding TX on timeout. Both application initiators
+were exercised in separate two-board short trials; request acceptance, actual
+native retirement, formal public completion and cancellation are reported
+separately. See application-stop.txt for exact firmware hashes, epochs, logs,
+aggregate-deadline model tests and remaining early-cancel/long-run boundaries.

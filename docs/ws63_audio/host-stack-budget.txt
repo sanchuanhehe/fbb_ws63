@@ -614,3 +614,12 @@ Late parent-close candidate, base7e20d016d (2026-11-02)
   peak2968/current544/size8192/overflow0 (including fault/retired/resumed phases).
   Evidence:late-close-evidence-20261102-r1. Historical3364 peak is not discarded;
   encrypted paths and a full context/ROM bound remain unmeasured.
+
+Active application-stop fixtures (2026-11-02)
+  build-pcm-appstop1-node{1,2}-20261102-r2/source4db97993: SRAM inputs69618B,
+  writable69604B. appstop2 corresponding r2/sourcee4ccd179:69626/69612B. Lower
+  than restart builds because two-cycle fixture snapshots are disabled; not a
+  data-pool memory optimization or complete RAM budget. OPEN2480B remains partial.
+  Hardware node1-stop G/T peaks2968/2968; node2-stop2968/3364,all size8192,
+  current544,overflow0. Historical3364 retained. Evidence application-stop-evidence-
+  20261102-r1, details application-stop.txt. Encryption/all context bounds open.

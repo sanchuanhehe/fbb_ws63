@@ -250,7 +250,7 @@ def analyze(out, *, result_path=None):
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
             if expected.get('pcm_stop_test_node'):
-                boards[sn]['application_stop_observation']=application_stop_checks(pcm_raw,expected['node'],expected['pcm_stop_test_node'])
+                boards[sn]['application_stop_observation']=application_stop_checks(pcm_raw,expected['node'],expected['pcm_stop_test_node'],service_row)
             if expected.get('pcm_restart_experiment'):
                 boards[sn]['restart_observation']=restart_observation(pcm_raw,expected['node'])
             boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
