@@ -185,6 +185,27 @@ def audit_service_channel_link(disassembly):
     return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks}
 
 
+def audit_pcm_host_stack_inputs(out):
+    """Pin and retain the cross-object create_thread ABI before --wrap usage."""
+    out.mkdir(exist_ok=False)
+    inputs=(('bt','libbt_host.a','osdep.c.obj','a3d5ae2b862c35a86c9e66d61ee1637fa2be816688ac0b6a4d9e11946e52ec30'),
+            ('bg_common','libbg_common.a','fsm.c.obj','c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5'))
+    records=[];assembly={}
+    for folder,lib,obj,pin in inputs:
+        path=ROOT/'src/protocol/bt/host'/folder/'ws63-liteos-app'/lib
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=pin:raise RuntimeError('Host stack ABI library changed: '+lib)
+        target=out/obj;target.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',path,obj]))
+        asm=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',target],text=True)
+        (out/(obj+'.asm')).write_text(asm);assembly[obj]=asm
+        records.append({'library':str(path),'sha256':pin,'object':obj})
+    osdep=assembly['osdep.c.obj'];fsm=assembly['fsm.c.obj']
+    body=re.search(r'<create_thread>:\n(.*?)(?=\nDisassembly|\Z)',osdep,re.S).group(1)
+    if not (re.search(r'lui\s+a3,0x1',body) and re.search(r'li\s+a4,11',body) and 'sys_bt_thread_new' in body and 'create_thread' in fsm):
+        raise RuntimeError('Pinned schedule thread calling convention changed')
+    (out/'manifest.json').write_text(json.dumps({'inputs':records,'native_bytes':4096,'pcm_bytes':8192,'priority':11,
+        'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
+
+
 def audit_pcm_session_link(disassembly):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
@@ -198,11 +219,18 @@ def audit_pcm_session_link(disassembly):
         'endpoint_requests_public_control':('audio_pcm_endpoint_poll','audio_request'),
         'endpoint_submits_public_pcm':('audio_pcm_endpoint_poll','audio_submit'),
         'backend_submits_real_service':('audio_session_backend_transmit','audio_service_session_pcm_submit'),
+        'schedule_creation_wrapped':('init_schedule','__wrap_create_thread'),
+        'pcm_thread_uses_native_creator':('__wrap_create_thread','sys_bt_thread_new'),
+        'other_threads_use_original':('__wrap_create_thread','create_thread'),
+        'host_checks_watermark':('ws63_audio_control_poll','ws63_host_stack_report'),
+        'watermark_uses_kernel_info':('ws63_host_stack_report','LOS_TaskInfoGet'),
     }
     checks={}
     for label,(caller,callee) in edges.items():
         found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         checks[label]=bool(found and '<'+callee+'>' in found.group(1))
+    wrapper=re.search(r'^[0-9a-f]+ <__wrap_create_thread>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    checks['pcm_stack_8192']=bool(wrapper and re.search(r'lui\s+a3,0x2',wrapper.group(1)))
     if not all(checks.values()): raise RuntimeError('Public PCM call-site audit failed: '+repr(checks))
     return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks}
 
@@ -243,6 +271,7 @@ def main():
     if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
+    if a.pcm_session:audit_pcm_host_stack_inputs(out/'host-stack-abi')
     provenance=repository_state()
     if a.service_config and not a.service_properties: p.error('--service-config requires --service-properties')
     if a.service_channel and (not a.service_config or not a.control_node or a.iob_establish or a.map_update):
@@ -363,6 +392,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'pcm_observation_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,'service_event_audit':a.service_config and not a.service_channel,

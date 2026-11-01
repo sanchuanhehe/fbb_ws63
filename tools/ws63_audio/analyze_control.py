@@ -83,7 +83,7 @@ def analyze(out, *, result_path=None):
         checks={
             'public_pcm_evidence_supported':(configured and b'[AUDIOPCM]' in raw) if pcm_session else b'[AUDIOPCM]' not in raw,
             'expected_boot':start>=0 and raw.count(b'[AUDIOCTRL] BOOT')==1,
-            'no_failure':b'[AUDIOCTRL] FAIL' not in raw and b'APP|exception:' not in raw and 'error' not in manifest,
+            'no_failure':b'[AUDIOCTRL] FAIL' not in raw and b'APP|exception:' not in raw and b'SP error!' not in raw and 'error' not in manifest,
             'connected':bool(re.search(rb'CONNECTION id=\d+ state=1 reason=\d+ irq=0',data)),
             'info':bool(re.search(rb'INFO client=0 conn=\d+ status=0x0 mtu=251',data)),
             'discovery':bool(re.search(rb'DISCOVERY client=0 conn=\d+ status=0x(?:0|b|8000610b)\r?\n',data)),

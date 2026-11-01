@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Bounded static evidence, NOT a whole-program stack/heap safety proof."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+READELF = ROOT / 'src/tools/bin/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl/bin/riscv32-linux-musl-readelf'
+OPEN = ['ws63_audio_control_poll', 'audio_service_session_channel_poll',
+        'ws63_service_channel_poll', 'work', 'ws63_native_channel_open',
+        'ws63_native_iob_translate', 'audio_iob_plan_build',
+        'audio_iob_wire_encode', 'transfer']
+
+
+def sections(text):
+    result = []
+    for line in text.splitlines():
+        m = re.match(r'\s*\[\s*(\d+)\]\s+(\S+)\s+\S+\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\S+\s+(\S+)', line)
+        if m:
+            idx, name, address, size, flags = m.groups()
+            result.append(dict(index=idx, name=name, address=int(address, 16), size=int(size, 16), flags=flags))
+    return result
+
+
+def functions(symbols, sect):
+    executable = {s['index'] for s in sect if 'AX' in s['flags']}
+    result = []
+    for line in symbols.splitlines():
+        p = line.split()
+        if len(p) >= 8 and p[3] == 'FUNC' and p[6] in executable and int(p[2]):
+            result.append(dict(address=int(p[1], 16), size=int(p[2]), name=p[7]))
+    return sorted(result, key=lambda f: (f['address'], f['name']))
+
+
+def instructions(assembly):
+    result = []
+    for line in assembly.splitlines():
+        # Require an objdump instruction column, not symbol headings or data.
+        m = re.match(r'^\s*([0-9a-f]+):\s+((?:[0-9a-f]{4,8}\s+)+)\s*([a-z][a-z0-9.]*)\s*(.*)$', line)
+        if m:
+            address, _, op, args = m.groups()
+            result.append((int(address, 16), op, args.split(' #')[0].strip()))
+    return sorted(result)
+
+
+def adjustment(op, args):
+    if op in ('push', 'pop', 'popret'):
+        m = re.search(r',(-?\d+)\s*$', args)
+        if m:
+            return -int(m[1])  # Positive = bytes reserved below incoming SP.
+    if op in ('addi', 'add'):
+        m = re.fullmatch(r'sp,sp,(-?(?:0x[0-9a-f]+|\d+))', args)
+        if m:
+            return -int(m[1], 0)
+    return None
+
+
+def analyze_function(f, insns, known):
+    body = [i for i in insns if f['address'] <= i[0] < f['address'] + f['size']]
+    reserve = 0
+    entry = True
+    adjustments, calls, unknown = [], [], []
+    for address, op, args in body:
+        delta = adjustment(op, args)
+        if delta is not None:
+            adjustments.append(dict(address=address, instruction=f'{op} {args}', delta=delta, entry=entry))
+            if entry:
+                reserve += delta
+        elif re.match(r'(?:sp,)', args) and op not in ('sw', 'sd', 'sb', 'sh'):
+            unknown.append(dict(address=address, reason='unmodeled SP write', instruction=f'{op} {args}'))
+        direct = op in ('jal', 'jal16', 'j', 'j16', 'call', 'tail')
+        target = re.search(r'(?:^|,)([0-9a-f]+)\s+<([^>]+)>', args) if direct else None
+        if target:
+            dest = int(target[1], 16)
+            # Compiler local outlined thunks are NOT a new independent frame.
+            kind = ('local_thunk' if f['address'] <= dest < f['address'] + f['size'] else
+                    'direct_call' if op in ('jal', 'jal16', 'call') else 'tail_or_outlined_jump')
+            calls.append(dict(address=address, target=dest, symbol=target[2], kind=kind,
+                              boundary='ELF function' if dest in known else 'ROM/absolute/unresolved'))
+        elif op in ('jalr', 'jr') and args not in ('ra', 'zero,0(ra)'):
+            unknown.append(dict(address=address, reason='indirect call/jump', instruction=f'{op} {args}'))
+        if direct or op.startswith('b') or op in ('jalr', 'jr', 'ret', 'popret'):
+            entry = False
+    return dict(**f, entry_reserved=reserve, adjustments=adjustments, edges=calls,
+                unknown=unknown, later_reservations=[a for a in adjustments if not a['entry'] and a['delta'] > 0])
+
+
+def path_evidence(rows, names):
+    selected = []
+    for name in names:
+        matches = [r for r in rows if r['name'] == name]
+        if len(matches) != 1:
+            return dict(names=names, error=f'ambiguous/missing ELF FUNC: {name}', matches=len(matches))
+        selected.append(matches[0])
+    edges = []
+    for a, b in zip(selected, selected[1:]):
+        actual = [e for e in a['edges'] if e['target'] == b['address']]
+        edges.append(dict(caller=a['name'], callee=b['name'], evidence=actual))
+    return dict(functions=[{k: r[k] for k in ('name', 'address', 'entry_reserved')} for r in selected],
+                edges=edges, all_edges_present=all(e['evidence'] for e in edges),
+                entry_sum=sum(r['entry_reserved'] for r in selected),
+                note='Selected entry reservation sum only; tail calls, thunks, indirect dispatch, ROM and context need separate review. Not a peak bound.')
+
+
+def memory_rows(map_text, source, sect):
+    names = {p.name + '.obj' for p in source.rglob('*.c') if 'tests' not in p.relative_to(source).parts}
+    rows = []
+    pending = None
+    for line in map_text.splitlines():
+        m = re.match(r'^ (\.[^\s]+)\s*(.*)$', line)
+        if m:
+            pending = m[1]
+            rest = m[2]
+        else:
+            rest = line.strip()
+        m = re.fullmatch(r'0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(.+\.a\(([^)]+)\))', rest)
+        if not m or not pending:
+            continue
+        address, size = int(m[1], 16), int(m[2], 16)
+        if m[4] not in names or not size:
+            continue
+        container = [s for s in sect if 'A' in s['flags'] and s['address'] <= address and address + size <= s['address'] + s['size']]
+        if len(container) != 1:
+            continue  # Discarded/nonallocated sections are not SRAM.
+        s = container[0]
+        rows.append(dict(section=pending, address=address, size=size, object=m[4], archive=m[3],
+                         output_section=s['name'], flags=s['flags'], sram=0xa00000 <= address < 0xb00000))
+    return rows
+
+
+def audit(build, out):
+    out.mkdir(parents=True, exist_ok=False)
+    elf = build / 'ws63-audio.elf'
+    sym = subprocess.check_output([str(READELF), '-sW', str(elf)], text=True)
+    sec = subprocess.check_output([str(READELF), '-SW', str(elf)], text=True)
+    (out / 'elf-symbols.txt').write_text(sym)
+    (out / 'elf-sections.txt').write_text(sec)
+    sect = sections(sec)
+    funcs = functions(sym, sect)
+    insns = instructions((build / 'linked.asm').read_text())
+    # Index once; avoid quadratic whole-image scans for every function.
+    import bisect
+    addresses = [i[0] for i in insns]
+    known = {f['address'] for f in funcs}
+    rows = [analyze_function(f, insns[bisect.bisect_left(addresses, f['address']):
+                                     bisect.bisect_left(addresses, f['address'] + f['size'])], known) for f in funcs]
+    mem = memory_rows((build / 'ws63-audio.map').read_text(), build / 'source', sect)
+    sram = [r for r in mem if r['sram']]
+    by_object = {}
+    for r in sram:
+        by_object[r['object']] = by_object.get(r['object'], 0) + r['size']
+    report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
+                  build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
+                       for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},
+                  open_path=path_evidence(rows, OPEN),
+                  dispatcher_frames=[r for r in rows if r['name'] in ('schedule_loop', 'execute')],
+                  functions=rows, memory=dict(sram_input_bytes=sum(r['size'] for r in sram),
+                      writable_sram_input_bytes=sum(r['size'] for r in sram if 'W' in r['flags']),
+                      code_or_readonly_non_sram_bytes=sum(r['size'] for r in mem if not r['sram']),
+                      by_object=by_object, input_sections=mem),
+                  compiler_stack_reports=[str(p) for p in build.rglob('*.su')],
+                  exclusions=['entry frames are not complete peak; later stack writes/reservations are explicitly listed',
+                              'unknown function pointers, ROM/absolute calls, native dispatch and interrupt/context saves',
+                              'SRAM inputs exclude padding, vendor objects, heap/task stacks and Controller EM',
+                              'source basename ownership is restricted to retained component source; inspect object rows for collisions',
+                              'ELF FUNC boundaries exclude OBJECT symbols/data headings; intra-function compiler thunks stay local'])
+    (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
+    shutil.copy2(__file__, out / 'stack_audit.py')
+    print(json.dumps(dict(open_path=report['open_path'], sram_input_bytes=report['memory']['sram_input_bytes']), indent=2))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('build', type=Path)
+    p.add_argument('output', type=Path, help='new directory under artifacts/')
+    a = p.parse_args()
+    if not a.output.resolve().is_relative_to(ROOT / 'artifacts'):
+        p.error('output must be under artifacts/')
+    audit(a.build, a.output)
+
+
+if __name__ == '__main__':
+    main()

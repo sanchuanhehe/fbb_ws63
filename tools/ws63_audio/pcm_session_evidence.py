@@ -19,6 +19,7 @@ def pcm_session_checks(data, node, role, service, properties):
     samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0 irq=0')
     ends=rows(rb'\[AUDIOPCM\] END node=(\d+) fault=(-?\d+) submitted=(\d+) skipped=(\d+) rejected=(\d+) received=(\d+) bad=(\d+) duplicate=(\d+) sent=(\d+) tx_error=(\d+) consumed=(\d+) zero=(\d+) irq=(\d+)')
     stats=rows(rb'\[AUDIOPCM\] STATS rx_bytes=(\d+) rx_late=(\d+) rx_duplicate=(\d+) rx_reordered=(\d+) rx_overflow=(\d+) tx_used=(\d+) rx_used=(\d+) credits=(\d+) tx_high=(\d+) rx_high=(\d+) verified=(\d+) unverified=(\d+) local_max_us=(\d+)')
+    stack=rows(rb'\[AUDIOPCM\] HOST_STACK tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 irq=0')
     checks={}
     for label,found,prefix in [('bind',bind,b'SERVICE_CHANNEL_BIND '),('ready',ready,b'SERVICE_CHANNEL_READY '),
             ('retired',retired,b'SERVICE_CHANNEL_RETIRED '),('close',closed,b'PCM_CONFIG_CLOSE '),
@@ -36,6 +37,8 @@ def pcm_session_checks(data, node, role, service, properties):
                 'tx_success','cleanup','ordering','final_response_order'):
         checks['pcm_'+key]=False
     row={'samples':[], 'scope':'short plaintext public callback experiment; no calibrated E2E or M5 pass'}
+    checks['pcm_host_stack']=len(stack)==data.count(b'[AUDIOPCM] HOST_STACK ')==1 and 0<int(stack[0][1])<=7168 and int(stack[0][2])<=int(stack[0][1])
+    if len(stack)==1:row['host_stack']={'bytes':8192,'peak':int(stack[0][1]),'current':int(stack[0][2])}
     if ends:
         names='node fault submitted skipped rejected received bad duplicate sent tx_error consumed zero irq'.split()
         row['counts']=dict(zip(names,map(int,ends[0].groups())))

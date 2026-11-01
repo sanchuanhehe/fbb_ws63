@@ -1,0 +1,181 @@
+PCM Host stack budget — 2026-11-01
+===================================
+Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
+
+Observed failure (not a modeled success)
+-----------------------------------------
+artifacts/ws63-audio/control-pcm-session-20261101-r1 is the first real public PCM
+entry trial, using build-pcm-session-node1/node2-20261101-r1 and the corresponding
+flash-pcm-session-301/305 artifacts. Its original verdict remains FAIL.
+23121305/node2/T completed service configuration and received LLCP opcode34, then
+LiteOS reported schedule_loop task15 SP0xa4f510 below stack base0xa4f650; stack
+size0x1000, recorded peak0xfe4 (99%). The full exception/task/heap dump and reboot
+are in23121305.uart.bin.23121301/node1/G timed out ENABLE with result-8 and zero
+submissions/RX. No formal PCM success occurred in this round. The capture stopped
+on exception and retains the complete raw failure; do not reuse this as a pass.
+
+Pinned task-creation ABI and repair
+----------------------------------
+libbg_common.a(fsm.c.obj) init_schedule passes schedule_loop as the single
+argument to create_thread. libbt_host.a(osdep.c.obj) create_thread passes name,
+entry, NULL,4096,priority11 to sys_bt_thread_new; sys_bt_thread_new supplies that
+stack size to osal_kthread_create and returns the native task ID.
+Pins checked by build_audio.py before every PCM build:
+ libbt_host.a:a3d5ae2b862c35a86c9e66d61ee1637fa2be816688ac0b6a4d9e11946e52ec30
+ libbg_common.a:c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+Original object/relocation disassembly and manifest are retained in each new
+build's host-stack-abi/. Vendor libraries are unchanged. Function pointers and
+arguments are based on these actual WS63 objects, not Hi3322 conventions.
+
+Only --pcm-session links --wrap=create_thread and ws63_host_stack.c. The wrapper
+compares the exact schedule_loop entry, calls sys_bt_thread_new with8192 bytes
+and unchanged priority11, and forwards all other entries to __real_create_thread.
+This is4KiB additional bounded startup allocation, not a per-frame allocation.
+The configured-channel and ordinary SDK entries retain native stack allocation.
+Correction,2026-11-01: the earlier draft counted only the first push and
+underestimated work as528B and plan_build as560B. Independent ELF-function
+audit now sums push AND following addi sp,sp,-N. work=528+416=944B,
+ws63_native_channel_open=544+208=752B, audio_iob_plan_build=560+208=768B.
+OPEN direct-call chain: control_poll256 -> session_channel_poll288 ->
+service_channel_poll16 -> work944 -> channel_open752 -> translate560 ->
+plan_build768 -> wire_encode288 -> transfer48 =3920B. All eight direct edges
+exist in the failed ELF. execute32 and schedule_loop32 bring the partial sum
+to3984B; vendor dispatch between them, indirect callees, ROM and context saves
+are NOT included. Do not sum sequential translate and start_negotiated paths.
+No exact overflowing instruction or exclusion of other corruption is claimed.
+The failed log reports heap free0x303ac=197548B; this is a task-stack budget
+failure hypothesis, not evidence of whole-device RAM exhaustion.
+
+After RELEASE, the Host task reads LOS_TaskInfoGet using the actual SDK header
+and reports size/peak/current/overflow. Its scratch structure is static Host-owned
+storage. The short campaign requires8192 bytes, no overflow and peak<=7168,
+leaving at least1024 bytes of measured margin. This does not bound future codec,
+security, deeper error paths or other native entry points; revisit budget when
+those paths are implemented. Do not disable kernel overflow detection.
+
+Validation / reproduction
+---------------------------
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ artifacts/ws63-audio/host-pcm-stack-20261101-r1:33 sanitizer groups PASS.
+New model checks exact entry routing,8192/priority11, fallback, kernel info failure,
+wrong task, overflow, wrong allocation and insufficient headroom. It is not native
+stack evidence. Firmware link audit additionally requires init_schedule->wrapper,
+wrapper->native creator/original fallback,8192 immediate and actual watermark API.
+
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+ artifacts/ws63-audio/pcm-stack-evidence-python-20261101-r1.log:18 groups PASS.
+ python3 -m unittest discover -s tools/ws63_audio -p test_control.py
+ artifacts/ws63-audio/pcm-stack-control-python-20261101-r1.log:19 PASS.
+The verifier now rejects SP error text and requires the actual HOST_STACK record.
+
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node NODE --service-db --service-properties --service-config --service-channel --pcm-session
+Candidate builds:build-pcm-stack-node1-20261101-r1 and
+build-pcm-stack-node2-20261101-r1 under artifacts/ws63-audio/.
+Hardware retest/result is appended only after actual capture. No success inferred
+from allocating a larger stack. Full M0-M5, calibrated latency, encrypted traffic,
+recovery/role exchange and complete SLE remain unfinished.
+
+Hardware retest (completed, still FAIL overall)
+-----------------------------------------------
+artifacts/ws63-audio/control-pcm-stack-20261101-r1, original control-result.json
+and separately generated independent-replay.json are identical: FAIL. Only the
+per-board pcm_tx_success gate fails; both-direction method/response matching and
+all other recorded short-trial checks pass. This is NOT full protocol acceptance.
+
+                               23121301/node1/G    23121305/node2/T
+submitted                      201                 205
+source skipped / rejected      6 /93               4 /99
+formal RX valid frames/bytes    200 /64000          201 /64320
+content errors/app repeats/ISR  0 /0 /0             0 /0 /0
+actual TX success / error       0 /201              0 /205
+digital valid / zero fill       196 /98             196 /77
+RX late/duplicate/reordered     0 /0 /0             2 /0 /0
+local residence max(us)         61075               60525
+Host stack bytes /peak/current  8192 /4040 /400      8192 /4040 /400
+
+Both followed real DISCOVER/CONFIGURE/OPEN/START/STOP/RELEASE transactions and
+public completion events. Only the formal task application callbacks count RX;
+the first four digests per node independently reproduce the opposite-node ramp.
+STOP/RELEASE retired native queues, TXPD/buffers and public TX/RX pools to0;
+credits returned to2. Node2 queued/ACKed one real termination; node1 received it.
+Both parent links/SSAP owners then closed. No stack exception appeared this run.
+The kernel watermark describes touched stack bytes; it is not a mathematical
+bound on reserved-but-untouched frames or future error/security/callback paths.
+Retain the observed SP violation from the original4KiB build even though this
+8KiB run reports a4040-byte written watermark; do not infer4KiB was safe.
+
+Both corrected images have config27/Host21/LLCP63/service12/public-PCM16 audits
+passing. Signed SHA256:
+ node1:caf6e9810b9b3dc783ea78ced3de7cd220cec28866d37b305c21cd56f5c0e956
+ node2:77fef4f60472e05d7a8fb25ea9225f2363e0bf19566f5926c3c557772b6cb296
+Flash evidence:artifacts/ws63-audio/flash-pcm-stack-301-20261101-r1 and
+flash-pcm-stack-305-20261101-r1. Exact commit/source matches and raw log hashes:
+artifacts/ws63-audio/host-stack-budget/release.json. No role exchange in this round.
+
+Next concrete failures
+-----------------------
+All native TX returns map to errors despite positive formal peer RX. Do not
+change this to success merely because RX exists. Re-audit original Controller
+flush/retirement and Host credit-event semantics, then expose a truthful public
+completion contract and preserve unknown ACK/delivery quality separately.
+Current evt_task_gle_iob_status checks descriptor+10 bit7 OR descriptor+8 bit7;
+flush_and_free_txnode also retires on flush-clock expiry. The original
+native_evt_task_gle_iob_tx_node_free frees EM/TXPD and returns a resource count;
+event_send_tx_complete_event carries handle/count, not a per-SDU peer ACK status.
+These are static evidence in build-pcm-stack-node2-20261101-r1/linked.asm, not
+proof that every native return was transmitted or remotely acknowledged.
+
+Two native credits plus Host tick cadence reject many periodic source frames;
+no100SDU/s or99.9% claim is supported. Investigate actual return/programming
+times, credit notification and absolute source-to-radio alignment before larger
+load or buffering changes. Preserve valid callback counts, zero fill and all
+errors separately. LOCAL residence is not calibrated E2E latency. Next remain
+TX semantics/rate, role exchange, restart/recovery,20ms,security/full SLE and M5.
+
+Reproducible static audit and separate memory accounts
+------------------------------------------------------
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/build-pcm-session-node2-20261101-r1 artifacts/ws63-audio/NEW_AUDIT
+ python3 -m unittest discover -s tools/ws63_audio -p test_stack_audit.py
+Outputs:stack-audit-failure-20261101-r1 and stack-audit-8k-20261101-r1 under
+artifacts/ws63-audio; both OPEN entry sums3920B. The8KiB candidate changes
+allocation, NOT this chain. Five parser/counterexample groups pass in
+stack-audit-tests-20261101-r1.log. Tool archives its source, ELF symbols/sections,
+input hashes, per-function stack adjustments, later reservations, direct/tail/
+local-thunk edges and unresolved indirect/ROM boundaries. ELF FUNC address/size
+filters exclude the OBJECT named work and data regions; internal outlined thunks
+are not added as independent frames. No compiler .su exists in these retained
+builds; output records this absence. Entry sum is NOT worst-case stack analysis.
+
+Failed component SRAM input segments sum61303B (59.866KiB), independently matching
+the supplied audit:61289 writable +14 executable helper bytes. Candidate61395B.
+Totals exclude link padding, vendor objects, dynamic allocations and peak, shared
+Host and other task stacks, and Controller EM. Code/read-only flash inputs are
+separately listed, never added to SRAM. These are NOT full platform RAM budgets.
+Largest failed-build objects:SSAP bindings23376B; public context13912B;
+service channel9776B; native RX queue8160B. Input segment rows retain addresses,
+object and section provenance. Source-basename ownership uses the retained
+component source tree, excludes tests and must be checked for future collisions.
+Public TX8/RX12 each reserve640B:12800B payload even in320B experiments.
+
+RX copies currently have distinct lifetimes:
+1. platform/ws63_native_iob.c queue[12]: bounded ISR copy out of Controller EM,
+   then descriptor released; task drain pins the record until callback return.
+2. core/audio_periodic.c slots[12]: counter-based PDU reassembly, deadline,
+   duplicate suppression; complete/expired SDU delivered with borrowed storage,
+   then slot freed. In the current single-PDU profile, lifetime is usually one
+   synchronous task call, so this is a future optimization candidate.
+3. core/audio_core.c public rx[12]: copies complete SDUs for application delivery
+   and60ms digital playout; holds until consumed/expired/stop, independent of
+   native descriptor lifetime. Callback borrow and later sink cannot outlive
+   the pool slot. It is not interchangeable with the ISR queue.
+No pool was shrunk in this milestone. Full fragmentation, slow-consumer and
+security memory peaks remain unmeasured. Host stack8192 is a separate dynamic
+startup allocation (+4096 compared with native); native queues/EM, vendor Host/
+Controller allocation and concurrent dynamic peak require separate accounting.
+
+Next priority from side-thread audit: reduce transactional large-object overlap,
+retain parent/time/resource revalidation and reentry/generation guards, then
+record bounded watermarks at configuration/OPEN/START/steady/STOP/RELEASE and
+failure/recovery phases. Current instrumentation only records after RELEASE;
+no earlier phase coverage is claimed. Only after candidate static/model/build
+verification resume hardware, TX semantics/rate, role exchange and resource tests.

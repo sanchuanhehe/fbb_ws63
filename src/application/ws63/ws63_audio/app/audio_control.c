@@ -6,6 +6,7 @@
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "audio_pcm_endpoint.h"
 #include "ws63_platform.h"
+#include "ws63_host_stack.h"
 static unsigned pcm_attached;
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
@@ -586,6 +587,8 @@ void ws63_audio_control_poll(void *unused)
         int pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
         if(!pcm_result)return;
+        audio_result stack_result=ws63_host_stack_report();
+        if(stack_result!=AUDIO_OK) { fail("pcm_host_stack",(unsigned)stack_result);return; }
 #elif defined(WS63_AUDIO_SERVICE_CHANNEL)
         int channel_result=configured_channel_exercise();
         if(channel_result<0) { fail("configured_channel",(unsigned)channel_result);return; }

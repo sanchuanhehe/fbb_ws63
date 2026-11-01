@@ -990,3 +990,26 @@ The analyzer neither flashes nor resets. control_campaign.py does reset both
 boards; use serial_flash.py only with the matching authorized application images.
 A partial trace remains failed; source/frame digest checks do not prove every
 frame captured externally or provide a calibrated cross-device time mapping.
+
+PCM Host stack budget
+---------------------
+--pcm-session pins libbt_host/libbg_common ABI and retains osdep/fsm object
+disassembly in BUILD/host-stack-abi/. Only schedule_loop receives8192 bytes
+(priority11 unchanged); other create_thread entries use the original function.
+The short hardware verifier requires kernel HOST_STACK size/peak/overflow data
+and at least1024B observed headroom. It does not claim a worst-case static bound.
+Failure and retest evidence:docs/ws63_audio/host-stack-budget.txt. No new tool
+entry or device action beyond the documented build/flash/reset commands.
+
+Host stack and component SRAM audit (read-only; NO flash/reset/device access)
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_AUDIT
+  python3 -m unittest discover -s tools/ws63_audio -p test_stack_audit.py
+Requires Python3 and the bundled RISC-V readelf. Input: retained ELF/map/linked.asm,
+manifest and component source. Output: new directory with hashes, ELF tables,
+audit.json, archived tool. Recognizes push plus extra SP adjustment; reports
+entry reservations, later adjustments, indirect calls/ROM boundaries and selected
+OPEN call edges. FUNC bounds filter data; duplicate FUNC names fail path selection.
+Optional compiler .su files are inventoried, not assumed available. This is NOT
+whole-program peak analysis. SRAM input sections exclude padding, vendor objects,
+heap/task stacks and Controller EM. See docs/ws63_audio/host-stack-budget.txt for
+corrected historical undercount, measured candidate, copy ownership and limits.

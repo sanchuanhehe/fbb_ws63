@@ -48,6 +48,7 @@ def trace(node,role=None,retry=False):
     event(5,0,3)
     out.extend([f'[AUDIOPCM] END node={node} fault=0 submitted=300 skipped=0 rejected=0 received=300 bad=0 duplicate=0 sent=300 tx_error=0 consumed=294 zero=0 irq=0',
         '[AUDIOPCM] STATS rx_bytes=96000 rx_late=0 rx_duplicate=0 rx_reordered=0 rx_overflow=0 tx_used=0 rx_used=0 credits=2 tx_high=2 rx_high=7 verified=0 unverified=294 local_max_us=60000',
+        '[AUDIOPCM] HOST_STACK tid=15 size=8192 peak=5000 current=640 overflow=0 irq=0',
         'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0'])
     return ('\n'.join(out)+'\n').encode()
 
@@ -75,7 +76,8 @@ class PublicPCMEvidence(unittest.TestCase):
                 (b'rx_bytes=96000',b'rx_bytes=95999'),(b'quality=0',b'quality=1'),(b'frame=0',b'frame=1'),
                 (b'bytes=320',b'bytes=319'),(b'op=4 result=0 state=3',b'op=4 result=0 state=4'),
                 (b'SERVICE_MEDIA_REQUEST',b'MISSING'),(b'SERVICE_MEDIA_REPLY',b'MISSING'),
-                (b'credits=2',b'credits=1'),(b'verified=0',b'verified=294')):
+                (b'credits=2',b'credits=1'),(b'verified=0',b'verified=294'),
+                (b'peak=5000',b'peak=7169'),(b'size=8192',b'size=4096'),(b'overflow=0 irq=0',b'overflow=1 irq=0')):
                 self.assertNotEqual(data,data.replace(old,new,1),(n,old))
                 self.assertFalse(all(self.parse(data.replace(old,new,1),n)[0].values()),(n,old))
             self.assertFalse(all(self.parse(data+data,n)[0].values()))

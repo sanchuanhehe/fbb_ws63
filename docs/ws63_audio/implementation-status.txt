@@ -1,14 +1,19 @@
 WS63 PCM audio implementation status
 ====================================
 2026-11-01. Goal ACTIVE; complete M0-M5 remain unfinished.
-Current source predecessor:0c79faaff83707b169f4df5f06f10bfd75ea8a80.
+Current source predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358.
 
-Latest entry: public-pcm-endpoint.txt adds explicit --pcm-session boot policy,
-actual application callbacks, Host public worker and320B/10ms source/sink.
-32 sanitizer groups and19 control counterexamples pass. New entry not flashed;
-no new-path RF acceptance. Dedicated PCM session log verification is next, then
-short two-board callback trials and role exchange. Secure default stays disabled.
-Public bridge details:public-session-backend.txt. No M0-M5 completion claim.
+Latest hardware:host-stack-budget.txt. The first public PCM run hit a real4KiB
+Host task stack overflow. The scoped8KiB repair retest receives200/201 valid
+320B PCM frames through formal task callbacks; content/app-repeat/ISR errors0.
+Real STOP/RELEASE and resource pools0 pass; runtime stack peak4040/8192.
+The round still FAILS:201/205 TX completions report errors and many source
+submissions are rejected. No100SDU/s,99.9%,encrypted or calibrated latency pass.
+Next:resolve actual native completion/credit semantics and periodic scheduling,
+then role exchange and the original recovery/security/full-SLE/M5 requirements.
+33 sanitizer groups,37 Python groups and both SDK builds pass. Public short-run
+verifier:public-pcm-session-validation.txt; boot/API:public-pcm-endpoint.txt and
+public-session-backend.txt. Historical configured-channel results remain below.
 
 Preceding service integration: service-media-control.txt connects deferred SSAP
 START/STOP responses to real sink readiness, TX quiescence and retained channel
