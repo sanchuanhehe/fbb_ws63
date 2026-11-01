@@ -343,3 +343,15 @@ PCM recovery. See peer-cache-retirement.md and peer-cache-evidence-20261101-r1.
 Next implement guarded endpoint/core rearm and manager backoff/cancellation,
 including initial callback lifetime and reset-peer pattern-generation mismatch.
 Do not reset all static state or infer shared generation from two local counters.
+
+cea1570e:actual safe endpoint/core rearm now follows failed media/control/cache
+retirement. Host/callback guards,timer health,old-failure preservation,lifetime
+statistics and per-session source reset; PARKED cannot produce PCM. Fresh-parent
+resume admission is model-tested but not called by the current manager.36
+sanitized models,47 link checks,normal two1s restart regression,real remote-reset
+survivors G and T both advance core1->2 only after pools0/credit2. No new START
+or PCM after parking;original failures/combined FAIL preserved.149 pinned files:
+endpoint-rearm-evidence-20261101-r1. See endpoint-rearm.txt. Next:real manager
+backoff/cancellation,pre-binding callback identity,new-parent attach/resume and
+formal callback delivery;add phase9 stack timestamps around recovery. M0-M5
+and5s recovery remain unfinished;safe parking must not become the final goal.

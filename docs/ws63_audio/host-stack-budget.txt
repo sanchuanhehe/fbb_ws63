@@ -510,3 +510,14 @@ Peer-cache/control retirement5a37abd2
   task ownership error (native connection producer9, Host15), not stack overflow.
   Both failures and corrected results retained:peer-cache-retirement.md;
   peer-cache-evidence-20261101-r1 pins244 evidence files.
+
+Endpoint/core rearm cea1570e
+  build-pcm-endpoint-rearm-node{1,2}-20261101-r3:audio SRAM inputs67755B,
+  writable67741B (+56B versus5a37abd2);selected OPEN2448B unchanged. Shared
+  Host-only report/rearm snapshot avoids another statistics object. New rearm
+  function entry64B,endpoint poll wrapper16B,owned work384B;not a path peak.
+  Normal hardware peaks2936B both;fault-before-rearm G2936B/T3028B,overflow0.
+  No phase9 checkpoint after actual core/endpoint rearm in this candidate,so
+  recovery peak remains unmeasured. Add bounded manager before/after sampling;
+  do not infer it from pre-rearm maxima or the static function frame.
+  Evidence: endpoint-rearm.txt;endpoint-rearm-evidence-20261101-r1/release.json.

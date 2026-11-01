@@ -445,3 +445,14 @@ or timers. Both remote-reset survivor roles reached real old control retirement,
 but no new START/PCM followed. Source/tests/raw failure and corrected results:
 peer-cache-retirement.md. Independent auto-connection management remains next;
 neither release nor a disconnect notification is labeled audio recovery.
+
+H12/H14 endpoint follow-up: cea1570e makes WS63 resource retirement and resumption
+separate operations. `audio_pcm_endpoint_rearm` cancels/verifies the source timer,
+uses actual Host/backend/core quiescence guards, preserves original failure and
+lifetime stats, and parks source activity. Fresh attachment is required by resume.
+This is a WS63 design decision informed by the previously audited Hi3322 release
+versus disconnect-notification split, not a copied ABI or Hi3322 runtime result.
+Both WS63 surviving roles now execute the real rearm after remote reset; neither
+reconnects or delivers new PCM afterwards. Hardware/code/evidence and missing
+recovery stack samples are in endpoint-rearm.txt. Backoff, cancellation, new
+session identity and formal post-recovery PCM remain separate required work.

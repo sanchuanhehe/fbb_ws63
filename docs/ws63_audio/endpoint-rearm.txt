@@ -116,3 +116,53 @@ Final cross-build and static audit (before hardware)
   node1/G f65cb75428866425da185f240232fe19f46008d5f2e3c8fd4d9ef653647bc5cb
   node2/T ce211d2380686bd54ce57b5fbb41e2902b1511814e65a38af1c7e3629e82ed1d
   Hardware on this candidate: not yet executed at this source milestone.
+
+Hardware result / source cea1570e448fb9498873620f74908b611606a3ac
+  Final candidate r3 installed on305=G/node1,301=T/node2. Both serial flash
+  reset/flash exits0; only the authorized application partition was written.
+  Both retained123-file component snapshots exactly equal this source commit.
+  Names below are under artifacts/ws63-audio/. Capture60s includes setup; actual
+  normal PCM is two1s streams, not60s continuous PCM.
+
+  control-pcm-endpoint-rearm-normal-20261101-r1:
+    Both software restart observers PASS; formal RX G197/T200,consumption184/194.
+    Submitted/native-retired G200/T207,all UNCONFIRMED. Content errors,duplicate,
+    zero fill,source skip/reject and ISR callback0. Per-cycle pools0/credit2;
+    final native pools0. Normal measured Host peaks2936/8192B,overflow0.
+    Original combined PCM verdict FAIL remains; no calibrated E2E/security or
+    sustained/role-swapped duration acceptance.
+
+  control-pcm-endpoint-rearm-reset-server-20261101-r1:
+    Both fresh START then400ms: reset T301(exit0),G305 survives. Initial public
+    pools already0/credit2 but native TXPD/buffers2. Original endpoint TIMEOUT
+    -8 remains:submitted100,formal RX69,consumed69,zero-fill25. Native retirement
+    report100. Fault snapshot elapsed2001ms:native/public pools0,credit2.
+    Real disconnect/config close then one FAULT_CONTROL_RETIRED,one
+    REARM_RETIRED(parent1,core generation2,original fault-8),one PARKED marker.
+
+  control-pcm-endpoint-rearm-reset-client-20261101-r1:
+    Both fresh START then400ms: reset G305(exit0),T301 survives. Original channel
+    failure-7;initial publicTX2/credit0,nativeTXPD/buffers2,queued1/completed1.
+    Fault snapshot elapsed2002ms:all native/public pools0,credit2. Final endpoint
+    submitted67,formal RX/consumed57,zero-fill4,credit rejections2. Public outcomes
+    65UNCONFIRMED+2CANCELLED=67;native retirement66 is a different layer/count,
+    not equivalent to67 on-air deliveries. Original failure preserved. Real
+    control retirement precedes core generation2 and a single PARKED marker.
+
+  Both fault reports:source deadline inactive/unarmed/errors0. No RESUME/new
+  START after PARKED in either full capture. This proves actual guarded rearm
+  execution and parked admission, NOT reconnect or fresh post-fault delivery.
+  Reset peer statistics lost to reset are not counted as safe retirement.
+  Fault-stack samples before rearm:G2936/T3028 of8192B,overflow0. There is no
+  phase9 checkpoint after the new rearm path in these images: its runtime peak
+  remains unmeasured, and these values must not be presented as a recovery peak.
+  Add bounded before/after recovery checkpoints with the manager integration.
+  Retirement markers have no calibrated timestamp:2s/5s stop/recovery bounds
+  are NOT established. Leaving FAULTED stops later fault snapshots by design.
+
+  All three independent analyze_control.py replays equal their saved results;
+  all original combined verdicts remain FAIL. Independent raw marker/order,
+  pool gauge,old-fault and no-new-START checks pass.149 evidence hashes pinned
+  and rechecked in endpoint-rearm-evidence-20261101-r1/release.json; verification
+  script retained beside it. Original r1 call-site failure and r2 intermediate
+  builds stay in artifacts. No old results were rewritten.
