@@ -1,0 +1,115 @@
+Public PCM boot endpoint — 2026-11-01
+====================================
+Predecessor:0c79faaff83707b169f4df5f06f10bfd75ea8a80.
+Goal ACTIVE; M0-M5 and new-path RF acceptance remain incomplete.
+This milestone enables the public backend in an explicit build, supplies actual
+application callbacks and a bounded short experiment. No board was flashed or
+reset. Installed boards still run the preceding configured-channel comparison.
+
+Entry and ownership
+-------------------
+--pcm-session requires --service-channel, --service-config,
+--service-properties, --service-db and --control-node1/2. It selects the explicit
+PLAINTEXT_EXPERIMENT policy; security is not advertised or silently bypassed for
+secure callers. The existing default/configured-channel and diagnostic entries
+remain separate. The endpoint is not an encrypted production release.
+
+audio_entry installs application event, receive, sent and consume callbacks.
+After real service discovery and session/channel binding, audio_control attaches
+the public coordinator on the owning Host task. Each Host work invocation polls
+the real session, public coordinator/core and endpoint. Failure paths continue
+polling the worker to drain real completions. Normal application traffic uses
+only audio_request and audio_submit, never a private native submit or debugger.
+
+The endpoint waits for asynchronous DISCOVER/CONFIGURE/ENABLE/START completions.
+Both directions request the real peer sink START. Node1 requests STOP after
+3 seconds from its own public START; node2 reacts to actual peer STOP through
+the coordinator. Node1 then requests RELEASE; node2 observes actual retirement.
+Only RELEASE completion finishes the endpoint. Parent disconnection follows.
+This one-shot bootstrap is not reconnect/restart implementation; those remain
+required follow-up work. Existing generic public operation deadlines apply.
+
+Deterministic source and measurement
+------------------------------------
+320-byte SDUs contain160 signed LE16 mono PCM samples, every10000us.
+Sample j of source frame k is (offset +160*k+j) modulo65536, with offset
+0x1001 for node1 and0x8002 for node2. Distinct residues modulo32 reject local
+source echoes even after sample wrap; whole-frame-aligned offsets would alias.
+No IB header, CRC trailer or private byte is added to the standard PCM SDU.
+Source origin is captured at public START; deadlines use origin+k*10000us.
+Missed source periods are skipped and counted, not replayed as an unbounded
+catch-up burst. Queue/credit rejection is counted. Source generation stops at
+10 seconds if the bounded experiment cannot complete; no steady-state malloc.
+
+The task RX callback checks stream generation/id, status, exact320B and every
+sample, derives the source frame modulo2048 and records repeats in256 bytes.
+The3-second experiment is inside the20.48-second repeat period. Its first four
+valid callbacks emit standard SDU sequence, inferred frame, length, IEEE CRC32
+and time quality as sideband digests. All callbacks update counters; there is
+no per-frame PCM dump. These digests still require independent offline replay
+and cross-board accounting before even a short hardware success claim.
+
+The existing public sink uses60ms target buffer. Valid digital consumption and
+missing-frame zero fill are separate counters; zero fill cannot increment RX.
+TX success/error counters come from actual public completion callbacks, never
+submission acceptance. The unresolved native return-status/ACK classification
+is not fixed by this endpoint. LOCAL timestamps do not establish remote source
+generation or calibrated end-to-end latency. No100ms E2E pass is claimed.
+Summary counters are32-bit views only for this bounded short run, not24h tools.
+
+Verification
+------------
+Final host:artifacts/ws63-audio/host-public-endpoint-20261101-r3
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+32 C groups PASS, ASan+UBSan; LSan disabled by the existing runtime policy.
+The new endpoint test runs the actual core with a modeled backend: each node
+submits/receives300 valid frames, consumes294 within the3s window, completes
+STOP/RELEASE and restores pools; it also checks congestion, absolute-period
+skips, invalid content, duplicate source frames, no ISR entry and missing-frame
+zero fill. All2048 frame identities and local-echo counterexamples are covered.
+This is a Host model, not two-board negotiation/PCM/security evidence.
+r1 failed because the new test backend omitted required lock callbacks; fixed
+inr2. r3 additionally verifies the disjoint source patterns. Earlier artifacts
+are retained, not relabeled as final validation.
+
+Python control counterexamples:
+ python3 -m unittest discover -s tools/ws63_audio -p test_control.py
+19 PASS; raw log:artifacts/ws63-audio/public-endpoint-control-tests-20261101.log.
+control_campaign retains pcm_session_audit in expected-board provenance.
+The existing control-only analyzer deliberately rejects a public PCM flag or
+AUDIOPCM log marker until dedicated START/STOP/callback evidence checks exist;
+this prevents accidental acceptance under old channel-only rules. It can still
+capture logs. Do not interpret its unsupported-mode failure as an RF diagnosis.
+
+Final ordinary SDK build names:
+ build-public-endpoint-node1-20261101-r2
+ build-public-endpoint-node2-20261101-r2
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node NODE --service-db --service-properties --service-config --service-channel --pcm-session
+Outputs under artifacts/ws63-audio/NAME retain source, tools, ELF/map/firmware,
+manifest and link audits. Ten additional call-edge checks require actual boot
+policy/endpoint initialization, Host attach/poll, public request/submit and the
+service TX path. Symbol presence alone is insufficient. r1 builds used the old
+aliased ramp offsets and are superseded. Signed SHA256 node1:f2c4942c1bf096181d76e5452cd6e5a32a11bed1e869016a21c9bc40c7ca4973
+Signed SHA256 node2:8a4f1a51d2f5125531b87639040f7ec4b7f30bb609c154ffcc121901053c1ae7
+Both builds PASS config27/Host21/LLCP63/service12/public-PCM10 link checks.
+Firmware hashes/final audit counts and exact committed snapshot matches are
+in artifacts/ws63-audio/public-pcm-endpoint/release.json.
+
+Next required hardware work and boundaries
+------------------------------------------
+Implement a dedicated independent PCM session verifier: actual standard method
+requests/final replies (including legitimate START rejection/retry), ordered
+STOP/native retirement, public event transitions, callback digests regenerated
+from the opposite node pattern, submitted/completed/received/consumed accounting,
+and raw failure retention. Then flash both authorized boards and run the short
+trial, exchange G/T and application roles, investigate every actual failure.
+Do not run the old80-frame private PDU fixture as substitute for these callbacks.
+
+No normal-source wakeup alignment to exact radio opportunities, drift correction,
+calibrated latency, automatic recovery,640B/20ms active reconfiguration, encryption,
+complete controls, full SLE or long-test acceptance is newly proved here.
+The advertised service capability/configuration boundary still needs review
+against the backend's actual320B-only admission before a supported release.
+Hi3322 remains static design reference: PCM frame duration, SDU cadence, native
+event-group timing and playout are distinct; no5ms capability or aggregation
+is introduced. Keep all original M0-M5 targets and historical failure records.

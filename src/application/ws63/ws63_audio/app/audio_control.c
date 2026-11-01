@@ -3,6 +3,11 @@
  * The absent-handle method test expects a real standard
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "audio_pcm_endpoint.h"
+#include "ws63_platform.h"
+static unsigned pcm_attached;
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #include "audio_service_session.h"
 #endif
@@ -326,7 +331,7 @@ static int iob_reject_exchange(void)
     return 1;
 }
 #endif
-#ifdef WS63_AUDIO_SERVICE_CHANNEL
+#if defined(WS63_AUDIO_SERVICE_CHANNEL) && !defined(WS63_AUDIO_PCM_SESSION)
 /* Bounded verification driver; all control/resource work runs through the
  * real service APIs. Node1 alone starts operations, independent of G/T role.
  * No PCM/START acceptance is inferred from the channel-only result. */
@@ -430,6 +435,14 @@ void ws63_audio_control_poll(void *unused)
 #endif
     if(down)audio_service_session_close();
 #endif
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(pcm_attached) {
+        audio_result pcm_poll=audio_ws63_host_poll();
+        if(stage>0 && stage<9 && pcm_poll!=AUDIO_OK && pcm_poll!=AUDIO_E_BUSY &&
+           pcm_poll!=AUDIO_E_NO_CREDIT && pcm_poll!=AUDIO_E_QUEUE_FULL)
+            fail("pcm_host_poll",(unsigned)pcm_poll);
+    }
+#endif
     if(stage==0 || stage==98 || stage==99) return;
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     audio_result property_poll=audio_service_properties_poll();
@@ -523,6 +536,11 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
         session=audio_service_session_channel_bind(native_acb,native_role);
         if(session!=AUDIO_OK) { fail("service_channel_bind",(unsigned)session);return; }
+#ifdef WS63_AUDIO_PCM_SESSION
+        session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);
+        if(session!=AUDIO_OK) { fail("pcm_host_attach",(unsigned)session);return; }
+        pcm_attached=1;
+#endif
 #endif
 #endif
         if(!clock_observation(1)) return;
@@ -564,7 +582,11 @@ void ws63_audio_control_poll(void *unused)
         stage=8; deadline=t+35000;
     } else if(stage==8 && method_done) {
         if(!method_ok) { fail("method_result",0); return; }
-#ifdef WS63_AUDIO_SERVICE_CHANNEL
+#ifdef WS63_AUDIO_PCM_SESSION
+        int pcm_result=audio_pcm_endpoint_poll();
+        if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
+        if(!pcm_result)return;
+#elif defined(WS63_AUDIO_SERVICE_CHANNEL)
         int channel_result=configured_channel_exercise();
         if(channel_result<0) { fail("configured_channel",(unsigned)channel_result);return; }
         if(!channel_result)return;

@@ -5,6 +5,9 @@
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "los_task.h"
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "audio_pcm_endpoint.h"
+#endif
 #ifdef WS63_AUDIO_CONTROL_NODE
 #include "audio_control.h"
 #else
@@ -18,9 +21,16 @@ static int audio_task(void *unused)
 {
     (void)unused;
     audio_callbacks callbacks = {0}; audio_context *context = NULL;
+#ifdef WS63_AUDIO_PCM_SESSION
+    callbacks=*audio_pcm_endpoint_callbacks();
+    audio_result r=audio_ws63_init_policy(&callbacks,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,&context);
+    if(r==AUDIO_OK)r=audio_pcm_endpoint_init(context,WS63_AUDIO_CONTROL_NODE);
+#else
     audio_result r=audio_ws63_init(&callbacks,&context);
+#endif
     osal_printk("[AUDIO] %s init=%d\r\n",ws63_audio_build_id,r);
     osal_printk("[AUDIO] %s\r\n",audio_ws63_backend_status());
+    if(r!=AUDIO_OK)return 0;
     osal_msleep(3000);
 #ifdef WS63_AUDIO_CONTROL_NODE
     r=ws63_native_work_configure(ws63_audio_control_poll,NULL);

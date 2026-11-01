@@ -1,0 +1,161 @@
+#include "audio_pcm_endpoint.h"
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <string.h>
+
+const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
+enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE };
+static struct {
+    audio_context *context;
+    audio_stream_handle tx,rx;
+    unsigned node,phase,pending,reported;
+    audio_result fault;
+    uint64_t origin;
+    uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
+    uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
+} endpoint;
+
+/* Distinct residues modulo32 distinguish peer PCM from our own ramp even
+ * after sample-counter wrap; whole-frame offsets alone would alias. */
+static uint32_t offset(unsigned node) { return node==1?0x1001u:0x8002u; }
+static int callback_context(void)
+{
+    if(!osal_in_interrupt())return 1;
+    ++endpoint.irq;endpoint.fault=AUDIO_E_CONTEXT;return 0;
+}
+static int validate(const uint8_t *p,uint16_t n,uint32_t *frame)
+{
+    if(!p || n!=320)return 0;
+    uint16_t first=(uint16_t)(p[0]|((uint16_t)p[1]<<8));
+    uint16_t delta=(uint16_t)(first-offset(3-endpoint.node));
+    if(delta%32)return 0;
+    *frame=((uint32_t)(delta/32)*1229u)%2048u; /* inverse(5) mod 2048 */
+    for(unsigned i=0;i<160;i++) {
+        uint16_t sample=(uint16_t)(p[2*i]|((uint16_t)p[2*i+1]<<8));
+        if(sample!=(uint16_t)(first+i))return 0;
+    }
+    return 1;
+}
+static uint32_t crc32(const uint8_t *p,unsigned n)
+{
+    uint32_t crc=~0u;
+    for(unsigned i=0;i<n;i++) {
+        crc^=p[i];
+        for(unsigned j=0;j<8;j++)crc=(crc>>1)^(0xedb88320u&(0u-(crc&1u)));
+    }
+    return ~crc;
+}
+static void event(void *u,const audio_event *e)
+{
+    (void)u;if(!callback_context())return;
+    osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
+        e->type,e->operation,e->result,e->state,e->sync,e->generation);
+    if(e->type==AUDIO_EVENT_SYNC)return;
+    if(e->type!=AUDIO_EVENT_COMPLETE) { endpoint.fault=e->result?e->result:AUDIO_E_STATE;return; }
+    endpoint.pending=0;
+    switch(e->operation) {
+    case AUDIO_DISCOVER:endpoint.phase=CONFIGURE;break;
+    case AUDIO_CONFIGURE:endpoint.phase=ENABLE;break;
+    case AUDIO_ENABLE:endpoint.phase=START;break;
+    case AUDIO_START:
+        endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
+        endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;break;
+    case AUDIO_STOP:endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
+    case AUDIO_RELEASE:endpoint.phase=DONE;break;
+    }
+}
+static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
+{
+    (void)u;if(!callback_context())return;
+    uint32_t frame=0;
+    if(h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation ||
+        info->status!=AUDIO_RX_VALID || !validate(p,info->length,&frame)) { ++endpoint.bad;return; }
+    if(endpoint.seen[frame/8]&(1u<<(frame%8)))++endpoint.duplicates;
+    endpoint.seen[frame/8]|=(uint8_t)(1u<<(frame%8));++endpoint.received;
+    /* Bounded sideband digests, not private bytes in the standard PCM SDU.
+     * First four samples only; offline tools independently regenerate content. */
+    if(endpoint.received<=4)osal_printk("[AUDIOPCM] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u irq=0\r\n",
+        info->sequence,frame,info->length,crc32(p,info->length),info->time_quality);
+}
+static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
+{
+    (void)u;(void)ticket;if(!callback_context())return;
+    if(h.id!=endpoint.tx.id || h.generation!=endpoint.tx.generation)++endpoint.bad;
+    if(result==AUDIO_OK)++endpoint.sent;else ++endpoint.tx_error;
+}
+static void consumed(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    (void)u;(void)seq;(void)due;if(!callback_context())return;
+    if(missing) {
+        ++endpoint.zero;
+        for(unsigned i=0;i<n;i++)if(p[i]) { ++endpoint.bad;break; }
+    } else {
+        uint32_t frame;
+        if(!validate(p,n,&frame))++endpoint.bad;
+        ++endpoint.consumed;
+    }
+}
+const audio_callbacks *audio_pcm_endpoint_callbacks(void)
+{
+    static const audio_callbacks cb={.event=event,.receive=received,.sent=sent,.consume=consumed};return &cb;
+}
+audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
+{
+    if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
+    if(endpoint.context)return AUDIO_E_STATE;
+    endpoint.context=context;endpoint.node=node;
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL\r\n",
+        ws63_audio_pcm_session_id,node);return AUDIO_OK;
+}
+static void report(void)
+{
+    if(endpoint.reported)return;
+    audio_stats s;audio_get_stats(endpoint.context,&s);endpoint.reported=1;
+    osal_printk("[AUDIOPCM] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",
+        endpoint.node,endpoint.fault,endpoint.submitted,endpoint.skipped,endpoint.rejected,endpoint.received,
+        endpoint.bad,endpoint.duplicates,endpoint.sent,endpoint.tx_error,endpoint.consumed,endpoint.zero,endpoint.irq);
+    /* This bounded short experiment cannot exceed 32-bit counters. */
+    osal_printk("[AUDIOPCM] STATS rx_bytes=%u rx_late=%u rx_duplicate=%u rx_reordered=%u rx_overflow=%u tx_used=%u rx_used=%u credits=%u tx_high=%u rx_high=%u verified=%u unverified=%u local_max_us=%u\r\n",
+        (unsigned)s.rx_bytes,(unsigned)s.rx_late,(unsigned)s.rx_duplicate,(unsigned)s.rx_reordered,(unsigned)s.rx_overflow,
+        s.tx_used,s.rx_used,s.credits,s.tx_high_water,s.rx_high_water,(unsigned)s.latency_verified,
+        (unsigned)s.latency_unverified,(unsigned)s.local_residence_max_us);
+}
+int audio_pcm_endpoint_poll(void)
+{
+    if(!endpoint.context)return AUDIO_E_STATE;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(endpoint.fault || endpoint.phase==DONE) { report();return endpoint.fault?endpoint.fault:1; }
+    if(endpoint.pending)return 0;
+    audio_operation op=AUDIO_DISCOVER;
+    switch(endpoint.phase) {
+    case DISCOVER:op=AUDIO_DISCOVER;break;
+    case CONFIGURE:op=AUDIO_CONFIGURE;break;
+    case ENABLE:op=AUDIO_ENABLE;break;
+    case START:op=AUDIO_START;break;
+    case RELEASE:op=AUDIO_RELEASE;break;
+    case STREAM: {
+        uint64_t now=uapi_tcxo_get_us();
+        if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;return endpoint.fault; }
+        uint64_t elapsed=now-endpoint.origin;
+        if(elapsed>=3000000 && endpoint.node==1) { op=AUDIO_STOP;break; }
+        /* Bound both this campaign and the modulo-ramp identity domain. */
+        if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
+        uint32_t index=(uint32_t)(elapsed/10000);
+        if(index<endpoint.next)return 0;
+        endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
+        uint8_t pcm[320];uint32_t ticket;
+        audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*160,pcm,sizeof(pcm));
+        if(r==AUDIO_OK)r=audio_submit(endpoint.context,endpoint.tx,pcm,sizeof(pcm),endpoint.origin+(uint64_t)index*10000,&ticket);
+        if(r==AUDIO_OK)++endpoint.submitted;
+        else if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT || r==AUDIO_E_QUEUE_FULL || r==AUDIO_E_STATE)++endpoint.rejected;
+        else endpoint.fault=r;
+        return 0;
+    }
+    default:return 0; /* peer-owned asynchronous STOP/RELEASE */
+    }
+    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_result r=audio_request(endpoint.context,op,op==AUDIO_CONFIGURE?&f:NULL);
+    if(r==AUDIO_OK) { endpoint.pending=1;if(op==AUDIO_STOP)endpoint.phase=WAIT_STOP; }
+    else if(r!=AUDIO_E_BUSY)endpoint.fault=r;
+    return 0;
+}

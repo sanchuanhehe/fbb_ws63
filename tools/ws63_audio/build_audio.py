@@ -185,6 +185,28 @@ def audit_service_channel_link(disassembly):
     return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks}
 
 
+def audit_pcm_session_link(disassembly):
+    """Require boot, public API and owning Host-worker call edges, not just symbols."""
+    edges={
+        'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
+        'boot_installs_endpoint':('audio_task','audio_pcm_endpoint_init'),
+        'host_attaches_backend':('ws63_audio_control_poll','audio_ws63_host_attach'),
+        'host_runs_public_worker':('ws63_audio_control_poll','audio_ws63_host_poll'),
+        'host_runs_endpoint':('ws63_audio_control_poll','audio_pcm_endpoint_poll'),
+        'worker_runs_public_core':('audio_ws63_host_poll','audio_poll'),
+        'worker_runs_real_session':('audio_ws63_host_poll','audio_session_backend_poll'),
+        'endpoint_requests_public_control':('audio_pcm_endpoint_poll','audio_request'),
+        'endpoint_submits_public_pcm':('audio_pcm_endpoint_poll','audio_submit'),
+        'backend_submits_real_service':('audio_session_backend_transmit','audio_service_session_pcm_submit'),
+    }
+    checks={}
+    for label,(caller,callee) in edges.items():
+        found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        checks[label]=bool(found and '<'+callee+'>' in found.group(1))
+    if not all(checks.values()): raise RuntimeError('Public PCM call-site audit failed: '+repr(checks))
+    return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks}
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
@@ -201,10 +223,12 @@ def main():
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
+    p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
     if (a.pcm_prefill or a.pcm_source_stall) and not a.pcm_pdu: p.error('PCM source options require --pcm-pdu')
     if a.service_db and not a.control_node: p.error('--service-db requires --control-node')
     if a.pcm_pdu and (not a.iob_establish or a.iob_parent_loss or a.live_map_update or a.map_update): p.error('--pcm-pdu requires --iob-establish and separate map/parent-loss campaigns')
@@ -238,6 +262,7 @@ def main():
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
+    env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
     env['WS63_AUDIO_PCM_SOURCE_STALL']=str(int(a.pcm_source_stall))
@@ -282,6 +307,8 @@ def main():
         raise RuntimeError('active control exercise leaked into an idle/repair entry')
     if (b'ws63-audio-iob-lifecycle-1' in raw.read_bytes())!=a.iob_establish:
         raise RuntimeError('IOB lifecycle campaign marker mismatch')
+    if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
+        raise RuntimeError('Public PCM experiment marker mismatch')
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -307,6 +334,8 @@ def main():
     (out/'linked.asm').write_text(disassembly)
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
+    if a.pcm_session:
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:
@@ -333,6 +362,7 @@ def main():
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
+        'pcm_session_audit':a.pcm_session,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,
         'syncword_audit': bool(a.control_node), 'radio_reference_audit':bool(a.control_node),
         'parent_context_audit':bool(a.control_node),'map_transaction_audit':a.require_map_transaction or a.map_update,'map_update_audit':a.map_update,'live_map_audit':a.live_map_update,'pcm_pdu_audit':a.pcm_pdu,'pcm_retirement_audit':a.pcm_pdu,'pcm_observation_audit':a.pcm_pdu,'periodic_sdu_audit':a.pcm_pdu,'tx_timing_audit':a.pcm_pdu,'pcm_prefill_audit':a.pcm_prefill,'pcm_source_stall_audit':a.pcm_source_stall,'service_db_audit':a.service_db,'service_properties_audit':a.service_properties,'service_config_audit':a.service_config,'service_event_audit':a.service_config and not a.service_channel,

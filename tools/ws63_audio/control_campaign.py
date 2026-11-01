@@ -32,6 +32,7 @@ def main():
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
+                      'pcm_session_audit':m.get('pcm_session_audit',False),
                       'radio_reference_audit':m.get('radio_reference_audit',False),
                       'parent_context_audit':m.get('parent_context_audit',False),'map_transaction_audit':m.get('map_transaction_audit',False),
                       'map_update_audit':m.get('map_update_audit',False),'live_map_audit':m.get('live_map_audit',False),'pcm_pdu_audit':m.get('pcm_pdu_audit',False),'pcm_retirement_audit':m.get('pcm_retirement_audit',False),'pcm_observation_audit':m.get('pcm_observation_audit',False),'periodic_sdu_audit':m.get('periodic_sdu_audit',False),'tx_timing_audit':m.get('tx_timing_audit',False),'pcm_prefill_audit':m.get('pcm_prefill_audit',False),'pcm_source_stall_audit':m.get('pcm_source_stall_audit',False),'service_db_audit':m.get('service_db_audit',False),'service_properties_audit':m.get('service_properties_audit',False),'service_config_audit':m.get('service_config_audit',False),'service_event_audit':m.get('service_event_audit',False),

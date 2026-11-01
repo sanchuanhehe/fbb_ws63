@@ -960,3 +960,17 @@ callback-safe stop and retained fault ownership. Same sanitizer dependencies and
 source/log/JUnit outputs; no devices. See docs/ws63_audio/public-session-backend.txt
 for build hashes and activation gap: the default entry still does NOT initialize
 a plaintext PCM endpoint, so build success is not PCM hardware acceptance.
+
+Explicit public PCM entry (short plaintext experiment, not accepted release)
+-------------------------------------------------------------------------
+build_audio.py NAME --control-node 1|2 --service-db --service-properties
+ --service-config --service-channel --pcm-session
+Uses the existing SDK/toolchain dependencies and archives source/tools/firmware
+and ABI audits under artifacts/ws63-audio/NAME; builds only, no device writes.
+The endpoint generates raw320B/10ms ramps through audio_submit and verifies
+public receive/consume callbacks. Node1 stops after3 seconds; node2 follows
+peer STOP. First four RX digests and bounded counters are sideband logs.
+control_campaign.py still resets/captures authorized devices, but its old
+control-only analyzer explicitly rejects pcm_session_audit/AUDIOPCM until the
+dedicated verifier is implemented. Do not report such output as a PCM pass.
+Details/dependencies/evidence boundaries:docs/ws63_audio/public-pcm-endpoint.txt.

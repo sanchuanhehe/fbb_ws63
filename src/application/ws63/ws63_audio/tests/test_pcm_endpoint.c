@@ -1,0 +1,106 @@
+/* Real public core and endpoint; backend is a Host model, never RF evidence. */
+#include "audio_internal.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+int osal_printk(const char *,...);
+#include "../app/audio_pcm_endpoint.c"
+static audio_context core;
+static uint64_t clock_us;
+static unsigned irq,transmissions,held,locked;
+static uint8_t last_copy[320];
+int osal_in_interrupt(void) { return (int)irq; }
+int osal_printk(const char *f,...) { (void)f;return 0; }
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+static uint64_t clock_now(void *u) { (void)u;return clock_us; }
+static int isr(void *u) { (void)u;return (int)irq; }
+static uintptr_t lock(void *u) { (void)u;assert(!locked);locked=1;return 0; }
+static void unlock(void *u,uintptr_t k) { (void)u;(void)k;assert(locked);locked=0; }
+static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
+{
+    (void)u;(void)op;assert(f->sdu_bytes==320 && !irq);
+    return audio_backend_complete(&core,gen,token,AUDIO_OK);
+}
+static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
+{
+    (void)u;assert(n==320 && deadline>clock_us && !irq);
+    memcpy(last_copy,p,n);++transmissions;
+    if(!held)assert(audio_backend_tx_done(&core,gen,ticket,AUDIO_OK)==AUDIO_OK);
+    return AUDIO_OK;
+}
+static void init(unsigned node)
+{
+    memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=0;
+    audio_backend b={.capabilities=(AUDIO_BACKEND_REQUIRED^AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT,
+        .tx_credits=2,.lock=lock,.unlock=unlock,.now_us=clock_now,.in_isr=isr,.request=request,.transmit=transmit};
+    assert(audio_core_init(&core,&b,audio_pcm_endpoint_callbacks())==AUDIO_OK);
+    assert(audio_pcm_endpoint_init(&core,node)==AUDIO_OK);
+    assert(audio_pcm_endpoint_init(&core,node)==AUDIO_E_STATE);
+    for(unsigned i=0;i<4;i++) {
+        assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    }
+    assert(endpoint.phase==STREAM && !endpoint.fault);
+}
+static void inject(unsigned frame,unsigned seq,int corrupt)
+{
+    uint8_t pcm[320];
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-endpoint.node)+(uint64_t)frame*160,pcm,sizeof(pcm))==AUDIO_OK);
+    if(corrupt)pcm[319]^=1;
+    audio_rx_info info={.sequence=(uint16_t)seq,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK);
+}
+static void full_lifecycle(unsigned node)
+{
+    init(node);
+    for(unsigned i=0;i<300;i++) {
+        clock_us=endpoint.origin+(uint64_t)i*10000;
+        assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(i,i,0);
+    }
+    assert(endpoint.submitted==300 && transmissions==300 && endpoint.sent==300);
+    assert(endpoint.received==300 && !endpoint.bad && !endpoint.duplicates && !endpoint.skipped);
+    assert(endpoint.consumed==294 && !endpoint.zero && core.stats.latency_verified==0);
+    clock_us=endpoint.origin+3000000;
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK); /* real peer would trigger coordinator */
+    assert(audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK);assert(audio_pcm_endpoint_poll()==1);
+    assert(!core.stats.tx_used && !core.stats.rx_used && !endpoint.bad && !endpoint.irq);
+}
+static void backpressure_and_starvation(void)
+{
+    init(1);held=1;
+    assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);
+    assert(endpoint.submitted==2 && endpoint.rejected==1 && core.stats.tx_used==2);
+    clock_us+=50000;assert(audio_pcm_endpoint_poll()==0);
+    assert(endpoint.skipped==4 && endpoint.rejected==2 && transmissions==2);
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.rejected==2); /* no relative catch-up burst */
+    irq=1;assert(audio_pcm_endpoint_poll()==AUDIO_E_CONTEXT);irq=0;
+}
+static void validation_and_zero_fill(void)
+{
+    init(2);inject(10,100,0);assert(endpoint.received==1);
+    clock_us+=10000;inject(10,101,0);assert(endpoint.duplicates==1);
+    clock_us+=10000;inject(11,102,1);assert(endpoint.bad==1 && endpoint.received==2);
+    clock_us=endpoint.origin+90000;assert(audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.zero==1 && endpoint.received==2); /* absence never counts as valid PCM */
+    for(unsigned i=0;i<2048;i++) {
+        uint8_t pcm[320];uint32_t frame=0;
+        assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(1)+(uint64_t)i*160,pcm,sizeof(pcm))==AUDIO_OK);
+        assert(validate(pcm,sizeof(pcm),&frame) && frame==i);
+        assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(2)+(uint64_t)i*160,pcm,sizeof(pcm))==AUDIO_OK);
+        assert(!validate(pcm,sizeof(pcm),&frame)); /* no local-source echo accepted */
+    }
+    static const uint8_t check[]="123456789";
+    assert(crc32(check,9)==0xcbf43926u);
+}
+int main(void)
+{
+    full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();
+    puts("public PCM endpoint Host models PASS; RF not tested");return 0;
+}

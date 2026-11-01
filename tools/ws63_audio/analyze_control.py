@@ -79,6 +79,10 @@ def analyze(out, *, result_path=None):
         start=raw.find(marker); data=raw[start:] if start>=0 else b''
         cleanup=re.findall(rb'END expected_rejection=1 bound=1 native_disconnect=1 detach_failed=0 rx=(\d+) tx=(\d+) scope=control-only',data)
         checks={
+            # This verifier predates public PCM START/STOP and callback digests.
+            # Preserve raw capture, but never grant its control-only verdict to
+            # the new entry until dedicated session evidence checks are added.
+            'public_pcm_evidence_supported':not expected.get('pcm_session_audit') and b'[AUDIOPCM]' not in raw,
             'expected_boot':start>=0 and raw.count(b'[AUDIOCTRL] BOOT')==1,
             'no_failure':b'[AUDIOCTRL] FAIL' not in raw and b'APP|exception:' not in raw and 'error' not in manifest,
             'connected':bool(re.search(rb'CONNECTION id=\d+ state=1 reason=\d+ irq=0',data)),

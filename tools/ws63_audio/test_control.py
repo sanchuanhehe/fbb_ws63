@@ -7,6 +7,16 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_public_pcm_entry_cannot_inherit_control_only_verdict(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            for flag in (False,True):
+                for marker in (False,True):
+                    (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{'node':1,'pcm_session_audit':flag}}}))
+                    (out/'301.uart.bin').write_bytes(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'+(b'[AUDIOPCM] END\n' if marker else b''))
+                    checks=analyze(out)['boards']['301']['checks']
+                    self.assertEqual(checks['public_pcm_evidence_supported'],not(flag or marker))
+
     def test_event_map_same_group_and_readback(self):
         from map_evidence import event_map_checks,event_map_pair_matches
         def trace(role,anchor):
