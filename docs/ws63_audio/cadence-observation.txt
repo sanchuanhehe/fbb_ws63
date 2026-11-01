@@ -71,3 +71,66 @@ Next
   No credit/cache enlargement, no raw-status success inference. Hi3322 H10/H11
   remain structural references, not timing/ABI authority. Automatic recovery,
   software restart, source rate, radio outcomes and M0-M5 remain incomplete.
+
+Hardware result (eaf745d7, both mappings, FAIL retained)
+  artifacts/ws63-audio/cadence-observation/release.json records71 evidence hashes,
+  source commit, both ELF/map/signed image hashes and parsed observations. Both
+  archived component source trees match eaf745d7 exactly; four flashes succeed.
+  node1 signed SHA3f620e6fcde3c555cedd73c67fac2ec64f0ef4bb6ca061833c739aa55f55118e
+  node2 signed SHA30a8c375cdf318fd78ac4d2fc1ff4cdc0ccc362cc09d4fad2314365523f15366
+  control-pcm-cadence-{reverse,forward}-20261101-r1: original==independent replay;
+  each full PCM result FAIL. All four credit, notification and cadence accounting
+  observations pass; these are NOT PCM acceptance. Capture60s/source3s,320B/10ms,
+  plaintext,2credits,60ms buffer; same baseline/configuration as previous candidates.
+
+  mapping/role  submitted skipped rejected formalRX consumed/zero native desc/error
+  reverse305G  298       1       1        174      174/120       332/143
+  reverse301T  274       21      12       172      170/106       332/143
+  forward301G  298       1       1        220      216/78        333/2
+  forward305T  225       81      1        296      292/4         333/2
+  All bad/duplicate/IRQ counters0; late reverseT2/forwardT1, others0. No inflated
+  PCM success from zero fill. Reverse G/T no-credit1/12; forwardG credit1,
+  forwardT state1. Unknown TX outcomes298/274/298/224, forwardT cancelled1;
+  no claimed successful TX. Post-close public pools0,credits2 and owned native
+  RX/TXPD/buffers0. Runtime Host peak2904B except forwardT3300B, all8192/overflow0.
+  Neither repeated fault cleanup nor software restart/automatic recovery exercised.
+
+  ReverseT earliest recorded skip: index176 elapsed1760058us,gap10104us,
+  missed1 => previous poll1749954us,46us before index175's due time. Other recorded
+  gaps10324,10346,10301,10407,10293,10358,10277us. ForwardT earliest later examples
+  likewise straddle boundaries: index9 elapsed90025,gap10220 => previous79805us,
+  195us before index8. Source skips occur with just-over-period polling intervals,
+  not necessarily a20ms stall. Both G runs have one initial skip with~21ms gap.
+  This is local evidence for a phase-sensitive fallback polling deficiency. It
+  does not prove the exact preemption, tick calibration or source of every stall.
+  Candidate measured source poll counts reverse891/853,forward890/534; no high
+  frequency print loop or extra relative source delay introduced by observations.
+
+  Native accepted queue counts reverse174/172, forward223/296 equal delivered and
+  released, overflow/invalid/stale/used0, high1. ForwardG formal220 is below native
+  delivered223: native task delivery is not final SDU acceptance; stop/assembly
+  boundary remains to account. All error frames have bit15 set, are mask-rejected;
+  reverse error status OR G0x8081/T0x80c1,forwardboth0x8081. Do not rename bit0 CRC.
+  Forward2 native errors with81 source skips distinguishes source gaps from RX
+  rejection; reverse143 errors still need a separate radio/descriptor investigation.
+  No claim that changing Host wake alone fixes either physical-role difference.
+  Local sink residence max reverse70412/69441us,forward64127/61113us; NOT E2E.
+
+  Reproduce with documented venv/control_campaign.py and build pair above,
+  --client-serial23121305(reverse) or23121301(forward), --seconds60 (spaces between
+  options and values). Replay analyze_control.py RUN --output NEW_JSON; exit1 kept.
+
+Next repair boundary (not implemented / not hardware verified)
+  Keep absolute origin+N*10000, avoid multiple relative waits. Evaluate one owned
+  microsecond deadline timer whose IRQ only sets the existing bounded wake event;
+  Host still handles completions/credit before source submission. Keep one-tick
+  fallback and fixed credits/cache. Arm from absolute next due time, cancel on
+  application stop/fault, ignore stale wake hints via session generation, retain
+  timer storage until no callbacks can reference it. Test slow/late Host, due-now,
+  timer exhaustion/arm failure, callback-vs-stop and repeated software sessions.
+  This is a design candidate, not a certified timer ABI: the built ELF resolves
+  uapi_timer_create/start/stop to ROM0x10a76c/0x10a816/0x10a8da and invokes flash
+  timer_patch_init. Source timer.c alone is insufficient. Before installing, audit
+  the actual ROM/patch, timer1 ownership/capacity/clock and ISR return semantics.
+  main.c already initializes/adapts timer1; do not reinitialize shared hardware or
+  change global RTOS tick/priority. Ordinary SLE coexistence remains required.

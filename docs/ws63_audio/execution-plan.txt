@@ -248,3 +248,16 @@ formal RX123/171,forward299/299; both overallFAIL and TX_UNCONFIRMED. All four
 retirement/notification observations pass; source skips51 on reverse T versus0
 on forward T remain unexplained. Next measure cadence gaps/native RX rejects,
 then fault cleanup and software/automatic recovery. No acceptance gates relaxed.
+
+2026-11-01 eaf745d7 bounded source/native RX observations, both mappings FAIL:
+reverse formal174/172 with source skip1/21 and native error143/143; forward
+220/296 with skip1/81 and native error2/2. Owned queue copies all drain, but
+forwardG native deliveries223 versus formal220 need stop/assembly accounting.
+Earliest T skip straddles source due time with10104us gap (prior poll46us early).
+See cadence-observation.txt for hashes/counters and no-causal-overclaim limits.
+Next audit ROM/patch timer boundary then implement absolute deadline event wake;
+no extra PCM buffer/credit or ISR application work. Independently investigate
+masked RX rejection, then abnormal release/software restart/automatic recovery.
+Hi3322 H14 (0688c695) resolves completion dispatch; inspected audio init leaves
+public send callback empty, so no assumption of automatic refill from Hi3322.
+M0-M5 remains ACTIVE; notification, observation and static review are partial work.

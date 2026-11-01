@@ -374,3 +374,6 @@ replaces M0-M5 nor resolves the original instruction-level fault attribution.
   observation and static final RX scratch, no new tasks/stack. Indirect/ROM and
   context costs remain unbounded by this selected path; hardware watermarks follow
   cadence-observation.txt. Original4KiB failure and8KiB/7KiB policy unchanged.
+  Hardware eaf745d7 role comparison: reverse both2904B,forward G2904/T3300B peaks,
+  size8192,overflow0. These short plaintext runs do not bound encrypted/fault/
+  exception paths; phase observations and raw evidence are retained with that doc.
