@@ -138,12 +138,12 @@ def tx_credit_checks(data):
 def tx_notification_checks(data):
     """Wake plumbing and public outcome accounting, not PCM/air acceptance."""
     names='signals wakes rearms timeouts errors posted executed coalesced context_errors'.split()
-    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))?(?: deadline_signals=(\d+))? irq=0\r?\n'
+    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))?(?: deadline_signals=(\d+))?(?: control_signals=(\d+))? irq=0\r?\n'
     wakes=[]
     for row in re.findall(pattern,data):
         parsed=dict(zip(names,map(int,row[:len(names)])))
-        if row[-2]:parsed['submit_signals']=int(row[-2])
-        if row[-1]:parsed['deadline_signals']=int(row[-1])
+        for name,value in zip(('submit_signals','deadline_signals','control_signals'),row[len(names):]):
+            if value:parsed[name]=int(value)
         wakes.append(parsed)
     outcomes='completed unconfirmed expired cancelled failed'.split()
     pattern=rb'\[AUDIOPCM\] TX_OUTCOME '+b' '.join(n.encode()+rb'=(\d+)' for n in outcomes)+rb' irq=0\r?\n'
@@ -156,7 +156,7 @@ def tx_notification_checks(data):
             'wake_accounting':False,'public_outcome_accounting':False}
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
-        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0) and
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0) and
             0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
             w['posted']>=w['executed']>0)
     if len(results)==len(ends)==1:
@@ -186,7 +186,7 @@ def deadline_observation(data):
     fields='arms fired cancelled stale errors early allocated active armed generation late_max_us'.split()
     pattern=rb'\[AUDIOPCM\] DEADLINE '+b' '.join(n.encode()+rb'=(\d+)' for n in fields)+rb' irq=0\r?\n'
     rows=[dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
-    wakes=re.findall(rb'\[AUDIOPCM\] TX_WAKE [^\r\n]* deadline_signals=(\d+) irq=0\r?\n',data)
+    wakes=re.findall(rb'\[AUDIOPCM\] TX_WAKE [^\r\n]* deadline_signals=(\d+)(?: control_signals=\d+)? irq=0\r?\n',data)
     checks={'one_task_snapshot':len(rows)==data.count(b'[AUDIOPCM] DEADLINE ')==1,
             'retired_arm_accounting':False,'wake_accounting':False}
     if len(rows)==1:

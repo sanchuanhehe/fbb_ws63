@@ -19,7 +19,7 @@ int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return 15; }
 int osal_printk(const char *format,...) { (void)format;return 0; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
-void ws63_native_work_notify(void) { assert(!depth && !irq);++wakes; }
+void ws63_native_work_notify_control(void) { assert(!depth && !irq);++wakes; }
 static errcode_t registration(void)
 {
     assert(!depth && !control_initialized);

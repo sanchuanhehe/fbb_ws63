@@ -250,7 +250,7 @@ audio_result ws63_audio_control_request_stop(void)
     if(!control_initialized) { osal_irq_restore(key);return AUDIO_E_STATE; }
     if(!stop_requested) { stop_requested_us=uapi_tcxo_get_us();stop_requested=1; }
     osal_irq_restore(key);
-    ws63_native_work_notify();return AUDIO_OK;
+    ws63_native_work_notify_control();return AUDIO_OK;
 }
 static void recovery_poll(void)
 {

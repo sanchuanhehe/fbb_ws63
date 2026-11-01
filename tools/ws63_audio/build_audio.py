@@ -122,6 +122,8 @@ def audit_recovery_link(disassembly):
     checks['resume_checks_real_backend']= '<audio_ws63_host_ready>' in body('audio_pcm_endpoint_resume')
     checks['fault_poll_closes_late_parent']='<audio_parent_close_poll>' in control
     checks['application_stop_uses_endpoint']='<audio_pcm_endpoint_request_stop>' in control
+    stop=body('ws63_audio_control_request_stop')
+    checks['stop_wake_is_control_not_tx']=('<ws63_native_work_notify_control>' in stop and '<ws63_native_work_notify>' not in stop)
     checks['close_callback_uses_native_request']='<sle_disconnect_remote_device>' in body('parent_close_request')
     address=re.search(r'^([0-9a-f]+) <parent_close_request>:',disassembly,re.M).group(1)
     checks['close_policy_receives_native_callback']=bool(re.search(

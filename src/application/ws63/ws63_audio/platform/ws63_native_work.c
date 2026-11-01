@@ -36,25 +36,28 @@ audio_result ws63_native_work_signal_enable(void)
     }
     osal_irq_restore(key);return r;
 }
-static void notify(unsigned submission)
+static void notify(unsigned source)
 {
     unsigned key=osal_irq_lock();
     if(work.enabled && work.signal_enabled) {
-        ++work.stats.signals;if(submission==1)++work.stats.submit_signals;
-        if(submission==2)++work.stats.deadline_signals;
+        ++work.stats.signals;if(source==1)++work.stats.submit_signals;
+        if(source==2)++work.stats.deadline_signals;
+        if(source==3)++work.stats.control_signals;
         work.dirty=1;signal_locked();
     }
     osal_irq_restore(key);
 }
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_deadline(void) { notify(2); }
-void ws63_native_work_notify_submission(void)
+static void notify_task(unsigned source)
 {
     if(osal_in_interrupt()) {
         unsigned key=osal_irq_lock();++work.stats.context_errors;osal_irq_restore(key);return;
     }
-    notify(1);
+    notify(source);
 }
+void ws63_native_work_notify_submission(void) { notify_task(1); }
+void ws63_native_work_notify_control(void) { notify_task(3); }
 audio_result ws63_native_work_wait(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

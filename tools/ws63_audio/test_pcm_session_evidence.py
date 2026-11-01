@@ -226,6 +226,21 @@ class TxCreditEvidence(unittest.TestCase):
             self.assertFalse(tx_notification_checks(modern.replace(old,new))['pass'],(old,new))
 
 
+    def test_control_wakes_require_explicit_source_count(self):
+        data=(self.trace()+b'[AUDIO] tx_completion_notify=0\n'+
+              b'[AUDIOPCM] TX_WAKE signals=5 wakes=3 rearms=1 timeouts=7 errors=0 posted=9 executed=8 coalesced=1 context_errors=0 control_signals=1 irq=0\n'+
+              b'[AUDIOPCM] TX_OUTCOME completed=0 unconfirmed=3 expired=1 cancelled=1 failed=0 irq=0\n'+
+              b'[AUDIOPCM] END node=1 fault=0 submitted=5 skipped=0 rejected=0 received=2 bad=0 duplicate=0 sent=0 tx_error=5 consumed=2 zero=3 irq=0\n')
+        observed=tx_notification_checks(data)
+        self.assertTrue(observed['pass'])
+        self.assertEqual(observed['wakes'][0]['control_signals'],1)
+        self.assertEqual(observed['outcomes'][0]['unconfirmed'],3)
+        for old,new in ((b' control_signals=1',b''),(b'control_signals=1',b'control_signals=0'),
+                        (b'control_signals=1',b'control_signals=2'),(b'control_signals=1',b'control_signals=1 control_signals=1'),
+                        (b'control_signals=1',b'control_signals=-1'),(b'signals=5 ',b'signals=4 ')):
+            self.assertFalse(tx_notification_checks(data.replace(old,new))['pass'],(old,new))
+
+
 class RxPhaseEvidence(unittest.TestCase):
     def trace(self):
         lines=['[AUDIOCTRL] BOOT',

@@ -9,6 +9,7 @@ typedef struct {
     uint32_t signals,wakes,rearms,wait_timeouts,signal_errors;
     uint32_t submit_signals;
     uint32_t deadline_signals;
+    uint32_t control_signals;
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
@@ -20,7 +21,8 @@ audio_result ws63_native_work_stop(void);
  * disables notification and wakes the waiter; configure cannot race a waiter.
  * Host functional enqueue still occurs ONLY in task through kick(). */
 audio_result ws63_native_work_signal_enable(void);
-void ws63_native_work_notify(void);
+void ws63_native_work_notify(void); /* native TX retirement only */
+void ws63_native_work_notify_control(void); /* task-only control request, not TX */
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
 void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);

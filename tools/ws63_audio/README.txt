@@ -1413,3 +1413,12 @@ Application-initiated active PCM stop (test fixture)
   do not qualify. This catches overwritten CMake definitions before flashing.
   python3 -m unittest discover -s tools/ws63_audio -p test_stop_probe_link.py
   Static audit only; runtime probe and normal startup still require UART evidence.
+
+Control wake accounting
+  Existing TX_WAKE record adds control_signals for accepted application-control
+  wake calls; no application callback executes in the notifier. The PCM parser
+  requires exact total-source accounting and does not infer missing historical
+  counters. Run python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*.py'
+  and test_host.py NEW --sanitize for parser/native-event models; no device I/O.
+  Existing build/flash/campaign commands produce real counters. Raw historical
+  results remain unchanged; see application-stop.txt for the observed mismatch.

@@ -108,5 +108,19 @@ int main(void)
     old_posts=posts;irq=1;ws63_native_work_notify_deadline();irq=0;
     assert(posts==old_posts && ws63_native_work_wait()==AUDIO_OK);
     ws63_native_work_get_stats(&s);assert(s.deadline_signals==1 && s.signals==6);
+    /* Control uses the same bounded wake, but cannot impersonate TX retirement.
+     * Two requests coalesce in the event while both sources remain accounted. */
+    old_posts=posts;unsigned old_writes=event_writes;
+    ws63_native_work_notify_control();ws63_native_work_notify_control();
+    assert(posts==old_posts && event_writes==old_writes+2);
+    assert(ws63_native_work_wait()==AUDIO_OK);
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    ws63_native_work_get_stats(&s);
+    assert(s.signals==8 && s.control_signals==2 && s.submit_signals==1 && s.deadline_signals==1);
+    irq=1;ws63_native_work_notify_control();irq=0;
+    ws63_native_work_get_stats(&s);assert(s.signals==8 && s.control_signals==2 && s.context_errors==3);
+    assert(ws63_native_work_stop()==AUDIO_OK);
+    old_writes=event_writes;ws63_native_work_notify_control();
+    ws63_native_work_get_stats(&s);assert(s.signals==8 && s.control_signals==2 && event_writes==old_writes);
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }

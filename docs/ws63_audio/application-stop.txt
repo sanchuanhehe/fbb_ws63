@@ -273,3 +273,22 @@ Runtime follow-up9de614c3 (2026-11-02)
   experiment was performed while assembling this evidence. Partial commissioning,
   backoff/late-connect/simultaneous-stop hardware, recovery latency, continuous
   PCM, security, ordinary SLE and M5 remain incomplete. Goal remains ACTIVE.
+
+Control-wake accounting correction (basea0ff5b2c)
+  Actual accepted stop requests now call a task-only control notifier. It retains
+  the same fixed LiteOS event, coalescing and Host queue ownership, and increments
+  control_signals under the same IRQ lock as total signals. Disabled work does
+  not count; ISR misuse records context error without signaling. Duplicate stop
+  requests preserve the original deadline but each real wake is counted. Native
+  TX retirement keeps the separate existing notifier; no TX result changes.
+  TX_WAKE now prints control_signals. The exact ledger equation adds only this
+  explicitly recorded source; old logs without the field still use zero, so the
+  r2 historical discrepancy remains FAIL. No inference from APP_STOP_REQUEST
+  count or hard-coded+1 is allowed. Deadline observation accepts the new field
+  without including it in timer firings. Static recovery audit checks the stop
+  call uses the control notifier and not the generic TX notifier.
+  host-control-wake-20261102-r1:52 ASan/UBSan models pass, including real control
+  stop/init logic and kernel-event model for duplicate, coalesced, disabled and
+  ISR-refused control wakes. control-wake-parser-20261102-r1.log:36 parser tests
+  pass, including missing/miscounted/duplicate/negative control fields. This is
+  model validation; categorized wake hardware accounting is still pending.
