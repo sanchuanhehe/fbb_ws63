@@ -68,3 +68,10 @@ Candidate build verification
   source START and work_media local frames32B; ROM/IRQ/full peak not established.
   Signed node1:7ef14d29273789042ab12bc7df752b58daa1cb3f1991978d4b33a2f9dc845408
   Signed node2:ccdedee868754eaf515548d2d92b351f6cafb290da1d12f103ee45dd9a40b7ee
+
+Pinned source/evidence
+  Source commitd0398d26e3279d292d8404e0bdb019431d409537. Both121 archived component source files match.
+  artifacts/ws63-audio/restart-admission-evidence-20261101-r1/release.json pins
+  54 build, model, counterexample and audit files. Node2 SRAM and selected
+  OPEN path match node1. No device reset or flash was performed in this milestone;
+  boards still run720c2a9d1 from the previous STOP accounting trial.
