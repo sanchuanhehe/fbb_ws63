@@ -56,6 +56,18 @@ class MediaLoss(unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_fast_retirement_requires_a_new_actual_quiet_snapshot(self):
+        # The earlier hardware trace's nonzero timed observation still fails.
+        raw=trace().replace(b'txpd=0',b'txpd=2')
+        self.assertFalse(observe(raw,1)['formal_rx_resumed'])
+        final=b'[AUDIOPCM] REARM_POOLS parent=1 tx_used=0 rx_used=0 credits=2 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'
+        patched=raw.replace(b'[AUDIOPCM] REARM_RETIRED',final+b'[AUDIOPCM] REARM_RETIRED')
+        self.assertTrue(observe(patched,1)['formal_rx_resumed'])
+        for bad in (final.replace(b'parent=1',b'parent=2'),final.replace(b'txpd=0',b'txpd=1'),
+                    final.replace(b'irq=0',b'irq=1'),final+final):
+            self.assertFalse(observe(raw.replace(b'[AUDIOPCM] REARM_RETIRED',bad+b'[AUDIOPCM] REARM_RETIRED'),1)['formal_rx_resumed'])
+        self.assertFalse(observe(raw+final,1)['formal_rx_resumed'])
+
     def test_callback_is_not_full_acceptance(self):
         result=observe(trace(),1)
         self.assertTrue(result['formal_rx_resumed'],result)

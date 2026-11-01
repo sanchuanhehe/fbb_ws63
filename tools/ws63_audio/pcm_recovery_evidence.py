@@ -35,7 +35,8 @@ def observe(data,node):
     proof=rows('RECOVERY_PCM')
     checks={'one_resume':len(resume)==len(begin)==len(retired)==len(proof)==1,
             'retirement_before_resume':False,'new_identity':False,'old_pools_quiet':False,
-            'new_start':False,'callback_counts':False,'sample_crc':False,'final_pools_quiet':False}
+            'new_start':False,'callback_counts':False,'sample_crc':False,'final_pools_quiet':False,
+            'retirement_pool_identity':True}
     metrics={}
     if checks['one_resume']:
         ri,r=resume[0];bi,b=begin[0];oi,o=retired[0];pi,p=proof[0]
@@ -44,6 +45,14 @@ def observe(data,node):
             r.get('parent',0)==b.get('generation')==p.get('generation')==o.get('parent',0)+1 and
             r.get('core_generation')==o.get('core_generation') and r.get('core_generation',0)>0)
         snapshots=rows('FAULT_POOLS',data[:bi])
+        # New firmware records fast cleanup before rearm as well as the older
+        # timed snapshots. Require the retired parent's identity and task flag;
+        # never substitute the later new-session final public-pool summary.
+        finals=rows('REARM_POOLS')
+        checks['retirement_pool_identity']=(not finals or len(finals)==1 and finals[0][0]<oi and
+            finals[0][1].get('parent')==o.get('parent') and finals[0][1].get('irq')==0)
+        snapshots+= [(i,s) for i,s in finals if i<oi and s.get('parent')==o.get('parent') and s.get('irq')==0]
+        snapshots.sort(key=lambda row:row[0])
         checks['old_pools_quiet']=bool(snapshots) and all(snapshots[-1][1].get(k)==0 for k in
             ('tx_used','rx_used','native_rx','txpd','buffers','queued','inflight','completed')) and snapshots[-1][1].get('credits')==2
         tail=data[ri:];events=rows('EVENT',data[ri:pi]);end=rows('END',tail);session=rows('SESSION',tail);stats=rows('STATS',tail)

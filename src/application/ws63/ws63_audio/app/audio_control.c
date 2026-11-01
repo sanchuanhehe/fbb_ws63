@@ -99,6 +99,7 @@ static ws63_iob_parent first_parent;
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 #ifdef WS63_AUDIO_PCM_SESSION
+static void fault_pool_observation(unsigned final);
 static audio_result retire_pcm_watch(void)
 {
     if(!pcm_watch)return AUDIO_OK;
@@ -218,6 +219,7 @@ static void retire_failed_control(uint16_t conn)
     /* Retry BUSY while completions drain. The endpoint preserves failure
      * evidence, cancels its timer and calls the guarded real core/backend rearm.
      * It stays parked; a future connection manager must attach a new parent. */
+    fault_pool_observation(1); /* bounded snapshot before clearing fault identity */
     audio_result rearmed=audio_pcm_endpoint_rearm(generation);
     if(rearmed==AUDIO_OK) {
         pcm_attached=0;
@@ -233,7 +235,7 @@ static void retire_failed_control(uint16_t conn)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
-static void fault_pool_observation(void)
+static void fault_pool_observation(unsigned final)
 {
     /* One Host task; no callbacks in these snapshot APIs. Bounded static
      * storage avoids putting statistics on the shared task stack again. */
@@ -244,12 +246,29 @@ static void fault_pool_observation(void)
     static ws63_native_work_stats work_stats;
     static uint64_t origin;
     static unsigned sample;
+    static uint32_t final_generation;
     if(audio_pcm_endpoint_fault_snapshot(&public_stats)!=AUDIO_OK) { sample=0;origin=0;return; }
     uint64_t t=now();
-    if(sample>=3 || (sample && t-origin<(sample==1?2000u:5000u)))return;
+    if(final) {
+        if(final_generation==generation)return;
+    } else if(sample>=3 || (sample && t-origin<(sample==1?2000u:5000u)))return;
     if(!sample)origin=t;
     ws63_native_iob_stats(&native_stats);ws63_native_tx_stats_get(&tx_stats);
     ws63_native_deadline_get_stats(&timer_stats);ws63_native_work_get_stats(&work_stats);
+    if(final) {
+        /* Fast safe retirement can finish before the2s periodic snapshot.
+         * Observe it separately; do not rewrite the earlier nonzero samples or
+         * let this logging gate authorize rearm. Existing fences still decide.
+         * Retry silently while busy; at most one quiet record per parent. */
+        if(public_stats.tx_used || public_stats.rx_used || public_stats.credits!=2 ||
+           native_stats.used || tx_stats.reserved_txpd || tx_stats.reserved_buffers ||
+           tx_stats.queued || tx_stats.inflight || tx_stats.completed)return;
+        final_generation=generation;
+        osal_printk("[AUDIOPCM] REARM_POOLS parent=%u tx_used=%u rx_used=%u credits=%u native_rx=%u txpd=%u buffers=%u queued=%u inflight=%u completed=%u irq=0\r\n",
+            generation,public_stats.tx_used,public_stats.rx_used,public_stats.credits,native_stats.used,
+            tx_stats.reserved_txpd,tx_stats.reserved_buffers,tx_stats.queued,tx_stats.inflight,tx_stats.completed);
+        return;
+    }
     osal_printk("[AUDIOPCM] FAULT_POOLS sample=%u elapsed_ms=%u tx_used=%u rx_used=%u credits=%u rx_cancelled=%u native_rx=%u txpd=%u buffers=%u queued=%u inflight=%u completed=%u irq=0\r\n",
         sample,(unsigned)(t-origin),public_stats.tx_used,public_stats.rx_used,public_stats.credits,
         (unsigned)public_stats.rx_cancelled,native_stats.used,tx_stats.reserved_txpd,tx_stats.reserved_buffers,
@@ -786,7 +805,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
     if(pcm_attached) {
         audio_result pcm_poll=audio_ws63_host_poll();
-        fault_pool_observation();
+        fault_pool_observation(0);
         if(stage>0 && stage<9 && pcm_poll!=AUDIO_OK && pcm_poll!=AUDIO_E_BUSY &&
            pcm_poll!=AUDIO_E_NO_CREDIT && pcm_poll!=AUDIO_E_QUEUE_FULL)
             fail("pcm_host_poll",(unsigned)pcm_poll);

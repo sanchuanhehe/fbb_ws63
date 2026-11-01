@@ -269,3 +269,60 @@ Directed Host media-loss fixture (2026-11-02; hardware initially PENDING)
   Evidence:artifacts/ws63-audio/media-loss-fixture-evidence-20261102-r1/result.json.
   Build names build-pcm-media-loss-node{1,2}-20261102-r2. This subsection records
   preflash model/build validation; later hardware results must be added below.
+
+Directed media-loss first hardware observation (1e4edb03;2026-11-02)
+  G305/node1 selected,T301/node2 peer, same10ms/320B/60ms baseline. Both flash
+  metadata exit0 and signed hashes match; preflight compares140 source files per
+  build with commit1e4edb03. control-pcm-media-loss-20261102-r1 captured the full
+  90.085047s window, no external peer-reset injection. Core starvation c4159d713
+  is now exercised in hardware, separately from the preceding counter-only runs.
+
+  G first delivered20 formal PCM frames. It then dropped100 complete Host SDUs
+  over990151us, max inter-drop gap10370us. ARM6122173us, first6131810us,
+  last7121961us, backend FAULT report7356259us. Public fault result=-8/TIMEOUT;
+  ARM-to-backend-report1234086us includes delayed reporting after the public
+  fault, not an exact measurement of the1s core deadline. Native inbound data
+  was present throughout the recorded drop interval. Peer terminated with
+  service-channel fault=-3. Neither was classified as a TX timeout or bit13 issue.
+
+  Actual REARM_RETIRED then RECOVERY_BEGIN then new START/RECOVERY_PCM appear
+  on both boards with parent/core generation2. Fault-to-first formal local RX
+  was3406ms G /3359ms T; peer-ready timing remains unmeasured. New G/T sessions:
+    submitted500/506, formalRX501/500, consumed494/497,
+    bad0/0,duplicate0/0,zero0/0,public final pools0/credit2.
+  Independent sample CRCs pass; peak Host stack2968/3428 of8192B, no overflow.
+  Old failure counts remain: G received20/zero93;T received119/zero19.
+  TX results remainUNCONFIRMED; new formal delivery is separate evidence.
+
+  Original aggregateFAIL retained. The directed independent observer alsoFAILS:
+  only old_pools_quiet is missing in its recovery subchecks. The timed sample0
+  records old reservedTXPD2/buffers2, while cleanup/rearm finishes before the2s
+  second sample; REARM_RETIRED records public pools0 but not every native pool.
+  Do not infer native-zero from the later new-session STATS or remove this gate.
+  Archived parser replay exactly matches the original;46 captured files and
+  references to the550-file build/model index are pinned in
+  artifacts/ws63-audio/media-loss-hardware-evidence-20261102-r1/release.json.
+
+Fast-retirement observation repair (hardware recheck PENDING)
+  audio_control.c now invokes fault_pool_observation(1) after media/control
+  retirement fences and before endpoint rearm. It reuses bounded static stats,
+  refuses nonzero public/native pools or incomplete credit, and emits separate
+  REARM_POOLS once per parent generation. It does not authorize rearm, release
+  resources or change recovery timing; existing rearm fences remain decisive.
+  Timed FAULT_POOLS and FAULT_DEADLINE formats/schedule stay unchanged. The
+  observer accepts the new actual quiet record only with the old parent's
+  identity, task context and ordering before REARM_RETIRED; repeats, stale IDs,
+  busy resources or late new-session snapshots fail. Earlier r1 stillFAILS.
+  Model covers busy-to-quiet before2s, exactly-once and new-parent reporting;
+  host-rearm-pools-20261102-r1:72 ASan/UBSan tests pass.50 related Python tests
+  pass, including unchanged legacy timed-snapshot models and rejection cases.
+
+  Rebuilt build-pcm-media-loss-node{1,2}-20261102-r3,140 source files each
+  match the tested component. Existing link and timer audits all pass.
+  node1: signed SHA-256 b0721846b32b640cbe4457d9812ef01258e2f76e8120963930d8cf67ed8e3d8d
+    SRAM inputs70008B; selected OPEN reservation2432B.
+  node2: signed SHA-256 aa5a12a3bd75242a8f9fe91693720030ac67175179013683d41d4788a60ad20d
+    SRAM inputs69944B; selected OPEN reservation2432B.
+  Additional4B static final-generation marker; selected stack reservation
+  varies with compiler layout, not a full peak bound. Models/build evidence:
+  artifacts/ws63-audio/rearm-pools-evidence-20261102-r1/result.json.

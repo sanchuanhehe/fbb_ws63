@@ -1580,3 +1580,10 @@ One-shot public-media starvation fixture
     PYTHONPATH=tools/ws63_audio /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest test_stop_probe_link test_pcm_recovery_evidence test_control_campaign test_pcm_observation_evidence
   Fixture C models run via test_host.py --sanitize. See fault-recovery.txt for
   exact source gates, bounded counters, observation timing and hardware limits.
+
+Fast fault retirement observability
+  REARM_POOLS complements the existing0/2s/5s FAULT_POOLS snapshots when recovery
+  retires resources before2s. One actual quiet snapshot per parent, Host only,
+  before REARM_RETIRED; no cleanup decisions depend on logging. The existing
+  pcm_recovery_evidence.py verifies identity/order and all owned-pool counts.
+  Historical runs lacking quiet evidence remain failed, not retroactively fixed.

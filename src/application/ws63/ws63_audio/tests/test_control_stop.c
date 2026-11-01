@@ -17,12 +17,24 @@ static unsigned irq,depth,wakes,registrations,fail_registration,inject_stop,inje
 static uint64_t clock_us=1000000;
 static audio_result native_quiet,ssap_quiet,llcp_quiet,peer_quiet,cache_quiet,service_quiet,watch_quiet,hci_quiet;
 static unsigned catalog_retired,property_retired,unbound_retired,service_retired,watch_retired,llcp_closed;
+static audio_stats observed_public;
+static ws63_native_stats observed_native;
+static ws63_native_tx_stats observed_tx;
+static audio_result observed_result;
+static unsigned final_pool_reports;
 
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned key) { assert(depth==key+1);depth=key; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return 15; }
-int osal_printk(const char *format,...) { (void)format;return 0; }
+int osal_printk(const char *format,...)
+{ if(strstr(format,"REARM_POOLS")) { assert(!irq && !depth);++final_pool_reports; }return 0; }
+audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
+{ *out=observed_public;return observed_result; }
+void ws63_native_iob_stats(ws63_native_stats *out) { *out=observed_native; }
+void ws63_native_tx_stats_get(ws63_native_tx_stats *out) { *out=observed_tx; }
+void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_work_get_stats(ws63_native_work_stats *out) { memset(out,0,sizeof(*out)); }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 void ws63_native_work_notify_control(void) { assert(!depth && !irq);++wakes; }
 static errcode_t registration(void)
@@ -206,5 +218,21 @@ int main(void)
     assert(!fail_acquired(2) && stage==5 && !fault_control_retired);
     assert(fail_acquired(3) && stage==99 && reconnect.phase==AUDIO_RECONNECT_DRAIN);
     stage=5;assert(!fail_acquired(3) && stage==5); /* one-shot fixture */
-    puts("real control stop/init/retry publication models PASS; RF not tested");return 0;
+    /* Fast cleanup needs an actual quiet snapshot even before the timed2s
+     * observation, never a nonzero snapshot relabeled as successful retirement. */
+    generation=77;clock_us=1000000;observed_result=AUDIO_OK;
+    observed_public.tx_used=1;observed_public.credits=1;
+    fault_pool_observation(1);assert(!final_pool_reports);
+    observed_public.tx_used=0;observed_public.credits=2;observed_native.used=1;
+    fault_pool_observation(1);assert(!final_pool_reports);
+    observed_native.used=0;observed_tx.reserved_txpd=2;
+    fault_pool_observation(1);assert(!final_pool_reports);
+    observed_tx.reserved_txpd=0;
+    fault_pool_observation(1);assert(final_pool_reports==1);
+    for(unsigned i=0;i<20;i++)fault_pool_observation(1);
+    assert(final_pool_reports==1); /* once per parent, independent of retries */
+    generation=78;fault_pool_observation(1);assert(final_pool_reports==2);
+    generation=79;observed_result=AUDIO_E_STATE;
+    fault_pool_observation(1);assert(final_pool_reports==2);
+    puts("real control stop/init/retry and bounded final-pool observation models PASS; RF not tested");return 0;
 }
