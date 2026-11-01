@@ -9,12 +9,31 @@ static audio_context core;
 static uint64_t clock_us;
 static uint32_t deadline_gen;
 static uint64_t deadline_due;
-static unsigned deadline_active;
+static unsigned deadline_active,deadline_stuck;
+static audio_result cancel_result,timer_quiet,transport_quiet;
+static long task_id=15;
+static uint32_t attached_parent=1;
+static unsigned rearm_calls,reenter,report_count;
+long osal_get_current_tid(void) { return task_id; }
+audio_result audio_ws63_host_rearm(uint32_t parent)
+{
+    ++rearm_calls;
+    if(parent!=attached_parent)return AUDIO_E_STALE;
+    if(transport_quiet!=AUDIO_OK)return transport_quiet;
+    return audio_backend_rearm(&core);
+}
+audio_result audio_ws63_host_ready(uint32_t parent)
+{
+    if(parent!=attached_parent)return AUDIO_E_STALE;
+    return audio_get_state(&core)==AUDIO_DISCONNECTED?AUDIO_OK:AUDIO_E_STATE;
+}
 audio_result ws63_native_deadline_begin(uint32_t g) { assert(g);deadline_gen=g;deadline_active=1;return AUDIO_OK; }
 audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
 { assert(deadline_active && g==deadline_gen);deadline_due=due;return AUDIO_OK; }
-audio_result ws63_native_deadline_cancel(void) { deadline_active=0;return AUDIO_OK; }
-void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s)); }
+audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_result;deadline_active=0;return AUDIO_OK; }
+audio_result ws63_native_deadline_quiescent(void)
+{ return timer_quiet?timer_quiet:(deadline_active || deadline_stuck?AUDIO_E_BUSY:AUDIO_OK); }
+void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s));s->active=deadline_active;s->armed=deadline_stuck; }
 static unsigned irq,transmissions,held,locked,stream_prints;
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
@@ -22,7 +41,9 @@ audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
 static uint8_t last_copy[320];
 int osal_in_interrupt(void) { return (int)irq; }
 int osal_printk(const char *f,...) {
-    (void)f;if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
+    if(strstr(f,"[AUDIOPCM] END "))++report_count;
+    if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
+    if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
 }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 static uint64_t clock_now(void *u) { (void)u;return clock_us; }
@@ -44,6 +65,11 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 static void init(unsigned node)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=0;
+    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=0;
+    cancel_result=timer_quiet=transport_quiet=AUDIO_OK;task_id=15;attached_parent=1;
+#if WS63_AUDIO_PCM_RESTART
+    memset(cycles,0,sizeof(cycles));completed_cycles=0;
+#endif
     audio_backend b={.capabilities=(AUDIO_BACKEND_REQUIRED^AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT,
         .tx_credits=2,.lock=lock,.unlock=unlock,.now_us=clock_now,.in_isr=isr,.request=request,.transmit=transmit};
     assert(audio_core_init(&core,&b,audio_pcm_endpoint_callbacks())==AUDIO_OK);
@@ -160,8 +186,74 @@ static void peer_stop_closes_source(unsigned node)
     assert(audio_poll(&core)==AUDIO_OK && !core.stats.tx_used);
     assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE) && !endpoint.fault);
 }
+static void fault_rearm_endpoint(unsigned node)
+{
+    init(node);held=1;
+    assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_STATE);
+    assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(0,0,0);
+    uint32_t old_generation=core.generation;
+    uint32_t ticket=core.tx[0].ticket;
+    uint64_t lifetime_rx=core.stats.rx_accepted;
+    reenter=1;assert(audio_backend_fault(&core,AUDIO_E_DATA)==AUDIO_OK);assert(audio_poll(&core)==AUDIO_OK);reenter=0;
+    assert(endpoint.fault==AUDIO_E_DATA && core.state==AUDIO_FAULTED && core.stats.tx_used==1);
+    irq=1;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);irq=0;
+    task_id=42;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);task_id=15;
+    assert(audio_pcm_endpoint_rearm(0)==AUDIO_E_ARGUMENT);
+    assert(!rearm_calls && !report_count);
+    cancel_result=AUDIO_E_RESOURCE;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_RESOURCE);cancel_result=AUDIO_OK;
+    deadline_stuck=1;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_BUSY);deadline_stuck=0;
+    assert(!rearm_calls && !report_count);
+    timer_quiet=AUDIO_E_RESOURCE;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_RESOURCE);timer_quiet=AUDIO_OK;
+    assert(!rearm_calls && !report_count); /* inactive timer can still be faulted */
+    uint32_t saved_session=endpoint.session;endpoint.session=UINT32_MAX;
+    assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_RESOURCE);endpoint.session=saved_session;
+    transport_quiet=AUDIO_E_BUSY;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_BUSY);
+    assert(report_count==1 && endpoint.fault==AUDIO_E_DATA && endpoint.submitted==1);
+    transport_quiet=AUDIO_OK;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_BUSY);
+    assert(audio_backend_tx_done(&core,old_generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_BUSY); /* queued callback still owns TX */
+    assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2);
+    assert(audio_pcm_endpoint_rearm(2)==AUDIO_E_STALE && endpoint.fault==AUDIO_E_DATA);
+    assert(audio_pcm_endpoint_rearm(1)==AUDIO_OK);
+    assert(report_count==1 && endpoint.phase==PARKED && !endpoint.fault && !endpoint.pending);
+    assert(endpoint.session==2 && endpoint.node==node && endpoint.context==&core && !endpoint.submitted && !endpoint.received);
+    assert(!endpoint.sample_count && !endpoint.sync_count && !endpoint.seen[0] && !endpoint.pattern_base_generation);
+    assert(core.generation==old_generation+1 && core.stats.rx_accepted==lifetime_rx && !deadline_active);
+    assert(endpoint.accepted_base==lifetime_rx);
+#if WS63_AUDIO_PCM_RESTART
+    assert(!completed_cycles && !cycles[0].generation && !cycles[0].received);
+#endif
+    unsigned old_transmissions=transmissions;
+    for(unsigned i=0;i<10;i++) { clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK); }
+    assert(transmissions==old_transmissions && !deadline_active && core.state==AUDIO_DISCONNECTED);
+    assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_STATE);
+    assert(audio_pcm_endpoint_resume(1)==AUDIO_E_STALE);
+    assert(audio_pcm_endpoint_resume(2)==AUDIO_E_STALE); /* no fresh attachment */
+    attached_parent=2;task_id=42;assert(audio_pcm_endpoint_resume(2)==AUDIO_E_CONTEXT);task_id=15;
+    assert(audio_pcm_endpoint_resume(2)==AUDIO_OK && endpoint.phase==DISCOVER);
+    held=0;
+    for(unsigned i=0;i<4;i++) { assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK); }
+    assert(endpoint.phase==STREAM && endpoint.tx.generation==old_generation+1);
+    assert(endpoint.pattern_base_generation==old_generation+1);
+    /* A rebooted peer's first stream has a fresh local core generation of1.
+     * Pattern ordinal is per PCM session, independent of either local handle. */
+    assert(offset(1)==0x1001 && offset(2)==0x8002);
+    uint8_t pcm[320]={0};audio_rx_info info={.sequence=1,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&core,(audio_stream_handle){old_generation,2},pcm,&info)==AUDIO_E_STALE);
+    assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(0,0,0);
+    assert(endpoint.submitted==1 && endpoint.received==1 && !endpoint.bad && !endpoint.duplicates);
+    assert(core.stats.rx_accepted==lifetime_rx+1); /* lifetime not reset */
+#if WS63_AUDIO_PCM_RESTART
+    clock_us=endpoint.origin+1000000;
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK && completed_cycles==1);
+    assert(cycles[0].accepted==1 && cycles[0].delivered==1 && cycles[0].received==1);
+#endif
+}
 int main(void)
 {
+    fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     peer_stop_closes_source(1);peer_stop_closes_source(2);
     full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();bounded_source_observations();bounded_sync_capture();
     for(unsigned op=0;op<6;op++)assert(checkpoints[op][1]);

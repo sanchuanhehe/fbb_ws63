@@ -6,6 +6,12 @@ const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
+/* Private recovery boundary: keeps old failure/cumulative core counters. Calls
+ * the owning Host rearm only after source cancellation; success parks this
+ * endpoint (no submissions) until a strictly newer parent has been attached.
+ * Not reconnect or recovery success. Busy/failure never clears endpoint state. */
+audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation);
+audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation);
 /* Read-only task snapshot for the bounded fault campaign, never a cleanup API. */
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out);
 #endif

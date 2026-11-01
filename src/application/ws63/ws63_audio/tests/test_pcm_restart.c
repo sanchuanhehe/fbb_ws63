@@ -36,6 +36,7 @@ static void one_cycle(unsigned node,unsigned c)
 }
 int main(void)
 {
+    fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     for(unsigned node=1;node<=2;node++) {
         reset_restart(node);one_cycle(node,0);one_cycle(node,1);
         if(node==1)assert(audio_pcm_endpoint_poll()==0);

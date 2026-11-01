@@ -15,5 +15,7 @@ audio_result ws63_native_deadline_init(void);
 audio_result ws63_native_deadline_begin(uint32_t generation);
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
 audio_result ws63_native_deadline_cancel(void);
+/* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
+audio_result ws63_native_deadline_quiescent(void);
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
 #endif

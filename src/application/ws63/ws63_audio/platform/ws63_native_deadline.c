@@ -103,3 +103,13 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out)
 {
     if(out) { unsigned key=osal_irq_lock();*out=deadline.stats;osal_irq_restore(key); }
 }
+
+audio_result ws63_native_deadline_quiescent(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.timer || deadline.fault || deadline.token==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    else if(deadline.stats.active || deadline.stats.armed)r=AUDIO_E_BUSY;
+    osal_irq_restore(key);return r;
+}

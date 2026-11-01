@@ -196,13 +196,19 @@ int main(void)
     assert(context->generation==old_generation+1 && context->token==old_token && context->stats.credits==2);
     assert(audio_get_state(context)==AUDIO_DISCONNECTED);
     assert(audio_ws63_host_rearm(3)==AUDIO_E_STATE);
+    assert(audio_ws63_host_ready(3)==AUDIO_E_STATE);
     assert(audio_ws63_host_attach(1,1)==AUDIO_E_STALE); /* cannot reuse old parent */
     unsigned old_aborts=aborts,old_sent=sent,old_received=received;
     old_media.sent(old_media.user,(audio_stream_handle){old_generation,1},native_ticket,AUDIO_OK);
     old_media.receive(old_media.user,(audio_stream_handle){old_generation,2},pcm,&info);
     assert(aborts==old_aborts && !context->backend_fault);
     observation=(audio_session_observation){.generation=4,.role=0};
-    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);
+    assert(audio_ws63_host_ready(3)==AUDIO_E_STALE);
+    irq=1;assert(audio_ws63_host_ready(4)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_ws63_host_ready(4)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_ws63_host_ready(4)==AUDIO_OK);establish(0);start(0);
+    assert(audio_ws63_host_ready(4)==AUDIO_E_STATE);
     old_media.sent(old_media.user,(audio_stream_handle){old_generation,1},native_ticket,AUDIO_OK);
     old_media.receive(old_media.user,(audio_stream_handle){old_generation,2},pcm,&info);
     poll();assert(aborts==old_aborts && sent==old_sent && received==old_received && audio_get_state(context)==AUDIO_STREAMING);

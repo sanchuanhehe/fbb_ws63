@@ -1259,3 +1259,13 @@ WS63 raw TX bit13 observation
   Real capture uses existing control_campaign.py (resets devices); optional
   --reset-server-after-stream-ms/--reset-client-after-stream-ms inject peer reset.
   See docs/ws63_audio/tx-outcome-contract.md for interpretation and limits.
+
+PCM fault endpoint rearm
+  Existing test_host.py now covers parked fault recovery and native timer health;
+  CMake/Clang with --sanitize, no device writes. build_audio.py PCM link audit
+  requires control->endpoint->Host->backend->core rearm and timer quiescence,
+  plus serialized endpoint wrapper->owned work->public API edges.
+  Existing serial_flash.py/control_campaign.py reset/flash authorized devices;
+  no new tool or queue expansion. REARM_RETIRED/FAULT_ENDPOINT_PARKED mean safe
+  retirement and no source activity, NOT new audio or <=5s recovery. SESSION
+  labels per-session endpoint and lifetime core counters. See endpoint-rearm.txt.

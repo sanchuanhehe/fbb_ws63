@@ -76,26 +76,34 @@ static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
 static void retire_failed_control(uint16_t conn)
 {
-    if(!pcm_attached || !bound || fault_control_retired)return;
-    /* Host polling above continues media completions/close. Do not drop LLCP
-     * ownership while an IOB constructor, descriptor or callback still needs it. */
-    audio_result r=audio_service_session_media_quiescent(generation);
-    if(r!=AUDIO_OK)return;
-    r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return;
-    r=ws63_native_llcp_quiescent(native_acb,generation);
-    if(r==AUDIO_E_BUSY) {
-        r=ws63_native_llcp_close(native_acb);
-        if(r!=AUDIO_OK && r!=AUDIO_E_STATE)return;
+    if(!pcm_attached || !bound)return;
+    if(!fault_control_retired) {
+        /* Host polling above continues media completions/close. Do not drop LLCP
+         * ownership while an IOB constructor, descriptor or callback still needs it. */
+        audio_result r=audio_service_session_media_quiescent(generation);
+        if(r!=AUDIO_OK)return;
+        r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return;
         r=ws63_native_llcp_quiescent(native_acb,generation);
+        if(r==AUDIO_E_BUSY) {
+            r=ws63_native_llcp_close(native_acb);
+            if(r!=AUDIO_OK && r!=AUDIO_E_STATE)return;
+            r=ws63_native_llcp_quiescent(native_acb,generation);
+        }
+        if(r!=AUDIO_OK)return;
+        r=audio_service_session_quiescent(generation);if(r!=AUDIO_OK)return;
+        r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
+        r=audio_service_properties_retire(conn,lcid,generation);if(r!=AUDIO_OK)return;
+        fault_control_retired=1;
+        osal_printk("[AUDIOCTRL] FAULT_CONTROL_RETIRED generation=%u conn=%u lcid=%u local_db=retained state=faulted irq=0\r\n",generation,conn,lcid);
     }
-    if(r!=AUDIO_OK)return;
-    r=audio_service_session_quiescent(generation);if(r!=AUDIO_OK)return;
-    r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
-    r=audio_service_properties_retire(conn,lcid,generation);if(r!=AUDIO_OK)return;
-    fault_control_retired=1;
-    osal_printk("[AUDIOCTRL] FAULT_CONTROL_RETIRED generation=%u conn=%u lcid=%u local_db=retained state=faulted irq=0\r\n",generation,conn,lcid);
-    /* Preserve the failed endpoint/core and its original result. This is a
-     * prerequisite to rearm, not a new session or an automatic recovery pass. */
+    /* Retry BUSY while completions drain. The endpoint preserves failure
+     * evidence, cancels its timer and calls the guarded real core/backend rearm.
+     * It stays parked; a future connection manager must attach a new parent. */
+    audio_result rearmed=audio_pcm_endpoint_rearm(generation);
+    if(rearmed==AUDIO_OK) {
+        pcm_attached=0;
+        osal_printk("[AUDIOCTRL] FAULT_ENDPOINT_PARKED generation=%u reconnect=not_started irq=0\r\n",generation);
+    }
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION

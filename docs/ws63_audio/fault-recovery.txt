@@ -1,6 +1,10 @@
 WS63 PCM fault recovery: safe rearm boundary (2026-11-01)
 
 Status
+  Latest follow-up: endpoint-rearm.txt integrates guarded endpoint/core rearm
+  after actual peer-cache retirement. Success parks source; new-parent manager
+  and automatic audio recovery are still unfinished. Historical notes below
+  describe their named source revisions, not current code.
   Follow-up: peer-cache-retirement.md adds exact-owner cache retirement and the
   stage99 media-before-control teardown path. Faulted core/endpoint remain
   latched; automatic reconnect and new formal PCM are not implemented by it.

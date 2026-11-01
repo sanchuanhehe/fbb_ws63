@@ -99,3 +99,16 @@ audio_result audio_ws63_host_rearm(uint32_t retired_parent_generation)
     (void)retired_parent_generation;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+
+audio_result audio_ws63_host_ready(uint32_t parent_generation)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!parent_generation || session.parent_generation!=parent_generation)return AUDIO_E_STALE;
+    if(session.released || session.fault || session.active || audio_get_state(&instance)!=AUDIO_DISCONNECTED)
+        return AUDIO_E_STATE;
+    return AUDIO_OK;
+#else
+    (void)parent_generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}

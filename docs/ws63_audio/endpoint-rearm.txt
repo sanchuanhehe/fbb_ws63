@@ -1,0 +1,118 @@
+WS63 PCM endpoint rearm / parked recovery boundary (2026-11-01)
+
+Scope
+  Continues the active M0-M5 goal, following peer-cache-retirement.md. This
+  implements a real faulted-core/endpoint retirement path, not automatic audio
+  recovery. The control fixture still stays at stage99 after parking. No new
+  connection, authentication, START or formal PCM after fault is claimed.
+  Baseline320B/10ms,60ms target cache,two native credits and UNCONFIRMED unchanged.
+
+Safety contract and implementation
+  app/audio_pcm_endpoint.c owns session-local source/trace/bitmap/cycle state.
+  It acquires its Host task identity on first actual poll/callback, not boot
+  init (which runs on another task). Polls and recovery are serialized; all four
+  application callbacks hold a recovery exclusion depth. ISR/wrong-task and
+  callback/poll reentry reject before reset. This is still one fixed endpoint.
+
+  audio_pcm_endpoint_rearm(old_parent) requires an actual delivered endpoint
+  fault and a FAULTED public core, a valid parent and non-overflowing local
+  session number. It cancels the native source timer, then requires the real
+  timer to be healthy, allocated, inactive/unarmed and have remaining arm tokens.
+  platform/ws63_native_deadline.c retains sticky faults even if a subsequent
+  stop succeeds. Such a timer cannot admit rearm; no forced timer reset/free.
+
+  Original failure report is emitted once before clearing anything. The existing
+  platform/backend/core rearm then verifies exact old parent, actual service,
+  SSAP and LLCP quiescence, all public slots/callbacks free and full credit.
+  A failure or BUSY leaves endpoint history/counters/phase and core fault intact
+  (the source may safely have been cancelled and the failure report emitted).
+  Success advances the core generation, preserves lifetime counters/tickets,
+  emits REARM_RETIRED with original failure and final pool gauges, and only then
+  clears per-session endpoint fields. It enters PARKED; repeated poll produces
+  no requests, PCM, timer arms or reports. No application callback is fabricated.
+
+  audio_pcm_endpoint_resume(new_parent) requires a strictly newer parent and
+  platform audio_ws63_host_ready(): owning Host, exact attached parent, backend
+  not released/faulted/active and core DISCONNECTED. Only then does DISCOVER
+  become eligible. Resume is a model-verified entry awaiting connection-manager
+  integration; its presence is not proof a device reconnects. Linker may GC it
+  while no production manager calls it.
+
+  app/audio_control.c calls rearm only after the real media/control/cache
+  retirement path. BUSY is retried by the Host. On success it stops polling the
+  released backend and emits FAULT_ENDPOINT_PARKED reconnect=not_started. It
+  does not reset the controller, create a new connection or change stage99 into
+  a successful test. The earlier 0/2s/5s fault snapshots may end once the core
+  leaves FAULTED; use the explicit final retirement gauges, not an absent later
+  snapshot as evidence of emptiness. Original failure logs remain preserved.
+
+Statistics and PCM pattern
+  SESSION labels endpoint counts as session-local, public core statistics as
+  lifetime. Existing STATS/RX_PUBLIC/TX_OUTCOME remain cumulative and maxima
+  remain lifetime maxima. Two STOP/START cycle RX accounting subtracts a saved
+  baseline of accepted/delivered/cancel-before/cancel-after counters; counters
+  are never zeroed in the core. One serialized static snapshot is reused for
+  report and rearm, avoiding a second large structure or a large stack local.
+
+  Restart-test ramp offset now uses stream generation relative to the first
+  START of that endpoint session. It retains exactly the old first-boot two-
+  cycle patterns. Independent devices need not have equal local handle
+  generations after one reboots. This is a per-session test pattern ordinal,
+  NOT a unique cross-session tag or a peer generation negotiation mechanism.
+  Actual transport ownership/generation guards must reject old session data;
+  bytes alone cannot distinguish the first stream of two different sessions.
+  No private header/trailer added to standard PCM. Long-duration pattern reuse
+  and reliable peer/session identity remain explicit future work.
+
+Verification / retained evidence
+  host-endpoint-rearm-20261101-r3:36 ASan/UBSan Host models PASS. Actual core and
+  endpoint with modeled Host/service boundary; actual platform/backend with
+  modeled service; actual native deadline with modeled native timer.
+  Coverage: both endpoint nodes; borrowed TX and queued completion block;
+  transport BUSY; cancel failure; inactive but faulted timer; wrong task/ISR;
+  callback/report reentry; session overflow; failure report preserved once;
+  parked polls do nothing; resume before new attach and old parent reject;
+  old RX generation rejected; new formal model callback and lifetime counts;
+  two-cycle counters reset independently of lifetime core values.
+  Model callbacks are not radio delivery, calibrated latency or security proof.
+
+  build-pcm-endpoint-rearm-node1-20261101-r1 failed the old direct-edge link
+  audit after the poll wrapper was introduced. Source build completed, audit
+  rejected requests/submit/timer calls moved into the owned work function.
+  Retain failure. The audit now checks explicit wrapper->owned-work and owned-
+  work->API edges, plus the real control->endpoint->Host->backend->core rearm
+  chain and timer quiescence. No radio verdict changed to make this pass.
+  r2 builds passed before the additional healthy-timer guard. Final candidate
+  r3 builds/audits and hardware results are to be appended with exact hashes.
+
+Reproduce (all outputs under ignored artifacts/ws63-audio/)
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+  Build nodes1/2 serially; these commands do not flash or reset hardware.
+  Existing authorized serial_flash.py/control_campaign.py commands in
+  peer-cache-retirement.md perform flashing/reset; fault switches reset the
+  selected peer only after both real START events. Keep original analyzer FAIL.
+
+Remaining
+  Actual new-parent discovery/connect/authentication,250ms/1s/4s backoff and
+  application cancellation; callback provenance before SSAP binding; guarded
+  manager state reset and per-session analyzer accounting; fresh two-board PCM
+  after remote reset; repeated fault recovery, full duration/latency/security/
+  ordinary SLE and all remaining M0-M5 gates. PARKED is not recovered audio.
+
+Final cross-build and static audit (before hardware)
+  build-pcm-endpoint-rearm-node{1,2}-20261101-r3: both compile/link/package;
+  47 PCM call-site checks pass. stack-pcm-endpoint-rearm-node{1,2}-20261101-r3
+  and timer-pcm-endpoint-rearm-node{1,2}-20261101-r3 retain ELF/map audits.
+  Audio SRAM input sections67755B,writable67741B (+56B vs5a37abd2), excluding
+  dynamic resources, task stacks, alignment and Controller EM. Selected OPEN
+  retained reservation2448B unchanged; not a complete peak. Endpoint rearm
+  entry64B,serialized poll16B,owned work384B,core rearm16B. Real rearm is linked;
+  resume/host_ready remain unused by the current manager and may be discarded.
+  endpoint-rearm-parser-20261101-r1.log:28 Python evidence-parser tests PASS.
+  Signed application SHA-256:
+  node1/G f65cb75428866425da185f240232fe19f46008d5f2e3c8fd4d9ef653647bc5cb
+  node2/T ce211d2380686bd54ce57b5fbb41e2902b1511814e65a38af1c7e3629e82ed1d
+  Hardware on this candidate: not yet executed at this source milestone.

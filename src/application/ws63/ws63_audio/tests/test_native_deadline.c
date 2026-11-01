@@ -28,10 +28,12 @@ static void reset(void)
 { memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000; }
 int main(void)
 {
-    reset();fail_create=1;assert(ws63_native_deadline_init()==AUDIO_E_RESOURCE);
+    reset();assert(ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE);fail_create=1;assert(ws63_native_deadline_init()==AUDIO_E_RESOURCE);
     fail_create=0;assert(ws63_native_deadline_init()==AUDIO_OK && creates==2);
     assert(ws63_native_deadline_init()==AUDIO_OK && creates==2);
+    assert(ws63_native_deadline_quiescent()==AUDIO_OK);
     tid=15;assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    assert(ws63_native_deadline_quiescent()==AUDIO_E_BUSY);
     assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && delay==10000);
     uintptr_t old=argument;timer_callback_t cb=callback;
     now+=100;assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && starts==1);
@@ -45,6 +47,9 @@ int main(void)
     assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK && delay==50);old=argument;
     assert(ws63_native_deadline_cancel()==AUDIO_OK && !running && !deadline.stats.active);
     irq=1;cb(old);irq=0;assert(signals==3 && deadline.stats.stale==2);
+    assert(ws63_native_deadline_quiescent()==AUDIO_OK);
+    irq=1;assert(ws63_native_deadline_quiescent()==AUDIO_E_CONTEXT);irq=0;
+    tid=9;assert(ws63_native_deadline_quiescent()==AUDIO_E_CONTEXT);tid=15;
     assert(ws63_native_deadline_begin(2)==AUDIO_OK);
     irq=1;cb(old);assert(ws63_native_deadline_at(2,1030000)==AUDIO_E_CONTEXT);irq=0;
     tid=9;assert(ws63_native_deadline_cancel()==AUDIO_E_CONTEXT);tid=15;
@@ -53,6 +58,7 @@ int main(void)
     irq=1;cb(old);irq=0;assert(signals==3); /* failed stop suppresses admission, retains storage */
     assert(ws63_native_deadline_begin(3)==AUDIO_E_RESOURCE);
     fail_stop=0;assert(ws63_native_deadline_cancel()==AUDIO_OK && !deadline.stats.armed);
+    assert(ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE); /* sticky even after successful stop */
     reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;assert(ws63_native_deadline_begin(1)==AUDIO_OK);
     fail_start=1;assert(ws63_native_deadline_at(1,1010000)==AUDIO_E_RESOURCE);
     assert(deadline.stats.armed && !deadline.stats.active && ws63_native_deadline_begin(2)==AUDIO_E_RESOURCE);
