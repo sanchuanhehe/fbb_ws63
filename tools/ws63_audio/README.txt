@@ -1331,3 +1331,18 @@ Retained native HCI fragment diagnostic
   verification has no device access. Raw/manifest probe markers prevent normal
   PCM acceptance. test_fragment_probe.py and test_pcm_session_evidence.py exercise
   missing/duplicate/free-order/context/diagnostic-exclusion counterexamples.
+
+Native connection notification lifetime
+  audit_service_abi.py NEW --reconnect now retains group12 registration,
+  producer, dispatch and common service queue objects (read-only, no device IO).
+  PCM builds interpose state notification send/consumer lifetime using fixed
+  metadata, preserving native payload allocation/free. build_audio.py verifies
+  actual registration/call-site wiring in connection-link-audit.json. Other
+  messages/groups pass unchanged. The original local consumer is exported by
+  the hash-pinned Host overlay; vendor archives remain unchanged.
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Host dependencies:Python3,CMake,Clang,SDK headers; outputs artifacts/ws63-audio/NEW.
+  Models exercise preemption, synchronous dispatch, failed/full queue and context
+  rejection. They do not prove radio recovery. Real PCM campaign/build commands
+  above apply; flashing/campaign resets devices. CONNECTION_RETIRED reports
+  connection-state-only lifetime, never an all-Host idle or recovery verdict.

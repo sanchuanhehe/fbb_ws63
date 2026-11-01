@@ -50,6 +50,9 @@ RECONNECT_FUNCTIONS = (
     'gle_device_link_remove', 'gle_device_link_remove_all',
     'gle_aa_remove_cache_data_packets_by_handle',
     'gle_qos_list_remove_by_hdl',
+    'sle_connection_register_callbacks', 'btsrv_sle_connection_init',
+    'btsrv_sle_conn_state_cbk', 'btsrv_handle_sle_connection_msg',
+    'uapi_gle_cm_register_cbks',
 )
 LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
 RECONNECT_COMMON = LIFECYCLE_COMMON + (
@@ -58,6 +61,8 @@ RECONNECT_COMMON = LIFECYCLE_COMMON + (
     'bt_acore_ipc_receive_data',
     'bth_reg_cbk_btc', 'pack_msg_ptr',
     'fsm_free',
+    'btsrv_send_simple_msg', 'btsrv_register_msg_handle_func',
+    'btsrv_task_init', 'btsrv_task_body', 'btsrv_handle_task_msg',
 )
 RECONNECT_CONTROLLER = (
     'hci_if_bth_init', 'hci_gle_send_acb_msg', 'hci_gle_rx_acb_data',

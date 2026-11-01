@@ -156,3 +156,68 @@ Follow-up: HCI producer and first delayed handle lookup (2026-11-01)
   protection and remaining proof obligations are recorded in hci-rx-owner.txt.
   r9 adds Controller ingress and creation/destruction evidence. This is not
   evidence of complete automatic recovery.
+
+2026-11-02 connection notification lifetime (candidate after3ed7f351b)
+  Reproduction:
+    python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
+  Evidence:artifacts/ws63-audio/connection-notification-abi-20261102-r2/
+  Pinned Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+  Common c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5.
+  The extraction includes64 functions and retained owning objects/relocations.
+
+  Direct evidence:
+  - sle_srv_cm.c.obj:btsrv_sle_connection_init +2..+0xe registers the local
+    btsrv_handle_sle_connection_msg for group12, then +0x24 and+0x78 register
+    btsrv_sle_conn_state_cbk through uapi_gle_cm_register_cbks.
+  - btsrv_sle_conn_state_cbk allocates/copies18 bytes. +0x76..+0x84 sends
+    (group12,msg0,owned_payload,0,0). Nonzero return goes to bt_os_free;
+    success transfers ownership. Address and state are not a session token.
+  - common btsrv_task_init creates32 records of20 bytes. btsrv_send_simple_msg
+    +0x1e calls osMessageQueuePut(priority0,timeout0), returning its status.
+    btsrv_task_body receives one record and calls btsrv_handle_task_msg, whose
+    registered group handler is invoked at+0x82. The next Get follows return.
+  - btsrv_handle_sle_connection_msg's msg0 branch invokes application at+0x8a.
+    AFTER callback, +0x8c..+0x98 may delete the disconnected service conn node;
+    +0x9c branches to+0x30a bt_os_free(notification). Thus application down
+    mailbox visibility precedes completion of native cache/message retirement.
+  - Local cmsis_liteos2.c:1292..1330 ignores priority and uses QueueWriteCopy/
+    QueueReadCopy; los_queue.c writes tail and reads head. This source supports
+    FIFO reasoning, but queue empty alone excludes neither an executing handler
+    nor future producers, and is not an all-Host/HCI barrier.
+
+  Implementation:platform/ws63_native_connection.c, PCM builds only.
+  Interpose cross-object send and group registration; retain original consumer
+  by exporting its existing local symbol in the hash-pinned Host overlay.
+  No change to original instructions, native allocation, message layout, queue,
+  application callback ordering or native payload free. Other groups/messages
+  pass through. All group12/msg0 notifications are accounted globally, including
+  foreign connections; this is conservative drain bookkeeping, not peer routing.
+  Forty fixed metadata tickets cover queued/consuming/returning producer calls;
+  they add no PCM buffering. A ticket remains pending until original handler
+  AND send call return: higher-priority consumption may precede send return.
+  Full metadata/native queue, unexpected task/ISR/ABI or registration faults
+  latch failure. Nonzero send preserves caller-owned payload cleanup. Unknown
+  consumer context retains resources, never guesses heap cleanup or idle.
+  Existing watch retirement now requires this drain before allowing endpoint
+  rearm. Producer TID must match Host caller; hardware must confirm the proposed
+  serialized producer assumption. Stats report actual producer/consumer TIDs.
+
+  Host validation:host-connection-notification-20261102-r2,49 ASan/UBSan tests
+  pass, including actual adapter normal/deferred dispatch, application callback
+  preemption, consumer-before-send-return,1000 ticket reuse, unrelated message
+  pass-through, full metadata, failed native queue and producer-context fault.
+  r1 retained two incorrect test expectations (fault takes priority over BUSY;
+  untracked message does not create pending); fixed in tests, not by relaxing
+  adapter behavior. r1 also omitted sanitizer on the new target; r2 enables it.
+  First cross-build r1 retained undefined-symbol failure: consumer is local.
+  The overlay now exports it without replacement; actual link audit is required.
+
+  Remaining boundary: this closes the state-notification in-flight race only.
+  Authentication/parameter/SSAP discovery callbacks and upstream pending command
+  completion may have separate lifetime. No original event generation is invented
+  from delivery time, no automatic restart is enabled by this counter alone.
+  Resume must still establish fresh parent, configuration and formal PCM delivery;
+  approved backoff/cancel/5s/long-run/security/SLE requirements are unchanged.
+  Candidate build-pcm-connection-node1-20261102-r2 succeeds:10 connection,
+  24 HCI and51 PCM static call-site checks pass; fragment probe disabled.
+  Hardware results and measured context remain pending at this source milestone.

@@ -80,6 +80,31 @@ def audit_host_link(nm, disassembly):
     return {'scope':'static ELF/ABI inspection only; no runtime verification','checks':checks}
 
 
+def audit_connection_link(nm,disassembly):
+    """Pinned service producer/consumer interposition; not runtime acceptance."""
+    def body(name):
+        m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not m:raise RuntimeError('Missing connection function: '+name)
+        return m.group(1)
+    def pointer(name,register,text):
+        address=int(next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name)),16)
+        return bool(re.search(r'\bl\.li\s+'+register+r',0x'+format(address,'x')+r'\b',text))
+    checks={
+        'native_state_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_state_cbk'),
+        'registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_connection_init'),
+        'registration_keeps_original_identity':pointer('btsrv_handle_sle_connection_msg','a1',body('btsrv_sle_connection_init')),
+        'gate_installs_dispatch':pointer('connection_dispatch','a1',body('__wrap_btsrv_register_msg_handle_func')),
+        'dispatch_calls_original':'<btsrv_handle_sle_connection_msg>' in body('connection_dispatch'),
+        'producer_keeps_queue':'<btsrv_send_simple_msg>' in body('__wrap_btsrv_send_simple_msg'),
+        'registration_keeps_native':'<btsrv_register_msg_handle_func>' in body('__wrap_btsrv_register_msg_handle_func'),
+        'queue_does_not_reenter':'<__wrap_btsrv_send_simple_msg>' not in body('btsrv_send_simple_msg'),
+        'native_consumer_keeps_free':'<bt_os_free>' in body('btsrv_handle_sle_connection_msg'),
+        'retirement_checks_notification_drain':'<ws63_native_connection_quiescent>' in body('retire_pcm_watch'),
+    }
+    if not all(checks.values()):raise RuntimeError('Connection call-site audit failed: '+repr(checks))
+    return {'scope':'static call-site verification only; connection-state messages, not all Host events','checks':checks}
+
+
 def audit_hci_rx_link(nm,disassembly):
     """Verify the actual native queue boundary and destruction ordering."""
     def body(name):
@@ -479,6 +504,7 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
+        (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
         present=' ws63_native_hci_fragment_probe' in nm
         if present!=a.hci_fragment_probe:raise RuntimeError('Diagnostic fragment probe presence mismatch')
