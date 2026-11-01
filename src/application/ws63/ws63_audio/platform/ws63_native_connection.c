@@ -2,7 +2,7 @@
 #include "soc_osal.h"
 #include <stddef.h>
 /* Pinned common btsrv queue:32 records,20 bytes each. Track connection-state
- * message(group12,id0) only. Metadata includes queued, consuming and concurrently
+ * messages(group12,id0) and SSAP groups13/14. Metadata includes queued, consuming and concurrently
  * returning producers; exhaustion is a real error, never an untracked enqueue.
  * The native18-byte payload is neither copied nor freed by this adapter. */
 #define CONNECTION_SLOTS 40u
@@ -18,76 +18,104 @@ typedef void (*connection_handler)(connection_message *);
 extern int32_t __real_btsrv_send_simple_msg(uint32_t,uint32_t,uintptr_t,uintptr_t,uintptr_t);
 extern void __real_btsrv_register_msg_handle_func(uint32_t,connection_handler);
 extern void btsrv_handle_sle_connection_msg(connection_message *);
+extern void btsrv_handle_ssaps_msg(connection_message *);
+extern void btsrv_handle_sle_ssap_client_msg(connection_message *);
 typedef struct {
-    uintptr_t argument;
+    connection_message message;
     unsigned used,sending,entered,finished;
 } connection_ticket;
 static connection_ticket tickets[CONNECTION_SLOTS];
-static ws63_native_connection_stats stats;
+static ws63_native_connection_stats stats,service_stats;
 static unsigned registered;
+static int tracked(uint32_t group,uint32_t id)
+{ return (group==12 && id==0) || group==13 || group==14; }
+static ws63_native_connection_stats *counters(uint32_t group)
+{ return group==12?&stats:&service_stats; }
+static connection_handler original(uint32_t group)
+{
+    if(group==13)return btsrv_handle_ssaps_msg;
+    if(group==14)return btsrv_handle_sle_ssap_client_msg;
+    return btsrv_handle_sle_connection_msg;
+}
+static __attribute__((noinline)) void original_dispatch(connection_message *m)
+{
+    if(m->group==13)btsrv_handle_ssaps_msg(m);
+    else if(m->group==14)btsrv_handle_sle_ssap_client_msg(m);
+    else btsrv_handle_sle_connection_msg(m);
+}
 static void ticket_retire(connection_ticket *t)
 {
-    if(!t->sending && t->finished) { t->used=0;t->argument=0;--stats.pending; }
+    if(!t->sending && t->finished) { t->used=0;--counters(t->message.group)->pending; }
 }
 static void connection_dispatch(connection_message *message)
 {
-    if(!message || message->group!=12 || message->id!=0) {
-        btsrv_handle_sle_connection_msg(message);return;
-    }
+    if(!message)return;
+    if(!tracked(message->group,message->id)) { original_dispatch(message);return; }
     unsigned key=osal_irq_lock();
+    ws63_native_connection_stats *st=counters(message->group);
     connection_ticket *t=NULL;
     for(unsigned i=0;i<CONNECTION_SLOTS;++i)
-        if(tickets[i].used && tickets[i].argument==message->argument && !tickets[i].entered) {
+        if(tickets[i].used && !tickets[i].entered &&
+           tickets[i].message.group==message->group && tickets[i].message.id==message->id &&
+           tickets[i].message.argument==message->argument && tickets[i].message.extra1==message->extra1 &&
+           tickets[i].message.extra2==message->extra2) {
             t=&tickets[i];break;
         }
-    if(osal_in_interrupt() || !t || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid())) {
-        ++stats.faults;osal_irq_restore(key);
+    if(osal_in_interrupt() || !t || (st->consumer_tid && st->consumer_tid!=osal_get_current_tid())) {
+        ++st->faults;osal_irq_restore(key);
         /* Unknown context/ownership: do not run native heap/list code. Retain
          * evidence/resources and require recovery by reset, not a false drain. */
         return;
     }
-    stats.consumer_tid=osal_get_current_tid();t->entered=1;
+    st->consumer_tid=osal_get_current_tid();t->entered=1;
     osal_irq_restore(key);
     /* The original calls the application, then deletes its connection node
      * and frees the notification. Keep pending throughout ALL of that work. */
-    btsrv_handle_sle_connection_msg(message);
-    key=osal_irq_lock();t->finished=1;++stats.completed;ticket_retire(t);osal_irq_restore(key);
+    original_dispatch(message);
+    key=osal_irq_lock();t->finished=1;++st->completed;ticket_retire(t);osal_irq_restore(key);
 }
 void __wrap_btsrv_register_msg_handle_func(uint32_t group,connection_handler handler)
 {
-    if(group==12) {
+    if(group>=12 && group<=14) {
+        ws63_native_connection_stats *st=counters(group);
+        unsigned bit=1u<<(group-12);
         unsigned key=osal_irq_lock();
-        if(handler!=btsrv_handle_sle_connection_msg || registered || osal_in_interrupt()) {
-            ++stats.faults;osal_irq_restore(key);
+        if(handler!=original(group) || (registered&bit) || osal_in_interrupt()) {
+            ++st->faults;osal_irq_restore(key);
             __real_btsrv_register_msg_handle_func(group,handler);return;
         }
-        registered=1;osal_irq_restore(key);
+        registered|=bit;osal_irq_restore(key);
         __real_btsrv_register_msg_handle_func(group,connection_dispatch);return;
     }
     __real_btsrv_register_msg_handle_func(group,handler);
 }
 int32_t __wrap_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t argument,uintptr_t extra1,uintptr_t extra2)
 {
-    if(group!=12 || id!=0)return __real_btsrv_send_simple_msg(group,id,argument,extra1,extra2);
+    if(!tracked(group,id))return __real_btsrv_send_simple_msg(group,id,argument,extra1,extra2);
     unsigned key=osal_irq_lock();
+    ws63_native_connection_stats *st=counters(group);
     connection_ticket *t=NULL;
     for(unsigned i=0;i<CONNECTION_SLOTS;++i)if(!tickets[i].used) { t=&tickets[i];break; }
-    if(!registered || !argument || extra1 || extra2 || osal_in_interrupt() || !t ||
-       (stats.producer_tid && stats.producer_tid!=osal_get_current_tid())) {
-        ++stats.faults;++stats.rejected;osal_irq_restore(key);
-        /* Native producer checks nonzero and frees its own18-byte payload. */
+    if(!(registered&(1u<<(group-12))) || (group==12 && (!argument || extra1 || extra2)) || osal_in_interrupt() || !t ||
+       (st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
+        ++st->faults;++st->rejected;osal_irq_restore(key);
+        /* State producer frees its18-byte payload on rejection. SSAP failure
+         * ownership varies; faults forbid recovery, never guess a cleanup. */
         return -3; /* pinned CMSIS osErrorResource; no ownership transfer */
     }
-    stats.producer_tid=osal_get_current_tid();
-    *t=(connection_ticket){.argument=argument,.used=1,.sending=1};
-    ++stats.submitted;++stats.pending;if(stats.pending>stats.high)stats.high=stats.pending;
+    st->producer_tid=osal_get_current_tid();
+    *t=(connection_ticket){.message={group,id,argument,extra1,extra2},.used=1,.sending=1};
+    ++st->submitted;++st->pending;if(st->pending>st->high)st->high=st->pending;
     osal_irq_restore(key);
     int32_t result=__real_btsrv_send_simple_msg(group,id,argument,extra1,extra2);
     key=osal_irq_lock();t->sending=0;
     if(result) {
-        ++stats.rejected;++stats.faults;
-        if(t->entered)++stats.faults; /* native queue cannot both accept and fail */
-        t->finished=1;
+        ++st->rejected;++st->faults;
+        if(t->entered)++st->faults; /* native queue cannot both accept and fail */
+        /* State producer frees on failure; SSAP producers have different
+         * ownership policies. Quarantine metadata on SSAP failure, do not
+         * guess a free or invoke an application callback for a failed enqueue. */
+        if(group==12)t->finished=1;
     }
     /* The higher-priority consumer may already have freed the message before
      * the queue API returns. Never dereference argument or reuse this ticket
@@ -98,13 +126,19 @@ audio_result ws63_native_connection_quiescent(void)
 {
     unsigned key=osal_irq_lock();
     audio_result result=AUDIO_OK;
-    if(osal_in_interrupt() || !registered || stats.faults ||
+    if(osal_in_interrupt() || registered!=7 || stats.faults || service_stats.faults ||
        (stats.producer_tid && stats.producer_tid!=osal_get_current_tid()))result=AUDIO_E_STATE;
-    else if(stats.pending)result=AUDIO_E_BUSY;
+    else if(stats.pending || service_stats.pending)result=AUDIO_E_BUSY;
     osal_irq_restore(key);return result;
 }
 void ws63_native_connection_get_stats(ws63_native_connection_stats *out)
 {
     if(!out)return;
     unsigned key=osal_irq_lock();*out=stats;osal_irq_restore(key);
+}
+
+void ws63_native_service_notifications_get_stats(ws63_native_connection_stats *out)
+{
+    if(!out)return;
+    unsigned key=osal_irq_lock();*out=service_stats;osal_irq_restore(key);
 }

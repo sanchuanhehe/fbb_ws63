@@ -370,6 +370,11 @@ audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation)
         endpoint.session,new_parent_generation,audio_backend_generation(endpoint.context));
     return AUDIO_OK;
 }
+uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation)
+{
+    if(owner_context()!=AUDIO_OK || endpoint.parent_generation!=parent_generation || endpoint.fault)return 0;
+    return endpoint.received;
+}
 static int pcm_endpoint_poll_owned(void)
 {
     if(!endpoint.context)return AUDIO_E_STATE;

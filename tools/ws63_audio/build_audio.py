@@ -94,7 +94,11 @@ def audit_connection_link(nm,disassembly):
         'registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_connection_init'),
         'registration_keeps_original_identity':pointer('btsrv_handle_sle_connection_msg','a1',body('btsrv_sle_connection_init')),
         'gate_installs_dispatch':pointer('connection_dispatch','a1',body('__wrap_btsrv_register_msg_handle_func')),
-        'dispatch_calls_original':'<btsrv_handle_sle_connection_msg>' in body('connection_dispatch'),
+        'dispatch_calls_original':'<original_dispatch>' in body('connection_dispatch') and '<btsrv_handle_sle_connection_msg>' in body('original_dispatch'),
+        'dispatch_keeps_client':'<btsrv_handle_sle_ssap_client_msg>' in body('original_dispatch'),
+        'dispatch_keeps_server':'<btsrv_handle_ssaps_msg>' in body('original_dispatch'),
+        'client_registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_ssapc_init'),
+        'server_registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_ssap_server_callback_register'),
         'producer_keeps_queue':'<btsrv_send_simple_msg>' in body('__wrap_btsrv_send_simple_msg'),
         'registration_keeps_native':'<btsrv_register_msg_handle_func>' in body('__wrap_btsrv_register_msg_handle_func'),
         'queue_does_not_reenter':'<__wrap_btsrv_send_simple_msg>' not in body('btsrv_send_simple_msg'),
@@ -380,12 +384,15 @@ def main():
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
+    p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
+    if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_restart and not a.pcm_session:p.error('--pcm-restart requires --pcm-session')
     if a.hci_fragment_probe and not a.pcm_session:p.error('--hci-fragment-probe requires --pcm-session')
     if a.pcm_session and not a.service_channel: p.error('--pcm-session requires --service-channel')
@@ -424,6 +431,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
+    env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
@@ -550,7 +558,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
-        'pcm_restart_experiment':a.pcm_restart,
+        'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'hci_fragment_probe':a.hci_fragment_probe,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,

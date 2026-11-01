@@ -1,0 +1,61 @@
+WS63 PCM post-fault reconnect candidate
+2026-11-02, base2fc1523b; M0-M5 remains incomplete.
+
+Evidence and remaining queue boundary
+  reconnect-service-callbacks-20261102-r2 is a pinned Host/common/controller
+  extraction. sle_srv_ssap_client.c.obj internal exchange callback posts group14,
+  msg7 at+0xa2, service discovery msg0 at+0x84, discovery completion msg2 at+0x76.
+  Client consumer btsrv_handle_sle_ssap_client_msg uses record+8 as connection ID,
+  +12 as owned result pointer,+16 status; calls application then frees result.
+  sle_srv_ssap_server_cb.c.obj MTU callback posts group13,msg5 at+0x5e with an
+  owned8-byte result in argument3. It differs from group12 state payload+8.
+  Both groups use the common service queue, not the SSAP borrowed-RX queue.
+  Therefore old MTU/discovery callbacks must drain before reusing the parent ID.
+
+  Existing notification tracker now covers group12/msg0 and all groups13/14.
+  Match the full record (integers/pointers, without dereferencing payload), retain
+  metadata through both native enqueue and original consumer return. Export
+  original local consumers unchanged; keep native sole callback/free paths.
+  Service and state counters are separate. Other groups and group12 other
+  messages pass through: this is NOT pairing/authentication queue retirement.
+  Queue/metadata/context failure remains a hard fault. SSAP native send-failure
+  ownership differs by message: no guessed free or synthetic callback. Failed
+  SSAP enqueue quarantines metadata; reset may be required. This is an explicit
+  remaining queue-full recovery limitation, not a successful resource rollback.
+
+Recovery candidate (--pcm-recovery, default off)
+  Explicit flag excludes diagnostic fragment injection and requires PCM session.
+  Existing core/backend rearm, native channel/SSAP/LLCP/data queues/pools and
+  notifications must all retire before scheduling a retry. Persistent local
+  service database is retained. After backoff, recheck native absence, increment
+  parent generation, clear only per-attempt mailbox/cache/clock/method flags,
+  reserve the new receive watch, and run the real seek/announce/connect,
+  exchange/discovery, configuration, OPEN and START paths again.
+  After real attach, audio_pcm_endpoint_resume resumes the PARKED endpoint with
+  the new parent generation. Its own buffers/counters/prebuffer are reset by the
+  existing guarded rearm. RECOVERY_PCM requires a validated formal local PCM RX
+  callback in that resumed generation; connection/submit/credit are insufficient.
+
+  core/audio_reconnect implements250ms,1s,4s,then4s absolute-time backoff, safe
+  retirement prerequisite, single attempt acceptance, overflow refusal and
+  cancellation. app/audio_control owns native operations on Host task.
+  ws63_audio_control_request_stop is an asynchronous request; inactive builds
+  return UNSUPPORTED. It cancels recovery and requests existing close/stop paths,
+  never synchronously waits in the calling callback.
+
+  Current integration is for a fault AFTER a fully attached PCM session. Early
+  connection/partial discovery failures still need their own complete cleanup
+  and retry integration. A live/unexpected connection during retirement blocks
+  generation advancement. Seek/connect/announce cancellation and completion
+  ordering beyond the verified attached-session path remain hardware obligations.
+  No5s recovery,100 fault cycles,app-stop hardware behavior,security,ordinary SLE
+  regression or long-run result is claimed by adding this candidate.
+  Parent generation exhaustion cancels retry; it never wraps into old callbacks.
+
+Verification commands
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart --pcm-recovery
+  Build nodes serially. This only builds; use existing authorized serial_flash
+  and control_campaign tools for device writes/resets. Original acceptance
+  reports remain unchanged; recovered sessions need independent evidence.

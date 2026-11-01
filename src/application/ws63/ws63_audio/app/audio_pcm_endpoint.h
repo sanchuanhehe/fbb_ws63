@@ -14,4 +14,5 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation);
 audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation);
 /* Read-only task snapshot for the bounded fault campaign, never a cleanup API. */
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out);
+uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);
 #endif

@@ -125,18 +125,20 @@ def prepare_host(out):
     # Connection consumer is local in the pinned archive. Export its existing
     # symbol without replacing code or registration; the queue wrapper calls
     # this same original through the end of node/payload retirement.
-    cm=out/'sle_srv_cm.c.obj'
-    cm.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,cm.name]))
-    symbol='btsrv_handle_sle_connection_msg'
-    table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',cm],text=True)
-    if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in table.splitlines()):
-        raise RuntimeError('Connection notification consumer ABI changed')
-    (out/'sle_srv_cm.before.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cm]))
-    subprocess.run([TOOL/'riscv32-linux-musl-objcopy','--globalize-symbol='+symbol,cm],check=True)
-    cm_nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',cm],text=True)
-    if ' T '+symbol not in cm_nm:raise RuntimeError('Connection consumer not exported')
-    (out/'sle_srv_cm.after.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cm]))
-    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,cm],check=True)
+    for object_name,symbol in [('sle_srv_cm.c.obj','btsrv_handle_sle_connection_msg'),
+                               ('sle_srv_ssap_server_cb.c.obj','btsrv_handle_ssaps_msg'),
+                               ('sle_srv_ssap_client.c.obj','btsrv_handle_sle_ssap_client_msg')]:
+        cm=out/object_name
+        cm.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',HOST_LIB,cm.name]))
+        table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',cm],text=True)
+        if not any(line.startswith('00000000') and '.text.'+symbol in line and line.endswith(' '+symbol) for line in table.splitlines()):
+            raise RuntimeError('Connection notification consumer ABI changed')
+        (out/(object_name+'.before.asm')).write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cm]))
+        subprocess.run([TOOL/'riscv32-linux-musl-objcopy','--globalize-symbol='+symbol,cm],check=True)
+        cm_nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm',cm],text=True)
+        if ' T '+symbol not in cm_nm:raise RuntimeError('Connection consumer not exported')
+        (out/(object_name+'.after.asm')).write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-dr',cm]))
+        subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,cm],check=True)
     (out/'manifest.json').write_text(json.dumps({
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
         'common_fsm':str(COMMON_LIB),'common_fsm_sha256':COMMON_PIN,
@@ -147,6 +149,7 @@ def prepare_host(out):
         'identity_alias':'native_ssapc_exchange_info_task_send (no code replacement)',
         'tm_receive_alias':'native_gle_tm_data_recv; owned native envelope lifetime gate',
         'connection_consumer_export':'btsrv_handle_sle_connection_msg (no code replacement)',
+        'ssap_consumers_export':['btsrv_handle_ssaps_msg','btsrv_handle_sle_ssap_client_msg'],
         'overlay_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope':'link-time ABI adaptation; no channel binding or RF verification',
     },indent=2)+'\n')

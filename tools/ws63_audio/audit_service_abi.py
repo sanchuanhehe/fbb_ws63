@@ -53,6 +53,11 @@ RECONNECT_FUNCTIONS = (
     'sle_connection_register_callbacks', 'btsrv_sle_connection_init',
     'btsrv_sle_conn_state_cbk', 'btsrv_handle_sle_connection_msg',
     'uapi_gle_cm_register_cbks',
+    'ssapc_register_callbacks', 'ssaps_register_callbacks',
+    'ssapc_internal_exchange_complete_cbk', 'ssapc_internal_discovery_service_cbk',
+    'ssapc_internal_discovery_services_complete_cbk', 'btsrv_handle_sle_ssap_client_msg',
+    'btsrv_sle_ssaps_mtu_change_cbk', 'btsrv_sle_ssap_server_callback_register',
+    'btsrv_handle_ssaps_msg', 'btsrv_sle_ssapc_init', 'btsrv_sle_ssaps_init',
 )
 LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
 RECONNECT_COMMON = LIFECYCLE_COMMON + (

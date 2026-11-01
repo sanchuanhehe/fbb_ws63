@@ -1350,3 +1350,17 @@ Native connection notification lifetime
   marker is present; validates exact record count, retirement accounting,
   Host/consumer contexts and preceding disconnect. It does not alter PCM gates.
   python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+
+Post-fault PCM recovery candidate
+  build_audio.py NEW --control-node N --service-db --service-properties
+    --service-config --service-channel --pcm-session --pcm-restart --pcm-recovery
+  Flag is off by default and excludes --hci-fragment-probe. It enables guarded
+  reconnect after attached-session faults, not a recovery acceptance declaration.
+  Connection-state and SSAP client/server native notifications are tracked through
+  original callback/free completion; SERVICE_NOTIFICATIONS_RETIRED reports the
+  latter separately. Models include retired-before-backoff,250/1000/4000ms,
+  cancellation and original SSAP consumer/failed-queue lifetime. Test command is
+  test_host.py NEW --sanitize; build requires the pinned SDK/RISC-V toolchain.
+  See docs/ws63_audio/reconnect-manager.txt for early-attempt/cancel/queue-fault
+  limitations. Neither building nor extracting touches devices; flashing and
+  control_campaign reset/write only the explicitly selected authorized boards.
