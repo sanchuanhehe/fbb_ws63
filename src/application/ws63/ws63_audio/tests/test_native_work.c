@@ -99,5 +99,11 @@ int main(void)
     assert(ws63_native_work_wait()==AUDIO_E_STATE); /* explicit opt-in each configure */
     ws63_native_work_get_stats(&s);
     assert(s.signals==4 && s.rearms==1 && s.signal_errors==1 && s.wakes==4 && s.wait_timeouts==5);
+    assert(ws63_native_work_signal_enable()==AUDIO_OK);
+    old_posts=posts;ws63_native_work_notify_submission();
+    assert(posts==old_posts && ws63_native_work_wait()==AUDIO_OK);
+    ws63_native_work_get_stats(&s);assert(s.signals==5 && s.submit_signals==1);
+    irq=1;ws63_native_work_notify_submission();irq=0;
+    ws63_native_work_get_stats(&s);assert(s.submit_signals==1 && s.context_errors==2);
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }

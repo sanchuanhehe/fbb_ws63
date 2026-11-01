@@ -76,6 +76,9 @@ typedef struct {
 typedef struct {
     uint64_t submitted, tx_completed, tx_failed, tx_cancelled, tx_expired;
     uint64_t tx_unconfirmed;
+    /* Admission->first backend attempt on the local clock, excluding copies
+     * cancelled/expired before dispatch. Not native acceptance or radio time. */
+    uint64_t tx_dispatch_samples,tx_dispatch_invalid,tx_dispatch_sum_us,tx_dispatch_max_us;
     uint64_t rx_accepted, rx_delivered, rx_bytes, rx_invalid, rx_late;
     uint64_t rx_duplicate, rx_reordered, rx_overflow, stale_events;
     uint64_t consumed, zero_filled, consumer_skipped, callback_in_isr;

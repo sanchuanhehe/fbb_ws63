@@ -106,13 +106,15 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
             if (s->state) { continue; }
             memcpy(s->data, pcm, length);
             s->state = 1; s->ticket = ++c->ticket; s->generation = c->generation;
-            s->deadline_us = generated+100000; *ticket = s->ticket;
+            s->deadline_us = generated+100000;s->submitted_us=t; *ticket = s->ticket;
             c->stats.credits--; c->stats.submitted++; c->stats.tx_used++;
             if (c->stats.tx_used > c->stats.tx_high_water) { c->stats.tx_high_water = c->stats.tx_used; }
             break;
         }
     }
-    unlock(c,k); return r;
+    unlock(c,k);
+    if(r==AUDIO_OK && c->backend.notify_submit)c->backend.notify_submit(c->backend.user);
+    return r;
 }
 
 audio_result audio_backend_complete(audio_context *c, uint32_t gen, uint32_t token, audio_result r)
@@ -285,6 +287,15 @@ static void tx_poll(audio_context *c, uint64_t t)
                 s->state = 3; s->result = !c->backend_fault && c->state == AUDIO_STREAMING ? AUDIO_E_TIMEOUT : AUDIO_E_CANCELLED;
             } else {
                 s->state = 2;
+                uint64_t dispatch=now(c);
+                if(dispatch<s->submitted_us || c->stats.tx_dispatch_samples==UINT64_MAX ||
+                   dispatch-s->submitted_us>UINT64_MAX-c->stats.tx_dispatch_sum_us) {
+                    if(c->stats.tx_dispatch_invalid!=UINT64_MAX)++c->stats.tx_dispatch_invalid;
+                } else {
+                    uint64_t delay=dispatch-s->submitted_us;
+                    ++c->stats.tx_dispatch_samples;c->stats.tx_dispatch_sum_us+=delay;
+                    if(delay>c->stats.tx_dispatch_max_us)c->stats.tx_dispatch_max_us=delay;
+                }
                 uint32_t ticket=s->ticket, gen=s->generation;
                 unlock(c,k);
                 audio_result r = c->backend.transmit(c->backend.user,gen,ticket,s->data,c->format.sdu_bytes,s->deadline_us);

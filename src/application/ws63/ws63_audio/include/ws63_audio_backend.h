@@ -33,6 +33,10 @@ typedef struct {
      * Failure MUST mean no native references were retained. */
     audio_result (*transmit)(void *user, uint32_t generation, uint32_t ticket,
                              const uint8_t *pcm, uint16_t length, uint64_t deadline_us);
+    /* Optional, bounded task-context notification after successful copy/admit,
+     * outside core lock. MUST only wake/schedule owner; never run audio_poll,
+     * transmit, application logic or wait synchronously. Absent = polling. */
+    void (*notify_submit)(void *user);
 } audio_backend;
 
 /* Ingress may run in ISR; copies bounded metadata/PCM under backend lock.

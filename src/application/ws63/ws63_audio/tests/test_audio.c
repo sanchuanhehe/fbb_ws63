@@ -7,7 +7,7 @@
 typedef struct {
     audio_context core;
     uint64_t time;
-    unsigned locked, irq, events, received, consumed, zeros, sent;
+    unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
     audio_result control_result,last_sent_result;
     uint8_t copied[AUDIO_MAX_SDU];
@@ -29,6 +29,11 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
     fixture *f=u; assert(!f->locked && !f->irq && due>f->time);
     memcpy(f->copied,data,n); f->borrowed=data; f->last_ticket=ticket; f->last_generation=gen;
     return AUDIO_OK;
+}
+static void notify_submit(void *u)
+{
+    fixture *f=u;assert(!f->locked && !f->irq);++f->submit_wakes;
+    assert(f->core.stats.submitted==f->submit_wakes); /* already published */
 }
 static void event(void *u,const audio_event *e)
 {
@@ -62,7 +67,7 @@ static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
 static void init(fixture *f,unsigned credits)
 {
     memset(f,0,sizeof(*f)); f->time=1000000;
-    audio_backend b={f,AUDIO_BACKEND_REQUIRED,(uint16_t)credits,take,give,irq,clock_now,request,transmit};
+    audio_backend b={f,AUDIO_BACKEND_REQUIRED,(uint16_t)credits,take,give,irq,clock_now,request,transmit,notify_submit};
     audio_callbacks cb={event,received,sent,consumed,f};
     assert(audio_core_init(&f->core,&b,&cb)==AUDIO_OK);
 }
@@ -276,8 +281,30 @@ static void test_unconfirmed_retirement(void)
     assert(f.core.stats.submitted==1);
     op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
 }
+static void test_admission_wake_and_dispatch_delay(void)
+{
+    fixture f;init(&f,1);start(&f,10000);uint8_t pcm[320]={0};
+    audio_stream_handle tx,rx;assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);uint32_t ticket;
+    assert(audio_submit(&f.core,tx,pcm,319,f.time,&ticket)==AUDIO_E_ARGUMENT && !f.submit_wakes);
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK && f.submit_wakes==1 && !f.last_ticket);
+    uint32_t ignored;assert(audio_submit(&f.core,tx,pcm,320,f.time,&ignored)==AUDIO_E_NO_CREDIT && f.submit_wakes==1);
+    f.time+=75;assert(audio_poll(&f.core)==AUDIO_OK && f.last_ticket==ticket);
+    assert(f.core.stats.tx_dispatch_samples==1 && f.core.stats.tx_dispatch_sum_us==75 && f.core.stats.tx_dispatch_max_us==75);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.submit_wakes==1);
+    f.time+=100; /* admission newer than prior poll; isolate per-slot regression */
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK && f.submit_wakes==2);
+    --f.time;assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.tx_dispatch_invalid==1);
+    assert(f.core.stats.tx_dispatch_sum_us==75 && f.core.stats.tx_dispatch_samples==1);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK);
+    op(&f,AUDIO_STOP,NULL);assert(f.core.stats.tx_dispatch_samples==1); /* queued cancel is not dispatch */
+    op(&f,AUDIO_RELEASE,NULL);
+}
 int main(void)
 {
+    test_admission_wake_and_dispatch_delay();
     test_unconfirmed_retirement();
     test_fault_receive_ownership();
     test_explicit_policy_and_pending_start();

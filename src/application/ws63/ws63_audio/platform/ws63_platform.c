@@ -4,9 +4,12 @@
 #include "ws63_platform.h"
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "audio_session_backend.h"
+#include "ws63_native_work.h"
 static audio_session_backend session;
 static long host_task;
 static uint8_t attached,plaintext;
+static void platform_notify_submit(void *unused)
+{ (void)unused;ws63_native_work_notify_submission(); }
 static audio_result platform_request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
 {
     (void)u;
@@ -55,6 +58,7 @@ audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_pol
     if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT) {
         b.capabilities=(AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT;
         b.tx_credits=2;b.request=platform_request;b.transmit=platform_transmit;plaintext=1;
+        b.notify_submit=platform_notify_submit;
     }
 #endif
     audio_result r=audio_core_init(&instance,&b,cb);

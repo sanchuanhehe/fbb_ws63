@@ -148,6 +148,13 @@ class TxCreditEvidence(unittest.TestCase):
                         (b'tx_error=5',b'tx_error=0')):
             self.assertFalse(tx_notification_checks(data.replace(old,new))['pass'],(old,new))
         self.assertFalse(tx_notification_checks(data+data)['pass'])
+        modern=(data.replace(b'signals=4',b'signals=9').replace(b'context_errors=0 irq=0',b'context_errors=0 submit_signals=5 irq=0')+
+                b'[AUDIOPCM] TX_PUBLIC_DELAY samples=5 invalid=0 sum_us=1000 max_us=300 scope=local-tcxo irq=0\n')
+        self.assertTrue(tx_notification_checks(modern)['pass'])
+        for old,new in ((b'submit_signals=5',b'submit_signals=4'),(b'samples=5 invalid=0 sum_us=1000',b'samples=4 invalid=0 sum_us=1000'),
+                        (b'samples=5 invalid=0 sum_us=1000',b'samples=5 invalid=1 sum_us=1000'),
+                        (b' max_us=300',b' max_us=30'),(b'TX_PUBLIC_DELAY ',b'MISSING_PUBLIC_DELAY ')):
+            self.assertFalse(tx_notification_checks(modern.replace(old,new))['pass'],(old,new))
 
 
 if __name__=='__main__':unittest.main()

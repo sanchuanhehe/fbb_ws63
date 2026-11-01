@@ -132,6 +132,9 @@ static void report(void)
     osal_printk("[AUDIOPCM] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",
         (unsigned)s.tx_completed,(unsigned)s.tx_unconfirmed,(unsigned)s.tx_expired,
         (unsigned)s.tx_cancelled,(unsigned)s.tx_failed,endpoint.irq);
+    osal_printk("[AUDIOPCM] TX_PUBLIC_DELAY samples=%llu invalid=%llu sum_us=%llu max_us=%llu scope=local-tcxo irq=%u\r\n",
+        (unsigned long long)s.tx_dispatch_samples,(unsigned long long)s.tx_dispatch_invalid,
+        (unsigned long long)s.tx_dispatch_sum_us,(unsigned long long)s.tx_dispatch_max_us,endpoint.irq);
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {

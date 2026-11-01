@@ -1083,3 +1083,9 @@ Offline PCM results now include tx_notification_observation: explicit successful
 wake enable, one task counter snapshot, native signal accounting and exclusive
 public outcome counts. This does NOT alter PCM pass/fail and does not treat an
 unconfirmed outcome as successful transmission. Old polling logs lack this proof.
+Submission-wake candidates also emit submit_signals in TX_WAKE and one final
+TX_PUBLIC_DELAY: local copied admission validation timestamp -> first backend
+attempt, NOT native acceptance or air delivery. The optional private backend hook
+only wakes the owner after unlock. Independent analysis checks these counts against
+public submissions/native admission; failures remain failures. Legacy completion-
+only logs remain parsable. Header/context layout changes require component rebuild.

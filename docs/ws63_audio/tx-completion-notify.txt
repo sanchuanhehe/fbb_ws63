@@ -113,3 +113,33 @@ Next concrete bottleneck
   wait. Add backend-owner wake after successful public admission, outside its
   lock, with no synchronous transmit/app callback. Keep absolute source cadence,
   bounded pools and credit ownership; measure public admission->backend attempt.
+
+Admission wake implementation (subsequent candidate, hardware pending)
+  Private backend adds optional notify_submit callback. audio_submit invokes it
+  only after a successful copied admission, published ticket/credit/pool state,
+  and unlock. Contract forbids synchronous worker/transmit/app logic or waits.
+  Other backends may omit it and retain polling. WS63 hook uses the same fixed
+  event, task-only, counted separately in submit_signals. Existing callback/BUSY
+  re-arm covers a source submission during the current Host callback. No direct
+  IRQ Host enqueue and no new task or native credits.
+  Public slot stores local admission timestamp (validation before copy); first
+  backend attempt records dispatch sum/max/count, rejecting backward time/overflow.
+  It is NOT native acceptance: immediate backend rejection still counts an attempt.
+  Cancelled or expired queued copies that never attempt dispatch are excluded.
+  TX_PUBLIC_DELAY is a single final task record; no per-frame output. TX_WAKE total
+  signals now includes submit_signals plus native returns/expiry/security. Offline
+  parser retains legacy completion-only format and requires the new submitted and
+  dispatch counts to agree when the new format is present. Overall PCM gate unchanged.
+
+  host-tx-supply-20261101-r2:33 sanitizer C groups PASS. First r1 isolated a model
+  clock-regression input that also violated the pre-existing global poll monotonic
+  check; corrected the fixture to regress only relative to newer admission, while
+  remaining newer than prior poll. Production monotonic guard remains unchanged.
+  Tests cover lock-free published admission notification, no inline transmission,
+  failed submit/no wake, exact once credit outcome and dispatch timing exclusion.
+  Eight evidence tests and19 control tests PASS. New audio_backend/audio_stats
+  layouts require all component callers rebuilt; no vendor ABI layout changed.
+  build-pcm-tx-supply-node1-20261101-r1 archived source before that test-only fix;
+  all production sources match. node2 candidate and runtime comparison to follow.
+  This removes an identified scheduling wait; no sustained rate/RX/air outcome
+  acceptance is claimed before measurement. Baseline images remain archived.

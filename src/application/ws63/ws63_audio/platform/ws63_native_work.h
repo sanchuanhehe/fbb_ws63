@@ -7,6 +7,7 @@
 typedef struct {
     uint32_t posted, executed, cancelled, coalesced, context_errors;
     uint32_t signals,wakes,rearms,wait_timeouts,signal_errors;
+    uint32_t submit_signals;
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
@@ -19,6 +20,7 @@ audio_result ws63_native_work_stop(void);
  * Host functional enqueue still occurs ONLY in task through kick(). */
 audio_result ws63_native_work_signal_enable(void);
 void ws63_native_work_notify(void);
+void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);
 void ws63_native_work_get_stats(ws63_native_work_stats *out);
 #endif

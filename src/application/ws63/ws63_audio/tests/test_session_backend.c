@@ -15,6 +15,7 @@ static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
 static audio_context *context;
 static uint8_t native_copy[320];static uint32_t native_ticket,native_generation;
+void ws63_native_work_notify_submission(void) { assert(!irq && !depth); }
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }

@@ -45,8 +45,12 @@ def tx_credit_checks(data):
 def tx_notification_checks(data):
     """Wake plumbing and public outcome accounting, not PCM/air acceptance."""
     names='signals wakes rearms timeouts errors posted executed coalesced context_errors'.split()
-    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb' irq=0\r?\n'
-    wakes=[dict(zip(names,map(int,row))) for row in re.findall(pattern,data)]
+    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))? irq=0\r?\n'
+    wakes=[]
+    for row in re.findall(pattern,data):
+        parsed=dict(zip(names,map(int,row[:len(names)])))
+        if row[-1]:parsed['submit_signals']=int(row[-1])
+        wakes.append(parsed)
     outcomes='completed unconfirmed expired cancelled failed'.split()
     pattern=rb'\[AUDIOPCM\] TX_OUTCOME '+b' '.join(n.encode()+rb'=(\d+)' for n in outcomes)+rb' irq=0\r?\n'
     results=[dict(zip(outcomes,map(int,row))) for row in re.findall(pattern,data)]
@@ -58,14 +62,29 @@ def tx_notification_checks(data):
             'wake_accounting':False,'public_outcome_accounting':False}
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
-        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security'] and
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0) and
             0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
             w['posted']>=w['executed']>0)
     if len(results)==len(ends)==1:
         r=results[0];submitted,sent,errors=map(int,ends[0])
         checks['public_outcome_accounting']=sum(r.values())==submitted and r['completed']==sent and submitted-sent==errors
-    return {'pass':all(checks.values()),'checks':checks,'wakes':wakes,'outcomes':results,
+    delays=[]
+    if b'submit_signals=' in data or b'[AUDIOPCM] TX_PUBLIC_DELAY ' in data:
+        fields='samples invalid sum_us max_us'.split()
+        pattern=rb'\[AUDIOPCM\] TX_PUBLIC_DELAY '+b' '.join(n.encode()+rb'=(\d+)' for n in fields)+rb' scope=local-tcxo irq=0\r?\n'
+        delays=[dict(zip(fields,map(int,row))) for row in re.findall(pattern,data)]
+        checks['submission_wake_accounting']=(len(wakes)==len(ends)==1 and 'submit_signals' in wakes[0] and
+                                              wakes[0]['submit_signals']==int(ends[0][0]))
+        checks['public_dispatch_timing']=False
+        if len(delays)==data.count(b'[AUDIOPCM] TX_PUBLIC_DELAY ')==1 and len(ends)==1 and ledger['pass']:
+            d=delays[0];n=d['samples']
+            checks['public_dispatch_timing']=(d['invalid']==0 and 0<ledger['ledgers'][0]['submitted']<=n<=int(ends[0][0]) and
+                                              d['max_us']<=d['sum_us']<=n*d['max_us'])
+            d['mean_us']=d['sum_us']/n if n else None
+    result={'pass':all(checks.values()),'checks':checks,'wakes':wakes,'outcomes':results,
             'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
+    if delays:result['public_delays']=delays
+    return result
 
 
 def fault_pool_checks(data):
