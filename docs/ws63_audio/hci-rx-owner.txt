@@ -1,0 +1,85 @@
+Native HCI queue ownership before delayed handle lookup
+2026-11-02 Asia/Singapore; implementation based on c708095113.
+
+Problem and implementation
+  HCI messages contain a handle resolved by the native Host consumer later.
+  A queued old message must not acquire a new connection with the same handle.
+  PCM-only ws63_native_hci_rx.c wraps fsm_event_func_external only for run pointer
+  hci_tl_gle_recv_acb_data_proc. Other producers pass unchanged. It preserves the
+  original queue, consumer/reassembler and fsm_free. Twenty fixed metadata slots
+  match the native external ring capacity; no additional payload copy/heap pool,
+  PCM credit or playback delay is introduced.
+  Enqueue snapshots handle, Controller environment, per-handle epoch and HCI
+  instance under the IRQ primitive, using bounded Controller table lookup, not
+  a Host linked-list traversal. Execution checks the snapshot before invoking
+  the original consumer. Destruction marks closing and advances epoch BEFORE
+  the native destructor; closing remains until return and confirmed absence of
+  the Controller SLE environment. This prevents arrivals during destruction
+  from acquiring a reusable epoch. Saturation refuses reuse; handles independent.
+  Ownership remains pending through original consumer/cancellation return.
+  Native fragments can outlive that callback: executed does NOT mean globally
+  freed, and must not trigger a second free. Synchronous cancellation may use
+  the producer task and must not establish consumer task identity.
+  Unexpected ISR/ABI/consumer context latches fault and retains uncertain
+  references. No app logic or heap release in ISR. Unsupported-context overflow
+  is not proven recovery and requires reset, not fabricated successful cleanup.
+  HCI_QUEUE_RETIRED reports global queue counters in task context. Queue quiet
+  is not full Host/Controller retirement. Existing higher-layer guards remain.
+
+Direct ABI evidence (no Hi3322 layout substitution)
+  artifacts/ws63-audio/reconnect-order-abi-20261102-r9/manifest.json records
+  exact paths, hashes, objects,50 function sections and extraction commands.
+  Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+  Common c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+  Controller 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+  - gle_hci_tl_recv_data_buff +0xf6 posts original ACB consumer/fsm_free; buffer
+    has u16 size/u16 offset and data. fsm_free moves a2 to a0, tails btos_free.
+    External queue shutdown may synchronously cancel with event221/NULL instance.
+  - evt_task_comm_env_get bounds handle by g_max_nb_active_link and indexes a
+    pointer table. Guard rejects runtime count above its32 handle capacity.
+  - bth_reg_cbk_btc registers bth_recv_data via hci_if_bth_init. Controller
+    hci_gle_rx_acb_data +0x32 allocates,+0x74..84 copies,+0x90..9a invokes the
+    transport callback with type163, then frees Controller input. bth_recv_data
+    packs and directly dispatches the SLE callback. Separate IPC queue is not
+    proven to lie on this path; do not count it as an audited fourth stage.
+  - evt_task_gle_acb_recv_acb_data +0x36 calls hci_gle_rx_acb_data; its symbol is
+    referenced by evt_task_gle_acb_fsm_tbl.c.obj. Hardware must verify task IDs;
+    a function name does not prove ISR/task context.
+  - evt_task_gle_acb_create rejects existing environment, frees failed setup
+    before publication at+0x88. destory frees and clears environment before
+    return. Wrapper ordering retains original native operations.
+
+Validation before hardware
+  host-hci-rx-epoch-20261102-r3:40 ASan/UBSan models PASS. Actual adapter tests
+  exact pointer reuse, arrivals during per-link/global destruction, independent
+  link, cancellation, native retained fragment, nested enqueue, capacity,
+  saturation, malformed metadata and unsupported contexts. No RF proof.
+  Earlier r1/r2 models and initial builds retained; initial builds omitted the
+  closing-window fix and were NOT flashed. Final candidates:
+    build-pcm-hci-rx-node{1,2}-20261102-r2
+  Both builds PASS; each HCI17/Host37/PCM51 actual ELF call-site checks PASS.
+  Signed image SHA-256:
+  node1 08d7a30e85f0831f0dc59c44ea229b7bb9e5c7f0d82be54147d48c466bc87c71
+  node2 1e450333a92dfba58f2e9d478bf316a1ff1d158383cfd10f2d75cbc984519a74
+  Stack/timer outputs: stack-pcm-hci-rx-node{1,2}-20261102-r2 and
+  timer-pcm-hci-rx-node{1,2}-20261102-r2. No hardware verdict in this section.
+
+Remaining proof obligations
+  Native fragment cleanup and connection-report provenance across reconnect;
+  serialization between admission and original Host lookup (the check is not
+  a Controller reference lock); Controller messages before HCI enqueue; early
+  failed-connect cleanup; shutdown/encrypted paths; real task IDs and stale
+  queue/cancellation injection on hardware. New-parent creation must remain
+  serialized with safe old-session retirement. Automatic backoff/reconnect,
+  configuration and fresh formal PCM remain due; PARKED is not final behavior.
+  No TX semantics,320B/10ms/60ms baseline or M0-M5 acceptance relaxed.
+
+Reproduction, repository root, fresh names; SDK builds serially with N=1/2
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --reconnect
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-restart
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+  These do not access devices. Existing serial_flash/control_campaign in
+  tools/ws63_audio/README.txt perform application flash/reset/capture. Preserve
+  their original verdicts separately from this guard's evidence.

@@ -1,0 +1,18 @@
+#ifndef WS63_NATIVE_HCI_RX_H
+#define WS63_NATIVE_HCI_RX_H
+#include "ws63_audio.h"
+/* PCM build only. Queue provenance, not proof of complete Host/controller
+ * retirement. Native fragment storage remains owned by the original consumer. */
+typedef struct {
+    uint32_t queued,executed,discarded,cancelled,rejected,pending,high;
+    uint32_t invalid,context_errors,epoch_exhausted;
+    long producer_tid,consumer_tid;
+} ws63_native_hci_rx_stats;
+void ws63_native_hci_rx_retire(uint16_t acb);
+void ws63_native_hci_rx_retire_all(void);
+/* Called only AFTER the original native destructor returns. */
+void ws63_native_hci_rx_retired(uint16_t acb);
+void ws63_native_hci_rx_retired_all(void);
+audio_result ws63_native_hci_rx_quiescent(uint16_t acb);
+void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out);
+#endif

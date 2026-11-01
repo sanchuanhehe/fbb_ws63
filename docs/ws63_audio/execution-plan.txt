@@ -397,3 +397,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
 20261101-r1/release.json及ssap-prebind-owner.txt。真实陈旧TM取消仅模型覆盖。
 下一步仍是更早HCI队列/重组与连接通知的原始代次，随后自动恢复并重新交付PCM；
 不要将安全PARKED当最终状态。当前两板安装5470eef6，本轮所有构建/实验已结束。
+
+2026-11-02 HCI queue ownership candidate (after c708095113):
+  Actual native external enqueue now captures Controller epoch before delayed
+  Host handle lookup; destructor closing window prevents stale same-address
+  reuse.40 sanitized models and both PCM builds with17 HCI/37 Host/51 PCM link
+  checks pass. Evidence/reproduction: hci-rx-owner.txt. Hardware and fragment/
+  connection-notification provenance remain due; automatic recovery is still
+  incomplete. Keep PARKED honest, then implement safe reattach/backoff and fresh
+  formal PCM; do not close M0-M5 or relax outcome/latency acceptance.

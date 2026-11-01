@@ -11,6 +11,7 @@
 #include "ws63_native_tx.h"
 #include "ws63_native_deadline.h"
 #include "ws63_native_work.h"
+#include "ws63_native_hci_rx.h"
 static unsigned pcm_attached;
 static unsigned fault_control_retired;
 static unsigned pcm_watch;
@@ -79,7 +80,9 @@ static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 static audio_result retire_pcm_watch(void)
 {
     if(!pcm_watch)return AUDIO_OK;
-    audio_result r=ws63_native_ssap_watch_retire(pcm_peer,generation);
+    audio_result r=ws63_native_hci_rx_quiescent(native_acb);
+    if(r!=AUDIO_OK)return r;
+    r=ws63_native_ssap_watch_retire(pcm_peer,generation);
     if(r==AUDIO_OK) {
         pcm_watch=0;
         /* One owning Host report, no large shared-stack snapshot. Lifetime
@@ -89,6 +92,9 @@ static audio_result retire_pcm_watch(void)
             generation,s.prebind_queued,s.prebind_delivered,s.prebind_discarded);
         osal_printk("[AUDIOCTRL] TM_RETIRED generation=%u queued=%u delivered=%u discarded=%u cancelled=%u rejected=%u scope=lifetime irq=0\r\n",
             generation,s.tm_queued,s.tm_delivered,s.tm_discarded,s.tm_cancelled,s.tm_rejected);
+        static ws63_native_hci_rx_stats h;ws63_native_hci_rx_get_stats(&h);
+        osal_printk("[AUDIOCTRL] HCI_QUEUE_RETIRED generation=%u acb=%u queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u invalid=%u context_errors=%u producer=%ld consumer=%ld scope=global-queues irq=0\r\n",
+            generation,native_acb,h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.invalid,h.context_errors,h.producer_tid,h.consumer_tid);
     }
     return r;
 }

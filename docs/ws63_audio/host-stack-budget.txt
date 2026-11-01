@@ -541,3 +541,15 @@ TM owned receive guard candidate (5470eef6;2026-11-01)
   after rearm still missing. Below7KiB engineering margin for these runs only,
   not all error/security/encryption/interrupt contexts. Evidence hashes and
   limitations:tm-owner-evidence-20261101-r1/release.json,ssap-prebind-owner.txt.
+
+HCI queue epoch guard, 2026-11-02
+  build/stack-pcm-hci-rx-node{1,2}-20261102-r2: each selected OPEN reservation
+  remains2480B, not full peak. Component allocated SRAM inputs68685B, writable
+  SRAM68671B (+657B vs5470eef6); fixed metadata/epoch/closing/stat storage, no
+  payload pool increase. Excludes vendor objects, alignment, heap, task stacks
+  and Controller EM. Target .su: queue wrapper48B, hci_rx_finish48B,
+  execute/cancel0B, retire_pcm_watch48B. Compiler report and actual ELF retained.
+  Both timer audits pass; no live stack watermark is claimed before hardware.
+  Admission check plus native consumer still requires full dispatch/context
+  budgeting;8192B/<=7168B remains an engineering gate, not all-path proof.
+  Reproduction and exact signed images: hci-rx-owner.txt.

@@ -1281,7 +1281,7 @@ Pre-binding SSAP owner
 Reconnect ordering ABI extraction
   python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
   Reuses Python3 and pinned riscv32 nm/ar/objdump; verifies Host/common library
-  hashes, unique definitions/function sections, retains objects/relocations and
+  and Controller hashes, unique definitions/function sections, retains objects/relocations and
   commands in artifacts/ws63-audio/NEW. No device writes/reset. Covers initial
   HCI/TM receive queues, native reassembly ownership, transport/ACB callback
   registration, native disconnect branch and registered callback dispatch;
@@ -1295,6 +1295,17 @@ Owned TM receive queue
   producer transfers envelope+buffer; the adapter owns them until original
   consumer return or cancellation. TM_RETIRED is a task-only lifetime counter,
   not an application-delivery verdict. See ssap-prebind-owner.txt for ownership,
-  ISR fault containment, reproduction and the still-unprotected earlier HCI
-  queue. Normal build/serial_flash/control_campaign dependencies and device
+  ISR fault containment and reproduction. The earlier HCI queue has a separate
+  PCM-only guard described below. Build/serial_flash/control_campaign dependencies and device
   effects are unchanged; test_host.py/audits alone never access devices.
+
+HCI queue epoch guard
+  Reuses test_host.py (actual adapter/model queue), build_audio.py
+  (hci-rx-link-audit.json: native call sites and destructor ordering),
+  audit_service_abi.py --reconnect, stack_audit.py and audit_timer.py.
+  Inputs: pinned local libraries/source or saved candidate build. Outputs:
+  artifacts/ws63-audio/NEW. Dependencies: Python3, CMake/host sanitizers and
+  bundled RISC-V tools as above. These tools do not flash/reset devices.
+  HCI_QUEUE_RETIRED reports global queue counters, not formal PCM delivery or
+  full reconnect success. See docs/ws63_audio/hci-rx-owner.txt for ownership,
+  unsupported-context containment and outstanding lifecycle proof.

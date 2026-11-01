@@ -150,3 +150,9 @@ Follow-up: HCI producer and first delayed handle lookup (2026-11-01)
     This trace changes the required fence placement; it is not an excuse to
     replace automatic recovery with indefinite PARKED. The approved backoff,
     cancellation, safe new generation and fresh formal PCM delivery remain due.
+
+2026-11-02 continuation: the preceding unguarded status describes the initial
+  extraction. TM ownership was added in5470eef6; PCM-only earlier HCI epoch
+  protection and remaining proof obligations are recorded in hci-rx-owner.txt.
+  r9 adds Controller ingress and creation/destruction evidence. This is not
+  evidence of complete automatic recovery.

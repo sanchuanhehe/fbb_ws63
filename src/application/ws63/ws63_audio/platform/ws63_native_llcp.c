@@ -4,6 +4,9 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "ws63_native_hci_rx.h"
+#endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint8_t ws63_test_em[];
@@ -509,18 +512,30 @@ static void parent_dead(binding *b)
 }
 int evt_task_gle_acb_destory(uint16_t acb)
 {
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_native_hci_rx_retire(acb);
+#endif
     unsigned k=osal_irq_lock();parent_dead(find(acb));
     ws63_native_iob_parent_retire(acb,0);osal_irq_restore(k);
     int result=native_evt_task_gle_acb_destory(acb);
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_native_hci_rx_retired(acb);
+#endif
     /* Only AFTER native free may outstanding child terminate TX be retired. */
     ws63_native_iob_parent_retire(acb,1);return result;
 }
 void evt_task_gle_acb_env_deinit(void)
 {
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_native_hci_rx_retire_all();
+#endif
     unsigned k=osal_irq_lock();
     for(unsigned n=0;n<LINKS;n++) if(links[n].active) parent_dead(&links[n]);
     for(uint16_t n=0;n<g_max_nb_active_link;n++) ws63_native_iob_parent_retire(n,0);
     osal_irq_restore(k);native_evt_task_gle_acb_env_deinit();
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_native_hci_rx_retired_all();
+#endif
     for(uint16_t n=0;n<g_max_nb_active_link;n++) ws63_native_iob_parent_retire(n,1);
 }
 audio_result ws63_native_llcp_close(uint16_t acb)
@@ -542,7 +557,11 @@ audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t generation)
     if(polling || (b && b->owner!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
     else if(b)r=b->generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;
     else if(evt_task_comm_env_get(acb) || lm_comm_get_desc_env(acb))r=AUDIO_E_BUSY;
-    osal_irq_restore(k);return r;
+    osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(r==AUDIO_OK)r=ws63_native_hci_rx_quiescent(acb);
+#endif
+    return r;
 }
 audio_result ws63_native_llcp_poll(void)
 {

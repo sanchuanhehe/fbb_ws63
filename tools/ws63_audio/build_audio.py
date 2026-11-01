@@ -38,13 +38,14 @@ def audit_host_link(nm, disassembly):
     }
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
+    fsm_post='__wrap_fsm_event_func_external' if ' __wrap_fsm_event_func_external' in nm else 'fsm_event_func_external'
     tm_gate=body('gle_tm_data_recv')
     tm_address=format(int(address('gle_tm_data_recv'),16),'x')
     checks['tm_owned_producer_registered']=bool(re.search(r'l\.li\s+a0,0x'+tm_address+
         r'\n[^\n]*<gle_access_trans_acb_data_handler_reg>',init))
     checks['tm_unowned_keeps_native_producer']='<native_gle_tm_data_recv>' in tm_gate
     checks['tm_native_producer_does_not_reenter']='<gle_tm_data_recv>' not in body('native_gle_tm_data_recv')
-    checks['tm_owned_producer_posts_fsm']='<fsm_event_func_external>' in tm_gate
+    checks['tm_owned_producer_posts_fsm']='<'+fsm_post+'>' in tm_gate
     checks['tm_guard_retains_original_consumer']='<gle_tm_data_recv_core>' in body('native_finish')
     checks['tm_guard_rechecks_native_lcid_node']='<gle_dm_trans_find_lcid_node_by_lcid>' in body('native_finish')
     for callback in ('native_execute','native_cancel'):
@@ -52,7 +53,7 @@ def audit_host_link(nm, disassembly):
     ingress=body('__wrap_ssap_recv_tm_data_cbk')
     queue=body('native_enqueue')
     checks['guarded_receive_reaches_owned_queue']='<native_enqueue>' in ingress
-    checks['bound_legacy_receive_posts_native_fsm']='<fsm_event_func_external>' in queue
+    checks['bound_legacy_receive_posts_native_fsm']='<'+fsm_post+'>' in queue
     checks['legacy_execute_uses_epoch_guard']='<native_finish>' in body('native_execute')
     checks['legacy_cancel_uses_owner_cleanup']='<native_finish>' in body('native_cancel')
     checks['legacy_guard_keeps_original_consumer']='<ssap_recv_data_ind_cbk>' in body('native_finish')
@@ -73,6 +74,41 @@ def audit_host_link(nm, disassembly):
     checks['original_completion_does_not_reenter']='<gle_hci_cmd_send_proc_cbk>' not in body('native_gle_hci_cmd_send_proc_cbk')
     if not all(checks.values()): raise RuntimeError('Host call-site audit failed: '+repr(checks))
     return {'scope':'static ELF/ABI inspection only; no runtime verification','checks':checks}
+
+
+def audit_hci_rx_link(nm,disassembly):
+    """Verify the actual native queue boundary and destruction ordering."""
+    def body(name):
+        match=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not match:raise RuntimeError('Missing HCI receive function: '+name)
+        return match.group(1)
+    def pointer(name,register,text):
+        address=int(next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name)),16)
+        return bool(re.search(r'\bl\.li\s+'+register+r',0x'+format(address,'x')+r'\b',text))
+    producer=body('gle_hci_tl_recv_data_buff');gate=body('__wrap_fsm_event_func_external')
+    checks={
+        'native_hci_posts_through_gate':'<__wrap_fsm_event_func_external>' in producer,
+        'native_hci_registers_original_consumer':pointer('hci_tl_gle_recv_acb_data_proc','a1',producer),
+        'native_hci_registers_original_cancel':pointer('fsm_free','a2',producer),
+        'gate_keeps_native_queue':'<fsm_event_func_external>' in gate,
+        'gate_installs_epoch_execute':pointer('hci_rx_execute','a1',gate),
+        'gate_installs_epoch_cancel':pointer('hci_rx_cancel','a2',gate),
+        'execute_checks_epoch':'<hci_rx_finish>' in body('hci_rx_execute'),
+        'cancel_checks_ownership':'<hci_rx_finish>' in body('hci_rx_cancel'),
+        'guard_keeps_original_consumer':'<hci_tl_gle_recv_acb_data_proc>' in body('hci_rx_finish'),
+        'guard_keeps_original_disposal':'<fsm_free>' in body('hci_rx_finish'),
+        'native_queue_does_not_reenter_gate':'<__wrap_fsm_event_func_external>' not in body('fsm_event_func_external'),
+        'llcp_retirement_checks_hci_queue':'<ws63_native_hci_rx_quiescent>' in body('ws63_native_llcp_quiescent'),
+        'watch_retirement_checks_hci_queue':'<ws63_native_hci_rx_quiescent>' in body('retire_pcm_watch'),
+    }
+    for parent,mark,original,done in (
+        ('evt_task_gle_acb_destory','ws63_native_hci_rx_retire','native_evt_task_gle_acb_destory','ws63_native_hci_rx_retired'),
+        ('evt_task_gle_acb_env_deinit','ws63_native_hci_rx_retire_all','native_evt_task_gle_acb_env_deinit','ws63_native_hci_rx_retired_all')):
+        code=body(parent);start=code.find('<'+mark+'>');end=code.find('<'+original+'>')
+        checks[parent+'_invalidates_before_native_free']=0<=start<end
+        checks[parent+'_finishes_after_native_free']=0<=end<code.find('<'+done+'>')
+    if not all(checks.values()):raise RuntimeError('HCI receive call-site audit failed: '+repr(checks))
+    return {'scope':'native HCI queue/epoch call sites only; no RF or full transport-recovery proof','checks':checks}
 
 
 def audit_llcp_link(disassembly):
@@ -429,6 +465,7 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
+        (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:

@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from prepare_overlay import COMMON_LIB, COMMON_PIN, HOST_LIB, HOST_PIN, ROOT, TOOL
+from prepare_overlay import COMMON_LIB, COMMON_PIN, HOST_LIB, HOST_PIN, LIB, PIN, ROOT, TOOL
 from provenance import repository_state
 
 FUNCTIONS = (
@@ -53,6 +53,15 @@ RECONNECT_COMMON = LIFECYCLE_COMMON + (
     'sle_init_transport_layer', 'bth_recv_data',
     'hci_set_sle_data_recv_cbk', 'hci_get_sle_data_recv_cbk',
     'bt_acore_ipc_receive_data',
+    'bth_reg_cbk_btc', 'pack_msg_ptr',
+    'fsm_free',
+)
+RECONNECT_CONTROLLER = (
+    'hci_if_bth_init', 'hci_gle_send_acb_msg', 'hci_gle_rx_acb_data',
+    'hci_if_handle_return_msg',
+    'evt_task_comm_env_get',
+    'evt_task_gle_acb_recv_acb_data', 'evt_task_gle_acb_create',
+    'evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit',
 )
 
 
@@ -70,6 +79,8 @@ def main():
         raise RuntimeError('Host ABI changed; do not reuse offsets')
     if (args.lifecycle or args.reconnect) and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
         raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
+    if args.reconnect and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
+        raise RuntimeError('Controller transport ABI changed; re-audit receive provenance')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -89,6 +100,10 @@ def main():
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
         libraries.append((COMMON_LIB, common_symbols, RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
+    if args.reconnect:
+        controller_symbols = run('nm', '-A', LIB).decode()
+        (out/'controller-symbols.txt').write_text(controller_symbols)
+        libraries.append((LIB, controller_symbols, RECONNECT_CONTROLLER))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -110,6 +125,7 @@ def main():
         'selection':'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
         'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect else None,
+        'controller_library':{'path':str(LIB),'sha256':PIN} if args.reconnect else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')
