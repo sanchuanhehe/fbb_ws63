@@ -101,3 +101,64 @@ Replay boot-boundary correction
   New epoch-replay.json preserves TX_UNCONFIRMED failure in both role trials,
   while removing false duplicate-close failures from pre-boot UART tails.
   No firmware or device behavior changed by this replay correction.
+
+Hardware observations — firmware88f7183a / replay5a1d9a23
+  Builds:build-pcm-rx-phase-node{1,2}-20261101-r2,121 component source files each
+  match88f7183a. Signed node1 SHA256:
+   6c8fda91c158a98975413deff6778a2dc9cf8b2ff19d11ebf4ebed61713c2134
+  Signed node2 SHA256:
+   56f082b69e9f3dadbcc164628afcc3fe0a66f6b17e7e92fd515f48cd9600af5d
+  Evidence:artifacts/ws63-audio/rx-phase-evidence-20261101-r1/release.json
+  hashes115 files, four successful application flashes, builds/ELF/map, audits,
+  captured tool copies, raw UART, original and independent/epoch results. Hashes
+  verified. Four original Hi3322 library hashes still match their manifest.
+  Both source trials use fixed3s client/320B/10ms/60ms baseline; capture limit60s
+  is not60s continuous audio. Normal protocol teardown follows the client source.
+  Exact reset/build arguments are in campaign.json; UART originals unmodified.
+
+  run                                          G/client    T/server
+  control-pcm-rx-phase-reverse-20261101-r1       23121305    23121301
+   TX submissions / source skips               299/1       306/0
+   formal RX / consumed / zero                 169/169/125 167/167/131
+   native descriptors / errors                 334/150     334/150
+   first rejected ordinal / event              183/182     183/182
+   parent projection delta ordinal4->320        0us         -35us
+   Host stack peak / configured                2920/8192   3492/8192
+  control-pcm-rx-phase-forward-20261101-r1       23121301    23121305
+   TX submissions / source skips               299/1       307/0
+   formal RX / consumed / zero                 300/294/0   299/297/1
+   native descriptors / errors                 333/0       333/0
+   parent projection delta ordinal4->320        0us         +34us
+   Host stack peak / configured                2920/8192   2920/8192
+
+  All four endpoints report bad/duplicate/reordered/late/overflow/ISR callback0;
+  owned public TX/RX, native queued/inflight/DONE, reservedTXPD/buffers retire0,
+  credits return2. TX outcomes are all UNCONFIRMED, no air-success assertion.
+  Formal RX values are application callbacks, not RX descriptor snapshots.
+  Forward G native306 deliveries versus formal300 remains a stop/assembly path
+  difference to investigate; not evidence that all native observations delivered.
+  Two original independent replays equal their captured results. The epoch
+  correction yields only pcm_tx_success false at both endpoints in both runs;
+  all five separate credit/wake/cadence/deadline/phase observations pass. Both
+  complete PCM verdicts remain FAIL. Wider M0-M5 targets remain unexecuted.
+
+  T reverse: schedule fine24 stays constant; valid RX raw fine60 at ordinal4 and
+  43 at160 corresponds to native125-raw fine65->82. Observed start-to-RX phase
+  therefore changes41->58us before rejection. Beyond loss, raw RX clocks are0
+  and invalid; they are not used for phase estimates. Parent projection follows
+  a negative drift; reversed physical roles give positive drift and no rejection
+  in this short trial. This strengthens the continuous-centering hypothesis but
+  does not identify a hardware bit's complete semantics or prove the cause.
+  No end-to-end claim: projection is the local native parent clock model, without
+  a calibrated cross-board error bound. Only local timing may be reported.
+
+Next implementation boundary
+  Audit future-instant scheduler update against the pinned native first-lock
+  path; track T using only live-owner, current-event, valid RX timestamps. Keep
+  the80us window, suppress updates during pending acquisition/stop, normalize
+  125us fine/30-bit coarse wrap and16-bit event rollover. Verify update acceptance
+  before publishing state; bound correction and count rejected observations.
+  Model cancellations/reuse/stale events and both signs, then test both physical
+  mappings. Preserve88f7183a as the unchanged-window/no-tracking comparison.
+  This is pending work, not implemented continuous tracking. TX air result,
+  automatic fault recovery, security and long tests remain incomplete.

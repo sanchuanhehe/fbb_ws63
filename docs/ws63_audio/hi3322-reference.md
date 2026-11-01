@@ -292,3 +292,15 @@ measurement design, not a transferred Hi3322 clock algorithm. Bad native RX cloc
 fields are retained raw and excluded from phase calculations. Root cause and
 continuous drift correction remain unverified; formal callback and PCM verdicts
 remain authoritative. H12 automatic new-session recovery is still unfinished.
+
+H10/H12/H14 WS63 hardware follow-up,88f7183a: all sampled native/public resources
+retire with two credits returned in both role trials, while TX remains explicitly
+UNCONFIRMED. Reverse role receives169/167 formal frames with150 native rejects
+per side; forward300/299 with zero native rejects. The fresh-boot parser5a1d9a23
+fixes delayed old UART cleanup tails but both PCM verdicts still fail. T parent
+projection changes-35us reverse/+34us forward over316 ten-millisecond intervals;
+constant local schedule fine and valid RX phase shift support investigating
+continuous centering. These are WS63 observations, not Hi3322 hardware evidence,
+not calibrated end-to-end delay and not proof of completed drift/auto recovery.
+Exact source/image/raw-log hashes and checks:rx-phase-observation.txt and
+artifacts/ws63-audio/rx-phase-evidence-20261101-r1/release.json.

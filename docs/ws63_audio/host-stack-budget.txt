@@ -392,3 +392,8 @@ RX phase candidate (2026-11-01; build-pcm-rx-phase-node{1,2}-20261101-r2)
   do not include complete callers, ROM or interrupt context. Source, modeled
   checks and static evidence are in rx-phase-observation.txt; hardware watermarks
   remain pending for this candidate. 8KiB/7KiB engineering gate unchanged.
+  88f7183a hardware short role trials: reverse G/T peaks2920/3492B, forward
+  2920/2920B on8192B schedule_loop; no overflow/exception in these trials. The
+  7168B gate passes only for exercised paths. RX phase logging remains after
+  native retirement; new IRQ recording's worst-case duration is not calibrated.
+  Raw logs and phase records:rx-phase-evidence-20261101-r1/release.json.
