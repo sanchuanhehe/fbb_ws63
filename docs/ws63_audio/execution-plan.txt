@@ -556,3 +556,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Next physical-role exchange and longer/repeated PCM; still owe acquisition
   prefixes1..5/opposite fault, all-phase cancellation/multi-session accounting,
   security/SLE/calibrated E2E and M5. Goal remains ACTIVE, not reduced to this run.
+
+2026-11-02 physical-role exchange60s, source93041623:
+  Same verified images on G301/T305 reproduce the60s result and accounted stop
+  differences, formalRX5996/6000,consumed5990/5996,no bad/duplicate/zero/source gaps,
+  pools0/credit2. Original aggregate FAIL retained; independent duration/ledger
+  checks PASS. Evidence:pcm-duration60-reverse-evidence-20261102-r1 (373files).
+  Both physical mappings now tested60s. Next1h plaintext baseline while auditing
+  actual authentication/encryption ingress; not an M4/M5 completion claim.

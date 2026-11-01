@@ -137,3 +137,19 @@ First60s two-board result, implementation93041623
   recovery-prefix/cancellation, multi-session accounting, security, ordinary SLE,
   calibrated E2E and M5 gaps. A successful60s plaintext experiment is not release
   acceptance,1h/24h coverage or proof of zero heap growth across1000 lifecycles.
+
+Physical-role exchange60s, same93041623 images (2026-11-02)
+  Reused verified build-pcm-duration60-node{1,2}-20261102-r1; no rebuild.
+  flash-pcm-duration60-reverse-node{1,2}-20261102-r1 installs G301/node1,T305/node2.
+  control-pcm-duration60-reverse-20261102-r1 captures69.417773s until normal end.
+  Local intervals60081491us(G),60018730us(T); actual configured60s on both.
+  Counts match the opposite physical mapping:TX6000/6001,formalRX5996/6000,
+  consumed5990/5996,bad/duplicate/zero/skipped/rejected0. G service stopped4,
+  public state-reject1 and cancel_after6; T cancel_after4. Same finite-run
+  fractions and their stop exclusions above; no RF-success or E2E promotion.
+  Both final pools0/credits2,Host peaks2968/8192,overflow0. Local max60518/64588us.
+  Independent duration/credit/wake/deadline observations PASS, original aggregate
+  FAIL exactly reproduced. Pinned373files:
+    artifacts/ws63-audio/pcm-duration60-reverse-evidence-20261102-r1/release.json
+  Thus BOTH physical mappings now have one60s plaintext run. One-hour/day,
+  encryption, calibrated timing, repeated lifecycle/recovery and SLE still open.
