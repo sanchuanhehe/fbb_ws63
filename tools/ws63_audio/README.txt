@@ -1079,3 +1079,7 @@ TX_WAKE (task-only final counters) alongside TX_DELAY, TX_OUTCOME and formal PCM
 callbacks. A notification does not report air success; strict PCM verdict stays.
 Static boot audit verifies opt-in, kernel wait and real native-return signal edges.
 See docs/ws63_audio/tx-completion-notify.txt for concurrency and native queue limits.
+Offline PCM results now include tx_notification_observation: explicit successful
+wake enable, one task counter snapshot, native signal accounting and exclusive
+public outcome counts. This does NOT alter PCM pass/fail and does not treat an
+unconfirmed outcome as successful transmission. Old polling logs lack this proof.

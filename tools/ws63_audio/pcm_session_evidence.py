@@ -42,6 +42,32 @@ def tx_credit_checks(data):
             'scope':'local native retirement/credit accounting only; NOT air outcome, peer RX or end-to-end latency'}
 
 
+def tx_notification_checks(data):
+    """Wake plumbing and public outcome accounting, not PCM/air acceptance."""
+    names='signals wakes rearms timeouts errors posted executed coalesced context_errors'.split()
+    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb' irq=0\r?\n'
+    wakes=[dict(zip(names,map(int,row))) for row in re.findall(pattern,data)]
+    outcomes='completed unconfirmed expired cancelled failed'.split()
+    pattern=rb'\[AUDIOPCM\] TX_OUTCOME '+b' '.join(n.encode()+rb'=(\d+)' for n in outcomes)+rb' irq=0\r?\n'
+    results=[dict(zip(outcomes,map(int,row))) for row in re.findall(pattern,data)]
+    ends=re.findall(rb'\[AUDIOPCM\] END node=\d+ fault=-?\d+ submitted=(\d+) .*? sent=(\d+) tx_error=(\d+) ',data)
+    ledger=tx_credit_checks(data)
+    checks={'explicit_enable':len(re.findall(rb'\[AUDIO\] tx_completion_notify=0\r?\n',data))==data.count(b'[AUDIO] tx_completion_notify=')==1,
+            'one_task_snapshot':len(wakes)==data.count(b'[AUDIOPCM] TX_WAKE ')==1,
+            'one_outcome_snapshot':len(results)==data.count(b'[AUDIOPCM] TX_OUTCOME ')==1,
+            'wake_accounting':False,'public_outcome_accounting':False}
+    if len(wakes)==1 and ledger['pass']:
+        w=wakes[0];s=ledger['ledgers'][0]
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security'] and
+            0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
+            w['posted']>=w['executed']>0)
+    if len(results)==len(ends)==1:
+        r=results[0];submitted,sent,errors=map(int,ends[0])
+        checks['public_outcome_accounting']=sum(r.values())==submitted and r['completed']==sent and submitted-sent==errors
+    return {'pass':all(checks.values()),'checks':checks,'wakes':wakes,'outcomes':results,
+            'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
+
+
 def fault_pool_checks(data):
     """Only owned-pool cleanup observations; not recovery, heap or PCM acceptance."""
     names='sample elapsed_ms tx_used rx_used credits rx_cancelled native_rx txpd buffers queued inflight completed'.split()

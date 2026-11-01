@@ -70,3 +70,46 @@ Remaining
   Shared native queue pressure/heap bounds, final cleanup/restart/automatic recovery,
   role duration1h/24h, encryption,640B reconfiguration and ordinary SLE still pending.
   Goal M0-M5 stays ACTIVE; no milestone closed by this notification change alone.
+
+First hardware comparison (same physical mapping, overall FAIL)
+  Source d39d3b23, both build source snapshots match that commit exactly.
+  node1/G/client23121305 SHA649df004014e2de6388bda77d8ac0454919eba822c696f89804715da3998bab6
+  node2/T/server23121301 SHA6e0cc60ad5e9c5fe057193862dcc20e5d608fc3baa242e037d39f1e0fbfb3c58
+  flash-pcm-tx-notify-{305,301}-20261101-r1 succeeded460800/application0x230000.
+  control-pcm-tx-notify-reverse-20261101-r1 original==independent replay, FAIL.
+  Per-board credit and notification observations pass; strict pcm_tx_success
+  fails both. Eight evidence tests and19 control regression tests pass.
+
+  305G: public/native submitted288/288; raw formal RX174(55680B); valid sink174,
+  zero119; no-credit11; skipped1; unknown outcomes288, no claimed TX successes.
+  301T: public/native submitted262/261; raw formal RX167(53440B); valid sink167,
+  zero130; no-credit44,state-reject1; unknown261,cancelled1. This now accounts
+  for the public copy cancelled without native submit rather than a missing PD.
+  Both bad/duplicate/ISR errors0,late0; publicTX/RX0,credit2,post-release native
+  RX/TXPD/buffers0. Host peak2888/8192,overflow0. Three-second source, not1h/24h.
+
+  Local stage mean/max(us),305G then301T:
+  submit->program1628.521/10153,4248.379/8233;
+  program->native-return5674.472/6874,8327.341/11394;
+  native-return->Host-take374.882/9328,317.199/511.
+  Compare polling-only9b23d384 stage2 means4075.753/2505.215, maxima13450/10333.
+  These single sequential trials demonstrate reduced measured reclaim wait; no
+  statistical regression bound or causal claim for all packet loss is inferred.
+  G still has a9328us outlier. TX_WAKE G:signals288,wakes288,rearms2,timeouts572,
+  posted861/executed860/coalesced0; T:261/261/1/604,posted866/executed865/coalesced0.
+  Both event/context errors0. Snapshot occurs inside current callback, accounting
+  for posted=executed+1. Wake count is not application delivery.
+
+  Native raw bit bins00/80/08/88: G121/0/167/0,T174/0/0/87. Air semantics remain
+  unconfirmed. Local sink residence maxima63391/66594us do not certify E2E.
+  Role-swapped notification run, fault recovery and long duration remain pending.
+  Reproduce with the same build pair, --client-serial 23121305 --seconds 60; campaign resets devices. Offline --output replay
+  command is in tx-credit-ledger.txt. No acceptance gates were changed.
+
+Next concrete bottleneck
+  audio_control.c calls public worker before audio_pcm_endpoint_poll. The endpoint
+  queues its copied PCM after that worker returns; audio_submit currently does not
+  wake the worker. Thus native submit timing does not include this public-queue
+  wait. Add backend-owner wake after successful public admission, outside its
+  lock, with no synchronous transmit/app callback. Keep absolute source cadence,
+  bounded pools and credit ownership; measure public admission->backend attempt.

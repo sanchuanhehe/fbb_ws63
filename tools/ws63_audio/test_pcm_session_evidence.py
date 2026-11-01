@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -135,6 +135,19 @@ class TxCreditEvidence(unittest.TestCase):
             self.assertFalse(tx_credit_checks(data.replace(old,new))['pass'],(old,new))
         for bad in (b'',data+data,data.split(b'[AUDIOPCM] TX_DELAY')[0]):
             self.assertFalse(tx_credit_checks(bad)['pass'])
+    def test_notification_does_not_promote_unknown_outcomes(self):
+        data=(self.trace()+b'[AUDIO] tx_completion_notify=0\n'+
+              b'[AUDIOPCM] TX_WAKE signals=4 wakes=3 rearms=1 timeouts=7 errors=0 posted=9 executed=8 coalesced=1 context_errors=0 irq=0\n'+
+              b'[AUDIOPCM] TX_OUTCOME completed=0 unconfirmed=3 expired=1 cancelled=1 failed=0 irq=0\n'+
+              b'[AUDIOPCM] END node=1 fault=0 submitted=5 skipped=0 rejected=0 received=2 bad=0 duplicate=0 sent=0 tx_error=5 consumed=2 zero=3 irq=0\n')
+        self.assertTrue(tx_notification_checks(data)['pass'])
+        for old,new in ((b'notify=0',b'notify=-3'),(b'signals=4',b'signals=3'),
+                        (b'wakes=3',b'wakes=6'),(b'errors=0 posted',b'errors=1 posted'),
+                        (b'context_errors=0',b'context_errors=1'),(b'irq=0',b'irq=1'),
+                        (b'unconfirmed=3',b'unconfirmed=4'),(b'completed=0 unconfirmed',b'completed=3 unconfirmed'),
+                        (b'tx_error=5',b'tx_error=0')):
+            self.assertFalse(tx_notification_checks(data.replace(old,new))['pass'],(old,new))
+        self.assertFalse(tx_notification_checks(data+data)['pass'])
 
 
 if __name__=='__main__':unittest.main()

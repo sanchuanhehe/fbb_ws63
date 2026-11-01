@@ -234,3 +234,10 @@ safe completion notification, not larger credits. See tx-credit-ledger.txt.
 Unverified raw PD mapping must become an explicit unconfirmed result until proven;
 continue status-write/flush ABI analysis and then event-driven supply. Automatic
 recovery, role-exchanged sustained PCM and full M0-M5 remain uncompleted.
+
+2026-11-01 completion wake d39d3b23:33 sanitizer groups and both builds pass;
+reverse hardware overallFAIL, formal RX174/167, safe credit/pool release passes.
+DONE->Host take mean375/317us versus4076/2505us polling baseline. G max9328us
+remains. Next remove public accepted-copy wait before backend dispatch: owner wake
+on admission, not ISR transmit or extra buffering. See tx-completion-notify.txt.
+Unknown native outcomes remain explicit; M0-M5/automatic recovery not completed.
