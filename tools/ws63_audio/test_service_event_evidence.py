@@ -8,7 +8,7 @@ from test_service_config_evidence import transcript
 def event_transcript():
     lines=transcript().splitlines(keepends=True)
     # Replace the last method release with an actual server-initiated event.
-    last_request=b'request=05020102 response=050201000200'
+    last_request=b'request=050201010201 response=050201000200'
     removed=0;out=[]
     for line in lines:
         if b'PCM_CONFIG_CALL step=10 ' in line:

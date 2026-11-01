@@ -1,5 +1,8 @@
 Native association request/completion owner — 2026-11-01
 =======================================================
+Subsequent standard review: release-indication.txt identifies malformed service
+RELEASE method bytes in this candidate. Its old overall PASS is not standard
+method conformance; native lifetime/PCM observations remain separately valid.
 Source predecessor:12c3350747cfa806f9a81ebcf0802a1d818c3deb.
 Post-commit artifacts/ws63-audio/native-channel-owner/release.json binds exact
 source bytes, builds, test evidence, raw UART and independent replays.

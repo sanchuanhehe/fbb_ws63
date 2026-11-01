@@ -6,7 +6,17 @@ original evidence boundaries; later entries supersede earlier implementation gap
 execution-plan.txt contains remaining contracts and ordered work packages.
 The goal must not be closed on a diagnostic or host milestone.
 
-Current source predecessor:12c3350747cfa806f9a81ebcf0802a1d818c3deb.
+Current source predecessor:01ec17440e311f910059b30101be7903ab9c2ce9.
+Correction: release-indication.txt supersedes earlier standard release-method
+claims. Previous requests omitted the table16 per-AP indication; both peers
+and their old validators agreed on malformed bytes. Current reassessment fails
+those old service checks, while retaining all raw/native/PCM observations.
+Method parsing/transmission/oracle are corrected; table23 events are unchanged.
+27 host sanitizer and27 Python groups, both builds and forward hardware pass.
+Reverse hardware has correct release bytes and80/80 per direction, but overall
+FAIL: construction maps differ. release-indication.txt records exact maps and
+the unproven map-update timing hypothesis. Preserve gate/failure; next collect
+same-event revision/map evidence before claiming association safety.
 Current service event integration: service-event-hardware.txt and
 artifacts/ws63-audio/service-event-hardware/release.json.
 Latest hardware covers both physical role mappings, actual1018 notifications

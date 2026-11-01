@@ -60,11 +60,13 @@ audio_result audio_as_next(audio_as_iterator *it,audio_as_entry *out)
 {
     if(!it || !out)return AUDIO_E_ARGUMENT;
     if(!it->left)return AUDIO_E_STATE;
-    size_t header=it->opcode==AUDIO_AS_CONFIGURE?3u:1u;
+    size_t header=it->opcode==AUDIO_AS_CONFIGURE?3u:it->opcode==AUDIO_AS_RELEASE?2u:1u;
     if(!it->next || it->remaining<header)return AUDIO_E_DATA;
     uint16_t length=header==3u?get16(it->next+1):0;
     if((header==3u && !length) || length>it->remaining-header)return AUDIO_E_DATA;
-    audio_as_entry value={it->next[0],length?it->next+header:NULL,length};
+    if(header==2u && it->next[1]>1)return AUDIO_E_DATA;
+    audio_as_entry value={.id=it->next[0],.configuration=length?it->next+header:NULL,
+        .length=length,.release_indication=header==2u?it->next[1]:0};
     it->next+=header+length;it->remaining-=header+length;--it->left;*out=value;
     return AUDIO_OK;
 }

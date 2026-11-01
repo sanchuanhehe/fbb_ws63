@@ -58,8 +58,10 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
                 proposed[index]=next;
             }
         } else if(req.opcode==AUDIO_AS_RELEASE && s->ap[index].present) {
-            /* No channel can be opened through this owner yet. Removing only
-             * configuration has no outstanding native or borrowed resources. */
+            /* Table16 indication1 requires clearing; for indication0 our
+             * explicit pre-channel server policy is also to clear. No channel
+             * can be opened here yet, hence no outstanding borrowed resources.
+             * A future active owner must finish disassociation before clearing. */
             memset(&proposed[index],0,sizeof(proposed[index]));
         } else outcome.code=12;
         audio_as_request one={req.opcode,1,start,before-it.remaining};

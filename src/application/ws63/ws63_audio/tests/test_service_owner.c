@@ -47,7 +47,15 @@ int main(void)
     assert(!memcmp(&saved,&s,sizeof(s)));
     const uint8_t ok[]={1,1,1,0};response(&s,p,n,ok,sizeof(ok));assert(s.ap[0].present==7);
     assert(audio_as_owner_read(&s,1,1,out,sizeof(out),&length)==AUDIO_OK && length==74 && out[73]==7);
-    const uint8_t release[]={5,2,1,2}, released[]={5,2,1,0,2,12};
+    const uint8_t release[]={5,2,1,1,2,1}, released[]={5,2,1,0,2,12};
+    saved=s;
+    const uint8_t legacy_release[]={5,2,1,2},reserved_release[]={5,2,1,1,2,2};
+    cap=sizeof(out);assert(audio_as_owner_method(&s,1,17,0,legacy_release,sizeof(legacy_release),out,&cap)==3);
+    assert(!memcmp(&s,&saved,sizeof(s)));
+    assert(audio_as_owner_method(&s,1,17,0,reserved_release,sizeof(reserved_release),out,&cap)==3);
+    assert(!memcmp(&s,&saved,sizeof(s)));
+    cap=5;assert(audio_as_owner_method(&s,1,17,0,release,sizeof(release),out,&cap)==5);
+    assert(!memcmp(&s,&saved,sizeof(s)));
     response(&s,release,sizeof(release),released,sizeof(released));assert(!s.ap[0].present && !s.ap[1].present);
     /* Two APs, independently authenticated local/peer IDs, bounded response.
      * Failing to reserve the whole response must not commit even AP1. */
@@ -59,7 +67,9 @@ int main(void)
     assert(audio_as_owner_read(&s,1,2,out,sizeof(out),&length)==AUDIO_OK && length==74 && out[73]==9);
     const uint8_t unsupported[]={2,2,1,2}, reject[]={2,2,1,12,2,12};
     saved=s;response(&s,unsupported,sizeof(unsupported),reject,sizeof(reject));assert(!memcmp(&saved,&s,sizeof(s)));
-    const uint8_t both_release[]={5,2,1,0,2,0};response(&s,release,sizeof(release),both_release,sizeof(both_release));
+    const uint8_t both_release[]={5,2,1,0,2,0},server_decides[]={5,2,1,0,2,0};
+    response(&s,server_decides,sizeof(server_decides),both_release,sizeof(both_release));
+    assert(!s.ap[0].present && !s.ap[1].present); /* explicit indication0 policy */
     /* Staged metadata mismatch preserves preceding valid state; a full
      * rejected proposal discards it. Neither request supplies its authority. */
     n=request(p,7,0);cap=sizeof(out);
@@ -68,7 +78,7 @@ int main(void)
     n=request(p,9,1);response(&s,p,n,bad,sizeof(bad));assert(!s.ap[0].present);
     /* Mixed unknown/known AP outcomes preserve request order. */
     const uint8_t mixed[]={2,2,99,1}, mixed_reply[]={2,2,99,4,1,12};response(&s,mixed,sizeof(mixed),mixed_reply,sizeof(mixed_reply));
-    const uint8_t duplicate[]={5,2,1,1};cap=sizeof(out);
+    const uint8_t duplicate[]={5,2,1,1,1,0};cap=sizeof(out);
     assert(audio_as_owner_method(&s,1,17,0,duplicate,sizeof(duplicate),out,&cap)==3);
     audio_as_owner_close(&s);assert(s.generation==1 && !s.active && !s.ap[0].present);
     assert(audio_as_owner_read(&s,1,1,out,sizeof(out),&length)==AUDIO_E_STATE);

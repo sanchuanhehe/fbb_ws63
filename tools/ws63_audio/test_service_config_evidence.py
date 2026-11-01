@@ -28,8 +28,20 @@ class ConfigurationEvidence(unittest.TestCase):
         self.assertEqual(len(bytes.fromhex(row['calls'][3])),142)
         self.assertEqual(row['replies'][0],'0202010c020c')
         self.assertEqual(row['replies'][3],'010201000200')
+        self.assertEqual(row['calls'][5],'050201010201')
+        self.assertEqual(row['calls'][10],'050201010201')
         self.assertEqual(len(vectors(3,1,9)[2][1]),74)
         self.assertEqual(len(bytes.fromhex(row['replies'][6])),82)
+
+    def test_release_indication_cannot_be_omitted_or_reserved(self):
+        data=transcript()
+        for malformed in (b'05020102',b'050201010202',b'0502010102',b'05020101020100'):
+            # Mutate both ends consistently: matching peers alone is not proof
+            # of a standard request. The literal table16 oracle must reject.
+            bad=data.replace(b'050201010201',malformed)
+            checks,_=self.check(bad)
+            self.assertFalse(checks['config_wire'])
+            self.assertFalse(checks['config_server_state'])
 
     def test_missing_duplicate_irq_and_corrupt_evidence(self):
         log=transcript()

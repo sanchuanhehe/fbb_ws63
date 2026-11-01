@@ -1,0 +1,106 @@
+Release method wire correction — 2026-11-01
+==========================================
+Predecessor:01ec17440e311f910059b30101be7903ab9c2ce9. M0-M5 remains ACTIVE.
+This correctness defect was found while checking OPEN/association/RELEASE
+semantics before connecting configured service requests to the native owner.
+
+Evidence and correction
+-----------------------
+T/XS30003-2025 V1.1.0 table16 requires each release METHOD entry to contain
+AP identifier followed by release indication.0 delegates configuration-removal
+policy to the server;1 requires removal; other values are reserved. In contrast,
+table23 release EVENT entries contain only AP identifiers. Table17 responses
+also contain no release indication. These three layouts must remain distinct.
+The pinned PDF SHA256 is
+618658ad50cc9fd7ebf6ac1553c32dfcabc6ee8e84e90869ef557f6cf430924d.
+Fresh extraction/hash commands and text are under
+artifacts/ws63-audio/release-indication/{standard.json,standard-30003.txt}.
+T/XS50017-2025 sections9.3.5.1/2/3 independently specify the indication:
+BAL/ASCTM/SVR/UNIC/MTD/CALL/VALD-12 uses0 for an open, non-streaming channel;
+VALD-13 uses1 for configured APs; VALD-14 uses1 for streaming APs.
+Full IDs/pinned PDF and extraction: test-standard.json in the same directory.
+This is static review, not a claim that any GT-TE test was executed.
+
+Correct two-AP clear request:050201010201. Response:050201000200.
+Release event value remains03020102. The old METHOD05020102 is malformed.
+core/audio_service_wire decodes and validates the additional byte before any
+owner mutation. Missing/reserved indications and duplicate APs reject the
+whole envelope. The public iterator preserves the indication for lifecycle
+policy. The current PRE-CHANNEL owner's explicit indication0 policy is to
+clear configuration, as it already must for1. This is permitted by table16;
+it does not implement active-channel release or force-free any native object.
+app/audio_service_session sends1 in its method request; its event is unchanged.
+tools/ws63_audio/service_config_evidence.py independently requires table16
+bytes even when both peers agree on the same malformed request.
+
+Historical evidence correction
+-------------------------------
+Prior service-owner/service-event/native-channel-owner firmware omitted this
+field, and their old validators mirrored the omission. Their saved PASS results
+prove the recorded implementation exchanges and native/PCM observations only;
+they do NOT prove standard release-method conformance. Keep all raw evidence
+and original analyzers intact rather than rewriting historical JSON results.
+Current analyzer reassessment of control-channel-owner-forward-20261101-r1
+fails config_wire and config_server_state on BOTH endpoints. Saved separately:
+release-indication/prior-forward-reassessment.json. Prior native80-frame,
+termination and resource observations are not thereby invalidated, but overall
+standard-service acceptance was overstated. This note supersedes that claim.
+
+Validation boundary
+--------------------
+27 C ASan/UBSan groups pass (existing LeakSanitizer/ptrace restriction).
+27 Python evidence groups pass. Literal vectors cover indication0/1, every
+reserved value, truncation, old malformed format, duplicate/255 AP boundaries,
+no state changes on malformed or short-response input, and indication0 policy.
+The Python mutation test corrupts both sides consistently and still fails.
+RISC-V node1/node2 builds and existing ABI/link audits pass. Signed SHA256:
+node1:23160ffd5c2427e5528179a4f5d4071cfaf7905a8f2e15748681830a0dbd873f
+node2:6483c4a809c7247d6c7c0809e5be53a72006b21cfcdb39ab03afcec641a28f94
+Evidence directories: host-release-indication-20261101-r1 and
+build-release-indication-node{1,2}-20261101-r1 under artifacts/ws63-audio.
+control-release-indication-forward-20261101-r1 (301G/305T): overall PASS.
+control-release-indication-reverse-20261101-r1 (305G/301T): overall FAIL, solely
+on cross-board iob_start_maps_match. Both independent replays match originals.
+Both runs capture actual method050201010201, per-AP successful response,
+unconfigured AP readback, correct event traffic, and80/80 task-delivered320B
+SDUs in each direction. Per-board130 checks pass, including native termination
+ACK/RX, unbind/SED and resource return. This does not override the reverse FAIL.
+Both60s captures contain the fixed80-frame (~0.8s) PCM fixture, not60s audio.
+Indication0 and malformed input were tested on host only; hardware uses1.
+GT-TE and active-stream method release were NOT executed.
+
+Reverse failure, retained without retry-to-green
+-----------------------------------------------
+305G construction snapshot:1f00fcffffffffffff0f.
+301T construction snapshot:000000ff0ffcffffff0f.
+Both share remote anchor64420, but the existing snapshot logs do not give a
+common sampling time/map revision. Earlier parent samples1/2 on both boards
+show ffffffffffffffffff0f; maps therefore changed before construction.
+Static code facts: native_channel copies each local parent at construction;
+IOB_START_MAP logs that copy. ws63_native_iob_config follows parent maps per
+radio event using ws63_native_llcp_event_map and its recorded transition
+timeline. Thus different construction snapshots do not by themselves prove
+different maps at the same on-air event. Successful80-frame reception also
+does not prove correct map convergence at every event. The mismatch is still
+unresolved; do not waive the gate, claim a fix or rerun unchanged to get PASS.
+Next evidence must capture bounded map revision/instant and actual first-event
+selection on both sides, correlated in G time, including pending map changes.
+Existing initial-map equality remains enforced until stronger evidence exists.
+
+Reproduce with tools/ws63_audio/README.txt commands and fresh output names:
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 tools/ws63_audio/test_service_config_evidence.py
+ python3 tools/ws63_audio/test_service_event_evidence.py
+Build options remain --control-node N --iob-establish --pcm-pdu --service-db
+--service-properties --service-config --pcm-prefill --pcm-source-stall.
+Post-commit release.json binds committed source bytes to tests/builds/raw logs.
+
+Next required integration remains unchanged
+-------------------------------------------
+Positive SSAP OPEN must reserve work using actual per-AP configuration and
+derive real LLCP parameters from QoS/live parent. Accepted response is not
+association completion. Only associate after real native completion and data
+path installation; START must wait. RELEASE must retire data/native references
+before clearing active configuration. No private ready event or debugger setup.
+Security, continuous public PCM,640B reconfiguration, calibrated latency,
+recovery/long-run resources and full ordinary SLE/GT-TE remain incomplete.

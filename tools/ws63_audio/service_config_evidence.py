@@ -31,6 +31,8 @@ def vectors(step, local_media, peer_media):
     request = bytearray((opcode, 2)); response = bytearray((opcode, 2)); reads = {}
     for ap, media in ((1, peer_media), (2, local_media)):
         request.append(ap); response.append(ap)
+        if opcode == 5:
+            request.append(1)  # T/XS30003 table16, unlike table23 event entries
         if opcode == 1:
             m = 0 if step == 1 else (254 if media == 255 else media+1) if step == 2 else media
             fields = b'\x01'+codec() + b'\x02'+qos() + b'\x03'+metadata(m)

@@ -151,6 +151,7 @@ static size_t request(unsigned step,uint8_t *p)
     p[1]=2;size_t n=2;
     for(unsigned ap=1;ap<=2;ap++) {
         p[n++]=(uint8_t)ap;
+        if(p[0]==AUDIO_AS_RELEASE)p[n++]=1; /* table16: clear configuration */
         if(p[0]==AUDIO_AS_CONFIGURE) { size_t used=proposal(step,ap,p+n+2);p[n++]=(uint8_t)used;p[n++]=0;n+=used; }
     }
     return n;

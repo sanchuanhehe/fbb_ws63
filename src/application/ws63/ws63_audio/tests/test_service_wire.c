@@ -79,10 +79,32 @@ static void requests(void)
     wire[offset-3]=1;assert(audio_as_decode_request(wire,n,&req)==AUDIO_E_DATA);
     wire[offset-3]=0;assert(audio_as_decode_request(wire,n,&req)==AUDIO_OK); /* unknown AP to result04 */
     wire[3]=255;wire[4]=255;assert(audio_as_decode_request(wire,n,&req)==AUDIO_E_DATA);
-    for(uint8_t op=2;op<=5;op++) {
+    for(uint8_t op=2;op<=4;op++) {
         uint8_t ids[]={op,2,1,2};assert(audio_as_decode_request(ids,sizeof(ids),&req)==AUDIO_OK);
         audio_as_iterate(&req,&it);assert(audio_as_next(&it,&ap)==AUDIO_OK && ap.id==1 && !ap.length && !ap.configuration);
     }
+    /* Table16 is AP/indication pairs, unlike table23 release-event APs.
+     * Keep literal vectors independent of the commissioning request builder. */
+    uint8_t release[]={5,2,1,0,2,1};
+    assert(audio_as_decode_request(release,sizeof(release),&req)==AUDIO_OK);
+    audio_as_iterate(&req,&it);
+    assert(audio_as_next(&it,&ap)==AUDIO_OK && ap.id==1 && ap.release_indication==0 && !ap.length);
+    assert(audio_as_next(&it,&ap)==AUDIO_OK && ap.id==2 && ap.release_indication==1 && !it.remaining);
+    untouched=req;
+    for(size_t cut=0;cut<sizeof(release);cut++) {
+        assert(audio_as_decode_request(release,cut,&req)==AUDIO_E_DATA);
+        assert(!memcmp(&req,&untouched,sizeof(req)));
+    }
+    const uint8_t legacy[]={5,2,1,2},duplicate[]={5,2,1,0,1,1};
+    assert(audio_as_decode_request(legacy,sizeof(legacy),&req)==AUDIO_E_DATA);
+    assert(audio_as_decode_request(duplicate,sizeof(duplicate),&req)==AUDIO_E_DATA);
+    for(unsigned reserved=2;reserved<=255;reserved++) {
+        release[5]=(uint8_t)reserved;
+        assert(audio_as_decode_request(release,sizeof(release),&req)==AUDIO_E_DATA);
+    }
+    uint8_t all_release[512]={5,255};
+    for(unsigned i=0;i<255;i++) { all_release[2+2*i]=(uint8_t)i;all_release[3+2*i]=(uint8_t)(i&1u); }
+    assert(audio_as_decode_request(all_release,sizeof(all_release),&req)==AUDIO_OK);
     uint8_t all_ids[257]={4,255};for(unsigned i=0;i<255;i++)all_ids[i+2]=(uint8_t)i;
     assert(audio_as_decode_request(all_ids,sizeof(all_ids),&req)==AUDIO_OK); /* bounded 32B duplicate bitmap */
     const uint8_t empty[]={1,0},unknown[]={0x10,1,1};

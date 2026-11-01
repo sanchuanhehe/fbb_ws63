@@ -16,7 +16,11 @@ typedef struct {
     const uint8_t *entries;
     size_t length;
 } audio_as_request;
-typedef struct { uint8_t id; const uint8_t *configuration; uint16_t length; } audio_as_entry;
+/* Table16 RELEASE entries carry an extra indication:0 lets the server decide
+ * whether configuration is removed,1 requires removal. Table23 release EVENTS
+ * have only AP identifiers and must not be parsed as method requests. */
+typedef struct { uint8_t id; const uint8_t *configuration; uint16_t length;
+    uint8_t release_indication; } audio_as_entry;
 typedef struct { const uint8_t *next; size_t remaining; uint8_t left,opcode; } audio_as_iterator;
 
 audio_result audio_as_decode_request(const uint8_t *,size_t,audio_as_request *);

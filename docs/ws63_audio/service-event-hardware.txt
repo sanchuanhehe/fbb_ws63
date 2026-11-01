@@ -1,5 +1,9 @@
 Standard1018 server-initiated release — 2026-11-01
 =================================================
+Subsequent correction: release-indication.txt invalidates standard conformance
+of the METHOD release used earlier in this campaign. Its EVENT release bytes
+remain correct. Original raw results are retained; do not claim the overall
+old PASS proves full standard method conformance.
 Source predecessor:e1b2fa037cec0bf97fac85e4bbbfc40195d4f781.
 Exact committed source, firmware, tests, original UART and independent replay
 hashes are bound in artifacts/ws63-audio/service-event-hardware/release.json.

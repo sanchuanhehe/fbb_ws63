@@ -1,5 +1,8 @@
 Standard PCM service wire foundation (2026-10-29)
 ================================================
+2026-11-01 correction: RELEASE was incorrectly treated as an AP-only list.
+Table16 also requires a per-AP release indication. release-indication.txt
+supersedes that request-conformance claim; original evidence is retained.
 Predecessor:3a7ca9bc3 (Hi3322 evidence integration); goal remains active M0-M5.
 This is a protocol implementation increment, NOT an audio-service/RF acceptance.
 No board was flashed/reset; installed r3 images and all prior failures remain.

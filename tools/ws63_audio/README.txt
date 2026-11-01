@@ -837,3 +837,18 @@ effects remain unchanged. The commissioning fixture still owns its automatic
 short-test timer; the reusable native owner contains only failure deadlines.
 This does not yet connect a positive SSAP OPEN to its negotiated configuration.
 See docs/ws63_audio/native-channel-owner.txt for exact evidence and limits.
+
+Release-method wire correction (2026-11-01)
+-----------------------------------------
+T/XS30003 table16 method RELEASE uses AP/indication pairs; table23 release
+events use AP-only entries. Current service_config_evidence.py requires the
+former. Older saved analyzers incorrectly accepted method05020102: preserve
+their raw outputs as historical implementation observations, not conformance.
+See docs/ws63_audio/release-indication.txt for pinned standards and reassessment.
+python3 tools/ws63_audio/test_service_config_evidence.py
+python3 tools/ws63_audio/test_service_event_evidence.py
+These Python3 tests use synthetic transcripts, print unittest results and have
+no device effects. analyze_control.py RUN --output NEW_JSON independently reads
+retained UART/campaign metadata; it never flashes/resets. Write reassessment to
+a new path, not over a historical result. Firmware build/flash/campaign commands
+and effects are documented in the preceding sections.
