@@ -1,0 +1,70 @@
+/* One bounded native timer lease; this model is not ROM or RF execution. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../platform/ws63_native_deadline.c"
+static unsigned depth,irq,creates,starts,stops,signals,running,fail_create,fail_start,fail_stop;
+static long tid=25;
+static uint64_t now=1000000;
+static uint32_t delay;
+static int native;
+static timer_callback_t callback;
+static uintptr_t argument;
+unsigned osal_irq_lock(void) { return depth++; }
+void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
+int osal_in_interrupt(void) { return (int)irq; }
+long osal_get_current_tid(void) { return tid; }
+uint64_t uapi_tcxo_get_us(void) { return now; }
+uint32_t uapi_timer_get_max_us(void) { return 1000000; }
+unsigned uapi_timer_create(timer_index_t i,timer_handle_t *t)
+{ assert(!irq && depth && i==1);++creates;if(fail_create){*t=NULL;return 1;}*t=&native;return 0; }
+unsigned uapi_timer_start(timer_handle_t t,uint32_t n,timer_callback_t cb,uintptr_t data)
+{ assert(!irq && depth && t==&native && !running && n>=50);++starts;if(fail_start)return 1;running=1;delay=n;callback=cb;argument=data;return 0; }
+unsigned uapi_timer_stop(timer_handle_t t)
+{ assert(!irq && depth && t==&native);++stops;if(fail_stop)return 1;running=0;return 0; }
+void ws63_native_work_notify_deadline(void) { assert(irq && depth);++signals; }
+static void fire(void) { assert(running);running=0;irq=1;callback(argument);irq=0; }
+static void reset(void)
+{ memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000; }
+int main(void)
+{
+    reset();fail_create=1;assert(ws63_native_deadline_init()==AUDIO_E_RESOURCE);
+    fail_create=0;assert(ws63_native_deadline_init()==AUDIO_OK && creates==2);
+    assert(ws63_native_deadline_init()==AUDIO_OK && creates==2);
+    tid=15;assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && delay==10000);
+    uintptr_t old=argument;timer_callback_t cb=callback;
+    now+=100;assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && starts==1);
+    assert(ws63_native_deadline_at(2,1011000)==AUDIO_E_STALE);
+    assert(ws63_native_deadline_at(1,1011000)==AUDIO_OK && stops==1 && delay==10900);
+    irq=1;cb(old);irq=0;assert(!signals && deadline.stats.stale==1);
+    now=1011050;fire();assert(signals==1 && deadline.stats.late_max_us==50);
+    assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && delay==50); /* overdue: no spin */
+    now+=50;fire();assert(signals==2);
+    assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK);now=1019999;fire();assert(deadline.stats.early==1);
+    assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK && delay==50);old=argument;
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && !running && !deadline.stats.active);
+    irq=1;cb(old);irq=0;assert(signals==3 && deadline.stats.stale==2);
+    assert(ws63_native_deadline_begin(2)==AUDIO_OK);
+    irq=1;cb(old);assert(ws63_native_deadline_at(2,1030000)==AUDIO_E_CONTEXT);irq=0;
+    tid=9;assert(ws63_native_deadline_cancel()==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_deadline_at(2,1030000)==AUDIO_OK);old=argument;
+    fail_stop=1;assert(ws63_native_deadline_cancel()==AUDIO_E_RESOURCE && deadline.stats.armed);
+    irq=1;cb(old);irq=0;assert(signals==3); /* failed stop suppresses admission, retains storage */
+    assert(ws63_native_deadline_begin(3)==AUDIO_E_RESOURCE);
+    fail_stop=0;assert(ws63_native_deadline_cancel()==AUDIO_OK && !deadline.stats.armed);
+    reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    fail_start=1;assert(ws63_native_deadline_at(1,1010000)==AUDIO_E_RESOURCE);
+    assert(deadline.stats.armed && !deadline.stats.active && ws63_native_deadline_begin(2)==AUDIO_E_RESOURCE);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && !deadline.stats.armed);
+    reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;
+    for(unsigned i=1;i<=1000;i++) {
+        assert(ws63_native_deadline_begin(i)==AUDIO_OK);
+        assert(ws63_native_deadline_at(i,now+10000)==AUDIO_OK);
+        assert(ws63_native_deadline_cancel()==AUDIO_OK);
+    }
+    assert(creates==1 && starts==1000 && stops==1000 && !running && !signals);
+    assert(ws63_native_deadline_begin(1001)==AUDIO_OK);deadline.token=UINT32_MAX;
+    assert(ws63_native_deadline_at(1001,now+10000)==AUDIO_E_RESOURCE);
+    puts("native deadline Host model PASS; no timer/PCM hardware acceptance");return 0;
+}

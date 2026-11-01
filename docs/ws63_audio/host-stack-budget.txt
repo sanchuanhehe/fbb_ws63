@@ -377,3 +377,10 @@ replaces M0-M5 nor resolves the original instruction-level fault attribution.
   Hardware eaf745d7 role comparison: reverse both2904B,forward G2904/T3300B peaks,
   size8192,overflow0. These short plaintext runs do not bound encrypted/fault/
   exception paths; phase observations and raw evidence are retained with that doc.
+
+2026-11-01 absolute source deadline candidate
+  stack-audit-deadline-20261101-r1 / build-pcm-deadline-node1-20261101-r1:
+  selected OPEN2416B, entry2448B; audio SRAM inputs63103B (+144). A retained fixed
+  timer1 lease uses the existing ROM driver pool (outside this component sum).
+  No new task stack. Deadline ISR does not enqueue Host work or run the app.
+  Native timer IRQ can service other clients; no whole IRQ WCET/stack bound.

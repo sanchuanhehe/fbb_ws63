@@ -7,6 +7,14 @@ int osal_printk(const char *,...);
 #include "../app/audio_pcm_endpoint.c"
 static audio_context core;
 static uint64_t clock_us;
+static uint32_t deadline_gen;
+static uint64_t deadline_due;
+static unsigned deadline_active;
+audio_result ws63_native_deadline_begin(uint32_t g) { assert(g);deadline_gen=g;deadline_active=1;return AUDIO_OK; }
+audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
+{ assert(deadline_active && g==deadline_gen);deadline_due=due;return AUDIO_OK; }
+audio_result ws63_native_deadline_cancel(void) { deadline_active=0;return AUDIO_OK; }
+void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s)); }
 static unsigned irq,transmissions,held,locked;
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
@@ -63,6 +71,7 @@ static void full_lifecycle(unsigned node)
     assert(endpoint.submitted==300 && transmissions==300 && endpoint.sent==300);
     assert(endpoint.received==300 && !endpoint.bad && !endpoint.duplicates && !endpoint.skipped);
     assert(endpoint.source_polls==300 && endpoint.source_attempts==300 && !endpoint.skip_events);
+    assert(deadline_due==endpoint.origin+3000000 && deadline_active);
     assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     assert(endpoint.consumed==294 && !endpoint.zero && core.stats.latency_verified==0);
     clock_us=endpoint.origin+3000000;
@@ -74,6 +83,7 @@ static void full_lifecycle(unsigned node)
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK);assert(audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && !endpoint.bad && !endpoint.irq);
+    assert(!deadline_active);
 }
 static void backpressure_and_starvation(void)
 {

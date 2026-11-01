@@ -45,11 +45,12 @@ def tx_credit_checks(data):
 def tx_notification_checks(data):
     """Wake plumbing and public outcome accounting, not PCM/air acceptance."""
     names='signals wakes rearms timeouts errors posted executed coalesced context_errors'.split()
-    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))? irq=0\r?\n'
+    pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))?(?: deadline_signals=(\d+))? irq=0\r?\n'
     wakes=[]
     for row in re.findall(pattern,data):
         parsed=dict(zip(names,map(int,row[:len(names)])))
-        if row[-1]:parsed['submit_signals']=int(row[-1])
+        if row[-2]:parsed['submit_signals']=int(row[-2])
+        if row[-1]:parsed['deadline_signals']=int(row[-1])
         wakes.append(parsed)
     outcomes='completed unconfirmed expired cancelled failed'.split()
     pattern=rb'\[AUDIOPCM\] TX_OUTCOME '+b' '.join(n.encode()+rb'=(\d+)' for n in outcomes)+rb' irq=0\r?\n'
@@ -62,7 +63,7 @@ def tx_notification_checks(data):
             'wake_accounting':False,'public_outcome_accounting':False}
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
-        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0) and
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0) and
             0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
             w['posted']>=w['executed']>0)
     if len(results)==len(ends)==1:
@@ -85,6 +86,23 @@ def tx_notification_checks(data):
             'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
     if delays:result['public_delays']=delays
     return result
+
+
+def deadline_observation(data):
+    """One retained timer lease and retired arms, not source-rate acceptance."""
+    fields='arms fired cancelled stale errors early allocated active armed generation late_max_us'.split()
+    pattern=rb'\[AUDIOPCM\] DEADLINE '+b' '.join(n.encode()+rb'=(\d+)' for n in fields)+rb' irq=0\r?\n'
+    rows=[dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
+    wakes=re.findall(rb'\[AUDIOPCM\] TX_WAKE [^\r\n]* deadline_signals=(\d+) irq=0\r?\n',data)
+    checks={'one_task_snapshot':len(rows)==data.count(b'[AUDIOPCM] DEADLINE ')==1,
+            'retired_arm_accounting':False,'wake_accounting':False}
+    if len(rows)==1:
+        r=rows[0]
+        checks['retired_arm_accounting']=(r['allocated']==1 and r['active']==r['armed']==r['errors']==0 and
+            r['generation']>0 and r['arms']==r['fired']+r['cancelled']>0 and r['early']<=r['fired'])
+        checks['wake_accounting']=len(wakes)==1 and int(wakes[0])==r['fired']>0
+    return {'pass':all(checks.values()),'checks':checks,'rows':rows,
+            'scope':'retained single timer lease and arm retirement only; not RF, PCM rate, latency or recovery acceptance'}
 
 
 def cadence_observation(data):

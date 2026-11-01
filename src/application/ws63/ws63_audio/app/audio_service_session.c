@@ -319,8 +319,8 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             (unsigned long long)d->max_us,osal_in_interrupt());
     }
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
-    osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u irq=%d\r\n",
-        w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u irq=%d\r\n",
+        w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,osal_in_interrupt());
     /* Final task snapshot after channel close. Global since initialization,
      * not per-session application delivery and not a raw-status decoder. */
     static ws63_native_stats rx;ws63_native_iob_stats(&rx);

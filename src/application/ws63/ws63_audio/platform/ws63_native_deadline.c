@@ -1,0 +1,105 @@
+#include "ws63_native_deadline.h"
+#include "ws63_native_work.h"
+#include "soc_osal.h"
+#include "timer.h"
+#include "tcxo.h"
+#include <limits.h>
+static struct {
+    timer_handle_t timer;
+    uint64_t due;
+    uint32_t token,maximum_us;
+    long owner;
+    unsigned have_owner,fault;
+    ws63_native_deadline_stats stats;
+} deadline;
+static void expired(uintptr_t token)
+{
+    unsigned key=osal_irq_lock();
+    if(!deadline.stats.active || !deadline.stats.armed || token!=deadline.token || deadline.fault) {
+        ++deadline.stats.stale;osal_irq_restore(key);return;
+    }
+    deadline.stats.armed=0;++deadline.stats.fired;
+    uint64_t now=uapi_tcxo_get_us();
+    if(now<deadline.due)++deadline.stats.early;
+    else if(now-deadline.due>deadline.stats.late_max_us)deadline.stats.late_max_us=now-deadline.due;
+    /* No timer re-arm, Host enqueue, user callback, logging or allocation. */
+    ws63_native_work_notify_deadline();osal_irq_restore(key);
+}
+audio_result ws63_native_deadline_init(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(deadline.timer) { osal_irq_restore(key);return AUDIO_OK; }
+    uint32_t max=uapi_timer_get_max_us();
+    if(max<10000 || uapi_timer_create(TIMER_INDEX_1,&deadline.timer)!=ERRCODE_SUCC || !deadline.timer) {
+        ++deadline.stats.errors;osal_irq_restore(key);return AUDIO_E_RESOURCE;
+    }
+    deadline.maximum_us=max;deadline.stats.allocated=1;
+    osal_irq_restore(key);return AUDIO_OK;
+}
+audio_result ws63_native_deadline_begin(uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.timer || deadline.fault)r=AUDIO_E_RESOURCE;
+    else if(deadline.stats.active || deadline.stats.armed)r=AUDIO_E_BUSY;
+    else {
+        deadline.owner=osal_get_current_tid();deadline.have_owner=1;
+        deadline.stats.generation=generation;deadline.stats.active=1;
+    }
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.stats.active || deadline.fault)r=AUDIO_E_STATE;
+    else if(generation!=deadline.stats.generation)r=AUDIO_E_STALE;
+    else if(deadline.stats.armed && deadline.due==due) { /* unrelated wakes do not postpone the deadline */ }
+    else if(deadline.token==UINT32_MAX) { deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE; }
+    else {
+        uint64_t now=uapi_tcxo_get_us();uint64_t wait=due>now?due-now:0;
+        /* Bound early-fire correction and overdue scheduling; never spin/arm0.
+         * Always recompute from the absolute source deadline, not last firing. */
+        if(wait<50)wait=50;
+        if(wait>deadline.maximum_us)r=AUDIO_E_ARGUMENT;
+        else {
+            /* ROM start updates elapsed time of existing running timers. Stop
+             * our old arm before replacing it so that update cannot subtract
+             * old elapsed time from the newly installed relative duration. */
+            if(deadline.stats.armed && uapi_timer_stop(deadline.timer)!=ERRCODE_SUCC) {
+                deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;
+                osal_irq_restore(key);return AUDIO_E_RESOURCE;
+            }
+            if(deadline.stats.armed)++deadline.stats.cancelled;
+            ++deadline.token;deadline.due=due;deadline.stats.armed=1;
+            if(uapi_timer_start(deadline.timer,(uint32_t)wait,expired,deadline.token)!=ERRCODE_SUCC) {
+                deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
+                /* Could retain native state: cancel must confirm stop, no free. */
+            } else ++deadline.stats.arms;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_deadline_cancel(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else {
+        deadline.stats.active=0;
+        if(deadline.stats.armed) {
+            if(uapi_timer_stop(deadline.timer)!=ERRCODE_SUCC) {
+                deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
+            } else { deadline.stats.armed=0;++deadline.stats.cancelled; }
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out)
+{
+    if(out) { unsigned key=osal_irq_lock();*out=deadline.stats;osal_irq_restore(key); }
+}

@@ -1,5 +1,6 @@
 #include "audio_pcm_endpoint.h"
 #include "ws63_host_stack.h"
+#include "ws63_native_deadline.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -59,6 +60,7 @@ static void event(void *u,const audio_event *e)
         e->type,e->operation,e->result,e->state,e->sync,e->generation);
     if(e->type==AUDIO_EVENT_SYNC)return;
     if(e->type!=AUDIO_EVENT_COMPLETE) {
+        (void)ws63_native_deadline_cancel();
         (void)ws63_host_stack_checkpoint(7,1);
         endpoint.fault=e->result?e->result:AUDIO_E_STATE;return;
     }
@@ -71,9 +73,13 @@ static void event(void *u,const audio_event *e)
     case AUDIO_ENABLE:endpoint.phase=START;break;
     case AUDIO_START:
         endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
+        if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;break;
-    case AUDIO_STOP:endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
-    case AUDIO_RELEASE:endpoint.phase=DONE;break;
+    case AUDIO_STOP:
+        endpoint.fault=ws63_native_deadline_cancel();
+        endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
+    case AUDIO_RELEASE:
+        endpoint.fault=ws63_native_deadline_cancel();endpoint.phase=DONE;break;
     }
 }
 static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -148,6 +154,10 @@ static void report(void)
         osal_printk("[AUDIOPCM] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",
             i,endpoint.skip[i].index,endpoint.skip[i].missed,(unsigned long long)endpoint.skip[i].elapsed,
             (unsigned long long)endpoint.skip[i].gap,endpoint.irq);
+    static ws63_native_deadline_stats d;ws63_native_deadline_get_stats(&d);
+    osal_printk("[AUDIOPCM] DEADLINE arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
+        d.arms,d.fired,d.cancelled,d.stale,d.errors,d.early,d.allocated,d.active,d.armed,d.generation,
+        (unsigned long long)d.late_max_us,endpoint.irq);
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {
@@ -160,7 +170,10 @@ int audio_pcm_endpoint_poll(void)
 {
     if(!endpoint.context)return AUDIO_E_STATE;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    if(endpoint.fault || endpoint.phase==DONE) { report();return endpoint.fault?endpoint.fault:1; }
+    if(endpoint.fault || endpoint.phase==DONE) {
+        audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
+        report();return endpoint.fault?endpoint.fault:1;
+    }
     if(endpoint.pending)return 0;
     audio_operation op=AUDIO_DISCOVER;
     switch(endpoint.phase) {
@@ -176,17 +189,23 @@ int audio_pcm_endpoint_poll(void)
             audio_result stack=ws63_host_stack_checkpoint(6,1);
             if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
         }
-        if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;return endpoint.fault; }
+        if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t elapsed=now-endpoint.origin;
         if(elapsed>=3000000 && endpoint.node==1) { op=AUDIO_STOP;break; }
         /* Bound both this campaign and the modulo-ramp identity domain. */
-        if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
+        if(elapsed>=10000000) { endpoint.fault=AUDIO_E_TIMEOUT;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
-        if(now<previous) { endpoint.fault=AUDIO_E_STALE;return endpoint.fault; }
+        if(now<previous) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
         if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
         uint32_t index=(uint32_t)(elapsed/10000);
-        if(index<endpoint.next)return 0;
+        if(index<endpoint.next) {
+            audio_result arm=audio_get_state(endpoint.context)==AUDIO_STREAMING?
+                ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin+(uint64_t)endpoint.next*10000):
+                ws63_native_deadline_cancel();
+            if(arm!=AUDIO_OK)endpoint.fault=arm;
+            return endpoint.fault;
+        }
         uint32_t missed=index-endpoint.next;
         if(missed) {
             ++endpoint.skip_events;
@@ -215,11 +234,19 @@ int audio_pcm_endpoint_poll(void)
             }
             ++endpoint.rejected;
         }
-        return 0;
+        audio_result arm=audio_get_state(endpoint.context)==AUDIO_STREAMING && !endpoint.fault?
+            ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin+(uint64_t)endpoint.next*10000):
+            ws63_native_deadline_cancel();
+        if(arm!=AUDIO_OK)endpoint.fault=arm;
+        return endpoint.fault;
     }
     default:return 0; /* peer-owned asynchronous STOP/RELEASE */
     }
     audio_pcm_format f=audio_pcm_16k(10000);
+    if(op==AUDIO_STOP || op==AUDIO_RELEASE) {
+        audio_result cancel=ws63_native_deadline_cancel();
+        if(cancel!=AUDIO_OK) { endpoint.fault=cancel;return cancel; }
+    }
     if(endpoint.last_request!=(unsigned)op+1u) {
         endpoint.last_request=(unsigned)op+1u;
         audio_result stack=ws63_host_stack_checkpoint((unsigned)op,0);

@@ -7,6 +7,7 @@
 #include "los_task.h"
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "audio_pcm_endpoint.h"
+#include "ws63_native_deadline.h"
 #endif
 #ifdef WS63_AUDIO_CONTROL_NODE
 #include "audio_control.h"
@@ -25,6 +26,7 @@ static int audio_task(void *unused)
     callbacks=*audio_pcm_endpoint_callbacks();
     audio_result r=audio_ws63_init_policy(&callbacks,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,&context);
     if(r==AUDIO_OK)r=audio_pcm_endpoint_init(context,WS63_AUDIO_CONTROL_NODE);
+    if(r==AUDIO_OK)r=ws63_native_deadline_init();
 #else
     audio_result r=audio_ws63_init(&callbacks,&context);
 #endif

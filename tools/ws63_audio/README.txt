@@ -1102,3 +1102,15 @@ or decoded CRC failures. No per-frame output/new capture command. Existing tests
 above cover malformed/contradictory evidence. See docs/ws63_audio/cadence-observation.txt
 for counter scope and reproduction. Building/analysis does not touch devices;
 control_campaign resets the authorized pair and serial_flash replaces the app.
+
+Absolute deadline candidate: formal PCM uses one owned timer1 lease and the same
+Host event wake. Capture DEADLINE plus TX_WAKE deadline_signals. Offline analyzer
+adds deadline_observation, separate from all PCM acceptance. Historical tick-only
+and completion/admission-only images remain under their existing artifact paths.
+Read-only audit: python3 tools/ws63_audio/audit_timer.py BUILD NEW
+Inputs: build ELF/bin, pinned retained ROM (optional --rom), SDK patch config and
+installed objdump/nm. Output: new artifacts/ws63-audio/NEW with hashes, commands,
+ROM/patch disassembly and decoded packed timer remap. It does not alter or flash
+devices. Failure rejects changed ROM/addresses/packing; success is static only.
+Tests: python3 -m unittest discover -s tools/ws63_audio -p test_timer_audit.py
+Ownership, cancellation, min50us correction and limits:docs/ws63_audio/deadline-wake.txt.

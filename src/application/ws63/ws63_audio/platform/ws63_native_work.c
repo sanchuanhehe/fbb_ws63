@@ -40,12 +40,14 @@ static void notify(unsigned submission)
 {
     unsigned key=osal_irq_lock();
     if(work.enabled && work.signal_enabled) {
-        ++work.stats.signals;if(submission)++work.stats.submit_signals;
+        ++work.stats.signals;if(submission==1)++work.stats.submit_signals;
+        if(submission==2)++work.stats.deadline_signals;
         work.dirty=1;signal_locked();
     }
     osal_irq_restore(key);
 }
 void ws63_native_work_notify(void) { notify(0); }
+void ws63_native_work_notify_deadline(void) { notify(2); }
 void ws63_native_work_notify_submission(void)
 {
     if(osal_in_interrupt()) {

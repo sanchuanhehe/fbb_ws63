@@ -1,0 +1,92 @@
+Absolute PCM source deadline wake — 2026-11-01
+
+Reason and invariant
+  eaf745d7 cadence-observation.txt measured T skips21/81 in two role mappings.
+  First recorded reverse skip:previous poll1749954us,next1760058us: index175 is
+  lost across a10104us poll gap. One RTOS tick is not a deadline guarantee when
+  unrelated completion wakes change phase. This supports a source deadline wake,
+  not a claim that it explains native RX rejects or all missing PCM.
+  Keep absolute origin+N*10000,320B,2native credits,60ms RX,100ms deadline and
+  strict formal callback/content checks. No catch-up source bursts, queue/cache
+  increase, codec, global tick/priority change or new task.
+
+Verified boundary (local ROM + packed firmware, not the generic timer.c layout)
+  ROM SHA22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db.
+  timer-packed-audit-20261101-r1 audits prior eaf745d7 image; subsequent candidate
+  audits timer-deadline-node{1,2}-20261101-r1. Each stores tool/ELF/bin/ROM/config
+  hashes, exact commands, full timer ROM range and three flash/SRAM patch functions.
+  No re-read/reset of devices, no original dump/library mutation.
+  Native create0x10a76c searches enabled flag+5 in fixed20B slots; index1's six
+  slots are set by soft_timer_list_cfg_get0x10a57a. No create/start heap allocation.
+  start0x10a816 takes a uint32 microsecond duration, stores callback/data at+12/+16,
+  duration at+8, and run byte+6. timer_process_timers0x10a39e..0x10a3b0 clears run
+  before indirect callback. stop0x10a8da clears run/duration/callback/data if active;
+  stopped hardware may still interrupt, but inactive entries are not called.
+  Timer IRQ processing scans the fixed pool; other clients' callback behavior and
+  re-run loops are not bounded by our callback analysis. No full ISR WCET claim.
+  create does not validate arbitrary indexes; adapter only uses fixed TIMER_INDEX_1.
+  max_us is checked at init; arm duration is bounded before ROM entry.
+
+  start also updates elapsed time of prior running timers. The component stops
+  its prior arm before replacing it; otherwise a new duration in the same slot
+  could lose prior elapsed time. Same absolute due time does NOT restart the arm.
+  Source generic timer.c uses a different cycle structure; never access its fields.
+  build config ws63-liteos-app.cfg index8 maps ROM timer_update0x10a2e4 to the
+  actual linked timer_update_timers_time_patch, which skips inactive entries.
+  audit_timer.py checks packed CMP entry and decodes AUIPC/JALR in ws63-audio.bin
+  (not merely a symbol's presence or unpatched ELF table). timer_patch_init also
+  replaces HAL get-current at funcs+20 with a stopped-counter guard. Shared
+  timer init/adapter in main.c remain unchanged. Runtime patch-register readback
+  and calibrated timer accuracy remain hardware checks, not inferred from packing.
+
+Implementation and ownership
+  platform/ws63_native_deadline.[ch]:one system-lifetime lease from existing timer1
+  pool, acquired once in audio_task. Never reinitialize/adapt/delete shared hardware.
+  This intentionally retained slot is baseline allocation, not a per-session leak;
+  failure to obtain it fails startup explicitly. Five other pool slots may remain,
+  but current usage/coexistence must be measured; capacity is not guaranteed free.
+  One current Host owner and generation, protected by IRQ exclusion. begin only
+  admits a quiescent session. Every arm gets a non-reused token; exhaustion faults.
+  IRQ callback only clears armed/counts local lateness and calls bounded event
+  notify_deadline. No Host queue enqueue, allocator, user callback, re-arm or print.
+  Callback tokens and active/armed gates reject stale callbacks after cancel/restart.
+  Same-owner task cancellation gates new admission before native stop. Stop/start
+  failure latches fault and retains potentially referenced storage; no fake cleanup
+  or immediate new generation. A successful retry of stop does not erase the fault.
+  Event storage and timer lease live for boot lifetime, avoiding freed callback data.
+
+  Endpoint START binds generation; each source poll/attempt arms its next absolute
+  due time. Unrelated completion polls retain that deadline. Overdue/early correction
+  uses min50us delay, avoids zero-delay IRQ loops; source never executes in IRQ.
+  Local/peer STOP completion, RELEASE/fault and non-streaming state cancel the timer.
+  Local STOP request cancels before submitting control. Existing one-tick fallback
+  remains and Host still drains completions/credits before generating more PCM.
+  DEADLINE final counters and TX_WAKE deadline_signals are separate from native TX
+  results. ISR lateness compares same local TCXO to source deadline, NOT peer/E2E.
+  Offline deadline_observation checks arm retirement and one retained lease only;
+  PCM pass/fail is unchanged. STOP tail and radio reject causes remain independent.
+
+Validation before hardware
+  host-deadline-20261101-r2:34 ASan/UBSan groups PASS; new model covers stale/early/
+  late IRQ, no-deadline-postponement on unrelated wake, wrong task/ISR entry, start/
+  stop failures, token exhaustion and1000 begin/arm/cancel cycles with one lease.
+  This is1000 MODEL cycles, not hardware acceptance. Real ROM timer timing untested.
+  deadline-evidence-tests-20261101-r2.log:10 tests PASS; control tests19 PASS.
+  timer-audit-tests-20261101-r1.log:packed-target corruption/truncation counterexamples
+  pass. Native models retain actual source attempts, no inline transmit in callbacks.
+  build-pcm-deadline-node{1,2}-20261101-r1:both builds and27 PCM call-site checks
+  pass; both packed ROM-patch audits pass. Selected OPEN2416B/entry2448B; audio
+  SRAM inputs63103B (+144B versus cadence candidate). No additional task stack.
+  Whole ROM/IRQ/exception stack and total RAM are not bounded by these figures.
+  Hardware results appended separately. Goal stays ACTIVE.
+
+Reproduce / side effects
+  python3 tools/ws63_audio/audit_timer.py BUILD NEW
+  python3 -m unittest discover -s tools/ws63_audio -p test_timer_audit.py
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Build both --pcm-session roles via existing build_audio.py; audit_timer.py each
+  output before flashing. Read-only audit/test never access devices. Flash/campaign
+  commands in tools/ws63_audio/README.txt reset/replace authorized application only.
+  After candidate validation retain both role mappings and failing baselines; next
+  native RX investigation and abnormal cleanup/software restart/automatic recovery
+  remain required before M3. M4/M5/20ms/security/SLE are not completed by this change.

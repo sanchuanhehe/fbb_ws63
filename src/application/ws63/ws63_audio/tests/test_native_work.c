@@ -105,5 +105,8 @@ int main(void)
     ws63_native_work_get_stats(&s);assert(s.signals==5 && s.submit_signals==1);
     irq=1;ws63_native_work_notify_submission();irq=0;
     ws63_native_work_get_stats(&s);assert(s.submit_signals==1 && s.context_errors==2);
+    old_posts=posts;irq=1;ws63_native_work_notify_deadline();irq=0;
+    assert(posts==old_posts && ws63_native_work_wait()==AUDIO_OK);
+    ws63_native_work_get_stats(&s);assert(s.deadline_signals==1 && s.signals==6);
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }
