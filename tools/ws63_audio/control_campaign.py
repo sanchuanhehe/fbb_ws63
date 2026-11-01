@@ -54,6 +54,27 @@ def fault_reset_request(client,server_delay=None,client_delay=None):
     return (('23121305' if client=='23121301' else '23121301') if server_delay is not None else client),delay
 
 
+
+def acquisition_fixture(expected):
+    """Paired explicit opt-in; never preserve a window based only on UART text."""
+    values=[b.get('pcm_fail_acquisition') for b in expected.values()]
+    if not any(values):return None
+    if len(values)!=2 or not values[0] or values[0]!=values[1]:raise ValueError('matching acquisition fixture on both builds required')
+    probe=values[0]
+    if probe.get('node') not in (1,2) or probe.get('after') not in range(7):raise ValueError('invalid acquisition fixture')
+    if not all(b.get('pcm_recovery_experiment') and not b.get('pcm_stop_test_node') and
+               not b.get('pcm_restart_experiment') and not b.get('hci_fragment_probe') for b in expected.values()):
+        raise ValueError('acquisition fixture requires unmixed recovery builds')
+    return probe
+
+
+def capture_stop_reason(data,preserve_interval):
+    if preserve_interval:return None
+    if any(b'[AUDIOCTRL] FAIL' in raw for raw in data.values()):return 'control_failure'
+    if data and all(b'[AUDIOCTRL] END' in raw for raw in data.values()):return 'control_complete'
+    return None
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
@@ -96,19 +117,24 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
+    try:partial_fixture=acquisition_fixture(expected)
+    except ValueError as error:p.error(str(error))
+    if partial_fixture and fault_delay is not None:p.error('acquisition fixture and peer reset are separate campaigns')
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('control_campaign.py','analyze_control.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
-              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{}}
+              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
+              'acquisition_failure_probe':partial_fixture,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
             'acceptance':'normal analyzer remains strict; recovery/cleanup require separate raw evidence'}
     (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
+    observation_started=None
     try:
         with Session(out) as session:
             for sn in order:
@@ -124,7 +150,8 @@ def main():
                     if proc.poll() is None: raise RuntimeError(f'live reset process {proc.pid} exceeded observation deadline; do not start another reset')
                     if proc.returncode: raise RuntimeError(f'{sn} reset failed')
                 print('reset',sn,flush=True)
-            until=time.monotonic()+a.seconds; printed={sn:0 for sn in order};streaming_at=None
+            observation_started=time.monotonic()
+            until=observation_started+a.seconds; printed={sn:0 for sn in order};streaming_at=None
             while time.monotonic()<until:
                 session.collect(0.2)
                 for sn in order:
@@ -154,13 +181,17 @@ def main():
                     # Preserve the full observation interval, including failure
                     # cleanup and late events. Never turn injection into PASS.
                     continue
-                if any(b'[AUDIOCTRL] FAIL' in data for data in current.values()): break
-                if all(b'[AUDIOCTRL] END' in data for data in current.values()): session.collect(1); break
+                reason=capture_stop_reason(current,bool(partial_fixture))
+                if reason:
+                    manifest['termination_reason']=reason
+                    if reason=='control_complete':session.collect(1)
+                    break
             if fault_delay is not None and not manifest['fault_injection']['executed']:
                 raise RuntimeError('requested peer reset was not triggered; no fault experiment completed')
     except Exception as error:
-        manifest['error']=str(error); print(str(error),flush=True)
+        manifest['error']=str(error);manifest['termination_reason']='exception';print(str(error),flush=True)
     finally:
+        if observation_started is not None:manifest['observed_seconds_after_resets']=time.monotonic()-observation_started
         (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
     result=analyze(out); print(json.dumps(result,indent=2)); return 0 if result['pass'] else 1
 

@@ -49,4 +49,24 @@ class FaultTriggerTest(unittest.TestCase):
         self.assertTrue(both_streaming({'301':start,'305':sync}))
 
 
+
+
+class AcquisitionWindow(unittest.TestCase):
+    def test_explicit_matching_pair_preserves_fault_and_completion_window(self):
+        from control_campaign import acquisition_fixture,capture_stop_reason
+        b={'pcm_recovery_experiment':True,'pcm_fail_acquisition':{'node':1,'after':0}}
+        self.assertEqual(acquisition_fixture({'a':b,'b':dict(b)}),b['pcm_fail_acquisition'])
+        for data in ({'a':b'[AUDIOCTRL] FAIL injected','b':b''},
+                     {'a':b'[AUDIOCTRL] END','b':b'[AUDIOCTRL] END'}):
+            self.assertIsNone(capture_stop_reason(data,True))
+            self.assertIsNotNone(capture_stop_reason(data,False))
+        self.assertIsNone(acquisition_fixture({'a':{},'b':{}}))
+        for other in ({},dict(b,pcm_restart_experiment=True),dict(b,pcm_stop_test_node=2),
+                      dict(b,pcm_recovery_experiment=False),dict(b,hci_fragment_probe=True),
+                      dict(b,pcm_fail_acquisition={'node':1,'after':1})):
+            with self.assertRaises(ValueError):acquisition_fixture({'a':b,'b':other})
+        for step in (-1,7,None):
+            bad=dict(b,pcm_fail_acquisition={'node':1,'after':step})
+            with self.assertRaises(ValueError):acquisition_fixture({'a':bad,'b':bad})
+
 if __name__=='__main__':unittest.main()

@@ -362,3 +362,15 @@ Independent partial-attempt observation
   CRC extraction preserves previous parser results on all5 retained report inputs;
   one earliest saved report already differed from the previous parser and its
   later r2 replay remains preserved. See partial-recovery-parser-compat-20261102-r1.json.
+
+Partial0 first capture issue (2e57d8c1 firmware,0c395874 observer)
+  control-pcm-partial0-20261102-r1 stopped immediately on the expected injected
+  FAIL because the normal campaign's fail-fast branch was still active. Raw
+  UARTs end during the first down checkpoint. This is incomplete observation,
+  not a60s failed recovery or a board hang. Keep original report/partial observer
+  FAIL; no hardware recovery conclusion can be drawn from that truncated window.
+  The campaign now validates matching explicit acquisition-fixture metadata on
+  both images, excludes mixed restart/stop/peer-reset injection and retains the
+  full requested interval even after FAIL or END. It records actual post-reset
+  capture seconds and termination reason.5 campaign policy tests pass in
+  partial-capture-tests-20261102-r1.log. Rerun uses the same installed images.

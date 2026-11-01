@@ -1450,3 +1450,9 @@ Partial acquisition hardware fixture (default off)
   PCM from the existing attached-session peer-reset observer (default mode).
   Neither mode changes original verdicts or certifies M0-M5. Python3 standard
   library only, no device access. Unit tests use test_pcm_recovery_evidence.py.
+
+  Acquisition-failure captures preserve the full --seconds interval after reset,
+  including expected FAIL and later END; matching fixture manifests on both
+  boards are mandatory. Normal runs keep fail-fast/end behavior. campaign.json
+  records requested/observed post-reset seconds and termination_reason. This
+  avoids counting a fail-fast truncated log as a completed recovery experiment.
