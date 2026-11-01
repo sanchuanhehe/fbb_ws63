@@ -368,3 +368,15 @@ late LCID lookup,preceding this wrapper. Next protect that actual owned ingress
 boundary and resolve indirect connection callback provenance before manager
 reuse;then backoff/cancel/new parent/PCM and recovery phase9 stack measurement.
 See ssap-prebind-owner.txt and reconnect-order-abi.txt. M0-M5 remain ACTIVE.
+
+2026-11-01 upstream receive trace correction:
+reconnect-order-abi-20261101-r6 verifies38 function sections/17 objects. HCI ACB
+buffers are already externally queued before consumption resolves the current
+12-bit device handle; internal HCI events use a different queue. Completed
+reassembly transfers an owned10-byte envelope plus buffer into the TM queue.
+Native reassembly-list cleanup does not prove either FSM queue retired.
+Therefore a TM-only epoch wrapper is insufficient for safe handle reuse. Extend
+ownership before the first HCI delayed lookup, through reassembly/TM/SSAP, and
+resolve producer context/connection-notification provenance before enabling
+rewatch. Details and offsets:reconnect-order-abi.txt. No new firmware/hardware
+result;5f5a5c58 remains installed, automatic reconnect/fresh PCM remains due.

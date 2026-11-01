@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preserve pinned SSAP builder/registered-item ABI evidence; no device access."""
+"""Preserve pinned SSAP and native receive/lifecycle ABI evidence; no device access."""
 import argparse
 import hashlib
 import json
@@ -40,8 +40,20 @@ RECONNECT_FUNCTIONS = (
     'gle_tm_default_tcid_release', 'gle_tm_lcid_done',
     'gle_cm_exter_cbk', 'gle_access_link_release_response',
     'gle_dm_trans_find_lcid_node_by_lcid', 'gle_aa_get_cfm_cbk_proc',
+    'gle_tm_init', 'gle_access_trans_acb_data_handler_reg',
+    'gle_hci_reg_acb_data_handler', 'gle_hci_reg_acb_data_handler_core',
+    'gle_hci_acb_data_recv', 'gle_hci_recv_acb_data_header_proc',
+    'gle_hci_recv_acb_data_recombination', 'gle_hci_clear_recv_buffer',
+    'hci_tl_gle_recv_acb_data_proc', 'gle_hci_recv_data_pre_proc',
+    'gle_hci_tl_recv_data_buff', 'gle_hci_tl_recv_data_proc.isra.0',
+    'gle_init', 'gle_hci_init', 'gle_device_link_get_by_handle',
 )
 LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
+RECONNECT_COMMON = LIFECYCLE_COMMON + (
+    'sle_init_transport_layer', 'bth_recv_data',
+    'hci_set_sle_data_recv_cbk', 'hci_get_sle_data_recv_cbk',
+    'bt_acore_ipc_receive_data',
+)
 
 
 def main():
@@ -50,7 +62,7 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
     selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
-    selection.add_argument('--reconnect', action='store_true', help='audit native connection reports, disconnect ordering and upstream TM receive queue')
+    selection.add_argument('--reconnect', action='store_true', help='audit connection reports, disconnect ordering, HCI/TM queues and receive ownership')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
@@ -76,7 +88,7 @@ def main():
     if args.lifecycle or args.reconnect:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
-        libraries.append((COMMON_LIB, common_symbols, LIFECYCLE_COMMON))
+        libraries.append((COMMON_LIB, common_symbols, RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -94,6 +106,7 @@ def main():
             records[function] = {'library':str(library), 'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
+        'driver_sha256':hashlib.sha256((out/'driver.py').read_bytes()).hexdigest(),
         'selection':'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
         'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect else None,

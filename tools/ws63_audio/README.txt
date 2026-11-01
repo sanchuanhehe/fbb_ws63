@@ -1283,6 +1283,8 @@ Reconnect ordering ABI extraction
   Reuses Python3 and pinned riscv32 nm/ar/objdump; verifies Host/common library
   hashes, unique definitions/function sections, retains objects/relocations and
   commands in artifacts/ws63-audio/NEW. No device writes/reset. Covers initial
-  TM receive queue, native disconnect branch and registered callback dispatch;
+  HCI/TM receive queues, native reassembly ownership, transport/ACB callback
+  registration, native disconnect branch and registered callback dispatch;
+  manifest pins the extraction driver as well as objects/function sections.
   no inferred C prototypes, offsets ported from Hi3322 or runtime pass. See
   docs/ws63_audio/reconnect-order-abi.txt for direct evidence and unknowns.

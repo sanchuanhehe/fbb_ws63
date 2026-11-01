@@ -64,3 +64,89 @@ WS63 design implications / unknowns
   Backoff250ms/1s/4s,cancellation,new attach/resume and formal post-fault PCM remain
   required implementation. M0-M5 is ACTIVE; no hardware recovery or full ordinary
   SLE regression pass is claimed by extraction or queue models.
+
+Follow-up: HCI producer and first delayed handle lookup (2026-11-01)
+  Reproduction:python3 tools/ws63_audio/audit_service_abi.py NEW --reconnect
+  Evidence:artifacts/ws63-audio/reconnect-order-abi-20261101-r6/manifest.json
+  Source baseline:bb16f1370c7aa895557913c5d266f9fb1b1e4223 plus the extraction
+  tool change in this documentation commit. The exact driver is retained as
+  driver.py, SHA-256:
+  1f82c6f7061ceadb84b4558ee4f8f3d1216757a484d54f202bf63c5bc1037145
+  Manifest SHA-256:
+  6e8cc06b3f73dcd1f6938ccde5ad7fa77d4470a5032ac55aaf6d44a9a68a37fe
+  Verified38 unique function sections,17 object files,driver hash and both
+  original library hashes. r3-r5 are retained intermediate extraction sets.
+  No firmware change/build/flash/reset or new hardware acceptance in this step.
+
+  Registration, not merely similarly named functions:
+    gle_manager_ui.c.obj:gle_init +2 supplies gle_hci_tl_recv_data_buff to
+      sle_init_transport_layer at+8. Common tladapter.c.obj's latter function
+      saves that argument and calls hci_set_sle_data_recv_cbk at+0x20.
+    tladapter.c.obj:bth_recv_data +0x3a..0x4a selects the SLE callback for types
+      162..164; +0x66..0x6a calls it with argument1=packed owned buffer and
+      argument0=1. This proves the registered call edge, not the runtime TID.
+    gle_tm_ui.c.obj:gle_tm_init registers gle_tm_data_recv through
+      gle_access_trans_acb_data_handler_reg -> gle_hci_reg_acb_data_handler ->
+      gle_hci_reg_acb_data_handler_core. The last writes the same .LANCHOR1 slot
+      loaded before gle_hci_acb_data_recv's indirect call at+0x6e.
+
+  Earlier queue and handle identity:
+    gle_hci_core.c.obj:gle_hci_tl_recv_data_buff ACB(type163) branch+0xe4..0xfe
+      prepares a buffer via gle_hci_tl_recv_data_proc.isra.0, queues it on
+      hci_fsminst with hci_tl_gle_recv_acb_data_proc and fsm_free cancellation.
+      It uses fsm_event_func_external at+0xf6. The event(type162) branch uses
+      fsm_event_func_internal at+0xda: an external FIFO alone is not a proof
+      that disconnect/connection internal events cannot overtake received data.
+    gle_hci_tl_recv_data_proc.isra.0 normally passes the original buffer through
+      (+0xe); with heap-statistics mode1 it allocates/copies size+4 and releases
+      the original through bth_hci_free. Any ownership hook must account for
+      both branches and avoid freeing the original after this transfer.
+    gle_hci_data.c.obj:hci_tl_gle_recv_acb_data_proc checks the header at+0x10,
+      then calls gle_device_link_get_by_handle at+0x34 DURING consumption.
+      Header helper uses low12 bits for handle and bits12..13 for fragment
+      indicator. It checks remaining length against the header's payload size.
+      These are this pinned native HCI header fields, not WS63 TXPD bit meanings.
+    Inference: a TM gate cannot retrospectively reject a stale HCI buffer that
+      has already resolved a reused handle to the new device link. Likewise a
+      current SSAP TL address/LCID is not the original HCI queue provenance.
+
+  Owned TM hand-off and retained reassembly:
+    gle_hci_acb_data_recv +0xa calls gle_hci_recv_acb_data_recombination. For
+      completed indicators0/3, +0x1e allocates10-byte envelope; +0x40 copies
+      device-link+18 LCID to bytes0..1 and +0x44..0x5c writes the returned buffer
+      pointer to bytes6..9. For protocol byte device-link+1==0, +0x6e invokes
+      the registered TM producer and returns without freeing either allocation.
+      Thus this callback TRANSFERS both allocations, unlike the later borrowed
+      fixed-channel callback. It must not receive a second borrowed-copy policy.
+    Other fragment indicators retain payloads in device-link+76's native list.
+      Recombination may allocate a combined buffer and free old/current buffers
+      and list node before returning it (+0x12a..0x138). Original pointer identity
+      alone cannot tag a reassembled message across fragments.
+    gle_hci_clear_recv_buffer walks only device-link+76, freeing each payload
+      and list node. It does not walk hci_fsminst or g_gle_fsminst event queues.
+      Removing this list or the later LCID node is not a queue-retirement fence.
+
+  Implemented boundary versus required next work:
+    Existing5f5a5c58 owns only the last SSAP copy. At least three native queued
+    receive stages are now evidenced: HCI buffer -> TM owned envelope -> SSAP
+    borrowed-copy queue. The first two are still unguarded by audio generation.
+    Do not enable automatic rewatch/reconnect solely after PREBIND_RETIRED or
+    core REARM: those counters cannot account for the first two queues.
+    A complete fix must capture identity before the first delayed handle lookup,
+    preserve it across reassembly and downstream queueing, and keep pending
+    ownership until native execution/cancellation returns. Retain native sole
+    consumers, preserve unrelated connections and use bounded per-owner storage.
+    Before selecting an interposition point, confirm actual producer task/ISR
+    context, transport ingress serialization and native release/handle-reuse
+    ordering. Do not call Host-only link lookup from an unverified producer.
+    Also audit the connection-notification queue: its delivery-time generation
+    does not become original provenance merely because data queues are fixed.
+
+  Additional upstream clue, not a proven continuous data call chain:
+    Common mpc_trans.c.obj:bt_acore_ipc_receive_data +0x110 posts property0xc01
+    through bt_acore_task_fmk_write_property after copying the incoming payload.
+    Its consumer/registration has not yet been linked to bth_recv_data here.
+    Do not count it as an audited fourth data stage or assume its runtime task.
+    This trace changes the required fence placement; it is not an excuse to
+    replace automatic recovery with indefinite PARKED. The approved backoff,
+    cancellation, safe new generation and fresh formal PCM delivery remain due.
