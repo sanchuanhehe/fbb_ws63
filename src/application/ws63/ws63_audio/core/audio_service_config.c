@@ -70,6 +70,22 @@ static audio_as_sle_qos recommended(const audio_pcm_format *f)
     return (audio_as_sle_qos){.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,
         .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
 }
+audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *f,const audio_as_sle_qos *q,
+    uint8_t media,uint8_t *out,size_t cap,size_t *length)
+{
+    if(!f || !q || !media || !out || !length)return AUDIO_E_ARGUMENT;
+    audio_result r=audio_pcm_validate(f);if(r!=AUDIO_OK)return r;
+    if(q->interval_us!=f->interval_us || q->maximum_sdu!=f->sdu_bytes ||
+       q->adaptation || q->retransmissions || q->transport_ms!=20 || q->buffer_ms!=60)
+        return AUDIO_E_UNSUPPORTED;
+    uint8_t wire[67]={1,0,0,0,0,0,30};size_t used;
+    r=audio_pcm_encode_config(f,wire+7,30,&used);if(r!=AUDIO_OK)return r;
+    r=audio_as_encode_qos_item(q,wire+37,16,&used);if(r!=AUDIO_OK)return r;
+    static const uint8_t meta[]={3,1,4,1,0,0,0,2,1,1,3,2,1,0};
+    memcpy(wire+53,meta,sizeof(meta));wire[66]=media;
+    if(cap<sizeof(wire))return AUDIO_E_QUEUE_FULL;
+    memcpy(out,wire,sizeof(wire));*length=sizeof(wire);return AUDIO_OK;
+}
 audio_result audio_as_plan_configure(const audio_as_configuration *current,uint16_t max_sdu,
     const uint8_t *p,size_t n,audio_as_configuration *next,audio_as_outcome *outcome)
 {

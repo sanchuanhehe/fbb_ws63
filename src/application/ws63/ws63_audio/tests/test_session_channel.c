@@ -88,11 +88,21 @@ int main(void)
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,1)==AUDIO_E_BUSY);
     assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_E_DATA && !owner.queued);
-    assert(audio_service_session_local(AUDIO_AS_CONFIGURE)==AUDIO_OK);
+    audio_pcm_format requested=audio_pcm_16k(20000);
+    assert(audio_service_session_configure(1,&requested)==AUDIO_E_UNSUPPORTED);
+    assert(audio_service_session_configure(0,&requested)==AUDIO_E_UNSUPPORTED);
+    assert(!owner.ap[0].present && !owner.ap[1].present && !transport_calls && !peer.pending);
+    requested=audio_pcm_16k(10000);
+    assert(audio_service_session_configure(2,&requested)==AUDIO_E_ARGUMENT);
+    assert(audio_service_session_configure(1,NULL)==AUDIO_E_ARGUMENT);
+    irq=1;assert(audio_service_session_configure(1,&requested)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_service_session_configure(1,&requested)==AUDIO_OK);
     assert(owner.ap[0].present==7 && owner.ap[1].present==7);
     assert(owner.ap[0].metadata[owner.ap[0].metadata_length-1]==1);
     assert(owner.ap[1].metadata[owner.ap[1].metadata_length-1]==9);
-    assert(audio_service_session_remote(AUDIO_AS_CONFIGURE)==AUDIO_OK && transport_calls==1 && transport_length==142);
+    assert(audio_service_session_configure(0,&requested)==AUDIO_OK && transport_calls==1 && transport_length==142);
+    uint8_t previous[160];size_t previous_length=request(3,previous);
+    assert(previous_length==transport_length && !memcmp(previous,transport,previous_length));
     assert(transport[71]==9 && transport[141]==1); /* opposite source identities */
     assert(audio_service_session_remote_result()==AUDIO_E_BUSY);
     const uint8_t configured[]={1,2,1,0,2,0};

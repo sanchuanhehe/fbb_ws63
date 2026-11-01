@@ -31,6 +31,10 @@ int audio_service_session_channel_retired(void);
 int audio_service_session_channel_released(void);
 audio_result audio_service_session_local(uint8_t opcode);
 audio_result audio_service_session_remote(uint8_t opcode);
+/* Formal CONFIGURE uses the caller's copied format, not commissioning
+ * vectors. Local/remote AP media identities follow their actual service role.
+ * The owner's admitted maximum still gates requests; encoding is not OPEN. */
+audio_result audio_service_session_configure(int local,const audio_pcm_format *);
 audio_result audio_service_session_remote_result(void);
 /* Private formal-backend bridge: installs actual task PCM/completion ingress,
  * not diagnostic sampling. Public audio engine lifecycle/security admission

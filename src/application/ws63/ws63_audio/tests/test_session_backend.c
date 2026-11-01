@@ -11,6 +11,7 @@ static unsigned depth,irq,aborts,local_calls[6],remote_calls[6],events,received,
 static long tid=15;
 static uint8_t remote_op,reply_ready;
 static audio_result reply_result,observe_result;
+static unsigned configuration_requests;
 static audio_result quiescent_result=AUDIO_E_BUSY;
 static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
@@ -43,6 +44,12 @@ audio_result audio_service_session_local(uint8_t op)
 }
 audio_result audio_service_session_remote(uint8_t op)
 { assert(!remote_op && op>0 && op<=5);remote_op=op;++remote_calls[op];return AUDIO_OK; }
+audio_result audio_service_session_configure(int local,const audio_pcm_format *f)
+{
+    assert(f && audio_pcm_validate(f)==AUDIO_OK && f->interval_us==10000 && f->sdu_bytes==320);
+    ++configuration_requests;
+    return local?audio_service_session_local(AUDIO_AS_CONFIGURE):audio_service_session_remote(AUDIO_AS_CONFIGURE);
+}
 audio_result audio_service_session_remote_result(void)
 {
     assert(remote_op);
@@ -122,7 +129,7 @@ int main(void)
     assert(audio_ws63_host_attach(0,1)==AUDIO_OK);
     tid=16;assert(audio_ws63_host_poll()==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(audio_ws63_host_poll()==AUDIO_E_CONTEXT);irq=0;
-    establish(0);
+    establish(0);assert(configuration_requests==2);
     audio_pcm_format unsupported=audio_pcm_16k(20000);
     assert(audio_request(context,AUDIO_CONFIGURE,&unsupported)==AUDIO_OK);poll();
     assert(audio_get_state(context)==AUDIO_READY && !aborts); /* no active reconfiguration claim */
@@ -214,5 +221,18 @@ int main(void)
     poll();assert(aborts==old_aborts && sent==old_sent && received==old_received && audio_get_state(context)==AUDIO_STREAMING);
     info.sequence=1;media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
     poll();assert(received==old_received+1); /* fresh formal task callback */
+    request(AUDIO_STOP);finish_stop();
+    request(AUDIO_RELEASE);poll();
+    observation.ready=0;observation.associated=0;observation.retired=1;respond();
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED);
+    observation=(audio_session_observation){.generation=5,.role=0};
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);
+    request(AUDIO_DISCOVER);poll();request(AUDIO_CONFIGURE);poll();
+    assert(remote_op==AUDIO_AS_CONFIGURE && audio_get_state(context)==AUDIO_DISCOVERED);
+    /* An accepted remote method cannot conceal the wrong committed format on
+     * either local AP. No CONFIGURED completion or OPEN may follow. */
+    observation.format[1]=audio_pcm_16k(20000);reply_ready=1;reply_result=AUDIO_OK;
+    now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
+    assert(audio_get_state(context)==AUDIO_FAULTED && !remote_op);
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }

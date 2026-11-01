@@ -1,0 +1,95 @@
+Requested PCM format to service configuration (2026-11-02)
+========================================================
+Scope: an M2/M3 implementation step, not 640B RF/reconfiguration acceptance.
+The full M0--M5 goal stays active. All paths below are relative to repository root.
+
+Problem and implementation
+--------------------------
+The formal session previously reused the commissioning campaign's fixed320B
+codec/QoS arrays. The coordinator also completed initiator CONFIGURE on a positive
+remote method response without checking its two actual local AP configurations.
+
+core/audio_service_config.c now builds the complete67-byte per-AP standard
+configuration from an explicit PCM format, matching QoS and discovered media ID.
+It reuses the PCM and SLE QoS wire codecs. Length/interval disagreement, unsupported
+policy and short output buffers fail without publishing partial output. No heap,
+private PCM header, new aggregation or per-frame logging is introduced.
+
+app/audio_session_backend.c copies the accepted format into its serialized owner;
+local and remote configuration use that copy. Both local APs must actually be
+configured with the requested format before CONFIGURED completion, including on
+the initiator. A positive remote response with a mismatched local AP faults the
+session and follows existing cleanup. It does not advance to OPEN.
+app/audio_service_session.c encodes normal configuration independently of the
+commissioning vectors. Existing commissioning vectors/negative cases are retained.
+Media IDs still follow local source versus peer source independently of G/T role.
+
+Current admission and next work
+-------------------------------
+The public backend/service owner STILL admits320B/10ms only. This change does not
+advertise640B support or accept reconfiguration of an associated channel. The wire
+encoder can encode the required640B/20ms profile, which is covered by host vectors.
+The native timing checker correctly rejects one approximately11ms bidirectional
+reservation across10ms parent events. Raising the group interval alone is invalid.
+
+Next: verify actual EM capacity and normal parent-interval negotiation (or a fully
+specified multi-opportunity fragmentation schedule), then parameterize native
+reservation, TX/RX SDU sizes and endpoint timing together. STOP/drain/old generation
+isolation, reconfigure/OPEN/START and failure rollback require real two-board tests.
+Do not relax the existing parent exclusion/guard to make an inadmissible plan pass.
+Higher PHY rates and multi-PDU schedules remain unverified alternatives, not enabled
+capabilities. Secure MIC overhead and encryption remain independently unfinished.
+
+Hi3322 review constraints (H1/H2/H3/H6 in hi3322-reference.md)
+---------------------------------------------------------
+This change alters no deployed timing. The PCM sample frame remains160 samples,
+320B/10ms;100 SDU/s; no additional aggregation; native group80*125us, one opportunity;
+two credits;60ms target receive buffer;12 SDU limit. Frame/SDU period is encoded in
+its service field, not inferred from a Hi3322 Host/HCI integer. The20ms wire model
+uses320 samples/640B; it does not change native scheduling or prove50 SDU/s on RF.
+No cross-device clock calibration or new end-to-end latency claim is made.
+
+Verification / exact evidence
+-----------------------------
+Source base: d3200e29c plus the retained134-file candidate source snapshots;
+the source commit containing this change is obtained with:
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/core/audio_service_config.c
+Complete863-file SHA-256 index, matching source snapshots and selected call edges:
+  artifacts/ws63-audio/requested-format-evidence-20261102-r1/result.json
+Raw host evidence:
+  artifacts/ws63-audio/host-requested-pcm-format-20261102-r2/
+58 ASan/UBSan tests pass. Coverage includes independent320B/640B wire vectors,
+every short capacity0..66, format/QoS mismatch, invalid IDs, ISR rejection,
+baseline142-byte request equivalence and successful-response/wrong-AP rejection.
+The retainedr1 test failed because its new negative vector incorrectly classified
+set ID0 as invalid; the existing wire range permits0..0xEF. The corrected vector
+uses0xF0. No production wire validation was weakened to satisfy that test.
+
+Builds (both successful, NOT flashed):
+  artifacts/ws63-audio/build-pcm-requested-format-node1-20261102-r1/
+  artifacts/ws63-audio/build-pcm-requested-format-node2-20261102-r1/
+Signed application SHA-256:
+  node1 8d22087f2583c49c813d51c9de92057f9ecfcb6f29ccf897cdd53f1d6e2099b9
+  node2 40d0bc284cd5b8da19445fab64fdd9fe494e308ab18f855be2d01cbfd84b1edb
+Each passes54 PCM,12 service-channel and17 connection-notification link checks.
+Both timer audits pass. Static stack/memory artifacts:
+  artifacts/ws63-audio/stack-pcm-requested-format-node{1,2}-20261102-r1/
+  artifacts/ws63-audio/timer-pcm-requested-format-node{1,2}-20261102-r1/
+Selected OPEN reservation remains2480B, excluding dispatcher/context/ROM/unknown
+paths. Selected configuration encoding subpath has frames288+80+128+64=560B:
+channel_local -> channel_request.constprop.4 -> audio_as_encode_pcm_configuration
+-> audio_pcm_encode_config. All three direct edges are present; this excludes the
+outer Host caller, other branches and memory helpers, NOT a whole-task peak.
+Audio allocated SRAM input sections69460B,20B above d3200e29 candidate; not total
+RAM, heap/stack peak or Controller EM. No new runtime stack-watermark measurements.
+
+Reproduction (read/build only; no flash/reset)
+-------------------------------------------
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+For N=1 then N=2, SERIAL because SDK output is shared:
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+Use new names; do not overwrite retained artifacts. The ongoing duration3600
+baseline uses its previously retained firmware and is not interrupted or replaced
+by these builds. Host tests, static edges and successful builds are NOT RF results.

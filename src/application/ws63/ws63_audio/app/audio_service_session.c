@@ -430,49 +430,72 @@ int audio_service_session_channel_retired(void)
 { return channel.bound && was_ready && reported_retired && !channel.fault && !owner.channel_fault; }
 int audio_service_session_channel_released(void)
 { return audio_service_session_channel_retired() && !owner.ap[0].present && !owner.ap[1].present; }
-static size_t channel_request(uint8_t op,int local,uint8_t p[160])
+static audio_result channel_request(uint8_t op,int local,const audio_pcm_format *f,uint8_t p[160],size_t *length)
 {
-    if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=2;return 3; }
+    if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=2;*length=3;return AUDIO_OK; }
+    if(op==AUDIO_AS_CONFIGURE && (!f || audio_pcm_validate(f)!=AUDIO_OK || f->sdu_bytes>owner.maximum))
+        return AUDIO_E_UNSUPPORTED;
     p[0]=op;p[1]=2;size_t n=2;
     for(unsigned ap=1;ap<=2;ap++) {
         p[n++]=(uint8_t)ap;
         if(op==AUDIO_AS_CONFIGURE) {
-            size_t used=proposal(3,ap,p+n+2);
-            if(local)p[n+2+used-1]=ap==1?owner.local_media:owner.peer_media;
+            audio_as_sle_qos q={.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,
+                .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
+            uint8_t media=local?(ap==1?owner.local_media:owner.peer_media):remote_media(ap);
+            size_t used=0;
+            audio_result r=audio_as_encode_pcm_configuration(f,&q,media,p+n+2,160u-n-2u,&used);
+            if(r!=AUDIO_OK)return r;
             p[n++]=(uint8_t)used;p[n++]=0;n+=used;
         } else if(op==AUDIO_AS_RELEASE)p[n++]=1;
     }
-    return n;
+    *length=n;return AUDIO_OK;
 }
 static int accepted(uint8_t op,const uint8_t *p,size_t n)
 {
     if(op==AUDIO_AS_START) { const uint8_t expected[]={3,1,2,0};return n==sizeof(expected) && !memcmp(p,expected,n); }
     const uint8_t expected[6]={op,2,1,0,2,0};return n==sizeof(expected) && !memcmp(p,expected,n);
 }
-audio_result audio_service_session_local(uint8_t op)
+static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active)return AUDIO_E_STATE;
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
-    uint8_t p[160],response[84];size_t n=channel_request(op,1,p);uint16_t len=sizeof(response);
+    uint8_t p[160],response[84];size_t n=0;uint16_t len=sizeof(response);
+    audio_result r=channel_request(op,1,f,p,&n);if(r!=AUDIO_OK)return r;
     uint8_t error=audio_as_owner_method(&owner,owner.generation,owner.method,0,p,(uint16_t)n,response,&len);
     osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",op,error);bytes(p,n);
     osal_printk(" response=");if(!error)bytes(response,len);osal_printk(" irq=%d\r\n",osal_in_interrupt());
     return !error && accepted(op,response,len)?AUDIO_OK:AUDIO_E_DATA;
 }
-audio_result audio_service_session_remote(uint8_t op)
+static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active || peer.failed)return AUDIO_E_STATE;
     if(peer.pending)return AUDIO_E_BUSY;
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
     if((op==AUDIO_AS_START || op==AUDIO_AS_STOP) && !channel.media_enabled)return AUDIO_E_STATE;
-    uint8_t p[160];size_t n=channel_request(op,0,p);
-    audio_result r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
+    uint8_t p[160];size_t n=0;
+    audio_result r=channel_request(op,0,f,p,&n);if(r!=AUDIO_OK)return r;
+    r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
     if(r!=AUDIO_OK)return r;
     remote_opcode=op;peer.pending=1;
     osal_printk("[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=%u handle=%u value=",op,peer.peer_method);bytes(p,n);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());return AUDIO_OK;
+}
+audio_result audio_service_session_configure(int local,const audio_pcm_format *f)
+{
+    if(!f || (local!=0 && local!=1))return AUDIO_E_ARGUMENT;
+    return local?channel_local(AUDIO_AS_CONFIGURE,f):channel_remote(AUDIO_AS_CONFIGURE,f);
+}
+audio_result audio_service_session_local(uint8_t op)
+{
+    audio_pcm_format f=audio_pcm_16k(10000);
+    return channel_local(op,&f);
+}
+audio_result audio_service_session_remote(uint8_t op)
+{
+    audio_pcm_format f=audio_pcm_16k(10000);
+    return channel_remote(op,&f);
 }
 audio_result audio_service_session_remote_result(void)
 {

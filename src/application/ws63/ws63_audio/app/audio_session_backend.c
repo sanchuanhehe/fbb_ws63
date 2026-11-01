@@ -68,7 +68,8 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
     if(b->active)return AUDIO_E_BUSY;
     if(audio_pcm_validate(format)!=AUDIO_OK || format->interval_us!=10000 || format->sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
     if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
-    b->generation=gen;b->token=token;b->operation=op;b->step=0;b->active=1;return AUDIO_OK;
+    b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
+    b->step=0;b->active=1;return AUDIO_OK;
 }
 audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
     uint16_t n,uint64_t deadline)
@@ -89,18 +90,26 @@ static audio_result configure(audio_session_backend *b,const audio_session_obser
     if(!b->initiator) {
         if(s->configured!=3)return AUDIO_E_BUSY;
         for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||
-            s->format[i].interval_us!=10000 || s->format[i].sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+            s->format[i].interval_us!=b->requested_format.interval_us ||
+            s->format[i].sdu_bytes!=b->requested_format.sdu_bytes)return AUDIO_E_UNSUPPORTED;
         return finish(b);
     }
     if(!b->step) {
-        r=audio_service_session_local(AUDIO_AS_CONFIGURE);if(r!=AUDIO_OK)return r;
+        r=audio_service_session_configure(1,&b->requested_format);if(r!=AUDIO_OK)return r;
         b->step=1;
     }
     if(b->step==1) {
-        r=audio_service_session_remote(AUDIO_AS_CONFIGURE);if(r!=AUDIO_OK)return r;
+        r=audio_service_session_configure(0,&b->requested_format);if(r!=AUDIO_OK)return r;
         b->step=2;return AUDIO_E_BUSY;
     }
-    r=audio_service_session_remote_result();return r==AUDIO_OK?finish(b):r;
+    r=audio_service_session_remote_result();if(r!=AUDIO_OK)return r;
+    /* A successful response cannot substitute for the local owner's actual
+     * committed settings. Both APs must match the accepted request. */
+    if(s->configured!=3)return AUDIO_E_DATA;
+    for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||
+        s->format[i].interval_us!=b->requested_format.interval_us ||
+        s->format[i].sdu_bytes!=b->requested_format.sdu_bytes)return AUDIO_E_DATA;
+    return finish(b);
 }
 static audio_result enable(audio_session_backend *b,const audio_session_observation *s)
 {

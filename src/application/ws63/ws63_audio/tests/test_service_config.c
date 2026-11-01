@@ -16,8 +16,43 @@ static size_t full(uint8_t *out,unsigned order)
     size_t n=0;for(unsigned i=0;i<3;i++) { unsigned k=permutations[order][i];memcpy(out+n,p[k],sizes[k]);n+=sizes[k]; }
     return n;
 }
+static void generated_configuration(void)
+{
+    uint8_t output[80],expected[80],before[80];
+    for(unsigned period=10000;period<=20000;period+=10000) {
+        audio_pcm_format f=audio_pcm_16k(period);
+        audio_as_sle_qos q={.interval_us=period,.maximum_sdu=f.sdu_bytes,
+            .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
+        size_t n=full(expected,0),length=99;
+        if(period==20000) {
+            expected[32]=0x80;expected[33]=2;
+            expected[43]=0x20;expected[44]=0x4e;expected[46]=0x80;expected[47]=2;
+        }
+        assert(audio_as_encode_pcm_configuration(&f,&q,7,output,sizeof(output),&length)==AUDIO_OK);
+        assert(length==n);equal(output,expected,n);
+        audio_as_configuration empty={0},next;audio_as_outcome outcome;
+        assert(audio_as_plan_configure(&empty,f.sdu_bytes,output,length,&next,&outcome)==AUDIO_OK);
+        assert(!outcome.code && next.present==7 && next.format.interval_us==period && next.qos.maximum_sdu==f.sdu_bytes);
+        memset(output,0xa5,sizeof(output));memcpy(before,output,sizeof(before));
+        for(size_t cap=0;cap<n;cap++) {
+            length=99;
+            assert(audio_as_encode_pcm_configuration(&f,&q,7,output,cap,&length)==AUDIO_E_QUEUE_FULL);
+            assert(length==99);equal(output,before,sizeof(output));
+        }
+        q.interval_us=period==10000?20000:10000;
+        assert(audio_as_encode_pcm_configuration(&f,&q,7,output,sizeof(output),&length)==AUDIO_E_UNSUPPORTED);
+        q.interval_us=period;q.maximum_sdu--;
+        assert(audio_as_encode_pcm_configuration(&f,&q,7,output,sizeof(output),&length)==AUDIO_E_UNSUPPORTED);
+        q.maximum_sdu=f.sdu_bytes;q.set_id=0xf0;
+        assert(audio_as_encode_pcm_configuration(&f,&q,7,output,sizeof(output),&length)==AUDIO_E_UNSUPPORTED);
+        q.set_id=1;
+        assert(audio_as_encode_pcm_configuration(&f,&q,0,output,sizeof(output),&length)==AUDIO_E_ARGUMENT);
+        assert(length==99);equal(output,before,sizeof(output));
+    }
+}
 int main(void)
 {
+    generated_configuration();
     audio_as_configuration empty={0},current={0},next={0};audio_as_outcome o;
     uint8_t request[100],wire[128],sentinel[128];size_t n=full(request,0),length=123;
     for(unsigned order=0;order<6;order++) {

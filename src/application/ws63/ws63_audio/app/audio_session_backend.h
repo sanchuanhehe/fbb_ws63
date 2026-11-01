@@ -8,6 +8,7 @@ typedef struct {
     audio_context *context;
     uint32_t parent_generation,generation,token,epoch,start_rejections;
     audio_operation operation;
+    audio_pcm_format requested_format;
     uint8_t attached,initiator,role,active,step,released;
     audio_result fault;
     uint32_t stale_ingress;

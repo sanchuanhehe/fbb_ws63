@@ -17,6 +17,13 @@ typedef struct {
 } audio_as_configuration;
 typedef struct { uint8_t code,information[38];uint16_t length; } audio_as_outcome;
 
+/* Complete table10 configuration item sequence for one PCM AP. Format and
+ * QoS must agree; media identifies the actual discovered source for that AP.
+ * This encodes a request, not radio admission. Failure leaves bytes/length
+ * unchanged. Inputs/output must not overlap. No callbacks or heap. */
+audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *,const audio_as_sle_qos *,
+    uint8_t media,uint8_t *out,size_t capacity,size_t *length);
+
 /* max_sdu is the owner's explicit admitted limit (320 or640). Current PCM
  * policy: undefined stream, long duration,1..8 media IDs; periodic unicast
  * SLE, no requested retransmission,20ms transport allowance,60ms buffer.
