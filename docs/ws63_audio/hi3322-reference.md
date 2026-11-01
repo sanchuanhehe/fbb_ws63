@@ -1,6 +1,6 @@
 # Hi3322 静态证据与 WS63 PCM 工程对照
 
-更新：2026-10-29，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有硬件验收；静态参考复核本身不烧录、复位或改变无线配置。下文 WS63 真机证据单独标注。
+更新：2026-11-02，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有硬件验收；静态参考复核本身不烧录、复位或改变无线配置。下文 WS63 真机证据单独标注。
 
 ## 版本与证据入口
 
@@ -640,3 +640,22 @@ independent scoped PASS are in `fault-recovery.txt` and
 `media-loss-hardware-evidence-20261102-r2`. Keep10ms/320B/60ms, no aggregation,
 UNCONFIRMED TX and original M0-M5 thresholds. This closes neither T-side/physical
 role recovery coverage nor32-event radio-sync, security, repetition or long tests.
+
+## H28: T-side recovery and a remaining startup supply gap
+
+The same existing Hi3322 task-notification/independent-reconnect references now
+also have a WS63 T-selected Host-loss trial, in the same physical G305/T301
+mapping. Both actual old pools retire, both new sessions receive CRC-valid PCM;
+local fault-to-RX3551/3615ms is not a peer-ready bound. G has one new-session
+zero-fill. Its first wire sequence14->16 spans20035us while observed PCM frames
+are0->1, so a missing event opportunity or timing gap must be investigated before
+claiming improved supply/latency; air outcome is still UNCONFIRMED. This is WS63
+runtime evidence, not a Hi3322 timing model or an identified flush cause.
+
+Retain10ms/320B/60ms. Next inspect preparation-to-native-program/event alignment,
+following the original separate-frame/SDU/event/playback design constraint; do
+not increase credit/cache or aggregate to conceal the gap. Exact hashes, counts,
+old queue overflow boundary, original aggregate FAIL and scoped recovery PASS
+are in `fault-recovery.txt` and `media-loss-server-hardware-evidence-20261102-r1`.
+The two directed roles do not close physical-role exchange, repetitions,
+32-event resynchronization, security, E2E or full M0-M5 acceptance.

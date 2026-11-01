@@ -1,6 +1,13 @@
 WS63 PCM fault recovery: safe rearm boundary (2026-11-01)
 
-Status
+Latest verified scope (2026-11-02)
+  G-selected and T-selected Host-media starvation trials in physical mapping
+  G305/T301 now have actual quiet old pools, new parent/core2 and formal PCM.
+  G-side repeat has zero new-session fill; T-side trial has one G zero-fill.
+  These are bounded directed observations, not full recovery/M0-M5 completion.
+  Exact firmware, logs, original failures and unfinished boundaries are below.
+
+Historical status at initial implementation
   Latest follow-up: endpoint-rearm.txt integrates guarded endpoint/core rearm
   after actual peer-cache retirement. Success parks source; new-parent manager
   and automatic audio recovery are still unfinished. Historical notes below
@@ -361,3 +368,57 @@ Directed G-side media starvation: complete bounded evidence (513f4d5f)
   suite), before attempting T-side injection. T selected, reversed physical
   mappings, repeated faults,32-event sync recovery,stop-during-retry,encrypted
   PCM and complete SLE/long-run acceptance remain unfinished. Goal ACTIVE.
+
+Directed T-side media starvation (2026-11-02; same production513f4d5f)
+  Physical G305/T301 retained, but only node2/T has the diagnostic gate.
+  build-pcm-media-loss-server-node{1,2}-20261102-r1 selected node2 in both
+  manifests; only T ELF contains the gate and its five branch/call checks.
+  Both builds pass existing link/timer audits; selected OPEN2432B each,
+  component SRAM inputs69944B G /70008B T, not a whole-system RAM/stack bound.
+  Signed application SHA-256:
+    node1 ce041d8721406d5fa8dabc9f98c3a83a311cac849a76b94d829c65cbb4fa5660
+    node2 cfe56d0c40ad90c0c56b63fbb3d1e966f41229baaac4ff9a6b93566f7c42fd3e
+  Each140 retained component files match20947530 (component identical to513f4d5f).
+  Flash metadata exits0 and image hashes match. Build/static index:
+  artifacts/ws63-audio/media-loss-server-build-evidence-20261102-r1/result.json
+  pins547 files; preflight:pcm-media-loss-server-preflight-20261102-r1.json.
+
+  control-pcm-media-loss-server-20261102-r1 captured90.105078s with initial resets
+  only. T formally receives20 old frames, drops100 subsequent Host SDUs;
+  first6696251us,last7685641us (989390us span), max gap10065us. ARM6685739us,
+  report7916566us; public fault=-8. G reports peer service-channel fault=-3.
+  Both REARM_POOLS old public/native pools all0/credit2 precede actual rearm;
+  both subsequently have parent/core2, START, verified formal samples and normal
+  finish. Directed T fixture PASS; both formal-recovery observations PASS.
+
+  New-session G/T: submitted500/504,formalRX498/500,consumed492/497,
+  bad0/0,duplicate0/0,zero1/0. G zero_fill_free=false remains explicit; do NOT
+  count that zero as valid received PCM or describe this as loss-free recovery.
+  Local fault-to-RX3551/3615ms, Host peak2920/8192B each, final public pools0,
+  credit2. Old-session G122RX/19zero,T20RX/93zero remain failed history.
+  T native lifetime overflow11/stale3/high12 already appears in its old-session
+  closing report (queued135/delivered132/released146); it does not grow in the
+  new session (635/632/646, same overflow/stale). Final used0. Attribution of
+  the old backlog to diagnostic output is an inference, not a measured cause.
+  New T periodic accepted/delivered500,stale/duplicate/expired/overflow0.
+
+  Startup observation requiring follow-up: G's new formal samples have wire
+  sequence14,16,17,18 with validated PCM source frames0,1,2,3. First two callback
+  timestamps11212297/11232332us differ20035us. This directly shows one missing
+  expected SDU sequence/time slot with consecutive observed PCM frames; it does
+  not by itself prove an air loss, flush, or source-content loss. G periodic499
+  delivered,public498,service stopped4,public lifetime reject_state1; native
+  lifetime errors/overflow0. Do not force TX status to OK or enlarge buffering.
+  Next isolate source preparation/programming/event phase at startup, preserving
+  the absolute10ms cadence and60ms cache. Keep this record even if later fixed.
+
+  Original full aggregateFAIL remains; archived-parser replay equals it exactly.
+  Independent proof and both-board results are saved in the46-file index:
+  artifacts/ws63-audio/media-loss-server-hardware-evidence-20261102-r1/release.json.
+  Reproduction uses the prior5000ms build command with --pcm-media-loss-node 2,
+  --control-node N; flash the hashes above, then control_campaign.py with fresh
+  name, these two build paths, --client-serial 23121305 --seconds 90.
+  Read-only:
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-media-loss-server-20261102-r1 --media-loss --output /tmp/media-loss-server-review.json
+  No peer-ready clock origin, calibrated E2E, secure PCM, physical role-swapped
+  loss campaign, repeated-fault or full SLE/long-test acceptance established.
