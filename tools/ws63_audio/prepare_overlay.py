@@ -24,12 +24,16 @@ REPAIRS = {
 }
 HOST_LIB = ROOT / 'src/protocol/bt/host/gle/ws63-liteos-app/libbth_gle.a'
 HOST_PIN = 'b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0'
+COMMON_LIB = ROOT/'src/protocol/bt/host/bg_common/ws63-liteos-app/libbg_common.a'
+COMMON_PIN = 'c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5'
 
 
 def prepare_host(out):
     """Keep the original task sender under an alias; gate every relocated call."""
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
         raise RuntimeError('Host ABI hash changed; re-audit before overlaying')
+    if hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
+        raise RuntimeError('Host FSM queue ABI hash changed; re-audit receive ownership')
     out.mkdir(parents=True, exist_ok=False)
     archive = out / HOST_LIB.name
     shutil.copy2(HOST_LIB, archive)
@@ -104,6 +108,7 @@ def prepare_host(out):
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,manager],check=True)
     (out/'manifest.json').write_text(json.dumps({
         'original':str(HOST_LIB),'original_sha256':HOST_PIN,
+        'common_fsm':str(COMMON_LIB),'common_fsm_sha256':COMMON_PIN,
         'alias':'native_cs_task_send','weak':'cs_task_send',
         'command_completion_alias':'native_gle_hci_cmd_send_proc_cbk; owned command only',
         'discovery_encoder_alias':'native_ssapc_encode_discovery_service; claimed services member mask only',

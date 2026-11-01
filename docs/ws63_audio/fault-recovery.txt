@@ -1,6 +1,10 @@
 WS63 PCM fault recovery: safe rearm boundary (2026-11-01)
 
 Status
+  Follow-up: ssap-rx-lifetime.md identifies the original delayed LCID lookup
+  hazard and adds an owner to bound legacy RX events. SSAP detach now also waits
+  for their actual dispatch/cancellation; native TL absence alone was too weak.
+  Pre-binding events and connection-manager callback identity still need audit.
   Foundation implemented and Host-model verified; connection-manager integration
   and hardware automatic recovery remain UNFINISHED. Do not equate rearm with a
   new connection, START, PCM callback, or <=5s recovery. M0-M5 gates unchanged.

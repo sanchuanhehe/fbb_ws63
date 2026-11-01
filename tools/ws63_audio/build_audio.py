@@ -38,6 +38,14 @@ def audit_host_link(nm, disassembly):
     }
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
+    ingress=body('__wrap_ssap_recv_tm_data_cbk')
+    checks['bound_legacy_receive_posts_native_fsm']='<fsm_event_func_external>' in ingress
+    checks['legacy_execute_uses_epoch_guard']='<native_finish>' in body('native_execute')
+    checks['legacy_cancel_uses_owner_cleanup']='<native_finish>' in body('native_cancel')
+    checks['legacy_guard_keeps_original_consumer']='<ssap_recv_data_ind_cbk>' in body('native_finish')
+    checks['legacy_guard_has_native_release']='<btos_free>' in body('native_finish')
+    for callback in ('native_execute','native_cancel'):
+        checks['legacy_queue_installs_'+callback]=bool(re.search(r'\bl\.li\s+a[12],0x'+format(int(address(callback),16),'x')+r'\b',ingress))
     checks['service_tree_calls_typed_adapter']='<cs_reg_character>' in body('cs_server_reg_tree')
     checks['typed_adapter_keeps_native_allocator']='<native_cs_reg_character>' in body('cs_reg_character')
     checks['original_registration_does_not_reenter']='<cs_reg_character>' not in body('native_cs_reg_character')

@@ -14,6 +14,8 @@ typedef struct {
     uint32_t native_deferred, native_resumed, queue_overflow, wrong_task;
     uint32_t native_disconnect, detach_failed;
     uint32_t info_rejected, info_unsolicited, info_validated;
+    uint32_t native_queued,native_delivered,native_discarded,native_cancelled,native_alloc_failed;
+    uint32_t detach_deferred;
 } ws63_native_ssap_stats;
 audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mtu,
     int fragmentation,const audio_ssap_ops *application);
@@ -36,7 +38,8 @@ audio_result ws63_native_ssap_respond(uint16_t lcid,audio_ssap_response_token,ui
     const uint8_t *,uint16_t);
 audio_result ws63_native_ssap_poll(void);
 audio_result ws63_native_ssap_close(uint16_t lcid);
-/* Succeeds only after native channel has disappeared AND core is quiescent. */
+/* Requires native channel gone, core quiescent and all delegated FSM messages
+ * consumed/cancelled. The caller retries BUSY after native event dispatch. */
 audio_result ws63_native_ssap_detach(uint16_t lcid);
 /* Read-only absence check, after this generation's actual service close.
  * Requires no native TL or extension binding; active/new bindings are rejected.

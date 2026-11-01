@@ -14,37 +14,53 @@ extern void *cs_find_item_by_handle(void *head,uint16_t handle);
 extern void *g_ssap_item_list[2];
 extern void native_cs_task_send(void *link); /* original alias in pinned overlay */
 extern void __real_ssap_recv_tm_data_cbk(uint32_t type,void *message);
+typedef void (*native_event_fn)(void *,uint32_t,void *);
+extern void *g_gle_fsminst;
+extern void fsm_event_func_external(void *,native_event_fn,native_event_fn,void *,uint32_t);
+extern void ssap_recv_data_ind_cbk(void *,uint32_t,void *);
 extern void __real_gle_ssap_delete_tl_link_by_addr(const uint8_t *,uint32_t,uint32_t);
 extern void __real_ssapc_exchange_info_rsp_handle(void *,const uint8_t *,uint32_t);
 extern void __real_ssaps_exchange_info_req_handle(void *,const uint8_t *,uint32_t);
 extern void native_ssapc_exchange_info_task_send(void *,void *);
 extern void cs_pdu_error_rsp(void *,uint8_t,uint16_t,uint8_t);
 extern void *btos_new(uint32_t length);
+extern void btos_free(void *);
 typedef int (*native_send_fn)(void *buffer,void *link);
 extern native_send_fn cs_protocol_send_pdu_cbk_get(uint8_t protocol);
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern void *ws63_ssap_test_pointer(uint32_t address);
+extern uint32_t ws63_ssap_test_address(void *pointer);
 #define DECODE_POINTER(n) ws63_ssap_test_pointer(n)
+#define ENCODE_POINTER(p) ws63_ssap_test_address(p)
 #else
 _Static_assert(sizeof(void *)==4,"WS63 native Host ABI requires 32-bit pointers");
 #define DECODE_POINTER(n) ((void *)(uintptr_t)(n))
+#define ENCODE_POINTER(p) ((uint32_t)(uintptr_t)(p))
 #endif
 
 typedef struct {
     uint32_t generation; uint16_t length; uint8_t data[AUDIO_SSAP_MTU];
 } ingress_packet;
+typedef struct binding binding;
 typedef struct {
+    binding *owner; void *message,*buffer,*instance;
+    uint32_t generation;
+} native_packet;
+struct binding {
     audio_ssap core; audio_ssap_ops application;
     void *link; long task; uint16_t lcid; uint8_t used, deferred;
     uint8_t head,count; audio_result ingress_error;
     ingress_packet ingress[AUDIO_SSAP_QUEUE];
-} binding;
+    uint8_t native_pending,detach_requested;
+    native_packet native[AUDIO_SSAP_QUEUE];
+};
 static binding bindings[2];
 static ws63_native_ssap_stats stats;
 static uint8_t polling;
 static uint16_t u16(const uint8_t *p) { return (uint16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
+static void put32(uint8_t *p,uint32_t v) { for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(v>>(8u*i)); }
 static uint64_t now_ms(void) { return uapi_tcxo_get_us()/1000u; }
 static binding *find(uint16_t lcid)
 {
@@ -101,6 +117,57 @@ static void ingress_fault(binding *b,audio_result r)
 {
     (void)audio_ssap_transport_failed(&b->core,r);
 }
+/* The pinned original producer allocates envelope10 + buffer(size+4), then
+ * queues ssap_recv_data_ind_cbk. That consumer frees BOTH allocations, whereas
+ * gle_fsm_free_arg only frees the envelope. Keep its sole protocol consumer;
+ * wrap the queued borrow with a bounded lifetime/epoch owner. No PCM heap use. */
+static void native_finish(native_packet *q,void *instance,uint32_t event,int cancelled)
+{
+    binding *b=q->owner;
+    if(osal_in_interrupt()) { ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;return; }
+    int valid=!cancelled && instance && instance==q->instance && instance==g_gle_fsminst &&
+        task(b) && b->used && b->core.active && !b->core.closing && !b->core.faulted &&
+        b->core.generation==q->generation && same_link(b);
+    if(valid) {
+        ++stats.native_delivered;
+        ssap_recv_data_ind_cbk(instance,event,q->message); /* consumes both */
+    } else {
+        ++stats.native_discarded;
+        if(cancelled)++stats.native_cancelled;
+        btos_free(q->buffer);btos_free(q->message);
+        if(b->used && b->core.active && !b->core.closing)
+            b->ingress_error=cancelled?AUDIO_E_CANCELLED:AUDIO_E_STALE;
+    }
+    /* Keep pending until all original callbacks return; reentrant detach fails. */
+    unsigned key=osal_irq_lock();q->message=NULL;q->buffer=NULL;
+    --b->native_pending;osal_irq_restore(key);
+}
+static void native_execute(void *instance,uint32_t event,void *argument)
+{ native_finish(argument,instance,event,0); }
+static void native_cancel(void *instance,uint32_t event,void *argument)
+{ native_finish(argument,instance,event,1); }
+static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buffer,uint16_t size)
+{
+    /* Borrowed ingress is serialized on Host, like native link teardown. */
+    if(!task(b)) { ++stats.wrong_task;b->ingress_error=AUDIO_E_CONTEXT;return; }
+    if(!same_link(b) || !b->core.active || b->core.closing || b->core.faulted) { ++stats.stale;return; }
+    native_packet *q=NULL;
+    for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
+    if(!q) { ++stats.queue_overflow;b->ingress_error=AUDIO_E_QUEUE_FULL;return; }
+    uint8_t *copy=btos_new(10);
+    void *payload=copy?btos_new((uint32_t)size+4u):NULL;
+    if(!payload) {
+        if(copy)btos_free(copy);
+        ++stats.native_alloc_failed;b->ingress_error=AUDIO_E_NO_CREDIT;return;
+    }
+    memcpy(copy,message,10);memcpy(payload,buffer,(size_t)size+4u);
+    put32(copy+6,ENCODE_POINTER(payload));
+    q->owner=b;q->message=copy;q->buffer=payload;q->instance=g_gle_fsminst;q->generation=b->core.generation;
+    ++b->native_pending;++stats.native_queued;
+    /* FSM may cancel synchronously when shut down. Slot remains live until
+     * either callback returns. Do not touch it after handing it to the FSM. */
+    fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
+}
 void cs_task_send(void *link)
 {
     for (unsigned i=0;i<2;++i) {
@@ -140,7 +207,7 @@ audio_result ws63_native_ssap_bind(uint16_t lcid,uint32_t generation,uint16_t mt
     if (r!=AUDIO_OK) { b->link=NULL; return r; }
     unsigned int key=osal_irq_lock();
     b->head=0; b->count=0; b->ingress_error=AUDIO_OK;
-    b->used=1; b->deferred=0; osal_irq_restore(key); return AUDIO_OK;
+    b->used=1; b->deferred=0;b->detach_requested=0; osal_irq_restore(key); return AUDIO_OK;
 }
 audio_result ws63_native_ssap_call(uint16_t lcid,uint16_t handle,int command,const uint8_t *p,uint16_t n)
 {
@@ -247,7 +314,10 @@ audio_result ws63_native_ssap_poll(void)
             b->deferred=0; ++stats.native_resumed; native_cs_task_send(b->link);
         }
     }
-    polling=0; return result;
+    polling=0;
+    for(unsigned i=0;i<2;++i)if(bindings[i].used && bindings[i].detach_requested)
+        (void)ws63_native_ssap_detach(bindings[i].lcid); /* pending FSM copies may still own it */
+    return result;
 }
 audio_result ws63_native_ssap_close(uint16_t lcid)
 {
@@ -257,7 +327,7 @@ audio_result ws63_native_ssap_detach(uint16_t lcid)
 {
     binding *b=find(lcid); if (!b) return AUDIO_E_STATE;
     if (!task(b) || polling) return AUDIO_E_CONTEXT;
-    if (same_link(b) || b->core.active || b->core.polling) return AUDIO_E_BUSY;
+    if (same_link(b) || b->core.active || b->core.polling || b->native_pending) return AUDIO_E_BUSY;
     unsigned int key=osal_irq_lock();
     if (b->count) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     b->used=0; b->link=NULL; b->deferred=0; osal_irq_restore(key); return AUDIO_OK;
@@ -281,8 +351,8 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
 {
     /* This is the BORROWED transport indication before the vendor creates its
      * asynchronous copies. Copy owned methods/discovery/event NTF, generation at
-     * ingress. Caller still owns/frees its envelope and buffer. Unowned PDUs
-     * go to the one original path, never also to the extension engine. */
+     * ingress. Caller still owns/frees its envelope and buffer. Bound unowned
+     * PDUs keep the original consumer behind a generation-checked FSM event. */
     if (!message) { ++stats.invalid; return; }
     uint8_t *msg=message;
     unsigned int key=osal_irq_lock();
@@ -309,7 +379,7 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
     if (!owned) {
         osal_irq_restore(key); ++stats.delegated;
         ws63_native_ssap_observe(u16(msg),p,length);
-        __real_ssap_recv_tm_data_cbk(type,message); return;
+        native_enqueue(b,msg,buffer,size); return;
     }
     if (length>b->core.mtu) {
         ++stats.invalid; b->ingress_error=AUDIO_E_DATA; osal_irq_restore(key); return;
@@ -356,7 +426,10 @@ void __wrap_gle_ssap_delete_tl_link_by_addr(const uint8_t *address,uint32_t leng
     }
     __real_gle_ssap_delete_tl_link_by_addr(peer,length,reason);
     for (unsigned i=0;i<count;++i) {
-        if (ws63_native_ssap_detach(closing[i])!=AUDIO_OK) ++stats.detach_failed;
+        binding *b=find(closing[i]);if(b)b->detach_requested=1;
+        audio_result r=ws63_native_ssap_detach(closing[i]);
+        if(r==AUDIO_E_BUSY)++stats.detach_deferred;
+        else if(r!=AUDIO_OK)++stats.detach_failed;
     }
 }
 static int info_normalize(const uint8_t *link,const uint8_t *p,uint32_t n,uint8_t opcode,uint8_t out[6])

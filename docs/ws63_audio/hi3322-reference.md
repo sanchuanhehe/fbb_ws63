@@ -426,3 +426,13 @@ and drained callbacks before advancing generation. Stale RX/TX after STOP or new
 attach is rejected using the core's actual generation. Host models exercise the
 barriers and a new formal callback; connection-manager/hardware recovery is still
 unimplemented. No Hi3322 internal timers/offsets were copied. See fault-recovery.txt.
+
+H5/H12 recovery follow-up (2026-11-01): copied control messages need an owner
+until their task callback/cancellation returns. Independent WS63 native analysis
+shows delayed SSAP LCID lookup and a nested-buffer cancellation gap. Bound native
+SSAP RX now retains generation/instance identity and blocks detach until its
+queued copies retire; the original native protocol consumer remains in use.
+Evidence -> design -> platform/ws63_native_ssap.c -> 35 passing host models is
+recorded in ssap-rx-lifetime.md, with pinned WS63 objects/offsets and remaining
+pre-binding/hardware-recovery boundaries. Hi3322's queued-control evidence is a
+design reference, not proof of this implementation or a PCM latency algorithm.

@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from prepare_overlay import HOST_LIB, HOST_PIN, ROOT, TOOL
+from prepare_overlay import COMMON_LIB, COMMON_PIN, HOST_LIB, HOST_PIN, ROOT, TOOL
 from provenance import repository_state
 
 FUNCTIONS = (
@@ -28,17 +28,27 @@ EVENT_FUNCTIONS = (
     'ssapc_value_handle', 'ssapc_value_cbk_handle', 'ssapc_indication_ack',
     'ssaps_indicate_cfm_handle',
 )
+LIFECYCLE_FUNCTIONS = (
+    'ssap_recv_tm_data_cbk', 'ssap_recv_data_ind_cbk',
+    'gle_ssap_delete_tl_link_by_addr', 'gle_fsm_free_arg',
+    'ssapc_read_rsp_handle', 'ssapc_task_event_callback', 'cs_task_free', 'cs_tl_done',
+)
+LIFECYCLE_COMMON = ('fsm_event_func_external', 'fsm_q_buf_write', 'fsm_q_buf_done', 'schedule_loop')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='fresh artifacts/ws63-audio directory')
-    parser.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
+    selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
         raise RuntimeError('Host ABI changed; do not reuse offsets')
+    if args.lifecycle and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
+        raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -52,25 +62,32 @@ def main():
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    functions = EVENT_FUNCTIONS if args.events else FUNCTIONS
-    for function in functions:
-        owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', symbols, re.M)
-        if len(owners) != 1:
-            raise RuntimeError('Unexpected definition count: '+function)
-        obj = out/owners[0]
-        if not obj.exists():
-            obj.write_bytes(run('ar', 'p', HOST_LIB, owners[0]))
-            (out/(obj.name+'.asm')).write_bytes(run('objdump', '-dr', obj))
-        table = run('objdump', '-t', obj).decode()
-        if not any(line.startswith('00000000') and '.text.'+function in line and line.endswith(' '+function) for line in table.splitlines()):
-            raise RuntimeError('Function section/offset changed: '+function)
-        evidence = out/(function+'.asm')
-        evidence.write_bytes(run('objdump', '-dr', '-j', '.text.'+function, obj))
-        records[function] = {'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
+    functions = LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
+    libraries = [(HOST_LIB, symbols, functions)]
+    if args.lifecycle:
+        common_symbols = run('nm', '-A', COMMON_LIB).decode()
+        (out/'common-symbols.txt').write_text(common_symbols)
+        libraries.append((COMMON_LIB, common_symbols, LIFECYCLE_COMMON))
+    for library, listing, names in libraries:
+        for function in names:
+            owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
+            if len(owners) != 1:
+                raise RuntimeError('Unexpected definition count: '+function)
+            obj = out/owners[0]
+            if not obj.exists():
+                obj.write_bytes(run('ar', 'p', library, owners[0]))
+                (out/(obj.name+'.asm')).write_bytes(run('objdump', '-dr', obj))
+            table = run('objdump', '-t', obj).decode()
+            if not any(line.startswith('00000000') and '.text.'+function in line and line.endswith(' '+function) for line in table.splitlines()):
+                raise RuntimeError('Function section/offset changed: '+function)
+            evidence = out/(function+'.asm')
+            evidence.write_bytes(run('objdump', '-dr', '-j', '.text.'+function, obj))
+            records[function] = {'library':str(library), 'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
-        'selection':'events' if args.events else 'properties',
+        'selection':'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
+        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')

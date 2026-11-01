@@ -59,6 +59,13 @@ The pinned public ssaps_send_response wrapper drops error status; the bounded
 native adapter calls audited uapi_ssaps_send_response to preserve it. Passing
 the response-copy model does not prove denial/error behavior over radio.
 audit_service_abi.py NAME now preserves original read/response function ABI.
+Use `python3 tools/ws63_audio/audit_service_abi.py NEW --lifecycle` for queued
+SSAP receive/cleanup and common FSM evidence before reconnect. Requires the
+bundled RISC-V binutils and pinned Host/common archives; creates a fresh
+artifacts/ws63-audio/NEW with objects, disassembly, commands and hash manifest.
+Read-only with respect to SDK/devices: no flash, reset or device modification.
+`--events` and `--lifecycle` are mutually exclusive. Interpretation and bounds:
+docs/ws63_audio/ssap-rx-lifetime.md. Host tests use test_host.py NEW --sanitize.
 control_campaign.py copies the property manifest flag; analyze_control.py checks
 actual returned bytes, group references and cross-board handle correspondence.
 test_control.py includes missing/duplicate/corrupt/ISR property counterexamples.
