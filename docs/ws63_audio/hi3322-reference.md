@@ -263,3 +263,13 @@ WS63持续供给增量：`deadline-wake.txt` 按本机ROM及已打包补丁审�
 源期限唤醒；与完成/成功复制后的通知共用既有事件，IRQ不运行应用。Hi3322只提供
 分层参考，实际timer1容量、微秒单位、取消/过期次序来自WS63证据。该候选主机及
 构建通过，硬件比较另列，不据此改变10ms/60ms基线或声称自动恢复已完成。
+
+2026-11-01 hardware follow-up to H10/H14: WS63 source5b87b1a1 uses verified local
+ROM timer1 to notify the existing Host owner at absolute source deadlines. This
+is a WS63 scheduling choice, not a Hi3322 timer/PCM ABI inference. Both mappings
+have T source skipped0; reverse formal172/170 versus forward300/299 and native
+reject146/146 versus0/0 leave RF and TX outcome investigations open. All normal
+owned-credit/timer accounting observations pass, but full PCM verdicts remain
+FAIL. Peer reset drains sampled owned TX resources without automatic new-session
+PCM; fault timer silence has no retained snapshot yet. See deadline-wake.txt and
+artifacts/ws63-audio/deadline-wake/release.json for source/image/log hashes.

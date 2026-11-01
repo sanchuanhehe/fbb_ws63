@@ -90,3 +90,70 @@ Reproduce / side effects
   After candidate validation retain both role mappings and failing baselines; next
   native RX investigation and abnormal cleanup/software restart/automatic recovery
   remain required before M3. M4/M5/20ms/security/SLE are not completed by this change.
+
+Hardware follow-up (source5b87b1a1, full PCM verdict remains FAIL)
+  artifacts/ws63-audio/deadline-wake/release.json pins96 evidence files, original
+  logs, independent replays, build/audit/test outputs and four successful flashes.
+  Both121-file archived component trees match5b87b1a1 byte-for-byte. Signed SHA:
+  node1 8ef7764180a82cb1fcb9362eaf3d546e0b6404a18b99a89246692f359873955d
+  node2 4cb0b09d3b29a61a113a1874400b21b643a64dfafeca4fa9289c7a20fafad00f
+  control-pcm-deadline-{reverse,forward}-20261101-r1: capture allowance60s, source
+  3s, baseline320B/10ms/plaintext/2credits/60ms cache. Not60s sustained throughput.
+  Original results equal independent replays. Four deadline/credit/notification/
+  cadence observations PASS; each normal PCM verdict FAIL (pcm_tx_success=false).
+
+  mapping/role submitted skipped rejected formalRX consumed/zero native desc/error
+  reverse305G  299       1       0        172      172/122       332/146
+  reverse301T  304       0       3        170      170/127       332/146
+  forward301G  299       1       0        300      294/0         333/0
+  forward305T  306       0       1        299      296/1         333/0
+  Server source can extend beyond client's3s due to asynchronous STOP; do not
+  compare its306 submissions to a fixed300-frame denominator. ReverseT rejects
+  credit2/state1,forwardT state1; all others0. No queue-full/expired rejects.
+  Public TX outcomes unconfirmed299/304/299/305 respectively; forwardT cancelled1
+  before programming, others cancelled0. No air-success inference from peer RX.
+  RX content, duplicate, reorder, overflow, late and ISR-callback counters all0.
+  Public TX/RX pools0,credits2; native RX/TXPD/buffer ownership0 after release.
+  Runtime Host peak2904/8192, overflow0 on all four; not whole-path stack proof.
+
+  T source skipped0 in both mappings, compared with21/81 in cadence candidate.
+  This short comparison supports the phase-wake repair, not a long-run guarantee.
+  G retains one initial skip: elapsed21478/21468us,gap21379/21382us,index2.
+  It is before a steady series of deadlines; startup Host blocking/observability
+  remains to isolate. Do not hide it by resetting source origin after that gap.
+  Reverse native status rejects146 each remain separate from source cadence;
+  forward0 each. Error OR G0x8081/T0x80c1, not a proven CRC/status interpretation.
+  Native queue deliveries reverse172/170,forward305/299 all released. ForwardG
+  delivers305 native copies but300 formal SDUs: stop/assembly boundary accounting
+  remains open. Queue snapshots and descriptor valid counts are not application RX.
+
+  DEADLINE arms/fired/cancelled, local IRQ lateness maximum(us):
+    reverseG299/299/0,235; reverseT306/305/1,90;
+    forwardG299/299/0,51; forwardT307/307/0,136.
+  All stale/errors/early0,allocated1,active0,armed0; fired equals deadline_signals.
+  This observes normal stop cancellation and no live arm, not runtime patch
+  register verification, full timer coexistence, WCET or calibrated E2E latency.
+  Return->Host collect sum/samples,max(us): reverseG86832/299,5346;
+  reverseT136377/304,2147;forwardG104094/299,5393;forwardT122830/306,2267.
+  Public dispatch max594/736/545/861us respectively. No-credit can still occur;
+  two credits remain unchanged. Local sink max64069/60944/64164/60673us, not E2E.
+
+  control-pcm-deadline-peer-reset-20261101-r1: forward mapping, peer305 nRESET
+  after both public START records+100ms host delay, capture30s. Original==replay,
+  normal and fault_pool_observation verdicts FAIL. Surviving301 at0ms had public
+  TX1/RX0/credit1,native queued1/TXPD2/buffers2. At2002 and5002ms all owned pools
+  and queues0,credits2. RX cancelled0: pending-RX cleanup path NOT exercised.
+  Survivor stack peak2904/8192,no reboot. No automatic reconnect/new PCM session.
+  Fault callback calls timer cancel, but stage99 bypasses endpoint final report:
+  this run has NO hardware DEADLINE snapshot after fault. Do not infer successful
+  cancellation from source calls alone. Next add bounded fault timer snapshots
+  alongside the existing three pool samples, then re-test actual peer reset.
+  These sampled times do not prove retirement within the strict2s stop deadline.
+
+  Reproduce existing documented campaign with the build pair above:
+  --client-serial 23121305 (reverse) or 23121301 (forward), --seconds 60.
+  Fault adds --reset-server-after-stream-ms 100 --seconds 30.
+  Replay with --output independent-replay.json. All normal/fault failures retained.
+  Hi3322 H10/H14 remain design references: no copied timer ABI, no assumed audio
+  completion refill. Next native RX/status, startup gap, abnormal ownership and
+  software/automatic recovery remain open; M0-M5 goal stays ACTIVE.

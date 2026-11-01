@@ -261,3 +261,13 @@ masked RX rejection, then abnormal release/software restart/automatic recovery.
 Hi3322 H14 (0688c695) resolves completion dispatch; inspected audio init leaves
 public send callback empty, so no assumption of automatic refill from Hi3322.
 M0-M5 remains ACTIVE; notification, observation and static review are partial work.
+
+2026-11-01 deadline wake5b87b1a1:34 sanitizer groups, two builds and packed timer
+patch audits pass. Both mappings preserve full PCM FAIL:reverse formal172/170,
+forward300/299; T source skips0/0, G retains initial skip1. Credit/native/public
+ownership drains on normal stop; normal timer arm accounting passes. Reverse
+native status rejects146 each versus forward0 still need independent analysis.
+Peer reset: survivor TX1/credit1 and native reservations at fault become0/credit2
+by2002ms observation. No pending RX cancellation, no timer fault snapshot and no
+automatic new session, so fault/recovery acceptance stays open. See deadline-wake.txt
+and artifacts/ws63-audio/deadline-wake/release.json for exact hashes and replays.
