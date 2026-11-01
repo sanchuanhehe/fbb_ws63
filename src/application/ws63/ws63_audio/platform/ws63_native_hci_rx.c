@@ -2,12 +2,17 @@
 #include "soc_osal.h"
 #include <stddef.h>
 /* Pinned Host/common/controller ABI; reconnect-order-abi artifacts. The common
- * native external ring has20 entries. This is metadata only, not another data
- * queue. A slot remains occupied through the original callback's return. */
+ * native external ring has20 entries. RX envelopes and parameter requests use
+ * the same metadata bound, not another data queue. Slots remain occupied until
+ * BOTH the native consumer/cancel and the enqueue call have returned. */
 #define HANDLES 32u
 #define SLOTS 20u
 typedef void (*event_fn)(void *,uint32_t,void *);
 extern void *hci_fsminst;
+extern void *g_gle_fsminst;
+extern void *gle_device_link_get_by_rmt_addr(const uint8_t *);
+extern void gle_connection_param_update(void *,uint32_t,void *);
+extern void gle_fsm_free_arg(void *,uint32_t,void *);
 extern uint8_t g_max_nb_active_link;
 extern void *evt_task_comm_env_get(uint16_t);
 extern uint8_t em_get_sed_type(uint16_t);
@@ -17,16 +22,17 @@ extern void gle_hci_clear_recv_buffer(void *);
 extern void *__real_gle_device_link_remove(void *);
 extern void __real_fsm_event_func_external(void *,event_fn,event_fn,void *,uint32_t);
 typedef struct {
-    void *instance,*argument,*env;
+    void *instance,*argument,*env,*link;
     uint32_t epoch;
     uint16_t handle;
-    uint8_t used,valid;
+    uint8_t used,valid,parameter,sending,finished;
 } packet;
 static packet packets[SLOTS];
 static uint32_t epochs[HANDLES];
 static uint8_t closing[HANDLES];
 static uint8_t context_fault;
 static ws63_native_hci_rx_stats stats;
+static ws63_native_hci_rx_stats parameter_queue_stats;
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
 extern void *btos_new(uint32_t);
 extern void __real_btos_free(void *);
@@ -109,34 +115,49 @@ static int current(const packet *q)
 {
     return q->valid && q->handle<HANDLES && q->handle<g_max_nb_active_link &&
         !closing[q->handle] && epochs[q->handle]!=UINT32_MAX && epochs[q->handle]==q->epoch &&
-        evt_task_comm_env_get(q->handle)==q->env && em_get_sed_type(q->handle)==7;
+        evt_task_comm_env_get(q->handle)==q->env && em_get_sed_type(q->handle)==7 &&
+        (!q->parameter || gle_device_link_get_by_rmt_addr((const uint8_t *)q->argument+4)==q->link);
+}
+static void packet_retire(packet *q,ws63_native_hci_rx_stats *st)
+{
+    if(q->finished && !q->sending) { q->argument=NULL;q->used=0;--st->pending; }
 }
 static void hci_rx_finish(packet *q,void *instance,uint32_t event,int cancelled)
 {
     unsigned key=osal_irq_lock();
+    ws63_native_hci_rx_stats *st=q->parameter?&parameter_queue_stats:&stats;
     if(osal_in_interrupt()) {
-        ++stats.context_errors;context_fault=1;osal_irq_restore(key);return;
+        ++st->context_errors;context_fault=1;osal_irq_restore(key);return;
     }
-    if(!q->used) { ++stats.context_errors;context_fault=1;osal_irq_restore(key);return; }
+    if(!q->used || q->finished) { ++st->context_errors;context_fault=1;osal_irq_restore(key);return; }
     if(!cancelled) {
-        if(!stats.consumer_tid)stats.consumer_tid=osal_get_current_tid();
-        if(stats.remove_tid && stats.remove_tid!=stats.consumer_tid) {
-            ++stats.context_errors;context_fault=1;
+        if(!st->consumer_tid)st->consumer_tid=osal_get_current_tid();
+        if((stats.remove_tid && stats.remove_tid!=st->consumer_tid) ||
+           (stats.consumer_tid && stats.consumer_tid!=st->consumer_tid) ||
+           (parameter_queue_stats.consumer_tid && parameter_queue_stats.consumer_tid!=st->consumer_tid)) {
+            ++st->context_errors;context_fault=1;osal_irq_restore(key);return;
         }
-        if(stats.consumer_tid!=osal_get_current_tid()) {
-            ++stats.context_errors;context_fault=1;osal_irq_restore(key);return;
+        if(st->consumer_tid!=osal_get_current_tid()) {
+            ++st->context_errors;context_fault=1;osal_irq_restore(key);return;
         }
     }
-    int valid=!cancelled && !context_fault && instance && instance==q->instance && instance==hci_fsminst && current(q);
+    int valid=!cancelled && !context_fault && instance && instance==q->instance &&
+        instance==(q->parameter?g_gle_fsminst:hci_fsminst) && current(q);
     void *argument=q->argument;
-    if(valid)++stats.executed;
-    else { ++stats.discarded;if(cancelled)++stats.cancelled; }
+    int parameter=q->parameter;
+    if(valid)++st->executed;
+    else { ++st->discarded;if(cancelled)++st->cancelled; }
     osal_irq_restore(key);
-    if(valid)hci_tl_gle_recv_acb_data_proc(instance,event,argument);
-    else fsm_free(instance,event,argument);
+    if(parameter) {
+        if(valid)gle_connection_param_update(instance,event,argument);
+        else gle_fsm_free_arg(instance,event,argument);
+    } else {
+        if(valid)hci_tl_gle_recv_acb_data_proc(instance,event,argument);
+        else fsm_free(instance,event,argument);
+    }
     /* The native consumer may TRANSFER fragments to its link's list or emit a
      * TM envelope. Never free the buffer again after invoking that consumer. */
-    key=osal_irq_lock();q->argument=NULL;q->used=0;--stats.pending;osal_irq_restore(key);
+    key=osal_irq_lock();q->finished=1;packet_retire(q,st);osal_irq_restore(key);
 }
 static void hci_rx_execute(void *instance,uint32_t event,void *argument)
 { hci_rx_finish(argument,instance,event,0); }
@@ -144,38 +165,59 @@ static void hci_rx_cancel(void *instance,uint32_t event,void *argument)
 { hci_rx_finish(argument,instance,event,1); }
 void __wrap_fsm_event_func_external(void *instance,event_fn run,event_fn cleanup,void *argument,uint32_t flag)
 {
-    if(run!=hci_tl_gle_recv_acb_data_proc) {
+    int parameter=run==gle_connection_param_update;
+    if(run!=hci_tl_gle_recv_acb_data_proc && !parameter) {
         __real_fsm_event_func_external(instance,run,cleanup,argument,flag);return;
     }
     unsigned key=osal_irq_lock();
+    ws63_native_hci_rx_stats *st=parameter?&parameter_queue_stats:&stats;
     int irq=osal_in_interrupt();
-    int bad_abi=cleanup!=fsm_free || flag!=1 || g_max_nb_active_link>HANDLES;
+    int bad_abi=cleanup!=(parameter?gle_fsm_free_arg:fsm_free) || flag!=1 || g_max_nb_active_link>HANDLES;
     if(irq || bad_abi) {
-        ++stats.context_errors;context_fault=1;
+        ++st->context_errors;context_fault=1;
     }
     packet *q=NULL;
     for(unsigned i=0;i<SLOTS;++i)if(!packets[i].used) { q=&packets[i];break; }
     if(!q) {
-        ++stats.rejected;
-        if(irq)context_fault=1;
+        ++st->rejected;
+        if(irq || parameter)context_fault=1;
         osal_irq_restore(key);
         /* Same single-buffer ownership as native ring cancellation. An invalid
          * ISR producer cannot release heap storage: latch failure, require reset. */
-        if(!irq && !bad_abi)fsm_free(NULL,221,argument);
+        if(!irq && !bad_abi)cleanup(NULL,221,argument);
         return;
     }
-    q->used=1;q->instance=instance;q->argument=argument;q->env=NULL;q->valid=0;q->handle=UINT16_MAX;q->epoch=0;
-    ++stats.pending;if(stats.pending>stats.high)stats.high=stats.pending;
+    q->used=1;q->instance=instance;q->argument=argument;q->env=NULL;q->link=NULL;q->valid=0;q->handle=UINT16_MAX;q->epoch=0;
+    q->sending=1;q->finished=0;
+    q->parameter=(uint8_t)parameter;
+    ++st->pending;if(st->pending>st->high)st->high=st->pending;
     if(irq || bad_abi) { osal_irq_restore(key);return; } /* retained; no guessed cleanup */
-    if(!stats.producer_tid)stats.producer_tid=osal_get_current_tid();
+    if(!st->producer_tid)st->producer_tid=osal_get_current_tid();
+    else if(parameter && st->producer_tid!=osal_get_current_tid())st->producer_tid=-1;
     uint16_t handle=0;
-    if(identify(argument,&handle) && handle<HANDLES && handle<g_max_nb_active_link) {
+    int identified=0;
+    if(parameter && argument) {
+        /* Pinned native23B request: peer address at4. Resolve the native link
+         * under the IRQ lock, capture its ACB and existing destruction epoch.
+         * Never infer lifetime from a reusable address/handle alone. The
+         * original consumer owns/frees the request and may enqueue HCI work;
+         * return here covers ONLY this first queue, not HCI/LLCP completion. */
+        const uint8_t *link=gle_device_link_get_by_rmt_addr((const uint8_t *)argument+4);
+        if(link) { q->link=(void *)link;handle=u16(link+18);identified=1; }
+    } else if(!parameter)identified=identify(argument,&handle);
+    if(identified && handle<HANDLES && handle<g_max_nb_active_link) {
         q->handle=handle;q->epoch=epochs[handle];q->env=evt_task_comm_env_get(handle);
         q->valid=(uint8_t)(q->env && !closing[handle] && epochs[handle]!=UINT32_MAX && em_get_sed_type(handle)==7);
     }
-    if(!q->valid)++stats.invalid;
-    ++stats.queued;osal_irq_restore(key);
+    if(!q->valid)++st->invalid;
+    ++st->queued;osal_irq_restore(key);
     __real_fsm_event_func_external(instance,hci_rx_execute,hci_rx_cancel,q,flag);
+    key=osal_irq_lock();q->sending=0;packet_retire(q,st);osal_irq_restore(key);
+}
+void ws63_native_parameter_queue_get_stats(ws63_native_hci_rx_stats *out)
+{
+    if(!out)return;
+    unsigned key=osal_irq_lock();*out=parameter_queue_stats;osal_irq_restore(key);
 }
 void ws63_native_hci_rx_retire(uint16_t acb)
 {
@@ -214,7 +256,8 @@ audio_result ws63_native_hci_rx_quiescent(uint16_t acb)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
-    if(context_fault || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
+    if(context_fault || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()) ||
+       (parameter_queue_stats.consumer_tid && parameter_queue_stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
     else if(acb>=HANDLES || g_max_nb_active_link>HANDLES || epochs[acb]==UINT32_MAX)r=AUDIO_E_RESOURCE;
     else if(closing[acb])r=AUDIO_E_BUSY;
     else for(unsigned i=0;i<SLOTS;++i)if(packets[i].used && packets[i].handle==acb) { r=AUDIO_E_BUSY;break; }
@@ -224,7 +267,8 @@ audio_result ws63_native_hci_rx_all_quiescent(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
-    if(context_fault || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
+    if(context_fault || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()) ||
+       (parameter_queue_stats.consumer_tid && parameter_queue_stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
     else if(g_max_nb_active_link>HANDLES)r=AUDIO_E_RESOURCE;
     else {
         for(unsigned i=0;i<HANDLES;++i) {

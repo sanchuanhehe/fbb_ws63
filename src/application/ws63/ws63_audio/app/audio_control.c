@@ -132,6 +132,9 @@ static audio_result retire_pcm_watch(void)
             generation,native_acb,h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.invalid,h.context_errors,h.producer_tid,h.consumer_tid);
         osal_printk("[AUDIOCTRL] HCI_FRAGMENT_RETIRED removes=%u nonempty=%u cleared=%u faults=%u tid=%ld scope=single-link-removal irq=0\r\n",
             h.link_removes,h.fragment_links,h.fragment_cleared,h.fragment_faults,h.remove_tid);
+        ws63_native_parameter_queue_get_stats(&h);
+        osal_printk("[AUDIOCTRL] PARAMETER_QUEUE_RETIRED queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u high=%u invalid=%u context_errors=%u scope=host-request-only irq=0\r\n",
+            h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.high,h.invalid,h.context_errors);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
         r=ws63_native_hci_fragment_probe_report();
 #endif

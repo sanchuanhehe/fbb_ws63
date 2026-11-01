@@ -1508,7 +1508,7 @@ Native security notification fence
 Parent parameter ABI / notification fence
   python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
   Read-only; uses the pinned SDK Host/Common/Controller archives and bundled
-  RV32 binutils. Input version/symbol mismatches fail closed. Saves30 selected
+  RV32 binutils. Input version/symbol mismatches fail closed. Saves44 selected
   functions, full object disassembly/relocations, hashes and commands under
   artifacts/ws63-audio/NEW. No flash, reset, runtime-memory read or parameter
   change. Selection is mutually exclusive with --security and other modes.
@@ -1517,3 +1517,17 @@ Parent parameter ABI / notification fence
   and that retirement reports PARAMETER_NOTIFICATIONS_RETIRED. These checks
   cover group12/id1/id2 callback ownership, not interval activation or every
   outstanding Host/Controller command. See docs/ws63_audio/parent-parameter-abi.txt.
+
+Parent-update Host request epoch guard
+  Reuses test_host.py NEW --sanitize and build_audio.py PCM candidates.
+  Native23B update requests share the existing20-slot HCI RX metadata pool and
+  parent destruction epochs. Original run/free remain responsible for payloads.
+  Three additional model cases cover old handle/peer reuse, callback preemption,
+  cancellation, shared-pool exhaustion and wrong task. hci-rx-link-audit.json
+  checks native request call sites and original cleanup in the final ELF.
+  PARAMETER_QUEUE_RETIRED counts only this first Host request stage; the distinct
+  PARAMETER_NOTIFICATIONS_RETIRED counts later service notifications. Neither
+  proves downstream HCI/LLCP retirement or interval activation. The --parameters
+  audit now includes HCI enqueue/remove/clear/timeout objects for the next stage.
+  Inputs/dependencies as above; artifacts/ws63-audio/NEW outputs. These tools
+  alone do not flash, reset, change intervals or read runtime device memory.

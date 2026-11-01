@@ -145,3 +145,97 @@ For N=1, then N=2:
   TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
   python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
   python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+
+2026-11-02: queued request identity and downstream command audit
+-------------------------------------------------------------
+Source base cab25b205; exact milestone via git log -1 --format=%H --
+  src/application/ws63/ws63_audio/platform/ws63_native_hci_rx.c
+This increment closes the FIRST Host queue gap, not the whole update lifecycle.
+In the previous code, gle_connection_param_update_request passed through the
+external-FSM wrapper untracked. A delayed request resolved its peer address only
+when consumed; neither an empty notification queue nor a reused address/handle
+established that it still referred to the same parent lifetime.
+
+The existing PCM-only external queue wrapper now recognizes the pinned native
+run=gle_connection_param_update, cancel=gle_fsm_free_arg, flag1 signature. Under
+its IRQ lock it resolves the request's address at+4, reads native link handle+18,
+and captures link pointer, live ACB environment and the existing destruction
+epoch. Consumption rechecks instance, environment/type, epoch and peer lookup.
+Old requests are disposed by original gle_fsm_free_arg; valid requests execute
+the original consumer, which owns/frees the23B request. No application callback,
+parameter substitution, HCI payload edit or debugger write is introduced.
+
+RX and requests share the original20 metadata slots; this does not increase
+native queue capacity. A slot now spans BOTH original queue-call return and
+consumer/cancel return, including a higher-priority Host consuming the argument
+before the caller resumes. Parameter counters are separate from RX counters.
+A wrong context/ABI or parameter metadata exhaustion latches failure. Valid
+queue-full cancellation uses native cleanup once; unknown ISR/ABI ownership is
+retained. There is no reset-to-zero escape or false idle result after failure.
+Quiescence includes the shared packets, including invalid requests awaiting
+native cleanup. One bounded Host report at final watch retirement prints
+PARAMETER_QUEUE_RETIRED; no new per-frame logging or heap allocation.
+
+The new44-function/15-object pinned extraction is:
+  artifacts/ws63-audio/abi-parent-command-20261102-r1/
+Reproduce with audit_service_abi.py NEW --parameters. Original30-function record
+is retained. Additional HCI observations, offsets within named function sections:
+  gle_hci_cmd_send_proc +0x2e allocates and +0x64 copies command payload; failure logs
+    and frees the command node at+0x42..+0x4a, with no public acceptance result.
+    +0x70 hands off to gle_hci_command_send.
+  gle_hci_command_send +0xa..+0x14 supplies gle_hci_internal_command_send as BOTH
+    run and cancellation for fsm_event_func_internal. It is a second queue,
+    outside this first-stage guard. Do not substitute a guessed free function.
+  gle_hci_internal_command_send +0x42 list_add_tail, +0x58 command_check_send.
+  gle_hci_command_remove +0x24 unlinks; +0x30 timer_del_lite; +0xaa invokes the
+    registered removal callback, THEN +0xc0..+0xca frees payload and node.
+  gle_hci_command_clear +0x3a invokes callback(status18), THEN +0x3c..+0x46 frees.
+    Thus a completion callback alone is not a post-free fence.
+  gle_hci_command_check_send +0x34 allocates a4B timer argument, +0x74 stores
+    command opcode at+2; +0x92 starts timer. If timer allocation fails, +0xbc
+    queues gle_hci_command_rtx on the external queue with gle_fsm_free_arg.
+  gle_hci_command_rtx +0x28 reads argument+2, +0x74..+0x7e searches the active
+    command list by opcode; +0x36 frees the argument, +0x90 removes a matched
+    command through the native error path. This has no audio-generation token.
+These are direct static observations/inferences from the pinned WS63 library,
+not demonstrated timeout races, Controller completion or hardware interval proof.
+The full objects preserve code around each anchor, including table relocations.
+
+Next: track downstream HCI command ownership through actual remove/clear return
+and account for deferred timeout work before permitting a new update generation.
+Then bind a bounded copied public completion to the current peer, require fresh
+native interval/time evidence, and perform normal20ms negotiation for640B.
+Do not add whole-update success based on PARAMETER_QUEUE_RETIRED: the real
+consumer can enqueue HCI before returning. Public640B admission remains disabled.
+The320B/10ms,60ms cache baseline and original M0--M5 requirements are unchanged.
+
+Validation (host/static only; candidates NOT flashed):
+  host-parent-request-queue-20261102-r2:65 ASan/UBSan tests pass. Three new model
+  cases cover a shared RX/request pool, two parents, same address/pointer/handle
+  reuse, missing peer, changed FSM, original cancellation,1000 preempting
+  completions, nested posting, mixed producer tasks, full pool and wrong task.
+  Existing HCI RX/fragment ownership and control-stop tests also pass.
+  Final paired build/source/hash/audit index:
+    artifacts/ws63-audio/parent-request-queue-evidence-20261102-r1/result.json
+  Each final ELF passes31 HCI RX/request call-site checks,54 PCM,12 service and
+  20 notification checks, plus timer audit. Selected OPEN stack reservation
+  remains2480B; allocated audio SRAM input sections69720B (+228B metadata and
+  counters). Neither number is a whole-task peak or total device RAM budget.
+  No new runtime stack watermark or hardware parameter update has been measured.
+  Original running one-hour firmware and UART collection were not changed.
+
+Reproduction (fresh names; builds serial):
+  python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --parameters
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts/ws63-audio/NEW_STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/NEW_BUILD NEW_TIMER
+
+Final application SHA-256 (source base cab25b205 plus retained exact134 files):
+  build-pcm-parent-request-node1-20261102-r1
+  f7229193d713db606c68b5e49b2b3d2913e88150f27cb26fddf44901a612a8da
+  build-pcm-parent-request-node2-20261102-r1
+  5254c455ab8ded35f135418019a774ba3e0a3485d36f28827214fba9a6444693
+The milestone index verifies952 file hashes, including retained sources, ELF/map,
+images, audit objects and tool snapshots. The earlier host r1 also passed; r2
+re-runs after the final callback fault/duplicate-return guard clarification.

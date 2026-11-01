@@ -587,3 +587,18 @@ for exact libraries, offsets, relocation evidence and remaining implementation.
 The runtime keeps explicit plaintext policy and encrypted-TX rejection. No
 Hi3322 private fields were transplanted; secure admission and encrypted PCM
 hardware verification remain incomplete.
+
+## H25: Parameter changes retain parent identity across queued work
+
+Hi3322's separate configuration periods and copied task notifications (H1/H3/H6)
+remain design references, without importing field units or private offsets.
+WS63's actual request path has a23B external-FSM request followed by an internal
+HCI command queue. The first-stage request now shares native RX parent epochs,
+bounded metadata and original run/cancel ownership in ws63_native_hci_rx.c.
+A reused peer address/handle cannot revive a request from a destroyed parent.
+The65-model host suite and two linked candidates validate this adapter boundary;
+no normal interval-change hardware success is claimed. HCI completion precedes
+native free and has additional timer ownership still to handle. Exact functions,
+offsets, hashes and pending work are recorded in parent-parameter-abi.txt and
+parent-request-queue-evidence-20261102-r1. This is a WS63 design/implementation
+choice, not a new Hi3322 hardware or complete recovery result.

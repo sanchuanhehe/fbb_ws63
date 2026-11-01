@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "../platform/ws63_native_hci_rx.c"
 void *hci_fsminst=(void *)(uintptr_t)0x1000;
+void *g_gle_fsminst=(void *)(uintptr_t)0x3000;
 uint8_t g_max_nb_active_link=16;
 static unsigned locked,irq,allocated,freed,called,native_posted,queued,sync_cancel;
 static long tid=9;
@@ -16,6 +17,8 @@ static unsigned retain_fragment,nested;
 static uint8_t link_storage[2][96];
 static void *fragments[2];
 static unsigned clears,removes,clear_fails;
+static unsigned parameter_called,parameter_freed,parameter_nested,preempt;
+static unsigned link_present[2]={1,1};
 static struct { void *instance,*argument;event_fn run,cancel;uint32_t flag; } events[24];
 unsigned osal_irq_lock(void) { return locked++; }
 void osal_irq_restore(unsigned key) { assert(locked==key+1);locked=key; }
@@ -28,6 +31,34 @@ uint8_t em_get_sed_type(uint16_t handle)
 void fsm_free(void *instance,uint32_t event,void *argument)
 {
     (void)instance;(void)event;assert(!locked && !irq && argument);++freed;free(argument);
+}
+void *gle_device_link_get_by_rmt_addr(const uint8_t *peer)
+{
+    assert(locked && !irq);
+    if(peer[0]!=0x63 || peer[1]>1 || !link_present[peer[1]])return NULL;
+    return link_storage[peer[1]];
+}
+void gle_fsm_free_arg(void *instance,uint32_t event,void *argument)
+{
+    ++parameter_freed;fsm_free(instance,event,argument);
+}
+static void parameter_post(unsigned handle)
+{
+    uint8_t *p=calloc(1,23);assert(p);++allocated;
+    p[4]=0x63;p[5]=(uint8_t)handle;p[10]=80;p[12]=80;
+    link_storage[handle][18]=(uint8_t)handle;
+    __wrap_fsm_event_func_external(g_gle_fsminst,gle_connection_param_update,gle_fsm_free_arg,p,1);
+}
+void gle_connection_param_update(void *instance,uint32_t event,void *argument)
+{
+    assert(instance==g_gle_fsminst && event==1 && tid==7 && !locked && !irq);
+    const uint8_t *p=argument;assert(p[4]==0x63 && p[10]==80);
+    assert(ws63_native_hci_rx_quiescent(p[5])==AUDIO_E_BUSY);
+    assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_BUSY);++parameter_called;
+    if(parameter_nested) { parameter_nested=0;parameter_post(p[5]); }
+    /* Real native consumer hands off HCI and then frees its request. This
+     * model only checks that exact first-stage ownership, not HCI retirement. */
+    fsm_free(instance,event,argument);
 }
 void gle_hci_clear_recv_buffer(void *link)
 {
@@ -71,7 +102,12 @@ void *__real_gle_device_link_remove(void *link)
 void __real_fsm_event_func_external(void *instance,event_fn run,event_fn cleanup,void *argument,uint32_t flag)
 {
     assert(!locked && !irq);++native_posted;
-    if(sync_cancel) { cleanup(NULL,221,argument);return; }
+    if(sync_cancel || preempt) {
+        long saved=tid;tid=7;
+        if(sync_cancel)cleanup(NULL,221,argument);else run(instance,1,argument);
+        assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_BUSY);
+        tid=saved;return;
+    }
     assert(queued<24);
     events[queued].instance=instance;events[queued].argument=argument;
     events[queued].run=run;events[queued].cancel=cleanup;events[queued++].flag=flag;
@@ -110,6 +146,48 @@ static void settled(void)
 }
 int main(int argc,char **argv)
 {
+    if(argc>1 && !strncmp(argv[1],"parameter",9)) {
+        tid=7;
+        if(!strcmp(argv[1],"parameter-full")) {
+            for(unsigned i=0;i<SLOTS;++i)post(0);
+            parameter_post(0);assert(parameter_queue_stats.rejected==1 && context_fault);
+            assert(parameter_freed==1 && !parameter_called && queued==SLOTS);
+            drain(0);settled();
+            assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_CONTEXT);
+        } else if(!strcmp(argv[1],"parameter-context")) {
+            parameter_post(0);drain(0);parameter_post(0);tid=8;one(0);
+            assert(parameter_called==1 && parameter_queue_stats.pending==1 && context_fault);
+            assert(ws63_native_hci_rx_all_quiescent()==AUDIO_E_CONTEXT);
+            /* Simulated power loss only: production must retain this slot. */
+            for(unsigned i=0;i<SLOTS;++i)if(packets[i].used)free(packets[i].argument);
+        } else {
+            assert(!strcmp(argv[1],"parameter"));
+            parameter_post(0);post(1);drain(0);
+            assert(parameter_called==1 && called==1 && !parameter_freed);
+            /* Same pointer/address/handle reuse must not revive a queued old request. */
+            parameter_post(0);parameter_post(1);ws63_native_hci_rx_retire(0);
+            parameter_post(0);env[0]=NULL;ws63_native_hci_rx_retired(0);env[0]=env_storage;
+            drain(0);assert(parameter_called==2 && parameter_freed==2);
+            parameter_post(0);link_present[0]=0;drain(0);link_present[0]=1;
+            assert(parameter_called==2 && parameter_freed==3);
+            parameter_post(0);g_gle_fsminst=(void *)(uintptr_t)0x4000;drain(0);
+            assert(parameter_called==2 && parameter_freed==4);
+            parameter_post(0);drain(1);assert(parameter_freed==5);
+            sync_cancel=1;parameter_post(0);sync_cancel=0;assert(parameter_freed==6);
+            preempt=1;
+            for(unsigned i=0;i<1000;++i)parameter_post(i&1u);
+            preempt=0;assert(parameter_called==1002);
+            parameter_nested=1;parameter_post(0);drain(0);assert(parameter_called==1004);
+            tid=6;parameter_post(0);tid=7;drain(0);
+            ws63_native_hci_rx_stats snapshot;ws63_native_parameter_queue_get_stats(&snapshot);
+            assert(snapshot.producer_tid==-1 && snapshot.consumer_tid==7 && !snapshot.pending);
+            assert(snapshot.executed==parameter_called && snapshot.discarded==parameter_freed);
+            assert(snapshot.queued==snapshot.executed+snapshot.discarded && !snapshot.context_errors);
+            assert(ws63_native_hci_rx_all_quiescent()==AUDIO_OK);
+            settled();
+        }
+        puts("Native parameter request queue model only; no interval/HCI completion acceptance");return 0;
+    }
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
     if(argc>1 && (!strcmp(argv[1],"probe") || !strcmp(argv[1],"probe-early") || !strcmp(argv[1],"probe-context"))) {
         stats.consumer_tid=7;

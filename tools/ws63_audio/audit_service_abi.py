@@ -110,6 +110,13 @@ PARAMETER_FUNCTIONS = (
     'gle_cm_connection_update_cbk','gle_cm_connection_update_replay_cbk',
     'btsrv_sle_conn_update_cbk','btsrv_sle_conn_update_req_cbk',
     'btsrv_handle_sle_connection_msg',
+    'gle_hci_cmd_send_proc','gle_hci_cmd_send_proc_cbk',
+    'gle_hci_command_send','gle_hci_internal_command_send',
+    'gle_hci_command_remove','gle_hci_command_clear','gle_hci_command_rtx',
+    'gle_hci_get_command_list','gle_hci_get_pend_command',
+    'gle_hci_ev_command_status','gle_hci_cmd_find_by_cmd_status_evt',
+    'gle_hci_reg_cmd_rmv_cbk','gle_hci_get_cmd_rmv_cbk',
+    'gle_access_link_update_response',
 )
 PARAMETER_CONTROLLER = (
     'em_dynamic_config','em_dynamic_config_max_em_size_16k',

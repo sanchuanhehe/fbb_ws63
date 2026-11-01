@@ -20,6 +20,11 @@ audio_result ws63_native_hci_rx_quiescent(uint16_t acb);
  * acquired an ACB identity. Does not claim all Controller resources are free. */
 audio_result ws63_native_hci_rx_all_quiescent(void);
 void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out);
+/* Same bounded queue/parent epochs protect native23B parameter-update requests.
+ * Counts end when the original Host consumer or cancel returns; downstream
+ * HCI commands, LLCP procedure/timers and update notifications are NOT covered.
+ * Shared quiescence above includes both queues. No interval activation claim. */
+void ws63_native_parameter_queue_get_stats(ws63_native_hci_rx_stats *out);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
 /* Diagnostic-only native reassembly retention, never a PCM/RF receive path. */
 audio_result ws63_native_hci_fragment_probe(uint16_t acb);
