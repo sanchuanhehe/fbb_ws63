@@ -32,7 +32,8 @@ LIFECYCLE_OBJECTS = {
     'libbth_gle.a': ('gle_hci_ev.c.obj', 'gle_hci_data.c.obj',
                      'gle_hci_imb_data.c.obj', 'gle_dm_isom_ui.c.obj',
                      'gle_aa_iso_con_ui.c.obj', 'gle_isom_core.c.obj',
-                     'sapi_gle_iso_con.c.obj', 'sle_srv_isom.c.obj'),
+                     'sapi_gle_iso_con.c.obj', 'sle_srv_isom.c.obj',
+                     'gle_manager_ui.c.obj'),
     'libsle_service.a': ('ssf_auto_conn.c.obj', 'ssf_thread.c.obj'),
 }
 
@@ -70,6 +71,8 @@ def lifecycle(reference, tool_dir, output):
                     (obj, [tool_dir / 'llvm-ar', 'p', source, member]),
                     (obj.with_suffix('.obj.asm'), [tool_dir / 'llvm-objdump', '-dr', obj]),
                     (obj.with_suffix('.obj.symbols'), [tool_dir / 'llvm-nm', '-a', obj]),
+                    # Jump-table entries live in data, absent from -dr output.
+                    (obj.with_suffix('.obj.relocations'), [tool_dir / 'llvm-objdump', '-r', obj]),
                 ):
                     report['commands'].append([str(arg) for arg in command])
                     result = subprocess.run(command, capture_output=True, check=True)

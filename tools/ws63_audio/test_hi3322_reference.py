@@ -24,8 +24,17 @@ def lifecycle_tests(output):
             with (output / (case + '.log')).open('w') as log, redirect_stdout(log):
                 rc = lifecycle(reference, DEFAULT_TOOLS, output / case)
             result = json.loads((output / case / 'result.json').read_text())
-            ok = (rc == 0 and result['passed'] and len(result['outputs']) == 30) if case == 'matching' else (
+            ok = (rc == 0 and result['passed'] and len(result['outputs']) == 44) if case == 'matching' else (
                 rc == 1 and not result['passed'] and not result['outputs'])
+            if case == 'matching' and ok:
+                # Data jump tables cannot be reconstructed from text calls alone.
+                relocs=(output/case/'libbth_gle-sle_srv_isom.c.obj.relocations').read_text()
+                host=(output/case/'libbth_gle-gle_isom_core.c.obj.relocations').read_text()
+                manager=(output/case/'libbth_gle-gle_manager_ui.c.obj.asm').read_text()
+                ok=('.rodata.btsrv_handle_sle_iso_connection_msg' in relocs and
+                    'R_RISCV_ADD16' in relocs and '.LBB26_21' in relocs and
+                    '.rodata.gle_iso_exter_cbk' in host and 'R_RISCV_ADD8' in host and
+                    '<gle_manager_reg_exter_cbks>' in manager)
             checks.append({'case': case, 'passed': ok, 'returncode': rc})
     report = {'passed': all(c['passed'] for c in checks), 'checks': checks,
               'scope': 'static extraction fail-closed checks, no semantic/hardware acceptance'}

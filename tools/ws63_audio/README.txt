@@ -1061,6 +1061,10 @@ No build, flashing, reset or device access. A pass means extraction/provenance o
 function semantics, indirect callbacks and hardware behavior need separate review.
 --check-record continues to apply to the original full/configuration audit records,
 not this incremental lifecycle result format. See docs/ws63_audio/hi3322-reference.md.
+Lifecycle follow-up now includes gle_manager_ui (11 objects total) and separate
+.obj.relocations output for DATA jump tables; -dr alone does not show these.
+H14 documents the completion registration/23-7 consumer and unregistered audio
+send-completion slots. Extraction/tests do not certify callback behavior on hardware.
 
 PCM native TX ledger: normal authorized control_campaign captures TX_LEDGER and
 TX_DELAY after actual channel retirement, plus endpoint TX_REJECT. No extra device

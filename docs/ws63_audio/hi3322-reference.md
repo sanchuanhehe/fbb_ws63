@@ -233,3 +233,28 @@ Host，第一轮本地提交→后端尝试均值约0.20ms；交换角色约0.39
 H11/H5 继续定位而非改大缓存：`cadence-observation.txt` 增加源任务轮询间隔、
 首8次跳周期及原生RX任务最终计数。它只观察本机源相位及队列/描述符拒绝，
 未补出Hi3322播放时钟，也不等于WS63端到端时延；正常成功仍来自正式应用回调。
+
+### H14：完成通知的注册表及服务消费者（静态补查）
+
+`artifacts/ws63-audio/hi3322-completion-dispatch-20261101-r1/result.json` 固定
+原库、工具、11对象及44输出的SHA；新增 `gle_manager_ui.c.obj`，保存数据区
+重定位。不能只读 `-dr` 的代码区推断 switch；这里另外读取 `llvm-objdump -r`。
+下列均是同版本函数内偏移，D=指令/重定位直接证据，I=跨函数推导：
+
+| 证据 | 对 WS63 的意义及边界 |
+|---|---|
+| D/I：`sle_srv_isom.c.obj::btsrv_sle_iso_connection_init` +0x10/+0x14指向 `btsrv_handle_sle_iso_connection_msg`，+0x18/+0x1a注册消息类23；+0x6e/+0x76加载send回调，+0x82存入48B表的offset28，+0xb6调用 `sapi_gle_iso_register_cbks`。后者+0x8/+0xa/+0xe以类13、长度48注册。 | 之前“Host外部回调表绑定未知”在此范围得到补全；仍以注册成功为前提，不能忽略初始化失败。 |
+| D/I：`gle_manager_ui.c.obj::gle_manager_reg_exter_cbks` +0x5c分配、+0x64存表指针、+0x70复制指定长度；get函数+0x10/+0x14比较类号、+0x20返回表。`gle_iso_exter_cbk` +0x6/+0xa取类13；其 `.rodata.gle_iso_exter_cbk` offset6的ADD8/SUB8指向 `.LBB16_11`；+0x6e读取offset28，再经+0x38–0x3c调用。 | H11的事件6确实能到已注册send回调；计数仍不是逐SDU空口确认。没有借此改变WS63未知结果契约。 |
+| D/I：服务处理函数+0x18读取子命令；数据跳表 `.rodata.btsrv_handle_sle_iso_connection_msg` offset0x0e的ADD16/SUB16将命令7指向 `.LBB26_21`（+0x2b4）。+0x2c0/+0x2c8取公开表offset16，+0x2d0检查非空；+0x418–0x42a组装参数并间接调用，+0x42e释放消息副本。公开 `sle_iso_register_callbacks` +0xa/+0xe/+0x16复制44B表。 | 已找到23/7服务消费者及正常调用后释放路径；不是在这个消费者中直接调用ISO pending-send。队列满、分配失败及任意用户回调仍不能宣布无泄漏/自动持续供给。 |
+| D/I：已固定的 `ssf_as_client.c.obj::sle_init_as_client` +0x4e/+0x52通过同对象 `OUTLINED_FUNCTION_X1_5` 清零32B（base=s0-76），公开表base=s0-88，因此offset16在清零范围内；后续各写入不覆盖offset16，+0xb2注册。server初始化+0x1f6–0x200清零44B、+0x208–0x250只写其他槽位，+0x254注册。 | **所查音频客户端/服务端初始化没有注册公开send完成槽位**。不能把Hi3322音频服务当成已证明“完成回调自动补数”的范本。其他模块可重新注册，设备实际加载顺序及其他音频数据路径仍U。 |
+
+音频初始化摘录复用原178对象，未重新拆库；
+`audio-registration-evidence.json` 记录三条 `llvm-objdump -dr --section=.text.FUNCTION OBJECT`
+命令、原对象与输出SHA。保留同对象outlined helper，避免跨对象同名误连。
+该发现收窄H11此前未知项，不抹掉历史审计记录，也不证明Hi3322硬件PCM支持。
+
+正式工具 `audit_hi3322_reference.py NEW --lifecycle` 现提取11对象并保留数据重定位；
+`test_hi3322_reference.py NEW --lifecycle` 核查成功提取、错哈希拒绝、缺库拒绝及
+数据跳表输出。`hi3322-completion-dispatch-tests-20261101-r2` 三项通过；r1因旧测试
+仍期望30输出失败，已改为44并核查数据跳表内容，未放宽库版本检查。
+WS63下一步仍应依据本机期限/完成事件调度，而非移植Hi3322内部偏移或补数假设。
