@@ -565,3 +565,16 @@ were exercised in separate two-board short trials; request acceptance, actual
 native retirement, formal public completion and cancellation are reported
 separately. See application-stop.txt for exact firmware hashes, epochs, logs,
 aggregate-deadline model tests and remaining early-cancel/long-run boundaries.
+
+## H24: Security admission preserves completion and ownership distinctions
+
+The earlier Hi3322 task-copy and release/notification evidence motivates separate
+request, native completion, configuration and application-delivery states; it
+supplies no WS63 key derivation or encryption ABI. WS63's pinned 33-function,
+11-object audit (`abi-security-20261102-r3`) traces native encryption-change through
+the service queue to this version's public pair callback, and confirms original
+IOB configuration writes static material with TX/RX disabled. See security-abi.txt
+for exact libraries, offsets, relocation evidence and remaining implementation.
+The runtime keeps explicit plaintext policy and encrypted-TX rejection. No
+Hi3322 private fields were transplanted; secure admission and encrypted PCM
+hardware verification remain incomplete.

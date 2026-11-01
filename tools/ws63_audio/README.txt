@@ -1479,3 +1479,14 @@ Sustained PCM duration (explicit fixture)
   test_host.py NEW --sanitize covers actual core/endpoint duration and wraps;
   python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*.py' checks evidence
   and counterexamples. These use models/files only, not devices.
+
+Security ABI extraction (read-only, no firmware change or device access)
+  python3 tools/ws63_audio/audit_service_abi.py NEW --security
+  Uses existing pinned SDK Host/Common/Controller archives and bundled RV32
+  binutils. NEW must be a fresh artifact directory name. Extracts pairing,
+  authentication/encryption notifications and IOB crypto consumers, with full
+  relocation tables for message dispatch, command list and SHA-256 manifest to
+  artifacts/ws63-audio/NEW/. No runtime keys, flashing or reset. Archive identity
+  or symbol/section mismatches fail closed. See docs/ws63_audio/security-abi.txt
+  for verified offsets and unimplemented secure-PCM boundaries; extraction is
+  not encryption/M4 acceptance. Other selection modes are mutually exclusive.

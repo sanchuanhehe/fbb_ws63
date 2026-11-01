@@ -80,6 +80,23 @@ RECONNECT_CONTROLLER = (
     'evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit',
 )
 
+SECURITY_FUNCTIONS = (
+    'sle_pair_remote_device','sle_get_pair_state','sapi_gle_start_pairing',
+    'gle_sm_pairing_start','gle_sm_pairing_start_core','gle_sm_pairing_param_check',
+    'gle_sm_negotiate_encrypt_algorithm','gle_sm_pairing_negotiate',
+    'gle_sm_authentication_succeed_cbk','gle_sm_enable_encryption',
+    'gle_sm_encrypt_change_cbk','gle_sm_cmd_enable_encryption','gle_sm_exter_cbk',
+    'gle_sm_link_is_authenticated','gle_sm_link_is_encrypted','gle_sm_link_release',
+    'btsrv_sle_authentication_complete_cbk','btsrv_sle_encrypt_complete_cbk',
+    'btsrv_handle_sle_connection_msg','gle_aa_enable_encryption',
+    'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle',
+)
+SECURITY_CONTROLLER = (
+    'lm_gle_acb_encryption_create_srv_act','lm_gle_acb_encryption_cleanup',
+    'lm_gle_acb_send_encryption_change_evt','lm_gle_acb_request_encryption_param',
+    'evt_task_gle_iob_config_enc','evt_task_gle_iob_init','evt_task_gle_iob_fill_txpd',
+)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -88,14 +105,15 @@ def main():
     selection.add_argument('--events', action='store_true', help='audit native notification/indication paths instead of property builders')
     selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
     selection.add_argument('--reconnect', action='store_true', help='audit connection reports, disconnect ordering, HCI/TM queues and receive ownership')
+    selection.add_argument('--security', action='store_true', help='audit pairing/authentication/encryption notifications and IOB crypto consumers; no key or device access')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
         raise RuntimeError('Host ABI changed; do not reuse offsets')
-    if (args.lifecycle or args.reconnect) and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
+    if (args.lifecycle or args.reconnect or args.security) and hashlib.sha256(COMMON_LIB.read_bytes()).hexdigest() != COMMON_PIN:
         raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
-    if args.reconnect and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
+    if (args.reconnect or args.security) and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller transport ABI changed; re-audit receive provenance')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
@@ -110,16 +128,16 @@ def main():
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    functions = RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
+    functions = SECURITY_FUNCTIONS if args.security else RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
     libraries = [(HOST_LIB, symbols, functions)]
-    if args.lifecycle or args.reconnect:
+    if args.lifecycle or args.reconnect or args.security:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
         libraries.append((COMMON_LIB, common_symbols, RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
-    if args.reconnect:
+    if args.reconnect or args.security:
         controller_symbols = run('nm', '-A', LIB).decode()
         (out/'controller-symbols.txt').write_text(controller_symbols)
-        libraries.append((LIB, controller_symbols, RECONNECT_CONTROLLER))
+        libraries.append((LIB, controller_symbols, SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -129,6 +147,10 @@ def main():
             if not obj.exists():
                 obj.write_bytes(run('ar', 'p', library, owners[0]))
                 (out/(obj.name+'.asm')).write_bytes(run('objdump', '-dr', obj))
+                if args.security:
+                    # Dispatch tables live in data sections: -dr alone does not
+                    # identify which case a message number actually selects.
+                    (out/(obj.name+'.relocations.txt')).write_bytes(run('objdump', '-r', obj))
             table = run('objdump', '-t', obj).decode()
             if not any(line.startswith('00000000') and '.text.'+function in line and line.endswith(' '+function) for line in table.splitlines()):
                 raise RuntimeError('Function section/offset changed: '+function)
@@ -138,11 +160,12 @@ def main():
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
         'driver_sha256':hashlib.sha256((out/'driver.py').read_bytes()).hexdigest(),
-        'selection':'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
+        'selection':'security' if args.security else 'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
-        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect else None,
-        'controller_library':{'path':str(LIB),'sha256':PIN} if args.reconnect else None,
+        'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if args.lifecycle or args.reconnect or args.security else None,
+        'controller_library':{'path':str(LIB),'sha256':PIN} if args.reconnect or args.security else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
+        'relocations':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.relocations.txt')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')
     print(out)

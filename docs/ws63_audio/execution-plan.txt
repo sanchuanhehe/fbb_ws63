@@ -564,3 +564,13 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   checks PASS. Evidence:pcm-duration60-reverse-evidence-20261102-r1 (373files).
   Both physical mappings now tested60s. Next1h plaintext baseline while auditing
   actual authentication/encryption ingress; not an M4/M5 completion claim.
+
+2026-11-02 M4 native-security boundary audit (not M4 pass)
+  security-abi.txt and audit_service_abi.py --security preserve33functions,
+  11objects and dispatch relocations. Pair request acceptance, native encryption
+  completion/public pair callback and actual IOB cipher/MIC are distinct.
+  Original IOB crypto consumer writes fixed material while disabling TX/RX;
+  no secure capability or guard removed. Next: bounded generation-bound auth
+  metadata, standard-derived ISO material before scheduling, encrypted capacity
+  and failure/lifecycle validation. Plaintext sustained hardware work proceeds
+  independently; complete M0-M5 scope and all failed/unverified gates remain.

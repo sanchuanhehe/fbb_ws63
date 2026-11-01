@@ -1,0 +1,114 @@
+WS63 authenticated PCM admission: native ABI evidence and remaining work
+=======================================================================
+Status: M4 NOT implemented/accepted. Static evidence is not encrypted hardware
+success. Baseline remains explicit plaintext PCM, 320B/10ms,60ms cache,2 credits.
+This work does not change firmware capabilities, guards, key material or devices.
+
+Reproduce / identify inputs
+---------------------------
+  python3 tools/ws63_audio/audit_service_abi.py NEW --security
+Existing extraction: artifacts/ws63-audio/abi-security-20261102-r3/
+  manifest.json: exact archive paths/hashes, tool command vectors, repository
+  base a1aea2818 plus retained dirty driver,33 function disassemblies,11 objects
+  and11 full relocation tables. Object/function/relocation and all three archive
+  hashes independently rechecked. r1/r2 retained as earlier narrower evidence.
+Host SHA256 b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+Common SHA256 c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+Controller SHA256 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Consumer offsets below are FUNCTION-RELATIVE in these exact original objects,
+not live addresses and not a license to dereference private offsets in new code.
+No runtime session keys were read or logged. Extraction reads library files only.
+
+Direct instruction evidence and bounded inferences
+-------------------------------------------------
+1. gle_sm_ui.c.obj: gle_sm_link_is_authenticated+0xc reads security-record byte288
+   after gle_dm_secu_link_find_by_handle; +0x10/+0x14 return state>=5.
+   gle_sm_link_is_encrypted+0xc/+0x10/+0x12 returns state==6. Missing record=false.
+   These are native software-state predicates, not proof of active IOB SED MIC.
+
+2. gle_sm_cmd.c.obj: gle_sm_enable_encryption allocates22B at+0x1e, copies16B
+   key from record+32, packs algorithm/protection fields and queues at+0x7c via
+   fsm_event_func_external(exec=gle_sm_cmd_enable_encryption,cancel=gle_fsm_free_arg).
+   +0x84 returns0 after enqueue; it does not await controller encryption completion.
+   Executor invokes gle_aa_enable_encryption then frees command storage.
+   Queue failure/cancellation and disconnect races still need targeted validation.
+
+3. gle_sm_encrypt_change_cbk: received status+2 tested at+0x96; success writes
+   record+288=6 at+0x9c. Failure writes5 at+0xb6, reports failure and invokes
+   gle_dm_secu_link_disconnect_remote at+0xc4. Event3 goes via gle_sm_exter_cbk.
+   gle_sm_exter_cbk obtains category5 callback table; event2 selects table+8,
+   event3 table+12. Its stack-derived payload is borrowed, not durable storage.
+
+4. sle_srv_cm.c.obj: btsrv_sle_authentication_complete_cbk allocates/copies52B,
+   saves key on native status0, sends group12/subtype3 at+0x80; failed enqueue
+   frees at+0x96. btsrv_sle_encrypt_complete_cbk allocates/copies10B, sends
+   group12/subtype4 at+0x42; failed enqueue frees at+0x66.
+   These native allocations are distinct from bounded PCM payload pools.
+
+5. btsrv_handle_sle_connection_msg reads subtype at+4, indexes a4-byte table.
+   .rodata.btsrv_handle_sle_connection_msg relocations at0x0c and0x10 target
+   .L215 and.L216 respectively. Full -r output is necessary: code -dr alone
+   does not establish that message3/4 reaches these particular cases.
+   Auth case .L215(+0x18a) reads status at+0x1b0, copies key/metadata into
+   connection state; success allocates20B public auth info at+0x1de and calls
+   callback-table+12 at+0x244. Auth info freed at+0x248; no retained pointer.
+   Encryption case .L216(+0x25e) reads10B message status+9 and handle+0,
+   looks up connection by id (+0x282 thunk), updates connection byte11 to3 on
+   success or1 on failure, invokes callback-table+16 at+0x2ba, then frees message
+   through+0x27e/+0x30a (including missing-connection branch).
+   Header sle_connection_callbacks_t has auth_complete_cb at+12 and
+   pair_complete_cb at+16 in RV32. Thus this version's public pair completion
+   is fed by the native encryption-change path. This is a cross-source ABI
+   inference, not a hardware claim; paired flag alone cannot admit secure IOB.
+   Application callback runs on SLE service task as documented by the header;
+   Host-owned admission must receive bounded identity/status metadata, not do
+   blocking work in that callback. Existing connection-state notification drain
+   covers a different subtype and does NOT prove these new queues drained.
+
+6. evt_task_gle_iob.c.obj: evt_task_gle_iob_config_enc copies static16B key and8B
+   IV from.LANCHOR0. At+0x2c calls encrypt_enable_ccmctr_enc(1,0,SED,0,0), then
+   writes static key(+0x3a) and IV(+0x48). There is no authenticated-parent key
+   inheritance at this consumer. Original fill_txpd adds4B for enabled TX MIC,
+   then applies11-bit length packing; secure admission must check capacity
+   before packing, not allow silent truncation.
+   Reuse prior ROM evidence: docs/ws63_audio/iob-rejection-milestone.txt and
+   artifacts/ws63-audio/abi-native-install-r2/result.json,crypto-*-rom.asm.
+   ROM SHA256 22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db.
+   Dispatcher0x138ec2 takes(algorithm,protection,SED,tx,rx); AES/SM4 handlers
+   0x1385be/0x1386ac update SED4 bits9/8 cipher and11/10 MIC. Thus the original
+   IOB(1,0,SED,0,0) disables directions despite static key/IV writes. Live handler
+   registration, authenticated ISO derivation and packet-counter lifetime remain
+   unverified. Merely changing enables would reuse fixed material: unacceptable.
+
+Current implementation and next real changes
+--------------------------------------------
+- platform/ws63_platform.c admits the integrated backend only under explicit
+  AUDIO_SECURITY_PLAINTEXT_EXPERIMENT. Required-policy backend has no false
+  SECURITY capability. app/audio_control.c currently ignores connection pair
+  state and installs only connect_state_changed_cb. No auth admission exists.
+- platform/ws63_native_tx.c open/resume/submit/program checks env264/265 and
+  encrypt_is_tx_mic_en and rejects secure paths with AUDIO_E_SECURITY. Retain
+  protections until descriptor length, ownership and real crypto path verified.
+- First add version-controlled connection security metadata ownership: peer,
+  connection identity, parent generation, requested/authenticated/encrypted/lost
+  phases, queue failure and cancellation. Drain native producers/consumer before
+  recycling generations; reject late callbacks. Never copy keys into telemetry.
+- Bind only the exact authenticated parent to ISO. Verify actual cipher/MIC
+  mode and install standard-derived per-link key/IV/counters BEFORE scheduling
+  begins. Determine selected standard's derivation/counter/rekey rules and native
+  ABI before code; do not borrow Hi3322 private offsets or invent derivation.
+- Then remeasure encrypted capacity, fragmentation, credit, rejection rollback,
+  MIC failure, wrong key, reconnect/rekey/security loss, stop and resource drain
+  on BOTH boards. Native pairing completion alone does not satisfy this step.
+- Ordinary SLE pairing/regression, encrypted formal PCM callbacks, calibrated
+  E2E and M4 controls remain unpassed. No short plaintext run overrides these.
+
+Hi3322 reference -> WS63 choice -> implementation -> verification
+---------------------------------------------------------------
+Existing Hi3322 ISO completion/RX task-copy and release/notification separation
+are structural references, not proof of secure WS63 ABI. Apply the same strict
+separation to pairing request acceptance, native encryption completion, IOB
+configuration and formal PCM delivery. Implementation currently consists of this
+pinned extraction mode and retained fail-closed runtime guards; future metadata
+adapter and secure installation are NOT implemented. Validation here is extraction,
+hash verification, relocation/call-chain review only. No encryption RF test.
