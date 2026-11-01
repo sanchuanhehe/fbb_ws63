@@ -1,0 +1,79 @@
+STOP source gate and RX ownership ledger — 2026-11-01
+
+Problem and evidence
+  Baseline9ad1867b / deferred-stream-trace.txt: both physical role mappings have
+  native G306 vs public301, public G301/consumed294 and T300/consumed297. Both T
+  sources submit once after admission closes (state refusal). These are open
+  boundaries, not evidence of RF loss or success. Hi3322 H10/H12/H14 separate
+  resource release, control completion and upper callbacks; they supply no WS63
+  offsets, positive TX result or proof of automatic PCM recovery.
+
+Changes
+  app/audio_pcm_endpoint.c checks public STOPPING before generating/rearming a
+  frame; it cancels the owned source deadline and waits for asynchronous STOP.
+  The actual native cleanup, old TX callbacks and public completion remain the
+  existing authority. A cancellation error still faults; no force-free/reinit.
+  SOURCE_STOP records how often peer-owned STOP was observed by the source.
+  No source catch-up, buffer growth, credit growth or silence-as-success.
+
+  platform/ws63_service_channel.c records each task callback: foreign owner,
+  prestart, stopped, faulted, stale RX epoch, invalid metadata, periodic push OK
+  or failure. Invalid metadata no longer conflates periodic push rejection.
+  Existing metadata/epoch guards and ownership checks remain before assembly.
+  A foreign execution context is rejected without writing this task-owned state;
+  a resulting gap in native-to-service counts is a failure, not hidden as OK.
+  app/audio_service_session.c emits RX_SERVICE/RX_PERIODIC only after native
+  retirement, alongside existing RX_NATIVE; no new streaming UART output.
+
+  core/audio_core.c public statistics record valid-argument ingress and exclusive
+  admission refusals. Accepted copies separately retire before/after the formal
+  receive callback, by cancellation or expiry. Existing consumed means actual
+  digital sink handling; zero-fill remains separate. Snapshot ownership remains
+  lock protected, buffers remain borrowed only until callback return, no ISR app.
+  clear_receive and sink expiry record the prior slot state before clearing it;
+  callback-initiated stop/fault cannot clear a live borrow or double-count it.
+  Endpoint report uses a fixed once-only Host snapshot to avoid a larger local
+  statistics object on schedule_loop. No added task, heap or PCM payload pool.
+
+Accounting and verification scope
+  BOOT rx_ledger=1 requires all new rows. pcm_session_evidence.py validates exact
+  task rows, release/emission ordering, native delivered==service seen and the
+  service partition. In this initial320B/one-PDU experiment, successful pushes
+  ==periodic accepted==periodic delivered==public ingress. Fragmented/expired
+  reassembly is intentionally NOT certified by that equation.
+  ingress=accepted+all admission refusals;
+  accepted=callback delivered+cancel-before+expire-before (quiescent snapshot);
+  callback delivered=consumed+cancel-after+expire-after;
+  all pools used0, public counts agree with END, no STOP state submit refusal.
+  Drop counters may explain a difference; they never count as callback delivery,
+  successful consumption, air completion or an improved reception percentage.
+  Service counters are bound-channel lifetime, periodic counters reset on START,
+  public counters core lifetime. Cross-layer equality is scoped to the current
+  one-boot/one-stream campaign only. Before multi-restart verification, add epoch
+  baselines/retained totals; do not apply these equations across reset counters.
+  Legacy firmware keeps its existing analyzer rules. No relaxed pcm_tx_success.
+
+Validation before hardware
+  host-stop-ledger-20261101-r1:34 ASan/UBSan groups pass, including callback STOP,
+  fault, pending RX cancellation before/after callback, expiry, full/duplicate/
+  invalid/stale/state refusals and peer STOP source cancellation on both nodes.
+  stop-ledger-evidence-tests-20261101-r1.log:22 groups pass; malformed, missing,
+  duplicate, unbalanced, wrong-fragment and nonquiescent rows rejected. A valid
+  RX ledger with TX_UNCONFIRMED still fails full PCM.
+  stop-ledger-control-tests-20261101-r1.log:19 groups pass.
+  Hardware accounting/role validation pending. M0–M5 remains incomplete.
+
+Reproduce from repository root
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_control.py
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py BUILD --control-node N --service-db --service-properties --service-config --service-channel --pcm-session
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/STACK
+  python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/BUILD TIMER
+  Build nodes sequentially. Tests/audits do not access devices; flash/campaign
+  commands and authorization bounds are retained in deferred-stream-trace.txt.
+
+Candidate firmware
+  build-pcm-stop-ledger-node{1,2}-20261101-r1,32 linked checks each pass.
+  Signed node1:b71a15d8ecbb3d50e4562fdb16066b68475aac04a08fd83683a9604cfab96285
+  Signed node2:b7dd901f05492413c299dcd9ea655593ce7a3a625680b2974b2672f4a1b7b062

@@ -149,8 +149,20 @@ static void bounded_sync_capture(void)
     assert(endpoint.fault==AUDIO_E_STALE && endpoint.bad==1 && !deadline_active && endpoint.sync_count==20);
 }
 
+static void peer_stop_closes_source(unsigned node)
+{
+    init(node);assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.submitted==1 && deadline_active);
+    clock_us+=10000;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.phase==WAIT_STOP && !deadline_active);
+    assert(endpoint.source_stop_gates==1 && endpoint.source_attempts==1 && !endpoint.rejected);
+    clock_us+=30000;assert(audio_pcm_endpoint_poll()==0 && endpoint.source_attempts==1 && !endpoint.skipped);
+    assert(audio_poll(&core)==AUDIO_OK && !core.stats.tx_used);
+    assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE) && !endpoint.fault);
+}
 int main(void)
 {
+    peer_stop_closes_source(1);peer_stop_closes_source(2);
     full_lifecycle(1);full_lifecycle(2);backpressure_and_starvation();validation_and_zero_fill();bounded_source_observations();bounded_sync_capture();
     for(unsigned op=0;op<6;op++)assert(checkpoints[op][1]);
     assert(checkpoints[6][1]);

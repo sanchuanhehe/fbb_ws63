@@ -38,10 +38,13 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
 static void rx(const ws63_native_rx *r,void *user)
 {
     ws63_service_channel *s=user;
-    if(!context(s) || r->generation!=s->generation || r->handle!=s->native.handle)return;
-    if(!s->media_enabled || !s->receiving || s->fault || s->closing ||
-       ((s->owner->queued || s->owner->inflight) && s->owner->request.opcode==AUDIO_AS_STOP &&
-        (s->owner->request.mask&2u))) { ++s->prestart_rx;return; }
+    if(!context(s))return; /* No unsafe write from a foreign context. */
+    ++s->rx_seen;
+    if(r->generation!=s->generation || r->handle!=s->native.handle) { ++s->rx_foreign;return; }
+    if(s->fault || s->closing) { ++s->rx_faulted;return; }
+    if(((s->owner->queued || s->owner->inflight) && s->owner->request.opcode==AUDIO_AS_STOP &&
+        (s->owner->request.mask&2u)) || (s->rx_epoch && !s->receiving)) { ++s->rx_stopped;return; }
+    if(!s->media_enabled || !s->receiving) { ++s->prestart_rx;return; }
     if(r->stream_epoch!=s->rx_epoch) { ++s->stale_media_rx;return; }
     if(!r->metadata_valid || !(r->status&0x8000u) || (r->status&0x3b3fu)) { ++s->invalid_media_rx;return; }
     uint64_t now=uapi_tcxo_get_us();
@@ -49,7 +52,7 @@ static void rx(const ws63_native_rx *r,void *user)
     /* Air metadata only, never a sequence or private header read from PCM. */
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
         r->native_base+((r->air_control>>3)&31u),r->payload,r->length,now,now+20000u);
-    if(result!=AUDIO_OK)++s->invalid_media_rx;
+    if(result!=AUDIO_OK)++s->rx_push_failed;else ++s->rx_pushed;
 }
 static audio_result fail(ws63_service_channel *s,audio_result r)
 {

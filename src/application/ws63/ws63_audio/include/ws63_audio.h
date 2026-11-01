@@ -85,6 +85,13 @@ typedef struct {
     uint64_t latency_verified, latency_unverified, latency_over_deadline;
     uint64_t latency_upper_max_us, local_residence_max_us;
     uint64_t rx_cancelled; /* Owned copies discarded on stop, rejected START or fault. */
+    /* Valid-argument ingress attempts and mutually exclusive rejection reasons.
+     * Separate from legacy rx_late, which also counts owned copy expiry. */
+    uint64_t rx_ingress,rx_reject_state,rx_reject_stale,rx_reject_invalid;
+    uint64_t rx_reject_late,rx_reject_duplicate,rx_reject_full;
+    /* Owned copies retired before/after formal receive callback, respectively.
+     * Cancellation is not delivery/consumption; expiry is not ingress rejection. */
+    uint64_t rx_cancel_before,rx_cancel_after,rx_expire_before,rx_expire_after;
     uint32_t tx_used, rx_used, tx_high_water, rx_high_water, credits;
 } audio_stats;
 

@@ -327,6 +327,46 @@ class DeferredTraceEvidence(unittest.TestCase):
         self.assertFalse(self.check(data+b'[AUDIOPCM] TRACE_FAULT generation=99 state=4 irq=0\n')['pcm_deferred_trace'])
 
 
+def ownership_trace(node):
+    data=deferred_trace(node).replace(b'deferred_trace=1',b'deferred_trace=1 rx_ledger=1')
+    native=b'[AUDIOPCM] RX_NATIVE descriptors=332 errors=0 valid=332 queued=305 delivered=305 released=305 overflow=0 invalid=0 stale=0 used=0 high=1 missing_done=0 masked=0 error_or=0 first_error=0 last_status=32896 irq=0\n'
+    service=b'[AUDIOPCM] RX_SERVICE seen=305 foreign=0 prestart=0 stopped=5 faulted=0 stale=0 invalid=0 pushed=300 push_failed=0 irq=0\n'
+    periodic=b'[AUDIOPCM] RX_PERIODIC fragments=1 accepted=300 delivered=300 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 used=0 irq=0\n'
+    public=b'[AUDIOPCM] RX_PUBLIC ingress=300 accepted=300 delivered=300 consumed=294 reject_state=0 reject_stale=0 reject_invalid=0 reject_late=0 reject_duplicate=0 reject_full=0 cancel_before=0 cancel_after=6 expire_before=0 expire_after=0 used=0 irq=0\n'
+    source=b'[AUDIOPCM] SOURCE_STOP gates=1 irq=0\n[AUDIOPCM] TX_REJECT credit=0 full=0 state=0 busy=0 expired=0 irq=0\n'
+    data=data.replace(b'[AUDIOPCM] EVENT type=0 op=5',native+service+periodic+b'[AUDIOPCM] EVENT type=0 op=5')
+    return data.replace(b'[AUDIOPCM] HOST_STACK tid=',public+source+b'[AUDIOPCM] HOST_STACK tid=')
+
+
+class OwnershipEvidence(unittest.TestCase):
+    def check(self,data,node=1):
+        return pcm_session_checks(data,node,node-1,{'local_method':17,'peer_method':33},{'peer_media':1})[0]
+    def test_cross_layer_stop_accounting_is_not_tx_success(self):
+        for node in (1,2):
+            data=ownership_trace(node);c=self.check(data,node);self.assertTrue(all(c.values()),c)
+            self.assertFalse(self.check(data.replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300'),node)['pcm_tx_success'])
+        # A state-gated drop in the public engine instead of the service is
+        # a different observed boundary, with the same rejected/not-received result.
+        data=ownership_trace(1).replace(b'stopped=5',b'stopped=0').replace(b'pushed=300',b'pushed=305')
+        data=data.replace(b'RX_PERIODIC fragments=1 accepted=300 delivered=300',b'RX_PERIODIC fragments=1 accepted=305 delivered=305')
+        data=data.replace(b'ingress=300',b'ingress=305').replace(b'reject_state=0',b'reject_state=5')
+        self.assertTrue(self.check(data)['pcm_rx_ownership'])
+    def test_missing_malformed_and_unbalanced_ownership_fail(self):
+        data=ownership_trace(1)
+        for old,new in ((b'rx_ledger=1',b''),(b'seen=305',b'seen=306'),(b'stopped=5',b'stopped=4'),
+            (b'fragments=1',b'fragments=2'),(b'ingress=300',b'ingress=301'),(b'cancel_after=6',b'cancel_after=5'),
+            (b'cancel_before=0',b'cancel_before=1'),(b'expire_after=0',b'expire_after=1'),
+            (b'faulted=0',b'faulted=1'),(b'used=0',b'used=1'),(b'gates=1',b'gates=2'),
+            (b'full=0 state=0',b'full=0 state=1'),(b'irq=0',b'irq=1')):
+            self.assertFalse(self.check(data.replace(old,new))['pcm_rx_ownership'],(old,new))
+        for label in (b'RX_SERVICE',b'RX_PERIODIC',b'RX_PUBLIC',b'SOURCE_STOP'):
+            line=next(l for l in data.splitlines(True) if b'[AUDIOPCM] '+label+b' ' in l)
+            self.assertFalse(self.check(data.replace(line,b''))['pcm_rx_ownership'])
+            self.assertFalse(self.check(data+line)['pcm_rx_ownership'])
+        # Reporting a public accepted frame as callback success must also match END.
+        self.assertFalse(self.check(data.replace(b'consumed=294 reject_state',b'consumed=295 reject_state').replace(b'cancel_after=6',b'cancel_after=5'))['pcm_rx_ownership'])
+
+
 class PcmBootEpoch(unittest.TestCase):
     def test_old_close_does_not_replace_new_lifecycle_or_tx_failure(self):
         current=b'[AUDIOPCM] BOOT candidate\n[AUDIOCTRL] BOOT node\n'+trace(2)

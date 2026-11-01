@@ -11,6 +11,11 @@ int main(void)
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && opens==1 && !o.associated && !tx_opens);
     observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.associated==3 && s.tx_open && s.rx.initialized && tx_opens==1);
     ws63_native_rx input={.generation=1,.handle=3};native_rx(&input,native_user);assert(s.prestart_rx==1 && !delivered);
+    input.generation=99;native_rx(&input,native_user);input.generation=1;
+    s.rx_epoch=1;native_rx(&input,native_user);s.rx_epoch=0;
+    s.fault=AUDIO_E_DATA;native_rx(&input,native_user);s.fault=AUDIO_OK;
+    assert(s.rx_seen==4 && s.prestart_rx==1 && s.rx_foreign==1 && s.rx_stopped==1 && s.rx_faulted==1);
+    assert(!s.rx_pushed && !s.rx_push_failed && !delivered);
     method(&o,5,0);assert(o.ap[0].present==7);
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && closes==1 && s.native.owned && !tx_closes);
     assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);

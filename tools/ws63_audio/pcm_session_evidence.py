@@ -313,6 +313,39 @@ def deferred_trace_checks(data):
             'scope':'bounded snapshots captured in callbacks/live stack checks; emission after release, local clock only; not E2E or PCM success'}
 
 
+def rx_ownership_checks(data):
+    """One boot/one 320B unfragmented session: account drops, never count them as RX."""
+    specs={
+      'RX_NATIVE':'descriptors errors valid queued delivered released overflow invalid stale used high missing_done masked error_or first_error last_status',
+      'RX_SERVICE':'seen foreign prestart stopped faulted stale invalid pushed push_failed',
+      'RX_PERIODIC':'fragments accepted delivered duplicates stale invalid expired overflow cancelled used',
+      'RX_PUBLIC':'ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used',
+      'SOURCE_STOP':'gates',
+      'TX_REJECT':'credit full state busy expired'}
+    parsed={};positions={};checks={'advertised':data.count(b'rx_ledger=1')==1}
+    for label,fields in specs.items():
+        keys=fields.split();pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(k.encode()+rb'=(\d+)' for k in keys)+rb' irq=0\r?\n'
+        rows=list(re.finditer(pattern,data));checks[label.lower()]=len(rows)==data.count(b'[AUDIOPCM] '+label.encode()+b' ')==1
+        if len(rows)==1:parsed[label]=dict(zip(keys,map(int,rows[0].groups())));positions[label]=rows[0].start()
+    for k in ('native_service','service_partition','periodic_delivery','public_admission','callback_retirement','consume_retirement','quiescent','source_stopped','ordering'):checks[k]=False
+    if len(parsed)==len(specs):
+        n,s,p,u,g,t=(parsed[k] for k in specs)
+        checks['native_service']=n['delivered']==s['seen']
+        checks['service_partition']=s['seen']==sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid','pushed','push_failed'))
+        # This evidence contract is intentionally not a fragmented-session verifier.
+        checks['periodic_delivery']=(p['fragments']==1 and p['accepted']==s['pushed']==p['delivered']==u['ingress'] and
+            not any(p[k] for k in ('duplicates','stale','invalid','expired','overflow','cancelled')))
+        checks['public_admission']=u['ingress']==u['accepted']+sum(u[k] for k in u if k.startswith('reject_'))
+        checks['callback_retirement']=u['accepted']==u['delivered']+u['cancel_before']+u['expire_before']
+        checks['consume_retirement']=u['delivered']==u['consumed']+u['cancel_after']+u['expire_after']
+        checks['quiescent']=n['used']==p['used']==u['used']==0 and not any(s[k] for k in ('foreign','faulted','stale','invalid','push_failed'))
+        checks['source_stopped']=g['gates']<=1 and t['state']==0
+        retired=data.find(b'SERVICE_CHANNEL_RETIRED ');end=data.find(b'[AUDIOPCM] END ');close=data.find(b'PCM_CONFIG_CLOSE ')
+        checks['ordering']=(0<=retired<positions['RX_NATIVE']<positions['RX_SERVICE']<positions['RX_PERIODIC']<end<positions['RX_PUBLIC']<positions['SOURCE_STOP']<close)
+    return {'pass':all(checks.values()),'checks':checks,'rows':parsed,
+      'scope':'single initial stream, 320B/one PDU: each layer retirement accounted, cancellation/rejection is NOT successful receive/consume; no TX or recovery acceptance'}
+
+
 def pcm_session_checks(data, node, role, service, properties):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
@@ -371,6 +404,13 @@ def pcm_session_checks(data, node, role, service, properties):
     if stats:
         names='rx_bytes rx_late rx_duplicate rx_reordered rx_overflow tx_used rx_used credits tx_high rx_high verified unverified local_max_us'.split()
         row['stats']=dict(zip(names,map(int,stats[0].groups())))
+    if b'rx_ledger=1' in data or b'[AUDIOPCM] RX_PUBLIC ' in data or b'[AUDIOPCM] RX_SERVICE ' in data:
+        observed=rx_ownership_checks(data);row['rx_ownership']=observed
+        if 'RX_PUBLIC' in observed['rows'] and 'counts' in row and 'stats' in row:
+            u=observed['rows']['RX_PUBLIC'];c=row['counts'];st=row['stats']
+            observed['checks']['public_summary']=(u['delivered']==c['received'] and u['consumed']==c['consumed'] and u['used']==st['rx_used'])
+        else:observed['checks']['public_summary']=False
+        observed['pass']=all(observed['checks'].values());checks['pcm_rx_ownership']=observed['pass']
     if len(ready)==1:row.update(wire=ready[0][4].decode(),map=ready[0][5].decode())
     if not all(checks['pcm_'+k] for k in ('bind','ready','retired','close','summary','stats')):return checks,row
     checks['pcm_identity']=int(bind[0][1])==int(ready[0][1])==role and row['counts']['node']==node

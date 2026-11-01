@@ -421,3 +421,12 @@ Deferred streaming snapshots (deferred-stream-trace.txt)
   65473B versus allocated inputs65487B (14B mapped readonly), excluding vendor
   resources, stacks, heap, EM and padding. No whole-system upper bound claimed.
   Both role evidence hashes:deferred-evidence-20261101-r1/release.json.
+
+STOP/RX ledger candidate (rx-stop-accounting.txt)
+  build-pcm-stop-ledger-node1-20261101-r1: component allocated SRAM66031B,
+  writable66017B (+544B); selected OPEN2432B/entry2464B unchanged.
+  Public stats grows88B; the endpoint report now owns a fixed snapshot. Expanded
+  final printf arguments still raise audio_pcm_endpoint_poll entry416->480B and
+  tx_ledger_report176->192B. audio_backend_receive entry64B unchanged. These are
+  local frames, not whole-chain/ROM/context maxima; no task/payload pool added.
+  Live8KiB/7KiB watermark gate remains. Hardware and fault paths pending.

@@ -339,3 +339,10 @@ not Hi3322 completion behavior. TX remains UNCONFIRMED; T stop-state refusal and
 G native-to-public5-frame difference are open. Local residence up to70.781ms is
 not calibrated E2E. Both full PCM verdicts FAIL; recovery remains incomplete.
 Exact evidence:deferred-stream-trace.txt and deferred-evidence-20261101-r1/release.json.
+
+H10/H12/H14 follow-up: rx-stop-accounting.txt adds local WS63 source cancellation
+at public STOPPING plus service/assembly/public receive retirement counters.
+Hi3322 release/report separation motivates explicit accounting, not inferred
+success. Accepted PCM, formal callback, consumption and cancelled copies stay
+separate. This candidate is host-tested; hardware boundary attribution is pending.
+No positive TX bit, recovery or Hi3322 hardware claim follows from these counters.

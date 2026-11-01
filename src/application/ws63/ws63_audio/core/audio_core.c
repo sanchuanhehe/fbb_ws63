@@ -146,30 +146,31 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     if (!c || !info || (!pcm && info->length)) { return AUDIO_E_ARGUMENT; }
     uintptr_t k = lock(c);
     uint64_t t = now(c);
+    ++c->stats.rx_ingress;
     if (h.id != 2 || h.generation != c->generation) {
-        c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
+        c->stats.stale_events++;c->stats.rx_reject_stale++; unlock(c,k); return AUDIO_E_STALE;
     }
     if (c->backend_fault || (c->state != AUDIO_STREAMING &&
-        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) { unlock(c,k); return AUDIO_E_STATE; }
+        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) { c->stats.rx_reject_state++;unlock(c,k); return AUDIO_E_STATE; }
     if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
-        c->stats.rx_invalid++; unlock(c,k); return AUDIO_E_DATA;
+        c->stats.rx_invalid++;c->stats.rx_reject_invalid++; unlock(c,k); return AUDIO_E_DATA;
     }
     if (info->time_quality == AUDIO_TIME_CALIBRATED &&
         (info->reference_us > t || t-info->reference_us >= 100000 || info->time_error_us >= 100000)) {
-        c->stats.rx_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
+        c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
     if (c->have_playout && seq_delta(info->sequence, c->next_sequence) < 0) {
-        c->stats.rx_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
+        c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         if (c->rx[i].state && c->rx[i].info.sequence == info->sequence) {
-            c->stats.rx_duplicate++; unlock(c,k); return AUDIO_E_DATA;
+            c->stats.rx_duplicate++;c->stats.rx_reject_duplicate++; unlock(c,k); return AUDIO_E_DATA;
         }
     }
     /* Slot reclamation is performed only by the worker: an ingress ISR must
      * never invalidate storage currently borrowed by an application callback. */
-    if (c->stats.rx_used == AUDIO_RX_SLOTS) { c->stats.rx_overflow++; unlock(c,k); return AUDIO_E_QUEUE_FULL; }
+    if (c->stats.rx_used == AUDIO_RX_SLOTS) { c->stats.rx_overflow++;c->stats.rx_reject_full++; unlock(c,k); return AUDIO_E_QUEUE_FULL; }
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         audio_rx_slot *s = &c->rx[i];
         if (s->state) { continue; }
@@ -208,7 +209,11 @@ static void notify(audio_context *c, audio_event_type type, audio_operation op, 
 static void clear_receive(audio_context *c)
 {
     for(size_t i=0;i<AUDIO_RX_SLOTS;i++) {
-        if(c->rx[i].state)++c->stats.rx_cancelled;
+        if(c->rx[i].state) {
+            ++c->stats.rx_cancelled;
+            if(c->rx[i].state==1)++c->stats.rx_cancel_before;
+            else ++c->stats.rx_cancel_after;
+        }
         c->rx[i].state=0;
     }
     c->stats.rx_used=0;c->have_playout=c->have_highest=0;
@@ -324,7 +329,7 @@ static void rx_poll(audio_context *c, uint64_t t)
         if (c->backend_fault || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
         int expired = seq_delta(s->info.sequence,c->next_sequence)<0;
         if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
-        if (expired) { s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
+        if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
         audio_stream_handle h = {c->generation,2};
         /* The slot remains occupied through the callback; ingress cannot reuse. */
         unlock(c,k);
@@ -348,11 +353,13 @@ static void sink_poll(audio_context *c, uint64_t t)
         audio_rx_slot *s=&c->rx[i];
         if (!s->state) { continue; }
         if (seq_delta(s->info.sequence,c->next_sequence)<0) {
+            if(s->state==1)++c->stats.rx_expire_before;else ++c->stats.rx_expire_after;
             s->state=0; c->stats.rx_used--; c->stats.rx_late++;
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
     if (selected && selected->info.time_quality==AUDIO_TIME_CALIBRATED &&
         t-selected->info.reference_us+selected->info.time_error_us>100000) {
+        c->stats.rx_expire_after++;
         selected->state=0; c->stats.rx_used--; c->stats.rx_late++; c->stats.latency_over_deadline++;
         selected=NULL;
     }

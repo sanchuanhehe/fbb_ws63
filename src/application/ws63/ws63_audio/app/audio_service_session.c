@@ -328,6 +328,13 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
         rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
         rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_SERVICE seen=%u foreign=%u prestart=%u stopped=%u faulted=%u stale=%u invalid=%u pushed=%u push_failed=%u irq=%d\r\n",
+        channel.rx_seen,channel.rx_foreign,channel.prestart_rx,channel.rx_stopped,channel.rx_faulted,
+        channel.stale_media_rx,channel.invalid_media_rx,channel.rx_pushed,channel.rx_push_failed,osal_in_interrupt());
+    const audio_periodic_stats *p=&channel.rx.stats;
+    osal_printk("[AUDIOPCM] RX_PERIODIC fragments=%u accepted=%u delivered=%u duplicates=%u stale=%u invalid=%u expired=%u overflow=%u cancelled=%u used=%u irq=%d\r\n",
+        channel.rx.fragments,p->accepted,p->delivered,p->duplicates,p->stale,p->invalid,p->expired,
+        p->overflow,p->cancelled,p->used,osal_in_interrupt());
     static ws63_iob_rx_phase_stats phase;static ws63_iob_rx_phase row;
     memset(&phase,0,sizeof(phase));
     audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);

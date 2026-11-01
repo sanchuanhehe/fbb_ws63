@@ -21,7 +21,7 @@ static struct {
     uint32_t source_polls,source_attempts,skip_events,skip_records;
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
     uint64_t trace_end;
-    uint32_t trace_generation,sample_count,sync_count;
+    uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
     struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
     uint8_t seen[256]; /* 2048 distinct ramp frames before sample pattern repeats. */
@@ -146,13 +146,15 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
     endpoint.context=context;endpoint.node=node;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1\r\n",
         ws63_audio_pcm_session_id,node);return AUDIO_OK;
 }
 static void report(void)
 {
     if(endpoint.reported)return;
-    audio_stats s;audio_get_stats(endpoint.context,&s);endpoint.reported=1;
+    /* Once-only Host report, never callback/ISR reentrant. Fixed snapshot avoids
+     * placing the growing public statistics object on the shared Host stack. */
+    static audio_stats s;audio_get_stats(endpoint.context,&s);endpoint.reported=1;
     if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
     osal_printk("[AUDIOPCM] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",
         endpoint.trace_generation,(unsigned long long)endpoint.origin,(unsigned long long)endpoint.trace_end,
@@ -175,6 +177,13 @@ static void report(void)
         (unsigned)s.rx_bytes,(unsigned)s.rx_late,(unsigned)s.rx_duplicate,(unsigned)s.rx_reordered,(unsigned)s.rx_overflow,
         s.tx_used,s.rx_used,s.credits,s.tx_high_water,s.rx_high_water,(unsigned)s.latency_verified,
         (unsigned)s.latency_unverified,(unsigned)s.local_residence_max_us);
+    osal_printk("[AUDIOPCM] RX_PUBLIC ingress=%llu accepted=%llu delivered=%llu consumed=%llu reject_state=%llu reject_stale=%llu reject_invalid=%llu reject_late=%llu reject_duplicate=%llu reject_full=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu used=%u irq=%u\r\n",
+        (unsigned long long)s.rx_ingress,(unsigned long long)s.rx_accepted,(unsigned long long)s.rx_delivered,
+        (unsigned long long)s.consumed,(unsigned long long)s.rx_reject_state,(unsigned long long)s.rx_reject_stale,
+        (unsigned long long)s.rx_reject_invalid,(unsigned long long)s.rx_reject_late,(unsigned long long)s.rx_reject_duplicate,
+        (unsigned long long)s.rx_reject_full,(unsigned long long)s.rx_cancel_before,(unsigned long long)s.rx_cancel_after,
+        (unsigned long long)s.rx_expire_before,(unsigned long long)s.rx_expire_after,s.rx_used,endpoint.irq);
+    osal_printk("[AUDIOPCM] SOURCE_STOP gates=%u irq=%u\r\n",endpoint.source_stop_gates,endpoint.irq);
     osal_printk("[AUDIOPCM] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",
         endpoint.reject_credit,endpoint.reject_full,endpoint.reject_state,endpoint.reject_busy,
         endpoint.reject_expired,endpoint.irq);
@@ -221,6 +230,14 @@ int audio_pcm_endpoint_poll(void)
     case START:op=AUDIO_START;break;
     case RELEASE:op=AUDIO_RELEASE;break;
     case STREAM: {
+        /* Peer STOP closes public admission before its asynchronous completion.
+         * Do not generate another frame or rearm the source while it retires. */
+        if(audio_get_state(endpoint.context)==AUDIO_STOPPING) {
+            ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
+            audio_result r=ws63_native_deadline_cancel();
+            if(r!=AUDIO_OK)endpoint.fault=r;
+            return endpoint.fault;
+        }
         uint64_t now=uapi_tcxo_get_us();
         if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
             endpoint.last_stack=now;

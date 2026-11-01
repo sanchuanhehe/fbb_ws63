@@ -1182,3 +1182,11 @@ Deferred streaming trace
   output is its normal JSON evidence. Tests: python3 -m unittest discover
   -s tools/ws63_audio -p test_pcm_session_evidence.py. See
   docs/ws63_audio/deferred-stream-trace.txt for build/stack and hardware scope.
+
+RX stop ownership accounting
+  BOOT rx_ledger=1 opts into RX_SERVICE/RX_PERIODIC/RX_PUBLIC/SOURCE_STOP rows.
+  Existing pcm_session_evidence.py cross-checks native->service->assembler->public
+  callback->consume/cancel/expire counts at quiescence. Scope: initial320B/one-PDU
+  stream; not a fragmented/multi-restart verifier. Drops stay drops, TX remains
+  independently judged. Python3; same analyze_control.py input/output and evidence
+  unittest command above, no device actions. See docs/ws63_audio/rx-stop-accounting.txt.
