@@ -471,3 +471,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   fault campaign. All original PCM aggregate FAIL retained. Source,firmware,raw
   evidence and exact limitations in reconnect-manager.txt. Early-attempt cleanup,
   failed retry/cancel and parent-retirement latency are next; M0-M5 remains ACTIVE.
+
+2026-11-02 late-parent fault cleanup candidate (base7e20d016d):
+  Fault polling now catches CONNECTED arriving after the original failure.
+  Native acceptance is not completion; rejected requests have bounded retries,
+  timeout retains resources.51 sanitized Host models and both SDK builds pass.
+  See reconnect-manager.txt for native ABI/firmware/evidence. Graceful active
+  stop, early-attempt cleanup and actual late-connect cancellation hardware
+  remain open. M0-M5 ACTIVE; this does not repeat the completed bit13 trial.

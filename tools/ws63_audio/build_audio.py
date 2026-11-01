@@ -120,6 +120,11 @@ def audit_recovery_link(disassembly):
         'audio_reconnect_cancel','audio_pcm_endpoint_resume','audio_pcm_endpoint_received_frames',
         'ws63_native_connection_quiescent','ws63_native_llcp_quiescent')}
     checks['resume_checks_real_backend']= '<audio_ws63_host_ready>' in body('audio_pcm_endpoint_resume')
+    checks['fault_poll_closes_late_parent']='<audio_parent_close_poll>' in control
+    checks['close_callback_uses_native_request']='<sle_disconnect_remote_device>' in body('parent_close_request')
+    address=re.search(r'^([0-9a-f]+) <parent_close_request>:',disassembly,re.M).group(1)
+    checks['close_policy_receives_native_callback']=bool(re.search(
+        r'\bl\.li\s+a4,0x'+format(int(address,16),'x')+r'\b',control))
     if not all(checks.values()):raise RuntimeError('Recovery call-site audit failed: '+repr(checks))
     return {'scope':'static calls only; NOT successful reconnect, fresh PCM or timing acceptance','checks':checks}
 

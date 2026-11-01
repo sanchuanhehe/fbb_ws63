@@ -30,3 +30,25 @@ audio_result audio_reconnect_received(audio_reconnect *r)
 }
 void audio_reconnect_cancel(audio_reconnect *r)
 { if(r) { r->phase=AUDIO_RECONNECT_CANCELLED;r->deadline_ms=0; } }
+
+audio_result audio_parent_close_poll(audio_parent_close *c,uint32_t serial,
+    uint64_t now_ms,audio_parent_close_request request,void *user)
+{
+    if(!c || !request || !serial)return AUDIO_E_ARGUMENT;
+    if(serial<c->serial)return AUDIO_E_STALE;
+    if(serial!=c->serial) {
+        *c=(audio_parent_close){.serial=serial,.first_ms=now_ms};
+    }
+    if(now_ms<c->first_ms)return AUDIO_E_STALE;
+    /* Engineering watchdog, not a native protocol timer. Expiry retains all
+     * ownership; a later real disconnect can still finish normal retirement. */
+    if(now_ms-c->first_ms>=2000u)return AUDIO_E_TIMEOUT;
+    if(c->accepted)return AUDIO_E_BUSY;
+    if(c->attempts>=3)return AUDIO_E_RESOURCE;
+    if(now_ms<c->next_ms)return AUDIO_E_BUSY;
+    if(now_ms>UINT64_MAX-250u)return AUDIO_E_RESOURCE;
+    ++c->attempts;c->next_ms=now_ms+250u;
+    c->last_native=request(user);
+    c->accepted=c->last_native==0;
+    return AUDIO_E_BUSY;
+}

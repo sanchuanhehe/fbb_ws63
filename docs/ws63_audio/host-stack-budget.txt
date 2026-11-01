@@ -603,3 +603,10 @@ Recovery candidate6a0307888 (2026-11-02)
   Selected OPEN2480B remains partial, not peak bound. Normal and both reset/
   resumed-session hardware reports peak2968,current544,size8192,overflow0;
   historical3364 remains higher. No encryption/all-context bound or full RAM sum.
+
+Late parent-close candidate, base7e20d016d (2026-11-02)
+  build/stack-pcm-close-node{1,2}-20261102-r1: component SRAM input70350B,
+  writable70336B, +53B from recovery candidate. Selected OPEN2480B unchanged;
+  still a partial path, not all ROM/indirect/context/encryption peak. Close
+  policy uses bounded scalar state, no PCM buffers or extra heap allocations.
+  Both timer audits PASS. Candidate runtime stack watermark is not yet measured.

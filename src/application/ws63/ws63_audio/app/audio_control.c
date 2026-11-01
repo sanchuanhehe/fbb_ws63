@@ -17,6 +17,11 @@
 #include "audio_reconnect.h"
 static audio_reconnect reconnect;
 static unsigned endpoint_parked,stop_requested;
+static audio_parent_close parent_close;
+/* Lifetime transition serial survives mailbox reuse; callback writes under IRQ
+ * lock, only the owning Host task issues close requests. Saturation quarantines. */
+static uint32_t connection_serial;
+static unsigned connection_serial_fault;
 #endif
 static unsigned pcm_attached;
 static unsigned fault_control_retired;
@@ -206,10 +211,34 @@ static void fail(const char *where,unsigned code)
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_iob_lifecycle_abort();
 #endif
+#ifndef WS63_AUDIO_PCM_RECOVERY
     unsigned k=osal_irq_lock(); unsigned connected=mailbox.connected; sle_addr_t peer=mailbox.peer; osal_irq_restore(k);
     if(connected) osal_printk("[AUDIOCTRL] FAIL_CLEANUP request=0x%x\r\n",sle_disconnect_remote_device(&peer));
+#endif
 }
 #ifdef WS63_AUDIO_PCM_RECOVERY
+static uint32_t parent_close_request(void *peer)
+{ return sle_disconnect_remote_device((const sle_addr_t *)peer); }
+static void fault_parent_close_poll(void)
+{
+    unsigned key=osal_irq_lock();unsigned connected=mailbox.connected;
+    uint32_t serial=connection_serial;unsigned serial_fault=connection_serial_fault;
+    sle_addr_t peer=mailbox.peer;osal_irq_restore(key);
+    if(!connected)return;
+    static uint32_t reported_serial;
+    static audio_result reported_fault;
+    unsigned attempts=parent_close.attempts;
+    uint32_t previous=parent_close.serial;
+    audio_result r=serial_fault?AUDIO_E_RESOURCE:
+        audio_parent_close_poll(&parent_close,serial,now(),parent_close_request,&peer);
+    if(!serial_fault && (previous!=parent_close.serial || attempts!=parent_close.attempts))
+        osal_printk("[AUDIOCTRL] FAULT_PARENT_CLOSE generation=%u serial=%u attempt=%u native=0x%x accepted=%u irq=0\r\n",
+            generation,serial,parent_close.attempts,parent_close.last_native,parent_close.accepted);
+    if(r!=AUDIO_E_BUSY && (reported_serial!=serial || reported_fault!=r)) {
+        reported_serial=serial;reported_fault=r;
+        osal_printk("[AUDIOCTRL] FAULT_PARENT_CLOSE_WAIT generation=%u serial=%u result=%d ownership=retained irq=0\r\n",generation,serial,r);
+    }
+}
 /* The request may originate in an application callback. Host owns all actual
  * teardown and never waits synchronously for that callback to exit. */
 audio_result ws63_audio_control_request_stop(void)
@@ -222,6 +251,7 @@ static void recovery_poll(void)
     unsigned key=osal_irq_lock();unsigned stop=stop_requested,connected=mailbox.connected;osal_irq_restore(key);
     if(stop) { audio_reconnect_cancel(&reconnect);return; }
     if(stage!=99 || !endpoint_parked || reconnect.phase!=AUDIO_RECONNECT_WAIT)return;
+    if(connection_serial_fault)return;
     if(connected)return; /* never reset a mailbox around a live native parent */
     audio_result quiet=ws63_native_connection_quiescent();
     if(quiet==AUDIO_OK)quiet=ws63_native_llcp_quiescent(native_acb,generation);
@@ -279,7 +309,15 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
 #endif
     unsigned k=osal_irq_lock(); mailbox.conn_id=id;
     if(address) mailbox.peer=*address;
-    if(state==SLE_ACB_STATE_CONNECTED) mailbox.connected=1;
+    if(state==SLE_ACB_STATE_CONNECTED) {
+#ifdef WS63_AUDIO_PCM_RECOVERY
+        if(!mailbox.connected) {
+            if(connection_serial==UINT32_MAX)connection_serial_fault=1;
+            else ++connection_serial;
+        }
+#endif
+        mailbox.connected=1;
+    }
     if(state==SLE_ACB_STATE_DISCONNECTED) { mailbox.connected=0; mailbox.down=1; }
     osal_irq_restore(k);
     osal_printk("[AUDIOCTRL] CONNECTION id=%u state=%u reason=%u irq=%d\r\n",id,state,reason,osal_in_interrupt());
@@ -649,7 +687,7 @@ void ws63_audio_control_poll(void *unused)
         else (void)sle_stop_announce(1);
         osal_printk("[AUDIOCTRL] RECOVERY_CANCEL generation=%u irq=0\r\n",generation);
     }
-    if(stage==99) { recovery_poll();return; }
+    if(stage==99) { fault_parent_close_poll();recovery_poll();return; }
 #endif
 #endif
     if(stage==0 || stage==98 || stage==99) return;

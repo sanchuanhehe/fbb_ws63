@@ -13,4 +13,15 @@ audio_result audio_reconnect_retired(audio_reconnect *r,uint64_t now_ms);
 audio_result audio_reconnect_begin(audio_reconnect *r,uint64_t now_ms,audio_result resources);
 audio_result audio_reconnect_received(audio_reconnect *r);
 void audio_reconnect_cancel(audio_reconnect *r);
+/* Host-owned fault teardown only. serial identifies a CONNECTED transition,
+ * not a reused native handle. A zero native result is acceptance, not closure.
+ * This helper never frees resources or authorizes a new generation. */
+typedef struct {
+    uint32_t serial,attempts,last_native;
+    uint64_t first_ms,next_ms;
+    unsigned accepted;
+} audio_parent_close;
+typedef uint32_t (*audio_parent_close_request)(void *user);
+audio_result audio_parent_close_poll(audio_parent_close *c,uint32_t serial,
+    uint64_t now_ms,audio_parent_close_request request,void *user);
 #endif

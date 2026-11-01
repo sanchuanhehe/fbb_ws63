@@ -1372,3 +1372,13 @@ Post-fault PCM recovery candidate
   sample CRC and final pools; emits separate zero-fill/local fault-to-RX measures.
   Does not change control-result.json; full_acceptance remains false, including
   when formal_rx_resumed is true. No peer-ready calibration or E2E claim.
+
+Late parent close audit (recovery candidate)
+  audit_service_abi.py NEW --reconnect also extracts the public disconnect,
+  service wrapper and native queued release path; same dependencies/output as
+  the existing reconnect audit, read-only, no device reset/write.
+  test_host.py NEW --sanitize covers bounded close rejection retries, accepted
+  but unretired requests and new/stale transition serials. build_audio.py adds
+  three static native close call-site checks. Firmware fault polling issues
+  normal disconnect requests on the Host task; it never substitutes synthetic
+  completion or resource clearing. See docs/ws63_audio/reconnect-manager.txt.

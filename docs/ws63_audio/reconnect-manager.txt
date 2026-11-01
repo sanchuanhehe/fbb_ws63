@@ -136,3 +136,55 @@ Hardware milestone: actual post-reset reattach and formal PCM (2026-11-02)
   independent replays and recovery observations; both retained component source
   trees are byte-compared to6a0307888. verify.py retains the one-off collection
   command; formal build/campaign/parser tools and tests are tracked in Git.
+
+Late connected parent close candidate (2026-11-02, base7e20d016d)
+  Defect: fail() sent one disconnect only when the mailbox was already connected.
+  A connect completing later in stage99 could remain live and permanently block
+  safe retirement. Cancellation was not proof that the native create was stopped.
+
+  Rechecked pinned WS63 Host SHA b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0:
+  reconnect-cancel-abi-20261102-r1/ contains objects, relocation disassembly and
+  manifest. sle_srv_cm.c.obj:sle_disconnect_remote_device+0x30 finds the service
+  connection node; absent ->0x8000600a. +0x4a checks node+9, value2 ->return0
+  without another request. +0x94 calls uapi_gle_connection_release. Therefore0
+  is not disconnect completion (nor necessarily a newly queued request).
+  gle_cm_ui.c.obj:gle_connection_release_request+0x1a queues the original
+  gle_connection_release on the native FSM with gle_fsm_free_arg canceller;
+  +0x22 returns0. gle_cm_core.c.obj:gle_connection_release+0x20 looks up peer,
+  +0x6a tests link+1; nonzero takes the request-free path, zero changes it to2
+  and calls gle_access_link_release_request+0x7a. No interpretation of that
+  private byte as a verified connect-cancel state is made. This does not prove
+  an API for cancelling a native create before CONNECTED.
+
+  Recovery-only app/audio_control now keeps a lifetime CONNECTED transition
+  serial outside the per-attempt mailbox; duplicate CONNECTED while connected
+  keeps the same serial. Saturation quarantines, no wrap/new generation. The
+  Host stage99 poll observes late connections and requests normal native close.
+  core/audio_reconnect audio_parent_close_poll keeps acceptance separate from
+  retirement. At most3 rejected request attempts250ms apart; accepted requests
+  are not reposted. After2s it reports timeout while retaining ownership. These
+  are local engineering bounds, not changes to native protocol timers. A later
+  real disconnected callback can still finish the original cleanup; no synthetic
+  down event, pool clearing, native structure write or generation reset occurs.
+  A new transition serial gets its own request even if the native handle repeats.
+  Fault logs are bounded per transition/result, never per PCM frame.
+
+  host-reconnect-close-20261102-r1:51 ASan/UBSan models PASS. New cases cover late
+  connection, rejection retry spacing/limit, accepted-but-not-disconnected,
+  duplicate/stale/new serials, watchdog and clock overflow/backward movement.
+  build-pcm-close-node{1,2}-20261102-r1: both SDK builds and existing link checks
+  PASS; close-link-node{1,2}-20261102-r1.json adds3 checks to the9 recovery checks
+  (control calls policy, original disconnect callback, actual callback address).
+  Static/timer reports:stack-pcm-close-node{1,2}-20261102-r1 and
+  timer-pcm-close-node{1,2}-20261102-r1. Signed application hashes:
+    node1 65f3c578f4f77c29013790baec17a2b648fdaf0c5b4e7259f4e7eba7bbfcb103
+    node2 7a0b9d90faed5528c96e0961309c186d015af902447e0ee42871c90f6559fca6
+  The retained build source trees identify the dirty candidate; base hash alone
+  is insufficient. All artifact paths above are under artifacts/ws63-audio/.
+
+  This closes a fault-stage scheduling hole, NOT full application stop support.
+  Active application stop still uses fault teardown and needs graceful source
+  stop -> STOP -> RELEASE before parent close. Pre-attach retirement, native
+  seek/announce cancellation completion and late-connect hardware injection are
+  not validated. Do not advertise a successful stop on request acceptance or on
+  this watchdog. M0-M5 and the ordinary security/SLE/long-run gates stay open.

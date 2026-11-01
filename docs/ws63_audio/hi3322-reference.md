@@ -541,3 +541,16 @@ in `reconnect-manager.txt`. Local fault-to-RX observations are5366/8269ms; peer-
 origin is unverified and G has a zero-fill in each fault campaign. This is actual
 WS63 bounded recovery evidence, not complete recovery/security/long-run acceptance.
 Early-attempt cancellation/retry, teardown latency and packet loss remain work.
+
+## H22: Late connection closure remains separate from resource retirement
+
+Hi3322 release/disconnect separation (existing H17-H21 evidence) remains a design
+reference, not WS63 ABI evidence. WS63's own pinned release path was rechecked in
+`reconnect-cancel-abi-20261102-r1`: native request acceptance can precede a queued
+handler which finds no releasable link. A late CONNECTED after fault therefore
+needs a new Host-owned close attempt; it cannot be treated as already cancelled.
+Implementation: `audio_control.c` transition serial/fault poll and
+`audio_reconnect.c` bounded close policy. Models and both builds pass; native
+late-connect/cancel hardware behavior is not yet proven. The precise offsets,
+hashes, reproduction and outstanding graceful-stop work are recorded in
+`reconnect-manager.txt`. No Hi3322 timer, private offset or state byte was ported.
