@@ -36,6 +36,14 @@ static int audio_task(void *unused)
     osal_msleep(3000);
 #ifdef WS63_AUDIO_CONTROL_NODE
     r=ws63_native_work_configure(ws63_audio_control_poll,NULL);
+#ifdef WS63_AUDIO_PCM_STOP_TEST
+    if(r==AUDIO_OK && WS63_AUDIO_CONTROL_NODE==WS63_AUDIO_PCM_STOP_TEST) {
+        audio_result before_init=ws63_audio_control_request_stop();
+        osal_printk("[AUDIOCTRL] STOP_PREINIT result=%d node=%u tid=%ld irq=%d\r\n",
+            before_init,WS63_AUDIO_CONTROL_NODE,osal_get_current_tid(),osal_in_interrupt());
+        if(before_init!=AUDIO_E_STATE)return 0; /* test failure, no fake init */
+    }
+#endif
     if(r==AUDIO_OK) ws63_audio_control_init();
 #else
     r=ws63_native_work_configure(audio_host_poll,NULL);

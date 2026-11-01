@@ -17,6 +17,7 @@
 #include "audio_reconnect.h"
 static audio_reconnect reconnect;
 static unsigned endpoint_parked,stop_requested;
+static unsigned control_initialized;
 static uint64_t stop_requested_us;
 static audio_parent_close parent_close;
 /* Lifetime transition serial survives mailbox reuse; callback writes under IRQ
@@ -246,6 +247,7 @@ audio_result ws63_audio_control_request_stop(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();
+    if(!control_initialized) { osal_irq_restore(key);return AUDIO_E_STATE; }
     if(!stop_requested) { stop_requested_us=uapi_tcxo_get_us();stop_requested=1; }
     osal_irq_restore(key);
     ws63_native_work_notify();return AUDIO_OK;
@@ -262,8 +264,16 @@ static void recovery_poll(void)
     if(quiet!=AUDIO_OK)return;
     if(generation==UINT32_MAX) { audio_reconnect_cancel(&reconnect);return; }
     uint64_t t=now();
-    if(audio_reconnect_begin(&reconnect,t,quiet)!=AUDIO_OK)return;
     key=osal_irq_lock();
+    /* A task callback can request cancellation while the read-only native
+     * retirement checks run. Linearize retry admission and mailbox publication
+     * with stop acceptance; never use the earlier stop/connected snapshot here. */
+    if(stop_requested || mailbox.connected || connection_serial_fault) {
+        unsigned cancelled=stop_requested;osal_irq_restore(key);
+        if(cancelled)audio_reconnect_cancel(&reconnect);
+        return;
+    }
+    if(audio_reconnect_begin(&reconnect,t,quiet)!=AUDIO_OK) { osal_irq_restore(key);return; }
     unsigned enabled=mailbox.enable;errcode_t status=mailbox.enable_status;
     memset(&mailbox,0,sizeof(mailbox));mailbox.enable=enabled;mailbox.enable_status=status;
     ++generation;osal_irq_restore(key);
@@ -638,7 +648,14 @@ void ws63_audio_control_init(void)
        !check(sle_connection_register_callbacks(&connection_callbacks),"connection_callbacks") ||
        !check(ssapc_register_callbacks(&client_callbacks),"client_callbacks") ||
        !check(ssaps_register_callbacks(&server_callbacks),"server_callbacks") || !check(enable_sle(),"enable")) return;
-    stage=1; deadline=now()+15000;
+    uint64_t initial_deadline=now()+15000;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    unsigned key=osal_irq_lock();
+    stage=1;deadline=initial_deadline;control_initialized=1;
+    osal_irq_restore(key);
+#else
+    stage=1;deadline=initial_deadline;
+#endif
 }
 void ws63_audio_control_poll(void *unused)
 {

@@ -406,3 +406,22 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_reconnect PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME reconnect_retirement_backoff_cancel COMMAND test_reconnect)
+
+# Exercise the production control entry points with native boundaries modeled.
+# Section GC removes unrelated hardware campaign paths, not the tested bodies.
+add_executable(test_control_stop tests/test_control_stop.c)
+target_include_directories(test_control_stop PRIVATE include core app platform tests/native_stubs)
+if(AUDIO_SDK_HEADERS)
+    target_include_directories(test_control_stop PRIVATE "${AUDIO_SDK_HEADERS}")
+else()
+    target_include_directories(test_control_stop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
+endif()
+target_compile_options(test_control_stop PRIVATE -Wall -Wextra -Werror -UNDEBUG -ffunction-sections -fdata-sections)
+target_link_options(test_control_stop PRIVATE -Wl,--gc-sections)
+target_link_libraries(test_control_stop PRIVATE ws63_audio_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_control_stop PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_control_stop PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME control_stop_init_retry_publication COMMAND test_control_stop)

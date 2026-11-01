@@ -31,6 +31,15 @@ def trace(node=1,stop_node=1):
 
 
 class StopEvidence(unittest.TestCase):
+    def test_explicit_preinit_probe_requires_rejection_before_control_init(self):
+        for node in (1,2):
+            raw=trace(node,node)
+            marker=f'[AUDIOCTRL] STOP_PREINIT result=-3 node={node} tid=16 irq=0\n'.encode()
+            good=raw.replace(b'[AUDIOCTRL] BOOT ',marker+b'[AUDIOCTRL] BOOT ')
+            self.assertTrue(application_stop_checks(good,node,node,SERVICE,True)['pass'])
+            for bad in (raw,good.replace(b'result=-3',b'result=0'),good.replace(marker,marker+marker),raw+marker):
+                self.assertFalse(application_stop_checks(bad,node,node,SERVICE,True)['pass'])
+            self.assertTrue(application_stop_checks(trace(3-node,node),3-node,node,SERVICE,True)['pass'])
     def test_both_initiators_and_peers(self):
         for stop in (1,2):
             for node in (1,2):

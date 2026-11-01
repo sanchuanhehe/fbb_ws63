@@ -1400,3 +1400,11 @@ Application-initiated active PCM stop (test fixture)
   It does not alter historical node1-only method/response predicates; their
   failures remain visible in node2-initiated trials. All evidence outputs are
   read-only fresh replays, with original reports retained.
+  New --pcm-stop-node builds also mark pcm_preinit_stop_probe and call the public
+  stop API before initialization on the selected node. They require STATE, then
+  continue normal initialization and the40th-RX stop test. Normal builds do not
+  execute it; old logs without the manifest opt-in retain their prior checks.
+  test_host.py now retains three additional SDK connection/discovery headers and
+  runs the actual control init/stop/retry functions with modeled native boundaries.
+  See application-stop.txt for the critical-section race and the limits of this
+  host model. The public stop request performs no synchronous cleanup or wait.

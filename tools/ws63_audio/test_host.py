@@ -20,7 +20,8 @@ def main():
     source=ROOT/'src/application/ws63/ws63_audio';shutil.copytree(source,out/'source')
     sdk=out/'sdk-headers';sdk.mkdir()
     inputs=[ROOT/'src/include/errcode.h']+[ROOT/'src/include/middleware/services/bts/sle'/n for n in
-        ('sle_common.h','sle_ssap_stru.h','sle_ssap_client.h','sle_ssap_server.h','sle_errcode.h')]
+        ('sle_common.h','sle_ssap_stru.h','sle_ssap_client.h','sle_ssap_server.h','sle_errcode.h',
+         'sle_connection_manager.h','sle_device_discovery.h','sle_low_latency.h')]
     for header in inputs:shutil.copy2(header,sdk/header.name)
     shutil.copy2(__file__,out/'driver.py')
     shutil.copy2(Path(__file__).with_name('provenance.py'),out/'provenance.py')

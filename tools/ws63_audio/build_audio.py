@@ -585,6 +585,7 @@ def main():
         'pcm_session_audit':a.pcm_session,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
+        'pcm_preinit_stop_probe':bool(a.pcm_stop_node),
         'hci_fragment_probe':a.hci_fragment_probe,
         'pcm_host_stack_bytes':8192 if a.pcm_session else None,
         'iob_reject_audit': bool(a.control_node) and not a.iob_establish and not a.service_channel, 'iob_establish_audit':a.iob_establish,'channel_owner_audit':a.iob_establish,'event_map_audit':a.iob_establish,'iob_parent_loss_audit':a.iob_parent_loss,

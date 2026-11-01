@@ -45,7 +45,7 @@ def application_stop_wire_checks(data,node,stop_node,service):
         m[4]==b'04020102' and r[3]==b'040201000200')
 
 
-def application_stop_checks(data,node,stop_node,service=None):
+def application_stop_checks(data,node,stop_node,service=None,preinit_probe=False):
     """Independent short stop observation; never changes the PCM verdict."""
     def rows(prefix,tag):
         marker=b'['+prefix+b'] '+tag+b' '
@@ -71,6 +71,12 @@ def application_stop_checks(data,node,stop_node,service=None):
                 all(ends[0][1].get(k)==0 for k in ('fault','bad','duplicate','irq')),
             'no_fault_or_reconnect':not any(k in data for k in (b'[AUDIOCTRL] FAIL ',b'[AUDIOCTRL] RECOVERY_BEGIN ',b'[AUDIOPCM] RESUME '))}
     metrics={}
+    if preinit_probe:
+        early=rows(b'AUDIOCTRL',b'STOP_PREINIT')
+        checks['preinit_request_rejected']=(not early if node!=stop_node else
+            len(early)==1 and early[0][0]<data.find(b'[AUDIOCTRL] BOOT ') and
+            early[0][1].get('result')==-3 and early[0][1].get('node')==node and
+            early[0][1].get('tid',0)>0 and early[0][1].get('irq')==0)
     if checks['single_stream_stop_release']:
         start,stop,release=[ops[o][0] for o in (3,4,5)]
         checks['ordered_real_completion']=(start[0]<stop[0]<release[0] and len(down)==1 and release[0]<down[0][0] and

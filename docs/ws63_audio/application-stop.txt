@@ -168,3 +168,55 @@ Next cancellation obligations
   faults rather than rolling back normally. Test backoff cancellation, simultaneous
   STOP, source/credit backpressure and late connections on hardware, then return
   to continuous PCM, recovery timing,security and ordinary SLE. M0-M5 ACTIVE.
+
+Pre-initialization refusal and retry publication fix (basefbf18748,2026-11-02)
+  The earlier stage0 defect is now corrected in the candidate: stop returns
+  AUDIO_E_STATE before control initialization publishes readiness. It does not
+  latch stop intent, read a request timestamp or wake Host work. Readiness is
+  published with stage1 under the same IRQ lock after callback registrations and
+  the enable_sle request return success. This is not an assertion that the later
+  asynchronous SLE-enable callback succeeded. Initialization failure also leaves
+  the stop API unavailable. The private initializer remains a boot-only entry;
+  normal recovery reuses the existing local service database instead of rerunning it.
+
+  Reconnect previously used a stop/connected snapshot taken before native
+  quiescence checks. A new stop or CONNECTED could arrive during those checks.
+  The Host now rechecks stop, connection and serial-fault state under the IRQ
+  lock immediately before audio_reconnect_begin and mailbox/generation publication.
+  That pure policy call and bounded publication share the stop-acceptance lock;
+  native quiescence calls remain outside it. Cancellation accepted before this
+  point prevents the new generation. A request after publication belongs to the
+  next attempt and is processed by the existing cancellation path; no claim of
+  cancelling an already-issued native connect is made.
+
+  tests/test_control_stop.c compiles the actual production audio_control.c with
+  real SDK headers. It invokes real init, request_stop and recovery_poll, models
+  native registrations/quiescence only, and fails on unexpected service traffic.
+  Section GC removes unrelated hardware campaign paths, not the tested bodies;
+  ASan/UBSan remain enabled. Tests cover each of5 initialization failures,
+  stop calls from inside initialization, ISR refusal, accepted duplicate timestamp,
+  stop/CONNECTED inserted during quiescence, already-cancelled backoff, and an
+  uncancelled retry publishing a fresh mailbox/generation. It is a control model,
+  not native firmware/radio cancellation proof.
+  host-stop-admission-20261102-r2:52 models PASS. r1 retained a model link failure
+  from four missing unexecuted service-boundary stubs; those now assert if invoked.
+  test_host.py retains connection/discovery/low-latency SDK headers as dependencies.
+
+  Existing --pcm-stop-node fixture now calls request_stop before control_init on
+  the selected device, requires STATE, then initializes normally and later calls
+  stop from the40th formal RX callback. pcm_preinit_stop_probe explicitly marks
+  new manifests/campaigns; old logs are not retroactively required to have it.
+  STOP_PREINIT precedes control BOOT. Missing, accepted, duplicate or late probe
+  records fail the independent observation.35 PCM parser tests PASS in
+  stop-admission-parser-20261102-r1.log. Normal firmware has no probe call.
+
+  build-pcm-stop-admission-node{1,2}-20261102-r1, stop target2: both cross-builds,
+  13 recovery call-site checks and stack/timer audits PASS. SRAM input69630B,
+  writable69616B (+4B readiness flag); selected OPEN2480B, not a complete bound.
+  Signed images:
+    node1 b5234ac5cb4bc7e99960d6afdee1f9f41fcf45cc1592b89d3839af40437855f1
+    node2 1f10ac58feaf30b14216eebf890ca1dcbb8c7eb68083b05ea6b0aa3aee8b9b2e
+  Reproduce with the existing stop-node2 build/test/campaign commands above.
+  All names refer to artifacts/ws63-audio/. Hardware results still pending here;
+  partial commissioning rollback, backoff/late-create hardware cancellation and
+  simultaneous STOP remain separate work, not implied by model admission checks.

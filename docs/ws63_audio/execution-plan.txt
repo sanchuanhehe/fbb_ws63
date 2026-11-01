@@ -498,3 +498,10 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   original count/TX/role-fixed gates remain FAIL. See application-stop.txt and
   application-stop-evidence-20261102-r1. Next:stage0 cancellation acceptance,
   partial rollback/backoff/simultaneous/late-connect tests; M0-M5 still ACTIVE.
+2026-11-02 stop admission/retry publication candidate, basefbf18748:
+  Fix stage0 false acceptance; readiness published only after registrations and
+  enable request succeed. Recheck stop/current connection inside final retry
+  publication critical section.52 sanitized actual-control/core models and35
+  PCM parser tests pass; both stop-target2 builds pass, hardware pending.
+  Explicit pre-init probe extends the existing default-off application stop
+  fixture. Partial commissioning and full cancellation/recovery/M0-M5 remain open.

@@ -240,3 +240,13 @@ Fault regression after late-close change (source4f737feb0, 2026-11-02)
   --reset-client-after-stream-ms 400 instead. Run through the existing hardware
   venv Python; it resets devices. Independent read-only commands are documented
   above. Original failure logs/results are preserved.
+
+2026-11-02 retry publication race candidate (basefbf18748)
+  Stop acceptance is now unavailable before successful native registration/enable
+  request initialization; no latent pre-init cancellation can poison startup.
+  After native quiescence checks, recheck cancellation/live connection/serial
+  fault under IRQ lock and publish retry policy+new mailbox/generation in that
+  same bounded section. Native APIs remain outside the lock. Actual production
+  control model injects stop/CONNECTED during quiescence and verifies no retry
+  publication;52 sanitized Host models pass. See application-stop.txt for exact
+  scope, build identities, test-only pre-init probe and unverified boundaries.
