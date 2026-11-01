@@ -751,7 +751,7 @@ retain the earlier diagnostic comparison, not a new buffering policy.
  python3 tools/ws63_audio/test_host.py HOST_RUN --sanitize
  python3 tools/ws63_audio/test_service_config_evidence.py
  python3 tools/ws63_audio/test_control.py
-25 C host groups,3 configuration evidence groups and15 earlier evidence groups.
+25 C host groups,4 configuration evidence groups and15 earlier evidence groups.
 The Python independent checker requires actual per-AP bytes, serving, handle
 correlation, task context, cleanup and cross-board matching. All evidence and
 firmware remain in artifacts/ws63-audio; see docs/ws63_audio/service-owner-milestone.txt.

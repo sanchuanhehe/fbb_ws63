@@ -67,3 +67,7 @@ artifacts/ws63-audio/pcm-close-milestone/release.json，提交后写入精确源
 不得因此关闭M0～M5：正向配置方法/状态事件/正式会话桥接、所有错误回收路径、
 持续漂移与恢复、640B无线重配置、加密/MIC、60ms数字sink与校准后100ms期限、
 长测/启停1000次/故障100次、完整普通SLE及第三方仍待验收。5ms不声明为已支持。
+
+2026-11-01补充：service-owner-hardware.txt的正向r2真实76/80及TXPD异常，
+均完成IOB终止/解绑、父链/SSAP清理后报告pcm_verdict_after_cleanup失败；
+这一特定负面硬件出口已验证，全部异常出口/资源归因仍未完成。原失败不覆盖。

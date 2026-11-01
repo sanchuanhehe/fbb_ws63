@@ -76,9 +76,15 @@ void audio_service_catalog_service(const ssapc_find_service_result_t *p,errcode_
 {
     if(!p || status)return;
     if(number(&p->uuid)!=0x0605)return;
-    osal_printk("[AUDIOCTRL] SERVICE_DB_FOUND first=%u last=%u len=%u uuid=",p->start_hdl,p->end_hdl,p->uuid.len);
-    for(unsigned n=0;n<16;n++)osal_printk("%02x",p->uuid.uuid[n]);
-    osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    /* One bounded log call avoids other task logs splitting this evidence
+     * record between individual UUID bytes. Never suppress unrelated logs. */
+    static const char hex[]="0123456789abcdef";char value[33];
+    for(unsigned n=0;n<16;n++) {
+        value[2*n]=hex[p->uuid.uuid[n]>>4];value[2*n+1]=hex[p->uuid.uuid[n]&15u];
+    }
+    value[32]=0;
+    osal_printk("[AUDIOCTRL] SERVICE_DB_FOUND first=%u last=%u len=%u uuid=%s irq=%d\r\n",
+        p->start_hdl,p->end_hdl,p->uuid.len,value,osal_in_interrupt());
     unsigned k=osal_irq_lock();
     if(number(&p->uuid)==0x0605) { ++catalog.services;catalog.first=p->start_hdl;catalog.last=p->end_hdl; }
     osal_irq_restore(k);

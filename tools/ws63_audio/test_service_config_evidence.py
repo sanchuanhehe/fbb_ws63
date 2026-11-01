@@ -58,5 +58,29 @@ class ConfigurationEvidence(unittest.TestCase):
         opposite['served_replies']=[]
         self.assertFalse(config_pair_matches(pair))
 
+    def test_extended_property_discovery_and_serving(self):
+        from lifecycle_evidence import property_checks
+        values={0x1015:'01010000',0x1016:'02020000',0x1019:'012122002300',
+                0x101a:'0100000000001401020400020102030101040102050101060240010101000000',
+                0x1077:'01000000',0x101f:'022125002600',
+                0x1020:'0100000000001401020400020102030101040102050101060240010101000000',
+                0x1078:'01000000',0x1063:b'WS63 PCM source'.hex(),0x106f:'09'}
+        handles=[19,20,33,34,35,36,37,38,49,50]
+        lines=['PCM_PROPERTY_SERVICE uuid=0605 first=16 last=20 irq=0',
+               'PCM_PROPERTY_SERVICE uuid=0606 first=32 last=38 irq=0',
+               'PCM_PROPERTY_SERVICE uuid=0614 first=48 last=50 irq=0']
+        for (u,value),h in zip(values.items(),handles):
+            lines += [f'PCM_PROPERTY_LOCAL uuid={u:04x} handle={h} irq=0',
+                      f'PCM_PROPERTY_READ uuid={u:04x} handle={h} length={len(value)//2} value={value} irq=0',
+                      f'PCM_PROPERTY_SERVE handle={h} request=1 status=0 length={len(value)//2} result=0 irq=0']
+        for h in (19,20):
+            for n in (4,74,4,74,4):
+                lines.append(f'PCM_PROPERTY_SERVE handle={h} request=1 status=0 length={n} result=0 irq=0')
+        log=('\n'.join(lines)+'\n').encode();checks,row=property_checks(log,True)
+        self.assertTrue(all(checks.values()),checks);self.assertEqual(row['peer_media'],9)
+        self.assertFalse(all(property_checks(log,False)[0].values()))
+        self.assertFalse(all(property_checks(log.replace(b'length=74',b'length=4',1),True)[0].values()))
+        self.assertFalse(all(property_checks(log.replace(b'uuid=106f handle=50',b'uuid=106f handle=49'),True)[0].values()))
+
 
 if __name__=='__main__':unittest.main()

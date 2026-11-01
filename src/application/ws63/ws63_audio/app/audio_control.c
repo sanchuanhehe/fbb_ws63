@@ -474,12 +474,15 @@ void ws63_audio_control_poll(void *unused)
             if(result.result!=AUDIO_OK) { fail("classification_complete",(unsigned)result.result);return; }
         }
 #endif
+        /* Preserve the one-second reference comparison independently of the
+         * variable-duration service commissioning campaign. The observation
+         * helper records each sample only once across subsequent BUSY polls. */
+        if(!clock_observation(2)) return;
 #ifdef WS63_AUDIO_SERVICE_CONFIG
         audio_result session=audio_service_session_peer(client_id,conn);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("service_config_peer",(unsigned)session);return; }
 #endif
-        if(!clock_observation(2)) return;
         if(ws63_native_ssap_handle_exists(0xffff)) { fail("test_handle_exists",0xffff); return; }
         audio_result r=ws63_native_ssap_call(lcid,0xffff,0,NULL,0);
         if(r==AUDIO_E_BUSY) return;

@@ -178,10 +178,14 @@ post-commit release.json binds exact committed component bytes to candidate hash
 Never relabel earlier dirty-source binaries as having a different source revision.
 Only selective local commits are authorized; do not push or mix unrelated changes.
 
-Pre-channel configuration owner (2026-11-01; hardware gate pending)
+Pre-channel configuration owner (2026-11-01; partial hardware evidence)
 ----------------------------------------------------------------
 service-owner-milestone.txt records per-session/AP state,1017 method dispatch,
 actual AP readback and partial0614 media identity.25 host groups and both node
-builds pass. Stale completions no longer fault a newer session. Positive RF
-configuration remains a separate gate; OPEN/START/STOP/full MCP and public ISO
-admission remain incomplete. Existing PCM fixture is not service-controlled.
+builds pass. Stale completions no longer fault a newer session. Both physical
+role mappings now pass11 standard method transactions and10 actual AP reads
+per board, plus configuration release. service-owner-hardware.txt retains the
+initial observation failures and the final forward PCM76/80 and TXPD9->10
+failure; negative verdicts now finish native/parent cleanup on hardware. The
+reverse80/80 short pass does not erase the forward failure. OPEN/START/STOP,
+full MCP and public ISO admission remain incomplete; PCM is a separate fixture.

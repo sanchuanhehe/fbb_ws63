@@ -1,0 +1,90 @@
+标准PCM配置方法的两板验证
+========================
+2026-11-01，Asia/Singapore；实现提交ad4852c681e4994d7b1e72024b622d5652384c85。
+保持M0～M5 active；本轮是预通道配置验证，未完成正式会话驱动的ISO或PCM业务。
+
+首次失败必须保留
+----------------
+flash-service-session-301-node1-20261101-r1：921600串口烧录在offset0x12a000、
+block169重试耗尽，工具自动降速未能取得SEBOOT，exit1；不是协议运行失败。
+确认烧录进程退出后，以460800重烧同一应用镜像成功（r2）；305随后同速成功。
+未改写ROM/原始备份/其他分区；包内loaderboot用于下载过程，应用目标0x230000。
+
+control-service-session-forward-20261101-r1整体FAIL，独立回放一致；301=node1/G，
+305=node2/T。每端11次配置方法、10次AP读回、双端逐字节匹配、配置释放通过。
+其后夹具每方向80/80帧、25600B，源跨度811/821ms，内容/重复/乱序/ISR错误0，
+IOB/父链/SSAP清理完整。不能因此把整轮标成通过。
+失败项：两端radio_reference_advances及305的service_standard_uuid。
+新增配置流程放在CLOCK_REFERENCE两次观测之间，使G间隔25840个125us单位
+（3.23s），T间隔24720（3.09s），超过原用于约1秒比较的3秒上限。移动第二次
+观测到约定等待完成后、配置请求之前；helper本来只记录一次，不改无线时钟、
+周期、超时、缓存或验收阈值。UUID打印原先逐字节调用，温度日志插入中间；改成
+33字节有界十六进制串单次打印，不关中断、不屏蔽温度日志、不清洗原始串口。
+原失败独立回放和configuration-scope.json保留子项与总体差异。
+
+修复候选
+--------
+build-service-session-node{1,2}-20261101-r2：顺序RISC-V构建与ABI审计通过，
+95份组件文件分别与当前源码逐字节匹配；精确提交关联见service-owner-milestone。
+node1镜像02f01102b96ded298f880690554d6add0e16ef78253c56010b4903e4739f8347
+node2镜像e1dd07bc92cf0bcf8e95beb737c0c6f2c837a4e0b8523d1d4295afabd37ddc03
+新增配置证据测试现4项（含多组负例），旧分析器15项通过；旧pcm-close正反两轮
+经新工具回放仍PASS，保存service-owner-regression.json，不替代新的硬件执行。
+主机模型25组结果见service-owner-milestone.txt；不把模型或日志回放称为RF测试。
+
+复现
+----
+工具说明见tools/ws63_audio/README.txt的Pre-channel PCM configuration owner。
+使用已记录构建选项，--control-node分别1/2；应用烧录采用--entry ws63-audio
+--baud 460800。固定串口映射devices.json。
+control_campaign.py RUN --node1-build BUILD1 --node2-build BUILD2 --client-serial
+23121301 --seconds 60；反向先交换两板镜像，并将
+client-serial改为23121305。每轮只运行一次80帧夹具，seconds为采集上限非持续业务时长。
+原始命令/复位/烧录SHA/UART在artifacts/ws63-audio对应目录，离线analyze_control.py
+--output指定独立结果，不覆盖初判。
+
+持续边界
+--------
+配置后ISO OPEN仍明确拒绝。后续80帧是原控制夹具触发，不是配置驱动的公开PCM接口；
+原生TX回收仍分类expired，不能作为对端ACK或正式Host完成状态。音频状态事件、
+ISO通道开启/开始/停止/释放桥接、640B重配置、加密/MIC、漂移/重同步、数字sink与
+时钟误差上界、普通SLE完整回归、小时/24小时长测和千次启停均尚未通过。
+GT-TE配置工作与本仓库分离；本阶段没有使用GT-TE替代两板或认证验收。
+
+正向修复候选结果（未通过PCM）
+----------------------------
+control-service-session-forward-20261101-r2及独立回放均FAIL，301=G、305=T。
+两端配置相关全部检查、发现/属性及校准前时钟观测均通过；每端11个方法事务、
+10个配置读回、配置释放及双板请求/响应字节一致。旧时钟/UUID观测失败已消除。
+
+实际PCM结果：301收到80/80、25600B、跨度811ms，但TXPD9->10；305收到76/80、
+24320B、跨度820ms、TXPD9->9。两端buf6->6，错误内容/重复/乱序/ISR均0；
+305缺4帧仍严格计失败，不能以剩余内容正确覆盖。初始8帧计数均连续；现有快照
+没有完整80帧丢失位图，不能定位缺失序号或声称已证明空口/Host/调度根因。
+全局TXPD增加不等同于泄漏、双释放或已正确回收；可能包含异步ACB所有者变化，
+目前未归因，不能仅放宽等值检查而通过。下一步增加分所有者/阶段的有界观测。
+
+两端均PCM_PDU_VERDICT=-11、retired=1；IOB_END中G term_tx=1/term_ack=1、
+T term_rx=1、双方term_failed=0、unbound=1、SED type0，RX used0；随后均完成
+PCM_CONFIG_CLOSE、PARENT_RETIRED、CLOCK_RETIRED、LLCP_END、END，最终报告
+FAIL pcm_verdict_after_cleanup。独立检查pcm_failed_after_cleanup及
+pcm_retirement_order均true。这是真机负面内容/资源判定后的清理证据，补上
+pcm-close-milestone的这一特定缺口；不意味着所有失败出口或资源对账通过。
+
+交换物理角色结果
+----------------
+control-service-session-reverse-20261101-r1及独立回放均PASS；305=node1/G，301=node2/T。
+两端各11次配置方法、10次AP读回，配置/媒体身份/句柄/属性/双板字节匹配与释放通过。
+每方向80/80帧、25600B，源提交跨度810/820ms；内容/重复/乱序/ISR错误0，
+periodic used0。G TXPD10->10、T9->9，buffer均6->6；IOB/父链/SSAP正常清理。
+本轮短测不能抵消正向76/80及TXPD9->10，不能宣称双角色稳定性或M2通过。
+当前板上为此反向映射；所有烧录与campaign进程均已退出。原始证据目录及修复源码
+提交号、构建快照一致性和哈希统一登记到service-owner-milestone/release.json。
+
+下一实现顺序
+------------
+1. 保留正向失败，补充任务回调80帧接收位图及阶段/所有者资源观测，避免只靠前8帧
+   采样或全局空闲总数归因；继续验证内容失败后的安全清理。
+2. 将已验证1017配置状态接到正常ISO OPEN及异步完成、标准状态事件，继而START/
+   STOP/RELEASE；不能用现有独立夹具假装配置驱动业务。
+3. 接公开PCM提交/任务接收/数字sink、完整同步恢复与加密；原M0～M5长测/回归不变。
