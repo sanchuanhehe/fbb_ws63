@@ -38,6 +38,7 @@ class StopEvidence(unittest.TestCase):
         variants=[b'',raw+raw,raw.replace(b'credits=2',b'credits=1'),
                   raw.replace(b'returned=1',b'returned=0'),raw.replace(b'submitted_final=40',b'submitted_final=41'),
                   raw.replace(b'finished_us=1100000',b'finished_us=3100000'),
+                  raw.replace(b'finished_us=1100000',b'finished_us=3000000'),
                   raw.replace(b'finished_us=1100000',b'finished_us=900000'),
                   raw.replace(b'received=40 tid=15',b'received=40 tid=9'),
                   raw.replace(b'op=5 result=0',b'op=5 result=-8'),

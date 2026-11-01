@@ -289,6 +289,26 @@ static void application_stop(unsigned node)
     /* Only a real backend retirement permits this borrowed TX to return. */
     assert(audio_backend_tx_done(&core,endpoint.tx.generation,1,AUDIO_E_CANCELLED)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && core.stats.tx_used==0 && core.stats.credits==2);
+
+    /* Completed RELEASE can arrive between endpoint polls. A late aggregate
+     * completion must fault even when its individual operation was on time. */
+    init(node);
+    assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
+    clock_us=endpoint.stop_due-100;
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
+    clock_us=endpoint.stop_due;
+    assert(audio_poll(&core)==AUDIO_OK && endpoint.phase==DONE && endpoint.fault==AUDIO_E_TIMEOUT);
+    assert(endpoint.stop_finished==clock_us && audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT);
+    assert(audio_poll(&core)==AUDIO_OK && audio_get_state(&core)==AUDIO_FAULTED);
+    assert(!core.stats.tx_used && core.stats.credits==2);
+
+    init(node);
+    assert(audio_pcm_endpoint_request_stop(clock_us+1)==AUDIO_E_STALE);
+    /* Host scheduling time is charged to the original application request. */
+    assert(audio_pcm_endpoint_request_stop(clock_us-100)==AUDIO_OK);
+    assert(endpoint.stop_due==clock_us-100+2000000u);
 #endif
 }
 int main(void)

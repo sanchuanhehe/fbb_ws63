@@ -58,7 +58,7 @@ def application_stop_checks(data,node,stop_node):
                 q.get('result')==q.get('irq')==0 and q.get('received')==40 and q.get('tid')==15 and
                 c.get('result')==c.get('irq')==k.get('irq')==0 and c.get('generation')==k.get('generation')==1)
             elapsed=r.get('finished_us',0)-r.get('started_us',0)
-            checks['source_stopped_within_deadline']=(0<=elapsed<=2000000 and r.get('started_us',0)>0 and
+            checks['source_stopped_within_deadline']=(0<=elapsed<2000000 and r.get('started_us',0)>0 and
                 r.get('submitted_at_request')==r.get('submitted_final') and r.get('submitted_final',0)>0 and
                 r.get('fault')==r.get('state')==r.get('irq')==0)
             metrics={'request_to_local_release_us':elapsed,'source_submissions':r.get('submitted_final')}

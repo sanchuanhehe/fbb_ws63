@@ -72,3 +72,20 @@ Reproduction
   request, complete STOP/RELEASE before disconnect, fixed request deadline/source
   gate, public/native credit accounting, and no reconnect in the captured interval.
   It does not prove indefinite cancellation or alter throughput/security/M5 gates.
+
+Aggregate deadline follow-up (after4db97993)
+  A RELEASE completion arriving between endpoint polls could previously set DONE
+  before the endpoint checked the whole application stop deadline. The RELEASE
+  callback now records its actual local completion time and faults when it reaches
+  or exceeds the original2-second deadline, even if the operation itself met its
+  independent1-second budget. Report time cannot turn a late completion into a
+  successful stop or a timely completion into a late one. The native teardown
+  result is not rewritten: the outer application aggregate can fail after a real
+  RELEASE; its APP_STOP_RESULT fault and core fault report retain that distinction.
+  host-application-stop-20261102-r3:51 sanitized models PASS, including exact
+  deadline RELEASE arriving before the next endpoint poll, future request origin
+  refusal and Host scheduling delay charged to the original request time.
+  application-stop-parser-20261102-r3.log:2 tests PASS; exact2s is a failure.
+  First G-initiated hardware run on4db97993 completed in480629us with complete
+  STOP/RELEASE and clean pools on both ends; full evidence follows separately.
+  Node2-stop r1 builds predate this aggregate deadline fix and are not flashed.

@@ -28,7 +28,7 @@ static struct {
     audio_stream_handle tx,rx;
     unsigned node,phase,pending,reported,last_request;
     unsigned stop_requested,stop_submitted;
-    uint64_t stop_due;
+    uint64_t stop_due,stop_finished;
     audio_result fault;
     uint64_t origin,last_stack;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -177,7 +177,18 @@ static void event_inner(void *u,const audio_event *e)
 #endif
         endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
     case AUDIO_RELEASE:
-        endpoint.fault=ws63_native_deadline_cancel();endpoint.phase=DONE;break;
+        endpoint.fault=ws63_native_deadline_cancel();endpoint.phase=DONE;
+        if(endpoint.stop_requested) {
+            endpoint.stop_finished=uapi_tcxo_get_us();
+            if(endpoint.stop_finished>=endpoint.stop_due && !endpoint.fault) {
+                /* RELEASE's own per-operation deadline is not the whole
+                 * application's STOP/RELEASE budget. Do not hide late completion
+                 * merely because the next endpoint poll sees DONE. */
+                endpoint.fault=AUDIO_E_TIMEOUT;
+                (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
+            }
+        }
+        break;
     }
 }
 static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -267,7 +278,8 @@ static void report(void)
     if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
     if(endpoint.stop_requested)
         osal_printk("[AUDIOPCM] APP_STOP_RESULT started_us=%llu finished_us=%llu submitted_at_request=%u submitted_final=%u state=%u fault=%d irq=0\r\n",
-            (unsigned long long)(endpoint.stop_due-2000000u),(unsigned long long)uapi_tcxo_get_us(),
+            (unsigned long long)(endpoint.stop_due-2000000u),
+            (unsigned long long)(endpoint.stop_finished?endpoint.stop_finished:uapi_tcxo_get_us()),
             endpoint.stop_submitted,endpoint.submitted,audio_get_state(endpoint.context),endpoint.fault);
     osal_printk("[AUDIOPCM] SESSION id=%u parent=%u endpoint_scope=session core_stats_scope=lifetime pattern_base=%u irq=0\r\n",
         endpoint.session,endpoint.parent_generation,endpoint.pattern_base_generation);
