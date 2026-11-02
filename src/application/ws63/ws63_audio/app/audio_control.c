@@ -104,6 +104,10 @@ static audio_result property_connection_error;
 static uint32_t clock_sequence;
 static unsigned clock_samples;
 static ws63_iob_parent first_parent;
+#ifdef WS63_AUDIO_PCM_SESSION
+static uint64_t clock_observe_at,clock_observe_deadline;
+static unsigned clock_observe_failed;
+#endif
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -400,6 +404,7 @@ static void recovery_poll(void)
     ++generation;osal_irq_restore(key);
     method_done=method_ok=bound=reported_down=fault_control_retired=attempt_acquired=0;
     property_connection_error=AUDIO_OK;clock_sequence=clock_samples=0;
+    clock_observe_at=clock_observe_deadline=0;clock_observe_failed=0;
     memset(&first_parent,0,sizeof(first_parent));lcid=0;native_acb=UINT16_MAX;
     stage=1;deadline=t+15000;not_before=0;
     osal_printk("[AUDIOCTRL] RECOVERY_BEGIN generation=%u attempt=%u elapsed_ms=%llu irq=0\r\n",
@@ -549,25 +554,24 @@ static void log_parent(unsigned sample,const ws63_iob_parent *parent,audio_resul
         parent->duration_88_ticks,parent->duration_92_ticks,parent->timeout_native,
         parent->address_type,peer,wire,sed,prior,osal_in_interrupt());
 }
-static int clock_observation(unsigned sample)
+/* Keep diagnostic scratch out of the control/OPEN caller's fixed stack frame. */
+static __attribute__((noinline)) audio_result sample_clock_reference(unsigned sample)
 {
-    if(clock_samples>=sample) return 1;
+    if(clock_samples>=sample) return AUDIO_OK;
     ws63_iob_parent parent;
     audio_result status=ws63_native_llcp_parent(native_acb,generation,&parent);
-    if(status==AUDIO_E_BUSY || status==AUDIO_E_STALE) return 0;
-    if(status!=AUDIO_OK) { fail("parent_context",(unsigned)status);return 0; }
+    if(status!=AUDIO_OK) return status;
     audio_radio_reference r=parent.reference,current;
     status=ws63_native_llcp_parent_validate(&parent,&current);
-    if(status==AUDIO_E_BUSY || status==AUDIO_E_STALE) return 0;
-    if(status!=AUDIO_OK) { fail("parent_revalidation",(unsigned)status);return 0; }
+    if(status!=AUDIO_OK) return status;
     audio_result prior=sample==1?AUDIO_OK:ws63_native_llcp_parent_validate(&first_parent,&current);
-    if(prior==AUDIO_E_BUSY) return 0;
-    if(prior!=AUDIO_OK && prior!=AUDIO_E_STALE) { fail("parent_prior",(unsigned)prior);return 0; }
-    if(sample==1) first_parent=parent;
+    if(prior!=AUDIO_OK && prior!=AUDIO_E_STALE) return prior;
     uint32_t instant=(r.remote_tick+800u)&AUDIO_RADIO_MASK;
     uint64_t t=uapi_tcxo_get_us();audio_radio_instant target;
     status=audio_radio_project(&r,generation,t,instant,37,&target);
-    if(status!=AUDIO_OK || r.sequence<=clock_sequence) { fail("clock_projection",(unsigned)status);return 0; }
+    if(status!=AUDIO_OK) return status;
+    if(r.sequence<=clock_sequence) return AUDIO_E_BUSY;
+    if(sample==1) first_parent=parent;
     clock_sequence=r.sequence;
     clock_samples=sample;
     osal_printk("[AUDIOCTRL] CLOCK_REFERENCE sample=%u generation=%u role=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u age_us=%u instant=%u delay_us=37 projected=%u projected_fine=%u quality=uncalibrated irq=%d\r\n",
@@ -576,8 +580,44 @@ static int clock_observation(unsigned sample)
     log_parent(sample,&parent,prior);
     ws63_audio_control_log_map("MAP",sample);
 
+    return AUDIO_OK;
+}
+#ifndef WS63_AUDIO_PCM_SESSION
+static int clock_observation(unsigned sample)
+{
+    audio_result r=sample_clock_reference(sample);
+    if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE) return 0;
+    if(r!=AUDIO_OK) { fail("clock_observation",(unsigned)r);return 0; }
     return 1;
 }
+#else
+/* Protocol commissioning starts from real service/Host binding. Neither an
+ * observational reference comparison nor an invalid-handle transaction admits
+ * media. Native OPEN/START still revalidate time, parent and resource ownership. */
+static audio_result pcm_commission_begin(uint64_t t)
+{
+    if(stage!=6 || !bound || !pcm_attached || native_acb==UINT16_MAX) return AUDIO_E_STATE;
+    clock_observe_at=t;clock_observe_deadline=t+2000;clock_observe_failed=0;
+    stage=8;deadline=t+35000+audio_pcm_endpoint_duration_ms();
+    osal_printk("[AUDIOCTRL] PCM_COMMISSION generation=%u scope=protocol-pending-not-started irq=0\r\n",generation);
+    return AUDIO_OK;
+}
+/* Bounded, task-only observer. Missing evidence is reported, never substituted
+ * for a successful sample and never allowed to stop/retry a business session. */
+static void pcm_clock_observe(uint64_t t)
+{
+    if(stage!=8 || !pcm_attached || clock_samples>=2 || clock_observe_failed ||
+       t<clock_observe_at || osal_in_interrupt()) return;
+    audio_result r=t>=clock_observe_deadline?AUDIO_E_TIMEOUT:sample_clock_reference(clock_samples+1);
+    if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE) { clock_observe_at=t+10;return; }
+    if(r!=AUDIO_OK) {
+        clock_observe_failed=1;
+        osal_printk("[AUDIOCTRL] CLOCK_OBSERVATION sample=%u result=%d generation=%u scope=diagnostic-only irq=0\r\n",clock_samples+1,r,generation);
+        return;
+    }
+    clock_observe_at=t+1000;clock_observe_deadline=clock_observe_at+2000;
+}
+#endif
 static void log_map(const char *tag,unsigned sample,uint32_t revision,int selected)
 {
     ws63_native_map_snapshot map={0};
@@ -776,6 +816,9 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_PCM_SESSION
+    osal_printk("[AUDIOCTRL] COMMISSION_POLICY %s irq=0\r\n","pcm_commission=protocol-only");
+#endif
     osal_printk("[AUDIOCTRL] PARENT_TIMEOUT %s native=%u scope=requested-not-active irq=0\r\n",
         "parent_timeout_ms=" STR(WS63_AUDIO_PARENT_TIMEOUT_MS),PARENT_TIMEOUT_NATIVE);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
@@ -842,7 +885,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_RECOVERY
     if(stop_requested && reconnect.phase!=AUDIO_RECONNECT_CANCELLED) {
         audio_reconnect_cancel(&reconnect);
-        if(stage==8 && pcm_attached && method_done && method_ok) {
+        if(stage==8 && pcm_attached) {
             audio_result r=audio_pcm_endpoint_request_stop(stop_requested_us);
             osal_printk("[AUDIOCTRL] APPLICATION_STOP generation=%u result=%d path=protocol irq=0\r\n",generation,r);
             if(r!=AUDIO_OK)fail("application_stop_unavailable",(unsigned)r);
@@ -1009,6 +1052,10 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #endif
 #endif
+#ifdef WS63_AUDIO_PCM_SESSION
+        session=pcm_commission_begin(t);
+        if(session!=AUDIO_OK) { fail("pcm_commission",(unsigned)session);return; }
+#else
         if(!clock_observation(1)) return;
 #ifdef WS63_AUDIO_MAP_UPDATE
         if(!native_role) {
@@ -1046,14 +1093,17 @@ void ws63_audio_control_poll(void *unused)
         if(r!=AUDIO_OK) { fail("method_submit",(unsigned)r); return; }
         osal_printk("[AUDIOCTRL] METHOD_SUBMIT lcid=%u handle=65535 accepted=1\r\n",lcid);
         stage=8; deadline=t+35000;
-#ifdef WS63_AUDIO_PCM_SESSION
-        /* Commissioning allowance plus configured media run. Per-operation and
-         * application STOP watchdogs still retain their separate deadlines. */
-        deadline+=audio_pcm_endpoint_duration_ms();
+#endif /* diagnostic commissioning */
+    } else if(stage==8
+#ifndef WS63_AUDIO_PCM_SESSION
+              && method_done
 #endif
-    } else if(stage==8 && method_done) {
+    ) {
+#ifndef WS63_AUDIO_PCM_SESSION
         if(!method_ok) { fail("method_result",0); return; }
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
+        pcm_clock_observe(t);
         int pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
         /* The source runs after the regular Host poll. Do not leave its newly
@@ -1124,9 +1174,13 @@ void ws63_audio_control_poll(void *unused)
         audio_radio_reference retired;
         audio_result reference_result=ws63_native_llcp_reference(native_acb,generation,&retired);
         if(reference_result!=AUDIO_E_STATE) { fail("clock_retired",(unsigned)reference_result);return; }
-        audio_result parent_result=ws63_native_llcp_parent_validate(&first_parent,&retired);
-        if(parent_result!=AUDIO_E_STATE) { fail("parent_retired",(unsigned)parent_result);return; }
-        osal_printk("[AUDIOCTRL] PARENT_RETIRED result=%d\r\n",parent_result);
+        if(clock_samples) {
+            audio_result parent_result=ws63_native_llcp_parent_validate(&first_parent,&retired);
+            if(parent_result!=AUDIO_E_STATE) { fail("parent_retired",(unsigned)parent_result);return; }
+            osal_printk("[AUDIOCTRL] PARENT_RETIRED result=%d\r\n",parent_result);
+        } else {
+            osal_printk("[AUDIOCTRL] PARENT_RETIRED observed=0 scope=no-reference-sample\r\n");
+        }
         audio_result close_result=ws63_native_llcp_close(native_acb);
         if(close_result==AUDIO_E_BUSY) return;
         if(close_result!=AUDIO_OK) { fail("llcp_close",(unsigned)close_result);return; }
@@ -1134,7 +1188,11 @@ void ws63_audio_control_poll(void *unused)
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
+#ifdef WS63_AUDIO_PCM_SESSION
+        osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=pcm-control\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
+#else
         osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
+#endif
         if(WS63_AUDIO_CONTROL_NODE==2) { (void)sle_stop_announce(1); (void)sle_remove_announce(1); }
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         audio_result verdict=audio_iob_lifecycle_verdict();

@@ -13,6 +13,7 @@ import time
 from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
 from parent_timeout import verify_linked_timeout
+from commissioning import linked_policy
 
 
 def audit_host_link(nm, disassembly):
@@ -673,6 +674,7 @@ def main():
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
     (out/'linked.asm').write_text(disassembly)
+    linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
@@ -733,6 +735,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
         'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
         'pcm_duration_explicit':a.pcm_duration_ms is not None,

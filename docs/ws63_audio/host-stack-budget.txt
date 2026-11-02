@@ -711,3 +711,16 @@ Fault radio report follow-up, 2026-11-02 (base308c99c29)
   ROM/indirect calls, interrupt/context costs, alignment/heap/vendor/EM.
   74 sanitized host groups PASS; no runtime hardware watermark for this candidate
   yet. Evidence:radio-fault-snapshot-build-evidence-20261102-r1/result.json.
+
+Protocol-only commissioning observer (2026-11-02)
+  First build-protocol-commission candidate (artifact build-pcm-protocol-commission-
+  node1-20261102-r1) inlined observation scratch into control_poll:432B entry and
+  selected OPEN reservation2544B. Not flashed. Final r2 marks sample_clock_reference
+  noinline:352B independent entry, control_poll320B, selected OPEN2432B as baseline.
+  This avoids charging a diagnostic branch's scratch to every nested OPEN call.
+  Both final node audits are stack-protocol-commission-node{1,2}-20261102-r2.
+  Component SRAM inputs70629B, writable70615B (+12B each versus parent2s candidate).
+  These exclude padding/dynamic/Host/Controller/EM and are not a whole-RAM budget.
+  r2 host sanitizer74 tests pass; hardware peaks and unknown indirect/ROM/context
+  overhead remain separately measured.8192B Host stack and<=7168B engineering gate
+  unchanged. Initial inlining result retained as correction evidence.

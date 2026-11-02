@@ -680,3 +680,51 @@ Explicit2000ms candidate implementation (2026-11-02)
   and actual audio-service discovery/configuration. Do not fabricate method success
   or merely relax analyzer gates. Need independent tests and hardware after change;
   this candidate intentionally leaves that path unchanged for the timeout comparison.
+
+Protocol-only commissioning change and evidence contract (2026-11-02)
+  Reason before changing acceptance:the ea9cfa49 PCM controller inherited stage6->7
+  not_before=t+1000 and stage7's invalid-handle method. Real service discovery/
+  properties/Host attach had already finished, but first PCM configuration waited
+  for an unrelated negative transaction. This violates the design separation of
+  test observation from business decisions and adds avoidable recovery latency.
+
+  audio_control.c now admits PCM stage8 directly after successful service/channel/
+  Host/endpoint attachment, without setting method_done/method_ok. Actual asynchronous
+  PCM configure/OPEN/START, native parent/time/resource validation and teardown
+  remain unchanged. Application-stop admission uses actual stage8+attached state,
+  not diagnostic completion. Normal PCM END has scope=pcm-control and no fabricated
+  expected_rejection field. Control-only firmware retains stage7, the1s comparison
+  and real invalid-handle request/error-response test.
+
+  The existing reference/parent/map observer is now independent of PCM admission.
+  It retains two samples separated by1s, retries BUSY/STALE at most once per10ms,
+  limits each sample attempt to2s, stops after success/fault and never runs in ISR.
+  Errors produce one CLOCK_OBSERVATION diagnostic-only record, no fake sample or
+  business fault. A missing first snapshot is reported as PARENT_RETIRED observed=0;
+  actual native reference disappearance and LLCP/resource cleanup still gate close.
+  Native OPEN's required validations were not removed. Additional static state is
+  per existing single Host owner; no per-frame allocations or new ISR callbacks.
+
+  Versioned pcm_commissioning=protocol-only manifest plus exact linked marker and
+  absence of direct invalid-handle calls in ws63_audio_control_poll distinguish the
+  new contract. Paired campaign rejects mixed policies. Analyzer explicitly removes
+  old diagnostic-method test requirements only for this identified implementation,
+  records that test as NOT EXECUTED, and requires no diagnostic transactions plus
+  real ATTACH -> PCM_COMMISSION -> successful public CONFIGURE ordering and native
+  close. Real PCM service method/wire checks, content/credit/latency/recovery gates
+  remain intact. Historical manifests and original FAILs are not rewritten.
+
+  host-protocol-commission-20261102-r1:74 ASan/UBSan test groups PASS, including actual
+  control helper cases:missing attachment, admission without method flags, busy
+  throttling, failed/expired observer without business fault, ISR refusal, same
+  reference rejection and eventual two-sample observation. Native boundaries mocked.
+  protocol-commission-tools-20261102-r1.log:40 tests PASS including policy mismatch,
+  duplicate/absent image markers, retained diagnostic call, fake negative-test
+  success, invalid ordering/cleanup, historical contract and unchanged real PCM
+  failure gates. Cross-build/static/hardware evidence recorded separately below.
+  Final build-pcm-protocol-commission-node{1,2}-20261102-r2 cross-build/link and
+  timer audits pass; selected OPEN2432B, SRAM inputs70629B. Explicit noinline
+  observer keeps its352B scratch separate (r1 inlining increased caller by112B;
+  r1 was not flashed). host-protocol-commission-20261102-r2 repeats74 sanitizer
+  groups PASS. Ordinary control-only build retains invalid-handle native calls;
+  this is build regression, not ordinary SLE hardware acceptance.

@@ -10,6 +10,7 @@ from pcm_session_evidence import duration_observation, application_stop_checks, 
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from parent_timeout import timeout_observation
+from commissioning import protocol_checks, POLICY
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
@@ -95,6 +96,12 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        if expected.get('pcm_commissioning') is not None:
+            checks['pcm_commission_policy_supported']=pcm_session and expected['pcm_commissioning']==POLICY
+            # This version actually omits the diagnostic transaction; do not
+            # report it as passed. All real PCM method/wire checks below remain.
+            del checks['method_submitted'];del checks['method_peer_error']
+            checks.update(protocol_checks(data))
         if expected.get('parent_timeout_ms') is not None:
             timeout=timeout_observation(raw,expected['parent_timeout_ms'])
             checks['initial_parent_timeout_observed']=timeout['pass']
@@ -286,6 +293,7 @@ def analyze(out, *, result_path=None):
                 boards[sn]['rx_phase_observation']=rx_phase_observation(pcm_raw)
             if b'[AUDIOPCM] RX_TRACK ' in raw or b'rx_track=1' in raw:
                 boards[sn]['rx_tracking_observation']=rx_tracking_observation(pcm_raw,native_role)
+        if expected.get('pcm_commissioning') is not None:boards[sn]['diagnostic_method_test']='not executed in protocol-only PCM'
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

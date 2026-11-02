@@ -25,6 +25,19 @@ static audio_result observed_result;
 static unsigned final_pool_reports;
 static unsigned capture_parent,parent_print_calls;
 static char parent_record[512];
+static ws63_iob_parent clock_parent;
+static audio_result clock_parent_result;
+static unsigned clock_reads,clock_reports;
+uint32_t audio_pcm_endpoint_duration_ms(void) { return 60000; }
+audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
+{ (void)acb;(void)gen;++clock_reads;*out=clock_parent;return clock_parent_result; }
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *out)
+{ *out=p->reference;return AUDIO_OK; }
+audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t gen,ws63_native_map_snapshot *out)
+{ (void)acb;(void)gen;memset(out,0,sizeof(*out));return AUDIO_OK; }
+audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t gen,uint32_t rev,ws63_native_map_snapshot *out)
+{ (void)rev;return ws63_native_llcp_map_snapshot(acb,gen,out); }
+
 
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned key) { assert(depth==key+1);depth=key; }
@@ -38,6 +51,7 @@ int osal_printk(const char *format,...)
         int n=vsnprintf(parent_record,sizeof(parent_record),format,args);
         va_end(args);assert(n>0 && (unsigned)n<sizeof(parent_record));
     }
+    if(strstr(format,"CLOCK_OBSERVATION")) ++clock_reports;
     if(strstr(format,"REARM_POOLS")) { assert(!irq && !depth);++final_pool_reports; }
     return 0;
 }
@@ -190,8 +204,45 @@ static void partial_retirement(void)
     prepare_partial(63);pcm_attached=1;retire_prehost_control(7);
     assert(!fault_control_retired && !watch_retired); /* full media uses its own drain */
 }
+static void protocol_commission_and_observer(void)
+{
+    reset();stage=6;native_acb=0;bound=1;method_done=method_ok=0;
+    assert(pcm_commission_begin(1000)==AUDIO_E_STATE && stage==6);
+    pcm_attached=1;
+    assert(pcm_commission_begin(1000)==AUDIO_OK && stage==8 && deadline==96000);
+    assert(!method_done && !method_ok); /* No invented rejected-method success. */
+    clock_samples=clock_sequence=clock_reads=clock_reports=0;
+    clock_parent_result=AUDIO_E_BUSY;
+    pcm_clock_observe(1000);assert(clock_reads==1 && !clock_samples && stage==8);
+    pcm_clock_observe(1009);assert(clock_reads==1); /* bounded retry */
+    clock_parent_result=AUDIO_E_STATE;
+    pcm_clock_observe(1010);assert(clock_observe_failed && clock_reports==1 && stage==8);
+    pcm_clock_observe(5000);assert(clock_reads==2 && clock_reports==1);
+    stage=6;assert(pcm_commission_begin(1000)==AUDIO_OK);
+    clock_parent_result=AUDIO_E_BUSY;pcm_clock_observe(3000);
+    assert(clock_reports==2 && clock_observe_failed && stage==8 && !clock_samples);
+    stage=6;assert(pcm_commission_begin(1000)==AUDIO_OK);
+    clock_parent_result=AUDIO_OK;generation=1;clock_us=1000000;
+    clock_parent=(ws63_iob_parent){.acb=0,.timeout_native=200,
+        .reference={.generation=1,.sequence=1,.event_count=1,.role=0,.interval_ticks=80,
+                    .remote_tick=8000,.local_tick=8000,.observed_us=1000000}};
+    irq=1;pcm_clock_observe(1000);irq=0;assert(!clock_samples);
+    pcm_clock_observe(1000);assert(clock_samples==1 && clock_sequence==1 && stage==8);
+    unsigned read=clock_reads;pcm_clock_observe(1999);assert(clock_reads==read);
+    clock_us=2000000;clock_parent.reference.observed_us=clock_us;
+    /* Re-reading the same sequence is not another clock sample. */
+    pcm_clock_observe(2000);assert(clock_samples==1 && !clock_observe_failed);
+    clock_parent.reference.sequence=2;clock_parent.reference.event_count=101;
+    clock_parent.reference.remote_tick=clock_parent.reference.local_tick=16000;
+    pcm_clock_observe(2010);assert(clock_samples==2 && stage==8 && !method_done && !method_ok);
+    read=clock_reads;pcm_clock_observe(9000);assert(clock_reads==read && clock_reports==2);
+    /* No observer work after fault/stop, even with samples still missing. */
+    clock_samples=0;stage=99;pcm_clock_observe(9000);assert(clock_reads==read);
+}
+
 int main(void)
 {
+    protocol_commission_and_observer();
     reset();
     ws63_iob_parent logged={.acb=0,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
         .peer={2,0x63,0,0,0,2},.llcp_map={0xfe,0xff,0xbf,0xff,0xff,0xff,0xff,0xff,0xff,0x3f},

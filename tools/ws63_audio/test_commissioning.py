@@ -1,0 +1,60 @@
+"""Protocol-only commissioning evidence counterexamples; no hardware I/O."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from commissioning import paired_policy,linked_policy,protocol_checks
+from analyze_control import analyze
+
+GOOD=(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'
+      b'[AUDIOCTRL] COMMISSION_POLICY pcm_commission=protocol-only irq=0\n'
+      b'[AUDIOPCM] ATTACH session=1 parent=1 core_generation=1 irq=0\n'
+      b'[AUDIOCTRL] PCM_COMMISSION generation=1 scope=protocol-pending-not-started irq=0\n'
+      b'[AUDIOPCM] EVENT type=0 op=0 result=0 state=1 sync=0 generation=1 irq=0\n'
+      b'[AUDIOCTRL] END bound=1 native_disconnect=1 detach_failed=0 rx=20 tx=20 scope=pcm-control\n')
+
+
+class Commissioning(unittest.TestCase):
+    def test_profile_and_link_reject_diagnostic_or_unknown_pair(self):
+        b={'pcm_session_audit':True,'pcm_commissioning':'protocol-only'}
+        self.assertEqual(paired_policy({'a':b,'b':b}),'protocol-only')
+        self.assertIsNone(paired_policy({'a':{},'b':{}}))
+        for other in ({},dict(b,pcm_session_audit=False),dict(b,pcm_commissioning='unknown')):
+            with self.assertRaises(ValueError):paired_policy({'a':b,'b':other})
+        asm='00100000 <ws63_audio_control_poll>:\n 100000: call <pcm_commission_begin>\n'
+        image=b'pcm_commission=protocol-only\0'
+        linked_policy(image,asm,True);linked_policy(b'',asm,False)
+        for raw,body,pcm in ((image+image,asm,True),(b'',asm,True),(image,asm,False),
+                            (image,'',True),(image,asm+' call <ws63_native_ssap_call>\n',True)):
+            with self.assertRaises(ValueError):linked_policy(raw,body,pcm)
+
+    def test_actual_order_clean_retirement_and_no_diagnostic_fake_success(self):
+        self.assertTrue(all(protocol_checks(GOOD).values()))
+        for bad in (GOOD+GOOD,GOOD.replace(b'irq=0',b'irq=1'),
+                    GOOD.replace(b'bound=1',b'bound=0'),GOOD.replace(b'detach_failed=0',b'detach_failed=1'),
+                    GOOD.replace(b'native_disconnect=1',b'native_disconnect=0'),
+                    GOOD.replace(b'result=0 state=1',b'result=-3 state=1'),
+                    GOOD+ b'METHOD_SUBMIT lcid=0 handle=65535 accepted=1\n',
+                    GOOD+ b'METHOD_COMPLETE expected_rejection=1\n',
+                    GOOD.replace(b'PCM_COMMISSION generation=1',b'PCM_COMMISSION generation=2'),
+                    GOOD.replace(b'[AUDIOPCM] ATTACH',b'[MISSING] ATTACH')):
+            self.assertFalse(all(protocol_checks(bad).values()))
+        lines=GOOD.splitlines(keepends=True);lines[2],lines[3]=lines[3],lines[2]
+        self.assertFalse(protocol_checks(b''.join(lines))['pcm_protocol_commission_order'])
+
+    def test_analyzer_version_scope_does_not_waive_pcm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder);(p/'301.uart.bin').write_bytes(GOOD)
+            expected={'node':1,'pcm_session_audit':True,'service_channel_audit':True,'pcm_commissioning':'protocol-only'}
+            (p/'campaign.json').write_text(json.dumps({'expected_boards':{'301':expected}}))
+            b=analyze(p)['boards']['301'];c=b['checks']
+            self.assertTrue(c['pcm_protocol_commission_order']);self.assertTrue(c['native_cleanup'])
+            self.assertNotIn('method_submitted',c);self.assertNotIn('method_peer_error',c)
+            self.assertFalse(b['pass']);self.assertFalse(c['pcm_callback_counts']);self.assertFalse(c['pcm_method_wire'])
+            del expected['pcm_commissioning']
+            (p/'campaign.json').write_text(json.dumps({'expected_boards':{'301':expected}}))
+            c=analyze(p)['boards']['301']['checks']
+            self.assertFalse(c['method_submitted']);self.assertFalse(c['method_peer_error']);self.assertFalse(c['native_cleanup'])
+
+
+if __name__=='__main__':unittest.main()

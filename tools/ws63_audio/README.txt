@@ -1681,3 +1681,22 @@ Explicit initial parent timeout comparison
   pass proves sampled values only, not deadline behavior or recovery acceptance.
   Keep5000ms baseline,320B/10ms,60ms buffer and2 credits for comparison. See
   reconnect-manager.txt for inherited IOB supervision and unit evidence.
+
+Protocol-only PCM commissioning
+  PCM builds now carry pcm_commission=protocol-only. Real service/Host attachment
+  admits asynchronous configuration/OPEN/START; the one-second reference comparison
+  and absent-handle method test no longer gate business startup. Control-only
+  builds retain their diagnostic test. No fabricated diagnostic completion event.
+  Reference sampling remains task-only, bounded to two samples; BUSY retries10ms,
+  each sampling deadline2s, second sample due1s after first. Missing observations
+  are logged and still fail their evidence checks, but do not fault business PCM.
+  commissioning.py shares paired-build, linked marker/call and UART order checks.
+  Requires Python3 only; no hardware I/O. Campaign archives this module and rejects
+  mixed old/new commissioning policies before reset. Historical archive verdicts
+  retain their old checks. Real PCM method/wire, callback, timing and retirement
+  checks are unchanged; diagnostic method testing is explicitly 'not executed'.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_commissioning
+  Existing test_host.py also exercises the actual control admission/observer helpers
+  with BUSY, invalid reference, timeout and ISR inputs; models are not RF results.
+  Build/capture/flash dependencies and device effects are the existing documented
+  tools. Preserve the parent2s baseline for recovery comparison.
