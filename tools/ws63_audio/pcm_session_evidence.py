@@ -4,7 +4,7 @@ from pcm_profile import dimensions
 import struct
 import zlib
 from service_config_evidence import vectors
-from service_channel_evidence import native_channel_rows
+from service_channel_evidence import native_channel_rows,release_response_contract
 
 
 def pcm_boot_epoch(raw):
@@ -525,6 +525,7 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     size=dimensions(period_us);sample_count=size//2
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
+    deferred_release,contract_valid,contract_at=release_response_contract(data)
     calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     replies=rows(rb'SERVICE_REMOTE_REPLY opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     local=rows(rb'SERVICE_LOCAL opcode=(\d+) error=0 request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
@@ -617,11 +618,14 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
         req=s[2].decode();op=int(req[:2],16)
         served_valid &= int(s[1])==service.get('local_method') and req==local_request.get(op) and s[3].decode()==response.get(op)
         received.append((s.start(),req,s[3].decode()))
-    served_valid &= [int(s[2][:2],16) for s in served]==([] if node==1 else [1,2,5])
+    served_valid &= [int(s[2][:2],16) for s in served]==([] if node==1 else [1,2] if deferred_release else [1,2,5])
+    if deferred_release:
+        served_valid &= contract_valid and contract_at<ready[0].start()
+        served_valid &= sum(r[3].startswith(b'05') for r in media)==(node==2)
     served_valid &= len(media)==len(responses) and bool(media)
     for req,rsp in zip(media,responses):
         value=req[3].decode();op=int(value[:2],16)
-        served_valid &= int(req[1])==service.get('local_method') and op in (3,4) and value==request.get(op) and valid_reply(op,rsp[2].decode())
+        served_valid &= int(req[1])==service.get('local_method') and op in ((3,4,5) if deferred_release else (3,4)) and value==request.get(op) and valid_reply(op,rsp[2].decode())
         served_valid &= req[2]==rsp[1] and req.start()<rsp.start()
         if rsp[2].decode()==response.get(op):served_valid &= int(req[2])>0
         received.append((req.start(),value,rsp[2].decode()))
@@ -657,6 +661,13 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
         else:
             checks['pcm_final_response_order'] &= before([s for s in served if s[2].startswith(b'01')],complete[1]) and before(
                 [r for r in responses if r[2]==b'040201000200'],complete[4])
+            if deferred_release:
+                release_requests=[r for r in media if r[3]==b'050201010201']
+                release_responses=[r for r in responses if r[2]==b'050201000200']
+                checks['pcm_final_response_order'] &= len(release_requests)==len(release_responses)==1
+                if len(release_requests)==len(release_responses)==1:
+                    checks['pcm_final_response_order'] &= (complete[4].start()<release_requests[0].start()<
+                        retired[0].start()<release_responses[0].start()<complete[5].start())
     row['calls']=[c[3].decode() for c in calls];row['replies']=[r[3].decode() for r in replies]
     received.sort();row['served']=[x[1] for x in received];row['responses']=[x[2] for x in received]
     return checks,row

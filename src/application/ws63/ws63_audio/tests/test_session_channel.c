@@ -21,6 +21,7 @@ audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t g)
 { assert(acb==0 && g && !irq && tid==15);return llcp_quiet; }
 static uint8_t transport[160];static uint16_t transport_length;
 static unsigned response_reserved,response_sent;
+static audio_result reserve_result=AUDIO_OK;
 static uint8_t final_response[8];static uint16_t final_length;
 static audio_ssap server;
 static unsigned wire_responses;
@@ -49,7 +50,8 @@ static void server_flush(void)
     assert(!memcmp(wire_response+2,final_response,final_length));
 }
 audio_result ws63_native_ssap_defer(uint16_t l,audio_ssap_response_token *t)
-{ assert(l==4);audio_result r=audio_ssap_defer(&server,t);if(r==AUDIO_OK)++response_reserved;return r; }
+{ assert(l==4);if(reserve_result!=AUDIO_OK)return reserve_result;
+  audio_result r=audio_ssap_defer(&server,t);if(r==AUDIO_OK)++response_reserved;return r; }
 audio_result ws63_native_ssap_respond(uint16_t l,audio_ssap_response_token t,uint8_t error,const uint8_t *p,uint16_t n)
 { assert(l==4 && t.generation==owner.generation && t.serial==response_reserved && !error && n<=sizeof(final_response));
   audio_result r=audio_ssap_respond(&server,t,error,p,n);
@@ -438,14 +440,30 @@ int main(void)
     assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && sends==1 && !opens);
     assert(audio_service_session_channel_event(1,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
     observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_ready());
+    const uint8_t release[]={5,2,1,1,2,1},released[]={5,2,1,0,2,0};
+    assert(!channel.media_enabled);
+    server_request(release,sizeof(release));
+    assert(deferred.active && response_reserved==1 && !response_sent);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && !response_sent && owner.associated==3);
+    retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_released());
+    assert(response_sent==1 && final_length==6 && !memcmp(final_response,released,6));server_flush();
+    /* The configured-channel comparison has the same completion contract even
+     * before any PCM callback was installed. Reopen normally for media tests. */
+    unsigned premedia_closes=closes,media_response_base=response_sent,media_wire_base=wire_responses;
+    observed=retired=0;
+    assert(audio_service_session_configure(1,&requested)==AUDIO_OK);
+    assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    assert(audio_service_session_channel_event(1,WS63_LLCP_TX_ACK,AUDIO_IOB_ESTABLISH,NULL,AUDIO_OK)==AUDIO_OK);
+    observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK);
     audio_callbacks cb={.receive=pcm_received,.sent=sent_pcm};
     assert(audio_service_session_pcm_bind(101,&cb)==AUDIO_OK);
     const uint8_t start[]={3,1,2},started[]={3,1,2,0};
     server_request(start,sizeof(start));
-    assert(response_reserved==1 && !response_sent && !channel.receiving);
+    assert(response_reserved==media_response_base+1 && response_sent==media_response_base && !channel.receiving);
     assert(audio_service_session_channel_poll()==AUDIO_OK && channel.receiving && owner.streaming==2);
-    assert(response_sent==1 && final_length==4 && !memcmp(final_response,started,4));
-    assert(!wire_responses);server_flush();
+    assert(response_sent==media_response_base+1 && final_length==4 && !memcmp(final_response,started,4));
+    assert(wire_responses==media_wire_base);server_flush();
     uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
     assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_E_STATE);
     assert(audio_service_session_remote(AUDIO_AS_START)==AUDIO_OK && transport_length==3 && !memcmp(transport,start,3));
@@ -470,16 +488,16 @@ int main(void)
     frame.stream_epoch=rx_epoch;native_rx(&frame,native_user);assert(delivered==1);
     const uint8_t stop[]={4,2,1,2},stopped[]={4,2,1,0,2,0};server_request(stop,sizeof(stop));
     frame.native_base++;native_rx(&frame,native_user);assert(delivered==1); /* queued STOP gates RX */
-    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && tx_paused && !channel.receiving && response_sent==1);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && tx_paused && !channel.receiving && response_sent==media_response_base+1);
     assert(owner.associated==3 && owner.streaming==3 && tx_live);
-    now+=1000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==1);
-    tx_done=1;assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==2 && tx_delivered==1);
+    now+=1000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==media_response_base+1);
+    tx_done=1;assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==media_response_base+2 && tx_delivered==1);
     assert(final_length==6 && !memcmp(final_response,stopped,6));
-    assert(wire_responses==1);server_flush();
-    assert(owner.associated==3 && !owner.streaming && tx_live && !channel.rx.initialized && !closes);
+    assert(wire_responses==media_wire_base+1);server_flush();
+    assert(owner.associated==3 && !owner.streaming && tx_live && !channel.rx.initialized && closes==premedia_closes);
     assert(channel.rx_totals.epochs==1 && channel.rx_totals.accepted==1 && channel.rx_totals.delivered==1 && !channel.rx_epoch_active);
     server_request(stop,sizeof(stop));
-    assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==3 && final_response[3]==12 && final_response[5]==12);
+    assert(audio_service_session_channel_poll()==AUDIO_OK && response_sent==media_response_base+3 && final_response[3]==12 && final_response[5]==12);
     server_flush();
     assert(channel.rx_totals.epochs==1 && channel.rx_totals.delivered==1);
     /* Peer may race ahead of this public engine after STOP. It must not arm
@@ -508,7 +526,6 @@ int main(void)
     assert(audio_service_session_channel_poll()==AUDIO_OK && final_length==4 && final_response[2]==1 && final_response[3]==12);
     server_flush();assert(owner.streaming==2); /* START addresses a sink only */
     assert(audio_service_session_remote(AUDIO_AS_RELEASE)==AUDIO_OK);
-    const uint8_t release[]={5,2,1,1,2,1},released[]={5,2,1,0,2,0};
     assert(transport_length==sizeof(release) && !memcmp(transport,release,sizeof(release)));
     audio_service_session_complete(1,33,AUDIO_OK,0,released,sizeof(released));
     assert(audio_service_session_remote_result()==AUDIO_OK && !audio_service_session_channel_retired());
@@ -554,12 +571,50 @@ int main(void)
     assert(was_ready && !audio_service_session_channel_retired());
     assert(channel.open_timing.epoch==channel.native.epoch && channel.open_timing.seen==31 &&
         channel.open_timing.ready>old_ready);
-    assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK);
-    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    /* A real SSAP RELEASE must reserve its eventual response before changing
+     * ownership, then wait for native retirement. Admission is not completion. */
+    unsigned replies_before=response_sent,reservations_before=response_reserved;
+    uint32_t operation_before=owner.operation_epoch;
+    uint8_t busy_reply[6];uint16_t busy_length=sizeof(busy_reply);
+    reserve_result=AUDIO_E_QUEUE_FULL;
+    assert(audio_service_session_method(17,0,release,sizeof(release),busy_reply,&busy_length)==12);
+    assert(owner.associated==3 && !owner.queued && owner.operation_epoch==operation_before);
+    assert(response_reserved==reservations_before);reserve_result=AUDIO_OK;
+    peer.local_reads=3;server_request(release,sizeof(release));
+    assert(deferred.active && deferred.epoch==owner.operation_epoch && owner.queued && !peer.local_reads);
+    assert(response_sent==replies_before && response_reserved==reservations_before+1);
+    busy_length=sizeof(busy_reply);
+    assert(audio_service_session_method(17,0,release,sizeof(release),busy_reply,&busy_length)==12);
+    assert(response_reserved==reservations_before+1 && owner.operation_epoch==operation_before+1);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==replies_before);
+    now+=1000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==replies_before);
+    assert(owner.associated==3 && owner.inflight && owner.ap[0].present && channel.native.owned);
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+    assert(response_sent==replies_before+1 && !deferred.active && final_length==sizeof(released));
+    assert(!memcmp(final_response,released,sizeof(released)));server_flush();
     assert(audio_service_session_channel_released() && radio_reports==2 && radio_delivery_reports==2 &&
         ledger_reports==2 && error_reports==2);
+    /* A failed native release may return a negative method result before
+     * cleanup, but cannot turn late retirement into a successful response. */
+    observed=retired=0;now+=1000;
+    assert(audio_service_session_configure(1,&requested)==AUDIO_OK);
+    assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    assert(audio_service_session_channel_event(1,WS63_LLCP_TX_ACK,AUDIO_IOB_ESTABLISH,NULL,AUDIO_OK)==AUDIO_OK);
+    observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK);
+    replies_before=response_sent;server_request(release,sizeof(release));
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==replies_before);
+    now+=2000000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    assert(channel.fault==AUDIO_E_TIMEOUT && audio_service_session_needs_parent_close());
+    assert(response_sent==replies_before+1 && final_length==6 && final_response[3]==12 && final_response[5]==12);
+    assert(owner.associated==3 && owner.inflight && channel.native.owned && channel.tx_open);
+    server_flush();audio_service_session_close();assert(owner.active && channel.bound);
+    parent_alive=0;retired=1;
+    assert(audio_service_session_channel_poll()==AUDIO_E_TIMEOUT && response_sent==replies_before+1);
+    assert(!owner.associated && !owner.inflight && !channel.native.owned && !channel.tx_open);
+    assert(owner.ap[0].present && !audio_service_session_channel_released());
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
+    parent_alive=1;
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK); /* safe to start control detach, not rearm */
     assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY); /* LLCP not closed */

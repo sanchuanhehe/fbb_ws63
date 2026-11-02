@@ -291,11 +291,14 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
 {
     if(osal_in_interrupt())return 12;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
-    /* Reserve transport ownership BEFORE committing any asynchronous work.
-     * Even rejected START/STOP is finalized through that reservation, so no
-     * callback can accidentally enqueue an early success alongside it. */
-    if(channel.bound && channel.media_enabled && n && p && !command &&
-       (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP)) {
+    /* Reserve transport ownership BEFORE committing asynchronous work.
+     * RELEASE must also wait for actual native retirement: an early response
+     * lets a normal peer CONFIGURE race still-associated APs. This applies to
+     * configured-channel comparison builds even before PCM media is enabled.
+     * Rejections use the same reserved response; no duplicate early success. */
+    if(channel.bound && n && p && !command &&
+       (p[0]==AUDIO_AS_RELEASE || (channel.media_enabled &&
+        (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP)))) {
         if(deferred.active)return 12;
         audio_ssap_response_token token;
         if(ws63_native_ssap_defer(peer.lcid,&token)!=AUDIO_OK)return 12;
@@ -305,6 +308,7 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
             deferred.value,&deferred.length);
         if(owner.operation_epoch!=epoch)deferred.epoch=owner.operation_epoch;
         if(deferred.error)deferred.length=0;
+        if(!deferred.error && p[0]==AUDIO_AS_RELEASE)peer.local_reads=0;
         osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=",handle,deferred.epoch,deferred.error);
         bytes(p,n);osal_printk(" irq=%d\r\n",osal_in_interrupt());
         *length=0;return 0; /* scratch ignored by the reserved SSAP response */
@@ -483,6 +487,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=remote_opcode=0;
         report_channel_epoch=0;
         recovery_lcid=peer.lcid;
+        osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
     }
@@ -652,21 +657,6 @@ audio_result audio_service_session_channel_poll(void)
         reported_raw=1;tx_raw_report();
     }
     radio_report_if_quiet();
-    if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault)) {
-        if(deferred.epoch && (channel.fault || owner.completed_result!=AUDIO_OK))
-            for(unsigned i=3;i<deferred.length;i+=2)if(!deferred.value[i])deferred.value[i]=12;
-        audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
-            deferred.value,deferred.length);
-        if(sent==AUDIO_OK) {
-            osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=",deferred.epoch,deferred.error);
-            bytes(deferred.value,deferred.length);osal_printk(" irq=%d\r\n",osal_in_interrupt());
-            deferred.active=0;
-        } else {
-            /* SSAP timeout/disconnect cannot be converted into a successful
-             * media operation; real native ownership still needs retirement. */
-            peer.failed=1;
-        }
-    }
     if(channel.ready && !was_ready) {
         was_ready=1;
         uint8_t wire[56];size_t n=0;
@@ -686,6 +676,21 @@ audio_result audio_service_session_channel_poll(void)
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
         if(channel.media_enabled)ledger_report_once();
+    }
+    if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault)) {
+        if(deferred.epoch && (channel.fault || owner.completed_result!=AUDIO_OK))
+            for(unsigned i=3;i<deferred.length;i+=2)if(!deferred.value[i])deferred.value[i]=12;
+        audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
+            deferred.value,deferred.length);
+        if(sent==AUDIO_OK) {
+            osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=",deferred.epoch,deferred.error);
+            bytes(deferred.value,deferred.length);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+            deferred.active=0;
+        } else {
+            /* SSAP timeout/disconnect cannot be converted into a successful
+             * media operation; real native ownership still needs retirement. */
+            peer.failed=1;
+        }
     }
     return peer.failed?AUDIO_E_DATA:r;
 }

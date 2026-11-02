@@ -1,3 +1,45 @@
+RELEASE 方法响应等待真实退休（2026-11-03）
+===========================================
+基线172ecd0a1；本节与实现同次提交，M0～M5仍ACTIVE。
+跟进被动重配置时发现：SSAP只为START/STOP延迟回复，RELEASE在owner队列接受
+后就返回成功。发起端即使等待自己的退休，也不能证明对端已经释放；后续
+CONFIGURE可能撞上对端仍关联的AP。这是完成语义缺口，不是无线时隙问题。
+
+修复将RELEASE纳入已有响应预留/epoch完成机制，包括尚未启用PCM的配置通道：
+预留失败不改变owner；正常响应须等该操作真实finish；故障可提前返回失败，
+但仍保留被引用资源，迟到退休不能再变成成功。清配置时同时使AP读取缓存失效。
+正常退休及资源日志先输出，再排入最终响应；未改标准方法请求/响应字节。
+
+新增RELEASE_RESPONSE_CONTRACT generation=... deferred=1标记。现有单代次
+PCM/配置通道验收器仅对声明此契约的日志要求延迟RELEASE、匹配epoch及退休先于
+成功响应；缺失/重复/错误标记、早回成功、缺ACK仍失败。旧日志按原契约读取，
+未改变PCM交付、时延、资源或TX未知判据，未扩大解析器的多代次/多通道范围。
+
+验证：
+- host-release-response-before-20261103-r1：2/87组复现未预留响应即改变owner。
+  host-release-response-20261103-r4：87/87 ASan+UBSan通过，包含非PCM、PCM、
+  预留耗尽、重复请求、真实SSAP排队/发送、释放超时及迟到退休。原生无线边界
+  使用已有桩；这些不是空口ACK或两板成功证明。r1～r3增量记录均保留。
+- tools-release-response-20261103-r1.log：87项Python测试通过；新契约负例
+  覆盖早响应、错epoch、坏/重标记和缺ACK。lead5与trace-origin两份既有硬件
+  报告全量JSON重放相同，原FAIL保留；见证据根replay-comparison.json。
+- 默认PCM node1/node2与非PCM配置通道SDK候选均构建通过。最终目录分别为
+  build-pcm-release-response-node1/node2-20261103-r2及
+  build-channel-release-response-node1-20261103-r2。
+  签名SHA256依次：
+  9429a2cf92213b6ef24f4fb51526217119acecf1b6d7c0238fd5d1acb82f760a
+  6c21b89af655bd8dfe7c96f7dbbffaa1d246e2a5f5c11cfd4006b7bc2466a23c
+  54e9ee618a6b5a8b5162ff2728844a4114e8c133af0d2bd8d6dc01f7a8a24c88
+- stack-release-response-20261103-r2：method64B、session poll272B、选定OPEN
+  2432B；组件SRAM输入76363B/可写76349B均不变，非SRAM代码只读115710B。
+  非完整峰值/RAM上界。上述候选在本提交时尚未烧录，硬件验证另行记录。
+
+证据根artifacts/ws63-audio/release-response-evidence-20261103-r1包含源码补丁、
+复现命令、构建/模型/静态证据索引及独立校验。后续两板正常PCM/释放回归，并
+继续被动应用跟随、端点父链保留、父周期更新及正常10↔20ms切换；均未完成。
+
+历史阶段记录：
+
 READY CONFIGURE 的真实释放与媒体代次（2026-11-03）
 =================================================
 基线4c6feac8；本节与实现同次提交。M0～M5仍ACTIVE。

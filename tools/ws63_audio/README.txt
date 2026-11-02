@@ -4,6 +4,18 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+RELEASE completion contract: firmware declares RELEASE_RESPONSE_CONTRACT with
+its parent generation. service_channel_evidence.py and pcm_session_evidence.py
+share strict declaration parsing and require matching deferred method epochs,
+actual retirement before success, and existing termination/resource checks.
+Historical unmarked logs keep their old interpretation and verdicts. This is
+still a single-generation/channel analyzer, not reconfiguration acceptance.
+Run PYTHONPATH=tools/ws63_audio python3 -m unittest
+test_service_channel_evidence test_pcm_session_evidence (one shell line).
+Dependencies: Python3. Inputs: recorded UART/profile; outputs: analyzer JSON.
+Use analyze_control.py RUN --output NEW_JSON to preserve original results.
+No device I/O. test_host.py also covers real SSAP deferred RELEASE and failure
+ownership with a mocked radio boundary; SDK builds do not flash/reset devices.
 READY configuration coordinator regression uses the same sanitized host runner:
 normal peer RELEASE, actual retirement fence, CONFIGURE, new stream generation,
 bounded2s/1s phases, negative responses and late completions in G/T initiators.

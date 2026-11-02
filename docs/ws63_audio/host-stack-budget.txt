@@ -1,3 +1,8 @@
+RELEASE延迟响应预算（2026-11-03，基线172ecd0a1）
+  stack-release-response-20261103-r2：service method64B、session poll272B、
+  选定OPEN2432B；SRAM输入76363B/可写76349B不变，非SRAM代码只读115710B。
+  复用原响应槽和epoch，不新增池/任务/堆/EM。未测候选硬件水位；不是完整峰值。
+
 READY配置协调预算（2026-11-03，基线4c6feac8）
   stack-ready-reconfigure-20261103-r1：backend request48B（原32），poll80B，
   release_channel.isra.0为16B，core audio_poll64B；选定OPEN2432B不变。

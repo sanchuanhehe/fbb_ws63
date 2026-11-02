@@ -8,6 +8,14 @@ import re
 from service_config_evidence import vectors
 
 
+def release_response_contract(data):
+    """Versioned declaration for the existing single-parent-generation reader."""
+    prefix=b'RELEASE_RESPONSE_CONTRACT '
+    found=list(re.finditer(rb'\[AUDIOCTRL\] RELEASE_RESPONSE_CONTRACT generation=1 deferred=1 irq=0\r?\n',data))
+    declared=prefix in data
+    return declared,(not declared or len(found)==data.count(prefix)==1),found[0].start() if found else -1
+
+
 def native_channel_rows(data):
     """Shared raw native lifecycle records; callers apply their own scope gates."""
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
@@ -21,6 +29,9 @@ def native_channel_rows(data):
 def channel_checks(data, node, role, service, properties):
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
+    deferred_release,contract_valid,contract_at=release_response_contract(data)
+    release_requests=rows(rb'SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=0 value=(050201010201) irq=0')
+    release_responses=rows(rb'SERVICE_MEDIA_REPLY epoch=(\d+) error=0 value=(050201000200) irq=0')
     calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     replies=rows(rb'SERVICE_REMOTE_REPLY opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
     local=rows(rb'SERVICE_LOCAL opcode=(\d+) error=0 request=([0-9a-f]+) response=([0-9a-f]+) irq=0')
@@ -35,17 +46,22 @@ def channel_checks(data, node, role, service, properties):
         'configured_calls':len(calls)==data.count(b'SERVICE_REMOTE_CALL ')==count,
         'configured_replies':len(replies)==data.count(b'SERVICE_REMOTE_REPLY ')==count,
         'configured_local':len(local)==data.count(b'SERVICE_LOCAL ')==count,
-        'configured_served':len(served)==data.count(b'PCM_CONFIG_SERVE ')==(0 if initiator else 3),
+        'configured_served':len(served)==data.count(b'PCM_CONFIG_SERVE ')==(0 if initiator else 2 if deferred_release else 3),
         'configured_no_fixture':not any(x in data for x in (b'PCM_CONFIG_CALL ',b'PCM_CONFIG_DONE ',b'PCM_PDU_OPEN ',b'PCM_SDU_RESULT ',b'IOB_PROFILE ')),
         'configured_wire':False,'configured_order':False,'configured_termination':False,'configured_identity':False,
         'configured_valid_native_rx':False}
     result={}
+    if deferred_release:
+        expected=int(not initiator)
+        checks['configured_served'] &= (contract_valid and len(release_requests)==data.count(b'SERVICE_MEDIA_REQUEST ')==expected and
+            len(release_responses)==data.count(b'SERVICE_MEDIA_REPLY ')==expected)
     if not all(checks[k] for k in list(checks)[:10]):return checks,result
     methods=(1,2,5)
     remote=[vectors(3,1,properties.get('peer_media',0))[0],bytes((2,2,1,2)),bytes((5,2,1,1,2,1))]
     local_expected=[vectors(3,properties.get('peer_media',0),1)[0],remote[1],remote[2]]
     responses=[bytes((op,2,1,0,2,0)) for op in methods]
     checks['configured_identity']=(int(bind[0][1])==int(ready[0][1])==role and int(done[0][1])==int(initiator))
+    if deferred_release:checks['configured_identity'] &= contract_at<ready[0].start()
     status=int(ready[0][3])
     checks['configured_valid_native_rx']=0<=int(ready[0][2])<256 and status<65536 and bool(status&0x8000) and not status&0x3b3f
     if initiator:
@@ -60,12 +76,18 @@ def channel_checks(data, node, role, service, properties):
     else:
         checks['configured_wire']=all(int(c[1])==service.get('local_method') and bytes.fromhex(c[2].decode())==req and bytes.fromhex(c[3].decode())==rsp
             for c,req,rsp in zip(served,local_expected,responses))
-        ordered=served[0].start()<served[1].start()<ready[0].start()<served[2].start()<retired[0].start()<done[0].start()
+        if deferred_release:
+            req,rsp=release_requests[0],release_responses[0]
+            checks['configured_wire'] &= int(req[1])==service.get('local_method') and req[2]==rsp[1] and int(req[2])>0
+            ordered=served[0].start()<served[1].start()<ready[0].start()<req.start()<retired[0].start()<rsp.start()<done[0].start()
+        else:ordered=served[0].start()<served[1].start()<ready[0].start()<served[2].start()<retired[0].start()<done[0].start()
     checks['configured_order']=ordered and bind[0].start()<ready[0].start()<retired[0].start()<done[0].start()<closed[0].start()
     checks['configured_termination']=tuple(map(int,retired[0].groups()))==((0,0,1) if initiator else (1,1,0))
     result={'wire':ready[0][4].decode(),'map':ready[0][5].decode(),
         'calls':[c[3].decode() for c in calls],'replies':[r[3].decode() for r in replies],
         'served':[s[2].decode() for s in served],'responses':[s[3].decode() for s in served]}
+    if deferred_release and not initiator:
+        result['served'].append(release_requests[0][3].decode());result['responses'].append(release_responses[0][2].decode())
     return checks,result
 
 

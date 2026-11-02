@@ -1,6 +1,10 @@
 Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 =============================================
 最新核验（2026-11-03）：Goal ACTIVE，M0～M5未完成。
+- RELEASE SSAP成功响应原先只表示入队，存在对端CONFIGURE早到竞态；现预留
+  响应并等待真实epoch退休，故障保留引用且不会因迟到退休改成功。87模型/
+  87工具测试、两端PCM及配置通道SDK通过，旧两份硬件报告重放不变。详见
+  configured-session-channel.txt首节；本提交无新硬件结果，下一步两板回归。
 - 发起端READY CONFIGURE接正常RELEASE/真实退休/新CONFIGURE，核心成功后
   推进媒体代次；固定3s外限及退休2s/配置1s，不因BUSY续期。87模型及默认SDK
   通过，无硬件操作。见configured-session-channel.txt首节。尚缺被动跟随、

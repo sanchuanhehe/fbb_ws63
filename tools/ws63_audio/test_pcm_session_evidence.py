@@ -6,6 +6,7 @@ import zlib
 from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,rx_error_observation,pcm_boot_epoch,rx_tracking_observation
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
+from test_service_channel_evidence import deferred_release_trace
 
 
 def trace(node,role=None,retry=False):
@@ -55,6 +56,25 @@ def trace(node,role=None,retry=False):
 
 
 class PublicPCMEvidence(unittest.TestCase):
+    def test_deferred_release_requires_retirement_before_response(self):
+        def check(data,node):
+            return pcm_session_checks(data,node,node-1,{'local_method':17,'peer_method':33},{'peer_media':1})
+        boards={}
+        for node in (1,2):
+            checks,row=check(deferred_release_trace(trace(node)),node)
+            self.assertTrue(all(checks.values()),checks)
+            self.assertEqual(row,check(trace(node),node)[1])
+            boards[node]={'node':node,'pcm_session':row}
+        self.assertTrue(pcm_session_pair_matches(boards))
+        data=deferred_release_trace(trace(2))
+        response=b'SERVICE_MEDIA_REPLY epoch=5 error=0 value=050201000200 irq=0\n'
+        early=data.replace(response,b'').replace(b'SERVICE_CHANNEL_RETIRED ',response+b'SERVICE_CHANNEL_RETIRED ')
+        for damaged in (early,data.replace(response,b''),data.replace(b'REPLY epoch=5',b'REPLY epoch=6'),
+                data.replace(b'deferred=1',b'deferred=2'),data.replace(b'CONTRACT generation=1',b'CONTRACT generation=2'),
+                data+data.splitlines(keepends=True)[0],data.replace(b'term_ack=1',b'term_ack=0')):
+            self.assertFalse(all(check(damaged,2)[0].values()))
+        self.assertFalse(check(data.replace(b'tx_error=0',b'tx_error=300'),2)[0]['pcm_tx_success'])
+
     def test_native_fragment_probe_never_certifies_pcm(self):
         for marker,manifest in ((b'HCI_FRAGMENT_PROBE retained=1\n',False),(b'',True),(b'HCI_FRAGMENT_PROBE_RESULT pass=1\n',True)):
             checks,_=pcm_session_checks(trace(1)+marker,1,0,{'local_method':17,'peer_method':33},{'peer_media':1},diagnostic_build=manifest)

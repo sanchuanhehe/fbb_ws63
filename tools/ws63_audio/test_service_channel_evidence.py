@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic counterexamples for configured channel evidence; no device access."""
 import unittest
+import re
 from service_config_evidence import vectors
 from service_channel_evidence import channel_checks, channel_pair_matches
 from analyze_control import iob_reject_payload
@@ -26,6 +27,17 @@ def trace(node):
     lines+=[f'SERVICE_EXERCISE_DONE initiator={int(initiator)} irq=0 scope=channel-only-no-PCM',
             'PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0']
     return ('\n'.join(lines)+'\n').encode()
+
+
+def deferred_release_trace(data):
+    """Synthetic new contract; preserve actual standard request/response bytes."""
+    marker=b'[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=1 deferred=1 irq=0\n'
+    request=b'SERVICE_MEDIA_REQUEST handle=17 epoch=5 error=0 value=050201010201 irq=0\n'
+    response=b'SERVICE_MEDIA_REPLY epoch=5 error=0 value=050201000200 irq=0\n'
+    data,count=re.subn(rb'PCM_CONFIG_SERVE [^\n]*request=050201010201 [^\n]*\n',request,data)
+    if count:
+        data=re.sub(rb'(SERVICE_CHANNEL_RETIRED [^\n]*\n)',lambda m:m[0]+response,data)
+    return marker+data
 
 
 class ConfiguredChannelEvidence(unittest.TestCase):
@@ -55,6 +67,21 @@ class ConfiguredChannelEvidence(unittest.TestCase):
         rows={n:{'node':n,'service_channel':self.check(trace(n),n)[1]} for n in (1,2)}
         rows[2]['service_channel']['served'][0]='00'
         self.assertFalse(channel_pair_matches(rows))
+    def test_deferred_release_contract_and_order(self):
+        boards={}
+        for node in (1,2):
+            checks,row=self.check(deferred_release_trace(trace(node)),node)
+            self.assertTrue(all(checks.values()),checks)
+            self.assertEqual(row,self.check(trace(node),node)[1])
+            boards[node]={'node':node,'service_channel':row}
+        self.assertTrue(channel_pair_matches(boards))
+        data=deferred_release_trace(trace(2))
+        response=b'SERVICE_MEDIA_REPLY epoch=5 error=0 value=050201000200 irq=0\n'
+        early=data.replace(response,b'').replace(b'SERVICE_CHANNEL_RETIRED ',response+b'SERVICE_CHANNEL_RETIRED ')
+        for damaged in (early,data.replace(response,b''),data.replace(b'REPLY epoch=5',b'REPLY epoch=6'),
+                data.replace(b'deferred=1',b'deferred=2'),data.replace(b'CONTRACT generation=1',b'CONTRACT generation=2'),
+                data+data.splitlines(keepends=True)[0],data.replace(b'term_ack=1',b'term_ack=0')):
+            self.assertFalse(all(self.check(damaged,2)[0].values()))
 
 
 if __name__=='__main__':unittest.main()
