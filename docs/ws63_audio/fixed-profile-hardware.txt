@@ -1,0 +1,95 @@
+固定无线profile两板短测（2026-11-02～03）
+=======================================
+源码6d471ee6f（共享profile），包含d9edef4eb（CONFIGURE提前准入）；
+观测工具5a0d4b32兼容显式profile字段。Goal ACTIVE，M0-M5未完成。
+本阶段仅固定320B/10ms双向单播、16kHz/LE16/mono、60ms缓存、2credit、
+明文、parent timeout2s、OPEN提前20父事件、ready-gate、每种G/T映射60s。
+没有修改时隙、增加缓存/credit、开启新无线模式，原始基线及历史失败均保留。
+
+固件（artifacts/ws63-audio/）
+----------------------------
+build-pcm-fixed-profile-node1-20261102-r1（G/客户端）：
+  signed SHA256 7cde24203c9a7b033ac6e531eca968d9e8df88238d7f5e78840c2bd513ab0ee9
+build-pcm-fixed-profile-node2-20261102-r1（T/服务端）：
+  signed SHA256 c539b2d688bc1b1b9e5772ebeda369b6b01fe2072952b4e79de7a8434210c5e7
+两份156文件组件快照均与6d471ee6f相同。manifest记录构建时d9edef4eb+保留
+差异，不能仅用其base commit标识固件。ELF/map/asm/源码/工具均保留。
+四次应用烧录及nRESET退出0，工具验证包CRC；这是烧录工具结果，不是全Flash
+读回哈希证明。只写0x230000应用分区，loaderboot作为RAM下载入口。
+
+原始运行与结果
+--------------
+A: control-pcm-fixed-profile-20261102-r1，G=23121305，T=23121301。
+B: control-pcm-fixed-profile-swapped-20261103-r1，G=23121301，T=23121305。
+每轮设置60s源供给、90s采集上限，实际正常END后退出。
+
+运行/方向           提交    正式回调   数字消费  补零  本地RX至消费最大us
+A G(23121305)       6000      5999       5993     0       67857
+A T(23121301)       6004      6000       5997     0       60230
+B G(23121301)       6000      5999       5993     0       68010
+B T(23121305)       6004      6000       5997     0       60370
+注意“提交”是本端TX，“回调/消费”是对端传入本端RX。每轮原始方向比率
+G→T=6000/6000，T→G=5999/6004；不能用本行RX/TX做同方向交付率。
+停止边界尚未逐帧跨端对齐；差值不能直接归因于空口丢失，消费差值也不能算
+补零成功。没有跨端时钟校准；本地最大值不是生成至对端消费的端到端时延，
+没有判定<=100ms或按期限99.9%的M5指标通过。
+
+四端观察：bad/duplicate/IRQcallback/skipped/rejected/rx_late/reorder/overflow
+均0；每端正式回调逐帧模式校验及四个旁路CRC样本独立检查通过。有效RX字节
+G=1919680，T=1920000。没有逐帧打印PCM。四端Host栈峰值2920/8192B，overflow0；
+包含配置、OPEN、START、稳态、STOP、RELEASE阶段有界采样，不是完整最坏界。
+
+两轮均由正式协议发现/配置/OPEN/START进入STREAMING，两个端点wire一致，
+OPEN_TIMING记录ws63-pcm-gfsk1m-v1，固定组80/事件46/单向23槽。
+实际native安装沿原先env/SED读回守卫完成；未通过调试器写环境或anchor。
+父链PARENT_PREPARED interval=80 requested=0，PARENT_UPDATE_RETIRED
+requested=0 ready=1 fault=0：证明已有10ms父链路径，不证明实际参数更新或
+20ms重配置。父链/媒体正常退出，native_disconnect=1、detach_failed=0。
+同步计数missing/losses/invalid/expired均0；未触发失步，不能称重获同步通过。
+
+资源及TX语义
+------------
+每轮G/T native submitted=programmed=returned=collected=6000/6004，
+queued/inflight/DONE=0、free=2；公开TX/RX池均0、credit=2。
+所有结果UNCONFIRMED（每轮6000/6004），不是空口成功、失败或超时。
+bit13写入/退休观察均0，不能新确认TXPLD_FLUSH。失败分类未知没有阻止安全
+退休及credit回收。完成通知/资源账、原始位观察各自检查通过。
+
+总验收与重放
+------------
+两轮原始control-result.json均FAIL，主checks仅pcm_callback_counts和
+pcm_tx_success失败：前者保留旧短会话数量门槛，后者要求TX已确认成功。
+既有explicit duration_observation两端均PASS且zero_fill_free=true，但其
+scope仅一次本地供给区间/正式回调计数/样本/资源，不覆盖M5、加密或校准时延。
+没有改动或绕过这些门槛。正式PCM传通与未通过整体验收同时报告。
+
+A另有旧OPEN_TIMING解析器不支持新增字段导致records=[]的观察失败；
+5a0d4b32以33个工具测试修复。保留原始结果，新增independent-replay-current.json。
+主checks逐项与原始相同，aggregate仍FAIL。B使用修正后的工具采集，
+independent-replay.json与原始结果完全相同。解析修复不是硬件重跑或验收放宽。
+
+重现（会烧录/复位；仅授权两板，先确认无运行实验）
+------------------------------------------------
+python3 tools/iso_probe/serial_flash.py SERIAL BUILD NEW_FLASH_DIR --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN
+  --node1-build artifacts/ws63-audio/build-pcm-fixed-profile-node1-20261102-r1
+  --node2-build artifacts/ws63-audio/build-pcm-fixed-profile-node2-20261102-r1
+  --client-serial 23121305（A）或23121301（B） --seconds 90
+命令需合并为一行；交换角色时先将相应node固件烧录到正确串口/J-Link。
+四个flash-pcm-fixed-profile[-swapped]-nodeN-日期-r1目录保存实际命令和退出状态。
+
+只读重放：python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+返回1是保留的aggregate FAIL；不得覆盖原始control-result.json。
+fixed-profile-hardware-evidence-20261103-r1保存本报告、工具快照、独立对账、
+两轮原始日志/固件索引、命令及所有列出证据的SHA256。
+python3 tools/ws63_audio/verify_evidence.py index
+  artifacts/ws63-audio/fixed-profile-hardware-evidence-20261103-r1/evidence-index.json
+
+未覆盖与下一步
+--------------
+F3无效配置/不对称/资源不足/安装失败的真实空口注入仍未执行（只有主机模型）；
+真实5ms/2.5ms/640B及不同PHY/MIC不支持，不能因时长算术或配置编码开放。
+未做本候选远端复位/软件重启故障矩阵，未实现或验收20ms/640B真实重配置、
+加密/安全与完整普通SLE，1h/24h、1000启停/每角色100故障、校准E2E及GT-TE
+仍未完成。两次正常启停不算压力测试；音频正常SSAP交互不等于完整SLE回归。
+当前安装映射为B（G301/T305）。继续原M0-M5和R0-R3顺序，不关闭goal。
