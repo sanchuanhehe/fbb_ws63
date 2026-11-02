@@ -1,3 +1,4 @@
+#include "audio_ws63_profile.h"
 /* M0 two-node control exercise. Normal SLE/SSAP APIs, no synthetic ISO state.
  * Optional service-db builds advertise a partial typed-member fixture only.
  * The absent-handle method test expects a real standard
@@ -1178,7 +1179,7 @@ void ws63_audio_control_poll(void *unused)
         ACQUISITION_PROBE(6);
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
-        session=audio_service_session_parent_prepare(conn,10000);
+        session=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_PERIOD_US);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("parent_prepare",(unsigned)session);return; }
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);

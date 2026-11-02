@@ -11,6 +11,11 @@ logs and result.json under artifacts/. No device access. build_audio.py also
 checks the linked checked planner and backend configuration callback; this is
 static integration evidence only. See fixed-radio-profile-audit.txt for the
 radio subset, reproduction, hashes and hardware-unverified boundaries.
+The shared ws63-pcm-gfsk1m-v1 profile adds complete-airtime/slot and unsupported
+combination tests; native_start also compares its serialized output with the
+independent historical baseline before translation. Firmware link checks cover
+CONFIGURE/OPEN/peer profile consumers. OPEN_TIMING logs the profile identifier;
+its presence is not proof of an installed or interoperable new radio mode.
 Native radio supervision: docs/ws63_audio/radio-sync-watch.txt. Existing
 test_host.py includes the watch policy and PCM/legacy native START/CANCEL
 models. analyze_control.py adds radio_sync_observation from terminal RX_RADIO

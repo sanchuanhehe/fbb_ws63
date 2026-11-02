@@ -1,0 +1,31 @@
+#ifndef AUDIO_WS63_PROFILE_H
+#define AUDIO_WS63_PROFILE_H
+#include "audio_service_config.h"
+#include "audio_iob_wire.h"
+
+/* Versioned adapter policy, NOT the complete standard/chip capability.
+ * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
+ * Changing this profile requires airtime, native ABI and two-board validation;
+ * changing only these constants must never enable a new advertised mode. */
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v1"
+enum {
+    AUDIO_WS63_PCM_BYTES=320, AUDIO_WS63_PCM_PERIOD_US=10000,
+    AUDIO_WS63_PCM_PDU_BYTES=AUDIO_WS63_PCM_BYTES+7,
+    AUDIO_WS63_TRANSPORT_MS=20, AUDIO_WS63_BUFFER_MS=60,
+    AUDIO_WS63_SLOT_US=125, AUDIO_WS63_GAP_US=125,
+    AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
+    AUDIO_WS63_INSTANT_PHASE_TICKS=20
+};
+/* Pure static checks; no parent/resource access and no allocation. */
+audio_result audio_ws63_pcm_configuration(const audio_as_configuration *);
+audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
+/* Exact baseline template + accepted transaction identity. Output unchanged
+ * on failure. G/T only affects direction mapping, never application identity.
+ * Symmetry is required by v1; future asymmetric profiles need their own row. */
+audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
+    uint8_t role,uint32_t logical_id,uint32_t instant,audio_iob_wire *out);
+/* Supported/accepted transaction subset, not universal standard legality.
+ * Normal peer instant/ID are allowed; freshness/resources are checked later. */
+int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],
+    uint8_t role,const audio_iob_wire *wire);
+#endif

@@ -1,3 +1,4 @@
+#include "audio_ws63_profile.h"
 #include "audio_service_session.h"
 #include "audio_service_catalog.h"
 #include "audio_service_properties.h"
@@ -177,7 +178,7 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
     uint16_t local,remote,local_event,remote_event;audio_result r=audio_service_catalog_methods(&local,&remote);
     if(r!=AUDIO_OK)return r;
     r=audio_service_catalog_events(&local_event,&remote_event);if(r!=AUDIO_OK)return r;
-    r=audio_as_owner_open(&owner,generation,local,320,audio_service_session_media(),media);
+    r=audio_as_owner_open(&owner,generation,local,AUDIO_WS63_PCM_BYTES,audio_service_session_media(),media);
     if(r==AUDIO_OK) {
         memset(&peer,0,sizeof(peer));peer.lcid=lcid;peer.peer_method=remote;
         peer.local_event=local_event;peer.peer_event=remote_event;
@@ -604,7 +605,7 @@ static audio_result channel_request(uint8_t op,int local,const audio_pcm_format 
         p[n++]=(uint8_t)ap;
         if(op==AUDIO_AS_CONFIGURE) {
             audio_as_sle_qos q={.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,
-                .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
+                .transport_ms=AUDIO_WS63_TRANSPORT_MS,.buffer_ms=AUDIO_WS63_BUFFER_MS,.set_id=1,.group_id=1};
             uint8_t media=local?(ap==1?owner.local_media:owner.peer_media):remote_media(ap);
             size_t used=0;
             audio_result r=audio_as_encode_pcm_configuration(f,&q,media,p+n+2,160u-n-2u,&used);
@@ -653,12 +654,12 @@ audio_result audio_service_session_configure(int local,const audio_pcm_format *f
 }
 audio_result audio_service_session_local(uint8_t op)
 {
-    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_pcm_format f=audio_pcm_16k(AUDIO_WS63_PCM_PERIOD_US);
     return channel_local(op,&f);
 }
 audio_result audio_service_session_remote(uint8_t op)
 {
-    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_pcm_format f=audio_pcm_16k(AUDIO_WS63_PCM_PERIOD_US);
     return channel_remote(op,&f);
 }
 audio_result audio_service_session_remote_result(void)

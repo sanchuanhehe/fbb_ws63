@@ -1,3 +1,4 @@
+#include "audio_ws63_profile.h"
 #include "audio_service_properties.h"
 #include "audio_service_wire.h"
 #include "ws63_native_service.h"
@@ -264,7 +265,7 @@ static audio_result value(unsigned i,const uint16_t *handles,uint8_t *out,size_t
 #endif
     if(i<2)return audio_as_encode_unconfigured_ap((uint8_t)(i+1u),(uint8_t)(i+1u),out,32,length);
     if(i==2 || i==5)return audio_as_encode_group(i==2?1:2,handles[i+1],handles[i+2],out,32,length);
-    if(i==3 || i==6)return audio_as_encode_capability(320,1,out,32,length);
+    if(i==3 || i==6)return audio_as_encode_capability(AUDIO_WS63_PCM_BYTES,1,out,32,length);
     out[0]=1;out[1]=out[2]=out[3]=0;*length=4;return AUDIO_OK;
 }
 audio_result audio_service_properties_poll(void)

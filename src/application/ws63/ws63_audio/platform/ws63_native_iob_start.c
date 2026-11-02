@@ -1,6 +1,7 @@
 #include "ws63_native_iob_start.h"
 #include "ws63_native_iob.h"
 #include "audio_iob_airtime.h"
+#include "audio_ws63_profile.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -22,9 +23,11 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     if(!any) return AUDIO_E_DATA;
     uint32_t parent_ticks=parent->duration_88_ticks>parent->duration_92_ticks?
         parent->duration_88_ticks:parent->duration_92_ticks;
+    /* Generic/diagnostic native capacity stays distinct from the service profile.
+     * Formal service proposals are selected and matched by audio_ws63_profile. */
     audio_iob_limits limits={.airtime=audio_iob_gfsk_airtime,.max_sdu=AUDIO_MAX_SDU,
         .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u,.frame_mask=1,
-        .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=1500};
+        .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
     ws63_native_iob_start_plan p={0};
     audio_result result=audio_iob_plan_build(w,r->role,r,r->generation,now,&limits,&p.plan);
     if(result!=AUDIO_OK) return result;
@@ -32,7 +35,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     /* Native consumers have only one syncword/CRC, fixed G-first order and
      *125us gaps. Reject rather than silently erase negotiated differences. */
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
-       p.plan.tx.crc_initial!=p.plan.rx.crc_initial || v->intra_us!=125 || v->inter_us!=125 ||
+       p.plan.tx.crc_initial!=p.plan.rx.crc_initial || v->intra_us!=AUDIO_WS63_GAP_US || v->inter_us!=AUDIO_WS63_GAP_US ||
        v->first_new_packets!=1 || v->second_new_packets!=1 || v->first_flush!=1 || v->second_flush!=1 ||
        v->first_feedback!=26 || v->second_feedback!=7 || v->reference_delay_us ||
        v->group_interval%r->interval_ticks) return AUDIO_E_UNSUPPORTED;
@@ -41,8 +44,8 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
      * not merely sum durations over a20ms group containing two10ms parents. */
     uint32_t delta=(v->instant-r->remote_tick)&AUDIO_RADIO_MASK;
     p.phase_us=(uint32_t)(((uint64_t)delta*125u+v->anchor_delay_us)%((uint64_t)r->interval_ticks*125u));
-    if(p.phase_us<parent_ticks*125u+1000u ||
-       (uint64_t)p.phase_us+p.plan.occupied_us+500u>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
+    if(p.phase_us<parent_ticks*AUDIO_WS63_SLOT_US+AUDIO_WS63_GUARD_BEFORE_US ||
+       (uint64_t)p.phase_us+p.plan.occupied_us+AUDIO_WS63_GUARD_AFTER_US>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
     uint32_t advance=r->role?4u:0u;
     uint32_t reservation=(p.plan.occupied_us+124u)/125u+advance;
     if(reservation>UINT16_MAX || v->first_max_time>511) return AUDIO_E_UNSUPPORTED;

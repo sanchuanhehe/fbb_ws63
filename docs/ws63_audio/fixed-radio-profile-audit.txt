@@ -1,3 +1,56 @@
+统一基线配置表（2026-11-02，F1 小里程碑）
+========================================
+基于d9edef4eb的提前准入修复。core/audio_ws63_profile.[ch]现在是正式服务的
+ws63-pcm-gfsk1m-v1静态无线配置契约。此表仅有320B/10ms对称双向行，不通过
+任意QoS周期除125后拼接旧23/46。新组合必须显式新增版本和验证，不能改几个
+常量便开放能力。下方F2及原始审计为历史记录。
+
+实现贯通：
+- 服务能力maximum、owner上限、公开backend格式限制、父链目标周期来自同一
+  profile头文件；CONFIGURE与OPEN使用其静态准入，组/集合必须一致。
+- proposal复用该行，动态部分仅为已接受事务的组/集合、共享ID及未来instant。
+  全部静态检查成功后才写输出。输出不依赖结构体padding，失败保留原值。
+- peer_supported使用同一行的标准编码作精确子集匹配，接受对端合法ID/instant，
+  不将这个匹配命名为“标准合法性”。字段宽度/保留位由wire codec检查，完整
+  airtime/几何由plan检查，父链资源/相位/更新FSM由native在构造及发布前检查，
+  代次/所属OPEN事务由既有owner/LLCP检查。未放松任一层。
+- 移除peer_profile为构造本地提案而临时创建的整份假parent。接收容量、提交
+  长度和TX通道上限也引用profile；native从同一协商wire生成plan/config并在
+  首次scheduler前读回关键env/SED。诊断通用native入口仍可模型化其他组合，
+  不得将其AUDIO_MAX_SDU=640当成正式服务能力。
+- 1000us前保护、500us后保护和125us gap集中命名；父周期整除、整个预留在
+  相邻父事件之间、动态占用和实时复核全部保留。OPEN_TIMING增加
+  radio_profile=ws63-pcm-gfsk1m-v1，既有wire/原生观测继续记录真实值。
+- PCM端点仍为原有固定基线发生器；未扩展采样格式、源码周期策略或加密。
+  此表不是通过认证的无线能力数据库，不能用于推断其他PHY/FEC/MIC组合。
+
+验证：host-fixed-profile-20261102-r3的81组ASan/UBSan全部通过。
+新ws63_pcm_supported_radio_profile覆盖完整PHY2722us、含gap取整23槽、46槽
+总跨度；327B+4B MIC需2754us，超过2750us纯帧预算，不能默默开启加密。
+330B/2746us及331B/2754us是算术边界测试，不声明支持相应载荷。
+覆盖不对称SDU/PDU/ID、槽/间隔、帧型/带宽/导频/CRC、flush/新包数/反馈、
+组/集合、5ms/2.5ms/640B拒绝及失败输出不变。native_start测试独立历史wire
+与本表编码逐字节相等，再验证实际translate配置为23/46（T预留含4槽提前量）。
+既有native配置安装/读回失败、父窗口不足、pending更新、MIC拒绝、迟到发布、
+配置完整/分步回滚模型继续通过。模型结果不是RF支持或端到端时延验收。
+两端PCM及非PCM控制构建结果、链接检查、源码哈希存于本阶段索引；新增检查
+确认CONFIGURE/OPEN/peer均链接到共享profile。栈审计OPEN选定路径2432B，
+proposal32B，peer_supported320B；组件SRAM74810B。均不是完整栈/RAM上界。
+
+证据根artifacts/ws63-audio/：
+- host-fixed-profile-20261102-r3；stack-fixed-profile-20261102-r1。
+- fixed-profile-evidence-20261102-r1/{evidence-index.json,verification.json}。
+- build-pcm-fixed-profile-node1-20261102-r1，signed SHA256
+  7cde24203c9a7b033ac6e531eca968d9e8df88238d7f5e78840c2bd513ab0ee9
+- build-pcm-fixed-profile-node2-20261102-r1，signed SHA256
+  c539b2d688bc1b1b9e5772ebeda369b6b01fe2072952b4e79de7a8434210c5e7
+- build-control-fixed-profile-20261102-r1，哈希及完整构建命令见manifest。
+复现命令与下方F2相同，使用本阶段NEW目录名。构建manifest为d9edef4eb+保留
+源码差异；该说明与实现同次提交，可用git log定位。此前基线固件/原始失败记录
+未覆盖；本章节仅主机/构建/静态结果，后续硬件结果独立追加。
+未完成：F3两板配置拒绝注入/角色交换与完整安装边界硬件核验，20ms/640B的
+真实分片及正常重配置，5ms/2.5ms候选、安全、完整SLE及原M0-M5全部验收。
+
 配置准入修复（2026-11-02，F2 小里程碑）
 ======================================
 以61c20880e审计为基准，先修复确定的晚拒绝问题；下方原始审计及失败证据保留。

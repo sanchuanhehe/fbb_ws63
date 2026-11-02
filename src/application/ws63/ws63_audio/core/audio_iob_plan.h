@@ -31,8 +31,8 @@ typedef struct {
 } audio_iob_plan;
 
 /* Limits are supplied by a version-verified radio adapter, not advertised
- * capabilities. No WS63 implementation currently supplies a verified airtime
- * oracle; tests use explicit models. The oracle includes MAC/PHY overhead,
+ * capabilities. WS63 supplies a restricted standard GFSK airtime calculation;
+ * hardware mapping and resource validation remain separate. The oracle includes MAC/PHY overhead,
  * CRC, feedback and MIC for this direction's maximum PDU and must return a
  * conservative upper bound, not a lower bound or average. It must be read-only,
  * bounded and return UNSUPPORTED for unverified combinations. A nominal bit

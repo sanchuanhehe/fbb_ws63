@@ -374,6 +374,9 @@ def audit_service_channel_link(disassembly):
         'media_method_reserves_response':('audio_service_session_method','ws63_native_ssap_defer'),
         'media_poll_completes_response':('audio_service_session_channel_poll','ws63_native_ssap_respond'),
         'configuration_uses_checked_planner':('audio_as_owner_method','audio_as_plan_configure_checked'),
+        'configuration_uses_radio_profile':('configure_admit','audio_ws63_pcm_configuration'),
+        'open_uses_radio_profile':('admit','audio_ws63_pcm_pair'),
+        'peer_uses_radio_profile':('work_open','audio_ws63_pcm_peer_supported'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
