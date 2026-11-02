@@ -300,3 +300,59 @@ Hardware reproduction, after explicit flashing and only when devices are free:
   /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-radio-delivery-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-radio-delivery-node2-20261102-r1 --client-serial 23121305 --seconds 90
 This resets/captures both boards. Role exchange, actual loss/recovery, long runs
 and all original M0-M5 boundaries remain separate and incomplete.
+
+Actual remote reset: recovery observed, latency/observability gaps remain
+-----------------------------------------------------------------------
+Same7bdf79069 images and G305/T301 mapping, no rebuild. Campaign
+control-pcm-radio-delivery-reset-server-20261102-r1, --seconds 90
+--reset-server-after-stream-ms 1000. Real nRESET ofT301 after both START records;
+100ms asserted/100ms released reset command exited0. Capture ended naturally at
+90.160443s, observation_deadline, aggregateFAIL. A separate pre-Host T disconnect
+reason28 occurred before both STARTs; it recovered (local3109ms). Do not discard
+that initial failure or describe this as an isolated otherwise-clean fault run.
+
+G survivor old session1: accepted155, formalRX/consumed122, bad/duplicate0,
+marked zero-fill26, fault-3. Native TX raw final report returned154; the entire
+old TX ledger was not emitted, so do not infer complete per-outcome accounting
+from that number alone. At first fault snapshot queued1/tx_used1/credit1 and
+TXPD/buffers2/2; at2006ms these become0/0/credit2. Explicit REARM_POOLS again
+records all native/public ownership0,credit2 before REARM_RETIRED and new START.
+Resources were not force-cleared to manufacture recovery.
+
+G new session/parent/core2: formalRX6000, consumed5994, bad/duplicate/zero0,
+final pools0,credit2; four new-session CRC samples independently regenerate.
+RECOVERY_BEGIN is5340ms after local fault; first formal recovered PCM at8041ms.
+The independent survivor observer confirms quiet old resources and new identity,
+but local_fault_to_rx_within_5s=false. The requested peer-ready-to-RX5s bound is
+still unverified (no independent peer-ready timestamp), not redefined as this
+local interval. Trace the time spent waiting for parent destruction/quiescence
+before the existing250ms backoff, then discovery/configuration; never skip
+retirement or clear borrowed resources simply to meet5s.
+
+After its actual reboot, T starts new boot-local session1 and receives6000,
+consumes5997, bad/duplicate/zero0; it is not an in-place survivor-recovery proof.
+The old G public sync trace shows STARVED then LOST. However RX_RADIO and its
+delivery record exist only for new G generation2, reportinglosses0. Old G
+generation1 has no terminal radio record. That is missing evidence, not zero
+losses and not proof of32-event detection or successful in-place reacquisition.
+Inspection locates the reporting gap: tx_raw_report runs on tx_final_valid,
+but radio/ledger reporting requires overall native stateCLOSED; failed native
+retirement can release ownership while retainingFAULTED. Follow-up should save
+bounded native radio counters after real TX/RX retirement independently of
+successful outer service completion, before generation reuse. Keep the existing
+fault state, stop semantics and all application callbacks unchanged.
+
+Original aggregate and exact archived replay remainFAIL; the scoped recovery
+observer's formal_rx_resumed=true only covers the survivor's validated new
+session. It separately reports8041ms, the failed local5s check and unverified
+peer-ready bound. No widened-window recovery or encrypted PCM was exercised.
+Evidence643 verified files (including prior baseline/source/flash inventory):
+  artifacts/ws63-audio/radio-delivery-reset-server-evidence-20261102-r1/
+  release.json, recovery.json, independent-replay.json, replay.log
+Reproduce read-only:
+  python3 artifacts/ws63-audio/control-pcm-radio-delivery-reset-server-20261102-r1/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-radio-delivery-reset-server-20261102-r1 --output /tmp/ws63-radio-reset-RECOVERY.json
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/radio-delivery-reset-server-evidence-20261102-r1/release.json
+Observer exit0 means formal resumed-session evidence, not the5s/full goal.
+For hardware, use the previous baseline command with a fresh NEW directory
+and append --reset-server-after-stream-ms 1000.
+Both boards are reset, thenT is reset once more; never run alongside a campaign.
