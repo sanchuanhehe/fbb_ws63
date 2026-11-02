@@ -1,3 +1,13 @@
+Passive public follow: test_host.py NEW --sanitize covers same-parent held
+RELEASE response, public RELEASE/DISCOVER, real retirement fences, cancellation
+and deadlines at both ready and response submission. Models only; native radio
+boundaries remain stubs. build_audio.py's PCM link audit checks coordinator ->
+follow_ready -> reuse. Default endpoint does NOT enable audio_ws63_host_follow;
+there is no enabled two-board follow campaign yet. Sources/SDK are inputs;
+logs, snapshots and firmware go to artifacts/. These commands only build/test,
+never flash/reset devices. Evidence, exact command and remaining endpoint work:
+docs/ws63_audio/configured-session-channel.txt, passive follow section.
+
 Profile-to-install integration: test_host.py NEW --sanitize runs separate10/20ms
 models using the actual profile, wire codec, peer subset, native translation and
 installer. Both roles check env/SED before scheduling; eight corruptions must be

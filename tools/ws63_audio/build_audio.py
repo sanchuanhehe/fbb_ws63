@@ -416,6 +416,8 @@ def audit_pcm_session_link(disassembly):
         'boot_installs_endpoint':('audio_task','audio_pcm_endpoint_init'),
         'host_attaches_backend':('ws63_audio_control_poll','audio_ws63_host_attach'),
         'public_rediscovery_checks_retirement':('audio_session_backend_request','audio_service_session_reuse'),
+        'passive_follow_ack_from_public_coordinator':('audio_session_backend_poll','audio_service_session_follow_ready'),
+        'passive_follow_rechecks_retirement':('audio_service_session_follow_ready','audio_service_session_reuse'),
         'reuse_requires_live_parent':('audio_service_session_reuse','ws63_native_llcp_parent_alive'),
         'host_prepares_actual_parent':('ws63_audio_control_poll','audio_service_session_parent_prepare'),
         'preparation_can_request_real_update':('audio_service_session_parent_prepare','ws63_parent_update_begin'),

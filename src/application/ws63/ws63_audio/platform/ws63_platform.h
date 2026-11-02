@@ -6,6 +6,11 @@
  * Application callbacks are emitted by audio_poll, never inside native RX. */
 audio_result audio_ws63_host_attach(uint8_t role,int initiator);
 audio_result audio_ws63_host_poll(void);
+/* Explicit passive application policy; default off. After a peer RELEASE,
+ * follow performs public RELEASE/DISCOVER before permitting the successful
+ * response. The endpoint must retain its parent and await fresh configuration.
+ * This does not enable a new PCM period or itself restart media. */
+audio_result audio_ws63_host_follow(int enable);
 /* After a task-local producer returns, dispatch queued public copies in this
  * same Host turn. One bounded existing poll, never a wait or an ISR callback.
  * Other-task submissions still use the existing notification/wake path. */

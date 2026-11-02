@@ -45,7 +45,7 @@ audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);
 typedef struct {
-    uint32_t generation,completed_epoch,stream_generation;
+    uint32_t generation,completed_epoch,stream_generation,follow_epoch;
     audio_result fault,completed_result;
     uint8_t role,configured,associated,streaming,pending_opcode,ready,retired;
     audio_pcm_format format[2];
@@ -54,9 +54,17 @@ typedef struct {
 audio_result audio_service_session_observe(audio_session_observation *);
 /* Read-only fence for DISCOVER after a successful public RELEASE on the same
  * still-bound parent/SSAP session. Requires cleared APs, retired native/media
- * owners and no pending method/borrower. Does not close/rebind the parent,
+ * owners and no pending method/borrower, except the exact successful RELEASE
+ * response held by explicit passive follow. Does not close/rebind the parent,
  * reset buffers or certify fault recovery. BUSY preserves all ownership. */
 audio_result audio_service_session_reuse(uint32_t parent_generation);
+/* Explicit task-owned passive policy. Disable while waiting causes a negative
+ * response/fault; it never grants new configuration over unretired resources.
+ * ready must be called by the public coordinator only after core DISCOVERED,
+ * with the observed exact RELEASE epoch. Native/resource fences still apply.
+ * A held response has a fixed2s deadline from receipt, not extended by polling. */
+audio_result audio_service_session_follow(uint32_t parent_generation,int enable);
+audio_result audio_service_session_follow_ready(uint32_t parent_generation,uint32_t epoch);
 /* Owner task, exact retired parent generation. Read-only proof of service,
  * media, native IOB and both control transports gone; a fault result alone is
  * not proof. Caller must continue actual cleanup and close LLCP separately. */

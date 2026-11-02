@@ -14,6 +14,7 @@ static audio_as_owner owner;
 #include "ws63_service_channel.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
+#include "tcxo.h"
 static ws63_service_channel channel;
 static long session_task;
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -201,6 +202,9 @@ static struct {
     uint8_t active,error,value[6];
     uint16_t length;
 } deferred;
+/* Explicit passive application policy, scoped to this parent binding. A held
+ * RELEASE response is the only pending control object allowed across reuse. */
+static struct { uint32_t epoch;uint64_t deadline;audio_result fault;uint8_t enabled,waiting; } follow;
 #endif
 static struct {
     uint16_t lcid,peer_method,local_event,peer_event;
@@ -291,6 +295,7 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
 {
     if(osal_in_interrupt())return 12;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(follow.epoch && deferred.active)return 12; /* no parallel method during public retirement */
     /* Reserve transport ownership BEFORE committing asynchronous work.
      * RELEASE must also wait for actual native retirement: an early response
      * lets a normal peer CONFIGURE race still-associated APs. This applies to
@@ -307,6 +312,11 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         deferred.error=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,
             deferred.value,&deferred.length);
         if(owner.operation_epoch!=epoch)deferred.epoch=owner.operation_epoch;
+        if(follow.enabled && deferred.epoch && p[0]==AUDIO_AS_RELEASE) {
+            follow.epoch=deferred.epoch;follow.waiting=1;
+            uint64_t now=uapi_tcxo_get_us();
+            follow.deadline=now>UINT64_MAX-2000000u?UINT64_MAX:now+2000000u;
+        }
         if(deferred.error)deferred.length=0;
         if(!deferred.error && p[0]==AUDIO_AS_RELEASE)peer.local_reads=0;
         osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=",handle,deferred.epoch,deferred.error);
@@ -489,6 +499,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         recovery_lcid=peer.lcid;
         osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
         memset(&deferred,0,sizeof(deferred));
+        memset(&follow,0,sizeof(follow));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
     }
     return r;
@@ -677,8 +688,12 @@ audio_result audio_service_session_channel_poll(void)
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
         if(channel.media_enabled)ledger_report_once();
     }
-    if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault)) {
-        if(deferred.epoch && (channel.fault || owner.completed_result!=AUDIO_OK))
+    if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {
+        follow.fault=AUDIO_E_TIMEOUT;peer.failed=1;
+    }
+    if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault || peer.failed) &&
+       (!follow.waiting || channel.fault || peer.failed || owner.completed_result!=AUDIO_OK)) {
+        if(deferred.epoch && (channel.fault || peer.failed || owner.completed_result!=AUDIO_OK))
             for(unsigned i=3;i<deferred.length;i+=2)if(!deferred.value[i])deferred.value[i]=12;
         audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
             deferred.value,deferred.length);
@@ -686,13 +701,14 @@ audio_result audio_service_session_channel_poll(void)
             osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=",deferred.epoch,deferred.error);
             bytes(deferred.value,deferred.length);osal_printk(" irq=%d\r\n",osal_in_interrupt());
             deferred.active=0;
+            follow.epoch=0;follow.waiting=0;
         } else {
             /* SSAP timeout/disconnect cannot be converted into a successful
              * media operation; real native ownership still needs retirement. */
             peer.failed=1;
         }
     }
-    return peer.failed?AUDIO_E_DATA:r;
+    return follow.fault?follow.fault:peer.failed?AUDIO_E_DATA:r;
 }
 int audio_service_session_needs_parent_close(void)
 {
@@ -742,6 +758,7 @@ static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active)return AUDIO_E_STATE;
+    if(follow.epoch && (op==AUDIO_AS_CONFIGURE || op==AUDIO_AS_OPEN || op==AUDIO_AS_START))return AUDIO_E_BUSY;
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
     uint8_t p[160],response[84];size_t n=0;uint16_t len=sizeof(response);
     audio_result r=channel_request(op,1,f,p,&n);if(r!=AUDIO_OK)return r;
@@ -754,7 +771,7 @@ static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active || peer.failed)return AUDIO_E_STATE;
-    if(peer.pending)return AUDIO_E_BUSY;
+    if(peer.pending || follow.epoch)return AUDIO_E_BUSY;
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
     if((op==AUDIO_AS_START || op==AUDIO_AS_STOP) && !channel.media_enabled)return AUDIO_E_STATE;
     uint8_t p[160];size_t n=0;
@@ -827,8 +844,9 @@ audio_result audio_service_session_observe(audio_session_observation *out)
         .stream_generation=channel.stream_generation,.fault=channel.fault?channel.fault:owner.channel_fault,
         .completed_result=owner.completed_result,.role=channel.role,.associated=owner.associated,
         .streaming=owner.streaming,.pending_opcode=(owner.queued || owner.inflight)?owner.request.opcode:0,
-        .ready=channel.ready,.retired=(uint8_t)audio_service_session_channel_retired()};
-    if(peer.failed && !out->fault)out->fault=AUDIO_E_DATA;
+        .ready=channel.ready,.retired=(uint8_t)audio_service_session_channel_retired(),
+        .follow_epoch=follow.waiting?follow.epoch:0};
+    if(!out->fault)out->fault=follow.fault?follow.fault:peer.failed?AUDIO_E_DATA:AUDIO_OK;
     for(unsigned i=0;i<2;i++) {
         if(owner.ap[i].present==AUDIO_AS_CONFIGURED)out->configured|=(uint8_t)(1u<<i);
         out->format[i]=owner.ap[i].format;
@@ -851,11 +869,40 @@ audio_result audio_service_session_reuse(uint32_t generation)
        channel.parent_update_pending || channel.tx_open || channel.rx.initialized || channel.rx.busy ||
        channel.rx.stats.used || channel.rx_epoch_active || channel.receiving || channel.transmitting ||
        owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
-       owner.ap[0].present || owner.ap[1].present || peer.pending || deferred.active)
+       owner.ap[0].present || owner.ap[1].present || peer.pending ||
+       (deferred.active && !(follow.enabled && follow.waiting && follow.epoch==deferred.epoch &&
+         !deferred.error && deferred.length==6 && deferred.value[0]==AUDIO_AS_RELEASE &&
+         !deferred.value[3] && !deferred.value[5] &&
+         owner.completed_epoch==follow.epoch && owner.completed_result==AUDIO_OK)))
         return AUDIO_E_BUSY;
     if(channel.native.state==WS63_CHANNEL_EMPTY)
         return channel.native.build.retained?AUDIO_E_BUSY:AUDIO_OK;
     return channel.native.native_retired && audio_service_session_channel_retired()?AUDIO_OK:AUDIO_E_BUSY;
+}
+audio_result audio_service_session_follow(uint32_t generation,int enable)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
+    if(enable!=0 && enable!=1)return AUDIO_E_ARGUMENT;
+    if(!generation || owner.generation!=generation || channel.generation!=generation)return AUDIO_E_STALE;
+    if(!channel.bound || !owner.active)return AUDIO_E_STATE;
+    if(enable==follow.enabled)return AUDIO_OK; /* never extend a pending deadline */
+    if(enable && (deferred.active || channel.fault || peer.failed))return AUDIO_E_BUSY;
+    follow.enabled=(uint8_t)enable;
+    /* Cancellation cannot turn a held successful result into permission for
+     * another configuration. Negative reply/normal fault cleanup follows. */
+    if(!enable && follow.epoch && deferred.active) { follow.fault=AUDIO_E_CANCELLED;peer.failed=1; }
+    return AUDIO_OK;
+}
+audio_result audio_service_session_follow_ready(uint32_t generation,uint32_t epoch)
+{
+    audio_result r=audio_service_session_reuse(generation);if(r!=AUDIO_OK)return r;
+    if(!epoch || !follow.enabled || !follow.waiting || follow.epoch!=epoch)return AUDIO_E_STALE;
+    /* Ready may arrive before the next service poll. The fixed deadline must
+     * still win; clearing waiting first would revive an expired transaction. */
+    if(uapi_tcxo_get_us()>=follow.deadline) {
+        follow.fault=AUDIO_E_TIMEOUT;peer.failed=1;return AUDIO_E_TIMEOUT;
+    }
+    follow.waiting=0;return AUDIO_OK;
 }
 audio_result audio_service_session_media_quiescent(uint32_t generation)
 {

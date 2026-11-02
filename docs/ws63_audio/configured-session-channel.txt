@@ -1,3 +1,67 @@
+被动公共会话跟随屏障（2026-11-03；基线791b8973c）
+=================================================
+Goal ACTIVE，M0～M5及两板正常重配置未完成。本阶段是显式启用的协调基础，
+默认端点/板上固件不启用，未新增硬件测试，不能称为已完成自动音频重配置。
+
+问题：56fba734已让关联通道的RELEASE响应等待真实原生退休，但此时被动公共
+引擎未必已完成RELEASE。对端按正常响应立即CONFIGURE，仍可能遇到旧公共
+清理；默认端点收到RELEASE事件还会结束并关闭父链。后者本阶段尚未改动。
+
+实现与契约：
+- 新audio_ws63_host_follow(enable)显式Host任务接口，仅允许已附着的被动应用
+  协调器启用。每个真实父绑定默认关闭，不由无线G/T角色推断应用角色。
+- 正常关联通道RELEASE被owner接受并获得operation epoch后，保留既有SSAP
+  响应token、标准响应内容和原生退休检查，同时记录这一epoch的公共跟随屏障。
+  不改标准线上字段、不发送私有重配置意图、不预写另一端格式/anchor。
+- backend等待实际公共RELEASE完成；core清池、清旧回调、推进媒体代次并到达
+  DISCONNECTED后，发起正常公共DISCOVER。此处复用仍有效的同父服务目录，
+  不是新一次空口服务发现。仅实际到达DISCOVERED才调用follow_ready。
+- reuse唯一例外是同一epoch、原生已成功退休、AP已清空、状态成功的那个被保留
+  RELEASE响应。其他pending方法、RX借用、TX/原生引用、故障及父链检查均保留。
+  即使公共协调器宣告ready，服务入口仍再次检查资源和固定期限。
+- 直到响应提交成功前，外来并行方法及本地CONFIGURE/OPEN/START被挡住；不
+  允许新AP被旧清理覆盖。成功后只允许后续正常配置，并不自动配置/OPEN/START。
+- 两秒固定保护期限从收到请求开始，不因重试/重复启用延长；覆盖等待公共状态
+  和等待响应提交。迟到ready（尚未执行下一次服务poll）同样超时。取消返回
+  CANCELLED，超时返回TIMEOUT；负响应使用标准失败结果，故障与底层引用保留。
+  新父代次绑定才重置此策略；不能清零旧资源后返回成功。
+- 初始无关联通道的CONFIGURED取消/释放跟随、端点的父链保留/重新预缓冲以及
+  不同周期父更新协调仍未接全。本接口不能据此开放同构建10↔20能力。
+
+验证与证据：
+- host-passive-follow-20261103-r9：89/89 ASan+UBSan组通过，LSan按既有环境限制
+  关闭。复用核心/平台/backend测试覆盖10ms和20ms独立构建下的被动应用跟随、
+  公共代次/池清空后才ack、等待新配置及取消上报；服务真实owner/SSAP集成覆盖
+  正常响应屏障、错误epoch/任务、借用资源、并行配置、本地绕过、重复启用、
+  已退休后的等待超时、取消、迟到ready及ready后响应排队超时。底层无线为桩。
+- host-passive-follow-deadline-before-20261103-r1只从最终前一版源快照去掉ready
+  入口期限检查，两个服务集成目标均在迟到ready断言失败；不是原厂硬件失败。
+  r1～r8保留迭代日志：r1空闲poll断言，r2跟随开关影响旧默认回归，r3/r4父与
+  SSAP测试清理，r5/r6测试代次冲突；修正测试隔离，未放宽生产代次/资源约束。
+- build-pcm-passive-follow-node1-20261103-r3默认10ms SDK构建/链接审计通过。
+  backend_poll→follow_ready→reuse边均真实链接。默认端点未调用启用接口，
+  host_follow/backend_follow/service_follow三个setter被链接GC，不能把这个
+  默认固件当作已启用跟随的两板实验；启用后还须构建、单独审计和硬件验证。
+  签名固件SHA256：831361810d8d96373ce25be67825a54a0d701dc63d9a9a6ba8d09c02b79987f2。
+  ELF/map/签名包/源码快照/完整命令均在构建目录。r1/r2开发候选也保留，未烧录。
+- stack-passive-follow-20261103-r2：service method64B、service poll272B、
+  reuse32B、follow_ready16B、backend poll80B；选定OPEN路径2432B不变。
+  音频SRAM输入76387B/可写76373B（+24B显式屏障），代码/只读非SRAM116228B。
+  没有新增任务、堆/PCM池或EM。不是ROM、间接调用、上下文与异常路径完整上界。
+- 原始证据artifacts/ws63-audio/passive-follow-evidence-20261103-r1/保存summary、
+  精确源码patch、文件索引及校验结果；commit.json对照实际本地提交。
+  主机复现：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+  SDK复现：TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db
+  --service-properties --service-config --service-channel --pcm-session --pcm-recovery
+  --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+  --startup-policy ready-gate（合为一条命令；仅构建，不访问设备）。
+
+下一步：端点显式跟随/保留父链并等待实际对端配置；多channel日志对账；发起端
+正常重配置、父参数更新和代次隔离贯通后，才启用两板实验和10↔20切换。当前
+默认单周期表、2credit、60ms缓存、TX UNCONFIRMED及历史FAIL全部保留。缺帧、
+安全/完整SLE、校准时延及M5长测继续未完成。
+
 56fba734 两板 RELEASE 回归与解析范围修正（2026-11-03）
 =====================================================
 已安装下节node1/node2的r2默认10ms候选，物理序列号分别23121301/G、23121305/T。

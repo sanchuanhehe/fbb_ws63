@@ -131,6 +131,22 @@ static audio_result finish(audio_session_backend *b)
     if(r!=AUDIO_OK)return fault(b,r);
     b->active=0;if(b->operation==AUDIO_RELEASE)b->released=1;return AUDIO_OK;
 }
+audio_result audio_session_backend_follow(audio_session_backend *b,int enable)
+{
+    if(!b || (enable!=0 && enable!=1))return AUDIO_E_ARGUMENT;
+    if(!b->attached || b->initiator || b->fault)return AUDIO_E_STATE;
+    if(enable && (b->active || b->released))return AUDIO_E_BUSY;
+    audio_result r=audio_service_session_follow(b->parent_generation,enable);
+    if(r==AUDIO_OK) {
+        b->follow=(uint8_t)enable;
+        if(!enable) {
+            audio_session_observation s;r=audio_service_session_observe(&s);
+            if(r!=AUDIO_OK || s.generation!=b->parent_generation || s.fault)
+                return fault(b,r!=AUDIO_OK?r:s.fault?s.fault:AUDIO_E_STALE);
+        }
+    }
+    return r;
+}
 static audio_result release_channel(audio_session_backend *b,const audio_session_observation *s);
 static audio_result configure(audio_session_backend *b,const audio_session_observation *s)
 {
@@ -250,7 +266,7 @@ static audio_result release(audio_session_backend *b,const audio_session_observa
 }
 audio_result audio_session_backend_poll(audio_session_backend *b)
 {
-    if(!b || !b->attached || b->released)return AUDIO_OK;
+    if(!b || !b->attached || (b->released && !b->follow))return AUDIO_OK;
     if(b->fault) { audio_service_session_abort(b->fault);return b->fault; }
     if(audio_get_state(b->context)==AUDIO_FAULTED) {
         audio_result reason=audio_backend_failure(b->context);
@@ -259,6 +275,21 @@ audio_result audio_session_backend_poll(audio_session_backend *b)
     audio_session_observation s;audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK || s.generation!=b->parent_generation)return fault(b,r!=AUDIO_OK?r:AUDIO_E_STALE);
     if(s.fault)return fault(b,s.fault);
+    if(b->follow && s.follow_epoch) {
+        audio_state state=audio_get_state(b->context);
+        if(b->released) {
+            /* RELEASE completion is queued: wait until core has drained its
+             * own pools/callbacks and actually reached DISCONNECTED. */
+            if(state!=AUDIO_DISCONNECTED)return AUDIO_OK;
+            r=audio_request(b->context,AUDIO_DISCOVER,NULL);
+            return r==AUDIO_OK || retry(r)?r:fault(b,r);
+        }
+        if(state==AUDIO_DISCOVERED) {
+            r=audio_service_session_follow_ready(b->parent_generation,s.follow_epoch);
+            if(r!=AUDIO_OK)return retry(r)?r:fault(b,r);
+        }
+    }
+    if(b->released)return AUDIO_OK;
     if(!b->active) {
         audio_state state=audio_get_state(b->context);
         if(state==AUDIO_STREAMING && (s.pending_opcode==AUDIO_AS_STOP || !s.streaming))

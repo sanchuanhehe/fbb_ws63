@@ -39,7 +39,7 @@ static void server_request(const uint8_t *p,uint16_t n)
 {
     uint8_t bytes[16]={0x13,3,17,0};assert(n<=12);memcpy(bytes+4,p,n);
     unsigned before=wire_responses;
-    assert(audio_ssap_receive(&server,1,bytes,(uint16_t)(n+4u))==AUDIO_OK);
+    assert(audio_ssap_receive(&server,owner.generation,bytes,(uint16_t)(n+4u))==AUDIO_OK);
     assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK && wire_responses==before);
 }
 static void server_flush(void)
@@ -395,6 +395,50 @@ static void configuration_pair_test(void)
     parent_alive=1;assert(owner.ap[0].qos.group_id==1 && owner.ap[1].qos.group_id==1 && opens==before);
     audio_service_session_close();assert(!owner.active && !channel.bound);
 }
+static void follow_failure_test(void)
+{
+    for(unsigned scenario=0;scenario<4;scenario++) {
+        uint32_t generation=10u+scenario; /* after config fixture gen9, before parent fixture gen20 */
+        if(server.active) {
+            assert(audio_ssap_close(&server)==AUDIO_OK);
+            assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK);
+        }
+        assert(audio_ssap_open(&server,generation,251,1,now/1000u)==AUDIO_OK);
+        response_reserved=0;parent_alive=1;observed=retired=0;
+        parent=(ws63_iob_parent){.timeout_native=200,
+            .reference={.generation=generation,.role=0,.interval_ticks=80,.remote_tick=1000,.observed_us=now}};
+        assert(audio_service_session_bind(4,generation,9)==AUDIO_OK);
+        assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_SESSION
+        assert(audio_service_session_parent_prepare(7,10000)==AUDIO_OK);
+#endif
+        audio_pcm_format f=audio_pcm_16k(10000);
+        assert(audio_service_session_configure(1,&f)==AUDIO_OK);
+        assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
+        assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+        assert(audio_service_session_channel_event(generation,WS63_LLCP_TX_ACK,AUDIO_IOB_ESTABLISH,NULL,AUDIO_OK)==AUDIO_OK);
+        observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK);
+        assert(audio_service_session_follow(generation,1)==AUDIO_OK);
+        const uint8_t release[]={5,2,1,1,2,1};unsigned replies=response_sent;
+        server_request(release,sizeof(release));
+        assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+        retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK);
+        assert(follow.waiting && response_sent==replies && audio_service_session_reuse(generation)==AUDIO_OK);
+        uint32_t epoch=follow.epoch;
+        if(scenario==3)assert(audio_service_session_follow_ready(generation,epoch)==AUDIO_OK);
+        if(scenario==1)assert(audio_service_session_follow(generation,0)==AUDIO_OK);
+        else now=follow.deadline; /* Native is already quiet; only public fence times out. */
+        if(scenario==2)assert(audio_service_session_follow_ready(generation,epoch)==AUDIO_E_TIMEOUT);
+        assert(audio_service_session_channel_poll()==(scenario==1?AUDIO_E_CANCELLED:AUDIO_E_TIMEOUT));
+        assert(response_sent==replies+1 && final_response[3]==12 && final_response[5]==12);
+        assert(!follow.waiting && !deferred.active && !channel.native.owned && !channel.tx_open);
+        assert(audio_service_session_follow_ready(generation,epoch)==AUDIO_E_STATE);
+        server_flush();audio_service_session_close();assert(!owner.active && !channel.bound);
+        assert(audio_ssap_close(&server)==AUDIO_OK);
+        assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK);
+        assert(audio_service_session_quiescent(generation)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
@@ -580,6 +624,9 @@ int main(void)
     assert(audio_service_session_method(17,0,release,sizeof(release),busy_reply,&busy_length)==12);
     assert(owner.associated==3 && !owner.queued && owner.operation_epoch==operation_before);
     assert(response_reserved==reservations_before);reserve_result=AUDIO_OK;
+    irq=1;assert(audio_service_session_follow(1,1)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_service_session_follow(2,1)==AUDIO_E_STALE);
+    assert(audio_service_session_follow(1,1)==AUDIO_OK);
     peer.local_reads=3;server_request(release,sizeof(release));
     assert(deferred.active && deferred.epoch==owner.operation_epoch && owner.queued && !peer.local_reads);
     assert(response_sent==replies_before && response_reserved==reservations_before+1);
@@ -590,10 +637,28 @@ int main(void)
     now+=1000;assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && response_sent==replies_before);
     assert(owner.associated==3 && owner.inflight && owner.ap[0].present && channel.native.owned);
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+    assert(response_sent==replies_before && deferred.active && follow.waiting);
+    uint64_t original_deadline=follow.deadline;uint32_t held_epoch=follow.epoch;
+    assert(audio_service_session_follow(1,1)==AUDIO_OK && follow.deadline==original_deadline);
+    audio_session_observation follow_observed;
+    assert(audio_service_session_observe(&follow_observed)==AUDIO_OK && follow_observed.follow_epoch==held_epoch);
+    assert(audio_service_session_reuse(1)==AUDIO_OK);
+    channel.rx.busy=1;assert(audio_service_session_follow_ready(1,held_epoch)==AUDIO_E_BUSY);channel.rx.busy=0;
+    assert(audio_service_session_follow_ready(1,held_epoch+1)==AUDIO_E_STALE);
+    /* Parallel methods cannot republish APs while public cleanup is pending. */
+    uint8_t parallel[]={1,0};busy_length=sizeof(busy_reply);
+    assert(audio_service_session_method(17,0,parallel,sizeof(parallel),busy_reply,&busy_length)==12);
+    assert(!owner.ap[0].present && !owner.ap[1].present && follow.waiting);
+    assert(audio_service_session_configure(1,&requested)==AUDIO_E_BUSY);
+    assert(audio_service_session_configure(0,&requested)==AUDIO_E_BUSY);
+    assert(audio_service_session_follow_ready(1,held_epoch)==AUDIO_OK);
+    assert(response_sent==replies_before && deferred.active);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY); /* idle native owner; reply still progresses */
     assert(response_sent==replies_before+1 && !deferred.active && final_length==sizeof(released));
     assert(!memcmp(final_response,released,sizeof(released)));server_flush();
     assert(audio_service_session_channel_released() && radio_reports==2 && radio_delivery_reports==2 &&
         ledger_reports==2 && error_reports==2);
+    assert(audio_service_session_follow(1,0)==AUDIO_OK); /* retain the original non-follow fault regression */
     /* A failed native release may return a negative method result before
      * cleanup, but cannot turn late retirement into a successful response. */
     observed=retired=0;now+=1000;
@@ -654,6 +719,7 @@ int main(void)
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK && !owner.active && !deferred.active);
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK);
     configuration_pair_test();
+    follow_failure_test();
     failed_radio_report();
 #ifdef WS63_AUDIO_PCM_SESSION
     parent_session_test();

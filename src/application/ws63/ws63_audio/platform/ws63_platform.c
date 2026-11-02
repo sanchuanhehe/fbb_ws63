@@ -91,6 +91,15 @@ audio_result audio_ws63_host_poll(void)
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_ws63_host_follow(int enable)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    return audio_session_backend_follow(&session,enable);
+#else
+    (void)enable;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_ws63_host_flush_submissions(void)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL

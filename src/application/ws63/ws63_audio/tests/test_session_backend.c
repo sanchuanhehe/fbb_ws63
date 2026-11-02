@@ -97,6 +97,21 @@ static void poll(void)
 {
     now+=1000;audio_result r=audio_ws63_host_poll();assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
 }
+static unsigned follow_enabled,follow_acknowledged;
+audio_result audio_service_session_follow(uint32_t generation,int enable)
+{
+    assert(!irq && tid==15 && generation==observation.generation);
+    follow_enabled=(unsigned)enable;
+    if(!enable && observation.follow_epoch)observation.fault=AUDIO_E_CANCELLED;
+    return AUDIO_OK;
+}
+audio_result audio_service_session_follow_ready(uint32_t generation,uint32_t epoch)
+{
+    assert(!irq && tid==15 && follow_enabled && generation==observation.generation);
+    assert(epoch && epoch==observation.follow_epoch && audio_get_state(context)==AUDIO_DISCOVERED);
+    assert(!context->stats.tx_used && !context->stats.rx_used && context->stats.credits==2);
+    ++follow_acknowledged;observation.follow_epoch=0;return AUDIO_OK;
+}
 static void request(audio_operation op)
 {
     audio_pcm_format f=audio_pcm_16k(TEST_PCM_PERIOD);
@@ -253,6 +268,10 @@ int main(void)
      * peer STOP/RELEASE into public events without echoing duplicate requests. */
     observation=(audio_session_observation){.generation=2,.role=0};
     assert(audio_ws63_host_attach(0,0)==AUDIO_OK);
+    irq=1;assert(audio_ws63_host_follow(1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_ws63_host_follow(1)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_ws63_host_follow(2)==AUDIO_E_ARGUMENT);
+    assert(audio_ws63_host_follow(1)==AUDIO_OK && follow_enabled);
     request(AUDIO_DISCOVER);poll();request(AUDIO_CONFIGURE);poll();
     assert(audio_get_state(context)==AUDIO_DISCOVERED && !remote_op);
     observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);poll();
@@ -265,10 +284,24 @@ int main(void)
     assert(local_calls[AUDIO_AS_STOP]==local_stops && remote_calls[AUDIO_AS_STOP]==remote_stops);
     unsigned releases=remote_calls[AUDIO_AS_RELEASE];
     observation.ready=0;observation.retired=1;observation.associated=observation.configured=0;
+    observation.follow_epoch=7;
     poll();poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED && remote_calls[AUDIO_AS_RELEASE]==releases);
+    assert(!follow_acknowledged);uint32_t next_stream=context->generation;
+    poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !follow_acknowledged);
+    poll();assert(audio_get_state(context)==AUDIO_DISCOVERED && !follow_acknowledged);
+    poll();assert(follow_acknowledged==1 && !observation.follow_epoch && context->generation==next_stream);
+    /* Only now may a peer CONFIGURE be followed. No competing outbound
+     * RELEASE/CONFIGURE was sent; media remains off until fresh OPEN/START. */
+    request(AUDIO_CONFIGURE);poll();assert(audio_get_state(context)==AUDIO_DISCOVERED);
+    observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);
+    poll();assert(audio_get_state(context)==AUDIO_CONFIGURED && !remote_op);
+    assert(audio_ws63_host_follow(0)==AUDIO_OK && !follow_enabled);
+    request(AUDIO_RELEASE);poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED);
     /* Same application initiator on radio T must prepare local OPEN first. */
     observation=(audio_session_observation){.generation=3,.role=1};
-    assert(audio_ws63_host_attach(1,1)==AUDIO_OK);establish(1);reconfigure_ready(1);start(0);
+    assert(audio_ws63_host_attach(1,1)==AUDIO_OK);
+    assert(audio_ws63_host_follow(1)==AUDIO_E_STATE);
+    establish(1);reconfigure_ready(1);start(0);
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);poll();
     observation.fault=AUDIO_E_DATA;now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
@@ -408,5 +441,14 @@ int main(void)
         remote_op=reply_ready=0;quiescent_result=AUDIO_OK;
         assert(audio_ws63_host_rearm(parent_gen)==AUDIO_OK);
     }
+    observation=(audio_session_observation){.generation=12,.role=1};
+    assert(audio_ws63_host_attach(1,0)==AUDIO_OK);
+    assert(audio_ws63_host_follow(1)==AUDIO_OK);
+    /* Cancellation of a held control result must fault the public engine too,
+     * even when the core has already retired its media and is disconnected. */
+    observation.follow_epoch=19;
+    assert(audio_ws63_host_follow(0)==AUDIO_E_CANCELLED);
+    assert(audio_ws63_host_poll()==AUDIO_E_CANCELLED && audio_get_state(context)==AUDIO_FAULTED);
+    assert(!follow_enabled && !context->stats.tx_used && !context->stats.rx_used);
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }
