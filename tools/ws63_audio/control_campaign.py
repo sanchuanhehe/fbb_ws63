@@ -99,7 +99,9 @@ def main():
                    help='fault injection: nRESET the peer after both real public START events; normal verdict is NOT waived')
     fault.add_argument('--reset-client-after-stream-ms',type=int,
                    help='fault injection: nRESET the client so the server/T must retire its resources; no recovery success implied')
-    p.add_argument('--seconds',type=int,default=100); a=p.parse_args()
+    p.add_argument('--seconds',type=int,default=100)
+    p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
+    a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
     try:fault_serial,fault_delay=fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
@@ -166,7 +168,7 @@ def main():
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],'requested_seconds_after_resets':a.seconds,
-              'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
+              'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
@@ -230,7 +232,7 @@ def main():
                     # Preserve the full observation interval, including failure
                     # cleanup and late events. Never turn injection into PASS.
                     continue
-                reason=capture_stop_reason(current,bool(partial_fixture or loss_fixture or initial_interval==20000))
+                reason=capture_stop_reason(current,bool(a.full_window or partial_fixture or loss_fixture or initial_interval==20000))
                 if reason:
                     manifest['termination_reason']=reason
                     if reason=='control_complete':session.collect(1)

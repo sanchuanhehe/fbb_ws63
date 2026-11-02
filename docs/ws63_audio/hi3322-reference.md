@@ -815,3 +815,7 @@ WS63 engineering policy, not a Hi3322 measured timing fact or a new RF support
 claim.82 host groups and baseline builds pass; actual waveform/capacity and
 source-to-consume calibration remain separate. Implementation/evidence and
 the still-missing640B profile/normal reconfiguration: `pcm-configuration.txt`.
+WS63-only follow-up69f1464d: G305/T301 baseline60s formalRX5999/6000,
+bad/duplicate/zero/reject/late0, pools retired and credits2. The new live native
+period/snapshot checks are exercised for10ms;20ms timing stays model-only.
+This is not Hi3322 timing,640B RF, clock calibration or M5 acceptance.

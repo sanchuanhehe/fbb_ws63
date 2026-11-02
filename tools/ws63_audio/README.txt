@@ -29,6 +29,10 @@ Campaign manifests also retain reset_events: host-monotonic process start/end,
 exit status and both UART byte offsets. These diagnose sequential-reset overlap;
 they are not timestamps of physical nRESET edges or calibrated radio clocks.
 An early link failure followed by recovery must remain in the run result.
+Use control_campaign.py ... --full-window --seconds 90 for a
+complete observation even after normal END or FAIL. It changes only capture
+duration, not device behavior, recovery policy or acceptance; original logs and
+strict verdict remain. Fatal capture exceptions still terminate with evidence.
 Configuration admission regression: test_host.py NEW --sanitize covers actual
 service owner/session full and staged rejection/rollback, AP ordering and
 reentrant policy guards. Requires CMake/Clang; outputs retained source, test

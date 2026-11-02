@@ -1,3 +1,48 @@
+Endpoint/timing baseline hardware regression (2026-11-03)
+========================================================
+Source69f1464d, G23121305/T23121301; finalr2 images listed below. Both
+flash-pcm-endpoint-period-node{1,2}-20261103-r1 metadata show reset/flash exit0
+and exact candidate hashes. Prior experiments/builds had ended before flashing.
+Only application0x230000 was programmed; originalROM/Flash backups retained.
+
+control-pcm-endpoint-period-20261103-r1 captured90.050s with --full-window.
+Both normal10ms parents prepared without an update request, then formal PCM60s:
+G/T submitted6000/6004, received5999/6000, consumed5993/5997, bytes1919680/1920000.
+bad/duplicate/zero/skipped/rejected/rx_late/reordered/overflow all0. Source origin
+matched period10000/lead5000, so the new requested/native/producer checks allowed
+actual baseline operation. No control failure/recovery occurred.
+Native submitted=programmed=returned=collected6000/6004, queued/inflight/DONE0,
+free2; public pools0/credit2. Real T terminationACK and G receive, IOB/TXPD/buffers
+and association0; both parent operations retired ready1/fault0. Stack phase/run
+samples peak2920/8192B, no reported overflow; not an all-path peak proof.
+
+Local RX->consume maxima67867/60237us are uncalibrated, not E2E<=100ms proof.
+Stopping-boundary counts are not a computed RF loss or deadline delivery rate.
+Every TX remainsUNCONFIRMED, bit13 observations all0; no flush meaning inferred.
+Original control-result.json and archived analyzer independent-replay.json are
+exactly equal. Scoped duration/parent/credit/source observations pass; overall
+FAIL remains due to pcm_callback_counts legacy short-window and pcm_tx_success.
+No primary acceptance check was changed by this increment.
+
+Capture tool adds explicit --full-window: continue to requested duration after
+END/FAIL, preserving late cleanup. It does not change firmware/reset/recovery or
+verdict. Seven existing capture/trigger tests and actual90s CLI run pass; fatal
+capture exceptions still terminate and retain error evidence. Default behavior
+and earlier archived tools/results remain unchanged.
+Evidence: endpoint-period-hardware-evidence-20261103-r1 under artifacts/ws63-audio,
+including original logs, firmware/build inventory, tools and independent hashes.
+Reproduce with control_campaign.py NEW --node1-build
+artifacts/ws63-audio/build-pcm-endpoint-period-node1-20261103-r2 --node2-build
+artifacts/ws63-audio/build-pcm-endpoint-period-node2-20261103-r2 --client-serial
+23121305 --seconds 90 --full-window.
+The paired builds must be flashed to those roles first; capture resets both.
+Next is the explicitly selected640B/20ms profile, actual20ms parent and runtime
+TX/RX capacity; initial20ms source model is not yet RF capability. Same-parent
+reconfiguration, fragmentation/security, all application-role mappings, calibrated
+latency/fullSLE and originalM5 remain incomplete. Goal ACTIVE.
+
+Implementation/build record before that regression:
+
 Format-owned endpoint and native preparation timing (2026-11-03)
 ================================================================
 Source parentf31d1034. M0-M5 ACTIVE. Production service capability/profile still
