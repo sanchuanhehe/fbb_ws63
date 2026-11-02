@@ -193,6 +193,7 @@ audio_result audio_service_session_parent_retire(uint32_t generation)
 }
 #endif
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger;
+static uint32_t report_channel_epoch;
 static uint16_t recovery_lcid;
 static struct {
     audio_ssap_response_token token;
@@ -480,6 +481,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=remote_opcode=0;
+        report_channel_epoch=0;
         recovery_lcid=peer.lcid;
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
@@ -638,6 +640,14 @@ audio_result audio_service_session_channel_poll(void)
     if(!channel.bound)return AUDIO_OK;
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     audio_result r=ws63_service_channel_poll(&channel);
+    /* Parent generation outlives a successfully released/reopened IOB. Follow
+     * the actual native channel epoch, not each START/STOP operation epoch. */
+    if(channel.native.epoch && channel.native.epoch!=report_channel_epoch) {
+        report_channel_epoch=channel.native.epoch;
+        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=0;
+        osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=%u epoch=%u irq=0\r\n",
+            channel.generation,report_channel_epoch);
+    }
     if(channel.media_enabled && channel.tx_final_valid && !reported_raw) {
         reported_raw=1;tx_raw_report();
     }
@@ -688,7 +698,14 @@ int audio_service_session_needs_parent_close(void)
 }
 int audio_service_session_channel_ready(void) { return channel.bound && channel.ready && owner.associated==3; }
 int audio_service_session_channel_retired(void)
-{ return channel.bound && was_ready && reported_retired && !channel.fault && !owner.channel_fault; }
+{
+    return channel.bound && was_ready && reported_retired &&
+        report_channel_epoch==channel.native.epoch && channel.native.state==WS63_CHANNEL_CLOSED &&
+        !channel.fault && !owner.channel_fault && !channel.working && !channel.ready &&
+        !channel.native.owned && !channel.tx_open && !channel.rx.initialized &&
+        !channel.rx.busy && !channel.rx.stats.used && !owner.associated && !owner.streaming &&
+        !owner.queued && !owner.inflight && !owner.dispatching;
+}
 int audio_service_session_channel_released(void)
 { return audio_service_session_channel_retired() && !owner.ap[0].present && !owner.ap[1].present; }
 static audio_result channel_request(uint8_t op,int local,const audio_pcm_format *f,uint8_t p[160],size_t *length)

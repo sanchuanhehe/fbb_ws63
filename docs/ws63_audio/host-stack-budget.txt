@@ -1,3 +1,9 @@
+同父channel epoch隔离预算（2026-11-03，基线4d5cf588）
+  stack-channel-epoch-20261103-r1：session poll272B、选定OPEN2432B均不变，
+  open_timing_begin16B，退休查询0B入口。SRAM输入76347B/可写76333B（+4B），
+  非SRAM代码只读114941B。默认10ms候选未烧录，无新运行水位，不是完整栈/RAM上界。
+  前后测试和证据见configured-session-channel.txt首节。
+
 源准备提前量实验预算（2026-11-03，基线3c9a9617）
 =============================================
 stack-source-lead5-20261103-r1：source_origin48B、owned poll64B、report_full128B、

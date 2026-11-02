@@ -2006,3 +2006,13 @@ Parent update reuse model and native build audit
   fixed deadlines, G requests, T observations and cancellation without local SDK
   work. These do not claim a complete or hardware-tested audio reconfiguration.
   See docs/ws63_audio/parent-update-owner.txt for remaining service integration.
+
+Same-parent channel reopen model
+  test_host.py NEW --sanitize includes real service/owner tests of configure,
+  OPEN, RELEASE and another OPEN on the retained parent. It verifies that an
+  old retirement report cannot close a new channel, and G/T OPEN timing follows
+  the new native epoch (including T indication before Host take). Models only.
+  SERVICE_CHANNEL_SCOPE marks native generation/epoch in candidate UART logs.
+  Existing offline acceptance tools still expect one channel per parent; a
+  future multichannel campaign needs scoped accounting, not removal of duplicate
+  checks. Build/test commands above do not flash or reset devices.

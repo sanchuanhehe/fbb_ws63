@@ -97,6 +97,17 @@ int main(void)
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && !o.associated);
     observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.associated==3);
     retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !o.associated && o.channel_fault==AUDIO_OK && o.ap[0].present==7);
+    uint32_t t_epoch=s.native.epoch;uint64_t t_ready=s.open_timing.ready;
+    observed=retired=0;now+=1000;method(&o,2,0);w.instant+=80;
+    /* T receives the new indication before Host takes OPEN. Preserve this
+     * epoch's accepted time while discarding the prior OPEN timing fields. */
+    assert(ws63_service_channel_event(&s,2,WS63_LLCP_RX,34,&w,AUDIO_OK)==AUDIO_OK);
+    assert(s.open_timing.epoch==o.request.epoch && s.open_timing.seen==5 &&
+        s.open_timing.accepted==now && !s.open_timing.ready);
+    assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.native.epoch>t_epoch);
+    observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.open_timing.seen==29 &&
+        s.open_timing.ready>t_ready);
+    retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !o.associated);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     /* Queue time belongs to the accepted operation, not its first poll. */
     setup(&s,&o,0,3);method(&o,2,0);unsigned before=sends;now+=2000000;

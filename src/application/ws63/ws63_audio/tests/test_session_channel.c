@@ -514,6 +514,30 @@ int main(void)
     assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
+    /* Reconfigure and OPEN under the same parent binding. Old retirement must
+     * not terminate the new public READY state or suppress its own reports. */
+    uint32_t old_epoch=channel.native.epoch;uint64_t old_ready=channel.open_timing.ready;
+    observed=retired=0;now+=1000;
+    requested=audio_pcm_16k(10000);
+    assert(audio_service_session_configure(1,&requested)==AUDIO_OK);
+    assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
+    assert(!audio_service_session_channel_retired()); /* queued is not old CLOSED */
+    channel.radio_losses=channel.radio_recovered=1;
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    assert(!audio_service_session_channel_retired());
+    assert(audio_service_session_channel_event(1,WS63_LLCP_TX_ACK,AUDIO_IOB_ESTABLISH,NULL,AUDIO_OK)==AUDIO_OK);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY && channel.native.epoch>old_epoch);
+    assert(!reported_retired && !reported_raw && !reported_radio && !reported_ledger);
+    assert(!channel.tx_final_valid && !channel.radio_losses && !channel.radio_recovered && !channel.radio_lost);
+    observed=1;assert(audio_service_session_channel_poll()==AUDIO_OK);
+    assert(was_ready && !audio_service_session_channel_retired());
+    assert(channel.open_timing.epoch==channel.native.epoch && channel.open_timing.seen==31 &&
+        channel.open_timing.ready>old_ready);
+    assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK);
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+    assert(audio_service_session_channel_released() && radio_reports==2 && radio_delivery_reports==2 &&
+        ledger_reports==2 && error_reports==2);
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK); /* safe to start control detach, not rearm */

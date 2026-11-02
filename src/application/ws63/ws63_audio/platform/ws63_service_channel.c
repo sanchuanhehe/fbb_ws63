@@ -223,6 +223,13 @@ static audio_result proposal(const ws63_service_channel *s,const ws63_iob_parent
         p->reference.interval_ticks+AUDIO_WS63_INSTANT_PHASE_TICKS)&AUDIO_RADIO_MASK;
     return audio_ws63_pcm_proposal(s->work.ap,s->role,s->logical_id,instant,w);
 }
+static void open_timing_begin(ws63_service_channel *s,const audio_as_channel_request *r)
+{
+    if(s->open_timing.epoch!=r->epoch) {
+        memset(&s->open_timing,0,sizeof(s->open_timing));
+        s->open_timing.epoch=r->epoch;s->open_timing.queued=r->queued_us;s->open_timing.seen=1u;
+    }
+}
 audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws63_llcp_event event,
     uint16_t opcode,const audio_iob_wire *w,audio_result result)
 {
@@ -242,7 +249,8 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
     if(event==WS63_LLCP_RX && s->role && w && opcode==AUDIO_IOB_ESTABLISH && !s->received &&
        ((s->working && s->work.opcode==AUDIO_AS_OPEN) || (s->owner->queued && s->owner->request.opcode==AUDIO_AS_OPEN))) {
         s->wire=*w;s->received=1;
-        if((!s->open_timing.epoch || s->open_timing.epoch==s->work.epoch) && !(s->open_timing.seen&4u)) {
+        open_timing_begin(s,s->working?&s->work:&s->owner->request);
+        if(!(s->open_timing.seen&4u)) {
             s->open_timing.accepted=uapi_tcxo_get_us();s->open_timing.instant=w->instant;
             s->open_timing.seen|=4u;
         }
@@ -411,10 +419,11 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         s->working=1;s->deadline_us=s->work.queued_us+2000000u;
         if(s->work.opcode==AUDIO_AS_OPEN) {
             s->sent=s->acked=0;
-            if(!s->open_timing.epoch) {
-                s->open_timing.epoch=s->work.epoch;s->open_timing.queued=s->work.queued_us;
-                s->open_timing.seen|=1u;
-            }
+            open_timing_begin(s,&s->work);
+            /* Previous channel resources already retired before a fresh OPEN
+             * is admitted. Keep lifetime totals, reset native-epoch baselines. */
+            s->tx_final_valid=0;
+            s->radio_losses=s->radio_recovered=0;s->radio_lost=0;
         }
         else if(s->work.opcode==AUDIO_AS_RELEASE) { s->ready=0;s->closing=1;s->receiving=s->transmitting=0; }
     }

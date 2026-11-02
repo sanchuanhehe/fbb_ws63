@@ -1,3 +1,47 @@
+同父连接重开：退休状态与观测按通道epoch隔离（2026-11-03）
+=========================================================
+基线4d5cf588，M0～M5 ACTIVE。本阶段修复正常重配置所需的通道重开基础行为，
+没有开放公开10↔20配置，也未烧录/复位设备。
+
+实际缺陷：was_ready/reported_retired及报告去重标记只在父绑定时清零；本地
+CONFIGURE/OPEN复用同父连接时，旧reported_retired仍为真。channel_retired只看
+标记/故障，会在新OPEN排队甚至新通道READY时错误返回真，公开backend随后可能
+自动RELEASE。新OPEN同时沿用旧open_timing和radio_losses/recovered；后者可把
+新原生0计数误判为回退，旧TX final快照也可能被归给新通道。
+
+修复：
+- 查询退休要求实际CLOSED、匹配已报告native epoch，且无工作/关联/流/借用/队列
+  或活动TX/RX；单有旧标记不够。新OPEN排队立即不再被视作旧退休。
+- session poll跟随实际native.channel epoch重建ready/retired/raw/radio/ledger
+  去重状态；START/STOP媒体操作不会当作新native通道重置。SERVICE_CHANNEL_SCOPE
+  记录generation+epoch供后续多通道日志关联。已有报告保留，不释放/清零资源。
+- 新OPEN被取出时清除旧TX final有效标志、原生radio计数基准，保留RX lifetime
+  totals、媒体代次及已有资源屏障。不是通过清空占用掩盖未退休资源。
+- open_timing_begin按已接受OPEN epoch建立新时间记录。T在Host take前收到正常
+  指示时先建立该epoch，再记录accepted；后续take保留这次时间，不能继承旧OPEN。
+
+验证：host-channel-epoch-before-20261103-r1有2/87失败，真实session模型断言
+“新OPEN已排队但channel_retired仍真”复现。修复后host-channel-epoch-20261103-r2
+87/87 ASan+UBSan通过；覆盖同父正常配置/OPEN/RELEASE/再配置/OPEN，独立第二轮
+退休及报告，G新时序/计数基准、T指示先于take时的第二轮accepted时间。已有失败
+回收、STOP/START、20ms服务模型保持通过。没有用模型称作空口重配置成功。
+
+SDK默认10ms候选build-pcm-channel-epoch-node1-20261103-r1构建与既有调用链检查
+通过。签名SHA256：e29aa49c10fb95ed94abc6e33c7107e12d77be34f477beba923ac7386e7d3fd2。
+stack-channel-epoch-20261103-r1：session poll272B、选定OPEN2432B均不变；
+open_timing_begin16B、退休查询0B入口。组件SRAM输入76347B/可写76333B（+4B），
+非SRAM代码只读114941B。不是完整RAM/ROM/异常/加密路径上界，无新增硬件水位。
+证据根channel-epoch-evidence-20261103-r1含前后测试、源码差异、构建快照/固件/
+ELF/map、完整命令及哈希索引；复现test_host.py NEW --sanitize和build manifest
+命令。板上仍是587ff4b7，原硬件FAIL不变，本轮没有硬件操作。
+
+下一步仍是公开协调器：READY CONFIGURE、双方RELEASE/CONFIGURE、父周期更新及
+重新OPEN/START，重配置期间保留父连接，处理拒绝/超时/取消和旧公共事件隔离。
+现有观测工具默认单父代次一轮native通道；多通道实验必须解析新的scope并验证
+每轮账本，不能删重复记录检查强行通过。能力表保持保守，正常10↔20及M3未完成。
+
+历史阶段记录：
+
 Configured service to native channel — 2026-11-01
 =================================================
 Source predecessor:eca0018d86a027e6e31f59b354ef86f686d5cb38.
