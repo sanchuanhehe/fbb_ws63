@@ -89,3 +89,16 @@ class OpenLead(unittest.TestCase):
         self.assertFalse(open_timing_observation(raw+raw,20)['pass'])
         self.assertFalse(open_timing_observation(raw.replace(b'events=20',b'events=99'),99)['pass'])
         self.assertTrue(open_timing_observation(raw+b'[AUDIOCTRL] BOOT reset\n'+raw,20)['pass'])
+
+    def test_versioned_radio_profile_marker_preserves_timing_guards(self):
+        raw=b'[AUDIOPCM] OPEN_TIMING generation=1 epoch=1 role=0 radio_profile=ws63-pcm-gfsk1m-v1 iob_open_lead_events=20 seen=31 queued_us=1 proposed_us=2 accepted_us=3 constructed_us=4 ready_us=5 reference=100 instant=1720 irq=0\n'
+        result=open_timing_observation(raw,20)
+        self.assertTrue(result['pass'],result)
+        self.assertEqual(result['records'][0]['radio_profile'],'ws63-pcm-gfsk1m-v1')
+        for before,after in [(b'gfsk1m-v1',b'gfsk1m-v2'),
+                             (b'radio_profile=',b'extra=1 radio_profile='),
+                             (b'seen=31',b'seen=15'),(b'accepted_us=3',b'accepted_us=6'),
+                             (b'irq=0',b'irq=1'),(b'events=20',b'events=40')]:
+            self.assertFalse(open_timing_observation(raw.replace(before,after),20)['pass'])
+        self.assertFalse(open_timing_observation(raw+raw,20)['pass'])
+        self.assertFalse(result['full_acceptance'])

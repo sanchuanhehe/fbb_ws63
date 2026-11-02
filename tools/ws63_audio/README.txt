@@ -16,6 +16,11 @@ combination tests; native_start also compares its serialized output with the
 independent historical baseline before translation. Firmware link checks cover
 CONFIGURE/OPEN/peer profile consumers. OPEN_TIMING logs the profile identifier;
 its presence is not proof of an installed or interoperable new radio mode.
+commissioning.py parses both the historical OPEN_TIMING shape and the explicit
+v1 marker, rejects unknown profiles, and retains every timing/count guard.
+Run PYTHONPATH=tools/ws63_audio python3 -m unittest test_commissioning
+ test_pcm_session_evidence (one shell line). No device I/O; use a new --output
+path when replaying analyze_control.py so original campaign results stay intact.
 Native radio supervision: docs/ws63_audio/radio-sync-watch.txt. Existing
 test_host.py includes the watch policy and PCM/legacy native START/CANCEL
 models. analyze_control.py adds radio_sync_observation from terminal RX_RADIO

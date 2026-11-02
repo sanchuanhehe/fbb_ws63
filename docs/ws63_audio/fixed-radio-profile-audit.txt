@@ -1,3 +1,13 @@
+观测工具修正（2026-11-03）
+==========================
+6d471ee6f固件首轮硬件日志含radio_profile字段，原commissioning.py的
+OPEN_TIMING正则不识别该字段，导致records=[]。现允许明确的v1格式或历史无
+版本字段格式；未知版本、额外字段、重复记录、错误顺序和IRQ仍被拒绝。
+33项commissioning/PCM证据工具测试通过，日志profile-log-parser-20261103-r1.log。
+首轮原始control-result.json保留；independent-replay-current.json只修复该
+观测的解析，所有主checks逐项不变，总FAIL仍保留。没有修改PCM门槛或固件。
+硬件原始目录control-pcm-fixed-profile-20261102-r1；两角色结果另行汇总。
+
 统一基线配置表（2026-11-02，F1 小里程碑）
 ========================================
 基于d9edef4eb的提前准入修复。core/audio_ws63_profile.[ch]现在是正式服务的
