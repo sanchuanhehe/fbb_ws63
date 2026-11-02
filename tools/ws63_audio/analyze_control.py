@@ -275,6 +275,9 @@ def analyze(out, *, result_path=None):
             # transactions under one parent. Retain raw capture until the
             # dedicated multi-channel ledger exists; never borrow baseline pass.
             checks['pcm_reconfiguration_evidence_supported']=False
+        if expected.get('pcm_period_switch_experiment') or b'pcm_period_switch=1' in data:
+            checks['period_switch_manifest']=bool(expected.get('pcm_period_switch_experiment'))==(b'pcm_period_switch=1' in data) and bool(expected.get('pcm_reconfigure_experiment'))
+            checks['pcm_period_switch_acceptance_supported']=False
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if expected.get('initial_parent_interval_us') is not None and pcm_session:
             boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role,period_us)
@@ -295,7 +298,7 @@ def analyze(out, *, result_path=None):
             if expected.get('pcm_reconfigure_experiment'):
                 from pcm_reconfigure_evidence import reconfiguration_observation
                 boards[sn]['reconfiguration_observation']=reconfiguration_observation(
-                    pcm_raw,expected['node'],expected.get('pcm_duration_ms'))
+                    pcm_raw,expected['node'],expected.get('pcm_duration_ms'),expected.get('pcm_period_switch_experiment',False))
             boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)

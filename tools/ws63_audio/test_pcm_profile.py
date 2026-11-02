@@ -23,6 +23,31 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_period_switch_pair_and_capture_budget(self):
+        b={'pcm_period_switch_experiment':True,'pcm_reconfigure_experiment':True,
+           'pcm_session_audit':True,'pcm_duration_ms':3000,'pcm_duration_explicit':True,
+           'initial_parent_interval_us':10000}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        self.assertEqual(capture_budget_ms({'a':b,'b':b}),24000)
+        for change in ({'pcm_period_switch_experiment':False},{'pcm_period_switch_experiment':1},
+                       {'pcm_reconfigure_experiment':False},{'pcm_recovery_experiment':True}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        with self.assertRaises(ValueError):
+            capture_budget_ms({n:dict(b,pcm_duration_ms=1010) for n in ('a','b')})
+
+    def test_period_switch_invalid_build_modes_do_no_work(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for extra in ([],['--pcm-session'],['--pcm-session','--pcm-reconfigure','--pcm-20ms-experiment'],
+                      ['--pcm-session','--pcm-reconfigure','--pcm-duration-ms','1010']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused','--pcm-period-switch',*extra]), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_reconfiguration_build_rejects_mixed_modes_before_work(self):
         import contextlib,io,tempfile
         from pathlib import Path

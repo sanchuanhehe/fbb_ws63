@@ -1,3 +1,10 @@
+三轮周期切换候选（2026-11-03，基线026279020）
+stack-period-switch-20261103-r1：OPEN2416B，align32B/finish16B/backend request48B/
+endpoint poll80B。组件SRAM输入74510B/可写74496B（比旧显式两轮+240元数据），
+非SRAM116714B；无新增PCM池、堆或任务。默认stack-period-switch-baseline-20261103-r1
+为OPEN2432B、SRAM76587/76573B、非SRAM116598B。未测新硬件水位，ROM/间接调用/
+上下文/厂商动态/栈/EM边界不变；详见parent-update-owner.txt首节与原始audit.json。
+
 CONFIGURE父周期协调基础（2026-11-03，基线5ac29cb48）
 默认候选stack-parent-configure-baseline-20261103-r2：选定OPEN2432B，组件SRAM
 输入76587B/可写76573B不变；代码/只读非SRAM116594B。没有新增任务/堆/池/EM。

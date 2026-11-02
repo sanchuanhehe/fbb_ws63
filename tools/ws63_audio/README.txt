@@ -1,14 +1,23 @@
-Parent-period CONFIGURE coordinator models (SDK period switch not enabled)
-  test_host.py NEW --sanitize builds four G/T x initiator/passive models plus
-  accepted-AP/actual-parent-manager and two-row profile tests. CMake, Clang,
-  ASan/UBSan and retained local SDK headers required. Inputs: source/headers;
-  outputs: source snapshot, commands, JUnit/logs under artifacts/ws63-audio/NEW.
-  Covers actual-activation fences, fixed deadlines, overflow, cancellation,
-  late activation and retirement; radio/SDK boundaries are modeled.
-  WS63_AUDIO_PCM_PERIOD_SWITCH is enabled only by these CMake test targets.
-  No new build_audio.py option or hardware capability is provided here.
-  Default/fixed20 admission stays single-period. No device I/O/flash/reset.
-  Evidence and next endpoint/SDK work: docs/ws63_audio/parent-update-owner.txt.
+Explicit period-switch fixture (experimental; default OFF)
+  Add --pcm-period-switch to the --pcm-reconfigure build command below.
+  Runs three normal streams10ms/320B ->20ms/640B ->10ms/320B on one retained
+  parent. --pcm-duration-ms is PER stream, must be divisible by20. Uses normal
+  CONFIGURE and actual parent activation; no debugger configuration injection.
+  Requires Python3, local SDK/compiler; inputs component/SDK source; outputs
+  source snapshots, ELF/map/signed image, hashes/link audits under artifacts/.
+  Build/test commands do NOT access hardware. Existing same-format two-cycle
+  and default fixtures remain separate. Runtime app-stop is unsupported in
+  this fixed experiment; failure/recovery/fixed20 fixtures cannot be mixed.
+  control_campaign.py resets/captures BOTH authorized devices, requires matching
+  modes and at least3*duration+15s. It does not flash; serial_flash.py does.
+  pcm_reconfigure_evidence.py reuses scoped retirement, per-cycle wire/PCM and
+  pair checks; analyze_control.py keeps overall period-switch acceptance false.
+  Local samples/retirement are not calibrated consumption or parent-update proof.
+  Host models: python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Tool tests: PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+  Replay: python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Tests/replay are read-only on devices. Full commands/evidence/remaining work:
+  docs/ws63_audio/parent-update-owner.txt (latest section).
 
 Public RX rejection-state partition
   pcm_observation_evidence.rx_state_observation is used by analyze_control.py

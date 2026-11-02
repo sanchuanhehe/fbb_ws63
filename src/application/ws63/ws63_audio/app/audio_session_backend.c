@@ -173,7 +173,7 @@ audio_result audio_session_backend_peer_format(audio_session_backend *b,audio_pc
         return AUDIO_E_UNSUPPORTED;
     *out=s.format[0];return AUDIO_OK;
 }
-static audio_result configure_finish(audio_session_backend *b)
+static __attribute__((noinline)) audio_result configure_finish(audio_session_backend *b)
 {
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
     uint64_t t=uapi_tcxo_get_us();

@@ -497,6 +497,17 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_pcm_reconfigure PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME public_pcm_normal_reconfiguration COMMAND test_pcm_reconfigure)
+add_executable(test_pcm_period_switch tests/test_pcm_reconfigure.c core/audio_ws63_profile.c)
+target_include_directories(test_pcm_period_switch PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(test_pcm_period_switch PRIVATE WS63_AUDIO_PCM_PERIOD_SWITCH=1)
+target_compile_options(test_pcm_period_switch PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(test_pcm_period_switch PRIVATE ws63_audio_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_pcm_period_switch PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_pcm_period_switch PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME public_pcm_period_switch COMMAND test_pcm_period_switch)
+
 
 
 add_executable(test_host_stack tests/test_host_stack.c)

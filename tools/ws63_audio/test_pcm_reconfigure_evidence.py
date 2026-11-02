@@ -7,35 +7,62 @@ from pcm_reconfigure_evidence import reconfiguration_observation,reconfiguration
 import test_pcm_session_evidence as pcm_cases
 
 
-def trace(node):
-    lines=['[AUDIOPCM] RECONFIGURE_CONTRACT cycles=2 parent=1 period_us=10000 pcm_reconfigure=1 irq=0']
+def trace(node,switching=False):
+    periods=[10000,20000,10000] if switching else [10000,10000]
+    count=len(periods)
+    lines=[f'[AUDIOPCM] RECONFIGURE_CONTRACT cycles={count} parent=1 period_us=10000 pcm_reconfigure=1 irq=0']
+    if switching:lines.append('[AUDIOPCM] PERIOD_SWITCH_CONTRACT periods_us=10000,20000,10000 bytes=320,640,320 pcm_period_switch=1 irq=0')
     def event(op,state,g):lines.append(f'[AUDIOPCM] EVENT type=0 op={op} result=0 state={state} sync=0 generation={g} irq=0')
     event(0,1,1);event(1,2,1)
-    for c,epoch in enumerate((1,5)):
+    for c in range(count):
+        epoch=1+4*c
         g=1+2*c
         if c:
-            if node==2:event(5,0,3);event(0,1,3)
-            event(1,2,3)
+            if node==2:event(5,0,g);event(0,1,g)
+            event(1,2,g)
         lines.extend([f'[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=1 epoch={epoch} irq=0',
-            f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=1 epoch={epoch} role={node-1} handle=0 associated=3 tx=1 rx=1 observed_generation=1 status=32896 irq=0 wire={expected_wire(10000+c*10000).hex()} map=ffffffffffffffffff0f'])
+            f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=1 epoch={epoch} role={node-1} handle=0 associated=3 tx=1 rx=1 observed_generation=1 status=32896 irq=0 wire={expected_wire(10000+c*10000,periods[c]).hex()} map=ffffffffffffffffff0f'])
         event(2,3,g);event(3,4,g);event(4,3,g+1)
         q,a,r=(0,0,c+1) if node==1 else (c+1,c+1,0)
         lines.append(f'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued={q} term_ack={a} term_rx={r} term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0')
         lines.append(pcm_cases.TxCreditEvidence().trace().decode().rstrip())
-    event(5,0,5)
-    for c in range(2):
+    event(5,0,2*count+1)
+    for c in range(count):
         g=1+2*c;start=1000000+c*4000000;end=start+3100000
-        lines.append(f'[AUDIOPCM] CYCLE_WINDOW index={c} generation={g} start_us={start} end_us={end} period_us=10000 bytes=320 irq=0')
-        count=5*(c+1);consumed=4*(c+1)
-        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+1000} end_us={end} submitted={count} received={count} consumed={consumed} tx_error={count} bad=0 duplicate=0 zero=0 skipped=0 rejected=0 accepted={count} delivered={count} cancel_before=0 cancel_after={c+1} tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
+        lines.append(f'[AUDIOPCM] CYCLE_WINDOW index={c} generation={g} start_us={start} end_us={end} period_us={periods[c]} bytes={periods[c]*32//1000} irq=0')
+        total=5*(c+1);consumed=4*(c+1)
+        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+1000} end_us={end} submitted={total} received={total} consumed={consumed} tx_error={total} bad=0 duplicate=0 zero=0 skipped=0 rejected=0 accepted={total} delivered={total} cancel_before=0 cancel_after={c+1} tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
         for f in range(4):
             base=(0x8002 if node==1 else 0x1001)+(g-1)*4
-            pcm=struct.pack('<160H',*((base+f*160+i)&65535 for i in range(160)))
-            lines.append(f'[AUDIOPCM] CYCLE_SAMPLE cycle={c} generation={g} seq={f} frame={f} crc={zlib.crc32(pcm):08x} capture_us={start+f*10000} irq=0')
+            n=periods[c]*16//1000
+            pcm=struct.pack('<'+str(n)+'H',*((base+f*n+i)&65535 for i in range(n)))
+            lines.append(f'[AUDIOPCM] CYCLE_SAMPLE cycle={c} generation={g} seq={f} frame={f} crc={zlib.crc32(pcm):08x} capture_us={start+f*periods[c]} irq=0')
     return ('\n'.join(lines)+'\n').encode()
 
 
 class ReconfigureEvidence(unittest.TestCase):
+    def test_three_periods_use_own_wire_windows_samples_and_retirement(self):
+        boards={}
+        for node in (1,2):
+            raw=trace(node,True);r=reconfiguration_observation(raw,node,3000,True)
+            self.assertTrue(r['pass'],r['checks']);self.assertFalse(r['full_acceptance'])
+            self.assertEqual([w['bytes'] for w in r['windows']],[320,640,320])
+            self.assertFalse(reconfiguration_observation(raw,node,3000)['pass'])
+            for old,new in [(b'period_us=20000 bytes=640',b'period_us=10000 bytes=320'),
+                            (b'bytes=320,640,320',b'bytes=320,320,320'),
+                            (b'cycles=3',b'cycles=2'),(b'epoch=9',b'epoch=5'),
+                            (b'txpd=0',b'txpd=1'),(b'free=2',b'free=1'),
+                            (b'generation=5',b'generation=3')]:
+                self.assertFalse(reconfiguration_observation(raw.replace(old,new),node,3000,True)['pass'],(old,new))
+            for line in raw.splitlines(True):
+                self.assertFalse(reconfiguration_observation(raw.replace(line,b'',1),node,3000,True)['pass'])
+                self.assertFalse(reconfiguration_observation(raw+line,node,3000,True)['pass'])
+            boards[str(node)]={'node':node,'reconfiguration_observation':r}
+        result=reconfiguration_pair_observation(boards)
+        self.assertTrue(result['pass'],result['checks']);self.assertEqual(len(result['delivery']),6)
+        self.assertFalse(result['full_acceptance'])
+        self.assertFalse(reconfiguration_observation(trace(1,True),1,1010,True)['pass'])
+
     def test_quality_failure_keeps_delivery_counts_without_passing(self):
         boards={str(n):{'node':n,'reconfiguration_observation':reconfiguration_observation(
             trace(n).replace(b'zero=0',b'zero=1'),n,3000)} for n in (1,2)}

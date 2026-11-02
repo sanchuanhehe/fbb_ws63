@@ -40,8 +40,8 @@ static const audio_iob_wire *profile(const audio_pcm_format *f)
     if(audio_pcm_validate(f)!=AUDIO_OK)return NULL;
     /* Deployed fixed-period sessions prepare one parent before CONFIGURE.
      * Reject the other row here, not later at native group/parent admission.
-     * Only the explicit two-row coordinator model waits for actual parent
-     * activation during CONFIGURE; it is not a deployed SDK capability yet.
+     * Only the explicit period-switch experiment waits for actual parent
+     * activation during CONFIGURE; it is not a validated hardware capability.
      * Temporary parent/resource availability is checked independently. */
 #ifndef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(f->interval_us!=AUDIO_WS63_PCM_DEFAULT_PERIOD_US)return NULL;

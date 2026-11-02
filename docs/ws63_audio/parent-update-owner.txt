@@ -1,3 +1,62 @@
+显式10→20→10端点与候选构建（2026-11-03；基线026279020）
+========================================================
+本节替代此前“周期切换仅主机模型”的当前状态；M0～M5仍ACTIVE，未作新硬件验收。
+- --pcm-reconfigure --pcm-period-switch启用三轮正常会话；初始10ms/320B、
+  中间20ms/640B、最终10ms/320B，每轮时长来自--pcm-duration-ms（须整20ms）。
+  发起端STOP完成/资源归零后从READY提交新CONFIGURE；被动端保留follow直到
+  最后一轮，等待实际已接受AP，再经既有父周期激活屏障完成公开配置。
+- 不在轮间复位或重新初始化core，不注入Controller字段。原两轮同格式fixture
+  和默认单轮/恢复入口保留。此固定fixture的外部主动app-stop仍UNSUPPORTED；
+  它不代表正式应用停止能力完整验收，异常/恢复/安全不能因此省略。
+- 每轮记录独立period/bytes/媒体代次/窗口；不再用最终格式解释全部CYCLE_WINDOW。
+  日志只存四个正式RX回调样本CRC/轮，不在标准PCM SDU加私有头。样本验证不等于
+  全流内容或按期消费率验收，TX UNCONFIRMED仍独立于实际应用交付。
+- 全组件编译开关使能力、配置准入、提案、peer校验和协调器使用同一两行表。
+  默认仍仅10ms、固定20ms仍仅20ms；不开放5ms/2.5ms、加密、新PHY或通用分片。
+  构建实际校验v3 profile/实验标记，并核对configure_finish→parent_align→
+  parent_reconfigure→prepare→next调用边；configure_finish保留可审计入口。
+- 采集要求两板模式/时长一致，三轮捕获下限3×每轮时长+15s，拒绝混用故障/恢复/
+  restart/fixed20。多通道观测复用原工具，逐轮核对不同wire预算、PCM样本、生命周期、
+  credit退休和对端map/termination；总验收门槛继续False，不认证父更新/时延/安全。
+
+验证（本节仅主机、工具与构建；没有设备操作）：
+- host-period-endpoint-20261103-r1/r2：97/97 ASan+UBSan；LSan按既有环境关闭。
+  三轮两种应用角色100/50/100 SDU/s、每轮1s，代次1→3→5→7，正式模型RX分别
+  100/50/100；逐轮格式报告、旧代次拒绝、池归零、credit2和等待期限覆盖。
+  原四种无线/应用角色的父周期协调模型保留；SDK/原生边界仍为模型。
+- period-endpoint-tools-20261103-r2.log：193 Python测试通过。三轮缺行/重复/
+  错误窗口长度、旧epoch、旧PCM、未退休资源等反例，整体入口不能继承单通道PASS。
+  两份历史control-pcm-rx-state及control-pcm-reconfigure报告JSON规范化后完全相同，
+  原FAIL保留；重放及差异文件在period-switch-evidence-20261103-r1。
+- node1-r1在固件生成后因构建器仍要求旧profile名而失败；原日志保留。补齐v3
+  显式选择校验后node1-r2、node2-r1和默认baseline-r1均构建/链接审计通过。
+  未通过的r1没有烧录；没有放宽实际profile匹配或跳过审计。
+- signed SHA256：
+  build-pcm-period-switch-node1-20261103-r2
+  167a00785dc91a85e5cca8bba616a06deaa97576fd35280219032606c2be2789
+  build-pcm-period-switch-node2-20261103-r1
+  daca138af3d2bcb8b63d3079ce796b23d71f08e4eda93e9a03a07cf878bca534
+  build-pcm-period-switch-baseline-20261103-r1
+  72195c83c2fabaf0d04cbeab3db738af70db2e8154711277405b1c9d1b2f427d
+- stack-period-switch-20261103-r1：OPEN2416B，parent_align32B、configure_finish16B、
+  backend request48B、endpoint poll80B。组件SRAM输入74510B/可写74496B，比旧
+  同格式显式候选+240B（三轮元数据），非SRAM代码/只读116714B。未增PCM池/堆/任务。
+  默认stack-period-switch-baseline-20261103-r1：OPEN2432B、SRAM76587/76573B不变，
+  非SRAM116598B。不含完整厂商RAM、动态/栈/EM/未知ROM及上下文，不是最坏峰值。
+
+复现（不覆盖旧目录；本组构建/主机/分析命令不访问设备）：
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node NODE --service-db --service-properties --service-config --service-channel --pcm-session --pcm-reconfigure --pcm-period-switch --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+NODE为1或2，串行构建。默认对照去掉两个重配置开关，加入--pcm-recovery并设60000ms。
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/period-switch-evidence-20261103-r1/evidence-index.json
+证据目录含源码补丁/快照、summary、哈希索引、独立完整性结果；commit.json记录
+本次本地提交及源码匹配。完整性成功不等于固件行为或硬件验收。
+下一步实际烧录两端，核对80→160→80原生父周期、wire/安装值、三轮正式PCM回调
+及逐轮资源退休；交换角色、故障恢复、加密/SLE和原M0～M5性能/长测仍须完成。
+
+此前阶段记录：
+
 CONFIGURE等待真实父周期：协调器基础（2026-11-03，基线5ac29cb48）
 =================================================================
 本节是当前状态；以下历史记录保留原结论。M0～M5仍ACTIVE。

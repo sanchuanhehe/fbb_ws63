@@ -7,6 +7,21 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_period_switch_cannot_inherit_single_channel_acceptance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            for flag,marker in ((True,True),(True,False),(False,True)):
+                (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{
+                    'node':1,'pcm_session_audit':True,'pcm_reconfigure_experiment':True,
+                    'pcm_period_switch_experiment':flag}}}))
+                (out/'301.uart.bin').write_bytes(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'+
+                    b'[AUDIOPCM] RECONFIGURE_CONTRACT pcm_reconfigure=1\n'+
+                    (b'[AUDIOPCM] PERIOD_SWITCH_CONTRACT pcm_period_switch=1\n' if marker else b''))
+                result=analyze(out);checks=result['boards']['301']['checks']
+                self.assertEqual(checks['period_switch_manifest'],flag==marker)
+                self.assertFalse(checks['pcm_period_switch_acceptance_supported'])
+                self.assertFalse(result['boards']['301']['pass'])
+
     def test_normal_reconfiguration_cannot_inherit_single_channel_verdict(self):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)

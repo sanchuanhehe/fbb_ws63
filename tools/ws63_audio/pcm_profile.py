@@ -42,6 +42,10 @@ def campaign_profile(expected,peer_reset=False):
     reconfigure=[b.get('pcm_reconfigure_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in reconfigure) or reconfigure[0]!=reconfigure[1]:
         raise ValueError('matching explicit reconfiguration modes required')
+    switching=[b.get('pcm_period_switch_experiment',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in switching) or switching[0]!=switching[1] or
+            switching[0] and not reconfigure[0]):
+        raise ValueError('period switch requires matching explicit normal reconfiguration builds')
     if reconfigure[0]:
         incompatible=('pcm_restart_experiment','pcm_recovery_experiment','pcm_stop_test_node',
                       'pcm_media_loss_node','pcm_fail_acquisition','pcm_preinit_stop_probe','hci_fragment_probe')
@@ -72,7 +76,9 @@ def capture_budget_ms(expected):
             any(type(v) is not int or v<1000 or v>86400000 or v%10 for v in durations) or
             durations[0]!=durations[1]):
         raise ValueError('per-stream duration and explicit policy must match on both boards')
-    return durations[0]*(2 if reconfigure else 1)+15000
+    switching=boards[0].get('pcm_period_switch_experiment',False)
+    if switching and durations[0]%20:raise ValueError('period-switch duration must be divisible by20ms')
+    return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
 def expected_wire(instant,period_us=10000):
