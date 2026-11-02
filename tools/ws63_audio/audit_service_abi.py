@@ -124,6 +124,10 @@ PARAMETER_FUNCTIONS = (
     'gle_access_link_update_response',
 )
 PARAMETER_CONTROLLER = (
+    'lm_gle_acb_conn_upd_get_fsm_id','lm_gle_conn_upd_end_process',
+    'lm_gle_conn_upd_del_srv_fsm_act','lm_gle_conn_upd_instant_cbk',
+    'lm_gle_acb_fsm_find_srv','lm_gle_acb_fsm_delete_srv',
+    'lm_gle_hci_conn_update_act','lm_gle_llcp_conn_param_req_act',
     'evt_task_gle_acb_get_timeout','evt_task_gle_acb_set_timeout','evt_task_gle_acb_check_timeout',
     'lm_gle_hci_disc_act','lm_gle_send_terminate_process','lm_gle_acb_disc_with_terminate_act',
     'lm_gle_acb_terminate_to_act','lm_gle_acb_terminate_ack_act','lm_gle_acb_send_disc_cmp',

@@ -8,14 +8,22 @@ _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
 static unsigned lm_replaced,converter_calls,hide_native_peer;
-static unsigned map_pending;
+static unsigned map_pending,param_pending[2],param_lookups;
+static unsigned locks,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
-{ assert((id==0x4b0001u && p==lm[0]) || (id==0x4b0002u && p==lm[1]));return map_pending?p:NULL; }
+{
+    assert(locks); /* Native list lookup has no internal IRQ exclusion. */
+    unsigned handle=id&0xffffu;
+    assert(handle>=1 && handle<=2 && p==lm[handle-1]);
+    if((id&0xffff0000u)==0x490000u) {
+        ++param_lookups;return param_pending[handle-1]?p:NULL;
+    }
+    assert((id&0xffff0000u)==0x4b0000u);return map_pending?p:NULL;
+}
 /* Deliberately distinct representations; wrapper must invoke the native
  * converter and compare all five discontiguous SED halfwords, not memcpy LM. */
 static const uint8_t wire_map[10]={0xfe,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x3f};
 static const uint8_t hardware_map[10]={0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x0f};
-static unsigned locks,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 static unsigned callbacks,rx_count,acks,faults,rejects,unknowns;static long tid=15;
 static uint8_t present[2]={1,1};static uint16_t last_length;static audio_result last_result;
 static unsigned parent_retire_before[16],parent_retire_after[16];
@@ -197,6 +205,25 @@ static void parents(void)
     assert(!memcmp(p.peer,peer[1],6) && !memcmp(p.llcp_map,wire_map,10) && !memcmp(p.sed_map,hardware_map,10));
     audio_radio_reference r;
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_OK && r.sequence==5);
+    /* Unchanged old fields, including after a completion has been posted,
+     * must not admit a new IOB while the Controller procedure still exists. */
+    param_pending[0]=1;
+    assert(ws63_native_llcp_parent(2,2,&bad)==AUDIO_OK); /* other parent isolated */
+    param_pending[1]=1;bad=sentinel;
+    assert(ws63_native_llcp_parent(2,2,&bad)==AUDIO_E_BUSY);
+    assert(!memcmp(&bad,&sentinel,sizeof(bad)));
+    audio_radio_reference saved=r;
+    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_BUSY);
+    assert(!memcmp(&r,&saved,sizeof(r)));
+    unsigned lookups=param_lookups;
+    present[1]=0;
+    assert(ws63_native_llcp_parent(2,2,&bad)==AUDIO_E_STATE);
+    assert(param_lookups==lookups); /* absent parent is NOT an idle procedure */
+    present[1]=1;
+    assert(ws63_native_llcp_parent(2,1,&bad)==AUDIO_E_STALE);
+    assert(param_lookups==lookups); /* do not read a different generation */
+    param_pending[0]=param_pending[1]=0;
+    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_OK);
     map_pending=1;ws63_iob_parent updating;
     assert(ws63_native_llcp_parent(2,2,&updating)==AUDIO_OK && updating.map_pending==1);
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);map_pending=0;
@@ -239,8 +266,8 @@ static void parents(void)
     uint8_t event[12]={0};put16(event+8,4);sync_update=1;sync_local+=80;sync_remote+=80;
     irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_OK && r.sequence==6);
-    uint64_t saved=clock_us;clock_us+=100001;
-    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);clock_us=saved;
+    uint64_t saved_clock=clock_us;clock_us+=100001;
+    assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);clock_us=saved_clock;
     assert(ws63_native_llcp_parent(2,1,&bad)==AUDIO_E_STALE);
 }
 static void event_time_rejected(uint16_t acb,uint32_t generation,audio_radio_instant local,audio_result expected)

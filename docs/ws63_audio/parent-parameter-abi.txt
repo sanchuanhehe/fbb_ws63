@@ -1,5 +1,8 @@
 WS63 parent interval / notification ownership / EM capacity
 ========================================================
+Latest increment 2026-11-02 (source parent162f4aa6): refuse IOB construction
+while the live parent's native interval-update service exists. See the final
+section for the exact gate, host/build evidence and still-unexercised RF paths.
 2026-11-02. M3 preparation for640B/20ms; static and host-model evidence only.
 No parent interval was changed, no board was reset/flashed by this milestone.
 The existing320B one-hour campaign keeps its own retained firmware.
@@ -545,3 +548,85 @@ Selected timer hardware evidence gate
   These tools really flash/reset devices; run only when no experiment owns them.
   Next native update work must exercise selected timers with real completions and
   preserve old-resource quiescence, then validate20ms/640B normal reconfiguration.
+
+2026-11-02: native parent procedure admission gate (base162f4aa6)
+----------------------------------------------------------------
+Defect: old interval/LM/SED can agree while an interval-update procedure still
+waits for its instant. Previously parent snapshot/validation accepted this
+configuration, permitting IOB admission against a parent reservation in flux.
+This is a code-level admission gap; no claim that an earlier RF failure was
+caused by it. This milestone does not issue an update or change either board.
+
+Incremental pinned extraction (same Host/Common/Controller hashes above):
+  artifacts/ws63-audio/abi-parent-update-lifecycle-20261102-r1/manifest.json
+  python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
+71 distinct functions,18 objects. New selection includes the service lookup,
+delete,end,instant and request paths. Full objects/data relocations retained.
+lm_gle_acb_conn_upd_get_fsm_id +0x06 first looks up LM; +0x14/+0x18 constructs
+0x490000|ACB, +0x1c finds the service. Return2 means absent LM OR absent service;
+it cannot safely mean idle without checking the live parent identity.
+lm_gle_conn_upd_end_process +0x12 sends completion, +0x22 deletes the service,
++0x38 restores deferred messages. Completion alone is not Controller quiescence.
+lm_gle_acb_fsm_find_srv passes LM+36 to list_locate; no internal IRQ lock.
+Deletion separately locks, removes the node, frees parameters, unregisters the
+FSM and frees its node. Full deferred callback/timer retirement is not proven
+by that service's absence; the update manager must also fence those owners.
+
+Implementation: platform/ws63_native_llcp.c::snapshot_locked rejects BUSY while
+0x490000|ACB exists. Runs under the existing IRQ boundary after parent_binding
+checks owner/generation/live identities and after peer/role checks. Output
+remains untouched on failure. It is used both for obtaining a parent and for
+parent_validate; native_iob_start_negotiated and native_start_admit call the
+latter before construction and before/after native scheduler publication.
+The post-publication failure path retains resources rather than synthesizing
+a native error which could free a scheduler-owned event. No new pool/global
+state, allocation, application callback or idle radio latch was introduced.
+This does not block a future update request from being queued after a snapshot:
+normal update ownership/serialization remains required. It is NOT an update
+completion API or a proof all native queues/timers are empty.
+
+Tests: host-parent-procedure-gate-20261102-r1,78 ASan/UBSan groups PASS.
+Extended test_native_llcp checks matching-old-fields plus active service,
+parent_validate BUSY with output canary intact, another connection's service
+not blocking this parent, removed parent/state error before service lookup,
+old generation rejected before lookup, successful validation after removal,
+and lookup always under IRQ exclusion. Existing stale time/map/security and
+startup-publication ownership tests remain. Host models are not real RF tests.
+
+Serialized builds (all terminal success; no flash):
+  build-pcm-parent-procedure-gate-node1-20261102-r1
+    signed SHA256 84738ae62c48c8ddeb9fa6e68799086d0babbe119e693186af6a0b29706404ef
+  build-pcm-parent-procedure-gate-node2-20261102-r1
+    signed SHA256 38c01f7c167dc37d37856b192d53e2751a4a4c74d37e1b23b80e9724ec990559
+  build-control-parent-procedure-gate-20261102-r1
+    signed SHA256 ef4afcd2be5c7e8ba2760f5ca6b962b2cc61f9e51623b0d02aa6a938b478281c
+PCM command:
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Control comparison:
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel
+Exact command arrays retained in manifests.
+Host: python3 tools/ws63_audio/test_host.py NEW --sanitize
+
+Node1 final ELF ws63_native_llcp_parent 0x2647e2: +0x76 loads0x490000,
++0x7a combines native handle,+0x7c calls local outlined helper0x2649c0 which
+branches to lm_gle_acb_fsm_find_srv0x32516e; nonnull result sets BUSY(-4) at
+0x264862 and exits through IRQ restore. Thus this gate is in the final image,
+not just source. Native map lookup remains separate0x4b0000.
+stack-parent-procedure-gate-20261102-r1/audit.json: parent entry176B,find_srv32B;
+selected OPEN path2432B (not peak proof), component allocated SRAM inputs74594B,
+writable74580B, unchanged from prior timer candidate. Vendor heap, task stacks,
+EM, interrupt context and unknown indirect/ROM paths remain separate budgets.
+No new hardware stack watermark or real pending-update observation this round.
+
+Evidence index: artifacts/ws63-audio/parent-procedure-gate-evidence-20261102-r1/
+release.json and verification.json:1934/1934 listed files match. Index includes
+all three build manifests'
+listed files, exact host source snapshot/results, incremental ABI extraction,
+stack audit and independent current-source comparisons. This commit is found by
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_native_llcp.c
+Retain installed bfa122546 candidate/1dbd960b7 RF evidence until the normal update
+fixture is ready; no need to repeat a no-update PCM run as if it exercised this
+gate. Next: serialized public parent update request/completion with copied
+callbacks, native procedure absence, fresh matching reference and all Host
+queues/selected timers retired; timeout/cancel must retire the old owner before
+another generation. Then perform two-board normal20ms/640B work. M0-M5 ACTIVE.

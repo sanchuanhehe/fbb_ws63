@@ -269,6 +269,13 @@ static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)
      * init/create_es_task: event70 timeout,84 interval,88/92 durations. */
     if(lm[52]!=b->role || memcmp(lm+69,b->peer,6) ||
        memcmp((const uint8_t *)b->host+12,b->peer,6)) { return AUDIO_E_STATE; }
+    /* Pinned Controller conn_upd_get_fsm_id uses 0x490000|ACB. Matching
+     * interval/SED values can still be the OLD configuration while this
+     * procedure is active. end_process reports completion BEFORE deleting
+     * the service: a notification alone is not a safe constructor boundary.
+     * Caller holds IRQ exclusion and parent_binding already verified the
+     * live identity. Absence here is NOT a Host queue/timer retirement fence. */
+    if(lm_gle_acb_fsm_find_srv(b->lm,0x490000u|b->acb)) return AUDIO_E_BUSY;
     if(e[53] || e[54] || e[59]!=1) { return AUDIO_E_UNSUPPORTED; }
     p.acb=b->acb;p.address_type=lm[68];memcpy(p.peer,b->peer,6);
     p.timeout_native=u16(e+70);p.duration_88_ticks=u32(e+88);p.duration_92_ticks=u32(e+92);

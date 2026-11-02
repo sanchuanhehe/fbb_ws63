@@ -42,8 +42,10 @@ typedef struct {
     uint32_t duration_88_ticks, duration_92_ticks;
     uint8_t peer[6], address_type, llcp_map[10], sed_map[10], map_pending;
 } ws63_iob_parent;
-/* Atomic bounded snapshot on the binding's owner task. BUSY if live LM/SED
- * configuration disagrees (e.g. a pending update), STALE for old radio time.
+/* Atomic bounded snapshot on the binding's owner task. BUSY if a native parent
+ * interval procedure is still present (even with matching old fields), or
+ * live LM/SED configuration disagrees; STALE for old radio time.
+ * Procedure absence does NOT prove queued Host requests/timers are retired.
  * Output untouched on failure. Never latch the idle radio clock. */
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,
     ws63_iob_parent *out);
