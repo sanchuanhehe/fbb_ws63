@@ -214,6 +214,68 @@ static void parent_session_test(void)
     assert(!parent_locks);
 }
 #endif
+static size_t configuration_entry(uint8_t *wire,size_t at,uint8_t ap,const uint8_t *value,size_t n)
+{
+    wire[at++]=ap;wire[at++]=(uint8_t)n;wire[at++]=0;memcpy(wire+at,value,n);return at+n;
+}
+static void configuration_pair_test(void)
+{
+    unsigned before=opens;parent_alive=1;
+    for(unsigned test=0;test<4;test++) {
+        uint32_t gen=4+test;assert(audio_service_session_bind(4,gen,9)==AUDIO_OK);
+        assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
+        uint8_t wire[160]={AUDIO_AS_CONFIGURE,2},value[67],reply[84];size_t at=2;
+        audio_pcm_format f=audio_pcm_16k(10000);
+        for(unsigned i=0;i<2;i++) {
+            unsigned ap=(test&1)?2u-i:1u+i;
+            audio_as_sle_qos q={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,
+                .set_id=(uint8_t)(test>=2?ap:1),.group_id=(uint8_t)(test<2?ap:1)};
+            size_t n=0;assert(audio_as_encode_pcm_configuration(&f,&q,ap==1?1:9,value,sizeof(value),&n)==AUDIO_OK);
+            at=configuration_entry(wire,at,(uint8_t)ap,value,n);
+        }
+        /* Short response storage cannot publish even the first accepted AP. */
+        uint16_t n=4;
+        assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==5);
+        assert(!owner.ap[0].present && !owner.ap[1].present && !owner.dispatching);
+        n=sizeof(reply);assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0);
+        uint8_t first=(test&1)?2:1,second=(uint8_t)(3-first);
+        const uint8_t expected[]={1,2,first,0,second,0x87,3};
+        assert(n==sizeof(expected) && !memcmp(reply,expected,n));
+        assert(owner.ap[first-1].present==7 && !owner.ap[second-1].present);
+        assert(!owner.queued && opens==before);audio_service_session_close();
+        assert(!owner.active && !channel.bound);
+    }
+    assert(audio_service_session_bind(4,8,9)==AUDIO_OK);
+    assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
+    uint8_t wire[160]={AUDIO_AS_CONFIGURE,1},value[67],reply[84];size_t used=0,at;
+    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_as_sle_qos q={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
+    assert(audio_as_encode_pcm_configuration(&f,&q,1,value,sizeof(value),&used)==AUDIO_OK);
+    at=configuration_entry(wire,2,1,value,used);uint16_t n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && reply[3]==0);
+    q.group_id=2;
+    assert(audio_as_encode_pcm_configuration(&f,&q,9,value,sizeof(value),&used)==AUDIO_OK);
+    at=configuration_entry(wire,2,2,value+53,14);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && owner.ap[1].present==4);
+    /* Full rejected proposal must clear the previous partial metadata. */
+    at=configuration_entry(wire,2,2,value,used);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && reply[3]==0x87 && !owner.ap[1].present);
+    at=configuration_entry(wire,2,2,value+53,14);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && owner.ap[1].present==4);
+    at=configuration_entry(wire,2,2,value,37);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && owner.ap[1].present==5);
+    audio_as_configuration partial=owner.ap[1];
+    at=configuration_entry(wire,2,2,value+37,16);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && reply[3]==0x87);
+    assert(!memcmp(&partial,&owner.ap[1],sizeof(partial)) && !owner.queued);
+    /* Retrying just QoS with the supported shared group succeeds. Runtime
+     * parent availability is intentionally not a static CONFIGURE decision. */
+    value[41]=1;parent_alive=0;
+    at=configuration_entry(wire,2,2,value+37,16);n=sizeof(reply);
+    assert(audio_service_session_method(17,0,wire,(uint16_t)at,reply,&n)==0 && reply[3]==0 && owner.ap[1].present==7);
+    parent_alive=1;assert(owner.ap[0].qos.group_id==1 && owner.ap[1].qos.group_id==1 && opens==before);
+    audio_service_session_close();assert(!owner.active && !channel.bound);
+}
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
@@ -373,6 +435,7 @@ int main(void)
     owner.dispatching=1;assert(audio_service_session_retire_prehost(4,3)!=AUDIO_OK && owner.active);owner.dispatching=0;
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK && !owner.active && !deferred.active);
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK);
+    configuration_pair_test();
     failed_radio_report();
 #ifdef WS63_AUDIO_PCM_SESSION
     parent_session_test();

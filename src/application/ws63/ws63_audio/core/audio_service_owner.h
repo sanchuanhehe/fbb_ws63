@@ -19,6 +19,11 @@ typedef struct {
  * Installing this hook obliges the Host backend to drain that slot, execute
  * real negotiation/path installation, and finish or retain failed resources. */
 typedef audio_result (*audio_as_channel_admit)(void *,const audio_as_channel_request *);
+/* Static platform compatibility only, evaluated before configuration commits.
+ * other is this request's preceding accepted proposal or the existing peer AP.
+ * A rejection affects this AP according to full/staged planner rules. */
+typedef void (*audio_as_configuration_admit)(void *,uint8_t ap,
+    const audio_as_configuration *candidate,const audio_as_configuration *other,audio_as_outcome *);
 typedef struct {
     uint32_t generation;
     uint16_t method,maximum;
@@ -28,6 +33,7 @@ typedef struct {
     uint32_t operation_epoch,completed_epoch;
     audio_result channel_fault,completed_result;
     audio_as_channel_admit admit;
+    audio_as_configuration_admit configure;
     void *channel_user;
     uint64_t (*clock_us)(void *); /* backend's monotonic clock; pure read */
     audio_as_channel_request request;

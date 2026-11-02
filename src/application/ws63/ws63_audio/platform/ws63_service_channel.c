@@ -11,16 +11,32 @@ const char *ws63_service_channel_open_profile(void)
 static uint64_t clock_us(void *u) { (void)u;return uapi_tcxo_get_us(); }
 static int context(const ws63_service_channel *s)
 { return s && s->bound && !osal_in_interrupt() && s->task==osal_get_current_tid(); }
+static audio_result single_profile(const audio_as_configuration *a)
+{
+    const audio_as_sle_qos *q=&a->qos;
+    if(a->present!=7 || audio_pcm_validate(&a->format)!=AUDIO_OK || a->format.interval_us!=10000 ||
+       a->format.sdu_bytes!=320 || q->maximum_sdu!=320 || q->interval_us!=10000 ||
+       q->adaptation || q->retransmissions || q->transport_ms!=20 || q->buffer_ms!=60 ||
+       !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
+    return AUDIO_OK;
+}
+static int same_group(const audio_as_configuration *a,const audio_as_configuration *b)
+{ return a->qos.set_id==b->qos.set_id && a->qos.group_id==b->qos.group_id; }
 static audio_result profile(const audio_as_configuration ap[2])
 {
-    for(unsigned i=0;i<2;i++) {
-        const audio_as_configuration *a=&ap[i];const audio_as_sle_qos *q=&a->qos;
-        if(a->present!=7 || audio_pcm_validate(&a->format)!=AUDIO_OK || a->format.interval_us!=10000 ||
-           a->format.sdu_bytes!=320 || q->maximum_sdu!=320 || q->interval_us!=10000 ||
-           q->adaptation || q->retransmissions || q->transport_ms!=20 || q->buffer_ms!=60 ||
-           !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
-    }
-    return ap[0].qos.set_id==ap[1].qos.set_id && ap[0].qos.group_id==ap[1].qos.group_id?AUDIO_OK:AUDIO_E_UNSUPPORTED;
+    return single_profile(&ap[0])==AUDIO_OK && single_profile(&ap[1])==AUDIO_OK &&
+        same_group(&ap[0],&ap[1])?AUDIO_OK:AUDIO_E_UNSUPPORTED;
+}
+static void configure_admit(void *user,uint8_t ap,const audio_as_configuration *candidate,
+    const audio_as_configuration *other,audio_as_outcome *out)
+{
+    ws63_service_channel *s=user;
+    /* Static format/pair checks, shared with OPEN. Never treat a transient
+     * parent window/queue/resource shortage as unsupported configuration. */
+    if(!context(s) || ap<1 || ap>2) { *out=(audio_as_outcome){.code=12};return; }
+    if(single_profile(candidate)!=AUDIO_OK ||
+       (other->present==AUDIO_AS_CONFIGURED && !same_group(candidate,other)))
+        *out=(audio_as_outcome){.code=7,.information={3},.length=1};
 }
 static audio_result admit(void *user,const audio_as_channel_request *r)
 {
@@ -150,7 +166,7 @@ audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *o
         .generation=owner->generation,.acb=acb,.role=role,.logical_id=id,.bound=1,.io_registered=1};
     audio_result r=audio_as_owner_channel_backend(owner,s->generation,admit,s);
     if(r!=AUDIO_OK) { s->bound=0;return r; }
-    owner->clock_us=clock_us;return AUDIO_OK;
+    owner->configure=configure_admit;owner->clock_us=clock_us;return AUDIO_OK;
 }
 audio_result ws63_service_channel_media(ws63_service_channel *s,uint32_t generation,const audio_callbacks *cb)
 {

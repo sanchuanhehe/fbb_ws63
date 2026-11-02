@@ -23,7 +23,7 @@ audio_result audio_as_owner_channel_backend(audio_as_owner *s,uint32_t gen,audio
     if(!s || !s->active || s->dispatching)return AUDIO_E_STATE;
     if(gen!=s->generation)return AUDIO_E_STALE;
     if(s->queued || s->inflight || s->associated)return AUDIO_E_BUSY;
-    s->admit=admit;s->channel_user=user;s->clock_us=NULL;s->media_enabled=0;return AUDIO_OK;
+    s->admit=admit;s->configure=NULL;s->channel_user=user;s->clock_us=NULL;s->media_enabled=0;return AUDIO_OK;
 }
 audio_result audio_as_owner_channel_take(audio_as_owner *s,uint32_t gen,audio_as_channel_request *out)
 {
@@ -106,6 +106,19 @@ audio_result audio_as_owner_channel_lost(audio_as_owner *s,uint32_t gen,uint8_t 
     if(s->channel_fault==AUDIO_OK)s->channel_fault=error;
     return AUDIO_OK;
 }
+typedef struct {
+    audio_as_owner *owner;
+    const audio_as_configuration *other;
+    unsigned index;
+} configuration_admission;
+static void configuration_check(void *user,const audio_as_configuration *candidate,audio_as_outcome *out)
+{
+    configuration_admission *c=user;audio_as_owner *s=c->owner;
+    if(!media_matches(candidate,c->index?s->peer_media:s->local_media)) {
+        *out=(audio_as_outcome){.code=9,.information={1,3},.length=2};return;
+    }
+    if(s->configure)s->configure(s->channel_user,(uint8_t)(c->index+1u),candidate,c->other,out);
+}
 uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int command,
     const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
 {
@@ -140,8 +153,11 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
             else request.mask|=(uint8_t)bit;
         } else if(req.opcode==AUDIO_AS_CONFIGURE) {
             audio_as_configuration next;
-            audio_result r=audio_as_plan_configure(&s->ap[index],s->maximum,
-                entry.configuration,entry.length,&next,&outcome);
+            configuration_admission check={s,&proposed[1u-index],index};
+            s->dispatching=1;
+            audio_result r=audio_as_plan_configure_checked(&s->ap[index],s->maximum,
+                entry.configuration,entry.length,&next,&outcome,configuration_check,&check);
+            s->dispatching=0;
             if(r!=AUDIO_OK)outcome.code=3;
             else {
                 if(outcome.code<=1 && !media_matches(&next,index?s->peer_media:s->local_media)) {

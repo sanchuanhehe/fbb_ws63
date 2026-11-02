@@ -373,8 +373,12 @@ def audit_service_channel_link(disassembly):
         'consumer_installs_task_rx':('ws63_service_channel_bind','ws63_native_iob_init'),
         'media_method_reserves_response':('audio_service_session_method','ws63_native_ssap_defer'),
         'media_poll_completes_response':('audio_service_session_channel_poll','ws63_native_ssap_respond'),
+        'configuration_uses_checked_planner':('audio_as_owner_method','audio_as_plan_configure_checked'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
+    policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
+    checks['consumer_installs_configuration_policy']=bool(policy and re.search(
+        r'\bl\.li\s+\w+,0x'+format(int(policy.group(1),16),'x')+r'\b',body('ws63_service_channel_bind')))
     checks['diagnostic_lifecycle_absent']=not re.search(r'^[0-9a-f]+ <audio_iob_lifecycle_init>:',disassembly,re.M)
     if not all(checks.values()): raise RuntimeError('Configured-session call-site audit failed: '+repr(checks))
     return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks}

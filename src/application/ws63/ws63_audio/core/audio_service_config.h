@@ -35,6 +35,14 @@ audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *,const au
  * current. Successful metadata/codec retries discard later-stage settings. */
 audio_result audio_as_plan_configure(const audio_as_configuration *current,uint16_t max_sdu,
     const uint8_t *configuration,size_t length,audio_as_configuration *next,audio_as_outcome *outcome);
+/* Pure static policy on a fully assembled candidate, before publication.
+ * No allocation, resource probe or reentry. Fill a standard rejection outcome;
+ * success leaves code=0. Planner applies the SAME full/staged rollback rules.
+ * Partial metadata/codec recommendations remain supported without this hook. */
+typedef void (*audio_as_configuration_check)(void *,const audio_as_configuration *,audio_as_outcome *);
+audio_result audio_as_plan_configure_checked(const audio_as_configuration *,uint16_t,
+    const uint8_t *,size_t,audio_as_configuration *,audio_as_outcome *,
+    audio_as_configuration_check,void *);
 /* AP attribute uses one-byte type AND one-byte length for each item; this is
  * distinct from method configuration items. Header content length is LE16. */
 audio_result audio_as_encode_configured_ap(uint8_t group,uint8_t ap,const audio_as_configuration *,

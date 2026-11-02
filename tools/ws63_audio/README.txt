@@ -4,6 +4,13 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Configuration admission regression: test_host.py NEW --sanitize covers actual
+service owner/session full and staged rejection/rollback, AP ordering and
+reentrant policy guards. Requires CMake/Clang; outputs retained source, test
+logs and result.json under artifacts/. No device access. build_audio.py also
+checks the linked checked planner and backend configuration callback; this is
+static integration evidence only. See fixed-radio-profile-audit.txt for the
+radio subset, reproduction, hashes and hardware-unverified boundaries.
 Native radio supervision: docs/ws63_audio/radio-sync-watch.txt. Existing
 test_host.py includes the watch policy and PCM/legacy native START/CANCEL
 models. analyze_control.py adds radio_sync_observation from terminal RX_RADIO

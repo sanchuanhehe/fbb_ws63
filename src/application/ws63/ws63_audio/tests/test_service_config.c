@@ -50,9 +50,32 @@ static void generated_configuration(void)
         assert(length==99);equal(output,before,sizeof(output));
     }
 }
+static unsigned policy_calls;
+static void static_reject(void *user,const audio_as_configuration *candidate,audio_as_outcome *out)
+{
+    assert(user==&policy_calls && candidate->present==AUDIO_AS_CONFIGURED);
+    ++policy_calls;*out=(audio_as_outcome){.code=7,.information={3},.length=1};
+}
+static void checked_rollback(void)
+{
+    audio_as_configuration empty={0},metadata_state,partial,next;
+    audio_as_outcome o;
+    assert(audio_as_plan_configure_checked(&empty,320,meta,sizeof(meta),&metadata_state,&o,static_reject,&policy_calls)==AUDIO_OK);
+    assert(o.code==1 && !policy_calls && metadata_state.present==4);
+    assert(audio_as_plan_configure_checked(&metadata_state,320,codec,sizeof(codec),&partial,&o,static_reject,&policy_calls)==AUDIO_OK);
+    assert(o.code==1 && !policy_calls && partial.present==5);
+    assert(audio_as_plan_configure_checked(&partial,320,qos,sizeof(qos),&next,&o,static_reject,&policy_calls)==AUDIO_OK);
+    assert(o.code==7 && o.length==1 && o.information[0]==3 && policy_calls==1);equal(&next,&partial,sizeof(next));
+    for(unsigned order=0;order<6;order++) {
+        uint8_t bytes[80];size_t n=full(bytes,order);
+        assert(audio_as_plan_configure_checked(&partial,320,bytes,n,&next,&o,static_reject,&policy_calls)==AUDIO_OK);
+        assert(o.code==7 && policy_calls==order+2);equal(&next,&empty,sizeof(next));
+    }
+}
 int main(void)
 {
     generated_configuration();
+    checked_rollback();
     audio_as_configuration empty={0},current={0},next={0};audio_as_outcome o;
     uint8_t request[100],wire[128],sentinel[128];size_t n=full(request,0),length=123;
     for(unsigned order=0;order<6;order++) {

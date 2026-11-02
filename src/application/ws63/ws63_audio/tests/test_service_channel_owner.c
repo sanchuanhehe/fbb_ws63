@@ -16,6 +16,18 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     assert(audio_as_owner_channel_backend(&owner,owner.generation,NULL,NULL)==AUDIO_E_STATE);
     return admission;
 }
+static unsigned configure_calls;
+static void guarded_configuration(void *user,uint8_t ap,const audio_as_configuration *candidate,
+    const audio_as_configuration *other,audio_as_outcome *out)
+{
+    assert(user==&owner && ap>=1 && ap<=2 && owner.dispatching && candidate->present==7);
+    assert(other && (other->present==0 || other->present==7)); /* borrowed, never retained */
+    assert(!out->code);++configure_calls;
+    assert(audio_as_owner_close(&owner)==AUDIO_E_BUSY);
+    assert(audio_as_owner_channel_backend(&owner,owner.generation,NULL,NULL)==AUDIO_E_STATE);
+    uint8_t request[]={2,1,1},reply[8];uint16_t n=sizeof(reply);
+    assert(audio_as_owner_method(&owner,owner.generation,17,0,request,sizeof(request),reply,&n)==12);
+}
 static void configure(void)
 {
     static const uint8_t proposal[]={1,0,0,0,0,0,30,1,1,2,2,1,1,3,9,1,0,0,0,0,0,0,0,0,4,1,1,5,1,1,6,2,0x40,1,7,1,0,
@@ -91,6 +103,11 @@ int main(void)
     assert(audio_as_owner_channel_take(&owner,3,&work)==AUDIO_OK && work.mask==1);
     assert(audio_as_owner_channel_finish(&owner,3,1,AUDIO_E_RESOURCE)==AUDIO_E_RESOURCE && !owner.associated);
     owner.operation_epoch=UINT32_MAX;call(open,sizeof(open),12,12);
+    assert(audio_as_owner_close(&owner)==AUDIO_OK);
+    assert(audio_as_owner_open(&owner,4,17,320,7,9)==AUDIO_OK);
+    assert(audio_as_owner_channel_backend(&owner,4,admit,&owner)==AUDIO_OK);
+    owner.configure=guarded_configuration;configure();assert(configure_calls==2 && !owner.dispatching);
+    assert(audio_as_owner_channel_backend(&owner,4,NULL,NULL)==AUDIO_OK && !owner.configure);
     assert(audio_as_owner_close(&owner)==AUDIO_OK);
     puts("Host-only asynchronous service work ownership; no real backend installed by this test");return 0;
 }

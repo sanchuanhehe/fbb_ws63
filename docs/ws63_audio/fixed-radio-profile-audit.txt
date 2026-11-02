@@ -1,3 +1,57 @@
+配置准入修复（2026-11-02，F2 小里程碑）
+======================================
+以61c20880e审计为基准，先修复确定的晚拒绝问题；下方原始审计及失败证据保留。
+F1统一版本化无线profile仍待完成，本次没有扩展参数或修改23/46/1500us基线。
+
+实现：audio_as_plan_configure_checked在完整候选形成后、提交前调用纯配置策略；
+owner把同事务此前已接受的另一AP或已有AP传给策略，并以dispatching阻止回调重入。
+ws63_service_channel的CONFIGURE和OPEN共用single_profile/same_group检查，
+不兼容组/集合用QoS拒绝0x87、information=3反馈。完整拒绝清空候选，分步QoS
+失败保留之前metadata/codec；响应缓冲不足不发布任何AP。解绑清除策略指针。
+父窗口、pending更新、实时容量仍在OPEN及安装前复核，不混成永久“不支持”。
+
+复现已改变：CONFIGURE=01020100028703，AP groups=1,0 present=7,0；
+OPEN=0202010c020c，queued=0/native_open_calls=0。拒绝发生于CONFIGURE，
+没有返回双AP成功，也没有触碰原生资源。成功AP仍按标准逐AP结果保留。
+本次并非完整双AP事务全成功/全失败模式，未改标准响应语义。
+
+验证（均无烧录/复位/新RF结果）：
+- host-config-admission-20261102-r3：80/80 ASan+UBSan主机组通过。
+  覆盖双向AP顺序、group/set冲突、六种完整项顺序、分步回滚、重试、短响应
+  无提交、后端解绑及重入守卫；父链暂失时静态配置仍能通过。
+  r1因复用旧测试parent_alive=0导致两组fixture失败，原日志保留；修正fixture
+  后r2/r3通过。LeakSanitizer按既有运行环境限制关闭。
+- 两端PCM及非PCM控制入口构建通过；新CONFIGURE planner调用与安装策略指针
+  均在实际ELF链接检查中确认。普通控制编译不代表普通SLE硬件回归。
+- stack-config-admission-20261102-r1：owner方法800B（push544+addi256）、
+  checked planner368B、configuration_check32B、configure_admit32B、single_profile16B。
+  策略经过间接调用，configuration_check尾调用会弹栈，不能机械叠加入口帧；
+  ROM/厂商分发/上下文保存未知，未声称完整峰值。选定OPEN路径2432B不变。
+  组件SRAM输入段74810B、其中可写74796B；不含堆/任务栈/EM/厂商/对齐填充。
+
+证据根artifacts/ws63-audio/，独立复现及索引：
+config-admission-evidence-20261102-r1/{commands.json,run.log,evidence-index.json,verification.json}。
+复现命令保存在commands.json（使用保留的新头文件、源码和同源静态库）。
+主机命令：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+两端构建：python3 tools/ws63_audio/build_audio.py NEW --control-node 1（或2）
+  --service-db --service-properties --service-config --service-channel --pcm-session
+  --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000
+  --iob-open-lead-events 20 --startup-policy ready-gate
+非PCM控制构建省略--pcm-session及其后PCM参数。SDK构建需串行运行。
+固件目录 / signed SHA256：
+- build-pcm-config-admission-node1-20261102-r1
+  54e90acdf9992aa03106d866fcf31578e5f4db8de08e3c88ffc3b11958f016cc
+- build-pcm-config-admission-node2-20261102-r1
+  47609154adae8d20dd7415c11155f7626ba7d68765fd83a5d49b3c1c2053db2e
+- build-control-config-admission-20261102-r1
+  5939a33a90c568c1dd6a78779139ab271a00110b59ac4c26050aea4eaf8aad4c
+构建manifest记录61c20880e+当时dirty状态及源码哈希；该文档与修复同次本地提交，
+用git log -- docs/ws63_audio/fixed-radio-profile-audit.txt定位确切提交。
+尚未完成：F1统一profile、F3新增无线组合/实际安装硬件核验、640B正常重配置、
+加密及完整M0-M5验收；5ms/2.5ms未声明能力。本轮不更新已安装固件。
+
+以下为61c20880e原始审计：
+
 固定无线参数一致性审计与后续修复
 ================================
 2026-11-02；源码 dae93704（父链会话接线刚完成，未烧录）。Goal ACTIVE。

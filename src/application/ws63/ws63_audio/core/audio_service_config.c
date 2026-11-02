@@ -86,8 +86,9 @@ audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *f,const a
     if(cap<sizeof(wire))return AUDIO_E_QUEUE_FULL;
     memcpy(out,wire,sizeof(wire));*length=sizeof(wire);return AUDIO_OK;
 }
-audio_result audio_as_plan_configure(const audio_as_configuration *current,uint16_t max_sdu,
-    const uint8_t *p,size_t n,audio_as_configuration *next,audio_as_outcome *outcome)
+audio_result audio_as_plan_configure_checked(const audio_as_configuration *current,uint16_t max_sdu,
+    const uint8_t *p,size_t n,audio_as_configuration *next,audio_as_outcome *outcome,
+    audio_as_configuration_check check,void *user)
 {
     if(!current || !p || !n || !next || !outcome)return AUDIO_E_ARGUMENT;
     if(max_sdu!=320 && max_sdu!=640)return AUDIO_E_UNSUPPORTED;
@@ -128,6 +129,10 @@ audio_result audio_as_plan_configure(const audio_as_configuration *current,uint1
                q.transport_ms!=20 || q.buffer_ms!=60)o=failure(7,b[1]?1:b[2]!=2?2:3);
             else { candidate.qos=q;memcpy(candidate.qos_bytes,b,16);candidate.present=7; }
         }
+        if(!o.code && candidate.present==AUDIO_AS_CONFIGURED && check) {
+            check(user,&candidate,&o);
+            if(o.length>sizeof(o.information) || o.code==1)return AUDIO_E_ARGUMENT;
+        }
         if(!o.code && m==4) {
             audio_pcm_format f=audio_pcm_16k(10000);size_t length=0;
             r=audio_as_recommend_pcm(&f,o.information,sizeof(o.information),&length);
@@ -145,6 +150,9 @@ audio_result audio_as_plan_configure(const audio_as_configuration *current,uint1
     }
     *next=candidate;*outcome=o;return AUDIO_OK;
 }
+audio_result audio_as_plan_configure(const audio_as_configuration *current,uint16_t max_sdu,
+    const uint8_t *p,size_t n,audio_as_configuration *next,audio_as_outcome *outcome)
+{ return audio_as_plan_configure_checked(current,max_sdu,p,n,next,outcome,NULL,NULL); }
 audio_result audio_as_encode_configured_ap(uint8_t group,uint8_t ap,const audio_as_configuration *c,
     uint8_t *out,size_t cap,size_t *length)
 {
