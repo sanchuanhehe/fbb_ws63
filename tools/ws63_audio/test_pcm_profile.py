@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches
+from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches,source_lead
 from pcm_session_evidence import duration_observation,pcm_session_checks
 from pcm_recovery_evidence import _pcm_samples_valid
 from service_config_evidence import vectors,codec,qos
@@ -23,6 +23,45 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_source_lead_is_explicit_build_policy(self):
+        base={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True}
+        changed=dict(base,pcm_source_lead_us=5000,pcm_source_5ms_lead_experiment=True)
+        self.assertEqual(source_lead({}),5000);self.assertEqual(source_lead(base),10000)
+        self.assertEqual(source_lead(changed),5000)
+        self.assertEqual(paired({'a':changed,'b':changed}),(20000,640,True))
+        with self.assertRaises(ValueError):paired({'a':changed,'b':base})
+        for bad in (dict(base,pcm_source_lead_us=5000),dict(base,pcm_source_5ms_lead_experiment=True),
+                    dict(changed,pcm_source_lead_us=True),dict(changed,pcm_source_lead_us=2000),
+                    dict(changed,pcm_source_5ms_lead_experiment=1),dict(changed,pcm_source_5ms_lead_experiment=False),
+                    dict(changed,pcm_period_us=10000,pcm_sdu_bytes=320,pcm_20ms_experiment=False)):
+            with self.assertRaises(ValueError):source_lead(bad)
+
+    def test_late_preparation_is_not_a5ms_audio_period(self):
+        from pcm_observation_evidence import source_origin_observation as observe
+        raw=(b'[AUDIOPCM] BOOT pcm_source_policy=lead5ms20\n'
+             b'[AUDIOPCM] SOURCE_ORIGIN generation=1 producer_us=20000 origin_us=35000 pending=0 waiting=0 period_us=20000 lead_us=5000 irq=0\n'
+             b'[AUDIOPCM] SOURCE_SAMPLE slot=0 generation=1 ticket=1 index=0 generated_us=35000 before_us=35200 accepted_us=35300 irq=0\n')
+        r=observe(raw,20000,5000);self.assertTrue(r['pass'])
+        self.assertEqual(r['rows'][0]['predicted_producer_us'],40000)
+        self.assertEqual(r['rows'][0]['accepted_to_prediction_us'],4700)
+        self.assertFalse(observe(raw,20000)['pass'])
+        for bad in (raw.replace(b'lead5ms20',b'half'),raw.replace(b'lead5ms20',b'unknown'),
+                    raw.split(b'\n',1)[1],raw.replace(b'origin_us=35000',b'origin_us=30000'),
+                    raw.replace(b'period_us=20000',b'period_us=5000'),raw.replace(b'lead_us=5000',b'lead_us=10000')):
+            self.assertFalse(observe(bad,20000,5000)['pass'])
+        with self.assertRaises(ValueError):observe(raw,10000,10000)
+        with self.assertRaises(ValueError):observe(raw,20000,True)
+
+    def test_build_rejects_source_experiment_without20ms_before_work(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--pcm-source-5ms-lead']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test20ms_campaign_preflight_allows_only_explicit_unmixed_recovery(self):
         b={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True,
            'pcm_session_audit':True,'pcm_recovery_experiment':True}
@@ -125,3 +164,13 @@ class ProfileTest(unittest.TestCase):
                 self.assertEqual(c['parent_fields'],ok);self.assertEqual(c['radio_reference_math'],ok)
                 self.assertTrue(c['configured_radio_profile']);self.assertTrue(c['pcm_radio_wire'])
                 self.assertFalse(r['pass']) # partial synthetic record is not a full trial
+            expected.update(pcm_source_lead_us=5000,pcm_source_5ms_lead_experiment=True)
+            (p/'campaign.json').write_text(json.dumps({'expected_boards':{'301':expected}}))
+            marked=raw.replace(b'BOOT fixture',b'BOOT fixture pcm_source_policy=lead5ms20')
+            marked+=(b'[AUDIOPCM] SOURCE_ORIGIN generation=1 producer_us=20000 origin_us=35000 pending=0 waiting=0 period_us=20000 lead_us=5000 irq=0\n'
+                     b'[AUDIOPCM] SOURCE_SAMPLE slot=0 generation=1 ticket=1 index=0 generated_us=35000 before_us=35200 accepted_us=35300 irq=0\n')
+            for content,ok in [(marked,True),(marked.replace(b'lead5ms20',b'half'),False),
+                               (marked.replace(b'SOURCE_ORIGIN',b'MISSING'),False)]:
+                (p/'301.uart.bin').write_bytes(content);r=analyze(p)
+                self.assertEqual(r['boards']['301']['checks']['pcm_source_policy'],ok)
+                self.assertFalse(r['pass'])

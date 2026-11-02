@@ -64,7 +64,8 @@ audio_result ws63_native_tx_start_at(uint16_t handle,uint32_t generation,uint64_
 /* Read-only initial source phase for a10ms/20ms single-opportunity schedule. Uses a
  * recent actual producer invocation, not a Controller pointer or air timestamp.
  * Requested period must match the live native group and the sampled producer
- * configuration. Select half-period lead with >=1ms setup time and at most
+ * configuration. Select the versioned ws63_pcm_source policy (half-period by
+ * default, explicit20ms experiment may choose5ms lead) with >=1ms setup and at most
  *1.5period sample age. This is an engineering preparation policy, not measured
  * airtime, RF capability admission or subsequent source-clock discipline. */
 audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,

@@ -542,6 +542,7 @@ def main():
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
+    p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
     p.add_argument('--startup-policy',choices=('legacy-delay','ready-gate'),default='legacy-delay',help='PCM boot prerequisite experiment; default retains3s delay')
@@ -565,6 +566,7 @@ def main():
     if a.startup_policy=='ready-gate' and not a.pcm_session:p.error('--startup-policy ready-gate requires PCM')
     if a.parent_timeout_ms is not None and not a.control_node:p.error('--parent-timeout-ms requires --control-node')
     if a.pcm_20ms_experiment and not a.pcm_session:p.error('--pcm-20ms-experiment requires --pcm-session')
+    if a.pcm_source_5ms_lead and not a.pcm_20ms_experiment:p.error('--pcm-source-5ms-lead requires --pcm-20ms-experiment')
     if a.pcm_20ms_experiment and a.pcm_duration_ms is not None and a.pcm_duration_ms%20:p.error('20ms candidate duration must be divisible by20ms')
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
@@ -616,6 +618,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_20MS_EXPERIMENT']=str(int(a.pcm_20ms_experiment))
+    env['WS63_AUDIO_PCM_SOURCE_5MS_LEAD']=str(int(a.pcm_source_5ms_lead))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
@@ -679,6 +682,9 @@ def main():
         expected_duration=a.pcm_duration_ms or (1000 if a.pcm_restart else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
+        source_policy=b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
+        if re.findall(rb'pcm_source_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[source_policy]:
+            raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
         expected_profile=b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1'
@@ -788,6 +794,8 @@ def main():
         'pcm_20ms_experiment':a.pcm_20ms_experiment,
         'pcm_period_us':20000 if a.pcm_20ms_experiment else 10000,
         'pcm_sdu_bytes':640 if a.pcm_20ms_experiment else 320,
+        'pcm_source_5ms_lead_experiment':a.pcm_source_5ms_lead,
+        'pcm_source_lead_us':5000 if a.pcm_source_5ms_lead or not a.pcm_20ms_experiment else 10000,
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,

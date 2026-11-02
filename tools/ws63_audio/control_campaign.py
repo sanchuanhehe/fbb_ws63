@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import campaign_profile
+from pcm_profile import campaign_profile,source_lead
 import hashlib
 import json
 import re
@@ -112,6 +112,8 @@ def main():
     expected={}
     for sn,b in builds.items():
         m=json.loads((b/'manifest.json').read_text()); node=1 if sn==a.client_serial else 2
+        try:lead=source_lead(m)
+        except ValueError as error:p.error(str(error))
         if m.get('control_node')!=node: p.error('build control-node mismatch')
         image=b/'ws63-audio-sign.bin'; digest=hashlib.sha256(image.read_bytes()).hexdigest()
         if digest!=m['files']['ws63-audio-sign.bin']['sha256']: p.error('build image hash mismatch')
@@ -126,6 +128,8 @@ def main():
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),
                       'pcm_sdu_bytes':m.get('pcm_sdu_bytes',320),
+                      'pcm_source_lead_us':lead,
+                      'pcm_source_5ms_lead_experiment':m.get('pcm_source_5ms_lead_experiment',False),
                       'pcm_commissioning':m.get('pcm_commissioning'),
                       'pcm_startup':m.get('pcm_startup'),
                       'iob_open_lead_events':m.get('iob_open_lead_events'),

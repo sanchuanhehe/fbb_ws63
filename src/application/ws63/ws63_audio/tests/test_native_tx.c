@@ -305,6 +305,11 @@ static void source_phase(void)
 }
 static void source_phase_20ms(void)
 {
+#ifdef WS63_AUDIO_PCM_SOURCE_5MS_LEAD
+    const uint64_t phase=15000;
+#else
+    const uint64_t phase=10000;
+#endif
     live=present=1;clock_us=1000;p16(env+100,160);p16(env+346,1);
     assert(ws63_native_tx_open(1,11,640)==AUDIO_OK);
     uint64_t origin=99,producer=88;
@@ -312,15 +317,22 @@ static void source_phase_20ms(void)
     program();
     assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
     assert(origin==99 && producer==88);
-    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==11000 && producer==1000);
-    clock_us=10000;
-    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==11000);
-    clock_us=10001;
-    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==31000);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==1000+phase && producer==1000);
+    clock_us=phase;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==1000+phase);
+    clock_us=phase+1;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==21000+phase);
     clock_us=30000;
-    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==31000);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==21000+phase);
+#ifndef WS63_AUDIO_PCM_SOURCE_5MS_LEAD
     for(clock_us=30001;clock_us<=31001;clock_us+=500)
         assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_BUSY);
+#else
+    clock_us=31000;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==36000);
+    clock_us=31001;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_BUSY);
+#endif
     clock_us=1000;p16(env+346,2);
     assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
     program();p16(env+346,1);
@@ -329,11 +341,38 @@ static void source_phase_20ms(void)
     assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
     program();
     assert(ws63_native_tx_source_origin(1,11,5000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
-    clock_us=UINT64_MAX-29999;program();
+    clock_us=UINT64_MAX-20000-phase+1;program();
     assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
     clock_us=0;program();
     assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
     retired_close();live=present=1;clock_us=1000;p16(env+100,80);p16(env+346,1);
+}
+static void two_credit_source_phase(void)
+{
+    /* Synthetic32ms native hold, motivated by hardware observation. Not a
+     * claim that RF retirement timing or loss stays fixed after a phase shift. */
+    live=present=1;clock_us=1000;p16(env+100,160);p16(env+346,1);
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);program();
+    uint64_t origin,producer;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK);
+    uint8_t data[320];memset(data,0x63,sizeof(data));ws63_native_tx_result r;
+    clock_us=origin;assert(ws63_native_tx_submit(1,11,1,data,320,100000)==AUDIO_OK);
+    clock_us=21000;program();void *first=last_node;
+    clock_us=origin+20000;assert(ws63_native_tx_submit(1,11,2,data,320,100000)==AUDIO_OK);
+    clock_us=41000;program();void *second=last_node;
+#ifndef WS63_AUDIO_PCM_SOURCE_5MS_LEAD
+    clock_us=origin+40000;assert(clock_us==51000);
+    assert(ws63_native_tx_submit(1,11,3,data,320,100000)==AUDIO_E_NO_CREDIT);
+#endif
+    clock_us=53000;last_node=first;returned(0,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.result==AUDIO_E_TX_UNCONFIRMED);
+#ifdef WS63_AUDIO_PCM_SOURCE_5MS_LEAD
+    clock_us=origin+40000;assert(clock_us==56000);
+    assert(ws63_native_tx_submit(1,11,3,data,320,100000)==AUDIO_OK);
+#endif
+    clock_us=57000;last_node=second;returned(0,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2);
+    retired_close();live=present=1;clock_us=1000;p16(env+100,80);
 }
 int main(void)
 {
@@ -420,6 +459,7 @@ int main(void)
     retirement_ledger();
     bit13_observation();
     longest_residency();
+    two_credit_source_phase();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

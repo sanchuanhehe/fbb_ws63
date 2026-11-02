@@ -854,3 +854,13 @@ FormalRX2996/3000 and zero-fill2/0 preserve failure. A separate trace bug used
 local TX source origin as the duplex RX capture lower bound; firstT RX preceded
 it683us. Fix the endpoint's capture-window origin, not the acceptance thresholds.
 Details/hashes/raw evidence: tx-credit-ledger.txt. No new Hi3322 runtime inference.
+
+2026-11-03 WS63-only controlled source-phase experiment:
+The shared ws63_pcm_source policy optionally prepares640B/20ms PCM5ms before
+its predicted producer invocation, instead of10ms; radio/SDU period,2credits,
+60ms cache and completion semantics stay unchanged. This follows the design
+recommendation to remove extra queueing, not a copied Hi3322 timer or proven
+adaptive algorithm. The native sampled producer remains the initial reference;
+ongoing TX clock discipline is still absent.87 host groups and80 evidence tests
+pass; hardware effect must be measured separately. Original half-period builds
+remain. Implementation, metadata contract and limitations: startup-supply.txt.

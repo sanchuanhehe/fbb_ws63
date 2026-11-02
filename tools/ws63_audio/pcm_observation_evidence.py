@@ -26,8 +26,11 @@ def radio_sync_observation(data):
             'checks':checks,'pass':all(checks.values()),'rows':rows,'full_acceptance':False}
 
 
-def source_origin_observation(data,period_us=10000):
-    dimensions(period_us);lead=period_us//2
+def source_origin_observation(data,period_us=10000,lead_us=None):
+    dimensions(period_us);lead=period_us//2 if lead_us is None else lead_us
+    if type(lead) is not int or lead not in ((5000,10000) if period_us==20000 else (5000,)):
+        raise ValueError('unsupported local PCM source preparation policy')
+    phase=period_us-lead
     """Initial local phase records only; no claim of air timing or drift lock."""
     fields='generation producer_us origin_us pending waiting period_us lead_us'.split()
     pattern=(r'\[AUDIOPCM\] SOURCE_ORIGIN '+' '.join(f+r'=(\d+)' for f in fields)+r' irq=0\r?\n').encode()
@@ -38,7 +41,7 @@ def source_origin_observation(data,period_us=10000):
     for r in rows:
         checks['selected_phase'] &= (r['generation']>0 and r['pending']==r['waiting']==0 and
             r['period_us']==period_us and r['lead_us']==lead and
-            0<=r['producer_us']<r['origin_us']<2**64-lead and r['origin_us']-r['producer_us'] in (lead,lead+period_us))
+            0<=r['producer_us']<r['origin_us']<2**64-lead and r['origin_us']-r['producer_us'] in (phase,phase+period_us))
         sample=re.findall((r'\[AUDIOPCM\] SOURCE_SAMPLE slot=0 generation='+str(r['generation'])+
             r' ticket=(\d+) index=(\d+) generated_us=(\d+) before_us=(\d+) accepted_us=(\d+) irq=0\r?\n').encode(),data)
         valid=len(sample)==1
@@ -49,6 +52,9 @@ def source_origin_observation(data,period_us=10000):
             r['predicted_producer_us']=r['origin_us']+lead
             r['accepted_to_prediction_us']=r['predicted_producer_us']-accepted
         checks['first_source'] &= valid
+    policies=re.findall(rb'pcm_source_policy=([^ \r\n]+)',data)
+    if policies or lead!=period_us//2:
+        checks['build_policy_marker']=policies==([b'lead5ms20'] if lead!=period_us//2 else [b'half'])
     return {'scope':'initial local origin selection only; NOT actual air timing, ongoing phase lock, E2E or M0-M5',
             'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
 

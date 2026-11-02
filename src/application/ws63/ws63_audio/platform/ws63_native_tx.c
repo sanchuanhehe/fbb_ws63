@@ -5,6 +5,7 @@
 #include "ws63_native_iob.h"
 #include "ws63_native_work.h"
 #include "audio_radio_time.h"
+#include "ws63_pcm_source.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -179,13 +180,14 @@ audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint32_t perio
     if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
     if(r==AUDIO_OK && (period!=10000 && period!=20000))r=AUDIO_E_UNSUPPORTED;
     if(r==AUDIO_OK && (u32(path.env+100)!=period/AUDIO_RADIO_TICK_US || u16(path.env+346)!=1))r=AUDIO_E_UNSUPPORTED;
-    uint64_t lead=period/2u,maximum_age=(uint64_t)period+lead;
+    uint64_t phase=(uint64_t)period-ws63_pcm_source_lead_us(period);
+    uint64_t maximum_age=(uint64_t)period+period/2u;
     if(r==AUDIO_OK && !path.have_producer)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && (path.producer_group_ticks!=u32(path.env+100) || path.producer_events!=1))r=AUDIO_E_STALE;
-    if(r==AUDIO_OK && (!now || !path.producer_us || now<path.producer_us || path.producer_us>UINT64_MAX-maximum_age))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (!now || !path.producer_us || now<path.producer_us || path.producer_us>UINT64_MAX-period-phase))r=AUDIO_E_STALE;
     if(r==AUDIO_OK && now-path.producer_us>maximum_age)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK) {
-        due=path.producer_us+lead;
+        due=path.producer_us+phase;
         if(due<=now || due-now<1000u)due+=period;
         if(due<=now || due-now<1000u)r=AUDIO_E_BUSY;
     }

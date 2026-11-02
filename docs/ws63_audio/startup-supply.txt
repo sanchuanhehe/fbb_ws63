@@ -344,3 +344,54 @@ No-loss60s phase candidates (hardware result to follow)
   Run existing build command with --pcm-duration-ms60000, omit loss fixture;
   use fresh artifact directories and >=75s capture. No sustained success claimed
   by this build milestone. Full M0-M5 duration,security,SLE,E2E gates stay open.
+20ms源准备5ms提前量受控实验（2026-11-03；基线3c9a9617）
+====================================================
+依据c070b5f8真实T ticket470：queue8942us、native31919us、DONE348us，总41209us；
+同轮credit拒绝1但缺拒绝瞬间/第二slot记录，因果尚未完全证明。原始证据见
+deferred-stream-trace.txt和trace-origin-hardware-evidence-20261103-r1。
+
+新增--pcm-source-5ms-lead，仅允许--pcm-session --pcm-20ms-experiment。改变的是
+本地数字源准备相位，不是5ms SDU：640B/20ms、每方向50SDU/s及256kbps保持，
+无线160/88/44、两个credit、60ms缓存、期限/flush/安全策略均不变。默认10ms及
+不带此开关的20ms仍用半周期提前量，保留现有固件及失败作为对照。
+
+platform/ws63_pcm_source.h是native初始相位和端点SOURCE_ORIGIN报告的共享策略。
+lead定义为预计下一次producer调用之前的准备时间；phase=period-lead。因此
+旧20ms为producer+10000，新实验为producer+15000。继续选择绝对起点/周期，
+若距离源起点不足1ms则前进一个周期；保留live/代次/owner/paused、实际env+100
+周期和单机会检查、producer快照一致性及原1.5周期(20ms时30ms)最大年龄。
+新增相位加法使用完整period+phase溢出守卫，失败不修改输出。无新的ISR工作、
+时钟读取、任务、队列或堆内存。该接口仍仅作初始对齐，尚非持续TX时钟纪律。
+
+构建/CMake对整个组件启用同一宏；ELF和BOOT含pcm_source_policy=lead5ms20或half。
+build_audio校验已链接标记，manifest保存pcm_source_lead_us和实验bool。采集前
+验证完整/严格类型元数据及两端一致，混合策略不访问设备、不创建采集目录。
+旧manifest缺两个新字段时保持半周期；缺一个或伪造/不支持组合拒绝。离线工具
+按manifest校验实际SOURCE_ORIGIN的lead和phase，不能从UART猜测实验已启用。
+新标记构建增加策略身份/相位一致性检查，原交付/清理门槛不放宽，旧日志结果
+不增加字段。源观测不把空口成功、资源退休或E2E时延混为一谈。
+
+主机验证：host-source-lead5-20261103-r1，87/87 ASan+UBSan通过。新增两组复用
+原生所有权及640B端点全套模型；检查1ms边界、陈旧参考、错周期/多事件、溢出、
+输出不变及绝对周期。32ms底层持有的合成模型中，旧相位第三包NO_CREDIT；新
+相位在安全退休后提交成功。模型固定了底层退休时刻，不能推定真机改变源相位
+后其退休/丢包规律不变。80项Python工具测试通过，含CLI前置拒绝和混合策略；
+source-lead5-tools-20261103-r3.log。旧control-pcm20-trace-origin-20261103-r1全量
+重放逐字段保持原FAIL（independent-replay-lead5.json），没有改写历史结果。
+
+候选build-pcm20-lead5-node{1,2}-20261103-r1和默认10ms对照
+build-pcm-source-policy-baseline-20261103-r1，源快照/ELF/map/固件/命令归档。
+stack-source-lead5-20261103-r1：source_origin48B、endpoint owned poll64B、report128B、
+init48B及OPEN选定2432B均不变；组件SRAM输入76335B/可写76321B不变，非SRAM
+代码/只读113805B。非完整RAM/异常/ROM/中断峰值证明。
+证据索引source-lead5-evidence-20261103-r1；新候选硬件尚未执行。下一步同条件
+两板短测，比较同包queue/hold/DONE与credit拒绝、正式回调和缺帧；恢复、角色
+交换、长期源/无线时钟偏差及正常10↔20重配置继续未完成。M0～M5门槛不变。
+
+源提前量候选签名固件SHA256（manifest逐项核对）：
+build-pcm20-lead5-node1-20261103-r1
+  5a84ed8e1808d76aaafee37ad886320da0d0cd5a714d164165680d1ee6a74fda
+build-pcm20-lead5-node2-20261103-r1
+  9d03da4f0bd4a0933e3179903272ab65176ceebb7e5514c4c4404f8905922e0f
+build-pcm-source-policy-baseline-20261103-r1
+  e68c69bfb14a9fc441b61e364d7c96aaec450ba186c9157144cc649ab4384186

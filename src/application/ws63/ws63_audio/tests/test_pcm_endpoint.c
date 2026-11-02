@@ -39,7 +39,8 @@ audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,
 {
     assert(generation==core.generation && !osal_in_interrupt() && task_id==15);
     if(source_origin_result)return source_origin_result;
-    *producer=clock_us;*origin=clock_us+(source_origin_invalid?2u*TEST_PCM_INTERVAL_US:TEST_PCM_INTERVAL_US/2u);return AUDIO_OK;
+    *producer=clock_us;*origin=clock_us+(source_origin_invalid?2u*TEST_PCM_INTERVAL_US:
+        TEST_PCM_INTERVAL_US-ws63_pcm_source_lead_us(TEST_PCM_INTERVAL_US));return AUDIO_OK;
 }
 static void align_source(void)
 {

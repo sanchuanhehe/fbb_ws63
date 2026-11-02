@@ -1961,3 +1961,21 @@ Duplex callback capture-window origin (2026-11-03)
   flash/campaign commands access/reset devices. Analysis is read-only and local
   timing never establishes synchronized one-way latency. See
   docs/ws63_audio/deferred-stream-trace.txt for the exact failed trial and fix.
+
+Controlled20ms source preparation phase
+  Add --pcm-source-5ms-lead to the explicit --pcm-20ms-experiment PCM build
+  command above. This means5ms BEFORE the next predicted producer, not a5ms
+  SDU/radio period. Default builds and20ms without this flag retain half-period.
+  The builder requires20ms and verifies the linked pcm_source_policy marker;
+  manifests include pcm_source_lead_us and pcm_source_5ms_lead_experiment. Both
+  capture inputs must match. Missing/mixed/invalid new metadata is rejected
+  before device access; legacy manifests retain their documented half-period.
+  Firmware SOURCE_ORIGIN lead_us and observed origin-producer phase are checked
+  against that metadata, never inferred from UART. Marked builds add a strict
+  pcm_source_policy consistency check; old delivery/cleanup gates are not relaxed.
+  Dependencies/build/flash/capture effects are unchanged: build does not access
+  devices; serial_flash writes app flash/resets; control_campaign resets/captures.
+  Reproduce models: python3 tools/ws63_audio/test_host.py NEW --sanitize
+  Reproduce tools: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_control_campaign test_pcm_observation_evidence
+  Inputs/outputs are the existing build manifests/firmware and campaign logs/
+  JSON. See startup-supply.txt for evidence and the initial-only alignment limit.

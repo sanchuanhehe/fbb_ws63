@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from pcm_profile import selected,expected_wire,wire_matches
+from pcm_profile import selected,expected_wire,wire_matches,source_lead
 from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation, radio_sync_observation, hci_timer_observation
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
@@ -83,6 +83,7 @@ def analyze(out, *, result_path=None):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     for sn,expected in manifest['expected_boards'].items():
         period_us,size,experimental=selected(expected)
+        lead_us=source_lead(expected)
         configured=bool(expected.get('service_channel_audit'))
         pcm_session=bool(expected.get('pcm_session_audit'))
         path=out/f'{sn}.uart.bin'; raw=path.read_bytes() if path.exists() else b''
@@ -291,9 +292,11 @@ def analyze(out, *, result_path=None):
             if b'TX_STARTUP_SCOPE ' in pcm_raw or b'SOURCE_SAMPLE ' in pcm_raw:
                 from pcm_observation_evidence import startup_timing_observation
                 boards[sn]['startup_timing_observation']=startup_timing_observation(pcm_raw,period_us)
-            if b'[AUDIOPCM] SOURCE_ORIGIN ' in pcm_raw:
+            if b'[AUDIOPCM] SOURCE_ORIGIN ' in pcm_raw or b'pcm_source_policy=' in raw or expected.get('pcm_source_5ms_lead_experiment'):
                 from pcm_observation_evidence import source_origin_observation
-                boards[sn]['source_origin_observation']=source_origin_observation(pcm_raw,period_us)
+                boards[sn]['source_origin_observation']=source_origin_observation(pcm_raw,period_us,lead_us)
+                if b'pcm_source_policy=' in raw or expected.get('pcm_source_5ms_lead_experiment'):
+                    checks['pcm_source_policy']=boards[sn]['source_origin_observation']['pass']
             if b'TX_RAW_SCOPE ' in pcm_raw or b'TX_RAW_SOURCE ' in pcm_raw:
                 boards[sn]['tx_raw_observation']=tx_raw_observation(pcm_raw)
                 boards[sn]['radio_sync_observation']=radio_sync_observation(pcm_raw)
@@ -361,7 +364,7 @@ def analyze(out, *, result_path=None):
     channel_pair=pcm_session_pair_matches if pcm_audit else channel_pair_matches
     same_channel=not configured_audit or (all(e.get('service_channel_audit') for e in manifest['expected_boards'].values()) and channel_pair(boards))
     pcm_flags=not pcm_audit or (all(e.get('pcm_session_audit') for e in manifest['expected_boards'].values()) and
-        len({selected(e) for e in manifest['expected_boards'].values()})==1)
+        len({(selected(e),source_lead(e)) for e in manifest['expected_boards'].values()})==1)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
             'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events and same_event_maps and same_channel and pcm_flags,
             'public_pcm_pair_matches':same_channel if pcm_audit else None,

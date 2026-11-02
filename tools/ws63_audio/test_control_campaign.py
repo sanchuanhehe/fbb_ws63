@@ -93,6 +93,8 @@ class StartupManifest(unittest.TestCase):
         from unittest.mock import patch
         import control_campaign as c
         for change in ({},{'pcm_recovery_experiment':False},{'pcm_stop_test_node':1},
+                       {'pcm_source_lead_us':5000},
+                       {'pcm_source_lead_us':5000,'pcm_source_5ms_lead_experiment':True},
                        {'pcm_period_us':10000,'pcm_sdu_bytes':320,'pcm_20ms_experiment':False}):
             with tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp);builds=[]

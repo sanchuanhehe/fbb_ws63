@@ -16,9 +16,23 @@ def selected(expected):
     return p,n,x
 
 
+def source_lead(expected):
+    """Local preparation experiment pinned by build metadata, never UART inference."""
+    period,_,experimental=selected(expected)
+    keys=('pcm_source_lead_us','pcm_source_5ms_lead_experiment')
+    if not any(k in expected for k in keys):return period//2
+    if not all(k in expected for k in keys):raise ValueError('incomplete PCM source policy')
+    lead,changed=(expected[k] for k in keys)
+    if (type(lead) is not int or type(changed) is not bool or
+            changed and not experimental or lead!=(5000 if changed else period//2)):
+        raise ValueError('PCM source preparation policy mismatch')
+    return lead
+
+
 def paired(expected):
     profiles=[selected(e) for e in expected.values()]
     if len(profiles)!=2 or profiles[0]!=profiles[1]:raise ValueError('matching PCM build profiles required')
+    if len({source_lead(e) for e in expected.values()})!=1:raise ValueError('matching experimental source policies required')
     return profiles[0]
 
 
