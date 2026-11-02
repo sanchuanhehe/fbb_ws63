@@ -116,7 +116,9 @@ class MediaLoss(unittest.TestCase):
 class Recovery(unittest.TestCase):
     def test_explicit20ms_uses_actual_frame_size_identity_and_single_boot(self):
         for node in (1,2):
-            raw=trace(node,20000);result=observe(raw,node,20000)
+            raw=trace(node,20000).replace(b'[AUDIOPCM] FAULT_POOLS',
+                b'[AUDIOCTRL] BOOT control-node\n[AUDIOPCM] FAULT_POOLS')
+            result=observe(raw,node,20000)
             self.assertTrue(result['formal_rx_resumed'],result)
             self.assertFalse(result['full_acceptance'])
             self.assertFalse(observe(raw,node)['formal_rx_resumed'])

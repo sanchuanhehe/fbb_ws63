@@ -1,3 +1,13 @@
+最新受控复位证据（2026-11-03，固件2611170e8）
+===========================================
+详见fault-recovery.txt首节。G301受控复位后T305恢复，但约40s后T再次STALE。
+此次详细故障账本已保存：T代次2 RX errors0，跟踪112/112生效、pending/fault0，
+计数器及radio watchdog无错误。已报告两代旧资源归零credit2。该证据仍不能定位
+event_map与粗相位/步长等具体失败出口，需要有界首故障原因快照，不删除检查。
+90s主段后第三会话仍活动；独立尾段有缺口，不声称正常结束或完整恢复通过。
+原始目录control-pcm20-peer-reset-client-20261103-r1及-tail；78哈希证据索引
+recovery20-hardware-evidence-20261103-r1。此前12df两轮正常记录继续保留。
+
 Two report-candidate trials and normal-order correction (2026-11-03)
 ==================================================================
 Installed production12df87e7f, G23121301/T23121305; signed4e1cae24.../6653400f...

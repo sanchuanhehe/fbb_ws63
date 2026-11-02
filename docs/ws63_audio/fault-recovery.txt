@@ -1,3 +1,68 @@
+20ms对端复位真机结果与再次STALE（2026-11-03）
+=============================================
+固件源码2611170e8，采集工具d7d699d5。两端应用分区顺序烧录，reset_exit/flash_exit
+均0；签名哈希与fixed-radio-profile-audit.txt中parent-policy候选一致：
+G301/node1 4ec7eaa53d9fbbb54ec1fe4ebc7d259603f047d34b8bd2fa2218f265e8017b3a；
+T305/node2 adda02e9085329ecbcd6a83577f14707119f247791bd43051cf4a3d0c80aa318。
+
+命令（需设备权限，会启动复位并在两端正式START后复位G一次）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py
+  control-pcm20-peer-reset-client-20261103-r1
+  --node1-build artifacts/ws63-audio/build-pcm20-parent-policy-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-parent-policy-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window --reset-client-after-stream-ms 300
+实测完整采集90.2017s，fault_injection.executed=true、exit=0。原总FAIL保留，
+归档analyze_control.py独立重放逐字段一致；不把受控故障从原记录中抹掉。
+
+分阶段真实结果：
+- 受控复位后T代次1报service_channel_poll STALE(-7)。submitted33，programmed/
+  returned32，cancelled1，collected33；队列/inflight/DONE0、credit2。REARM_POOLS
+  的公开TX/RX、native RX、TXPD、buffers均0。正式接收28、消费28、bad/duplicate0。
+  保持FAULTED并报告FAULT_CONTROL_RETIRED后新代次2开始，RECOVERY_PCM显示本地
+  故障检测→正式应用RX为4461ms。不是跨端时钟/对端可用起点的5s证明。
+- 恢复后的T代次2运行约40s再次STALE，无第二次注入。正式RX2017、消费2014，
+  bad/duplicate/zero0；提交2018=programmed2017+cancelled1=collected2018。
+  对端G代次1随之STATE(-3)，RX2017/消费2017、bad/duplicate0、zero2；
+  提交2023=programmed2022+cancelled1=collected2023。两端programmed=returned，
+  队列/inflight/DONE0，REARM_POOLS再次全部归零、credit2。
+- T代次2 RX_PHASE记录2025描述符、errors/bit0/missing_done0；RX_TRACK requested/
+  applied112/112、invalid/pending/fault0，最大调整5us；NATIVE_COUNTER及RX_RADIO
+  invalid/expired等均0。它缩小排障范围，但不证明所有时间映射正确。当前日志没有
+  区分start回调的event_map错误、事件步长/粗时刻检查及其他STALE出口，不能归因。
+  G在event2025之后出现5个bit0错误，首4条RX时间戳0且无效；不能作为同步参考。
+- 随后T代次3、G代次2再次恢复正式RX，本地故障→RX3409/3296ms。主采集在这次
+  会话结束前到期。另开60s只读UART尾段，无命令/复位，仅有周期SYS INFO；两段
+  之间有重开观测缺口，不能拼接成连续验收、不能宣称最终会话正常退休。
+- 所有已报告TX_RAW_SOURCE的+0x08 bit13均0，包括软件清理context2；仍未建立
+  WS63 TXPLD_FLUSH硬件语义，TX结果保持UNCONFIRMED。资源回收不依赖空口确认。
+  主段观测Host栈峰2920/8192、overflow0；不是所有路径完整栈上界。
+
+本轮证明FAULTED路径会在媒体静止后保留详细TX/RX/跟踪账本，已报告三组TX退休
+等式成立；不证明正常CLOSED账本顺序回归已获硬件通过。再次STALE使60s稳定恢复
+失败，独立恢复工具的one_resume也正确拒绝多次恢复；不删去第二次故障或切片造绿。
+失败会话的完整SAMPLE为延迟报告，主段没有最终正常结束后的完整采样输出，因此
+这轮不声称独立CRC验证或按期限交付率通过，不能用bad=0替代独立载荷校验。
+
+工具纠正：新explicit_boot_profile最初把[AUDIOCTRL] BOOT也计入，造成额外false。
+现只认[AUDIOPCM] BOOT；新增真实双命名空间反例。30工具测试通过，r3.log保留。
+原recovery-observation.json不改，recovery-observation-r2.json仅修正BOOT判据为true，
+总formal_rx_resumed仍false；未修改单次完整恢复或M0～M5门槛。
+
+证据根artifacts/ws63-audio/：
+- control-pcm20-peer-reset-client-20261103-r1：campaign、两端UART、复位日志、归档
+  工具、原结果、独立重放、两版恢复观察。
+- 同名-tail：独立只读UART、空命令timeline和continuation.json；不保证无丢失。
+- flash-pcm20-parent-policy-node{1,2}-20261103-r1：烧录/复位日志及metadata。
+- recovery20-hardware-evidence-20261103-r1：summary、工具快照、索引及verification；
+  78文件哈希匹配（仅完整性），生产固件和观测工具来源已分别记录。
+
+下一步：给原生start失败出口添加有界首故障分类及实际/预期事件和粗细时刻，保留
+原拒绝行为；独立区分父链event-map、跟踪应用、事件步长、粗相位异常。随后用更长
+且连续的受控窗口捕获恢复后正常退休，继续角色交换/软件启停/资源、安全、SLE及
+原M0～M5。没有解决STALE根因、没有完成恢复长测；goal保持ACTIVE。
+
+以下为历史记录：
+
 显式20ms受控复位观察入口（2026-11-03；基线2611170e8）
 ===================================================
 工具阶段，无新硬件结果。旧10ms恢复判据不变，20ms只开放正常会话或对端nRESET，

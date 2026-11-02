@@ -12,7 +12,7 @@ import zlib
 
 
 def _records(data,tag):
-    prefix=rb'AUDIOPCM' if tag in ('END','STATS','SESSION','EVENT') else rb'(?:AUDIOPCM|AUDIOCTRL)'
+    prefix=rb'AUDIOPCM' if tag in ('BOOT','END','STATS','SESSION','EVENT') else rb'(?:AUDIOPCM|AUDIOCTRL)'
     return [(m.start(),{k.decode():int(v) for k,v in re.findall(rb'(\w+)=(-?\d+)(?= |\r?$)',m[1])})
             for m in re.finditer(rb'\['+prefix+rb'\] '+tag.encode()+rb' ([^\r\n]*)\r?\n',data)]
 
