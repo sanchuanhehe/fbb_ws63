@@ -1792,3 +1792,17 @@ Selected owned-HCI timer candidate audit
   Parser tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence test_control test_commissioning test_startup
   Inputs build manifests/raw UART; output usual campaign JSON. Parser is read-only;
   control_campaign still resets both authorized boards as documented above.
+Radio reference evidence (read-only, no build/flash/reset/device modification)
+---------------------------------------------------------------------------
+  python3 tools/ws63_audio/audit_radio_reference.py NEW
+  python3 tools/ws63_audio/test_radio_reference.py
+Inputs: pinned Hi3322 hs-fbb, Hi3372 demo_bmic_tx/rx and WS63 libraries;
+retained hi3322-audio-reference-jv8358sr objects; local opensparklink standard
+PDFs and reference/WS63 source. Dependencies: Python3, bundled Hi3322 LLVM and
+WS63 GNU binutils, pdftotext. Uses the existing hash/version/provenance helpers.
+Outputs: new ignored artifacts/ws63-audio/NEW, never overwrite; archive/tool/
+source hashes, full selected objects/disassembly/data relocations, source and
+standard text snapshots, exact commands and repository state. Same-byte TX/RX
+archives checked separately, extracted once. Test corruptions are temporary.
+PASS means extraction/provenance checks only, not semantic or hardware support.
+Review matrix/work packages: docs/ws63_audio/radio-adaptation-reference.md.

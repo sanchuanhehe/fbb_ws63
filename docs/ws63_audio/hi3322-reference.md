@@ -2,6 +2,13 @@
 
 更新：2026-11-02，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有硬件验收；静态参考复核本身不烧录、复位或改变无线配置。下文 WS63 真机证据单独标注。
 
+新增 Hi3322/Hi3372 无线参数与自适应工作包见
+[radio-adaptation-reference.md](radio-adaptation-reference.md)：已独立核对选定库、
+容量比较/标签更新、Hi3372 应用码率确认与 1R2T/编译宏限制，以及 WS63 ACB/IMB
+入口和当前 IOB 固定组合边界。R0证据→R1固定配置→R2正常更新→R3策略顺序纳入
+当前goal；不推迟PCM现有缺陷修复，不把5档成员参数称作5个MCS，不放宽M0～M5。
+本文件较早条目的“待查”以该增量的精确范围为补充，旧失败与未覆盖边界继续保留。
+
 ## 版本与证据入口
 
 仓库根目录：`/home/sanchuanhehe/Documents/hispark/fbb_ws63`。下文工程和证据路径均相对于此目录；Hi3322 原库位于相邻 `../hs-fbb/src/`。
