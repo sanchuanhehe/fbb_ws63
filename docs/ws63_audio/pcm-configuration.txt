@@ -1,3 +1,75 @@
+Format-owned endpoint and native preparation timing (2026-11-03)
+================================================================
+Source parentf31d1034. M0-M5 ACTIVE. Production service capability/profile still
+320B/10ms; this increment does not enable640B RF or live reconfiguration.
+
+audio_pcm_endpoint_init_format copies a validated16kHz/LE16/mono10ms or20ms
+format before attachment. The existing init wrapper selects the unchanged
+service baseline. CONFIGURE uses the owned format; frame size/sample count,
+absolute generation/submission/deadline periods and reports now derive from it.
+Recovery retains this format and its retired report metadata. Existing endpoint
+cannot be reinitialized live; normal10<->20 reconfiguration remains separate.
+Ramp validation handles160samples/2048-frame repeat and320samples/1024-frame
+repeat independently, retaining64-frame history, echo/corruption/old/duplicate
+rejection and independent standard SDU sequence/generation checks. This PCM ramp
+is not a unique session identifier. No private header/CRC is added to PCM.
+
+The serialized Host endpoint owns one640B scratch buffer; public submit copies
+before returning. poll busy/callback guards exclude reuse during callbacks;
+native TX never borrows this buffer. It is not copied into retired report slots.
+No per-frame heap or larger per-frame stack allocation is introduced.
+
+The source-phase API takes the actual accepted local direction's wire period,
+then checks native env+100 group ticks and env+346 event count. Only10/20ms and
+one opportunity are modeled. The ISR adds bounded group/count metadata beside
+the existing TCXO sample. Host rejects changed configuration, stale/zero clocks,
+multiple opportunities and wrong requested period. Half-period preparation lead,
+1ms minimum setup and1.5period freshness preserve the10ms policy;20ms timing is
+an engineering candidate, not hardware-certified latency. All source outputs
+remain unchanged on rejection. No radio interval, credit, cache or guard changed.
+
+WS63 ABI evidence: ws63_native_iob_config writes and checks env+100 and+346;
+the pinned old candidate linked.asm has native_evt_task_gle_iob_init_link_param
+0x31ef7a sh346(a0), evt_task_gle_iob_event_start_config_sed0x31e612 lhu346(a0).
+Use the retained ELF/hash to resolve addresses, not an address as version-free
+ABI.125us is the verified WS63 native unit, not copied from Hi3322 Host/HCI.
+
+Validation:
+- host-endpoint-period-20261103-r3:82/82 ASan+UBSan groups PASS, including actual
+  core/endpoint640B/20ms models for both node identities,3000TX/RX per60s model,
+  2997consumed with60ms cache, pattern/16-bit SDU wraps, truncation/corruption,
+  echo/duplicate/old rejection, backpressure/no catch-up burst, STOP/resource
+  release and fault-rearm format preservation. These are NOT RF callbacks.
+- Native timing tests retain10ms vectors and add20ms, exact1ms setup boundary,
+ 30ms age/overflow, sample/config disagreement, multi-opportunity and zero-clock
+  rejection. Session model verifies forwarding accepted wire period.
+- r1 host failed because its native-channel test substitute omitted the wire
+  copy that production already performs; the substitute now retains it. Failure
+  logs remain. No native admission was weakened.
+- First node1 build was rejected by the existing call-edge audit after compiler
+  inlining of the smaller worker. Explicit noinline now preserves the serialized
+  entry/worker boundary for stack/call-edge review; audit gates unchanged.
+- Both PCM r2 builds pass the existing linked checks. Default10ms non-PCM control
+  is also built separately; no build result is a hardware SLE regression.
+  node1 signed66538012292bf0b7832a6a12b246f159121ad93c5d21eee2d0c7c420c8bc217b
+  node2 signed7291250692c8672697ea2fa8e2255fc4cb2f23c39b59f04ff3424930ace5edec
+- stack-endpoint-period-20261103-r2: endpoint owned worker384->64B, wrapper16B,
+  source-origin32->48B; selected OPEN2432B unchanged. Component SRAM input total
+ 75506B (+696); not whole Host/Controller RAM, task-stack/heap/EM or peak bound.
+
+Artifact prefix artifacts/ws63-audio/: host-endpoint-period-20261103-r3,
+build-pcm-endpoint-period-node{1,2}-20261103-r2,
+build-control-endpoint-period-20261103-r2, stack-endpoint-period-20261103-r2.
+Retained commands, source identity and independent SHA-256 inventory:
+endpoint-period-evidence-20261103-r1. Reproduce models with test_host.py NEW
+--sanitize; use previous baseline build command (60s, initial parent default10ms),
+serial node1/node2 SDK builds, then stack_audit.py BUILD NEW_STACK.
+Hardware is not yet run for this increment. Next: baseline regression of the new
+native checks, explicitly selected640 profile/actual20ms parent/RX-TX lengths,
+real data/fragmentation, and normal reconfiguration. No5ms/2.5ms capability added.
+
+Earlier geometry-only record:
+
 640B native geometry model (2026-11-03, parent source19ea04b2)
 ============================================================
 After real20ms->10ms parent-update evidence, test_native_start.c now exercises

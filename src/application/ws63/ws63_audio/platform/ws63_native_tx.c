@@ -4,6 +4,7 @@
 #include "ws63_native_tx.h"
 #include "ws63_native_iob.h"
 #include "ws63_native_work.h"
+#include "audio_radio_time.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -42,6 +43,8 @@ static struct {
     uint16_t handle,maximum;
     uint32_t generation;
     uint64_t order,not_before,producer_us;
+    uint32_t producer_group_ticks;
+    uint16_t producer_events;
     uint8_t have_producer;
     long owner;
     slot slots[WS63_TX_CREDITS];
@@ -52,9 +55,7 @@ static struct {
 void ws63_native_tx_test_submitted_count(uint32_t value) { path.stats.submitted=value; }
 #endif
 static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
-#ifndef WS63_AUDIO_NATIVE_TEST
 static uint32_t u32(const uint8_t *p) { return u16(p)|((uint32_t)u16(p+2)<<16); }
-#endif
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void put32(uint8_t *p,uint32_t v) { put16(p,(uint16_t)v);put16(p+2,(uint16_t)(v>>16)); }
 static void *pointer(const uint8_t *p)
@@ -170,17 +171,22 @@ audio_result ws63_native_tx_start_at(uint16_t h,uint32_t gen,uint64_t local_us)
     if(r==AUDIO_OK)path.not_before=local_us;
     osal_irq_restore(k);return r;
 }
-audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint64_t *origin,uint64_t *producer)
+audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint32_t period,uint64_t *origin,uint64_t *producer)
 {
     if(!origin || !producer)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
     uint64_t now=uapi_tcxo_get_us(),due=0;
     if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
-    if(r==AUDIO_OK && (now<path.producer_us || path.producer_us>UINT64_MAX-15000u))r=AUDIO_E_STALE;
-    if(r==AUDIO_OK && (!path.have_producer || now-path.producer_us>15000u))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (period!=10000 && period!=20000))r=AUDIO_E_UNSUPPORTED;
+    if(r==AUDIO_OK && (u32(path.env+100)!=period/AUDIO_RADIO_TICK_US || u16(path.env+346)!=1))r=AUDIO_E_UNSUPPORTED;
+    uint64_t lead=period/2u,maximum_age=(uint64_t)period+lead;
+    if(r==AUDIO_OK && !path.have_producer)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (path.producer_group_ticks!=u32(path.env+100) || path.producer_events!=1))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (!now || !path.producer_us || now<path.producer_us || path.producer_us>UINT64_MAX-maximum_age))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && now-path.producer_us>maximum_age)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK) {
-        due=path.producer_us+5000u;
-        if(due<=now || due-now<1000u)due+=10000u;
+        due=path.producer_us+lead;
+        if(due<=now || due-now<1000u)due+=period;
         if(due<=now || due-now<1000u)r=AUDIO_E_BUSY;
     }
     if(r==AUDIO_OK) { *origin=due;*producer=path.producer_us; }
@@ -227,7 +233,8 @@ void evt_task_gle_iob_prog_hci_data(void *env)
     if(!live()) { cancel_pending();osal_irq_restore(k);return; }
     /* One bounded local clock observation, including empty/paused events so a
      * fresh START can prepare before its first data opportunity. No wake/log. */
-    path.producer_us=uapi_tcxo_get_us();path.have_producer=1;
+    path.producer_us=uapi_tcxo_get_us();path.producer_group_ticks=u32(path.env+100);
+    path.producer_events=u16(path.env+346);path.have_producer=1;
     if(path.paused) { osal_irq_restore(k);return; }
     if(uapi_tcxo_get_us()<path.not_before) { osal_irq_restore(k);return; }
     slot *s=NULL;

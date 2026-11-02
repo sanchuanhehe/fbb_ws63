@@ -246,30 +246,62 @@ static void bit13_observation(void)
 }
 static void source_phase(void)
 {
-    live=present=1;clock_us=1000;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    live=present=1;clock_us=1000;p16(env+100,80);p16(env+346,1);assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     uint64_t origin=99,producer=88;
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_BUSY && origin==99 && producer==88);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_BUSY && origin==99 && producer==88);
     program(); /* empty producer event is still a valid phase observation */
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_OK && origin==6000 && producer==1000);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_OK && origin==6000 && producer==1000);
     clock_us=5500;
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_OK && origin==16000);
-    clock_us=17000;assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_BUSY);
-    clock_us=999;assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_STALE);
-    clock_us=1000;tid=99;assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;
-    irq=1;assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;
-    assert(ws63_native_tx_source_origin(1,12,&origin,&producer)==AUDIO_E_STALE);
-    assert(ws63_native_tx_source_origin(1,11,NULL,&producer)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_OK && origin==16000);
+    clock_us=17000;assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_BUSY);
+    clock_us=999;assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_STALE);
+    clock_us=1000;tid=99;assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_tx_source_origin(1,12,10000,&origin,&producer)==AUDIO_E_STALE);
+    assert(ws63_native_tx_source_origin(1,11,10000,NULL,&producer)==AUDIO_E_ARGUMENT);
     assert(ws63_native_tx_pause(1,11)==AUDIO_OK);clock_us=11000;program();
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_STATE);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_STATE);
     assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_OK && producer==11000 && origin==16000);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_OK && producer==11000 && origin==16000);
     clock_us=UINT64_MAX-10000;program();
-    assert(ws63_native_tx_source_origin(1,11,&origin,&producer)==AUDIO_E_STALE);
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_STALE);
     retired_close();live=present=1;clock_us=1000;
+}
+static void source_phase_20ms(void)
+{
+    live=present=1;clock_us=1000;p16(env+100,160);p16(env+346,1);
+    assert(ws63_native_tx_open(1,11,640)==AUDIO_OK);
+    uint64_t origin=99,producer=88;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_BUSY);
+    program();
+    assert(ws63_native_tx_source_origin(1,11,10000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
+    assert(origin==99 && producer==88);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==11000 && producer==1000);
+    clock_us=10000;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==11000);
+    clock_us=10001;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==31000);
+    clock_us=30000;
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_OK && origin==31000);
+    for(clock_us=30001;clock_us<=31001;clock_us+=500)
+        assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_BUSY);
+    clock_us=1000;p16(env+346,2);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
+    program();p16(env+346,1);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
+    p16(env+100,80);program();p16(env+100,160);
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
+    program();
+    assert(ws63_native_tx_source_origin(1,11,5000,&origin,&producer)==AUDIO_E_UNSUPPORTED);
+    clock_us=UINT64_MAX-29999;program();
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
+    clock_us=0;program();
+    assert(ws63_native_tx_source_origin(1,11,20000,&origin,&producer)==AUDIO_E_STALE);
+    retired_close();live=present=1;clock_us=1000;p16(env+100,80);p16(env+346,1);
 }
 int main(void)
 {
-    env[351]=env[353]=1;source_phase();
+    env[351]=env[353]=1;source_phase();source_phase_20ms();
     for(unsigned fail=1;fail<=4;fail++) {
         alloc_calls=0;failed_at=fail;
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);

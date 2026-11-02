@@ -701,7 +701,8 @@ audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_
     if(generation!=channel.stream_generation)return AUDIO_E_STALE;
     if(!channel.bound || !channel.ready || !channel.transmitting || channel.fault || channel.closing ||
        channel.working || channel.owner->queued)return AUDIO_E_STATE;
-    return ws63_native_tx_source_origin(channel.native.handle,channel.generation,origin,producer);
+    uint32_t period=channel.role?channel.native.wire.second_period_us:channel.native.wire.first_period_us;
+    return ws63_native_tx_source_origin(channel.native.handle,channel.generation,period,origin,producer);
 }
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)

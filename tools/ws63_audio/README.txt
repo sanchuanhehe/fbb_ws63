@@ -4,6 +4,10 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+test_host.py NEW --sanitize includes the real core/endpoint640B/20ms model,
+wrap/content/backpressure/retirement tests and native source-phase10/20ms checks.
+This does not enable a640B radio profile; build_audio.py still selects320B/10ms.
+See pcm-configuration.txt for actual build/hardware boundaries and memory costs.
 Initial-parent update fixture: add --initial-parent-interval-us 20000 to the
 normal service-channel PCM build command. Both initial public connection APIs
 request20ms; the real session owner must update to10ms before baseline PCM.

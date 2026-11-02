@@ -801,3 +801,17 @@ with clean resumed60s payload counts; native peer-ready5s bound still unknown.
 Normal60s comparison has one Gzero and nativeerror0x8081 despite startupPASS.
 This is not Hi3322 audio performance,not proof bit0 CRC,and not a reason to
 change frame/SDU/event timing or60ms buffer. Exact evidence:boot-readiness.txt.
+
+### WS63 format-owned endpoint follow-up (2026-11-03)
+
+H1/H2/H31 remain design references: PCM frame/SDU period, radio opportunities
+and playback buffering are distinct. WS63's endpoint now owns a validated10ms
+or20ms format; its core/endpoint models cover640B/20ms, while deployed capability
+and the build default remain320B/10ms with60ms buffer and2credits. No aggregation,
+codec or Hi3322 internal field is imported. Native source preparation requires
+the accepted period to match the actual WS63 env+100 group and env+346 single
+event, plus a matching bounded producer snapshot. Half-period lead is an explicit
+WS63 engineering policy, not a Hi3322 measured timing fact or a new RF support
+claim.82 host groups and baseline builds pass; actual waveform/capacity and
+source-to-consume calibration remain separate. Implementation/evidence and
+the still-missing640B profile/normal reconfiguration: `pcm-configuration.txt`.

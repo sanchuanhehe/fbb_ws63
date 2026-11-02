@@ -95,8 +95,8 @@ audio_result ws63_native_iob_rx_phase_read(uint16_t h,uint32_t g,
 }
 #include "ws63_native_work.h"
 void ws63_native_work_get_stats(ws63_native_work_stats *out) { memset(out,0,sizeof(*out)); }
-audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,uint64_t *origin,uint64_t *producer)
-{ assert(handle==3 && generation==1);++source_phase_calls;*producer=now;*origin=now+5000;return AUDIO_OK; }
+audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,uint32_t period,uint64_t *origin,uint64_t *producer)
+{ assert(handle==3 && generation==1 && period==10000);++source_phase_calls;*producer=now;*origin=now+5000;return AUDIO_OK; }
 static void failed_radio_report(void)
 {
     /* Bounded report fixture only: not a simulated successful radio recovery.

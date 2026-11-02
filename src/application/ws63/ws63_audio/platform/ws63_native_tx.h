@@ -56,12 +56,14 @@ audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t ma
  * negotiated radio anchors or create PCM; caller must submit already generated
  * data and retain/retry on NO_CREDIT. No programming before this TCXO time. */
 audio_result ws63_native_tx_start_at(uint16_t handle,uint32_t generation,uint64_t local_us);
-/* Read-only initial source phase for the admitted 10ms PCM profile. Uses a
+/* Read-only initial source phase for a10ms/20ms single-opportunity schedule. Uses a
  * recent actual producer invocation, not a Controller pointer or air timestamp.
- * Select a future source origin 5ms before a predicted producer invocation;
- * require >=1ms setup time. Does not discipline subsequent source-clock drift. */
+ * Requested period must match the live native group and the sampled producer
+ * configuration. Select half-period lead with >=1ms setup time and at most
+ *1.5period sample age. This is an engineering preparation policy, not measured
+ * airtime, RF capability admission or subsequent source-clock discipline. */
 audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,
-    uint64_t *origin_us,uint64_t *producer_us);
+    uint32_t period_us,uint64_t *origin_us,uint64_t *producer_us);
 /* Task-only copy-on-submit. Rejection retains no caller buffer; OK consumes
  * one credit until a real native return/cancellation is collected in task. */
 audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t ticket,

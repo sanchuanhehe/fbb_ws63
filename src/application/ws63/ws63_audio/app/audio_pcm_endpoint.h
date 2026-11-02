@@ -4,6 +4,10 @@
 /* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
+/* Private endpoint configuration, not platform/radio capability admission.
+ * Copied before attachment; immutable through rearm. No live reconfiguration. */
+audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node,
+    const audio_pcm_format *format);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
 /* Immutable build configuration, not an elapsed-time or completion claim. */

@@ -7,6 +7,9 @@
 int osal_printk(const char *,...);
 #define WS63_AUDIO_SERVICE_CHANNEL 1
 #include "../app/audio_pcm_endpoint.c"
+#ifndef TEST_PCM_INTERVAL_US
+#define TEST_PCM_INTERVAL_US 10000u
+#endif
 static audio_context core;
 static uint64_t clock_us;
 static uint32_t deadline_gen;
@@ -35,7 +38,7 @@ audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,
 {
     assert(generation==core.generation && !osal_in_interrupt() && task_id==15);
     if(source_origin_result)return source_origin_result;
-    *producer=clock_us;*origin=clock_us+(source_origin_invalid?20000:5000);return AUDIO_OK;
+    *producer=clock_us;*origin=clock_us+(source_origin_invalid?2u*TEST_PCM_INTERVAL_US:TEST_PCM_INTERVAL_US/2u);return AUDIO_OK;
 }
 static void align_source(void)
 {
@@ -55,7 +58,7 @@ static unsigned irq,transmissions,held,locked,stream_prints,hold_control;
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
 { assert(phase<10 && point<2 && !irq);++checkpoints[phase][point];return AUDIO_OK; }
-static uint8_t last_copy[320];
+static uint8_t last_copy[AUDIO_MAX_SDU];
 int osal_in_interrupt(void) { return (int)irq; }
 int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
@@ -75,13 +78,14 @@ static uintptr_t lock(void *u) { (void)u;assert(!locked);locked=1;return 0; }
 static void unlock(void *u,uintptr_t k) { (void)u;(void)k;assert(locked);locked=0; }
 static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
 {
-    (void)u;(void)op;assert(f->sdu_bytes==320 && !irq);
+    (void)u;assert(!irq);
+    if(op==AUDIO_CONFIGURE)assert(f->sdu_bytes==TEST_PCM_INTERVAL_US*32u/1000u && f->interval_us==TEST_PCM_INTERVAL_US);
     if(hold_control)return AUDIO_OK;
     return audio_backend_complete(&core,gen,token,AUDIO_OK);
 }
 static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
 {
-    (void)u;assert(n==320 && deadline>clock_us && !irq);
+    (void)u;assert(n==TEST_PCM_INTERVAL_US*32u/1000u && deadline>clock_us && !irq);
     memcpy(last_copy,p,n);++transmissions;
     if(!held)assert(audio_backend_tx_done(&core,gen,ticket,AUDIO_OK)==AUDIO_OK);
     return AUDIO_OK;
@@ -100,7 +104,14 @@ static void init_for_parent(unsigned node,uint32_t parent)
     audio_backend b={.capabilities=(AUDIO_BACKEND_REQUIRED^AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT,
         .tx_credits=2,.lock=lock,.unlock=unlock,.now_us=clock_now,.in_isr=isr,.request=request,.transmit=transmit};
     assert(audio_core_init(&core,&b,audio_pcm_endpoint_callbacks())==AUDIO_OK);
+#if TEST_PCM_INTERVAL_US == 10000
     assert(audio_pcm_endpoint_init(&core,node)==AUDIO_OK);
+#else
+    audio_pcm_format format=audio_pcm_16k(TEST_PCM_INTERVAL_US);
+    assert(audio_pcm_endpoint_init_format(&core,node,&format)==AUDIO_OK);
+    format.sdu_bytes=0; /* Endpoint owns its validated copy. */
+    assert(endpoint.format.sdu_bytes==640);
+#endif
     assert(audio_pcm_endpoint_init(&core,node)==AUDIO_E_STATE);
     assert(audio_pcm_endpoint_poll()==AUDIO_E_STATE && !endpoint.parent_generation);
     assert(audio_pcm_endpoint_attach(0)==AUDIO_E_ARGUMENT);
@@ -118,10 +129,10 @@ static void init_for_parent(unsigned node,uint32_t parent)
 static void init(unsigned node) { init_for_parent(node,1); }
 static void inject(unsigned frame,unsigned seq,int corrupt)
 {
-    uint8_t pcm[320];
-    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-endpoint.node)+(uint64_t)frame*160,pcm,sizeof(pcm))==AUDIO_OK);
-    if(corrupt)pcm[319]^=1;
-    audio_rx_info info={.sequence=(uint16_t)seq,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    uint8_t pcm[TEST_PCM_INTERVAL_US*32u/1000u];
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-endpoint.node)+(uint64_t)frame*(sizeof(pcm)/2u),pcm,sizeof(pcm))==AUDIO_OK);
+    if(corrupt)pcm[sizeof(pcm)-1u]^=1;
+    audio_rx_info info={.sequence=(uint16_t)seq,.length=sizeof(pcm),.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK);
 }

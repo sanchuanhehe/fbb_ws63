@@ -42,7 +42,7 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
 {
     assert(!c->owned && epoch>c->epoch && w->first_sdu==320 && p->reference.generation);
     ++opens;*c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.epoch=epoch,
-        .generation=p->reference.generation,.handle=3};return AUDIO_OK;
+        .generation=p->reference.generation,.handle=3,.wire=*w};return AUDIO_OK;
 }
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
