@@ -1085,3 +1085,81 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   recovery-crlf-reviewed.json; nonempty LF/CRLF and count mismatch fixtures now
   pass in46 tooling tests (retired-report-tools-20261102-r3.log). Firmware, raw
   UART, live formal-callback checks and aggregate failure gates are unchanged.
+
+899de5c0 hardware follow-up (2026-11-02; parser a0c2535e)
+  Two completed90s campaigns, same G=23121305/T=23121301 mapping. Reset opposite
+  endpoints after both START+1000ms, then60s bidirectional baseline PCM. These
+  are NOT exchanged physical roles or100-fault/1h/24h acceptance. No trial is
+  restarted to hide failure. Both archived aggregate analyzers replay exactly
+  to original FAIL; formal resumed callback evidence is a separate result.
+
+  control-pcm-retired-report-reset-client-20261102-r1:
+    Survivor T original fault=-7;133submitted,120received/consumed,5zero.
+    New G/T submitted6000/6004,formal received5999/6000,consumed5993/5997.
+    Source skipped/rejected,content bad/duplicate,late/reordered/overflow and
+    zero fill all0 in new sessions. G native/periodic delivered6000 but public
+    rejected1 for state; do not count that frame as formal application delivery.
+    Public cancel_after6/3 at stop,not successful consumption or hidden drops.
+    Old REARM_POOLS listed TX/RX/native RX/TXPD/buffers/queues/inflight/completed
+    all0,credit2 before generation2. Final public pools0,credit2 both.
+    RECOVERY_BEGIN2471ms,formal RX5140ms: local5s FAIL. Protocol-quiet->rearmed
+    168125us (previous lead20 run343629us); media->protocol127297us, fault->
+    media1917372us,rearmed->retry254204us. New ready->parent1216013us, parent->
+    bound68530us,bound->commission615371us,commission->RX758224us.
+    Host sampled peak G3012B/T2920B on8192B,overflow0.
+
+  control-pcm-retired-report-reset-server-20261102-r1:
+    Survivor G original fault=-3;179submitted,127received/consumed,45zero.
+    Old radio lost1,new radio lost0; original STATE cause remains unresolved.
+    New G/T submitted6000/6005,formal received6000/6000,consumed5994/5997.
+    New source skipped/rejected,content bad/duplicate,late/reordered/overflow
+    and zero fill all0. G periodic delivered6001; public state rejection1 is
+    excluded from formal delivery. Public stop cancel_after6/3,not consumption.
+    Old listed pools/queues0,credit2 before new session; final public pools0,
+    credit2. RECOVERY_BEGIN2049ms,formal RX4811ms: one local5s PASS.
+    Protocol-quiet->rearmed167863us (previous362379us); fault->media1500856us,
+    media->protocol127275us,rearmed->retry250394us. New ready->parent1321516us,
+    parent->bound69698us,bound->commission598696us,commission->RX761259us.
+    Host sampled peak2920B both,overflow0.
+
+  Both fault snapshots emitted once after later normal END,with matching
+  session/parent/original END/STATS and four retained sample records; capacity
+  held1,dropped0. Corrected independent snapshot and control-timing checks PASS.
+  The reset device loses its old RAM reports; only the surviving device has
+  complete old-session evidence. No inferred zero counters for reset-lost data.
+  These runs show about175..195ms less measured cleanup-to-rearm time; total
+  recovery varies with reconnection/discovery. Not an isolated worst-case UART
+  cost or guaranteed recovery reduction. The new local RX->consume maxima
+  about60..68ms are not cross-clock calibrated100ms end-to-end latency proof.
+  TX UNCONFIRMED remains distinct from application delivery; no bit13 semantics
+  or security/ordinary-SLE RF regression claim. Full vendor heap/EM/old TX ledger,
+  same-ISO resynchronization,role exchange,long tests and M0-M5 remain incomplete.
+
+  Signed images (build-pcm-retired-report-node{1,2}-20261102-r1):
+    node1 bc30679cc4b6060e9306f79278b539035f443ecf56d94ab5c4785b27160f054c
+    node2 b13810f1a7e4af7f2618636f6d62eb9c875cdaf25a4445d285b0dd2218cd7857
+  Flash metadata:correct serial,reset/flash exit0,matching image/package hashes;
+  no readback claim. Both143-file source snapshots match899de5c0. Ordinary
+  control build also matches and succeeds; it was not flashed/RF-tested here.
+  retired-report-hardware-evidence-20261102-r1/result.json pins941 files,
+  including builds,models,audits,flash metadata,raw logs,original failed parser
+  results,archived exact analyzer replays and corrected parser source/results.
+  All paths above are under artifacts/ws63-audio/. No original output replaced.
+
+  Reproduction (fresh names/BUILD paths; tools README lists dependencies):
+    python3 tools/ws63_audio/test_host.py NEW --sanitize
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+  Build node2 separately with --control-node 2. Builds only; serialize SDK output.
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD FLASH --entry ws63-audio --baud 460800
+  Flash resets/writes the authorized application; match SERIAL to node role.
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121305 --seconds 90 --reset-client-after-stream-ms 1000
+  Campaign resets/captures. Repeat separately with --reset-server-after-stream-ms
+  1000 in place of client-reset option, fresh output. Read-only replay:
+    python3 RUN/analyze_control.py RUN --output NEW_REPLAY.json
+    python3 artifacts/ws63-audio/retired-report-parser-crlf-20261102-r1/pcm_recovery_evidence.py RUN --output NEW_REVIEW.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/retired-report-hardware-evidence-20261102-r1/result.json
+
+  Next:remaining synchronous clock/resource output and parent discovery/startup
+  readiness need bounded observations before further scheduling changes. Keep
+  actual parent/time/publication guards and ordinary SLE behavior; do not trade
+  correctness for a single local5s number or merely enlarge queues/caches.

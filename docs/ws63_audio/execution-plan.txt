@@ -745,3 +745,14 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   hardware retest is next. See reconnect-manager.txt and host-stack-budget.txt.
   This addresses observed reporting delay, not a waiver of recovery/latency gates.
   M0-M5 ACTIVE; bit13 already investigated and not a recovery prerequisite.
+
+899de5c0 hardware milestone; parser correction a0c2535e
+  Two opposite endpoint resets in same G305/T301 mapping restore60s formal
+  duplex PCM. Recovery5140ms/4811ms: one local5s failure persists,peer-ready
+  bound unverified. Cleanup-to-rearm168ms vs344/362ms baseline; old fault
+  reports verified separate from live delivery. Old/final listed pools0,credit2.
+  Model75/tool46 tests,three builds,941-file evidence index verified. Aggregate
+  FAIL preserved,not full acceptance. See reconnect-manager.txt for counts,
+  public state rejection/stop cancellations,hashes,commands and remaining work.
+  All runs terminal; goal ACTIVE. Security,640B reconfiguration,complete RF SLE,
+  calibrated latency,long tests and repeated recovery/roles remain outstanding.

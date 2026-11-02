@@ -765,3 +765,8 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   dynamic call-chain bounds; ROM/indirect/context/heap/EM exclusions still apply.
   Timer audits pass. Runtime Host peak and timing require hardware retest.
   Evidence:retired-report-build-evidence-20261102-r1/result.json.
+
+  899de5c0 hardware:reset-client G3012B/T2920B;reset-server2920B each, all
+  observed8192B stack overflow0. This samples only these plaintext recovery
+  lifetimes, not an exception/security/ROM/indirect-call bound. Evidence:
+  retired-report-hardware-evidence-20261102-r1/result.json.
