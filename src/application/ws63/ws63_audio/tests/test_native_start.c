@@ -133,11 +133,19 @@ int main(void)
     ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
         .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
     ap[1]=ap[0];audio_iob_wire shared;
+#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+    /* Lower native geometry still models10ms, but the deployed experiment
+     * prepares a20ms parent. Static admission must not advertise that model. */
+    memset(&shared,0xa5,sizeof(shared));audio_iob_wire saved=shared;
+    assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&shared)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(&shared,&saved,sizeof(shared)));
+#else
     assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&shared)==AUDIO_OK);
     uint8_t actual[56],historical[56];size_t na=0,nb=0;
     assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&shared,actual,sizeof(actual),&na)==AUDIO_OK);
     assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,historical,sizeof(historical),&nb)==AUDIO_OK);
     assert(na==nb && !memcmp(actual,historical,na));w=shared;
+#endif
     assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
     assert(p.phase_us==2500 && p.config.first_offset_ticks==23 && p.config.reservation_ticks==46);
     assert(p.legacy[17]==3220 && rd32((uint8_t *)p.legacy)==3220 && p.plan.occupied_us==5750);

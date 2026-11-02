@@ -22,12 +22,14 @@ enum {
     AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
     AUDIO_WS63_INSTANT_PHASE_TICKS=20
 };
-/* Build-gated rows only; codec validation alone is not radio admission. */
+/* One deployed period per build, matching parent preparation. The experiment
+ * accepts only20ms; default only10ms. Same-parent reconfiguration is unfinished.
+ * Codec maximum SDU is a capacity ceiling, not acceptance of every period. */
 audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *);
 /* Pure static checks; no parent/resource access and no allocation. */
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *);
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
-/* Exact baseline template + accepted transaction identity. Output unchanged
+/* Exact selected template + accepted transaction identity. Output unchanged
  * on failure. G/T only affects direction mapping, never application identity.
  * Symmetry is required by v1; future asymmetric profiles need their own row. */
 audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],

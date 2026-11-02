@@ -38,6 +38,12 @@ static const audio_iob_wire pcm20={
 static const audio_iob_wire *profile(const audio_pcm_format *f)
 {
     if(audio_pcm_validate(f)!=AUDIO_OK)return NULL;
+    /* The deployed session prepares one parent period before CONFIGURE and
+     * cannot yet renegotiate it within the same session. Reject the other
+     * period here, not later at native group/parent admission. This is build
+     * policy, independent of temporary parent availability or resources. The
+     * default build retains the 10ms regression row. */
+    if(f->interval_us!=AUDIO_WS63_PCM_DEFAULT_PERIOD_US)return NULL;
     if(f->interval_us==10000 && f->sdu_bytes==320)return &baseline;
 #ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
     if(f->interval_us==20000 && f->sdu_bytes==640)return &pcm20;

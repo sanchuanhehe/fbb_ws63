@@ -97,6 +97,11 @@ static void establish(int role)
 {
     request(AUDIO_DISCOVER);assert(audio_get_state(context)==AUDIO_DISCONNECTED);poll();
     assert(audio_get_state(context)==AUDIO_DISCOVERED);
+    audio_pcm_format other=audio_pcm_16k(TEST_PCM_PERIOD==20000?10000:20000);
+    unsigned requests_before=configuration_requests,aborts_before=aborts;
+    assert(audio_request(context,AUDIO_CONFIGURE,&other)==AUDIO_OK);poll();
+    assert(audio_get_state(context)==AUDIO_DISCOVERED && aborts==aborts_before &&
+        configuration_requests==requests_before);
     request(AUDIO_CONFIGURE);poll();assert(remote_op==AUDIO_AS_CONFIGURE);
     assert(audio_get_state(context)==AUDIO_DISCOVERED);respond();assert(audio_get_state(context)==AUDIO_CONFIGURED);
     unsigned before=local_calls[AUDIO_AS_OPEN];

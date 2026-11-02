@@ -94,7 +94,11 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
     if(!b || !gen || !token || !format || op<AUDIO_DISCOVER || op>AUDIO_RELEASE)return AUDIO_E_ARGUMENT;
     if(!b->attached || b->released || b->fault)return AUDIO_E_STATE;
     if(b->active)return AUDIO_E_BUSY;
-    if(audio_ws63_pcm_format_supported(format)!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+    /* DISCOVER carries the engine's initial format, not a negotiated request.
+     * Apply radio policy at CONFIGURE; later operations use the accepted
+     * format and remain subject to the owner's state/resource checks. */
+    if(audio_pcm_validate(format)!=AUDIO_OK ||
+       (op==AUDIO_CONFIGURE && audio_ws63_pcm_format_supported(format)!=AUDIO_OK))return AUDIO_E_UNSUPPORTED;
     if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
     b->step=0;b->active=1;return AUDIO_OK;

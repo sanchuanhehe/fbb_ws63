@@ -6,7 +6,8 @@ files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
 test_host.py NEW --sanitize includes the real core/endpoint640B/20ms model,
 wrap/content/backpressure/retirement tests and native source-phase10/20ms checks.
-This does not enable a640B radio profile; build_audio.py still selects320B/10ms.
+Default builds select320B/10ms. Only --pcm-20ms-experiment selects640B/20ms;
+see the explicit candidate section below for its unvalidated boundaries.
 See pcm-configuration.txt for actual build/hardware boundaries and memory costs.
 Initial-parent update fixture: add --initial-parent-interval-us 20000 to the
 normal service-channel PCM build command. Both initial public connection APIs
@@ -1886,12 +1887,19 @@ python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
 Repeat serially for node2 with a different NEW directory. Builds create retained
 source/ELF/map/signed firmware/log/manifest in artifacts/ws63-audio/NEW; they do
 not flash or reset. Default omission retains320B/10ms. Explicit candidate enables
-640B/20ms plus the old row; parent target20ms and PCM endpoint20ms are selected
-consistently, with actual parent-update/window checks still mandatory. Duration
+only640B/20ms; its parent target and PCM endpoint are both20ms. CONFIGURE
+rejects10ms before publishing AP state; the default build retains the10ms
+regression row. Same-parent10↔20 reconfiguration is still unfinished. The
+standard maximum-SDU field is a capacity ceiling, not a period list. Actual
+parent-update/window checks remain mandatory. Duration
 must be divisible by20ms. No encrypted or5ms mode is enabled.
 Host reproduction: python3 tools/ws63_audio/test_host.py NEW --sanitize
 (CMake/Clang required, no device access). Candidate models include channel,
 actual native translation, public coordinator and prior20ms endpoint tests.
+They also exercise the real CONFIGURE method rejecting the other deployed
+period with QoS0x87/detail3, unchanged AP/native state, and public CONFIGURE
+rejection before service requests. DISCOVER has no negotiated format yet and
+must remain available in both builds. These are host models, not RF results.
 Normal-session observation now uses explicit manifest period/size/experimental
 fields through pcm_profile.py. Capture rejects mismatched pairs before reset;
 old manifests retain10ms semantics.20ms supports only normal-session capture;

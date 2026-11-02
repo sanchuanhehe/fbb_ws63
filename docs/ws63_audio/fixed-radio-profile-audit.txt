@@ -1,3 +1,73 @@
+复核及部署周期准入修正（2026-11-03；基线 c4ebbf7cf）
+===================================================
+本节替代下方“实验构建同时接受两行”的当前描述，保留历史证据。M0～M5 goal ACTIVE。
+工作前 git status 仅有既存 .gitignore 和20个 iso_probe 未跟踪工具，本阶段未触碰。
+检查宿主进程没有在运行的构建/烧录/采集；本阶段仅主机验证及串行构建，未访问设备。
+
+审计结论：
+1. 用户指出的 proposal 混用任意QoS与23/46已在d9edef4eb、6d471ee6f修复，
+   不重复实施。当前服务通过audio_ws63_profile统一静态准入、提案和peer子集；
+   native继续从同一wire构造/读回安装。125us单位及23/46完整帧计算依据见下文。
+2. 23/46和实验44/88是对应327B/647B完整PHY帧的版本化选择，不是标准固定值、
+   芯片极限或通用airtime计算。1000+500us保护、父周期整除、整段放在父事件间
+   是现适配模型限制；没有删减。PHY/MCS/FEC/导频/MIC/反馈/flush未扩展。
+3. 新发现剩余不一致：实验profile仍允许10ms/320B，而audio_control阶段6调用
+   parent_prepare(connection,AUDIO_WS63_PCM_DEFAULT_PERIOD_US)，实验常量为20ms。
+   parent_prepare按代次固定interval，再改period会返回STALE；native又要求
+   group_interval % parent.interval_ticks == 0。80 % 160不成立，不能先配置成功
+   再等待OPEN失败。旧test_service_channel_20ms的cycle(320,10000)在setup时同步
+   伪造80tick父链，故只证明底层模型支持，并未覆盖真实启动路径。
+4. 保守修正：profile查找先要求period等于本构建的父链准备周期。默认仅320B/10ms；
+   显式--pcm-20ms-experiment仅640B/20ms。正式CONFIGURE、公开backend配置、提案
+   和peer支持检查共用该限制。10ms基线由默认构建保留，诊断native几何模型仍可
+   验证两行；不是删除基线，也不是声称完成同父链10↔20重配置。
+5. 标准PCM最大SDU字段仍是容量上限，没有用私有字段表示周期列表。它不承诺所有
+   小于上限的长度或周期。不可用组合通过正式QoS拒绝0x87、detail3，在发布AP前
+   拒绝；成功接受静态组合后，OPEN/安装前仍独立检查实时父链、相位、容量及资源。
+6. backend原来对每个操作检查无线格式，收紧实验周期后会错误拒绝DISCOVER携带的
+   引擎初始10ms格式。本次改为CONFIGURE执行无线准入，其他操作仍检查PCM结构，
+   并由原状态机/已接受配置/owner资源屏障约束。未放宽对端wire或原生安装校验。
+
+验证与复现（主机、构建和硬件分列）：
+- 新正式CONFIGURE回归在修复前失败，保存host-profile-parent-policy-before-20261103-r1。
+  修复后实验双角色的10ms请求返回0x87/3，无AP发布、无原生OPEN、无队列请求，
+  proposal失败保持输出；640B正式服务模型收发、停流/释放继续通过。
+- 公开接口在DISCOVER后拒绝另一周期，不调用服务配置、不新增abort；随后正确配置、
+  开始/恢复/停止模型继续通过。默认10ms对照、分步回滚、容量/时隙/保护/MIC、
+  父窗口不足和安装读回等既有覆盖保持。主机不等于空口验证。
+- host-profile-parent-policy-20261103-r3：85/85 ASan+UBSan通过。
+  r1暴露DISCOVER误用无线格式检查；r2新增断言误将跨场景累计abort要求为0，
+  改为本次请求前后不变后r3通过。失败记录全部保留，不隐藏实验历史。
+  命令：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+- 三份SDK构建均exit0，包含正常链接审计、ELF/map/signed固件和源码快照。
+  tools/ws63_audio/README.txt的Explicit640B/20ms段有完整构建命令；默认构建省略
+  --pcm-20ms-experiment，两个实验分别--control-node 1、2，串行执行。
+  所有完整实际命令也在各manifest.json及下述summary.json中，不要求重建旧目录。
+- stack-parent-policy-20261103-r1：选定OPEN路径2432B；backend request入口32B。
+  组件SRAM输入段75839B（可写75825B），与c4ebbf7cf相同；代码/只读非SRAM112527B。
+  不是整个RAM、ROM/间接调用/上下文/异常路径的完整峰值证明。
+- 新固件尚未烧录；本阶段新增硬件结果为“未执行”。既有640B正式回调短测及失败
+  记录不转移为此候选通过。没有修改原pcm_tx_success、UNCONFIRMED或M5门槛。
+
+证据根 artifacts/ws63-audio/：
+profile-parent-policy-evidence-20261103-r1/{summary.json,source.patch,evidence-index.json,verification.json}。
+5131项文件SHA256匹配；只证明列举文件完整性，不证明无线成功。源码对应本节同次
+本地提交（git log -- docs/ws63_audio/fixed-radio-profile-audit.txt），基线及补丁已归档。
+签名固件SHA256：
+- build-pcm20-parent-policy-node1-20261103-r1
+  4ec7eaa53d9fbbb54ec1fe4ebc7d259603f047d34b8bd2fa2218f265e8017b3a
+- build-pcm20-parent-policy-node2-20261103-r1
+  adda02e9085329ecbcd6a83577f14707119f247791bd43051cf4a3d0c80aa318
+- build-pcm-parent-policy-baseline-20261103-r1
+  c8945b861693b4f86f61443401c2ede1f033355d4b042cdbb054d3084d8df2b9
+
+仍未完成：两板空口非法配置拒绝及新候选回归；同父链10↔20正常重配置；640B真实
+分片/容量全边界、恢复稳定性、安全、完整SLE、时钟校准和M0～M5长测。
+5ms/160B及2.5ms/80B仍不支持，不能靠删除父周期/相位/保护校验开放。后续先复用
+已完成的角色与错误观测成果，继续受控恢复/报告顺序验证；TX字段审计保持独立。
+
+以下为历史阶段记录：
+
 最新复核与适用范围（2026-11-03，源码5e90a54f1）
 ================================================
 本节替代下方69f1464d的“当前”摘要；历史原始结论和证据保留。

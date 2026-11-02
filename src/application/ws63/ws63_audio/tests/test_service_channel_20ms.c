@@ -6,6 +6,32 @@
 static unsigned frames;
 static uint16_t expected_bytes;
 static uint8_t pattern[AUDIO_MAX_SDU];
+static void reject_unprepared_period(uint8_t role)
+{
+    static ws63_service_channel s;audio_as_owner o;
+    test_sdu=640;test_period=20000;setup(&s,&o,role,30u+role);
+    memset(o.ap,0,sizeof(o.ap));
+    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_as_sle_qos q={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,
+        .buffer_ms=60,.set_id=2,.group_id=3};
+    uint8_t request[96]={1,1,1,0,0},reply[8];size_t n=0;
+    assert(audio_as_encode_pcm_configuration(&f,&q,7,request+5,sizeof(request)-5,&n)==AUDIO_OK);
+    request[3]=(uint8_t)n;request[4]=(uint8_t)(n>>8);
+    uint16_t length=sizeof(reply);unsigned before=opens;
+    assert(audio_as_owner_method(&o,o.generation,17,0,request,(uint16_t)(n+5),reply,&length)==0);
+    /* Actual CONFIGURE method must reject before publishing either AP or
+     * touching the native owner. An idle/missing parent does not alter policy. */
+    assert(length==5 && reply[0]==1 && reply[1]==1 && reply[2]==1 && reply[3]==0x87 && reply[4]==3);
+    assert(!o.ap[0].present && !o.ap[1].present && !o.queued && !o.inflight && opens==before);
+    assert(audio_ws63_pcm_format_supported(&f)==AUDIO_E_UNSUPPORTED);
+    audio_as_configuration ap[2]={0};
+    ap[0]=(audio_as_configuration){.present=7,.format=f,.qos=q};ap[1]=ap[0];
+    audio_iob_wire out,saved;memset(&out,0xa5,sizeof(out));saved=out;
+    assert(audio_ws63_pcm_pair(ap)==AUDIO_E_UNSUPPORTED);
+    assert(audio_ws63_pcm_proposal(ap,role,0x123456,3220,&out)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(&out,&saved,sizeof(out)));
+    assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+}
 static void checked_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     (void)u;assert(!irq && tid==15 && h.id==2 && h.generation==1);
@@ -16,7 +42,7 @@ static void cycle(uint8_t role,uint16_t bytes,uint32_t period,uint32_t gen)
 {
     static ws63_service_channel s;audio_as_owner o;
     test_sdu=expected_bytes=bytes;test_period=period;setup(&s,&o,role,gen);
-    /* Candidate build can still select the old row; pair must not mix periods. */
+    /* Pair must not mix periods, even with otherwise valid PCM/QoS. */
     audio_as_configuration other=o.ap[1];other.format=audio_pcm_16k(period==20000?10000:20000);
     other.qos.interval_us=other.format.interval_us;other.qos.maximum_sdu=other.format.sdu_bytes;
     audio_as_outcome outcome={0};o.configure(o.channel_user,1,&o.ap[0],&other,&outcome);
@@ -69,9 +95,9 @@ int main(void)
     assert(AUDIO_WS63_PCM_CAPACITY==640 && AUDIO_WS63_PCM_DEFAULT_PERIOD_US==20000);
     for(unsigned i=0;i<sizeof(pattern);i++)pattern[i]=(uint8_t)(i*37u+11u);
     for(uint8_t role=0;role<2;role++) {
+        reject_unprepared_period(role);
         cycle(role,640,20000,10u+role);
-        cycle(role,320,10000,20u+role);
     }
-    puts("Candidate20ms and retained10ms service data paths: host only, native mocked");
+    puts("Candidate20ms data path and early10ms rejection: host only, native mocked");
     return 0;
 }
