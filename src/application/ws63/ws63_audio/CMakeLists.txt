@@ -184,6 +184,28 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_iob_config_legacy_model COMMAND test_native_config_legacy)
 
+# Reuse the native constructor model, but feed the actual service profile
+# through wire serialization and negotiated start into the real installer.
+# Each executable has one deployed period, as do the corresponding firmwares.
+foreach(period IN ITEMS 10 20)
+    set(target test_profile_install_${period}ms)
+    add_executable(${target} tests/test_native_config.c platform/ws63_native_iob_config.c
+        platform/ws63_native_iob_start.c core/audio_ws63_profile.c)
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1)
+    if(period EQUAL 20)
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
+    endif()
+    target_link_libraries(${target} PRIVATE ws63_audio_core)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME profile_${period}ms_native_installation COMMAND ${target})
+endforeach()
+
 add_executable(test_iob_airtime tests/test_iob_airtime.c)
 target_include_directories(test_iob_airtime PRIVATE core)
 target_link_libraries(test_iob_airtime PRIVATE ws63_audio_core)

@@ -6,6 +6,22 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdalign.h>
+#ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+#include "ws63_native_iob_start.h"
+#include "audio_ws63_profile.h"
+/* Only the parent, clock latch and RX binding are modeled here. The profile,
+ * wire/plan translation and native installation/readback are production code. */
+static ws63_iob_parent profile_parent;
+static unsigned profile_check, profile_validations, profile_bindings;
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
+{ assert(profile_check && p==&profile_parent);++profile_validations;*r=p->reference;return AUDIO_OK; }
+uint32_t ws63_test_radio_clock_read(void) { assert(profile_check);return 100; }
+void ws63_test_radio_clock_write(uint32_t value) { assert(profile_check && (value&0x80000000u)); }
+audio_result ws63_native_iob_bind(uint16_t id,uint16_t acb,uint32_t pid,uint32_t generation)
+{ assert(profile_check && id==1 && acb==0 && pid==0x123456 && generation==9);++profile_bindings;return AUDIO_OK; }
+audio_result ws63_native_iob_unbind(uint16_t id)
+{ assert(profile_check && id==1 && profile_bindings);--profile_bindings;return AUDIO_OK; }
+#endif
 
 alignas(4) uint8_t ws63_test_em[4096];
 uint32_t g_em_size=sizeof(ws63_test_em);
@@ -134,6 +150,19 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
     assert(!!irq==!!requested.guard || !task_lock);
     if (task_lock) {
         /* Observe the fields at the scheduling boundary, not after return. */
+#ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+        if(profile_check) {
+            const unsigned group=AUDIO_WS63_PCM_DEFAULT_PERIOD_US/125u;
+            const unsigned offset=group==80?23u:44u;
+            const unsigned span=offset*2u+(profile_parent.reference.role?4u:0u);
+            assert(irq && profile_bindings==1 && profile_validations==2);
+            assert(rd32(e+100)==group && rd32(e+104)==span && rd32(e+108)==span);
+            assert(rd16(e+74)==offset && rd16(e+76)==offset*2u && rd16(e+346)==1);
+            assert((sed(rd16(e+40))[78]&0x1ffu)==offset && sed(rd16(e+40))[50]==offset*2u);
+            assert((sed(rd16(e+40))[49]&255u)==1);
+        } else
+#endif
+        {
         assert(rd32(e+100)==requested.group_ticks);
         assert(rd32(e+104)*125u==(uint32_t)requested.reservation_ticks*125u);
         assert(rd32(e+108)==requested.reservation_ticks);
@@ -144,6 +173,7 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
             const unsigned offsets[5]={14,15,16,69,70};
             for(unsigned n=0;n<5;n++) assert((sed(rd16(e+40))[offsets[n]]&(n==4?0x7fffu:0xffffu))==rd16(requested.sed_map+2*n));
             assert((sed(rd16(e+40))[8]&0x8080u)==0x8000u);
+        }
         }
     }
     return expected_native_status;
@@ -170,6 +200,10 @@ static int start(uint16_t *id,void *parameters,unsigned role)
     if (corrupt==2) { sed(*id)[2]|=0x400; }
     if (corrupt==3) { wr16(e+346,0); }
     if (corrupt==4) { sed(*id)[14]^=1; }
+    if (corrupt==5) { wr32(e+100,rd32(e+100)+1u); }
+    if (corrupt==6) { wr16(e+74,(uint16_t)(rd16(e+74)+1u)); }
+    if (corrupt==7) { sed(*id)[50]++; }
+    if (corrupt==8) { wr32(e+104,rd32(e+104)+1u); }
     int status=evt_task_gle_iob_create_es_task(e,copied);
     if (status && failure!=5) { active[*id]=lm[*id]=0;memset(e,0xdd,368); }
     return status ? 31 : 0;
@@ -658,8 +692,53 @@ static void counter_carry(void)
     reset();expected_begin=999;expected_fine=20;
 }
 
+#ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+static void profile_installation(void)
+{
+    for(unsigned role=0;role<2;role++) for(unsigned damage=0;damage<=8;damage++) {
+        reset();profile_check=1;profile_validations=profile_bindings=0;
+        const uint32_t period=AUDIO_WS63_PCM_DEFAULT_PERIOD_US;
+        audio_as_configuration ap[2];
+        ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(period),
+            .qos={.interval_us=period,.maximum_sdu=AUDIO_WS63_PCM_CAPACITY,
+                .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
+        ap[1]=ap[0];audio_iob_wire proposal,received;
+        assert(audio_ws63_pcm_pair(ap)==AUDIO_OK);
+        assert(audio_ws63_pcm_proposal(ap,(uint8_t)role,0x123456,3220,&proposal)==AUDIO_OK);
+        uint8_t encoded[AUDIO_IOB_WIRE_MAX];size_t size=0;
+        assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&proposal,encoded,sizeof(encoded),&size)==AUDIO_OK);
+        assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,encoded,size,&received)==AUDIO_OK);
+        assert(audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&received));
+        profile_parent=(ws63_iob_parent){.acb=0,.timeout_native=500,
+            .duration_88_ticks=8,.duration_92_ticks=8,
+            .reference={.generation=9,.sequence=2,.interval_ticks=period/125u,
+                .observed_us=local_us,.role=(uint8_t)role,.local_tick=role?1000u:0u}};
+        memset(profile_parent.sed_map,0xff,10);profile_parent.sed_map[9]=15;
+        /* requested is only the old stub's IRQ expectation; no hand-built
+         * timing config is passed to the installer in this integration. */
+        requested.guard=guard;corrupt=damage;unsigned before=scheduled;
+        ws63_native_iob_build build;
+        audio_result result=ws63_native_iob_start_negotiated(&received,&profile_parent,&build);
+        if(!damage) {
+            assert(result==AUDIO_OK && build.installed && build.scheduler_called && !build.retained);
+            assert(scheduled==before+1 && profile_validations==3 && profile_bindings==1);
+            assert(rd16(copied+9)==period/125u);
+            stop(build.handle);assert(ws63_native_iob_unbind(build.handle)==AUDIO_OK);
+        } else {
+            assert(result!=AUDIO_OK && !build.retained && !build.scheduler_called);
+            assert(scheduled==before && !profile_bindings && profile_validations==1);
+            assert(!active[build.handle]);
+        }
+        assert(!irq && !task_lock);profile_check=0;
+    }
+    puts("Shared profile -> wire -> native plan -> pre-scheduler env/SED; both roles, eight corruption cases: MODEL ONLY");
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+    profile_installation();
+#endif
     radio_supervision();
     radio_cancel_supervision();
     counter_carry();

@@ -1,3 +1,13 @@
+Profile-to-install integration: test_host.py NEW --sanitize runs separate10/20ms
+models using the actual profile, wire codec, peer subset, native translation and
+installer. Both roles check env/SED before scheduling; eight corruptions must be
+rejected before publication. test_native_config.c reuses the existing constructor
+model; parent/clock/RX binding/vendor functions remain stubs, not RF evidence.
+Requires Python3, CMake, Clang and the existing SDK headers; source/headers are
+inputs, source snapshot/commands/JUnit/logs/result.json are retained under
+artifacts/ws63-audio/NEW. No flash, reset or device access. Scope and source/ABI
+references: docs/ws63_audio/fixed-radio-profile-audit.txt, current audit section.
+
 WS63 audio build and verification tools
 ======================================
 
