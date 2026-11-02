@@ -1917,3 +1917,19 @@ negotiated wire are checked, without changing unknownTX or acceptance gates.
 Model tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile
 (venv with existing serial/USB dependencies needed for capture-related tests).
 Offline analyze_control.py RUN --output NEW.json does not access devices. See docs/ws63_audio/pcm-configuration.txt.
+
+First rejected native START observation
+--------------------------------------
+New candidates advertise start_fault=1 and print one START_FAULT per retired
+owner generation in the existing task report. analyze_control.py emits a
+separate start_fault_observation: stage1..9 distinguish event-map, owner,
+supervision, pending tracking, event step, coarse phase, map readback, counter
+begin and input failures. Stage0 is not proof of success outside that boundary.
+The observer checks generation/step and stage-specific modular arithmetic; its
+pass means evidence integrity, not PCM acceptance. See rx-phase-observation.txt.
+Dependencies: Python3; no device access for analyze_control.py RUN --output NEW.
+Test: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence.
+Firmware model: test_host.py NEW --sanitize. Builds do not flash; serial_flash
+and control_campaign retain their documented flash/reset effects. Use180s for
+controlled recovery of60s sessions to reduce the previous post-recovery gap;
+no finite window substitutes for a complete observed final retirement.

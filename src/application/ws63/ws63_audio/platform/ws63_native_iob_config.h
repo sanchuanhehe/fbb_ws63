@@ -87,6 +87,22 @@ audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63
  * Task reads one row at a time; no large shared-Host stack snapshot.
  * Retained after retirement/deinit for reporting; slot reuse clears the data
  * and rejects the previous generation, just like the existing map report. */
+/* First rejected owned pre-native START only; zero stage means no captured
+ * failure, not proof that other native/Host paths succeeded. Expected coarse
+ * is meaningful only for TRACK_APPLY and COARSE_PHASE; track_fine for the former.
+ * Values describe scheduled events, not trusted RX or calibrated wall time. */
+enum {
+    WS63_START_EVENT_MAP=1, WS63_START_OWNER=2, WS63_START_SYNC=3,
+    WS63_START_TRACK_APPLY=4, WS63_START_EVENT_STEP=5, WS63_START_COARSE_PHASE=6,
+    WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9
+};
+typedef struct {
+    uint32_t stage;
+    int32_t error;
+    uint32_t local,expected,previous_local,track_tick;
+    uint16_t event,fine,previous_event,previous_fine,track_event,track_fine;
+    uint8_t role,have_schedule,step,info_valid;
+} ws63_iob_start_fault;
 typedef struct {
     uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;
     uint32_t counter_starts,counter_cancels,counter_wraps,counter_high,counter_low;
@@ -97,6 +113,7 @@ typedef struct {
     int32_t track_fault,track_last_error_us,track_max_error_us;
     uint32_t sync_closed,sync_missing,sync_losses,sync_recovered,sync_invalid;
     uint8_t sync_lost,sync_expired;
+    ws63_iob_start_fault start_fault;
 } ws63_iob_rx_phase_stats;
 typedef struct {
     uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;

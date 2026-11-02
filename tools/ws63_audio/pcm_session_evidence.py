@@ -318,6 +318,51 @@ def rx_error_observation(data):
             'scope':'bounded native error metadata only; raw RX timestamps untrusted; NOT root cause, PCM delivery or E2E'}
 
 
+def start_fault_observation(data,role):
+    """Integrity of first rejected pre-native START snapshots, not a run pass."""
+    names='result generation stage error role valid scheduled step event local fine previous_event previous_local previous_fine expected track_event track_tick track_fine'.split()
+    pattern=rb'\[AUDIOPCM\] START_FAULT '+b' '.join(k.encode()+rb'=(-?\d+)' for k in names)+rb' irq=0\r?\n'
+    rows=[dict(zip(names,map(int,r))) for r in re.findall(pattern,data)]
+    headers=re.findall(rb'\[AUDIOPCM\] RX_PHASE result=0 generation=(\d+) group_ticks=(\d+) event_step=(\d+) [^\r\n]* irq=0\r?\n',data)
+    groups={int(g):(int(t),int(s)) for g,t,s in headers}
+    labels=('none','event_map','owner','sync_watch','track_apply','event_step',
+            'coarse_phase','map_install','counter_begin','input')
+    checks={'single_boot':data.count(b'[AUDIOPCM] BOOT ')==1,
+        'task_records':bool(rows) and len(rows)==data.count(b'[AUDIOPCM] START_FAULT '),
+        'matching_phase_generations':len(headers)==len(groups)==len(rows)==data.count(b'[AUDIOPCM] RX_PHASE ') and
+            set(groups)=={r['generation'] for r in rows},'field_bounds':True,'rejection_consistent':True}
+    for r in rows:
+        stage=r['stage'];group,step=groups.get(r['generation'],(0,0))
+        valid=(r['result']==0 and r['generation']>0 and 0<=stage<len(labels) and
+            all(0<=r[k]<2**30 for k in ('local','expected','previous_local','track_tick')) and
+            all(0<=r[k]<65536 for k in ('event','fine','previous_event','previous_fine','track_event','track_fine')) and
+            all(r[k] in (0,1) for k in ('role','valid','scheduled')) and 0<=r['step']<=255)
+        checks['field_bounds'] &= valid
+        if not valid:continue
+        if stage==0:
+            checks['rejection_consistent'] &= all(r[k]==0 for k in names[2:])
+        else:
+            checks['rejection_consistent'] &= r['error']<0 and r['role']==role and (r['valid']==1 and r['step']==step>0 if stage!=9 else not r['valid'] or r['step']==0)
+            if stage in (4,5,6):checks['rejection_consistent'] &= r['error']==-7
+            if stage in (7,9):checks['rejection_consistent'] &= r['error']==-11
+            if stage==2:checks['rejection_consistent'] &= r['error']==-3
+            if stage not in (4,6):checks['rejection_consistent'] &= r['expected']==0
+            if stage in (4,5,6) and r['step']:
+                gap=(r['event']-r['track_event' if stage==4 else 'previous_event'])&65535
+                if stage==4:
+                    expected=(r['track_tick']+(gap//r['step'])*group)&((1<<30)-1)
+                    checks['rejection_consistent'] &= gap<32768 and r['expected']==expected and (gap%r['step']!=0 or r['local']!=expected or r['fine']%125!=r['track_fine'])
+                elif stage==5:
+                    checks['rejection_consistent'] &= r['scheduled']==1 and r['role']==1 and (not gap or gap>=32768 or gap%r['step']!=0)
+                else:
+                    expected=(r['previous_local']+(gap//r['step'])*group)&((1<<30)-1)
+                    delta=(r['local']-expected)&((1<<30)-1)
+                    checks['rejection_consistent'] &= r['scheduled']==1 and r['role']==1 and 0<gap<32768 and gap%r['step']==0 and r['expected']==expected and 8<delta<(1<<30)-8
+        r['stage_name']=labels[stage]
+    return {'scope':'first rejected owned pre-native START per reported generation; not all failure paths, RF cause, calibrated time or PCM acceptance',
+            'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
+
+
 def rx_tracking_observation(data,role):
     """Native accepted/applied/cancelled requests, never PCM or recovery proof."""
     names='result generation seen requested applied cancelled busy invalid pending fault last_us max_us'.split()

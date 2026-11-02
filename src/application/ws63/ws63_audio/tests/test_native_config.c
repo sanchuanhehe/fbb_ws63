@@ -354,6 +354,51 @@ static void late_error_observation(void)
     assert(ws63_native_iob_rx_error_read(other.handle,9,&h,0,NULL)==AUDIO_OK && !h.error_samples && !h.errors);
     stop(other.handle);stop(task);reset();
 }
+static void start_failure_observation(void)
+{
+    ws63_iob_rx_phase_stats h,other_stats;ws63_iob_start_fault saved;
+    uint16_t task=tracking_setup(1000,20,0);ws63_native_iob_build other;
+    assert(ws63_native_iob_start_configured(input,&requested,&other)==AUDIO_OK);
+    unsigned starts_before=event_starts;map_result=AUDIO_E_STALE;
+    tracking_apply(task,1160,21,1,-1);
+    assert(event_starts==starts_before);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK);
+    assert(h.start_fault.stage==WS63_START_EVENT_MAP && h.start_fault.error==AUDIO_E_STALE &&
+        h.start_fault.local==1160 && h.start_fault.fine==21 && h.start_fault.event==1 &&
+        h.start_fault.previous_local==1000 && h.start_fault.previous_event==0 &&
+        h.start_fault.previous_fine==20 && h.start_fault.have_schedule && h.start_fault.info_valid);
+    saved=h.start_fault;tracking_apply(task,1320,22,2,-1);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !memcmp(&saved,&h.start_fault,sizeof(saved)));
+    assert(ws63_native_iob_rx_phase_read(other.handle,9,&other_stats,0,NULL)==AUDIO_OK && !other_stats.start_fault.stage);
+    stop(other.handle);stop(task);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !memcmp(&saved,&h.start_fault,sizeof(saved)));
+    evt_task_gle_iob_env_deinit();
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !memcmp(&saved,&h.start_fault,sizeof(saved)));
+    next_id=task;requested.generation=10;
+    assert(ws63_native_iob_start_configured(input,&requested,&other)==AUDIO_OK);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_E_STATE);
+    assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.start_fault.stage);
+    stop(task);
+    /* Existing coarse-phase guard remains unchanged, with its actual oracle. */
+    task=tracking_setup(1000,20,0);tracking_apply(task,1169,20,1,-1);
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK &&
+        h.start_fault.stage==WS63_START_COARSE_PHASE && h.start_fault.expected==1160 &&
+        h.start_fault.local==1169 && h.start_fault.error==AUDIO_E_STALE);stop(task);
+    /* Freeze watchdog for this duplicate-event fixture to reach the independent
+     * schedule-step guard. No change to production supervision. */
+    task=tracking_setup(1000,20,0);formal_live=0;tracking_apply(task,1000,20,0,-1);formal_live=1;
+    assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK &&
+        h.start_fault.stage==WS63_START_EVENT_STEP && !h.start_fault.expected);stop(task);
+    for(unsigned null_info=0;null_info<2;null_info++) {
+        task=tracking_setup(1000,20,0);uint8_t info[12]={0};
+        if(!null_info)environments[task][49]=0;
+        in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,null_info?NULL:info)==-1);in_irq=0;
+        assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK &&
+            h.start_fault.stage==WS63_START_INPUT && h.start_fault.info_valid==!null_info &&
+            h.start_fault.error==AUDIO_E_DATA);stop(task);
+    }
+    reset();expected_begin=999;expected_fine=20;
+}
 static void continuous_tracking(void)
 {
     const int errors[]={0,3,-3,4,-4,32,-32,33,-33};
@@ -405,6 +450,8 @@ static void continuous_tracking(void)
     assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);
     tracking_apply(task,1320,20,2,-1);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.track_fault==AUDIO_E_STALE && !h.track_applied);
+    assert(h.start_fault.stage==WS63_START_TRACK_APPLY && h.start_fault.expected==sync_update[2] &&
+        h.start_fault.track_fine==(uint16_t)sync_update[3] && h.start_fault.local==1320 && h.start_fault.event==2);
     stop(task);
     task=tracking_setup(1000,20,0);e=environments[task];
     assert(ws63_native_iob_sync_track(e,0,1000,60)==AUDIO_OK);
@@ -456,6 +503,7 @@ static void radio_supervision(void)
         ws63_iob_map_status m;assert(ws63_native_iob_map_status(task,9,&m)==AUDIO_OK);
         assert(m.fault==AUDIO_E_TIMEOUT && map_faults==1 && active[task] && lm[task]);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.sync_expired && h.sync_losses==2);
+        assert(h.start_fault.stage==WS63_START_SYNC && h.start_fault.error==AUDIO_E_TIMEOUT && h.start_fault.event==67);
 #else
         tracking_apply(task,11720,20,67,0);assert(!map_faults);
 #endif
@@ -602,6 +650,9 @@ static void counter_carry(void)
         else wr32(e+236,1);
         in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && map_faults);
         in_irq=0;assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.counter_fault && !h.counter_wraps);
+        /* Finish/callback failures are outside this pre-native snapshot. */
+        if(bad<=3)assert(!h.start_fault.stage);
+        else assert(h.start_fault.stage==WS63_START_COUNTER && h.start_fault.error==h.counter_fault);
         stop(task);
     }
     reset();expected_begin=999;expected_fine=20;
@@ -644,7 +695,7 @@ int main(void)
     assert(out.admission==AUDIO_E_TIMEOUT && out.retained && out.scheduler_called && active[out.handle] && guard_calls==2);
     stop(out.handle);guard_calls=0;guard_post=AUDIO_OK;corrupt=4;called=scheduled;
     assert(ws63_native_iob_start_configured(input,&requested,&out)!=AUDIO_OK && scheduled==called && !guard_calls);
-    rx_phase_observation();reset();late_error_observation();reset();
+    rx_phase_observation();reset();late_error_observation();reset();start_failure_observation();reset();
     /* Reuse exactly the same handle/address after teardown with fresh config. */
     next_id=out.handle;requested.role=1;requested.generation++;requested.shared_crc24=0x123456;
     assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_OK);

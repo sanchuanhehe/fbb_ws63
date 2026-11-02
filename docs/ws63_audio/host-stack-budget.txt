@@ -1,3 +1,11 @@
+START失败快照预算（2026-11-03，基线9fd5bb428）
+=========================================
+stack-start-fault-20261103-r1：START入口176B、phase getter48B、ledger208B与
+stack-parent-policy-20261103-r1相同；仅失败调用的新helper入口32B。OPEN选定路径
+2432B不变。SRAM输入75959B、可写75945B，+120B来自两owner及任务静态副本各40B；
+非SRAM代码/只读113167B。无新任务/堆/EM。仍不代表完整栈或总RAM上界。
+85主机模型、三候选构建已通过，硬件待验证；证据与哈希见rx-phase-observation.txt。
+
 PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.

@@ -525,6 +525,23 @@ audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse
 }
 
 
+#ifdef WS63_AUDIO_LLCP
+/* Called under the existing IRQ lock, only on a rejected owned START. Scalar
+ * writes into per-owner storage; no allocation, clock reads, print or callback.
+ * Retained/reset by the same generation lifecycle as the RX phase evidence. */
+static __attribute__((noinline)) void start_fault_record(binding *b,const uint8_t *info,
+    uint32_t stage,audio_result error,uint32_t expected)
+{
+    ws63_iob_start_fault *f=&rx_phase[b-slots].stats.start_fault;
+    if(f->stage)return;
+    f->error=error;f->expected=expected;f->role=b->config.role;
+    f->have_schedule=b->have_schedule;f->step=b->env[49];f->info_valid=(uint8_t)(info!=NULL);
+    if(info) { f->local=get32(info);f->fine=get16(info+10);f->event=get16(info+8); }
+    f->previous_local=b->last_local;f->previous_event=b->last_event;f->previous_fine=b->last_fine;
+    f->track_tick=b->track_tick;f->track_event=b->track_event;f->track_fine=b->track_fine;
+    f->stage=stage;
+}
+#endif
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
@@ -546,11 +563,17 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
              * native T scheduling changes after valid reception. */
             audio_result r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
                 start,(uint32_t)b->config.reservation_ticks*125u+250u,&map);
+            if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_EVENT_MAP,r,0);
             volatile uint16_t *s=sed(b->handle);
-            if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) r=AUDIO_E_STATE;
+            if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) {
+                r=AUDIO_E_STATE;start_fault_record(b,info,WS63_START_OWNER,r,0);
+            }
             uint16_t counter=get16(info+8);
 #ifdef WS63_AUDIO_PCM_SESSION
-            if(r==AUDIO_OK)r=sync_advance(b,info);
+            if(r==AUDIO_OK) {
+                r=sync_advance(b,info);
+                if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_SYNC,r,0);
+            }
 #endif
             ws63_iob_rx_phase_stats *tracking=&rx_phase[b-slots].stats;
             if(r==AUDIO_OK && tracking->track_pending &&
@@ -559,18 +582,23 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 uint32_t expected=(b->track_tick+(uint32_t)(gap/env[49])*b->config.group_ticks)&AUDIO_RADIO_MASK;
                 if(gap%env[49] || get32(info)!=expected || get16(info+10)%125u!=b->track_fine) {
                     r=AUDIO_E_STALE;tracking->track_fault=r;
+                    start_fault_record(b,info,WS63_START_TRACK_APPLY,r,expected);
                 } else { tracking->track_pending=0;++tracking->track_applied; }
             }
             if(r==AUDIO_OK && b->config.role==1) {
                 if(b->have_schedule) {
                     uint16_t gap=(uint16_t)(counter-b->last_event);
-                    if(!gap || gap>=0x8000u || gap%env[49]) r=AUDIO_E_STALE;
+                    if(!gap || gap>=0x8000u || gap%env[49]) {
+                        r=AUDIO_E_STALE;start_fault_record(b,info,WS63_START_EVENT_STEP,r,0);
+                    }
                     else {
                         uint32_t expected=(b->last_local+(uint32_t)(gap/env[49])*b->config.group_ticks)&AUDIO_RADIO_MASK;
                         uint32_t delta=(get32(info)-expected)&AUDIO_RADIO_MASK;
                         /* The first native acquisition moves by half its1ms
                          * window. Larger jumps require recovery, not guessing. */
-                        if(delta>8u && delta<AUDIO_RADIO_MASK-7u) r=AUDIO_E_STALE;
+                        if(delta>8u && delta<AUDIO_RADIO_MASK-7u) {
+                            r=AUDIO_E_STALE;start_fault_record(b,info,WS63_START_COARSE_PHASE,r,expected);
+                        }
                         else if(delta) {
                             uint32_t offset=(get32(env+84)-delta)&AUDIO_RADIO_MASK;
                             put32(env+84,offset);s[80]=(uint16_t)offset;
@@ -593,10 +621,13 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 memcpy(b->config.sed_map,map.sed_map,10);
                 memcpy(b->lm+76,map.sed_map,10); /* native lm_gle_iob_sed_init input */
                 write_map(s,map.sed_map);
-                if(!map_matches(s,map.sed_map) || memcmp(b->lm+76,map.sed_map,10)) r=AUDIO_E_DATA;
+                if(!map_matches(s,map.sed_map) || memcmp(b->lm+76,map.sed_map,10)) {
+                    r=AUDIO_E_DATA;start_fault_record(b,info,WS63_START_MAP_INSTALL,r,0);
+                }
             }
             if(r==AUDIO_OK) {
                 r=counter_begin(b,1);
+                if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_COUNTER,r,0);
                 if(r==AUDIO_OK) { counter_owner=b;counter_generation=b->config.generation; }
             }
             if(r==AUDIO_OK) {
@@ -622,6 +653,7 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 osal_irq_restore(k);return -1; /* never program TX with an ambiguous map */
             }
         } else if(!event_info || !env[49]) {
+            start_fault_record(b,event_info,WS63_START_INPUT,AUDIO_E_DATA,0);
             b->map_status.fault=AUDIO_E_DATA;ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);
             osal_irq_restore(k);return -1;
         }

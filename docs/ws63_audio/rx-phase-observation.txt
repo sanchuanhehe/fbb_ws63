@@ -1,3 +1,59 @@
+原生START首故障分类（2026-11-03；基线9fd5bb428）
+============================================
+针对上一轮T代次2无RX/track/counter/watchdog故障但返回STALE，补齐原生START
+拒绝出口证据，不删除检查、改变窗口/周期/映射/同步算法或把未知结果算成功。
+
+ws63_native_iob_config的每个owner在rx_phase.stats.start_fault保留首条失败：
+1 event_map；2 owner/SED；3 sync_watch；4 track_apply；5 event_step；
+6 coarse_phase；7 map_install读回；8 counter_begin；9 input。
+记录阶段、原error、角色/输入有效性、step/实际event/local/raw fine、已有调度的
+上一event/local/fine、跟踪target event/tick/fine及计算的expected。
+expected只在4、6有意义；4对应track_fine，6仅判粗时刻。7、8记录的是失败时
+binding中的值，可能已经写入当前schedule，不声称仍是上一个成功事件。
+stage0表示该pre-native边界没有捕获失败，不证明原厂回调、CANCEL或Host等路径
+成功；counter_finish失败反例仍stage0。本记录不是有效RX或校准墙钟。
+
+记录函数在既有IRQ锁内只作固定标量写入，无日志/分配/新增时钟读取/应用回调。
+首条不覆盖；两个owner隔离；destroy/deinit后保留，slot复用清零并拒绝旧代次。
+沿用任务读取接口。app在已验证媒体静止报告屏障之后打印START_FAULT；BOOT增加
+start_fault=1，使新观测器能发现缺报，而不是将缺报当stage0。
+
+analyze_control增加独立start_fault_observation，不改变总checks。支持单次启动内
+多个已报告代次，与RX_PHASE的group/step/代次一致，校验所有字段、任务标志及
+4/5/6的模运算和真实拒绝条件。pass只代表快照自洽，不代表故障已修复或PCM通过。
+
+验证：host-start-fault-20261103-r2，85组ASan+UBSan通过。新增实际wrapper模型
+覆盖event_map、watchdog到期、track应用错误、重复事件、粗相位越界、null/zero-step、
+counter_begin及未覆盖counter_finish的明确区分；首条锁定、双owner隔离、退休/
+deinit保留、同handle新代次清零。owner/SED及map读回分支仍主要由既有安装测试
+覆盖，未声称该首故障快照所有分支均已硬件触发。
+start-fault-tools-20261103-r1.log：62工具测试通过，含错误阶段/结果、预期时间、
+步长、缺报/重复/IRQ/伪造无故障等反例。两份历史UART原报告逐字段重放不变：
+control-pcm20-peer-reset-client-20261103-r1及control-pcm20-fault-phase-20261103-r2。
+本节写入时三候选构建通过、尚未烧录；不把模型与新RF结果混在一起。
+
+静态预算：stack-start-fault-20261103-r1。组件SRAM输入段75959B，可写75945B，
+比2611170e8增加120B（两owner及任务报告静态副本各40B）；代码/只读非SRAM113167B。
+START入口176B、phase getter48B、ledger208B均未增加；失败记录helper32B仅失败时
+嵌套。选定OPEN路径2432B不变；仍非ROM/间接调用/上下文/异常的完整峰值上界。
+
+证据根artifacts/ws63-audio/start-fault-evidence-20261103-r1：summary.json保存完整
+构建命令，source.patch与快照保存源码，evidence-index/verification匹配3082项SHA。
+复现：python3 tools/ws63_audio/test_host.py NEW --sanitize；
+PYTHONPATH=tools/ws63_audio /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest
+  test_pcm_session_evidence test_pcm_profile test_pcm_recovery_evidence test_control_campaign。
+构建参数沿用tools/ws63_audio/README.txt显式640B段，分别node1/2；默认省略实验开关。
+签名固件：
+- build-pcm20-start-fault-node1-20261103-r1
+  57591e94daf358de056220d31ab416ece98386f5e342000ae9a828a5bb992b24
+- build-pcm20-start-fault-node2-20261103-r1
+  c9d0de4b2a75fb56e155cb389384404e90ffbea34f82b0c678f123da5dc7b6c1
+- build-pcm-start-fault-baseline-20261103-r1
+  42602df3807383931b2ec5dc43f30ac221099bc6568f245362c76c52f68ae7c6
+下一步180s连续受控恢复采集，定位具体拒绝出口后修复；M0～M5保持未完成。
+
+以下为历史记录：
+
 最新受控复位证据（2026-11-03，固件2611170e8）
 ===========================================
 详见fault-recovery.txt首节。G301受控复位后T305恢复，但约40s后T再次STALE。

@@ -503,4 +503,40 @@ class DurationEvidence(unittest.TestCase):
         self.assertTrue(zero['pass']);self.assertFalse(zero['zero_fill_free'])
 
 
+class StartFailureEvidence(unittest.TestCase):
+    @staticmethod
+    def trace(stage=6,**changes):
+        names='result generation stage error role valid scheduled step event local fine previous_event previous_local previous_fine expected track_event track_tick track_fine'.split()
+        row=dict.fromkeys(names,0)
+        row.update(generation=1,stage=stage)
+        if stage:row.update(error=-7,role=1,valid=1,scheduled=1,step=1,event=1,local=1169,fine=20,previous_local=1000,previous_fine=20,expected=1160)
+        row.update(changes)
+        raw=b'[AUDIOPCM] BOOT start_fault=1\n[AUDIOCTRL] BOOT node\n'
+        raw+=b'[AUDIOPCM] RX_PHASE result=0 generation=1 group_ticks=160 event_step=1 descriptors=1 irq=0\n'
+        return raw+('[AUDIOPCM] START_FAULT '+' '.join(f'{n}={row[n]}' for n in names)+' irq=0\n').encode()
+
+    def test_no_failure_and_actual_rejections_are_distinct_from_success(self):
+        from pcm_session_evidence import start_fault_observation as observe
+        for raw,label in ((self.trace(0),'none'),(self.trace(),'coarse_phase'),
+            (self.trace(1,expected=0),'event_map'),(self.trace(5,event=0,expected=0),'event_step'),
+            (self.trace(4,track_tick=1000,track_fine=21),'track_apply'),
+            (self.trace(9,valid=0,error=-11,expected=0),'input')):
+            result=observe(raw,1);self.assertTrue(result['pass'],result)
+            self.assertEqual(result['rows'][0]['stage_name'],label)
+            self.assertFalse(result['full_acceptance'])
+        raw=self.trace();second=raw[raw.index(b'[AUDIOPCM] RX_PHASE '):].replace(b'generation=1',b'generation=2')
+        self.assertTrue(observe(raw+second,1)['pass'])
+
+    def test_corruption_missing_records_and_false_failure_do_not_pass(self):
+        from pcm_session_evidence import start_fault_observation as observe
+        raw=self.trace()
+        for key,value in (('stage',10),('error',0),('error',-8),('valid',0),('role',0),
+            ('expected',1159),('step',0),('local',1168),('event',0),('scheduled',0),('fine',65536)):
+            self.assertFalse(observe(self.trace(**{key:value}),1)['pass'],(key,value))
+        for bad in (b'',raw+raw,raw.replace(b'irq=0',b'irq=1'),
+                    raw.replace(b'START_FAULT',b'MISSING'),raw.replace(b'group_ticks=160',b'group_ticks=80'),
+                    self.trace(0,local=1)):
+            self.assertFalse(observe(bad,1)['pass'])
+
+
 if __name__=='__main__':unittest.main()

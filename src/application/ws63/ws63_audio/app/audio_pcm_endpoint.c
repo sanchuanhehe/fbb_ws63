@@ -345,7 +345,7 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
     if(SOURCE_DURATION_US%format->interval_us)return AUDIO_E_UNSUPPORTED;
     endpoint.context=context;endpoint.node=node;endpoint.session=1;endpoint.format=*format;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 deferred_trace=1 rx_ledger=1 restart=%u %s\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 deferred_trace=1 rx_ledger=1 restart=%u %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker);return AUDIO_OK;
 }
 static void report_identity(const pcm_endpoint_state *e,const char *prefix)

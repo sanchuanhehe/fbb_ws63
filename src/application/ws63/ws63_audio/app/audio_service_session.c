@@ -543,6 +543,11 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_TRACK result=%d generation=%u seen=%u requested=%u applied=%u cancelled=%u busy=%u invalid=%u pending=%u fault=%d last_us=%d max_us=%d irq=%d\r\n",
         pr,phase.generation,phase.track_seen,phase.track_requested,phase.track_applied,phase.track_cancelled,phase.track_busy,
         phase.track_invalid,phase.track_pending,phase.track_fault,phase.track_last_error_us,phase.track_max_error_us,osal_in_interrupt());
+    const ws63_iob_start_fault *f=&phase.start_fault;
+    osal_printk("[AUDIOPCM] START_FAULT result=%d generation=%u stage=%u error=%d role=%u valid=%u scheduled=%u step=%u event=%u local=%u fine=%u previous_event=%u previous_local=%u previous_fine=%u expected=%u track_event=%u track_tick=%u track_fine=%u irq=%d\r\n",
+        pr,phase.generation,f->stage,f->error,f->role,f->info_valid,f->have_schedule,f->step,
+        f->event,f->local,f->fine,f->previous_event,f->previous_local,f->previous_fine,f->expected,
+        f->track_event,f->track_tick,f->track_fine,osal_in_interrupt());
     osal_printk("[AUDIOPCM] NATIVE_COUNTER result=%d generation=%u starts=%u cancels=%u wraps=%u high=%u low=%u fault=%d irq=%d\r\n",
         pr,phase.generation,phase.counter_starts,phase.counter_cancels,phase.counter_wraps,
         phase.counter_high,phase.counter_low,phase.counter_fault,osal_in_interrupt());
