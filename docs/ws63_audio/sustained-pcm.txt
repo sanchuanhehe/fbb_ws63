@@ -510,3 +510,55 @@ calibrated E2E,1000 starts/stops,100 recoveries/role and24h remain incomplete.
   independent source/delivery/consumption/credit/rollover evidence and calibrated
   latency limits. Role exchange and24h remain separate; do not count this live
   run as completed. Host timer audit work does not alter installed firmware.
+
+2026-11-02 boot-gated one-hour candidate: completed, retained failures
+  The preceding launch is now historical. Process2384710 is absent and campaign
+  control-pcm-boot-gate-hour-20261102-r1 ended control_complete at3606.613367s.
+  Firmware remains sourcee638a7521, G305/T301, hashes/configuration above. New
+  uncommitted HCI timer code was NOT installed. Archived analyzer replay equals
+  original control-result.json exactly; neither original verdict nor gates changed.
+
+  G/T submitted360000/360005; formal callback RX359995/360000; actual digital
+  consume359989/360000; content errors/duplicates/ISRcallbacks0/0. Zero fill5/1
+  remains failure evidence and is not counted as receive. Source skips0/0,
+  rejected0/4; T rejects are all no-credit, not queue-full/state/expired. Source
+  stopped gate1 on T. RX late/reorder/overflow0 both; public pools0,freecredit2.
+  Raw directional delivery G->T360000/360000, T->G359995/360005 (99.997222%).
+  This ratio includes boundaries and is NOT calibrated by-deadline M5 acceptance.
+  Local streams3600082022/3600093872us; local RX-to-consume max68870/60314us.
+  No cross-device calibration or <=100ms E2E proof; plaintext only.
+
+  G native descriptors360032,masked errors5,status0x8081; valid360027,queued/
+  delivered/released360000. Service rejects4 after stop, pushes359996; public
+  rejects1 on state, accepts/delivers359995,consumes359989,cancels6 after callback.
+  T native descriptors360032,error0,queued/delivered/released360000; every stage
+  delivers360000 and sink consumes360000. No ownership leak or duplicate release
+  observed. Counts alone do not map each native error to a missing PCM frame or
+  prove the meaning of status bit0. T zero1 and credit4 need time-local evidence.
+
+  Native submitted/programmed/returned/collected match360000/360005,queued/
+  inflight/DONE0,free2. Outcomes stayUNCONFIRMED. Queue mean/max G4510.853/4923us,
+  T7402.565/12747us; retire->collect G660.010/3293us,T396.635/2549us. T's long-run
+  queue wait and credit rejection recur with boot gating; no causal attribution
+  to startup or native timer handling is justified. Keep2credits/60ms unchanged.
+  Native event starts360032,wraps5,high5,low32352,carry faults0 each. T RX centering
+  requested/applied9913,busy9915,invalid/pending/fault0. This is not continuous
+  source clock discipline. Host peaks2920/3492 of8192B,overflow0; sampled runtime
+  evidence, not all exception/encryption paths' upper bound.
+
+  Both original fullFAIL: pcm_callback_counts legacy short-run gate and
+  pcm_tx_success (unknown TX results). Explicit-duration observation passesG,
+  failsT formal_counts due to4 rejected submissions; zero_fill_free=false both.
+  No claim that PCM failed to transfer: formal callback counts above are real;
+  no claim of overall M5PASS either. Resource/counter/raw observation scopePASS.
+
+  Evidence625 hashes verified:
+    artifacts/ws63-audio/boot-gate-hour-hardware-evidence-20261102-r1/
+    release.json,independent-check.json,verification.json
+  Includes prior595-file build/flash/static index, raw UART, archived tools,
+  original result, independent-replay.json and replay log. Reproduce read-only:
+    python3 artifacts/ws63-audio/control-pcm-boot-gate-hour-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-boot-gate-hour-20261102-r1 --output /tmp/ws63-boot-hour-replay.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/boot-gate-hour-hardware-evidence-20261102-r1/release.json
+  Replay exit1 preserves aggregateFAIL. Hardware command and signed hashes above.
+  Opposite mapping1h,24h,calibrated deadline,sustained source alignment,640B,
+  encryption,fullSLE,1000cycles/100faults per role remain unfinished.
