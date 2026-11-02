@@ -1,0 +1,109 @@
+固定无线参数一致性审计与后续修复
+================================
+2026-11-02；源码 dae93704（父链会话接线刚完成，未烧录）。Goal ACTIVE。
+本次仅源码/历史证据/本机标准文本审计和主机缺陷复现，没有改变基线或设备。
+此前父链构建均已结束；不将这些构建算作本审计的新无线参数验证。
+
+结论与实际支持范围
+------------------
+proposal() 确有 group_interval 来自QoS、event_interval=46、events=1、两向
+max_time=23 的混合写法。它不是通用参数生成器，但当前正常调用链在OPEN的
+profile() 已限定320B/10ms，不能据此声称5ms或640B已经成功进入原生安装。
+更早的限制也存在：
+- audio_service_properties::value 对两个AP发布 maximum=320；audio_as_encode_capability
+  会覆盖通用PCM编码助手的640字段。AUDIO_MAX_SDU=640是池容量，不是实际无线能力。
+- audio_service_session_bind 的 owner maximum=320；CONFIGURE解码拒绝更大SDU。
+- audio_pcm_validate 仅接受16000Hz/16bit/mono/signed/LE，10ms/320或20ms/640；
+  5ms/160、2.5ms/80不在目前配置解析支持内，20ms又被该owner的320上限拒绝。
+- QoS配置已经要求周期/SDU匹配、无适配、无请求重传、20ms传输期限及60ms缓存。
+
+实际缺口：限制散落于服务能力、owner、proposal、translate、TX/RX端点。
+CONFIGURE没有调用后端配置准入。双AP各自合法但组号不一致时，两者配置都成功，
+直到OPEN profile()才拒绝。这是确定的提前可发现不兼容，不是瞬时资源不足。
+修复不能直接放宽OPEN，也不能把通用编码助手支持20ms解释为平台已支持。
+
+常量来源与证据层级
+------------------
+字段                         来源/适用范围与证据
+23/46                        当前320B GFSK1MHz基线选择，有完整airtime推导支持，
+                             不是标准固定值或芯片上限。1e16e97c9修正最大偏移
+                             含间隔/槽对齐；eca0018d8将该组合用于正式channel。
+125us槽、slot=4               标准报文字段选择+本机已核验原生时间单位。只开放
+                             该时隙模式是适配器限制，不代表其他标准槽长不可用。
+intra=inter=125us             当前适配器要求；原厂update_sed+0x5c将SED186低位
+                             设置125，connection_established亦使用125。当前
+                             封装未接入通用间隔安装，不能仅改变线上提案。
+1500us保护                   cb348d394引入的工程预算，前1000+后500；不是标准
+                             统一保护常数。没有所有负载/加密/异常的安全上界。
+instant额外20槽              当前提案相位2500us，加20或40个父事件的提前量。
+                             也是工程选择；实际父占用和相位仍须重新核验。
+events=1/new_packets=1/flush=1 当前一次组一个周期SDU、共享PID/CRC、G先发的
+                             适配子集；原生env351..354亦安装1。不是通用吞吐证明。
+GFSK/1MHz/no pilot/CRC24      proposal默认frame/bw/crc_type=0、pilot=3；translate
+                             masks及native env60..63/119读回检查共同限制。
+feedback=26/7，共享PID/CRC    当前单播格式与原生适配一致性要求；通用wire编解码
+                             可表达更多字段，不表示本平台已实现这些组合。
+
+本地标准：T/XS10002-2025 V2.2.0，SHA256
+2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7。
+§6.5.2.2要求最大偏移包含最大传输时长、后续间隔及槽对齐；事件跨度为两向偏移和。
+复核文本：radio-reference-20261102-r2/T-XS-10002-2025_V2.2.0_.txt:2187..2195。
+原PDF和截图路径见iob-timing-budget.txt，不把字段表简称“最大传输时长”当作纯airtime。
+
+audio_iob_gfsk_airtime按§6.2.1.1/6.3.2/6.4.1.4计算：10us前导+32bit同步+
+40bit A3+完整PHY数据/MIC+CRC；该模式没有FEC尾/导频/PSK切换。327B表示320B
+PCM加当前周期帧7B布局，不可再重复加头。计算：
+  10 + 32 + 40 + 327*8 + 24 = 2722us；加125后向125槽取整=23槽。
+  双向46槽=5750us；每向纯frame预算2750us，当前模型余量28us。
+  640+7B的同模式计算5282us，加125后至少44槽；双向11000us。
+后者仅算术下界，未开放640B；不能只把23改44就宣称调度、分片、MIC或吞吐通过。
+5ms组不能容纳原5750us组合；短帧需重算完整格式，还要解决父链及调度边界。
+
+原生边界与工程简化
+------------------
+已核验字段：native installer 写env100(group)、104/108(reservation)、74(first offset)、
+76(event)、346(count)，并在首个scheduler调用前检查env/SED读回；字段是可配置的，
+并不固定要求23/46。具体版本、偏移/提取证据见native-config-install.txt，原库SHA
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
+诊断r44的20/40/75与r45的23/46/46已经是不同组合，见native-timing-milestone.txt；
+当时16B/低速/AT锚点实验不能充当正式PCM或其他组合容量验收。
+
+translate要求组周期为父周期整数倍；整个reservation必须位于连续父事件之间，
+并加前后保护。这是当前follow-parent/单段reservation模型的保守准入，未取得
+其为标准或不可变硬件限制的证明。不能为支持5ms/2.5ms而删除这些检查。
+动态读取parent duration88/92、live map/protection、FSM、参考序号/时刻及真实
+资源，并在构造和发布时复核，是另一层必要安全检查；配置静态通过不能省略。
+
+对端校验
+--------
+peer_profile生成同一个本地固定提案，允许对端实际future instant和合法共享ID，
+编码后逐字节比较其余字段。作用是“是否属于当前支持/已配置事务的精确子集”，
+不应命名或解释成所有标准合法性判断。wire codec检查宽度/枚举；plan检查完整
+airtime/槽几何；native translate检查平台子集和运行资源；LLCP session/epoch及
+时钟发布守卫检查事务/代次。当前拒绝更宽松但标准合法的组合属于明确适配限制。
+后续重构保留这些独立检查，只去掉不必要的重复提案构造和分散常量。
+
+确定缺陷的可复现主机证据
+------------------------
+artifacts/ws63-audio/fixed-radio-profile-audit-20261102-r1/：
+reproduce.c复用实际service session、owner和consumer；仅native边界为已有桩。
+固定320B/10ms，两AP set=1但group分别1/2：
+  CONFIGURE response=010201000200       两AP成功
+  AP groups=1,2 present=7,7             两AP均已提交配置
+  OPEN response=0202010c020c            OPEN才拒绝
+  queued=0 native_open_calls=0         没有原生调用
+ASan/UBSan运行正常；这是缺陷复现成功，不是功能验收通过。保存完整源码快照、
+编译命令、二进制、日志及哈希。未进行新的硬件访问或更改当前安装固件。
+
+分阶段修复（仍未完成）
+---------------------
+F1：引入版本受控的单一基线profile，记录格式、完整PDU/布局、两向参数、airtime/
+槽对齐及工程保护。正式能力/配置准入/提案/对端匹配/translate/观测共用该契约。
+保留现有320B线上字节和airtime，不借重构新增能力。
+F2：为配置planner/owner接入纯后端准入，完成所有可静态判断的配置和跨AP兼容检查。
+区分标准拒绝码、平台不支持和运行BUSY/RESOURCE；完整/分步配置按原标准策略回滚，
+不能为减栈而发布半成品，也不能把临时资源不足永久记录为格式不支持。
+F3：回归精确容量边界、槽对齐、双向不对称、不同group/set、配置次序、失败回滚、
+保护/MIC/不支持PHY、runtime父窗口不足及实际安装读回的一致性；主机、构建、两板
+分开。保留基线、交换角色及SLE验证。640B接正常父更新、完整SDU链及容量验证后再
+开放；5ms/2.5ms继续待验证，完整M0-M5和R0-R3门槛不变。
