@@ -1,3 +1,47 @@
+20ms observation tool milestone (2026-11-03, parent2275e5e3a)
+============================================================
+No new device operation at this tool milestone. Explicit manifest period/size/
+experimental fields are validated as one supported tuple; pair mismatch is
+rejected before capture/reset. Historical manifests without these fields retain
+10ms/320B interpretation. UART content never chooses the expected profile.
+
+Parameterized independent capability/configuration TLVs, callback sample size/
+CRC, byte accounting,60s expected frame count, source origin/half-period lead,
+absolute source cadence, parent target/normal update and versioned OPEN marker.
+Candidate negotiated56B IND is checked against the independent complete row,
+including160/88/44,647B,PHY/CRC/flush/feedback. This checks negotiated bytes;
+it does not replace actual native install readback or prove RF behavior.
+
+Existing short-window callback-count and TX-success gates remain unchanged.
+UNCONFIRMED still fails the old TX-success gate; duration/application/credit
+observations remain separate. No deadline-delivery ratio or calibrated E2E is
+inferred from raw counts or local clocks. Model CRC checks cover synthetic640B
+samples only, not all transmitted hardware frames.
+
+77 evidence regression tests plus the separate profile/commissioning/capture
+suite pass; logs pcm20-observation-tests-20261103-r3.log and
+pcm20-profile-tools-tests-20261103-r4.log. Negative vectors cover missing/mixed/
+bool/string metadata, wrong length/period/CRC/slot fields, lower delivery count,
+credit residue, unknown marker/IRQ and unconfirmedTX. Early test failures due to
+single-board diagnostic analysis and synthetic fixture expectations are retained;
+analysis still reports partial single-board failures, capture requires a pair.
+
+Two retained hardware runs replay exactly against their prior full JSON:
+control-pcm-endpoint-period-20261103-r1 (normal10ms) and
+control-pcm-parent-initial20-20261103-r1 (real20->10 update; reference is prior
+independent-replay-current.json because original analyzer crashed). Original
+FAIL results are unchanged. Replay files: pcm20-observation-replay-20261103-r1.
+Reproduce: python3 tools/ws63_audio/analyze_control.py RUN --output NEW.json.
+Evidence/tool snapshots: pcm20-observation-evidence-20261103-r1.
+
+20ms capture currently permits normal sessions only. Existing explicit fault,
+restart, stop and fragment fixtures still have10ms-specific analyzers and are
+rejected before device access for candidate20ms. Firmware automatic recovery
+remains enabled; if it occurs the normal uninterrupted trial must fail. Next:
+install pinned2275e5e3a candidate, verify actual10->20 parent update,640B formal
+callbacks/cleanup, then exchange hardware roles. Goal and originalM0-M5 remain
+ACTIVE/incomplete; no hardware acceptance is claimed by this tool milestone.
+
 Explicit640B/20ms candidate wiring (2026-11-03)
 ==============================================
 Source parent2f1f3230; implementation/tests/docs committed together (git log

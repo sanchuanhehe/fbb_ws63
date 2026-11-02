@@ -1,0 +1,49 @@
+"""Explicit build-selected PCM observation dimensions, never inferred from UART."""
+
+def dimensions(period_us=10000):
+    if type(period_us) is not int or period_us not in (10000,20000):
+        raise ValueError('only explicit10ms/20ms PCM observation profiles exist')
+    return period_us*32//1000
+
+
+def selected(expected):
+    keys=('pcm_period_us','pcm_sdu_bytes','pcm_20ms_experiment')
+    if not any(k in expected for k in keys):return 10000,320,False
+    if not all(k in expected for k in keys):raise ValueError('incomplete PCM build profile')
+    p,n,x=(expected[k] for k in keys)
+    if type(n) is not int or type(x) is not bool or n!=dimensions(p) or x!=(p==20000):
+        raise ValueError('PCM build size/period/experimental flag mismatch')
+    return p,n,x
+
+
+def paired(expected):
+    profiles=[selected(e) for e in expected.values()]
+    if len(profiles)!=2 or profiles[0]!=profiles[1]:raise ValueError('matching PCM build profiles required')
+    return profiles[0]
+
+
+def expected_wire(instant,period_us=10000):
+    """Independent T/XS10002 ESTABLISH packing for the selected service rows.
+    This is negotiated-wire evidence, not an installed-register observation.
+    """
+    n=dimensions(period_us);offset=23 if period_us==10000 else 44
+    if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
+    fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(offset*2,16),(125,16),(125,16),(1,8),
+        (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
+        (0x123456,24),(0x123456,24),(0,4),(0,4),(0,2),(0,2),(3,2),(3,2),
+        (n,12),(n,12),(period_us,20),(period_us,20),(n+7,11),(n+7,11),
+        (offset,9),(offset,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
+        (1,8),(1,8),(0,1),(0,1),(26,6),(7,3),(0,5)]
+    value=shift=0
+    for field,width in fields:
+        if not 0<=field<2**width:raise ValueError('wire field overflow')
+        value|=field<<shift;shift+=width
+    assert shift==448
+    return value.to_bytes(56,'little')
+
+
+def wire_matches(hex_wire,period_us):
+    try:
+        wire=bytes.fromhex(hex_wire)
+        return len(wire)==56 and wire==expected_wire(int.from_bytes(wire[2:6],'little'),period_us)
+    except (ValueError,TypeError):return False

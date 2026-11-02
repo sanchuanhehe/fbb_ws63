@@ -3,6 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
+from pcm_profile import paired
 import hashlib
 import json
 import re
@@ -148,6 +149,11 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
+    try:profile=paired(expected)
+    except ValueError as error:p.error(str(error))
+    if profile[2] and (fault_delay is not None or any(v.get(k) for v in expected.values()
+            for k in ('pcm_restart_experiment','pcm_stop_test_node','pcm_media_loss_node','pcm_fail_acquisition','hci_fragment_probe'))):
+        p.error('20ms observation currently covers normal sessions only; injection/restart analyzers remain10ms')
     durations=[v['pcm_duration_ms'] for v in expected.values()]
     if any(v['pcm_duration_explicit'] for v in expected.values()):
         if len(set(durations))!=1 or not all(v['pcm_duration_explicit'] for v in expected.values()):
@@ -167,7 +173,7 @@ def main():
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],'requested_seconds_after_resets':a.seconds,

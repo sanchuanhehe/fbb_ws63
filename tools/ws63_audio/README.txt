@@ -1882,6 +1882,12 @@ must be divisible by20ms. No encrypted or5ms mode is enabled.
 Host reproduction: python3 tools/ws63_audio/test_host.py NEW --sanitize
 (CMake/Clang required, no device access). Candidate models include channel,
 actual native translation, public coordinator and prior20ms endpoint tests.
-The existing control analyzer still assumes320B/10ms; do not claim candidate
-hardware validation from it. Capture now retains period/size/experimental fields
-for the next observation-tool milestone. See docs/ws63_audio/pcm-configuration.txt.
+Normal-session observation now uses explicit manifest period/size/experimental
+fields through pcm_profile.py. Capture rejects mismatched pairs before reset;
+old manifests retain10ms semantics.20ms supports only normal-session capture;
+explicit reset/fault/restart/stop/fragment fixtures are rejected until their
+analyzers are adapted. Source/callback CRC, TLVs, parent target and complete
+negotiated wire are checked, without changing unknownTX or acceptance gates.
+Model tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile
+(venv with existing serial/USB dependencies needed for capture-related tests).
+Offline analyze_control.py RUN --output NEW.json does not access devices. See docs/ws63_audio/pcm-configuration.txt.

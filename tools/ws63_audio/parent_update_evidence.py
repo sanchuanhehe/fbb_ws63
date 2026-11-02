@@ -23,7 +23,8 @@ def paired_initial_interval(expected):
     return validate_initial_interval(values[0])
 
 
-def update_observation(raw, initial_us, role):
+def update_observation(raw, initial_us, role,target_us=10000):
+    validate_initial_interval(target_us)
     validate_initial_interval(initial_us)
     def rows(tag, fields):
         pattern = rb'\[AUDIOCTRL\] '+tag.encode()+b' '+b' '.join(
@@ -34,9 +35,9 @@ def update_observation(raw, initial_us, role):
     applied = rows('PARENT_UPDATE_APPLIED', 'generation conn notified api status interval latency timeout before_seq after_seq requested_us poll_us observed_us confirmed_us')
     ready = rows('PARENT_PREPARED', 'generation conn acb role interval sequence requested')
     retired = rows('PARENT_UPDATE_RETIRED', 'generation requested ready fault')
-    expected_request = int(initial_us == 20000 and role == 0)
+    expected_request = int(initial_us != target_us and role == 0)
     marker = (f'[AUDIOCTRL] PARENT_INTERVAL initial_parent_interval_us={initial_us} '
-              f'native={initial_us//125} target_us=10000 scope=requested-not-active irq=0').encode()
+              f'native={initial_us//125} target_us={target_us} scope=requested-not-active irq=0').encode()
     checks = {
         'one_boot': raw.count(b'[AUDIOCTRL] BOOT ') == 1,
         'requested_profile': raw.count(marker) == raw.count(b'[AUDIOCTRL] PARENT_INTERVAL ') == 1,
@@ -53,7 +54,7 @@ def update_observation(raw, initial_us, role):
     if len(ready) == len(retired) == 1:
         ri, r = ready[0]; ti, t = retired[0]
         checks['applied_and_retired_identity'] = (role in (0, 1) and r['role'] == role and
-            r['generation'] == t['generation'] > 0 and r['interval'] == 80 and r['sequence'] > 0 and
+            r['generation'] == t['generation'] > 0 and r['interval'] == target_us//125 and r['sequence'] > 0 and
             r['requested'] == t['requested'] == expected_request and t['ready'] == 1 and t['fault'] == 0 and ri < ti)
         starts = list(re.finditer(rb'\[AUDIOPCM\] EVENT type=0 op=3 result=0 state=4 sync=0 generation=\d+ irq=0\r?\n', raw))
         checks['before_pcm_start'] = len(starts) == 1 and ri < starts[0].start() < ti
@@ -62,7 +63,7 @@ def update_observation(raw, initial_us, role):
             checks['real_update_completion'] = (qi < ai < ri and
                 q['generation'] == a['generation'] == r['generation'] and
                 q['conn'] == a['conn'] == r['conn'] and q['acb'] == r['acb'] and
-                q['from_interval'] == 160 and q['interval'] == a['interval'] == 80 and
+                q['from_interval'] == initial_us//125 and q['interval'] == a['interval'] == target_us//125 and
                 q['timeout'] == a['timeout'] > 0 and a['notified'] == 1 and
                 a['api'] == a['status'] == a['latency'] == 0 and
                 a['after_seq'] == r['sequence'] and a['before_seq'] != a['after_seq'] and
@@ -74,7 +75,7 @@ def update_observation(raw, initial_us, role):
                 a['requested_us'] <= a['observed_us'] <= a['confirmed_us'] and
                 a['confirmed_us'] - a['observed_us'] <= 100000 and
                 a['confirmed_us'] - a['requested_us'] < 2000000)
-    return {'scope': 'one initial20ms-to10ms update or baseline no-op, task readiness and retirement only; not10ms-to20ms,640B,full reconfiguration or PCM acceptance',
+    return {'scope': ('one initial20ms-to10ms update or baseline no-op, task readiness and retirement only; not10ms-to20ms,640B,full reconfiguration or PCM acceptance' if target_us==10000 else 'one requested20ms parent target; task readiness/retirement only, not640B delivery or full reconfiguration'),
             'pass': all(checks.values()), 'checks': checks, 'initial_us': initial_us,
             'role': role, 'request': [r for _, r in req], 'applied': [r for _, r in applied],
             'prepared': [r for _, r in ready], 'retired': [r for _, r in retired],

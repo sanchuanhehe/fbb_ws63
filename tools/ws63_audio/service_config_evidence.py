@@ -4,29 +4,30 @@ Construct standard table vectors independently of the firmware's C templates.
 Require all requests, per-AP replies, actual reads and cross-board serving.
 """
 import re
+from pcm_profile import dimensions
 
 
 def tlv(kind, value):
     return bytes((kind, len(value))) + value
 
 
-def codec():
+def codec(period_us=10000):
     fields = ((1, b'\x02'), (2, b'\x01'), (3, b'\x01'+bytes(8)),
-              (4, b'\x01'), (5, b'\x01'), (6, (320).to_bytes(2, 'little')), (7, b'\0'))
+              (4, b'\x01'), (5, b'\x01'), (6, dimensions(period_us).to_bytes(2, 'little')), (7, b'\0'))
     parameters = b''.join(tlv(k, v) for k, v in fields)
     return bytes(5) + bytes((len(parameters),)) + parameters
 
 
-def qos():
-    return (bytes((0, 2, 1, 1, 0)) + (10000).to_bytes(3, 'little') +
-            (320).to_bytes(2, 'little') + b'\0' + (20).to_bytes(2, 'little') + (60).to_bytes(2, 'little'))
+def qos(period_us=10000):
+    return (bytes((0, 2, 1, 1, 0)) + period_us.to_bytes(3, 'little') +
+            dimensions(period_us).to_bytes(2, 'little') + b'\0' + (20).to_bytes(2, 'little') + (60).to_bytes(2, 'little'))
 
 
 def metadata(media):
     return tlv(1, b'\x01'+bytes(3)) + tlv(2, b'\x01') + tlv(3, bytes((1, media)))
 
 
-def vectors(step, local_media, peer_media):
+def vectors(step, local_media, peer_media, period_us=10000):
     opcode = 2 if step in (0, 4) else 5 if step in (5, 10) else 1
     request = bytearray((opcode, 2)); response = bytearray((opcode, 2)); reads = {}
     for ap, media in ((1, peer_media), (2, local_media)):
@@ -35,19 +36,19 @@ def vectors(step, local_media, peer_media):
             request.append(1)  # T/XS30003 table16, unlike table23 event entries
         if opcode == 1:
             m = 0 if step == 1 else (254 if media == 255 else media+1) if step == 2 else media
-            fields = b'\x01'+codec() + b'\x02'+qos() + b'\x03'+metadata(m)
+            fields = b'\x01'+codec(period_us) + b'\x02'+qos(period_us) + b'\x03'+metadata(m)
             if step == 6: fields = b'\x03'+metadata(media)
-            if step == 7: fields = b'\x01'+codec()
+            if step == 7: fields = b'\x01'+codec(period_us)
             if step in (8, 9):
-                q = bytearray(qos())
+                q = bytearray(qos(period_us))
                 if step == 8: q[5] += 1
                 fields = b'\x02'+q
             request += len(fields).to_bytes(2, 'little') + fields
         response += (bytes((12,)) if step in (0, 4) else bytes((0x89, 1, 3)) if step in (1, 2)
-                     else bytes((0x87, 3)) if step == 8 else bytes((0x81, 1, 1))+codec() if step == 6
-                     else bytes((0x81, 2, 0, 2))+qos()[4:] if step == 7 else b'\0')
+                     else bytes((0x87, 3)) if step == 8 else bytes((0x81, 1, 1))+codec(period_us) if step == 6
+                     else bytes((0x81, 2, 0, 2))+qos(period_us)[4:] if step == 7 else b'\0')
         if step in (2, 3, 5, 9, 10):
-            fields = (tlv(1, codec())+tlv(2, qos())+tlv(3, metadata(media))) if step in (3, 9) else b''
+            fields = (tlv(1, codec(period_us))+tlv(2, qos(period_us))+tlv(3, metadata(media))) if step in (3, 9) else b''
             reads[ap] = bytes((ap, ap))+len(fields).to_bytes(2, 'little')+fields
     return bytes(request), bytes(response), reads
 

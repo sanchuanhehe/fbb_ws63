@@ -1,5 +1,6 @@
 """Bounded callback-set and local/global pool evidence, never ACB attribution."""
 import re
+from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
 
@@ -25,7 +26,8 @@ def radio_sync_observation(data):
             'checks':checks,'pass':all(checks.values()),'rows':rows,'full_acceptance':False}
 
 
-def source_origin_observation(data):
+def source_origin_observation(data,period_us=10000):
+    dimensions(period_us);lead=period_us//2
     """Initial local phase records only; no claim of air timing or drift lock."""
     fields='generation producer_us origin_us pending waiting period_us lead_us'.split()
     pattern=(r'\[AUDIOPCM\] SOURCE_ORIGIN '+' '.join(f+r'=(\d+)' for f in fields)+r' irq=0\r?\n').encode()
@@ -35,8 +37,8 @@ def source_origin_observation(data):
             'selected_phase':True,'first_source':True}
     for r in rows:
         checks['selected_phase'] &= (r['generation']>0 and r['pending']==r['waiting']==0 and
-            r['period_us']==10000 and r['lead_us']==5000 and
-            0<=r['producer_us']<r['origin_us']<2**64-5000 and r['origin_us']-r['producer_us'] in (5000,15000))
+            r['period_us']==period_us and r['lead_us']==lead and
+            0<=r['producer_us']<r['origin_us']<2**64-lead and r['origin_us']-r['producer_us'] in (lead,lead+period_us))
         sample=re.findall((r'\[AUDIOPCM\] SOURCE_SAMPLE slot=0 generation='+str(r['generation'])+
             r' ticket=(\d+) index=(\d+) generated_us=(\d+) before_us=(\d+) accepted_us=(\d+) irq=0\r?\n').encode(),data)
         valid=len(sample)==1
@@ -44,14 +46,15 @@ def source_origin_observation(data):
             ticket,index,generated,before,accepted=map(int,sample[0])
             valid=(ticket>0 and index==0 and generated==r['origin_us']<=before<=accepted<2**64)
             r['first_source_late_us']=before-generated
-            r['predicted_producer_us']=r['origin_us']+5000
+            r['predicted_producer_us']=r['origin_us']+lead
             r['accepted_to_prediction_us']=r['predicted_producer_us']-accepted
         checks['first_source'] &= valid
     return {'scope':'initial local origin selection only; NOT actual air timing, ongoing phase lock, E2E or M0-M5',
             'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
 
 
-def startup_timing_observation(data):
+def startup_timing_observation(data,period_us=10000):
+    size=dimensions(period_us)
     """Join bounded same-device source/native records by ticket, never air ACK.
 
     Sequence gaps are reported separately from source index gaps. No timestamp
@@ -85,7 +88,7 @@ def startup_timing_observation(data):
             n=by_ticket[s['ticket']]
             checks['local_timestamp_order'] &= (0<=s['generated_us']<=s['before_us']<=s['accepted_us']<=
                 n['submitted_us']<=n['programmed_us']<=n['returned_us']<=n['collected_us'])
-            checks['native_program_records'] &= (n['raw']==1 and n['bytes']==320 and
+            checks['native_program_records'] &= (n['raw']==1 and n['bytes']==size and
                 0<=n['packet']<2**40 and 0<=n['wire']<2**40 and 0<=n['event']<65536)
             joined.append({'source':s,'native':n,'public_to_native_us':n['submitted_us']-s['accepted_us'],
                 'native_queue_us':n['programmed_us']-n['submitted_us'],
@@ -94,7 +97,7 @@ def startup_timing_observation(data):
         steps=[]
         for a,b in zip(joined,joined[1:]):
             index=b['source']['index']-a['source']['index']
-            checks['absolute_source_period'] &= index>0 and b['source']['generated_us']-a['source']['generated_us']==index*10000
+            checks['absolute_source_period'] &= index>0 and b['source']['generated_us']-a['source']['generated_us']==index*period_us
             steps.append({'source_index_delta':index,'native_wire_delta':b['native']['wire']-a['native']['wire'],
                 'program_delta_us':b['native']['programmed_us']-a['native']['programmed_us'],
                 'native_submit_delta_us':b['native']['submitted_us']-a['native']['submitted_us']})

@@ -54,10 +54,12 @@ def linked_open_lead(image,value):
         raise ValueError('linked IOB OPEN lead mismatch')
 
 
-def open_timing_observation(raw,value):
+def open_timing_observation(raw,value,experimental=False):
+    if type(experimental) is not bool:raise ValueError("explicit experimental boolean required")
+    profile=b"ws63-pcm-gfsk1m-v2-experimental" if experimental else b"ws63-pcm-gfsk1m-v1"
     pattern=(rb'\[AUDIOPCM\] OPEN_TIMING generation=(\d+) epoch=(\d+) role=([01]) '
-        rb'(?:radio_profile=ws63-pcm-gfsk1m-v1 )?'
-        rb'iob_open_lead_events=(\d+) seen=(\d+) queued_us=(\d+) proposed_us=(\d+) accepted_us=(\d+) '
+        +(rb'radio_profile='+profile+b' ' if experimental else rb'(?:radio_profile=ws63-pcm-gfsk1m-v1 )?')
+        +rb'iob_open_lead_events=(\d+) seen=(\d+) queued_us=(\d+) proposed_us=(\d+) accepted_us=(\d+) '
         rb'constructed_us=(\d+) ready_us=(\d+) reference=(\d+) instant=(\d+) irq=0\r?\n')
     fields='generation epoch role lead seen queued proposed accepted constructed ready reference instant'.split()
     matches=list(re.finditer(pattern,raw))
@@ -65,7 +67,7 @@ def open_timing_observation(raw,value):
     # shape, or the explicitly supported v1 shape; never ignore arbitrary text
     # or unknown profile names. All ordering/count/role checks below remain.
     rows=[{**dict(zip(fields,map(int,m.groups()))),
-           'radio_profile':'ws63-pcm-gfsk1m-v1' if b'radio_profile=' in m[0] else None}
+           'radio_profile':profile.decode() if b'radio_profile=' in m[0] else None}
           for m in matches]
     identities=[(raw[:m.start()].count(b'[AUDIOCTRL] BOOT '),r['generation'],r['epoch']) for m,r in zip(matches,rows)]
     valid=(type(value) is int and value in (20,40) and bool(rows) and

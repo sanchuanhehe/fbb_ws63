@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only, bounded resumed-session evidence; never replaces PCM/M0-M5 gates."""
+from pcm_profile import dimensions
 import argparse
 import hashlib
 import json
@@ -57,13 +58,14 @@ def observe_control_timing(data):
             'pass':all(checks.values()),'checks':checks,'generations':observations,'full_acceptance':False}
 
 
-def _pcm_samples_valid(data,node,pattern_base,generation):
-    samples=re.findall(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=\d+ capture_us=(\d+) generation=(\d+) irq=0\r?\n',data)
+def _pcm_samples_valid(data,node,pattern_base,generation,period_us=10000):
+    size=dimensions(period_us);count=size//2
+    samples=re.findall(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes='+str(size).encode()+rb' crc=([0-9a-f]{8}) quality=\d+ capture_us=(\d+) generation=(\d+) irq=0\r?\n',data)
     good=len(samples)==data.count(b'[AUDIOPCM] SAMPLE ')==4 and node in (1,2)
     for seq,frame,crc,captured,g in samples:
         g=int(g);frame=int(frame)
         base=(0x8002 if node==1 else 0x1001)+(g-pattern_base)*4
-        pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
+        pcm=struct.pack(f'<{count}H',*((base+frame*count+i)&65535 for i in range(count)))
         good &= int(seq)<65536 and int(captured)>0 and g==generation and int(crc,16)==zlib.crc32(pcm)
     return bool(good and len({int(row[1]) for row in samples})==4)
 

@@ -1,0 +1,95 @@
+"""Synthetic20ms records and counterexamples; no hardware pass or clock claim."""
+import re
+import struct
+import unittest
+import zlib
+from pcm_profile import dimensions,selected,paired,expected_wire,wire_matches
+from pcm_session_evidence import duration_observation,pcm_session_checks
+from pcm_recovery_evidence import _pcm_samples_valid
+from service_config_evidence import vectors,codec,qos
+from parent_update_evidence import update_observation
+from commissioning import open_timing_observation
+import test_pcm_session_evidence as pcm_cases
+from test_pcm_session_evidence import trace
+from test_parent_update_evidence import capture
+
+
+def samples20(raw,node,deferred=False):
+    def convert(m):
+        seq,frame=int(m[1]),int(m[2]);frame%=1024
+        pcm=struct.pack('<320H',*(( (0x8002 if node==1 else 0x1001)+frame*320+i)&65535 for i in range(320)))
+        return f'SAMPLE seq={seq} frame={frame} bytes=640 crc={zlib.crc32(pcm):08x}'.encode()
+    return re.sub(rb'SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=[0-9a-f]{8}',convert,raw)
+
+
+class ProfileTest(unittest.TestCase):
+    def test_explicit_metadata_never_inferred_or_mixed(self):
+        good={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True}
+        self.assertEqual(selected({}),(10000,320,False))
+        self.assertEqual(paired({'a':good,'b':good}),(20000,640,True))
+        for key,value in [('pcm_period_us',True),('pcm_period_us',5000),('pcm_sdu_bytes',320),('pcm_sdu_bytes','640'),('pcm_20ms_experiment',1),('pcm_20ms_experiment',False)]:
+            with self.assertRaises(ValueError):selected(dict(good,**{key:value}))
+        for key in good:
+            with self.assertRaises(ValueError):selected({k:v for k,v in good.items() if k!=key})
+        with self.assertRaises(ValueError):paired({'a':good,'b':{}})
+        with self.assertRaises(ValueError):paired({'a':good})
+
+    def test_configuration_vectors_keep_other_fields(self):
+        a=codec();b=codec(20000)
+        self.assertEqual(b,a.replace(b'\x06\x02\x40\x01',b'\x06\x02\x80\x02'))
+        self.assertEqual(qos(20000),qos()[:5]+b'\x20\x4e\x00\x80\x02'+qos()[10:])
+        self.assertEqual(vectors(3,1,1,20000)[1],vectors(3,1,1)[1])
+        with self.assertRaises(ValueError):codec(5000)
+
+    def test_duration20_keeps_delivery_and_retirement_gates(self):
+        for node in (1,2):
+            raw=samples20(pcm_cases.DurationEvidence.trace(node),node).replace(b'bytes=320 period_us=10000',b'bytes=640 period_us=20000')
+            for a,b in [(b'submitted=6000',b'submitted=3000'),(b'received=6000',b'received=3000'),(b'tx_error=6000',b'tx_error=3000'),(b'consumed=5994',b'consumed=2997')]:raw=raw.replace(a,b)
+            self.assertTrue(duration_observation(raw,node,60000,20000)['pass'])
+            self.assertFalse(duration_observation(raw,node,60000)['pass'])
+            for a,b in [(b'received=3000',b'received=2996'),(b'rx_bytes=1920000',b'rx_bytes=960000'),(b'credits=2',b'credits=1'),(b'bad=0',b'bad=1'),(b'period_us=20000',b'period_us=10000')]:
+                self.assertFalse(duration_observation(raw.replace(a,b),node,60000,20000)['pass'])
+            self.assertTrue(_pcm_samples_valid(raw,node,1,1,20000))
+            self.assertFalse(_pcm_samples_valid(raw.replace(b'bytes=640',b'bytes=639'),node,1,1,20000))
+            self.assertFalse(_pcm_samples_valid(raw.replace(b'crc=',b'crc=0'),node,1,1,20000))
+
+    def test_formal_method_and_callback_scope20(self):
+        for node in (1,2):
+            for role in (0,1):
+                raw=samples20(trace(node,role),node).replace(vectors(3,1,1)[0].hex().encode(),vectors(3,1,1,20000)[0].hex().encode()).replace(b'rx_bytes=96000',b'rx_bytes=192000')
+                args=(node,role,{'local_method':17,'peer_method':33},{'peer_media':1})
+                checks,_=pcm_session_checks(raw,*args,period_us=20000)
+                self.assertTrue(all(checks.values()),checks)
+                bad,_=pcm_session_checks(raw,*args)
+                self.assertFalse(bad['pcm_method_wire'] if node==1 else bad['pcm_service_wire']);self.assertFalse(bad['pcm_callback_digests'])
+                unknown,_=pcm_session_checks(raw.replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300'),*args,period_us=20000)
+                self.assertFalse(unknown['pcm_tx_success']);self.assertTrue(unknown['pcm_completion_accounting'])
+
+    def test_actual_parent_target20_and_late_sample_guards(self):
+        for role in (0,1):
+            raw=capture(20000,role).replace(b'initial_parent_interval_us=20000 native=160 target_us=10000',b'initial_parent_interval_us=10000 native=80 target_us=20000').replace(b'from_interval=160 interval=80',b'from_interval=80 interval=160').replace(b' interval=80',b' interval=160')
+            self.assertTrue(update_observation(raw,10000,role,20000)['pass'])
+            self.assertFalse(update_observation(raw,10000,role)['pass'])
+            self.assertFalse(update_observation(raw.replace(b'interval=160 sequence',b'interval=80 sequence'),10000,role,20000)['pass'])
+            if not role:self.assertFalse(update_observation(raw.replace(b'observed_us=200',b'observed_us=99'),10000,role,20000)['pass'])
+
+    def test_experimental_marker_requires_manifest_selection(self):
+        raw=b'[AUDIOPCM] OPEN_TIMING generation=1 epoch=1 role=0 radio_profile=ws63-pcm-gfsk1m-v2-experimental iob_open_lead_events=20 seen=31 queued_us=1 proposed_us=2 accepted_us=3 constructed_us=4 ready_us=5 reference=100 instant=1720 irq=0\n'
+        self.assertTrue(open_timing_observation(raw,20,True)['pass'])
+        self.assertFalse(open_timing_observation(raw,20)['pass'])
+        for a,b in [(b'v2-experimental',b'v3'),(b'irq=0',b'irq=1'),(b'seen=31',b'seen=15')]:
+            self.assertFalse(open_timing_observation(raw.replace(a,b),20,True)['pass'])
+
+    def test_exact_wire_budget_and_source_phase(self):
+        from pcm_observation_evidence import source_origin_observation
+        wire=expected_wire(3220,20000)
+        self.assertTrue(wire_matches(wire.hex(),20000))
+        self.assertFalse(wire_matches(wire.hex(),10000))
+        for index in range(6,len(wire)):
+            changed=bytearray(wire);changed[index]^=1
+            self.assertFalse(wire_matches(changed.hex(),20000),index)
+        raw=(b'[AUDIOPCM] SOURCE_ORIGIN generation=1 producer_us=20000 origin_us=50000 pending=0 waiting=0 period_us=20000 lead_us=10000 irq=0\n'
+             b'[AUDIOPCM] SOURCE_SAMPLE slot=0 generation=1 ticket=1 index=0 generated_us=50000 before_us=50200 accepted_us=50300 irq=0\n')
+        self.assertTrue(source_origin_observation(raw,20000)['pass'])
+        self.assertFalse(source_origin_observation(raw)['pass'])
+        self.assertFalse(source_origin_observation(raw.replace(b'lead_us=10000',b'lead_us=5000'),20000)['pass'])

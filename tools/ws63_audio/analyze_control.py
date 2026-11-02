@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
+from pcm_profile import selected,expected_wire,wire_matches
 from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation, radio_sync_observation, hci_timer_observation
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
@@ -61,6 +62,7 @@ def parent_context_checks(data,node,role,acb,references):
 
 def iob_reject_payload(instant, establish=False):
     """Test profile, independent standard448-bit packing; no C codec import."""
+    if establish:return expected_wire(instant)
     fields=[(1,8),(1,8),(instant,32),(80,16),(46 if establish else 80,16),(125,16),(125,16),(1,8),
             (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
             (0x123456,24),(0x123456,24),(0,4),(0,4),(0,2),(0,2),(3,2),(3,2),
@@ -78,6 +80,7 @@ def iob_reject_payload(instant, establish=False):
 def analyze(out, *, result_path=None):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     for sn,expected in manifest['expected_boards'].items():
+        period_us,size,experimental=selected(expected)
         configured=bool(expected.get('service_channel_audit'))
         pcm_session=bool(expected.get('pcm_session_audit'))
         path=out/f'{sn}.uart.bin'; raw=path.read_bytes() if path.exists() else b''
@@ -112,7 +115,7 @@ def analyze(out, *, result_path=None):
             timeout=timeout_observation(raw,expected['parent_timeout_ms'])
             checks['initial_parent_timeout_observed']=timeout['pass']
         if pcm_session:
-            boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes=320 period_us=10000 buffer_us=60000 duration_us={expected.get("pcm_duration_ms",3000)*1000} security=plaintext time=LOCAL').encode()
+            boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes={size} period_us={period_us} buffer_us=60000 duration_us={expected.get("pcm_duration_ms",3000)*1000} security=plaintext time=LOCAL').encode()
             checks['public_pcm_boot']=raw.count(boot)==raw.count(b'[AUDIOPCM] BOOT ')==1
             checks['pcm_boot_epoch']=pcm_offset is not None
         observation_valid,observation_row=observation_checks(data,expected.get('pcm_observation_audit',False))
@@ -129,7 +132,7 @@ def analyze(out, *, result_path=None):
         property_row={}
         checks['property_manifest']=bool(expected.get('service_properties_audit'))==bool(b'PCM_PROPERTY_' in data)
         if expected.get('service_properties_audit'):
-            property_valid,property_row=property_checks(data,expected.get("service_config_audit",False),configuration_readbacks=not configured);checks.update(property_valid)
+            property_valid,property_row=property_checks(data,expected.get("service_config_audit",False),configuration_readbacks=not configured,maximum_sdu=size);checks.update(property_valid)
         config_row={}
         checks['config_manifest']=bool(expected.get('service_config_audit'))==bool(b'PCM_CONFIG_' in data)
         if expected.get('service_config_audit') and not configured:
@@ -167,8 +170,9 @@ def analyze(out, *, result_path=None):
             checker=pcm_session_checks if pcm_session else channel_checks
             # PCM BOOT precedes the control BOOT marker; retain its phase-audit
             # contract while still slicing at the actual reset boundary.
-            options={'diagnostic_build':bool(expected.get('hci_fragment_probe'))} if pcm_session else {}
+            options={'diagnostic_build':bool(expected.get('hci_fragment_probe')),'period_us':period_us} if pcm_session else {}
             extra,channel_row=checker(pcm_raw if pcm_session else data,expected['node'],native_role,service_row,property_row,**options);checks.update(extra)
+            if experimental:checks['pcm_radio_wire']=wire_matches(channel_row.get('wire',''),period_us)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
             checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1
@@ -264,7 +268,7 @@ def analyze(out, *, result_path=None):
         checks['restart_manifest']=bool(expected.get('pcm_restart_experiment'))==(b'restart=1' in pcm_raw)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if expected.get('initial_parent_interval_us') is not None and pcm_session:
-            boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role)
+            boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role,period_us)
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
@@ -277,14 +281,14 @@ def analyze(out, *, result_path=None):
                 boards[sn]['restart_observation']=restart_observation(pcm_raw,expected['node'])
             boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
             if expected.get('pcm_duration_explicit'):
-                boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'))
+                boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
             if b'TX_STARTUP_SCOPE ' in pcm_raw or b'SOURCE_SAMPLE ' in pcm_raw:
                 from pcm_observation_evidence import startup_timing_observation
-                boards[sn]['startup_timing_observation']=startup_timing_observation(pcm_raw)
+                boards[sn]['startup_timing_observation']=startup_timing_observation(pcm_raw,period_us)
             if b'[AUDIOPCM] SOURCE_ORIGIN ' in pcm_raw:
                 from pcm_observation_evidence import source_origin_observation
-                boards[sn]['source_origin_observation']=source_origin_observation(pcm_raw)
+                boards[sn]['source_origin_observation']=source_origin_observation(pcm_raw,period_us)
             if b'TX_RAW_SCOPE ' in pcm_raw or b'TX_RAW_SOURCE ' in pcm_raw:
                 boards[sn]['tx_raw_observation']=tx_raw_observation(pcm_raw)
                 boards[sn]['radio_sync_observation']=radio_sync_observation(pcm_raw)
@@ -294,7 +298,7 @@ def analyze(out, *, result_path=None):
                 boards[sn]['connection_notification_observation']=connection_notification_observation(pcm_raw)
             boards[sn]['tx_notification_observation']=tx_notification_checks(pcm_raw)
             if b'[AUDIOPCM] SOURCE_TIMING ' in raw or b'[AUDIOPCM] RX_NATIVE ' in raw:
-                boards[sn]['cadence_observation']=cadence_observation(pcm_raw)
+                boards[sn]['cadence_observation']=cadence_observation(pcm_raw,period_us)
             if b'[AUDIOPCM] DEADLINE ' in raw or b'deadline_signals=' in raw:
                 boards[sn]['deadline_observation']=deadline_observation(pcm_raw)
             if b'[AUDIOPCM] RX_PHASE ' in raw or b'rx_phase=1' in raw:
@@ -302,7 +306,7 @@ def analyze(out, *, result_path=None):
             if b'[AUDIOPCM] RX_TRACK ' in raw or b'rx_track=1' in raw:
                 boards[sn]['rx_tracking_observation']=rx_tracking_observation(pcm_raw,native_role)
         if expected.get('pcm_commissioning') is not None:boards[sn]['diagnostic_method_test']='not executed in protocol-only PCM'
-        if expected.get('iob_open_lead_events') is not None:boards[sn]['open_timing']=open_timing_observation(raw,expected['iob_open_lead_events'])
+        if expected.get('iob_open_lead_events') is not None:boards[sn]['open_timing']=open_timing_observation(raw,expected['iob_open_lead_events'],experimental)
         if expected.get('pcm_startup')=='ready-gate':boards[sn]['boot_prerequisites']=startup_observation(raw)
         if expected.get('owned_hci_timer_audit'):boards[sn]['owned_hci_timers']=hci_timer_observation(raw)
         if observation_row: boards[sn]['pcm_observation']=observation_row
@@ -347,7 +351,8 @@ def analyze(out, *, result_path=None):
     pcm_audit=any(e.get('pcm_session_audit') for e in manifest['expected_boards'].values())
     channel_pair=pcm_session_pair_matches if pcm_audit else channel_pair_matches
     same_channel=not configured_audit or (all(e.get('service_channel_audit') for e in manifest['expected_boards'].values()) and channel_pair(boards))
-    pcm_flags=not pcm_audit or all(e.get('pcm_session_audit') for e in manifest['expected_boards'].values())
+    pcm_flags=not pcm_audit or (all(e.get('pcm_session_audit') for e in manifest['expected_boards'].values()) and
+        len({selected(e) for e in manifest['expected_boards'].values()})==1)
     result={'scope':'two-board standard control transactions and native cleanup; optional normal IOB lifecycle / periodic PCM PDU exercise; NOT full PCM service/M1/security/full SLE regression',
             'pass':len(boards)==2 and all(b['pass'] for b in boards.values()) and opposite_roles and same_iob and same_map and same_transaction and same_sdu and same_service and same_properties and same_config and same_events and same_event_maps and same_channel and pcm_flags,
             'public_pcm_pair_matches':same_channel if pcm_audit else None,

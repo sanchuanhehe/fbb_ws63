@@ -1,5 +1,6 @@
 """Short public PCM session evidence, NOT M5/security/calibrated latency acceptance."""
 import re
+from pcm_profile import dimensions
 import struct
 import zlib
 from service_config_evidence import vectors
@@ -198,7 +199,8 @@ def deadline_observation(data):
             'scope':'retained single timer lease and arm retirement only; not RF, PCM rate, latency or recovery acceptance'}
 
 
-def cadence_observation(data):
+def cadence_observation(data,period_us=10000):
+    dimensions(period_us)
     """Local source/native RX accounting, never a PCM/RF or timing acceptance gate."""
     def rows(label, names, suffix=rb' irq=0\r?\n'):
         pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+suffix
@@ -213,12 +215,12 @@ def cadence_observation(data):
     if len(sources)==len(ends)==1:
         s=sources[0];submitted,missed,rejected,received=map(int,ends[0]);n=s['attempts']
         checks['source_accounting']=(0<n==submitted+rejected<=s['polls'] and
-            s['skip_events']<=missed and s['phase_max_us']<10000 and
+            s['skip_events']<=missed and s['phase_max_us']<period_us and
             s['phase_max_us']<=s['phase_sum_us']<=n*s['phase_max_us'])
         total=sum(x['missed'] for x in skips)
         checks['bounded_skip_records']=(len(skips)==data.count(b'[AUDIOPCM] SOURCE_SKIP ')==s['records']==min(8,s['skip_events']) and
             (total==missed if s['skip_events']<=8 else total<=missed) and
-            all(x['sample']==i and x['missed']>0 and x['elapsed_us']//10000==x['index'] and
+            all(x['sample']==i and x['missed']>0 and x['elapsed_us']//period_us==x['index'] and
                 0<=x['elapsed_us']<10000000 and x['gap_us']<=s['gap_max_us'] and
                 (not i or skips[i-1]['index']<x['index']) for i,x in enumerate(skips)))
     if len(native)==len(ends)==1:
@@ -350,11 +352,12 @@ def fault_deadline_checks(data):
             'scope':'Owned timer arms and deadline notifications at three fault samples; no global IRQ bound, RX cancellation or automatic PCM recovery acceptance'}
 
 
-def deferred_trace_checks(data):
+def deferred_trace_checks(data,period_us=10000):
+    size=dimensions(period_us)
     """Callback capture time, not deferred UART emission time. Local clock only."""
     def rows(pattern):return list(re.finditer(pattern+rb'\r?\n',data))
     trace=rows(rb'\[AUDIOPCM\] TRACE generation=(\d+) origin_us=(\d+) end_us=(\d+) samples=(\d+) sync_count=(\d+) sync_records=(\d+) scope=local-callback-capture irq=0')
-    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0 capture_us=(\d+) generation=(\d+) irq=0')
+    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes='+str(size).encode()+rb' crc=([0-9a-f]{8}) quality=0 capture_us=(\d+) generation=(\d+) irq=0')
     sync=rows(rb'\[AUDIOPCM\] SYNC_CAPTURE sample=(\d+) type=2 op=3 result=0 state=4 sync=([0-3]) generation=(\d+) capture_us=(\d+) irq=0')
     stack=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=6 point=1 tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 capture_us=(\d+) sample=(\d+) deferred=1 irq=0')
     headers=rows(rb'\[AUDIOPCM\] HOST_STACK_CAPTURE samples=(\d+) records=(\d+) saturated=0 irq=0')
@@ -439,7 +442,8 @@ def rx_ownership_checks(data, streams=1):
       'scope':f'{streams} stream(s) in one channel, 320B/one PDU: lifetime retirement accounted, cancellation/rejection is NOT successful receive/consume; no TX or recovery acceptance'}
 
 
-def pcm_session_checks(data, node, role, service, properties, diagnostic_build=False):
+def pcm_session_checks(data, node, role, service, properties, diagnostic_build=False,period_us=10000):
+    size=dimensions(period_us);sample_count=size//2
     def rows(pattern): return list(re.finditer(pattern+rb'\r?\n', data))
     bind,ready,retired,closed=native_channel_rows(data)
     calls=rows(rb'SERVICE_REMOTE_CALL opcode=(\d+) handle=(\d+) value=([0-9a-f]+) irq=0')
@@ -451,7 +455,7 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     events=rows(rb'\[AUDIOPCM\] EVENT type=(\d+) op=(\d+) result=(-?\d+) state=(\d+) sync=(\d+) generation=(\d+) irq=0')
     deferred=b'deferred_trace=1' in data
     sample_suffix=rb' capture_us=(\d+) generation=(\d+)' if deferred else b''
-    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=0'+sample_suffix+rb' irq=0')
+    samples=rows(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes='+str(size).encode()+rb' crc=([0-9a-f]{8}) quality=0'+sample_suffix+rb' irq=0')
     ends=rows(rb'\[AUDIOPCM\] END node=(\d+) fault=(-?\d+) submitted=(\d+) skipped=(\d+) rejected=(\d+) received=(\d+) bad=(\d+) duplicate=(\d+) sent=(\d+) tx_error=(\d+) consumed=(\d+) zero=(\d+) irq=(\d+)')
     stats=rows(rb'\[AUDIOPCM\] STATS rx_bytes=(\d+) rx_late=(\d+) rx_duplicate=(\d+) rx_reordered=(\d+) rx_overflow=(\d+) tx_used=(\d+) rx_used=(\d+) credits=(\d+) tx_high=(\d+) rx_high=(\d+) verified=(\d+) unverified=(\d+) local_max_us=(\d+)')
     stack=rows(rb'\[AUDIOPCM\] HOST_STACK tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0 irq=0')
@@ -477,7 +481,7 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     phase_suffix=rb'(?: capture_us=\d+ sample=\d+ deferred=1)?' if deferred else b''
     phases=rows(rb'\[AUDIOPCM\] HOST_STACK_PHASE phase=(\d+) point=([01]) tid=15 size=8192 peak=(\d+) current=(\d+) overflow=0'+phase_suffix+rb' irq=0')
     if deferred or b'[AUDIOPCM] TRACE ' in data or b'[AUDIOPCM] SYNC_CAPTURE ' in data:
-        observed=deferred_trace_checks(data);row['deferred_trace']=observed
+        observed=deferred_trace_checks(data,period_us);row['deferred_trace']=observed
         checks['pcm_deferred_trace']=observed['pass']
     # Historical firmware has only the final record. New boot explicitly opts
     # into phase evidence; missing/malformed phase rows cannot silently pass.
@@ -509,7 +513,7 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     checks['pcm_identity']=int(bind[0][1])==int(ready[0][1])==role and row['counts']['node']==node
     status=int(ready[0][3]);checks['pcm_native_rx']=int(ready[0][2])<256 and status<65536 and bool(status&0x8000) and not status&0x3b3f
     checks['pcm_termination']=tuple(map(int,retired[0].groups()))==((0,0,1) if node==1 else (1,1,0))
-    request={1:vectors(3,1,properties.get('peer_media',0))[0].hex(),2:'02020102',3:'030102',4:'04020102',5:'050201010201'}
+    request={1:vectors(3,1,properties.get('peer_media',0),period_us)[0].hex(),2:'02020102',3:'030102',4:'04020102',5:'050201010201'}
     response={op:(bytes((3,1,2,0)) if op==3 else bytes((op,2,1,0,2,0))).hex() for op in request}
     ops=[int(c[1]) for c in calls]
     expected=([1,2]+[3]*ops.count(3)+[4,5]) if node==1 else [3]*ops.count(3)
@@ -522,7 +526,7 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     checks['pcm_method_wire'] &= bool(starts) and starts==['0301020c']*(len(starts)-1)+['03010200']
     checks['pcm_method_order']=len(calls)==len(replies) and all(c.start()<r.start() for c,r in zip(calls,replies)) and all(
         replies[i].start()<calls[i+1].start() for i in range(len(calls)-1))
-    local_request=dict(request);local_request[1]=vectors(3,properties.get('peer_media',0),1)[0].hex()
+    local_request=dict(request);local_request[1]=vectors(3,properties.get('peer_media',0),1,period_us)[0].hex()
     local_ops=[int(c[1]) for c in local]
     local_valid=local_ops==([1,2,4,5] if node==1 else []) and all(
         c[2].decode()==local_request.get(int(c[1])) and c[3].decode()==response.get(int(c[1])) for c in local)
@@ -550,12 +554,12 @@ def pcm_session_checks(data, node, role, service, properties, diagnostic_build=F
     for s in samples:
         seq,frame=int(s[1]),int(s[2]);crc=int(s[3],16)
         source_offset=0x8002 if node==1 else 0x1001
-        pcm=struct.pack('<160H',*((source_offset+frame*160+i)&65535 for i in range(160)))
+        pcm=struct.pack(f'<{sample_count}H',*((source_offset+frame*sample_count+i)&65535 for i in range(sample_count)))
         crc_valid &= seq<65536 and frame<1000 and crc==zlib.crc32(pcm)
         row['samples'].append({'sequence':seq,'frame':frame,'crc32':f'{crc:08x}'})
     checks['pcm_callback_digests']=bool(crc_valid and len({s['frame'] for s in row['samples']})==4)
     c=row['counts'];st=row['stats']
-    checks['pcm_callback_counts']=c['fault']==c['bad']==c['duplicate']==c['irq']==0 and c['submitted']>=100 and 100<=c['received']<1000 and 0<c['consumed']<=c['received'] and st['rx_bytes']==320*c['received'] and st['verified']==0 and st['unverified']==c['consumed']
+    checks['pcm_callback_counts']=c['fault']==c['bad']==c['duplicate']==c['irq']==0 and c['submitted']>=100 and 100<=c['received']<1000 and 0<c['consumed']<=c['received'] and st['rx_bytes']==size*c['received'] and st['verified']==0 and st['unverified']==c['consumed']
     checks['pcm_completion_accounting']=c['sent']+c['tx_error']==c['submitted']
     checks['pcm_tx_success']=c['tx_error']==0
     checks['pcm_cleanup']=st['tx_used']==st['rx_used']==0 and st['credits']==2 and st['tx_high']<=8 and st['rx_high']<=12
@@ -590,16 +594,17 @@ def pcm_session_pair_matches(boards):
         dst['counts']['received']<=src['counts']['submitted'] for src,dst in ((a,b),(b,a)))
 
 
-def duration_observation(data,node,duration_ms):
+def duration_observation(data,node,duration_ms,period_us=10000):
+    size=dimensions(period_us)
     """Explicit sustained fixture; preserves every legacy aggregate criterion."""
     from pcm_recovery_evidence import _records, _pcm_samples_valid
-    valid=isinstance(duration_ms,int) and not isinstance(duration_ms,bool) and 1000<=duration_ms<=86400000 and duration_ms%10==0
+    valid=isinstance(duration_ms,int) and not isinstance(duration_ms,bool) and 1000<=duration_ms<=86400000 and duration_ms%(period_us//1000)==0
     checks={'configuration':valid,'one_boot':False,'one_session':False,'normal_lifecycle':False,
             'no_recovery_or_fault':False,'requested_interval':False,'formal_counts':False,
             'sample_crc':False,'final_pools':False}
     metrics={}
     if not valid:return {'pass':False,'checks':checks,'metrics':metrics,'full_acceptance':False}
-    boot=(f'node={node} bytes=320 period_us=10000 buffer_us=60000 duration_us={duration_ms*1000} security=plaintext time=LOCAL').encode()
+    boot=(f'node={node} bytes={size} period_us={period_us} buffer_us=60000 duration_us={duration_ms*1000} security=plaintext time=LOCAL').encode()
     checks['one_boot']=(data.count(b'[AUDIOPCM] BOOT ')==1 and data.count(boot)==1 and
         data.count(f'pcm_duration_ms={duration_ms}\r'.encode())+data.count(f'pcm_duration_ms={duration_ms}\n'.encode())==1)
     def rows(tag):return _records(data,tag)
@@ -616,14 +621,14 @@ def duration_observation(data,node,duration_ms):
         checks['normal_lifecycle']=(len(start)==len(stop)==len(release)==1 and ai<start[0][0]<stop[0]<release[0]<ei<si and
             a.get('parent')==ss.get('parent')==1 and a.get('session')==ss.get('id')==1 and
             a.get('core_generation')==t.get('generation')==start[0][1].get('generation'))
-        elapsed=t.get('end_us',0)-t.get('origin_us',0);frames=duration_ms//10
+        elapsed=t.get('end_us',0)-t.get('origin_us',0);frames=duration_ms*1000//period_us
         checks['requested_interval']=t.get('origin_us',0)>0 and duration_ms*1000<=elapsed<duration_ms*1000+7000000
         checks['formal_counts']=(e.get('node')==node and e.get('fault')==e.get('bad')==e.get('duplicate')==e.get('irq')==0 and
-            e.get('skipped')==e.get('rejected')==0 and frames<=e.get('submitted',0)<=frames+700 and
+            e.get('skipped')==e.get('rejected')==0 and frames<=e.get('submitted',0)<=frames+7000000//period_us and
             e.get('received',0)*1000>=frames*999 and 0<e.get('consumed',0)<=e.get('received',0) and
-            st.get('rx_bytes')==320*e.get('received',0) and e.get('sent',0)+e.get('tx_error',0)==e.get('submitted',-1))
+            st.get('rx_bytes')==size*e.get('received',0) and e.get('sent',0)+e.get('tx_error',0)==e.get('submitted',-1))
         checks['final_pools']=st.get('tx_used')==st.get('rx_used')==0 and st.get('credits')==2
-        checks['sample_crc']=_pcm_samples_valid(data,node,ss.get('pattern_base',0),t.get('generation'))
+        checks['sample_crc']=_pcm_samples_valid(data,node,ss.get('pattern_base',0),t.get('generation'),period_us)
         metrics={k:e.get(k) for k in ('submitted','received','consumed','bad','duplicate','zero','skipped','rejected','tx_error')}
         metrics.update(requested_ms=duration_ms,observed_local_stream_us=elapsed,received_bytes=st.get('rx_bytes'),local_max_us=st.get('local_max_us'),
             rx_late=st.get('rx_late'),rx_reordered=st.get('rx_reordered'),rx_overflow=st.get('rx_overflow'))

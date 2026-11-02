@@ -284,7 +284,8 @@ def pcm_source_checks(data,prefill,stall,timing):
     return checks
 
 
-def property_checks(data, configuration=False, *, configuration_readbacks=True):
+def property_checks(data, configuration=False, *, configuration_readbacks=True,maximum_sdu=320):
+    if type(maximum_sdu) is not int or maximum_sdu not in (320,640):raise ValueError("unknown capability maximum")
     """Actual peer read bytes, independent table vectors; not configuration/PCM acceptance."""
     ids=(0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078)
     if configuration:ids+=(0x1063,0x106f)
@@ -315,7 +316,7 @@ def property_checks(data, configuration=False, *, configuration_readbacks=True):
         if u in (0x1019,0x101f):
             source=u==0x1019
             return bytes([1 if source else 2,0x21])+handles[0x101a if source else 0x1020].to_bytes(2,'little')+handles[0x1077 if source else 0x1078].to_bytes(2,'little')
-        if u in (0x101a,0x1020):return bytes.fromhex('0100000000001401020400020102030101040102050101060240010101000000')
+        if u in (0x101a,0x1020):return bytes.fromhex('01000000000014010204000201020301010401020501010602')+maximum_sdu.to_bytes(2,'little')+bytes.fromhex('0101000000')
         return bytes([1,0,0,0])
     checks['property_values']=([int(u,16) for u,_,_,_ in reads]==list(ids) and all(int(n)==len(bytes.fromhex(v.decode())) and bytes.fromhex(v.decode())==expected(int(u,16),peer) for u,_,n,v in reads))
     extra=[(own[u],n) for u in ids[:2] for n in (4,74,4,74,4)] if configuration and configuration_readbacks else []
