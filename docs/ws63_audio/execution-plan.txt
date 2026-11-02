@@ -713,3 +713,14 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Next bounded phase timestamps (no live diagnostic print) to locate remaining
   commissioning/availability/retirement latency, then opposite fault/role tests,
   full safety/SLE/long-duration gates. M0-M5 ACTIVE; no live build/capture at record.
+
+2026-11-02 recovery timing update (goal remains ACTIVE)
+  b8c5956a records prior opposite endpoint reset (local RX5203ms,not5s PASS).
+  5f7f6738 adds bounded,deferred local control phase observations,74 sanitizer
+  groups and41 tools pass; both PCM and ordinary diagnostic builds verified.
+  New G-reset campaign recovers6000 formal PCM frames each direction,zero new
+  content/duplicate/late/fill errors,but local fault->RX5362ms. See
+  reconnect-manager.txt for phase intervals and immutable evidence943 files.
+  Next:reduce demonstrated retirement/setup overhead using actual protocol
+  completion and readiness boundaries; retain original timing/security/SLE and
+  M0-M5 requirements. Do not repeat bit13 sampling as a recovery fix.

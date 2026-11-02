@@ -898,3 +898,50 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   Source/hash evidence:artifacts/ws63-audio/control-timing-build-evidence-20261102-r1/result.json.
   Reproduce with preceding60s/parent2000 build commands replacing output names.
   Hardware validation is separate; M0-M5 remains ACTIVE.
+
+2026-11-02 control-phase candidate hardware: one G reset, same physical roles
+  Source5f7f6738f9f2065272a34f971c01dcca76c5a9d1; G23121305/T23121301.
+  Signed SHA256 G=e66e6587f9293e65569ee3cfc9806f1439a3f4cca1b20ebe7f75804b582a125f
+  T=aff4c7c7e6bbd4a0ff1a30cd25426e1f42fc57e44bf1afe1959c7dcccef6f857.
+  Both flash-pcm-control-timing-node{1,2}-20261102-r1 report reset/flash exit0
+  and image/package hashes match archived builds; no device-readback claim.
+  control-pcm-control-timing-reset-client-20261102-r1: same --client-serial
+  23121305 --seconds90 --reset-client-after-stream-ms1000; 320B/10ms,60ms
+  cache,2 credits,parent native200 unchanged. Campaign finishes its observation
+  deadline, original aggregate FAIL exactly replays with archived analyzer.
+  Survivor T old fault=-7,submitted136,RX/consumed125,zero3,bad/duplicate0.
+  Actual REARM_POOLS fence quiet before generation2; not a whole vendor/EM audit.
+  New G/T submitted6000/6005,formal callbacks6000/6000,consumed5994/5997,
+  skipped/rejected/content/duplicate/late/reordered/overflow/zero0. Final pools0,
+  credit2; sampled Host peak2920/8192B both. Local RX-consume maximum67957/60357us
+  (T statistics cumulative across epochs), no calibrated E2E claim.
+  Independent formal recovery scope PASS; RECOVERY_BEGIN2651ms, formalRX5362ms
+  after survivor fault. Local5s still FAIL; peer-ready5s UNVERIFIED.
+  New timing record is reported only after final PCM END; survivor2 generations,
+  reset G1 post-reset generation, dropped/invalid0. Independent parser PASS for
+  survivor record integrity/monotonicity/quiet output. Pre-reset G RAM lost.
+  T observed intervals (microseconds, same board clock):
+    fault->media quiet 1918202; media->protocol quiet127065;
+    protocol quiet->endpoint rearmed344080; rearmed->retry258749;
+    new ready->parent1101766; parent->bound64955;
+    bound->commission573190; commission->formal RX observed960938.
+  CT_FAULT is captured before FAIL UART but after the stack checkpoint, while
+  reconnect.loss_ms is set earlier at fail() entry;
+  CT_RX is the Host observation before the existing RECOVERY_PCM print. Thus
+  CT fault->RX5358915us and legacy5362ms have different capture points/rounding;
+  do not silently replace either metric. All include intervening execution and
+  existing diagnostic output; they are not pure radio/controller timings.
+  enable-return minus init-enter is21398us on survivor and21241us on reset G;
+  init-enter is about3.146s after each local boot. No cross-clock subtraction.
+  This localizes remaining work to retirement,peer availability,service discovery
+  and configuration/OPEN/START. Current proposal() chooses anchor40 parent
+  intervals plus20 ticks ahead; for sampled80-tick parents this is402500us from
+  that captured reference, not a proof that all of commission->RX is idle.
+  Audit actual LLCP/control transactions and readiness dependencies before
+  reducing either lead or boot wait. Do not bypass fences or shrink loss timers.
+  Static startup chain extracts:startup-init-chain-20261102-r1/{functions.asm,result.json}.
+  Evidence:control-timing-reset-client-evidence-20261102-r1/result.json pins943
+  files including build/source,flash,UART,archived full replay,recovery/timing
+  analysis and startup extracts. Reproduce via existing campaign and
+  pcm_recovery_evidence.py RUN --output NEW.json; verify_evidence.py index INDEX.
+  No physical role swap,5s guarantee,long-test,security or ordinary SLE RF PASS.

@@ -738,3 +738,13 @@ Deferred PCM clock report (2026-11-02)
   repaired f8f65564 samples are deferred until media quiet. These observations meet
   the local7KiB engineering margin only for these runs, not all security/exception/
   concurrent SLE/ROM paths. Raw evidence:deferred-clock-hardware-evidence-20261102-r1.
+
+Control-phase timing candidate 2026-11-02 (5f7f6738)
+  build-pcm-control-timing-node{1,2}-20261102-r1: selected OPEN reservation2432B
+  unchanged; component SRAM inputs71106B,writable71092B,264B more than f8f655641.
+  Two fixed14-time generation records plus counters; no heap/per-frame logging.
+  Model74 groups pass; static audit is not a complete indirect/ROM stack bound.
+  One G-reset recovery campaign shows sampled schedule_loop peak2920/8192B both,
+  not an all-error/security upper bound. Builds/audits/source hashes and hardware
+  are separately pinned in control-timing-build-evidence-20261102-r1 and
+  control-timing-reset-client-evidence-20261102-r1.
