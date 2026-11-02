@@ -54,7 +54,9 @@ typedef struct {
     uint32_t source_sample_count;
     struct { uint64_t generated,before,accepted;uint32_t ticket,index; } source_samples[4];
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
-    uint64_t trace_end;
+    /* START callback opens the duplex capture window. TX source alignment may
+     * move origin into the future; valid peer RX does not wait for local TX. */
+    uint64_t trace_start,trace_end;
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
     struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
@@ -187,7 +189,7 @@ static void event_inner(void *u,const audio_event *e)
         ++endpoint.sync_count;
         return;
     }
-    if(endpoint.origin && !endpoint.trace_end &&
+    if(endpoint.trace_start && !endpoint.trace_end &&
        (e->type!=AUDIO_EVENT_COMPLETE || e->operation==AUDIO_STOP))endpoint.trace_end=uapi_tcxo_get_us();
     osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
         e->type,e->operation,e->result,e->state,e->sync,e->generation);
@@ -209,6 +211,7 @@ static void event_inner(void *u,const audio_event *e)
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
+        endpoint.trace_start=endpoint.origin;endpoint.trace_end=0;
         if(endpoint.origin>UINT64_MAX-100000u) { endpoint.fault=AUDIO_E_RESOURCE;break; }
         endpoint.source_alignment_deadline=endpoint.origin+100000u;
         endpoint.source_alignment_pending=1;endpoint.source_origin_wait=1;
@@ -219,7 +222,7 @@ static void event_inner(void *u,const audio_event *e)
         if(completed_cycles>=2) { endpoint.fault=AUDIO_E_RESOURCE;break; }
         cycles[completed_cycles].generation=endpoint.tx.generation;
         cycles[completed_cycles].origin=endpoint.origin;
-        endpoint.trace_end=0;endpoint.last_poll=endpoint.origin;
+        endpoint.last_poll=endpoint.origin;
         endpoint.seen=0;endpoint.ramp_valid=0;
 #endif
         break;
@@ -345,7 +348,7 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
     if(SOURCE_DURATION_US%format->interval_us)return AUDIO_E_UNSUPPORTED;
     endpoint.context=context;endpoint.node=node;endpoint.session=1;endpoint.format=*format;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 rx_ledger=1 restart=%u %s\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker);return AUDIO_OK;
 }
 static void report_identity(const pcm_endpoint_state *e,const char *prefix)
@@ -389,7 +392,7 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     }
 #endif
     osal_printk("[%s] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",prefix,
-        e->trace_generation,(unsigned long long)e->origin,(unsigned long long)e->trace_end,
+        e->trace_generation,(unsigned long long)e->trace_start,(unsigned long long)e->trace_end,
         e->sample_count,e->sync_count,e->sync_count<8?e->sync_count:8);
     for(unsigned i=0;i<e->sample_count;i++)
         osal_printk("[%s] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u capture_us=%llu generation=%u irq=0\r\n",prefix,

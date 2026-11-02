@@ -21,6 +21,7 @@ static uint32_t attached_parent=1;
 static unsigned rearm_calls,reenter,report_count,retired_lines;
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
+static unsigned long long reported_trace_origin;
 long osal_get_current_tid(void) { return task_id; }
 audio_result audio_ws63_host_rearm(uint32_t parent)
 {
@@ -64,6 +65,10 @@ int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
     int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (unsigned)n<sizeof(line));
+    if(strstr(line,"[AUDIOPCM] TRACE ")) {
+        unsigned generation;
+        assert(sscanf(line,"[AUDIOPCM] TRACE generation=%u origin_us=%llu",&generation,&reported_trace_origin)==2);
+    }
     if(strstr(line,"[AUDIOPCM] END "))++report_count;
     if(strstr(line,"[AUDIOPCM_RETIRED]"))++retired_lines;
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
@@ -93,6 +98,7 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
+    reported_trace_origin=0;
     deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=0;
 #if !WS63_AUDIO_PCM_RESTART
     memset(&retired_reports,0,sizeof(retired_reports));
@@ -168,6 +174,28 @@ static void full_lifecycle(unsigned node)
     assert(!core.stats.tx_used && !core.stats.rx_used && !endpoint.bad && !endpoint.irq);
     assert(!deadline_active);
     assert(endpoint.trace_end==endpoint.origin+3000000 && !stream_prints);
+}
+static void rx_before_local_source(unsigned node)
+{
+    init(node);
+    uint64_t source=endpoint.origin;
+    /* init's last real clock read was START/alignment at1000000. Advancing to
+     * this instant is monotonic; the peer may send before our future TX phase. */
+    clock_us=source-683;
+    inject(0,0,0);
+    assert(endpoint.received==1 && !endpoint.submitted && !endpoint.bad);
+    assert(endpoint.samples[0].captured==clock_us && clock_us<source);
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && deadline_due==source);
+    clock_us=source;
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.submitted==1 && endpoint.source_samples[0].generated==source);
+    clock_us=source+TEST_PCM_INTERVAL_US*3u;
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==1 && !stream_prints && !endpoint.fault);
+    assert(reported_trace_origin<=endpoint.samples[0].captured);
+    assert(reported_trace_origin==1000000 && endpoint.origin==source);
+    assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
 }
 static void backpressure_and_starvation(void)
 {
@@ -271,6 +299,7 @@ static void fault_rearm_endpoint(unsigned node)
     assert(report_count==1 && endpoint.phase==PARKED && !endpoint.fault && !endpoint.pending);
     assert(endpoint.session==2 && endpoint.node==node && endpoint.context==&core && !endpoint.submitted && !endpoint.received);
     assert(!endpoint.sample_count && !endpoint.sync_count && !endpoint.seen && !endpoint.pattern_base_generation);
+    assert(!endpoint.trace_start && !endpoint.trace_end);
     assert(core.generation==old_generation+1 && core.stats.rx_accepted==lifetime_rx && !deadline_active);
     assert(endpoint.accepted_base==lifetime_rx);
 #if WS63_AUDIO_PCM_RESTART
@@ -302,6 +331,8 @@ static void fault_rearm_endpoint(unsigned node)
     assert(retired_reports.slots[0].endpoint.context==NULL);
     assert(retired_reports.slots[0].endpoint.session==1 && retired_reports.slots[0].endpoint.fault==AUDIO_E_DATA);
     assert(retired_reports.slots[0].endpoint.received==1);
+    assert(retired_reports.slots[0].endpoint.trace_start<endpoint.trace_start);
+    assert(retired_reports.slots[0].endpoint.trace_start<=retired_reports.slots[0].endpoint.samples[0].captured);
     ++endpoint.received; /* changing the new session cannot alter the snapshot */
     assert(retired_reports.slots[0].endpoint.received==1);
     --endpoint.received;
@@ -427,6 +458,7 @@ static void report_capacity(void)
 }
 int main(void)
 {
+    rx_before_local_source(1);rx_before_local_source(2);
     report_capacity();
     initial_source_alignment();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */

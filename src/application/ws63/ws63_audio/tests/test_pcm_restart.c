@@ -29,10 +29,15 @@ static void one_cycle(unsigned node,unsigned c)
     uint8_t pcm[320]={0};audio_rx_info info={.sequence=999,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     assert(audio_backend_receive(&core,old,pcm,&info)==AUDIO_E_STALE);
     if(c==0) {
+        uint64_t previous_trace_start=endpoint.trace_start,previous_trace_end=endpoint.trace_end;
         assert(endpoint.phase==START);clock_us+=1000;
         assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
         assert(endpoint.phase==STREAM && deadline_active && deadline_gen==2);
+        assert(endpoint.trace_start==clock_us && endpoint.trace_start>previous_trace_start &&
+            endpoint.trace_start>previous_trace_end && !endpoint.trace_end);
+        uint64_t new_trace_start=endpoint.trace_start;
         align_source();
+        assert(endpoint.trace_start==new_trace_start && endpoint.trace_start<endpoint.origin);
     }
 }
 int main(void)

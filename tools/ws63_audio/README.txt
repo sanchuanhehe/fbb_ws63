@@ -1950,3 +1950,14 @@ Same-ticket native TX residency (2026-11-03)
   observation separately. Build/flash/campaign commands retain their documented
   device effects above. No new control command or capability is introduced.
   Ownership, tests, budget and evidence: docs/ws63_audio/tx-credit-ledger.txt.
+
+Duplex callback capture-window origin (2026-11-03)
+  BOOT trace_origin=start means TRACE origin_us is the immutable local START
+  callback time. SOURCE_ORIGIN origin_us remains the future TX source phase.
+  A valid peer RX can precede that local TX phase; it must still follow START.
+  No parser/gate was relaxed. Old trials retain their emitted origins and FAIL.
+  Reproduce the endpoint/fault/restart models with test_host.py NEW --sanitize;
+  default and explicit20ms build/capture commands above are unchanged. Only the
+  flash/campaign commands access/reset devices. Analysis is read-only and local
+  timing never establishes synchronized one-way latency. See
+  docs/ws63_audio/deferred-stream-trace.txt for the exact failed trial and fix.

@@ -1,3 +1,10 @@
+双向捕获窗口起点修正预算（2026-11-03，基线9b9c0248）
+===================================================
+stack-trace-origin-20261103-r1：OPEN选定2432B不变，event16B、report_full128B、
+endpoint_poll16B入口均不变。SRAM输入76335B、可写76321B，较64e475b6增加24B，
+仅endpoint及两份故障snapshot各8B；非SRAM代码/只读113662B。不增加任务/堆/EM
+或时钟读取。仍不是完整峰值/RAM预算；候选硬件水位待测。见deferred-stream-trace.txt。
+
 TX同包持有观测预算（2026-11-03，基线f55cdaad）
 ============================================
 stack-tx-residency-20261103-r1：OPEN选定2432B不变，ws63_native_tx_take32B、

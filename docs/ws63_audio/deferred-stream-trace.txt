@@ -1,3 +1,58 @@
+Duplex capture-window origin correction — 2026-11-03
+==================================================
+Baseline9b9c0248. Previous installed64e475b6 produced a valid T callback at
+3616202us, before its local TX source phase3616885us. The latter replaced the
+START callback's original endpoint.origin during source alignment, and report_full
+incorrectly reused it as TRACE's capture lower bound. See control-pcm20-tx-residency-
+20261103-r1 raw UART and tx-credit-ledger.txt. This is not evidence of late/invalid
+RX, nor an explanation for that trial's missing frames or unknown TX outcomes.
+
+Fix: endpoint.trace_start is captured from the existing START-time clock read,
+before future source alignment, and immutable within that stream generation.
+TRACE origin_us now uses trace_start; SOURCE_ORIGIN origin_us and TX timestamps
+continue to use endpoint.origin, the chosen local source phase. BOOT explicitly
+labels trace_origin=start. No extra clock reads, payload changes, timer, radio,
+credit, buffer or ownership change. Existing STOP/fault closes trace_end; each
+new START opens a new window, and parked/rearmed endpoint state clears it.
+Fault snapshot copies retain their own old window independent of a new session.
+
+The checker is unchanged: callback/SYNC/stack capture timestamps must remain
+within TRACE origin..end, in order and with the correct generation; emission
+must remain after release. No retrospective origin is inferred from the first
+sample and no historical FAIL is changed. This is local observation, not source
+sample generation time, peer-ready time, air time or synchronized E2E latency.
+
+Reproduction first: host-trace-origin-before-20261103-r1 failed exactly the10ms
+and20ms endpoint groups at reported_trace_origin<=first_rx_capture;83 others pass.
+Fix: host-trace-origin-20261103-r2 passes85/85 ASan+UBSan groups, including both
+nodes receiving683us before local source generation, unchanged first TX timestamp,
+quiet reporting/resource recovery, old fault snapshot isolation, and fresh window
+after normal STOP/START. r1 also passed; r2 adds explicit restart-window assertions.
+69 unchanged Python evidence tests pass (trace-origin-tools-20261103-r1.log).
+Old hardware trial independently replays exactly to its original FAIL, including
+trace/ordering failure; see independent-replay-trace-origin.json in its run dir.
+
+Three builds and static budgets are indexed in trace-origin-evidence-20261103-r1;
+commands, ELF/map/firmware, source/test snapshots and hashes are retained there
+and in build-pcm20-trace-origin-node{1,2}-20261103-r1 and
+build-pcm-trace-origin-baseline-20261103-r1. Hardware validation of this correction
+is pending; previous firmware's successful retirement does not validate this one.
+M0–M5 remains active. Next test the corrected window on actual duplex PCM while
+retaining the missing-frame, credit-causality, unknown TX and STALE investigations.
+
+Candidate signed SHA256 (all three build manifests verified):
+  build-pcm20-trace-origin-node1-20261103-r1:
+    5da0e495142534a21920bf98cc5ba522b5703a1dabf777d6e0f1393cbb090d89
+  build-pcm20-trace-origin-node2-20261103-r1:
+    bcb87643dd5e154eb0a6d52ac1259d9a2b40df98fc42b3496453168fc21bc320
+  build-pcm-trace-origin-baseline-20261103-r1:
+    bfb42607bbe5b8c7b139979a219a3ff27a657b88e722c2926b19ed112947e1af
+Reproduce: test_host.py NEW --sanitize; build_audio.py with the existing20ms
+README flags (omit --pcm-20ms-experiment for default10ms); stack_audit.py BUILD
+NEW_OUTPUT; verify_evidence.py index artifacts/ws63-audio/trace-origin-evidence-20261103-r1/evidence-index.json.
+
+Earlier implementation and evidence:
+
 Deferred streaming observation — 2026-11-01
 
 Evidence and scope
