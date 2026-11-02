@@ -148,6 +148,22 @@ audio_result audio_session_backend_follow(audio_session_backend *b,int enable)
     return r;
 }
 static audio_result release_channel(audio_session_backend *b,const audio_session_observation *s);
+audio_result audio_session_backend_peer_format(audio_session_backend *b,audio_pcm_format *out)
+{
+    if(!b || !out)return AUDIO_E_ARGUMENT;
+    if(!b->attached || b->initiator || !b->follow || b->released || b->fault)return AUDIO_E_STATE;
+    if(b->active || audio_get_state(b->context)!=AUDIO_DISCOVERED)return AUDIO_E_BUSY;
+    audio_session_observation s;audio_result r=audio_service_session_observe(&s);
+    if(r!=AUDIO_OK)return r;
+    if(s.generation!=b->parent_generation)return AUDIO_E_STALE;
+    if(s.fault)return s.fault;
+    if(s.follow_epoch || s.pending_opcode || s.configured!=3)return AUDIO_E_BUSY;
+    if(audio_ws63_pcm_format_supported(&s.format[0])!=AUDIO_OK ||
+       audio_ws63_pcm_format_supported(&s.format[1])!=AUDIO_OK ||
+       s.format[0].interval_us!=s.format[1].interval_us || s.format[0].sdu_bytes!=s.format[1].sdu_bytes)
+        return AUDIO_E_UNSUPPORTED;
+    *out=s.format[0];return AUDIO_OK;
+}
 static audio_result configure(audio_session_backend *b,const audio_session_observation *s)
 {
     if(b->reconfiguring) {
@@ -285,6 +301,11 @@ audio_result audio_session_backend_poll(audio_session_backend *b)
             return r==AUDIO_OK || retry(r)?r:fault(b,r);
         }
         if(state==AUDIO_DISCOVERED) {
+            /* Bind the fresh public generation while the successful RELEASE
+             * response is still held. A peer may CONFIGURE/OPEN immediately
+             * after that response; it must not inherit old media callbacks. */
+            r=bind_media(b,&s);
+            if(r!=AUDIO_OK)return retry(r)?r:fault(b,r);
             r=audio_service_session_follow_ready(b->parent_generation,s.follow_epoch);
             if(r!=AUDIO_OK)return retry(r)?r:fault(b,r);
         }

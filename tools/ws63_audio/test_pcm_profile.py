@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches,source_lead
+from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches,source_lead,capture_budget_ms
 from pcm_session_evidence import duration_observation,pcm_session_checks
 from pcm_recovery_evidence import _pcm_samples_valid
 from service_config_evidence import vectors,codec,qos
@@ -23,6 +23,50 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_reconfiguration_build_rejects_mixed_modes_before_work(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for extra in ([],['--pcm-session','--pcm-restart'],['--pcm-session','--pcm-recovery'],
+                      ['--pcm-session','--pcm-20ms-experiment'],
+                      ['--pcm-session','--initial-parent-interval-us','20000'],
+                      ['--pcm-session','--pcm-stop-node','2'],
+                      ['--pcm-session','--pcm-fail-node','1'],
+                      ['--pcm-session','--pcm-media-loss-node','2'],
+                      ['--pcm-session','--hci-fragment-probe']):
+            with self.subTest(extra=extra),tempfile.TemporaryDirectory() as tmp, \
+                 patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused','--pcm-reconfigure',*extra]), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_reconfiguration_pair_and_two_stream_capture_budget(self):
+        b={'pcm_reconfigure_experiment':True,'pcm_session_audit':True,
+           'pcm_duration_ms':3000,'pcm_duration_explicit':True,'initial_parent_interval_us':10000}
+        pair={'a':b,'b':b}
+        self.assertEqual(campaign_profile(pair),(10000,320,False))
+        self.assertEqual(capture_budget_ms(pair),21000)
+        default=dict(b,pcm_duration_ms=1000,pcm_duration_explicit=False)
+        self.assertEqual(capture_budget_ms({'a':default,'b':default}),17000)
+        self.assertEqual(capture_budget_ms({'a':{},'b':{}}),0)
+        single=dict(b,pcm_reconfigure_experiment=False)
+        self.assertEqual(capture_budget_ms({'a':single,'b':single}),18000)
+        for key,value in [('pcm_reconfigure_experiment',False),('pcm_reconfigure_experiment',1),
+                          ('pcm_session_audit',1),('initial_parent_interval_us',20000),
+                          ('pcm_restart_experiment',True),('pcm_recovery_experiment',True),
+                          ('pcm_stop_test_node',2),('pcm_media_loss_node',1),
+                          ('pcm_fail_acquisition',2),('pcm_preinit_stop_probe',True),('hci_fragment_probe',True)]:
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                campaign_profile({'a':b,'b':dict(b,**{key:value})})
+        with self.assertRaises(ValueError):campaign_profile(pair,peer_reset=True)
+        for key,value in [('pcm_duration_ms',4000),('pcm_duration_ms',True),('pcm_duration_ms',0),
+                          ('pcm_duration_ms',1001),('pcm_duration_ms',86400010),
+                          ('pcm_duration_explicit',False),('pcm_duration_explicit',1)]:
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                capture_budget_ms({'a':b,'b':dict(b,**{key:value})})
+
     def test_source_lead_is_explicit_build_policy(self):
         base={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True}
         changed=dict(base,pcm_source_lead_us=5000,pcm_source_5ms_lead_experiment=True)

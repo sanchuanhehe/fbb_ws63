@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import campaign_profile,source_lead
+from pcm_profile import campaign_profile,source_lead,capture_budget_ms
 import hashlib
 import json
 import re
@@ -137,6 +137,7 @@ def main():
                       'parent_timeout_ms':m.get('parent_timeout_ms'),
                       'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
+                      'pcm_reconfigure_experiment':m.get('pcm_reconfigure_experiment',False),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
                       'pcm_stop_test_node':m.get('pcm_stop_test_node'),
                       'pcm_media_loss_node':m.get('pcm_media_loss_node'),
@@ -155,11 +156,9 @@ def main():
                       'identity_scope':'expected installed image; not device readback'}
     try:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
-    durations=[v['pcm_duration_ms'] for v in expected.values()]
-    if any(v['pcm_duration_explicit'] for v in expected.values()):
-        if len(set(durations))!=1 or not all(v['pcm_duration_explicit'] for v in expected.values()):
-            p.error('explicit duration must match on both boards')
-        if a.seconds*1000<durations[0]+15000:p.error('capture must cover duration plus15s setup/cleanup margin')
+    try:minimum_capture=capture_budget_ms(expected)
+    except ValueError as error:p.error(str(error))
+    if a.seconds*1000<minimum_capture:p.error('capture must cover every stream plus15s setup/cleanup margin')
     try:
         initial_interval=paired_initial_interval(expected)
         timeout_profile=paired_timeout(expected)

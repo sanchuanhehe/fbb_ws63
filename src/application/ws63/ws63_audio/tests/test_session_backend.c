@@ -109,6 +109,7 @@ audio_result audio_service_session_follow_ready(uint32_t generation,uint32_t epo
 {
     assert(!irq && tid==15 && follow_enabled && generation==observation.generation);
     assert(epoch && epoch==observation.follow_epoch && audio_get_state(context)==AUDIO_DISCOVERED);
+    assert(observation.stream_generation==context->generation);
     assert(!context->stats.tx_used && !context->stats.rx_used && context->stats.credits==2);
     ++follow_acknowledged;observation.follow_epoch=0;return AUDIO_OK;
 }
@@ -290,6 +291,15 @@ int main(void)
     poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !follow_acknowledged);
     poll();assert(audio_get_state(context)==AUDIO_DISCOVERED && !follow_acknowledged);
     poll();assert(follow_acknowledged==1 && !observation.follow_epoch && context->generation==next_stream);
+    audio_pcm_format selected,saved;memset(&selected,0xa5,sizeof(selected));saved=selected;
+    assert(audio_ws63_host_peer_format(&selected)==AUDIO_E_BUSY && !memcmp(&selected,&saved,sizeof(selected)));
+    observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);
+    observation.format[1].interval_us=5000;
+    assert(audio_ws63_host_peer_format(&selected)==AUDIO_E_UNSUPPORTED && !memcmp(&selected,&saved,sizeof(selected)));
+    observation.format[1]=observation.format[0];
+    irq=1;assert(audio_ws63_host_peer_format(&selected)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_ws63_host_peer_format(&selected)==AUDIO_OK && selected.interval_us==TEST_PCM_PERIOD);
+    observation.configured=0;
     /* Only now may a peer CONFIGURE be followed. No competing outbound
      * RELEASE/CONFIGURE was sent; media remains off until fresh OPEN/START. */
     request(AUDIO_CONFIGURE);poll();assert(audio_get_state(context)==AUDIO_DISCOVERED);

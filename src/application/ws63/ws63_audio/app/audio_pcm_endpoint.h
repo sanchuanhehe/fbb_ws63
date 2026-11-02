@@ -5,7 +5,9 @@
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
 /* Private endpoint configuration, not platform/radio capability admission.
- * Copied before attachment; immutable through rearm. No live reconfiguration. */
+ * Copied before attachment and retained through fault rearm. The explicit
+ * normal-reconfiguration fixture may adopt an admitted peer format only after
+ * successful public RELEASE/DISCOVER; it does not expand platform support. */
 audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node,
     const audio_pcm_format *format);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */

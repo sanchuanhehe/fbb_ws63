@@ -1,9 +1,33 @@
+Normal same-format reconfiguration fixture (experimental, default OFF)
+  build_audio.py NEW --control-node NODE --service-db --service-properties
+    --service-config --service-channel --pcm-session --pcm-reconfigure
+    --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+    --startup-policy ready-gate
+  Join the lines; NODE is 1 or 2. Use TMPDIR under the ignored artifacts tree as
+  in the configured-session-channel.txt commands. Python3 and existing SDK/
+  compiler are required. Inputs: component source/config/SDK; outputs: source
+  snapshots, ELF/map, signed firmware, manifest and link audits under artifacts/.
+  Build/test commands do NOT flash/reset. test_host.py NEW --sanitize adds real
+  endpoint/core two-cycle models with mocked service/radio boundaries.
+  Two 320B/10ms streams use normal READY CONFIGURE/passive follow on one parent;
+  no20ms/5ms support, no reset between streams, no runtime app-stop support in
+  this fixed fixture. --pcm-duration-ms is PER stream (default1000ms here).
+  control_campaign.py resets/captures the authorized pair: matching new-mode
+  builds only, at least twice the per-stream duration +15s. Fault/recovery/
+  restart/20ms fixtures cannot be mixed. analyze_control.py deliberately marks
+  reconfiguration evidence unsupported until the multi-channel ledger exists;
+  raw capture is not acceptance. Existing baseline verdicts are preserved.
+  Python checks (one line): PYTHONPATH=tools/ws63_audio python3 -m unittest
+    test_pcm_profile test_control test_control_campaign
+  Read-only inputs are synthetic/recorded logs; outputs are test results/JSON.
+  Full scope, candidate hashes and limitations: docs/ws63_audio/configured-session-channel.txt.
+
 Passive public follow: test_host.py NEW --sanitize covers same-parent held
 RELEASE response, public RELEASE/DISCOVER, real retirement fences, cancellation
 and deadlines at both ready and response submission. Models only; native radio
 boundaries remain stubs. build_audio.py's PCM link audit checks coordinator ->
 follow_ready -> reuse. Default endpoint does NOT enable audio_ws63_host_follow;
-there is no enabled two-board follow campaign yet. Sources/SDK are inputs;
+explicit --pcm-reconfigure enables a two-cycle candidate (not hardware-validated). Sources/SDK are inputs;
 logs, snapshots and firmware go to artifacts/. These commands only build/test,
 never flash/reset devices. Evidence, exact command and remaining endpoint work:
 docs/ws63_audio/configured-session-channel.txt, passive follow section.

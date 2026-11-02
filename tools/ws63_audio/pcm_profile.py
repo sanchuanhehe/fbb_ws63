@@ -39,6 +39,16 @@ def paired(expected):
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     profile=paired(expected)
+    reconfigure=[b.get('pcm_reconfigure_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in reconfigure) or reconfigure[0]!=reconfigure[1]:
+        raise ValueError('matching explicit reconfiguration modes required')
+    if reconfigure[0]:
+        incompatible=('pcm_restart_experiment','pcm_recovery_experiment','pcm_stop_test_node',
+                      'pcm_media_loss_node','pcm_fail_acquisition','pcm_preinit_stop_probe','hci_fragment_probe')
+        if (profile[2] or peer_reset or
+                any(b.get('pcm_session_audit') is not True or b.get('initial_parent_interval_us',10000)!=10000
+                    or any(b.get(k) for k in incompatible) for b in expected.values())):
+            raise ValueError('normal reconfiguration requires two baseline10ms PCM builds without fault fixtures')
     if profile[2]:
         fixtures=('pcm_restart_experiment','pcm_stop_test_node','pcm_media_loss_node',
                   'pcm_fail_acquisition','pcm_preinit_stop_probe','hci_fragment_probe')
@@ -48,6 +58,21 @@ def campaign_profile(expected,peer_reset=False):
                 for k in ('pcm_session_audit','pcm_recovery_experiment')):
             raise ValueError('20ms peer reset requires two explicit public PCM recovery builds')
     return profile
+
+
+def capture_budget_ms(expected):
+    """Two-cycle fixture durations are per stream; no device access here."""
+    campaign_profile(expected)
+    boards=list(expected.values())
+    explicit=[b.get('pcm_duration_explicit',False) for b in boards]
+    reconfigure=boards[0].get('pcm_reconfigure_experiment',False)
+    if not any(explicit) and not reconfigure:return 0 # preserve legacy capture policy
+    durations=[b.get('pcm_duration_ms') for b in boards]
+    if (any(type(v) is not bool for v in explicit) or explicit[0]!=explicit[1] or
+            any(type(v) is not int or v<1000 or v>86400000 or v%10 for v in durations) or
+            durations[0]!=durations[1]):
+        raise ValueError('per-stream duration and explicit policy must match on both boards')
+    return durations[0]*(2 if reconfigure else 1)+15000
 
 
 def expected_wire(instant,period_us=10000):

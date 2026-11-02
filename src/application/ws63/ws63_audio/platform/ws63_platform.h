@@ -11,6 +11,9 @@ audio_result audio_ws63_host_poll(void);
  * response. The endpoint must retain its parent and await fresh configuration.
  * This does not enable a new PCM period or itself restart media. */
 audio_result audio_ws63_host_follow(int enable);
+/* Passive DISCOVERED state only; copy the actual fully configured peer AP
+ * pair after platform admission. BUSY/errors leave output unchanged. */
+audio_result audio_ws63_host_peer_format(audio_pcm_format *);
 /* After a task-local producer returns, dispatch queued public copies in this
  * same Host turn. One bounded existing poll, never a wait or an ISR callback.
  * Other-task submissions still use the existing notification/wake path. */

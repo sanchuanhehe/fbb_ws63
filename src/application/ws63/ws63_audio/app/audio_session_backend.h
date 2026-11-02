@@ -19,6 +19,7 @@ audio_result audio_session_backend_request(void *,audio_operation,uint32_t,uint3
 audio_result audio_session_backend_transmit(void *,uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t);
 audio_result audio_session_backend_poll(audio_session_backend *);
 audio_result audio_session_backend_follow(audio_session_backend *,int enable);
+audio_result audio_session_backend_peer_format(audio_session_backend *,audio_pcm_format *);
 /* Does not initiate cleanup/reconnection. Exact old parent must be fully
  * detached and core drained; failures retain every field and resource. */
 audio_result audio_session_backend_rearm(audio_session_backend *,uint32_t parent_generation);

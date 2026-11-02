@@ -269,6 +269,12 @@ def analyze(out, *, result_path=None):
             live_checks,live_samples,map_rows=live_map_checks(data,native_role,native_sed_map)
             checks.update(live_checks)
         checks['restart_manifest']=bool(expected.get('pcm_restart_experiment'))==(b'restart=1' in pcm_raw)
+        if expected.get('pcm_reconfigure_experiment') or b'pcm_reconfigure=1' in data:
+            checks['reconfiguration_manifest']=bool(expected.get('pcm_reconfigure_experiment'))==(b'pcm_reconfigure=1' in data)
+            # Single-channel checks cannot certify two normal OPEN/RELEASE
+            # transactions under one parent. Retain raw capture until the
+            # dedicated multi-channel ledger exists; never borrow baseline pass.
+            checks['pcm_reconfiguration_evidence_supported']=False
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
         if expected.get('initial_parent_interval_us') is not None and pcm_session:
             boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role,period_us)

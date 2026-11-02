@@ -101,11 +101,11 @@ static void init_for_parent(unsigned node,uint32_t parent)
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
     reported_trace_origin=0;
     deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=0;
-#if !WS63_AUDIO_PCM_RESTART
+#if !WS63_AUDIO_PCM_TWO_CYCLES
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
     cancel_result=timer_quiet=transport_quiet=source_origin_result=AUDIO_OK;source_origin_invalid=0;task_id=15;attached_parent=parent;
-#if WS63_AUDIO_PCM_RESTART
+#if WS63_AUDIO_PCM_TWO_CYCLES
     memset(cycles,0,sizeof(cycles));completed_cycles=0;
 #endif
     audio_backend b={.capabilities=(AUDIO_BACKEND_REQUIRED^AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT,
@@ -303,7 +303,7 @@ static void fault_rearm_endpoint(unsigned node)
     assert(!endpoint.trace_start && !endpoint.trace_end);
     assert(core.generation==old_generation+1 && core.stats.rx_accepted==lifetime_rx && !deadline_active);
     assert(endpoint.accepted_base==lifetime_rx);
-#if WS63_AUDIO_PCM_RESTART
+#if WS63_AUDIO_PCM_TWO_CYCLES
     assert(!completed_cycles && !cycles[0].generation && !cycles[0].received);
 #endif
     unsigned old_transmissions=transmissions;
@@ -327,7 +327,7 @@ static void fault_rearm_endpoint(unsigned node)
     assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(0,0,0);
     assert(endpoint.submitted==1 && endpoint.received==1 && !endpoint.bad && !endpoint.duplicates);
     assert(core.stats.rx_accepted==lifetime_rx+1); /* lifetime not reset */
-#if !WS63_AUDIO_PCM_RESTART
+#if !WS63_AUDIO_PCM_TWO_CYCLES
     assert(retired_reports.used==1 && !retired_lines);
     assert(retired_reports.slots[0].endpoint.context==NULL);
     assert(retired_reports.slots[0].endpoint.session==1 && retired_reports.slots[0].endpoint.fault==AUDIO_E_DATA);
@@ -353,7 +353,7 @@ static void fault_rearm_endpoint(unsigned node)
     unsigned printed=retired_lines;assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && retired_lines==printed);
 #endif
 
-#if WS63_AUDIO_PCM_RESTART
+#if WS63_AUDIO_PCM_TWO_CYCLES
     clock_us=endpoint.origin+1000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
@@ -364,7 +364,7 @@ static void fault_rearm_endpoint(unsigned node)
 static void application_stop(unsigned node)
 {
     init(node);
-#if WS63_AUDIO_PCM_RESTART
+#if WS63_AUDIO_PCM_TWO_CYCLES
     assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_E_UNSUPPORTED);
 #else
     assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
@@ -444,7 +444,7 @@ static void initial_source_alignment(void)
 }
 static void report_capacity(void)
 {
-#if !WS63_AUDIO_PCM_RESTART
+#if !WS63_AUDIO_PCM_TWO_CYCLES
     /* Isolated metadata capacity model; not simulated RF acceptance. */
     init(1);endpoint.fault=AUDIO_E_DATA;
     for(unsigned i=0;i<3;i++) {

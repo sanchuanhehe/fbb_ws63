@@ -409,7 +409,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly):
+def audit_pcm_session_link(disassembly,reconfigure=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -484,6 +484,15 @@ def audit_pcm_session_link(disassembly):
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if reconfigure:
+        edges.update({
+            'endpoint_enables_passive_follow':('audio_pcm_endpoint_attach','audio_ws63_host_follow'),
+            'follow_enters_public_coordinator':('audio_ws63_host_follow','audio_session_backend_follow'),
+            'follow_sets_actual_service_fence':('audio_session_backend_follow','audio_service_session_follow'),
+            'endpoint_waits_real_peer_format':('pcm_endpoint_poll_owned','audio_ws63_host_peer_format'),
+            'peer_format_enters_coordinator':('audio_ws63_host_peer_format','audio_session_backend_peer_format'),
+            'peer_format_reads_actual_owner':('audio_session_backend_peer_format','audio_service_session_observe'),
+        })
     checks={}
     for label,(caller,callee) in edges.items():
         found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -561,12 +570,15 @@ def main():
     p.add_argument('--pcm-stop-node',type=int,choices=(1,2),help='test-only: node requests stop from its 40th formal PCM RX callback; excludes automatic restart')
     p.add_argument('--pcm-fail-node',type=int,choices=(1,2),help='test-only: fail one connected attempt on this node after a successful acquisition')
     p.add_argument('--pcm-fail-after',type=int,choices=range(7),help='with --pcm-fail-node:0 connected cache,1 SSAP,2 catalog,3 properties,4 LLCP,5 service,6 channel')
+    p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.pcm_reconfigure and (not a.pcm_session or a.pcm_restart or a.pcm_recovery or a.pcm_20ms_experiment or a.initial_parent_interval_us==20000 or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
+        p.error('--pcm-reconfigure requires baseline10ms PCM and excludes recovery/other fixtures')
     if a.iob_open_lead_events is not None and not (a.service_channel and a.pcm_session):p.error('--iob-open-lead-events requires service-channel PCM')
     if a.initial_parent_interval_us is not None and not a.pcm_session:p.error('--initial-parent-interval-us requires PCM')
     if a.initial_parent_interval_us==20000 and (a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):p.error('initial20ms parent experiment excludes other failure/restart fixtures')
@@ -634,6 +646,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
+    env['WS63_AUDIO_PCM_RECONFIGURE']=str(int(a.pcm_reconfigure))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
     env['WS63_AUDIO_IOB_OPEN_LEAD_EVENTS']=str(a.iob_open_lead_events or 40)
     env['WS63_AUDIO_INITIAL_PARENT_US']=str(a.initial_parent_interval_us or 10000)
@@ -685,8 +698,10 @@ def main():
         raise RuntimeError('IOB lifecycle campaign marker mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Public PCM experiment marker mismatch')
+    if (b'pcm_reconfigure=1' in raw.read_bytes())!=a.pcm_reconfigure:
+        raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if a.pcm_session:
-        expected_duration=a.pcm_duration_ms or (1000 if a.pcm_restart else 3000)
+        expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
         source_policy=b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
@@ -734,7 +749,7 @@ def main():
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -797,13 +812,14 @@ def main():
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
-        'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
+        'pcm_duration_ms':a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000),
         'pcm_20ms_experiment':a.pcm_20ms_experiment,
         'pcm_period_us':20000 if a.pcm_20ms_experiment else 10000,
         'pcm_sdu_bytes':640 if a.pcm_20ms_experiment else 320,
         'pcm_source_5ms_lead_experiment':a.pcm_source_5ms_lead,
         'pcm_source_lead_us':5000 if a.pcm_source_5ms_lead or not a.pcm_20ms_experiment else 10000,
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
+        'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,

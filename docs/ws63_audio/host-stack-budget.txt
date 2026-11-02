@@ -1,3 +1,16 @@
+正常重配置端点候选预算（2026-11-03；基线cb71d1584）
+===================================================
+stack-endpoint-reconfigure-20261103-r1（显式node2）：选定OPEN路径2416B，
+endpoint poll80B、attach32B、peer_format80B、backend poll80B。
+音频SRAM输入74110B/可写74096B；非SRAM代码/只读115360B。
+stack-endpoint-reconfigure-baseline-20261103-r1（默认node1含恢复）：OPEN2432B，
+endpoint poll64B、attach32B、backend poll80B；peer_format被GC。
+SRAM输入76387B/可写76373B，与前默认基线相同；非SRAM代码/只读116232B。
+显式候选与默认的差异含恢复/报告fixture裁剪，不能称为通用内存优化收益。
+无新增任务、堆、PCM池或EM；以上不含厂商对象、对齐、动态/任务栈、Controller EM，
+选定路径不含所有ROM/间接调用/上下文/异常分支，不能替代8KiB任务的实际水位。
+本次没有硬件水位结果。源码、候选哈希及证据见configured-session-channel.txt首节。
+
 被动跟随屏障预算（2026-11-03，基线791b8973c）
   stack-passive-follow-20261103-r2：service method64B、poll272B、reuse32B、
   follow_ready16B、backend poll80B；选定OPEN2432B不变。

@@ -1,3 +1,66 @@
+同格式正常重配置端点候选（2026-11-03；基线cb71d1584）
+====================================================
+Goal ACTIVE；本节是可构建的两轮同格式实验入口，不是两板或M0～M5通过。
+当前无线参数问题复核见fixed-radio-profile-audit.txt；不重复已完成的准入/表修复。
+
+- 新显式--pcm-reconfigure，默认关闭，仍仅320B/10ms、23/46槽、60ms缓存、2credit。
+  两轮各由正常STOP及READY CONFIGURE协调；发起端走既有真实RELEASE/退休/配置，
+  被动应用保留同父链，公共RELEASE后由backend发起DISCOVER，端点不重复发起。
+  此DISCOVER复用存活父链的目录；不声称完成一次新的空口发现或10↔20切换。
+- 修正被动跟随竞态：在放行被保留的RELEASE响应之前，将媒体回调绑定到已清理后
+  的新公共代次。仍检查真实静止/父绑定/epoch；不允许对端立即OPEN时继承旧回调。
+- 新只读peer_format接口从真实服务观察获取已准入双AP格式，仅Host任务、被动
+  DISCOVERED且无并行操作时可用。BUSY不写输出、不延长期限；异常不强制清资源。
+  端点等待实际已准入配置，2s固定期限；第二轮开始前关闭follow以正常最终释放。
+- 复用原STOP/START实验的两轮有界计数/样本，增加CYCLE_WINDOW标识各代次回调窗。
+  每代次四个旁路CRC；正常PCM线上不加私有头。源准备时相与回调窗口分开记录。
+  两轮模式的应用主动stop接口仍返回UNSUPPORTED（沿用原固定两轮fixture限制），
+  不据此宣称完成任意时刻停止/取消。默认端点主动stop路径不变。
+- 显式duration为每轮时长；控制任务预算取两轮，采集前置校验要求两端同模式/
+  同时长并留2×duration+15s。不能与恢复、故障、旧restart或20ms实验混用。
+- 构建审计要求实际链接endpoint→follow→service及endpoint→peer_format→observe。
+  新模式验收器明确pcm_reconfiguration_evidence_supported=false；现有单通道
+  校验不认证同父链多OPEN/RELEASE，不用新模式绕过原交付/时延/资源指标。
+
+本阶段实际验证：
+- host-endpoint-reconfigure-20261103-r2：90/90 ASan+UBSan模型通过；LSan沿既有
+  环境约束关闭。新端点/core模型两应用角色各100帧×2，旧句柄拒绝、代次1→3→5、
+  固定超时、池归零/credit2；backend模型检查新回调绑定先于响应。服务/无线边界
+  为桩，不能作为真实两板协调证明。r1早期结果也保留，不冒充最终版本。
+- tools-endpoint-reconfigure-20261103-r4.log：110项Python测试通过，覆盖不匹配
+  模式、非法时长、采集预算、构建混合模式拒绝和新模式不得误判通过。
+- 旧control-pcm-release-response-20261103-r1完整报告重放与
+  independent-replay-stack-scope.json完全相同，原FAIL保留；本次输出为
+  replay-endpoint-reconfigure-baseline-20261103-r2.json。
+- 三候选SDK构建及链接审计通过（显式各78边、默认72边）：
+  build-pcm-reconfigure-node1-20261103-r1：
+  3df44c654db42474b17db19ff54f769beff149387d7e354b8826eb06272cc3b7
+  build-pcm-reconfigure-node2-20261103-r2：
+  81f5b640be2acec7c5bf8afa9a5df6c0cd19296d234601c4c698dcefadfd2981
+  build-pcm-reconfigure-baseline-20261103-r1：
+  99d77ecc4c0bcd53360a52456a33bd937b8c32821ce72260095009e8ebc653bf
+  以上SHA256均为ws63-audio-sign.bin；manifest含构建命令、源快照及基线+差异哈希。
+  早期node2-r1不是最终候选；未烧录。栈/内存范围详见host-stack-budget.txt首节。
+- 本阶段无设备I/O、烧录、复位或新RF结果；未打断实验。最近实际两板记录仍为
+  下节56fba734固件，不将此处候选构建转写为已部署。TX仍UNCONFIRMED。
+
+复现：仓库根目录，Python3/CMake/Clang/SDK；所有产物在artifacts/ws63-audio/。
+主机：python3 tools/ws63_audio/test_host.py NEW --sanitize
+构建（合为一行，NODE为1或2；只构建，不操作设备）：
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp"
+python3 tools/ws63_audio/build_audio.py NEW --control-node NODE --service-db
+--service-properties --service-config --service-channel --pcm-session --pcm-reconfigure
+--pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+--startup-policy ready-gate
+默认对照移除--pcm-reconfigure，增加--pcm-recovery --pcm-duration-ms 60000替换原时长。
+原始证据endpoint-reconfigure-evidence-20261103-r1保存来源补丁、源码、summary、
+evidence-index.json及verification.json；本地提交号在commit.json，或git log查本节。
+只读完整性校验：python3 tools/ws63_audio/verify_evidence.py index EVIDENCE/evidence-index.json
+
+下一步先补同父链多channel/代次的独立账本，再测正常两轮与角色交换；然后接父
+周期正常更新和10↔20事务。两板非法配置/分片/加密容量、主动取消、资源异常、
+恢复、安全、完整SLE、校准时延及长测仍开放。5ms/2.5ms未加入能力。
+
 被动公共会话跟随屏障（2026-11-03；基线791b8973c）
 =================================================
 Goal ACTIVE，M0～M5及两板正常重配置未完成。本阶段是显式启用的协调基础，
