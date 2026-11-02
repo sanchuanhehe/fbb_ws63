@@ -312,3 +312,74 @@ Validation, artifacts/ws63-audio/:
 
 Reproduction uses the existing serial build, host-test, stack and timer commands
 above with fresh names; no new hardware-control tool or approval is required.
+
+2026-11-02 Host timer lifetime audit: node fence is insufficient
+--------------------------------------------------------------
+Evidence is static, not a reproduced use-after-free or parameter activation.
+Pinned common c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5;
+pinned Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+Formal extraction now available through existing audit_timer.py --host-lifetime.
+Artifacts:host-timer-lifetime-audit-20261102-r1/result.json plus fsm.c.obj,
+fsm-relocations.asm and nm-bounded target functions. Earlier manual extraction
+abi-parent-timeout-lifetime-20261102-r1 retained. Target build:
+build-pcm-boot-gate-hour-node1-20261102-r1,sourcee638a7521,application SHA256
+86f5dbff3e1ab92cb487b2b75ce4260ba834564e430c750d9620e7ea5f7416a6.
+
+Direct object evidence (section-relative offsets)
+  gle_hci_command_check_send:allocates4B timeout payload at+0x34,stores opcode
+  as16bit atpayload+2 at+0x74;timer_add_lite+0x92 uses hci_fsminst,event1,2000ms,
+  callbackgle_hci_command_rtx. Creation failure uses g_gle_fsminst and external
+  queue+0xbc with gle_fsm_free_arg. Opcode-only fallback remains to fence.
+  timer_add_lite in commonfsm:allocates28B list payload;stores instance+8,
+  callback+12,original argument+16,kernel timer handle+20,event+24;cookie at+0
+  equals bitwiseNOT node pointer. osTimerNew gets timer_expire_lite and this
+  28B node pointer, not the4B HCI argument directly.
+  timer_expire_lite+0x8 preserves node as queue argument; +0x10 selects
+  timer_expire_in_sch_lite for BOTH execution and cleanup; +0x1a enqueues.
+  timer_del_lite+0x30 gets node from kernelhandle+28; +0x36 saves argument+16;
+  +0x3c zeros kernel argument,+0x40 calls osTimerDelete,+0x50 zeros28B node,
+  +0x60 frees node-8,returns saved original argument. HCIremove+0x30 calls it;
+  reason258 skips normal argument-free because timeout path has freed it.
+  timer_expire_in_sch_lite+0x18 reads node cookie before any live ownership
+  proof. Then checks node+20 kernel handle,its+28 exact node and+32 callback.
+  +0x52/+0x56 clear both references;+0x62 invokes actual callback;+0x6c frees
+  node-8;+0x76 deletes kernel timer. Native mutex covers these selected paths;
+  that serialization does not itself prove a previously queued pointer is live.
+
+Final ELF proves two different queue boundaries
+  timer_expire_lite0x32f654,size30:at0x32f66e jumps to ORIGINAL
+  fsm_event_func_external0x32f5ea. Same-object reference bypasses --wrap.
+  gle_hci_command_check_send0x34c90c,size188:failure fallback0x34c9b0 calls
+  __wrap_fsm_event_func_external0x26030e. Current wrapper only owns ACBreceive
+  and parameter-request callbacks,not the HCI timeout fallback.
+  gle_hci_command_rtx0x34cb3c,size132 frees4B argument at0x34cb6e,finds a
+  current command byopcode,then jumps to wrapped node removal at0x34cbba.
+  Native node removal and callback completion cannot close an independently
+  queued timer obligation. Ordinary queue/global-empty readings are inadequate.
+
+Derived risk and implementation requirements (not observed hardware failure)
+  A raw timer-node pointer can be queued before timer deletion; the listed
+  deletion/expiry code does not alone establish removal of that external event.
+  A later cookie read may touch retired storage; pointer/cookie equality cannot
+  distinguish same-address reuse by itself. Full OS timer callback/delete races,
+  queue rejection/cleanup and allocator reuse must be proven or guarded.
+  Intercepting only gle_hci_command_rtx,or only current external queue wrapper,
+  is insufficient: normal expiry reaches and dereferences common timer state
+  first. A fix needs identity before raw-node retirement,immutable generation for
+  delayed events,task-only execution/cancellation,explicit4B payload ownership,
+  and quiescence across kernel callback,Host queue and native command removal.
+  Preserve unrelated SLE timers and native error responses. Do not free/zero
+  uncertain borrowed resources or enable640B admission based on this audit.
+  Next implementation must audit LiteOS osTimerDelete callback guarantees and
+  choose a version-controlled common boundary or an owned selected-HCI timer
+  adapter. Neither approach is installed by this evidence-only tool change.
+
+Validation and reproduction (no device access)
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit
+  python3 tools/ws63_audio/audit_timer.py BUILD NEW --host-lifetime
+  Two tests pass:existing packed ROM remap counterexamples plus actual edge
+  extractor tests rejecting missing/ambiguous/out-of-text targets and changed
+  normal-expiry boundary. Selected ELF edges and pinned ROM patch audit pass;
+  this means version/edge extraction,not memory safety or hardware updatePASS.
+  Normal320B one-hour candidate remains unchanged during this work. Full parent
+  update/20ms/640B and security/RF acceptance remain unfinished.

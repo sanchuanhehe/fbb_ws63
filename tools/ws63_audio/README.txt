@@ -1755,3 +1755,14 @@ Boot prerequisite comparison (experimental, default unchanged)
   Build archive additionally includes SDK main.c. Startup checks neither bypass
   RF/PCM acceptance nor prove complete native readiness. Campaign/serial_flash
   retain documented reset/flash effects; these helpers do not access devices.
+
+Host command timer lifetime audit (read-only)
+  python3 tools/ws63_audio/audit_timer.py BUILD NEW --host-lifetime
+  In addition to pinned ROM/remap checks, extracts pinned common fsm.c.obj with
+  relocations and selected nm-sized ELF call edges. Needs bundled RISC-V ar/
+  objdump/nm,Python3,saved ROM and build ELF. Outputs artifacts/ws63-audio/NEW/.
+  No flash/reset/device access. PASS establishes only expected versions/edges;
+  it does not establish safe timeout cancellation or parent parameter activation.
+  Current normal expiry bypasses external --wrap while allocation-failure
+  fallback reaches it. See docs/ws63_audio/parent-parameter-abi.txt. Test:
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit

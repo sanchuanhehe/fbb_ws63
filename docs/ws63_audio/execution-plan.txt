@@ -791,3 +791,11 @@ mapping. Native losswatch0 is not zero-error evidence. Next:bounded descriptor
 error/SDU identity correlation,keeping10ms/60ms baseline. Original aggregate
 FAIL retained;do not replace protocol/security/longtest requirements with this
 startup success. Evidence boot-gate-baseline-evidence-20261102-r1(1013files).
+
+2026-11-02 next protocol boundary:normal common Host timer expiry bypasses the
+existing external queue wrapper;allocation-failure fallback uses it. Native
+command-node retirement is insufficient for delayed timer ownership. Pinned
+object/ELF evidence and repair requirements in parent-parameter-abi.txt;formal
+audit_timer.py --host-lifetime and negative edge tests added. Not a runtime
+parameter-update success or proven UAF. Preserve320B baseline while auditing
+kernel callback/delete guarantees before enabling20ms/640B admission.

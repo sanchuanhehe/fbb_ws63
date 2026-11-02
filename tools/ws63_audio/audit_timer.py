@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 import struct
 import subprocess
-from prepare_overlay import ROOT, TOOL
+from prepare_overlay import ROOT, TOOL, COMMON_LIB, COMMON_PIN, HOST_LIB, HOST_PIN
+from stack_audit import instructions
 from provenance import repository_state
 
 ROM_PIN='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
@@ -31,13 +32,38 @@ def patch_check(data, target):
     return {'file_offset':hex(pos),'cmp_file_offset':hex(cmp+12+8*4),'rom_entry':hex(entry&~1),'target':hex(decoded)}
 
 
+
+def host_lifetime_edges(assembly, symbols):
+    """Selected text-bound edges only; no claim of cancellation/ABA safety."""
+    expected={
+        'gle_hci_command_check_send':('timer_add_lite','__wrap_fsm_event_func_external'),
+        'gle_hci_command_rtx':('gle_hci_command_remove',),
+        'timer_expire_lite':('fsm_event_func_external',),
+        'timer_expire_in_sch_lite':('btos_free','osTimerDelete'),
+        'timer_del_lite':('btos_free','osTimerDelete'),
+    }
+    parsed=instructions(assembly);functions={}
+    for name,targets in expected.items():
+        matches=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] '+re.escape(name)+r'$',symbols,re.M)
+        if len(matches)!=1:raise ValueError('missing/ambiguous Host timer function '+name)
+        start,size=(int(v,16) for v in matches[0])
+        rows=[(a,op,args) for a,op,args in parsed if start<=a<start+size]
+        edges={target:[hex(a) for a,op,args in rows if op in ('jal','jal16','j','j16','call','tail')
+                       and '<'+target+'>' in args] for target in targets}
+        if not all(edges.values()):raise ValueError('Host timer edge changed: '+name)
+        functions[name]={'address':hex(start),'size':size,'edges':edges,'instructions':rows}
+    return {'scope':'pinned selected native timer edges, not lifetime safety or parameter activation',
+        'functions':functions,'normal_expiry_uses_unwrapped_queue':True,
+        'allocation_failure_uses_wrapped_queue':True,'full_acceptance':False}
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);p.add_argument('--host-lifetime',action='store_true',help='also extract pinned common FSM and selected HCI timer edges, not a safety proof');a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(exist_ok=False)
     report={'scope':'static ROM/packed patch evidence, NOT timing/coexistence/hardware acceptance','repository':repository_state(),'commands':[],'inputs':{},'outputs':{}}
-    def run(name,cmd):
-        report['commands'].append(list(map(str,cmd)));v=subprocess.check_output(cmd);(out/name).write_bytes(v);report['outputs'][name]=hashlib.sha256(v).hexdigest();return v.decode()
+    def run(name,cmd,binary=False):
+        report['commands'].append(list(map(str,cmd)));v=subprocess.check_output(cmd);(out/name).write_bytes(v);report['outputs'][name]=hashlib.sha256(v).hexdigest();return v if binary else v.decode()
     try:
         elf=a.build/'ws63-audio.elf';binary=a.build/'ws63-audio.bin';objdump=TOOL/'riscv32-linux-musl-objdump'
         for f in (a.rom,elf,binary,CFG,objdump,TOOL/'riscv32-linux-musl-nm',Path(__file__)):
@@ -58,6 +84,17 @@ def main():
         run('btc-clock-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x13648e','--stop-address=0x1364d6',a.rom])
         for name in ['timer_patch_init','hal_timer_v150_get_current_value_ram','timer_update_timers_time_patch']:
             run(name+'.asm',[objdump,'-d','--disassemble='+name,elf])
+        if a.host_lifetime:
+            for lib,pin in ((COMMON_LIB,COMMON_PIN),(HOST_LIB,HOST_PIN)):
+                report['inputs'][str(lib)]=hashlib.sha256(lib.read_bytes()).hexdigest()
+                if report['inputs'][str(lib)]!=pin:raise ValueError('Host timer library version changed')
+            run('fsm.c.obj',[TOOL/'riscv32-linux-musl-ar','p',COMMON_LIB,'fsm.c.obj'],binary=True)
+            run('fsm-relocations.asm',[objdump,'-dr',out/'fsm.c.obj'])
+            selected=[]
+            for name in ('gle_hci_command_check_send','gle_hci_command_rtx','timer_expire_lite',
+                         'timer_expire_in_sch_lite','timer_del_lite'):
+                selected.append(run(name+'.asm',[objdump,'-d','--disassemble='+name,elf]))
+            report['host_lifetime']=host_lifetime_edges('\n'.join(selected),symbols)
         report['pass']=True
     except (OSError,ValueError,KeyError,subprocess.CalledProcessError) as e:report['pass']=False;report['error']=str(e)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps({'pass':report['pass'],'result':str(out/'result.json'),'error':report.get('error')}))
