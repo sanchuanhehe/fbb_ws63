@@ -748,3 +748,11 @@ Control-phase timing candidate 2026-11-02 (5f7f6738)
   not an all-error/security upper bound. Builds/audits/source hashes and hardware
   are separately pinned in control-timing-build-evidence-20261102-r1 and
   control-timing-reset-client-evidence-20261102-r1.
+
+First-OPEN timing/lead20 candidate (444a9818,2026-11-02)
+  Component SRAM71162B,writable71148B (+56B to5f7f6738 for first-OPEN metadata).
+  Selected OPEN reservation2432B unchanged in both stack-open-lead20-node audits;
+  both timer audits pass. Real lead20/40 consumer models included in75 sanitizer
+  groups. Two opposite endpoint reset campaigns sampled Host peak2920/8192B on
+  both devices. This is not a security/exception/indirect-call peak bound.
+  Build and hardware evidence:open-lead-{build,hardware}-evidence-20261102-r1.

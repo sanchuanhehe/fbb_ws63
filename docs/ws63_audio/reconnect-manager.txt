@@ -981,3 +981,62 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   Reproduce:preceding PCM build flags plus --iob-open-lead-events 20. Both nodes must match.
   Build/source/model index:artifacts/ws63-audio/open-lead-build-evidence-20261102-r1/result.json.
   Hardware outcome separate below; M0-M5 ACTIVE and local5s remains unresolved.
+
+2026-11-02 lead20 hardware comparison (444a9818)
+  G23121305 / T23121301; same physical mapping, two opposite endpoint nRESET
+  campaigns, NOT exchanged hardware roles. Signed application SHA256:
+  G571480ac4c3eae0dfc1eafddd09823e6d83c206ad122b3dad196cdc34d69ae66
+  T45194ad94a5d3cef84a37aeca6a75342924c8806a8c3a9841898435cabd05a0a.
+  Flash image/package identities verified, reset/flash exit0; no readback claim.
+  Campaigns control-pcm-open-lead20-reset-{client,server}-20261102-r1 use
+  --client-serial 23121305 --seconds 90 and respectively
+  --reset-client-after-stream-ms 1000 / --reset-server-after-stream-ms 1000.
+  Both ended observation_deadline (90.186774s /90.152057s); both original full
+  FAIL results exactly replay with archived analyzers. Independent recovery and
+  first-OPEN timing record integrity pass, without rewriting original gates.
+
+  Reset G:survivor T old fault=-7,submitted127,RX/consume116,zero3,bad/duplicate0.
+  Old native watch closed139,missing8,loss0; not sync-loss/reacquisition proof.
+  New G/T submitted6000/6005,formalRX6000/6000,consumed5994/5997. Both new streams
+  have skipped/rejected/bad/duplicate/late/reordered/overflow/zero0.
+  Old REARM_POOLS listed resources0,credit2 before generation2; final public
+  pools0,credit2. New radio missing/loss0. Host sampled peak2920/8192B both.
+  T RECOVERY_BEGIN2644ms,formalRX5183ms; local5s FAIL,peer-ready bound UNVERIFIED.
+  New ready->parent1097933us,parent->bound68033us,bound->commission583915us,
+  commission->formalRX779763us (previous40 candidate960938us).
+  T accepted-indication->constructed1489us/1882us (old/new),constructed->ready
+  188634us/187446us; post-reset G ACK->constructed1446us,ready198124us later.
+  G proposal reference38320,instant39940,delta1620*125us=202500us, as configured.
+
+  Reset T:survivor G old fault=-3,submitted165,RX/consume115,zero43,bad/duplicate0.
+  Old radio closed179,missing49,loss1,lost1,recovered0,expired0. This observed
+  loss plus later new-session recovery is NOT same-ISO widened-window recovery;
+  original STATE-fault instruction/cause remains unresolved.
+  New G/T submitted6000/6005,formalRX6000/6000,consumed5994/5997; new skipped,
+  rejected,bad,duplicate,late,reordered,overflow,zero all0. Old and final listed
+  pools0,credit2; new native missing/loss0; Host sampled peak2920/8192B both.
+  G RECOVERY_BEGIN2259ms,formalRX4540ms: one local5s PASS,not the100-fault gate
+  or peer-ready proof. Fault->media quiet1510942us,media->protocol quiet127280us,
+  protocol quiet->rearmed362379us,rearmed->retry255783us. New ready->parent
+  1027629us,parent->bound73727us,bound->commission498879us,commission->RX670658us.
+  G ACK->constructed1427/1929us,constructed->ready198128/197963us (old/new);
+  reset T indication->constructed1499us,constructed->ready188085us.
+  G first proposal->ACK10259/10041us; raw reference/instant deltas both1620 ticks.
+
+  These records support a working20-event candidate and about200ms observed
+  construction-to-ready wait in these lifetimes. They do not establish worst-case
+  negotiation delay/guard margin or an isolated causal recovery saving: RF phase,
+  startup and retirement vary, and the new retirement metadata adds UART output.
+  Build default remains40 pending broader role,load,security and recovery tests.
+  Local RX-consume maxima about60..68ms remain uncalibrated,not<=100ms E2E proof.
+  Reset endpoint pre-reset RAM records are absent and excluded,not inferred from
+  its fresh boot. Old full TX/vendor heap/EM accounting remains incomplete.
+  Evidence:artifacts/ws63-audio/open-lead-hardware-evidence-20261102-r1/result.json,
+  953 hashed files include three builds,models,stack/timer audits,flash records,
+  both raw captures,independent recovery/OPEN timing and exact full replays.
+  Remaining recovery work:preserve old-generation evidence while removing heavy
+  synchronous diagnostic reporting from retry-critical cleanup; inspect service
+  discovery/configuration scheduling and verified startup readiness. Do not
+  merely shorten supervision,skip discovery or remove publication guards.
+  M0-M5 remains ACTIVE; no security,ordinary SLE RF,long-duration or role-swap
+  acceptance claimed by these two60s resumed streams.

@@ -724,3 +724,15 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Next:reduce demonstrated retirement/setup overhead using actual protocol
   completion and readiness boundaries; retain original timing/security/SLE and
   M0-M5 requirements. Do not repeat bit13 sampling as a recovery fix.
+
+2026-11-02 lead20 comparison (444a9818; default40 retained)
+  Real ACK/parent/map/publication checks unchanged; future instant20 parent
+  cycles is opt-in and paired/linked checked. 75 sanitizer groups,43 tools pass.
+  Two opposite endpoint resets on G305/T301 recover6000 formal PCM frames per
+  direction without new content/duplicate/late/fill errors. Local recovery
+  5183ms(T survivor) fails5s;4540ms(G survivor) passes that single-run check only.
+  Reconnect-manager records phase evidence,missing reset-RAM boundaries and
+  953-file reproducible index. No physical-role swap,peer-ready calibration,
+  security,ordinary SLE RF or long-test completion. Next remove demonstrated
+  synchronous cleanup-report overhead while preserving old resource evidence,
+  then continue remaining M0-M5 protocol/security/640B and original acceptance.
