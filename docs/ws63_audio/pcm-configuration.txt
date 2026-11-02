@@ -1,3 +1,65 @@
+640B role-swapped hardware comparison (2026-11-03)
+=================================================
+Same immutable2275e5e3a production candidates, no rebuild or timing/credit/cache
+change. G23121301/node1 signed6c92b0d61b05e258f5ea4a605cd015a046bd30689a0de2535b801d9b1dab8a62;
+T23121305/node2 signed58bf077aec0efd86f67175508e222ab32586bda2c6a36ebf0913d3cef444d720.
+Both application0x230000 flash metadata exit0. Tools5e90a54f1, audit7ecc8807.
+Raw run control-pcm20-swapped-20261103-r1 retains90.043s after both resets,
+including60s normal PCM. No controlFAIL/recovery in this run. No firmware change.
+
+G normal parent update80->160, reference48->60, confirmed-requested127981us;
+T observes160 without local request. Both real READY records have the same wire:
+0101f4650000a00058007d007d00010000000000002456341256341200f0800228204e00e204873a140b1611555555005555550001016807
+Native map0000f8ffffffffffff0f differs from the earlier1f80ffffffffffffff0f.
+This is a role-swapped observational comparison, not a single-variable RF
+experiment: map/anchor and time-dependent radio environment also differ.
+
+G/T submitted3000/3002; formal callback2997/3000; consumed2994/2998;
+RXbytes1918080/1920000; bad0/0, duplicate0/0, zero-fill2/0;
+rejected0/0, skipped0/0, late/reorder/overflow0/0. Local RX->consume maximum
+70484/61057us, not calibrated end-to-end latency. Each accepted callback was
+checked by the endpoint; independent tooling verifies four retained sample CRCs.
+Do not infer a matched per-SDU RF loss or deadline-delivery ratio from these
+start/stop totals. G zero-fill remains a real failure;640B stability not passed.
+Original aggregateFAIL and old short-window pcm_callback_counts/pcm_tx_success
+failures retained. Duration counters alone pass both sides; that observation
+explicitly excludes deadline ratio, calibrated E2E and overall acceptance.
+
+Resource accounting: submitted=programmed=returned=collected3000/3002,free2,
+queued/inflight/DONE0; public TX/RXused0/credits2. Channel native/TX/RX/associated/
+queued/inflight/TXPD/buffers0; T terminationACK1/G terminationRX1. Parent normal
+retirement ready1/fault0. Task stack sampled peak2920/8192 both, overflow0,
+not a complete worst-case bound. All TX outcomes remainUNCONFIRMED; no inference
+that retirement proves peer RX or air ACK. TXPD+8 bit13 bounded samples remain0.
+
+RX descriptors3017/3017; G errorbit0 at event42 and1582 (ordinal43/1583), T errors0.
+Earlier2733/2745 error ordinals do not repeat. T program->retire maximum12127us
+instead of prior31945/31960us; G12194us. Retirement->collection max2008/1233us.
+No sample correlates the missing PCM with a particular native error by ticket;
+no conclusion of board fault, deterministic wrap, drift or interference yet.
+Existing phase recorder fills its16 slots with first4 and every32 through384;
+it does not retain error-triggered phase/window metadata, even for event42.
+Next useful instrumentation is bounded error-triggered phase snapshots and a
+same-ticket long-retirement record. Preserve ordinary scheduled samples, ISR
+bounded processing, task-only reporting, ABI ownership and current timing.
+
+Evidence root artifacts/ws63-audio/pcm20-swapped-evidence-20261103-r1/:
+summary.json, commands.json, evidence-index.json, verification.json.3364 hashes
+match, including inherited firmware/model evidence. Archived/current offline
+replays exactly equal the original control-result.json; both exit1 because the
+original overallFAIL remains. No new host test/build is claimed for this run.
+Reproduce on the matching installed images (resets both boards):
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py
+  NEW --node1-build artifacts/ws63-audio/build-pcm20-profile-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-profile-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window
+Join the displayed command lines; the exact executable command is in commands.json.
+
+Goal ACTIVE. Same-parent10<->20 reconfiguration, fragment/capacity boundary RF,
+unsupported-configuration RF injection, automatic recovery/security/fullSLE,
+calibrated latency and original long-run acceptance remain unfinished. Default
+320B baseline and5ms/2.5ms restrictions unchanged. Earlier records follow.
+
 640B/20ms actual parent update and PCM trials (2026-11-03)
 ========================================================
 Firmware production source2275e5e3a (build manifests retain parent2f1f3230 plus
