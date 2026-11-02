@@ -1,5 +1,56 @@
 WS63 PCM source/native startup timing (2026-11-02)
 
+20ms源准备提前5ms：首轮两板结果（2026-11-03）
+================================================
+源码587ff4b7f，两端分别使用build-pcm20-lead5-node1/node2-20261103-r1，签名SHA
+见本文末尾候选表及各manifest。两次flash metadata均reset_exit=flash_exit=0，
+image哈希对应候选。G301/T305，90.200885s连续采集，约60s正式640B/20ms PCM。
+本段更新下方“新候选未执行”的历史状态；未更改默认半周期基线或无线配置。
+
+复现（新输出目录；会复位两块已授权设备，不烧录）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW
+  --node1-build artifacts/ws63-audio/build-pcm20-lead5-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-lead5-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window
+原始目录control-pcm20-lead5-20261103-r1，campaign.json记录精确复位命令及配置。
+归档分析器独立重放：python3 RUN/analyze_control.py RUN --output NEW.json；exit1
+与原control-result.json逐字段相同，整体FAIL未修改。证据工具/模型是587ff4b7
+阶段87组ASan/UBSan及80项Python结果，本阶段新增的是硬件采集，不重复声称主机验证。
+
+G/T结果（各自本地时钟，不作跨端相减）：
+  提交/装载/退休/Host取回：3000/3004，各端四项相等，取消/过期0。
+  正式回调：3000/3000，内容错误/重复/乱序/迟到/溢出0，四个640B样本独立CRC均通过。
+  数字消费：2997/2999，补零1/0；补零不计成功。停止边界不同，不能用提交数量差
+  直接计算稳态空口丢包率，也不把四样本校验称为全量独立载荷捕获。
+  TX拒绝：credit/full/state/busy/expired全部0。TX结果全部UNCONFIRMED。
+  SOURCE_ORIGIN：lead=5000、origin-producer=15000us，两端策略身份/相位检查通过。
+  提交→装载均值：4381.659/4183.607us；上一轮同角色半周期9431.828/8752.516us。
+  单次比较支持本地额外排队减少，不能证明所有负载/空口条件下均改善。
+  最长同ticket：G449/event457，4362+12152+1079=17593us；
+                T43/event50，4530+12013+323=16866us。
+  三段分别排队/底层持有/DONE等Host；不是应用回调或端到端时延，不是并发credit峰值。
+  旧T41.209ms长持有本轮未复现，不能断言消失或已找到旧拒绝的完整因果。
+  G仍有RX错误event918(status32897, raw timestamp0)，T无错误。G补零保留待查，
+  不凭此确定PHY/信道/flush或与补零的精确对应。T漂移修正157/157，pending/fault0。
+  正常终止T ACK1/G收到终止1；TXPD/buffer/native/RX/队列归零，公开池0、credit2。
+  所测Host阶段栈峰值2920/8192，无overflow；不是异常/加密/ROM完整栈上界。
+
+原主检查仍失败pcm_callback_counts、pcm_tx_success。前者还包含历史短测
+received<1000限制，本轮3000不满足；不能将该失败写成“没有正式PCM交付”。
+独立duration_observation也保留原失败：新增source-policy标记使旧解析器要求
+pcm_duration_ms位于行尾的检查失败（one_boot=false），并非发现第二次启动；
+其余duration子检查通过。此解析兼容性缺陷另作小里程碑，不覆盖原报告。
+未在本阶段改验收器或放宽任何门槛；
+实际G补零、未知TX、未校准时延与缺少长测仍单独列账，不能据统计通过关闭M5。
+
+source-lead5-hardware-evidence-20261103-r1含summary、profile-review、证据索引和
+verification：43项SHA匹配，仅文件完整性。保存原始UART、manifest、烧录日志、
+归档分析器及独立结果；固件/源码完整快照仍在候选build和source-lead5-evidence索引。
+未覆盖：此候选交换角色/恢复/长测、持续TX时钟纪律、同父链10↔20正常重配置、
+加密及完整SLE、校准端到端时延。固定参数审计F1/F2仍有效，F3边界验证仍开放。
+
+以下为历史问题、实现和验证记录：
+
 Problem and retained evidence
   The T-selected Host-loss run control-pcm-media-loss-server-20261102-r1 has
   fresh G formal sample sequence14,16,17,18 with source ramp frames0,1,2,3.
