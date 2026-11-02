@@ -405,3 +405,13 @@ linked.asm核对为 `evt_task_gle_iob_tx_node_free` 调用之后。新增720005�
 证据 `artifacts/ws63-audio/boot-gate-hour-hardware-evidence-20261102-r1/`
 含625文件哈希索引、逐板原始统计及返回PC的指令核查；固件哈希和复现命令见
 `sustained-pcm.txt` 本轮记录。原始UART、原判定和独立重放均保留。
+
+### 同日：选定 HCI 定时器候选的 60 秒普通 PCM 回归
+
+`control-pcm-owned-hci-timer-20261102-r1`（固件源码 `bfa122546`）新增
+G/T 6000/6005 次完整退休，bit13 装载及退休置位均0、桶溢出0；T含1次paused。
+本文列明的独立实验累计 **1766220次**，结论仍为FLUSH语义未证实。
+这是普通PCM回归，不是主动硬件flush注入；没有修改描述符位或放宽结果契约。
+固件哈希、原始日志、返回PC核查和独立重放见 `parent-parameter-abi.txt` 及
+`artifacts/ws63-audio/owned-hci-timer-hardware-evidence-20261102-r1/`。
+正式RX5999/6000、G补零1仍单独记录，不能由TX字段统计推断成功或失败原因。

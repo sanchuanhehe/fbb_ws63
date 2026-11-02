@@ -510,3 +510,38 @@ Selected timer hardware evidence gate
   39 parser/control/startup testsPASS in owned-hci-retirement-parser-tests-
   20261102-r1.log; current analyzer reproduces the prior one-hour result exactly.
   This counter gate neither proves every callback race nor relaxes PCM criteria.
+
+2026-11-02 installed candidate normal PCM regression
+  Implementationbfa122546, tool018678de; builds node{1,2} r2 and signed hashes
+  above. Both authorized application flashes/reset exit0; metadata matches
+  serial23121305/node1/G and23121301/node2/T. No image readback claim.
+  control-pcm-owned-hci-timer-20261102-r1 requested90s capture,60s PCM;
+  control_complete, no fault injection. Original fullFAIL and exact independent
+  archived replay retained. G/T submitted6000/6005, formalRX5999/6000,
+  consumed5993/5997, bad/duplicate/IRQ0,zero1/0,skipped/rejected0.
+  Local RX-to-consume max67653/60314us, not calibrated E2E. Native G masked
+  RX0x8081 occurs1time, T0. No packet-level causal mapping to zero fill asserted.
+  Public/native ledgers drain,credit2; native submitted/programmed/retired/taken
+  equal6000/6005. Host peak2920/2964 of8192B, no sampled overflow.
+
+  Both new HCI_TIMERS_RETIRED records are ALL ZERO. Automatic gate passes idle
+  accounting, creation_exercised=false,timeout_exercised=false. This normal
+  regression therefore does not validate selected timer creation/restart/expiry,
+  error/cancel/ABA paths or an actual20ms parameter change. Unrelated native
+  connection/SSAP/ISO/PCM paths operated; full ordinarySLE regression is pending.
+  Original pcm_callback_counts and pcm_tx_success failures remain. Explicit-
+  duration check passes both, but G zero_fill_free=false; no overall PCM/M5PASS.
+
+  Raw UART, flashed image/package metadata, frozen sources, archived parser,
+  independent replay and scope-specific ledgers:
+    artifacts/ws63-audio/owned-hci-timer-hardware-evidence-20261102-r1/
+    release.json,independent-check.json,verification.json (1858 hashes verified)
+  Read-only reproduction:
+    python3 artifacts/ws63-audio/control-pcm-owned-hci-timer-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-owned-hci-timer-20261102-r1 --output /tmp/ws63-owned-hci-replay.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/owned-hci-timer-hardware-evidence-20261102-r1/release.json
+  Hardware repeat uses previously documented serial_flash with --entry ws63-audio
+  for the above builds, then:
+    python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-owned-hci-timer-node1-20261102-r2 --node2-build artifacts/ws63-audio/build-pcm-owned-hci-timer-node2-20261102-r2 --client-serial 23121305 --seconds 90
+  These tools really flash/reset devices; run only when no experiment owns them.
+  Next native update work must exercise selected timers with real completions and
+  preserve old-resource quiescence, then validate20ms/640B normal reconfiguration.
