@@ -14,7 +14,7 @@ static audio_as_owner owner;
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
 static ws63_service_channel channel;
-static uint8_t remote_opcode,was_ready,reported_retired,reported_raw;
+static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio;
 static uint16_t recovery_lcid;
 static long session_task;
 static struct {
@@ -296,7 +296,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
-        was_ready=reported_retired=reported_raw=remote_opcode=0;
+        was_ready=reported_retired=reported_raw=reported_radio=remote_opcode=0;
         recovery_lcid=peer.lcid;
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
@@ -322,6 +322,27 @@ static __attribute__((noinline)) void tx_raw_report(void)
             i,r->pc,r->context,r->samples,r->bit13[0],r->bit13[1],r->bit13[2],r->bit13[3],
             r->status8_or,r->status10_or,osal_in_interrupt());
     }
+}
+/* Shared report workspace, serialized by channel's Host owner. No live pointer
+ * escapes either report and neither report invokes an application callback. */
+static ws63_iob_rx_phase_stats phase;
+static __attribute__((noinline)) void radio_report_if_quiet(void)
+{
+    /* Faulted channels deliberately retain FAULTED rather than reporting a
+     * successful service close. Capture the native watch after actual media
+     * retirement anyway, before a later binding reuses its generation slot.
+     * Single serialized Host owner; no ISR print or additional stack copy. */
+    if(reported_radio || !channel.media_enabled || !channel.tx_final_valid ||
+       !channel.native.native_retired || channel.tx_open || channel.rx.initialized ||
+       channel.rx_epoch_active || channel.rx.stats.used || channel.rx.busy)return;
+    memset(&phase,0,sizeof(phase));
+    audio_result r=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
+    reported_radio=1; /* Failed reads are explicit evidence, never zero loss. */
+    osal_printk("[AUDIOPCM] RX_RADIO result=%d generation=%u closed=%u missing=%u losses=%u recovered=%u invalid=%u lost=%u expired=%u irq=%d\r\n",
+        r,channel.generation,phase.sync_closed,phase.sync_missing,phase.sync_losses,phase.sync_recovered,
+        phase.sync_invalid,phase.sync_lost,phase.sync_expired,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_RADIO_DELIVERY generation=%u dropped=%u resyncs=%u lost=%u irq=%d\r\n",
+        channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
 }
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
@@ -373,7 +394,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         (unsigned long long)total->stale,(unsigned long long)total->invalid,
         (unsigned long long)total->expired,(unsigned long long)total->overflow,
         (unsigned long long)total->cancelled,total->high_water,channel.rx.stats.used,osal_in_interrupt());
-    static ws63_iob_rx_phase_stats phase;static ws63_iob_rx_phase row;
+    static ws63_iob_rx_phase row;
     memset(&phase,0,sizeof(phase));
     audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
     osal_printk("[AUDIOPCM] RX_PHASE result=%d generation=%u group_ticks=%u event_step=%u descriptors=%u errors=%u bit0=%u missing_done=%u samples=%u saturated=%u first=%u last=%u first_event=%u last_event=%u irq=%d\r\n",
@@ -382,11 +403,6 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_TRACK result=%d generation=%u seen=%u requested=%u applied=%u cancelled=%u busy=%u invalid=%u pending=%u fault=%d last_us=%d max_us=%d irq=%d\r\n",
         pr,phase.generation,phase.track_seen,phase.track_requested,phase.track_applied,phase.track_cancelled,phase.track_busy,
         phase.track_invalid,phase.track_pending,phase.track_fault,phase.track_last_error_us,phase.track_max_error_us,osal_in_interrupt());
-    osal_printk("[AUDIOPCM] RX_RADIO result=%d generation=%u closed=%u missing=%u losses=%u recovered=%u invalid=%u lost=%u expired=%u irq=%d\r\n",
-        pr,phase.generation,phase.sync_closed,phase.sync_missing,phase.sync_losses,phase.sync_recovered,
-        phase.sync_invalid,phase.sync_lost,phase.sync_expired,osal_in_interrupt());
-    osal_printk("[AUDIOPCM] RX_RADIO_DELIVERY generation=%u dropped=%u resyncs=%u lost=%u irq=%d\r\n",
-        channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
     osal_printk("[AUDIOPCM] NATIVE_COUNTER result=%d generation=%u starts=%u cancels=%u wraps=%u high=%u low=%u fault=%d irq=%d\r\n",
         pr,phase.generation,phase.counter_starts,phase.counter_cancels,phase.counter_wraps,
         phase.counter_high,phase.counter_low,phase.counter_fault,osal_in_interrupt());
@@ -401,10 +417,12 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     audio_result r=ws63_service_channel_poll(&channel);
     if(channel.media_enabled && channel.tx_final_valid && !reported_raw) {
         reported_raw=1;tx_raw_report();
     }
+    radio_report_if_quiet();
     if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault)) {
         if(deferred.epoch && (channel.fault || owner.completed_result!=AUDIO_OK))
             for(unsigned i=3;i<deferred.length;i+=2)if(!deferred.value[i])deferred.value[i]=12;

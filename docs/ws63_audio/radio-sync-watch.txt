@@ -356,3 +356,40 @@ Observer exit0 means formal resumed-session evidence, not the5s/full goal.
 For hardware, use the previous baseline command with a fresh NEW directory
 and append --reset-server-after-stream-ms 1000.
 Both boards are reset, thenT is reset once more; never run alongside a campaign.
+
+Fault-retirement radio snapshot repair (hardware pending) — 2026-11-02
+----------------------------------------------------------------------
+Base308c99c2988553032b9fa102925c66b688436e36; implementation commit is recorded by
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/app/audio_service_session.c
+app/audio_service_session now emits RX_RADIO/RX_RADIO_DELIVERY once per bound
+parent after actual native retirement, successful native TX close and stopped,
+empty, non-borrowed RX assembly. It no longer waits for successful outer CLOSED.
+The FAULTED state and original errors remain intact. No cleanup action, timing,
+credit, protocol result or application callback is driven by reporting.
+Snapshot failure is printed with the requested generation and explicit error;
+zeroed fields with result!=0 must not be interpreted as zero radio loss.
+The normal full TX/phase ledger retains its original outer-close boundary.
+
+The public session-channel poll now rejects ISR, foreign Host task and busy
+reentry before any report side effect. A single existing static phase-report
+workspace is shared under that owner; no large new local or duplicate full
+snapshot buffer. Rebinding resets the one-shot flag; repeated polls do not
+emit duplicate radio records. Records can precede the full successful ledger.
+
+host-radio-fault-snapshot-20261102-r1:74 ASan/UBSan groups PASS. New integration
+tests preserve FAULTED, block snapshots before native/TX/RX retirement, reject
+wrong contexts, check exact old generation/loss values, explicit failed reads,
+one-shot emission and normal-close/rebind behavior. This is modeled boundary
+evidence, not proof of hardware32-group loss or in-place RF recovery.
+Both SDK candidates:build-pcm-radio-fault-snapshot-node{1,2}-20261102-r1.
+Both143-file component snapshots match host-test sources and working source.
+Signed application SHA-256:
+  node1 989e62a6093ed3cbab82ec7913841d21f1e54fbe8f4b31410aebbaba2e24bb54
+  node2 aa25138952e8f342008f755fa561ab8e9a07197d5567c722cb809b8312022b7c
+Build/link/timer audits pass. Selected OPEN2432B; component allocated SRAM
+inputs70617B, writable70603B (+1 byte flag, excludes alignment/vendor/heap/
+stacks/EM). Both linked radio_report_if_quiet entry64B, channel poll272B;
+these are local reservations, not full paths, IRQ cost or runtime watermarks.
+Evidence560 hashed files:radio-fault-snapshot-build-evidence-20261102-r1/result.json.
+Reproduce with the build/test/stack/timer commands above using fresh names,
+then verify_evidence.py index on this result. No hardware acceptance yet.

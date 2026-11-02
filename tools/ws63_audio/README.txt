@@ -1641,3 +1641,13 @@ Common archived-file integrity verification
   paths retain their recorded meaning; build paths always use manifest parent.
   Source-to-commit matching, archived analyzer replay and hardware criteria are
   separate checks. Do not treat this utility as a campaign acceptance analyzer.
+
+Radio retirement snapshots
+  RX_RADIO and RX_RADIO_DELIVERY are now emitted after safe native TX/RX
+  retirement even when the outer service remains FAULTED. One report per bound
+  generation, Host task only, before rebind. A nonzero result is missing/failed
+  evidence, not zero loss. Existing radio_sync_observation checks each recorded
+  generation; it does not prove that all expected generations are present.
+  Cross-check against campaign/session identities, particularly fault/rearm runs.
+  Existing control_campaign.py, analyze_control.py and host tests remain the
+  entry points. No new firmware option or device command; see radio-sync-watch.txt.

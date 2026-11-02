@@ -1,6 +1,7 @@
 /* Actual session, owner and native consumer; mocked discovery/transport/radio.
  * Exercises the configured build path, not the older pre-channel campaign. */
 #include "service_channel_stubs.h"
+#include <stdarg.h>
 #define AUDIO_SERVICE_CATALOG_H
 #define AUDIO_SERVICE_PROPERTIES_H
 audio_result audio_service_catalog_methods(uint16_t *,uint16_t *);
@@ -9,6 +10,9 @@ audio_result audio_service_properties_check_ap(uint8_t,uint16_t,uint8_t,const ui
 int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
 static unsigned transport_calls,source_phase_calls;
+static unsigned radio_reports,radio_delivery_reports,phase_reads;
+static audio_result phase_result=AUDIO_E_STATE;
+static char last_radio[256];
 static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t g)
 { assert(lcid==4 && g && !irq && tid==15);return ssap_quiet; }
@@ -56,7 +60,16 @@ static void pcm_received(void *u,audio_stream_handle h,const uint8_t *p,const au
     for(unsigned j=0;j<i->length;j++)assert(p[j]==0x63);
     ++delivered;
 }
-int osal_printk(const char *f,...) { (void)f;return 0; }
+int osal_printk(const char *f,...)
+{
+    if(strstr(f," RX_RADIO ")) {
+        assert(!irq && tid==15);++radio_reports;
+        va_list ap;va_start(ap,f);int n=vsnprintf(last_radio,sizeof(last_radio),f,ap);va_end(ap);
+        assert(n>0 && (size_t)n<sizeof(last_radio));
+    }
+    if(strstr(f," RX_RADIO_DELIVERY ")) { assert(!irq && tid==15);++radio_delivery_reports; }
+    return 0;
+}
 int ws63_native_ssap_handle_exists(uint16_t h) { return h==17; }
 audio_result audio_service_catalog_methods(uint16_t *l,uint16_t *r) { *l=17;*r=33;return AUDIO_OK; }
 audio_result audio_service_catalog_events(uint16_t *l,uint16_t *r) { *l=18;*r=34;return AUDIO_OK; }
@@ -71,11 +84,57 @@ audio_result ws63_native_ssap_call(uint16_t l,uint16_t h,int command,const uint8
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
 audio_result ws63_native_iob_rx_phase_read(uint16_t h,uint32_t g,
     ws63_iob_rx_phase_stats *out,unsigned index,ws63_iob_rx_phase *row)
-{ (void)h;(void)g;(void)index;(void)row;memset(out,0,sizeof(*out));return AUDIO_E_STATE; }
+{
+    assert(!irq && tid==15 && h==3 && g);(void)index;(void)row;++phase_reads;
+    memset(out,0,sizeof(*out));
+    if(phase_result==AUDIO_OK) {
+        out->generation=g;out->sync_closed=64;out->sync_missing=32;
+        out->sync_losses=1;out->sync_lost=1;
+    }
+    return phase_result;
+}
 #include "ws63_native_work.h"
 void ws63_native_work_get_stats(ws63_native_work_stats *out) { memset(out,0,sizeof(*out)); }
 audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,uint64_t *origin,uint64_t *producer)
 { assert(handle==3 && generation==1);++source_phase_calls;*producer=now;*origin=now+5000;return AUDIO_OK; }
+static void failed_radio_report(void)
+{
+    /* Bounded report fixture only: not a simulated successful radio recovery.
+     * Preserve FAULTED and borrowed resources while crossing the real report
+     * boundary; the earlier normal session exercises actual owner teardown. */
+    unsigned reports=radio_reports,reads=phase_reads;
+    channel=(ws63_service_channel){.bound=1,.task=15,.generation=11,.media_enabled=1,
+        .fault=AUDIO_E_TIMEOUT,.native={.handle=3,.state=WS63_CHANNEL_FAULTED},
+        .tx_final_valid=1};
+    reported_radio=0;phase_result=AUDIO_OK;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.native.native_retired=1;channel.tx_open=1;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.tx_open=0;channel.rx.initialized=1;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.rx.initialized=0;channel.rx_epoch_active=1;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.rx_epoch_active=0;channel.rx.stats.used=1;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.rx.stats.used=0;channel.rx.busy=1;
+    radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
+    channel.rx.busy=0;
+    irq=1;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);tid=15;
+    channel.busy=1;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);channel.busy=0;
+    assert(radio_reports==reports && phase_reads==reads);
+    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+1 && reported_radio);
+    assert(strstr(last_radio,"result=0 generation=11 closed=64 missing=32 losses=1 recovered=0 invalid=0 lost=1 expired=0 irq=0"));
+    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+1);
+    assert(channel.native.state==WS63_CHANNEL_FAULTED && channel.fault==AUDIO_E_TIMEOUT);
+    /* A failed read has the requested generation and explicit error, never a
+     * synthetic zero-loss success. Rebinding resets this report latch. */
+    reported_radio=0;channel.generation=12;phase_result=AUDIO_E_STATE;
+    radio_report_if_quiet();assert(radio_reports==reports+2 && phase_reads==reads+2);
+    assert(strstr(last_radio,"result=-3 generation=12 closed=0"));
+    radio_report_if_quiet();assert(radio_reports==reports+2);
+    assert(radio_delivery_reports==radio_reports);
+}
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
@@ -192,6 +251,7 @@ int main(void)
     audio_service_session_complete(1,33,AUDIO_OK,0,released,sizeof(released));
     assert(audio_service_session_remote_result()==AUDIO_OK && !audio_service_session_channel_retired());
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+    assert(reported_radio && radio_reports==1 && radio_delivery_reports==1);
     assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
@@ -211,6 +271,7 @@ int main(void)
     parent.reference.generation=2;observed=retired=0;
     assert(audio_service_session_bind(4,2,9)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
+    assert(!reported_radio);
     assert(!channel.rx_totals.epochs && !channel.rx_totals.accepted);
     assert(audio_service_session_quiescent(1)==AUDIO_E_STALE);
     assert(audio_service_session_quiescent(2)==AUDIO_E_BUSY);
@@ -233,5 +294,6 @@ int main(void)
     owner.dispatching=1;assert(audio_service_session_retire_prehost(4,3)!=AUDIO_OK && owner.active);owner.dispatching=0;
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK && !owner.active && !deferred.active);
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK);
+    failed_radio_report();
     puts("Configured session + consumer integration: mocked native boundary, not RF acceptance");return 0;
 }

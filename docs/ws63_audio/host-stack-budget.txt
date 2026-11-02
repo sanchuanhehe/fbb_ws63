@@ -703,3 +703,12 @@ Active application-stop fixtures (2026-11-02)
   current544,size8192,overflow0 with final public/native resources zero. This is
   one plaintext duration path, not all security/exception paths or repeated heap
   growth verification. Pinned in pcm-duration60-evidence-20261102-r1/release.json.
+Fault radio report follow-up, 2026-11-02 (base308c99c29)
+  Shared existing static phase report workspace; one extra report-latch byte.
+  build-pcm-radio-fault-snapshot-node{1,2}-20261102-r1 and corresponding stack
+  audits: OPEN2432B, SRAM inputs70617B/writable70603B, radio_report_if_quiet64B,
+  audio_service_session_channel_poll272B. These exclude full caller chains,
+  ROM/indirect calls, interrupt/context costs, alignment/heap/vendor/EM.
+  74 sanitized host groups PASS; no runtime hardware watermark for this candidate
+  yet. Evidence:radio-fault-snapshot-build-evidence-20261102-r1/result.json.
+
