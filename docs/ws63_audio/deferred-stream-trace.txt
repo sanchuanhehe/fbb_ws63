@@ -1,3 +1,50 @@
+c070b5f8 hardware follow-up — 2026-11-03
+======================================
+Both candidate20ms images below were installed with reset_exit/flash_exit0 and
+matching signed hashes. G301/node1,T305/node2; no additional fault injection.
+Command: /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py
+  control-pcm20-trace-origin-20261103-r1
+  --node1-build artifacts/ws63-audio/build-pcm20-trace-origin-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-trace-origin-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window
+Continuous90.01995s, about60s formal640B duplex, then normal stop/release.
+
+Actual window evidence: G TRACE start3106311, source origin3113348; T TRACE
+start3405732, source origin3415481. First RX follows TRACE start by29808/30303us
+and follows source origin by22771/20554us. The two origins are now distinct and
+both original trace/ordering checks pass. This trial does NOT reproduce the
+earlier RX-before-source case; that exact boundary is covered by the real
+endpoint/core regression models. No checker change or rewritten old result.
+
+G/T submitted3000/3001, received2995/2999, consumed2992/2997, zero-fill4/1,
+rejected0/1, skipped/content-error/duplicate0. Four640B callback sample CRCs each
+independently match. Both native ledgers balance submitted=programmed=returned=
+collected,free2 and queued/inflight/DONE0; T terminationACK1/G terminationRX1,
+all retirement resources0. Host stack peak2920/8192,overflow0. No STALE/recovery.
+Only pcm_callback_counts/pcm_tx_success fail on each board; aggregateFAIL and
+TX UNCONFIRMED remain. No calibrated latency, long-run, security or SLE claim.
+
+New supply evidence: T ticket470/event477 held one credit41209us, comprising
+queue8942/native31919/DONE-wait348us. Same trial has one NO_CREDIT refusal, but
+the precise refused submission and concurrent second slot are not logged, so
+causality is not fully demonstrated. Both boards record RX bit0 error at477;
+G has three errors in total, T one. No channel/PHY/flush diagnosis follows from
+that coincidence. G longest ticket3000 (last packet) totals23646us, including
+2009us DONE wait; do not characterize all steady packets by this stop-tail max.
+This directs next supply work toward excess queue time and possible extra native
+event residence, without increasing credits/cache or translating DONE to ACK.
+
+Raw UART, manifests, tools and unchanged full independent replay:
+artifacts/ws63-audio/control-pcm20-trace-origin-20261103-r1/.
+Flash metadata: flash-pcm20-trace-origin-node{1,2}-20261103-r1/.
+Derived summary/index/verification: trace-origin-hardware-evidence-20261103-r1/,
+59SHA256 matches, referencing the3076-file candidate index. Archived analyzer
+replay is exactly equal to originalFAIL. Source/candidate details follow.
+Next: controlled preparation-phase experiment with original half-period baseline
+retained, plus normal10↔20 reconfiguration work; neither is complete. M0–M5 active.
+
+Implementation and host/build evidence below:
+
 Duplex capture-window origin correction — 2026-11-03
 ==================================================
 Baseline9b9c0248. Previous installed64e475b6 produced a valid T callback at
