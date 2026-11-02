@@ -756,3 +756,9 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   public state rejection/stop cancellations,hashes,commands and remaining work.
   All runs terminal; goal ACTIVE. Security,640B reconfiguration,complete RF SLE,
   calibrated latency,long tests and repeated recovery/roles remain outstanding.
+
+2026-11-02 control event wake milestone (base7b0a711d2)
+  Reuse fixed bridge event after copied control/property callbacks; retain all
+  protocol/admission/ownership checks and periodic fallback. No new buffers or
+  RAM budget. Host75/tools63 tests PASS; see control-event-wake.txt for source,
+  build/audit evidence and pending RF scope. M0-M5 remains ACTIVE.

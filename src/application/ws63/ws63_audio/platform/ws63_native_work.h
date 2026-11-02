@@ -22,7 +22,7 @@ audio_result ws63_native_work_stop(void);
  * Host functional enqueue still occurs ONLY in task through kick(). */
 audio_result ws63_native_work_signal_enable(void);
 void ws63_native_work_notify(void); /* native TX retirement only */
-void ws63_native_work_notify_control(void); /* task-only control request, not TX */
+void ws63_native_work_notify_control(void); /* task-only copied control event/request, not TX */
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
 void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);

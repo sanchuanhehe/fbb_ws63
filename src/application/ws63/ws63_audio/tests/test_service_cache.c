@@ -10,6 +10,8 @@
 #include <string.h>
 
 static unsigned irq,depth,registrations,starts,responses,read_count,discovery_count;
+static unsigned control_wakes;
+void ws63_native_work_notify_control(void) { assert(!irq && !depth);++control_wakes; }
 static long tid=15;
 static uint16_t started_handle,read_handle,base=100;
 static uint32_t epoch=1;
@@ -97,7 +99,9 @@ static void commission(void)
                 audio_service_properties_found(0,4,&p,0);
             }
             ssapc_find_structure_result_t done={.type=SSAP_FIND_TYPE_PROPERTY};query.start_hdl=0;
+            unsigned before=control_wakes;
             audio_service_properties_discovered(0,4,&done,0);
+            assert(control_wakes==before+1);
         } else if(read_handle) {
             unsigned i;for(i=0;i<10 && remote(i)!=read_handle;++i){}assert(i<10);
             uint8_t bytes[128];size_t n=0;
@@ -107,9 +111,14 @@ static void commission(void)
             else if(i==8) { n=strlen(audio_service_session_name());memcpy(bytes,audio_service_session_name(),n); }
             else if(i==9) { bytes[0]=remote_media;n=1; }
             else { bytes[0]=1;memset(bytes+1,0,3);n=4; }
+            unsigned before=control_wakes;
             audio_service_properties_read(0,99,NULL,1); /* foreign connection cannot poison this request */
+            assert(control_wakes==before);
             ssapc_handle_value_t value={.data=bytes,.data_len=(uint16_t)n};read_handle=0;
+            unsigned requested=read_count;
             audio_service_properties_read(0,4,&value,0);
+            assert(control_wakes==before+1 && read_count==requested); /* wake, no inline next request */
+            memset(bytes,0xa5,sizeof(bytes)); /* callback copied before notification */
         }
     }
     assert(0);
@@ -142,7 +151,9 @@ int main(void)
     assert(audio_service_properties_peer(1,4)==AUDIO_E_DATA);
     assert(audio_service_catalog_ready()==AUDIO_OK); /* peer error is not local DB failure */
     ssaps_req_read_cb_t request={.request_id=77,.handle=local(0x1015),.type=SSAP_PROPERTY_TYPE_VALUE,.need_rsp=true,.need_authorize=true};
+    unsigned wake_before=control_wakes;
     audio_service_properties_request(1,4,&request,0);
+    assert(control_wakes==wake_before+1 && !responses); /* Host poll owns the response */
     assert(audio_service_properties_connection(99,0,epoch)==AUDIO_E_STALE);
     tid=42;assert(audio_service_properties_post_connection(4,0,epoch)==AUDIO_OK);
     tid=15;assert(audio_service_properties_connections_poll()==AUDIO_OK);
@@ -162,8 +173,10 @@ int main(void)
     assert(audio_service_properties_connections_poll()==AUDIO_OK);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK); /* no double cancellation */
+    wake_before=control_wakes;
     found_callback(NULL,epoch,4,AUDIO_E_DATA,1,NULL,0);
     audio_service_properties_read(0,4,NULL,1);audio_service_properties_request(1,4,&request,0);
+    assert(control_wakes==wake_before); /* retired epoch cannot wake/advance new work */
     assert(audio_service_properties_peer(1,4)==AUDIO_E_STATE && !audio_service_properties_peer_media());
     assert(audio_service_catalog_ready()==AUDIO_OK && registrations==3);
     assert(audio_service_properties_connection(4,1,epoch)==AUDIO_E_STALE);

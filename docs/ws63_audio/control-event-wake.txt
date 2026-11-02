@@ -1,0 +1,56 @@
+Control event wake, 2026-11-02 (base7b0a711d2)
+
+Problem and contract
+  Recovery evidence in retired-report-reset-client/server-20261102-r1 shows
+  bound->commission615/599ms plus connection waits. Code inspection found
+  properties read/discovery callbacks and queued server reads copy state but
+  only wait for the bridge's periodic tick before Host polling. This does not
+  prove the entire interval is polling: UART, radio and native work also wait.
+  Reuse existing ws63_native_work_notify_control(): a fixed LiteOS event wakes
+  the existing bridge, which alone enqueues the coalesced native Host work.
+  No new task, pool, queue capacity or per-event allocation; never invoke next
+  request, protocol state machine or application logic inline in the callback.
+
+Implementation
+  audio_service_properties.c signals after unlocking copied discovery/read result
+  or server request/fault state. Foreign/disconnected callbacks return before
+  signaling. Errors also wake so real Host validation can reject promptly.
+  audio_control.c signals copied enable/seek-stop/first matching found, accepted
+  connection transition, matching info/server-info/primary discovery. Repeated
+  matching advertisements do not repeatedly wake; peer filters are unchanged.
+  Native callback task/context rules remain; notify_control rejects ISR use.
+  Normal non-PCM control mailbox helper is a no-op. Property wake is inert when
+  signal_enable has not opted in. Early pre-enable events retain the periodic
+  fallback. Existing stop disables signals and coalesced pending-slot rearm
+  closes the race when the bridge consumes a wake during an executing Host poll.
+  New signals use existing control_signals accounting, not TX retirement counts.
+  Real peer discovery, validation, service response, OPEN, START, time/resource
+  checks, parent2s timeout, lead20 experiment,320B/10ms,60ms cache,2credits unchanged.
+
+Validation and boundaries
+  host-control-event-wake-20261102-r2:75 ASan/UBSan groups PASS. Tests check wake
+  after copy/unlock, response-buffer reuse, no inline next read/response, foreign
+  and retired callbacks, duplicate advertising, and unchanged mailbox state
+  admission. Existing native-work tests cover coalescing, in-poll lost-wake
+  recovery, IRQ rejection, stop and fallback. Initial host r1 variable-name
+  compile error retained. Target build r1 misleading-indentation error retained;
+  r2 source differs from tested r2 model only by splitting unlock onto own line.
+  control-event-wake-tools-20261102-r1:63 tests PASS, including separate control
+  signal accounting and recovered-session isolation. No validator relaxed.
+  Both build-pcm-control-event-wake-node{1,2}-20261102-r2 and no-PCM service-control
+  build-control-event-wake-20261102-r2 PASS, including retained link checks.
+  Stack/timer results:OPEN2432B,component SRAM74082B,writable74068B unchanged;
+  no complete ROM/indirect/context/heap/EM budget or hardware timing claim.
+  Hardware recovery and ordinary SLE RF results are pending,not inferred from
+  these models or builds. Previous5140ms failure and original STATE fault remain.
+
+Reproduce (fresh output names; paths under artifacts/ws63-audio)
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence test_pcm_recovery_evidence test_control test_control_campaign
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+  Build node2 serially with --control-node 2. No-PCM control omits --service-channel
+  and all PCM/recovery/duration/timeout/lead flags. Builds do not touch devices.
+  python3 tools/ws63_audio/stack_audit.py BUILD AUDIT
+  python3 tools/ws63_audio/audit_timer.py BUILD NAME
+  Build/source/hash index:control-event-wake-build-evidence-20261102-r1/result.json.
+  These tools and existing capture/flash workflows are documented in tools README.

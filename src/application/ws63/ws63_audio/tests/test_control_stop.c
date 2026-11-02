@@ -172,6 +172,26 @@ static void prepare_retry(void)
     mailbox.enable=1;mailbox.down=1;mailbox.conn_id=7;
     reconnect=(audio_reconnect){.phase=AUDIO_RECONNECT_WAIT,.deadline_ms=0};
 }
+static void copied_event_wake(void)
+{
+    reset();generation=5;
+    enabled(0);assert(mailbox.enable && wakes==1 && !stage);
+    seek_stopped(0);assert(mailbox.seek_stopped==1 && wakes==2 && !stage);
+    sle_seek_result_info_t peer={0};peer.addr.type=0;memcpy(peer.addr.addr,pcm_peer,6);
+    peer.data=(uint8_t *)name;peer.data_length=sizeof(name);
+    found(&peer);assert(mailbox.found && wakes==3 && !stage);
+    found(&peer);assert(wakes==3); /* repeated advertising not a wake storm */
+    peer.addr.addr[0]^=1;found(&peer);assert(wakes==3);
+    mailbox.connected=1;mailbox.conn_id=7;
+    ssap_exchange_info_t parameters={.mtu_size=251};
+    info(0,8,&parameters,0);assert(wakes==3 && !mailbox.info);
+    info(0,7,&parameters,0);assert(wakes==4 && mailbox.info && mailbox.mtu==251);
+    server_info(0,8,&parameters,0);assert(wakes==4 && !mailbox.server_info);
+    server_info(0,7,&parameters,1);assert(wakes==4 && !mailbox.server_info);
+    server_info(0,7,&parameters,0);assert(wakes==5 && mailbox.server_info && !stage);
+    mailbox.connected=0;info(0,7,&parameters,0);assert(wakes==5);
+    reset();
+}
 static void prepare_partial(unsigned acquired)
 {
     prepare_retry();endpoint_parked=0;pcm_watch=1;attempt_acquired=acquired;
@@ -279,6 +299,7 @@ static void timing_capture(void)
 }
 int main(void)
 {
+    copied_event_wake();
     timing_capture();
     protocol_commission_and_observer();
     reset();

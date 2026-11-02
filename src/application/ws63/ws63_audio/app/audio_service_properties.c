@@ -2,6 +2,7 @@
 #include "audio_service_wire.h"
 #include "ws63_native_service.h"
 #include "ws63_native_ssap.h"
+#include "ws63_native_work.h"
 #include "soc_osal.h"
 #include <string.h>
 #ifdef WS63_AUDIO_SERVICE_CONFIG
@@ -224,6 +225,7 @@ void audio_service_properties_discovered(uint8_t client,uint16_t conn,ssapc_find
     if(!current(conn)) { ++properties.stale;osal_irq_restore(k);return; }
     if(conn!=properties.conn || properties.discovered || (properties.phase<1 || properties.phase>RANGES))properties.failed=1;
     properties.discovered=1;properties.discovery_status=status;osal_irq_restore(k);
+    ws63_native_work_notify_control();
 }
 void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_value_t *p,errcode_t status)
 {
@@ -236,6 +238,9 @@ void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_val
        p->data_len>sizeof(properties.read_bytes) || (p->data_len && !p->data))properties.failed=1;
     else { properties.read_length=(uint8_t)p->data_len;if(p->data_len)memcpy(properties.read_bytes,p->data,p->data_len); }
     properties.read_status=status;properties.read_done=1;osal_irq_restore(k);
+    /* The copied result remains owned here. Only wake the existing bridge;
+     * validation/next request still run on the serialized Host poll. */
+    ws63_native_work_notify_control();
 }
 void audio_service_properties_request(uint8_t server,uint16_t conn,ssaps_req_read_cb_t *p,errcode_t status)
 {
@@ -248,6 +253,7 @@ void audio_service_properties_request(uint8_t server,uint16_t conn,ssaps_req_rea
         properties.queue[tail]=(pending_read){conn,properties.generation,*p,status};++properties.count;
     }
     osal_irq_restore(k);
+    ws63_native_work_notify_control();
 }
 static audio_result value(unsigned i,const uint16_t *handles,uint8_t *out,size_t *length)
 {

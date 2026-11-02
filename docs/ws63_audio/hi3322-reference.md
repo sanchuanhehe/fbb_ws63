@@ -761,3 +761,13 @@ window reacquisition, continuous radio/source/consumer clock calibration and
 original M0–M5 acceptance remain unverified. Exact implementation, firmware
 hashes and reproduction commands are pinned in radio-sync-watch.txt and
 radio-delivery-build-evidence-20261102-r1; no Hi3322 hardware result is implied.
+
+### WS63 control-event scheduling follow-up (2026-11-02)
+
+The previously audited Hi3322 copy/enqueue control callbacks remain architectural
+reference only. WS63's local property callbacks already copy responses/requests;
+this change wakes its existing bridge task after publication, then the actual
+Host consumer validates and advances the transaction. It does not import a
+Hi3322 offset, credit count or ISO completion semantic. Implementation and
+negative ownership tests: `control-event-wake.txt`; hardware latency is pending.
+The 10ms SDU, event-group timing and 60ms playback buffer are unchanged.

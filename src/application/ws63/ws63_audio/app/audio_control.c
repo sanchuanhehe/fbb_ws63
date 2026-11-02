@@ -490,10 +490,18 @@ static uint32_t protocol_error(errcode_t value)
 }
 static int check(errcode_t result,const char *where)
 { if(result) { fail(where,result); return 0; } return 1; }
+static void control_event_ready(void)
+{
+#ifdef WS63_AUDIO_PCM_SESSION
+    /* State has been copied under its lock. No protocol work runs inline;
+     * early events before signal_enable rely on the existing periodic kick. */
+    ws63_native_work_notify_control();
+#endif
+}
 static void enabled(errcode_t status)
-{ unsigned k=osal_irq_lock(); mailbox.enable_status=status; mailbox.enable=1; osal_irq_restore(k); }
+{ unsigned k=osal_irq_lock(); mailbox.enable_status=status; mailbox.enable=1; osal_irq_restore(k); control_event_ready(); }
 static void seek_stopped(errcode_t status)
-{ unsigned k=osal_irq_lock(); mailbox.seek_stopped=status?2u:1u; osal_irq_restore(k); }
+{ unsigned k=osal_irq_lock(); mailbox.seek_stopped=status?2u:1u; osal_irq_restore(k); control_event_ready(); }
 static void found(sle_seek_result_info_t *r)
 {
     if(!r || !r->data || r->data_status || r->data_length!=sizeof(name) || memcmp(r->data,name,sizeof(name))) return;
@@ -502,7 +510,9 @@ static void found(sle_seek_result_info_t *r)
 #else
     if(r->addr.addr[5]!=2) return;
 #endif
-    unsigned k=osal_irq_lock(); mailbox.peer=r->addr; mailbox.found=1; osal_irq_restore(k);
+    unsigned k=osal_irq_lock(); unsigned first=!mailbox.found;
+    mailbox.peer=r->addr; mailbox.found=1; osal_irq_restore(k);
+    if(first)control_event_ready();
 }
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
@@ -529,6 +539,7 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
     }
     if(state==SLE_ACB_STATE_DISCONNECTED) { mailbox.connected=0; mailbox.down=1; }
     osal_irq_restore(k);
+    if(state==SLE_ACB_STATE_CONNECTED || state==SLE_ACB_STATE_DISCONNECTED)control_event_ready();
     osal_printk("[AUDIOCTRL] CONNECTION id=%u state=%u reason=%u irq=%d\r\n",id,state,reason,osal_in_interrupt());
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     osal_printk("[AUDIOCTRL] CONNECTION_CONTEXT producer_tid=%ld generation=%u queued_error=%d irq=%d\r\n",osal_get_current_tid(),generation,property_connection_error,osal_in_interrupt());
@@ -538,15 +549,20 @@ static void info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t stat
 {
     unsigned k=osal_irq_lock();
     /* Pinned SDK channel-level exchange callbacks use ID0, not app ID1. */
-    if(id==0 && mailbox.connected && conn==mailbox.conn_id) { mailbox.info=1; mailbox.info_status=status; mailbox.mtu=p?(uint16_t)p->mtu_size:0; }
+    int current=id==0 && mailbox.connected && conn==mailbox.conn_id;
+    if(current) { mailbox.info=1; mailbox.info_status=status; mailbox.mtu=p?(uint16_t)p->mtu_size:0; }
     osal_irq_restore(k);
+    if(current)control_event_ready();
     osal_printk("[AUDIOCTRL] INFO client=%u conn=%u status=0x%x mtu=%u\r\n",id,conn,status,p?p->mtu_size:0);
 }
 static void server_info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t status)
 {
     (void)p;
     osal_printk("[AUDIOCTRL] SERVER_INFO server=%u conn=%u status=0x%x\r\n",id,conn,status);
-    unsigned k=osal_irq_lock(); if(id==0 && mailbox.connected && conn==mailbox.conn_id && !status) mailbox.server_info=1; osal_irq_restore(k);
+    unsigned k=osal_irq_lock();int current=id==0 && mailbox.connected && conn==mailbox.conn_id && !status;
+    if(current)mailbox.server_info=1;
+    osal_irq_restore(k);
+    if(current)control_event_ready();
 }
 static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errcode_t status)
 {
@@ -568,9 +584,11 @@ static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,
 #endif
     (void)p;
     unsigned k=osal_irq_lock();
-    if(id==0 && mailbox.connected && conn==mailbox.conn_id && p && p->type==SSAP_FIND_TYPE_PRIMARY_SERVICE)
+    int current=id==0 && mailbox.connected && conn==mailbox.conn_id && p && p->type==SSAP_FIND_TYPE_PRIMARY_SERVICE;
+    if(current)
         { mailbox.discovery=1; mailbox.discovery_status=status; }
     osal_irq_restore(k);
+    if(current)control_event_ready();
     osal_printk("[AUDIOCTRL] DISCOVERY client=%u conn=%u status=0x%x\r\n",id,conn,status);
 }
 static uint8_t access_method(void *u,uint16_t handle)
