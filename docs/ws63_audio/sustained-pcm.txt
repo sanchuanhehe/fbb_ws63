@@ -398,3 +398,92 @@ First natural counter-wrap repair trial completed (2026-11-02)
   First-wrap failure is repaired in this tested mapping; zero fill8/3 and T
   credit rejects3 remain. Original aggregateFAIL and all prior failure evidence
   retained. No1h/24h, calibrated E2E, encryption or overall M0-M5 pass inferred.
+
+One-hour source-origin baseline completed — 2026-11-02
+-----------------------------------------------------
+Source79eea1126af59d1248e7f09b030bded4a5caa4a7; G/node1=23121305,
+T/node2=23121301. Both140-file component snapshots match that commit exactly.
+This precedes native radio supervision/rebuffer candidate7bdf79069, and does
+not validate the latter. Normal fixed two-board setup; RF interference/power
+was not instrumented. Plaintext320B/10ms,60ms target, two native credits.
+Both expected signed images match successful flasher metadata (not readback):
+  G b25ae70fb5ff74cb93c3c197b2ee9d591cfce39378abce50350e0d841a3902d8
+  T a847c4ee726498a7fa7281e4236952ff1832deed29d6278224e92e667f775470
+Run:control-pcm-source-origin-duration1h-20261102-r1. Process2066619 exited1
+after normal control_complete,3609.714992s observation after resets, no capture
+exception. Exit1 reflects retained aggregate FAIL, not an interrupted campaign.
+
+                                   G305                 T301
+  accepted source SDUs             360000               360005
+  attempted source SDUs            360000               360009
+  source skipped/rejected             0/0                  0/4
+  formal callback SDUs             359994               359999
+  real PCM consumed SDUs           359988               359999
+  content errors/duplicates           0/0                  0/0
+  marked zero-fill frames               6                    2
+  native RX masked errors               6                    1
+  native queued/delivered/released 359999               359999
+  periodic stale/duplicate             0/0                  0/0
+  public late/reorder/overflow       0/0/0                0/0/0
+  final public TX/RX used             0/0                  0/0
+  final native credits                  2                    2
+  Host stack peak/8192B               2920                 2964
+  local receive-to-consume max us    68722                60433
+  local stream span us        3600082326           3600093709
+
+Both native event counters:360032 STARTs,0 CANCELs,5 carries,high5/low32352,
+no counter fault. This tested1h mapping no longer exhibits the old65521-frame
+periodic rejection collapse. It is not the exchanged mapping's1h or24h result.
+Firmware checks every formal payload against its reproducible PCM pattern;
+four retained per-board sample CRCs independently regenerate. No full payload
+capture exists, and native descriptor counts never substitute for callbacks.
+
+G->T callbacks/accepted source=359999/360000=99.999722%; real consumption is
+the same count. T->G callbacks=359994/360005=99.996944%; real consumption=
+359988/360005=99.995278%. These denominators are accepted submissions, exclude
+the four separately reported T rejections, include stop tails, and are NOT
+calibrated deadline delivery rates. No cross-device clock error bound exists;
+verified E2E consumption remains0, unverified359988/359999. <=100ms E2E and
+the original M5 on-time delivery requirement remain unproven. Zeros are not RX.
+
+Ownership explains G's359999 native records: service STOP rejects4, periodic
+delivers359995, public state rejects1, callback359994, STOP cancels6 already
+delivered frames, real consume359988. T passes359999 through every layer.
+All ownership ledgers pass; no leaked public/native RX slots. Native TX
+submitted/programmed/returned/collected match360000/360005, final queued/
+inflight/done0. All outcomes remainUNCONFIRMED, no promotion from peer receipt.
+T's four rejects are explicitly no-credit; none are queue-full/state/expired.
+RX0x8081 masked status appears6/1 times, but matching counts do not establish
+causality or packet-level attribution for zero fill/rejections.
+
+Local native queue mean/max: G4456.975/4862us, T7364.647/12732us;
+program-to-retire: G6903.103/7101us,T6733.925/16768us;
+retire-to-collect: G689.584/2635us,T381.182/1710us.
+Public-copy-to-native-dispatch mean/max64.649/851us and100.610/1314us.
+T queueing exceeds its earlier60s baseline on average, but these aggregate
+statistics cannot locate drift over time or prove the cause of credit stalls.
+No queue, credit count or playback target was increased. Next timing work must
+retain bounded time-local supply/radio observations, not infer drift solely
+from these means. T tracking9869 requests/applies,9871 busy,invalid/fault0;
+deadline errors0, maximum lateness267us(G)/699us(T). Host watermarks are sampled
+runtime evidence, not all-path stack bounds; no new security/ISR-WCET proof.
+
+Original full verdict and exact archived replay remainFAIL on both boards:
+legacy pcm_callback_counts (<1000) and pcm_tx_success. Independent configured-
+duration observation passesG but failsT formal_counts due to rejected4; both
+zero_fill_free=false. Do not remove these records or call this full acceptance.
+Resource accounting, wake and timer observations pass their narrower scopes.
+
+Evidence589 verified files, including both flashes, raw UART, archived analyzer
+and dependencies, original verdict, exact replay and build/source index:
+  artifacts/ws63-audio/pcm-source-origin-duration1h-evidence-20261102-r1/
+  release.json, independent-check.json, independent-replay.json, replay.log
+Reproduce read-only (replay exit1 is the original aggregate FAIL):
+  python3 artifacts/ws63-audio/control-pcm-source-origin-duration1h-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-source-origin-duration1h-20261102-r1 --output /tmp/ws63-source-hour-REPLAY.json
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm-source-origin-duration1h-evidence-20261102-r1/release.json
+Repeat hardware only when no campaign owns either board; same signed images:
+  python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-source-origin-duration1h-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-source-origin-duration1h-node2-20261102-r1 --client-serial 23121305 --seconds 3660
+This resets/captures both boards and assumes explicit prior application flashing.
+Next: radio-notification candidate hardware baseline, real loss/retirement and
+recovery, sustained source discipline, opposite1h; M4/security,640B/full SLE,
+calibrated E2E,1000 starts/stops,100 recoveries/role and24h remain incomplete.

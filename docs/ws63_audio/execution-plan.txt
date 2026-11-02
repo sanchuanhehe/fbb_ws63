@@ -663,3 +663,14 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   Next: selected T-side Host-loss counterpart, then remaining native32-event
   resynchronization,normal640B parameter activation/security/full SLE and original
   duration/repetition gates. Goal ACTIVE; no broad recovery completion claim.
+
+2026-11-02 source-origin one-hour hardware result (79eea1126):
+  G305/T301 completed normal1h STOP/RELEASE; formalRX359994/359999, real
+  consumption359988/359999, content/duplicate0, final pools0/credits2, five
+  native carries with no stale/duplicate collapse. Zero-fill6/2 and T no-credit
+  rejects4 remain actual limitations. Exact archived replay retains fullFAIL;
+  local duration observation passesG/failsT, no calibrated on-time/E2E claim.
+  589-file evidence:pcm-source-origin-duration1h-evidence-20261102-r1.
+  See sustained-pcm.txt for signed hashes, denominators, raw ownership, timing
+  and reproduction. New7bdf79069 radio-notification/rebuffer candidate remains
+  a separate hardware validation target. No M0-M5 scope or gate was reduced.
