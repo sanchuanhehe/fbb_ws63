@@ -92,8 +92,17 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
 {
     audio_session_backend *b=user;
     if(!b || !gen || !token || !format || op<AUDIO_DISCOVER || op>AUDIO_RELEASE)return AUDIO_E_ARGUMENT;
-    if(!b->attached || b->released || b->fault)return AUDIO_E_STATE;
+    if(!b->attached || b->fault)return AUDIO_E_STATE;
     if(b->active)return AUDIO_E_BUSY;
+    if(b->released) {
+        /* Successful RELEASE ended media, not the actual SSAP/parent binding.
+         * Reopen only by an explicit new DISCOVER after real resource checks.
+         * Fault/rearm keeps b->fault, so it still requires a new parent attach. */
+        if(op!=AUDIO_DISCOVER || b->operation!=AUDIO_RELEASE ||
+           audio_get_state(b->context)!=AUDIO_DISCONNECTED)return AUDIO_E_STATE;
+        audio_result r=audio_service_session_reuse(b->parent_generation);
+        if(r!=AUDIO_OK)return r;
+    }
     /* DISCOVER carries the engine's initial format, not a negotiated request.
      * Apply radio policy at CONFIGURE; later operations use the accepted
      * format and remain subject to the owner's state/resource checks. */
@@ -101,7 +110,7 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
        (op==AUDIO_CONFIGURE && audio_ws63_pcm_format_supported(format)!=AUDIO_OK))return AUDIO_E_UNSUPPORTED;
     if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
-    b->step=0;b->active=1;return AUDIO_OK;
+    b->step=0;b->active=1;b->released=0;return AUDIO_OK;
 }
 audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
     uint16_t n,uint64_t deadline)

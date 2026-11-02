@@ -830,6 +830,28 @@ audio_result audio_service_session_observe(audio_session_observation *out)
     }
     return AUDIO_OK;
 }
+audio_result audio_service_session_reuse(uint32_t generation)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    if(owner.generation!=generation || channel.generation!=generation)return AUDIO_E_STALE;
+    if(!channel.bound || !owner.active || channel.fault || owner.channel_fault || peer.failed ||
+       channel.needs_parent_close || channel.native.fault ||
+       !ws63_native_llcp_parent_alive(channel.acb,generation))return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(parent_session.generation!=generation || parent_session.retired || parent_session.fault)
+        return AUDIO_E_STATE;
+#endif
+    if(channel.working || channel.closing || channel.ready || channel.native.owned || channel.native.polling ||
+       channel.parent_update_pending || channel.tx_open || channel.rx.initialized || channel.rx.busy ||
+       channel.rx.stats.used || channel.rx_epoch_active || channel.receiving || channel.transmitting ||
+       owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
+       owner.ap[0].present || owner.ap[1].present || peer.pending || deferred.active)
+        return AUDIO_E_BUSY;
+    if(channel.native.state==WS63_CHANNEL_EMPTY)
+        return channel.native.build.retained?AUDIO_E_BUSY:AUDIO_OK;
+    return channel.native.native_retired && audio_service_session_channel_retired()?AUDIO_OK:AUDIO_E_BUSY;
+}
 audio_result audio_service_session_media_quiescent(uint32_t generation)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||

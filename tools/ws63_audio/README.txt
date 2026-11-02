@@ -4,6 +4,14 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Same-parent public reuse: test_host.py NEW --sanitize includes successful
+RELEASE -> explicit DISCOVER -> CONFIGURE/OPEN/START, real service retirement
+fences and stale media callbacks, in each fixed10/20ms model. It does not test
+over-air rediscovery or enable same-build period switching. build_audio.py
+requires linked backend_request -> session_reuse -> parent_alive checks.
+Both commands use source/SDK inputs and write artifacts only; no device changes.
+Evidence, candidate hash and remaining coordinator work:
+docs/ws63_audio/configured-session-channel.txt (public reuse section).
 test_host.py NEW --sanitize includes the real core/endpoint640B/20ms model,
 wrap/content/backpressure/retirement tests and native source-phase10/20ms checks.
 Default builds select320B/10ms. Only --pcm-20ms-experiment selects640B/20ms;

@@ -1,3 +1,9 @@
+公开同父复用屏障预算（2026-11-03，基线b7f12039f）
+  stack-public-reuse-20261103-r1：reuse32B、backend request32B、退休查询0B；
+  选定OPEN2432B不变。SRAM输入76347B/可写76333B不变，非SRAM代码只读115285B。
+  无新增池、任务、堆或EM；候选未烧录，没有新增硬件水位。仍排除ROM、未知间接
+  调用、上下文及异常路径；不是整个系统内存或最坏栈上界。证据见会话通道文档。
+
 同父channel epoch隔离预算（2026-11-03，基线4d5cf588）
   stack-channel-epoch-20261103-r1：session poll272B、选定OPEN2432B均不变，
   open_timing_begin16B，退休查询0B入口。SRAM输入76347B/可写76333B（+4B），

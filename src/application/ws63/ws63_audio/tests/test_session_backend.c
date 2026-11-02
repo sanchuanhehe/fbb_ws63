@@ -17,6 +17,8 @@ static uint8_t remote_op,reply_ready;
 static audio_result reply_result,observe_result;
 static unsigned configuration_requests,native_submitted;
 static audio_result quiescent_result=AUDIO_E_BUSY;
+static audio_result reuse_result=AUDIO_OK;
+static unsigned reuse_calls;
 static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
 static audio_context *context;
@@ -32,6 +34,13 @@ audio_result audio_service_session_observe(audio_session_observation *s)
 void audio_service_session_abort(audio_result r) { assert(r<0);++aborts; }
 audio_result audio_service_session_quiescent(uint32_t g)
 { assert(!irq && tid==15 && g==observation.generation);return quiescent_result; }
+audio_result audio_service_session_reuse(uint32_t g)
+{
+    assert(!irq && tid==15);++reuse_calls;
+    if(g!=observation.generation)return AUDIO_E_STALE;
+    assert(!observation.associated && !observation.streaming && !observation.configured);
+    return reuse_result;
+}
 audio_result audio_service_session_pcm_bind(uint32_t gen,const audio_callbacks *cb)
 {
     assert(gen>observation.stream_generation && cb->receive && cb->sent && !observation.streaming);
@@ -42,7 +51,8 @@ audio_result audio_service_session_local(uint8_t op)
     assert(op>0 && op<=5);++local_calls[op];
     if(op==AUDIO_AS_CONFIGURE) {
         observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);
-    } else if(op==AUDIO_AS_STOP) { assert(observation.streaming==3);observation.pending_opcode=op; }
+    } else if(op==AUDIO_AS_OPEN)observation.retired=0;
+    else if(op==AUDIO_AS_STOP) { assert(observation.streaming==3);observation.pending_opcode=op; }
     else if(op==AUDIO_AS_RELEASE) { assert(!observation.associated);observation.configured=0; }
     return AUDIO_OK;
 }
@@ -190,6 +200,29 @@ int main(void)
     poll();assert(audio_get_state(context)==AUDIO_READY); /* retirement cannot skip pending response */
     respond();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !observation.configured);
     observe_result=AUDIO_E_STATE;poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED);observe_result=AUDIO_OK;
+    /* Explicit DISCOVER after a successful RELEASE reuses the still-live
+     * binding only after the real service's read-only fence. A busy fence is
+     * a rejected request, not a resource reset or fabricated discovery. */
+    {
+    uint32_t reused_generation=context->generation,prior_stream=observation.stream_generation;
+    unsigned prior_aborts=aborts,prior_received=received,prior_sent=sent;
+    audio_callbacks prior_media=media;
+    reuse_result=AUDIO_E_BUSY;request(AUDIO_DISCOVER);
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED && reuse_calls==1 && aborts==prior_aborts);
+    assert(context->generation==reused_generation && !context->stats.tx_used && context->stats.credits==2);
+    reuse_result=AUDIO_OK;establish(0);start(0);
+    assert(reuse_calls==2 && observation.generation==1 && observation.stream_generation==reused_generation);
+    prior_media.sent(prior_media.user,(audio_stream_handle){prior_stream,1},native_ticket,AUDIO_OK);
+    prior_media.receive(prior_media.user,(audio_stream_handle){prior_stream,2},pcm,&info);
+    poll();assert(aborts==prior_aborts && sent==prior_sent && received==prior_received);
+    info.sequence=300;media.receive(media.user,(audio_stream_handle){reused_generation,2},pcm,&info);
+    poll();assert(received==prior_received+1);
+    request(AUDIO_STOP);finish_stop();request(AUDIO_RELEASE);poll();
+    assert(remote_op==AUDIO_AS_RELEASE);
+    observation.ready=0;observation.associated=0;observation.retired=1;
+    respond();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !observation.configured);
+    assert(context->generation>reused_generation && !context->stats.tx_used && !context->stats.rx_used && context->stats.credits==2);
+    }
     /* Application responder waits for actual peer configuration/open and maps
      * peer STOP/RELEASE into public events without echoing duplicate requests. */
     observation=(audio_session_observation){.generation=2,.role=0};
@@ -234,6 +267,9 @@ int main(void)
     assert(audio_ws63_host_rearm(3)==AUDIO_E_STATE);
     assert(audio_ws63_host_ready(3)==AUDIO_E_STATE);
     assert(audio_ws63_host_attach(1,1)==AUDIO_E_STALE); /* cannot reuse old parent */
+    unsigned reuse_before_fault= reuse_calls;
+    request(AUDIO_DISCOVER);
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED && reuse_calls==reuse_before_fault);
     unsigned old_aborts=aborts,old_sent=sent,old_received=received;
     old_media.sent(old_media.user,(audio_stream_handle){old_generation,1},native_ticket,AUDIO_OK);
     old_media.receive(old_media.user,(audio_stream_handle){old_generation,2},pcm,&info);

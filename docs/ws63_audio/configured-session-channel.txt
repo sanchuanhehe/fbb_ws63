@@ -1,3 +1,43 @@
+公开 RELEASE 后显式复用同父连接（2026-11-03）
+================================================
+基线 b7f12039f；本节源码与文档同次提交，可用 git log -- 本文件定位。
+M0～M5 ACTIVE。固定无线表与提前准入不变；本阶段没有开放10↔20ms。
+
+原公开backend在成功RELEASE后永久拒绝所有请求，即使SSAP/父连接仍有效，
+也只能重新绑定新父代次。现在仅允许明确的DISCOVER请求重新进入已有会话：
+必须是成功RELEASE后的DISCONNECTED、未故障、父代次匹配且父链仍存活。
+audio_service_session_reuse为只读屏障，检查AP已清、无在途方法/延迟响应、
+无原生工作/更新、无TX/RX借用或占用，并要求真实native退休及当前epoch关闭。
+未曾OPEN的EMPTY只在未保留构造资源时允许。暂忙返回BUSY，不清空资源或伪报成功。
+新请求通过全部检查才清released；故障rearm仍要求新父链，不能走此复用入口。
+
+DISCOVER复用同一有效绑定已核验的服务目录，不等于重新发出了空口服务发现。
+新媒体代次由原公开RELEASE机制推进；旧代次完成/RX被拒绝，未重置累计账本。
+外层控制器/端点仍会在正常实验结束后关闭父链；本阶段不改变该运行策略。
+被动端自动协调、READY CONFIGURE、格式切换及多通道证据解析仍待接入。
+
+验证（不混用层次）：
+- host-public-reuse-20261103-r3：87/87 ASan+UBSan模型通过，覆盖10ms与20ms
+  各自固定构建的RELEASE→DISCOVER→CONFIGURE→OPEN→START、新代次正式任务
+  接收回调、旧回调拒绝、再次STOP/RELEASE，以及BUSY/代次/上下文/父链屏障。
+  首轮r1测试代码局部变量同名导致编译失败，已修正；r2/r3原始记录全部保留。
+- tools-public-reuse-20261103-r1.log：81项Python工具回归通过。
+- build-pcm-public-reuse-node1-20261103-r1：默认10ms SDK构建通过；ELF检查
+  backend_request→reuse→parent_alive真实调用边，未把未链接模型当实际接入。
+  ws63-audio-sign.bin SHA256：
+  b5caa5bc712a9bac5d202fc55d4333a0526f2d98c53c8e09f874d9d84858b748。
+- stack-public-reuse-20261103-r1：reuse/request入口各32B，选定OPEN2432B；
+  组件SRAM输入76347B/可写76333B不变，非SRAM代码只读115285B。不是完整峰值。
+- 硬件：本阶段未执行烧录、复位或采集；板上587ff4b7既有结果与失败不变。
+
+证据根 artifacts/ws63-audio/public-reuse-evidence-20261103-r1，含summary.json、
+source.patch、构建/测试/静态输出哈希索引及verification.json。复现命令见summary；
+正式工具依赖与副作用见tools/ws63_audio/README.txt。源码基线+补丁及保留的构建
+源码快照标识本候选，不能仅用未提交构建的base commit冒充完整源码版本。
+后续先协调同父正常重配置和双方代次/父周期，再开放实验配置及真机验证。
+
+历史阶段记录：
+
 同父连接重开：退休状态与观测按通道epoch隔离（2026-11-03）
 =========================================================
 基线4d5cf588，M0～M5 ACTIVE。本阶段修复正常重配置所需的通道重开基础行为，

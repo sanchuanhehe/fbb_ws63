@@ -406,6 +406,10 @@ int main(void)
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,1)==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_SESSION
+    parent.timeout_native=200;parent.reference.observed_us=now;
+    assert(audio_service_session_parent_prepare(7,10000)==AUDIO_OK);
+#endif
     assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_E_DATA && !owner.queued);
     audio_pcm_format requested=audio_pcm_16k(20000);
     assert(audio_service_session_configure(1,&requested)==AUDIO_E_UNSUPPORTED);
@@ -514,6 +518,22 @@ int main(void)
     assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
+    assert(audio_service_session_reuse(1)==AUDIO_OK);
+    assert(audio_service_session_reuse(2)==AUDIO_E_STALE);
+#define REUSE_BUSY(field,value) do { \
+    __typeof__(field) old=field;field=value;assert(audio_service_session_reuse(1)==AUDIO_E_BUSY);field=old; \
+    assert(channel.bound && owner.active && audio_service_session_reuse(1)==AUDIO_OK); \
+} while(0)
+    REUSE_BUSY(channel.rx.busy,1);REUSE_BUSY(channel.rx_epoch_active,1);
+    REUSE_BUSY(channel.native.owned,1);REUSE_BUSY(channel.native.polling,1);
+    REUSE_BUSY(channel.tx_open,1);REUSE_BUSY(channel.parent_update_pending,1);
+    REUSE_BUSY(owner.queued,1);REUSE_BUSY(owner.inflight,1);REUSE_BUSY(owner.dispatching,1);
+    REUSE_BUSY(owner.ap[0].present,7);REUSE_BUSY(peer.pending,1);REUSE_BUSY(deferred.active,1);
+#undef REUSE_BUSY
+    irq=1;assert(audio_service_session_reuse(1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_reuse(1)==AUDIO_E_CONTEXT);tid=15;
+    parent_alive=0;assert(audio_service_session_reuse(1)==AUDIO_E_STATE);parent_alive=1;
+    assert(audio_service_session_reuse(1)==AUDIO_OK);
     /* Reconfigure and OPEN under the same parent binding. Old retirement must
      * not terminate the new public READY state or suppress its own reports. */
     uint32_t old_epoch=channel.native.epoch;uint64_t old_ready=channel.open_timing.ready;
@@ -522,6 +542,7 @@ int main(void)
     assert(audio_service_session_configure(1,&requested)==AUDIO_OK);
     assert(audio_service_session_local(AUDIO_AS_OPEN)==AUDIO_OK);
     assert(!audio_service_session_channel_retired()); /* queued is not old CLOSED */
+    assert(audio_service_session_reuse(1)==AUDIO_E_BUSY);
     channel.radio_losses=channel.radio_recovered=1;
     assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
     assert(!audio_service_session_channel_retired());

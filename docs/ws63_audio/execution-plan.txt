@@ -1,6 +1,10 @@
 Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 =============================================
 最新核验（2026-11-03）：Goal ACTIVE，M0～M5未完成。
+- 成功RELEASE后允许显式DISCOVER复用存活父链：只读检查真实退休、AP/方法/
+  TX/RX静止，暂忙不清资源，故障仍需新父链。87模型、81工具及默认SDK通过，
+  未烧录。固定profile保持10ms或显式20ms单行；下一步双方重配置协调与父链
+  保留，再开放10↔20实验。见configured-session-channel.txt首节及固定参数审计。
 - 修复同父重新OPEN误继承退休状态：实际native epoch隔离报告/查询，新OPEN
   重置原生计数基准及时间记录；T指示先于take的时间保留。修复前两组模型复现，
   修复后87组及默认SDK通过，未烧录。见configured-session-channel.txt首节。

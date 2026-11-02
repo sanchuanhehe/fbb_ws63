@@ -52,6 +52,11 @@ typedef struct {
 } audio_session_observation;
 /* Private Host snapshot of actual owner/consumer state, not synthetic events. */
 audio_result audio_service_session_observe(audio_session_observation *);
+/* Read-only fence for DISCOVER after a successful public RELEASE on the same
+ * still-bound parent/SSAP session. Requires cleared APs, retired native/media
+ * owners and no pending method/borrower. Does not close/rebind the parent,
+ * reset buffers or certify fault recovery. BUSY preserves all ownership. */
+audio_result audio_service_session_reuse(uint32_t parent_generation);
 /* Owner task, exact retired parent generation. Read-only proof of service,
  * media, native IOB and both control transports gone; a fault result alone is
  * not proof. Caller must continue actual cleanup and close LLCP separately. */
