@@ -1,3 +1,73 @@
+Error-triggered bounded snapshots (2026-11-03, parent292d8969f)
+=============================================================
+Purpose: actual640B trials have RX errorbit0 and zero fill, but first4/every32
+sampling stops at descriptor384. G305/T301 repeated errors at2733/2745, then
+role-swappedG301/T305 errors42/1582 with a changed channel map. None proves
+fixed-event failure, drift or a physical-board fault. Do not call bit0 CRC.
+
+Add first4 errored descriptor snapshots per owner, independent of existing16
+periodic rows. Same scalar phase/window/parent-reference/status fields and raw
+RX timestamp; no timestamp from an errored descriptor is treated as valid or
+used for synchronization. Record uses existing accepted schedule and IRQ lock,
+no allocation, callback, timer read, printk or scheduling mutation. Error total
+continues counting after4; RX_ERROR reports seen/samples/omitted. Error records
+are not overwritten. A missing SED produces missing evidence, never fabricated
+rows; the independent verifier then rejects incomplete expected samples.
+
+Storage belongs to the two native bindings and their generations, survives
+retirement for task reporting, clears on slot reuse, and rejects old generation.
+Task-only getter returns one row; session reporter reuses its existing static
+scratch and reports after retirement. BOOT rx_error=1 declares the extra report.
+No increase to PCM queues, credit, window, period, guard or60ms receive cache.
+
+Existing analyze_control.py/pcm_session_evidence.py report rx_error_observation
+separately. Validate one task header, matching generation/native error count,
+first4 cap, omitted count, strictly ordered ordinals and first/last bounds, bad
+status and scalar ranges. Retain schedule-event mismatch as explicit evidence;
+do not turn it into valid synchronization or erase it. All error RX timestamp
+validity flags remainfalse; no phase or latency calculation uses those clocks.
+This metadata-integrity result is not a PCM acceptance gate or root-cause proof.
+
+Verification:
+- host-rx-error-snapshot-20261103-r3:85/85 ASan+UBSan groups pass. Native model
+  covers pre-schedule exclusion, first4 retention/overflow, error after384,
+  missingDONE with rawfine1023, task/IRQ restriction, two owners, retirement,
+  deinit and generation reuse. r1 missing test reader stub and r2 incorrect
+  late-test initialization retained. r2 used a reused non-follow-parent fixture;
+  final late test explicitly constructs a live followed parent. No production
+  scheduling condition was weakened to make that test pass.
+- rx-error-evidence-tests-20261103-r1.log:80 Python evidence tests pass, including
+  zero errors, truncated/duplicate rows, bad count/generation/status/IRQ/range and
+  untrusted clocks. Existing10ms and both20ms orientations replay exactly;
+  comparison.json in rx-error-replay-20261103-r1. Original aggregateFAIL retained.
+- Candidate two-node builds succeeded. Node1 signedSHA256
+  80cf2fd67bcad4027946a45feba473cdba199e2ec1032ef21f4f6a140f0543e7;
+  node2 signedSHA256
+  887a0fcefa7b3d3530c7bae77cc2da8c46c73ce906a80cd9138823db6aca898e.
+  Source/build artifacts build-pcm20-rx-error-node{1,2}-20261103-r1 retain actual
+  source, ELF/map, disassembly, headers, compiler reports and hashes.
+- stack-rx-error-snapshot-20261103-r1: RX phase recorder entry48B unchanged,
+  report208B unchanged, new task reader32B. SelectedOPEN2432B unchanged.
+  Actual component SRAM input75838B vs75506B, +332B: two error arrays and
+  per-owner counters(+328), existing task stats scratch(+4). Code/readonly
+  non-SRAM112663B vs111946B. These exclude vendor memory, padding, stacks,heap,
+  Controller EM and ROM/ISR context/call overhead; not whole-system bounds.
+
+Reproduce without device changes:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+  python3 tools/ws63_audio/analyze_control.py RUN --output NEW.json
+Build uses existing build_audio.py with --pcm-20ms-experiment and previously
+approved control-node/service/PCM60s/recovery/ready-gate options. Exact commands
+and file hashes remain in the milestone artifacts. Default10ms PCM build-pcm-rx-error-default-20261103-r1 also passes, signed
+55e4b55158ac720ce2e5876c68536d233e4c7ef337f896c25fe2063a8ec0db9a.
+All three source snapshots exactly match the working component. Evidence index
+rx-error-snapshot-evidence-20261103-r1 verifies1514 files; this is integrity only.
+Hardware results are separate;
+no timing or missing-frame fix claimed from these tests. Goal ACTIVE.
+
+Historical phase observations follow (sizes and gaps refer to their version):
+
 Bounded runtime RX phase observations — 2026-11-01
 
 Purpose and limits

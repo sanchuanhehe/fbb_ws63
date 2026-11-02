@@ -7,7 +7,7 @@ from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
 from pcm_restart_evidence import restart_observation
-from pcm_session_evidence import duration_observation, application_stop_checks, pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch, rx_tracking_observation
+from pcm_session_evidence import duration_observation, application_stop_checks, pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, rx_error_observation, pcm_boot_epoch, rx_tracking_observation
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from parent_timeout import timeout_observation
@@ -304,6 +304,8 @@ def analyze(out, *, result_path=None):
                 boards[sn]['deadline_observation']=deadline_observation(pcm_raw)
             if b'[AUDIOPCM] RX_PHASE ' in raw or b'rx_phase=1' in raw:
                 boards[sn]['rx_phase_observation']=rx_phase_observation(pcm_raw)
+            if b'[AUDIOPCM] RX_ERROR ' in raw or b'rx_error=1' in raw:
+                boards[sn]['rx_error_observation']=rx_error_observation(pcm_raw)
             if b'[AUDIOPCM] RX_TRACK ' in raw or b'rx_track=1' in raw:
                 boards[sn]['rx_tracking_observation']=rx_tracking_observation(pcm_raw,native_role)
         if expected.get('pcm_commissioning') is not None:boards[sn]['diagnostic_method_test']='not executed in protocol-only PCM'

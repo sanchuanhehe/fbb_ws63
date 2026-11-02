@@ -91,7 +91,7 @@ typedef struct {
     uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;
     uint32_t counter_starts,counter_cancels,counter_wraps,counter_high,counter_low;
     int32_t counter_fault;
-    uint32_t first_error_ordinal,last_error_ordinal;
+    uint32_t first_error_ordinal,last_error_ordinal,error_samples;
     uint16_t first_error_event,last_error_event;
     uint32_t track_seen,track_requested,track_applied,track_cancelled,track_busy,track_invalid,track_pending;
     int32_t track_fault,track_last_error_us,track_max_error_us;
@@ -102,6 +102,11 @@ typedef struct {
     uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;
     uint16_t event,scheduled_event,status,fine,remote_fine,window,rx_fine_raw;
 } ws63_iob_rx_phase;
+enum { WS63_IOB_RX_ERROR_SAMPLES=4 };
+/* First four errored descriptors, independent of periodic sampling; raw RX
+ * timestamps remain untrusted. Same owner/generation/retirement contract. */
+audio_result ws63_native_iob_rx_error_read(uint16_t handle,uint32_t generation,
+    ws63_iob_rx_phase_stats *stats,unsigned index,ws63_iob_rx_phase *row);
 audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse,uint16_t fine_raw);
 void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
     uint32_t rx_coarse,uint16_t rx_fine_raw);

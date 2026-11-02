@@ -2,6 +2,17 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-03 bounded error snapshot candidate (hardware pending)
+  stack-rx-error-snapshot-20261103-r1 from build-pcm20-rx-error-node1-20261103-r1:
+  selectedOPEN2432B; RX recorder48B and task report208B unchanged, new reader32B.
+  Component SRAM inputs75838B/writable75824B (+332B), code/readonly nonSRAM112663B.
+  Two four-row error arrays + owner counters328B, shared task stats scratch+4B;
+  no new task or payload pool. Parent292d8969f plus retained source snapshots.
+ 85 sanitized groups and80 parser tests pass; two20ms and default10ms PCM builds
+  pass. No new hardware watermark or ISR duration proof. ROM/indirect/context,
+  dynamic resources, ControllerEM and vendor memory remain outside this bound.
+  Full evidence and command paths:rx-phase-observation.txt newest section.
+
 2026-11-02 radio delivery/rebuffer candidate (hardware pending)
   build/stack-pcm-radio-delivery-node1/node2-20261102-r1: selected OPEN2432B;
   component SRAM inputs70616B/writable70602B, +24B over watch-only (service+16,

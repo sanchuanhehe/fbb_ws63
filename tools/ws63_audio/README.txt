@@ -1206,6 +1206,12 @@ This avoids warm UART START bytes from post-flash operation triggering a fault
 before the experiment's new startup. Invalid earlier runs remain retained failures.
 
 Bounded RX phase evidence (existing campaign/replay)
+  BOOT rx_error=1 additionally declares RX_ERROR plus the first4 RX_ERROR_ROW
+  snapshots per owner, independent of periodic samples. Existing offline analyzer
+  validates ownership/counts/omitted rows/status/bounds and explicitly marks all
+  error RX clocks untrusted. Schedule mismatch is retained for investigation.
+  No extra script/dependency/device access; current capture tools retain raw UART
+  and archived replay modules. This integrity check does not change PCM verdicts.
   BOOT rx_phase=1 advertises RX_PHASE plus up to16 RX_PHASE_ROW records after
   normal retirement. analyze_control.py RUN --output NEW_JSON reads UART logs,
   checks native counter/sample accounting and reports relative parent projection

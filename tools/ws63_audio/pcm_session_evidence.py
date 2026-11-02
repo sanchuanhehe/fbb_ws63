@@ -284,6 +284,40 @@ def rx_phase_observation(data):
             'scope':'one-boot native descriptor and scheduled parent projection (WS63 125us group ticks); raw bad RX timestamps are untrusted; NOT PCM, root cause, E2E or drift-recovery acceptance'}
 
 
+def rx_error_observation(data):
+    """First four native error snapshots; metadata integrity, never RF cause."""
+    def parse(label,fields):
+        pattern=rb'\[AUDIOPCM\] '+label.encode()+b' '+b' '.join(n.encode()+rb'=(-?\d+)' for n in fields)+rb' irq=0\r?\n'
+        return [dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
+    headers=parse('RX_ERROR','result generation seen samples omitted'.split())
+    rows=parse('RX_ERROR_ROW','i n event scheduled status local fine remote remote_fine window ref age_us rx rx_fine'.split())
+    phase=rx_phase_observation(data)
+    checks={'one_task_header':len(headers)==data.count(b'[AUDIOPCM] RX_ERROR ')==1,
+            'complete_rows':len(rows)==data.count(b'[AUDIOPCM] RX_ERROR_ROW '),
+            'phase_evidence':phase['pass'],'accounting':False,'error_rows':False}
+    if len(headers)==1 and len(phase['headers'])==1:
+        h=headers[0];p=phase['headers'][0]
+        checks['accounting']=(h['result']==0 and h['generation']==p['generation']>0 and
+            h['seen']==p['errors'] and h['samples']==min(4,h['seen'])==len(rows) and
+            h['omitted']==h['seen']-h['samples'] and [r['i'] for r in rows]==list(range(len(rows))))
+        checks['error_rows']=all(
+            1<=r['n']<=p['descriptors'] and 0<=r['event']<=65535 and 0<=r['scheduled']<=65535 and
+            0<=r['status']<=65535 and (not r['status']&0x8000 or r['status']&0x3b3f) and
+            all(0<=r[k]<2**30 for k in ('local','remote','rx')) and
+            0<=r['fine']<125 and 0<=r['remote_fine']<125 and 0<=r['window']<=65535 and
+            0<r['ref']<=0xffffffff and 0<=r['age_us']<=0xffffffff and 0<=r['rx_fine']<=1023
+            for r in rows) and all(a['n']<b['n'] for a,b in zip(rows,rows[1:]))
+        if rows:
+            checks['error_rows'] &= ((rows[0]['n'],rows[0]['event'])==(p['first'],p['first_event']) and
+                all(p['first']<=r['n']<=p['last'] for r in rows) and
+                (h['seen']>4 or (rows[-1]['n'],rows[-1]['event'])==(p['last'],p['last_event'])))
+    for r in rows:
+        r['rx_timestamp_valid']=False
+        r['scheduled_event_matches']=r['event']==r['scheduled']
+    return {'pass':all(checks.values()),'checks':checks,'headers':headers,'rows':rows,
+            'scope':'bounded native error metadata only; raw RX timestamps untrusted; NOT root cause, PCM delivery or E2E'}
+
+
 def rx_tracking_observation(data,role):
     """Native accepted/applied/cancelled requests, never PCM or recovery proof."""
     names='result generation seen requested applied cancelled busy invalid pending fault last_us max_us'.split()

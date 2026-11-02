@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,pcm_boot_epoch,rx_tracking_observation
+from pcm_session_evidence import pcm_session_checks,pcm_session_pair_matches,fault_pool_checks,tx_credit_checks,tx_notification_checks,cadence_observation,deadline_observation,fault_deadline_checks,rx_phase_observation,rx_error_observation,pcm_boot_epoch,rx_tracking_observation
 from service_config_evidence import vectors
 from analyze_control import iob_reject_payload
 
@@ -279,6 +279,41 @@ class RxPhaseEvidence(unittest.TestCase):
         self.assertFalse(rx_phase_observation(data+data)['pass'])
         self.assertFalse(rx_phase_observation(data+b'[AUDIOCTRL] BOOT\n')['pass'])
         self.assertFalse(rx_phase_observation(b'')['pass'])
+
+
+class RxErrorEvidence(unittest.TestCase):
+    def trace(self):
+        data=RxPhaseEvidence().trace()
+        data+=b'[AUDIOPCM] RX_ERROR result=0 generation=1 seen=247 samples=4 omitted=243 irq=0\n'
+        for i in range(4):
+            data+=(f'[AUDIOPCM] RX_ERROR_ROW i={i} n={170+i} event={169+i} scheduled={169+i} status=32897 local=100 fine=20 remote=200 remote_fine=30 window=80 ref=123 age_us=456 rx=999 rx_fine=999 irq=0\n').encode()
+        return data
+    def test_bounded_error_rows_and_untrusted_timestamp(self):
+        d=self.trace();r=rx_error_observation(d)
+        self.assertTrue(r['pass'],r['checks'])
+        self.assertTrue(all(not v['rx_timestamp_valid'] for v in r['rows']))
+        changed=rx_error_observation(d.replace(b'rx=999',b'rx=123456'))
+        self.assertTrue(changed['pass'])
+        self.assertFalse(changed['rows'][0]['rx_timestamp_valid'])
+        mismatch=rx_error_observation(d.replace(b'event=169 scheduled=169',b'event=169 scheduled=170'))
+        self.assertTrue(mismatch['pass']);self.assertFalse(mismatch['rows'][0]['scheduled_event_matches'])
+    def test_incomplete_corrupt_or_irq_records_fail(self):
+        d=self.trace()
+        for old,new in ((b'seen=247',b'seen=246'),(b'omitted=243',b'omitted=242'),
+            (b'samples=4 omitted',b'samples=3 omitted'),(b'RX_ERROR result=0 generation=1',b'RX_ERROR result=0 generation=2'),
+            (b'i=0 n=170',b'i=0 n=171'),(b'i=1 n=171',b'i=1 n=170'),
+            (b'status=32897',b'status=32896'),(b'rx_fine=999',b'rx_fine=1024'),
+            (b'RX_ERROR_ROW i=3',b'RX_ERROR_ROW i=2'),(b'irq=0',b'irq=1')):
+            self.assertFalse(rx_error_observation(d.replace(old,new))['pass'],(old,new))
+        self.assertFalse(rx_error_observation(d[:d.rfind(b'[AUDIOPCM] RX_ERROR_ROW')])['pass'])
+        self.assertFalse(rx_error_observation(d+d)['pass'])
+        self.assertFalse(rx_error_observation(RxPhaseEvidence().trace())['pass'])
+    def test_zero_errors_requires_zero_rows(self):
+        d=RxPhaseEvidence().trace().replace(b'errors=247',b'errors=0').replace(b'bit0=247',b'bit0=0')
+        d=d.replace(b'first=170 last=416 first_event=169 last_event=415',b'first=0 last=0 first_event=0 last_event=0')
+        d=d.replace(b'status=32897',b'status=32896')
+        d+=b'[AUDIOPCM] RX_ERROR result=0 generation=1 seen=0 samples=0 omitted=0 irq=0\n'
+        self.assertTrue(rx_error_observation(d)['pass'])
 
 
 class RxTrackingEvidence(unittest.TestCase):

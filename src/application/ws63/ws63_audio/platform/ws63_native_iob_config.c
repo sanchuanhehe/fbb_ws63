@@ -61,7 +61,7 @@ static binding slots[2];
 static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
-static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16]; } rx_phase[2];
+static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16],error_rows[WS63_IOB_RX_ERROR_SAMPLES]; } rx_phase[2];
 static struct { uint32_t high;uint16_t low;uint8_t step,kind; } counter_step[2];
 static binding *pending;
 static uint16_t *pending_handle;
@@ -202,6 +202,16 @@ audio_result ws63_native_iob_sync_status(uint16_t handle,uint32_t generation,ws6
     }
     osal_irq_restore(k);return r;
 }
+/* Scalar stores into owner storage: no frame-sized ISR temporary. */
+static void phase_snapshot(ws63_iob_rx_phase *r,const binding *b,uint32_t ordinal,
+    uint16_t event,uint16_t status,uint16_t window,uint32_t coarse,uint16_t fine)
+{
+    r->ordinal=ordinal;r->local_tick=b->last_local;r->remote_tick=b->map_status.remote_begin;
+    r->reference_sequence=b->map_status.reference_sequence;
+    r->reference_age_us=b->map_status.reference_age_us>UINT32_MAX?UINT32_MAX:(uint32_t)b->map_status.reference_age_us;
+    r->rx_coarse=coarse;r->event=event;r->scheduled_event=b->last_event;r->status=status;
+    r->fine=b->last_fine;r->remote_fine=b->last_remote_fine;r->window=window;r->rx_fine_raw=fine;
+}
 void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
     uint32_t rx_coarse,uint16_t rx_fine_raw)
 {
@@ -221,12 +231,11 @@ void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
             volatile uint16_t *s=sed(b->handle);
             if(s && h->samples<16 && (ordinal<=4 || !(ordinal%32u))) {
                 ws63_iob_rx_phase *r=&rx_phase[i].rows[h->samples++];
-                *r=(ws63_iob_rx_phase){.ordinal=ordinal,.local_tick=b->last_local,
-                    .remote_tick=b->map_status.remote_begin,.reference_sequence=b->map_status.reference_sequence,
-                    .reference_age_us=b->map_status.reference_age_us>UINT32_MAX?UINT32_MAX:(uint32_t)b->map_status.reference_age_us,.rx_coarse=rx_coarse,
-                    .event=event,.scheduled_event=b->last_event,.status=status,.fine=b->last_fine,
-                    .remote_fine=b->last_remote_fine,.window=s[10],.rx_fine_raw=rx_fine_raw};
+                phase_snapshot(r,b,ordinal,event,status,s[10],rx_coarse,rx_fine_raw);
             }
+            if(s && error && h->error_samples<WS63_IOB_RX_ERROR_SAMPLES)
+                phase_snapshot(&rx_phase[i].error_rows[h->error_samples++],b,ordinal,
+                    event,status,s[10],rx_coarse,rx_fine_raw);
         } else h->saturated=1;
     }
     osal_irq_restore(k);
@@ -245,6 +254,21 @@ audio_result ws63_native_iob_rx_phase_read(uint16_t handle,uint32_t generation,
         out->sync_lost=sync_watch[i].lost;out->sync_expired=sync_watch[i].expired;
         if(row && index>=out->samples)result=AUDIO_E_ARGUMENT;
         else { if(row)*row=rx_phase[i].rows[index];result=AUDIO_OK; }
+        break;
+    }
+    osal_irq_restore(k);return result;
+}
+audio_result ws63_native_iob_rx_error_read(uint16_t handle,uint32_t generation,
+    ws63_iob_rx_phase_stats *out,unsigned index,ws63_iob_rx_phase *row)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+                              rx_phase[i].stats.generation==generation) {
+        *out=rx_phase[i].stats;
+        if(row && index>=out->error_samples)result=AUDIO_E_ARGUMENT;
+        else { if(row)*row=rx_phase[i].error_rows[index];result=AUDIO_OK; }
         break;
     }
     osal_irq_restore(k);return result;

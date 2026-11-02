@@ -543,6 +543,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
             row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
     }
+    pr=ws63_native_iob_rx_error_read(channel.native.handle,channel.generation,&phase,0,NULL);
+    osal_printk("[AUDIOPCM] RX_ERROR result=%d generation=%u seen=%u samples=%u omitted=%u irq=%d\r\n",
+        pr,phase.generation,phase.errors,phase.error_samples,phase.errors-phase.error_samples,osal_in_interrupt());
+    for(unsigned i=0;pr==AUDIO_OK && i<phase.error_samples;i++) {
+        pr=ws63_native_iob_rx_error_read(channel.native.handle,channel.generation,&phase,i,&row);
+        if(pr!=AUDIO_OK)break;
+        osal_printk("[AUDIOPCM] RX_ERROR_ROW i=%u n=%u event=%u scheduled=%u status=%u local=%u fine=%u remote=%u remote_fine=%u window=%u ref=%u age_us=%u rx=%u rx_fine=%u irq=%d\r\n",
+            i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
+            row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
+    }
 }
 audio_result audio_service_session_channel_poll(void)
 {
