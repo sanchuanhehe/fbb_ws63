@@ -20,6 +20,19 @@ class ControlEvidence(unittest.TestCase):
                 self.assertFalse(checks['pcm_reconfiguration_evidence_supported'])
                 self.assertFalse(result['boards']['301']['pass'])
 
+    def test_state_partition_manifest_requires_actual_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{
+                'node':1,'pcm_session_audit':True,'pcm_rx_state_audit':True}}}))
+            raw=(b'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'
+                 b'[AUDIOPCM] RX_PUBLIC ingress=2 accepted=0 reject_state=2 used=0 irq=0\n')
+            row=b'[AUDIOPCM] RX_STATE_REJECT total=2 fault=0 radio_lost=0 stopping=2 ready=0 other=0 irq=0\n'
+            for suffix,ok in ((b'',False),(row,True),(row.replace(b'stopping=2',b'stopping=1'),False)):
+                (out/'301.uart.bin').write_bytes(raw+suffix);result=analyze(out)
+                self.assertEqual(result['boards']['301']['checks']['pcm_rx_state_partition'],ok)
+                self.assertFalse(result['pass']) # partial model never certifies hardware
+
     def test_public_pcm_entry_cannot_inherit_control_only_verdict(self):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)

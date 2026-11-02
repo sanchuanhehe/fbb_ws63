@@ -1,3 +1,15 @@
+RX状态拒因分账预算（2026-11-03；基线ff64acb8）
+=============================================
+每份audio_stats新增五个uint64，共40B，原有静态快照随结构增加；没有新任务/堆/
+PCM池或Controller EM。stack-rx-state-20261103-r1（显式node1）选定OPEN2416B，
+audio_backend_receive64B、audio_get_stats16B；SRAM输入74270B/可写74256B，较同
+显式候选增加160B，非SRAM代码/只读115528B。
+stack-rx-state-baseline-20261103-r1（默认恢复）OPEN2432B，SRAM输入76587B/可写
+76573B，较前默认增加200B，非SRAM代码/只读116534B。快照配置不同不可混作优化。
+一次60s两轮硬件观测G新固件peak2904/current480，T旧固件peak2916/current480，
+均size8192/overflow0。不是完整厂商RAM、动态/栈/EM总预算或安全异常路径上界。
+各阶段原始HOST_STACK_PHASE保留；固件哈希/测试范围见configured-session-channel.txt首节。
+
 正常重配置端点候选预算（2026-11-03；基线cb71d1584）
 ===================================================
 stack-endpoint-reconfigure-20261103-r1（显式node2）：选定OPEN路径2416B，

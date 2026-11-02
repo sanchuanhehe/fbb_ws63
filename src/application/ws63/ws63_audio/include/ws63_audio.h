@@ -89,6 +89,10 @@ typedef struct {
      * Separate from legacy rx_late, which also counts owned copy expiry. */
     uint64_t rx_ingress,rx_reject_state,rx_reject_stale,rx_reject_invalid;
     uint64_t rx_reject_late,rx_reject_duplicate,rx_reject_full;
+    /* Partition rx_reject_state in gate order: backend fault, radio loss,
+     * STOPPING, READY without accepted START, then other inactive states.
+     * Observation only; a stop rejection must never reopen admission. */
+    uint64_t rx_state_fault,rx_state_radio_lost,rx_state_stopping,rx_state_ready,rx_state_other;
     /* Owned copies retired before/after formal receive callback, respectively.
      * Cancellation is not delivery/consumption; expiry is not ingress rejection. */
     uint64_t rx_cancel_before,rx_cancel_after,rx_expire_before,rx_expire_after;

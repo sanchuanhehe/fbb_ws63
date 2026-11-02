@@ -4,6 +4,21 @@ from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def rx_state_observation(data):
+    """Partition public state rejection; counts do not certify packet delivery."""
+    fields='total fault radio_lost stopping ready other'.split()
+    pattern=rb'\[AUDIOPCM\] RX_STATE_REJECT '+b' '.join(k.encode()+rb'=(\d+)' for k in fields)+rb' irq=0\r?\n'
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    public=list(re.finditer(rb'\[AUDIOPCM\] RX_PUBLIC [^\r\n]* reject_state=(\d+) [^\r\n]* irq=0\r?\n',data))
+    checks={'unique':len(rows)==data.count(b'[AUDIOPCM] RX_STATE_REJECT ')==1,
+            'public_row':len(public)==data.count(b'[AUDIOPCM] RX_PUBLIC ')==1,'partition':False,'same_total':False}
+    if len(rows)==1:
+        checks['partition']=all(v<2**64 for v in rows[0].values()) and rows[0]['total']==sum(rows[0][k] for k in fields[1:])
+        checks['same_total']=len(public)==1 and int(public[0][1])==rows[0]['total']
+    return {'pass':all(checks.values()),'checks':checks,'rows':rows,
+            'scope':'primary rejection gate: fault, radio loss, STOPPING, READY without accepted START, other inactive state; not air loss or permission to reopen admission'}
+
+
 def radio_sync_observation(data):
     """Validate terminal native supervision records, not reacquisition or PCM."""
     fields='result generation closed missing losses recovered invalid lost expired'.split()

@@ -454,6 +454,10 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         (unsigned long long)stats->rx_reject_invalid,(unsigned long long)stats->rx_reject_late,(unsigned long long)stats->rx_reject_duplicate,
         (unsigned long long)stats->rx_reject_full,(unsigned long long)stats->rx_cancel_before,(unsigned long long)stats->rx_cancel_after,
         (unsigned long long)stats->rx_expire_before,(unsigned long long)stats->rx_expire_after,stats->rx_used,e->irq);
+    osal_printk("[%s] RX_STATE_REJECT total=%llu fault=%llu radio_lost=%llu stopping=%llu ready=%llu other=%llu irq=%u\r\n",prefix,
+        (unsigned long long)stats->rx_reject_state,(unsigned long long)stats->rx_state_fault,
+        (unsigned long long)stats->rx_state_radio_lost,(unsigned long long)stats->rx_state_stopping,
+        (unsigned long long)stats->rx_state_ready,(unsigned long long)stats->rx_state_other,e->irq);
     osal_printk("[%s] SOURCE_STOP gates=%u irq=%u\r\n",prefix,e->source_stop_gates,e->irq);
     osal_printk("[%s] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",prefix,
         e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,

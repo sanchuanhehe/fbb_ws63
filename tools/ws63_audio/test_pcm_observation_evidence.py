@@ -3,6 +3,22 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class RxStateObservation(unittest.TestCase):
+    def test_partition_and_public_total_without_success_reclassification(self):
+        from pcm_observation_evidence import rx_state_observation
+        raw=(b'[AUDIOPCM] RX_PUBLIC ingress=10 accepted=8 reject_state=2 used=0 irq=0\n'
+             b'[AUDIOPCM] RX_STATE_REJECT total=2 fault=0 radio_lost=0 stopping=2 ready=0 other=0 irq=0\n')
+        self.assertTrue(rx_state_observation(raw)['pass'])
+        for old,new in ((b'total=2',b'total=3'),(b'stopping=2',b'stopping=0'),
+                        (b'reject_state=2',b'reject_state=1'),(b'irq=0',b'irq=1'),
+                        (b'other=0',b'other=-1'),(b'RX_STATE_REJECT',b'MISSING')):
+            self.assertFalse(rx_state_observation(raw.replace(old,new))['pass'])
+        for line in raw.splitlines(True):
+            self.assertFalse(rx_state_observation(raw+line)['pass'])
+            self.assertFalse(rx_state_observation(raw.replace(line,b''))['pass'])
+        self.assertFalse(rx_state_observation(b'')['pass'])
+
+
 def trace(missing=(),extra_pd=0):
     mask=(1<<80)-1
     for n in missing:mask&=~(1<<(n-1))

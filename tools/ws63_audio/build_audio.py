@@ -701,6 +701,7 @@ def main():
     if (b'pcm_reconfigure=1' in raw.read_bytes())!=a.pcm_reconfigure:
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if a.pcm_session:
+        if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
@@ -820,6 +821,7 @@ def main():
         'pcm_source_lead_us':5000 if a.pcm_source_5ms_lead or not a.pcm_20ms_experiment else 10000,
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
+        'pcm_rx_state_audit':a.pcm_session,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,

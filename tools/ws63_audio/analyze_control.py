@@ -281,6 +281,10 @@ def analyze(out, *, result_path=None):
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row
+            if expected.get('pcm_rx_state_audit') or b'[AUDIOPCM] RX_STATE_REJECT ' in pcm_raw:
+                from pcm_observation_evidence import rx_state_observation
+                boards[sn]['rx_state_observation']=rx_state_observation(pcm_raw)
+                checks['pcm_rx_state_partition']=boards[sn]['rx_state_observation']['pass']
             if expected.get('pcm_media_loss_node')==expected['node']:
                 from pcm_recovery_evidence import observe_media_loss
                 boards[sn]['media_loss_observation']=observe_media_loss(pcm_raw,expected['node'])

@@ -1,3 +1,19 @@
+Public RX rejection-state partition
+  pcm_observation_evidence.rx_state_observation is used by analyze_control.py
+  for manifests declaring pcm_rx_state_audit or logs carrying RX_STATE_REJECT.
+  It requires one task record, mutually exclusive primary-reason totals and
+  agreement with RX_PUBLIC. No record from old firmware means not observed.
+  Gate order: backend fault, radio loss, STOPPING, READY without accepted START,
+  other inactive states. STOPPING does not authorize reopening reception.
+  Python3 stdlib; input UART/build metadata, output separate JSON observation.
+  Run: python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence test_control
+  No device I/O. build_audio.py checks the linked report and records the version
+  flag; control_campaign.py copies it per board and DOES reset/capture devices.
+  Multi-channel delivery ratios remain available on quality failures when their
+  counter deltas are present; this never changes the failing quality verdict.
+  See configured-session-channel.txt and host-stack-budget.txt for evidence.
+
 Two-channel observation (not full reconfiguration acceptance)
   pcm_reconfigure_evidence.py is imported by analyze_control.py for explicit
   pcm_reconfigure_experiment manifests. It scopes actual native records by

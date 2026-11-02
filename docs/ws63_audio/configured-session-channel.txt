@@ -1,3 +1,67 @@
+公共RX拒绝阶段确认（2026-11-03；源码基线ff64acb8）
+=================================================
+本节证据改变下一步：两次公共状态拒绝已实测为STOPPING，不能再将其当成未定位
+的启动丢帧，也不能为消除统计而开放停止后的接收。原M0～M5及总FAIL保持。
+
+源码及实现：
+- audio_backend_receive已允许READY且START pending期间有界入池；应用回调仍等
+  STREAMING。audio_request(STOP)立即进入STOPPING，先于后续服务STOP工作执行。
+  这是已批准的停止准入契约。服务层/公共层的边界过滤必须和稳态坏包分账。
+- 仅增加五个互斥主拒因计数，优先级backend fault→radio_lost→STOPPING→READY
+  无已受理START→其他非流态。五项和等于rx_reject_state。原返回值、状态、所有权、
+  credit、60ms缓存及无线参数不变；不把被拒帧改成已交付或已消费。
+- RX_STATE_REJECT在已有任务末尾报告；ISR/每帧不打印、不增时间采样/任务/堆/PCM池。
+  audio_stats增加40B，属于组件自身C接口字段扩展，调用者须随组件重新编译，
+  不是厂商Host/ROM ABI变更。原RX_PUBLIC格式保持，历史记录解析和判定不变。
+- build_audio校验实际链接报告字符串，并记录pcm_rx_state_audit；采集携带该标志。
+  新固件缺失/重复记录、错误总和或与RX_PUBLIC不一致会使对应观测失败。旧固件
+  缺记录不伪造零值；混合版本实验在每板manifest明确区分。
+
+实际硬件：
+- 仅301/G重刷build-pcm-rx-state-node1-20261103-r1，signed SHA256：
+  a049c59592cddbf84cebe7470eb23d21f84c9a819a018dbac5efe3eaccaff52e。
+  flash-pcm-rx-state-node1-20261103-r1的reset_exit/flash_exit均0，哈希匹配；不是
+  全Flash读回。305/T保留0cde6e6c的node2候选，SHA256：
+  81f5b640be2acec7c5bf8afa9a5df6c0cd19296d234601c4c698dcefadfd2981。
+- control-pcm-rx-state-20261103-r1完整60.100479s，各两轮3s、320B/10ms；无中途复位。
+  301：RX_STATE_REJECT total2/stopping2，fault/radio_lost/ready/other均0。
+  305旧固件没有分类字段，不能根据旧reject_state0写成五项“实测0”。
+- 第一轮两端与前次相同：提交300/304、正式RX299/300、消费293/297、补零0/0。
+  第二轮提交300/303、正式RX296/299、消费290/296、补零3/1，T无credit拒绝1。
+  最终正式RX595/599，bad/duplicate为0，16个旁路回调CRC样本匹配。
+- 第二轮原生RX累计errors为G2/T1，masked2/1，error_or=0x8081；原生有效载荷累计
+  queued/delivered/released=605/599。G服务stopped8/pushed597，公共reject_state2，
+  最终595；T公共599。新坏状态和供给缺口不能归到有意STOP拒绝，未知硬件位仍
+  不凭数字命名为具体CRC/flush。TX结果仍全部UNCONFIRMED。
+- 四段TX提交/装载/退休/收集各自一致；每轮池0、credit2，真实终止/双方wire/map
+  一致且最终正常disconnect。栈峰值G2904/T2916、current480、size8192、overflow0。
+  局部生命周期和状态分类有证据，整体重配置质量观察及原总验收仍FAIL。
+- 不扩大缓存、不增加credit、不将观察后的坏包归因于新增计数；因果需要独立实验。
+  这些短测不证明1h/24h稳定性、1000循环、安全/普通SLE、校准延迟或角色交换。
+
+验证与复现：
+- host-rx-state-partition-20261103-r1：90/90 ASan+UBSan组通过，LSan沿既有环境
+  限制关闭。模型覆盖未开始、已受理START、回调内STOP、停止后的旧句柄、失步与
+  故障重叠的主拒因、总账及拒绝不创建/释放缓冲；接收/停止契约未放宽。
+- tools-rx-state-partition-20261103-r3.log：120项Python测试通过。另修正多通道
+  观测仅在局部pass时才输出交付比值的问题：坏质量门槛失败时仍报告可核对计数，
+  不改pass。原先原始control-result.json保留，新输出independent-rx-state.json。
+- 前次两轮报告重放完整一致：replay-rx-state-previous-20261103-r1.json与前次
+  independent-reconfiguration-ledger-r2.json相同。当前原始FAIL及新独立FAIL都保留。
+- 默认对照build-pcm-rx-state-baseline-20261103-r1构建通过，未烧录；signed SHA256：
+  09871f9d8aae2d808418c9353356f96f15694615f7139a213687701b8bc45e66。
+  两SDK构建/链接审计通过；静态栈/RAM证据见host-stack-budget.txt首节。
+- 主机：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+  构建使用下节同格式--pcm-reconfigure命令，默认对照改用--pcm-recovery/60000ms。
+  采集沿下节control_campaign命令：node1换本节build，node2保持原build，60s全窗。
+  flash命令仍会烧录/nRESET；test_host/build/stack_audit/重放均不访问设备。
+- 原始证据artifacts/ws63-audio/rx-state-evidence-20261103-r1保留源码快照、patch、
+  summary、evidence-index.json、verification及commit.json。完整性不是硬件验收。
+
+下一步：保持STOP保护；补多通道标准方法与RX所有权账本，做角色交换并将新坏
+状态/credit等待与停流取消分开。正常10↔20父周期事务、安全/SLE、校准和长测
+继续未完成；不再围绕这两次STOPPING拒绝重复相同定位实验。
+
 同父链两轮实际 PCM 与分通道观测（2026-11-03；固件源码0cde6e6c）
 ===============================================================
 Goal ACTIVE，原总验收FAIL保持。本阶段真正执行了两块板的同格式正常重配置，

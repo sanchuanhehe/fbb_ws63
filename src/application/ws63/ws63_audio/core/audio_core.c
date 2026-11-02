@@ -155,7 +155,15 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         c->stats.stale_events++;c->stats.rx_reject_stale++; unlock(c,k); return AUDIO_E_STALE;
     }
     if (c->backend_fault || c->radio_lost || (c->state != AUDIO_STREAMING &&
-        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) { c->stats.rx_reject_state++;unlock(c,k); return AUDIO_E_STATE; }
+        !(c->state==AUDIO_READY && c->pending && c->operation==AUDIO_START))) {
+        ++c->stats.rx_reject_state;
+        if(c->backend_fault)++c->stats.rx_state_fault;
+        else if(c->radio_lost)++c->stats.rx_state_radio_lost;
+        else if(c->state==AUDIO_STOPPING)++c->stats.rx_state_stopping;
+        else if(c->state==AUDIO_READY)++c->stats.rx_state_ready;
+        else ++c->stats.rx_state_other;
+        unlock(c,k); return AUDIO_E_STATE;
+    }
     if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
         c->stats.rx_invalid++;c->stats.rx_reject_invalid++; unlock(c,k); return AUDIO_E_DATA;

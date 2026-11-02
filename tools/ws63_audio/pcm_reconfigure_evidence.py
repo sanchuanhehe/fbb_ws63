@@ -107,7 +107,12 @@ def reconfiguration_pair_observation(boards):
         if len(a['channels'])==len(b['channels'])==2:
             checks['wire_map']=all(x.get('wire') and x.get('map') and x['wire']==y['wire'] and x['map']==y['map'] and x.get('role') in (0,1) and y.get('role')==1-x['role'] for x,y in zip(a['channels'],b['channels']))
             checks['termination']=all(x['termination']==[0,0,i+1] and y['termination']==[i+1,i+1,0] for i,(x,y) in enumerate(zip(a['channels'],b['channels'])))
-        if checks['local']:
+        # Keep useful counters when a delivery-quality gate (e.g. zero fill)
+        # fails. Never require a passing experiment before reporting its loss.
+        counts_available=all(len(o['cycles'])==2 and all(
+            isinstance(c.get('delta'),dict) and all(type(c['delta'].get(k)) is int and c['delta'][k]>=0
+                for k in ('received','submitted')) for c in o['cycles']) for o in (a,b))
+        if counts_available:
             for node,rx,tx in ((1,a,b),(2,b,a)):
                 for i in range(2):
                     received=rx['cycles'][i]['delta']['received'];submitted=tx['cycles'][i]['delta']['submitted']

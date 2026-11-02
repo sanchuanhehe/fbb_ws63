@@ -329,9 +329,43 @@ static void rx_balance(fixture *f)
     }
     assert(s->rx_ingress==s->rx_accepted+s->rx_reject_state+s->rx_reject_stale+
         s->rx_reject_invalid+s->rx_reject_late+s->rx_reject_duplicate+s->rx_reject_full);
+    assert(s->rx_reject_state==s->rx_state_fault+s->rx_state_radio_lost+s->rx_state_stopping+s->rx_state_ready+s->rx_state_other);
     assert(s->rx_accepted==s->rx_delivered+s->rx_cancel_before+s->rx_expire_before+before);
     assert(s->rx_delivered==s->consumed+s->rx_cancel_after+s->rx_expire_after+after);
     assert(s->rx_cancelled==s->rx_cancel_before+s->rx_cancel_after && s->rx_used==before+after);
+}
+static void test_rx_state_partition(void)
+{
+    fixture f;uint8_t pcm[320]={0};init(&f,2);
+    audio_stream_handle h={1,2};
+    audio_rx_info info={.sequence=1,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
+    assert(f.core.stats.rx_state_other==1);rx_balance(&f);
+    op(&f,AUDIO_DISCOVER,NULL);audio_pcm_format fmt=audio_pcm_16k(10000);
+    op(&f,AUDIO_CONFIGURE,&fmt);op(&f,AUDIO_ENABLE,NULL);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
+    assert(f.core.stats.rx_state_ready==1);rx_balance(&f);
+    f.hold_control=1;assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_OK);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.received);
+    assert(audio_backend_complete(&f.core,h.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1);f.hold_control=0;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
+    assert(f.core.stats.rx_state_stopping==1);rx_balance(&f);
+    assert(f.core.stats.rx_used==1); /* rejection neither creates nor releases a copy */
+    assert(audio_poll(&f.core)==AUDIO_OK);rx_balance(&f);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STALE);
+    assert(f.core.stats.rx_reject_state==3 && f.core.stats.rx_reject_stale==1);rx_balance(&f);
+
+    init(&f,2);start(&f,10000);h=rx_handle(&f);
+    assert(audio_backend_radio(&f.core,h.generation,1)==AUDIO_OK);
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
+    assert(f.core.stats.rx_state_radio_lost==1 && !f.core.stats.rx_state_stopping);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK);
+    assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
+    assert(f.core.stats.rx_state_fault==1 && f.core.stats.rx_reject_state==2);rx_balance(&f);
 }
 static void test_rx_retirement_ledger(void)
 {
@@ -506,6 +540,7 @@ static void test_radio_rebuffer(void)
 
 int main(void)
 {
+    test_rx_state_partition();
     test_radio_rebuffer();
     test_starvation_retirement();
     test_rx_retirement_ledger();

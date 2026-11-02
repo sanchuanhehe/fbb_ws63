@@ -36,6 +36,13 @@ def trace(node):
 
 
 class ReconfigureEvidence(unittest.TestCase):
+    def test_quality_failure_keeps_delivery_counts_without_passing(self):
+        boards={str(n):{'node':n,'reconfiguration_observation':reconfiguration_observation(
+            trace(n).replace(b'zero=0',b'zero=1'),n,3000)} for n in (1,2)}
+        r=reconfiguration_pair_observation(boards)
+        self.assertFalse(r['pass']);self.assertEqual(len(r['delivery']),4)
+        self.assertTrue(r['checks']['delivery_bounds'])
+
     def test_pair_does_not_require_equal_local_epochs_or_claim_air_ack(self):
         a=reconfiguration_observation(trace(1),1,3000)
         b=reconfiguration_observation(trace(2).replace(b'epoch=5',b'epoch=6'),2,3000)
