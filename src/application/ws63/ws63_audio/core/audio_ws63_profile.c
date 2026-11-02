@@ -21,13 +21,37 @@ static const audio_iob_wire baseline={
     .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
     .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
 };
+/* Experimental row: complete647B PHY =5282us; +125us gap rounded to
+ * 44 slots each,88 total. Requires actual20ms parent-window admission.
+ * No MIC, extra retransmission, SDU aggregation or fragmentation claim. */
+#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+static const audio_iob_wire pcm20={
+    .group_interval=160,.event_interval=88,.events=1,.slot=4,.receiver_order=1,
+    .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
+    .first_pilot=3,.second_pilot=3,.first_sdu=640,.second_sdu=640,
+    .first_period_us=20000,.second_period_us=20000,.first_pdu=647,.second_pdu=647,
+    .first_max_time=44,.second_max_time=44,
+    .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
+    .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
+};
+#endif
+static const audio_iob_wire *profile(const audio_pcm_format *f)
+{
+    if(audio_pcm_validate(f)!=AUDIO_OK)return NULL;
+    if(f->interval_us==10000 && f->sdu_bytes==320)return &baseline;
+#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+    if(f->interval_us==20000 && f->sdu_bytes==640)return &pcm20;
+#endif
+    return NULL;
+}
+audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *f)
+{ return !f?AUDIO_E_ARGUMENT:profile(f)?AUDIO_OK:AUDIO_E_UNSUPPORTED; }
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
 {
     if(!a)return AUDIO_E_ARGUMENT;
     const audio_as_sle_qos *q=&a->qos;
-    if(a->present!=AUDIO_AS_CONFIGURED || audio_pcm_validate(&a->format)!=AUDIO_OK ||
-       a->format.interval_us!=AUDIO_WS63_PCM_PERIOD_US || a->format.sdu_bytes!=AUDIO_WS63_PCM_BYTES ||
-       q->maximum_sdu!=AUDIO_WS63_PCM_BYTES || q->interval_us!=AUDIO_WS63_PCM_PERIOD_US ||
+    if(a->present!=AUDIO_AS_CONFIGURED || !profile(&a->format) ||
+       q->maximum_sdu!=a->format.sdu_bytes || q->interval_us!=a->format.interval_us ||
        q->adaptation || q->retransmissions || q->transport_ms!=AUDIO_WS63_TRANSPORT_MS ||
        q->buffer_ms!=AUDIO_WS63_BUFFER_MS || !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
@@ -37,6 +61,7 @@ audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2])
     if(!ap)return AUDIO_E_ARGUMENT;
     if(audio_ws63_pcm_configuration(&ap[0])!=AUDIO_OK ||
        audio_ws63_pcm_configuration(&ap[1])!=AUDIO_OK ||
+       ap[0].format.interval_us!=ap[1].format.interval_us ||
        ap[0].qos.set_id!=ap[1].qos.set_id || ap[0].qos.group_id!=ap[1].qos.group_id)
         return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
@@ -48,7 +73,7 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
     audio_result r=audio_ws63_pcm_pair(ap);if(r!=AUDIO_OK)return r;
     if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,0)!=AUDIO_OK)return AUDIO_E_DATA;
     /* All remaining operations are infallible. No stack-sized wire copy. */
-    *out=baseline;out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
+    *out=*profile(&ap[0].format);out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
     out->instant=instant;out->first_id=out->second_id=id;return AUDIO_OK;
 }
 int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],uint8_t role,const audio_iob_wire *w)

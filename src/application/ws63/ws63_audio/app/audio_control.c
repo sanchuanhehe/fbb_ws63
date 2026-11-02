@@ -972,7 +972,7 @@ void ws63_audio_control_init(void)
     osal_printk("[AUDIOCTRL] PARENT_TIMEOUT %s native=%u scope=requested-not-active irq=0\r\n",
         "parent_timeout_ms=" STR(WS63_AUDIO_PARENT_TIMEOUT_MS),PARENT_TIMEOUT_NATIVE);
     osal_printk("[AUDIOCTRL] PARENT_INTERVAL %s native=%u target_us=%u scope=requested-not-active irq=0\r\n",
-        "initial_parent_interval_us=" STR(WS63_AUDIO_INITIAL_PARENT_US),PARENT_INITIAL_NATIVE,AUDIO_WS63_PCM_PERIOD_US);
+        "initial_parent_interval_us=" STR(WS63_AUDIO_INITIAL_PARENT_US),PARENT_INITIAL_NATIVE,AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS,WS63_AUDIO_LIVE_MAP_UPDATE,WS63_AUDIO_PCM_PDU);
     if(iob_init!=AUDIO_OK) { fail("iob_init",(unsigned)iob_init);return; }
@@ -1192,7 +1192,7 @@ void ws63_audio_control_poll(void *unused)
         ACQUISITION_PROBE(6);
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
-        session=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_PERIOD_US);
+        session=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("parent_prepare",(unsigned)session);return; }
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);

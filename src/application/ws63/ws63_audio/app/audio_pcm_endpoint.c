@@ -335,7 +335,7 @@ const audio_callbacks *audio_pcm_endpoint_callbacks(void)
 }
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
 {
-    audio_pcm_format format=audio_pcm_16k(AUDIO_WS63_PCM_PERIOD_US);
+    audio_pcm_format format=audio_pcm_16k(AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
     return audio_pcm_endpoint_init_format(context,node,&format);
 }
 audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node,const audio_pcm_format *format)

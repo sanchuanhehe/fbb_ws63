@@ -12,7 +12,8 @@
 #endif
 const char *ws63_service_channel_open_profile(void);
 /* One static Host-task object per Controller. Explicit partial backend:
- *320B/10ms duplex unencrypted profile only. Media opt-in requires real task
+ * Default320B/10ms; explicit20ms build additionally admits640B/20ms. Both
+ * are symmetric unencrypted rows, not universal Controller capabilities. Media opt-in requires real task
  * callbacks; SSAP START/STOP replies must await owner.completed_epoch/result.
  * Uses real native calls, never diagnostic injection or copied fake completion.
  * Caller owns the ordinary LLCP binding and routes its callbacks here exactly

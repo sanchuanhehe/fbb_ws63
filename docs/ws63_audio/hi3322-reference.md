@@ -819,3 +819,11 @@ WS63-only follow-up69f1464d: G305/T301 baseline60s formalRX5999/6000,
 bad/duplicate/zero/reject/late0, pools retired and credits2. The new live native
 period/snapshot checks are exercised for10ms;20ms timing stays model-only.
 This is not Hi3322 timing,640B RF, clock calibration or M5 acceptance.
+
+2026-11-03 WS63 experimental20ms row integration: no new Hi3322 evidence.
+PCM/SDU20ms and native group20ms happen to coincide in this single-opportunity
+candidate; they remain separate fields, not a universal equality. Full WS63
+GFSK647B airtime/guard model chooses44/88slots, no aggregation/MIC/extra retries.
+Public60ms buffer remains, rebuffer aligns to the selected consumption grid.
+85 host groups/four builds are not radio timing or Hi3322 hardware results.
+See pcm-configuration.txt for hashes, failed fixtures and pending RF/tool work.

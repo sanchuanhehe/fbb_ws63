@@ -7,7 +7,13 @@
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
  * Changing this profile requires airtime, native ABI and two-board validation;
  * changing only these constants must never enable a new advertised mode. */
+#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v2-experimental"
+enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=20000 };
+#else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v1"
+enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
+#endif
 enum {
     AUDIO_WS63_PCM_BYTES=320, AUDIO_WS63_PCM_PERIOD_US=10000,
     AUDIO_WS63_PCM_PDU_BYTES=AUDIO_WS63_PCM_BYTES+7,
@@ -16,6 +22,8 @@ enum {
     AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
     AUDIO_WS63_INSTANT_PHASE_TICKS=20
 };
+/* Build-gated rows only; codec validation alone is not radio admission. */
+audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *);
 /* Pure static checks; no parent/resource access and no allocation. */
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *);
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);

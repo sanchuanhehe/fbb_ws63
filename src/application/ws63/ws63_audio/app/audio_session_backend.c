@@ -94,7 +94,7 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
     if(!b || !gen || !token || !format || op<AUDIO_DISCOVER || op>AUDIO_RELEASE)return AUDIO_E_ARGUMENT;
     if(!b->attached || b->released || b->fault)return AUDIO_E_STATE;
     if(b->active)return AUDIO_E_BUSY;
-    if(audio_pcm_validate(format)!=AUDIO_OK || format->interval_us!=AUDIO_WS63_PCM_PERIOD_US || format->sdu_bytes!=AUDIO_WS63_PCM_BYTES)return AUDIO_E_UNSUPPORTED;
+    if(audio_ws63_pcm_format_supported(format)!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
     if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
     b->step=0;b->active=1;return AUDIO_OK;

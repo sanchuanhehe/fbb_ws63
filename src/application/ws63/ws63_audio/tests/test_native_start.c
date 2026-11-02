@@ -77,6 +77,17 @@ static void candidate_640_geometry(void)
     w.group_interval=160;w.first_period_us=w.second_period_us=20000;
     w.first_sdu=w.second_sdu=640;w.first_pdu=w.second_pdu=647;
     w.first_max_time=w.second_max_time=44;w.event_interval=88;
+#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+    audio_as_configuration ap[2];
+    for(unsigned i=0;i<2;i++)ap[i]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(20000),
+        .qos={.interval_us=20000,.maximum_sdu=640,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
+    audio_iob_wire candidate;
+    assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&candidate)==AUDIO_OK);
+    uint8_t a[AUDIO_IOB_WIRE_MAX],b[AUDIO_IOB_WIRE_MAX];size_t na=0,nb=0;
+    assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&candidate,a,sizeof(a),&na)==AUDIO_OK);
+    assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,b,sizeof(b),&nb)==AUDIO_OK);
+    assert(na==nb && !memcmp(a,b,na));w=candidate;
+#endif
     rejected(&w,AUDIO_E_RESOURCE); /* Actual parent still 10ms. */
     live.reference.interval_ticks=160;
     for(unsigned role=0;role<2;role++) {

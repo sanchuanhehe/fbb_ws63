@@ -6,6 +6,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef TEST_PCM_PERIOD
+#define TEST_PCM_PERIOD 10000
+#endif
+#define TEST_PCM_BYTES (TEST_PCM_PERIOD*32u/1000u)
 static uint64_t now=1000000;
 static unsigned depth,irq,aborts,local_calls[6],remote_calls[6],events,received,consumed,sent,stop_in_rx;
 static long tid=15;
@@ -16,7 +20,7 @@ static audio_result quiescent_result=AUDIO_E_BUSY;
 static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
 static audio_context *context;
-static uint8_t native_copy[320];static uint32_t native_ticket,native_generation;
+static uint8_t native_copy[TEST_PCM_BYTES];static uint32_t native_ticket,native_generation;
 void ws63_native_work_notify_submission(void) { assert(!irq && !depth); }
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
@@ -37,7 +41,7 @@ audio_result audio_service_session_local(uint8_t op)
 {
     assert(op>0 && op<=5);++local_calls[op];
     if(op==AUDIO_AS_CONFIGURE) {
-        observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(10000);
+        observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);
     } else if(op==AUDIO_AS_STOP) { assert(observation.streaming==3);observation.pending_opcode=op; }
     else if(op==AUDIO_AS_RELEASE) { assert(!observation.associated);observation.configured=0; }
     return AUDIO_OK;
@@ -46,7 +50,7 @@ audio_result audio_service_session_remote(uint8_t op)
 { assert(!remote_op && op>0 && op<=5);remote_op=op;++remote_calls[op];return AUDIO_OK; }
 audio_result audio_service_session_configure(int local,const audio_pcm_format *f)
 {
-    assert(f && audio_pcm_validate(f)==AUDIO_OK && f->interval_us==10000 && f->sdu_bytes==320);
+    assert(f && audio_pcm_validate(f)==AUDIO_OK && f->interval_us==TEST_PCM_PERIOD && f->sdu_bytes==TEST_PCM_BYTES);
     ++configuration_requests;
     return local?audio_service_session_local(AUDIO_AS_CONFIGURE):audio_service_session_remote(AUDIO_AS_CONFIGURE);
 }
@@ -60,17 +64,17 @@ audio_result audio_service_session_remote_result(void)
 }
 audio_result audio_service_session_pcm_submit(uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
 {
-    assert(!irq && !depth && gen==observation.stream_generation && observation.streaming==3 && n==320 && deadline>now);
+    assert(!irq && !depth && gen==observation.stream_generation && observation.streaming==3 && n==TEST_PCM_BYTES && deadline>now);
     memcpy(native_copy,p,n);native_ticket=ticket;native_generation=gen;++native_submitted;return AUDIO_OK;
 }
 audio_result audio_service_session_pcm_source_origin(uint32_t gen,uint64_t *origin,uint64_t *producer)
-{ assert(gen==context->generation);*origin=now+5000;*producer=now;return AUDIO_OK; }
+{ assert(gen==context->generation);*origin=now+TEST_PCM_PERIOD/2u;*producer=now;return AUDIO_OK; }
 static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }
 static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     (void)u;assert(!irq && !depth && h.id==2 && h.generation==observation.stream_generation);
-    assert(i->length==320 && i->time_quality==AUDIO_TIME_LOCAL);
-    for(unsigned n=0;n<320;n++)assert(p[n]==0x63);
+    assert(i->length==TEST_PCM_BYTES && i->time_quality==AUDIO_TIME_LOCAL);
+    for(unsigned n=0;n<TEST_PCM_BYTES;n++)assert(p[n]==0x63);
     assert(audio_poll(context)==AUDIO_E_CONTEXT);++received;
     assert(audio_ws63_host_flush_submissions()==AUDIO_E_CONTEXT);
     if(stop_in_rx) { stop_in_rx=0;assert(audio_request(context,AUDIO_STOP,NULL)==AUDIO_OK); }
@@ -78,14 +82,14 @@ static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_inf
 static void tx(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
 { (void)u;assert(!irq && !depth && h.id==1 && ticket && r!=AUDIO_OK);++sent; }
 static void sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
-{ (void)u;(void)p;(void)seq;assert(!irq && !depth && n==320 && due<=now);if(!missing)++consumed; }
+{ (void)u;(void)p;(void)seq;assert(!irq && !depth && n==TEST_PCM_BYTES && due<=now);if(!missing)++consumed; }
 static void poll(void)
 {
     now+=1000;audio_result r=audio_ws63_host_poll();assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
 }
 static void request(audio_operation op)
 {
-    audio_pcm_format f=audio_pcm_16k(10000);
+    audio_pcm_format f=audio_pcm_16k(TEST_PCM_PERIOD);
     assert(audio_request(context,op,op==AUDIO_CONFIGURE?&f:NULL)==AUDIO_OK);poll();
 }
 static void respond(void) { reply_ready=1;reply_result=AUDIO_OK;poll(); }
@@ -133,26 +137,26 @@ int main(void)
     tid=16;assert(audio_ws63_host_poll()==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(audio_ws63_host_poll()==AUDIO_E_CONTEXT);irq=0;
     establish(0);assert(configuration_requests==2);
-    audio_pcm_format unsupported=audio_pcm_16k(20000);
+    audio_pcm_format unsupported=audio_pcm_16k(TEST_PCM_PERIOD==20000?10000:20000);
     assert(audio_request(context,AUDIO_CONFIGURE,&unsupported)==AUDIO_OK);poll();
     assert(audio_get_state(context)==AUDIO_READY && !aborts); /* no active reconfiguration claim */
     /* Early duplex RX is copied while START is pending, delivered only after
      * both directions become ready. Never directly invoke the application. */
     request(AUDIO_START);poll();observation.streaming=2;
-    uint8_t pcm[320];memset(pcm,0x63,sizeof(pcm));
-    audio_rx_info info={.sequence=100,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));
+    audio_rx_info info={.sequence=100,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     media.receive(media.user,(audio_stream_handle){observation.stream_generation,2},pcm,&info);
-    memset(pcm,0,320);assert(!received);respond();assert(!received);poll();assert(received==1);
+    memset(pcm,0,TEST_PCM_BYTES);assert(!received);respond();assert(!received);poll();assert(received==1);
     audio_stream_handle txh,rxh;assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     uint64_t origin=0,producer=0;
     tid=16;assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;
     assert(audio_ws63_host_source_origin(txh.generation+1,&origin,&producer)==AUDIO_E_STALE);
     assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_OK);
-    assert(origin==now+5000 && producer==now);
+    assert(origin==now+TEST_PCM_PERIOD/2u && producer==now);
 
-    memset(pcm,0x63,320);uint32_t ticket;
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);memset(pcm,0,320);
+    memset(pcm,0x63,TEST_PCM_BYTES);uint32_t ticket;
+    assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);memset(pcm,0,TEST_PCM_BYTES);
     /* A source running after the regular poll must dispatch without advancing
      * the clock or needing a modeled bridge wake. Admission alone never does. */
     assert(!native_ticket);
@@ -163,7 +167,7 @@ int main(void)
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK && now==admitted_at);
     assert(context->stats.tx_used==1 && context->stats.credits==1 && !sent);
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==1); /* no duplicate send */
-    for(unsigned i=0;i<320;i++)assert(native_copy[i]==0x63);
+    for(unsigned i=0;i<TEST_PCM_BYTES;i++)assert(native_copy[i]==0x63);
     assert(native_ticket==ticket && !sent);
     media.sent(media.user,(audio_stream_handle){native_generation,1},ticket,AUDIO_E_TIMEOUT);assert(!sent);poll();assert(sent==1);
     now+=60000;poll();assert(consumed==1);
@@ -173,7 +177,7 @@ int main(void)
     media.receive(media.user,(audio_stream_handle){1,2},pcm,&info);
     poll();assert(!aborts && sent==1 && received==1 && audio_get_state(context)==AUDIO_READY);
     start(1);assert(observation.stream_generation==2);
-    stop_in_rx=1;memset(pcm,0x63,320);info.sequence=200;
+    stop_in_rx=1;memset(pcm,0x63,TEST_PCM_BYTES);info.sequence=200;
     media.receive(media.user,(audio_stream_handle){2,2},pcm,&info);poll();
     assert(received==2 && audio_get_state(context)==AUDIO_STOPPING);poll();finish_stop();
     request(AUDIO_RELEASE);poll();assert(remote_op==AUDIO_AS_RELEASE);
@@ -187,7 +191,7 @@ int main(void)
     assert(audio_ws63_host_attach(0,0)==AUDIO_OK);
     request(AUDIO_DISCOVER);poll();request(AUDIO_CONFIGURE);poll();
     assert(audio_get_state(context)==AUDIO_DISCOVERED && !remote_op);
-    observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(10000);poll();
+    observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD);poll();
     assert(audio_get_state(context)==AUDIO_CONFIGURED);
     request(AUDIO_ENABLE);poll();assert(audio_get_state(context)==AUDIO_CONFIGURED);
     observation.ready=1;observation.associated=3;poll();assert(audio_get_state(context)==AUDIO_READY);start(0);
@@ -202,11 +206,11 @@ int main(void)
     observation=(audio_session_observation){.generation=3,.role=1};
     assert(audio_ws63_host_attach(1,1)==AUDIO_OK);establish(1);start(0);
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);poll();
+    assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);poll();
     observation.fault=AUDIO_E_DATA;now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
     assert(audio_get_state(context)==AUDIO_FAULTED && aborts);
     audio_get_stats(context,&stats);assert(stats.tx_used==1); /* borrowed native ref retained */
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_E_STATE);
+    assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_E_STATE);
     uint32_t old_generation=context->generation,old_token=context->token;
     audio_callbacks old_media=media;
     assert(audio_ws63_host_rearm(2)==AUDIO_E_STALE);
@@ -251,7 +255,7 @@ int main(void)
     assert(remote_op==AUDIO_AS_CONFIGURE && audio_get_state(context)==AUDIO_DISCOVERED);
     /* An accepted remote method cannot conceal the wrong committed format on
      * either local AP. No CONFIGURED completion or OPEN may follow. */
-    observation.format[1]=audio_pcm_16k(20000);reply_ready=1;reply_result=AUDIO_OK;
+    observation.format[1]=audio_pcm_16k(TEST_PCM_PERIOD==20000?10000:20000);reply_ready=1;reply_result=AUDIO_OK;
     now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
     assert(audio_get_state(context)==AUDIO_FAULTED && !remote_op);
     /* Native session can stay streaming/healthy while public media stops.
@@ -260,7 +264,7 @@ int main(void)
     observation=(audio_session_observation){.generation=6,.role=0};
     assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
-    memset(pcm,0x63,320);assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);poll();
+    memset(pcm,0x63,TEST_PCM_BYTES);assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);poll();
     unsigned before_abort=aborts;now+=1000000;
     assert(audio_ws63_host_poll()==AUDIO_OK && audio_get_state(context)==AUDIO_FAULTED);
     assert(audio_backend_failure(context)==AUDIO_E_TIMEOUT && observation.streaming==3 && !observation.fault);
@@ -281,21 +285,26 @@ int main(void)
     media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
     poll();assert(context->sync==AUDIO_SYNC_LOST && received==rx_before);
     radio.sync=AUDIO_SYNC_NONE;media.event(media.user,&radio);info.sequence=100;
+    uint64_t recovery_arrival=now,playout_grid=context->next_playout;
     media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);
     poll();assert(context->sync==AUDIO_SYNC_NONE && received==rx_before+1 && context->rebuffering);
     uint64_t resume=context->rebuffer_due;
-    assert(resume>now && resume-now<=70000);
+    /*60ms target plus less than one selected period for the existing absolute
+     * consumption grid;20ms does not inherit a10ms rounding bound. */
+    assert(resume>now && resume>=recovery_arrival+60000 &&
+        resume<recovery_arrival+60000+TEST_PCM_PERIOD &&
+        (resume-playout_grid)%TEST_PCM_PERIOD==0);
     now=resume-1001;poll();assert(context->rebuffering);
     poll();assert(context->sync==AUDIO_SYNC_LOCKED && !context->rebuffering);
     /* Same-turn dispatch retains deadline and peer-stop semantics. */
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     unsigned native_before=native_submitted,sent_before=sent;
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);
+    assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);
     now+=100000;
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
     assert(native_submitted==native_before && sent==sent_before+1);
     assert(context->stats.tx_used==0 && context->stats.credits==2);
-    assert(audio_submit(context,txh,pcm,320,now,&ticket)==AUDIO_OK);
+    assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);
     observation.pending_opcode=AUDIO_AS_STOP;
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
     assert(audio_get_state(context)==AUDIO_STOPPING && native_submitted==native_before);

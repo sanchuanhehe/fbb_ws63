@@ -20,7 +20,7 @@ static void configure_admit(void *user,uint8_t ap,const audio_as_configuration *
      * parent window/queue/resource shortage as unsupported configuration. */
     if(!context(s) || ap<1 || ap>2) { *out=(audio_as_outcome){.code=12};return; }
     if(audio_ws63_pcm_configuration(candidate)!=AUDIO_OK ||
-       (other->present==AUDIO_AS_CONFIGURED && (candidate->qos.set_id!=other->qos.set_id || candidate->qos.group_id!=other->qos.group_id)))
+       (other->present==AUDIO_AS_CONFIGURED && (candidate->format.interval_us!=other->format.interval_us || candidate->qos.set_id!=other->qos.set_id || candidate->qos.group_id!=other->qos.group_id)))
         *out=(audio_as_outcome){.code=7,.information={3},.length=1};
 }
 static audio_result admit(void *user,const audio_as_channel_request *r)
@@ -43,6 +43,15 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     }
     return r->opcode==AUDIO_AS_RELEASE && s->ready?AUDIO_OK:AUDIO_E_STATE;
 }
+/* The native owner holds the accepted immutable wire until retirement.
+ * Direction mapping is wireless G/T, independent of application source/sink.
+ * Narrow only after profile/native admission bounded SDU<=640 and PDU<=2047. */
+static uint16_t tx_sdu(const ws63_service_channel *s)
+{ return (uint16_t)(s->role?s->native.wire.second_sdu:s->native.wire.first_sdu); }
+static uint16_t rx_sdu(const ws63_service_channel *s)
+{ return (uint16_t)(s->role?s->native.wire.first_sdu:s->native.wire.second_sdu); }
+static uint16_t rx_pdu(const ws63_service_channel *s)
+{ return (uint16_t)(s->role?s->native.wire.first_pdu:s->native.wire.second_pdu); }
 static audio_result radio_poll(ws63_service_channel *s);
 static audio_result fail(ws63_service_channel *s,audio_result r);
 static void rx(const ws63_native_rx *r,void *user)
@@ -94,7 +103,7 @@ static audio_result radio_fence(ws63_service_channel *s,int lost)
     if(!lost) {
         if(s->rx_resyncs==UINT32_MAX)return fail(s,AUDIO_E_RESOURCE);
         uint64_t highest=s->rx.highest,completed=s->rx.completed;uint8_t have=s->rx.have_highest;
-        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},AUDIO_WS63_PCM_BYTES,AUDIO_WS63_PCM_PDU_BYTES,&s->callbacks);
+        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
         if(r!=AUDIO_OK)return fail(s,r);
         /* Same stream: old completed SDUs remain duplicates after radio
          * recovery. Only partial payload ownership and time mapping reset. */
@@ -191,7 +200,7 @@ audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t genera
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(generation!=s->stream_generation)return AUDIO_E_STALE;
     if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
-    if(n!=AUDIO_WS63_PCM_BYTES)return AUDIO_E_ARGUMENT;
+    if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
     return ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
 }
 static audio_result tx_completions(ws63_service_channel *s)
@@ -325,7 +334,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         if(r!=AUDIO_OK)return fail(s,r);
         ++s->rx_epoch;
         if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
-        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},AUDIO_WS63_PCM_BYTES,AUDIO_WS63_PCM_PDU_BYTES,&s->callbacks);
+        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
         if(r!=AUDIO_OK)return fail(s,r);
         ws63_iob_sync_status status;
         r=ws63_native_iob_sync_status(s->native.handle,s->generation,&status);
@@ -381,13 +390,13 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,
         s->open_timing.ready=uapi_tcxo_get_us();s->open_timing.seen|=16u;
     }
     if(!s->tx_open) {
-        r=ws63_native_tx_open(s->native.handle,s->generation,AUDIO_WS63_PCM_BYTES);
+        r=ws63_native_tx_open(s->native.handle,s->generation,tx_sdu(s));
         if(r!=AUDIO_OK)return fail(s,r);
         s->tx_open=1;s->tx_final_valid=0;
         r=ws63_native_tx_pause(s->native.handle,s->generation);
         if(r!=AUDIO_OK)return fail(s,r);
     }
-    r=audio_periodic_init(&s->rx,(audio_stream_handle){s->generation,2},AUDIO_WS63_PCM_BYTES,AUDIO_WS63_PCM_PDU_BYTES,&s->callbacks);
+    r=audio_periodic_init(&s->rx,(audio_stream_handle){s->generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
     if(r!=AUDIO_OK)return fail(s,r);
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);

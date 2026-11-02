@@ -185,7 +185,7 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
     uint16_t local,remote,local_event,remote_event;audio_result r=audio_service_catalog_methods(&local,&remote);
     if(r!=AUDIO_OK)return r;
     r=audio_service_catalog_events(&local_event,&remote_event);if(r!=AUDIO_OK)return r;
-    r=audio_as_owner_open(&owner,generation,local,AUDIO_WS63_PCM_BYTES,audio_service_session_media(),media);
+    r=audio_as_owner_open(&owner,generation,local,AUDIO_WS63_PCM_CAPACITY,audio_service_session_media(),media);
     if(r==AUDIO_OK) {
         memset(&peer,0,sizeof(peer));peer.lcid=lcid;peer.peer_method=remote;
         peer.local_event=local_event;peer.peer_event=remote_event;

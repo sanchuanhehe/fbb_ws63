@@ -541,6 +541,7 @@ def main():
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
+    p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
     p.add_argument('--startup-policy',choices=('legacy-delay','ready-gate'),default='legacy-delay',help='PCM boot prerequisite experiment; default retains3s delay')
@@ -563,6 +564,8 @@ def main():
     if a.initial_parent_interval_us==20000 and (a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):p.error('initial20ms parent experiment excludes other failure/restart fixtures')
     if a.startup_policy=='ready-gate' and not a.pcm_session:p.error('--startup-policy ready-gate requires PCM')
     if a.parent_timeout_ms is not None and not a.control_node:p.error('--parent-timeout-ms requires --control-node')
+    if a.pcm_20ms_experiment and not a.pcm_session:p.error('--pcm-20ms-experiment requires --pcm-session')
+    if a.pcm_20ms_experiment and a.pcm_duration_ms is not None and a.pcm_duration_ms%20:p.error('20ms candidate duration must be divisible by20ms')
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
             p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
@@ -612,6 +615,7 @@ def main():
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
+    env['WS63_AUDIO_PCM_20MS_EXPERIMENT']=str(int(a.pcm_20ms_experiment))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
@@ -675,7 +679,11 @@ def main():
         expected_duration=a.pcm_duration_ms or (1000 if a.pcm_restart else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
-    if a.service_channel:linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
+    if a.service_channel:
+        linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
+        expected_profile=b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1'
+        if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
+            raise RuntimeError('linked radio profile differs from explicit build selection')
     if a.control_node:
         verify_linked_timeout(raw.read_bytes(),a.parent_timeout_ms or 5000)
         linked_initial_interval(raw.read_bytes(),a.initial_parent_interval_us or 10000)
@@ -777,6 +785,9 @@ def main():
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
         'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
+        'pcm_20ms_experiment':a.pcm_20ms_experiment,
+        'pcm_period_us':20000 if a.pcm_20ms_experiment else 10000,
+        'pcm_sdu_bytes':640 if a.pcm_20ms_experiment else 320,
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,

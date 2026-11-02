@@ -1,3 +1,77 @@
+Explicit640B/20ms candidate wiring (2026-11-03)
+==============================================
+Source parent2f1f3230; implementation/tests/docs committed together (git log
+-- this file identifies the milestone). Goal ACTIVE; no new hardware run.
+Default service remains320B/10ms. --pcm-20ms-experiment is an explicit plaintext
+candidate, not a validated production capability. It enables a two-row profile
+set and selects20ms for the endpoint and parent target. Existing10ms row remains
+selectable; a mixed10/20ms duplex pair is rejected during CONFIGURE.
+
+New candidate row:640B SDU/647B PDU,20ms group(160ticks), one event,44slots per
+side/88total, GFSK1MHz/A3/noMIC,125us gaps, one new packet/flush1. Full PHY5282us,
+frame allowance5375us per direction, occupied11000us. This is a versioned row,
+not linear scaling or a universal airtime calculation. Native translation still
+requires actual parent window/phase/guards and rechecks current resources. A
+10ms parent cannot contain this reservation. Existing initial10ms connection
+must execute normal10->20ms update before candidate OPEN; ELF control code
+passes0x4e20 to parent_prepare, and endpoint_init passes0x4e20 to audio_pcm_16k.
+Those instruction checks prove selected code, not actual on-air update success.
+
+Capability maximum/owner capacity becomes640 only in explicit candidate builds.
+Backend format admission uses the same profile lookup. TX open/submit capacity
+and RX assembler OPEN/START/resync sizes use the native owner's accepted wire,
+with G/T direction mapping, rather than global320 constants. No new payload
+pool, extra credit, per-frame heap, cache expansion or application ISR callback.
+The native wire is retained through the channel lifetime; format changes require
+retirement/reopening. Symmetric rows only; no asymmetric service claim.
+
+85/85 ASan+UBSan host groups pass in host-pcm20-profile-20261103-r6:
+- Candidate service owner/channel/assembler both G/T,640/20 and retained320/10:
+  valid full-length task callback data, duplicate/oversize rejection, no-credit,
+  completion collection, sync fence/restart retaining capacity, STOP/RELEASE.
+- Candidate profile output matches independent647B geometry and enters actual
+  native translator; parent10ms/resource shortage, phase/guard boundary,
+  unsupported/malformed/security/pending cases remain rejected.
+- Public core/platform/session backend20ms covers copied submission/receive,
+  task callbacks, old-generation fencing, safe fault retirement and rebuffering.
+  Existing endpoint20ms model continues to cover3000frames/60s for both nodes.
+  Native/service boundaries are mocked; these are NOT physical-board callbacks.
+- r1/r2 compile failures exposed unannotated uint32->uint16 narrowing after
+  admission; explicit bounded conversions added. r4 wrong-format test used20ms
+  as a hard-coded invalid input; it now chooses the opposite period. r5 retained
+  a10ms-grid70ms rebuffer bound; test now verifies60ms target plus less than one
+  selected period and absolute cadence alignment. Production cache remains60ms.
+  All original failures retained; no acceptance check removed.
+
+Serialized builds and actual link checks pass:
+- build-pcm20-profile-node1-20261103-r1 signed SHA256
+  6c92b0d61b05e258f5ea4a605cd015a046bd30689a0de2535b801d9b1dab8a62
+- build-pcm20-profile-node2-20261103-r1 signed SHA256
+  58bf077aec0efd86f67175508e222ab32586bda2c6a36ebf0913d3cef444d720
+- build-pcm-profile-default-20261103-r1 signed SHA256
+  e10186abf12ad280d503f773dbe36e26aeb762dac64dd4cb63dcf8ddc2aeffcf
+- build-control-pcm20-profile-20261103-r1 signed SHA256
+  163b4be4aaeb8bf0ced5bc7aec404808ecce672cb915fb5f7df2f44c8beda59b
+Default PCM/non-PCM images keep v1; candidate images identify v2-experimental.
+Manifest records selected period/size/experimental flag, and capture retains
+these fields. Existing analyzer still has320B/10ms expectations: it is not a
+20ms validator. Next milestone must parameterize evidence from explicit trusted
+build metadata, preserving old verdicts and unknown-TX semantics, before RF use.
+No20ms hardware success or originalM5 requirement is inferred from these builds.
+
+Stack-pcm20-profile audit: selected OPEN entry sum2432B; proposal32B, peer320B,
+work_open128B, send_proposal480B. SRAM component input75506B unchanged; excludes
+vendor, dynamic memory, stack/EM, alignment and is not a complete peak budget.
+Evidence root: artifacts/ws63-audio/pcm20-profile-evidence-20261103-r1, including
+source comparison, immutable manifests/ELF/map, tests, failures, hashes and
+reproduction commands. Hardware remains previous69f1464d; no reset/flash here.
+Pending:20ms observation/tool support, actual10->20 parent and640B delivery with
+role swap, normal same-parent10<->20 reconfiguration (current manager permits
+one update per generation), true fragmentation/capacity, encryption, calibration,
+fullSLE/long tests. No5ms/2.5ms capability, codec work or Hi3322 ABI copying.
+
+Earlier records follow, with their original scope and outcomes:
+
 Endpoint/timing baseline hardware regression (2026-11-03)
 ========================================================
 Source69f1464d, G23121305/T23121301; finalr2 images listed below. Both

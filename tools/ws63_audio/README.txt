@@ -1865,3 +1865,23 @@ Parent preparation / session integration
   Existing build_audio.py and stack_audit.py commands archive firmware/static
   evidence without flashing. See docs/ws63_audio/parent-update-owner.txt for
   exact candidate paths, memory split, test history and missing RF coverage.
+
+Explicit640B/20ms radio candidate (not validated production capability)
+---------------------------------------------------------------------
+Build with the existing SDK/toolchain and the normal PCM options, additionally:
+python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+  --service-properties --service-config --service-channel --pcm-session \
+  --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 \
+  --iob-open-lead-events 20 --startup-policy ready-gate --pcm-20ms-experiment
+Repeat serially for node2 with a different NEW directory. Builds create retained
+source/ELF/map/signed firmware/log/manifest in artifacts/ws63-audio/NEW; they do
+not flash or reset. Default omission retains320B/10ms. Explicit candidate enables
+640B/20ms plus the old row; parent target20ms and PCM endpoint20ms are selected
+consistently, with actual parent-update/window checks still mandatory. Duration
+must be divisible by20ms. No encrypted or5ms mode is enabled.
+Host reproduction: python3 tools/ws63_audio/test_host.py NEW --sanitize
+(CMake/Clang required, no device access). Candidate models include channel,
+actual native translation, public coordinator and prior20ms endpoint tests.
+The existing control analyzer still assumes320B/10ms; do not claim candidate
+hardware validation from it. Capture now retains period/size/experimental fields
+for the next observation-tool milestone. See docs/ws63_audio/pcm-configuration.txt.

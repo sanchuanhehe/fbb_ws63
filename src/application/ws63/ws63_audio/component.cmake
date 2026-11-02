@@ -149,3 +149,16 @@ foreach(audio_source IN LISTS SOURCES)
         set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_OPTIONS -fstack-usage)
     endif()
 endforeach()
+
+# Candidate capability must be enabled for the whole component, never only the
+# endpoint. Default firmware keeps the single320B row.
+if("$ENV{WS63_AUDIO_PCM_20MS_EXPERIMENT}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "20ms candidate requires explicit PCM session")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
+        endif()
+    endforeach()
+endif()
