@@ -1,6 +1,11 @@
 Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 =============================================
 最新核验（2026-11-03）：Goal ACTIVE，M0～M5未完成。
+- 新增父参数next私有基础接口：同父成功事务经IOB/队列/原生过程排空及实时
+  参数复核后才可更新另一周期，revision防旧调用；失败仍须拆父连接。87组模型
+  与默认10msSDK构建通过，未烧录。尚未接入parent_prepare/公开CONFIGURE，next
+  仍被链接GC；不计正式10↔20支持。见parent-update-owner.txt新增节。下一步接
+  真实音频RELEASE/CONFIGURE、父更新、OPEN事务及双方代次/失败出口，再开放能力。
 - 时长观测已兼容唯一BOOT行的已知source-policy后缀；81工具测试通过，旧半周期
   硬件报告全量重放不变。新20ms提前5ms日志仅duration的5处字段纠正，主checks/
   总FAIL不变，G补零继续保留；原始报告不覆盖。详见startup-supply.txt解析修正节。

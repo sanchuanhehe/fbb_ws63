@@ -24,8 +24,9 @@ static int channel_idle(const ws63_service_channel *s)
     return s && s->bound && s->owner && s->owner->active &&
         s->generation==s->owner->generation && s->task==osal_get_current_tid() &&
         !s->busy && !s->working && !s->closing && !s->fault && !s->ready &&
-        !s->native.owned && !s->native.polling && !s->native.build.retained &&
-        !s->tx_open && !s->rx.initialized && !s->rx.busy && !s->rx.stats.used &&
+        !s->native.owned && !s->native.polling &&
+        (!s->native.build.retained || (s->native.native_retired && s->native.state==WS63_CHANNEL_CLOSED)) &&
+        !s->tx_open && !s->rx.initialized && !s->rx.busy && !s->rx.stats.used && !s->rx_epoch_active &&
         !s->receiving && !s->transmitting && !s->owner->queued && !s->owner->inflight &&
         !s->owner->dispatching && !s->owner->associated && !s->owner->streaming;
 }
@@ -38,25 +39,14 @@ static int channel_retired(const ws63_service_channel *s)
         !s->owner->queued && !s->owner->inflight && !s->owner->dispatching &&
         !s->owner->associated && !s->owner->streaming;
 }
-audio_result ws63_parent_update_begin(ws63_parent_update *u,ws63_service_channel *s,
+static __attribute__((noinline)) audio_result parent_update_issue(ws63_parent_update *u,ws63_service_channel *s,
     uint16_t connection,uint16_t interval,uint64_t now)
 {
-    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    if(!u || !s || !s->generation || now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
-    if(s->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
-    if(interval!=80 && interval!=160)return AUDIO_E_UNSUPPORTED;
-    if(u->state!=WS63_PARENT_IDLE && u->state!=WS63_PARENT_RETIRED)return AUDIO_E_BUSY;
-    if(u->generation && (s->generation<=u->generation || u->task!=osal_get_current_tid()))return AUDIO_E_STALE;
-    if(!channel_idle(s) || s->parent_update_owner)return AUDIO_E_BUSY;
-    audio_result r=queues(s->acb);if(r!=AUDIO_OK)return r;
-    r=ws63_native_llcp_parent(s->acb,s->generation,&u->observed);if(r!=AUDIO_OK)return r;
-    if(u->observed.map_pending)return AUDIO_E_BUSY;
-    if(u->observed.protection)return AUDIO_E_SECURITY;
     uint16_t timeout=u->observed.timeout_native;
-    if(!timeout)return AUDIO_E_DATA;
     unsigned k=osal_irq_lock();
     /* Publish before calling SDK: service consumer may preempt submission. */
     u->channel=s;u->task=osal_get_current_tid();u->generation=s->generation;
+    ++u->revision;
     u->acb=s->acb;u->connection=connection;u->target_interval=interval;u->timeout_native=timeout;
     u->reference_sequence=u->observed.reference.sequence;
     u->requested_us=u->last_us=now;u->deadline_us=now+2000000u;u->completed_us=0;
@@ -68,8 +58,56 @@ audio_result ws63_parent_update_begin(ws63_parent_update *u,ws63_service_channel
         .interval_max=interval,.max_latency=0,.supervision_timeout=timeout};
     errcode_t result=sle_update_connect_param(&request);
     k=osal_irq_lock();u->api_status=result;u->issuing=0;
-    r=u->fault?u->fault:(result?fail(u,AUDIO_E_STATE):AUDIO_OK);
+    audio_result r=u->fault?u->fault:(result?fail(u,AUDIO_E_STATE):AUDIO_OK);
     osal_irq_restore(k);return r;
+}
+audio_result ws63_parent_update_begin(ws63_parent_update *u,ws63_service_channel *s,
+    uint16_t connection,uint16_t interval,uint64_t now)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!u || !s || !s->generation || now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    if(s->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(interval!=80 && interval!=160)return AUDIO_E_UNSUPPORTED;
+    if(u->state!=WS63_PARENT_IDLE && u->state!=WS63_PARENT_RETIRED)return AUDIO_E_BUSY;
+    if(u->generation && (s->generation<=u->generation || u->task!=osal_get_current_tid()))return AUDIO_E_STALE;
+    if(u->revision==UINT32_MAX)return AUDIO_E_RESOURCE;
+    if(!channel_idle(s) || s->parent_update_owner)return AUDIO_E_BUSY;
+    audio_result r=queues(s->acb);if(r!=AUDIO_OK)return r;
+    r=ws63_native_llcp_parent(s->acb,s->generation,&u->observed);if(r!=AUDIO_OK)return r;
+    if(u->observed.map_pending)return AUDIO_E_BUSY;
+    if(u->observed.protection)return AUDIO_E_SECURITY;
+    if(!u->observed.timeout_native)return AUDIO_E_DATA;
+    return parent_update_issue(u,s,connection,interval,now);
+}
+audio_result ws63_parent_update_next(ws63_parent_update *u,uint32_t revision,uint16_t interval,uint64_t now)
+{
+    if(!context(u))return AUDIO_E_CONTEXT;
+    if(!revision || now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    if(revision!=u->revision)return AUDIO_E_STALE;
+    if(interval!=80 && interval!=160)return AUDIO_E_UNSUPPORTED;
+    if(u->state!=WS63_PARENT_APPLIED || u->fault || u->needs_parent_close)return AUDIO_E_STATE;
+    if(u->issuing || u->notification_error || !u->notified)return AUDIO_E_STATE;
+    if(u->revision==UINT32_MAX)return AUDIO_E_RESOURCE;
+    if(interval==u->target_interval)return AUDIO_E_UNSUPPORTED;
+    if(now<u->last_us || now<u->completed_us)return AUDIO_E_STALE;
+    ws63_service_channel *s=u->channel;
+    if(!s || s->generation!=u->generation || s->acb!=u->acb || s->parent_update_owner!=u)
+        return AUDIO_E_STALE;
+    if(!channel_idle(s) || s->parent_update_pending || s->needs_parent_close || s->native.fault ||
+       (s->native.state!=WS63_CHANNEL_EMPTY && s->native.state!=WS63_CHANNEL_CLOSED))return AUDIO_E_BUSY;
+    /* A callback is delivered before its native consumer/procedure may finish.
+     * Reuse must fence BOTH, not merely inspect APPLIED or clear notified. */
+    audio_result r=queues(u->acb);if(r!=AUDIO_OK)return r;
+    r=ws63_native_llcp_parent(u->acb,u->generation,&u->observed);if(r!=AUDIO_OK)return r;
+    if(u->observed.protection)return AUDIO_E_SECURITY;
+    if(u->observed.map_pending)return AUDIO_E_BUSY;
+    /* snapshot_locked samples its own TCXO after caller's now. Its observation
+     * may legitimately be newer than now; native reference validation owns
+     * freshness. Only require it not to precede the completed old operation. */
+    if(u->observed.reference.interval_ticks!=u->target_interval ||
+       u->observed.timeout_native!=u->timeout_native ||
+       u->observed.reference.observed_us<u->completed_us)return AUDIO_E_STALE;
+    return parent_update_issue(u,s,u->connection,interval,now);
 }
 void ws63_parent_update_notify(ws63_parent_update *u,uint16_t connection,errcode_t status,
     const sle_connection_param_update_evt_t *p)

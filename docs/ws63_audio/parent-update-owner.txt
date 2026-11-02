@@ -1,3 +1,6 @@
+Latest increment: see "同父连接后续更新基础接口" at the end of this file.
+The private repeat primitive is modeled; public audio reconfiguration remains unimplemented.
+
 Native observation timestamp correction (2026-11-03)
 ===================================================
 b4c4e4a39 hardware records exposed a mistaken observation-tool ordering, not
@@ -267,3 +270,55 @@ Evidence inventory and independent verification:
   artifacts/ws63-audio/parent-update-owner-evidence-20261102-r2/
 Source commit containing this milestone:
   git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_parent_update.c
+同父连接后续更新基础接口（2026-11-03；基线e395e39e）
+=====================================================
+M0～M5 ACTIVE。本阶段完成私有管理器ws63_parent_update_next及模型验证，尚未
+接入音频CONFIGURE事务：当前parent_prepare仍固定每代次周期，READY CONFIGURE
+和能力表仍不开放10↔20。正常固件未调用next，链接GC将其移除；不能把下面模型
+或默认10ms构建当作完整重配置实现/硬件验收。下方“只允许新父代次”历史边界
+对begin/失败恢复继续有效，next只新增明确受控的成功事务复用入口。
+
+证据复核：本机Host/Common/Controller哈希与parent-parameter-abi.txt三项一致。
+abi-parent-parameters-20261102-r1的Controller对象中lm_gle_conn_upd_end_process
++0x12先报告完成、+0x22再删除0x490000|ACB过程、+0x38恢复延后消息。因此仅有
+SDK通知或APPLIED不能证明可复用；保留snapshot_locked对该原生过程的存在检查。
+本次同时读取native_hci_rx对23B参数请求的队列所有权（生产/消费均返回才退休）、
+native_hci_owner的命令/定时器屏障，以及native_connection的参数通知所有权。
+这些是选定参数过程的因果排空边界，不是所有Host工作均静止的证明。
+
+next准入：精确APPLIED revision、同owner/连接/ACB/父代次；新目标必须是另一
+80/160周期；原IOB为EMPTY或成功CLOSED，无native/工作/关联/流/TX/RX借用及队列；
+相关Host屏障通过；实时父快照无参数过程、map pending或保护，仍是上次实际
+生效的周期和timeout，观察时间不早于上次完成。getter在调用者now之后读TCXO，
+不能错误要求observed<=now；新鲜度由原生reference校验，模型覆盖这种正常顺序。
+仅CLOSED且已安全
+退休时允许保留诊断build元数据，不把retained元数据误当活动分配，也不允许
+FAULTED或仍有native引用的实例复用。所有初始准入失败不提交SDK、不移除lease，
+保留完成状态；observed工作区可刷新，未承诺整个结构字节不变。
+
+通过后才递增revision、发布WAITING和pending，再执行原SDK API；公共提交函数
+parent_update_issue由begin/next复用。允许通知先于API返回，原poll仍要求API已
+返回、唯一匹配通知、实际新周期/新参考及再次排空后才APPLIED。revision只是
+Host请求守卫，不是SDK回调token。错目标/重复/错误通知仍进入故障；超时、取消、
+断链必须正常拆父连接并退休，不允许用next清除错误。未把回调retag当作隔离。
+
+验证：host-parent-repeat-20261103-r3的87组ASan+UBSan全部通过。新增实际管理器
+模型覆盖同父10→20→10→20、旧revision、重复目标、容量/时钟溢出、调用后采样/旧参考、
+native/队列/回调未退、参数过程仍存在、错误完成、取消与超时及故障后不可复用。
+原服务配置、父准备、恢复/所有权模型继续通过，不能算无线协议实测。
+SDK默认320B/10ms候选build-pcm-parent-repeat-node1-20261103-r3构建/调用链检查
+通过。r1是旧审计仅接受begin直接调用SDK导致的失败，保留日志；r2审计明确检查
+begin→parent_update_issue→sle_update_connect_param两边，未删除SDK调用证明。
+签名SHA256：65a194e6e0d47286d5f99b551738fab4291e4886cd4b491c3f68d2984d53426a。
+本轮没有烧录、复位或新RF采集；板上仍是587ff4b7源提前5ms候选。
+
+stack-parent-repeat-20261103-r2：编译器报告begin32B、next32B、issue64B；next因
+未接线不在运行ELF，不能声称其运行水位。当前选定OPEN路径2432B，组件SRAM输入
+76335B/可写76321B，不含完整厂商堆/栈/EM/对齐；代码只读非SRAM113869B。
+证据与源码差异：parent-repeat-evidence-20261103-r2；复现命令在summary.json，
+主机驱动仍tools/ws63_audio/test_host.py NEW --sanitize，SDK驱动命令在manifest。
+
+下一阶段必须接通音频协调器：停止→双向RELEASE且资源静止→正式CONFIGURE→
+父周期更新/实际生效→OPEN/START与重新预缓冲。处理对端配置同步、迟到完成、
+失败回退及取消；parent_prepare与公开backend不能只删检查就开放。最后才扩大
+同构建能力准入，并验证两板10↔20、角色互换、资源和普通SLE。5ms/2.5ms仍不支持。

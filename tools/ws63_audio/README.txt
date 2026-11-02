@@ -1992,3 +1992,13 @@ Duration evidence and source-policy BOOT suffix
     PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence test_pcm_profile
   Retain original reports and archived analyzers. An exit1 remains expected
   when aggregate checks fail even if this bounded duration observation passes.
+
+Parent update reuse model and native build audit
+  test_host.py NEW --sanitize also exercises the private parent-update manager's
+  alternating80/160 transaction revisions, native/Host/media drain fences and
+  cancellation/failure retirement. Host models only; no device changes.
+  build_audio.py's PCM audit follows begin -> parent_update_issue -> public SDK
+  update, rather than treating the SDK symbol's presence as proof of a call.
+  Build output includes .su and map/ELF evidence; the new next API remains unused
+  by the current audio coordinator and is garbage-collected from this firmware.
+  See docs/ws63_audio/parent-update-owner.txt for remaining service integration.

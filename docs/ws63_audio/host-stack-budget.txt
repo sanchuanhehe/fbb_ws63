@@ -854,3 +854,9 @@ Boot wait metadata64B is separate from task stacks; do not total vendorRAM here.
   exception frames are NOT summed into a claimed whole-task bound. Both target
   stack audits retained,78 sanitized host groupsPASS; no new runtime watermark.
   Completed hour firmwaree638a7521 measuredG2920/T3492 of8192B, not this candidate.
+2026-11-03 parent-repeat基础接口（基线e395e39e）
+  stack-parent-repeat-20261103-r2，对应默认10ms未烧录候选。
+  编译器.su：begin32、next32、parent_update_issue64B；next未接入，ELF被GC，
+  不能用其编译器帧声称运行水位/完整调用峰值。公共提交路径的SDK调用仍受链接
+  审计，选定OPEN2432B。SRAM输入76335B/可写76321B，非SRAM代码/只读113869B。
+  无新硬件水位；完整异常/ROM/上下文/加密路径上界仍未知。证据见parent-update-owner.txt。
