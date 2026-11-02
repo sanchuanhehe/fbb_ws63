@@ -1806,3 +1806,16 @@ standard text snapshots, exact commands and repository state. Same-byte TX/RX
 archives checked separately, extracted once. Test corruptions are temporary.
 PASS means extraction/provenance checks only, not semantic or hardware support.
 Review matrix/work packages: docs/ws63_audio/radio-adaptation-reference.md.
+
+Parent preparation / session integration
+  test_host.py NEW --sanitize now covers the actual PCM session + parent manager
+  with modeled SDK/native boundaries, plus the ordinary non-PCM session path.
+  Requires CMake/Clang and pinned SDK headers; output artifacts/ws63-audio/NEW
+  contains source, tests and raw results. No device writes or resets.
+  build_audio.py's existing --pcm-session builds require10 additional parent
+  call edges in pcm-session-link-audit.json (SDK request, callback copy, actual
+  observation and retirement). Matching live10ms causes requested=0, not a
+  completed update. Normal builds still use320B/10ms; no20ms capability claim.
+  Existing build_audio.py and stack_audit.py commands archive firmware/static
+  evidence without flashing. See docs/ws63_audio/parent-update-owner.txt for
+  exact candidate paths, memory split, test history and missing RF coverage.

@@ -1,3 +1,65 @@
+Session integration increment (2026-11-02, source parent e4c0facd5)
+================================================================
+The session now owns a persistent manager. audio_control registers the actual
+connect_param_update_cb, forwards its borrowed value to the manager, and wakes
+the Host control worker. Before public Host/endpoint attachment it passes the
+SDK connection ID from the filtered connection mailbox to parent_prepare().
+No native ACB handle is substituted for that SDK identity.
+
+Preparation checks the live parent and tracked queues. A matching interval
+produces PARENT_PREPARED requested=0 and no update API call. If it differs, G
+requests a normal SDK update; T waits for actual parameter activation without
+pretending it initiated or received the local-request completion. G waits for
+copied completion, native FSM absence and fresh matching observation. The
+initial attempt and peer wait have a 2s guard. OPEN is held while preparing.
+Context, identity, protection, cancellation and expired attempts cannot become
+ready merely because an old field matches. No callback runs application logic.
+
+Current driver STILL requests10000us, preserving320B/10ms/60ms/2credit baseline.
+The private preparation API accepts10000/20000us, but this is not a public640B
+capability or a runtime20ms test. Same-parent10<->20 reconfiguration remains
+incomplete; preparation refuses a different target on the same generation.
+
+Failure/stop cancels pending requests; close retains the manager identity.
+Pre-Host failure cleanup, post-attachment rearm and normal disconnect require
+actual media/channel retirement, LLCP absence and Host queues/timers/notifications
+quiet before retiring this operation. Normal cleanup now tolerates an LLCP
+binding closed in an earlier poll while other retirement checks were busy.
+A new generation cannot erase a still-owned preparation, including one that
+never got far enough to submit an SDK request. No forced resource reset.
+
+Validation (no new hardware actions):
+- host-parent-session-20261102-r2:80 ASan/UBSan groups PASS; r1 retained a
+  linker failure because the existing control-stop test lacked new boundary
+  stubs. Models now check registered callback forwarding/wake, preparation and
+  recovery exclusion, G real-adapter request, pre-return callback, no-op
+  baseline, T activation wait, cancellation, timeout and actual retirement.
+- build-pcm-parent-session-node1-20261102-r1 signed SHA256
+  7f6393c67c0463490f9b71566ad37e741d83270b27bc3ae04ee2b4eba2ccfe96
+- build-pcm-parent-session-node2-20261102-r1 signed SHA256
+  fe52b6237b85e5c98615b768099f5e289d3d7054ddee138f9e543182008f9045
+  Both builds have65 PCM call-site checks, including10 new parent integration
+  edges. Unlike the previous increment, the manager is linked and instantiated.
+  Callback registration is checked by the actual control-entry host test;
+  neither static edges nor that model prove native callback delivery on air.
+- stack-parent-session-20261102-r1: selected OPEN2432B, component SRAM74810B,
+  writable74796B (+208B manager/preparation storage). Not whole-program peak;
+  vendor/heap/stacks/EM remain separate. Existing8KiB shared task unchanged.
+- Build commands unchanged from below (node1/node2;60s baseline); artifacts
+  retain exact source/tool snapshots and full commands. Ordinary control build:
+  build-control-parent-session-20261102-r1 signed SHA256
+  f71c295685ba3642cd3268c3541420816c408dc939a82775fa5bf0aa4dfe5a83.
+  Reproduce models with test_host.py
+  NEW --sanitize and static budget with stack_audit.py BUILD artifacts/NEW.
+- Independent inventory: artifacts/ws63-audio/parent-session-evidence-20261102-r1/.
+
+Next: fixed radio-profile/configuration consistency audit is required before
+640B admission. Then exercise a real20ms parent change, end-to-end640B data and
+normal reconfiguration. Baseline10ms runs cannot close those requirements.
+No new firmware was installed in this increment. M0-M5 remains ACTIVE.
+
+Historical adapter-only increment below (its uninstantiated status is historical)
+==============================================================================
 Normal parent update owner: implementation and remaining integration
 ===================================================================
 2026-11-02, source parent94014ec1151cc6bfed395db790a1626f65bb43d3.

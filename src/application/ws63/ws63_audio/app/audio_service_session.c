@@ -14,9 +14,119 @@ static audio_as_owner owner;
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
 static ws63_service_channel channel;
+static long session_task;
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "ws63_parent_update.h"
+#include "ws63_native_hci_owner.h"
+#include "ws63_native_hci_rx.h"
+#include "ws63_native_connection.h"
+#include "tcxo.h"
+/* Single Host session owner; callback only touches the manager's locked copy.
+ * Never reset it on bind: old native requests must actually retire first. */
+static ws63_parent_update parent_update;
+static struct {
+    uint32_t generation;
+    uint16_t connection,interval;
+    uint64_t deadline_us,last_us;
+    audio_result fault;
+    uint8_t ready,retired;
+} parent_session;
+void audio_service_session_parent_cancel(void)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid())return;
+    if(parent_update.state==WS63_PARENT_WAITING) {
+        audio_result r=ws63_parent_update_cancel(&parent_update);
+        if(!parent_session.fault)parent_session.fault=r;
+    }
+}
+static audio_result parent_queues(void)
+{
+    audio_result r=ws63_native_hci_rx_quiescent(channel.acb);
+    if(r==AUDIO_OK)r=ws63_native_hci_owner_quiescent();
+    if(r==AUDIO_OK)r=ws63_native_connection_quiescent();
+    return r;
+}
+static audio_result parent_fail(audio_result r)
+{ if(!parent_session.fault)parent_session.fault=r;return parent_session.fault; }
+void audio_service_session_parent_notify(uint16_t connection,errcode_t status,
+    const sle_connection_param_update_evt_t *value)
+{ ws63_parent_update_notify(&parent_update,connection,status,value); }
+audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t period_us)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(period_us!=10000 && period_us!=20000)return AUDIO_E_UNSUPPORTED;
+    if(!channel.bound || !owner.active || channel.generation!=owner.generation)return AUDIO_E_STATE;
+    if(channel.busy || channel.working || channel.closing || channel.fault || channel.native.owned ||
+       channel.tx_open || channel.rx.initialized || owner.queued || owner.inflight || owner.associated)
+        return AUDIO_E_BUSY;
+    uint64_t now=uapi_tcxo_get_us();uint16_t interval=(uint16_t)(period_us/125u);
+    if(parent_session.generation!=owner.generation) {
+        if(parent_session.generation && (!parent_session.retired || owner.generation<=parent_session.generation))
+            return AUDIO_E_STALE;
+        if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+        parent_session.generation=owner.generation;parent_session.connection=connection;
+        parent_session.interval=interval;parent_session.deadline_us=now+2000000u;
+        parent_session.last_us=now;parent_session.ready=parent_session.retired=0;
+        parent_session.fault=AUDIO_OK;channel.parent_update_pending=1;
+    }
+    if(parent_session.retired || parent_session.connection!=connection || parent_session.interval!=interval)
+        return AUDIO_E_STALE;
+    if(parent_session.fault)return parent_session.fault;
+    if(parent_session.ready)return AUDIO_OK;
+    if(now<parent_session.last_us)return parent_fail(AUDIO_E_STALE);
+    parent_session.last_us=now;
+    if(now>=parent_session.deadline_us)return parent_fail(AUDIO_E_TIMEOUT);
+    audio_result r;
+    if(parent_update.generation==owner.generation && parent_update.state!=WS63_PARENT_IDLE) {
+        r=ws63_parent_update_poll(&parent_update,now);
+        if(parent_update.state==WS63_PARENT_FAILED)return parent_fail(r);
+    } else {
+        r=parent_queues();
+        if(r==AUDIO_OK)r=ws63_native_llcp_parent(channel.acb,owner.generation,&parent_update.observed);
+        if(r==AUDIO_OK && parent_update.observed.protection)r=AUDIO_E_SECURITY;
+        if(r==AUDIO_OK && parent_update.observed.map_pending)r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK && parent_update.observed.reference.interval_ticks!=interval) {
+            /* G initiates the normal ACB procedure; T waits for actual native
+             * activation. The peer need not receive a local-request callback. */
+            if(channel.role)return AUDIO_E_BUSY;
+            r=ws63_parent_update_begin(&parent_update,&channel,connection,interval,now);
+            if(r==AUDIO_OK) {
+                osal_printk("[AUDIOCTRL] PARENT_UPDATE_REQUEST generation=%u conn=%u acb=%u interval=%u timeout=%u irq=0\r\n",
+                    owner.generation,connection,channel.acb,interval,parent_update.timeout_native);
+                return AUDIO_E_BUSY;
+            }
+        }
+    }
+    if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
+    if(r!=AUDIO_OK)return parent_fail(r);
+    parent_session.ready=1;channel.parent_update_pending=0;
+    osal_printk("[AUDIOCTRL] PARENT_PREPARED generation=%u conn=%u acb=%u role=%u interval=%u sequence=%u requested=%u irq=0\r\n",
+        owner.generation,connection,channel.acb,channel.role,interval,
+        parent_update.observed.reference.sequence,parent_update.generation==owner.generation);
+    return AUDIO_OK;
+}
+audio_result audio_service_session_parent_retire(uint32_t generation)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    if(!parent_session.generation || (parent_session.retired && generation>parent_session.generation))return AUDIO_OK;
+    if(generation!=parent_session.generation)return AUDIO_E_STALE;
+    if(parent_session.retired)return AUDIO_OK;
+    audio_result r=audio_service_session_media_quiescent(generation);
+    if(r==AUDIO_OK)r=ws63_native_llcp_quiescent(channel.acb,generation);
+    if(r==AUDIO_OK)r=parent_queues();
+    if(r!=AUDIO_OK)return r;
+    if(parent_update.generation==generation && parent_update.state!=WS63_PARENT_IDLE) {
+        audio_service_session_parent_cancel();r=ws63_parent_update_retire(&parent_update);if(r!=AUDIO_OK)return r;
+    }
+    channel.parent_update_pending=0;parent_session.retired=1;
+    osal_printk("[AUDIOCTRL] PARENT_UPDATE_RETIRED generation=%u requested=%u ready=%u fault=%d irq=0\r\n",
+        generation,parent_update.generation==generation,parent_session.ready,parent_session.fault);
+    return AUDIO_OK;
+}
+#endif
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio;
 static uint16_t recovery_lcid;
-static long session_task;
 static struct {
     audio_ssap_response_token token;
     uint32_t epoch;
@@ -60,6 +170,9 @@ audio_result audio_service_session_render(uint64_t sample,uint8_t *out,size_t by
 audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t media)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(parent_session.generation && !parent_session.retired && parent_session.generation!=generation)return AUDIO_E_BUSY;
+#endif
     if(owner.active)return owner.generation==generation && peer.lcid==lcid?AUDIO_OK:AUDIO_E_BUSY;
     uint16_t local,remote,local_event,remote_event;audio_result r=audio_service_catalog_methods(&local,&remote);
     if(r!=AUDIO_OK)return r;
@@ -89,6 +202,9 @@ void audio_service_session_close(void)
     if(osal_in_interrupt())return;
     if(!owner.active)return;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+#ifdef WS63_AUDIO_PCM_SESSION
+    audio_service_session_parent_cancel();
+#endif
     if(channel.bound && ws63_service_channel_unbind(&channel)!=AUDIO_OK)return;
 #endif
     if(audio_as_owner_close(&owner)!=AUDIO_OK)return;
@@ -466,7 +582,13 @@ audio_result audio_service_session_channel_poll(void)
     }
     return peer.failed?AUDIO_E_DATA:r;
 }
-int audio_service_session_needs_parent_close(void) { return channel.bound && channel.needs_parent_close; }
+int audio_service_session_needs_parent_close(void)
+{
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(!parent_session.retired && (parent_session.fault || parent_update.needs_parent_close))return 1;
+#endif
+    return channel.bound && channel.needs_parent_close;
+}
 int audio_service_session_channel_ready(void) { return channel.bound && channel.ready && owner.associated==3; }
 int audio_service_session_channel_retired(void)
 { return channel.bound && was_ready && reported_retired && !channel.fault && !owner.channel_fault; }
@@ -624,11 +746,18 @@ audio_result audio_service_session_quiescent(uint32_t generation)
     if(r!=AUDIO_OK)return r;
     r=ws63_native_llcp_quiescent(channel.acb,generation);
     if(r!=AUDIO_OK)return r;
-    return ws63_native_ssap_quiescent(recovery_lcid,generation);
+    r=ws63_native_ssap_quiescent(recovery_lcid,generation);
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(r==AUDIO_OK)r=audio_service_session_parent_retire(generation);
+#endif
+    return r;
 }
 void audio_service_session_abort(audio_result reason)
 {
     if(osal_in_interrupt() || reason>=AUDIO_OK)return;
+#ifdef WS63_AUDIO_PCM_SESSION
+    audio_service_session_parent_cancel();
+#endif
     if(channel.bound)(void)ws63_service_channel_abort(&channel,reason);
     peer.failed=1;
 }

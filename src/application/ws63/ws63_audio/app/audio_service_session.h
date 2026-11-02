@@ -63,5 +63,17 @@ audio_result audio_service_session_media_quiescent(uint32_t parent_generation);
  * SSAP drain, then close owner/channel; cannot discard accepted media work. */
 audio_result audio_service_session_retire_prehost(uint16_t lcid,uint32_t generation);
 void audio_service_session_abort(audio_result);
+#ifdef WS63_AUDIO_PCM_SESSION
+#include "sle_connection_manager.h"
+/* Host owner, before OPEN/media. Actual SDK connection identity from the
+ * registered connection callback. G requests only if live interval differs;
+ * T waits for native activation. No-op preparation is not an update result. */
+audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t period_us);
+/* SDK task callback: borrowed value copied, no application/protocol work. */
+void audio_service_session_parent_notify(uint16_t,errcode_t,const sle_connection_param_update_evt_t *);
+/* After real media/channel and LLCP teardown; included in session quiescence. */
+audio_result audio_service_session_parent_retire(uint32_t generation);
+void audio_service_session_parent_cancel(void);
+#endif
 #endif
 #endif

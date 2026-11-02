@@ -17,6 +17,8 @@
 static unsigned irq,depth,wakes,registrations,fail_registration,inject_stop,inject_connected,quiet_calls;
 static uint64_t clock_us=1000000;
 static audio_result native_quiet,ssap_quiet,llcp_quiet,peer_quiet,cache_quiet,service_quiet,watch_quiet,hci_quiet;
+static audio_result parent_update_quiet;
+static unsigned parent_notified,parent_cancelled;
 static unsigned catalog_retired,property_retired,unbound_retired,service_retired,watch_retired,llcp_closed;
 static audio_stats observed_public;
 static ws63_native_stats observed_native;
@@ -32,6 +34,11 @@ static unsigned clock_reference_prints,timing_prints;
 audio_result audio_service_session_media_quiescent(uint32_t gen)
 { (void)gen;return service_quiet; }
 
+void audio_service_session_parent_notify(uint16_t conn,errcode_t status,const sle_connection_param_update_evt_t *p)
+{ assert(conn==7 && !status && p && p->interval==160 && !depth);++parent_notified; }
+void audio_service_session_parent_cancel(void) { assert(!depth);++parent_cancelled; }
+audio_result audio_service_session_parent_retire(uint32_t gen)
+{ assert(gen==5 && (attempt_acquired&ACQUIRED_SESSION));return parent_update_quiet; }
 uint32_t audio_pcm_endpoint_duration_ms(void) { return 60000; }
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
 { (void)acb;(void)gen;++clock_reads;*out=clock_parent;return clock_parent_result; }
@@ -79,7 +86,7 @@ static errcode_t registration(void)
 errcode_t sle_announce_seek_register_callbacks(sle_announce_seek_callbacks_t *p)
 { assert(p && p->sle_enable_cb==enabled);return registration(); }
 errcode_t sle_connection_register_callbacks(sle_connection_callbacks_t *p)
-{ assert(p && p->connect_state_changed_cb==connection);return registration(); }
+{ assert(p && p->connect_state_changed_cb==connection && p->connect_param_update_cb==parameter_updated);return registration(); }
 errcode_t ssapc_register_callbacks(ssapc_callbacks_t *p)
 { assert(p && p->exchange_info_cb==info);return registration(); }
 errcode_t ssaps_register_callbacks(ssaps_callbacks_t *p)
@@ -164,6 +171,7 @@ static void reset(void)
     connection_serial=connection_serial_fault=0;
     pcm_attached=endpoint_parked=fault_control_retired=pcm_watch=attempt_acquired=0;
     native_quiet=ssap_quiet=llcp_quiet=peer_quiet=cache_quiet=service_quiet=watch_quiet=hci_quiet=AUDIO_OK;
+    parent_update_quiet=AUDIO_OK;parent_notified=parent_cancelled=0;
     catalog_retired=property_retired=unbound_retired=service_retired=watch_retired=llcp_closed=0;
 }
 static void prepare_retry(void)
@@ -191,6 +199,8 @@ static void copied_event_wake(void)
     server_info(0,7,&parameters,1);assert(wakes==4 && !mailbox.server_info);
     server_info(0,7,&parameters,0);assert(wakes==5 && mailbox.server_info && !stage);
     mailbox.connected=0;info(0,7,&parameters,0);assert(wakes==5);
+    sle_connection_param_update_evt_t value={160,0,200};
+    parameter_updated(7,0,&value);assert(parent_notified==1 && wakes==6 && !stage);
     reset();
 }
 static void prepare_partial(unsigned acquired)
@@ -217,7 +227,7 @@ static void partial_retirement(void)
         recovery_poll();assert(generation==5);clock_us=1250000;recovery_poll();
         assert(generation==6 && stage==1 && !attempt_acquired && !endpoint_parked);
     }
-    audio_result *gates[]={&native_quiet,&ssap_quiet,&llcp_quiet,&peer_quiet,&cache_quiet,&service_quiet,&watch_quiet,&hci_quiet};
+    audio_result *gates[]={&native_quiet,&ssap_quiet,&llcp_quiet,&peer_quiet,&cache_quiet,&service_quiet,&watch_quiet,&hci_quiet,&parent_update_quiet};
     for(unsigned i=0;i<sizeof(gates)/sizeof(gates[0]);++i) {
         prepare_partial(63);*gates[i]=AUDIO_E_BUSY;retire_prehost_control(7);
         assert(!fault_control_retired && pcm_watch && reconnect.phase==AUDIO_RECONNECT_DRAIN);

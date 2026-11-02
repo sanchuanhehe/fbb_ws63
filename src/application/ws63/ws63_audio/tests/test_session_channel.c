@@ -135,6 +135,85 @@ static void failed_radio_report(void)
     radio_report_if_quiet();assert(radio_reports==reports+2);
     assert(radio_delivery_reports==radio_reports);
 }
+
+#ifdef WS63_AUDIO_PCM_SESSION
+static unsigned parent_locks,parent_submissions;
+static audio_result parent_queue;
+unsigned osal_irq_lock(void) { return parent_locks++; }
+void osal_irq_restore(unsigned k) { assert(parent_locks==k+1);parent_locks=k; }
+audio_result ws63_native_hci_rx_quiescent(uint16_t acb) { assert(!acb);return parent_queue; }
+audio_result ws63_native_hci_owner_quiescent(void) { return AUDIO_OK; }
+audio_result ws63_native_connection_quiescent(void) { return AUDIO_OK; }
+errcode_t sle_update_connect_param(sle_connection_param_update_t *p)
+{
+    assert(!parent_locks && p->conn_id==7 && p->interval_min==160 && p->interval_max==160 &&
+        !p->max_latency && p->supervision_timeout==200);
+    assert(parent_update.issuing && channel.parent_update_owner==&parent_update);
+    ++parent_submissions;
+    sle_connection_param_update_evt_t e={160,0,200};
+    tid=20;audio_service_session_parent_notify(7,0,&e);tid=15;
+    return 0;
+}
+static void parent_bind_fixture(uint32_t generation,uint8_t role)
+{
+    parent_alive=1;parent.acb=0;parent.timeout_native=200;parent.reference.interval_ticks=80;
+    parent.reference.sequence=1;parent.reference.observed_us=now;
+    assert(audio_service_session_bind(4,generation,9)==AUDIO_OK);
+    assert(audio_service_session_channel_bind(0,role)==AUDIO_OK);
+}
+static void parent_session_test(void)
+{
+    /* Earlier report fixture deliberately creates a fault. This resets only
+     * that test fixture; production cannot erase manager/channel ownership. */
+    memset(&channel,0,sizeof(channel));memset(&owner,0,sizeof(owner));
+    memset(&peer,0,sizeof(peer));memset(&parent,0,sizeof(parent));now=100000;
+    parent_bind_fixture(20,0);
+    assert(audio_service_session_parent_prepare(7,10000)==AUDIO_OK && !parent_submissions);
+    assert(parent_session.ready && !channel.parent_update_pending);
+    assert(audio_service_session_parent_prepare(8,10000)==AUDIO_E_STALE);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_STALE);
+    audio_service_session_close();llcp_quiet=AUDIO_E_BUSY;
+    assert(audio_service_session_parent_retire(20)==AUDIO_E_BUSY);
+    assert(audio_service_session_bind(4,21,9)==AUDIO_E_BUSY);
+    llcp_quiet=AUDIO_OK;parent_queue=AUDIO_E_BUSY;
+    assert(audio_service_session_parent_retire(20)==AUDIO_E_BUSY);
+    parent_queue=AUDIO_OK;assert(audio_service_session_parent_retire(20)==AUDIO_OK);
+    parent_bind_fixture(21,0);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_BUSY && parent_submissions==1);
+    assert(channel.parent_update_pending && parent_update.notified && !parent_session.ready);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_BUSY && parent_submissions==1);
+    parent.reference.interval_ticks=160;++parent.reference.sequence;++now;parent.reference.observed_us=now;
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_OK && parent_update.state==WS63_PARENT_APPLIED);
+    assert(!channel.parent_update_pending && channel.parent_update_owner==&parent_update);
+    assert(audio_service_session_parent_retire(21)==AUDIO_E_BUSY); /* real service still owns channel */
+    audio_service_session_close();
+    assert(audio_service_session_quiescent(21)==AUDIO_OK && parent_update.state==WS63_PARENT_RETIRED);
+    assert(!channel.parent_update_owner);
+    parent_bind_fixture(22,1);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_BUSY && parent_submissions==1);
+    assert(channel.parent_update_pending);
+    parent.reference.interval_ticks=160;++now;parent.reference.observed_us=now;
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_OK && parent_submissions==1);
+    audio_service_session_close();assert(audio_service_session_parent_retire(22)==AUDIO_OK);
+    parent_bind_fixture(23,0);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_BUSY && parent_submissions==2);
+    audio_service_session_parent_cancel();
+    assert(audio_service_session_needs_parent_close());
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_CANCELLED);
+    audio_service_session_close();parent_queue=AUDIO_E_BUSY;
+    assert(audio_service_session_parent_retire(23)==AUDIO_E_BUSY);
+    parent_queue=AUDIO_OK;assert(audio_service_session_parent_retire(23)==AUDIO_OK);
+    parent_bind_fixture(24,1);
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_BUSY);
+    now+=2000000;
+    assert(audio_service_session_parent_prepare(7,20000)==AUDIO_E_TIMEOUT && audio_service_session_needs_parent_close());
+    audio_service_session_close();assert(audio_service_session_parent_retire(24)==AUDIO_OK);
+    parent_bind_fixture(25,0);parent.protection=1;
+    assert(audio_service_session_parent_prepare(7,10000)==AUDIO_E_SECURITY && parent_submissions==2);
+    audio_service_session_close();assert(audio_service_session_parent_retire(25)==AUDIO_OK);
+    assert(!parent_locks);
+}
+#endif
 int main(void)
 {
     /* Retain the common helpers in this test's compiled boundary fixture. */
@@ -295,5 +374,8 @@ int main(void)
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK && !owner.active && !deferred.active);
     assert(audio_service_session_retire_prehost(4,3)==AUDIO_OK);
     failed_radio_report();
+#ifdef WS63_AUDIO_PCM_SESSION
+    parent_session_test();
+#endif
     puts("Configured session + consumer integration: mocked native boundary, not RF acceptance");return 0;
 }
