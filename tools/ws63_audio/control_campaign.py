@@ -111,7 +111,11 @@ def main():
         if m.get('control_node')!=node: p.error('build control-node mismatch')
         image=b/'ws63-audio-sign.bin'; digest=hashlib.sha256(image.read_bytes()).hexdigest()
         if digest!=m['files']['ws63-audio-sign.bin']['sha256']: p.error('build image hash mismatch')
+        timer_audit=m['files'].get('owned-hci-timer-link-audit.json')
+        if timer_audit and hashlib.sha256((b/'owned-hci-timer-link-audit.json').read_bytes()).hexdigest()!=timer_audit['sha256']:
+            p.error('owned HCI timer link audit hash mismatch')
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
+                      'owned_hci_timer_audit':bool(timer_audit),
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),

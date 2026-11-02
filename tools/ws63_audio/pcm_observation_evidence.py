@@ -204,3 +204,29 @@ def native_counter_observation(data):
             r['starts']+r['cancels']==(r['high']<<16)+r['low'])
     return {'scope':'native event carry accounting only; NOT PCM delivery, air outcome or secure nonce validation',
             'pass':all(checks.values()),'checks':checks,'rows':rows}
+
+
+def hci_timer_observation(data):
+    """Cumulative selected timer retirement counters, not timeout/activation proof."""
+    fields='created create_failed queued executed cancelled deleted stale failures pending high owner'.split()
+    prefix=b'[AUDIOCTRL] HCI_TIMERS_RETIRED '
+    pattern=(re.escape(prefix)+b' '.join(f.encode()+rb'=(\d+)' for f in fields)+
+             rb' scope=selected-command-timers irq=0\r?\n')
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    # Pair with the owner retirement inventory: a missing last snapshot must
+    # not be hidden by an earlier clean record from a previous connection.
+    owner_count=data.count(b'[AUDIOCTRL] HCI_COMMANDS_RETIRED ')
+    checks={'complete':bool(rows) and len(rows)==data.count(prefix)==owner_count,
+            'bounded':all(all(0<=r[f]<2**32 for f in fields) and r['high']<=8 for r in rows),
+            'quiescent':bool(rows) and all(r['failures']==r['pending']==0 for r in rows),
+            'accounting':all(r['created']<=r['deleted']<=r['created']+r['create_failed'] and
+                             r['executed']+r['cancelled']<=r['queued'] and
+                             (r['owner']>0 if r['created']+r['create_failed'] else r['owner']==0)
+                             for r in rows),
+            'cumulative':all(all(a[f]<=b[f] for f in fields if f not in ('owner','pending')) and
+                             (a['owner']==0 or a['owner']==b['owner'])
+                             for a,b in zip(rows,rows[1:]))}
+    return {'scope':'selected timer retirement records only; no all-Host fence, native timeout, parameter activation or PCM acceptance',
+            'pass':all(checks.values()),'checks':checks,'rows':rows,
+            'creation_exercised':any(r['created'] for r in rows),
+            'timeout_exercised':any(r['executed'] for r in rows),'full_acceptance':False}

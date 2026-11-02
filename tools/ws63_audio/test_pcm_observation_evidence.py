@@ -20,6 +20,22 @@ def trace(missing=(),extra_pd=0):
 
 
 class Observations(unittest.TestCase):
+    def test_owned_timer_retirement_is_not_coverage(self):
+        from pcm_observation_evidence import hci_timer_observation
+        owner=b'[AUDIOCTRL] HCI_COMMANDS_RETIRED model\n'
+        idle=b'[AUDIOCTRL] HCI_TIMERS_RETIRED created=0 create_failed=0 queued=0 executed=0 cancelled=0 deleted=0 stale=0 failures=0 pending=0 high=0 owner=0 scope=selected-command-timers irq=0\n'
+        exercised=idle.replace(b'created=0',b'created=1').replace(b'deleted=0',b'deleted=1').replace(b'high=0',b'high=1').replace(b'owner=0',b'owner=15')
+        r=hci_timer_observation(owner+idle);self.assertTrue(r['pass']);self.assertFalse(r['creation_exercised']);self.assertFalse(r['timeout_exercised']);self.assertFalse(r['full_acceptance'])
+        self.assertTrue(hci_timer_observation(owner+idle+owner+exercised)['pass'])
+        for raw in (owner,owner+idle+owner,owner+idle.replace(b'irq=0',b'irq=1'),
+                    owner+exercised.replace(b'deleted=1',b'deleted=0'),
+                    owner+exercised.replace(b'pending=0',b'pending=1'),
+                    owner+exercised.replace(b'failures=0',b'failures=1'),
+                    owner+exercised.replace(b'high=1',b'high=9'),
+                    owner+exercised.replace(b'executed=0',b'executed=1'),
+                    owner+exercised+owner+idle):
+            self.assertFalse(hci_timer_observation(raw)['pass'],raw)
+
     def test_radio_scope_requires_old_fault_generation(self):
         from pcm_observation_evidence import radio_sync_observation
         old=b'[AUDIOPCM] RX_RADIO result=0 generation=1 closed=159 missing=36 losses=1 recovered=0 invalid=0 lost=1 expired=0 irq=0\n'

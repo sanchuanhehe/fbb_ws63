@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation, radio_sync_observation
+from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation, radio_sync_observation, hci_timer_observation
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
 from service_channel_evidence import channel_checks, channel_pair_matches
@@ -103,6 +103,8 @@ def analyze(out, *, result_path=None):
             # report it as passed. All real PCM method/wire checks below remain.
             del checks['method_submitted'];del checks['method_peer_error']
             checks.update(protocol_checks(data))
+        if expected.get('owned_hci_timer_audit'):
+            checks['owned_hci_timers_retired']=hci_timer_observation(raw)['pass']
         if expected.get('pcm_startup')=='ready-gate':
             checks['startup_prerequisites_observed']=startup_observation(raw)['pass']
         if expected.get('parent_timeout_ms') is not None:
@@ -299,6 +301,7 @@ def analyze(out, *, result_path=None):
         if expected.get('pcm_commissioning') is not None:boards[sn]['diagnostic_method_test']='not executed in protocol-only PCM'
         if expected.get('iob_open_lead_events') is not None:boards[sn]['open_timing']=open_timing_observation(raw,expected['iob_open_lead_events'])
         if expected.get('pcm_startup')=='ready-gate':boards[sn]['boot_prerequisites']=startup_observation(raw)
+        if expected.get('owned_hci_timer_audit'):boards[sn]['owned_hci_timers']=hci_timer_observation(raw)
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

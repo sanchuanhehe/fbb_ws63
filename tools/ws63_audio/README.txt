@@ -1785,3 +1785,10 @@ Selected owned-HCI timer candidate audit
   ASan/UBSan adapter/ownership models: test_host.py NEW --sanitize.
   See parent-parameter-abi.txt for ownership/quarantine boundaries; final-link
   PASS is not native timeout cancellation, interval activation or hardwarePASS.
+  control_campaign verifies the retained owned-HCI link audit hash when present
+  and requires corresponding retirement counters in analyze_control. Existing
+  pcm_observation_evidence reports actual timer creation/timeout coverage apart
+  from idle-resource integrity; zero counts do not exercise the timer path.
+  Parser tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence test_control test_commissioning test_startup
+  Inputs build manifests/raw UART; output usual campaign JSON. Parser is read-only;
+  control_campaign still resets both authorized boards as documented above.

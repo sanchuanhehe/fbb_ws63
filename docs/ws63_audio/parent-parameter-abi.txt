@@ -492,9 +492,21 @@ Tests and target artifacts
   Exact source/ELF/map/test hashes: owned-hci-timer-build-evidence-20261102-r1.
   Its1819 indexed files verify; each build has150 matching component source
   files plus exact SDK main/CMake. Source base6ac30744 plus retained snapshots;
-  committed implementation: git log -1 --format=%H -- platform path
-  src/application/ws63/ws63_audio/platform/ws63_native_hci_timer.c.
+  Committed implementation:bfa122546. Resolve from Git if needed:
+    git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_native_hci_timer.c
   Runtime selected-command expiry/cancel/failure and parameter activation still
   require hardware evidence. Model success does not close20ms/640B,security,
   ordinarySLE or M0--M5. Next: normal update manager with completion/fresh-parent
   observation, cancellation and old-resource fence, then real two-board update.
+
+Selected timer hardware evidence gate
+  control_campaign verifies the archived owned-hci-timer-link-audit hash and
+  carries owned_hci_timer_audit into expected board metadata. analyze_control
+  requires complete cumulative HCI_TIMERS_RETIRED records paired with command
+  retirement inventory, bounded8-slot high water, no pending/failures, and
+  consistent create/delete/queue counters. It reports creation_exercised and
+  timeout_exercised separately: zero timers is clean idle, NOT path coverage.
+  Historical manifests without this feature retain their original verdict.
+  39 parser/control/startup testsPASS in owned-hci-retirement-parser-tests-
+  20261102-r1.log; current analyzer reproduces the prior one-hour result exactly.
+  This counter gate neither proves every callback race nor relaxes PCM criteria.
