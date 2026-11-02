@@ -762,3 +762,11 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   protocol/admission/ownership checks and periodic fallback. No new buffers or
   RAM budget. Host75/tools63 tests PASS; see control-event-wake.txt for source,
   build/audit evidence and pending RF scope. M0-M5 remains ACTIVE.
+
+55b56a6e two-board control-wake follow-up
+  Both90s opposite-reset captures restore60s duplex formal PCM6000/6000. New
+  stream bad/duplicate/late/zero0,listed old/final resources0,credit2. Discovery+
+  property validation observed497ms vs599..615ms,but total recovery5154/4315ms
+  still includes a local5s failure. Fault paths differ (-7/-8;prior -3 unresolved).
+ 934-file evidence verified; original aggregate FAIL retained. Details,hashes,
+  commands and reset-lost scope:control-event-wake.txt. M0-M5 ACTIVE.

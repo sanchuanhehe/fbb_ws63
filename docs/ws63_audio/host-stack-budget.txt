@@ -770,3 +770,8 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   observed8192B stack overflow0. This samples only these plaintext recovery
   lifetimes, not an exception/security/ROM/indirect-call bound. Evidence:
   retired-report-hardware-evidence-20261102-r1/result.json.
+
+Control event wake55b56a6e:existing event/counters reused,SRAM74082B/writable74068B
+  and selected OPEN2432B unchanged in both r2 audits. Both opposite-reset captures
+  sample2920/8192B,overflow0;not an all-path/ROM/security bound. Evidence index:
+  control-event-wake-hardware-evidence-20261102-r1/result.json.

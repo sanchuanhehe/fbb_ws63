@@ -771,3 +771,10 @@ Host consumer validates and advances the transaction. It does not import a
 Hi3322 offset, credit count or ISO completion semantic. Implementation and
 negative ownership tests: `control-event-wake.txt`; hardware latency is pending.
 The 10ms SDU, event-group timing and 60ms playback buffer are unchanged.
+
+WS63-only follow-up:55b56a6e two-board opposite-reset runs observed about497ms
+for recovered service discovery/properties, versus599–615ms in the previous
+candidate. Formal PCM resumed both ways; local recovery5154/4315ms still leaves
+a5s failure, and fault paths differed. See `control-event-wake.txt` for exact
+evidence and limits. This validates the local copied-event wake integration in
+two lifetimes, not Hi3322 timing or full WS63 recovery acceptance.

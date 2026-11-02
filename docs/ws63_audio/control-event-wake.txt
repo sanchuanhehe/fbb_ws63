@@ -54,3 +54,77 @@ Reproduce (fresh output names; paths under artifacts/ws63-audio)
   python3 tools/ws63_audio/audit_timer.py BUILD NAME
   Build/source/hash index:control-event-wake-build-evidence-20261102-r1/result.json.
   These tools and existing capture/flash workflows are documented in tools README.
+
+Hardware follow-up, implementation55b56a6e (2026-11-02)
+  Same G23121305/T23121301 mapping, opposite endpoint resets after both START
+  plus1000ms. Each capture90s, resumed streams60s/320B/10ms/60ms buffer/2credits.
+  Both original aggregate verdicts FAIL and exact archived replays match; no
+  acceptance gate or firmware changed between these runs. Formal resumed RX,
+  retired-report integrity and control-phase timing checks independently PASS.
+
+  control-pcm-control-event-wake-reset-client-20261102-r1:
+    Surviving T original service_channel_poll fault=-7,submitted123,formal RX/
+    consume112,zero3. Original/final native radio lost0. New G/T submitted6000/
+    6005,formal RX6000/6000,consumed5994/5997. New skipped/rejected,bad/duplicate,
+    late/reordered/overflow and zero0. G ingress6001 has state rejection1 and
+    public delivery6000; stop cancels6/3 already delivered copies,not consumption.
+    Old REARM_POOLS listed counts0,credit2; final public pools0,credit2 both.
+    Recovery begin2471ms,formal RX5154ms: local5s FAIL,peer-ready bound unknown.
+    Old fault->media1918102us,media->control127086us,control->rearmed168045us,
+    rearmed->retry254662us. New ready->parent1327255us,parent->bound72165us,
+    bound->commission497439us,commission->RX775900us. Previous candidate had
+    615371us bound->commission but1216013us ready->parent and5140ms total.
+    TX_WAKE control_signals29 on reset G,55 on survivor T across both lifetimes;
+    signal/context errors0. These are notifications,not native TX completions.
+
+  control-pcm-control-event-wake-reset-server-20261102-r1:
+    Surviving G pcm_endpoint fault=-8 (TIMEOUT),not the prior -3 STATE path.
+    Original submitted213,formal RX/consume112,zero93. Immediate report has
+    tx_used1,credit1,tx_error212; real REARM_POOLS later has all listed counts0,
+    credit2. Frozen old report preserves the busy snapshot; it is not retirement.
+    Native old lost1,new lost0; no same-ISO reacquisition proof. New G/T submitted
+    6000/6005,formal RX6000/6000,consumed5994/5997. New skipped/rejected,bad/
+    duplicate,late/reordered/overflow and zero0. G has one public state rejection
+    excluded from delivery; stop cancel_after6/3. Final public pools0,credit2.
+    Recovery begin1433ms,formal RX4315ms: one local5s PASS,not100-fault/peer-ready
+    acceptance. CT_FAULT is recorded after endpoint failure reporting, so its
+    intervals cannot replace the older reconnect loss-origin metric.
+    Old fault->media919017us,media->control127264us,control->rearmed121252us,
+    rearmed->retry257014us. New ready->parent1588840us,parent->bound72546us,
+    bound->commission497455us,commission->RX712356us. Previous candidate had
+    598696us bound->commission,1321516us ready->parent and4811ms total with a
+    different fault path. No isolated causal total-recovery saving is established.
+    TX_WAKE G control_signals29 at old report/59 final;reset T27. Errors/context
+    errors0; keep separate from returned/expired/security/submission/deadline.
+
+  Both new pairs sample Host stack2920/8192B,overflow0. Frozen old reports remain
+  complete/isolated under AUDIOPCM_RETIRED. Reset endpoints' old RAM evidence is
+  absent and excluded. TX status remains UNCONFIRMED,not a reception failure or
+  confirmed air success. RX-consume maxima about60..68ms are local uncalibrated
+  timing,not100ms E2E. No complete vendor heap/EM/full old-TX ledger claim.
+  Historical STATE/ACB faults,640B/security/ordinary SLE RF,role-swapped long runs,
+  repeated recovery and M0-M5 remain incomplete. Both campaigns are terminal.
+  Measured bound->commission is about101..118ms shorter in these two recovered
+  lifetimes,consistent with removing per-completion tick waits; radio/UART/native
+  dispatch vary. Parent reconnection/startup now dominates; do not remove real
+  readiness,timeout or parent/publication checks to manufacture a5s pass.
+
+Evidence and reproduction
+  Base path:artifacts/ws63-audio/. Build/source/model index control-event-wake-
+  build-evidence-20261102-r1/result.json has867 hashed files; hardware index
+  control-event-wake-hardware-evidence-20261102-r1/result.json has934. All match.
+  Both PCM builds and no-PCM service-control build have143 archived source files
+  matching55b56a6e. No-PCM build was not flashed or claimed as RF regression.
+  Signed node1 SHA256:4a06b1f3e13578d9adbf55c832fda02273589c8e72c2177f4fe23bcccd9208fd
+  Signed node2 SHA256:8e16e46ebf0c999a2e464be6d833f3593f8590eaa45c175243438f6637859c5f
+  flash-pcm-control-event-wake-node{1,2}-20261102-r1 metadata confirms correct
+  serial,reset/flash exit0,image/package hashes. No readback claim. Builds are
+  build-pcm-control-event-wake-node{1,2}-20261102-r2 (initial r1 failure retained).
+  Commands below operate devices; scope remains the two authorized serials:
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD FLASH --entry ws63-audio --baud 460800
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121305 --seconds 90 --reset-client-after-stream-ms 1000
+  Use --reset-server-after-stream-ms 1000 instead for second run,fresh directory.
+  Read-only checks (no new resets or writes to hardware):
+    python3 RUN/analyze_control.py RUN --output NEW_REPLAY.json
+    python3 RUN/pcm_recovery_evidence.py RUN --output NEW_RECOVERY.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/control-event-wake-hardware-evidence-20261102-r1/result.json
