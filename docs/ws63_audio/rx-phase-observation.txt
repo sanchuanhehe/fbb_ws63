@@ -1,3 +1,70 @@
+Failed hardware trial and fault-report correction (2026-11-03)
+=============================================================
+Implementationa46391453; correction12df87e7f. Goal ACTIVE.
+G23121301/node1 and T23121305/node2,640B/20ms,60ms buffer,two credits.
+Both application flash metadata exit0; installed signed hashes80cf2fd6... and
+887a0fce... are fully recorded below. control-pcm20-rx-error-20261103-r1 retains
+90.063s and originalFAIL. Archived replay exactly equals original JSON.
+rx-error-hardware-evidence-20261103-r1/{summary,evidence-index,verification}.json
+retains1553 matching hashes: raw UART, flash metadata and prior build/model data.
+
+The normal60s continuous trial FAILED. T reports service_channel_poll STALE(-7)
+twice; G then reports service_channel_event STATE(-3). No detailed RX phase/error
+report preceded generation reuse. Missing snapshots are a reporting defect,
+not proof of zero native errors. Exact stale instruction/condition is unknown;
+no causal attribution to new instrumentation, interference or drift is justified.
+
+First retired session G/T: submitted2576/2571, formalRX2570/2570,
+consumed2570/2567, bad0/0, duplicate0/0, zero2/0, rejected0/0.
+Second: submitted1130/1125, formalRX1124/1124, consumed1124/1121,
+bad0/0, duplicate0/0, zero2/0, rejected0/0. END counters are per endpoint session;
+STATS core counters are lifetime. Both failed generations show REARM_POOLS
+public/nativeRX/TXPD/buffers/queued/inflight/completed0,credits2, plus actual
+FAULT_CONTROL_RETIRED. Full TX ledger was missing, so complete per-ticket
+retirement accounting is NOT claimed.
+
+Real automatic reconnect reaches formal-local-RX at G2636/2536ms and
+T2748/2647ms for the two recoveries. Each is same-endpoint elapsed time, not
+cross-clock latency. This is not100 controlled faults or stablePCM acceptance.
+Third session is still active at capture deadline; no final-generation quiet
+state is proven. Neither completed cleanup/recovery required a debugger reset.
+
+Direct source defect: tx_ledger_report, including RX phase/tracking/error rows,
+ran only from normal CLOSED reporting. FAULTED correctly avoided normal success
+but also lost detailed evidence before slot reuse. Correction12df87e7f moves
+that invocation to radio_report_if_quiet, once per generation after the existing
+native_retired/tx_final_valid/no openTX/no initialized or borrowedRX guards.
+It does not clear FAULTED, release resources or claim normal service closure.
+
+Correction validation, NOT new hardware success:
+- host-fault-phase-report-20261103-r2:85/85 ASan+UBSan groups pass. Guard model
+  checks withheld output with live resources, task/IRQ rejection, one report,
+  retainedFAULTED, failed reads and new generation. r1 snapshot is unchanged
+  predecessor (editing script failed before changes); not fix coverage.
+- build-pcm20-fault-phase-node1-20261103-r1 signedSHA256
+  4e1cae24e2ba8be2904a6227adc2f88ad3ae35762a064d0e2fd69dff107a358d;
+  build-pcm20-fault-phase-node2-20261103-r1 signedSHA256
+  6653400f6ab33d294761a16a32d348169ab555e323e38b3ec0f57cb94151ff25.
+  Both builds pass and retained component snapshots match correction source.
+- stack-fault-phase-report-20261103-r1: componentSRAM75838B, selectedOPEN2432B;
+  task poll272B -> quiet reporter96B -> ledger208B. This adds96B on reporting
+  path, not zero overhead or a complete ROM/print/interrupt bound.
+- fault-phase-report-evidence-20261103-r1/{evidence-index,verification}.json:
+  2544 matching hashes including the failed RF evidence. No new PHY/cache/credit
+  setting, task or payload pool. Both corrected images are NOT yet flashed;
+  installed pair remainsa46391453.
+
+Reproduction uses existing build_audio.py options recorded in the preceding
+section and each build manifest, and control_campaign.py NEW with the matching
+node1/node2 builds, --client-serial 23121301 --seconds 90 --full-window using
+~/.hs-fbb/venv/bin/python3. Capture resets both boards; analyze_control.py RUN
+--output NEW.json is read-only. Multiple recovered generations correctly fail
+the normal single-session verifier; retain per-generation raw records rather
+than changing that verdict. Next paired run must capture fault metadata and
+identify stale source, then continue PCM/reconfiguration/security/SLE/M0-M5.
+
+Earlier implementation evidence follows:
+
 Error-triggered bounded snapshots (2026-11-03, parent292d8969f)
 =============================================================
 Purpose: actual640B trials have RX errorbit0 and zero fill, but first4/every32
