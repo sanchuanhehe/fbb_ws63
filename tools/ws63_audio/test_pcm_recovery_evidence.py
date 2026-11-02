@@ -1,7 +1,51 @@
 import struct
 import unittest
 import zlib
-from pcm_recovery_evidence import observe,observe_partial,observe_media_loss,observe_control_timing
+from pcm_recovery_evidence import observe,observe_partial,observe_media_loss,observe_control_timing,observe_retired_reports
+
+
+def retired_trace():
+    identity=b'[AUDIOPCM] SESSION id=1 parent=1 pattern_base=1 irq=0\n'
+    totals=b'[AUDIOPCM] END node=1 fault=-7 received=3 consumed=2 bad=0 irq=0\n'
+    stats=b'[AUDIOPCM] STATS tx_used=1 rx_used=1 credits=1\n'
+    detail=(identity+b'[AUDIOPCM] TRACE end_us=900 samples=0 sync_records=1 irq=0\n'+
+        b'[AUDIOPCM] SYNC_CAPTURE generation=1 irq=0\n'+totals+stats)
+    detail+=b''.join(b'[AUDIOPCM] '+tag+b' irq=0\n' for tag in
+        (b'RX_PUBLIC',b'SOURCE_STOP',b'TX_REJECT',b'TX_OUTCOME',b'TX_PUBLIC_DELAY',
+         b'SOURCE_TIMING',b'SOURCE_ORIGIN',b'DEADLINE'))
+    return (identity+totals+stats+
+        b'[AUDIOPCM] RETIRED_REPORT_CAPTURE session=1 parent=1 captured_us=1000 stored=1 held=1 dropped=0 irq=0\n'+
+        trace()+b'[AUDIOPCM] RETIRED_REPORT_BEGIN session=1 parent=1 captured_us=1000 irq=0\n'+
+        detail.replace(b'[AUDIOPCM]',b'[AUDIOPCM_RETIRED]')+
+        b'[AUDIOPCM] RETIRED_REPORT_END session=1 parent=1 irq=0\n')
+
+
+class RetiredReports(unittest.TestCase):
+    def test_frozen_summary_matches_and_never_becomes_live_rx(self):
+        raw=retired_trace();r=observe_retired_reports(raw)
+        self.assertTrue(r['pass'],r);self.assertFalse(r['full_acceptance'])
+        # No boot marker between capture and flush in a real single boot.
+        raw=raw.replace(b'[AUDIOPCM] BOOT restart=1\n',b'')
+        resumed=observe(raw,1)
+        self.assertTrue(resumed['formal_rx_resumed'],resumed)
+        self.assertTrue(resumed['retired_reports']['pass'])
+        self.assertEqual(resumed['metrics']['received'],195)
+
+    def test_lost_overflow_duplicate_wrong_identity_and_early_output_fail(self):
+        raw=retired_trace()
+        changes=((b'stored=1',b'stored=0'),(b'dropped=0',b'dropped=1'),
+            (b'held=1',b'held=3'),(b'[AUDIOPCM_RETIRED] END node=1 fault=-7 received=3',
+             b'[AUDIOPCM_RETIRED] END node=1 fault=-7 received=4'),
+            (b'[AUDIOPCM_RETIRED] SESSION id=1',b'[AUDIOPCM_RETIRED] SESSION id=9'),
+            (b'samples=0',b'samples=1'),(b'sync_records=1',b'sync_records=0'),
+            (b'end_us=900',b'end_us=1001'),(b'captured_us=1000 irq=0',b'captured_us=1001 irq=0'),
+            (b'fault=0',b'fault=-7'),(b'RETIRED_REPORT_END',b'LOST_END'),(b'irq=0',b'irq=1'),
+            (b'[AUDIOPCM_RETIRED] RX_PUBLIC',b'[AUDIOPCM_RETIRED] LOST_RX_PUBLIC'))
+        for a,b in changes:
+            self.assertFalse(observe_retired_reports(raw.replace(a,b))['pass'],(a,b))
+        for bad in (b'',raw+raw,raw+b'[AUDIOPCM_RETIRED] END fault=0\n',
+                    raw+b'[AUDIOCTRL] RETIRED_REPORT_UNAVAILABLE generation=2 result=-3 irq=0\n'):
+            self.assertFalse(observe_retired_reports(bad)['pass'])
 
 
 def trace(node=1):

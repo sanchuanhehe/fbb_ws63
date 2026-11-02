@@ -23,5 +23,8 @@ audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation);
 audio_result audio_pcm_endpoint_attach(uint32_t parent_generation);
 /* Read-only task snapshot for the bounded fault campaign, never a cleanup API. */
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out);
+/* After normal DONE and real media/timer quiescence only. Emits retained fault
+ * metadata under AUDIOPCM_RETIRED; never participates in recovery admission. */
+audio_result audio_pcm_endpoint_reports_flush(void);
 uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);
 #endif

@@ -1276,6 +1276,12 @@ void ws63_audio_control_poll(void *unused)
         if(watch_retired!=AUDIO_OK) { fail("prebind_retire",(unsigned)watch_retired);return; }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
+        /* Diagnostic snapshots must not extend failure-to-retry latency. Their
+         * storage owns values only; flush after this real normal media teardown. */
+        audio_result reports=audio_pcm_endpoint_reports_flush();
+        if(reports==AUDIO_E_BUSY)return;
+        if(reports!=AUDIO_OK)
+            osal_printk("[AUDIOCTRL] RETIRED_REPORT_UNAVAILABLE generation=%u result=%d irq=0\r\n",generation,reports);
         CONTROL_TIME(NORMAL_QUIET);
         control_timing_report();
         pcm_clock_report();

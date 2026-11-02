@@ -65,6 +65,7 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
 
                     if("$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
                         list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c)
+                        set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SERVICE_CHANNEL=1)
                         list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_native_deadline.c)
                         list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_host_stack.c)
                         list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_native_hci_rx.c ${WS63_AUDIO_DIR}/platform/ws63_native_connection.c)

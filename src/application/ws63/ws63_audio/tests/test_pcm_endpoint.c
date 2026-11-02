@@ -2,8 +2,10 @@
 #include "audio_internal.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 int osal_printk(const char *,...);
+#define WS63_AUDIO_SERVICE_CHANNEL 1
 #include "../app/audio_pcm_endpoint.c"
 static audio_context core;
 static uint64_t clock_us;
@@ -13,7 +15,7 @@ static unsigned deadline_active,deadline_stuck;
 static audio_result cancel_result,timer_quiet,transport_quiet;
 static long task_id=15;
 static uint32_t attached_parent=1;
-static unsigned rearm_calls,reenter,report_count;
+static unsigned rearm_calls,reenter,report_count,retired_lines;
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
 long osal_get_current_tid(void) { return task_id; }
@@ -56,10 +58,16 @@ audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
 static uint8_t last_copy[320];
 int osal_in_interrupt(void) { return (int)irq; }
 int osal_printk(const char *f,...) {
-    if(strstr(f,"[AUDIOPCM] END "))++report_count;
+    char line[1024];va_list args;va_start(args,f);
+    int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
+    assert(n>=0 && (unsigned)n<sizeof(line));
+    if(strstr(line,"[AUDIOPCM] END "))++report_count;
+    if(strstr(line,"[AUDIOPCM_RETIRED]"))++retired_lines;
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
     if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
 }
+audio_result audio_service_session_media_quiescent(uint32_t parent)
+{ assert(parent==attached_parent);return transport_quiet; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 static uint64_t clock_now(void *u) { (void)u;return clock_us; }
 static int isr(void *u) { (void)u;return (int)irq; }
@@ -81,7 +89,10 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
-    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=0;
+    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=0;
+#if !WS63_AUDIO_PCM_RESTART
+    memset(&retired_reports,0,sizeof(retired_reports));
+#endif
     cancel_result=timer_quiet=transport_quiet=source_origin_result=AUDIO_OK;source_origin_invalid=0;task_id=15;attached_parent=parent;
 #if WS63_AUDIO_PCM_RESTART
     memset(cycles,0,sizeof(cycles));completed_cycles=0;
@@ -275,6 +286,30 @@ static void fault_rearm_endpoint(unsigned node)
     assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(0,0,0);
     assert(endpoint.submitted==1 && endpoint.received==1 && !endpoint.bad && !endpoint.duplicates);
     assert(core.stats.rx_accepted==lifetime_rx+1); /* lifetime not reset */
+#if !WS63_AUDIO_PCM_RESTART
+    assert(retired_reports.used==1 && !retired_lines);
+    assert(retired_reports.slots[0].endpoint.context==NULL);
+    assert(retired_reports.slots[0].endpoint.session==1 && retired_reports.slots[0].endpoint.fault==AUDIO_E_DATA);
+    assert(retired_reports.slots[0].endpoint.received==1);
+    ++endpoint.received; /* changing the new session cannot alter the snapshot */
+    assert(retired_reports.slots[0].endpoint.received==1);
+    --endpoint.received;
+    assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_STATE && !retired_lines);
+    assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    if(node==1)assert(audio_pcm_endpoint_poll()==0);
+    else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
+    transport_quiet=AUDIO_E_BUSY;assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_BUSY && !retired_lines);
+    transport_quiet=AUDIO_OK;timer_quiet=AUDIO_E_BUSY;assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_BUSY);
+    timer_quiet=AUDIO_OK;irq=1;assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_CONTEXT);irq=0;
+    task_id=42;assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_CONTEXT);task_id=15;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+    reenter=1;assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK);reenter=0;
+    assert(retired_lines && retired_reports.used==0 && !retired_reports.slots[0].captured);
+    unsigned printed=retired_lines;assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && retired_lines==printed);
+#endif
+
 #if WS63_AUDIO_PCM_RESTART
     clock_us=endpoint.origin+1000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
@@ -364,8 +399,24 @@ static void initial_source_alignment(void)
     assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
     assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && !deadline_active);
 }
+static void report_capacity(void)
+{
+#if !WS63_AUDIO_PCM_RESTART
+    /* Isolated metadata capacity model; not simulated RF acceptance. */
+    init(1);endpoint.fault=AUDIO_E_DATA;
+    for(unsigned i=0;i<3;i++) {
+        endpoint.session=i+1;endpoint.reported=0;endpoint.received=i;clock_us+=10000;report();
+    }
+    assert(retired_reports.used==2 && retired_reports.dropped==1 && !retired_lines);
+    assert(retired_reports.slots[0].endpoint.session==1 && retired_reports.slots[0].endpoint.received==0);
+    assert(retired_reports.slots[1].endpoint.session==2 && retired_reports.slots[1].endpoint.received==1);
+    assert(!retired_reports.slots[0].endpoint.context && !retired_reports.slots[1].endpoint.context);
+    report();assert(retired_reports.dropped==1); /* same report never recaptured */
+#endif
+}
 int main(void)
 {
+    report_capacity();
     initial_source_alignment();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);

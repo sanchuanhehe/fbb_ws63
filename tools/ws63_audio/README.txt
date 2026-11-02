@@ -1730,3 +1730,15 @@ IOB OPEN future-instant comparison
   task-only/fixed metadata, printed after media retirement. Tests:
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_commissioning
   Hardware control_campaign.py still resets devices as documented above.
+
+Deferred fault report integrity
+  pcm_recovery_evidence.py RUN --output NEW.json uses Python3 standard library
+  and existing campaign/UART files; it does not flash, reset or modify devices.
+  Optional retired_reports output checks frozen old summaries and bounded
+  AUDIOPCM_RETIRED blocks. Never combine these with live-session SAMPLE counts.
+  Missing/overflow/truncated reports fail this independent evidence scope; they
+  do not rewrite historical PCM verdicts or prove recovery/resource safety.
+  Run:PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_recovery_evidence
+  Firmware guards/capacity are in host test_pcm_endpoint; test_host.py NAME
+  --sanitize builds/runs models only. See docs/ws63_audio/reconnect-manager.txt
+  for two-slot capacity, reset loss, output timing and pending RF validation.

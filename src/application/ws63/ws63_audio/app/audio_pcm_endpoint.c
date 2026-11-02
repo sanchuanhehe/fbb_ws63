@@ -1,4 +1,5 @@
 #include "audio_pcm_endpoint.h"
+#include "audio_service_session.h"
 #include "ws63_platform.h"
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
@@ -28,7 +29,7 @@
 static const char duration_marker[]="pcm_duration_ms=" STRING_VALUE(WS63_AUDIO_PCM_DURATION_MS);
 const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
 enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE,PARKED };
-static struct {
+typedef struct {
     audio_context *context;
     long owner;
     unsigned have_owner,busy,callback_depth;
@@ -61,9 +62,25 @@ static struct {
     uint64_t seen;
     uint16_t ramp_high;
     uint8_t ramp_valid;
-} endpoint;
+} pcm_endpoint_state;
+static pcm_endpoint_state endpoint;
 /* Shared only by the serialized Host report/rearm path, never a callback. */
 static audio_stats endpoint_stats;
+/* Metadata snapshots only; no PCM or native ownership. Initializer never
+ * writes these. Serialized Host owner captures, emits and clears the slots. */
+#if !WS63_AUDIO_PCM_RESTART
+static struct {
+    struct {
+        pcm_endpoint_state endpoint;
+        audio_stats stats;
+        ws63_native_deadline_stats deadline;
+        uint64_t captured;
+        audio_state state;
+    } slots[2];
+    unsigned used,dropped;
+} retired_reports;
+#endif
+
 uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_MS; }
 
 #if WS63_AUDIO_PCM_RESTART
@@ -314,92 +331,149 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=320 period_us=10000 buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_track=1 deferred_trace=1 rx_ledger=1 restart=%u %s\r\n",
         ws63_audio_pcm_session_id,node,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker);return AUDIO_OK;
 }
-static void report(void)
+static void report_identity(const pcm_endpoint_state *e,const char *prefix)
 {
-    if(endpoint.reported)return;
-    /* Once-only Host report, never callback/ISR reentrant. Fixed snapshot avoids
-     * placing the growing public statistics object on the shared Host stack. */
-    audio_get_stats(endpoint.context,&endpoint_stats);endpoint.reported=1;
-    if(!endpoint.trace_end)endpoint.trace_end=uapi_tcxo_get_us();
-    if(endpoint.stop_requested)
-        osal_printk("[AUDIOPCM] APP_STOP_RESULT started_us=%llu finished_us=%llu submitted_at_request=%u submitted_final=%u state=%u fault=%d irq=0\r\n",
-            (unsigned long long)(endpoint.stop_due-2000000u),
-            (unsigned long long)(endpoint.stop_finished?endpoint.stop_finished:uapi_tcxo_get_us()),
-            endpoint.stop_submitted,endpoint.submitted,audio_get_state(endpoint.context),endpoint.fault);
-    osal_printk("[AUDIOPCM] SESSION id=%u parent=%u endpoint_scope=session core_stats_scope=lifetime pattern_base=%u irq=0\r\n",
-        endpoint.session,endpoint.parent_generation,endpoint.pattern_base_generation);
+    osal_printk("[%s] SESSION id=%u parent=%u endpoint_scope=session core_stats_scope=lifetime pattern_base=%u irq=0\r\n",prefix,
+        e->session,e->parent_generation,e->pattern_base_generation);
+}
+static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,const char *prefix)
+{
+    osal_printk("[%s] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",prefix,
+        e->node,e->fault,e->submitted,e->skipped,e->rejected,e->received,
+        e->bad,e->duplicates,e->sent,e->tx_error,e->consumed,e->zero,e->irq);
+    /* Legacy compact counters; full-width RX/TX ledgers follow. */
+    osal_printk("[%s] STATS rx_bytes=%u rx_late=%u rx_duplicate=%u rx_reordered=%u rx_overflow=%u tx_used=%u rx_used=%u credits=%u tx_high=%u rx_high=%u verified=%u unverified=%u local_max_us=%u\r\n",prefix,
+        (unsigned)stats->rx_bytes,(unsigned)stats->rx_late,(unsigned)stats->rx_duplicate,(unsigned)stats->rx_reordered,(unsigned)stats->rx_overflow,
+        stats->tx_used,stats->rx_used,stats->credits,stats->tx_high_water,stats->rx_high_water,(unsigned)stats->latency_verified,
+        (unsigned)stats->latency_unverified,(unsigned)stats->local_residence_max_us);
+}
+static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
+    const ws63_native_deadline_stats *d,audio_state state,uint64_t captured,const char *prefix)
+{
+    if(e->stop_requested)
+        osal_printk("[%s] APP_STOP_RESULT started_us=%llu finished_us=%llu submitted_at_request=%u submitted_final=%u state=%u fault=%d irq=0\r\n",prefix,
+            (unsigned long long)(e->stop_due-2000000u),
+            (unsigned long long)(e->stop_finished?e->stop_finished:captured),
+            e->stop_submitted,e->submitted,state,e->fault);
+    report_identity(e,prefix);
 #if WS63_AUDIO_PCM_RESTART
     for(unsigned c=0;c<completed_cycles && c<2;c++) {
-        osal_printk("[AUDIOPCM] CYCLE index=%u generation=%u origin_us=%llu end_us=%llu submitted=%u received=%u consumed=%u tx_error=%u bad=%u duplicate=%u zero=%u skipped=%u rejected=%u accepted=%llu delivered=%llu cancel_before=%llu cancel_after=%llu tx_used=%u rx_used=%u credits=%u samples=%u irq=%u\r\n",
+        osal_printk("[%s] CYCLE index=%u generation=%u origin_us=%llu end_us=%llu submitted=%u received=%u consumed=%u tx_error=%u bad=%u duplicate=%u zero=%u skipped=%u rejected=%u accepted=%llu delivered=%llu cancel_before=%llu cancel_after=%llu tx_used=%u rx_used=%u credits=%u samples=%u irq=%u\r\n",prefix,
             c,cycles[c].generation,(unsigned long long)cycles[c].origin,(unsigned long long)cycles[c].end,
             cycles[c].submitted,cycles[c].received,cycles[c].consumed,cycles[c].tx_error,cycles[c].bad,
             cycles[c].duplicates,cycles[c].zero,cycles[c].skipped,cycles[c].rejected,
             (unsigned long long)cycles[c].accepted,(unsigned long long)cycles[c].delivered,
             (unsigned long long)cycles[c].cancel_before,(unsigned long long)cycles[c].cancel_after,
-            cycles[c].tx_used,cycles[c].rx_used,cycles[c].credits,cycles[c].sample_count,endpoint.irq);
+            cycles[c].tx_used,cycles[c].rx_used,cycles[c].credits,cycles[c].sample_count,e->irq);
         for(unsigned i=0;i<cycles[c].sample_count;i++)
-            osal_printk("[AUDIOPCM] CYCLE_SAMPLE cycle=%u generation=%u seq=%u frame=%u crc=%08x capture_us=%llu irq=%u\r\n",
+            osal_printk("[%s] CYCLE_SAMPLE cycle=%u generation=%u seq=%u frame=%u crc=%08x capture_us=%llu irq=%u\r\n",prefix,
                 c,cycles[c].samples[i].generation,cycles[c].samples[i].sequence,cycles[c].samples[i].frame,
-                cycles[c].samples[i].crc,(unsigned long long)cycles[c].samples[i].captured,endpoint.irq);
+                cycles[c].samples[i].crc,(unsigned long long)cycles[c].samples[i].captured,e->irq);
     }
 #endif
-    osal_printk("[AUDIOPCM] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",
-        endpoint.trace_generation,(unsigned long long)endpoint.origin,(unsigned long long)endpoint.trace_end,
-        endpoint.sample_count,endpoint.sync_count,endpoint.sync_count<8?endpoint.sync_count:8);
-    for(unsigned i=0;i<endpoint.sample_count;i++)
-        osal_printk("[AUDIOPCM] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u capture_us=%llu generation=%u irq=0\r\n",
-            endpoint.samples[i].sequence,endpoint.samples[i].frame,endpoint.samples[i].length,endpoint.samples[i].crc,
-            endpoint.samples[i].quality,(unsigned long long)endpoint.samples[i].captured,endpoint.samples[i].generation);
-    for(unsigned i=0;i<endpoint.sync_count && i<8;i++) {
-        const audio_event *e=&endpoint.sync[i].event;
-        osal_printk("[AUDIOPCM] SYNC_CAPTURE sample=%u type=%u op=%u result=%d state=%u sync=%u generation=%u capture_us=%llu irq=0\r\n",
-            endpoint.sync[i].ordinal,e->type,e->operation,e->result,e->state,e->sync,e->generation,
-            (unsigned long long)endpoint.sync[i].captured);
+    osal_printk("[%s] TRACE generation=%u origin_us=%llu end_us=%llu samples=%u sync_count=%u sync_records=%u scope=local-callback-capture irq=0\r\n",prefix,
+        e->trace_generation,(unsigned long long)e->origin,(unsigned long long)e->trace_end,
+        e->sample_count,e->sync_count,e->sync_count<8?e->sync_count:8);
+    for(unsigned i=0;i<e->sample_count;i++)
+        osal_printk("[%s] SAMPLE seq=%u frame=%u bytes=%u crc=%08x quality=%u capture_us=%llu generation=%u irq=0\r\n",prefix,
+            e->samples[i].sequence,e->samples[i].frame,e->samples[i].length,e->samples[i].crc,
+            e->samples[i].quality,(unsigned long long)e->samples[i].captured,e->samples[i].generation);
+    for(unsigned i=0;i<e->sync_count && i<8;i++) {
+        const audio_event *event=&e->sync[i].event;
+        osal_printk("[%s] SYNC_CAPTURE sample=%u type=%u op=%u result=%d state=%u sync=%u generation=%u capture_us=%llu irq=0\r\n",prefix,
+            e->sync[i].ordinal,event->type,event->operation,event->result,event->state,event->sync,event->generation,
+            (unsigned long long)e->sync[i].captured);
     }
-    osal_printk("[AUDIOPCM] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",
-        endpoint.node,endpoint.fault,endpoint.submitted,endpoint.skipped,endpoint.rejected,endpoint.received,
-        endpoint.bad,endpoint.duplicates,endpoint.sent,endpoint.tx_error,endpoint.consumed,endpoint.zero,endpoint.irq);
-    /* This bounded short experiment cannot exceed 32-bit counterendpoint_stats. */
-    osal_printk("[AUDIOPCM] STATS rx_bytes=%u rx_late=%u rx_duplicate=%u rx_reordered=%u rx_overflow=%u tx_used=%u rx_used=%u credits=%u tx_high=%u rx_high=%u verified=%u unverified=%u local_max_us=%u\r\n",
-        (unsigned)endpoint_stats.rx_bytes,(unsigned)endpoint_stats.rx_late,(unsigned)endpoint_stats.rx_duplicate,(unsigned)endpoint_stats.rx_reordered,(unsigned)endpoint_stats.rx_overflow,
-        endpoint_stats.tx_used,endpoint_stats.rx_used,endpoint_stats.credits,endpoint_stats.tx_high_water,endpoint_stats.rx_high_water,(unsigned)endpoint_stats.latency_verified,
-        (unsigned)endpoint_stats.latency_unverified,(unsigned)endpoint_stats.local_residence_max_us);
-    osal_printk("[AUDIOPCM] RX_PUBLIC ingress=%llu accepted=%llu delivered=%llu consumed=%llu reject_state=%llu reject_stale=%llu reject_invalid=%llu reject_late=%llu reject_duplicate=%llu reject_full=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu used=%u irq=%u\r\n",
-        (unsigned long long)endpoint_stats.rx_ingress,(unsigned long long)endpoint_stats.rx_accepted,(unsigned long long)endpoint_stats.rx_delivered,
-        (unsigned long long)endpoint_stats.consumed,(unsigned long long)endpoint_stats.rx_reject_state,(unsigned long long)endpoint_stats.rx_reject_stale,
-        (unsigned long long)endpoint_stats.rx_reject_invalid,(unsigned long long)endpoint_stats.rx_reject_late,(unsigned long long)endpoint_stats.rx_reject_duplicate,
-        (unsigned long long)endpoint_stats.rx_reject_full,(unsigned long long)endpoint_stats.rx_cancel_before,(unsigned long long)endpoint_stats.rx_cancel_after,
-        (unsigned long long)endpoint_stats.rx_expire_before,(unsigned long long)endpoint_stats.rx_expire_after,endpoint_stats.rx_used,endpoint.irq);
-    osal_printk("[AUDIOPCM] SOURCE_STOP gates=%u irq=%u\r\n",endpoint.source_stop_gates,endpoint.irq);
-    osal_printk("[AUDIOPCM] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",
-        endpoint.reject_credit,endpoint.reject_full,endpoint.reject_state,endpoint.reject_busy,
-        endpoint.reject_expired,endpoint.irq);
-    osal_printk("[AUDIOPCM] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",
-        (unsigned)endpoint_stats.tx_completed,(unsigned)endpoint_stats.tx_unconfirmed,(unsigned)endpoint_stats.tx_expired,
-        (unsigned)endpoint_stats.tx_cancelled,(unsigned)endpoint_stats.tx_failed,endpoint.irq);
-    osal_printk("[AUDIOPCM] TX_PUBLIC_DELAY samples=%llu invalid=%llu sum_us=%llu max_us=%llu scope=local-tcxo irq=%u\r\n",
-        (unsigned long long)endpoint_stats.tx_dispatch_samples,(unsigned long long)endpoint_stats.tx_dispatch_invalid,
-        (unsigned long long)endpoint_stats.tx_dispatch_sum_us,(unsigned long long)endpoint_stats.tx_dispatch_max_us,endpoint.irq);
-    osal_printk("[AUDIOPCM] SOURCE_TIMING polls=%u attempts=%u skip_events=%u records=%u gap_max_us=%llu phase_sum_us=%llu phase_max_us=%llu scope=local-tcxo irq=%u\r\n",
-        endpoint.source_polls,endpoint.source_attempts,endpoint.skip_events,endpoint.skip_records,
-        (unsigned long long)endpoint.poll_gap_max,(unsigned long long)endpoint.phase_sum,
-        (unsigned long long)endpoint.phase_max,endpoint.irq);
-    for(unsigned i=0;i<endpoint.source_sample_count;i++)
-        osal_printk("[AUDIOPCM] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",
-            i,endpoint.tx.generation,endpoint.source_samples[i].ticket,endpoint.source_samples[i].index,
-            (unsigned long long)endpoint.source_samples[i].generated,(unsigned long long)endpoint.source_samples[i].before,
-            (unsigned long long)endpoint.source_samples[i].accepted);
-    osal_printk("[AUDIOPCM] SOURCE_ORIGIN generation=%u producer_us=%llu origin_us=%llu pending=%u waiting=%u period_us=10000 lead_us=5000 irq=0\r\n",
-        endpoint.tx.generation,(unsigned long long)endpoint.source_producer_us,
-        (unsigned long long)endpoint.origin,endpoint.source_alignment_pending,endpoint.source_origin_wait);
-    for(unsigned i=0;i<endpoint.skip_records;i++)
-        osal_printk("[AUDIOPCM] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",
-            i,endpoint.skip[i].index,endpoint.skip[i].missed,(unsigned long long)endpoint.skip[i].elapsed,
-            (unsigned long long)endpoint.skip[i].gap,endpoint.irq);
+    report_totals(e,stats,prefix);
+    osal_printk("[%s] RX_PUBLIC ingress=%llu accepted=%llu delivered=%llu consumed=%llu reject_state=%llu reject_stale=%llu reject_invalid=%llu reject_late=%llu reject_duplicate=%llu reject_full=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu used=%u irq=%u\r\n",prefix,
+        (unsigned long long)stats->rx_ingress,(unsigned long long)stats->rx_accepted,(unsigned long long)stats->rx_delivered,
+        (unsigned long long)stats->consumed,(unsigned long long)stats->rx_reject_state,(unsigned long long)stats->rx_reject_stale,
+        (unsigned long long)stats->rx_reject_invalid,(unsigned long long)stats->rx_reject_late,(unsigned long long)stats->rx_reject_duplicate,
+        (unsigned long long)stats->rx_reject_full,(unsigned long long)stats->rx_cancel_before,(unsigned long long)stats->rx_cancel_after,
+        (unsigned long long)stats->rx_expire_before,(unsigned long long)stats->rx_expire_after,stats->rx_used,e->irq);
+    osal_printk("[%s] SOURCE_STOP gates=%u irq=%u\r\n",prefix,e->source_stop_gates,e->irq);
+    osal_printk("[%s] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",prefix,
+        e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,
+        e->reject_expired,e->irq);
+    osal_printk("[%s] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",prefix,
+        (unsigned)stats->tx_completed,(unsigned)stats->tx_unconfirmed,(unsigned)stats->tx_expired,
+        (unsigned)stats->tx_cancelled,(unsigned)stats->tx_failed,e->irq);
+    osal_printk("[%s] TX_PUBLIC_DELAY samples=%llu invalid=%llu sum_us=%llu max_us=%llu scope=local-tcxo irq=%u\r\n",prefix,
+        (unsigned long long)stats->tx_dispatch_samples,(unsigned long long)stats->tx_dispatch_invalid,
+        (unsigned long long)stats->tx_dispatch_sum_us,(unsigned long long)stats->tx_dispatch_max_us,e->irq);
+    osal_printk("[%s] SOURCE_TIMING polls=%u attempts=%u skip_events=%u records=%u gap_max_us=%llu phase_sum_us=%llu phase_max_us=%llu scope=local-tcxo irq=%u\r\n",prefix,
+        e->source_polls,e->source_attempts,e->skip_events,e->skip_records,
+        (unsigned long long)e->poll_gap_max,(unsigned long long)e->phase_sum,
+        (unsigned long long)e->phase_max,e->irq);
+    for(unsigned i=0;i<e->source_sample_count;i++)
+        osal_printk("[%s] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",prefix,
+            i,e->tx.generation,e->source_samples[i].ticket,e->source_samples[i].index,
+            (unsigned long long)e->source_samples[i].generated,(unsigned long long)e->source_samples[i].before,
+            (unsigned long long)e->source_samples[i].accepted);
+    osal_printk("[%s] SOURCE_ORIGIN generation=%u producer_us=%llu origin_us=%llu pending=%u waiting=%u period_us=10000 lead_us=5000 irq=0\r\n",prefix,
+        e->tx.generation,(unsigned long long)e->source_producer_us,
+        (unsigned long long)e->origin,e->source_alignment_pending,e->source_origin_wait);
+    for(unsigned i=0;i<e->skip_records;i++)
+        osal_printk("[%s] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",prefix,
+            i,e->skip[i].index,e->skip[i].missed,(unsigned long long)e->skip[i].elapsed,
+            (unsigned long long)e->skip[i].gap,e->irq);
+    osal_printk("[%s] DEADLINE arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",prefix,
+        d->arms,d->fired,d->cancelled,d->stale,d->errors,d->early,d->allocated,d->active,d->armed,d->generation,
+        (unsigned long long)d->late_max_us,e->irq);
+}
+static void report(void)
+{
+    if(endpoint.reported)return;
+    audio_get_stats(endpoint.context,&endpoint_stats);endpoint.reported=1;
+    uint64_t captured=uapi_tcxo_get_us();
+    if(!endpoint.trace_end)endpoint.trace_end=captured;
     static ws63_native_deadline_stats d;ws63_native_deadline_get_stats(&d);
-    osal_printk("[AUDIOPCM] DEADLINE arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
-        d.arms,d.fired,d.cancelled,d.stale,d.errors,d.early,d.allocated,d.active,d.armed,d.generation,
-        (unsigned long long)d.late_max_us,endpoint.irq);
+    audio_state state=audio_get_state(endpoint.context);
+#if !WS63_AUDIO_PCM_RESTART
+    if(endpoint.fault) {
+        unsigned stored=retired_reports.used<2;
+        if(stored) {
+            unsigned slot=retired_reports.used++;
+            retired_reports.slots[slot].endpoint=endpoint;
+            retired_reports.slots[slot].endpoint.context=NULL; /* never borrow the live core */
+            retired_reports.slots[slot].endpoint.owner=0;
+            retired_reports.slots[slot].stats=endpoint_stats;
+            retired_reports.slots[slot].deadline=d;
+            retired_reports.slots[slot].captured=captured;
+            retired_reports.slots[slot].state=state;
+        } else if(retired_reports.dropped!=UINT32_MAX)++retired_reports.dropped;
+        /* Failure and pool summary remain immediate and immutable. Heavy data
+         * is explicitly namespaced when emitted later, never a new delivery. */
+        report_identity(&endpoint,"AUDIOPCM");report_totals(&endpoint,&endpoint_stats,"AUDIOPCM");
+        osal_printk("[AUDIOPCM] RETIRED_REPORT_CAPTURE session=%u parent=%u captured_us=%llu stored=%u held=%u dropped=%u irq=0\r\n",
+            endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,retired_reports.used,retired_reports.dropped);
+        return;
+    }
+#endif
+    report_full(&endpoint,&endpoint_stats,&d,state,captured,"AUDIOPCM");
+}
+audio_result audio_pcm_endpoint_reports_flush(void)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(endpoint.phase!=DONE || !endpoint.reported || endpoint.fault)return AUDIO_E_STATE;
+    r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+    r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
+#if !WS63_AUDIO_PCM_RESTART
+    endpoint.busy=1;
+    for(unsigned i=0;i<retired_reports.used;i++) {
+        const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;
+        osal_printk("[AUDIOPCM] RETIRED_REPORT_BEGIN session=%u parent=%u captured_us=%llu irq=0\r\n",
+            e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
+        report_full(e,&retired_reports.slots[i].stats,&retired_reports.slots[i].deadline,
+            retired_reports.slots[i].state,retired_reports.slots[i].captured,"AUDIOPCM_RETIRED");
+        osal_printk("[AUDIOPCM] RETIRED_REPORT_END session=%u parent=%u irq=0\r\n",e->session,e->parent_generation);
+    }
+    /* Emit once and release only value snapshots, never underlying resources. */
+    memset(retired_reports.slots,0,sizeof(retired_reports.slots));retired_reports.used=0;
+    endpoint.busy=0;
+#endif
+    return AUDIO_OK;
 }
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {

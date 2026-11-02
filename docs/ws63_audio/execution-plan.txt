@@ -736,3 +736,12 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   security,ordinary SLE RF or long-test completion. Next remove demonstrated
   synchronous cleanup-report overhead while preserving old resource evidence,
   then continue remaining M0-M5 protocol/security/640B and original acceptance.
+
+2026-11-02 deferred fault-report milestone (base a44055011)
+  Preserve original failure and retirement evidence while removing heavy endpoint
+  report output from the recovery-critical path. Two bounded snapshots flush
+  after a subsequent actual normal teardown, under a distinct old-report prefix.
+ 75 sanitizer groups/45 tooling tests and both PCM builds/static audits pass;
+  hardware retest is next. See reconnect-manager.txt and host-stack-budget.txt.
+  This addresses observed reporting delay, not a waiver of recovery/latency gates.
+  M0-M5 ACTIVE; bit13 already investigated and not a recovery prerequisite.

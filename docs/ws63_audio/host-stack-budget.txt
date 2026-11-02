@@ -756,3 +756,12 @@ First-OPEN timing/lead20 candidate (444a9818,2026-11-02)
   groups. Two opposite endpoint reset campaigns sampled Host peak2920/8192B on
   both devices. This is not a security/exception/indirect-call peak bound.
   Build and hardware evidence:open-lead-{build,hardware}-evidence-20261102-r1.
+
+Deferred fault endpoint reports (2026-11-02, base a44055011)
+  stack-retired-report-node{1,2}-20261102-r1: selected OPEN2432B unchanged;
+  component SRAM inputs74082B,writable74068B (+2920B versus lead20 baseline).
+  Added fixed two-report snapshots; no per-frame allocation. report_full entry
+ 128B, reports_flush32B,rearm64B. These are individual reservations, not full
+  dynamic call-chain bounds; ROM/indirect/context/heap/EM exclusions still apply.
+  Timer audits pass. Runtime Host peak and timing require hardware retest.
+  Evidence:retired-report-build-evidence-20261102-r1/result.json.

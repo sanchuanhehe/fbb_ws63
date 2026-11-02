@@ -1040,3 +1040,41 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   merely shorten supervision,skip discovery or remove publication guards.
   M0-M5 remains ACTIVE; no security,ordinary SLE RF,long-duration or role-swap
   acceptance claimed by these two60s resumed streams.
+
+Deferred fault endpoint reports (2026-11-02, base a44055011)
+  The preceding lead20 runs measured control-quiet->endpoint-rearmed344..362ms;
+  synchronous report() printed full samples/ledgers before host rearm. This is
+  a measured interval containing reporting, not proof all of it is UART cost.
+  audio_pcm_endpoint.c now snapshots two fault reports in fixed Host-owned
+  value storage; no PCM/controller pointers, heap allocation or ISR reporting.
+  context/owner are cleared in the copy. SESSION/END/STATS and capture metadata
+  remain immediate; actual REARM_POOLS and REARM_RETIRED guards are unchanged.
+  Original fault stats may precede resource retirement and must never be used
+  as the final quiet snapshot. Failed sending still returns safely retired credit;
+  TX outcome remains UNCONFIRMED where actual air outcome is unknown.
+  audio_control stage10 flushes snapshots only after a later normal DONE/report,
+  exact-parent media quiescence and deadline quiescence. Old detail uses the
+  AUDIOPCM_RETIRED namespace, not new-session RX evidence. A task/context/reentry
+  guard prevents concurrent copy/output. Nothing in recovery admission depends
+  on free report slots. Two stored reports are retained; further faults increment
+  a saturating dropped counter and keep immediate summaries without overwriting.
+  Capacity exhaustion, hard reset, no later normal teardown, or truncated UART
+  means detailed evidence is missing, never zero errors. This is diagnostic
+  storage, not persistent crash storage or general multi-connection support.
+  The two-cycle restart fixture retains its original synchronous full report.
+  Old clock and native resource reports still print during cleanup; this change
+  does not claim all failure-path UART overhead has been removed.
+  pcm_recovery_evidence.observe_retired_reports separately checks matching old
+  identity/totals, bounded counts, paired markers, no dropped report, namespace
+  isolation and output after normal END. It cannot prove RF, resource retirement
+  or byte-complete UART delivery. Normal/new-session parsers retain old gates.
+  Models:host-retired-report-20261102-r2 has75 ASan/UBSan groups PASS; includes
+  immutable copies across rearm, capacity overflow, ISR/wrong-task/reentry and
+  busy media/timer output guards. Initial r1 compile failure retained (missing
+  endpoint service-channel definition). Tools:retired-report-tools-20261102-r2
+  has45 PASS, including loss/mutation/identity/overflow/isolation negatives.
+  Builds:build-pcm-retired-report-node{1,2}-20261102-r1; same lead20,parent2s,
+  320B/10ms,60ms buffer,2credits. No change to protocol or timing requirements.
+  Build/source/hash index:retired-report-build-evidence-20261102-r1/result.json.
+  Hardware outcome remains pending; models/builds do not establish recovery
+  improvement,5s peer-ready recovery, calibrated100ms E2E, or M0-M5 acceptance.

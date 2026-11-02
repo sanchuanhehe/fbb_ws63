@@ -68,6 +68,59 @@ def _pcm_samples_valid(data,node,pattern_base,generation):
     return bool(good and len({int(row[1]) for row in samples})==4)
 
 
+def observe_retired_reports(data):
+    """Check deferred fault metadata only; never merge it into live RX evidence."""
+    captures=_records(data,'RETIRED_REPORT_CAPTURE')
+    begins=_records(data,'RETIRED_REPORT_BEGIN');ends=_records(data,'RETIRED_REPORT_END')
+    checks={'captures':bool(captures),'record_counts':True,'bounded_unique':True,
+            'no_dropped':True,'paired':True,'after_normal_end':True,'snapshot_equal':True,
+            'trace_complete':True,'namespace_contained':True}
+    for tag,records in [('CAPTURE',captures),('BEGIN',begins),('END',ends)]:
+        checks['record_counts'] &= len(records)==data.count(b'[AUDIOPCM] RETIRED_REPORT_'+tag.encode()+b' ')
+    checks['record_counts'] &= not _records(data,'RETIRED_REPORT_UNAVAILABLE')
+    keys=set();ranges=[];summaries=[]
+    for pos,c in captures:
+        key=(c.get('session',0),c.get('parent',0));stamp=c.get('captured_us',0)
+        valid=all(0<v<2**32 for v in key) and 0<stamp<2**64 and c.get('irq')==0
+        checks['bounded_unique'] &= valid and key not in keys and 1<=c.get('held',0)<=2
+        keys.add(key)
+        checks['no_dropped'] &= c.get('stored')==1 and c.get('dropped')==0
+        bs=[(i,r) for i,r in begins if (r.get('session'),r.get('parent'))==key]
+        es=[(i,r) for i,r in ends if (r.get('session'),r.get('parent'))==key]
+        if len(bs)!=1 or len(es)!=1:
+            checks['paired']=False;continue
+        bi,b=bs[0];ei,e=es[0]
+        checks['paired'] &= pos<bi<ei and b.get('captured_us')==stamp and b.get('irq')==e.get('irq')==0
+        normal=[(i,r) for i,r in _records(data,'END') if pos<i<bi and r.get('fault')==0 and r.get('irq')==0]
+        checks['after_normal_end'] &= bool(normal)
+        block=data[bi:ei];ranges.append((bi,ei))
+        checks['namespace_contained'] &= b'[AUDIOPCM] ' not in block.split(b'\n',1)[-1]
+        converted=block.replace(b'[AUDIOPCM_RETIRED]',b'[AUDIOPCM]')
+        for tag in ('SESSION','END','STATS'):
+            old=[r for i,r in _records(data,tag) if i<pos]
+            frozen=_records(converted,tag)
+            checks['snapshot_equal'] &= bool(old) and len(frozen)==1 and old[-1]==frozen[0][1]
+        identity=_records(converted,'SESSION');totals=_records(converted,'END');trace=_records(converted,'TRACE')
+        checks['snapshot_equal'] &= (len(identity)==len(totals)==1 and
+            (identity[0][1].get('id'),identity[0][1].get('parent'))==key and totals[0][1].get('fault',0)!=0)
+        # Validate counts even when a failed session ended before four samples.
+        samples=list(re.finditer(rb'\[AUDIOPCM_RETIRED\] SAMPLE [^\r\n]*\n',block))
+        sync=_records(converted,'SYNC_CAPTURE')
+        checks['trace_complete'] &= (len(trace)==1 and trace[0][1].get('end_us',stamp+1)<=stamp and
+            trace[0][1].get('samples')==len(samples)<=4 and trace[0][1].get('sync_records')==len(sync)<=8)
+        for tag in ('RX_PUBLIC','SOURCE_STOP','TX_REJECT','TX_OUTCOME','TX_PUBLIC_DELAY',
+                    'SOURCE_TIMING','SOURCE_ORIGIN','DEADLINE'):
+            checks['trace_complete'] &= len(_records(converted,tag))==1
+        summaries.append({'session':key[0],'parent':key[1],'captured_us':stamp,'sample_records':len(samples)})
+    checks['paired'] &= len(begins)==len(ends)==len(captures)
+    checks['bounded_unique'] &= len(keys)<=2
+    checks['namespace_contained'] &= all(a2>=z1 for (a1,z1),(a2,z2) in zip(ranges,ranges[1:]))
+    for m in re.finditer(rb'\[AUDIOPCM_RETIRED\]',data):
+        checks['namespace_contained'] &= sum(a<m.start()<z for a,z in ranges)==1
+    return {'scope':'deferred fault snapshot integrity only; not safe retirement, live delivery or hardware acceptance',
+            'pass':all(checks.values()),'checks':checks,'snapshots':summaries,'full_acceptance':False}
+
+
 def observe(data,node):
     boot=data.rfind(b'[AUDIOPCM] BOOT ')
     data=data[boot:] if boot>=0 else data
@@ -117,6 +170,8 @@ def observe(data,node):
             'full_acceptance':False}
     if b'[AUDIOCTRL] TIMING_SCOPE ' in data or b'[AUDIOCTRL] TIMING ' in data:
         result['control_timing']=observe_control_timing(data)
+    if b'RETIRED_REPORT_' in data or b'[AUDIOPCM_RETIRED]' in data:
+        result['retired_reports']=observe_retired_reports(data)
     return result
 
 
