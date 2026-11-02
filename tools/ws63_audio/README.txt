@@ -1664,3 +1664,20 @@ Initial connection / termination timeout audit
   writes, reset or flashing. Symbols/instruction evidence is not live timer proof.
   See reconnect-manager.txt for the500-unit baseline, standard units, reason13
   ambiguity and the proposed200-unit paired hardware comparison.
+
+Explicit initial parent timeout comparison
+  build_audio.py NEW --control-node 1 [existing PCM flags] --parent-timeout-ms 2000
+  Repeat sequentially for node2. Only2000 and5000ms are supported; default5000ms.
+  Uses normal initial announce/default-connect APIs, not live memory/timer writes.
+  Build requires one exact linked profile marker; manifest records parent_timeout_ms.
+  control_campaign.py requires matching checked profiles (historical both-missing
+  manifests remain readable). It resets/captures the authorized pair but does not
+  flash; install matching images first using the documented serial_flash command.
+  The analyzer requires requested profile and two actual native PARENT samples
+  per observed generation in each boot; request acceptance alone fails. Historical
+  reports are unchanged. parent_timeout.py shares these checks, no device I/O.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_timeout
+  Evidence outputs remain in normal build/campaign artifact directories. A readback
+  pass proves sampled values only, not deadline behavior or recovery acceptance.
+  Keep5000ms baseline,320B/10ms,60ms buffer and2 credits for comparison. See
+  reconnect-manager.txt for inherited IOB supervision and unit evidence.

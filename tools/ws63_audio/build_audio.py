@@ -12,6 +12,7 @@ import sys
 import time
 from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
+from parent_timeout import verify_linked_timeout
 
 
 def audit_host_link(nm, disassembly):
@@ -520,6 +521,7 @@ def main():
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
+    p.add_argument('--parent-timeout-ms',type=int,choices=(2000,5000),help='explicit initial public parent timeout;2000ms is experimental, default5000ms')
     p.add_argument('--pcm-duration-ms',type=int,help='explicit single-stream duration1000..86400000ms, multiple of10; excludes failure/stop/restart/fragment fixtures')
     p.add_argument('--pcm-media-loss-node',type=int,choices=(1,2),help='test-only: one1500ms Host media drop after20 admitted frames on selected node; requires recovery, excludes other injections')
     p.add_argument('--pcm-recovery',action='store_true',help='enable guarded post-fault connection/session recovery candidate; not recovery acceptance')
@@ -532,6 +534,7 @@ def main():
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
+    if a.parent_timeout_ms is not None and not a.control_node:p.error('--parent-timeout-ms requires --control-node')
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
             p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
@@ -589,6 +592,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
+    env['WS63_AUDIO_PARENT_TIMEOUT_MS']=str(a.parent_timeout_ms or 5000)
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
     env['WS63_AUDIO_PCM_PREFILL']=str(int(a.pcm_prefill))
@@ -640,6 +644,7 @@ def main():
         expected_duration=a.pcm_duration_ms or (1000 if a.pcm_restart else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
+    if a.control_node:verify_linked_timeout(raw.read_bytes(),a.parent_timeout_ms or 5000)
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -728,6 +733,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
         'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,

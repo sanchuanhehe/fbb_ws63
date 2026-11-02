@@ -68,6 +68,14 @@ static const uint8_t classification_map[10]={0x00,0xff,0xbf,0xff,0xff,0xff,0xff,
 #include "tcxo.h"
 #include <string.h>
 #define STR_(v) #v
+/* Initial public connection configuration; never overrides live Controller state. */
+#ifndef WS63_AUDIO_PARENT_TIMEOUT_MS
+#define WS63_AUDIO_PARENT_TIMEOUT_MS 5000
+#endif
+#if WS63_AUDIO_PARENT_TIMEOUT_MS != 5000 && WS63_AUDIO_PARENT_TIMEOUT_MS != 2000
+#error Unsupported initial parent timeout experiment
+#endif
+#define PARENT_TIMEOUT_NATIVE (WS63_AUDIO_PARENT_TIMEOUT_MS / 10)
 #define STR(v) STR_(v)
 const char ws63_audio_control_id[]="ws63-audio-control-node-" STR(WS63_AUDIO_CONTROL_NODE);
 static struct {
@@ -768,6 +776,8 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+    osal_printk("[AUDIOCTRL] PARENT_TIMEOUT %s native=%u scope=requested-not-active irq=0\r\n",
+        "parent_timeout_ms=" STR(WS63_AUDIO_PARENT_TIMEOUT_MS),PARENT_TIMEOUT_NATIVE);
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_result iob_init=audio_iob_lifecycle_init(WS63_AUDIO_IOB_PARENT_LOSS,WS63_AUDIO_LIVE_MAP_UPDATE,WS63_AUDIO_PCM_PDU);
     if(iob_init!=AUDIO_OK) { fail("iob_init",(unsigned)iob_init);return; }
@@ -896,7 +906,7 @@ void ws63_audio_control_poll(void *unused)
             sle_announce_param_t announce={0}; announce.own_addr=own; announce.announce_handle=1;
             announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=SLE_ANNOUNCE_ROLE_T_CAN_NEGO;
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
-            announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=80; announce.conn_interval_max=80; announce.conn_supervision_timeout=500;
+            announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=80; announce.conn_interval_max=80; announce.conn_supervision_timeout=PARENT_TIMEOUT_NATIVE;
             sle_announce_data_t data={.announce_data=(uint8_t *)name,.announce_data_len=sizeof(name),.seek_rsp_data=(uint8_t *)name,.seek_rsp_data_len=sizeof(name)};
             if(!check(sle_set_announce_param(1,&announce),"announce_parameters") || !check(sle_set_announce_data(1,&data),"announce_data") || !check(sle_start_announce(1),"announce_start")) return;
             stage=4;
@@ -908,7 +918,7 @@ void ws63_audio_control_poll(void *unused)
     } else if(stage==3 && seek_done) {
         if(seek_done!=1) { fail("seek_stop_callback",seek_done); return; }
         sle_default_connect_param_t p={0}; p.gt_negotiate=SLE_ANNOUNCE_ROLE_G_CAN_NEGO; p.initiate_phys=1;
-        p.min_interval=80;p.max_interval=80;p.scan_interval=400;p.scan_window=400;p.timeout=500;
+        p.min_interval=80;p.max_interval=80;p.scan_interval=400;p.scan_window=400;p.timeout=PARENT_TIMEOUT_NATIVE;
         if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
         stage=4;
     } else if(stage==4 && connected) {

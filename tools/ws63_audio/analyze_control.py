@@ -9,6 +9,7 @@ from pcm_restart_evidence import restart_observation
 from pcm_session_evidence import duration_observation, application_stop_checks, pcm_session_checks, pcm_session_pair_matches, fault_pool_checks, tx_credit_checks, tx_notification_checks, cadence_observation, deadline_observation, fault_deadline_checks, rx_phase_observation, pcm_boot_epoch, rx_tracking_observation
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
+from parent_timeout import timeout_observation
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
@@ -94,6 +95,9 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        if expected.get('parent_timeout_ms') is not None:
+            timeout=timeout_observation(raw,expected['parent_timeout_ms'])
+            checks['initial_parent_timeout_observed']=timeout['pass']
         if pcm_session:
             boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes=320 period_us=10000 buffer_us=60000 duration_us={expected.get("pcm_duration_ms",3000)*1000} security=plaintext time=LOCAL').encode()
             checks['public_pcm_boot']=raw.count(boot)==raw.count(b'[AUDIOPCM] BOOT ')==1

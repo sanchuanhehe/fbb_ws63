@@ -587,3 +587,31 @@ Initial parent timeout and termination wait ABI (2026-11-02)
   corrected check validates functions against .asm and objects against manifest's
   separate objects map. Original manifests are unchanged. No new flash/reset or
   hardware acceptance in this milestone. M0-M5 remain ACTIVE.
+
+Explicit2000ms candidate implementation (2026-11-02)
+  audio_control.c uses WS63_AUDIO_PARENT_TIMEOUT_MS (default5000, experimental2000)
+  in BOTH initial announce and default-connect requests. Compile-time rejects other
+  values; component.cmake passes the explicit build environment. No runtime parent
+  memory mutation, Controller patch or change to stop/recovery ownership fences.
+  Linked NUL-terminated parent_timeout_ms marker and BOOT requested-not-active log
+  distinguish requested profile from PARENT native readback. Existing log_parent
+  captures the actual env+70 with parent identity/revalidation.
+
+  build_audio.py --parent-timeout-ms selects and archives the profile, verifies
+  exactly one matching linked marker. control_campaign requires matched pair,
+  records it and archives parent_timeout.py. analyze_control adds a separate
+  initial_parent_timeout_observed requirement when manifest is versioned; checks
+  all complete BOOT epochs and both samples of every observed generation. This
+  never proves a missing generation did not exist, timer expiry or PCM delivery.
+  Historical manifests lacking this field retain prior checks/results.
+
+  host-parent-timeout-20261102-r1:74 ASan/UBSan tests PASS; explicit profile,
+  malformed/duplicate marker, paired mismatch, request-only/readback mismatch,
+  old-boot failure and analyzer-integration tests plus regressions37 PASS in
+  parent-timeout-tool-tests-20261102-r1.log. build-pcm-parent2s-node{1,2}-20261102-r1
+  both cross-build/link PASS (60000ms source duration, recovery enabled); sources,
+  ELF/map/signed image/manifest retained. Timer and stack audits use matching
+  timer-parent2s-node{1,2}-20261102-r1 / stack-parent2s-node{1,2}-20261102-r1.
+  This is an opt-in experiment, not a promoted default or hardware result.
+  Next:normal60s then actual peer reset; keep full failure criteria and compare
+  sampled native timeout, old pool retirement and first formal application PCM.
