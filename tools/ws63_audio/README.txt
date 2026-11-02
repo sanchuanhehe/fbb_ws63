@@ -1979,3 +1979,16 @@ Controlled20ms source preparation phase
   Reproduce tools: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_control_campaign test_pcm_observation_evidence
   Inputs/outputs are the existing build manifests/firmware and campaign logs/
   JSON. See startup-supply.txt for evidence and the initial-only alignment limit.
+
+Duration evidence and source-policy BOOT suffix
+  duration_observation accepts the legacy final pcm_duration_ms token, or that
+  token followed by the known pcm_source_policy=half / lead5ms20 suffix (the
+  latter only for20ms). Both belong to the unique PCM BOOT line; duplicate,
+  unknown or detached markers are rejected. Manifest/source-phase identity is
+  still checked separately. No delivery, timing, resource or TX gate changes.
+  Python3 only; reads campaign manifest/UART, writes a NEW analysis JSON; no
+  flashing, reset or device access:
+    python3 tools/ws63_audio/analyze_control.py RUN --output RUN/NEW.json
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence test_pcm_profile
+  Retain original reports and archived analyzers. An exit1 remains expected
+  when aggregate checks fail even if this bounded duration observation passes.

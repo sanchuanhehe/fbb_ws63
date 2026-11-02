@@ -99,6 +99,10 @@ class ProfileTest(unittest.TestCase):
             raw=samples20(pcm_cases.DurationEvidence.trace(node),node).replace(b'bytes=320 period_us=10000',b'bytes=640 period_us=20000')
             for a,b in [(b'submitted=6000',b'submitted=3000'),(b'received=6000',b'received=3000'),(b'tx_error=6000',b'tx_error=3000'),(b'consumed=5994',b'consumed=2997')]:raw=raw.replace(a,b)
             self.assertTrue(duration_observation(raw,node,60000,20000)['pass'])
+            for policy in (b'half',b'lead5ms20'):
+                marked=raw.replace(b'pcm_duration_ms=60000',b'pcm_duration_ms=60000 pcm_source_policy='+policy)
+                self.assertTrue(duration_observation(marked,node,60000,20000)['pass'])
+                self.assertFalse(duration_observation(marked.replace(b'bad=0',b'bad=1'),node,60000,20000)['pass'])
             self.assertFalse(duration_observation(raw,node,60000)['pass'])
             for a,b in [(b'received=3000',b'received=2996'),(b'rx_bytes=1920000',b'rx_bytes=960000'),(b'credits=2',b'credits=1'),(b'bad=0',b'bad=1'),(b'period_us=20000',b'period_us=10000')]:
                 self.assertFalse(duration_observation(raw.replace(a,b),node,60000,20000)['pass'])

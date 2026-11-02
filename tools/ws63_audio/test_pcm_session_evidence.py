@@ -502,6 +502,25 @@ class DurationEvidence(unittest.TestCase):
         zero=duration_observation(raw.replace(b'zero=0',b'zero=1'),1,60000)
         self.assertTrue(zero['pass']);self.assertFalse(zero['zero_fill_free'])
 
+    def test_duration_marker_is_in_the_unique_boot_with_known_suffix(self):
+        from pcm_session_evidence import duration_observation
+        raw=self.trace()
+        key=b'pcm_duration_ms=60000'
+        marked=raw.replace(key,key+b' pcm_source_policy=half')
+        for data in (raw,marked,marked.replace(b'\n',b'\r\n')):
+            self.assertTrue(duration_observation(data,1,60000)['pass'])
+        for data in (raw.replace(key,b'')+key+b'\n',
+                     raw.replace(key,key+b'0'),raw+key+b'\n',
+                     marked.replace(b'=half',b'=unknown'),
+                     marked.replace(b'=half',b'=lead5ms20'),
+                     marked.replace(key,key+b' '+key),
+                     marked.replace(b'=half',b'=half pcm_source_policy=half'),
+                     marked.replace(b'BOOT x',b'BOOT x pcm_source_policy=half'),
+                     marked+b'pcm_source_policy=half\n',
+                     marked.replace(b'=half',b'=half unexpected=1'),
+                     marked+marked.split(b'\n',1)[0]+b'\n'):
+            self.assertFalse(duration_observation(data,1,60000)['checks']['one_boot'],data)
+
 
 class StartFailureEvidence(unittest.TestCase):
     @staticmethod

@@ -684,8 +684,18 @@ def duration_observation(data,node,duration_ms,period_us=10000):
     metrics={}
     if not valid:return {'pass':False,'checks':checks,'metrics':metrics,'full_acceptance':False}
     boot=(f'node={node} bytes={size} period_us={period_us} buffer_us=60000 duration_us={duration_ms*1000} security=plaintext time=LOCAL').encode()
-    checks['one_boot']=(data.count(b'[AUDIOPCM] BOOT ')==1 and data.count(boot)==1 and
-        data.count(f'pcm_duration_ms={duration_ms}\r'.encode())+data.count(f'pcm_duration_ms={duration_ms}\n'.encode())==1)
+    # Duration used to be the last BOOT token. New builds append a versioned
+    # source policy. Accept only the known suffix on the same unique BOOT;
+    # a free-standing marker, duplicate token or unknown extension is no proof.
+    boots=re.findall(rb'^\[AUDIOPCM\] BOOT [^\r\n]*\r?$',data,re.M)
+    policies=b'half|lead5ms20' if period_us==20000 else b'half'
+    suffix=(b' pcm_duration_ms='+str(duration_ms).encode()+
+            b'(?: pcm_source_policy=(?:'+policies+b'))?\r?$')
+    checks['one_boot']=(len(boots)==data.count(b'[AUDIOPCM] BOOT ')==1 and
+        data.count(boot)==1 and boot in boots[0] and
+        data.count(b'pcm_duration_ms=')==1 and
+        data.count(b'pcm_source_policy=')==boots[0].count(b'pcm_source_policy=')<=1 and
+        re.search(suffix,boots[0]) is not None)
     def rows(tag):return _records(data,tag)
     events=rows('EVENT');ends=rows('END');stats=rows('STATS');sessions=rows('SESSION');traces=rows('TRACE');attached=rows('ATTACH')
     checks['one_session']=len(ends)==len(stats)==len(sessions)==len(traces)==len(attached)==1

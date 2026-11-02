@@ -49,6 +49,22 @@ verification：43项SHA匹配，仅文件完整性。保存原始UART、manifest
 未覆盖：此候选交换角色/恢复/长测、持续TX时钟纪律、同父链10↔20正常重配置、
 加密及完整SLE、校准端到端时延。固定参数审计F1/F2仍有效，F3边界验证仍开放。
 
+时长观测解析修正（基于1d10d37f；仅离线工具）
+------------------------------------------------
+修复前新测试复现one_boot误拒绝，日志duration-policy-before-20261103-r1.log。
+仅接受同一唯一PCM BOOT行中的duration，以及已知可选策略后缀；10ms只允许half，
+20ms允许half/lead5ms20。旧无后缀仍接受；重复、未知、错误周期、行外伪标记均
+拒绝。manifest/实际源相位的独立检查保留，交付/CRC/时长/资源/TX门槛均未修改。
+81项工具测试通过（duration-policy-tools-20261103-r2.log）；无需新固件或设备操作。
+
+本轮新离线输出independent-replay-duration-policy.json仅有5处变化：两端duration
+one_boot及其局部pass变true，T zero_fill_free变true；G仍false，所有主checks及
+总FAIL不变。上一轮半周期control-pcm20-trace-origin-20261103-r1完整JSON重放不变。
+原始和归档分析器结果保留。局部duration通过仍只表示这一段本地会话/计数和四
+样本CRC满足其限定检查，不代表校准时延、稳定性、空口ACK或M0～M5验收通过。
+新工具/测试/差异及原始结果哈希另存duration-policy-evidence-20261103-r1，避免
+修改先前43项硬件证据索引。固件仍为587ff4b7，未新增构建/烧录/复位。
+
 以下为历史问题、实现和验证记录：
 
 Problem and retained evidence
