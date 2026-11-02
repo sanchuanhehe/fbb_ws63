@@ -1,9 +1,9 @@
 #include "audio_ws63_profile.h"
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
+extern uint64_t uapi_tcxo_get_us(void);
 #ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
 #include "audio_media_loss_probe.h"
-extern uint64_t uapi_tcxo_get_us(void);
 #endif
 
 static int retry(audio_result r)
@@ -108,9 +108,15 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
      * format and remain subject to the owner's state/resource checks. */
     if(audio_pcm_validate(format)!=AUDIO_OK ||
        (op==AUDIO_CONFIGURE && audio_ws63_pcm_format_supported(format)!=AUDIO_OK))return AUDIO_E_UNSUPPORTED;
-    if(op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY)return AUDIO_E_UNSUPPORTED;
+    uint8_t reconfiguring=op==AUDIO_CONFIGURE && audio_get_state(b->context)==AUDIO_READY;
+    /* A passive coordinator still follows the peer's normal RELEASE. It must
+     * not initiate a competing replacement transaction without an app policy. */
+    if(reconfiguring && !b->initiator)return AUDIO_E_UNSUPPORTED;
+    uint64_t t=reconfiguring?uapi_tcxo_get_us():0;
+    if(reconfiguring && t>UINT64_MAX-3000000u)return AUDIO_E_RESOURCE;
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
-    b->step=0;b->active=1;b->released=0;return AUDIO_OK;
+    b->step=0;b->active=1;b->released=0;b->reconfiguring=reconfiguring;
+    b->phase_deadline=reconfiguring?t+2000000u:0;return AUDIO_OK;
 }
 audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
     uint16_t n,uint64_t deadline)
@@ -125,8 +131,19 @@ static audio_result finish(audio_session_backend *b)
     if(r!=AUDIO_OK)return fault(b,r);
     b->active=0;if(b->operation==AUDIO_RELEASE)b->released=1;return AUDIO_OK;
 }
+static audio_result release_channel(audio_session_backend *b,const audio_session_observation *s);
 static audio_result configure(audio_session_backend *b,const audio_session_observation *s)
 {
+    if(b->reconfiguring) {
+        uint64_t t=uapi_tcxo_get_us();
+        if(t>=b->phase_deadline)return AUDIO_E_TIMEOUT;
+        if(b->reconfiguring==1) {
+            audio_result r=release_channel(b,s);if(r!=AUDIO_OK)return r;
+            r=audio_service_session_reuse(b->parent_generation);if(r!=AUDIO_OK)return r;
+            b->step=0;b->reconfiguring=2;b->phase_deadline=t+1000000u;
+            return AUDIO_E_BUSY; /* refresh actual AP/retirement observation */
+        }
+    }
     audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
     if(!b->initiator) {
         if(s->configured!=3)return AUDIO_E_BUSY;
@@ -210,7 +227,7 @@ static audio_result stop(audio_session_backend *b,const audio_session_observatio
     }
     r=audio_service_session_remote_result();return r==AUDIO_OK?finish(b):r;
 }
-static audio_result release(audio_session_backend *b,const audio_session_observation *s)
+static audio_result release_channel(audio_session_backend *b,const audio_session_observation *s)
 {
     audio_result r;
     if(!b->step && s->associated) {
@@ -223,9 +240,13 @@ static audio_result release(audio_session_backend *b,const audio_session_observa
     }
     if(!s->associated && !s->pending_opcode) {
         if(s->configured) { r=audio_service_session_local(AUDIO_AS_RELEASE);if(r!=AUDIO_OK)return r; }
-        return finish(b);
+        return AUDIO_OK;
     }
     return AUDIO_E_BUSY; /* actual native retirement, not the method response */
+}
+static audio_result release(audio_session_backend *b,const audio_session_observation *s)
+{
+    audio_result r=release_channel(b,s);return r==AUDIO_OK?finish(b):r;
 }
 audio_result audio_session_backend_poll(audio_session_backend *b)
 {

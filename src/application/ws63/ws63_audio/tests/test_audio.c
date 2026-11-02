@@ -132,8 +132,14 @@ static void test_lifecycle(void)
     assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_E_BUSY);
     assert(audio_poll(&f.core)==AUDIO_OK && audio_get_state(&f.core)==AUDIO_READY);
     audio_pcm_format fmt=audio_pcm_16k(20000); f.control_result=AUDIO_E_UNSUPPORTED;
+    uint32_t previous_generation=f.core.generation;
     op(&f,AUDIO_CONFIGURE,&fmt); assert(f.core.format.sdu_bytes==320 && f.core.state==AUDIO_READY);
-    f.control_result=AUDIO_OK; op(&f,AUDIO_CONFIGURE,&fmt); op(&f,AUDIO_ENABLE,NULL); op(&f,AUDIO_START,NULL);
+    assert(f.core.generation==previous_generation);
+    f.control_result=AUDIO_OK; op(&f,AUDIO_CONFIGURE,&fmt);
+    assert(f.core.generation==previous_generation+1 && !f.core.stats.tx_used && !f.core.stats.rx_used);
+    op(&f,AUDIO_ENABLE,NULL); op(&f,AUDIO_START,NULL);
+    uint8_t stale_pcm[640]={0};uint32_t ignored;
+    assert(audio_submit(&f.core,(audio_stream_handle){previous_generation,1},stale_pcm,640,f.time,&ignored)==AUDIO_E_STALE);
     assert(f.core.format.sdu_bytes==640);
     for (unsigned i=0;i<1000;i++) {
         op(&f,AUDIO_STOP,NULL); assert(!f.core.stats.tx_used && !f.core.stats.rx_used);

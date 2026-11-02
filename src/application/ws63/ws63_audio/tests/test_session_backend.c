@@ -141,6 +141,31 @@ static void finish_stop(void)
     quiet();poll();assert(remote_op==AUDIO_AS_STOP && audio_get_state(context)==AUDIO_STOPPING);
     respond();assert(audio_get_state(context)==AUDIO_READY && observation.associated==3);
 }
+static void reconfigure_ready(int role)
+{
+    uint32_t gen=context->generation;unsigned configs=configuration_requests,old_aborts=aborts;
+    unsigned rx_before=received;audio_callbacks prior=media;
+    request(AUDIO_CONFIGURE);poll();assert(remote_op==AUDIO_AS_RELEASE);
+    uint64_t outer=context->operation_deadline;
+    respond(); /* accepted RELEASE is not resource retirement */
+    now+=1100000;poll();assert(audio_get_state(context)==AUDIO_READY && context->pending);
+    assert(context->generation==gen && configuration_requests==configs && observation.associated==3);
+    assert(context->operation_deadline==outer);
+    observation.ready=0;observation.associated=0;observation.retired=1;
+    reuse_result=AUDIO_E_BUSY;poll();assert(!observation.configured && configuration_requests==configs);
+    poll();assert(context->operation_deadline==outer && context->generation==gen);
+    reuse_result=AUDIO_OK;poll();poll();assert(remote_op==AUDIO_AS_CONFIGURE);
+    respond();assert(audio_get_state(context)==AUDIO_CONFIGURED && context->generation==gen+1);
+    uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));
+    audio_rx_info info={.sequence=1,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID};
+    prior.receive(prior.user,(audio_stream_handle){gen,2},pcm,&info);
+    poll();assert(received==rx_before && aborts==old_aborts);
+    unsigned opens=local_calls[AUDIO_AS_OPEN];
+    request(AUDIO_ENABLE);poll();assert(remote_op==AUDIO_AS_OPEN);
+    assert(local_calls[AUDIO_AS_OPEN]==opens+(unsigned)role);
+    respond();assert(local_calls[AUDIO_AS_OPEN]==opens+1);
+    observation.ready=1;observation.associated=3;poll();assert(audio_get_state(context)==AUDIO_READY);
+}
 int main(void)
 {
     audio_callbacks cb={.event=event,.receive=rx,.sent=tx,.consume=sink};
@@ -155,6 +180,7 @@ int main(void)
     audio_pcm_format unsupported=audio_pcm_16k(TEST_PCM_PERIOD==20000?10000:20000);
     assert(audio_request(context,AUDIO_CONFIGURE,&unsupported)==AUDIO_OK);poll();
     assert(audio_get_state(context)==AUDIO_READY && !aborts); /* no active reconfiguration claim */
+    reconfigure_ready(0);
     /* Early duplex RX is copied while START is pending, delivered only after
      * both directions become ready. Never directly invoke the application. */
     request(AUDIO_START);poll();observation.streaming=2;
@@ -187,13 +213,13 @@ int main(void)
     media.sent(media.user,(audio_stream_handle){native_generation,1},ticket,AUDIO_E_TIMEOUT);assert(!sent);poll();assert(sent==1);
     now+=60000;poll();assert(consumed==1);
     audio_stats stats;audio_get_stats(context,&stats);assert(stats.latency_unverified==1 && !stats.latency_verified);
-    request(AUDIO_STOP);finish_stop();assert(context->generation==2);
-    media.sent(media.user,(audio_stream_handle){1,1},native_ticket,AUDIO_OK);
-    media.receive(media.user,(audio_stream_handle){1,2},pcm,&info);
+    request(AUDIO_STOP);finish_stop();assert(context->generation==txh.generation+1);
+    media.sent(media.user,(audio_stream_handle){txh.generation,1},native_ticket,AUDIO_OK);
+    media.receive(media.user,(audio_stream_handle){txh.generation,2},pcm,&info);
     poll();assert(!aborts && sent==1 && received==1 && audio_get_state(context)==AUDIO_READY);
-    start(1);assert(observation.stream_generation==2);
+    start(1);assert(observation.stream_generation==txh.generation+1);
     stop_in_rx=1;memset(pcm,0x63,TEST_PCM_BYTES);info.sequence=200;
-    media.receive(media.user,(audio_stream_handle){2,2},pcm,&info);poll();
+    media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);poll();
     assert(received==2 && audio_get_state(context)==AUDIO_STOPPING);poll();finish_stop();
     request(AUDIO_RELEASE);poll();assert(remote_op==AUDIO_AS_RELEASE);
     observation.ready=0;observation.associated=0;observation.retired=1;
@@ -205,13 +231,13 @@ int main(void)
      * a rejected request, not a resource reset or fabricated discovery. */
     {
     uint32_t reused_generation=context->generation,prior_stream=observation.stream_generation;
-    unsigned prior_aborts=aborts,prior_received=received,prior_sent=sent;
+    unsigned prior_aborts=aborts,prior_received=received,prior_sent=sent,prior_reuses=reuse_calls;
     audio_callbacks prior_media=media;
     reuse_result=AUDIO_E_BUSY;request(AUDIO_DISCOVER);
-    assert(audio_get_state(context)==AUDIO_DISCONNECTED && reuse_calls==1 && aborts==prior_aborts);
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED && reuse_calls==prior_reuses+1 && aborts==prior_aborts);
     assert(context->generation==reused_generation && !context->stats.tx_used && context->stats.credits==2);
     reuse_result=AUDIO_OK;establish(0);start(0);
-    assert(reuse_calls==2 && observation.generation==1 && observation.stream_generation==reused_generation);
+    assert(reuse_calls==prior_reuses+2 && observation.generation==1 && observation.stream_generation==reused_generation);
     prior_media.sent(prior_media.user,(audio_stream_handle){prior_stream,1},native_ticket,AUDIO_OK);
     prior_media.receive(prior_media.user,(audio_stream_handle){prior_stream,2},pcm,&info);
     poll();assert(aborts==prior_aborts && sent==prior_sent && received==prior_received);
@@ -242,7 +268,7 @@ int main(void)
     poll();poll();assert(audio_get_state(context)==AUDIO_DISCONNECTED && remote_calls[AUDIO_AS_RELEASE]==releases);
     /* Same application initiator on radio T must prepare local OPEN first. */
     observation=(audio_session_observation){.generation=3,.role=1};
-    assert(audio_ws63_host_attach(1,1)==AUDIO_OK);establish(1);start(0);
+    assert(audio_ws63_host_attach(1,1)==AUDIO_OK);establish(1);reconfigure_ready(1);start(0);
     assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     assert(audio_submit(context,txh,pcm,TEST_PCM_BYTES,now,&ticket)==AUDIO_OK);poll();
     observation.fault=AUDIO_E_DATA;now+=1000;assert(audio_ws63_host_poll()==AUDIO_E_DATA);
@@ -350,5 +376,37 @@ int main(void)
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
     assert(audio_get_state(context)==AUDIO_STOPPING && native_submitted==native_before);
     assert(context->stats.tx_used==0 && context->stats.credits==2 && sent==sent_before+2);
+    poll();quiet();poll();assert(audio_get_state(context)==AUDIO_READY);
+    request(AUDIO_RELEASE);poll();observation.ready=0;observation.associated=0;observation.retired=1;respond();
+    assert(audio_get_state(context)==AUDIO_DISCONNECTED);
+    for(unsigned failure=0;failure<4;failure++) {
+        uint32_t parent_gen=8+failure;
+        observation=(audio_session_observation){.generation=parent_gen,.role=0};
+        assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);
+        uint32_t media_gen=context->generation;unsigned configs=configuration_requests;
+        request(AUDIO_CONFIGURE);poll();assert(remote_op==AUDIO_AS_RELEASE);
+        audio_result expected=failure==0 || failure==3?AUDIO_E_DATA:AUDIO_E_TIMEOUT;
+        if(failure==0) { reply_ready=1;reply_result=AUDIO_E_DATA; }
+        else if(failure==3)observation.fault=AUDIO_E_DATA;
+        else {
+            respond();
+            if(failure==1)now+=2000000; /* peer reply, native still references old channel */
+            else {
+                observation.ready=0;observation.associated=0;observation.retired=1;
+                poll();poll();assert(remote_op==AUDIO_AS_CONFIGURE);
+                now+=1000000; /* configuration response withheld */
+            }
+        }
+        now+=1000;assert(audio_ws63_host_poll()==expected);
+        assert(audio_get_state(context)==AUDIO_FAULTED && context->generation==media_gen);
+        assert(context->format.interval_us==TEST_PCM_PERIOD);
+        assert(audio_backend_complete(context,media_gen,context->token,AUDIO_OK)==AUDIO_E_STALE);
+        assert(audio_get_state(context)==AUDIO_FAULTED); /* late success cannot revive replacement */
+        if(failure!=2)assert(configuration_requests==configs && observation.associated==3);
+        /* Model actual lower-layer teardown before permitting fault rearm. */
+        quiescent_result=AUDIO_E_BUSY;assert(audio_ws63_host_rearm(parent_gen)==AUDIO_E_BUSY);
+        remote_op=reply_ready=0;quiescent_result=AUDIO_OK;
+        assert(audio_ws63_host_rearm(parent_gen)==AUDIO_OK);
+    }
     assert(events && !depth);puts("Public engine/platform/session coordinator models PASS; no RF/security acceptance");return 0;
 }

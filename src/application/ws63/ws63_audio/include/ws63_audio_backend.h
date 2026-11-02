@@ -23,7 +23,8 @@ typedef struct {
     void (*unlock)(void *user, uintptr_t key);
     int (*in_isr)(void *user);
     uint64_t (*now_us)(void *user);
-    /* Returning OK accepts an asynchronous operation. For STOP/RELEASE,
+    /* Returning OK accepts an asynchronous operation. For STOP/RELEASE and
+     * CONFIGURE from READY (which replaces the old native channel),
      * successful completion guarantees all native references are quiescent.
      * Failed/timed-out STOP MUST NOT be followed by unsafe buffer reclamation.
      * For DISCOVER success peer capability/security checks are backend duties. */

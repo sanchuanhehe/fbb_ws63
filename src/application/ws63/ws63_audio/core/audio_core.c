@@ -60,7 +60,11 @@ audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm
         c->pending = 1; c->dispatched = 0; c->completed = 0;
         c->operation = op; c->token++;
         c->pending_format = op == AUDIO_CONFIGURE ? *f : c->format;
-        c->operation_deadline = now(c) + (op == AUDIO_STOP ? 2000000u : 1000000u);
+        /* READY reconfiguration includes at most2s native retirement followed
+         * by1s configuration. The backend enforces each phase independently;
+         * retries cannot move this outer deadline. */
+        c->operation_deadline = now(c) + (op == AUDIO_CONFIGURE && c->state == AUDIO_READY ? 3000000u :
+            (op == AUDIO_STOP || op == AUDIO_RELEASE) ? 2000000u : 1000000u);
         if (op == AUDIO_STOP) { c->state = AUDIO_STOPPING; }
     }
     unlock(c,k); return r;
@@ -333,6 +337,16 @@ static void control_poll(audio_context *c, uint64_t t)
     }
     if (!c->completed && t < c->operation_deadline) { unlock(c,k); return; }
     audio_result r = c->completed ? c->completion : AUDIO_E_TIMEOUT;
+    if (r == AUDIO_OK && op == AUDIO_CONFIGURE && c->state == AUDIO_READY) {
+        /* A successful replacement certifies the same native quiescence as
+         * RELEASE. Retire old callbacks before publishing a new format and
+         * generation; old READY handles must never address the new channel. */
+        clear_quiescent(c);
+        unlock(c,k);tx_poll(c,t);k=lock(c);
+        if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED; }
+        else if(c->generation==UINT32_MAX) { r=AUDIO_E_RESOURCE;c->state=AUDIO_FAULTED; }
+        else ++c->generation;
+    }
     if (r == AUDIO_OK) {
         switch (op) {
         case AUDIO_DISCOVER: c->state = AUDIO_DISCOVERED; break;

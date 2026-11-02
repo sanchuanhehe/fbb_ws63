@@ -114,7 +114,12 @@ typedef struct {
 
 /* Thread-safe, nonblocking admission. Completion is asynchronous, emitted by
  * the single audio worker. Requests are not protocol-success indications.
- * STOP may be requested in a callback; poll/wait/reinitialization may not. */
+ * STOP may be requested in a callback; poll/wait/reinitialization may not.
+ * CONFIGURE from READY replaces the old channel: success invalidates its
+ * stream handles. It has a fixed3s outer deadline (retirement<=2s, configure
+ * <=1s); backend support/admission remains required. STOP/RELEASE allow2s.
+ * Unsupported configuration leaves the old format unchanged; a failure after
+ * destructive replacement begins may fault and require safe teardown. */
 audio_result audio_request(audio_context *ctx, audio_operation op, const audio_pcm_format *format);
 audio_result audio_submit(audio_context *ctx, audio_stream_handle stream,
                           const void *pcm, uint16_t length, uint64_t generated_us,

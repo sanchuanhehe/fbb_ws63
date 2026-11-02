@@ -1,3 +1,10 @@
+READY配置协调预算（2026-11-03，基线4c6feac8）
+  stack-ready-reconfigure-20261103-r1：backend request48B（原32），poll80B，
+  release_channel.isra.0为16B，core audio_poll64B；选定OPEN2432B不变。
+  SRAM输入76363B/可写76349B（+16B阶段状态及期限），非SRAM代码只读115607B。
+  无新增池、任务、堆或EM；硬件未执行。间接/ROM/上下文/异常仍排除，不能以
+  这些入口帧或模型结果证明最坏峰值。证据见configured-session-channel.txt。
+
 公开同父复用屏障预算（2026-11-03，基线b7f12039f）
   stack-public-reuse-20261103-r1：reuse32B、backend request32B、退休查询0B；
   选定OPEN2432B不变。SRAM输入76347B/可写76333B不变，非SRAM代码只读115285B。

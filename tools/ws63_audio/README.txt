@@ -4,6 +4,13 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+READY configuration coordinator regression uses the same sanitized host runner:
+normal peer RELEASE, actual retirement fence, CONFIGURE, new stream generation,
+bounded2s/1s phases, negative responses and late completions in G/T initiators.
+It retains one supported period per build. Passive coordination and endpoint
+parent retention are not hardware-validated; see configured-session-channel.txt.
+Inputs are C sources/SDK headers; outputs are retained host evidence under
+artifacts/. No flash, reset or device access occurs in this runner.
 Same-parent public reuse: test_host.py NEW --sanitize includes successful
 RELEASE -> explicit DISCOVER -> CONFIGURE/OPEN/START, real service retirement
 fences and stale media callbacks, in each fixed10/20ms model. It does not test

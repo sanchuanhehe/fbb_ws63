@@ -9,7 +9,8 @@ typedef struct {
     uint32_t parent_generation,generation,token,epoch,start_rejections;
     audio_operation operation;
     audio_pcm_format requested_format;
-    uint8_t attached,initiator,role,active,step,released;
+    uint64_t phase_deadline;
+    uint8_t attached,initiator,role,active,step,released,reconfiguring;
     audio_result fault;
     uint32_t stale_ingress;
 } audio_session_backend;

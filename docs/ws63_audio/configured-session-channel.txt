@@ -1,3 +1,42 @@
+READY CONFIGURE 的真实释放与媒体代次（2026-11-03）
+=================================================
+基线4c6feac8；本节与实现同次提交。M0～M5仍ACTIVE。
+发现核心允许READY CONFIGURE但成功后不推进媒体代次；平台原先全拒绝READY
+配置。如果只解除平台限制，旧READY句柄可继续指向替换后的通道。
+
+现在应用发起端（无线G或T）对已支持格式的READY CONFIGURE执行：正常对端
+SSAP RELEASE→等待实际关联解除→清本地AP→只读复用屏障→正常本地/对端
+CONFIGURE→验证两AP实际配置→公开完成。响应接受不等于资源退休，BUSY不
+重置计时或资源。对端拒绝、退休/配置超时、父链故障进入FAULTED，不能假装
+恢复已经释放的旧通道。静态不支持仍在破坏操作前拒绝并保留旧配置。
+
+核心仅在成功的READY替换完成时清退旧回调/映射、推进媒体代次并发布新格式；
+新ENABLE/START使用新代次，旧句柄及迟到完成不能污染新通道。STREAMING仍须先
+STOP。公开STOP/RELEASE上限2s（修正RELEASE原来仅1s）；READY CONFIGURE固定
+外层3s，backend分别限制退休2s、配置1s；轮询不能延长。失败保留仍借用的资源。
+后续跨周期父更新必须另行设计受界定的阶段预算，不能偷偷续期本轮契约。
+
+实际边界：未改变默认10ms/320B与显式20ms/640B单行准入；被动应用的READY
+CONFIGURE仍拒绝，旧被动逻辑继续跟随正常RELEASE。尚未接入实验端点重配置
+策略、被动端重新配置跟随及父链保留，也未调用parent_reconfigure。故这不是
+双板正常重配置通过，不能把一端协调模型当双方协议完成。
+
+验证：host-ready-reconfigure-20261103-r3，87/87 ASan+UBSan通过。覆盖两固定
+周期、无线G/T发起、释放响应早于退休、BUSY不续期、旧格式/句柄隔离、两类
+阶段超时、负响应、父故障和迟到成功。r1有两组旧测试写死generation==2失败，
+改为针对实际前代的递增/拒绝断言；r2/r3通过，原失败保留。未改验收门槛。
+默认SDK build-pcm-ready-reconfigure-node1-20261103-r1通过；实际ELF中
+configure内联入backend_poll，调用release_channel.isra.0及session_reuse，
+原公共调用链审计通过。签名固件SHA256：
+1ac707fcf48f95f7e1107469bc4119c2aea47d8b2e7109c1b36c7aa4dd68a2b1。
+stack-ready-reconfigure-20261103-r1：request48B（原32）、poll80B、共享释放
+helper16B、核心poll64B，选定OPEN2432B不变。组件SRAM输入76363B/可写76349B，
+增加16B阶段状态及期限，非SRAM代码只读115607B；不是全栈/RAM上界。
+硬件未执行，板上587ff4b7与已有FAIL不变。证据根ready-reconfigure-evidence-
+20261103-r1含源码补丁、构建/模型/静态报告、复现命令、哈希与独立校验。
+
+历史阶段记录：
+
 公开 RELEASE 后显式复用同父连接（2026-11-03）
 ================================================
 基线 b7f12039f；本节源码与文档同次提交，可用 git log -- 本文件定位。
