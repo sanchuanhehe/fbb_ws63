@@ -1,0 +1,84 @@
+"""Synthetic multi-channel evidence and counterexamples; not a radio run."""
+import struct
+import unittest
+import zlib
+from pcm_profile import expected_wire
+from pcm_reconfigure_evidence import reconfiguration_observation,reconfiguration_pair_observation
+import test_pcm_session_evidence as pcm_cases
+
+
+def trace(node):
+    lines=['[AUDIOPCM] RECONFIGURE_CONTRACT cycles=2 parent=1 period_us=10000 pcm_reconfigure=1 irq=0']
+    def event(op,state,g):lines.append(f'[AUDIOPCM] EVENT type=0 op={op} result=0 state={state} sync=0 generation={g} irq=0')
+    event(0,1,1);event(1,2,1)
+    for c,epoch in enumerate((1,5)):
+        g=1+2*c
+        if c:
+            if node==2:event(5,0,3);event(0,1,3)
+            event(1,2,3)
+        lines.extend([f'[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=1 epoch={epoch} irq=0',
+            f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=1 epoch={epoch} role={node-1} handle=0 associated=3 tx=1 rx=1 observed_generation=1 status=32896 irq=0 wire={expected_wire(10000+c*10000).hex()} map=ffffffffffffffffff0f'])
+        event(2,3,g);event(3,4,g);event(4,3,g+1)
+        q,a,r=(0,0,c+1) if node==1 else (c+1,c+1,0)
+        lines.append(f'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued={q} term_ack={a} term_rx={r} term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0')
+        lines.append(pcm_cases.TxCreditEvidence().trace().decode().rstrip())
+    event(5,0,5)
+    for c in range(2):
+        g=1+2*c;start=1000000+c*4000000;end=start+3100000
+        lines.append(f'[AUDIOPCM] CYCLE_WINDOW index={c} generation={g} start_us={start} end_us={end} period_us=10000 bytes=320 irq=0')
+        count=5*(c+1);consumed=4*(c+1)
+        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+1000} end_us={end} submitted={count} received={count} consumed={consumed} tx_error={count} bad=0 duplicate=0 zero=0 skipped=0 rejected=0 accepted={count} delivered={count} cancel_before=0 cancel_after={c+1} tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
+        for f in range(4):
+            base=(0x8002 if node==1 else 0x1001)+(g-1)*4
+            pcm=struct.pack('<160H',*((base+f*160+i)&65535 for i in range(160)))
+            lines.append(f'[AUDIOPCM] CYCLE_SAMPLE cycle={c} generation={g} seq={f} frame={f} crc={zlib.crc32(pcm):08x} capture_us={start+f*10000} irq=0')
+    return ('\n'.join(lines)+'\n').encode()
+
+
+class ReconfigureEvidence(unittest.TestCase):
+    def test_pair_does_not_require_equal_local_epochs_or_claim_air_ack(self):
+        a=reconfiguration_observation(trace(1),1,3000)
+        b=reconfiguration_observation(trace(2).replace(b'epoch=5',b'epoch=6'),2,3000)
+        boards={'a':{'node':1,'reconfiguration_observation':a},'b':{'node':2,'reconfiguration_observation':b}}
+        r=reconfiguration_pair_observation(boards);self.assertTrue(r['pass']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(len(r['delivery']),4)
+        b['cycles'][0]['delta']['received']=6
+        self.assertFalse(reconfiguration_pair_observation(boards)['checks']['delivery_bounds'])
+        b['cycles'][0]['delta']['received']=5
+        b['channels'][1]['map']='00'*10
+        self.assertFalse(reconfiguration_pair_observation(boards)['pass'])
+    def test_two_channels_retire_separately_without_tx_success_claim(self):
+        for node in (1,2):
+            r=reconfiguration_observation(trace(node),node,3000)
+            self.assertTrue(r['pass'],r['checks']);self.assertFalse(r['full_acceptance'])
+            self.assertEqual([c['epoch'] for c in r['channels']],[1,5])
+            self.assertEqual([c['tx']['ledgers'][0]['collected'] for c in r['channels']],[5,5])
+
+    def test_missing_duplicate_stale_and_bad_ownership_fail(self):
+        for node in (1,2):
+            data=trace(node)
+            for line in data.splitlines(True):
+                with self.subTest(node=node,line=line[:80]):
+                    self.assertFalse(reconfiguration_observation(data.replace(line,b'',1),node,3000)['pass'])
+                    self.assertFalse(reconfiguration_observation(data+line,node,3000)['pass'])
+            for old,new in [(b'epoch=5',b'epoch=1'),(b'free=2',b'free=1'),(b'collected=5',b'collected=4'),
+                            (b'txpd=0',b'txpd=1'),(b'bytes=320',b'bytes=640'),(b'period_us=10000',b'period_us=5000'),
+                            (b'generation=3',b'generation=1'),(b'irq=0',b'irq=1'),(b'status=32896',b'status=0'),
+                            (b'pcm_reconfigure=1',b'pcm_reconfigure=0'),(b'cancel_after=2',b'cancel_after=1'),
+                            (b'delivered=10',b'delivered=9'),(b'tx_used=0',b'tx_used=1')]:
+                self.assertFalse(reconfiguration_observation(data.replace(old,new),node,3000)['pass'],(old,new))
+            self.assertFalse(reconfiguration_observation(data+b'[AUDIOCTRL] FAIL reason\n',node,3000)['pass'])
+            samples=[x for x in data.splitlines(True) if b'CYCLE_SAMPLE ' in x]
+            old=samples[4].split(b' crc=')[1].split()[0];stale=samples[0].split(b' crc=')[1].split()[0]
+            self.assertFalse(reconfiguration_observation(data.replace(samples[4],samples[4].replace(old,stale)),node,3000)['pass'])
+
+    def test_scope_never_mixes_two_retirement_ledgers(self):
+        data=trace(1);scope=b'[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=1 epoch=5 irq=0\n'
+        self.assertFalse(reconfiguration_observation(data.replace(scope,b''),1,3000)['checks']['channel_retirement'])
+        for duration in (True,0,1001,None):self.assertFalse(reconfiguration_observation(data,1,duration)['pass'])
+
+    def test_lifecycle_must_bracket_actual_native_ownership(self):
+        data=trace(1)
+        for marker in (b'SERVICE_CHANNEL_READY ',b'SERVICE_CHANNEL_RETIRED ',b'[AUDIOPCM] TX_LEDGER ',b'[AUDIOPCM] CYCLE_SAMPLE '):
+            line=next(l for l in data.splitlines(True) if marker in l)
+            self.assertFalse(reconfiguration_observation(line+data.replace(line,b'',1),1,3000)['pass'])

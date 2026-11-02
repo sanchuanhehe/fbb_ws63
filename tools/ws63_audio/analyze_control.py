@@ -288,6 +288,10 @@ def analyze(out, *, result_path=None):
                 boards[sn]['application_stop_observation']=application_stop_checks(pcm_raw,expected['node'],expected['pcm_stop_test_node'],service_row,expected.get('pcm_preinit_stop_probe',False))
             if expected.get('pcm_restart_experiment'):
                 boards[sn]['restart_observation']=restart_observation(pcm_raw,expected['node'])
+            if expected.get('pcm_reconfigure_experiment'):
+                from pcm_reconfigure_evidence import reconfiguration_observation
+                boards[sn]['reconfiguration_observation']=reconfiguration_observation(
+                    pcm_raw,expected['node'],expected.get('pcm_duration_ms'))
             boards[sn]['pcm_epoch_offset']=None if pcm_offset is None else manifest.get('reset_offsets',{}).get(sn,0)+pcm_offset
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
@@ -385,6 +389,9 @@ def analyze(out, *, result_path=None):
             'iob_start_maps_match':same_map if establish else None,
             'iob_reject_payload_matches':same_iob if iob_audit else None,
             'opposite_native_roles':opposite_roles if role_audit else None,'boards':boards}
+    if any(e.get('pcm_reconfigure_experiment') for e in manifest['expected_boards'].values()):
+        from pcm_reconfigure_evidence import reconfiguration_pair_observation
+        result['reconfiguration_pair_observation']=reconfiguration_pair_observation(boards)
     injection=manifest.get('fault_injection')
     if injection:
         result['fault_pool_observation']={}

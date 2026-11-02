@@ -1,3 +1,19 @@
+Two-channel observation (not full reconfiguration acceptance)
+  pcm_reconfigure_evidence.py is imported by analyze_control.py for explicit
+  pcm_reconfigure_experiment manifests. It scopes actual native records by
+  SERVICE_CHANNEL_SCOPE, reuses TX credit checking, verifies public generations,
+  sampled callback PCM and local CYCLE_WINDOW, then compares peer wire/map and
+  termination totals. Local epochs need not equal the peer's epochs.
+  Dependencies: Python3 stdlib and existing sibling evidence helpers.
+  Read-only input: raw UART plus expected build metadata under a campaign.
+  Output: reconfiguration_observation per board and a separate pair observation.
+  Run: python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_reconfigure_evidence
+  No flash/reset/device access. Existing global gates and historical results
+  remain unchanged; full_acceptance is false even when these observations pass.
+  Complete multi-channel method/RX ownership and timed consumption remain open.
+  Hardware evidence and precise limitations: configured-session-channel.txt.
+
 Normal same-format reconfiguration fixture (experimental, default OFF)
   build_audio.py NEW --control-node NODE --service-db --service-properties
     --service-config --service-channel --pcm-session --pcm-reconfigure

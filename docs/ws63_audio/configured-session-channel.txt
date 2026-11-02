@@ -1,3 +1,72 @@
+同父链两轮实际 PCM 与分通道观测（2026-11-03；固件源码0cde6e6c）
+===============================================================
+Goal ACTIVE，原总验收FAIL保持。本阶段真正执行了两块板的同格式正常重配置，
+不是10↔20、完整单播工程或M5通过；不以局部观测pass替代总门槛。
+
+安装：23121301/G/application node1使用build-pcm-reconfigure-node1-20261103-r1；
+23121305/T/node2使用build-pcm-reconfigure-node2-20261103-r2。签名哈希见下节，
+本轮metadata重新核对一致，两次reset_exit/flash_exit均0。不是独立Flash全量读回。
+对应flash-pcm-reconfigure-node{1,2}-20261103-r1；仅既定应用分区和nRESET。
+未操作其他USB板、WS73E重枚举或GTTE。烧录前两UART空闲，无其他WS63实验。
+
+采集control-pcm-reconfigure-20261103-r1，连续60.123805s，各两轮3s、320B/10ms：
+                              301/G/node1           305/T/node2
+公共媒体代次                  1→3→最终5             1→3→最终5
+同父generation=1原生epoch      1→4                   1→5
+每轮提交/装载/退休/收集        300/300/300/300        304/304/304/304
+每轮正式应用RX                299                   300
+每轮数字消费/停止后取消        293/6                 297/3
+最终TXPD/缓冲/在途             0/0/0                 0/0/0
+每轮credit归还                 2                     2
+应用bad/duplicate/zero         0/0/0                 0/0/0
+Host栈peak/current/size        2904/480/8192         2904/480/8192
+
+- 一端正常READY CONFIGURE触发真实RELEASE并重新协商OPEN；对端保留父链完成
+  公共RELEASE/DISCOVER、新配置及新START。各自原生epoch不同是本地事务计数，
+  不能要求相等。两轮各自的wire及map在两端相同，第二轮map确实变化且一致。
+- 每轮终止T发起/ACK、G接收；累计计数分别1、2。最终双方PCM_CONFIG_CLOSE及
+  native_disconnect=1、detach_failed=0。没有通过调试器写anchor或中途复位换轮。
+- 每端每轮四个正式回调CRC，独立重建16份样本全部匹配新媒体代次的PCM；应用
+  总bad/duplicate为0。不是独立抓取/校验全部PCM载荷，也不是所有缓冲越界证明。
+- 301原生queued/delivered/released=608，服务seen608/stopped8/pushed600，周期
+  交付600；公共ingress600/reject_state2/accepted598/delivered598。305对应原生
+  600、服务/周期600、公共600，无状态拒绝。缺少正式交付的10帧已定位到本地
+  状态门控，不能把这个差额称为10帧空口丢失；2次公共拒绝的精确启停先后仍待查。
+- 每轮node1回调/对端提交=299/304=98.3553%，反向300/300；这个原始比值包含
+  启停边界，不能当作稳态按期限交付率，也不能宣称达到99.9%要求。正常停止时
+  取消的未消费帧单独保留，消费数量不等于校准后的100ms端到端通过。
+- 所有TX结果仍UNCONFIRMED；退休日志/credit归还不被重新解释为空口ACK。
+  无跨端时钟相减、无新增端到端延迟合格结论。8KiB栈短测未溢出不是全路径上界。
+
+工具增量及独立验证：
+- pcm_reconfigure_evidence.py按真实SERVICE_CHANNEL_SCOPE拆两段，复用tx_credit_checks，
+  不把第二段改写成epoch1再喂给旧校验器。公共生命周期须包住真实READY/退休；
+  CYCLE_WINDOW及CYCLE_SAMPLE按代次/本地窗口校验，CYCLE累计差值与各段TX账本
+  对账。配对比较每段wire/map及累计终止计数；保留原始回调/提交比值。
+- 这是独立分维度观测。尚未覆盖完整多channel标准方法/最终RX所有权验收及
+  校准消费期限。analyze_control仍令pcm_reconfiguration_evidence_supported=false，
+  旧单通道门槛不放宽，原control-result.json不覆盖。不能把其单通道数量不符
+  等同于本次硬件未建第二通道，也不能把新局部pass当成整个原FAIL已解决。
+- 独立新输出independent-reconfiguration-ledger-r2.json：两端局部及配对观测pass，
+  full_acceptance=false，整体仍FAIL。所有原始日志、campaign/reset命令保留。
+- tools-reconfigure-ledger-20261103-r6.log：117项工具模型回归通过；缺行/重复行、
+  陈旧代次、错CRC、资源未释放、跨通道混账、错误顺序/角色/map均有反例。主机
+  合成记录单列，未制造硬件通过。无C变更/新固件构建。旧56fba734两板报告仍逐项相同。
+
+复现（仓库根目录；烧录/采集会修改设备；仅使用已授权的两板）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD OUT --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW
+--node1-build artifacts/ws63-audio/build-pcm-reconfigure-node1-20261103-r1
+--node2-build artifacts/ws63-audio/build-pcm-reconfigure-node2-20261103-r2
+--client-serial 23121301 --seconds 60 --full-window（合为一行）
+只读重放：python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+证据根artifacts/ws63-audio/reconfigure-hardware-evidence-20261103-r1保存summary、
+精确工具源码/patch、哈希索引、verification及实际提交commit.json；原M0～M5不变。
+
+后续：补完整多channel方法/所有权观测，核查启停公共入口的2次状态拒绝；交换
+角色复测。接着完成正常父周期切换10↔20、安全、普通SLE、校准时延及长测。
+本次没有角色交换、远端故障恢复、应用主动取消、5ms/2.5ms、加密或第三方验收。
+
 同格式正常重配置端点候选（2026-11-03；基线cb71d1584）
 ====================================================
 Goal ACTIVE；本节是可构建的两轮同格式实验入口，不是两板或M0～M5通过。
