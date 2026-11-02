@@ -1647,7 +1647,10 @@ Radio retirement snapshots
   retirement even when the outer service remains FAULTED. One report per bound
   generation, Host task only, before rebind. A nonzero result is missing/failed
   evidence, not zero loss. Existing radio_sync_observation checks each recorded
-  generation; it does not prove that all expected generations are present.
-  Cross-check against campaign/session identities, particularly fault/rearm runs.
+  generation and, when TX_RAW_SCOPE exists, requires the same retired-generation
+  inventory. Missing old fault records cannot pass using only a clean new stream.
+  Without that inventory, checks cover standalone records only. Cross-check
+  campaign/session identities as well; missing both record types is not proof
+  that a session never existed. Historical archived analyses remain unchanged.
   Existing control_campaign.py, analyze_control.py and host tests remain the
   entry points. No new firmware option or device command; see radio-sync-watch.txt.

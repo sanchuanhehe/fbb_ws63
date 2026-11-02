@@ -393,3 +393,54 @@ these are local reservations, not full paths, IRQ cost or runtime watermarks.
 Evidence560 hashed files:radio-fault-snapshot-build-evidence-20261102-r1/result.json.
 Reproduce with the build/test/stack/timer commands above using fresh names,
 then verify_evidence.py index on this result. No hardware acceptance yet.
+
+Fault snapshot hardware verification — 2026-11-02
+------------------------------------------------
+Source083e4d8921285e9c079c262df547c6f53b38576d, signed images listed above.
+Both successful application flash records match image/package hashes. Same
+G305/T301 mapping, unchanged500 parent timeout field,320B/10ms,60ms cache and
+two credits. Campaign control-pcm-radio-fault-snapshot-reset-server-20261102-r1:
+90s capture, T nRESET1000ms after both formal STARTs; actual reset command
+asserts100ms/releases100ms and exited0. Natural observation end90.180143s.
+No prehost failure appears in this repeat; original run remains preserved.
+
+G old parent1 now reports before REARM: result0,closed159,missing36,losses1,
+recovered0,invalid0,lost1,expired0. Delivery reports dropped0/resyncs0/lost1.
+G new parent2 reportsclosed6030 and all loss/invalid flags0. Fresh T boot-local
+parent1 reportsclosed6028 and all loss flags0. Thus old fault statistics are
+actually retained; the clean new parent is no longer the only available record.
+This confirms observed missing-radio supervision through a real peer reset;
+it does not prove an in-place RF search/rebuffer or measured32-event transition
+time. The terminal36 missing groups are not a time-stamped transition sample.
+Native fault/retirement occurred before the watch's1s lost-state expiry.
+
+Old G accepted146, formalRX/consumed108, bad/duplicate0, zero-fill30, fault-3.
+Explicit REARM_POOLS shows owned native/public resources0,credit2 before new
+identity. New G parent/core2 submits6000, formalRX5999, consumes5993, errors/
+duplicate/zero0. Rebooted T submits6004, formalRX6000, consumes5997, errors/
+duplicate/zero0. Both final public pools0/credit2; stack peaks2920/3140 of8192.
+The independent survivor observer validates old quiet ownership, new identity,
+formal callback CRC samples and final public pools. It does not supply the old
+missing full TX ledger or prove all vendor heap/task/Controller memory balance.
+
+RECOVERY_BEGIN5310ms after local fault; recovered formal PCM8226ms after fault.
+local_fault_to_rx_within_5s remainsfalse; peer-ready timestamp/E2E remain
+unverified. Successful reporting did not improve recovery latency. There was
+no in-place resync (resyncs0), so the rebuffer path still requires hardware tests.
+
+Independent exact archived full replay remainsFAIL. Added read-only generation
+coverage check requires RX_RADIO to cover every available TX_RAW_SCOPE parent,
+rejecting missing/malformed/duplicate retirement inventories. Old prior run's
+G parent1 omission now correctly fails this scoped check; its original archived
+result is untouched. Without a TX inventory, only individual records are checked;
+absence of both record types cannot prove that no session existed.43 Python
+regression tests pass; standalone counter consistency is never RF acceptance.
+
+602 hashed files:radio-fault-snapshot-reset-server-evidence-20261102-r1/
+release.json,recovery.json,radio-coverage.json,independent-replay.json and logs,
+including both flashes, build index, original UART and separate observer source.
+Commands above apply with the radio-fault-snapshot build/run names and a new
+output path; hardware fault option remains --reset-server-after-stream-ms 1000.
+Next: independently trace parent timeout/termination and safe drain latency,
+then controlled initial-parameter comparison; keep the500-field baseline.
+Do not change native timer constants or release uncertain ownership to hit5s.

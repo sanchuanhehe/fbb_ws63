@@ -711,4 +711,3 @@ Fault radio report follow-up, 2026-11-02 (base308c99c29)
   ROM/indirect calls, interrupt/context costs, alignment/heap/vendor/EM.
   74 sanitized host groups PASS; no runtime hardware watermark for this candidate
   yet. Evidence:radio-fault-snapshot-build-evidence-20261102-r1/result.json.
-

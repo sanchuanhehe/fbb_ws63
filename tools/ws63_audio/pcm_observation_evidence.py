@@ -8,8 +8,12 @@ def radio_sync_observation(data):
     fields='result generation closed missing losses recovered invalid lost expired'.split()
     pattern=(r'\[AUDIOPCM\] RX_RADIO '+' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
     rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    retired=[int(g) for g in re.findall(rb'\[AUDIOPCM\] TX_RAW_SCOPE generation=(\d+) returned=\d+ overflow=\d+ irq=0\r?\n',data)]
+    scope_count=data.count(b'[AUDIOPCM] TX_RAW_SCOPE ')
     checks={'complete':bool(rows) and len(rows)==data.count(b'[AUDIOPCM] RX_RADIO '),
             'unique_generations':len({r['generation'] for r in rows})==len(rows),
+            'retired_scope_coverage':not scope_count or (len(retired)==scope_count and
+                len(set(retired))==len(retired) and set(retired)=={r['generation'] for r in rows}),
             'owner_and_bounds':True,'state_accounting':True}
     for r in rows:
         checks['owner_and_bounds'] &= (r['result']==0 and r['generation']>0 and

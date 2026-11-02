@@ -20,6 +20,20 @@ def trace(missing=(),extra_pd=0):
 
 
 class Observations(unittest.TestCase):
+    def test_radio_scope_requires_old_fault_generation(self):
+        from pcm_observation_evidence import radio_sync_observation
+        old=b'[AUDIOPCM] RX_RADIO result=0 generation=1 closed=159 missing=36 losses=1 recovered=0 invalid=0 lost=1 expired=0 irq=0\n'
+        fresh=b'[AUDIOPCM] RX_RADIO result=0 generation=2 closed=6000 missing=0 losses=0 recovered=0 invalid=0 lost=0 expired=0 irq=0\n'
+        scopes=(b'[AUDIOPCM] TX_RAW_SCOPE generation=1 returned=154 overflow=0 irq=0\n'
+                b'[AUDIOPCM] TX_RAW_SCOPE generation=2 returned=6000 overflow=0 irq=0\n')
+        self.assertTrue(radio_sync_observation(scopes+old+fresh)['pass'])
+        for raw in (scopes+fresh,scopes+old,scopes+old+fresh+old,
+                    scopes.replace(b'generation=2',b'generation=1')+old,
+                    scopes.replace(b'irq=0',b'irq=1')+old+fresh):
+            self.assertFalse(radio_sync_observation(raw)['pass'])
+        # Without a retirement inventory this is only standalone record validity.
+        self.assertTrue(radio_sync_observation(old)['pass'])
+
     def test_radio_sync_records(self):
         from pcm_observation_evidence import radio_sync_observation
         clean=b'[AUDIOPCM] RX_RADIO result=0 generation=1 closed=6000 missing=0 losses=0 recovered=0 invalid=0 lost=0 expired=0 irq=0\r\n'
