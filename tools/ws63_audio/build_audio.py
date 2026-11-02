@@ -13,6 +13,7 @@ import time
 from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
 from parent_timeout import verify_linked_timeout
+from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
@@ -543,6 +544,7 @@ def main():
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
     p.add_argument('--startup-policy',choices=('legacy-delay','ready-gate'),default='legacy-delay',help='PCM boot prerequisite experiment; default retains3s delay')
+    p.add_argument('--initial-parent-interval-us',type=int,choices=(10000,20000),help='PCM-only: establish this parent interval, then normally update to the10ms PCM baseline; not640B support')
     p.add_argument('--parent-timeout-ms',type=int,choices=(2000,5000),help='explicit initial public parent timeout;2000ms is experimental, default5000ms')
     p.add_argument('--pcm-duration-ms',type=int,help='explicit single-stream duration1000..86400000ms, multiple of10; excludes failure/stop/restart/fragment fixtures')
     p.add_argument('--pcm-media-loss-node',type=int,choices=(1,2),help='test-only: one1500ms Host media drop after20 admitted frames on selected node; requires recovery, excludes other injections')
@@ -557,6 +559,8 @@ def main():
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
     if a.iob_open_lead_events is not None and not (a.service_channel and a.pcm_session):p.error('--iob-open-lead-events requires service-channel PCM')
+    if a.initial_parent_interval_us is not None and not a.pcm_session:p.error('--initial-parent-interval-us requires PCM')
+    if a.initial_parent_interval_us==20000 and (a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):p.error('initial20ms parent experiment excludes other failure/restart fixtures')
     if a.startup_policy=='ready-gate' and not a.pcm_session:p.error('--startup-policy ready-gate requires PCM')
     if a.parent_timeout_ms is not None and not a.control_node:p.error('--parent-timeout-ms requires --control-node')
     if a.pcm_duration_ms is not None:
@@ -618,6 +622,7 @@ def main():
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
     env['WS63_AUDIO_IOB_OPEN_LEAD_EVENTS']=str(a.iob_open_lead_events or 40)
+    env['WS63_AUDIO_INITIAL_PARENT_US']=str(a.initial_parent_interval_us or 10000)
     env['WS63_AUDIO_PARENT_TIMEOUT_MS']=str(a.parent_timeout_ms or 5000)
     env['WS63_AUDIO_HCI_FRAGMENT_PROBE']=str(int(a.hci_fragment_probe))
     env['WS63_AUDIO_SERVICE_PROPERTIES']=str(int(a.service_properties))
@@ -671,7 +676,9 @@ def main():
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
     if a.service_channel:linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
-    if a.control_node:verify_linked_timeout(raw.read_bytes(),a.parent_timeout_ms or 5000)
+    if a.control_node:
+        verify_linked_timeout(raw.read_bytes(),a.parent_timeout_ms or 5000)
+        linked_initial_interval(raw.read_bytes(),a.initial_parent_interval_us or 10000)
     for suffix in ('.elf','.map','.bin','-sign.bin'):
         shutil.copy2(base/('ws63-liteos-app'+suffix),out/(prefix+suffix))
     shutil.copy2(base/'mconfig.h',out/'mconfig.h')
@@ -767,6 +774,7 @@ def main():
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
+        'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
         'pcm_duration_ms':a.pcm_duration_ms or (1000 if a.pcm_restart else 3000),
         'pcm_duration_explicit':a.pcm_duration_ms is not None,

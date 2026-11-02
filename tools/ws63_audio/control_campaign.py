@@ -14,6 +14,7 @@ from hardware_session import ROOT, Session
 from provenance import repository_state
 from analyze_control import analyze
 from parent_timeout import paired_timeout
+from parent_update_evidence import paired_initial_interval
 from commissioning import paired_policy, paired_open_lead
 from startup import paired_startup
 
@@ -122,6 +123,7 @@ def main():
                       'pcm_commissioning':m.get('pcm_commissioning'),
                       'pcm_startup':m.get('pcm_startup'),
                       'iob_open_lead_events':m.get('iob_open_lead_events'),
+                      'initial_parent_interval_us':m.get('initial_parent_interval_us'),
                       'parent_timeout_ms':m.get('parent_timeout_ms'),
                       'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
@@ -147,6 +149,7 @@ def main():
             p.error('explicit duration must match on both boards')
         if a.seconds*1000<durations[0]+15000:p.error('capture must cover duration plus15s setup/cleanup margin')
     try:
+        initial_interval=paired_initial_interval(expected)
         timeout_profile=paired_timeout(expected)
         commissioning_policy=paired_policy(expected)
         open_lead_profile=paired_open_lead(expected)
@@ -159,11 +162,11 @@ def main():
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
-              'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
+              'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
@@ -217,7 +220,7 @@ def main():
                     # Preserve the full observation interval, including failure
                     # cleanup and late events. Never turn injection into PASS.
                     continue
-                reason=capture_stop_reason(current,bool(partial_fixture or loss_fixture))
+                reason=capture_stop_reason(current,bool(partial_fixture or loss_fixture or initial_interval==20000))
                 if reason:
                     manifest['termination_reason']=reason
                     if reason=='control_complete':session.collect(1)

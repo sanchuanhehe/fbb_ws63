@@ -10,6 +10,7 @@ from pcm_session_evidence import duration_observation, application_stop_checks, 
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
 from parent_timeout import timeout_observation
+from parent_update_evidence import update_observation
 from commissioning import protocol_checks, POLICY, open_timing_observation
 from startup import startup_observation
 from pathlib import Path
@@ -97,6 +98,8 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
+        if expected.get('initial_parent_interval_us') is not None and expected.get('pcm_session_audit'):
+            boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role)
         if expected.get('pcm_commissioning') is not None:
             checks['pcm_commission_policy_supported']=pcm_session and expected['pcm_commissioning']==POLICY
             # This version actually omits the diagnostic transaction; do not

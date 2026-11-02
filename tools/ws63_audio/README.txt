@@ -4,6 +4,17 @@ WS63 audio build and verification tools
 Run from the repository root. New run names must not already exist. Generated
 files go under artifacts/ws63-audio/<name>; no outputs belong in tools/.
 Stage status, ABI notes and acceptance limits: docs/ws63_audio/.
+Initial-parent update fixture: add --initial-parent-interval-us 20000 to the
+normal service-channel PCM build command. Both initial public connection APIs
+request20ms; the real session owner must update to10ms before baseline PCM.
+Default remains10ms. Build only writes artifacts; serial_flash.py flashes and
+control_campaign.py resets the authorized pair. Use matching node builds and
+90s capture for60s PCM; initial20ms keeps the full capture even after failures.
+parent_update_evidence.py is a read-only analyzer helper, requires Python3,
+consumes declared build profile + UART and emits parent_update_observation in
+analyze_control.py JSON. It never changes the PCM verdict. Test with
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_update_evidence.
+Details, ABI boundaries and evidence: docs/ws63_audio/parent-update-owner.txt.
 Configuration admission regression: test_host.py NEW --sanitize covers actual
 service owner/session full and staged rejection/rollback, AP ordering and
 reentrant policy guards. Requires CMake/Clang; outputs retained source, test

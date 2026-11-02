@@ -92,14 +92,21 @@ audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t p
             if(channel.role)return AUDIO_E_BUSY;
             r=ws63_parent_update_begin(&parent_update,&channel,connection,interval,now);
             if(r==AUDIO_OK) {
-                osal_printk("[AUDIOCTRL] PARENT_UPDATE_REQUEST generation=%u conn=%u acb=%u interval=%u timeout=%u irq=0\r\n",
-                    owner.generation,connection,channel.acb,interval,parent_update.timeout_native);
+                osal_printk("[AUDIOCTRL] PARENT_UPDATE_REQUEST generation=%u conn=%u acb=%u from_interval=%u interval=%u timeout=%u irq=0\r\n",
+                    owner.generation,connection,channel.acb,parent_update.observed.reference.interval_ticks,interval,parent_update.timeout_native);
                 return AUDIO_E_BUSY;
             }
         }
     }
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK)return parent_fail(r);
+    if(parent_update.generation==owner.generation && parent_update.state==WS63_PARENT_APPLIED)
+        osal_printk("[AUDIOCTRL] PARENT_UPDATE_APPLIED generation=%u conn=%u notified=%u api=%u status=%u interval=%u latency=%u timeout=%u before_seq=%u after_seq=%u requested_us=%llu poll_us=%llu observed_us=%llu confirmed_us=%llu irq=0\r\n",
+            owner.generation,connection,parent_update.notified,parent_update.api_status,parent_update.callback_status,
+            parent_update.completion.interval,parent_update.completion.latency,parent_update.completion.supervision,
+            parent_update.reference_sequence,parent_update.observed.reference.sequence,
+            (unsigned long long)parent_update.requested_us,(unsigned long long)parent_update.completed_us,
+            (unsigned long long)parent_update.observed.reference.observed_us,(unsigned long long)uapi_tcxo_get_us());
     parent_session.ready=1;channel.parent_update_pending=0;
     osal_printk("[AUDIOCTRL] PARENT_PREPARED generation=%u conn=%u acb=%u role=%u interval=%u sequence=%u requested=%u irq=0\r\n",
         owner.generation,connection,channel.acb,channel.role,interval,

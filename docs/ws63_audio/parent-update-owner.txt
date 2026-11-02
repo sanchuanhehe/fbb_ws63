@@ -1,3 +1,59 @@
+Initial20ms-to10ms hardware fixture (2026-11-03, source parent598c6b8ff)
+===================================================================
+Fixed-profile work6d471ee6f and both60s mappings are retained separately. Their
+PARENT_PREPARED requested=0 proved only an already-matching10ms parent.
+
+build_audio.py --initial-parent-interval-us20000 now explicitly sets BOTH
+normal public advertising and initiating connection parameters to160 native
+125us ticks. The default remains10000us/80ticks. PCM service capability, SDU,
+radio profile,60ms cache and2credits remain320B/10ms. The production preparation
+manager then has to perform an actual SDK20ms->10ms update before OPEN; no
+Controller memory or debugger anchor is injected. This is a prerequisite
+experiment, not640B support or same-parent10ms<->20ms audio reconfiguration.
+
+The build checks the linked initial-interval marker; paired capture rejects
+mismatched profiles and archives its declared configuration. Initial20ms runs
+retain the complete requested observation window on failure, including late
+retirement/recovery; no early FAIL is erased. Other failure/restart fixtures
+are excluded by the build option. Baseline10ms remains the default.
+Task logs record actual pre-update interval, accepted request, copied callback,
+fresh observed sequence/time and APPLIED before PARENT_PREPARED. The manager's
+existing completed_us stores poll-entry time, not a timestamp after snapshot
+acquisition. New logs distinguish poll_us, observed_us and confirmed_us; tools
+require requested<=poll<=observed<=confirmed and confirmation before the local
+2s guard. r1 candidates predate this naming/measurement correction, never flashed;
+r2 is the actual hardware candidate. No cross-device latency is inferred. The receive
+callback remains a bounded copy/wake. Native FSM absence and existing Host
+queue/timer/notification fences are unchanged; none are inferred from OK alone.
+parent_update_evidence.py adds a scoped observation, not a relaxed PCM gate.
+It requires G's actual160->80 change/completion/fresh reference, T's actual80
+readiness, ordering before formal START and eventual operation retirement.
+Its status alone is not a complete resource audit; the existing ledgers remain.
+
+Host/build validation (hardware not yet executed for this increment):
+- host-parent-initial20-20261103-r2:81 ASan/UBSan groups PASS.
+- parent-update-evidence-tests-20261103-r3.log:47 tool tests PASS, including
+  no-op vs actual change, forged/missing/late callback, stale reference, wrong
+  identity/profile/role, duplicates and missing retirement rejection.
+- build-pcm-parent-initial20-node1-20261103-r2 signed
+  849782d0181893651b72ef6ba36f7296b38f38c34487c680c4c1733ed6d249e5
+- build-pcm-parent-initial20-node2-20261103-r2 signed
+  0ac90c77f1b3d897e1665b36be66119852270c39e8bb92a19b98b2c54977b4e2
+- build-control-parent-initial-default-20261103-r2 signed
+  10c38664b869ef082288c085524d775aa1dbe316c88f51d43d5c8f94cf2dacd8
+  This non-PCM build retains10ms, not hardware SLE acceptance.
+- stack-parent-initial20-20261103-r2:parent_prepare frame160B,selected OPEN2432B,
+  component SRAM74810B. Not a whole-task/whole-RAM peak bound.
+Evidence root artifacts/ws63-audio/parent-initial20-evidence-20261103-r1:
+retained commands/source/tool snapshots, manifest hashes and verification.
+Reproduce existing PCM build command below plus --initial-parent-interval-us20000
+(use a space before20000); then the normal control_campaign command with90s
+capture for60s PCM. This run resets devices and requires matching flashed images.
+Main goal staysACTIVE. A future successful20->10 update still leaves10->20,
+640B native data/fragmentation, full reconfiguration/security/SLE/M5 unproven.
+
+Earlier session integration record:
+
 Session integration increment (2026-11-02, source parent e4c0facd5)
 ================================================================
 The session now owns a persistent manager. audio_control registers the actual
