@@ -2,6 +2,14 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-03 faulted media reporting follow-up (hardware pending)
+  stack-fault-phase-report-20261103-r1: poll272B -> radio_report_if_quiet96B ->
+  tx_ledger_report208B now nest after actual media retirement on either outcome.
+  Adds96B on this reporting path; not on selectedOPEN2432B or RX recorder48B.
+  SRAM inputs75838B unchanged.85 host groups/two20ms builds pass; no corrected
+  firmware hardware watermark yet. Installeda4639145 trial had twoSTALE failures,
+  not a normal close; see rx-phase-observation.txt for retained RF evidence.
+
 2026-11-03 bounded error snapshot candidate (hardware pending)
   stack-rx-error-snapshot-20261103-r1 from build-pcm20-rx-error-node1-20261103-r1:
   selectedOPEN2432B; RX recorder48B and task report208B unchanged, new reader32B.

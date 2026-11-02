@@ -10,7 +10,7 @@ audio_result audio_service_properties_check_ap(uint8_t,uint16_t,uint8_t,const ui
 int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
 static unsigned transport_calls,source_phase_calls;
-static unsigned radio_reports,radio_delivery_reports,phase_reads;
+static unsigned radio_reports,radio_delivery_reports,phase_reads,ledger_reports,error_reports;
 static audio_result phase_result=AUDIO_E_STATE;
 static char last_radio[256];
 static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
@@ -67,6 +67,8 @@ int osal_printk(const char *f,...)
         va_list ap;va_start(ap,f);int n=vsnprintf(last_radio,sizeof(last_radio),f,ap);va_end(ap);
         assert(n>0 && (size_t)n<sizeof(last_radio));
     }
+    if(strstr(f," TX_LEDGER ")) { assert(!irq && tid==15);++ledger_reports; }
+    if(strstr(f," RX_ERROR ")) { assert(!irq && tid==15);++error_reports; }
     if(strstr(f," RX_RADIO_DELIVERY ")) { assert(!irq && tid==15);++radio_delivery_reports; }
     return 0;
 }
@@ -108,11 +110,11 @@ static void failed_radio_report(void)
     /* Bounded report fixture only: not a simulated successful radio recovery.
      * Preserve FAULTED and borrowed resources while crossing the real report
      * boundary; the earlier normal session exercises actual owner teardown. */
-    unsigned reports=radio_reports,reads=phase_reads;
+    unsigned reports=radio_reports,reads=phase_reads,ledgers=ledger_reports,errors=error_reports;
     channel=(ws63_service_channel){.bound=1,.task=15,.generation=11,.media_enabled=1,
         .fault=AUDIO_E_TIMEOUT,.native={.handle=3,.state=WS63_CHANNEL_FAULTED},
         .tx_final_valid=1};
-    reported_radio=0;phase_result=AUDIO_OK;
+    reported_radio=reported_retired=0;phase_result=AUDIO_OK;
     radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
     channel.native.native_retired=1;channel.tx_open=1;
     radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
@@ -128,18 +130,20 @@ static void failed_radio_report(void)
     irq=1;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);irq=0;
     tid=16;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);tid=15;
     channel.busy=1;assert(audio_service_session_channel_poll()==AUDIO_E_CONTEXT);channel.busy=0;
-    assert(radio_reports==reports && phase_reads==reads);
-    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+1 && reported_radio);
+    assert(radio_reports==reports && phase_reads==reads && ledger_reports==ledgers && error_reports==errors);
+    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+2 && reported_radio);
     assert(strstr(last_radio,"result=0 generation=11 closed=64 missing=32 losses=1 recovered=0 invalid=0 lost=1 expired=0 irq=0"));
-    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+1);
+    radio_report_if_quiet();assert(radio_reports==reports+1 && phase_reads==reads+2);
     assert(channel.native.state==WS63_CHANNEL_FAULTED && channel.fault==AUDIO_E_TIMEOUT);
+    assert(ledger_reports==ledgers+1 && error_reports==errors+1 && !reported_retired);
     /* A failed read has the requested generation and explicit error, never a
      * synthetic zero-loss success. Rebinding resets this report latch. */
     reported_radio=0;channel.generation=12;phase_result=AUDIO_E_STATE;
-    radio_report_if_quiet();assert(radio_reports==reports+2 && phase_reads==reads+2);
+    radio_report_if_quiet();assert(radio_reports==reports+2 && phase_reads==reads+4);
     assert(strstr(last_radio,"result=-3 generation=12 closed=0"));
     radio_report_if_quiet();assert(radio_reports==reports+2);
     assert(radio_delivery_reports==radio_reports);
+    assert(ledger_reports==ledgers+2 && error_reports==errors+2);
 }
 
 #ifdef WS63_AUDIO_PCM_SESSION

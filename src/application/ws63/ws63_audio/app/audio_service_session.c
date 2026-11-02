@@ -450,6 +450,7 @@ static __attribute__((noinline)) void tx_raw_report(void)
 /* Shared report workspace, serialized by channel's Host owner. No live pointer
  * escapes either report and neither report invokes an application callback. */
 static ws63_iob_rx_phase_stats phase;
+static __attribute__((noinline)) void tx_ledger_report(void);
 static __attribute__((noinline)) void radio_report_if_quiet(void)
 {
     /* Faulted channels deliberately retain FAULTED rather than reporting a
@@ -459,9 +460,11 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
     if(reported_radio || !channel.media_enabled || !channel.tx_final_valid ||
        !channel.native.native_retired || channel.tx_open || channel.rx.initialized ||
        channel.rx_epoch_active || channel.rx.stats.used || channel.rx.busy)return;
+    reported_radio=1; /* Once after real media retirement, even if FAULTED. */
+    tx_ledger_report(); /* Preserve counters/phase before generation reuse. */
     memset(&phase,0,sizeof(phase));
     audio_result r=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
-    reported_radio=1; /* Failed reads are explicit evidence, never zero loss. */
+    /* Failed reads are explicit evidence, never zero loss. */
     osal_printk("[AUDIOPCM] OPEN_TIMING generation=%u epoch=%u role=%u %s seen=%u queued_us=%llu proposed_us=%llu accepted_us=%llu constructed_us=%llu ready_us=%llu reference=%u instant=%u irq=0\r\n",
         channel.generation,channel.open_timing.epoch,channel.role,ws63_service_channel_open_profile(),channel.open_timing.seen,
         (unsigned long long)channel.open_timing.queued,(unsigned long long)channel.open_timing.proposed,
@@ -596,7 +599,6 @@ audio_result audio_service_session_channel_poll(void)
             owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
-        if(channel.media_enabled)tx_ledger_report();
     }
     return peer.failed?AUDIO_E_DATA:r;
 }

@@ -1207,7 +1207,11 @@ before the experiment's new startup. Invalid earlier runs remain retained failur
 
 Bounded RX phase evidence (existing campaign/replay)
   BOOT rx_error=1 additionally declares RX_ERROR plus the first4 RX_ERROR_ROW
-  snapshots per owner, independent of periodic samples. Existing offline analyzer
+  snapshots per owner, independent of periodic samples. Normal and faulted media
+  retirement emit the report once after resource quiet; FAULTED stays FAULTED.
+  Multi-session fault captures retain raw per-generation records; the existing
+  single-session phase verifier must not be treated as a recovery verdict.
+  Existing offline analyzer
   validates ownership/counts/omitted rows/status/bounds and explicitly marks all
   error RX clocks untrusted. Schedule mismatch is retained for investigation.
   No extra script/dependency/device access; current capture tools retain raw UART
