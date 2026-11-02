@@ -1,3 +1,51 @@
+交换复位对象：G幸存的180s连续观察（2026-11-03）
+================================================
+固件仍为684be3388，两端沿用下节相同build/签名SHA，没有重新构建或烧录。
+采集工具和源码核验基线1dd09e63e；工作区既存.gitignore和20个iso_probe文件未触碰。
+本次只复位已授权的两板并采集，没有打断已有实验。命令与下节相同，目录改为
+control-pcm20-reset-server-20261103-r1，故障参数改为
+--reset-server-after-stream-ms 300，其余仍--client-serial 23121301 --seconds 180
+--full-window。campaign.json确认T305在双方正式START后被复位一次、exit0，
+连续观察180.0735s。初始G/T映射未交换；本次交换的是被复位对象。
+
+实测与边界：
+- G301代次1在父事件映射入口返回STATE(-3)，START_FAULT stage1，event80、
+  local38900/fine0，前值event79/local38740/fine0。这是受控失联后的首拒绝，
+  不推定event_map内部具体分支，更不外推解释历史非注入STALE。
+- G旧submitted72=programmed71+cancelled1=collected72，programmed=returned71。
+  REARM_POOLS中公开TX/RX、native RX、TXPD、buffers、queued/inflight/completed
+  全0，credit2；保持旧会话静止屏障后才启用代次2。本地故障检测到正式RX3631ms。
+  尚无独立对端ready时间，不能据此判定peer-ready起点的5s或端到端延迟通过。
+- 恢复会话约60s正常结束：G/T提交3000/3001，正式RX2997/2999，消费2994/2997，
+  补零2/1，拒绝0/1；内容错误/重复均0。每端四条640B样本CRC独立匹配，不能
+  称为所有帧独立抓取。计数原样保留，不将3001改成3000或掩盖缺帧/补零。
+- 恢复后两组TX账本submitted=programmed=returned=collected，free2、其余队列0。
+  T终止ACK1，G收到term_rx1；两端正常SERVICE_CHANNEL_RETIRED均先于对应账本，
+  native/TX/RX/关联/队列/TXPD/buffers均0。G故障延期报告完整性检查通过。
+- 双方恢复后RX各一条bit0错误，均event44；T跟踪163/163生效，busy165，
+  invalid/pending/fault0、最大5us。G终态RX_PUBLIC是旧+新累计3028交付，不是
+  恢复后2997的替代值。新代START_FAULT stage0不代表全栈所有出口已覆盖。
+- TX +0x08 bit13仍均0，保持UNCONFIRMED；Host栈采样峰2920/8192、overflow0。
+  180s内未再出现非注入STALE，但未证明根因解决，也未完成100次恢复/长测。
+
+独立复核（均为已有工具，不改门槛）：
+python3 tools/ws63_audio/pcm_recovery_evidence.py RUN --output RUN/recovery-observation.json
+python3 RUN/analyze_control.py RUN --output RUN/independent-replay.json
+RUN为上述完整采集路径。恢复观察exit0，仅表示G正式回调恢复、旧/新池静止、
+样本CRC及延期报告各自检查通过；zero_fill_free=false、full_acceptance=false。
+归档全量analyzer exit1，与原control-result.json逐字段一致，整体FAIL保留。
+T日志包含受控重启的多次BOOT，不能切片后替换全量验收结果；额外恢复后子会话
+CRC/退休顺序在summary中明确标注范围。91项证据SHA256匹配，仅证明文件完整性。
+
+证据：artifacts/ws63-audio/control-pcm20-reset-server-20261103-r1/含UART、命令、
+设备与故障metadata、原结果及独立重放；start-fault-server-hardware-evidence-20261103-r1/
+含summary.json、派生摘要脚本、evidence-index.json、verification.json，并索引两端
+既有构建/烧录metadata。本节提交号用git log -- docs/ws63_audio/fault-recovery.txt定位。
+后续优先定位供给等待/缺帧及非注入STALE，保留两个credit与60ms缓存；正常10↔20
+重配置、安全、普通SLE及M0～M5原门槛继续未完成。受控恢复没有替代这些工作。
+
+以下为上一轮及历史记录：
+
 首故障候选的180s受控复位结果（2026-11-03，固件684be338）
 =====================================================
 两端已安装build-pcm20-start-fault-node{1,2}-20261103-r1；应用烧录/复位均exit0，

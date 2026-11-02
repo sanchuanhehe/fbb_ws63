@@ -1,3 +1,13 @@
+684be338交换故障对象实测（2026-11-03）
+=====================================
+同固件连续180s复位T305，G301在父事件映射入口记录stage1/STATE(-3)，event80、
+local38900、前一event79/local38740，fine均0。旧资源归零后3631ms正式恢复RX，
+后续约60s正常结束。双方恢复后各一条RX bit0错误，均event44；T跟踪163/163，
+busy165，invalid/pending/fault0，最大5us。新代stage0仅指首故障边界没有记录。
+G/T回调2997/2999、补零2/1，保持原FAIL/UNCONFIRMED。不是非注入STALE根因证明，
+也不根据相同event44直接归因。完整证据及91项哈希见fault-recovery.txt首节和
+start-fault-server-hardware-evidence-20261103-r1；先前失败和计数未覆盖。
+
 684be338两板首故障实测（2026-11-03）
 =================================
 180s连续受控G复位已完成。T受控失联明确stage1/event_map、相邻粗时刻差160tick；
