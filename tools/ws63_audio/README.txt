@@ -1522,7 +1522,7 @@ Native security notification fence
 Parent parameter ABI / notification fence
   python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
   Read-only; uses the pinned SDK Host/Common/Controller archives and bundled
-  RV32 binutils. Input version/symbol mismatches fail closed. Saves44 selected
+  RV32 binutils. Input version/symbol mismatches fail closed. Saves63 selected
   functions, full object disassembly/relocations, hashes and commands under
   artifacts/ws63-audio/NEW. No flash, reset, runtime-memory read or parameter
   change. Selection is mutually exclusive with --security and other modes.
@@ -1654,3 +1654,13 @@ Radio retirement snapshots
   that a session never existed. Historical archived analyses remain unchanged.
   Existing control_campaign.py, analyze_control.py and host tests remain the
   entry points. No new firmware option or device command; see radio-sync-watch.txt.
+
+Initial connection / termination timeout audit
+  --parameters also extracts default-connect packing, native timeout get/set/check,
+  terminate request/timeout/ACK and disconnect completion. audit_timer.py additionally
+  pins btc_timer_set/cancel and dts_read_clock_in_10ms, saves btc-timer-rom.asm and
+  btc-clock-rom.asm including its register-reading helper. Same Python3/RV32 tools,
+  input versions, fresh artifact outputs and read-only behavior as above. No device
+  writes, reset or flashing. Symbols/instruction evidence is not live timer proof.
+  See reconnect-manager.txt for the500-unit baseline, standard units, reason13
+  ambiguity and the proposed200-unit paired hardware comparison.

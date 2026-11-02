@@ -511,3 +511,79 @@ Partial6 hardware follow-up, source9da3fa96 (2026-11-02)
   only node1 fault at prefix63 plus the observed attached companion state; it does
   not prove prefixes1..5 or opposite initiator, every callback interleaving, or
   pre-CONNECTED cancel. Current boards retain these diagnostic images. Goal ACTIVE.
+
+Initial parent timeout and termination wait ABI (2026-11-02)
+  Motivation:083e4d892 real T reset, control-pcm-radio-fault-snapshot-reset-server-
+  20261102-r1, survivor G starts recovery5310ms after fault and first formal PCM
+  callback8226ms after fault. Old pools quiet before generation2; local5s target
+  fails. These are survivor-clock intervals, not independently measured peer-ready
+  recovery. Original FAIL and500-unit baseline remain unchanged.
+
+  Read-only audit:abi-parent-default-timeout-20261102-r2 (63 function sections,
+  original objects/relocations) and timer-parent-timeout-20261102-r3 (083e node1
+  ELF, original pinned ROM). Verified Host SHA256:
+    b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+  Controller:
+    017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+  ROM:
+    22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db
+  Standard T/XS10002-2025 V2.2.0 PDF SHA256:
+    2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7
+  Text SHA256:
+    19c117b710a66ca24a17defb6f90e77a62481675eba7cdbc6a3665fdc7a07ad5
+  Both standard hashes independently rechecked. Printed p93 asynchronous basic
+  information timeout and7.3.2.35/7.3.2.62 use10ms. Public update header agrees;
+  default-connect header alone does not explicitly specify unit.
+
+  Direct instructions and relocations (offsets relative to named function):
+  - sle_srv_cm.c.obj:sle_default_connection_param_set+0x72 loads public+12,
+    +0x74/+0x7a packs bytes11/12; +0x7e enters normal private-parameter API.
+    sapi_gle_private_connection_param_set_request copies13 bytes into queued
+    ownership. gle_private_connection_param_set+0x1e calls default-config setter.
+  - gle_cm_config.c.obj:gle_set_hci_default_connect_param+0x32..0x3a copies packed
+    timeout bytes into g_hci_connect_param+42/+43 without scaling. Vendor init
+    default508 is overridden by application's explicit500. Establish request
+    copies the60-byte default configuration before packing command0xff9401.
+  - evt_task_gle_acb.c.obj:get_timeout+0xa reads env+70; set_timeout+0xe writes it.
+    check_timeout active branch+0x12..0x1c multiplies env+70 by80 for the native
+    clock comparison (80*125us=10ms). Inactive branch uses env+84*6, reason28;
+    do not apply the active-timeout calculation to acquisition failures.
+  - lm_gle_acb_disc.c.obj:lm_gle_send_terminate_process sends LLCP terminate at
+    +0xa, advances FSM and restores queued messages, then +0x46 calls get_timeout,
+    +0x4e passes that unchanged in a2, +0x52 selects timer0xb0043, +0x5a tailcalls
+    btc_timer_set. Terminate timeout handler assigns reason13 at+0xe/+0x10 and
+    proceeds through native ICB notification/event shutdown. HCI disconnect
+    request acceptance is a separate status notification, not cleanup completion.
+  - ROM btc_timer_set0x134516 retains a2, clamps range, then0x13458a calls
+    dts_read_clock_in_10ms0x1364ce;0x13458e adds requested count to that clock.
+    Clock routine calls dts_ble_read_halfslot_rounded_clock then shifts4 bits;
+    retain full helper disassembly, do not infer register frequency merely from
+    its symbol name. Unit conclusion also uses native*80 and local standard.
+
+  Inference:configured parent500 can supply a5s native termination wait. This
+  matches the observed delayed retry but is NOT live proof of which timeout fired.
+  Host gle_hci_command_rtx+0x58 also reports13; reason13 alone is ambiguous. No
+  Controller timer, resource fence or application stop deadline was patched.
+  Native IOB initial legacy+48 also copies parent timeout; a future initial-timeout
+  comparison therefore changes both parent and inherited IOB supervision, not an
+  isolated arbitrary recovery delay. Log actual native PARENT timeout per session.
+
+  Next controlled comparison:explicit initial2000ms versus retained5000ms through
+  normal public connect/announce configuration, paired builds and linked profile
+  marker.2000ms leaves nominal room for32*10ms loss detection plus1s resync policy;
+  that arithmetic is design margin, not a scheduler/security-path timing bound.
+  Keep320B/10ms,60ms cache,2 credits,250ms/1s/4s reconnect backoff and safe retirement
+  unchanged. Need normal and peer-reset hardware, swapped roles, actual negotiated
+  timeout, formal callback/CRC/consumption, complete old resources and latency.
+  Initial API acceptance must not be reported as active parameter confirmation.
+
+  Reproduce (read-only; new output names required):
+    python3 tools/ws63_audio/audit_service_abi.py NEW --parameters
+    python3 tools/ws63_audio/audit_timer.py artifacts/ws63-audio/build-pcm-radio-fault-snapshot-node1-20261102-r1 NEW
+    python3 -m unittest discover -s tools/ws63_audio -p test_timer_audit.py
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parent-timeout-abi-evidence-20261102-r1/result.json
+  Timer audit/model pass;142 listed evidence files indexed. First manual verifier
+  incorrectly treated a function-disassembly hash as an object hash and failed;
+  corrected check validates functions against .asm and objects against manifest's
+  separate objects map. Original manifests are unchanged. No new flash/reset or
+  hardware acceptance in this milestone. M0-M5 remain ACTIVE.

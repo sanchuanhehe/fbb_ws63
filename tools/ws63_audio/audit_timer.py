@@ -46,10 +46,16 @@ def main():
         pairs=[l.split() for l in CFG.read_text().split('[Function]',1)[1].splitlines() if l.strip() and not l.lstrip().startswith('#')]
         if pairs[8]!=['timer_update_timers_time','timer_update_timers_time_patch']:raise ValueError('patch layout changed')
         symbols=run('symbols.txt',[TOOL/'riscv32-linux-musl-nm','-S',elf]);syms={m[2]:int(m[0],16) for m in re.findall(r'^([0-9a-f]+)\s+(?:[0-9a-f]+\s+)?([A-Za-z])\s+(\S+)$',symbols,re.M)}
-        for name,addr in {'uapi_timer_create':0x10a76c,'uapi_timer_start':0x10a816,'uapi_timer_stop':0x10a8da,'timer_process_timers':0x10a344}.items():
+        for name,addr in {'uapi_timer_create':0x10a76c,'uapi_timer_start':0x10a816,'uapi_timer_stop':0x10a8da,'timer_process_timers':0x10a344,
+                          'btc_timer_set':0x134516,'btc_timer_cancel':0x1345ba,
+                          'dts_read_clock_in_10ms':0x1364ce}.items():
             if syms.get(name)!=addr:raise ValueError('timer entry changed: '+name)
         report['packed_patch']=patch_check(binary.read_bytes(),syms['timer_update_timers_time_patch'])
         run('timer-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x10a2e4','--stop-address=0x10abc0',a.rom])
+        # Controller termination uses its own ROM timer, not the public PCM
+        # deadline lease. Preserve its actual conversion for timeout audits.
+        run('btc-timer-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x134410','--stop-address=0x1346e6',a.rom])
+        run('btc-clock-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x13648e','--stop-address=0x1364d6',a.rom])
         for name in ['timer_patch_init','hal_timer_v150_get_current_value_ram','timer_update_timers_time_patch']:
             run(name+'.asm',[objdump,'-d','--disassemble='+name,elf])
         report['pass']=True

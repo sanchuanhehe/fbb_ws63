@@ -103,6 +103,11 @@ SECURITY_CONTROLLER = (
     'evt_task_gle_iob_config_enc','evt_task_gle_iob_init','evt_task_gle_iob_fill_txpd',
 )
 PARAMETER_FUNCTIONS = (
+    'sle_default_connection_param_set','uapi_gle_private_connection_param_set',
+    'sapi_gle_private_connection_param_set_request','gle_private_connection_param_set_request',
+    'gle_private_connection_param_set','gle_set_hci_default_connect_param',
+    'gle_get_hci_connect_param','gle_hci_connect_param_init',
+    'gle_access_link_establish_request','gle_access_link_release_request',
     'sle_update_connect_param','uapi_gle_connection_param_update',
     'sapi_gle_connection_param_update_request','gle_connection_param_update_request',
     'gle_connection_param_update','gle_access_link_connect_param_update',
@@ -119,6 +124,9 @@ PARAMETER_FUNCTIONS = (
     'gle_access_link_update_response',
 )
 PARAMETER_CONTROLLER = (
+    'evt_task_gle_acb_get_timeout','evt_task_gle_acb_set_timeout','evt_task_gle_acb_check_timeout',
+    'lm_gle_hci_disc_act','lm_gle_send_terminate_process','lm_gle_acb_disc_with_terminate_act',
+    'lm_gle_acb_terminate_to_act','lm_gle_acb_terminate_ack_act','lm_gle_acb_send_disc_cmp',
     'em_dynamic_config','em_dynamic_config_max_em_size_16k',
     'em_dynamic_config_max_em_size_32k','em_offset_calc',
     'evt_task_gle_acb_get_interval','evt_task_gle_acb_set_interval',
