@@ -1,4 +1,7 @@
 import unittest
+import json
+from pathlib import Path
+import tempfile
 from parent_update_evidence import linked_initial_interval, paired_initial_interval, update_observation
 
 
@@ -15,6 +18,35 @@ def capture(initial=20000, role=0):
 
 
 class ParentUpdateEvidence(unittest.TestCase):
+    def test_full_analyzer_attaches_observation_after_role_and_board(self):
+        from analyze_control import analyze
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            expected = {}
+            for node, role in ((1, 0), (2, 1)):
+                sn = str(node)
+                expected[sn] = {'node': node, 'pcm_session_audit': True,
+                    'service_channel_audit': True, 'llcp_binding_audit': True,
+                    'initial_parent_interval_us': 20000}
+                raw = capture(role=role).replace(b'BOOT candidate',
+                    f'BOOT ws63-audio-control-node-{node}'.encode())
+                raw += f'[AUDIOCTRL] LLCP_BOUND acb=0 role={role} generation=1 host_tid=15\n'.encode()
+                (p / f'{sn}.uart.bin').write_bytes(raw)
+            (p / 'campaign.json').write_text(json.dumps({'expected_boards': expected}))
+            r = analyze(p)
+            self.assertFalse(r['pass'])  # Parent evidence cannot waive PCM.
+            for sn, board in r['boards'].items():
+                self.assertTrue(board['parent_update_observation']['pass'])
+                self.assertEqual(board['native_role'], int(sn)-1)
+                self.assertFalse(board['checks']['pcm_callback_counts'])
+            for value in expected.values():
+                del value['initial_parent_interval_us']
+            (p / 'campaign.json').write_text(json.dumps({'expected_boards': expected}))
+            legacy = analyze(p)
+            for sn, board in legacy['boards'].items():
+                self.assertNotIn('parent_update_observation', board)
+                self.assertEqual(board['checks'], r['boards'][sn]['checks'])
+
     def test_configuration_identity(self):
         self.assertIsNone(paired_initial_interval({'a': {}, 'b': {}}))
         for n in (10000, 20000):
@@ -46,13 +78,25 @@ class ParentUpdateEvidence(unittest.TestCase):
                               (b'observed_us=200', b'observed_us=99'),
                               (b'confirmed_us=210', b'confirmed_us=2000100'),
                               (b'observed_us=200', b'observed_us=211'),
-                              (b'poll_us=190', b'poll_us=201'),
+                              (b'poll_us=190', b'poll_us=99'),
+                              (b'poll_us=190', b'poll_us=211'),
                               (b'conn=7 notified', b'conn=8 notified'),
                               (b'fault=0', b'fault=-6'), (b'irq=0', b'irq=1'),
                               (b'PARENT_UPDATE_RETIRED', b'NO_RETIREMENT')):
             self.assertFalse(update_observation(raw.replace(before, after), 20000, 0)['pass'], before)
         for bad in (b'', raw+raw, raw+b'[AUDIOCTRL] PARENT_PREPARED invalid\n', raw+b'[AUDIOCTRL] FAIL x\n'):
             self.assertFalse(update_observation(bad, 20000, 0)['pass'])
+
+    def test_native_sample_can_precede_host_poll(self):
+        raw = capture()
+        for observed in (100, 180, 190, 200, 210):
+            self.assertTrue(update_observation(raw.replace(b'observed_us=200',
+                f'observed_us={observed}'.encode()), 20000, 0)['pass'])
+        # The native reference age bound is 100ms, independently of the 2s
+        # operation deadline. Preserve both bounds rather than dropping age.
+        for confirmed, expected in ((100200, True), (100201, False)):
+            self.assertEqual(update_observation(raw.replace(b'confirmed_us=210',
+                f'confirmed_us={confirmed}'.encode()), 20000, 0)['pass'], expected)
 
 
 if __name__ == '__main__':

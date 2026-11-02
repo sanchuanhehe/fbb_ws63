@@ -15,6 +15,12 @@ consumes declared build profile + UART and emits parent_update_observation in
 analyze_control.py JSON. It never changes the PCM verdict. Test with
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_update_evidence.
 Details, ABI boundaries and evidence: docs/ws63_audio/parent-update-owner.txt.
+Observed timestamps belong to cached native events and may precede Host poll;
+the helper enforces their own freshness/deadline bounds, not poll<=observation.
+Full-analyzer tests cover both roles and keep primary PCM checks unchanged.
+For an older capture whose post-processing crashed, preserve its original
+tools/console and use analyze_control.py RUN --output NEW_JSON; do not replace
+raw logs or invent an original verdict. See parent-update-hardware.txt.
 Configuration admission regression: test_host.py NEW --sanitize covers actual
 service owner/session full and staged rejection/rollback, AP ordering and
 reentrant policy guards. Requires CMake/Clang; outputs retained source, test

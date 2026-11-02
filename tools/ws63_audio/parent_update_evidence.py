@@ -66,7 +66,13 @@ def update_observation(raw, initial_us, role):
                 q['timeout'] == a['timeout'] > 0 and a['notified'] == 1 and
                 a['api'] == a['status'] == a['latency'] == 0 and
                 a['after_seq'] == r['sequence'] and a['before_seq'] != a['after_seq'] and
-                0 < a['requested_us'] <= a['poll_us'] <= a['observed_us'] <= a['confirmed_us'] and
+                # observed_us is stamped by evt_task_gle_acb_save_time_info,
+                # then copied by the Host snapshot. It can precede poll entry
+                # or arrive between poll entry and its IRQ exclusion. Neither
+                # ordering establishes application clock calibration.
+                0 < a['requested_us'] <= a['poll_us'] <= a['confirmed_us'] and
+                a['requested_us'] <= a['observed_us'] <= a['confirmed_us'] and
+                a['confirmed_us'] - a['observed_us'] <= 100000 and
                 a['confirmed_us'] - a['requested_us'] < 2000000)
     return {'scope': 'one initial20ms-to10ms update or baseline no-op, task readiness and retirement only; not10ms-to20ms,640B,full reconfiguration or PCM acceptance',
             'pass': all(checks.values()), 'checks': checks, 'initial_us': initial_us,

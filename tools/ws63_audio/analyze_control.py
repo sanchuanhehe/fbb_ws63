@@ -98,8 +98,6 @@ def analyze(out, *, result_path=None):
             'method_peer_error':data.count(b'METHOD_COMPLETE ')==1 and len(re.findall(rb'METHOD_COMPLETE generation=1 handle=65535 result=-11 peer_error=4 len=0 expected_rejection=1 irq=0',data))==1,
             'native_cleanup':len(cleanup)==1 and all(int(n)>=2 for n in cleanup[0]),
         }
-        if expected.get('initial_parent_interval_us') is not None and expected.get('pcm_session_audit'):
-            boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role)
         if expected.get('pcm_commissioning') is not None:
             checks['pcm_commission_policy_supported']=pcm_session and expected['pcm_commissioning']==POLICY
             # This version actually omits the diagnostic transaction; do not
@@ -265,6 +263,8 @@ def analyze(out, *, result_path=None):
             checks.update(live_checks)
         checks['restart_manifest']=bool(expected.get('pcm_restart_experiment'))==(b'restart=1' in pcm_raw)
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if expected.get('initial_parent_interval_us') is not None and pcm_session:
+            boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role)
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row

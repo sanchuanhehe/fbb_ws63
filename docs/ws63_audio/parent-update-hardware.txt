@@ -1,0 +1,81 @@
+真实父连接参数更新后的 PCM 阶段验证
+===================================
+2026-11-03，固件源码 b4c4e4a39；M0～M5 ACTIVE。
+范围：正常公开连接先建立20ms父链，再由实际SDK更新为10ms，随后运行原有
+320B/10ms双向PCM60秒。没有修改无线23/46槽、保护约束、60ms缓存或2credit。
+这不是20ms/640B音频、10→20更新或同父链反复重配置验收。
+
+本轮 G=23121301 / T=23121305，既有实验均结束后才烧录和复位。
+固件（artifacts/ws63-audio/下；ELF/map/源码与构建命令在同目录）：
+- build-pcm-parent-initial20-node1-20261103-r2，signed SHA256
+  849782d0181893651b72ef6ba36f7296b38f38c34487c680c4c1733ed6d249e5
+- build-pcm-parent-initial20-node2-20261103-r2，signed SHA256
+  0ac90c77f1b3d897e1665b36be66119852270c39e8bb92a19b98b2c54977b4e2
+- 两个flash-pcm-parent-initial20-node{1,2}-20261103-r1/metadata.json均
+  flash_exit=reset_exit=0，仅写0x230000应用分区，未覆盖原ROM/Flash备份。
+
+原始实验：control-pcm-parent-initial20-20261103-r1，完整90秒采集。
+G正常请求 from_interval=160 interval=80 timeout=200；实际SDK完成
+notified=1/api=0/status=0，interval=80/latency=0/timeout=200。
+原生参考sequence51→62，T随后确认interval80。G本地request→confirmed
+210173us，confirmed时采样年龄3860us；两者是本机事件计时，不是跨端时延。
+只有完成及新参考后才PREPARED/OPEN/START，两端正常PARENT_UPDATE_RETIRED
+ready=1/fault=0；G requested=1，T requested=0。T的0不是漏更新，而是未发起
+本地请求、独立核对对端协商的实际生效参数。
+
+正式数据及清理结果（G/T）：
+- 提交6000/6005，正式应用RX6000/6000（各1920000字节），数字消费5994/5997。
+  bad、duplicate、zero、skipped、rejected、rx_late/reordered/overflow均0。
+  端点逐帧校验，另有四个采样CRC独立核对；无ISR应用回调。
+- 本地RX→消费最大68727/60247us；没有跨端校准误差上界，不能判<=100ms
+  E2E通过。原始双向计数6000/6000、6000/6005含停止边界，不能直接作为
+  稳态按期限交付率或推定5个空口丢包。缓冲停机取消不算成功消费。
+- native submitted=programmed=returned=collected各6000/6005；queued/inflight/
+  DONE=0/free=2，公开池归零/credit2；TXPD/buffers/关联/排队/在途均0。
+- TX结果全部UNCONFIRMED，旧字段tx_error=6000/6005不是已证实空口失败。
+  退休点+0x08 bit13本轮全0，没有证明WS63 TXPLD_FLUSH语义。
+- 退休→Host取出平均590/316us，最大2820/968us；资源归还不依赖空口成功。
+- T发终止并收到ACK，G收到终止；双方native_disconnect=1/detach_failed=0。
+- G父参数请求queue queued=executed=1，T为0；参数通知提交/完成G1/1、T2/2。
+  两端选定HCI命令submitted=retired=removed=1；定时器G创建/删除2/2、T1/1。
+  pending/faults=0，真实覆盖了创建/删除，但到期executed=0，不计超时路径通过。
+- Host阶段/运行期采样峰值两端2920/8192B，overflow0；不作为完整最坏路径上界。
+
+分析器纠正及结果边界
+---------------------
+采集完整结束后原工具UnboundLocalError（native_role尚未初始化），没有生成
+原始control-result.json。console及采集时Python工具原件保留，不将此报错
+描述为硬件协议失败，也没有伪造原始PASS/FAIL文件。
+原helper另错误要求poll<=observed；缓存事件采样允许早于Hostpoll。
+纠正依据及49项工具测试见parent-update-owner.txt。
+independent-replay-current.json使用修复后工具，parent_update_observation和
+duration_observation两端PASS；总判定仍FAIL，失败主项均为
+pcm_callback_counts（旧短窗口计数）和pcm_tx_success（TX未确认）。
+archived-parent-observation.json保留旧helper的G false/T true。
+independent-legacy-main-checks.json为原归档分析器，仅在临时manifest移除
+新增initial_parent_interval_us字段避开崩溃；两端主checks与当前重放逐项
+相同，见independent-main-check-comparison.json。未放宽PCM门槛。
+
+复现命令（在仓库根；烧录和campaign会修改/复位设备）
+----------------------------------------------------
+python3 tools/iso_probe/serial_flash.py 23121301 \
+  artifacts/ws63-audio/build-pcm-parent-initial20-node1-20261103-r2 \
+  artifacts/ws63-audio/NEW_FLASH_G --entry ws63-audio
+python3 tools/iso_probe/serial_flash.py 23121305 \
+  artifacts/ws63-audio/build-pcm-parent-initial20-node2-20261103-r2 \
+  artifacts/ws63-audio/NEW_FLASH_T --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+  --node1-build artifacts/ws63-audio/build-pcm-parent-initial20-node1-20261103-r2 \
+  --node2-build artifacts/ws63-audio/build-pcm-parent-initial20-node2-20261103-r2 \
+  --client-serial 23121301 --seconds 90
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/NEW_RUN \
+  --output artifacts/ws63-audio/NEW_RUN/independent-replay.json
+重放只读原始证据，写独立输出；总FAIL时退出1是预期，不能因此抹去正式RX。
+49项主机工具测试：PYTHONPATH=tools/ws63_audio python3 -m unittest \
+  test_parent_update_evidence test_commissioning test_pcm_session_evidence test_pcm_recovery_evidence
+
+证据索引：parent-initial20-hardware-evidence-20261103-r1/，包含原始日志、
+烧录元数据、构建证据索引、工具和文档快照及SHA-256独立校验。
+下一步：交换实际参数更新角色；F3负配置空口拒绝、真实640B分片/容量/调度及
+正常重配置，故障更新取消/超时，安全、完整普通SLE与原M5长测仍未完成。
+保持320B/10ms能力限制；没有开放5ms、2.5ms或通过编码测试宣称640B支持。

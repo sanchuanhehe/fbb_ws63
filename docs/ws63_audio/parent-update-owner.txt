@@ -1,3 +1,34 @@
+Native observation timestamp correction (2026-11-03)
+===================================================
+b4c4e4a39 hardware records exposed a mistaken observation-tool ordering, not
+a failed native update: requested_us=2625919, poll_us=2836021,
+observed_us=2832232, confirmed_us=2836092. In ws63_native_llcp.c,
+evt_task_gle_acb_save_time_info stamps observed_us when the native ACB event
+is observed; reference_locked_at copies that cached sample and rejects ages
+over AUDIO_RADIO_REFERENCE_MAX_AGE_US=100000. It does not resample TCXO into
+observed_us at Host poll time. An event may precede poll entry or arrive before
+poll's IRQ exclusion. The initial requested<=poll<=observed assertion below
+was therefore wrong. No firmware or native admission rule is changed.
+
+The independent helper now requires requested<=poll<=confirmed AND
+requested<=observed<=confirmed, reference age at confirmation<=100ms and
+confirmation-request<2s, together with the existing identity/sequence/callback/
+retirement checks. This retains both freshness and deadline rejection.
+49 tool tests PASS (parent-update-evidence-tests-20261103-r5.log), including
+samples before/at/after poll, future/pre-request timestamps, 100ms boundary,
+missing/malformed/late completion and retirement. The full analyzer also used
+native_role and boards[sn] before initializing them. Observation attachment now
+follows role parsing and board creation; a full-entry two-board model guards
+this and checks that adding the observation changes no primary PCM checks.
+Original capture analyzer and post-capture UnboundLocalError are retained;
+that crash produced NO original result JSON. Separate replay files preserve
+both the original helper's G-side false result and corrected observations.
+The archived full analyzer with only initial_parent_interval_us removed in a
+temporary manifest yields exactly the same primary checks and aggregate FAIL
+as current replay. No raw data or original analyzer was overwritten.
+PCM primary checks are unchanged; this is not E2E time calibration.
+Hardware and resource evidence: parent-update-hardware.txt.
+
 Initial20ms-to10ms hardware fixture (2026-11-03, source parent598c6b8ff)
 ===================================================================
 Fixed-profile work6d471ee6f and both60s mappings are retained separately. Their
