@@ -60,9 +60,16 @@ audio_result audio_service_session_remote(uint8_t op)
 { assert(!remote_op && op>0 && op<=5);remote_op=op;++remote_calls[op];return AUDIO_OK; }
 audio_result audio_service_session_configure(int local,const audio_pcm_format *f)
 {
-    assert(f && audio_pcm_validate(f)==AUDIO_OK && f->interval_us==TEST_PCM_PERIOD && f->sdu_bytes==TEST_PCM_BYTES);
+    assert(f && audio_pcm_validate(f)==AUDIO_OK);
+#ifndef WS63_AUDIO_PCM_PERIOD_SWITCH
+    assert(f->interval_us==TEST_PCM_PERIOD && f->sdu_bytes==TEST_PCM_BYTES);
+#endif
     ++configuration_requests;
-    return local?audio_service_session_local(AUDIO_AS_CONFIGURE):audio_service_session_remote(AUDIO_AS_CONFIGURE);
+    audio_result r=local?audio_service_session_local(AUDIO_AS_CONFIGURE):audio_service_session_remote(AUDIO_AS_CONFIGURE);
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    if(local && r==AUDIO_OK)observation.format[0]=observation.format[1]=*f;
+#endif
+    return r;
 }
 audio_result audio_service_session_remote_result(void)
 {

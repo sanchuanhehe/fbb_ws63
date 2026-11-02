@@ -193,6 +193,29 @@ audio_result audio_service_session_parent_retire(uint32_t generation)
     return AUDIO_OK;
 }
 #endif
+audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epoch,
+    const audio_pcm_format *format)
+{
+#ifdef WS63_AUDIO_PCM_SESSION
+    audio_result r=parent_idle();if(r!=AUDIO_OK)return r;
+    if(!format || !generation || !epoch)return AUDIO_E_ARGUMENT;
+    if(audio_ws63_pcm_format_supported(format)!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+    if(generation!=owner.generation || generation!=parent_session.generation ||
+       parent_session.retired || epoch<parent_session.request_epoch)return AUDIO_E_STALE;
+    if(audio_ws63_pcm_pair(owner.ap)!=AUDIO_OK)return AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(owner.ap[i].format.interval_us!=format->interval_us ||
+        owner.ap[i].format.sdu_bytes!=format->sdu_bytes)return AUDIO_E_STATE;
+    if(parent_session.fault)return parent_session.fault;
+    /* An already prepared same-period parent is a checked no-op, not a
+     * fabricated update event. Changed targets retain the original2s deadline. */
+    if(parent_session.ready && parent_session.interval==format->interval_us/125u)
+        return audio_service_session_parent_prepare(parent_session.connection,format->interval_us);
+    return audio_service_session_parent_reconfigure(generation,epoch,
+        parent_session.connection,format->interval_us);
+#else
+    (void)generation;(void)epoch;(void)format;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger;
 static uint32_t report_channel_epoch;
 static uint16_t recovery_lcid;

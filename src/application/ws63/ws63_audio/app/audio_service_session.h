@@ -76,6 +76,11 @@ audio_result audio_service_session_media_quiescent(uint32_t parent_generation);
  * SSAP drain, then close owner/channel; cannot discard accepted media work. */
 audio_result audio_service_session_retire_prehost(uint16_t lcid,uint32_t generation);
 void audio_service_session_abort(audio_result);
+/* Serialized coordinator only. Match both committed AP formats, retain the
+ * actual parent connection identity and align its period before public CONFIGURE
+ * completes. No native media may be live; epoch is local, not a peer identifier. */
+audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epoch,
+    const audio_pcm_format *format);
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "sle_connection_manager.h"
 /* Host owner, before OPEN/media. Actual SDK connection identity from the

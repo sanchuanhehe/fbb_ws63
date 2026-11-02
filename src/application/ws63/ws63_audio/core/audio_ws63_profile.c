@@ -24,7 +24,7 @@ static const audio_iob_wire baseline={
 /* Experimental row: complete647B PHY =5282us; +125us gap rounded to
  * 44 slots each,88 total. Requires actual20ms parent-window admission.
  * No MIC, extra retransmission, SDU aggregation or fragmentation claim. */
-#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+#if defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
 static const audio_iob_wire pcm20={
     .group_interval=160,.event_interval=88,.events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
@@ -38,14 +38,16 @@ static const audio_iob_wire pcm20={
 static const audio_iob_wire *profile(const audio_pcm_format *f)
 {
     if(audio_pcm_validate(f)!=AUDIO_OK)return NULL;
-    /* The deployed session prepares one parent period before CONFIGURE and
-     * cannot yet renegotiate it within the same session. Reject the other
-     * period here, not later at native group/parent admission. This is build
-     * policy, independent of temporary parent availability or resources. The
-     * default build retains the 10ms regression row. */
+    /* Deployed fixed-period sessions prepare one parent before CONFIGURE.
+     * Reject the other row here, not later at native group/parent admission.
+     * Only the explicit two-row coordinator model waits for actual parent
+     * activation during CONFIGURE; it is not a deployed SDK capability yet.
+     * Temporary parent/resource availability is checked independently. */
+#ifndef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(f->interval_us!=AUDIO_WS63_PCM_DEFAULT_PERIOD_US)return NULL;
+#endif
     if(f->interval_us==10000 && f->sdu_bytes==320)return &baseline;
-#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+#if defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
     if(f->interval_us==20000 && f->sdu_bytes==640)return &pcm20;
 #endif
     return NULL;

@@ -49,6 +49,10 @@ audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm
     uintptr_t k = lock(c);
     audio_result r = AUDIO_OK;
     uint32_t caps=c->backend.capabilities;
+    uint64_t request_now=now(c);
+    uint64_t budget=op==AUDIO_CONFIGURE && c->state==AUDIO_READY?3000000u:
+        (op==AUDIO_STOP || op==AUDIO_RELEASE)?2000000u:1000000u;
+    if(op==AUDIO_CONFIGURE && (caps&AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT))budget+=2000000u;
     if ((caps & (AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)) != (AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY) ||
         !(caps & (AUDIO_BACKEND_SECURITY | AUDIO_BACKEND_PLAINTEXT_EXPERIMENT)) ||
         !c->backend.request || !c->backend.transmit) { r = AUDIO_E_UNSUPPORTED; }
@@ -56,15 +60,16 @@ audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm
     else if (c->pending) { r = AUDIO_E_BUSY; }
     else if (!allowed(c->state, op)) { r = AUDIO_E_STATE; }
     else if (c->token == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
+    else if(request_now>UINT64_MAX-budget) { r=AUDIO_E_RESOURCE; }
     else {
         c->pending = 1; c->dispatched = 0; c->completed = 0;
         c->operation = op; c->token++;
         c->pending_format = op == AUDIO_CONFIGURE ? *f : c->format;
         /* READY reconfiguration includes at most2s native retirement followed
-         * by1s configuration. The backend enforces each phase independently;
+         * by1s configuration. The explicit period-switch policy adds2s for
+         * actual parent activation. Backend phase deadlines remain independent;
          * retries cannot move this outer deadline. */
-        c->operation_deadline = now(c) + (op == AUDIO_CONFIGURE && c->state == AUDIO_READY ? 3000000u :
-            (op == AUDIO_STOP || op == AUDIO_RELEASE) ? 2000000u : 1000000u);
+        c->operation_deadline=request_now+budget;
         if (op == AUDIO_STOP) { c->state = AUDIO_STOPPING; }
     }
     unlock(c,k); return r;

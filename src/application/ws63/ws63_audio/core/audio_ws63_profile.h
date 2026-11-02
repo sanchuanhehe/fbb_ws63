@@ -7,7 +7,13 @@
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
  * Changing this profile requires airtime, native ABI and two-board validation;
  * changing only these constants must never enable a new advertised mode. */
-#ifdef WS63_AUDIO_PCM_20MS_EXPERIMENT
+#if defined(WS63_AUDIO_PCM_PERIOD_SWITCH) && defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
+#error "Select period switching or fixed20ms experiment"
+#endif
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v3-switch-experimental"
+enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
+#elif defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v2-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=20000 };
 #else
@@ -22,8 +28,8 @@ enum {
     AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
     AUDIO_WS63_INSTANT_PHASE_TICKS=20
 };
-/* One deployed period per build, matching parent preparation. The experiment
- * accepts only20ms; default only10ms. Same-parent reconfiguration is unfinished.
+/* Default only10ms, fixed experiment only20ms. Explicit switch experiment
+ * admits those two rows and requires parent alignment before CONFIGURE completes.
  * Codec maximum SDU is a capacity ceiling, not acceptance of every period. */
 audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *);
 /* Pure static checks; no parent/resource access and no allocation. */

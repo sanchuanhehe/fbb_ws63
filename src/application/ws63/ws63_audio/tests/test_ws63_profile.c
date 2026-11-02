@@ -73,6 +73,23 @@ int main(void)
         ap[i].qos.retransmissions=1;reject(ap);ap[i]=configuration();
         ap[i].qos.buffer_ms=61;reject(ap);ap[i]=configuration();
     }
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    for(unsigned i=0;i<2;i++) {
+        ap[i]=configuration();ap[i].format=audio_pcm_16k(20000);
+        ap[i].qos.interval_us=20000;ap[i].qos.maximum_sdu=640;
+    }
+    assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&w)==AUDIO_OK);
+    assert(w.group_interval==160 && w.event_interval==88 && w.first_max_time==44 &&
+        w.second_max_time==44 && w.first_pdu==647 && w.second_pdu==647);
+    assert(audio_ws63_pcm_peer_supported(ap,1,&w));
+    t=w;t.first_max_time=23;t.second_max_time=23;t.event_interval=46;
+    assert(!audio_ws63_pcm_peer_supported(ap,1,&t));
+    for(unsigned i=0;i<2;i++) {
+        ap[i].format.interval_us=5000;ap[i].format.sdu_bytes=160;
+        ap[i].qos.interval_us=5000;ap[i].qos.maximum_sdu=160;
+    }
+    reject(ap); /* smaller two-sided payload is not a supported period */
+#endif
     puts("WS63 fixed profile, complete airtime, subset and rollback: PASS (host only)");
     return 0;
 }

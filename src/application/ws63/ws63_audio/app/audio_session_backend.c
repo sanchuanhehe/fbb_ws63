@@ -113,10 +113,19 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
      * not initiate a competing replacement transaction without an app policy. */
     if(reconfiguring && !b->initiator)return AUDIO_E_UNSUPPORTED;
     uint64_t t=reconfiguring?uapi_tcxo_get_us():0;
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    if(op==AUDIO_CONFIGURE)t=uapi_tcxo_get_us();
+    if(op==AUDIO_CONFIGURE && t>UINT64_MAX-(reconfiguring?5000000u:3000000u))return AUDIO_E_RESOURCE;
+#else
     if(reconfiguring && t>UINT64_MAX-3000000u)return AUDIO_E_RESOURCE;
+#endif
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
     b->step=0;b->active=1;b->released=0;b->reconfiguring=reconfiguring;
-    b->phase_deadline=reconfiguring?t+2000000u:0;return AUDIO_OK;
+    b->phase_deadline=reconfiguring?t+2000000u:0;
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    if(op==AUDIO_CONFIGURE && !reconfiguring)b->phase_deadline=t+1000000u;
+#endif
+    return AUDIO_OK;
 }
 audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
     uint16_t n,uint64_t deadline)
@@ -164,8 +173,26 @@ audio_result audio_session_backend_peer_format(audio_session_backend *b,audio_pc
         return AUDIO_E_UNSUPPORTED;
     *out=s.format[0];return AUDIO_OK;
 }
+static audio_result configure_finish(audio_session_backend *b)
+{
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    uint64_t t=uapi_tcxo_get_us();
+    if(b->step!=3) {
+        if(t>UINT64_MAX-2000000u)return AUDIO_E_RESOURCE;
+        b->step=3;b->phase_deadline=t+2000000u;
+    }
+    if(t>=b->phase_deadline)return AUDIO_E_TIMEOUT;
+    audio_result r=audio_service_session_parent_align(b->parent_generation,b->token,&b->requested_format);
+    if(r!=AUDIO_OK)return r;
+#endif
+    return finish(b);
+}
 static audio_result configure(audio_session_backend *b,const audio_session_observation *s)
 {
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    if(uapi_tcxo_get_us()>=b->phase_deadline)return AUDIO_E_TIMEOUT;
+    if(b->step==3)return configure_finish(b); /* consumed response; poll same native transaction */
+#endif
     if(b->reconfiguring) {
         uint64_t t=uapi_tcxo_get_us();
         if(t>=b->phase_deadline)return AUDIO_E_TIMEOUT;
@@ -182,7 +209,7 @@ static audio_result configure(audio_session_backend *b,const audio_session_obser
         for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||
             s->format[i].interval_us!=b->requested_format.interval_us ||
             s->format[i].sdu_bytes!=b->requested_format.sdu_bytes)return AUDIO_E_UNSUPPORTED;
-        return finish(b);
+        return configure_finish(b);
     }
     if(!b->step) {
         r=audio_service_session_configure(1,&b->requested_format);if(r!=AUDIO_OK)return r;
@@ -199,7 +226,7 @@ static audio_result configure(audio_session_backend *b,const audio_session_obser
     for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||
         s->format[i].interval_us!=b->requested_format.interval_us ||
         s->format[i].sdu_bytes!=b->requested_format.sdu_bytes)return AUDIO_E_DATA;
-    return finish(b);
+    return configure_finish(b);
 }
 static audio_result enable(audio_session_backend *b,const audio_session_observation *s)
 {

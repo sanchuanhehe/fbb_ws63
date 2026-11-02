@@ -12,7 +12,10 @@ enum {
     AUDIO_BACKEND_REQUIRED = 63u,
     /* Local explicit policy, NOT a verified security capability or a wire bit.
      * Only caller-authorized plaintext experiments may set this alternative. */
-    AUDIO_BACKEND_PLAINTEXT_EXPERIMENT = 64u
+    AUDIO_BACKEND_PLAINTEXT_EXPERIMENT = 64u,
+    /* Local experimental CONFIGURE budget only; NOT an air/standard capability.
+     * Allows2s retirement +1s configuration +2s actual parent alignment. */
+    AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT = 128u
 };
 
 typedef struct {

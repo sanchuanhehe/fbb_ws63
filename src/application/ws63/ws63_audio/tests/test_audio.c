@@ -538,8 +538,32 @@ static void test_radio_rebuffer(void)
     assert(!f.core.stats.rx_used);
 }
 
+static void test_configuration_deadline_budget(void)
+{
+    for(unsigned switching=0;switching<2;switching++)for(unsigned ready=0;ready<2;ready++) {
+        fixture f;init(&f,2);audio_pcm_format format=audio_pcm_16k(10000);
+        op(&f,AUDIO_DISCOVER,NULL);
+        if(ready) { op(&f,AUDIO_CONFIGURE,&format);op(&f,AUDIO_ENABLE,NULL); }
+        if(switching)f.core.backend.capabilities|=AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT;
+        uint64_t budget=(ready?3000000u:1000000u)+(switching?2000000u:0u);
+        uint32_t token=f.core.token,generation=f.core.generation;
+        audio_state state=f.core.state;uint64_t previous=f.core.operation_deadline;
+        f.time=UINT64_MAX-budget+1;
+        assert(audio_request(&f.core,AUDIO_CONFIGURE,&format)==AUDIO_E_RESOURCE);
+        assert(!f.core.pending && f.core.token==token && f.core.generation==generation &&
+            f.core.state==state && f.core.operation_deadline==previous);
+        f.time=UINT64_MAX-budget;
+        assert(audio_request(&f.core,AUDIO_CONFIGURE,&format)==AUDIO_OK);
+        assert(f.core.operation_deadline==UINT64_MAX && f.core.token==token+1);
+        --f.time;
+        assert(audio_request(&f.core,AUDIO_CONFIGURE,&format)==AUDIO_E_BUSY);
+        assert(f.core.operation_deadline==UINT64_MAX && f.core.token==token+1);
+    }
+}
+
 int main(void)
 {
+    test_configuration_deadline_budget();
     test_rx_state_partition();
     test_radio_rebuffer();
     test_starvation_retirement();

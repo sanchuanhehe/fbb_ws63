@@ -1,3 +1,15 @@
+Parent-period CONFIGURE coordinator models (SDK period switch not enabled)
+  test_host.py NEW --sanitize builds four G/T x initiator/passive models plus
+  accepted-AP/actual-parent-manager and two-row profile tests. CMake, Clang,
+  ASan/UBSan and retained local SDK headers required. Inputs: source/headers;
+  outputs: source snapshot, commands, JUnit/logs under artifacts/ws63-audio/NEW.
+  Covers actual-activation fences, fixed deadlines, overflow, cancellation,
+  late activation and retirement; radio/SDK boundaries are modeled.
+  WS63_AUDIO_PCM_PERIOD_SWITCH is enabled only by these CMake test targets.
+  No new build_audio.py option or hardware capability is provided here.
+  Default/fixed20 admission stays single-period. No device I/O/flash/reset.
+  Evidence and next endpoint/SDK work: docs/ws63_audio/parent-update-owner.txt.
+
 Public RX rejection-state partition
   pcm_observation_evidence.rx_state_observation is used by analyze_control.py
   for manifests declaring pcm_rx_state_audit or logs carrying RX_STATE_REJECT.

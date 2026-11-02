@@ -1,5 +1,55 @@
-Latest increment: see "会话准备接入受控复用" at the end of this file.
-The session prepares repeated updates; public audio reconfiguration remains unimplemented.
+CONFIGURE等待真实父周期：协调器基础（2026-11-03，基线5ac29cb48）
+=================================================================
+本节是当前状态；以下历史记录保留原结论。M0～M5仍ACTIVE。
+固定时隙审计见fixed-radio-profile-audit.txt。默认10ms及固定20ms固件仍各自仅
+接受一行；本阶段没有部署同构建10↔20，也没有修改23/46、44/88或父链保护约束。
+
+实现与边界：
+- audio_service_session_parent_align核对Host任务、会话代次、operation token、
+  实际已接受双AP格式/QoS及媒体静止，再使用保存的真实connection调用既有
+  parent_reconfigure。没有新增global工作区、堆、任务或原生参数注入。
+- WS63_AUDIO_PCM_PERIOD_SWITCH目前只在主机CMake模型显式启用，没有SDK命令行
+  或component开关。它只允许原有10ms/320B与20ms/640B两行，不是新通用无线能力。
+- 协调器消费正常CONFIGURE响应并核对实际AP后，进入独立固定2s父周期等待。
+  G调用正常SDK更新，T等待真实原生激活；同周期是已检查的no-op。等待时不重新
+  发送配置、不重复消费响应、不因BUSY续期；成功才完成公开CONFIGURE。
+- 公开请求外限：实验首次配置1s+2s、READY重配置2s退休+1s配置+2s激活。
+  默认仍1s/3s。deadline加法溢出在修改token/pending前拒绝；分阶段检查仍独立。
+- 失败不发布新的公开format。已接受AP/未退休原生引用不会伪装回滚为旧硬件；
+  沿既有abort/cancel进入FAULTED和父连接清理，迟到实际激活不能改成成功。
+- 这解决协调器的完成条件，不代表完整标准事务回滚或正常两板切换已验证。
+  默认SDK中parent_align被链接GC，不能用默认构建声称实验分支的目标ABI已验。
+
+验证：
+- host-parent-configure-20261103-r1：94/95；测试夹具未允许SSAP/LLCP静止，
+  最终退休断言失败。修正夹具实际清理状态，未放宽生产静止检查；r2为95/95。
+- r3：96/96 ASan+UBSan通过（LSan因既有环境限制关闭）。新增四种无线G/T ×
+  应用发起/被动组合、真实服务owner/parent manager和两行profile子集模型。
+  覆盖响应后等待激活、超时不续期、无重复配置、初始/READY配置期限溢出、
+  未接受/不对称配置、错误代次、运行资源BUSY、取消及迟到激活、引用未退休拒绝释放。
+  模型SDK/原生边界仍受控，未把实际ROM/空口行为模拟为硬件成功。
+- 默认build-pcm-parent-configure-baseline-20261103-r1构建及现有链接审计通过，
+  signed SHA256 ad795a7e94d67d3770e6346d7251db8b71c21a19833f0b0affc88fd314fc130c。
+  无烧录、复位或新硬件结果；板上固件和既有FAIL不变。
+- stack-parent-configure-baseline-20261103-r2：选定OPEN2432B，组件SRAM输入
+  76587B/可写76573B不变；代码/只读非SRAM116594B（较上一默认+60）。
+  不含厂商对象、任务栈/动态/EM和全部ROM/间接/上下文路径，不是完整峰值。
+  r1仅因输出未指定artifacts路径被工具拒绝，错误日志保留。
+
+复现命令（NEW均须不存在；构建不烧录）：
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parent-configure-evidence-20261103-r1/evidence-index.json
+证据目录保存summary.json、source.patch、源码快照、文件SHA索引和独立完整性结果；
+提交后commit.json记录源码提交号及与归档源码的一致性，用git log -- 本文件也可定位。
+
+后续按顺序：接入显式三轮10→20→10端点及每轮自身格式/时窗观测；SDK全组件开关、
+实际链接调用边与多通道审计；两板真实父周期更新/安装一致性/正式PCM/角色交换。
+随后继续失败回滚、停止重启/异常回收、安全与普通SLE，保留原M0～M5性能/长测要求。
+本阶段不开放5ms/2.5ms、加密/新PHY或通用分片能力，不更改TX UNCONFIRMED契约。
+
+历史记录：
 
 Native observation timestamp correction (2026-11-03)
 ===================================================

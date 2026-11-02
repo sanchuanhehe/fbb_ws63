@@ -608,6 +608,54 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME session_parent_update_integration COMMAND test_session_parent)
 
+# Explicit two-row coordinator models; default/fixed20 models remain unchanged.
+foreach(role RANGE 0 1)
+    foreach(passive RANGE 0 1)
+        set(target test_session_period_${role}_${passive})
+        add_executable(${target} tests/test_session_period_switch.c platform/ws63_platform.c
+            app/audio_session_backend.c core/audio_ws63_profile.c)
+        target_include_directories(${target} PRIVATE include core platform app tests/native_stubs)
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1
+            WS63_AUDIO_PCM_PERIOD_SWITCH=1 TEST_SWITCH_ROLE=${role} TEST_SWITCH_PASSIVE=${passive})
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+        target_link_libraries(${target} PRIVATE ws63_audio_core)
+        if(AUDIO_SANITIZERS)
+            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+        endif()
+        add_test(NAME public_parent_alignment_${role}_${passive} COMMAND ${target})
+    endforeach()
+endforeach()
+add_executable(test_session_parent_align tests/test_session_parent_align.c
+    platform/ws63_service_channel.c platform/ws63_parent_update.c core/audio_ws63_profile.c)
+target_include_directories(test_session_parent_align PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_session_parent_align PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1
+    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_PERIOD_SWITCH=1)
+target_link_libraries(test_session_parent_align PRIVATE ws63_audio_core)
+if(AUDIO_SDK_HEADERS)
+    target_include_directories(test_session_parent_align PRIVATE "${AUDIO_SDK_HEADERS}")
+else()
+    target_include_directories(test_session_parent_align PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
+endif()
+target_compile_options(test_session_parent_align PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_session_parent_align PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_session_parent_align PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME accepted_format_parent_alignment COMMAND test_session_parent_align)
+
+add_executable(test_profile_period_switch tests/test_ws63_profile.c core/audio_ws63_profile.c)
+target_include_directories(test_profile_period_switch PRIVATE include core)
+target_compile_definitions(test_profile_period_switch PRIVATE WS63_AUDIO_PCM_PERIOD_SWITCH=1)
+target_compile_options(test_profile_period_switch PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+target_link_libraries(test_profile_period_switch PRIVATE ws63_audio_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_profile_period_switch PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_profile_period_switch PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME two_row_profile_subset COMMAND test_profile_period_switch)
+
 # Compile the candidate row explicitly; the default core/profile tests above
 # continue to reject20ms. The executable's profile replaces that archive member.
 add_executable(test_service_channel_20ms tests/test_service_channel_20ms.c
