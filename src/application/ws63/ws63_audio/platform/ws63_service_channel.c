@@ -1,4 +1,9 @@
 #include "ws63_service_channel.h"
+#define OPEN_STR_(v) #v
+#define OPEN_STR(v) OPEN_STR_(v)
+const char *ws63_service_channel_open_profile(void)
+{ return "iob_open_lead_events=" OPEN_STR(WS63_AUDIO_IOB_OPEN_LEAD_EVENTS); }
+
 #include "ws63_native_tx.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -205,7 +210,7 @@ static void proposal(const ws63_service_channel *s,const ws63_iob_parent *p,audi
 {
     const audio_as_configuration *a=s->work.ap;memset(w,0,sizeof(*w));
     w->set_id=a[0].qos.set_id;w->group_id=a[0].qos.group_id;
-    w->instant=(p->reference.remote_tick+40u*p->reference.interval_ticks+20u)&AUDIO_RADIO_MASK;
+    w->instant=(p->reference.remote_tick+(uint32_t)WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*p->reference.interval_ticks+20u)&AUDIO_RADIO_MASK;
     w->group_interval=a[0].qos.interval_us/125u;w->event_interval=46;w->events=1;
     w->intra_us=w->inter_us=125;w->slot=4;w->receiver_order=1;
     w->first_id=w->second_id=s->logical_id;w->first_pilot=w->second_pilot=3;
@@ -237,11 +242,20 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
         s->reject_acked=1;return AUDIO_OK;
     }
     if(event==WS63_LLCP_TX_ACK && !s->role && s->sent && !s->acked && opcode==AUDIO_IOB_ESTABLISH) {
-        s->acked=1;return AUDIO_OK;
+        s->acked=1;
+        if(s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&4u)) {
+            s->open_timing.accepted=uapi_tcxo_get_us();s->open_timing.seen|=4u;
+        }
+        return AUDIO_OK;
     }
     if(event==WS63_LLCP_RX && s->role && w && opcode==AUDIO_IOB_ESTABLISH && !s->received &&
        ((s->working && s->work.opcode==AUDIO_AS_OPEN) || (s->owner->queued && s->owner->request.opcode==AUDIO_AS_OPEN))) {
-        s->wire=*w;s->received=1;return AUDIO_OK;
+        s->wire=*w;s->received=1;
+        if((!s->open_timing.epoch || s->open_timing.epoch==s->work.epoch) && !(s->open_timing.seen&4u)) {
+            s->open_timing.accepted=uapi_tcxo_get_us();s->open_timing.instant=w->instant;
+            s->open_timing.seen|=4u;
+        }
+        return AUDIO_OK;
     }
     return fail(s,AUDIO_E_DATA);
 }
@@ -312,6 +326,10 @@ static __attribute__((noinline)) audio_result send_proposal(ws63_service_channel
     if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK)return fail(s,r);
     s->sent=1;
+    if(s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&2u)) {
+        s->open_timing.proposed=uapi_tcxo_get_us();s->open_timing.reference_tick=p->reference.remote_tick;
+        s->open_timing.instant=s->wire.instant;s->open_timing.seen|=2u;
+    }
     return AUDIO_OK;
 }
 static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s)
@@ -372,7 +390,13 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,
     }
     r=ws63_native_channel_poll(&s->native);
     if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
+    if(s->native.owned && s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&8u)) {
+        s->open_timing.constructed=uapi_tcxo_get_us();s->open_timing.seen|=8u;
+    }
     if(s->native.state!=WS63_CHANNEL_LINK_READY)return AUDIO_E_BUSY;
+    if(s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&16u)) {
+        s->open_timing.ready=uapi_tcxo_get_us();s->open_timing.seen|=16u;
+    }
     if(!s->tx_open) {
         r=ws63_native_tx_open(s->native.handle,s->generation,320);
         if(r!=AUDIO_OK)return fail(s,r);
@@ -393,7 +417,13 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         audio_result r=audio_as_owner_channel_take(s->owner,s->generation,&s->work);
         if(r!=AUDIO_OK)return r;
         s->working=1;s->deadline_us=s->work.queued_us+2000000u;
-        if(s->work.opcode==AUDIO_AS_OPEN) { s->sent=s->acked=0; }
+        if(s->work.opcode==AUDIO_AS_OPEN) {
+            s->sent=s->acked=0;
+            if(!s->open_timing.epoch) {
+                s->open_timing.epoch=s->work.epoch;s->open_timing.queued=s->work.queued_us;
+                s->open_timing.seen|=1u;
+            }
+        }
         else if(s->work.opcode==AUDIO_AS_RELEASE) { s->ready=0;s->closing=1;s->receiving=s->transmitting=0; }
     }
     if(!ws63_native_llcp_parent_alive(s->acb,s->generation)) {

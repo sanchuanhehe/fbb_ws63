@@ -1716,3 +1716,17 @@ Deferred recovery phase observations
   durations only, never peer-ready recovery, calibrated E2E or acceptance.
   Legacy logs retain existing results. Tests:
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_recovery_evidence
+
+IOB OPEN future-instant comparison
+  build_audio.py NAME --control-node N --service-db --service-properties
+    --service-config --service-channel --pcm-session --pcm-recovery
+    --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+  Requires the existing SDK/toolchain; builds only, no flash/reset. Omit the
+  last flag for40-event baseline. Separate outputs, both campaign builds must
+  share20/40 policy; mixed/unknown manifests are rejected before device access.
+  commissioning.py (Python standard library) checks linked/pair identity and
+  first-OPEN raw timing. analyze_control.py emits independent open_timing, not
+  an acceptance waiver or proof of unobserved/reset-lost lifetimes. Capture is
+  task-only/fixed metadata, printed after media retirement. Tests:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_commissioning
+  Hardware control_campaign.py still resets devices as documented above.

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from commissioning import paired_policy,linked_policy,protocol_checks
+from commissioning import paired_policy,linked_policy,protocol_checks,paired_open_lead,linked_open_lead,open_timing_observation
 from analyze_control import analyze
 
 GOOD=(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'
@@ -60,3 +60,32 @@ class Commissioning(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class OpenLead(unittest.TestCase):
+    def test_profile_pair_and_link_identity(self):
+        self.assertIsNone(paired_open_lead({'a':{},'b':{}}))
+        for n in (20,40):
+            good={'iob_open_lead_events':n}
+            self.assertEqual(paired_open_lead({'a':good,'b':good}),n)
+            linked_open_lead(f'iob_open_lead_events={n}\0'.encode(),n)
+            for other in ({},{'iob_open_lead_events':60-n},{'iob_open_lead_events':True}):
+                with self.assertRaises(ValueError):paired_open_lead({'a':good,'b':other})
+        for raw,n in [(b'',20),(b'iob_open_lead_events=40\0',20),(b'iob_open_lead_events=20\0'*2,20),(b'',True)]:
+            with self.assertRaises(ValueError):linked_open_lead(raw,n)
+
+    def test_first_open_observation_is_not_hardware_guard_proof(self):
+        raw=b'[AUDIOPCM] OPEN_TIMING generation=2 epoch=1 role=0 iob_open_lead_events=20 seen=31 queued_us=1 proposed_us=2 accepted_us=3 constructed_us=4 ready_us=5 reference=100 instant=1720 irq=0\n'
+        r=open_timing_observation(raw,20);self.assertTrue(r['pass'],r)
+        self.assertEqual(r['records'][0]['constructed_to_ready_us'],1)
+        self.assertFalse(r['full_acceptance'])
+        for a,b in [(b'seen=31',b'seen=15'),(b'accepted_us=3',b'accepted_us=6'),
+                    (b'proposed_us=2',b'proposed_us=0'),(b'queued_us=1',b'queued_us=7'),
+                    (b'irq=0',b'irq=1'),(b'events=20',b'events=40'),(b'instant=1720',b'instant=1073741824')]:
+            self.assertFalse(open_timing_observation(raw.replace(a,b),20)['pass'],(a,b))
+        t=raw.replace(b'role=0',b'role=1').replace(b'seen=31',b'seen=29').replace(b'proposed_us=2',b'proposed_us=0').replace(b'reference=100',b'reference=0')
+        self.assertTrue(open_timing_observation(t,20)['pass'])
+        self.assertFalse(open_timing_observation(b'',20)['pass'])
+        self.assertFalse(open_timing_observation(raw+raw,20)['pass'])
+        self.assertFalse(open_timing_observation(raw.replace(b'events=20',b'events=99'),99)['pass'])
+        self.assertTrue(open_timing_observation(raw+b'[AUDIOCTRL] BOOT reset\n'+raw,20)['pass'])

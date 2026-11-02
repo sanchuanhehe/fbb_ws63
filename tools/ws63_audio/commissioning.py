@@ -38,3 +38,42 @@ def protocol_checks(data):
             and attached[0].start()<begins[0].start()<configured[0].start(),
         'native_cleanup':len(cleanup)==data.count(b'[AUDIOCTRL] END ')==1 and all(int(n)>=2 for n in cleanup[0]),
     }
+
+
+def paired_open_lead(expected):
+    values=[b.get('iob_open_lead_events') for b in expected.values()]
+    if values==[None,None]:return None
+    if len(values)!=2 or values[0]!=values[1] or type(values[0]) is not int or values[0] not in (20,40):
+        raise ValueError('matching IOB OPEN lead20/40 profiles required')
+    return values[0]
+
+
+def linked_open_lead(image,value):
+    if type(value) is not int or value not in (20,40):raise ValueError('unknown IOB OPEN lead')
+    if re.findall(rb'iob_open_lead_events=(\d+)\x00',image)!=[str(value).encode()]:
+        raise ValueError('linked IOB OPEN lead mismatch')
+
+
+def open_timing_observation(raw,value):
+    pattern=(rb'\[AUDIOPCM\] OPEN_TIMING generation=(\d+) epoch=(\d+) role=([01]) '
+        rb'iob_open_lead_events=(\d+) seen=(\d+) queued_us=(\d+) proposed_us=(\d+) accepted_us=(\d+) '
+        rb'constructed_us=(\d+) ready_us=(\d+) reference=(\d+) instant=(\d+) irq=0\r?\n')
+    fields='generation epoch role lead seen queued proposed accepted constructed ready reference instant'.split()
+    matches=list(re.finditer(pattern,raw))
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in matches]
+    identities=[(raw[:m.start()].count(b'[AUDIOCTRL] BOOT '),r['generation'],r['epoch']) for m,r in zip(matches,rows)]
+    valid=(type(value) is int and value in (20,40) and bool(rows) and
+           len(rows)==raw.count(b'[AUDIOPCM] OPEN_TIMING ')==len(set(identities)))
+    for r in rows:
+        good=(r['generation']>0 and r['epoch']>0 and r['lead']==value and
+              r['seen']==(31 if r['role']==0 else 29) and
+              r['queued']<=r['constructed']<=r['ready']<2**64 and r['accepted']<=r['constructed'] and
+              r['reference']<2**30 and r['instant']<2**30)
+        if r['role']==0:good &= r['queued']<=r['proposed']<=r['accepted']
+        else:good &= r['proposed']==r['reference']==0
+        r['valid']=good;valid &= good
+        if good:
+            r['negotiated_to_constructed_us']=r['constructed']-r['accepted']
+            r['constructed_to_ready_us']=r['ready']-r['constructed']
+    return {'scope':'first OPEN metadata for reported channel lifetimes only; reset-lost/missing lifetimes and hardware guard margins not inferred',
+            'pass':valid,'records':rows,'full_acceptance':False}

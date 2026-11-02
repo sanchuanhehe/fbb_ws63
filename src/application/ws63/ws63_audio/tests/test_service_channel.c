@@ -14,6 +14,7 @@ static void radio_delivery(void)
         assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
         if(!role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
         observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        assert(s.open_timing.seen==(role?29u:31u) && s.open_timing.accepted==now);
         audio_callbacks cb={.event=sync_event,.receive=receive,.sent=sent_pcm};
         assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
         uint8_t req[3]={3,1,2},response[6];uint16_t length=sizeof(response);
@@ -50,10 +51,16 @@ int main(void)
     send_result=AUDIO_E_NO_CREDIT;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && !sends);
     send_result=AUDIO_OK;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && sends==1 && !opens);
     assert(sent.set_id==2 && sent.group_id==3 && sent.group_interval==80 && sent.first_period_us==10000);
+    assert(((sent.instant-parent.reference.remote_tick)&AUDIO_RADIO_MASK)==
+        (uint32_t)WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*parent.reference.interval_ticks+20u);
+    assert(s.open_timing.seen==3 && s.open_timing.epoch==s.work.epoch);
+    assert(s.open_timing.proposed==now && s.open_timing.reference_tick==parent.reference.remote_tick);
+
     assert(ws63_service_channel_event(&s,99,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_E_STALE && !s.acked);
     assert(ws63_service_channel_event(&s,1,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
     assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && opens==1 && !o.associated && !tx_opens);
     observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.associated==3 && s.tx_open && s.rx.initialized && tx_opens==1);
+    assert(s.open_timing.seen==31 && s.open_timing.accepted==now && s.open_timing.constructed==now && s.open_timing.ready==now);
     ws63_native_rx input={.generation=1,.handle=3};native_rx(&input,native_user);assert(s.prestart_rx==1 && !delivered);
     input.generation=99;native_rx(&input,native_user);input.generation=1;
     s.rx_epoch=1;native_rx(&input,native_user);s.rx_epoch=0;

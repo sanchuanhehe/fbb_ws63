@@ -14,7 +14,7 @@ from hardware_session import ROOT, Session
 from provenance import repository_state
 from analyze_control import analyze
 from parent_timeout import paired_timeout
-from commissioning import paired_policy
+from commissioning import paired_policy, paired_open_lead
 
 
 def both_streaming(data):
@@ -115,6 +115,7 @@ def main():
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_commissioning':m.get('pcm_commissioning'),
+                      'iob_open_lead_events':m.get('iob_open_lead_events'),
                       'parent_timeout_ms':m.get('parent_timeout_ms'),
                       'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
@@ -142,6 +143,7 @@ def main():
     try:
         timeout_profile=paired_timeout(expected)
         commissioning_policy=paired_policy(expected)
+        open_lead_profile=paired_open_lead(expected)
         partial_fixture=acquisition_fixture(expected)
         loss_fixture=media_loss_fixture(expected)
     except ValueError as error:p.error(str(error))
@@ -154,7 +156,7 @@ def main():
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
-              'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
+              'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,

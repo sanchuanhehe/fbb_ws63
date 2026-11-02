@@ -338,6 +338,12 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
     memset(&phase,0,sizeof(phase));
     audio_result r=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
     reported_radio=1; /* Failed reads are explicit evidence, never zero loss. */
+    osal_printk("[AUDIOPCM] OPEN_TIMING generation=%u epoch=%u role=%u %s seen=%u queued_us=%llu proposed_us=%llu accepted_us=%llu constructed_us=%llu ready_us=%llu reference=%u instant=%u irq=0\r\n",
+        channel.generation,channel.open_timing.epoch,channel.role,ws63_service_channel_open_profile(),channel.open_timing.seen,
+        (unsigned long long)channel.open_timing.queued,(unsigned long long)channel.open_timing.proposed,
+        (unsigned long long)channel.open_timing.accepted,(unsigned long long)channel.open_timing.constructed,
+        (unsigned long long)channel.open_timing.ready,channel.open_timing.reference_tick,channel.open_timing.instant);
+
     osal_printk("[AUDIOPCM] RX_RADIO result=%d generation=%u closed=%u missing=%u losses=%u recovered=%u invalid=%u lost=%u expired=%u irq=%d\r\n",
         r,channel.generation,phase.sync_closed,phase.sync_missing,phase.sync_losses,phase.sync_recovered,
         phase.sync_invalid,phase.sync_lost,phase.sync_expired,osal_in_interrupt());

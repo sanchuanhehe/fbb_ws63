@@ -4,6 +4,13 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#ifndef WS63_AUDIO_IOB_OPEN_LEAD_EVENTS
+#define WS63_AUDIO_IOB_OPEN_LEAD_EVENTS 40
+#endif
+#if WS63_AUDIO_IOB_OPEN_LEAD_EVENTS != 20 && WS63_AUDIO_IOB_OPEN_LEAD_EVENTS != 40
+#error Unsupported IOB OPEN lead experiment
+#endif
+const char *ws63_service_channel_open_profile(void);
 /* One static Host-task object per Controller. Explicit partial backend:
  *320B/10ms duplex unencrypted profile only. Media opt-in requires real task
  * callbacks; SSAP START/STOP replies must await owner.completed_epoch/result.
@@ -37,6 +44,12 @@ typedef struct {
     uint8_t tx_startup_count;
     long task;
     uint64_t deadline_us;
+    /* First OPEN only, Host-owned metadata. No native/payload references.
+     * Bitmask1 queued,2 proposal(G),4 ACK(G)/RX(T),8 constructed,16 ready. */
+    struct {
+        uint64_t queued,proposed,accepted,constructed,ready;
+        uint32_t epoch,seen,reference_tick,instant;
+    } open_timing;
     uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;
     /* Host-owned ingress accounting; no payload storage or ISR mutation. */
     uint32_t rx_seen,rx_foreign,rx_stopped,rx_faulted,rx_pushed,rx_push_failed;

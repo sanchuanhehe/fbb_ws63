@@ -945,3 +945,39 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   analysis and startup extracts. Reproduce via existing campaign and
   pcm_recovery_evidence.py RUN --output NEW.json; verify_evidence.py index INDEX.
   No physical role swap,5s guarantee,long-test,security or ordinary SLE RF PASS.
+
+2026-11-02 opt-in IOB OPEN lead20 comparison (hardware pending at source commit)
+  Baseline proposal used reference.remote_tick+40*parent.interval_ticks+20,
+  masked to30bits. New --iob-open-lead-events 20 selects20 whole parent events;
+  omitted flag remains40. This changes future establishment instant only, not
+  PCM frame/SDU/group period, retransmission, cache, security or a capability.
+  Public/API/controller fields must not be interpreted in Hi3322 Host units.
+  WS63 parent interval80 has125us ticks: candidate delta202500us vs402500us.
+  Real G LLCP ACK or T received proposal, peer profile, fresh parent identity,
+  map/clock translation and native pre/post publication guards remain unchanged.
+  native_start_admit uses minimum81/9 coarse125us ticks before/after publication
+  (coarse-only capture conservatively covers10ms/1ms). Too-late proposals still
+  fail/retire, never become fake establishment. No claim20 is universally safe.
+  Per-channel first OPEN stores five Host timestamps, epoch,seen bits,reference
+  and instant (56B additional component SRAM). T receive may precede first work
+  dequeue; retain it, never replace it with submission time. Further OPENs in
+  the same binding do not overwrite first-OPEN evidence. New binding clears it
+  only under existing ownership checks. No heap, application ISR work or print
+  in capture. OPEN_TIMING is emitted by existing radio retirement reporter only
+  after native retirement,TX close and RX/assembler quiet; reset can lose it.
+  seen1=queue timestamp,2=proposal accepted by local LLCP send(G only),4=actual
+  LLCP ACK(G)/RX(T),8=Host observed native construction,16=valid native ready.
+  These are task observations, not exact air ACK or hardware guard margins.
+  commissioning.py checks paired/linked20/40 identity and raw-record shape/order;
+  analyzer adds an independent open_timing scope without changing PCM gates.
+  Missing/duplicate/wrong-profile/time-reversed records fail that scope.
+  Models:host-open-lead-20261102-r2 75 ASan/UBSan groups,including same real
+  service consumer compiled with20 and40,unchanged ownership/failure/recovery
+  cases; open-lead-tools-20261102-r2.log43 tests. Initial test runs r1 retained.
+  Builds:build-pcm-open-lead20-node{1,2}-20261102-r1; stack/timer audits retain
+  selected OPEN2432B. SRAM71162B,writable71148B,excluding vendor/EM/stacks/heap.
+  build-pcm-open-lead40-node1-20261102-r1 is default-flag control,not hardware
+  comparison. Existing 5f7f6738 flashed40-period evidence remains immutable.
+  Reproduce:preceding PCM build flags plus --iob-open-lead-events 20. Both nodes must match.
+  Build/source/model index:artifacts/ws63-audio/open-lead-build-evidence-20261102-r1/result.json.
+  Hardware outcome separate below; M0-M5 ACTIVE and local5s remains unresolved.
