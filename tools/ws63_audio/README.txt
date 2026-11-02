@@ -1620,3 +1620,24 @@ PCM startup supply observations
   for the10ms SDU profile, without changing full acceptance gates. Negative
   predicted headroom is reported, not rewritten as a pass for airtime/latency.
   Same Python3 dependency, read-only input and JSON output, no device mutation.
+
+Common archived-file integrity verification
+  verify_evidence.py uses Python3 standard library only. It reads the specified
+  JSON and streams each listed file through SHA-256; it never executes archived
+  code, rewrites evidence, builds, flashes, resets, or accesses a serial port.
+  Index format: files maps repository-relative or absolute paths to hash strings.
+  Build format: files maps paths inside the manifest directory to records with
+  sha256. Choose the mode explicitly; duplicate JSON keys, empty inventories,
+  invalid hashes, missing/mismatched files and escaping build paths fail closed.
+  Only SHA-256 is checked; unrelated metadata (including size) is not validated.
+  Inputs may contain historical FAIL results: integrity PASS does not change
+  their verdict, prove authenticity/completeness, or grant hardware acceptance.
+  Exit0 means all listed hashes match; exit1 means invalid input or mismatch.
+  JSON goes to stdout. Redirect to a NEW ignored artifacts path if retaining it.
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/radio-delivery-build-evidence-20261102-r1/result.json
+    python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-pcm-radio-delivery-node1-20261102-r1/manifest.json
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_verify_evidence
+  --root ROOT changes only repository-relative index resolution. Absolute index
+  paths retain their recorded meaning; build paths always use manifest parent.
+  Source-to-commit matching, archived analyzer replay and hardware criteria are
+  separate checks. Do not treat this utility as a campaign acceptance analyzer.

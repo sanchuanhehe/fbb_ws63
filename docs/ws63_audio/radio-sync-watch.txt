@@ -238,3 +238,26 @@ map; independent supervision when native scheduling stalls; measured ISR cost;
 100 controlled recoveries, stop cycles, encrypted PCM, full SLE and original M5.
 No Hi3322 static queue/callback observation proves any of these. Ongoing source-
 origin1h campaign uses preceding firmware and cannot validate these changes.
+
+Pre-flash integrity recheck and shared verifier — 2026-11-02
+----------------------------------------------------------
+While the preceding one-hour process2066619 remained live, independently
+rehashed572 indexed files and both complete build manifests (273/264 files).
+Both143-file component snapshots match committed7bdf79069 byte-for-byte.
+The unsigned image hashes above differ from the actual signed flash inputs:
+  node1 signed7b3c7f82acd2ced827f20d43ae6085b18535ce49d7a7a5b41969d1dffb19eb51
+  node2 signedec587c6275082e89c98e4b4ad95fb7fe398ca917e8ab0166d5d91c766cc0a997
+Both candidates specify60000ms. No device operation occurred during this
+preflight. This neither proves the installed images nor validates radio loss.
+
+Formal shared tool:tools/ws63_audio/verify_evidence.py, documented in its README.
+Use explicit index/build modes to reproduce file-integrity checks without
+rerunning old one-off evidence generators or changing their output directories.
+Five host tests cover positive immutable reads, both formats, corruption/missing
+files, invalid/duplicate/empty inventories and build-directory/symlink escapes.
+They are tool tests, not firmware/PCM tests. The tool intentionally does not
+interpret historical pass flags or infer omitted files/evidence as successful.
+Source comparison, stack results and hardware acceptance remain independent.
+Saved integrity JSON:artifacts/ws63-audio/integrity-preflight-20261102-r1/
+{index,node1,node2}.json. Find this tool milestone with:
+  git log -1 --format=%H -- tools/ws63_audio/verify_evidence.py
