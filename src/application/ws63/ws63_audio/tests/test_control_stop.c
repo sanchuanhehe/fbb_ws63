@@ -28,6 +28,10 @@ static char parent_record[512];
 static ws63_iob_parent clock_parent;
 static audio_result clock_parent_result;
 static unsigned clock_reads,clock_reports;
+static unsigned clock_reference_prints;
+audio_result audio_service_session_media_quiescent(uint32_t gen)
+{ (void)gen;return service_quiet; }
+
 uint32_t audio_pcm_endpoint_duration_ms(void) { return 60000; }
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
 { (void)acb;(void)gen;++clock_reads;*out=clock_parent;return clock_parent_result; }
@@ -52,6 +56,7 @@ int osal_printk(const char *format,...)
         va_end(args);assert(n>0 && (unsigned)n<sizeof(parent_record));
     }
     if(strstr(format,"CLOCK_OBSERVATION")) ++clock_reports;
+    if(strstr(format,"CLOCK_REFERENCE")) ++clock_reference_prints;
     if(strstr(format,"REARM_POOLS")) { assert(!irq && !depth);++final_pool_reports; }
     return 0;
 }
@@ -211,16 +216,19 @@ static void protocol_commission_and_observer(void)
     pcm_attached=1;
     assert(pcm_commission_begin(1000)==AUDIO_OK && stage==8 && deadline==96000);
     assert(!method_done && !method_ok); /* No invented rejected-method success. */
-    clock_samples=clock_sequence=clock_reads=clock_reports=0;
+    clock_samples=clock_sequence=clock_reads=clock_reports=clock_reference_prints=0;
     clock_parent_result=AUDIO_E_BUSY;
     pcm_clock_observe(1000);assert(clock_reads==1 && !clock_samples && stage==8);
     pcm_clock_observe(1009);assert(clock_reads==1); /* bounded retry */
     clock_parent_result=AUDIO_E_STATE;
-    pcm_clock_observe(1010);assert(clock_observe_failed && clock_reports==1 && stage==8);
+    pcm_clock_observe(1010);assert(clock_observe_failed && !clock_reports && stage==8);
+    service_quiet=AUDIO_E_BUSY;pcm_clock_report();assert(!clock_reports && !clock_reported);
+    service_quiet=AUDIO_OK;pcm_clock_report();assert(clock_reports==1 && clock_reported);
     pcm_clock_observe(5000);assert(clock_reads==2 && clock_reports==1);
     stage=6;assert(pcm_commission_begin(1000)==AUDIO_OK);
     clock_parent_result=AUDIO_E_BUSY;pcm_clock_observe(3000);
-    assert(clock_reports==2 && clock_observe_failed && stage==8 && !clock_samples);
+    assert(clock_reports==1 && clock_observe_failed && stage==8 && !clock_samples);
+    pcm_clock_report();assert(clock_reports==2);
     stage=6;assert(pcm_commission_begin(1000)==AUDIO_OK);
     clock_parent_result=AUDIO_OK;generation=1;clock_us=1000000;
     clock_parent=(ws63_iob_parent){.acb=0,.timeout_native=200,
@@ -236,6 +244,15 @@ static void protocol_commission_and_observer(void)
     clock_parent.reference.remote_tick=clock_parent.reference.local_tick=16000;
     pcm_clock_observe(2010);assert(clock_samples==2 && stage==8 && !method_done && !method_ok);
     read=clock_reads;pcm_clock_observe(9000);assert(clock_reads==read && clock_reports==2);
+    assert(!clock_reference_prints); /* No synchronous output while sampling. */
+    ws63_iob_parent saved=clock_records[1].parent;
+    memset(&clock_parent,0,sizeof(clock_parent)); /* Native snapshot can disappear. */
+    service_quiet=AUDIO_E_BUSY;pcm_clock_report();assert(!clock_reference_prints);
+    service_quiet=AUDIO_OK;irq=1;pcm_clock_report();irq=0;assert(!clock_reference_prints);
+    pcm_clock_report();assert(clock_reference_prints==2 && clock_reported);
+    assert(!memcmp(&saved,&clock_records[1].parent,sizeof(saved)));
+    pcm_clock_report();assert(clock_reference_prints==2);
+    assert(sample_clock_reference(0)==AUDIO_E_ARGUMENT && sample_clock_reference(3)==AUDIO_E_ARGUMENT);
     /* No observer work after fault/stop, even with samples still missing. */
     clock_samples=0;stage=99;pcm_clock_observe(9000);assert(clock_reads==read);
 }

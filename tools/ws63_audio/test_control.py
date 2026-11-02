@@ -151,6 +151,11 @@ class ControlEvidence(unittest.TestCase):
              b'SERVICE_DB_DISCOVERY type=5 status=0 count=1 method=17 event=18 first=16 last=18 irq=0\nMETHOD_SUBMIT x\n')
         check=lambda data:all(service_db_checks(data)[0].values())
         self.assertTrue(check(log))
+        protocol=log.replace(b'METHOD_SUBMIT ',b'PCM_COMMISSION ')
+        self.assertTrue(all(service_db_checks(protocol,protocol_commission=True)[0].values()))
+        self.assertFalse(check(protocol))
+        early=b'PCM_COMMISSION x\n'+protocol.replace(b'PCM_COMMISSION x\n',b'')
+        self.assertFalse(service_db_checks(early,protocol_commission=True)[0]['service_order'])
         for old,new in ((b'type=4',b'type=3'),(b'status=0',b'status=11'),(b'count=1',b'count=0'),
                         (b'event=18',b'event=19'),(b'method=17',b'method=16'),(b'irq=0',b'irq=1'),
                         (b'SERVICE_DB_LOCAL',b'MISSING'),(b'first=16',b'first=18'),

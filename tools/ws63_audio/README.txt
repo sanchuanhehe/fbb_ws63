@@ -1700,3 +1700,9 @@ Protocol-only PCM commissioning
   with BUSY, invalid reference, timeout and ISR inputs; models are not RF results.
   Build/capture/flash dependencies and device effects are the existing documented
   tools. Preserve the parent2s baseline for recovery comparison.
+  Follow-up:PCM captures only two fixed records during media, then prints them
+  after actual media quiescence. CLOCK_REPORT identifies deferred output; UART
+  arrival is not capture time. Live sample disassembly must have no print calls.
+  Errors are deferred as well; control-only map/reference diagnostics remain.
+  Shared service discovery checker now selects the real PCM_COMMISSION boundary
+  only for versioned protocol-only PCM, preserving historical diagnostic verdicts.

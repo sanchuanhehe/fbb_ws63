@@ -728,3 +728,44 @@ Protocol-only commissioning change and evidence contract (2026-11-02)
   r1 was not flashed). host-protocol-commission-20261102-r2 repeats74 sanitizer
   groups PASS. Ordinary control-only build retains invalid-handle native calls;
   this is build regression, not ordinary SLE hardware acceptance.
+
+20e5bf93 normal hardware exposed synchronous observer output (2026-11-02)
+  control-pcm-protocol-commission-duration60-20261102-r1, G305/T301, both r2 images
+  successfully flashed. Capture control_complete68.809438s; actual protocols reached
+  START without METHOD_SUBMIT/COMPLETE, and second CLOCK_REFERENCE followed START.
+  G/T submitted5994/5999,skipped5/5,rejected1/0,formal RX5994/5994,consumed5983/5986,
+  zero5/6,late5/5,bad/duplicate0. Each SOURCE_SKIP index12 missed5; source max gaps
+  62276/58857us. Native radio had no missing/loss; final TX ledgers all collected,
+  queues/pools0,credit2. Hostpeak2920/3316. This is a new failed normal baseline,
+  not a recovery pass. No reset-fault run was started on this noisy candidate.
+  Original aggregate FAIL also includes stale service_order requiring METHOD_SUBMIT;
+  archived analyzer exact replay preserved. Independent duration check FAIL due
+  real skips/rejection. No acceptance gate is waived to conceal those errors.
+
+  Hypothesis:two live observer print bursts block the shared Host task; one60ms
+  gap near early streaming is consistent with5 missed10ms submissions. Printing
+  parent/reference/map lines is an observation side effect even when no longer a
+  state-machine gate. Correlation alone does not prove every lost/late frame cause.
+
+  Corrective implementation:copy two bounded parent/reference/projection/age records
+  under the existing single Host owner; no pointers to native memory and no heap.
+  Sampling performs no print/map-log calls. Emit CLOCK_REPORT and saved samples
+  only after audio_service_session_media_quiescent returnsOK in normal retirement
+  or fault-control retirement, before reusing generation storage. Error reports
+  are deferred too. Map diagnostic printing remains in control-only firmware;
+  native map construction/revalidation used by actual PCM is unchanged. UART output
+  time is now explicitly later than sample time; stored local timestamps/age retain
+  capture meaning. Observations are never an E2E clock calibration claim.
+  Versioned service_db_checks ends discovery ordering at actual PCM_COMMISSION;
+  legacy diagnostic builds still require METHOD_SUBMIT. New order counterexamples
+  reject missing/early commissioning; real method/wire/content criteria unchanged.
+  Host74 sanitizer groups and40 tool tests pass, including no live print, busy/ISR
+  report suppression, independent saved data and one-shot report. Hardware retest
+  required; original failed candidate stays archived.
+  Failed baseline archive index:protocol-commission-failure-evidence-20261102-r1,
+  938 files verified. Corrective build-pcm-deferred-clock-node{1,2}-20261102-r1 and
+  build-control-deferred-clock-node1-20261102-r1 pass. Linked sample_clock_reference
+  contains no direct print/log helper call; separate control diagnostics retained.
+  Timer/stack audits pass, selected OPEN2432B; SRAM70842B/writable70828B (+213B for
+  bounded records/state). Host tests model quiet/report lifetime; hardware not yet
+  established. Saved timestamps describe sampling, not later UART emission.

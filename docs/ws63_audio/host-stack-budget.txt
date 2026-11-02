@@ -724,3 +724,12 @@ Protocol-only commissioning observer (2026-11-02)
   r2 host sanitizer74 tests pass; hardware peaks and unknown indirect/ROM/context
   overhead remain separately measured.8192B Host stack and<=7168B engineering gate
   unchanged. Initial inlining result retained as correction evidence.
+
+Deferred PCM clock report (2026-11-02)
+  build-pcm-deferred-clock-node{1,2}-20261102-r1 and matching stack/timer audits:
+  selected OPEN2432B unchanged. SRAM inputs70842B,writable70828B (+213B versus
+  protocol-commission r2), including fixed two-record owned snapshots/report state;
+  no per-frame allocations. The samples carry values, never native pointers.
+  This trades bounded static storage for avoiding Host-blocking UART output while
+  PCM is live. Actual runtime stack/timing require hardware retest; ROM/indirect
+  paths and complete memory peak are not established by these numbers.

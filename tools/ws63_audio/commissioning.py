@@ -19,6 +19,9 @@ def linked_policy(image,disassembly,pcm):
     match=re.search(r'^[0-9a-f]+ <ws63_audio_control_poll>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
     if not match or '<ws63_native_ssap_call>' in match[1] or '<ws63_native_ssap_handle_exists>' in match[1]:
         raise ValueError('PCM control still calls the diagnostic invalid-handle transaction')
+    sample=re.search(r'^[0-9a-f]+ <sample_clock_reference>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    if not sample or any('<'+name+'>' in sample[1] for name in ('osal_printk','print_clock_reference','log_parent','ws63_audio_control_log_map')):
+        raise ValueError('live PCM reference sampling must not print')
 
 
 def protocol_checks(data):

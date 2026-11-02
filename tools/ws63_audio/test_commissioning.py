@@ -22,10 +22,12 @@ class Commissioning(unittest.TestCase):
         for other in ({},dict(b,pcm_session_audit=False),dict(b,pcm_commissioning='unknown')):
             with self.assertRaises(ValueError):paired_policy({'a':b,'b':other})
         asm='00100000 <ws63_audio_control_poll>:\n 100000: call <pcm_commission_begin>\n'
+        asm+='00100100 <sample_clock_reference>:\n 100100: call <ws63_native_llcp_parent>\n'
         image=b'pcm_commission=protocol-only\0'
         linked_policy(image,asm,True);linked_policy(b'',asm,False)
         for raw,body,pcm in ((image+image,asm,True),(b'',asm,True),(image,asm,False),
-                            (image,'',True),(image,asm+' call <ws63_native_ssap_call>\n',True)):
+                            (image,'',True),(image,asm.replace('call <pcm_commission_begin>','call <ws63_native_ssap_call>'),True),
+                            (image,asm+' call <osal_printk>\n',True)):
             with self.assertRaises(ValueError):linked_policy(raw,body,pcm)
 
     def test_actual_order_clean_retirement_and_no_diagnostic_fake_success(self):

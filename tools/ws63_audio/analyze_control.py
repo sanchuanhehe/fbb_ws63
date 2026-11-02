@@ -119,7 +119,7 @@ def analyze(out, *, result_path=None):
         service_row={}
         checks['service_db_manifest']=bool(expected.get('service_db_audit'))==bool(b'SERVICE_DB_' in data)
         if expected.get('service_db_audit'):
-            service_checks,service_row=service_db_checks(data,expected.get("service_properties_audit",False),expected.get("service_config_audit",False));checks.update(service_checks)
+            service_checks,service_row=service_db_checks(data,expected.get("service_properties_audit",False),expected.get("service_config_audit",False),pcm_session and expected.get("pcm_commissioning")==POLICY);checks.update(service_checks)
         property_row={}
         checks['property_manifest']=bool(expected.get('service_properties_audit'))==bool(b'PCM_PROPERTY_' in data)
         if expected.get('service_properties_audit'):

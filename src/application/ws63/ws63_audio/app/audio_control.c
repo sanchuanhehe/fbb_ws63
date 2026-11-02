@@ -107,6 +107,17 @@ static ws63_iob_parent first_parent;
 #ifdef WS63_AUDIO_PCM_SESSION
 static uint64_t clock_observe_at,clock_observe_deadline;
 static unsigned clock_observe_failed;
+static unsigned clock_reported;
+static audio_result clock_observe_error;
+/* Fixed two-record, single Host-owner storage; never holds Controller pointers. */
+typedef struct {
+    ws63_iob_parent parent;
+    audio_radio_instant target;
+    uint32_t age_us;
+    audio_result prior;
+} control_clock_record;
+static control_clock_record clock_records[2];
+static void pcm_clock_report(void);
 #endif
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
@@ -225,6 +236,7 @@ static void retire_failed_control(uint16_t conn)
         r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
         r=audio_service_properties_retire(conn,lcid,generation);if(r!=AUDIO_OK)return;
         r=retire_pcm_watch();if(r!=AUDIO_OK)return;
+        pcm_clock_report(); /* media and protocol owners above are actually quiet */
         fault_control_retired=1;
         osal_printk("[AUDIOCTRL] FAULT_CONTROL_RETIRED generation=%u conn=%u lcid=%u local_db=retained state=faulted irq=0\r\n",generation,conn,lcid);
     }
@@ -405,6 +417,7 @@ static void recovery_poll(void)
     method_done=method_ok=bound=reported_down=fault_control_retired=attempt_acquired=0;
     property_connection_error=AUDIO_OK;clock_sequence=clock_samples=0;
     clock_observe_at=clock_observe_deadline=0;clock_observe_failed=0;
+    clock_reported=0;clock_observe_error=AUDIO_OK;memset(clock_records,0,sizeof(clock_records));
     memset(&first_parent,0,sizeof(first_parent));lcid=0;native_acb=UINT16_MAX;
     stage=1;deadline=t+15000;not_before=0;
     osal_printk("[AUDIOCTRL] RECOVERY_BEGIN generation=%u attempt=%u elapsed_ms=%llu irq=0\r\n",
@@ -554,9 +567,20 @@ static void log_parent(unsigned sample,const ws63_iob_parent *parent,audio_resul
         parent->duration_88_ticks,parent->duration_92_ticks,parent->timeout_native,
         parent->address_type,peer,wire,sed,prior,osal_in_interrupt());
 }
+static void print_clock_reference(unsigned sample,const ws63_iob_parent *parent,
+    const audio_radio_instant *target,uint32_t age_us,audio_result prior)
+{
+    const audio_radio_reference r=parent->reference;
+    uint32_t instant=(r.remote_tick+800u)&AUDIO_RADIO_MASK;
+    osal_printk("[AUDIOCTRL] CLOCK_REFERENCE sample=%u generation=%u role=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u age_us=%u instant=%u delay_us=37 projected=%u projected_fine=%u quality=uncalibrated irq=%d\r\n",
+        sample,r.generation,r.role,r.sequence,r.event_count,r.remote_tick,r.local_tick,r.local_fine_us,
+        r.interval_ticks,age_us,instant,target->coarse,target->fine_us,osal_in_interrupt());
+    log_parent(sample,parent,prior);
+}
 /* Keep diagnostic scratch out of the control/OPEN caller's fixed stack frame. */
 static __attribute__((noinline)) audio_result sample_clock_reference(unsigned sample)
 {
+    if(sample<1 || sample>2) return AUDIO_E_ARGUMENT;
     if(clock_samples>=sample) return AUDIO_OK;
     ws63_iob_parent parent;
     audio_result status=ws63_native_llcp_parent(native_acb,generation,&parent);
@@ -574,11 +598,13 @@ static __attribute__((noinline)) audio_result sample_clock_reference(unsigned sa
     if(sample==1) first_parent=parent;
     clock_sequence=r.sequence;
     clock_samples=sample;
-    osal_printk("[AUDIOCTRL] CLOCK_REFERENCE sample=%u generation=%u role=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u age_us=%u instant=%u delay_us=37 projected=%u projected_fine=%u quality=uncalibrated irq=%d\r\n",
-        sample,r.generation,r.role,r.sequence,r.event_count,r.remote_tick,r.local_tick,r.local_fine_us,
-        r.interval_ticks,(unsigned)(t-r.observed_us),instant,target.coarse,target.fine_us,osal_in_interrupt());
-    log_parent(sample,&parent,prior);
+#ifdef WS63_AUDIO_PCM_SESSION
+    control_clock_record *record=&clock_records[sample-1];
+    record->parent=parent;record->target=target;record->age_us=(uint32_t)(t-r.observed_us);record->prior=prior;
+#else
+    print_clock_reference(sample,&parent,&target,(uint32_t)(t-r.observed_us),prior);
     ws63_audio_control_log_map("MAP",sample);
+#endif
 
     return AUDIO_OK;
 }
@@ -598,6 +624,7 @@ static audio_result pcm_commission_begin(uint64_t t)
 {
     if(stage!=6 || !bound || !pcm_attached || native_acb==UINT16_MAX) return AUDIO_E_STATE;
     clock_observe_at=t;clock_observe_deadline=t+2000;clock_observe_failed=0;
+    clock_reported=0;clock_observe_error=AUDIO_OK;memset(clock_records,0,sizeof(clock_records));
     stage=8;deadline=t+35000+audio_pcm_endpoint_duration_ms();
     osal_printk("[AUDIOCTRL] PCM_COMMISSION generation=%u scope=protocol-pending-not-started irq=0\r\n",generation);
     return AUDIO_OK;
@@ -612,10 +639,23 @@ static void pcm_clock_observe(uint64_t t)
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE) { clock_observe_at=t+10;return; }
     if(r!=AUDIO_OK) {
         clock_observe_failed=1;
-        osal_printk("[AUDIOCTRL] CLOCK_OBSERVATION sample=%u result=%d generation=%u scope=diagnostic-only irq=0\r\n",clock_samples+1,r,generation);
+        clock_observe_error=r;
         return;
     }
     clock_observe_at=t+1000;clock_observe_deadline=clock_observe_at+2000;
+}
+static void pcm_clock_report(void)
+{
+    if(clock_reported || osal_in_interrupt() ||
+       audio_service_session_media_quiescent(generation)!=AUDIO_OK) return;
+    clock_reported=1;
+    osal_printk("[AUDIOCTRL] CLOCK_REPORT generation=%u samples=%u error=%d scope=deferred-after-media-quiet irq=0\r\n",generation,clock_samples,clock_observe_error);
+    for(unsigned i=0;i<clock_samples && i<2;i++) {
+        const control_clock_record *r=&clock_records[i];
+        print_clock_reference(i+1,&r->parent,&r->target,r->age_us,r->prior);
+    }
+    if(clock_observe_failed)
+        osal_printk("[AUDIOCTRL] CLOCK_OBSERVATION sample=%u result=%d generation=%u scope=diagnostic-only irq=0\r\n",clock_samples+1,clock_observe_error,generation);
 }
 #endif
 static void log_map(const char *tag,unsigned sample,uint32_t revision,int selected)
@@ -1170,6 +1210,9 @@ void ws63_audio_control_poll(void *unused)
         audio_result watch_retired=retire_pcm_watch();
         if(watch_retired==AUDIO_E_BUSY)return;
         if(watch_retired!=AUDIO_OK) { fail("prebind_retire",(unsigned)watch_retired);return; }
+#endif
+#ifdef WS63_AUDIO_PCM_SESSION
+        pcm_clock_report();
 #endif
         audio_radio_reference retired;
         audio_result reference_result=ws63_native_llcp_reference(native_acb,generation,&retired);

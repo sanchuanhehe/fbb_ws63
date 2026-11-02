@@ -191,7 +191,7 @@ def lifecycle_checks(data, role, parent_loss=False,pcm_pdu=False):
     return checks, rows
 
 
-def service_db_checks(data, properties=False, configuration=False):
+def service_db_checks(data, properties=False, configuration=False, protocol_commission=False):
     """Typed discovery only; no method execution or audio service admission."""
     submit=list(re.finditer(rb'SERVICE_DB_SUBMIT server=(\d+) provisional=(\d+) result=0 irq=0 scope=typed-registration-not-audio-service\r?\n',data))
     local=list(re.finditer(rb'SERVICE_DB_LOCAL result=0 method=(\d+) event=(\d+) irq=0\r?\n',data))
@@ -209,7 +209,7 @@ def service_db_checks(data, properties=False, configuration=False):
             a[0]==4 and b[0]==5 and a[1]==0 and b[1]==0 and
             a[2]==b[2] and a[3]==0 and 16<=a[4]<a[2]<b[3]<=a[5]<=65535 and a[4:]==b[4:])
         checks['service_order']=(submit[0].start()<local[0].start()<data.find(b'READY ')<
-            data.find(b'DISCOVERY client=')<found[0].start()<found[1].start()<data.find(b'METHOD_SUBMIT '))
+            data.find(b'DISCOVERY client=')<found[0].start()<found[1].start()<data.find(b'PCM_COMMISSION ' if protocol_commission else b'METHOD_SUBMIT '))
         row.update(peer_method=b[2],peer_event=b[3])
         primary=list(re.finditer(rb'SERVICE_DB_FOUND first=(\d+) last=(\d+) len=2 uuid=37bea880fc7011eab720000000000506 irq=0\r?\n',data))
         checks['service_standard_uuid']=(len(primary)==data.count(b'SERVICE_DB_FOUND ')==1 and tuple(map(int,primary[0].groups()))==a[4:])
