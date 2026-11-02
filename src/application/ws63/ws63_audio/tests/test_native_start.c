@@ -68,8 +68,53 @@ static void rejected(audio_iob_wire *w,audio_result expected)
     assert(ws63_native_iob_translate(w,&live,10000,&p)==expected);
     assert(!memcmp(&p,&sentinel,sizeof(p)));
 }
+static void candidate_640_geometry(void)
+{
+    /* Private native model, NOT a new service capability or a fragmentation
+     * test. A 640B SDU in one 647B PDU needs the whole bidirectional window
+     * between actual parent events. No 23/46 scaling or guard removal. */
+    reset();audio_iob_wire w=wire();ws63_native_iob_start_plan p;
+    w.group_interval=160;w.first_period_us=w.second_period_us=20000;
+    w.first_sdu=w.second_sdu=640;w.first_pdu=w.second_pdu=647;
+    w.first_max_time=w.second_max_time=44;w.event_interval=88;
+    rejected(&w,AUDIO_E_RESOURCE); /* Actual parent still 10ms. */
+    live.reference.interval_ticks=160;
+    for(unsigned role=0;role<2;role++) {
+        live.reference.role=(uint8_t)role;
+        live.reference.local_tick=role?1000:0;
+        assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+        assert(p.plan.tx.sdu_max==640 && p.plan.rx.sdu_max==640);
+        assert(p.plan.tx.pdu_max==647 && p.plan.rx.storage_bytes==647);
+        /* 10+32+40+647*8+24=5282us; 44*125-125=5375us. */
+        assert(p.plan.tx.max_frame_us==5375 && p.plan.rx.max_frame_us==5375);
+        assert(p.plan.occupied_us==11000 && p.plan.reserved_us==13500);
+        assert(p.config.group_ticks==160 && p.config.event_ticks==88);
+        assert(p.config.first_offset_ticks==44 && p.config.event_count==1);
+        assert(p.config.reservation_ticks==(role?92:88));
+        assert(rd16((uint8_t *)p.legacy+9)==160);
+        assert(p.phase_us==2500 && p.legacy[17]==(role?4216:3220));
+        /* Exact parent guard boundaries, retaining 1ms before/0.5ms after. */
+        for(unsigned phase=15;phase<=69;phase++) {
+            w.instant=3200+phase;
+            if(phase<16 || phase>68)rejected(&w,AUDIO_E_RESOURCE);
+            else assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+        }
+        w.instant=3220;
+    }
+    w.first_max_time=43;rejected(&w,AUDIO_E_UNSUPPORTED);w.first_max_time=44;
+    w.event_interval=87;rejected(&w,AUDIO_E_DATA);w.event_interval=88;
+    w.events=2;rejected(&w,AUDIO_E_DATA);w.events=1;
+    live.reference.interval_ticks=81;rejected(&w,AUDIO_E_UNSUPPORTED);
+    live.reference.interval_ticks=160;live.duration_88_ticks=64;
+    rejected(&w,AUDIO_E_RESOURCE);live.duration_88_ticks=8;
+    live.protection=0x100;rejected(&w,AUDIO_E_SECURITY);live.protection=0;
+    live.map_pending=1;rejected(&w,AUDIO_E_BUSY);
+    assert(!constructed && !binds && !clock_reads); /* Pure translation only. */
+    reset();
+}
 int main(void)
 {
+    candidate_640_geometry();
     reset();audio_iob_wire w=wire();ws63_native_iob_start_plan p;ws63_native_iob_build out;
     /* The actual service profile must reach the native plan unchanged. Compare
      * with the independent historical fixture before translating/installing. */

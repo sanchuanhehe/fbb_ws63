@@ -1,3 +1,49 @@
+640B native geometry model (2026-11-03, parent source19ea04b2)
+============================================================
+After real20ms->10ms parent-update evidence, test_native_start.c now exercises
+the existing production translator with an independent640B/20ms candidate.
+This is a PRIVATE model vector, absent from service capabilities/proposals.
+No firmware or live radio configuration is changed by this test increment.
+
+Candidate:640B SDU,647B periodic PDU, GFSK1MHz/A3/no MIC,125us gaps,
+one event/group and one new packet/direction; group160ticks, event88ticks,
+44ticks per direction. The complete PHY calculation is5282us, not640*8 alone;
+44*125-125 gives5375us frame budget. Both directions occupy11000us. The real
+20ms-parent model (8tick reservation) plus1500us guard gives13500us reserved.
+Translator outputs group160/event88/offset44, G reservation88 and T92ticks
+(T includes500us acquisition advance). Legacy constructor period also160.
+This proves only translator/model agreement, not physical EM capacity, actual
+constructor installation, fragmentation, airtime measurement or RF delivery.
+
+Tests retain rejection on10ms parent, too-short43slot frame,87slot event,
+two-event overflow, noninteger parent/group periods, busy map and protection.
+Both G/T exhaustively check phase15..69ticks:16..68 admissible, outside rejected,
+including exact1ms-before/0.5ms-after parent guards. Increased parent occupation
+rejects. Every rejection preserves the entire output sentinel, with no native
+constructor/bind/clock access. Existing publication/freshness tests still pass.
+host-candidate640-geometry-20261103-r1:81/81 ASan+UBSan model groups PASS;
+source snapshots, logs and commands are retained under artifacts/ws63-audio/.
+No device-build claim: production sources did not change in this increment.
+
+Remaining implementation boundaries confirmed from current source:
+- audio_ws63_profile admits only320B/10ms; a640 candidate must remain explicitly
+  experimental until real TX/RX, scheduler and capacity evidence exists.
+- audio_pcm_endpoint validate/generate/source timing still uses160samples,
+  320bytes and10ms. Ramp inversion/dedup assumes a2048-frame repeat; a320-sample
+  frame changes that arithmetic and must not reuse the old inverse unchecked.
+- ws63_native_tx_source_origin still uses5ms phase/10ms period/15ms freshness.
+  Generalization must use an accepted, observed single-opportunity schedule,
+  reject incompatible/multiple opportunities and preserve absolute deadlines.
+- parent preparation driver still targets10ms and supports one update per
+  generation; no same-parent20ms reconfiguration or640B service is implemented.
+- A single647B PDU model is not a multi-PDU reassembly/Host-DLI proof. EM32KiB
+  storage evidence does not remove actual installed length/fragment/MIC checks.
+Next implementation must coordinate service/profile, actual20ms parent update,
+TX/RX maximum and endpoint format/timing before enabling the experiment; retain
+ordinary320B/10ms baseline and all cleanup/late-generation checks.
+
+Earlier requested-format implementation record:
+
 Requested PCM format to service configuration (2026-11-02)
 ========================================================
 Scope: an M2/M3 implementation step, not 640B RF/reconfiguration acceptance.
