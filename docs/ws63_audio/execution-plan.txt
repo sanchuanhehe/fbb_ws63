@@ -674,3 +674,20 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   See sustained-pcm.txt for signed hashes, denominators, raw ownership, timing
   and reproduction. New7bdf79069 radio-notification/rebuffer candidate remains
   a separate hardware validation target. No M0-M5 scope or gate was reduced.
+
+2026-11-02 recovery timeout comparison (source ea9cfa49, audit51060068)
+  M0-M5 still ACTIVE. Native parent timeout500 ->200 through initial public APIs,
+  explicit opt-in only. Baseline5000ms preserved;320B/10ms,60ms cache,2 credits and
+  ownership fences unchanged. Two committed-source builds,74 sanitizer/37 tool
+  tests, static stack/timer audits and570-file build index pass. Actual G305/T301
+  normal60s:6000 formal callbacks each, content/duplicate/zero/reject0, final pools0
+  credit2. Actual T reset:old G loss with32 zero fills; safe retirement then new
+  session6000 formal callbacks each. RECOVERY_BEGIN2279ms,formal RX5901ms versus
+  previous5310/8226ms. Local5s still FAIL; peer-ready5s and calibrated E2E unknown.
+  Full original FAILs retained and exact archived replays verified.632-file evidence
+  parent2s-hardware-evidence-20261102-r1; details/repro in reconnect-manager.txt.
+  Next remove diagnostic one-second reference comparison/absent-handle rejection
+  from PCM commissioning decisions, preserving diagnostic fixtures and actual
+  protocol/fresh-parent validation. Do not cut safe resource retirement or promote
+  unknown TX outcomes. Then repeat normal/peer-reset both directions, role exchange,
+  missing recovery/safety/SLE/long-duration gates. No active build/capture at record.

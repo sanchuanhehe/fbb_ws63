@@ -615,3 +615,68 @@ Explicit2000ms candidate implementation (2026-11-02)
   This is an opt-in experiment, not a promoted default or hardware result.
   Next:normal60s then actual peer reset; keep full failure criteria and compare
   sampled native timeout, old pool retirement and first formal application PCM.
+
+2000ms actual hardware comparison, implementation ea9cfa49 (2026-11-02)
+  Mapping G/node1=23121305,T/node2=23121301. The143 component source files in each
+  build-pcm-parent2s-node{1,2}-20261102-r1 match committed source exactly. Signed:
+    G:2a3e794699706483a0787ac51c9299f87cdc7e3e858a8efc7bdffefcdb7b8a9c
+    T:677cdfff26a3652e8faa9eee18e06fc79d2917df397de7c67b06af0caf93e2ad
+  flash-pcm-parent2s-node{1,2}-20261102-r1:reset/flash exit0, image and package hashes
+  verified; expected installed image, not device readback. Native PARENT readbacks
+  in every observed boot/generation match200 on both devices. No map/timer/anchor
+  debugger writes.5s baseline retained;2000ms remains opt-in, not promoted.
+
+  control-pcm-parent2s-duration60-20261102-r1:normal capture ended control_complete
+  at69.823624s (includes setup/cleanup, source duration60000ms). G/T submitted6000/
+  6005, formal callbacks6000/6000, digital consumed5994/5997, bad/duplicate/zero/
+  rejected/skipped0. Each RX1920000 bytes. Late/reorder/overflow0. Public pools0,
+  credit2; native TX submitted=programmed=returned=collected6000/6005, queue/inflight/
+  done0. Native radio closed6032/6030,missing/loss/invalid0. Host peak2920/8192 both;
+  local RX-to-consume maxima67931/60323us, no calibrated cross-end latency claim.
+  Duration/credit/wake/cadence/deadline/RX/sync scopes pass. Original aggregate FAIL
+  preserved (legacy pcm_callback_counts short-run ceiling and pcm_tx_success with
+  UNCONFIRMED). No TX outcome promoted; no change to original delivery/latency gates.
+
+  control-pcm-parent2s-reset-server-20261102-r1:actual T nRESET100ms assert/release,
+  both START+1000ms, reset exit0; capture90.190078s ends observation_deadline.
+  G old session submitted159, formal RX/consume119, bad/duplicate0,zero32,fault=-3.
+  Terminal native watch closed171,missing38,losses1,lost1,expired0. These are final
+  snapshots, not a measured32-event transition latency or in-place reacquisition.
+  REARM_POOLS before generation2:all reported public/native owned counts0,credit2.
+  New G/T submitted6000/6005,formal RX6000/6000,consumed5994/5997,bad/duplicate/zero0;
+  final public pools0,credit2, native new TX ledgers reconcile, Hostpeak2920 both.
+  Old full TX ledger is still absent on FAULTED owner; do not infer complete
+  vendor heap/EM accounting from pool summaries. Old32 zero fills remain failure
+  data; new-session zero_fill_free does not erase them.
+
+  G RECOVERY_BEGIN2279ms and RECOVERY_PCM5901ms after local fault. Compared with
+  prior5000ms snapshot candidate5310/8226ms, exit-to-retry shrank3031ms; remaining
+  setup-to-first-RX3622ms (previous2916ms). Different runs/sources, not randomized
+  causal timing proof. Native200 readback and ABI chain support the timeout effect.
+  Independent observer verifies old ownership quiet, new identity, actual START,
+  formal RX and four sampled CRCs, final pools:formal_rx_resumed=true. Local5s
+  remains FALSE; peer-ready5s remains UNVERIFIED without independent availability
+  timestamp. Goal not achieved; no claim of<=100ms cross-end latency, safety,
+  encryption, opposite mapping or repeated-fault reliability.
+
+  Both archived analyzers reproduce original control-result.json exactly; scoped
+  recovery.json is separate. Evidence includes raw UART/reset logs, manifests,
+  build/stack/timer/source hashes, flash hashes, readback and radio scope checks:
+    artifacts/ws63-audio/parent2s-build-evidence-20261102-r1/result.json (570files)
+    artifacts/ws63-audio/parent2s-hardware-evidence-20261102-r1/result.json (632files)
+  Reproduce build:existing PCM flags plus --pcm-recovery --pcm-duration-ms 60000
+  and --parent-timeout-ms 2000, sequential node1/2. Flash documented serial_flash;
+  campaign --client-serial 23121305 --seconds 90, optional
+  --reset-server-after-stream-ms 1000. campaign.json/build manifests contain exact
+  argv. Independent read-only commands:
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parent2s-hardware-evidence-20261102-r1/result.json
+    python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-parent2s-reset-server-20261102-r1 --output /tmp/NEW-recovery.json
+
+  Next identified implementation gap:audio_control stage6->7 unconditionally waits
+  1000ms for diagnostic CLOCK_REFERENCE comparison; stage7->8 also gates PCM on an
+  absent-handle method rejection test. These diagnostics currently affect normal
+  service readiness. Separate them from formal PCM commissioning while retaining
+  the control-only comparison fixture, native fresh-parent/resource revalidation
+  and actual audio-service discovery/configuration. Do not fabricate method success
+  or merely relax analyzer gates. Need independent tests and hardware after change;
+  this candidate intentionally leaves that path unchanged for the timeout comparison.
