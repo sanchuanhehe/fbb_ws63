@@ -846,3 +846,11 @@ credit holding interval.85 sanitized host groups and69 parser tests pass; no
 new hardware success or Hi3322 pending-send behavior is inferred. Source phase,
 2credits and60ms cache stay unchanged. See tx-credit-ledger.txt for the candidate
 build/evidence scope and the remaining actual-credit-causality limitation.
+
+WS63-only hardware follow-up64e475b6: one60s640B/20ms duplex run completed normal
+retirement. Same-ticket max native credit residence G/T23.590/21.844ms; no new
+NO_CREDIT or >40ms example, so historical long-hold causality remains unproven.
+FormalRX2996/3000 and zero-fill2/0 preserve failure. A separate trace bug used
+local TX source origin as the duplex RX capture lower bound; firstT RX preceded
+it683us. Fix the endpoint's capture-window origin, not the acceptance thresholds.
+Details/hashes/raw evidence: tx-credit-ledger.txt. No new Hi3322 runtime inference.

@@ -1,3 +1,47 @@
+同包占用候选真机结果（2026-11-03，源码64e475b6）
+================================================
+两端按下方候选SHA完成应用分区烧录，reset_exit/flash_exit均0。G301/node1、
+T305/node2，不交换角色、不注入故障；连续90.05245s，约60s正常正式PCM后静止。
+命令：/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py
+  control-pcm20-tx-residency-20261103-r1
+  --node1-build artifacts/ws63-audio/build-pcm20-tx-residency-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-tx-residency-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window
+
+结果（TX仍UNCONFIRMED）：
+- G/T提交3000/3001、接收2996/3000、消费2993/2998、补零2/0，拒绝/跳帧/
+  内容错误/重复均0。各四条640B正式回调样本CRC独立匹配，不是全量载荷抓取。
+- 两端submitted=programmed=returned=collected，free2、queued/inflight/DONE0；
+  T终止ACK1、G终止RX1；正常SERVICE_CHANNEL_RETIRED均先于对应TX账本，资源全0。
+- G最长ticket3000/event3007：queue9454us、native hold12193us、DONE wait1943us，
+  total23590us；是最后一个包，不能将末尾报告时的等待称为所有稳态包的典型值。
+  T最长ticket320/event328：9546/12037/261us，total21844us。全部原生退休3000/
+  3001均有合法同设备时间，invalid0。本轮没有>40ms占用，也没有NO_CREDIT，
+  因此仍未证实历史长持有与拒绝的逐包因果关系；不能把未复现写成修复。
+- G原生RX bit0错误2（event1476/2287）、T错误0；T跟踪155/155生效，busy157、
+  invalid/pending/fault0、最大5us。无START首故障/非注入STALE。栈峰2920/8192、
+  overflow0，仍非全路径上界。G公开状态拒绝1及结束后取消3，T取消2均保留。
+
+新增明确观测缺陷：T首个正式RX capture_us=3616202、同步捕获3616409，均早于
+TRACE origin_us=3616885。源码AUDIO_START原先把endpoint.origin设为START完成
+时刻，随后source_alignment_pending分支覆盖为未来TX源相位；report_trace却仍
+用该字段作接收/同步capture下界。双向RX无需等待本地源生成，所以这个下界
+不成立。原工具因capture_bounds=false连带pcm_deferred_trace/pcm_ordering失败。
+这不是丢帧原因；不能直接放宽capture检查或改写原日志使本轮通过。下一修复
+应保存不可变START完成的trace起点，与可调整的TX origin分离，并覆盖RX先到、
+重启/代次和延迟报告；新固件验收与本轮原始FAIL分别保留。
+
+全量原总FAIL：G失败pcm_callback_counts/pcm_tx_success；T另有上述trace/ordering。
+归档analyze_control独立重放与原JSON完全相同；TX_RESIDENCY独立完整性检查通过。
+恢复/配置/安全及原M0～M5门槛未改变。本轮不能计稳定性或按时交付率通过。
+原始日志/工具/manifest：artifacts/ws63-audio/control-pcm20-tx-residency-20261103-r1。
+烧录：flash-pcm20-tx-residency-node{1,2}-20261103-r1。
+派生summary/索引/verification：tx-residency-hardware-evidence-20261103-r1，59项
+SHA256匹配；引用前一候选2037项构建/主机证据。下一步先修trace窗口语义，继续
+同包等待和缺帧排查，不扩大credit或缓存，也不以本轮无长持有排除历史问题。
+
+以下为原始契约及实现阶段记录：
+
 WS63 native TX retirement / credit ledger — 2026-11-01
 
 Scope and contract
