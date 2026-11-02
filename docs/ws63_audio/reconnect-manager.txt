@@ -862,3 +862,39 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   RUN/analyze_control.py RUN --output NEW.json (original FAIL exit expected);
   verify_evidence.py index artifacts/ws63-audio/deferred-clock-reset-client-evidence-20261102-r1/result.json.
   M0-M5 ACTIVE: no relaxation of recovery,delivery,security,SLE or long-test gates.
+
+2026-11-02 bounded control-phase timing candidate (hardware pending at commit)
+  app/audio_control.c now stores first local TCXO observation per point in two
+  fixed parent-generation records (264B SRAM including bookkeeping). Initializer
+  is the sole writer before Host kicks; then only the Host owner writes. No native
+  pointers, heap, application ISR execution or runtime UART capture output.
+  Repeated polling preserves original timestamps, including valid timestamp0.
+  Additional generations are explicitly dropped, never overwrite either record.
+  TIMING_SCOPE/TIMING print once only after normal protocol teardown and an actual
+  media-quiescence check. Old fault trace survives recovery. A reset loses RAM;
+  a failure that never reaches this report leaves missing evidence, not zero.
+  Point mapping:0 init-enter,1 enable-return,2 first-Host-poll,3 ready-to-seek/
+  announce,4 parent-observed-connected,5 bound/discovery-requested,6 commission,
+  7 first formal-RX-count observed (recovery builds),8 control-fault,9 media-quiet,
+  10 protocol-quiet,11 endpoint-rearmed,12 retry-admitted in OLD generation,
+  13 normal-teardown. Poll-observed times are not exact Controller event times.
+  The existing enable callback and all native resource fences remain necessary.
+  Existing pcm_recovery_evidence.py optionally reports control_timing: malformed,
+  duplicate,overflow,non-task,missing final PCM END and nonmonotonic traces fail
+  this observation scope. Historical data without this optional tag is unchanged.
+  No cross-board subtraction, peer-ready claim, calibration or latency waiver.
+  Static startup investigation: pinned f8f655641 ELF enable_sle->uapi_gle_init
+  ->sapi_gle_init->gle_init creates g_gle_fsminst via gle_manager_init and queues
+  gle_stack_init. Waiting for that pointer before enable would be circular.
+  Fixed audio_entry 3000ms wait remains pending a verified earlier init boundary;
+  this change only provides measured phase evidence, not a faster-start claim.
+  Validation:host-control-timing-20261102-r1 74 ASan/UBSan groups;
+  control-timing-tools-20261102-r1.log 41 tool tests. Both
+  build-pcm-control-timing-node{1,2}-20261102-r1 and ordinary
+  build-control-control-timing-node1-20261102-r1 succeed; original diagnostic
+  calls retained, PCM capture omitted in ordinary build. Linked capture has no
+  print; stack/timer audits pass with selected OPEN2432B unchanged. Component
+  SRAM71106B,writable71092B (+264B); excludes vendor,EM,heap,stacks and alignment.
+  Source/hash evidence:artifacts/ws63-audio/control-timing-build-evidence-20261102-r1/result.json.
+  Reproduce with preceding60s/parent2000 build commands replacing output names.
+  Hardware validation is separate; M0-M5 remains ACTIVE.

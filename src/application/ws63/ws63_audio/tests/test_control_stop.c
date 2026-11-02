@@ -28,7 +28,7 @@ static char parent_record[512];
 static ws63_iob_parent clock_parent;
 static audio_result clock_parent_result;
 static unsigned clock_reads,clock_reports;
-static unsigned clock_reference_prints;
+static unsigned clock_reference_prints,timing_prints;
 audio_result audio_service_session_media_quiescent(uint32_t gen)
 { (void)gen;return service_quiet; }
 
@@ -55,6 +55,7 @@ int osal_printk(const char *format,...)
         int n=vsnprintf(parent_record,sizeof(parent_record),format,args);
         va_end(args);assert(n>0 && (unsigned)n<sizeof(parent_record));
     }
+    if(strstr(format,"TIMING")) { assert(!irq && !depth);++timing_prints; }
     if(strstr(format,"CLOCK_OBSERVATION")) ++clock_reports;
     if(strstr(format,"CLOCK_REFERENCE")) ++clock_reference_prints;
     if(strstr(format,"REARM_POOLS")) { assert(!irq && !depth);++final_pool_reports; }
@@ -257,8 +258,28 @@ static void protocol_commission_and_observer(void)
     clock_samples=0;stage=99;pcm_clock_observe(9000);assert(clock_reads==read);
 }
 
+static void timing_capture(void)
+{
+    memset(&control_timing,0,sizeof(control_timing));generation=1;clock_us=0;
+    CONTROL_TIME(INIT_ENTER);assert(control_timing.used==1 && control_timing.records[0].seen==1);
+    assert(control_timing.records[0].at[CT_INIT_ENTER]==0); /* zero is valid */
+    clock_us=100;CONTROL_TIME(INIT_ENTER);assert(control_timing.records[0].at[CT_INIT_ENTER]==0);
+    CONTROL_TIME(INIT_RETURN);assert(control_timing.records[0].at[CT_INIT_RETURN]==100);
+    irq=1;CONTROL_TIME(FAULT);irq=0;assert(control_timing.invalid==1);
+    control_timing_mark(CT_COUNT);assert(control_timing.invalid==2);
+    generation=2;clock_us=200;CONTROL_TIME(FIRST_POLL);
+    generation=3;CONTROL_TIME(FIRST_POLL);CONTROL_TIME(FAULT);
+    assert(control_timing.used==2 && control_timing.dropped==1 && !timing_prints);
+    assert(control_timing.records[0].generation==1 && control_timing.records[1].generation==2);
+    service_quiet=AUDIO_E_BUSY;control_timing_report();assert(!timing_prints && !control_timing.reported);
+    service_quiet=AUDIO_OK;irq=1;control_timing_report();irq=0;assert(!timing_prints);
+    control_timing_report();assert(timing_prints==4 && control_timing.reported);
+    CONTROL_TIME(FAULT);control_timing_report();assert(timing_prints==4);
+    memset(&control_timing,0,sizeof(control_timing));generation=1;clock_us=1000000;
+}
 int main(void)
 {
+    timing_capture();
     protocol_commission_and_observer();
     reset();
     ws63_iob_parent logged={.acb=0,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,

@@ -1,7 +1,7 @@
 import struct
 import unittest
 import zlib
-from pcm_recovery_evidence import observe,observe_partial,observe_media_loss
+from pcm_recovery_evidence import observe,observe_partial,observe_media_loss,observe_control_timing
 
 
 def trace(node=1):
@@ -142,3 +142,22 @@ class PartialRecovery(unittest.TestCase):
         # is insufficient even when a later summary claims fresh delivery.
         early=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=1 irq=0\n'
         self.assertFalse(observe_partial(raw.replace(b'[AUDIOCTRL] PARTIAL_FAIL_PROBE',early+b'[AUDIOCTRL] PARTIAL_FAIL_PROBE'),1,0)['formal_pcm_after_partial_retirement'])
+
+
+class ControlTiming(unittest.TestCase):
+    def test_local_only_zero_timestamp_and_optional_points(self):
+        raw=(b'[AUDIOPCM] END node=1 irq=0\n'
+             b'[AUDIOCTRL] TIMING_SCOPE records=2 dropped=0 invalid=0 scope=local-observation-not-peer-ready irq=0\n'
+             b'[AUDIOCTRL] TIMING generation=1 point=0 capture_us=0 irq=0\n'
+             b'[AUDIOCTRL] TIMING generation=1 point=1 capture_us=100 irq=0\n'
+             b'[AUDIOCTRL] TIMING generation=2 point=2 capture_us=200 irq=0\n')
+        r=observe_control_timing(raw);self.assertTrue(r['pass'],r)
+        self.assertEqual(r['generations']['1']['interval_us']['enable_call'],100)
+        self.assertFalse(r['full_acceptance'])
+        for a,b in [(b'capture_us=100',b'capture_us=300'),(b'point=1',b'point=0'),
+                    (b'point=2',b'point=14'),(b'dropped=0',b'dropped=1'),
+                    (b'invalid=0',b'invalid=1'),(b'records=2',b'records=1'),
+                    (b'irq=0',b'irq=1'),(b'[AUDIOPCM] END',b'[AUDIOPCM] MISSING')]:
+            self.assertFalse(observe_control_timing(raw.replace(a,b))['pass'],(a,b))
+        self.assertFalse(observe_control_timing(raw+raw)['pass'])
+        self.assertFalse(observe_control_timing(b'')['pass'])

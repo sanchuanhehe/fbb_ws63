@@ -1706,3 +1706,13 @@ Protocol-only PCM commissioning
   Errors are deferred as well; control-only map/reference diagnostics remain.
   Shared service discovery checker now selects the real PCM_COMMISSION boundary
   only for versioned protocol-only PCM, preserving historical diagnostic verdicts.
+
+Deferred recovery phase observations
+  pcm_recovery_evidence.py RUN --output NEW.json (Python3 standard library,
+  read-only UART/campaign input; no flash, reset or device changes). Firmware
+  TIMING_SCOPE/TIMING tags optionally add control_timing to the recovery report.
+  CT point mapping, fixed2-generation capacity and missing-data boundaries are
+  in docs/ws63_audio/reconnect-manager.txt. Output is local first-observation
+  durations only, never peer-ready recovery, calibrated E2E or acceptance.
+  Legacy logs retain existing results. Tests:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_recovery_evidence

@@ -16,6 +16,47 @@ def _records(data,tag):
             for m in re.finditer(rb'\['+prefix+rb'\] '+tag.encode()+rb' ([^\r\n]*)\r?\n',data)]
 
 
+# Matches CT_* in audio_control.c. Times are local first observations, not
+# hardware event timestamps or synchronized peer-availability measurements.
+CONTROL_POINTS=('init_enter','init_return','first_poll','ready','parent','bound',
+    'commission','rx','fault','media_quiet','control_quiet','rearmed','retry','normal_quiet')
+
+def observe_control_timing(data):
+    scopes=_records(data,'TIMING_SCOPE');rows=_records(data,'TIMING')
+    checks={'one_scope':len(scopes)==data.count(b'[AUDIOCTRL] TIMING_SCOPE ')==1,
+            'records_valid':bool(rows) and len(rows)==data.count(b'[AUDIOCTRL] TIMING '),
+            'no_dropped_or_invalid':False,'after_pcm_end':False,'monotonic':True}
+    groups={}
+    for _,r in rows:
+        g=r.get('generation',0);point=r.get('point',-1);t=r.get('capture_us',-1)
+        good=g>0 and 0<=point<len(CONTROL_POINTS) and 0<=t<2**64 and r.get('irq')==0
+        if not good:checks['records_valid']=False;continue
+        times=groups.setdefault(g,{})
+        if point in times:checks['records_valid']=False
+        times[point]=t
+    if checks['one_scope']:
+        offset,scope=scopes[0]
+        checks['no_dropped_or_invalid']=scope.get('dropped')==scope.get('invalid')==scope.get('irq')==0
+        checks['records_valid'] &= scope.get('records')==len(groups) and 0<len(groups)<=2 and all(i>offset for i,_ in rows)
+        ends=_records(data,'END')
+        checks['after_pcm_end']=bool(ends) and max(i for i,_ in ends)<offset
+    observations={}
+    previous=None
+    for g,times in groups.items():
+        ordered=[t for _,t in sorted(times.items())]
+        if ordered!=sorted(ordered) or previous is not None and min(ordered)<previous:checks['monotonic']=False
+        previous=max(ordered)
+        deltas={}
+        for name,a,b in [('enable_call',0,1),('enable_to_ready',1,3),('ready_to_parent',3,4),
+                         ('parent_to_bound',4,5),('bound_to_commission',5,6),('commission_to_rx',6,7),
+                         ('fault_to_media_quiet',8,9),('media_to_control_quiet',9,10),
+                         ('control_quiet_to_rearmed',10,11),('rearmed_to_retry',11,12)]:
+            if a in times and b in times and times[b]>=times[a]:deltas[name]=times[b]-times[a]
+        observations[str(g)]={'capture_us':{CONTROL_POINTS[k]:v for k,v in times.items()},'interval_us':deltas}
+    return {'scope':'bounded local phase observations; not peer-ready, event latency or acceptance',
+            'pass':all(checks.values()),'checks':checks,'generations':observations,'full_acceptance':False}
+
+
 def _pcm_samples_valid(data,node,pattern_base,generation):
     samples=re.findall(rb'\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=([0-9a-f]{8}) quality=\d+ capture_us=(\d+) generation=(\d+) irq=0\r?\n',data)
     good=len(samples)==data.count(b'[AUDIOPCM] SAMPLE ')==4 and node in (1,2)
@@ -68,12 +109,15 @@ def observe(data,node):
             checks['sample_crc']=_pcm_samples_valid(tail,node,ss.get('pattern_base',0),r.get('core_generation'))
         metrics['fault_to_local_rx_ms']=p.get('elapsed_ms')
     evidence=all(checks.values())
-    return {'scope':'one attached-session fault followed by formal local PCM callbacks; NOT all recovery paths, 5s peer-ready bound, E2E latency or M0-M5 acceptance',
+    result={'scope':'one attached-session fault followed by formal local PCM callbacks; NOT all recovery paths, 5s peer-ready bound, E2E latency or M0-M5 acceptance',
             'formal_rx_resumed':evidence,'checks':checks,'metrics':metrics,
             'zero_fill_free':evidence and metrics.get('zero')==0,
             'local_fault_to_rx_within_5s':evidence and 0<=metrics.get('fault_to_local_rx_ms',-1)<=5000,
             'peer_ready_to_rx_5s':'unverified; no independently established peer-ready timestamp',
             'full_acceptance':False}
+    if b'[AUDIOCTRL] TIMING_SCOPE ' in data or b'[AUDIOCTRL] TIMING ' in data:
+        result['control_timing']=observe_control_timing(data)
+    return result
 
 
 

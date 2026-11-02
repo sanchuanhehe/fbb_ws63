@@ -121,6 +121,57 @@ static void pcm_clock_report(void);
 #endif
 static const uint8_t name[]={0x0b,9,'W','S','6','3','A','U','D','I','O'};
 static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
+/* Diagnostic capture only: one initialization task before Host publication,
+ * then the single Host owner. Two immutable generation records cover one fault
+ * and recovery. Saturation never changes session state or overwrites evidence. */
+#ifdef WS63_AUDIO_PCM_SESSION
+enum { CT_INIT_ENTER,CT_INIT_RETURN,CT_FIRST_POLL,CT_READY,CT_PARENT,
+       CT_BOUND,CT_COMMISSION,CT_RX,CT_FAULT,CT_MEDIA_QUIET,CT_CONTROL_QUIET,
+       CT_REARMED,CT_RETRY,CT_NORMAL_QUIET,CT_COUNT };
+static struct {
+    struct { uint64_t at[CT_COUNT];uint32_t generation,seen; } records[2];
+    uint32_t used,dropped_generation,dropped,invalid,reported;
+} control_timing;
+static void control_timing_mark(unsigned point)
+{
+    if(osal_in_interrupt() || point>=CT_COUNT) {
+        if(control_timing.invalid!=UINT32_MAX)++control_timing.invalid;
+        return;
+    }
+    if(control_timing.reported)return;
+    unsigned slot=0;
+    for(;slot<control_timing.used;slot++)
+        if(control_timing.records[slot].generation==generation)break;
+    if(slot==control_timing.used) {
+        if(slot==2) {
+            if(control_timing.dropped_generation!=generation) {
+                control_timing.dropped_generation=generation;
+                if(control_timing.dropped!=UINT32_MAX)++control_timing.dropped;
+            }
+            return;
+        }
+        control_timing.records[slot].generation=generation;++control_timing.used;
+    }
+    if(control_timing.records[slot].seen&(1u<<point))return;
+    control_timing.records[slot].at[point]=uapi_tcxo_get_us();
+    control_timing.records[slot].seen|=1u<<point;
+}
+static void control_timing_report(void)
+{
+    if(control_timing.reported || osal_in_interrupt() ||
+       audio_service_session_media_quiescent(generation)!=AUDIO_OK)return;
+    control_timing.reported=1;
+    osal_printk("[AUDIOCTRL] TIMING_SCOPE records=%u dropped=%u invalid=%u scope=local-observation-not-peer-ready irq=0\r\n",
+        control_timing.used,control_timing.dropped,control_timing.invalid);
+    for(unsigned i=0;i<control_timing.used;i++)
+        for(unsigned j=0;j<CT_COUNT;j++)if(control_timing.records[i].seen&(1u<<j))
+            osal_printk("[AUDIOCTRL] TIMING generation=%u point=%u capture_us=%llu irq=0\r\n",
+                control_timing.records[i].generation,j,(unsigned long long)control_timing.records[i].at[j]);
+}
+#define CONTROL_TIME(point) control_timing_mark(CT_##point)
+#else
+#define CONTROL_TIME(point) ((void)0)
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
 static void fault_pool_observation(unsigned final);
 static audio_result retire_pcm_watch(void)
@@ -224,6 +275,7 @@ static void retire_failed_control(uint16_t conn)
          * ownership while an IOB constructor, descriptor or callback still needs it. */
         audio_result r=audio_service_session_media_quiescent(generation);
         if(r!=AUDIO_OK)return;
+        CONTROL_TIME(MEDIA_QUIET);
         r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return;
         r=ws63_native_llcp_quiescent(native_acb,generation);
         if(r==AUDIO_E_BUSY) {
@@ -236,6 +288,7 @@ static void retire_failed_control(uint16_t conn)
         r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
         r=audio_service_properties_retire(conn,lcid,generation);if(r!=AUDIO_OK)return;
         r=retire_pcm_watch();if(r!=AUDIO_OK)return;
+        CONTROL_TIME(CONTROL_QUIET);
         pcm_clock_report(); /* media and protocol owners above are actually quiet */
         fault_control_retired=1;
         osal_printk("[AUDIOCTRL] FAULT_CONTROL_RETIRED generation=%u conn=%u lcid=%u local_db=retained state=faulted irq=0\r\n",generation,conn,lcid);
@@ -246,6 +299,7 @@ static void retire_failed_control(uint16_t conn)
     fault_pool_observation(1); /* bounded snapshot before clearing fault identity */
     audio_result rearmed=audio_pcm_endpoint_rearm(generation);
     if(rearmed==AUDIO_OK) {
+        CONTROL_TIME(REARMED);
         pcm_attached=0;
 #ifdef WS63_AUDIO_PCM_RECOVERY
         endpoint_parked=1;
@@ -315,6 +369,7 @@ static void fail(const char *where,unsigned code)
 #ifdef WS63_AUDIO_PCM_SESSION
     if(stage!=99)(void)ws63_host_stack_checkpoint(7,0);
 #endif
+    CONTROL_TIME(FAULT);
     osal_printk("[AUDIOCTRL] FAIL where=%s code=0x%x stage=%u\r\n",where,code,stage); stage=99;
 #ifdef WS63_AUDIO_IOB_ESTABLISH
     audio_iob_lifecycle_abort();
@@ -411,6 +466,7 @@ static void recovery_poll(void)
         return;
     }
     if(audio_reconnect_begin(&reconnect,t,quiet)!=AUDIO_OK) { osal_irq_restore(key);return; }
+    CONTROL_TIME(RETRY);
     unsigned enabled=mailbox.enable;errcode_t status=mailbox.enable_status;
     memset(&mailbox,0,sizeof(mailbox));mailbox.enable=enabled;mailbox.enable_status=status;
     ++generation;osal_irq_restore(key);
@@ -625,6 +681,7 @@ static audio_result pcm_commission_begin(uint64_t t)
     if(stage!=6 || !bound || !pcm_attached || native_acb==UINT16_MAX) return AUDIO_E_STATE;
     clock_observe_at=t;clock_observe_deadline=t+2000;clock_observe_failed=0;
     clock_reported=0;clock_observe_error=AUDIO_OK;memset(clock_records,0,sizeof(clock_records));
+    CONTROL_TIME(COMMISSION);
     stage=8;deadline=t+35000+audio_pcm_endpoint_duration_ms();
     osal_printk("[AUDIOCTRL] PCM_COMMISSION generation=%u scope=protocol-pending-not-started irq=0\r\n",generation);
     return AUDIO_OK;
@@ -843,6 +900,7 @@ static int configured_channel_exercise(void)
 #endif
 void ws63_audio_control_init(void)
 {
+    CONTROL_TIME(INIT_ENTER);
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection};
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
@@ -869,6 +927,7 @@ void ws63_audio_control_init(void)
        !check(sle_connection_register_callbacks(&connection_callbacks),"connection_callbacks") ||
        !check(ssapc_register_callbacks(&client_callbacks),"client_callbacks") ||
        !check(ssaps_register_callbacks(&server_callbacks),"server_callbacks") || !check(enable_sle(),"enable")) return;
+    CONTROL_TIME(INIT_RETURN);
     uint64_t initial_deadline=now()+15000;
 #ifdef WS63_AUDIO_PCM_RECOVERY
     unsigned key=osal_irq_lock();
@@ -880,6 +939,7 @@ void ws63_audio_control_init(void)
 }
 void ws63_audio_control_poll(void *unused)
 {
+    CONTROL_TIME(FIRST_POLL);
     (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     audio_result connection_poll=audio_service_properties_connections_poll();
@@ -971,6 +1031,7 @@ void ws63_audio_control_poll(void *unused)
         if(cr==AUDIO_E_BUSY)return;
         if(cr!=AUDIO_OK) { fail("service_ready",(unsigned)cr);return; }
 #endif
+        CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
 #ifdef WS63_AUDIO_PCM_SESSION
         if(!pcm_watch) {
@@ -1005,6 +1066,7 @@ void ws63_audio_control_poll(void *unused)
         if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
         stage=4;
     } else if(stage==4 && connected) {
+        CONTROL_TIME(PARENT);
         ACQUISITION_PROBE(0);
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
         if(!check(ssapc_exchange_info_req(client_id,conn,&parameters),"exchange_info")) return;
@@ -1047,6 +1109,7 @@ void ws63_audio_control_poll(void *unused)
 #endif
         ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE,.start_hdl=1,.end_hdl=0xffff};
         if(!check(ssapc_find_structure(client_id,conn,&find),"find_services")) return;
+        CONTROL_TIME(BOUND);
         stage=6;
     } else if(stage==6 && discovery_done) {
         if(discovery_status && protocol_error(discovery_status)!=0x0b) { fail("discovery_callback",discovery_status); return; }
@@ -1153,6 +1216,7 @@ void ws63_audio_control_poll(void *unused)
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
 #ifdef WS63_AUDIO_PCM_RECOVERY
+        if(audio_pcm_endpoint_received_frames(generation))CONTROL_TIME(RX);
         if(reconnect.phase==AUDIO_RECONNECT_CONNECTING && audio_pcm_endpoint_received_frames(generation)) {
             uint64_t elapsed=now()-reconnect.loss_ms;
             if(audio_reconnect_received(&reconnect)==AUDIO_OK)
@@ -1212,6 +1276,8 @@ void ws63_audio_control_poll(void *unused)
         if(watch_retired!=AUDIO_OK) { fail("prebind_retire",(unsigned)watch_retired);return; }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
+        CONTROL_TIME(NORMAL_QUIET);
+        control_timing_report();
         pcm_clock_report();
 #endif
         audio_radio_reference retired;
