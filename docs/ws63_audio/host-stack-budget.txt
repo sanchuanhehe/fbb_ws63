@@ -1,4 +1,7 @@
 RELEASE延迟响应预算（2026-11-03，基线172ecd0a1）
+  56fba734实际默认10ms双板60s回归：G峰值2920/8192、T3012/8192，终点current496，
+  overflow0。60次稳态采样保留8条，原解析器把RELEASE契约的deferred字段误计为
+  第9条；只修改计数作用域，保留原报告。未验证异常/加密/长测全栈上界。
   stack-release-response-20261103-r2：service method64B、session poll272B、
   选定OPEN2432B；SRAM输入76363B/可写76349B不变，非SRAM代码只读115710B。
   复用原响应槽和epoch，不新增池/任务/堆/EM。未测候选硬件水位；不是完整峰值。

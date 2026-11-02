@@ -384,6 +384,14 @@ class DeferredTraceEvidence(unittest.TestCase):
             data=deferred_trace(node);checks=self.check(data,node)
             self.assertTrue(all(checks.values()),checks)
             self.assertFalse(self.check(data.replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300'),node)['pcm_tx_success'])
+    def test_protocol_deferred_marker_is_not_a_stack_sample(self):
+        for node in (1,2):
+            data=deferred_release_trace(deferred_trace(node))
+            checks=self.check(data,node);self.assertTrue(all(checks.values()),checks)
+            extra=next(line for line in data.splitlines(True) if b'HOST_STACK_PHASE phase=6 ' in line)
+            for corrupted in (data+extra,data+extra.replace(b'phase=6',b'phase=7'),
+                    data.replace(extra,extra.replace(b'capture_us=',b'broken='))):
+                self.assertFalse(self.check(corrupted,node)['pcm_deferred_trace'])
     def test_capture_bounds_generation_and_missing_evidence(self):
         data=deferred_trace(1)
         for old,new in ((b'capture_us=1010000',b'capture_us=4000001'),

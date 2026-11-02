@@ -1,3 +1,53 @@
+56fba734 两板 RELEASE 回归与解析范围修正（2026-11-03）
+=====================================================
+已安装下节node1/node2的r2默认10ms候选，物理序列号分别23121301/G、23121305/T。
+两次serial_flash的reset_exit/flash_exit均0，metadata镜像SHA与构建匹配；这里不是
+另一次独立Flash全量读回。串口未被占用；未操作正在运行的WS73E/GTTE重枚举。
+
+control-pcm-release-response-20261103-r1连续采集90.023272s，每端约60s正式PCM：
+                        G/23121301       T/23121305
+提交/装载/退休/收集       6000/6000/6000/6000 6002/6002/6002/6002
+正式应用RX/字节          5994/1918080     5998/1919360
+实际数字消费/补零        5988/5           5995/2
+credit拒绝/其他拒绝      0/0              2/0
+内容错/重复/乱序/迟到    全0              全0
+最终TX/RX池/原生TXPD/缓冲 全0              全0（两端credit=2）
+Host栈峰值               2920/8192        3012/8192（overflow=0）
+两端四个回调样本由独立struct/zlib计算CRC匹配。逐帧内容错误0来自正式任务回调；
+四个样本的独立校验不冒充整轮逐包空口捕获或无损消费。
+
+本轮正常释放证据：T的终止账本queued=1/ack=1/rx=0、G的rx=1；无终止失败。
+T原始UART偏移10389请求、11231退休、17843成功回复、17917公开RELEASE完成；
+G偏移11605退休、18382对端回复、18553公开完成。两端随后关闭AP/父绑定。
+epoch匹配、正式响应先于公开完成、资源账本及跨端方法对照通过；不等于所有
+异常/角色映射/重配置完成，也没有增加新的空口抓包证明。
+
+失败继续保留：补零5/2、T两次无credit、TX全为UNCONFIRMED。最长同ticket占用
+G13.459ms，T21.093ms；T ticket194/event208为排队4021us+原生16772us+DONE300us。
+两端event208有status32897/RX时间戳0错误；G另有4281/4291，T另有4281。
+尚无两次拒绝的精确时刻和另一credit占用快照，不能把相关事件认定为完整因果。
+T时钟跟踪156/156生效、pending/fault0。未校准跨端时钟；68.059/60.447ms为
+本地RX驻留最大值，不能当100ms端到端通过。未做角色交换、安全、SLE或长测。
+
+原始control-result.json另有两端pcm_deferred_trace/pcm_ordering误失败：栈解析
+计数了整份日志的“ deferred=1”，把新RELEASE_RESPONSE_CONTRACT也算成栈记录。
+实际HOST_STACK_CAPTURE samples=60/records=8，8条采样齐全。修正为只统计
+HOST_STACK_PHASE的deferred字段；错相位、坏字段、重复记录仍拒绝。88项Python
+测试通过。原归档解析器重放与原报告完全一致；新independent-replay-stack-scope
+仅修正12个相关布尔叶子（service_channel/pcm_session暴露同一观察的两份字段），
+其他结果不变，总FAIL仍在。旧lead5/trace-origin两报告也全量重放不变。
+当前剩余主门槛pcm_callback_counts含历史短测received<1000，pcm_tx_success不接受
+未知TX；另行按真实长时局部观测报告G通过但非零补零，T因拒绝失败，未放宽M5。
+
+硬件证据根release-response-hardware-evidence-20261103-r1，含summary.json、
+independent-checks.json、原始/修正/历史重放比较、源码/工具版本、固件哈希、
+烧录和90s复现命令、完整采集索引及独立哈希验证。固件源码56fba734；本节同次
+提交只有解析计数修正和证据记录，没有重编/重刷或覆盖原始报告。
+下一步继续被动跟随/父链保留及正常重配置；上述缺帧、credit等待仍开放，
+不以重复同一短测代替协议补齐、安全、SLE、校准和M0～M5验收。
+
+历史阶段记录：
+
 RELEASE 方法响应等待真实退休（2026-11-03）
 ===========================================
 基线172ecd0a1；本节与实现同次提交，M0～M5仍ACTIVE。

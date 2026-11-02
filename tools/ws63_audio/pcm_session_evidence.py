@@ -447,7 +447,10 @@ def deferred_trace_checks(data,period_us=10000):
             'samples':len(samples)==data.count(b'[AUDIOPCM] SAMPLE ')==4,
             'sync_rows':len(sync)==data.count(b'[AUDIOPCM] SYNC_CAPTURE '),
             'stack_header':len(headers)==data.count(b'[AUDIOPCM] HOST_STACK_CAPTURE ')==1,
-            'stack_capture_rows':len(stack)==data.count(b' deferred=1')==data.count(b'HOST_STACK_PHASE phase=6 point=1 '),
+            # Other protocol records may declare deferred completion too. Only
+            # stack records are stack samples; malformed/extra stack rows must
+            # still fail rather than being hidden by the strict row parser.
+            'stack_capture_rows':len(stack)==len(re.findall(rb'\[AUDIOPCM\] HOST_STACK_PHASE[^\r\n]*\bdeferred=1\b',data))==data.count(b'HOST_STACK_PHASE phase=6 point=1 '),
             'capture_bounds':False,'bounded_records':False,'emission_order':False}
     if len(trace)==1 and len(headers)==1:
         gen,origin,stop,count,total,records=map(int,trace[0].groups())

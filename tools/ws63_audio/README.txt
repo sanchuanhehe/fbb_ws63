@@ -16,6 +16,11 @@ Dependencies: Python3. Inputs: recorded UART/profile; outputs: analyzer JSON.
 Use analyze_control.py RUN --output NEW_JSON to preserve original results.
 No device I/O. test_host.py also covers real SSAP deferred RELEASE and failure
 ownership with a mocked radio boundary; SDK builds do not flash/reset devices.
+Stack trace counting is scoped to HOST_STACK_PHASE: a RELEASE contract's
+deferred=1 is not a stack sample. Tests combine both contracts and still reject
+malformed, duplicate or wrong-phase stack rows. Preserve control-result.json;
+write corrected replay to a new filename. 56fba734 hardware evidence and its
+unchanged overall FAIL are recorded in configured-session-channel.txt.
 READY configuration coordinator regression uses the same sanitized host runner:
 normal peer RELEASE, actual retirement fence, CONFIGURE, new stream generation,
 bounded2s/1s phases, negative responses and late completions in G/T initiators.
