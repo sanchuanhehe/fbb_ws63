@@ -1,3 +1,59 @@
+首故障候选的180s受控复位结果（2026-11-03，固件684be338）
+=====================================================
+两端已安装build-pcm20-start-fault-node{1,2}-20261103-r1；应用烧录/复位均exit0，
+签名哈希分别57591e94daf358de056220d31ab416ece98386f5e342000ae9a828a5bb992b24、
+c9d0de4b2a75fb56e155cb389384404e90ffbea34f82b0c678f123da5dc7b6c1。
+G301/node1、T305/node2。原START拒绝、窗口、跟踪、保护及资源策略未改。
+
+运行命令沿用tools/ws63_audio/README.txt双板采集，实际参数：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py
+  control-pcm20-start-fault-reset-20261103-r1
+  --node1-build artifacts/ws63-audio/build-pcm20-start-fault-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm20-start-fault-node2-20261103-r1
+  --client-serial 23121301 --seconds 180 --full-window --reset-client-after-stream-ms 300
+完整连续采集180.1036s，没有重开UART缺口。两端正式START后复位G一次、exit0。
+
+实际观察：
+- T代次1受控失联后报STALE，START_FAULT stage1/event_map，event43，local35571，
+  fine76；previous_event42/local35411/fine76，正常相差160tick。说明这次拒绝发生
+  在父事件映射入口，不是track_apply/event_step/coarse_phase检查。不等于已定位
+  reference_invalid、参考年龄、e103、时间投影或map timeline内部哪条检查。
+  这次是预期的受控失联，不能外推解释之前约40s的非注入STALE。
+- T旧提交35=programmed34+cancelled1=collected35，programmed=returned；
+  REARM_POOLS的公开池/native RX/TXPD/buffers/队列/inflight/DONE全0，credit2。
+  清理与代次隔离后本地故障检测→正式应用RX为4380ms；不是对端重新可用起点的
+  5s上界，也没有用两端未同步时钟相减。
+- 恢复后60s正常结束：G/T各提交3000，正式RX2992/2998，消费2989/2996；bad和
+  duplicate均0；zero7/2，T拒绝2、G拒绝0。每端恢复后四条640B样本CRC独立通过，
+  不称为逐包独立抓取/校验所有载荷。没有新增非注入STALE，但本轮仍有缺帧和补零，
+  不计稳定性/M5通过，也不把原总FAIL改成PASS。
+- T正常RELEASE获term_ack1，G收到term_rx1；两端SERVICE_CHANNEL_RETIRED时
+  native/TX/RX/association/queued/inflight/TXPD/buffers为0。正常退休日志先于本代
+  TX_LEDGER，恢复了c4ebbf7cf预期顺序。已报告三组TX账本全部平衡，credit2。
+  故障代账本在FAULTED静止后正常保存，延期RETIRED_REPORT完整性检查通过。
+- 恢复后T跟踪168/168生效、pending/fault/invalid0，最大5us；G/T原生RX bit0
+  错误5/2，包含共同event463；不能据此归因射频信道或调度。G公开入口状态拒绝1，
+  正常结束取消剩余已交付帧3；T终态公开计数是旧+新会话累计，不能当新会话单独值。
+- 首故障新代stage0仅表示没有该边界快照；并非全栈无故障证明。所有TX原始采样
+  +0x08 bit13仍0，TX保持UNCONFIRMED。Host栈观测峰值2920/8192、overflow0。
+
+独立验证：原归档analyze_control.py与control-result逐字段一致，总FAIL保留。
+完整G日志含受控重启的多个BOOT，普通无故障分析拒绝是预期；没有裁剪该总结果。
+pcm_recovery_evidence.py对未被复位T得formal_rx_resumed=true、sample_crc=true、
+final_pools_quiet=true、retired_reports.pass=true，zero_fill_free=false、full_acceptance=false。
+额外G/T恢复后子会话CRC与退休顺序检查明确标注subsession范围，不代替完整采集验收。
+
+证据根artifacts/ws63-audio/：
+control-pcm20-start-fault-reset-20261103-r1（UART/campaign/工具/原结果/独立重放/恢复观察）；
+flash-pcm20-start-fault-node{1,2}-20261103-r1（烧录日志/metadata）；
+start-fault-hardware-evidence-20261103-r1（summary/evidence-index/verification，67项SHA匹配）。
+完整源码/构建/静态预算见rx-phase-observation.txt中684be338实现节。
+下一步沿用已安装固件交换受控复位对象，验证G幸存路径；非注入STALE继续保留为
+未解释问题，必要时细分event_map内部拒绝证据。正常10↔20重配置、软件启停/100次
+恢复、安全、完整SLE及长测均未完成，M0～M5 goal保持ACTIVE。
+
+以下为历史记录：
+
 20ms对端复位真机结果与再次STALE（2026-11-03）
 =============================================
 固件源码2611170e8，采集工具d7d699d5。两端应用分区顺序烧录，reset_exit/flash_exit
