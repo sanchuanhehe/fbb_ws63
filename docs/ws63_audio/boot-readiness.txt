@@ -74,3 +74,15 @@ Reproduce and deliver
   readable. Archived startup.py/stack_audit.py support independent replay.
   Use existing authorized flash/campaign commands from control-event-wake.txt;
   hardware results and hashes must follow separately, not inferred from builds.
+
+Capture-tool correction discovered during hardware review
+  First two reset captures built by7a52504af omitted pcm_startup when copying
+  build metadata into expected_boards. Consequently paired_startup treated both
+  as historical and analyzer did not activate startup checks. Firmware itself
+  logged actual notifications. Preserve those manifests, archives and FAIL
+  results unchanged; independently validate UART against the hashed build
+  policy, explicitly recording the missing automatic check. Correct tool copies
+  the field. Added actual CLI model constructs build manifests, checks preserved
+  policy in output, and rejects mixed builds before Session/device access.
+  boot-gate-manifest-tools-20261102-r1.log:34 tests PASS. No firmware or threshold
+  change. Fresh capture with corrected tool still required for integrated check.

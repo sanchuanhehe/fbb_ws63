@@ -86,4 +86,38 @@ class MediaLossWindow(unittest.TestCase):
         self.assertIsNone(capture_stop_reason({'a':b'[AUDIOCTRL] FAIL injected','b':b'[AUDIOCTRL] END'},True))
 
 
+class StartupManifest(unittest.TestCase):
+    def test_actual_cli_preserves_build_policy_and_rejects_mixed_before_device(self):
+        import contextlib,io,json,hashlib,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import control_campaign as c
+        for policies in (('ready-gate','ready-gate'),('legacy-delay','legacy-delay'),
+                         ('ready-gate','legacy-delay')):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);builds=[]
+                for n,policy in enumerate(policies,1):
+                    b=root/str(n);b.mkdir();builds.append(b)
+                    (b/'ws63-audio-sign.bin').write_bytes(b'model-only')
+                    (b/'manifest.json').write_text(json.dumps({'control_node':n,
+                        'pcm_session_audit':True,'pcm_startup':policy,'files':{
+                        'ws63-audio-sign.bin':{'sha256':hashlib.sha256(b'model-only').hexdigest()}}}))
+                args=['campaign','trial','--node1-build',str(builds[0]),'--node2-build',str(builds[1])]
+                with patch.object(c,'ROOT',root),patch.object(c,'repository_state',return_value={}), \
+                     patch.object(c,'Session',side_effect=RuntimeError('model blocks device access')) as device, \
+                     patch.object(c,'analyze',return_value={'pass':False}), \
+                     patch('sys.argv',args),contextlib.redirect_stdout(io.StringIO()), \
+                     contextlib.redirect_stderr(io.StringIO()):
+                    if policies[0]!=policies[1]:
+                        with self.assertRaises(SystemExit):c.main()
+                        device.assert_not_called()
+                        self.assertFalse((root/'artifacts/ws63-audio/trial').exists())
+                    else:
+                        self.assertEqual(c.main(),1)
+                        device.assert_called_once()
+                        m=json.loads((root/'artifacts/ws63-audio/trial/campaign.json').read_text())
+                        self.assertEqual([v['pcm_startup'] for v in m['expected_boards'].values()],list(policies))
+                        self.assertEqual(m['termination_reason'],'exception')
+
+
 if __name__=='__main__':unittest.main()

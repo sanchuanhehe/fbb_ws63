@@ -116,6 +116,7 @@ def main():
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_commissioning':m.get('pcm_commissioning'),
+                      'pcm_startup':m.get('pcm_startup'),
                       'iob_open_lead_events':m.get('iob_open_lead_events'),
                       'parent_timeout_ms':m.get('parent_timeout_ms'),
                       'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
