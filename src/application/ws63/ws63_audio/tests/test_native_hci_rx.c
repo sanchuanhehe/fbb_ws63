@@ -4,6 +4,8 @@
 #include <string.h>
 #include <stdio.h>
 #include "../platform/ws63_native_hci_rx.c"
+int ws63_native_hci_timer_fallback(void *i,ws63_hci_timer_event f,ws63_hci_timer_event c,void *a,uint32_t flag)
+{ (void)i;(void)f;(void)c;(void)a;(void)flag;return 0; }
 void *hci_fsminst=(void *)(uintptr_t)0x1000;
 void *g_gle_fsminst=(void *)(uintptr_t)0x3000;
 uint8_t g_max_nb_active_link=16;

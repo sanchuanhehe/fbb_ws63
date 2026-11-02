@@ -13,6 +13,7 @@
 #include "ws63_native_work.h"
 #include "ws63_native_hci_rx.h"
 #include "ws63_native_hci_owner.h"
+#include "ws63_native_hci_timer.h"
 #include "ws63_native_connection.h"
 #ifdef WS63_AUDIO_PCM_RECOVERY
 #include "audio_reconnect.h"
@@ -216,6 +217,10 @@ static audio_result retire_pcm_watch(void)
         static ws63_native_hci_owner_stats commands;ws63_native_hci_owner_get_stats(&commands);
         osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=parameter-classification-nodes irq=0\r\n",
             commands.submitted,commands.retired,commands.removed,commands.cleared,commands.pending,commands.high,commands.faults,commands.owner_tid);
+        static ws63_native_hci_timer_stats timers;ws63_native_hci_timer_get_stats(&timers);
+        osal_printk("[AUDIOCTRL] HCI_TIMERS_RETIRED created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u owner=%ld scope=selected-command-timers irq=0\r\n",
+            timers.created,timers.create_failed,timers.queued,timers.executed,timers.cancelled,timers.deleted,
+            timers.stale,timers.failures,timers.pending,timers.high,timers.owner_tid);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
         r=ws63_native_hci_fragment_probe_report();
 #endif

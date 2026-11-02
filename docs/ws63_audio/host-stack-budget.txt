@@ -785,3 +785,15 @@ Hardware7a52504af opposite endpoint resets:HOST_STACK_PHASE observations max
 G2920/T2932 for resetG;2920both resetT,8192B stacks,overflow0. This covers sampled
 normal/control/recovery phases only,not all encrypted/exception/ROM paths.
 Boot wait metadata64B is separate from task stacks; do not total vendorRAM here.
+
+2026-11-02 owned selected-HCI timer candidate (not installed at this audit)
+  build-pcm-owned-hci-timer-node{1,2}-20261102-r2: selected OPEN2432B unchanged;
+  component allocated SRAM74594B,writable74580B, +448B vs boot-gated74146/74132.
+  Eight fixed timer tickets, command serials and bounded stats; no PCM buffer,
+  native credit, playback cache or task stack enlargement. These totals exclude
+  vendor/static alignment, kernel timer pool, heap, stacks and Controller EM.
+  Compiler .su frames: add_owned48B,finish48B,expiry16B,enqueue16B,delete16B,
+  wrap add64B/del16B/restart48B,fallback32B. Callback/queue/kernel/indirect and
+  exception frames are NOT summed into a claimed whole-task bound. Both target
+  stack audits retained,78 sanitized host groupsPASS; no new runtime watermark.
+  Completed hour firmwaree638a7521 measuredG2920/T3492 of8192B, not this candidate.

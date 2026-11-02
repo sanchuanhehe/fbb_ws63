@@ -15,6 +15,7 @@ from provenance import repository_state
 from parent_timeout import verify_linked_timeout
 from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
+from audit_timer import owned_timer_edges
 
 
 def audit_host_link(nm, disassembly):
@@ -689,6 +690,7 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly),indent=2)+'\n')
+        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
         if a.pcm_stop_node:(out/'preinit-stop-link-audit.json').write_text(json.dumps(audit_stop_probe_link(disassembly,a.control_node==a.pcm_stop_node),indent=2)+'\n')

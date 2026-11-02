@@ -1769,3 +1769,19 @@ Host command timer lifetime audit (read-only)
   --host-lifetime also snapshots local CMSIS/software-timer source and extracts
   osTimerDelete,LOS_SwtmrDelete,OsSwtmrTask from the actual ELF. Source config is
   not assumed to be the built configuration; inspect linked cancellation behavior.
+
+Selected owned-HCI timer candidate audit
+  python3 tools/ws63_audio/audit_timer.py BUILD NEW --owned-hci
+  Extends the same read-only tool/dependencies/output conventions above. Requires
+  final ELF and map; validates selected wrappers, original fallback, kernel/Host
+  callback registrations and owner fence. Size-less native aliases use actual
+  libbth_gle input text sections. Retains indirect-call sites as unproven. Outputs
+  result.json, original object, kernel source and bounded/full disassembly under
+  ignored artifacts. No device access, flash, reset or runtime parameter writes.
+  build_audio.py applies these link checks automatically to PCM candidates only.
+  --host-lifetime remains the historical UNWRAPPED timer profile, not an alias
+  for --owned-hci: do not use its old check_send target for the new candidate.
+  Unit tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit
+  ASan/UBSan adapter/ownership models: test_host.py NEW --sanitize.
+  See parent-parameter-abi.txt for ownership/quarantine boundaries; final-link
+  PASS is not native timeout cancellation, interval activation or hardwarePASS.

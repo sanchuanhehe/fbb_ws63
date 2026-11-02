@@ -61,8 +61,79 @@ def host_lifetime_edges(assembly, symbols):
         'allocation_failure_uses_wrapped_queue':True,'full_acceptance':False}
 
 
+# Selected, version-controlled link boundaries. This is not a general call graph
+# or proof of races/indirect execution. Alias sizes come from actual input text
+# sections in the link map, never the next disassembly label/data region.
+OWNED_EDGES = {
+    'gle_hci_command_check_send': ('__wrap_timer_add_lite', '__wrap_fsm_event_func_external'),
+    'gle_hci_ev_command_status_restart_ertx': ('__wrap_timer_restart_lite', '__wrap_fsm_event_func_external'),
+    'native_gle_hci_command_remove': ('__wrap_timer_del_lite',),
+    'native_gle_hci_command_clear': ('__wrap_timer_del_lite',),
+    '__wrap_timer_add_lite': ('timer_add_lite', 'ws63_native_hci_owner_timer_claim', 'timer_add_owned'),
+    '__wrap_timer_del_lite': ('timer_del_lite', 'delete_kernel'),
+    '__wrap_timer_restart_lite': ('timer_restart_lite', '__wrap_timer_del_lite',
+                                  'ws63_native_hci_owner_timer_current', 'timer_add_owned'),
+    'timer_add_owned': ('osTimerNew', 'osTimerStart', 'LOS_MS2Tick'),
+    'timer_expired': ('timer_enqueue',),
+    'timer_enqueue': ('fsm_event_func_external',),
+    'timer_finish': ('ws63_native_hci_owner_timer_current', 'gle_hci_command_error_new',
+                     'gle_hci_command_remove', 'delete_kernel'),
+    'timer_execute': ('timer_finish',),
+    'timer_cancel': ('timer_finish',),
+    'ws63_native_hci_timer_fallback': ('timer_enqueue',),
+    '__wrap_fsm_event_func_external': ('ws63_native_hci_timer_fallback', 'fsm_event_func_external'),
+    'ws63_native_hci_owner_quiescent': ('ws63_native_hci_timer_quiescent',),
+    'delete_kernel': ('osTimerDelete',),
+    'osTimerDelete': ('LOS_SwtmrDelete',),
+}
+
+
+def owned_timer_edges(assembly, symbols, link_map):
+    parsed = instructions(assembly)
+    bounds = {}
+    for name in OWNED_EDGES:
+        if name.startswith('native_gle_hci_command_'):
+            matches = re.findall(r'^([0-9a-f]+) T '+re.escape(name)+r'$', symbols, re.M)
+            if len(matches) != 1: raise ValueError('missing/ambiguous native alias '+name)
+            start = int(matches[0], 16)
+            section = name.removeprefix('native_')
+            rows = re.findall(r'^ \.text\.'+re.escape(section)+
+                r'\n\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+) [^\n]*libbth_gle\.a\(gle_hci_cmd\.c\.obj\)$', link_map, re.M)
+            rows = [(int(a,16),int(z,16)) for a,z in rows if int(a,16)==start]
+            if len(rows) != 1: raise ValueError('missing/ambiguous native section '+name)
+            size = rows[0][1]; actual = name
+        else:
+            suffix = r'(?:\.isra\.[0-9]+)?' if name=='timer_finish' else ''
+            matches = re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] ('+re.escape(name)+suffix+r')$', symbols, re.M)
+            if len(matches) != 1: raise ValueError('missing/ambiguous owned timer function '+name)
+            a,z,actual = matches[0]; start,size = int(a,16),int(z,16)
+        rows = [(a,op,args) for a,op,args in parsed if start<=a<start+size]
+        if not size or not rows: raise ValueError('missing owned timer text '+name)
+        bounds[name] = {'address':hex(start),'size':size,'symbol':actual,'instructions':rows}
+    call_ops = ('jal','jal16','j','j16','call','tail')
+    for name,targets in OWNED_EDGES.items():
+        rows = bounds[name]['instructions']; edges = {}
+        for target in targets:
+            actual = bounds.get(target,{}).get('symbol',target)
+            edges[target] = [hex(a) for a,op,args in rows if op in call_ops and '<'+actual+'>' in args]
+            if not edges[target]: raise ValueError('owned timer edge changed: '+name+' -> '+target)
+        bounds[name]['edges'] = edges
+        bounds[name]['indirect_calls'] = [hex(a) for a,op,args in rows if op in ('jalr','jr')]
+    callbacks = {}
+    for owner,register,target in (('timer_add_owned','a0','timer_expired'),
+                                  ('timer_enqueue','a1','timer_execute'),
+                                  ('timer_enqueue','a2','timer_cancel')):
+        address = int(bounds[target]['address'],16)
+        locations = [hex(a) for a,op,args in bounds[owner]['instructions']
+                     if op=='l.li' and args==register+',0x'+format(address,'x')]
+        if not locations: raise ValueError('owned timer callback binding changed: '+target)
+        callbacks[target] = locations
+    return {'scope':'selected final ELF timer call and callback bindings only; NOT lifetime, 20ms activation or hardware acceptance',
+            'functions':bounds,'callbacks':callbacks,'full_acceptance':False}
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);p.add_argument('--host-lifetime',action='store_true',help='also extract pinned common FSM and selected HCI timer edges, not a safety proof');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);p.add_argument('--host-lifetime',action='store_true',help='also extract pinned common FSM and selected HCI timer edges, not a safety proof');p.add_argument('--owned-hci',action='store_true',help='audit selected owned HCI timer final link bindings');a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(exist_ok=False)
     report={'scope':'static ROM/packed patch evidence, NOT timing/coexistence/hardware acceptance','repository':repository_state(),'commands':[],'inputs':{},'outputs':{}}
@@ -88,7 +159,7 @@ def main():
         run('btc-clock-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x13648e','--stop-address=0x1364d6',a.rom])
         for name in ['timer_patch_init','hal_timer_v150_get_current_value_ram','timer_update_timers_time_patch']:
             run(name+'.asm',[objdump,'-d','--disassemble='+name,elf])
-        if a.host_lifetime:
+        if a.host_lifetime or a.owned_hci:
             for lib,pin in ((COMMON_LIB,COMMON_PIN),(HOST_LIB,HOST_PIN)):
                 report['inputs'][str(lib)]=hashlib.sha256(lib.read_bytes()).hexdigest()
                 if report['inputs'][str(lib)]!=pin:raise ValueError('Host timer library version changed')
@@ -103,7 +174,12 @@ def main():
                 source=kernel/rel;data=source.read_bytes();(out/source.name).write_bytes(data)
                 report['inputs'][str(source)]=hashlib.sha256(data).hexdigest()
                 report['outputs'][source.name]=hashlib.sha256(data).hexdigest()
-            report['host_lifetime']=host_lifetime_edges('\n'.join(selected),symbols)
+            if a.host_lifetime:report['host_lifetime']=host_lifetime_edges('\n'.join(selected),symbols)
+            if a.owned_hci:
+                link_map=a.build/'ws63-audio.map'
+                report['inputs'][str(link_map.resolve())]=hashlib.sha256(link_map.read_bytes()).hexdigest()
+                full=run('owned-linked.asm',[objdump,'-d',elf])
+                report['owned_hci']=owned_timer_edges(full,symbols,link_map.read_text())
         report['pass']=True
     except (OSError,ValueError,KeyError,subprocess.CalledProcessError) as e:report['pass']=False;report['error']=str(e)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps({'pass':report['pass'],'result':str(out/'result.json'),'error':report.get('error')}))

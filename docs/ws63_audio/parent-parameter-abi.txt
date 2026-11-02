@@ -404,3 +404,97 @@ Kernel deletion guarantee independently checked
   Guarding selected HCI timer creation/expiry/deletion with stable generation
   tokens and explicit task retirement remains the intended implementation work.
   Kernel audit and9 tests PASS selected extraction only; no runtime fix installed.
+
+2026-11-02 selected HCI timer ownership implementation (not hardware-proven)
+-------------------------------------------------------------------------
+The evidence-only sections above are historical. The PCM component now wraps
+creation, restart AND deletion of selected command timers. Other native timers
+retain original common functions. No parent parameter update is enabled here.
+
+platform/ws63_native_hci_timer.c uses eight fixed metadata slots. Kernel callback
+and Host queue carry a monotonic integer token (slot+generation), never the native
+28B timer node or borrowed4B payload address. Native command identity includes an
+independent monotonic serial. Full opcodes0xff9807/0x1808/0x409 correspond to timer
+payload ushort+2 values0x1807/0x1808/0x409 (native mask0x7fff). Do NOT use0x9807
+for the masked timer selector. Selected ABI has instance hci_fsminst,event1,
+flag1; creation failure posts g_gle_fsminst with gle_fsm_free_arg cleanup.
+
+Native check_send advances pending BEFORE timer_add, then stores returned handle
+at command+28. Claim walks only native live nodes BEFORE pending, bounded64;
+it rejects ambiguous matches and checks full/masked opcode and empty timer field.
+Metadata pending alone is not authority to read a node: original removal/clear
+can retire native storage before the wrapper finishes. Current identity first
+proves live-list membership then reads node fields. Same-address reuse requires
+a matching serial. A reentrant second timer add before native handle publication
+is rejected. New incarnation is not admitted solely on opcode/handle equality.
+
+Kernel expiry only pins slot/callback reference and queues task work. Token age
+is checked before dereferencing any command/payload. A selected Host timeout
+frees its owned4B payload, creates the pinned reason13 error response, writes
+command ushort+8=0xee and removes that exact command with length6/reason258.
+It preserves native error/remove/completion behavior without original opcode-only
+rtx search. Allocation failure or unproven ownership latches resource failure;
+it never invents successful command completion. Restart uses owned delete/create,
+not native restart's direct kernel+28 dereference. Original unrelated timers pass
+through, including their existing lifetime limitations; this is not a global fix.
+
+Normal native remove/clear gets the detached4B pointer from our delete and retains
+its existing free convention. Timeout has already detached/freed that argument,
+so native reason258 sees no second free. A queued old token keeps metadata until
+its consumer/cancel returns; sending and callback references prevent reuse during
+preempting/inline execution. Kernel delete may return while a captured callback
+is outstanding: its immutable old token cannot access a new slot incarnation.
+Deletion failure retains kernel/payload and latches failure. Queue rejection,
+wrong consumer task, malformed ABI, token exhaustion and pool exhaustion never
+report quiescence as successful. Some invalid-context/error paths intentionally
+quarantine obligations for FAULTED/reset, not force recycle. No application code
+runs from kernel callback or ISR. Static timer metadata is not extra TX credit.
+
+Owner quiescence includes timer quiescence. Retirement logs one bounded
+HCI_TIMERS_RETIRED record (created/create_failed/queued/executed/cancelled/deleted/
+stale/failures/pending/high/owner); no per-frame PCM log. Empty counts alone do
+not exercise native parameter timers. Previously completed hour has zero selected
+HCI commands and cannot validate this new implementation, which was not installed.
+
+Tests and target artifacts
+  host-owned-hci-timer-20261102-r4:78 ASan/UBSan groupsPASS. Actual adapter models
+  same-address kernel reuse/stale captured expiry, queued delete/restart, two
+  same-opcode commands completed in reverse order, inline completion/cancel,
+  creation/start/delete failure, error-response allocation failure, wrong task,
+  duplicate admission, eight queued retired tokens exhausting metadata, token
+  exhaustion, foreign one-byte argument passthrough. Owner models verify native
+  node freed while metadata still exists (ASan) and ambiguous live command claim.
+  r1 retained77PASS but timer test originally lacked the correct sanitizer flag;
+  r2/r3 corrected sanitizers and expanded tests. Do not cite r1 as full sanitization.
+  owned-hci-tool-tests-20261102-r1.log:17 testsPASS, including link counterexamples.
+  Initial standalone audit-test r1 failed from malformed duplicate fixture;
+  corrected newline-separated duplicate map fixture fails closed in r2 (4PASS).
+
+  build-pcm-owned-hci-timer-node{1,2}-20261102-r2 both build and final-link audits
+  pass. Signed SHA-256:
+    G3bc32bf5a2ce1d1ee1bfec053aecf2a2ea2c418967110bb33d63fb66dfd2cc3d
+    T9c6a81cfbf387abce4e4b039046c5693cc366ec523d7dd26621a6c9dc5f6dfe5
+  build-control-owned-hci-timer-20261102-r1 non-PCM/default startup builds too;
+  this is compile/link regression only, not full ordinary SLE hardware regression.
+  Tools build_audio.py now requires owned-hci-timer-link-audit for PCM builds.
+  audit_timer.py --owned-hci additionally retains pinned libraries, common object,
+  kernel source, final ELF and actual input text-section bounds for size-less
+  native aliases. It checks add/restart/remove/clear/fallback/owner-fence edges,
+  kernel callback and both Host execute/cancel registrations. Compiler clone
+  timer_finish.isra.N is resolved explicitly; missing/ambiguous/out-of-range text
+  or callback changes fail. Indirect calls are retained as unknown, not proven.
+
+  Reproduce (serial builds, no device writes): test_host.py NEW --sanitize;
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit test_parent_timeout test_startup test_stop_probe_link
+    TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+    python3 tools/ws63_audio/audit_timer.py BUILD NEW --owned-hci
+    python3 tools/ws63_audio/stack_audit.py BUILD STACK_OUTPUT
+  Exact source/ELF/map/test hashes: owned-hci-timer-build-evidence-20261102-r1.
+  Its1819 indexed files verify; each build has150 matching component source
+  files plus exact SDK main/CMake. Source base6ac30744 plus retained snapshots;
+  committed implementation: git log -1 --format=%H -- platform path
+  src/application/ws63/ws63_audio/platform/ws63_native_hci_timer.c.
+  Runtime selected-command expiry/cancel/failure and parameter activation still
+  require hardware evidence. Model success does not close20ms/640B,security,
+  ordinarySLE or M0--M5. Next: normal update manager with completion/fresh-parent
+  observation, cancellation and old-resource fence, then real two-board update.

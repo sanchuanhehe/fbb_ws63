@@ -129,6 +129,7 @@ void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out) { memset(out,0,
 void ws63_native_parameter_queue_get_stats(ws63_native_hci_rx_stats *out) { memset(out,0,sizeof(*out)); }
 audio_result ws63_native_hci_owner_quiescent(void) { return AUDIO_OK; }
 void ws63_native_hci_owner_get_stats(ws63_native_hci_owner_stats *out) { memset(out,0,sizeof(*out)); }
+void ws63_native_hci_timer_get_stats(ws63_native_hci_timer_stats *out) { memset(out,0,sizeof(*out)); }
 /* Initialization registers these real function pointers; this model never
  * invokes discovery/property traffic. Fail immediately if the boundary moves. */
 void audio_service_properties_found(uint8_t a,uint16_t b,ssapc_find_property_result_t *c,errcode_t d)
