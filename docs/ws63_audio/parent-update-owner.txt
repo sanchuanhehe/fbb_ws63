@@ -1,5 +1,5 @@
-Latest increment: see "同父连接后续更新基础接口" at the end of this file.
-The private repeat primitive is modeled; public audio reconfiguration remains unimplemented.
+Latest increment: see "会话准备接入受控复用" at the end of this file.
+The session prepares repeated updates; public audio reconfiguration remains unimplemented.
 
 Native observation timestamp correction (2026-11-03)
 ===================================================
@@ -322,3 +322,54 @@ stack-parent-repeat-20261103-r2：编译器报告begin32B、next32B、issue64B�
 父周期更新/实际生效→OPEN/START与重新预缓冲。处理对端配置同步、迟到完成、
 失败回退及取消；parent_prepare与公开backend不能只删检查就开放。最后才扩大
 同构建能力准入，并验证两板10↔20、角色互换、资源和普通SLE。5ms/2.5ms仍不支持。
+
+会话准备接入受控复用（2026-11-03；基线d8020cda）
+================================================
+audio_service_session_parent_reconfigure现在以明确父generation、单调operation epoch、
+实际SDK connection及目标周期接入已有prepare/next路径。同epoch同目标只轮询，
+旧epoch/旧父代次/不同目标被拒绝；新操作必须等上一操作ready，不能覆盖在途请求。
+初始parent_prepare仍不能自行切换周期，必须通过新入口显式认领后续事务。
+
+接纳前共用parent_idle检查：无活动native、OPEN/媒体/回调借用、关联及owner工作，
+仅EMPTY/成功CLOSED允许进入。接纳后保存固定2s期限并设置parent_update_pending；
+队列暂忙也不放行OPEN，重复调用不能延长期限。G在无旧本地请求时调用begin，
+后续APPLIED请求调用next；T只读取实际原生激活结果，不产生竞争SDK请求。
+next允许同一已持有lease的会话预先设置pending以隔离OPEN，其他所有者和活动
+资源仍被原检查拒绝。实际原生参数/过程、队列/定时器/通知排空条件未放宽。
+
+修复T端取消：没有本地WAITING manager时，parent_cancel原来不会锁存等待失败。
+现在同代次未ready的会话等待也记录CANCELLED；后续原生周期即使已改变，也不能
+返回prepare成功。保持pending/故障，要求正常父链清理。ready事务不被误取消，
+既有失败原因优先保存。
+
+PARENT_RECONFIGURE仅在认领新epoch时记录目标/原周期/开始与deadline；
+PARENT_RECONFIGURED仅在实际prepare完成时记录epoch、manager revision及本地
+观察时间。重复轮询不重复记录。T revision=0表示无本地请求，不能捏造SDK完成。
+这些是控制阶段任务日志，不新增ISR处理或逐帧日志。
+
+验证与范围：
+- host-parent-session-repeat-20261103-r2：87组ASan+UBSan通过。真实session/manager
+  和owner模型覆盖G无初次更新的10→20→10→20，T双向跟随，旧代次/epoch/冲突请求，
+  原生/借用/工作未静止，队列暂忙、固定期限、取消后迟到激活、超时及正常退休。
+  成功关闭后保留的diagnostic build不阻止下一事务；没有以模型替代真实IOB清理。
+  日志模型验证7次接纳、5次完成，取消/超时没有完成记录；原配置/RX/资源测试继续通过。
+- parent-session-repeat-tools-20261103-r1.log：81项工具测试通过。
+- SDK默认10ms候选build-pcm-parent-session-repeat-node1-20261103-r2构建通过。
+  链接审计新增prepare→next、next→parent_update_issue两条实际边；next现保留于ELF。
+  外层parent_reconfigure尚未由公开音频协调器调用，因此该外层入口仍被GC。
+  这比下方基础接口阶段多了会话路径，但不是完整公开10↔20重配置。
+  签名SHA256：7e202915d098b45cd378cdb75cea785256a95d6fc6e3884a6f90571a248af074。
+- stack-parent-session-repeat-20261103-r1：prepare160B、next32B、issue64B，已选OPEN
+  2432B不变；reconfigure编译器报告64B但被GC，无运行水位。组件SRAM输入76343B/
+  可写76329B，比上阶段+8B；代码/只读非SRAM114646B。非完整RAM/ROM/异常栈证明。
+- 没有烧录、复位或新增硬件结果。板上仍为587ff4b7，旧FAIL和未知TX保留。
+  证据根parent-session-repeat-evidence-20261103-r1，含源码差异、manifest、源码
+  快照、ELF/map、测试与静态结果、完整命令及SHA索引。复现仍使用test_host.py NEW
+  --sanitize和build manifest中的命令；设备操作不属于上述工具运行。
+
+尚需接线：audio_session_backend仍在READY拒绝CONFIGURE，release完成仍released；
+audio_service_session的was_ready/reported_retired/ledger标志按父绑定保存，重新OPEN
+需要按实际channel epoch重建报告/生命周期判断，不能把旧退休标志带入新通道。
+控制入口也会在正常release后结束父连接，后续协调器需明确重配置期间的保留策略。
+公开事务、双方CONFIGURE/RELEASE次序、失败回退/超时、重建音频代次与预缓冲完成后，
+才能开放同构建两种周期并开始两板验收。固定profile限制与M0～M5门槛保持不变。

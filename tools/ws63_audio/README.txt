@@ -1999,6 +1999,10 @@ Parent update reuse model and native build audit
   cancellation/failure retirement. Host models only; no device changes.
   build_audio.py's PCM audit follows begin -> parent_update_issue -> public SDK
   update, rather than treating the SDK symbol's presence as proof of a call.
-  Build output includes .su and map/ELF evidence; the new next API remains unused
-  by the current audio coordinator and is garbage-collected from this firmware.
+  Build output includes .su and map/ELF evidence. Session preparation now reaches
+  next; the audit also requires prepare -> next -> parent_update_issue. The
+  outer parent_reconfigure entry still awaits public audio orchestration and
+  is garbage-collected. Models cover epoch identity, retries, media fences,
+  fixed deadlines, G requests, T observations and cancellation without local SDK
+  work. These do not claim a complete or hardware-tested audio reconfiguration.
   See docs/ws63_audio/parent-update-owner.txt for remaining service integration.

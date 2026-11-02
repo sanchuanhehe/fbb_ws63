@@ -26,7 +26,7 @@ static long session_task;
  * Never reset it on bind: old native requests must actually retire first. */
 static ws63_parent_update parent_update;
 static struct {
-    uint32_t generation;
+    uint32_t generation,request_epoch;
     uint16_t connection,interval;
     uint64_t deadline_us,last_us;
     audio_result fault;
@@ -39,6 +39,10 @@ void audio_service_session_parent_cancel(void)
         audio_result r=ws63_parent_update_cancel(&parent_update);
         if(!parent_session.fault)parent_session.fault=r;
     }
+    /* T may be waiting for a peer-owned native update without a local SDK
+     * request. Cancellation must fence that wait as well. */
+    if(parent_session.generation==owner.generation && !parent_session.retired &&
+       !parent_session.ready && !parent_session.fault)parent_session.fault=AUDIO_E_CANCELLED;
 }
 static audio_result parent_queues(void)
 {
@@ -52,20 +56,36 @@ static audio_result parent_fail(audio_result r)
 void audio_service_session_parent_notify(uint16_t connection,errcode_t status,
     const sle_connection_param_update_evt_t *value)
 { ws63_parent_update_notify(&parent_update,connection,status,value); }
-audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t period_us)
+static audio_result parent_idle(void)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
-    if(period_us!=10000 && period_us!=20000)return AUDIO_E_UNSUPPORTED;
     if(!channel.bound || !owner.active || channel.generation!=owner.generation)return AUDIO_E_STATE;
-    if(channel.busy || channel.working || channel.closing || channel.fault || channel.native.owned ||
-       channel.tx_open || channel.rx.initialized || owner.queued || owner.inflight || owner.associated)
+    if(channel.busy || channel.working || channel.closing || channel.fault || channel.ready ||
+       channel.needs_parent_close || channel.native.owned || channel.native.polling || channel.native.fault ||
+       (channel.native.state!=WS63_CHANNEL_EMPTY && channel.native.state!=WS63_CHANNEL_CLOSED) ||
+       (channel.native.build.retained && !channel.native.native_retired) ||
+       channel.tx_open || channel.rx.initialized || channel.rx.busy || channel.rx.stats.used ||
+       channel.rx_epoch_active || channel.receiving || channel.transmitting ||
+       owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming)
         return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+static void parent_request_report(uint16_t connection,uint16_t interval)
+{
+    osal_printk("[AUDIOCTRL] PARENT_UPDATE_REQUEST generation=%u conn=%u acb=%u from_interval=%u interval=%u timeout=%u irq=0\r\n",
+        owner.generation,connection,channel.acb,parent_update.observed.reference.interval_ticks,interval,parent_update.timeout_native);
+}
+audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t period_us)
+{
+    audio_result r=parent_idle();if(r!=AUDIO_OK)return r;
+    if(period_us!=10000 && period_us!=20000)return AUDIO_E_UNSUPPORTED;
     uint64_t now=uapi_tcxo_get_us();uint16_t interval=(uint16_t)(period_us/125u);
     if(parent_session.generation!=owner.generation) {
         if(parent_session.generation && (!parent_session.retired || owner.generation<=parent_session.generation))
             return AUDIO_E_STALE;
         if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
         parent_session.generation=owner.generation;parent_session.connection=connection;
+        parent_session.request_epoch=0;
         parent_session.interval=interval;parent_session.deadline_us=now+2000000u;
         parent_session.last_us=now;parent_session.ready=parent_session.retired=0;
         parent_session.fault=AUDIO_OK;channel.parent_update_pending=1;
@@ -77,8 +97,12 @@ audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t p
     if(now<parent_session.last_us)return parent_fail(AUDIO_E_STALE);
     parent_session.last_us=now;
     if(now>=parent_session.deadline_us)return parent_fail(AUDIO_E_TIMEOUT);
-    audio_result r;
     if(parent_update.generation==owner.generation && parent_update.state!=WS63_PARENT_IDLE) {
+        if(parent_update.state==WS63_PARENT_APPLIED && parent_update.target_interval!=interval) {
+            if(channel.role || !parent_session.request_epoch)return parent_fail(AUDIO_E_STATE);
+            r=ws63_parent_update_next(&parent_update,parent_update.revision,interval,now);
+            if(r==AUDIO_OK) { parent_request_report(connection,interval);return AUDIO_E_BUSY; }
+        } else
         r=ws63_parent_update_poll(&parent_update,now);
         if(parent_update.state==WS63_PARENT_FAILED)return parent_fail(r);
     } else {
@@ -92,8 +116,7 @@ audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t p
             if(channel.role)return AUDIO_E_BUSY;
             r=ws63_parent_update_begin(&parent_update,&channel,connection,interval,now);
             if(r==AUDIO_OK) {
-                osal_printk("[AUDIOCTRL] PARENT_UPDATE_REQUEST generation=%u conn=%u acb=%u from_interval=%u interval=%u timeout=%u irq=0\r\n",
-                    owner.generation,connection,channel.acb,parent_update.observed.reference.interval_ticks,interval,parent_update.timeout_native);
+                parent_request_report(connection,interval);
                 return AUDIO_E_BUSY;
             }
         }
@@ -108,10 +131,46 @@ audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t p
             (unsigned long long)parent_update.requested_us,(unsigned long long)parent_update.completed_us,
             (unsigned long long)parent_update.observed.reference.observed_us,(unsigned long long)uapi_tcxo_get_us());
     parent_session.ready=1;channel.parent_update_pending=0;
+    if(parent_session.request_epoch)
+        osal_printk("[AUDIOCTRL] PARENT_RECONFIGURED generation=%u epoch=%u conn=%u interval=%u revision=%u poll_us=%llu observed_us=%llu irq=0\r\n",
+            owner.generation,parent_session.request_epoch,connection,interval,
+            parent_update.generation==owner.generation?parent_update.revision:0,
+            (unsigned long long)now,(unsigned long long)parent_update.observed.reference.observed_us);
     osal_printk("[AUDIOCTRL] PARENT_PREPARED generation=%u conn=%u acb=%u role=%u interval=%u sequence=%u requested=%u irq=0\r\n",
         owner.generation,connection,channel.acb,channel.role,interval,
         parent_update.observed.reference.sequence,parent_update.generation==owner.generation);
     return AUDIO_OK;
+}
+audio_result audio_service_session_parent_reconfigure(uint32_t generation,uint32_t epoch,
+    uint16_t connection,uint32_t period_us)
+{
+    audio_result r=parent_idle();if(r!=AUDIO_OK)return r;
+    if(!generation || !epoch)return AUDIO_E_ARGUMENT;
+    if(period_us!=10000 && period_us!=20000)return AUDIO_E_UNSUPPORTED;
+    if(generation!=owner.generation || generation!=parent_session.generation ||
+       parent_session.retired || parent_session.connection!=connection || epoch<parent_session.request_epoch)
+        return AUDIO_E_STALE;
+    if(parent_session.fault)return parent_session.fault;
+    uint16_t interval=(uint16_t)(period_us/125u);
+    if(epoch==parent_session.request_epoch) {
+        if(parent_session.interval!=interval)return AUDIO_E_STALE;
+        return audio_service_session_parent_prepare(connection,period_us);
+    }
+    if(!parent_session.ready)return AUDIO_E_BUSY;
+    if(parent_session.interval==interval)return AUDIO_E_UNSUPPORTED;
+    uint64_t now=uapi_tcxo_get_us();
+    if(now<parent_session.last_us)return AUDIO_E_STALE;
+    if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    /* Claim exactly once; retries poll the same target/deadline. OPEN is
+     * excluded even while the underlying queue is temporarily busy. */
+    uint16_t previous=parent_session.interval;
+    parent_session.request_epoch=epoch;parent_session.interval=interval;
+    parent_session.ready=0;parent_session.last_us=now;parent_session.deadline_us=now+2000000u;
+    channel.parent_update_pending=1;
+    osal_printk("[AUDIOCTRL] PARENT_RECONFIGURE generation=%u epoch=%u conn=%u from_interval=%u interval=%u requested_us=%llu deadline_us=%llu irq=0\r\n",
+        generation,epoch,connection,previous,interval,(unsigned long long)now,
+        (unsigned long long)parent_session.deadline_us);
+    return audio_service_session_parent_prepare(connection,period_us);
 }
 audio_result audio_service_session_parent_retire(uint32_t generation)
 {

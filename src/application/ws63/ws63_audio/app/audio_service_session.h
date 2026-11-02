@@ -69,6 +69,14 @@ void audio_service_session_abort(audio_result);
  * registered connection callback. G requests only if live interval differs;
  * T waits for native activation. No-op preparation is not an update result. */
 audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t period_us);
+/* After actual IOB/media release, retain this SSAP/parent binding and request
+ * the opposite10/20ms parent period. Exact generation + monotonically newer
+ * local operation epoch; repeat calls with the same epoch/target poll without
+ * resetting the2s deadline. G requests SDK update; T observes native activation.
+ * BUSY may mean accepted/waiting: do not change epoch or OPEN another channel.
+ * This is a private coordinator primitive, not an advertised PCM capability. */
+audio_result audio_service_session_parent_reconfigure(uint32_t generation,uint32_t epoch,
+    uint16_t connection,uint32_t period_us);
 /* SDK task callback: borrowed value copied, no application/protocol work. */
 void audio_service_session_parent_notify(uint16_t,errcode_t,const sle_connection_param_update_evt_t *);
 /* After real media/channel and LLCP teardown; included in session quiescence. */

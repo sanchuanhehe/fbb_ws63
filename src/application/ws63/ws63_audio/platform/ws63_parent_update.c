@@ -93,9 +93,11 @@ audio_result ws63_parent_update_next(ws63_parent_update *u,uint32_t revision,uin
     ws63_service_channel *s=u->channel;
     if(!s || s->generation!=u->generation || s->acb!=u->acb || s->parent_update_owner!=u)
         return AUDIO_E_STALE;
-    if(!channel_idle(s) || s->parent_update_pending || s->needs_parent_close || s->native.fault ||
+    if(!channel_idle(s) || s->needs_parent_close || s->native.fault ||
        (s->native.state!=WS63_CHANNEL_EMPTY && s->native.state!=WS63_CHANNEL_CLOSED))return AUDIO_E_BUSY;
-    /* A callback is delivered before its native consumer/procedure may finish.
+    /* The same leased session may already reserve parent_update_pending while
+     * waiting for these fences; it is not a competing native owner.
+     * A callback is delivered before its native consumer/procedure may finish.
      * Reuse must fence BOTH, not merely inspect APPLIED or clear notified. */
     audio_result r=queues(u->acb);if(r!=AUDIO_OK)return r;
     r=ws63_native_llcp_parent(u->acb,u->generation,&u->observed);if(r!=AUDIO_OK)return r;

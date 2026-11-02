@@ -1,6 +1,12 @@
 Hi3863/WS63 数字 PCM 双向单播：持续执行计划
 =============================================
 最新核验（2026-11-03）：Goal ACTIVE，M0～M5未完成。
+- 会话准备接入同父受控更新：parent_reconfigure使用父代次/operation epoch，
+  固定期限且等待时禁止OPEN，G复用next、T跟随真实激活；补T无本地SDK请求时的
+  取消锁存。87主机组、81工具测试、默认SDK及新增调用边通过，无硬件操作。
+  next现实际链接，但外层reconfigure还未接公开协调器；仍不计10↔20支持。
+  下一步处理公开CONFIGURE/RELEASE及channel epoch退休状态，明确重配置保留父链，
+  之后开放实验能力并验两板。证据及具体未完成项见parent-update-owner.txt末节。
 - 新增父参数next私有基础接口：同父成功事务经IOB/队列/原生过程排空及实时
   参数复核后才可更新另一周期，revision防旧调用；失败仍须拆父连接。87组模型
   与默认10msSDK构建通过，未烧录。尚未接入parent_prepare/公开CONFIGURE，next

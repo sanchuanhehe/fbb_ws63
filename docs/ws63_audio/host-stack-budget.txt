@@ -860,3 +860,9 @@ Boot wait metadata64B is separate from task stacks; do not total vendorRAM here.
   不能用其编译器帧声称运行水位/完整调用峰值。公共提交路径的SDK调用仍受链接
   审计，选定OPEN2432B。SRAM输入76335B/可写76321B，非SRAM代码/只读113869B。
   无新硬件水位；完整异常/ROM/上下文/加密路径上界仍未知。证据见parent-update-owner.txt。
+
+2026-11-03 parent-session-repeat（基线d8020cda）
+  stack-parent-session-repeat-20261103-r1，默认10ms候选未烧录。prepare160B、next32B、
+  issue64B，选定OPEN2432B不变。外层reconfigure编译器64B但被GC，不能称运行水位。
+  SRAM输入76343B/可写76329B，上阶段+8B；非SRAM代码/只读114646B。仍非完整
+  RAM/ROM/异常/加密栈上界。源码/候选及证据见parent-update-owner.txt末节。
