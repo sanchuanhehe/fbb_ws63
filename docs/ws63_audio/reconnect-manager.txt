@@ -1078,3 +1078,10 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   Build/source/hash index:retired-report-build-evidence-20261102-r1/result.json.
   Hardware outcome remains pending; models/builds do not establish recovery
   improvement,5s peer-ready recovery, calibrated100ms E2E, or M0-M5 acceptance.
+
+  First hardware recheck exposed a parser-only CRLF defect: the raw four retired
+  SAMPLE lines existed, but the new count regex accepted LF only. The original
+  recovery-independent.json FAIL is preserved. Corrected read-only result is
+  recovery-crlf-reviewed.json; nonempty LF/CRLF and count mismatch fixtures now
+  pass in46 tooling tests (retired-report-tools-20261102-r3.log). Firmware, raw
+  UART, live formal-callback checks and aggregate failure gates are unchanged.

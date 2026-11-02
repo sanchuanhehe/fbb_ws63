@@ -104,7 +104,7 @@ def observe_retired_reports(data):
         checks['snapshot_equal'] &= (len(identity)==len(totals)==1 and
             (identity[0][1].get('id'),identity[0][1].get('parent'))==key and totals[0][1].get('fault',0)!=0)
         # Validate counts even when a failed session ended before four samples.
-        samples=list(re.finditer(rb'\[AUDIOPCM_RETIRED\] SAMPLE [^\r\n]*\n',block))
+        samples=list(re.finditer(rb'\[AUDIOPCM_RETIRED\] SAMPLE [^\r\n]*\r?\n',block))
         sync=_records(converted,'SYNC_CAPTURE')
         checks['trace_complete'] &= (len(trace)==1 and trace[0][1].get('end_us',stamp+1)<=stamp and
             trace[0][1].get('samples')==len(samples)<=4 and trace[0][1].get('sync_records')==len(sync)<=8)

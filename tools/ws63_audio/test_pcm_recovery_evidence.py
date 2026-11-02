@@ -21,6 +21,16 @@ def retired_trace():
 
 
 class RetiredReports(unittest.TestCase):
+    def test_actual_crlf_with_nonempty_retired_samples(self):
+        raw=retired_trace().replace(b'samples=0',b'samples=2')
+        samples=(b'[AUDIOPCM_RETIRED] SAMPLE seq=0 frame=0 bytes=320 crc=12345678 irq=0\n'
+                 b'[AUDIOPCM_RETIRED] SAMPLE seq=1 frame=1 bytes=320 crc=87654321 irq=0\n')
+        raw=raw.replace(b'[AUDIOPCM_RETIRED] SYNC_CAPTURE',samples+b'[AUDIOPCM_RETIRED] SYNC_CAPTURE')
+        for eol in (raw,raw.replace(b'\n',b'\r\n')):
+            r=observe_retired_reports(eol);self.assertTrue(r['pass'],r)
+            self.assertEqual(r['snapshots'][0]['sample_records'],2)
+            self.assertFalse(observe_retired_reports(eol.replace(b'samples=2',b'samples=3'))['pass'])
+
     def test_frozen_summary_matches_and_never_becomes_live_rx(self):
         raw=retired_trace();r=observe_retired_reports(raw)
         self.assertTrue(r['pass'],r);self.assertFalse(r['full_acceptance'])
