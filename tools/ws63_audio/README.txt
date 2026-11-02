@@ -1902,9 +1902,17 @@ rejection before service requests. DISCOVER has no negotiated format yet and
 must remain available in both builds. These are host models, not RF results.
 Normal-session observation now uses explicit manifest period/size/experimental
 fields through pcm_profile.py. Capture rejects mismatched pairs before reset;
-old manifests retain10ms semantics.20ms supports only normal-session capture;
-explicit reset/fault/restart/stop/fragment fixtures are rejected until their
-analyzers are adapted. Source/callback CRC, TLVs, parent target and complete
+old manifests retain10ms semantics.20ms supports normal-session capture and
+explicit peer reset with two matching public recovery builds. Other fault,
+restart, stop, pre-init and fragment fixtures remain rejected. Use
+--reset-client-after-stream-ms 300 (or --reset-server-after-stream-ms 300),
+--full-window --seconds 90 with the60s candidates. This DOES reset both boards
+at startup and the selected peer once both formal STARTs have been observed.
+Offline: python3 tools/ws63_audio/pcm_recovery_evidence.py RUN --output NEW.json.
+It checks the surviving board only, requires the declared profile/reset byte
+boundary and one fresh BOOT, and verifies640B generation-specific sample CRCs.
+It reports local fault-to-callback time, not calibrated peer-ready/E2E timing
+or M0-M5 acceptance. Original control-result.json is never replaced. Source/callback CRC, TLVs, parent target and complete
 negotiated wire are checked, without changing unknownTX or acceptance gates.
 Model tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile
 (venv with existing serial/USB dependencies needed for capture-related tests).

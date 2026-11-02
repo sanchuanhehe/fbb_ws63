@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_profile import dimensions,selected,paired,expected_wire,wire_matches
+from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches
 from pcm_session_evidence import duration_observation,pcm_session_checks
 from pcm_recovery_evidence import _pcm_samples_valid
 from service_config_evidence import vectors,codec,qos
@@ -23,6 +23,20 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test20ms_campaign_preflight_allows_only_explicit_unmixed_recovery(self):
+        b={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True,
+           'pcm_session_audit':True,'pcm_recovery_experiment':True}
+        self.assertEqual(campaign_profile({'a':b,'b':b},True),(20000,640,True))
+        self.assertEqual(campaign_profile({'a':{},'b':{}},True),(10000,320,False))
+        for k in ('pcm_restart_experiment','pcm_stop_test_node','pcm_media_loss_node',
+                  'pcm_fail_acquisition','pcm_preinit_stop_probe','hci_fragment_probe'):
+            for reset in (False,True):
+                with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**{k:True})},reset)
+        for k in ('pcm_session_audit','pcm_recovery_experiment'):
+            for value in (False,None,1):
+                with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**{k:value})},True)
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':{}},True)
+
     def test_explicit_metadata_never_inferred_or_mixed(self):
         good={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True}
         self.assertEqual(selected({}),(10000,320,False))

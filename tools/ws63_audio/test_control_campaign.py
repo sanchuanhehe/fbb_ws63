@@ -87,6 +87,39 @@ class MediaLossWindow(unittest.TestCase):
 
 
 class StartupManifest(unittest.TestCase):
+    def test20ms_peer_reset_preflight_runs_before_device_access(self):
+        import contextlib,io,json,hashlib,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import control_campaign as c
+        for change in ({},{'pcm_recovery_experiment':False},{'pcm_stop_test_node':1},
+                       {'pcm_period_us':10000,'pcm_sdu_bytes':320,'pcm_20ms_experiment':False}):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);builds=[]
+                for n in (1,2):
+                    b=root/str(n);b.mkdir();builds.append(b)
+                    (b/'ws63-audio-sign.bin').write_bytes(b'model-only')
+                    m={'control_node':n,'pcm_session_audit':True,'pcm_recovery_experiment':True,
+                       'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True,
+                       'files':{'ws63-audio-sign.bin':{'sha256':hashlib.sha256(b'model-only').hexdigest()}}}
+                    if n==2:m.update(change)
+                    (b/'manifest.json').write_text(json.dumps(m))
+                args=['campaign','trial','--node1-build',str(builds[0]),'--node2-build',str(builds[1]),
+                      '--reset-client-after-stream-ms','300']
+                with patch.object(c,'ROOT',root),patch.object(c,'repository_state',return_value={}), \
+                     patch.object(c,'Session',side_effect=RuntimeError('model blocks device access')) as device, \
+                     patch.object(c,'analyze',return_value={'pass':False}),patch('sys.argv',args), \
+                     contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                    if change:
+                        with self.assertRaises(SystemExit):c.main()
+                        device.assert_not_called()
+                        self.assertFalse((root/'artifacts/ws63-audio/trial').exists())
+                    else:
+                        self.assertEqual(c.main(),1);device.assert_called_once()
+                        m=json.loads((root/'artifacts/ws63-audio/trial/campaign.json').read_text())
+                        self.assertFalse(m['fault_injection'].get('executed'))
+                        self.assertTrue(all(b['pcm_period_us']==20000 for b in m['expected_boards'].values()))
+
     def test_actual_cli_preserves_build_policy_and_rejects_mixed_before_device(self):
         import contextlib,io,json,hashlib,tempfile
         from pathlib import Path

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only, bounded resumed-session evidence; never replaces PCM/M0-M5 gates."""
-from pcm_profile import dimensions
+from pcm_profile import dimensions,campaign_profile
 import argparse
 import hashlib
 import json
@@ -123,7 +123,8 @@ def observe_retired_reports(data):
             'pass':all(checks.values()),'checks':checks,'snapshots':summaries,'full_acceptance':False}
 
 
-def observe(data,node):
+def observe(data,node,period_us=10000):
+    size=dimensions(period_us);boot_count=data.count(b'[AUDIOPCM] BOOT ')
     boot=data.rfind(b'[AUDIOPCM] BOOT ')
     data=data[boot:] if boot>=0 else data
     def rows(tag,raw=data):return _records(raw,tag)
@@ -134,6 +135,11 @@ def observe(data,node):
             'new_start':False,'callback_counts':False,'sample_crc':False,'final_pools_quiet':False,
             'retirement_pool_identity':True}
     metrics={}
+    if period_us==20000:
+        boots=rows('BOOT')
+        checks['explicit_boot_profile']=(boot_count==len(boots)==1 and
+            all(boots[0][1].get(k)==v for k,v in
+                (('node',node),('bytes',size),('period_us',period_us),('buffer_us',60000))))
     if checks['one_resume']:
         ri,r=resume[0];bi,b=begin[0];oi,o=retired[0];pi,p=proof[0]
         checks['retirement_before_resume']=oi<bi<ri<pi and all(v.get('irq')==0 for v in (r,b,o,p))
@@ -161,7 +167,7 @@ def observe(data,node):
                 e.get('bad')==e.get('duplicate')==e.get('fault')==e.get('irq')==0)
             checks['final_pools_quiet']=st.get('tx_used')==st.get('rx_used')==0 and st.get('credits')==2
             metrics={k:e.get(k) for k in ('submitted','received','consumed','bad','duplicate','zero','tx_error')}
-            checks['sample_crc']=_pcm_samples_valid(tail,node,ss.get('pattern_base',0),r.get('core_generation'))
+            checks['sample_crc']=_pcm_samples_valid(tail,node,ss.get('pattern_base',0),r.get('core_generation'),period_us)
         metrics['fault_to_local_rx_ms']=p.get('elapsed_ms')
     evidence=all(checks.values())
     result={'scope':'one attached-session fault followed by formal local PCM callbacks; NOT all recovery paths, 5s peer-ready bound, E2E latency or M0-M5 acceptance',
@@ -283,6 +289,9 @@ def main():
     args=parser.parse_args();campaign=json.loads((args.run/'campaign.json').read_text())
     if args.media_loss and args.partial_attempt:parser.error('select one observation fixture')
     fault=campaign.get('fault_injection',{});target=fault.get('serial');boards=campaign['expected_boards']
+    try:profile=campaign_profile(boards,peer_reset=not args.partial_attempt and not args.media_loss)
+    except ValueError as error:parser.error(str(error))
+    if profile[2] and (args.partial_attempt or args.media_loss):parser.error('20ms recovery observation supports peer reset only')
     if args.media_loss:
         selected=(campaign.get('media_loss_probe') or {}).get('node')
         if type(selected) is not int or selected not in (1,2) or fault or len(boards)!=2 or any(
@@ -300,9 +309,13 @@ def main():
         elif sn==target:continue
         if not b.get('pcm_recovery_experiment') or b.get('hci_fragment_probe'):parser.error('probe-free recovery candidate manifest required')
         path=args.run/(sn+'.uart.bin');raw=path.read_bytes();result['source_hashes'][str(path)]=hashlib.sha256(raw).hexdigest()
+        if profile[2]:
+            offset=campaign.get('reset_offsets',{}).get(sn)
+            if type(offset) is not int or not 0<=offset<len(raw):parser.error('20ms observation requires the captured initial-reset byte boundary')
+            raw=raw[offset:]
         if args.media_loss:raw=raw[campaign.get('reset_offsets',{}).get(sn,0):]
         result['boards'][sn]=(observe_media_loss(raw,b['node']) if args.media_loss else
-            observe_partial(raw,b['node'],probe.get('after')) if args.partial_attempt else observe(raw,b['node']))
+            observe_partial(raw,b['node'],probe.get('after')) if args.partial_attempt else observe(raw,b['node'],profile[0]))
     if len(result['boards'])!=1:parser.error('exactly one selected observation board required')
     with args.output.open('x') as f:f.write(json.dumps(result,indent=2)+'\n')
     key='pass' if args.media_loss else 'formal_pcm_after_partial_retirement' if args.partial_attempt else 'formal_rx_resumed'

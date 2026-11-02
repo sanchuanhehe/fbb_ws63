@@ -58,7 +58,7 @@ class RetiredReports(unittest.TestCase):
             self.assertFalse(observe_retired_reports(bad)['pass'])
 
 
-def trace(node=1):
+def trace(node=1,period_us=10000):
     lines=['[AUDIOPCM] BOOT restart=1',
       '[AUDIOPCM] FAULT_POOLS tx_used=0 rx_used=0 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 credits=2',
       '[AUDIOPCM] REARM_RETIRED session=1 parent=1 core_generation=2 irq=0',
@@ -67,10 +67,12 @@ def trace(node=1):
       '[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 generation=2 irq=0',
       '[AUDIOCTRL] RECOVERY_PCM generation=2 elapsed_ms=5366 irq=0',
       '[AUDIOPCM] SESSION id=2 parent=2 pattern_base=2']
+    count=period_us*16//1000
+    if period_us==20000:lines[0]=f'[AUDIOPCM] BOOT test node={node} bytes=640 period_us=20000 buffer_us=60000'
     for frame in range(4):
         base=0x8002 if node==1 else 0x1001
-        pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
-        lines.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=320 crc={zlib.crc32(pcm):08x} quality=0 capture_us={1000+frame} generation=2 irq=0')
+        pcm=struct.pack(f'<{count}H',*((base+frame*count+i)&65535 for i in range(count)))
+        lines.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes={count*2} crc={zlib.crc32(pcm):08x} quality=0 capture_us={1000+frame} generation=2 irq=0')
     lines+=[f'[AUDIOPCM] END node={node} fault=0 received=195 consumed=182 bad=0 duplicate=0 zero=1 tx_error=200 submitted=200 irq=0',
             '[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2',
             '[AUDIOCTRL] END scope=control-only']
@@ -112,6 +114,44 @@ class MediaLoss(unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_explicit20ms_uses_actual_frame_size_identity_and_single_boot(self):
+        for node in (1,2):
+            raw=trace(node,20000);result=observe(raw,node,20000)
+            self.assertTrue(result['formal_rx_resumed'],result)
+            self.assertFalse(result['full_acceptance'])
+            self.assertFalse(observe(raw,node)['formal_rx_resumed'])
+            self.assertFalse(observe(trace(node),node,20000)['formal_rx_resumed'])
+            for a,b in ((b'bytes=640',b'bytes=320'),(b'period_us=20000',b'period_us=10000'),
+                (b'buffer_us=60000',b'buffer_us=80000'),(b'crc=',b'crc=0'),
+                (b'pattern_base=2',b'pattern_base=1'),(b'credits=2',b'credits=1'),
+                (b'core_generation=2',b'core_generation=1'),(b'irq=0',b'irq=1')):
+                self.assertFalse(observe(raw.replace(a,b),node,20000)['formal_rx_resumed'],(a,b))
+            self.assertFalse(observe(raw+raw,node,20000)['formal_rx_resumed'])
+            self.assertFalse(observe(raw,3-node,20000)['formal_rx_resumed'])
+
+    def test20ms_cli_requires_manifest_and_reset_boundary(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from pcm_recovery_evidence import main
+        b={'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True,
+           'pcm_session_audit':True,'pcm_recovery_experiment':True}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);old=b'[AUDIOPCM] BOOT old capture\n'
+            (root/'305.uart.bin').write_bytes(old+trace(2,20000))
+            campaign={'expected_boards':{'301':dict(b,node=1),'305':dict(b,node=2)},
+                'fault_injection':{'serial':'301','executed':True,'exit':0},'reset_offsets':{'305':len(old)}}
+            for i,offset in enumerate((len(old),0,None,True,-1)):
+                campaign['reset_offsets']['305']=offset
+                (root/'campaign.json').write_text(json.dumps(campaign))
+                output=root/f'result{i}.json'
+                with patch('sys.argv',['recovery',str(root),'--output',str(output)]), \
+                    contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                    if i<2:self.assertEqual(main(),i)
+                    else:
+                        with self.assertRaises(SystemExit):main()
+                        self.assertFalse(output.exists())
+
     def test_fast_retirement_requires_a_new_actual_quiet_snapshot(self):
         # The earlier hardware trace's nonzero timed observation still fails.
         raw=trace().replace(b'txpd=0',b'txpd=2')

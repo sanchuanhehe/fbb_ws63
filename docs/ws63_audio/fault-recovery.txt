@@ -1,3 +1,30 @@
+显式20ms受控复位观察入口（2026-11-03；基线2611170e8）
+===================================================
+工具阶段，无新硬件结果。旧10ms恢复判据不变，20ms只开放正常会话或对端nRESET，
+其他restart/stop/media-loss/acquisition/preinit/fragment注入仍拒绝。两端必须有完整
+一致的period/size/experimental声明，且public PCM和recovery显式为true；混合配置
+在打开设备前拒绝。正式能力及运行固件未因工具修改而改变。
+
+pcm_recovery_evidence.observe现接受明确period。20ms要求采集起始复位边界之后
+恰有一次BOOT且node/640B/20000us/60000us匹配；四条恢复样本使用320采样点及
+当前会话代次算CRC。旧资源静止、退休早于恢复、新START/正式回调/最终池归零
+仍为独立必需检查；仅对未被复位一端报告本地恢复证据。不能替代99.9%交付率、
+完整两板恢复、5s对端就绪上界、校准E2E时延、安全/SLE或长测。
+
+验证：recovery20-tools-20261103-r2.log，30项测试通过，包含实际CLI设备入口桩，
+混合/缺失声明在设备调用前拒绝；20ms长度/CRC/代次/重复BOOT/复位字节边界反例。
+旧reset-server/reset-client-20261102-r3原始UART用本工具与2611170e8版observe
+逐对象比较完全相同；与更早recovery-observation-r2.json不声称逐字段相同，
+该文件早于已有观测字段更新，保留不覆盖。对比结果：
+artifacts/ws63-audio/recovery20-historical-compatibility-20261103.json。
+复现：PYTHONPATH=tools/ws63_audio /home/sanchuanhehe/.hs-fbb/venv/bin/python3
+  -m unittest test_pcm_profile test_pcm_recovery_evidence test_control_campaign。
+完整烧录/复位影响和命令见tools/ws63_audio/README.txt的Explicit640B/20ms段。
+下一步安装2611170e8候选，对G301施加一次受控复位，核对T305旧资源、故障账本和
+恢复后正式回调。失败和未知TX保留；工具阶段本身不计硬件完成。
+
+以下为历史记录：
+
 WS63 PCM fault recovery: safe rearm boundary (2026-11-01)
 
 Latest verified scope (2026-11-02)

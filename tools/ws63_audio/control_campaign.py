@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import paired
+from pcm_profile import campaign_profile
 import hashlib
 import json
 import re
@@ -149,11 +149,8 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       'identity_scope':'expected installed image; not device readback'}
-    try:profile=paired(expected)
+    try:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
-    if profile[2] and (fault_delay is not None or any(v.get(k) for v in expected.values()
-            for k in ('pcm_restart_experiment','pcm_stop_test_node','pcm_media_loss_node','pcm_fail_acquisition','hci_fragment_probe'))):
-        p.error('20ms observation currently covers normal sessions only; injection/restart analyzers remain10ms')
     durations=[v['pcm_duration_ms'] for v in expected.values()]
     if any(v['pcm_duration_explicit'] for v in expected.values()):
         if len(set(durations))!=1 or not all(v['pcm_duration_explicit'] for v in expected.values()):

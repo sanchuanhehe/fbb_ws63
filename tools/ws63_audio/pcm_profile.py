@@ -22,6 +22,20 @@ def paired(expected):
     return profiles[0]
 
 
+def campaign_profile(expected,peer_reset=False):
+    """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
+    profile=paired(expected)
+    if profile[2]:
+        fixtures=('pcm_restart_experiment','pcm_stop_test_node','pcm_media_loss_node',
+                  'pcm_fail_acquisition','pcm_preinit_stop_probe','hci_fragment_probe')
+        if any(b.get(k) for b in expected.values() for k in fixtures):
+            raise ValueError('20ms supports normal sessions or peer reset only; other fixtures remain10ms')
+        if peer_reset and any(b.get(k) is not True for b in expected.values()
+                for k in ('pcm_session_audit','pcm_recovery_experiment')):
+            raise ValueError('20ms peer reset requires two explicit public PCM recovery builds')
+    return profile
+
+
 def expected_wire(instant,period_us=10000):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
