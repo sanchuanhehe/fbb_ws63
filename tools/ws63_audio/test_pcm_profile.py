@@ -93,3 +93,21 @@ class ProfileTest(unittest.TestCase):
         self.assertTrue(source_origin_observation(raw,20000)['pass'])
         self.assertFalse(source_origin_observation(raw)['pass'])
         self.assertFalse(source_origin_observation(raw.replace(b'lead_us=10000',b'lead_us=5000'),20000)['pass'])
+
+    def test_full_analyzer_parent_reference_and_wire_use_selected_period(self):
+        import tempfile,json
+        from pathlib import Path
+        from analyze_control import analyze
+        raw=samples20(trace(1),1).replace(vectors(3,1,1)[0].hex().encode(),vectors(3,1,1,20000)[0].hex().encode()).replace(expected_wire(10000).hex().encode(),expected_wire(10000,20000).hex().encode())
+        raw=b'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT ws63-audio-control-node-1\nLLCP_BOUND acb=0 role=0 generation=1 host_tid=15\n'+raw
+        for sample,remote in [(1,20000),(2,28000)]:
+            raw+=(f'CLOCK_REFERENCE sample={sample} generation=1 role=0 seq={sample} event={sample} remote={remote} local={remote} fine=0 interval=160 age_us=50 instant={remote+800} delay_us=37 projected={remote+800} projected_fine=37 quality=uncalibrated irq=0\n'
+                f'PARENT sample={sample} acb=0 generation=1 role=0 seq={sample} interval=160 duration88=8 duration92=8 timeout_native=200 addr_type=0 peer=026300000002 wire_map=feffbfffffffffffff3f sed_map=ffffffffffffffffff0f revalidated=1 prior_result=0 irq=0\n').encode()
+        expected={'node':1,'pcm_session_audit':True,'service_channel_audit':True,'llcp_binding_audit':True,'radio_reference_audit':True,'parent_context_audit':True,'pcm_period_us':20000,'pcm_sdu_bytes':640,'pcm_20ms_experiment':True}
+        with tempfile.TemporaryDirectory() as name:
+            p=Path(name);(p/'campaign.json').write_text(json.dumps({'expected_boards':{'301':expected}}))
+            for content,ok in [(raw,True),(raw.replace(b'interval=160',b'interval=80'),False)]:
+                (p/'301.uart.bin').write_bytes(content);r=analyze(p);c=r['boards']['301']['checks']
+                self.assertEqual(c['parent_fields'],ok);self.assertEqual(c['radio_reference_math'],ok)
+                self.assertTrue(c['configured_radio_profile']);self.assertTrue(c['pcm_radio_wire'])
+                self.assertFalse(r['pass']) # partial synthetic record is not a full trial

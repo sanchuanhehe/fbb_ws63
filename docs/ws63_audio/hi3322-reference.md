@@ -827,3 +827,11 @@ GFSK647B airtime/guard model chooses44/88slots, no aggregation/MIC/extra retries
 Public60ms buffer remains, rebuffer aligns to the selected consumption grid.
 85 host groups/four builds are not radio timing or Hi3322 hardware results.
 See pcm-configuration.txt for hashes, failed fixtures and pending RF/tool work.
+
+2026-11-03 actualWS63 640B/20ms followup: two60s G305/T301 trials deliver formal
+callbacks2997/2999 with bad/duplicate0, but zero-fill3/1 and T rejection1 repeat.
+Resource retirement returns both credits even though all TX results remain
+UNCONFIRMED. T long native residence and small DONE->take delay direct further
+investigation toward native occupancy; there is no per-ticket proof of causality.
+No Hi3322 register meaning or ISO pending-send behavior is inferred. See
+pcm-configuration.txt and pcm20-hardware-evidence-20261103-r1 for raw evidence.

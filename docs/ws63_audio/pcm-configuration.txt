@@ -1,3 +1,92 @@
+640B/20ms actual parent update and PCM trials (2026-11-03)
+========================================================
+Firmware production source2275e5e3a (build manifests retain parent2f1f3230 plus
+hashed source;99 production files matched). Two candidate signed hashes below
+remain6c92b0d6.../58bf077a...; normal baseline/ROM/Flash backups preserved.
+G23121305/node1, T23121301/node2. Flash metadata both exit0, application0x230000.
+Tools32714be4, with subsequent read-only parameter-check correction described
+below. No firmware edit/rebuild between the two trials.
+
+Both control-pcm20-profile-20261103-r{1,2} retained the complete90s window after
+reset. Actual G parent80->160 update succeeds through normal request/callback,
+reference48->60; confirmed-requested127564us/127562us. T observes actual160
+without a local request. Both use identical negotiated640B/647B,160/88/44 wire,
+formal CONFIGURE/OPEN/START and normal60s operation. This is real640B application
+callback evidence, not merely a diagnostic payload or an encoded configuration.
+No claim of general PHY support, fragmentation or completed10<->20 reconfiguration.
+
+Both trials repeat G/T:
+  submitted3000/3002; formal callback2997/2999; consumed2994/2997;
+  callback bytes1918080/1919360; bad0/0; duplicate0/0;
+  zero fill3/1; submit rejected0/1; source skipped0/0;
+  rx_late/reordered/overflow0/0; local RX->consume max70380/61045us(r1),
+  70851/61039us(r2). These local maxima are NOT calibrated E2E<=100ms.
+The endpoint checks every accepted PCM callback; four retained sample CRCs have
+independent verification. Counts across startup/stop boundaries are not a
+matched per-SDU RF loss or deadline-delivery ratio. Zero fill is not successful
+reception. T's rejected submission makes its normal duration observation fail;
+G's duration count observation passes but zero_fill_free is false. OverallFAIL
+and TX UNCONFIRMED remain. Neither trial certifies stable640B or M5.
+
+Resource retirement in both: submitted=programmed=returned=collected3000/3002,
+free2, queued/inflight/DONE0; public TX/RX pools0/credits2; channel native/TX/RX/
+association/queued/inflight/TXPD/buffers0. T real terminationACK1 and G receive1;
+parent operations retired ready1/fault0. Stack sampled peak2920/8192 both, no
+reported overflow, not a complete worst-case bound. No reset used for cleanup.
+
+r1 contains a G old-session FAIL before its new PCM BOOT, within the raw capture
+and strict reset slice. Keep no_failure/parent no_control_failure=false and the
+original verdict. Byte/reset boundaries are retained in campaign.json and the
+summary; do not erase or turn that event into a successful current operation.
+r2 starts from both retired endpoints and has no controlFAIL/recovery. It still
+has the same missing/zero-fill/rejection counts, so pre-BOOT residue alone cannot
+explain the continuing20ms issue.
+
+Further evidence, not a root-cause conclusion:
+- Both runs: RX error bit0 at native event2733 on both roles; G also at2745.
+  RX_PHASE descriptor indices2734/2746. Existing16 phase samples stop at384, so
+  they do not show the scheduling window at the late errors. Do not extrapolate
+  the initial drift trend into a proven failure cause.
+- Native RX descriptors3018 per side; G errors2/T1, no RX queue overflow.
+- T program->retire maximum31945/31960us, while retire->collect stays small
+  (r1 maximum348us); G program->retire12188/12198us. These local maxima suggest
+  investigating native in-flight retention and admission, but lack same-ticket
+  bad-event correlation and do not prove the reason for the one rejection.
+- TX+8 bit13 remained0 in bounded observations; unknown result remains
+  UNCONFIRMED. No ACK/flush/timeout semantics are inferred.
+
+Tool correction after r1: configured_radio_profile, radio_reference_math and
+parent_fields still expected320B/80ticks. They now consume the already explicit
+manifest profile, retaining full wire bytes,125us/800tick projection arithmetic,
+parent reference/map checks. CLOCK_REFERENCE projects a deliberate constant800
+native ticks in firmware; that diagnostic projection is independent of period.
+A full-analyzer synthetic counterexample checks20ms accepted and mismatched80
+rejected.77 evidence tests+21 profile/commissioning/capture tests pass. Both old
+10ms and20->10 historical reports still replay exactly.
+
+For each new run, archived-tool independent-replay-archived.json exactly equals
+original control-result.json. independent-replay-current.json changes ONLY the
+three named primary checks false->true per board. OriginalFAIL, missing/rejected
+metrics and unknownTX remain. No accepting threshold or firmware changed.
+Evidence: artifacts/ws63-audio/pcm20-hardware-evidence-20261103-r1/summary.json,
+evidence-index.json and verification.json; immutable build/model inventory,
+flash logs, both raw UARTs, reset events, original and independent analyses.
+Reproduce (resets both boards, requires the matching candidates installed):
+  tools/ws63_audio/control_campaign.py NEW --node1-build
+  artifacts/ws63-audio/build-pcm20-profile-node1-20261103-r1 --node2-build
+  artifacts/ws63-audio/build-pcm20-profile-node2-20261103-r1 --client-serial
+  23121305 --seconds 90 --full-window
+Use the existing ~/.hs-fbb/venv/bin/python3. Offline replay commands are in the
+observation-tool section below. New artifacts must not overwrite these runs.
+
+Next: exchange G/T firmware roles; compare error event ordinals and in-flight
+retention, then add bounded late-error/long-retirement metadata if needed. Keep
+320B/10ms/60ms/2credit baseline and guard checks. Normal same-parent10<->20
+reconfiguration, fragment/length boundaries, security/fullSLE, calibration and
+original long-test/fault-cycle requirements remain incomplete. Goal ACTIVE.
+
+Earlier records follow with their original scope:
+
 20ms observation tool milestone (2026-11-03, parent2275e5e3a)
 ============================================================
 No new device operation at this tool milestone. Explicit manifest period/size/

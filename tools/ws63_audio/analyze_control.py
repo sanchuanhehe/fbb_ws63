@@ -32,7 +32,8 @@ def native_sed_map(protocol):
     return sum(((src>>bit)&1)<<n for n,bit in enumerate(bits)).to_bytes(10,'little')
 
 
-def parent_context_checks(data,node,role,acb,references):
+def parent_context_checks(data,node,role,acb,references,interval_ticks=80):
+    if type(interval_ticks) is not int or interval_ticks not in (80,160):raise ValueError("unknown parent observation interval")
     pattern=(rb'PARENT sample=(\d+) acb=(\d+) generation=(\d+) role=(\d+) seq=(\d+) '
              rb'interval=(\d+) duration88=(\d+) duration92=(\d+) timeout_native=(\d+) addr_type=(\d+) '
              rb'peer=([0-9a-f]{12}) wire_map=([0-9a-f]{20}) sed_map=([0-9a-f]{20}) revalidated=1 prior_result=(-?\d+) irq=0\r?\n')
@@ -49,8 +50,8 @@ def parent_context_checks(data,node,role,acb,references):
     if len(rows)==2 and len(references)==2:
         checks['parent_fields']=all(
             p['sample']==n+1 and p['acb']==acb and p['generation']==1 and p['role']==role and
-            p['sequence']==references[n]['sequence'] and p['interval']==references[n]['interval']==80 and
-            0<p['duration88']<=80 and 0<p['duration92']<=80 and p['timeout_native']>0 and
+            p['sequence']==references[n]['sequence'] and p['interval']==references[n]['interval']==interval_ticks and
+            0<p['duration88']<=interval_ticks and 0<p['duration92']<=interval_ticks and p['timeout_native']>0 and
             p['addr_type']==0 and p['peer']==f'0263000000{3-node:02x}' for n,p in enumerate(rows))
         checks['parent_maps']=all(int(p['sed_map'],16)!=0 and
             native_sed_map(bytes.fromhex(p['wire_map'])).hex()==p['sed_map'] for p in rows)
@@ -174,7 +175,7 @@ def analyze(out, *, result_path=None):
             extra,channel_row=checker(pcm_raw if pcm_session else data,expected['node'],native_role,service_row,property_row,**options);checks.update(extra)
             if experimental:checks['pcm_radio_wire']=wire_matches(channel_row.get('wire',''),period_us)
             binary=bytes.fromhex(channel_row.get('wire',''));instant=int.from_bytes(binary[2:6],'little')
-            checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==iob_reject_payload(instant,True)
+            checks['configured_radio_profile']=len(binary)==56 and instant<2**30 and binary==expected_wire(instant,period_us)
             checks['configured_ack_or_indication']=len(re.findall(f'LLCP_EVENT generation=1 event={1 if native_role==0 else 0} opcode=34 result=0 irq=0'.encode(),data))==1
         iob_payload=None
         if expected.get('iob_reject_audit'):
@@ -236,7 +237,7 @@ def analyze(out, *, result_path=None):
                 checks['radio_reference_math']=all(
                     r['sample']==n+1 and r['generation']==1 and r['role']==native_role and r['sequence']>0 and
                     0<=r['event']<=65535 and 0<=r['remote']<2**30 and 0<=r['local']<2**30 and
-                    r['fine']<125 and r['interval']==80 and r['age_us']<=100000 and
+                    r['fine']<125 and r['interval']==period_us//125 and r['age_us']<=100000 and
                     (r['role']==1 or (r['remote']==r['local'] and r['fine']==0)) and
                     (r['instant']-r['remote'])%(2**30)==800 and r['delay_us']==37 and
                     r['projected']*125+r['projected_fine']==
@@ -252,7 +253,7 @@ def analyze(out, *, result_path=None):
             checks['radio_reference_retired']=len(re.findall(rb'CLOCK_RETIRED result=-3\r?\n',data))==1
         parents=[]
         if expected.get('parent_context_audit'):
-            parent_checks,parents=parent_context_checks(data,expected['node'],native_role,native_acb,references)
+            parent_checks,parents=parent_context_checks(data,expected['node'],native_role,native_acb,references,period_us//125)
             checks.update(parent_checks)
         map_rows=[]
         if expected.get('map_transaction_audit'):
