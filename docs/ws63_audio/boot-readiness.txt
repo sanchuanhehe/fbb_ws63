@@ -86,3 +86,97 @@ Capture-tool correction discovered during hardware review
   policy in output, and rejects mixed builds before Session/device access.
   boot-gate-manifest-tools-20261102-r1.log:34 tests PASS. No firmware or threshold
   change. Fresh capture with corrected tool still required for integrated check.
+
+Two-board hardware, implementation7a52504af
+  G=23121305/T=23121301; opposite endpoint resets after both START+1000ms,
+ 90s capture each, fresh streams60s,320B/10ms,60ms cache,2nativecredits.
+  build-pcm-boot-gate-node{1,2}-20261102-r1 sources146 files plus SDKmain match
+  implementation. Signed SHA256:
+    node1 2af5e7713a36dc08d2d4048d8d89e2a6a2710d1238563742fb37cccc7fce8744
+    node2 adca0410f06458a21e23223be5132496f22427cccdcb1529267fed0a3f9c813e
+  flash-pcm-boot-gate-node{1,2}-20261102-r1 confirms intended serial/image/package,
+  reset/flash exit0; not readback. Build index boot-gate-build-evidence-
+  20261102-r1/result.json hashes912 files; hardware index boot-gate-hardware-
+  evidence-20261102-r1/result.json hashes983, independently checked.
+
+  control-pcm-boot-gate-reset-client-20261102-r1(reset G):
+    Surviving T oldservice_channel_poll -7,submitted119,RX/consume110,zero3.
+    Real oldREARM_POOLS listed0,credit2. New G/T submit6000/6005,formalRX6000/
+    6000,consume5994/5997; skipped,rejected,bad,duplicate,late,reorder,overflow,
+    zero0. Final public pools0,credit2. Old/new native lost0. HostpeakG2920,
+    T2932/8192B;overflow0. Old report retained and isolated,not counted in newRX.
+    Local recovery begin2472ms,formalRX4065ms (previous5154ms); one local5s
+    PASS,not peer-ready recovery. Oldfault->media1917961us,media->control127276,
+    control->rearm168045,rearm->retry255663. Newready->parent164836us,
+    parent->bound64639,bound->commission497448,commission->RX856110.
+    Earlier candidate ready->parent1327255us; cleanup is approximately unchanged.
+
+  control-pcm-boot-gate-reset-server-20261102-r1(reset T):
+    Surviving G oldservice_channel_poll -3 STATE,submitted183,RX/consume115,
+    zero60. Nativeoldlost1,newlost0. This does not diagnose the originalSTATE
+    path or prove same-ISO reacquisition. OldREARM_POOLS listed0,credit2.
+    New G/Tsubmit6000/6005,formalRX6000/6000,consume5994/5997;skipped,rejected,
+    bad,duplicate,late,reorder,overflow,zero0. Finalpublicpools0,credit2.
+    Hostpeaks2920/8192B,overflow0. Localfault->formalRX3360ms (previous4315ms
+    with a different TIMEOUT fault),one local5sPASS. Oldfault->media1341056us,
+    media->control127290,control->rearm167865,rearm->retry250229.
+    Newready->parent200683us,parent->bound70675,bound->commission497468,
+    commission->RX692030. Do not claim isolated total latency causation.
+
+  All six captured boots show common Host callback near68ms,clocknear1136ms,
+  gate readynear1156ms after reset; gate waitabout1140ms. Measured calibrated
+  clock is31764..31765Hz(T),32116..32117Hz(G),not the24MHz TCXO/reference unit.
+  This is actual calibrated systick frequency,not a radio interval. Normal
+  enable/SLEready/parent/control/PCM follow separately. No two-device timestamps
+  subtracted. Per-boot independent startup checks PASS but the original missing
+  metadata bug means automatic checks were not executed in these two captures.
+
+  Both original aggregateFAILs exactly match archived analyzer replay. Separate
+  recovery/formalRX,retired-report and control-phase checks PASS. Full old TX
+  ledger/vendorheap/EM,endpoint<=100ms calibrated E2E,security,SLE RF regression,
+  exchanged-role1h/24h and repeated100/1000 loops remain unproven. TX output
+  remainsUNCONFIRMED; raw tx_error tally must not be equated to missingPCM.
+  Normal stop cancels pending consumer copies;5994/5997 consumed differs from
+  6000 delivered and is not zero loss over the entire generation/stop boundary.
+  Previous5154ms failure and olderSTATE/ACB records remain,not overwritten.
+
+  Reproduce physical tests (authorized pair only; resets but no flash):
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121305 --seconds 90 --reset-client-after-stream-ms 1000
+    Repeat with --reset-server-after-stream-ms 1000 using a fresh output name.
+  Read-only original replay and recovery evidence:
+    python3 RUN/analyze_control.py RUN --output NEW_REPLAY.json
+    python3 RUN/pcm_recovery_evidence.py RUN --output NEW_RECOVERY.json
+  For missing startup metadata, load each expected build manifest and verify
+  image SHA against campaign; use startup.startup_observation on raw UART from
+  campaign.reset_offsets. Hardware index records this separate scope. Never
+  inject fields into old campaign.json to present an original automaticPASS.
+
+Corrected-tool normal startup/stop comparison
+  control-pcm-boot-gate-baseline-20261102-r1,firmware7a52504af,capture4dcd469f:
+  sameG305/T301,requested60s,no injected fault. Both campaign startup fields
+  ready-gate; automatic startup_prerequisites_observed and per-boot observation
+  PASS,original aggregateFAIL and exact archived replay match. Do not rewrite
+  the earlier reset captures to incorporate this validation.
+  G/Tsubmit6000/6004,formalRX5998/6000,consume5992/5997;Gzero1,Tzero0. Content
+  error/duplicate,skipped/rejected,late/reorder/overflow0. Final public pools0,
+  credit2; native TXledger submitted=programmed=returned=collected6000/6004,
+  free2,queued/inflight/done0,expired/cancelled/security0. AirUNCONFIRMED.
+  G observed native6031descriptors,errors1,valid6030,queued/delivered/released6003,
+  overflow/invalid/stale0; first_error0x8081,bit0=1,first/last438,event437.
+  G service6003seen=5999pushed+4stopped;periodic5999delivered=public5998accepted
+  +1state rejection;5998delivered=5992consumed+6cancel_after. These are local
+  layer balances,not proof error bit0 means CRC nor a per-frame causal mapping
+  to the single zero fill. Native loss tracker0 does not imply zero bad packets.
+  First four formal sample frames0..3 have valid expected CRCs; isolated later
+  error is not explained by initial PCM readiness alone. Existing bounded
+  records cannot prove which frame corresponds to descriptor error/event437.
+  Preserve this real failure for next RX error/sequence correlation work; do
+  not enlarge buffer,mark zeros as received,or attribute it to TXUNCONFIRMED.
+  Both duration observations PASS only their scoped counts/interval checks;
+  Gzero_fill_free=false. Failed original checks pcm_callback_counts and
+  pcm_tx_success both boards; no totalacceptance claim. RX-consume maxima
+  G64469us/T60268us are local,not calibrated end-to-end delay.
+  Index boot-gate-baseline-evidence-20261102-r1/result.json includes earlier
+  build/reset evidence and fresh capture; all1013 listed hashes verified.
+  Normal run command is previous campaign without fault-reset flag, with --seconds 80.
+  These tools reset two devices; analysis and evidence verification are read-only.

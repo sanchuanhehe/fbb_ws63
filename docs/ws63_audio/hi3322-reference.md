@@ -778,3 +778,19 @@ candidate. Formal PCM resumed both ways; local recovery5154/4315ms still leaves
 a5s failure, and fault paths differed. See `control-event-wake.txt` for exact
 evidence and limits. This validates the local copied-event wake integration in
 two lifetimes, not Hi3322 timing or full WS63 recovery acceptance.
+
+### WS63 boot prerequisite follow-up (2026-11-02)
+
+Hi3322 automatic connection management remains a separation-of-responsibility
+reference, not a source of WS63 boot callback ABI or timer units. WS63 local
+inspection now identifies the common Host completion and actual systick
+calibration boundary; implementation7a52504af gates an explicit experiment on
+both before normal SLE enable. See `boot-readiness.txt` for pinned objects and
+selected instructions. This preserves the250ms/1s/4s reconnect policy,10ms SDU,
+60ms cache and2credits. Model/build checks do not prove RF readiness, media
+restoration or Hi3322 timing. Hardware evidence is recorded separately there.
+WS63-only hardware:7a52504af opposite resets resume formalPCM locally4065/3360ms,
+with clean resumed60s payload counts; native peer-ready5s bound still unknown.
+Normal60s comparison has one Gzero and nativeerror0x8081 despite startupPASS.
+This is not Hi3322 audio performance,not proof bit0 CRC,and not a reason to
+change frame/SDU/event timing or60ms buffer. Exact evidence:boot-readiness.txt.

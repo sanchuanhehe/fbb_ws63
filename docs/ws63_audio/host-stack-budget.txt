@@ -781,3 +781,7 @@ stack-boot-gate-node{1,2}-20261102-r1 retain selectedOPEN2432B. Component SRAM
 input74146,writable74132(+64B gate). audio_task144B,entry16,gate arm/poll32,
 notification16B compiler entry allocations,not transitive/ROM/IRQ peak bounds.
 No change to Host8KiB stack or7KiB engineering margin. Hardware water pending.
+Hardware7a52504af opposite endpoint resets:HOST_STACK_PHASE observations max
+G2920/T2932 for resetG;2920both resetT,8192B stacks,overflow0. This covers sampled
+normal/control/recovery phases only,not all encrypted/exception/ROM paths.
+Boot wait metadata64B is separate from task stacks; do not total vendorRAM here.

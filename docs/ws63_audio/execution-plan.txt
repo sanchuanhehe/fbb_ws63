@@ -777,3 +777,17 @@ common Host completion and actual systick calibration; normal enable remains.
 76 host groups,33 tool tests,both PCM builds and default comparison built;
 selectedOPEN2432B,component SRAM+64B. See boot-readiness.txt. Hardware pending,
 prior5154ms recovery failure preserved;M0-M5 remains ACTIVE.
+
+Boot prerequisite hardware7a52504af:two opposite endpoint resets(G305/T301),
+localfault->formalPCM4065/3360ms,each new60s pair formalRX6000/6000,content/
+duplicate/zero0,pools0credit2. No peer-ready clock bound or fullacceptance;
+original aggregateFAILs retained. Capture omittedstartupmetadata,corrected by
+4dcd469f;separate raw startup review PASS,original automatic check not executed.
+See boot-readiness.txt and boot-gate-hardware-evidence-20261102-r1. M0-M5 ACTIVE.
+Corrected capture4dcd469f normal60s comparison automatically checks both boot
+prerequisites. GformalRX5998,zero1;T6000,zero0. GnativeRXerror0x8081 at event437,
+publicstate rejection1;layer counts balance but no per-frame error/zero causal
+mapping. Native losswatch0 is not zero-error evidence. Next:bounded descriptor
+error/SDU identity correlation,keeping10ms/60ms baseline. Original aggregate
+FAIL retained;do not replace protocol/security/longtest requirements with this
+startup success. Evidence boot-gate-baseline-evidence-20261102-r1(1013files).
