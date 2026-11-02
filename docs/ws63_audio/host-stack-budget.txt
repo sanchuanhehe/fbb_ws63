@@ -733,3 +733,8 @@ Deferred PCM clock report (2026-11-02)
   This trades bounded static storage for avoiding Host-blocking UART output while
   PCM is live. Actual runtime stack/timing require hardware retest; ROM/indirect
   paths and complete memory peak are not established by these numbers.
+  f8f65564 hardware:normal60s and recovered60s G305/T301 report2920B peaks on8192B,
+  overflow0. Source20e5bf93 noisy predecessor reported2920/3316B and supply stalls;
+  repaired f8f65564 samples are deferred until media quiet. These observations meet
+  the local7KiB engineering margin only for these runs, not all security/exception/
+  concurrent SLE/ROM paths. Raw evidence:deferred-clock-hardware-evidence-20261102-r1.

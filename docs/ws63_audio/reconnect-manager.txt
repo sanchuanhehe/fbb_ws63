@@ -769,3 +769,70 @@ Protocol-only commissioning change and evidence contract (2026-11-02)
   Timer/stack audits pass, selected OPEN2432B; SRAM70842B/writable70828B (+213B for
   bounded records/state). Host tests model quiet/report lifetime; hardware not yet
   established. Saved timestamps describe sampling, not later UART emission.
+
+Deferred observation hardware, source f8f65564 (2026-11-02)
+  Final build-pcm-deferred-clock-node{1,2}-20261102-r1:each143 component files match
+  committed source. Both flash-pcm-deferred-clock-node{1,2}-20261102-r1 records
+  succeed, image/package SHA verified (not device readback). Signed application:
+    G305:3a5b2dbb9b5729b60a23226922f0fa91b6ec37e5b614fa2ba4d7f709dfe9e07e
+    T301:e21ccdd5a3a7821a2496a369ee8eaf1393eff74ce8cb4083d4e88b6da3a17ee5
+  Same2000ms parent,320B/10ms,60ms cache,2 credits. Ordinary control build validated
+  retained diagnostic calls; ordinary SLE RF regression is still not performed here.
+
+  Normal control-pcm-deferred-clock-duration60-20261102-r1 ends control_complete
+  at68.796616s. G/T submitted6000/6004,formal callbacks5999/6000,consumed5993/5997.
+  Skips/rejection/late/zero/content/duplicate/reorder/overflow all0. Source maximum
+  poll gaps6947/7410us versus noisy candidate62276/58857us. This one comparison
+  supports removing synchronous observer output as the stall repair; not a universal
+  timing bound. Both sampled native timeouts200; exactly two stored samples per
+  device appear after public PCM END with CLOCK_REPORT samples2,error0. Parent/
+  reference values describe capture, never later UART time. Native RX released all
+  6004/6000; G service-stopped4, periodic6000, public state-rejected1, formal5999,
+  then6 buffered cancellations; T formal6000 then3 cancellations. The aggregate
+  state-rejection counter alone does not locate that one frame in time.
+  Final public pools0,credit2; native submitted=programmed=returned=collected6000/
+ 6004, queue/inflight/done0. Native radio missing/loss0. Hostpeak2920 both. Local
+  RX-to-consume max67031/60274us; no calibrated E2E claim. All duration/credit/wake/
+  cadence/deadline/RX/native sync scopes pass. Original aggregate FAIL remains
+  pcm_callback_counts legacy ceiling and pcm_tx_success/UNCONFIRMED.
+
+  T reset control-pcm-deferred-clock-reset-server-20261102-r1:authorized nRESET
+  after both START+1000ms;exit0,90.193370s capture ends observation_deadline. Old G
+  submitted152,formal RX/consumed123,content/duplicate0,zero22,fault=-3. Old native
+  radio closed166,missing28,losses0,lost0; retirement happened before32-miss watch
+  transition in this run. Do not claim this exercises sync-lost/reacquisition or
+  explain the earlier native state failure from aggregate counters. Explicit old
+  REARM_POOLS allowned0,credit2 precedes generation2. Old full TX ledger/complete
+  vendor heap+EM account still not available on fault; preserve that boundary.
+
+  New G/T submitted6000/6004,formal RX5999/6000,consumed5993/5997,zero/content/
+  duplicate/skipped/rejected/late0. New TX all retired/collected,final pools0,credit2,
+  Hostpeak2920 each. New source max gap7112/8843us; new local RX-consume max67041/
+  60311us. Independent recovery observer verifies new identity/START/four sampled
+  CRCs/formal callbacks/old and new public pools:formal_rx_resumed=true.
+  RECOVERY_BEGIN2469ms;first formal PCM5356ms after survivor fault. Local5s FAIL,
+  peer-ready5s UNVERIFIED, all M0-M5 gates remain. Compare parent2s diagnostic-gated
+  run2279/5901ms:setup-to-first-RX now2887 versus3622ms, but exit/retry increased190ms.
+  Runs differ in RF/start timing and output; not an isolated causal latency proof.
+
+  G old/new deferred PARENT samples show200. Fresh T boot shows200, but reset T's
+  pre-reset samples were still RAM-only and were lost. Whole-capture timeout scope
+  therefore FAILS on T (first boot missing native samples), not a wrong-value
+  conclusion. Never replace missing pre-reset evidence with new-boot samples or0.
+  Both original aggregate reports exactly replay with archived analyzers; recovery
+  and scoped readback reports are separate, no old failures rewritten.
+  Build/model evidence903 files:deferred-clock-build-evidence-20261102-r1/result.json.
+  Hardware/index967 files:deferred-clock-hardware-evidence-20261102-r1/result.json, includes
+  both raw runs, flashed hashes, archived parser replays and scoped readback limits.
+  Reproduce with existing build flags --pcm-recovery --pcm-duration-ms 60000
+  --parent-timeout-ms 2000; installed G305/T301 builds then control_campaign
+  --client-serial 23121305 --seconds 90, optional --reset-server-after-stream-ms 1000.
+  Independent read-only:verify_evidence.py index <above index>; archived
+  analyze_control.py RUN --output NEW.json; pcm_recovery_evidence.py RUN --output
+  NEW.json. Output files must be fresh; full FAIL exit is expected and retained.
+
+  Next:bounded RAM timestamps for discovery, properties, configuration, OPEN/START,
+  peer availability and retirement; emit only after quiet. Locate remaining2887ms
+  commissioning and5356ms local recovery without decreasing supervision below the
+  loss/recovery policy or bypassing resource fences. Need opposite reset/role
+  mappings, repeated faults, ordinary SLE RF, security and original long tests.

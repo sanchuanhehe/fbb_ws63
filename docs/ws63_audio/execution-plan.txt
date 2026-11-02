@@ -691,3 +691,25 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   protocol/fresh-parent validation. Do not cut safe resource retirement or promote
   unknown TX outcomes. Then repeat normal/peer-reset both directions, role exchange,
   missing recovery/safety/SLE/long-duration gates. No active build/capture at record.
+
+2026-11-02 protocol commissioning / nonintrusive observation
+  Source20e5bf93 removed PCM dependency on the1s diagnostic comparison and negative
+  method test while preserving actual service/OPEN validation and control-only
+  diagnostics. First normal hardware exposed live observation printing:5 skipped
+  frames per direction,5/6 zero fills. Preserve938-file protocol-commission-failure-
+  evidence-20261102-r1 and original FAIL. It was not used for reset acceptance.
+  f8f65564 stores two fixed records and emits only after actual media quiet;
+  normal60s G305/T301 formal5999/6000,zero/skips/rejections/late/content/duplicate0,
+  allreportedpools0,credit2,Hostpeak2920. Callback difference reconciles through
+  native/service/public counters, not assumed air failure or TX-success promotion.
+  Real T reset safely retires old session and resumes formal5999/6000 frames;
+  old22 zero fills retained. Local recovery2469ms to retry/5356ms to first formal
+  RX still fails5s, peer-ready bound unknown. Old native closed after28 misses,
+  so this run does not exercise the32-miss lost transition. Reset T's deferred
+  pre-reset RAM records are missing, explicitly not replaced by fresh-boot data.
+  967-file deferred-clock-hardware-evidence-20261102-r1 verified; exact original
+  FAIL replays,903-file builds/models,74 sanitizer groups and40 tool tests retained.
+  Ordinary SLE control-only build passes, RF regression remains unexecuted here.
+  Next bounded phase timestamps (no live diagnostic print) to locate remaining
+  commissioning/availability/retirement latency, then opposite fault/role tests,
+  full safety/SLE/long-duration gates. M0-M5 ACTIVE; no live build/capture at record.
