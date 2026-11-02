@@ -752,7 +752,11 @@ consumer interval to retain the silence timeline.10ms/320B, no aggregation,
 explicit additional waiting; it is not an E2E improvement claim.
 
 **Verified scope:**74 sanitized host groups and62 parser tests, two SDK builds
-and static stack/timer audits. No new candidate hardware execution. Expanded
+and static stack/timer audits. Subsequent7bdf79069 hardware baseline:60s on
+G305/T301, formal callbacks6000/6000, bad/duplicate/zero/reject0, normal stop and
+pool/credit recovery. No radio loss/resync occurred; this does not validate
+loss notifications or rebuffer transitions. See radio-delivery-duration60-
+evidence-20261102-r1 (616 files), exact aggregateFAIL retained. Expanded
 window reacquisition, continuous radio/source/consumer clock calibration and
 original M0–M5 acceptance remain unverified. Exact implementation, firmware
 hashes and reproduction commands are pinned in radio-sync-watch.txt and

@@ -261,3 +261,42 @@ Source comparison, stack results and hardware acceptance remain independent.
 Saved integrity JSON:artifacts/ws63-audio/integrity-preflight-20261102-r1/
 {index,node1,node2}.json. Find this tool milestone with:
   git log -1 --format=%H -- tools/ws63_audio/verify_evidence.py
+
+First normal60s hardware baseline — 2026-11-02
+---------------------------------------------
+Committed implementation7bdf79069, G305/node1 and T301/node2. Both successful
+application flashes match the signed hashes above; no readback claim. Campaign:
+control-pcm-radio-delivery-duration60-20261102-r1. Normal negotiated START,
+STOP/RELEASE completed; raw/archived replay match exactly, aggregate remainsFAIL
+on legacy pcm_callback_counts (<1000) and pcm_tx_success (UNCONFIRMED outcomes).
+Neither condition was changed to make this run pass. Separate configured-duration,
+credit, wake, timer, RX ownership and native watch record checks pass.
+
+G/T submitted6000/6005, formal task callbacks6000/6000, consumed5994/5997;
+bad/duplicate/zero/source-skip/reject/late/reorder/overflow all0. Final TX/RX
+public pools0/0, credits2; all accepted native TX programmed/retired/collected,
+queued/inflight/done0. No descriptor outcome becomes ACK from these results.
+G6005 native RX ->4 service STOP rejects ->6001 periodic ->1 public state reject
+->6000 callbacks ->6 STOP cancellations ->5994 real consumption. T6000 passes
+through callbacks,3 STOP cancellations ->5997 consumption. These stop tails
+are retained; receipt is not identical to playback or calibrated deadline pass.
+
+Native watch closed6033/6031 groups; missing/losses/recovered/invalid/lost/expired
+all0. New radio delivery drops/resyncs0, final assembler epochs1 each. This
+shows no reported loss in this interval, not that a loss/rebuffer transition
+works on hardware. No widened receive search or deliberate RF-loss test here.
+Host peak2920/2932 of8192B; local RX-to-consume max67734/60297us, no cross-board
+calibration or E2E bound. Native queue mean4592.502/4326.114us; retirement-to-
+collect mean698.700/356.732us. No buffer/credit/window increase was used.
+
+Evidence616 independently hashed files including both flash records and
+original UART, exact archived replay and source/build index:
+  artifacts/ws63-audio/radio-delivery-duration60-evidence-20261102-r1/
+  release.json, independent-check.json, independent-replay.json, replay.log
+Read-only replay (exit1 retains the original aggregate FAIL):
+  python3 artifacts/ws63-audio/control-pcm-radio-delivery-duration60-20261102-r1/analyze_control.py artifacts/ws63-audio/control-pcm-radio-delivery-duration60-20261102-r1 --output /tmp/ws63-radio-baseline-REPLAY.json
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/radio-delivery-duration60-evidence-20261102-r1/release.json
+Hardware reproduction, after explicit flashing and only when devices are free:
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-radio-delivery-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-radio-delivery-node2-20261102-r1 --client-serial 23121305 --seconds 90
+This resets/captures both boards. Role exchange, actual loss/recovery, long runs
+and all original M0-M5 boundaries remain separate and incomplete.
