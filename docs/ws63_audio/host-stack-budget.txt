@@ -1,3 +1,11 @@
+TX同包持有观测预算（2026-11-03，基线f55cdaad）
+============================================
+stack-tx-residency-20261103-r1：OPEN选定2432B不变，ws63_native_tx_take32B、
+原生退休wrapper32B、ledger208B不变。residency_record被内联，不另行叠加虚构帧。
+静态输入76311B、可写76297B，较684be338增加352B（88B×四个已有统计所有者/
+工作区），非SRAM代码/只读113619B。无新任务、堆或Controller EM。仅静态范围，
+不是硬件峰值、完整RAM或ROM/中断上下文安全证明。见tx-credit-ledger.txt。
+
 START失败快照预算（2026-11-03，基线9fd5bb428）
 =========================================
 stack-start-fault-20261103-r1：START入口176B、phase getter48B、ledger208B与

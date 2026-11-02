@@ -835,3 +835,14 @@ UNCONFIRMED. T long native residence and small DONE->take delay direct further
 investigation toward native occupancy; there is no per-ticket proof of causality.
 No Hi3322 register meaning or ISO pending-send behavior is inferred. See
 pcm-configuration.txt and pcm20-hardware-evidence-20261103-r1 for raw evidence.
+
+2026-11-03 WS63 credit-residency follow-up (no new Hi3322 evidence):
+The existing Hi3322 completion/credit separation motivates measuring WS63 safe
+retirement independently of air outcome. ws63_native_tx_take now retains one
+longest programmed ticket's local submit/program/return/collect timestamps in
+bounded owner storage; task-only quiet reporting and independent parser preserve
+UNCONFIRMED. Different tickets' stage maxima are never summed as an actual
+credit holding interval.85 sanitized host groups and69 parser tests pass; no
+new hardware success or Hi3322 pending-send behavior is inferred. Source phase,
+2credits and60ms cache stay unchanged. See tx-credit-ledger.txt for the candidate
+build/evidence scope and the remaining actual-credit-causality limitation.

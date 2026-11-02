@@ -321,6 +321,20 @@ static void raw_record(const ws63_native_tx_result *r)
     }
     ++path.stats.raw_source_overflow;
 }
+static void residency_record(const ws63_native_tx_result *r)
+{
+    /* Owner task under the existing collection lock. No new clock read or
+     * allocation. Invalid timing must not prevent safe retirement/credit. */
+    if(r->submitted_us>r->programmed_us || r->programmed_us>r->returned_us ||
+       r->returned_us>r->collected_us || path.stats.residency_samples==UINT32_MAX) {
+        if(path.stats.residency_invalid!=UINT32_MAX)++path.stats.residency_invalid;
+        return;
+    }
+    ws63_native_tx_result *best=&path.stats.longest_residency;
+    if(!path.stats.residency_samples || r->collected_us-r->submitted_us>
+        best->collected_us-best->submitted_us)*best=*r;
+    ++path.stats.residency_samples;
+}
 audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
@@ -332,6 +346,7 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *
             s->result.collected_us=uapi_tcxo_get_us();
             delay_record(&path.stats.return_collect,s->result.returned_us,s->result.collected_us);
             if(s->result.raw_valid) {
+                residency_record(&s->result);
                 raw_record(&s->result);
                 path.stats.last_status8=s->result.status8;path.stats.last_status10=s->result.status10;
                 ++path.stats.raw[((s->result.status8>>7)&1u)|((s->result.status10>>6)&2u)];

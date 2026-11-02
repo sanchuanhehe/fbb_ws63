@@ -45,6 +45,11 @@ typedef struct {
     ws63_native_tx_raw_source sources[WS63_TX_RAW_SOURCES];
     uint32_t raw_source_overflow;
     ws63_native_tx_delay submit_program,program_return,return_collect;
+    /* Longest observed submit->collect for ONE actually programmed ticket.
+     * Stage maxima above may belong to different packets and cannot be added.
+     * Task-only bounded capture; no claim about air result/public completion. */
+    uint32_t residency_samples,residency_invalid;
+    ws63_native_tx_result longest_residency;
     uint16_t free,queued,inflight,completed;
     /* Actual pointers reserved by this path, distinct from global free pools.
      * Does not attribute resources owned by ACB or any other native client. */

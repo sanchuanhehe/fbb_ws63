@@ -539,4 +539,41 @@ class StartFailureEvidence(unittest.TestCase):
             self.assertFalse(observe(bad,1)['pass'])
 
 
+class TxResidency(unittest.TestCase):
+    def trace(self,**changes):
+        r=dict(generation=1,samples=2,invalid=0,ticket=2,bytes=640,event=65535,
+               submitted_us=20000,programmed_us=21000,returned_us=61000,collected_us=62000,result=-14)
+        r.update(changes)
+        return (b'[AUDIOPCM] TX_LEDGER generation=1 valid=1 submitted=3 programmed=2 returned=2 cancelled=1 irq=0\n'+
+            ('[AUDIOPCM] TX_RESIDENCY '+' '.join(f'{k}={v}' for k,v in r.items())+' irq=0\n').encode())
+
+    def test_same_ticket_not_sum_of_stage_maxima(self):
+        from pcm_observation_evidence import tx_residency_observation as observe
+        r=observe(self.trace(),20000)
+        self.assertTrue(r['pass']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual([r['rows'][0][k] for k in ('native_queue_us','native_hold_us','done_wait_us','total_us')],
+                         [1000,40000,1000,42000])
+        self.assertTrue(r['rows'][0]['exceeds_two_periods'])
+        self.assertTrue(observe(self.trace(result=-9),20000)['pass'])
+        self.assertTrue(observe(self.trace(bytes=320),10000)['pass'])
+        self.assertTrue(observe(self.trace()+self.trace().replace(b'generation=1',b'generation=2'),20000)['pass'])
+
+    def test_missing_corrupt_duplicate_and_false_success(self):
+        from pcm_observation_evidence import tx_residency_observation as observe
+        for k,v in [('samples',3),('invalid',1),('ticket',0),('bytes',320),('event',65536),
+                    ('result',0),('result',-8),('submitted_us',22000),('returned_us',63000),
+                    ('collected_us',2**64),('generation',0),('ticket',2**32)]:
+            self.assertFalse(observe(self.trace(**{k:v}),20000)['pass'],(k,v))
+        for bad in (b'',self.trace()+self.trace(),self.trace().replace(b'irq=0',b'irq=1'),
+                    self.trace().replace(b'TX_RESIDENCY',b'MISSING'),self.trace().replace(b'TX_LEDGER',b'MISSING')):
+            self.assertFalse(observe(bad,20000)['pass'])
+
+    def test_no_programmed_sample_is_explicitly_empty(self):
+        from pcm_observation_evidence import tx_residency_observation as observe
+        empty=self.trace(samples=0,ticket=0,bytes=0,event=0,submitted_us=0,programmed_us=0,
+                         returned_us=0,collected_us=0,result=0).replace(b'returned=2',b'returned=0')
+        self.assertTrue(observe(empty,20000)['pass'])
+        self.assertFalse(observe(empty.replace(b'ticket=0',b'ticket=1'),20000)['pass'])
+
+
 if __name__=='__main__':unittest.main()

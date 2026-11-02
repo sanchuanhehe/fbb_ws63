@@ -493,6 +493,11 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
         s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
         s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
+    const ws63_native_tx_result *held=&s->longest_residency;
+    osal_printk("[AUDIOPCM] TX_RESIDENCY generation=%u samples=%u invalid=%u ticket=%u bytes=%u event=%u submitted_us=%llu programmed_us=%llu returned_us=%llu collected_us=%llu result=%d irq=%d\r\n",
+        channel.generation,s->residency_samples,s->residency_invalid,held->ticket,held->length,held->native_event,
+        (unsigned long long)held->submitted_us,(unsigned long long)held->programmed_us,
+        (unsigned long long)held->returned_us,(unsigned long long)held->collected_us,held->result,osal_in_interrupt());
     const ws63_native_tx_delay *stages[]={&s->submit_program,&s->program_return,&s->return_collect};
     for(unsigned i=0;i<3;i++) {
         const ws63_native_tx_delay *d=stages[i];

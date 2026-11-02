@@ -285,6 +285,9 @@ def analyze(out, *, result_path=None):
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
+            if b'[AUDIOPCM] TX_RESIDENCY ' in raw or b'tx_residency=1' in raw:
+                from pcm_observation_evidence import tx_residency_observation
+                boards[sn]['tx_residency_observation']=tx_residency_observation(pcm_raw,period_us)
             if b'TX_STARTUP_SCOPE ' in pcm_raw or b'SOURCE_SAMPLE ' in pcm_raw:
                 from pcm_observation_evidence import startup_timing_observation
                 boards[sn]['startup_timing_observation']=startup_timing_observation(pcm_raw,period_us)

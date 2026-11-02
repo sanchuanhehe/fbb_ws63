@@ -188,6 +188,11 @@ static void retirement_ledger(void)
     assert(s.program_return.sum_us==800 && s.program_return.max_us==200);
     assert(s.return_collect.sum_us==1600 && s.return_collect.max_us==400);
     assert(s.last_status8==0x80 && s.last_status10==0x80);
+    assert(s.residency_samples==4 && !s.residency_invalid);
+    /* Equal total residence keeps the first complete ticket, including time0. */
+    assert(s.longest_residency.ticket==1 && !s.longest_residency.submitted_us &&
+        s.longest_residency.programmed_us==100 && s.longest_residency.returned_us==300 &&
+        s.longest_residency.collected_us==700);
     /* Before-program expiry has a real retirement timestamp but no raw PD. */
     clock_us=4000;assert(ws63_native_tx_submit(1,11,5,data,320,4100)==AUDIO_OK);
     clock_us=4100;program();clock_us=4600;
@@ -201,12 +206,43 @@ static void retirement_ledger(void)
     ws63_native_tx_stats_get(&s);
     assert(s.submit_program.invalid==1 && s.program_return.invalid==1 && s.return_collect.invalid==1);
     assert(s.free==2 && s.collected==6);
+    assert(s.residency_samples==4 && s.residency_invalid==1 && s.longest_residency.ticket==1);
     /* A security transition retires a queued copy, never fabricates raw status. */
     clock_us=5000;assert(ws63_native_tx_submit(1,11,7,data,320,6000)==AUDIO_OK);
     mic=1;clock_us=5100;program();mic=0;clock_us=5200;
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_SECURITY && !r.raw_valid && r.returned_us==5100);
     ws63_native_tx_stats_get(&s);assert(s.security==1 && s.collected==7 && s.free==2);
     assert(completion_signals==signal_start+7);
+    retired_close();
+}
+static void longest_residency(void)
+{
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    live=present=1;clock_us=1000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_stats s;ws63_native_tx_result r;
+    ws63_native_tx_stats_get(&s);
+    assert(!s.residency_samples && !s.residency_invalid && !s.longest_residency.ticket);
+    assert(ws63_native_tx_submit(1,11,1,data,320,100000)==AUDIO_OK);
+    clock_us=11000;program();clock_us=12000;returned(0,0);
+    clock_us=13000;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+    clock_us=20000;assert(ws63_native_tx_submit(1,11,2,data,320,100000)==AUDIO_OK);
+    clock_us=21000;program();clock_us=61000;returned(0x80,0x80);
+    clock_us=62000;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+    ws63_native_tx_stats_get(&s);
+    assert(s.residency_samples==2 && !s.residency_invalid && s.free==2);
+    assert(s.longest_residency.ticket==2 && s.longest_residency.result==AUDIO_E_TX_UNCONFIRMED);
+    assert(s.longest_residency.collected_us-s.longest_residency.submitted_us==42000);
+    /* Different stage maxima sum to51ms, but no packet held a credit51ms. */
+    assert(s.submit_program.max_us+s.program_return.max_us+s.return_collect.max_us==51000);
+    /* A queued cancellation is collected normally but is not a programmed sample. */
+    assert(ws63_native_tx_submit(1,11,3,data,320,100000)==AUDIO_OK);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_CANCELLED);
+    ws63_native_tx_stats_get(&s);assert(s.residency_samples==2 && s.longest_residency.ticket==2);
+    retired_close();live=present=1;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_stats_get(&s);assert(!s.residency_samples && !s.residency_invalid && !s.longest_residency.ticket);
     retired_close();
 }
 static void bit13_observation(void)
@@ -383,6 +419,7 @@ int main(void)
     pause_resume();
     retirement_ledger();
     bit13_observation();
+    longest_residency();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

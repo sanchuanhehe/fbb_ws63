@@ -149,3 +149,46 @@ Contract correction after the above hardware round (hardware NOT yet run)
   contract revision yet. Boards remain9b23d384 hardware described above.
   This is corrected reporting of an unresolved radio outcome, not completion of
   the TX protocol gap or a hardware pass. Event-driven supply remains next.
+同一ticket的最长原生资源占用（2026-11-03；基线f55cdaad）
+=======================================================
+20ms源仍按已验证producer快照选半周期准备相位；单独阶段max不能相加当单包
+持有时间。此前约9ms队列等待及约32msprogram→return最大值只能作为线索。
+本里程碑增加有界观测，不修改源相位、无线参数、credit2、60ms缓存或完成语义。
+
+ws63_native_tx_take在原有owner任务/IRQ锁内，对实际programmed且raw_valid的结果
+检查submitted≤programmed≤returned≤collected。记录最大collected-submitted对应
+的一整份结果，等长保留第一条；包含真实底层退休的UNCONFIRMED和CANCELLED。
+仅queued取消/过期/安全拒绝不混入programmed样本；时钟逆序记invalid，仍正常
+释放credit。无额外时钟读取、堆分配或ISR逻辑；首次/更长时复制固定80B结果。
+关闭清零；正常/故障现有静止屏障后，每native代次输出一次TX_RESIDENCY。
+没有新增整份栈上统计副本。BOOT tx_residency=1让工具发现缺报。
+
+pcm_observation_evidence::tx_residency_observation按native generation核对TX_LEDGER
+returned=samples+invalid，检查字段范围、结果、四个同设备时间及空样本。输出
+native_queue/native_hold/done_wait/total和是否超过两个SDU周期，不自动判断credit
+饥饿、对端交付、实际空口时长或端到端延迟。未记录两slot同时占用状态，因此
+不能仅凭该最大值断言某次NO_CREDIT原因。独立观测不改变原总checks/门槛。
+
+验证：host-tx-residency-20261103-r1，85/85 ASan+UBSan主机组通过；新增反例
+证明阶段max和51ms而单包最长42ms。覆盖时间0、相等保留、时钟逆序仍回收、
+queued取消不混入及关闭重开清零。69项Python证据测试通过（tx-residency-tools-
+combined-20261103-r1.log）；旧control-pcm20-reset-server-20261103-r1全量重放
+逐字段保持原FAIL，independent-replay-tx-residency.json保留。主机不是硬件通过。
+
+两端20ms及默认10ms候选构建、固件哈希和静态预算见tx-residency-evidence-20261103-r1。
+stack-tx-residency-20261103-r1：OPEN选定2432B，take32B、retire32B、ledger208B
+入口均未增加。SRAM输入76311B、可写76297B，+352B来自path88、channel及任务
+scratch176、control scratch88；无新增任务/EM/动态池。代码/只读非SRAM113619B。
+这些不是完整RAM或中断/ROM/所有调用链上界。新固件尚未硬件验证，后续先观察
+真实长持有ticket，再决定源相位优化；不扩大credit/缓存掩盖等待，不放宽M0～M5。
+
+
+候选签名固件SHA256（实际manifest文件已逐项复核）：
+20ms node1: 8a60287e00932377ad5729d4e468e8d07bae3eb98d265023527febc297d70a38
+20ms node2: 844501a44dbcdc6b9d57959f9aea13862e79b9d4639659831a5c690a939dd1bc
+默认10ms: bf63c9ce3c71838be1e65b84b3a6f4964c046e0b204109c0727fa18bea923191
+证据索引2037项匹配；源改动和完整构建命令/ELF/map/stack-usage在上述保留目录。
+复现：test_host.py NEW --sanitize；build_audio.py使用README.txt显式20ms命令，
+默认基线省略--pcm-20ms-experiment；stack_audit.py BUILD NEW_OUTPUT；
+verify_evidence.py index artifacts/ws63-audio/tx-residency-evidence-20261103-r1/evidence-index.json。
+当前仅主机/构建/静态审计，不借用旧固件的2920B水位作为本候选硬件结果。

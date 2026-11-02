@@ -53,6 +53,43 @@ def source_origin_observation(data,period_us=10000):
             'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
 
 
+def tx_residency_observation(data,period_us=10000):
+    """Same-ticket native ownership interval; never air result or public latency."""
+    size=dimensions(period_us)
+    fields='generation samples invalid ticket bytes event submitted_us programmed_us returned_us collected_us result'.split()
+    pattern=(r'\[AUDIOPCM\] TX_RESIDENCY '+' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    ledgers=[tuple(map(int,m.groups())) for m in re.finditer(
+        rb'\[AUDIOPCM\] TX_LEDGER generation=(\d+) valid=1 submitted=\d+ programmed=\d+ returned=(\d+) [^\r\n]* irq=0\r?\n',data)]
+    checks={'complete':bool(rows) and len(rows)==data.count(b'[AUDIOPCM] TX_RESIDENCY '),
+            'unique_generations':len({r['generation'] for r in rows})==len(rows),
+            'ledger_coverage':bool(ledgers) and len(ledgers)==data.count(b'[AUDIOPCM] TX_LEDGER ') and
+                len({g for g,_ in ledgers})==len(ledgers) and {g for g,_ in ledgers}=={r['generation'] for r in rows},
+            'accounting':True,'record_bounds':True,'local_timestamp_order':True,'no_invalid_timestamps':True}
+    returned=dict(ledgers)
+    for r in rows:
+        checks['accounting'] &= r['samples']+r['invalid']==returned.get(r['generation'])
+        checks['record_bounds'] &= (0<r['generation']<2**32 and
+            0<=r['samples']<2**32 and 0<=r['invalid']<2**32)
+        checks['no_invalid_timestamps'] &= r['invalid']==0
+        if not r['samples']:
+            checks['record_bounds'] &= all(r[f]==0 for f in fields[3:])
+            continue
+        checks['record_bounds'] &= (0<r['ticket']<2**32 and r['bytes']==size and
+            0<=r['event']<65536 and r['result'] in (-14,-9))
+        ordered=0<=r['submitted_us']<=r['programmed_us']<=r['returned_us']<=r['collected_us']<2**64
+        checks['local_timestamp_order'] &= ordered
+        if ordered:
+            r['native_queue_us']=r['programmed_us']-r['submitted_us']
+            r['native_hold_us']=r['returned_us']-r['programmed_us']
+            r['done_wait_us']=r['collected_us']-r['returned_us']
+            r['total_us']=r['collected_us']-r['submitted_us']
+            r['exceeds_two_periods']=r['total_us']>2*period_us
+    return {'scope':'longest observed programmed ticket submit-to-Host-collect per native generation; '
+            'NOT concurrent-credit occupancy, public callback latency, air ACK, peer delivery or M0-M5',
+            'checks':checks,'pass':all(checks.values()),'rows':rows,'full_acceptance':False}
+
+
 def startup_timing_observation(data,period_us=10000):
     size=dimensions(period_us)
     """Join bounded same-device source/native records by ticket, never air ACK.

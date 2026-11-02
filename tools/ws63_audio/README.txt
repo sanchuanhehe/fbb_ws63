@@ -1933,3 +1933,20 @@ Firmware model: test_host.py NEW --sanitize. Builds do not flash; serial_flash
 and control_campaign retain their documented flash/reset effects. Use180s for
 controlled recovery of60s sessions to reduce the previous post-recovery gap;
 no finite window substitutes for a complete observed final retirement.
+
+Same-ticket native TX residency (2026-11-03)
+  Firmware BOOT tx_residency=1 emits TX_RESIDENCY only after native retirement,
+  from the existing Host report task. No live per-frame printing. The longest
+  observed submit->collect programmed ticket retains all four local timestamps;
+  this is NOT the sum of independent stage maxima, air ACK, concurrent-credit
+  occupancy, public completion latency, peer delivery or calibrated E2E.
+  New parser lives in pcm_observation_evidence.py and analyze_control.py adds a
+  separate tx_residency_observation. Original aggregate gates remain unchanged.
+  Inputs: ordinary campaign manifest/raw UART; output: ordinary analysis JSON.
+  Dependencies: Python3 standard library. Analysis/tests never access hardware:
+    python3 tools/ws63_audio/analyze_control.py RUN --output RUN/NEW.json
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_session_evidence test_pcm_observation_evidence test_pcm_recovery_evidence test_pcm_profile
+  An analysis exit1 may preserve the original failed trial; inspect the bounded
+  observation separately. Build/flash/campaign commands retain their documented
+  device effects above. No new control command or capability is introduced.
+  Ownership, tests, budget and evidence: docs/ws63_audio/tx-credit-ledger.txt.
