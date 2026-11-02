@@ -36,6 +36,7 @@ static audio_result admit(void *user,const audio_as_channel_request *r)
     }
     if(r->mask!=3)return AUDIO_E_UNSUPPORTED;
     if(r->opcode==AUDIO_AS_OPEN) {
+        if(s->parent_update_pending)return AUDIO_E_BUSY;
         if(s->ready || s->native.owned || s->tx_open)return AUDIO_E_BUSY;
         return profile(r->ap);
     }
@@ -138,7 +139,7 @@ audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *o
 {
     if(!s || !owner || !cb || !cb->receive || role>1 || !id || id>0xffffffu)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    if(s->bound || s->native.owned || s->tx_open || s->rx.initialized || !owner->active)return AUDIO_E_BUSY;
+    if(s->bound || s->parent_update_owner || s->native.owned || s->tx_open || s->rx.initialized || !owner->active)return AUDIO_E_BUSY;
     if(owner->queued || owner->inflight || owner->associated)return AUDIO_E_BUSY;
     if(!ws63_native_llcp_parent_alive(acb,owner->generation))return AUDIO_E_STATE;
     if(!s->io_registered) {

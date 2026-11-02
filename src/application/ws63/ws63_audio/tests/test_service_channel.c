@@ -47,7 +47,11 @@ static void radio_delivery(void)
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
-    setup(&s,&o,0,1);method(&o,2,0);assert(o.queued && !s.ready && !sends);
+    setup(&s,&o,0,1);
+    s.parent_update_owner=&o;s.parent_update_pending=1;method(&o,2,12);
+    assert(!o.queued && !s.ready && !sends); /* Pending parent request cannot OPEN. */
+    s.parent_update_pending=0;method(&o,2,0);assert(o.queued && !s.ready && !sends);
+    s.parent_update_owner=NULL; /* Independent fixture, manager lifetime tested separately. */
     send_result=AUDIO_E_NO_CREDIT;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && !sends);
     send_result=AUDIO_OK;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && sends==1 && !opens);
     assert(sent.set_id==2 && sent.group_id==3 && sent.group_interval==80 && sent.first_period_us==10000);

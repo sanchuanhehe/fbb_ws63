@@ -1,0 +1,120 @@
+Normal parent update owner: implementation and remaining integration
+===================================================================
+2026-11-02, source parent94014ec1151cc6bfed395db790a1626f65bb43d3.
+M0-M5 ACTIVE. This milestone implements the private update adapter and service
+OPEN exclusion; it does NOT yet wire the session driver to request an update.
+No board reset, flash, radio parameter change or640B capability change occurred.
+ABI/notification/timer evidence: parent-parameter-abi.txt. Radio label changes
+are a different procedure: radio-adaptation-reference.md.
+
+Production implementation
+-------------------------
+platform/ws63_parent_update.[ch] owns a bounded request, copied SDK completion,
+native observation workspace and timestamps; no heap, kernel timer or ISR app
+callback. begin() checks the real ws63_service_channel/owner: bound, no native
+IOB/media/queued operation, correct Host task/generation, idle tracked Host
+queues/commands/timers/notifications and a valid live-parent snapshot. Current
+scope is unencrypted native80/160 interval ticks,125us/tick in this pinned WS63
+ABI, zero latency, preserving the actual parent's10ms-unit supervision value.
+The real SDK connection ID must come from its connection callback; it must not
+be substituted with the native ACB handle. Driver mapping still needs integration.
+
+The module publishes WAITING and the service's parent_update_owner lease before
+sle_update_connect_param(), because the service task can preempt its caller.
+SDK acceptance is not APPLIED. notify() only copies the6B borrowed completion;
+wrong connection is ignored, duplicate/invalid/IRQ delivery records a fault.
+No application callback or further API request is made from notify().
+Owner poll requires:
+  - API return finished, no cancellation/error, valid monotonic local deadline;
+  - exactly one copied successful completion matching interval/latency/timeout;
+  - HCI/parameter request queue, selected commands + owned timers, and native
+    connection/service/security/parameter notifications quiescent;
+  - live parent identity and a snapshot whose update service is absent (94014ec1);
+  - target interval/timeout, no pending map/protection, a different observed
+    reference sequence and observation time no earlier than the request.
+Only then APPLIED clears parent_update_pending to permit OPEN. The manager
+identity remains leased until actual retirement, preventing another manager
+instance from starting a second update on the same parent generation. This is
+parameter activation evidence,
+not PCM data-path or source/playback clock calibration evidence.
+
+The2s guard is local engineering policy, not a replacement for standard native
+timers. Timeout/cancel/parent loss/API error sets FAILED, preserves the original
+failure and needs_parent_close; it never forcibly frees a native object. The
+driver must perform its normal actual disconnect/cleanup, continue polling,
+then call retire(). retire checks service unbound/owner inactive, no queued
+operation or owned IOB/TX/RX/borrowers, actual LLCP-parent absence and all tracked
+Host fences. It cannot pass merely because configuration was cleared or the
+parent pointer disappeared. Native faults remain visible after RETIRED.
+
+Service integration already enforced: ws63_service_channel::admit rejects OPEN
+while parent_update_pending is set; bind refuses to overwrite the retained
+parent_update_owner even after APPLIED. Unbind is allowed so
+failure teardown can reach actual parent retirement (no circular fence). The
+existing pre-constructor native parameter-service check remains independent.
+
+Deliberate current boundary: one update per parent generation. SDK callbacks
+carry a connection ID but no operation token; this module will not retag late
+events to a second operation on the same generation. A new operation currently
+requires successful retirement and a newer generation. Full same-parent
+10ms<->20ms reconfiguration is NOT implemented by this restriction. Extend only
+after native late-event/request/completion identity has been established; do
+not claim that reconnecting or this model satisfies that whole acceptance case.
+
+Validation (separate from hardware)
+----------------------------------
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+host-parent-update-owner-20261102-r4:79 ASan/UBSan groups PASS. New production
+adapter test substitutes only SDK/native boundaries and covers callback before
+submit returns, stale reference, pending Controller/Host fences, connection ID,
+duplicate/malformed completion, timeout/cancel/API error/parent loss/clock
+regression, service/IOB retention and monotonic generation reuse. Existing
+service-channel test now verifies a real owner OPEN method is rejected while
+the update is pending, then accepted after APPLIED while identity remains held. These are not air transactions.
+r1 failed because the API-rejection test left its fake SDK rejecting the next
+independent generation; fixture reset corrected. r2 passed; r3 additionally
+enforces real service/IOB retirement. r4 additionally retains APPLIED identity
+and rejects a competing manager on the same generation. All original logs retained.
+
+SDK compiled the production adapter in PCM entry, and the ordinary control
+entry still builds. Exact commands/source snapshots/ELF/map/firmware in:
+  artifacts/ws63-audio/build-pcm-parent-update-owner-node1-20261102-r3/
+  artifacts/ws63-audio/build-control-parent-update-owner-20261102-r2/
+PCM signed SHA256:
+  7de4dbd0be2958d54029557f9b618bbdc3441d6b163db81d27826e06f18f9b14
+Control signed SHA256:
+  d25410c4a569e29d4f9239ab62efe6c900e90866723c3c8829825f958620bbd1
+PCM command (NEW unused name):
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Control command: same tool with --control-node 1 --service-db
+--service-properties --service-config --service-channel only.
+No manager instance or callback registration is yet in the driver. Its entry
+sections are in the map's discarded section list; do NOT label this firmware
+as exercising parent update, or interpret an all-zero timer record as coverage.
+SDK .su lists begin64B,notify32B,poll32B,cancel/retire16B and helpers16B. These
+are function frames, not complete call-chain/interrupt bounds. The uninstantiated
+manager storage must be budgeted when the driver takes ownership.
+stack-parent-update-owner-20261102-r2: selected OPEN2432B, component SRAM74602B,
+writable74588B: +8B over parent94014ec1 for service lease/pending storage including
+padding. Whole vendor RAM/stack/EM remains separately budgeted.
+
+Required next integration (still incomplete)
+------------------------------------------
+1. Give the real service session its SDK connection identity and a persistent
+   manager instance; forward the actual registered SDK completion callback.
+   Drive begin/poll only from its Host owner before OPEN; retain stop/recovery
+   priority and continue real teardown/retire on every failed attempt.
+2. Ensure both ends' control/OPEN ordering waits for actual parent activation;
+   callback from the receiving side is not permission for a competing local
+   update. Do not invoke user audio code on the SLE callback thread.
+3. Exercise normal public API update with real native timers/completions,
+   including accepted/rejected/timeout/cancel/late cases and role exchange;
+   report actual new interval/reference and final resources.
+4. Complete 640B service maximum/native TX+RX/periodic endpoints and true
+   10ms<->20ms reconfiguration; do not merely widen current320B admission.
+5. Continue original PCM, sync, security, full SLE and long-test M0-M5 gates.
+
+Evidence inventory and independent verification:
+  artifacts/ws63-audio/parent-update-owner-evidence-20261102-r2/
+Source commit containing this milestone:
+  git log -1 --format=%H -- src/application/ws63/ws63_audio/platform/ws63_parent_update.c

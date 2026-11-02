@@ -3,6 +3,9 @@ WS63 parent interval / notification ownership / EM capacity
 Latest increment 2026-11-02 (source parent162f4aa6): refuse IOB construction
 while the live parent's native interval-update service exists. See the final
 section for the exact gate, host/build evidence and still-unexercised RF paths.
+The following private request-owner implementation is described separately in
+parent-update-owner.txt; its driver integration and hardware exercise remain
+incomplete. Static/model evidence must not be mistaken for a real20ms update.
 2026-11-02. M3 preparation for640B/20ms; static and host-model evidence only.
 No parent interval was changed, no board was reset/flashed by this milestone.
 The existing320B one-hour campaign keeps its own retained firmware.

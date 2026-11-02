@@ -25,6 +25,11 @@ typedef struct {
 } ws63_service_rx_totals;
 typedef struct {
     audio_as_owner *owner;
+    /* Manager identity retained to parent retirement; pending blocks OPEN.
+     * Rebind cannot erase the identity, even after APPLIED. Unbind remains
+     * allowed so failure cleanup can destroy the actual parent. */
+    void *parent_update_owner;
+    uint8_t parent_update_pending;
     ws63_native_channel native;
     audio_periodic_rx rx;
     /* Retired assembler epochs only; no payload/reference ownership. */
