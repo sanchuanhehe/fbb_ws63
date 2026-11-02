@@ -21,6 +21,10 @@ Full-analyzer tests cover both roles and keep primary PCM checks unchanged.
 For an older capture whose post-processing crashed, preserve its original
 tools/console and use analyze_control.py RUN --output NEW_JSON; do not replace
 raw logs or invent an original verdict. See parent-update-hardware.txt.
+Campaign manifests also retain reset_events: host-monotonic process start/end,
+exit status and both UART byte offsets. These diagnose sequential-reset overlap;
+they are not timestamps of physical nRESET edges or calibrated radio clocks.
+An early link failure followed by recovery must remain in the run result.
 Configuration admission regression: test_host.py NEW --sanitize covers actual
 service owner/session full and staged rejection/rollback, AP ordering and
 reentrant policy guards. Requires CMake/Clang; outputs retained source, test

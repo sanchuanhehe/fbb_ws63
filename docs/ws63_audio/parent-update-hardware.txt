@@ -5,6 +5,60 @@
 320B/10ms双向PCM60秒。没有修改无线23/46槽、保护约束、60ms缓存或2credit。
 这不是20ms/640B音频、10→20更新或同父链反复重配置验收。
 
+交换角色从停止状态开始的对照（2026-11-03）
+--------------------------------------------
+control-pcm-parent-initial20-swapped-20261103-r2，仍为b4c4e4a39固件G305/T301；
+没有重烧或修改固件。r1两端正常END/退休后才启动本次90.075秒采集。
+两次复位进程分别在Session主机时间0.336..0.640s、0.641..0.945s执行，exit0；
+UART前后偏移保存在campaign.json。不能用本轮时间记录倒推r1的复位边沿。
+本轮没有控制FAIL或恢复，实际160->80请求完成；G参考52->63，确认耗时210062us，
+采样年龄3515us，T独立确认80ticks，两端generation1正常退休ready1/fault0。
+
+正式G/T提交6000/6003、RX5998/6000、消费5992/5997；bad/duplicate/zero/
+skipped/rejected/rx_late/reordered/overflow均0。RX字节1919360/1920000。
+本地RX→消费最大60812/60398us；未校准E2E。所有TX为UNCONFIRMED。
+原生提交/装载/退休/取出一致6000/6003，free2、queued/inflight/DONE0；公开池0、
+credit2。T终止ACK、G接收终止，两端IOB/TXPD/buffers/关联/在途归零。
+G/T定时器创建删除2/2及1/1，无pending/failure，未触发超时。Host峰值2920/8192。
+退休→Host收集最大2638/632us，仅本机资源计时。停止边界计数不当作空口丢包
+或按期限交付率；原M5时长/交付率/安全/SLE要求均未关闭。
+
+原control-result.json与归档工具独立重放完全相等，两端新增父链更新、持续流
+和credit观察通过；总FAIL仍保留（pcm_callback_counts旧短窗口、pcm_tx_success
+空口未确认）。首轮r1的启动失败及多代次观察FAIL不被本轮替换。
+本轮和此前G301/T305共同覆盖实际父链20->10更新的两种物理角色映射；
+应用角色仍为既有客户端/服务端分工，未验证所有应用角色排列。
+原始数据、两次对照、flash、工具及模型证据索引：
+artifacts/ws63-audio/parent-initial20-swapped-evidence-20261103-r1/。
+复现同下方命令但--client-serial23121305（参数和值间加空格），相应两板先装
+交换后的node1/node2固件，使用新输出目录。采集/复位不应覆盖正在运行的实验。
+
+交换角色首轮（2026-11-03，原始失败保留）
+-----------------------------------------
+同一b4c4e4a39固件交换为G305/T301，两个
+flash-pcm-parent-initial20-swapped-node{1,2}-20261103-r1烧录/复位退出均0。
+control-pcm-parent-initial20-swapped-20261103-r1完整90秒采集：
+T首次连接INFO status2，随后断链reason28，在stage5记录
+FAIL prehost_parent_down。未附加PCM/未持有IOB，PARTIAL_CONTROL_RETIRED
+generation1/acquired0/pcm_attached0；RECOVERY_BEGIN generation2 elapsed418ms，
+RECOVERY_PCM generation2 elapsed2608ms来自正式本地RX。随后正常停止退休。
+不能将后续成功掩盖这次失败，也不能将这次未预定的失败当成100次受控恢复。
+
+G实际160->80更新成功，参考52->63，request->confirmed210395us。
+最终G/T提交6000/6003、正式RX5998/6000、消费5992/5997；内容错、重复、补零、
+拒绝、迟到、乱序、溢出均0；本地最大消费延迟68203/60338us，未校准E2E。
+两端native提交/装载/退休/取出一致，free2且queued/inflight/DONE0；公开池0，
+credit2，最终IOB/TXPD/buffers0。T终止ACK成立，G收到终止。栈峰值2920/8192。
+TX仍UNCONFIRMED。G单次更新及持续流观察通过；T因启动失败/新代次，严格正常
+单代次观察失败。原control-result.json和独立重放完全相等，未裁剪失败前缀。
+
+逐板复位可能让已启动的另一板参与临时连接，但本轮没有主机复位时间边界，
+目前只能列为假设，不能断言reason28由工具复位造成或判定协议本身无故障。
+control_campaign现记录reset_events（主机单调时间、进程exit、两端UART偏移），
+不改变逐板复位顺序或固件。它不测物理复位边沿，也不能校准两端无线时钟。
+首轮已正常退休后，再执行同源从停止状态开始的r2对照；结果独立记录，
+不覆盖r1或改变其FAIL。正式更新故障/取消/超时仍待主动可控注入验证。
+
 本轮 G=23121301 / T=23121305，既有实验均结束后才烧录和复位。
 固件（artifacts/ws63-audio/下；ELF/map/源码与构建命令在同目录）：
 - build-pcm-parent-initial20-node1-20261103-r2，signed SHA256

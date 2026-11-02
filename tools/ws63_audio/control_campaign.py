@@ -165,7 +165,7 @@ def main():
     for name in ('control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
-              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
+              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],'requested_seconds_after_resets':a.seconds,
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
@@ -182,11 +182,21 @@ def main():
                     f'adapter serial {sn}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; reset_config srst_only srst_nogate',
                     '-f','ws63.cfg','-c','init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown']
                 manifest['reset_commands'].append(cmd)
+                # Host process/collection boundaries only, not the physical
+                # nRESET edge or a cross-device clock calibration. Keep every
+                # board's UART offsets to investigate sequential-reset races.
+                reset_event={'serial':sn,'started_s':time.monotonic()-session.started,
+                    'uart_before':{peer:len(value) for peer,value in session.data.items()},
+                    'scope':'host reset process and UART collection boundaries; not radio timing'}
+                manifest['reset_events'].append(reset_event)
                 with (out/f'{sn}.reset.log').open('wb') as log:
                     proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
+                    reset_event['pid']=proc.pid
                     until=time.monotonic()+15
                     while proc.poll() is None and time.monotonic()<until: session.collect(0.1)
                     if proc.poll() is None: raise RuntimeError(f'live reset process {proc.pid} exceeded observation deadline; do not start another reset')
+                    reset_event.update(exit=proc.returncode,finished_s=time.monotonic()-session.started,
+                        uart_after={peer:len(value) for peer,value in session.data.items()})
                     if proc.returncode: raise RuntimeError(f'{sn} reset failed')
                 print('reset',sn,flush=True)
             observation_started=time.monotonic()
