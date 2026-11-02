@@ -14,6 +14,7 @@ from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
 from parent_timeout import verify_linked_timeout
 from commissioning import linked_policy, linked_open_lead
+from startup import linked_startup
 
 
 def audit_host_link(nm, disassembly):
@@ -523,6 +524,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
+    p.add_argument('--startup-policy',choices=('legacy-delay','ready-gate'),default='legacy-delay',help='PCM boot prerequisite experiment; default retains3s delay')
     p.add_argument('--parent-timeout-ms',type=int,choices=(2000,5000),help='explicit initial public parent timeout;2000ms is experimental, default5000ms')
     p.add_argument('--pcm-duration-ms',type=int,help='explicit single-stream duration1000..86400000ms, multiple of10; excludes failure/stop/restart/fragment fixtures')
     p.add_argument('--pcm-media-loss-node',type=int,choices=(1,2),help='test-only: one1500ms Host media drop after20 admitted frames on selected node; requires recovery, excludes other injections')
@@ -537,6 +539,7 @@ def main():
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
     if a.iob_open_lead_events is not None and not (a.service_channel and a.pcm_session):p.error('--iob-open-lead-events requires service-channel PCM')
+    if a.startup_policy=='ready-gate' and not a.pcm_session:p.error('--startup-policy ready-gate requires PCM')
     if a.parent_timeout_ms is not None and not a.control_node:p.error('--parent-timeout-ms requires --control-node')
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
@@ -588,6 +591,7 @@ def main():
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
+    env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_MEDIA_LOSS_NODE']=str(a.pcm_media_loss_node or 0)
     env['WS63_AUDIO_PCM_STOP_NODE']=str(a.pcm_stop_node or 0)
@@ -658,7 +662,7 @@ def main():
         if 'ws63_audio' not in report.parts or report.stat().st_mtime < started:continue
         target=out/'stack-usage'/report.relative_to(base)
         target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(report,target)
-    for source in ('application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
+    for source in ('application/ws63/ws63_liteos_application/main.c','application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
                    'protocol/bt/controller/bgtp/audio_overlay.cmake','protocol/bt/host/gle/bth_gle.cmake'):
         shutil.copy2(sdk/source,out/Path(source).name)
     nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',out/(prefix+'.elf')],text=True)
@@ -679,6 +683,8 @@ def main():
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
     (out/'linked.asm').write_text(disassembly)
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
+    if not a.repair_probe:
+        (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
@@ -739,6 +745,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,

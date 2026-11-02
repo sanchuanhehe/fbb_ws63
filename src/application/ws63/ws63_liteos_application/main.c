@@ -402,6 +402,11 @@ static void systick_cali_xclk_bottom_half(void)
     cali_clock = (uint32_t)(((systick_count2 - systick_count1) * 1000000.0) /
                             (tcxo_count2 - tcxo_count1));
     systick_clock_set(cali_clock);
+#ifdef WS63_AUDIO_BOOT_GATE
+    /* Formal audio candidate only: report actual calibration completion. */
+    extern void ws63_audio_boot_clock_ready(uint32_t hz);
+    ws63_audio_boot_clock_ready(cali_clock);
+#endif
 }
 
 static void neg_vol_gpio_cfg(void)               /* 负压产生芯片复位排查，GPIO配置 */

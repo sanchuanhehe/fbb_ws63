@@ -770,3 +770,10 @@ RX197/200，消费184/194；内容错误/重复/ISR回调0，短流restart观察
   still includes a local5s failure. Fault paths differ (-7/-8;prior -3 unresolved).
  934-file evidence verified; original aggregate FAIL retained. Details,hashes,
   commands and reset-lost scope:control-event-wake.txt. M0-M5 ACTIVE.
+
+2026-11-02 boot prerequisite candidate (base7cb13887): continue recovery work,
+not another bit13 trial. Explicit ready-gate replaces fixed3s only after native
+common Host completion and actual systick calibration; normal enable remains.
+76 host groups,33 tool tests,both PCM builds and default comparison built;
+selectedOPEN2432B,component SRAM+64B. See boot-readiness.txt. Hardware pending,
+prior5154ms recovery failure preserved;M0-M5 remains ACTIVE.

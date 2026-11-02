@@ -1742,3 +1742,16 @@ Deferred fault report integrity
   Firmware guards/capacity are in host test_pcm_endpoint; test_host.py NAME
   --sanitize builds/runs models only. See docs/ws63_audio/reconnect-manager.txt
   for two-slot capacity, reset loss, output timing and pending RF validation.
+
+Boot prerequisite comparison (experimental, default unchanged)
+  build_audio.py ... --pcm-session --startup-policy ready-gate waits real common
+  Host completion plus calibrated systick before normal asynchronous SLE enable.
+  Default legacy-delay keeps3s; never mix profiles in a pair. See
+  docs/ws63_audio/boot-readiness.txt for pinned private ABI and limitations.
+  startup.py validates selected ELF-sized call boundaries and UART prerequisite
+  records; inputs are firmware/assembly/symbols or raw logs, output is JSON in
+  existing build/campaign artifacts. Python3, no device mutation. Unit tests:
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_startup
+  Build archive additionally includes SDK main.c. Startup checks neither bypass
+  RF/PCM acceptance nor prove complete native readiness. Campaign/serial_flash
+  retain documented reset/flash effects; these helpers do not access devices.

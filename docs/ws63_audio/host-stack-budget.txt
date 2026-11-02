@@ -775,3 +775,9 @@ Control event wake55b56a6e:existing event/counters reused,SRAM74082B/writable740
   and selected OPEN2432B unchanged in both r2 audits. Both opposite-reset captures
   sample2920/8192B,overflow0;not an all-path/ROM/security bound. Evidence index:
   control-event-wake-hardware-evidence-20261102-r1/result.json.
+
+Boot readiness candidate,2026-11-02(base7cb13887): both node audits in
+stack-boot-gate-node{1,2}-20261102-r1 retain selectedOPEN2432B. Component SRAM
+input74146,writable74132(+64B gate). audio_task144B,entry16,gate arm/poll32,
+notification16B compiler entry allocations,not transitive/ROM/IRQ peak bounds.
+No change to Host8KiB stack or7KiB engineering margin. Hardware water pending.

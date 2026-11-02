@@ -5,6 +5,9 @@
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "los_task.h"
+#ifdef WS63_AUDIO_BOOT_GATE
+#include "ws63_boot_gate.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "audio_pcm_endpoint.h"
 #include "ws63_native_deadline.h"
@@ -33,7 +36,18 @@ static int audio_task(void *unused)
     osal_printk("[AUDIO] %s init=%d\r\n",ws63_audio_build_id,r);
     osal_printk("[AUDIO] %s\r\n",audio_ws63_backend_status());
     if(r!=AUDIO_OK)return 0;
+#ifdef WS63_AUDIO_BOOT_GATE
+    do { r=ws63_boot_gate_poll();if(r==AUDIO_E_BUSY)osal_msleep(10); } while(r==AUDIO_E_BUSY);
+    ws63_boot_gate_stats boot;ws63_boot_gate_get_stats(&boot);
+    osal_printk("[AUDIO] STARTUP %s result=%d armed_us=%llu power_us=%llu clock_us=%llu ready_us=%llu power_status=%u clock_hz=%u power_count=%u clock_count=%u irq=0\r\n",
+        "pcm_startup=ready-gate",r,(unsigned long long)boot.armed_us,(unsigned long long)boot.power_us,
+        (unsigned long long)boot.clock_us,(unsigned long long)boot.ready_us,
+        boot.power_status,boot.clock_hz,boot.power_count,boot.clock_count);
+    if(r!=AUDIO_OK)return 0;
+#else
+    osal_printk("[AUDIO] STARTUP %s\r\n","pcm_startup=legacy-delay");
     osal_msleep(3000);
+#endif
 #ifdef WS63_AUDIO_CONTROL_NODE
     r=ws63_native_work_configure(ws63_audio_control_poll,NULL);
 #ifdef WS63_AUDIO_PCM_STOP_TEST
@@ -74,6 +88,10 @@ static int audio_task(void *unused)
 }
 static void audio_entry(void)
 {
+#ifdef WS63_AUDIO_BOOT_GATE
+    audio_result boot=ws63_boot_gate_arm();
+    if(boot!=AUDIO_OK) { osal_printk("[AUDIO] STARTUP_ARM result=%d\r\n",boot);return; }
+#endif
     osal_kthread_lock();
     osal_task *task=osal_kthread_create(audio_task,NULL,"ws63_audio",0x1000);
     if (task) { (void)osal_kthread_set_priority(task,25); osal_kfree(task); }

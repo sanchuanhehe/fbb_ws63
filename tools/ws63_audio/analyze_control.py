@@ -11,6 +11,7 @@ from lifecycle_evidence import property_checks, property_pair_matches, service_d
 import json
 from parent_timeout import timeout_observation
 from commissioning import protocol_checks, POLICY, open_timing_observation
+from startup import startup_observation
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
@@ -102,6 +103,8 @@ def analyze(out, *, result_path=None):
             # report it as passed. All real PCM method/wire checks below remain.
             del checks['method_submitted'];del checks['method_peer_error']
             checks.update(protocol_checks(data))
+        if expected.get('pcm_startup')=='ready-gate':
+            checks['startup_prerequisites_observed']=startup_observation(raw)['pass']
         if expected.get('parent_timeout_ms') is not None:
             timeout=timeout_observation(raw,expected['parent_timeout_ms'])
             checks['initial_parent_timeout_observed']=timeout['pass']
@@ -295,6 +298,7 @@ def analyze(out, *, result_path=None):
                 boards[sn]['rx_tracking_observation']=rx_tracking_observation(pcm_raw,native_role)
         if expected.get('pcm_commissioning') is not None:boards[sn]['diagnostic_method_test']='not executed in protocol-only PCM'
         if expected.get('iob_open_lead_events') is not None:boards[sn]['open_timing']=open_timing_observation(raw,expected['iob_open_lead_events'])
+        if expected.get('pcm_startup')=='ready-gate':boards[sn]['boot_prerequisites']=startup_observation(raw)
         if observation_row: boards[sn]['pcm_observation']=observation_row
         if config_row: boards[sn]['service_config']=config_row
         if event_row: boards[sn]['service_events']=event_row

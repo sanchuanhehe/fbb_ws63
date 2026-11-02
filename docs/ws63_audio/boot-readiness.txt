@@ -1,0 +1,76 @@
+Boot prerequisites for PCM recovery, 2026-11-02, base7cb13887
+
+Reason and scope
+  control-event-wake-reset-client remains5154ms to resumed formal PCM. The
+  reset device unconditionally sleeps3s before enable_sle. Replace that wait
+  only in explicit ready-gate experiments with two actual prerequisite events:
+  common Host initialization completion and systick calibration completion.
+  Neither means SLE enabled, RF ready, authenticated or audio configured.
+  Keep normal asynchronous enable/discovery/SSAP/ISO/START and all resource
+  checks. legacy-delay remains the default3s comparison. No queue/cache/credit,
+  lead20/40, parent timer, wire format or acceptance threshold changed.
+
+Version-controlled ABI evidence
+  libbg_common.a SHA256:
+  c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+  Existing prepare_host checks this pin before any formal build. Extract with
+  riscv32-linux-musl-ar p LIB bth_power_on.c.obj; objdump -dr on that object.
+  Setter at section+0 loads LANCHOR0, +6 sw a0,0(a5), +8 ret. Getter uses
+  same relocation and +6 lw a0,0(a5). There is one shared callback pointer.
+  No public declaration found; private wrapper takes void(*)(uint32_t).
+  Candidate node1: bt_mpc_check_notify_dev_info_state0x335bca,size36 calls
+  getter0x32eac6, skips NULL, preserves pointer in s0, sets a0=0 at0x335be4,
+  restores stack then jr t1 at0x335bea. This supports one uint32_t status0
+  argument for this pinned path; not a portable or complete Host power ABI.
+  bt_vendor_init calls bt_init_env,hcih_init,AT registration then notifier.
+  bt_acore_task_main handles its posted0xc00 initialization message on a task.
+  SDK main_initialise invokes app_tasks_init before osKernelStart; audio_entry
+  arms before audio task creation, so registration precedes native task dispatch.
+  app_main waits100ticks then calibrates; hook is immediately after actual
+  systick_clock_set. Waiting for gle_init before enable would be circular and
+  is deliberately not used. Queue pointer existence is not readiness evidence.
+  Raw object/relocations and ELF-sized function extracts:
+  artifacts/ws63-audio/boot-gate-abi-20261102-r1/.
+
+Implementation and safety boundaries
+  platform/ws63_boot_gate.c owns one64B boot-lifetime state with IRQ-protected
+  snapshots. Refuses occupied callback slot, verifies registration/readback,
+  does not overwrite/chain an unknown owner. Notifications only store bounded
+  metadata; no protocol calls or application callbacks. Task-only poll waits
+  both events; status error, zero clock, duplicate event, ISR use, owner change,
+  backward TCXO or5s expiry fail closed. Late events cannot clear sticky fault.
+  audio_entry arms prekernel. audio_task polls every10ms and logs one bounded
+  record before existing control setup/enable. Clock hook is compiled only
+  with ready-gate PCM. No new heap allocations, task or periodic normal log.
+  This gate is for boot, not runtime power cycling. Full callback registration
+  lifecycle outside this pinned boot path is unverified. UART observations
+  alone do not prove that all native hardware prerequisites are sufficient.
+
+Validation before hardware
+  host-boot-gate-20261102-r1:76 ASan/UBSan groups PASS. Event order, zero timestamp,
+  callback ownership, registration failure, duplicate/nonzero/ISR notifications,
+  timeout and late arrival tested with actual gate and modeled native boundary.
+  boot-gate-tools-20261102-r2.log:33 tests PASS; initial r1 bad out-of-range
+  fixture retained. ELF checks use nm-sized text bodies, exclude following data;
+  selected callsite order is not a whole control-flow proof. Parser requires
+  distinct BOOT records, successful counts/status and bounded timestamp order.
+  build-pcm-boot-gate-node{1,2}-20261102-r1 and default comparison
+  build-pcm-boot-legacy-node1-20261102-r1 PASS. The latter has no gate symbol.
+  Both gate stack/timer audits PASS selected checks:OPEN2432B,component SRAM
+  inputs74146B,writable74132B(+64),not fullvendor/padding/heap/stacks/EM RAM.
+  audio_task144B,entry16,arm/poll32,notifications16B compiler entry frames;
+  these are not complete peak bounds. Existing Host8KiB/7KiB margin retained.
+  Hardware startup/recovery/ordinary SLE regression pending at this commit.
+  M0-M5,<=100ms calibrated E2E,security,long/repeated tests remain incomplete.
+
+Reproduce and deliver
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_startup test_control test_control_campaign test_commissioning
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+  Build node2 serially; omit startup-policy for default comparison. No device
+  actions in builds/audits. main.c is now archived separately beside component
+  source and must also match the implementation commit. Both campaign manifests
+  must have the same known policy; historical pairs without a field remain
+  readable. Archived startup.py/stack_audit.py support independent replay.
+  Use existing authorized flash/campaign commands from control-event-wake.txt;
+  hardware results and hashes must follow separately, not inferred from builds.

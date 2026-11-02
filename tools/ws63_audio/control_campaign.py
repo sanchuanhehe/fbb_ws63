@@ -15,6 +15,7 @@ from provenance import repository_state
 from analyze_control import analyze
 from parent_timeout import paired_timeout
 from commissioning import paired_policy, paired_open_lead
+from startup import paired_startup
 
 
 def both_streaming(data):
@@ -144,6 +145,7 @@ def main():
         timeout_profile=paired_timeout(expected)
         commissioning_policy=paired_policy(expected)
         open_lead_profile=paired_open_lead(expected)
+        paired_startup(expected)
         partial_fixture=acquisition_fixture(expected)
         loss_fixture=media_loss_fixture(expected)
     except ValueError as error:p.error(str(error))
@@ -152,7 +154,7 @@ def main():
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('control_campaign.py','analyze_control.py','parent_timeout.py','commissioning.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('control_campaign.py','analyze_control.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'requested_seconds_after_resets':a.seconds,
