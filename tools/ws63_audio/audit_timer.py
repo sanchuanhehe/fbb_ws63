@@ -41,6 +41,9 @@ def host_lifetime_edges(assembly, symbols):
         'timer_expire_lite':('fsm_event_func_external',),
         'timer_expire_in_sch_lite':('btos_free','osTimerDelete'),
         'timer_del_lite':('btos_free','osTimerDelete'),
+        'osTimerDelete':('LOS_SwtmrDelete',),
+        'LOS_SwtmrDelete':(),
+        'OsSwtmrTask':(),
     }
     parsed=instructions(assembly);functions={}
     for name,targets in expected.items():
@@ -48,6 +51,7 @@ def host_lifetime_edges(assembly, symbols):
         if len(matches)!=1:raise ValueError('missing/ambiguous Host timer function '+name)
         start,size=(int(v,16) for v in matches[0])
         rows=[(a,op,args) for a,op,args in parsed if start<=a<start+size]
+        if not size or not rows:raise ValueError('missing Host timer body '+name)
         edges={target:[hex(a) for a,op,args in rows if op in ('jal','jal16','j','j16','call','tail')
                        and '<'+target+'>' in args] for target in targets}
         if not all(edges.values()):raise ValueError('Host timer edge changed: '+name)
@@ -92,8 +96,13 @@ def main():
             run('fsm-relocations.asm',[objdump,'-dr',out/'fsm.c.obj'])
             selected=[]
             for name in ('gle_hci_command_check_send','gle_hci_command_rtx','timer_expire_lite',
-                         'timer_expire_in_sch_lite','timer_del_lite'):
+                         'timer_expire_in_sch_lite','timer_del_lite','osTimerDelete','LOS_SwtmrDelete','OsSwtmrTask'):
                 selected.append(run(name+'.asm',[objdump,'-d','--disassemble='+name,elf]))
+            kernel=ROOT/'src/kernel/liteos/liteos_v208.5.0/Huawei_LiteOS'
+            for rel in ('compat/cmsis/cmsis_liteos2.c','kernel/base/los_swtmr.c','kernel/base/include/los_swtmr_pri.h'):
+                source=kernel/rel;data=source.read_bytes();(out/source.name).write_bytes(data)
+                report['inputs'][str(source)]=hashlib.sha256(data).hexdigest()
+                report['outputs'][source.name]=hashlib.sha256(data).hexdigest()
             report['host_lifetime']=host_lifetime_edges('\n'.join(selected),symbols)
         report['pass']=True
     except (OSError,ValueError,KeyError,subprocess.CalledProcessError) as e:report['pass']=False;report['error']=str(e)

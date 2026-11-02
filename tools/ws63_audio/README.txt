@@ -1766,3 +1766,6 @@ Host command timer lifetime audit (read-only)
   Current normal expiry bypasses external --wrap while allocation-failure
   fallback reaches it. See docs/ws63_audio/parent-parameter-abi.txt. Test:
     PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit
+  --host-lifetime also snapshots local CMSIS/software-timer source and extracts
+  osTimerDelete,LOS_SwtmrDelete,OsSwtmrTask from the actual ELF. Source config is
+  not assumed to be the built configuration; inspect linked cancellation behavior.

@@ -383,3 +383,24 @@ Validation and reproduction (no device access)
   this means version/edge extraction,not memory safety or hardware updatePASS.
   Normal320B one-hour candidate remains unchanged during this work. Full parent
   update/20ms/640B and security/RF acceptance remain unfinished.
+
+Kernel deletion guarantee independently checked
+  host-timer-kernel-audit-20261102-r2 retains local cmsis_liteos2.c,los_swtmr.c,
+  los_swtmr_pri.h with hashes and final ELF functions; initialr1 also retained.
+  osTimerDelete calls LOS_SwtmrDelete. Final LOS_SwtmrDelete0xa0d034,size144:
+  at0xa0d0a8 marksDELETING,+0xa0d0ac reads inProcess byte15; nonzero returns
+  success without waiting. OsSwtmrTask0xa0cc62,size150 loads handler+32 and
+  argument+28 at0xa0ccb8/0xa0ccbe,calls at0xa0ccc2,then decrements inProcess.
+  This confirms actual nonblocking delete in the selected build,not merely a
+  possibly inactive source configuration. Kernel expiry capacity is16 in this
+  ELF; source-tree .config limit20 is NOT used as the runtime budget evidence.
+  Common timer deletion zeros kernelarg before freeing its28B node. A kernel
+  callback that has not captured the argument can therefore see NULL and return.
+  That does not withdraw a node pointer already copied into the Host queue,or
+  independently establish safety for a callback that captured the pointer first.
+  Existing common cookie/kernelbackpointer checks are not an ownership lifetime.
+  Simply changing to synchronous kernel deletion would still leave Host queued
+  expiry/cancel work and may interact with locks; do not make that global change.
+  Guarding selected HCI timer creation/expiry/deletion with stable generation
+  tokens and explicit task retirement remains the intended implementation work.
+  Kernel audit and9 tests PASS selected extraction only; no runtime fix installed.

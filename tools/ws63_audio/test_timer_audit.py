@@ -22,16 +22,18 @@ class HostTimerEdges(unittest.TestCase):
             'gle_hci_command_rtx':['gle_hci_command_remove'],
             'timer_expire_lite':['fsm_event_func_external'],
             'timer_expire_in_sch_lite':['btos_free','osTimerDelete'],
-            'timer_del_lite':['btos_free','osTimerDelete']}
+            'timer_del_lite':['btos_free','osTimerDelete'],
+            'osTimerDelete':['LOS_SwtmrDelete'],'LOS_SwtmrDelete':[],'OsSwtmrTask':[]}
         asm=[];nm=[]
         for i,(name,edges) in enumerate(targets.items()):
-            start=0x1000+i*0x100;nm.append(f'{start:08x} {len(edges)*4:08x} T {name}')
+            start=0x1000+i*0x100;nm.append(f'{start:08x} {max(1,len(edges))*4:08x} T {name}')
+            if not edges:asm.append(f' {start:x}: 00008067 ret')
             for j,target in enumerate(edges):asm.append(f' {start+4*j:x}: 000000ef jal ra,ffff <{target}>')
         text='\n'.join(asm);symbols='\n'.join(nm)
         r=host_lifetime_edges(text,symbols)
         self.assertTrue(r['normal_expiry_uses_unwrapped_queue']);self.assertFalse(r['full_acceptance'])
         for bad in (text.replace('<fsm_event_func_external>','<__wrap_fsm_event_func_external>'),
-                    text.replace('1200:','1204:')):
+                    text.replace('1200:','1204:'),text.replace('1700:','1704:')):
             with self.assertRaises(ValueError):host_lifetime_edges(bad,symbols)
         with self.assertRaises(ValueError):host_lifetime_edges(text,symbols+'\n'+nm[0])
 

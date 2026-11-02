@@ -487,3 +487,26 @@ This resets/captures both boards and assumes explicit prior application flashing
 Next: radio-notification candidate hardware baseline, real loss/retirement and
 recovery, sustained source discipline, opposite1h; M4/security,640B/full SLE,
 calibrated E2E,1000 starts/stops,100 recoveries/role and24h remain incomplete.
+
+2026-11-02 boot-gated one-hour candidate started, NOT a completed result
+  Firmware sourcee638a7521 (boot implementation7a52504af),G23121305/T23121301.
+  Builds build-pcm-boot-gate-hour-node{1,2}-20261102-r1 change configured duration
+  to3600000ms only;320B/10ms,60ms buffer,2credits,parent2s,lead20,ready-gate.
+  Signed hashes:
+    G86f5dbff3e1ab92cb487b2b75ce4260ba834564e430c750d9620e7ea5f7416a6
+    T46e43307f77813b232198225cc5e141e77d7d7683322b22905bee7917828b385
+  Both146 component files plus SDKmain match committed source; flash metadata
+  matches intendedserial/image/package,reset/flash exit0 (not readback).
+  SelectedOPEN2432B both. Build/flash/static index
+  boot-gate-hour-build-evidence-20261102-r1/result.json:595 hashes verified.
+  Growing campaign UART/manifest are deliberately excluded from frozen index.
+  Campaign control-pcm-boot-gate-hour-20261102-r1 requested3630s capture:
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py control-pcm-boot-gate-hour-20261102-r1 --node1-build artifacts/ws63-audio/build-pcm-boot-gate-hour-node1-20261102-r1 --node2-build artifacts/ws63-audio/build-pcm-boot-gate-hour-node2-20261102-r1 --client-serial 23121305 --seconds 3630
+  Process2384710 was confirmed live181s at2026-11-02T03:34:17Z. Both normal
+  START completions observed,not final RX counters or duration acceptance.
+  This PID/time is a historical observation: recheck process/command before
+  taking action; missing result or observation timeout never authorizes restart.
+  Prior5998RX/onezero normal60s failure retained. Keep original strict verdict,
+  independent source/delivery/consumption/credit/rollover evidence and calibrated
+  latency limits. Role exchange and24h remain separate; do not count this live
+  run as completed. Host timer audit work does not alter installed firmware.
