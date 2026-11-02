@@ -133,7 +133,7 @@ audio_result audio_service_session_parent_retire(uint32_t generation)
     return AUDIO_OK;
 }
 #endif
-static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio;
+static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger;
 static uint16_t recovery_lcid;
 static struct {
     audio_ssap_response_token token;
@@ -420,7 +420,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
-        was_ready=reported_retired=reported_raw=reported_radio=remote_opcode=0;
+        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=remote_opcode=0;
         recovery_lcid=peer.lcid;
         memset(&deferred,0,sizeof(deferred));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
@@ -451,6 +451,11 @@ static __attribute__((noinline)) void tx_raw_report(void)
  * escapes either report and neither report invokes an application callback. */
 static ws63_iob_rx_phase_stats phase;
 static __attribute__((noinline)) void tx_ledger_report(void);
+static void ledger_report_once(void)
+{
+    if(reported_ledger)return;
+    reported_ledger=1;tx_ledger_report();
+}
 static __attribute__((noinline)) void radio_report_if_quiet(void)
 {
     /* Faulted channels deliberately retain FAULTED rather than reporting a
@@ -461,7 +466,9 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
        !channel.native.native_retired || channel.tx_open || channel.rx.initialized ||
        channel.rx_epoch_active || channel.rx.stats.used || channel.rx.busy)return;
     reported_radio=1; /* Once after real media retirement, even if FAULTED. */
-    tx_ledger_report(); /* Preserve counters/phase before generation reuse. */
+    /* Preserve normal close-before-ledger order. Faults need the same quiet
+     * snapshot even though they deliberately never report successful close. */
+    if(channel.fault || channel.native.fault || owner.channel_fault)ledger_report_once();
     memset(&phase,0,sizeof(phase));
     audio_result r=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
     /* Failed reads are explicit evidence, never zero loss. */
@@ -599,6 +606,7 @@ audio_result audio_service_session_channel_poll(void)
             owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
+        if(channel.media_enabled)ledger_report_once();
     }
     return peer.failed?AUDIO_E_DATA:r;
 }

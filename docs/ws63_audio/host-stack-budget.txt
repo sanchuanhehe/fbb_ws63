@@ -2,6 +2,14 @@ PCM Host stack budget — 2026-11-01
 ===================================
 Predecessor:f70008d79a923be7ea82b16ecfb28fffab32e358. Goal ACTIVE.
 
+2026-11-03 normal ledger ordering correction (hardware pending)
+  stack-ledger-order-20261103-r1: OPEN2432B; task poll272B,quiet reporter96B,
+  ledger208B. Normal ledger runs after normal close outside quiet reporter;
+  fault ledger retains quiet->ledger nesting. One ownership latch adds1B:
+  SRAM inputs75839B/writable75825B, not fullRAM.85 models/two20ms builds pass.
+  Prior12df87e7f hardware samples2920/8192 in both normal trials; do not borrow
+  that number as corrected candidate or fault-path worst-case proof.
+
 2026-11-03 faulted media reporting follow-up (hardware pending)
   stack-fault-phase-report-20261103-r1: poll272B -> radio_report_if_quiet96B ->
   tx_ledger_report208B now nest after actual media retirement on either outcome.

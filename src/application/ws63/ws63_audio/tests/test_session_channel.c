@@ -67,7 +67,12 @@ int osal_printk(const char *f,...)
         va_list ap;va_start(ap,f);int n=vsnprintf(last_radio,sizeof(last_radio),f,ap);va_end(ap);
         assert(n>0 && (size_t)n<sizeof(last_radio));
     }
-    if(strstr(f," TX_LEDGER ")) { assert(!irq && tid==15);++ledger_reports; }
+    if(strstr(f," TX_LEDGER ")) {
+        assert(!irq && tid==15);
+        /* Normal ledger follows the actual close marker; faults remain faulted. */
+        if(!channel.fault && !channel.native.fault && !owner.channel_fault)assert(reported_retired);
+        ++ledger_reports;
+    }
     if(strstr(f," RX_ERROR ")) { assert(!irq && tid==15);++error_reports; }
     if(strstr(f," RX_RADIO_DELIVERY ")) { assert(!irq && tid==15);++radio_delivery_reports; }
     return 0;
@@ -114,7 +119,7 @@ static void failed_radio_report(void)
     channel=(ws63_service_channel){.bound=1,.task=15,.generation=11,.media_enabled=1,
         .fault=AUDIO_E_TIMEOUT,.native={.handle=3,.state=WS63_CHANNEL_FAULTED},
         .tx_final_valid=1};
-    reported_radio=reported_retired=0;phase_result=AUDIO_OK;
+    reported_radio=reported_retired=reported_ledger=0;phase_result=AUDIO_OK;
     radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
     channel.native.native_retired=1;channel.tx_open=1;
     radio_report_if_quiet();assert(radio_reports==reports && phase_reads==reads);
@@ -138,7 +143,7 @@ static void failed_radio_report(void)
     assert(ledger_reports==ledgers+1 && error_reports==errors+1 && !reported_retired);
     /* A failed read has the requested generation and explicit error, never a
      * synthetic zero-loss success. Rebinding resets this report latch. */
-    reported_radio=0;channel.generation=12;phase_result=AUDIO_E_STATE;
+    reported_radio=reported_ledger=0;channel.generation=12;phase_result=AUDIO_E_STATE;
     radio_report_if_quiet();assert(radio_reports==reports+2 && phase_reads==reads+4);
     assert(strstr(last_radio,"result=-3 generation=12 closed=0"));
     radio_report_if_quiet();assert(radio_reports==reports+2);
@@ -403,6 +408,7 @@ int main(void)
     assert(audio_service_session_remote_result()==AUDIO_OK && !audio_service_session_channel_retired());
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
     assert(reported_radio && radio_reports==1 && radio_delivery_reports==1);
+    assert(reported_ledger && ledger_reports==1 && error_reports==1);
     assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());

@@ -1,3 +1,80 @@
+Two report-candidate trials and normal-order correction (2026-11-03)
+==================================================================
+Installed production12df87e7f, G23121301/T23121305; signed4e1cae24.../6653400f...
+(full hashes in the following section). Both flashes exit0, application0x230000.
+No radio/cache/credit change. Two90s full windows, each60s640B/20ms PCM:
+  artifacts/ws63-audio/control-pcm20-fault-phase-20261103-r{1,2}.
+Both start through normal80->160 parent update and stop/release normally. Neither
+reproduces the previousSTALE. Do not call that fault fixed or fault-report path
+hardware-validated. Original aggregateFAIL remains for both runs.
+
+r1 G/T: submitted3000/3001, formalRX2995/2998, consumed2992/2996, bytes
+1916800/1918720, bad0/0, duplicate0/0, zero5/2, rejected0/2, skipped0/0.
+LocalRX->consume max62013/60877us; these are not calibrated E2E measurements.
+Native errorbit0 at events691/1337 on both sides and2227 additionally onG.
+First actual error-triggered rows: scheduled event matches each descriptor;
+G raw window32776 (encoded native field, not32776us), T window80. Reference
+ages G859/854/858us, T767/782us. All error RX coarse/fine values are zero and
+remain invalid; they cannot establish received-packet phase. T tracking
+requested167/applied167/cancelled0/invalid0/fault0, max valid correction error5us.
+This does not prove interference, a CRC error, timer failure or loss root cause.
+T program->retire max31968us versus G12232us, return->collect max893/1985us.
+There is no same-ticket correlation between those maxima and error descriptors.
+
+r2 G/T: submitted3000/3003, formalRX3000/3000, consumed2997/2998, both1920000
+callback bytes; bad/duplicate/zero/rejected/skipped/late/reordered/overflow all0.
+Native errors0/0, T tracking164 requested/applied, invalid/fault0, max5us.
+LocalRX->consume max71201/60753us, again not E2E. T program->retire max12175us,
+G12220us. This one short clean-content interval does not prove long-run stability,
+matched deadline-delivery ratio or M5. Start/stop boundary counts differ.
+READY native maps differ: r1=0100feffffffffffff0f,r2=0700ffffffffffffff0f;
+map/time/radio environment are not held as a single-variable experiment.
+
+Both runs: actual native submitted=programmed=returned=collected,free2,
+queued/inflight/DONE0; publicpools0/credits2; channel native/TX/RX/associated/
+TXPD/buffers0; T termACK1/GtermRX1, task stack sampled2920/8192, overflow0.
+AllTX remainUNCONFIRMED; raw+8bit13 observations remainzero. No air ACK claim.
+Archived independent replay exactly equals each originalcontrol-result.json.
+RX error metadata verifier passes bothzero/nonzero cases without using bad clocks.
+
+Found reporting-order regression in12df87e7f:
+  Both RX ownership reports fail ONLY ordering; the native/service/periodic/
+  public arithmetic and zero-use conditions pass. Moving the complete ledger to
+  quiet reporting placed RX_NATIVE before normal SERVICE_CHANNEL_RETIRED.
+  Preserve that historical verifier and original failures. Correct firmware by
+  deferring normal ledger to the normal close marker, while faulted retirement
+  still reports after the existing real resource-quiet barrier. One generation-
+  owned reported_ledger latch covers both paths and resets only on successful
+  channel bind. No duplicated reports, resource release or synthetic normal close.
+
+Correction models/builds (not yet flashed):
+  host-ledger-order-20261103-r1:85/85 ASan+UBSan groups pass. Normal close-before-
+  ledger, exactly one ledger/error report, faulted quiet barriers, failed reads
+  and generation reuse remain covered; no parser thresholds changed.
+  build-pcm20-ledger-order-node1-20261103-r1 signedSHA256
+  85fcbb372e6172f420c612021482cab508264c611143b67874998307f55e8829;
+  build-pcm20-ledger-order-node2-20261103-r1 signedSHA256
+  e3bb0fc6036c07299b21178349fd400fd54e325af9eb6f91f7c2e089731f1f2e.
+  Both source snapshots match current component. stack-ledger-order-20261103-r1:
+  selectedOPEN2432B; poll272B,quiet96B,ledger208B. SRAM input75839B,+1 latch;
+  writable75825B,code/readonly nonSRAM112725B. Normal reporting avoids the added
+  quiet frame; fault reporting still nests96+208. Not fullROM/IRQ/RAM bounds.
+Evidence ledger-order-evidence-20261103-r1/{summary,evidence-index,verification}.json
+checks3387 hashes, including prior model/build/failed-RF data, new captures and
+correction. Reproduce with existing control_campaign.py NEW, matching builds,
+--client-serial 23121301 --seconds 90 --full-window; analyze_control.py RUN
+--output NEW.json is read-only. Raw images/logs are artifacts, source/docs inGit.
+
+Next: verify corrected normal order and controlled fault/cleanup reporting.
+Explicit20ms reset experiments are currently rejected by capture preflight because
+recovery evidence defaults to320B; parameterize and test that specific path before
+using it, keeping other unsupported fixtures rejected. Do not repeatedly count
+uncontrolled normal60s runs as stale recovery proof. PriorSTALE remains open;
+continue missing-frame/TX in-flight correlation, normal10<->20 reconfiguration,
+security/SLE, calibrated latency and all originalM0-M5 requirements. Goal ACTIVE.
+
+Earlier evidence follows:
+
 Failed hardware trial and fault-report correction (2026-11-03)
 =============================================================
 Implementationa46391453; correction12df87e7f. Goal ACTIVE.
