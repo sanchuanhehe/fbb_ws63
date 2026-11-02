@@ -836,3 +836,29 @@ Deferred observation hardware, source f8f65564 (2026-11-02)
   commissioning and5356ms local recovery without decreasing supervision below the
   loss/recovery policy or bypassing resource fences. Need opposite reset/role
   mappings, repeated faults, ordinary SLE RF, security and original long tests.
+
+2026-11-02 deferred-clock candidate: opposite endpoint reset collected
+  Source f8f655641; same G23121305/T23121301 mapping, NOT a role swap.
+  control-pcm-deferred-clock-reset-client-20261102-r1 reset G after both formal
+  START+1000ms; capture ended observation_deadline at90.185073s. No new flash
+  or reset was performed during this review. Archived full analyzer exactly
+  reproduces the original FAIL; independent recovery observation is separate.
+  Old survivor T fault=-7 (STALE), submitted132,formal RX/consumed123,zero3,
+  content/duplicate0. REARM_POOLS reports all listed owned resources0,credit2
+  before generation2. This is not a complete vendor heap/EM or old TX ledger.
+  RECOVERY_BEGIN2643ms; new formal PCM5203ms after local fault: local5s FAIL.
+  Peer-ready5s remains UNVERIFIED, no synchronized independent availability time.
+  New G/T submitted6000/6005,formal RX6000/6000,consumed5994/5997; skipped,
+  rejected,bad,duplicate,zero all0. Host sampled peak2920/3140 of8192B; not a
+  universal stack bound. Observer validates new identity,START,four sampled CRCs,
+  formal callback counts and old/final pool quietness. Reset G pre-reset deferred
+  native timeout snapshots were lost; missing is not200 or0. Survivor and fresh
+  boot observations do not replace that missing proof.
+  Firmware identities and reproducible build/flash commands remain those above.
+  Evidence:artifacts/ws63-audio/deferred-clock-reset-client-evidence-20261102-r1/
+  result.json,941 SHA-256 entries verified, including raw UART,archived parsers,
+  exact replay,recovery-independent.json,build/flash manifests and stack audits.
+  Read-only reproduction: pcm_recovery_evidence.py RUN --output NEW.json;
+  RUN/analyze_control.py RUN --output NEW.json (original FAIL exit expected);
+  verify_evidence.py index artifacts/ws63-audio/deferred-clock-reset-client-evidence-20261102-r1/result.json.
+  M0-M5 ACTIVE: no relaxation of recovery,delivery,security,SLE or long-test gates.
