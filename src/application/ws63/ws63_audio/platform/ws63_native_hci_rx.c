@@ -4,6 +4,7 @@
 #include <stddef.h>
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_native_security_queue.h"
+#include "ws63_native_sm_timer.h"
 #endif
 /* Pinned Host/common/controller ABI; reconnect-order-abi artifacts. The common
  * native external ring has20 entries. RX envelopes and parameter requests use
@@ -171,6 +172,7 @@ void __wrap_fsm_event_func_external(void *instance,event_fn run,event_fn cleanup
 {
     if(ws63_native_hci_timer_fallback(instance,run,cleanup,argument,flag))return;
 #ifdef WS63_AUDIO_PARENT_AUTH
+    if(ws63_native_sm_timer_fallback(instance,run,cleanup,argument,flag))return;
     if(ws63_native_security_queue_post(instance,run,cleanup,argument,flag))return;
 #endif
     int parameter=run==gle_connection_param_update;

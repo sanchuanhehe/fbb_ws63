@@ -93,10 +93,10 @@ OWNED_EDGES = {
 }
 
 
-def owned_timer_edges(assembly, symbols, link_map):
+def _owned_timer_edges(assembly, symbols, link_map, expected, callback_specs):
     parsed = instructions(assembly)
     bounds = {}
-    for name in OWNED_EDGES:
+    for name in expected:
         if name.startswith('native_gle_hci_command_'):
             matches = re.findall(r'^([0-9a-f]+) T '+re.escape(name)+r'$', symbols, re.M)
             if len(matches) != 1: raise ValueError('missing/ambiguous native alias '+name)
@@ -108,7 +108,8 @@ def owned_timer_edges(assembly, symbols, link_map):
             if len(rows) != 1: raise ValueError('missing/ambiguous native section '+name)
             size = rows[0][1]; actual = name
         else:
-            suffix = r'(?:\.isra\.[0-9]+)?' if name=='timer_finish' else ''
+            suffix = r'(?:\.isra\.[0-9]+)?' if name in ('timer_finish','sm_finish') else ''
+            if name == 'ws63_native_sm_timer_add.part': suffix = r'\.[0-9]+'
             matches = re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] ('+re.escape(name)+suffix+r')$', symbols, re.M)
             if len(matches) != 1: raise ValueError('missing/ambiguous owned timer function '+name)
             a,z,actual = matches[0]; start,size = int(a,16),int(z,16)
@@ -116,7 +117,7 @@ def owned_timer_edges(assembly, symbols, link_map):
         if not size or not rows: raise ValueError('missing owned timer text '+name)
         bounds[name] = {'address':hex(start),'size':size,'symbol':actual,'instructions':rows}
     call_ops = ('jal','jal16','j','j16','call','tail')
-    for name,targets in OWNED_EDGES.items():
+    for name,targets in expected.items():
         rows = bounds[name]['instructions']; edges = {}
         for target in targets:
             actual = bounds.get(target,{}).get('symbol',target)
@@ -125,9 +126,7 @@ def owned_timer_edges(assembly, symbols, link_map):
         bounds[name]['edges'] = edges
         bounds[name]['indirect_calls'] = [hex(a) for a,op,args in rows if op in ('jalr','jr')]
     callbacks = {}
-    for owner,register,target in (('timer_add_owned','a0','timer_expired'),
-                                  ('timer_enqueue','a1','timer_execute'),
-                                  ('timer_enqueue','a2','timer_cancel')):
+    for owner,register,target in callback_specs:
         address = int(bounds[target]['address'],16)
         locations = [hex(a) for a,op,args in bounds[owner]['instructions']
                      if op=='l.li' and args==register+',0x'+format(address,'x')]
@@ -135,6 +134,53 @@ def owned_timer_edges(assembly, symbols, link_map):
         callbacks[target] = locations
     return {'scope':'selected final ELF timer call and callback bindings only; NOT lifetime, 20ms activation or hardware acceptance',
             'functions':bounds,'callbacks':callbacks,'full_acceptance':False}
+
+
+SM_EDGES = {
+    'gle_sm_timer_link_restart': ('__wrap_timer_restart_lite','__wrap_fsm_event_func_external'),
+    'gle_sm_timer_repeated_attempts': ('__wrap_timer_restart_lite','__wrap_timer_del_free_lite'),
+    'gle_sm_timer_rtx': ('gle_sm_timer_repeated_attempts','__wrap_timer_del_lite'),
+    'gle_sm_encrypt_change_cbk': ('__wrap_timer_del_free_lite','__wrap_gle_sm_timer_repeated_attempts'),
+    'gle_sm_cmd_fail_pdu_proc': ('__wrap_gle_sm_timer_repeated_attempts',),
+    'gle_dm_secu_link_remove_node': ('__wrap_timer_del_free_lite',),
+    'gle_disconnect_create_cfm': ('__wrap_gle_sm_link_release',),
+    '__wrap_gle_sm_timer_link_restart': ('gle_sm_timer_link_restart','sm_leave'),
+    '__wrap_gle_sm_timer_repeated_attempts': ('gle_sm_timer_repeated_attempts','sm_leave'),
+    '__wrap_gle_sm_link_release': ('ws63_native_sm_timer_delete','gle_sm_link_release','sm_leave'),
+    '__wrap_timer_add_lite': ('ws63_native_sm_timer_add',),
+    '__wrap_timer_restart_lite': ('ws63_native_sm_timer_restart',),
+    '__wrap_timer_del_lite': ('ws63_native_sm_timer_delete',),
+    '__wrap_timer_del_free_lite': ('ws63_native_sm_timer_dispose',),
+    '__wrap_fsm_event_func_external': ('ws63_native_sm_timer_fallback',),
+    'ws63_native_sm_timer_add': ('ws63_native_sm_timer_add.part',),
+    'ws63_native_sm_timer_add.part': ('osTimerNew','osTimerStart','LOS_MS2Tick'),
+    'ws63_native_sm_timer_restart': ('ws63_native_sm_timer_delete','ws63_native_sm_timer_add.part'),
+    'ws63_native_sm_timer_delete': ('sm_delete_kernel',),
+    'ws63_native_sm_timer_dispose': ('ws63_native_sm_timer_delete',),
+    'ws63_native_sm_timer_fallback': ('sm_enqueue',),
+    'sm_leave': ('sm_enqueue',),
+    'sm_expired': ('sm_enqueue',),
+    'sm_enqueue': ('fsm_event_func_external',),
+    'sm_execute': ('sm_finish',),
+    'sm_cancel': ('sm_finish',),
+    'sm_finish': ('gle_dm_secu_link_find_by_handle','gle_sm_timer_rtx','sm_delete_kernel'),
+    'sm_delete_kernel': ('osTimerDelete',),
+    'parent_auth_queues': ('ws63_native_sm_timer_quiescent',),
+    'parent_auth_retired': ('ws63_native_sm_timer_get_stats',),
+}
+for _caller in ('gle_sm_pairing_req','gle_sm_pairing_start_core','gle_sm_pairing_rsp',
+                'gle_sm_pairing_cfm','gle_sm_dhkey_check','gle_sm_authentication_sdu_send','gle_sm_dhkey_check_recv'):
+    SM_EDGES[_caller] = ('__wrap_gle_sm_timer_link_restart',)
+
+
+def owned_timer_edges(assembly, symbols, link_map):
+    return _owned_timer_edges(assembly,symbols,link_map,OWNED_EDGES,
+        (('timer_add_owned','a0','timer_expired'),('timer_enqueue','a1','timer_execute'),('timer_enqueue','a2','timer_cancel')))
+
+
+def sm_timer_edges(assembly, symbols, link_map):
+    return _owned_timer_edges(assembly,symbols,link_map,SM_EDGES,
+        (('ws63_native_sm_timer_add.part','a0','sm_expired'),('sm_enqueue','a1','sm_execute'),('sm_enqueue','a2','sm_cancel')))
 
 
 def main():

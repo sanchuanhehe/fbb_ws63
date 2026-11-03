@@ -1,3 +1,11 @@
+2026-11-03 SM定时器所有权候选（未烧录）：选定OPEN2480B不变；add内部80B、
+restart48B、finish/enqueue/expired各32B、父退休报告64B（原48B）。这些是入口帧，
+不能机械相加成全任务峰值。组件SRAM输入83000B/可写82986B（+808B：owner760、
+报告快照48），非SRAM代码/只读131814B；固定16槽704B包含在owner内。原生2B参数、
+OS定时器和厂商分发动态分配另计；未增加PCM池或任务。不含厂商RAM、堆/任务栈、
+Controller EM、对齐及ROM/间接/上下文完整峰值，旧2968B实测不覆盖此候选。
+证据stack-sm-timer-node1-20261103-r2/audit.json，详见security-timer-ownership.txt。
+
 2026-11-03 组合定时器删除入口候选（未烧录）：helper入口32B，选定OPEN2480B，
 组件SRAM输入82192B/可写82178B不变；非SRAM代码/只读129166B（+116B）。
 无新增池/任务，不含厂商/堆/栈/EM/填充及ROM/间接/上下文完整峰值。

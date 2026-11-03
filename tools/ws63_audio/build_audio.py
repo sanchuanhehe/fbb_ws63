@@ -860,6 +860,8 @@ def main():
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     if parent_auth:
+        from audit_timer import sm_timer_edges
+        (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure),indent=2)+'\n')

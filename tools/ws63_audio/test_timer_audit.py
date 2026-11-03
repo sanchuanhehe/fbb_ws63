@@ -1,7 +1,7 @@
 """Counterexamples for packed timer remap evidence, no device access."""
 import struct
 import unittest
-from audit_timer import patch_check,host_lifetime_edges,owned_timer_edges,OWNED_EDGES
+from audit_timer import patch_check,host_lifetime_edges,owned_timer_edges,OWNED_EDGES,sm_timer_edges,SM_EDGES
 
 class TimerPatch(unittest.TestCase):
     def test_exact_target_and_missing_or_corrupt_remap(self):
@@ -38,20 +38,24 @@ class HostTimerEdges(unittest.TestCase):
         with self.assertRaises(ValueError):host_lifetime_edges(text,symbols+'\n'+nm[0])
 
 class OwnedTimerEdges(unittest.TestCase):
-    def fixture(self):
-        names=list(OWNED_EDGES);addresses={n:0x1000+i*0x100 for i,n in enumerate(names)}
+    def fixture(self,expected=OWNED_EDGES):
+        names=list(expected);addresses={n:0x1000+i*0x100 for i,n in enumerate(names)}
+        def actual(name):
+            return name+'.6' if name=='ws63_native_sm_timer_add.part' else name
         asm=[];nm=[];maps=[]
-        for name,targets in OWNED_EDGES.items():
+        for name,targets in expected.items():
             start=addresses[name];size=0x40
             if name.startswith('native_gle_hci_command_'):
                 nm.append(f'{start:08x} T {name}')
                 maps.append(f' .text.{name.removeprefix("native_")}\n                0x{start:x} 0x{size:x} /tmp/libbth_gle.a(gle_hci_cmd.c.obj)')
-            else:nm.append(f'{start:08x} {size:08x} T {name}')
+            else:nm.append(f'{start:08x} {size:08x} T {actual(name)}')
             for j,target in enumerate(targets):
-                asm.append(f' {start+j*4:x}: 000000ef jal ra,ffff <{target}>')
+                asm.append(f' {start+j*4:x}: 000000ef jal ra,ffff <{actual(target)}>')
             callbacks=[]
             if name=='timer_add_owned':callbacks=[('a0','timer_expired')]
             if name=='timer_enqueue':callbacks=[('a1','timer_execute'),('a2','timer_cancel')]
+            if name=='ws63_native_sm_timer_add.part':callbacks=[('a0','sm_expired')]
+            if name=='sm_enqueue':callbacks=[('a1','sm_execute'),('a2','sm_cancel')]
             for j,(reg,target) in enumerate(callbacks):
                 asm.append(f' {start+0x20+j*6:x}: 0000 0000 0000 l.li {reg},0x{addresses[target]:x}')
         return '\n'.join(asm),'\n'.join(nm),'\n'.join(maps),addresses
@@ -75,5 +79,35 @@ class OwnedTimerEdges(unittest.TestCase):
         for bad in ('',maps+'\n'+maps,maps.replace('0x40','0x0'),maps.replace('gle_hci_cmd.c.obj','other.obj')):
             with self.assertRaises(ValueError):owned_timer_edges(asm,nm,bad)
         with self.assertRaises(ValueError):owned_timer_edges(asm,nm+"\n"+nm,maps)
+
+class SmTimerEdges(unittest.TestCase):
+    def test_split_function_and_original_timeout_bindings(self):
+        asm,nm,maps,_=OwnedTimerEdges().fixture(SM_EDGES)
+        report=sm_timer_edges(asm,nm,maps)
+        self.assertEqual(len(report['functions']),37)
+        self.assertEqual(set(report['callbacks']),{'sm_expired','sm_execute','sm_cancel'})
+        self.assertFalse(report['full_acceptance'])
+        self.assertEqual(report['functions']['ws63_native_sm_timer_add.part']['symbol'],
+                         'ws63_native_sm_timer_add.part.6')
+        self.assertIn('gle_sm_timer_repeated_attempts',report['functions']['gle_sm_timer_rtx']['edges'])
+        for n in (1,27):
+            self.assertFalse(sm_timer_edges(asm.replace('.part.6','.part.'+str(n)),
+                nm.replace('.part.6','.part.'+str(n)),maps)['full_acceptance'])
+
+    def test_unwrapped_release_wrong_callback_and_split_body_bounds_rejected(self):
+        asm,nm,maps,a=OwnedTimerEdges().fixture(SM_EDGES)
+        for old,new in (('<__wrap_gle_sm_link_release>','<gle_sm_link_release>'),
+                        ('<__wrap_gle_sm_timer_link_restart>','<gle_sm_timer_link_restart>'),
+                        ('<__wrap_timer_del_free_lite>','<timer_del_free_lite>'),
+                        ('<gle_sm_timer_rtx>','<gle_fsm_free_arg>'),
+                        ('<ws63_native_sm_timer_add.part.6>','<unrelated.part.6>'),
+                        (f'a0,0x{a["sm_expired"]:x}',f'a0,0x{a["sm_cancel"]:x}'),
+                        (f'{a["ws63_native_sm_timer_add.part"]:x}:',f'{a["ws63_native_sm_timer_add.part"]+0x40:x}:')):
+            with self.subTest(old=old),self.assertRaises(ValueError):
+                sm_timer_edges(asm.replace(old,new),nm,maps)
+        split_row=next(row for row in nm.splitlines() if row.endswith('ws63_native_sm_timer_add.part.6'))
+        for bad in (nm+'\n'+split_row,nm+'\n'+split_row.replace('.part.6','.part.7'),
+                    nm.replace(split_row,''),nm.replace('.part.6','.part.extra')):
+            with self.assertRaises(ValueError):sm_timer_edges(asm,bad,maps)
 
 if __name__=='__main__':unittest.main()

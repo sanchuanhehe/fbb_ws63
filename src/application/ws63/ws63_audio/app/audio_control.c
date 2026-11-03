@@ -19,6 +19,7 @@
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_parent_auth.h"
 #include "ws63_native_security_queue.h"
+#include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
 static unsigned parent_auth_reported;
 #endif
@@ -570,6 +571,9 @@ static audio_result parent_auth_retired(void)
     audio_result r=ws63_parent_auth_retire(&parent_auth);
     if(r==AUDIO_OK && !parent_auth_reported) {
         parent_auth_reported=1;
+        static ws63_native_sm_timer_stats st;ws63_native_sm_timer_get_stats(&st);
+        osal_printk("[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=%u created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u freed=%u owner=%ld scope=owned-SM-timers-not-full-generation irq=0\r\n",
+            parent_auth.generation,st.created,st.create_failed,st.queued,st.executed,st.cancelled,st.deleted,st.stale,st.failures,st.pending,st.high,st.freed,st.owner_tid);
         static ws63_native_security_queue_stats sq;ws63_native_security_queue_get_stats(&sq);
         osal_printk("[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld scope=selected-external-SM-not-timers irq=0\r\n",
             parent_auth.generation,sq.submitted,sq.executed,sq.cancelled,sq.rejected,sq.pending,sq.high,sq.failures,sq.stale,sq.producer_tid,sq.consumer_tid);

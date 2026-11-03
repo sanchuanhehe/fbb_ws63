@@ -1,0 +1,125 @@
+2026-11-03 selected native SM timer ownership (source base a2303a353)
+=================================================================
+This implementation milestone is part of the still-active WS63 PCM M0–M5 goal.
+It does not enable secure automatic recovery or remove the one-attempt guard.
+Kernel/Host lifetime models, final-ELF bindings and SDK builds are separate from
+hardware acceptance. No candidate from this milestone has yet been flashed.
+
+Evidence and ABI boundary
+-------------------------
+Reuse abi-sm-timer-retirement-20261103-r1, security-abi.txt and
+parent-parameter-abi.txt; no new ABI offsets inferred from Hi3322. Exact pins:
+ Host libbth_gle.a b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+ Common libbg_common.a c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+ Controller libbgtp.a 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+
+Pinned gle_sm_timer.c.obj link_restart+0x28 loads record+88; +0x2e/+0x4c
+selects event1, +0x4e sets30000ms, +0x54 restarts, +0x5c publishes record+292;
++0x8a is the external fallback when creation fails. The fallback is after handle
+publication. The global repeated-attempt timer uses FSM data+72,event2,flag3;
+this flag is NOT OS periodic mode: common timer_add_lite uses osTimerOnce.
+Original gle_sm_timer_rtx and its native security/error effects remain in use.
+Its same-object repeated_attempts(2) call is cancellation, not a new timer.
+
+Final-ELF audit covers37 bounded functions and3 callback bindings, including
+seven external link_restart producers, global repeat producers, disconnect
+release, delete-and-free consumers and all four common timer wrappers. The
+compiler splits add into its exported check and add.part.N; BOTH sized symbols
+and their connecting edges are checked, not the next assembly label. Original
+node1-r1 build rejection is preserved: the initial audit incorrectly expected
+osTimerNew directly in the exported check. No firmware from that failed audit
+was accepted; r2 records the corrected call chain and the concurrency fix.
+
+Implementation and ownership
+----------------------------
+platform/ws63_native_sm_timer.c owns16 fixed metadata slots (704B on WS63),
+boot-monotonic27-bit serials, stats and publication guard. Handles are tagged
+32-bit integer tokens (bit31 + serial +4-bit slot), not native node/kernel
+pointers. This namespace is specific to the pinned low-address WS63 memory and
+native timer consumers; it is not a portable allocator convention. Serial
+exhaustion rejects with a sticky fault, never wraps into an old identity.
+
+Both kernel callback and external Host queue carry the immutable token. Deleting
+a kernel timer cannot invalidate a previously captured callback argument. An
+old token after slot/kernel-address reuse cannot resolve to the new timer.
+The actual OS handle is private. All add/restart/delete/delete-and-free paths
+route selected SM timers through the owner; unrelated timers retain their path.
+
+Domain wrappers surround native link/global timer creation so immediate expiry
+cannot execute until the native caller publishes its handle. Kernel expiry
+only queues work; original timeout execution remains in the Host task. The
+publication loop and timer task atomically claim the same expired token once;
+a late producer cannot enqueue a freed/reused slot. No ISR application work.
+
+Live execution checks current FSM, security-record lookup, parent identity and
+current native timer field. A parent release retires its timers BEFORE native
+clear/rebind, including retained states5/6. Record-removal cancellation does not
+require live-list membership: native DM unlinks before delete-and-free. Queued,
+sending, creating, executing, deleting and callback references prevent early
+metadata reuse. These are timer identities, NOT a complete future-command or
+full security-session generation fence.
+
+The owner frees the2B link argument on successful cancellation even where the
+native caller ignores timer_del_lite's return. Original event1 timeout instead
+owns that argument during execution; self-delete sees no argument and cannot
+free it twice. Global event2 has NULL payload. A failed OS delete retains its
+handle and possible references and latches failure; retirement cannot report
+success. Native callers may clear their field despite failure, but owned
+metadata is retained; no retry/recovery success is fabricated.
+
+Creation/start failure with an allocated owner ticket preserves the original
+link fallback through an owned Host queue. Global creation has no such native
+fallback, so failure is reported as a resource fault. Metadata/serial exhaustion
+cannot safely queue an untracked timeout: it frees the newly supplied fallback
+argument and latches a fault; it does not report a successful native timeout.
+Native btos_new failure before timer admission remains native behavior. These
+exception boundaries are explicit and must be exercised separately on hardware.
+
+Retirement now additionally requires selected SM timers quiescent, with pending
+or sticky error preserving private material. SECURITY_TIMER_RETIRED is a bounded
+once-per-retirement snapshot; counters are boot-global, NOT per-parent deltas.
+created=0 is unexercised, not evidence that armed timer lifetime passed. This
+snapshot alone cannot prove new authentication, complete security cancellation
+or absence of future security producers. No keys/IVs or payload bytes are logged.
+
+Validation and reproduction
+---------------------------
+All paths below are under artifacts/ws63-audio/ unless stated otherwise.
+- host-sm-timer-20261103-r3:129/129 ASan+UBSan test groups pass. Actual owner C
+  code with modeled OS/native SM; LeakSanitizer disabled per host runner, while
+  explicit payload allocation/free accounting is asserted. Not radio evidence.
+- owned-sm-timer-evidence-20261103-r1/tool-tests.log:26 offline tool tests pass,
+  including split-body bounds, duplicate symbols, unwrapped release/cancel,
+  wrong timeout/callback and unrelated helper counterexamples.
+- build-sm-timer-node1-20261103-r2 and build-sm-timer-node2-20261103-r1: SDK/link
+  audits pass. Retained ELF/map/ASM/source/manifests identify dirty source hashes.
+  Signed SHA256 respectively:
+  10ada5f8cfe5eff44a8585b2c13ef3eb5bcbb19f30290ac1ffda77d40b5e718e
+  7f5743441cd9559f813e92e4b0977b2f0f3b2f30a60937ad161e03ede4691c67
+- build-sm-timer-plain-node1-20261103-r1: plaintext SDK/link audits pass; SM
+  owner symbol absent as required. This is not ordinary SLE hardware regression.
+- stack-sm-timer-node1-20261103-r2/audit.json: bounded static analysis only;
+  see host-stack-budget.txt for separate memory and stack numbers.
+
+Host model cases include both parents/global timer, normal timeout/cancel,
+unlinked record cancellation, retained-state release/rebind, old queued event,
+kernel callback captured before delete, slot and OS-handle reuse, native field
+replacement, immediate expiry before publication, inline and asynchronous
+cancellation, double producer, new/start/delete failure, failed-delete quarantine,
+wrong task/ISR, metadata and serial exhaustion. Sequential model interleavings
+are not a proof of every real kernel schedule or vendor call path.
+
+Commands (choose unused artifact names; none of these flashes/resets):
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit test_parent_auth_evidence test_secure_pcm_evidence
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-secure --pcm-layout-capture --pcm-tx-align4 --pcm-wrong-key-role 0 --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Use --control-node 2 for the second candidate.
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW
+
+The evidence index verifies 1285 source/tool/test/log/firmware hashes; commit.json in
+that evidence directory records the implementation commit after local commit.
+Keep old failures and installed cb8961c7 hardware evidence separate. Next is
+integration regression followed by actual armed-timer/fresh-authentication
+coverage, then complete future-producer fencing before secure recovery. Secure
+PCM delivery/credit/latency, role exchange, ordinary SLE, fault cycles and long
+runs still require their own original M0–M5 acceptance. No I2S/codec expansion.

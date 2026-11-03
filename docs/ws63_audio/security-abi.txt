@@ -1,3 +1,9 @@
+2026-11-03 selected SM timer owner implemented (not yet hardware)
+See security-timer-ownership.txt for exact binding/ownership/failure boundaries,
+129 host groups,26 tool tests and SDK candidate evidence. Historical native-only
+status below describes the preceding milestone and is retained, not overwritten.
+Secure recovery and full security generation isolation remain unproven.
+
 2026-11-03 SM timer lifetime evidence refinement (base dbe0d15d5)
 ------------------------------------------------------------
 Fresh pinned audit:abi-sm-timer-retirement-20261103-r1, generated using

@@ -1,3 +1,14 @@
+Selected SM timer final-link audit
+-----------------------------------
+build_audio.py invokes audit_timer.sm_timer_edges for parent-auth candidates.
+It checks37 bounded functions and3 callback bindings, including the compiler
+split add.part.N body, and emits owned-sm-timer-link-audit.json in the new build
+artifact directory. Requires Python3 and pinned SDK/binutils; input is the final
+ELF symbols/disassembly/map. It does not flash/reset or claim RF acceptance.
+Run the existing test_timer_audit suite for positive and counterexample fixtures;
+use test_host.py NEW --sanitize for actual owner C with modeled kernel/native SM.
+No new standalone audit script or private protocol is introduced.
+
 Combined timer disposal and SM lifetime audit
 -------------------------------------------
 audit_service_abi.py NEW --security also retains security-record removal and
@@ -8,8 +19,8 @@ three actual SM consumers and original fallback in addition to existing HCI
 ownership edges. build_audio runs this audit; failure rejects the candidate.
 Test:PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit.
 Ownership models:python3 tools/ws63_audio/test_host.py NEW --sanitize.
-Neither tool flashes. Armed SM timers are NOT yet owned by the implementation;
-see docs/ws63_audio/security-abi.txt and parent-parameter-abi.txt for boundaries.
+Neither tool flashes. Selected SM timer ownership is now implemented; see
+docs/ws63_audio/security-timer-ownership.txt for scope and untested hardware limits.
 
 Selected native security command queue checks
 --------------------------------------------

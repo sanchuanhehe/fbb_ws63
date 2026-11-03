@@ -2,6 +2,9 @@
 #include "ws63_native_hci_owner.h"
 #include "soc_osal.h"
 #include "cmsis_os2.h"
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_native_sm_timer.h"
+#endif
 #include <stddef.h>
 /* Selected pinned Host command timers only. Kernel and Host queues carry an
  * immutable integer token, never a freed native timer-node/payload pointer. */
@@ -167,6 +170,10 @@ static void *timer_add_owned(void *instance,uint32_t ms,uint32_t event,void *arg
 void *__wrap_timer_add_lite(void *i,uint32_t ms,uint32_t event,ws63_hci_timer_event fn,
                            void *arg,const char *name,uint32_t flag)
 {
+#ifdef WS63_AUDIO_PARENT_AUTH
+    void *sm_handle=NULL;
+    if(ws63_native_sm_timer_add(i,ms,event,fn,arg,flag,&sm_handle))return sm_handle;
+#endif
     if(!timer_selected(fn,arg))return __real_timer_add_lite(i,ms,event,fn,arg,name,flag);
     void *node=NULL;uint32_t serial=0;
     if(ws63_native_hci_owner_timer_claim(opcode_of(arg),&node,&serial)!=AUDIO_OK) {
@@ -176,6 +183,10 @@ void *__wrap_timer_add_lite(void *i,uint32_t ms,uint32_t event,ws63_hci_timer_ev
 }
 void *__wrap_timer_del_lite(void *handle)
 {
+#ifdef WS63_AUDIO_PARENT_AUTH
+    int sm_deleted=0;
+    if(ws63_native_sm_timer_delete(handle,&sm_deleted))return NULL;
+#endif
     unsigned k=osal_irq_lock();timer_ticket *t=by_handle(handle);
     if(!t) { osal_irq_restore(k);return __real_timer_del_lite(handle); }
     if(!host_context()) { osal_irq_restore(k);return NULL; }
@@ -190,6 +201,9 @@ void __wrap_timer_del_free_lite(void **reference)
      * the inner symbol does not intercept that edge. Do not hand an owned
      * kernel handle to the native helper's 28-byte-node interpretation. */
     if(!reference)return;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(ws63_native_sm_timer_dispose(reference))return;
+#endif
     unsigned k=osal_irq_lock();void *handle=*reference;timer_ticket *t=by_handle(handle);
     if(!t) { osal_irq_restore(k);__real_timer_del_free_lite(reference);return; }
     if(!host_context()) { osal_irq_restore(k);return; }
@@ -206,6 +220,10 @@ void __wrap_timer_del_free_lite(void **reference)
 void *__wrap_timer_restart_lite(void *old,void *i,uint32_t ms,uint32_t event,
     ws63_hci_timer_event fn,void *arg,const char *name,uint32_t flag)
 {
+#ifdef WS63_AUDIO_PARENT_AUTH
+    void *sm_handle=NULL;
+    if(ws63_native_sm_timer_restart(old,i,ms,event,fn,arg,flag,&sm_handle))return sm_handle;
+#endif
     if(!timer_selected(fn,arg)) {
         unsigned k=osal_irq_lock();int owned=by_handle(old)!=NULL;
         if(owned)++timer_stats.failures;
