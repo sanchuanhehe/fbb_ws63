@@ -134,3 +134,48 @@ ws63_platform.c仅该策略接backend，endpoint BOOT仍打印security=plaintext
 本次仅只读复核，不重复运行。原先1630项构建/模型证据哈希全部匹配；原UART、
 烧录metadata、捕获/分析器及摘要在profile-current-review-20261103-r1索引，
 可用verify_evidence.py index复核，commit.json记录本次测试/说明提交。
+
+公开REQUIRED策略接入（基线b0e61abf，硬件待验证）
+-------------------------------------------------
+修复上述公开plaintext策略缺口。--pcm-secure入口选择AUDIO_SECURITY_REQUIRED，
+拒绝PLAINTEXT_EXPERIMENT，不回退明文；默认明文构建保持原策略。内部SECURITY
+能力位表示执行准入，不表示标准认证、MIC负面测试或无线质量已通过。BOOT明确
+security=required-experimental，backend状态继续标为EXPERIMENTAL。
+
+公开coordinator在attach、业务请求、TX下交、RX入队及活动流/setup的poll调用
+同一个service security_ready：Host任务、实际owner/channel代次、存活绑定、
+channel故障及ws63_parent_crypto_ready。后者核查真实父链鉴权/加密及封存材料，
+没有从日志或构建标志制造已鉴权状态。RX检查不在ISR，安全丢失时阻止排队数据
+进入应用；已有原生TX/SED/私有epoch守卫仍保留。每帧额外检查的运行开销待硬件测量。
+
+完成事件不以安全检查或发送成功为门槛；安全丢失后已安全退休的资源继续回credit。
+STOP/RELEASE请求和实际清理不新增安全前置条件，故障路径仍保留底层引用直到
+真实退休。fault不是清理证明，quiescent仍BUSY时不能rearm。此改动不宣称完整SM
+复用、secure重配置/恢复、MIC/nonce正确或错误密钥场景通过。
+
+验证：host-required-security-20261103-r2，115/115 ASan+UBSan；r1为114组，
+随后增加直接TX入口失效模型并重跑r2。新增实际service桥的上下文/代次/owner检查；
+实际public core/platform/coordinator覆盖未鉴权attach、请求拒绝、RX及已排队RX
+失效、poll/TX失效、退休回credit、安全丢失后的正常STOP/RELEASE。service安全状态
+和native传输在模型中是桩；没有硬件接受结论。
+工具tools-required-security-20261103-r1.log：12项parent_auth_evidence测试通过。
+安全真实链接新增5条，secure-pcm-link-audit现20项检查通过，缺失/移位调用拒绝；
+另保留前置鉴权和私有构造审计。不是仅检查符号存在。
+
+SDK未烧录（命令同上，仅输出名变化；明文对照省略--pcm-secure）：
+  build-required-security-node1-20261103-r1
+  SHA256 52b9bce72889650862e5c623e16a2e238aa5a30bf5848105777a157c3e1c266b
+  build-required-security-node2-20261103-r1
+  SHA256 47113066ccdc53cdb4b715feef66ac8e60d93d7eef7e5294cd1b88e0ecda3394
+  build-required-security-plain-20261103-r1
+  SHA256 f1c1bca025a77d325daeb1ee222f3b1dccd9f7f66a4070b5cac566d11aa97bdd
+明文签名镜像与上一对照一致；生产源与各构建快照核对，node1构建前后只有主机
+测试/CMake测试用例增量，不影响其生产输入。所有模型/构建/SDK文件哈希留存。
+stack-required-security-20261103-r1：所选OPEN保留2480B，构造2656B；组件
+SRAM输入79350B/可写79336B，代码及非SRAM只读125478B，不是整机内存或栈峰值。
+新增运行期安全调用的动态栈水位和时延仍需采集，不能借用旧固件2968B作新固件上界。
+
+证据：artifacts/ws63-audio/required-security-evidence-20261103-r1/；commit.json
+记录本次提交，evidence-index.json可用verify_evidence.py index只读复核。
+原始1b60c30e9的PCM失败日志和结果不改；下一阶段采集有界首坏帧原因/数据，再
+定位真正加密PCM问题，随后角色交换、安全负面及原M0～M5验收。Goal ACTIVE。

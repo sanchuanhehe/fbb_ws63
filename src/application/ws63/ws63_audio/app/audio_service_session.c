@@ -948,6 +948,20 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
        (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
     return AUDIO_OK;
 }
+audio_result audio_service_session_security_ready(uint32_t generation)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid() ||
+       channel.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    if(owner.generation!=generation || channel.generation!=generation)return AUDIO_E_STALE;
+    if(!owner.active || !channel.bound)return AUDIO_E_STATE;
+    if(channel.fault)return channel.fault;
+#ifdef WS63_AUDIO_PCM_SECURE
+    return ws63_parent_crypto_ready(channel.acb,generation);
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_service_session_security_quiescent(uint32_t generation)
 {
     if(osal_in_interrupt() || (session_task && session_task!=osal_get_current_tid()))return AUDIO_E_CONTEXT;

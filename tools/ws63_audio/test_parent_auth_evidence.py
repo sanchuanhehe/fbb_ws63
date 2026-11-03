@@ -47,6 +47,11 @@ class AuthEvidence(unittest.TestCase):
             'ws63_native_iob_start_owned':['ws63_native_iob_translate_owned','ws63_native_iob_start_configured'],
             'security_ok':['ws63_native_iob_secure','encrypt_is_tx_mic_en'],
             'ws63_native_iob_secure':['crypto_live'],
+            'audio_session_backend_attach':['audio_service_session_security_ready'],
+            'audio_session_backend_request':['audio_service_session_security_ready'],
+            'audio_session_backend_transmit':['audio_service_session_security_ready'],
+            'audio_session_backend_poll':['audio_service_session_security_ready'],
+            'audio_service_session_security_ready':['ws63_parent_crypto_ready'],
             'audio_service_session_parent_prepare':['ws63_parent_crypto_ready'],
         }
         def render(rows):

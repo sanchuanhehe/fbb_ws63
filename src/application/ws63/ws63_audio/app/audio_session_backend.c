@@ -22,6 +22,10 @@ static void received(void *user,audio_stream_handle h,const uint8_t *p,const aud
     audio_session_backend *b=user;
     if(!b->attached || b->released || h.generation!=b->generation ||
        h.generation!=audio_backend_generation(b->context)) { ++b->stale_ingress;return; }
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result security=audio_service_session_security_ready(b->parent_generation);
+    if(security!=AUDIO_OK) { (void)fault(b,security);return; }
+#endif
 #ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
     if(audio_get_state(b->context)==AUDIO_STREAMING &&
        audio_media_loss_probe_drop(b->parent_generation,h.generation,uapi_tcxo_get_us()))return;
@@ -69,6 +73,9 @@ audio_result audio_session_backend_attach(audio_session_backend *b,audio_context
     audio_session_observation s;audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK)return r;
     if(s.fault || s.role!=role || s.generation<=b->parent_generation)return AUDIO_E_STALE;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=audio_service_session_security_ready(s.generation);if(r!=AUDIO_OK)return r;
+#endif
     *b=(audio_session_backend){.context=ctx,.parent_generation=s.generation,.attached=1,.stale_ingress=b->stale_ingress,
         .role=role,.initiator=(uint8_t)initiator};return AUDIO_OK;
 }
@@ -94,6 +101,12 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
     if(!b || !gen || !token || !format || op<AUDIO_DISCOVER || op>AUDIO_RELEASE)return AUDIO_E_ARGUMENT;
     if(!b->attached || b->fault)return AUDIO_E_STATE;
     if(b->active)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(op!=AUDIO_STOP && op!=AUDIO_RELEASE) {
+        audio_result security=audio_service_session_security_ready(b->parent_generation);
+        if(security!=AUDIO_OK)return fault(b,security);
+    }
+#endif
     if(b->released) {
         /* Successful RELEASE ended media, not the actual SSAP/parent binding.
          * Reopen only by an explicit new DISCOVER after real resource checks.
@@ -132,6 +145,10 @@ audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t tic
 {
     audio_session_backend *b=user;
     if(!b || !b->attached || b->released || b->fault || b->active)return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result security=audio_service_session_security_ready(b->parent_generation);
+    if(security!=AUDIO_OK)return fault(b,security);
+#endif
     return audio_service_session_pcm_submit(gen,ticket,p,n,deadline);
 }
 static audio_result finish(audio_session_backend *b)
@@ -318,6 +335,18 @@ audio_result audio_session_backend_poll(audio_session_backend *b)
     audio_session_observation s;audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK || s.generation!=b->parent_generation)return fault(b,r!=AUDIO_OK?r:AUDIO_E_STALE);
     if(s.fault)return fault(b,s.fault);
+#ifdef WS63_AUDIO_PCM_SECURE
+    /* Continue actual STOP/RELEASE and completion retirement after security
+     * loss. During active media or setup, fail before the public core can
+     * dispatch previously queued RX. No runtime conversion to plaintext. */
+    audio_state security_state=audio_get_state(b->context);
+    if(security_state!=AUDIO_STOPPING &&
+       (security_state==AUDIO_STREAMING || security_state==AUDIO_RECOVERING ||
+        (b->active && b->operation<=AUDIO_START))) {
+        r=audio_service_session_security_ready(b->parent_generation);
+        if(r!=AUDIO_OK)return fault(b,r);
+    }
+#endif
     if(b->follow && s.follow_epoch) {
         audio_state state=audio_get_state(b->context);
         if(b->released) {

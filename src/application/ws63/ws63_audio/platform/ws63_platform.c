@@ -8,7 +8,7 @@
 #include "ws63_native_work.h"
 static audio_session_backend session;
 static long host_task;
-static uint8_t attached,plaintext;
+static uint8_t attached,service_enabled;
 static void platform_notify_submit(void *unused)
 { (void)unused;ws63_native_work_notify_submission(); }
 static audio_result platform_request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
@@ -35,20 +35,28 @@ static uint64_t platform_now(void *user) { (void)user; return uapi_tcxo_get_us()
 const char *audio_ws63_backend_status(void)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
-    if(plaintext)return "EXPERIMENTAL plaintext PCM service backend; security/latency/full acceptance unfinished";
+    if(service_enabled) {
+#ifdef WS63_AUDIO_PCM_SECURE
+        return "EXPERIMENTAL security-required PCM backend; encrypted payload/MIC/RF acceptance unfinished";
+#else
+        return "EXPERIMENTAL plaintext PCM service backend; security/latency/full acceptance unfinished";
+#endif
+    }
 #endif
     return "INCOMPLETE: PCM service / standard ISO SDU adapter / encrypted ISO not integrated; private control/PDU exercises only";
 }
 
 audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_policy policy,audio_context **ctx)
 {
-    /* Public service integration remains incomplete. Private native RX,
-     * negotiated start/terminate and bounded TX do not establish the complete
-     * backend contract. Advertise zero capabilities until service/SDU/security
-     * admission is connected; real audio requests fail UNSUPPORTED. */
+    /* SECURITY denotes enforced admission, not successful RF qualification.
+     * The secure candidate has no plaintext fallback. The default required
+     * policy remains unavailable in builds without that integration. */
     audio_backend b = {0};
     if (!cb || !ctx || (policy!=AUDIO_SECURITY_REQUIRED && policy!=AUDIO_SECURITY_PLAINTEXT_EXPERIMENT)) { return AUDIO_E_ARGUMENT; }
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(policy!=AUDIO_SECURITY_REQUIRED)return AUDIO_E_SECURITY;
+#endif
 #ifndef WS63_AUDIO_SERVICE_CHANNEL
     if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT)return AUDIO_E_UNSUPPORTED;
 #endif
@@ -56,15 +64,20 @@ audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_pol
     if (initialized) { platform_unlock(NULL,key); return AUDIO_E_STATE; }
     b.lock=platform_lock; b.unlock=platform_unlock; b.in_isr=platform_isr; b.now_us=platform_now;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(policy==AUDIO_SECURITY_REQUIRED) {
+        b.capabilities=AUDIO_BACKEND_REQUIRED;
+#else
     if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT) {
         b.capabilities=(AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT;
+#endif
 #ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
         b.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
 #endif
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
         b.capabilities|=AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT;
 #endif
-        b.tx_credits=2;b.request=platform_request;b.transmit=platform_transmit;plaintext=1;
+        b.tx_credits=2;b.request=platform_request;b.transmit=platform_transmit;service_enabled=1;
         b.notify_submit=platform_notify_submit;
     }
 #endif
@@ -78,7 +91,7 @@ audio_result audio_ws63_host_attach(uint8_t role,int initiator)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    if(!initialized || !plaintext)return AUDIO_E_STATE;
+    if(!initialized || !service_enabled)return AUDIO_E_STATE;
     if(attached && host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     audio_result r=audio_session_backend_attach(&session,&instance,role,initiator);
     if(r==AUDIO_OK) { host_task=osal_get_current_tid();attached=1; }return r;

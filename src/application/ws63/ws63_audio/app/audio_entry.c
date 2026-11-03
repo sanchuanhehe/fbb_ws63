@@ -27,7 +27,11 @@ static int audio_task(void *unused)
     audio_callbacks callbacks = {0}; audio_context *context = NULL;
 #ifdef WS63_AUDIO_PCM_SESSION
     callbacks=*audio_pcm_endpoint_callbacks();
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result r=audio_ws63_init_policy(&callbacks,AUDIO_SECURITY_REQUIRED,&context);
+#else
     audio_result r=audio_ws63_init_policy(&callbacks,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,&context);
+#endif
     if(r==AUDIO_OK)r=audio_pcm_endpoint_init(context,WS63_AUDIO_CONTROL_NODE);
     if(r==AUDIO_OK)r=ws63_native_deadline_init();
 #else

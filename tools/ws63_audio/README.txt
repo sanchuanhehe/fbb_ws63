@@ -8,7 +8,11 @@ reuse fixtures until those security paths are implemented. Default PCM unchanged
 The linker audit checks private identities, admission, installer and TX health;
 stack_audit follows actual selected wrappers, still not a complete peak bound.
 `test_host.py NEW --sanitize` includes real pre-media guards and secure profile/TX
-models; `python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'`
+models. Required-security backend tests add request/RX/queued-RX/TX/poll loss
+and completion/cleanup cases; the real service gate has separate identity/task
+checks. These models do not verify encrypted payloads or MIC. The same commands
+archive inputs and outputs, without touching devices.
+`python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'`
 and `PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_stack_audit`
 validate evidence/profile boundaries. All outputs go to ignored artifacts/.
 control_campaign (DOES reset/capture boards) records/matches pcm_secure_experiment.
@@ -18,7 +22,10 @@ serial_flash (DOES modify app Flash) uses the existing authorized-device interfa
 The completed first candidate capture has ZERO valid PCM on both boards; raw
 bad counters combine callback/consume validation, not distinct air or MIC failures.
 See secure-pcm-entry.txt for failure evidence and the unresolved public plaintext
-policy. Do not treat this entry or its profile as a supported secure release.
+policy in that historical firmware. The current explicit build now enforces
+REQUIRED via live service/private-owner admission and rejects plaintext fallback;
+BOOT says required-experimental. This fix has not yet been tested on devices.
+Do not treat this entry or its profile as a supported secure release.
 The existing secure_start host fixture also covers1920 actual reservation-window
 cases (two roles, four parent occupancies, slot/fine boundaries). It is a model,
 not device installation/decryption evidence; test_host archives inputs/results.

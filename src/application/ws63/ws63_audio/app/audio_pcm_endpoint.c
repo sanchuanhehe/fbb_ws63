@@ -48,6 +48,11 @@
 #define STRING_VALUE(x) STRING_VALUE_(x)
 static const char duration_marker[]="pcm_duration_ms=" STRING_VALUE(WS63_AUDIO_PCM_DURATION_MS);
 static const char source_policy_marker[]=WS63_PCM_SOURCE_POLICY;
+#ifdef WS63_AUDIO_PCM_SECURE
+#define PCM_SECURITY_LABEL "required-experimental"
+#else
+#define PCM_SECURITY_LABEL "plaintext"
+#endif
 #ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
 static const char playout_policy_marker[]="pcm_playout_policy=bounded-local-phase-v1";
 #else
@@ -446,7 +451,7 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
     if(SOURCE_DURATION_US%format->interval_us)return AUDIO_E_UNSUPPORTED;
     endpoint.context=context;endpoint.node=node;endpoint.session=1;endpoint.format=*format;
-    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=plaintext time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
+    osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);return AUDIO_OK;
 }
 static void report_identity(const pcm_endpoint_state *e,const char *prefix)
