@@ -2325,3 +2325,14 @@ PARENT_AUTH_INITIAL record. Existing native auth is separated from a new auth
 callback; real encryption completion and final identity/state remain mandatory.
 audit_service_abi.py NEW --security includes link_init and pairing_start_core
 for read-only original-library reproduction. No key or NV mutation is performed.
+Parent native session material (explicit --parent-auth-after-pcm only)
+  Existing audit_service_abi.py --security also extracts retrieve_sk/set_iv and
+  their derivation/enable callers; it reads local archives, never devices.
+  build_audio.py preserves a hash-pinned native IV alias and audits actual G/T
+  calls plus the ROM key setter wrapper. No ISO encryption is enabled.
+  parent_auth_native_material in build/campaign manifests requires independent
+  READY/RETIRED metadata checks in parent_auth_evidence.py. Keys/IV bytes never
+  enter UART or evidence reports. See docs/ws63_audio/parent-crypto-material.txt.
+  Build/test/audit tools do not flash/reset. control_campaign.py and the existing
+  serial_flash.py retain their documented reset/Flash side effects.
+

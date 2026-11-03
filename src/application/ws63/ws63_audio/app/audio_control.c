@@ -569,6 +569,8 @@ static audio_result parent_auth_retired(void)
     audio_result r=ws63_parent_auth_retire(&parent_auth);
     if(r==AUDIO_OK && !parent_auth_reported) {
         parent_auth_reported=1;
+        osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",
+            parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",
             parent_auth.generation,parent_auth.fault,parent_auth.notification_error);
     }
@@ -1387,6 +1389,9 @@ void ws63_audio_control_poll(void *unused)
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_complete",(unsigned)auth);return; }
+        osal_printk("[AUDIOCTRL] PARENT_MATERIAL_READY generation=%u acb=%u algorithm=%u key_seen=%u iv_seen=%u sealed=%u scope=native-input-not-ISO irq=0\r\n",
+            generation,native_acb,parent_auth.material.algorithm,parent_auth.material.key_seen,
+            parent_auth.material.iv_seen,parent_auth.material.sealed);
         osal_printk("[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u auth_seen=%u pair_seen=%u api=%u auth_status=%u pair_status=%u elapsed_us=%llu scope=parent-only irq=0\r\n",
             generation,conn,native_acb,parent_auth.authenticated,parent_auth.encrypted,parent_auth.protection,
             parent_auth.auth_seen,parent_auth.pair_seen,parent_auth.api_status,parent_auth.auth_status,parent_auth.pair_status,

@@ -98,6 +98,8 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
     'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
 )
 SECURITY_CONTROLLER = (
+    'lm_gle_acb_retrieve_sk','lm_gle_acb_set_sk_hash_task','lm_gle_acb_set_iv',
+    'lm_gle_acb_g_respond_start_enc','lm_gle_acb_t_start_enc',
     'lm_gle_acb_encryption_create_srv_act','lm_gle_acb_encryption_cleanup',
     'lm_gle_acb_send_encryption_change_evt','lm_gle_acb_request_encryption_param',
     'evt_task_gle_iob_config_enc','evt_task_gle_iob_init','evt_task_gle_iob_fill_txpd',

@@ -189,7 +189,7 @@ IOB_CONFIG_ALIASES = {
 }
 
 
-def prepare(out, standard_llcp=False, native_config=False):
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False):
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -217,6 +217,8 @@ def prepare(out, standard_llcp=False, native_config=False):
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
     if native_config:
         for name,symbols in IOB_CONFIG_ALIASES.items(): aliases.setdefault(name,[]).extend(symbols)
+    if parent_crypto:
+        aliases.setdefault('lm_gle_acb_srv_enc.c.obj',[]).append('lm_gle_acb_set_iv')
     for name, names in aliases.items():
         obj=out/name
         # May already include the ACK repair above: extract from OVERLAY.
@@ -247,6 +249,7 @@ def prepare(out, standard_llcp=False, native_config=False):
         'scope': 'link-time replacement, not evidence of on-air interoperability',
         'standard_llcp': standard_llcp, 'llcp_aliases': llcp_aliases,
         'native_config': native_config, 'iob_config_aliases': IOB_CONFIG_ALIASES if native_config else {},
+        'parent_crypto_iv_alias': parent_crypto,
     }, indent=2)+'\n')
     assert hashlib.sha256(LIB.read_bytes()).hexdigest() == PIN
     return archive

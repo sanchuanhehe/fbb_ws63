@@ -1,3 +1,9 @@
+2026-11-03 native material increment: normal final session-key setter inputs and
+pre-adjustment IV basis now have bounded, identity-bound private ownership in
+the explicit parent-auth candidate. See parent-crypto-material.txt for original
+object offsets, linked aliases, failure/erase rules and104 host/125 tool tests.
+No encrypted ISO enablement, nonce safety or hardware material acceptance claim.
+
 2026-11-03 hardware update027332a9: both physical mappings complete existing-auth
 parent encryption and real32B standard SSAP reads/normal retirement. Initial
 auth1/enc0/protection0 stays distinct from new auth callback (auth_seen0); actual

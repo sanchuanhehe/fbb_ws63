@@ -651,7 +651,8 @@ def main():
         p.error('--service-channel requires --control-node and --service-config; excludes --iob-establish/--map-update')
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
-    overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config)
+    overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
+                    parent_crypto=a.parent_auth_after_pcm)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -831,7 +832,7 @@ def main():
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     if a.parent_auth_after_pcm:
         from parent_auth_evidence import linked_auth
-        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=True),indent=2)+'\n')
+        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=True,material=True),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -857,6 +858,7 @@ def main():
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':a.parent_auth_after_pcm,
+        'parent_auth_native_material':a.parent_auth_after_pcm,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,

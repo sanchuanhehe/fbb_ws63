@@ -17,7 +17,11 @@ extern void *gle_dm_secu_link_find_by_handle(uint16_t);
 static int context(const ws63_parent_auth *a)
 { return a && !osal_in_interrupt() && a->task==osal_get_current_tid(); }
 static audio_result fail(ws63_parent_auth *a,audio_result r)
-{ if(!a->fault)a->fault=r;a->state=WS63_AUTH_FAILED;return a->fault; }
+{
+    if(!a->fault)a->fault=r;
+    ws63_parent_crypto_invalidate(&a->material,a->fault);
+    a->state=WS63_AUTH_FAILED;return a->fault;
+}
 static __attribute__((noinline)) audio_result parent_auth_queues(uint16_t acb)
 {
     audio_result r=ws63_native_connection_quiescent();
@@ -51,6 +55,7 @@ audio_result ws63_parent_auth_arm(ws63_parent_auth *a,uint16_t conn,uint16_t acb
      * Keep that evidence separate; never manufacture auth_seen. Actual active
      * encryption/protection still cannot enter the plaintext PCM experiment. */
     if(r==AUDIO_OK && (a->encrypted || a->protection))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK)r=ws63_parent_crypto_bind(&a->material,acb,gen);
     if(r==AUDIO_OK) {
         a->initial_authenticated=a->authenticated;a->state=WS63_AUTH_ARMED;
     }
@@ -122,6 +127,7 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
     if(a->state==WS63_AUTH_FAILED)r=a->fault;
     else if(a->state!=WS63_AUTH_WAITING && a->state!=WS63_AUTH_CONFIRMED)r=AUDIO_E_STATE;
     else if(a->issuing)r=AUDIO_E_BUSY;
+    else if(a->material.fault)r=fail(a,a->material.fault);
     else if(now<a->last_us)r=fail(a,AUDIO_E_STALE);
     else if(a->notification_error || (a->auth_seen && a->auth_status) || (a->pair_seen && a->pair_status))r=fail(a,AUDIO_E_SECURITY);
     else if(!ws63_native_llcp_parent_alive(a->acb,a->generation))r=fail(a,AUDIO_E_STATE);
@@ -133,6 +139,7 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
             if(a->state==WS63_AUTH_CONFIRMED)r=fail(a,AUDIO_E_SECURITY);
             else r=AUDIO_E_BUSY;
         }
+        if(r==AUDIO_OK)r=ws63_parent_crypto_seal(&a->material);
         if(r==AUDIO_OK) {
             if(!a->completed_us)a->completed_us=now;
             a->state=WS63_AUTH_CONFIRMED;
@@ -165,6 +172,10 @@ audio_result ws63_parent_auth_retire(ws63_parent_auth *a)
         if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(a->peer.addr,a->generation);
         if(r==AUDIO_OK)r=parent_auth_queues(a->acb);
         if(r==AUDIO_OK && gle_dm_secu_link_find_by_handle(a->acb))r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK) {
+            if(a->material.fault && !a->fault)a->fault=a->material.fault;
+            r=ws63_parent_crypto_retire(&a->material);
+        }
         if(r==AUDIO_OK) {
             if(a->notification_error && !a->fault)a->fault=AUDIO_E_SECURITY;
             a->state=WS63_AUTH_RETIRED;

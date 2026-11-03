@@ -128,6 +128,7 @@ def main():
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'parent_auth_ssap_recheck':m.get('parent_auth_ssap_recheck',False),
                       'parent_auth_existing_key':m.get('parent_auth_existing_key',False),
+                      'parent_auth_native_material':m.get('parent_auth_native_material',False),
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),

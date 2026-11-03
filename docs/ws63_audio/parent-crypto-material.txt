@@ -1,0 +1,104 @@
+WS63 normal parent session material ownership (2026-11-03)
+=========================================================
+Implementation base:7ff027294. Goal ACTIVE; M4 encrypted ISO remains incomplete.
+This is a prerequisite for real secure ISO, not a replacement acceptance target.
+The source commit is the commit introducing this file; the evidence directory's
+commit.json binds its exact source snapshots after the local commit.
+
+Evidence and ABI
+---------------
+Re-extracted with the existing tool:
+  python3 tools/ws63_audio/audit_service_abi.py abi-parent-material-20261103-r1 --security
+Original Controller libbgtp.a SHA256:
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Host/common pins remain security-abi.txt's values. Full objects/relocations and
+function slices are in artifacts/ws63-audio/abi-parent-material-20261103-r1/.
+Function-relative offsets in lm_gle_acb_srv_enc.c.obj:
+- retrieve_sk+0x46..0x5e selects the correct 16B slice of native derivation
+  output, obtains algorithm from FSM context, and calls the ROM session-key
+  setter. Do not copy the SDK's long-term link key or assume raw hash layout.
+- set_iv+0x18..0x6e reads native frame flags, XORs the first four input bytes
+  with the selected SED identifier, and tail-calls the ROM IV setter. The new
+  wrapper copies the eight input bytes BEFORE this in-place modification;
+  it calls the unmodified original. No private key/SM offset dereference.
+- g_calculate_sk and t_calculate_sk both call set_iv. Final linked call-site
+  audits verify their relocations select the strong wrapper, not its alias.
+Saved-ROM crypto-dispatch-rom.asm in abi-native-install-r2 confirms
+0x138ea6 dispatch(algorithm,handle,pointer) for the selected key and0x138e8a
+for IV; these are not new runtime ROM reads. ABI pins/paths in security-abi.txt.
+
+Local T/XS10002-2025 V2.2.0 security-standard-20261102-r1/sle-v2.2.0.txt:
+9.3.1.1 lines18615 onward specifies normal security exchange, derived session
+key and concatenated G/T IV basis;9.3.1.3 lines18822 onward distinguishes the
+39-bit payload counter, direction and frame-dependent IV identifier transform.
+These establish the need to retain the native basis separately. They do not
+prove that copying it to ISO without checking counters/identity/lifetime is safe.
+Native IOB still installs static key/IV and disables cipher directions. That
+path is NOT enabled by this change; all existing secure-ISO admission guards stay.
+
+Implementation and ownership
+----------------------------
+platform/ws63_parent_crypto.[ch] is compiled only with the existing explicit
+--parent-auth-after-pcm candidate. One bounded parent workspace, exact native
+ACB/generation checked with ISR-safe controller identity; concurrent owner bind
+returns BUSY. Other handles are forwarded to the original functions unchanged.
+The wrapper always preserves original pointer, algorithm, handle and IV mutation.
+No allocation or application callback in either wrapper; IRQ exclusion covers
+bounded24B storage and identity check, not the original native function call.
+Session key and IV basis are private copies; no getters/export/install API and
+no secret bytes in UART telemetry. Native input observation is not proof of
+hardware key contents or cross-peer key agreement.
+
+ws63_parent_auth binds before its one normal security attempt. Real callbacks,
+fresh authenticated/encrypted parent and actual SED protection remain mandatory
+before sealing the two captured inputs. Either input order is accepted. Missing,
+duplicate, unsupported/mismatched algorithm, stale identity or refresh after
+seal invalidates/erases the private material and fails the candidate. No silent
+replacement of an epoch. Native functions still execute; ordinary SLE behavior
+is not replaced by a new security protocol.
+Cancellation/failure erases immediately using volatile byte stores. Existing
+media/parent/peer/native queue/security-record retirement fences precede releasing
+the owner pointer; a tombstone prevents late capture from repopulating it.
+No rearm of the same workspace; this is NOT the still-unproven full-SM reuse fence.
+Erasure applies only to this24B copy, not a claim about vendor/EM/NV key deletion.
+
+Metadata rows PARENT_MATERIAL_READY/RETIRED report identity, native algorithm,
+input-presence/seal and actual byte-zero check. The versioned manifest flag
+parent_auth_native_material makes these required only for new candidates.
+Old analyzers/results remain archived; new observer is separate from PCM and
+secure-SSAP observations. No TX-success, delivery or latency gate is relaxed.
+
+Verification at implementation milestone
+----------------------------------------
+104 ASan/UBSan host groups passed (LSan disabled for existing runtime constraint),
+125 evidence-tool tests passed. Inputs/duplicates/mismatch, borrowed-pointer
+lifetime, another owner/handle, ISR capture, cancellation and zeroing covered by
+test_parent_crypto.c; real parent-auth state machine model also uses collector.
+This is not native hardware or full concurrency/SM-fence proof.
+  python3 tools/ws63_audio/test_host.py host-parent-material-20261103-r2 --sanitize
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+Both node candidates and unchanged plaintext entry built:
+  build-parent-material-{node1,node2,baseline}-20261103-r1
+under artifacts/ws63-audio/. Exact commands/ELF/map/signed hashes in each manifest;
+parent-auth-link-audit.json checks26 actual call edges. Baseline has no material
+wrapper/alias enabled. Stack audit:stack-parent-material-20261103-r1/audit.json;
+unknown indirect/ROM/context costs remain unknown, not a worst-case proof.
+Current analyzer replay of control-auth-existing-key-20261103-r1 is exactly equal
+to its original report, including overall FAIL/TX UNCONFIRMED.
+Evidence/source snapshots/index:
+  artifacts/ws63-audio/parent-material-implementation-evidence-20261103-r1/
+  python3 tools/ws63_audio/verify_evidence.py index <directory>/evidence-index.json
+No hardware result belongs to this implementation milestone. Subsequent hardware
+records must name their own firmware hashes/role mappings and retain failures.
+
+Next required secure ISO work (not blocked on speculative TX flag naming)
+-------------------------------------------------------------------------
+1. Verify actual normal capture/seal/erasure and protected SSAP on both boards.
+2. Bind ISO identity and native39-bit counter epoch; prevent nonce reuse across
+   restart/rekey, and gate traffic during security refresh/loss. Confirm both
+   direction bits/frame-dependent IV mapping before installing private inputs.
+3. Add a separately audited secure profile: baseline327B PHY is2722us, while
+   four MIC bytes make2754us, exceeding its2750us frame budget. Do not just flip
+   MIC/cipher flags or claim the old23-slot direction fits encrypted320B PCM.
+4. Verify actual encrypted PCM, wrong-key/MIC rejection, retirement, recovery,
+   capacity, SLE and all original M0-M5 long-test/quality/latency gates.

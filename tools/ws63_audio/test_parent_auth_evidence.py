@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import linked_auth, observe_parent_auth, observe_secure_ssap
+from parent_auth_evidence import linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -50,6 +50,23 @@ class AuthEvidence(unittest.TestCase):
 
     def test_missing_link_edges_rejected(self):
         with self.assertRaises(RuntimeError): linked_auth('00001000 <ws63_parent_auth_begin>:\n ret\n')
+
+    def test_native_material_has_separate_evidence(self):
+        ready=b'[AUDIOCTRL] PARENT_MATERIAL_READY generation=9 acb=3 algorithm=1 key_seen=1 iv_seen=1 sealed=1 scope=native-input-not-ISO irq=0\n'
+        retired=b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=9 fault=0 cleared=1 scope=private-copy-only irq=0\n'
+        data=GOOD.replace(DONE,ready+DONE).replace(RETIRED,retired+RETIRED)
+        parent=observe_parent_auth(data,1)
+        self.assertTrue(observe_native_material(data,parent)['pass'])
+        self.assertFalse(observe_native_material(data,parent)['full_acceptance'])
+        for before,after in ((ready,b''),(retired,b''),(ready,ready+ready),(retired,retired+retired),
+                (b'key_seen=1',b'key_seen=0'),(b'iv_seen=1',b'iv_seen=0'),(b'sealed=1',b'sealed=0'),
+                (b'algorithm=1',b'algorithm=2'),(b'cleared=1',b'cleared=0'),
+                (ready,ready.replace(b'acb=3',b'acb=4')),(retired,retired.replace(b'generation=9',b'generation=8')),
+                (b'fault=0 cleared=1',b'fault=1 cleared=1'),(ready,ready.replace(b'irq=0',b'irq=1'))):
+            with self.subTest(before=before,after=after):
+                self.assertFalse(observe_native_material(data.replace(before,after),parent)['pass'])
+        self.assertFalse(observe_native_material(data.replace(ready,b'')+ready,parent)['pass'])
+        self.assertFalse(observe_native_material(data,{})['pass'])
 
     def test_existing_native_auth_is_not_a_new_callback(self):
         policy=b'[AUDIOCTRL] SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0\r\n'

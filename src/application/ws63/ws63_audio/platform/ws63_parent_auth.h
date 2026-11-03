@@ -2,6 +2,7 @@
 #define WS63_PARENT_AUTH_H
 #include "ws63_native_llcp.h"
 #include "sle_connection_manager.h"
+#include "ws63_parent_crypto.h"
 
 /* One normal SDK pairing attempt on one live parent. Caller zero-initializes
  * and retains this storage through disconnect. No rearm/reuse: SDK security
@@ -11,6 +12,7 @@
 typedef enum { WS63_AUTH_IDLE, WS63_AUTH_ARMED, WS63_AUTH_WAITING,
     WS63_AUTH_CONFIRMED, WS63_AUTH_FAILED, WS63_AUTH_RETIRED } ws63_parent_auth_state;
 typedef struct {
+    ws63_parent_crypto material; /* private native SK/IV, never log/dump */
     ws63_iob_parent observed; /* owner workspace, not callback stack storage */
     sle_addr_t peer;
     long task;
@@ -27,7 +29,8 @@ audio_result ws63_parent_auth_arm(ws63_parent_auth *,uint16_t connection,
     uint16_t acb,uint32_t generation,const sle_addr_t *peer);
 /* Requires actual audio service/native IOB retirement, not just RELEASE reply.
  * initiate=1 issues sle_pair_remote_device; 0 waits for the peer. Both use the
- * same 10s deadline. OK is request acceptance only. No key bytes are copied. */
+ * same 10s deadline. OK is request acceptance only. SDK link keys are not copied;
+ * private native session material is owned separately until failure/retirement. */
 audio_result ws63_parent_auth_begin(ws63_parent_auth *,int initiate,uint64_t now_us);
 void ws63_parent_auth_notify(ws63_parent_auth *,uint16_t,const sle_addr_t *,errcode_t,
     const sle_auth_info_evt_t *);

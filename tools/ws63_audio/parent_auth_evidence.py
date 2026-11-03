@@ -2,7 +2,7 @@
 import re
 
 
-def linked_auth(disassembly, ssap_recheck=False):
+def linked_auth(disassembly, ssap_recheck=False, material=False):
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),
         'host_requests_pairing': ('ws63_audio_control_poll', 'ws63_parent_auth_begin'),
@@ -24,6 +24,18 @@ def linked_auth(disassembly, ssap_recheck=False):
             'host_checks_read_result': ('ws63_audio_control_poll', 'audio_service_properties_recheck_poll'),
             'read_waits_native_notifications': ('audio_service_properties_recheck_poll', 'ws63_native_connection_quiescent'),
             'read_refreshes_deadline_clock': ('audio_service_properties_recheck_poll', 'uapi_tcxo_get_us'),
+        })
+    if material:
+        edges.update({
+            'bind_private_material': ('ws63_parent_auth_arm','ws63_parent_crypto_bind'),
+            'confirm_private_material': ('ws63_parent_auth_poll','ws63_parent_crypto_seal'),
+            'retire_private_material': ('ws63_parent_auth_retire','ws63_parent_crypto_retire'),
+            'native_selected_key_input': ('lm_gle_acb_retrieve_sk','__wrap_encrypt_set_ccmctr_session_key'),
+            'key_keeps_rom_setter': ('__wrap_encrypt_set_ccmctr_session_key','encrypt_set_ccmctr_session_key'),
+            'iv_keeps_native_adjustment': ('lm_gle_acb_set_iv','native_lm_gle_acb_set_iv'),
+            'iv_keeps_rom_setter': ('native_lm_gle_acb_set_iv','encrypt_set_ccmctr_initial_vector'),
+            'g_uses_iv_owner': ('lm_gle_acb_g_calculate_sk','lm_gle_acb_set_iv'),
+            't_uses_iv_owner': ('lm_gle_acb_t_calculate_sk','lm_gle_acb_set_iv'),
         })
     # Local function names can repeat across objects. Select by unique callee;
     # require exactly one matching body, not the first same-named function.
@@ -84,6 +96,26 @@ def observe_parent_auth(data, node, existing_key=False):
             'requests': [v for _, v in request], 'confirmations': [v for _, v in done], 'retirements': [v for _, v in retired]}
     if existing_key:result['initial_states']=[v for _,v in initial]
     return result
+
+
+def observe_native_material(data, parent_auth):
+    """Metadata of real native inputs/erasure. No key values or ISO verdict."""
+    ready=list(re.finditer(rb'\[AUDIOCTRL\] PARENT_MATERIAL_READY generation=(\d+) acb=(\d+) algorithm=(\d+) key_seen=1 iv_seen=1 sealed=1 scope=native-input-not-ISO irq=0(?=\r?\n|\Z)',data))
+    retired=list(re.finditer(rb'\[AUDIOCTRL\] PARENT_MATERIAL_RETIRED generation=(\d+) fault=0 cleared=1 scope=private-copy-only irq=0(?=\r?\n|\Z)',data))
+    confirmed=list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_CONFIRMED ',data))
+    end=list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_RETIRED ',data))
+    checks={'parent_lifecycle':parent_auth.get('pass') is True,
+            'unique_complete_rows':len(ready)==len(retired)==len(confirmed)==len(end)==1 and
+                data.count(b'[AUDIOCTRL] PARENT_MATERIAL_READY ')==data.count(b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED ')==1}
+    confirmations=parent_auth.get('confirmations',[])
+    checks['parent_identity_available']=len(confirmations)==1
+    if checks['unique_complete_rows'] and checks['parent_identity_available']:
+        q,r,d=ready[0],retired[0],confirmations[0]
+        checks.update({'same_identity':int(q[1])==int(r[1])==d['generation']>0 and int(q[2])==d['acb'],
+                       'supported_native_algorithm':int(q[3]) in (0,1),
+                       'ordered':q.start()<confirmed[0].start()<r.start()<end[0].start()})
+    return {'scope':'private copies of native session inputs and their erasure only; no ISO installation, key agreement or nonce verification',
+            'checks':checks,'pass':all(checks.values()),'full_acceptance':False}
 
 
 def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):
