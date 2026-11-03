@@ -457,3 +457,39 @@ stack-tx-align4-20261103-r1：选定OPEN2480B，组件SRAM输入81151B，非SRAM
 构建命令沿用容量候选secure入口并增加--pcm-tx-align4；build_audio不操作设备。
 下一步按已授权两板正常协议完成3s业务/45s采集，对比完整原生TX/RX及正式回调，
 保留失败。即便内容恢复，也不能据此关闭MIC负面、恢复、SLE及M0～M5长测要求。
+
+e0f6fa58对齐候选第一映射硬件结果（G301/T305，2026-11-03）
+----------------------------------------------------
+两板上述node1/node2镜像烧录器reset/flash退出均0；control-tx-align4-20261103-r1
+保留45s原始采集、3s业务及总FAIL。没有额外的全Flash独立回读声明。
+
+                         G301                T305
+提交/编程/退休/取完成     300/300/300/300     305/305/305/305
+正式有效320B PCM回调     300                 300
+bad/重复/补零            0/0/0               0/0/0
+实际消费                 294                 297
+最终公开TX/RX池/credit    0/0/2               0/0/2
+Host栈峰/容量/overflow    2968/8192/0         2968/8192/0
+本地RX至消费最大us       67772               61417
+两端native/tx/rx/关联/排队/在途/rx_used/txpd/buffers归零，fault0；G终止接收1，
+T终止发送及ACK各1；私有材料cleared1。以上仅为该次生命周期，不替代1000循环、
+故障恢复或完整SM资源回收。TX均UNCONFIRMED，verified0；不推导空口ACK或校准E2E。
+回调300、消费294/297及T发送305分开报告；不以短窗计数宣称99.9%期限交付率。
+
+完整原生首帧：TX实际地址与TXPD+4均29416，较未对齐候选29414向后2B；
+raw324/length320不变。RX地址仍20192，两端RX前320B逐字节等于对端TX前320B，
+CRC分别c5e02d30/b9a27f3a。offset0完整模式通过，offset2失败。正式回调内容
+检查与原生首帧证据互相支持，不把诊断快照当正式应用接收。
+此结果支持该已测地址/配置下的align4候选，不证明所有cipher模式/地址/长度
+的通用对齐ABI，也不证明错误密钥、MIC损坏检测或nonce约定完全正确。
+
+总FAIL保持：pcm_tx_success因UNCONFIRMED为false；configured_radio_profile
+仍使用明文expected_wire，尚未集成安全24/48及安全PID；secure验收入口明确
+未实现，duration辅助模型仅接受明文BOOT，open_timing辅助模型也无匹配记录。
+这些辅助模型不等于本轮多次BOOT或真实时隙错误；原始日志仅一对BOOT，不能
+仅删除这些门槛宣称M4完成。后续应独立完善安全观测契约、负面测试及正式验收，
+保留原始结果，不将未确认TX说成PCM没传通。
+
+7项离线布局/首坏帧反例测试通过，新增完整offset0形态且full_acceptance仍false。
+源码/固件/日志/复现/独立逐字节对照：tx-align4-hardware-evidence-20261103-r1。
+本轮尚未交换角色；下一步同候选交换物理G/T映射，原M0～M5继续ACTIVE。

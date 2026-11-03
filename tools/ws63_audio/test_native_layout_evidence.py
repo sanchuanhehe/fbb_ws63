@@ -2,13 +2,14 @@ import unittest
 from pcm_session_evidence import native_layout_observation
 
 
-def fixture(node,truncate_rx=False):
+def fixture(node,truncate_rx=False,aligned_rx=False):
     out=b'[AUDIOPCM] PCM_LAYOUT_SCOPE version=1 capacity=2 per_boot=1 tx=1 rx=1 irq=0\n'
     for kind in (0,1):
         origin=node if kind==0 else 3-node
         base=0x1001 if origin==1 else 0x8002
         pcm=b''.join((base+i).to_bytes(2,'little') for i in range(160))
         raw=(pcm+b'\xa5'*8) if kind==0 else (b'\x48\x00'+pcm+b'\xa5'*6)
+        if kind==1 and aligned_rx:raw=pcm+b'\x00'*8
         if kind==1 and truncate_rx:raw=b'\x48\x00'+pcm[:318]+b'\x00'*8
         out+=(f'[AUDIOPCM] PCM_LAYOUT kind={kind} generation=1 ticket=1 epoch=1 handle=3 index=0 offset=512 pd_offset=512 raw=324 length=320 extent=328 status=32768 control=0 event=14 counter=14 irq=0\n').encode()
         for pos in range(0,len(raw),32):
@@ -24,6 +25,14 @@ class NativeLayoutEvidence(unittest.TestCase):
             self.assertEqual([h['ramp_match'] for h in r['records'][0]['offset_hypotheses']],[True,False])
             self.assertEqual([h['ramp_match'] for h in r['records'][1]['offset_hypotheses']],[False,True])
             self.assertFalse(any(h['ramp_match'] for row in native_layout_observation(fixture(node),3-node)['records'] for h in row['offset_hypotheses']))
+
+    def test_aligned_hardware_shape_is_complete_but_not_full_acceptance(self):
+        for node,crc in ((1,'c5e02d30'),(2,'b9a27f3a')):
+            r=native_layout_observation(fixture(node,aligned_rx=True),node)
+            self.assertTrue(r['complete']);self.assertFalse(r['full_acceptance'])
+            h=r['records'][1]['offset_hypotheses']
+            self.assertEqual(h[0]['crc'],crc)
+            self.assertEqual([x['ramp_match'] for x in h],[True,False])
 
     def test_hardware_counterexample_missing_last_sample_is_not_skip2_recovery(self):
         for node,crc0,crc2 in ((1,'0fb6b710','9f4423b8'),(2,'d69e4a16','0a12d3b7')):
