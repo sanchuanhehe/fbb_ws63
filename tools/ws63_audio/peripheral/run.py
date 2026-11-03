@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--capture-binary', type=Path, required=True)
     parser.add_argument('--resources', type=Path, default=Path.home()/'.local/share/DSView/res')
     parser.add_argument('--openocd-dir', type=Path, default=ROOT.parent/'hs-openocd/output/openocd-linux-x64')
-    parser.add_argument('--pins', choices=('spare', 'mclk-din'), default='spare')
+    parser.add_argument('--pins', choices=('spare', 'mclk-din', 'gpio08'), default='spare')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('name must be a single new directory name')
@@ -30,6 +30,8 @@ def main():
            '-f', 'ws63.cfg']
     if args.operation == 'gpio' and args.pins == 'mclk-din':
         cmd += ['-c', 'set WS63_MAP_PINS {7 9}']
+    if args.operation == 'gpio' and args.pins == 'gpio08':
+        cmd += ['-c', 'set WS63_MAP_PINS {8}']
     cmd += ['-f', str(script)]
     capture_cmd = [str(args.capture_binary.resolve()), str(args.resources), 'DSLogic U3Pro32', '20', str(out/'capture.raw')]
     result = {'serial': args.serial, 'operation': args.operation, 'pins': args.pins,

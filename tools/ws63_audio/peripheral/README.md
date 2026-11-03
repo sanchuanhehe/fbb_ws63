@@ -42,7 +42,7 @@ python3 -m unittest discover -s tools/ws63_audio/peripheral -p 'test_*.py'
 Outputs: `run.json` with commands/serial/monotonic interval/process status,
 `dut.log`, `capture.log`, `capture.raw`. Exit0 only means tool processes succeeded,
 not that a device answered or any probe matched. Check explicit ACK/register and
-restoration records. The inspector always leaves `gpio_mapping_verified=false`;
+restoration records. Without `--gpio08-run`, the inspector leaves `gpio_mapping_verified=false`;
 its edge counts are observations, never automatic proof of wiring. Capture
 end/start timestamps must enclose the DUT interval before using a negative result.
 
@@ -69,7 +69,28 @@ ws63.cfg; see the exact command in a recorded `run.json`. The wrapper never kill
 OpenOCD while it may own temporarily modified pins. Physical disconnect/process
 termination can prevent restoration; inspect and restore explicitly in that case.
 
-2026-11-03: user confirmed the logic analyzer is NOT connected to WS63. No further
-GPIO mapping is needed until probes are attached. I2C independently identifies
-module on23121301; see docs/ws63_audio/peripheral-hardware.md. Keep these tools for
-future connected-probe diagnostics, not as a requirement for PCM wireless work.
+2026-11-04: the user connected CH24 to ordinary board GPIO08, CH25 to audio board
+GPIO08 and explicitly confirmed common probe GND with both boards. Independent
+three-pulse trials confirm23121305/CH24 and23121301/CH25. Prior unconnected captures
+remain historical; do not reuse their zero-edge result as a current mapping.
+
+Use `--operation gpio --pins gpio08` to select ONLY GPIO08 (same runtime idle-input
+checks/restoration as above). After a new isolated capture, offline verification:
+
+```sh
+python3 tools/ws63_audio/peripheral/inspect_capture.py \
+  artifacts/ws63-audio/UNIQUE_NAME/capture.raw \
+  --gpio08-run artifacts/ws63-audio/UNIQUE_NAME
+```
+
+This verifies six alternating edges with three80–160ms highs and50–120ms gaps,
+selected serial/channel, quiet opposite board channel, runtime input restoration,
+complete20s capture,1MHz/non-RLE readback and capture enclosing DUT operation.
+It is an identity signature with host/J-Link jitter, NOT a precision timing source.
+JSON contains mapping checks; nonzero exit means mapping was not established.
+A generic raw inspection without accompanying run/logs never claims identity.
+Tests include wrong channel/pin selection, missing pulses/restoration, failed or
+non-overlapping acquisition, wrong rate/RLE and extra edges on the opposite board.
+No additional device actions are performed by this offline verifier.
+See docs/ws63_audio/external-pcm-timing.md for future PCM frame marker requirements;
+current OpenOCD pulses must NOT be used as PCM generation/consumption timestamps.

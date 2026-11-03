@@ -5,6 +5,17 @@ I2C identity milestone. Digital PCM M0–M5 remains incomplete and takes priorit
 No I2S playback/recording, audio quality, encrypted PCM, or timing acceptance is
 claimed here. No SDK rebuild, firmware flash or reset occurred during this work.
 
+## 2026-11-04 probe wiring update
+
+The earlier **not connected** statement below is historical, superseded by the
+user's new wiring and explicit confirmation of probe GND connected to both boards.
+Two isolated GPIO08 trials independently confirm CH24 ->23121305 and
+CH25 ->23121301. Each trial has exactly three pulses on the selected channel and
+none on the other; both targets restore GPIO08 input. No flash/reset occurred.
+See [external PCM timing](external-pcm-timing.md) for raw paths, electrical scope,
+reproduction, error limits and the still-unimplemented frame-timing work package.
+These pulses establish mapping only; PCM end-to-end latency remains unmeasured.
+
 ## Confirmed board identity
 
 **Audio module is on J-Link23121301**, independently established by reads on
@@ -13,7 +24,7 @@ Address0x19 NACK. Repeated with the checked-in tool: identical values.
 Board23121305 returns NACK at both0x18/0x19. The positive identity response is the
 basis for the mapping; USB port order/replug time is not used.
 
-User subsequently clarified that the logic analyzer is **not connected to WS63**.
+At the earlier 2026-11-03 milestone the user clarified that the logic analyzer was **not connected to WS63**.
 The earlier statement that one board had analyzer probes is superseded. Therefore
 neither a board-to-analyzer nor a GPIO-to-channel map is established. Earlier
 no-edge captures are retained, not reinterpreted as a successful mapping.
