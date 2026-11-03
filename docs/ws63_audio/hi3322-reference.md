@@ -885,3 +885,9 @@ adaptive algorithm. The native sampled producer remains the initial reference;
 ongoing TX clock discipline is still absent.87 host groups and80 evidence tests
 pass; hardware effect must be measured separately. Original half-period builds
 remain. Implementation, metadata contract and limitations: startup-supply.txt.
+
+2026-11-03 安全候选接入：参考H10～H13的“资源退休与结果分离、任务所有权”选择，
+WS63实际实现位置为parent_auth/parent_crypto/native_channel/native_tx；使用本机
+ROM和实际SED，不移植Hi3322偏移。新secure profile、epoch、前置鉴权及验证结果
+见[secure-pcm-entry.txt](secure-pcm-entry.txt)。107主机模型与SDK构建不属于硬件
+证据；TX仍UNCONFIRMED，credit安全退休后归还，原M0～M5门槛不变。

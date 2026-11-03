@@ -7,6 +7,7 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=640;
 static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
 static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
+static unsigned security_loss_at;
 static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queue;
 static long tid=15;
 static uint64_t clock_us=1000,counter=100;
@@ -34,6 +35,7 @@ void *em_alloc_txpd(uint32_t size)
     assert(!irq && !depth && size==32);++alloc_calls;
     if(alloc_calls==failed_at)return NULL;
     if(alloc_calls==retire_at)live=0;
+    if(alloc_calls==security_loss_at)mic=0;
     for(unsigned n=0;n<2;n++)if(!allocated[n]) {
         allocated[n]=1;memset(nodes[n],0,32);p16(nodes[n]+4,(uint16_t)n);
         void *p=aux[n];memcpy(nodes[n]+12,&p,sizeof(p));return nodes[n];
@@ -45,6 +47,7 @@ void *em_alloc_gle_pri_tx_buff(void)
     assert(!irq && !depth);++alloc_calls;
     if(alloc_calls==failed_at)return NULL;
     if(alloc_calls==retire_at)live=0;
+    if(alloc_calls==security_loss_at)mic=0;
     for(unsigned n=0;n<2;n++)if(!buffer_used[n]) { buffer_used[n]=1;p16(buffers[n]+4,(uint16_t)(512+n*1024));return buffers[n]; }
     assert(0);return NULL;
 }

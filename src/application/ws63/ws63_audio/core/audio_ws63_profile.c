@@ -9,15 +9,17 @@
  * Feedback is in A3, not an additional frame. One SDU/group, no extra
  * retransmission opportunity/aggregation. This row does not claim encryption,
  * 640B fragmentation, 5ms/2.5ms, or universal PHY support. */
+/* Secure experiment adds4B MIC:2754us+125us gap ->24 slots each.
+ * It requires actual parent security and private ownership, not just this row. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
-    .event_interval=46,.events=1,.slot=4,.receiver_order=1,
+    .event_interval=2u*AUDIO_WS63_DIRECTION_SLOTS,.events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
     .first_pilot=3,.second_pilot=3,
     .first_sdu=AUDIO_WS63_PCM_BYTES,.second_sdu=AUDIO_WS63_PCM_BYTES,
     .first_period_us=AUDIO_WS63_PCM_PERIOD_US,.second_period_us=AUDIO_WS63_PCM_PERIOD_US,
     .first_pdu=AUDIO_WS63_PCM_PDU_BYTES,.second_pdu=AUDIO_WS63_PCM_PDU_BYTES,
-    .first_max_time=23,.second_max_time=23,
+    .first_max_time=AUDIO_WS63_DIRECTION_SLOTS,.second_max_time=AUDIO_WS63_DIRECTION_SLOTS,
     .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
     .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
 };

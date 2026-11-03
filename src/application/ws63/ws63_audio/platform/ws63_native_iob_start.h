@@ -19,6 +19,14 @@ typedef struct {
 audio_result ws63_native_iob_translate(const audio_iob_wire *wire,
     const ws63_iob_parent *parent,uint64_t now_us,ws63_native_iob_start_plan *out);
 
+/* Same validated translation with an explicit private secure transaction.
+ * Nonzero epochs are accepted only by the secure experimental build. No key
+ * lookup, mutation or scheduling in this pure function; installation rechecks. */
+audio_result ws63_native_iob_translate_owned(const audio_iob_wire *,
+    const ws63_iob_parent *,uint64_t now_us,uint32_t crypto_epoch,ws63_native_iob_start_plan *);
+audio_result ws63_native_iob_start_owned(const audio_iob_wire *,
+    const ws63_iob_parent *,uint32_t crypto_epoch,ws63_native_iob_build *);
+
 /* Owner-task only, requires native RX init and an already bound parent.
  * Installs map and RX binding BEFORE scheduling. Revalidates parent/reference,
  * polls the radio coarse latch at most256 times under IRQ exclusion and keeps

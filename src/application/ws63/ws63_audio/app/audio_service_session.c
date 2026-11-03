@@ -1,4 +1,7 @@
 #include "audio_ws63_profile.h"
+#ifdef WS63_AUDIO_PCM_SECURE
+#include "ws63_parent_crypto.h"
+#endif
 #include "audio_service_session.h"
 #include "audio_service_catalog.h"
 #include "audio_service_properties.h"
@@ -109,7 +112,13 @@ audio_result audio_service_session_parent_prepare(uint16_t connection,uint32_t p
     } else {
         r=parent_queues();
         if(r==AUDIO_OK)r=ws63_native_llcp_parent(channel.acb,owner.generation,&parent_update.observed);
+#ifdef WS63_AUDIO_PCM_SECURE
+        if(r==AUDIO_OK && parent_update.observed.protection!=0xf00u)r=AUDIO_E_SECURITY;
+        if(r==AUDIO_OK)r=ws63_parent_crypto_ready(channel.acb,owner.generation);
+        if(r==AUDIO_OK && parent_update.observed.reference.interval_ticks!=interval)r=AUDIO_E_UNSUPPORTED;
+#else
         if(r==AUDIO_OK && parent_update.observed.protection)r=AUDIO_E_SECURITY;
+#endif
         if(r==AUDIO_OK && parent_update.observed.map_pending)r=AUDIO_E_BUSY;
         if(r==AUDIO_OK && parent_update.observed.reference.interval_ticks!=interval) {
             /* G initiates the normal ACB procedure; T waits for actual native
@@ -937,6 +946,21 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
        channel.tx_open || channel.rx.initialized || channel.rx_epoch_active || channel.rx.stats.used ||
        owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
        (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+audio_result audio_service_session_security_quiescent(uint32_t generation)
+{
+    if(osal_in_interrupt() || (session_task && session_task!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    /* An untouched owner is the only new case. Once any generation was bound,
+     * require the same strict media retirement contract; never erase/relabel it. */
+    if(owner.generation || channel.generation)return audio_service_session_media_quiescent(generation);
+    if(owner.active || owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
+       channel.bound || channel.busy || channel.working || channel.native.owned || channel.native.polling ||
+       channel.tx_open || channel.rx.initialized || channel.rx.busy || channel.rx.stats.used ||
+       channel.rx_epoch_active || channel.receiving || channel.transmitting ||
+       (channel.native.build.retained && !channel.native.native_retired) || deferred.active || peer.pending || follow.waiting)
+        return AUDIO_E_BUSY;
     return AUDIO_OK;
 }
 audio_result audio_service_session_retire_prehost(uint16_t lcid,uint32_t generation)

@@ -62,12 +62,24 @@ audio_result ws63_parent_auth_arm(ws63_parent_auth *a,uint16_t conn,uint16_t acb
     else if(r!=AUDIO_E_BUSY && r!=AUDIO_E_STALE)fail(a,r);
     osal_irq_restore(k);return r;
 }
+audio_result ws63_parent_auth_arm_before_media(ws63_parent_auth *a,uint16_t conn,uint16_t acb,
+    uint32_t gen,const sle_addr_t *peer)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!a || !gen || !peer || peer->type>1)return AUDIO_E_ARGUMENT;
+    if(a->state!=WS63_AUTH_IDLE)return AUDIO_E_STATE;
+    audio_result r=audio_service_session_security_quiescent(gen);
+    if(r!=AUDIO_OK)return r;
+    a->before_media=1;
+    return ws63_parent_auth_arm(a,conn,acb,gen,peer);
+}
 audio_result ws63_parent_auth_begin(ws63_parent_auth *a,int initiate,uint64_t now)
 {
     if(!context(a))return AUDIO_E_CONTEXT;
     if((initiate!=0 && initiate!=1) || now>UINT64_MAX-10000000u)return AUDIO_E_ARGUMENT;
     if(a->state!=WS63_AUTH_ARMED)return AUDIO_E_STATE;
-    audio_result r=audio_service_session_media_quiescent(a->generation);if(r!=AUDIO_OK)return r;
+    audio_result r=a->before_media?audio_service_session_security_quiescent(a->generation):
+        audio_service_session_media_quiescent(a->generation);if(r!=AUDIO_OK)return r;
     unsigned k=osal_irq_lock();
     if(a->notification_error || (a->auth_seen && a->auth_status) || (a->pair_seen && a->pair_status))r=fail(a,AUDIO_E_SECURITY);
     else if(!ws63_native_llcp_parent_alive(a->acb,a->generation))r=fail(a,AUDIO_E_STATE);
@@ -167,7 +179,8 @@ audio_result ws63_parent_auth_retire(ws63_parent_auth *a)
     else if(a->state==WS63_AUTH_RETIRED)r=AUDIO_OK;
     else if(a->state!=WS63_AUTH_FAILED && a->state!=WS63_AUTH_CONFIRMED)r=AUDIO_E_STATE;
     else {
-        r=audio_service_session_media_quiescent(a->generation);
+        r=a->before_media?audio_service_session_security_quiescent(a->generation):
+            audio_service_session_media_quiescent(a->generation);
         if(r==AUDIO_OK)r=ws63_native_llcp_quiescent(a->acb,a->generation);
         if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(a->peer.addr,a->generation);
         if(r==AUDIO_OK)r=parent_auth_queues(a->acb);

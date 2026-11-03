@@ -1,3 +1,21 @@
+Secure PCM entry experiment
+--------------------------
+`build_audio.py NEW --pcm-secure` with the normal baseline PCM service flags
+builds an explicit320B/10ms cipher/MIC candidate. Requires the local SDK/toolchain;
+full command, limits and hashes: docs/ws63_audio/secure-pcm-entry.txt. No build
+command flashes/resets. It excludes after-PCM authentication,20ms,recovery and
+reuse fixtures until those security paths are implemented. Default PCM unchanged.
+The linker audit checks private identities, admission, installer and TX health;
+stack_audit follows actual selected wrappers, still not a complete peak bound.
+`test_host.py NEW --sanitize` includes real pre-media guards and secure profile/TX
+models; `python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'`
+and `PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_stack_audit`
+validate evidence/profile boundaries. All outputs go to ignored artifacts/.
+control_campaign (DOES reset/capture boards) records/matches pcm_secure_experiment.
+Its analyzer deliberately marks encrypted acceptance unimplemented until independent
+secure wire/install/MIC observations are connected; raw PCM evidence is retained.
+serial_flash (DOES modify app Flash) uses the existing authorized-device interface.
+
 Parent reservation guard regression (host only)
 ----------------------------------------------
 Run `python3 tools/ws63_audio/test_host.py NEW --sanitize` with Python3, CMake,

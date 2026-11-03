@@ -14,7 +14,7 @@ typedef enum { WS63_CHANNEL_EMPTY, WS63_CHANNEL_OPENING, WS63_CHANNEL_ACQUIRING,
 typedef struct {
     ws63_channel_state state;
     long task;
-    uint32_t generation,epoch; /* parent generation and independent operation epoch */
+    uint32_t generation,epoch,crypto_epoch; /* parent generation and independent operation epoch */
     uint16_t acb,handle;
     uint8_t owned,native_retired,stop_requested,stop_submitted,signal_peer,reason;
     uint8_t needs_parent_close,polling;
@@ -31,6 +31,8 @@ typedef struct {
  * OK means accepted. poll performs construction and observes a real valid
  * frame before LINK_READY; that state is NOT SDU path installation or PCM. */
 audio_result ws63_native_channel_open(ws63_native_channel *,uint32_t epoch,const audio_iob_wire *,const ws63_iob_parent *);
+/* Secure experiment uses the accepted OPEN epoch for its private identity. */
+audio_result ws63_native_channel_open_secure(ws63_native_channel *,uint32_t epoch,const audio_iob_wire *,const ws63_iob_parent *);
 /* Asynchronous stop with two-second guard. Repeated close does not extend it.
  * signal_peer=0 is only for parent loss/local teardown. A failure is latched:
  * cleanup may proceed, but never converts that operation into success. */

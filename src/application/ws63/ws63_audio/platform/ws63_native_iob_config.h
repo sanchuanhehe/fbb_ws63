@@ -50,6 +50,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy80,
  * destruction while the LM still owns its record; does not destroy anything. */
 audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation);
 
+/* Requires this exact owned secure installation; safe for bounded ISR checks. */
+audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation);
+
 /* Overlay hooks. Unowned legacy construction/update retains original behavior. */
 void evt_task_gle_iob_init_sed(void *env);
 void evt_task_gle_iob_init_link_param(void *env);

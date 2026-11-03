@@ -1020,3 +1020,11 @@ Boot wait metadata64B is separate from task stacks; do not total vendorRAM here.
   issue64B，选定OPEN2432B不变。外层reconfigure编译器64B但被GC，不能称运行水位。
   SRAM输入76343B/可写76329B，上阶段+8B；非SRAM代码/只读114646B。仍非完整
   RAM/ROM/异常/加密栈上界。源码/候选及证据见parent-update-owner.txt末节。
+
+2026-11-03 secure candidate (build-secure-pcm-entry-node1-20261103-r2):
+stack-secure-pcm-entry-20261103-r2 follows explicit secure/open_owned/translate_owned
+wrappers and verifies every selected edge. OPEN/proposal2480B, construction2656B
+retained; NOT full peak including ROM/context/indirect paths. Audio SRAM input
+79350B (writable79336B), non-SRAM code/readonly125245B; same exclusions as above.
+No new hardware watermark. Original8KiB/7KiB engineering gate remains. See
+secure-pcm-entry.txt; old missing-wrapper audit-r1 remains retained, not a pass.

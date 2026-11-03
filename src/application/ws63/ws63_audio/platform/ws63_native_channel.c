@@ -21,11 +21,11 @@ static audio_result failed(ws63_native_channel *c,audio_result r)
 static __attribute__((noinline)) void commit_open(ws63_native_channel *c,uint32_t epoch,
     const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t now,const ws63_native_iob_start_plan *plan)
 {
-    *c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
+    *c=(ws63_native_channel){.crypto_epoch=plan->config.crypto_epoch,.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
         .generation=p->reference.generation,.epoch=epoch,.acb=p->acb,.handle=UINT16_MAX,
         .deadline_us=now+1500000u,.wire=*w,.parent=*p,.plan=*plan};
 }
-audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
+static audio_result open_owned(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p,uint32_t crypto_epoch)
 {
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
     if(!w || !p || !p->reference.generation || !epoch)return AUDIO_E_ARGUMENT;
@@ -34,10 +34,21 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
     uint64_t now=uapi_tcxo_get_us();
     if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
     ws63_native_iob_start_plan plan;
-    audio_result r=ws63_native_iob_translate(w,p,now,&plan);if(r!=AUDIO_OK)return r;
+    audio_result r;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=ws63_native_iob_translate_owned(w,p,now,crypto_epoch,&plan);
+#else
+    if(crypto_epoch)return AUDIO_E_UNSUPPORTED;
+    r=ws63_native_iob_translate(w,p,now,&plan);
+#endif
+    if(r!=AUDIO_OK)return r;
     commit_open(c,epoch,w,p,now,&plan);
     return AUDIO_OK;
 }
+audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
+{ return open_owned(c,epoch,w,p,0); }
+audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
+{ return open_owned(c,epoch,w,p,epoch); }
 audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t epoch,uint8_t reason,int signal_peer)
 {
     if(!context(c))return AUDIO_E_CONTEXT;
@@ -68,11 +79,19 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
          * Map/time may advance normally; translate rechecks live admission. */
         if(current.reference.role!=c->parent.reference.role || current.address_type!=c->parent.address_type ||
             memcmp(current.peer,c->parent.peer,6))return failed(c,AUDIO_E_STALE);
+#ifdef WS63_AUDIO_PCM_SECURE
+        r=ws63_native_iob_translate_owned(&c->wire,&current,now,c->crypto_epoch,&c->plan);
+#else
         r=ws63_native_iob_translate(&c->wire,&current,now,&c->plan);
+#endif
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return failed(c,r);
         c->parent=current;
+#ifdef WS63_AUDIO_PCM_SECURE
+        r=ws63_native_iob_start_owned(&c->wire,&current,c->crypto_epoch,&c->build);
+#else
         r=ws63_native_iob_start_negotiated(&c->wire,&current,&c->build);
+#endif
         if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained)return AUDIO_E_BUSY;
         if(c->build.retained || r==AUDIO_OK) { c->owned=1;c->handle=c->build.handle; }
         if(r!=AUDIO_OK)return failed(c,r);

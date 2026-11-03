@@ -224,15 +224,27 @@ def audit(build, out):
     for r in sram:
         by_object[r['object']] = by_object.get(r['object'], 0) + r['size']
     split = any(r['name']=='work_open' for r in rows)
-    open_names = OPEN[:4] + (['work_open'] if split else []) + OPEN[4:]
-    prefix = open_names[:open_names.index('ws63_native_channel_open')]
+    prefix = OPEN[:4] + (['work_open'] if split else [])
+    secure = json.loads((build/'manifest.json').read_text()).get('pcm_secure_experiment',False)
+    owned = any(r['name']=='ws63_native_iob_translate_owned' for r in rows)
+    # Follow the selected entry and explicit ownership wrappers. path_evidence
+    # still requires every real call edge; presence alone cannot prove a path.
+    translate = ([] if secure else ['ws63_native_iob_translate']) + (['ws63_native_iob_translate_owned'] if owned else [])
+    tail = translate + OPEN[6:]
+    open_names = prefix + ['ws63_native_channel_open_secure' if secure else 'ws63_native_channel_open']
+    if any(r['name']=='open_owned' for r in rows):open_names+=['open_owned']
+    open_names += tail
+    construction = prefix+['ws63_native_channel_poll']
+    if not secure:construction+=['ws63_native_iob_start_negotiated']
+    construction += (['ws63_native_iob_start_owned','ws63_native_iob_translate_owned']+OPEN[6:] if owned else
+                     ['ws63_native_iob_translate']+OPEN[6:])
     reports = {str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))}
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},
                   open_path=path_evidence(rows, open_names),
-                  construction_path=path_evidence(rows, prefix+['ws63_native_channel_poll','ws63_native_iob_start_negotiated']+OPEN[5:]),
-                  proposal_path=path_evidence(rows, prefix+(['send_proposal'] if split else [])+OPEN[5:]),
+                  construction_path=path_evidence(rows, construction),
+                  proposal_path=path_evidence(rows, prefix+(['send_proposal'] if split else [])+tail),
                   dispatcher_frames=[r for r in rows if r['name'] in ('schedule_loop', 'execute')],
                   functions=rows, memory=dict(sram_input_bytes=sum(r['size'] for r in sram),
                       writable_sram_input_bytes=sum(r['size'] for r in sram if 'W' in r['flags']),

@@ -2,7 +2,7 @@
 import re
 
 
-def linked_auth(disassembly, ssap_recheck=False, material=False):
+def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False):
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),
         'host_requests_pairing': ('ws63_audio_control_poll', 'ws63_parent_auth_begin'),
@@ -17,6 +17,14 @@ def linked_auth(disassembly, ssap_recheck=False, material=False):
         'retired_native_record': ('ws63_parent_auth_retire', 'gle_dm_secu_link_find_by_handle'),
         'retired_notifications': ('parent_auth_queues', 'ws63_native_connection_quiescent'),
     }
+    if before_media:
+        edges['host_arms_identity']=('ws63_audio_control_poll','ws63_parent_auth_arm_before_media')
+        edges.update({
+            'early_arm_uses_same_material_owner': ('ws63_parent_auth_arm_before_media','ws63_parent_auth_arm'),
+            'early_arm_requires_empty_media': ('ws63_parent_auth_arm_before_media','audio_service_session_security_quiescent'),
+            'begin_rechecks_empty_media': ('ws63_parent_auth_begin','audio_service_session_security_quiescent'),
+            'retire_rechecks_empty_media': ('ws63_parent_auth_retire','audio_service_session_security_quiescent'),
+        })
     if ssap_recheck:
         edges.update({
             'host_issues_real_read': ('ws63_audio_control_poll', 'audio_service_properties_recheck_begin'),
@@ -181,3 +189,32 @@ def linked_iso_install(disassembly):
         raise RuntimeError('Private ISO installation link audit failed: '+repr(checks))
     return {'scope': 'linked private constructor/retirement only; no secure profile, scheduling or RF acceptance',
             'checks': checks, 'full_acceptance': False}
+
+
+def linked_secure_pcm(disassembly):
+    """Explicit experimental path; no inference from a profile name alone."""
+    edges={
+        'g_identity':('send_proposal','ws63_parent_crypto_reserve_iob'),
+        't_identity':('work_open','ws63_parent_crypto_reserve_iob'),
+        'proposal_budget':('send_proposal','ws63_native_iob_translate_owned'),
+        'peer_subset':('work_open','audio_ws63_pcm_peer_supported'),
+        'secure_open':('work_open','ws63_native_channel_open_secure'),
+        'secure_open_owner':('ws63_native_channel_open_secure','open_owned'),
+        'open_budget':('open_owned','ws63_native_iob_translate_owned'),
+        'live_budget':('ws63_native_channel_poll','ws63_native_iob_translate_owned'),
+        'owned_constructor':('ws63_native_channel_poll','ws63_native_iob_start_owned'),
+        'constructor_budget':('ws63_native_iob_start_owned','ws63_native_iob_translate_owned'),
+        'constructor_installer':('ws63_native_iob_start_owned','ws63_native_iob_start_configured'),
+        'tx_owner_health':('security_ok','ws63_native_iob_secure'),
+        'tx_mic':('security_ok','encrypt_is_tx_mic_en'),
+        'tx_native_identity':('ws63_native_iob_secure','crypto_live'),
+    }
+    bodies=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    checks={label:sum(name==caller and '<'+callee+'>' in code for name,code in bodies)==1
+            for label,(caller,callee) in edges.items()}
+    prepare=[code for name,code in bodies if name=='audio_service_session_parent_prepare']
+    checks['no_unimplemented_protected_parent_update']=(len(prepare)==1 and
+        '<ws63_parent_update_begin>' not in prepare[0] and '<ws63_parent_crypto_ready>' in prepare[0])
+    if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
+    return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
+            'checks':checks,'full_acceptance':False}

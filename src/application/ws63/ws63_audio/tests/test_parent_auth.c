@@ -7,6 +7,8 @@ static ws63_parent_auth a;
 static unsigned locks,irq,submits,inline_events,auth,encrypted,record_present=1;
 static long tid=10;
 static int alive=1;
+static audio_result empty_media;
+static unsigned empty_checks;
 static audio_result media,rx,commands,notifications,snapshot,parent_gone,peer_gone;
 static errcode_t api;
 static ws63_iob_parent parent;
@@ -33,6 +35,7 @@ void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 audio_result audio_service_session_media_quiescent(uint32_t gen) { assert(gen==9);return media; }
+audio_result audio_service_session_security_quiescent(uint32_t gen) { assert(gen==9);++empty_checks;return empty_media; }
 audio_result ws63_native_hci_rx_quiescent(uint16_t h) { assert(h==3);return rx; }
 audio_result ws63_native_hci_owner_quiescent(void) { return commands; }
 audio_result ws63_native_connection_quiescent(void) { return notifications; }
@@ -67,7 +70,7 @@ static void reset(void)
     if(a.material.bound) {
         tid=10;irq=0;
         if(a.state!=WS63_AUTH_FAILED) (void)ws63_parent_auth_cancel(&a);
-        media=rx=commands=notifications=parent_gone=peer_gone=AUDIO_OK;record_present=0;
+        media=empty_media=rx=commands=notifications=parent_gone=peer_gone=AUDIO_OK;record_present=0;
         assert(ws63_parent_auth_retire(&a)==AUDIO_OK);
     }
     assert(!locks);memset(&a,0,sizeof(a));memset(&parent,0,sizeof(parent));
@@ -75,7 +78,7 @@ static void reset(void)
     memset(&info,0,sizeof(info));memset(info.link_key,0xa7,sizeof(info.link_key));
     info.crypto_algo=1;info.key_deriv_algo=2;info.integr_chk_ind=1;info.is_bond=0;
     locks=irq=submits=inline_events=auth=encrypted=0;tid=10;alive=1;record_present=1;
-    media=rx=commands=notifications=snapshot=AUDIO_OK;api=0;
+    media=empty_media=rx=commands=notifications=snapshot=AUDIO_OK;api=0;empty_checks=0;
     parent_gone=peer_gone=AUDIO_E_BUSY;
 }
 static void arm(void)
@@ -113,8 +116,37 @@ static void retire(void)
     ws63_parent_auth saved=a;notify();assert(!memcmp(&saved,&a,sizeof(a)));
     assert(ws63_parent_auth_arm(&a,7,3,10,&peer)==AUDIO_E_STATE); /* no old callback retagging */
 }
+static void before_media(void)
+{
+    for(unsigned initiator=0;initiator<2;initiator++) {
+        reset();media=AUDIO_E_STALE;empty_media=AUDIO_E_BUSY;
+        assert(ws63_parent_auth_arm_before_media(&a,7,3,9,&peer)==AUDIO_E_BUSY);
+        assert(a.state==WS63_AUTH_IDLE && !a.material.bound && !submits);
+        empty_media=AUDIO_OK;
+        assert(ws63_parent_auth_arm_before_media(&a,7,3,9,&peer)==AUDIO_OK && a.before_media);
+        uint8_t key[16]={0x12},iv[8]={0x34};
+        __wrap_encrypt_set_ccmctr_session_key(1,3,key);lm_gle_acb_set_iv(1,3,iv);
+        empty_media=AUDIO_E_BUSY;
+        assert(ws63_parent_auth_begin(&a,(int)initiator,100)==AUDIO_E_BUSY && !submits);
+        empty_media=AUDIO_OK;
+        assert(ws63_parent_auth_begin(&a,(int)initiator,100)==AUDIO_OK && submits==initiator);
+        if(initiator)complete();else { assert(ws63_parent_auth_cancel(&a)==AUDIO_E_CANCELLED); }
+        parent_gone=peer_gone=AUDIO_OK;record_present=0;empty_media=AUDIO_E_BUSY;
+        assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY && a.material.bound);
+        empty_media=AUDIO_OK;
+        assert(ws63_parent_auth_retire(&a)==AUDIO_OK && !a.material.bound && empty_checks>=5);
+        assert(ws63_parent_auth_arm_before_media(&a,7,3,9,&peer)==AUDIO_E_STATE);
+    }
+    reset();encrypted=auth=1;
+    assert(ws63_parent_auth_arm_before_media(&a,7,3,9,&peer)==AUDIO_E_SECURITY);
+    assert(a.before_media && a.state==WS63_AUTH_FAILED);
+    media=AUDIO_E_STALE;parent_gone=peer_gone=AUDIO_OK;record_present=0;
+    assert(ws63_parent_auth_retire(&a)==AUDIO_OK); /* failed before any media bind */
+    reset();
+}
 int main(void)
 {
+    before_media();
     reset();inline_events=1;begin();assert(submits==1);
     notifications=AUDIO_E_BUSY;assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY);
     notifications=AUDIO_OK;assert(ws63_parent_auth_poll(&a,201)==AUDIO_OK);

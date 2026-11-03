@@ -243,7 +243,7 @@ def audit_hci_rx_link(nm,disassembly):
     return {'scope':'native HCI queue/epoch call sites only; no RF or full transport-recovery proof','checks':checks}
 
 
-def audit_llcp_link(disassembly):
+def audit_llcp_link(disassembly, secure=False):
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match: raise RuntimeError('Missing LLCP function: '+name)
@@ -278,8 +278,9 @@ def audit_llcp_link(disassembly):
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
         'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in body('ws63_native_llcp_parent'),
-        'negotiated_start_uses_translation':'<ws63_native_iob_translate>' in body('ws63_native_iob_start_negotiated'),
-        'negotiated_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_negotiated'),
+        'selected_start_uses_owned':'<ws63_native_iob_start_owned>' in body('ws63_native_channel_poll' if secure else 'ws63_native_iob_start_negotiated'),
+        'owned_start_uses_translation':'<ws63_native_iob_translate_owned>' in body('ws63_native_iob_start_owned'),
+        'owned_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_owned'),
         'publication_guard_revalidates_parent':'<ws63_native_llcp_parent_validate>' in body('native_start_admit'),
         'publication_guard_binds_rx':'<ws63_native_iob_bind>' in body('native_start_admit'),
         'iob_fsm_uses_extended_state_table':'<lm_gle_iob_get_sta_tbl>' in body('lm_gle_iob_fsm_create'),
@@ -409,7 +410,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -485,6 +486,12 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if secure:
+        # This candidate admits an already-matched10ms protected parent. The
+        # plaintext normal-update entry is intentionally unreachable here.
+        del edges['preparation_can_request_real_update']
+        del edges['manager_dispatches_sdk_request']
+        edges['preparation_requires_private_security']=('audio_service_session_parent_prepare','ws63_parent_crypto_ready')
     if playout_tracking:
         edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if reconfigure:
@@ -570,6 +577,7 @@ def main():
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
+    p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
@@ -590,8 +598,11 @@ def main():
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     a=p.parse_args()
-    if a.parent_auth_after_pcm and (not a.pcm_session or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
-        p.error('--parent-auth-after-pcm requires single baseline PCM and excludes recovery/reconfiguration/fault fixtures')
+    parent_auth=a.parent_auth_after_pcm or a.pcm_secure
+    if a.pcm_secure and (a.parent_auth_after_pcm or a.initial_parent_interval_us==20000):
+        p.error('--pcm-secure excludes post-PCM authentication and initial20ms parent')
+    if parent_auth and (not a.pcm_session or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+        p.error('parent authentication requires single baseline PCM and excludes recovery/reconfiguration/fault fixtures')
     if a.pcm_period_switch and (not a.pcm_reconfigure or not a.pcm_session or a.pcm_20ms_experiment):
         p.error('--pcm-period-switch requires normal PCM reconfiguration and excludes fixed20ms')
     if a.pcm_period_switch and a.pcm_duration_ms is not None and a.pcm_duration_ms%20:
@@ -638,7 +649,7 @@ def main():
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     if a.pcm_session:audit_pcm_host_stack_inputs(out/'host-stack-abi')
-    if a.parent_auth_after_pcm:
+    if parent_auth:
         # Existing pinned ABI audit owns these hashes; fail closed on new libraries.
         from audit_service_abi import HOST_LIB, HOST_PIN, COMMON_LIB, COMMON_PIN, LIB, PIN
         inputs = {str(path): pin for path,pin in ((HOST_LIB,HOST_PIN),(COMMON_LIB,COMMON_PIN),(LIB,PIN))}
@@ -652,7 +663,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=a.parent_auth_after_pcm)
+                    parent_crypto=parent_auth)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -667,7 +678,8 @@ def main():
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
     env['WS63_AUDIO_PCM_20MS_EXPERIMENT']=str(int(a.pcm_20ms_experiment))
     env['WS63_AUDIO_PCM_SOURCE_5MS_LEAD']=str(int(a.pcm_source_5ms_lead))
-    env['WS63_AUDIO_PARENT_AUTH']=str(int(a.parent_auth_after_pcm))
+    env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
+    env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
@@ -730,8 +742,10 @@ def main():
         raise RuntimeError('IOB lifecycle campaign marker mismatch')
     if (b'parent_auth_ssap_recheck=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
         raise RuntimeError('Parent secure SSAP experiment presence mismatch')
-    if (b'existing_authenticated_parent=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
+    if (b'existing_authenticated_parent=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
+    if (b'pcm_secure=1 scope=encrypted-PCM-candidate' in raw.read_bytes())!=a.pcm_secure:
+        raise RuntimeError('linked secure PCM policy mismatch')
     if (b'parent_auth_after_pcm=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
         raise RuntimeError('Parent authentication experiment presence mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
@@ -753,7 +767,7 @@ def main():
             raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
-        expected_profile=(b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
+        expected_profile=(b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
         if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
             raise RuntimeError('linked radio profile differs from explicit build selection')
@@ -794,7 +808,7 @@ def main():
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -822,7 +836,7 @@ def main():
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
-        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly),indent=2)+'\n')
+        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         if not any(line.endswith(' audio_iob_gfsk_airtime') and ' T ' in line for line in nm.splitlines()):
@@ -830,10 +844,11 @@ def main():
         (out/'iob-plan-link.json').write_text(json.dumps({
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
-    if a.parent_auth_after_pcm:
-        from parent_auth_evidence import linked_auth, linked_iso_install
-        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=True,material=True),indent=2)+'\n')
+    if parent_auth:
+        from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm
+        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure),indent=2)+'\n')
         (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly),indent=2)+'\n')
+        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -858,8 +873,9 @@ def main():
         'pcm_session_audit':a.pcm_session,
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
-        'parent_auth_existing_key':a.parent_auth_after_pcm,
-        'parent_auth_native_material':a.parent_auth_after_pcm,
+        'parent_auth_existing_key':parent_auth,
+        'pcm_secure_experiment':a.pcm_secure,
+        'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,

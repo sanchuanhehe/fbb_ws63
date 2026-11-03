@@ -2,6 +2,10 @@
  * Original programming still updates existing descriptors and SED links.
  * Owned preallocated nodes are intercepted only at their real native release. */
 #include "ws63_native_tx.h"
+#include "audio_ws63_profile.h"
+#ifdef WS63_AUDIO_PCM_SECURE
+#include "ws63_native_iob_config.h"
+#endif
 #include "ws63_native_iob.h"
 #include "ws63_native_work.h"
 #include "audio_radio_time.h"
@@ -87,6 +91,15 @@ static audio_result access(uint16_t h,uint32_t gen)
     if(!path.active || h!=path.handle) return AUDIO_E_STATE;
     return gen==path.generation?AUDIO_OK:AUDIO_E_STALE;
 }
+static int security_ok(const uint8_t *env,uint16_t handle,uint32_t generation)
+{
+    if(!env || env[264] || env[265])return 0;
+#ifdef WS63_AUDIO_PCM_SECURE
+    return encrypt_is_tx_mic_en(handle)==1 && ws63_native_iob_secure(handle,generation)==AUDIO_OK;
+#else
+    (void)generation;return !encrypt_is_tx_mic_en(handle);
+#endif
+}
 static void cancel_queued(void)
 {
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED) {
@@ -117,7 +130,7 @@ audio_result ws63_native_tx_resume(uint16_t h,uint32_t gen)
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
     if(r==AUDIO_OK && (!path.paused || !live()))r=AUDIO_E_STATE;
     if(r==AUDIO_OK && !empty())r=AUDIO_E_BUSY;
-    if(r==AUDIO_OK && (path.env[264] || path.env[265] || encrypt_is_tx_mic_en(h)))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && !security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK)path.paused=0;
     osal_irq_restore(k);return r;
 }
@@ -138,9 +151,9 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(path.active || path.preparing) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     if(!ws63_native_iob_tx_live(h,gen)) { osal_irq_restore(k);return AUDIO_E_STATE; }
     uint8_t *e=evt_task_comm_env_get(h),*lm=lm_comm_get_desc_env(h);
-    if(!e || !lm || e[264] || e[265] || encrypt_is_tx_mic_en(h)) { osal_irq_restore(k);return AUDIO_E_SECURITY; }
+    if(!e || !lm || !security_ok(e,h,gen)) { osal_irq_restore(k);return AUDIO_E_SECURITY; }
     if(list_size(e+240) || list_size(e+252)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
-    if(maximum>g_em_gle_tx_buff_data_size || maximum>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
+    if((uint32_t)maximum+AUDIO_WS63_MIC_BYTES>g_em_gle_tx_buff_data_size || (uint32_t)maximum+AUDIO_WS63_MIC_BYTES>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
     osal_irq_restore(k);audio_result r=AUDIO_OK;
@@ -153,10 +166,11 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
         s->buffer=em_alloc_gle_pri_tx_buff();
         if(!s->buffer) { r=AUDIO_E_NO_CREDIT;break; }
         s->offset=u16(s->buffer+4);
-        if(s->offset>g_em_size || g_em_size-s->offset<maximum) { r=AUDIO_E_DATA;break; }
+        if(s->offset>g_em_size || g_em_size-s->offset<(uint32_t)maximum+AUDIO_WS63_MIC_BYTES) { r=AUDIO_E_DATA;break; }
     }
     k=osal_irq_lock();
     if(r==AUDIO_OK && (!ws63_native_iob_tx_live(h,gen) || evt_task_comm_env_get(h)!=e || lm_comm_get_desc_env(h)!=lm)) r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && !security_ok(e,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK) { path.active=1;path.preparing=0; }
     osal_irq_restore(k);
     if(r!=AUDIO_OK) { release_resources();k=osal_irq_lock();memset(&path,0,sizeof(path));osal_irq_restore(k); }
@@ -200,7 +214,7 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const
     if(r==AUDIO_OK && (!ticket || !data || !len || len>path.maximum)) r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
     if(r==AUDIO_OK && path.paused)r=AUDIO_E_STATE;
-    if(r==AUDIO_OK && (path.env[264] || path.env[265] || encrypt_is_tx_mic_en(h))) r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && !security_ok(path.env,h,gen)) r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK && (deadline<=uapi_tcxo_get_us() || deadline<=path.not_before)) r=AUDIO_E_TIMEOUT;
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
@@ -247,7 +261,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.expired;
             ws63_native_work_notify();
         }
-        else if(path.env[264] || path.env[265] || encrypt_is_tx_mic_en(path.handle)) {
+        else if(!security_ok(path.env,path.handle,path.generation)) {
             s->state=DONE;s->result.result=AUDIO_E_SECURITY;
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.security;
             ws63_native_work_notify();

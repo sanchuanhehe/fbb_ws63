@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import linked_iso_install, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -36,6 +36,36 @@ class AuthEvidence(unittest.TestCase):
                     linked_iso_install(damaged+f'00004000 <foreign>:\n jal <{callee}>\n')
         with self.assertRaises(RuntimeError):
             linked_iso_install(text+'00004000 <reap_crypto>:\n jal <ws63_parent_crypto_retire_iob>\n')
+
+    def test_secure_candidate_requires_owned_path(self):
+        bodies={
+            'send_proposal':['ws63_parent_crypto_reserve_iob','ws63_native_iob_translate_owned'],
+            'work_open':['ws63_parent_crypto_reserve_iob','audio_ws63_pcm_peer_supported','ws63_native_channel_open_secure'],
+            'ws63_native_channel_open_secure':['open_owned'],
+            'open_owned':['ws63_native_iob_translate_owned'],
+            'ws63_native_channel_poll':['ws63_native_iob_translate_owned','ws63_native_iob_start_owned'],
+            'ws63_native_iob_start_owned':['ws63_native_iob_translate_owned','ws63_native_iob_start_configured'],
+            'security_ok':['ws63_native_iob_secure','encrypt_is_tx_mic_en'],
+            'ws63_native_iob_secure':['crypto_live'],
+            'audio_service_session_parent_prepare':['ws63_parent_crypto_ready'],
+        }
+        def render(rows):
+            return ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' jal <{callee}>\n' for callee in calls)+'\n'
+                           for i,(name,calls) in enumerate(rows.items()))
+        text=render(bodies)
+        self.assertTrue(all(linked_secure_pcm(text)['checks'].values()))
+        self.assertFalse(linked_secure_pcm(text)['full_acceptance'])
+        for caller,calls in bodies.items():
+            for callee in calls:
+                changed={key:list(values) for key,values in bodies.items()}
+                changed[caller].remove(callee)
+                with self.assertRaises(RuntimeError):linked_secure_pcm(render(changed))
+                changed['foreign']=[callee]
+                with self.assertRaises(RuntimeError):linked_secure_pcm(render(changed))
+        with self.assertRaises(RuntimeError):
+            linked_secure_pcm(text+'00008000 <security_ok>:\n jal <ws63_native_iob_secure>\n')
+        bodies['audio_service_session_parent_prepare'].append('ws63_parent_update_begin')
+        with self.assertRaises(RuntimeError):linked_secure_pcm(render(bodies))
 
     def test_parent_only(self):
         r = observe_parent_auth(GOOD, 1)

@@ -291,6 +291,9 @@ def analyze(out, *, result_path=None):
         if expected.get('pcm_period_switch_experiment'):
             from parent_update_evidence import period_switch_observation
             boards[sn]['period_switch_parent_observation']=period_switch_observation(raw,native_role)
+        if expected.get('pcm_secure_experiment'):
+            checks['secure_pcm_acceptance_implemented']=False
+            boards[sn]['secure_pcm_scope']='Experimental capture only; secure wire/install/MIC observation not yet integrated; retain legacy checks without waiving any gate'
         if expected.get('parent_auth_after_pcm_experiment'):
             from parent_auth_evidence import observe_parent_auth
             boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'],expected.get('parent_auth_existing_key',False))

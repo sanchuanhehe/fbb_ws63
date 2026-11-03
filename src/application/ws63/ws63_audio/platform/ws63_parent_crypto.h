@@ -25,6 +25,8 @@ void ws63_parent_crypto_invalidate(ws63_parent_crypto *,audio_result);
 /* Caller MUST first prove parent/native security record and queues retired. */
 audio_result ws63_parent_crypto_retire(ws63_parent_crypto *);
 int ws63_parent_crypto_cleared(const ws63_parent_crypto *);
+/* Task-only current authenticated parent/material admission. */
+audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation);
 /* Private Host construction APIs. proposed=0 selects the next valid type1
  * logical ID; nonzero validates the peer ID. Strictly increasing IDs within
  * one native key/IV epoch, excluding the parent's actual IV mask. Failed

@@ -1,5 +1,8 @@
 #include "ws63_service_channel.h"
 #include "audio_ws63_profile.h"
+#ifdef WS63_AUDIO_PCM_SECURE
+#include "ws63_parent_crypto.h"
+#endif
 #define OPEN_STR_(v) #v
 #define OPEN_STR(v) OPEN_STR_(v)
 const char *ws63_service_channel_open_profile(void)
@@ -221,7 +224,12 @@ static audio_result proposal(const ws63_service_channel *s,const ws63_iob_parent
 {
     uint32_t instant=(p->reference.remote_tick+(uint32_t)WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*
         p->reference.interval_ticks+AUDIO_WS63_INSTANT_PHASE_TICKS)&AUDIO_RADIO_MASK;
-    return audio_ws63_pcm_proposal(s->work.ap,s->role,s->logical_id,instant,w);
+    uint32_t id=s->logical_id;
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result r=ws63_parent_crypto_reserve_iob(s->acb,s->generation,s->work.epoch,0,&id);
+    if(r!=AUDIO_OK)return r;
+#endif
+    return audio_ws63_pcm_proposal(s->work.ap,s->role,id,instant,w);
 }
 static void open_timing_begin(ws63_service_channel *s,const audio_as_channel_request *r)
 {
@@ -317,9 +325,14 @@ static __attribute__((noinline)) audio_result send_proposal(ws63_service_channel
 {
     audio_result r;
 
-    r=proposal(s,p,&s->wire);if(r!=AUDIO_OK)return fail(s,r);
+    r=proposal(s,p,&s->wire);if(r==AUDIO_E_BUSY)return r;
+    if(r!=AUDIO_OK)return fail(s,r);
     ws63_native_iob_start_plan plan;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=ws63_native_iob_translate_owned(&s->wire,p,now,s->work.epoch,&plan);
+#else
     r=ws63_native_iob_translate(&s->wire,p,now,&plan);
+#endif
     if(r==AUDIO_E_BUSY)return r;
     if(r!=AUDIO_OK)return fail(s,r);
     r=ws63_native_llcp_send(s->acb,AUDIO_IOB_ESTABLISH,&s->wire);
@@ -384,7 +397,17 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,
             (void)audio_as_owner_channel_fault(s->owner,s->generation,s->work.epoch,s->fault);
             return retire(s);
         }
+#ifdef WS63_AUDIO_PCM_SECURE
+        if(s->role) {
+            uint32_t id=0;
+            r=ws63_parent_crypto_reserve_iob(s->acb,s->generation,s->work.epoch,s->wire.first_id,&id);
+            if(r==AUDIO_E_BUSY)return r;
+            if(r!=AUDIO_OK || id!=s->wire.first_id)return fail(s,r!=AUDIO_OK?r:AUDIO_E_SECURITY);
+        }
+        r=ws63_native_channel_open_secure(&s->native,s->work.epoch,&s->wire,&p);
+#else
         r=ws63_native_channel_open(&s->native,s->work.epoch,&s->wire,&p);
+#endif
         if(r==AUDIO_E_BUSY)return r;
         if(r!=AUDIO_OK)return fail(s,r);
     }

@@ -23,6 +23,29 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_secure_pair_and_no_unimplemented_reuse(self):
+        b={'pcm_secure_experiment':True,'pcm_session_audit':True}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'pcm_secure_experiment':False},{'pcm_secure_experiment':1},
+                {'parent_auth_after_pcm_experiment':True},{'pcm_recovery_experiment':True},
+                {'pcm_reconfigure_experiment':True},{'pcm_stop_test_node':1}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':b},peer_reset=True)
+
+    def test_secure_build_rejects_mixed_modes_before_work(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for extra in ([],['--pcm-session','--parent-auth-after-pcm'],
+                      ['--pcm-session','--initial-parent-interval-us','20000'],
+                      ['--pcm-session','--pcm-20ms-experiment'],['--pcm-session','--pcm-recovery']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused','--pcm-secure',*extra]), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_period_switch_pair_and_capture_budget(self):
         b={'pcm_period_switch_experiment':True,'pcm_reconfigure_experiment':True,
            'pcm_session_audit':True,'pcm_duration_ms':3000,'pcm_duration_explicit':True,

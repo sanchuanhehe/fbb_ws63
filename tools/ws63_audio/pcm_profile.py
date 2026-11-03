@@ -39,6 +39,14 @@ def paired(expected):
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     profile=paired(expected)
+    security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in security) or security[0]!=security[1]:
+        raise ValueError('matching explicit PCM security profiles required')
+    if security[0] and (profile[2] or peer_reset or any(b.get(k) for b in expected.values()
+            for k in ('parent_auth_after_pcm_experiment','pcm_recovery_experiment','pcm_restart_experiment',
+                      'pcm_reconfigure_experiment','pcm_period_switch_experiment','pcm_stop_test_node',
+                      'pcm_media_loss_node','pcm_fail_acquisition','hci_fragment_probe'))):
+        raise ValueError('secure candidate supports one10ms session without unimplemented fault/reuse modes')
     reconfigure=[b.get('pcm_reconfigure_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in reconfigure) or reconfigure[0]!=reconfigure[1]:
         raise ValueError('matching explicit reconfiguration modes required')

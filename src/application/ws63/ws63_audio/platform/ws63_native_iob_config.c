@@ -393,6 +393,17 @@ static audio_result crypto_live(const binding *b)
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation)
+{
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_SECURITY;
+    for(unsigned i=0;i<2;i++)if(slots[i].used && slots[i].handle==handle &&
+        slots[i].config.generation==generation && slots[i].config.crypto_epoch &&
+        slots[i].crypto_owned && slots[i].installed && !slots[i].failed &&
+        slots[i].env && evt_task_comm_env_get(handle)==slots[i].env) {
+        r=crypto_live(&slots[i]);break;
+    }
+    osal_irq_restore(k);return r;
+}
 static int matches(binding *b)
 {
     const uint8_t *e=b->env; const ws63_native_iob_config *c=&b->config;

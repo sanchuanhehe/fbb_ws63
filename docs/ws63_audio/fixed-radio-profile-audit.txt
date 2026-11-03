@@ -42,9 +42,10 @@ artifacts/ws63-audio/host-parent-reservation-guard-20261103-r1/。
 本次只提交保护修复、回归测试和说明；已有12个文件的安全候选修改、.gitignore及
 20个tools/iso_probe未跟踪文件保持未提交。核对主机进程无在途WS63实验，未停止服务。
 
-当前工作区的WS63_AUDIO_PCM_SECURE拟采用24/48槽、4B MIC和私有crypto_epoch；
-它仍是未完成候选，正常鉴权前置、能力/协商/安装/观测全链尚未接齐。本次不把这些
-修改混入提交，不把通过默认模型当成其支持证据。安全主线继续，不能只改23为24。
+后续安全接入里程碑将WS63_AUDIO_PCM_SECURE落实为显式--pcm-secure实验构建：
+24/48槽、4B MIC和私有crypto_epoch已贯通；不属于默认能力。107主机组及两端/
+明文SDK通过，尚未据此声称无线支持；详见secure-pcm-entry.txt。上文12个在途
+文件的描述属于18818ffc保护修复提交时状态，安全里程碑单独提交。
 
 历史审计b748dbcfe合并过重复文档；旧缺陷、纠正和证据仍保留在下文及Git历史。
 旧文可只读查看：git show 22210453fe:docs/ws63_audio/fixed-radio-profile-audit.txt。

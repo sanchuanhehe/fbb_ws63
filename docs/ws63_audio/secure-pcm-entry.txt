@@ -1,0 +1,89 @@
+正常鉴权前置与加密PCM候选接入（M4未验收）
+==========================================
+2026-11-03；基线18818ffc3563d34a9f19e7d0c0aa5475c25baae7。
+Goal ACTIVE。此里程碑接通显式候选，不宣称安全/质量/恢复或完整M4通过。
+此前a2f356146仅有私有构造安装；本次将正常服务入口和实际TX所有者接到它。
+
+协议及所有权
+------------
+--pcm-secure仅接受16kHz/LE16/单声道320B/10ms、60ms缓存、两个原生credit。
+默认明文profile及--parent-auth-after-pcm对照入口保留。安全候选不支持20ms、
+重配置/重连/启停复用及故障混合构建；这些仍是原目标中的未完成工作，不取消验收。
+候选建立时要求原父周期已经10ms，不能调用尚未验证的加密父周期更新。
+
+控制顺序：绑定真实LLCP父身份 -> 绑定私有材料owner -> 暴露SSAP服务 -> 正常
+发现/能力读取 -> 正常SDK鉴权请求/通知/实时父状态与材料封存 -> 配置媒体会话。
+将材料owner放在服务暴露之前，避免先完成发现的一端发起鉴权时，另一端还未绑定。
+沿用原生SK/IV消费者，不读取SDK长期link_key、不打印密钥、不注入两端调试参数。
+
+新增arm_before_media只允许从未绑定且空闲的媒体owner，或者原严格同代次退休
+屏障通过的owner。鉴权begin和retire重复检查该屏障；失败于媒体创建前也可经
+真实父/通知/SM记录消失后退休。此前media_quiescent合同不放宽，不清零旧代次。
+当前仅单次尝试，完整SM迟到生产者及新代次复用仍未证明。
+
+G从私有材料owner申请单调、不重复的合法IOB身份；T校验收到的身份并绑定自己的
+已接受OPEN epoch。BUSY有界查找重试不重置原事务超时。proposal、peer子集、
+translate_owned、原生安装共用该wire及crypto_epoch；公开句柄仍不暴露原生指针。
+
+安全profile v4：327B完整PHY数据 +4B MIC =2754us，后续125us间隔取整为24槽，
+双向48槽/6000us，组80槽。保持刚修正的T实际预约前1000us、后500us保护；
+T原生预约52槽，G48槽。未按裸速率缩放、未删除父周期整除/相位/容量检查。
+现有本机ROM/Controller证据及标准来源见parent-crypto-material.txt、security-abi.txt
+和fixed-radio-profile-audit.txt；不把Hi3322/3372字段当成WS63 ABI。
+
+TX open/resume/submit/ISR producer检查实际私有owner和SED cipher/MIC状态；
+任务分配完成后、发布前再检查，安全变化时释放未发布资源。EM容量包含4B MIC余量。
+ISR仍有界，不调用Host安全列表或应用回调。安全故障取消本地未下交项并冻结后续
+提交；已安全退休的资源照常回credit。资源退休/空口结果/对端交付仍分账，
+UNCONFIRMED不改为成功、失败或超时。重复init/计数器重置/部分安装保留资源等
+沿用a2f356146私有安装屏障。
+
+验证与证据
+----------
+主机：host-pre-media-auth-20261103-r3，107/107 ASan+UBSan通过。
+新增前置鉴权/取消/创建前失败退休、实际空闲屏障、secure profile→wire→带epoch
+计划与MIC/父窗口预算、TX MIC容量/分配中安全变化/运行期失效/credit退休模型。
+构造/SM/Controller/时钟仍有桩；不能由模型证明密钥一致、MIC方向或无线可靠性。
+r1两组失败是空owner测试未设原严格屏障所需task；r2一组失败是测试在已锁存原生
+故障后仍期待SECURITY而非STATE。均保留原始日志；生产故障锁存语义没有放宽。
+工具：127项evidence测试、25项profile/stack测试通过（含缺失/移位/重复链接边、
+混合安全构建和未实现复用拒绝）。工具不操作设备。
+
+SDK构建（均未自动烧录）：
+- build-secure-pcm-entry-node1-20261103-r2，SHA256
+  944771528d214f2a197f3e338b70f1f123081574f70fd65c33040e2b502954b7
+- build-secure-pcm-entry-node2-20261103-r1，SHA256
+  f9a90cf4cf20f2ca0e23cd3a410614c3d3518d7780c64b5c64534b93095bd326
+- build-secure-pcm-entry-baseline-20261103-r1（明文对照），SHA256
+  f1c1bca025a77d325daeb1ee222f3b1dccd9f7f66a4070b5cac566d11aa97bdd
+哈希均为ws63-audio-sign.bin。原始构建输出、ELF/map/源码/manifest在各目录。
+node1-r1已编译但在旧公共PCM审计失败：安全分支不再进入明文父周期更新begin。
+没有追认该轮成功。r2独立构建以真实私有ready校验及禁止未实现更新的安全检查通过。
+真实链接：前置鉴权25边、私有安装9边、secure数据路径15项，以及原Host/LLCP/
+公开PCM审计。不能从符号名存在推断实际执行。
+
+栈：stack-secure-pcm-entry-20261103-r2；所选OPEN/提案路径保留2480B、构造路径
+2656B，已检查全部边并处理尾调用；不是全调用图峰值，未含ROM/间接调用/上下文。
+静态音频组件SRAM输入段79350B，其中可写79336B；非SRAM代码/只读125245B。
+不含对齐、厂商内存、动态分配、任务栈、Controller EM，不能相加当作整机RAM。
+原8KiB任务栈/7KiB阶段余量门槛保持，仍需硬件各阶段水位。
+
+复现（工作区根目录，使用新输出名）
+----------------------------------
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_stack_audit
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-secure --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+N=1/2分别构建；明文对照省略--pcm-secure。build不复位/烧录；工具README说明
+已授权serial_flash和control_campaign的设备写入/复位副作用。
+证据汇总：artifacts/ws63-audio/secure-pcm-entry-evidence-20261103-r1/；commit.json
+记录源码提交，evidence-index.json保存原始记录/来源/构建/工具哈希。
+
+尚未完成，继续执行
+------------------
+本里程碑提交时无新硬件结果。下一步两板短测真实鉴权→协商→安装→正式PCM回调，
+随后交换角色，检查完整清理。新增采集metadata明确secure候选；当前分析器保留
+显式secure_pcm_acceptance_implemented=false，不允许明文判据误报安全通过。
+需补真实安全wire/安装/MIC独立观测，不将此工具边界当成无线失败的根因。
+加密方向/nonce一致性、错误密钥/MIC、异常停止/自动恢复/完整SM复用、20ms分片、
+普通SLE、校准时延、99.9%交付、1h/24h/1000启停/100故障及控制服务仍按M0～M5。

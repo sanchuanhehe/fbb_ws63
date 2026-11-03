@@ -9,11 +9,15 @@
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void put32(uint8_t *p,uint32_t v) { put16(p,(uint16_t)v);put16(p+2,(uint16_t)(v>>16)); }
 
-audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *parent,
-    uint64_t now,ws63_native_iob_start_plan *out)
+audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_iob_parent *parent,
+    uint64_t now,uint32_t crypto_epoch,ws63_native_iob_start_plan *out)
 {
     if(!w || !parent || !out) return AUDIO_E_ARGUMENT;
-    if(parent->protection) return AUDIO_E_SECURITY; /* authenticated ISO not yet implemented */
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(!crypto_epoch || parent->protection!=0xf00u)return AUDIO_E_SECURITY;
+#else
+    if(crypto_epoch || parent->protection)return AUDIO_E_SECURITY;
+#endif
     if(parent->map_pending) return AUDIO_E_BUSY;
     const audio_radio_reference *r=&parent->reference;
     if(!r->interval_ticks || r->interval_ticks>65535u || !parent->timeout_native || parent->address_type>1 || !parent->duration_88_ticks ||
@@ -26,7 +30,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     /* Generic/diagnostic native capacity stays distinct from the service profile.
      * Formal service proposals are selected and matched by audio_ws63_profile. */
     audio_iob_limits limits={.airtime=audio_iob_gfsk_airtime,.max_sdu=AUDIO_MAX_SDU,
-        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u,.frame_mask=1,
+        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,.frame_mask=1,
         .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
     ws63_native_iob_start_plan p={0};
     audio_result result=audio_iob_plan_build(w,r->role,r,r->generation,now,&limits,&p.plan);
@@ -52,7 +56,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
        (uint64_t)p.phase_us+p.plan.occupied_us+AUDIO_WS63_GUARD_AFTER_US>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
     uint32_t reservation=(p.plan.occupied_us+124u)/125u+advance;
     if(reservation>UINT16_MAX || v->first_max_time>511) return AUDIO_E_UNSUPPORTED;
-    p.config=(ws63_native_iob_config){.generation=r->generation,.shared_pid=v->first_id,
+    p.config=(ws63_native_iob_config){.generation=r->generation,.crypto_epoch=crypto_epoch,.shared_pid=v->first_id,
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
         .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1,
@@ -69,6 +73,10 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     put16(legacy+72,p.plan.anchor.fine_us);
     *out=p;return AUDIO_OK;
 }
+
+audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *p,
+    uint64_t now,ws63_native_iob_start_plan *out)
+{ return ws63_native_iob_translate_owned(w,p,now,0,out); }
 
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint32_t ws63_test_radio_clock_read(void);
@@ -107,14 +115,14 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
     }
     return AUDIO_OK;
 }
-audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *wire,
-    const ws63_iob_parent *parent,ws63_native_iob_build *out)
+audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,uint32_t crypto_epoch,ws63_native_iob_build *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
     *out=(ws63_native_iob_build){.handle=UINT16_MAX,.native_status=-1};
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     ws63_native_iob_start_plan plan;
-    audio_result r=ws63_native_iob_translate(wire,parent,uapi_tcxo_get_us(),&plan);
+    audio_result r=ws63_native_iob_translate_owned(wire,parent,uapi_tcxo_get_us(),crypto_epoch,&plan);
     if(r!=AUDIO_OK) return r;
     audio_radio_reference current;r=ws63_native_llcp_parent_validate(parent,&current);
     if(r!=AUDIO_OK) return r;
@@ -126,3 +134,7 @@ audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *wire,
     }
     return r;
 }
+
+audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *w,
+    const ws63_iob_parent *p,ws63_native_iob_build *out)
+{ return ws63_native_iob_start_owned(w,p,0,out); }

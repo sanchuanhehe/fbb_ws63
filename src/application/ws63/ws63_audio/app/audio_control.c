@@ -1003,8 +1003,12 @@ void ws63_audio_control_init(void)
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_PARENT_AUTH
+#ifdef WS63_AUDIO_PCM_SECURE
+    osal_printk("[AUDIOCTRL] SECURITY_POLICY pcm_secure=1 scope=encrypted-PCM-candidate irq=0\r\n");
+#else
     osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
     osal_printk("[AUDIOCTRL] SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0\r\n");
+#endif
     osal_printk("[AUDIOCTRL] SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0\r\n");
 #endif
 
@@ -1051,6 +1055,12 @@ void ws63_audio_control_poll(void *unused)
     errcode_t enable_status=mailbox.enable_status,info_status=mailbox.info_status,discovery_status=mailbox.discovery_status;
     uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
     osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(parent_auth.state==WS63_AUTH_CONFIRMED && stage>0 && stage<9 && connected) {
+        audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+        if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY)fail("pcm_parent_security",(unsigned)auth);
+    }
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
     audio_result channel_poll=audio_service_session_channel_poll();
@@ -1174,6 +1184,23 @@ void ws63_audio_control_poll(void *unused)
         stage=5; deadline=t+35000;
     } else if(stage==5 && info_done && server_done) {
         if(!check(info_status,"exchange_info_callback") || mtu!=251) { if(stage!=99) fail("negotiated_mtu",mtu); return; }
+#ifdef WS63_AUDIO_PCM_SECURE
+        /* Arm before publishing SSAP service ownership: the other board may
+         * finish discovery first and initiate normal pairing immediately. */
+        if(!(attempt_acquired&ACQUIRED_LLCP)) {
+            audio_result parent=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
+            if(parent!=AUDIO_OK) { fail("llcp_bind",(unsigned)parent);return; }
+            attempt_acquired|=ACQUIRED_LLCP;
+            osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
+        }
+        if(parent_auth.state==WS63_AUTH_IDLE) {
+            audio_result auth=ws63_parent_auth_arm_before_media(&parent_auth,conn,native_acb,generation,&peer);
+            if(auth==AUDIO_E_BUSY || auth==AUDIO_E_STALE)return;
+            if(auth!=AUDIO_OK) { fail("parent_auth_arm",(unsigned)auth);return; }
+            osal_printk("[AUDIOCTRL] PARENT_AUTH_INITIAL generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u irq=0\r\n",
+                generation,conn,native_acb,parent_auth.initial_authenticated,parent_auth.encrypted,parent_auth.protection);
+        }
+#endif
         audio_result r=ws63_native_ssap_bind_peer(peer.addr,generation,&method_ops,&lcid);
         if(r==AUDIO_E_BUSY) return;
         if(r!=AUDIO_OK) { fail("bind",(unsigned)r); return; }
@@ -1198,6 +1225,7 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #endif
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
+#ifndef WS63_AUDIO_PCM_SECURE
         r=ws63_native_llcp_bind_peer(peer.addr,generation,llcp_event,NULL,&native_acb,&native_role);
         if(r!=AUDIO_OK) { fail("llcp_bind",(unsigned)r);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1205,6 +1233,7 @@ void ws63_audio_control_poll(void *unused)
         ACQUISITION_PROBE(4);
 #endif
         osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
+#endif
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         audio_iob_lifecycle_bind(native_acb,native_role,generation);
 #endif
@@ -1224,6 +1253,17 @@ void ws63_audio_control_poll(void *unused)
         if(property_peer==AUDIO_E_BUSY)return;
         if(property_peer!=AUDIO_OK) { fail("property_peer",(unsigned)property_peer);return; }
 #endif
+#ifdef WS63_AUDIO_PCM_SECURE
+        if(parent_auth.state==WS63_AUTH_ARMED) {
+            audio_result auth=ws63_parent_auth_begin(&parent_auth,WS63_AUDIO_CONTROL_NODE==1,uapi_tcxo_get_us());
+            if(auth==AUDIO_E_BUSY)return;
+            if(auth!=AUDIO_OK) { fail("parent_auth_begin",(unsigned)auth);return; }
+            osal_printk("[AUDIOCTRL] PARENT_AUTH_REQUEST generation=%u conn=%u acb=%u initiator=%u accepted=1 irq=0\r\n",
+                generation,conn,native_acb,parent_auth.initiator);
+            stage=11;deadline=t+12000;return;
+        }
+        if(parent_auth.state!=WS63_AUTH_CONFIRMED) { fail("parent_auth_before_media",(unsigned)parent_auth.state);return; }
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
         audio_result session=audio_service_session_bind(lcid,generation,audio_service_properties_peer_media());
         if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
@@ -1242,7 +1282,7 @@ void ws63_audio_control_poll(void *unused)
         session=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("parent_prepare",(unsigned)session);return; }
-#ifdef WS63_AUDIO_PARENT_AUTH
+#if defined(WS63_AUDIO_PARENT_AUTH) && !defined(WS63_AUDIO_PCM_SECURE)
         session=ws63_parent_auth_arm(&parent_auth,conn,native_acb,generation,&peer);
         if(session==AUDIO_E_BUSY || session==AUDIO_E_STALE)return;
         if(session!=AUDIO_OK) { fail("parent_auth_arm",(unsigned)session);return; }
@@ -1335,7 +1375,7 @@ void ws63_audio_control_poll(void *unused)
         }
 #endif
         if(!pcm_result)return;
-#ifdef WS63_AUDIO_PARENT_AUTH
+#if defined(WS63_AUDIO_PARENT_AUTH) && !defined(WS63_AUDIO_PCM_SECURE)
         /* A successful protocol RELEASE alone is insufficient. Close the local
          * service only after actual native/media retirement, prohibiting new
          * configurations while the parent changes its security state. */
@@ -1396,7 +1436,11 @@ void ws63_audio_control_poll(void *unused)
             generation,conn,native_acb,parent_auth.authenticated,parent_auth.encrypted,parent_auth.protection,
             parent_auth.auth_seen,parent_auth.pair_seen,parent_auth.api_status,parent_auth.auth_status,parent_auth.pair_status,
             (unsigned long long)(parent_auth.completed_us-parent_auth.requested_us));
+#ifdef WS63_AUDIO_PCM_SECURE
+        stage=6;deadline=t+35000;return; /* configure only after real security */
+#else
         stage=12;deadline=t+3000;
+#endif
     } else if(stage==12 || stage==13) {
         /* Do not count a borrowed read callback as verified protected traffic:
          * recheck exact live parent security before issuing AND accepting it. */

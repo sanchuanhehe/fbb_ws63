@@ -157,6 +157,12 @@ static audio_result live_parent(uint16_t acb,uint32_t generation)
                                gle_sm_link_is_encrypted(acb)!=1)))return invalidate(p,AUDIO_E_SECURITY);
     return AUDIO_OK;
 }
+audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();audio_result r=live_parent(acb,generation);
+    osal_irq_restore(k);return r;
+}
 static audio_result identity(uint32_t id,uint32_t *mask)
 {
     audio_result r=audio_iob_syncword_validate(id,0);uint32_t words[2];

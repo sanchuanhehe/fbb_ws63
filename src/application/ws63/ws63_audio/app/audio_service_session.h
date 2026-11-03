@@ -72,6 +72,9 @@ audio_result audio_service_session_quiescent(uint32_t parent_generation);
 /* Same exact media ownership checks, before the manager closes LLCP/SSAP.
  * OK certifies neither control teardown nor the public PCM pools. */
 audio_result audio_service_session_media_quiescent(uint32_t parent_generation);
+/* Pre-media security may use a never-bound empty owner. After any bind, the
+ * existing exact-generation media retirement barrier still applies. No reset. */
+audio_result audio_service_session_security_quiescent(uint32_t parent_generation);
 /* For an acquired service owner before public Host attachment. Wait for real
  * SSAP drain, then close owner/channel; cannot discard accepted media work. */
 audio_result audio_service_session_retire_prehost(uint16_t lcid,uint32_t generation);

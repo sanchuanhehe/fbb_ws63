@@ -23,9 +23,14 @@ typedef struct {
     ws63_parent_auth_state state;
     uint8_t issuing,initiator,auth_seen,pair_seen,notification_error;
     uint8_t crypto_algo,key_deriv_algo,integr_chk_ind,is_bond;
-    uint8_t authenticated,encrypted,initial_authenticated;
+    uint8_t authenticated,encrypted,initial_authenticated,before_media;
 } ws63_parent_auth;
 audio_result ws63_parent_auth_arm(ws63_parent_auth *,uint16_t connection,
+    uint16_t acb,uint32_t generation,const sle_addr_t *peer);
+/* Bind private material before exposing the peer service so an early remote
+ * pairing cannot run before its material owner exists. Empty/retired media only;
+ * errors and cancellation retain this mode for the same retirement barrier. */
+audio_result ws63_parent_auth_arm_before_media(ws63_parent_auth *,uint16_t connection,
     uint16_t acb,uint32_t generation,const sle_addr_t *peer);
 /* Requires actual audio service/native IOB retirement, not just RELEASE reply.
  * initiate=1 issues sle_pair_remote_device; 0 waits for the peer. Both use the

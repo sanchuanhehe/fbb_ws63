@@ -439,8 +439,25 @@ static void follow_failure_test(void)
         assert(audio_service_session_quiescent(generation)==AUDIO_OK);
     }
 }
+static void empty_security_barrier(void)
+{
+    assert(audio_service_session_security_quiescent(0)==AUDIO_E_ARGUMENT);
+    assert(audio_service_session_security_quiescent(1)==AUDIO_OK);
+    irq=1;assert(audio_service_session_security_quiescent(1)==AUDIO_E_CONTEXT);irq=0;
+#define HELD(field) do { field=1;assert(audio_service_session_security_quiescent(1)!=AUDIO_OK);field=0; } while(0)
+    HELD(owner.active);HELD(owner.queued);HELD(owner.dispatching);HELD(owner.inflight);
+    HELD(channel.bound);HELD(channel.native.owned);HELD(channel.native.polling);
+    HELD(channel.native.build.retained);HELD(channel.tx_open);HELD(channel.rx.stats.used);
+    HELD(channel.rx.busy);HELD(channel.rx_epoch_active);HELD(deferred.active);HELD(peer.pending);
+    HELD(follow.waiting);
+#undef HELD
+    owner.generation=2;channel.task=tid;
+    assert(audio_service_session_security_quiescent(1)==AUDIO_E_STALE);owner.generation=0;channel.task=0;
+    session_task=tid+1;assert(audio_service_session_security_quiescent(1)==AUDIO_E_CONTEXT);session_task=0;
+}
 int main(void)
 {
+    empty_security_barrier();
     /* Retain the common helpers in this test's compiled boundary fixture. */
     (void)setup;(void)method;
     audio_ssap_ops server_ops={.in_task=server_task,.send=server_send,.access=server_access,
@@ -681,6 +698,8 @@ int main(void)
     audio_service_session_close();assert(!owner.active && !channel.bound && delivered==2);
     parent_alive=1;
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
+    assert(audio_service_session_security_quiescent(1)==AUDIO_OK);
+    assert(audio_service_session_security_quiescent(2)==AUDIO_E_STALE);
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK); /* safe to start control detach, not rearm */
     assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY); /* LLCP not closed */
     llcp_quiet=AUDIO_OK;assert(audio_service_session_quiescent(1)==AUDIO_E_BUSY);
