@@ -4,7 +4,7 @@
 #include <string.h>
 uint8_t ws63_test_em[4096];
 uint32_t g_em_size=sizeof(ws63_test_em);
-uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=640;
+uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=642;
 static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
 static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
 static unsigned security_loss_at;
@@ -48,7 +48,12 @@ void *em_alloc_gle_pri_tx_buff(void)
     if(alloc_calls==failed_at)return NULL;
     if(alloc_calls==retire_at)live=0;
     if(alloc_calls==security_loss_at)mic=0;
-    for(unsigned n=0;n<2;n++)if(!buffer_used[n]) { buffer_used[n]=1;p16(buffers[n]+4,(uint16_t)(512+n*1024));return buffers[n]; }
+    for(unsigned n=0;n<2;n++)if(!buffer_used[n]) {
+        buffer_used[n]=1;
+        /* Match ROM: adjacent allocation blocks, two bytes of headroom. */
+        p16(buffers[n]+4,(uint16_t)(512+n*g_em_gle_tx_buff_data_size+2));
+        buffers[n][6]=(uint8_t)n;buffers[n][7]=1;return buffers[n];
+    }
     assert(0);return NULL;
 }
 void em_free_txpd(void *p)
@@ -388,7 +393,7 @@ int main(void)
     failed_at=0;retire_at=4;alloc_calls=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_STALE);live=1;retire_at=0;
     mic=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);mic=0;
-    g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=640;
+    g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=642;
     legacy_queue=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY);legacy_queue=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     ws63_native_tx_stats resources;ws63_native_tx_stats_get(&resources);

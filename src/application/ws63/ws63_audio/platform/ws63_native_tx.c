@@ -40,7 +40,7 @@ extern uint32_t list_size(const void *);
 enum { FREE,QUEUED,INFLIGHT,DONE };
 typedef struct {
     uint8_t *node,*aux,*buffer;
-    uint16_t offset,index;
+    uint16_t offset,index,capacity;
     uint8_t state;
     uint64_t deadline,order;
     ws63_native_tx_result result;
@@ -156,7 +156,12 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     uint8_t *e=evt_task_comm_env_get(h),*lm=lm_comm_get_desc_env(h);
     if(!e || !lm || !security_ok(e,h,gen)) { osal_irq_restore(k);return AUDIO_E_SECURITY; }
     if(list_size(e+240) || list_size(e+252)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
-    if((uint32_t)maximum+AUDIO_WS63_MIC_BYTES>g_em_gle_tx_buff_data_size || (uint32_t)maximum+AUDIO_WS63_MIC_BYTES>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
+    /* Pinned ROM em_tx_buff_init(0x1381f8): node+4 is block+2;
+     * data_size is the block stride, not payload capacity from that address.
+     * Preserve this headroom; no cipher-address/alignment assumption here. */
+    uint32_t required=(uint32_t)maximum+AUDIO_WS63_MIC_BYTES;
+    uint16_t stride=g_em_gle_tx_buff_data_size;
+    if(required+2u>stride || required>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
     osal_irq_restore(k);audio_result r=AUDIO_OK;
@@ -169,7 +174,8 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
         s->buffer=em_alloc_gle_pri_tx_buff();
         if(!s->buffer) { r=AUDIO_E_NO_CREDIT;break; }
         s->offset=u16(s->buffer+4);
-        if(s->offset>g_em_size || g_em_size-s->offset<(uint32_t)maximum+AUDIO_WS63_MIC_BYTES) { r=AUDIO_E_DATA;break; }
+        s->capacity=(uint16_t)(stride-2u);
+        if(s->offset>g_em_size || g_em_size-s->offset<required) { r=AUDIO_E_DATA;break; }
     }
     k=osal_irq_lock();
     if(r==AUDIO_OK && (!ws63_native_iob_tx_live(h,gen) || evt_task_comm_env_get(h)!=e || lm_comm_get_desc_env(h)!=lm)) r=AUDIO_E_STALE;
@@ -290,7 +296,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
                 .status=u16(pd+8),.control=u16(pd+2),.event=s->result.native_event,
                 .counter=s->result.wire_counter};
             size_t available=g_em_size-s->offset;
-            if(available>g_em_gle_tx_buff_data_size)available=g_em_gle_tx_buff_data_size;
+            if(available>s->capacity)available=s->capacity;
             ws63_pcm_layout_capture(WS63_LAYOUT_TX,&m,
                 (const volatile uint8_t *)(EM_BASE+s->offset),available);
 #endif

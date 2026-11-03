@@ -22,6 +22,11 @@ libraries and the saved hash-pinned ROM only; no device, flash or reset. Output
 includes tx-buffer-allocation-rom.asm and result.json under artifacts/NEW.
 The ROM's block+2 allocation is evidence to investigate, not proof that cipher
 DMA rounds addresses or that changing alignment alone fixes encrypted PCM.
+The native TX owner now reserves the ROM block's two-byte headroom when
+checking capacity and limiting captures. `test_host.py NEW --sanitize` includes
+plain/secure exact-capacity and adjacent-block regressions; no device access.
+Boundary failures and SDK evidence: tx-block-capacity-evidence-20261103-r1.
+This does not change radio slots, RX offsets or claim an encrypted PCM fix.
 
 First invalid PCM observations
 ------------------------------

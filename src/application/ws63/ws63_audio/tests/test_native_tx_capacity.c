@@ -1,0 +1,68 @@
+/* Real owner/capture code with adjacent ROM-style allocation blocks.
+ * This is a capacity/ownership model, not a cipher alignment or RF model. */
+#define main retained_tx_fixture
+#include "test_native_tx.c"
+#undef main
+#include "audio_ws63_profile.h"
+#include "ws63_pcm_layout.h"
+#include <stdarg.h>
+#ifdef WS63_AUDIO_PCM_SECURE
+audio_result ws63_native_iob_secure(uint16_t h,uint32_t gen)
+{ assert(depth && h==1 && gen==11);return AUDIO_OK; }
+#endif
+static char output[4096];
+static size_t used;
+int osal_printk(const char *fmt,...)
+{
+    assert(!irq && !depth);
+    va_list ap;va_start(ap,fmt);
+    int n=vsnprintf(output+used,sizeof(output)-used,fmt,ap);va_end(ap);
+    assert(n>=0 && (size_t)n<sizeof(output)-used);used+=(size_t)n;return n;
+}
+static void clean(void)
+{
+    ws63_native_tx_stats stats;ws63_native_tx_stats_get(&stats);
+    assert(!stats.reserved_buffers && !stats.reserved_txpd);
+    for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
+}
+int main(void)
+{
+    env[351]=env[353]=1;mic=AUDIO_WS63_MIC_BYTES?1:0;
+    const uint16_t sizes[]={1,320,640};
+    for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);i++) {
+        uint16_t size=sizes[i],minimum=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+2u);
+        for(unsigned stride=0;stride<minimum;stride++) {
+            g_em_gle_tx_buff_data_size=(uint16_t)stride;
+            unsigned calls=alloc_calls;
+            assert(ws63_native_tx_open(1,11,size)==AUDIO_E_UNSUPPORTED);
+            assert(alloc_calls==calls);clean();
+        }
+        g_em_gle_tx_buff_data_size=minimum;
+        assert(ws63_native_tx_open(1,11,size)==AUDIO_OK);
+        /* Full PCM copy must not alter the next block or our two head bytes. */
+        uint8_t data[640];memset(data,0x63,sizeof(data));
+        memset(ws63_test_em+512,0xa5,2u*minimum);
+        assert(ws63_native_tx_submit(1,11,1,data,size,10000)==AUDIO_OK);
+        assert(!memcmp(ws63_test_em+514,data,size));
+        assert(ws63_test_em[512]==0xa5 && ws63_test_em[513]==0xa5);
+        for(unsigned j=512u+minimum;j<512u+2u*minimum;j++)assert(ws63_test_em[j]==0xa5);
+        retired_close();clean();live=present=1;
+    }
+    /* EM's outer bound is independent of the per-block bound. */
+    g_em_gle_tx_buff_data_size=(uint16_t)(322u+AUDIO_WS63_MIC_BYTES);
+    g_em_size=514u+320u+AUDIO_WS63_MIC_BYTES-1u;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();g_em_size=sizeof(ws63_test_em);
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit(1,11,1,data,320,10000)==AUDIO_OK);
+    program();returned(0,0);ws63_native_tx_result result;
+    assert(ws63_native_tx_take(1,11,&result)==AUDIO_OK && result.result==AUDIO_E_TX_UNCONFIRMED);
+    retired_close();clean();ws63_pcm_layout_report();
+    assert(strstr(output,"tx=1 rx=0"));
+#ifdef WS63_AUDIO_PCM_SECURE
+    assert(strstr(output,"length=320 extent=324 "));
+#else
+    assert(strstr(output,"length=320 extent=320 "));
+#endif
+    puts("TX headroom, MIC, exact capacity, rollback and capture bounds: models only");return 0;
+}

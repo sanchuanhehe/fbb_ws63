@@ -397,3 +397,32 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest test_bad_pcm_evidence
 python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/first-bad-pcm-hardware-evidence-20261103-r1/evidence-index.json
 完整采集命令在该目录commands.json，重新执行会复位两板，必须使用新输出名。
 原M0～M5 ACTIVE；角色交换、正确内容、安全负面、恢复、SLE和长测继续未完成。
+
+TX块容量修复（aea7b4f9后的独立小里程碑，未烧录）
+---------------------------------------------
+依据上述ROM分配器证据，原生TX准入原把data_size当作node+4后可用字节数，
+漏扣2B头部预留。现在要求maximum+MIC+2 <= stride，逐slot保存stride-2容量；
+专用捕获也限制在本slot容量及EM范围内，不能读到相邻块。地址、载荷、线上长度、
+profile、credit及RX解释均不变，未据此认定或修复加密错位。
+例如320B+4B MIC：324/325B步长拒绝，326B才通过静态容量检查；640B明文
+需要至少642B。运行时分配失败仍为NO_CREDIT，EM边界不合法仍为DATA；分配后
+父连接及安全复核保留。固定协议配置子集没有扩大，实际EM不足不伪装成无线成功。
+
+测试使用相邻ROM式块和block+2地址，覆盖1/320/640B、全部不足步长、精确边界、
+相邻块哨兵、EM末端、MIC、失败回收和真实TX采样extent。旧源码两种编译分支均
+复现断言失败，见tx-block-capacity-before-20261103-r1。首轮host r1失败3组：
+旧20ms夹具仅给640B步长却要求640B载荷，已改为642B；失败日志保留。r2最终
+124/124 ASan+UBSan主机组通过。模型不代表空口、密码引擎或实际DMA越界已复现。
+
+SDK：build-tx-block-capacity-{secure,plain}-20261103-r1，两种入口构建通过。
+签名镜像SHA256：
+secure edf36a8625350eeba1f7a872afab8b930b7a62a60df9d57b87203f726146f2a8
+plain  c667942601cb34f1693f01d5705d887ffdea21deb3e9df1ee74a6096894b1f7c
+stack-tx-block-capacity-20261103-r1：选定OPEN入口累计2480B；组件SRAM输入
+81151B/writable81137B不变（slot容量字段使用原结构体填充），非SRAM代码/只读
+127090B。不含完整ROM/ISR峰值、任务栈/堆/EM，不代表完整内存预算。
+没有新硬件测试；设备仍为901b9547失败候选。下一步验证加密读取地址及原生布局，
+保持正式回调验收、完整PCM与MIC长度，不通过跳字节或补造尾部改写结果。
+证据/源码/命令/构建/commit：tx-block-capacity-evidence-20261103-r1。
+复现：python3 tools/ws63_audio/test_host.py NEW --sanitize（仅主机）；SDK命令在
+对应manifest，build_audio只构建，不烧录/复位。M0～M5继续ACTIVE。
