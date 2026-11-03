@@ -303,3 +303,10 @@ V6双向13槽，完整FORMAT/manifest依赖校验；76工具模型、两端SDK�
 校准不报告吞吐/跨端时延。78工具测试通过不等于硬件通过。证据、镜像哈希及未覆盖边界
 见pcm1440-single-sdu.md C节和pcm1440-hardware-failure-evidence-20261104-r1。
 最终48k24 stereo5ms/30ms、真实AUTO与原M0～M5继续未完成，goal ACTIVE。
+
+
+1440B有界RX观测0cc11f4f真机G305/T301：正式RX/消费1/1与100/100，内容/重复0，但
+G持续故障、补零93；最终所列池0/credit2。G两条原生队列记录都在约955/1682us内出队
+并通过Host准入，服务同步门控丢1条；不是Host积压/stale造成此轮持续接收失败。
+优先追进队列前的RX事件/描述符及同步/调度，不删门控、不因对账一致升级硬件PASS。
+Host实测峰G3364/T3080、overflow0；仍缺独立CRC/校准时延。详见pcm1440-single-sdu.md D真机节。

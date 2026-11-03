@@ -1487,3 +1487,10 @@ step求模索引、逐字节验证，历史高水位改uint32；真实源按数�
 SRAM增288B、所选OPEN2608B，不借用旧硬件水位。提交后再烧录定位G方向故障，当前
 未证根因/新硬件通过，全部原失败与最终stereo5ms/30ms/AUTO、M0～M5要求保留。
 详见pcm1440-single-sdu.md D节和pcm1440-rx-flow-evidence-20261104-r1。
+
+2026-11-04 RX_FLOW硬件：0cc11f4f G305/T301正式回调1/100、有效消费1/100，内容/重复0，
+仍FAIL。G两条队列记录均955/1682us内Host准入、无积压/stale，服务同步丢1条。
+下一步有界逐事件对照固定库evt_cbk/rx_cbk、SED原始累计/env已处理/软件RX环及RXPD状态，
+聚焦进队列前故障，不先修改无线预算或删除同步检查。原生/公开所列资源0/credit2，
+Host峰3364/3080、overflow0；未知TX/原始失败、独立CRC/跨端时延缺口和M0～M5不放宽。
+完整命令/证据/后续边界见pcm1440-single-sdu.md D真机节及pcm1440-rx-flow-hardware-evidence-20261104-r1。

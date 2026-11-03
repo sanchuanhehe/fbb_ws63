@@ -1104,3 +1104,11 @@ stack-pcm1440-admission-baseline-node1-20261104-r1所选OPEN2608B、SRAM输入11
 可写119390B不变，代码/只读138994B另计。143默认/144大池组含独立高格式core模型；
 未新测硬件/高格式SDK栈，不继承旧3080B峰值，不包含ROM/间接/上下文/厂商堆栈/EM完整预算。
 详见pcm1440-single-sdu.md及pcm1440-admission-evidence-20261104-r1。
+
+2026-11-04 explicit1440B RX_FLOW hardware (source0cc11f4f):
+control-pcm1440-rx-flow-20261104-r1 G305 peak3364/8192B, T3013080/8192B,
+all reported overflow0. G3364 already observed at OPEN phase2, not exclusively
+steady RX. Selected static OPEN2608B remains a partial path, not the measured
+peak or a complete bound; no attribution of the284B difference to diagnostics.
+This FAILED duplex run does not certify unexercised encryption/fault/ROM paths.
+See pcm1440-single-sdu.md D hardware and the indexed raw phase rows.
