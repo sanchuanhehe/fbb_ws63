@@ -1,3 +1,10 @@
+2026-11-03 hardware increment: two physical role mappings show normal SDK
+parent auth/encryption callbacks, native auth/encryption1, ACB protection0xf00,
+normal disconnect and notification2/2/pending0. The corrected-marker swapped
+round passes the parent-only observer; the first marker FAIL is retained.
+See parent-auth-lifecycle.txt. This is NOT encrypted ISO/PCM, post-auth SSAP
+traffic, key/counter correctness, full-SM reuse or M4 acceptance.
+
 2026-11-03: normal SDK parent-auth lifecycle is now implemented behind explicit
 --parent-auth-after-pcm; see parent-auth-lifecycle.txt for scope/evidence. It runs
 after real PCM retirement, not encrypted ISO. The historical missing callback

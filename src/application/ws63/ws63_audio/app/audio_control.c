@@ -980,9 +980,6 @@ static int configured_channel_exercise(void)
 void ws63_audio_control_init(void)
 {
     CONTROL_TIME(INIT_ENTER);
-#ifdef WS63_AUDIO_PARENT_AUTH
-    osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
-#endif
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1003,6 +1000,10 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_PARENT_AUTH
+    osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
+#endif
+
 #ifdef WS63_AUDIO_PCM_SESSION
     osal_printk("[AUDIOCTRL] COMMISSION_POLICY %s irq=0\r\n","pcm_commission=protocol-only");
 #endif

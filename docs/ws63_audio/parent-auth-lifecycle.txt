@@ -1,3 +1,93 @@
+Two-board parent-authentication evidence (2026-11-03)
+====================================================
+Implementation da249c711 plus a log-order correction ONLY: SECURITY_POLICY now
+follows BOOT so the existing boot-scoped analyzer can see it. No lifecycle,
+security state, radio, credit, buffer or acceptance rule was loosened.
+
+305G/node1 -> 301T/node2, control-parent-auth-20261103-r1,45.143303s capture:
+-3s320B/10ms plaintext PCM; public RX299/300, consumed293/297, content errors,
+ duplicates, reorder, late, overflow, zero-fill, skipped/expired consumption0.
+-First public receiver has one state rejection at stopping; cancel_after6/3.
+ No submission rejection. TX submitted/programmed/returned/collected300/304,
+ free credits2, inflight/done/queued/public TX/RX pools0. TX remainsUNCONFIRMED.
+-Normal SDK auth+pair callbacks each seen once, statuses0; live parent native
+ authenticated/encrypted1, SED protection3840(0xf00). Local begin->confirmation
+ 445262/805695us. T's interval includes passive waiting, not cross-device latency.
+-Normal disconnect and adapter retirement fault0; each security notification
+ queue submitted2/completed2/pending0/faults0. Host15 stack peak2936/8192 on
+ both; callback consumer is SLE task9, whose full stack bound is NOT measured.
+-Original parent_auth_observation FAIL is preserved: policy=false because the
+ marker was emitted before BOOT and excluded by the parser's correct epoch
+ boundary. Raw callbacks/state/retirement exist; no retroactive parser waiver.
+ Independent archived-tool replay exactly reproduces original control-result.
+
+301G/node1 -> 305T/node2, control-parent-auth-swapped-20261103-r1,45.115856s:
+-Same3s plaintext configuration and public RX299/300, consumption293/297;
+ zero-fill/content/duplicate/reorder/late/overflow/consumer-skip/expiry0.
+ TX300/304 through all four ledger stages, credits2, all public/native queues
+ free. One G stopping-state RX rejection and tail cancellation6/3 remain.
+-Normal auth/pair callbacks, parent native states and0xf00 protection repeat;
+ local begin->confirmation375092/735290us. Both normal retirements fault0,
+ native security notifications2/2/pending0/faults0. Host peak2936/8192 both.
+-Parent-only observation PASS for both boards, including BOOT policy, closed
+ audio service, identity/generation, ordered request/confirmation/retirement.
+ Archived-tool replay equals the original. Overall report remains FAIL on
+ pcm_tx_success because native TX air outcome is still UNCONFIRMED. It does not
+ negate the formal PCM receptions or turn a returned descriptor into an ACK.
+-Local maximum PCM residence60970/60336us (first mapping61058/60393us); verified
+ cross-clock measurements0. These are local residence, not calibrated E2E100ms.
+
+Firmware / reproduction
+-----------------------
+First mapping uses the implementation candidates/hashes below. Corrected-marker
+builds for swapped mapping (both full SDK and link audits pass):
+ build-parent-auth-marker-node1-20261103-r1
+ SHA256 4e7d8383f130d729c3031463e9393dbc338c466cfdcb55585bb705abe74c0cf7
+ build-parent-auth-marker-node2-20261103-r1
+ SHA256 69369a6468d2685a822917fa71691b33b285f3907576a660ebc6f7321386277d
+Each of four authorized serial flashes reports reset_exit=flash_exit=0; image
+hash matches its archived manifest. This is NOT independent Flash readback.
+Original backups and prior images/logs remain unchanged. No GT-TE VM touched.
+
+Using /home/sanchuanhehe/.hs-fbb/venv/bin/python3:
+ tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD \
+   artifacts/ws63-audio/NEW --entry ws63-audio
+ tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/BUILD1 \
+   --node2-build artifacts/ws63-audio/BUILD2 --client-serial 23121301 \
+   --seconds 45 --full-window
+The first mapping used --client-serial 23121305 and its node1/node2 image mapping.
+These commands reset or flash devices; manifests retain the actual arguments.
+Read-only replay:
+ python3 RUN/analyze_control.py RUN --output RUN/independent-replay.json
+Expected exit1 is the retained overall FAIL, not a capture/tool crash.
+Evidence root: artifacts/ws63-audio/parent-auth-hardware-evidence-20261103-r1/,
+with source correction, raw-log/build/flash hashes, independent checks, summary
+and commit.json. Existing120 tool/102 Host tests belong to implementation;
+this follow-up changes log ordering only and adds two builds/hardware evidence.
+
+Still incomplete / next work
+---------------------------
+This proves a short normal parent authentication lifecycle for both physical
+role mappings, not encrypted PCM, wrong-key/MIC rejection, post-auth encrypted
+SSAP application traffic, all-SM producers/timers, secure reconnect/rekey,
+complete ordinary SLE regression or M4/M5. The first mapping's strict marker
+failure remains, and no long-run acceptance threshold was lowered. RF conditions
+were not characterized for M5;3s is not the1h/24h/1000-cycle/100-recovery gate.
+Next validate a real normal SSAP transaction while the parent is encrypted,
+then continue standard-derived ISO key/IV/counter admission, MIC capacity and
+safe producer/timer retirement before enabling secure recovery or PCM.
+
+Additional local-standard review while flashing (design input, not hardware):
+T/XS10002-2025 V2.2.0 text at radio-reference-20261102-r2,18615..18666 requires
+normal security-start exchange and suspended user data until completion;
+18838..18855 describes39-bit payload count, direction, per-link IV construction
+and length for synchronous unicast CCM. Native predicate/SED success does not
+supply those ISO inputs. Do not copy the library's static IOB key/IV or transplant
+Hi3322 field units. Figures/byte ordering and the actual WS63 install/retire
+paths must still be cross-checked before implementing secure ISO.
+
+The following section records the prior implementation-only milestone:
+
 Normal parent authentication after PCM retirement (2026-11-03)
 ===========================================================
 Implementation milestone, NOT M4 acceptance. Source base348972eb6; the commit
