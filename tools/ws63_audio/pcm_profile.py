@@ -42,6 +42,9 @@ def campaign_profile(expected,peer_reset=False):
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
     capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]
     align=[b.get('pcm_tx_align4_experiment',False) for b in expected.values()]
+    wrong=[b.get('pcm_wrong_key_role') for b in expected.values()]
+    if any(v is not None and (type(v) is not int or v not in (0,1)) for v in wrong) or wrong[0]!=wrong[1] or (wrong[0] is not None and not all(align)):
+        raise ValueError('matching explicit aligned wrong-key test roles required')
     if any(type(v) is not bool for v in align) or align[0]!=align[1] or (align[0] and not all(capture)):
         raise ValueError('matching explicit secure TX alignment captures required')
     if any(type(v) is not bool for v in capture) or capture[0]!=capture[1] or (capture[0] and not all(security)):

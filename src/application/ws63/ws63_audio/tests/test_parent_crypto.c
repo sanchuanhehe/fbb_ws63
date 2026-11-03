@@ -83,7 +83,13 @@ static void secure(void)
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_SECURITY && hw_writes==0);
         reg(1)[32]=0;
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+        for(unsigned i=0;i<16;i++)assert(hw_key[i]==(uint8_t)(p.session_key[i]^((i==0 && role==WS63_AUDIO_PCM_WRONG_KEY_ROLE)?1u:0u)));
+        assert(p.session_key[0]==0x71); /* captured parent material unchanged */
+        assert(ws63_parent_crypto_wrong_key_installs()==(WS63_AUDIO_PCM_WRONG_KEY_ROLE==0?(role?2u:1u):(role?1u:0u)));
+#else
         assert(!memcmp(hw_key,p.session_key,16));
+#endif
         uint32_t words[2];assert(audio_iob_syncword_encode(id,0,words)==AUDIO_OK);
         for(unsigned i=0;i<8;i++)assert(hw_iv[i]==(uint8_t)(p.iv_basis[i]^(i<4?(words[0]>>(8u*i))&255u:0u)));
         irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;

@@ -23,6 +23,26 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_wrong_key_requires_matching_explicit_aligned_role(self):
+        for role in (0,1):
+            b={'pcm_session_audit':True,'pcm_secure_experiment':True,
+               'pcm_layout_capture_experiment':True,'pcm_tx_align4_experiment':True,
+               'pcm_wrong_key_role':role}
+            self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+            for change in ({'pcm_wrong_key_role':1-role},{'pcm_wrong_key_role':None},
+                           {'pcm_wrong_key_role':True},{'pcm_wrong_key_role':2},
+                           {'pcm_tx_align4_experiment':False}):
+                with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--pcm-wrong-key-role','0','--pcm-secure']), \
+             contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_alignment_requires_matching_secure_captures(self):
         b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
            'pcm_tx_align4_experiment':True,'pcm_session_audit':True}

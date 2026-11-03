@@ -599,7 +599,9 @@ def main():
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
+    p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
     if a.pcm_layout_capture and not a.pcm_secure:p.error('--pcm-layout-capture requires --pcm-secure')
@@ -686,6 +688,7 @@ def main():
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
+    env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
@@ -750,6 +753,8 @@ def main():
         raise RuntimeError('Parent secure SSAP experiment presence mismatch')
     if (b'existing_authenticated_parent=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
+    if (b'PCM_KEY_FAULT_SCOPE target_role=' in raw.read_bytes())!=(a.pcm_wrong_key_role is not None):
+        raise RuntimeError('linked PCM wrong-key policy mismatch')
     if (b'PCM_TX_ALIGN_SCOPE alignment=4' in raw.read_bytes())!=a.pcm_tx_align4:
         raise RuntimeError('linked PCM TX alignment policy mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
@@ -887,6 +892,7 @@ def main():
         'pcm_secure_experiment':a.pcm_secure,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
+        'pcm_wrong_key_role':a.pcm_wrong_key_role,
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,

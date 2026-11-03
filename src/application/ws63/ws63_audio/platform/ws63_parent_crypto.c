@@ -25,6 +25,19 @@ extern uint8_t ws63_test_em[];
 _Static_assert(sizeof(void *)==4,"Pinned WS63 SED ABI requires RV32");
 #endif
 static ws63_parent_crypto *owner;
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+#if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_TX_ALIGN4) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
+#error Wrong-key experiment requires secure aligned layout capture
+#endif
+#if WS63_AUDIO_PCM_WRONG_KEY_ROLE != 0 && WS63_AUDIO_PCM_WRONG_KEY_ROLE != 1
+#error Wrong-key experiment role must be G0 or T1
+#endif
+static uint32_t wrong_key_installs;
+uint32_t ws63_parent_crypto_wrong_key_installs(void)
+{
+    unsigned k=osal_irq_lock();uint32_t n=wrong_key_installs;osal_irq_restore(k);return n;
+}
+#endif
 static volatile uint16_t *sed(uint16_t h)
 {
     uint32_t off=(uint32_t)g_em_comm_sed_offset+196u*h;
@@ -224,6 +237,16 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         uint8_t iv[8];
         for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
         for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+        if(role==WS63_AUDIO_PCM_WRONG_KEY_ROLE) {
+            /* Explicit negative test only: corrupt the child's installation
+             * copy. Never alter the captured parent or its installed key. */
+            uint8_t bad_key[16];memcpy(bad_key,p->session_key,sizeof(bad_key));bad_key[0]^=1u;
+            __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,bad_key);
+            volatile uint8_t *wipe=bad_key;for(unsigned i=0;i<sizeof(bad_key);i++)wipe[i]=0;
+            if(wrong_key_installs!=UINT32_MAX)++wrong_key_installs;
+        } else
+#endif
         __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,p->session_key);
         encrypt_set_ccmctr_initial_vector(p->algorithm,iob,iv);
         encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);

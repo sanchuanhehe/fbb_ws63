@@ -1,5 +1,8 @@
 #include "ws63_pcm_layout.h"
 #include "soc_osal.h"
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+#include "ws63_parent_crypto.h"
+#endif
 
 typedef struct {
     ws63_pcm_layout_meta meta;
@@ -32,6 +35,10 @@ void ws63_pcm_layout_report(void)
     unsigned k=osal_irq_lock();
     if(sealed) { osal_irq_restore(k);return; }
     sealed=1;osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+    osal_printk("[AUDIOPCM] PCM_KEY_FAULT_SCOPE target_role=%u installs=%u child_only=1 experiment=1 irq=0\r\n",
+        WS63_AUDIO_PCM_WRONG_KEY_ROLE,ws63_parent_crypto_wrong_key_installs());
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ALIGN4
     osal_printk("[AUDIOPCM] PCM_TX_ALIGN_SCOPE alignment=4 forward=1 restore=1 experiment=1 irq=0\r\n");
 #endif

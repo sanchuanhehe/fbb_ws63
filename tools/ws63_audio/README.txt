@@ -1,3 +1,19 @@
+Wrong child-key negative experiment
+-----------------------------------
+Add --pcm-wrong-key-role 0 (G) or1 (T) to the explicit secure aligned capture
+build. Both boards must declare the same target. Only the child's installation
+copy changes; the parent key is untouched and no key/IV bytes are logged.
+Use the existing SDK build/flash/campaign dependencies below. Build is local;
+flash and control_campaign modify/reset the authorized devices. Raw evidence
+belongs under artifacts/ws63-audio/NAME, never overwrite an earlier run.
+Offline inspection (reads only UART, prints diagnostic JSON):
+  python3 tools/ws63_audio/secure_pcm_evidence.py UART --role 0 --target-role 0
+Exit0 requires actual TX/RX errors, no payload delivery and resource retirement;
+missing evidence or a failed observation returns1. full_acceptance is always
+false. It does not edit control-result or certify isolated MIC corruption/M4.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence test_pcm_profile
+Hardware status, hashes and limitations: docs/ws63_audio/secure-pcm-entry.txt.
+
 TX address-layout experiment
 ----------------------------
 Add --pcm-tx-align4 only with --pcm-secure --pcm-layout-capture to build_audio.py.

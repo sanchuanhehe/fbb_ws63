@@ -50,4 +50,8 @@ audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t generation,
 /* Ownership query also succeeds for a faulted, partially installed child. */
 int ws63_parent_crypto_iob_owned(uint16_t acb,uint32_t generation,
     uint32_t transaction,uint16_t iob);
+#ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
+/* Negative-test count only; no key/IV bytes or mutation API. */
+uint32_t ws63_parent_crypto_wrong_key_installs(void);
+#endif
 #endif

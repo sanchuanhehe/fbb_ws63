@@ -127,6 +127,7 @@ def main():
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
+                      'pcm_wrong_key_role':m.get('pcm_wrong_key_role'),
                       'pcm_tx_align4_experiment':m.get('pcm_tx_align4_experiment',False),
                       'pcm_layout_capture_experiment':m.get('pcm_layout_capture_experiment',False),
                       'parent_auth_ssap_recheck':m.get('parent_auth_ssap_recheck',False),

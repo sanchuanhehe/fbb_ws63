@@ -525,3 +525,36 @@ STOPPING拒绝；不能把剩余差额自动归为空口丢失或都归为停止
 981acaa0，实际运行源码候选为e0f6fa58及其保留构建快照；中间提交仅证据/测试。
 两板当前装G305/T301候选，实验已结束。下一步独立补安全wire/安装/MIC观测、
 错误密钥/MIC及停止差额对账，再推进安全复用/恢复/持续运行；M0～M5保持ACTIVE。
+
+错误IOB密钥负面候选（3a04e5a0之后，硬件待测）
+-------------------------------------------
+新增显式--pcm-wrong-key-role 0/1（G/T），仅允许与secure、layout-capture、align4
+同时构建，两板manifest必须选择相同目标角色。该角色安装IOB密钥时只在16B临时
+副本翻转一位，调用原生setter后volatile清零副本；父密钥、保存材料、IV、nonce、
+PCM、MIC长度、调度和RX过滤不变。不改安全准入、不提供生产密钥修改接口。
+非目标角色不注入。每BOOT只记录非秘密的安装次数，退休后任务输出，不在ISR打印。
+
+目的：在已能交付正确PCM的同一配置上证伪“设置保护位但数据未实际受保护”。
+它不是孤立MIC位翻转、重放、重密钥或标准安全认证；发生错误的RX状态位仍须
+独立解释，不能把错误密钥实验里的所有错误统称为某已知MIC硬件位。
+
+验证：host-wrong-key-20261103-r1，127/127 ASan+UBSan；wrong-key-tools r3为
+30项通过。复用parent私有owner夹具分别编译G/T注入，核对目标安装差异、非目标
+保持、父材料不变、ID/代次/计数器复用拒绝及清理。两端SDK负面候选及正面对照
+构建完成。控制镜像与e0f6fa58 node1逐字节一致，注入代码未泄漏至普通入口。
+签名镜像SHA256：
+node1 6b77dae6f56ca0acaab75da10a689dfc2ca8100f7e84ad16b5a70923faa5d345
+node2 509713787ab61dbbe3b23582b382d21f1f6b6722eb201059ee6be1ce90d4cf3b
+control 1e5581e1faf4320babcbede0e5e57dc33b6816f669283b225ef5a651f7281edf
+stack-wrong-key-20261103-r1：选定OPEN2480B，组件SRAM输入81155B（+4计数器），
+writable81141B，非SRAM代码/只读127497B。不是完整ISR/ROM峰值或整机RAM预算。
+
+新增只读secure_pcm_evidence.py：要求匹配的注入次数、鉴权父链、实际TX、原生
+RX错误、无原生/正式载荷交付、credit对账、原生及私有资源退休。零收包本身
+不通过；缺失、重复、畸形或错误角色记录拒绝。输出仅observation_pass，始终
+full_acceptance=false，不更改control-result，不替代安全/M0～M5门槛。
+
+候选/源码/命令/固件/哈希/commit：wrong-key-candidate-evidence-20261103-r1。
+build_audio增加--pcm-wrong-key-role 0，保持此前其他参数；构建不操作设备。
+下一步保持G305/T301物理映射，3s业务/45s采集错误密钥行为及清理；若未实际
+收发、没有错误证据或回收失败，只能报告未通过/不足，不能称为负面验证成功。
