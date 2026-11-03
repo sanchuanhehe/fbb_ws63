@@ -334,6 +334,57 @@ stack-pcm-layout-20261103-r2：采样32B、报告80B入口栈；RX128B、TX prod
 本候选尚无硬件结果，不替换先前FAIL。下一步两板正常生命周期捕获，再依据原生
 TX/RX完整缓冲差异决定平台修复。M0～M5继续ACTIVE。
 
+901b9547布局捕获两板结果：排除单纯RX skip2（2026-11-03）
+------------------------------------------------------
+上述“硬件待测”为候选提交时状态。本轮已在G301/T305烧录两端r2，reset_exit及
+flash_exit均0，镜像哈希同上；这是烧录器成功，不另称全Flash独立回读验证。
+原始control-pcm-layout-20261103-r1保留45s采集、3s业务和control-result.json
+总体FAIL。未交换角色。正常鉴权、OPEN/START/STOP/RELEASE及终止通知/ACK完成；
+两端native/tx/rx/关联/排队/在途/rx_used/txpd/buffers归零，private材料cleared=1。
+
+                         G301                T305
+提交/编程/退休/取完成     300/300/300/300     304/304/304/304
+正式有效PCM              0                   0
+收到但内容失败的320B帧   299                 299
+bad聚合/消费/补零        592/293/0           595/296/1
+最终公开TX/RX池/credit    0/0/2               0/0/2
+Host栈峰/容量/overflow    2968/8192/0         2968/8192/0
+本地消费最大驻留us       61401               60372
+TX仍全部UNCONFIRMED；资源退休不是空口ACK。verified=0，本地驻留不计校准E2E通过。
+没有主机侧迟到/重复/乱序/溢出，不等于空口无丢包：有效交付率仍0%，补零不算成功。
+
+完整原生样本的独立对照（两边均generation1、event/counter15、TX ticket1）：
+- TXPD指向29414，和保留buffer offset相同；raw长度324、提交320、采样328。
+  TX首320B分别完整匹配本机ramp，CRC为node1 b9a27f3a、node2 c5e02d30。
+- RX buffer offset20192，raw长度324，原库扣MIC后length320，采样328。
+  G status=0x8080/control=0x0100，T status=0x80c0/control=0；这些位不能直接
+  当MIC成功/失败。raw仅为描述符元数据，不证明MIC字节已保留在采样尾部。
+- 两端RX[0:2]=48 00，RX[2:320]逐字节等于对端TX[0:318]，RX[320:328]全0。
+  因而当前采样范围里没有最后一个PCM样点，不能通过RX指针+2恢复完整320B。
+  这确定缺陷发生在正式Host交付之前，但尚未区分TX读取、硬件处理和RX存储。
+- RX原偏移CRC分别0fb6b710/d69e4a16，与本轮正式BAD_PCM记录一致。
+  偏移2的320B CRC分别9f4423b8/0a12d3b7，完整ramp校验仍失败。
+  test_native_layout_evidence保留这两个实际反例；相关6项工具测试通过。
+  仅首样本有完整数据证据，不把它外推为所有299帧的具体破坏分布。
+
+后续独立ABI线索（不是已证明的cipher DMA对齐要求）：
+- 已扩展原有audit_iob_abi.py保存ROM0x138182..0x13834a；本机pin不变。
+  em_tx_buff_init0x1381f8..0x138216计算data_offset+index*data_size+2，写入
+  8B节点+4；+6为index、+7低3位为1。故data_size在此为块步长，不能不经
+  核算便把节点+4之后同样大小的区域全部视为可用载荷容量。
+- em_free_gle_pri_tx_buff0x138328..0x138340使用节点type/index返还原生空闲链，
+  未见读取+4偏移；原生节点所有权/安全退休仍必须保持。
+- 原厂ACB fill_txpd+0x78..0x88从offset中扣2，填自身2B头；IOB fill_txpd直接
+  使用节点+4。当前TX29414为2mod4，所对应块起点29412为4字节对齐。
+  此差异与“前置2B+末尾缺2B”相符，但不是硬件地址取整的直接证据。
+- 下一步核验完整块边界及加密路径对地址的要求，使用正确归属的对齐存储做受控
+  对照。不得先加应用skip2、伪造末尾样点、盲加线上长度或修改验收器。
+原始ROM提取：abi-pcm-tx-buffer-20261103-r1，包含脚本、对象、反汇编与hash。
+硬件/独立JSON/命令/来源提交/完整性索引：pcm-layout-hardware-evidence-20261103-r1。
+原M0～M5、安全内容/错误MIC/错误密钥、角色交换、恢复和长测均未因此通过。
+
+历史首坏帧采集补充（262f5695候选，不是上方901b9547布局捕获结果）
+----------------------------------------------------------------
 TX结果仍UNCONFIRMED，底层security错误计数0；这不替代空口/MIC结果。列出的
 native/TX/RX/队列/TXPD/缓冲均已退休归零，私有材料cleared1；完整SM复用未验。
 局部RX→消费最大G66844us/T60370us，verified0，不能判端到端100ms通过。

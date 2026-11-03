@@ -253,6 +253,14 @@ def main():
             'evidence_sha256':hashlib.sha256(clock).hexdigest(),
             'interpretation':'MMIO0x49001500 request bit31, unbounded native busy poll, result low30bits',
             'limitation':'read-only saved-ROM ABI; no live radio-clock or publication-latency acceptance'}
+        tx_buffer=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            '--start-address=0x138182','--stop-address=0x13834a',args.rom)
+        (out/'tx-buffer-allocation-rom.asm').write_bytes(tx_buffer)
+        result['rom_tx_buffer']={'source':str(args.rom.resolve()),'sha256':rom_pin,
+            'evidence':'tx-buffer-allocation-rom.asm','evidence_sha256':hashlib.sha256(tx_buffer).hexdigest(),
+            'functions':['em_tx_buff_init@0x138182','em_alloc_gle_pri_tx_buff@0x138308',
+                         'em_free_gle_pri_tx_buff@0x138320'],
+            'limitation':'saved-ROM allocation/layout evidence only; no cipher DMA alignment proof'}
         tx=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
             '--start-address=0x1384f8','--stop-address=0x138584',args.rom)
         (out/'txpd-allocation-rom.asm').write_bytes(tx)

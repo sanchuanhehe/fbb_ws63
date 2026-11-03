@@ -14,6 +14,14 @@ Use pcm_session_evidence.native_layout_observation(raw_uart_bytes, receiving_nod
 to reconstruct chunks and test offset0/2 ramp hypotheses. JSON is diagnostic
 only, full_acceptance=False. Save raw logs/results in artifacts/. No device
 access occurs in these tests or offline reconstruction.
+The901b9547 hardware capture shows a truncated ramp: offset2 still misses its
+last sample. The offline tests retain both actual CRC counterexamples.
+`audit_iob_abi.py NEW --rom SAVED_ROM` now also disassembles the pinned GLE TX
+buffer initializer/allocator/free routines (0x138182..0x13834a). It reads local
+libraries and the saved hash-pinned ROM only; no device, flash or reset. Output
+includes tx-buffer-allocation-rom.asm and result.json under artifacts/NEW.
+The ROM's block+2 allocation is evidence to investigate, not proof that cipher
+DMA rounds addresses or that changing alignment alone fixes encrypted PCM.
 
 First invalid PCM observations
 ------------------------------
