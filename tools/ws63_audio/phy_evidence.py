@@ -8,6 +8,7 @@ import re
 from pcm_profile import expected_wire, campaign_profile
 from secure_pcm_evidence import _row, campaign_child_epoch, child_install_observation
 from syncword_reference import encode, valid
+from pcm_observation_evidence import layered_pcm_observation
 
 
 def field_observation(data, role):
@@ -64,11 +65,27 @@ def main():
     for serial,b in expected.items():
         try:
             role=b['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
-            boards[serial]=dict(field_observation(data,role),provenance=provenance)
+            boards[serial]=dict(field_observation(data,role),provenance=provenance,
+                                layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
+    directions=[]
+    if (len(boards)==2 and all(b.get('layered_pcm',{}).get('accounting_consistent') for b in boards.values()) and
+        {b['layered_pcm']['role'] for b in boards.values()}=={0,1} and
+        len({b.get('wire') for b in boards.values()})==1 and all(b.get('wire') for b in boards.values())):
+        for sender,board in boards.items():
+            receiver=next(s for s in boards if s!=sender)
+            tx=board['layered_pcm']['records']['TX_LEDGER']
+            rx=boards[receiver]['layered_pcm']['records']
+            directions.append({'sender':sender,'receiver':receiver,'sender_role':board['layered_pcm']['role'],
+                'programmed':tx['programmed'],'peer_native_nonempty':rx['RX_NATIVE']['queued'],
+                'count_difference':tx['programmed']-rx['RX_NATIVE']['queued'],
+                'peer_native_error_descriptors':rx['RX_NATIVE']['errors'],
+                'peer_formal_callbacks':rx['END']['received'],'peer_valid_consumption':rx['END']['consumed'],
+                'scope':'aggregate count comparison only; NOT per-SDU loss attribution or delivery ratio denominator'})
+    result['direction_counts']=directions
     original=args.run/'control-result.json'
     if original.exists():
         control=json.loads(original.read_text());result['original_control_sha256']=hashlib.sha256(original.read_bytes()).hexdigest()

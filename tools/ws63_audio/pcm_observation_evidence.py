@@ -6,6 +6,79 @@ from lifecycle_evidence import pcm_pdu_digest
 PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
 
 
+def layered_pcm_observation(data, role):
+    """One retired, unfragmented epoch: reconcile counters, never infer RF ACK."""
+    from secure_pcm_evidence import _row
+    if type(role) is not int or role not in (0,1):
+        raise ValueError('role must be G0/T1')
+    fields={
+        'END':'node fault submitted received consumed bad duplicate zero irq',
+        'TX_LEDGER':'generation valid submitted programmed returned cancelled expired security collected free queued inflight done irq',
+        'RX_NATIVE':'descriptors errors valid queued delivered released overflow invalid stale used irq',
+        'RX_SERVICE':'seen foreign prestart stopped faulted stale invalid pushed push_failed irq',
+        'RX_RADIO_DELIVERY':'generation dropped resyncs lost irq',
+        'RX_PERIODIC':'fragments accepted delivered duplicates stale invalid expired overflow cancelled used irq',
+        'RX_PERIODIC_TOTAL':'epochs active accepted delivered duplicates stale invalid expired overflow cancelled used irq',
+        'RX_PUBLIC':'ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used irq',
+        'CONSUMPTION':'consumed zero skipped expired verified unverified local_max_us calibrated_max_us irq',
+        'SERVICE_CHANNEL_RETIRED':'generation fault owner_fault native tx rx associated queued inflight term_queued term_ack term_rx term_failed rx_used txpd buffers irq',
+    }
+    records={tag:_row(data,tag,names,'CTRL' if tag=='SERVICE_CHANNEL_RETIRED' else 'PCM')
+             for tag,names in fields.items()}
+    checks={'single_complete_records':all(r is not None for r in records.values()),
+            'counter_bounds_and_task_context':False,'single_retired_epoch':False,
+            'tx_resource_accounting':False,'native_rx_drain':False,
+            'service_partition':False,'unfragmented_periodic_delivery':False,
+            'public_ingress_partition':False,'public_callback_partition':False,
+            'public_consumption_partition':False,'formal_endpoint_counts':False}
+    if checks['single_complete_records']:
+        end,tx,native,service,radio,periodic,total,public,sink,retired=(records[t] for t in fields)
+        checks['counter_bounds_and_task_context']=(
+            all(r['irq']==0 and all(0<=r[k]<2**64 for k in fields[tag].split())
+                for tag,r in records.items()) and
+            all(all(r[k]<2**32 for k in fields[tag].split()) for tag,r in records.items()
+                if tag not in ('RX_PUBLIC','CONSUMPTION','RX_PERIODIC_TOTAL')))
+        checks['single_retired_epoch']=(
+            end['node']==role+1 and end['fault']==retired['fault']==retired['owner_fault']==0 and
+            0<tx['generation']==radio['generation']==retired['generation']<2**32 and
+            total['epochs']==1 and total['active']==0 and
+            all(retired[k]==0 for k in 'native tx rx associated queued inflight term_failed rx_used txpd buffers'.split()) and
+            retired['term_ack']+retired['term_rx']>0)
+        checks['tx_resource_accounting']=(tx['valid']==1 and tx['free']==2 and
+            tx['queued']==tx['inflight']==tx['done']==0 and tx['returned']==tx['programmed'] and
+            tx['submitted']==tx['collected']==tx['returned']+tx['cancelled']+tx['expired']+tx['security'] and
+            end['submitted']==tx['submitted'])
+        checks['native_rx_drain']=(native['descriptors']==native['valid']+native['errors'] and
+            native['queued']==native['delivered']==native['released']==service['seen'] and
+            native['used']==native['overflow']==native['invalid']==native['stale']==0)
+        checks['service_partition']=(service['seen']==radio['dropped']+
+            sum(service[k] for k in 'foreign prestart stopped faulted stale invalid pushed push_failed'.split()))
+        # For one PDU per SDU, these counters share a unit. Do not reuse this
+        # equality for fragmented/expired/invalid callbacks or multiple epochs.
+        checks['unfragmented_periodic_delivery']=(periodic['fragments']==1 and
+            all(total[k]==periodic[k] for k in 'accepted delivered duplicates stale invalid expired overflow cancelled used'.split()) and
+            total['accepted']==total['delivered']==service['pushed']==public['ingress'] and
+            all(total[k]==0 for k in 'duplicates stale invalid expired overflow cancelled used'.split()) and
+            service['push_failed']==0)
+        checks['public_ingress_partition']=(public['ingress']==public['accepted']+
+            sum(public[k] for k in 'reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full'.split()))
+        checks['public_callback_partition']=(public['used']==0 and public['accepted']==
+            public['delivered']+public['cancel_before']+public['expire_before'])
+        checks['public_consumption_partition']=(public['used']==0 and public['delivered']==
+            public['consumed']+public['cancel_after']+public['expire_after'])
+        checks['formal_endpoint_counts']=(end['received']==public['delivered'] and
+            end['consumed']==public['consumed']==sink['consumed']==sink['verified']+sink['unverified'] and
+            end['zero']==sink['zero'] and sink['expired']<=sink['zero'] and
+            (sink['verified']>0 or sink['calibrated_max_us']==0))
+    complete=all(checks.values())
+    return {'scope':'single normal retired unfragmented epoch counter reconciliation only; NOT delivery ratio, RF result, calibrated E2E or full acceptance',
+            'role':role,'accounting_consistent':complete,'checks':checks,'records':records,
+            'formal_content_clean':bool(complete and records['END']['bad']==records['END']['duplicate']==0),
+            'no_native_rx_errors':bool(complete and records['RX_NATIVE']['errors']==0),
+            'no_zero_fill':bool(complete and records['CONSUMPTION']['zero']==0),
+            'tx_air_result':'UNCONFIRMED','full_acceptance':False}
+
+
 def _playout_sample_reason(r):
     """Recompute the first failed bound using only captured local inputs."""
     period=r['period_us'];arrival=r['arrival_us'];now=r['observed_us'];due=r['due_us']

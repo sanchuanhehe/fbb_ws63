@@ -3,6 +3,83 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class LayeredPcmObservation(unittest.TestCase):
+    @staticmethod
+    def trace(role=0):
+        # Reduced normal-stop ledger with three native RX errors, two public
+        # state rejections and six callbacks cancelled before consumption.
+        return (f'[AUDIOPCM] END node={role+1} fault=0 submitted=300 received=297 consumed=291 bad=0 duplicate=0 zero=3 irq=0\n'
+            '[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=300 programmed=300 returned=300 cancelled=0 expired=0 security=0 collected=300 free=2 queued=0 inflight=0 done=0 irq=0\n'
+            '[AUDIOPCM] RX_NATIVE descriptors=330 errors=3 valid=327 queued=303 delivered=303 released=303 overflow=0 invalid=0 stale=0 used=0 irq=0\n'
+            '[AUDIOPCM] RX_SERVICE seen=303 foreign=0 prestart=0 stopped=4 faulted=0 stale=0 invalid=0 pushed=299 push_failed=0 irq=0\n'
+            '[AUDIOPCM] RX_RADIO_DELIVERY generation=7 dropped=0 resyncs=0 lost=0 irq=0\n'
+            '[AUDIOPCM] RX_PERIODIC fragments=1 accepted=299 delivered=299 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 used=0 irq=0\n'
+            '[AUDIOPCM] RX_PERIODIC_TOTAL epochs=1 active=0 accepted=299 delivered=299 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 used=0 irq=0\n'
+            '[AUDIOPCM] RX_PUBLIC ingress=299 accepted=297 delivered=297 consumed=291 reject_state=2 reject_stale=0 reject_invalid=0 reject_late=0 reject_duplicate=0 reject_full=0 cancel_before=0 cancel_after=6 expire_before=0 expire_after=0 used=0 irq=0\n'
+            '[AUDIOPCM] CONSUMPTION consumed=291 zero=3 skipped=0 expired=0 verified=0 unverified=291 local_max_us=60559 calibrated_max_us=0 scope=core-lifetime irq=0\n'
+            '[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=7 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued=0 term_ack=0 term_rx=1 term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\n'
+            '[AUDIOCTRL] END node=99 fault=0 unrelated=1 irq=0\n').encode()
+
+    def test_balanced_losses_and_zero_fill_are_never_success(self):
+        from pcm_observation_evidence import layered_pcm_observation as check
+        for role in (0,1):
+            r=check(self.trace(role),role)
+            self.assertTrue(r['accounting_consistent'],r['checks'])
+            self.assertTrue(r['formal_content_clean'])
+            self.assertFalse(r['no_native_rx_errors']);self.assertFalse(r['no_zero_fill'])
+            self.assertEqual(r['tx_air_result'],'UNCONFIRMED');self.assertFalse(r['full_acceptance'])
+            self.assertNotIn('delivery_ratio',r)
+        dirty=check(self.trace().replace(b'bad=0 duplicate=0',b'bad=1 duplicate=2'),0)
+        self.assertTrue(dirty['accounting_consistent']);self.assertFalse(dirty['formal_content_clean'])
+
+    def test_each_layer_rejects_unexplained_differences(self):
+        from pcm_observation_evidence import layered_pcm_observation as check
+        raw=self.trace()
+        for old,new in ((b'programmed=300',b'programmed=299'),(b'collected=300',b'collected=299'),
+                        (b'returned=300',b'returned=299'),(b'security=0',b'security=1'),
+                        (b'free=2',b'free=1'),(b'queued=0',b'queued=1'),
+                        (b'valid=327',b'valid=328'),(b'delivered=303',b'delivered=302'),
+                        (b'released=303',b'released=302'),(b'stopped=4',b'stopped=3'),
+                        (b'epochs=1',b'epochs=2'),(b'fragments=1',b'fragments=2'),
+                        (b'accepted=299',b'accepted=298'),(b'cancel_before=0',b'cancel_before=1'),
+                        (b'reject_state=2',b'reject_state=1'),(b'cancel_after=6',b'cancel_after=5'),
+                        (b'received=297',b'received=291'),(b'unverified=291',b'unverified=290'),
+                        (b'zero=3',b'zero=0'),(b'used=0',b'used=1'),
+                        (b'term_rx=1',b'term_rx=0'),(b'txpd=0',b'txpd=1'),
+                        (b'generation=7',b'generation=8'),(b'irq=0',b'irq=1'),
+                        (b'fault=0',b'fault=-9'),(b'node=1',b'node=2'),
+                        (b'calibrated_max_us=0',b'calibrated_max_us=1000')):
+            self.assertFalse(check(raw.replace(old,new,1),0)['accounting_consistent'],(old,new))
+
+    def test_missing_duplicate_malformed_overflow_and_wrong_domain(self):
+        from pcm_observation_evidence import layered_pcm_observation as check
+        raw=self.trace();lines=raw.splitlines(keepends=True)
+        for line in lines[:-1]:
+            self.assertFalse(check(raw.replace(line,b''),0)['accounting_consistent'])
+            self.assertFalse(check(raw+line,0)['accounting_consistent'])
+        for bad in (b'',raw.replace(b'errors=3',b'errors=x'),
+                    raw.replace(b'errors=3',b'errors=3 errors=3'),
+                    raw.replace(b'errors=3',b'errors=-3'),
+                    raw.replace(b'descriptors=330',b'descriptors=4294967296'),
+                    raw.replace(b'consumed=291',b'consumed=18446744073709551616'),
+                    raw.replace(b'[AUDIOPCM] END',b'[AUDIOCTRL] END'),
+                    raw.replace(b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED',b'[AUDIOPCM] SERVICE_CHANNEL_RETIRED')):
+            self.assertFalse(check(bad,0)['accounting_consistent'])
+        for role in (True,None,-1,2):
+            with self.assertRaises(ValueError):check(raw,role)
+
+    def test_cancel_and_expiry_can_balance_without_rf_success(self):
+        from pcm_observation_evidence import layered_pcm_observation as check
+        raw=self.trace().replace(b'programmed=300 returned=300 cancelled=0 expired=0 security=0',
+            b'programmed=297 returned=297 cancelled=1 expired=1 security=1')
+        raw=raw.replace(b'delivered=297 consumed=291 reject_state=',b'delivered=295 consumed=291 reject_state=')
+        raw=raw.replace(b'cancel_before=0 cancel_after=6 expire_before=0 expire_after=0',
+            b'cancel_before=1 cancel_after=3 expire_before=1 expire_after=1')
+        raw=raw.replace(b'received=297',b'received=295')
+        r=check(raw,0);self.assertTrue(r['accounting_consistent'],r['checks'])
+        self.assertEqual(r['tx_air_result'],'UNCONFIRMED')
+
+
 class PlayoutSampleObservation(unittest.TestCase):
     @staticmethod
     def trace(reason,changes=None):

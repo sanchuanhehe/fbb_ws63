@@ -201,3 +201,68 @@ Host峰2984/8192、overflow0；本地RX到消费max60559/61247us，均未校准�
 
 下一步：交换两块物理板角色以区分3个RX错误的方向/板号因素，核查事件机会/重传及相位，
 再继续高SDU/分片/业务容量与低时延。AUTO初选/运行中事务、完整安全恢复、SLE回归及长测继续未完成。
+
+## 角色交换和原样复测：短窗口已执行，RX错误仍未关闭
+
+前一阶段提交 `f63ac239c`，运行镜像实现仍为 `923adaa21`，没有修改无线或PCM参数。
+交换烧录成功：`flash-psk4m-swap-305-20261104-r1` 将node1/G镜像写入23121305；
+`flash-psk4m-swap-301-20261104-r1` 将node2/T镜像写入23121301，两个flash/reset exit均0。
+固件SHA仍分别为上文 `d204757f…4059cf`、`aa337143…e05a7`，完整值在build及flash清单。
+第二次复测只用既有campaign复位两端，未重烧、未改播放缓存、时隙、PHY、安全或验收器。
+
+| 观察项 | 交换r1：G305 / T301 | 同配置复测r2：G305 / T301 |
+|---|---:|---:|
+| 提交/编程/资源返回/Host收集 | 各300 / 各306 | 各300 / 各304 |
+| 正式应用RX回调 | 294 / 291 | 299 / 298 |
+| 有效数字消费 | 288 / 289 | 293 / 296 |
+| 原生RX错误描述符 | 8 / 10 | 0 / 2 |
+| 时间轴补零 | 7 / 9 | 0 / 2 |
+| 正式内容错误 / 重复 | 两端均0 / 0 | 两端均0 / 0 |
+| 本地RX→消费max，未校准us | 63441 / 61404 | 60522 / 63366 |
+
+原始目录为 `control-psk4m-swap-20261104-r1`、`control-psk4m-swap-20261104-r2`。
+每轮源计划3s；完整观察窗口分别45.158170360s、45.132444762s，**不是45s持续PCM**。
+独立 `phy-layered-observation.json` 的字段/锚点检查与正式样本CRC两轮均匹配；
+G在r2真实覆盖reference125→126。PHY mismatch均0，原control-result总FAIL全部保留。
+Host峰2984/8192、overflow0；两端正常终止、公开/原生可观测池队列归零、credit2。
+两轮子加密安装/退休各1、live_failures0，仍不证明完整安全生产者静止或M4完成。
+
+交换r1保存的前四个错误样本在两端都为event29、39、66、89；G状态0x8081，
+T前两个0xa080、后两个0x8081。每端仅保存前4条，T另6条/G另4条未采到逐条状态。
+复测r2仅T有2条0x80c8，event29、41；G错误0。不得据此把错误固定归为某板、某角色、
+射频干扰、父链冲突或接收窗口。共同事件号是后续关联调度/空口观测的线索，不是原因证明。
+错误描述符也包括空包机会：交换r1两个方向programmed减peer非空原生RX分别9、7，
+并不等于peer错误描述符10、8，不能将每个错误直接计为丢失一个PCM。
+
+### 可复用的分层对账
+
+`pcm_observation_evidence.layered_pcm_observation()`核对单正常退休、单PDU/SDU、单epoch：
+TX提交/编程/退休/credit，原生RX排空，service全部分支（含同步丢弃），周期层，
+公开入口拒绝，回调前取消/过期，回调后取消/过期与有效消费。PCM与CTRL同名END按域分开解析，
+缺行、重复行/字段、错误角色/代次、越界计数、ISR输出及未回收资源均不通过对账。
+多epoch、分片和异常退出需各自契约，不借用这些等式伪装覆盖。
+
+`phy_evidence.py`复用该函数并输出相同wire/双角色的方向总数；没有新增接受通过门槛，
+没有更改历史结果。`accounting_consistent=true`只证明差额可解释；RX错误、补零和内容错误
+单独报告，TX空口结果固定UNCONFIRMED。停止丢弃不计作接收成功，补零不计有效消费。
+三轮六个端点的计数均平衡；此前G301的297回调/291消费等历史值也不会被覆盖。
+
+28个观测测试、11个安全证据测试、4个PHY证据测试通过，属于离线工具验证；
+未因工具改动重建固件或声称主机测试代表硬件通过。原始三轮、两次烧录、比较结果、
+工具快照/测试与哈希索引见 `artifacts/ws63-audio/psk4m-swap-evidence-20261104-r1/`。
+实现提交以该目录commit.txt和Git中本节所在提交确定。
+
+重现（control命令复位两板，离线分析不访问设备）：
+
+```
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW \
+  --node1-build artifacts/ws63-audio/build-psk4m-projection-node1-20261104-r1 \
+  --node2-build artifacts/ws63-audio/build-psk4m-projection-node2-20261104-r1 \
+  --client-serial 23121305 --seconds 45 --full-window
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/NEW
+python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+```
+
+此轮完成两种物理角色映射的短测覆盖，未完成每角色1小时/最终24小时、交付率、校准时延、
+故障恢复/安全负面及普通SLE回归。RX错误继续追踪，不以最好一轮宣布修复；
+48k24双声道容量、低时延、真实AUTO初选与运行中切换仍在主目标待办。

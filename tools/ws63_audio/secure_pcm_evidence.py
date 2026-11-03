@@ -7,10 +7,13 @@ from pathlib import Path
 import re
 
 
-def _row(data,tag,fields):
+def _row(data,tag,fields,subsystem=None):
+    if subsystem not in (None,'PCM','CTRL'):
+        raise ValueError('subsystem must be PCM or CTRL')
     marker=tag.encode()+b' '
-    lines=re.findall(rb'^\[AUDIO(?:PCM|CTRL)\] '+re.escape(marker)+rb'([^\r\n]+)\r?$',data,re.M)
-    if len(lines)!=1 or len(re.findall(rb'\[AUDIO(?:PCM|CTRL)\] '+re.escape(marker),data))!=1:return None
+    prefix=rb'\[AUDIO'+(b'(?:PCM|CTRL)' if subsystem is None else subsystem.encode())+rb'\] '
+    lines=re.findall(rb'^'+prefix+re.escape(marker)+rb'([^\r\n]+)\r?$',data,re.M)
+    if len(lines)!=1 or len(re.findall(prefix+re.escape(marker),data))!=1:return None
     pairs=re.findall(rb'(\w+)=([^\s]+)',lines[0]);r={}
     for k,v in pairs:
         key=k.decode()

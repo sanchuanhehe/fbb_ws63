@@ -2654,6 +2654,11 @@ P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
   已有serial_flash.py/control_campaign.py执行（授权app烧录及复位）。
   PHY_OBSERVE为固定任务快照，原控制结果不改写；详见docs/ws63_audio/psk4m-installation.md。
   独立字段观察：python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN
+  同时调用公共pcm_observation_evidence的单正常退休/单PDU分层对账，列出TX资源、原生RX、
+  service、periodic、正式回调、消费及停止/过期丢弃。accounting_consistent只表示计数可解释；
+  RX错误、补零、内容错误另列，TX空口结果仍UNCONFIRMED，不形成交付率或时延通过。
+  direction_counts仅比较同wire双角色的总数，不能将差额与错误描述符一一对应。
+  多会话/分片/异常退休不适用这组等式，会明确不通过对账；原control-result不变。
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。
