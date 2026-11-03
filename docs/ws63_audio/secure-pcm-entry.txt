@@ -179,3 +179,38 @@ SRAM输入79350B/可写79336B，代码及非SRAM只读125478B，不是整机内�
 记录本次提交，evidence-index.json可用verify_evidence.py index只读复核。
 原始1b60c30e9的PCM失败日志和结果不改；下一阶段采集有界首坏帧原因/数据，再
 定位真正加密PCM问题，随后角色交换、安全负面及原M0～M5验收。Goal ACTIVE。
+
+首坏帧有界观测（基线b52721ce，待两板采集）
+-----------------------------------------
+在正式endpoint回调处区分RX与数字消费失败：bad_rx/bad_consume单独计数；
+原bad聚合和成功判据不改。每个endpoint会话最多保留RX/consume各一条，包含
+句柄代次/ID、序号、状态、实际长度、一次本地TCXO时刻、CRC32及首尾各16B。
+不保存借用指针、不逐帧申请内存、不在ISR执行、不打印活跃数据流。首条记录后
+同一来源仅增计数；现有延后报告复制这些定长数据，后续真正rearm才开启新记录。
+多次START的同一endpoint仍共享这两个槽，不宣称每轮均有首坏帧。
+
+reason：1=句柄/代次；2=RX状态；3=空载荷或长度；4=PCM模式；5=历史窗口；
+6=数字消费模式；7=补零内容非零。bad仍可能包含TX句柄等其他验证错误，不能
+把bad_rx+bad_consume当成所有错误的完整分区。sampled表示CRC覆盖字节数，
+不是完整载荷归档；length>AUDIO_MAX_SDU或NULL时不读取，sampled/CRC/边缘长度0。
+记录本身不是MIC判定，不能把模式错推断为无线坏包、错误密钥或某个硬件状态位。
+
+主机host-first-bad-pcm-20261103-r2为115/115 ASan+UBSan通过；覆盖一次采样、
+调用方复用不改副本、超长/短/空缓冲、身份/状态/ISR拒绝、独立CRC固定向量及
+无流中打印。r1仅因测试枚举误写AUDIO_RX_MISSING编译失败，已更正为实际
+AUDIO_RX_LOST；保留失败日志，不将其记作通过或生产功能缺陷。
+分析工具23项test_control通过；仅把当前secure BOOT策略要求改为
+required-experimental，明文仍要求plaintext；新负面测试证明任意标签都不能
+单独产生安全PCM通过。secure_pcm_acceptance_implemented=false仍保留，旧捕获
+的归档分析器和原FAIL不修改，不用新工具追认旧固件政策正确。
+
+SDK（本节提交时未烧录）：
+  build-first-bad-pcm-node1-20261103-r1
+  SHA256 a4f1ec172c0163b1c302a6dbaf42e96e4e45ebfc2e03701e455206bd6d430d8e
+  build-first-bad-pcm-node2-20261103-r1
+  SHA256 2ef3ae65ebec59f5b1a61bec0185e1606b369bff3e058cd4178cddf4dbdb05da
+命令与REQUIRED阶段相同；保留20项真实安全链接检查。stack-first-bad-pcm-20261103-r1
+组件SRAM输入79758B、可写79744B，较前阶段增加408B：endpoint及两个旧报告副本
+各增加136B；非SRAM代码/只读126061B。所选OPEN/构造仍2480/2656B，不是完整峰值。
+原始模型/SDK/栈审计和源码索引：first-bad-pcm-evidence-20261103-r1/；
+commit.json记录源码提交。下一步正常鉴权、正式回调短测，先辨明失败原因。

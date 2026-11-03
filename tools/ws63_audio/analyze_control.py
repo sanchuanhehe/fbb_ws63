@@ -118,7 +118,12 @@ def analyze(out, *, result_path=None):
             timeout=timeout_observation(raw,expected['parent_timeout_ms'])
             checks['initial_parent_timeout_observed']=timeout['pass']
         if pcm_session:
-            boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes={size} period_us={period_us} buffer_us=60000 duration_us={expected.get("pcm_duration_ms",3000)*1000} security=plaintext time=LOCAL').encode()
+            # Current explicit secure entry enforces REQUIRED; retain the
+            # independent secure acceptance blocker below. A label alone is
+            # never proof of authentication/MIC or valid PCM. Old candidates
+            # retain their archived analyzer/results, not a rewritten PASS.
+            security='required-experimental' if expected.get('pcm_secure_experiment') else 'plaintext'
+            boot=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node={expected["node"]} bytes={size} period_us={period_us} buffer_us=60000 duration_us={expected.get("pcm_duration_ms",3000)*1000} security={security} time=LOCAL').encode()
             checks['public_pcm_boot']=raw.count(boot)==raw.count(b'[AUDIOPCM] BOOT ')==1
             checks['pcm_boot_epoch']=pcm_offset is not None
         observation_valid,observation_row=observation_checks(data,expected.get('pcm_observation_audit',False))

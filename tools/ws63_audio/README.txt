@@ -1,3 +1,17 @@
+First invalid PCM observations
+------------------------------
+The existing PCM endpoint retains at most one RX and one consume failure per
+endpoint session, emitting BAD_PCM only in the deferred/retired report. Reason
+codes, CRC coverage, payload edges and limits: docs/ws63_audio/secure-pcm-entry.txt.
+No application payload is changed, no live per-frame print, no ISR callback.
+Run test_host.py NEW --sanitize (Python3/CMake/Clang/SDK headers) for buffer,
+identity, bounds and ownership models; PYTHONPATH=tools/ws63_audio python3 -m
+unittest test_control verifies current BOOT policy labels without granting secure
+acceptance. Outputs remain in artifacts/. Neither command accesses devices.
+The existing serial_flash/control_campaign tools DO flash/reset/capture; use
+only the authorized boards and fresh output directories. SDK builds do not
+flash automatically. First-bad-pcm evidence records exact firmware hashes.
+
 Secure PCM entry experiment
 --------------------------
 `build_audio.py NEW --pcm-secure` with the normal baseline PCM service flags

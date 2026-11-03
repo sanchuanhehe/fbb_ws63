@@ -60,6 +60,14 @@ static const char playout_policy_marker[]="pcm_playout_policy=fixed";
 #endif
 const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
 enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE,PARKED,FOLLOW_DISCOVER,FOLLOW_CONFIG };
+enum bad_pcm_reason { BAD_IDENTITY=1,BAD_STATUS,BAD_LENGTH,BAD_PATTERN,BAD_HISTORY,BAD_CONSUME,BAD_ZERO };
+typedef struct {
+    uint64_t captured;
+    uint32_t generation,crc;
+    uint16_t id,sequence,length,copied;
+    uint8_t reason,status,edge;
+    uint8_t first[16],last[16];
+} bad_pcm_sample;
 typedef struct {
     uint64_t generated,attempted,observed,producer,due;
     uint32_t generation,index,period;
@@ -85,6 +93,10 @@ typedef struct {
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
+    /* One RX and one consume record per endpoint lifetime, copied into the
+     * existing retired report. No pointers, heap, ISR work or live printing. */
+    uint32_t bad_rx,bad_consume;
+    bad_pcm_sample bad_samples[2];
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
     /* Diagnostic endpoint only: bounded local source observations. The first
      * four successful submissions add one TCXO read each, no wait or retry. */
@@ -248,6 +260,24 @@ static uint32_t crc32(const uint8_t *p,unsigned n)
     }
     return ~crc;
 }
+static void bad_pcm_record(unsigned lane,unsigned reason,audio_stream_handle h,
+    uint16_t sequence,unsigned status,const uint8_t *p,uint16_t length)
+{
+    ++endpoint.bad;
+    if(lane)++endpoint.bad_consume;else ++endpoint.bad_rx;
+    bad_pcm_sample *s=&endpoint.bad_samples[lane];
+    if(s->reason)return;
+    s->reason=(uint8_t)reason;s->captured=uapi_tcxo_get_us();
+    s->generation=h.generation;s->id=h.id;s->sequence=sequence;
+    s->status=(uint8_t)status;s->length=length;
+    /* Invalid/absent lengths are observations, never permission to overread.
+     * CRC is bounded by AUDIO_MAX_SDU and computed at most once per lane. */
+    if(p && length && length<=AUDIO_MAX_SDU) {
+        s->copied=length;s->edge=(uint8_t)(length<16?length:16);
+        memcpy(s->first,p,s->edge);memcpy(s->last,p+length-s->edge,s->edge);
+        s->crc=crc32(p,length);
+    }
+}
 static void event_inner(void *u,const audio_event *e)
 {
     (void)u;if(!callback_context())return;
@@ -371,10 +401,13 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
 {
     (void)u;if(!callback_context())return;
     uint32_t frame=0;
-    if(h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation ||
-        info->status!=AUDIO_RX_VALID || !validate(p,info->length,&frame)) { ++endpoint.bad;return; }
+    unsigned reason=h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation?BAD_IDENTITY:
+        info->status!=AUDIO_RX_VALID?BAD_STATUS:
+        !p || info->length!=endpoint.format.sdu_bytes?BAD_LENGTH:
+        !validate(p,info->length,&frame)?BAD_PATTERN:0;
+    if(reason) { bad_pcm_record(0,reason,h,info->sequence,(unsigned)info->status,p,info->length);return; }
     int seen=ramp_observe(frame);
-    if(seen<0) { ++endpoint.bad;return; }
+    if(seen<0) { bad_pcm_record(0,BAD_HISTORY,h,info->sequence,(unsigned)info->status,p,info->length);return; }
     if(seen)++endpoint.duplicates;
     ++endpoint.received;
 #ifdef WS63_AUDIO_PCM_STOP_TEST
@@ -418,10 +451,10 @@ static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint
     (void)u;(void)seq;(void)due;if(!callback_context())return;
     if(missing) {
         ++endpoint.zero;
-        for(unsigned i=0;i<n;i++)if(p[i]) { ++endpoint.bad;break; }
+        for(unsigned i=0;i<n;i++)if(p[i]) { bad_pcm_record(1,BAD_ZERO,endpoint.rx,seq,0,p,n);break; }
     } else {
         uint32_t frame;
-        if(!validate(p,n,&frame))++endpoint.bad;
+        if(!validate(p,n,&frame))bad_pcm_record(1,BAD_CONSUME,endpoint.rx,seq,0,p,n);
         ++endpoint.consumed;
     }
 }
@@ -459,6 +492,18 @@ static void report_identity(const pcm_endpoint_state *e,const char *prefix)
     osal_printk("[%s] SESSION id=%u parent=%u endpoint_scope=session core_stats_scope=lifetime pattern_base=%u irq=0\r\n",prefix,
         e->session,e->parent_generation,e->pattern_base_generation);
 }
+static void report_bad_pcm(const pcm_endpoint_state *e,const char *prefix)
+{
+    osal_printk("[%s] BAD_PCM_SCOPE rx=%u consume=%u capacity=2 irq=0\r\n",prefix,e->bad_rx,e->bad_consume);
+    for(unsigned lane=0;lane<2;lane++) {
+        const bad_pcm_sample *s=&e->bad_samples[lane];if(!s->reason)continue;
+        osal_printk("[%s] BAD_PCM lane=%u reason=%u generation=%u id=%u seq=%u status=%u length=%u sampled=%u crc=%08x capture_us=%llu first=",prefix,
+            lane,s->reason,s->generation,s->id,s->sequence,s->status,s->length,s->copied,s->crc,(unsigned long long)s->captured);
+        for(unsigned i=0;i<s->edge;i++)osal_printk("%02x",s->first[i]);
+        osal_printk(" last=");for(unsigned i=0;i<s->edge;i++)osal_printk("%02x",s->last[i]);
+        osal_printk(" irq=0\r\n");
+    }
+}
 static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,const char *prefix)
 {
     osal_printk("[%s] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",prefix,
@@ -487,6 +532,7 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
             (unsigned long long)(e->stop_finished?e->stop_finished:captured),
             e->stop_submitted,e->submitted,state,e->fault);
     report_identity(e,prefix);
+    report_bad_pcm(e,prefix);
     osal_printk("[%s] PLAYOUT_CLOCK observations=%llu ignored=%llu advance_us=%llu delay_us=%llu scope=local-phase-only irq=0\r\n",prefix,
         (unsigned long long)stats->playout_observations,(unsigned long long)stats->playout_ignored,
         (unsigned long long)stats->playout_advance_us,(unsigned long long)stats->playout_delay_us);

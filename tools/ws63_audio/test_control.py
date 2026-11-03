@@ -7,6 +7,21 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_secure_boot_policy_never_proves_secure_pcm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            for secure in (False,True):
+                (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{
+                    'node':1,'pcm_session_audit':True,'pcm_secure_experiment':secure}}}))
+                for label in ('plaintext','required-experimental','required',''):
+                    raw=(f'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node=1 bytes=320 period_us=10000 buffer_us=60000 duration_us=3000000 security={label} time=LOCAL\n'
+                         '[AUDIOCTRL] BOOT ws63-audio-control-node-1\n').encode()
+                    (out/'301.uart.bin').write_bytes(raw)
+                    result=analyze(out);checks=result['boards']['301']['checks']
+                    self.assertEqual(checks['public_pcm_boot'],label==('required-experimental' if secure else 'plaintext'))
+                    self.assertFalse(result['pass'])
+                    if secure:self.assertFalse(checks['secure_pcm_acceptance_implemented'])
+
     def test_period_switch_cannot_inherit_single_channel_acceptance(self):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)

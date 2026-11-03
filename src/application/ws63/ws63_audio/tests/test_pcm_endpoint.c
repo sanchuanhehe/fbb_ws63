@@ -507,8 +507,43 @@ static void report_capacity(void)
     report();assert(retired_reports.dropped==1); /* same report never recaptured */
 #endif
 }
+static void bounded_bad_pcm(void)
+{
+    init(1);uint8_t bytes[320];for(unsigned i=0;i<sizeof(bytes);i++)bytes[i]=(uint8_t)i;
+    audio_rx_info info={.sequence=17,.length=sizeof(bytes),.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    received(NULL,endpoint.rx,bytes,&info);
+    assert(endpoint.bad_rx==1 && endpoint.bad==1 && !endpoint.received && !stream_prints);
+    const bad_pcm_sample *s=&endpoint.bad_samples[0];
+    assert(s->reason==BAD_PATTERN && s->length==320 && s->copied==320 && s->edge==16 && s->sequence==17);
+    assert(s->crc==0x8286af16u); /* independent zlib CRC32 of bytes(i%256),320B */
+    for(unsigned i=0;i<16;i++)assert(s->first[i]==i && s->last[i]==i+48);
+    bad_pcm_sample saved=*s;
+    consumed(NULL,bytes,sizeof(bytes),17,clock_us,0);
+    assert(endpoint.bad_consume==1 && endpoint.bad_samples[1].reason==BAD_CONSUME && !stream_prints);
+    memset(bytes,0,sizeof(bytes));
+    for(unsigned i=0;i<100;i++) { info.sequence++;received(NULL,endpoint.rx,bytes,&info); }
+    assert(endpoint.bad_rx==101 && !memcmp(s,&saved,sizeof(saved)) && !stream_prints);
+    /* Invalid metadata must not authorize reading a claimed oversized buffer. */
+    init(1);uint8_t tiny=9;info.length=AUDIO_MAX_SDU+1;
+    received(NULL,endpoint.rx,&tiny,&info);
+    assert(endpoint.bad_samples[0].reason==BAD_LENGTH && !endpoint.bad_samples[0].copied);
+    init(1);info.length=1;received(NULL,endpoint.rx,&tiny,&info);
+    assert(endpoint.bad_samples[0].copied==1 && endpoint.bad_samples[0].edge==1 && endpoint.bad_samples[0].first[0]==9);
+    init(1);info.length=320;info.status=AUDIO_RX_VALID;
+    received(NULL,endpoint.rx,NULL,&info);
+    assert(endpoint.bad_samples[0].reason==BAD_LENGTH && !endpoint.bad_samples[0].copied);
+    init(1);info.length=320;audio_stream_handle stale=endpoint.rx;++stale.generation;
+    received(NULL,stale,bytes,&info);assert(endpoint.bad_samples[0].reason==BAD_IDENTITY);
+    init(1);info.status=AUDIO_RX_LOST;
+    received(NULL,endpoint.rx,NULL,&info);assert(endpoint.bad_samples[0].reason==BAD_STATUS);
+    init(1);irq=1;received(NULL,endpoint.rx,bytes,&info);irq=0;
+    assert(!endpoint.bad_samples[0].reason && endpoint.irq==1);
+    init(1);consumed(NULL,&tiny,1,18,clock_us,1);
+    assert(endpoint.bad_samples[1].reason==BAD_ZERO && endpoint.zero==1 && !stream_prints);
+}
 int main(void)
 {
+    bounded_bad_pcm();
     rx_before_local_source(1);rx_before_local_source(2);
     report_capacity();
     initial_source_alignment();
