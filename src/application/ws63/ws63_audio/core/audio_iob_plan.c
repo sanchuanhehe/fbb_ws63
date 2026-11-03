@@ -2,6 +2,34 @@
 #include "audio_iob_syncword.h"
 #include <string.h>
 
+audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
+    audio_iob_periodic_budget *out)
+{
+    if(!w || !out || first>1)return AUDIO_E_ARGUMENT;
+    uint32_t sdu=first?w->first_sdu:w->second_sdu;
+    uint32_t pdu=first?w->first_pdu:w->second_pdu;
+    uint32_t period=first?w->first_period_us:w->second_period_us;
+    uint32_t flush=first?w->first_flush:w->second_flush;
+    if(!w->group_interval || w->group_interval>65535 || !sdu || sdu>4095 ||
+       !pdu || pdu>2047 || !period || period>0xfffff || !flush || flush>255 ||
+       w->anchor_delay_us>0xffffff || w->reference_delay_us>0xffffff)return AUDIO_E_DATA;
+    if(first?w->first_adaptation:w->second_adaptation)return AUDIO_E_UNSUPPORTED;
+    uint32_t group=w->group_interval*125u;
+    if(group%period)return AUDIO_E_UNSUPPORTED;
+    uint32_t count=group/period,fragments=(sdu+pdu-1u)/pdu;
+    if(!count || count>15 || fragments>15 || count*fragments>15)return AUDIO_E_UNSUPPORTED;
+    audio_iob_periodic_budget p={0};
+    p.sdus_per_group=(uint8_t)count;p.pdus_per_sdu=(uint8_t)fragments;
+    p.required_new_pdus=(uint8_t)(count*fragments);
+    p.collection_span_us=(count-1u)*period;
+    /* Encoded maxima bound all three sums/products below UINT32_MAX:
+     * group<=65535*125, flush<=255, delays<=0xffffff. */
+    p.source_span_us=p.collection_span_us+w->reference_delay_us;
+    p.delivery_offset_us=w->anchor_delay_us+(flush-1u)*group;
+    p.discard_span_us=flush*group;
+    *out=p;return AUDIO_OK;
+}
+
 static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_limits *lim,
                               audio_iob_direction *d)
 {
@@ -62,10 +90,20 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
     r=direction(w,0,lim,second);
     if(r!=AUDIO_OK) return r;
     p.group_us=w->group_interval*125u;p.event_us=w->event_interval*125u;
-    /* One periodic SDU per event group is the first profile. Do not equate
-     * new_packets to SDU fragments or derive a throughput proof from it. */
-    if(first->period_us!=p.group_us || second->period_us!=p.group_us) return AUDIO_E_UNSUPPORTED;
-    first->flush_us=p.group_us*first->flush_groups;second->flush_us=p.group_us*second->flush_groups;
+    r=audio_iob_periodic_measure(w,1,&first->periodic);if(r!=AUDIO_OK)return r;
+    r=audio_iob_periodic_measure(w,0,&second->periodic);if(r!=AUDIO_OK)return r;
+    /* Current executable adapter remains one SDU/group. Measure more general
+     * traffic for planning without silently opening the native producer. */
+    if(first->periodic.sdus_per_group!=1 || second->periodic.sdus_per_group!=1)
+        return AUDIO_E_UNSUPPORTED;
+    /* A new-PDU cap is independent of event opportunities. This is only the
+     * minimum no-retry demand; real feedback/phase/deadline service is separate. */
+    if(first->periodic.required_new_pdus>first->new_packets ||
+       second->periodic.required_new_pdus>second->new_packets ||
+       first->periodic.required_new_pdus>w->events || second->periodic.required_new_pdus>w->events)
+        return AUDIO_E_UNSUPPORTED;
+    first->flush_us=first->periodic.discard_span_us;
+    second->flush_us=second->periodic.discard_span_us;
     /* Both encoded offsets INCLUDE their gap and slot alignment. Adding
      * intra/inter again double counts gaps; comparing PHY airtime against
      * the full offset instead would incorrectly admit an oversized frame.

@@ -3,6 +3,23 @@
 #include "audio_iob_wire.h"
 #include "audio_radio_time.h"
 
+/* Section6.5.3.2 periodic traffic arithmetic, NOT a radio service or latency
+ * proof. Spans use the negotiated reference/anchor and discard-cycle values;
+ * source_span is the standard collection/reference span, not measured waiting.
+ * A caller must still place individual service opportunities and deadlines. */
+typedef struct {
+    uint32_t collection_span_us,source_span_us,delivery_offset_us,discard_span_us;
+    uint8_t sdus_per_group,pdus_per_sdu,required_new_pdus;
+} audio_iob_periodic_budget;
+/* Read-only measurement of one direction from ESTABLISH values (first=1,
+ * second=0). Checks only periodic dimensions/encoded widths; unrelated wire
+ * fields need not be populated. No AUDIO_MAX_SDU or native pool assertion:
+ * 1440B arithmetic does not enable a1440B data path. Rejects nonintegral
+ * periods or more than15 required new PDUs, the selected IND field limit.
+ * Output unchanged on any failure; input/output must not overlap. */
+audio_result audio_iob_periodic_measure(const audio_iob_wire *,unsigned first,
+    audio_iob_periodic_budget *);
+
 /* Standard fields normalized for a local single-member, periodic, unicast
  * Controller adapter. All times below are us, never native packed bitfields.
  * first/second are transmission order; TX/RX depend on BOTH G/T and the IND's
@@ -15,6 +32,7 @@ typedef struct {
     uint32_t max_offset_us, following_gap_us;
     uint16_t sdu_max, pdu_max, storage_bytes;
     uint8_t frame, bandwidth, pilot, crc_type, feedback, new_packets, flush_groups;
+    audio_iob_periodic_budget periodic;
 } audio_iob_direction;
 typedef struct {
     uint32_t generation, reference_sequence;
@@ -48,7 +66,9 @@ typedef struct {
 /* Compile only ESTABLISH IND parameters, never raw REQ/RSP (+1 conventions
  * differ). Initially125us slots, periodic SDUs once/group
  * and unicast feedback. Equal directional IDs are not forbidden by this profile. Other valid standard modes return UNSUPPORTED.
- * Checks geometry, per-direction capacity and reported airtime upper bounds atomically.
+ * Checks geometry, required new-PDU/event counts and reported airtime bounds
+ * atomically. Event/new-PDU limits are necessary, not a per-frame service proof;
+ * extra events must not be counted as extra guaranteed new traffic.
  * OK is a validated PLAN, not admission, resource reservation, authentication,
  * installed native fields, dispatch-time freshness, or established ISO. The
  * caller must still reserve against live ACB scheduling, install all fields,

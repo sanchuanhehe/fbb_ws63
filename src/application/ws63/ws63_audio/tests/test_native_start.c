@@ -165,6 +165,15 @@ int main(void)
     physical_parent_window();
     candidate_640_geometry();
     reset();audio_iob_wire w=wire();ws63_native_iob_start_plan p;ws63_native_iob_build out;
+    /* Standard arithmetic alone must not silently open the current native
+     * single-SDU producer, even when two clustered events fit geometrically. */
+    w.first_sdu=w.second_sdu=160;w.first_pdu=w.second_pdu=167;
+    w.first_period_us=w.second_period_us=5000;w.first_new_packets=w.second_new_packets=2;
+    w.first_max_time=w.second_max_time=13;w.event_interval=26;w.events=2;
+    audio_iob_periodic_budget periodic;
+    assert(audio_iob_periodic_measure(&w,1,&periodic)==AUDIO_OK && periodic.required_new_pdus==2);
+    rejected(&w,AUDIO_E_UNSUPPORTED);
+    assert(!constructed && !binds && !clock_reads);w=wire();
     /* The actual service profile must reach the native plan unchanged. Compare
      * with the independent historical fixture before translating/installing. */
     audio_as_configuration ap[2];

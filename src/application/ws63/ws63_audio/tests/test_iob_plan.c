@@ -42,8 +42,71 @@ static void rejected(audio_iob_wire *w,audio_radio_reference *r,audio_iob_limits
     audio_iob_plan p,canary;memset(&canary,0x5a,sizeof(canary));p=canary;
     reset(lim->user);assert(build(w,r,lim,&p)==expected);assert(!memcmp(&p,&canary,sizeof(p)));
 }
+static void periodic_measurement(void)
+{
+    struct vector { uint32_t group,period,sdu,pdu,flush,sdus,fragments,pdus,collect,source,delivery,discard; };
+    static const struct vector vectors[]={
+        {80,10000,320,327,1,1,1,1,0,125,37,10000},
+        {80,5000,1440,1447,1,2,1,2,5000,5125,37,10000},
+        {80,5000,1440,720,2,2,2,4,5000,5125,10037,20000},
+        {80,2500,720,720,3,4,1,4,7500,7625,20037,30000},
+        {80,10000,2880,1440,1,1,2,2,0,125,37,10000},
+        {120,1000,4095,2047,255,15,3,45,14000,14125,3810037,3825000},
+    };
+    for(unsigned i=0;i<sizeof(vectors)/sizeof(vectors[0]);i++) {
+        const struct vector *v=&vectors[i];audio_iob_wire w=wire();
+        w.group_interval=v->group;w.first_period_us=v->period;w.first_sdu=v->sdu;
+        w.first_pdu=v->pdu;w.first_flush=v->flush;
+        audio_iob_periodic_budget p,canary;memset(&canary,0x5a,sizeof(canary));p=canary;
+        audio_result r=audio_iob_periodic_measure(&w,1,&p);
+        if(v->pdus>15) { assert(r==AUDIO_E_UNSUPPORTED && !memcmp(&p,&canary,sizeof(p)));continue; }
+        assert(r==AUDIO_OK && p.sdus_per_group==v->sdus && p.pdus_per_sdu==v->fragments &&
+            p.required_new_pdus==v->pdus && p.collection_span_us==v->collect && p.source_span_us==v->source &&
+            p.delivery_offset_us==v->delivery && p.discard_span_us==v->discard);
+        /* First/second dimensions can differ; changing first never affects
+         * the independent320B/10ms second-direction calculation. */
+        w.group_interval=80;
+        assert(audio_iob_periodic_measure(&w,0,&p)==AUDIO_OK && p.sdus_per_group==1 &&
+            p.pdus_per_sdu==2 && p.required_new_pdus==2 && p.collection_span_us==0);
+    }
+    audio_iob_wire w=wire();audio_iob_periodic_budget p,canary;memset(&canary,0xa5,sizeof(canary));
+    for(unsigned which=0;which<17;which++) {
+        w=wire();unsigned first=1;audio_result expected=AUDIO_E_DATA;
+        switch(which) {
+        case 0:w.group_interval=0;break;
+        case 1:w.group_interval=65536;break;
+        case 2:w.first_sdu=0;break;
+        case 3:w.first_sdu=4096;break;
+        case 4:w.first_pdu=0;break;
+        case 5:w.first_pdu=2048;break;
+        case 6:w.first_period_us=0;break;
+        case 7:w.first_period_us=0x100000;break;
+        case 8:w.first_flush=0;break;
+        case 9:w.first_flush=256;break;
+        case 10:w.anchor_delay_us=0x1000000;break;
+        case 11:w.reference_delay_us=0x1000000;break;
+        case 12:w.first_period_us=3000;expected=AUDIO_E_UNSUPPORTED;break;
+        case 13:w.first_adaptation=1;expected=AUDIO_E_UNSUPPORTED;break;
+        case 14:w.group_interval=128;w.first_period_us=1000;expected=AUDIO_E_UNSUPPORTED;break;
+        case 15:w.first_pdu=1;expected=AUDIO_E_UNSUPPORTED;break;
+        default:first=2;expected=AUDIO_E_ARGUMENT;break;
+        }
+        p=canary;assert(audio_iob_periodic_measure(&w,first,&p)==expected);
+        assert(!memcmp(&p,&canary,sizeof(p)));
+    }
+    w=wire();p=canary;assert(audio_iob_periodic_measure(NULL,1,&p)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&p,&canary,sizeof(p)));
+    assert(audio_iob_periodic_measure(&w,1,NULL)==AUDIO_E_ARGUMENT);
+    /* Encoded maxima with15 SDUs/group, no32-bit product truncation. */
+    w.group_interval=65535;w.first_period_us=546125;w.first_sdu=w.first_pdu=1;
+    w.first_flush=255;w.anchor_delay_us=w.reference_delay_us=0xffffff;
+    assert(audio_iob_periodic_measure(&w,1,&p)==AUDIO_OK && p.required_new_pdus==15);
+    assert((uint64_t)p.discard_span_us==UINT64_C(65535)*125*255 &&
+        (uint64_t)p.delivery_offset_us==UINT64_C(65535)*125*254+0xffffff);
+}
 int main(void)
 {
+    periodic_measurement();
     oracle o;reset(&o);audio_iob_limits lim=limits(&o);audio_iob_wire w=wire();
     audio_radio_reference r=reference();audio_iob_plan p;
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && o.calls==2);
@@ -51,6 +114,9 @@ int main(void)
     assert(p.anchor.coarse==1801 && p.anchor.fine_us==12 && p.reference_sequence==5);
     assert(p.tx.logical_id==0x654321 && p.rx.logical_id==0x123456 && !p.local_first);
     assert(p.tx.new_packets==3 && p.rx.new_packets==2 && p.tx.flush_us==20000 && p.rx.flush_us==10000);
+    assert(p.tx.periodic.required_new_pdus==2 && p.rx.periodic.required_new_pdus==2);
+    assert(p.tx.periodic.collection_span_us==0 && p.tx.periodic.source_span_us==125 &&
+        p.tx.periodic.delivery_offset_us==10037);
     assert(p.rx.crc_initial==0x987654 && p.tx.crc_initial==0xdeadbeef);
     assert(p.negotiated.first_crc==0xff987654 && p.reference_delay_us==125);
     assert(o.seen[0].logical_id==0x123456 && o.seen[1].logical_id==0x654321);
@@ -65,7 +131,7 @@ int main(void)
     reset(&o);o.required[1]=2051;
     assert(build(&w,&r,&lim,&p)==AUDIO_E_UNSUPPORTED);
     /* Tight5000us event:20+20 slots fits, without adding two gaps again. */
-    w.first_max_time=w.second_max_time=20;w.events=1;reset(&o);
+    w.first_max_time=w.second_max_time=20;w.events=1;w.first_pdu=w.second_pdu=320;reset(&o);
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && p.occupied_us==5000);
     w=wire();reset(&o);
     /* All G/T x first/second mappings; application roles are absent. */
@@ -86,7 +152,10 @@ int main(void)
     lim=limits(&o);lim.mic_bytes=3;rejected(&w,&r,&lim,AUDIO_E_ARGUMENT);lim=limits(&o);
     /*640B/20ms is normalized without truncating to the old diagnostic payload. */
     w.group_interval=160;w.first_period_us=w.second_period_us=20000;
-    w.first_sdu=w.second_sdu=640;w.events=4;reset(&o);
+    w.first_sdu=w.second_sdu=640;w.events=4;
+    /* Four fragments need four new PDUs, not merely four event slots. */
+    rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
+    w.first_new_packets=w.second_new_packets=4;reset(&o);
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && p.tx.sdu_max==640 && p.group_us==20000 && p.occupied_us==19250);
     w.first_sdu=641;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.first_pdu=513;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
@@ -98,6 +167,14 @@ int main(void)
     w=wire();w.first_feedback=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.second_feedback=0;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.first_period_us=20000;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
+    /* More opportunities cannot repair an undersized new-PDU budget. */
+    w=wire();w.first_new_packets=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
+    /* Nor can a new-PDU allowance repair insufficient actual events. */
+    w=wire();w.events=1;rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
+    /* Arithmetic supports this standard relation; executable plan remains
+     * single SDU/group until producer/deadline/security mappings are proven. */
+    w=wire();w.first_sdu=160;w.first_period_us=5000;
+    rejected(&w,&r,&lim,AUDIO_E_UNSUPPORTED);
     w=wire();w.events=0;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.events=3;rejected(&w,&r,&lim,AUDIO_E_DATA);
     w=wire();w.inter_us=2250;rejected(&w,&r,&lim,AUDIO_E_DATA);
