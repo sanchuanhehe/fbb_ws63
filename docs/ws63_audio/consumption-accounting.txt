@@ -1,3 +1,9 @@
+2026-11-03 硬件补充：f3490245e已包含本实现并安装305G/301T，两轮正式60s业务。
+两轮两端consumer_skipped/expired均0；r1 zero0/0，r2 zero5/2，均由真实CONSUMPTION
+记录与RX_PUBLIC对账。不能将账本通过解释为零失帧；r2有真实提交拒绝和原生坏RX。
+原417c6056独立候选仍未单独烧录；实际固件、SHA、日志、复现及边界见
+playout-reject-samples.txt最新节，校准E2E及M0～M5继续未完成。
+
 消费时间轴统计补齐（2026-11-03；基线53d654839；尚未硬件）
 ========================================================
 证据缺口：core已经累计consumer_skipped，但endpoint的STATS/END只输出源skipped、

@@ -1,3 +1,16 @@
+2026-11-03 current-source review (f3490245e; no new security hardware claim)
+The native notification fence ALREADY includes group12/id3,4 auth/encryption
+messages in ws63_native_connection.c, and retire_pcm_watch reports its drain.
+Reuse this existing work; it is not a complete security-FSM/late-producer fence.
+ws63_audio_control_init still registers connection/parameter callbacks only;
+connection ignores pair state, no public auth_complete_cb/pair_complete_cb or
+normal pair request is installed. Thus the next M4 work remains actual parent
+identity/generation admission and normal authentication lifecycle, followed by
+standard-derived ISO material and verified cipher/MIC. Do not reimplement the
+notification fence or infer secure PCM from its counters. Earlier wording about
+missing notification drain below describes its historical audit stage.
+
+
 WS63 authenticated PCM admission: native ABI evidence and remaining work
 =======================================================================
 Status: M4 NOT implemented/accepted. Static evidence is not encrypted hardware

@@ -1,3 +1,61 @@
+两轮真实样本与消费统计（2026-11-03；固件f3490245e；总FAIL保留）
+==============================================================
+上述候选现已安装到305G/node1、301T/node2；签名完整SHA见下方构建节。reset/flash
+exit均0，写入镜像哈希匹配（非独立回读）。不变项：320B/10ms、80/46/23无线槽、
+60ms缓存、2credits、源半周期、父超时2s、OPEN lead20、ready-gate、明文实验。
+
+同固件两轮各约60s业务，完整采集90.186132s/90.038124s：
+                           r1 G305/T301              r2 G305/T301
+提交/装载/退休/Host收回     各6000/6004               各6000/6002
+正式RX/数字消费            5999/5993；6000/5997       5994/5988；5998/5995
+补零/提交拒绝              0/0；0/0                  5/0；2/2
+消费跳周期/过期消费        0/0；0/0                  0/0；0/0
+源跳帧/内容错/重复/乱序    均0                       均0
+原生坏RX                   0/0                       3/2
+本地最大驻留/us            61113/60409               60610/60399
+播放忽略                   30/0                      0/0
+RX水位/最终credit          7/2；7/2                  7/2；7/2
+Host栈峰/容量/B            2920/8192；2920/8192       2920/8192；2920/8192
+
+所有权、全宽消费分区及TX账本对账通过；停止后cancel_after仍6/3，不计消费。
+r1 G的public reject_state1发生STOPPING，不凭总RX差推断为无线丢帧。两轮正式
+回调每端4个CRC样本匹配，不等于全量离线载荷捕获。verified0，全为本地驻留，
+未证明源生成至消费时延或M5按期限交付率。新CONSUMPTION首次在硬件得到验证，
+旧c1d001ddd日志仍不能追补consumer_skipped为0。
+
+r1 G的首样本可独立复算（均同一本地时钟，非跨端相减）：
+- cursor：observation563，seq577/next571/previous576，arrival8500754、
+  observed8501026、previous8490938、due8501023us。处理时due已经过去3us，
+  先命中cursor；投影误差-269us，不能误称大相位漂移。
+- bounds：observation573，seq587/next581/previous586，arrival8600759、
+  observed8601023、previous8591206、due8601025us，fraction15。投影误差-266us，
+  (-266+15)/64向零截断为-3us，但只剩2us，不允许将due移到now之前。
+- 共cursor15、bounds15，其余0；T无样本且所有拒绝计数0。读取错误0，最多8条
+  容量及首原因覆盖正确。这些记录证明边界保护确实触发，尚未直接记录sink_poll
+  的采时点，因此不把具体两函数之间的调度原因扩大为已证明的根因。
+
+为重现此前phase846/4，首轮结束后保持镜像/参数再复位采集r2。结果相位忽略
+两端0，却出现原生坏RX和提交拒绝，故不能将全部失帧解释为播放相位问题。r2
+T拒绝index102/2537，used2/credit0；最长ticket2535/event2550：submit28433557、
+program28437793、return28454557、collect28454871us，native持有16764us、DONE
+等待314us、总21314us。第二次拒绝观察28453423us早于该退休1134us。两端坏RX
+同event115/2550，G另有5417；这是关联，不是CRC/MIC位命名或完整逐包因果。
+不增credit、不放宽相位界限。r2反例说明单轮干净结果不能代替持续验收。
+
+两个存档分析器对各自UART独立重放，与原报告完全一致。r1 duration观察两端
+通过；r2 T因真实拒绝formal_counts=false。旧全局callback计数门槛/TX未知FAIL
+保持；不会因新样本账本通过而自动转成PCM/M0～M5通过。
+证据：playout-samples-hardware-evidence-20261103-r1，含两轮原日志/报告/重放、
+烧录记录、固件manifest引用、真实输入复算和哈希/提交映射。复现（会复位/读UART，
+不烧录；两端须已安装匹配镜像；NEW必须不存在）：
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm10-playout-samples-node1-20261103-r1 --node2-build artifacts/ws63-audio/build-pcm10-playout-samples-node2-20261103-r1 --client-serial 23121305 --seconds 90 --full-window
+ python3 artifacts/ws63-audio/control-pcm10-playout-samples-20261103-rN/analyze_control.py artifacts/ws63-audio/control-pcm10-playout-samples-20261103-rN --output /tmp/ws63-playout-samples-replay.json
+N为1或2，分析exit1是保留总体FAIL。尚未新候选反向映射/长测/故障恢复/安全/
+校准/完整SLE。先前大相位拒绝仍未捕获，保留该支线；主线继续正常SLE鉴权身份
+及生命周期接入，复用已有通知排空，不能仅因观测工作而搁置M4安全协议缺口。
+
+以下为源码提交时记录（“尚未硬件”仅适用于当时）：
+
 播放拒绝首样本（2026-11-03；基线701a66d06；尚未硬件）
 ======================================================
 两种c1d001ddd角色映射的G端出现不同数量的phase/cursor/bounds拒绝，T端无忽略。
