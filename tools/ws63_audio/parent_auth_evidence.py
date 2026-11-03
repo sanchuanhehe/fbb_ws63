@@ -2,6 +2,71 @@
 import re
 
 
+def linked_security_queue(nm, disassembly):
+    """Pinned WS63 selected external SM queue, not armed timer coverage."""
+    pairs = (
+        ('gle_sm_pairing_start', 'gle_sm_pairing_start_core'),
+        ('gle_sm_pairing_remove', 'gle_sm_pairing_remove_core'),
+        ('gle_sm_pairing_remove_all', 'gle_sm_pairing_remove_all_core'),
+        ('gle_sm_set_all_unpaired', 'gle_sm_set_all_unpaired_core'),
+        ('gle_sm_recover_key', 'gle_sm_recover_key_core'),
+        ('gle_sm_enable_encryption', 'gle_sm_cmd_enable_encryption'),
+        ('gle_sm_encryption_param_req_reply', 'gle_sm_cmd_encrypt_param_req_reply'),
+        ('gle_sm_encryption_param_req_negative_reply', 'gle_sm_cmd_encrypt_param_req_negative_reply'),
+        ('gle_sm_read_support_crypto_algo', 'gle_sm_cmd_read_support_crypto_algo'),
+        ('gle_sm_timer_link_restart', 'gle_sm_timer_rtx'),
+    )
+    bodies = re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', disassembly, re.M | re.S)
+    def body(name):
+        values = [code for symbol, code in bodies if symbol == name]
+        if len(values) != 1:
+            raise RuntimeError('Missing/ambiguous selected SM queue function: '+name)
+        return values[0]
+    def edge(caller, callee):
+        return bool(re.search(r'^\s*[0-9a-f]+:\s+(?:[0-9a-f]+\s+)+(?:jal(?:16)?|j(?:16)?|call)\s[^\n]*<'+re.escape(callee)+r'>', body(caller), re.M))
+    def pointer(caller, symbol, register):
+        values = [int(line.split()[0], 16) for line in nm.splitlines() if line.endswith(' '+symbol)]
+        if len(values) != 1:
+            return False
+        code = body(caller)
+        if re.search(r'\bl\.li\s+'+register+r',0x'+format(values[0], 'x')+r'\b', code):
+            return True
+        # The timer fallback keeps its consumer in a callee-saved register:
+        # lui s3,HI; ... call timer_restart_lite ...; addi a1,s3,LO.
+        # Accept that exact constant construction only if the base is unchanged.
+        for load in re.finditer(r'\blui\s+(s\d+),0x([0-9a-f]+)\b', code):
+            base, high = load.groups()
+            tail = code[load.end():]
+            use = re.search(r'\baddi\s+'+register+','+base+r',(-?\d+)\b', tail)
+            if not use:
+                continue
+            if re.search(r'\s[a-z][a-z0-9.]*\s+'+base+r',', tail[:use.start()]):
+                continue
+            if ((int(high,16)<<12)+int(use[1])) & 0xffffffff == values[0]:
+                return True
+        return False
+    checks = {}
+    for producer, consumer in pairs:
+        checks[producer+'_gate'] = edge(producer, '__wrap_fsm_event_func_external')
+        checks[producer+'_run'] = pointer(producer, consumer, 'a1')
+        checks[producer+'_cancel'] = pointer(producer, 'gle_fsm_free_arg', 'a2')
+    for label, caller, callee in (
+        ('gate_tracks_selected', '__wrap_fsm_event_func_external', 'ws63_native_security_queue_post'),
+        ('keeps_native_dispatcher', 'ws63_native_security_queue_post', 'fsm_event_func_external'),
+        ('run_checks_ticket', 'security_execute', 'security_finish'),
+        ('cancel_checks_ticket', 'security_cancel', 'security_finish'),
+        ('retirement_checks_queue', 'parent_auth_queues', 'ws63_native_security_queue_quiescent'),
+        ('retirement_reports_counts', 'parent_auth_retired', 'ws63_native_security_queue_get_stats'),
+    ):
+        checks[label] = edge(caller, callee)
+    checks['installs_run_ticket'] = pointer('ws63_native_security_queue_post', 'security_execute', 'a1')
+    checks['installs_cancel_ticket'] = pointer('ws63_native_security_queue_post', 'security_cancel', 'a2')
+    if not all(checks.values()):
+        raise RuntimeError('Selected SM queue link audit failed: '+repr(checks))
+    return {'scope': 'selected external SM commands/fallback only; NOT armed timers, generation isolation or hardware acceptance',
+            'checks': checks, 'full_acceptance': False}
+
+
 def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False):
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),

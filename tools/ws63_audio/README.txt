@@ -1,3 +1,15 @@
+Selected native security command queue checks
+--------------------------------------------
+parent_auth_evidence.linked_security_queue(nm, disassembly) is called by
+build_audio.py for parent-auth candidates;38 checks keep original10 native
+producers/consumers, dispatch and retirement paths. Requires Python3 and pinned
+SDK/binutils (usual build dependencies). Input:retained symbols.txt/linked.asm;
+output:security-queue-link-audit.json under the build artifact directory.
+Run PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_auth_evidence;
+run python3 tools/ws63_audio/test_host.py NEW --sanitize for ownership models.
+These tools/tests/builds do not flash/reset devices. No full security/timer/RF
+pass follows from link or model success. Details:docs/ws63_audio/security-command-queue.txt.
+
 Isolated external audio hardware
 --------------------------------
 See peripheral/README.md for bounded DSLogic capture, saved/restored GPIO pulses

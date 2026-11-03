@@ -2,6 +2,9 @@
 #include "soc_osal.h"
 #include "ws63_native_hci_timer.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_native_security_queue.h"
+#endif
 /* Pinned Host/common/controller ABI; reconnect-order-abi artifacts. The common
  * native external ring has20 entries. RX envelopes and parameter requests use
  * the same metadata bound, not another data queue. Slots remain occupied until
@@ -167,6 +170,9 @@ static void hci_rx_cancel(void *instance,uint32_t event,void *argument)
 void __wrap_fsm_event_func_external(void *instance,event_fn run,event_fn cleanup,void *argument,uint32_t flag)
 {
     if(ws63_native_hci_timer_fallback(instance,run,cleanup,argument,flag))return;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(ws63_native_security_queue_post(instance,run,cleanup,argument,flag))return;
+#endif
     int parameter=run==gle_connection_param_update;
     if(run!=hci_tl_gle_recv_acb_data_proc && !parameter) {
         __real_fsm_event_func_external(instance,run,cleanup,argument,flag);return;

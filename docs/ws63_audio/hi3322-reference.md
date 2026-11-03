@@ -904,3 +904,11 @@ automatic reconnect or audio latency. Implementation: audio_service_session.c
 media_quiescent, native_tx completion ownership, audio_control fault retirement.
 Raw logs/firmware/limits: secure-pcm-entry.txt and
 artifacts/ws63-audio/fault-retirement-hardware-evidence-20261103-r1.
+
+2026-11-03 H10–H13 -> WS63 selected security command queue:
+Task ownership and resource retirement guide the new bounded adapter in
+platform/ws63_native_security_queue.c and parent_auth_queues. All10 consumer
+ABIs and cancellation NULL/events are checked against pinned WS63 Host/Common,
+not Hi3322 field offsets.128 host groups,13 tool tests,both SDKs/38 queue link
+checks PASS; hardware pending. Armed timers/future producers/generation reuse
+remain open. Details:security-command-queue.txt. No new Hi3322 runtime claims.

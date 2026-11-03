@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -12,6 +12,53 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    def test_selected_security_queue_edges(self):
+        pairs = (
+            ('pairing_start', 'pairing_start_core'),
+            ('pairing_remove', 'pairing_remove_core'),
+            ('pairing_remove_all', 'pairing_remove_all_core'),
+            ('set_all_unpaired', 'set_all_unpaired_core'),
+            ('recover_key', 'recover_key_core'),
+            ('enable_encryption', 'cmd_enable_encryption'),
+            ('encryption_param_req_reply', 'cmd_encrypt_param_req_reply'),
+            ('encryption_param_req_negative_reply', 'cmd_encrypt_param_req_negative_reply'),
+            ('read_support_crypto_algo', 'cmd_read_support_crypto_algo'),
+            ('timer_link_restart', 'timer_rtx'),
+        )
+        symbols = {'gle_fsm_free_arg': 0x2000, 'security_execute': 0x2010, 'security_cancel': 0x2020}
+        symbols.update({'gle_sm_'+consumer: 0x3000+16*n for n, (_, consumer) in enumerate(pairs)})
+        nm = ''.join(f'{addr:08x} 00000010 T {name}\n' for name,addr in symbols.items())
+        rows = {}
+        for producer, consumer in pairs:
+            rows['gle_sm_'+producer] = [
+                f'l.li a1,0x{symbols["gle_sm_"+consumer]:x}',
+                'l.li a2,0x2000', 'j 4000 <__wrap_fsm_event_func_external>']
+        rows.update({
+            '__wrap_fsm_event_func_external': ['jal 4000 <ws63_native_security_queue_post>'],
+            'ws63_native_security_queue_post': ['l.li a1,0x2010', 'l.li a2,0x2020', 'jal 4000 <fsm_event_func_external>'],
+            'security_execute': ['j 4000 <security_finish>'],
+            'security_cancel': ['j 4000 <security_finish>'],
+            'parent_auth_queues': ['jal 4000 <ws63_native_security_queue_quiescent>'],
+            'parent_auth_retired': ['jal 4000 <ws63_native_security_queue_get_stats>'],
+        })
+        def render():
+            return ''.join(f'{n*128:08x} <{name}>:\n'+''.join(f'  {n*128+i*4:x}: 000000ef {line}\n' for i,line in enumerate(lines))+'\n'
+                           for n,(name,lines) in enumerate(rows.items()))
+        rows['gle_sm_timer_link_restart'][0:1] = ['lui s3,0x3', 'addi a1,s3,144']
+        good = render()
+        self.assertEqual(len(linked_security_queue(nm, good)['checks']), 38)
+        self.assertFalse(linked_security_queue(nm, good)['full_acceptance'])
+        for name, lines in rows.items():
+            for i, line in enumerate(lines):
+                lines[i] = 'ret'
+                with self.assertRaises(RuntimeError): linked_security_queue(nm, render())
+                lines[i] = line
+        # A label printed as data is not a direct control-flow instruction.
+        with self.assertRaises(RuntimeError):
+            linked_security_queue(nm, good.replace('jal 4000 <ws63_native_security_queue_post>', '.word 4000 <ws63_native_security_queue_post>'))
+        with self.assertRaises(RuntimeError):
+            linked_security_queue(nm, good+'00009000 <security_execute>:\n 9000: 000000ef j 4000 <security_finish>\n')
+
     def test_private_installation_link_contract(self):
         # Explicit independent fixture: an absent edge cannot be borrowed from
         # another function or supplied by a duplicate caller body.

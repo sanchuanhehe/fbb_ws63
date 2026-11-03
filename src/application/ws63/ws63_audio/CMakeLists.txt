@@ -952,3 +952,13 @@ foreach(wrong_role 0 1)
     endif()
     add_test(NAME parent_wrong_key_role_${wrong_role} COMMAND ${target})
 endforeach()
+
+# Model the original FSM dispatcher; no security timer or RF acceptance claim.
+add_executable(test_native_security_queue tests/test_native_security_queue.c)
+target_include_directories(test_native_security_queue PRIVATE include platform tests/native_stubs)
+target_compile_options(test_native_security_queue PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_security_queue PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_security_queue PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_security_queue_ownership COMMAND test_native_security_queue)

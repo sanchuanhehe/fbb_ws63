@@ -1,3 +1,10 @@
+2026-11-03 selected external SM queue implementation:
+See security-command-queue.txt for10 consumers,20-ticket ownership, cancellation
+NULL ABI and precise limits.128 host groups/13 tool tests/both SDK builds PASS;
+not full timer/generation isolation, hardware or secure auto-recovery. Preserve
+original producer/timer analysis below and do not treat this partial gate as
+proof that no future security command can arrive.
+
 2026-11-03 私有ISO安全安装增量（硬件未验）
 新增ABI提取abi-secure-native-install-20261103-r1，含G/T calculate_sk、IOB SED/
 计数初始化、cal/set_basecnt、ACB SED及RX MIC长度；原库版本保持原pin。

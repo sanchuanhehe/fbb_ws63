@@ -1,0 +1,134 @@
+Selected native security command ownership — 2026-11-03
+=====================================================
+Source base48dc0147a. Implementation commit is recorded by Git history for
+this file and artifacts/ws63-audio/security-queue-evidence-20261103-r1/commit.json.
+This milestone is HOST MODEL + SDK + STATIC evidence, NOT hardware acceptance.
+It does not enable another security generation or remove secure+recovery guards.
+
+Problem and scope
+-----------------
+A clear public notification queue and retired media pools do not prove the
+separate native FSM command queue has finished. Ten audited SM consumers now
+receive bounded ownership tickets through the existing shared dispatcher.
+The parent-auth queue gate includes these tickets before private material clears.
+This observes current command lifetime; it is NOT a barrier against future SM
+producers, a parent-generation identity mechanism, or complete timer retirement.
+No Hi3322 offsets/units are imported. The H10–H13 task-ownership/resource-outcome
+separation remains design guidance; the evidence below is the WS63 binary ABI.
+
+Pinned local evidence (all under artifacts/ws63-audio)
+----------------------------------------------------
+Host src/protocol/bt/host/gle/ws63-liteos-app/libbth_gle.a SHA256:
+ b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0
+Common src/protocol/bt/host/bg_common/ws63-liteos-app/libbg_common.a SHA256:
+ c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5
+Controller libbgtp.a remains:
+ 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+Hashes independently rechecked before building; no extraction restart needed.
+Reuse abi-secure-native-install-20261103-r1 original objects, relocation tables
+and *.asm. riscv32-linux-musl-objdump -dr OBJECT reproduces object disassembly.
+Compiler/binutils: src/tools/bin/compiler/riscv/cc_riscv32_musl_105/
+cc_riscv32_musl/bin/. Final linked.asm and symbols.txt are retained in each build.
+
+Producer -> consumer (gle_sm_ prefix), original object call-site offsets:
+ ui.c.obj: pairing_start+0x6c -> pairing_start_core;
+ pairing_remove+0x7a -> pairing_remove_core;
+ pairing_remove_all+0x18 -> pairing_remove_all_core;
+ set_all_unpaired+0x18 -> set_all_unpaired_core;
+ recover_key+0x78 -> recover_key_core.
+ cmd.c.obj: enable_encryption+0x7c -> cmd_enable_encryption;
+ encryption_param_req_reply+0x6a -> cmd_encrypt_param_req_reply;
+ encryption_param_req_negative_reply+0x44 -> cmd_encrypt_param_req_negative_reply;
+ read_support_crypto_algo+0x2e -> cmd_read_support_crypto_algo.
+ timer.c.obj: timer_link_restart+0x8a -> timer_rtx, ONLY allocation/restart failure
+ fallback. Normal armed timer expiry goes through a DIFFERENT dispatcher.
+These are relocatable-object offsets; linked relaxation changes offsets.
+Each selected external producer uses g_gle_fsminst, gle_fsm_free_arg and flag1.
+
+Cancellation correction during review (retained first failure, not RF failure):
+ fsm.c.obj:fsm_event_func_external+0x74..+0x7e calls cleanup(NULL,221,arg) when
+ its dispatcher is unavailable. fsm_q_buf_done+0x30..+0x3c calls
+ cleanup(NULL,204,arg). schedule_loop+0x66..+0x7c passes NULL and the stored
+ event when an instance/run is unavailable. gle_fsm_free_arg ignores the first
+ two arguments and frees a non-null payload. Candidate code originally checked
+ cancellation instance equality; review corrected it BEFORE any candidate flash.
+ Run requires the original instance; cancel accepts NULL/original instance and
+ passes the original event unchanged. Capacity rejection uses cleanup(NULL,221).
+
+Implementation and failure semantics
+------------------------------------
+platform/ws63_native_security_queue.{c,h}:20 fixed tickets, no heap allocation,
+immutable32-bit slot+monotonic-serial token; no serial reset or wrap reuse.
+Only selected consumers are intercepted. Original dispatcher/run/cancel remain;
+keys and payload contents are never inspected. IRQ exclusion protects metadata,
+not application callbacks or native handler execution.
+A ticket remains pending until BOTH the native handler finishes and posting
+returns, including consumer preemption of its producer and synchronous cancel.
+Nested posts are allowed. Duplicate/stale tokens never invoke a new payload.
+Bad ABI/ISR/wrong consumer context latches a persistent fault and retains the
+existing ticket. At capacity/serial exhaustion, a valid task request is disposed
+through the audited native cleanup and rejection latches a persistent fault.
+An invalid request when no slot remains cannot be retained or safely freed;
+its pointer is not recovered by this adapter. The sticky fault prevents a false
+drained result; reset/investigation is required. This is NOT automatic recovery.
+The20-ticket bound does not bound allocations of the entire shared FSM queue:
+other producers still use it and original408B chunk allocation/OOM risk remains.
+
+ws63_native_hci_rx.c invokes this adapter only in parent-auth builds; existing
+HCI/parameter ownership and plaintext builds keep their existing behavior.
+parent_auth_queues checks the command gate as well as notification/HCI queues.
+audio_control reports bounded metadata once at adapter retirement:
+ SECURITY_COMMAND_QUEUE_RETIRED ... scope=selected-external-SM-not-timers
+Counts mean command callbacks returned, NOT successful authentication or PCM TX.
+
+Validation and reproducibility
+------------------------------
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ host-security-queue-20261103-r3:128/128 groups PASS (ASan+UBSan; LSan disabled by
+ existing harness). New tests cover ten consumers/null arguments, pending queue,
+ inline run/cancel before producer return, nested post, multi-producer task IDs,
+ NULL cancel events17/204/221, full capacity, token exhaustion, stale reuse, bad
+ instance/ABI/ISR/context and unchanged private material on BUSY/RESOURCE.
+ Initial r1 parent-auth model wrongly required material to be bound even when
+ earlier admission had already failed; assertion changed to unchanged material.
+ Both r1 failure and corrected r2/r3 evidence remain, not hidden.
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_auth_evidence
+ 13 tests PASS, including38 selected queue link checks with individual edge/
+ pointer removal, duplicate caller and data-not-call counterexamples.
+
+SDK command (N=1 or2, fresh NEW; builds only, never flashes):
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 \
+ tools/ws63_audio/build_audio.py NEW --control-node N --service-db \
+ --service-properties --service-config --service-channel --pcm-session \
+ --pcm-secure --pcm-layout-capture --pcm-tx-align4 --pcm-wrong-key-role 0 \
+ --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 \
+ --iob-open-lead-events 20 --startup-policy ready-gate
+ build-security-queue-node1-20261103-r2 and node2-20261103-r1:PASS,38/38 queue
+ link checks each plus existing candidate audits. First node1-r1 link audit
+ rejected the timer's lui s3/addi a1 address construction. Auditing now recognizes
+ that construction with no intervening base overwrite; original failure retained.
+ Signed image SHA256:
+ node1:e58b1c85e85dac2bf906e9ed77def52efa4514711359b1089d8db4ccba8fd6bc
+ node2:5cd6e7b2a5d1e2484f1c67e1eb13048ba9439251964dd1bfec23dfe38681d77d
+
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD \
+ artifacts/ws63-audio/NEW
+ stack-security-queue-20261103-r1: selected OPEN2480B unchanged; post/finish48B,
+ quiescent16B, report48B. Separate paths are not mechanically added.
+ Audio SRAM inputs82192B/writable82178B (+564B versus fault-retirement candidate),
+ comprising tickets480B+stats40B+serial4B+report snapshot40B. Non-SRAM code/RO
+129050B separate. No new PCM pool/task. Excludes padding/vendor/heap/task stacks/
+Controller EM and unknown indirect/ROM/context overhead. Not a complete budget;
+no new hardware watermark.8KiB/7KiB engineering margin unchanged.
+
+Outstanding
+-----------
+No new two-board result in this source milestone. Installed de10bbcdd firmware
+and its strict wrong-key fault-retirement evidence are separate, not upgraded
+by this model/build result. Next measure these command counts on hardware.
+Armed SM timers, delayed kernel callbacks, parent identity/handle reuse, future
+HCI/ROM producers and complete generation-safe recovery remain unfinished.
+Keep one-attempt parent-auth and all M0–M5 gates; not full security acceptance,
+ordinary SLE regression, calibrated latency, role/long-run acceptance or I2S.
+Logic analyzer is NOT wired to WS63; audio module mapping is independently
+I2C-confirmed23121301 as recorded in peripheral-hardware.md. No pulse mapping.

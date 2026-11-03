@@ -1,3 +1,9 @@
+2026-11-03 安全外部命令队列（未硬件）：选定OPEN2480B不变，post/finish各48B，
+quiescent16B，退休报告48B；组件SRAM输入82192B/可写82178B，增564B（固定票据480、
+统计40、serial4、报告快照40）；非SRAM代码/只读129050B另计。不增加PCM池/任务，
+不含填充/厂商/堆/任务栈/EM，也非ROM/间接/上下文完整峰值。详见
+security-command-queue.txt、stack-security-queue-20261103-r1/audit.json。
+
 2026-11-03 私有安全安装候选静态预算（未烧录）
 证据stack-secure-native-install-20261103-r1/audit.json，固件node1-r2。
 选定OPEN2448B；construction中的translate路径2640B，已扣尾调用退出帧；两者
