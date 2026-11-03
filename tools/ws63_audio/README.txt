@@ -2619,3 +2619,13 @@ output for the selected observation. Without --campaign the complete input must
 satisfy uniqueness. Wrong-key modes do not accept this option. MATERIAL_READY
 precedes AUTH_CONFIRMED in audio_control.c stage11; tests enforce that source
 order. This correction does not waive any PCM/security/M0-M5 acceptance gate.
+
+2026-11-04 P0/P1业务自适应起点（尚未实现AUTO生效）：
+  python3 tools/ws63_audio/test_host.py host-business-contract-REPLAY --sanitize
+    C业务契约/负载/112B规范编码、失败事务性及旧能力拒绝；输出source/日志/result。
+    依赖Python3、CMake、Clang/ASan/UBSan；仅主机，不操作设备。
+  python3 tools/ws63_audio/audit_iob_abi.py abi-high-rate-REPLAY --high-rate
+    复用固定版本GNU RISC-V工具及Controller/Host库，增加MCS表与IOB/IMB写入函数。
+    输出artifacts/ws63-audio/<新目录>/对象、反汇编、原始表及result.json/输出哈希。
+    固定原库SHA，不访问设备，不烧录、不复位；静态事实匹配不代表高速IOB硬件通过。
+  完整范围、能力矩阵及当前缺口见docs/ws63_audio/adaptive-pcm-progress.md。

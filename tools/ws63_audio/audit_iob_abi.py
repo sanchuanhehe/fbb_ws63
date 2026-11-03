@@ -17,6 +17,7 @@ def main():
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
     parser.add_argument('--rom', type=Path, help='optional saved0x100000/0x4c000 ROM dump; read-only, hash pinned')
     parser.add_argument('--layout-elf', type=Path, help='optional candidate ELF: retain EM layout functions and SHA; static evidence, not live configuration')
+    parser.add_argument('--high-rate', action='store_true', help='extract pinned MCS conversion table and IOB/IMB field writers; no device access or support claim')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
@@ -165,6 +166,13 @@ def main():
         'evt_task_gle_adv_isr.c.obj':('evt_task_gle_adv_get_aux_req_offset',),
         'evt_task_gle_initiate_isr.c.obj':('evt_task_gle_initiate_get_req_intv',),
     }
+    if args.high_rate:
+        obj('evt_task_gle_imb.c.obj')
+        startup_functions['evt_task_gle_imb.c.obj']=('evt_task_gle_imb_config_mcs',)
+        startup_functions['evt_task_gle_comm.c.obj'] += (
+            'evt_task_gle_tx_rate_convert_by_mcs','evt_task_gle_tx_polar_r_convert_by_mcs',
+            'evt_task_gle_get_mcs_by_polar_and_rate')
+        startup_functions['evt_task_gle_iob.c.obj'] += ('evt_task_gle_iob_check_trx_format',)
     for name,functions in startup_functions.items():
         for fn in functions:
             assembly=run('objdump','-dr','-j','.text.'+fn,out/name).decode()
@@ -233,6 +241,30 @@ def main():
             'No HCI command-group audit or timing/admission proof',
             'No negotiated peer IDs or hardware termination ACK proof'],
     }
+    if args.high_rate:
+        raw=section(out/'evt_task_gle_comm.c.obj','.data.g_mcs_coef')
+        if raw != bytes.fromhex('04 04 08 0c 00 06 0a 0e 02 07 0b 0f 03'):
+            raise RuntimeError('MCS table changed; re-audit converter instructions and callers')
+        result['high_rate']={
+            'scope':'pinned static evidence; NOT executable high-rate IOB support',
+            'raw_mcs_table_hex':raw.hex(),
+            'entries':[{'index':i,'raw':v,'tx_rate_bits':v&3,'polar_r_bits':(v>>2)&3}
+                       for i,v in enumerate(raw)],
+            'interpretation':'fields from converter instruction masks; index is not a verified standard MCS mapping',
+            'duplicate_entries':[[0,1]],
+            'iob_writers':{
+                'update_sed+0x38':'env62 low3 -> SED92 bits10:8',
+                'update_sed+0x4c':'env63 low3 -> SED92 bits2:0; clears SED92 bits14:13',
+                'update_sed+0xba':'env60 low2 -> SED168 bits11:10',
+                'update_sed+0xce':'env61 low2 -> SED154 bits14:13'},
+            'imb_comparison':{'config_mcs+0x40':'rate converter -> SED92 bits14:13',
+                              'config_mcs+0x5a':'polar converter -> SED126 bits3:2'},
+            'open':['standard MCS index compatibility (entries0/1 alias)',
+                    'IOB initial and per-event complete field ownership/readback',
+                    'polar segmentation, pilots, feedback, MIC and full airtime',
+                    'parent phase/guard admission and encrypted two-board capacity'],
+            'hardware_verified':False,
+        }
     if args.rom:
         rom=args.rom.read_bytes();rom_pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
         if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:
@@ -293,6 +325,8 @@ def main():
         result['em_layout_elf']={'source':str(args.layout_elf.resolve()),
             'sha256':hashlib.sha256(args.layout_elf.read_bytes()).hexdigest(),'outputs':outputs,
             'scope':'function extraction only; inspect stores/callers manually; no proof of active runtime layout or DMA semantics'}
+    result['outputs']={p.name:hashlib.sha256(p.read_bytes()).hexdigest()
+                       for p in sorted(out.iterdir()) if p.is_file()}
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     print(json.dumps({'facts_match_pinned_baseline': True, 'normal_iso_ready': False,
