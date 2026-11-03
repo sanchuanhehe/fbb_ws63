@@ -1,3 +1,11 @@
+Isolated external audio hardware
+--------------------------------
+See peripheral/README.md for bounded DSLogic capture, saved/restored GPIO pulses
+and ES8311 identity reads. These tools modify idle-board GPIO temporarily, but
+do not flash/reset or start playback. Raw evidence stays in artifacts; mapping
+and electrical limits are in docs/ws63_audio/peripheral-hardware.md. User has
+confirmed the analyzer is not currently wired to WS63; do not repeat blind mapping.
+
 Wrong child-key negative experiment
 -----------------------------------
 Add --pcm-wrong-key-role 0 (G) or1 (T) to the explicit secure aligned capture
