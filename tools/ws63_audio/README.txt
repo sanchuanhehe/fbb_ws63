@@ -2661,6 +2661,23 @@ P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
   多会话/分片/异常退休不适用这组等式，会明确不通过对账；原control-result不变。
   audit_iob_abi.py NEW --high-rate还保留组内事件/新包/flush的独立函数和静态解释。
   参见docs/ws63_audio/radio-opportunities.md；多事件不是多新包容量，未启用多SDU/组。
+
+EM块尺寸（仅停止实验后的已知空闲板，不能用于正在运行的PCM）：
+  em_capacity.py读取当前ELF导出的配置全局，短暂halt/resume CPU，不复位、不烧录、不写应用内存。
+  依赖Python3、本工具目录公共模块、已构建/已烧录候选及本机hs-openocd和授权J-Link。
+  输入必须匹配实际安装镜像；历史flash/campaign哈希只能建立记录溯源，不是在线镜像证明。
+  操作者先检查无活动实验；--halt-idle明确选择短暂停机。已有halt会保留，读失败仍尝试resume；
+  resume后poll确认CPU running才接受结果。
+  恢复失败时先检查日志和CPU状态，不自动复位或重新执行。
+    python3 tools/ws63_audio/em_capacity.py NEW --serial 23121305 \
+      --build artifacts/ws63-audio/build-psk4m-projection-node1-20261104-r1 \
+      --idle-campaign artifacts/ws63-audio/control-psk4m-swap-20261104-r2 \
+      --last-flash artifacts/ws63-audio/flash-psk4m-swap-305-20261104-r1 --halt-idle
+  当前另一板23121301对应node2 build和flash-psk4m-swap-301；交换角色后必须更新输入。
+  输出artifacts/ws63-audio/NEW/{request.json,capture.tcl,openocd.log,result.json,em_capacity.py}，
+  有界配置值/暂停墙钟时间及块边界；数量不是空闲资源，不声明PCM/容量/期限通过。
+    python3 -m unittest discover -s tools/ws63_audio -p test_em_capacity.py
+  该测试只离线运行，不访问设备；源码/当前结果与后续1440B池预算见docs/ws63_audio/high-rate-memory.md。
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。
