@@ -15,6 +15,13 @@ control_campaign (DOES reset/capture boards) records/matches pcm_secure_experime
 Its analyzer deliberately marks encrypted acceptance unimplemented until independent
 secure wire/install/MIC observations are connected; raw PCM evidence is retained.
 serial_flash (DOES modify app Flash) uses the existing authorized-device interface.
+The completed first candidate capture has ZERO valid PCM on both boards; raw
+bad counters combine callback/consume validation, not distinct air or MIC failures.
+See secure-pcm-entry.txt for failure evidence and the unresolved public plaintext
+policy. Do not treat this entry or its profile as a supported secure release.
+The existing secure_start host fixture also covers1920 actual reservation-window
+cases (two roles, four parent occupancies, slot/fine boundaries). It is a model,
+not device installation/decryption evidence; test_host archives inputs/results.
 
 Parent reservation guard regression (host only)
 ----------------------------------------------

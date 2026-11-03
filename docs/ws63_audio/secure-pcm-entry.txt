@@ -81,9 +81,56 @@ N=1/2分别构建；明文对照省略--pcm-secure。build不复位/烧录；工
 
 尚未完成，继续执行
 ------------------
-本里程碑提交时无新硬件结果。下一步两板短测真实鉴权→协商→安装→正式PCM回调，
-随后交换角色，检查完整清理。新增采集metadata明确secure候选；当前分析器保留
+1b60c30e9提交时无硬件结果；随后已执行下述首轮短测并失败，角色交换未执行。
+下一步先修复公开安全策略、补有界首个坏帧/状态记录，再定位真实数据面故障。新增采集metadata明确secure候选；当前分析器保留
 显式secure_pcm_acceptance_implemented=false，不允许明文判据误报安全通过。
 需补真实安全wire/安装/MIC独立观测，不将此工具边界当成无线失败的根因。
 加密方向/nonce一致性、错误密钥/MIC、异常停止/自动恢复/完整SM复用、20ms分片、
 普通SLE、校准时延、99.9%交付、1h/24h/1000启停/100故障及控制服务仍按M0～M5。
+
+已结束硬件短测：失败证据（2026-11-03，独立复核）
+-------------------------------------------------
+源提交1b60c30e988059ca9fe8fa9fb4c7a504339a3530；23121301=node1/G、
+23121305=node2/T。使用上文node1-r2/node2-r1固件及对应SHA；原始烧录目录：
+artifacts/ws63-audio/flash-secure-pcm-entry-23121301-20261103-r1/
+artifacts/ws63-audio/flash-secure-pcm-entry-23121305-20261103-r1/
+metadata的reset_exit/flash_exit均0，image_sha256与capture预期一致；不是Flash读回。
+原始采集：artifacts/ws63-audio/control-secure-pcm-entry-20261103-r1/。
+3s业务、45.143s观察，未交换角色，未做错误密钥/MIC或复用压力，不替代长测。
+
+指标                              23121301/G        23121305/T
+提交/原生退休/Host收集             300/300/300       306/306/306
+正式有效PCM received              0                 0
+bad（接收与消费聚合）              596               597
+公开RX字节                        96320             96000
+数字消费/补零                     295/0             297/0
+校准verified/unverified            0/295             0/297
+本地最大延迟us                    66748             60367
+最终公开TX/RX占用/credit           0/0/2             0/0/2
+Host观测峰值/配置栈B               2968/8192         2968/8192
+
+bad包含received_inner的句柄/代次、RX状态、模式检查，以及consume_inner验证。
+它不是不同空口坏包数，不能将596/597说成独立PCM帧或MIC错误数。没有首个坏帧
+和详细拒绝原因，尚不能区分布局/状态/解密/nonce等根因。公开RX字节和消费次数
+不计成功，补零0不代表播放数据正确；无校准误差上界，不判端到端100ms通过。
+TX日志sent=0、tx_error=300/306保留原字段；底层逐项结果仍UNCONFIRMED，不能
+据此改报空口失败/超时，也不能因为credit回收将其改为ACK。
+
+两端实际PARENT_AUTH_CONFIRMED protection=3840(0xf00)，正常OPEN/START/STOP/
+RELEASE完成；SERVICE_CHANNEL_RETIRED的native/tx/rx/associated/queued/inflight/
+rx_used/txpd/buffers均0，fault/owner_fault均0。材料私有副本cleared=1，
+AUTH_RETIRED明确adapter-not-full-SM；不证明完整SM异步生产者已支持跨会话复用。
+栈阶段观测0..6、8有记录，无overflow；未观测阶段/异常/完整加密路径不能外推。
+
+另一个已确认缺口：app/audio_entry.c仍选择PLAINTEXT_EXPERIMENT，platform/
+ws63_platform.c仅该策略接backend，endpoint BOOT仍打印security=plaintext。
+底层私有owner/MIC守卫不等于公开REQUIRED安全契约已完成。该轮只属于诊断性
+安全传输候选，后续必须真实接入安全策略，不能仅改BOOT标签或验收器。
+原control-result.json pass=false保留；secure_pcm_acceptance_implemented=false
+属于工具覆盖缺口，与有效PCM为0的实际失败分别记录。未计入M4成功。
+
+原采集复现（会复位两块已授权设备；用新输出目录）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-secure-pcm-entry-node1-20261103-r2 --node2-build artifacts/ws63-audio/build-secure-pcm-entry-node2-20261103-r1 --client-serial 23121301 --seconds 45 --full-window
+本次仅只读复核，不重复运行。原先1630项构建/模型证据哈希全部匹配；原UART、
+烧录metadata、捕获/分析器及摘要在profile-current-review-20261103-r1索引，
+可用verify_evidence.py index复核，commit.json记录本次测试/说明提交。

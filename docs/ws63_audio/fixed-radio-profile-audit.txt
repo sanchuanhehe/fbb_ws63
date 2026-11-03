@@ -1,10 +1,31 @@
 WS63 PCM 固定无线参数：当前契约、证据与未完成项
 ==============================================
-复核日期：2026-11-03；本次修复基线a2f356146208ca51ca21c69da9c53fe3ba6513a7。
+复核日期：2026-11-03；当前源码基线1b60c30e988059ca9fe8fa9fb4c7a504339a3530。
+18818ffc保护修复基线为a2f356146；下文该轮记录保留其原验证范围。
 本工作包属于execution-plan.txt的持续M0～M5 goal，保持ACTIVE。
 
 一、最新审计结论与增量修复
 --------------------------
+本次复核（1b60c30e9之后）没有发现旧proposal常量拼接复发，不重复修改F1/F2。
+当前新增1920组secure窗口模型：G/T × 父占用8/12/17/21槽 × 80个相位 ×
+细偏移0/1/124us，独立核算实际预约起止、MIC后的6000us双向占用及保护。
+父占用增大不改变已接受格式；窗口放不下返回RESOURCE，输出保持原值，不触碰
+原生构造/寄存器。非零fine仅测试private translate，不开放新的服务提案。
+1ms父占用下secure nominal phase为G 2000..3500us、T 2500..3500us；
+默认2500us仍可用。原明文范围3750us不能照搬到24/48候选。
+主机host-secure-profile-window-20261103-r1为107/107 ASan+UBSan通过；
+新增测试并不证明安全安装/解密/MIC硬件成功。本次仅测试及文档，没有生产代码、
+参数、SDK构建或设备操作变更。证据索引：
+artifacts/ws63-audio/profile-current-review-20261103-r1/evidence-index.json。
+
+已结束的安全候选短测control-secure-pcm-entry-20261103-r1被重新核对并归档：
+正常前置鉴权和生命周期完成，但两端有效PCM回调数均0，bad聚合596/597；
+故24/48不能标记为已支持安全PCM。bad包含身份/状态/模式与消费验证，现有日志
+不能区分其具体原因。详见secure-pcm-entry.txt硬件失败记录；不覆盖原FAIL。
+公开backend仍选plaintext实验策略是另一个尚未修复的契约缺口，不能仅凭原生
+安全候选安装就声明公开REQUIRED安全能力。原M0～M5/F3继续ACTIVE。
+
+以下保护修复记录属于18818ffc里程碑：
 原问题“QoS周期可变，但proposal拼接固定23/46”已由F1/F2修复，没有复发。
 当前proposal()委托audio_ws63_pcm_proposal()；CONFIGURE准入、格式检查、提案及
 peer子集共用core/audio_ws63_profile.[ch]。不能重复以旧片段认定当前仍任意接受周期。
@@ -57,13 +78,16 @@ artifacts/ws63-audio/host-parent-reservation-guard-20261103-r1/。
 v1 默认                  320B/10ms        80/46/23               明文基线
 v2 --pcm-20ms-experiment  640B/20ms        160/88/44              显式实验
 v3 --pcm-period-switch   上述两行         随已接受配置选择       显式切换实验
+v4 --pcm-secure          320B/10ms        80/48/24               显式安全候选，硬件PCM失败
 
 均为16kHz/16bit/单声道有符号小端PCM；60ms接收目标缓存、两个原生credit不变。
 固定周期构建只接受自己的周期；v3经正常父周期更新实际生效后才完成CONFIGURE。
 5ms/160B、2.5ms/80B仍拒绝。20ms使用单个647B PDU，不代表真实分片已验收。
 AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力。
 对称双向、G先发、单事件、每向新包1/flush1、共享PID/CRC、反馈26/7是当前子集。
-不开放其他PHY/MCS/FEC/导频/帧型、额外重传/聚合或加密PCM；不是芯片能力全集。
+不开放其他PHY/MCS/FEC/导频/帧型、额外重传/聚合；不是芯片能力全集。
+v1～v3为明文；v4隔离构建要求实际父保护和私有crypto_epoch，并占4B MIC容量，
+不兼容20ms/切换/恢复复用实验。v4已接入但未通过加密PCM验收，不进入默认能力。
 
 三、常量来源和适用范围
 ----------------------
@@ -88,7 +112,7 @@ AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力
   16B/低速/调试锚点实验不充当正式PCM容量验收。
 
 版本化工程预算：
-- 当前GFSK1MHz type1/A3、无FEC/导频、CRC24、无MIC。完整airtime由
+- 当前GFSK1MHz type1/A3、无FEC/导频、CRC24；v1～v3无MIC，v4增加4B MIC。完整airtime由
   core/audio_iob_airtime.c按§6.2.1.1/6.3.2/6.4.1.4计算：
   10us前导 +32bit同步 +40bit A3 +完整PHY数据*8 +24bit CRC。
   反馈在A3内；反向完整帧另算，不只按PCM字节或裸速率缩放。
@@ -96,8 +120,9 @@ AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力
   双向46槽=5750us。每向纯帧预算2750us，余量28us。
 - 640B+7B=647B：5282us；加间隔取整44槽，双向88槽=11000us。
 - 327B再加4B MIC需2754us，超出原23槽纯帧预算4us；不能原样开启加密。
-  24/48槽仅是该格式的算术候选，尚非已接受/已安装/已验证安全配置。
-  已提交默认translate仍拒绝parent->protection；工作区安全候选的区别见第一节。
+  24/48槽在1b60c30e9显式v4构建已贯通提案/校验/带epoch翻译/安装；
+  默认构建仍拒绝parent->protection。v4模型/SDK通过，首轮正式PCM验证失败，
+  不能把容量算术和安装完成等同于加密内容有效。详见secure-pcm-entry.txt。
 - 330B/2746us与331B/2754us仅是测试中的容量边界，不是新SDU能力声明。
 
 适配模型/历史实验选择：
