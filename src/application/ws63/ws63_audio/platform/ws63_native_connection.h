@@ -6,7 +6,7 @@ typedef struct {
     uint32_t submitted,completed,rejected,pending,high,faults;
     long producer_tid,consumer_tid;
 } ws63_native_connection_stats;
-/* Connection-state, parameter update, auth/encryption and SSAP notification drain. Not an
+/* Connection-state, parameter update, auth/encryption/removal and SSAP notification drain. Not an
  * all-Host/security-FSM fence or evidence of authenticated ISO admission.
  * BUSY includes the native consumer's work AFTER the application callback and
  * an enqueue call which has not returned. Faults prohibit treating loss as idle. */

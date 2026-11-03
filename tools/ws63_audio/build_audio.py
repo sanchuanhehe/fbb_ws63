@@ -122,6 +122,7 @@ def audit_connection_link(nm,disassembly):
         'native_parameter_request_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_update_req_cbk'),
         'native_parameter_complete_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_conn_update_cbk'),
         'native_auth_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_authentication_complete_cbk'),
+        'native_pair_removal_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_remove_pair_cbk'),
         'native_encryption_producer_uses_gate':'<__wrap_btsrv_send_simple_msg>' in body('btsrv_sle_encrypt_complete_cbk'),
         'registration_uses_gate':'<__wrap_btsrv_register_msg_handle_func>' in body('btsrv_sle_connection_init'),
         'registration_keeps_original_identity':pointer('btsrv_handle_sle_connection_msg','a1',body('btsrv_sle_connection_init')),
@@ -578,6 +579,7 @@ def main():
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
+    p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
@@ -604,6 +606,7 @@ def main():
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
+    if a.parent_fresh_pair and not a.pcm_secure:p.error('--parent-fresh-pair requires --pcm-secure')
     if a.pcm_layout_capture and not a.pcm_secure:p.error('--pcm-layout-capture requires --pcm-secure')
     if a.pcm_secure and (a.parent_auth_after_pcm or a.initial_parent_interval_us==20000):
         p.error('--pcm-secure excludes post-PCM authentication and initial20ms parent')
@@ -685,6 +688,7 @@ def main():
     env['WS63_AUDIO_PCM_20MS_EXPERIMENT']=str(int(a.pcm_20ms_experiment))
     env['WS63_AUDIO_PCM_SOURCE_5MS_LEAD']=str(int(a.pcm_source_5ms_lead))
     env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
+    env['WS63_AUDIO_PARENT_FRESH_PAIR']=str(int(a.parent_fresh_pair))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
@@ -753,6 +757,8 @@ def main():
         raise RuntimeError('Parent secure SSAP experiment presence mismatch')
     if (b'existing_authenticated_parent=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
+    if (b'SECURITY_FRESH_PAIR enabled=1' in raw.read_bytes())!=a.parent_fresh_pair:
+        raise RuntimeError('Fresh pairing fixture presence mismatch')
     if (b'PCM_KEY_FAULT_SCOPE target_role=' in raw.read_bytes())!=(a.pcm_wrong_key_role is not None):
         raise RuntimeError('linked PCM wrong-key policy mismatch')
     if (b'PCM_TX_ALIGN_SCOPE alignment=4' in raw.read_bytes())!=a.pcm_tx_align4:
@@ -892,6 +898,7 @@ def main():
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,
+        'parent_fresh_pair_experiment':a.parent_fresh_pair,
         'pcm_secure_experiment':a.pcm_secure,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,

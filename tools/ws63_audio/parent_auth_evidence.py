@@ -2,6 +2,33 @@
 import re
 
 
+def observe_fresh_pair(data):
+    """Explicit one-peer removal and real fresh authentication; not PCM acceptance."""
+    definitions={
+        'policy':rb'SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0',
+        'request':rb'PAIR_REMOVE_REQUEST initial_record=([01]) accepted=1 scope=only-test-peer irq=0',
+        'removed':rb'PAIR_REMOVE_CONFIRMED api=0 callback=0 seen=1 native_absent=1 queues_quiet=1 foreign=0 irq=0',
+        'initial':rb'PARENT_AUTH_INITIAL generation=(\d+) conn=(\d+) acb=(\d+) auth=0 encrypted=0 protection=0 irq=0',
+        'auth_request':rb'PARENT_AUTH_REQUEST generation=(\d+) conn=(\d+) acb=(\d+) initiator=([01]) accepted=1 irq=0',
+        'confirmed':rb'PARENT_AUTH_CONFIRMED generation=(\d+) conn=(\d+) acb=(\d+) auth=1 encrypted=1 protection=3840 auth_seen=1 pair_seen=1 api=0 auth_status=0 pair_status=0 elapsed_us=(\d+) scope=parent-only irq=0',
+    }
+    matches={name:list(re.finditer(rb'\[AUDIOCTRL\] '+pattern+rb'(?=\r?\n|\Z)',data)) for name,pattern in definitions.items()}
+    checks={name+'_unique':len(matches[name])==data.count(b'[AUDIOCTRL] '+pattern.split(b' ')[0]+b' ')==1
+            for name,pattern in definitions.items()}
+    timers=observe_security_timers(data)
+    checks['armed_timer_retirement']=timers['pass']
+    if all(checks.values()):
+        ordered=[matches[name][0] for name in definitions]
+        initial=matches['initial'][0];confirmed=matches['confirmed'][0]
+        checks['ordered']=all(a.end()<b.start() for a,b in zip(ordered,ordered[1:]))
+        checks['same_parent']=initial.groups()==matches['auth_request'][0].groups()[:3]==confirmed.groups()[:3]
+        checks['same_retirement']=int(initial[1])==timers['snapshots'][0]['generation']>0
+        checks['confirmed_before_timer_retirement']=confirmed.end()<data.index(b'[AUDIOCTRL] SECURITY_TIMER_RETIRED ')
+        checks['within_auth_deadline']=0<int(confirmed[4])<10000000
+    return {'scope':'one-peer removal plus fresh auth/encryption and selected timer snapshot; not PCM/M4/M5, NV durability or complete recovery',
+            'checks':checks,'timers':timers,'pass':all(checks.values()),'full_acceptance':False}
+
+
 def observe_security_timers(data):
     """Selected boot-global timer retirement; zero creations are NOT exercised."""
     fields = 'generation created create_failed queued executed cancelled deleted stale failures pending high freed owner'.split()

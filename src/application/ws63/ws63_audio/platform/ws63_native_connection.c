@@ -3,10 +3,10 @@
 #include <stddef.h>
 /* Pinned common btsrv queue:32 records,20 bytes each. Track connection-state
  * messages(group12,id0), parameter request/completion(group12,id1/2),
- * authentication/encryption(group12,id3/4), and SSAP
+ * authentication/encryption/removal(group12,id3/4/11), and SSAP
  * groups13/14. Metadata includes queued, consuming and concurrently
  * returning producers; exhaustion is a real error, never an untracked enqueue.
- * Native18/10/19/52/10-byte payloads are neither read, copied nor freed here. */
+ * Native18/10/19/52/10/10-byte payloads are neither read, copied nor freed here. */
 #define CONNECTION_SLOTS 40u
 typedef struct {
     uint32_t group,id;
@@ -30,7 +30,7 @@ static connection_ticket tickets[CONNECTION_SLOTS];
 static ws63_native_connection_stats stats,service_stats,security_stats,parameter_stats;
 static unsigned registered;
 static int tracked(uint32_t group,uint32_t id)
-{ return (group==12 && id<=4) || group==13 || group==14; }
+{ return (group==12 && (id<=4 || id==11)) || group==13 || group==14; }
 static ws63_native_connection_stats *counters(uint32_t group,uint32_t id)
 { return group==12?(id==0?&stats:id<=2?&parameter_stats:&security_stats):&service_stats; }
 static connection_handler original(uint32_t group)
@@ -102,7 +102,7 @@ int32_t __wrap_btsrv_send_simple_msg(uint32_t group,uint32_t id,uintptr_t argume
     if(!(registered&(1u<<(group-12))) || (group==12 && (!argument || extra1 || extra2)) || osal_in_interrupt() || !t ||
        (st!=&security_stats && st!=&parameter_stats && st->producer_tid && st->producer_tid!=osal_get_current_tid())) {
         ++st->faults;++st->rejected;osal_irq_restore(key);
-        /* The five audited connection producers free their payload on rejection. SSAP
+        /* The six audited connection producers free their payload on rejection. SSAP
          * ownership varies; faults forbid recovery, never guess a cleanup. */
         return -3; /* pinned CMSIS osErrorResource; no ownership transfer */
     }

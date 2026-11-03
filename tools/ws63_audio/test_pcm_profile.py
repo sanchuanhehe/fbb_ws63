@@ -23,6 +23,21 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_fresh_pair_requires_matching_secure_opt_in(self):
+        b={'pcm_session_audit':True,'pcm_secure_experiment':True,'parent_fresh_pair_experiment':True}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'parent_fresh_pair_experiment':False},{'parent_fresh_pair_experiment':1},
+                       {'pcm_secure_experiment':False}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--parent-fresh-pair']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_wrong_key_requires_matching_explicit_aligned_role(self):
         for role in (0,1):
             b={'pcm_session_audit':True,'pcm_secure_experiment':True,

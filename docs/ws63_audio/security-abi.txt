@@ -1,3 +1,9 @@
+2026-11-04 fresh-pair SDK path audit and candidate
+See fresh-pairing.txt and abi-sm-fresh-pair-20261104-r2: one-peer removal,
+10B group12/id11 notification ownership and native key-store synchronization.
+New builds require explicit opt-in, no native state/keys injected. Host/build
+validation does not establish fresh authentication or durable NV behavior.
+
 2026-11-03 selected SM timer owner implemented (not yet hardware)
 See security-timer-ownership.txt for exact binding/ownership/failure boundaries,
 129 host groups,26 tool tests and SDK candidate evidence. Historical native-only

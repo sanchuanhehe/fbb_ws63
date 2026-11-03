@@ -82,6 +82,9 @@ RECONNECT_CONTROLLER = (
 
 SECURITY_FUNCTIONS = (
     'sle_pair_remote_device','sle_get_pair_state','uapi_gle_start_pairing','sapi_gle_start_pairing',
+    'sle_remove_paired_remote_device','uapi_gle_remove_pairing','sapi_gle_remove_pairing',
+    'gle_sm_pairing_remove','gle_sm_pairing_remove_core','btsrv_sle_remove_pair_cbk',
+    'gle_acore_remove_sm_key',
     'gle_sm_pairing_start','gle_sm_pairing_start_core','gle_sm_pairing_param_check',
     'gle_sm_negotiate_encrypt_algorithm','gle_sm_pairing_negotiate',
     'gle_sm_authentication_succeed_cbk','gle_sm_enable_encryption',
@@ -96,6 +99,7 @@ SECURITY_FUNCTIONS = (
     'gle_sm_link_key_generate',
 )
 SECURITY_COMMON = LIFECYCLE_COMMON + (
+    'bt_sync_smp_keys_from_global_to_file',
     'fsm_q_buf_read','fsm_inst_free','timer_add_lite','timer_restart_lite',
     'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
 )

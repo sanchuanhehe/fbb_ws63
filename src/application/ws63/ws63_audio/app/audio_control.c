@@ -23,6 +23,11 @@
 static ws63_parent_auth parent_auth;
 static unsigned parent_auth_reported;
 #endif
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+#include "ws63_parent_unpair.h"
+static ws63_parent_unpair parent_unpair;
+static unsigned unpair_reported;
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
 #include "audio_reconnect.h"
 static audio_reconnect reconnect;
@@ -565,6 +570,13 @@ static void paired(uint16_t conn,const sle_addr_t *peer,errcode_t status)
     ws63_parent_auth_pair_notify(&parent_auth,conn,peer,status);
     control_event_ready();
 }
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+static void pair_removed(const sle_addr_t *peer,errcode_t status)
+{
+    ws63_parent_unpair_notify(&parent_unpair,peer,status);
+    control_event_ready();
+}
+#endif
 static audio_result parent_auth_retired(void)
 {
     if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
@@ -998,6 +1010,9 @@ void ws63_audio_control_init(void)
 #ifdef WS63_AUDIO_PARENT_AUTH
         ,.auth_complete_cb=authenticated,.pair_complete_cb=paired
 #endif
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+        ,.pair_remove_cb=pair_removed
+#endif
     };
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
     static ssaps_callbacks_t server_callbacks={.mtu_changed_cb=server_info};
@@ -1018,6 +1033,9 @@ void ws63_audio_control_init(void)
     osal_printk("[AUDIOCTRL] SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0\r\n");
 #endif
     osal_printk("[AUDIOCTRL] SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0\r\n");
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+    osal_printk("[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0\r\n");
+#endif
 #endif
 
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1117,6 +1135,11 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #endif
     if(stage==0 || stage==98 || stage==99) return;
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+    if(parent_unpair.state==2 && ws63_parent_unpair_poll(&parent_unpair,uapi_tcxo_get_us())!=AUDIO_OK) {
+        fail("late_pair_removal",(unsigned)parent_unpair.fault);return;
+    }
+#endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     if(property_connection_error!=AUDIO_OK) { fail("property_connection",(unsigned)property_connection_error);return; }
     audio_result property_poll=audio_service_properties_poll();
@@ -1149,6 +1172,24 @@ void ws63_audio_control_poll(void *unused)
         audio_result cr=audio_service_catalog_ready();
         if(cr==AUDIO_E_BUSY)return;
         if(cr!=AUDIO_OK) { fail("service_ready",(unsigned)cr);return; }
+#endif
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+        if(!parent_unpair.state) {
+            sle_addr_t target={.type=0};memcpy(target.addr,pcm_peer,6);
+            audio_result r=ws63_parent_unpair_begin(&parent_unpair,&target,uapi_tcxo_get_us());
+            if(r==AUDIO_E_BUSY)return;
+            if(r!=AUDIO_OK) { fail("pair_remove_begin",(unsigned)r);return; }
+            osal_printk("[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=%u accepted=1 scope=only-test-peer irq=0\r\n",parent_unpair.initial_record);
+            return;
+        }
+        audio_result removal=ws63_parent_unpair_poll(&parent_unpair,uapi_tcxo_get_us());
+        if(removal==AUDIO_E_BUSY)return;
+        if(removal!=AUDIO_OK) { fail("pair_remove_poll",(unsigned)removal);return; }
+        if(!unpair_reported) {
+            unpair_reported=1;
+            osal_printk("[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=%u callback=%u seen=%u native_absent=1 queues_quiet=1 foreign=%u irq=0\r\n",
+                parent_unpair.api_status,parent_unpair.callback_status,parent_unpair.seen,parent_unpair.foreign);
+        }
 #endif
         CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
@@ -1207,6 +1248,9 @@ void ws63_audio_control_poll(void *unused)
             if(auth!=AUDIO_OK) { fail("parent_auth_arm",(unsigned)auth);return; }
             osal_printk("[AUDIOCTRL] PARENT_AUTH_INITIAL generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u irq=0\r\n",
                 generation,conn,native_acb,parent_auth.initial_authenticated,parent_auth.encrypted,parent_auth.protection);
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+            if(parent_auth.initial_authenticated) { fail("fresh_pair_still_authenticated",0);return; }
+#endif
         }
 #endif
         audio_result r=ws63_native_ssap_bind_peer(peer.addr,generation,&method_ops,&lcid);

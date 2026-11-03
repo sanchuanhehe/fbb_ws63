@@ -1,3 +1,15 @@
+Fresh parent pairing experiment
+--------------------------------
+build_audio.py --parent-fresh-pair requires --pcm-secure on both boards. Build
+only writes artifacts; executing this firmware uses normal SDK unpair for ONLY
+the configured test peer before connection and may persist its key removal. It
+then requires auth0 entry and normal fresh authentication; no native state edits.
+control_campaign.py validates matching manifests before nRESET. Dependencies
+and ordinary build/flash commands below are unchanged. Read
+docs/ws63_audio/fresh-pairing.txt for ABI, ownership, commands and limitations.
+Offline parent_auth_evidence.observe_fresh_pair(raw_uart_bytes) requires actual
+fresh auth plus exercised SM retirement; it is not a PCM/M4/M5 verdict.
+
 Selected SM timer final-link audit
 -----------------------------------
 build_audio.py invokes audit_timer.sm_timer_edges for parent-auth candidates.

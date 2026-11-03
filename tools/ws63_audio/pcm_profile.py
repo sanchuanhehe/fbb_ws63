@@ -40,6 +40,9 @@ def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in fresh) or fresh[0]!=fresh[1] or (fresh[0] and not all(security)):
+        raise ValueError('matching explicit secure fresh-pairing fixtures required')
     capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]
     align=[b.get('pcm_tx_align4_experiment',False) for b in expected.values()]
     wrong=[b.get('pcm_wrong_key_role') for b in expected.values()]

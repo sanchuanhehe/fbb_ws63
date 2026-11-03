@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import observe_security_timers, observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import observe_fresh_pair, observe_security_timers, observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -12,6 +12,23 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    def test_fresh_pair_cannot_be_existing_auth_or_unexercised(self):
+        prefix=(b'[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0\n'
+                b'[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=1 accepted=1 scope=only-test-peer irq=0\n'
+                b'[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=0 callback=0 seen=1 native_absent=1 queues_quiet=1 foreign=0 irq=0\n'
+                b'[AUDIOCTRL] PARENT_AUTH_INITIAL generation=9 conn=7 acb=3 auth=0 encrypted=0 protection=0 irq=0\n')
+        timer=b'[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=9 created=2 create_failed=0 queued=0 executed=0 cancelled=0 deleted=2 stale=0 failures=0 pending=0 high=1 freed=2 owner=15 scope=owned-SM-timers-not-full-generation irq=0\n'
+        good=prefix+REQUEST+DONE.replace(b'protection=768',b'protection=3840')+timer+RETIRED
+        self.assertTrue(observe_fresh_pair(good)['pass']);self.assertFalse(observe_fresh_pair(good)['full_acceptance'])
+        for old,new in ((b'auth=0 encrypted=0',b'auth=1 encrypted=0'),(b'auth_seen=1',b'auth_seen=0'),
+                        (b'queues_quiet=1',b'queues_quiet=0'),(b'native_absent=1',b'native_absent=0'),
+                        (b'callback=0 seen=1',b'callback=5 seen=1'),(b'created=2',b'created=0'),
+                        (b'elapsed_us=1000',b'elapsed_us=10000000'),(b'foreign=0',b'foreign=1')):
+            self.assertFalse(observe_fresh_pair(good.replace(old,new))['pass'])
+        self.assertFalse(observe_fresh_pair(REQUEST+prefix+DONE+timer+RETIRED)['pass'])
+        self.assertFalse(observe_fresh_pair(prefix+good)['pass'])
+        self.assertFalse(observe_fresh_pair(good.replace(timer,b'').replace(REQUEST,timer+REQUEST))['pass'])
+
     def test_timer_retirement_requires_exercise_and_preserves_fault(self):
         row=b'[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=9 created=2 create_failed=1 queued=2 executed=1 cancelled=1 deleted=3 stale=1 failures=0 pending=0 high=2 freed=2 owner=15 scope=owned-SM-timers-not-full-generation irq=0\r\n'
         report=observe_security_timers(row+RETIRED)

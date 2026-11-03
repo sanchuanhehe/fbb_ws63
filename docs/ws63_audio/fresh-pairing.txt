@@ -1,0 +1,95 @@
+2026-11-04 fresh parent authentication experiment (base f070f85e8)
+================================================================
+Purpose: exercise real fresh authentication and armed SM timer ownership, then
+formal encrypted PCM. Existing-auth state5 tests created zero SM timers and
+cannot close this gap. This remains part of M4/M5, not a substitute acceptance.
+Implementation below is host/SDK validated; hardware results must be separate.
+
+Pinned local evidence, no native state injection
+-----------------------------------------------
+abi-sm-fresh-pair-20261104-r2 (audit_service_abi.py NEW --security) retains exact
+objects/relocations/functions/commands/hashes. Host b7f381be..., Common c81835b9...,
+Controller017a773c... pins unchanged; full hashes in manifest.json. Original
+r1 extraction is retained; r2 also follows key-store synchronization.
+
+- gle_sm_link_init in gle_sm_ui.c.obj+0x50 initializes NEW record state0;
+  +0x88 existing-record path preserves its state and rebinds parent at+0xa8.
+- sle_remove_paired_remote_device -> uapi_gle_remove_pairing ->
+  sapi_gle_remove_pairing -> gle_sm_pairing_remove -> queued
+  gle_sm_pairing_remove_core. API acceptance is not completion.
+- remove_core looks up the requested six-byte peer, disconnects if it has a
+  parent, and removes the security node. The new coordinator refuses any live
+  Host parent before requesting removal, and does not start radio discovery
+  until the completion fence. No remove-all operation or direct record write.
+- btsrv_sle_remove_pair_cbk(sle_srv_cm.c.obj)+0x6 calls
+  gle_acore_remove_sm_key; +0x26 allocates10B; +0x7e/+0x80/+0x82 posts group12,
+  id11; +0x9a frees on post failure. Dispatch-table offset0x2c relocates to
+  .L222; handler+0x3f0 loads application pair_remove_cb at callback-table+32,
+  +0x438 invokes it, then +0x27e native path frees the notification.
+- gle_acore_remove_sm_key(gle_service_database.c.obj) scans8 records of79B,
+  matches six address bytes and an active bit, zeros the selected record, then
+  calls bt_sync_smp_keys_from_global_to_file. The Common function passes633B
+  to ble_acore_set_smp_keys_sync_flash and itself returns0. A callback alone
+  does NOT prove durable NV success across reboot. No key bytes are printed.
+
+Implementation and experimental contract
+----------------------------------------
+--parent-fresh-pair requires --pcm-secure and both capture manifests must agree.
+It is default-off; all existing single-session/security/recovery restrictions
+remain. It deliberately uses the normal SDK to remove ONLY the configured test
+peer (026300000001 or026300000002) before connection. This can persist key
+removal, then normal pairing can generate replacement credentials. Original
+Flash/ROM backups remain untouched. Not a temporary debug-field manipulation.
+
+platform/ws63_parent_unpair.c owns one boot-scoped async transaction, on the
+normal Host task, using fixed storage. It checks no live Host parent, issues the
+SDK request outside IRQ exclusion, validates exact callback peer/status, and
+waits for native SM commands, notifications, HCI ownership and SM timers to
+quiesce. It also requires the native security record absent before READY. A
+5s deadline, clock reversal, duplicate/late callback or resource fault aborts;
+no forced clear/reuse. Unrelated callback addresses are counted. Callback code
+only copies status and notifies the task. The normal controller creation/SSAP/
+audio service flow follows, unchanged; fresh mode refuses initial auth1.
+
+The existing connection owner now tracks group12/id11 in security counters,
+including producer return and native work/free AFTER application callback. It
+reuses the40-slot pool and original producer-frees-on-rejection contract, not a
+second queue/SSAP instance. Default builds also retain this missing drain edge.
+
+Fresh success requires explicit fixture, request/callback/native absence/drain,
+initial auth0/enc0/protection0, same-parent fresh auth_seen1 and pair_seen1,
+actual encryption/protection0xf00, and exercised/retired SM timers. Independent
+observe_fresh_pair preserves faults and returns full_acceptance=false; it does
+not replace PCM delivery/latency or the original global result. Persistent-key
+durability, timeout/late-callback paths, recovery/reuse and M0–M5 still need tests.
+
+Validation and reproduction
+---------------------------
+- host-fresh-pair-20261104-r1:131/131 ASan+UBSan groups PASS. New cases include
+  exactly-one-peer request, inline callback before API return, queue consumers
+  still running, record still present, no live-parent removal, timeout/errors,
+  foreign/duplicate/late callbacks, context/clock errors and no transaction reuse.
+  Native id11 test includes1000 inline consumptions and rejected-post ownership.
+- fresh-pair-implementation-evidence-20261104-r1:46 tool tests PASS, including
+  mismatched/nonsecure fixture rejection and existing-auth/zero-timer/incorrect
+  ordering counterexamples for the independent observer.
+- build-fresh-pair-node1-20261104-r1 and node2-r1: SDK/selected link audits PASS.
+  Signed SHA256 node1:e48261f9d23deb03bc3edf007dd4f8af5a8b6012924ce9c728bf4d763d5fe51b
+  node2:b2ae35900497b4cae26082ea102e2b54961279fdab6e3ebb12e5427cf8111e1f
+- build-fresh-pair-default-node1-20261104-r1: default plaintext SDK PASS; no
+  unpair coordinator or fresh marker linked. Not ordinary SLE hardware acceptance.
+- stack-fresh-pair-20261104-r1: component SRAM83056B/writable83042B (+56B),
+  non-SRAM code/read-only133000B. OPEN2480B unchanged; unpair begin/poll/notify32B
+  each, helper16B, control_poll336B. Not a complete task/heap/vendor/EM budget;
+  dynamic key-store writing and native crypto must be measured on hardware.
+
+Reproduce with unused names (build/audit/test do not flash/reset):
+ python3 tools/ws63_audio/audit_service_abi.py NEW --security
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_parent_auth_evidence test_timer_audit
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-secure --pcm-layout-capture --pcm-tx-align4 --parent-fresh-pair --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Use --control-node 2 for its peer. Firmware execution removes that peer's pairing
+and resets via the existing authorized flash/campaign tools; read their README.
+Evidence index/verification and commit receipt remain in the implementation
+artifact directory. Armed-timer expiry, wrong-key fresh pairing, role exchange,
+secure recovery, ordinary SLE and full acceptance remain open at this milestone.
