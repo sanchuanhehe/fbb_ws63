@@ -4,6 +4,29 @@ from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def consumption_observation(data):
+    """Full-width lifetime accounting; not a calibrated/complete PCM verdict."""
+    names='consumed zero skipped expired verified unverified local_max_us calibrated_max_us'.split()
+    pattern=(r'\[AUDIOPCM\] CONSUMPTION '+' '.join(n+r'=(\d+)' for n in names)+
+             r' scope=core-lifetime irq=0\r?\n').encode()
+    rows=[dict(zip(names,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    public=re.findall(rb'\[AUDIOPCM\] RX_PUBLIC [^\r\n]* consumed=(\d+) [^\r\n]* irq=0\r?\n',data)
+    checks={'one_record':len(rows)==data.count(b'[AUDIOPCM] CONSUMPTION ')==1,
+            'public_row':len(public)==data.count(b'[AUDIOPCM] RX_PUBLIC ')==1,
+            'partition':False,'public_consumed':False}
+    if len(rows)==1:
+        r=rows[0]
+        checks['partition']=(all(v<2**64 for v in r.values()) and
+            r['consumed']==r['verified']+r['unverified'] and r['expired']<=r['zero'] and
+            (r['verified']!=0 or r['calibrated_max_us']==0))
+        checks['public_consumed']=len(public)==1 and r['consumed']==int(public[0])
+    valid=all(checks.values())
+    return {'scope':'core lifetime consumption accounting; zero fill and skipped slots are NOT delivered PCM; no E2E clock proof',
+            'pass':valid,'checks':checks,'rows':rows,'full_acceptance':False,
+            'no_skipped_consumption':valid and rows[0]['skipped']==0,
+            'no_zero_fill':valid and rows[0]['zero']==0}
+
+
 def playout_clock_observation(data, enabled, period_us=10000):
     """Single reported PCM epoch, local slew accounting only; not clock proof."""
     fields=('observations','ignored','advance_us','delay_us')

@@ -1,3 +1,12 @@
+Consumption accounting: analyze_control.py reports consumption_observation only
+when the final core-lifetime CONSUMPTION record is present. It checks full-width
+RX-consumed/calibrated partitions and exposes skipped consumption separately
+from zero fill; neither is successful PCM. Old records are not imputed as zero.
+The record is emitted only in endpoint retirement reports, with no per-frame
+printing or timing-policy changes. test_host.py and test_pcm*evidence.py use the
+existing Host dependencies/outputs and do not touch devices. Candidate status,
+commands and limits: docs/ws63_audio/consumption-accounting.txt.
+
 Playout wake regression: test_host.py NEW --sanitize now also drives the real
 endpoint through its selected source/playout absolute timer (100us modeled
 latency), 10/20ms, both identities, +/-500ppm, jitter/loss, wrap and retirement.

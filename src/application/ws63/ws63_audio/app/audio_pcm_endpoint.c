@@ -464,6 +464,14 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned)stats->rx_bytes,(unsigned)stats->rx_late,(unsigned)stats->rx_duplicate,(unsigned)stats->rx_reordered,(unsigned)stats->rx_overflow,
         stats->tx_used,stats->rx_used,stats->credits,stats->tx_high_water,stats->rx_high_water,(unsigned)stats->latency_verified,
         (unsigned)stats->latency_unverified,(unsigned)stats->local_residence_max_us);
+    /* Full-width lifetime consumption, including opportunities skipped before
+     * selecting a frame. A small zero count alone cannot prove a continuous
+     * sink timeline; this report does not add work to the per-frame callback. */
+    osal_printk("[%s] CONSUMPTION consumed=%llu zero=%llu skipped=%llu expired=%llu verified=%llu unverified=%llu local_max_us=%llu calibrated_max_us=%llu scope=core-lifetime irq=0\r\n",prefix,
+        (unsigned long long)stats->consumed,(unsigned long long)stats->zero_filled,
+        (unsigned long long)stats->consumer_skipped,(unsigned long long)stats->latency_over_deadline,
+        (unsigned long long)stats->latency_verified,(unsigned long long)stats->latency_unverified,
+        (unsigned long long)stats->local_residence_max_us,(unsigned long long)stats->latency_upper_max_us);
 }
 static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     const ws63_native_deadline_stats *d,audio_state state,uint64_t captured,const char *prefix)

@@ -1,0 +1,38 @@
+消费时间轴统计补齐（2026-11-03；基线53d654839；尚未硬件）
+========================================================
+证据缺口：core已经累计consumer_skipped，但endpoint的STATS/END只输出源skipped、
+consumed与zero，没有公开消费跳周期。由低补零数不能推断时间轴连续；两轮
+c1d001ddd硬件日志均缺此字段，不能追补成“consumer_skipped=0”。
+
+实现：report_totals仅在停流/退休报告时输出CONSUMPTION，读取既有64位累计：
+consumed、zero_filled、consumer_skipped、latency_over_deadline、verified/unverified、
+local_residence_max及latency_upper_max。未改变播放/调度/门限/池/无线参数，未新增
+统计存储或逐帧日志。prefix区分最终AUDIOPCM与AUDIOPCM_RETIRED；作用域core-lifetime，
+不能与恢复后endpoint单会话END混算。未校准时local_max不是E2E。
+
+analyze_control遇到正式CONSUMPTION才新增consumption_observation；老日志保持
+原结果。检查唯一完整记录、64位范围、verified+unverified=consumed、expired<=zero、
+与全宽RX_PUBLIC consumed一致，以及未校准不能带calibrated_max。账本pass不是
+业务通过；另外报告no_skipped_consumption/no_zero_fill，补零和跳周期均不计有效
+交付。缺少该记录的旧固件没有新字段，不把缺证据当0。原总判据未改变。
+
+验证：host-consumption-accounting-20261103-r1，101/101 ASan+UBSan（LSan按既有
+环境关闭）；test-consumption-evidence-20261103-r1.log，87工具测试。新增>2^32
+计数及错误分区/溢出/截断/重复/IRQ/错误作用域反例，含真实skipped>0不能称连续。
+两份SDK：build-pcm10-consumption-node1/node2-20261103-r1，签名SHA256：
+ node1 d343f796188a042091b4c4d4e725e42bf50d3f5cdfddeaddea7620d522884588
+ node2 c9b7aa6c6f070ae3dbd7a7f7e12b5af938379319235b92c0e8947287cf4371f1
+均60s/320B10ms、tracking、ready-gate、父超时2000ms、OPEN lead20；未安装。
+stack-pcm10-consumption-20261103-r1：SRAM78643B/可写78629B不变，非SRAM代码/
+只读119542B（+264）；report_totals入口64B（旧48），report_full128B、audio_poll96B，
+选定OPEN2432B。不是完整任务峰值；当前交换角色硬件仍是c1d001ddd镜像，不能
+把其2920B动态值当成此候选结果。
+
+复现（NEW目录必须不存在，SDK串行；以下均不碰设备）：
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*evidence.py'
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-playout-tracking --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW
+证据目录consumption-accounting-evidence-20261103-r1保存源码/补丁、Host与工具结果、
+固件清单、静态审计、旧两板完整报告重放、只读哈希及提交映射。这里只补齐真实
+验收观测，M0～M5、G相位拒绝、原生坏RX、供给偶拒、校准时延/安全/完整SLE仍开放。

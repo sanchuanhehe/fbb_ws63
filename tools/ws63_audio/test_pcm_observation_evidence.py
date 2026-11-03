@@ -3,6 +3,32 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class ConsumptionObservation(unittest.TestCase):
+    @staticmethod
+    def trace():
+        return (b'[AUDIOPCM] CONSUMPTION consumed=4294967300 zero=2 skipped=3 expired=1 verified=0 unverified=4294967300 local_max_us=60200 calibrated_max_us=0 scope=core-lifetime irq=0\n'
+                b'[AUDIOPCM] RX_PUBLIC ingress=4294967300 accepted=4294967300 delivered=4294967300 consumed=4294967300 used=0 irq=0\n')
+    def test_full_width_counts_do_not_hide_missing_timeline_or_claim_calibration(self):
+        from pcm_observation_evidence import consumption_observation as check
+        raw=self.trace();r=check(raw)
+        self.assertTrue(r['pass']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(r['no_skipped_consumption']);self.assertFalse(r['no_zero_fill'])
+        self.assertEqual(r['rows'][0]['consumed'],4294967300)
+        self.assertTrue(check(raw.replace(b'skipped=3',b'skipped=0'))['no_skipped_consumption'])
+        for old,new in ((b'consumed=4294967300',b'consumed=4'),(b'expired=1',b'expired=3'),
+                        (b'calibrated_max_us=0',b'calibrated_max_us=1000'),
+                        (b'unverified=4294967300',b'unverified=4294967299'),
+                        (b'skipped=3',b'skipped=18446744073709551616')):
+            self.assertFalse(check(raw.replace(old,new,1))['pass'])
+    def test_duplicate_truncated_or_wrong_context_is_not_evidence(self):
+        from pcm_observation_evidence import consumption_observation as check
+        raw=self.trace()
+        for broken in (b'',raw+raw,raw[:-1],raw.replace(b'irq=0',b'irq=1'),
+                       raw.replace(b'scope=core-lifetime',b'scope=session'),
+                       raw.replace(b'[AUDIOPCM] RX_PUBLIC',b'[AUDIOPCM_RETIRED] RX_PUBLIC')):
+            self.assertFalse(check(broken)['pass'])
+
+
 class PlayoutClockObservation(unittest.TestCase):
     def test_reject_reason_partition_is_not_quality_acceptance(self):
         from pcm_observation_evidence import playout_clock_observation as check
