@@ -1,3 +1,11 @@
+2026-11-03 私有ISO安全安装增量（硬件未验）
+新增ABI提取abi-secure-native-install-20261103-r1，含G/T calculate_sk、IOB SED/
+计数初始化、cal/set_basecnt、ACB SED及RX MIC长度；原库版本保持原pin。
+确认Host安全查询走链表，ISR只用已封存准入+Controller身份/保护状态；task才查SM。
+原生init_link_param清39位计数器，已安装secure owner拒绝再次执行该初始化。
+私有epoch/材料/双环境退休与9条真实链接边见parent-crypto-material.txt当前节。
+未开放安全wire/profile；未证明安全PCM、MIC负例、rekey或完整异常路径。
+
 2026-11-03 material hardware update747a2172f:305G/301T and301G/305T both capture
 one native final-SK/pre-adjustment-IV input, seal after real cipher confirmation,
 serve/read actual32B SSAP capability and clear the private copy after retirement.

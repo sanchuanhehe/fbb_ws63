@@ -5,14 +5,19 @@
 /* Private platform workspace. Never include bytes in telemetry/snapshots.
  * Copies of actual native setter inputs, NOT the SDK long-term link key.
  * One bound parent at a time; other parents keep their original native path.
- * No reuse until the full security producer fence is implemented. No ISO
- * installation/export API: nonce lifetime and secure airtime remain pending. */
+ * No reuse until the full security producer fence is implemented. ISO inputs
+ * stay private; installation requires a reserved, never-reused link identity.
+ * This API alone neither schedules ISO nor declares secure PCM support. */
 typedef struct {
     uint32_t generation;
     uint16_t acb;
-    uint8_t bound,retired,key_seen,iv_seen,sealed,algorithm;
+    uint8_t bound,retired,key_seen,iv_seen,sealed,algorithm,iv_complete;
     audio_result fault;
     uint8_t session_key[16],iv_basis[8];
+    uint32_t parent_mask,last_id,claim_epoch,claim_id;
+    uint16_t iso_handle;
+    uint8_t iso_active,claim_installed;
+    void *iso_env;
 } ws63_parent_crypto;
 audio_result ws63_parent_crypto_bind(ws63_parent_crypto *,uint16_t,uint32_t);
 audio_result ws63_parent_crypto_seal(ws63_parent_crypto *);
@@ -20,4 +25,27 @@ void ws63_parent_crypto_invalidate(ws63_parent_crypto *,audio_result);
 /* Caller MUST first prove parent/native security record and queues retired. */
 audio_result ws63_parent_crypto_retire(ws63_parent_crypto *);
 int ws63_parent_crypto_cleared(const ws63_parent_crypto *);
+/* Private Host construction APIs. proposed=0 selects the next valid type1
+ * logical ID; nonzero validates the peer ID. Strictly increasing IDs within
+ * one native key/IV epoch, excluding the parent's actual IV mask. Failed
+ * attempts burn IDs; same transaction may retry before installation only.
+ * Output is unchanged on failure; finite namespace exhaustion is explicit. */
+audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint32_t proposed,uint32_t *id);
+/* Native constructor only, AFTER native SED initialization and BEFORE any
+ * scheduler publication. Requires zero counters, type1/G-first role geometry.
+ * No plaintext fallback. A failed/partially installed child remains owned. */
+audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint32_t id,uint16_t iob,uint8_t role);
+/* ISR: sealed task admission, native identities, epoch and cipher bits only;
+ * task callers also recheck Host authentication/encryption. No Host list in ISR. */
+audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint32_t id,uint16_t iob);
+/* Only releases private child ownership after both native environments gone;
+ * never resets the burned-ID watermark or a hardware payload counter. */
+audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint16_t iob);
+/* Ownership query also succeeds for a faulted, partially installed child. */
+int ws63_parent_crypto_iob_owned(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint16_t iob);
 #endif

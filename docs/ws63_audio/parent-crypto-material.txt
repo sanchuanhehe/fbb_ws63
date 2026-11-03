@@ -1,3 +1,128 @@
+Private secure IOB construction milestone (2026-11-03)
+====================================================
+Source base:b748dbcf; source/firmware bindings in the evidence directory below.
+Goal remains ACTIVE. This connects private material ownership to native SED
+installation/retirement; normal secure PCM negotiation is NOT enabled yet.
+No device was flashed/reset in this milestone. Installed hardware remains the
+747a2172f parent-material candidate documented in the following hardware section.
+
+New native evidence, independently re-extracted by the existing formal tool:
+  python3 tools/ws63_audio/audit_service_abi.py abi-secure-native-install-20261103-r1 --security
+Pinned Controller/Host/common/ROM versions remain security-abi.txt's pins.
+- Native IOB init_sed clears 196B and chooses G/T type4/5, then invokes native
+  config_enc/update_sed/init_link_param. config_enc installs static material with
+  encryption/MIC DISABLED; it does not inherit the authenticated parent session.
+- init_link_param+0x6e..0xb8 clears both 39-bit SED counters (64/66/68-low7,
+  70/72/74-low7). Calling it again on a live secure link could reuse a nonce.
+- retrieve_sk and both g_calculate_sk/t_calculate_sk call sites retain the
+  previously verified final-key/pre-adjustment-IV ownership semantics.
+- gle_sm_link_is_authenticated/encrypted call gle_dm_secu_link_find_by_handle;
+  that function traverses a list. It is not used by the new ISR check.
+- TX fill adds four bytes when MIC is enabled. get_rx_length+0x14..0x28 takes
+  RXPD length>>5 and subtracts four (uint16); malformed lengths1..3 underflow,
+  so secure RX must retain explicit bound/error checks. This is not RX acceptance.
+
+Implementation and lifecycle
+----------------------------
+platform/ws63_parent_crypto.[ch]: caller-owned bounded material workspace, no
+key getter/telemetry or new per-frame allocation. The original IV setter still
+runs; its synchronous first-four-byte XOR yields the actual parent's namespace
+mask. Each child reserves a strictly increasing 24-bit type1 ID, excluding that
+parent mask. ID validation/selection is bounded to64 candidates per task call;
+exhaustion returns RESOURCE, temporary bounded search returns BUSY. Reservations
+burn IDs, retries of the same transaction are allowed only before installation.
+Type1 syncword bits2..25 preserve ID XOR a fixed sequence, giving distinct masks
+for distinct accepted IDs. This is a within-parent-key/IV lifetime invariant,
+not a proof of full security-manager rekey/reconnect/reboot nonce correctness.
+
+Nonzero native config.crypto_epoch identifies that private reservation; zero
+retains plaintext. The constructor requires follow_parent, map and publication
+guard, installs after all native SED initializers and before scheduling. It
+checks exact parent generation, task auth/encryption, sealed material, actual
+parent/child SED protection, child identity/type/role/syncword and zero initial
+counters. It writes the real session key and adjusted IV through pinned ROM
+setters, enables cipher+MIC, scrubs the temporary8B IV and checks enable bits.
+It never clears a live counter or rewrites the native G/T direction encoding.
+Runtime START checks sealed admission, native identity/syncword and protection;
+Host list queries remain task-only. Failed checks fault/stop the owned path;
+no application callback runs in ISR and there is no plaintext fallback.
+
+An installed identity is never reused after destroy. Repeated init_sed or
+init_link_param on an owned secure link is rejected before the original clears
+counters. Failed installation can still own a partially written native child;
+that ownership is recorded before writes. Event destroy/global deinit retain a
+private tombstone until BOTH event and LM records disappear. The native-channel
+Host poll calls reap_configured before retiring its channel; wrong generations
+and live LM records cannot release it. A tombstone blocks another constructor
+from reusing a native handle before the fence. Post-publication failure retains
+resources rather than returning a native error that would free a scheduled task.
+The public TX/RX pools, borrower callbacks and queues still have their existing
+separate retirement gates. Private-key erasure is not an EM key-remanence audit.
+
+Validation (models/builds only)
+------------------------------
+- host-secure-native-install-20261103-r2:105/105 ASan+UBSan groups; existing
+  environment restriction disables LSan. r1 also105/105, before the final
+  publication recheck/global-deinit case. No hardware inference from either.
+- test_parent_crypto covers key/IV copy, identity selection/reuse/collision,
+  exhaustion, G/T installation, zero-counter refusal, native/LM retention and
+  material invalidation. Native and ROM effects remain explicit stubs.
+- test_native_config.c is reused with the ACTUAL material owner and installer:
+  both roles,12 cases each (success, nonzero counter, wrong role, cipher enable
+  failure, native failure with retained objects, post-publication guard failure,
+  parent identity loss, runtime protection loss, repeated link/SED initializer,
+  changed syncword and global deinit). No native publication for pre-install
+  failures; partial/post-publication cases remain held until both records gone.
+  Existing plaintext/profile/rollback/39-bit carry/retirement models still run.
+- tools-secure-native-install-20261103-r1.log:126 Python evidence tests PASS.
+  New negative linked-call tests reject missing, foreign and duplicate callers.
+- First SDK node1-r1 compiled, but readback of linked.asm showed the native
+  files did not receive WS63_AUDIO_PARENT_AUTH: no new secure constructor path.
+  It is retained as integration-miss evidence, not a successful secure build.
+  component.cmake now passes the definition to installer and native channel.
+  build_audio.py requires9 real private-install/ROM/retirement call edges, in
+  addition to the existing26 parent-auth/material/SSAP edges. Both candidates pass.
+
+Final SDK artifacts, all under artifacts/ws63-audio/ (build-only, NOT flashed):
+  build-secure-native-install-node1-20261103-r2
+    signed SHA256 995042fa47f4ae36a751d0883b1bfa838c2746a353b1aba6d84fd94042f2d926
+  build-secure-native-install-node2-20261103-r1
+    signed SHA256 f01713109a35d7cc2d4b8c1a01373f3d5df6bba223d5e00d17dd38ef7a10c6bf
+  build-secure-native-install-baseline-20261103-r1
+    signed SHA256 d6df8fb22e3ea6b9ee01a2e96271913c2e833782e98933bd7182b1b436a29808
+Command (run serially, NEW must not exist; node2 changes --control-node):
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --parent-auth-after-pcm --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Baseline omits --parent-auth-after-pcm. That switch STILL means plaintext PCM
+followed by parent authentication/SSAP, not secure-PCM activation. Manifests
+retain actual commands, dirty source snapshots and hashes. ABI audit and Host
+commands above do not touch devices. Full tool dependencies: tools README.
+
+Stack/memory: stack-secure-native-install-20261103-r1/audit.json, selected OPEN
+2448B and translation-in-construction2640B (tail calls accounted). New install
+entry64B, live_parent32B, ISR iob_live64B, reaper32B. ROM/indirect/context/whole
+security call peaks remain unknown; these are NOT an8KiB hardware-watermark pass.
+Component SRAM input79342B (writable79328), excluding padding, vendor, heap,
+stack and Controller EM; non-SRAM code/readonly124725B is a separate account.
+
+Evidence: secure-native-install-evidence-20261103-r1 contains source snapshots,
+owned-file list, ABI/build/model/raw-output hashes and commit.json. Reproduce:
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/secure-native-install-evidence-20261103-r1/evidence-index.json
+
+Next required integration, not yet complete
+-----------------------------------------
+Normal service must authenticate BEFORE active media, reserve/negotiate child
+identity through the real transaction, select an explicit secure MIC/airtime row,
+and pass crypto_epoch through translation without bypassing live parent guards.
+Current translate still rejects protected parents; default23/46 cannot carry
+327B+4B MIC. No ability flag or wire parameter was broadened in this milestone.
+Need actual two-board encrypted PCM, role swap, direction/counter/IV agreement,
+MIC/error-key/short-length negatives, protected teardown/recovery and full SM
+producer fencing/rekey/reuse; also EM secret retirement. These remain M4 work.
+Reference Hi3322's task control/retirement separation does not prove WS63 ABI,
+key agreement, PCM delivery or calibrated latency. M0-M5 gates remain unchanged.
+
+Earlier evidence follows; historical claims retain their original scope.
+
 2026-11-03 hardware milestone: candidate747a2172f, both physical mappings
 ======================================================================
 Actual native input/seal/private-erasure and protected-parent SSAP observers

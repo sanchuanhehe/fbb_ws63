@@ -1,5 +1,6 @@
 #include "ws63_parent_crypto.h"
 #include "ws63_native_llcp.h"
+#include "audio_iob_syncword.h"
 #include "soc_osal.h"
 #include <string.h>
 
@@ -9,7 +10,27 @@
  * ABI pinned by prepare_overlay/build audit; no private SM/key offsets. */
 extern void native_lm_gle_acb_set_iv(unsigned,uint16_t,uint8_t *);
 extern void __real_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
+extern void encrypt_set_ccmctr_initial_vector(unsigned,uint16_t,const uint8_t *);
+extern void encrypt_enable_ccmctr_enc(unsigned,unsigned,uint16_t,unsigned,unsigned);
+extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
+extern uint8_t em_get_sed_type(uint16_t),g_max_nb_active_link;
+extern uint32_t g_em_size;
+extern uint16_t g_em_comm_sed_offset;
+extern unsigned gle_sm_link_is_authenticated(uint16_t),gle_sm_link_is_encrypted(uint16_t);
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern uint8_t ws63_test_em[];
+#define EM_BASE ((uintptr_t)ws63_test_em)
+#else
+#define EM_BASE ((uintptr_t)0x49010000u)
+_Static_assert(sizeof(void *)==4,"Pinned WS63 SED ABI requires RV32");
+#endif
 static ws63_parent_crypto *owner;
+static volatile uint16_t *sed(uint16_t h)
+{
+    uint32_t off=(uint32_t)g_em_comm_sed_offset+196u*h;
+    if(h>=g_max_nb_active_link || (off&1u) || off>g_em_size || g_em_size-off<196u)return NULL;
+    return (volatile uint16_t *)(EM_BASE+off);
+}
 
 static void erase(ws63_parent_crypto *p)
 {
@@ -57,6 +78,20 @@ void lm_gle_acb_set_iv(unsigned algorithm,uint16_t acb,uint8_t *iv)
 {
     capture(algorithm,acb,iv,0);
     native_lm_gle_acb_set_iv(algorithm,acb,iv);
+    /* Original setter only mutates the first four bytes, synchronously.
+     * Recover its actual link mask without guessing SED frame/ID offsets.
+     * Keep this non-secret namespace exclusion separate from the IV basis. */
+    unsigned k=osal_irq_lock();ws63_parent_crypto *p=owner;
+    if(p && p->acb==acb && !p->fault && p->iv_seen) {
+        if(!iv || !ws63_native_llcp_parent_alive(acb,p->generation) ||
+           memcmp(p->iv_basis+4,iv+4,4))invalidate(p,AUDIO_E_SECURITY);
+        else {
+            p->parent_mask=0;
+            for(unsigned i=0;i<4;i++)p->parent_mask|=(uint32_t)(p->iv_basis[i]^iv[i])<<(8u*i);
+            p->iv_complete=1;
+        }
+    }
+    osal_irq_restore(k);
 }
 void __wrap_encrypt_set_ccmctr_session_key(unsigned algorithm,uint16_t acb,const uint8_t *key)
 {
@@ -71,7 +106,7 @@ audio_result ws63_parent_crypto_seal(ws63_parent_crypto *p)
     if(owner!=p || !p->bound || p->retired)r=AUDIO_E_STATE;
     else if(p->fault)r=p->fault;
     else if(!ws63_native_llcp_parent_alive(p->acb,p->generation))r=invalidate(p,AUDIO_E_STALE);
-    else if(!p->key_seen || !p->iv_seen)r=invalidate(p,AUDIO_E_SECURITY);
+    else if(!p->key_seen || !p->iv_seen || !p->iv_complete)r=invalidate(p,AUDIO_E_SECURITY);
     else p->sealed=1;
     osal_irq_restore(k);return r;
 }
@@ -89,6 +124,7 @@ audio_result ws63_parent_crypto_retire(ws63_parent_crypto *p)
     unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;
     if(p->retired)r=AUDIO_OK;
     else if(p->bound && owner!=p)r=AUDIO_E_STATE;
+    else if(p->iso_active)r=AUDIO_E_BUSY;
     else {
         erase(p);if(owner==p)owner=NULL;
         p->bound=0;p->retired=1;
@@ -101,6 +137,121 @@ int ws63_parent_crypto_cleared(const ws63_parent_crypto *p)
     unsigned k=osal_irq_lock(),bits=0;
     for(unsigned i=0;i<sizeof(p->session_key);i++)bits|=p->session_key[i];
     for(unsigned i=0;i<sizeof(p->iv_basis);i++)bits|=p->iv_basis[i];
-    int cleared=p->retired && !p->bound && !p->sealed && !bits;
+    int cleared=p->retired && !p->bound && !p->sealed && !p->iso_active && !bits;
     osal_irq_restore(k);return cleared;
+}
+
+/* All internal helpers called under IRQ exclusion. Host security lookup is
+ * task-only: its linked-list traversal is not an ISR work bound. ISR uses
+ * sealed task admission, exact Controller identity and live SED protection. */
+static audio_result live_parent(uint16_t acb,uint32_t generation)
+{
+    ws63_parent_crypto *p=owner;
+    if(!p || p->acb!=acb || p->generation!=generation)return AUDIO_E_STALE;
+    if(p->fault)return p->fault;
+    if(!p->sealed || !p->iv_complete)return AUDIO_E_SECURITY;
+    volatile uint16_t *s=sed(acb);
+    if(!ws63_native_llcp_parent_alive(acb,generation) || !s ||
+       (s[2]&0xf00u)!=0xf00u ||
+       (!osal_in_interrupt() && (gle_sm_link_is_authenticated(acb)!=1 ||
+                               gle_sm_link_is_encrypted(acb)!=1)))return invalidate(p,AUDIO_E_SECURITY);
+    return AUDIO_OK;
+}
+static audio_result identity(uint32_t id,uint32_t *mask)
+{
+    audio_result r=audio_iob_syncword_validate(id,0);uint32_t words[2];
+    if(!id || r!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+    r=audio_iob_syncword_encode(id,0,words);if(r!=AUDIO_OK)return r;
+    *mask=words[0];return AUDIO_OK;
+}
+audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
+    uint32_t proposed,uint32_t *id)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!id || !epoch || proposed>0xffffffu)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
+    if(r==AUDIO_OK && p->iso_active)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && epoch<p->claim_epoch)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && epoch==p->claim_epoch) {
+        if(p->claim_installed)r=AUDIO_E_STATE;
+        else if(!p->claim_id || (proposed && proposed!=p->claim_id))r=AUDIO_E_STALE;
+        else *id=p->claim_id;
+    } else if(r==AUDIO_OK) {
+        uint32_t candidate=proposed,mask=0;
+        if(proposed && proposed<=p->last_id)r=AUDIO_E_SECURITY;
+        if(!proposed) {
+            /* Fixed work bound, with monotone burn even across BUSY retries. */
+            r=AUDIO_E_BUSY;
+            for(unsigned i=0;i<64 && p->last_id<0xffffffu;i++) {
+                candidate=++p->last_id;
+                if(identity(candidate,&mask)==AUDIO_OK && mask!=p->parent_mask) { r=AUDIO_OK;break; }
+            }
+            if(r!=AUDIO_OK && p->last_id==0xffffffu)r=AUDIO_E_RESOURCE;
+        } else if(r==AUDIO_OK) {
+            r=identity(candidate,&mask);
+            if(r==AUDIO_OK && mask==p->parent_mask)r=AUDIO_E_SECURITY;
+        }
+        if(r==AUDIO_OK) {
+            p->last_id=candidate;p->claim_id=candidate;p->claim_epoch=epoch;p->claim_installed=0;*id=candidate;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
+    uint32_t id,uint16_t iob,uint8_t role)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(role>1 || iob==acb || !epoch)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
+    volatile uint16_t *s=sed(iob);void *env=s?evt_task_comm_env_get(iob):NULL;uint32_t mask=0;
+    if(r==AUDIO_OK && (p->claim_epoch!=epoch || p->claim_id!=id))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && p->iso_active)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && p->claim_installed)r=AUDIO_E_STATE;
+    if(r==AUDIO_OK)r=identity(id,&mask);
+    if(r==AUDIO_OK && (!s || !env || em_get_sed_type(iob)!=9 ||
+       (s[0]&31u)!=(role?5u:4u) || (s[2]&0xf00u) ||
+       s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16) ||
+       s[32] || s[33] || (s[34]&127u) || s[35] || s[36] || (s[37]&127u)))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK) {
+        /* Ownership precedes writes. Never reset a live counter on retries. */
+        p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
+        uint8_t iv[8];
+        for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
+        for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
+        __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,p->session_key);
+        encrypt_set_ccmctr_initial_vector(p->algorithm,iob,iv);
+        encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);
+        volatile uint8_t *v=iv;for(unsigned i=0;i<8;i++)v[i]=0;
+        if((s[2]&0xf00u)!=0xf00u)r=invalidate(p,AUDIO_E_SECURITY);
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoch,
+    uint32_t id,uint16_t iob)
+{
+    unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
+    volatile uint16_t *s=sed(iob);uint32_t mask=0;
+    if(r==AUDIO_OK)r=identity(id,&mask);
+    if(r==AUDIO_OK && (!p->iso_active || p->iso_handle!=iob || p->claim_epoch!=epoch ||
+       p->claim_id!=id || !s || !p->iso_env || evt_task_comm_env_get(iob)!=p->iso_env ||
+       em_get_sed_type(iob)!=9 || (s[2]&0xf00u)!=0xf00u ||
+       s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16)))r=AUDIO_E_SECURITY;
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint16_t iob)
+{
+    unsigned k=osal_irq_lock();ws63_parent_crypto *p=owner;audio_result r=AUDIO_OK;
+    if(!p || p->acb!=acb || p->generation!=gen || p->claim_epoch!=epoch ||
+       !p->iso_active || p->iso_handle!=iob)r=AUDIO_E_STALE;
+    else if(evt_task_comm_env_get(iob) || lm_comm_get_desc_env(iob))r=AUDIO_E_BUSY;
+    else { p->iso_active=0;p->iso_env=NULL; }
+    osal_irq_restore(k);return r;
+}
+
+int ws63_parent_crypto_iob_owned(uint16_t acb,uint32_t gen,uint32_t epoch,uint16_t iob)
+{
+    unsigned k=osal_irq_lock();const ws63_parent_crypto *p=owner;
+    int held=p && p->acb==acb && p->generation==gen && p->claim_epoch==epoch &&
+        p->iso_active && p->iso_handle==iob;
+    osal_irq_restore(k);return held;
 }

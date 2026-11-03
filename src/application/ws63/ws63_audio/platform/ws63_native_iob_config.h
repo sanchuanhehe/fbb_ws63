@@ -4,8 +4,10 @@
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
- * airtime and gaps is still unverified. Only unencrypted GFSK/1MHz, shared
- * bidirectional PID/CRC24 and one new packet/flush=1 are supported here.
+ * airtime and gaps is constrained by the caller's versioned plan. GFSK/1MHz,
+ * shared bidirectional PID/CRC24 and one new packet/flush=1 only. Nonzero
+ * crypto_epoch requires parent-auth construction support and a reserved private
+ * key/IV identity; it does NOT advertise or validate secure PCM airtime.
  * Caller supplies the validated future anchor/channel map in legacy80 and
  * serializes lifecycle work. Construction locks task scheduling; an optional
  * publication guard also locks IRQs across the scheduler call. map_valid opts
@@ -18,6 +20,7 @@
 typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int published);
 typedef struct {
     uint32_t generation, shared_pid, shared_crc24;
+    uint32_t crypto_epoch; /* 0 plaintext; private reserved parent transaction */
     uint16_t group_ticks, event_ticks, first_offset_ticks, reservation_ticks;
     uint8_t event_count, role; /* 0 G, 1 T */
     uint8_t map_valid,sed_map[10];
@@ -41,6 +44,11 @@ typedef struct {
  * Late events remain the responsibility of the Host generation/owner gate. */
 audio_result ws63_native_iob_start_configured(const void *legacy80,
     const ws63_native_iob_config *config, ws63_native_iob_build *result);
+
+/* Task retirement fence. Both native environments must be gone before the
+ * private crypto tombstone/slot can be reused. May return BUSY after event
+ * destruction while the LM still owns its record; does not destroy anything. */
+audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation);
 
 /* Overlay hooks. Unowned legacy construction/update retains original behavior. */
 void evt_task_gle_iob_init_sed(void *env);
@@ -94,7 +102,7 @@ audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63
 enum {
     WS63_START_EVENT_MAP=1, WS63_START_OWNER=2, WS63_START_SYNC=3,
     WS63_START_TRACK_APPLY=4, WS63_START_EVENT_STEP=5, WS63_START_COARSE_PHASE=6,
-    WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9
+    WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9, WS63_START_SECURITY=10
 };
 typedef struct {
     uint32_t stage;

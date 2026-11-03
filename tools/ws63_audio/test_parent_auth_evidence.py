@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import linked_iso_install, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -12,6 +12,31 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    def test_private_installation_link_contract(self):
+        # Explicit independent fixture: an absent edge cannot be borrowed from
+        # another function or supplied by a duplicate caller body.
+        bodies = {
+            'evt_task_gle_iob_init_sed': ['ws63_parent_crypto_install_iob', 'ws63_parent_crypto_iob_owned'],
+            'ws63_parent_crypto_install_iob': ['encrypt_set_ccmctr_session_key', 'encrypt_set_ccmctr_initial_vector', 'encrypt_enable_ccmctr_enc'],
+            'ws63_native_channel_poll': ['ws63_native_iob_reap_configured'],
+            'reap_crypto': ['ws63_parent_crypto_retire_iob'],
+            'crypto_live': ['ws63_parent_crypto_iob_live'],
+            'evt_task_gle_iob_start_cbk': ['crypto_live'],
+        }
+        text = ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' jal <{callee}>\n' for callee in calls)+'\n'
+                       for i, (name,calls) in enumerate(bodies.items()))
+        result = linked_iso_install(text)
+        self.assertEqual(len(result['checks']), 9)
+        self.assertFalse(result['full_acceptance'])
+        for caller,calls in bodies.items():
+            for callee in calls:
+                damaged = text.replace(f' jal <{callee}>\n', ' ret\n', 1)
+                with self.assertRaises(RuntimeError): linked_iso_install(damaged)
+                with self.assertRaises(RuntimeError):
+                    linked_iso_install(damaged+f'00004000 <foreign>:\n jal <{callee}>\n')
+        with self.assertRaises(RuntimeError):
+            linked_iso_install(text+'00004000 <reap_crypto>:\n jal <ws63_parent_crypto_retire_iob>\n')
+
     def test_parent_only(self):
         r = observe_parent_auth(GOOD, 1)
         self.assertTrue(r['pass']); self.assertFalse(r['full_acceptance'])

@@ -88,6 +88,10 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
            (c->stop_requested && c->signal_peer && ws63_native_llcp_parent_alive(c->acb,c->generation) && !(terminal&2u)))
             (void)failed(c,AUDIO_E_CANCELLED);
         if(c->state==WS63_CHANNEL_ACQUIRING && !c->stop_requested)(void)failed(c,AUDIO_E_CANCELLED);
+#ifdef WS63_AUDIO_PARENT_AUTH
+        audio_result reaped=ws63_native_iob_reap_configured(c->handle,c->generation);
+        if(reaped!=AUDIO_OK)return failed(c,reaped);
+#endif
         c->native_retired=1;
         if(!c->stop_requested) {
             /* Peer stop or parent cascade: same local resource retirement. */

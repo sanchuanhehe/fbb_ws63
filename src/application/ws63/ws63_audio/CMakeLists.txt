@@ -200,6 +200,21 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_iob_config_legacy_model COMMAND test_native_config_legacy)
 
+# Actual private material owner and installer; only native/ROM/Host boundaries
+# are modeled. Not a secure profile or over-the-air encryption acceptance.
+add_executable(test_native_config_secure tests/test_native_config.c
+    platform/ws63_native_iob_config.c platform/ws63_parent_crypto.c)
+target_include_directories(test_native_config_secure PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_config_secure PRIVATE WS63_AUDIO_NATIVE_TEST=1
+    WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1)
+target_link_libraries(test_native_config_secure PRIVATE ws63_audio_core)
+target_compile_options(test_native_config_secure PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_config_secure PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_config_secure PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_iob_secure_installation_model COMMAND test_native_config_secure)
+
 # Reuse the native constructor model, but feed the actual service profile
 # through wire serialization and negotiated start into the real installer.
 # Retain both fixed builds and exercise both rows in one switch build.
@@ -649,7 +664,8 @@ endif()
 add_test(NAME parent_update_request_completion_retirement COMMAND test_parent_update)
 
 add_executable(test_parent_auth tests/test_parent_auth.c platform/ws63_parent_auth.c platform/ws63_parent_crypto.c)
-target_compile_definitions(test_parent_auth PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1)
+target_compile_definitions(test_parent_auth PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_NATIVE_TEST=1)
+target_link_libraries(test_parent_auth PRIVATE ws63_audio_core)
 target_include_directories(test_parent_auth PRIVATE include core platform app tests/native_stubs)
 if(AUDIO_SDK_HEADERS)
     target_include_directories(test_parent_auth PRIVATE "${AUDIO_SDK_HEADERS}")
@@ -665,6 +681,8 @@ endif()
 add_test(NAME parent_auth_request_completion_retirement COMMAND test_parent_auth)
 
 add_executable(test_parent_crypto tests/test_parent_crypto.c platform/ws63_parent_crypto.c)
+target_compile_definitions(test_parent_crypto PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_link_libraries(test_parent_crypto PRIVATE ws63_audio_core)
 target_include_directories(test_parent_crypto PRIVATE include core platform tests/native_stubs)
 target_compile_options(test_parent_crypto PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)

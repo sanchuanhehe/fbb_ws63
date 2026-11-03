@@ -1,3 +1,15 @@
+## WS63 私有安全安装接线（2026-11-03，基线 b748dbcf）
+
+| 参考/证据性质 | WS63 设计选择与实现位置 | 实际验证与边界 |
+|---|---|---|
+| Hi3322 复制控制消息后任务处理、资源释放与断开通知分离：既有静态参考 | `ws63_parent_crypto` 的 Host 准入/材料所有权与 ISR 原生保护检查分开；`ws63_native_iob_config` 保留 tombstone，`ws63_native_channel_poll` 在 event/LM 均退休后清理 | 105 组主机、126 工具测试及 SDK 链接；不是 Hi3322 或 WS63 加密硬件验收 |
+| 本机新直接证据：Host 安全查询遍历链表；IOB 初始化清 39 位计数器 | ISR 不查询 Host 安全链表；已安装安全 IOB 禁止重复清零初始化；私有事务身份在同一材料寿命内不复用 | 复用真实 owner/installer 的 G/T 模型；ROM、SM、RF 仍为边界桩 |
+| 未验证假设不能据参考芯片补齐：方向位、MIC/airtime、rekey/异常寿命 | 不移植 Hi3322 偏移/位号；保留原生 G/T 配置，先完成 WS63 正常安全配置事务再实测 | 安全 PCM 尚未开放；双向密文/负例、完整 SM fencing 和 EM 残留材料仍待验证 |
+
+详见 [本机材料/安装证据](parent-crypto-material.txt) 当前节，原库 pin 和逐函数提取记录
+在 `artifacts/ws63-audio/abi-secure-native-install-20261103-r1/`；10ms/320B、60ms缓存及
+原 M0～M5 门槛保持。以下各历史参考结论保持其静态证据范围。
+
 # Hi3322 静态证据与 WS63 PCM 工程对照
 
 更新：2026-11-02，Asia/Singapore。此文档是当前 **active** 的 M0～M5 goal 的持续参考与评审约束，不是独立完成条件。Hi3322 没有硬件验收；静态参考复核本身不烧录、复位或改变无线配置。下文 WS63 真机证据单独标注。

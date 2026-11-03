@@ -100,9 +100,13 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
 SECURITY_CONTROLLER = (
     'lm_gle_acb_retrieve_sk','lm_gle_acb_set_sk_hash_task','lm_gle_acb_set_iv',
     'lm_gle_acb_g_respond_start_enc','lm_gle_acb_t_start_enc',
+    'lm_gle_acb_g_calculate_sk','lm_gle_acb_t_calculate_sk',
     'lm_gle_acb_encryption_create_srv_act','lm_gle_acb_encryption_cleanup',
     'lm_gle_acb_send_encryption_change_evt','lm_gle_acb_request_encryption_param',
     'evt_task_gle_iob_config_enc','evt_task_gle_iob_init','evt_task_gle_iob_fill_txpd',
+    'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param',
+    'evt_task_gle_iob_cal_basecnt','evt_task_gle_iob_set_basecnt',
+    'evt_task_gle_acb_init_sed','evt_task_gle_get_rx_length',
 )
 PARAMETER_FUNCTIONS = (
     'sle_default_connection_param_set','uapi_gle_private_connection_param_set',

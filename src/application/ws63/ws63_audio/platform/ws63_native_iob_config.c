@@ -8,6 +8,9 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_parent_crypto.h"
+#endif
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_map.h"
 #include "ws63_native_iob.h"
@@ -54,7 +57,7 @@ typedef struct {
     uint8_t have_schedule,pending_window;
     uint32_t syncword;
     uint16_t handle;
-    uint8_t used, installed, scheduler_called, failed;
+    uint8_t used, installed, scheduler_called, failed, crypto_owned;
     audio_result admission;
 } binding;
 static binding slots[2];
@@ -297,6 +300,13 @@ void evt_task_gle_iob_init_sed(void *opaque)
         evt_task_comm_env_get(*pending_handle)==env && em_get_sed_type(*pending_handle)==9) {
         b=pending; b->env=env; b->handle=*pending_handle;
     }
+    if(b && b->crypto_owned) {
+        b->failed=1;b->admission=b->map_status.fault=AUDIO_E_SECURITY;
+#ifdef WS63_AUDIO_LLCP
+        if(b->scheduler_called)ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_SECURITY);
+#endif
+        osal_irq_restore(key);return; /* never reset a live nonce counter */
+    }
     if (b) {
         const ws63_native_iob_config *c=&b->config;
         if (!sed(b->handle) || env[42]!=c->role) {
@@ -314,7 +324,18 @@ void evt_task_gle_iob_init_sed(void *opaque)
     /* All original initializers have now run. The create_es_task gate below
      * checks readback before the very first scheduler call. */
     key=osal_irq_lock();
-    if (b && owned(env)==b) { b->installed=1; }
+    if (b && owned(env)==b) {
+#ifdef WS63_AUDIO_PARENT_AUTH
+        if(b->config.crypto_epoch) {
+            b->admission=ws63_parent_crypto_install_iob(b->config.parent_acb,
+                b->config.generation,b->config.crypto_epoch,b->config.shared_pid,b->handle,b->config.role);
+            b->crypto_owned=(uint8_t)ws63_parent_crypto_iob_owned(b->config.parent_acb,
+                b->config.generation,b->config.crypto_epoch,b->handle);
+            if(b->admission!=AUDIO_OK)b->failed=1;
+        }
+#endif
+        b->installed=(uint8_t)!b->failed;
+    }
     osal_irq_restore(key);
 }
 
@@ -337,8 +358,17 @@ void evt_task_gle_iob_update_sed(void *env)
 
 void evt_task_gle_iob_init_link_param(void *opaque)
 {
+    unsigned key=osal_irq_lock();binding *b=owned(opaque);
+    if(b && b->crypto_owned) {
+        b->failed=1;b->admission=b->map_status.fault=AUDIO_E_SECURITY;
+#ifdef WS63_AUDIO_LLCP
+        if(b->scheduler_called)ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_SECURITY);
+#endif
+        osal_irq_restore(key);return;
+    }
+    osal_irq_restore(key);
     native_evt_task_gle_iob_init_link_param(opaque);
-    unsigned key=osal_irq_lock(); binding *b=owned(opaque);
+    key=osal_irq_lock();b=owned(opaque);
     if (b) {
         volatile uint16_t *s=sed(b->handle);
         if (!s) { b->failed=1; }
@@ -353,6 +383,16 @@ void evt_task_gle_iob_init_link_param(void *opaque)
     osal_irq_restore(key);
 }
 
+static audio_result crypto_live(const binding *b)
+{
+    if(!b->config.crypto_epoch)return AUDIO_OK;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    return ws63_parent_crypto_iob_live(b->config.parent_acb,b->config.generation,
+        b->config.crypto_epoch,b->config.shared_pid,b->handle);
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
 static int matches(binding *b)
 {
     const uint8_t *e=b->env; const ws63_native_iob_config *c=&b->config;
@@ -360,7 +400,7 @@ static int matches(binding *b)
     if(s && c->map_valid) {
         if(!map_matches(s,c->sed_map)) return 0;
     }
-    return s && b->installed && !b->failed && e[6]==0x83 && e[42]==c->role &&
+    return s && b->installed && !b->failed && crypto_live(b)==AUDIO_OK && e[6]==0x83 && e[42]==c->role &&
         get32(e+100)==c->group_ticks && get32(e+104)==c->reservation_ticks &&
         get32(e+108)==c->reservation_ticks && get16(e+74)==c->first_offset_ticks &&
         get16(e+76)==c->event_ticks && get16(e+346)==c->event_count &&
@@ -368,7 +408,7 @@ static int matches(binding *b)
         get32(e+120)==c->shared_crc24 && e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 &&
         s[3]==(uint16_t)b->syncword && s[4]==(uint16_t)(b->syncword>>16) &&
         s[5]==(uint16_t)c->shared_crc24 && (s[6]&0xffu)==(c->shared_crc24>>16) &&
-        !(s[2]&0x0f00u) && /* reject unexpected cipher/MIC enable; not authentication */
+        (s[2]&0x0f00u)==(c->crypto_epoch?0x0f00u:0u) &&
         !(s[46]&0x0707u) && !(s[84]&0x0c00u) && !(s[77]&0xe000u) &&
         (s[78]&0x1ffu)==c->first_offset_ticks && s[50]==c->event_ticks &&
         s[49]==(uint16_t)(0x1100u|c->event_count) &&
@@ -389,11 +429,13 @@ int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
     }
     if(b && b->config.guard) {
         b->admission=b->config.guard(b->config.guard_user,b->handle,0);
+        if(b->admission==AUDIO_OK)b->admission=crypto_live(b);
         if(b->admission!=AUDIO_OK) { b->failed=1;osal_irq_restore(key);return -1; }
         b->scheduler_called=1;
         int status=native_evt_task_gle_iob_create_es_task(env,parameters);
         if(!status) {
             b->admission=b->config.guard(b->config.guard_user,b->handle,1);
+            if(b->admission==AUDIO_OK)b->admission=crypto_live(b);
             if(b->admission!=AUDIO_OK) b->failed=1;
         }
         /* Never return a synthetic native error after successful publication:
@@ -551,6 +593,13 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
     binding *b=owned(env);
     if(b && b->config.follow_parent) {
         if(b->map_status.fault) { osal_irq_restore(k);return -1; }
+        audio_result secure=crypto_live(b);
+        if(secure!=AUDIO_OK) {
+            start_fault_record(b,event_info,WS63_START_SECURITY,secure,0);
+            b->map_status.fault=secure;
+            ws63_native_iob_fail(b->handle,b->config.generation,secure);
+            osal_irq_restore(k);return -1;
+        }
         /* Match the original skip/stop gates before touching the map. */
         if(event_info && env[49] && !(get32(env+80)&1u) &&
            (uint16_t)(get16((const uint8_t *)event_info+8)-get16(env+150))%env[49]==0) {
@@ -703,14 +752,14 @@ int evt_task_gle_iob_destory(uint16_t id)
     for (unsigned i=0;i<2;i++) {
         if (slots[i].used && slots[i].handle==id) {
             retired_generation=slots[i].config.generation;
-            slots[i].env=NULL; slots[i].used=0;
+            slots[i].env=NULL; slots[i].used=slots[i].crypto_owned;
         }
     }
     osal_irq_restore(key);
     int r=native_evt_task_gle_iob_destory(id);
     if(!r && retired_generation) {
         key=osal_irq_lock();
-        for(unsigned i=0;i<2;i++)if(!slots[i].used && slots[i].handle==id &&
+        for(unsigned i=0;i<2;i++)if(!slots[i].env && slots[i].handle==id &&
             rx_phase[i].stats.generation==retired_generation && rx_phase[i].stats.track_pending) {
             rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
         }
@@ -723,15 +772,40 @@ void evt_task_gle_iob_env_deinit(void)
     unsigned key=osal_irq_lock();
     uint32_t generations[2]={slots[0].config.generation,slots[1].config.generation};
     ws63_native_iob_retire_all();
-    for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=0; }
+    for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=slots[i].crypto_owned; }
     osal_irq_restore(key);
     native_evt_task_gle_iob_env_deinit();
     key=osal_irq_lock();
-    for(unsigned i=0;i<2;i++)if(!slots[i].used && generations[i] &&
+    for(unsigned i=0;i<2;i++)if(!slots[i].env && generations[i] &&
         rx_phase[i].stats.generation==generations[i] && rx_phase[i].stats.track_pending) {
         rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
     }
     osal_irq_restore(key);
+}
+
+/* Called with IRQs excluded. Never free a native object or reset counters. */
+static audio_result reap_crypto(binding *b)
+{
+    if(!b->crypto_owned)return AUDIO_OK;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    audio_result r=ws63_parent_crypto_retire_iob(b->config.parent_acb,
+        b->config.generation,b->config.crypto_epoch,b->handle);
+    if(r==AUDIO_OK) { b->crypto_owned=0;b->used=0;b->env=NULL; }
+    return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(handle>=g_max_nb_active_link || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle))r=AUDIO_E_BUSY;
+    else for(unsigned i=0;i<2;i++)if(slots[i].crypto_owned && slots[i].handle==handle) {
+        r=slots[i].config.generation==generation?reap_crypto(&slots[i]):AUDIO_E_STALE;break;
+    }
+    osal_irq_restore(k);return r;
 }
 
 audio_result ws63_native_iob_start_configured(const void *legacy,
@@ -744,6 +818,10 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
         !c->event_ticks || !c->first_offset_ticks || c->first_offset_ticks>511 ||
         !c->reservation_ticks || c->reservation_ticks>c->group_ticks || !c->event_count ||
         c->shared_crc24>0xffffffu) { return AUDIO_E_ARGUMENT; }
+#ifndef WS63_AUDIO_PARENT_AUTH
+    if(c->crypto_epoch)return AUDIO_E_UNSUPPORTED;
+#endif
+    if(c->crypto_epoch && (!c->follow_parent || !c->guard))return AUDIO_E_ARGUMENT;
     if(c->map_valid>1 || c->follow_parent>1 || (c->follow_parent && (!c->map_valid || c->parent_acb>=g_max_nb_active_link)) ||
        (c->map_valid && (c->sed_map[9]&0xf0u))) return AUDIO_E_ARGUMENT;
     if(c->map_valid) {
@@ -767,7 +845,10 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     if(c->map_valid) memcpy(p+50,c->sed_map,10);
     osal_kthread_lock(); unsigned key=osal_irq_lock();
     binding *b=NULL;
-    if (!pending) {
+    int crypto_tombstone=0;
+    for(unsigned i=0;i<2;i++)if(slots[i].crypto_owned &&
+        (!slots[i].env || evt_task_comm_env_get(slots[i].handle)!=slots[i].env))crypto_tombstone=1;
+    if (!pending && !crypto_tombstone) {
         for (unsigned i=0;i<2;i++) { if (!slots[i].used) { b=&slots[i]; break; } }
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
@@ -788,8 +869,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     int live=handle<g_max_nb_active_link &&
         (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle));
     int valid=!status && b->used && owned(b->env)==b && matches(b) && b->scheduler_called;
-    out->retained=(uint8_t)(live && !valid);
-    if (!valid && !live) { memset(b,0,sizeof(*b)); }
+    if(!valid && !live && b->crypto_owned)(void)reap_crypto(b);
+    out->retained=(uint8_t)(!valid && (live || b->crypto_owned));
+    if (!valid && !out->retained) { memset(b,0,sizeof(*b)); }
     else if (!valid) { b->used=1; b->handle=handle; b->failed=1; }
     /* The guard context may live on the caller's stack; never retain it. */
     b->config.guard=NULL;b->config.guard_user=NULL;

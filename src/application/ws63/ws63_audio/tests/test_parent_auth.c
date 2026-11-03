@@ -12,6 +12,16 @@ static errcode_t api;
 static ws63_iob_parent parent;
 static sle_addr_t peer={.type=0,.addr={2,0x63,0,0,0,2}};
 static sle_auth_info_evt_t info;
+uint8_t ws63_test_em[2048],g_max_nb_active_link=8;
+uint32_t g_em_size=sizeof(ws63_test_em);
+uint16_t g_em_comm_sed_offset=128;
+void *evt_task_comm_env_get(uint16_t h) { (void)h;return NULL; }
+void *lm_comm_get_desc_env(uint16_t h) { (void)h;return NULL; }
+uint8_t em_get_sed_type(uint16_t h) { (void)h;return 0; }
+void encrypt_set_ccmctr_initial_vector(unsigned a0,uint16_t a1,const uint8_t *a2)
+{ (void)a0;(void)a1;(void)a2;assert(0); }
+void encrypt_enable_ccmctr_enc(unsigned a0,unsigned a1,uint16_t a2,unsigned a3,unsigned a4)
+{ (void)a0;(void)a1;(void)a2;(void)a3;(void)a4;assert(0); }
 void lm_gle_acb_set_iv(unsigned,uint16_t,uint8_t *);
 void __wrap_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
 void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *iv)

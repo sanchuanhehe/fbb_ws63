@@ -1,3 +1,12 @@
+2026-11-03 私有安全安装候选静态预算（未烧录）
+证据stack-secure-native-install-20261103-r1/audit.json，固件node1-r2。
+选定OPEN2448B；construction中的translate路径2640B，已扣尾调用退出帧；两者
+不能顺序相加，也不包含整个原生构造/安全设置/ROM/分发/上下文保存峰值。
+新函数入口：private install64B、live_parent32B、iob_live64B、reap_configured32B。
+组件SRAM输入79342B/可写79328B，不含对齐、厂商、堆/任务栈及Controller EM；
+非SRAM代码/只读124725B另计。未获得本候选实际水位，8KiB/<=7KiB门槛未验。
+函数完整边界、push+后续SP调整及未知边保存在audit.json，不仅统计第一条压栈。
+
 2026-11-03 parent-auth hardware increment (implementation da249c711)
 Both45s normal lifecycle captures include3s plaintextPCM, SDK pairing after
 media close, parent encryption confirmation and disconnect. Host15 peak2936

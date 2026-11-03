@@ -1,3 +1,20 @@
+Private secure-IOB installation audit (no device mutation)
+=======================================================
+`audit_service_abi.py NEW --security` also extracts both native key-derivation
+callers, IOB SED/counter initialization, counter helpers and MIC RX length.
+Inputs are pinned local libraries; dependencies are the existing WS63 GNU
+binutils/Python3; output objects, relocations, disassembly and manifest live in
+artifacts/ws63-audio/NEW. No keys are read from hardware and no flash/reset occurs.
+`test_host.py NEW --sanitize` reuses the native constructor fixture with the
+actual private material owner; Native/ROM/SM remain stubs. `build_audio.py` with
+--parent-auth-after-pcm now requires9 private installation/retirement call edges
+in addition to the parent-auth audit. Output private-iso-install-link-audit.json
+is a static integration check, never a secure PCM or RF verdict. Existing switch
+semantics remain plaintext PCM then parent authentication, NOT encrypted ISO.
+`python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'` includes
+missing/foreign/duplicate call-edge negatives. See parent-crypto-material.txt
+for commands, source/firmware hashes, original integration miss and open M4 work.
+
 Playout rejection samples: the tracking core retains one value-only sample per
 reason (eight maximum) and prints them after normal retirement. analyze_control
 recomputes the first failed bound and checks full-width counts/coverage. It does

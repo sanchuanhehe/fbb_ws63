@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdalign.h>
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_parent_crypto.h"
+#endif
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
 #include "ws63_native_iob_start.h"
 #include "audio_ws63_profile.h"
@@ -104,6 +107,26 @@ static uint32_t rd32(const uint8_t *p) { return rd16(p)|((uint32_t)rd16(p+2)<<16
 static void wr16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void wr32(uint8_t *p,uint32_t v) { wr16(p,(uint16_t)v);wr16(p+2,(uint16_t)(v>>16)); }
 static uint16_t *sed(uint16_t id) { return (uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id); }
+#ifdef WS63_AUDIO_PARENT_AUTH
+static unsigned secure_damage,crypto_writes,crypto_enable_failed;
+static int parent_secure_alive=1;
+static uint8_t secure_key[16],secure_iv[8];
+int ws63_native_llcp_parent_alive(uint16_t h,uint32_t g)
+{ assert(irq && h==0 && g==9);return parent_secure_alive; }
+unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(irq && !in_irq && !h);return 1; }
+unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(irq && !in_irq && !h);return 1; }
+void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *iv)
+{ assert(alg==1 && !h);iv[0]^=0x63; }
+void __real_encrypt_set_ccmctr_session_key(unsigned alg,uint16_t h,const uint8_t *key)
+{ assert(alg==1);if(h) { assert(irq);memcpy(secure_key,key,16);++crypto_writes; } }
+void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
+{ assert(irq && alg==1 && h);memcpy(secure_iv,iv,8);++crypto_writes; }
+void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
+{ assert(irq && alg==1 && !protection && h && tx==1 && rx==1);
+  ++crypto_writes;if(!crypto_enable_failed)sed(h)[2]|=0xf00; }
+void lm_gle_acb_set_iv(unsigned,uint16_t,uint8_t *);
+void __wrap_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
+#endif
 unsigned int osal_irq_lock(void) { unsigned k=irq;irq++;return k; }
 void osal_irq_restore(unsigned int key) { assert(irq==key+1);irq=key; }
 int osal_in_interrupt(void) { return (int)in_irq; }
@@ -133,13 +156,17 @@ void native_evt_task_gle_iob_init_link_param(void *ptr)
 void native_evt_task_gle_iob_init_sed(void *ptr)
 {
     uint8_t *e=ptr;uint16_t *s=sed(rd16(e+40)); init_calls++;
-    memset(s,0,196);
+    memset(s,0,196);s[0]=(uint16_t)(e[42]?5u:4u);
     if (failure==3) { native_evt_task_gle_iob_update_sed(e); }
     else { evt_task_gle_iob_update_sed(e); }
     s[78]=(uint16_t)(0x400u|rd16(e+74));s[50]=rd16(e+76);
     if (failure==4) { native_evt_task_gle_iob_init_link_param(e); }
     else { evt_task_gle_iob_init_link_param(e); }
     s[5]=rd16(e+120);s[6]=e[122];s[77]|=(uint16_t)((uint16_t)e[119]<<15);
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(secure_damage==1)s[32]=1;
+    if(secure_damage==2)s[0]^=1;
+#endif
     if (nested) {
         ws63_native_iob_build out;
         assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_BUSY);
@@ -148,6 +175,14 @@ void native_evt_task_gle_iob_init_sed(void *ptr)
 int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 {
     (void)parameters; uint8_t *e=ptr; scheduled++;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(requested.crypto_epoch) {
+        assert(irq && (sed(rd16(e+40))[2]&0xf00u)==0xf00u && crypto_writes==3);
+        uint32_t word[2];assert(audio_iob_syncword_encode(requested.shared_pid,0,word)==AUDIO_OK);
+        for(unsigned i=0;i<16;i++)assert(secure_key[i]==(uint8_t)(0x71u+i));
+        for(unsigned i=0;i<8;i++)assert(secure_iv[i]==(uint8_t)((0x92u+i)^(i<4?((word[0]>>(8u*i))&255u):0u)));
+    }
+#endif
     assert(!!irq==!!requested.guard || !task_lock);
     if (task_lock) {
         /* Observe the fields at the scheduling boundary, not after return. */
@@ -745,8 +780,74 @@ static void profile_installation(void)
     puts("Shared profile -> wire -> native plan -> pre-scheduler env/SED; both roles, eight corruption cases: MODEL ONLY");
 }
 #endif
+#ifdef WS63_AUDIO_PARENT_AUTH
+static void secure_installation(void)
+{
+    for(unsigned role=0;role<2;role++)for(unsigned fault=0;fault<12;fault++) {
+        reset();ws63_parent_crypto owner={0};
+        secure_damage=crypto_writes=crypto_enable_failed=0;parent_secure_alive=1;
+        requested.role=(uint8_t)role;requested.map_valid=requested.follow_parent=1;
+        requested.guard=guard;requested.guard_user=&requested;requested.crypto_epoch=1;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;sed(0)[2]=0xf00;
+        assert(ws63_parent_crypto_bind(&owner,0,9)==AUDIO_OK);
+        uint8_t key[16],iv[8];
+        for(unsigned i=0;i<16;i++)key[i]=(uint8_t)(0x71u+i);
+        for(unsigned i=0;i<8;i++)iv[i]=(uint8_t)(0x92u+i);
+        __wrap_encrypt_set_ccmctr_session_key(1,0,key);lm_gle_acb_set_iv(1,0,iv);
+        assert(ws63_parent_crypto_seal(&owner)==AUDIO_OK);
+        assert(ws63_parent_crypto_reserve_iob(0,9,1,0x123456,&requested.shared_pid)==AUDIO_OK);
+        if(fault==1 || fault==2)secure_damage=fault;
+        if(fault==3)crypto_enable_failed=1;
+        if(fault==4) { failure=5;expected_native_status=-1; }
+        if(fault==5)guard_post=AUDIO_E_STALE;
+        if(fault==6)parent_secure_alive=0;
+        unsigned before=scheduled;ws63_native_iob_build build;
+        audio_result r=ws63_native_iob_start_configured(input,&requested,&build);
+        if(fault>=1 && fault<=6) {
+            assert(r!=AUDIO_OK);
+            if(fault<=3 || fault==6) {
+                assert(scheduled==before && !build.retained && !owner.iso_active);
+                assert(crypto_writes==(fault==3?3u:0u));
+            } else assert(build.retained && owner.iso_active && scheduled==before+1);
+        } else {
+            assert(r==AUDIO_OK && build.installed && build.scheduler_called && owner.iso_active);
+            uint16_t h=build.handle;uint8_t info[12]={0};unsigned called=event_starts;
+            in_irq=1;
+            if(fault==7)sed(0)[2]=0;
+            if(fault==8) { sed(h)[32]=99;unsigned n=links;evt_task_gle_iob_init_link_param(environments[h]);assert(links==n && sed(h)[32]==99); }
+            if(fault==9) { sed(h)[32]=99;unsigned n=init_calls;evt_task_gle_iob_init_sed(environments[h]);assert(init_calls==n && sed(h)[32]==99); }
+            if(fault==10)sed(h)[3]^=1;
+            if(fault>=7 && fault<=10)assert(evt_task_gle_iob_start_cbk(&h,info)==-1 && event_starts==called);
+            assert(ws63_native_iob_reap_configured(h,9)==AUDIO_E_CONTEXT);in_irq=0;
+        }
+        if(owner.iso_active) {
+            uint16_t h=build.handle;assert(ws63_parent_crypto_retire(&owner)==AUDIO_E_BUSY);
+            assert(ws63_native_iob_reap_configured(h,9)==AUDIO_E_BUSY);
+            if(fault==11)evt_task_gle_iob_env_deinit();
+            else assert(evt_task_gle_iob_destory(h)==0);
+            assert(ws63_native_iob_reap_configured(h,9)==AUDIO_E_BUSY && owner.iso_active);
+            unsigned calls=starts;ws63_native_iob_build retry;
+            assert(ws63_native_iob_start_configured(input,&requested,&retry)==AUDIO_E_BUSY && starts==calls);
+            lm[h]=0;assert(ws63_native_iob_reap_configured(h,10)==AUDIO_E_STALE);
+            assert(ws63_native_iob_reap_configured(h,9)==AUDIO_OK && !owner.iso_active);
+            assert(ws63_native_iob_reap_configured(h,9)==AUDIO_OK);
+            if(!owner.fault && fault<7) {
+                uint32_t id=99;
+                assert(ws63_parent_crypto_reserve_iob(0,9,1,0,&id)==AUDIO_E_STATE && id==99);
+                assert(ws63_parent_crypto_reserve_iob(0,9,2,0x123456,&id)==AUDIO_E_SECURITY && id==99);
+            }
+        }
+        assert(ws63_parent_crypto_retire(&owner)==AUDIO_OK && ws63_parent_crypto_cleared(&owner));
+        secure_damage=crypto_enable_failed=0;parent_secure_alive=1;
+    }
+    reset();
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PARENT_AUTH
+    secure_installation();
+#endif
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
     profile_installation();
 #endif

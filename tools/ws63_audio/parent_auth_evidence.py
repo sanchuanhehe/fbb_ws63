@@ -159,3 +159,25 @@ def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):
             int(served[0][1])==properties.get('local',{}).get(str(0x101a)) and int(served[0][3])==len(expected))
         result['handle']=int(d[3]);result['value_hex']=d[5].decode()
     result['pass']=all(checks.values());return result
+
+
+def linked_iso_install(disassembly):
+    """Private construction/retirement edges; never a secure-PCM verdict."""
+    edges = {
+        'constructor_installs_private_material': ('evt_task_gle_iob_init_sed', 'ws63_parent_crypto_install_iob'),
+        'constructor_tracks_partial_owner': ('evt_task_gle_iob_init_sed', 'ws63_parent_crypto_iob_owned'),
+        'real_session_key_setter': ('ws63_parent_crypto_install_iob', 'encrypt_set_ccmctr_session_key'),
+        'real_iv_setter': ('ws63_parent_crypto_install_iob', 'encrypt_set_ccmctr_initial_vector'),
+        'real_cipher_and_mic_enable': ('ws63_parent_crypto_install_iob', 'encrypt_enable_ccmctr_enc'),
+        'host_reaps_private_installation': ('ws63_native_channel_poll', 'ws63_native_iob_reap_configured'),
+        'reaper_waits_native_retirement': ('reap_crypto', 'ws63_parent_crypto_retire_iob'),
+        'live_check_uses_private_epoch': ('crypto_live', 'ws63_parent_crypto_iob_live'),
+        'native_start_checks_security': ('evt_task_gle_iob_start_cbk', 'crypto_live'),
+    }
+    bodies = re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', disassembly, re.M | re.S)
+    checks = {key: sum(name == caller and '<'+callee+'>' in code for name, code in bodies) == 1
+              for key, (caller, callee) in edges.items()}
+    if not all(checks.values()):
+        raise RuntimeError('Private ISO installation link audit failed: '+repr(checks))
+    return {'scope': 'linked private constructor/retirement only; no secure profile, scheduling or RF acceptance',
+            'checks': checks, 'full_acceptance': False}

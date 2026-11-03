@@ -1,12 +1,31 @@
 #include "ws63_parent_crypto.h"
+#include "audio_iob_syncword.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdalign.h>
 static unsigned locks,irq,key_calls,iv_calls;
 static int alive=1;
 static uint16_t last_handle;
 static unsigned last_algorithm;
 static const uint8_t *last_pointer;
+alignas(4) uint8_t ws63_test_em[2048];
+uint8_t g_max_nb_active_link=8;
+uint32_t g_em_size=sizeof(ws63_test_em);
+uint16_t g_em_comm_sed_offset=128;
+static uint8_t child_env,child_lm,child_live,child_lm_live,hw_key[16],hw_iv[8];
+static unsigned hw_writes,hw_failure,authenticated=1,encrypted=1;
+static volatile uint16_t *reg(uint16_t h)
+{ return (volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*h); }
+void *evt_task_comm_env_get(uint16_t h) { assert(h<8);return h==1 && child_live?&child_env:NULL; }
+void *lm_comm_get_desc_env(uint16_t h) { assert(h<8);return h==1 && child_lm_live?&child_lm:NULL; }
+uint8_t em_get_sed_type(uint16_t h) { return h==1?9:7; }
+unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==3);return authenticated; }
+unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==3);return encrypted; }
+void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
+{ assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);++hw_writes; }
+void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
+{ assert(locks && alg==1 && !protection && h==1 && tx==1 && rx==1);if(!hw_failure)reg(h)[2]|=0xf00u;++hw_writes; }
 unsigned osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -18,7 +37,11 @@ void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *p)
     if(p)p[0]^=0x63; /* original mutation, not a replacement crypto algorithm */
 }
 void __real_encrypt_set_ccmctr_session_key(unsigned alg,uint16_t h,const uint8_t *p)
-{ assert(!locks);++key_calls;last_handle=h;last_algorithm=alg;last_pointer=p; }
+{
+    if(h==1) { assert(locks && alg==1);memcpy(hw_key,p,16);++hw_writes; }
+    else assert(!locks);
+    ++key_calls;last_handle=h;last_algorithm=alg;last_pointer=p;
+}
 void lm_gle_acb_set_iv(unsigned,uint16_t,uint8_t *);
 void __wrap_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
 static void inputs(ws63_parent_crypto *p,int reverse)
@@ -39,6 +62,59 @@ static void retired(ws63_parent_crypto *p)
     assert(ws63_parent_crypto_cleared(p));
     assert(ws63_parent_crypto_retire(p)==AUDIO_OK);
     assert(ws63_parent_crypto_bind(p,3,9)==AUDIO_E_STATE);
+}
+static void construct(uint32_t id,uint8_t role)
+{
+    uint32_t words[2];assert(audio_iob_syncword_encode(id,0,words)==AUDIO_OK);
+    memset((void *)reg(1),0,196);child_live=child_lm_live=1;
+    reg(1)[0]=(uint16_t)(role?5:4);reg(1)[3]=(uint16_t)words[0];reg(1)[4]=(uint16_t)(words[0]>>16);
+}
+static void secure(void)
+{
+    for(uint8_t role=0;role<2;role++) {
+        ws63_parent_crypto p={0};reg(3)[2]=0xf00;hw_writes=0;
+        assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);
+        assert(p.parent_mask==0x63 && p.iv_complete);
+        assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+        uint32_t id=0;
+        assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK && id);
+        uint32_t again=0;assert(ws63_parent_crypto_reserve_iob(3,9,1,id,&again)==AUDIO_OK && again==id);
+        construct(id,role);reg(1)[32]=1; /* never reset a counter to force acceptance */
+        assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_SECURITY && hw_writes==0);
+        reg(1)[32]=0;
+        assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
+        assert(!memcmp(hw_key,p.session_key,16));
+        uint32_t words[2];assert(audio_iob_syncword_encode(id,0,words)==AUDIO_OK);
+        for(unsigned i=0;i<8;i++)assert(hw_iv[i]==(uint8_t)(p.iv_basis[i]^(i<4?(words[0]>>(8u*i))&255u:0u)));
+        irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;
+        assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_BUSY && hw_writes==3);
+        assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);
+        assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);
+        child_live=0;assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);
+        child_lm_live=0;assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);
+        assert(ws63_parent_crypto_reserve_iob(3,9,1,id,&again)==AUDIO_E_STATE); /* even after destruction */
+        assert(ws63_parent_crypto_reserve_iob(3,9,2,id,&again)==AUDIO_E_SECURITY); /* never reuse ID */
+        assert(ws63_parent_crypto_reserve_iob(3,9,2,0,&again)==AUDIO_OK && again>id);
+        construct(again,role);assert(ws63_parent_crypto_install_iob(3,9,2,again,1,role)==AUDIO_OK);
+        reg(3)[2]=0;assert(ws63_parent_crypto_iob_live(3,9,2,again,1)==AUDIO_E_SECURITY);
+        assert(!p.sealed && p.fault==AUDIO_E_SECURITY); /* parent cipher loss */
+        for(unsigned i=0;i<16;i++)assert(!p.session_key[i]);
+        child_live=child_lm_live=0;assert(ws63_parent_crypto_retire_iob(3,9,2,1)==AUDIO_OK);retired(&p);
+    }
+    ws63_parent_crypto p={0};reg(3)[2]=0xf00;
+    assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+    uint32_t words[2],id=99;assert(audio_iob_syncword_encode(0x123456,0,words)==AUDIO_OK);
+    p.parent_mask=words[0]; /* fixture: parent uses that actual mask */
+    assert(ws63_parent_crypto_reserve_iob(3,9,1,0x123456,&id)==AUDIO_E_SECURITY && id==99);
+    p.last_id=0xffffffu;
+    assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_E_RESOURCE && id==99);
+    retired(&p);
+    p=(ws63_parent_crypto){0};reg(3)[2]=0xf00;
+    assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+    assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK);construct(id,0);hw_failure=1;
+    assert(ws63_parent_crypto_install_iob(3,9,1,id,1,0)==AUDIO_E_SECURITY && p.iso_active);
+    assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);child_live=child_lm_live=0;
+    assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);retired(&p);hw_failure=0;
 }
 int main(void)
 {
@@ -80,6 +156,7 @@ int main(void)
     inputs(&p,0);ws63_parent_crypto_invalidate(&p,AUDIO_E_CANCELLED);
     assert(p.fault==AUDIO_E_CANCELLED && !p.sealed);retired(&p);
     assert(key_calls && iv_calls && !locks);
+    secure();assert(!locks);
     puts("parent native material: copied pre-adjustment IV/final SK, isolation, duplicate/rekey refusal and erasure PASS (models only)");
     return 0;
 }

@@ -831,8 +831,9 @@ def main():
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     if a.parent_auth_after_pcm:
-        from parent_auth_evidence import linked_auth
+        from parent_auth_evidence import linked_auth, linked_iso_install
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=True,material=True),indent=2)+'\n')
+        (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
