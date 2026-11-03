@@ -157,3 +157,20 @@ Build/stack commands and original command lines are in the indexed manifests.
 New hardware is not yet claimed by this section. Keep320B/10ms/60ms as control;
 pool capacity is not1440B radio support,48k24 or AUTO completion. The current
 high-rate/adaptive goal and M0-M5 security/recovery/SLE/long tests stay active.
+2026-11-04 9e7e24b2 hardware increment (G305/T301)
+------------------------------------------------
+flash-parent-snapshot-{301,305}-20261104-r1 both exit0. Signed images:
+node1/G305 5cb19bd9529a4a9f758ae72325ee9b1ac871a4094bcf1d11e9380eb5bacd01b4
+node2/T301 2169fe6b4da4d3369d24bffc83a8e621eb17e0f9859ca1050a8ed0717e4e7773
+control-parent-snapshot-20261104-r1 captures45.181903s with3s320B/10ms source.
+Formal callbacks298/297, valid consumption292/295, content/duplicate0, native
+errors2/3 and zero-fill2/3. TX300/305 retires/collects exactly, UNCONFIRMED stays.
+Normal termination/child retirement and observed resource/credit recovery pass
+narrow checks; original aggregate control FAIL remains. Pool1440 observation
+and native PHY fields pass independently, not1440B air capacity acceptance.
+Preflight checks1/result0 both, samples later than references; no capture-time
+reference advance in this trial. Thus historical pool1440 failure causality
+remains unproven. Host15 phase peaks3172/3096 of8192,overflow0. More detail,
+local timing limits and uncompleted gates: high-rate-memory.md. Indexed source,
+UART/flash/build/analysis: parent-snapshot-hardware-evidence-20261104-r1.
+The later uncommitted proposal-layer fix was NOT in these installed images.

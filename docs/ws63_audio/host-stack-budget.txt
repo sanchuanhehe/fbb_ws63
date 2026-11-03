@@ -1074,3 +1074,7 @@ stack-parent-snapshot-node1-20261104-r1：所选OPEN驻留2624B不变；native_c
 代码/只读137949B另计，不含对齐、厂商堆/任务栈、Controller EM或ROM/间接/上下文上界。
 141大池/140默认ASan+UBSan组及两端SDK通过；旧2936/3096B失败阶段水位不覆盖本候选。
 证据parent-snapshot-evidence-20261104-r1和native-channel-owner.txt。
+2026-11-04 9e7e24b2大池320B真机：control-parent-snapshot-20261104-r1，G305/T301
+Host15阶段峰3172/3096 of8192、overflow0，正常配置/OPEN/START/稳态/STOP/RELEASE短轮。
+45.18s观察含3s源，未测试1440B/48k24、异常或完整安全栈；原control总FAIL保留。
+不能将此水位套用后续提案层修复。详见high-rate-memory.md及对应硬件索引。

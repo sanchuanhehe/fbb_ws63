@@ -156,3 +156,38 @@ STORAGE只观察已报告容量；原campaign_child_epoch仍严格拒绝control 
 后续先定位构造前STALE。源码中还存在“先取now、再获取可能刷新的父参考、随后用旧now投影”
 的竞态候选，需先模型复现；本轮没有足够直接时间快照证明它就是当前硬件失败原因。
 不盲目重启重试、不放宽时间/父链准入，原生多SDU、高格式能力和AUTO继续未完成。
+
+## 大池320B正常链路回归（9e7e24b2）
+
+`control-parent-snapshot-20261104-r1`，G305/T301，45.181903s完整观察、3s PCM源。
+两端烧录exit0，signed哈希见`native-channel-owner.txt`及构建清单。仍为加密4MHz/MCS10、
+320B/10ms/60ms，池1440B、8TX/12RX、原生credit2，不是1440B无线或48k24验证。
+
+| 接收端 | 正式回调 | 有效消费 | 内容/重复错误 | 原生RX错误 | 补零 |
+|---|---:|---:|---:|---:|---:|
+| G305 | 298 | 292 | 0/0 | 2 | 2 |
+| T301 | 297 | 295 | 0/0 | 3 | 3 |
+
+TX分别300/305，提交=装载=安全退休=Host取出，全部结果仍UNCONFIRMED；公开统计沿用
+tx_error计数，不据此声称空口失败/成功。跨端计数差不是逐帧归因，T额外尾帧及停止丢弃
+按分层账本报告。两端分层对账、STORAGE和PHY/安装/正常退休窄观察通过，原control总FAIL保留。
+正常终止及父链退休，可观测原生/公开资源归零、credit2；不是异常回收/自动恢复验收。
+
+OPEN快照：G entry2880129/observed2871411/sampled2880171us，T3180412/3174866/3180456us，
+checks1/result0。均未覆盖“observed在entry后刷新”的竞态，因此不反证历史失败归因。
+实际Host15阶段峰G3172/T3096，8192B、overflow0；覆盖本短轮正常配置/建链/启停，非完整安全峰。
+本地最大RX到消费约60ms，未给跨端校准误差，不能据此判断100ms/30ms端到端指标。
+
+原始UART、45s实际时长、未改写FAIL、独立`phy-storage-observation.json`和字段检查
+`preflight-inspection.json`存于上述run；索引`parent-snapshot-hardware-evidence-20261104-r1/`。
+命令沿用README的serial_flash.py/control_campaign.py，精确构建、板号、reset偏移及工具
+版本在flash metadata和campaign.json；离线复核：
+
+```
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/control-parent-snapshot-20261104-r1
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parent-snapshot-hardware-evidence-20261104-r1/index.json
+```
+
+这是大池候选恢复旧载荷的窄回归；RX错误/补零、交付率、低时延、异常、角色交换、
+高SDU、多SDU/组、真实AUTO与M0～M5剩余项继续未完成。提案层另有独立模型修复待提交，
+本次硬件只运行9e7e24b2，不把后续工作区修改计入它。

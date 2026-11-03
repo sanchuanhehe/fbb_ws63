@@ -1435,3 +1435,7 @@ protocol/recovery/ordinarySLE and full timing/long-run work, not codec expansion
 40B有界preflight快照。141大池/140默认主机组和两端SDK通过；OPEN2624B、SRAM119404B。
 原大池硬件STALE无该快照，尚不能定因；下一步提交后按320B/10ms/60ms烧录回归。
 未开放1440B无线/48k24/AUTO，goal ACTIVE。证据见native-channel-owner.txt新增日期节。
+2026-11-04 9e7e24b2大池320B真机增量：G305/T301正式RX298/297、消费292/295、内容/重复0，
+原生错误2/3及补零2/3保留；正常终止和可观测资源/credit恢复。45.18s观察含3s源，
+原control总FAIL不变。OPEN参考均早于entry，未定因旧竞态；Host峰3172/3096、overflow0。
+未覆盖角色交换/高格式/30ms/AUTO，详见high-rate-memory.md。

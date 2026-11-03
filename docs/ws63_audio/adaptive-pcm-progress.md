@@ -248,3 +248,7 @@ P2新增紧凑整数帧布局、生成及逐字节校验，明确每声道索引
 141大池/140默认ASan+UBSan组及两端SDK通过，选定OPEN2624B、组件SRAM119404B。
 尚不能证明历史硬件失败由此导致；新候选尚待320B回归。详见native-channel-owner.txt。
 业务驱动真实AUTO、多SDU/组、高格式、30ms及M0～M5剩余项仍未完成。
+9e7e24b2两板大池320B回归：G305/T301正式回调298/297、有效消费292/295，内容/重复0；
+原生RX错误2/3、补零2/3，正常终止、可观测资源归零/credit2。45.181903s观察含3s源，
+不是持续45s/1440B/48k24/AUTO。OPEN快照checks1/result0，未撞到参考刷新竞态；旧失败未定因。
+Host峰3172/3096、overflow0；原control FAIL保留。详见high-rate-memory.md新增硬件节。
