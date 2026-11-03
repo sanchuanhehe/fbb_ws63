@@ -2491,3 +2491,16 @@ Parent native session material (explicit --parent-auth-after-pcm only)
   enter UART or evidence reports. See docs/ws63_audio/parent-crypto-material.txt.
   Build/test/audit tools do not flash/reset. control_campaign.py and the existing
   serial_flash.py retain their documented reset/Flash side effects.
+
+ACB / IOB TX alignment evidence (read-only)
+-----------------------------------------
+python3 tools/ws63_audio/audit_iob_abi.py NEW --rom SAVED_ROM --layout-elf CANDIDATE_ELF
+Requires the repository RISC-V binutils and Python standard library. Reads the
+pinned Controller/Host libraries, optional pinned saved ROM and candidate ELF;
+writes objects, relocations, individual ACB fragmentation/header/producer
+functions, ROM message/TX allocation, EM layout functions and source hashes to
+artifacts/ws63-audio/NEW. Refuses an existing directory or missing ELF function.
+No device access, flashing, reset, key changes or live memory reads. ELF layout
+extraction does not establish the active runtime configuration or cipher DMA
+semantics. See docs/ws63_audio/tx-alignment-evidence.txt for interpretation,
+existing hardware evidence and the separate, not-yet-run marker experiment.

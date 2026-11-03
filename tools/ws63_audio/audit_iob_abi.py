@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
     parser.add_argument('--rom', type=Path, help='optional saved0x100000/0x4c000 ROM dump; read-only, hash pinned')
+    parser.add_argument('--layout-elf', type=Path, help='optional candidate ELF: retain EM layout functions and SHA; static evidence, not live configuration')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
@@ -116,6 +117,7 @@ def main():
         'gle_manager.c.obj':('gle_hci_cmd_send_proc_cbk',),
         'gle_hci_ui.c.obj':('gle_hci_command_send','pack_hci_gle_par'),
         'gle_hci_cmd.c.obj':('gle_hci_command_check_send','gle_hci_internal_command_send','gle_hci_command_remove','gle_hci_command_clear','gle_hci_get_event_code_by_opscode'),
+        'hci_gle.c.obj':('hci_gle_acb_received',),
         'gle_manager_ui.c.obj':('gle_hci_cmd_send_proc',),
         'dm_gle.c.obj':('dm_gle_hci_set_chnl_cls_act','dm_gle_host_set_chnl_to_act','dm_gle_get_host_chnl_cls_map'),
         'lm_gle_iob_disc.c.obj':('lm_gle_iob_disc_without_terminate_act','lm_gle_iob_terminate_to_act',
@@ -145,6 +147,9 @@ def main():
             'evt_task_gle_iob_judge_flush','evt_task_gle_iob_sw_cbk'),
         'evt_task_gle_acb_isr.c.obj':('evt_task_gle_acb_save_time_info','evt_task_gle_acb_start_cbk'),
         'evt_task_gle_acb.c.obj':('evt_task_gle_acb_predict_first_syncp_time','evt_task_gle_acb_init','evt_task_gle_acb_config_aa',
+            'evt_task_gle_acb_packet_fragment','evt_task_gle_acb_prog_hci_data',
+            'evt_task_gle_acb_fill_txpd','evt_task_gle_acb_fill_data_header',
+            'evt_task_gle_acb_prog_copy_data','evt_task_gle_acb_send_acb_data',
             'evt_task_gle_acb_refresh_clkoff_according_ts',
             'evt_task_gle_acb_destory','evt_task_gle_acb_env_deinit','evt_task_gle_acb_free_list',
             'evt_task_gle_acb_create_es_task','evt_task_gle_acb_get_duration_slot'),
@@ -268,6 +273,25 @@ def main():
             'evidence':'txpd-allocation-rom.asm','evidence_sha256':hashlib.sha256(tx).hexdigest(),
             'interpretation':'em_alloc_txpd0x138538 pops fixed node then heap-allocates auxiliary; em_free_txpd0x1384f8 returns node and frees auxiliary',
             'limitation':'saved-ROM ABI; no steady-state runtime allocation proof'}
+        msg=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            '--start-address=0x13f5c4','--stop-address=0x13f5dc',args.rom)
+        (out/'fsm-message-allocation-rom.asm').write_bytes(msg)
+        result['rom_message_allocation']={'address':'0x13f5c4','header_bytes':20,
+            'evidence':'fsm-message-allocation-rom.asm','sha256':hashlib.sha256(msg).hexdigest(),
+            'scope':'manual pinned ROM interpretation; allocation returns base+20, free subtracts20'}
+    if args.layout_elf:
+        functions=('em_offset_calc','__wrap_em_offset_calc',
+                   'em_dynamic_config_max_em_size_16k','em_dynamic_config_max_em_size_32k')
+        outputs={}
+        for fn in functions:
+            assembly=run('objdump','-dr','--disassemble='+fn,args.layout_elf)
+            if ('<'+fn+'>:').encode() not in assembly:
+                raise RuntimeError('Missing ELF layout function: '+fn)
+            name=fn+'.elf.asm';(out/name).write_bytes(assembly)
+            outputs[name]=hashlib.sha256(assembly).hexdigest()
+        result['em_layout_elf']={'source':str(args.layout_elf.resolve()),
+            'sha256':hashlib.sha256(args.layout_elf.read_bytes()).hexdigest(),'outputs':outputs,
+            'scope':'function extraction only; inspect stores/callers manually; no proof of active runtime layout or DMA semantics'}
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     print(json.dumps({'facts_match_pinned_baseline': True, 'normal_iso_ready': False,

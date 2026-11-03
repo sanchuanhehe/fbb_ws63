@@ -1,0 +1,113 @@
+WS63 IOB TX 两字节错位：静态证据、已测边界与判别计划
+==================================================
+2026-11-03；持续属于M4/PCM排障，M0～M5 ACTIVE。此记录不扩大公开能力。
+本次只读核验复用已结束的对齐/角色交换实验；没有为标记实验烧录或复位。
+
+版本与复现
+----------
+Controller：src/protocol/bt/controller/bgtp/ws63-liteos-app/libbgtp.a
+SHA256 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+ROM：artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+SHA256 22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db
+两者本次重新计算匹配。候选ELF为build-tx-align4-node1-20261103-r1/ws63-audio.elf，
+完整ELF哈希记录在下面审计result.json，不用签名镜像哈希代替ELF哈希。
+源码对齐候选e0f6fa582a745f82b9763762548880810235e1b0；硬件记录981acaa0、3a04e5a0。
+
+python3 tools/ws63_audio/audit_iob_abi.py NEW \
+  --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin \
+  --layout-elf artifacts/ws63-audio/build-tx-align4-node1-20261103-r1/ws63-audio.elf
+
+实际输出artifacts/ws63-audio/abi-acb-tx-alignment-20261103-r1。复用正式工具，
+新目录不可覆盖；保存对象、重定位、独立函数、ROM片段、ELF函数及版本。工具只
+提取和验证固定入口，不自动把指令存在解释为硬件要求。依赖仓内RISC-V工具链。
+
+直接反汇编证据及推导边界
+------------------------
+1. ELF em_offset_calc：0x316b12..0x316b1c计算前一区大小，加3并&~3；
+   0x316a8e调用该段、0x316a94写g_em_gle_tx_buff_data_offset。其wrapper只有
+   跳转，没有另一套布局。16KiB配置0x316890载入260，0x3168bc写GLE TX stride；
+   32KiB配置0x3167c8载入1532，0x3167f8写同字段。260和1532均为4的倍数。
+   这是候选ELF内两套配置函数的静态值；没有在本次运行采集其选择分支、区域
+   base/count/stride完整快照，不据此声称某一配置必然是本轮实际配置。
+
+2. ROM 0x1381f8..0x138216：索引来自s0，0x18029e读GLE stride，0x18029c
+   读区域起点，乘索引并将起点加2；0x13824e..0x138250相加并写节点+4。
+   因而该初始化路径的节点数据地址=region_base+index*stride+2。
+   节点+6保存索引，+7低3位=1。数据地址不是块起点，stride不是从数据地址
+   开始的完整可用容量；平台已在9df9b8c8扣除2B，不能再次把整个stride当payload。
+
+3. ACB初始偏移及参数：hci_gle_acb_received+0x12..0x1c将16B消息载荷清零，
+   随后只写+0/+2/+8/+12；载荷+4保留零。ROM fsm_msg_alloc@0x13f5c4分配
+   length+20并返回base+20，free减20；消费端消息base+22为长度、+24为偏移、
+   +28为buffer，与上述生产者布局一致。这支持正常该入口的首次偏移0；不是
+   对所有内部注入者、损坏消息或未审计间接调用的无条件保证。
+   send_acb_data通过env196队列与prog_tx进入prog_hci_data；已保留完整对象及
+   FSM表重定位，避免把对象文件局部.L标签当独立C函数或把相邻数据当调用。
+   prog_copy_data仅在尚未拥有EM时分配、复制并替换buffer，不额外推进+24。
+
+4. ACB prog_hci_data+0x1e读取env194限制；启用TX MIC时先减4。
+   +0x62..0x74传入remaining=message.length+2-offset和limit。
+   packet_fragment只有remaining>limit时返回1，并令F=((limit+2)&~3)-2；
+   末片保留remaining，返回0。+0xc2..0xca把旧offset存aux+4；
+   +0xda..0xe6以F-2增加message.offset；所以非末片推进量是4的倍数。
+   fill_txpd+0x78..0x86写PD地址=buffer.node+4的值+aux.offset-2，随后调用
+   fill_data_header。对初始offset0及上述4字节步进，这是块起点和后续对齐起点。
+   该公式含ACB自身2B头，不能直接移植成IOB长度、RX skip2或新的安全头。
+   低limit等非法输入的准入不由这几条指令保证；本次未扩展ACB合法参数范围。
+
+5. IOB fill_txpd+0x36..0x3a读取aux+24的buffer节点，再读node+4，直接写
+   TXPD+4；该函数中没有ACB等价的减2或偏移对齐。+0x48查询MIC、+0x54加4。
+   结论限于此已核验函数。尚未穷尽之后所有软件/硬件写者，不由此断言实际
+   取数阶段、地址截断位置或DMA行为。
+
+已有硬件事实与实现选择
+----------------------
+未对齐control-pcm-layout-20261103-r1：实际TX及TXPD地址29414/0x72e6，CPU
+捕获前320B正确；RX为48 00+对端前318B，尾部样点丢失，正式有效PCM为0。
+对齐control-tx-align4-20261103-r1：地址29416/0x72e8，RX地址、PCM内容、
+提交320B、无线时隙不变；两端首320B与对端TX逐字节相同，正式有效300/300。
+同镜像角色交换control-tx-align4-swapped-20261103-r1：正式有效298/300，
+bad/重复0，首帧完整匹配。两轮均仅3s业务、45s采集；不是长测或99.9%期限验收。
+完整固件SHA、回调/消费/资源与原始FAIL见secure-pcm-entry.txt及两轮evidence目录。
+
+最强工作假设：适配复用了ACB预留2B的buffer地址，却未满足当前IOB发送路径
+的地址对齐要求。静态和两轮实验共同支持，但尚不是通用硬件ABI证明。
+不得写成“加密DMA忽略低两位”或“AES算法必须4字节对齐”。48 00虽符合一种
+ACB头编码，但旧起点之前两字节未捕获，来源仍未知，不能命名为标准安全头。
+
+证据 → 选择 → 位置 → 验证：
+- ROM block+2 → 容量扣2/MIC预算 → platform/ws63_native_tx.c open/capture →
+  test_native_tx_capacity.c及9df9b8c8主机/构建；不是硬件边界全覆盖。
+- IOB直接地址与已测错位 → 显式align4隔离候选、独占块内向后移动 → 同文件
+  OPEN保存original_offset，rollback/退休后恢复，再交还分配器 →
+  test_native_tx_align.c及上述两轮硬件；未默认宣称所有地址/模式可用。
+- ACB片进对齐 → 作为布局解释与审查约束 → 本文件/正式ABI工具 → 本次静态
+  核验；没有把ACB分片搬入正式PCM，也没有通过改验收器掩盖内容错误。
+
+机制判别工作包（未执行，不阻塞主线）
+----------------------------------
+先检查后续实验是否已提供等价证据，再安排一次隔离diagnostic构建：
+- 仅在本组件已分配且尚未下交的GLE块内，校验type/index/base/stride/块界、
+  PCM长度、MIC、对齐前后容量；不是向相邻块或已在途ACB写标记。
+- 记录实际node/PD地址、块界、前后少量字节及阶段；固定容量捕获，任务输出。
+  只在非业务headroom放两个可辨字节，比较合法起点mod4=0/2。记录标记相对
+  块起点/业务起点的位置，不能把不同位置的控制误称为完全相同条件。
+- 多个独占合法块/位置，明文与加密成对；PCM始终320B、内容不变，不改RX解析。
+- 若前缀跟随标记，继续追踪编程后及发送前PD是否重写，定位取数阶段；单次
+  跟随不自动证明DMA规则。无跟随也不直接排除对齐问题。
+- 正常/取消/超时/父链断开后核对credit、TXPD/缓冲池、node原偏移恢复、回调
+  静止和正式PCM结果。仍被底层引用的块保留并报错，不能强制释放。
+- 保存固件/源提交/原始数据/独立比对；每个组合实际包长、次数、时长逐项列出。
+
+与其独立的主线问题：298/300交付差额、TX UNCONFIRMED、错误密钥故障退出
+最终资源对账、自动恢复、安全负面、持续PCM、普通SLE。对齐不自动解释它们。
+本轮未执行前置标记、明文对照、多块遍历、运行时EM全布局捕获或额外硬件验收。
+
+本次验证与归档
+--------------
+正式审计命令退出0；Python语法检查通过；传入缺少em_offset_calc的有效目标
+文件时明确拒绝，未生成成功result。235项证据哈希校验通过。未新增SDK构建
+或本项硬件测试，不把静态提取当硬件通过。完整索引及源码快照：
+artifacts/ws63-audio/tx-alignment-audit-evidence-20261103-r1（含提交后commit.json）。
+上述候选ELF SHA256：
+51cebf735e4650c30caa81b0ba9eaf65038221a3bc2c92a4c49a79872390f295
