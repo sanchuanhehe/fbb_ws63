@@ -93,6 +93,21 @@ int main(void)
         assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_CANCELLED);
         assert(ws63_native_tx_close(1,11)==AUDIO_OK);clean();
     }
+#if AUDIO_MAX_SDU>=1440
+    /* Live-read1532B block geometry with the actual aligned owner code.
+     * Still a host allocator/retirement model, not RF or cipher correctness. */
+    g_em_gle_tx_buff_data_offset=512;g_em_gle_tx_buff_data_size=1532;live=present=1;
+    memset(ws63_test_em+512,0xa5,3064);
+    assert(ws63_native_tx_open(1,11,1440)==AUDIO_OK);
+    static uint8_t large[1440];for(unsigned i=0;i<sizeof(large);i++)large[i]=(uint8_t)(i+0x63u);
+    assert(ws63_native_tx_submit(1,11,33,large,sizeof(large),10000)==AUDIO_OK);
+    uint16_t off=u16(buffers[0]+4);assert(off==516 && !memcmp(ws63_test_em+off,large,sizeof(large)));
+    for(unsigned i=512+1532;i<512+3064;i++)assert(ws63_test_em[i]==0xa5);
+    programmed_length=1440;program();returned(0,0);ws63_native_tx_result large_result;
+    assert(ws63_native_tx_take(1,11,&large_result)==AUDIO_OK && large_result.ticket==33 &&
+        large_result.result==AUDIO_E_TX_UNCONFIRMED);
+    retired_close();clean();programmed_length=320;
+#endif
     ws63_pcm_layout_report();assert(strstr(output,"PCM_TX_ALIGN_SCOPE alignment=4"));
     assert(strstr(output,"offset=516 pd_offset=516"));
     puts("TX align4 ownership/rollback/capacity: models only, not RF or cipher proof");return 0;

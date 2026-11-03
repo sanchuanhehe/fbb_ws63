@@ -2678,6 +2678,14 @@ EM块尺寸（仅停止实验后的已知空闲板，不能用于正在运行的
   有界配置值/暂停墙钟时间及块边界；数量不是空闲资源，不声明PCM/容量/期限通过。
     python3 -m unittest discover -s tools/ws63_audio -p test_em_capacity.py
   该测试只离线运行，不访问设备；源码/当前结果与后续1440B池预算见docs/ws63_audio/high-rate-memory.md。
+
+1440B固定池研究（字节容量，不是新增无线/PCM能力）：
+  test_host.py NEW --sanitize --pool-1440统一编译全部主机模型的容量ABI，含1440B复制/回收模型。
+  build_audio.py的显式PSK4M命令追加--pcm-1440-pool；默认仍640B，服务仍320B/10ms/60ms。
+  两者不烧录/复位；构建清单记录pcm_1440_pool_experiment和pcm_pool_capacity_bytes。
+  构建核对pool字符串和实际getter常量；capture要求两端容量/flag一致，STORAGE任务行仅作观测。
+  既有serial_flash.py会烧录应用并复位，control_campaign.py会复位/采集，仍须区分这些入口。
+  完整命令、原始失败、逐层map增量和未验证范围见docs/ws63_audio/high-rate-memory.md。
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。

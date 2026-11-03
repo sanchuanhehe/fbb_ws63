@@ -38,6 +38,7 @@ list(APPEND SOURCES
 if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c)
 endif()
+
 set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_LLCP=1)
 list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS63_AUDIO_DIR}/platform)
@@ -284,6 +285,19 @@ if("$ENV{WS63_AUDIO_PCM_GPIO_TRACE}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_GPIO_TRACE=1)
+        endif()
+    endforeach()
+endif()
+
+# Apply after ALL conditional sources have been appended: same private storage
+# ABI in core/platform/app. Service/radio remains320B in this pool experiment.
+if("$ENV{WS63_AUDIO_PCM_1440_POOL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1")
+        message(FATAL_ERROR "1440B pool experiment requires explicit PSK4M entry")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_1440_POOL=1)
         endif()
     endforeach()
 endif()

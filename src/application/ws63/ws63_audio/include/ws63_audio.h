@@ -8,7 +8,18 @@
 extern "C" {
 #endif
 
+/* Internal storage ABI: every component TU must use the same build selection.
+ * Enlarging fixed pools does not advertise/accept additional PCM formats. */
+#ifdef WS63_AUDIO_PCM_1440_POOL
+#if WS63_AUDIO_PCM_1440_POOL != 1
+#error "WS63_AUDIO_PCM_1440_POOL must be explicitly1 or absent"
+#endif
+#define AUDIO_MAX_SDU 1440u
+#define AUDIO_POOL_PROFILE "pcm_pool_max_sdu=1440"
+#else
 #define AUDIO_MAX_SDU 640u
+#define AUDIO_POOL_PROFILE "pcm_pool_max_sdu=640"
+#endif
 #define AUDIO_RX_SLOTS 12u
 #define AUDIO_TX_SLOTS 8u
 
@@ -143,6 +154,7 @@ audio_result audio_submit(audio_context *ctx, audio_stream_handle stream,
                           uint32_t *ticket);
 audio_result audio_get_streams(audio_context *ctx, audio_stream_handle *tx, audio_stream_handle *rx);
 audio_state audio_get_state(audio_context *ctx);
+uint16_t audio_pool_capacity(void); /* Compiled storage only, not capability. */
 void audio_get_stats(audio_context *ctx, audio_stats *stats);
 audio_pcm_format audio_pcm_16k(uint32_t interval_us);
 audio_result audio_pcm_validate(const audio_pcm_format *format);

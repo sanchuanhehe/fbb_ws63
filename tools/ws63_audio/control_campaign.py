@@ -128,6 +128,8 @@ def main():
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),
+                      'pcm_1440_pool_experiment':m.get('pcm_1440_pool_experiment',False),
+                      'pcm_pool_capacity_bytes':m.get('pcm_pool_capacity_bytes',640),
                       'pcm_wrong_key_role':m.get('pcm_wrong_key_role'),
                       'pcm_tx_align4_experiment':m.get('pcm_tx_align4_experiment',False),
                       'pcm_layout_capture_experiment':m.get('pcm_layout_capture_experiment',False),

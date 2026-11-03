@@ -23,6 +23,24 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_large_storage_is_explicit_and_not_a_large_radio_sdu(self):
+        b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
+           'pcm_tx_align4_experiment':True,'pcm_psk4m_experiment':True,
+           'pcm_1440_pool_experiment':True,'pcm_pool_capacity_bytes':1440}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'pcm_1440_pool_experiment':False},{'pcm_1440_pool_experiment':1},
+                       {'pcm_pool_capacity_bytes':640},{'pcm_pool_capacity_bytes':True},
+                       {'pcm_psk4m_experiment':False}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--pcm-1440-pool']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_psk4m_pair_is_explicit_secure_aligned_and_never_inferred(self):
         b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
            'pcm_tx_align4_experiment':True,'pcm_psk4m_experiment':True}

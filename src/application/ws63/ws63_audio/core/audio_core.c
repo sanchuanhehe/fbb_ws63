@@ -2,6 +2,8 @@
 #include <limits.h>
 #include <string.h>
 
+uint16_t audio_pool_capacity(void) { return AUDIO_MAX_SDU; }
+
 static uintptr_t lock(audio_context *c) { return c->backend.lock(c->backend.user); }
 static void unlock(audio_context *c, uintptr_t k) { c->backend.unlock(c->backend.user, k); }
 static uint64_t now(audio_context *c) { return c->backend.now_us(c->backend.user); }
@@ -104,7 +106,7 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
     uint64_t t = now(c);
     if (h.id != 1 || h.generation != c->generation) { r = AUDIO_E_STALE; }
     else if (c->state != AUDIO_STREAMING || c->pending || c->backend_fault) { r = AUDIO_E_STATE; }
-    else if (length != c->format.sdu_bytes) { r = AUDIO_E_ARGUMENT; }
+    else if (length != c->format.sdu_bytes || length>AUDIO_MAX_SDU) { r = AUDIO_E_ARGUMENT; }
     else if (generated > t || t-generated >= 100000) { r = AUDIO_E_TIMEOUT; }
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
     else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
@@ -169,7 +171,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         else ++c->stats.rx_state_other;
         unlock(c,k); return AUDIO_E_STATE;
     }
-    if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes ||
+    if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes || info->length>AUDIO_MAX_SDU ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
         c->stats.rx_invalid++;c->stats.rx_reject_invalid++; unlock(c,k); return AUDIO_E_DATA;
     }

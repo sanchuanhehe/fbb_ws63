@@ -7,7 +7,7 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_gle_rx_desc_offset=0x2f3c,g_em_comm_rx_buff_size=1532;
 uint16_t g_em_comm_sed_offset=64;
 uint8_t g_em_gle_rx_desc_count=6,g_em_comm_rx_buff_count=6,g_max_nb_active_link=16;
-static uint8_t env[368],parent[368],lm[128],payload[7],expected[640];
+static uint8_t env[368],parent[368],lm[128],payload[7],expected[AUDIO_MAX_SDU];
 static unsigned nesting,in_irq,freed,callbacks,msg_freed,fallback,step,queued,allocation_failure;
 uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==3 && rx==1 && nesting);return UINT64_C(0x123456789); }
 static unsigned acked,ack_fallback,rx_termination,rx_fallback;
@@ -105,14 +105,14 @@ static void fill(void)
     uint8_t *p=ws63_test_em+g_em_gle_rx_desc_offset;
     memset(p,0,72);p[3]=0x80;p[16]=125;p[4]=0x28;p[5]=0x83;
     ws63_test_em[g_em_comm_sed_offset+196*3+76]=77;
-    memcpy(ws63_test_em+0x4000,expected,640);
+    memcpy(ws63_test_em+0x4000,expected,sizeof(expected));
 }
 static void interrupt_feed(void)
 { fill();in_irq=1;evt_task_gle_iob_process_rx_content_isr(env,0,7);in_irq=0; }
 int main(void)
 {
     env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
-    for(unsigned i=0;i<640;i++) { expected[i]=(uint8_t)(i*37+11); }
+    for(unsigned i=0;i<sizeof(expected);i++) { expected[i]=(uint8_t)(i*37+11); }
     assert(ws63_native_iob_init(callback,NULL)==AUDIO_OK);
     assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
     assert(ws63_native_iob_rx_epoch(3,12,1)==AUDIO_E_STALE);
@@ -146,10 +146,10 @@ int main(void)
     interrupt_feed();assert(freed==1 && !callbacks);
     assert(ws63_native_iob_rx_epoch(3,11,2)==AUDIO_OK);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==1);
-    length=640;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
+    length=AUDIO_MAX_SDU;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
     ws63_native_stats s;ws63_native_iob_stats(&s);assert(s.used==12 && s.overflow==1 && freed==14);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==13);
-    length=641;interrupt_feed();assert(freed==15);ws63_native_iob_stats(&s);assert(s.invalid==1);
+    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(freed==15);ws63_native_iob_stats(&s);assert(s.invalid==1);
     length=320;uint8_t msg[26]={0};msg[12]=3;msg[22]=0x40;msg[23]=1;
     fill();assert(__wrap_hci_gle_rx_icb_data(msg,324)==0 && msg_freed==1 && freed==16);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==14);

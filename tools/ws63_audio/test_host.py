@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[2]
 def main():
     p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('--sanitize',action='store_true')
     p.add_argument('--day-model',action='store_true',help='also simulate every PCM frame of24h per node; no devices or wall-clock24h claim')
+    p.add_argument('--pool-1440',action='store_true',help='compile every host model with the1440B fixed storage ABI; no extra codec/radio capability')
     a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(parents=True,exist_ok=False)
@@ -32,7 +33,8 @@ def main():
     commands=[['cmake','-S',str(out/'source'),'-B',str(out/'build'),
                '-DCMAKE_BUILD_TYPE=Debug','-DCMAKE_C_COMPILER=/usr/bin/'+('clang' if a.sanitize else 'gcc'),
                '-DAUDIO_SANITIZERS='+('ON' if a.sanitize else 'OFF'),'-DAUDIO_SDK_HEADERS='+str(sdk),
-               '-DAUDIO_DAY_MODEL='+('ON' if a.day_model else 'OFF')],
+               '-DAUDIO_DAY_MODEL='+('ON' if a.day_model else 'OFF'),
+               '-DAUDIO_POOL_1440='+('ON' if a.pool_1440 else 'OFF')],
               ['cmake','--build',str(out/'build'),'-j4'],
               ['ctest','--test-dir',str(out/'build'),'--output-on-failure','--output-junit',str(out/'tests.xml')]]
     results=[]
@@ -45,6 +47,7 @@ def main():
     (out/'result.json').write_text(json.dumps({'scope':'HOST MODELS ONLY; no radio/normal negotiation/GT-TE execution',
         'repository':provenance,'pass':all(x['exit']==0 for x in results) and len(results)==3,
         'day_model':a.day_model,
+        'pool_capacity_bytes':1440 if a.pool_1440 else 640,
         'sanitizers':'ASan+UBSan; LeakSanitizer disabled because runtime ptrace restriction' if a.sanitize else 'none',
         'sdk_headers':{str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs},
         'results':results,'sources':{str(f.relative_to(source)):hashlib.sha256(f.read_bytes()).hexdigest()

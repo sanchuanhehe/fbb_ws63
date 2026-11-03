@@ -500,9 +500,12 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 {
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
     if(endpoint.context)return AUDIO_E_STATE;
+    if(audio_pool_capacity()!=AUDIO_MAX_SDU)return AUDIO_E_DATA;
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
     if(SOURCE_DURATION_US%format->interval_us)return AUDIO_E_UNSUPPORTED;
     endpoint.context=context;endpoint.node=node;endpoint.session=1;endpoint.format=*format;
+    osal_printk("[AUDIOPCM] STORAGE %s tx_slots=%u rx_slots=%u capability=unchanged irq=0\r\n",
+        AUDIO_POOL_PROFILE,AUDIO_TX_SLOTS,AUDIO_RX_SLOTS);
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);return AUDIO_OK;
 }

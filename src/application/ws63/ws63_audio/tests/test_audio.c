@@ -218,7 +218,7 @@ static void test_media(void)
     assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,640,data,100,1,100,&sdu,&n)==AUDIO_OK);
     assert(audio_reassembly_expire(&a,100)==1 && !a.used);
     assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_LAST,9,640,data,540,101,200,&sdu,&n)==AUDIO_E_STATE);
-    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,641,data,100,1,100,&sdu,&n)==AUDIO_E_DATA);
+    assert(audio_reassembly_push(&a,2,AUDIO_FRAGMENT_FIRST,9,AUDIO_MAX_SDU+1u,data,100,1,100,&sdu,&n)==AUDIO_E_DATA);
     audio_clock_map m; uint64_t local; uint32_t error;
     assert(audio_clock_calibrate(&m,UINT32_MAX-499,1000000,100,50,10,10000000)==AUDIO_OK);
     assert(audio_clock_convert(&m,500,&local,&error)==AUDIO_OK && local==1001000 && error==52);

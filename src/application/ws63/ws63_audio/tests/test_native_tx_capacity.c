@@ -28,7 +28,11 @@ static void clean(void)
 int main(void)
 {
     env[351]=env[353]=1;mic=AUDIO_WS63_MIC_BYTES?1:0;
-    const uint16_t sizes[]={1,320,640};
+    const uint16_t sizes[]={1,320,640
+#if AUDIO_MAX_SDU>640
+        ,AUDIO_MAX_SDU
+#endif
+    };
     for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);i++) {
         uint16_t size=sizes[i],minimum=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+2u);
         for(unsigned stride=0;stride<minimum;stride++) {
@@ -40,7 +44,7 @@ int main(void)
         g_em_gle_tx_buff_data_size=minimum;
         assert(ws63_native_tx_open(1,11,size)==AUDIO_OK);
         /* Full PCM copy must not alter the next block or our two head bytes. */
-        uint8_t data[640];memset(data,0x63,sizeof(data));
+        uint8_t data[AUDIO_MAX_SDU];memset(data,0x63,sizeof(data));
         memset(ws63_test_em+512,0xa5,2u*minimum);
         assert(ws63_native_tx_submit(1,11,1,data,size,10000)==AUDIO_OK);
         assert(!memcmp(ws63_test_em+514,data,size));

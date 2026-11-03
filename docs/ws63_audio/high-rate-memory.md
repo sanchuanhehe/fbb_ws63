@@ -72,3 +72,59 @@ DLI重组、厂商堆、任务栈、控制/服务缓存、Controller EM或代码
 源快照、两板读取、上一烧录/campaign清单、ROM/库依据哈希和工具测试索引保存于
 `artifacts/ws63-audio/em-capacity-evidence-20261104-r1/`，提交回执见同目录commit.txt。
 本轮没有新PCM传输；保留之前全部RX错误和原control总FAIL，goal继续未完成。
+
+## 显式1440B固定池实现（待硬件）
+
+前序dc4313b5。新增`--pcm-1440-pool`，仅显式PSK4M研究构建可选，默认关闭。
+它只改变各层固定载荷数组的存储ABI；无线仍320B/10ms/60ms，公开TX/RX槽8/12、
+原生credit2及队列槽数均不变，SSAP能力/配置也不扩大。不以加深队列掩盖当前RX或供给问题。
+
+SDK在所有条件源码加入SOURCES后统一设置`WS63_AUDIO_PCM_1440_POOL=1`，防止只改core却让
+app或原生队列继续按旧结构解释。主机CMake独立配置也对全部目标统一定义。
+`audio_pool_capacity()`提供core实际编译容量，端点初始化核对头文件容量，单独STORAGE行
+记录pool profile；构建器核对该字符串与getter反汇编的返回常量，默认值显式重设而不继承环境。
+两板capture清单记录flag和容量，混合/缺失/伪布尔或与PSK不一致的选择在设备操作前拒绝。
+公开TX/RX复制入口额外检查长度不超过固定容量，防止内部格式不一致时越界。
+
+验证：
+
+- `host-pool1440-20261104-r2`：141/141 ASan+UBSan组通过；默认
+  `host-pool1440-default-20261104-r1`：140/140通过。
+- 原生RX模型实际复制/排空12个1440B槽并拒绝1441B；真实对齐TX所有者在1532B块模型中
+  装载1440B、保护相邻块、退休为UNCONFIRMED并恢复元数据；含MIC/容量不足回滚覆盖。
+- 新大池模型通过真实公开提交复制、任务RX回调、数字消费、慢消费队列满和STOP取消，
+  以及1440B周期/DLI重组和超时。其高格式直接注入**测试内部上下文**，正常CONFIGURE仍
+  明确拒绝；不是正常协商或两板48k24应用交付。不得把这些回调模型计成硬件验收。
+- r1的3个主机失败保留：新fixture漏设START的last_rx_us触发原1s看门狗；旧DLI边界和
+  TX模型仍写死641/320。修正测试初始化/容量参数后通过，没有删除或放宽运行时看门狗。
+- 26个profile工具测试、8个campaign工具测试通过；工具未访问设备。
+
+两端SDK及随后默认640B回归构建成功，pool marker/getter一致：
+
+| 镜像 | signed SHA256 |
+|---|---|
+| build-pool1440-node1-20261104-r1 | 9c546fd099f0c115c80dc09498ca4ffa3a791b074b5d62b052e2d2cad2fb6d53 |
+| build-pool1440-node2-20261104-r1 | ef60e757fd269e20e1bdc6dd442ddf6fa2ce3db708b61dbe5da75efb64f4c02d |
+| build-pool1440-default-node1-20261104-r1 | 83b0ebd2d9b02ddc140276b54ac30193cccb7b5a0cb306ca1adbbc1885dcf9f0 |
+
+`stack-pool1440-node1-20261104-r1`所选OPEN驻留2624B不变；组件SRAM输入119364B。
+相对dc4313b5的83364B，真实map增量为ws63_platform +16000B、ws63_native_iob +9600B、
+audio_service_session +9600B、audio_pcm_endpoint +800B，合计36000B，吻合上表载荷数组。
+只读/代码、Controller EM、堆和共享任务栈仍分账；不是整机预算或新运行峰值。
+
+复现：
+
+```
+python3 tools/ws63_audio/test_host.py NEW --sanitize --pool-1440
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW \
+  --control-node 1 --service-db --service-properties --service-config --service-channel \
+  --pcm-session --pcm-secure --pcm-layout-capture --pcm-tx-align4 --parent-fresh-pair \
+  --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 \
+  --iob-open-lead-events 20 --startup-policy ready-gate --pcm-psk4m --pcm-1440-pool
+```
+
+node2只改--control-node，默认640B去掉--pcm-1440-pool。上述命令不烧录或复位。
+源码/初次失败及修正后的主机结果、SDK/静态内存和工具测试保存于
+`artifacts/ws63-audio/pool1440-evidence-20261104-r1/`，commit.txt定位实现。
+本小里程碑提交后再对两板正常烧录大池候选，用原320B参数检查实际栈/回收，
+不预写硬件成功，也不计1440B无线、低时延或AUTO完成。
