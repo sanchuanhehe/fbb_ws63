@@ -23,6 +23,26 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_gpio_trace_single_baseline_and_matching_selection(self):
+        b={'pcm_session_audit':True,'pcm_gpio_trace_experiment':True,'pcm_duration_ms':3000}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'pcm_gpio_trace_experiment':False},{'pcm_gpio_trace_experiment':1},
+                       {'pcm_duration_ms':1000},{'pcm_restart_experiment':True},
+                       {'pcm_recovery_experiment':True},{'pcm_wrong_key_role':0}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':b},peer_reset=True)
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for args in ([],['--pcm-session'],['--pcm-session','--pcm-duration-ms','1000'],
+                     ['--pcm-session','--pcm-duration-ms','3000','--pcm-restart']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused','--pcm-gpio-trace']+args), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_fresh_pair_requires_matching_secure_opt_in(self):
         b={'pcm_session_audit':True,'pcm_secure_experiment':True,'parent_fresh_pair_experiment':True}
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))

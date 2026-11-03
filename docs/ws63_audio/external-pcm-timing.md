@@ -2,8 +2,8 @@
 
 2026-11-04. Active M0–M5 measurement work package; 320B/10ms,60ms receive buffer,
 normal SSAP/ISO, standard PCM and full acceptance requirements are unchanged.
-This milestone establishes probe mapping; **firmware PCM event markers and
-external end-to-end results do not exist yet**. Endpoint is digital sink consume,
+The first milestone established probe mapping. A firmware measurement candidate
+is now implemented and host/SDK tested below; **external PCM results remain pending**. Endpoint is digital sink consume,
 not ES8311 DAC, I2S arrival, analog output or audible sound.
 
 ## Wiring evidence and electrical scope
@@ -134,3 +134,93 @@ mapping cases. They do not constitute PCM or analog-audio hardware acceptance.
 Immediate priority remains stable secure PCM and safe resource/recovery semantics.
 This measurement work is necessary for the100ms criterion but does not waive
 99.9% delivery, hour/day tests, start/stop/fault loops, ordinary SLE or security.
+
+
+## Measurement candidate implementation (base f01af69ee, not yet flashed)
+
+`--pcm-gpio-trace` explicitly selects one3000ms320B/10ms session, with or without
+normal security. It rejects reuse/recovery/reconfiguration/wrong-key/fault fixtures
+and mismatched capture manifests before creating a run. Default firmware has no
+GPIO trace object or marker. Installed mapping-test firmware remains1f7ae96f6.
+
+platform/ws63_pcm_gpio.[ch] owns one task-scoped boot lease,8TX slots/8RX slots
+(frame32,64,...256) and20 edge slots. OPEN records actual accepted first_id/instant
+and local parent/transaction epoch. START records node/session/stream generation,
+requires GPIO08 mux0/input/software/IRQ-off/low, then emits a start edge. Subsequent
+selected generation/valid-consume edges toggle GPIO08; end restores low/input.
+Every emitted edge has an ordinal,kind,frame,level and before/after TCXO bracket.
+Concurrent wrong-task/ISR callers cannot toggle. A pin conflict fails the trial
+and does not overwrite another owner's mux/direction. Capacity or chronology
+faults invalidate the measurement; a still-owned pin is released even when a
+fault prevents recording its last cleanup transition. No heap or PCM buffer held.
+
+Endpoint generation is bracketed around actual audio_pcm_generate; the edge is
+immediately after successful generation. Nominal source origin remains separate.
+Submit is recorded before/after audio_submit, with actual public ticket/result.
+The service task's actual ws63_native_tx_take result joins ticket to programmed
+wire_counter/raw_valid. Native retirement remains UNCONFIRMED, NOT air success.
+The formal validated RX callback records sequence/time; the validated digital
+consume callback records its operation bracket and edge. Zero-fill and bad PCM
+produce no successful-consume markers. All marker and report calls are task-only.
+Native ISR ABI/SDU bytes are unchanged; no new native ISR trace callback is added.
+
+For this single-PDU row, audio_periodic.c sets public sequence to the low16bits of
+counter/fragments, fragments=1. It is not assumed equal to source frame index.
+Offline joining requires same captured session/actual accepted channel id+instant,
+actual TX counter low16 == peer formal RX sequence, matching deterministic content
+frame, valid consume and no reused identity. Local generation numbers are retained
+per node; equality of local counters is not used to prove a shared session.
+This short fixture does not certify arbitrary generation/sequence-wrap recovery.
+
+The fixed ledger accounts for ALL GPIO edges, including start/cleanup. The reader
+rejects missing/extra/orphan edges, wrong levels, duplicate identity, too-close
+edges, malformed records and inconsistent local-time/edge relations. It fits a
+feasible affine mapping separately for each node using only that board's brackets
+and the common analyzer samples. It does NOT pair neighboring pulses across pins.
+
+For an accepted pair, let E be external consume-edge minus generation-edge.
+Each operation-to-edge delay is bounded by its operation/write timestamps and
+local timestamp quantization, converted by the feasible local scale interval.
+Nominal operation latency interval is E + generation-delay - consume-delay, with
+an additional conservative2sample uncertainty. No direct subtraction of separate
+board clocks is performed. The report includes local generation, submit, formal
+RX and consumption times, clock-scale ppm intervals and per-sample exclusions.
+Absolute analyzer timebase error, pad propagation and interchannel skew are still
+uncharacterized, so `latency_100ms_acceptance=false` and `full_acceptance=false`.
+Finite affine consistency is not proof of a universal clock drift/error bound.
+Timestamp calls add task work even on unselected frames; measure against the
+unchanged baseline rather than assume zero instrumentation perturbation.
+
+Reports are bounded and emitted at endpoint report time, not on each live frame.
+A fault report first seals/releases the marker lease and preserves failure; a
+faulted trace cannot yield successful timing. Endpoint/radio recovery remains
+separately gated; this fixture does not reopen it or change STOP ownership.
+
+Validation at this implementation milestone:
+- host-gpio-trace-20261104-r2:133/133 ASan+UBSan groups PASS. Actual endpoint hooks
+  plus real platform model cover task/ISR refusal, pin conflicts/restoration,
+  selected ticket/counter joins, wrong sequence, rejected submission, duplicate
+  completion, zero/bad consume exclusion and bounded storage.
+-71 existing profile/control/security tool tests PASS;7 peripheral/timing tests
+  PASS. Negative waveform/identity/clock/manifest cases do not become success.
+- build-gpio-trace-node1-20261104-r2 and node2-r1 SDK/link audits PASS.
+  Signed node1:997bfcaab540d1433a5ff4ec62ec0e4ddaf518362c19fcbb5f928487f089386a
+  Signed node2:026374cf7808a79504fd781ef7c256402c8667884020fe05e656198a1b97aa69
+- build-gpio-default-node1-20261104-r1 default plaintext SDK PASS; marker absent.
+- stack-gpio-trace-20261104-r1:component SRAM84448B/writable84434B (+1392B),
+  non-SRAM code/RO135455B, selected OPEN2480B unchanged. Trace entry frames16..80B;
+  not a measured full task peak, dynamic/vendor/EM budget or hardware PCM result.
+
+Build with the existing fresh-pair command in fresh-pairing.txt plus
+`--pcm-gpio-trace`; choose unused artifact names. Formal capture tool
+peripheral/capture_pcm.py starts60s DSLogic acquisition before delegating the
+normal45s two-board nRESET campaign; it never flashes and never retries a FAIL.
+peripheral/pcm_timing.py re-analyzes real control/callback evidence into a separate
+file before accepting sample joins; original FAIL remains unchanged. See the
+peripheral README for complete commands and dependencies. Raw capture and
+candidate files remain artifacts; mapping verification alone still is not latency.
+
+Implementation evidence: artifacts/ws63-audio/gpio-trace-implementation-evidence-20261104-r1/
+contains frozen tool/source snapshots, build integrity checks and test outputs;
+index verification matched305/305 files. This records pre-hardware validation;
+subsequent captures and results must be recorded separately.

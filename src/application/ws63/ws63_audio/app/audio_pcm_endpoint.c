@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+#include "ws63_pcm_gpio.h"
+#endif
 #include "audio_pcm_endpoint.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
@@ -320,6 +323,9 @@ static void event_inner(void *u,const audio_event *e)
     case AUDIO_ENABLE:endpoint.phase=START;break;
     case AUDIO_START:
         endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        if(!endpoint.fault)endpoint.fault=ws63_pcm_gpio_start(endpoint.node,endpoint.session,endpoint.parent_generation,endpoint.tx.generation);
+#endif
         if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
@@ -400,6 +406,9 @@ static void event_inner(void *u,const audio_event *e)
 static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     (void)u;if(!callback_context())return;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+    uint64_t callback_at=uapi_tcxo_get_us();
+#endif
     uint32_t frame=0;
     unsigned reason=h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation?BAD_IDENTITY:
         info->status!=AUDIO_RX_VALID?BAD_STATUS:
@@ -409,6 +418,9 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     int seen=ramp_observe(frame);
     if(seen<0) { bad_pcm_record(0,BAD_HISTORY,h,info->sequence,(unsigned)info->status,p,info->length);return; }
     if(seen)++endpoint.duplicates;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+    if(!seen)ws63_pcm_gpio_received(h.generation,frame,info->sequence,callback_at);
+#endif
     ++endpoint.received;
 #ifdef WS63_AUDIO_PCM_STOP_TEST
     /* Explicit hardware fixture: actual application callback requests stop.
@@ -449,13 +461,20 @@ static void sent_inner(void *u,audio_stream_handle h,uint32_t ticket,audio_resul
 static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
     (void)u;(void)seq;(void)due;if(!callback_context())return;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+    uint64_t consume_enter=uapi_tcxo_get_us();
+#endif
     if(missing) {
         ++endpoint.zero;
         for(unsigned i=0;i<n;i++)if(p[i]) { bad_pcm_record(1,BAD_ZERO,endpoint.rx,seq,0,p,n);break; }
     } else {
         uint32_t frame;
-        if(!validate(p,n,&frame))bad_pcm_record(1,BAD_CONSUME,endpoint.rx,seq,0,p,n);
+        int valid=validate(p,n,&frame);
+        if(!valid)bad_pcm_record(1,BAD_CONSUME,endpoint.rx,seq,0,p,n);
         ++endpoint.consumed;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        if(valid)ws63_pcm_gpio_consumed(endpoint.rx.generation,frame,seq,consume_enter,uapi_tcxo_get_us());
+#endif
     }
 }
 /* Keep recovery out of every application callback, including completion and
@@ -649,6 +668,9 @@ static __attribute__((noinline)) void report_playout_samples(void)
 static void report(void)
 {
     if(endpoint.reported)return;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+    ws63_pcm_gpio_end(endpoint.fault);
+#endif
     audio_get_stats(endpoint.context,&endpoint_stats);endpoint.reported=1;
     uint64_t captured=uapi_tcxo_get_us();
     if(!endpoint.trace_end)endpoint.trace_end=captured;
@@ -912,9 +934,20 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(phase>endpoint.phase_max)endpoint.phase_max=phase;
         ++endpoint.source_attempts;
         endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
-        uint32_t ticket;uint16_t bytes=endpoint.format.sdu_bytes;
+        uint32_t ticket=0;uint16_t bytes=endpoint.format.sdu_bytes;
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        uint64_t generate_enter=uapi_tcxo_get_us();
+#endif
         audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*(bytes/2u),endpoint_pcm,bytes);
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        uint64_t generate_done=uapi_tcxo_get_us();
+        if(r==AUDIO_OK)ws63_pcm_gpio_generated(endpoint.tx.generation,index,generate_enter,generate_done);
+        uint64_t submit_before=uapi_tcxo_get_us();
+#endif
         if(r==AUDIO_OK)r=audio_submit(endpoint.context,endpoint.tx,endpoint_pcm,bytes,endpoint.origin+(uint64_t)index*endpoint.format.interval_us,&ticket);
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        ws63_pcm_gpio_submitted(endpoint.tx.generation,index,ticket,r,submit_before,uapi_tcxo_get_us());
+#endif
         if(r==AUDIO_OK) {
             ++endpoint.submitted;
             if(endpoint.source_sample_count<4) {

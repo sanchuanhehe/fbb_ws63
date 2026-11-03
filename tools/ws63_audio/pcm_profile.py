@@ -40,6 +40,14 @@ def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    gpio=[b.get('pcm_gpio_trace_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in gpio) or gpio[0]!=gpio[1]:
+        raise ValueError('matching explicit GPIO trace fixtures required')
+    if gpio[0] and (profile[2] or peer_reset or any(b.get('pcm_duration_ms')!=3000 for b in expected.values()) or any(b.get(k) for b in expected.values()
+            for k in ('pcm_recovery_experiment','pcm_restart_experiment','pcm_reconfigure_experiment',
+                      'pcm_period_switch_experiment','pcm_stop_test_node','pcm_media_loss_node',
+                      'pcm_fail_acquisition','hci_fragment_probe')) or any(b.get('pcm_wrong_key_role') is not None for b in expected.values())):
+        raise ValueError('GPIO trace requires single3s baseline without fault/reuse fixtures')
     fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in fresh) or fresh[0]!=fresh[1] or (fresh[0] and not all(security)):
         raise ValueError('matching explicit secure fresh-pairing fixtures required')

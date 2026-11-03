@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+#include "ws63_pcm_gpio.h"
+#endif
 #include "ws63_service_channel.h"
 #include "audio_ws63_profile.h"
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -213,6 +216,9 @@ static audio_result tx_completions(ws63_service_channel *s)
         ws63_native_tx_result result;audio_result r=ws63_native_tx_take(s->native.handle,s->generation,&result);
         if(r==AUDIO_E_BUSY)break;
         if(r!=AUDIO_OK)return fail(s,r);
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+        ws63_pcm_gpio_native(s->stream_generation,&result);
+#endif
         if(s->tx_started_generation && s->tx_startup_count<4)
             s->tx_startup[s->tx_startup_count++]=result;
         if(s->media_enabled)s->callbacks.sent(s->callbacks.user,
@@ -431,6 +437,9 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,
     if(r!=AUDIO_OK)return fail(s,r);
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+    ws63_pcm_gpio_bind(s->generation,s->work.epoch,s->wire.first_id,s->wire.instant);
+#endif
     s->working=0;s->ready=1;return AUDIO_OK;
     }
 static __attribute__((noinline)) audio_result work(ws63_service_channel *s)

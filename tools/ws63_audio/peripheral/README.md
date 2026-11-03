@@ -94,3 +94,44 @@ non-overlapping acquisition, wrong rate/RLE and extra edges on the opposite boar
 No additional device actions are performed by this offline verifier.
 See docs/ws63_audio/external-pcm-timing.md for future PCM frame marker requirements;
 current OpenOCD pulses must NOT be used as PCM generation/consumption timestamps.
+
+
+# Experimental PCM frame timing
+
+Build both node images with `build_audio.py --pcm-gpio-trace` and the explicit
+3000ms baseline session flags (see docs/ws63_audio/external-pcm-timing.md).
+This flag drives GPIO08 only after runtime ownership checks; normal builds do not.
+Install using the existing authorized application-partition flash tool first.
+Only use the already verified CH24=23121305 / CH25=23121301 wiring and common GND.
+The module's shared acquisition-ready helper is reused by mapping and PCM capture.
+
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/peripheral/capture_pcm.py NEW_CAPTURE \
+  --campaign-name NEW_CAMPAIGN --client-serial 23121305 \
+  --node1-build artifacts/ws63-audio/NODE1_BUILD \
+  --node2-build artifacts/ws63-audio/NODE2_BUILD \
+  --capture-binary artifacts/ws63-audio/peripheral-inventory-20261103-r1/dslogic_capture
+python3 tools/ws63_audio/peripheral/pcm_timing.py \
+  artifacts/ws63-audio/NEW_CAMPAIGN artifacts/ws63-audio/NEW_CAPTURE \
+  --output artifacts/ws63-audio/NEW_CAPTURE/timing.json
+```
+
+capture_pcm.py configures60s1MHz32-channel acquisition (~240MB), waits for the
+started event, then delegates nRESET/UART capture to control_campaign.py (45s
+full window). It does not flash, halt, directly modify pins or retry failed runs.
+It validates matching selected build manifests before device operation. Inputs:
+two installed candidate manifests, selected G serial, capture executable/resources.
+Outputs: separate capture/raw/log/run.json and unmodified normal campaign outputs.
+Exit1 preserves a terminal overall campaign FAIL; it is not a retry instruction.
+
+pcm_timing.py is read-only with respect to hardware/original logs. Dependencies:
+Python3/NumPy and existing control analyzer modules. It writes NEW timing.json
+and timing-control-reanalysis.json; existing outputs are refused. It checks the
+formal session/callback chain and whole edge ledger before matching real SDU
+identities across boards. Reported intervals use nominal analyzer time and marker
+brackets; absolute timebase/pad/skew uncertainty is unresolved. It always keeps
+full_acceptance/latency_100ms_acceptance false. No per-frame console output, PCM
+payload changes, private application headers, adjacency matching or ISR callbacks.
+The seven offline tests exercise raw layout, mapping, failed capture selection,
+actual SDU identity, unsynchronized local clocks, excluded consume and malformed
+waveforms; they are not hardware timing results.

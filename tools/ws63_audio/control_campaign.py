@@ -130,6 +130,7 @@ def main():
                       'pcm_wrong_key_role':m.get('pcm_wrong_key_role'),
                       'pcm_tx_align4_experiment':m.get('pcm_tx_align4_experiment',False),
                       'pcm_layout_capture_experiment':m.get('pcm_layout_capture_experiment',False),
+                      'pcm_gpio_trace_experiment':m.get('pcm_gpio_trace_experiment',False),
                       'parent_auth_ssap_recheck':m.get('parent_auth_ssap_recheck',False),
                       'parent_auth_existing_key':m.get('parent_auth_existing_key',False),
                       'parent_fresh_pair_experiment':m.get('parent_fresh_pair_experiment',False),

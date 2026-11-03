@@ -1,3 +1,8 @@
+2026-11-04 GPIO08测量候选静态预算：component SRAM84448B/可写84434B，新增
+ws63_pcm_gpio固定账本1392B；代码/只读135455B另计。OPEN选定路径2480B不变，
+trace入口16..80B，无大局部载荷或新增任务。未烧录/测水位，不沿用旧2968B当作新峰值。
+证据stack-gpio-trace-20261104-r1及external-pcm-timing.md，仍排除厂商/堆/栈/EM完整预算。
+
 2026-11-04 1f7ae96f6新配对硬件两轮：G305/T301各创建/删除/释放4个SM定时器，
 Host15各阶段峰2968/8192B、overflow0；正常删除已执行，到期queued/executed0。
 包含配置/OPEN/START/稳态/STOP/RELEASE阶段，不覆盖Task9或安全异常/到期完整峰值。

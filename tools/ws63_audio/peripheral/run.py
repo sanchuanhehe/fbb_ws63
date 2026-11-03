@@ -10,6 +10,15 @@ ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 
 
+def wait_capture_ready(capture, log):
+    """Wait for the driver started event before any target operation."""
+    deadline = time.monotonic()+10
+    while 'event=103' not in log.read_text():
+        if capture.poll() is not None or time.monotonic() > deadline:
+            raise RuntimeError('capture did not become ready; DUT not operated')
+        time.sleep(.05)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='New directory name under artifacts/ws63-audio')
@@ -40,11 +49,7 @@ def main():
     with (out/'capture.log').open('x') as caplog, (out/'dut.log').open('x') as dutlog:
         capture = subprocess.Popen(capture_cmd, stdout=caplog, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic()+10
-            while 'event=103' not in (out/'capture.log').read_text():
-                if capture.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('capture did not become ready; DUT not operated')
-                time.sleep(.05)
+            wait_capture_ready(capture, out/'capture.log')
             result['dut_start_monotonic'] = time.monotonic()
             dut = subprocess.Popen(cmd, stdout=dutlog, stderr=subprocess.STDOUT)
             # Never kill a process that may still own a temporarily changed GPIO.
