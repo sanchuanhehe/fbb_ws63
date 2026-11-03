@@ -1,3 +1,69 @@
+2026-11-03：期限修复候选的一小时硬件结果（301G/305T）
+====================================================
+control-pcm10-hour-20261103-r1已正常结束；完整采集3700.122781s，结束原因为
+observation_deadline。两端单次启动、单个会话，无故障注入或自动恢复。源配置为
+320B/10ms、每向100SDU/s、60ms缓存、2credits，未改变80/46/23固定profile。
+此记录取代下方“正在运行/结果待定”的状态，保留当时准备记录及所有历史FAIL。
+
+安装固件基线1cd945c3d（运行实现c4a656d9a，含2c8956101），不是最新HEAD的
+777ba64d2拒绝时刻观测候选；该新候选仍未烧录。实际镜像SHA-256：
+ 23121301 fad0dd8f129c7da5ef3cdb7140ab5c343364ea8c2322f9bdc9f651cffc56566b
+ 23121305 90373e3a76b7f61a170047e71c8f32abe1fc583e67df6234a6fafa0aff985d95
+ELF/map/固件及manifest见build-pcm10-hour-node{1,2}-20261103-r1；构建、烧录
+命令与静态预算见下方预检节，本轮结束分析没有再次烧录或复位。
+
+实际结果（均为正式任务应用路径，不是调试器载荷快照）
+                                      23121301 G       23121305 T
+提交/描述符装载/退休/Host收回          各360000         各360000
+正式应用RX                            359979           360000
+正式RX字节                            115193280        115200000
+数字消费                              359973           359993
+补零                                  20               0
+停止时已交付未消费取消                6                7
+内容错误/重复/乱序/溢出/ISR应用回调    全0              全0
+源跳帧/提交拒绝                        0/0              0/0
+原生RX错误状态                        16               0
+public RX水位                         7                11（容量12）
+本地接收入池至数字消费最大驻留/us      68214            100452
+共享Host栈观测峰值/容量/B              2920/8192        2920/8192
+
+两端TX队列、在途、DONE均归零，credit=2；native/service/periodic/public RX
+所有权账本通过，停止后池归零、TXPD/buffer归零。T终止ACK=1、G终止接收=1，
+最终native_disconnect=1、detach_failed=0。每端原生事件starts=360030，16位
+低计数回绕5次、high=5/low=32350，无计数故障；不是更长时钟/安全nonce验证。
+TX仍全部UNCONFIRMED：TX_OUTCOME分别unconfirmed=360000，failed/expired/
+cancelled/completed均0；旧tx_error字段将非OK统记，不能解释为36万次空口失败。
+资源退休和credit归还已完成，也不能据此证明逐包空口确认。
+
+原始control-result.json的pass=false保持不变。存档分析器独立重放完全一致，
+各板原失败项是旧短测pcm_callback_counts的RX<1000限制和pcm_tx_success。
+分账duration_observation通过只表示一个完整本地小时/计数/样本/池证据；G端
+zero_fill_free=false，不能把它写成整体质量通过。每端4条CRC样本独立匹配，
+全帧逐字节检查来自板端回调bad=0；未采集全部PCM作离线逐字节复验。
+
+重要未通过边界
+- 原始应用RX/对端提交比为99.994167%/100%，不是按期限有效交付率。
+  G端21帧计数差不能全部命名为空口丢失：另有原生16坏状态、服务停流拒绝3、
+  public STOPPING拒绝2，启动/停止边界与无载荷事件须按各层账本区分。
+- T端本地驻留100452us已超过100ms，RX水位11；这是真实待查问题，不以零补零
+  或未校准为由忽略。该统计由audio_core.c的t-arrival_us产生；当前LOCAL时间
+  路径未提供跨端校准误差，verified=0。不能判端到端100ms或99.9%期限通过。
+  后续先拆分播放基准/源与消费时钟漂移及积压，保持60ms缓存，不能扩大缓存
+  或减小帧长代替修复；仅收到所有帧不等于及时消费。
+- 没有新角色交换、远端复位、软件循环、加密、完整普通SLE或GT-TE验证。
+  原先305G/301T一小时4次credit拒绝尚未解释，本轮角色和固件均变化，不能
+  将零拒绝归因于某一修复。候选每映射24h、1000启停/100恢复及M0～M5仍开放。
+
+复现本次只读分析：
+ python3 artifacts/ws63-audio/control-pcm10-hour-20261103-r1/analyze_control.py artifacts/ws63-audio/control-pcm10-hour-20261103-r1 --output /tmp/ws63-hour-replay.json
+分析器exit=1与保留的总体FAIL一致；比较JSON应与control-result.json完全相同。
+阶段证据：artifacts/ws63-audio/pcm10-hour-completed-evidence-20261103-r1/，含
+summary、profile-review、源码/文档快照、原始数据及工具哈希索引、verification。
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm10-hour-completed-evidence-20261103-r1/evidence-index.json
+commit.json记录本记录提交号；实际运行代码/固件身份以上述manifest为准。
+
+以下为此前阶段记录：
+
 2026-11-03：可选完整24小时端点模型（基线777ba64d2；非硬件验收）
 ================================================================
 复用test_pcm_duration.c，不复制数据面或另造简化端点。test_host.py新增显式
