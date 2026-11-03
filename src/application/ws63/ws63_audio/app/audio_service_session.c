@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+#include "ws63_pcm_layout.h"
+#endif
 #include "audio_ws63_profile.h"
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_parent_crypto.h"
@@ -575,6 +578,9 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
        !channel.native.native_retired || channel.tx_open || channel.rx.initialized ||
        channel.rx_epoch_active || channel.rx.stats.used || channel.rx.busy)return;
     reported_radio=1; /* Once after real media retirement, even if FAULTED. */
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+    ws63_pcm_layout_report();
+#endif
     /* Preserve normal close-before-ledger order. Faults need the same quiet
      * snapshot even though they deliberately never report successful close. */
     if(channel.fault || channel.native.fault || owner.channel_fault)ledger_report_once();

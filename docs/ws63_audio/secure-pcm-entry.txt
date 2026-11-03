@@ -295,6 +295,45 @@ artifacts/ws63-audio/secure-rx-layout-evidence-20261103-r1/evidence-index.json�
   python3 tools/ws63_audio/audit_service_abi.py NEW --security
   python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/secure-rx-layout-evidence-20261103-r1/evidence-index.json
 
+原生布局专用采样候选（b9631cc5之后，硬件待测）
+--------------------------------------------
+新增显式--pcm-layout-capture，仅允许现有--pcm-secure单会话测试。默认、明文
+和不带此开关的secure构建均无采样入口/存储/输出；构建检查最终镜像标记，采集
+工具要求两端开关一致。每次BOOT仅TX/RX各一个不可变样本，无重置/覆盖接口。
+ISR在既有归属、描述符及范围检查之后有界复制，最多648B；不分配、不打印、
+不校验模式、不调整载荷。样本之后8字节仅用于观察尾部，不能称为有效PCM/MIC。
+TX读取自己保留的buffer，不解引用描述符中的未知地址；原始TXPD地址另记。
+RX读取已检查的RX buffer；raw长度仅是元数据，复制范围同时受实际buffer和EM
+剩余容量限制。Host确认native media退休后输出32B一行的完整采样，正常回调及
+bad计数完全保持。此专用捕获固件不用于长测性能或时延验收。
+
+字段：kind=0为TX编程后、kind=1为RX复制前后同一次IRQ锁内；generation为父
+代次，ticket仅TX有效，epoch仅RX有效。offset为保留buffer的EM偏移；pd_offset
+在TX是TXPD+4原始偏移，在RX是RXPD+34原始buffer索引，二者单位不同。raw来自
+TXPD+24低11位或RXPD+26右移5位；length为提交或原库扣MIC后的长度；extent为
+实际采样大小。counter/event为既有原生记录，不当作源采样时间或跨端校准。
+
+实现：platform/ws63_pcm_layout.[ch]，由native TX/RX调用；radio_report_if_quiet
+在任务中封存/输出。无所有权转移、队列/credit/保护/profile调整或应用skip2。
+离线pcm_session_evidence.native_layout_observation重组连续块，拒绝重复/缺块/
+截断/畸形字段，只比较offset0/2的已知第一代320B ramp，永不改变正式验收结果。
+
+验证：host-pcm-layout-20261103-r1，122/122 ASan+UBSan；工具r2为33项通过。
+真实native RX/TX测试夹具继续验证copy/free/任务交付/credit，新增边界、小buffer、
+重复采样、缺样、IRQ禁打印和封存测试。首次SDK r1缺新模块.su报告（源码加入
+时点在编译选项循环之后），已将源登记前移；r2包含该报告。旧r1保留，无烧录。
+最终两端build-pcm-layout-node{1,2}-20261103-r2通过；明文对照构建单独记录。
+固件SHA256：
+node1 8f20c15af188ab5328a7be818a4b4f5452cbc8ae43f20f6bd2efb0c3a145787f
+node2 6742e0c10910d689f4c1f1da8b6abb88e5cac3ed5f5b804a6524f2d0ab1753e0
+两端实际链接：receive_descriptor/TX producer→capture；radio_report_if_quiet→report。
+stack-pcm-layout-20261103-r2：采样32B、报告80B入口栈；RX128B、TX producer80B；
+选定OPEN2480B不变，不含完整ISR/ROM上下文峰值。组件SRAM输入81151B，较首坏帧
+候选+1393B（固定采样）；writable81137B，非SRAM代码/只读127084B。不是整机RAM预算。
+证据/源码/命令/构建manifest/commit：pcm-layout-capture-evidence-20261103-r1。
+本候选尚无硬件结果，不替换先前FAIL。下一步两板正常生命周期捕获，再依据原生
+TX/RX完整缓冲差异决定平台修复。M0～M5继续ACTIVE。
+
 TX结果仍UNCONFIRMED，底层security错误计数0；这不替代空口/MIC结果。列出的
 native/TX/RX/队列/TXPD/缓冲均已退休归零，私有材料cleared1；完整SM复用未验。
 局部RX→消费最大G66844us/T60370us，verified0，不能判端到端100ms通过。

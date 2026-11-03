@@ -1,3 +1,20 @@
+Native PCM layout capture (explicit diagnostic firmware)
+-------------------------------------------------------
+Add --pcm-layout-capture to the documented --pcm-secure single-session build.
+Requires the same local SDK/binutils/Python3; rejects ordinary/plaintext entries.
+build_audio only builds; serial_flash DOES overwrite the application partition,
+and control_campaign DOES reset/capture the authorized boards. Both build
+manifests must select the same flag. No per-frame logging or acceptance change.
+Output: one immutable native TX and RX buffer per BOOT, up to648B each, printed
+after retirement as PCM_LAYOUT/PCM_LAYOUT_DATA. Tail bytes are not assumed valid.
+See secure-pcm-entry.txt for field units, firmware hashes and exact limitations.
+Host tests: python3 tools/ws63_audio/test_host.py NEW --sanitize
+Offline tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_layout_evidence test_pcm_profile test_control_campaign
+Use pcm_session_evidence.native_layout_observation(raw_uart_bytes, receiving_node)
+to reconstruct chunks and test offset0/2 ramp hypotheses. JSON is diagnostic
+only, full_acceptance=False. Save raw logs/results in artifacts/. No device
+access occurs in these tests or offline reconstruction.
+
 First invalid PCM observations
 ------------------------------
 The existing PCM endpoint retains at most one RX and one consume failure per

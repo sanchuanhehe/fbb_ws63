@@ -784,3 +784,51 @@ def bad_pcm_observation(data, node):
             'records':rows,'parsed_records':len(rows),
             'raw_record_markers':data.count(b'[AUDIOPCM] BAD_PCM lane='),
             'full_acceptance':False}
+
+
+def native_layout_observation(data,node):
+    """Reconstruct the dedicated bounded raw capture; never repairs PCM.
+
+    Offset0/2 ramp checks describe native-buffer hypotheses, not formal delivery,
+    decryption/MIC, air results or a supported layout contract.
+    """
+    if type(node) is not int or node not in (1,2):raise ValueError('node must be1/2')
+    fields='kind generation ticket epoch handle index offset pd_offset raw length extent status control event counter'.split()
+    pattern=rb'^\[AUDIOPCM\] PCM_LAYOUT '+b' '.join(f.encode()+rb'=(\d+)' for f in fields)+rb' irq=0\r?$'
+    headers=list(re.finditer(pattern,data,re.M))
+    chunks=list(re.finditer(rb'^\[AUDIOPCM\] PCM_LAYOUT_DATA kind=([01]) offset=(\d+) hex=((?:[0-9a-f]{2}){1,32}) irq=0\r?$',data,re.M))
+    scope=re.findall(rb'^\[AUDIOPCM\] PCM_LAYOUT_SCOPE version=1 capacity=2 per_boot=1 tx=([01]) rx=([01]) irq=0\r?$',data,re.M)
+    valid=(len(scope)==data.count(b'[AUDIOPCM] PCM_LAYOUT_SCOPE ')==1 and
+           len(headers)==data.count(b'[AUDIOPCM] PCM_LAYOUT kind=') and
+           len(chunks)==data.count(b'[AUDIOPCM] PCM_LAYOUT_DATA '))
+    records=[];seen=set()
+    for index,header in enumerate(headers):
+        row=dict(zip(fields,map(int,header.groups())))
+        if (row['kind'] not in (0,1) or row['kind'] in seen or not row['generation'] or
+            not 1<=row['length']<=640 or not row['length']<=row['extent']<=row['length']+8):
+            valid=False;continue
+        seen.add(row['kind']);parts=[];cursor=0;end=headers[index+1].start() if index+1<len(headers) else len(data)
+        for chunk in chunks:
+            if int(chunk[1])!=row['kind']:continue
+            payload=bytes.fromhex(chunk[3].decode())
+            if not header.end()<chunk.start()<end or int(chunk[2])!=cursor or len(payload)!=min(32,row['extent']-cursor):
+                valid=False
+            cursor+=len(payload);parts.append(payload)
+        raw=b''.join(parts)
+        if cursor!=row['extent']:valid=False
+        row['bytes_hex']=raw.hex();row['offset_hypotheses']=[]
+        if row['generation']==1 and row['length']==320 and len(raw)==row['extent']:
+            origin=node if row['kind']==0 else 3-node
+            base=0x1001 if origin==1 else 0x8002
+            for offset in (0,2):
+                sample=raw[offset:offset+320]
+                if len(sample)!=320:continue
+                initial=int.from_bytes(sample[:2],'little')
+                ramp=b''.join(((initial+i)&0xffff).to_bytes(2,'little') for i in range(160))
+                row['offset_hypotheses'].append({'offset':offset,'crc':f'{zlib.crc32(sample):08x}',
+                    'initial':initial,'ramp_match':(initial-base)%32==0 and sample==ramp})
+        records.append(row)
+    expected={i for i,value in enumerate(scope[0]) if value==b'1'} if len(scope)==1 else set()
+    valid=valid and seen==expected and all(int(chunk[1]) in seen for chunk in chunks)
+    return {'scope':'native-buffer capture only; offset candidates never alter formal PCM acceptance',
+            'complete':valid,'records':records,'full_acceptance':False}

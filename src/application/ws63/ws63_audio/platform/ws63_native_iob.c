@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+#include "ws63_pcm_layout.h"
+#endif
 /* New local implementation against libbgtp SHA256 017a773c...f6ddc7f.
  * Native ABI evidence: artifacts/ws63-audio/native-abi. No foreign SDK structs.
  * This repairs transport ownership and emits real LLCP terminate requests.
@@ -357,6 +360,16 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         record->fine=fine<=125 ? (uint16_t)(125-fine) : UINT16_MAX;
         const volatile uint8_t *data=(const volatile uint8_t *)(EM_BASE+data_offset);
         for (uint16_t i=0;i<length;i++) { record->payload[i]=data[i]; }
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+        ws63_pcm_layout_meta m={.generation=b->generation,.epoch=b->stream_epoch,
+            .handle=b->iob,.index=index,.buffer_offset=(uint16_t)data_offset,
+            .pd_buffer_offset=pd[34],.raw_length=(uint16_t)(u16(pd+26)>>5),
+            .length=length,.status=status,.control=record->air_control,.event=event_count,
+            .counter=record->native_base};
+        size_t available=g_em_size-data_offset;
+        if(available>g_em_comm_rx_buff_size)available=g_em_comm_rx_buff_size;
+        ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m,data,available);
+#endif
         head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
     }

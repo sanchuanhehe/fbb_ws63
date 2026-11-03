@@ -1,3 +1,6 @@
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+#include "ws63_pcm_layout.h"
+#endif
 /* Hash-pinned Controller017a773c...f6ddc7f: private native TX ownership.
  * Original programming still updates existing descriptors and SED links.
  * Owned preallocated nodes are intercepted only at their real native release. */
@@ -280,6 +283,17 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+            ws63_pcm_layout_meta m={.generation=path.generation,.ticket=s->result.ticket,
+                .handle=path.handle,.index=s->index,.buffer_offset=s->offset,.pd_buffer_offset=u16(pd+4),
+                .raw_length=(uint16_t)(u16(pd+24)&0x7ffu),.length=s->result.length,
+                .status=u16(pd+8),.control=u16(pd+2),.event=s->result.native_event,
+                .counter=s->result.wire_counter};
+            size_t available=g_em_size-s->offset;
+            if(available>g_em_gle_tx_buff_data_size)available=g_em_gle_tx_buff_data_size;
+            ws63_pcm_layout_capture(WS63_LAYOUT_TX,&m,
+                (const volatile uint8_t *)(EM_BASE+s->offset),available);
+#endif
         }
     }
     osal_irq_restore(k);

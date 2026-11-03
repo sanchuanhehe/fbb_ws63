@@ -40,6 +40,9 @@ def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in capture) or capture[0]!=capture[1] or (capture[0] and not all(security)):
+        raise ValueError('matching secure PCM layout capture experiments required')
     if any(type(v) is not bool for v in security) or security[0]!=security[1]:
         raise ValueError('matching explicit PCM security profiles required')
     if security[0] and (profile[2] or peer_reset or any(b.get(k) for b in expected.values()

@@ -33,6 +33,9 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_hci.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_tx.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
+if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c)
+endif()
 set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_LLCP=1)
 list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS63_AUDIO_DIR}/platform)
@@ -214,6 +217,18 @@ if("$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PARENT_AUTH=1)
+        endif()
+    endforeach()
+endif()
+
+# Diagnostic raw PCM capture: absent from every ordinary firmware entry.
+if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
+        message(FATAL_ERROR "PCM layout capture requires explicit secure test entry")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_LAYOUT_CAPTURE=1)
         endif()
     endforeach()
 endif()

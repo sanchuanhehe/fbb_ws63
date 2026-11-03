@@ -597,8 +597,10 @@ def main():
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
+    p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     a=p.parse_args()
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
+    if a.pcm_layout_capture and not a.pcm_secure:p.error('--pcm-layout-capture requires --pcm-secure')
     if a.pcm_secure and (a.parent_auth_after_pcm or a.initial_parent_interval_us==20000):
         p.error('--pcm-secure excludes post-PCM authentication and initial20ms parent')
     if parent_auth and (not a.pcm_session or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -680,6 +682,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_5MS_LEAD']=str(int(a.pcm_source_5ms_lead))
     env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
+    env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
@@ -744,6 +747,8 @@ def main():
         raise RuntimeError('Parent secure SSAP experiment presence mismatch')
     if (b'existing_authenticated_parent=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
+    if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
+        raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'pcm_secure=1 scope=encrypted-PCM-candidate' in raw.read_bytes())!=a.pcm_secure:
         raise RuntimeError('linked secure PCM policy mismatch')
     if (b'parent_auth_after_pcm=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
@@ -875,6 +880,7 @@ def main():
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,
         'pcm_secure_experiment':a.pcm_secure,
+        'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
