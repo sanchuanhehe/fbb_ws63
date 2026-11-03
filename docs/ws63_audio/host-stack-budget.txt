@@ -1,3 +1,8 @@
+三轮切换硬件水位（2026-11-03，固件afe504df4）
+control-pcm-period-switch-20261103-r1两端peak2904/current480/size8192/overflow0，
+各阶段记录保留。仅此映射三轮短测，不代表安全/异常/加密峰值或长期动态预算。
+固件静态分析沿用下节，详见parent-update-owner.txt首节。
+
 三轮周期切换候选（2026-11-03，基线026279020）
 stack-period-switch-20261103-r1：OPEN2416B，align32B/finish16B/backend request48B/
 endpoint poll80B。组件SRAM输入74510B/可写74496B（比旧显式两轮+240元数据），

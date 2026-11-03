@@ -1,3 +1,17 @@
+Normal parent-period switch observation
+  parent_update_evidence.period_switch_observation checks two actual80/160/80
+  update transactions, identities, fixed deadlines, native activation, public
+  CONFIGURE/START ordering and retirement. It is read-only and does not run RF.
+  analyze_control.py selects this scope for explicit period-switch metadata;
+  existing single-update campaigns retain their original observer. Main PCM
+  gates/FAIL remain unchanged. T poll is not a separate confirmed completion
+  timestamp; no cross-clock latency is inferred.
+  Python3 stdlib; input retained UART/build metadata, output independent JSON.
+  Run: python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_update_evidence test_control
+  No flash/reset/device changes. Hardware results, evidence and limitations:
+  docs/ws63_audio/parent-update-owner.txt, latest section.
+
 Explicit period-switch fixture (experimental; default OFF)
   Add --pcm-period-switch to the --pcm-reconfigure build command below.
   Runs three normal streams10ms/320B ->20ms/640B ->10ms/320B on one retained

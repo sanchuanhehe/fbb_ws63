@@ -279,8 +279,11 @@ def analyze(out, *, result_path=None):
             checks['period_switch_manifest']=bool(expected.get('pcm_period_switch_experiment'))==(b'pcm_period_switch=1' in data) and bool(expected.get('pcm_reconfigure_experiment'))
             checks['pcm_period_switch_acceptance_supported']=False
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
-        if expected.get('initial_parent_interval_us') is not None and pcm_session:
+        if expected.get('initial_parent_interval_us') is not None and pcm_session and not expected.get('pcm_period_switch_experiment'):
             boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role,period_us)
+        if expected.get('pcm_period_switch_experiment'):
+            from parent_update_evidence import period_switch_observation
+            boards[sn]['period_switch_parent_observation']=period_switch_observation(raw,native_role)
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row

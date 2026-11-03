@@ -1,3 +1,69 @@
+正常10→20→10两板实测（2026-11-03；固件源码afe504df4）
+===================================================
+已完成这一角色映射的正常周期切换短测，未达到M0～M5工程验收；总FAIL继续保留。
+首次实测为23121301=应用发起/G、23121305=被动/T，不推及角色交换或长测。
+
+真实执行与原始证据：
+- 两块分别烧录build-pcm-period-switch-node1-20261103-r2和node2-20261103-r1，
+  flash-pcm-period-switch-node1/node2-20261103-r1各自reset_exit/flash_exit=0，
+  记录哈希与下节候选相同；烧录成功不是完整Flash读回证明。应用分区0x230000，
+  原始ROM/Flash备份未改；仅这两块已授权设备操作，无中途复位。
+- control-pcm-period-switch-20261103-r1捕获60.108358687s（要求60s），完整窗口结束。
+  三轮每轮发起端3s：10ms/320B→20ms/640B→10ms/320B。公共代次1→3→5→7；
+  原生G epoch1/4/7、T epoch1/5/9，epoch本地所有，不要求两端数字相同。
+- G通过正常SDK请求80→160→80：两次API/通知status0，实际原生sequence更新；
+  T没有竞争SDK请求，观察实际激活。两端PARENT_RECONFIGURED均在对应公开CONFIGURE
+  成功之前，之后才OPEN/START。没有两端预写anchor或调试器注入参数。
+- 三轮标准wire两端逐字节一致且符合各轮profile，双方频道图也一致；原生readback
+  检查通过后才产生SERVICE_CHANNEL_READY。该日志不是完整env/SED寄存器转储，
+  不据此额外宣称所有硬件字段或异常注入边界均已验证。
+
+逐轮正式应用账本（含启动/停止边界，不能直接当稳态有效交付率）：
+轮次/格式              G提交/RX/数字消费       T提交/RX/数字消费       补零G/T
+0 320B/10ms            300/299/293             304/300/297             0/0
+1 640B/20ms            150/148/145             152/150/149             0/0
+2 320B/10ms            300/294/288             302/298/295             5/2
+- G总正式RX741，T748；应用内容错/重复0。每轮每端四个回调样本，共24个CRC独立
+  重建匹配；这不是每帧外部全载荷捕获。停止后未消费帧分别G6/3/6、T3/1/3并安全取消。
+- G公共状态拒绝3次均STOPPING，未放开停止准入；T0。T最后一轮无credit拒绝2，
+  其他队列/状态/过期拒绝0。原生第三轮RX坏状态G3/T2，status32897=0x8081；
+  未把未知状态命名为CRC、flush或具体射频故障。缺帧、补零和供给问题仍开放。
+- 六段TX提交=装载=退休=Host取完成，各轮free2、queued/inflight/done0，原生
+  TXPD/缓冲0；三轮正常终止ACK/接收计数匹配，两端最终native_disconnect1、
+  detach_failed0。安全退休仅证明资源可复用；全部750/758次TX结果仍UNCONFIRMED。
+- 两端schedule_loop峰值2904/8192B、结束current480、overflow0，阶段记录保留。
+  不是安全/异常/加密路径栈上界，也没有在此轮证明完整动态内存长期无增长。
+
+独立分析工具与结论边界：
+- parent_update_evidence.period_switch_observation新增作用域：三次准备、两次
+  正常父更新、对应generation/conn/epoch/sequence、固定2s、G真实SDK完成、
+  公开配置/开始顺序及最终退休。T无独立confirmed时间，poll可能早于缓存观测，
+  不把poll当完整结束时间，也不跨端相减或宣称音频时延达标。
+- analyze_control显式切换模式使用新作用域替代仅容纳一次准备的旧initial观察器；
+  原始主checks、总FAIL和各质量失败没有修改。正常父更新两板观察通过，三通道
+  wire/map、真实退休、回调样本通过；cycle_accounting因补零/拒绝质量条件失败。
+- 原control-result.json保留；independent-period-switch.json及-r2.json另存。
+  -r2增加父周期观察并取消错误作用域的单次initial观察，主checks与原结果完全一致。
+- period-switch-parent-tools-20261103-r3：195 Python测试通过。覆盖缺行、重复、
+  错误目标/代次/连接、旧观测/期限、未完成/未退休、全入口不借父更新通过PCM。
+  r2新增全入口夹具遗漏service_channel_audit，断言访问不存在检查项而失败；修正
+  夹具启用真实服务通道检查，未删除断言/放宽生产或验收。失败日志保留。
+
+复现（这些硬件命令会烧录/复位，仅限既定两设备；不能与占用同UART的实验并行）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-period-switch-node1-20261103-r2 --node2-build artifacts/ws63-audio/build-pcm-period-switch-node2-20261103-r1 --client-serial 23121301 --seconds 60 --full-window
+只读重放：python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+完整性：python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/period-switch-hardware-evidence-20261103-r1/evidence-index.json
+证据目录含原日志/固件manifest索引、独立结果、源码补丁、当前工具快照、summary，
+提交后commit.json固定本次工具/文档提交；实际固件源码仍afe504df4，哈希见下节。
+
+下一步：交换两板角色复测同流程；对第三轮的原生坏状态、credit拒绝及持续供给
+作分层定位，同时继续受控失败/软件启停/资源回收。之后还须恢复、安全/普通SLE、
+跨端时钟校准、1000次循环、1h/24h及原M0～M5全部门槛。本次只证明此映射完成
+正常双向三轮PCM和父周期切换，不开放5ms/2.5ms或新增无线模式，不扩大缓存/credit。
+
+此前候选构建记录：
+
 显式10→20→10端点与候选构建（2026-11-03；基线026279020）
 ========================================================
 本节替代此前“周期切换仅主机模型”的当前状态；M0～M5仍ACTIVE，未作新硬件验收。
