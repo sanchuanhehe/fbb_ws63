@@ -1,3 +1,59 @@
+首轮两板结果：资源正常，跟踪观测大量被忽略（2026-11-03；9f281907a）
+===================================================================
+下方候选现已安装到301G/node1、305T/node2；固件哈希仍为26951e5c…/a9cdef3c…，
+完整值见下方SDK节。flash-pcm10-playout-track-301/305-20261103-r1均reset_exit=
+flash_exit=0，写应用0x230000；镜像哈希匹配，不是独立Flash回读。没有修改时隙、
+60ms缓存或2credits。control-pcm10-playout-track-20261103-r1采集90.016897s，
+正常协议执行约60s双向PCM并停止/释放，原报告总体FAIL仍保留。
+
+                                 G301            T305
+提交/装载/原生退休/Host收回        各6000          各6003
+正式RX/实际数字消费               5997/5991       5999/5996
+补零/无credit拒绝                 2/0             1/1
+内容错误/重复/乱序/溢出/ISR回调   全0             全0
+原生坏RX状态                     1               1
+本地接收至消费最大驻留/us         67358           60528
+播放观测/忽略                    5997/5945       5999/5993
+累计前移/后移/us                  184/10          0/1
+RX水位/最终credit                 7/2             7/2
+Host栈峰/容量/B                   2920/8192       2920/8192
+
+正式回调4个有界CRC样本每端匹配，所有权各层对账通过；公共及原生池、TXPD、
+buffers均归零，T终止ACK1/G终止接收1，最终native_disconnect1/detach_failed0。
+最后6/3帧已回调但未消费，由停止取消，不能算播放成功。TX全部UNCONFIRMED，
+仍不能将资源退休当空口成功。本地时间verified=0，未进行E2E校准或完整SLE。
+
+当前失败及下一步证据
+- 新策略实际几乎停止更新，不能用观测账本语法通过宣布跟踪有效。检查任务顺序
+  发现playout_poll在sink_poll推进到期游标之前执行，而helper拒绝修改已到期
+  游标。理想Host模型会在每个消费deadline精确唤醒，真实任务还受通知/调度影响。
+  这是待验证的调度交互解释，当前日志未按忽略原因分类，不能宣称根因已证明。
+- playout-task-wake-negative-20261103-r1保留原生产core，仅在隔离测试副本移除
+  精确消费deadline唤醒、改为每次包到达运行任务，同一跟踪模型实际准入断言
+  失败（编译成功，exit=-6）。它说明现有模型对唤醒过于理想，不是精确真机回放。
+  下一步补任务唤醒/消费先后回归与忽略原因观测，修正未来游标调整，再重新测量。
+- T拒绝样本index4771，observed50773364us，public used2/credit0。最长ticket4770
+  submitted50753485、programmed50757109、returned50773829、collected50774138us；
+  拒绝时该资源仍在底层，返回比快照晚465us，DONE到Host取回309us，native持有
+  16720us、总驻留20653us。不能将此次拒绝只归因为DONE轮询拖延，亦不增加credit
+  掩盖。两端原生事件4784都出现status0x8081，与该ticket事件对应；这是关联，
+  不是根因证明或对未知TX位的命名。所有时间差均在同一T本地时钟内计算。
+
+离线报告修正及可复现性
+存档analyze_control.py独立重放与原control-result.json完全一致。原duration
+观察的one_boot=false源于未识别新增pcm_playout_policy后缀；不是两次真实启动。
+本次只接受fixed/bounded-local-phase-v1两个已知值，仍拒绝未知/重复/游离标记，
+原短测RX<1000门槛、TX成功门槛及内容/缺失/时长条件没有放宽。84个PCM证据测试
+通过。当前解析器回放仅改变两端one_boot及G的duration观察pass，T仍因提交拒绝
+formal_counts=false；总体FAIL及所有数值完全不变，零填充不计成功。
+证据目录playout-track-hardware-evidence-20261103-r1保存原始UART、两次独立回放、
+差异、烧录记录、负例源码/命令、只读哈希索引及本阶段提交映射。
+ python3 artifacts/ws63-audio/control-pcm10-playout-track-20261103-r1/analyze_control.py artifacts/ws63-audio/control-pcm10-playout-track-20261103-r1 --output /tmp/ws63-playout-original.json
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm10-playout-track-20261103-r1 --output /tmp/ws63-playout-current.json
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/playout-track-hardware-evidence-20261103-r1/evidence-index.json
+两次分析exit1是保留总体FAIL的正常结果。源码/固件、原日志不可互换；未交换角色、
+未做新长测/故障恢复/安全或完整SLE，M0～M5继续ACTIVE。以下“尚未烧录”为历史。
+
 接收端数字播放时钟跟踪实验（2026-11-03；基线c55366cf1）
 =====================================================
 目标是解决sustained-pcm.txt记录的本地消费驻留增长；不是新增无线模式，不将

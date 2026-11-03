@@ -7,6 +7,9 @@ devices. control_campaign records the selected policy; PLAYOUT_CLOCK counters ar
 checked separately by analyze_control and never replace PCM acceptance gates.
 test_host.py NEW --sanitize covers independent clocks, jitter, loss, wrap, restart
 and rebuffering in the real core. Details/commands/limits: docs/ws63_audio/playout-clock.txt.
+Duration evidence accepts only known source/playout suffixes on the unique BOOT;
+unknown, duplicate or detached tokens are rejected. This parsing support does not
+waive loss/rejections, old overall gates, or turn local slew into calibrated E2E.
 
 Local residence/deadline regression: test_host.py NEW --sanitize reuses test_audio
 for LOCAL100ms/+1us, before/after callback ownership, calibrated uncertainty,

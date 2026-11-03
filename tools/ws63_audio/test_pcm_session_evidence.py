@@ -579,6 +579,15 @@ class DurationEvidence(unittest.TestCase):
         marked=raw.replace(key,key+b' pcm_source_policy=half')
         for data in (raw,marked,marked.replace(b'\n',b'\r\n')):
             self.assertTrue(duration_observation(data,1,60000)['pass'])
+        for policy in (b'fixed',b'bounded-local-phase-v1'):
+            tracked=marked.replace(b'pcm_source_policy=half',b'pcm_source_policy=half pcm_playout_policy='+policy)
+            self.assertTrue(duration_observation(tracked,1,60000)['pass'])
+            self.assertTrue(duration_observation(tracked.replace(b'\n',b'\r\n'),1,60000)['pass'])
+            for invalid in (tracked+b'pcm_playout_policy='+policy+b'\n',
+                            tracked.replace(b'pcm_playout_policy='+policy,b'pcm_playout_policy=unknown'),
+                            tracked.replace(b'pcm_playout_policy='+policy,b'pcm_playout_policy='+policy+b' pcm_playout_policy='+policy),
+                            tracked.replace(b'BOOT x',b'BOOT x pcm_playout_policy='+policy)):
+                self.assertFalse(duration_observation(invalid,1,60000)['checks']['one_boot'])
         for data in (raw.replace(key,b'')+key+b'\n',
                      raw.replace(key,key+b'0'),raw+key+b'\n',
                      marked.replace(b'=half',b'=unknown'),
