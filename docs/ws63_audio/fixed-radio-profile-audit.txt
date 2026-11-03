@@ -1,623 +1,150 @@
-2026-11-03 最新复核（基线40be6e700；保留在途secure-SSAP工作区修改）
-本轮重新读取proposal、统一profile、CONFIGURE准入、peer子集、完整airtime和
-native转换，并核对本机create_es_task/update_sed指令及本地同步标准2382..2391。
-F1/F2已修复且未复发；不再次实施相同修复，不扩大能力，不改变无线参数或设备。
-125us有本机指令证据；23/46和44/88为指定完整PHY格式的表项；1500us保护、
-父周期整除及单段预留仍是当前适配模型，不是已证明的硬件/标准通用限制。
-peer精确匹配仅代表本机支持且符合已接受配置；宽度/airtime/实时窗口/事务代次
-仍独立校验。不支持配置提前拒绝，暂时资源不足保留OPEN/安装前复核。
-默认320B/10ms仍80/46/23；20ms/640B仅显式实验160/88/44、单个647B PDU，
-不代表分片/加密/所有PHY容量通过。5ms/160B、2.5ms/80B不加入能力。
-复用profile-switch-install-evidence-20261103-r1，203/203文件哈希重新核验通过；
-其中98组主机结果是已有模型，不是本轮重跑或新增两板验收。未重复运行实验。
-当前主线为secure-ssap.txt的正常鉴权后标准SSAP事务，保持60ms缓存、2credits。
-本次只读复核证据、精确源码/ABI哈希及命令：artifacts/ws63-audio/
-fixed-profile-review-20261103-r2/；用verify_evidence.py index核验其evidence-index.json。
-F3仍欠真实非法配置/资源故障注入、容量/分片/加密边界及完整SLE；M0～M5继续
-ACTIVE。旧失败、短测与长测不改，不以本次复核关闭任何硬件验收项目。
+WS63 PCM 固定无线参数：当前契约、证据与未完成项
+==============================================
+复核日期：2026-11-03；源码基线22210453fe0a1cd71fc5b46e36061896826afd8b。
+本工作包属于execution-plan.txt的持续M0～M5 goal，保持ACTIVE。
 
-固定参数审计：当前结论与增量（2026-11-03；源码复核f85ad4c17）
-=======================================================
-本问题继续纳入execution-plan.txt及当前M0～M5 goal，ACTIVE。没有运行中的实验
-被本次审计打断；未烧录、复位或改变生产参数。以下为当前状态，后文版本化章节
-保留历史证据，其中“尚未硬件验证/未交换角色”等描述仅适用于当时版本。
-
-本次增量：重新读取共享profile、CONFIGURE准入、proposal、peer编码子集及原生
-translate的保护/父周期检查；读取本地标准同步定义及原生125us指令，既有
-profile-switch-install证据203/203哈希通过。旧问题未复发，不重复实施F1/F2，
-也不为得到新提交重跑已完成的模型。下文98组是既有结果，不是本轮新测试。
-此前正在运行的一小时301G/305T基线已自然结束，存档分析器重放与原报告一致。
-两端正式RX359979/360000、资源归零；G补零20、T本地驻留100452us，仍不满足
-完整质量/时延验收。详见sustained-pcm.txt首节及pcm10-hour-completed-evidence。
-这只增加默认10ms的持续运行证据，不扩展20ms/分片/MIC/短周期能力，也不将
-本地时钟驻留或TX资源退休解释成校准E2E/空口确认。Goal仍ACTIVE。
-
-审计结论
-- 用户引用的proposal混合写法已由d9edef4eb（配置提前准入）和6d471ee6f（共享表）
-  修复，当前未复发。proposal只补事务instant，调用audio_ws63_pcm_proposal。
-- 默认v1只允许320B/10ms，80槽组/46槽事件/两向23槽；固定20ms实验v2只允许
-  640B/20ms，160/88/44槽。显式v3切换实验允许这两行，通过正常父周期激活后
-  完成CONFIGURE；不将640B池容量或编码器可表达范围当作能力。
-- 5ms/160B、2.5ms/80B仍拒绝。两行都不支持MIC、FEC、其他PHY/帧型、额外重传
-  或SDU聚合。20ms用单个647B PDU，不是已验证的真实分片能力。
-
-来源分级（本轮直接复核）
-字段/约束                       结论和证据
-125us原生单位及gap              create_es_task +0x40..0x54读取env108/104乘125；
-                               update_sed +0x50..0x60设置SED186低7位125。
-                               当前适配限制，不推出所有硬件模式只能用125us。
-最大偏移包含完整帧、间隔和对齐   本地T/XS10002-2025同步§6.5.2.2，提取文本
-                               2382..2391；标准不是固定要求23或44槽。
-23/46、44/88                    GFSK1MHz type1/A3、CRC24、无MIC/FEC/导频，
-                               完整327/647B分别2722/5282us，加125us后向槽
-                               取整。版本受控工程表，不是通用airtime公式。
-1000+500us保护、相位20tick       历史实验/保守调度模型；未证明是标准常数或芯片
-                               不可变边界。不能为短周期删除。
-组周期整除父周期、单段窗口       当前follow-parent模型限制；OPEN和安装时重查
-                               父占用/phase/map/protection/时间/资源，不省略。
-单事件、新包1、flush1、反馈26/7  当前本机适配子集；不推导未知TX位语义、自动
-                               重传或对端应用交付。TX仍UNCONFIRMED。
-原库libbgtp.a本轮SHA256与已有ABI记录一致：
-017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
-原始反汇编和标准提取路径/哈希列于本次evidence-index.json及后文，不套用参考芯片单位。
-
-能力→事务→安装的检查仍分层
-- 属性maximum、owner容量来自profile；CONFIGURE在发布AP前检查静态格式/QoS及
-  双AP周期/group/set一致性。不支持提前拒绝，完整/分步回滚不变。
-- peer_supported仍编码后精确比较，这是“本机支持且符合已接受配置”，不是
-  标准合法性全集；wire字段合法性、完整airtime、运行资源、LLCP代次各自检查。
-- 原生从同一accepted wire推导plan/config，在首次调度前读回env/SED。动态资源
-  不足仍单独失败，不扩大能力；无法预先确定的父链存活/占用必须实时重查。
-
-本次新增回归（不重复生产修复）
-既有profile到installer模型分别编译10ms/20ms；新增同一WS63_AUDIO_PCM_PERIOD_SWITCH
-构建连续10→20→10安装，复用既有test_native_config.c，不复制工具或另造installer。
-两种G/T角色、每轮8类安装损坏，实际profile→wire编解码→peer子集→translate→
-安装读回→调度边界；独立预期来自本轮period，不能误用默认10ms。周期之间只做
-正常模型destroy/unbind，复用同一句柄，不reset/deinit。检查组/事件/先发偏移/
-预留/事件数及SED实际值，损坏不调度且释放环境/binding。父、时钟、厂商构造及
-RX绑定仍为模型，不模拟完整SSAP父周期激活、RF和异步ISR竞争。
-
-python3 tools/ws63_audio/test_host.py host-profile-switch-install-20261103-r1 --sanitize
-结果：98/98主机组通过（ASan+UBSan，既有LSan环境限制关闭）。保留默认及固定20ms
-测试；容量、MIC、槽对齐、非对称组合、运行父窗口不足、配置回滚等既有测试也通过。
-本次无SDK重构、无新固件，不能把这98组计为新增硬件通过。
-证据：artifacts/ws63-audio/profile-switch-install-evidence-20261103-r1/
-含源码快照/差异、所读证据哈希、主机命令/日志/JUnit、summary及只读verification。
-用git log -- docs/ws63_audio/fixed-radio-profile-audit.txt定位包含本记录的提交；
-同目录commit.json记录最终提交及源码核对，固件来源仍afe504df4。
-
-已有硬件与未完成项
-- e0e008758提交了同固件第二映射305G/301T，60.134s采集内三轮各3s；前一映射
-  301G/305T也完成正常80→160→80父周期、wire/map一致、正式回调及每轮退休。
-- 第二映射G/T正式RX744/750，补零1/0；第一映射741/748、补零5/2。
-  第二映射无提交credit拒绝，不能据此解释或关闭第一映射第三轮拒绝/长持有问题。
-  20ms依然实验，全部TX结果未知、全局FAIL保留。详细固件哈希、日志和命令见
-  parent-update-owner.txt及period-switch-swapped-evidence-20261103-r1。
-- F1/F2修复保持；F3只完成上述模型与短测。受控无线非法配置/资源故障注入、
-  分片/容量边界、加密、所有应用/无线独立角色组合、持续供给/自动恢复、校准
-  时延、完整SLE和1h/24h/1000启停/100恢复未完成，M0～M5门槛不变。
-下一步仍沿主线定位供给/原生坏状态、期限及异常退休；本审计不扩展短周期或自适应。
-
-以下为历史阶段记录：
-
-周期切换候选接入（2026-11-03；基线026279020）
-新增显式--pcm-period-switch，把原两行表接正常三轮10→20→10配置/父周期激活。
-SDK全组件开关及实际链接调用边通过；每轮窗口/样本/标准wire使用自身period/bytes。
-默认10ms与固定20ms仍单行；时隙、保护、整除和原生资源检查未放宽。候选尚未
-硬件验证；不能把编译成功或97主机组当作动态无线支持验收。详见parent-update-owner.txt。
-
-当前增量（2026-11-03；基线5ac29cb48）
-====================================
-已复核最新proposal委托统一表；旧任意QoS拼23/46没有复发。本次再次读取同步标准
-2382..2391及本机create_es_task +0x40、update_sed +0x50..0x60，来源分级不变。
-默认10ms/实验固定20ms仍各自单行；父周期整除、相位、1500us保护、容量与事务
-检查全部保留。peer精确编码比较表示本机支持且已接受的子集，不代表标准合法性全集。
-
-本次小里程碑是CONFIGURE协调器等待真实父周期激活，避免仅改profile就让配置成功
-后在OPEN发现父周期不符。双行代码仅主机模型显式编译；尚未接SDK/端点，不作为
-固件能力开放。详见parent-update-owner.txt首节：96主机组和默认SDK通过，无新硬件。
-不重复既有共享表/原生安装模型，也不把两板同格式重配置短测当10↔20通过。
-下一步完成显式三轮端点/工具及实际SDK调用边，再独立硬件验证。F3/M0～M5仍开放。
-
-以下为此前阶段记录（其中“当前/下一步”以本节和execution-plan.txt为准）：
-
-当前审计与贯通回归（2026-11-03；最近源码复核cb71d1584）
-=================================================
-本问题属于execution-plan.txt的M0～M5持续goal，仍ACTIVE。以下为当前结论，
-后文带版本的阶段记录保留当时状态，不表示已完成新的能力或硬件验收。
-
-本次再次核对当前proposal/configure_admit、共享表、原生125us指令及同步标准文本，
-旧任意周期拼接23/46未复发，以下来源分级和限制不变。791b8973c的profile到实际
-安装模型已完成，不重复实施。当前增量是显式同格式重配置端点与媒体代次绑定，
-见configured-session-channel.txt首节；90主机组/两端候选构建仍不是硬件通过。
-下一步的多通道账本与两板正常重配置必须完成后，才考虑父周期切换；不开放5ms、
-2.5ms或同构建10↔20。最近硬件FAIL继续保留。原始profile贯通验证基线为4a35f3460。
-
-一、源码结论与参数来源
-- 用户指出的任意QoS周期拼接23/46已由d9edef4eb、6d471ee6f修复；2611170e8
-  又将配置准入限制到实际准备的父周期。本次复核未发现该旧写法重新引入。
-  service_channel::proposal只生成动态instant，静态部分交给audio_ws63_profile。
-- 默认构建320B/10ms：组80槽、事件46槽、两向各23槽；显式20ms实验640B：
-  组160槽、事件88槽、两向各44槽。每构建只接受一行，未开放同构建10↔20。
-  5ms/160B、2.5ms/80B均不支持。640B池容量不能代表通用无线能力。
-- 标准要求：最大偏移含完整传输时长、后续间隔及槽对齐，事件跨度为两向偏移和。
-  本次直接复核本地T/XS10002-2025 §6.5.2.2；下方文本行号已纠正为2382..2391。
-  旧2187..2195实际是异步章节的相似定义；保留本纠正记录，不把异步行号当同步证据。
-- 本机静态证据：abi-native-install-r2/evt_task_gle_iob_create_es_task.asm
-  +0x40..0x54读取env108/104并乘125；update_sed.asm +0x50..0x60把SED186低7位
-  设为125。支持本机时间换算及现有间隔安装限制，不证明所有模式或硬件性能。
-- 23/46、44/88是版本化适配表，非标准固定值：GFSK1MHz、type1/A3、无FEC/导频、
-  CRC24、无MIC，完整327B/647B PHY分别2722/5282us；加125us后向125us槽取整。
-  包含当前7B周期布局，不能只按PCM载荷或裸数据率缩放。具体公式和历史来源见后文。
-- 前1000+后500us保护、instant相位20tick、父周期整除、整段放进相邻父事件间，
-  都是当前保守适配模型/实验选择，未证明是标准要求或不可变芯片边界。保留检查。
-  单事件/单新包/flush1、共享PID/CRC和固定反馈也是当前子集，不代表通用重传能力。
-  T安装额外4tick接收提前量在native转换中保留，不能误算成新增业务发送机会。
-
-二、能力、协商、执行及失败语义
-- CONFIGURE发布AP之前执行静态准入及跨AP一致性检查；不支持组合提前拒绝，
-  维持完整/分步配置失败回滚。公开backend的CONFIGURE也调用同一格式准入。
-- peer_supported比较共享表的标准编码，含已接受组/集合及双向参数；这是本机支持
-  的已接受事务子集，不是所有标准合法配置的判定。编码宽度、完整airtime、父链
-  资源/相位、LLCP事务和代次仍分别检查。合法但未实现的模式不因本次工作开放。
-- OPEN及实际安装前复核存活父链、时间、频道图、保护状态与资源。BUSY/RESOURCE
-  不能改成永久格式不支持；静态通过也不保证此刻有窗口。底层原生入口保留诊断
-  几何能力，不应绕过正式服务子集而成为公开能力声明。
-- READY CONFIGURE的发起端退休协调已加入；被动跟随、父链保留和周期更新尚未
-  全部贯通，故不移除每构建单周期限制。20ms已有正式回调短测，但补零等失败保留。
-
-三、本次小里程碑与验证范围
-生产无线实现、线上参数、设备固件均未改。本次补齐此前分开的“profile→translate”
-及“手工native config→安装”之间的贯通验证：
-- 复用test_native_config.c构造模型，新增10ms/20ms两种独立编译目标；真实共享表
-  →标准wire编码/解码→peer支持检查→start_negotiated→真实translate/安装/读回。
-- 在原生调度调用边界独立核对env100/104/108/74/76/346及SED事件间隔、偏移和
-  事件数。两种G/T角色分别验证，T预留含4tick提前量。
-- 八类故障：syncword、加密位、事件数、频道图、组周期、先发偏移、SED事件间隔、
-  reservation。均在调度前拒绝，无残留原生环境、无RX绑定，未发布部分配置。
-- 父/时钟/RX绑定及厂商构造函数仍为模型；不是实际RF、ROM或控制器执行证明。
-  既有容量/MIC、对齐、双向不对称、不同group/set、配置回滚、实时父窗口不足、
-  生命周期回归随完整主机套件通过，不把新模型称为两板通过。
-- host-profile-install-20261103-r1：89/89 ASan+UBSan通过；LSan因既有运行环境
-  限制关闭。命令：python3 tools/ws63_audio/test_host.py NEW --sanitize。
-  result.json保存实际命令、来源提交及差异哈希；目录保留源码/头文件快照、tests.xml结果。
-- 本次无SDK固件构建、无烧录/复位/新硬件测试，故无新增固件哈希。板上最近固件
-  仍为56fba734的10ms候选，哈希及真实FAIL见configured-session-channel.txt首节。
-- 原始输出/源码补丁/标准与ABI文件哈希：artifacts/ws63-audio/
-  profile-install-evidence-20261103-r1/{summary.json,source.patch,evidence-index.json,verification.json}。
-  只读校验：python3 tools/ws63_audio/verify_evidence.py index EVIDENCE/evidence-index.json。
-  本节源码提交为包含本记录的小里程碑提交，用git log -- docs/ws63_audio/fixed-radio-profile-audit.txt定位。
-
-四、仍未完成（保持F3及M0～M5开放）
-两板异常配置/容量/安装失败的受控注入、真实分片及加密容量、安全、完整SLE，
-同父链10↔20正常切换、稳定交付、跨端时钟校准及1h/24h/循环/恢复验收均未完成。
-不以本次89主机组扩展PHY、MCS、FEC、MIC、重传或5ms/2.5ms能力，不放宽原门槛。
-下一步沿既定顺序补被动会话跟随/父链保留和正常重配置，之后再作独立两板验证；
-当前缺帧/credit及TX结果未知仍按原证据保留，不能用修改时隙掩盖。
-
-历史复核（2026-11-03；固件/源码587ff4b7f）
-============================================
-本次提醒已对照当前源码复核，原问题的F1/F2修复继续有效，没有重复修改或删除
-约束。证据摘要及所读源码SHA在source-lead5-hardware-evidence-20261103-r1/
-profile-review.json。具体实现提交：d9edef4eb配置提前准入、6d471ee6f统一表、
-2275e5e3a显式20ms实验、2611170e8按实际准备的父周期限制配置。
-
-- service_channel::proposal仅生成事务instant并委托共享profile；CONFIGURE在
-  发布AP前检查静态组合，peer_supported比较同一表的编码子集。后者不是通用
-  标准合法性判定；wire、plan、native资源/读回、事务代次检查分别保留。
-- 默认仅320B/10ms、23/46；实验构建仅640B/20ms、44/88。一次构建不能先接受
-  另一周期再在OPEN失败。5ms/160B、2.5ms/80B仍不开放。池容量不代表无线能力。
-- 125us为已核验本机单位；23/46和44/88是指定完整PHY格式的版本化预算。
-  1500us前后保护、父周期整除和单段放入父事件间仍是当前适配策略；没有将其
-  描述为标准要求或不可变芯片极限，也没有为短周期移除检查。详细来源见下方。
-- 已有主机覆盖容量、MIC、槽对齐、非对称/不支持组合、运行资源不足、配置回滚
-  及原生安装读回；本轮没有把既有模型重复算成新增硬件通过。
-
-已开始的20ms源时相实验现完成90.201s采集、约60s双向正式PCM。只把初始源准备
-提前量从10ms改为5ms，SDU仍20ms，未改无线160/88/44。两端收到3000帧，G补零1，
-TX未知、原FAIL保留，详见startup-supply.txt新增硬件节。这个结果不扩展profile。
-F3两板非法配置注入、真实分片/容量/安全边界、同父链10↔20正常重配置继续开放。
-正常重配置还需处理READY配置入口、父参数事务、旧资源静止及迟到事件隔离，
-不能仅把profile改回同时接受两行。M0～M5 goal保持ACTIVE。
-
-以下为历史阶段记录：
-
-最新源码复核与硬件证据索引（2026-11-03；HEAD 1dd09e63e）
-=======================================================
-本问题已纳入execution-plan.txt的M0～M5持续goal，保持ACTIVE，不重复旧修复。
-本次重新读取core/audio_ws63_profile.c及platform/ws63_service_channel.c：proposal
-委托统一表，CONFIGURE、提案、peer子集共用本构建周期准入；peer精确编码比较
-仍代表“本机支持且符合已接受配置”，不代表所有标准合法性。运行资源检查保留。
-默认320B/10ms；显式实验640B/20ms及44/88，不能在此构建先接受10ms再OPEN拒绝。
-标准字段/完整airtime、当前平台子集、实时父链资源及事务身份仍是分别检查。
-下面125us、23/46、1500us、父周期整除的来源分级仍有效，没有删除约束。
-
-下节的“新候选未烧录”是当时记录，当前硬件进展以本节及fault-recovery.txt为准：
-2611170e8和后续684be338均已作实验硬件验证。最新同一684be338固件分别受控
-复位G、T，两轮180s连续采集，各完成恢复后约60s正式640B双向会话和安全退休。
-两轮仍有补零，原FAIL保留；并非稳定20ms能力、正常10↔20重配置或完整分片/
-安全/容量边界通过。实验不修改默认10ms基线，5ms/2.5ms不加入能力。
-证据：start-fault-hardware-evidence-20261103-r1、
-start-fault-server-hardware-evidence-20261103-r1，分别67/91项文件哈希；详细
-固件SHA、命令、正式回调和资源结果见fault-recovery.txt，勿用编码成功代替空口。
-固定参数剩余工作：两板非法配置拒绝注入、真实容量/分片/加密边界、同父链正常
-重配置；不因完成共享表和主机回归关闭F3或M0～M5。
-
-以下为历史阶段审计及验证记录：
-
-复核及部署周期准入修正（2026-11-03；基线 c4ebbf7cf）
-===================================================
-本节替代下方“实验构建同时接受两行”的当前描述，保留历史证据。M0～M5 goal ACTIVE。
-工作前 git status 仅有既存 .gitignore 和20个 iso_probe 未跟踪工具，本阶段未触碰。
-检查宿主进程没有在运行的构建/烧录/采集；本阶段仅主机验证及串行构建，未访问设备。
-
-审计结论：
-1. 用户指出的 proposal 混用任意QoS与23/46已在d9edef4eb、6d471ee6f修复，
-   不重复实施。当前服务通过audio_ws63_profile统一静态准入、提案和peer子集；
-   native继续从同一wire构造/读回安装。125us单位及23/46完整帧计算依据见下文。
-2. 23/46和实验44/88是对应327B/647B完整PHY帧的版本化选择，不是标准固定值、
-   芯片极限或通用airtime计算。1000+500us保护、父周期整除、整段放在父事件间
-   是现适配模型限制；没有删减。PHY/MCS/FEC/导频/MIC/反馈/flush未扩展。
-3. 新发现剩余不一致：实验profile仍允许10ms/320B，而audio_control阶段6调用
-   parent_prepare(connection,AUDIO_WS63_PCM_DEFAULT_PERIOD_US)，实验常量为20ms。
-   parent_prepare按代次固定interval，再改period会返回STALE；native又要求
-   group_interval % parent.interval_ticks == 0。80 % 160不成立，不能先配置成功
-   再等待OPEN失败。旧test_service_channel_20ms的cycle(320,10000)在setup时同步
-   伪造80tick父链，故只证明底层模型支持，并未覆盖真实启动路径。
-4. 保守修正：profile查找先要求period等于本构建的父链准备周期。默认仅320B/10ms；
-   显式--pcm-20ms-experiment仅640B/20ms。正式CONFIGURE、公开backend配置、提案
-   和peer支持检查共用该限制。10ms基线由默认构建保留，诊断native几何模型仍可
-   验证两行；不是删除基线，也不是声称完成同父链10↔20重配置。
-5. 标准PCM最大SDU字段仍是容量上限，没有用私有字段表示周期列表。它不承诺所有
-   小于上限的长度或周期。不可用组合通过正式QoS拒绝0x87、detail3，在发布AP前
-   拒绝；成功接受静态组合后，OPEN/安装前仍独立检查实时父链、相位、容量及资源。
-6. backend原来对每个操作检查无线格式，收紧实验周期后会错误拒绝DISCOVER携带的
-   引擎初始10ms格式。本次改为CONFIGURE执行无线准入，其他操作仍检查PCM结构，
-   并由原状态机/已接受配置/owner资源屏障约束。未放宽对端wire或原生安装校验。
-
-验证与复现（主机、构建和硬件分列）：
-- 新正式CONFIGURE回归在修复前失败，保存host-profile-parent-policy-before-20261103-r1。
-  修复后实验双角色的10ms请求返回0x87/3，无AP发布、无原生OPEN、无队列请求，
-  proposal失败保持输出；640B正式服务模型收发、停流/释放继续通过。
-- 公开接口在DISCOVER后拒绝另一周期，不调用服务配置、不新增abort；随后正确配置、
-  开始/恢复/停止模型继续通过。默认10ms对照、分步回滚、容量/时隙/保护/MIC、
-  父窗口不足和安装读回等既有覆盖保持。主机不等于空口验证。
-- host-profile-parent-policy-20261103-r3：85/85 ASan+UBSan通过。
-  r1暴露DISCOVER误用无线格式检查；r2新增断言误将跨场景累计abort要求为0，
-  改为本次请求前后不变后r3通过。失败记录全部保留，不隐藏实验历史。
-  命令：python3 tools/ws63_audio/test_host.py NEW --sanitize。
-- 三份SDK构建均exit0，包含正常链接审计、ELF/map/signed固件和源码快照。
-  tools/ws63_audio/README.txt的Explicit640B/20ms段有完整构建命令；默认构建省略
-  --pcm-20ms-experiment，两个实验分别--control-node 1、2，串行执行。
-  所有完整实际命令也在各manifest.json及下述summary.json中，不要求重建旧目录。
-- stack-parent-policy-20261103-r1：选定OPEN路径2432B；backend request入口32B。
-  组件SRAM输入段75839B（可写75825B），与c4ebbf7cf相同；代码/只读非SRAM112527B。
-  不是整个RAM、ROM/间接调用/上下文/异常路径的完整峰值证明。
-- 新固件尚未烧录；本阶段新增硬件结果为“未执行”。既有640B正式回调短测及失败
-  记录不转移为此候选通过。没有修改原pcm_tx_success、UNCONFIRMED或M5门槛。
-
-证据根 artifacts/ws63-audio/：
-profile-parent-policy-evidence-20261103-r1/{summary.json,source.patch,evidence-index.json,verification.json}。
-5131项文件SHA256匹配；只证明列举文件完整性，不证明无线成功。源码对应本节同次
-本地提交（git log -- docs/ws63_audio/fixed-radio-profile-audit.txt），基线及补丁已归档。
-签名固件SHA256：
-- build-pcm20-parent-policy-node1-20261103-r1
-  4ec7eaa53d9fbbb54ec1fe4ebc7d259603f047d34b8bd2fa2218f265e8017b3a
-- build-pcm20-parent-policy-node2-20261103-r1
-  adda02e9085329ecbcd6a83577f14707119f247791bd43051cf4a3d0c80aa318
-- build-pcm-parent-policy-baseline-20261103-r1
-  c8945b861693b4f86f61443401c2ede1f033355d4b042cdbb054d3084d8df2b9
-
-仍未完成：两板空口非法配置拒绝及新候选回归；同父链10↔20正常重配置；640B真实
-分片/容量全边界、恢复稳定性、安全、完整SLE、时钟校准和M0～M5长测。
-5ms/160B及2.5ms/80B仍不支持，不能靠删除父周期/相位/保护校验开放。后续先复用
-已完成的角色与错误观测成果，继续受控恢复/报告顺序验证；TX字段审计保持独立。
-
-以下为历史阶段记录：
-
-最新复核与适用范围（2026-11-03，源码5e90a54f1）
-================================================
-本节替代下方69f1464d的“当前”摘要；历史原始结论和证据保留。
-固定参数工作包继续属于execution-plan.txt中的M0～M5，不另立完成目标。
-
-已核对当前platform/ws63_service_channel.c的configure_admit、admit、proposal，
-core/audio_ws63_profile.[ch]与test_ws63_profile.c：原proposal混合任意QoS周期和
-固定23/46的写法已经移除。静态组合在CONFIGURE发布前拒绝；OPEN仍复核状态，
-native构造/安装前复核父链、相位、容量和资源。不能为短周期绕过后者。
-
-版本和真实状态：
-- d9edef4eb：配置阶段纯策略及跨AP组/集合拒绝与失败回滚。
-- 6d471ee6f：统一基线表，能力/准入/提案/peer支持检查共用约束；默认320B/10ms。
-- 2275e5e3a：仅--pcm-20ms-experiment显式开放第二行640B/20ms；647B完整PDU，
-  44/88槽，需真实20ms父链。TX/RX容量取已接受wire，端点持有格式。
-- 32714be4d、5e90a54f1：显式配置驱动观测与独立重放，保留原FAIL和未知TX。
-  85/85 ASan+UBSan主机组、默认PCM/实验两端/非PCM构建是既有结果，未重复执行。
-
-不是新增通用airtime模式。23/46依据完整327B帧2722us+125us间隔取整，44/88
-依据完整647B帧5282us+125us间隔取整；不是按PCM字节数线性缩放。125us本机
-单位、保护1000+500us、单事件/单新包/flush1、父周期整除及单段预留的证据层级
-沿用下方原始审计。其他PHY/MCS/FEC/导频/MIC组合不开放。5ms/160B、2.5ms/80B
-仍被拒绝；缓冲池640容量不代表正式能力。默认构建不会声明实验20ms支持。
-
-peer按共享表编码精确比较，意为本机支持的已接受配置子集，不能称为通用标准
-合法性。wire合法性、plan完整预算、实时资源以及事务/代次分别校验；未放宽。
-不对称10/20、不同group/set及已知不支持配置提前拒绝；暂时父资源不足不由
-静态配置策略永久拒绝。表允许的组合也必须在实际生效前重新复核资源。
-
-新增硬件证据的当前边界：同一候选G305/T301两轮60s确有640B正式应用回调，
-父链真实80→160、协商160/88/44，两向资源最终归零。但两轮均补零3/1、T拒绝1，
-并在晚事件重复原生RX错误；不能声明稳定支持、正常10↔20重配置或M5通过。
-固件哈希、完整命令、日志及独立结果见pcm-configuration.txt首节及
-artifacts/ws63-audio/pcm20-hardware-evidence-20261103-r1/。同固件角色交换
-已完成G301/T305的60s观测：回调2997/3000、补零2/0，仍未通过稳定性验收。
-详见pcm-configuration.txt首节及pcm20-swapped-evidence-20261103-r1；不把既有
-基线角色交换结果借给640B候选。
-
-后续顺序：固定候选角色交换及错误定位；同父链10↔20正常重配置；空口异常配置
-拒绝、分片/容量/安装边界；原M0～M5恢复、安全、普通SLE、校准和长测。5ms及
-2.5ms不自动进入能力表。主机模型、构建、两板RF和第三方结果始终分开。
-
-较早阶段摘要与原始审计如下：
-
-当前审计结论与里程碑状态（2026-11-03，源码69f1464d）
-======================================================
-已按本次提醒复核最新源码；下方各带日期章节保留当时证据，不把历史“待完成”
-覆盖到当前状态。当前goal继续ACTIVE；没有扩大M0～M5验收范围或放宽门槛。
-
-F1已实现：audio_ws63_profile.[ch]提供唯一正式无线行；service_channel::proposal
-只加入事务ID/instant，不再用任意QoS周期拼接23/46。能力、静态配置准入、提案、
-peer支持子集共用该契约；native仍从接受的wire构造plan并核对实际安装。
-F2已实现：CONFIGURE在发布状态前检查平台支持和跨AP group/set一致性，失败
-按完整/分步配置语义回滚；动态父链/资源约束仍在OPEN及安装前重新核查。
-F3部分完成：主机覆盖容量/MIC/槽对齐、不对称、不支持组合、父窗口不足、回滚
-及安装读回；固定profile两种G/T映射各60s基线已完成。无线异常配置注入、完整
-边界及安全/SLE/长测仍未完成。最新端点候选69f1464d仅G305/T301作60s回归，
-不能借用旧profile角色交换结果宣称这一候选已完成全部映射。
-
-23/46是327B完整PHY帧2722us，加125us间隔后向125us槽取整的基线选择；
-125us原生单位已有本机证据，1500us前后保护及父周期整除/整段预留是保守适配
-策略。它们均不是通用无线能力声明，不以删除检查实现短周期。
-peer精确编码比较仍保留，但语义明确为“本机支持且与已接受配置一致”；标准
-字段合法性、完整时隙预算、运行资源、事务身份由不同层检查，不能相互替代。
-
-正式服务仅声明320B/10ms。端点640B/20ms、44/88槽及父20ms窗口已有主机模型，
-尚未接成正式无线能力；5ms/160B、2.5ms/80B仍未支持。AUDIO_MAX_SDU=640只是
-池容量。后续显式候选需同时接通profile、父链、TX/RX容量和实际调度，单独验证
-分片/容量、正常重配置；不以编码成功或裸数据率推算替代硬件证据。
-最新原始证据和独立校验见pcm-configuration.txt的endpoint-period硬件章节。
-该回归整体FAIL和TX UNCONFIRMED保留，不等同PCM未交付，也不计M5通过。
-
-两板阶段更新（2026-11-03）
-========================
-6d471ee6f候选完成两种G/T映射各60s正式PCM，G/T回调5999/6000、消费5993/5997，
-补零/内容错误/重复/ISR回调均0，池归零/credit2，父链正常退休。原总FAIL保留，
-TX仍UNCONFIRMED；不计校准时延、安全、完整SLE或M5通过。详细命令、固件哈希、
-证据和未覆盖项见fixed-profile-hardware.txt。F3空口异常配置注入仍待执行。
-
-观测工具修正（2026-11-03）
-==========================
-6d471ee6f固件首轮硬件日志含radio_profile字段，原commissioning.py的
-OPEN_TIMING正则不识别该字段，导致records=[]。现允许明确的v1格式或历史无
-版本字段格式；未知版本、额外字段、重复记录、错误顺序和IRQ仍被拒绝。
-33项commissioning/PCM证据工具测试通过，日志profile-log-parser-20261103-r1.log。
-首轮原始control-result.json保留；independent-replay-current.json只修复该
-观测的解析，所有主checks逐项不变，总FAIL仍保留。没有修改PCM门槛或固件。
-硬件原始目录control-pcm-fixed-profile-20261102-r1；两角色结果另行汇总。
-
-统一基线配置表（2026-11-02，F1 小里程碑）
-========================================
-基于d9edef4eb的提前准入修复。core/audio_ws63_profile.[ch]现在是正式服务的
-ws63-pcm-gfsk1m-v1静态无线配置契约。此表仅有320B/10ms对称双向行，不通过
-任意QoS周期除125后拼接旧23/46。新组合必须显式新增版本和验证，不能改几个
-常量便开放能力。下方F2及原始审计为历史记录。
-
-实现贯通：
-- 服务能力maximum、owner上限、公开backend格式限制、父链目标周期来自同一
-  profile头文件；CONFIGURE与OPEN使用其静态准入，组/集合必须一致。
-- proposal复用该行，动态部分仅为已接受事务的组/集合、共享ID及未来instant。
-  全部静态检查成功后才写输出。输出不依赖结构体padding，失败保留原值。
-- peer_supported使用同一行的标准编码作精确子集匹配，接受对端合法ID/instant，
-  不将这个匹配命名为“标准合法性”。字段宽度/保留位由wire codec检查，完整
-  airtime/几何由plan检查，父链资源/相位/更新FSM由native在构造及发布前检查，
-  代次/所属OPEN事务由既有owner/LLCP检查。未放松任一层。
-- 移除peer_profile为构造本地提案而临时创建的整份假parent。接收容量、提交
-  长度和TX通道上限也引用profile；native从同一协商wire生成plan/config并在
-  首次scheduler前读回关键env/SED。诊断通用native入口仍可模型化其他组合，
-  不得将其AUDIO_MAX_SDU=640当成正式服务能力。
-- 1000us前保护、500us后保护和125us gap集中命名；父周期整除、整个预留在
-  相邻父事件之间、动态占用和实时复核全部保留。OPEN_TIMING增加
-  radio_profile=ws63-pcm-gfsk1m-v1，既有wire/原生观测继续记录真实值。
-- PCM端点仍为原有固定基线发生器；未扩展采样格式、源码周期策略或加密。
-  此表不是通过认证的无线能力数据库，不能用于推断其他PHY/FEC/MIC组合。
-
-验证：host-fixed-profile-20261102-r3的81组ASan/UBSan全部通过。
-新ws63_pcm_supported_radio_profile覆盖完整PHY2722us、含gap取整23槽、46槽
-总跨度；327B+4B MIC需2754us，超过2750us纯帧预算，不能默默开启加密。
-330B/2746us及331B/2754us是算术边界测试，不声明支持相应载荷。
-覆盖不对称SDU/PDU/ID、槽/间隔、帧型/带宽/导频/CRC、flush/新包数/反馈、
-组/集合、5ms/2.5ms/640B拒绝及失败输出不变。native_start测试独立历史wire
-与本表编码逐字节相等，再验证实际translate配置为23/46（T预留含4槽提前量）。
-既有native配置安装/读回失败、父窗口不足、pending更新、MIC拒绝、迟到发布、
-配置完整/分步回滚模型继续通过。模型结果不是RF支持或端到端时延验收。
-两端PCM及非PCM控制构建结果、链接检查、源码哈希存于本阶段索引；新增检查
-确认CONFIGURE/OPEN/peer均链接到共享profile。栈审计OPEN选定路径2432B，
-proposal32B，peer_supported320B；组件SRAM74810B。均不是完整栈/RAM上界。
-
-证据根artifacts/ws63-audio/：
-- host-fixed-profile-20261102-r3；stack-fixed-profile-20261102-r1。
-- fixed-profile-evidence-20261102-r1/{evidence-index.json,verification.json}。
-- build-pcm-fixed-profile-node1-20261102-r1，signed SHA256
-  7cde24203c9a7b033ac6e531eca968d9e8df88238d7f5e78840c2bd513ab0ee9
-- build-pcm-fixed-profile-node2-20261102-r1，signed SHA256
-  c539b2d688bc1b1b9e5772ebeda369b6b01fe2072952b4e79de7a8434210c5e7
-- build-control-fixed-profile-20261102-r1，哈希及完整构建命令见manifest。
-复现命令与下方F2相同，使用本阶段NEW目录名。构建manifest为d9edef4eb+保留
-源码差异；该说明与实现同次提交，可用git log定位。此前基线固件/原始失败记录
-未覆盖；本章节仅主机/构建/静态结果，后续硬件结果独立追加。
-未完成：F3两板配置拒绝注入/角色交换与完整安装边界硬件核验，20ms/640B的
-真实分片及正常重配置，5ms/2.5ms候选、安全、完整SLE及原M0-M5全部验收。
-
-配置准入修复（2026-11-02，F2 小里程碑）
-======================================
-以61c20880e审计为基准，先修复确定的晚拒绝问题；下方原始审计及失败证据保留。
-F1统一版本化无线profile仍待完成，本次没有扩展参数或修改23/46/1500us基线。
-
-实现：audio_as_plan_configure_checked在完整候选形成后、提交前调用纯配置策略；
-owner把同事务此前已接受的另一AP或已有AP传给策略，并以dispatching阻止回调重入。
-ws63_service_channel的CONFIGURE和OPEN共用single_profile/same_group检查，
-不兼容组/集合用QoS拒绝0x87、information=3反馈。完整拒绝清空候选，分步QoS
-失败保留之前metadata/codec；响应缓冲不足不发布任何AP。解绑清除策略指针。
-父窗口、pending更新、实时容量仍在OPEN及安装前复核，不混成永久“不支持”。
-
-复现已改变：CONFIGURE=01020100028703，AP groups=1,0 present=7,0；
-OPEN=0202010c020c，queued=0/native_open_calls=0。拒绝发生于CONFIGURE，
-没有返回双AP成功，也没有触碰原生资源。成功AP仍按标准逐AP结果保留。
-本次并非完整双AP事务全成功/全失败模式，未改标准响应语义。
-
-验证（均无烧录/复位/新RF结果）：
-- host-config-admission-20261102-r3：80/80 ASan+UBSan主机组通过。
-  覆盖双向AP顺序、group/set冲突、六种完整项顺序、分步回滚、重试、短响应
-  无提交、后端解绑及重入守卫；父链暂失时静态配置仍能通过。
-  r1因复用旧测试parent_alive=0导致两组fixture失败，原日志保留；修正fixture
-  后r2/r3通过。LeakSanitizer按既有运行环境限制关闭。
-- 两端PCM及非PCM控制入口构建通过；新CONFIGURE planner调用与安装策略指针
-  均在实际ELF链接检查中确认。普通控制编译不代表普通SLE硬件回归。
-- stack-config-admission-20261102-r1：owner方法800B（push544+addi256）、
-  checked planner368B、configuration_check32B、configure_admit32B、single_profile16B。
-  策略经过间接调用，configuration_check尾调用会弹栈，不能机械叠加入口帧；
-  ROM/厂商分发/上下文保存未知，未声称完整峰值。选定OPEN路径2432B不变。
-  组件SRAM输入段74810B、其中可写74796B；不含堆/任务栈/EM/厂商/对齐填充。
-
-证据根artifacts/ws63-audio/，独立复现及索引：
-config-admission-evidence-20261102-r1/{commands.json,run.log,evidence-index.json,verification.json}。
-复现命令保存在commands.json（使用保留的新头文件、源码和同源静态库）。
-主机命令：python3 tools/ws63_audio/test_host.py NEW --sanitize。
-两端构建：python3 tools/ws63_audio/build_audio.py NEW --control-node 1（或2）
-  --service-db --service-properties --service-config --service-channel --pcm-session
-  --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000
-  --iob-open-lead-events 20 --startup-policy ready-gate
-非PCM控制构建省略--pcm-session及其后PCM参数。SDK构建需串行运行。
-固件目录 / signed SHA256：
-- build-pcm-config-admission-node1-20261102-r1
-  54e90acdf9992aa03106d866fcf31578e5f4db8de08e3c88ffc3b11958f016cc
-- build-pcm-config-admission-node2-20261102-r1
-  47609154adae8d20dd7415c11155f7626ba7d68765fd83a5d49b3c1c2053db2e
-- build-control-config-admission-20261102-r1
-  5939a33a90c568c1dd6a78779139ab271a00110b59ac4c26050aea4eaf8aad4c
-构建manifest记录61c20880e+当时dirty状态及源码哈希；该文档与修复同次本地提交，
-用git log -- docs/ws63_audio/fixed-radio-profile-audit.txt定位确切提交。
-尚未完成：F1统一profile、F3新增无线组合/实际安装硬件核验、640B正常重配置、
-加密及完整M0-M5验收；5ms/2.5ms未声明能力。本轮不更新已安装固件。
-
-以下为61c20880e原始审计：
-
-固定无线参数一致性审计与后续修复
-================================
-2026-11-02；源码 dae93704（父链会话接线刚完成，未烧录）。Goal ACTIVE。
-本次仅源码/历史证据/本机标准文本审计和主机缺陷复现，没有改变基线或设备。
-此前父链构建均已结束；不将这些构建算作本审计的新无线参数验证。
-
-结论与实际支持范围
+一、结论和本轮范围
 ------------------
-proposal() 确有 group_interval 来自QoS、event_interval=46、events=1、两向
-max_time=23 的混合写法。它不是通用参数生成器，但当前正常调用链在OPEN的
-profile() 已限定320B/10ms，不能据此声称5ms或640B已经成功进入原生安装。
-更早的限制也存在：
-- audio_service_properties::value 对两个AP发布 maximum=320；audio_as_encode_capability
-  会覆盖通用PCM编码助手的640字段。AUDIO_MAX_SDU=640是池容量，不是实际无线能力。
-- audio_service_session_bind 的 owner maximum=320；CONFIGURE解码拒绝更大SDU。
-- audio_pcm_validate 仅接受16000Hz/16bit/mono/signed/LE，10ms/320或20ms/640；
-  5ms/160、2.5ms/80不在目前配置解析支持内，20ms又被该owner的320上限拒绝。
-- QoS配置已经要求周期/SDU匹配、无适配、无请求重传、20ms传输期限及60ms缓存。
+原问题“QoS周期可变，但proposal拼接固定23/46”已修复，当前源码没有复发。
+F1/F2均已实现，F3仅部分验证。本轮未改变生产代码、配置表、固件或设备。
+核对主机进程时没有在途WS63构建/硬件采集；未停止其他服务或实验。
 
-实际缺口：限制散落于服务能力、owner、proposal、translate、TX/RX端点。
-CONFIGURE没有调用后端配置准入。双AP各自合法但组号不一致时，两者配置都成功，
-直到OPEN profile()才拒绝。这是确定的提前可发现不兼容，不是瞬时资源不足。
-修复不能直接放宽OPEN，也不能把通用编码助手支持20ms解释为平台已支持。
+当前proposal()只计算事务instant，静态参数调用audio_ws63_pcm_proposal()。
+CONFIGURE准入、格式检查、提案及peer子集共用core/audio_ws63_profile.[ch]。
+上述两个文件、platform/ws63_service_channel.c及ws63_native_iob_start.c与
+38f6f73ef审计提交相比无差异；不重复实施原修复，不为审计重跑已有实验。
 
-常量来源与证据层级
-------------------
-字段                         来源/适用范围与证据
-23/46                        当前320B GFSK1MHz基线选择，有完整airtime推导支持，
-                             不是标准固定值或芯片上限。1e16e97c9修正最大偏移
-                             含间隔/槽对齐；eca0018d8将该组合用于正式channel。
-125us槽、slot=4               标准报文字段选择+本机已核验原生时间单位。只开放
-                             该时隙模式是适配器限制，不代表其他标准槽长不可用。
-intra=inter=125us             当前适配器要求；原厂update_sed+0x5c将SED186低位
-                             设置125，connection_established亦使用125。当前
-                             封装未接入通用间隔安装，不能仅改变线上提案。
-1500us保护                   cb348d394引入的工程预算，前1000+后500；不是标准
-                             统一保护常数。没有所有负载/加密/异常的安全上界。
-instant额外20槽              当前提案相位2500us，加20或40个父事件的提前量。
-                             也是工程选择；实际父占用和相位仍须重新核验。
-events=1/new_packets=1/flush=1 当前一次组一个周期SDU、共享PID/CRC、G先发的
-                             适配子集；原生env351..354亦安装1。不是通用吞吐证明。
-GFSK/1MHz/no pilot/CRC24      proposal默认frame/bw/crc_type=0、pilot=3；translate
-                             masks及native env60..63/119读回检查共同限制。
-feedback=26/7，共享PID/CRC    当前单播格式与原生适配一致性要求；通用wire编解码
-                             可表达更多字段，不表示本平台已实现这些组合。
+本轮将旧文档623行反复叠加的“当前/下一步”合并为本契约，保留原缺陷、纠正
+记录、关键版本和证据索引。完整旧文可用以下只读命令恢复，不覆盖当前文件：
+  git show 22210453fe0a1cd71fc5b46e36061896826afd8b:docs/ws63_audio/fixed-radio-profile-audit.txt
+原文副本、当前源码快照、复核结果及SHA256索引另存：
+  artifacts/ws63-audio/fixed-profile-current-contract-20261103-r1/
+原始失败日志、固件、既有报告均未修改。工作区已有parent_crypto等5个源码/测试
+文件的在途安全修改、.gitignore及20个tools/iso_probe未跟踪文件不纳入本次提交。
 
-本地标准：T/XS10002-2025 V2.2.0，SHA256
-2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7。
-§6.5.2.2要求最大偏移包含最大传输时长、后续间隔及槽对齐；事件跨度为两向偏移和。
-复核文本：radio-reference-20261102-r2/T-XS-10002-2025_V2.2.0_.txt:2382..2391（行号纠正见首节）。
-原PDF和截图路径见iob-timing-budget.txt，不把字段表简称“最大传输时长”当作纯airtime。
+二、明确开放的配置子集
+----------------------
+构建/表版本              格式             组槽/事件槽/每向槽     状态
+v1 默认                  320B/10ms        80/46/23               明文基线
+v2 --pcm-20ms-experiment  640B/20ms        160/88/44              显式实验
+v3 --pcm-period-switch   上述两行         随已接受配置选择       显式切换实验
 
-audio_iob_gfsk_airtime按§6.2.1.1/6.3.2/6.4.1.4计算：10us前导+32bit同步+
-40bit A3+完整PHY数据/MIC+CRC；该模式没有FEC尾/导频/PSK切换。327B表示320B
-PCM加当前周期帧7B布局，不可再重复加头。计算：
-  10 + 32 + 40 + 327*8 + 24 = 2722us；加125后向125槽取整=23槽。
-  双向46槽=5750us；每向纯frame预算2750us，当前模型余量28us。
-  640+7B的同模式计算5282us，加125后至少44槽；双向11000us。
-后者仅算术下界，未开放640B；不能只把23改44就宣称调度、分片、MIC或吞吐通过。
-5ms组不能容纳原5750us组合；短帧需重算完整格式，还要解决父链及调度边界。
+均为16kHz/16bit/单声道有符号小端PCM；60ms接收目标缓存、两个原生credit不变。
+固定周期构建只接受自己的周期；v3经正常父周期更新实际生效后才完成CONFIGURE。
+5ms/160B、2.5ms/80B仍拒绝。20ms使用单个647B PDU，不代表真实分片已验收。
+AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力。
+对称双向、G先发、单事件、每向新包1/flush1、共享PID/CRC、反馈26/7是当前子集。
+不开放其他PHY/MCS/FEC/导频/帧型、额外重传/聚合或加密PCM；不是芯片能力全集。
 
-原生边界与工程简化
-------------------
-已核验字段：native installer 写env100(group)、104/108(reservation)、74(first offset)、
-76(event)、346(count)，并在首个scheduler调用前检查env/SED读回；字段是可配置的，
-并不固定要求23/46。具体版本、偏移/提取证据见native-config-install.txt，原库SHA
-017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
-诊断r44的20/40/75与r45的23/46/46已经是不同组合，见native-timing-milestone.txt；
-当时16B/低速/AT锚点实验不能充当正式PCM或其他组合容量验收。
+三、常量来源和适用范围
+----------------------
+标准要求：
+- 本地T/XS10002-2025 V2.2.0 §6.5.2.2：最大偏移包含完整帧传输、后续间隔及
+  槽对齐，事件跨度包含两向偏移；标准没有要求固定23、46、44或88。
+- 文本证据artifacts/ws63-audio/radio-reference-20261102-r2/
+  T-XS-10002-2025_V2.2.0_.txt:2382..2391；PDF SHA256：
+  2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7。
+  PDF/截图来源见iob-timing-budget.txt。
+- 保留纠正：早期引用2187..2195是异步章节的相似定义，不能当同步章节证据。
 
-translate要求组周期为父周期整数倍；整个reservation必须位于连续父事件之间，
-并加前后保护。这是当前follow-parent/单段reservation模型的保守准入，未取得
-其为标准或不可变硬件限制的证明。不能为支持5ms/2.5ms而删除这些检查。
-动态读取parent duration88/92、live map/protection、FSM、参考序号/时刻及真实
-资源，并在构造和发布时复核，是另一层必要安全检查；配置静态通过不能省略。
+本机库/ROM证据：
+- libbgtp.a SHA256：017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
+- abi-native-install-r2/evt_task_gle_iob_create_es_task.asm +0x40..0x54读取
+  env108/104并乘125；update_sed.asm +0x50..0x60将SED186低7位设为125。
+  这些证明所查路径的单位/安装行为，不证明所有硬件模式只能采用125us。
+- native installer写env100(group)、104/108(reservation)、74(first offset)、
+  76(event)、346(count)，调度前检查env/SED；本机字段可配置，不固定只能23/46。
+  完整版本/边界见native-config-install.txt；原生证据在artifacts/ws63-audio/。
+- r44的20/40/75、r45的23/46/46为历史诊断组合，见native-timing-milestone.txt。
+  16B/低速/调试锚点实验不充当正式PCM容量验收。
 
-对端校验
---------
-peer_profile生成同一个本地固定提案，允许对端实际future instant和合法共享ID，
-编码后逐字节比较其余字段。作用是“是否属于当前支持/已配置事务的精确子集”，
-不应命名或解释成所有标准合法性判断。wire codec检查宽度/枚举；plan检查完整
-airtime/槽几何；native translate检查平台子集和运行资源；LLCP session/epoch及
-时钟发布守卫检查事务/代次。当前拒绝更宽松但标准合法的组合属于明确适配限制。
-后续重构保留这些独立检查，只去掉不必要的重复提案构造和分散常量。
+版本化工程预算：
+- 当前GFSK1MHz type1/A3、无FEC/导频、CRC24、无MIC。完整airtime由
+  core/audio_iob_airtime.c按§6.2.1.1/6.3.2/6.4.1.4计算：
+  10us前导 +32bit同步 +40bit A3 +完整PHY数据*8 +24bit CRC。
+  反馈在A3内；反向完整帧另算，不只按PCM字节或裸速率缩放。
+- 320B PCM+当前周期布局7B=327B：2722us；加125us间隔向125us取整=23槽，
+  双向46槽=5750us。每向纯帧预算2750us，余量28us。
+- 640B+7B=647B：5282us；加间隔取整44槽，双向88槽=11000us。
+- 327B再加4B MIC需2754us，超出原23槽纯帧预算4us；不能原样开启加密。
+  24/48槽仅是该格式的算术候选，尚非已接受/已安装/已验证安全配置。
+  当前translate仍拒绝parent->protection；私有安全材料工作不改变此能力边界。
+- 330B/2746us与331B/2754us仅是测试中的容量边界，不是新SDU能力声明。
 
-确定缺陷的可复现主机证据
-------------------------
-artifacts/ws63-audio/fixed-radio-profile-audit-20261102-r1/：
-reproduce.c复用实际service session、owner和consumer；仅native边界为已有桩。
-固定320B/10ms，两AP set=1但group分别1/2：
-  CONFIGURE response=010201000200       两AP成功
-  AP groups=1,2 present=7,7             两AP均已提交配置
-  OPEN response=0202010c020c            OPEN才拒绝
-  queued=0 native_open_calls=0         没有原生调用
-ASan/UBSan运行正常；这是缺陷复现成功，不是功能验收通过。保存完整源码快照、
-编译命令、二进制、日志及哈希。未进行新的硬件访问或更改当前安装固件。
+适配模型/历史实验选择：
+- 1500us保护分为前1000+后500，来源cb348d394；不是标准常数或所有负载的安全上界。
+- instant额外20槽=2500us相位，另加配置的父事件提前量；是工程选择。
+- 组周期须为父周期整数倍，整个reservation须放入相邻父事件之间，是当前
+  follow-parent单段调度模型；未证明是标准要求或不可变硬件限制。
+- slot=4、125us gap、共享PID/CRC和固定反馈是已接入子集。不能仅放宽线上
+  提案而不接原生安装；不能为5ms/2.5ms删除整除、相位或保护检查。
 
-分阶段修复（仍未完成）
----------------------
-F1：引入版本受控的单一基线profile，记录格式、完整PDU/布局、两向参数、airtime/
-槽对齐及工程保护。正式能力/配置准入/提案/对端匹配/translate/观测共用该契约。
-保留现有320B线上字节和airtime，不借重构新增能力。
-F2：为配置planner/owner接入纯后端准入，完成所有可静态判断的配置和跨AP兼容检查。
-区分标准拒绝码、平台不支持和运行BUSY/RESOURCE；完整/分步配置按原标准策略回滚，
-不能为减栈而发布半成品，也不能把临时资源不足永久记录为格式不支持。
-F3：回归精确容量边界、槽对齐、双向不对称、不同group/set、配置次序、失败回滚、
-保护/MIC/不支持PHY、runtime父窗口不足及实际安装读回的一致性；主机、构建、两板
-分开。保留基线、交换角色及SLE验证。640B接正常父更新、完整SDU链及容量验证后再
-开放；5ms/2.5ms继续待验证，完整M0-M5和R0-R3门槛不变。
+四、能力、协商、执行各层职责
+--------------------------
+1. 属性maximum和owner容量取profile；CONFIGURE发布AP前检查格式、QoS、周期、
+   group/set及跨AP一致性。完整/分步配置失败保留各自标准回滚语义。
+2. peer_supported对共享表的ESTABLISH编码精确比较，接受对端合法ID/instant，
+   不比较C结构体padding/仅属于其他报文的字段。其含义是“本机支持且符合已接受
+   配置”，不是“标准是否合法”的全集。不能靠放松比较开放未经实现的模式。
+3. wire codec独立检查宽度/枚举；plan检查完整airtime、MIC容量、双向几何及槽对齐；
+   native translate检查平台子集、父周期/相位、保护与窗口；LLCP/owner检查事务代次。
+4. OPEN及调度实际发布前重新核对父链存活、duration88/92、map/protection、参考
+   序号、时间和资源。BUSY/RESOURCE与永久UNSUPPORTED分开，静态通过不保证当前有窗口。
+5. 原生从已接受的同一wire推导plan/config，首次调度前读回关键env/SED；观测记录
+   profile、协商字段及安装值。禁止各层另配常量或由日志profile名称推断安装成功。
+
+五、修复提交和已有验证（不是本轮重跑）
+------------------------------------
+F2 d9edef4eb：CONFIGURE纯后端准入、跨AP检查及回滚。
+  原缺陷：两AP group=1/2时CONFIGURE=010201000200成功，OPEN=0202010c020c才拒绝。
+  修复后CONFIGURE=01020100028703，AP groups=1,0/present=7,0；不触碰原生OPEN。
+  这是逐AP标准结果，不宣称双AP全成/全败。复现及失败日志：
+  fixed-radio-profile-audit-20261102-r1、config-admission-evidence-20261102-r1。
+F1 6d471ee6f：统一表/能力/配置/peer；81组ASan+UBSan、两端PCM及非PCM构建。
+  fixed-profile-evidence-20261102-r1保存完整构建/源码/固件索引。
+2611170e8：固定20ms构建提前拒绝10ms；原失败、85组模型和三份SDK构建见
+  profile-parent-policy-evidence-20261103-r1。parent-policy固件哈希供旧文互查：
+  node1 4ec7eaa53d9fbbb54ec1fe4ebc7d259603f047d34b8bd2fa2218f265e8017b3a
+  node2 adda02e9085329ecbcd6a83577f14707119f247791bd43051cf4a3d0c80aa318
+  baseline c8945b861693b4f86f61443401c2ede1f033355d4b042cdbb054d3084d8df2b9
+1bb67222a：同一切换构建10→20→10，实际profile→wire→peer→translate→安装读回。
+  G/T、8类安装损坏、旧句柄复用/清理；98组ASan+UBSan，父/时钟/原厂构造仍为桩。
+  profile-switch-install-evidence-20261103-r1的203项哈希本轮重新核验通过。
+
+已有模型覆盖容量/MIC、槽对齐、不对称/不支持组合、跨AP顺序、回滚、资源不足、
+父窗口/迟到发布及安装不一致拒绝。编译/模型通过不计无线或第三方验收。
+本轮没有新测试/SDK/固件，不能新增硬件通过数。先前已完成的
+host-iso-crypto-owner-20261103-r1为104组ASan+UBSan通过，含仍未提交的安全候选，
+仅核对结果存在，不借其主机成功宣称当前安全PCM可用。
+
+已有两板结果分列：
+- 固定10ms两种G/T映射各60s正式回调5999/6000，资源归零/credit2；原总FAIL及
+  UNCONFIRMED保留。源码6d471ee6f，固件哈希/命令/原始日志见fixed-profile-hardware.txt。
+- 正常10→20→10三轮各3s，固件afe504df4，两映射已完成，实际父周期80→160→80。
+  第一映射正式RX741/748、补零5/2；第二映射744/750、补零1/0，不能算稳定通过。
+  详见parent-update-owner.txt和period-switch-swapped-evidence-20261103-r1。
+- 20ms单独短测/交换及失败见pcm-configuration.txt；基线小时测试及真实消费/时钟
+  问题见sustained-pcm.txt。结果各属自己的固件，不借旧测试替新候选验收。
+- 提交接受、资源安全退休、空口结果、对端正式回调分账。TX UNCONFIRMED不等于
+  PCM未传通，也不能改报ACK/超时；按时消费、补零和校准E2E继续独立评估。
+
+六、剩余里程碑与复现
+--------------------
+F3未完成：受控两板非法配置/资源故障注入；实际分片及容量边界；加密/MIC的
+完整预算、安装/收发/错误路径；完整普通SLE回归。安全主线继续按原优先级推进，
+必须版本化区分明文/安全profile，配置准入、peer、原生安装和观测同源，先模型
+再构建再两映射正式回调，不能只改23为24。待验证模式不进入默认能力。
+后续无线参数正常更新/自适应依照radio-adaptation-reference.md及execution-plan.txt；
+不影响原M0～M5优先级，不引入编解码或真实音频HAL。
+按期限交付>=99.9%、含校准误差<=100ms、1h/24h、1000启停、100故障恢复及
+完整安全/SLE/第三方边界仍按execution-plan.txt验收；不因本次审计关闭goal。
+
+只读完整性复核（不接触设备）：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/profile-switch-install-evidence-20261103-r1/evidence-index.json
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/fixed-profile-current-contract-20261103-r1/evidence-index.json
+需要修改生产代码后的主机回归（本轮不重复执行）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+构建/烧录/采集命令和依赖见tools/ws63_audio/README.txt及各build manifest；构建
+串行，硬件操作使用已授权两板且先确认无在途实验。原始产物存artifacts/，不覆盖旧目录。
+本轮文档提交由同目录commit.json记录；所查原库/源码/文本、旧文副本和说明均
+在evidence-index.json中索引。文件完整性通过不是标准认证或硬件验收证明。
