@@ -16,6 +16,7 @@ static void duration_cycle(unsigned node)
         assert(!endpoint.bad && !endpoint.duplicates && !endpoint.fault);
     }
     assert(endpoint.received==frames && endpoint.submitted==frames && endpoint.sent==frames);
+    assert(core.stats.rx_bytes==(uint64_t)frames*320u && core.stats.rx_accepted==frames && core.stats.rx_delivered==frames);
     assert(endpoint.consumed==frames-6u && !endpoint.zero && !endpoint.skipped && !endpoint.rejected);
     assert(endpoint.sample_count==4 && !stream_prints && core.stats.rx_reordered==0);
     assert(deadline_due==endpoint.origin+SOURCE_DURATION_US);
@@ -30,6 +31,8 @@ static void duration_cycle(unsigned node)
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
+    assert(core.stats.rx_cancel_after==6 && !core.stats.rx_cancel_before && core.stats.consumed==frames-6u);
+    assert(core.stats.tx_high_water<=2 && core.stats.rx_high_water<=AUDIO_RX_SLOTS);
     assert(endpoint.received==frames && !endpoint.bad && !endpoint.duplicates);
     assert(endpoint.trace_end==endpoint.origin+SOURCE_DURATION_US);
 }

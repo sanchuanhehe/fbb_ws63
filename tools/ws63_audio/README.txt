@@ -1734,6 +1734,15 @@ Sustained PCM duration (explicit fixture)
   public_pcm_hour_clock_wrap CTest target:360000 frames per node identity,
   simulated monotonic time crosses2^32us,16-bit SDU sequence and PCM ramp wraps;
   retains the60s target. This is a fast Host model, not RF or an hour of wall time.
+  Optional --day-model on test_host.py enables AUDIO_DAY_MODEL in the same
+  fixture:8640000 frames/node, full24h simulated source time, >2^31 PCM byte
+  accounting, multiple32-bit time/16-bit SDU wraps and final cancellation/pools.
+  It takes roughly90s in the recorded sanitized run, not24h wall time. Default
+  tests exclude this extended target; no new hardware capability is declared.
+  Reproduce: python3 tools/ws63_audio/test_host.py NEW --sanitize --day-model
+  Inputs use the existing compiler/CMake/SDK header dependencies; sources,
+  commands, result JSON and JUnit are retained under artifacts/ws63-audio/NEW.
+  The command never flashes, resets or opens a device.
   Duration evidence tests include synthetic1h/24h counts, truncated timestamps,
   too-short traces and recovery/fault refusal; they do not modify verdict gates.
   For real1h use --pcm-duration-ms 3600000 on both builds and --seconds 3700
