@@ -8,6 +8,7 @@ import struct
 import zlib
 from pcm_profile import wire_matches
 from pcm_session_evidence import tx_credit_checks
+from pcm_observation_evidence import tx_residency_observation
 
 
 def _rows(data,prefix,fields,hex_fields=()):
@@ -57,6 +58,8 @@ def reconfiguration_observation(data,node,duration_ms,period_switch=False):
                 c['order']=q.start()<retired[0].start()<chunk.find(b'[AUDIOPCM] TX_LEDGER ')
                 c['termination']=list(map(int,retired[0].groups()))
         c['tx']['same_parent']=all(r['generation']==1 for r in c['tx']['ledgers'])
+        if b'[AUDIOPCM] TX_RESIDENCY ' in chunk and i<count:
+            c['residency']=tx_residency_observation(chunk,periods[i])
         channels.append(c)
     checks['channel_retirement']=len(channels)==count and all(c['ready'] and c['retired'] and c['wire_valid'] and c['order'] and c['tx']['pass'] and c['tx']['same_parent'] for c in channels)
     checks['public_native_order']=False
@@ -84,6 +87,18 @@ def reconfiguration_observation(data,node,duration_ms,period_switch=False):
     counts='submitted received consumed tx_error bad duplicate zero skipped rejected accepted delivered cancel_before cancel_after'.split()
     cycles,ok=_rows(data,b'[AUDIOPCM] CYCLE','index generation origin_us end_us '+' '.join(counts)+' tx_used rx_used credits samples')
     checks['cycle_accounting']=ok and len(cycles)==count and checks['windows'] and checks['channel_retirement']
+    # A repeated parent generation is not a unique media scope. A retained
+    # longest-ticket sample must fit its own public cycle, not an adjacent one.
+    # This observation remains separate from PCM acceptance and never turns a
+    # quality failure into success. Historical logs without a sample omit it.
+    for i,c in enumerate(channels):
+        if 'residency' not in c:continue
+        observation=c['residency'];rows=observation['rows']
+        observation['checks']['cycle_window']=bool(checks['windows'] and ok and len(cycles)==count and
+            i<count and len(rows)==1 and cycles[i]['generation']==windows[i]['generation'] and
+            windows[i]['start_us']<=cycles[i]['origin_us']<=rows[0]['submitted_us']<=
+            rows[0]['collected_us']<=cycles[i]['end_us']==windows[i]['end_us'])
+        observation['pass']=all(observation['checks'].values())
     if checks['cycle_accounting']:
         prior={k:0 for k in counts}
         for i,c in enumerate(cycles):

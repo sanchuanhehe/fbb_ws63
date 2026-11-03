@@ -1,3 +1,69 @@
+交换物理板角色的正常周期切换（2026-11-03；固件afe504df4）
+=======================================================
+两份固件不重构、不改参数，交换为23121305=应用发起/G、23121301=被动/T。
+本节扩展到第二种物理角色映射；不是独立交叉所有应用/无线角色组合，不代表长测。
+M0～M5保持ACTIVE，原FAIL保留。
+
+硬件与正式回调：
+- flash-pcm-period-switch-swapped-301/305-20261103-r1两次reset_exit/flash_exit0。
+  301现装node2，SHA256 daca138af3d2bcb8b63d3079ce796b23d71f08e4eda93e9a03a07cf878bca534；
+  305现装node1，SHA256 167a00785dc91a85e5cca8bba616a06deaa97576fd35280219032606c2be2789。
+  来源仍build-pcm-period-switch-node1-20261103-r2/node2-20261103-r1，源码afe504df4。
+  应用分区烧录成功，不是完整Flash读回；原备份/r40/对照保留。
+- control-pcm-period-switch-swapped-20261103-r1完整60.134111837s，三轮各3s。
+  两端真实80→160→80父周期更新，G两次SDK/原生完成、T观察激活均先于公开配置
+  完成；三轮wire/map一致、正常终止，公共代次1→3→5→7。独立父观察通过。
+轮次/格式              G提交/RX/数字消费       T提交/RX/数字消费       补零G/T
+0 320B/10ms            300/299/293             304/300/297             0/0
+1 640B/20ms            150/146/143             151/150/149             1/0
+2 320B/10ms            300/299/293             304/300/297             0/0
+- G累计RX744、T750；内容错/重复0，24个正式任务回调样本CRC匹配。全部TX仍为
+  UNCONFIRMED（750/759），安全退休不等于空口成功。跨端时间没有直接相减。
+- 两端提交拒绝各类均0，G20ms轮有一个原生RX坏状态：event24、status0x8081，
+  时间戳0；该状态具体硬件错误语义未知，不命名为CRC/flush。G补零1仍失败。
+  G公共状态拒绝3均STOPPING，T0。没有为减少计数开放停止后的接收。
+- 六段TX资源对账、每轮tx_used/rx_used0与credit2；三次真实终止计数匹配，
+  最终native_disconnect1、detach_failed0。两端Host栈peak2904/8192、current480、
+  overflow0；不扩展成完整异常/加密路径峰值或长期泄漏验收。
+
+跨轮时序工具与结果：
+- pcm_reconfigure_evidence复用tx_residency_observation按SERVICE_CHANNEL_SCOPE
+  隔离，使用每轮period/bytes，新增cycle_window约束：同ticket提交/取回时间必须
+  落入本轮origin/end。相同父generation或同320B长度不足以合并两轮。
+- 历史没有TX_RESIDENCY时省略该观察，不伪造零；损坏/重复、错误长度/计数和
+  将第一/三轮样本调换均拒绝。该观察独立于原质量门槛，不能把FAIL改为通过。
+  196 Python测试通过，swapped-residency-tools-20261103-r2.log；无新固件修改。
+- 新轮独立重放independent-swapped-period-switch.json与原control-result.json
+  JSON完全一致。前一轮另存independent-channel-residency.json，只增加各通道
+  时序观察，原主checks/总FAIL不变。所有六段residency观察分别通过。
+- 交换后最长同ticket（排队/底层持有/DONE等Host，总和属于同一个包；单位us）：
+  G10ms第一轮4652/6861/2422=13935；20ms9387/12102/2076=23565；
+  G10ms第三轮4516/6821/2584=13921。
+  T10ms第一轮4493/6676/315=11484；20ms9473/11926/322=21721；
+  T10ms第三轮4512/6718/342=11572。
+- 上一轮T第三轮ticket718/event275为4137/16736/276=21149us，并有credit拒绝2；
+  本轮第三轮无拒绝、T底层持有最大6825us。一个最长包不能证明两个credit同时
+  占用，也不能将不同包的三个stage最大值相加。证据支持优先核查底层持有和
+  额外排队，不支持把上一轮拒绝全部归因Host轮询、固定某块板或宣称已修复。
+  源准备至装载额外排队仍约半周期；下一阶段可做独立相位对照，不能改无线周期/
+  扩credit/播放缓存掩盖失败，也不能以更短本地排队代替端到端时延验收。
+
+复现（会复位两板；烧录须使用对应角色文件）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm-period-switch-node1-20261103-r2 --node2-build artifacts/ws63-audio/build-pcm-period-switch-node2-20261103-r1 --client-serial 23121305 --seconds 60 --full-window
+只读：python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+测试：PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+完整性：python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/period-switch-swapped-evidence-20261103-r1/evidence-index.json
+证据根含原始UART/烧录日志/候选manifest索引、独立JSON、工具源码快照/补丁、
+summary及哈希；commit.json记录本次工具/文档提交，实际固件仍afe504df4。
+
+未完成：两种映射各仅三轮3s，非1h/24h、99.9%按期限交付、校准100ms、1000次
+循环或100次故障恢复。20ms补零/偶发坏状态、credit压力原因、安全/普通SLE及
+完整异常回收/协议服务仍保持开放。不将本轮T局部观察通过升级为整体PCM通过。
+下一步推进源供给与期限的受控优化/失败验证，随后继续原M0～M5；不重复本轮已
+证实的正常角色交换，不重新开放5ms/2.5ms无线能力。
+
+此前另一角色实测：
+
 正常10→20→10两板实测（2026-11-03；固件源码afe504df4）
 ===================================================
 已完成这一角色映射的正常周期切换短测，未达到M0～M5工程验收；总FAIL继续保留。

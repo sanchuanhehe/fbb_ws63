@@ -1,3 +1,8 @@
+交换角色同固件水位（2026-11-03，afe504df4）
+control-pcm-period-switch-swapped-20261103-r1，305G/301T两端peak2904/current480/
+size8192/overflow0。本轮无固件代码/静态RAM变化，只新增离线分通道分析工具。
+仍非异常/加密或长期动态预算，详见parent-update-owner.txt首节。
+
 三轮切换硬件水位（2026-11-03，固件afe504df4）
 control-pcm-period-switch-20261103-r1两端peak2904/current480/size8192/overflow0，
 各阶段记录保留。仅此映射三轮短测，不代表安全/异常/加密峰值或长期动态预算。

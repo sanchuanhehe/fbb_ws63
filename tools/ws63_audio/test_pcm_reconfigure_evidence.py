@@ -41,6 +41,30 @@ def trace(node,switching=False):
 
 
 class ReconfigureEvidence(unittest.TestCase):
+    def test_residency_is_scoped_by_channel_and_own_cycle(self):
+        original=trace(1,True);parts=[];samples=[];cycle=0
+        for line in original.splitlines(True):
+            parts.append(line)
+            if line.startswith(b'[AUDIOPCM] TX_LEDGER '):
+                t=1001000+cycle*4000000;n=(320,640,320)[cycle]
+                row=(f'[AUDIOPCM] TX_RESIDENCY generation=1 samples=3 invalid=0 ticket={5*cycle+3} bytes={n} event=3 submitted_us={t} programmed_us={t+1000} returned_us={t+2000} collected_us={t+3000} result=-14 irq=0\n').encode()
+                samples.append(row);parts.append(row);cycle+=1
+        data=b''.join(parts);r=reconfiguration_observation(data,1,3000,True)
+        self.assertTrue(all(c['residency']['pass'] for c in r['channels']))
+        self.assertEqual(r['checks'],reconfiguration_observation(original,1,3000,True)['checks'])
+        self.assertEqual([c['residency']['rows'][0]['total_us'] for c in r['channels']],[3000]*3)
+        # Same parent generation and same320B length cannot identify a cycle.
+        bad=data.replace(samples[0],b'PLACEHOLDER').replace(samples[2],samples[0]).replace(b'PLACEHOLDER',samples[2])
+        observed=reconfiguration_observation(bad,1,3000,True)
+        self.assertFalse(observed['channels'][0]['residency']['pass'])
+        self.assertFalse(observed['channels'][2]['residency']['pass'])
+        for old,new in [(b'bytes=640',b'bytes=320'),(b'samples=3 invalid',b'samples=4 invalid'),
+                        (b'result=-14',b'result=0')]:
+            o=reconfiguration_observation(data.replace(old,new),1,3000,True)
+            self.assertTrue(any(not c['residency']['pass'] for c in o['channels']))
+        no_sample=reconfiguration_observation(original,1,3000,True)
+        self.assertTrue(all('residency' not in c for c in no_sample['channels']))
+
     def test_three_periods_use_own_wire_windows_samples_and_retirement(self):
         boards={}
         for node in (1,2):

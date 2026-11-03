@@ -1,3 +1,16 @@
+Per-channel TX residency in reconfiguration observations
+  pcm_reconfigure_evidence.py reuses tx_residency_observation inside each actual
+  SERVICE_CHANNEL_SCOPE and uses that cycle's format. A longest-ticket sample
+  must fit its own cycle origin/end; parent generation alone is not unique.
+  Missing historical samples are not fabricated. Local queue/native-hold/DONE
+  times do not prove air ACK, concurrent-credit occupancy or E2E latency.
+  Inputs: retained UART/build metadata; output: channels[].residency in the
+  independent JSON observation. Main quality/acceptance gates remain unchanged.
+  Python3 stdlib. Run: python3 tools/ws63_audio/analyze_control.py RUN --output NEW_JSON
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_reconfigure_evidence
+  No device access/reset/flash. Role-swap evidence and limitations:
+  docs/ws63_audio/parent-update-owner.txt (latest section).
+
 Normal parent-period switch observation
   parent_update_evidence.period_switch_observation checks two actual80/160/80
   update transactions, identities, fixed deadlines, native activation, public
