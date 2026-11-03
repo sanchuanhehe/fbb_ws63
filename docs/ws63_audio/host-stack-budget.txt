@@ -1,3 +1,8 @@
+2026-11-03 c1d001ddd候选动态补充：301G/305T正常配置、OPEN、START、稳态、STOP/
+RELEASE观察峰值均2920/8192B，overflow0；见control-pcm10-playout-wake-20261103-r1。
+只覆盖本轮正常短测，不是安全/异常/加密完整上界。320B静态增量分账：
+ws63_platform64、audio_control64、audio_pcm_endpoint192（累计统计及快照）。
+
 2026-11-03 播放唤醒候选（基线7bcabeb4a；尚未硬件）
 stack-pcm10-playout-wake-20261103-r1/audit.json，选定OPEN路径仍2432B；
 audio_poll入口96B（旧80），arm_stream_deadline/query各32B，adjust80B。

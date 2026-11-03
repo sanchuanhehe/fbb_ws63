@@ -1,3 +1,51 @@
+两板播放唤醒短测（2026-11-03；c1d001ddd；总体FAIL保留）
+========================================================
+候选已实际安装到301G/node1、305T/node2，完整固件SHA见下一节。两次烧录reset/
+flash exit0、镜像哈希匹配（非独立回读）。control-pcm10-playout-wake-20261103-r1
+完整采集90.035960s，约60s正常双向320B/10ms，经DISCOVER/CONFIGURE/OPEN/START
+及正常STOP/RELEASE。无线仍80/46/23槽，无额外credit/缓存，无故障注入。
+
+                                  301G          305T
+提交/装载/原生退休/Host收回         各6000        各6005
+正式RX/数字消费                    5999/5993     6000/5997
+补零/提交拒绝/源跳帧               1/0/0         0/0/0
+内容错/重复/乱序/溢出/迟到         均0           均0
+原生坏RX                           1             0
+本地接收至消费最大驻留/us           66262         60419
+播放观测/忽略                      5999/899      6000/0
+累计前移/后移/us                   6821/1668     187/172
+RX水位/最终credit                  7/2           7/2
+Host栈峰/容量/B                    2920/8192     2920/8192
+
+G忽略分区：gap22、spacing2、cursor18、phase846、bounds11，age/order/argument0；
+T全0。八项之和等于ignored。与9f281907a上一轮5945/5997、5993/5999相比不再
+几乎全部忽略，但G仍有相位范围拒绝，不能宣称跟踪根因全部解决。两轮无线损失/
+任务时序不同，不是严格A/B。没有将phase门限放宽或扩缓存来消除计数。
+G定时器arms12777、fired12296、cancelled481，T6006/6005/1；错误/早触发/陈旧0，
+晚触发最大748/39us，最终active/armed0。只证实本机timer账本，不代表中断到任务
+的完整时延。新增唤醒有实际运行证据，源仍绝对100Hz，无拒绝/跳帧。
+
+G原生错误事件1106/status0x8081保留，public在停止边界reject_state1；不能将这
+两项或一次补零未经序号关联合并成同一个丢帧原因。最后6/3帧已回调、未消费，
+由STOP取消，不计播放成功。各层RX/TX所有权与本轮正式池回收对账通过，最终
+native_disconnect1/detach_failed0。每端4个正式CRC样本一致，不是全量离线捕获。
+全部TX仍UNCONFIRMED；tx_error为历史非OK计数，不能当6000/6005次空口失败。
+verified=0，只能报告本地驻留，不宣布校准E2E≤100ms或M5期限交付率通过。
+
+存档analyze_control.py对原始UART独立重放，与control-result.json完全一致。
+两端duration/credit/原因分区/所有权观测通过；旧总判定仍因pcm_callback_counts
+（旧短测<1000限制）及pcm_tx_success为FAIL，未修改门槛。另有真实G补零/原生
+坏状态及相位拒绝未解释，即使重写聚合判据也不能据此宣布完整验收。
+证据：playout-wake-hardware-evidence-20261103-r1，包括日志/工具/原报告/重放、
+烧录metadata、构建manifest引用、独立哈希校验、阶段提交映射。复现：
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm10-playout-wake-node1-20261103-r2 --node2-build artifacts/ws63-audio/build-pcm10-playout-wake-node2-20261103-r1 --client-serial 23121301 --seconds 90 --full-window
+上述campaign会nRESET两端并读取UART，不烧录；NEW必须不存在，设备预装匹配镜像。
+ python3 artifacts/ws63-audio/control-pcm10-playout-wake-20261103-r1/analyze_control.py artifacts/ws63-audio/control-pcm10-playout-wake-20261103-r1 --output /tmp/ws63-playout-wake-replay.json
+分析exit1表示保留总体FAIL。尚未角色交换、长测、异常恢复/安全/完整SLE；下一步
+交换同候选角色，并用有界证据定位G相位拒绝及单次坏RX，不改无线支持范围。
+
+以下为实现提交时及历史记录（“尚未烧录”仅适用于当时）：
+
 播放到期唤醒与处理顺序修复（2026-11-03；基线7bcabeb4a）
 =======================================================
 本阶段只完成主机/SDK，尚未烧录。上轮真实FAIL及统计完整保留在后文。
