@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Offline explicit PSK4M wire/native observation; does not change control verdict."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from pcm_profile import expected_wire, campaign_profile
+from secure_pcm_evidence import _row, campaign_child_epoch, child_install_observation
+from syncword_reference import encode
+
+
+def field_observation(data, role):
+    names='result generation profile checks mismatches format_tx format_rx bw_tx bw_rx sed92 sed126 sed154 sed168 sync0 sync1 sync2 sync3 irq'
+    p=_row(data,'PHY_OBSERVE',names)
+    child=child_install_observation(data,role)
+    c=child['records']['child']
+    # Require the complete task record, not a substring assembled across rows.
+    wire=re.findall(rb'\[AUDIOCTRL\] SERVICE_CHANNEL_READY generation=(\d+) epoch=(\d+) role=([01]) handle=\d+ associated=3 tx=1 rx=1 observed_generation=\d+ status=\d+ irq=0 wire=([0-9a-f]{112}) map=[0-9a-f]{20}\r?\n',data)
+    checks={'single_phy_record':p is not None,'normal_child_retirement':child['observation_pass'],
+            'single_ready_wire':len(wire)==data.count(b'SERVICE_CHANNEL_READY ')==1,
+            'owned_profile':False,'installed_fields':False,'psk_syncword':False,'exact_wire':False}
+    if p and c:
+        checks['owned_profile']=(p['result']==p['irq']==p['mismatches']==0 and p['profile']==1 and
+            p['generation']==c['generation'] and 3<=p['checks']<2**32)
+        registers=('sed92','sed126','sed154','sed168','sync0','sync1','sync2','sync3')
+        checks['installed_fields']=(all(0<=p[k]<65536 for k in registers) and
+            p['format_tx']==p['format_rx']==2 and p['bw_tx']==p['bw_rx']==4 and
+            p['sed92']&0x6707==0x6404 and p['sed126']&0x3f==0x3b and
+            p['sed154']&0xe000==0x4000 and p['sed168']&0xc00==0x800)
+        if 0<c['id']<=0xffffff:
+            word=encode(c['id'],1)
+            checks['psk_syncword']=all(p['sync'+str(i)]==(word>>(16*i))&65535 for i in range(4))
+        if len(wire)==1 and 0<c['id']<=0xffffff:
+            gen,epoch,actual_role,payload=wire[0];binary=bytes.fromhex(payload.decode())
+            checks['exact_wire']=(int(gen)==c['generation'] and int(epoch)==c['epoch'] and int(actual_role)==role and
+                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id']))
+    return {'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
+            'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,
+            'wire':wire[0][3].decode() if len(wire)==1 else None,'full_acceptance':False}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('run',type=Path);args=p.parse_args()
+    campaign=args.run/'campaign.json';manifest=json.loads(campaign.read_text());expected=manifest['expected_boards']
+    campaign_profile(expected)
+    if len(expected)!=2 or not all(b.get('pcm_psk4m_experiment') is True for b in expected.values()):
+        p.error('two explicit PSK4M candidate builds required; never infer the candidate from UART')
+    boards={}
+    for serial,b in expected.items():
+        try:
+            role=b['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
+            boards[serial]=dict(field_observation(data,role),provenance=provenance)
+        except (ValueError,KeyError) as error:
+            boards[serial]={'register_observation_pass':False,'error':str(error)}
+    result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
+            'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
+    original=args.run/'control-result.json'
+    if original.exists():
+        control=json.loads(original.read_text());result['original_control_sha256']=hashlib.sha256(original.read_bytes()).hexdigest()
+        result['original_control_pass']=control.get('pass')
+        result['formal_pcm_pair_samples_match']=control.get('public_pcm_pair_matches')
+        result['formal_pcm_observations']={s:b.get('pcm_session') for s,b in control.get('boards',{}).items()}
+    print(json.dumps(result,indent=2))
+    raise SystemExit(0 if result['register_pair_pass'] else 1)
+
+
+if __name__=='__main__':main()

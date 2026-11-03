@@ -599,6 +599,25 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
     osal_printk("[AUDIOPCM] RX_RADIO_DELIVERY generation=%u dropped=%u resyncs=%u lost=%u irq=%d\r\n",
         channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
 }
+#ifdef WS63_AUDIO_PCM_PSK4M
+static __attribute__((noinline)) void phy_report_once(void)
+{
+    static uint32_t generation,epoch;
+    if(generation==channel.generation && epoch==channel.native.epoch)return;
+    generation=channel.generation;epoch=channel.native.epoch;
+    const ws63_native_iob_build *b=&channel.native.build;
+    ws63_iob_phy_observation phy={0};
+    audio_result phr=ws63_native_iob_phy_read(b->handle,channel.generation,&phy);
+    osal_printk("[AUDIOPCM] PHY_OBSERVE result=%d generation=%u profile=%u checks=%u mismatches=%u format_tx=%u format_rx=%u bw_tx=%u bw_rx=%u sed92=%u sed126=%u sed154=%u sed168=%u sync0=%u sync1=%u sync2=%u sync3=%u handle=%u irq=%d\r\n",
+        phr,phy.generation,phy.profile,phy.checks,phy.mismatches,phy.format_tx,phy.format_rx,
+        phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
+        phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],phy.handle,osal_in_interrupt());
+    const ws63_iob_publication_observation *o=&b->publication;
+    osal_printk("[AUDIOPCM] PUBLICATION_GUARD generation=%u epoch=%u result=%d checks=%u stage=%u published=%u expected_ref=%u current_ref=%u anchor=%u clock=%u lead=%u irq=%d\r\n",
+        generation,epoch,b->admission,o->checks,o->stage,o->published,o->expected_reference,
+        o->current_reference,o->anchor,o->clock,o->lead,osal_in_interrupt());
+}
+#endif
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
@@ -656,12 +675,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         (unsigned long long)total->cancelled,total->high_water,channel.rx.stats.used,osal_in_interrupt());
     static ws63_iob_rx_phase row;
 #ifdef WS63_AUDIO_PCM_PSK4M
-    ws63_iob_phy_observation phy={0};
-    audio_result phr=ws63_native_iob_phy_read(channel.native.handle,channel.generation,&phy);
-    osal_printk("[AUDIOPCM] PHY_OBSERVE result=%d generation=%u profile=%u checks=%u mismatches=%u format_tx=%u format_rx=%u bw_tx=%u bw_rx=%u sed92=%u sed126=%u sed154=%u sed168=%u sync0=%u sync1=%u sync2=%u sync3=%u irq=%d\r\n",
-        phr,phy.generation,phy.profile,phy.checks,phy.mismatches,phy.format_tx,phy.format_rx,
-        phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
-        phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],osal_in_interrupt());
+    phy_report_once();
 #endif
     memset(&phase,0,sizeof(phase));
     audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
@@ -980,6 +994,9 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
         const ws63_native_iob_build *b=&channel.native.build;
         osal_printk("[AUDIOCTRL] CHANNEL_BUILD_RETIRED generation=%u epoch=%u native_status=%d admission=%d installed=%u scheduled=%u retained_at_return=%u crypto_consumed=%u irq=0\r\n",
             generation,channel.native.epoch,b->native_status,b->admission,b->installed,b->scheduler_called,b->retained,b->crypto_consumed);
+#ifdef WS63_AUDIO_PCM_PSK4M
+        phy_report_once();
+#endif
     }
     return AUDIO_OK;
 }

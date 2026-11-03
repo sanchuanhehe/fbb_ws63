@@ -21,6 +21,12 @@
 typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int published);
 enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1 };
 typedef struct {
+    uint32_t checks,stage,expected_reference,current_reference,anchor,clock,lead;
+    uint8_t published;
+} ws63_iob_publication_observation;
+enum { WS63_PUBLISH_PARENT=1, WS63_PUBLISH_REFERENCE=2, WS63_PUBLISH_CLOCK=3,
+       WS63_PUBLISH_LEAD=4, WS63_PUBLISH_BIND=5, WS63_PUBLISH_COMPLETE=6 };
+typedef struct {
     uint32_t generation, shared_pid, shared_crc24;
     uint32_t crypto_epoch; /* 0 plaintext; private reserved parent transaction */
     uint16_t group_ticks, event_ticks, first_offset_ticks, reservation_ticks;
@@ -39,6 +45,7 @@ typedef struct {
     audio_result admission;
     uint16_t handle;
     uint8_t installed, scheduler_called, retained, crypto_consumed;
+    ws63_iob_publication_observation publication;
 } ws63_native_iob_build;
 /* legacy80 is copied; never modified or retained. Result is initialized even
  * on rejection (handle=UINT16_MAX). A nonzero retained means native resources
@@ -63,7 +70,7 @@ audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation);
  * native START, never an application callback or proof of peer delivery. */
 typedef struct {
     uint32_t generation,checks,mismatches;
-    uint16_t sed92,sed126,sed154,sed168,sync[4];
+    uint16_t handle,sed92,sed126,sed154,sed168,sync[4];
     uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
 } ws63_iob_phy_observation;
 audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation *);

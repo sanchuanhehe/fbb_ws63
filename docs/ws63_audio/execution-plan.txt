@@ -1,3 +1,9 @@
+2026-11-04 P1首轮硬件bb9c786ce失败保留：G301 installed1/scheduled0，publication
+admission=STALE；T305 scheduled1后因父链取消清理；两端PCM全0，公开/原生池和队列0，
+credit2，Host峰2984/8192。没有复用消耗身份。补guard分支及失败PHY快照观测，139主机
+组通过；下一步用诊断候选区分参考序号与anchor时限，不能靠随机重试宣称修复。
+详细证据见psk4m-installation.md；goal ACTIVE，高速硬件/AUTO仍未完成。
+
 2026-11-04 P1可执行隔离候选已构建：frame2/4MHz/MCS10/16:1、secure320B/10ms，
 提案4+4槽、预调度安装PSK同步字/PHY/MCS/导频、运行期有界回读。139主机组、
 33相关工具测试及两端SDK通过；OPEN驻留2496B、音频SRAM段83268B，尚非硬件。

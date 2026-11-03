@@ -102,22 +102,32 @@ static audio_result radio_now(uint32_t *out)
     for(unsigned n=0;n<256;n++) { v=CLOCK_READ();if(!(v&0x80000000u)) { *out=v&AUDIO_RADIO_MASK;return AUDIO_OK; } }
     return AUDIO_E_TIMEOUT;
 }
-typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;uint8_t bound; } startup;
+typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;
+    ws63_native_iob_build *out;uint8_t bound; } startup;
 static audio_result native_start_admit(void *user,uint16_t handle,int published)
 {
     startup *s=user;audio_radio_reference current;
+    ws63_iob_publication_observation *o=&s->out->publication;
+    ++o->checks;o->published=(uint8_t)published;o->stage=WS63_PUBLISH_PARENT;
+    o->expected_reference=s->parent->reference.sequence;
+    o->current_reference=o->clock=o->lead=0;o->anchor=s->plan->legacy[17];
     audio_result result=ws63_native_llcp_parent_validate(s->parent,&current);
     if(result!=AUDIO_OK) return result;
+    o->stage=WS63_PUBLISH_REFERENCE;o->current_reference=current.sequence;
     if(current.sequence!=s->parent->reference.sequence) return AUDIO_E_STALE;
+    o->stage=WS63_PUBLISH_CLOCK;
     uint32_t tick;result=radio_now(&tick);if(result!=AUDIO_OK) return result;
     uint32_t anchor=s->plan->legacy[17];
     uint32_t lead=(anchor-tick)&AUDIO_RADIO_MASK;
+    o->stage=WS63_PUBLISH_LEAD;o->clock=tick;o->lead=lead;
     if(lead<(published?9u:81u) || lead>AUDIO_RADIO_PROJECTION_MAX_TICKS) return AUDIO_E_STALE;
     if(!published) {
+        o->stage=WS63_PUBLISH_BIND;
         result=ws63_native_iob_bind(handle,s->parent->acb,s->plan->config.shared_pid,s->plan->config.generation);
         if(result!=AUDIO_OK) return result;
         s->bound=1;
     }
+    o->stage=WS63_PUBLISH_COMPLETE;
     return AUDIO_OK;
 }
 audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
@@ -131,7 +141,7 @@ audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
     if(r!=AUDIO_OK) return r;
     audio_radio_reference current;r=ws63_native_llcp_parent_validate(parent,&current);
     if(r!=AUDIO_OK) return r;
-    startup s={.parent=parent,.plan=&plan};plan.config.guard=native_start_admit;plan.config.guard_user=&s;
+    startup s={.parent=parent,.plan=&plan,.out=out};plan.config.guard=native_start_admit;plan.config.guard_user=&s;
     r=ws63_native_iob_start_configured(plan.legacy,&plan.config,out);
     if(r!=AUDIO_OK && s.bound && !out->retained) {
         audio_result detached=ws63_native_iob_unbind(out->handle);

@@ -865,7 +865,12 @@ static void psk_installation(void)
         reset();requested.role=(uint8_t)role;requested.phy_profile=WS63_IOB_PHY_PSK4M_MCS10;
         corrupt=damage?damage+9u:0;unsigned before=scheduled;
         ws63_native_iob_build b;audio_result r=ws63_native_iob_start_configured(input,&requested,&b);
-        if(damage) { assert(r!=AUDIO_OK && scheduled==before && !b.retained);continue; }
+        if(damage) {
+            assert(r!=AUDIO_OK && scheduled==before && !b.retained);
+            ws63_iob_phy_observation failed;
+            assert(ws63_native_iob_phy_read(b.handle,9,&failed)==AUDIO_OK && failed.handle==b.handle && failed.mismatches==1);
+            continue;
+        }
         assert(r==AUDIO_OK && b.installed && scheduled==before+1);
         assert(copied[23]==0x22 && (copied[32]&15u)==10);
         ws63_iob_phy_observation o;

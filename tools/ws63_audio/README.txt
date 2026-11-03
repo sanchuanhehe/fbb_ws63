@@ -2653,3 +2653,7 @@ P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
   test_host.py新增PSK profile/constructor/crypto/真实wire-install模型；设备动作仍只由
   已有serial_flash.py/control_campaign.py执行（授权app烧录及复位）。
   PHY_OBSERVE为固定任务快照，原控制结果不改写；详见docs/ws63_audio/psk4m-installation.md。
+  独立字段观察：python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN
+  仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
+  安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
+  PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。

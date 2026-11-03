@@ -79,3 +79,36 @@ build/audit/test不访问设备；serial_flash修改授权app分区并复位，c
 默认secure GFSK构建 `build-psk4m-default-node1-20261104-r1` 也成功，构建器验证仍为v4 profile；
 未因先构建PSK而沿用宏。三次构建清单分别通过完整哈希校验。
 本里程碑证据索引及提交回执：`psk4m-install-evidence-20261104-r1/`。
+
+## 第一轮真实硬件（失败证据）
+
+实现提交 `bb9c786ce`；两板烧录日志 `flash-psk4m-301-20261104-r1`、
+`flash-psk4m-305-20261104-r1` 均exit0，只使用授权app分区包和nRESET。
+`control-psk4m-20261104-r1` 观察45.124692593s，保留完整UART、campaign和原控制总FAIL。
+
+- G301：OPEN失败，native_status=-1/admission=-7(STALE)，installed=1、scheduled=0，
+  crypto_consumed=1。尚未证实STALE来自父状态、参考序号还是锚点余量。
+- T305：native_status=0/admission=0、installed=1、scheduled=1；随后G关闭父链，
+  T清理并报告CANCELLED。T的预调度软件检查被接受，不等同实际空口或正式载荷交付。
+- 两端PCM submitted/received/consumed均0。未尝试复用已消耗身份；各attempt/install/retire=1。
+  T live_failures=1/first=-9与父链取消同时出现，原错误保留，不改成安全成功。
+- 失败退休快照：两端TXPD、缓冲、TX/RX队列、公开池0、credit2；未留下本轮在途载荷。
+  G native_retired=0因未调度，不能把该字段改为成功退休。未覆盖异常超时/长期回收。
+- Host峰2984/8192、overflow0，只覆盖配置、失败OPEN及清理；没有稳态PCM峰值。
+
+第一轮没有PHY_OBSERVE：原报告挂在tx_final_valid的媒体报告中，OPEN失败未触发。
+G未发布构造返回后会清空binding，旧getter还依赖binding.handle，导致诊断快照无法读取。
+这两处观测缺口已经修复：快照自带handle/generation独立保留，OPEN失败退休也输出。
+新增PUBLICATION_GUARD记录阶段1父校验、2参考版本、3时钟、4锚点余量、5绑定、6完成，
+携带expected/current reference、anchor、clock、lead和pre/post。它只增加有界观测，
+不放宽准入、提前返回成功或重新安装已消耗身份。
+
+139主机组再次通过，覆盖各guard出口及发布前后余量、参考版本差异、已释放binding的坏字段
+快照保留。后续诊断候选仍需实测来定位STALE，不能凭首轮失败就把4MHz字段判错。
+独立 `phy_evidence.py` 的首轮结果也为false（存在真实FAIL且无正式交付），没有覆盖原control-result。
+
+发布检查观测候选：`build-psk4m-publication-node1-20261104-r1` SDK通过，signed SHA256
+`1fa49268c48848d8fd0c941fcccaffe6ea2b305a496be6adf1945c9a58f26cb0`。
+静态OPEN驻留仍2496B、音频SRAM输入段83308B；新增诊断未改变PHY/周期/安全/重试规则。
+该候选计划替换G301以定位首个guard失败；T305可沿用同wire/PHY的第一候选，
+必须在campaign逐板记录真实固件哈希，不能将混合源码版本说成同一完整候选长测。

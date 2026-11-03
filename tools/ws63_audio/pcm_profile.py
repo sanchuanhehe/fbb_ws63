@@ -113,15 +113,20 @@ def capture_budget_ms(expected):
     return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
-def expected_wire(instant,period_us=10000):
+def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
     """
     n=dimensions(period_us);offset=23 if period_us==10000 else 44
     if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
+    if type(psk4m) is not bool or type(logical_id) is not int or not 0<logical_id<=0xffffff:
+        raise ValueError('explicit radio selection and24bit PID required')
+    if psk4m and period_us!=10000:raise ValueError('PSK4M comparison only10ms')
+    if psk4m:offset=4
+    frame,bandwidth,pilot=(1,2,2) if psk4m else (0,0,3)
     fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(offset*2,16),(125,16),(125,16),(1,8),
         (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
-        (0x123456,24),(0x123456,24),(0,4),(0,4),(0,2),(0,2),(3,2),(3,2),
+        (logical_id,24),(logical_id,24),(frame,4),(frame,4),(bandwidth,2),(bandwidth,2),(pilot,2),(pilot,2),
         (n,12),(n,12),(period_us,20),(period_us,20),(n+7,11),(n+7,11),
         (offset,9),(offset,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
         (1,8),(1,8),(0,1),(0,1),(26,6),(7,3),(0,5)]

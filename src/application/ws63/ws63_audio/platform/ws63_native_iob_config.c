@@ -127,7 +127,7 @@ static int phy_matches(const binding *b,const volatile uint16_t *s)
 static int observe_phy(binding *b)
 {
     volatile uint16_t *s=sed(b->handle);ws63_iob_phy_observation *o=&phy_observed[b-slots];
-    int valid=phy_matches(b,s);
+    int valid=phy_matches(b,s);o->handle=b->handle;
     if(o->checks==UINT32_MAX || o->mismatches==UINT32_MAX)valid=0;
     else { ++o->checks;if(!valid)++o->mismatches; }
     if(s) {
@@ -142,7 +142,7 @@ audio_result ws63_native_iob_phy_read(uint16_t handle,uint32_t generation,ws63_i
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!out || !generation)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
-    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && phy_observed[i].generation==generation) {
+    for(unsigned i=0;i<2;i++)if(phy_observed[i].handle==handle && phy_observed[i].generation==generation) {
         *out=phy_observed[i];r=AUDIO_OK;break;
     }
     osal_irq_restore(k);return r;
@@ -485,6 +485,7 @@ static int matches(binding *b)
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
 {
     unsigned key=osal_irq_lock(); binding *b=owned(env);
+    if(b && b->config.phy_profile && !observe_phy(b))b->failed=1;
     if(b && b->config.follow_parent) {
         b->lm=lm_comm_get_desc_env(b->handle);
         if(!b->lm || b->handle==b->config.parent_acb) b->failed=1;
