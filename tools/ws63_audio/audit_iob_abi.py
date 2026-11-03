@@ -238,7 +238,8 @@ def main():
         if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:
             raise RuntimeError('ROM size/hash changed; do not interpret pinned crypto addresses')
         evidence={}
-        for label,start,end in [('crypto-dispatch',0x138e8a,0x139054),('crypto-flags',0x138584,0x138758)]:
+        for label,start,end in [('crypto-dispatch',0x138e8a,0x139054),('crypto-flags',0x138584,0x138758),
+                                ('crypto-task-queues',0x138758,0x138e8a)]:
             assembly=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
                          f'--start-address={start}',f'--stop-address={end}',args.rom)
             name=label+'-rom.asm';(out/name).write_bytes(assembly)

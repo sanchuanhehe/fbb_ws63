@@ -104,6 +104,7 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
     'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
 )
 SECURITY_CONTROLLER = (
+    'encrypt_init_ext','encrypt_init_sm3',
     'encrypt_set_hash_task','encrypt_set_sm3_task','encrypt_start_sm3','encrypt_execute_sm3',
     'encrypt_clear_sm3_tasks','encrypt_done_sm3','encrypt_aes_cmac_execute','encrypt_hmac_sm3_execute',
     'lm_gle_acb_fsm_find_srv','lm_gle_acb_fsm_delete_srv',

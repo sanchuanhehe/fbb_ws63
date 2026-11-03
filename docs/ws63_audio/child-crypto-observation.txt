@@ -247,3 +247,31 @@ Evidence:crypto-consumed-hardware-evidence-20261104-r1/index.json plus retained
 source/tool snapshots. Goal ACTIVE: controlled negative branch, first original
 admission cause, future crypto producers, secure recovery, role swap/long runs,
 ordinary SLE and calibrated M5 timing remain unfinished.
+
+2026-11-04 incremental ROM audit before adaptive-roadmap handoff
+-------------------------------------------------------------
+Read-only outputs abi-crypto-rom-queues-20261104-r1 and
+abi-crypto-registration-20261104-r1. No device/build was running or interrupted.
+Existing audit_iob_abi --rom now also retains0x138758..0x138e8a; security extraction
+includes encrypt_init_sm3/encrypt_init_ext. Same pinned ROM and Controller.
+Direct evidence corrects the earlier incomplete boundary: ROM DOES provide
+per-tag encrypt_cancel_key_deriv_algo_tasks@0x138d8c. It iterates two24B KDF table
+entries at0x1802e8, copies each list header, clears original list, pops copied
+entries, frees tag+52 matches and reinserts nonmatches (ROM list APIs resolved by
+candidate symbols). lm_gle_del_enc_change_srv_fsm_act calls it with service+4;
+create_srv_act installs that action at service+28. This is not global clear.
+Cancellation invocation on every disconnect, active-worker serialization and
+post-callback message lifetime still need verification; symbol presence alone
+is not a complete reuse fence. Do not add a duplicate cancellation implementation
+or claim no native per-parent cleanup exists.
+ROM encrypt_set_key_deriv_algo_task@0x138d32 indexes table+8; encrypt_process
+@0x138c20 dispatches start/done then updates the algorithm state. The runtime
+KDF table registrations still need linked-data/live verification. encrypt_init_ext
+only visibly changes ECC start/execute slots, not the KDF rows.
+The broad binary disassembly includes constant ECC debug keys0x138bc0..0x138c20;
+that range is DATA, never evidence of executable calls/stack operations.
+Current roadmap moves4MHz/P0 work forward; these safety findings remain shared
+recovery dependencies, with no secure reuse gate removed.
+Reproduce:python3 tools/ws63_audio/audit_iob_abi.py NEW --rom
+artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+and python3 tools/ws63_audio/audit_service_abi.py NEW --security.
