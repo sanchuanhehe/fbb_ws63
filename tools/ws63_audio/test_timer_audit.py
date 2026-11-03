@@ -84,7 +84,7 @@ class SmTimerEdges(unittest.TestCase):
     def test_split_function_and_original_timeout_bindings(self):
         asm,nm,maps,_=OwnedTimerEdges().fixture(SM_EDGES)
         report=sm_timer_edges(asm,nm,maps)
-        self.assertEqual(len(report['functions']),37)
+        self.assertEqual(len(report['functions']),39)
         self.assertEqual(set(report['callbacks']),{'sm_expired','sm_execute','sm_cancel'})
         self.assertFalse(report['full_acceptance'])
         self.assertEqual(report['functions']['ws63_native_sm_timer_add.part']['symbol'],

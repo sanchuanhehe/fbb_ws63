@@ -1,13 +1,18 @@
 Selected SM timer final-link audit
 -----------------------------------
 build_audio.py invokes audit_timer.sm_timer_edges for parent-auth candidates.
-It checks37 bounded functions and3 callback bindings, including the compiler
+It checks39 bounded functions and3 callback bindings, including the compiler
 split add.part.N body, and emits owned-sm-timer-link-audit.json in the new build
 artifact directory. Requires Python3 and pinned SDK/binutils; input is the final
 ELF symbols/disassembly/map. It does not flash/reset or claim RF acceptance.
 Run the existing test_timer_audit suite for positive and counterexample fixtures;
 use test_host.py NEW --sanitize for actual owner C with modeled kernel/native SM.
 No new standalone audit script or private protocol is introduced.
+Offline parent_auth_evidence.observe_security_timers(raw_uart_bytes) separates
+a quiet retirement snapshot from actual timer exercise; created=0 returns
+NOT_EXERCISED/pass=false. It does not alter the original PCM verdict, equate
+retirement with fresh authentication, or certify automatic recovery. Run
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_auth_evidence.
 
 Combined timer disposal and SM lifetime audit
 -------------------------------------------

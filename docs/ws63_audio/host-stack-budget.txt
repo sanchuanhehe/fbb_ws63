@@ -1,3 +1,7 @@
+2026-11-04 3dc2271f3硬件集成负例：G305/T301阶段所见峰值3364/2968B，
+容量8192B，overflow0；未创建SM定时器，不能覆盖定时器路径或全任务峰值。
+control-sm-timer-g-20261104-r1保留原始FAIL及各阶段水位；详见security-timer-ownership.txt。
+
 2026-11-03 SM定时器所有权候选（未烧录）：选定OPEN2480B不变；add内部80B、
 restart48B、finish/enqueue/expired各32B、父退休报告64B（原48B）。这些是入口帧，
 不能机械相加成全任务峰值。组件SRAM输入83000B/可写82986B（+808B：owner760、

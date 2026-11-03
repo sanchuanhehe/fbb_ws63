@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import observe_security_timers, observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -12,6 +12,28 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    def test_timer_retirement_requires_exercise_and_preserves_fault(self):
+        row=b'[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=9 created=2 create_failed=1 queued=2 executed=1 cancelled=1 deleted=3 stale=1 failures=0 pending=0 high=2 freed=2 owner=15 scope=owned-SM-timers-not-full-generation irq=0\r\n'
+        report=observe_security_timers(row+RETIRED)
+        self.assertTrue(report['pass']);self.assertTrue(report['native_timeout_observed']);self.assertFalse(report['full_acceptance'])
+        self.assertTrue(observe_security_timers(row+RETIRED.replace(b'fault=0',b'fault=-9'))['pass'])
+        for old,new in ((b'generation=9',b'generation=8'),(b'created=2',b'created=4'),
+                        (b'create_failed=1',b'create_failed=-1'),(b'deleted=3',b'deleted=1'),
+                        (b'executed=1',b'executed=3'),(b'pending=0',b'pending=1'),
+                        (b'failures=0',b'failures=1'),(b'high=2',b'high=17'),
+                        (b'owner=15',b'owner=0'),(b'freed=2',b'freed=4'),(b'irq=0',b'irq=1')):
+            self.assertFalse(observe_security_timers(row.replace(old,new)+RETIRED)['pass'])
+        for bad in (b'',row,RETIRED,RETIRED+row,row+row+RETIRED,row+RETIRED+RETIRED,
+                    row.rstrip()+b' trailing\n'+RETIRED):
+            self.assertFalse(observe_security_timers(bad)['retirement_snapshot_pass'])
+
+    def test_zero_timers_are_unexercised_not_hardware_pass(self):
+        row=b'[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=9 created=0 create_failed=0 queued=0 executed=0 cancelled=0 deleted=0 stale=0 failures=0 pending=0 high=0 freed=0 owner=15 scope=owned-SM-timers-not-full-generation irq=0\r\n'
+        report=observe_security_timers(row+RETIRED)
+        self.assertTrue(report['retirement_snapshot_pass']);self.assertFalse(report['pass'])
+        self.assertFalse(report['armed_timer_observed']);self.assertFalse(report['native_timeout_observed'])
+        self.assertEqual(report['status'],'NOT_EXERCISED')
+
     def test_selected_security_queue_snapshot(self):
         row=b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=9 submitted=3 executed=2 cancelled=1 rejected=0 pending=0 high=2 failures=0 stale=0 producer=-1 consumer=15 scope=selected-external-SM-not-timers irq=0\r\n'
         data=row+RETIRED

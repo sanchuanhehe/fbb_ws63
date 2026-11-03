@@ -2,6 +2,40 @@
 import re
 
 
+def observe_security_timers(data):
+    """Selected boot-global timer retirement; zero creations are NOT exercised."""
+    fields = 'generation created create_failed queued executed cancelled deleted stale failures pending high freed owner'.split()
+    tag = b'[AUDIOCTRL] SECURITY_TIMER_RETIRED '
+    rows = list(re.finditer(re.escape(tag)+b' '.join(name.encode()+rb'=(-?\d+)' for name in fields)+
+        rb' scope=owned-SM-timers-not-full-generation irq=0(?=\r?\n|\Z)', data))
+    parents = list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_RETIRED generation=(\d+) fault=(-?\d+) notification_error=(\d+) scope=adapter-not-full-SM irq=0(?=\r?\n|\Z)', data))
+    checks = {'unique_complete_snapshot':len(rows)==data.count(tag)==1,
+              'unique_parent_retirement':len(parents)==data.count(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ')==1}
+    snapshots = [dict(zip(fields,map(int,row.groups()))) for row in rows]
+    exercised = timeout = False
+    if all(checks.values()):
+        s=snapshots[0];parent=parents[0];allocated=s['created']+s['create_failed']
+        exercised=s['created']>0;timeout=s['executed']>0
+        checks.update({
+            'nonnegative_counters':all(v>=0 for v in s.values()),
+            'same_generation':s['generation']==int(parent[1])>0,
+            'timer_precedes_parent_retirement':rows[0].end()<parent.start(),
+            'empty_without_fault':s['pending']==s['failures']==0,
+            'bounded_high_water':0<=s['high']<=min(16,allocated) and bool(s['high'])==bool(allocated),
+            'successful_timers_deleted':s['created']<=s['deleted']<=allocated,
+            'queued_results_possible':s['executed']+s['cancelled']<=s['queued']<=allocated,
+            'payload_frees_bounded':s['freed']<=allocated,
+            'owner_observed_when_used':s['owner']>0 or allocated==0,
+            'parent_notification_error_clear':int(parent[3])==0,
+        })
+    retirement=all(checks.values())
+    return {'scope':'selected boot-global SM timer snapshot only; not fresh authentication, full security generation or recovery',
+            'checks':checks,'snapshots':snapshots,'retirement_snapshot_pass':retirement,
+            'armed_timer_observed':exercised,'native_timeout_observed':timeout,
+            'status':'PASS_SELECTED_SNAPSHOT' if retirement and exercised else ('NOT_EXERCISED' if retirement else 'FAIL'),
+            'pass':retirement and exercised,'full_acceptance':False}
+
+
 def observe_security_queue(data):
     """One selected-command drain snapshot; never full SM/timer retirement."""
     fields = 'generation submitted executed cancelled rejected pending high failures stale producer consumer'.split()

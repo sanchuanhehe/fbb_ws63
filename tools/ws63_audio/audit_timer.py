@@ -144,6 +144,8 @@ SM_EDGES = {
     'gle_sm_cmd_fail_pdu_proc': ('__wrap_gle_sm_timer_repeated_attempts',),
     'gle_dm_secu_link_remove_node': ('__wrap_timer_del_free_lite',),
     'gle_disconnect_create_cfm': ('__wrap_gle_sm_link_release',),
+    'gle_sm_link_release': ('__wrap_timer_del_lite',),
+    'gle_sm_cleanup': ('__wrap_timer_del_lite','gle_dm_secu_link_remove_all'),
     '__wrap_gle_sm_timer_link_restart': ('gle_sm_timer_link_restart','sm_leave'),
     '__wrap_gle_sm_timer_repeated_attempts': ('gle_sm_timer_repeated_attempts','sm_leave'),
     '__wrap_gle_sm_link_release': ('ws63_native_sm_timer_delete','gle_sm_link_release','sm_leave'),

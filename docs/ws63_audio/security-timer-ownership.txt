@@ -123,3 +123,50 @@ integration regression followed by actual armed-timer/fresh-authentication
 coverage, then complete future-producer fencing before secure recovery. Secure
 PCM delivery/credit/latency, role exchange, ordinary SLE, fault cycles and long
 runs still require their own original M0–M5 acceptance. No I2S/codec expansion.
+
+2026-11-04 hardware integration regression of3dc2271f3
+---------------------------------------------------
+This supplements the earlier not-flashed milestone; it does NOT demonstrate
+armed SM timer safety. Two app flashes succeeded, installed hashes unchanged
+from the two secure build entries above. G305/T301, wrong child-key targetG,
+configured10ms/320B and3s media; actual failure interrupts the stream early.
+Run control-sm-timer-g-20261104-r1, observed45.122705726s,
+termination=observation_deadline, original control-result FAIL/exit1.
+Command: control_campaign.py control-sm-timer-g-20261104-r1 --node1-build
+artifacts/ws63-audio/build-sm-timer-node1-20261103-r2 --node2-build
+artifacts/ws63-audio/build-sm-timer-node2-20261103-r1 --client-serial 23121305
+--seconds 45 --full-window (use the existing hs-fbb venv, authorized nRESET).
+
+Both formal received/consumed0; native payload queued/delivered/released0.
+TX native submitted/programmed/returned/collected G98each/T99each,free2, pending0.
+RX descriptors G113/T118, errors99/103,error_or32913/32977. G native fault-9,
+T native fault-10 (preserved, not normalized); control fault-3/public-8. All
+reported native/public resource pools retire0, parent_alive0, material cleared,
+parent fault-9 and endpoints parked. The changed T fault is not attributed to
+SM without evidence. Existing strict wrong-key fault-exit observer PASS both;
+normal-exit observer FAIL both. No retries, fresh pairing or audio recovery.
+
+Security command queue G5/5 andT4/4 submitted/executed,consumer15, pending/
+failures/stale/cancelled/rejected0. Both parent auth1/encryption1/protection3840,
+auth_seen0: existing-auth entry, not new authentication. All SM timer counters
+are0 except owner15. The new observer returns retirement_snapshot_pass=true,
+armed_timer_observed=false,native_timeout_observed=false,status=NOT_EXERCISED,
+pass=false. These empty snapshots do NOT validate armed timeout/cancellation.
+Host15 phase peak G3364/T2968 of8192,overflow0; no timer-path/full-stack bound.
+
+sm-timer-hardware-evidence-20261104-r1 stores independent per-board results,
+28 offline tests, expanded final-link audit39functions/3callbacks (also native
+link_release and global cleanup), 60 verified evidence hashes. Native
+gle_sm_done is not linked in these candidates; its static reference is retained,
+not claimed as an exercised edge. Flashes:flash-sm-timer-305-20261103-r1 and
+flash-sm-timer-301-20261104-r1. Raw UART remains under the campaign directory.
+Offline:parent_auth_evidence.observe_security_timers/observe_security_queue;
+secure_pcm_evidence.wrong_key_fault_exit_observation(data,role,0), G0/T1.
+No normal PCM, ordinary SLE, role-swap, calibration or M4/M5 gate was relaxed.
+
+During capture, host-only counterexamples found two additional publication
+interleavings in3dc2271f3: deferred enqueue concurrent with another publication,
+and cancellation while another publication is active. Both reproduce sticky
+false faults (expected assertion failure), evidence sm-timer-publication-races-
+20261104-r1. This RF run created no timers and cannot validate or refute those
+races. Fix and revalidate separately; do not claim this candidate universally safe.
