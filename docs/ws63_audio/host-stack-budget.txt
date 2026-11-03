@@ -1,3 +1,11 @@
+2026-11-03 播放唤醒候选（基线7bcabeb4a；尚未硬件）
+stack-pcm10-playout-wake-20261103-r1/audit.json，选定OPEN路径仍2432B；
+audio_poll入口96B（旧80），arm_stream_deadline/query各32B，adjust80B。
+组件SRAM输入78643B、可写78629B（+320），非SRAM代码/只读119278B。
+增量来自八个64位原因计数及状态快照，不增加载荷池/任务/定时器。
+该路径不是全任务峰值，ROM/间接/上下文/动态堆/EM仍分账，8KiB/7KiB门槛
+不变。固件哈希、复现及待测边界见playout-clock.txt；旧动态2920B不算新固件结果。
+
 播放跟踪候选静态预算（2026-11-03，基线c55366cf1；未烧录）
 stack-pcm10-playout-track-20261103-r1：选定OPEN2432B，audio_poll入口80B（原64），
 audio_playout_adjust入口80B，不能把单帧或选定路径当完整动态峰值。组件SRAM

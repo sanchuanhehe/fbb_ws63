@@ -17,5 +17,5 @@ typedef struct {
  * Neither result asserts synchronized audio or verified end-to-end latency. */
 audio_result audio_playout_adjust(audio_playout_clock *clock,uint16_t sequence,
     uint64_t arrival_us,uint64_t now_us,uint16_t next_sequence,uint32_t period_us,
-    uint64_t *next_due_us,int32_t *adjustment_us);
+    uint64_t *next_due_us,int32_t *adjustment_us,audio_playout_reject_reason *reason);
 #endif

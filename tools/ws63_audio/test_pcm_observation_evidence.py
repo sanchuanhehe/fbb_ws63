@@ -4,6 +4,14 @@ from lifecycle_evidence import pcm_pdu_digest
 
 
 class PlayoutClockObservation(unittest.TestCase):
+    def test_reject_reason_partition_is_not_quality_acceptance(self):
+        from pcm_observation_evidence import playout_clock_observation as check
+        row=b'[AUDIOPCM] PLAYOUT_REJECT age=1 order=1 gap=1 spacing=1 cursor=3 phase=1 bounds=1 argument=1 scope=local-phase-only irq=0\n'
+        self.assertTrue(check(self.trace()+row,True)['pass'])
+        self.assertNotIn('reject_rows',check(self.trace(),True))
+        for bad in (row+row,row[:-1],row.replace(b'cursor=3',b'cursor=4'),
+                    row.replace(b'irq=0',b'irq=1'),row.replace(b'age=1',b'age=18446744073709551616')):
+            self.assertFalse(check(self.trace()+bad,True)['pass'])
     @staticmethod
     def trace():
         return (b'BOOT pcm_playout_policy=bounded-local-phase-v1\n'

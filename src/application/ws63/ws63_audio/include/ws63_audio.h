@@ -73,6 +73,13 @@ typedef struct {
     uint32_t generation;
 } audio_event;
 
+/* Local phase-observer rejection categories, not wire/Controller status. */
+typedef enum {
+    AUDIO_PLAYOUT_AGE, AUDIO_PLAYOUT_ORDER, AUDIO_PLAYOUT_GAP,
+    AUDIO_PLAYOUT_SPACING, AUDIO_PLAYOUT_CURSOR, AUDIO_PLAYOUT_PHASE,
+    AUDIO_PLAYOUT_BOUNDS, AUDIO_PLAYOUT_ARGUMENT, AUDIO_PLAYOUT_REJECT_COUNT
+} audio_playout_reject_reason;
+
 typedef struct {
     uint64_t submitted, tx_completed, tx_failed, tx_cancelled, tx_expired;
     uint64_t tx_unconfirmed;
@@ -89,6 +96,7 @@ typedef struct {
     uint64_t latency_upper_max_us, local_residence_max_us;
     /* Local playout phase follower observations/slew, not clock calibration. */
     uint64_t playout_observations,playout_ignored,playout_advance_us,playout_delay_us;
+    uint64_t playout_reject[AUDIO_PLAYOUT_REJECT_COUNT];
     uint64_t rx_cancelled; /* Owned copies discarded on stop, rejected START or fault. */
     /* Valid-argument ingress attempts and mutually exclusive rejection reasons.
      * Separate from legacy rx_late, which also counts owned copy expiry. */

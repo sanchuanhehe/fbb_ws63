@@ -745,15 +745,33 @@ static void test_playout_tracking(void)
         op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
     }
     audio_playout_clock c={0};uint64_t due=1060000;int32_t shift;
-    assert(audio_playout_adjust(&c,65535,1000000,1000000,65535,10000,&due,&shift)==AUDIO_OK && !shift);
+    assert(audio_playout_adjust(&c,65535,1000000,1000000,65535,10000,&due,&shift,NULL)==AUDIO_OK && !shift);
     audio_playout_clock saved=c;
-    assert(audio_playout_adjust(&c,65535,1001000,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
-    assert(audio_playout_adjust(&c,65534,1001000,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
-    assert(audio_playout_adjust(&c,0,999999,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
-    assert(audio_playout_adjust(&c,0,1010000,1020001,65535,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,65535,1001000,1001000,65535,10000,&due,&shift,NULL)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,65534,1001000,1001000,65535,10000,&due,&shift,NULL)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,0,999999,1001000,65535,10000,&due,&shift,NULL)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,0,1010000,1020001,65535,10000,&due,&shift,NULL)==AUDIO_E_STALE);
     assert(!memcmp(&c,&saved,sizeof(c)) && due==1060000);
-    assert(audio_playout_adjust(&c,32,1330000,1330000,32,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,32,1330000,1330000,32,10000,&due,&shift,NULL)==AUDIO_E_STALE);
     assert(c.sequence==32 && !c.fraction && due==1060000); /* gap re-anchor, no jump */
+    audio_playout_reject_reason reason;
+    c=(audio_playout_clock){.arrival_us=1000000,.sequence=0,.valid=1};due=1010000;
+    assert(audio_playout_adjust(&c,1,1010000,1010000,0,10000,&due,&shift,&reason)==AUDIO_E_STALE && reason==AUDIO_PLAYOUT_CURSOR);
+    due=1060000;
+    assert(audio_playout_adjust(&c,1,1000100,1000100,0,10000,&due,&shift,&reason)==AUDIO_E_STALE && reason==AUDIO_PLAYOUT_SPACING);
+    due=1066000;
+    assert(audio_playout_adjust(&c,1,1010000,1010000,0,10000,&due,&shift,&reason)==AUDIO_E_STALE && reason==AUDIO_PLAYOUT_PHASE);
+    due=1010001;c.fraction=-63;
+    assert(audio_playout_adjust(&c,1,1010000,1010000,65531,10000,&due,&shift,&reason)==AUDIO_E_STALE && reason==AUDIO_PLAYOUT_BOUNDS);
+    assert(due==1010001 && c.fraction==-63);
+    fixture f;init(&f,2);start(&f,10000);due=123;
+    assert(audio_backend_next_playout(&f.core,f.core.generation,&due)==AUDIO_E_BUSY && due==123);
+    assert(audio_backend_next_playout(&f.core,f.core.generation+1,&due)==AUDIO_E_STALE && due==123);
+    f.irq=1;assert(audio_backend_next_playout(&f.core,f.core.generation,&due)==AUDIO_E_CONTEXT);f.irq=0;
+    assert(receive_frame(&f,0,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_backend_next_playout(&f.core,f.core.generation,&due)==AUDIO_OK && due==f.time+60000);
+    op(&f,AUDIO_STOP,NULL);due=123;
+    assert(audio_backend_next_playout(&f.core,f.core.generation,&due)==AUDIO_E_BUSY && due==123);
 }
 
 static void test_control_deadline_publication(void)

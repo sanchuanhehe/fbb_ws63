@@ -20,8 +20,20 @@ def playout_clock_observation(data, enabled, period_us=10000):
                 r['advance_us']+r['delay_us']<=(r['observations']-r['ignored'])*(period_us//1000)
                 for r in rows),
             'fixed_is_fixed':enabled or all(not any(r.values()) for r in rows)}
-    return {'scope':'receiver-local phase observation and slew bounds only; NOT calibrated E2E, RF or PCM quality',
-            'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
+    result={'scope':'receiver-local phase observation and slew bounds only; NOT calibrated E2E, RF or PCM quality',
+            'checks':checks,'rows':rows,'full_acceptance':False}
+    # Older firmware has no reason partition. Keep its report unchanged; a
+    # present partition must be complete and balance the existing ignored sum.
+    if b'[AUDIOPCM] PLAYOUT_REJECT ' in data:
+        names='age order gap spacing cursor phase bounds argument'.split()
+        pattern=(r'\[AUDIOPCM\] PLAYOUT_REJECT '+' '.join(n+r'=(\d+)' for n in names)+
+                 r' scope=local-phase-only irq=0\r?\n').encode()
+        reasons=[dict(zip(names,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+        checks['reject_partition']=(len(reasons)==data.count(b'[AUDIOPCM] PLAYOUT_REJECT ')==len(rows)==1 and
+            all(v<2**64 for v in reasons[0].values()) and sum(reasons[0].values())==rows[0]['ignored'])
+        result['reject_rows']=reasons
+    result['pass']=all(checks.values())
+    return result
 
 
 def source_rejection_observation(data, policy='half'):

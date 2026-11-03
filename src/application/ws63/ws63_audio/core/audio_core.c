@@ -471,10 +471,14 @@ static void playout_poll(audio_context *c)
            c->backend_fault || c->state!=AUDIO_STREAMING) {
             c->playout_clock=(audio_playout_clock){0};
         } else if(c->backend.capabilities&AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT) {
-            int32_t shift=0;++c->stats.playout_observations;
+            int32_t shift=0;audio_playout_reject_reason reason=AUDIO_PLAYOUT_ARGUMENT;
+            ++c->stats.playout_observations;
             audio_result r=audio_playout_adjust(&c->playout_clock,c->playout_observed_sequence,
-                c->playout_observed_us,now(c),c->next_sequence,c->format.interval_us,&c->next_playout,&shift);
-            if(r!=AUDIO_OK)++c->stats.playout_ignored;
+                c->playout_observed_us,now(c),c->next_sequence,c->format.interval_us,&c->next_playout,&shift,&reason);
+            if(r!=AUDIO_OK) {
+                ++c->stats.playout_ignored;
+                ++c->stats.playout_reject[(unsigned)reason<AUDIO_PLAYOUT_REJECT_COUNT?reason:AUDIO_PLAYOUT_ARGUMENT];
+            }
             else if(shift<0)c->stats.playout_advance_us+=(uint32_t)(-shift);
             else c->stats.playout_delay_us+=(uint32_t)shift;
         }
@@ -569,7 +573,10 @@ audio_result audio_poll(audio_context *c)
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
        t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
-    control_poll(c); radio_poll(c); tx_poll(c); playout_poll(c); rx_poll(c); sink_poll(c);
+    /* Retire the due consumption first. An RX-driven wake may already be past
+     * that cursor; rejecting its clock observation before advancing the cursor
+     * can suppress tracking indefinitely. Only future playback is slewed. */
+    control_poll(c); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c); playout_poll(c);
     k=lock(c);
     t=now(c); /* Includes time spent in all task callbacks above. */
     audio_sync_state previous=c->sync;
@@ -581,4 +588,17 @@ audio_result audio_poll(audio_context *c)
     int changed=c->sync!=previous; unlock(c,k);
     if (changed) { notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK); }
     k=lock(c); c->polling=0; unlock(c,k); return AUDIO_OK;
+}
+
+audio_result audio_backend_next_playout(audio_context *c,uint32_t generation,uint64_t *due)
+{
+    if(!c || !due)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->polling)r=AUDIO_E_CONTEXT;
+    else if(generation!=c->generation)r=AUDIO_E_STALE;
+    else if(c->backend_fault)r=AUDIO_E_STATE;
+    else if(c->state!=AUDIO_STREAMING || !c->have_playout)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK)*due=c->next_playout;
+    unlock(c,k);return r;
 }

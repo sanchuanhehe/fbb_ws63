@@ -80,6 +80,11 @@ audio_result audio_backend_rearm(audio_context *ctx);
 /* Private identity read, including FAULTED while real TX completions drain.
  * A backend's last request generation may lag after successful STOP/RELEASE. */
 uint32_t audio_backend_generation(audio_context *ctx);
+/* Serialized owner after audio_poll, never ISR/callback. BUSY means no active
+ * consumption clock; errors leave output unchanged. Radio loss may still have
+ * a silence deadline. Select the earliest source/playout absolute deadline;
+ * do not postpone it on unrelated wakes. Not a remote time or calibration. */
+audio_result audio_backend_next_playout(audio_context *,uint32_t generation,uint64_t *due_us);
 /* Single worker only. Bounded work per call; returns CONTEXT for ISR/reentrance.
  * now_us must be monotonic, already extended across native counter wraps. */
 audio_result audio_poll(audio_context *ctx);

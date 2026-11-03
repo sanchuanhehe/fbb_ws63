@@ -409,7 +409,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -479,11 +479,14 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False):
         'native_rx_records_bounded_phase':('evt_task_gle_iob_process_rx_desc_isr','ws63_native_iob_rx_phase_record'),
         'retired_report_reads_phase':('tx_ledger_report','ws63_native_iob_rx_phase_read'),
         'boot_leases_deadline_timer':('audio_task','ws63_native_deadline_init'),
-        'endpoint_arms_absolute_deadline':('pcm_endpoint_poll_owned','ws63_native_deadline_at'),
+        'endpoint_selects_absolute_deadline':('pcm_endpoint_poll_owned','arm_stream_deadline'),
+        'endpoint_arms_absolute_deadline':('arm_stream_deadline','ws63_native_deadline_at'),
         'control_budget_uses_endpoint_duration':('ws63_audio_control_poll','audio_pcm_endpoint_duration_ms'),
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if playout_tracking:
+        edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if reconfigure:
         edges.update({
             'endpoint_enables_passive_follow':('audio_pcm_endpoint_attach','audio_ws63_host_follow'),
@@ -773,7 +776,7 @@ def main():
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_session:
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')

@@ -176,6 +176,18 @@ static uint32_t offset(unsigned node)
 #endif
     return base;
 }
+static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due)
+{
+    if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
+#ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
+    uint64_t playout_due=0;
+    audio_result r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&playout_due);
+    if(r==AUDIO_OK) { if(playout_due<source_due)source_due=playout_due; }
+    else if(r!=AUDIO_E_BUSY)return r;
+#endif
+    return ws63_native_deadline_at(endpoint.tx.generation,source_due);
+}
+
 static audio_result owner_context(void)
 {
     if(osal_in_interrupt() || (endpoint.have_owner && endpoint.owner!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
@@ -465,6 +477,15 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     osal_printk("[%s] PLAYOUT_CLOCK observations=%llu ignored=%llu advance_us=%llu delay_us=%llu scope=local-phase-only irq=0\r\n",prefix,
         (unsigned long long)stats->playout_observations,(unsigned long long)stats->playout_ignored,
         (unsigned long long)stats->playout_advance_us,(unsigned long long)stats->playout_delay_us);
+    osal_printk("[%s] PLAYOUT_REJECT age=%llu order=%llu gap=%llu spacing=%llu cursor=%llu phase=%llu bounds=%llu argument=%llu scope=local-phase-only irq=0\r\n",prefix,
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_AGE],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_ORDER],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_GAP],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_SPACING],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_CURSOR],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_PHASE],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_BOUNDS],
+        (unsigned long long)stats->playout_reject[AUDIO_PLAYOUT_ARGUMENT]);
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     for(unsigned c=0;c<completed_cycles && c<PCM_CYCLE_LIMIT;c++) {
 #if WS63_AUDIO_PCM_RECONFIGURE
@@ -759,7 +780,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             uint64_t origin=0,producer=0;
             audio_result r=audio_ws63_host_source_origin(endpoint.tx.generation,&origin,&producer);
             if(r==AUDIO_E_BUSY) {
-                r=ws63_native_deadline_at(endpoint.tx.generation,now+1000u);
+                r=arm_stream_deadline(now+1000u);
                 if(r!=AUDIO_OK)endpoint.fault=r;
                 return endpoint.fault;
             }
@@ -773,7 +794,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         }
         if(endpoint.source_origin_wait) {
             if(now<endpoint.origin) {
-                audio_result r=ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin);
+                audio_result r=arm_stream_deadline(endpoint.origin);
                 if(r!=AUDIO_OK)endpoint.fault=r;
                 return endpoint.fault;
             }
@@ -795,9 +816,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
         uint32_t index=(uint32_t)(elapsed/endpoint.format.interval_us);
         if(index<endpoint.next) {
-            audio_result arm=audio_get_state(endpoint.context)==AUDIO_STREAMING?
-                ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):
-                ws63_native_deadline_cancel();
+            audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
             if(arm!=AUDIO_OK)endpoint.fault=arm;
             return endpoint.fault;
         }
@@ -839,8 +858,8 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             ++endpoint.rejected;
             source_reject_record(index,now,r);
         }
-        audio_result arm=audio_get_state(endpoint.context)==AUDIO_STREAMING && !endpoint.fault?
-            ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):
+        audio_result arm=!endpoint.fault?
+            arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):
             ws63_native_deadline_cancel();
         if(arm!=AUDIO_OK)endpoint.fault=arm;
         return endpoint.fault;

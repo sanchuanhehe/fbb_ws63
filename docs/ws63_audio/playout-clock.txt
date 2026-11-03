@@ -1,3 +1,55 @@
+播放到期唤醒与处理顺序修复（2026-11-03；基线7bcabeb4a）
+=======================================================
+本阶段只完成主机/SDK，尚未烧录。上轮真实FAIL及统计完整保留在后文。
+隔离playout-task-order-probe-20261103-r1只把消费放到跟踪前：忽略降为0，但
+缺少消费deadline唤醒的10ms/-500ppm模型仍失败（补零34，小于注入45，存在
+跳过时间轴；不能称改善），exit=-6。故顺序与真实期限唤醒一并修复。
+
+- audio_poll先交付RX、处理到期消费，再调整未来播放游标。原有迟到丢弃、借用
+  所有权、停止回调防护及每次实时检查保留；不对已经消费的帧追溯调整。
+- 新私有audio_backend_next_playout只供所属任务在poll之外读取当前代次期限；
+  ISR/重入/旧代次/底层故障拒绝，没有播放时钟返回BUSY，不改输出。
+- 显式tracking端点在同一个原生定时器上取下一源准备与下一播放的较早绝对期限；
+  定时器只通知Host，应用仍在任务执行。无新增任务、定时器、PCM池或credit。
+  默认fixed仍仅用源准备期限；保留既有实验开关、无线profile、60ms目标缓存。
+- 忽略原因拆成age/order/gap/spacing/cursor/phase/bounds/argument八个64位累计
+  计数，仅停流后输出PLAYOUT_REJECT。工具若遇到该记录必须完整且合计等于ignored；
+  老固件无此记录保持原报告。统计语法通过不表示跟踪或PCM质量通过。
+
+验证：host-playout-wake-20261103-r2，101/101 ASan+UBSan主机组通过（LSan沿用
+既有环境限制关闭）。新增实际core+endpoint的定时器驱动模型，每身份10/20ms×
+-500/0/+500ppm，共12个450s模型；仅包到达及端点实际选择的timer+100us唤醒，
+不从core偷偷合成理想播放唤醒。0..2ms抖动、每997帧丢1帧、时间与序号回绕。
+补零恰为注入45/22，额外迟到/consumer_skipped/溢出/拒绝/内容错为0，忽略0；
+本地最大驻留60446..61776us，STOP/RELEASE池与credit对账。不是450秒真机。
+85个PCM证据工具测试通过，包括原因重复、截断、错误分区和宽度反例。
+
+三份SDK与签名SHA256：
+ build-pcm10-playout-wake-node1-20261103-r2
+ 1462b8c2f538fd9a29cc08c84b1eb9ff6cebc2c8adde17503ff276624ff24d87
+ build-pcm10-playout-wake-node2-20261103-r1
+ 7650b1633eab919cdde71fe1ed4a356e240988b789f4d5ba56e60b0737e3f21e
+ build-pcm10-playout-wake-fixed-20261103-r1（默认对照，未计划安装）
+ 5ed518ac084f49959196ca84a3aee5d7b4d0f70c460824da9d5ef9eaab7dea87
+均60s/10ms/320B，ready-gate，parent-timeout2000ms，open-lead20，源半周期。
+首轮node1-r1编译成功但旧call-edge审计失败，原日志保留；原因是原直接定时器
+调用改为期限选择helper。审计现检查endpoint→helper→native timer，tracking还
+必须helper→public query；没有删掉检查。r2为实际最终候选。
+stack-pcm10-playout-wake-20261103-r1：组件SRAM78643B、可写78629B，较9f281907a
+增加320B（统计及保留快照，不是完整RAM）。非SRAM代码/只读119278B；选定OPEN
+2432B不变，audio_poll96B（+16）、adjust80B、期限选择和查询各32B。未知间接/
+ROM/上下文、堆及Controller EM仍不在这个峰值证明内；真机水位待测。
+
+复现命令沿用下方，只将NEW换本阶段目录；两端SDK必须串行。test_host、构建、
+审计与分析不碰设备。playout-wake-evidence-20261103-r1保存源码快照/补丁、
+Host JUnit、85工具测试、隔离失败、三份build manifest、原版硬件回放及哈希索引。
+commit.json在本阶段提交后记录源码提交；包含本文的提交可由git log定位。
+下一步两板正式RX/消费/原因分类/退休与动态栈，再交换角色和持续验证。当前还未
+证明硬件忽略的完整原因，未知TX、原生坏状态、credit偶拒、校准时延、恢复、安全、
+普通SLE与M0～M5长测门槛继续开放；不改变100ms、99.9%及原始FAIL。
+
+以下为历史记录（其中“下一步/当前”以本节为准）：
+
 首轮两板结果：资源正常，跟踪观测大量被忽略（2026-11-03；9f281907a）
 ===================================================================
 下方候选现已安装到301G/node1、305T/node2；固件哈希仍为26951e5c…/a9cdef3c…，

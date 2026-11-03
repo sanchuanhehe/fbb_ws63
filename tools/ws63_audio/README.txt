@@ -1,3 +1,13 @@
+Playout wake regression: test_host.py NEW --sanitize now also drives the real
+endpoint through its selected source/playout absolute timer (100us modeled
+latency), 10/20ms, both identities, +/-500ppm, jitter/loss, wrap and retirement.
+It does not invent exact playout wakes and does not certify RF. Same host build
+dependencies/snapshot/JUnit output as below; no flash, reset or device access.
+PLAYOUT_REJECT is a bounded post-run reason partition: analyze_control checks
+its total against ignored when present; old firmware reports remain unchanged.
+SDK link audit checks endpoint -> deadline selection -> native timer, and the
+tracking-only public playout query. See docs/ws63_audio/playout-clock.txt.
+
 Digital playout tracking experiment: build_audio.py NEW --control-node N with
 the normal service/PCM flags plus --pcm-playout-tracking enables a receiver-local
 bounded phase follower. Omit the flag for fixed cadence. No new radio mode or
