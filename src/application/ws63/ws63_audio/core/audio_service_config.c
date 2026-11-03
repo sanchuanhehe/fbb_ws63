@@ -111,7 +111,10 @@ audio_result audio_as_plan_configure_checked(const audio_as_configuration *curre
         if(!o.code && (m==7 || m==1)) {
             size_t used=0;audio_pcm_format f;
             r=audio_as_decode_pcm_item(parts.p[1],parts.n[1],&f,&used);
-            if(r!=AUDIO_OK || used!=parts.n[1] || f.sdu_bytes>max_sdu) {
+            /* Standard wire representability is broader than the deployed
+             * PCM engine. Keep unsupported configurations rejected before
+             * publishing partial state or asking OPEN for radio resources. */
+            if(r!=AUDIO_OK || used!=parts.n[1] || audio_pcm_validate(&f)!=AUDIO_OK || f.sdu_bytes>max_sdu) {
                 unsigned id=0;for(unsigned i=1;i<6;i++)id|=parts.p[1][i];
                 o=failure(5,(uint8_t)(id?1:2));
             } else {

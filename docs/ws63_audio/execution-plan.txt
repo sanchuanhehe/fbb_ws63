@@ -1450,3 +1450,7 @@ OPEN2608B、SRAM119404B，尚无新增量硬件结果。接着提交后交换角
 credit2，Host峰各3080/8192、overflow0。45.14s观察含3s源，原总FAIL；非高SDU/30ms/AUTO。
 31+5离线工具测试，preflight/PHY/STORAGE分层独立报告，不重写旧判定或历史文件。
 下一步仍按大SDU→多SDU/组计数/flush/逐帧期限→真实planner/事务/AUTO推进，原M0～M5不放宽。
+2026-11-04 P2标准PCM配置表示层：选定16/48kHz、LE16/24/32及None/0x18通道布局，
+codec长短与实际执行能力分离；服务CONFIGURE新增本机格式守卫，合法288B高格式仍在
+配置阶段拒绝且回滚/不调用准入。142大池/141默认ASan+UBSan组与两端SDK通过，未烧录。
+OPEN2608B/SRAM119404B不变；高SDU/双声道/AUTO未开放，详见pcm-wire-format.md。

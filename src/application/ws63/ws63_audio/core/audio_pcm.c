@@ -20,6 +20,19 @@ audio_result audio_pcm_validate(const audio_pcm_format *f)
     return AUDIO_OK;
 }
 
+/* Selected standard wire representations, independent of deployed transport
+ * admission and advertised local capabilities. Keep unsupported locations out
+ * of this format-only API: it cannot preserve an arbitrary channel bitmap. */
+static audio_result wire_format(const audio_pcm_format *f,uint8_t *rate,uint8_t *depth)
+{
+    if(!f)return AUDIO_E_ARGUMENT;
+    if(f->sample_rate_hz!=16000 && f->sample_rate_hz!=48000)return AUDIO_E_UNSUPPORTED;
+    audio_pcm_layout layout;
+    audio_result r=audio_pcm_measure_layout(f,&layout);if(r!=AUDIO_OK)return r;
+    *rate=(uint8_t)(f->sample_rate_hz==16000?2:7);
+    *depth=(uint8_t)(layout.sample_bytes-1u);return AUDIO_OK;
+}
+
 audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *length)
 {
     /* Tables 62..67: 16kHz bitmap bit2; 16bit bit1; one channel;
@@ -34,14 +47,18 @@ audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *
 audio_result audio_pcm_encode_config(const audio_pcm_format *f, uint8_t *out,
                                      size_t capacity, size_t *length)
 {
-    /* Table70: system type1 + 64bit None Location (§7.2 table31), NOT
-     * channel-count=1. Table74: timestamp disabled (no private SDU header). */
+    /* Table70: system type1 + 64bit None Location or M+030/M-030 (§7.2
+     * table31), never a channel count. Canonical stereo lane0=M+030, lane1=
+     * M-030 is this component's layout policy, not an inferred audio HAL.
+     * Table74: timestamp disabled (no private SDU header). */
     uint8_t cfg[] = {1,1,2, 2,1,1, 3,9,1,0,0,0,0,0,0,0,0,
                      4,1,1, 5,1,1, 6,2,0,0, 7,1,0};
-    audio_result r = audio_pcm_validate(f);
+    uint8_t rate=0,depth=0;
+    audio_result r = wire_format(f,&rate,&depth);
     if (r != AUDIO_OK) { return r; }
     if (!out || !length) { return AUDIO_E_ARGUMENT; }
     if (capacity < sizeof(cfg)) { return AUDIO_E_QUEUE_FULL; }
+    cfg[2]=rate;cfg[5]=depth;cfg[9]=(uint8_t)(f->channels==2?0x18:0);
     cfg[25] = (uint8_t)f->sdu_bytes; cfg[26] = (uint8_t)(f->sdu_bytes >> 8);
     memcpy(out, cfg, sizeof(cfg)); *length = sizeof(cfg);
     return AUDIO_OK;
@@ -74,25 +91,35 @@ audio_result audio_pcm_decode_config(const uint8_t *data, size_t length, audio_p
     if (n[1]!=1 || n[2]!=1 || n[3]!=9 || n[4]!=1 || n[5]!=1 || n[6]!=2 || n[7]!=1) {
         return AUDIO_E_DATA;
     }
-    if (*v[1]!=2 || *v[2]!=1 || *v[3]!=1 || *v[4]!=1 || *v[5]!=1 || *v[7]!=0) {
+    if ((*v[1]!=2 && *v[1]!=7) || *v[2]<1 || *v[2]>3 || *v[3]!=1 ||
+        *v[4]!=1 || *v[5]!=1 || *v[7]!=0 || (v[3][1]!=0 && v[3][1]!=0x18)) {
         return AUDIO_E_UNSUPPORTED;
     }
-    for (size_t i=1; i<9; ++i) { if (v[3][i]) { return AUDIO_E_UNSUPPORTED; } }
+    for (size_t i=2; i<9; ++i) { if (v[3][i]) { return AUDIO_E_UNSUPPORTED; } }
     uint16_t size = (uint16_t)(v[6][0] | ((uint16_t)v[6][1] << 8));
-    if (size != 320 && size != 640) { return AUDIO_E_UNSUPPORTED; }
-    *f = audio_pcm_16k(size == 320 ? 10000 : 20000);
+    uint32_t rate=*v[1]==2?16000u:48000u;
+    uint8_t channels=(uint8_t)(v[3][1]?2:1),bytes=(uint8_t)(*v[2]+1u);
+    uint32_t frame_bytes=(uint32_t)channels*bytes;
+    if(!size || size%frame_bytes)return AUDIO_E_UNSUPPORTED;
+    uint64_t interval=(uint64_t)(size/frame_bytes)*1000000u;
+    if(interval%rate || interval/rate>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+    audio_pcm_format decoded={rate,(uint32_t)(interval/rate),size,(uint8_t)(bytes*8u),channels,1,1};
+    uint8_t rate_code=0,depth_code=0;
+    r=wire_format(&decoded,&rate_code,&depth_code);if(r!=AUDIO_OK)return r;
+    *f=decoded;
     return AUDIO_OK;
 }
 
 audio_result audio_pcm_check_peer(const uint8_t *data, size_t length, const audio_pcm_format *f)
 {
     const uint8_t *v[8] = {0}; uint8_t n[8] = {0};
-    audio_result r = audio_pcm_validate(f);
+    uint8_t rate=0,depth=0;
+    audio_result r = wire_format(f,&rate,&depth);
     if (r != AUDIO_OK) { return r; }
     r = parse(data, length, v, n, 0x7e);
     if (r != AUDIO_OK) { return r; }
     if (n[1]!=2 || n[2]!=1 || n[3]!=1 || n[4]!=1 || n[5]!=1 || n[6]!=2) { return AUDIO_E_DATA; }
-    if (!(v[1][0]&4) || !(v[2][0]&2) || !*v[3] || !(v[4][0]&2) ||
+    if (!(v[1][rate/8u]&(1u<<(rate%8u))) || !(v[2][0]&(1u<<depth)) || *v[3]<f->channels || !(v[4][0]&2) ||
         (*v[5]!=1 && *v[5]!=2) || (uint16_t)(v[6][0] | ((uint16_t)v[6][1]<<8)) < f->sdu_bytes) {
         return AUDIO_E_UNSUPPORTED;
     }

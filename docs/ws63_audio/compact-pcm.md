@@ -59,3 +59,7 @@ signed SHA256 `5b6d80f7d4e7d42d317c3e42c6fc084c82498ba8803d29667d5cae414f4fcc7b`
 此镜像；共用的sample_word及旧16bit发生入口已链接。构建成功不能说成该镜像支持48k24。
 编译器布局函数32B、帧发生64B、帧校验64B、内部frame_layout16B、sample_word0B；
 所选OPEN驻留2624B、组件SRAM输入83364B，非完整栈/整机RAM上界，没有新的硬件水位。
+2026-11-04 配置wire层后续增量：audio_pcm_encode/decode_config和peer比对可表示选定
+高格式，audio_pcm_validate及本机能力/CONFIGURE仍是旧执行子集；新增明确守卫避免把
+可解码当成可执行。142大池/141默认组、两端SDK通过，未烧录；规范布局、向量及边界
+见pcm-wire-format.md。不替代上文紧凑帧发生/校验或未来1440B无线验证。

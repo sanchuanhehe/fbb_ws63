@@ -2717,3 +2717,8 @@ zero-clock measurements. Legacy register/control verdicts are unchanged.
   python3 tools/ws63_audio/test_phy_evidence.py
 For an already indexed report, write a NEW output filename when replaying;
 do not overwrite the historical report to insert the extra observation.
+PCM标准配置表示层：
+  test_host.py NEW --sanitize [--pool-1440]包含pcm_standard_wire_and_execution_policy。
+  独立字节向量/位置布局/48组合/失败事务性及实际CONFIGURE拒绝策略，不访问设备。
+  encode/decode可表示高格式不扩大本地能力；当前标准配置及ABI边界见
+  docs/ws63_audio/pcm-wire-format.md。构建/原始日志仍由现有入口存artifacts/，无新烧录入口。

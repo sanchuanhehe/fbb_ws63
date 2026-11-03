@@ -157,11 +157,16 @@ audio_state audio_get_state(audio_context *ctx);
 uint16_t audio_pool_capacity(void); /* Compiled storage only, not capability. */
 void audio_get_stats(audio_context *ctx, audio_stats *stats);
 audio_pcm_format audio_pcm_16k(uint32_t interval_us);
+/* Deployed PCM engine subset, not the full wire codec's representations. */
 audio_result audio_pcm_validate(const audio_pcm_format *format);
 
 /* T/XS 30003-2025 §11.1 codec-specific TLVs only, NOT a complete SSAP PDU.
  * Capability and configuration encodings are different. Codec id is 0 (PCM).
- * This implementation supports mono None Location, no in-SDU timestamp. */
+ * Configuration/check-peer can represent16/48kHz signed LE16/24/32 with one
+ * None-Location channel or two M+030/M-030 channels (lane0/lane1 respectively).
+ * Exact integral SDU duration is derived from length; no in-SDU timestamp.
+ * This does NOT advertise/enable those modes: validate(), local capability
+ * encoding, platform CONFIGURE admission, memory and radio remain separate. */
 audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *length);
 audio_result audio_pcm_encode_config(const audio_pcm_format *format, uint8_t *out,
                                      size_t capacity, size_t *length);
@@ -182,7 +187,7 @@ audio_result audio_pcm_measure_layout(const audio_pcm_format *,audio_pcm_layout 
 /* first_sample is per-channel sample time; scalar word index is
  * first_sample*channels+channel. Refuse counter overflow before writing.
  * All inputs/output must not overlap. Failure leaves the destination intact.
- * Existing audio_pcm_validate/codec capabilities remain the deployed subset. */
+ * audio_pcm_validate and emitted local capabilities remain the deployed subset. */
 audio_result audio_pcm_generate_frame(const audio_pcm_format *,audio_pcm_pattern,
     uint32_t seed,uint64_t first_sample,uint8_t *out,size_t capacity);
 /* No frame-sized scratch/copy. Content mismatch reports its first byte and
