@@ -4,6 +4,12 @@ The existing PCM endpoint retains at most one RX and one consume failure per
 endpoint session, emitting BAD_PCM only in the deferred/retired report. Reason
 codes, CRC coverage, payload edges and limits: docs/ws63_audio/secure-pcm-entry.txt.
 No application payload is changed, no live per-frame print, no ISR callback.
+`pcm_session_evidence.bad_pcm_observation(raw_uart_bytes, node)` is an offline
+probe for the first generation320B ramp's two-byte-prefix hypothesis. It checks
+stored edges/full-buffer CRC, returns records and full_acceptance=False, never
+repairs payloads or alters acceptance. node is the receiving endpoint1/2.
+Test with PYTHONPATH=tools/ws63_audio python3 -m unittest test_bad_pcm_evidence;
+raw input and JSON examples are in first-bad-pcm-hardware-evidence-20261103-r1.
 Run test_host.py NEW --sanitize (Python3/CMake/Clang/SDK headers) for buffer,
 identity, bounds and ownership models; PYTHONPATH=tools/ws63_audio python3 -m
 unittest test_control verifies current BOOT policy labels without granting secure

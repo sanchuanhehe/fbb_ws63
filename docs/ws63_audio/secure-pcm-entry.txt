@@ -214,3 +214,54 @@ SDK（本节提交时未烧录）：
 各增加136B；非SRAM代码/只读126061B。所选OPEN/构造仍2480/2656B，不是完整峰值。
 原始模型/SDK/栈审计和源码索引：first-bad-pcm-evidence-20261103-r1/；
 commit.json记录源码提交。下一步正常鉴权、正式回调短测，先辨明失败原因。
+
+首坏帧硬件结果：明确的两字节前缀现象（仍FAIL）
+-------------------------------------------------
+源码262f5695，两固件SHA见上节；已授权G23121301/T23121305各一次应用烧录/
+nRESET，flash/reset exit均0、manifest镜像哈希匹配，无Flash读回声明。
+control-first-bad-pcm-20261103-r1业务3s，完整观察45.120441s；未交换角色。
+两端BOOT required-experimental且实际父鉴权protection=0xf00；完成正常
+OPEN/START/STOP/RELEASE。原control-result.json pass=false保留。
+
+指标                         G23121301        T23121305
+提交/退休/Host收集            300/300/300      305/305/305
+有效PCM回调                  0               0
+bad_rx / bad_consume          300/294         300/297
+bad聚合 / 数字消费            594/294         597/297
+RX字节 / 补零                96000/0         96000/0
+公开TX/RX占用 / credit        0/0/2           0/0/2
+Host栈峰值B / overflow        2968/0          2968/0
+
+每端首RX均reason4（模式），代次1/id2、status0（AUDIO_RX_VALID）、length320；
+首消费均reason6，且与首RX相同sequence及CRC。四条记录仅证明所采首帧现象，
+不能把它扩展为全部300帧的内容分布或解密/MIC成功。
+- G seq14：first=48000280038004800580068007800880，
+  last=99809a809b809c809d809e809f80a080，CRC32=0fb6b710。
+- T seq15：first=48000110021003100410051006100710，
+  last=981099109a109b109c109d109e109f10，CRC32=d69e4a16。
+独立Python zlib与已知对端ramp生成器核对：320字节候选
+  48 00 || 对端160样点PCM的前318字节
+同时匹配首尾记录及全缓冲CRC32；缺少应有的最后一个样点，首两字节不是合法
+PCM首样点。正式工具pcm_session_evidence.bad_pcm_observation保留这条可反驳
+假设的核验，不产生接收成功判据，也不修复/重组/丢弃线上字节。129项evidence
+工具测试通过，包括错方向/错CRC/代次/长度/状态/截断/奇数hex的反例。
+
+推导范围：优先排查本机加密TX/RX缓冲布局及原厂payload偏移。现有接收在
+ws63_native_iob.c:receive_descriptor从em_get_rx_buff_offset直接复制；
+evt_task_gle_get_rx_length只按MIC扣4B。这是待交叉核对的接入点，不是已证明
+RX应无条件+2，也不能排除TX格式错误。禁止在应用validate里跳过两字节或放宽
+校验。需原库/ROM正常加密ACB/ISO消费者、描述符字段及有界原生样本证明位置，
+再修平台适配并复测；此时尚不能将48 00命名为标准安全头。
+
+TX结果仍UNCONFIRMED，底层security错误计数0；这不替代空口/MIC结果。列出的
+native/TX/RX/队列/TXPD/缓冲均已退休归零，私有材料cleared1；完整SM复用未验。
+局部RX→消费最大G66844us/T60370us，verified0，不能判端到端100ms通过。
+证据：artifacts/ws63-audio/first-bad-pcm-hardware-evidence-20261103-r1/，包含
+原始日志/烧录/镜像/源码绑定、逐行记录、oracle JSON、命令和完整性索引；
+commit.json记录本次结果提交。当前设备仍装上述失败候选，采集/烧录均已结束。
+
+只读复现（不访问设备，不改原control-result）：
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_bad_pcm_evidence
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/first-bad-pcm-hardware-evidence-20261103-r1/evidence-index.json
+完整采集命令在该目录commands.json，重新执行会复位两板，必须使用新输出名。
+原M0～M5 ACTIVE；角色交换、正确内容、安全负面、恢复、SLE和长测继续未完成。

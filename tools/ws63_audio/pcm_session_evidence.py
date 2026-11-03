@@ -748,3 +748,39 @@ def duration_observation(data,node,duration_ms,period_us=10000):
     return {'scope':'one configured uninterrupted local PCM interval, counts and four sample CRCs; peer delivery ratio, E2E, encryption and M0-M5 remain separate',
             'pass':passed,'checks':checks,'metrics':metrics,'zero_fill_free':passed and metrics.get('zero')==0,
             'full_acceptance':False}
+
+
+def bad_pcm_observation(data, node):
+    """Bounded diagnostic records only; never valid PCM/MIC/RF acceptance.
+
+    Test a concrete two-byte-prefix hypothesis against the deterministic peer
+    ramp, recorded edges and full-buffer CRC. This neither recovers missing
+    samples nor proves where the offset originated. Session/rekey patterns and
+    other formats require a separate oracle; do not guess their identities.
+    """
+    if node not in (1, 2):
+        raise ValueError('endpoint node must be 1 or 2')
+    pattern=(rb'^\[AUDIOPCM\] BAD_PCM lane=(\d+) reason=(\d+) generation=(\d+) '
+             rb'id=(\d+) seq=(\d+) status=(\d+) length=(\d+) sampled=(\d+) '
+             rb'crc=([0-9a-f]{8}) capture_us=(\d+) first=((?:[0-9a-f]{2})*) last=((?:[0-9a-f]{2})*) irq=0\r?$')
+    rows=[]
+    for m in re.finditer(pattern,data,re.M):
+        row=dict(zip(('lane','reason','generation','id','sequence','status','length','sampled'),map(int,m.groups()[:8])))
+        row.update(crc=m[9].decode(),capture_us=int(m[10]),first=m[11].decode(),last=m[12].decode())
+        first=bytes.fromhex(row['first']);last=bytes.fromhex(row['last'])
+        row['two_byte_prefix_ramp_match']=False
+        if ((row['lane'],row['reason']) in ((0,4),(1,6)) and row['status']==0 and row['generation']==1 and row['id']==2 and
+                row['length']==row['sampled']==320 and len(first)==len(last)==16):
+            initial=int.from_bytes(first[2:4],'little')
+            peer_base=0x8002 if node==1 else 0x1001
+            if ((initial-peer_base)&0xffff)%32==0:
+                candidate=first[:2]+b''.join(((initial+i)&0xffff).to_bytes(2,'little') for i in range(159))
+                row['two_byte_prefix_ramp_match']=(candidate[:16]==first and candidate[-16:]==last and
+                                                  zlib.crc32(candidate)==int(row['crc'],16))
+                if row['two_byte_prefix_ramp_match']:
+                    row['observed_prefix']=first[:2].hex();row['peer_ramp_initial']=initial
+        rows.append(row)
+    return {'scope':'first RX/consume diagnostic samples; matching a ramp-prefix hypothesis is NOT valid PCM or MIC evidence',
+            'records':rows,'parsed_records':len(rows),
+            'raw_record_markers':data.count(b'[AUDIOPCM] BAD_PCM lane='),
+            'full_acceptance':False}
