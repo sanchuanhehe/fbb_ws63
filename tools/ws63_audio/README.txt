@@ -13,8 +13,9 @@ local/calibrated time, sequence wrap, exact playout boundaries, safe expiry and
 STOP/START reuse. Dependencies: Python3, CMake, Clang and existing SDK headers.
 Inputs: core and test sources; outputs: snapshots, commands, logs/JUnit and result
 under artifacts/ws63-audio/NEW. Does not flash/reset or claim hardware latency.
-Known separate late-STOP completion defect and negative evidence remain open in
-docs/ws63_audio/deadline-wake.txt; passing media tests do not close that budget.
+The retained late-STOP negative and its separate control deadline repair are in
+docs/ws63_audio/deadline-wake.txt. Media tests alone do not validate that budget;
+control tests above cover it at host level, with hardware coverage reported separately.
 
 Per-channel TX residency in reconfiguration observations
   pcm_reconfigure_evidence.py reuses tx_residency_observation inside each actual

@@ -1,3 +1,46 @@
+期限修复候选的正常双向PCM硬件回归（2026-11-03，源码c4a656d9a）
+================================================================
+本节为下方阶段一的新硬件结果；两个期限修复均已安装到G301/node1、T305/node2。
+沿用build-pcm10-control-deadline-node1/node2-20261103-r1，签名哈希见下节；构建
+manifest记录2c8956101+差异，源码内容对应已提交c4a656d9a。两份flash-pcm10-control-
+deadline-301/305-20261103-r1均reset_exit=flash_exit=0，应用分区0x230000；非完整
+Flash读回。本轮不注入慢回调、超时或远端复位，没有改变线上23/46预算或缓存。
+
+control-pcm10-control-deadline-20261103-r1：完整90.067473s，60s正式320B/10ms PCM。
+                           G301                  T305
+提交/装载/退休/Host取回      6000四项相等           6004四项相等
+正式RX/数字消费             5999/5993              6000/5997
+补零/内容错误/重复           0/0/0                  0/0/0
+RX迟到/乱序/溢出             0/0/0                  0/0/0
+本地驻留最大值               68050us                60338us
+- 两端所有提交拒绝类别0，原生RX坏状态0；每端4条正式回调样本CRC独立匹配。
+  这不是全量独立载荷抓取，也不能用T多提交4与G少收1直接推算稳态空口丢包率。
+- 公共六步生命周期正常完成，无新fault/recovery；正常T终止ACK1/G收到term_rx1。
+  每端native/TX/RX/关联/队列/TXPD/buffers归零，公开TX/RX池0、credit2、detach_failed0。
+  两组TX账本和原生持有时间观察通过，TX仍全部UNCONFIRMED，不推导空口ACK。
+- HOST_STACK两端2920/8192、current496、overflow0；实际采样阶段不构成完整峰值。
+- 原分析器离线重放与control-result.json逐字段一致，总FAIL保留。每端独立
+  duration_observation（生命周期/实际时长/计数/4样本CRC/最终池）通过，零补零。
+  原主检查仍失败pcm_callback_counts（历史短测received<1000）和pcm_tx_success
+  （未知TX被计入tx_error）；未为本轮放宽原判据或把这些FAIL解释成没有应用交付。
+- 所有时钟仍LOCAL，68.050/60.338ms只是本地入队至消费的驻留值，不是跨端
+  生成至消费上界。校准误差/100ms端到端与99.9%期限交付率仍未完成独立验收。
+
+复现（会复位已授权两板，不烧录）：
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW
+  --node1-build artifacts/ws63-audio/build-pcm10-control-deadline-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm10-control-deadline-node2-20261103-r1
+  --client-serial 23121301 --seconds 90 --full-window
+只读重放：python3 RUN/analyze_control.py RUN --output NEW.json，exit1是保留的总FAIL。
+control-deadline-hardware-evidence-20261103-r1归档summary、固件/原始UART/manifest/
+烧录/重放/源码里程碑索引、verification及最终commit.json；无删除原报告。
+
+本轮只证明正常流与停止释放回归。主机覆盖的迟到完成/慢回调/静止证书并发组合
+尚未硬件注入；新候选物理角色交换、异常恢复、20ms/切换回归、1000启停、100恢复、
+1h/24h、安全及完整普通SLE仍未验收。M0～M5 ACTIVE，旧偶发故障证据继续保留。
+
+以下为阶段一及此前记录：
+
 控制事务到期与安全静止证书（2026-11-03；基线2c8956101）
 ==================================================
 本节修复下方上一阶段的late-stop-negative缺陷；旧负例、日志和结论原样保留。

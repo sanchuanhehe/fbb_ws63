@@ -1,3 +1,9 @@
+期限修复候选正常回归（2026-11-03，c4a656d9a）
+control-pcm10-control-deadline-20261103-r1，两端60s正式10ms流/正常停止，HOST_STACK
+peak2920/current496/size8192/overflow0。原始阶段记录见UART；不是慢回调/异常/
+加密完整上界。静态stack-pcm10-control-deadline-20261103-r1选定OPEN2432，audio_poll
+入口64、tx_poll48，组件SRAM76587/可写76573，不含厂商/堆/任务栈/EM/对齐。
+
 最新默认10ms异常恢复测量（2026-11-03，源码1bb67222）
 两端build-pcm10-recovery-current-node{1,2}-20261103-r1及两个180s受控复位采集。
 stack-pcm10-recovery-current-20261103-r1选定OPEN保留2432B，计入work尾跳释放；
