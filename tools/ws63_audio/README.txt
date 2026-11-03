@@ -2635,3 +2635,13 @@ order. This correction does not waive any PCM/security/M0-M5 acceptance gate.
   audio_radio_select使用C侧业务需求与planner契约，测试planner是合成oracle，
   不是WS63高速容量计算或自动切换。日志/source/result位于新artifacts目录。
   当前未接生产planner/Host/运行中事务，不能用模型通过宣称AUTO硬件通过。
+
+PSK帧类型2完整airtime主机审计（仅标准算术，无设备操作）：
+  python3 tools/ws63_audio/test_host.py host-psk2-airtime-REPLAY --sanitize
+  python3 tools/ws63_audio/audit_airtime.py psk2-independent-REPLAY --host-build artifacts/ws63-audio/host-psk2-airtime-REPLAY
+  依赖Python3标准库、前述CMake/Clang主机工具与本机固定SHA的V2.2标准PDF。
+  输入为已成功的主机测试目录，运行其test_psk2_airtime --dump；最多294768条，
+  独立Fraction复算全部记录/身份序列，输出压缩原始CSV、stderr、result与源/工具哈希。
+  当前范围MCS5/6/7/9/10/11、整字节非空PHY数据1..2047B、CRC24/32、1/2/4MHz、
+  4/8/16/无导频。不会加载J-Link、不烧录/复位、不会修改寄存器或启用固件能力。
+  缺定义MCS不猜测，原生参数/父事件准入另验；详见docs/ws63_audio/psk2-airtime.md。

@@ -180,3 +180,11 @@ STANDARD/NATIVE/PEER/UNVERIFIED/BANDWIDTH/CAPACITY/DEADLINE/RESOURCE/STALE等原
 与prepare相加704B。尚未含实际planner、厂商分发/ROM/上下文；未接入Host时不能据此
 保证未来完整路径峰值。后续planner需有明确工作区，不能在深层叠加完整plan副本。
 本轮无新硬件运行，选择器及业务模块未保留到当前运行镜像，不需要为了这项纯模型改动重刷板。
+
+
+## P1续进：标准高速帧计算
+
+新增完整的帧类型2 Polar分段、调制填充、导频、MIC/CRC时间计算，标准MCS5/6/7/9/10/11。
+136主机组与294768组独立算术核对通过，未替换低速原生profile；仍无已验证高速硬件候选。
+本机原生init经过LM staging重新打包；set_param空实现，不能算运行中更新成功。
+范围、原PDF页、公式、编译器/SDK及真实未完成项见[PSK2记录](psk2-airtime.md)。
