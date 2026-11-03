@@ -1,4 +1,5 @@
 #include "ws63_audio.h"
+#include "audio_pcm_pattern.h"
 #include <string.h>
 
 audio_pcm_format audio_pcm_16k(uint32_t interval_us)
@@ -209,4 +210,51 @@ audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64
         out[i] = (uint8_t)x; out[i+1] = (uint8_t)(x >> 8);
     }
     return AUDIO_OK;
+}
+
+typedef struct {
+    audio_pcm_layout layout;
+    uint32_t sample_mask,frame_mask,inverse;
+    uint8_t shift;
+} ramp_geometry;
+static audio_result ramp_layout(const audio_pcm_format *f,ramp_geometry *out)
+{
+    ramp_geometry p={0};
+    audio_result r=audio_pcm_measure_layout(f,&p.layout);if(r!=AUDIO_OK)return r;
+    uint32_t odd=p.layout.samples_per_channel*p.layout.channels;
+    /* frame_bytes<=65535 and sample_bytes>=2 bound this nonzero scalar count
+     * to32767, hence at most14 loop iterations. Factor gcd(step,2^bits). */
+    while(!(odd&1u)) { odd>>=1;++p.shift; }
+    p.sample_mask=p.layout.sample_bytes==4?UINT32_MAX:
+        (UINT32_C(1)<<(8u*p.layout.sample_bytes))-1u;
+    p.frame_mask=p.sample_mask>>p.shift;
+    /* Invert the odd part modulo2^32: five bounded Newton steps starting at
+     * the one-bit inverse. Unsigned wrap is intentional and defined. */
+    p.inverse=1;
+    for(unsigned i=0;i<5;i++)p.inverse*=UINT32_C(2)-odd*p.inverse;
+    *out=p;return AUDIO_OK;
+}
+audio_result audio_pcm_ramp_frame_mask(const audio_pcm_format *f,uint32_t *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    ramp_geometry p;audio_result r=ramp_layout(f,&p);if(r!=AUDIO_OK)return r;
+    *out=p.frame_mask;return AUDIO_OK;
+}
+audio_result audio_pcm_ramp_identify(const audio_pcm_format *f,uint64_t base,
+    const uint8_t *pcm,size_t length,uint32_t *out)
+{
+    if(!pcm || !out)return AUDIO_E_ARGUMENT;
+    ramp_geometry p;audio_result r=ramp_layout(f,&p);if(r!=AUDIO_OK)return r;
+    if(length!=p.layout.frame_bytes || base>UINT64_MAX/p.layout.channels)return AUDIO_E_ARGUMENT;
+    uint32_t first=0;
+    for(unsigned b=0;b<p.layout.sample_bytes;b++)first|=(uint32_t)pcm[b]<<(8u*b);
+    uint32_t delta=(first-(uint32_t)(base*p.layout.channels))&p.sample_mask;
+    if(delta&((UINT32_C(1)<<p.shift)-1u))return AUDIO_E_DATA;
+    uint32_t frame=((delta>>p.shift)*p.inverse)&p.frame_mask;
+    uint64_t advance=(uint64_t)frame*p.layout.samples_per_channel;
+    if(advance>UINT64_MAX-base)return AUDIO_E_ARGUMENT;
+    size_t mismatch;
+    r=audio_pcm_verify_frame(f,AUDIO_PCM_RAMP,0,base+advance,pcm,length,&mismatch);
+    if(r!=AUDIO_OK)return r;
+    *out=frame;return AUDIO_OK;
 }

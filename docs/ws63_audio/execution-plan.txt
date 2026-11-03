@@ -1454,3 +1454,8 @@ credit2，Host峰各3080/8192、overflow0。45.14s观察含3s源，原总FAIL；
 codec长短与实际执行能力分离；服务CONFIGURE新增本机格式守卫，合法288B高格式仍在
 配置阶段拒绝且回滚/不调用准入。142大池/141默认ASan+UBSan组与两端SDK通过，未烧录。
 OPEN2608B/SRAM119404B不变；高SDU/双声道/AUTO未开放，详见pcm-wire-format.md。
+2026-11-04 P2端点斜坡改紧凑布局：按每声道采样点生成，基于实际16/24/32字宽及scalar
+step求模索引、逐字节验证，历史高水位改uint32；真实源按数组实际容量检查，旧图样不变。
+143大池/142默认ASan+UBSan组及两端SDK通过；OPEN2608B/SRAM119404B不变，未烧录。
+高格式函数模型不等于CONFIGURE/两板回调；下一步完整受控1440B单SDU候选，再多SDU/组/
+期限/安全/真实planner/AUTO。48k24 stereo5ms和原M0～M5目标不变，详见compact-pcm.md。

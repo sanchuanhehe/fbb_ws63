@@ -2,6 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "audio_pcm_endpoint.h"
+#include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
 #include "ws63_platform.h"
@@ -116,12 +117,12 @@ typedef struct {
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
     struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
-    /* 64-frame rolling content window. The PCM ramp repeats every2048/1024
-     * frames for160/320samples respectively;
+    /* 64-frame rolling content window. Its repetition modulus comes from the
+     * actual compact sample width and scalar sample count;
      * this is not a globally unique payload/session identifier. Core SDU sequence,
      * deadline and generation checks remain independent. */
     uint64_t seen;
-    uint16_t ramp_high;
+    uint32_t ramp_high;
     uint8_t ramp_valid;
 } pcm_endpoint_state;
 static pcm_endpoint_state endpoint;
@@ -223,33 +224,31 @@ static int callback_context(void)
 static int validate(const uint8_t *p,uint16_t n,uint32_t *frame)
 {
     if(!p || n!=endpoint.format.sdu_bytes)return 0;
-    unsigned samples=endpoint.format.sdu_bytes/2u;
-    unsigned stride=samples/5u,mask=65536u/stride-1u;
-    uint16_t first=(uint16_t)(p[0]|((uint16_t)p[1]<<8));
-    uint16_t delta=(uint16_t)(first-offset(3-endpoint.node));
-    if(delta%stride)return 0;
-    *frame=((uint32_t)(delta/stride)*1229u)&mask; /* inverse5 mod2048 and1024 */
-    for(unsigned i=0;i<samples;i++) {
-        uint16_t sample=(uint16_t)(p[2*i]|((uint16_t)p[2*i+1]<<8));
-        if(sample!=(uint16_t)(first+i))return 0;
-    }
-    return 1;
+    return audio_pcm_ramp_identify(&endpoint.format,offset(3-endpoint.node),p,n,frame)==AUDIO_OK;
+}
+static audio_result source_pcm_frame(uint32_t index)
+{
+    audio_pcm_layout p;
+    audio_result r=audio_pcm_measure_layout(&endpoint.format,&p);if(r!=AUDIO_OK)return r;
+    uint64_t first=offset(endpoint.node)+(uint64_t)index*p.samples_per_channel;
+    return audio_pcm_generate_frame(&endpoint.format,AUDIO_PCM_RAMP,0,first,endpoint_pcm,sizeof(endpoint_pcm));
 }
 /* Constant work and storage across ramp and 16-bit SDU sequence wrap.
  * Reordering beyond64 frames cannot pass the100ms playback contract; reject
  * ambiguous/old content rather than clearing history and accepting it. */
 static int ramp_observe(uint32_t frame)
 {
+    uint32_t mask;
+    if(audio_pcm_ramp_frame_mask(&endpoint.format,&mask)!=AUDIO_OK || (frame&~mask))return -1;
     if(!endpoint.ramp_valid) {
-        endpoint.ramp_valid=1;endpoint.ramp_high=(uint16_t)frame;endpoint.seen=1;return 0;
+        endpoint.ramp_valid=1;endpoint.ramp_high=frame;endpoint.seen=1;return 0;
     }
-    unsigned modulus=65536u/(endpoint.format.sdu_bytes/10u);
-    unsigned forward=(frame-endpoint.ramp_high)&(modulus-1u);
-    if(forward && forward<modulus/2u) {
+    uint32_t forward=(frame-endpoint.ramp_high)&mask;
+    if(forward && forward<(mask>>1)+1u) {
         endpoint.seen=forward>=64u?UINT64_C(1):(endpoint.seen<<forward)|UINT64_C(1);
-        endpoint.ramp_high=(uint16_t)frame;return 0;
+        endpoint.ramp_high=frame;return 0;
     }
-    unsigned back=(endpoint.ramp_high-frame)&(modulus-1u);
+    uint32_t back=(endpoint.ramp_high-frame)&mask;
     if(back>=64u)return -1;
     uint64_t bit=UINT64_C(1)<<back;
     int duplicate=(endpoint.seen&bit)!=0;endpoint.seen|=bit;return duplicate;
@@ -941,7 +940,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         uint64_t generate_enter=uapi_tcxo_get_us();
 #endif
-        audio_result r=audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(endpoint.node)+(uint64_t)index*(bytes/2u),endpoint_pcm,bytes);
+        audio_result r=source_pcm_frame(index);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         uint64_t generate_done=uapi_tcxo_get_us();
         if(r==AUDIO_OK)ws63_pcm_gpio_generated(endpoint.tx.generation,index,generate_enter,generate_done);

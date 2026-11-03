@@ -63,3 +63,56 @@ signed SHA256 `5b6d80f7d4e7d42d317c3e42c6fc084c82498ba8803d29667d5cae414f4fcc7b`
 高格式，audio_pcm_validate及本机能力/CONFIGURE仍是旧执行子集；新增明确守卫避免把
 可解码当成可执行。142大池/141默认组、两端SDK通过，未烧录；规范布局、向量及边界
 见pcm-wire-format.md。不替代上文紧凑帧发生/校验或未来1440B无线验证。
+
+## 2026-11-04：正式端点去除16bit斜坡假设
+
+基线13109574。原`app/audio_pcm_endpoint.c`按`sdu_bytes/2`生成和校验，固定模逆1229、
+16bit首样本和uint16帧高水位；这些只适用于旧160/320采样点。不能仅换配置便传24bit。
+现在正式源调用紧凑`audio_pcm_generate_frame()`，按每声道采样点计算帧起点，输出容量用
+`sizeof(endpoint_pcm)`，不把请求SDU长度冒充实际数组容量。绝对周期与任务上下文不变。
+旧16bit/单声道图样保持逐字节一致，不增加PCM头、CRC尾、帧号或会话字段。
+
+公共私有逻辑放`core/audio_pcm_pattern.h`和已有`audio_pcm.c`：诊断斜坡的scalar step是
+`每声道采样点×通道数`，字宽为16/24/32。分离step的2次幂与奇数部分，以固定5次无符号
+Newton迭代求逆，得到图样帧索引模数，再调用逐字节校验核对整帧。step非零且≤32767，
+去2因子的循环至多14次；无分配、ISR回调、输出或无界搜索。失败不改输出。
+
+| 图样布局 | 每帧scalar数 | 帧索引mask |
+|---|---:|---:|
+| 16k16 mono /10ms | 160 | 2047 |
+| 16k16 mono /20ms | 320 | 1023 |
+| 48k24 mono /10ms | 480 | 524287 |
+| 48k24 stereo /5ms | 480 | 524287 |
+| 48k24 stereo /2.5ms | 240 | 1048575 |
+
+这些是确定性图样重复周期，不是空口SDU序号、全局唯一会话身份或传输成功。
+源角色偏移继续保留；实际原生/公开代次、序号、期限及失步检查独立。64帧历史窗口的
+高水位改为uint32，按实际mask处理回绕/重复/乱序，避免高格式索引超过65535后被截断。
+当前本机能力/`audio_pcm_validate`/CONFIGURE/profile仍未开放高格式。
+
+验证：
+
+- `host-pcm-ramp-20261104-r1`：143/143大池ASan+UBSan组；
+  `host-pcm-ramp-default-20261104-r1`：142/142默认组。
+- 新`test_pcm_ramp.c`独立手工scalar字节生成（不调用生产发生器/布局/求逆），覆盖上述
+  模数、24bit交织向量、65535/65536及模数回绕、32bit全宽mask、1440B每字节损坏及输出事务性。
+- 端点模型额外检查旧源完全一致、高格式源/验证器以及uint32历史；高格式只注入测试内部
+  端点字段来测这些函数，没有伪造正式CONFIGURE/传输/接收成功。默认640B池对高格式源
+  返回QUEUE_FULL且不写数组，大池模型可生成1440B；不计两板硬件应用回调。
+- 既有连续、启停、重配置、1小时等**主机模型**随完整suite通过，不等同硬件长测。
+- `build-pcm-ramp-node{1,2}-20261104-r1`两端SDK成功。signed哈希分别为
+  `414e246f1161be9e418dfa9d2babbc48d32c841aad203ecf7ee8b80faee5a35b`、
+  `9db0562acd9965e92fb841f674d99d2b74168ec37e2cbd0b3aa0c8e8732d3f9a`。
+- `stack-pcm-ramp-node1-20261104-r1`：选定OPEN2608B、组件SRAM119404B/可写119390B不变，
+  代码/只读139045B另计。identify/generate/verify入口各64B、ramp_layout/mask各48B、
+  validate16B；不能机械相加成完整峰值，ROM/间接/上下文、厂商堆/任务栈/EM不在此上界内。
+  未烧录/实测水位，不继承dfab39dd的3080B硬件结果。
+
+复现沿用`test_host.py NEW --sanitize [--pool-1440]`和现有build/stack入口，均无设备访问。
+源码/原始模型输出/镜像/ELF/map/栈和哈希索引在`pcm-ramp-evidence-20261104-r1/`，
+commit.txt定位实现。仍不能据此宣布1440B无线、48k24双声道、30ms或AUTO完成。
+
+下一阶段受控1440B单SDU候选可先采用48k24 mono/10ms，在原单新包/组路径隔离验证完整
+块长度、MIC、SSAP/能力/端点及任务交付；它是尺寸验证中间步骤，不替代主目标双声道5ms。
+完整profile/能力/manifest/独立校验器必须一致后再烧录。随后才处理多SDU/组的计数、flush、
+逐帧期限和父相位，保留10ms/320B/60ms对照，接真实planner/正常变更事务/业务AUTO。

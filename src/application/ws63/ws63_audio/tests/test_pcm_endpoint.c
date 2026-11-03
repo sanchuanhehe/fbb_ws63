@@ -541,8 +541,48 @@ static void bounded_bad_pcm(void)
     init(1);consumed(NULL,&tiny,1,18,clock_us,1);
     assert(endpoint.bad_samples[1].reason==BAD_ZERO && endpoint.zero==1 && !stream_prints);
 }
+static void compact_endpoint_patterns(void)
+{
+    /* Internal verifier/producer fixtures only; public CONFIGURE does NOT
+     * accept these formats and no transport/callback is injected here. */
+    static uint8_t pcm[2880],legacy[AUDIO_MAX_SDU];
+    const audio_pcm_format formats[]={{48000,10000,1440,24,1,1,1},
+        {48000,5000,1440,24,2,1,1},{48000,2500,720,24,2,1,1}};
+    init(1);
+    assert(source_pcm_frame(123)==AUDIO_OK);
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(1)+UINT64_C(123)*(endpoint.format.sdu_bytes/2u),
+        legacy,endpoint.format.sdu_bytes)==AUDIO_OK);
+    assert(!memcmp(legacy,endpoint_pcm,endpoint.format.sdu_bytes));
+    for(size_t n=0;n<sizeof(formats)/sizeof(*formats);n++) {
+        init(1);endpoint.format=formats[n];audio_pcm_layout layout;
+        assert(audio_pcm_measure_layout(&endpoint.format,&layout)==AUDIO_OK);
+        uint32_t mask;assert(audio_pcm_ramp_frame_mask(&endpoint.format,&mask)==AUDIO_OK);
+        const uint32_t frames[]={0,1,65535,65536,70000};
+        for(size_t i=0;i<sizeof(frames)/sizeof(*frames);i++) {
+            uint64_t first=offset(2)+(uint64_t)frames[i]*layout.samples_per_channel;
+            assert(audio_pcm_generate_frame(&endpoint.format,AUDIO_PCM_RAMP,0,first,pcm,sizeof(pcm))==AUDIO_OK);
+            uint32_t frame=99;assert(validate(pcm,endpoint.format.sdu_bytes,&frame) && frame==frames[i]);
+            assert(ramp_observe(frame)==0 && endpoint.ramp_high==frame);
+            assert(ramp_observe(frame)==1);
+            pcm[endpoint.format.sdu_bytes-1]^=1;
+            assert(!validate(pcm,endpoint.format.sdu_bytes,&frame));pcm[endpoint.format.sdu_bytes-1]^=1;
+        }
+        endpoint.ramp_valid=0;assert(ramp_observe(mask-1u)==0 && ramp_observe(mask)==0 && ramp_observe(0)==0);
+        assert(ramp_observe(mask)==1 && ramp_observe(1)==0);
+        memset(endpoint_pcm,0xa5,sizeof(endpoint_pcm));
+        audio_result r=source_pcm_frame(70000);
+        if(endpoint.format.sdu_bytes>AUDIO_MAX_SDU) {
+            assert(r==AUDIO_E_QUEUE_FULL);
+            for(size_t i=0;i<sizeof(endpoint_pcm);i++)assert(endpoint_pcm[i]==0xa5);
+        } else {
+            assert(r==AUDIO_OK);uint32_t frame=0;
+            assert(audio_pcm_ramp_identify(&endpoint.format,offset(1),endpoint_pcm,endpoint.format.sdu_bytes,&frame)==AUDIO_OK && frame==70000);
+        }
+    }
+}
 int main(void)
 {
+    compact_endpoint_patterns();
     bounded_bad_pcm();
     rx_before_local_source(1);rx_before_local_source(2);
     report_capacity();

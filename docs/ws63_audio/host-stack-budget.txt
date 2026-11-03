@@ -1094,3 +1094,8 @@ proposal-snapshot-hardware-evidence-20261104-r1，未把水位变化归因某一
 PCM decode入口112B、encode80B、measure32B、服务configure368B，不机械相加作峰值。
 142大池/141默认ASan+UBSan组通过；dfab39dd的3080B实测不覆盖本候选。ROM/间接/上下文、
 厂商RAM/堆/栈、Controller EM完整预算仍未知；详见pcm-wire-format.md。
+2026-11-04 紧凑斜坡端点（SDK/模型，未新测硬件）：stack-pcm-ramp-node1-20261104-r1
+所选OPEN2608B、SRAM输入119404B/可写119390B不变，代码/只读139045B另计。
+identify/generate/verify各64B、ramp_layout/mask各48B、validate16B为入口帧；不作机械
+相加/完整峰值。143大池/142默认组通过；RAM padding容纳uint16→uint32历史字段，
+未增加池/任务。ROM/间接/上下文/厂商堆栈/EM完整预算及新水位仍未验。详见compact-pcm.md。

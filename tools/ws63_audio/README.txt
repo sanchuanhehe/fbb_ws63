@@ -2722,3 +2722,7 @@ PCM标准配置表示层：
   独立字节向量/位置布局/48组合/失败事务性及实际CONFIGURE拒绝策略，不访问设备。
   encode/decode可表示高格式不扩大本地能力；当前标准配置及ABI边界见
   docs/ws63_audio/pcm-wire-format.md。构建/原始日志仍由现有入口存artifacts/，无新烧录入口。
+紧凑斜坡端点：
+  同一test_host.py入口包含compact_pcm_ramp_identity和实际端点函数模型，检查16/24/32bit
+  帧模数/交织/每字节损坏、旧图样一致及源数组容量。测试不访问设备、不启用高格式能力。
+  复现、固定开销、源码/固件/模型边界见docs/ws63_audio/compact-pcm.md。
