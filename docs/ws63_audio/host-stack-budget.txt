@@ -1,3 +1,12 @@
+最新默认10ms异常恢复测量（2026-11-03，源码1bb67222）
+两端build-pcm10-recovery-current-node{1,2}-20261103-r1及两个180s受控复位采集。
+stack-pcm10-recovery-current-20261103-r1选定OPEN保留2432B，计入work尾跳释放；
+组件SRAM输入段76587B、可写76573B、非SRAM代码/只读116598B。均不含完整厂商
+RAM/堆/任务栈/EM/对齐，也不是完整峰值证明。两轮硬件HOST_STACK采样最高2932B/
+8192B，overflow0，详细阶段日志在control-pcm10-current-reset-{server,client}-20261103-r1。
+仍保留8KiB/峰不超过7KiB工程余量门槛。此轮未跑新主机测试，沿用1bb67222的98组
+结果；新证据是SDK/静态预算及实际两板异常恢复，不宣称长期泄漏/加密路径通过。
+
 交换角色同固件水位（2026-11-03，afe504df4）
 control-pcm-period-switch-swapped-20261103-r1，305G/301T两端peak2904/current480/
 size8192/overflow0。本轮无固件代码/静态RAM变化，只新增离线分通道分析工具。

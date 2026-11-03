@@ -1,3 +1,81 @@
+最新默认10ms候选：两种受控复位对象（2026-11-03；源码1bb67222）
+================================================================
+本阶段推进默认320B/10ms、每向100SDU/s的真实异常恢复；不是重复旧684be338的
+20ms测试。未改生产源码、无线表、半周期源准备、两个credit或60ms目标缓存。
+G=23121301/node1、T=23121305/node2固定，交换的是被复位对象，未交换物理角色。
+M0～M5 ACTIVE，旧缺帧/STALE/卡死证据保留；本节不宣称修复了这些历史故障。
+
+构建与安装
+- build-pcm10-recovery-current-node1-20261103-r1，签名SHA256
+  72195c83c2fabaf0d04cbeab3db738af70db2e8154711277405b1c9d1b2f427d。
+  与已保存的period-switch-baseline签名二进制一致；当前构建来源仍明确记录1bb67222。
+- build-pcm10-recovery-current-node2-20261103-r1，签名SHA256
+  89b246f476a67607bfdd10cddb1d4dbe32f363b67e4114f01831f1a84162864e。
+- 两端SDK及链接审计通过，flash-pcm10-recovery-current-301/305-20261103-r1
+  均reset_exit=flash_exit=0，应用分区0x230000；非完整Flash读回。备份/旧对照未覆盖。
+- 构建：TMPDIR=$PWD/artifacts/ws63-audio/native-start-milestone/tmp python3
+  tools/ws63_audio/build_audio.py NEW --control-node 1（或2）--service-db
+  --service-properties --service-config --service-channel --pcm-session --pcm-recovery
+  --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20
+  --startup-policy ready-gate。精确参数和来源差异在两端manifest，不使用周期切换开关。
+
+真实测试（两轮独立结果，不合并掩盖失败）
+目录control-pcm10-current-reset-server-20261103-r1：连续180.038559s，正式START
+后300ms请求nRESET T，进程exit0。G故障后旧84提交=83装载/退休+1下交前取消，
+84全部Host取回；旧公开TX/RX、nativeRX、TXPD/buffers、队列/inflight/DONE全0、
+credit2，之后才rearm并建立代次2。本地故障检测→正式RX3890ms。
+G首故障START_FAULT stage1/event_map STATE(-3)，event97、local30340，前event96/
+local30260；是受控失联后的拒绝，不能推定内部具体失败条件。
+
+目录control-pcm10-current-reset-client-20261103-r1：连续180.084884s，正式START
+后300ms请求nRESET G，exit0。T旧68提交=67装载/退休+1下交前取消，68全部取回，
+上述池/队列同样全0、credit2，之后代次2重新正式RX，本地故障→RX4086ms。
+T首故障stage1/event_map STALE(-7)，event81、local32197/fine123，前event80/
+local32117/fine123。仅证明此轮受控父链丢失，不解释历史非注入STALE。
+
+恢复后的约60s双向正式PCM：
+复位对象    G提交/RX/消费       T提交/RX/消费       补零G/T   原生RX坏状态G/T
+T           6000/6000/5994      6005/6000/5997       0/0       0/0
+G           6000/5998/5992      6004/6000/5997       1/0       1/0
+- 两轮两端应用bad/duplicate、队列拒绝均0；每端四条正式回调样本CRC独立匹配。
+  样本校验不是全量独立载荷抓取；生成器回调仍对收到的帧执行内容检查。
+- 第二轮G坏状态在event5166，不能直接命名为CRC/flush；其RX少2、补零1和源端
+  多提交4个不是一一对应的空口丢包计算。起停窗口/消费预缓冲须单独核算。
+- 总计六组TX账本全平衡：两组故障账本如上，四组恢复账本提交=装载=退休=取回。
+  每组free2、排队/inflight/DONE0；每轮最终公开池0，native/TX/RX/关联/TXPD/
+  buffers0，T正常终止ACK1/G收到终止1。没有把配置清除当资源回收。
+- 已退休TX保持UNCONFIRMED，安全回收不依赖发送成功；故障各取消1未下交项。
+  不从资源账本推导空口ACK，也不从正式RX反向改TX原始状态。
+- 所测栈峰：第一轮G2932/T2920，第二轮均2920，size8192、overflow0。
+  只证明采样阶段，非完整异常/加密/ROM栈上界或长期堆增长证明。
+- 两轮幸存方恢复观察、control timing、延期故障快照完整性均通过；重放与原
+  control-result.json逐字段一致，原全局FAIL不变。重启方多BOOT不被切片改成
+  整体验收成功；summary中的最后会话统计仅是明确限定的恢复后观察。
+- 3890/4086ms是各自本地故障检测至RX，不是对端重新可用起点；无独立peer-ready
+  时间，不据此判定5s目标通过。不相减未同步时钟，也未验收端到端100ms。
+
+复现与归档
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW
+  --node1-build artifacts/ws63-audio/build-pcm10-recovery-current-node1-20261103-r1
+  --node2-build artifacts/ws63-audio/build-pcm10-recovery-current-node2-20261103-r1
+  --client-serial 23121301 --seconds 180 --full-window
+  --reset-server-after-stream-ms 300（第二轮替换为--reset-client-after-stream-ms 300）
+会复位设备，不烧录。原始UART、campaign/timeline、工具快照和原报告保留在各RUN。
+只读复核：python3 tools/ws63_audio/pcm_recovery_evidence.py RUN --output NEW.json；
+python3 RUN/analyze_control.py RUN --output NEW.json。恢复观察exit0，全量分析exit1。
+证据根artifacts/ws63-audio/pcm10-current-recovery-evidence-20261103-r1：summarize.py
+复用既有检查器提取各最后会话/逐代TX，summary.json保留两轮分账；源码/说明哈希、
+两端固件、静态栈、所有原日志在evidence-index.json中，verify_evidence.py只核验
+完整性，不等于功能验收。commit.json记录本说明最终提交。
+
+未覆盖及下一步
+本阶段各方向仅1次受控故障，未完成100次恢复、物理角色交换、随机长时断链、
+停止取消重连、1000次启停、1h/24h、加密及完整普通SLE。完整M0～M5未完成。
+继续受控供给/原生RX坏状态定位和恢复压力；保留本次零补零与非零补零两轮对照，
+不能以增加credit/缓存或放宽验收器消除失败。历史调度卡死/ACB准备失败继续开放。
+
+以下为此前阶段记录：
+
 交换复位对象：G幸存的180s连续观察（2026-11-03）
 ================================================
 固件仍为684be3388，两端沿用下节相同build/签名SHA，没有重新构建或烧录。
