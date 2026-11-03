@@ -189,7 +189,11 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
         if(profile_check) {
             const unsigned group=profile_period/125u;
+#ifdef WS63_AUDIO_PCM_PSK4M
+            const unsigned offset=4;
+#else
             const unsigned offset=group==80?23u:44u;
+#endif
             const unsigned span=offset*2u+(profile_parent.reference.role?4u:0u);
             assert(irq && profile_bindings==1 && profile_validations==2);
             assert(rd32(e+100)==group && rd32(e+104)==span && rd32(e+108)==span);
@@ -240,6 +244,9 @@ static int start(uint16_t *id,void *parameters,unsigned role)
     if (corrupt==6) { wr16(e+74,(uint16_t)(rd16(e+74)+1u)); }
     if (corrupt==7) { sed(*id)[50]++; }
     if (corrupt==8) { wr32(e+104,rd32(e+104)+1u); }
+    if(corrupt>=10 && corrupt<=17) {
+        const unsigned registers[]={46,63,77,84,89,90,91,92};sed(*id)[registers[corrupt-10]]^=1u<<(corrupt==12?13:corrupt==13?10:0);
+    }
     int status=evt_task_gle_iob_create_es_task(e,copied);
     if (status && failure!=5) { active[*id]=lm[*id]=0;memset(e,0xdd,368); }
     return status ? 31 : 0;
@@ -788,6 +795,9 @@ static void secure_installation(void)
         secure_damage=crypto_writes=crypto_enable_failed=0;parent_secure_alive=1;
         requested.role=(uint8_t)role;requested.map_valid=requested.follow_parent=1;
         requested.guard=guard;requested.guard_user=&requested;requested.crypto_epoch=1;
+#ifdef WS63_AUDIO_PCM_PSK4M
+        requested.phy_profile=WS63_IOB_PHY_PSK4M_MCS10;
+#endif
         memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;sed(0)[2]=0xf00;
         assert(ws63_parent_crypto_bind(&owner,0,9)==AUDIO_OK);
         uint8_t key[16],iv[8];
@@ -848,8 +858,44 @@ static void secure_installation(void)
     reset();
 }
 #endif
+#ifdef WS63_AUDIO_PCM_PSK4M
+static void psk_installation(void)
+{
+    for(unsigned role=0;role<2;role++)for(unsigned damage=0;damage<9;damage++) {
+        reset();requested.role=(uint8_t)role;requested.phy_profile=WS63_IOB_PHY_PSK4M_MCS10;
+        corrupt=damage?damage+9u:0;unsigned before=scheduled;
+        ws63_native_iob_build b;audio_result r=ws63_native_iob_start_configured(input,&requested,&b);
+        if(damage) { assert(r!=AUDIO_OK && scheduled==before && !b.retained);continue; }
+        assert(r==AUDIO_OK && b.installed && scheduled==before+1);
+        assert(copied[23]==0x22 && (copied[32]&15u)==10);
+        ws63_iob_phy_observation o;
+        assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK && o.profile==1 && !o.mismatches);
+        assert((o.sed92&0x6707u)==0x6404 && (o.sed126&63u)==0x3b);
+        assert(o.format_tx==2 && o.format_rx==2 && o.bandwidth_tx==4 && o.bandwidth_rx==4);
+        uint32_t psk[2];assert(audio_iob_syncword_encode(requested.shared_pid,1,psk)==AUDIO_OK);
+        assert(o.sync[0]==(uint16_t)psk[0] && o.sync[1]==(uint16_t)(psk[0]>>16));
+        assert(o.sync[2]==(uint16_t)psk[1] && o.sync[3]==(uint16_t)(psk[1]>>16));
+        evt_task_gle_iob_update_sed(environments[b.handle]); /* native clears rate, wrapper restores all fields */
+        assert((sed(b.handle)[46]&0x6707u)==0x6404);
+        uint8_t info[12]={0};in_irq=1;unsigned calls=event_starts;
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==0 && event_starts==calls+1);
+        assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_E_CONTEXT);
+        sed(b.handle)[63]^=4;calls=event_starts;
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls);
+        evt_task_gle_iob_update_sed(environments[b.handle]);
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls); /* fault stays latched */
+        in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK && o.mismatches==1);
+        stop(b.handle);assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK);
+        assert(ws63_native_iob_phy_read(b.handle,10,&o)==AUDIO_E_STATE);
+    }
+    reset();puts("PSK4M constructor and runtime corruption gates: MODEL ONLY");
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_PSK4M
+    psk_installation();
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
     secure_installation();
 #endif

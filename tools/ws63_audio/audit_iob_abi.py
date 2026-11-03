@@ -168,7 +168,7 @@ def main():
     }
     if args.high_rate:
         obj('evt_task_gle_imb.c.obj')
-        startup_functions['evt_task_gle_imb.c.obj']=('evt_task_gle_imb_config_mcs',)
+        startup_functions['evt_task_gle_imb.c.obj']=('evt_task_gle_imb_config_mcs','evt_task_gle_imb_init_phy_sed')
         startup_functions['evt_task_gle_comm.c.obj'] += (
             'evt_task_gle_tx_rate_convert_by_mcs','evt_task_gle_tx_polar_r_convert_by_mcs',
             'evt_task_gle_get_mcs_by_polar_and_rate')
@@ -245,6 +245,15 @@ def main():
         raw=section(out/'evt_task_gle_comm.c.obj','.data.g_mcs_coef')
         if raw != bytes.fromhex('04 04 08 0c 00 06 0a 0e 02 07 0b 0f 03'):
             raise RuntimeError('MCS table changed; re-audit converter instructions and callers')
+        header=ROOT/'src/include/middleware/services/bts/sle/sle_factory_manager.h'
+        text_header=header.read_text()
+        expected_enums={'SLE_RF_PHY_4M':4,'SLE_RF_TX_RATE_8PSK':3,
+                        'SLE_RF_PILOT_RATIO_16_1':3,'SLE_RF_TX_POLAR_3_4':2}
+        for name,value in expected_enums.items():
+            match=re.search(r'\b'+name+r'\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)',text_header)
+            if not match or int(match.group(1),0)!=value:
+                raise RuntimeError('Native RF enum changed: '+name)
+        (out/header.name).write_bytes(header.read_bytes())
         result['high_rate']={
             'scope':'pinned static evidence; NOT executable high-rate IOB support',
             'raw_mcs_table_hex':raw.hex(),
@@ -252,6 +261,11 @@ def main():
                        for i,v in enumerate(raw)],
             'interpretation':'fields from converter instruction masks; index is not a verified standard MCS mapping',
             'duplicate_entries':[[0,1]],
+            'mcs10_intersection':{'table_byte':raw[10],
+                'tx_rate_bits':raw[10]&3,'polar_r_bits':(raw[10]>>2)&3,
+                'rf_header':str(header.relative_to(ROOT)),'rf_header_sha256':hashlib.sha256(header.read_bytes()).hexdigest(),
+                'checked_enums':expected_enums,
+                'scope':'8PSK/3/4 field interpretation agrees for index10; other indices are NOT thereby verified'},
             'iob_writers':{
                 'update_sed+0x38':'env62 low3 -> SED92 bits10:8',
                 'update_sed+0x4c':'env63 low3 -> SED92 bits2:0; clears SED92 bits14:13',

@@ -579,6 +579,7 @@ def main():
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
+    p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -604,6 +605,7 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
@@ -693,6 +695,7 @@ def main():
     env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
     env['WS63_AUDIO_PARENT_FRESH_PAIR']=str(int(a.parent_fresh_pair))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
+    env['WS63_AUDIO_PCM_PSK4M']=str(int(a.pcm_psk4m))
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
@@ -794,7 +797,7 @@ def main():
             raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
-        expected_profile=(b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
+        expected_profile=(b'ws63-pcm-psk4m-mcs10-v5-experimental' if a.pcm_psk4m else b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
         if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
             raise RuntimeError('linked radio profile differs from explicit build selection')
@@ -866,8 +869,9 @@ def main():
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
-        if not any(line.endswith(' audio_iob_gfsk_airtime') and ' T ' in line for line in nm.splitlines()):
-            raise RuntimeError('standard GFSK airtime calculator not linked')
+        required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
+        if not any(line.endswith(' '+required_airtime) and ' T ' in line for line in nm.splitlines()):
+            raise RuntimeError('selected standard airtime calculator not linked: '+required_airtime)
         (out/'iob-plan-link.json').write_text(json.dumps({
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
@@ -906,6 +910,7 @@ def main():
         'parent_auth_existing_key':parent_auth,
         'parent_fresh_pair_experiment':a.parent_fresh_pair,
         'pcm_secure_experiment':a.pcm_secure,
+        'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,

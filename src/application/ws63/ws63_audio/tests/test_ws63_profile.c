@@ -21,7 +21,9 @@ static void row(uint32_t period)
 {
     audio_as_configuration ap[2]={configuration(period),configuration(period)};
     const unsigned bytes=period==20000?640u:320u;
-#ifdef WS63_AUDIO_PCM_SECURE
+#ifdef WS63_AUDIO_PCM_PSK4M
+    const unsigned mic=AUDIO_WS63_MIC_BYTES,slots=4;
+#elif defined(WS63_AUDIO_PCM_SECURE)
     const unsigned mic=4,slots=24;
 #else
     const unsigned mic=0,slots=period==20000?44u:23u;
@@ -40,23 +42,36 @@ static void row(uint32_t period)
     /* Independent full PHY calculation and rounding, not payload/rate scaling. */
     audio_iob_direction d={.frame=0,.bandwidth=0,.pilot=3,.crc_type=0,
         .feedback=26,.pdu_max=(uint16_t)(bytes+7u),.storage_bytes=(uint16_t)(bytes+7u+mic)};uint32_t us=0;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==10u+32u+40u+(bytes+7u+mic)*8u+24u);
+    audio_iob_airtime calculate=audio_iob_gfsk_airtime;void *context=NULL;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    audio_iob_psk2_mode mode={1,10};calculate=audio_iob_psk2_airtime;context=&mode;
+    d.frame=1;d.bandwidth=2;d.pilot=2;
+    assert(calculate(context,&d,&us)==AUDIO_OK && us==(mic?350u:344u));
+#else
+    assert(calculate(context,&d,&us)==AUDIO_OK && us==10u+32u+40u+(bytes+7u+mic)*8u+24u);
+#endif
     assert((us+125u+124u)/125u==w.first_max_time);
     assert(w.first_max_time+w.second_max_time==w.event_interval);
     /* Full-frame byte boundary for each selected row. PHY overhead is106us;
      * subtract the following125us gap, and reserve MIC inside the frame.
      * Boundary PDUs are model inputs, never new advertised SDU capacities. */
     const unsigned budget=slots*125u-125u;
-    const unsigned max_storage=(budget-106u)/8u;
+    unsigned max_storage=0;
+    for(unsigned s=mic+1;s<=2047;s++) {
+        d.pdu_max=(uint16_t)(s-mic);d.storage_bytes=(uint16_t)s;
+        assert(calculate(context,&d,&us)==AUDIO_OK);
+        if(us>budget)break;
+        max_storage=s;
+    }
     d.pdu_max=(uint16_t)(max_storage-mic);d.storage_bytes=(uint16_t)max_storage;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us<=budget);
+    assert(calculate(context,&d,&us)==AUDIO_OK && us<=budget);
     ++d.pdu_max;++d.storage_bytes;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us>budget);
+    assert(calculate(context,&d,&us)==AUDIO_OK && us>budget);
     /* Preserve exact supported subset, including valid but unsupported peers. */
 #define REJECT_FIELD(field,value) do { t=w;t.field=value;assert(!audio_ws63_pcm_peer_supported(ap,1,&t)); } while(0)
     REJECT_FIELD(second_id,0x654321);REJECT_FIELD(second_pdu,w.second_pdu-1u);
-    REJECT_FIELD(second_sdu,w.second_sdu-1u);REJECT_FIELD(first_bw,1);REJECT_FIELD(first_frame,1);
-    REJECT_FIELD(first_crc_type,1);REJECT_FIELD(first_pilot,2);REJECT_FIELD(intra_us,150);
+    REJECT_FIELD(second_sdu,w.second_sdu-1u);REJECT_FIELD(first_bw,1);REJECT_FIELD(first_frame,w.first_frame?0u:1u);
+    REJECT_FIELD(first_crc_type,1);REJECT_FIELD(first_pilot,w.first_pilot==2?3u:2u);REJECT_FIELD(intra_us,150);
     REJECT_FIELD(inter_us,150);REJECT_FIELD(slot,3);REJECT_FIELD(events,2);
     REJECT_FIELD(first_max_time,w.first_max_time-1u);REJECT_FIELD(second_max_time,w.second_max_time+1u);
     REJECT_FIELD(first_flush,2);REJECT_FIELD(first_new_packets,2);

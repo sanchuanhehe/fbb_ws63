@@ -11,11 +11,16 @@
  * 640B fragmentation, 5ms/2.5ms, or universal PHY support. */
 /* Secure experiment adds4B MIC:2754us+125us gap ->24 slots each.
  * It requires actual parent security and private ownership, not just this row. */
+/* Explicit PSK4M row: standard frame2/MCS10,16:1 pilot,CRC24,
+ *331B including MIC ->349.25us, rounded350us;125us gap ->4 slots.
+ * Only this opt-in comparison uses it; high-rate format/AUTO remain separate. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
     .event_interval=2u*AUDIO_WS63_DIRECTION_SLOTS,.events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
-    .first_pilot=3,.second_pilot=3,
+    .first_frame=AUDIO_WS63_FRAME,.second_frame=AUDIO_WS63_FRAME,
+    .first_bw=AUDIO_WS63_BANDWIDTH,.second_bw=AUDIO_WS63_BANDWIDTH,
+    .first_pilot=AUDIO_WS63_PILOT,.second_pilot=AUDIO_WS63_PILOT,
     .first_sdu=AUDIO_WS63_PCM_BYTES,.second_sdu=AUDIO_WS63_PCM_BYTES,
     .first_period_us=AUDIO_WS63_PCM_PERIOD_US,.second_period_us=AUDIO_WS63_PCM_PERIOD_US,
     .first_pdu=AUDIO_WS63_PCM_PDU_BYTES,.second_pdu=AUDIO_WS63_PCM_PDU_BYTES,
@@ -81,7 +86,7 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
 {
     if(!ap || !out || role>1)return AUDIO_E_ARGUMENT;
     audio_result r=audio_ws63_pcm_pair(ap);if(r!=AUDIO_OK)return r;
-    if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,0)!=AUDIO_OK)return AUDIO_E_DATA;
+    if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,AUDIO_WS63_FRAME)!=AUDIO_OK)return AUDIO_E_DATA;
     /* All remaining operations are infallible. No stack-sized wire copy. */
     *out=*profile(&ap[0].format);out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
     out->instant=instant;out->first_id=out->second_id=id;return AUDIO_OK;

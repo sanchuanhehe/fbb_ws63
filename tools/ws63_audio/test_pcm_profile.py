@@ -23,6 +23,14 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_psk4m_pair_is_explicit_secure_aligned_and_never_inferred(self):
+        b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
+           'pcm_tx_align4_experiment':True,'pcm_psk4m_experiment':True}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'pcm_psk4m_experiment':False},{'pcm_psk4m_experiment':1},
+                       {'pcm_secure_experiment':False},{'pcm_tx_align4_experiment':False}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+
     def test_gpio_trace_single_baseline_and_matching_selection(self):
         b={'pcm_session_audit':True,'pcm_gpio_trace_experiment':True,'pcm_duration_ms':3000}
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))

@@ -2645,3 +2645,11 @@ PSK帧类型2完整airtime主机审计（仅标准算术，无设备操作）：
   当前范围MCS5/6/7/9/10/11、整字节非空PHY数据1..2047B、CRC24/32、1/2/4MHz、
   4/8/16/无导频。不会加载J-Link、不烧录/复位、不会修改寄存器或启用固件能力。
   缺定义MCS不猜测，原生参数/父事件准入另验；详见docs/ws63_audio/psk2-airtime.md。
+
+P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
+  在既有secure + layout-capture + tx-align4构建命令后加 --pcm-psk4m。
+  生成ws63-pcm-psk4m-mcs10-v5-experimental，候选提案/完整airtime/原生安装与回读同源；
+  与20ms/period-switch不兼容，不宣称48k24或AUTO。缺安全或TX对齐时CLI/CMake拒绝。
+  test_host.py新增PSK profile/constructor/crypto/真实wire-install模型；设备动作仍只由
+  已有serial_flash.py/control_campaign.py执行（授权app烧录及复位）。
+  PHY_OBSERVE为固定任务快照，原控制结果不改写；详见docs/ws63_audio/psk4m-installation.md。

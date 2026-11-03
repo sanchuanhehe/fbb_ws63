@@ -32,6 +32,11 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     audio_iob_limits limits={.airtime=audio_iob_gfsk_airtime,.max_sdu=AUDIO_MAX_SDU,
         .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,.frame_mask=1,
         .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
+#ifdef WS63_AUDIO_PCM_PSK4M
+    audio_iob_psk2_mode mode={1,10};
+    limits.airtime=audio_iob_psk2_airtime;limits.user=&mode;
+    limits.frame_mask=2;limits.bandwidth_mask=4;limits.pilot_mask=4;
+#endif
     ws63_native_iob_start_plan p={0};
     audio_result result=audio_iob_plan_build(w,r->role,r,r->generation,now,&limits,&p.plan);
     if(result!=AUDIO_OK) return result;
@@ -60,7 +65,7 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
         .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1,
-        .follow_parent=1,.parent_acb=parent->acb};
+        .follow_parent=1,.parent_acb=parent->acb,.phy_profile=AUDIO_WS63_NATIVE_PHY};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;
     /* Normalize delay into both anchors. Leaving legacy+4 zero avoids native

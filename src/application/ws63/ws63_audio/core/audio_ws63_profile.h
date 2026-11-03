@@ -13,7 +13,19 @@
 #if defined(WS63_AUDIO_PCM_SECURE) && (defined(WS63_AUDIO_PCM_PERIOD_SWITCH) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT))
 #error "Secure PCM candidate only supports the baseline10ms format"
 #endif
+#ifdef WS63_AUDIO_PCM_PSK4M
+#if defined(WS63_AUDIO_PCM_PERIOD_SWITCH) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
+#error "PSK4M experiment only admits the10ms comparison PCM"
+#endif
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v5-experimental"
+enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #ifdef WS63_AUDIO_PCM_SECURE
+       AUDIO_WS63_MIC_BYTES=4,
+#else
+       AUDIO_WS63_MIC_BYTES=0,
+#endif
+       AUDIO_WS63_DIRECTION_SLOTS=4 };
+#elif defined(WS63_AUDIO_PCM_SECURE)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v4-secure-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
        AUDIO_WS63_MIC_BYTES=4, AUDIO_WS63_DIRECTION_SLOTS=24 };
@@ -29,6 +41,15 @@ enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=20000 };
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v1"
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
 #endif
+#endif
+/* Selected radio row, shared by proposal and native translation. High-rate
+ * is an explicit isolated candidate, not a deployed or AUTO capability. */
+#ifdef WS63_AUDIO_PCM_PSK4M
+enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2,
+       AUDIO_WS63_NATIVE_PHY=1 };
+#else
+enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3,
+       AUDIO_WS63_NATIVE_PHY=0 };
 #endif
 enum {
     AUDIO_WS63_PCM_BYTES=320, AUDIO_WS63_PCM_PERIOD_US=10000,

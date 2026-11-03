@@ -56,11 +56,13 @@ typedef struct {
     uint16_t track_event,track_fine;
     uint8_t have_schedule,pending_window;
     uint32_t syncword;
+    uint32_t psk_syncword[2];
     uint16_t handle;
     uint8_t used, installed, scheduler_called, failed, crypto_owned;
     audio_result admission;
 } binding;
 static binding slots[2];
+static ws63_iob_phy_observation phy_observed[2];
 static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
@@ -94,6 +96,56 @@ static binding *owned(void *env)
             evt_task_comm_env_get(b->handle)==env && em_get_sed_type(b->handle)==9) { return b; }
     }
     return NULL;
+}
+/* Pinned native fields: IMB init_phy_sed/config_mcs plus factory enums.
+ * Only the explicit symmetric MCS10 candidate intersects the verified
+ * standard3/4 and native3/4 encoding. No arbitrary MCS/8:1 conversion. */
+static void install_phy(binding *b,volatile uint16_t *s)
+{
+    if(b->config.phy_profile!=WS63_IOB_PHY_PSK4M_MCS10)return;
+    b->env[60]=b->env[61]=2;b->env[62]=b->env[63]=4;
+    s[46]=(uint16_t)((s[46]&0x98f8u)|0x6404u); /* BW4/4,TX8PSK */
+    s[84]=(uint16_t)((s[84]&0xf3ffu)|0x0800u);
+    s[77]=(uint16_t)((s[77]&0x9fffu)|0x4000u);
+    s[63]=(uint16_t)((s[63]&0xffc0u)|0x003bu); /* TX/RXpilot16,TXpolar3/4 */
+    s[91]=(uint16_t)b->psk_syncword[0];s[92]=(uint16_t)(b->psk_syncword[0]>>16);
+    s[89]=(uint16_t)b->psk_syncword[1];s[90]=(uint16_t)(b->psk_syncword[1]>>16);
+}
+static int phy_matches(const binding *b,const volatile uint16_t *s)
+{
+    if(!s)return 0;
+    const uint8_t *e=b->env;
+    if(!b->config.phy_profile)return !e[60] && !e[61] && !e[62] && !e[63] &&
+        !(s[46]&0x0707u) && !(s[84]&0x0c00u) && !(s[77]&0xe000u);
+    return b->config.phy_profile==WS63_IOB_PHY_PSK4M_MCS10 &&
+        e[60]==2 && e[61]==2 && e[62]==4 && e[63]==4 &&
+        (s[46]&0x6707u)==0x6404u && (s[84]&0x0c00u)==0x0800u &&
+        (s[77]&0xe000u)==0x4000u && (s[63]&0x003fu)==0x003bu &&
+        s[91]==(uint16_t)b->psk_syncword[0] && s[92]==(uint16_t)(b->psk_syncword[0]>>16) &&
+        s[89]==(uint16_t)b->psk_syncword[1] && s[90]==(uint16_t)(b->psk_syncword[1]>>16);
+}
+static int observe_phy(binding *b)
+{
+    volatile uint16_t *s=sed(b->handle);ws63_iob_phy_observation *o=&phy_observed[b-slots];
+    int valid=phy_matches(b,s);
+    if(o->checks==UINT32_MAX || o->mismatches==UINT32_MAX)valid=0;
+    else { ++o->checks;if(!valid)++o->mismatches; }
+    if(s) {
+        o->sed92=s[46];o->sed126=s[63];o->sed154=s[77];o->sed168=s[84];
+        o->sync[0]=s[91];o->sync[1]=s[92];o->sync[2]=s[89];o->sync[3]=s[90];
+    }
+    o->format_tx=b->env[60];o->format_rx=b->env[61];
+    o->bandwidth_tx=b->env[62];o->bandwidth_rx=b->env[63];return valid;
+}
+audio_result ws63_native_iob_phy_read(uint16_t handle,uint32_t generation,ws63_iob_phy_observation *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && phy_observed[i].generation==generation) {
+        *out=phy_observed[i];r=AUDIO_OK;break;
+    }
+    osal_irq_restore(k);return r;
 }
 /* The pinned native START and CANCEL increment env164 with SH only. Repair
  * its carry at judge_flush (before prog_tx), or immediately after CANCEL.
@@ -315,7 +367,8 @@ void evt_task_gle_iob_init_sed(void *opaque)
         put32(env+100,c->group_ticks);
         put32(env+104,c->reservation_ticks); put32(env+108,c->reservation_ticks);
         put16(env+74,c->first_offset_ticks); put16(env+76,c->event_ticks);
-        env[60]=env[61]=0; env[62]=env[63]=0; /* native GFSK,1MHz */
+        env[60]=env[61]=(uint8_t)(c->phy_profile?2:0);
+        env[62]=env[63]=(uint8_t)(c->phy_profile?4:0);
         env[119]=0; put32(env+120,c->shared_crc24);
         env[351]=env[352]=env[353]=env[354]=1;
     }
@@ -325,6 +378,8 @@ void evt_task_gle_iob_init_sed(void *opaque)
      * checks readback before the very first scheduler call. */
     key=osal_irq_lock();
     if (b && owned(env)==b) {
+        volatile uint16_t *s=sed(b->handle);
+        if(s)install_phy(b,s);else b->failed=1;
 #ifdef WS63_AUDIO_PARENT_AUTH
         if(b->config.crypto_epoch) {
             b->admission=ws63_parent_crypto_install_iob(b->config.parent_acb,
@@ -335,6 +390,7 @@ void evt_task_gle_iob_init_sed(void *opaque)
         }
 #endif
         b->installed=(uint8_t)!b->failed;
+        if(b->config.phy_profile && !observe_phy(b))b->failed=1;
     }
     osal_irq_restore(key);
 }
@@ -348,6 +404,7 @@ void evt_task_gle_iob_update_sed(void *env)
         if (!s) { b->failed=1; }
         else {
             s[3]=(uint16_t)b->syncword; s[4]=(uint16_t)(b->syncword>>16);
+            install_phy(b,s);
             if(b->config.map_valid) {
                 write_map(s,b->config.sed_map);
             }
@@ -415,12 +472,11 @@ static int matches(binding *b)
         get32(e+100)==c->group_ticks && get32(e+104)==c->reservation_ticks &&
         get32(e+108)==c->reservation_ticks && get16(e+74)==c->first_offset_ticks &&
         get16(e+76)==c->event_ticks && get16(e+346)==c->event_count &&
-        !e[60] && !e[61] && !e[62] && !e[63] && !e[119] &&
+        phy_matches(b,s) && !e[119] &&
         get32(e+120)==c->shared_crc24 && e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 &&
         s[3]==(uint16_t)b->syncword && s[4]==(uint16_t)(b->syncword>>16) &&
         s[5]==(uint16_t)c->shared_crc24 && (s[6]&0xffu)==(c->shared_crc24>>16) &&
         (s[2]&0x0f00u)==(c->crypto_epoch?0x0f00u:0u) &&
-        !(s[46]&0x0707u) && !(s[84]&0x0c00u) && !(s[77]&0xe000u) &&
         (s[78]&0x1ffu)==c->first_offset_ticks && s[50]==c->event_ticks &&
         s[49]==(uint16_t)(0x1100u|c->event_count) &&
         (s[31]&0x1fffu)==c->event_count && (s[45]>>8)==c->event_count;
@@ -602,6 +658,11 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
     unsigned k=osal_irq_lock();
     uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
     binding *b=owned(env);
+    if(b && b->config.phy_profile && (b->failed || !observe_phy(b))) {
+        b->failed=1;b->map_status.fault=AUDIO_E_DATA;
+        ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);
+        osal_irq_restore(k);return -1;
+    }
     if(b && b->config.follow_parent) {
         if(b->map_status.fault) { osal_irq_restore(k);return -1; }
         audio_result secure=crypto_live(b);
@@ -723,6 +784,10 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
     int result=native_evt_task_gle_iob_start_cbk(task,event_info);
 #ifdef WS63_AUDIO_LLCP
     k=osal_irq_lock();
+    if(b && owned(env)==b && b->config.phy_profile && !observe_phy(b)) {
+        b->failed=1;b->map_status.fault=AUDIO_E_DATA;
+        ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);result=-1;
+    }
     if(counter_owner && owned(env)==counter_owner && counter_owner->config.generation==counter_generation) {
         unsigned index=(unsigned)(counter_owner-slots);
         if(counter_step[index].kind) { (void)counter_fault(counter_owner,AUDIO_E_DATA);result=-1; }
@@ -829,6 +894,10 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
         !c->event_ticks || !c->first_offset_ticks || c->first_offset_ticks>511 ||
         !c->reservation_ticks || c->reservation_ticks>c->group_ticks || !c->event_count ||
         c->shared_crc24>0xffffffu) { return AUDIO_E_ARGUMENT; }
+    if(c->phy_profile>WS63_IOB_PHY_PSK4M_MCS10)return AUDIO_E_UNSUPPORTED;
+#ifndef WS63_AUDIO_PCM_PSK4M
+    if(c->phy_profile)return AUDIO_E_UNSUPPORTED;
+#endif
 #ifndef WS63_AUDIO_PARENT_AUTH
     if(c->crypto_epoch)return AUDIO_E_UNSUPPORTED;
 #endif
@@ -843,14 +912,15 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     uint32_t last=(uint32_t)(c->event_count-1u)*c->event_ticks+c->first_offset_ticks;
     if (last>=c->group_ticks || last>=c->reservation_ticks) { return AUDIO_E_UNSUPPORTED; }
     uint32_t words[2];
-    audio_result r=audio_iob_syncword_validate(c->shared_pid,0);
+    audio_result r=audio_iob_syncword_validate(c->shared_pid,(uint8_t)(c->phy_profile?1:0));
     if (r!=AUDIO_OK) { return r; }
     r=audio_iob_syncword_encode(c->shared_pid,0,words);
     if (r!=AUDIO_OK) { return r; }
     uint32_t params[20]; memcpy(params,legacy,sizeof(params));
     /* Make the copied fields seen by LM agree with the event configuration. */
     uint8_t *p=(uint8_t *)params;
-    put16(p+9,c->group_ticks); p[23]=0; p[24]&=0xfeu; p[32]&=0xf0u;
+    put16(p+9,c->group_ticks); p[23]=(uint8_t)(c->phy_profile?0x22:0);
+    p[24]&=0xfeu;p[32]=(uint8_t)((p[32]&0xf0u)|(c->phy_profile?0x0a:0));
     p[38]=(uint8_t)c->shared_crc24; p[39]=(uint8_t)(c->shared_crc24>>8);
     p[40]=(uint8_t)(c->shared_crc24>>16); p[41]=0;
     if(c->map_valid) memcpy(p+50,c->sed_map,10);
@@ -864,6 +934,8 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
+    if(c->phy_profile)(void)audio_iob_syncword_encode(c->shared_pid,1,b->psk_syncword);
+    phy_observed[b-slots]=(ws63_iob_phy_observation){.generation=c->generation,.profile=c->phy_profile};
     memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
     memset(&sync_watch[b-slots],0,sizeof(sync_watch[0]));
     memset(&rx_phase[b-slots],0,sizeof(rx_phase[0]));rx_phase[b-slots].stats.generation=c->generation;

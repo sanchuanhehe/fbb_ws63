@@ -4,8 +4,9 @@
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
- * airtime and gaps is constrained by the caller's versioned plan. GFSK/1MHz,
- * shared bidirectional PID/CRC24 and one new packet/flush=1 only. Nonzero
+ * airtime and gaps is constrained by the caller's versioned plan. Default
+ * GFSK/1MHz; explicit PSK4M candidate also requires its exact readback row.
+ * Shared bidirectional PID/CRC24 and one new packet/flush=1 only. Nonzero
  * crypto_epoch requires parent-auth construction support and a reserved private
  * key/IV identity; it does NOT advertise or validate secure PCM airtime.
  * Caller supplies the validated future anchor/channel map in legacy80 and
@@ -18,6 +19,7 @@
  * A post-publication failure MUST retain native resources, not unwind/free an
  * already published task. user is borrowed only until start returns. */
 typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int published);
+enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1 };
 typedef struct {
     uint32_t generation, shared_pid, shared_crc24;
     uint32_t crypto_epoch; /* 0 plaintext; private reserved parent transaction */
@@ -25,6 +27,7 @@ typedef struct {
     uint8_t event_count, role; /* 0 G, 1 T */
     uint8_t map_valid,sed_map[10];
     uint8_t follow_parent;
+    uint8_t phy_profile; /* nonzero only in explicit PSK4M candidate build */
     uint16_t parent_acb;
     ws63_native_iob_guard guard;
     void *guard_user;
@@ -54,6 +57,16 @@ audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation
 
 /* Requires this exact owned secure installation; safe for bounded ISR checks. */
 audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation);
+
+/* Bounded task readback, no secret material. Counters/last registers survive
+ * retirement until slot reuse; generation is checked. Checked before/after
+ * native START, never an application callback or proof of peer delivery. */
+typedef struct {
+    uint32_t generation,checks,mismatches;
+    uint16_t sed92,sed126,sed154,sed168,sync[4];
+    uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
+} ws63_iob_phy_observation;
+audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation *);
 
 /* Overlay hooks. Unowned legacy construction/update retains original behavior. */
 void evt_task_gle_iob_init_sed(void *env);

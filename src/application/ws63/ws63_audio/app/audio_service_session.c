@@ -655,6 +655,14 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         (unsigned long long)total->expired,(unsigned long long)total->overflow,
         (unsigned long long)total->cancelled,total->high_water,channel.rx.stats.used,osal_in_interrupt());
     static ws63_iob_rx_phase row;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    ws63_iob_phy_observation phy={0};
+    audio_result phr=ws63_native_iob_phy_read(channel.native.handle,channel.generation,&phy);
+    osal_printk("[AUDIOPCM] PHY_OBSERVE result=%d generation=%u profile=%u checks=%u mismatches=%u format_tx=%u format_rx=%u bw_tx=%u bw_rx=%u sed92=%u sed126=%u sed154=%u sed168=%u sync0=%u sync1=%u sync2=%u sync3=%u irq=%d\r\n",
+        phr,phy.generation,phy.profile,phy.checks,phy.mismatches,phy.format_tx,phy.format_rx,
+        phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
+        phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],osal_in_interrupt());
+#endif
     memset(&phase,0,sizeof(phase));
     audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,channel.generation,&phase,0,NULL);
     osal_printk("[AUDIOPCM] RX_PHASE result=%d generation=%u group_ticks=%u event_step=%u descriptors=%u errors=%u bit0=%u missing_done=%u samples=%u saturated=%u first=%u last=%u first_event=%u last_event=%u irq=%d\r\n",

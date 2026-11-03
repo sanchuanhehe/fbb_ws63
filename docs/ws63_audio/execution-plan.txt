@@ -1,3 +1,9 @@
+2026-11-04 P1可执行隔离候选已构建：frame2/4MHz/MCS10/16:1、secure320B/10ms，
+提案4+4槽、预调度安装PSK同步字/PHY/MCS/导频、运行期有界回读。139主机组、
+33相关工具测试及两端SDK通过；OPEN驻留2496B、音频SRAM段83268B，尚非硬件。
+先提交后两板短测；不改写原控制总FAIL，不计48k24/30ms或AUTO完成。
+详见psk4m-installation.md；goal保持ACTIVE。
+
 2026-11-04 P1增量：标准帧类型2 Polar分段/填充/导频/MIC/CRC airtime已实现，
 136主机组通过，294768组参数独立Fraction复核零差异；SDK成功、未操作设备。
 4MHz/MCS10/16:1/1451B研究输入为1403.25us单帧，尚非原生安装或双向准入。

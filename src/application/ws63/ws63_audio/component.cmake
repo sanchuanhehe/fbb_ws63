@@ -216,6 +216,18 @@ if("$ENV{WS63_AUDIO_PCM_SOURCE_5MS_LEAD}" STREQUAL "1")
     endforeach()
 endif()
 
+# Isolated PHY candidate. No environment-driven widening of ordinary entry.
+if("$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
+        message(FATAL_ERROR "PSK4M candidate requires explicit secure aligned PCM entry")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_PSK4M=1)
+        endif()
+    endforeach()
+endif()
+
 # Explicit security profile must reach every component translation unit.
 if("$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PARENT_AUTH}" STREQUAL "1")
