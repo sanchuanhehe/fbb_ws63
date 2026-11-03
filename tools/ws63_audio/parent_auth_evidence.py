@@ -2,7 +2,7 @@
 import re
 
 
-def linked_auth(disassembly):
+def linked_auth(disassembly, ssap_recheck=False):
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),
         'host_requests_pairing': ('ws63_audio_control_poll', 'ws63_parent_auth_begin'),
@@ -17,6 +17,14 @@ def linked_auth(disassembly):
         'retired_native_record': ('ws63_parent_auth_retire', 'gle_dm_secu_link_find_by_handle'),
         'retired_notifications': ('parent_auth_queues', 'ws63_native_connection_quiescent'),
     }
+    if ssap_recheck:
+        edges.update({
+            'host_issues_real_read': ('ws63_audio_control_poll', 'audio_service_properties_recheck_begin'),
+            'real_sdk_read': ('audio_service_properties_recheck_begin', 'ssapc_read_req'),
+            'host_checks_read_result': ('ws63_audio_control_poll', 'audio_service_properties_recheck_poll'),
+            'read_waits_native_notifications': ('audio_service_properties_recheck_poll', 'ws63_native_connection_quiescent'),
+            'read_refreshes_deadline_clock': ('audio_service_properties_recheck_poll', 'uapi_tcxo_get_us'),
+        })
     # Local function names can repeat across objects. Select by unique callee;
     # require exactly one matching body, not the first same-named function.
     bodies = re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', disassembly, re.M | re.S)
@@ -63,3 +71,46 @@ def observe_parent_auth(data, node):
     return {'scope': 'normal parent authentication only; no ISO key/MIC, full SM fence or encrypted PCM acceptance',
             'checks': checks, 'pass': all(checks.values()), 'full_acceptance': False,
             'requests': [v for _, v in request], 'confirmations': [v for _, v in done], 'retirements': [v for _, v in retired]}
+
+
+def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):
+    """One real read in each direction, with live parent checks on client side.
+
+    Server response is required after media close; it may precede its local
+    client confirmation because tasks are asynchronous. No fabricated packet
+    authentication, key correctness or encrypted-ISO verdict is inferred.
+    """
+    from lifecycle_evidence import pcm_capability_bytes
+    def matches(pattern):
+        return list(re.finditer(rb'\[AUDIOCTRL\] '+pattern+rb' irq=0(?=\r?\n|\Z)', data))
+    req = matches(rb'PCM_PROPERTY_RECHECK_REQUEST generation=(\d+) conn=(\d+) uuid=101a handle=(\d+) accepted=1')
+    done = matches(rb'PCM_PROPERTY_RECHECK_RESULT generation=(\d+) conn=(\d+) uuid=101a handle=(\d+) length=(\d+) value=([0-9a-f]+)')
+    guard = matches(rb'PARENT_AUTH_TRAFFIC generation=(\d+) conn=(\d+) acb=(\d+) auth=1 encrypted=1 protection=(\d+) requests=1 completed=1 scope=standard-SSAP-not-ISO')
+    auth = list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_CONFIRMED ', data))
+    close = list(re.finditer(rb'\[AUDIOCTRL\] PCM_CONFIG_CLOSE ', data))
+    retire = list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_RETIRED ', data))
+    policy = b'SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0'
+    checks = {'policy': data.count(policy)==1, 'parent_lifecycle': parent_auth.get('pass') is True,
+              'complete_rows': len(parent_auth.get('confirmations',[]))==1 and all(len(v)==1 for v in (req,done,guard,auth,close,retire)) and
+                  all(data.count(b'[AUDIOCTRL] '+name+b' ')==1 for name in
+                      (b'PCM_PROPERTY_RECHECK_REQUEST',b'PCM_PROPERTY_RECHECK_RESULT',b'PARENT_AUTH_TRAFFIC'))}
+    result = {'scope': 'standard SSAP capability bytes after parent encryption confirmation; not encrypted ISO, key/MIC negative tests or full SLE regression',
+              'checks': checks, 'full_acceptance': False}
+    if checks['complete_rows']:
+        q,d,g = req[0],done[0],guard[0];expected=pcm_capability_bytes(maximum_sdu)
+        checks.update({
+            'ordered': close[0].start()<auth[0].start()<q.start()<d.start()<g.start()<retire[0].start(),
+            'identity': int(q[1])==int(d[1])==int(g[1])>0 and int(q[2])==int(d[2])==int(g[2])
+                and int(g[1])==parent_auth['confirmations'][0]['generation']
+                and int(g[2])==parent_auth['confirmations'][0]['conn']
+                and int(g[3])==parent_auth['confirmations'][0]['acb'],
+            'requested_discovered_handle': int(q[3])==int(d[3])==properties.get('peer',{}).get(str(0x101a)),
+            'full_standard_value': int(d[4])==len(expected) and d[5].decode()==expected.hex(),
+            'still_encrypted': int(g[4])&0x300==0x300,
+        })
+        tail=data[close[0].start():]
+        served=list(re.finditer(rb'PCM_PROPERTY_SERVE handle=(\d+) request=(\d+) status=0 length=(\d+) result=0 irq=0\r?\n',tail))
+        checks['one_real_server_response']=(len(served)==tail.count(b'PCM_PROPERTY_SERVE ')==1 and
+            int(served[0][1])==properties.get('local',{}).get(str(0x101a)) and int(served[0][3])==len(expected))
+        result['handle']=int(d[3]);result['value_hex']=d[5].decode()
+    result['pass']=all(checks.values());return result

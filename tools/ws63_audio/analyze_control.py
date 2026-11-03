@@ -132,10 +132,15 @@ def analyze(out, *, result_path=None):
         checks['service_db_manifest']=bool(expected.get('service_db_audit'))==bool(b'SERVICE_DB_' in data)
         if expected.get('service_db_audit'):
             service_checks,service_row=service_db_checks(data,expected.get("service_properties_audit",False),expected.get("service_config_audit",False),pcm_session and expected.get("pcm_commissioning")==POLICY);checks.update(service_checks)
+        if expected.get('parent_auth_ssap_recheck') or b'SECURITY_TRAFFIC parent_auth_ssap_recheck=' in data:
+            checks['parent_secure_ssap_manifest']=bool(expected.get('parent_auth_ssap_recheck'))==(b'SECURITY_TRAFFIC parent_auth_ssap_recheck=1 ' in data)
         property_row={}
         checks['property_manifest']=bool(expected.get('service_properties_audit'))==bool(b'PCM_PROPERTY_' in data)
         if expected.get('service_properties_audit'):
-            property_valid,property_row=property_checks(data,expected.get("service_config_audit",False),configuration_readbacks=not configured,maximum_sdu=size);checks.update(property_valid)
+            # Initial discovery remains exact. Every post-close serve is checked
+            # separately by the opt-in secure traffic observer, never discarded.
+            property_data=data.partition(b'[AUDIOCTRL] PCM_CONFIG_CLOSE ')[0] if expected.get('parent_auth_ssap_recheck') else data
+            property_valid,property_row=property_checks(property_data,expected.get("service_config_audit",False),configuration_readbacks=not configured,maximum_sdu=size);checks.update(property_valid)
         config_row={}
         checks['config_manifest']=bool(expected.get('service_config_audit'))==bool(b'PCM_CONFIG_' in data)
         if expected.get('service_config_audit') and not configured:
@@ -287,6 +292,10 @@ def analyze(out, *, result_path=None):
         if expected.get('parent_auth_after_pcm_experiment'):
             from parent_auth_evidence import observe_parent_auth
             boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'])
+            if expected.get('parent_auth_ssap_recheck'):
+                from parent_auth_evidence import observe_secure_ssap
+                boards[sn]['parent_secure_ssap_observation']=observe_secure_ssap(data,property_row,boards[sn]['parent_auth_observation'],size)
+                checks['parent_secure_ssap']=boards[sn]['parent_secure_ssap_observation']['pass']
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row

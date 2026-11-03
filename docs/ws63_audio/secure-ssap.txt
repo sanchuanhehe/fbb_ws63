@@ -1,0 +1,102 @@
+Normal SSAP capability traffic on the authenticated parent (2026-11-03)
+=====================================================================
+Source base40be6e700; this implementation milestone adds actual data requests
+behind --parent-auth-after-pcm, not an encrypted ISO capability. M0-M5 ACTIVE.
+The prior parent-only hardware results are in parent-auth-lifecycle.txt.
+
+Contract and implementation
+---------------------------
+After real plaintext PCM RELEASE, media close and normal parent authentication,
+each Host calls the real SDK ssapc_read_req for the DISCOVERED UUID0x101a handle.
+The existing server callback queues its request and the normal Host property
+responder sends the32-byte standard PCM capability. No private notification,
+debugger injection, local-cache completion or additional SSAP instance is used.
+
+The client uses the existing single copied callback buffer, not a new payload
+queue. Public SDK callback handle/type are reserved in this library version;
+therefore only one read is allowed per exact conn/generation and it starts only
+after previous discovery/read completion and the native notification producer/
+consumer drain. One request per generation; no retry over an ambiguous old read.
+UUID101a and1020 are the only permitted constant properties. Native callbacks
+with wrong client identity, duplicates, malformed/oversized data or ISR context
+fail closed. Foreign/disconnected connections cannot publish a new result.
+Reading another AP while this transaction owns the slot returns BUSY.
+
+begin publishes ownership before calling SDK (no IRQ lock across SDK); inline
+preemption and callback-before-return are modeled. Accepted request and verified
+response are distinct. Response is copied while borrowed and validated only by
+the Host against the advertised profile's complete capability encoding. No
+application logic runs in ISR. The2s deadline is not extended; after native
+drain, fresh TCXO time and callback fault are checked again under IRQ exclusion
+before publishing completion. Timeout/API error retains the slot until actual
+parent disconnect and existing SSAP/cache retirement; no forced buffer release.
+
+Control stages12/13 re-read the exact parent authentication/encryption/SED state
+before issuing and before accepting the copied response; queue BUSY is not
+called loss of security. A security failure or read error follows normal parent
+close. The cumulative Host watermark is reported after the read, covering both
+pairing and data flow. This does NOT audit all native security timers/producers
+or enable parent/SM reuse. The earlier no-recovery/no-reconfiguration restriction
+remains. Caller must not use a generic property recheck as a security certificate.
+
+Evidence separation
+-------------------
+The explicit build manifest and SECURITY_TRAFFIC marker select this experiment.
+Initial property discovery/reads are still checked exactly before PCM_CONFIG_CLOSE.
+The additional post-close request, full response bytes, both parent-state guards,
+actual server response and final retirement are validated separately by
+parent_auth_evidence.observe_secure_ssap. Every post-close server response is
+counted; none is silently removed from evidence. Its opt-in result is an added
+control check, not a waiver of any existing PCM delivery/TX/latency requirement.
+Old manifests without the marker retain byte-for-byte equivalent reanalysis.
+The offline expected capability vector is shared with the existing independent
+standard table (lifecycle_evidence.pcm_capability_bytes), not read from firmware.
+
+Validation (implementation milestone, no new hardware result yet)
+---------------------------------------------------------------
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+host-auth-ssap-20261103-r1:103/103 groups pass ASan+UBSan; existing LSan runtime
+restriction remains. New model reuses test_service_cache's real catalog/property
+fixture. Covers SDK preemption, copied-buffer mutation, exact identity and role,
+busy drain, one-shot ownership, unsupported AP, malformed value, duplicate and
+ISR callback, late callback after disconnect, API failure despite callback,
+exact deadline, backwards clock, time expiring and duplicate callback DURING
+the native drain. Native radio/security and queue internals remain models.
+
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+auth-ssap-evidence-tests-20261103-r2.log:123 tests pass. r1 caught an erroneous
+30B test fixture; the standard vector is32B. Only the fixture was corrected,
+not the parser's length/content validation. Failure log retained.
+
+Two auth candidates and default baseline are built with normal SDK. Standard
+command (same flags for node2 with --control-node 2; omit auth for baseline):
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" \
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 \
+    --service-db --service-properties --service-config --service-channel \
+    --pcm-session --parent-auth-after-pcm --pcm-playout-tracking \
+    --pcm-duration-ms 3000 --parent-timeout-ms 2000 \
+    --iob-open-lead-events 20 --startup-policy ready-gate
+Actual call-edge audit includes recheck begin->SDK and Host->poll->native drain/
+TCXO; callback remains the original SDK-registered audio_service_properties_read.
+Build/ELF/map/firmware and source hashes are in build-auth-ssap-node1/2-20261103-r1
+and build-auth-ssap-baseline-20261103-r1 manifests.
+
+stack-auth-ssap-20261103-r1: selected OPEN2448B (not complete peak), recheck begin
+48B/poll96B, control poll336B. Audio SRAM input segments79266B, writable79252B,
+non-SRAM code/readonly121878B. Not whole-system RAM, heap, task-stack or EM budget.
+Actual runtime watermarks and post-auth bytes still require the two-board test.
+
+Evidence: artifacts/ws63-audio/auth-ssap-implementation-evidence-20261103-r1/
+contains exact source snapshots/patch, manifests/hash checks, two unchanged
+historical log replays, test/stack reports, summary and commit.json. Verify via
+  python3 tools/ws63_audio/verify_evidence.py index EVIDENCE/evidence-index.json
+Build tooling does not flash/reset. Hardware follow-up uses the already-authorized
+serial_flash/control_campaign tools and preserves existing backups and captures.
+
+Still incomplete
+----------------
+Encrypted ISO key/IV/39-bit payload counters, MIC capacity/descriptor handling,
+wrong-key/MIC and security-loss hardware injection, post-failure security FSM
+cleanup/reuse, safe rekey/reconnect, complete ordinary SLE and M4/M5 remain open.
+No new radio mode, SDU size, queue/credit or playback-cache change. Successful
+SSAP bytes on an encrypted parent cannot prove encrypted PCM or calibrated E2E.

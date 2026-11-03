@@ -1002,6 +1002,7 @@ void ws63_audio_control_init(void)
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_PARENT_AUTH
     osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
+    osal_printk("[AUDIOCTRL] SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0\r\n");
 #endif
 
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1387,8 +1388,22 @@ void ws63_audio_control_poll(void *unused)
             generation,conn,native_acb,parent_auth.authenticated,parent_auth.encrypted,parent_auth.protection,
             parent_auth.auth_seen,parent_auth.pair_seen,parent_auth.api_status,parent_auth.auth_status,parent_auth.pair_status,
             (unsigned long long)(parent_auth.completed_us-parent_auth.requested_us));
+        stage=12;deadline=t+3000;
+    } else if(stage==12 || stage==13) {
+        /* Do not count a borrowed read callback as verified protected traffic:
+         * recheck exact live parent security before issuing AND accepting it. */
+        audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+        if(auth==AUDIO_E_BUSY)return;
+        if(auth!=AUDIO_OK) { fail("parent_auth_traffic_state",(unsigned)auth);return; }
+        audio_result read=stage==12?audio_service_properties_recheck_begin(client_id,conn,generation,0x101a,uapi_tcxo_get_us()):
+            audio_service_properties_recheck_poll(conn,generation,uapi_tcxo_get_us());
+        if(read==AUDIO_E_BUSY)return;
+        if(read!=AUDIO_OK) { fail("parent_auth_traffic_read",(unsigned)read);return; }
+        if(stage==12) { stage=13;return; }
+        osal_printk("[AUDIOCTRL] PARENT_AUTH_TRAFFIC generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u requests=1 completed=1 scope=standard-SSAP-not-ISO irq=0\r\n",
+            generation,conn,native_acb,parent_auth.authenticated,parent_auth.encrypted,parent_auth.protection);
         audio_result stack_result=ws63_host_stack_report();
-        if(stack_result!=AUDIO_OK) { fail("parent_auth_host_stack",(unsigned)stack_result);return; }
+        if(stack_result!=AUDIO_OK) { fail("parent_auth_traffic_stack",(unsigned)stack_result);return; }
         stage=9;not_before=t+1500;
 #endif
     } else if(stage==9 && (down || t>=not_before)) {

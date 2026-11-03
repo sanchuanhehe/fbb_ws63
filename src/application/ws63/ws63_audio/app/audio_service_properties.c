@@ -6,6 +6,10 @@
 #include "ws63_native_work.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_native_connection.h"
+#include "tcxo.h"
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #include "audio_service_session.h"
 enum { COUNT=10, RANGES=3, READ_QUEUE=4, VALUE_MAX=128 };
@@ -36,6 +40,13 @@ static struct {
     uint32_t generation,cancelled,stale;
     long task;
     uint8_t active,local_failed,polling,bound;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    struct {
+        uint64_t deadline_us,last_us;
+        audio_result fault;
+        uint8_t state,issuing,index; /* 0unused,1waiting,2complete,3failed */
+    } recheck;
+#endif
 } properties;
 /* Connection notifications are produced by a native task distinct from the
  * owning SSAP Host task on hardware. Copy transitions; never adopt producer TID. */
@@ -159,6 +170,9 @@ static audio_result retire_cache(void)
     properties.cancelled+=properties.count;
     properties.head=properties.count=properties.active=properties.phase=properties.discovered=0;
     properties.reading=properties.read_done=properties.index=properties.failed=properties.read_length=properties.peer_media=0;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    memset(&properties.recheck,0,sizeof(properties.recheck));
+#endif
     properties.discovery_status=properties.read_status=0;
     memset(properties.remote,0,sizeof(properties.remote));memset(properties.first,0,sizeof(properties.first));
     memset(properties.last,0,sizeof(properties.last));memset(properties.queue,0,sizeof(properties.queue));
@@ -233,6 +247,11 @@ void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_val
     (void)client;
     unsigned k=osal_irq_lock();
     if(!current(conn)) { ++properties.stale;osal_irq_restore(k);return; }
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(properties.recheck.state && (osal_in_interrupt() || client!=0)) {
+        properties.failed=1;osal_irq_restore(k);return;
+    }
+#endif
     /* SDK explicitly reserves read_data.handle/type; serialize one request and
      * correlate by active connection/pending phase instead of trusting them. */
     if(!properties.reading || properties.read_done || conn!=properties.conn || !p ||
@@ -344,6 +363,9 @@ audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!current(conn) || properties.phase!=RANGES+2 || ap<1 || ap>2 || !expected || length>VALUE_MAX)return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(properties.recheck.state)return AUDIO_E_BUSY;
+#endif
     if(!properties.reading) {
         properties.reading=1;properties.read_done=0;
         if(ssapc_read_req(client,conn,properties.remote[ap-1u],SSAP_PROPERTY_TYPE_VALUE))return AUDIO_E_RESOURCE;
@@ -355,5 +377,83 @@ audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint
     for(unsigned i=0;i<length;i++)osal_printk("%02x",properties.read_bytes[i]);
     osal_printk(" irq=%d\r\n",osal_in_interrupt());
     properties.reading=properties.read_done=0;return AUDIO_OK;
+}
+#endif
+
+#ifdef WS63_AUDIO_PARENT_AUTH
+static audio_result recheck_fail(audio_result reason)
+{
+    if(!properties.recheck.fault)properties.recheck.fault=reason;
+    properties.recheck.state=3;return properties.recheck.fault;
+}
+static audio_result recheck_identity(uint16_t conn,uint32_t generation)
+{
+    if(osal_in_interrupt() || properties.task!=osal_get_current_tid() || properties.polling)return AUDIO_E_CONTEXT;
+    if(!generation || generation!=properties.generation || conn!=properties.conn)return AUDIO_E_STALE;
+    if(!current(conn) || !properties.bound || properties.phase!=RANGES+2)return AUDIO_E_STATE;
+    return AUDIO_OK;
+}
+audio_result audio_service_properties_recheck_begin(uint8_t client,uint16_t conn,
+    uint32_t generation,uint16_t id,uint64_t now)
+{
+    audio_result r=recheck_identity(conn,generation);if(r!=AUDIO_OK)return r;
+    if(now>UINT64_MAX-2000000u)return AUDIO_E_ARGUMENT;
+    int index=index_of(id);if(index!=3 && index!=6)return AUDIO_E_UNSUPPORTED;
+    if(properties.failed || properties.local_failed)return AUDIO_E_DATA;
+    if(properties.recheck.state || properties.reading || properties.read_done)return AUDIO_E_BUSY;
+    /* Group14 callbacks can preempt their SDK producer. Wait for the original
+     * consumer/free AND returning producer before reusing a tokenless read slot. */
+    r=ws63_native_connection_quiescent();if(r!=AUDIO_OK)return r;
+    unsigned k=osal_irq_lock();
+    if(properties.failed || properties.local_failed) { osal_irq_restore(k);return AUDIO_E_DATA; }
+    properties.recheck.index=(uint8_t)index;properties.recheck.deadline_us=now+2000000u;
+    properties.recheck.last_us=now;properties.recheck.state=1;properties.recheck.issuing=1;
+    properties.read_length=0;properties.read_status=0;properties.reading=1;properties.read_done=0;
+    osal_irq_restore(k);
+    errcode_t accepted=ssapc_read_req(client,conn,properties.remote[index],SSAP_PROPERTY_TYPE_VALUE);
+    k=osal_irq_lock();properties.recheck.issuing=0;
+    r=accepted?recheck_fail(AUDIO_E_RESOURCE):AUDIO_OK;
+    osal_irq_restore(k);
+    osal_printk("[AUDIOCTRL] PCM_PROPERTY_RECHECK_REQUEST generation=%u conn=%u uuid=%04x handle=%u accepted=%u irq=0\r\n",
+        generation,conn,id,properties.remote[index],accepted==0);
+    return r;
+}
+audio_result audio_service_properties_recheck_poll(uint16_t conn,uint32_t generation,uint64_t now)
+{
+    audio_result r=recheck_identity(conn,generation);if(r!=AUDIO_OK)return r;
+    if(properties.recheck.issuing)return AUDIO_E_BUSY;
+    if(!properties.recheck.state)return AUDIO_E_STATE;
+    if(properties.recheck.fault)return properties.recheck.fault;
+    if(properties.failed || properties.local_failed)return recheck_fail(AUDIO_E_DATA);
+    if(now<properties.recheck.last_us)return recheck_fail(AUDIO_E_STALE);
+    properties.recheck.last_us=now;
+    if(properties.recheck.state==2)return AUDIO_OK;
+    if(now>=properties.recheck.deadline_us)return recheck_fail(AUDIO_E_TIMEOUT);
+    if(!properties.read_done)return AUDIO_E_BUSY;
+    r=ws63_native_connection_quiescent();if(r!=AUDIO_OK)return r;
+    /* Re-read time and callback fault after the native drain, which may allow
+     * task preemption. Old caller time cannot revive a late completion. */
+    unsigned k=osal_irq_lock();uint64_t current_us=uapi_tcxo_get_us();
+    if(current_us<now)r=recheck_fail(AUDIO_E_STALE);
+    else if(current_us>=properties.recheck.deadline_us)r=recheck_fail(AUDIO_E_TIMEOUT);
+    else if(properties.failed || properties.local_failed)r=recheck_fail(AUDIO_E_DATA);
+    if(r!=AUDIO_OK) { osal_irq_restore(k);return r; }
+    properties.recheck.last_us=current_us;
+    /* Only the two constant capabilities are permitted:32B bounded workspace.
+     * value() uses the same advertised platform profile; offline tools use an
+     * independent standard vector. Never fabricate a completion from cache. */
+    uint8_t expected[32];size_t length=0;
+    r=value(properties.recheck.index,properties.remote,expected,&length);
+    if(r!=AUDIO_OK || properties.read_status || properties.read_length!=length ||
+       memcmp(properties.read_bytes,expected,length)) {
+        r=recheck_fail(AUDIO_E_DATA);osal_irq_restore(k);return r;
+    }
+    properties.reading=properties.read_done=0;properties.recheck.state=2;
+    osal_irq_restore(k);
+    osal_printk("[AUDIOCTRL] PCM_PROPERTY_RECHECK_RESULT generation=%u conn=%u uuid=%04x handle=%u length=%u value=",
+        generation,conn,ids[properties.recheck.index],properties.remote[properties.recheck.index],(unsigned)length);
+    for(unsigned i=0;i<length;i++)osal_printk("%02x",properties.read_bytes[i]);
+    osal_printk(" irq=0\r\n");
+    return AUDIO_OK;
 }
 #endif

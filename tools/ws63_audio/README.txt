@@ -2306,3 +2306,16 @@ No device access in the evidence tools. control_campaign.py DOES nRESET boards
 and capture UART as documented above; serial_flash.py DOES modify app Flash.
 Do not interpret parent_auth_observation.pass as encryptedPCM/M4 acceptance;
 no existing PCM verdict is waived. No keys are logged by the new adapter.
+
+Post-authentication standard capability recheck
+----------------------------------------------
+The explicit --parent-auth-after-pcm candidate now also issues one normal SDK
+UUID0x101a read per peer after authentication. Manifest parent_auth_ssap_recheck
+and SECURITY_TRAFFIC select separate post-close request/response validation.
+The default PCM build is unchanged. No new tools or device access mechanism:
+parent_auth_evidence.py handles independent full32B value, native parent-state
+and server-response checks; old manifests/replays retain their old scope.
+Details and build/capture commands: docs/ws63_audio/secure-ssap.txt. Hardware
+campaign still resets devices, flasher still modifies only authorized app Flash.
+Use test_host.py --sanitize and test_*evidence.py as above. Tool outputs are
+artifacts; models/builds never establish encryptedPCM or full SLE acceptance.

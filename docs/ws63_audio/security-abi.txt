@@ -1,3 +1,8 @@
+2026-11-03 implementation increment: real post-auth SDK capability reads are
+added; see secure-ssap.txt. The existing single callback buffer/notification
+fence is reused, not a second SSAP stack. Hardware traffic acceptance pending
+for this milestone; parent-only tests below remain limited to their scope.
+
 2026-11-03 hardware increment: two physical role mappings show normal SDK
 parent auth/encryption callbacks, native auth/encryption1, ACB protection0xf00,
 normal disconnect and notification2/2/pending0. The corrected-marker swapped

@@ -1,5 +1,6 @@
 import unittest
-from parent_auth_evidence import linked_auth, observe_parent_auth
+from parent_auth_evidence import linked_auth, observe_parent_auth, observe_secure_ssap
+from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
 CLOSE = b'[AUDIOCTRL] PCM_CONFIG_CLOSE generation=9 active=0 ap1=0 ap2=0 irq=0\r\n'
@@ -49,6 +50,41 @@ class AuthEvidence(unittest.TestCase):
 
     def test_missing_link_edges_rejected(self):
         with self.assertRaises(RuntimeError): linked_auth('00001000 <ws63_parent_auth_begin>:\n ret\n')
+
+
+
+class SecureTrafficEvidence(unittest.TestCase):
+    def setUp(self):
+        self.value=pcm_capability_bytes(320).hex().encode()
+        self.prop={'local':{str(0x101a):20},'peer':{str(0x101a):30}}
+        self.request=b'[AUDIOCTRL] PCM_PROPERTY_RECHECK_REQUEST generation=9 conn=7 uuid=101a handle=30 accepted=1 irq=0\r\n'
+        self.response=b'[AUDIOCTRL] PCM_PROPERTY_RECHECK_RESULT generation=9 conn=7 uuid=101a handle=30 length=32 value='+self.value+b' irq=0\r\n'
+        self.guard=b'[AUDIOCTRL] PARENT_AUTH_TRAFFIC generation=9 conn=7 acb=3 auth=1 encrypted=1 protection=3840 requests=1 completed=1 scope=standard-SSAP-not-ISO irq=0\r\n'
+        self.serve=b'[AUDIOCTRL] PCM_PROPERTY_SERVE handle=20 request=10 status=0 length=32 result=0 irq=0\r\n'
+        self.data=POLICY+b'[AUDIOCTRL] SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0\r\n'+CLOSE+REQUEST+DONE+self.request+self.serve+self.response+self.guard+RETIRED+END
+
+    def result(self,data):
+        return observe_secure_ssap(data,self.prop,observe_parent_auth(data,1))
+
+    def test_formal_read_and_response_required(self):
+        self.assertTrue(self.result(self.data)['pass'])
+        self.assertFalse(self.result(self.data)['full_acceptance'])
+        for row in (self.request,self.response,self.guard,self.serve):
+            self.assertFalse(self.result(self.data.replace(row,b''))['pass'])
+            self.assertFalse(self.result(self.data+row)['pass'])
+
+    def test_wrong_bytes_length_identity_or_cipher(self):
+        for old,new in ((self.value,b'0'+self.value),(self.value,b'00'*32),
+                        (b'handle=30',b'handle=31'),(b'handle=20',b'handle=21'),
+                        (b'length=32',b'length=29'),(b'protection=3840',b'protection=256'),
+                        (b'accepted=1',b'accepted=0'),(b'conn=7 acb=3 auth=1',b'conn=8 acb=3 auth=1')):
+            self.assertFalse(self.result(self.data.replace(old,new))['pass'])
+
+    def test_no_old_or_unconfirmed_read(self):
+        data=self.data.replace(self.request,b'').replace(DONE,self.request+DONE)
+        self.assertFalse(self.result(data)['pass'])
+        self.assertFalse(observe_secure_ssap(self.data,self.prop,{'pass':False})['pass'])
+        self.assertFalse(self.result(self.data.replace(b' scope=parent-only irq=0',b' scope=parent-only irq=1'))['pass'])
 
 
 if __name__ == '__main__': unittest.main()

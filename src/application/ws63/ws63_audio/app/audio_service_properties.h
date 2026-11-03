@@ -29,6 +29,17 @@ void audio_service_properties_read(uint8_t,uint16_t,ssapc_handle_value_t *,errco
 void audio_service_properties_request(uint8_t,uint16_t,ssaps_req_read_cb_t *,errcode_t);
 audio_result audio_service_properties_poll(void);
 audio_result audio_service_properties_peer(uint8_t,uint16_t);
+#ifdef WS63_AUDIO_PARENT_AUTH
+/* One actual post-discovery capability read per parent generation. These are
+ * generic data checks, not a security certificate: caller checks live parent
+ * security before request and before accepting completion. Only UUID101a/1020;
+ * native callback has no transaction token, so previous notifications must drain.
+ * A failed/timed-out request stays owned until the normal disconnected retire.
+ * begin OK means SDK accepted; poll OK means task-validated copied response. */
+audio_result audio_service_properties_recheck_begin(uint8_t client,uint16_t conn,
+    uint32_t generation,uint16_t uuid,uint64_t now_us);
+audio_result audio_service_properties_recheck_poll(uint16_t conn,uint32_t generation,uint64_t now_us);
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 uint8_t audio_service_properties_peer_media(void);
 audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint8_t ap,
