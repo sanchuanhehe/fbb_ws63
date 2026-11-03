@@ -132,6 +132,7 @@ identities across boards. Reported intervals use nominal analyzer time and marke
 brackets; absolute timebase/pad/skew uncertainty is unresolved. It always keeps
 full_acceptance/latency_100ms_acceptance false. No per-frame console output, PCM
 payload changes, private application headers, adjacency matching or ISR callbacks.
-The seven offline tests exercise raw layout, mapping, failed capture selection,
-actual SDU identity, unsynchronized local clocks, excluded consume and malformed
+The eight offline tests exercise raw layout, mapping, failed capture selection,
+capture/campaign time enclosure, actual SDU identity, unsynchronized local clocks,
+excluded consume and malformed
 waveforms; they are not hardware timing results.

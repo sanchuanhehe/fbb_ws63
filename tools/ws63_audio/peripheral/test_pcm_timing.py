@@ -1,6 +1,6 @@
 import copy
 import unittest
-from pcm_timing import board,pair
+from pcm_timing import board,pair,capture_enclosure
 
 
 def fixture(node):
@@ -23,6 +23,17 @@ def fixture(node):
 
 
 class TimingTest(unittest.TestCase):
+    def test_capture_enclosure_and_selected_campaign(self):
+        metadata=dict(capture_rc=0,campaign_rc=1,campaign_command=['python','campaign.py','selected'],
+            capture_command=['capture','resources','DSLogic U3Pro32','60','/tmp/capture/capture.raw'],
+            campaign_start_monotonic=2.0,campaign_end_monotonic=3.0)
+        log='event=103 monotonic_us=1000000\nevent=102 monotonic_us=4000000\n'
+        self.assertTrue(capture_enclosure(metadata,log,'/tmp/selected','/tmp/capture'))
+        for changes in ({'capture_rc':1},{'campaign_rc':2},{'campaign_start_monotonic':0.5},
+                        {'campaign_end_monotonic':4.5},{'campaign_command':['python','x','wrong']}):
+            with self.assertRaises(ValueError):capture_enclosure(dict(metadata,**changes),log,'/tmp/selected','/tmp/capture')
+        with self.assertRaises(ValueError):capture_enclosure(metadata,log+log,'/tmp/selected','/tmp/capture')
+
     def test_capture_rejects_unselected_builds_before_output_or_reset(self):
         import contextlib,io,json,tempfile
         from pathlib import Path

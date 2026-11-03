@@ -3,7 +3,8 @@
 2026-11-04. Active M0–M5 measurement work package; 320B/10ms,60ms receive buffer,
 normal SSAP/ISO, standard PCM and full acceptance requirements are unchanged.
 The first milestone established probe mapping. A firmware measurement candidate
-is now implemented and host/SDK tested below; **external PCM results remain pending**. Endpoint is digital sink consume,
+is implemented and host/SDK tested below; the first sparse two-board external
+PCM result is recorded below. M5 timing acceptance remains incomplete. Endpoint is digital sink consume,
 not ES8311 DAC, I2S arrival, analog output or audible sound.
 
 ## Wiring evidence and electrical scope
@@ -83,7 +84,7 @@ Repeat with23121301 in a separate new directory; never drive both to infer mappi
 The three offline tests include waveform-layout verification and multiple negative
 mapping cases. They do not constitute PCM or analog-audio hardware acceptance.
 
-## Remaining firmware and analysis work
+## Original measurement work package (implementation status follows)
 
 1. Add an explicit default-off measurement build with a task-owned GPIO08 lease.
    Recheck mux/direction/IRQ, reject conflicts, retain original state and restore
@@ -136,12 +137,13 @@ This measurement work is necessary for the100ms criterion but does not waive
 99.9% delivery, hour/day tests, start/stop/fault loops, ordinary SLE or security.
 
 
-## Measurement candidate implementation (base f01af69ee, not yet flashed)
+## Measurement candidate implementation (source bf567f0f; build base f01af69ee)
 
 `--pcm-gpio-trace` explicitly selects one3000ms320B/10ms session, with or without
 normal security. It rejects reuse/recovery/reconfiguration/wrong-key/fault fixtures
 and mismatched capture manifests before creating a run. Default firmware has no
-GPIO trace object or marker. Installed mapping-test firmware remains1f7ae96f6.
+GPIO trace object or marker. The earlier mapping trial used1f7ae96f6; the
+measurement hardware trials below use the new explicitly selected candidates.
 
 platform/ws63_pcm_gpio.[ch] owns one task-scoped boot lease,8TX slots/8RX slots
 (frame32,64,...256) and20 edge slots. OPEN records actual accepted first_id/instant
@@ -224,3 +226,153 @@ Implementation evidence: artifacts/ws63-audio/gpio-trace-implementation-evidence
 contains frozen tool/source snapshots, build integrity checks and test outputs;
 index verification matched305/305 files. This records pre-hardware validation;
 subsequent captures and results must be recorded separately.
+
+
+## First external PCM hardware trial — 2026-11-04
+
+Source bf567f0f; builds were made before that commit, with dirty base f01af69ee.
+The original manifests retain that provenance. Implementation evidence
+commit-receipt.json verifies390 corresponding source snapshot files against the
+committed tree; it does not rewrite build provenance. Both authorized application
+flashes succeeded, with the exact signed hashes above:
+flash-gpio-trace-305-20261104-r1 and flash-gpio-trace-301-20261104-r1.
+Node1/G/client=23121305/CH24; node2/T/server=23121301/CH25.
+
+Evidence directories under artifacts/ws63-audio/:
+- control-gpio-pcm-20261104-r1: original UART, reset, campaign and control-result.
+- gpio-pcm-capture-20261104-r1: capture.raw/log, run.json, campaign-driver.log,
+  timing.json and separately re-evaluated timing-enclosed.json/control report.
+
+The analyzer acquired60,000,256 samples/channel at nominal1MHz,32channels,
+non-RLE,240,001,024bytes, capture exit0. Capture start617079698494us precedes
+campaign start617079712517us; campaign end617125969259us precedes capture
+end617139700035us (host monotonic times, NOT DUT latency clocks).
+The original45s campaign completed with exit1/overall FAIL; no automatic retry.
+Both nodes report the same accepted channel id1/instant26500, one boot/session,
+18 physical edges matching18 task ledger entries, fault0 and restored input1.
+The selected8 frames32..256 in each direction have actual native counter matches,
+formal valid RX and actual valid digital consumption; none of these16 is excluded.
+No claim is made about unselected frames from sparse GPIO samples.
+
+|Direction|Valid matched samples|GPIO interval, nominal ms|Conservative operation bracket, nominal ms|
+|---|---:|---:|---:|
+|305 G ->301 T|8|68.654..69.661|68.626..69.701|
+|301 T ->305 G|8|72.533..73.384|72.510..73.434|
+
+The last column is the min lower/max upper bound across measured samples, using
+local operation/MMIO brackets and conservative±2sample acquisition error. It is
+NOT a calibrated absolute error bound. Generation-marker delay upper bounds are
+52us/54us for source G/T; consume-marker delay upper bounds47us/39us for sinkT/G.
+Preemption/operation work is included conservatively by each stored bracket;
+these sparse observed maxima are not a universal interrupt-latency guarantee.
+
+Clock fits over the short marker interval give analyzer-us/local-TCXO-us scale:
+G0.9999836725..0.9999892967 (-16.328..-10.703ppm relative to nominal analyzer),
+T0.9999708058..0.9999796123 (-29.195..-20.387ppm). This independently avoids
+subtracting unsynchronized board clocks. Absolute analyzer frequency error,
+physical pad propagation and channel skew remain uncharacterized. The existing
+radio CLOCK_REFERENCE records are earlier/different samples and have no paired
+TCXO/MMIO anchor here; they are NOT sufficient to verify the entire TCXO-to-radio
+mapping. Matched live radio-reference/time bracketing and longer drift validation
+remain outstanding. Both latency_100ms_acceptance and full_acceptance stay false.
+
+Formal PCM counts (G/T respectively):submitted300/304, received299/300,
+consumed293/297; bad0/0, duplicate0/0, zero0/0, reordered0/0, overflow0/0.
+G native received304: service stopped4, public STOPPING rejected1, accepted299;
+accepted299=consumed293+cancel-after6. T accepted300=consumed297+cancel-after3.
+Cancellation/STOPPING loss is not successful delivery or successful consumption.
+Native RX errors0/0; native TX returned/collected300/304, free2 each, queued/
+inflight/DONE0. Public TX completion remains UNCONFIRMED (legacy tx_error300/304,
+sent0/0), despite independently verified peer PCM. Public TX/RX used0/0 each;
+cleanup/ownership/callback gates pass. Host stack peak2968/8192 on both nodes,
+overflow0; not coverage of every security/exception path.
+
+Fresh-pair evidence confirms parent auth1/encryption1/protection3840 after initial
+0/0; selected SM timers created/deleted/freed4 each, pending0, timeout not exercised.
+The older generic pcm_session scope string still says plaintext, but BOOT declares
+required-experimental security and fresh-pair records establish the actual parent
+state; do not infer plaintext from that legacy report label or full encrypted PCM
+acceptance from parent state alone. Existing secure wire/MIC acceptance gate is
+still incomplete. Original false checks on both boards:initial_parent_timeout_observed,
+pcm_tx_success,configured_radio_profile,secure_pcm_acceptance_implemented. They
+remain in the raw result; this measurement does not alter any acceptance gate.
+
+Offline verifier additionally checks that the completed capture encloses the
+selected campaign, rejecting wrong paths/names, failed captures and out-of-window
+runs.8 peripheral tests PASS; reanalysis of this original capture retains8+8
+matched samples and the original global FAIL. No hardware rerun is needed for
+this evidence-only strengthening. Normal source/credit/window/buffer/PCM are unchanged.
+
+
+## Role-exchanged hardware trial
+
+The same two binaries were swapped without source/radio/PCM changes:
+flash-gpio-trace-301-20261104-r2 installs node1/G/client on301/CH25;
+flash-gpio-trace-305-20261104-r2 installs node2/T/server on305/CH24.
+Both flash/reset exits0. Fixed physical probe mapping remains unchanged.
+Capture/campaign directories are gpio-pcm-capture-20261104-r2 and
+control-gpio-pcm-20261104-r2; timing-enclosed.json is the independent waveform/
+identity reanalysis, with a separate original-control reanalysis. Acquisition is
+again60s/1MHz/32channels; both18-edge ledgers, session id1/instant26580, clean
+trace lease restoration and selected campaign enclosure verify. All8+8 selected
+same-frame chains match; no selected sample is excluded. Original global FAIL
+and the same four failed checks above remain unchanged.
+
+|Direction|Valid matched samples|GPIO interval, nominal ms|Conservative operation bracket, nominal ms|
+|---|---:|---:|---:|
+|301 G ->305 T|8|69.396..70.162|69.370..70.215|
+|305 T ->301 G|8|72.045..73.557|72.011..73.601|
+
+Sample timing statistics (nominal GPIO interval, microseconds):
+
+|Trial/direction|Mean|Max-minus-min|Population standard deviation|
+|---|---:|---:|---:|
+|r1 G->T|69129.00|1007|338.88|
+|r1 T->G|72950.75|851|273.76|
+|r2 G->T|69878.50|766|260.25|
+|r2 T->G|72417.75|1512|445.87|
+
+Only8 sparse samples per direction/trial: these spreads are not an all-frame
+jitter bound or statistical long-run guarantee. Both trials show a direction
+asymmetry after swapping physical boards, but they do not identify its cause.
+In r2 the generation-marker upper bracket reaches237us (G frame224), versus48us
+for T; generation-completion to submit is30..217us(G),25..33us(T). The expanded
+bracket retains possible preemption/work; do not discard it as an outlier.
+FormalRX-to-consume for selected frames spans60064..60188us
+at T and59893..61231us at G. In r1 these ranges were59757..60453us(T),
+59755..60411us(G), with generation-to-submit27..32us(G),27..41us(T).
+
+The r2 external/local scale intervals follow physical boards consistently:
+node1/3010.9999721003..0.9999775448, node2/3050.9999805717..0.9999906234.
+This is another finite-fit observation, NOT proof of physical oscillator accuracy,
+calibration of radio time or a universal drift model. The unmeasured pad/timebase/
+skew terms remain open in both trials; no100ms/M5 acceptance is declared.
+
+Actual r2 G/T counts:submitted300/305, formal received300/300, valid consumed294/297;
+bad/duplicate/zero/reordered/overflow0 each. G nativequeued305 splits into
+service-stopped4, publicSTOPPING-rejected1, accepted300; accepted=294consumed+6cancelled.
+T accepted300=297consumed+3cancelled. Native credit returned/collected300/305,
+free2 per board; queued/inflight/DONE0; public TX/RX pools0. All reported TX
+outcomes remain UNCONFIRMED. Host stack peak3252/8192(G) and2968/8192(T), nooverflow.
+Fresh parent auth/encryption and selected SM timer retirement pass as in r1.
+
+A real anomaly remains:301/G nativeRX errors1, first/or0x8081, event8/scheduled8,
+row n9, rx timestamp invalid; existing masked counter1. All other nativeRX errors
+are0 this trial. This is preserved in RX_ERROR_ROW and ownership records, not
+renamed CRC/MIC, erased by averaging or claimed explained by the GPIO code.
+It precedes the selected sparse frames but does not prove no effect on unselected
+traffic. Startup/empty-event/error classification still requires investigation.
+
+Evidence package:artifacts/ws63-audio/gpio-pcm-hardware-evidence-20261104-r1
+retains both captures, raw UART, exact candidate/flash manifests, current tool
+snapshots and replay checks via a SHA-256 index. Reproduce using the unchanged
+capture command recorded in each run.json (requires authorized resets) or run
+pcm_timing.py on the retained artifacts with a NEW output path (read-only).
+Use verify_evidence.py index on its index.json for file integrity only.
+
+Remaining: full live TCXO/radio/external cross-calibration and physical error
+bounds, longer/sustained and fault/stop/restart/slow-consumer timing coverage,
+ordinary SLE/security acceptance, existing raw RX/TX unknowns and all original
+M0-M5 delivery/latency/resource/recovery/hour/day gates. This milestone verifies
+32 actual sparse generation-to-valid-consume pairs across two role mappings,
+not the entire digital PCM goal and not I2S/ES8311/speaker output.

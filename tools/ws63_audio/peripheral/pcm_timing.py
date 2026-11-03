@@ -8,6 +8,23 @@ import sys
 from inspect_capture import inspect
 
 
+def capture_enclosure(metadata, log, campaign, capture_directory):
+    """Prove this completed acquisition encloses the selected reset campaign."""
+    starts=re.findall(r'^event=103 monotonic_us=(\d+)$',log,re.M)
+    ends=re.findall(r'^event=102 monotonic_us=(\d+)$',log,re.M)
+    command=metadata.get('campaign_command',[])
+    capture_command=metadata.get('capture_command',[])
+    lo,hi=metadata.get('campaign_start_monotonic'),metadata.get('campaign_end_monotonic')
+    valid=(metadata.get('capture_rc')==0 and metadata.get('campaign_rc') in (0,1)
+        and len(command)>=3 and command[2]==Path(campaign).name
+        and len(capture_command)==5 and capture_command[2:4]==['DSLogic U3Pro32','60']
+        and Path(capture_command[-1]).resolve()==(Path(capture_directory)/'capture.raw').resolve()
+        and len(starts)==len(ends)==1 and isinstance(lo,(int,float)) and isinstance(hi,(int,float))
+        and int(starts[0])<=lo*1_000_000<hi*1_000_000<=int(ends[0]))
+    if not valid:raise ValueError('capture does not enclose selected campaign')
+    return True
+
+
 def records(data, name, fields):
     tag = b'[AUDIOPCM] '+name.encode()+b' '
     keys = fields.split()
@@ -148,6 +165,7 @@ def main():
     from analyze_control import analyze
     manifest=json.loads((a.campaign/'campaign.json').read_text());campaign_profile(manifest['expected_boards'])
     capture=inspect(a.capture_directory/'capture.raw');log=(a.capture_directory/'capture.log').read_text()
+    capture_enclosure(json.loads((a.capture_directory/'run.json').read_text()),log,a.campaign,a.capture_directory)
     if 'read_config=30000 value=uint64 1000000\n' not in log or 'read_config=30008 value=false\n' not in log or not re.search(r'^bytes='+str(capture['raw_bytes'])+r' ended=1 failed=0$',log,re.M):
         raise ValueError('capture configuration/completion not verified')
     # Re-evaluate actual standard session/callback evidence, not a stale report
@@ -169,6 +187,7 @@ def main():
         boards[expected['node']]=board(data,capture['channels'][channel],expected['node'])
     result=pair(boards);result['boards']=boards
     result['formal_session_identity_verified']=True
+    result['capture_encloses_selected_campaign']=True
     result['control_reanalysis_pass']=control['pass']
     result['original_control_pass']=json.loads((a.campaign/'control-result.json').read_text())['pass']
     a.output.write_text(json.dumps(result,indent=2)+'\n')

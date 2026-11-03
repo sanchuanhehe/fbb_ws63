@@ -1316,3 +1316,17 @@ object/ELF evidence and repair requirements in parent-parameter-abi.txt;formal
 audit_timer.py --host-lifetime and negative edge tests added. Not a runtime
 parameter-update success or proven UAF. Preserve320B baseline while auditing
 kernel callback/delete guarantees before enabling20ms/640B admission.
+
+
+2026-11-04 external digital timing milestone (source bf567f0f):GPIO08 mapping
+verified305/CH24,301/CH25 with user-confirmed probe ground. Default-off task-only
+trace installed; two3s320B/10ms sessions, opposite G/T mappings, each8+8 actual
+SDU-joined generation-to-valid-consume samples. Nominal GPIO intervals r1
+G->T68.654..69.661ms/T->G72.533..73.384ms; r2 G->T69.396..70.162ms/
+T->G72.045..73.557ms. Instrument/pad calibration and complete live radio-time
+cross-check still open; no100ms or M5 pass. Both original campaigns remainFAIL;
+all native credits and public pools retire, TX UNCONFIRMED preserved. r2G has
+one nativeRX0x8081 (event8) requiring investigation. Evidence and exact hashes,
+counts, uncertainty and reproduction in external-pcm-timing.md and
+gpio-pcm-hardware-evidence-20261104-r1. Goal remains ACTIVE; continue secure
+protocol/recovery/ordinarySLE and full timing/long-run work, not codec expansion.
