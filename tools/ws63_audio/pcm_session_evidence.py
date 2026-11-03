@@ -214,14 +214,21 @@ def cadence_observation(data,period_us=10000):
             'source_accounting':False,'bounded_skip_records':False,'native_accounting':False}
     if len(sources)==len(ends)==1:
         s=sources[0];submitted,missed,rejected,received=map(int,ends[0]);n=s['attempts']
-        checks['source_accounting']=(0<n==submitted+rejected<=s['polls'] and
+        checks['source_accounting']=(0<n==submitted+rejected<=s['polls']<=0xffffffff and
+            n+missed<=0xffffffff and
             s['skip_events']<=missed and s['phase_max_us']<period_us and
             s['phase_max_us']<=s['phase_sum_us']<=n*s['phase_max_us'])
         total=sum(x['missed'] for x in skips)
         checks['bounded_skip_records']=(len(skips)==data.count(b'[AUDIOPCM] SOURCE_SKIP ')==s['records']==min(8,s['skip_events']) and
             (total==missed if s['skip_events']<=8 else total<=missed) and
             all(x['sample']==i and x['missed']>0 and x['elapsed_us']//period_us==x['index'] and
-                0<=x['elapsed_us']<10000000 and x['gap_us']<=s['gap_max_us'] and
+                # The source advances next to index+1 on every attempt,
+                # including rejected submissions. Hence attempts+skipped is
+                # the final exclusive index bound. Do not restrict truthful
+                # long-run failures to a historical ten-second fixture.
+                x['missed']<=x['index']<n+missed and
+                0<=x['elapsed_us']<1<<64 and
+                x['gap_us']<=min(s['gap_max_us'],x['elapsed_us']) and
                 (not i or skips[i-1]['index']<x['index']) for i,x in enumerate(skips)))
     if len(native)==len(ends)==1:
         r=native[0];received=int(ends[0][3]);errors=r['errors']

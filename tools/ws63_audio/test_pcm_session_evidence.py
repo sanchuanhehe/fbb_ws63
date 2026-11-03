@@ -143,6 +143,26 @@ class PublicPCMEvidence(unittest.TestCase):
         self.assertFalse(cadence_observation(data.split(b'[AUDIOPCM] RX_NATIVE')[0])['pass'])
         # Observation does not create any of the actual PCM success checks.
         self.assertNotIn('pcm_tx_success',cadence_observation(data)['checks'])
+    def test_late_source_skip_uses_recorded_timeline_not_ten_second_cutoff(self):
+        for period,index in ((10000,1000),(10000,430000),(20000,2160000)):
+            # Last attempted index=index, with two intentionally missed source
+            # periods. These are valid failure observations, never loss-free PCM.
+            attempts=index-1
+            elapsed=index*period+321
+            data=(f'[AUDIOPCM] END node=1 fault=0 submitted={attempts-1} skipped=2 rejected=1 received=3 rest\n'
+                  f'[AUDIOPCM] SOURCE_TIMING polls={attempts} attempts={attempts} skip_events=1 records=1 gap_max_us={3*period} phase_sum_us=500 phase_max_us=500 scope=local-tcxo irq=0\n'
+                  f'[AUDIOPCM] SOURCE_SKIP sample=0 index={index} missed=2 elapsed_us={elapsed} gap_us={3*period} irq=0\n'
+                  '[AUDIOPCM] RX_NATIVE descriptors=8 errors=3 valid=5 queued=4 delivered=3 released=4 overflow=0 invalid=0 stale=1 used=0 high=1 missing_done=1 masked=3 error_or=32771 first_error=32769 last_status=32768 irq=0\n').encode()
+            self.assertTrue(cadence_observation(data,period)['pass'])
+            for bad in (
+                data.replace(f'index={index} missed'.encode(),f'index={index+1} missed'.encode()).replace(
+                    f'elapsed_us={elapsed}'.encode(),f'elapsed_us={elapsed+period}'.encode()),
+                data.replace(f'elapsed_us={elapsed}'.encode(),f'elapsed_us={elapsed&0xffffffff}'.encode()) if elapsed>0xffffffff else data.replace(b'elapsed_us=',b'elapsed_us=-'),
+                data.replace(b'missed=2',f'missed={index+1}'.encode()),
+                data.replace(b'sample=0',b'sample=1'),
+            ):
+                self.assertFalse(cadence_observation(bad,period)['pass'])
+            self.assertNotIn('pcm_tx_success',cadence_observation(data,period)['checks'])
     def test_fault_pool_evidence_is_narrow_and_requires_real_snapshots(self):
         data=b'[AUDIOCTRL] BOOT\nHOST_STACK_PHASE phase=7 point=0\nHOST_STACK_PHASE phase=8 point=0\n'
         data+=b''.join(f'[AUDIOPCM] FAULT_POOLS sample={i} elapsed_ms={t} tx_used=0 rx_used=0 credits=2 rx_cancelled=6 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'.encode()

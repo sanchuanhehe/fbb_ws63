@@ -1,3 +1,56 @@
+2026-11-03：长测后段SOURCE_SKIP观测校验修复（基线8e6e8996b）
+================================================================
+当前1小时硬件采集control-pcm10-hour-20261103-r1仍在运行，本修改没有构建、
+烧录、复位或改变设备。它是离线观测校验修复，不是供给缺陷已解决的结论。
+
+直接证据与负例
+- pcm_session_evidence.py::cadence_observation仍要求elapsed_us<10000000，
+  源自本文历史10秒夹具。当前端点已支持显式长测，SOURCE_SKIP.elapsed/gap为
+  uint64_t，序号/累计尝试及跳过周期为uint32_t；每次生成尝试（包括提交拒绝）
+  执行skipped+=index-next、next=index+1。时间基准为已对齐的source origin，
+  不再一概是历史START完成时刻。10秒限制没有当前协议或实现依据。
+- 新增10ms的10秒、4300秒和20ms的43200秒合成跳帧记录。旧代码在第一个
+  合法观测即失败，before日志保留。它们含skipped=2/rejected=1，绝非无损传输。
+
+实现与保留的语义
+- 按真实源账本推导最终exclusive index=attempts+skipped；每条记录需满足
+  missed<=index<该边界、elapsed/period=index、gap<=elapsed及全局gap_max，
+  elapsed为64位范围，源尝试/轮询/累计序号不越过32位范围。
+- 保留8条最早记录、事件数/记录数/总missed一致性、单调记录序号、任务上下文
+  和原生RX独立对账。没有根据整轮时长去线性扩大旧10秒常数。
+- 观测pass只表示记录内部一致；duration_observation仍拒绝skipped/rejected，
+  其全部判据、pcm_tx_success、正式应用交付/按时消费要求均未改。未知TX仍未知。
+- 不更改正在运行的采集器及它已存档/加载的分析器。待采集结束保留原结果；
+  如新旧cadence结论不同，只解释相应原始记录和本修复，不能覆盖原报告。
+
+验证
+ test-cadence-long-before-20261103-r1.log：40测试中新增负例失败，证明旧限制。
+ test-cadence-long-after-20261103-r1.log：95项PCM工具测试通过。
+ test-cadence-long-all-20261103-r1.log：198项全部工具测试通过。
+反例包括最终源时间轴之外、32位时间截断、负数、missed超界和错误记录序号；
+既有重复/缺失记录、累计不一致及资源未释放等测试保留。
+三份完整报告使用当前分析器重放，与原JSON逐项相同（原pass=false）：
+ control-pcm10-control-deadline-20261103-r1
+ control-pcm10-current-reset-server-20261103-r1
+ control-pcm10-current-reset-client-20261103-r1
+另独立比较旧/新cadence函数在以下四轮各两板原始UART上的输出，共8份相同：
+ control-pcm-source-origin-duration1h-20261102-r1
+ control-pcm-boot-gate-hour-20261102-r1
+ control-pcm-cadence-reverse-20261101-r1
+ control-pcm-cadence-forward-20261101-r1
+这是文件重放，无新增硬件或SDK/主机C模型运行。正在采集的日志不封存为最终证据。
+
+复现及归档
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+ python3 tools/ws63_audio/analyze_control.py RUN --output NEW.json
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/cadence-long-evidence-20261103-r1/evidence-index.json
+证据目录含old_pcm_session_evidence.py、before/after/all测试日志、原始输入哈希、
+完整重放、replay-check.json、源码快照/差异、verification.json及commit.json。
+这些命令只读文件/执行模型，不接触设备。未证明持续供给、无线/时钟漂移原因、
+长测硬件通过或完整M0～M5；源时钟持续对齐、加密、普通SLE等仍未完成。
+
+以下为历史记录（10秒夹具描述仅适用于当时版本）：
+
 Local cadence and native RX observation — 2026-11-01
 
 Why

@@ -1344,7 +1344,11 @@ public submissions/native admission; failures remain failures. Legacy completion
 only logs remain parsable. Header/context layout changes require component rebuild.
 
 Cadence diagnostic candidates also emit final SOURCE_TIMING, at most eight earliest
-SOURCE_SKIP records, and RX_NATIVE counters. analyze_control.py adds the separate
+SOURCE_SKIP records, and RX_NATIVE counters. Long-run skip positions are bounded
+by attempts+skipped (the source's final exclusive index), not a10s cutoff;
+elapsed uses64-bit microseconds, while index/counter bounds remain32-bit.
+Late valid failure records are observable; skipped/rejected frames still fail
+explicit-duration acceptance. analyze_control.py adds the separate
 cadence_observation only when markers exist; no PCM gate changes. Source phase/gap
 uses local STREAM polling time; raw native frames/status are not application SDUs
 or decoded CRC failures. No per-frame output/new capture command. Existing tests
