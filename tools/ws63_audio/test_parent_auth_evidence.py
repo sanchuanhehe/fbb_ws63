@@ -1,5 +1,5 @@
 import unittest
-from parent_auth_evidence import linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
+from parent_auth_evidence import observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
 
 POLICY = b'[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n'
@@ -12,6 +12,25 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    def test_selected_security_queue_snapshot(self):
+        row=b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=9 submitted=3 executed=2 cancelled=1 rejected=0 pending=0 high=2 failures=0 stale=0 producer=-1 consumer=15 scope=selected-external-SM-not-timers irq=0\r\n'
+        data=row+RETIRED
+        self.assertTrue(observe_security_queue(data)['pass'])
+        self.assertFalse(observe_security_queue(data)['full_acceptance'])
+        # Preserve the parent fault: cancellation/retirement is not success.
+        self.assertTrue(observe_security_queue(data.replace(b'fault=0',b'fault=-9'))['pass'])
+        for old,new in ((b'generation=9',b'generation=8'),(b'submitted=3',b'submitted=4'),
+                        (b'executed=2',b'executed=0'),(b'cancelled=1',b'cancelled=-1'),
+                        (b'rejected=0',b'rejected=1'),(b'pending=0',b'pending=1'),
+                        (b'high=2',b'high=21'),(b'failures=0',b'failures=1'),
+                        (b'stale=0',b'stale=1'),(b'producer=-1',b'producer=0'),
+                        (b'consumer=15',b'consumer=0'),(b'irq=0',b'irq=1')):
+            self.assertFalse(observe_security_queue(row.replace(old,new)+RETIRED)['pass'])
+        for bad in (b'',row,RETIRED,RETIRED+row,row+data,data+RETIRED,
+                    row.rstrip()+b' trailing\n'+RETIRED,
+                    data.replace(b'notification_error=0',b'notification_error=1')):
+            self.assertFalse(observe_security_queue(bad)['pass'])
+
     def test_selected_security_queue_edges(self):
         pairs = (
             ('pairing_start', 'pairing_start_core'),

@@ -7,8 +7,12 @@ SDK/binutils (usual build dependencies). Input:retained symbols.txt/linked.asm;
 output:security-queue-link-audit.json under the build artifact directory.
 Run PYTHONPATH=tools/ws63_audio python3 -m unittest test_parent_auth_evidence;
 run python3 tools/ws63_audio/test_host.py NEW --sanitize for ownership models.
-These tools/tests/builds do not flash/reset devices. No full security/timer/RF
-pass follows from link or model success. Details:docs/ws63_audio/security-command-queue.txt.
+These tools/tests/builds do not flash/reset devices. The offline function
+observe_security_queue(raw_uart_bytes) verifies a unique, exercised, balanced
+selected-command retirement snapshot against the same parent generation; it
+returns pass plus full_acceptance=False. Missing/corrupt/unbalanced rows fail;
+original parent fault and PCM verdicts remain separate. No full security/timer/RF
+pass follows from link, model or this bounded snapshot success. Details:docs/ws63_audio/security-command-queue.txt.
 
 Isolated external audio hardware
 --------------------------------

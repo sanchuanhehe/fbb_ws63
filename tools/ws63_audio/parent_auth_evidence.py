@@ -2,6 +2,33 @@
 import re
 
 
+def observe_security_queue(data):
+    """One selected-command drain snapshot; never full SM/timer retirement."""
+    fields = 'generation submitted executed cancelled rejected pending high failures stale producer consumer'.split()
+    tag = b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED '
+    rows = list(re.finditer(re.escape(tag)+b' '.join(name.encode()+rb'=(-?\d+)' for name in fields)+
+        rb' scope=selected-external-SM-not-timers irq=0(?=\r?\n|\Z)', data))
+    parents = list(re.finditer(rb'\[AUDIOCTRL\] PARENT_AUTH_RETIRED generation=(\d+) fault=(-?\d+) notification_error=(\d+) scope=adapter-not-full-SM irq=0(?=\r?\n|\Z)', data))
+    checks = {'unique_complete_snapshot':len(rows)==data.count(tag)==1,
+              'unique_parent_retirement':len(parents)==data.count(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ')==1}
+    snapshots = [dict(zip(fields,map(int,row.groups()))) for row in rows]
+    if all(checks.values()):
+        s=snapshots[0];parent=parents[0]
+        checks.update({
+            'same_generation':s['generation']==int(parent[1])>0,
+            'queue_precedes_parent_retirement':rows[0].end()<parent.start(),
+            'commands_exercised':s['submitted']>0 and s['executed']>0,
+            'balanced':s['submitted']==s['executed']+s['cancelled'] and s['cancelled']>=0,
+            'empty_without_fault':all(s[k]==0 for k in ('rejected','pending','failures','stale')),
+            'bounded_high_water':0<s['high']<=min(20,s['submitted']),
+            'task_contexts_observed':s['producer'] in (-1,) or s['producer']>0,
+            'consumer_observed':s['consumer']>0,
+            'parent_notification_error_clear':int(parent[3])==0,
+        })
+    return {'scope':'selected external SM command snapshot only; excludes armed timers, future producers and generation reuse',
+            'checks':checks,'snapshots':snapshots,'pass':all(checks.values()),'full_acceptance':False}
+
+
 def linked_security_queue(nm, disassembly):
     """Pinned WS63 selected external SM queue, not armed timer coverage."""
     pairs = (

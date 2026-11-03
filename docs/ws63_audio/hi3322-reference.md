@@ -912,3 +912,10 @@ ABIs and cancellation NULL/events are checked against pinned WS63 Host/Common,
 not Hi3322 field offsets.128 host groups,13 tool tests,both SDKs/38 queue link
 checks PASS; hardware pending. Armed timers/future producers/generation reuse
 remain open. Details:security-command-queue.txt. No new Hi3322 runtime claims.
+
+cb8961c7 WS63 hardware follow-up:G305/T301 selected external SM commands5/5,
+4/4 executed; pending/failures/stale0, both owned media pools0credit2 after
+wrong-key failure. Original failure preserved, endpoints parked. This supports
+only WS63 task-owned command draining/resource retirement, not a Hi3322 result
+or armed SM timer/re-authentication proof.45.1206s evidence/limits and independent
+observers:security-command-queue.txt. M0–M5 remains open.

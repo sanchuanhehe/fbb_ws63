@@ -13,6 +13,11 @@ receive bounded ownership tickets through the existing shared dispatcher.
 The parent-auth queue gate includes these tickets before private material clears.
 This observes current command lifetime; it is NOT a barrier against future SM
 producers, a parent-generation identity mechanism, or complete timer retirement.
+Tickets and counters are boot-global for the shared FSM, not per-connection.
+The report's generation associates the snapshot with the waiting PCM parent;
+it does not attribute every command to that parent or prove multi-parent reuse.
+Other selected SM activity conservatively delays retirement. Ordinary SLE and
+multiple-parent load still require separate regression.
 No Hi3322 offsets/units are imported. The H10–H13 task-ownership/resource-outcome
 separation remains design guidance; the evidence below is the WS63 binary ABI.
 
@@ -132,3 +137,67 @@ Keep one-attempt parent-auth and all M0–M5 gates; not full security acceptance
 ordinary SLE regression, calibrated latency, role/long-run acceptance or I2S.
 Logic analyzer is NOT wired to WS63; audio module mapping is independently
 I2C-confirmed23121301 as recorded in peripheral-hardware.md. No pulse mapping.
+
+Hardware follow-up on implementation cb8961c7 (2026-11-03)
+--------------------------------------------------------
+Both candidates above were flashed successfully to G23121305/node1 and
+T23121301/node2; flash/reset process exit0, image hashes match. This replaces
+ONLY the earlier hardware-pending status, not the outstanding timer/reuse scope.
+
+Run (resets both authorized boards, no firmware writes):
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py \
+ control-security-queue-g-20261103-r1 \
+ --node1-build artifacts/ws63-audio/build-security-queue-node1-20261103-r2 \
+ --node2-build artifacts/ws63-audio/build-security-queue-node2-20261103-r1 \
+ --client-serial 23121305 --seconds 45 --full-window
+Actual full observation45.1206326969s, termination observation_deadline. Original
+control-result.json/global result FAIL and process exit1 retained. Configured
+media3s but fault occurs after98/99 submissions, not continuous3s success.
+Raw UART files:artifacts/ws63-audio/control-security-queue-g-20261103-r1/
+23121305.uart.bin and23121301.uart.bin. Flash logs/metadata:
+flash-security-queue-{305,301}-20261103-r1. Independent evidence index/verification,
+firmware references and separate results:security-queue-hardware-evidence-20261103-r1.
+
+Selected command counters (boot-global, same waiting parent generation1):
+                         G305       T301
+ submitted/executed       5/5        4/4
+ cancelled/rejected       0/0        0/0
+ pending/failures/stale    0/0/0      0/0/0
+ high                     2          1
+ producer/consumer        -1/15      -1/15
+producer=-1 denotes multiple producer tasks, not an error. Queue reports precede
+PARENT_MATERIAL_RETIRED/PARENT_AUTH_RETIRED; fault-9 remains and cleared=1.
+observe_security_queue(data) passes both for this LIMITED snapshot. Actual
+cancellation, queue saturation and expired SM timers were NOT exercised here.
+
+Independent existing wrong_key_fault_exit_observation(data,role,0):bothPASS;
+normal wrong_key_observation:bothFAIL; no acceptance predicates relaxed.
+Actual authenticated/encrypted parent:1/1, protection3840; initial auth1,
+auth_seen0. This is the already-authenticated entry, not fresh pairing coverage.
+Native TX submitted/programmed/returned/collected:G98/98/98/98,T99/99/99/99,
+free2,queued/inflight/done0. Early public END is not the final completion ledger.
+RX descriptors122 each,errors99/98,error_or32913/32976; payloadqueued/delivered/
+released/used/overflow/invalid/stale0. Formalreceived/bad/duplicate/consumed0.
+Native fault-9/control fault-3 and public fault-8 preserved; owned pools0,
+parent_alive0; both endpoints parked, reconnect=not_started. TX raw state still
+cannot establish airtime success; resource return is independent of that claim.
+Host15 observed peak2968/8192,current values vary by stage,overflow0. No complete
+stack bound or other tasks/armed timer/cancellation-path watermark claimed.
+
+Offline reproduction (read-only, no devices):
+ PYTHONPATH=tools/ws63_audio python3 -m unittest \
+ test_parent_auth_evidence test_secure_pcm_evidence
+20 tests PASS (14 parent/security evidence+6 existing wrong-key). The new observer
+requires one complete exercised/balanced snapshot, bounded high water, no pending
+or metadata errors, and subsequent same-generation adapter retirement. It
+preserves nonzero parent faults and returns full_acceptance=False. Missing,
+duplicate, malformed, reordered, mismatched or unbalanced records fail. It does
+not replace the original PCM/control analyzer or infer armed timers are quiet.
+Use parent_auth_evidence.observe_security_queue(Path(UART).read_bytes()) and
+secure_pcm_evidence.wrong_key_fault_exit_observation(data,role,0),role0=G/1=T;
+verify saved evidence with verify_evidence.py index EVIDENCE/evidence-index.json.
+
+Next:owned armed-SM-timer cancellation/queued expiry, parent generation fencing,
+then secure reuse/recovery. No role exchange, successful PCM delivery, fresh
+pairing, automatic recovery, calibrated E2E, ordinary-SLE suite or long-run test
+is added by this short negative round. M0–M5 remains ACTIVE and incomplete.
