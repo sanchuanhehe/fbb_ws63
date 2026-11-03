@@ -1,3 +1,10 @@
+2026-11-03 hardware update027332a9: both physical mappings complete existing-auth
+parent encryption and real32B standard SSAP reads/normal retirement. Initial
+auth1/enc0/protection0 stays distinct from new auth callback (auth_seen0); actual
+encryption callback1 and fresh SED0xf00 are required. See secure-ssap.txt for raw
+logs, hashes and exact scope. NOT encrypted ISO/PCM, fresh-auth candidate testing,
+negative-key/MIC, complete SM reuse or M4/M5. Historical failures remain.
+
 2026-11-03 existing-auth entry correction: see secure-ssap.txt for retained
 hardware failure and exact linked evidence. Native state5 pairing_start_core
 requests encryption directly; a new auth callback is not required on that branch.

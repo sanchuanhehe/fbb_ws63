@@ -1,3 +1,90 @@
+Two-role hardware increment (2026-11-03; candidate027332a9)
+=========================================================
+M0-M5 ACTIVE. Both physical mappings now complete normal plaintext PCM retirement,
+existing-auth parent encryption, real standard SSAP capability reads in BOTH
+directions, normal disconnect and adapter resource retirement. This is not
+simultaneous encrypted PCM, a fresh-pairing test of this candidate, full SM reuse,
+negative-key/MIC validation, calibrated E2E, complete SLE or M4 acceptance.
+The earlier parent_auth_arm FAIL below remains unchanged and independently replayed.
+
+Firmware under artifacts/ws63-audio/:
+ build-auth-existing-key-node1-20261103-r1/ws63-audio-sign.bin
+ SHA256 e4fa72003f272a8742e9a4909df1da4f0520b9728491f5c1d73a55ea6a3d00fb
+ build-auth-existing-key-node2-20261103-r1/ws63-audio-sign.bin
+ SHA256 13dbb121a9aee69ae7084f7409e402342d63a4d5db880577ddaab366f5fabf99
+Four application flashes and nRESET pulses exited0; metadata image hashes match
+those packages, with package CRC checked by the flasher. No independent full
+Flash readback claim. No key/NV clearing, register writes, private payload injection
+or debugger-controlled normal setup was used. Default radio80/46/23,320B/10ms,
+60ms cache,2 credits unchanged; prepared parent interval80,timeout2s,OPEN lead20.
+
+Run                                      G/T devices       observation
+control-auth-existing-key-20261103-r1      301 / 305         45.147424s
+control-auth-existing-key-swapped-20261103-r1 305 / 301       45.111719s
+Each source runs3s at100 SDU/s (T continues through the normal stop boundary).
+Results are per receiver; local submitted counts must not be divided into that
+same receiver's RX counts as a directional delivery rate.
+Run / receiver       local TX   formal RX   consumed  zero  local RX->consume max
+first G301               300        299        293      0           60735us
+first T305               304        300        297      0           60359us
+swapped G305             300        300        294      0           66803us
+swapped T301             305        300        297      0           60368us
+All four: content bad/duplicate/IRQcallback,rx_late/reorder/overflow,source skipped/
+rejected and consumer skipped/expired0. Formal PCM pattern and captured samples
+validated. Stop-boundary outstanding samples are not successful consumption or
+proof of air loss. Clock conversion remains uncalibrated; these local delays are
+NOT generation-to-remote-consumption E2E. No99.9%/100ms/M5 acceptance conclusion.
+
+All four initial records show authenticated1,encrypted0,protection0. Actual SDK
+request and encryption callback lead to auth1/encrypted1/protection3840(0xf00),
+auth_seen0/pair_seen1,status0. Existing state is not counted as a fresh auth event.
+Local begin->confirm times(first G/T56308/374793us; swapped54778/437105us) use each
+board's own TCXO; never subtract clocks across boards. Each board then issues one
+SDK read against the DISCOVERED UUID0x101a handle23 and receives the full32B:
+  0100000000001401020400020102030101040102050101060240010101000000
+Each peer's normal server task logs request10,status0,length32,result0. Client
+post-read live identity/cipher checks and the independent full-value observer pass.
+Security notifications submitted=completed=1,pending0,faults0 per board; no fake
+second callback. Normal adapter retirement fault0,disconnect1,detach_failed0.
+
+Native submitted/programmed/returned/collected all equal local TX counts above,
+queued/inflight/DONE0,free2. Public TX/RX pools0 and credits2. Outcomes all
+UNCONFIRMED, not ACK, failure or timeout. First G/T Host peak2936/2936; swapped
+2936/3508 of8192,overflow0. Engineering7KiB margin holds in these short paths,
+not a complete worst-case security/exception stack bound. Static OPEN path2448B
+and component SRAM input79266B remain separately reported in the implementation
+stack audit; do not add them as an unexplained whole-chip RAM total.
+
+Both archived control-result.json remain overall FAIL with only pcm_tx_success
+false; parent_auth_observation and parent_secure_ssap_observation pass. No gate was
+waived. Running each retained analyze_control.py reproduces its report EXACTLY.
+All success observations above are normal task callbacks/state/real protocol bytes,
+not debugger snapshots. There was no halt or debugger mutation during these runs.
+
+Reproduce (hardware commands modify only the authorized pair; first check idle):
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL \
+   artifacts/ws63-audio/build-auth-existing-key-nodeN-20261103-r1 NEW_FLASH --entry ws63-audio
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN \
+   --node1-build artifacts/ws63-audio/build-auth-existing-key-node1-20261103-r1 \
+   --node2-build artifacts/ws63-audio/build-auth-existing-key-node2-20261103-r1 \
+   --client-serial 23121301 --seconds 45 --full-window
+For swapped roles use --client-serial 23121305 after installing node1 on305 and
+node2 on301. Captured campaign.json and flash metadata preserve the exact inputs.
+Read-only replay: python3 RUN/analyze_control.py RUN --output NEW_JSON (exit1
+preserves the overall FAIL). Hardware evidence with snapshots/hash index and
+commit.json: artifacts/ws63-audio/auth-existing-key-hardware-evidence-20261103-r1/.
+Verify: python3 tools/ws63_audio/verify_evidence.py index EVIDENCE/evidence-index.json
+Current installed mapping: G/node1=23121305,T/node2=23121301. Capture ended normally;
+no build/flash/capture was left running by this milestone.
+
+Still open: fresh-auth on this exact candidate, wrong key/security loss/cancel
+hardware, full late SM producer/timer fence and reuse/rekey, secure ISO material/
+nonce/MIC and capacity, all control services/full SLE, F3 negative radio/resource
+injection, stable PCM long runs/latency/recovery acceptance. Continue M0-M5 order;
+5ms/2.5ms are not enabled,20ms remains explicit experimental, no codec scope added.
+
+Historical implementation and failure records follow:
+
 Existing authenticated parent entry (2026-11-03; source base1b22862f)
 =================================================================
 The first hardware run of1b22862f did NOT reach PCM or the new SSAP read:
@@ -152,5 +239,11 @@ Still incomplete
 Encrypted ISO key/IV/39-bit payload counters, MIC capacity/descriptor handling,
 wrong-key/MIC and security-loss hardware injection, post-failure security FSM
 cleanup/reuse, safe rekey/reconnect, complete ordinary SLE and M4/M5 remain open.
+The fixed radio table is also a security admission constraint: current327B PHY
+airtime2722us has only28us within23*125-125=2750us. Adding4B MIC at the same
+GFSK1MHz costs32us (2754us), exceeding this row even before any other changes.
+The existing host capacity test covers that rejection; it is not an encrypted
+airtime/descriptor hardware validation. Secure ISO needs a separately justified
+profile and actual parent-window/installation checks, not only cipher enables.
 No new radio mode, SDU size, queue/credit or playback-cache change. Successful
 SSAP bytes on an encrypted parent cannot prove encrypted PCM or calibrated E2E.
