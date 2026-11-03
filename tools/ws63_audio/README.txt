@@ -1,3 +1,13 @@
+Slow callback/deadline regression: python3 tools/ws63_audio/test_host.py NEW --sanitize
+uses the existing test_audio fixture with controlled local-clock advancement in
+RX and TX completion callbacks (no real sleeps/device access). Covers10/20ms,
+local/calibrated time, sequence wrap, exact playout boundaries, safe expiry and
+STOP/START reuse. Dependencies: Python3, CMake, Clang and existing SDK headers.
+Inputs: core and test sources; outputs: snapshots, commands, logs/JUnit and result
+under artifacts/ws63-audio/NEW. Does not flash/reset or claim hardware latency.
+Known separate late-STOP completion defect and negative evidence remain open in
+docs/ws63_audio/deadline-wake.txt; passing media tests do not close that budget.
+
 Per-channel TX residency in reconfiguration observations
   pcm_reconfigure_evidence.py reuses tx_residency_observation inside each actual
   SERVICE_CHANNEL_SCOPE and uses that cycle's format. A longest-ticket sample

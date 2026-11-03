@@ -6,7 +6,8 @@
 
 typedef struct {
     audio_context core;
-    uint64_t time;
+    uint64_t time,rx_delay_us,sent_delay_us;
+    unsigned transmit_calls;
     unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
     audio_result control_result,last_sent_result;
@@ -28,7 +29,7 @@ static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t tok
 static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t n,uint64_t due)
 {
     fixture *f=u; assert(!f->locked && !f->irq && due>f->time);
-    memcpy(f->copied,data,n); f->borrowed=data; f->last_ticket=ticket; f->last_generation=gen;
+    ++f->transmit_calls;memcpy(f->copied,data,n); f->borrowed=data; f->last_ticket=ticket; f->last_generation=gen;
     return AUDIO_OK;
 }
 static void notify_submit(void *u)
@@ -56,6 +57,7 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
     assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     assert(audio_backend_radio(&f->core,h.generation,1)==AUDIO_E_CONTEXT);
     f->received++; memcpy(f->copied,p,i->length);
+    f->time+=f->rx_delay_us;f->rx_delay_us=0;
     assert(audio_poll(&f->core)==AUDIO_E_CONTEXT);
     if (f->stop_in_rx) { f->stop_in_rx=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
     if(f->fault_in_rx) {
@@ -75,6 +77,7 @@ static void sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
 {
     fixture *f=u;assert(!f->locked && !f->irq && h.id==1 && ticket);f->sent++;f->last_sent_result=r;
     assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
+    f->time+=f->sent_delay_us;f->sent_delay_us=0;
     if(f->fault_in_sent) { f->fault_in_sent=0;assert(audio_backend_fault(&f->core,AUDIO_E_DATA)==AUDIO_OK); }
 }
 static void init(fixture *f,unsigned credits)
@@ -561,8 +564,67 @@ static void test_configuration_deadline_budget(void)
     }
 }
 
+/* Model elapsed task callback time, not sleeps or RF. Later queued data must
+ * use the current clock, never the audio_poll entry timestamp. */
+static void test_slow_callbacks(void)
+{
+    uint8_t data[640]={0x12};
+    for(unsigned period=10000;period<=20000;period+=10000) {
+        for(unsigned calibrated=0;calibrated<2;calibrated++) {
+            fixture f;init(&f,2);start(&f,period);
+            audio_time_quality quality=calibrated?AUDIO_TIME_CALIBRATED:AUDIO_TIME_LOCAL;
+            assert(receive_frame(&f,65535,data,quality)==AUDIO_OK);
+            assert(receive_frame(&f,0,data,quality)==AUDIO_OK);
+            f.time+=60000;f.rx_delay_us=50000;
+            assert(audio_poll(&f.core)==AUDIO_OK);
+            /* First borrow started on time. It returned after both frames'
+             * playout opportunities; no second callback or stale consumption. */
+            assert(f.received==1 && !f.consumed && f.zeros==1);
+            assert(f.core.stats.consumer_skipped==50000u/period);
+            assert(f.core.stats.rx_expire_before==1 && f.core.stats.rx_expire_after==1);
+            assert(!f.core.stats.rx_used && !f.core.stats.latency_verified);
+            assert(f.core.sync==AUDIO_SYNC_STARVED);
+            op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_START,NULL);
+            assert(receive_frame(&f,5,data,quality)==AUDIO_OK);
+            assert(audio_poll(&f.core)==AUDIO_OK);f.time+=60000;
+            assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==1);
+            /* Preserve the existing sink's interval boundary: a callback just
+             * under one interval late still consumes, at the boundary skips.
+             * Report actual residence/calibrated upper bound, not entry time. */
+            for(unsigned delay=period-1;delay<=period;delay++) {
+                init(&f,2);start(&f,period);
+                assert(receive_frame(&f,0,data,quality)==AUDIO_OK);
+                f.time+=60000;f.rx_delay_us=delay;
+                assert(audio_poll(&f.core)==AUDIO_OK && f.received==1);
+                if(delay<period) {
+                    assert(f.consumed==1 && !f.zeros && !f.core.stats.consumer_skipped);
+                    assert(f.core.stats.local_residence_max_us==60000u+delay);
+                    assert(f.core.stats.latency_verified==calibrated);
+                    if(calibrated)assert(f.core.stats.latency_upper_max_us==60000u+delay+50u);
+                } else {
+                    assert(!f.consumed && f.zeros==1 && f.core.stats.consumer_skipped==1);
+                    assert(f.core.stats.rx_expire_after==1 && !f.core.stats.latency_verified);
+                }
+                assert(!f.core.stats.rx_used);
+            }
+        }
+    }
+    fixture f;init(&f,2);start(&f,10000);audio_stream_handle tx,rx;
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);uint32_t a,b;
+    assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==1);
+    assert(audio_submit(&f.core,tx,data,320,f.time,&b)==AUDIO_OK);
+    assert(audio_backend_tx_done(&f.core,tx.generation,a,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    f.sent_delay_us=100000;
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(f.transmit_calls==1 && f.sent==2 && f.last_sent_result==AUDIO_E_TIMEOUT);
+    assert(f.core.stats.tx_unconfirmed==1 && f.core.stats.tx_expired==1 &&
+        !f.core.stats.tx_used && f.core.stats.credits==2);
+}
+
 int main(void)
 {
+    test_slow_callbacks();
     test_configuration_deadline_budget();
     test_rx_state_partition();
     test_radio_rebuffer();

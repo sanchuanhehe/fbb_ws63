@@ -1,3 +1,65 @@
+任务回调耗时与媒体期限修复（2026-11-03；基线c1d306fb）
+====================================================
+本次发现并复现了独立于无线缺帧的核心缺陷：audio_poll在入口获取t，control/TX完成/
+RX应用回调执行后，TX、后续RX和sink继续使用旧t。回调变慢时，过期的下一帧仍可能
+下交，已错过播放时隙的PCM仍可能正式投递/消费，local/校准时延统计也被低估。
+这不是已有原生坏状态/credit拒绝的已证实根因，不据此关闭历史硬件失败。
+
+已修复的媒体路径
+- TX每个尚未下交的固定池副本重新读本地单调时间，到期仅退休该本地副本并回收
+  credit，通知TIMEOUT；不下交。已下交且仍被底层引用的副本不因回调慢而强制释放。
+- RX每个正式回调前刷新时间，并按同一个next_playout+周期的时间轴投影sink本应
+  跳过的槽位。晚到副本记rx_expire_before；已借出的副本保持有效到回调返回，
+  随后sink清理时记rx_expire_after。没有移动锚点以掩盖延迟。
+- sink在前述回调返回后刷新时间，保留原有限追赶策略：跳过整周期、不突发播放
+  旧数据，本次只消费当前槽或补零。消费/本地驻留及校准上界不再使用poll入口t。
+- 同步状态在所有回调之后刷新时间，慢回调后可正确报告STARVED。
+- 未改无线配置、60ms目标缓存、100ms期限、池容量、双credit、标准SDU或公开ABI。
+  ISR仍只做原有有界复制，应用逻辑仍在任务；每轮最多扫描固定8TX/12RX槽。
+  新增时钟读取及迟到时的投影运算仍需硬件负载验证，不能称为零开销。
+
+复现与测试
+artifacts/ws63-audio/host-slow-callback-before-20261103-r1：新增慢回调回归在旧库
+失败，RX入口正常时延后阻塞50ms，旧代码继续投递两帧并错误消费旧帧。
+callback-deadline-evidence-20261103-r1/tx-only-negative.c跳过该RX用例，单独链接
+同一旧库；完成回调推进100ms后，下一次transmit触发due>now断言失败。
+负例源、二进制、命令和错误日志保留；这是缺陷复现，非功能通过。
+
+host-slow-callback-after-20261103-r2：98/98组ASan+UBSan通过，LSan按既有环境限制
+关闭。test_audio.c覆盖10/20ms、本地/校准时间、65535→0序号、慢RX、跨周期淘汰、
+回调耗时period-1与period边界、实际驻留/校准上界、停止重启、慢TX完成与安全额度
+恢复。第一轮after-r1也通过，r2增加边界保护；均为主机模型，不是硬件慢消费验收。
+复现：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+
+SDK及预算（候选未安装）
+build-pcm10-callback-deadline-node1/node2-20261103-r1构建及实际链接检查通过，
+默认320B/10ms、60s、恢复开关，构建命令见manifest。签名SHA256分别：
+c7e36a4a9234d75ffa62a442fba4bee26ac2f59fb08a15a861ba2476c0286838
+8fd8607a96a9c47c078ada7a905ec540dd0c244ec8bbdf58b026513b31e47006
+源码为c1d306fb+本修复，完整快照和差异保存。stack-pcm10-callback-deadline-20261103-r1
+选定OPEN2432B，audio_poll入口64B、tx_poll48B；rx/sink内联，无单独入口帧。
+组件SRAM输入76587B/可写76573B不变；非SRAM代码/只读116694B。不是完整RAM/栈峰值。
+本轮没有设备访问、烧录或复位，板上仍为上一阶段恢复候选。上一阶段两次真实
+恢复结果不能转写为本修复的硬件验证。后续需正常PCM及慢应用条件的两板回归。
+
+另一个确定的未修复控制期限缺陷（下一小里程碑）
+late-stop-negative.c链接媒体修复后的库：请求STOP并保持pending，时钟推进到2s
+期限，再送入backend_complete(OK)，然后poll。实际state=READY/pending=0，原代码
+仍报成功；期望FAULTED的断言失败，日志保存time=deadline=3000000。
+control_poll优先取completed结果，没有按完成到达/发布时间处理超时。不能通过
+本媒体修复声称2s应用停止预算已闭环。下一步补控制完成时间、超时/迟到结果与
+已确认静止资源的处理，保留仍可能被引用的缓冲，验证取消/重配置/重入和回收。
+
+边界
+任务代码不能抢占不返回的应用回调；回调仍应及时返回，不在自身上下文同步等待
+STOP。这里修复的是回调返回后的期限判断，并未证明应用内部真实音频输出时刻。
+未完成跨端时钟校准/端到端100ms、99.9%期限交付统计、慢消费硬件试验、安全、
+完整SLE及M0～M5验收。原pcm_tx_success和历史总FAIL不改，TX安全退休不等于空口ACK。
+证据根callback-deadline-evidence-20261103-r1含源码/差异、负例、索引、summary及
+verification；commit.json记录本修复最终提交，校验只证明文件完整性。
+
+以下为原绝对期限唤醒实现记录：
+
 Absolute PCM source deadline wake — 2026-11-01
 
 Reason and invariant

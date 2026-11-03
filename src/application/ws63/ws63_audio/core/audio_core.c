@@ -327,7 +327,7 @@ static void radio_poll(audio_context *c)
     unlock(c,k);
     if(restored)notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK);
 }
-static void tx_poll(audio_context *c,uint64_t t);
+static void tx_poll(audio_context *c);
 
 static void control_poll(audio_context *c, uint64_t t)
 {
@@ -355,7 +355,7 @@ static void control_poll(audio_context *c, uint64_t t)
          * RELEASE. Retire old callbacks before publishing a new format and
          * generation; old READY handles must never address the new channel. */
         clear_quiescent(c);
-        unlock(c,k);tx_poll(c,t);k=lock(c);
+        unlock(c,k);tx_poll(c);k=lock(c);
         if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED; }
         else if(c->generation==UINT32_MAX) { r=AUDIO_E_RESOURCE;c->state=AUDIO_FAULTED; }
         else ++c->generation;
@@ -372,7 +372,7 @@ static void control_poll(audio_context *c, uint64_t t)
             /* The backend certified native quiescence. Drain every old TX
              * callback before publishing STOP/RELEASE completion or changing
              * stream generation. Keep pending set during those callbacks. */
-            unlock(c,k);tx_poll(c,t);k=lock(c);
+            unlock(c,k);tx_poll(c);k=lock(c);
             if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED;break; }
             if (c->generation == UINT32_MAX) { r = AUDIO_E_RESOURCE; c->state = AUDIO_FAULTED; }
             else { c->generation++; c->state = op == AUDIO_STOP ? AUDIO_READY : AUDIO_DISCONNECTED; }
@@ -393,12 +393,15 @@ static void control_poll(audio_context *c, uint64_t t)
     unlock(c,k); notify(c,type,op,r);
 }
 
-static void tx_poll(audio_context *c, uint64_t t)
+static void tx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
         uintptr_t k = lock(c);
         audio_tx_slot *s = &c->tx[i];
         if (s->state == 1) {
+            /* Earlier completion callbacks may have taken arbitrary task time.
+             * Recheck each queued copy before giving it to the backend. */
+            uint64_t t=now(c);
             if (c->backend_fault || c->state != AUDIO_STREAMING || t >= s->deadline_us) {
                 s->state = 3; s->result = !c->backend_fault && c->state == AUDIO_STREAMING ? AUDIO_E_TIMEOUT : AUDIO_E_CANCELLED;
             } else {
@@ -433,12 +436,19 @@ static void tx_poll(audio_context *c, uint64_t t)
     }
 }
 
-static void rx_poll(audio_context *c, uint64_t t)
+static void rx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
         if (c->backend_fault || c->radio_lost || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
-        int expired = !c->rebuffering && seq_delta(s->info.sequence,c->next_sequence)<0;
+        uint64_t t=now(c);
+        int delta=seq_delta(s->info.sequence,c->next_sequence);
+        int expired = !c->rebuffering && delta<0;
+        /* sink_poll has not advanced the absolute playout cursor yet. Project
+         * the same bounded catch-up here so a slow previous callback cannot
+         * cause delivery of copies whose playout opportunity has passed. */
+        if(!c->rebuffering && c->have_playout && t>=c->next_playout && delta>=0 &&
+           (uint64_t)delta<(t-c->next_playout)/c->format.interval_us)expired=1;
         if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
         if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
         audio_stream_handle h = {c->generation,2};
@@ -449,11 +459,14 @@ static void rx_poll(audio_context *c, uint64_t t)
     }
 }
 
-static void sink_poll(audio_context *c, uint64_t t)
+static void sink_poll(audio_context *c)
 {
     static const uint8_t silence[AUDIO_MAX_SDU] = {0};
     /* Never run unbounded catch-up or burst stale PCM after worker starvation. */
     uintptr_t k=lock(c);
+    /* RX and completion callbacks have returned. Never backdate consumption
+     * or calibrated deadline accounting to this poll's entry timestamp. */
+    uint64_t t=now(c);
     if(c->rebuffering && c->rebuffer_ready && t>=c->rebuffer_due && !c->radio_lost) {
         c->next_sequence=c->rebuffer_sequence;c->next_playout=c->rebuffer_due;
         c->have_playout=1;c->rebuffering=c->rebuffer_ready=0;
@@ -510,8 +523,9 @@ audio_result audio_poll(audio_context *c)
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
        t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
-    control_poll(c,t); radio_poll(c); tx_poll(c,t); rx_poll(c,t); sink_poll(c,t);
+    control_poll(c,t); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c);
     k=lock(c);
+    t=now(c); /* Includes time spent in all task callbacks above. */
     audio_sync_state previous=c->sync;
     if (c->state==AUDIO_STREAMING) {
         c->sync = c->radio_lost?AUDIO_SYNC_LOST:c->rebuffering?AUDIO_SYNC_NONE:
