@@ -66,6 +66,19 @@ class Pcm1440Observation(unittest.TestCase):
         for fmt in (None,dict(self.fmt,bits=16),dict(self.fmt,channels=2),dict(self.fmt,signed_samples=True)):
             with self.assertRaises(ValueError):check(self.trace(0),0,fmt)
 
+    def test_failed_partial_epoch_keeps_bytes_and_format_separate_from_pass(self):
+        from pcm_observation_evidence import pcm1440_observation as check
+        raw=self.trace(0).replace(b'fault=0',b'fault=-8')
+        raw=b'\n'.join(x for x in raw.splitlines() if b'TRACE ' not in x and b'SAMPLE ' not in x)+b'\n'
+        r=check(raw,0,self.fmt)
+        self.assertFalse(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        self.assertTrue(r['checks']['format_matches']);self.assertTrue(r['checks']['callback_byte_accounting'])
+        self.assertFalse(r['checks']['formal_counts_and_pool_drain'])
+        self.assertFalse(r['checks']['four_callback_crc_witnesses'])
+        self.assertEqual(r['formal_callback_bytes'],432000);self.assertEqual(r['valid_consumed_business_bytes'],423360)
+        self.assertIsNone(r['local_trace_elapsed_us']);self.assertIsNone(r['formal_callback_bytes_per_s_local_tcxo'])
+        self.assertEqual(r['zero_filled'],1)
+
     def test_wrong_length_crc_identity_context_or_counter_cannot_pass(self):
         from pcm_observation_evidence import pcm1440_observation as check
         raw=self.trace(0)

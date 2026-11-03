@@ -294,3 +294,12 @@ V6双向13槽，完整FORMAT/manifest依赖校验；76工具模型、两端SDK�
 不运行未适配16bit假设；旧320B原结果完全相同。静态OPEN2608B/SRAM119404B，未测新水位。
 这只是单SDU尺寸中间步骤，未计最终stereo5ms/30ms或真实AUTO。提交后才开始两板验证。
 构建哈希、原始失败、复现及未覆盖项见pcm1440-single-sdu.md的B节。
+
+2026-11-04 P2真机1440B中间候选失败保留：fa2acb9f后G301/T305两轮正式RX0/99、消费0/99；
+交换相同镜像至G305/T301后为1/99、消费1/99，内容/重复0，但持续双向均未通过。
+三轮45s完整观察中约1s业务后故障，不计3s/45s持续。最终所列资源0/credit2、Host峰3080/
+8192B且overflow0；不是正常TERM/恢复验收。G原生RX提取/入队/Host门控需本机时间拆分。
+工具失败旁支保存真实应用字节数与原始分层计数，严格正常child仍拒绝FAIL；缺TRACE/CRC/
+校准不报告吞吐/跨端时延。78工具测试通过不等于硬件通过。证据、镜像哈希及未覆盖边界
+见pcm1440-single-sdu.md C节和pcm1440-hardware-failure-evidence-20261104-r1。
+最终48k24 stereo5ms/30ms、真实AUTO与原M0～M5继续未完成，goal ACTIVE。

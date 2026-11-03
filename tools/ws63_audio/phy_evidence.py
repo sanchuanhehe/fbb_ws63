@@ -68,10 +68,11 @@ def main():
     boards={}
     for serial,b in expected.items():
         role=b['node']-1;uart=args.run/(serial+'.uart.bin')
+        boot_data=None;selection=None
         # Storage is a separate observation even if the later OPEN fails.
         # Boot selection flags that failure; strict PHY/child still rejects it.
         try:
-            _,selection=campaign_boot_epoch(uart,campaign,role)
+            boot_data,selection=campaign_boot_epoch(uart,campaign,role)
             reset=uart.read_bytes()[selection['reset_offset']:]
             storage=pcm_storage_observation(reset,b.get('pcm_pool_capacity_bytes',640),
                 'pcm1440-experimental' if b.get('pcm_1440_session_experiment',False) else 'unchanged')
@@ -85,6 +86,16 @@ def main():
                                 layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}
+            if (b.get('pcm_1440_session_experiment') is True and boot_data is not None and
+                selection.get('has_failure_or_exception') is True):
+                # Keep the normal-child rejection above. A failed epoch can
+                # still contain real callbacks/CRC witnesses; expose them as
+                # failed-capture diagnostics, never as a successful lifetime.
+                boards[serial]['failed_capture']={
+                    'scope':'recorded failed boot diagnostics; NOT normal retirement or pair acceptance',
+                    'selection':selection,'full_acceptance':False,
+                    'pcm1440':pcm1440_observation(boot_data,role,format_contract(b)),
+                    'layered_pcm':layered_pcm_observation(boot_data,role)}
         boards[serial]['storage']=storage
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}

@@ -2750,3 +2750,10 @@ PCM标准配置表示层：
     python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
     python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
     /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest discover -s tools/ws63_audio -p test_control_campaign.py
+
+1440B失败录制的分层诊断：
+  phy_evidence.py仍拒绝含FAIL/异常的normal-child选择，register_pair_pass不放宽。
+  若唯一reset/boot明确带失败，则另报failed_capture：已选boot的FORMAT、END/STATS及原始
+  层次计数；即使TRACE/独立CRC缺失，也保留格式和应用字节对账，整体仍false。
+  它不把原生入队当成正式回调，不把应用统计代替独立载荷抓取，不输出缺时基的吞吐或时延。
+  旧报告保留，复放写新文件；test_phy_evidence.py含失败窗口CLI回归，均只读、不触设备。

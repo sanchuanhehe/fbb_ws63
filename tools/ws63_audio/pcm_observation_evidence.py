@@ -76,15 +76,20 @@ def pcm1440_observation(data,role,expected_format):
         samples.append({'sequence':seq,'frame':frame,'bytes':length,'quality':quality,'capture_us':at,
                         'generation':gen,'crc':int(crc,16),'expected_crc':crc_expected})
     checks={'complete_single_records':all(r is not None for r in records.values()),
-            'format_matches':False,'formal_counts_and_pool_drain':False,'trace_identity':False,
+            'format_matches':False,'callback_byte_accounting':False,'formal_counts_and_pool_drain':False,'trace_identity':False,
             'four_callback_crc_witnesses':False}
-    if checks['complete_single_records']:
-        f,t,e,s=(records[k] for k in tags)
+    f,t,e,s=(records[k] for k in tags)
+    if f:
         checks['format_matches']=all(f[k]==v for k,v in {'rate_hz':48000,'bits':24,'channels':1,'signed':1,
             'bytes':1440,'period_us':10000,'pcm_1440_session':1,'irq':0}.items()) and f.get('endian')=='LE'
+    if e and s:
+        checks['callback_byte_accounting']=(e['node']==role+1 and e['bad']==e['duplicate']==e['irq']==0 and
+            0<=e['consumed']<=e['received']<2**32 and 0<=e['submitted']<2**32 and 0<=e['zero']<2**32 and
+            s['rx_bytes']==e['received']*1440)
         checks['formal_counts_and_pool_drain']=(e['node']==role+1 and e['fault']==e['bad']==e['duplicate']==e['irq']==0 and
             4<=e['received']<2**32 and 0<e['consumed']<=e['received'] and 0<e['submitted']<2**32 and
             0<=e['zero']<2**32 and s['rx_bytes']==e['received']*1440 and s['tx_used']==s['rx_used']==0 and s['credits']==2)
+    if t:
         checks['trace_identity']=(0<t['generation']<2**32 and 0<t['origin_us']<t['end_us']<2**64 and t['samples']==4 and t['irq']==0)
         checks['four_callback_crc_witnesses']=(len(samples)==len(re.findall(rb'\[AUDIOPCM\] SAMPLE ',data))==4 and
             len({(x['generation'],x['sequence']) for x in samples})==4 and
@@ -92,7 +97,7 @@ def pcm1440_observation(data,role,expected_format):
                 x['generation']==t['generation'] and 0<=x['sequence']<65536 and 0<=x['frame']<524288 and
                 x['bytes']==1440 and 0<=x['quality']<=2 and t['origin_us']<=x['capture_us']<=t['end_us'] and
                 x['crc']==x['expected_crc'] for x in samples))
-    format_counts=checks['format_matches'] and checks['formal_counts_and_pool_drain']
+    format_counts=checks['format_matches'] and checks['callback_byte_accounting']
     elapsed=records['TRACE']['end_us']-records['TRACE']['origin_us'] if checks['trace_identity'] else None
     callback_bytes=records['STATS']['rx_bytes'] if format_counts else None
     return {'scope':'single formal1440B callback epoch, application byte/error counts and four independent CRC witnesses; NOT every payload capture, latency, delivery-rate, security or M5 acceptance',

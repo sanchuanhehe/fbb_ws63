@@ -19,6 +19,35 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_failed_1440_boot_exposes_counts_without_passing_child_selection(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from test_pcm_observation_evidence import Pcm1440Observation
+        import phy_evidence
+        expected={str(role):dict(node=role+1,pcm_session_audit=True,pcm_psk4m_experiment=True,
+            pcm_1440_session_experiment=True,pcm_period_us=10000,pcm_sdu_bytes=1440,
+            pcm_20ms_experiment=False,pcm_format=Pcm1440Observation.fmt) for role in (0,1)}
+        raw=Pcm1440Observation.trace(0).replace(b'fault=0',b'fault=-8')
+        selection={'has_failure_or_exception':True,'reset_offset':0}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
+            for serial in expected:(path/(serial+'.uart.bin')).write_bytes(raw)
+            output=io.StringIO()
+            with patch('sys.argv',['phy_evidence',tmp]),patch.object(phy_evidence,'campaign_profile'), \
+                 patch.object(phy_evidence,'campaign_boot_epoch',return_value=(raw,selection)), \
+                 patch.object(phy_evidence,'campaign_child_epoch',side_effect=ValueError('failure/exception in reset window')), \
+                 contextlib.redirect_stdout(output):
+                with self.assertRaises(SystemExit) as e:phy_evidence.main()
+            self.assertEqual(e.exception.code,1);r=json.loads(output.getvalue())
+            self.assertFalse(r['register_pair_pass']);self.assertFalse(r['pcm1440_pair_observed'])
+            self.assertFalse(r['full_acceptance'])
+            f=r['boards']['0']['failed_capture'];self.assertFalse(f['full_acceptance'])
+            self.assertEqual(f['pcm1440']['records']['END']['fault'],-8)
+            self.assertEqual(f['pcm1440']['records']['END']['received'],300)
+            self.assertTrue(f['pcm1440']['checks']['four_callback_crc_witnesses'])
+            self.assertFalse(f['pcm1440']['observation_pass'])
+
     def test_1440_wire_requires_explicit_selection_and_formal_format_witness(self):
         from test_pcm_observation_evidence import Pcm1440Observation
         raw,_,ready=fixture(0)

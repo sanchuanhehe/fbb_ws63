@@ -1471,3 +1471,12 @@ step求模索引、逐字节验证，历史高水位改uint32；真实源按数�
 历史FAIL均保留，静态OPEN2608B/SRAM119404B非硬件水位。先本地提交，再烧录做正式双向
 回调及角色交换，后续多SDU/组安全计数、planner实际初选/运行中切换及M0～M5仍未完成。
 证据与命令：pcm1440-single-sdu.md B节，pcm1440-session-tools-evidence-20261104-r1。
+
+2026-11-04 P2真机1440B中间候选失败保留：fa2acb9f后G301/T305两轮正式RX0/99、消费0/99；
+交换相同镜像至G305/T301后为1/99、消费1/99，内容/重复0，但持续双向均未通过。
+三轮45s完整观察中约1s业务后故障，不计3s/45s持续。最终所列资源0/credit2、Host峰3080/
+8192B且overflow0；不是正常TERM/恢复验收。G原生RX提取/入队/Host门控需本机时间拆分。
+工具失败旁支保存真实应用字节数与原始分层计数，严格正常child仍拒绝FAIL；缺TRACE/CRC/
+校准不报告吞吐/跨端时延。78工具测试通过不等于硬件通过。证据、镜像哈希及未覆盖边界
+见pcm1440-single-sdu.md C节和pcm1440-hardware-failure-evidence-20261104-r1。
+最终48k24 stereo5ms/30ms、真实AUTO与原M0～M5继续未完成，goal ACTIVE。

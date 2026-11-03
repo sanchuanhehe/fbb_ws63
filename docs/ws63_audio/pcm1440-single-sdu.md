@@ -119,3 +119,66 @@ python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > NEW.json
 构建/离线观察均不操作设备。烧录复位仍使用既有serial_flash.py/control_campaign.py及原授权。
 B源码、失败、测试、三套构建/ELF/map和索引在pcm1440-session-tools-evidence-20261104-r1；
 commit.txt记录提交。B提交时尚未烧录新候选；C两板正式验证继续执行，不能借用旧320B结果。
+
+## C：首轮真实1440B故障及受控复现（2026-11-04）
+
+fa2acb9f工具提交后，按原授权分别安装B表两个已校验镜像到G301/T305，烧录/reset exit均0。
+control-pcm1440-session-20261104-r1/r2保留45.140367/45.117603s完整观察，配置请求为3s源；
+实际约1s即故障，不算持续3s或45s业务。正常发现/CONFIGURE/OPEN/START都出现真实记录，
+双方READY wire一致为V6的1440/1447、13槽/向；FORMAT明确48k24 mono10ms。
+
+| 项目 | G301，两轮相同 | T305，两轮相同 |
+|---|---|---|
+| 正式RX／有效消费 | 0／0 | 99／99 |
+| 正式RX及消费业务字节 | 0／0 | 142560／142560 |
+| 应用内容错误／重复／补零 | 0／0／0（没有正式收帧） | 0／0／6 |
+| TX提交／编程／退休／取出 | 99／99／99／99 | 112／111／111／112，另1个队列取消 |
+| 原生RX入队／任务交付／stale | 10／0／10 | 99／99／0 |
+| 原生RX描述符／错误 | 25／0，复现24／0 | 126／2，复现125／2 |
+| 应用故障 | TIMEOUT -8 | STATE -3 |
+
+两端最终SERVICE_CHANNEL_FAULT_RETIRED列出的native/tx/rx/associated/队列/在途/RX槽/
+TXPD/buffers均0，公开池0/credit2；这属于观察到的故障清退，不是正常TERM握手或自动恢复。
+G的99个资源完成仍UNCONFIRMED；T包含取消和未知结果，不能计为空口成功。
+所列Host阶段峰各3080/8192B、overflow0，未发现这两轮栈越界；不是所有路径完整上界。
+
+G日志同步监视有loss/recovered记录，最终服务失步、原生10条stale；这些不是正式收到10帧，
+目前缺少入队/Host取出/拒绝的本机时间与门控原因，不能判为应用只因队列满漏收。
+G后续原生安全guard为CANCELLED，T为SECURITY；它们出现在故障与父链退出过程中，不能
+据未同步的两端时间或终态码认定原始原因是密钥、MIC、RF预算、CPU栈或硬件最大长度。
+
+独立正常child/PHY观察继续拒绝含FAIL的boot。新增failed_capture旁支保留FORMAT/END/
+STATS和层次原始计数，callback_byte_accounting与无故障整体条件分开，整体仍false。
+35个observation与7个PHY测试通过；故障字节对账不要求强改fault=0。
+这两轮没有输出TRACE/SAMPLE：端点将重日志保存在RETIRED_REPORT_CAPTURE，现有flush只在
+后续成功会话结束才输出，secure候选本轮停在PARKED。因此离线四帧CRC、观察速率及跨端
+时延均未得证；应用对99帧的内容校验来自正式回调的实际逐字节验证计数。
+旧640B layout捕获器对>640B直接不采，tx=rx=0是诊断范围限制，不能称为1440B原始抓取。
+标准PCM未改头/尾、未跳过两字节、未扩大缓存或放宽成功判据。
+
+原control-result明确unsupported/FAIL；第一版phy-result和后续failed-capture-result保留，
+改进分账后的新报告名layered-failure-result.json，不覆盖旧结果。硬件交换角色继续执行；
+下一步应观察原生描述符→入队→Host门控的本地时间，再定位G方向的首次丢失位置，不能
+靠增加credit、延长超时或删安全/父连接检查把这轮改成通过。最终stereo5ms、30ms、真实
+业务AUTO、安全/恢复/SLE和M0～M5长测仍未完成。
+
+### C2：交换到G305/T301，保持同一对镜像
+
+两次swap烧录exit0、哈希仍为B表原镜像；control-pcm1440-session-swap-20261104-r1
+保留45.083746s观察。G正式RX/消费1/1=1440B，T为99/99=142560B，内容/重复均0；
+补零93/1。G应用提交101、原生提交/编程/退休/取出100，T应用108、原生108/107/107/108
+（1个原生队列取消）。G一项应用已接受而未进入原生的提交需按公开队列取消继续单列，
+不能强行把两个层次计数写成相同。TX结果仍未知/取消，不作空口ACK或交付证明。
+G原生描述符16、错误0、入队/任务交付2/2，其中1个被服务同步门控拒绝；T描述符121、
+错误6、入队/交付99/99。正式G首个完整1440B回调确实存在，但持续供给没有通过。
+最终所列资源0/credit2、Host3080/8192B、overflow0；仍是故障退出，未自动恢复。
+
+故障随两种G/T映射出现，支持优先调查G方向的原生RX事件/描述符提取、同步和Host门控；
+尚未证明单一根因，也未排除物理条件影响。特别是不能根据对端有99帧便把TX改成成功，
+也不能把G一帧完整回调升级为持续1440B双向或可靠性通过。正常握手停止、重启、恢复/
+安全负面/SLE/长测尚未覆盖这个高格式候选，原低格式已通过项不重置。
+
+C工具验证共78项（profile28、observation35、PHY7、campaign8），不访问设备；
+前述76项属于B阶段。原始三轮失败UART、campaign、原/独立结果、四次烧录及源码快照
+索引在artifacts/ws63-audio/pcm1440-hardware-failure-evidence-20261104-r1，commit.txt定位
+本次诊断/文档提交。当前板为G305/T301，均已静止；未改GPIO/ES8311/I2S或LA接线。
