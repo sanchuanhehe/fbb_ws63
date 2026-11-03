@@ -22,6 +22,8 @@ typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int pub
 enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1 };
 typedef struct {
     uint32_t checks,stage,expected_reference,current_reference,anchor,clock,lead;
+    uint32_t expected_coarse,projected_coarse;
+    uint16_t expected_fine,projected_fine;
     uint8_t published;
 } ws63_iob_publication_observation;
 enum { WS63_PUBLISH_PARENT=1, WS63_PUBLISH_REFERENCE=2, WS63_PUBLISH_CLOCK=3,

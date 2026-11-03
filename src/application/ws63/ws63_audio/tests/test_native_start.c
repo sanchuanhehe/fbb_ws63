@@ -6,6 +6,7 @@
 #include <string.h>
 static unsigned irq,in_irq,constructed,binds,unbinds,validations,fail_validation;
 static unsigned clock_reads,clock_writes,clock_stuck,clock_busy,post_clock_stuck,advance_seq,native_fail;
+static unsigned shifted_mapping,rollback_reference,future_reference;
 static uint32_t tick,post_tick;static uint8_t bound;static audio_result bind_result;
 static ws63_iob_parent live;
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -22,7 +23,14 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
 {
     assert(p->acb==live.acb);++validations;
     if(fail_validation && validations==fail_validation) return AUDIO_E_STALE;
-    *r=live.reference;if(advance_seq && validations>1) ++r->sequence;return AUDIO_OK;
+    *r=live.reference;
+    if(validations>1) {
+        if(advance_seq) { ++r->sequence;r->remote_tick+=80;r->local_tick+=80; }
+        if(shifted_mapping)++r->local_tick;
+        if(rollback_reference)--r->sequence;
+        if(future_reference)r->observed_us=10001;
+    }
+    return AUDIO_OK;
 }
 audio_result ws63_native_iob_bind(uint16_t h,uint16_t acb,uint32_t pid,uint32_t gen)
 { assert(irq && h==3 && acb==1 && pid==0x123456 && gen==11 && !bound);++binds;if(!bind_result) bound=1;return bind_result; }
@@ -57,6 +65,7 @@ static void reset(void)
 {
     assert(!irq);constructed=binds=unbinds=validations=fail_validation=0;
     clock_reads=clock_writes=clock_stuck=clock_busy=post_clock_stuck=advance_seq=native_fail=0;
+    shifted_mapping=rollback_reference=future_reference=0;
     bound=0;bind_result=AUDIO_OK;tick=100;post_tick=101;
     live=(ws63_iob_parent){.acb=1,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
         .reference={.generation=11,.sequence=2,.interval_ticks=80,.observed_us=10000},.peer={2,0x63,0,0,0,2}};
@@ -209,8 +218,14 @@ int main(void)
     reset();w=wire();assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_OK && binds==1 && bound && clock_writes==2);
     assert(out.publication.checks==2 && out.publication.stage==WS63_PUBLISH_COMPLETE && out.publication.published==1);
     reset();fail_validation=2;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !binds && !clock_reads);
-    reset();advance_seq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
-    assert(out.publication.stage==WS63_PUBLISH_REFERENCE && out.publication.expected_reference==2 && out.publication.current_reference==3 && !out.publication.published);
+    reset();advance_seq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_OK && bound && clock_reads);
+    assert(out.publication.stage==WS63_PUBLISH_COMPLETE && out.publication.expected_reference==2 && out.publication.current_reference==3);
+    assert(out.publication.expected_coarse==out.publication.projected_coarse && out.publication.expected_fine==out.publication.projected_fine);
+    reset();rollback_reference=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
+    reset();future_reference=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
+    reset();live.reference.role=1;live.reference.local_tick=1000;advance_seq=shifted_mapping=1;
+    assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads && !binds);
+    assert(out.publication.stage==WS63_PUBLISH_REFERENCE && out.publication.projected_coarse==out.publication.expected_coarse+1u);
     reset();clock_busy=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_BUSY && clock_reads==1 && !clock_writes);
     assert(out.publication.stage==WS63_PUBLISH_CLOCK && !out.publication.clock);
     reset();clock_stuck=2;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_TIMEOUT && clock_reads==257 && clock_writes==1 && !binds);

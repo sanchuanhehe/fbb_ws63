@@ -613,9 +613,10 @@ static __attribute__((noinline)) void phy_report_once(void)
         phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
         phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],phy.handle,osal_in_interrupt());
     const ws63_iob_publication_observation *o=&b->publication;
-    osal_printk("[AUDIOPCM] PUBLICATION_GUARD generation=%u epoch=%u result=%d checks=%u stage=%u published=%u expected_ref=%u current_ref=%u anchor=%u clock=%u lead=%u irq=%d\r\n",
+    osal_printk("[AUDIOPCM] PUBLICATION_GUARD generation=%u epoch=%u result=%d checks=%u stage=%u published=%u expected_ref=%u current_ref=%u anchor=%u clock=%u lead=%u expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u irq=%d\r\n",
         generation,epoch,b->admission,o->checks,o->stage,o->published,o->expected_reference,
-        o->current_reference,o->anchor,o->clock,o->lead,osal_in_interrupt());
+        o->current_reference,o->anchor,o->clock,o->lead,o->expected_coarse,o->expected_fine,
+        o->projected_coarse,o->projected_fine,osal_in_interrupt());
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)

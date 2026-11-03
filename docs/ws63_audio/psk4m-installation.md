@@ -112,3 +112,41 @@ G未发布构造返回后会清空binding，旧getter还依赖binding.handle，�
 静态OPEN驻留仍2496B、音频SRAM输入段83308B；新增诊断未改变PHY/周期/安全/重试规则。
 该候选计划替换G301以定位首个guard失败；T305可沿用同wire/PHY的第一候选，
 必须在campaign逐板记录真实固件哈希，不能将混合源码版本说成同一完整候选长测。
+
+## 第二轮诊断与参考推进修复
+
+G301更新为18498105诊断实现，T305沿用bb9c786ce候选；无线和业务参数相同，源码版本不同。
+`flash-psk4m-publication-301-20261104-r1` exit0。
+`control-psk4m-publication-20261104-r1` 完整45.115818870s，原总FAIL保留，PCM仍全0。
+G的直接记录：PHY profile1、checks2、mismatches0，format2/2、BW4/4，
+SED92=25604、126=59、154=16640、168=2048，PSK同步字39614/46045/26026/29826。
+这些字段通过软件回读；G仍未发布，不能宣称空口验证。
+
+同轮 `PUBLICATION_GUARD`：result=-7、checks1、stage2、published0、
+expected_ref=125/current_ref=126、anchor27140；clock/lead仍0（尚未执行该阶段，不是时钟值为0）。
+因此这轮具体退出来自缓存参考版本不相等，父参数复核已通过，尚未检查即时锚点余量。
+日志摘要及哈希在同目录publication-findings.json，不改写首轮未知分支结论。
+
+源码修复：父参考在正常ACB事件后更新sequence，不意味着已协商锚点发生改变。
+以**新鲜参考对已接受同一协议instant/delay的精确投影**替换sequence必须相等的条件：
+
+- 仍先校验活父连接、角色、周期、占用、超时、peer、保护和信道图/更新状态；
+- 禁止参考sequence倒退；检查参考generation/年龄、角色时钟关系及两端未来投影界；
+- 投影coarse/fine必须与原计划anchor逐值相等，既不移动已协商instant也不重写本地anchor；
+- 随后仍读取实际radio clock，检查发布前81tick/发布后9tick余量，绑定和加密所有权保持；
+- 新鲜参考改变映射、过期或锚点已过时仍拒绝，消费过的安全身份仍不重试。
+
+这是把缓存版本条件替换成实际时间不变量的复核，不是删除时序/资源验证。
+投影前后coarse/fine加入有界guard快照。139主机组通过，新增正常参考推进且投影相等可接受、
+倒退/未来时间戳/接收端映射偏移不可接受；原发布前后时限、失败静止及所有权回归保持。
+修复候选尚待两板实际运行，不能由模型通过宣布STALE根因全部关闭。
+
+精确投影修复候选（尚待硬件）：
+
+- `build-psk4m-projection-node1-20261104-r1` signed
+  `d204757fb124b6022f91d8f4b5a68d4ebb80fde32b9aa1ea8d9f7223094059cf`。
+- `build-psk4m-projection-node2-20261104-r1` signed
+  `aa3371436eb5bb6e6ba3e15588242e4444397b414c260001109acca29fae05a7`。
+
+两端SDK通过；`stack-psk4m-projection-node1-20261104-r1` OPEN驻留2496B、音频SRAM输入段83324B。
+原诊断固件及失败日志全部保留；提交后再烧录该修复候选，不把新逻辑倒推成旧硬件通过。

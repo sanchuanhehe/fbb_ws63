@@ -1,3 +1,8 @@
+2026-11-04 P1诊断命中guard stage2：G新父参考sequence125→126，PHY回读mismatch0，
+clock/lead未执行，PCM仍0。修复为新鲜参考精确重投影已接受锚点（coarse/fine都须相等），
+保留父参数/信道图/安全/实时余量检查和身份禁复用。139主机组通过，两端SDK正在归档；
+随后同候选硬件验证，不把旧失败覆盖或仅靠删除版本检查获得成功。goal ACTIVE。
+
 2026-11-04 P1首轮硬件bb9c786ce失败保留：G301 installed1/scheduled0，publication
 admission=STALE；T305 scheduled1后因父链取消清理；两端PCM全0，公开/原生池和队列0，
 credit2，Host峰2984/8192。没有复用消耗身份。补guard分支及失败PHY快照观测，139主机

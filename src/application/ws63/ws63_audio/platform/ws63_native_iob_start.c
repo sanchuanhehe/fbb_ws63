@@ -111,10 +111,25 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
     ++o->checks;o->published=(uint8_t)published;o->stage=WS63_PUBLISH_PARENT;
     o->expected_reference=s->parent->reference.sequence;
     o->current_reference=o->clock=o->lead=0;o->anchor=s->plan->legacy[17];
+    o->expected_coarse=s->plan->plan.anchor.coarse;o->expected_fine=s->plan->plan.anchor.fine_us;
+    o->projected_coarse=0;o->projected_fine=0;
     audio_result result=ws63_native_llcp_parent_validate(s->parent,&current);
     if(result!=AUDIO_OK) return result;
     o->stage=WS63_PUBLISH_REFERENCE;o->current_reference=current.sequence;
-    if(current.sequence!=s->parent->reference.sequence) return AUDIO_E_STALE;
+    if(current.sequence<s->parent->reference.sequence)return AUDIO_E_STALE;
+    /* A normal parent observation advances its cache version. Revalidate the
+     * exact accepted instant against that fresh association; equality of a
+     * cache sequence is not the timing/resource invariant. Never change the
+     * negotiated wire instant or installed local anchor to make it pass.
+     * Ownership/geometry/maps were checked above; age/generation/role/clock
+     * association and both future endpoints are checked by project(). */
+    audio_radio_instant projected;
+    result=audio_radio_project(&current,s->parent->reference.generation,uapi_tcxo_get_us(),
+        s->plan->plan.negotiated.instant,s->plan->plan.negotiated.anchor_delay_us,&projected);
+    if(result!=AUDIO_OK)return result==AUDIO_E_ARGUMENT?AUDIO_E_STALE:result;
+    o->projected_coarse=projected.coarse;o->projected_fine=projected.fine_us;
+    if(projected.coarse!=s->plan->plan.anchor.coarse || projected.fine_us!=s->plan->plan.anchor.fine_us)
+        return AUDIO_E_STALE;
     o->stage=WS63_PUBLISH_CLOCK;
     uint32_t tick;result=radio_now(&tick);if(result!=AUDIO_OK) return result;
     uint32_t anchor=s->plan->legacy[17];
