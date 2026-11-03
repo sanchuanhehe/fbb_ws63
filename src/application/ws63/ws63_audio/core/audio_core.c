@@ -442,6 +442,18 @@ static void tx_poll(audio_context *c)
     }
 }
 
+/* Local residence is a lower bound on end-to-end age even without a remote
+ * clock calibration. Never play a copy already older than the full budget.
+ * This does not establish E2E timing or discipline the digital sink clock.
+ * Subtract before comparing uncertainty to avoid overflowing an age sum. */
+static int rx_past_deadline(const audio_rx_slot *s,uint64_t t)
+{
+    if(t<s->arrival_us || t-s->arrival_us>100000u)return 1;
+    if(s->info.time_quality!=AUDIO_TIME_CALIBRATED)return 0;
+    return s->info.reference_us>t || s->info.time_error_us>100000u ||
+        t-s->info.reference_us>100000u-s->info.time_error_us;
+}
+
 static void rx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
@@ -455,7 +467,8 @@ static void rx_poll(audio_context *c)
          * cause delivery of copies whose playout opportunity has passed. */
         if(!c->rebuffering && c->have_playout && t>=c->next_playout && delta>=0 &&
            (uint64_t)delta<(t-c->next_playout)/c->format.interval_us)expired=1;
-        if (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000) { expired=1; }
+        if (rx_past_deadline(s,t) ||
+            (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000)) { expired=1; }
         if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
         audio_stream_handle h = {c->generation,2};
         /* The slot remains occupied through the callback; ingress cannot reuse. */
@@ -491,8 +504,7 @@ static void sink_poll(audio_context *c)
             s->state=0; c->stats.rx_used--; c->stats.rx_late++;
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
-    if (selected && selected->info.time_quality==AUDIO_TIME_CALIBRATED &&
-        t-selected->info.reference_us+selected->info.time_error_us>100000) {
+    if (selected && rx_past_deadline(selected,t)) {
         c->stats.rx_expire_after++;
         selected->state=0; c->stats.rx_used--; c->stats.rx_late++; c->stats.latency_over_deadline++;
         selected=NULL;

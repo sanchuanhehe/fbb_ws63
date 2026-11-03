@@ -1,3 +1,11 @@
+Local residence/deadline regression: test_host.py NEW --sanitize reuses test_audio
+for LOCAL100ms/+1us, before/after callback ownership, calibrated uncertainty,
+sequence wrap, STOP/START and independent producer/sink clocks (100ppm for a
+modeled450s, 10/20ms). Dependencies and output snapshots/JUnit are the same Host
+runner below; no flash/reset/device access. Large zero-fill in the drift model
+remains a failure of clock discipline, not a latency or delivery acceptance.
+See docs/ws63_audio/deadline-wake.txt for old negative controls and candidate builds.
+
 Control deadline regression: test_host.py NEW --sanitize reuses test_audio for
 STOP/RELEASE/READY CONFIGURE at before/exact/after deadline, early completion
 processed late, slow synchronous backend/retirement callback, expiry before

@@ -1,3 +1,64 @@
+本地驻留期限保护（2026-11-03，基线f6567c08；尚未硬件验证）
+==========================================================
+上一小时T端local_max_us=100452、RX水位11，见sustained-pcm.txt。独立检查发现：
+audio_core.c的消费时钟从首包+60ms开始，每次只加接收端本地interval；未持续
+校正采样速率。同时旧消费超期检查只覆盖CALIBRATED路径，LOCAL副本在本地池
+驻留超过100ms仍会播放。前者是待解决的漂移/时间映射缺口，后者本阶段修复。
+这不是对真实板端振荡器偏差或原生坏状态的根因证明。
+
+修复与契约
+- rx_poll正式任务回调前、sink_poll实际消费前共用rx_past_deadline，检查本地
+  arrival_us到当前时刻的驻留；>100000us即丢弃，不能用缺少跨端校准作为继续
+  播放的理由。本地驻留是E2E年龄的下界，剩余数据仍不能据此宣称E2E合格。
+- CALIBRATED同时核对reference_us与time_error_us，上界超期不投递；使用
+  减法比较避免加法溢出。原有校准路径回调前age>=100ms拒绝仍保留；消费上界
+  恰好100ms允许，超过1us拒绝。LOCAL恰好100ms允许。
+- 释放固定池副本，计入原有rx_expire_before/after及rx_late；消费前拒绝亦计入
+  latency_over_deadline（公开头明确包括本地驻留与校准上界两类）。缺失时补零，
+  不增加consumed/latency_verified。RX借用期间不释放，处理仍在任务上下文。
+- 无新池/任务/堆分配，没有调整60ms目标缓存、12槽上限、2credits、原生调度、
+  profile或源提交节奏。没有自动修正播放频率，也没有实现物理采样时钟或ASRC。
+
+可复现实证（Host模型与构建，不能写成硬件通过）
+1. host-local-residence-before-20261103-r1：旧生产代码+新增正式回归，99组中的
+   audio_host_contracts按预期失败，local_residence_max_us<=100000断言失败。
+2. local-drift-negative-20261103-r1：旧core完整保留，隔离副本仅跳过更早的边界
+   断言以运行独立时钟模型。生产周期9999us、消费10000us，45000帧约450秒
+   模拟后，消费44989帧、补零0、最大驻留104988us、水位11、过期丢弃0。
+   这证明恒定时钟偏差可产生类似积压，不证明硬件有100ppm偏差。负例退出-6。
+3. host-local-residence-after-20261103-r2：99/99 ASan+UBSan通过（既有LSan
+   环境限制关闭）。同一正式夹具覆盖回调前/后、100ms/+1us、16位序号回绕、
+   校准误差上界、停止重启；并模拟10/20ms各100ppm差异约450秒：
+                 源帧     消费     补零/消费前丢弃   最大驻留/us  RX水位
+   10ms          45000    40001    4988/4988          100000       11
+   20ms          22500    20001    2493/2493          100000       6
+   这些大量补零是模型暴露的未解决漂移后果，绝非质量通过。停止后accepted=
+   consumed+expire_after+cancel_after，池归零、credit2；所有时间仍LOCAL。
+4. 两端build-pcm10-local-deadline-node{1,2}-20261103-r1构建通过，manifest
+   分别345/302项哈希通过。基线f6567c08+本阶段源码快照，60s正常10ms配置，
+   包含777ba64d2的有界源拒绝观测，尚未烧录。signed SHA-256：
+   node1 52deb01bc678defe9e8e6add02eaf1285c12a70cfcb6cd83d149b5547a7a7792
+   node2 bb8065ac73bb137af72cc39f9eeaf2fa80595beabadb6255e6cdd0514e99fe3a
+   stack-pcm10-local-deadline-20261103-r1：选定OPEN2432B、audio_poll入口64B、
+   rx_past_deadline入口16B；未知间接/ROM/上下文仍未计全。组件SRAM78123B、可写
+   78109B，与前一个未安装的拒绝观测候选相同；相对已安装小时固件仍多1536B，
+   增量属于既有观测缓冲。非SRAM代码/只读117578B，不能混作RAM。
+
+复现（NEW为不存在的输出目录）
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+ python3 tools/ws63_audio/stack_audit.py BUILD NEW_AUDIT
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/local-residence-evidence-20261103-r1/evidence-index.json
+以上命令不访问设备；SDK两端须串行构建。证据目录含源码快照/差异、反例源码与
+命令/日志、99组JUnit、固件/ELF/map哈希、独立校验、summary与commit.json。
+
+下一工作包：持续跟踪源采样序号/时间与接收消费时钟的速率和相位，约束异常
+观测、迟到、重排、失步重缓冲及旧代次；先在独立时钟/抖动/丢包模型验证，
+再以两板正式回调及实际消费验收。此次仅期限保护，不以大量丢弃代替时钟同步。
+新候选两板回归、角色交换、长期漂移/校准、故障、安全/SLE及M0～M5均未完成。
+
+以下为此前阶段记录：
+
 期限修复候选的正常双向PCM硬件回归（2026-11-03，源码c4a656d9a）
 ================================================================
 本节为下方阶段一的新硬件结果；两个期限修复均已安装到G301/node1、T305/node2。

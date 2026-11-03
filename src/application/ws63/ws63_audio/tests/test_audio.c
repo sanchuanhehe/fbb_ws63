@@ -625,6 +625,78 @@ static void test_slow_callbacks(void)
         !f.core.stats.tx_used && f.core.stats.credits==2);
 }
 
+static void test_local_residence_deadline(void)
+{
+    uint8_t data[640]={0x41};
+    /* A future sequence can still be locally too old. Exercise before/after
+     * formal delivery, exact deadline, +1us, and the 16-bit sequence wrap. */
+    for(unsigned delivered=0;delivered<2;delivered++) for(unsigned extra=0;extra<2;extra++) {
+        fixture f;init(&f,2);start(&f,10000);
+        assert(receive_frame(&f,65532,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(receive_frame(&f,0,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        if(delivered)assert(audio_poll(&f.core)==AUDIO_OK && f.received==2);
+        f.time+=100000u+extra;
+        assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(f.core.stats.consumer_skipped==4 && !f.core.stats.rx_used);
+        assert(f.core.stats.local_residence_max_us<=100000u);
+        if(extra) {
+            assert(!f.consumed && f.zeros==1);
+            assert(f.core.stats.rx_expire_before+f.core.stats.rx_expire_after==2);
+            assert(f.received==(delivered?2u:0u));
+        } else {
+            assert(f.consumed==1 && !f.zeros);
+            assert(f.received==(delivered?2u:1u));
+        }
+        op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_START,NULL);
+        assert(receive_frame(&f,9,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK);f.time+=60000;
+        assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==(extra?1u:2u));
+    }
+    /* Calibration uncertainty also applies before the formal callback. The
+     * raw age is still <100ms, but its declared upper bound is already late. */
+    for(unsigned error=0;error<=2;error+=2) {
+        fixture f;init(&f,2);start(&f,10000);
+        audio_rx_info info={65532,320,AUDIO_RX_VALID,AUDIO_TIME_CALIBRATED,f.time,error};
+        assert(audio_backend_receive(&f.core,rx_handle(&f),data,&info)==AUDIO_OK);
+        info.sequence=0;
+        assert(audio_backend_receive(&f.core,rx_handle(&f),data,&info)==AUDIO_OK);
+        f.time+=99999;
+        assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(f.received==(error?0u:1u));
+        assert(f.core.stats.rx_expire_before==(error?2u:1u));
+        op(&f,AUDIO_STOP,NULL);assert(!f.core.stats.rx_used);
+    }
+    /* Real core with two independent ideal clocks: producer period is 100ppm
+     * shorter; fixed local sink accumulates 45ms over 450s. This reproduces
+     * a mechanism, NOT the measured board's oscillator error or root cause.
+     * A bounded discard is required even before clock discipline is available. */
+    for(unsigned period=10000;period<=20000;period+=10000) {
+        fixture f;init(&f,2);start(&f,period);
+        uint64_t arrival=f.time,origin=f.time;unsigned generated=0;
+        unsigned frames=450000000u/period;
+        while(generated<frames) {
+            uint64_t next=arrival;
+            if(f.core.have_playout && f.core.next_playout<next)next=f.core.next_playout;
+            f.time=next;
+            if(next==arrival) {
+                assert(receive_frame(&f,(uint16_t)(65000u+generated),data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+                generated++;arrival=origin+(uint64_t)generated*(period-period/10000u);
+            }
+            assert(audio_poll(&f.core)==AUDIO_OK);
+        }
+        printf("local residence model period=%u produced=%u consumed=%u zero=%u max_us=%llu expired_after=%llu high=%u\n",
+            period,generated,f.consumed,f.zeros,(unsigned long long)f.core.stats.local_residence_max_us,
+            (unsigned long long)f.core.stats.rx_expire_after,f.core.stats.rx_high_water);
+        assert(f.core.stats.rx_accepted==frames && f.received==frames);
+        assert(f.core.stats.rx_expire_after>0 && f.zeros>0);
+        assert(f.core.stats.local_residence_max_us<=100000u);
+        assert(!f.core.stats.rx_overflow && !f.core.stats.rx_reordered && !f.core.stats.latency_verified);
+        op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+        assert(!f.core.stats.rx_used && !f.core.stats.tx_used && f.core.stats.credits==2);
+        assert(f.core.stats.rx_accepted==f.core.stats.consumed+f.core.stats.rx_expire_after+f.core.stats.rx_cancel_after);
+    }
+}
+
 static void test_control_deadline_publication(void)
 {
     const audio_operation operations[]={AUDIO_STOP,AUDIO_RELEASE,AUDIO_CONFIGURE};
@@ -708,6 +780,7 @@ static void test_control_deadline_publication(void)
 
 int main(void)
 {
+    test_local_residence_deadline();
     test_control_deadline_publication();
     test_slow_callbacks();
     test_configuration_deadline_budget();

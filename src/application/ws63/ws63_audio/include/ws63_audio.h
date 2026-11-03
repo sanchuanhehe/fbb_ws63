@@ -82,6 +82,9 @@ typedef struct {
     uint64_t rx_accepted, rx_delivered, rx_bytes, rx_invalid, rx_late;
     uint64_t rx_duplicate, rx_reordered, rx_overflow, stale_events;
     uint64_t consumed, zero_filled, consumer_skipped, callback_in_isr;
+    /* over_deadline counts copies refused at consumption because the calibrated
+     * age upper bound OR local residence exceeds 100ms. Local time alone never
+     * increments verified or proves that remaining frames meet E2E latency. */
     uint64_t latency_verified, latency_unverified, latency_over_deadline;
     uint64_t latency_upper_max_us, local_residence_max_us;
     uint64_t rx_cancelled; /* Owned copies discarded on stop, rejected START or fault. */
