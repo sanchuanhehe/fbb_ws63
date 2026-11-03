@@ -2699,7 +2699,9 @@ OPEN preflight clock-order regression (2026-11-04)
 test_host.py NEW --sanitize [--pool-1440] exercises the real radio time projector
 inside native_channel_lifecycle_owner, with parent capture advancing TCXO,
 original-deadline crossing and genuinely future/old references. Host tools do
-not touch devices. build_audio.py/stack_audit.py remain the existing build/audit
+not touch devices. The service consumer/lead20 models additionally cover the
+proposal layer's post-capture clock and original2s deadline in both G/T roles;
+the native1.5s construction guard stays separate. build_audio.py/stack_audit.py remain the existing build/audit
 entry points; outputs go to artifacts/ws63-audio/NEW, never source directories.
 PSK4M firmware OPEN_PREFLIGHT is a bounded owner snapshot, reported once from
 the terminal Host task path; checks0 means unexecuted. It is neither a radio

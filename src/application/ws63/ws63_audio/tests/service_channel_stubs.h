@@ -11,6 +11,8 @@
 static uint16_t test_sdu=320;
 static uint32_t test_period=10000;
 static uint64_t now=1000;
+static uint64_t parent_capture_delay,parent_reference_future,translated_us;
+static int project_parent_time,refresh_parent_time;
 static long tid=15;
 static int irq,parent_alive=1,observed,retired,tx_live,construct_blocked;
 static unsigned sends,opens,closes,tx_opens,tx_closes,delivered,rejects;
@@ -33,13 +35,26 @@ audio_result ws63_native_iob_init(ws63_native_rx_callback cb,void *u) { native_r
 audio_result ws63_native_iob_rx_epoch(uint16_t h,uint32_t g,uint32_t epoch)
 { assert(h==3 && g && epoch>rx_epoch);rx_epoch=epoch;return AUDIO_OK; }
 audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
-{ assert(a==0 && g);*p=parent;p->reference.generation=g;return AUDIO_OK; }
+{
+    assert(a==0 && g);now+=parent_capture_delay;
+    if(refresh_parent_time)parent.reference.observed_us=now+parent_reference_future;
+    *p=parent;p->reference.generation=g;return AUDIO_OK;
+}
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
 { assert(!a && op==AUDIO_IOB_ESTABLISH);if(send_result)return send_result;++sends;sent=*w;return AUDIO_OK; }
 audio_result ws63_native_llcp_reject(uint16_t a,uint16_t op,uint8_t reason)
 { assert(!a && op==AUDIO_IOB_ESTABLISH && reason==14);if(reject_result)return reject_result;++rejects;return AUDIO_OK; }
 audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,ws63_native_iob_start_plan *out)
-{ assert(w->first_sdu==test_sdu && w->second_sdu==test_sdu && p->reference.generation && t==now);memset(out,0,sizeof(*out));return AUDIO_OK; }
+{
+    assert(w->first_sdu==test_sdu && w->second_sdu==test_sdu && p->reference.generation && (project_parent_time || t==now));
+    translated_us=t;
+    if(project_parent_time) {
+        audio_radio_instant projected;
+        audio_result r=audio_radio_project(&p->reference,p->reference.generation,t,w->instant,w->anchor_delay_us,&projected);
+        if(r!=AUDIO_OK)return r;
+    }
+    memset(out,0,sizeof(*out));return AUDIO_OK;
+}
 audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p)
 {
     assert(!c->owned && epoch>c->epoch && w->first_sdu==test_sdu && p->reference.generation);
@@ -99,6 +114,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
 {
     memset(s,0,sizeof(*s));memset(o,0,sizeof(*o));observed=retired=tx_live=0;parent_alive=1;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
+    parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};

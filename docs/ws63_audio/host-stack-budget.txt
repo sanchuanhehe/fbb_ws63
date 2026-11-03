@@ -1078,3 +1078,9 @@ stack-parent-snapshot-node1-20261104-r1：所选OPEN驻留2624B不变；native_c
 Host15阶段峰3172/3096 of8192、overflow0，正常配置/OPEN/START/稳态/STOP/RELEASE短轮。
 45.18s观察含3s源，未测试1440B/48k24、异常或完整安全栈；原control总FAIL保留。
 不能将此水位套用后续提案层修复。详见high-rate-memory.md及对应硬件索引。
+
+2026-11-04 提案层快照后取时（模型/构建，未新测硬件）
+stack-proposal-snapshot-node1-20261104-r1所选OPEN驻留2608B（原2624），组件SRAM输入
+119404B/可写119390B不变；代码/只读137977B另计。141大池/140默认ASan+UBSan组、
+两端SDK通过。不是所有调用/ROM/上下文/厂商堆/任务栈/EM完整预算或新实测水位。
+证据proposal-snapshot-evidence-20261104-r1，详见native-channel-owner.txt。

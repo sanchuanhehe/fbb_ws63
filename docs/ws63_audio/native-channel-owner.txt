@@ -174,3 +174,41 @@ remains unproven. Host15 phase peaks3172/3096 of8192,overflow0. More detail,
 local timing limits and uncompleted gates: high-rate-memory.md. Indexed source,
 UART/flash/build/analysis: parent-snapshot-hardware-evidence-20261104-r1.
 The later uncommitted proposal-layer fix was NOT in these installed images.
+
+2026-11-04 Service proposal clock ordering (next model/build milestone)
+-------------------------------------------------------------------
+Independent reproduction at the layer ABOVE the native owner:
+work()->work_open()->parent capture->send_proposal() similarly passed work's
+earlier now to translation. Real audio_radio_project rejected entry/translate
+10002000us with observed/actual10002005us as STALE. The normal consumer and
+lead20 variants both reproduce;139 other large-pool groups pass. This occurs
+before ESTABLISH is sent, unlike the old hardware failure with an ACK already
+observed; do not merge those failure stages or assert identical causality.
+
+work_open now samples TCXO after capture and checks the ORIGINAL accepted
+service request's2s deadline before either G proposal or T native OPEN. It
+does not replace the native owner's separate1.5s construction guard, extend a
+deadline, relax stale/future checks or reuse a consumed crypto identity.
+The entry timestamp is no longer an argument of work_open. Tests cover actual
+projection, genuine future/stale rejection, G and T capture crossing the service
+deadline (including T with an already accepted indication), no late send/open,
+and cleanup preserving the original failure. Shared fixtures default to no
+injected delay so existing service/recovery/reconfiguration models stay intact.
+
+Evidence under artifacts/ws63-audio:
+- host-proposal-snapshot-repro-20261104-r1: two intentional failures retained.
+- host-proposal-snapshot-fix-20261104-r2:141/141 ASan+UBSan large-pool groups;
+  r1 also passes, r2 adds explicit T deadline coverage.
+- host-proposal-snapshot-default-20261104-r1:140/140 ASan+UBSan default groups.
+- build-proposal-snapshot-node{1,2}-20261104-r1: two SDK candidates, manifest
+  hashes and signed SHA256 in proposal-snapshot-evidence-20261104-r1/summary.json.
+- stack-proposal-snapshot-node1-20261104-r1: selected OPEN2608B (previous2624),
+  component SRAM119404B/writable119390B unchanged; code/readonly137977B separate.
+  Not a full ROM/indirect/context safety bound; no new actual stack water mark.
+- proposal-snapshot-evidence-20261104-r1/index.json and commit.txt retain source,
+  model outputs, exact build commands, firmware/map and implementation receipt.
+
+This section is host/static/build only. The9e7e24b2 hardware above predates this
+fix. Next hardware should exchange physical G/T roles using these new builds,
+retain320B/10ms/60ms control, and report callback/consumption/resource failures
+without changing the original verdict. Large-SDU/multi-SDU/AUTO remain open.

@@ -387,11 +387,16 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
     if(s->work.opcode==AUDIO_AS_START)s->rx_started_generation=s->stream_generation;
     s->working=0;return AUDIO_OK;
     }
-static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s,uint64_t now)
+static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 {
     ws63_iob_parent p;audio_result r=ws63_native_llcp_parent(s->acb,s->generation,&p);
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK || p.reference.role!=s->role)return fail(s,r!=AUDIO_OK?r:AUDIO_E_STALE);
+    /* The capture may refresh observed_us beyond work()'s entry timestamp.
+     * Validate against a later clock and keep the service request's ORIGINAL
+     * deadline, including T's received proposal before native construction. */
+    uint64_t now=uapi_tcxo_get_us();
+    if(now>=s->deadline_us)return fail(s,AUDIO_E_TIMEOUT);
     if(!s->role && !s->sent) {
         r=send_proposal(s,&p,now);if(r!=AUDIO_OK)return r;
     }
@@ -467,7 +472,7 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
     if(s->closing)return retire(s);
     if(s->working && (s->work.opcode==AUDIO_AS_START || s->work.opcode==AUDIO_AS_STOP))
         return work_media(s);
-    if(s->working && s->work.opcode==AUDIO_AS_OPEN)return work_open(s,now);
+    if(s->working && s->work.opcode==AUDIO_AS_OPEN)return work_open(s);
     if(s->ready) {
         audio_result r=ws63_native_channel_poll(&s->native);
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);

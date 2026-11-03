@@ -44,6 +44,44 @@ static void radio_delivery(void)
         assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     }
 }
+static void proposal_clock_order(void)
+{
+    static ws63_service_channel s;audio_as_owner o;
+    setup(&s,&o,0,40);method(&o,2,0);
+    parent.reference.local_tick=parent.reference.remote_tick;
+    parent.reference.sequence=1;parent.reference.observed_us=now;
+    project_parent_time=refresh_parent_time=1;parent_capture_delay=5;
+    unsigned before=sends;uint64_t entered=now;
+    audio_result r=ws63_service_channel_poll(&s);
+    if(r!=AUDIO_E_BUSY || sends!=before+1)fprintf(stderr,
+        "proposal snapshot timing: entry=%llu translated=%llu observed=%llu actual=%llu result=%d fault=%d\n",
+        (unsigned long long)entered,(unsigned long long)translated_us,
+        (unsigned long long)parent.reference.observed_us,(unsigned long long)now,r,s.fault);
+    assert(r==AUDIO_E_BUSY && sends==before+1 && !s.fault && translated_us==now);
+    parent_capture_delay=0;parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_STATE);
+    assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    /* The service transaction's earlier two-second deadline is distinct from
+     * the native owner's later construction deadline. Capture cannot extend it. */
+    for(uint8_t role=0;role<2;role++) {
+        setup(&s,&o,role,50u+role);method(&o,2,0);before=sends;unsigned before_opens=opens;
+        if(role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+        uint64_t deadline=o.request.queued_us+2000000u;
+        parent_capture_delay=deadline-now;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && s.fault==AUDIO_E_TIMEOUT && sends==before && opens==before_opens);
+        assert(s.deadline_us==deadline && !s.native.owned);
+        parent_capture_delay=0;parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+    for(unsigned stale=0;stale<2;stale++) {
+        setup(&s,&o,0,42+stale);method(&o,2,0);before=sends;
+        parent.reference.local_tick=parent.reference.remote_tick;parent.reference.sequence=1;
+        project_parent_time=1;refresh_parent_time=!stale;parent_reference_future=1;
+        parent.reference.observed_us=now-1;parent_capture_delay=stale?100001:5;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_STALE && s.fault==AUDIO_E_STALE && sends==before);
+        parent_capture_delay=0;parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_STALE);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
@@ -191,5 +229,6 @@ int main(void)
     assert(s.rx_totals.epochs==1 && s.rx_totals.cancelled==1 && s.rx_totals.high_water==1);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     radio_delivery();
+    proposal_clock_order();
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

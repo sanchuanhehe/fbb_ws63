@@ -252,3 +252,8 @@ P2新增紧凑整数帧布局、生成及逐字节校验，明确每声道索引
 原生RX错误2/3、补零2/3，正常终止、可观测资源归零/credit2。45.181903s观察含3s源，
 不是持续45s/1440B/48k24/AUTO。OPEN快照checks1/result0，未撞到参考刷新竞态；旧失败未定因。
 Host峰3172/3096、overflow0；原control FAIL保留。详见high-rate-memory.md新增硬件节。
+
+提案层独立复现相同取时顺序缺陷，但发生在IND发送前，不能与历史ACK后的失败合并归因。
+work_open父快照后取时，重查原始2s服务期限；G/T过期均不得发送/构造，未来/陈旧检查保留。
+141大池/140默认ASan+UBSan组、两端SDK通过，选定OPEN2608B、SRAM119404B不变。
+尚未烧录该增量；下一轮以新构建交换物理角色。详见native-channel-owner.txt日期节。
