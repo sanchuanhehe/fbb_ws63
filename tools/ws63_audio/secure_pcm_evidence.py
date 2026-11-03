@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline child-install/wrong-key observations; never changes control-result or certifies M4."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -42,7 +43,7 @@ def child_install_observation(data,role):
     }
     checks['same_parent']=bool(c and 0<c['generation']<2**32 and all(r and r['generation']==c['generation'] for r in (a,m,p,end)) and
                                a['acb']==m['acb']==c['acb'])
-    tags=(b'PARENT_AUTH_CONFIRMED ',b'PARENT_MATERIAL_READY ',b'CHILD_CRYPTO_RETIRED ',b'PARENT_MATERIAL_RETIRED ',b'PARENT_AUTH_RETIRED ')
+    tags=(b'PARENT_MATERIAL_READY ',b'PARENT_AUTH_CONFIRMED ',b'CHILD_CRYPTO_RETIRED ',b'PARENT_MATERIAL_RETIRED ',b'PARENT_AUTH_RETIRED ')
     positions=[data.find(t) for t in tags]
     checks['ordered_retirement']=all(n>=0 for n in positions) and positions==sorted(set(positions))
     return {'scope':'normal child installation/readback, live guard calls and resource retirement only; NOT air cipher/MIC, packet count, formal PCM delivery, secure reuse or M4 acceptance',
@@ -108,16 +109,50 @@ def wrong_key_fault_exit_observation(data,role,target_role):
             'records':{**normal['records'],'fault_retired':retired,'control':control,'pools':pools,'rearm':rearm}}
 
 
+def campaign_child_epoch(uart, campaign, role):
+    """Explicit reset/unique-boot selection; retain raw hashes and all failures."""
+    from pcm_session_evidence import pcm_boot_epoch
+    uart=Path(uart).resolve();campaign=Path(campaign).resolve()
+    if type(role) is not int or role not in (0,1):raise ValueError('role must be G0/T1')
+    if uart.parent!=campaign.parent or not uart.name.endswith('.uart.bin'):
+        raise ValueError('UART must be the campaign serial file')
+    serial=uart.name.removesuffix('.uart.bin')
+    manifest=json.loads(campaign.read_text())
+    expected=manifest.get('expected_boards',{}).get(serial,{})
+    if expected.get('node')!=role+1 or not expected.get('pcm_session_audit'):
+        raise ValueError('campaign PCM node/role mismatch')
+    raw=uart.read_bytes();offset=manifest.get('reset_offsets',{}).get(serial)
+    if type(offset) is not int or not 0<=offset<len(raw):raise ValueError('invalid reset offset')
+    reset=raw[offset:];data,start=pcm_boot_epoch(reset)
+    if start is None:raise ValueError('one PCM/control boot required after reset')
+    marker=f'[AUDIOCTRL] BOOT ws63-audio-control-node-{role+1} '.encode()
+    if marker not in data:raise ValueError('actual control node mismatch')
+    if any(tag in reset for tag in (b'[AUDIOCTRL] FAIL',b'APP|exception:',b'SP error!')):
+        raise ValueError('failure/exception in reset window')
+    return data,{'serial':serial,'reset_offset':offset,'pcm_epoch_offset':offset+start,
+        'uart_sha256':hashlib.sha256(raw).hexdigest(),
+        'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest(),
+        'selected_sha256':hashlib.sha256(data).hexdigest(),
+        'scope':'explicit recorded reset and unique boot; original UART/results preserved'}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('uart',type=Path)
     p.add_argument('--fault-exit',action='store_true',help='separate strict fault retirement contract; keeps normal-exit verdict')
     p.add_argument('--child-install',action='store_true',help='normal child installation/guard/retirement observation only')
+    p.add_argument('--campaign',type=Path,help='child-install only: select unique boot using sibling campaign.json reset offset')
     p.add_argument('--role',type=int,choices=(0,1),required=True)
     p.add_argument('--target-role',type=int,choices=(0,1));a=p.parse_args()
     if a.child_install and (a.fault_exit or a.target_role is not None):p.error('child-install excludes wrong-key options')
     if not a.child_install and a.target_role is None:p.error('wrong-key observation requires --target-role')
-    data=a.uart.read_bytes()
+    if a.campaign and not a.child_install:p.error('campaign selection requires child-install')
+    provenance=None
+    try:
+        if a.campaign:data,provenance=campaign_child_epoch(a.uart,a.campaign,a.role)
+        else:data=a.uart.read_bytes()
+    except (OSError,ValueError) as error:p.error(str(error))
     result=child_install_observation(data,a.role) if a.child_install else (wrong_key_fault_exit_observation if a.fault_exit else wrong_key_observation)(data,a.role,a.target_role)
+    if provenance:result['selection']=provenance
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 
 

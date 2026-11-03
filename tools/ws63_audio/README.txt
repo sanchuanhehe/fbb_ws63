@@ -2608,3 +2608,14 @@ records fail observation; original control-result is never modified. This does
 not establish encrypted PCM/MIC/recovery/M4 acceptance. Cannot combine with
 wrong-key target/fault-exit options. Test_secure_pcm_evidence includes malformed,
 missing, duplicate, partial-install, unexercised, stale identity and order cases.
+
+Child observer campaign selection (read-only, no device operations):
+  python3 tools/ws63_audio/secure_pcm_evidence.py artifacts/ws63-audio/RUN/23121301.uart.bin --role 0 --child-install --campaign artifacts/ws63-audio/RUN/campaign.json
+Uses the existing pcm_boot_epoch helper and recorded serial reset offset. Requires
+one PCM/control boot, matching node/role and no failure/exception in reset window;
+never picks the last of several boots. JSON includes raw/campaign/selected SHA256
+and offsets. Keep full UART and earlier observer/control results; write a separate
+output for the selected observation. Without --campaign the complete input must
+satisfy uniqueness. Wrong-key modes do not accept this option. MATERIAL_READY
+precedes AUTH_CONFIRMED in audio_control.c stage11; tests enforce that source
+order. This correction does not waive any PCM/security/M0-M5 acceptance gate.

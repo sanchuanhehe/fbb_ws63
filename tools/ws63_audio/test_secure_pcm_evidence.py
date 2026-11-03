@@ -1,10 +1,13 @@
 import unittest
-from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation,child_install_observation
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation,child_install_observation,campaign_child_epoch
 
 
 def child_trace(role):
-    return (b'[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=7 acb=0 auth=1 encrypted=1 protection=3840 irq=0\n'
-            b'[AUDIOCTRL] PARENT_MATERIAL_READY generation=7 acb=0 algorithm=1 key_seen=1 iv_seen=1 sealed=1 irq=0\n'+
+    return (b'[AUDIOCTRL] PARENT_MATERIAL_READY generation=7 acb=0 algorithm=1 key_seen=1 iv_seen=1 sealed=1 irq=0\n'
+            b'[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=7 acb=0 auth=1 encrypted=1 protection=3840 irq=0\n'+
             f'[AUDIOCTRL] CHILD_CRYPTO_RETIRED result=0 generation=7 epoch=2 id=3 acb=0 iob=1 role={role} attempted=1 installed=1 retired=1 parent_protection=3840 child_protection=3840 counters_zero=1 install_result=0 task_checks=12 isr_checks=30 live_failures=0 first_live_failure=0 saturated=0 irq=0\n'.encode()+
             b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=7 fault=0 cleared=1 irq=0\n'
             b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=7 fault=0 notification_error=0 irq=0\n')
@@ -17,6 +20,35 @@ class ChildInstallEvidence(unittest.TestCase):
             self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
             self.assertFalse(child_install_observation(child_trace(role),1-role)['observation_pass'])
         self.assertFalse(child_install_observation(trace(0,0),0)['observation_pass'])
+
+    def test_source_order_is_material_then_auth(self):
+        lines=child_trace(0).splitlines(keepends=True)
+        lines[0],lines[1]=lines[1],lines[0]
+        self.assertFalse(child_install_observation(b''.join(lines),0)['observation_pass'])
+
+    def test_explicit_campaign_boot_and_reject_ambiguous_or_wrong_role(self):
+        with TemporaryDirectory() as tmp:
+            d=Path(tmp);uart=d/'23121301.uart.bin';campaign=d/'campaign.json'
+            stale=child_trace(0)
+            boot=b'[AUDIOPCM] BOOT test node=1\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 scope=test\n'
+            valid=boot+child_trace(0)
+            raw=stale+valid;uart.write_bytes(raw)
+            manifest={'reset_offsets':{'23121301':len(stale)},
+                      'expected_boards':{'23121301':{'node':1,'pcm_session_audit':True}}}
+            campaign.write_text(json.dumps(manifest))
+            self.assertFalse(child_install_observation(raw,0)['observation_pass'])
+            selected,info=campaign_child_epoch(uart,campaign,0)
+            self.assertEqual(selected,valid);self.assertEqual(info['pcm_epoch_offset'],len(stale))
+            self.assertTrue(child_install_observation(selected,0)['observation_pass'])
+            with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,1)
+            for bad in (raw+boot,stale+child_trace(0),raw+b'[AUDIOCTRL] FAIL test\n',
+                        raw+b'APP|exception:',raw+b'SP error!'):
+                uart.write_bytes(bad)
+                with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
+            uart.write_bytes(raw)
+            for offset in (None,True,-1,len(raw),len(stale)+len(boot)):
+                manifest['reset_offsets']['23121301']=offset;campaign.write_text(json.dumps(manifest))
+                with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
 
     def test_failed_partial_or_unexercised_lifetimes(self):
         raw=child_trace(0)

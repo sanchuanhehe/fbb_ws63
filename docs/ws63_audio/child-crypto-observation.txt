@@ -182,3 +182,68 @@ Actual original admission cause, controlled negative hardware, crypto producer
 fences, secure software restart/automatic recovery, RX0x8081 and full M0-M5 remain
 open. Evidence index:crypto-consumed-evidence-20261104-r1/index.json; paths in this
 note are relative to artifacts/ws63-audio unless explicitly stated otherwise.
+
+Hardware follow-up of0e69e1815 — normal path, not negative-branch proof
+-------------------------------------------------------------------
+flash-crypto-consumed-301-20261104-r1 and305 counterpart both exit0; image hashes
+match candidates above. control-crypto-consumed-20261104-r1 captured45.132158s
+with G301/T305 and3s planned stream,320B/10ms/60ms unchanged. This single ordinary
+trial does not exercise consumed-identity BUSY/STALE; the earlier failed capture
+remains independent evidence. No retry of the earlier trial was erased.
+
+                 G301              T305
+submitted        300               304
+formal callback  299               300
+valid consumed   293               297
+bad/duplicate    0/0               0/0
+zero/skip        0/0               0/0
+native RX errors 0                 0
+TX returned/take 300/300           304/304
+free credit      2                 2
+Host15 peak      3364/8192         3364/8192
+
+Native/public queues and buffers retired, termination T ACK1/G peer-stop1.
+G's304 native deliveries partition into3 service-stop drops,301 periodic ingress,
+2 public STOPPING rejects,299 formal callbacks;6 queued frames cancelled after
+callback leave293 consumed. T has300 formal callbacks,3 cancelled leave297.
+Cancellation/rejection is not successful receive or consume. Observers for RX
+ownership, credit, consumption all pass their narrow accounting scopes. No
+zero-fill or native RX error was observed in this trial; historical RX0x8081 is
+not resolved by a clean short sample. DONE-to-FREE mean/max G883/3376us,
+T635/1402us are local timing only. TX remains UNCONFIRMED, bit13 unset in all
+observed programming/retirement records; no new flush interpretation.
+Local RX-to-consume maxima61622/60985us have no cross-device clock calibration.
+
+Each actual post-reset child record has attempted/installed/retired1, protection
+3840,initial counters zero, live failure0, no saturation. Task/ISR guard calls
+G307/630,T311/634. Private copy cleared, auth fault0; selected SM timers4 created,
+4 deleted/freed, pending0 on both, no actual expiry. This supports one installed
+child lifetime and retirement, not air MIC correctness or late-producer fencing.
+
+Original control-result remains FAIL. Its failed checks include pcm_tx_success,
+secure_pcm_acceptance_implemented, configured_radio_profile and
+initial_parent_timeout_observed; duration/open-timing sub-observers also fail.
+No existing control/PCM gate was waived, and full ordinary SLE was not rerun.
+
+Independent observer correction (source/tool bug, no firmware change):
+The new child observer expected AUTH_CONFIRMED before MATERIAL_READY. Actual
+source audio_control.c stage11 at1494/1497 emits MATERIAL_READY then AUTH_CONFIRMED
+after successful auth polling. Correct that exact order; do not allow arbitrary
+order. The full UART also contains pre-reset shutdown records, so the initial
+2312130*-child-install-observation.json correctly fails uniqueness. Preserve it.
+Optional --campaign now uses the recorded serial reset offset and existing
+pcm_boot_epoch helper; requires one PCM boot before one matching control boot,
+correct manifest node/role, no extra reboot or failure/exception in reset window.
+It records raw/campaign/selected SHA256 and offsets; it never edits raw logs or
+original verdict. No implicit last-boot selection or filtering individual events.
+
+28 secure/parent-auth tool tests pass, including reversed source order, duplicate
+records, stale pre-reset records, extra boots, invalid offsets, wrong role and
+exceptions. Reanalysis writes distinct2312130*-child-install-epoch-observation.json:
+both pass only the child-install contract, full_acceptance=false. No control
+result changed. Reproduce with the existing command plus
+--campaign artifacts/ws63-audio/control-crypto-consumed-20261104-r1/campaign.json.
+Evidence:crypto-consumed-hardware-evidence-20261104-r1/index.json plus retained
+source/tool snapshots. Goal ACTIVE: controlled negative branch, first original
+admission cause, future crypto producers, secure recovery, role swap/long runs,
+ordinary SLE and calibrated M5 timing remain unfinished.
