@@ -5,7 +5,7 @@
 #include <string.h>
 static uint64_t now;
 static long tid=15;
-static int irq,live,tx_attached,parent_alive=1,valid_frame,retain,close_in_poll;
+static int irq,live,tx_attached,parent_alive=1,valid_frame,retain,close_in_poll,crypto_consumed;
 static unsigned starts,stops,unbinds;
 static audio_result parent_result,start_result,translate_result,stop_result;
 static uint8_t terminal_flags=3;
@@ -32,7 +32,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
 audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *w,const ws63_iob_parent *p,ws63_native_iob_build *out)
 {
     assert(w->first_sdu==320 && p->acb==1);++starts;
-    *out=(ws63_native_iob_build){.handle=3,.generation=11,.retained=(uint8_t)retain};
+    *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed};
     live=start_result==AUDIO_OK || retain;return start_result;
 }
 audio_result ws63_native_iob_poll(void)
@@ -54,7 +54,7 @@ static audio_iob_wire wire={.first_sdu=320};
 static void reset(ws63_native_channel *c)
 {
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
-    starts=stops=unbinds=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
+    starts=stops=unbinds=0;crypto_consumed=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
 }
@@ -67,6 +67,19 @@ static void open_ready(ws63_native_channel *c)
 int main(void)
 {
     ws63_native_channel c;reset(&c);
+    const audio_result transient[]={AUDIO_E_BUSY,AUDIO_E_STALE};
+    for(unsigned i=0;i<2;i++)for(int consumed=0;consumed<2;consumed++) {
+        reset(&c);assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+        start_result=transient[i];crypto_consumed=consumed;
+        audio_result expected=consumed?(start_result==AUDIO_E_BUSY?AUDIO_E_STATE:start_result):AUDIO_E_BUSY;
+        assert(ws63_native_channel_poll(&c)==expected && starts==1 && !c.owned);
+        assert(c.build.admission==start_result && c.build.crypto_consumed==consumed);
+        assert(ws63_native_channel_poll(&c)==expected);
+        assert(starts==(consumed?1u:2u));
+        if(consumed)assert(c.state==WS63_CHANNEL_FAULTED && c.needs_parent_close);
+        else assert(c.state==WS63_CHANNEL_OPENING && !c.needs_parent_close);
+    }
+    reset(&c);
     c.state=WS63_CHANNEL_CLOSED;c.epoch=4;c.task=15;c.generation=11;
     c.wire=wire;c.parent=parent;
     ws63_native_channel before=c;

@@ -92,7 +92,14 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
 #else
         r=ws63_native_iob_start_negotiated(&c->wire,&current,&c->build);
 #endif
-        if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained)return AUDIO_E_BUSY;
+        if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained) {
+            if(!c->build.crypto_consumed)return AUDIO_E_BUSY;
+            /* Resources may be gone while this negotiated key/IV identity is
+             * irrevocably burned. BUSY cannot signal another local retry;
+             * retain the original cause in build.admission, close the parent
+             * and require a new protocol transaction rather than reinstall. */
+            return failed(c,r==AUDIO_E_BUSY?AUDIO_E_STATE:r);
+        }
         if(c->build.retained || r==AUDIO_OK) { c->owned=1;c->handle=c->build.handle; }
         if(r!=AUDIO_OK)return failed(c,r);
         c->state=WS63_CHANNEL_ACQUIRING;

@@ -880,6 +880,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     int live=handle<g_max_nb_active_link &&
         (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle));
     int valid=!status && b->used && owned(b->env)==b && matches(b) && b->scheduler_called;
+    /* Save before reap clears ownership. Resource retirement does not undo
+     * key/IV namespace consumption, including a partially installed child. */
+    out->crypto_consumed=b->crypto_owned;
     if(!valid && !live && b->crypto_owned)(void)reap_crypto(b);
     out->retained=(uint8_t)(!valid && (live || b->crypto_owned));
     if (!valid && !out->retained) { memset(b,0,sizeof(*b)); }

@@ -35,11 +35,13 @@ typedef struct {
     int native_status;
     audio_result admission;
     uint16_t handle;
-    uint8_t installed, scheduler_called, retained;
+    uint8_t installed, scheduler_called, retained, crypto_consumed;
 } ws63_native_iob_build;
 /* legacy80 is copied; never modified or retained. Result is initialized even
  * on rejection (handle=UINT16_MAX). A nonzero retained means native resources
  * remain possibly referenced: report fault, DO NOT free/reuse or call it stopped.
+ * crypto_consumed is irreversible for this transaction even after all resources
+ * are released: never retry construction with the same crypto epoch/identity.
  * Native destruction/global deinit retire the private binding before free.
  * Late events remain the responsibility of the Host generation/owner gate. */
 audio_result ws63_native_iob_start_configured(const void *legacy80,

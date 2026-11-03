@@ -78,3 +78,107 @@ Use node2 for peer. GPIO tracing omitted; baseline320B/10ms/60ms unchanged.
  python3 tools/ws63_audio/secure_pcm_evidence.py UART --role 0 --child-install
 This returns observation JSON; exit0 is only the narrow installation contract.
 Use original control_campaign/analyze_control separately for formal PCM results.
+
+Next recovery fence: independently queued Controller crypto work
+---------------------------------------------------------------
+Read-only audit reused the pinned archives and extends audit_service_abi.py
+--security with10 crypto/service functions. Output:
+abi-crypto-future-producers-20261104-r1 (91 extracted functions plus full objects,
+relocations, symbols and commands). Controller SHA256 remains
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f;
+Host SHA256 remains b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0.
+
+Direct static evidence, offsets within the named object function:
+- lm_gle_acb_set_sk_hash_task:constructs0x500000|acb at+2/+18; passes that tag
+  and lm_gle_acb_retrieve_sk callback via+90..+98, then calls encrypt_set_hash_task
+  (+2e), or ROM encrypt_set_key_deriv_algo_task (+66) for another selection.
+- encrypt_set_hash_task (enc_kd_sm3_ram.c.obj):allocates80B, copies two16B inputs,
+  stores argument at+52/callback+56, links to g_sm3_queue and posts0xb004d to
+  FSM0x39ffff. This is independent of the Host external SM command queue.
+- encrypt_done_sm3:+50/+52 loads callback/argument, +54 invokes the callback;
+  only afterwards sends0xb004f, pops the queue and frees the object at+84.
+  A completion callback alone therefore does not prove that producer storage
+  and its subsequent native message have retired.
+- encrypt_clear_sm3_tasks resets shared state/trigger and frees the whole queue.
+  It is not a per-connection cancel API; do not call it to retire one PCM parent.
+- lm_gle_acb_retrieve_sk:+10 gets current descriptor by low16bits of the tag,
+  +1e finds service by the tag, +5e installs key. find_srv uses the comparator
+  lm_gle_acb_fsm_cmp_srv_fsm_id, which compares node+4 with supplied full tag.
+  No separate PCM generation comparison is present in this observed path.
+
+This establishes a concrete pending audit/ownership boundary, not an observed
+late-key bug. Reused acb/tag collision is a working risk until service lifetime,
+ROM KDF queue, native dispatch and cancellation are fully traced. Existing
+ws63_native_llcp_quiescent tests binding/environment/HCI retirement, not this
+separate crypto queue. Do not remove the secure reuse prohibition based solely
+on Host queue/timer snapshots or the new CHILD_CRYPTO_RETIRED observation.
+
+Additional static allocation-risk evidence:encrypt_set_hash_task enqueues before
+fsm_msg_alloc; the visible failure path frees the allocated object without an
+in-function list removal. Native global recovery/serialization implications are
+not yet checked; this is neither a reproduced OOM nor the cause of RX0x8081.
+A future fix needs publication, original callback/post-callback ownership,
+allocation failure and unrelated-link behavior models, plus ROM-path audit.
+No crypto task manipulation, allocation fault injection or device reset was
+performed as part of this static inspection.
+
+Hardware finding and consumed-identity retry fix — 2026-11-04
+------------------------------------------------------------
+Source observation commit34d4e8bcbf39c5a674d3759071eea355edd09e41.
+control-child-crypto-20261104-r1:45s full window, G301/T305, fresh parent auth,
+320B/10ms,60ms target buffer,3s planned PCM. Both failed OPEN before any PCM.
+Original control-result FAIL and both child-install observer FAIL are retained.
+G:attempted2/installed1/retired1,second install STATE(-3),task1/ISR0; T:1/1/1,
+installation OK,task4/ISR1,first live failure CANCELLED(-9) after peer teardown.
+Both child protection snapshots3840,zero-counter checks1. Native/public pools
+retired; observed Host15 peak2968/8192,overflow0. These are early-failure results,
+not steady-state PCM, secure recovery or stack upper-bound evidence.
+Installed signed image SHA256s:
+G build-child-crypto-node1-20261104-r2:
+b687f1f08c3b5a8a21837d9fb62a511f23e76ea4b4acec264dfee99432a0af32
+T build-child-crypto-node2-20261104-r2:
+af08cb2117ff02d653986240a7b2e854453abeb41f30a843bbf81d6ba4701031
+Flash receipts:flash-child-crypto-301-20261104-r1 and305 counterpart.
+
+The channel retried BUSY/STALE if native retained==0. However native construction
+can install the child key/IV, fail later admission, then safely reap all native
+resources. The parent's irreversible claim_installed correctly prevents another
+installation of that identity. Resource retirement therefore did not make retry
+valid. The original first admission cause was overwritten by the second build;
+BUSY versus STALE is not recoverable from this capture. Do not claim its cause
+or normal OPEN timing has been fixed.
+
+ws63_native_iob_build.crypto_consumed now records ownership before reap clears it.
+Channel retries a transient only if identity was not consumed. Otherwise it
+faults and requires parent closure; BUSY is exposed as terminal STATE while the
+original admission is preserved. STALE remains STALE. No nonce guard reset,
+identity reuse, anchor/admission relaxation or automatic recovery is introduced.
+The task-only CHANNEL_BUILD_RETIRED record preserves native_status/admission,
+installed/scheduler/retained-at-return/crypto_consumed after safe fault retirement.
+
+Reproduction and verification:
+- host-crypto-consumed-before-20261104-r1:new regression with old channel logic,
+  132/133 pass, native_channel_lifecycle_owner fails. Source/logs retained.
+- host-crypto-consumed-after-20261104-r1:133/133 ASan+UBSan groups pass; LeakSanitizer
+  disabled due runtime ptrace restriction. Models cover BUSY/STALE with/without
+  consumed identity, repeat polling, both roles, actual secure constructor cleanup
+  before publication and partial-install ownership. This is not hardware proof.
+- build-crypto-consumed-node1-20261104-r1 and node2 counterpart:SDK builds pass.
+  Same command as the observation candidate above, without GPIO tracing.
+  G signed SHA256:1502d0ccdae6cbd218fc2840c00497222220fffc553fea1985b7bf931d591199
+  T signed SHA256:b1a2973ee061308854cbac62a0dd5d5b678a89c5c91782a714c5d5ad7bfa148f
+- stack-crypto-consumed-20261104-r1:see audit.json for real call edges, compiler
+  reports, unknown calls and exclusions. Static entry sums are not peak bounds.
+- Reproduce models:python3 tools/ws63_audio/test_host.py NEW --sanitize
+- Reproduce static audit:python3 tools/ws63_audio/stack_audit.py
+  artifacts/ws63-audio/build-crypto-consumed-node1-20261104-r1 artifacts/NEW
+- Run hardware only after recording candidate hashes and exclusive device use:
+  tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2
+  --client-serial 23121301 --seconds 45 --full-window
+
+At this source checkpoint the retry fix is not yet hardware tested. A successful
+ordinary run alone would not exercise the consumed-identity failure branch.
+Actual original admission cause, controlled negative hardware, crypto producer
+fences, secure software restart/automatic recovery, RX0x8081 and full M0-M5 remain
+open. Evidence index:crypto-consumed-evidence-20261104-r1/index.json; paths in this
+note are relative to artifacts/ws63-audio unless explicitly stated otherwise.

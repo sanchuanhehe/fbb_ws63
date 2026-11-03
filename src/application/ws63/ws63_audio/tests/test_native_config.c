@@ -783,7 +783,7 @@ static void profile_installation(void)
 #ifdef WS63_AUDIO_PARENT_AUTH
 static void secure_installation(void)
 {
-    for(unsigned role=0;role<2;role++)for(unsigned fault=0;fault<12;fault++) {
+    for(unsigned role=0;role<2;role++)for(unsigned fault=0;fault<14;fault++) {
         reset();ws63_parent_crypto owner={0};
         secure_damage=crypto_writes=crypto_enable_failed=0;parent_secure_alive=1;
         requested.role=(uint8_t)role;requested.map_valid=requested.follow_parent=1;
@@ -801,9 +801,14 @@ static void secure_installation(void)
         if(fault==4) { failure=5;expected_native_status=-1; }
         if(fault==5)guard_post=AUDIO_E_STALE;
         if(fault==6)parent_secure_alive=0;
+        if(fault>=12)guard_pre=fault==12?AUDIO_E_STALE:AUDIO_E_BUSY;
         unsigned before=scheduled;ws63_native_iob_build build;
         audio_result r=ws63_native_iob_start_configured(input,&requested,&build);
-        if(fault>=1 && fault<=6) {
+        assert(build.crypto_consumed==(fault!=1 && fault!=2 && fault!=6));
+        if(fault>=12) {
+            assert(r==guard_pre && build.admission==guard_pre && !build.retained && !owner.iso_active);
+            assert(owner.claim_installed && crypto_writes==3 && scheduled==before);
+        } else if(fault>=1 && fault<=6) {
             assert(r!=AUDIO_OK);
             if(fault<=3 || fault==6) {
                 assert(scheduled==before && !build.retained && !owner.iso_active);
