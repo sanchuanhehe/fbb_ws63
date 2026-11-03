@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline wrong-key observation. Never changes control-result or certifies M4."""
+"""Offline child-install/wrong-key observations; never changes control-result or certifies M4."""
 import argparse
 import json
 from pathlib import Path
@@ -16,6 +16,38 @@ def _row(data,tag,fields):
         if key in r:return None
         r[key]=int(v) if re.fullmatch(rb'-?\d+',v) else v.decode('ascii','replace')
     return r if all(type(r.get(k)) is int for k in fields.split()) else None
+
+
+def child_install_observation(data,role):
+    """One normal child lifetime. Bits/install checks are not air/MIC proof."""
+    if type(role) is not int or role not in (0,1):raise ValueError('role must be G0/T1')
+    c=_row(data,'CHILD_CRYPTO_RETIRED','result generation epoch id acb iob role attempted installed retired parent_protection child_protection counters_zero install_result task_checks isr_checks live_failures first_live_failure saturated irq')
+    a=_row(data,'PARENT_AUTH_CONFIRMED','generation acb auth encrypted protection irq')
+    m=_row(data,'PARENT_MATERIAL_READY','generation acb algorithm key_seen iv_seen sealed irq')
+    p=_row(data,'PARENT_MATERIAL_RETIRED','generation fault cleared irq')
+    end=_row(data,'PARENT_AUTH_RETIRED','generation fault notification_error irq')
+    checks={
+        'complete_single_records':all(r is not None for r in (c,a,m,p,end)),
+        'one_child_lifetime':bool(c and c['result']==c['install_result']==c['irq']==0 and
+            c['attempted']==c['installed']==c['retired']==1 and c['role']==role and
+            0<c['epoch']<2**32 and 0<c['id']<=0xffffff and 0<=c['acb']<65535 and
+            0<=c['iob']<65535 and c['acb']!=c['iob']),
+        'protected_installation':bool(c and c['parent_protection']==c['child_protection']==0xf00 and c['counters_zero']==1),
+        'task_and_isr_guards_exercised':bool(c and 0<c['task_checks']<2**32 and 0<c['isr_checks']<2**32 and
+            c['live_failures']==c['first_live_failure']==c['saturated']==0),
+        'normal_parent_material':bool(a and m and a['auth']==a['encrypted']==1 and a['protection']==0xf00 and
+            m['algorithm'] in (0,1) and m['key_seen']==m['iv_seen']==m['sealed']==1 and a['irq']==m['irq']==0),
+        'retired_without_normalizing_fault':bool(p and end and p['cleared']==1 and
+            p['fault']==p['irq']==end['fault']==end['notification_error']==end['irq']==0),
+    }
+    checks['same_parent']=bool(c and 0<c['generation']<2**32 and all(r and r['generation']==c['generation'] for r in (a,m,p,end)) and
+                               a['acb']==m['acb']==c['acb'])
+    tags=(b'PARENT_AUTH_CONFIRMED ',b'PARENT_MATERIAL_READY ',b'CHILD_CRYPTO_RETIRED ',b'PARENT_MATERIAL_RETIRED ',b'PARENT_AUTH_RETIRED ')
+    positions=[data.find(t) for t in tags]
+    checks['ordered_retirement']=all(n>=0 for n in positions) and positions==sorted(set(positions))
+    return {'scope':'normal child installation/readback, live guard calls and resource retirement only; NOT air cipher/MIC, packet count, formal PCM delivery, secure reuse or M4 acceptance',
+            'role':role,'checks':checks,'observation_pass':all(checks.values()),'full_acceptance':False,
+            'records':{'child':c,'auth':a,'material':m,'private':p,'retired':end}}
 
 def wrong_key_observation(data,role,target_role):
     if any(type(v) is not int or v not in (0,1) for v in (role,target_role)):
@@ -79,9 +111,13 @@ def wrong_key_fault_exit_observation(data,role,target_role):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('uart',type=Path)
     p.add_argument('--fault-exit',action='store_true',help='separate strict fault retirement contract; keeps normal-exit verdict')
+    p.add_argument('--child-install',action='store_true',help='normal child installation/guard/retirement observation only')
     p.add_argument('--role',type=int,choices=(0,1),required=True)
-    p.add_argument('--target-role',type=int,choices=(0,1),required=True);a=p.parse_args()
-    result=(wrong_key_fault_exit_observation if a.fault_exit else wrong_key_observation)(a.uart.read_bytes(),a.role,a.target_role)
+    p.add_argument('--target-role',type=int,choices=(0,1));a=p.parse_args()
+    if a.child_install and (a.fault_exit or a.target_role is not None):p.error('child-install excludes wrong-key options')
+    if not a.child_install and a.target_role is None:p.error('wrong-key observation requires --target-role')
+    data=a.uart.read_bytes()
+    result=child_install_observation(data,a.role) if a.child_install else (wrong_key_fault_exit_observation if a.fault_exit else wrong_key_observation)(data,a.role,a.target_role)
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 
 

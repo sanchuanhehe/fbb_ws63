@@ -2597,3 +2597,14 @@ Parent snapshot report extension (2026-11-04)
   not a change to native parent validation or a guarantee against a later race.
   Reproduction/dependencies are the existing build_audio.py, test_host.py and
   test_control suite; offline reanalysis does not operate devices.
+
+Child crypto installation observation (read-only; no flash/reset):
+  python3 tools/ws63_audio/secure_pcm_evidence.py UART --role 0 --child-install
+Use role1 for T. Requires new CHILD_CRYPTO_RETIRED plus actual parent auth/material
+and retirement records. Outputs JSON/exit0 only for one complete protected child
+installation, exercised task/ISR guards and normal resource retirement. Counts
+are calls, not packets or air ACK; no key/IV bytes are exposed. Missing historical
+records fail observation; original control-result is never modified. This does
+not establish encrypted PCM/MIC/recovery/M4 acceptance. Cannot combine with
+wrong-key target/fault-exit options. Test_secure_pcm_evidence includes malformed,
+missing, duplicate, partial-install, unexercised, stale identity and order cases.

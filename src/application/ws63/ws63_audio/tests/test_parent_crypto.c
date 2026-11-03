@@ -83,6 +83,15 @@ static void secure(void)
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_SECURITY && hw_writes==0);
         reg(1)[32]=0;
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
+        ws63_parent_crypto_observation observed;
+        assert(sizeof(observed)<=64);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK);
+        assert(observed.generation==9 && observed.acb==3 && observed.iob==1 && observed.epoch==1 && observed.id==id);
+        assert(observed.attempted==2 && observed.installed==1 && observed.retired==0 && observed.role==role);
+        assert(observed.counters_zero && observed.parent_protection==0xf00 && observed.child_protection==0xf00 && !observed.install_result);
+        ws63_parent_crypto_observation unchanged=observed;
+        irq=1;assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_E_CONTEXT);irq=0;
+        assert(!memcmp(&observed,&unchanged,sizeof(observed)));
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
         for(unsigned i=0;i<16;i++)assert(hw_key[i]==(uint8_t)(p.session_key[i]^((i==0 && role==WS63_AUDIO_PCM_WRONG_KEY_ROLE)?1u:0u)));
         assert(p.session_key[0]==0x71); /* captured parent material unchanged */
@@ -93,19 +102,26 @@ static void secure(void)
         uint32_t words[2];assert(audio_iob_syncword_encode(id,0,words)==AUDIO_OK);
         for(unsigned i=0;i<8;i++)assert(hw_iv[i]==(uint8_t)(p.iv_basis[i]^(i<4?(words[0]>>(8u*i))&255u:0u)));
         irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.isr_checks==1 && observed.task_checks==0 && !observed.live_failures);
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_BUSY && hw_writes==3);
         assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);
         assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);
         child_live=0;assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);
         child_lm_live=0;assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.retired==1);
         assert(ws63_parent_crypto_reserve_iob(3,9,1,id,&again)==AUDIO_E_STATE); /* even after destruction */
         assert(ws63_parent_crypto_reserve_iob(3,9,2,id,&again)==AUDIO_E_SECURITY); /* never reuse ID */
         assert(ws63_parent_crypto_reserve_iob(3,9,2,0,&again)==AUDIO_OK && again>id);
         construct(again,role);assert(ws63_parent_crypto_install_iob(3,9,2,again,1,role)==AUDIO_OK);
         reg(3)[2]=0;assert(ws63_parent_crypto_iob_live(3,9,2,again,1)==AUDIO_E_SECURITY);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.live_failures==1 && observed.first_live_failure==AUDIO_E_SECURITY);
+        p.observation.live_failures=UINT32_MAX;
+        assert(ws63_parent_crypto_iob_live(3,9,2,again,1)==AUDIO_E_SECURITY);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.live_failures==UINT32_MAX && observed.saturated==1);
         assert(!p.sealed && p.fault==AUDIO_E_SECURITY); /* parent cipher loss */
         for(unsigned i=0;i<16;i++)assert(!p.session_key[i]);
         child_live=child_lm_live=0;assert(ws63_parent_crypto_retire_iob(3,9,2,1)==AUDIO_OK);retired(&p);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.retired==2 && observed.installed==2 && observed.generation==9);
     }
     ws63_parent_crypto p={0};reg(3)[2]=0xf00;
     assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
@@ -119,6 +135,8 @@ static void secure(void)
     assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
     assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK);construct(id,0);hw_failure=1;
     assert(ws63_parent_crypto_install_iob(3,9,1,id,1,0)==AUDIO_E_SECURITY && p.iso_active);
+    ws63_parent_crypto_observation observed;
+    assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.attempted==1 && !observed.installed && observed.child_protection==0 && observed.install_result==AUDIO_E_SECURITY);
     assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);child_live=child_lm_live=0;
     assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);retired(&p);hw_failure=0;
 }

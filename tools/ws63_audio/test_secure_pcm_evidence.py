@@ -1,5 +1,47 @@
 import unittest
-from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation
+from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation,child_install_observation
+
+
+def child_trace(role):
+    return (b'[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=7 acb=0 auth=1 encrypted=1 protection=3840 irq=0\n'
+            b'[AUDIOCTRL] PARENT_MATERIAL_READY generation=7 acb=0 algorithm=1 key_seen=1 iv_seen=1 sealed=1 irq=0\n'+
+            f'[AUDIOCTRL] CHILD_CRYPTO_RETIRED result=0 generation=7 epoch=2 id=3 acb=0 iob=1 role={role} attempted=1 installed=1 retired=1 parent_protection=3840 child_protection=3840 counters_zero=1 install_result=0 task_checks=12 isr_checks=30 live_failures=0 first_live_failure=0 saturated=0 irq=0\n'.encode()+
+            b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=7 fault=0 cleared=1 irq=0\n'
+            b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=7 fault=0 notification_error=0 irq=0\n')
+
+
+class ChildInstallEvidence(unittest.TestCase):
+    def test_distinct_installation_not_pcm_or_air_acceptance(self):
+        for role in (0,1):
+            r=child_install_observation(child_trace(role),role)
+            self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+            self.assertFalse(child_install_observation(child_trace(role),1-role)['observation_pass'])
+        self.assertFalse(child_install_observation(trace(0,0),0)['observation_pass'])
+
+    def test_failed_partial_or_unexercised_lifetimes(self):
+        raw=child_trace(0)
+        for old,new in ((b'attempted=1',b'attempted=0'),(b'installed=1',b'installed=2'),
+                        (b'retired=1',b'retired=0'),(b'counters_zero=1',b'counters_zero=0'),
+                        (b'child_protection=3840',b'child_protection=256'),
+                        (b'parent_protection=3840',b'parent_protection=0'),
+                        (b'install_result=0',b'install_result=-8'),(b'task_checks=12',b'task_checks=0'),
+                        (b'isr_checks=30',b'isr_checks=0'),(b'live_failures=0',b'live_failures=1'),
+                        (b'first_live_failure=0',b'first_live_failure=-8'),(b'saturated=0',b'saturated=1'),
+                        (b'cleared=1',b'cleared=0'),(b'fault=0',b'fault=-8'),(b'key_seen=1',b'key_seen=0'),
+                        (b'encrypted=1',b'encrypted=0'),(b'iob=1',b'iob=0'),(b'id=3',b'id=0'),
+                        (b'epoch=2',b'epoch=0'),(b'generation=7',b'generation=8')):
+            with self.subTest(old=old):self.assertFalse(child_install_observation(raw.replace(old,new,1),0)['observation_pass'])
+
+    def test_missing_duplicate_malformed_and_out_of_order(self):
+        raw=child_trace(0)
+        for line in raw.splitlines(keepends=True):
+            for bad in (raw.replace(line,b''),raw+line):self.assertFalse(child_install_observation(bad,0)['observation_pass'])
+        for bad in (raw.replace(b'installed=1',b'installed=bad'),raw.replace(b'installed=1',b'installed=1 installed=1')):
+            self.assertFalse(child_install_observation(bad,0)['observation_pass'])
+        lines=raw.splitlines(keepends=True);lines[-2],lines[-3]=lines[-3],lines[-2]
+        self.assertFalse(child_install_observation(b''.join(lines),0)['observation_pass'])
+        for role in (True,2,None):
+            with self.assertRaises(ValueError):child_install_observation(raw,role)
 
 
 def trace(role,target):

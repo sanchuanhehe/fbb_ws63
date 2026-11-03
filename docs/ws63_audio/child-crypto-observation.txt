@@ -1,0 +1,80 @@
+Child crypto installation and retirement observation — 2026-11-04
+================================================================
+M0-M5 remains ACTIVE. Source base a7458f885; this milestone fills a missing
+non-secret hardware observation between parent authentication and formal PCM.
+It does not enable secure recovery, change wire/security policy or declare M4.
+
+The existing install path already checks an authenticated/protected parent,
+reserved child identity/transaction, native child type/role, zero TX/RX counters,
+then calls native key/IV/cipher setters before scheduler publication. It checks
+actual child SED protection readback; later task/ISR live guards check identities
+and protections. Previously only parent readiness and private erasure were
+reported. No inference from parent encryption alone can certify child encryption.
+
+Implementation
+--------------
+ws63_parent_crypto_observation retains only generation, logical child ID/epoch,
+parent/child handles, role, installation attempts/success/retirement counts,
+protection bits, initial-zero-counter check, task/ISR live-call counts, failures
+and saturation. No key, IV, derived mask, payload or native pointer is included.
+The existing checked conditions supply observations; ISR adds bounded saturating
+counters, no additional MMIO traversal, heap allocation or application callback.
+Counters are calls, not packets. First live failure remains sticky in the record;
+overflow saturates and invalidates complete accounting. Actual runtime result
+and ownership behavior are unchanged. Failed/partial installs are observable
+and still retain native ownership until existing retirement proves safe.
+
+Task-only getter copies from retained parent workspace after private erasure.
+CHILD_CRYPTO_RETIRED is emitted once by a separate noinline report after successful
+parent retirement. It is not per-frame logging. A parent that cannot retire does
+not get a manufactured report. Multiple child installs remain visible in counts,
+while the current offline normal contract deliberately covers one child lifetime.
+
+secure_pcm_evidence.py --child-install --role 0/1 checks unique complete records,
+same parent identity, actual parent material readiness, protected installation,
+zero initial counters, task and ISR guard exercise, no hidden faults/saturation,
+normal child/private retirement and log order. Missing historical data means
+not proved, never retroactive success. Wrong-key observers keep their separate
+contracts. No original control-result or overall gate is changed.
+
+Proof boundary
+--------------
+Successful native setters/readback and live guards do not prove air ciphertext,
+correct MIC implementation, isolated MIC rejection, key entropy/non-reuse, all
+late producers fenced, or every PCM delivered. Formal callback/content evidence,
+resource accounting, TX UNCONFIRMED status, wrong-key rejection, calibrated timing
+and original M0-M5 gates remain independent. No recovery/build guard is removed.
+The full late-security-producer fence and actual native SM expiry are next work;
+normal fresh-auth cancellation alone does not prove them.
+
+Verification at implementation commit (not yet hardware)
+--------------------------------------------------------
+Artifacts under artifacts/ws63-audio:
+- host-child-crypto-observation-20261104-r2:133/133 ASan+UBSan groups PASS.
+  Tests run actual C ownership code: successful both-role installation, partial
+  cipher-enable failure, duplicate/BUSY attempts, original wrong-key variants,
+  ISR getter refusal/unchanged output, failed live guards, counter saturation,
+  native-environment retirement and observations retained after key erasure.
+- child-crypto-tool-tests-20261104-r1.log:26 tests PASS including new negative
+  evidence cases and existing wrong-key/parent observers.
+- build-child-crypto-node{1,2}-20261104-r2:SDK and final-link audits PASS;
+  child_crypto_report -> ws63_parent_crypto_observe checked in each final ELF.
+  Signed node1:b687f1f08c3b5a8a21837d9fb62a511f23e76ea4b4acec264dfee99432a0af32
+  Signed node2:af08cb2117ff02d653986240a7b2e854453abeb41f30a843bbf81d6ba4701031
+- build-child-crypto-plain-node1-20261104-r1:SDK PASS, child-report marker absent.
+- stack-child-crypto-20261104-r2:SRAM inputs83164B,writable83150B,non-SRAM
+  code/RO133780B. Selected OPEN entry sum2512B, control_poll336B, report64B,
+  getter16B, install64B, live64B. These are static reservations, not whole-stack,
+  vendor/heap/EM budgets or hardware peaks. Earlier r1 kept as evidence; moving
+  reporting to noinline did NOT eliminate the observed32B OPEN increase versus
+  the prior2480B baseline. No claim that the exact compiler allocation cause is
+  proved. Current8KiB/7KiB engineering margin still requires runtime measurements.
+
+Reproduction (new output names; these commands never flash/reset):
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence test_parent_auth_evidence
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --pcm-secure --pcm-layout-capture --pcm-tx-align4 --parent-fresh-pair --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+Use node2 for peer. GPIO tracing omitted; baseline320B/10ms/60ms unchanged.
+ python3 tools/ws63_audio/secure_pcm_evidence.py UART --role 0 --child-install
+This returns observation JSON; exit0 is only the narrow installation contract.
+Use original control_campaign/analyze_control separately for formal PCM results.

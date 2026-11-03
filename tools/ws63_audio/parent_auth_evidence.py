@@ -191,6 +191,7 @@ def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=Fa
             'bind_private_material': ('ws63_parent_auth_arm','ws63_parent_crypto_bind'),
             'confirm_private_material': ('ws63_parent_auth_poll','ws63_parent_crypto_seal'),
             'retire_private_material': ('ws63_parent_auth_retire','ws63_parent_crypto_retire'),
+            'deferred_child_snapshot': ('child_crypto_report','ws63_parent_crypto_observe'),
             'native_selected_key_input': ('lm_gle_acb_retrieve_sk','__wrap_encrypt_set_ccmctr_session_key'),
             'key_keeps_rom_setter': ('__wrap_encrypt_set_ccmctr_session_key','encrypt_set_ccmctr_session_key'),
             'iv_keeps_native_adjustment': ('lm_gle_acb_set_iv','native_lm_gle_acb_set_iv'),

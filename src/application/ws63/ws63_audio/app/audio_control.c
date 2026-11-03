@@ -577,12 +577,22 @@ static void pair_removed(const sle_addr_t *peer,errcode_t status)
     control_event_ready();
 }
 #endif
+static __attribute__((noinline)) void child_crypto_report(void)
+{
+    static ws63_parent_crypto_observation co;
+    audio_result cr=ws63_parent_crypto_observe(&parent_auth.material,&co);
+    osal_printk("[AUDIOCTRL] CHILD_CRYPTO_RETIRED result=%d generation=%u epoch=%u id=%u acb=%u iob=%u role=%u attempted=%u installed=%u retired=%u parent_protection=%u child_protection=%u counters_zero=%u install_result=%d task_checks=%u isr_checks=%u live_failures=%u first_live_failure=%d saturated=%u scope=installation-and-live-checks-not-air-proof irq=0\r\n",
+        cr,co.generation,co.epoch,co.id,co.acb,co.iob,co.role,co.attempted,co.installed,co.retired,
+        co.parent_protection,co.child_protection,co.counters_zero,co.install_result,co.task_checks,co.isr_checks,
+        co.live_failures,co.first_live_failure,co.saturated);
+}
 static audio_result parent_auth_retired(void)
 {
     if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
     audio_result r=ws63_parent_auth_retire(&parent_auth);
     if(r==AUDIO_OK && !parent_auth_reported) {
         parent_auth_reported=1;
+        child_crypto_report();
         static ws63_native_sm_timer_stats st;ws63_native_sm_timer_get_stats(&st);
         osal_printk("[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=%u created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u freed=%u owner=%ld scope=owned-SM-timers-not-full-generation irq=0\r\n",
             parent_auth.generation,st.created,st.create_failed,st.queued,st.executed,st.cancelled,st.deleted,st.stale,st.failures,st.pending,st.high,st.freed,st.owner_tid);

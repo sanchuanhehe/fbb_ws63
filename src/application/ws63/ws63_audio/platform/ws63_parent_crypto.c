@@ -52,6 +52,14 @@ static void erase(ws63_parent_crypto *p)
     for(unsigned i=0;i<sizeof(p->iv_basis);i++)v[i]=0;
     p->sealed=0;
 }
+static void count(ws63_parent_crypto_observation *o,uint32_t *value)
+{ if(*value==UINT32_MAX)o->saturated=1;else ++*value; }
+audio_result ws63_parent_crypto_observe(const ws63_parent_crypto *p,ws63_parent_crypto_observation *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!p || !out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();*out=p->observation;osal_irq_restore(k);return AUDIO_OK;
+}
 static audio_result invalidate(ws63_parent_crypto *p,audio_result r)
 {
     if(!p->fault)p->fault=r;
@@ -65,7 +73,8 @@ audio_result ws63_parent_crypto_bind(ws63_parent_crypto *p,uint16_t acb,uint32_t
     if(p->bound || p->retired || p->fault)r=AUDIO_E_STATE;
     else if(owner)r=AUDIO_E_BUSY;
     else if(!ws63_native_llcp_parent_alive(acb,generation))r=AUDIO_E_STALE;
-    else { p->acb=acb;p->generation=generation;p->bound=1;owner=p; }
+    else { p->acb=acb;p->generation=generation;p->bound=1;owner=p;
+        p->observation.generation=generation;p->observation.acb=acb; }
     osal_irq_restore(k);return r;
 }
 /* IRQ-bounded copies only: no allocations, application callbacks or Host
@@ -223,6 +232,8 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(role>1 || iob==acb || !epoch)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
     volatile uint16_t *s=sed(iob);void *env=s?evt_task_comm_env_get(iob):NULL;uint32_t mask=0;
+    ws63_parent_crypto_observation *o=p && p->acb==acb && p->generation==gen?&p->observation:NULL;
+    if(o)count(o,&o->attempted);
     if(r==AUDIO_OK && (p->claim_epoch!=epoch || p->claim_id!=id))r=AUDIO_E_STALE;
     if(r==AUDIO_OK && p->iso_active)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && p->claim_installed)r=AUDIO_E_STATE;
@@ -234,6 +245,8 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(r==AUDIO_OK) {
         /* Ownership precedes writes. Never reset a live counter on retries. */
         p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
+        o->epoch=epoch;o->id=id;o->iob=iob;o->role=role;o->counters_zero=1;
+        o->parent_protection=0xf00u; /* live_parent just verified these exact bits */
         uint8_t iv[8];
         for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
         for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
@@ -251,8 +264,11 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         encrypt_set_ccmctr_initial_vector(p->algorithm,iob,iv);
         encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);
         volatile uint8_t *v=iv;for(unsigned i=0;i<8;i++)v[i]=0;
-        if((s[2]&0xf00u)!=0xf00u)r=invalidate(p,AUDIO_E_SECURITY);
+        o->child_protection=s[2]&0xf00u;
+        if(o->child_protection!=0xf00u)r=invalidate(p,AUDIO_E_SECURITY);
+        else count(o,&o->installed);
     }
+    if(o)o->install_result=r;
     osal_irq_restore(k);return r;
 }
 audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoch,
@@ -265,6 +281,11 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
        p->claim_id!=id || !s || !p->iso_env || evt_task_comm_env_get(iob)!=p->iso_env ||
        em_get_sed_type(iob)!=9 || (s[2]&0xf00u)!=0xf00u ||
        s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16)))r=AUDIO_E_SECURITY;
+    if(p && p->acb==acb && p->generation==gen) {
+        ws63_parent_crypto_observation *o=&p->observation;
+        count(o,osal_in_interrupt()?&o->isr_checks:&o->task_checks);
+        if(r!=AUDIO_OK) { count(o,&o->live_failures);if(!o->first_live_failure)o->first_live_failure=r; }
+    }
     osal_irq_restore(k);return r;
 }
 audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint16_t iob)
@@ -273,7 +294,7 @@ audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t gen,uint32_t ep
     if(!p || p->acb!=acb || p->generation!=gen || p->claim_epoch!=epoch ||
        !p->iso_active || p->iso_handle!=iob)r=AUDIO_E_STALE;
     else if(evt_task_comm_env_get(iob) || lm_comm_get_desc_env(iob))r=AUDIO_E_BUSY;
-    else { p->iso_active=0;p->iso_env=NULL; }
+    else { p->iso_active=0;p->iso_env=NULL;count(&p->observation,&p->observation.retired); }
     osal_irq_restore(k);return r;
 }
 
