@@ -157,6 +157,27 @@ audio_result audio_pcm_decode_config(const uint8_t *tlv, size_t length, audio_pc
 audio_result audio_pcm_check_peer(const uint8_t *tlv, size_t length, const audio_pcm_format *format);
 
 typedef enum { AUDIO_PCM_ZERO, AUDIO_PCM_RAMP, AUDIO_PCM_RANDOM, AUDIO_PCM_SINE } audio_pcm_pattern;
+/* Compact signed LE integer layout, independent of advertised codec/radio
+ * capabilities and AUDIO_MAX_SDU. Supports16/24/32bits, one/two interleaved
+ * channels; never includes32bit DMA padding for24bit PCM. Exact integral
+ * sample count and sdu_bytes are required. Measurement is not CONFIGURE. */
+typedef struct {
+    uint32_t samples_per_channel;
+    uint16_t frame_bytes;
+    uint8_t sample_bytes,channels;
+} audio_pcm_layout;
+audio_result audio_pcm_measure_layout(const audio_pcm_format *,audio_pcm_layout *);
+/* first_sample is per-channel sample time; scalar word index is
+ * first_sample*channels+channel. Refuse counter overflow before writing.
+ * All inputs/output must not overlap. Failure leaves the destination intact.
+ * Existing audio_pcm_validate/codec capabilities remain the deployed subset. */
+audio_result audio_pcm_generate_frame(const audio_pcm_format *,audio_pcm_pattern,
+    uint32_t seed,uint64_t first_sample,uint8_t *out,size_t capacity);
+/* No frame-sized scratch/copy. Content mismatch reports its first byte and
+ * AUDIO_E_DATA; success reports SIZE_MAX. Other failures leave index intact.
+ * Digital pattern verification only, not transport CRC or callback proof. */
+audio_result audio_pcm_verify_frame(const audio_pcm_format *,audio_pcm_pattern,
+    uint32_t seed,uint64_t first_sample,const uint8_t *pcm,size_t length,size_t *first_mismatch);
 /* Stateless indexed samples: reproducible across losses/role exchange. Seed is
  * out-of-band test configuration, never a private header in the PCM SDU. */
 audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64_t first_sample,

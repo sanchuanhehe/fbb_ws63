@@ -99,15 +99,27 @@ audio_result audio_pcm_check_peer(const uint8_t *data, size_t length, const audi
     return AUDIO_OK;
 }
 
-audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64_t sample,
-                                uint8_t *out, size_t bytes)
+audio_result audio_pcm_measure_layout(const audio_pcm_format *f,audio_pcm_layout *out)
+{
+    if(!f || !out)return AUDIO_E_ARGUMENT;
+    if(!f->sample_rate_hz || !f->interval_us || f->signed_samples!=1 || f->little_endian!=1 ||
+       (f->bits!=16 && f->bits!=24 && f->bits!=32) || (f->channels!=1 && f->channels!=2))
+        return AUDIO_E_UNSUPPORTED;
+    uint64_t numerator=(uint64_t)f->sample_rate_hz*f->interval_us;
+    if(numerator%1000000u)return AUDIO_E_UNSUPPORTED;
+    uint64_t samples=numerator/1000000u,bytes=samples*f->channels*(f->bits/8u);
+    if(!samples || samples>UINT32_MAX || bytes>UINT16_MAX || bytes!=f->sdu_bytes)
+        return AUDIO_E_UNSUPPORTED;
+    audio_pcm_layout p={(uint32_t)samples,(uint16_t)bytes,(uint8_t)(f->bits/8u),f->channels};
+    *out=p;return AUDIO_OK;
+}
+
+static uint32_t sample_word(audio_pcm_pattern pattern,uint32_t seed,uint64_t sample,unsigned bits)
 {
     static const int16_t sine[] = {0,12539,23170,30273,32767,30273,23170,12539,
                                   0,-12539,-23170,-30273,-32767,-30273,-23170,-12539};
-    if (!out || bytes % 2 || pattern > AUDIO_PCM_SINE || pattern < AUDIO_PCM_ZERO) { return AUDIO_E_ARGUMENT; }
-    for (size_t i=0; i<bytes; i+=2, ++sample) {
-        uint32_t x = 0;
-        switch (pattern) {
+    uint32_t x=0;
+    switch(pattern) {
         case AUDIO_PCM_ZERO: break;
         case AUDIO_PCM_RAMP: x = (uint32_t)sample; break;
         case AUDIO_PCM_RANDOM:
@@ -115,8 +127,58 @@ audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64
             x ^= x >> 16; x *= UINT32_C(0x7feb352d);
             x ^= x >> 15; x *= UINT32_C(0x846ca68b); x ^= x >> 16;
             break;
-        case AUDIO_PCM_SINE: x = (uint16_t)sine[sample % 16]; break;
+        /* Shift unsigned two's-complement bits, never a negative signed value. */
+        case AUDIO_PCM_SINE: x=(uint32_t)(int32_t)sine[sample%16]<<(bits-16u);break;
+    }
+    return x;
+}
+
+static audio_result frame_layout(const audio_pcm_format *f,audio_pcm_pattern pattern,
+    uint64_t first,audio_pcm_layout *layout)
+{
+    if(pattern<AUDIO_PCM_ZERO || pattern>AUDIO_PCM_SINE)return AUDIO_E_ARGUMENT;
+    audio_result r=audio_pcm_measure_layout(f,layout);if(r!=AUDIO_OK)return r;
+    uint64_t maximum=(UINT64_MAX-(layout->channels-1u))/layout->channels;
+    if(first>maximum || layout->samples_per_channel-1u>maximum-first)return AUDIO_E_ARGUMENT;
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_generate_frame(const audio_pcm_format *f,audio_pcm_pattern pattern,
+    uint32_t seed,uint64_t first,uint8_t *out,size_t capacity)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    audio_pcm_layout p;audio_result r=frame_layout(f,pattern,first,&p);if(r!=AUDIO_OK)return r;
+    if(capacity<p.frame_bytes)return AUDIO_E_QUEUE_FULL;
+    uint64_t scalar=first*p.channels;
+    for(size_t i=0;i<p.frame_bytes;i+=p.sample_bytes,++scalar) {
+        uint32_t x=sample_word(pattern,seed,scalar,(unsigned)p.sample_bytes*8u);
+        for(unsigned n=0;n<p.sample_bytes;n++)out[i+n]=(uint8_t)(x>>(8u*n));
+    }
+    return AUDIO_OK;
+}
+
+audio_result audio_pcm_verify_frame(const audio_pcm_format *f,audio_pcm_pattern pattern,
+    uint32_t seed,uint64_t first,const uint8_t *pcm,size_t length,size_t *mismatch)
+{
+    if(!pcm || !mismatch)return AUDIO_E_ARGUMENT;
+    audio_pcm_layout p;audio_result r=frame_layout(f,pattern,first,&p);if(r!=AUDIO_OK)return r;
+    if(length!=p.frame_bytes)return AUDIO_E_ARGUMENT;
+    uint64_t scalar=first*p.channels;
+    for(size_t i=0;i<length;i+=p.sample_bytes,++scalar) {
+        uint32_t x=sample_word(pattern,seed,scalar,(unsigned)p.sample_bytes*8u);
+        for(unsigned n=0;n<p.sample_bytes;n++)if(pcm[i+n]!=(uint8_t)(x>>(8u*n))) {
+            *mismatch=i+n;return AUDIO_E_DATA;
         }
+    }
+    *mismatch=SIZE_MAX;return AUDIO_OK;
+}
+
+audio_result audio_pcm_generate(audio_pcm_pattern pattern, uint32_t seed, uint64_t sample,
+                                uint8_t *out, size_t bytes)
+{
+    if (!out || bytes % 2 || pattern > AUDIO_PCM_SINE || pattern < AUDIO_PCM_ZERO) { return AUDIO_E_ARGUMENT; }
+    for (size_t i=0; i<bytes; i+=2, ++sample) {
+        uint32_t x=sample_word(pattern,seed,sample,16);
         out[i] = (uint8_t)x; out[i+1] = (uint8_t)(x >> 8);
     }
     return AUDIO_OK;
