@@ -891,3 +891,16 @@ WS63实际实现位置为parent_auth/parent_crypto/native_channel/native_tx；�
 ROM和实际SED，不移植Hi3322偏移。新secure profile、epoch、前置鉴权及验证结果
 见[secure-pcm-entry.txt](secure-pcm-entry.txt)。107主机模型与SDK构建不属于硬件
 证据；TX仍UNCONFIRMED，credit安全退休后归还，原M0～M5门槛不变。
+
+2026-11-03 WS63-only fault-retirement hardware follow-up (de10bbcdd):
+The H10–H13 distinction between completion outcome, resource release and disconnect
+reporting is now exercised on G305/T301 with a wrong child key. Native programmed/
+returned/collected98/98/98 and97/97/97, free2 on both; formal payload0 with actual
+RX errors. The native pool gate reports FAULTED after all owned pools retire,
+then control/endpoint retirement follows; private copy cleared, faults preserved.
+Strict fault-exit observation passes both, normal-session/full acceptance does not.
+This neither assigns Hi3322 flag meanings to WS63 nor proves full SM cancellation,
+automatic reconnect or audio latency. Implementation: audio_service_session.c
+media_quiescent, native_tx completion ownership, audio_control fault retirement.
+Raw logs/firmware/limits: secure-pcm-entry.txt and
+artifacts/ws63-audio/fault-retirement-hardware-evidence-20261103-r1.

@@ -615,3 +615,48 @@ node1 d770818b744a991882d2c3fc55b2fc7f02ef8c796288573d85c3afbe88b87526
 node2 2b9d125e06c96aaf817623c900cd5178fcfb18abf157a2f30cfa96f1dc868e44
 证据归档fault-retirement-candidate-evidence-20261103-r1。硬件待测，保持原G305/T301
 映射与目标G错误密钥。未改变PCM/时隙/credit数/播放缓存/原始总验收门槛。
+
+错误密钥故障退休硬件阶段（de10bbcdd，G305/T301）
+-----------------------------------------------
+control-fault-retirement-g-20261103-r1完整采集45.1527s，终止原因observation_deadline。
+固件仍是上一节两SHA256（node1 d770818b.../node2 2b9d125e...）；两端烧录及复位
+工具均exit0，实际源快照audio_service_session.c与de10bbcdd实现相同。采集时HEAD
+为d34e0194（仅新增外设记录/工具）。没有在本轮改PCM、RX载荷、时隙、credit数量、
+60ms缓存或验收器。外设I2C/I2S未运行；音频模块在301不等于真实音频通过。
+
+严格fault-exit-v1观察两端PASS，默认正常退出观察及control-result仍FAIL，
+full_acceptance始终false。实际硬件事实：
+- G305注入错误子密钥1次，T301不注入。正常父链显示auth/encrypted1、protection
+  0xf00，auth_seen0/initial authenticated路径，不称为本轮重新配对认证成功。
+- G/T原生提交/编程/退休/Host取完成分别98/98/98/98与97/97/97/97；free2，
+  queued/inflight/done均0。此计数证明本轮资源周转，不证明空口成功。
+- 原生RX descriptors两端122；errors99/98，error_or32985/32984；载荷
+  queued/delivered/released/used/overflow/invalid/stale均0。正式received/bad/
+  duplicate/consumed均0。由实际TX尝试及RX错误配合无载荷交付，支持本轮错误
+  子密钥拒绝观察；不将未知位命名为MIC位，也不证明孤立MIC损坏或重放防护。
+- 新SERVICE_CHANNEL_FAULT_RETIRED两端generation/epoch1、state6(FAULTED)、
+  native_retired1、fault=-3/native_fault=-9；native/tx/rx/associated/queued/
+  inflight/rx_used/TXPD/buffers/tx_queued/tx_inflight/tx_done均0，parent_alive0。
+- 顺序为故障原生退休→FAULT_CONTROL_RETIRED→REARM_POOLS→REARM_RETIRED；
+  后者公开TX/RX0、credit2、core_generation2、fault=-8、state=parked。
+  随后私有材料cleared1且fault=-9；所有相关代次保持一致。没有清fault假报成功。
+- Host栈已覆盖配置、OPEN、START、故障与清理观察点，实测peak2968/8192，
+  overflow0；不代表所有安全/ROM/异常调用路径完整上界。
+
+业务配置3s，但约100个周期后故障退出，不计为3s持续PCM通过。没有进行本轮
+角色交换、正常成功会话、远端复位后恢复或普通SLE完整回归。端点明确
+reconnect=not_started；完整厂商SM资源和迟到生产者仍未证明静止，新安全代次
+仍禁止复用。不能因本轮池归零就解除build_audio的secure+recovery限制。
+
+原始日志/烧录metadata/新旧观察器结果/完整性校验：
+artifacts/ws63-audio/fault-retirement-hardware-evidence-20261103-r1。
+复现（不得覆盖旧目录；先烧录本节配套候选）：
+  python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-fault-retirement-node1-20261103-r1 --node2-build artifacts/ws63-audio/build-fault-retirement-node2-20261103-r1 --client-serial 23121305 --seconds 45 --full-window
+  python3 tools/ws63_audio/secure_pcm_evidence.py NEW/23121305.uart.bin --role 0 --target-role 0 --fault-exit
+  python3 tools/ws63_audio/secure_pcm_evidence.py NEW/23121301.uart.bin --role 1 --target-role 0 --fault-exit
+工具依赖与烧录/复位副作用见tools/ws63_audio/README.txt。历史FAIL不改写。
+
+下一具体工作：补安全FSM命令与轻量定时器的代次所有权/取消/迟到屏障，再允许
+新鉴权代次及自动重连。已有审计security-abi.txt明确指出共享FSM不能全局销毁，
+link_release的timer_del_lite返回参数所有权及已排队timer_rtx须继续独立验证；
+不得把adapter/private-copy退休升级为整个SM退休。M0～M5其余门槛不变。
