@@ -719,10 +719,10 @@ static void log_parent(unsigned sample,const ws63_iob_parent *parent,audio_resul
     log_hex(wire,parent->llcp_map,sizeof(parent->llcp_map));
     log_hex(sed,parent->sed_map,sizeof(parent->sed_map));
     const audio_radio_reference *r=&parent->reference;
-    osal_printk("[AUDIOCTRL] PARENT sample=%u acb=%u generation=%u role=%u seq=%u interval=%u duration88=%u duration92=%u timeout_native=%u addr_type=%u peer=%s wire_map=%s sed_map=%s revalidated=1 prior_result=%d irq=%d\r\n",
+    osal_printk("[AUDIOCTRL] PARENT sample=%u acb=%u generation=%u role=%u seq=%u interval=%u duration88=%u duration92=%u timeout_native=%u addr_type=%u peer=%s wire_map=%s sed_map=%s protection=%u map_pending=%u revalidated=1 prior_result=%d irq=%d\r\n",
         sample,parent->acb,r->generation,r->role,r->sequence,r->interval_ticks,
         parent->duration_88_ticks,parent->duration_92_ticks,parent->timeout_native,
-        parent->address_type,peer,wire,sed,prior,osal_in_interrupt());
+        parent->address_type,peer,wire,sed,parent->protection,parent->map_pending,prior,osal_in_interrupt());
 }
 static void print_clock_reference(unsigned sample,const ws63_iob_parent *parent,
     const audio_radio_instant *target,uint32_t age_us,audio_result prior)

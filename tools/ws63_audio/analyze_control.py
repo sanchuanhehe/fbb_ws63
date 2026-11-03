@@ -37,18 +37,28 @@ def parent_context_checks(data,node,role,acb,references,interval_ticks=80):
     if type(interval_ticks) is not int or interval_ticks not in (80,160):raise ValueError("unknown parent observation interval")
     pattern=(rb'PARENT sample=(\d+) acb=(\d+) generation=(\d+) role=(\d+) seq=(\d+) '
              rb'interval=(\d+) duration88=(\d+) duration92=(\d+) timeout_native=(\d+) addr_type=(\d+) '
-             rb'peer=([0-9a-f]{12}) wire_map=([0-9a-f]{20}) sed_map=([0-9a-f]{20}) revalidated=1 prior_result=(-?\d+) irq=0\r?\n')
+             rb'peer=([0-9a-f]{12}) wire_map=([0-9a-f]{20}) sed_map=([0-9a-f]{20})'
+             rb'(?: protection=(\d+) map_pending=(\d+))? revalidated=1 prior_result=(-?\d+) irq=0\r?\n')
     names=('sample','acb','generation','role','sequence','interval','duration88','duration92','timeout_native','addr_type')
     rows=[]
     for row in re.findall(pattern,data):
         values=dict(zip(names,map(int,row[:10])))
         values.update(zip(('peer','wire_map','sed_map'),(x.decode() for x in row[10:13])))
-        values['prior_result']=int(row[13])
+        if row[13]:values.update(protection=int(row[13]),map_pending=int(row[14]))
+        values['prior_result']=int(row[15])
         rows.append(values)
     checks={'parent_count':len(rows)==2 and data.count(b'PARENT ')==2,
             'parent_fields':False,'parent_maps':False,'parent_revalidation':False,
+            'parent_configuration_fields':False,
             'parent_retired':len(re.findall(rb'PARENT_RETIRED result=-3\r?\n',data))==1 and data.count(b'PARENT_RETIRED ')==1}
     if len(rows)==2 and len(references)==2:
+        # Old captures do not contain these native-compared fields. Preserve
+        # their old checks; never invent values or explain a stale result from
+        # missing evidence. Mixed/invalid new records fail closed.
+        extended=['protection' in p for p in rows]
+        checks['parent_configuration_fields']=(not any(extended) or all(extended) and all(
+            0<=p['protection']<=0x0f00 and not p['protection']&~0x0f00 and
+            p['map_pending'] in (0,1) for p in rows))
         checks['parent_fields']=all(
             p['sample']==n+1 and p['acb']==acb and p['generation']==1 and p['role']==role and
             p['sequence']==references[n]['sequence'] and p['interval']==references[n]['interval']==interval_ticks and
@@ -57,7 +67,7 @@ def parent_context_checks(data,node,role,acb,references,interval_ticks=80):
         checks['parent_maps']=all(int(p['sed_map'],16)!=0 and
             native_sed_map(bytes.fromhex(p['wire_map'])).hex()==p['sed_map'] for p in rows)
         stable=tuple(k for k in rows[0] if k not in ('sample','sequence','prior_result'))
-        changed=any(rows[0][k]!=rows[1][k] for k in stable)
+        changed=any(rows[0][k]!=rows[1].get(k) for k in stable)
         checks['parent_revalidation']=rows[0]['prior_result']==0 and rows[1]['prior_result']==(-7 if changed else 0)
     return checks,rows
 

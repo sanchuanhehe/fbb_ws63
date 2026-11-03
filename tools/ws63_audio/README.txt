@@ -2588,3 +2588,12 @@ or retained resources fail. Does not rewrite historical control-result.json.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence
 Firmware gate and host counterexamples: test_host.py NEW --sanitize. See
 secure-pcm-entry.txt for the correction to the prior missed REARM_POOLS record.
+
+Parent snapshot report extension (2026-11-04)
+  PARENT includes protection/map_pending copied with the original snapshot.
+  analyze_control.py accepts either two old records or two complete new records;
+  mixed/invalid fields fail, new fields participate in configuration comparison.
+  Old unexplained STALE results remain failures. This is diagnostic evidence,
+  not a change to native parent validation or a guarantee against a later race.
+  Reproduction/dependencies are the existing build_audio.py, test_host.py and
+  test_control suite; offline reanalysis does not operate devices.

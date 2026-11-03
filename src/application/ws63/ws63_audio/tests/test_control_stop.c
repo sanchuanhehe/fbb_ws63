@@ -314,23 +314,24 @@ int main(void)
     timing_capture();
     protocol_commission_and_observer();
     reset();
-    ws63_iob_parent logged={.acb=0,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
+    ws63_iob_parent logged={.acb=0,.protection=3840,.map_pending=1,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
         .peer={2,0x63,0,0,0,2},.llcp_map={0xfe,0xff,0xbf,0xff,0xff,0xff,0xff,0xff,0xff,0x3f},
         .sed_map={0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x0f},
         .reference={.generation=1,.role=0,.sequence=148,.interval_ticks=80}};
     ws63_iob_parent unchanged=logged;
     capture_parent=1;log_parent(2,&logged,AUDIO_OK);capture_parent=0;
     assert(parent_print_calls==1 && !memcmp(&logged,&unchanged,sizeof(logged)));
-    assert(!strcmp(parent_record,"[AUDIOCTRL] PARENT sample=2 acb=0 generation=1 role=0 seq=148 interval=80 duration88=8 duration92=8 timeout_native=500 addr_type=0 peer=026300000002 wire_map=feffbfffffffffffff3f sed_map=ffffffffffffffffff0f revalidated=1 prior_result=0 irq=0\r\n"));
+    assert(!strcmp(parent_record,"[AUDIOCTRL] PARENT sample=2 acb=0 generation=1 role=0 seq=148 interval=80 duration88=8 duration92=8 timeout_native=500 addr_type=0 peer=026300000002 wire_map=feffbfffffffffffff3f sed_map=ffffffffffffffffff0f protection=3840 map_pending=1 revalidated=1 prior_result=0 irq=0\r\n"));
     /* Wide counters and non-ASCII high bytes remain bounded and terminated.
      * These are not admitted radio parameters or hardware console tests. */
+    logged.protection=UINT16_MAX;logged.map_pending=UINT8_MAX;
     logged.reference.generation=UINT32_MAX;logged.reference.sequence=UINT32_MAX;
     logged.duration_88_ticks=UINT32_MAX;logged.duration_92_ticks=UINT32_MAX;
     memset(logged.peer,0x80,sizeof(logged.peer));memset(logged.llcp_map,0,sizeof(logged.llcp_map));
     memset(logged.sed_map,0xab,sizeof(logged.sed_map));
     capture_parent=1;log_parent(UINT32_MAX,&logged,AUDIO_E_STALE);capture_parent=0;
     assert(parent_print_calls==2 && strstr(parent_record,"generation=4294967295"));
-    assert(strstr(parent_record,"peer=808080808080 wire_map=00000000000000000000 sed_map=abababababababababab revalidated=1 prior_result=-7 irq=0\r\n"));
+    assert(strstr(parent_record,"peer=808080808080 wire_map=00000000000000000000 sed_map=abababababababababab protection=65535 map_pending=255 revalidated=1 prior_result=-7 irq=0\r\n"));
     assert(ws63_audio_control_request_stop()==AUDIO_E_STATE && !wakes && !stop_requested);
     ws63_audio_control_init();assert(control_initialized && stage==1 && registrations==5);
     assert(reconnect.phase==AUDIO_RECONNECT_IDLE && !stop_requested);

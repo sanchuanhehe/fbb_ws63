@@ -409,6 +409,24 @@ class ControlEvidence(unittest.TestCase):
             log+=b'[AUDIOCTRL] PARENT_RETIRED result=-3\n'
             check=lambda data: all(parent_context_checks(data,node,role,3,refs)[0].values())
             self.assertTrue(check(log))
+            full=log.replace(b' revalidated=',b' protection=0 map_pending=0 revalidated=')
+            self.assertTrue(check(full))
+            # Actual native comparison includes protection and pending map
+            # procedure, even when all the older printed fields are unchanged.
+            for field,value in ((b'protection',b'3840'),(b'map_pending',b'1')):
+                split=full.index(b'[AUDIOCTRL] PARENT sample=2')
+                changed=full[:split]+full[split:].replace(field+b'=0',field+b'='+value,1)
+                self.assertFalse(check(changed))
+                changed=changed[:split]+changed[split:].replace(b'prior_result=0',b'prior_result=-7',1)
+                self.assertTrue(check(changed))
+            for bad in (full.replace(b' protection=0 map_pending=0',b'',1),
+                        full.replace(b'protection=0',b'protection=1'),
+                        full.replace(b'protection=0',b'protection=65536'),
+                        full.replace(b'map_pending=0',b'map_pending=2')):
+                self.assertFalse(check(bad))
+            # Omitted old fields still cannot explain an otherwise unexplained
+            # stale snapshot; retain the hardware r2 failure.
+            self.assertFalse(check(log.replace(b'prior_result=0',b'prior_result=-7')))
             temperature=b'xo update temp:4,diff:0,xo:0x3083c\r\n'
             # Observed hardware failure: never repair an interrupted record
             # by stripping arbitrary native diagnostics. Separate lines are OK.

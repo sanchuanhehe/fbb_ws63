@@ -188,3 +188,28 @@ Still open: stable encrypted delivery/99.9%, calibrated100ms, fresh role exchang
 expiry/exception SM lifetime, secure software restart/recovery, hour/day runs,
 1000start/stops,100faults/role and full ordinary SLE/third-party acceptance.
 Baseline320B/10ms,60ms buffer, two credits and original M0–M5 requirements remain.
+
+Parent comparison observation follow-up (base af2796b8)
+-----------------------------------------------------
+PARENT now retains protection and map_pending from the already copied snapshot;
+no new live MMIO read, key bytes, admission policy or runtime printf is added.
+The existing two-record report remains after media quiescence. Native validation
+is unchanged. Analyzer understands complete new records and their configuration
+changes; mixed records or invalid protection/pending fields fail. Historical
+records keep their original result, including r2 G failure. Snapshot comparison
+can also return STALE from reference_locked_at (invalid/aged/reversed reference),
+so these fields alone do not prove every possible cause of a later stale read.
+
+131/131 ASan+UBSan host groups and70 tools PASS. Logger test preserves the source
+snapshot and bounded512B output even with maximum-width non-admitted values.
+Analyzer tests cover protection-only/map-pending-only change, missing fields,
+invalid values, unchanged profile returning STALE and retained secure FAIL.
+Builds build-parent-config-node{1,2}-20261104-r1 SDK/link audits PASS; NOT flashed.
+Signed node1:d474d8736918e1cb9806ba489447f860e9d65d264ae62a4c3c0e9a28da036214
+Signed node2:8860cefa7ae3ae4859e2ba1b5fc38117418421b6def488d0c84986d55d9e5358
+stack-parent-config-20261104-r1:OPEN2480B, SRAM83056B/writable83042B unchanged;
+non-SRAM code/RO133045B (+45). Not a new measured hardware peak or PCM fix.
+Reproduce with the build commands above, unused names; host test directory
+host-parent-config-observation-20261104-r1 retains source/tests/logs. Two SDK
+manifests retain source, commands, ELF/map/signatures; actual parent-cause and
+steady encrypted RX failure remain pending hardware evidence.
