@@ -1,3 +1,51 @@
+2026-11-03 SM timer lifetime evidence refinement (base dbe0d15d5)
+------------------------------------------------------------
+Fresh pinned audit:abi-sm-timer-retirement-20261103-r1, generated using
+ python3 tools/ws63_audio/audit_service_abi.py NEW --security
+The existing tool now also extracts gle_dm_secu_link_remove_node/add_tail/
+remove_all and gle_sm_done/cleanup. Host/Common/Controller pins unchanged
+(b7f381be.../c81835b9.../017a773c...; full hashes in manifest.json).
+This is local static evidence, not an armed timer hardware experiment.
+
+Newly followed callee chain narrows the earlier null-parent hypothesis:
+ gle_dm_secu_link_find_by_handle in gle_dm_secu_ui.c.obj+0x10 loads record+88;
+ +0x12 skips NULL before +0x14 reads parent+18 and compares the handle. Therefore
+ gle_sm_link_release clearing record+88 does NOT by itself prove a later rtx
+ dereferences NULL:the lookup normally omits that record. Concurrency or
+ incarnation reuse is a separate unresolved question. Do not assert a proven
+ null dereference based solely on rtx+0x58/+0x5a.
+
+Cancellation paths that an owned SM timer MUST cover:
+ - gle_sm_timer_link_restart:record+292,restart30,000ms,event1,flag1,owned2B
+   parent handle argument; failure posts the rtx external-command fallback.
+ - gle_sm_timer_repeated_attempts:shared FSM data+72,event2,flag3,NULL argument,
+   restart and timer_del_free_lite. Native timer_add_lite still selects
+   osTimerOnce (a1=0); flag3 is not evidence of a periodic OS timer.
+ - gle_sm_encrypt_change_cbk+0x56:timer_del_free_lite(record+292) on completion.
+ - gle_dm_secu_link_remove_node+0x0e:unlink record FIRST; +0x20 calls
+   timer_del_free_lite(record+292),then +0x32 frees record-8. A cancellation
+   handler must not require the removed record still be in the live list.
+ - gle_sm_link_release:ordinary-state path deletes record+292 and ignores the
+   returned argument;states5/6 retain state5. Global timer+72 is also deleted.
+ - gle_sm_done/cleanup:global timer+72 delete; cleanup removes records as well.
+Full function disassembly, relocations and hashes are retained in the new audit.
+
+The new combined-disposal owner wrapper is implemented/tested/built; see the
+latest parent-parameter-abi.txt section. Armed SM timers still use the native
+common path; this milestone does NOT claim their payloads/callbacks are owned.
+The earlier possible2B loss remains unmeasured, not diagnosed as a real leak.
+
+Next implementation must use immutable kernel/Host tokens and explicit lifetime
+for BOTH link and global SM timers, cover add/restart/delete/delete-and-free,
+allocation failure fallback and native record removal. New parent incarnation
+must invalidate old timeout authority before handle/address reuse; cancellation
+must remain safe after unlink. Keep callbacks in Host tasks, delete failures
+quarantined, and native error/security behavior intact. Validate both the
+kernel-captured-late-token and Host-queued-old-event cases. Do not merely free
+arguments or suppress timeouts to make counters quiet. Existing secure recovery
+and one-attempt guards stay until these boundaries and future producers are
+proved safe; neither current command draining nor the helper completes M4/M5.
+
 2026-11-03 selected external SM queue implementation:
 See security-command-queue.txt for10 consumers,20-ticket ownership, cancellation
 NULL ABI and precise limits.128 host groups/13 tool tests/both SDK builds PASS;

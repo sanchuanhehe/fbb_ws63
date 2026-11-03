@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include "../platform/ws63_native_hci_timer.c"
 static unsigned depth,irq,new_fail,start_fail,delete_fail,queue_inline,queue_reject;
-static unsigned allocations,frees,removes,error_fail,pass_add,pass_del,pass_restart;
+static unsigned allocations,frees,removes,error_fail,pass_add,pass_del,pass_restart,pass_del_free;
 static long tid=15;
 static int hci_instance,gle_instance;
 void *hci_fsminst=&hci_instance,*g_gle_fsminst=&gle_instance;
@@ -84,6 +84,7 @@ void __real_fsm_event_func_external(void *i,ws63_hci_timer_event run,ws63_hci_ti
 void *__real_timer_add_lite(void *i,uint32_t ms,uint32_t e,ws63_hci_timer_event f,void *a,const char *n,uint32_t v)
 { (void)i;(void)ms;(void)e;(void)f;(void)a;(void)n;(void)v;++pass_add;return (void *)1; }
 void *__real_timer_del_lite(void *p) { (void)p;++pass_del;return NULL; }
+void __real_timer_del_free_lite(void **p) { assert(!depth && p);++pass_del_free;*p=NULL; }
 void *__real_timer_restart_lite(void *p,void *i,uint32_t ms,uint32_t e,ws63_hci_timer_event f,void *a,const char *n,uint32_t v)
 { (void)p;(void)i;(void)ms;(void)e;(void)f;(void)a;(void)n;(void)v;++pass_restart;return (void *)1; }
 static void *arm(void *p)
@@ -99,6 +100,29 @@ static void reset(void)
 }
 int main(void)
 {
+    reset();void *owned=arm(payload());assert(owned);
+    void *captured=kernel_slots[0].arg;osTimerFunc_t captured_fn=kernel_slots[0].fn;
+    __wrap_timer_del_free_lite(&owned);
+    assert(!owned && allocations==frees && !timer_stats.pending && !pass_del_free);
+    owned=arm(payload());captured_fn(captured);
+    assert(!queue_count && timer_stats.stale==1 && timer_stats.pending==1);
+    __wrap_timer_del_free_lite(&owned);assert(!owned && allocations==frees);
+    reset();owned=arm(payload());fire(0);
+    __wrap_timer_del_free_lite(&owned);
+    assert(!owned && allocations==frees && timer_stats.pending==1 && !removes);
+    dispatch(0,0);assert(!timer_stats.pending && !removes);
+    reset();owned=arm(payload());void *saved_handle=owned;delete_fail=1;
+    __wrap_timer_del_free_lite(&owned);
+    assert(owned==saved_handle && !frees && timer_stats.pending==1);
+    delete_fail=0;__wrap_timer_del_free_lite(&owned);
+    assert(!owned && allocations==frees && !timer_stats.pending);
+    assert(ws63_native_hci_timer_quiescent()==AUDIO_E_RESOURCE);
+    reset();owned=arm(payload());saved_handle=owned;tid=7;
+    __wrap_timer_del_free_lite(&owned);tid=15;
+    assert(owned==saved_handle && !frees && timer_stats.pending==1);
+    __wrap_timer_del_free_lite(&owned);assert(!owned && allocations==frees);
+    reset();owned=(void *)1;__wrap_timer_del_free_lite(&owned);
+    assert(!owned && pass_del_free==1);
     reset();void *p=payload(),*h=arm(p);assert(h && ws63_native_hci_timer_quiescent()==AUDIO_E_BUSY);
     void *old_token=kernel_slots[0].arg;osTimerFunc_t old_fn=kernel_slots[0].fn;
     btos_free(__wrap_timer_del_lite(h));assert(ws63_native_hci_timer_quiescent()==AUDIO_OK);

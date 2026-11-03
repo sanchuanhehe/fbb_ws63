@@ -68,6 +68,7 @@ class OwnedTimerEdges(unittest.TestCase):
         asm,nm,maps,a=self.fixture()
         for bad in (asm.replace('<__wrap_timer_del_lite>','<timer_del_lite>'),
                     asm.replace('<__wrap_timer_restart_lite>','<timer_restart_lite>'),
+                    asm.replace('<__wrap_timer_del_free_lite>','<timer_del_free_lite>'),
                     asm.replace(f'{a["timer_expired"]:x}:',f'{a["timer_expired"]+0x40:x}:'),
                     asm.replace(f'a0,0x{a["timer_expired"]:x}',f'a0,0x{a["timer_cancel"]:x}')):
             with self.assertRaises(ValueError):owned_timer_edges(bad,nm,maps)

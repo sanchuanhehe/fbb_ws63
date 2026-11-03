@@ -17,6 +17,7 @@ extern uint32_t LOS_MS2Tick(uint32_t);
 extern void __real_fsm_event_func_external(void *,ws63_hci_timer_event,ws63_hci_timer_event,void *,uint32_t);
 extern void *__real_timer_add_lite(void *,uint32_t,uint32_t,ws63_hci_timer_event,void *,const char *,uint32_t);
 extern void *__real_timer_del_lite(void *);
+extern void __real_timer_del_free_lite(void **);
 extern void *__real_timer_restart_lite(void *,void *,uint32_t,uint32_t,ws63_hci_timer_event,void *,const char *,uint32_t);
 typedef struct {
     void *node,*argument,*instance;
@@ -182,6 +183,25 @@ void *__wrap_timer_del_lite(void *handle)
     if(!delete_kernel(t))return NULL;
     k=osal_irq_lock();void *arg=t->argument;t->argument=NULL;timer_release(t);osal_irq_restore(k);
     return arg; /* original remove/clear owns this free, queued token owns none */
+}
+void __wrap_timer_del_free_lite(void **reference)
+{
+    /* The native helper calls timer_del_lite inside fsm.c.obj; --wrap on only
+     * the inner symbol does not intercept that edge. Do not hand an owned
+     * kernel handle to the native helper's 28-byte-node interpretation. */
+    if(!reference)return;
+    unsigned k=osal_irq_lock();void *handle=*reference;timer_ticket *t=by_handle(handle);
+    if(!t) { osal_irq_restore(k);__real_timer_del_free_lite(reference);return; }
+    if(!host_context()) { osal_irq_restore(k);return; }
+    uint32_t token=t->token;osal_irq_restore(k);
+    void *argument=__wrap_timer_del_lite(handle);
+    k=osal_irq_lock();
+    /* A failed deletion must retain the native field and possibly referenced
+     * payload. Token comparison also rejects unexpected slot reuse/reentry. */
+    if(t->token==token && !t->kernel && *reference==handle)*reference=NULL;
+    else ++timer_stats.failures;
+    osal_irq_restore(k);
+    if(argument)btos_free(argument);
 }
 void *__wrap_timer_restart_lite(void *old,void *i,uint32_t ms,uint32_t event,
     ws63_hci_timer_event fn,void *arg,const char *name,uint32_t flag)

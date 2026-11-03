@@ -1,3 +1,16 @@
+Combined timer disposal and SM lifetime audit
+-------------------------------------------
+audit_service_abi.py NEW --security also retains security-record removal and
+global cleanup objects/functions. Uses pinned local SDK/binutils, outputs
+artifacts/ws63-audio/NEW with commands/hashes; no device/key access or reset.
+audit_timer.py's owned_timer_edges checks the combined delete-and-free wrapper,
+three actual SM consumers and original fallback in addition to existing HCI
+ownership edges. build_audio runs this audit; failure rejects the candidate.
+Test:PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit.
+Ownership models:python3 tools/ws63_audio/test_host.py NEW --sanitize.
+Neither tool flashes. Armed SM timers are NOT yet owned by the implementation;
+see docs/ws63_audio/security-abi.txt and parent-parameter-abi.txt for boundaries.
+
 Selected native security command queue checks
 --------------------------------------------
 parent_auth_evidence.linked_security_queue(nm, disassembly) is called by

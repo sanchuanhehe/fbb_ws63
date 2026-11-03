@@ -91,6 +91,8 @@ SECURITY_FUNCTIONS = (
     'btsrv_handle_sle_connection_msg','gle_aa_enable_encryption',
     'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle','gle_fsm_free_arg',
     'gle_sm_timer_link_restart','gle_sm_timer_repeated_attempts','gle_sm_timer_rtx',
+    'gle_dm_secu_link_remove_node','gle_dm_secu_link_add_tail','gle_dm_secu_link_remove_all',
+    'gle_sm_done','gle_sm_cleanup',
     'gle_sm_link_key_generate',
 )
 SECURITY_COMMON = LIFECYCLE_COMMON + (

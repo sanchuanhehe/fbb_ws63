@@ -1,3 +1,66 @@
+2026-11-03 owned timer combined disposal entry (base dbe0d15d5)
+-------------------------------------------------------------
+Review found that timer_del_free_lite lives in the SAME common fsm.c.obj as
+its call to timer_del_lite; wrapping only timer_del_lite does not intercept
+that internal call. Owned HCI timers return a kernel handle with immutable
+queue token; they do not supply the original28B common node/backpointer.
+A caller using the combined helper must therefore reach the owner before
+that helper interprets a kernel argument as a common timer node.
+
+platform/ws63_native_hci_timer.c now provides __wrap_timer_del_free_lite.
+ws63_liteos_application/CMakeLists.txt adds that wrap ONLY for PCM builds.
+Owned handles reuse the existing delete_kernel/argument-transfer path, clear
+the caller field only after actual deletion and matching ticket/reference,
+and free the detached payload once. Failed deletion or wrong task retains the
+field and possibly referenced payload and latches failure. Queued old expiry
+retains its existing immutable token; kernel-address reuse cannot make that
+old token execute the new timer. Unowned handles call the original helper.
+This change does NOT yet select or replace armed SM timers; those still pass
+through. It is the required common disposal entry for that next integration.
+
+Host models:host-owned-timer-dispose-20261103-r1,128/128 ASan+UBSan groups PASS;
+normal combined cancellation, expiry already queued, late callback after
+kernel-address reuse, deletion failure/retry, wrong task and native fallback.
+No model is a hardware cancellation result. Existing LSan limitation retained.
+Tool tests:24 PASS (test_timer_audit/test_parent_auth_evidence/test_secure_pcm_evidence).
+Owned timer link audit now covers23 bounded function bodies and3 callback
+registrations, including encryption-change, repeated-attempt and record-removal
+callers, the new helper, and the untouched common fallback helper.
+First SDK candidate build-timer-dispose-node1-20261103-r1 failed the required
+link audit because the helper had no linker wrap option and was discarded.
+That failure remains in artifacts; the link option was added before r2.
+
+Successful SDK candidates (different modes, NOT a matched deployment pair):
+ build-timer-dispose-node1-20261103-r2:secure+wrong-key role0, SHA256
+ f63f6fa918e59ca62013ba747959c38f89def1a5715226ebf445a1eb06b30c00
+ build-timer-dispose-plain-node2-20261103-r1:plain PCM, SHA256
+ f8b2a7cfe6373c5b7786256ddf513275c1ebdb4b472fd06e02e8ae86adb85c10
+Both existing candidate audits and the23-function timer boundary audit PASS.
+Neither flashed. Installed hardware remains cb8961c7 from the previous round.
+Static stack-timer-dispose-20261103-r1:helper32B entry,selectedOPEN2480B;
+componentSRAM82192B/writable82178B unchanged,non-SRAM code/RO129166B (+116B).
+No new pool/task. Excludes padding/vendor/heap/stacks/EM/ROM/indirect/context;
+no new watermark or complete stack bound. Prior2968B hardware is NOT this code.
+
+Reproduction (host/build only, no device operations):
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_timer_audit \
+ test_parent_auth_evidence test_secure_pcm_evidence
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 \
+ tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+ --service-properties --service-config --service-channel --pcm-session \
+ --pcm-secure --pcm-layout-capture --pcm-tx-align4 --pcm-wrong-key-role 0 \
+ --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 \
+ --iob-open-lead-events 20 --startup-policy ready-gate
+ Plain comparison:node2 and omit --pcm-secure,--pcm-layout-capture,
+ --pcm-tx-align4,--pcm-wrong-key-role 0; keep remaining flags.
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD \
+ artifacts/ws63-audio/NEW
+Evidence/two build hashes/manifests/tool log/index:
+ artifacts/ws63-audio/owned-timer-dispose-evidence-20261103-r1.
+Implementation commit recorded there after selective local commit; source base
+above and retained snapshots identify pre-commit builds. M0–M5 stays ACTIVE.
+
 WS63 parent interval / notification ownership / EM capacity
 ========================================================
 Latest increment 2026-11-02 (source parent162f4aa6): refuse IOB construction
