@@ -170,3 +170,31 @@ and cancellation while another publication is active. Both reproduce sticky
 false faults (expected assertion failure), evidence sm-timer-publication-races-
 20261104-r1. This RF run created no timers and cannot validate or refute those
 races. Fix and revalidate separately; do not claim this candidate universally safe.
+
+2026-11-04 publication interleaving repair (hardware pending)
+------------------------------------------------------------
+Source base8d1cd6d3, installed firmware remains3dc2271f3. The two reproduced
+assert failures above are now permanent cases in test_native_sm_timer.c.
+sm_enqueue rechecks the publication guard under the lock, leaves expiry pending
+without a sticky fault and lets sm_leave dispatch it. Cancellation of an already
+queued ticket can reclaim that ticket while another timer is being published;
+it never invokes the native timeout or touches that timer's parent state. ISR,
+creating-ticket, duplicate-execution and normal Host execution guards remain.
+
+host-sm-timer-publication-20261104-r1:129/129 ASan+UBSan groups PASS, including
+both formerly failing interleavings. build-sm-timer-publication-node1-20261104-r1:
+secure SDK candidate and39function/3callback link checks PASS. Signed SHA256:
+aed394e7897826b12507c3002df87fd951e7ba43c33fb19d7b76948b375ca766
+This candidate is NOT flashed. No new node2, plaintext build or hardware pass is
+claimed for this repair. The unchanged build gates/previous comparison remain
+historical evidence, not a substitute for future armed-timer testing.
+
+stack-sm-timer-publication-20261104-r1:OPEN2480B, enqueue/finish32B each,
+componentSRAM83000B/writable82986B/non-SRAM131814B unchanged. No claim of whole
+stack/RAM upper bound or timer hardware watermark. Reproduce with the same
+host/build/stack commands above using fresh names. Raw failed fixtures, exit-6
+logs, before/after owner source and source-version/replay notes are retained in
+sm-timer-publication-races-20261104-r1; index verifies602 files. The new
+commit is recorded in commit.json after local commit. Original hardware results
+and strict acceptance gates are unchanged; armed timers/fresh auth/future
+producers/secure auto-recovery and M0–M5 remain open.

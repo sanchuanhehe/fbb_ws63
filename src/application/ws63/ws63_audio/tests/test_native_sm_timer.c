@@ -150,6 +150,19 @@ int main(void)
     }
     reset_model();immediate=inline_queue=1;arm(0);
     assert(native_runs==1 && !record_handle[0] && allocated==freed && !sm_stats.pending);
+    /* Expiry producer saw publication=0, then another Host operation entered
+     * publication before enqueue. It must defer, not latch a false failure. */
+    reset_model();arm(0);old=record_handle[0];
+    sm_timers[0].armed=0;sm_timers[0].expired=1;sm_publication=1;sm_enqueue(old);
+    assert(!sm_stats.failures && !queue_count && sm_timers[0].expired);
+    sm_leave();assert(queue_count==1);deliver(0,0);
+    assert(native_runs==1 && allocated==freed && !sm_stats.pending);
+    /* Queue rejection/cleanup on another task only retires this ticket. It
+     * must not depend on an unrelated timer's publication guard. */
+    reset_model();arm(0);fire(0);sm_publication=1;tid=2;
+    queue[0].drop(NULL,221,queue[0].arg);tid=15;
+    assert(!sm_stats.failures && allocated==freed && !sm_stats.pending && !native_runs);
+    sm_leave();assert(sm_stats.cancelled==1);
     /* The timer task and publication loop may capture the same token. The
      * second producer must neither duplicate the queue nor target slot reuse. */
     reset_model();arm(0);old=record_handle[0];fire(0);sm_enqueue(old);

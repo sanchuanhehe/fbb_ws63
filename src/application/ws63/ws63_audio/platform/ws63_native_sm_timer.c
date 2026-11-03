@@ -91,7 +91,7 @@ static void sm_finish(void *instance,uint32_t event,void *token,int cancelled)
 {
     (void)event;unsigned k=osal_irq_lock();sm_timer *t=sm_find(token);
     if(!t || !t->queued) { ++sm_stats.stale;osal_irq_restore(k);return; }
-    if(osal_in_interrupt() || (!cancelled && !sm_context()) || sm_publication || t->creating || t->executing ||
+    if(osal_in_interrupt() || (!cancelled && (!sm_context() || sm_publication)) || t->creating || t->executing ||
        (!cancelled && instance!=t->instance)) {
         ++sm_stats.failures;osal_irq_restore(k);return;
     }
@@ -118,8 +118,11 @@ static void sm_enqueue(void *token)
     /* Publication completion and the timer task may both observe expiry.
      * Claim it once under the lock; never retain an unpinned slot pointer
      * across that race or let an old producer enqueue a reused slot. */
-    if(!t || !t->expired || t->retired)return (void)osal_irq_restore(k);
-    if(t->queued || t->sending || t->executing || sm_publication || t->creating) {
+    if(!t || !t->expired || t->retired) { osal_irq_restore(k);return; }
+    /* A different Host timer can enter publication after the producer's
+     * readiness check. Keep expiry pending for sm_leave; this is not a fault. */
+    if(sm_publication || t->creating) { osal_irq_restore(k);return; }
+    if(t->queued || t->sending || t->executing) {
         ++sm_stats.failures;osal_irq_restore(k);return;
     }
     t->expired=0;t->queued=1;t->sending=1;++sm_stats.queued;
