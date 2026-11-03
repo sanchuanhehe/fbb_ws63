@@ -2659,6 +2659,8 @@ P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
   RX错误、补零、内容错误另列，TX空口结果仍UNCONFIRMED，不形成交付率或时延通过。
   direction_counts仅比较同wire双角色的总数，不能将差额与错误描述符一一对应。
   多会话/分片/异常退休不适用这组等式，会明确不通过对账；原control-result不变。
+  audit_iob_abi.py NEW --high-rate还保留组内事件/新包/flush的独立函数和静态解释。
+  参见docs/ws63_audio/radio-opportunities.md；多事件不是多新包容量，未启用多SDU/组。
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。
