@@ -1444,3 +1444,9 @@ protocol/recovery/ordinarySLE and full timing/long-run work, not codec expansion
 复核原2s期限（含T已接受IND），不改无线参数。141大池/140默认组与两端SDK通过，
 OPEN2608B、SRAM119404B，尚无新增量硬件结果。接着提交后交换角色烧录验证。
 详见native-channel-owner.txt；真实AUTO及高格式/期限/恢复/安全/SLE/长测继续未完成。
+
+2026-11-04 dfab39dd角色交换G301/T305短测：正式RX299/300、消费293/299，内容/重复0，
+原生错误1/0、补零1/0；TX300/306退休/取出，UNCONFIRMED保留。正常终止且所列资源0/
+credit2，Host峰各3080/8192、overflow0。45.14s观察含3s源，原总FAIL；非高SDU/30ms/AUTO。
+31+5离线工具测试，preflight/PHY/STORAGE分层独立报告，不重写旧判定或历史文件。
+下一步仍按大SDU→多SDU/组计数/flush/逐帧期限→真实planner/事务/AUTO推进，原M0～M5不放宽。

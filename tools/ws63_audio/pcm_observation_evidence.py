@@ -6,6 +6,33 @@ from lifecycle_evidence import pcm_pdu_digest
 PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
 
 
+def pcm_open_preflight_observation(data,generation,epoch):
+    """Last OPEN capture on ONE local clock; not a latency or causality proof."""
+    from secure_pcm_evidence import _row
+    if any(type(v) is not int or not 0<v<2**32 for v in (generation,epoch)):
+        raise ValueError('explicit positive generation and OPEN epoch required')
+    r=_row(data,'OPEN_PREFLIGHT','generation epoch checks reference entered_us observed_us sampled_us result irq','PCM')
+    checks={'single_record':r is not None,'owned_epoch':False,'executed_task_snapshot':False,
+            'counter_and_time_bounds':False,'clock_order_and_age':False,'translation_succeeded':False}
+    if r:
+        checks['owned_epoch']=r['generation']==generation and r['epoch']==epoch
+        checks['executed_task_snapshot']=r['checks']>0 and r['irq']==0
+        checks['counter_and_time_bounds']=(all(0<=r[k]<2**32 for k in 'generation epoch checks reference'.split()) and
+            all(0<r[k]<2**64 for k in 'entered_us observed_us sampled_us'.split()) and
+            -2**31<=r['result']<2**31 and r['reference']>0)
+        checks['clock_order_and_age']=(r['sampled_us']>=r['entered_us'] and
+            0<=r['sampled_us']-r['observed_us']<=100000)
+        checks['translation_succeeded']=r['result']==0
+    valid=bool(r and checks['counter_and_time_bounds'] and checks['executed_task_snapshot'])
+    return {'scope':'last successful parent capture and local translation only; NOT native publication, air outcome, historical root cause or cross-board latency',
+            'record_available':r is not None,'executed':bool(r and 0<r['checks']<2**32),
+            'observation_pass':all(checks.values()),'checks':checks,'record':r,
+            'reference_newer_than_entry':bool(r['observed_us']>r['entered_us']) if valid else None,
+            'capture_elapsed_us':r['sampled_us']-r['entered_us'] if valid and r['sampled_us']>=r['entered_us'] else None,
+            'reference_age_us':r['sampled_us']-r['observed_us'] if valid and r['sampled_us']>=r['observed_us'] else None,
+            'full_acceptance':False}
+
+
 def pcm_storage_observation(reset_data,capacity):
     """Task storage report precedes PCM BOOT; caller supplies recorded reset window."""
     from secure_pcm_evidence import _row

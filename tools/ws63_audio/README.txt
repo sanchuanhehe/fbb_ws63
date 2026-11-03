@@ -2707,3 +2707,13 @@ PSK4M firmware OPEN_PREFLIGHT is a bounded owner snapshot, reported once from
 the terminal Host task path; checks0 means unexecuted. It is neither a radio
 completion nor calibrated cross-board time. No new flashing/reset entry point.
 See docs/ws63_audio/native-channel-owner.txt for scope, evidence and commands.
+phy_evidence.py adds separate open_preflight/preflight_pair_pass observations,
+bound to the existing selected child generation/OPEN epoch. Inputs are existing
+campaign/UART files, output is JSON on stdout, with no device access. It checks
+unique complete task rows, integer widths, sample>=entry/reference and the
+current100ms reference age limit. Missing/unexecuted rows are not successful
+zero-clock measurements. Legacy register/control verdicts are unchanged.
+  python3 tools/ws63_audio/test_pcm_observation_evidence.py
+  python3 tools/ws63_audio/test_phy_evidence.py
+For an already indexed report, write a NEW output filename when replaying;
+do not overwrite the historical report to insert the extra observation.

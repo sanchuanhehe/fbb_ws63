@@ -19,6 +19,18 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_preflight_observation_stays_separate_from_legacy_register_verdict(self):
+        raw,_,_=fixture(0);r=field_observation(raw,0)
+        self.assertTrue(r['register_observation_pass']);self.assertFalse(r['open_preflight']['record_available'])
+        row=b'[AUDIOPCM] OPEN_PREFLIGHT generation=7 epoch=2 checks=1 reference=10 entered_us=100 observed_us=105 sampled_us=110 result=0 irq=0\n'
+        r=field_observation(raw+row,0)
+        self.assertTrue(r['register_observation_pass']);self.assertTrue(r['open_preflight']['observation_pass'])
+        r=field_observation(raw+row.replace(b'result=0',b'result=-7'),0)
+        self.assertTrue(r['register_observation_pass']);self.assertFalse(r['open_preflight']['observation_pass'])
+        self.assertFalse(r['full_acceptance'])
+        r=field_observation((raw+row).replace(b'generation=7',b'generation=0'),0)
+        self.assertFalse(r['register_observation_pass']);self.assertIsNone(r['open_preflight'])
+
     def test_exact_requested_installed_and_retired_both_roles(self):
         for role in (0,1):
             raw,_,_=fixture(role);r=field_observation(raw,role)

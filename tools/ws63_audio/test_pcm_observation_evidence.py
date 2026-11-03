@@ -3,6 +3,37 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class OpenPreflightObservation(unittest.TestCase):
+    raw=b'[AUDIOPCM] OPEN_PREFLIGHT generation=7 epoch=2 checks=1 reference=10 entered_us=100 observed_us=105 sampled_us=110 result=0 irq=0\n'
+
+    def test_local_ordering_and_advance_are_not_root_cause_or_publication(self):
+        from pcm_observation_evidence import pcm_open_preflight_observation as check
+        r=check(self.raw,7,2);self.assertTrue(r['observation_pass']);self.assertTrue(r['executed'])
+        self.assertTrue(r['reference_newer_than_entry']);self.assertEqual(r['capture_elapsed_us'],10)
+        self.assertEqual(r['reference_age_us'],5);self.assertFalse(r['full_acceptance'])
+        r=check(self.raw.replace(b'observed_us=105',b'observed_us=95'),7,2)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['reference_newer_than_entry'])
+        self.assertFalse(check(self.raw,8,2)['observation_pass'])
+        self.assertFalse(check(self.raw,7,3)['observation_pass'])
+        for args in ((0,2),(7,0),(True,2),(7,2**32)):
+            with self.assertRaises(ValueError):check(self.raw,*args)
+
+    def test_missing_duplicate_unexecuted_stale_future_or_failed_cannot_pass(self):
+        from pcm_observation_evidence import pcm_open_preflight_observation as check
+        self.assertFalse(check(b'',7,2)['record_available'])
+        r=check(self.raw.replace(b'checks=1',b'checks=0'),7,2)
+        self.assertFalse(r['executed']);self.assertIsNone(r['capture_elapsed_us'])
+        for a,b in ((b'checks=1',b'checks=0'),(b'checks=1',b'checks=-1'),
+                    (b'checks=1',b'checks=4294967296'),(b'reference=10',b'reference=0'),
+                    (b'entered_us=100',b'entered_us=111'),(b'observed_us=105',b'observed_us=111'),
+                    (b'observed_us=105',b'observed_us=-1'),(b'entered_us=100',b'entered_us=0'),
+                    (b'sampled_us=110',b'sampled_us=100106'),(b'sampled_us=110',b'sampled_us=18446744073709551616'),
+                    (b'result=0',b'result=-7'),(b'irq=0',b'irq=1'),(b'irq=0',b'irq=0 irq=0')):
+            self.assertFalse(check(self.raw.replace(a,b),7,2)['observation_pass'],(a,b))
+        self.assertFalse(check(self.raw+self.raw,7,2)['observation_pass'])
+        self.assertFalse(check(self.raw.replace(b'AUDIOPCM',b'AUDIOCTRL'),7,2)['record_available'])
+
+
 class StorageObservation(unittest.TestCase):
     def test_reported_capacity_is_separate_from_supported_format(self):
         from pcm_observation_evidence import pcm_storage_observation as check

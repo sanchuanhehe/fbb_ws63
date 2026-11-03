@@ -191,3 +191,37 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parent-sn
 这是大池候选恢复旧载荷的窄回归；RX错误/补零、交付率、低时延、异常、角色交换、
 高SDU、多SDU/组、真实AUTO与M0～M5剩余项继续未完成。提案层另有独立模型修复待提交，
 本次硬件只运行9e7e24b2，不把后续工作区修改计入它。
+
+## 提案层修复后的物理角色交换（dfab39dd）
+
+`control-proposal-snapshot-swap-20261104-r1`，G301/T305，45.144224s观察含3s源，
+仍为同一320B/10ms/60ms/加密4MHz研究配置、1440B池。两端应用烧录/reset exit0。
+G/node1 signed `7a17857ee2c81fcfa2e25f75a4012935628c91f15de8a91eb2adc8ff7fcef76c`；
+T/node2 signed `e8072a4bf44d97b394c741392911bcb87c7f10aff6f498c161f6c8922d3b0195`。
+
+| 接收端 | 正式回调 | 有效消费 | 内容/重复错误 | 原生RX错误 | 补零 |
+|---|---:|---:|---:|---:|---:|
+| G301 | 299 | 293 | 0/0 | 1 | 1 |
+| T305 | 300 | 299 | 0/0 | 0 | 0 |
+
+两端TX提交/装载/退休/取出分别300/306，队列0、free2。SERVICE_CHANNEL_RETIRED所列
+native/TX/RX/关联/在途/RX槽/TXPD/缓冲均0；本轮T发起正常终止并收到ACK，G收到终止。
+子安全安装/活性/退休窄观察通过，不能替代完整安全生产者静止和异常恢复验收。
+原总FAIL保留（包含TX未确认、历史低速profile检查和未覆盖完整安全等门槛）；独立PHY、
+STORAGE、分层对账和preflight均通过，只报告各自范围，不改写原始control-result。
+本轮多了提案层修复，不能与9e7e24b2角色交换数据混成“完全相同固件两角色”验收。
+
+本地预检G entered3000458/observed2991299/sampled3000489us，T3300512/3294589/3300544us，
+各checks1/result0；本轮entry到sample间隔31/32us，参考年龄9190/5955us。两端都未覆盖observed>entered。
+这些是各板的本地观测，不是跨端校准、空口时间或旧失败定因。Host15阶段峰各3080/8192B，
+overflow0，仅覆盖本正常短轮；新30ms、高SDU、复杂安全/异常峰值和M5均未通过。
+
+`phy_evidence.py`新增独立`open_preflight`/`preflight_pair_pass`，复用公共严格行解析和
+reset/子生命周期选择，核对同generation/epoch、uint范围、任务上下文及100ms参考龄界。
+31观测+5PHY工具测试通过，覆盖缺失/重复/伪子系统/未来/陈旧/无执行/失败/身份不匹配。
+缺行的历史记录仍标为不可用；原register判定和control判定均不变。前轮的新离线报告另存
+`phy-storage-preflight-observation.json`，已索引的旧`phy-storage-observation.json`保持原字节。
+
+复现沿用上节命令，将run换为本轮路径；工具只读日志，不访问设备。完整镜像、原始UART、
+工具/文档快照与独立结果索引：`proposal-snapshot-hardware-evidence-20261104-r1/`。
+后续先补大SDU路径和逐PDU组内计数/期限，不把本短测变成1440B/48k24/AUTO/时延通过。

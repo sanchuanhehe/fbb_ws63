@@ -7,6 +7,21 @@
 目标工具只支持状态更新，不支持修改 active objective；没有删除、完成或另建 goal。
 此文和 execution-plan 是当前目标范围的持久更新，旧 objective 中格式/时延仅作回归。
 
+## 当前状态（截至 dfab39dd 真机增量）
+
+- 主目标保持48kHz/24bit/双声道、双向加密、4MHz、准备至消费≤30ms，以及业务驱动
+  AUTO初选和运行中切换；这些仍未验收。以下历史分节保留当时边界，按本节及最新日期增量理解。
+- P0业务契约/候选选择模型已在Git；运行镜像仍使用显式研究候选，尚未接入真实AUTO执行。
+- P1固定4MHz/MCS10在两种物理映射有320B/10ms/60ms正式PCM短测。大池轮次9e7e24b2
+  G305/T301正式RX298/297；dfab39dd G301/T305正式RX299/300。两轮内容/重复0，
+  原生错误/补零仍存在，原control总FAIL保留，不是每角色1h/24h、交付率或安全完整验收。
+- P2紧凑24bit生成/校验及显式1440B固定池具备主机验证；两板仅测320B回归。
+  1440B无线、多SDU/组、30ms及更短缓存尚未验证。下一步先隔离验证大SDU路径，
+  再闭合组内多包的计数、flush、逐SDU期限及安全，随后接真实planner/变更事务/AUTO。
+- OPEN本地/服务层旧取时顺序分别由实际投影器复现并修复；两轮正常建链仍不能定因历史失败。
+  M0～M5剩余安全、恢复、普通SLE和长测门槛均保持。详情见native-channel-owner.txt、
+  high-rate-memory.md与radio-opportunities.md。
+
 ## 接收时的进展及证据保留
 
 接收基线已从交接方案的34d4推进至 `c740b9b56`，安全队列只读审计在
@@ -257,3 +272,8 @@ Host峰3172/3096、overflow0；原control FAIL保留。详见high-rate-memory.md
 work_open父快照后取时，重查原始2s服务期限；G/T过期均不得发送/构造，未来/陈旧检查保留。
 141大池/140默认ASan+UBSan组、两端SDK通过，选定OPEN2608B、SRAM119404B不变。
 尚未烧录该增量；下一轮以新构建交换物理角色。详见native-channel-owner.txt日期节。
+
+dfab39dd新候选已交换至G301/T305：45.144224s观察含3s源，正式RX299/300、有效消费293/299，
+内容/重复0，原生错误1/0、补零1/0；TX300/306全部退休/取出但仍UNCONFIRMED。
+正常终止且所列资源归零/credit2，Host峰各3080、overflow0。独立preflight观察两端通过，
+没有撞到快照更新竞态，不定因旧失败；原control FAIL保留。详见high-rate-memory.md。

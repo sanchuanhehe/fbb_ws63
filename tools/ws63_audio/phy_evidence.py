@@ -8,7 +8,7 @@ import re
 from pcm_profile import expected_wire, campaign_profile
 from secure_pcm_evidence import _row, campaign_child_epoch, campaign_boot_epoch, child_install_observation
 from syncword_reference import encode, valid
-from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation
+from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation
 
 
 def field_observation(data, role):
@@ -51,6 +51,8 @@ def field_observation(data, role):
             9<=g['lead']<=8000 and g['lead']==(g['anchor']-g['clock'])&0x3fffffff)
     return {'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
             'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,'publication':g,
+            'open_preflight':pcm_open_preflight_observation(data,c['generation'],c['epoch'])
+                if c and all(0<c[k]<2**32 for k in ('generation','epoch')) else None,
             'reference_advance_exercised':bool(g and g['current_ref']>g['expected_ref']),
             'wire':wire[0][3].decode() if len(wire)==1 else None,'full_acceptance':False}
 
@@ -83,6 +85,8 @@ def main():
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
     result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())
+    result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
+                                      for b in boards.values())
     directions=[]
     if (len(boards)==2 and all(b.get('layered_pcm',{}).get('accounting_consistent') for b in boards.values()) and
         {b['layered_pcm']['role'] for b in boards.values()}=={0,1} and

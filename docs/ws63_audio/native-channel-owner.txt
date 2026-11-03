@@ -212,3 +212,19 @@ This section is host/static/build only. The9e7e24b2 hardware above predates this
 fix. Next hardware should exchange physical G/T roles using these new builds,
 retain320B/10ms/60ms control, and report callback/consumption/resource failures
 without changing the original verdict. Large-SDU/multi-SDU/AUTO remain open.
+
+2026-11-04 dfab39dd hardware increment (G301/T305)
+------------------------------------------------
+control-proposal-snapshot-swap-20261104-r1 observes45.144224s including3s baseline
+source. Formal callbacks299/300, valid consumption293/299, bad/duplicate0,
+native RX errors1/0 and zero-fill1/0. TX300/306 safely retires/collects, all air
+results UNCONFIRMED. Normal termination and listed pool/credit recovery pass;
+Host15 peaks3080/8192 both,overflow0. Original aggregate FAIL remains.
+OPEN_PREFLIGHT each checks1/result0 with sample>=observation and original epoch;
+no observation newer than entry in either board, so no historical root-cause
+claim. New independent offline preflight checks do not change the existing
+PHY/control verdict. Exact images, per-board times, limits and36 tool tests:
+high-rate-memory.md. Evidence proposal-snapshot-hardware-evidence-20261104-r1.
+Both physical mappings now have large-pool baseline short observations, but
+this mapping includes the additional proposal fix; no same-final-firmware role
+pair, long-duration/high-SDU/latency/AUTO or full M0-M5 acceptance is claimed.

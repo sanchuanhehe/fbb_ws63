@@ -38,7 +38,7 @@ env与EM SED地址域分开，不是Hi3322偏移或HCI单位。
 | cal_basecnt +0x0～0x4e；update_dataid +0x28～0x2a | `max(扩展组计数+1-flush,0)×new_packets`与辅助节点计数之差模32；组内机会数不在该公式中 |
 | prog_hci_data +0x98～0xbe逐输入递增env224/228 | 原厂排队输入有连续载荷计数；不是每一个硬件重传都生成新计数 |
 | prog_tx_node +0x1c～0x3e链接TXPD；tx_prog_update_sed +0x36～0x54遍历TXPD+10 bit7，写SED22 | 存在描述符链及起点选择；该bit仍不能升级为对端ACK或应用成功 |
-| config_tx_flush_time +0x2c～0x56用SED62低13除SED98[11:8]，再乘调用ordinal+1和SED100，后加组/延迟/角色项 | 丢弃时刻并非只按帧长；需核查事件数/新包数及序号的整除/取整；不是WS63 TXPLD_FLUSH位语义证明 |
+| config_tx_flush_time +0x2c～0x56用SED62低13除SED98[11:8]，再乘第三实参+1和SED100，后加组/延迟/角色项 | 丢弃时刻并非只按帧长；需核查事件数/新包数及实参的语义、整除/取整；不是WS63 TXPLD_FLUSH位语义证明 |
 
 这些是固定库的静态读取/写入链。没有完整证明多事件的RF执行次序、反馈抑制、重传率、
 原生硬件容量、加密载荷计数连续性或实际业务时延。
@@ -132,3 +132,29 @@ python3 tools/ws63_audio/audit_iob_abi.py NEW --high-rate
 源码、日志、源快照、构建/栈索引和提交回执保存于
 `artifacts/ws63-audio/periodic-budget-evidence-20261104-r1/`。不计多SDU无线、额外重传、
 1440B完整链路、30ms、RX错误修复或AUTO执行通过。
+
+## 多SDU之前补核的调用语义（2026-11-04）
+
+复用上面的固定库/已提取对象，不重拆参考库。重新核对原库哈希和result.outputs中以下3项：
+
+| 已存函数文件 | SHA256 |
+|---|---|
+| evt_task_gle_iob_prog_hci_data.asm | fccca5fee39708b6bfd234a85eecb6001db3411c541f4e212cdd7314fc0989e2 |
+| evt_task_gle_iob_config_tx_flush_time.asm | 4bf8d5a2bb49299ebc1aacd4300d0fdf0bcfbe95e49879726d6adbeac20895d2 |
+| evt_task_gle_iob_set_basecnt.asm | af9997ccfa0c74468e2d0d59c8ee185bee750b61a8f8997ab5cde15413034357 |
+
+直接证据：prog_hci_data +0x7e把a2置0，+0x8c设置a1=env，+0x8e设置a0=aux，
++0x90重定位调用config_tx_flush_time；该对象完整反汇编只列此一处该函数的CALL。
+此前工具称第三实参为ordinal，只描述公式中的乘数，尚无证据证明它可直接作为“组内第j个SDU”。
+特别是原厂HCI循环给所有新输入都传0，不能照公式把owned第二个SDU改成传1便宣称期限正确。
+函数自身+0x44使用有符号div、+0x4e再截低8位，参数范围及整数取整亦需单独准入。
+
+直接证据：set_basecnt +0x36～0x4e写SED64/66/68低7，+0x60～0x7a写70/72/74低7，
+各为39位；cal_basecnt的软件扩展计算更宽。设计要求是每个实际载荷计数都小于2^39，
+new_packets>1时不能只复用当前“扩展组号<2^39”的检查。还须验证post-increment env与
+pre-increment SED基准、组内5位ID、丢帧/取消及新会话安全代次，避免循环装载复用nonce。
+当前counter_begin和原生入口仍只准入new=flush=1，未改运行参数、源供给或硬件限制。
+
+这组结论是本机静态证据/推导，不是多事件、重传、flush结果分类或高SDU真机成功。
+未重新生成旧result.json；audit_iob_abi.py后续输出措辞改为third argument并保留未知项。
+本轮3项匹配及来源见proposal-snapshot-hardware-evidence-20261104-r1/reference-check.json。

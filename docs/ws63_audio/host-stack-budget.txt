@@ -1084,3 +1084,8 @@ stack-proposal-snapshot-node1-20261104-r1所选OPEN驻留2608B（原2624），�
 119404B/可写119390B不变；代码/只读137977B另计。141大池/140默认ASan+UBSan组、
 两端SDK通过。不是所有调用/ROM/上下文/厂商堆/任务栈/EM完整预算或新实测水位。
 证据proposal-snapshot-evidence-20261104-r1，详见native-channel-owner.txt。
+
+2026-11-04 dfab39dd交换G301/T305实际Host15阶段峰各3080/8192B，overflow0，
+control-proposal-snapshot-swap-20261104-r1，45.14s观察含3s320B源、正常建链/启停/释放。
+不是1440B/多SDU/异常/安全全路径峰值。原control FAIL及静态未知项保持；证据见
+proposal-snapshot-hardware-evidence-20261104-r1，未把水位变化归因某一个栈帧。
