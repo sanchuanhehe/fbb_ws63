@@ -29,7 +29,9 @@ typedef struct {
     /* Returning OK accepts an asynchronous operation. For STOP/RELEASE and
      * CONFIGURE from READY (which replaces the old native channel),
      * successful completion guarantees all native references are quiescent.
-     * Failed/timed-out STOP MUST NOT be followed by unsafe buffer reclamation.
+     * A matching late successful completion still certifies safe reclamation,
+     * but MUST NOT convert the public operation timeout into success. Without
+     * that certificate or real tx_done, timed-out TX storage remains borrowed.
      * For DISCOVER success peer capability/security checks are backend duties. */
     audio_result (*request)(void *user, audio_operation op, uint32_t generation,
                             uint32_t token, const audio_pcm_format *format);
@@ -45,6 +47,9 @@ typedef struct {
 
 /* Ingress may run in ISR; copies bounded metadata/PCM under backend lock.
  * An overflow is explicit. The backend retains its own RX descriptor ownership. */
+/* Latches a matching result, not public success. The worker must finish the
+ * operation (including retirement callbacks) before its absolute deadline;
+ * an on-time result processed too late is also reported as TIMEOUT/FAULTED. */
 audio_result audio_backend_complete(audio_context *ctx, uint32_t generation, uint32_t token,
                                      audio_result result);
 audio_result audio_backend_tx_done(audio_context *ctx, uint32_t generation, uint32_t ticket,

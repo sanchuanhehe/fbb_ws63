@@ -1,3 +1,11 @@
+Control deadline regression: test_host.py NEW --sanitize reuses test_audio for
+STOP/RELEASE/READY CONFIGURE at before/exact/after deadline, early completion
+processed late, slow synchronous backend/retirement callback, expiry before
+dispatch, and fault plus quiescence certificate. It checks retained native loans
+without proof and safe credit recovery with proof. Inputs/outputs/dependencies
+are the same host runner below; no device access. Current behavior and retained
+old negative replay are documented in docs/ws63_audio/deadline-wake.txt.
+
 Slow callback/deadline regression: python3 tools/ws63_audio/test_host.py NEW --sanitize
 uses the existing test_audio fixture with controlled local-clock advancement in
 RX and TX completion callbacks (no real sleeps/device access). Covers10/20ms,

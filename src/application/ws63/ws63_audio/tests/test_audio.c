@@ -6,8 +6,9 @@
 
 typedef struct {
     audio_context core;
-    uint64_t time,rx_delay_us,sent_delay_us;
-    unsigned transmit_calls;
+    uint64_t time,rx_delay_us,sent_delay_us,request_delay_us;
+    unsigned transmit_calls,request_calls;
+    audio_event last_control;
     unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
     audio_result control_result,last_sent_result;
@@ -23,6 +24,7 @@ static uint64_t clock_now(void *u) { return ((fixture *)u)->time; }
 static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *format)
 {
     fixture *f=u; (void)op; (void)format; assert(!f->locked && !f->irq);
+    ++f->request_calls;f->time+=f->request_delay_us;f->request_delay_us=0;
     if (!f->hold_control) { assert(audio_backend_complete(&f->core,gen,token,f->control_result)==AUDIO_OK); }
     return AUDIO_OK;
 }
@@ -40,6 +42,7 @@ static void notify_submit(void *u)
 static void event(void *u,const audio_event *e)
 {
     fixture *f=u; assert(!f->locked && !f->irq); assert(e); f->events++;
+    if(e->type!=AUDIO_EVENT_SYNC)f->last_control=*e;
     assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     assert(audio_backend_radio(&f->core,e->generation,1)==AUDIO_E_CONTEXT);
     if(e->type==AUDIO_EVENT_SYNC) {
@@ -622,8 +625,90 @@ static void test_slow_callbacks(void)
         !f.core.stats.tx_used && f.core.stats.credits==2);
 }
 
+static void test_control_deadline_publication(void)
+{
+    const audio_operation operations[]={AUDIO_STOP,AUDIO_RELEASE,AUDIO_CONFIGURE};
+    uint8_t data[320]={0x53};audio_pcm_format replacement=audio_pcm_16k(20000);
+    for(unsigned i=0;i<3;i++) for(unsigned boundary=0;boundary<4;boundary++) {
+        fixture f;init(&f,2);start(&f,10000);audio_operation action=operations[i];
+        if(action!=AUDIO_STOP)op(&f,AUDIO_STOP,NULL);
+        else {
+            audio_stream_handle tx,rx;uint32_t ticket;
+            assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+            assert(audio_submit(&f.core,tx,data,sizeof(data),f.time,&ticket)==AUDIO_OK);
+            assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.tx_used==1);
+        }
+        f.hold_control=1;uint32_t generation=f.core.generation;
+        assert(audio_request(&f.core,action,action==AUDIO_CONFIGURE?&replacement:NULL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.pending);
+        uint64_t deadline=f.core.operation_deadline;
+        f.time=boundary==2?deadline+1:boundary==1?deadline:deadline-1;
+        assert(audio_backend_complete(&f.core,generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+        if(boundary==3)f.time=deadline; /* completed in time, worker publishes late */
+        assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(!f.core.pending && !f.core.stats.tx_used && f.core.stats.credits==2);
+        assert(audio_backend_complete(&f.core,generation,f.core.token,AUDIO_OK)==AUDIO_E_STALE);
+        if(!boundary) {
+            assert(f.last_control.type==AUDIO_EVENT_COMPLETE && f.last_control.result==AUDIO_OK);
+            assert(f.core.state==(action==AUDIO_STOP?AUDIO_READY:action==AUDIO_RELEASE?AUDIO_DISCONNECTED:AUDIO_CONFIGURED));
+            assert(f.core.generation==generation+1);
+        } else {
+            assert(f.last_control.type==AUDIO_EVENT_FAULT && f.last_control.result==AUDIO_E_TIMEOUT);
+            assert(f.core.state==AUDIO_FAULTED && f.core.generation==generation);
+            assert(f.core.format.interval_us==10000); /* no half-published replacement */
+            assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_E_STATE);
+        }
+    }
+    /* Without a quiescence certificate, timeout must retain the borrowed TX. */
+    fixture f;init(&f,2);start(&f,10000);audio_stream_handle tx,rx;uint32_t ticket;
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,data,sizeof(data),f.time,&ticket)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);f.time=f.core.operation_deadline;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+    assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && !f.sent && !memcmp(f.borrowed,data,sizeof(data)));
+    assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_E_STALE);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.tx_used && f.core.stats.credits==2);
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK);
+    /* A separately latched backend fault wins the result, but must not erase
+     * an already matching certificate that native buffers are safe to retire. */
+    init(&f,2);start(&f,10000);
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,data,sizeof(data),f.time,&ticket)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+    assert(f.last_control.result==AUDIO_E_DATA && !f.core.stats.tx_used && f.core.stats.credits==2);
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK);
+    /* No backend operation is dispatched after an expired queued request. */
+    init(&f,2);start(&f,10000);unsigned calls=f.request_calls;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);f.time=f.core.operation_deadline;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED && f.request_calls==calls);
+    /* A slow synchronous request or completion callback cannot backdate success. */
+    for(unsigned slow_sent=0;slow_sent<2;slow_sent++) {
+        init(&f,2);start(&f,10000);
+        if(slow_sent) {
+            assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+            assert(audio_submit(&f.core,tx,data,sizeof(data),f.time,&ticket)==AUDIO_OK);
+            assert(audio_poll(&f.core)==AUDIO_OK);f.sent_delay_us=2000000;
+        } else f.request_delay_us=2000000;
+        uint32_t generation=f.core.generation;
+        assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+        assert(f.last_control.result==AUDIO_E_TIMEOUT && f.core.generation==generation);
+        assert(!f.core.stats.tx_used && f.core.stats.credits==2);
+    }
+}
+
 int main(void)
 {
+    test_control_deadline_publication();
     test_slow_callbacks();
     test_configuration_deadline_budget();
     test_rx_state_partition();

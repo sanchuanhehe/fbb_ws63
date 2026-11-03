@@ -329,10 +329,15 @@ static void radio_poll(audio_context *c)
 }
 static void tx_poll(audio_context *c);
 
-static void control_poll(audio_context *c, uint64_t t)
+static void control_poll(audio_context *c)
 {
     uintptr_t k = lock(c);
-    if(c->backend_fault && c->state!=AUDIO_FAULTED) {
+    int quiet=c->pending && c->completed && c->completion==AUDIO_OK &&
+        (c->operation==AUDIO_STOP || c->operation==AUDIO_RELEASE ||
+         (c->operation==AUDIO_CONFIGURE && c->state==AUDIO_READY));
+    /* Preserve an already latched quiescence certificate even when a separate
+     * backend fault wins the public result. It must not strand safe TX copies. */
+    if(c->backend_fault && c->state!=AUDIO_FAULTED && !quiet) {
         audio_result error=c->backend_fault;audio_operation op=c->pending?c->operation:AUDIO_STOP;
         c->pending=c->completed=0;c->state=AUDIO_FAULTED;c->sync=AUDIO_SYNC_LOST;
         clear_receive(c); /* Never cancel a still-borrowed native TX here. */
@@ -342,55 +347,56 @@ static void control_poll(audio_context *c, uint64_t t)
     audio_operation op = c->operation;
     uint32_t gen = c->generation, token = c->token;
     audio_pcm_format fmt = c->pending_format;
-    if (!c->dispatched) {
+    uint64_t t=now(c);
+    /* A queued request that expired before dispatch must not start new work. */
+    if (!c->dispatched && t<c->operation_deadline) {
         c->dispatched = 1; unlock(c,k);
         audio_result r = c->backend.request(c->backend.user, op, gen, token, &fmt);
         if (r != AUDIO_OK) { (void)audio_backend_complete(c,gen,token,r); }
         k = lock(c);
     }
-    if (!c->completed && t < c->operation_deadline) { unlock(c,k); return; }
-    audio_result r = c->completed ? c->completion : AUDIO_E_TIMEOUT;
-    if (r == AUDIO_OK && op == AUDIO_CONFIGURE && c->state == AUDIO_READY) {
-        /* A successful replacement certifies the same native quiescence as
-         * RELEASE. Retire old callbacks before publishing a new format and
-         * generation; old READY handles must never address the new channel. */
+    t=now(c); /* request may complete synchronously after spending task time */
+    if (!c->backend_fault && !c->completed && t<c->operation_deadline) { unlock(c,k); return; }
+    audio_result r=c->backend_fault?c->backend_fault:
+        t>=c->operation_deadline?AUDIO_E_TIMEOUT:c->completed?c->completion:AUDIO_E_TIMEOUT;
+    quiet=c->completed && c->completion==AUDIO_OK &&
+        (op==AUDIO_STOP || op==AUDIO_RELEASE || (op==AUDIO_CONFIGURE && c->state==AUDIO_READY));
+    if(quiet) {
+        /* A matching successful backend completion certifies native quiescence,
+         * even when too late for public success. Retire copies only on that
+         * certificate, never because the deadline expired. Keep pending during
+         * callbacks; generation/format are not published until they return. */
         clear_quiescent(c);
         unlock(c,k);tx_poll(c);k=lock(c);
-        if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED; }
-        else if(c->generation==UINT32_MAX) { r=AUDIO_E_RESOURCE;c->state=AUDIO_FAULTED; }
-        else ++c->generation;
+        t=now(c);
+        if(c->backend_fault)r=c->backend_fault;
+        else if(t>=c->operation_deadline)r=AUDIO_E_TIMEOUT;
+        if(r==AUDIO_OK && c->generation==UINT32_MAX)r=AUDIO_E_RESOURCE;
     }
-    if (r == AUDIO_OK) {
-        switch (op) {
-        case AUDIO_DISCOVER: c->state = AUDIO_DISCOVERED; break;
-        case AUDIO_CONFIGURE: c->format = c->pending_format; c->state = AUDIO_CONFIGURED; break;
-        case AUDIO_ENABLE: c->state = AUDIO_READY; break;
+    if(r==AUDIO_OK) {
+        switch(op) {
+        case AUDIO_DISCOVER: c->state=AUDIO_DISCOVERED;break;
+        case AUDIO_CONFIGURE:
+            if(quiet)++c->generation;
+            c->format=c->pending_format;c->state=AUDIO_CONFIGURED;break;
+        case AUDIO_ENABLE: c->state=AUDIO_READY;break;
         case AUDIO_START:
-            c->state = AUDIO_STREAMING; c->streaming_since = c->last_rx_us = t; break;
+            c->state=AUDIO_STREAMING;c->streaming_since=c->last_rx_us=t;break;
         case AUDIO_STOP: case AUDIO_RELEASE:
-            clear_quiescent(c);
-            /* The backend certified native quiescence. Drain every old TX
-             * callback before publishing STOP/RELEASE completion or changing
-             * stream generation. Keep pending set during those callbacks. */
-            unlock(c,k);tx_poll(c);k=lock(c);
-            if(c->backend_fault) { r=c->backend_fault;c->state=AUDIO_FAULTED;break; }
-            if (c->generation == UINT32_MAX) { r = AUDIO_E_RESOURCE; c->state = AUDIO_FAULTED; }
-            else { c->generation++; c->state = op == AUDIO_STOP ? AUDIO_READY : AUDIO_DISCONNECTED; }
-            break;
+            ++c->generation;c->state=op==AUDIO_STOP?AUDIO_READY:AUDIO_DISCONNECTED;break;
         }
-    } else if (op == AUDIO_STOP || op == AUDIO_RELEASE || r == AUDIO_E_TIMEOUT) {
-        c->state = AUDIO_FAULTED; /* Keep storage with possible native references. */
+    } else if(quiet || c->backend_fault || op==AUDIO_STOP || op==AUDIO_RELEASE || r==AUDIO_E_TIMEOUT) {
+        c->state=AUDIO_FAULTED; /* Without a certificate, native TX stays held. */
         clear_receive(c);c->sync=AUDIO_SYNC_LOST;
     } else if(op==AUDIO_START) {
-        /* Early receive copies admitted while waiting for duplex START must
-         * never surface in a later stream after rejected START. No native refs. */
+        /* Early receive copies cannot survive a rejected START. */
         clear_receive(c);
         c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
     }
-    c->pending = 0; c->completed = 0;
-    audio_event_type type = r == AUDIO_OK ? AUDIO_EVENT_COMPLETE :
-                            c->state == AUDIO_FAULTED ? AUDIO_EVENT_FAULT : AUDIO_EVENT_FAILED;
-    unlock(c,k); notify(c,type,op,r);
+    c->pending=0;c->completed=0;
+    audio_event_type type=r==AUDIO_OK?AUDIO_EVENT_COMPLETE:
+        c->state==AUDIO_FAULTED?AUDIO_EVENT_FAULT:AUDIO_EVENT_FAILED;
+    unlock(c,k);notify(c,type,op,r);
 }
 
 static void tx_poll(audio_context *c)
@@ -523,7 +529,7 @@ audio_result audio_poll(audio_context *c)
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
        t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
-    control_poll(c,t); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c);
+    control_poll(c); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c);
     k=lock(c);
     t=now(c); /* Includes time spent in all task callbacks above. */
     audio_sync_state previous=c->sync;

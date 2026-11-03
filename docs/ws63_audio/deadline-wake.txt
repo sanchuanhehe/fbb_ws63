@@ -1,3 +1,55 @@
+控制事务到期与安全静止证书（2026-11-03；基线2c8956101）
+==================================================
+本节修复下方上一阶段的late-stop-negative缺陷；旧负例、日志和结论原样保留。
+原缺陷：到期后backend_complete(OK)先于下一次poll到达，control_poll优先取完成
+结果而忽略operation_deadline，错误发布READY/成功。本轮先用正式test_audio回归
+复现，再修复；不是仅调整验收器。
+
+实现与明确契约
+- 截止时间采用既有请求接受时的绝对预算，不因轮询、回调或重试重新计时。
+  到期且尚未下交的请求不再启动后端工作。完成结果入队只表示被记录，不等于
+  对外操作成功；当前worker提交状态的检查时刻必须严格早于deadline。
+- 后端返回后刷新时钟；清退旧TX及执行其完成回调后再次刷新。恰好到期也TIMEOUT。
+  即使结果在期限前到达，如果worker处理/清退拖到期限，仍进入FAULTED，不发布
+  新格式、不推进会话代次、不声称STOP/RELEASE成功。故障后的rearm另行隔离代次。
+- 安全静止与按时成功分离：匹配pending代次/token的STOP、RELEASE、READY CONFIGURE
+  成功完成，按既有backend契约证明不再引用旧缓冲。即使它过晚，仍可安全清退
+  旧TX/RX并归还credit，但对外继续TIMEOUT。独立后端故障优先报告真实故障，也不
+  丢弃已锁存的静止证明。没有证明时仅保留资源并报错，等待真实tx_done/外部静止。
+- 超时已结算后，迟到/重复complete仍返回STALE，不能复活请求或借旧证书改变新
+  会话。真实逐TX退休仍可在FAULTED释放自身副本；未清空时rearm继续BUSY。
+- 新检查不抢占不返回的应用回调。保证是状态发布的时间判断，不是事件回调执行
+  完成的硬实时保证；应用回调仍须及时返回，不同步等待自身退出。
+- 未增加公开/内部结构字段、堆分配、池/credit/缓存，未更改无线参数、线上报文。
+
+验证与复现（阶段一，尚无本候选硬件结果）
+host-control-deadline-before-20261103-r1的audio_host_contracts按预期失败。
+host-control-deadline-after-20261103-r2：98/98 ASan+UBSan组通过，LSan仍因既有
+环境限制关闭。覆盖STOP/RELEASE/READY CONFIGURE的期限前/恰好到期/期限后、
+早完成晚处理、同步后端拖延、退休回调拖延、未下交即过期、没有静止证明时保留
+在途缓冲、真实TX完成后回收、故障与静止证书并存、代次/格式不提前发布。
+沿用前阶段慢RX/慢TX、序号回绕、10/20ms及其边界测试；没有删除失败断言。
+复现：python3 tools/ws63_audio/test_host.py NEW --sanitize。
+未修改的上一阶段late-stop-negative.c链接新库后变为state=FAULTED(7)、pending=0，
+time=deadline=3000000，程序exit0；旧库同输入state=READY(3)并断言失败。
+精确编译/执行命令存control-deadline-evidence-20261103-r1/original-late-stop-replay.json。
+
+两端SDK/link审计通过：build-pcm10-control-deadline-node1/node2-20261103-r1，
+320B/10ms、60s、recovery，完整参数见manifest。签名SHA256分别：
+a3c988edf2b59a793692cf05c63cf31c1173d6e95d831399ed373a1fcb42f04f
+6e8a158f0b9187d4e71330d6726032f7e59e924aeb226cdbe98931fea1d696ea
+源码为2c8956101+本阶段差异；源码快照与构建日志保留，不把它们说成干净旧提交。
+stack-pcm10-control-deadline-20261103-r1：选定OPEN2432B、audio_poll入口64B、tx_poll48B，
+control被内联；组件SRAM76587B/可写76573B，非SRAM代码/只读116854B。非完整栈/RAM。
+本阶段提交时尚未烧录；后续真实硬件结果单独追加，不借用旧恢复样本。
+
+证据根artifacts/ws63-audio/control-deadline-evidence-20261103-r1：源码差异、测试、
+原负例重放、固件/预算索引及summary/verification；commit.json保存最终源码提交。
+文件完整性校验不是硬件验收。下一步两板正常PCM与STOP/RELEASE回归，然后受控
+超时、取消及异常出口验证。安全、时钟校准、完整SLE、长测及M0～M5仍未完成。
+
+以下为此前阶段记录：
+
 任务回调耗时与媒体期限修复（2026-11-03；基线c1d306fb）
 ====================================================
 本次发现并复现了独立于无线缺帧的核心缺陷：audio_poll在入口获取t，control/TX完成/
