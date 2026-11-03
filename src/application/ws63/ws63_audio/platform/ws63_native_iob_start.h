@@ -6,8 +6,8 @@
 
 /* Private M1 integration candidate, not a public capability advertisement.
  * Native profile: G first, shared PID/CRC24, unencrypted GFSK/1MHz,125us gaps,
- * periodic SDUs, one new packet/flush1. T acquisition advances500us inside the
- * original1000us window. Standard airtime/phase accounting is conservative;
+ * periodic SDUs, one new packet/flush1. T acquisition advances500us; the full
+ * front guard precedes that actual reservation. Accounting is conservative;
  * actual native SDU/PDU adaptation and RF admission still require validation.
  * No allocation, hardware access or state mutation in translate(). */
 typedef struct {

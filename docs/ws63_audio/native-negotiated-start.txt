@@ -6,8 +6,17 @@ Exact release record: artifacts/ws63-audio/native-start-milestone/release.json.
 Scope is host/ABI/build. No hardware ISO, PCM, authenticated-link or M1 pass.
 The normal audio backend still advertises no verified capabilities.
 
-Implementation
---------------
+2026-11-03 correction (historical text below retained)
+---------------------------------------------------
+The old implementation intentionally let T acquisition consume500us of the
+nominal1000us front window. It did NOT preserve1000us before the actual local
+reservation. Current translate admission now includes that500us advance in the
+front-bound check; the event end and500us rear guard are unchanged. This is a
+stricter adapter policy, not a discovered silicon/standard limit. See
+fixed-radio-profile-audit.txt for before/after tests and remaining RF boundaries.
+
+Implementation (2026-10-29 historical record)
+--------------------------------------------
 ws63_native_iob_start.[ch] translates an actual standard ESTABLISH indication
 and a live parent snapshot through the existing canonical codec/plan compiler.
 It builds a zero-initialized, aligned80byte legacy input, rather than copying a

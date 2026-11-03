@@ -1,26 +1,54 @@
 WS63 PCM 固定无线参数：当前契约、证据与未完成项
 ==============================================
-复核日期：2026-11-03；源码基线22210453fe0a1cd71fc5b46e36061896826afd8b。
+复核日期：2026-11-03；本次修复基线a2f356146208ca51ca21c69da9c53fe3ba6513a7。
 本工作包属于execution-plan.txt的持续M0～M5 goal，保持ACTIVE。
 
-一、结论和本轮范围
-------------------
-原问题“QoS周期可变，但proposal拼接固定23/46”已修复，当前源码没有复发。
-F1/F2均已实现，F3仅部分验证。本轮未改变生产代码、配置表、固件或设备。
-核对主机进程时没有在途WS63构建/硬件采集；未停止其他服务或实验。
+一、最新审计结论与增量修复
+--------------------------
+原问题“QoS周期可变，但proposal拼接固定23/46”已由F1/F2修复，没有复发。
+当前proposal()委托audio_ws63_pcm_proposal()；CONFIGURE准入、格式检查、提案及
+peer子集共用core/audio_ws63_profile.[ch]。不能重复以旧片段认定当前仍任意接受周期。
+F3仍部分完成；默认320B/10ms、显式640B/20ms及切换实验的边界见第二节。
 
-当前proposal()只计算事务instant，静态参数调用audio_ws63_pcm_proposal()。
-CONFIGURE准入、格式检查、提案及peer子集共用core/audio_ws63_profile.[ch]。
-上述两个文件、platform/ws63_service_channel.c及ws63_native_iob_start.c与
-38f6f73ef审计提交相比无差异；不重复实施原修复，不为审计重跑已有实验。
+本轮新发现的是前保护预算语义不一致，而非23/46硬编码复发：
+- T初始预约从wire instant提前4槽/500us开始，预约长度相应多4槽；
+  旧检查却只要求nominal phase >= parent duration +1000us。
+- 旧头文件明确允许acquisition占用该窗口，所以不是已证明的原厂调度缺陷。
+  但在1ms父预约、2ms nominal phase时，T真实预约从1.5ms开始，只剩500us前保护；
+  文档所称“整个预留有前1000+后500”并不成立。旧native-negotiated-start说明保留。
+- 本次收紧当前适配器政策：phase >= parent duration +1000us + T advance。
+  结束边界仍为phase + occupied +500us <= parent period；不能重复加T提前量。
+  失败仍返回RESOURCE（当前父窗口不足），不改成配置UNSUPPORTED。
+- 1ms父预约下，10ms/320B合法nominal phase：G为2000..3750us，T为2500..3750us；
+  20ms/640B：G为2000..8500us，T为2500..8500us。默认2500us相位保持可用。
+  更长父预约可能被更严格拒绝；这是有意保留完整前保护，不保证任意运行时资源。
+- 组周期整除、整段放入父窗口、airtime/MIC、槽对齐、原生发布前后复核保持。
+  不改变无线配置表、credit、缓存或周期，不新增5ms/2.5ms能力。
 
-本轮将旧文档623行反复叠加的“当前/下一步”合并为本契约，保留原缺陷、纠正
-记录、关键版本和证据索引。完整旧文可用以下只读命令恢复，不覆盖当前文件：
-  git show 22210453fe0a1cd71fc5b46e36061896826afd8b:docs/ws63_audio/fixed-radio-profile-audit.txt
-原文副本、当前源码快照、复核结果及SHA256索引另存：
-  artifacts/ws63-audio/fixed-profile-current-contract-20261103-r1/
-原始失败日志、固件、既有报告均未修改。工作区已有parent_crypto等5个源码/测试
-文件的在途安全修改、.gitignore及20个tools/iso_probe未跟踪文件不纳入本次提交。
+实现：platform/ws63_native_iob_start.c的纯translate；header同步更正政策。
+测试：tests/test_native_start.c以实际legacy anchor和reservation长度独立核算，
+10ms两角色共480组phase/fine组合（含边界前后1us），20ms两角色各55个槽相位；
+拒绝输出保持原值，纯准入不触碰构造/寄存器/资源，后续既有发布/安装模型保留。
+
+验证分账：
+- HEAD源码 + 新回归测试（隔离在途安全修改）先复现两组FAIL；保留before日志。
+- 同一隔离源码 + 本次保护修复：105/105 ASan+UBSan主机组通过。
+- 当前工作区（包括未提交安全候选）：另一次105/105主机组通过；默认模型通过
+  不代表未启用的secure编译分支、加密能力或SDK集成已验证。
+- 本轮无SDK构建/固件/烧录/复位/硬件采集，固件哈希不适用；不更新硬件通过数。
+证据：artifacts/ws63-audio/parent-reservation-guard-20261103-r1/，含before/after
+源码、命令、JUnit、结果、选择性补丁、哈希及commit.json。工作区集成测试证据：
+artifacts/ws63-audio/host-parent-reservation-guard-20261103-r1/。
+本次只提交保护修复、回归测试和说明；已有12个文件的安全候选修改、.gitignore及
+20个tools/iso_probe未跟踪文件保持未提交。核对主机进程无在途WS63实验，未停止服务。
+
+当前工作区的WS63_AUDIO_PCM_SECURE拟采用24/48槽、4B MIC和私有crypto_epoch；
+它仍是未完成候选，正常鉴权前置、能力/协商/安装/观测全链尚未接齐。本次不把这些
+修改混入提交，不把通过默认模型当成其支持证据。安全主线继续，不能只改23为24。
+
+历史审计b748dbcfe合并过重复文档；旧缺陷、纠正和证据仍保留在下文及Git历史。
+旧文可只读查看：git show 22210453fe:docs/ws63_audio/fixed-radio-profile-audit.txt。
+本轮重新核对固定契约索引21/21文件匹配及Controller库哈希；这不是硬件验收。
 
 二、明确开放的配置子集
 ----------------------
@@ -68,11 +96,12 @@ AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力
 - 640B+7B=647B：5282us；加间隔取整44槽，双向88槽=11000us。
 - 327B再加4B MIC需2754us，超出原23槽纯帧预算4us；不能原样开启加密。
   24/48槽仅是该格式的算术候选，尚非已接受/已安装/已验证安全配置。
-  当前translate仍拒绝parent->protection；私有安全材料工作不改变此能力边界。
+  已提交默认translate仍拒绝parent->protection；工作区安全候选的区别见第一节。
 - 330B/2746us与331B/2754us仅是测试中的容量边界，不是新SDU能力声明。
 
 适配模型/历史实验选择：
-- 1500us保护分为前1000+后500，来源cb348d394；不是标准常数或所有负载的安全上界。
+- 1500us保护分为前1000+后500，来源cb348d394；本次使前1000us作用于T实际预约起点。
+  旧检查允许T提前量占用前保护，详见第一节；不是标准常数或所有负载的安全上界。
 - instant额外20槽=2500us相位，另加配置的父事件提前量；是工程选择。
 - 组周期须为父周期整数倍，整个reservation须放入相邻父事件之间，是当前
   follow-parent单段调度模型；未证明是标准要求或不可变硬件限制。
@@ -93,7 +122,7 @@ AUDIO_MAX_SDU=640和通用报文编码器的表达范围不是正式无线能力
 5. 原生从已接受的同一wire推导plan/config，首次调度前读回关键env/SED；观测记录
    profile、协商字段及安装值。禁止各层另配常量或由日志profile名称推断安装成功。
 
-五、修复提交和已有验证（不是本轮重跑）
+五、历史修复提交和验证（本轮新增结果见第一节）
 ------------------------------------
 F2 d9edef4eb：CONFIGURE纯后端准入、跨AP检查及回滚。
   原缺陷：两AP group=1/2时CONFIGURE=010201000200成功，OPEN=0202010c020c才拒绝。
@@ -109,13 +138,11 @@ F1 6d471ee6f：统一表/能力/配置/peer；81组ASan+UBSan、两端PCM及非P
   baseline c8945b861693b4f86f61443401c2ede1f033355d4b042cdbb054d3084d8df2b9
 1bb67222a：同一切换构建10→20→10，实际profile→wire→peer→translate→安装读回。
   G/T、8类安装损坏、旧句柄复用/清理；98组ASan+UBSan，父/时钟/原厂构造仍为桩。
-  profile-switch-install-evidence-20261103-r1的203项哈希本轮重新核验通过。
+  profile-switch-install-evidence-20261103-r1的203项哈希在b748dbcfe审计时核验通过。
 
 已有模型覆盖容量/MIC、槽对齐、不对称/不支持组合、跨AP顺序、回滚、资源不足、
 父窗口/迟到发布及安装不一致拒绝。编译/模型通过不计无线或第三方验收。
-本轮没有新测试/SDK/固件，不能新增硬件通过数。先前已完成的
-host-iso-crypto-owner-20261103-r1为104组ASan+UBSan通过，含仍未提交的安全候选，
-仅核对结果存在，不借其主机成功宣称当前安全PCM可用。
+本轮新增主机模型结果见第一节；下列硬件数据仅属于各自历史固件。
 
 已有两板结果分列：
 - 固定10ms两种G/T映射各60s正式回调5999/6000，资源归零/credit2；原总FAIL及
@@ -142,9 +169,11 @@ F3未完成：受控两板非法配置/资源故障注入；实际分片及容�
 只读完整性复核（不接触设备）：
   python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/profile-switch-install-evidence-20261103-r1/evidence-index.json
   python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/fixed-profile-current-contract-20261103-r1/evidence-index.json
-需要修改生产代码后的主机回归（本轮不重复执行）：
+当前源码的主机回归（只运行主机，不烧录或复位）：
   python3 tools/ws63_audio/test_host.py NEW --sanitize
 构建/烧录/采集命令和依赖见tools/ws63_audio/README.txt及各build manifest；构建
 串行，硬件操作使用已授权两板且先确认无在途实验。原始产物存artifacts/，不覆盖旧目录。
-本轮文档提交由同目录commit.json记录；所查原库/源码/文本、旧文副本和说明均
-在evidence-index.json中索引。文件完整性通过不是标准认证或硬件验收证明。
+本次保护修复提交由parent-reservation-guard-20261103-r1/commit.json记录；
+该目录evidence-index.json索引原始输入/隔离源码/补丁/主机结果。复现命令数组在
+before/result.json和after/result.json；before预期失败，after预期105组通过。
+文件完整性通过不是标准认证或硬件验收证明。

@@ -1,3 +1,17 @@
+Parent reservation guard regression (host only)
+----------------------------------------------
+Run `python3 tools/ws63_audio/test_host.py NEW --sanitize` with Python3, CMake,
+Clang and the existing SDK headers. It snapshots the current component/tests
+and headers under artifacts/ws63-audio/NEW; commands, logs, hashes and JUnit
+are retained. No flash, reset, device access or radio result is produced.
+The existing test_native_start fixture now checks the actual T reservation
+start (500us earlier than wire instant), full front/rear guards, both roles,
+10/20ms, fine boundaries and unchanged failure output. For a configured host
+build, select only these groups with:
+  ctest --test-dir BUILD -R '^(native_iob_start_model|experimental_20ms_profile_native_translation)$' --output-on-failure
+Do not equate these pure geometry/publication models with RF or secure profile
+acceptance. Current evidence and historical correction: docs/ws63_audio/fixed-radio-profile-audit.txt.
+
 Private secure-IOB installation audit (no device mutation)
 =======================================================
 `audit_service_abi.py NEW --security` also extracts both native key-derivation

@@ -44,9 +44,12 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
      * not merely sum durations over a20ms group containing two10ms parents. */
     uint32_t delta=(v->instant-r->remote_tick)&AUDIO_RADIO_MASK;
     p.phase_us=(uint32_t)(((uint64_t)delta*125u+v->anchor_delay_us)%((uint64_t)r->interval_ticks*125u));
-    if(p.phase_us<parent_ticks*AUDIO_WS63_SLOT_US+AUDIO_WS63_GUARD_BEFORE_US ||
-       (uint64_t)p.phase_us+p.plan.occupied_us+AUDIO_WS63_GUARD_AFTER_US>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
     uint32_t advance=r->role?4u:0u;
+    /* T's actual reservation begins500us before the negotiated instant.
+     * Keep the front guard before that start, not inside the acquisition
+     * window. Its longer reservation ends at the same nominal event end. */
+    if(p.phase_us<(parent_ticks+advance)*AUDIO_WS63_SLOT_US+AUDIO_WS63_GUARD_BEFORE_US ||
+       (uint64_t)p.phase_us+p.plan.occupied_us+AUDIO_WS63_GUARD_AFTER_US>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
     uint32_t reservation=(p.plan.occupied_us+124u)/125u+advance;
     if(reservation>UINT16_MAX || v->first_max_time>511) return AUDIO_E_UNSUPPORTED;
     p.config=(ws63_native_iob_config){.generation=r->generation,.shared_pid=v->first_id,

@@ -68,6 +68,34 @@ static void rejected(audio_iob_wire *w,audio_result expected)
     assert(ws63_native_iob_translate(w,&live,10000,&p)==expected);
     assert(!memcmp(&p,&sentinel,sizeof(p)));
 }
+static void physical_parent_window(void)
+{
+    /* Independent local reservation oracle: T starts500us before the wire
+     * instant and holds500us longer. The full1000us front guard is measured
+     * from that actual start, not from the nominal instant. These are adapter
+     * margins, not a standard/chip limit or a calibrated clock error bound. */
+    static const unsigned fine[]={0,1,124};
+    for(unsigned role=0;role<2;role++) for(unsigned phase=0;phase<80;phase++)
+        for(unsigned i=0;i<sizeof(fine)/sizeof(fine[0]);i++) {
+            reset();live.reference.role=(uint8_t)role;
+            live.reference.local_tick=role?1000:0;
+            audio_iob_wire w=wire();ws63_native_iob_start_plan p;
+            w.instant=3200+phase;w.anchor_delay_us=fine[i];
+            int64_t start=(int64_t)phase*125+fine[i]-(role?500:0);
+            int64_t end=start+5750+(role?500:0);
+            if(start<2000 || end>9500)rejected(&w,AUDIO_E_RESOURCE);
+            else {
+                assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
+                assert(p.config.reservation_ticks==(role?50:46));
+                int64_t installed=(int64_t)p.legacy[17]*125+
+                    rd16((uint8_t *)p.legacy+72)-(role?1000:0)*125-3200*125;
+                assert(installed==start && installed+p.config.reservation_ticks*125==end);
+                assert(installed-1000>=1000 && 10000-end>=500);
+            }
+            assert(!constructed && !binds && !clock_reads);
+        }
+    reset();
+}
 static void candidate_640_geometry(void)
 {
     /* Private native model, NOT a new service capability or a fragmentation
@@ -107,7 +135,7 @@ static void candidate_640_geometry(void)
         /* Exact parent guard boundaries, retaining 1ms before/0.5ms after. */
         for(unsigned phase=15;phase<=69;phase++) {
             w.instant=3200+phase;
-            if(phase<16 || phase>68)rejected(&w,AUDIO_E_RESOURCE);
+            if(phase<16+4*role || phase>68)rejected(&w,AUDIO_E_RESOURCE);
             else assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
         }
         w.instant=3220;
@@ -125,6 +153,7 @@ static void candidate_640_geometry(void)
 }
 int main(void)
 {
+    physical_parent_window();
     candidate_640_geometry();
     reset();audio_iob_wire w=wire();ws63_native_iob_start_plan p;ws63_native_iob_build out;
     /* The actual service profile must reach the native plan unchanged. Compare
