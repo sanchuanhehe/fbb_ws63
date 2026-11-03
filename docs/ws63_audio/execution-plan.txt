@@ -1,3 +1,11 @@
+2026-11-04 P1真实增量923adaa2：G参考125→126且精确投影相等，guard完成并正常建链。
+4MHz/MCS10/16:1、加密320B/10ms两端正式回调297/300、有效消费291/299；内容/重复0。
+G原生RX错误3/补零3，停止边界4+2/消费取消6及T取消1已分层对账；不计完整验收。
+资源退休300/306且credit2，正常终止ACK/接收成立，Host峰2984/8192无越界。
+旧control总FAIL保留，独立PHY/锚点/正式CRC样本窄检通过；TX仍UNCONFIRMED。
+下一步物理角色互换、RX错误与机会预算，再推进大SDU/30ms/AUTO。goal ACTIVE。
+详见psk4m-installation.md及control-psk4m-projection-20261104-r1原始证据。
+
 2026-11-04 P1诊断命中guard stage2：G新父参考sequence125→126，PHY回读mismatch0，
 clock/lead未执行，PCM仍0。修复为新鲜参考精确重投影已接受锚点（coarse/fine都须相等），
 保留父参数/信道图/安全/实时余量检查和身份禁复用。139主机组通过，两端SDK正在归档；

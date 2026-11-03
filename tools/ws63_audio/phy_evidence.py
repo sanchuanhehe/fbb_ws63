@@ -7,19 +7,21 @@ from pathlib import Path
 import re
 from pcm_profile import expected_wire, campaign_profile
 from secure_pcm_evidence import _row, campaign_child_epoch, child_install_observation
-from syncword_reference import encode
+from syncword_reference import encode, valid
 
 
 def field_observation(data, role):
     names='result generation profile checks mismatches format_tx format_rx bw_tx bw_rx sed92 sed126 sed154 sed168 sync0 sync1 sync2 sync3 irq'
     p=_row(data,'PHY_OBSERVE',names)
+    g=_row(data,'PUBLICATION_GUARD','generation epoch result checks stage published expected_ref current_ref anchor clock lead expected_coarse expected_fine projected_coarse projected_fine irq')
     child=child_install_observation(data,role)
     c=child['records']['child']
     # Require the complete task record, not a substring assembled across rows.
     wire=re.findall(rb'\[AUDIOCTRL\] SERVICE_CHANNEL_READY generation=(\d+) epoch=(\d+) role=([01]) handle=\d+ associated=3 tx=1 rx=1 observed_generation=\d+ status=\d+ irq=0 wire=([0-9a-f]{112}) map=[0-9a-f]{20}\r?\n',data)
     checks={'single_phy_record':p is not None,'normal_child_retirement':child['observation_pass'],
             'single_ready_wire':len(wire)==data.count(b'SERVICE_CHANNEL_READY ')==1,
-            'owned_profile':False,'installed_fields':False,'psk_syncword':False,'exact_wire':False}
+            'owned_profile':False,'installed_fields':False,'psk_syncword':False,'exact_wire':False,
+            'publication_complete':False,'publication_projection':False,'publication_lead':False}
     if p and c:
         checks['owned_profile']=(p['result']==p['irq']==p['mismatches']==0 and p['profile']==1 and
             p['generation']==c['generation'] and 3<=p['checks']<2**32)
@@ -30,13 +32,25 @@ def field_observation(data, role):
             p['sed154']&0xe000==0x4000 and p['sed168']&0xc00==0x800)
         if 0<c['id']<=0xffffff:
             word=encode(c['id'],1)
-            checks['psk_syncword']=all(p['sync'+str(i)]==(word>>(16*i))&65535 for i in range(4))
+            checks['psk_syncword']=valid(word,1) and all(p['sync'+str(i)]==(word>>(16*i))&65535 for i in range(4))
         if len(wire)==1 and 0<c['id']<=0xffffff:
             gen,epoch,actual_role,payload=wire[0];binary=bytes.fromhex(payload.decode())
             checks['exact_wire']=(int(gen)==c['generation'] and int(epoch)==c['epoch'] and int(actual_role)==role and
                 binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id']))
+    if g and c:
+        checks['publication_complete']=(g['generation']==c['generation'] and g['epoch']==c['epoch'] and
+            g['result']==g['irq']==0 and g['checks']==2 and g['stage']==6 and g['published']==1 and
+            0<g['expected_ref']<=g['current_ref']<2**32)
+        checks['publication_projection']=(0<=g['expected_coarse']==g['projected_coarse']<2**30 and
+            0<=g['expected_fine']==g['projected_fine']<125 and
+            g['anchor']==(g['expected_coarse']-(4 if role else 0))&0x3fffffff)
+        if not role and len(wire)==1:
+            checks['publication_projection'] &= (g['expected_coarse']==int.from_bytes(bytes.fromhex(wire[0][3].decode())[2:6],'little') and g['expected_fine']==0)
+        checks['publication_lead']=(0<=g['clock']<2**30 and 0<=g['anchor']<2**30 and
+            9<=g['lead']<=8000 and g['lead']==(g['anchor']-g['clock'])&0x3fffffff)
     return {'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
-            'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,
+            'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,'publication':g,
+            'reference_advance_exercised':bool(g and g['current_ref']>g['expected_ref']),
             'wire':wire[0][3].decode() if len(wire)==1 else None,'full_acceptance':False}
 
 

@@ -2657,3 +2657,7 @@ P1隔离MCS10/4MHz入口（默认关闭，固定320B/10ms作为PHY对照）：
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。
+  精确投影修复后的独立观察还要求PUBLICATION_GUARD完成两次pre/post检查、
+  expected/projected coarse/fine相同、reference不倒退、实际clock/anchor/lead可复算。
+  reference_advance_exercised单独报告，避免偶然成功被误记为参考推进缺陷已覆盖。
+  同时保留正式应用样本配对结果和原控制总结果；字段通过不覆盖原生RX错误/补零。

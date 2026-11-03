@@ -188,3 +188,13 @@ STANDARD/NATIVE/PEER/UNVERIFIED/BANDWIDTH/CAPACITY/DEADLINE/RESOURCE/STALE等原
 136主机组与294768组独立算术核对通过，未替换低速原生profile；仍无已验证高速硬件候选。
 本机原生init经过LM staging重新打包；set_param空实现，不能算运行中更新成功。
 范围、原PDF页、公式、编译器/SDK及真实未完成项见[PSK2记录](psk2-airtime.md)。
+
+
+## P1硬件增量：精确投影与首个4MHz正式PCM窗口
+
+bb9c786ce第一候选和18498105分支诊断保留两轮OPEN失败；923adaa2以精确投影复核修复
+正常父参考推进造成的拒绝。第三轮实际覆盖125→126并正常发布；两端同一4MHz/MCS10
+加密320B/10ms候选，正式回调297/300、有效消费291/299、内容及重复0。
+G原生错误3/补零3未消除，资源退休/正常终止有证据；不能升级为容量/时延/M4/M5完成。
+首个可运行高速研究候选现已存在；仍只验证320B/10ms和这一物理角色映射。
+详细哈希、原始失败、分层计数、guard证明及未完成项见[安装记录](psk4m-installation.md)。

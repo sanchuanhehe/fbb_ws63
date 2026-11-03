@@ -13,7 +13,9 @@ def fixture(role):
     line=b'[AUDIOPCM] PHY_OBSERVE '+' '.join(f'{k}={v}' for k,v in values.items()).encode()+b'\n'
     wire=expected_wire(10000,psk4m=True,logical_id=3).hex()
     ready=f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=2 role={role} handle=1 associated=3 tx=1 rx=1 observed_generation=7 status=32768 irq=0 wire={wire} map=ffffffffffffffffff0f\n'.encode()
-    return child_trace(role)+line+ready,line,ready
+    coarse=12000 if role else 10000;anchor=coarse-(4 if role else 0)
+    guard=f'[AUDIOPCM] PUBLICATION_GUARD generation=7 epoch=2 result=0 checks=2 stage=6 published=1 expected_ref=10 current_ref=11 anchor={anchor} clock=9000 lead={anchor-9000} expected_coarse={coarse} expected_fine=0 projected_coarse={coarse} projected_fine=0 irq=0\n'.encode()
+    return child_trace(role)+line+ready+guard,line,ready
 
 
 class PhyEvidence(unittest.TestCase):
@@ -21,6 +23,7 @@ class PhyEvidence(unittest.TestCase):
         for role in (0,1):
             raw,_,_=fixture(role);r=field_observation(raw,role)
             self.assertTrue(r['register_observation_pass'],r)
+            self.assertTrue(r['reference_advance_exercised'])
             self.assertFalse(r['full_acceptance'])
             self.assertFalse(field_observation(raw,1-role)['register_observation_pass'])
 
@@ -45,5 +48,16 @@ class PhyEvidence(unittest.TestCase):
         self.assertFalse(field_observation(raw.replace(ready,old),0)['register_observation_pass'])
         with self.assertRaises(ValueError):expected_wire(1,20000,psk4m=True)
         with self.assertRaises(ValueError):expected_wire(1,psk4m=1)
+
+    def test_publication_success_requires_exact_projection_and_real_lead(self):
+        raw,_,_=fixture(0)
+        for a,b in ((b'lead=1000',b'lead=999'),(b'clock=9000',b'clock=9001'),
+                    (b'projected_coarse=10000',b'projected_coarse=10001'),
+                    (b'projected_fine=0',b'projected_fine=1'),(b'current_ref=11',b'current_ref=9'),
+                    (b'stage=6',b'stage=2'),(b'published=1',b'published=0')):
+            self.assertFalse(field_observation(raw.replace(a,b),0)['register_observation_pass'],(a,b))
+        guard=next(line for line in raw.splitlines(keepends=True) if b'PUBLICATION_GUARD' in line)
+        self.assertFalse(field_observation(raw+guard,0)['register_observation_pass'])
+        self.assertFalse(field_observation(raw.replace(guard,b''),0)['register_observation_pass'])
 
 if __name__=='__main__':unittest.main()
