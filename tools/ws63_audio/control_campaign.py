@@ -125,6 +125,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
+                      'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),
                       'pcm_sdu_bytes':m.get('pcm_sdu_bytes',320),

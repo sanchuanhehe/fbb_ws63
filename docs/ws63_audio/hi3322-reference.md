@@ -11,6 +11,15 @@
 
 ## 版本与证据入口
 
+2026-11-03 接收侧播放跟踪设计增量：Hi3322 已有静态证据仍只支持控制/数据
+任务交付等行为，未证明完整播放时钟算法。WS63 新增的相位增益1/64、有界
+slew及到达序号筛选是本工程设计，**不是 Hi3322 算法移植或校准结论**。
+实现位于 `core/audio_playout_clock.c`、`audio_core.c` 的任务路径，实验保持
+10ms/320B、60ms目标缓存、原无线时隙；PCM周期、空口周期和实际消费时刻仍
+分别管理。99组主机、两端候选构建及默认对照已通过，硬件未执行；完整配置、
+哈希、模型范围和下一步见 [playout-clock.txt](playout-clock.txt)。固定节奏和
+期限丢弃对照保留，不把 ±500ppm/450s 合成结果作为芯片性能或E2E证明。
+
 仓库根目录：`/home/sanchuanhehe/Documents/hispark/fbb_ws63`。下文工程和证据路径均相对于此目录；Hi3322 原库位于相邻 `../hs-fbb/src/`。
 
 - 侧线程入口：`artifacts/hi3322-audio-reference-jv8358sr/README.md`、`manifest.json`；同目录另有 `PCM_FINDINGS.md`，本轮一并核查。

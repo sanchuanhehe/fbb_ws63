@@ -1,0 +1,85 @@
+接收端数字播放时钟跟踪实验（2026-11-03；基线c55366cf1）
+=====================================================
+目标是解决sustained-pcm.txt记录的本地消费驻留增长；不是新增无线模式，不将
+接收时间拟合作为源生成时间或校准E2E。上一阶段期限保护保留：已知本地驻留
+超过100ms的副本仍丢弃，补零不计成功。M0～M5所有门槛及未知TX语义不变。
+
+实现与所有权
+- 新audio_playout_clock.c/.h是每个audio_context拥有的有界本地相位跟踪器。
+  正式接收成功后只记录最新向前序号/本地到达时刻/时间质量；乱序、重复、拒绝
+  的数据不作为新的时钟观测。ISR不执行拟合、调整或应用逻辑。
+- audio_poll在TX完成处理后、RX回调和消费前处理一个最新观测。依据当前序号
+  及播放游标投影该包的播放时刻，与arrival+60000us比较。相位增益1/64，保留
+  有符号余数；每个接受观测最多调整period/1000（10ms为10us、20ms为20us）。
+  这是经模型测试的工程策略，不是标准要求或已证实的Hi3322播放算法。
+- 只移动尚未到期的下一播放时刻，不倒退到now之前；不更改序号、样本数、SDU
+  周期、空口事件、缓存目标、12槽容量或2credits。调整相位可跟随持续速率差，
+  没有输出已校准频率/误差上界，也没有物理采样时钟或ASRC控制。
+- 观测必须在一周期内被任务处理；只接受向前1..32序号、合理到达间距
+  （与steps*period相差不超过period/2+expected/100），相位偏差不超过半周期。
+  重复/倒序/旧时刻/过期任务观测忽略；超过32步或1s间隔仅重新设参考，不跳动
+  播放游标。当前只支持10/20ms数字实验。持续异常观测不被当作重新同步成功，
+  原有媒体/无线超时及故障退休机制仍独立负责恢复。
+- STOP、故障清接收池、无线失步及新会话清空跟踪状态。重获同步期间保持原
+  60ms预缓冲/静音时间轴，恢复后的新观测重新设参考。CALIBRATED路径不使用
+  此arrival跟踪器，避免覆盖其时钟契约；切换时间质量会清除跟踪状态。
+- 应用回调仍借用固定池直到返回。新观察只影响未来播放时间，不能使正在借用
+  的载荷被复用。统计playout_observations/ignored/advance_us/delay_us为生命周期
+  累计值，正常停流后一次报告，不逐帧打印PCM。
+
+构建及观测契约
+build_audio.py显式--pcm-playout-tracking才启用私有策略位256。默认仍fixed，
+可作为对照；目前工具拒绝将此策略与10↔20动态切换实验组合。20ms固定配置仍
+是既有实验行，不因该策略成为已验收能力；5ms、2.5ms及其他PHY仍不开放。
+BOOT保留pcm_playout_policy，构建检查实际链接字符串，campaign保存选择。
+PLAYOUT_CLOCK单独报告本地观测/忽略/前移/后移量。离线解析核对策略、64位
+宽度、记录数量及累计slew上界，不修改总体PCM验收判据，也不证明同步质量。
+旧未携带该标记的报告不新增字段；两个历史报告完整重放逐项一致。
+
+实际主机验证
+- host-playout-track-20261103-r3：99/99 ASan+UBSan通过；LSan按既有环境限制
+  关闭。固定时钟的450s失败性质/期限丢弃测试继续保留，未修改为假通过。
+- 新正式core模型覆盖10/20ms，各-500/-100/0/+100/+500ppm，共10个组合；每组
+  约450s模型时间，固定0..2ms到达抖动，每997帧故意丢1帧。从4200000000us
+  起步跨2^32us，16位序号从65000起步跨回绕。不是450秒真机或振荡器校准。
+  10ms每组接收44955、补零45；20ms每组接收22478、补零22，与注入缺失一致。
+  最大本地驻留60346..61676us，RX水位7/4；额外迟到、乱序、溢出为0，verified=0。
+  STOP回收、重启参考、失步清状态、恢复预缓冲及重新设参考均检查；单元反例
+  覆盖重复、倒序、陈旧/回退时刻、超一周期任务年龄、间隔跳变不移动游标。
+- playout-track-negative-20261103-r1：仅隔离源码副本把任务跟踪分支改为else if(0)，
+  同一模型实际接收准入断言失败；源码、编译命令、exit=-6及原始日志保留。
+  该反例只证明跟踪分支对这些模型必要，不证明所有无线异常均已覆盖。
+- test-playout-evidence-20261103-r1.log：84个PCM证据工具测试通过；策略不符、
+  累计量超限、坏宽度、重复/截断记录、IRQ错误等不能通过。旧60s/1h两份原始
+  报告仍完整一致，原总FAIL、未知TX与真实缺帧/延迟不变。
+
+SDK与静态预算（尚未烧录）
+build-pcm10-playout-track-node{1,2}-20261103-r1：60s、10ms/320B、ready-gate、
+源半周期准备、父超时2s、OPEN提前20事件；新增策略，其余无线/缓存参数不变。
+包括c55366cf1期限保护及777ba64d2有界拒绝观测。两端签名固件SHA-256：
+ node1 26951e5cb9cbfccd37a7d623e43c5d913cb13c45192e079b00e875ab91a6586b
+ node2 a9cdef3cf95758646f160942ac9130f89b253408ddd9195a0a5a72fef66fed7f
+默认对照build-pcm10-playout-fixed-20261103-r1（node1）签名哈希：
+ ec8699c029b1e9b22f264a2ec62301b56c12f1ffb7c3ade9865d28e1af0d4db8
+三份manifest共1002项哈希通过；实际平台初始化策略立即数351/95、audio_poll
+到audio_playout_adjust调用边及链接策略字符串已核对。调用边本身不证明运行。
+stack-pcm10-playout-track-20261103-r1：组件SRAM78323B/可写78309B，比前一
+未安装期限候选增加200B。没有新PCM池或任务；相对在板小时固件累计增加1736B。
+非SRAM代码/只读118736B；audio_poll入口80B（原64），adjust入口80B，选定
+OPEN2432B。仍需动态各阶段水位；ROM/间接调用/上下文/堆/EM不包含在上述总和。
+
+复现（NEW必须不存在；两端SDK串行）
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*evidence.py'
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-playout-tracking --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+省略--pcm-playout-tracking构建fixed对照。以上工具不烧录/复位或打开设备。
+证据：artifacts/ws63-audio/playout-track-evidence-20261103-r1/，保存源码、补丁、
+模型/工具结果、链接审查、原始负例、固件manifest及只读哈希索引、提交映射。
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/playout-track-evidence-20261103-r1/evidence-index.json
+
+未完成与下一阶段
+本期未操作硬件；板上仍为sustained-pcm.txt所列小时固件。先验证候选正常双向
+回调/消费、状态账本及停止释放，再交换角色、做足以暴露驻留增长的持续运行。
+重点测量被忽略观测、任务唤醒延迟、突发/乱序/长丢包、相位范围外恢复及水位，
+不能以合成100ppm代表真实时钟差。跨端校准误差、原生坏状态、发送侧持续时相、
+5秒恢复、两角色1h/24h、安全/完整SLE及M0～M5继续未完成。

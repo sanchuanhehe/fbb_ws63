@@ -58,6 +58,9 @@ audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_pol
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
     if(policy==AUDIO_SECURITY_PLAINTEXT_EXPERIMENT) {
         b.capabilities=(AUDIO_BACKEND_REQUIRED ^ AUDIO_BACKEND_SECURITY)|AUDIO_BACKEND_PLAINTEXT_EXPERIMENT;
+#ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
+        b.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
+#endif
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
         b.capabilities|=AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT;
 #endif

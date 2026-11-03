@@ -1,3 +1,13 @@
+Digital playout tracking experiment: build_audio.py NEW --control-node N with
+the normal service/PCM flags plus --pcm-playout-tracking enables a receiver-local
+bounded phase follower. Omit the flag for fixed cadence. No new radio mode or
+calibrated E2E capability; currently excludes period switching. Dependencies and
+build artifacts are those of build_audio below; build/test/analyze do not access
+devices. control_campaign records the selected policy; PLAYOUT_CLOCK counters are
+checked separately by analyze_control and never replace PCM acceptance gates.
+test_host.py NEW --sanitize covers independent clocks, jitter, loss, wrap, restart
+and rebuffering in the real core. Details/commands/limits: docs/ws63_audio/playout-clock.txt.
+
 Local residence/deadline regression: test_host.py NEW --sanitize reuses test_audio
 for LOCAL100ms/+1us, before/after callback ownership, calibrated uncertainty,
 sequence wrap, STOP/START and independent producer/sink clocks (100ppm for a

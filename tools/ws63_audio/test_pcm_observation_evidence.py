@@ -3,6 +3,30 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class PlayoutClockObservation(unittest.TestCase):
+    @staticmethod
+    def trace():
+        return (b'BOOT pcm_playout_policy=bounded-local-phase-v1\n'
+                b'[AUDIOPCM] PLAYOUT_CLOCK observations=100 ignored=10 advance_us=800 delay_us=100 scope=local-phase-only irq=0\n')
+    def test_local_slew_is_not_e2e(self):
+        from pcm_observation_evidence import playout_clock_observation as check
+        r=check(self.trace(),True);self.assertTrue(r['pass']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(check(self.trace(),False)['pass'])
+        fixed=self.trace().replace(b'bounded-local-phase-v1',b'fixed')
+        self.assertFalse(check(fixed,False)['pass'])
+        for a in (b'observations=100',b'ignored=10',b'advance_us=800',b'delay_us=100'):
+            fixed=fixed.replace(a,a.split(b'=')[0]+b'=0')
+        self.assertTrue(check(fixed,False)['pass'])
+    def test_corrupt_or_missing_accounting(self):
+        from pcm_observation_evidence import playout_clock_observation as check
+        raw=self.trace()
+        for data in (b'',raw+raw,raw.replace(b'ignored=10',b'ignored=101'),
+                     raw.replace(b'advance_us=800',b'advance_us=801'),raw[:-1],
+                     raw.replace(b'irq=0',b'irq=1'),raw.replace(b'observations=100',b'observations=18446744073709551616')):
+            self.assertFalse(check(data,True)['pass'])
+        self.assertFalse(check(raw,True,5000)['pass'])
+
+
 class SourceRejectionObservation(unittest.TestCase):
     @staticmethod
     def trace():

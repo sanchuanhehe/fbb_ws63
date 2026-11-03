@@ -87,6 +87,8 @@ typedef struct {
      * increments verified or proves that remaining frames meet E2E latency. */
     uint64_t latency_verified, latency_unverified, latency_over_deadline;
     uint64_t latency_upper_max_us, local_residence_max_us;
+    /* Local playout phase follower observations/slew, not clock calibration. */
+    uint64_t playout_observations,playout_ignored,playout_advance_us,playout_delay_us;
     uint64_t rx_cancelled; /* Owned copies discarded on stop, rejected START or fault. */
     /* Valid-argument ingress attempts and mutually exclusive rejection reasons.
      * Separate from legacy rx_late, which also counts owned copy expiry. */

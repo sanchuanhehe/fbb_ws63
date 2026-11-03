@@ -566,6 +566,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
+    p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
     p.add_argument('--iob-open-lead-events',type=int,choices=(20,40),help='IOB OPEN future parent events;20 is comparison only,default40')
     p.add_argument('--startup-policy',choices=('legacy-delay','ready-gate'),default='legacy-delay',help='PCM boot prerequisite experiment; default retains3s delay')
@@ -607,6 +608,8 @@ def main():
     if a.pcm_media_loss_node and (not a.pcm_recovery or a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe or (a.pcm_duration_ms is not None and a.pcm_duration_ms<3000)):
         p.error('media loss requires recovery and>=3000ms duration; excludes restart/stop/acquisition/fragment fixtures')
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
+    if a.pcm_playout_tracking and not a.pcm_session:p.error('--pcm-playout-tracking requires --pcm-session')
+    if a.pcm_playout_tracking and a.pcm_period_switch:p.error('--pcm-playout-tracking currently requires a fixed-period session')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
     if bool(a.pcm_fail_node)!=(a.pcm_fail_after is not None):p.error('--pcm-fail-node and --pcm-fail-after are required together')
@@ -651,6 +654,7 @@ def main():
     env['WS63_AUDIO_PCM_20MS_EXPERIMENT']=str(int(a.pcm_20ms_experiment))
     env['WS63_AUDIO_PCM_SOURCE_5MS_LEAD']=str(int(a.pcm_source_5ms_lead))
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
+    env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_MEDIA_LOSS_NODE']=str(a.pcm_media_loss_node or 0)
@@ -721,6 +725,9 @@ def main():
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
         source_policy=b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
+        playout_policy=b'bounded-local-phase-v1' if a.pcm_playout_tracking else b'fixed'
+        if re.findall(rb'pcm_playout_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[playout_policy]:
+            raise RuntimeError('linked PCM playout policy mismatch')
         if re.findall(rb'pcm_source_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[source_policy]:
             raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
@@ -824,6 +831,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,

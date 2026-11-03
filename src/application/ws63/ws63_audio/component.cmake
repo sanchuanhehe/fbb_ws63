@@ -2,6 +2,7 @@
 set(WS63_AUDIO_DIR ${CMAKE_CURRENT_LIST_DIR})
 list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_core.c
+    ${WS63_AUDIO_DIR}/core/audio_playout_clock.c
     ${WS63_AUDIO_DIR}/core/audio_sync_watch.c
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
     ${WS63_AUDIO_DIR}/core/audio_service_wire.c
@@ -162,6 +163,16 @@ if("$ENV{WS63_AUDIO_PCM_20MS_EXPERIMENT}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_PLAYOUT_TRACKING}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Playout tracking requires explicit PCM session")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_PLAYOUT_TRACKING=1)
         endif()
     endforeach()
 endif()

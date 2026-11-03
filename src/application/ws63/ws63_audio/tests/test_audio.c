@@ -697,6 +697,65 @@ static void test_local_residence_deadline(void)
     }
 }
 
+static void test_playout_tracking(void)
+{
+    uint8_t data[640]={0x42};
+    const int ppm_values[]={-500,-100,0,100,500};
+    for(unsigned period=10000;period<=20000;period+=10000) for(unsigned mode=0;mode<5;mode++) {
+        fixture f;init(&f,2);f.time=4200000000ULL;start(&f,period);
+        f.core.backend.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
+        int ppm=ppm_values[mode];uint64_t origin=f.time,arrival=f.time;
+        unsigned generated=0,dropped=0,frames=450000000u/period;
+        while(generated<frames) {
+            uint64_t next=arrival;
+            if(f.core.have_playout && f.core.next_playout<next)next=f.core.next_playout;
+            f.time=next;
+            if(next==arrival) {
+                if(generated && generated%997u==0)dropped++;
+                else assert(receive_frame(&f,(uint16_t)(65000u+generated),data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+                generated++;
+                int64_t nominal=(int64_t)generated*period;
+                /* Reproducible0..2ms delivery jitter; first arrival was exact. */
+                uint32_t jitter=(generated*37u%21u)*100u;
+                arrival=origin+(uint64_t)(nominal+nominal*ppm/1000000)+jitter;
+            }
+            assert(audio_poll(&f.core)==AUDIO_OK);
+        }
+        printf("tracked playout period=%u ppm=%d RX=%u zero=%u lost=%u max_us=%llu ignored=%llu high=%u\n",
+            period,ppm,f.received,f.zeros,dropped,(unsigned long long)f.core.stats.local_residence_max_us,
+            (unsigned long long)f.core.stats.playout_ignored,f.core.stats.rx_high_water);
+        assert(f.received==frames-dropped && f.zeros==dropped);
+        assert(!f.core.stats.rx_late && !f.core.stats.rx_overflow && !f.core.stats.rx_reordered);
+        assert(f.core.stats.local_residence_max_us<66000 && !f.core.stats.latency_verified);
+        assert(f.core.stats.playout_observations && f.core.stats.playout_advance_us && f.core.stats.playout_delay_us);
+        op(&f,AUDIO_STOP,NULL);
+        assert(!f.core.playout_clock.valid && !f.core.playout_observed && !f.core.stats.rx_used);
+        assert(f.core.stats.rx_accepted==f.core.stats.consumed+f.core.stats.rx_cancel_after);
+        op(&f,AUDIO_START,NULL);
+        assert(receive_frame(&f,17,data,AUDIO_TIME_LOCAL)==AUDIO_OK);assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(f.core.playout_clock.sequence==17 && !f.core.playout_clock.fraction);
+        assert(audio_backend_radio(&f.core,f.core.generation,1)==AUDIO_OK);
+        assert(!f.core.playout_clock.valid && !f.core.playout_observed);
+        assert(audio_backend_radio(&f.core,f.core.generation,0)==AUDIO_OK);
+        assert(receive_frame(&f,18,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && !f.core.playout_clock.valid && f.core.rebuffering);
+        f.time=f.core.rebuffer_due;assert(audio_poll(&f.core)==AUDIO_OK && !f.core.rebuffering);
+        f.time+=period;assert(receive_frame(&f,19,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.playout_clock.valid && f.core.playout_clock.sequence==19);
+        op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    }
+    audio_playout_clock c={0};uint64_t due=1060000;int32_t shift;
+    assert(audio_playout_adjust(&c,65535,1000000,1000000,65535,10000,&due,&shift)==AUDIO_OK && !shift);
+    audio_playout_clock saved=c;
+    assert(audio_playout_adjust(&c,65535,1001000,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,65534,1001000,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,0,999999,1001000,65535,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(audio_playout_adjust(&c,0,1010000,1020001,65535,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(!memcmp(&c,&saved,sizeof(c)) && due==1060000);
+    assert(audio_playout_adjust(&c,32,1330000,1330000,32,10000,&due,&shift)==AUDIO_E_STALE);
+    assert(c.sequence==32 && !c.fraction && due==1060000); /* gap re-anchor, no jump */
+}
+
 static void test_control_deadline_publication(void)
 {
     const audio_operation operations[]={AUDIO_STOP,AUDIO_RELEASE,AUDIO_CONFIGURE};
@@ -780,6 +839,7 @@ static void test_control_deadline_publication(void)
 
 int main(void)
 {
+    test_playout_tracking();
     test_local_residence_deadline();
     test_control_deadline_publication();
     test_slow_callbacks();

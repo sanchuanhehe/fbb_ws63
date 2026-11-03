@@ -15,7 +15,10 @@ enum {
     AUDIO_BACKEND_PLAINTEXT_EXPERIMENT = 64u,
     /* Local experimental CONFIGURE budget only; NOT an air/standard capability.
      * Allows2s retirement +1s configuration +2s actual parent alignment. */
-    AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT = 128u
+    AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT = 128u,
+    /* Receiver-local digital playout experiment, NOT air capability or E2E
+     * calibration. Absence retains the fixed local cadence for comparison. */
+    AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT = 256u
 };
 
 typedef struct {

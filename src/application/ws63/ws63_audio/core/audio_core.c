@@ -198,7 +198,13 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         c->stats.rx_used++; c->stats.rx_accepted++;
         if (c->stats.rx_used > c->stats.rx_high_water) { c->stats.rx_high_water = c->stats.rx_used; }
         if (c->have_highest && seq_delta(info->sequence,c->highest_sequence)<0) { c->stats.rx_reordered++; }
-        if (!c->have_highest || seq_delta(info->sequence,c->highest_sequence)>0) { c->highest_sequence=info->sequence; }
+        if (!c->have_highest || seq_delta(info->sequence,c->highest_sequence)>0) {
+            c->highest_sequence=info->sequence;
+            /* Ingress only publishes the newest accepted observation. All
+             * filtering/deadline adjustment runs later in the owner task. */
+            c->playout_observed=1;c->playout_observed_sequence=info->sequence;
+            c->playout_observed_us=t;c->playout_observed_local=info->time_quality==AUDIO_TIME_LOCAL;
+        }
         c->have_highest = 1; c->last_rx_us = t;
         if(c->rebuffering && !c->rebuffer_ready) {
             c->rebuffer_ready=1;c->rebuffer_sequence=info->sequence;
@@ -254,6 +260,7 @@ audio_result audio_backend_rearm(audio_context *c)
         c->have_playout=c->have_highest=0;c->next_sequence=c->highest_sequence=0;
         c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=c->rebuffering=c->rebuffer_ready=0;
         c->operation_deadline=c->next_playout=c->last_rx_us=c->streaming_since=0;
+        c->playout_clock=(audio_playout_clock){0};c->playout_observed=0;
     }
     unlock(c,k);return r;
 }
@@ -285,6 +292,7 @@ static void clear_receive(audio_context *c)
     }
     c->stats.rx_used=0;c->have_playout=c->have_highest=0;
     c->rebuffering=c->rebuffer_ready=0;
+    c->playout_clock=(audio_playout_clock){0};c->playout_observed=0;
 }
 audio_result audio_backend_radio(audio_context *c,uint32_t generation,int lost)
 {
@@ -454,6 +462,26 @@ static int rx_past_deadline(const audio_rx_slot *s,uint64_t t)
         t-s->info.reference_us>100000u-s->info.time_error_us;
 }
 
+static void playout_poll(audio_context *c)
+{
+    uintptr_t k=lock(c);
+    if(c->playout_observed) {
+        c->playout_observed=0;
+        if(!c->playout_observed_local || c->rebuffering || c->radio_lost ||
+           c->backend_fault || c->state!=AUDIO_STREAMING) {
+            c->playout_clock=(audio_playout_clock){0};
+        } else if(c->backend.capabilities&AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT) {
+            int32_t shift=0;++c->stats.playout_observations;
+            audio_result r=audio_playout_adjust(&c->playout_clock,c->playout_observed_sequence,
+                c->playout_observed_us,now(c),c->next_sequence,c->format.interval_us,&c->next_playout,&shift);
+            if(r!=AUDIO_OK)++c->stats.playout_ignored;
+            else if(shift<0)c->stats.playout_advance_us+=(uint32_t)(-shift);
+            else c->stats.playout_delay_us+=(uint32_t)shift;
+        }
+    }
+    unlock(c,k);
+}
+
 static void rx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
@@ -541,7 +569,7 @@ audio_result audio_poll(audio_context *c)
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
        t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
     c->poll_time=t; c->polling=1; unlock(c,k);
-    control_poll(c); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c);
+    control_poll(c); radio_poll(c); tx_poll(c); playout_poll(c); rx_poll(c); sink_poll(c);
     k=lock(c);
     t=now(c); /* Includes time spent in all task callbacks above. */
     audio_sync_state previous=c->sync;

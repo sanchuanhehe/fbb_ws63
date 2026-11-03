@@ -1,3 +1,10 @@
+播放跟踪候选静态预算（2026-11-03，基线c55366cf1；未烧录）
+stack-pcm10-playout-track-20261103-r1：选定OPEN2432B，audio_poll入口80B（原64），
+audio_playout_adjust入口80B，不能把单帧或选定路径当完整动态峰值。组件SRAM
+78323B/可写78309B，相比上一期限候选+200B；非SRAM代码/只读118736B。没有新
+PCM池、任务或动态堆分配；全厂商/堆/EM/对齐仍单独核算。新固件必须重测各阶段
+实际水位，保持8KiB栈、峰不超过7KiB工程余量门槛。详见playout-clock.txt。
+
 期限修复候选正常回归（2026-11-03，c4a656d9a）
 control-pcm10-control-deadline-20261103-r1，两端60s正式10ms流/正常停止，HOST_STACK
 peak2920/current496/size8192/overflow0。原始阶段记录见UART；不是慢回调/异常/

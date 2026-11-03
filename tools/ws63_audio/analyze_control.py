@@ -306,6 +306,10 @@ def analyze(out, *, result_path=None):
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
+            if b'[AUDIOPCM] PLAYOUT_CLOCK ' in pcm_raw or expected.get('pcm_playout_tracking_experiment'):
+                from pcm_observation_evidence import playout_clock_observation
+                boards[sn]['playout_clock_observation']=playout_clock_observation(pcm_raw,
+                    expected.get('pcm_playout_tracking_experiment',False),period_us)
             if b'[AUDIOPCM] SOURCE_REJECT_SCOPE ' in pcm_raw:
                 from pcm_observation_evidence import source_rejection_observation
                 boards[sn]['source_rejection_observation']=source_rejection_observation(pcm_raw,

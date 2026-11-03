@@ -4,6 +4,26 @@ from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def playout_clock_observation(data, enabled, period_us=10000):
+    """Single reported PCM epoch, local slew accounting only; not clock proof."""
+    fields=('observations','ignored','advance_us','delay_us')
+    pattern=(r'\[AUDIOPCM\] PLAYOUT_CLOCK '+' '.join(f+r'=(\d+)' for f in fields)+
+             r' scope=local-phase-only irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    policies=re.findall(rb'pcm_playout_policy=([a-z0-9-]+)',data)
+    expected=b'bounded-local-phase-v1' if enabled else b'fixed'
+    checks={'supported_period':period_us in (10000,20000),
+            'one_record':len(rows)==data.count(b'[AUDIOPCM] PLAYOUT_CLOCK ')==1,
+            'declared_policy':policies==[expected],
+            'bounded_counts':bool(rows) and all(all(0<=r[f]<2**64 for f in fields) and
+                r['ignored']<=r['observations'] and
+                r['advance_us']+r['delay_us']<=(r['observations']-r['ignored'])*(period_us//1000)
+                for r in rows),
+            'fixed_is_fixed':enabled or all(not any(r.values()) for r in rows)}
+    return {'scope':'receiver-local phase observation and slew bounds only; NOT calibrated E2E, RF or PCM quality',
+            'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
+
+
 def source_rejection_observation(data, policy='half'):
     """Post-rejection task snapshots, not atomic failure/airtime/clock proof."""
     scope=re.findall(rb'\[AUDIOPCM\] SOURCE_REJECT_SCOPE records=(\d+) rejected=(\d+) capacity=8 irq=0\r?\n',data)

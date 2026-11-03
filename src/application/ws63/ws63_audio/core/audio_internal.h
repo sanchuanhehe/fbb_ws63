@@ -1,6 +1,7 @@
 #ifndef AUDIO_INTERNAL_H
 #define AUDIO_INTERNAL_H
 #include "ws63_audio_backend.h"
+#include "audio_playout_clock.h"
 
 typedef struct {
     uint8_t state; /* 0 free, 1 queued, 2 native in-flight, 3 completion pending */
@@ -33,6 +34,10 @@ struct audio_context {
     uint64_t rebuffer_due;
     uint16_t rebuffer_sequence;
     uint16_t next_sequence, highest_sequence;
+    audio_playout_clock playout_clock;
+    uint64_t playout_observed_us;
+    uint16_t playout_observed_sequence;
+    uint8_t playout_observed,playout_observed_local;
     audio_tx_slot tx[AUDIO_TX_SLOTS];
     audio_rx_slot rx[AUDIO_RX_SLOTS];
 };
