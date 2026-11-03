@@ -1,3 +1,10 @@
+2026-11-03 material hardware update747a2172f:305G/301T and301G/305T both capture
+one native final-SK/pre-adjustment-IV input, seal after real cipher confirmation,
+serve/read actual32B SSAP capability and clear the private copy after retirement.
+Formal plaintext RX299/300 per run, pools0/credit2, stack peak at most3156/8192.
+Original overall FAIL/TX UNCONFIRMED stays. See parent-crypto-material.txt;
+not encrypted ISO, nonce/key-byte agreement, full-SM reuse or M4/M5 acceptance.
+
 2026-11-03 native material increment: normal final session-key setter inputs and
 pre-adjustment IV basis now have bounded, identity-bound private ownership in
 the explicit parent-auth candidate. See parent-crypto-material.txt for original

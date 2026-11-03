@@ -2335,4 +2335,3 @@ Parent native session material (explicit --parent-auth-after-pcm only)
   enter UART or evidence reports. See docs/ws63_audio/parent-crypto-material.txt.
   Build/test/audit tools do not flash/reset. control_campaign.py and the existing
   serial_flash.py retain their documented reset/Flash side effects.
-

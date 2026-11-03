@@ -1,3 +1,60 @@
+2026-11-03 hardware milestone: candidate747a2172f, both physical mappings
+======================================================================
+Actual native input/seal/private-erasure and protected-parent SSAP observers
+PASS on both boards in both mappings. No ISO encryption enabled or accepted.
+Both full reports remain FAIL only at pcm_tx_success (TX UNCONFIRMED), not
+relabelled as confirmed transmission or relaxed by this material observer.
+
+Same signed firmware in both mappings:
+node1 SHA256 84a79dc005bee45ddcba7414e4fa9feadab835c71bd71ee497a57b610201ec08
+node2 SHA256 c3fc7be4f685191ea3bb9a9a8af612ac68fb1695bc402e9bb1ce206e1010d2a5
+Build dirs:build-parent-material-node{1,2}-20261103-r1 under artifacts/ws63-audio/.
+Four authorized application flashes/nRESETs returned0; package SHA matches
+build manifest. There was no independent Flash readback, ROM/key/NV dump or
+manual security-state/parameter injection. All control requests are normal SDK.
+
+Run                                        G / T      capture seconds
+control-parent-material-20261103-r1         305 / 301  45.117070
+control-parent-material-swapped-20261103-r1 301 / 305  45.140832
+Serial prefixes above are J-Link23121305/23121301. Each run uses3s plaintext
+320B/10ms duplex PCM before normal security; never label it encrypted PCM.
+Both runs: G submitted300, formal RX299, consumed293; T submitted304, RX300,
+consumed297. Content errors, duplicate delivery, reordering, late/overflow,
+source rejection/skips, consumer skips/expired and zero-fill all0. Final public
+TX/RX usage0, credits2; native retirement credit observer passes. Late end-of-
+stream cancellations/finite-window counts are not a1h delivery-rate proof.
+Local RX-to-consumption max G/T:60647/60319us then61046/60348us. No cross-device
+clock calibration: these are NOT end-to-end100ms proof. Host peak G/T2936/2936
+then3156/2936 of8192, overflow0; not all abnormal/security paths' stack upper bound.
+
+All four sides: actual native algorithm1, one final-key input, one pre-adjustment
+IV input, seal1; normal encryption callback pair_seen1/auth_seen0, fresh native
+auth1/enc1/SED protection0xf00. Initial native auth1 was already present, never
+counted as a new auth callback. Each side reread the discovered0x101a property
+through real SDK/normal server response, full32B standard capability matched.
+Normal disconnect and media/native retirement completed, notification2/2,
+pending0/faults0; private24B copy check cleared1, material/auth fault0. This is
+evidence of actual input observation and private-copy erasure, not a key-byte
+comparison between peers, EM key erasure, nonce safety or complete SM reuse.
+Fresh-auth/other-algorithm/duplicate-refresh/negative-key paths are not hardware
+covered by these runs; applicable host fault models stay separately labelled.
+
+Reproduce after serial_flash.py installs the matching node1/node2 images:
+  python3 tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 --client-serial SERIAL --seconds 45 --full-window
+SERIAL23121305 for first mapping,23121301 for exchanged mapping. The executed
+interpreter was /home/sanchuanhehe/.hs-fbb/venv/bin/python3. README documents reset/
+serial dependencies. Commands as executed are retained in campaign/flash logs.
+Each directory retains .uart.bin, reset/device metadata, campaign.json, archived
+analyzer and control-result.json; running its analyze_control.py with --output
+independent-replay.json reproduced the original JSON exactly (including FAIL).
+Hardware evidence/source hashes/commands:
+  artifacts/ws63-audio/parent-material-hardware-evidence-20261103-r1/
+Use verify_evidence.py index on evidence-index.json. commit.json binds this
+record to the local commit after creation. Original failures remain untouched.
+Next M4 work remains ISO identity/39-bit counter lifetime, secure profile/MIC
+capacity, secure activation before scheduling, actual encrypted PCM and abnormal
+recovery. Goal/M0-M5 remain ACTIVE with original quality/latency/long-test gates.
+
 WS63 normal parent session material ownership (2026-11-03)
 =========================================================
 Implementation base:7ff027294. Goal ACTIVE; M4 encrypted ISO remains incomplete.
