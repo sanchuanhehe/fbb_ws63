@@ -558,3 +558,23 @@ full_acceptance=false，不更改control-result，不替代安全/M0～M5门槛�
 build_audio增加--pcm-wrong-key-role 0，保持此前其他参数；构建不操作设备。
 下一步保持G305/T301物理映射，3s业务/45s采集错误密钥行为及清理；若未实际
 收发、没有错误证据或回收失败，只能报告未通过/不足，不能称为负面验证成功。
+
+错误密钥真实硬件结果（7e2717d8，G305/T301）
+-----------------------------------------
+control-wrong-key-g-20261103-r1：45s完整采集，原总FAIL。配置3s业务，但实际约1s
+进入故障，不能记为完成3s持续运行。G注入1次、T0次，两端父链鉴权/保护0xf00。
+G/T原生编程/退休/取完成均98/98/98，free2、queued/inflight/done0；正式提交
+99/98，与原生口径不同，G多1次仍须对账。原生RX descriptors117/119、errors99/100，
+error_or32913/32977；载荷queued/delivered/released均0，正式received/bad/consumed
+均0。存在实际发送与错误接收，支持错误子密钥阻止本轮载荷交付的观察，但不命名
+未知硬件位，不证明孤立MIC损坏、重放或完整安全流程。
+
+严格负面观察器两端均FAIL：没有SERVICE_CHANNEL_RETIRED；私有材料cleared1，
+但fault为-9/-10。END fault=-8；故障时FAULT_POOLS仍有txpd2/buffers2，后来
+REARM_RETIRED公开池0、credit2与私有副本清零不能替代原生最终资源对账。两端
+endpoint parked、reconnect=not_started；Host栈峰2968/8192、overflow0。
+因此本轮异常回收/恢复未验收，不能把有序失败报告当泄漏根因已证或正常清理通过。
+保留工具原门槛和失败记录；下一步追踪故障退出最终资源快照、静止与恢复顺序。
+本轮不操作前置标记、不改变RX偏移，不用TX对齐解释故障或历史298/300差额。
+证据/源码绑定/烧录metadata/镜像哈希/命令/独立复核见
+artifacts/ws63-audio/wrong-key-hardware-evidence-20261103-r1。
