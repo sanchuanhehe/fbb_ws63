@@ -1,3 +1,19 @@
+TX address-layout experiment
+----------------------------
+Add --pcm-tx-align4 only with --pcm-secure --pcm-layout-capture to build_audio.py.
+It validates the pinned ROM allocation layout, moves TX data forward within its
+owned block to a4-byte boundary, preserves payload/MIC lengths, and restores
+allocator metadata on rollback/retired close. Both campaign boards must match.
+Build requires the same SDK/toolchain as the secure entry below; build alone
+never flashes/resets. control_campaign resets both authorized boards and stores
+raw UART/campaign/manifests in a new artifacts/ws63-audio/NAME directory.
+This is a controlled diagnostic candidate, not a supported cipher ABI or RF
+result. The default secure image is checked unchanged. Tests:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_native_layout_evidence
+No devices are accessed by those tests. See secure-pcm-entry.txt for hashes,
+allocation assumptions, constraints and actual hardware status.
+
 Native PCM layout capture (explicit diagnostic firmware)
 -------------------------------------------------------
 Add --pcm-layout-capture to the documented --pcm-secure single-session build.

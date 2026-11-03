@@ -32,6 +32,9 @@ void ws63_pcm_layout_report(void)
     unsigned k=osal_irq_lock();
     if(sealed) { osal_irq_restore(k);return; }
     sealed=1;osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+    osal_printk("[AUDIOPCM] PCM_TX_ALIGN_SCOPE alignment=4 forward=1 restore=1 experiment=1 irq=0\r\n");
+#endif
     /* Sealed immutable storage: no stack-sized copy, no lock during printing. */
     osal_printk("[AUDIOPCM] PCM_LAYOUT_SCOPE version=1 capacity=2 per_boot=1 tx=%u rx=%u irq=0\r\n",
         samples[0].captured,samples[1].captured);

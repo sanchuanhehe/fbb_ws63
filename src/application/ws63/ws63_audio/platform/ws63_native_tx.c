@@ -25,6 +25,12 @@ _Static_assert(sizeof(void *)==4,"Pinned TX ABI requires RV32");
 #endif
 extern uint32_t g_em_size;
 extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+#if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
+#error TX alignment experiment requires secure layout capture
+#endif
+extern uint16_t g_em_gle_tx_buff_data_offset;
+#endif
 extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
 extern void *em_alloc_txpd(uint32_t),*em_alloc_gle_pri_tx_buff(void);
 extern void em_free_txpd(void *),em_free_gle_pri_tx_buff(void *);
@@ -41,6 +47,10 @@ enum { FREE,QUEUED,INFLIGHT,DONE };
 typedef struct {
     uint8_t *node,*aux,*buffer;
     uint16_t offset,index,capacity;
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+    uint16_t original_offset;
+    uint8_t offset_changed;
+#endif
     uint8_t state;
     uint64_t deadline,order;
     ws63_native_tx_result result;
@@ -142,7 +152,14 @@ static void release_resources(void)
     /* Open failure or quiescent close only. Never called from native IRQ. */
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
         slot *s=&path.slots[n];
-        if(s->buffer) em_free_gle_pri_tx_buff(s->buffer);
+        if(s->buffer) {
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+            /* Only open rollback or fully retired close can reach here. The
+             * allocator receives its original node layout, never a new block. */
+            if(s->offset_changed)put16(s->buffer+4,s->original_offset);
+#endif
+            em_free_gle_pri_tx_buff(s->buffer);
+        }
         if(s->node) em_free_txpd(s->node);
     }
 }
@@ -176,6 +193,21 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
         s->offset=u16(s->buffer+4);
         s->capacity=(uint16_t)(stride-2u);
         if(s->offset>g_em_size || g_em_size-s->offset<required) { r=AUDIO_E_DATA;break; }
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+        /* Controlled experiment, not an inferred hardware requirement. Move
+         * forward within the owned block; never consume its preceding bytes.
+         * Validate pinned ROM layout before temporarily changing node+4. */
+        uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*stride;
+        if((s->buffer[7]&7u)!=1 || block+2u!=s->offset ||
+           block>g_em_size || g_em_size-block<stride) { r=AUDIO_E_DATA;break; }
+        uint16_t delta=(uint16_t)((4u-(s->offset&3u))&3u);
+        if(required+delta>s->capacity || (uint32_t)s->offset+delta>UINT16_MAX) {
+            r=AUDIO_E_UNSUPPORTED;break;
+        }
+        s->original_offset=s->offset;s->offset=(uint16_t)(s->offset+delta);
+        s->capacity=(uint16_t)(s->capacity-delta);s->offset_changed=1;
+        put16(s->buffer+4,s->offset);
+#endif
     }
     k=osal_irq_lock();
     if(r==AUDIO_OK && (!ws63_native_iob_tx_live(h,gen) || evt_task_comm_env_get(h)!=e || lm_comm_get_desc_env(h)!=lm)) r=AUDIO_E_STALE;

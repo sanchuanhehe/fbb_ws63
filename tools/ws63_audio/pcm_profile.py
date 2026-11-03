@@ -41,6 +41,9 @@ def campaign_profile(expected,peer_reset=False):
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
     capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]
+    align=[b.get('pcm_tx_align4_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in align) or align[0]!=align[1] or (align[0] and not all(capture)):
+        raise ValueError('matching explicit secure TX alignment captures required')
     if any(type(v) is not bool for v in capture) or capture[0]!=capture[1] or (capture[0] and not all(security)):
         raise ValueError('matching secure PCM layout capture experiments required')
     if any(type(v) is not bool for v in security) or security[0]!=security[1]:

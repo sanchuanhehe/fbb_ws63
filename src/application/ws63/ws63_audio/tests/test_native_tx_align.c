@@ -1,0 +1,99 @@
+/* Explicit address experiment: actual owner, allocator and RF modeled. */
+#define main retained_tx_models
+#define em_alloc_gle_pri_tx_buff fixture_buffer_alloc
+#define em_free_gle_pri_tx_buff fixture_buffer_free
+#define evt_task_gle_iob_prog_tx_node fixture_program_node
+#include "test_native_tx.c"
+#undef main
+#undef em_alloc_gle_pri_tx_buff
+#undef em_free_gle_pri_tx_buff
+#undef evt_task_gle_iob_prog_tx_node
+#include "ws63_pcm_layout.h"
+#include <stdarg.h>
+uint16_t g_em_gle_tx_buff_data_offset=512;
+static uint16_t original[2];
+static unsigned corruption;
+static char output[4096];
+static size_t used;
+audio_result ws63_native_iob_secure(uint16_t h,uint32_t gen)
+{ assert(depth && h==1 && gen==11);return AUDIO_OK; }
+void *em_alloc_gle_pri_tx_buff(void)
+{
+    uint8_t *p=fixture_buffer_alloc();if(!p)return NULL;
+    unsigned n=p==buffers[0]?0u:1u;
+    original[n]=(uint16_t)(g_em_gle_tx_buff_data_offset+n*g_em_gle_tx_buff_data_size+2u);
+    if(corruption==1)p[7]=0;
+    if(corruption==2)++original[n];
+    if(corruption==3)++p[6];
+    p16(p+4,original[n]);return p;
+}
+void em_free_gle_pri_tx_buff(void *p)
+{
+    unsigned n=p==buffers[0]?0u:1u;
+    assert(u16((uint8_t *)p+4)==original[n]);fixture_buffer_free(p);
+}
+void evt_task_gle_iob_prog_tx_node(void *e,void *p)
+{
+    unsigned n=u16((uint8_t *)p+4);uint16_t off=u16(buffers[n]+4);
+    assert(!(off&3u) && off>=original[n] && off-original[n]<=3);
+    fixture_program_node(e,p);p16(ws63_test_em+64+28*n+4,off);
+}
+int osal_printk(const char *fmt,...)
+{
+    assert(!irq && !depth);va_list ap;va_start(ap,fmt);
+    int n=vsnprintf(output+used,sizeof(output)-used,fmt,ap);va_end(ap);
+    assert(n>=0 && (size_t)n<sizeof(output)-used);used+=(size_t)n;return n;
+}
+static void clean(void)
+{
+    for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
+    ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+    assert(!s.reserved_txpd && !s.reserved_buffers);
+}
+int main(void)
+{
+    env[351]=env[353]=1;mic=1;g_em_gle_tx_buff_data_size=330;
+    for(corruption=1;corruption<=3;corruption++) {
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();
+    }
+    corruption=0;
+    for(unsigned fail=1;fail<=4;fail++) {
+        failed_at=fail;alloc_calls=0;
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);clean();
+    }
+    failed_at=0;retire_at=4;alloc_calls=0;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_STALE);clean();live=1;retire_at=0;
+    security_loss_at=4;alloc_calls=0;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);clean();mic=1;security_loss_at=0;
+    g_em_gle_tx_buff_data_size=326;
+    /* First node cannot fit the forward shift. */
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();
+    /* First node fits already aligned, second doesn't: restore first too. */
+    g_em_gle_tx_buff_data_offset=514;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();
+    g_em_gle_tx_buff_data_offset=512;g_em_gle_tx_buff_data_size=328;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);retired_close();clean();live=present=1;
+    g_em_size=512+328-1;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();g_em_size=sizeof(ws63_test_em);
+    g_em_gle_tx_buff_data_size=330;
+    for(unsigned base=512;base<516;base++) {
+        g_em_gle_tx_buff_data_offset=(uint16_t)base;live=present=1;
+        memset(ws63_test_em+base,0xa5,660);
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+        unsigned frees=buf_free_calls;
+        uint8_t data[320];memset(data,0x63,sizeof(data));
+        assert(ws63_native_tx_submit(1,11,1,data,320,10000)==AUDIO_OK);
+        uint16_t off=u16(buffers[0]+4);assert(!memcmp(ws63_test_em+off,data,320));
+        for(unsigned i=base;i<off;i++)assert(ws63_test_em[i]==0xa5);
+        for(unsigned i=base+330;i<base+660;i++)assert(ws63_test_em[i]==0xa5);
+        program();assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+        live=present=0;assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+        assert(buf_free_calls==frees && u16(buffers[0]+4)==off);
+        returned(0,0);ws63_native_tx_result r;
+        assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_CANCELLED);
+        assert(ws63_native_tx_close(1,11)==AUDIO_OK);clean();
+    }
+    ws63_pcm_layout_report();assert(strstr(output,"PCM_TX_ALIGN_SCOPE alignment=4"));
+    assert(strstr(output,"offset=516 pd_offset=516"));
+    puts("TX align4 ownership/rollback/capacity: models only, not RF or cipher proof");return 0;
+}

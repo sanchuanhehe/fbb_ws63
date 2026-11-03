@@ -426,3 +426,34 @@ stack-tx-block-capacity-20261103-r1：选定OPEN入口累计2480B；组件SRAM�
 证据/源码/命令/构建/commit：tx-block-capacity-evidence-20261103-r1。
 复现：python3 tools/ws63_audio/test_host.py NEW --sanitize（仅主机）；SDK命令在
 对应manifest，build_audio只构建，不烧录/复位。M0～M5继续ACTIVE。
+
+显式TX地址对照候选（9df9b8c8之后，尚未进行硬件测试）
+--------------------------------------------------
+本机fill_txpd+0x36..0x3a直接将buffer节点+4写入TXPD+4。现有静态证据没有
+证明cipher DMA会向下对齐；以此为待证假设，新增--pcm-tx-align4受控实验。
+必须同时启用secure及layout-capture；两板构建标志必须一致，镜像须有对应标记。
+
+实现只在原生TX OPEN且独占分配块时执行：验证type/index/base/stride与ROM布局
+一致，计算向后0..3B的4字节对齐量；从可用容量再扣该量，保留MIC预算和EM边界。
+不取用块前字节、不跨块、不改变320B载荷或线上324B、不改变RX解析/判定、时隙、
+credit及60ms缓存。仅修改自己已分配节点的data offset；原地址保存在slot中，
+失败回滚或完全退休close时恢复后再归还分配器。在途节点不允许强制释放。
+这不是公开能力或默认行为，也不声称已建立加密地址的通用ABI。
+
+验证：host-tx-align4-20261103-r2，125/125 ASan+UBSan主机组；25项工具测试。
+新增实际owner模型覆盖四种地址余数、精确容量/不足、错误ROM布局、分配失败、
+父链/安全状态在分配中失效、第二节点失败时恢复第一节点、在途STOP保留资源、
+任务采样的描述符地址一致。密码引擎/无线仍为未建模边界。
+两端SDK：build-tx-align4-node{1,2}-20261103-r1；签名镜像SHA256：
+node1 1e5581e1faf4320babcbede0e5e57dc33b6816f669283b225ef5a651f7281edf
+node2 2ff9cf8cd870b88f93309010add329d5b7025190d5b7ce736eac5defa7897cdd
+不带align开关的secure捕获对照：build-tx-align4-control-20261103-r1，镜像仍为
+edf36a8625350eeba1f7a872afab8b930b7a62a60df9d57b87203f726146f2a8，与前轮容量
+修复候选一致；确认实验没有泄漏至普通secure入口。未执行新的明文SDK构建。
+stack-tx-align4-20261103-r1：选定OPEN2480B，组件SRAM输入81151B，非SRAM
+代码/只读127297B，仍不是完整栈峰或整机预算。
+
+候选源码/构建/命令/哈希/commit：tx-align4-candidate-evidence-20261103-r1。
+构建命令沿用容量候选secure入口并增加--pcm-tx-align4；build_audio不操作设备。
+下一步按已授权两板正常协议完成3s业务/45s采集，对比完整原生TX/RX及正式回调，
+保留失败。即便内容恢复，也不能据此关闭MIC负面、恢复、SLE及M0～M5长测要求。

@@ -23,6 +23,23 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_alignment_requires_matching_secure_captures(self):
+        b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
+           'pcm_tx_align4_experiment':True,'pcm_session_audit':True}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
+        for change in ({'pcm_tx_align4_experiment':False},{'pcm_tx_align4_experiment':1},
+                       {'pcm_layout_capture_experiment':False},{'pcm_secure_experiment':False}):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--pcm-tx-align4','--pcm-secure']), \
+             contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_layout_capture_requires_matching_secure_pair(self):
         b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,'pcm_session_audit':True}
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,320,False))
