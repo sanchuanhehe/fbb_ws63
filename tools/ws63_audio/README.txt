@@ -2319,3 +2319,9 @@ Details and build/capture commands: docs/ws63_audio/secure-ssap.txt. Hardware
 campaign still resets devices, flasher still modifies only authorized app Flash.
 Use test_host.py --sanitize and test_*evidence.py as above. Tool outputs are
 artifacts; models/builds never establish encryptedPCM or full SLE acceptance.
+
+The versioned parent_auth_existing_key flag additionally requires one initial
+PARENT_AUTH_INITIAL record. Existing native auth is separated from a new auth
+callback; real encryption completion and final identity/state remain mandatory.
+audit_service_abi.py NEW --security includes link_init and pairing_start_core
+for read-only original-library reproduction. No key or NV mutation is performed.

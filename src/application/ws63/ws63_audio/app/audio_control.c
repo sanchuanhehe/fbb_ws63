@@ -1003,6 +1003,7 @@ void ws63_audio_control_init(void)
 #ifdef WS63_AUDIO_PARENT_AUTH
     osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
     osal_printk("[AUDIOCTRL] SECURITY_TRAFFIC parent_auth_ssap_recheck=1 scope=standard-capability-read irq=0\r\n");
+    osal_printk("[AUDIOCTRL] SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0\r\n");
 #endif
 
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1243,6 +1244,8 @@ void ws63_audio_control_poll(void *unused)
         session=ws63_parent_auth_arm(&parent_auth,conn,native_acb,generation,&peer);
         if(session==AUDIO_E_BUSY || session==AUDIO_E_STALE)return;
         if(session!=AUDIO_OK) { fail("parent_auth_arm",(unsigned)session);return; }
+        osal_printk("[AUDIOCTRL] PARENT_AUTH_INITIAL generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u irq=0\r\n",
+            generation,conn,native_acb,parent_auth.initial_authenticated,parent_auth.encrypted,parent_auth.protection);
 #endif
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);
         if(session!=AUDIO_OK) { fail("pcm_host_attach",(unsigned)session);return; }

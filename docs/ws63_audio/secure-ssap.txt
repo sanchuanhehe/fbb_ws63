@@ -1,3 +1,57 @@
+Existing authenticated parent entry (2026-11-03; source base1b22862f)
+=================================================================
+The first hardware run of1b22862f did NOT reach PCM or the new SSAP read:
+control-auth-ssap-20261103-r1,45s full observation, both boards rejected at
+parent_auth_arm with AUDIO_E_SECURITY(-10). Preserve that failure and the exact
+archived-analysis replay. No successful protected traffic is inferred.
+
+After real disconnect/adapter retirement, an idle J-Link halt/read/resume of
+only20 bytes of our OWN retained parent_auth metadata found authenticated=1,
+encrypted=0,protection=0 on both boards. No keys, native security record, NV or
+descriptor bytes were read/written. Symbol/offsets were checked in each installed
+ELF; parent_auth_observe stores auth at+173,enc+174,protection+160 in this build.
+Evidence: parent-auth-state-snapshot-20261103-r1. An earlier read-only AT query
+SLEGETPAIRDEVICESNUM returned ERROR; parent-auth-precondition-20261103-r1 keeps
+that unsuccessful probe. We did not delete pairing records or reset the Hub.
+
+Native evidence (exact linked node1 image in build-auth-ssap-node1-20261103-r1):
+- gle_sm_pairing_start_core at0x353956: +0x5e branches on security state5;
+  +0xe4 calls gle_sm_enable_encryption, then frees the request. It does not run
+  the fresh-pairing/authentication branch. State6 takes the already-encrypted
+  branch. Thus waiting for a NEW auth callback unconditionally is incorrect.
+- gle_sm_link_init at0x3547b8: new record gets state0 at+0x40; existing record
+  follows+0x70 and binds its current Host pointer at+0x88 without resetting its
+  state. The API predicates/peer identity remain as pinned in security-abi.txt.
+- This supports an existing authenticated native record, not proof of exactly
+  which NV persistence/boot path created it. Do not claim a full bond/rekey audit.
+Reproduce original-object extraction with audit_service_abi.py NEW --security;
+this mode now includes link_init. Linked excerpts and input SHA256 are retained
+in auth-existing-key-implementation-evidence-20261103-r1.
+
+Incremental fix: arm admits auth0 OR auth1 only when encryption/protection are
+both0 on the exact live peer/ACB/generation. It records initial_authenticated
+separately, never sets auth_seen to fake a callback. The explicit plaintext PCM
+experiment and all encrypted-ISO rejection guards remain. After media retirement,
+the same normal SDK pairing request runs. Fresh-auth entry still needs both real
+callbacks; existing-auth entry needs real encryption callback. Any received auth
+error/duplicate is still fatal. Both entries require native queue drains, fresh
+identity/auth/encryption and SED direction bits before success; timeout/cancel,
+key/state loss and retirement rules remain unchanged. No adapter generation reuse.
+
+PARENT_AUTH_INITIAL plus the build's parent_auth_existing_key flag version the
+observer contract; the old first-pairing contract still requires auth_seen=1.
+Initial record identity/order and plaintext protection, real encryption event,
+final state and normal cleanup are independently checked. The original failed
+run stays FAIL; no existing TX/delivery/latency requirement is weakened.
+
+host-auth-existing-key-20261103-r1:103 ASan/UBSan groups pass, including both
+initiator/passive existing-auth entry, no fake auth event, missing encryption
+callback, active-cipher rejection, lost auth and the unchanged fresh path.
+auth-existing-key-evidence-tests-20261103-r1.log:124 tests pass. Hardware
+validation of the corrected entry is pending; these are NOT encrypted PCM tests.
+
+Historical implementation milestone follows:
+
 Normal SSAP capability traffic on the authenticated parent (2026-11-03)
 =====================================================================
 Source base40be6e700; this implementation milestone adds actual data requests

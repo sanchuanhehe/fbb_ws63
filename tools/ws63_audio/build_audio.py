@@ -729,6 +729,8 @@ def main():
         raise RuntimeError('IOB lifecycle campaign marker mismatch')
     if (b'parent_auth_ssap_recheck=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
         raise RuntimeError('Parent secure SSAP experiment presence mismatch')
+    if (b'existing_authenticated_parent=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
+        raise RuntimeError('Parent existing-key entry contract presence mismatch')
     if (b'parent_auth_after_pcm=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
         raise RuntimeError('Parent authentication experiment presence mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
@@ -854,6 +856,7 @@ def main():
         'pcm_session_audit':a.pcm_session,
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
+        'parent_auth_existing_key':a.parent_auth_after_pcm,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,

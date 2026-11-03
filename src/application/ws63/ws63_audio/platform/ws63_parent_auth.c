@@ -46,8 +46,14 @@ audio_result ws63_parent_auth_arm(ws63_parent_auth *a,uint16_t conn,uint16_t acb
     unsigned k=osal_irq_lock();
     a->task=osal_get_current_tid();a->connection=conn;a->acb=acb;a->generation=gen;a->peer=*peer;
     audio_result r=parent_auth_observe(a);
-    if(r==AUDIO_OK && (a->authenticated || a->encrypted || a->protection))r=AUDIO_E_SECURITY;
-    if(r==AUDIO_OK)a->state=WS63_AUTH_ARMED;
+    /* A pinned native state5 may predate this connection's application flow.
+     * pairing_start_core(state5) requests encryption without a new auth event.
+     * Keep that evidence separate; never manufacture auth_seen. Actual active
+     * encryption/protection still cannot enter the plaintext PCM experiment. */
+    if(r==AUDIO_OK && (a->encrypted || a->protection))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK) {
+        a->initial_authenticated=a->authenticated;a->state=WS63_AUTH_ARMED;
+    }
     else if(r!=AUDIO_E_BUSY && r!=AUDIO_E_STALE)fail(a,r);
     osal_irq_restore(k);return r;
 }
@@ -120,7 +126,7 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
     else if(a->notification_error || (a->auth_seen && a->auth_status) || (a->pair_seen && a->pair_status))r=fail(a,AUDIO_E_SECURITY);
     else if(!ws63_native_llcp_parent_alive(a->acb,a->generation))r=fail(a,AUDIO_E_STATE);
     else if(a->state==WS63_AUTH_WAITING && now>=a->deadline_us)r=fail(a,AUDIO_E_TIMEOUT);
-    else if(a->auth_seen && a->pair_seen) {
+    else if((a->auth_seen || a->initial_authenticated) && a->pair_seen) {
         r=parent_auth_queues(a->acb);
         if(r==AUDIO_OK)r=parent_auth_observe(a);
         if(r==AUDIO_OK && (!a->authenticated || !a->encrypted || (a->protection&0x0300u)!=0x0300u)) {

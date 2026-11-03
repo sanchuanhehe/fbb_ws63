@@ -21,7 +21,7 @@ typedef struct {
     ws63_parent_auth_state state;
     uint8_t issuing,initiator,auth_seen,pair_seen,notification_error;
     uint8_t crypto_algo,key_deriv_algo,integr_chk_ind,is_bond;
-    uint8_t authenticated,encrypted;
+    uint8_t authenticated,encrypted,initial_authenticated;
 } ws63_parent_auth;
 audio_result ws63_parent_auth_arm(ws63_parent_auth *,uint16_t connection,
     uint16_t acb,uint32_t generation,const sle_addr_t *peer);

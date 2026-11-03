@@ -35,7 +35,7 @@ def linked_auth(disassembly, ssap_recheck=False):
     return {'scope': 'linked call sites only; not authenticated hardware or encrypted ISO', 'checks': checks}
 
 
-def observe_parent_auth(data, node):
+def observe_parent_auth(data, node, existing_key=False):
     """Strict one-attempt log contract. No global PCM acceptance changes."""
     def rows(tag, fields):
         pat = rb'\[AUDIOCTRL\] '+tag+rb' '+b' '.join(n.encode()+rb'=(-?\d+)' for n in fields)
@@ -47,6 +47,7 @@ def observe_parent_auth(data, node):
     done = rows(b'PARENT_AUTH_CONFIRMED', 'generation conn acb auth encrypted protection auth_seen pair_seen api auth_status pair_status elapsed_us'.split())
     retired = rows(b'PARENT_AUTH_RETIRED', 'generation fault notification_error'.split())
     closed = rows(b'PCM_CONFIG_CLOSE', 'generation active ap1 ap2 irq'.split())
+    initial = rows(b'PARENT_AUTH_INITIAL', 'generation conn acb auth encrypted protection irq'.split()) if existing_key else []
     checks = {
         'policy': data.count(b'SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0') == 1,
         'unique_complete_rows': all(len(v) == 1 for v in (request, done, retired, closed)) and
@@ -55,6 +56,10 @@ def observe_parent_auth(data, node):
         'no_control_failure': b'[AUDIOCTRL] FAIL ' not in data,
         'normal_control_end': len(re.findall(rb'\[AUDIOCTRL\] END .*scope=pcm-control', data)) == 1,
     }
+    if existing_key:
+        checks['initial_state_contract'] = (len(initial)==1 and
+            data.count(b'[AUDIOCTRL] PARENT_AUTH_INITIAL ')==1 and
+            data.count(b'SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0')==1)
     if checks['unique_complete_rows']:
         cr, c = closed[0]; qr, q = request[0]; dr, d = done[0]; rr, r = retired[0]
         checks.update({
@@ -63,14 +68,22 @@ def observe_parent_auth(data, node):
                 and q['conn'] == d['conn'] and q['acb'] == d['acb'],
             'service_closed': not any(c[k] for k in ('active', 'ap1', 'ap2', 'irq')),
             'one_initiator': q['initiator'] == (1 if node == 1 else 0) and q['accepted'] == 1 and q['irq'] == 0,
-            'confirmed_parent': all(d[k] == 1 for k in ('auth', 'encrypted', 'auth_seen', 'pair_seen'))
+            'confirmed_parent': all(d[k] == 1 for k in ('auth', 'encrypted', 'pair_seen'))
+                and (d['auth_seen']==1 or existing_key and len(initial)==1 and initial[0][1]['auth']==1 and d['auth_seen']==0)
                 and d['protection'] & 0x300 == 0x300 and all(d[k] == 0 for k in ('api', 'auth_status', 'pair_status')),
             'within_deadline': 0 <= d['elapsed_us'] < 10000000,
             'clean_adapter_retirement': r['fault'] == 0 and r['notification_error'] == 0,
         })
-    return {'scope': 'normal parent authentication only; no ISO key/MIC, full SM fence or encrypted PCM acceptance',
+        if existing_key and len(initial)==1:
+            ir,i=initial[0]
+            checks['initial_parent_identity']=(ir<cr and i['generation']==q['generation'] and
+                i['conn']==q['conn'] and i['acb']==q['acb'] and i['auth'] in (0,1) and
+                i['encrypted']==i['protection']==i['irq']==0)
+    result = {'scope': 'normal parent authentication only; no ISO key/MIC, full SM fence or encrypted PCM acceptance',
             'checks': checks, 'pass': all(checks.values()), 'full_acceptance': False,
             'requests': [v for _, v in request], 'confirmations': [v for _, v in done], 'retirements': [v for _, v in retired]}
+    if existing_key:result['initial_states']=[v for _,v in initial]
+    return result
 
 
 def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):

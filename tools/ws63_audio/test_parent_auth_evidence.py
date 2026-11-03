@@ -51,6 +51,24 @@ class AuthEvidence(unittest.TestCase):
     def test_missing_link_edges_rejected(self):
         with self.assertRaises(RuntimeError): linked_auth('00001000 <ws63_parent_auth_begin>:\n ret\n')
 
+    def test_existing_native_auth_is_not_a_new_callback(self):
+        policy=b'[AUDIOCTRL] SECURITY_ENTRY existing_authenticated_parent=1 scope=native-state-not-new-auth irq=0\r\n'
+        initial=b'[AUDIOCTRL] PARENT_AUTH_INITIAL generation=9 conn=7 acb=3 auth=1 encrypted=0 protection=0 irq=0\r\n'
+        data=policy+initial+GOOD.replace(b'auth_seen=1',b'auth_seen=0')
+        self.assertTrue(observe_parent_auth(data,1,True)['pass'])
+        self.assertFalse(observe_parent_auth(data,1)['pass']) # old contract unchanged
+        for before,after in ((initial,b''),(policy,b''),(initial,initial+initial),
+                (b'auth=1 encrypted=0',b'auth=0 encrypted=0'),
+                (b'auth=1 encrypted=0',b'auth=1 encrypted=1'),
+                (b'protection=0 irq=0',b'protection=256 irq=0'),
+                (b'pair_seen=1',b'pair_seen=0'),(b'auth_status=0',b'auth_status=9'),
+                (b'auth_seen=0',b'auth_seen=2'),
+                (initial,initial.replace(b'conn=7',b'conn=8'))):
+            self.assertFalse(observe_parent_auth(data.replace(before,after),1,True)['pass'])
+        self.assertFalse(observe_parent_auth(data.replace(initial,b'')+initial,1,True)['pass'])
+        fresh=policy+initial.replace(b'auth=1 encrypted=0',b'auth=0 encrypted=0')+GOOD
+        self.assertTrue(observe_parent_auth(fresh,1,True)['pass'])
+
 
 
 class SecureTrafficEvidence(unittest.TestCase):

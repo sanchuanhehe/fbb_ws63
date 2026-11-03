@@ -86,7 +86,7 @@ SECURITY_FUNCTIONS = (
     'gle_sm_negotiate_encrypt_algorithm','gle_sm_pairing_negotiate',
     'gle_sm_authentication_succeed_cbk','gle_sm_enable_encryption',
     'gle_sm_encrypt_change_cbk','gle_sm_cmd_enable_encryption','gle_sm_exter_cbk',
-    'gle_sm_link_is_authenticated','gle_sm_link_is_encrypted','gle_sm_link_release',
+    'gle_sm_link_is_authenticated','gle_sm_link_is_encrypted','gle_sm_link_init','gle_sm_link_release',
     'btsrv_sle_authentication_complete_cbk','btsrv_sle_encrypt_complete_cbk',
     'btsrv_handle_sle_connection_msg','gle_aa_enable_encryption',
     'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle','gle_fsm_free_arg',

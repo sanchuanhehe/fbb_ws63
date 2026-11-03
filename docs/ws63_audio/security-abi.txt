@@ -1,3 +1,10 @@
+2026-11-03 existing-auth entry correction: see secure-ssap.txt for retained
+hardware failure and exact linked evidence. Native state5 pairing_start_core
+requests encryption directly; a new auth callback is not required on that branch.
+Keep initial native authentication separate from auth_seen; both real encryption
+completion and live identity/cipher guards remain mandatory. Initial encryption
+or protection still rejects plaintext PCM. No key/NV deletion or ISO enablement.
+
 2026-11-03 implementation increment: real post-auth SDK capability reads are
 added; see secure-ssap.txt. The existing single callback buffer/notification
 fence is reused, not a second SSAP stack. Hardware traffic acceptance pending

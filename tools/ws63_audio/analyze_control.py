@@ -134,6 +134,8 @@ def analyze(out, *, result_path=None):
             service_checks,service_row=service_db_checks(data,expected.get("service_properties_audit",False),expected.get("service_config_audit",False),pcm_session and expected.get("pcm_commissioning")==POLICY);checks.update(service_checks)
         if expected.get('parent_auth_ssap_recheck') or b'SECURITY_TRAFFIC parent_auth_ssap_recheck=' in data:
             checks['parent_secure_ssap_manifest']=bool(expected.get('parent_auth_ssap_recheck'))==(b'SECURITY_TRAFFIC parent_auth_ssap_recheck=1 ' in data)
+        if expected.get('parent_auth_existing_key') or b'SECURITY_ENTRY existing_authenticated_parent=' in data:
+            checks['parent_auth_entry_manifest']=bool(expected.get('parent_auth_existing_key'))==(b'SECURITY_ENTRY existing_authenticated_parent=1 ' in data)
         property_row={}
         checks['property_manifest']=bool(expected.get('service_properties_audit'))==bool(b'PCM_PROPERTY_' in data)
         if expected.get('service_properties_audit'):
@@ -291,7 +293,7 @@ def analyze(out, *, result_path=None):
             boards[sn]['period_switch_parent_observation']=period_switch_observation(raw,native_role)
         if expected.get('parent_auth_after_pcm_experiment'):
             from parent_auth_evidence import observe_parent_auth
-            boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'])
+            boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'],expected.get('parent_auth_existing_key',False))
             if expected.get('parent_auth_ssap_recheck'):
                 from parent_auth_evidence import observe_secure_ssap
                 boards[sn]['parent_secure_ssap_observation']=observe_secure_ssap(data,property_row,boards[sn]['parent_auth_observation'],size)

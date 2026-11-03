@@ -130,7 +130,28 @@ int main(void)
         if(fault==8) { wrong=peer;wrong.type=1;ws63_parent_auth_pair_notify(&a,7,&wrong,0); }
         assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_SECURITY);retire();
     }
-    reset();auth=1;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_SECURITY);retire();
+    /* Existing native auth is not a fabricated new authentication callback.
+     * Both initiator and passive peer still need actual encryption completion,
+     * live identity/security and all retirement fences. */
+    for(unsigned initiator=0;initiator<2;initiator++) {
+        reset();auth=1;arm();assert(a.initial_authenticated && !a.auth_seen);
+        assert(ws63_parent_auth_begin(&a,(int)initiator,100)==AUDIO_OK && submits==initiator);
+        encrypted=1;parent.protection=0x300;
+        assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY); /* state alone insufficient */
+        ws63_parent_auth_pair_notify(&a,7,&peer,0);
+        assert(ws63_parent_auth_poll(&a,201)==AUDIO_OK && !a.auth_seen);
+        retire();
+    }
+    reset();auth=encrypted=1;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_SECURITY);retire();
+    reset();parent.protection=0x300;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_SECURITY);retire();
+    reset();auth=1;begin();ws63_parent_auth_pair_notify(&a,7,&peer,9);
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_SECURITY);retire();
+    reset();auth=1;begin();ws63_parent_auth_pair_notify(&a,7,&peer,0);auth=0;
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY);
+    assert(ws63_parent_auth_poll(&a,10000100)==AUDIO_E_TIMEOUT);retire();
+    reset();begin();ws63_parent_auth_pair_notify(&a,7,&peer,0);auth=encrypted=1;parent.protection=0x300;
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY); /* fresh path still requires auth callback */
+    assert(ws63_parent_auth_cancel(&a)==AUDIO_E_CANCELLED);retire();
     reset();snapshot=AUDIO_E_BUSY;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_BUSY);
     assert(a.state==WS63_AUTH_IDLE);snapshot=AUDIO_OK;arm();
     assert(ws63_parent_auth_begin(&a,1,UINT64_MAX)==AUDIO_E_ARGUMENT && !submits);
