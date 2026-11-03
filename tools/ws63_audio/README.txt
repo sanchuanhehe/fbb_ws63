@@ -2726,3 +2726,8 @@ PCM标准配置表示层：
   同一test_host.py入口包含compact_pcm_ramp_identity和实际端点函数模型，检查16/24/32bit
   帧模数/交织/每字节损坏、旧图样一致及源数组容量。测试不访问设备、不启用高格式能力。
   复现、固定开销、源码/固件/模型边界见docs/ws63_audio/compact-pcm.md。
+1440B单SDU准入模型：
+  test_host.py现有入口包含pcm1440_explicit_service_and_native_translation，完整core按
+  独立1440B/secure/PSK4M/session ABI编译，不链接默认640B core。真实配置、公开数据生命周期
+  与translate来自源码，transport/parent仅模型；不运行ROM、烧录或复位。
+  受控SDK/采集开关尚未接入。下一步与边界见docs/ws63_audio/pcm1440-single-sdu.md。

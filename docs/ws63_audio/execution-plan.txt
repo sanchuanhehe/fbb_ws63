@@ -1459,3 +1459,8 @@ step求模索引、逐字节验证，历史高水位改uint32；真实源按数�
 143大池/142默认ASan+UBSan组及两端SDK通过；OPEN2608B/SRAM119404B不变，未烧录。
 高格式函数模型不等于CONFIGURE/两板回调；下一步完整受控1440B单SDU候选，再多SDU/组/
 期限/安全/真实planner/AUTO。48k24 stereo5ms和原M0～M5目标不变，详见compact-pcm.md。
+2026-11-04 P2显式1440B候选准入：48k24 mono10ms，13槽/向、new1/flush1，首选格式/
+能力/服务最大值/提案与peer比较一致。完整独立core从正式CONFIGURE进入1440B复制、任务
+回调、消费及停止，native translate验证双G/T和父资源；143默认/144大池ASan+UBSan组。
+只构建默认320B node1作SDK回归，未启用新模式SDK/采集/板。下一步接显式构建/manifest/
+独立24bit证据工具后真机；不是1440B无线或最终双声道/AUTO通过。详见pcm1440-single-sdu.md。

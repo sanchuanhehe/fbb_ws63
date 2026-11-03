@@ -20,6 +20,14 @@ extern "C" {
 #define AUDIO_MAX_SDU 640u
 #define AUDIO_POOL_PROFILE "pcm_pool_max_sdu=640"
 #endif
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+#if WS63_AUDIO_PCM_1440_SESSION != 1 || !defined(WS63_AUDIO_PCM_1440_POOL) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE)
+#error "1440B session requires explicit1440B storage and secure PSK4M"
+#endif
+#define AUDIO_PCM_CAP_PROFILE "pcm1440-experimental"
+#else
+#define AUDIO_PCM_CAP_PROFILE "unchanged"
+#endif
 #define AUDIO_RX_SLOTS 12u
 #define AUDIO_TX_SLOTS 8u
 
@@ -157,6 +165,8 @@ audio_state audio_get_state(audio_context *ctx);
 uint16_t audio_pool_capacity(void); /* Compiled storage only, not capability. */
 void audio_get_stats(audio_context *ctx, audio_stats *stats);
 audio_pcm_format audio_pcm_16k(uint32_t interval_us);
+/* Build-selected preferred format; never an arbitrary capability query. */
+audio_pcm_format audio_pcm_default_format(void);
 /* Deployed PCM engine subset, not the full wire codec's representations. */
 audio_result audio_pcm_validate(const audio_pcm_format *format);
 

@@ -107,7 +107,7 @@ audio_result audio_as_decode_pcm_item(const uint8_t *p,size_t n,audio_pcm_format
 audio_result audio_as_encode_capability(uint16_t maximum,uint32_t types,uint8_t *out,size_t cap,size_t *length)
 {
     if(!out || !length || !types || (types&~0xfffu))return AUDIO_E_ARGUMENT;
-    if(maximum!=320 && maximum!=640)return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_pcm_maximum_supported(maximum))return AUDIO_E_UNSUPPORTED;
     uint8_t wire[32]={1,0,0,0,0,0};size_t pcm_length=0;
     audio_result r=audio_pcm_encode_capability(wire+7,20,&pcm_length);
     if(r!=AUDIO_OK)return r;

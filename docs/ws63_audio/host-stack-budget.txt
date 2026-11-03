@@ -1099,3 +1099,8 @@ PCM decode入口112B、encode80B、measure32B、服务configure368B，不机械�
 identify/generate/verify各64B、ramp_layout/mask各48B、validate16B为入口帧；不作机械
 相加/完整峰值。143大池/142默认组通过；RAM padding容纳uint16→uint32历史字段，
 未增加池/任务。ROM/间接/上下文/厂商堆栈/EM完整预算及新水位仍未验。详见compact-pcm.md。
+2026-11-04 1440B准入源码的默认SDK回归（非高格式固件）：
+stack-pcm1440-admission-baseline-node1-20261104-r1所选OPEN2608B、SRAM输入119404B/
+可写119390B不变，代码/只读138994B另计。143默认/144大池组含独立高格式core模型；
+未新测硬件/高格式SDK栈，不继承旧3080B峰值，不包含ROM/间接/上下文/厂商堆栈/EM完整预算。
+详见pcm1440-single-sdu.md及pcm1440-admission-evidence-20261104-r1。

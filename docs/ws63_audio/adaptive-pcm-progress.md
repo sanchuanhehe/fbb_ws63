@@ -24,6 +24,9 @@
 - 正式端点已改用紧凑布局产生/校验斜坡，uint32历史窗口支持24bit帧索引；旧16bit图样不变。
   143大池/142默认主机组、两端SDK通过，未烧录；高格式只测内部端点函数，不计正式建链。
   详见[端点增量](compact-pcm.md)。
+- 显式1440B单SDU候选的能力/CONFIGURE/profile/公开core生命周期已接入隔离模型，
+  143默认/144大池组通过。仅构建默认320B SDK对照；新模式的构建/采集入口与真机尚未接入。
+  单声道10ms是尺寸中间步骤，主目标不变，详见[单SDU候选](pcm1440-single-sdu.md)。
 - OPEN本地/服务层旧取时顺序分别由实际投影器复现并修复；两轮正常建链仍不能定因历史失败。
   M0～M5剩余安全、恢复、普通SLE和长测门槛均保持。详情见native-channel-owner.txt、
   high-rate-memory.md与radio-opportunities.md。

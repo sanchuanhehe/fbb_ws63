@@ -23,7 +23,7 @@ audio_result audio_core_init(audio_context *c, const audio_backend *b, const aud
      * not a way to escape a failed stop; its native references may still live. */
     memset(c, 0, sizeof(*c));
     c->backend = *b; c->callbacks = *cb; c->generation = 1;
-    c->format = audio_pcm_16k(10000); c->stats.credits = b->tx_credits;
+    c->format = audio_pcm_default_format(); c->stats.credits = b->tx_credits;
     return AUDIO_OK;
 }
 

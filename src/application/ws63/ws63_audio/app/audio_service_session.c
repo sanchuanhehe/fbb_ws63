@@ -854,12 +854,12 @@ audio_result audio_service_session_configure(int local,const audio_pcm_format *f
 }
 audio_result audio_service_session_local(uint8_t op)
 {
-    audio_pcm_format f=audio_pcm_16k(AUDIO_WS63_PCM_PERIOD_US);
+    audio_pcm_format f=audio_pcm_default_format();
     return channel_local(op,&f);
 }
 audio_result audio_service_session_remote(uint8_t op)
 {
-    audio_pcm_format f=audio_pcm_16k(AUDIO_WS63_PCM_PERIOD_US);
+    audio_pcm_format f=audio_pcm_default_format();
     return channel_remote(op,&f);
 }
 audio_result audio_service_session_remote_result(void)

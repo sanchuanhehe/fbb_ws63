@@ -11,9 +11,10 @@
  * 640B fragmentation, 5ms/2.5ms, or universal PHY support. */
 /* Secure experiment adds4B MIC:2754us+125us gap ->24 slots each.
  * It requires actual parent security and private ownership, not just this row. */
-/* Explicit PSK4M row: standard frame2/MCS10,16:1 pilot,CRC24,
+/* Explicit PSK4M v5 row: standard frame2/MCS10,16:1 pilot,CRC24,
  *331B including MIC ->349.25us, rounded350us;125us gap ->4 slots.
- * Only this opt-in comparison uses it; high-rate format/AUTO remain separate. */
+ * Isolated1440B v6:1451B including MIC ->1403.25us, rounded1404us;
+ *125us gap ->13 slots/direction. Neither row proves RF capacity or AUTO. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
     .event_interval=2u*AUDIO_WS63_DIRECTION_SLOTS,.events=1,.slot=4,.receiver_order=1,
@@ -53,7 +54,7 @@ static const audio_iob_wire *profile(const audio_pcm_format *f)
 #ifndef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(f->interval_us!=AUDIO_WS63_PCM_DEFAULT_PERIOD_US)return NULL;
 #endif
-    if(f->interval_us==10000 && f->sdu_bytes==320)return &baseline;
+    if(f->interval_us==10000 && f->sdu_bytes==AUDIO_WS63_PCM_BYTES)return &baseline;
 #if defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
     if(f->interval_us==20000 && f->sdu_bytes==640)return &pcm20;
 #endif

@@ -11,13 +11,29 @@ audio_pcm_format audio_pcm_16k(uint32_t interval_us)
     return f;
 }
 
+audio_pcm_format audio_pcm_default_format(void)
+{
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    return (audio_pcm_format){48000,10000,1440,24,1,1,1};
+#elif defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
+    return audio_pcm_16k(20000);
+#else
+    return audio_pcm_16k(10000);
+#endif
+}
 audio_result audio_pcm_validate(const audio_pcm_format *f)
 {
     if (!f) { return AUDIO_E_ARGUMENT; }
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    if(f->sample_rate_hz!=48000 || f->bits!=24 || f->channels!=1 ||
+       f->signed_samples!=1 || f->little_endian!=1 || f->interval_us!=10000 || f->sdu_bytes!=1440)
+        return AUDIO_E_UNSUPPORTED;
+#else
     if (f->sample_rate_hz != 16000 || f->bits != 16 || f->channels != 1 ||
         f->signed_samples != 1 || f->little_endian != 1 ||
         (f->interval_us != 10000 && f->interval_us != 20000) ||
         f->sdu_bytes != f->interval_us * 32u / 1000u) { return AUDIO_E_UNSUPPORTED; }
+#endif
     return AUDIO_OK;
 }
 
@@ -38,7 +54,11 @@ audio_result audio_pcm_encode_capability(uint8_t *out, size_t capacity, size_t *
 {
     /* Tables 62..67: 16kHz bitmap bit2; 16bit bit1; one channel;
      * signed integer bit1; LE enum1; maximum SDU=640 little endian. */
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    static const uint8_t cap[] = {1,2,0x80,0, 2,1,4, 3,1,1, 4,1,2, 5,1,1, 6,2,0xa0,5};
+#else
     static const uint8_t cap[] = {1,2,4,0, 2,1,2, 3,1,1, 4,1,2, 5,1,1, 6,2,0x80,2};
+#endif
     if (!out || !length) { return AUDIO_E_ARGUMENT; }
     if (capacity < sizeof(cap)) { return AUDIO_E_QUEUE_FULL; }
     memcpy(out, cap, sizeof(cap)); *length = sizeof(cap);

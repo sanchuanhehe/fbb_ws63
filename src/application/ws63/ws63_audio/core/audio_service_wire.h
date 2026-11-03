@@ -1,6 +1,15 @@
 #ifndef AUDIO_SERVICE_WIRE_H
 #define AUDIO_SERVICE_WIRE_H
 #include "ws63_audio.h"
+/* Local compiled codec ceiling, distinct from pool storage and live radio. */
+static inline int audio_as_pcm_maximum_supported(uint16_t maximum)
+{
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    return maximum==1440;
+#else
+    return maximum==320 || maximum==640;
+#endif
+}
 
 /* T/XS30003-2025 tables2,26-28,9-10,13-18. Wire codecs, NOT lifecycle
  * acceptance. The single Host owner supplies discovered handles/security and

@@ -91,7 +91,7 @@ audio_result audio_as_plan_configure_checked(const audio_as_configuration *curre
     audio_as_configuration_check check,void *user)
 {
     if(!current || !p || !n || !next || !outcome)return AUDIO_E_ARGUMENT;
-    if(max_sdu!=320 && max_sdu!=640)return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_pcm_maximum_supported(max_sdu))return AUDIO_E_UNSUPPORTED;
     if(current->present!=0 && current->present!=4 && current->present!=5 && current->present!=7)
         return AUDIO_E_STATE;
     items parts;audio_result r=split(p,n,&parts);if(r!=AUDIO_OK)return r;
@@ -137,7 +137,7 @@ audio_result audio_as_plan_configure_checked(const audio_as_configuration *curre
             if(o.length>sizeof(o.information) || o.code==1)return AUDIO_E_ARGUMENT;
         }
         if(!o.code && m==4) {
-            audio_pcm_format f=audio_pcm_16k(10000);size_t length=0;
+            audio_pcm_format f=audio_pcm_default_format();size_t length=0;
             r=audio_as_recommend_pcm(&f,o.information,sizeof(o.information),&length);
             if(r!=AUDIO_OK)return r;
             o.code=1;o.length=(uint16_t)length;

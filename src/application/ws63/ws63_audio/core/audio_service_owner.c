@@ -5,7 +5,7 @@ audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,
     uint8_t local,uint8_t peer)
 {
     if(!s || !gen || !method || !local || !peer)return AUDIO_E_ARGUMENT;
-    if(max!=320 && max!=640)return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_pcm_maximum_supported(max))return AUDIO_E_UNSUPPORTED;
     if(s->active)return AUDIO_E_BUSY;
     if(gen<=s->generation)return AUDIO_E_STALE;
     memset(s,0,sizeof(*s));s->generation=gen;s->method=method;s->maximum=max;
