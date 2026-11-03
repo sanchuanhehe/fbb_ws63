@@ -107,6 +107,10 @@ SECURITY_CONTROLLER = (
     'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_link_param',
     'evt_task_gle_iob_cal_basecnt','evt_task_gle_iob_set_basecnt',
     'evt_task_gle_acb_init_sed','evt_task_gle_get_rx_length',
+    'hci_gle_rx_acb_data','hci_gle_rx_icb_data',
+    'evt_task_gle_acb_process_rx_content_isr','evt_task_gle_acb_process_rx_desc_isr',
+    'evt_task_gle_iob_process_rx_content_isr','evt_task_gle_iob_process_rx_desc_isr',
+    'evt_task_gle_acb_set_mic_trx_filter',
 )
 PARAMETER_FUNCTIONS = (
     'sle_default_connection_param_set','uapi_gle_private_connection_param_set',

@@ -253,6 +253,48 @@ RX应无条件+2，也不能排除TX格式错误。禁止在应用validate里跳
 校验。需原库/ROM正常加密ACB/ISO消费者、描述符字段及有界原生样本证明位置，
 再修平台适配并复测；此时尚不能将48 00命名为标准安全头。
 
+加密收发缓冲布局：原库/ROM只读复核（7c95683d之后）
+--------------------------------------------------
+复用audit_service_abi.py --security，新增提取ACB/IOB RX、HCI桥接及ACB MIC
+过滤共7个函数。产物abi-secure-rx-layout-20261103-r1含68函数、20对象、20份
+重定位表及提取命令。独立复核原Host/Common/Controller库、driver、函数、对象、
+重定位和保存ROM，共113项哈希匹配；这只证明版本/产物完整，不是硬件结果。
+Controller固定SHA：017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f。
+ROM固定SHA：22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db。
+其余库路径/哈希见manifest.json；本轮完整索引为
+artifacts/ws63-audio/secure-rx-layout-evidence-20261103-r1/evidence-index.json。
+
+直接指令证据（偏移相对各函数，ROM地址除外）：
+- pub_if.c.obj:hci_gle_rx_acb_data +0x22先把EM基址加2，+0x24取得RX buffer
+  offset，后续复制采用该地址。配套evt_task_gle_acb_process_rx_content_isr
+  +0x4c取原始长度，+0xa0扣2，+0xb8取得buffer并读取自身头部。因此ACB有一对
+  头部长度/地址处理；不能只取buffer+2而遗漏该协议上下文，更不能照搬到IOB。
+- pub_if.c.obj:hci_gle_rx_icb_data +0xc只取message+20、+0x10选择事件164并
+  跳转回调，不包含确定IOB EM载荷起点的逻辑。
+- evt_task_gle_comm.c.obj:evt_task_gle_get_rx_length +0x14..0x16读取RXPD+26
+  右移5位；非零长度且MIC启用时，+0x26扣4并截为uint16；没有额外扣2。
+- evt_task_gle_iob.c.obj:evt_task_gle_iob_fill_txpd +0x36..0x3a直接把buffer
+  对象+4的offset写入TXPD+4；+0x3c读提交长度，MIC开启则+0x54加4，+0x74
+  写TXPD+24长度字段。此路径未见额外payload地址+2，仍不能排除硬件内部布局。
+- 原厂IOB process_rx_content_isr仍只free描述符；当前平台替换函数先有界复制
+  入队，再释放，Host任务交付。不能用原厂空入口推断当前未实现上层交付。
+- 原厂IOB init_sed +0xbe先config_enc，+0xc8再update_sed；config_enc原本就
+  调用key/IV设置。ROM AES/SM4 key setter 0x13858c/0x138672均设置SED+188=
+  0x0100、SED+190=0并更新SED+14；原有enable函数只改SED+4方向保护位。
+  不能把这些原本就存在的初始化写入直接归因为新增私有key安装造成两字节前缀。
+  ROM反汇编复用abi-native-install-r2/crypto-flags-rom.asm及crypto-dispatch-rom.asm。
+
+当前实现/未验证边界：
+- native TX仍从buffer offset复制提交PCM；native RX仍从buffer offset复制原厂
+  返回length。以上静态证据没有确定48 00属于发送插入、接收内部前缀或其他布局。
+- 尚缺原生TX编程后内容、RX buffer完整尾部及descriptor长度在同一受控会话的
+  对照；先保留这类有界观测，再决定平台修复，不做应用skip2、不修改验收器。
+- 同一原始首样本CRC/首尾匹配并不证明MIC/解密正确；不将安全候选加入默认能力，
+  不修改24/48预算、保护、接收缓存或credit。SDK/两板新实验本轮均未执行。
+复现（仅静态提取，无设备读写、烧录或复位）：
+  python3 tools/ws63_audio/audit_service_abi.py NEW --security
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/secure-rx-layout-evidence-20261103-r1/evidence-index.json
+
 TX结果仍UNCONFIRMED，底层security错误计数0；这不替代空口/MIC结果。列出的
 native/TX/RX/队列/TXPD/缓冲均已退休归零，私有材料cleared1；完整SM复用未验。
 局部RX→消费最大G66844us/T60370us，verified0，不能判端到端100ms通过。

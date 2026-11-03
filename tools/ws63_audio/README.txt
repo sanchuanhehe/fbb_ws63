@@ -44,7 +44,9 @@ bad counters combine callback/consume validation, not distinct air or MIC failur
 See secure-pcm-entry.txt for failure evidence and the unresolved public plaintext
 policy in that historical firmware. The current explicit build now enforces
 REQUIRED via live service/private-owner admission and rejects plaintext fallback;
-BOOT says required-experimental. This fix has not yet been tested on devices.
+BOOT says required-experimental. The262f5695 two-board run exercised this policy,
+but formal PCM validation still failed on both boards; see the first-bad-frame
+record above. Policy enforcement is not encrypted content acceptance.
 Do not treat this entry or its profile as a supported secure release.
 The existing secure_start host fixture also covers1920 actual reservation-window
 cases (two roles, four parent occupancies, slot/fine boundaries). It is a model,
@@ -74,6 +76,9 @@ Private secure-IOB installation audit (no device mutation)
 =======================================================
 `audit_service_abi.py NEW --security` also extracts both native key-derivation
 callers, IOB SED/counter initialization, counter helpers and MIC RX length.
+It includes ACB/IOB RX handlers, both HCI bridges and ACB MIC filtering to compare
+buffer/length ownership. Static ACB buffer+2 is not an IOB payload-offset rule;
+the unresolved secure two-byte-prefix evidence is in secure-pcm-entry.txt.
 Inputs are pinned local libraries; dependencies are the existing WS63 GNU
 binutils/Python3; output objects, relocations, disassembly and manifest live in
 artifacts/ws63-audio/NEW. No keys are read from hardware and no flash/reset occurs.
