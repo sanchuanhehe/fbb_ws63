@@ -1,3 +1,8 @@
+2026-11-03: normal SDK parent-auth lifecycle is now implemented behind explicit
+--parent-auth-after-pcm; see parent-auth-lifecycle.txt for scope/evidence. It runs
+after real PCM retirement, not encrypted ISO. The historical missing callback
+statement below describes348972eb6; M4 and full SM reuse remain uncompleted.
+
 2026-11-03 current-source review (f3490245e; no new security hardware claim)
 The native notification fence ALREADY includes group12/id3,4 auth/encryption
 messages in ws63_native_connection.c, and retire_pcm_watch reports its drain.

@@ -125,6 +125,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
+                      'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),
@@ -176,7 +177,7 @@ def main():
     if fault_delay is not None and not all(v['pcm_session_audit'] for v in expected.values()):
         p.error('peer-reset injection requires two public PCM session builds')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
-    for name in ('pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
+    for name in ('parent_auth_evidence.py','pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],'requested_seconds_after_resets':a.seconds,

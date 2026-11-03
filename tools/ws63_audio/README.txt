@@ -2286,3 +2286,23 @@ Bounded source-rejection snapshots (candidate; no automatic flashing)
     python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
   Builds use the existing PCM session/recovery options above. Outputs remain
   under artifacts/ws63-audio/; no candidate hardware result is implied by build.
+
+Parent authentication after PCM (explicit M4 integration experiment)
+-------------------------------------------------------------------
+--parent-auth-after-pcm requires --pcm-session and single default10ms profile;
+it excludes recovery, restart, reconfiguration and fault fixtures. Builds need
+the same local SDK/toolchain as other PCM targets; build_audio.py only writes
+artifacts, never flashes/resets. See docs/ws63_audio/parent-auth-lifecycle.txt
+for full command. Input: pinned local libraries/source. Output: archived source,
+firmware/ELF/map/manifest, parent-auth-abi.json and actual linked call-edge audit.
+Normal PCM is plaintext. Only after real RELEASE/native retirement does node1
+issue SDK pairing; node2 listens. It does not install ISO key material.
+
+parent_auth_evidence.py shares the build call-edge audit and strict raw-log
+parent-only observation with analyze_control.py. It is copied into campaign
+artifacts for independent replay. Test with:
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_parent_auth_evidence.py'
+No device access in the evidence tools. control_campaign.py DOES nRESET boards
+and capture UART as documented above; serial_flash.py DOES modify app Flash.
+Do not interpret parent_auth_observation.pass as encryptedPCM/M4 acceptance;
+no existing PCM verdict is waived. No keys are logged by the new adapter.

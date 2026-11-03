@@ -284,6 +284,9 @@ def analyze(out, *, result_path=None):
         if expected.get('pcm_period_switch_experiment'):
             from parent_update_evidence import period_switch_observation
             boards[sn]['period_switch_parent_observation']=period_switch_observation(raw,native_role)
+        if expected.get('parent_auth_after_pcm_experiment'):
+            from parent_auth_evidence import observe_parent_auth
+            boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'])
         if configured:boards[sn]['service_channel']=channel_row
         if pcm_session:
             boards[sn]['pcm_session']=channel_row

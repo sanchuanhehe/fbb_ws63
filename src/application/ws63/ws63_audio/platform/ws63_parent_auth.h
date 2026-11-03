@@ -1,0 +1,38 @@
+#ifndef WS63_PARENT_AUTH_H
+#define WS63_PARENT_AUTH_H
+#include "ws63_native_llcp.h"
+#include "sle_connection_manager.h"
+
+/* One normal SDK pairing attempt on one live parent. Caller zero-initializes
+ * and retains this storage through disconnect. No rearm/reuse: SDK security
+ * callbacks carry no generation and the full SM late-producer fence is not
+ * established yet. RETIRED is this adapter's drain, not whole-SM certification.
+ * This API does not derive ISO keys or permit encrypted PCM. */
+typedef enum { WS63_AUTH_IDLE, WS63_AUTH_ARMED, WS63_AUTH_WAITING,
+    WS63_AUTH_CONFIRMED, WS63_AUTH_FAILED, WS63_AUTH_RETIRED } ws63_parent_auth_state;
+typedef struct {
+    ws63_iob_parent observed; /* owner workspace, not callback stack storage */
+    sle_addr_t peer;
+    long task;
+    uint64_t requested_us,deadline_us,last_us,completed_us;
+    uint32_t generation,api_status,auth_status,pair_status,foreign_callbacks;
+    uint16_t connection,acb,protection;
+    audio_result fault;
+    ws63_parent_auth_state state;
+    uint8_t issuing,initiator,auth_seen,pair_seen,notification_error;
+    uint8_t crypto_algo,key_deriv_algo,integr_chk_ind,is_bond;
+    uint8_t authenticated,encrypted;
+} ws63_parent_auth;
+audio_result ws63_parent_auth_arm(ws63_parent_auth *,uint16_t connection,
+    uint16_t acb,uint32_t generation,const sle_addr_t *peer);
+/* Requires actual audio service/native IOB retirement, not just RELEASE reply.
+ * initiate=1 issues sle_pair_remote_device; 0 waits for the peer. Both use the
+ * same 10s deadline. OK is request acceptance only. No key bytes are copied. */
+audio_result ws63_parent_auth_begin(ws63_parent_auth *,int initiate,uint64_t now_us);
+void ws63_parent_auth_notify(ws63_parent_auth *,uint16_t,const sle_addr_t *,errcode_t,
+    const sle_auth_info_evt_t *);
+void ws63_parent_auth_pair_notify(ws63_parent_auth *,uint16_t,const sle_addr_t *,errcode_t);
+audio_result ws63_parent_auth_poll(ws63_parent_auth *,uint64_t now_us);
+audio_result ws63_parent_auth_cancel(ws63_parent_auth *);
+audio_result ws63_parent_auth_retire(ws63_parent_auth *);
+#endif

@@ -1,0 +1,141 @@
+Normal parent authentication after PCM retirement (2026-11-03)
+===========================================================
+Implementation milestone, NOT M4 acceptance. Source base348972eb6; the commit
+containing this file records the implementation. Goal M0-M5 remains ACTIVE.
+Explicit --parent-auth-after-pcm only. Default plaintext PCM is unchanged.
+
+Why this boundary
+-----------------
+The current native IOB translator rejects parent.protection; TX also lacks
+verified encrypted ISO/MIC capacity and standard-derived key/IV/counter setup.
+Pairing before ISO would violate those known constraints. The new experiment
+therefore executes normal plaintext320B/10ms PCM, real STOP/RELEASE and native
+retirement first, closes the local audio service against new requests, then
+pairs the still-live parent via sle_pair_remote_device. It does not configure
+ISO encryption, remove security guards, use static native keys or declare a
+new public capability. It is a concrete normal-SLE lifecycle integration for
+later secure ISO admission, not a replacement for encrypted bidirectional PCM.
+
+Implementation and ownership
+----------------------------
+platform/ws63_parent_auth.c/.h owns one bounded context per attempt. The app
+arms it after actual parent preparation, using SDK conn_id, native ACB, copied
+peer address/type and parent generation. Native security predicates receive
+the ACB, never SDK conn_id. All state processing/request/publication is in the
+Host owner; the borrowed SDK callbacks copy status and four non-secret metadata
+bytes under IRQ exclusion and notify the Host. The16-byte link key is never
+copied, retained, dereferenced by this adapter or printed.
+
+The initiator publishes WAITING before the SDK call, without holding an IRQ
+lock over that call; SLE-task preemption before return is supported. The peer
+can receive metadata while ARMED before its local post-PCM begin. Local media
+quiescence is required before begin. Same-conn wrong peer/type, null successful
+auth data, ISR invocation and duplicate notifications fail closed; foreign
+connections are counted/ignored. API acceptance is not authentication success.
+
+Confirmation requires both public callbacks with success, drained existing
+native notification/HCI owners, the live parent identity/generation and fresh
+snapshot, native authenticated==1/encrypted==1, and parent SED cipher bits8/9
+both set. SED protection is reported; this is NOT an ISO MIC or key correctness
+claim. Queue contention remains BUSY; loss of observed security after a prior
+confirmation is a fault. The10s deadline is never extended; completion at its
+boundary loses. Cancellation/first failure remains recorded through retirement.
+
+Normal completion proceeds to SDK disconnect. Failure requests normal parent
+close via existing control cleanup. Retirement waits for actual local media,
+LLCP and Host peer absence, existing HCI/notification drains, and absence of a
+native security record resolved by the old ACB. It never frees native memory.
+RETIRED (WS63_AUTH_RETIRED) only certifies this adapter's bounded hold drained;
+it does not certify every SM queued producer/timer. No rearm/reuse is offered,
+and the build rejects recovery/restart/reconfiguration/fault-injection mixes.
+A timed-out held context remains retained and failure is not converted into
+success. Full security-FSM producer/timer teardown and tokenless callback reuse
+remain work before secure automatic reconnect can be enabled.
+
+Pinned ABI / direct evidence
+----------------------------
+Re-read abi-security-20261102-r3/gle_dm_secu_link_find_by_handle.asm:
++0x10 reads security record+88; +0x14 reads linked Host+18 handle; +0x16 compares
+that handle. ws63_native_llcp.c::live and bind_peer independently validate this
+Host+18 as the native ACB for the exact peer/current env/LM/SED7 identity.
+gle_sm_link_is_authenticated+0xc reads state byte288 and returns state>=5;
+gle_sm_link_is_encrypted+0xc..0x12 returns state==6. Return instructions produce
+0/1 in a0. No private security-record offsets are dereferenced by new code.
+The SDK pair_complete_cb follows native encryption-change delivery in the
+pinned common service library (security-abi.txt), not an invented app event.
+
+The build pins original Host/Common/Controller SHA256 using the existing
+ABI audit constants and writes parent-auth-abi.json. parent-auth-link-audit.json
+checks actual request, callbacks, native predicates, media fence and security
+record retirement call edges. An early build's audit correctly rejected an
+ambiguous local queues function; unique adapter names fixed identification,
+not a weakened link criterion. All original failure artifacts are retained.
+
+Validation and reproduction
+---------------------------
+Host:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+host-parent-auth-20261103-r4:102/102 ASan+UBSan groups. Existing LSan runtime
+restriction remains disabled, not claimed tested. New real adapter tests model
+SDK/native boundaries, callback-before-return, early passive notifications,
+false cipher state, only one cipher direction, API failure despite callbacks,
+exact deadline, backwards time, cancellation, parent loss, duplicates, foreign
+identity, stale generation, busy drain layers, preserved failures and no reuse.
+A memory check verifies no test link-key byte sequence is copied into context.
+These are models, not pairing/RF validation.
+
+Tools:
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+parent-auth-all-evidence-tests-20261103-r1.log:120 tests pass, including five new
+parent-auth parser/link-negative tests. Four CLI incompatible combinations were
+also rejected before build/output creation. Parser reports parent-only scope
+separately; no global PCM acceptance gate or historical FAIL has been relaxed.
+
+SDK (serial builds; no device access):
+  TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" \
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 \
+    --service-db --service-properties --service-config --service-channel \
+    --pcm-session --parent-auth-after-pcm --pcm-playout-tracking \
+    --pcm-duration-ms 3000 --parent-timeout-ms 2000 \
+    --iob-open-lead-events 20 --startup-policy ready-gate
+Repeat with --control-node 2 for peer. Build manifests retain actual commands,
+source snapshots, ELF/map/firmware and SHA256. Current candidates:
+  build-parent-auth-node1-20261103-r3
+  build-parent-auth-node2-20261103-r2
+The full unmodified baseline is also rebuilt without --parent-auth-after-pcm.
+Final hashes/build verification/stack figures are in the evidence summary.
+No new hardware result belongs to this implementation milestone.
+
+Hardware next (separate evidence milestone): install both authorized app-only
+packages and run normal control_campaign with these exact builds. Require
+PCM_CONFIG_CLOSE -> PARENT_AUTH_REQUEST -> PARENT_AUTH_CONFIRMED -> normal
+parent disconnect -> PARENT_AUTH_RETIRED/END, both roles. Compare actual callback
+identity/status, state/cipher observations, resource drains and runtime stack.
+Hardware timeouts/failures stay failures. Normal plaintextPCM delivery and this
+parent experiment cannot establish encryptedPCM, key-update/reconnect safety,
+wrong-key/MIC rejection, complete SLE regression or M4/M5 completion.
+
+Implementation evidence closure
+-------------------------------
+artifacts/ws63-audio/parent-auth-implementation-evidence-20261103-r1/ contains
+owned source snapshots/patch, summary, independent baseline replay, per-build
+hash verification and evidence-index.json. All three build manifests verified:
+node1 312 entries, node2 311, baseline309. Signed images SHA256:
+node1 76f699ffb815d57f8073ce9a2dc61869bde6ef41d7a43add8d5c23c7a8a6a930
+node2 5e5b2e8d94ffda2a5475f2859bc62509a31fcd97638a411a6b7b94bc47fa28bd
+baseline de94d53be54ecc4d6325bde0f9bcc606e33ac49e138488d1ac19b95c1cd2715f
+Reanalysis of control-pcm10-playout-samples-20261103-r1 exactly matches its
+original control-result.json, including FAIL. No retroactive acceptance change.
+
+stack-parent-auth-20261103-r2: selected OPEN reservation2448B (not complete
+peak); arm/begin/poll/notify32B, observe16B, retire16B. Component SRAM input
+segments79238B, writable79224B, non-SRAM code/readonly120380B. These are not
+whole-system RAM or runtime maxima; no-recovery build differs from prior recovery
+candidates, so net differences cannot be attributed solely to the new context.
+Native pairing/SM/ROM/indirect/context-save stack costs still require review and
+actual phase watermarks. Existing8192B Host policy and overflow detector remain.
+
+Recheck: python3 tools/ws63_audio/verify_evidence.py index \
+  artifacts/ws63-audio/parent-auth-implementation-evidence-20261103-r1/evidence-index.json
+commit.json beside that index records the final local source commit; it is
+outside its own hash index to avoid a circular hash dependency.

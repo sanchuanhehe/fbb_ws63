@@ -16,6 +16,11 @@
 #include "ws63_native_hci_owner.h"
 #include "ws63_native_hci_timer.h"
 #include "ws63_native_connection.h"
+#ifdef WS63_AUDIO_PARENT_AUTH
+#include "ws63_parent_auth.h"
+static ws63_parent_auth parent_auth;
+static unsigned parent_auth_reported;
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
 #include "audio_reconnect.h"
 static audio_reconnect reconnect;
@@ -383,6 +388,9 @@ static void fault_pool_observation(unsigned final)
 #endif
 static void fail(const char *where,unsigned code)
 {
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(parent_auth.state!=WS63_AUTH_IDLE)(void)ws63_parent_auth_cancel(&parent_auth);
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
     audio_reconnect_failure(&reconnect,now());
 #endif
@@ -542,6 +550,29 @@ static void parameter_updated(uint16_t connection,errcode_t status,const sle_con
 {
     audio_service_session_parent_notify(connection,status,value);
     control_event_ready();
+}
+#endif
+#ifdef WS63_AUDIO_PARENT_AUTH
+static void authenticated(uint16_t conn,const sle_addr_t *peer,errcode_t status,const sle_auth_info_evt_t *value)
+{
+    ws63_parent_auth_notify(&parent_auth,conn,peer,status,value);
+    control_event_ready();
+}
+static void paired(uint16_t conn,const sle_addr_t *peer,errcode_t status)
+{
+    ws63_parent_auth_pair_notify(&parent_auth,conn,peer,status);
+    control_event_ready();
+}
+static audio_result parent_auth_retired(void)
+{
+    if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
+    audio_result r=ws63_parent_auth_retire(&parent_auth);
+    if(r==AUDIO_OK && !parent_auth_reported) {
+        parent_auth_reported=1;
+        osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",
+            parent_auth.generation,parent_auth.fault,parent_auth.notification_error);
+    }
+    return r;
 }
 #endif
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
@@ -949,10 +980,16 @@ static int configured_channel_exercise(void)
 void ws63_audio_control_init(void)
 {
     CONTROL_TIME(INIT_ENTER);
+#ifdef WS63_AUDIO_PARENT_AUTH
+    osal_printk("[AUDIOCTRL] SECURITY_POLICY parent_auth_after_pcm=1 scope=parent-only-not-encrypted-PCM irq=0\r\n");
+#endif
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection
 #ifdef WS63_AUDIO_PCM_SESSION
         ,.connect_param_update_cb=parameter_updated
+#endif
+#ifdef WS63_AUDIO_PARENT_AUTH
+        ,.auth_complete_cb=authenticated,.pair_complete_cb=paired
 #endif
     };
     static ssapc_callbacks_t client_callbacks={.exchange_info_cb=info,.find_structure_cb=service,.find_structure_cmp_cb=discovery};
@@ -1035,7 +1072,12 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
     fail_prehost_parent_down(down,connected);
-    if(stage==99 && down && !connected)retire_failed_control(conn);
+    if(stage==99 && down && !connected) {
+        retire_failed_control(conn);
+#ifdef WS63_AUDIO_PARENT_AUTH
+        if(fault_control_retired)(void)parent_auth_retired();
+#endif
+    }
 #ifdef WS63_AUDIO_PCM_RECOVERY
     if(stop_requested && reconnect.phase!=AUDIO_RECONNECT_CANCELLED) {
         audio_reconnect_cancel(&reconnect);
@@ -1195,6 +1237,11 @@ void ws63_audio_control_poll(void *unused)
         session=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
         if(session==AUDIO_E_BUSY)return;
         if(session!=AUDIO_OK) { fail("parent_prepare",(unsigned)session);return; }
+#ifdef WS63_AUDIO_PARENT_AUTH
+        session=ws63_parent_auth_arm(&parent_auth,conn,native_acb,generation,&peer);
+        if(session==AUDIO_E_BUSY || session==AUDIO_E_STALE)return;
+        if(session!=AUDIO_OK) { fail("parent_auth_arm",(unsigned)session);return; }
+#endif
         session=audio_ws63_host_attach(native_role,WS63_AUDIO_CONTROL_NODE==1);
         if(session!=AUDIO_OK) { fail("pcm_host_attach",(unsigned)session);return; }
         pcm_attached=1;
@@ -1281,6 +1328,24 @@ void ws63_audio_control_poll(void *unused)
         }
 #endif
         if(!pcm_result)return;
+#ifdef WS63_AUDIO_PARENT_AUTH
+        /* A successful protocol RELEASE alone is insufficient. Close the local
+         * service only after actual native/media retirement, prohibiting new
+         * configurations while the parent changes its security state. */
+        if(parent_auth.state==WS63_AUTH_ARMED) {
+            audio_result quiet=audio_service_session_reuse(generation);
+            if(quiet==AUDIO_E_BUSY)return;
+            if(quiet!=AUDIO_OK) { fail("parent_auth_media_idle",(unsigned)quiet);return; }
+            audio_service_session_close();
+            quiet=audio_service_session_media_quiescent(generation);
+            if(quiet!=AUDIO_OK) { fail("parent_auth_media_close",(unsigned)quiet);return; }
+            audio_result auth=ws63_parent_auth_begin(&parent_auth,WS63_AUDIO_CONTROL_NODE==1,uapi_tcxo_get_us());
+            if(auth!=AUDIO_OK) { fail("parent_auth_begin",(unsigned)auth);return; }
+            osal_printk("[AUDIOCTRL] PARENT_AUTH_REQUEST generation=%u conn=%u acb=%u initiator=%u accepted=1 irq=0\r\n",
+                generation,conn,native_acb,parent_auth.initiator);
+            stage=11;deadline=t+12000;return;
+        }
+#endif
         audio_result stack_result=ws63_host_stack_report();
         if(stack_result!=AUDIO_OK) { fail("pcm_host_stack",(unsigned)stack_result);return; }
 #elif defined(WS63_AUDIO_SERVICE_CHANNEL)
@@ -1312,6 +1377,19 @@ void ws63_audio_control_poll(void *unused)
         if(stop_requested)not_before=t; /* real endpoint RELEASE already complete */
 #endif
         stage=9;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    } else if(stage==11) {
+        audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+        if(auth==AUDIO_E_BUSY)return;
+        if(auth!=AUDIO_OK) { fail("parent_auth_complete",(unsigned)auth);return; }
+        osal_printk("[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=%u conn=%u acb=%u auth=%u encrypted=%u protection=%u auth_seen=%u pair_seen=%u api=%u auth_status=%u pair_status=%u elapsed_us=%llu scope=parent-only irq=0\r\n",
+            generation,conn,native_acb,parent_auth.authenticated,parent_auth.encrypted,parent_auth.protection,
+            parent_auth.auth_seen,parent_auth.pair_seen,parent_auth.api_status,parent_auth.auth_status,parent_auth.pair_status,
+            (unsigned long long)(parent_auth.completed_us-parent_auth.requested_us));
+        audio_result stack_result=ws63_host_stack_report();
+        if(stack_result!=AUDIO_OK) { fail("parent_auth_host_stack",(unsigned)stack_result);return; }
+        stage=9;not_before=t+1500;
+#endif
     } else if(stage==9 && (down || t>=not_before)) {
         if(connected && !check(sle_disconnect_remote_device(&peer),"disconnect")) return;
         stage=10; deadline=t+10000;
@@ -1361,6 +1439,13 @@ void ws63_audio_control_poll(void *unused)
         audio_result update_retired=audio_service_session_parent_retire(generation);
         if(update_retired==AUDIO_E_BUSY)return;
         if(update_retired!=AUDIO_OK) { fail("parent_update_retire",(unsigned)update_retired);return; }
+#endif
+#ifdef WS63_AUDIO_PARENT_AUTH
+        audio_result auth_retired=parent_auth_retired();
+        if(auth_retired==AUDIO_E_BUSY)return;
+        if(auth_retired!=AUDIO_OK || parent_auth.fault) {
+            fail("parent_auth_retire",(unsigned)(auth_retired?auth_retired:parent_auth.fault));return;
+        }
 #endif
         osal_printk("[AUDIOCTRL] CLOCK_RETIRED result=%d\r\n",reference_result);
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);

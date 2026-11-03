@@ -1,0 +1,145 @@
+/* SDK, native security state and media fences are models; no RF claims. */
+#include "ws63_parent_auth.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static ws63_parent_auth a;
+static unsigned locks,irq,submits,inline_events,auth,encrypted,record_present=1;
+static long tid=10;
+static int alive=1;
+static audio_result media,rx,commands,notifications,snapshot,parent_gone,peer_gone;
+static errcode_t api;
+static ws63_iob_parent parent;
+static sle_addr_t peer={.type=0,.addr={2,0x63,0,0,0,2}};
+static sle_auth_info_evt_t info;
+unsigned osal_irq_lock(void) { return locks++; }
+void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
+int osal_in_interrupt(void) { return (int)irq; }
+long osal_get_current_tid(void) { return tid; }
+audio_result audio_service_session_media_quiescent(uint32_t gen) { assert(gen==9);return media; }
+audio_result ws63_native_hci_rx_quiescent(uint16_t h) { assert(h==3);return rx; }
+audio_result ws63_native_hci_owner_quiescent(void) { return commands; }
+audio_result ws63_native_connection_quiescent(void) { return notifications; }
+int ws63_native_llcp_parent_alive(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return alive; }
+audio_result ws63_native_llcp_quiescent(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return parent_gone; }
+audio_result ws63_native_llcp_peer_quiescent(const uint8_t *p,uint32_t gen)
+{ assert(!memcmp(p,peer.addr,6) && gen==9);return peer_gone; }
+audio_result ws63_native_llcp_parent(uint16_t h,uint32_t gen,ws63_iob_parent *out)
+{ assert(locks && h==3 && gen==9);if(!snapshot)*out=parent;return snapshot; }
+unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && h==3);return auth; }
+unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && h==3);return encrypted; }
+void *gle_dm_secu_link_find_by_handle(uint16_t h) { assert(locks && h==3);return record_present?&parent:NULL; }
+static void notify(void)
+{
+    long saved=tid;tid=20;
+    ws63_parent_auth_notify(&a,7,&peer,0,&info);
+    ws63_parent_auth_pair_notify(&a,7,&peer,0);
+    tid=saved;
+}
+errcode_t sle_pair_remote_device(const sle_addr_t *p)
+{
+    assert(!locks && tid==10 && !memcmp(p,&peer,sizeof(peer)));
+    assert(a.issuing && a.state==WS63_AUTH_WAITING);++submits;
+    if(inline_events) {
+        notify();auth=encrypted=1;parent.protection=0x300;
+        assert(ws63_parent_auth_poll(&a,101)==AUDIO_E_BUSY); /* API has not returned */
+    }
+    return api;
+}
+static void reset(void)
+{
+    assert(!locks);memset(&a,0,sizeof(a));memset(&parent,0,sizeof(parent));
+    parent.acb=3;parent.reference.generation=9;memcpy(parent.peer,peer.addr,6);
+    memset(&info,0,sizeof(info));memset(info.link_key,0xa7,sizeof(info.link_key));
+    info.crypto_algo=1;info.key_deriv_algo=2;info.integr_chk_ind=1;info.is_bond=0;
+    locks=irq=submits=inline_events=auth=encrypted=0;tid=10;alive=1;record_present=1;
+    media=rx=commands=notifications=snapshot=AUDIO_OK;api=0;
+    parent_gone=peer_gone=AUDIO_E_BUSY;
+}
+static void arm(void) { assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_OK); }
+static void begin(void) { arm();assert(ws63_parent_auth_begin(&a,1,100)==AUDIO_OK); }
+static void complete(void)
+{
+    notify();auth=encrypted=1;parent.protection=0x300;
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_OK && a.state==WS63_AUTH_CONFIRMED);
+    /* No retained copy of the SDK's 16-byte key, even after success. */
+    const unsigned char *bytes=(const unsigned char *)&a;
+    for(size_t i=0;i+sizeof(info.link_key)<=sizeof(a);i++)
+        assert(memcmp(bytes+i,info.link_key,sizeof(info.link_key)));
+}
+static void retire(void)
+{
+    assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    parent_gone=AUDIO_OK;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    peer_gone=AUDIO_OK;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY); /* SM record */
+    record_present=0;notifications=AUDIO_E_BUSY;
+    assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    notifications=AUDIO_OK;commands=AUDIO_E_BUSY;
+    assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    commands=AUDIO_OK;rx=AUDIO_E_BUSY;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    rx=AUDIO_OK;media=AUDIO_E_BUSY;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    media=AUDIO_OK;assert(ws63_parent_auth_retire(&a)==AUDIO_OK && a.state==WS63_AUTH_RETIRED);
+    ws63_parent_auth saved=a;notify();assert(!memcmp(&saved,&a,sizeof(a)));
+    assert(ws63_parent_auth_arm(&a,7,3,10,&peer)==AUDIO_E_STATE); /* no old callback retagging */
+}
+int main(void)
+{
+    reset();inline_events=1;begin();assert(submits==1);
+    notifications=AUDIO_E_BUSY;assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY);
+    notifications=AUDIO_OK;assert(ws63_parent_auth_poll(&a,201)==AUDIO_OK);
+    assert(a.completed_us==201);retire();
+    reset();arm();notify();auth=encrypted=1;parent.protection=0x300;
+    assert(ws63_parent_auth_begin(&a,0,100)==AUDIO_OK && submits==0);
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_OK);retire(); /* T receives before local begin */
+    reset();arm();media=AUDIO_E_BUSY;
+    assert(ws63_parent_auth_begin(&a,1,100)==AUDIO_E_BUSY && submits==0 && a.state==WS63_AUTH_ARMED);
+    media=AUDIO_OK;assert(ws63_parent_auth_begin(&a,1,100)==AUDIO_OK);
+    assert(ws63_parent_auth_begin(&a,1,101)==AUDIO_E_STATE && submits==1);
+    complete();notifications=AUDIO_E_BUSY;
+    assert(ws63_parent_auth_poll(&a,201)==AUDIO_E_BUSY && !a.fault);
+    notifications=AUDIO_OK;auth=encrypted=0;parent.protection=0;
+    assert(ws63_parent_auth_poll(&a,201)==AUDIO_E_SECURITY);retire();
+    reset();begin();notify();auth=encrypted=1; /* callback/state alone is insufficient */
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_BUSY);
+    parent.protection=0x100;assert(ws63_parent_auth_poll(&a,201)==AUDIO_E_BUSY);
+    parent.protection=0x300;assert(ws63_parent_auth_poll(&a,202)==AUDIO_OK);retire();
+    reset();begin();notify();auth=encrypted=1;parent.protection=0x300;
+    assert(ws63_parent_auth_poll(&a,10000100)==AUDIO_E_TIMEOUT); /* success at deadline loses */
+    assert(ws63_parent_auth_cancel(&a)==AUDIO_E_TIMEOUT);retire();assert(a.fault==AUDIO_E_TIMEOUT);
+    reset();inline_events=1;api=17;arm();
+    assert(ws63_parent_auth_begin(&a,1,100)==AUDIO_E_SECURITY && a.api_status==17);
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_SECURITY);retire();
+    reset();begin();assert(ws63_parent_auth_cancel(&a)==AUDIO_E_CANCELLED);
+    notify();assert(!a.auth_seen && !a.pair_seen);retire();assert(a.fault==AUDIO_E_CANCELLED);
+    reset();begin();alive=0;assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_STATE);retire();
+    reset();begin();assert(ws63_parent_auth_poll(&a,99)==AUDIO_E_STALE);retire();
+    reset();begin();tid=20;assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_CONTEXT);
+    tid=10;irq=1;assert(ws63_parent_auth_cancel(&a)==AUDIO_E_CONTEXT);irq=0;
+    ws63_parent_auth_notify(&a,8,&peer,0,&info);assert(a.foreign_callbacks==1 && !a.auth_seen);
+    complete();retire();
+    for(unsigned fault=0;fault<9;fault++) {
+        reset();begin();sle_addr_t wrong=peer;wrong.addr[5]^=1;
+        if(fault==0)ws63_parent_auth_notify(&a,7,NULL,0,&info);
+        if(fault==1)ws63_parent_auth_notify(&a,7,&wrong,0,&info);
+        if(fault==2)ws63_parent_auth_notify(&a,7,&peer,0,NULL);
+        if(fault==3) { irq=1;notify();irq=0; }
+        if(fault==4) { notify();ws63_parent_auth_pair_notify(&a,7,&peer,0); }
+        if(fault==5) { notify();ws63_parent_auth_notify(&a,7,&peer,0,&info); }
+        if(fault==6)ws63_parent_auth_notify(&a,7,&peer,9,NULL);
+        if(fault==7)ws63_parent_auth_pair_notify(&a,7,&peer,10);
+        if(fault==8) { wrong=peer;wrong.type=1;ws63_parent_auth_pair_notify(&a,7,&wrong,0); }
+        assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_SECURITY);retire();
+    }
+    reset();auth=1;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_SECURITY);retire();
+    reset();snapshot=AUDIO_E_BUSY;assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_BUSY);
+    assert(a.state==WS63_AUTH_IDLE);snapshot=AUDIO_OK;arm();
+    assert(ws63_parent_auth_begin(&a,1,UINT64_MAX)==AUDIO_E_ARGUMENT && !submits);
+    reset();parent.reference.generation=10;
+    assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_E_STALE && !submits);
+    reset();begin();notify();auth=2;
+    assert(ws63_parent_auth_poll(&a,200)==AUDIO_E_DATA);retire();
+    reset();begin();complete();ws63_parent_auth_pair_notify(&a,7,&peer,9);
+    retire();assert(a.fault==AUDIO_E_SECURITY); /* late duplicate cannot become clean retirement */
+    puts("parent auth identity, callback preemption, bounded metadata, native state and no-reuse retirement: PASS (host models)");
+    return 0;
+}
