@@ -1,3 +1,8 @@
+2026-11-04 P0续进：bc4f85472已提交业务契约与P1静态审计；新增C端有界候选试算，
+按实际双方向业务及周期重评估，硬约束后排序；135主机组通过。模型planner不代表
+WS63容量，试算不授权执行。高速planner、正常变更事务、运行中观测/迟滞仍未完成。
+见adaptive-pcm-progress.md；未改设备、未扩展正式能力，goal仍ACTIVE。
+
 2026-11-04 主目标升级（用户批准交接方案，P0/P1开始）：
 执行 docs/ws63_audio/ws63-4mhz-adaptive-pcm-plan.md；48kHz/24bit紧凑双声道、
 每方向2.304Mbps、双向加密4MHz高速IOB，优先5ms/1440B、探索2.5ms/720B。

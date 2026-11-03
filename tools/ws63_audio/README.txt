@@ -2629,3 +2629,9 @@ order. This correction does not waive any PCM/security/M0-M5 acceptance gate.
     输出artifacts/ws63-audio/<新目录>/对象、反汇编、原始表及result.json/输出哈希。
     固定原库SHA，不访问设备，不烧录、不复位；静态事实匹配不代表高速IOB硬件通过。
   完整范围、能力矩阵及当前缺口见docs/ws63_audio/adaptive-pcm-progress.md。
+
+业务候选试算模型（无设备动作）：
+  python3 tools/ws63_audio/test_host.py host-radio-select-REPLAY --sanitize
+  audio_radio_select使用C侧业务需求与planner契约，测试planner是合成oracle，
+  不是WS63高速容量计算或自动切换。日志/source/result位于新artifacts目录。
+  当前未接生产planner/Host/运行中事务，不能用模型通过宣称AUTO硬件通过。
