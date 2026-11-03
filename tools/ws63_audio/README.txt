@@ -2504,3 +2504,16 @@ No device access, flashing, reset, key changes or live memory reads. ELF layout
 extraction does not establish the active runtime configuration or cipher DMA
 semantics. See docs/ws63_audio/tx-alignment-evidence.txt for interpretation,
 existing hardware evidence and the separate, not-yet-run marker experiment.
+
+Wrong-key fault exit (separate from a normal successful close)
+-------------------------------------------------------------
+python3 tools/ws63_audio/secure_pcm_evidence.py UART --role 0 --target-role 0 --fault-exit
+Use role1 for T. Offline Python standard-library tool; no devices or writes.
+Requires the explicit fault-retirement marker, parent-generation consistency,
+actual TX/RX error evidence, no payload delivery, native/public pool zero,
+control retirement, parked endpoint and private-copy clearing. Retains the
+original normal-exit verdict and always full_acceptance=false. Missing records
+or retained resources fail. Does not rewrite historical control-result.json.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence
+Firmware gate and host counterexamples: test_host.py NEW --sanitize. See
+secure-pcm-entry.txt for the correction to the prior missed REARM_POOLS record.

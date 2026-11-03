@@ -228,7 +228,7 @@ audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epo
     (void)generation;(void)epoch;(void)format;return AUDIO_E_UNSUPPORTED;
 #endif
 }
-static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger;
+static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger,reported_fault_retired;
 static uint32_t report_channel_epoch;
 static uint16_t recovery_lcid;
 static struct {
@@ -529,7 +529,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
-        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=remote_opcode=0;
+        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=remote_opcode=0;
         report_channel_epoch=0;
         recovery_lcid=peer.lcid;
         osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
@@ -698,7 +698,7 @@ audio_result audio_service_session_channel_poll(void)
      * the actual native channel epoch, not each START/STOP operation epoch. */
     if(channel.native.epoch && channel.native.epoch!=report_channel_epoch) {
         report_channel_epoch=channel.native.epoch;
-        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=0;
+        was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=0;
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=%u epoch=%u irq=0\r\n",
             channel.generation,report_channel_epoch);
     }
@@ -952,6 +952,24 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
        channel.tx_open || channel.rx.initialized || channel.rx_epoch_active || channel.rx.stats.used ||
        owner.dispatching || owner.queued || owner.inflight || owner.associated || owner.streaming ||
        (channel.native.build.retained && !channel.native.native_retired))return AUDIO_E_BUSY;
+    /* One serialized Host owner. Check actual native pool ownership as well as
+     * channel flags before allowing control detach/rearm or key retirement.
+     * Faults deliberately retain FAULTED, not the normal CLOSED state. Never
+     * clear those faults merely to obtain a successful retirement report. */
+    static ws63_native_stats ns;
+    static ws63_native_tx_stats ts;
+    ws63_native_iob_stats(&ns);ws63_native_tx_stats_get(&ts);
+    if(ns.used || ts.reserved_txpd || ts.reserved_buffers || ts.queued || ts.inflight || ts.completed)
+        return AUDIO_E_BUSY;
+    if(!reported_fault_retired && (channel.fault || channel.native.fault || owner.channel_fault) &&
+       !ws63_native_llcp_parent_alive(channel.acb,generation)) {
+        reported_fault_retired=1;
+        osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED generation=%u epoch=%u fault=%d native_fault=%d owner_fault=%d state=%u native_retired=%u native=%u tx=%u rx=%u associated=%u queued=%u inflight=%u rx_used=%u txpd=%u buffers=%u tx_queued=%u tx_inflight=%u tx_done=%u parent_alive=0 irq=0\r\n",
+            generation,channel.native.epoch,channel.fault,channel.native.fault,owner.channel_fault,
+            channel.native.state,channel.native.native_retired,channel.native.owned,channel.tx_open,
+            channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.used,
+            ts.reserved_txpd,ts.reserved_buffers,ts.queued,ts.inflight,ts.completed);
+    }
     return AUDIO_OK;
 }
 audio_result audio_service_session_security_ready(uint32_t generation)

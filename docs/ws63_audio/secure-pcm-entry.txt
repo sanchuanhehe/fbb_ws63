@@ -578,3 +578,40 @@ endpoint parked、reconnect=not_started；Host栈峰2968/8192、overflow0。
 本轮不操作前置标记、不改变RX偏移，不用TX对齐解释故障或历史298/300差额。
 证据/源码绑定/烧录metadata/镜像哈希/命令/独立复核见
 artifacts/ws63-audio/wrong-key-hardware-evidence-20261103-r1。
+
+错误密钥故障退休：纠正遗漏及候选（f627cb06之后，硬件待测）
+--------------------------------------------------------
+重新检查原始control-wrong-key-g-20261103-r1：两端确有REARM_POOLS，公开TX/RX、
+native_rx、TXPD、buffers、queued/inflight/completed均0，credit2。上一节及
+fef6b678报告漏检这条既有证据；“缺少最终资源对账”表述过宽，应改为缺少
+正常SERVICE_CHANNEL_RETIRED，但已有故障路径最终池归零证据。保留原日志、
+旧索引与FAIL，不因遗漏反过来认定泄漏，也不认定全部厂商SM资源已证明回收。
+
+机制：ws63_native_channel_poll在已安全unbind后，若有fault则保留FAULTED；
+正常记录要求CLOSED，所以故障路径不应强行改状态或清fault来获得该记录。
+实际控制退出经media_quiescent→SSAP/LLCP静止→控制退休→REARM_POOLS→重启
+入口。旧media_quiescent核查了通道/owner状态，但未独立复查实际原生池。
+
+候选在该门槛增加原生RX used、TXPD/buffers及queued/inflight/completed检查；
+仍有资源则BUSY，既不清零也不释放。只有原有任务/代次/回调/所有权检查通过、
+实际池归零、父链不再alive时，输出一次SERVICE_CHANNEL_FAULT_RETIRED。
+保留fault/state/native_retired/epoch；报告不将失败变成功，也不驱动资源清理。
+使用Host任务独占静态快照避免大栈对象，单连接适配边界不扩大。
+
+secure_pcm_evidence.py新增显式--fault-exit（fault-exit-v1）：在实际错误密钥
+注入、鉴权父链、TX尝试、RX错误、无正式载荷、credit对账外，还必须有同父代次
+的故障原生退休、控制退休、公开/原生池归零、端点parked及私有副本清零。
+顺序要求原生退休→控制退休→池快照→端点重启；负fault和FAULTED必须保留。
+不要求已经死亡的父链完成正常terminate ACK，改用实际父链消失和静止证据。
+默认原观察器完全保留正常退出语义，旧结果不改；新模式也始终full_acceptance
+=false，不等同自动恢复、完整SM、安全或M4通过。旧轮缺新记录，仍不能通过新模式。
+
+host-fault-retirement-20261103-r1：127/127 ASan+UBSan。实测夹具覆盖通道标志
+全清但原生资源残留仍BUSY、IRQ拒绝、只报告一次及保留FAULTED。6组离线观察器
+测试覆盖双方角色/注入目标、缺记录/重复、资源残留、错误代次、错误顺序和
+缺实际收发。两端SDK完成，选定OPEN路径2480B；组件SRAM输入81628B，较上轮
+81155增加473B，非整机RAM/完整栈峰。签名镜像：
+node1 d770818b744a991882d2c3fc55b2fc7f02ef8c796288573d85c3afbe88b87526
+node2 2b9d125e06c96aaf817623c900cd5178fcfb18abf157a2f30cfa96f1dc868e44
+证据归档fault-retirement-candidate-evidence-20261103-r1。硬件待测，保持原G305/T301
+映射与目标G错误密钥。未改变PCM/时隙/credit数/播放缓存/原始总验收门槛。
