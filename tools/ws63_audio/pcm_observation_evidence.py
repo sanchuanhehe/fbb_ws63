@@ -3,6 +3,68 @@ import re
 from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
+PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
+
+
+def _playout_sample_reason(r):
+    """Recompute the first failed bound using only captured local inputs."""
+    period=r['period_us'];arrival=r['arrival_us'];now=r['observed_us'];due=r['due_us']
+    limit=2**64-1
+    if period not in (10000,20000):return None
+    if now<arrival or now-arrival>period or arrival>limit-60000:return 0
+    if not r['previous_valid']:return None  # An anchor is accepted, not ignored.
+    steps=(r['sequence']-r['previous_sequence'])&65535
+    if not steps or steps>=32768 or arrival<=r['previous_us']:return 1
+    if steps>32 or arrival-r['previous_us']>1000000:return 2
+    expected=steps*period
+    if abs(arrival-r['previous_us']-expected)>period//2+expected//100:return 3
+    ahead=(r['sequence']-r['next_sequence'])&65535
+    if ahead>32 or due<=now or due>limit-ahead*period:return 4
+    error=arrival+60000-(due+ahead*period)
+    if abs(error)>period//2:return 5
+    total=error+r['fraction'];step=abs(total)//64
+    if total<0:step=-step  # C signed division truncates toward zero.
+    step=max(-period//1000,min(period//1000,step))
+    if (step<0 and -step>=due-now) or (step>0 and due>limit-step):return 6
+    return None
+
+
+def playout_sample_observation(data):
+    """First-per-reason value snapshots, not every failure or RF timing."""
+    fields='reason generation observation period_us sequence next_sequence previous_sequence previous_valid fraction arrival_us observed_us previous_us due_us'.split()
+    pattern=(r'\[AUDIOPCM\] PLAYOUT_SAMPLE '+' '.join(f+r'=(-?\d+)' for f in fields)+r' irq=0\r?\n').encode()
+    rows=[dict(zip(fields,map(int,m.groups()))) for m in re.finditer(pattern,data)]
+    scopes=re.findall(rb'\[AUDIOPCM\] PLAYOUT_SAMPLE_SCOPE capacity=8 stored=(\d+) query_errors=(\d+) scope=core-lifetime-first-per-reason irq=0\r?\n',data)
+    counts=re.findall((r'\[AUDIOPCM\] PLAYOUT_REJECT '+' '.join(n+r'=(\d+)' for n in PLAYOUT_REASONS)+r' scope=local-phase-only irq=0\r?\n').encode(),data)
+    totals=re.findall(rb'\[AUDIOPCM\] PLAYOUT_CLOCK observations=(\d+) ignored=(\d+) [^\r\n]* irq=0\r?\n',data)
+    checks={'scope':len(scopes)==data.count(b'[AUDIOPCM] PLAYOUT_SAMPLE_SCOPE ')==1,
+            'complete_rows':len(rows)==data.count(b'[AUDIOPCM] PLAYOUT_SAMPLE '),
+            'counter_records':len(counts)==data.count(b'[AUDIOPCM] PLAYOUT_REJECT ')==1 and
+                len(totals)==data.count(b'[AUDIOPCM] PLAYOUT_CLOCK ')==1,
+            'capacity_and_query':False,'reason_coverage':False,'field_bounds':True,'reason_reproduced':True}
+    if len(scopes)==1:
+        checks['capacity_and_query']=int(scopes[0][0])==len(rows)<=8 and int(scopes[0][1])==0
+    if len(counts)==len(totals)==1:
+        values=list(map(int,counts[0]));observations,ignored=map(int,totals[0])
+        checks['reason_coverage']=(all(v<2**64 for v in values) and 0<=ignored<=observations<2**64 and
+            sum(values)==ignored and len({r['reason'] for r in rows})==len(rows) and
+            {r['reason'] for r in rows}=={i for i,v in enumerate(values) if v} and
+            len({r['observation'] for r in rows})==len(rows) and
+            all(0<r['observation']<=observations for r in rows))
+    for r in rows:
+        bounded=(0<=r['reason']<8 and 0<r['generation']<2**32 and 0<r['observation']<2**64 and
+            r['period_us'] in (10000,20000) and r['previous_valid'] in (0,1) and -63<=r['fraction']<=63 and
+            all(0<=r[f]<65536 for f in ('sequence','next_sequence','previous_sequence')) and
+            all(0<=r[f]<2**64 for f in ('arrival_us','observed_us','previous_us','due_us')))
+        checks['field_bounds'] &= bounded
+        found=_playout_sample_reason(r) if bounded else None
+        checks['reason_reproduced'] &= found==r['reason'] and found is not None
+        r['recomputed_reason']=None if found is None else PLAYOUT_REASONS[found]
+        ahead=(r['sequence']-r['next_sequence'])&65535
+        r['projected_phase_error_us']=(r['arrival_us']+60000-r['due_us']-ahead*r['period_us']) if bounded and ahead<=32 else None
+    return {'scope':'first rejection per reason during core lifetime; local pre-adjust inputs only, NOT full error trace, RF or calibrated E2E',
+            'pass':all(checks.values()),'checks':checks,'rows':rows,'full_acceptance':False}
+
 
 def consumption_observation(data):
     """Full-width lifetime accounting; not a calibrated/complete PCM verdict."""
@@ -48,7 +110,7 @@ def playout_clock_observation(data, enabled, period_us=10000):
     # Older firmware has no reason partition. Keep its report unchanged; a
     # present partition must be complete and balance the existing ignored sum.
     if b'[AUDIOPCM] PLAYOUT_REJECT ' in data:
-        names='age order gap spacing cursor phase bounds argument'.split()
+        names=PLAYOUT_REASONS
         pattern=(r'\[AUDIOPCM\] PLAYOUT_REJECT '+' '.join(n+r'=(\d+)' for n in names)+
                  r' scope=local-phase-only irq=0\r?\n').encode()
         reasons=[dict(zip(names,map(int,m.groups()))) for m in re.finditer(pattern,data)]

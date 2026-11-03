@@ -1,3 +1,12 @@
+Playout rejection samples: the tracking core retains one value-only sample per
+reason (eight maximum) and prints them after normal retirement. analyze_control
+recomputes the first failed bound and checks full-width counts/coverage. It does
+not infer RF or calibrated timing, or impute absent old samples. Existing Host
+runner/dependencies cover first-sample retention, GAP pre-state, wrap, generation,
+ISR/reentry and malformed records. Build/test/analyze do not access devices.
+Commands, storage/stack cost and current hardware status:
+docs/ws63_audio/playout-reject-samples.txt.
+
 Consumption accounting: analyze_control.py reports consumption_observation only
 when the final core-lifetime CONSUMPTION record is present. It checks full-width
 RX-consumed/calibrated partitions and exposes skipped consumption separately

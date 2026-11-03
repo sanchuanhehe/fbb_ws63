@@ -774,6 +774,45 @@ static void test_playout_tracking(void)
     assert(audio_backend_next_playout(&f.core,f.core.generation,&due)==AUDIO_E_BUSY && due==123);
 }
 
+static void test_playout_reject_samples(void)
+{
+    fixture f;init(&f,2);start(&f,10000);
+    f.core.backend.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
+    audio_playout_reject_sample sample,sentinel;
+    memset(&sample,0xa5,sizeof(sample));sentinel=sample;
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_PHASE,&sample)==AUDIO_E_BUSY);
+    assert(!memcmp(&sample,&sentinel,sizeof(sample)));
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_REJECT_COUNT,&sample)==AUDIO_E_ARGUMENT);
+    f.irq=1;assert(audio_backend_playout_sample(&f.core,0,&sample)==AUDIO_E_CONTEXT);f.irq=0;
+    f.core.polling=1;assert(audio_backend_playout_sample(&f.core,0,&sample)==AUDIO_E_CONTEXT);f.core.polling=0;
+    assert(!memcmp(&sample,&sentinel,sizeof(sample)));
+    uint8_t data[320]={0};uint64_t origin=f.time;uint32_t generation=f.core.generation;
+    assert(receive_frame(&f,0,data,AUDIO_TIME_LOCAL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    /* 5050us is inside the spacing tolerance, outside the phase bound. */
+    f.time=origin+15050;
+    assert(receive_frame(&f,1,data,AUDIO_TIME_LOCAL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_PHASE,&sample)==AUDIO_OK);
+    assert(sample.reason==AUDIO_PLAYOUT_PHASE && sample.generation==generation && sample.observation==2);
+    assert(sample.period_us==10000 && sample.sequence==1 && sample.next_sequence==0 && sample.previous_sequence==0);
+    assert(sample.previous_valid==1 && !sample.fraction && sample.arrival_us==origin+15050);
+    assert(sample.observed_us==sample.arrival_us && sample.previous_us==origin && sample.due_us==origin+60000);
+    sentinel=sample;f.time+=10000;
+    assert(receive_frame(&f,2,data,AUDIO_TIME_LOCAL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.stats.playout_reject[AUDIO_PLAYOUT_PHASE]==2);
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_PHASE,&sample)==AUDIO_OK && !memcmp(&sample,&sentinel,sizeof(sample)));
+    f.time=origin+330000;
+    assert(receive_frame(&f,33,data,AUDIO_TIME_LOCAL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.playout_clock.sequence==33); /* GAP re-anchored after the saved state. */
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_GAP,&sample)==AUDIO_OK);
+    assert(sample.previous_sequence==0 && sample.previous_us==origin && sample.sequence==33);
+    op(&f,AUDIO_STOP,NULL);
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_PHASE,&sample)==AUDIO_OK && !memcmp(&sample,&sentinel,sizeof(sample)));
+    /* The record remains historical after a normal new generation. */
+    op(&f,AUDIO_START,NULL);
+    assert(f.core.generation!=generation);
+    assert(audio_backend_playout_sample(&f.core,AUDIO_PLAYOUT_PHASE,&sample)==AUDIO_OK && sample.generation==generation);
+}
+
 static void test_control_deadline_publication(void)
 {
     const audio_operation operations[]={AUDIO_STOP,AUDIO_RELEASE,AUDIO_CONFIGURE};
@@ -858,6 +897,7 @@ static void test_control_deadline_publication(void)
 int main(void)
 {
     test_playout_tracking();
+    test_playout_reject_samples();
     test_local_residence_deadline();
     test_control_deadline_publication();
     test_slow_callbacks();

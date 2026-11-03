@@ -472,12 +472,27 @@ static void playout_poll(audio_context *c)
             c->playout_clock=(audio_playout_clock){0};
         } else if(c->backend.capabilities&AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT) {
             int32_t shift=0;audio_playout_reject_reason reason=AUDIO_PLAYOUT_ARGUMENT;
+            /* Capture pre-adjust reference: GAP may re-anchor it even though
+             * the observation is rejected. No PCM/native ownership is saved. */
+            audio_playout_clock previous=c->playout_clock;
+            uint64_t due=c->next_playout,observed=now(c);
             ++c->stats.playout_observations;
             audio_result r=audio_playout_adjust(&c->playout_clock,c->playout_observed_sequence,
-                c->playout_observed_us,now(c),c->next_sequence,c->format.interval_us,&c->next_playout,&shift,&reason);
+                c->playout_observed_us,observed,c->next_sequence,c->format.interval_us,&c->next_playout,&shift,&reason);
             if(r!=AUDIO_OK) {
                 ++c->stats.playout_ignored;
-                ++c->stats.playout_reject[(unsigned)reason<AUDIO_PLAYOUT_REJECT_COUNT?reason:AUDIO_PLAYOUT_ARGUMENT];
+                unsigned index=(unsigned)reason<AUDIO_PLAYOUT_REJECT_COUNT?reason:AUDIO_PLAYOUT_ARGUMENT;
+                ++c->stats.playout_reject[index];
+                if(!(c->playout_sample_mask&(1u<<index))) {
+                    audio_playout_reject_sample *s=&c->playout_samples[index];
+                    s->arrival_us=c->playout_observed_us;s->observed_us=observed;
+                    s->previous_us=previous.arrival_us;s->due_us=due;
+                    s->observation=c->stats.playout_observations;s->generation=c->generation;
+                    s->period_us=c->format.interval_us;s->fraction=previous.fraction;
+                    s->sequence=c->playout_observed_sequence;s->next_sequence=c->next_sequence;
+                    s->previous_sequence=previous.sequence;s->previous_valid=previous.valid;s->reason=(uint8_t)index;
+                    c->playout_sample_mask|=(uint8_t)(1u<<index);
+                }
             }
             else if(shift<0)c->stats.playout_advance_us+=(uint32_t)(-shift);
             else c->stats.playout_delay_us+=(uint32_t)shift;
@@ -600,5 +615,15 @@ audio_result audio_backend_next_playout(audio_context *c,uint32_t generation,uin
     else if(c->backend_fault)r=AUDIO_E_STATE;
     else if(c->state!=AUDIO_STREAMING || !c->have_playout)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK)*due=c->next_playout;
+    unlock(c,k);return r;
+}
+
+audio_result audio_backend_playout_sample(audio_context *c,unsigned reason,audio_playout_reject_sample *out)
+{
+    if(!c || !out || reason>=AUDIO_PLAYOUT_REJECT_COUNT)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=c->polling?AUDIO_E_CONTEXT:
+        (c->playout_sample_mask&(1u<<reason))?AUDIO_OK:AUDIO_E_BUSY;
+    if(r==AUDIO_OK)*out=c->playout_samples[reason];
     unlock(c,k);return r;
 }

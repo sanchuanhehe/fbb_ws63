@@ -1,3 +1,8 @@
+2026-11-03 拒绝首样本候选（基线701a66d06；未硬件）：每context八条64B，SRAM
+79155B/可写79141B，比消费统计候选+512B；非SRAM代码/只读120294B。audio_poll
+入口112B（+16）、query32B、报告128B，选定OPEN2432B。报告在report_full返回后
+调用，不把两者顺序帧机械相加。详见playout-reject-samples.txt及对应静态审计。
+
 2026-11-03 同c1d001ddd固件交换305G/301T：峰值2920/3316B，容量均8192B，overflow0。
 T在OPEN结束时已有3316B，后续稳态/STOP/RELEASE没有更高观察值；不能解释为已
 定位某条原始调用或发送拒绝。原始阶段记录见control-pcm10-playout-wake-swapped-20261103-r1。

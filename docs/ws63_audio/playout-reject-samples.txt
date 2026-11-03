@@ -1,0 +1,49 @@
+播放拒绝首样本（2026-11-03；基线701a66d06；尚未硬件）
+======================================================
+两种c1d001ddd角色映射的G端出现不同数量的phase/cursor/bounds拒绝，T端无忽略。
+聚合计数不足以区分参考陈旧、真实相位变化、序号差或任务到期交互。本阶段补充
+拒绝前输入，不扩门限/缓存/credit、不修改无线profile或时钟跟踪算法。
+
+每个audio_context最多八条，每种原因仅保存首次；不是无限日志或每帧trace。
+记录generation、全宽observation、period、当前/下一/上次序号、上次参考有效性/
+fraction、到达时间、处理时间、旧参考时间及调整前due。GAP会更新参考，故必须
+在调用adjust之前捕获旧参考；样本无PCM或原生指针。只在所属Host任务写入。
+样本随core生命周期累计，与stats一致；STOP/rearm保留原始generation，重复
+拒绝不覆盖首个样本。core重新初始化才清空。不能用首样本代表全部拒绝或恢复。
+
+私有audio_backend_playout_sample在任务poll之外按原因读取值副本；ISR/回调
+重入拒绝、无样本BUSY、错误不改变输出。最终成功退休报告最多八行PLAYOUT_SAMPLE
+和一行SCOPE；故障当场不添加重日志，不给deferred_report存live core指针。后续
+正常退休可以输出同core此前故障的首样本；永久故障没有最终记录时保持未观测。
+数据属于core-lifetime-first-per-reason，不能拼成每会话完整时间轴。
+
+工具独立用记录值复算第一条失败约束，含序号回绕、GAP重锚前参考、相位预测及
+有符号除法向零截断；记录错误宽度/代次/重复/缺失/原因覆盖/分区不能通过。
+ARGUMENT若缺少足以重现的指针/参数证据保持失败，不推断已验证。数学相位差
+只在同一接收端本地时钟内，不是无线空口时间或跨端时钟校准。旧无记录报告
+不增加字段；原PCM整体判据、未知TX及历史FAIL均不改。
+
+验证：host-playout-samples-20261103-r1，101/101 ASan+UBSan（既有LSan环境限制
+关闭）；90个PCM工具测试。实际core测试构造5050us偏差，先通过spacing再被
+phase拒绝，检查首样本/重复不覆盖/GAP旧状态/STOP新代次保留与ISR/重入拒绝。
+两端SDK（含417c6056的CONSUMPTION统计）签名SHA256：
+ build-pcm10-playout-samples-node1-20261103-r1
+ 43fbbd2688e07c7e27a5fcfc49d00b2b4178ee695015f4a2608382f12e79b12e
+ build-pcm10-playout-samples-node2-20261103-r1
+ bee60457ab3288a3fec3797a127006b5ed4ba4bc26fb7c10c6c90a4f8326ac1d
+均60s/320B10ms、tracking、ready-gate、父超时2s、OPEN lead20，源半周期。
+stack-pcm10-playout-samples-20261103-r1：SRAM79155B/可写79141B（+512，全在
+ws63_platform context），非SRAM代码/只读120294B；audio_poll112B（+16），
+样本读取32B，报告128B，选定OPEN2432B不变。不增加载荷池/任务/定时器；仍须
+实际阶段栈水位，静态路径不是全任务/ROM/中断/加密峰值证明。链接中已核对
+report_playout_samples→audio_backend_playout_sample真实调用边。
+
+复现（NEW不能已存在；SDK串行，以下不烧录/复位）：
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*evidence.py'
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-playout-tracking --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW
+证据playout-samples-evidence-20261103-r1包含源码/补丁、Host快照/JUnit、工具测试、
+两端ELF/map/manifest、静态审计、历史完整报告重放、哈希索引与提交映射。
+下一步安装候选，在相同305G/301T映射观察正式PCM、消费跳周期、拒绝输入、
+资源与栈；还不是硬件通过，更不关闭M0～M5、安全/校准/长测/完整SLE。

@@ -3,6 +3,48 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class PlayoutSampleObservation(unittest.TestCase):
+    @staticmethod
+    def trace(reason,changes=None):
+        fields=dict(reason=reason,generation=3,observation=2,period_us=10000,
+            sequence=1,next_sequence=0,previous_sequence=0,previous_valid=1,fraction=0,
+            arrival_us=1010000,observed_us=1010000,previous_us=1000000,due_us=1060000)
+        fields.update({0:dict(observed_us=1020001),1:dict(sequence=0),
+            2:dict(sequence=33,arrival_us=1330000,observed_us=1330000),
+            3:dict(arrival_us=1000100,observed_us=1000100),4:dict(due_us=1010000),
+            5:dict(due_us=1066000),6:dict(due_us=1010001,next_sequence=65531,fraction=-63)}.get(reason,{}))
+        fields.update(changes or {})
+        names='age order gap spacing cursor phase bounds argument'.split()
+        return ('[AUDIOPCM] PLAYOUT_CLOCK observations=100 ignored=1 advance_us=0 delay_us=0 scope=local-phase-only irq=0\n'+
+            '[AUDIOPCM] PLAYOUT_REJECT '+' '.join(f'{n}={int(i==reason)}' for i,n in enumerate(names))+' scope=local-phase-only irq=0\n'+
+            '[AUDIOPCM] PLAYOUT_SAMPLE '+' '.join(f'{n}={v}' for n,v in fields.items())+' irq=0\n'+
+            '[AUDIOPCM] PLAYOUT_SAMPLE_SCOPE capacity=8 stored=1 query_errors=0 scope=core-lifetime-first-per-reason irq=0\n').encode()
+    def test_recomputes_pre_adjust_reason_including_gap_and_wrap(self):
+        from pcm_observation_evidence import playout_sample_observation as check
+        for reason in range(7):
+            r=check(self.trace(reason));self.assertTrue(r['pass'],r);self.assertFalse(r['full_acceptance'])
+        wrapped=self.trace(5,dict(sequence=0,previous_sequence=65535,next_sequence=65535))
+        self.assertTrue(check(wrapped)['pass'])
+        self.assertEqual(check(self.trace(5))['rows'][0]['projected_phase_error_us'],-6000)
+        self.assertFalse(check(self.trace(7))['pass']) # Missing pointer/argument evidence is not inferred.
+        self.assertFalse(check(self.trace(6,dict(fraction=-62)))['pass']) # -63/64 truncates to0.
+        self.assertFalse(check(self.trace(5,dict(arrival_us=1000100)))['pass']) # Earlier spacing gate wins.
+    def test_wrong_counters_context_width_and_partial_data_fail_closed(self):
+        from pcm_observation_evidence import playout_sample_observation as check
+        raw=self.trace(5)
+        for broken in (b'',raw+raw,raw[:-1],raw.replace(b'query_errors=0',b'query_errors=1'),
+                       raw.replace(b'stored=1',b'stored=0'),raw.replace(b'phase=1',b'phase=0'),
+                       raw.replace(b'observation=2',b'observation=101'),raw.replace(b'irq=0',b'irq=1'),
+                       raw.replace(b'due_us=1066000',b'due_us=18446744073709551616')):
+            self.assertFalse(check(broken)['pass'])
+    def test_empty_samples_require_zero_rejected_reasons(self):
+        from pcm_observation_evidence import playout_sample_observation as check
+        raw=self.trace(5);raw=b'\n'.join(l for l in raw.split(b'\n') if b'PLAYOUT_SAMPLE reason=' not in l)
+        raw=raw.replace(b'stored=1',b'stored=0').replace(b'ignored=1',b'ignored=0').replace(b'phase=1',b'phase=0')
+        self.assertTrue(check(raw)['pass'])
+        self.assertFalse(check(raw.replace(b'phase=0',b'phase=1'))['pass'])
+
+
 class ConsumptionObservation(unittest.TestCase):
     @staticmethod
     def trace():

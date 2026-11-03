@@ -38,6 +38,8 @@ struct audio_context {
     uint64_t playout_observed_us;
     uint16_t playout_observed_sequence;
     uint8_t playout_observed,playout_observed_local;
+    uint8_t playout_sample_mask;
+    audio_playout_reject_sample playout_samples[AUDIO_PLAYOUT_REJECT_COUNT];
     audio_tx_slot tx[AUDIO_TX_SLOTS];
     audio_rx_slot rx[AUDIO_RX_SLOTS];
 };

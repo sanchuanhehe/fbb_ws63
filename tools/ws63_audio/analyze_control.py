@@ -309,6 +309,9 @@ def analyze(out, *, result_path=None):
             if b'[AUDIOPCM] CONSUMPTION ' in pcm_raw:
                 from pcm_observation_evidence import consumption_observation
                 boards[sn]['consumption_observation']=consumption_observation(pcm_raw)
+            if b'[AUDIOPCM] PLAYOUT_SAMPLE' in pcm_raw:
+                from pcm_observation_evidence import playout_sample_observation
+                boards[sn]['playout_sample_observation']=playout_sample_observation(pcm_raw)
             if b'[AUDIOPCM] PLAYOUT_CLOCK ' in pcm_raw or expected.get('pcm_playout_tracking_experiment'):
                 from pcm_observation_evidence import playout_clock_observation
                 boards[sn]['playout_clock_observation']=playout_clock_observation(pcm_raw,

@@ -85,6 +85,19 @@ uint32_t audio_backend_generation(audio_context *ctx);
  * a silence deadline. Select the earliest source/playout absolute deadline;
  * do not postpone it on unrelated wakes. Not a remote time or calibration. */
 audio_result audio_backend_next_playout(audio_context *,uint32_t generation,uint64_t *due_us);
+/* Bounded first rejection of each reason during this core's lifetime. These
+ * value-only historical samples survive STOP/rearm like the cumulative stats;
+ * generation identifies the original stream, not the current active one.
+ * Query by serialized owner outside poll/callback/ISR. BUSY means no sample;
+ * errors leave output unchanged. Local timestamps are NOT clock calibration. */
+typedef struct {
+    uint64_t arrival_us, observed_us, previous_us, due_us, observation;
+    uint32_t generation, period_us;
+    int32_t fraction;
+    uint16_t sequence, next_sequence, previous_sequence;
+    uint8_t previous_valid, reason;
+} audio_playout_reject_sample;
+audio_result audio_backend_playout_sample(audio_context *,unsigned reason,audio_playout_reject_sample *);
 /* Single worker only. Bounded work per call; returns CONTEXT for ISR/reentrance.
  * now_us must be monotonic, already extended across native counter wraps. */
 audio_result audio_poll(audio_context *ctx);

@@ -576,6 +576,25 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         d->arms,d->fired,d->cancelled,d->stale,d->errors,d->early,d->allocated,d->active,d->armed,d->generation,
         (unsigned long long)d->late_max_us,e->irq);
 }
+static __attribute__((noinline)) void report_playout_samples(void)
+{
+    /* Final owner-task report only, never add a live context pointer to the
+     * deferred retirement snapshots. First-per-reason samples span the core
+     * lifetime and carry their own original stream generation. */
+    unsigned count=0,errors=0;
+    for(unsigned i=0;i<AUDIO_PLAYOUT_REJECT_COUNT;i++) {
+        audio_playout_reject_sample s;
+        audio_result r=audio_backend_playout_sample(endpoint.context,i,&s);
+        if(r==AUDIO_E_BUSY)continue;
+        if(r!=AUDIO_OK) { ++errors;continue; }
+        ++count;
+        osal_printk("[AUDIOPCM] PLAYOUT_SAMPLE reason=%u generation=%u observation=%llu period_us=%u sequence=%u next_sequence=%u previous_sequence=%u previous_valid=%u fraction=%d arrival_us=%llu observed_us=%llu previous_us=%llu due_us=%llu irq=0\r\n",
+            s.reason,s.generation,(unsigned long long)s.observation,s.period_us,s.sequence,s.next_sequence,
+            s.previous_sequence,s.previous_valid,s.fraction,(unsigned long long)s.arrival_us,
+            (unsigned long long)s.observed_us,(unsigned long long)s.previous_us,(unsigned long long)s.due_us);
+    }
+    osal_printk("[AUDIOPCM] PLAYOUT_SAMPLE_SCOPE capacity=8 stored=%u query_errors=%u scope=core-lifetime-first-per-reason irq=0\r\n",count,errors);
+}
 static void report(void)
 {
     if(endpoint.reported)return;
@@ -606,6 +625,7 @@ static void report(void)
     }
 #endif
     report_full(&endpoint,&endpoint_stats,&d,state,captured,"AUDIOPCM");
+    report_playout_samples();
 }
 audio_result audio_pcm_endpoint_reports_flush(void)
 {
