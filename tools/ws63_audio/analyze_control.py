@@ -306,6 +306,10 @@ def analyze(out, *, result_path=None):
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
+            if b'[AUDIOPCM] SOURCE_REJECT_SCOPE ' in pcm_raw:
+                from pcm_observation_evidence import source_rejection_observation
+                boards[sn]['source_rejection_observation']=source_rejection_observation(pcm_raw,
+                    'lead5ms20' if expected.get('pcm_source_5ms_lead_experiment') else 'half')
             if b'[AUDIOPCM] TX_RESIDENCY ' in raw or b'tx_residency=1' in raw:
                 from pcm_observation_evidence import tx_residency_observation
                 boards[sn]['tx_residency_observation']=tx_residency_observation(pcm_raw,period_us)

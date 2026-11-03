@@ -2207,3 +2207,24 @@ Same-parent channel reopen model
   Existing offline acceptance tools still expect one channel per parent; a
   future multichannel campaign needs scoped accounting, not removal of duplicate
   checks. Build/test commands above do not flash or reset devices.
+
+Bounded source-rejection snapshots (candidate; no automatic flashing)
+  Formal PCM endpoint captures at most8 rejected attempts in its existing Host
+  owner context. SOURCE_REJECT_SCOPE/rows are printed after retirement, never
+  per frame. Values retain the actual generation/period, original rejection,
+  local source/observation times, subsequent public pool state and read-only
+  native producer preparation reference. Failed reference queries remain errors
+  with zero timestamps; they do not change stream state or source phase.
+  Producer/due are not RF timestamps. Snapshots are not atomic with rejection;
+  a delayed observation may legitimately exceed due. No retry, pool expansion,
+  additional ISR work or acceptance-rule change. SRAM cost is1536B in the two
+  audited10ms candidates including two deferred report copies; no heap/task added.
+  analyze_control.py adds source_rejection_observation only for marked logs.
+  Old reports remain unchanged. See docs/ws63_audio/startup-supply.txt for exact
+  hashes, call edges, memory/stack evidence and limitations. Both SDK builds and
+  tests are device-free; existing serial_flash/control_campaign commands flash/
+  reset devices and must never interrupt a live campaign.
+  Reproduce: python3 tools/ws63_audio/test_host.py NEW --sanitize
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+  Builds use the existing PCM session/recovery options above. Outputs remain
+  under artifacts/ws63-audio/; no candidate hardware result is implied by build.

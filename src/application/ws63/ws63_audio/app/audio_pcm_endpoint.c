@@ -51,6 +51,12 @@ static const char source_policy_marker[]=WS63_PCM_SOURCE_POLICY;
 const char ws63_audio_pcm_session_id[]="ws63-audio-pcm-session-1";
 enum phase { DISCOVER,CONFIGURE,ENABLE,START,STREAM,WAIT_STOP,RELEASE,WAIT_RELEASE,DONE,PARKED,FOLLOW_DISCOVER,FOLLOW_CONFIG };
 typedef struct {
+    uint64_t generated,attempted,observed,producer,due;
+    uint32_t generation,index,period;
+    audio_result result,reference_result;
+    uint32_t used,credits;
+} source_reject_sample;
+typedef struct {
     audio_context *context;
     audio_pcm_format format;
     long owner;
@@ -75,6 +81,8 @@ typedef struct {
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
     uint32_t source_sample_count;
+    uint32_t source_reject_count;
+    source_reject_sample source_rejects[8];
     struct { uint64_t generated,before,accepted;uint32_t ticket,index; } source_samples[4];
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
     /* START callback opens the duplex capture window. TX source alignment may
@@ -96,8 +104,26 @@ static pcm_endpoint_state endpoint;
  * guards exclude reentry; audio_submit copies before returning. Never retained
  * by native TX, ISR or report snapshots; no per-frame heap or640B stack frame. */
 static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
-/* Shared only by the serialized Host report/rearm path, never a callback. */
+/* Shared by serialized Host report/rearm and bounded source-reject sampling,
+ * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
+static void source_reject_record(uint32_t index,uint64_t attempted,audio_result result)
+{
+    /* Observational only: keep the original result, source cadence and timers.
+     * At most eight samples per endpoint lifetime, after rejected attempts.
+     * Producer is a local preparation callback, NOT an air timestamp. The
+     * read-only reference query may fail; that never changes endpoint.fault. */
+    if(endpoint.source_reject_count==8)return;
+    source_reject_sample *s=&endpoint.source_rejects[endpoint.source_reject_count++];
+    memset(s,0,sizeof(*s));s->generation=endpoint.tx.generation;s->index=index;
+    s->period=endpoint.format.interval_us;s->result=result;s->attempted=attempted;
+    s->generated=endpoint.origin+(uint64_t)index*s->period;
+    audio_get_stats(endpoint.context,&endpoint_stats);
+    s->used=endpoint_stats.tx_used;s->credits=endpoint_stats.credits;
+    s->reference_result=audio_ws63_host_source_origin(s->generation,&s->due,&s->producer);
+    if(s->reference_result!=AUDIO_OK)s->due=s->producer=0;
+    s->observed=uapi_tcxo_get_us();
+}
 /* Metadata snapshots only; no PCM or native ownership. Initializer never
  * writes these. Serialized Host owner captures, emits and clears the slots. */
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
@@ -479,6 +505,14 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     osal_printk("[%s] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",prefix,
         e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,
         e->reject_expired,e->irq);
+    osal_printk("[%s] SOURCE_REJECT_SCOPE records=%u rejected=%u capacity=8 irq=0\r\n",prefix,e->source_reject_count,e->rejected);
+    for(unsigned i=0;i<e->source_reject_count;i++) {
+        const source_reject_sample *s=&e->source_rejects[i];
+        osal_printk("[%s] SOURCE_REJECT slot=%u generation=%u index=%u period_us=%u result=%d generated_us=%llu attempted_us=%llu observed_us=%llu tx_used=%u credits=%u reference_result=%d producer_us=%llu due_us=%llu irq=0\r\n",
+            prefix,i,s->generation,s->index,s->period,s->result,(unsigned long long)s->generated,
+            (unsigned long long)s->attempted,(unsigned long long)s->observed,s->used,s->credits,
+            s->reference_result,(unsigned long long)s->producer,(unsigned long long)s->due);
+    }
     osal_printk("[%s] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",prefix,
         (unsigned)stats->tx_completed,(unsigned)stats->tx_unconfirmed,(unsigned)stats->tx_expired,
         (unsigned)stats->tx_cancelled,(unsigned)stats->tx_failed,e->irq);
@@ -795,6 +829,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             default:endpoint.fault=r;break;
             }
             ++endpoint.rejected;
+            source_reject_record(index,now,r);
         }
         audio_result arm=audio_get_state(endpoint.context)==AUDIO_STREAMING && !endpoint.fault?
             ws63_native_deadline_at(endpoint.tx.generation,endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):

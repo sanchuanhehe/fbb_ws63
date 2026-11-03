@@ -1,3 +1,76 @@
+2026-11-03：有界源提交拒绝快照候选（基线4917d1ff4；未烧录）
+=================================================================
+Goal ACTIVE。本轮继续处理持续供给证据缺口，不改变原M0～M5验收。旧小时测试
+T端曾出现4次无credit、平均native排队约7.4ms，只有总数/前4次成功样本/最长
+单ticket，不能确认拒绝发生时的源相位，更不能仅据均值宣布时钟漂移是根因。
+本轮正在运行control-pcm10-hour-20261103-r1；本候选没有烧录或改变该采集器。
+
+实施
+app/audio_pcm_endpoint.c在失败生成/提交之后保存最多8条SOURCE_REJECT；正常
+路径不额外查询，每次仍只尝试一次，原绝对周期、拒因计数、停止及deadline不变。
+记录每条自身generation/index/period、生成时刻、尝试前poll时刻、观察结束时刻、
+原始结果，以及随后独立读到的public tx_used/credits。只读查询沿已验证的
+platform→service→native source_origin路径，保留最新producer及候选准备due。
+查询失败单独记录reference_result，producer/due清零，不修改源origin/流fault，
+不调用应用回调，不重试，不重新唤醒或调整无线事件。8条满后只保留原累计计数。
+
+producer是原生准备回调的本机TCXO时刻；due是按既有半周期/显式20ms提前5ms
+策略算出的候选源准备点。它们都不是空口TX或对端时间。attempted..observed涵盖
+PCM生成、被拒提交及后续观察，不能把差值称作新增采样开销，也不能把随后读到
+的池/参考状态当作拒绝瞬间的原子快照。查询后被抢占可使due早于observed，这种
+负余量原样保留，不擅自调时或归类成失步。尚未关联各个原生slot/ticket的具体
+状态；不能凭本快照断言credit在何层滞留或持续时钟漂移。
+
+所有操作在已有Host owner/busy guards下；复用384B静态audio_stats工作区，
+没有大自动统计对象、动态分配或ISR处理。每条保存自身代次/周期，避免正常
+10→20→10或停止重启后用最终代次重标旧样本。随端点初始化清除，延后故障报告
+复制元数据，绝不保留PCM或原生引用。最终清理后输出SOURCE_REJECT_SCOPE及行，
+正常流期间无逐帧打印。两块板原始备份、旧基线和当前运行固件均不变。
+
+离线source_rejection_observation独立核对唯一scope、最多8条、END拒绝总数、
+32/64位范围、时间顺序、每代次源索引/绝对时间、public池计数及参考结果。
+允许参考不可用及观察已超过候选due；报告这些事实，不转换为成功/超时/ACK。
+旧日志无marker时不添加此观测；正式PCM/TX/期限验收判据不变。对端正式回调、
+有效消费、资源安全退休和空口结果仍分开。
+
+实际验证
+- host-source-reject-20261103-r3：99/99 ASan+UBSan组通过，既有环境LSan关闭。
+  实际端点在2个借用TX阻塞时记录无credit，参考BUSY不故障，连续22次拒绝只
+  留8条，ISR调用不记录；真实模型TXdone→STOP→RELEASE后输出8条且池归零。
+  保留正常60秒/小时模型、20ms及重配置/恢复等既有测试。
+  r1保留首次编译失败：窄化uint32池计数被-Wconversion拒绝；已保留32位字段，
+  r2通过，r3再补终止后的报告和资源回收覆盖。不是硬件运行结果。
+- test-source-reject-20261103-r2.log：201项工具测试通过，覆盖零拒绝、容量8、
+  多代次顺序、参考不可用、查询后延迟、20ms提前5ms、错误长度/计数/时间/上下文。
+- 三份完整报告重新分析与原JSON一致：control-pcm10-control-deadline、
+  control-pcm10-current-reset-server、control-pcm10-current-reset-client，均
+  为20261103-r1；原pass=false保留，没有把观察一致等同PCM验收。
+- build-pcm10-reject-sample-node{1,2}-20261103-r1：两端SDK构建通过，605个
+  manifest文件哈希匹配；ELF中pcm_endpoint_poll_owned保留原初始化查询及
+  拒绝分支的audio_get_stats/source_origin调用，两个新日志格式实际已链接。
+  signed node1 3235f8b229c0f8799af27e3c9a45f14cb675d87a05928c2988f95552d5de37b5
+  signed node2 1f06eafcd0f3dcea3349e9626b7fcddb18161c1cf7ca01df96a5b300b58b14be
+  manifest基线4917d1ff4加保留源码快照；本节实现提交由证据commit.json定位。
+- 两端static审计：组件SRAM输入段78123B，可写78109B；较当前小时候选增加
+  1536B。endpoint1072→1584B，retired_reports3048→4072B，正好是当前端点
+  +两份延后元数据。endpoint_pcm640B、endpoint_stats384B不变；无新任务栈/堆/
+  EM预算变化。非SRAM代码/只读分别117470/117572B，不能混算RAM。
+  选定OPEN2432B；pcm_endpoint_poll_owned入口64B、包装16B、report_full128B
+  与上一候选相同。新查询调用链已有初始化来源，但这不是所有分支/间接调用/
+  ROM/上下文及实际栈水位的完整上界；需候选真机重新测量，不借旧水位验收。
+
+复现及下一步
+ python3 tools/ws63_audio/test_host.py NEW --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 60000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+ python3 tools/ws63_audio/stack_audit.py BUILD artifacts/ws63-audio/NEW_AUDIT
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-reject-evidence-20261103-r1/evidence-index.json
+全部本轮命令只构建/分析，未访问设备。待当前小时采集真正结束并独立重放后，
+再根据实际拒绝和回收结果安排候选短测/角色交换或进一步持续供给修复。不得
+用新观察替代正常回调、真实期限校准、完整安全/SLE和原M0～M5。
+
+以下为历史阶段记录：
+
 三轮切换两种映射的分层时序（2026-11-03）
 新control-pcm-period-switch-swapped-20261103-r1与原角色使用同固件/半周期源准备。
 最长同ticket按通道/本轮窗口独立验证，不能按共用父generation把三轮混算。

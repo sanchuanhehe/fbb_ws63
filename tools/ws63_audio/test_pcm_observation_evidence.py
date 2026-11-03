@@ -3,6 +3,54 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class SourceRejectionObservation(unittest.TestCase):
+    @staticmethod
+    def trace():
+        return (b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=1 rejected=1 capacity=8 irq=0\n'
+            b'[AUDIOPCM] SOURCE_REJECT slot=0 generation=1 index=2 period_us=10000 result=-5 generated_us=1020000 attempted_us=1020100 observed_us=1020200 tx_used=2 credits=0 reference_result=0 producer_us=1019000 due_us=1024000 irq=0\n'
+            b'[AUDIOPCM] END node=1 fault=0 submitted=2 skipped=0 rejected=1 received=1 rest\n')
+    def test_valid_rejection_and_failed_reference_are_observations_not_success(self):
+        from pcm_observation_evidence import source_rejection_observation as check
+        raw=self.trace();r=check(raw);self.assertTrue(r['pass'])
+        self.assertEqual(r['rows'][0]['observation_span_us'],100)
+        self.assertEqual(r['rows'][0]['preparation_due_delta_us'],3800)
+        self.assertNotIn('pcm_tx_success',r['checks'])
+        busy=raw.replace(b'reference_result=0',b'reference_result=-4').replace(b'producer_us=1019000 due_us=1024000',b'producer_us=0 due_us=0')
+        self.assertTrue(check(busy)['pass']);self.assertIsNone(check(busy)['rows'][0]['preparation_due_delta_us'])
+        delayed=raw.replace(b'observed_us=1020200',b'observed_us=1026000')
+        self.assertTrue(check(delayed)['pass']);self.assertEqual(check(delayed)['rows'][0]['preparation_due_delta_us'],-2000)
+        zero=b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=0 rejected=0 capacity=8 irq=0\n[AUDIOPCM] END node=1 rejected=0 rest\n'
+        self.assertTrue(check(zero)['pass'])
+        self.assertFalse(check(zero,'unknown')['pass'])
+        twenty=raw.replace(b'period_us=10000',b'period_us=20000').replace(b'due_us=1024000',b'due_us=1034000')
+        self.assertTrue(check(twenty,'lead5ms20')['pass']);self.assertFalse(check(twenty)['pass'])
+    def test_bounded_records_keep_generation_and_source_order(self):
+        from pcm_observation_evidence import source_rejection_observation as check
+        lines=['[AUDIOPCM] SOURCE_REJECT_SCOPE records=8 rejected=10 capacity=8 irq=0']
+        for i in range(8):
+            g=1000000+i*10000
+            lines.append(f'[AUDIOPCM] SOURCE_REJECT slot={i} generation={1 if i<4 else 3} index={i%4} period_us=10000 result=-5 generated_us={g} attempted_us={g+100} observed_us={g+200} tx_used=2 credits=0 reference_result=-4 producer_us=0 due_us=0 irq=0')
+        lines.append('[AUDIOPCM] END node=1 rejected=10 rest')
+        raw=('\n'.join(lines)+'\n').encode();self.assertTrue(check(raw)['pass'])
+        for old,new in ((b'slot=5 generation=3 index=1',b'slot=5 generation=1 index=1'),
+                        (b'slot=1 generation=1 index=1',b'slot=1 generation=1 index=0'),
+                        (b'generated_us=1010000',b'generated_us=1010001'),
+                        (b'attempted_us=1010100',b'attempted_us=1000100')):
+            self.assertFalse(check(raw.replace(old,new))['pass'])
+    def test_incomplete_or_contradictory_rows_fail_closed(self):
+        from pcm_observation_evidence import source_rejection_observation as check
+        raw=self.trace()
+        for a,b in ((b'records=1',b'records=2'),(b'rejected=1',b'rejected=9'),(b'capacity=8',b'capacity=9'),
+                    (b'slot=0',b'slot=1'),(b'result=-5',b'result=0'),(b'generation=1',b'generation=0'),
+                    (b'credits=0',b'credits=1'),(b'tx_used=2',b'tx_used=8'),(b'index=2',b'index=200'),
+                    (b'attempted_us=1020100',b'attempted_us=1010000'),(b'due_us=1024000',b'due_us=1024001'),
+                    (b'reference_result=0',b'reference_result=-4'),(b'irq=0',b'irq=1')):
+            self.assertFalse(check(raw.replace(a,b))['pass'],(a,b))
+        for bad in (b'',raw+raw,raw.replace(b'SOURCE_REJECT slot=',b'MISSING slot=')):
+            self.assertFalse(check(bad)['pass'])
+        self.assertFalse(check(raw,'lead5ms20')['pass'])
+
+
 class RxStateObservation(unittest.TestCase):
     def test_partition_and_public_total_without_success_reclassification(self):
         from pcm_observation_evidence import rx_state_observation

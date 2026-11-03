@@ -21,7 +21,7 @@ static unsigned deadline_active,deadline_stuck;
 static audio_result cancel_result,timer_quiet,transport_quiet;
 static long task_id=15;
 static uint32_t attached_parent=1;
-static unsigned rearm_calls,reenter,report_count,retired_lines;
+static unsigned rearm_calls,reenter,report_count,retired_lines,reported_reject_rows;
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
 static unsigned long long reported_trace_origin;
@@ -85,6 +85,7 @@ int osal_printk(const char *f,...) {
     }
 #endif
     if(strstr(line,"[AUDIOPCM] END "))++report_count;
+    if(strstr(line,"[AUDIOPCM] SOURCE_REJECT slot="))++reported_reject_rows;
     if(strstr(line,"[AUDIOPCM_RETIRED]"))++retired_lines;
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
     if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
@@ -124,7 +125,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
     reported_windows=0;memset(reported_periods,0,sizeof(reported_periods));
     memset(reported_bytes,0,sizeof(reported_bytes));memset(reported_generations,0,sizeof(reported_generations));
 #endif
-    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=0;
+    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
@@ -230,13 +231,38 @@ static void backpressure_and_starvation(void)
     clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);
     assert(endpoint.submitted==2 && endpoint.rejected==1 && core.stats.tx_used==2);
     assert(endpoint.source_sample_count==2); /* rejected submission is not admission evidence */
+    assert(endpoint.source_reject_count==1 && !stream_prints);
+    const source_reject_sample *sample=&endpoint.source_rejects[0];
+    assert(sample->result==AUDIO_E_NO_CREDIT && sample->reference_result==AUDIO_OK);
+    assert(sample->index==2 && sample->generation==endpoint.tx.generation && sample->period==10000);
+    assert(sample->generated==clock_us && sample->attempted==clock_us && sample->observed==clock_us);
+    assert(sample->used==2 && !sample->credits && sample->producer==clock_us && sample->due==clock_us+5000);
+    source_origin_result=AUDIO_E_BUSY; /* telemetry failure is not a stream fault */
     clock_us+=50000;assert(audio_pcm_endpoint_poll()==0);
     assert(endpoint.skipped==4 && endpoint.rejected==2 && transmissions==2);
     assert(audio_pcm_endpoint_poll()==0 && endpoint.rejected==2); /* no relative catch-up burst */
     assert(endpoint.source_polls==5 && endpoint.source_attempts==4 && endpoint.skip_events==1);
+    assert(endpoint.source_reject_count==2 && endpoint.source_rejects[1].reference_result==AUDIO_E_BUSY);
+    assert(!endpoint.source_rejects[1].producer && !endpoint.source_rejects[1].due && !endpoint.fault);
     assert(endpoint.skip_records==1 && endpoint.skip[0].missed==4 && endpoint.skip[0].index==7);
     assert(endpoint.skip[0].elapsed==70000 && endpoint.skip[0].gap==50000 && endpoint.poll_gap_max==50000);
     irq=1;assert(audio_pcm_endpoint_poll()==AUDIO_E_CONTEXT);irq=0;
+    assert(endpoint.source_reject_count==2);
+    source_reject_sample first=endpoint.source_rejects[0];
+    for(unsigned i=0;i<20;i++) {
+        clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);
+    }
+    assert(endpoint.source_reject_count==8 && endpoint.rejected==22 && !endpoint.fault);
+    assert(!memcmp(&first,&endpoint.source_rejects[0],sizeof(first)) && !stream_prints);
+    assert(endpoint.source_rejects[7].index==13 && core.stats.tx_used==2 && !core.stats.credits);
+    assert(!reported_reject_rows);
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(core.tx[i].state==2)
+        assert(audio_backend_tx_done(&core,core.tx[i].generation,core.tx[i].ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==1 && report_count==1 && reported_reject_rows==8 && !stream_prints);
+    assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
 }
 static void bounded_source_observations(void)
 {

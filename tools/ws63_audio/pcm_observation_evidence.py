@@ -4,6 +4,48 @@ from pcm_profile import dimensions
 from lifecycle_evidence import pcm_pdu_digest
 
 
+def source_rejection_observation(data, policy='half'):
+    """Post-rejection task snapshots, not atomic failure/airtime/clock proof."""
+    scope=re.findall(rb'\[AUDIOPCM\] SOURCE_REJECT_SCOPE records=(\d+) rejected=(\d+) capacity=8 irq=0\r?\n',data)
+    names='slot generation index period_us result generated_us attempted_us observed_us tx_used credits reference_result producer_us due_us'.split()
+    pattern=rb'\[AUDIOPCM\] SOURCE_REJECT '+b' '.join(k.encode()+rb'=(-?\d+)' for k in names)+rb' irq=0\r?\n'
+    rows=[dict(zip(names,map(int,m))) for m in re.findall(pattern,data)]
+    ends=re.findall(rb'\[AUDIOPCM\] END [^\r\n]* rejected=(\d+) ',data)
+    checks={'one_scope':len(scope)==data.count(b'[AUDIOPCM] SOURCE_REJECT_SCOPE ')==1,
+            'complete_records':len(rows)==data.count(b'[AUDIOPCM] SOURCE_REJECT '),
+            'bounded_counts':False,'fields':True,'reference':policy in ('half','lead5ms20'),'source_order':True}
+    if len(scope)==len(ends)==1:
+        count,total=map(int,scope[0])
+        checks['bounded_counts']=count==len(rows)==min(total,8) and total==int(ends[0])<=0xffffffff
+    for i,r in enumerate(rows):
+        period=r['period_us'];g=r['generated_us'];before=r['attempted_us'];after=r['observed_us']
+        checks['fields'] &= (r['slot']==i and 0<r['generation']<=0xffffffff and
+            0<=r['index']<=0xffffffff and period in (10000,20000) and
+            -13<=r['result']<0 and -13<=r['reference_result']<=0 and
+            0<g<=before<=after<1<<64 and g>=r['index']*period and
+            0<=r['tx_used']<=2 and 0<=r['credits']<=2 and r['tx_used']+r['credits']==2)
+        if i:
+            old=rows[i-1]
+            checks['source_order'] &= (r['generation']>=old['generation'] and
+                (r['generation']!=old['generation'] or (r['index']>old['index'] and period==old['period_us'] and
+                    g-old['generated_us']==(r['index']-old['index'])*period)) and
+                before>=old['observed_us'])
+        lead=5000 if policy=='lead5ms20' else period//2
+        checks['reference'] &= policy in ('half','lead5ms20') and (policy!='lead5ms20' or period==20000)
+        if r['reference_result']==0:
+            checks['reference'] &= (0<r['producer_us']<=after and 0<r['due_us']<1<<64 and
+                r['due_us']-r['producer_us'] in (period-lead,2*period-lead))
+        else:
+            checks['reference'] &= r['producer_us']==r['due_us']==0
+        r['observation_span_us']=after-before
+        r['producer_age_at_observation_us']=after-r['producer_us'] if r['reference_result']==0 else None
+        # It is legitimate to be preempted after the read-only query. A due
+        # time now in the past is evidence, not permission to move the source.
+        r['preparation_due_delta_us']=r['due_us']-after if r['reference_result']==0 else None
+    return {'pass':all(checks.values()),'checks':checks,'rows':rows,
+            'scope':'first eight post-rejection local task snapshots; public pool and producer preparation reference only, not atomic cause, native slot identity, RF opportunity, calibrated E2E or PCM acceptance'}
+
+
 def rx_state_observation(data):
     """Partition public state rejection; counts do not certify packet delivery."""
     fields='total fault radio_lost stopping ready other'.split()
