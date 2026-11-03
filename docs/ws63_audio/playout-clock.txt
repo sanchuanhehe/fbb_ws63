@@ -1,3 +1,57 @@
+同候选交换角色短测（2026-11-03；固件c1d001ddd；总体FAIL保留）
+==============================================================
+305G/node1与301T/node2安装相反身份的同两份镜像，SHA仍为1462b8c2…/7650b163…
+（完整值见下方构建节）。两次reset/flash exit0、镜像哈希匹配，非独立Flash回读。
+control-pcm10-playout-wake-swapped-20261103-r1采集90.051363s，约60s双向320B/10ms；
+正常协议START/STOP/RELEASE，无故障注入，不改时隙/缓存/credit。现两种映射均有
+短测证据，但应用/无线角色同时交换，未证明两类角色的全部独立组合。
+
+                                  305G           301T
+提交/装载/原生退休/Host收回         各6000         各6004
+正式RX/数字消费                    5998/5992      5999/5996
+补零/提交拒绝/源跳帧               2/0/0          1/1/0
+内容错/重复/乱序/溢出/迟到         均0            均0
+原生坏RX                           1              1
+本地接收至消费最大驻留/us           65714          60427
+播放观测/忽略                      5998/46        5999/0
+累计前移/后移/us                   6967/2001      212/185
+RX水位/最终credit                  7/2            7/2
+Host栈峰/容量/B                    2920/8192      3316/8192
+
+G忽略cursor26、phase4、bounds16，其余0；T全0，分区完整。与上一映射G phase846
+相比明显不同，两轮T均无忽略；这是有限重复观察，不把单轮差异归因板卡或角色，
+也不宣布当前漂移/失步算法完整。两端各4个正式CRC样本一致，所有权/资源退休
+对账通过，cancel_after6/3、最终native_disconnect1/detach_failed0。取消不计消费。
+当前固件没有输出consumer_skipped；源skipped0不证明消费时间轴无跳过。
+消费统计候选417c6056只完成主机/SDK，未安装；不得套用到本次结果。
+
+重复出现的供给证据（均301T同一本地时钟）
+拒绝index5367：generated56713671、attempted56714520、observed56714651us，used2/
+credit0。最长ticket5366：submit56694821、program56699427、return56716140、
+collect56716451us，event5380；native持有16713us，DONE→Host311us，总21630us。
+拒绝观察比该资源退休早1489us，说明当时至少该描述符尚未安全归还，不能仅用
+轮询拖延解释，不能增credit掩盖。两端坏RX同event5380/status0x8081；与上一轮
+9f281907a的event4784、native持有16720us、DONE等待309us模式相近，仍非根因或
+TX位语义证明。G两次补零与提交缺失/坏RX之间尚无完整逐帧对应，不合并归因。
+
+G timer arms/fired/cancelled12817/12358/459，T6007/6007/0；两端错误/早触发/陈旧0，
+最大晚触发726/403us，最终active/armed0。T栈3316在OPEN结束前已出现，稳态及
+STOP/RELEASE未再上升、overflow0；不是发送拒绝分支造成的已证明结论。8KiB/7KiB
+工程余量仍满足，未知异常/加密/中断/ROM开销不据此结案。
+
+存档分析器重放与原报告完全一致；旧总FAIL包含callback短测计数门槛与TX未知。
+G持续观察通过，T因真实无credit拒绝formal_counts=false。额外补零/原生坏RX、
+相位拒绝、未校准时延仍存在；verified0，不以本地65.7/60.4ms判100msE2E通过。
+证据：playout-wake-swapped-evidence-20261103-r1，包括原UART/重放、烧录元数据、
+固件清单及只读哈希、完整计数/拒绝与退休时刻。复现（会复位，不烧录）：
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW --node1-build artifacts/ws63-audio/build-pcm10-playout-wake-node1-20261103-r2 --node2-build artifacts/ws63-audio/build-pcm10-playout-wake-node2-20261103-r1 --client-serial 23121305 --seconds 90 --full-window
+NEW必须不存在且两板已装匹配身份；不能只改client-serial而不交换固件。
+ python3 artifacts/ws63-audio/control-pcm10-playout-wake-swapped-20261103-r1/analyze_control.py artifacts/ws63-audio/control-pcm10-playout-wake-swapped-20261103-r1 --output /tmp/ws63-playout-swapped-replay.json
+下一步用有界相位状态和消费跳周期统计定位偏差，保留窗口/门限/缓存；新候选
+持续运行、软件重启/异常回收、校准时延、安全、完整SLE及M0～M5长测继续未完成。
+
+以下为前一映射与历史阶段（“未交换角色”仅适用于当时）：
+
 两板播放唤醒短测（2026-11-03；c1d001ddd；总体FAIL保留）
 ========================================================
 候选已实际安装到301G/node1、305T/node2，完整固件SHA见下一节。两次烧录reset/

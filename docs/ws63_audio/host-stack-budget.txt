@@ -1,3 +1,9 @@
+2026-11-03 同c1d001ddd固件交换305G/301T：峰值2920/3316B，容量均8192B，overflow0。
+T在OPEN结束时已有3316B，后续稳态/STOP/RELEASE没有更高观察值；不能解释为已
+定位某条原始调用或发送拒绝。原始阶段记录见control-pcm10-playout-wake-swapped-20261103-r1。
+新消费统计候选417c6056尚未安装：静态SRAM不变，report_totals入口48→64B，
+见consumption-accounting.txt；旧硬件峰值不自动覆盖新候选及异常/加密路径。
+
 2026-11-03 c1d001ddd候选动态补充：301G/305T正常配置、OPEN、START、稳态、STOP/
 RELEASE观察峰值均2920/8192B，overflow0；见control-pcm10-playout-wake-20261103-r1。
 只覆盖本轮正常短测，不是安全/异常/加密完整上界。320B静态增量分账：
