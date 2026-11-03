@@ -186,15 +186,17 @@ add_test(NAME native_iob_config_legacy_model COMMAND test_native_config_legacy)
 
 # Reuse the native constructor model, but feed the actual service profile
 # through wire serialization and negotiated start into the real installer.
-# Each executable has one deployed period, as do the corresponding firmwares.
-foreach(period IN ITEMS 10 20)
+# Retain both fixed builds and exercise both rows in one switch build.
+foreach(period IN ITEMS 10 20 switch)
     set(target test_profile_install_${period}ms)
     add_executable(${target} tests/test_native_config.c platform/ws63_native_iob_config.c
         platform/ws63_native_iob_start.c core/audio_ws63_profile.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
     target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
         WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1)
-    if(period EQUAL 20)
+    if(period STREQUAL "switch")
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_PERIOD_SWITCH=1)
+    elseif(period EQUAL 20)
         target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
     endif()
     target_link_libraries(${target} PRIVATE ws63_audio_core)

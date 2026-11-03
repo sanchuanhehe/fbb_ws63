@@ -13,6 +13,7 @@
  * wire/plan translation and native installation/readback are production code. */
 static ws63_iob_parent profile_parent;
 static unsigned profile_check, profile_validations, profile_bindings;
+static uint32_t profile_period; /* Independent test input, not default row. */
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
 { assert(profile_check && p==&profile_parent);++profile_validations;*r=p->reference;return AUDIO_OK; }
 uint32_t ws63_test_radio_clock_read(void) { assert(profile_check);return 100; }
@@ -152,7 +153,7 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
         /* Observe the fields at the scheduling boundary, not after return. */
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
         if(profile_check) {
-            const unsigned group=AUDIO_WS63_PCM_DEFAULT_PERIOD_US/125u;
+            const unsigned group=profile_period/125u;
             const unsigned offset=group==80?23u:44u;
             const unsigned span=offset*2u+(profile_parent.reference.role?4u:0u);
             assert(irq && profile_bindings==1 && profile_validations==2);
@@ -695,12 +696,21 @@ static void counter_carry(void)
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
 static void profile_installation(void)
 {
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+    const uint32_t periods[]={10000,20000,10000};
+#else
+    const uint32_t periods[]={AUDIO_WS63_PCM_DEFAULT_PERIOD_US};
+#endif
     for(unsigned role=0;role<2;role++) for(unsigned damage=0;damage<=8;damage++) {
-        reset();profile_check=1;profile_validations=profile_bindings=0;
-        const uint32_t period=AUDIO_WS63_PCM_DEFAULT_PERIOD_US;
+        reset();
+        /* Reuse the same native handle through every row, without reset/deinit
+         * between cycles. This is an installer model, not parent negotiation. */
+        for(unsigned cycle=0;cycle<sizeof(periods)/sizeof(periods[0]);cycle++) {
+        profile_check=1;profile_validations=profile_bindings=0;next_id=1;
+        const uint32_t period=periods[cycle];profile_period=period;
         audio_as_configuration ap[2];
         ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(period),
-            .qos={.interval_us=period,.maximum_sdu=AUDIO_WS63_PCM_CAPACITY,
+            .qos={.interval_us=period,.maximum_sdu=(uint16_t)(period*32u/1000u),
                 .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
         ap[1]=ap[0];audio_iob_wire proposal,received;
         assert(audio_ws63_pcm_pair(ap)==AUDIO_OK);
@@ -729,7 +739,8 @@ static void profile_installation(void)
             assert(scheduled==before && !profile_bindings && profile_validations==1);
             assert(!active[build.handle]);
         }
-        assert(!irq && !task_lock);profile_check=0;
+        assert(!irq && !task_lock && !profile_bindings && !active[1]);profile_check=0;
+        }
     }
     puts("Shared profile -> wire -> native plan -> pre-scheduler env/SED; both roles, eight corruption cases: MODEL ONLY");
 }
