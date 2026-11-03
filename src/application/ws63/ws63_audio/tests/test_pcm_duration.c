@@ -1,21 +1,27 @@
 /* Actual core/endpoint with modeled transport and clock; no RF evidence. */
+#ifndef WS63_AUDIO_PCM_DURATION_MS
 #define WS63_AUDIO_PCM_DURATION_MS 60000
+#endif
 #define main default_endpoint_models_unused
 #include "test_pcm_endpoint.c"
 #undef main
 static void duration_cycle(unsigned node)
 {
     init(node);
-    for(unsigned i=0;i<6000;i++) {
+    const unsigned frames=WS63_AUDIO_PCM_DURATION_MS/10u;
+    for(unsigned i=0;i<frames;i++) {
         clock_us=endpoint.origin+(uint64_t)i*10000;
         assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
         inject(i,65000+i,0); /* Both ramp and standard16-bit SDU sequence wrap. */
         assert(!endpoint.bad && !endpoint.duplicates && !endpoint.fault);
     }
-    assert(endpoint.received==6000 && endpoint.submitted==6000 && endpoint.sent==6000);
-    assert(endpoint.consumed==5994 && !endpoint.zero && !endpoint.skipped && !endpoint.rejected);
+    assert(endpoint.received==frames && endpoint.submitted==frames && endpoint.sent==frames);
+    assert(endpoint.consumed==frames-6u && !endpoint.zero && !endpoint.skipped && !endpoint.rejected);
     assert(endpoint.sample_count==4 && !stream_prints && core.stats.rx_reordered==0);
-    assert(deadline_due==endpoint.origin+UINT64_C(60000000));
+    assert(deadline_due==endpoint.origin+SOURCE_DURATION_US);
+    assert(transmissions==frames && endpoint.source_attempts==frames);
+    assert(endpoint.source_sample_count==4 && !endpoint.skip_events);
+    assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     clock_us=endpoint.origin+SOURCE_DURATION_US;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
@@ -24,7 +30,8 @@ static void duration_cycle(unsigned node)
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
-    assert(endpoint.received==6000 && !endpoint.bad && !endpoint.duplicates);
+    assert(endpoint.received==frames && !endpoint.bad && !endpoint.duplicates);
+    assert(endpoint.trace_end==endpoint.origin+SOURCE_DURATION_US);
 }
 static void ramp_window(void)
 {
@@ -45,5 +52,6 @@ int main(void)
     init(2);clock_us=endpoint.origin+SOURCE_DURATION_US+UINT64_C(7000000)-1;
     assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);
     clock_us++;assert(audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT && !deadline_active);
-    puts("60s endpoint and modulo/SDU wraps PASS; Host models only");return 0;
+    printf("%u ms endpoint and modulo/SDU wraps PASS; Host models only\n",
+        (unsigned)WS63_AUDIO_PCM_DURATION_MS);return 0;
 }

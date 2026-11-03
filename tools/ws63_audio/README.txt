@@ -1726,6 +1726,17 @@ Sustained PCM duration (explicit fixture)
   test_host.py NEW --sanitize covers actual core/endpoint duration and wraps;
   python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*.py' checks evidence
   and counterexamples. These use models/files only, not devices.
+  Current preflight extends the same test_pcm_duration.c fixture with a
+  public_pcm_hour_clock_wrap CTest target:360000 frames per node identity,
+  simulated monotonic time crosses2^32us,16-bit SDU sequence and PCM ramp wraps;
+  retains the60s target. This is a fast Host model, not RF or an hour of wall time.
+  Duration evidence tests include synthetic1h/24h counts, truncated timestamps,
+  too-short traces and recovery/fault refusal; they do not modify verdict gates.
+  For real1h use --pcm-duration-ms 3600000 on both builds and --seconds 3700
+  --full-window for capture. Flash only when both devices are unowned. Do not
+  reset/restart a live campaign on observation timeout. Keep mutable raw logs
+  out of a frozen evidence index until collection ends; a START event alone
+  is not delivery, final retirement or duration acceptance. See sustained-pcm.txt.
 
 Security ABI extraction (read-only, no firmware change or device access)
   python3 tools/ws63_audio/audit_service_abi.py NEW --security

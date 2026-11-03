@@ -10,6 +10,9 @@ int osal_printk(const char *,...);
 #ifndef TEST_PCM_INTERVAL_US
 #define TEST_PCM_INTERVAL_US 10000u
 #endif
+#ifndef TEST_PCM_INITIAL_CLOCK_US
+#define TEST_PCM_INITIAL_CLOCK_US UINT64_C(1000000)
+#endif
 static audio_context core;
 static uint64_t clock_us;
 static uint32_t deadline_gen;
@@ -115,7 +118,7 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 }
 static void init_for_parent(unsigned node,uint32_t parent)
 {
-    memset(&endpoint,0,sizeof(endpoint));clock_us=1000000;transmissions=held=irq=stream_prints=hold_control=0;
+    memset(&endpoint,0,sizeof(endpoint));clock_us=TEST_PCM_INITIAL_CLOCK_US;transmissions=held=irq=stream_prints=hold_control=0;
     reported_trace_origin=0;
 #if WS63_AUDIO_PCM_RECONFIGURE
     reported_windows=0;memset(reported_periods,0,sizeof(reported_periods));

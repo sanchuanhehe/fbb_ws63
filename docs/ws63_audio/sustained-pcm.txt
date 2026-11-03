@@ -1,3 +1,69 @@
+2026-11-03：控制期限修复后的一小时候选，已启动，尚无最终结果
+================================================================
+当前goal仍ACTIVE，M0～M5未完成。以下为新候选准备和启动证据；后文保留旧
+一小时运行的缺帧、补零、credit拒绝及原始FAIL，不因本轮重测覆盖或改判。
+
+源码基线1cd945c3d（运行实现c4a656d9a，包含2c8956101媒体期限修复）。
+本轮未修改运行期生产代码。build-pcm10-hour-node{1,2}-20261103-r1与上一轮
+build-pcm10-control-deadline-node{1,2}-20261103-r1逐项配置比较，唯一差别为
+pcm_duration_ms：60000→3600000。两端各99个app/core/include/platform源码
+快照与当前实现逐字节相同；SDK构建成功，manifest分别303/302项哈希通过。
+配置：16kHz/LE16/mono、320B/10ms、每向100SDU/s、60ms缓存、2credits、
+父超时2s、OPEN提前20事件、ready-gate、源半周期准备。5000us准备提前量
+不是5ms SDU/事件组能力。固定profile/保护/父相位/容量检查未改，见
+fixed-radio-profile-audit.txt；20ms仍为显式实验，5ms/2.5ms拒绝。
+
+两端signed SHA-256：
+ G23121301 fad0dd8f129c7da5ef3cdb7140ab5c343364ea8c2322f9bdc9f651cffc56566b
+ T23121305 90373e3a76b7f61a170047e71c8f32abe1fc583e67df6234a6fafa0aff985d95
+flash-pcm10-hour-301/305-20261103-r1各自reset_exit=flash_exit=0，镜像与manifest
+一致；这是烧录工具完成记录，不是独立Flash回读校验。应用分区0x230000。
+静态stack-pcm10-hour-20261103-r1审计：选定OPEN2432B，构造路径2608B，
+组件SRAM输入段76587B（可写76573），非SRAM代码/只读116856B。未知间接调用、
+ROM、完整上下文/厂商分发及堆/EM仍单独核算，不把此值称作全栈峰值或整机RAM。
+
+本次新增主机覆盖，复用现有测试而不复制实现：
+- test_pcm_duration.c参数化，保留60秒目标并增加test_pcm_hour目标。实际公开
+  core/端点各模拟两种node身份、每端360000帧；模型时钟从4200000000us开始，
+  跨2^32us，16位SDU序号和PCM斜坡多次回绕。逐帧内容、定时消费、无补零/
+  跳帧/拒绝、4条有界样本、停止释放和池回收均检查。传输/时钟为模型，未
+  模拟空口、Controller ISR/credit退休或实际一小时墙钟，不能当硬件结果。
+- host-pcm-hour-model-20261103-r1：99/99 ASan+UBSan测试通过；LSan沿用现有
+  运行环境限制关闭。新增小时模型3.58s墙钟，不能写成1小时硬件通过。
+- test_pcm_session_evidence.py增加1h/24h大计数与时间宽度测试；时间截断、
+  少于请求时长、仅60s日志、恢复或FAIL不能冒充完整长测。生产分析器与既有
+  验收门槛未改。test-pcm-hour-evidence-20261103-r1.log：94项工具测试通过。
+  24小时仅合成记录解析，不是完整端点模型、更不是24小时真机。
+
+运行control-pcm10-hour-20261103-r1：G301/T305，3700s完整采集窗口。
+启动时两端均声明3600000000us，正常DISCOVER/CONFIGURE/OPEN/START成功。
+启动快照保存在pcm10-hour-preflight-evidence-20261103-r1/startup/，含UTC
+时间及原日志前缀长度。它只证明已启动，不证明持续RX、最终资源或时长通过。
+运行期原始UART/campaign.json仍可变化，故不纳入本阶段不可变文件索引。
+没有调试器写anchor、没有故障注入；恢复机制沿用原候选。如发生自动恢复，
+整轮不得计为不中断一小时，通过后一个会话不能替代原完整窗口。不要因采集
+安静或工具等待超时而重复启动、复位或烧录。继续工作前核对进程/会话和原始
+结果；这里的启动描述不是永久活性保证。
+
+复现（所有目录需尚不存在；两端SDK构建串行）：
+ TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-recovery --pcm-duration-ms 3600000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD NEW_FLASH --entry ws63-audio
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build BUILD1 --node2-build BUILD2 --client-serial 23121301 --seconds 3700 --full-window
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_pcm*.py'
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm10-hour-preflight-evidence-20261103-r1/evidence-index.json
+构建/模型/校验不访问设备；serial_flash改写应用并复位，control_campaign复位/
+独占串口采集。禁止在其他实验进行时执行硬件命令。
+
+准备证据及提交映射：pcm10-hour-preflight-evidence-20261103-r1/{summary.json,
+evidence-index.json,verification.json,commit.json}。最终结果另行提交，不提前
+封存正在增长的日志。结束后使用该运行存档analyze_control.py独立重放，保留
+原FAIL；分开报告正式回调、实际数字消费、资源账本与未知TX。未经时钟校准
+误差验证只报本地延迟，不能判100ms E2E或按期限99.9%通过。新候选交换角色
+1h/24h、安全、完整SLE、1000启停/100恢复及原M0～M5门槛仍未完成。
+
+以下为历史阶段记录：
+
 Sustained digital PCM fixture and evidence (2026-11-02)
 
 Latest source-phase candidate,79eea112: G301/T30560s (2026-11-02)
