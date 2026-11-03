@@ -1480,3 +1480,10 @@ step求模索引、逐字节验证，历史高水位改uint32；真实源按数�
 校准不报告吞吐/跨端时延。78工具测试通过不等于硬件通过。证据、镜像哈希及未覆盖边界
 见pcm1440-single-sdu.md C节和pcm1440-hardware-failure-evidence-20261104-r1。
 最终48k24 stereo5ms/30ms、真实AUTO与原M0～M5继续未完成，goal ACTIVE。
+
+2026-11-04 1440B故障续进：有界RX_FLOW把描述符处理、复制后入队、Host出队准入/拒绝的
+本机时间与首次失败门控分账，原安全/所有权/无线参数不变，只有显式1440候选启用。
+默认144/大池145主机组、81工具测试及两端SDK通过，关闭session镜像与原320B SHA相同；
+SRAM增288B、所选OPEN2608B，不借用旧硬件水位。提交后再烧录定位G方向故障，当前
+未证根因/新硬件通过，全部原失败与最终stereo5ms/30ms/AUTO、M0～M5要求保留。
+详见pcm1440-single-sdu.md D节和pcm1440-rx-flow-evidence-20261104-r1。

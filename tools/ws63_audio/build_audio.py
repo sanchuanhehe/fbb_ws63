@@ -853,6 +853,8 @@ def main():
             raise RuntimeError('selected1440B session contract not linked consistently')
         if a.pcm_1440_session and b'ws63-pcm-psk4m-mcs10-v5-experimental' in raw.read_bytes():
             raise RuntimeError('mixed320B/1440B service profiles in session image')
+        if (b'RX_FLOW_HOST poll_first_us=' in raw.read_bytes())!=a.pcm_1440_session:
+            raise RuntimeError('selected1440B native RX observation not linked consistently')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
@@ -934,6 +936,7 @@ def main():
         'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_1440_pool_experiment':a.pcm_1440_pool,
         'pcm_1440_session_experiment':a.pcm_1440_session,
+        'pcm_native_rx_flow_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,

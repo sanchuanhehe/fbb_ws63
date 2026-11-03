@@ -91,6 +91,9 @@ def campaign_profile(expected,peer_reset=False):
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
+    flow=[b.get('pcm_native_rx_flow_observation',False) for b in expected.values()]
+    if any(type(v) is not bool for v in flow) or flow[0]!=flow[1] or flow[0] and not all(sessions):
+        raise ValueError('matching explicit1440B native RX observations required')
     if (sessions[0]!=sessions[1] or sessions[0] and
         (not all(pools) or not all(psk) or not all(fresh) or any(gpio) or
          any(b.get('pcm_session_audit') is not True for b in expected.values()))):

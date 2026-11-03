@@ -2757,3 +2757,11 @@ PCM标准配置表示层：
   层次计数；即使TRACE/独立CRC缺失，也保留格式和应用字节对账，整体仍false。
   它不把原生入队当成正式回调，不把应用统计代替独立载荷抓取，不输出缺时基的吞吐或时延。
   旧报告保留，复放写新文件；test_phy_evidence.py含失败窗口CLI回归，均只读、不触设备。
+
+1440B原生RX流向观察：
+  显式--pcm-1440-session候选内启用RX_FLOW/RADIO/HOST，本机标量观测在退休后任务输出。
+  不增加设备入口；build/test_host/stack_audit不操作设备，serial_flash烧录复位，campaign复位录制。
+  phy_evidence.py读取明确manifest标志后另报native_rx_flow，失败boot也保留；检查本机时间/
+  门控及队列分账。准入不等于正式应用回调；first-stale是原短路检查失败位置，不是根因。
+  默认固件不启用；两份固定观察存储共288B。模型/字段和复现见pcm1440-single-sdu.md D节。
+  test_host现有入口另含native_iob_rx_flow_observation_model；工具unittest discover命令不变。

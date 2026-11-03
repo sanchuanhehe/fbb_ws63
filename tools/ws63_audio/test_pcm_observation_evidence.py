@@ -35,6 +35,43 @@ class OpenPreflightObservation(unittest.TestCase):
         self.assertFalse(check(self.raw.replace(b'AUDIOPCM',b'AUDIOCTRL'),7,2)['record_available'])
 
 
+class NativeRxFlow(unittest.TestCase):
+    raw=b"""[AUDIOPCM] RX_FLOW result=0 polls=32 busy=0 descriptors=3 queued=2 dequeued=2 admitted=1 stale=1 saturated=0 generation=1 handle=1 event=15 length=1440 first_stale_gate=2 last_gate=2 irq=0
+[AUDIOPCM] RX_FLOW_RADIO descriptor_first_us=100 descriptor_last_us=1100 queue_first_us=300 queue_last_us=1000 descriptor_last_event=17 irq=0
+[AUDIOPCM] RX_FLOW_HOST poll_first_us=50 poll_last_us=1300 dequeue_first_us=400 dequeue_last_us=1200 admit_first_us=400 admit_last_us=400 stale_first_us=1200 stale_last_us=1200 irq=0
+[AUDIOPCM] RX_NATIVE descriptors=3 queued=2 delivered=1 stale=1 used=0 irq=0
+"""
+    def test_local_admission_and_stale_are_not_formal_delivery(self):
+        from pcm_observation_evidence import native_rx_flow_observation as check
+        r=check(self.raw)
+        self.assertTrue(r['observation_consistent'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['first_queue_to_dequeue_us'],100)
+        self.assertEqual(r['first_stale_gate_name'],'fault_already_latched')
+        self.assertEqual(r['records']['RX_FLOW']['admitted'],1)
+
+    def test_missing_duplicate_width_clock_gate_and_counter_conflicts(self):
+        from pcm_observation_evidence import native_rx_flow_observation as check
+        for a,b in ((b'irq=0',b'irq=1'),(b'saturated=0',b'saturated=1'),(b'result=0',b'result=-3'),
+                    (b'length=1440',b'length=1441'),(b'first_stale_gate=2',b'first_stale_gate=0'),
+                    (b'last_gate=2',b'last_gate=7'),(b'queued=2 dequeued',b'queued=1 dequeued'),
+                    (b'delivered=1',b'delivered=2'),(b'used=0',b'used=1'),
+                    (b'queue_first_us=300',b'queue_first_us=401'),(b'poll_first_us=50',b'poll_first_us=401'),
+                    (b'admit_first_us=400',b'admit_first_us=399'),(b'stale_last_us=1200',b'stale_last_us=1201'),
+                    (b'queue_last_us=1000',b'queue_last_us=0'),(b'event=15',b'event=65536'),
+                    (b'polls=32',b'polls=4294967296'),(b'descriptor_last_us=1100',b'descriptor_last_us=18446744073709551616')):
+            r=check(self.raw.replace(a,b));self.assertFalse(r['observation_consistent'],(a,b,r))
+            self.assertIsNone(r['first_queue_to_dequeue_us'])
+        for line in self.raw.splitlines(keepends=True):
+            self.assertFalse(check(self.raw+line)['observation_consistent'])
+            self.assertFalse(check(self.raw.replace(line,b''))['observation_consistent'])
+
+    def test_no_data_is_consistent_empty_observation_with_no_latency(self):
+        from pcm_observation_evidence import native_rx_flow_observation as check
+        raw=re.sub(rb'=\d+',b'=0',self.raw)
+        r=check(raw);self.assertTrue(r['observation_consistent'],r)
+        self.assertFalse(r['full_acceptance']);self.assertIsNone(r['first_queue_to_dequeue_us'])
+
+
 class Pcm1440Observation(unittest.TestCase):
     fmt={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,
          'channels':1,'signed_samples':1,'little_endian':1}

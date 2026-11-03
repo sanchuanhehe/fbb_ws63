@@ -8,7 +8,7 @@ import re
 from pcm_profile import expected_wire, campaign_profile,format_contract
 from secure_pcm_evidence import _row, campaign_child_epoch, campaign_boot_epoch, child_install_observation
 from syncword_reference import encode, valid
-from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation,pcm1440_observation
+from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation,pcm1440_observation,native_rx_flow_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None):
@@ -97,6 +97,8 @@ def main():
                     'pcm1440':pcm1440_observation(boot_data,role,format_contract(b)),
                     'layered_pcm':layered_pcm_observation(boot_data,role)}
         boards[serial]['storage']=storage
+        if b.get('pcm_native_rx_flow_observation') is True and boot_data is not None:
+            boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
     result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())

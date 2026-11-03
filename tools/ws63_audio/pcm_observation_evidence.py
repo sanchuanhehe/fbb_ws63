@@ -110,6 +110,47 @@ def pcm1440_observation(data,role,expected_format):
             'zero_filled':records['END']['zero'] if records['END'] else None,'full_acceptance':False}
 
 
+def native_rx_flow_observation(data):
+    """Local descriptor/copy/admission times; never formal delivery or RF time."""
+    from secure_pcm_evidence import _row
+    fields={'RX_FLOW':'result polls busy descriptors queued dequeued admitted stale saturated generation handle event length first_stale_gate last_gate irq',
+        'RX_FLOW_RADIO':'descriptor_first_us descriptor_last_us queue_first_us queue_last_us descriptor_last_event irq',
+        'RX_FLOW_HOST':'poll_first_us poll_last_us dequeue_first_us dequeue_last_us admit_first_us admit_last_us stale_first_us stale_last_us irq',
+        'RX_NATIVE':'descriptors queued delivered stale used irq'}
+    records={k:_row(data,k,v,'PCM') for k,v in fields.items()}
+    checks={'complete_single_records':all(r is not None for r in records.values()),
+        'task_and_widths':False,'queue_accounting':False,'native_accounting':False,'local_clock_order':False}
+    f,r,h,n=(records[k] for k in fields)
+    if checks['complete_single_records']:
+        counters='polls busy descriptors queued dequeued admitted stale'.split()
+        checks['task_and_widths']=(f['result']==f['saturated']==f['irq']==r['irq']==h['irq']==n['irq']==0 and
+            all(0<=f[k]<2**32 for k in counters) and 0<=f['generation']<2**32 and
+            0<=f['handle']<65535 and 0<=f['event']<65536 and 0<=r['descriptor_last_event']<65536 and
+            0<=f['length']<=1440 and 0<=f['first_stale_gate']<=6 and 0<=f['last_gate']<=6)
+        checks['queue_accounting']=(f['admitted']+f['stale']==f['dequeued']<=f['queued'] and
+            bool(f['stale'])==bool(f['first_stale_gate']) and
+            (f['last_gate']<=6 if f['stale'] else f['last_gate']==0) and
+            (f['generation']>0 and f['length']>0 if f['queued'] else
+             f['generation']==f['handle']==f['event']==f['length']==0))
+        checks['native_accounting']=(f['descriptors']==n['descriptors'] and f['queued']==n['queued'] and
+            f['admitted']==n['delivered'] and f['stale']<=n['stale'] and f['queued']-f['dequeued']==n['used'])
+        pairs=((r,'descriptor',f['descriptors']),(r,'queue',f['queued']),(h,'poll',f['polls']),
+               (h,'dequeue',f['dequeued']),(h,'admit',f['admitted']),(h,'stale',f['stale']))
+        valid=all(0<x[k+'_first_us']<=x[k+'_last_us']<2**64 if count else
+                  x[k+'_first_us']==x[k+'_last_us']==0 for x,k,count in pairs)
+        if f['dequeued']:
+            valid=valid and f['polls']>0 and r['queue_first_us']<=h['dequeue_first_us'] and h['poll_first_us']<=h['dequeue_first_us']
+            for tag,count in (('admit',f['admitted']),('stale',f['stale'])):
+                if count:valid=valid and h['dequeue_first_us']<=h[tag+'_first_us']<=h[tag+'_last_us']<=h['dequeue_last_us']
+        checks['local_clock_order']=valid
+    consistent=all(checks.values())
+    return {'scope':'local component-lifetime descriptor processing, copy completion and task admission only; NOT RF timestamp, application delivery, calibrated E2E or root cause',
+        'observation_consistent':consistent,'checks':checks,'records':records,'full_acceptance':False,
+        'first_queue_to_dequeue_us':h['dequeue_first_us']-r['queue_first_us'] if consistent and f['dequeued'] else None,
+        'first_stale_gate_name':{0:'none',1:'binding_missing',2:'fault_already_latched',3:'stop_requested',
+            4:'generation_mismatch',5:'child_not_live',6:'parent_not_live'}.get(f['first_stale_gate']) if f else None}
+
+
 def layered_pcm_observation(data, role):
     """One retired, unfragmented epoch: reconcile counters, never infer RF ACK."""
     from secure_pcm_evidence import _row

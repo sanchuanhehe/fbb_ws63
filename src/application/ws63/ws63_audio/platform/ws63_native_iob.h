@@ -31,6 +31,24 @@ typedef struct {
     uint32_t rx_missing_done,rx_masked;
     uint16_t rx_error_or,rx_first_error;
 } ws63_native_stats;
+/* Diagnostic lifetime aggregate across owned bindings, not application RX or
+ * RF timestamps. Enabled only in the explicit1440B session candidate. Gate is
+ * the FIRST failed check in the existing lazy callback-admission predicate. */
+enum { WS63_RX_GATE_ADMIT=0,WS63_RX_GATE_BINDING=1,WS63_RX_GATE_FAULT=2,
+       WS63_RX_GATE_STOP=3,WS63_RX_GATE_GENERATION=4,WS63_RX_GATE_CHILD=5,
+       WS63_RX_GATE_PARENT=6 };
+typedef struct {
+    uint64_t first_descriptor_us,last_descriptor_us,first_queue_us,last_queue_us;
+    uint64_t first_poll_us,last_poll_us,first_dequeue_us,last_dequeue_us;
+    uint64_t first_admit_us,last_admit_us,first_stale_us,last_stale_us;
+    uint32_t polls,busy,descriptors,queued,dequeued,admitted,stale,saturated;
+    uint32_t first_generation;
+    uint16_t first_handle,first_event,first_length,last_descriptor_event;
+    uint8_t first_stale_gate,last_gate;
+} ws63_native_rx_flow;
+/* Task-only value snapshot, no reset/live state mutation. Default builds
+ * return UNSUPPORTED without writing out. No cross-board clock calibration. */
+audio_result ws63_native_iob_rx_flow_read(ws63_native_rx_flow *out);
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
 audio_result ws63_native_iob_bind(uint16_t iob, uint16_t acb, uint32_t logical_id, uint32_t generation);
 /* RX-only installation for incremental data-path tests; DOES NOT enable LLCP

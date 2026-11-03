@@ -182,3 +182,48 @@ C工具验证共78项（profile28、observation35、PHY7、campaign8），不访
 前述76项属于B阶段。原始三轮失败UART、campaign、原/独立结果、四次烧录及源码快照
 索引在artifacts/ws63-audio/pcm1440-hardware-failure-evidence-20261104-r1，commit.txt定位
 本次诊断/文档提交。当前板为G305/T301，均已静止；未改GPIO/ES8311/I2S或LA接线。
+
+## D：原生RX流向有界观测候选（2026-11-04，dac594b4后）
+
+为缩小C的首次失效位置，只有显式1440B session编译RX_FLOW/RADIO/HOST。它记录本机
+首次/末次描述符处理、入队复制完成、Host poll、出队准入/拒绝的TCXO时刻和计数，
+以及首次队列handle/generation/event/length。不是射频接收时刻、正式应用回调或E2E。
+描述符可为空；不得将“首描述符→首数据入队”解释为同一帧延迟。
+
+callback_gate保留原来的短路检查及顺序：缺binding1、已锁存fault2、stop3、generation4、
+child失效5、parent失效6；0表示只通过这层任务准入。记录的是第一个失败检查，
+不是所有同时失效条件，也不是故障起因。正式服务/应用仍继续自己的校验。
+ISR没有日志、分配或应用回调；仅有界标量写入/本机取时。Host保持原有队列上限、
+有界遍历、callback pin和释放顺序，增加的时间采样会影响执行开销，应与C原镜像对照。
+
+flow以组件初始化寿命汇总，跨两个可能binding，不承诺每连接统计；当前隔离实验只有一
+原生音频通道。原生static144B＋退休报告static144B=288B新增SRAM，没有新增任务/栈或
+扩展PCM缓存。计数饱和保留saturated；不通过观测异常修改协议状态。
+默认构建getter返回UNSUPPORTED且不写输出；构建器检查高格式RX_FLOW_HOST标记与flag
+一致，manifest/control-campaign记录pcm_native_rx_flow_observation并要求两端一致。
+
+phy_evidence的native_rx_flow为独立观察，失败boot也保留。检查单记录、计数宽度/饱和、
+原生与队列分账、同板时间顺序；第一入队到第一出队只表示该FIFO记录的本机等待，不是
+跨端时延。原严格child、原aggregate FAIL及pcm1440观察判据不提升。
+
+验证：默认144/144、大池145/145 ASan+UBSan组；新增独立1440B native ABI模型覆盖完整
+payload覆写后的保留、ISR/参数/默认getter、复制后排队、任务准入、callback重入、
+stop/retire/父失效/旧代次等既有回归与first-stale门控、最终队列分账。工具81项通过
+（profile28、observation38、PHY7、campaign8），含缺失/重复/坏计数/越界/时钟反序/空观察。
+主机模型没有运行ROM或证明原始故障根因。
+
+| 构建 | signed SHA256 | 清单哈希 |
+|---|---|---|
+| build-pcm1440-rx-flow-node1-20261104-r1 | cf05ad2056fcf2ee4ed1b6b2db1aebad5348ca11ed90d7dccd5fc6dad0eb0588 | 427/427 |
+| build-pcm1440-rx-flow-node2-20261104-r1 | eb705701a6bd6dc028ba73ec662d88ae0ee7b86c6dfd070a352890d38516f030 | 375/375 |
+| build-pcm1440-rx-flow-default-node1-20261104-r1，关闭session | 1e79b12cc6fe63fbd512c932c6b6518f00a514bd89477bef9f1f98b8f154b50a | 427/427 |
+
+关闭开关后的signed与B/default镜像逐字节同哈希。新高格式静态审计所选OPEN仍2608B，
+构造路径2768B；native_iob_poll编译器/反汇编入口48B。组件SRAM输入119692B，可写119678B，
+代码/只读140245B；SRAM增288B与两份static匹配。仍非厂商/ROM/动态/EM完整总预算。
+本阶段不复用C的3080B水位给新镜像；硬件须另测。
+
+使用B同一构建命令/既有flash/campaign，再用phy_evidence.py另存rx-flow-result.json；
+输出是本机处理时间，不直接相减两板时钟。D源码/主机/工具/构建/栈及哈希索引在
+artifacts/ws63-audio/pcm1440-rx-flow-evidence-20261104-r1，提交后按原授权真机验证。
+D提交时没有新烧录；当前C失败镜像与证据保留，原目标及所有未通过项目继续开放。

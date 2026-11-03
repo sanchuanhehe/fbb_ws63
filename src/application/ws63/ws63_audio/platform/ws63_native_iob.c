@@ -10,6 +10,9 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+#include "tcxo.h"
+#endif
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_llcp.h"
 #endif
@@ -56,6 +59,13 @@ typedef struct {
 static binding links[2];
 static ws63_native_rx queue[AUDIO_RX_SLOTS];
 static ws63_native_stats stats;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+static ws63_native_rx_flow rx_flow;
+static void flow_count(uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else rx_flow.saturated=1; }
+static void flow_stamp(uint64_t *first,uint64_t *last,uint64_t now)
+{ if(!*first)*first=now;*last=now; }
+#endif
 static uint16_t head, tail;
 static uint8_t initialized, polling;
 static uint32_t next_cookie;
@@ -81,6 +91,30 @@ static int child_live(const binding *b)
 {
     return !b->dead && evt_task_comm_env_get(b->iob)==b->env &&
         (!b->lm || lm_comm_get_desc_env(b->iob)==b->lm) && em_get_sed_type(b->iob)==9;
+}
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+static unsigned callback_gate(const binding *b,const ws63_native_rx *r)
+{
+    if(!b)return WS63_RX_GATE_BINDING;
+    if(b->fault)return WS63_RX_GATE_FAULT;
+    if(b->stop_requested)return WS63_RX_GATE_STOP;
+    if(b->generation!=r->generation)return WS63_RX_GATE_GENERATION;
+    if(!child_live(b))return WS63_RX_GATE_CHILD;
+    if(!parent_live(b))return WS63_RX_GATE_PARENT;
+    return WS63_RX_GATE_ADMIT;
+}
+#endif
+audio_result ws63_native_iob_rx_flow_read(ws63_native_rx_flow *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    unsigned k=osal_irq_lock();audio_result r=initialized?AUDIO_OK:AUDIO_E_STATE;
+    if(r==AUDIO_OK)*out=rx_flow;
+    osal_irq_restore(k);return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
 }
 void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason)
 {
@@ -261,6 +295,10 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         }
         const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
         uint16_t status=u16(pd+2);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        flow_stamp(&rx_flow.first_descriptor_us,&rx_flow.last_descriptor_us,uapi_tcxo_get_us());
+        flow_count(&rx_flow.descriptors);rx_flow.last_descriptor_event=event_count;
+#endif
         ws63_native_iob_rx_phase_record(env,event_count,status,
             u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
         ++stats.rx_descriptors;stats.last_rx_status=status;
@@ -360,6 +398,14 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         record->fine=fine<=125 ? (uint16_t)(125-fine) : UINT16_MAX;
         const volatile uint8_t *data=(const volatile uint8_t *)(EM_BASE+data_offset);
         for (uint16_t i=0;i<length;i++) { record->payload[i]=data[i]; }
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        if(!rx_flow.queued) {
+            rx_flow.first_generation=b->generation;rx_flow.first_handle=b->iob;
+            rx_flow.first_event=event_count;rx_flow.first_length=length;
+        }
+        flow_stamp(&rx_flow.first_queue_us,&rx_flow.last_queue_us,uapi_tcxo_get_us());
+        flow_count(&rx_flow.queued);
+#endif
 #ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
         ws63_pcm_layout_meta m={.generation=b->generation,.epoch=b->stream_epoch,
             .handle=b->iob,.index=index,.buffer_offset=(uint16_t)data_offset,
@@ -437,7 +483,16 @@ audio_result ws63_native_iob_poll(void)
 {
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
     unsigned int k=osal_irq_lock();
-    if (!initialized || polling) { osal_irq_restore(k); return AUDIO_E_STATE; }
+    if (!initialized || polling) {
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        if(initialized && polling)flow_count(&rx_flow.busy);
+#endif
+        osal_irq_restore(k); return AUDIO_E_STATE;
+    }
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    flow_count(&rx_flow.polls);
+    flow_stamp(&rx_flow.first_poll_us,&rx_flow.last_poll_us,uapi_tcxo_get_us());
+#endif
     polling=1; osal_irq_restore(k);
 #ifdef WS63_AUDIO_LLCP
     cascade_parent_loss();
@@ -449,7 +504,20 @@ audio_result ws63_native_iob_poll(void)
         /* This is callback admission. Retirement may race an already admitted
          * callback; polling pins the copied record until return. Stop must wait
          * for unbind/quiescence, not treat retire() as synchronous completion. */
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        unsigned gate=callback_gate(b,r);int deliver=gate==WS63_RX_GATE_ADMIT;
+        uint64_t at=uapi_tcxo_get_us();flow_count(&rx_flow.dequeued);
+        flow_stamp(&rx_flow.first_dequeue_us,&rx_flow.last_dequeue_us,at);
+        rx_flow.last_gate=(uint8_t)gate;
+        if(deliver) {
+            flow_count(&rx_flow.admitted);flow_stamp(&rx_flow.first_admit_us,&rx_flow.last_admit_us,at);
+        } else {
+            if(!rx_flow.stale)rx_flow.first_stale_gate=(uint8_t)gate;
+            flow_count(&rx_flow.stale);flow_stamp(&rx_flow.first_stale_us,&rx_flow.last_stale_us,at);
+        }
+#else
         int deliver=b && !b->fault && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
+#endif
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);
         k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;

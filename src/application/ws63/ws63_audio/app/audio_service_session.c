@@ -664,6 +664,21 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
         rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
         rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    static ws63_native_rx_flow flow;audio_result flow_result=ws63_native_iob_rx_flow_read(&flow);
+    osal_printk("[AUDIOPCM] RX_FLOW result=%d polls=%u busy=%u descriptors=%u queued=%u dequeued=%u admitted=%u stale=%u saturated=%u generation=%u handle=%u event=%u length=%u first_stale_gate=%u last_gate=%u scope=component-lifetime-not-app irq=0\r\n",
+        flow_result,flow.polls,flow.busy,flow.descriptors,flow.queued,flow.dequeued,flow.admitted,
+        flow.stale,flow.saturated,flow.first_generation,flow.first_handle,flow.first_event,
+        flow.first_length,flow.first_stale_gate,flow.last_gate);
+    osal_printk("[AUDIOPCM] RX_FLOW_RADIO descriptor_first_us=%llu descriptor_last_us=%llu queue_first_us=%llu queue_last_us=%llu descriptor_last_event=%u scope=local-processing-not-RF irq=0\r\n",
+        (unsigned long long)flow.first_descriptor_us,(unsigned long long)flow.last_descriptor_us,
+        (unsigned long long)flow.first_queue_us,(unsigned long long)flow.last_queue_us,flow.last_descriptor_event);
+    osal_printk("[AUDIOPCM] RX_FLOW_HOST poll_first_us=%llu poll_last_us=%llu dequeue_first_us=%llu dequeue_last_us=%llu admit_first_us=%llu admit_last_us=%llu stale_first_us=%llu stale_last_us=%llu scope=local-admission-not-app irq=0\r\n",
+        (unsigned long long)flow.first_poll_us,(unsigned long long)flow.last_poll_us,
+        (unsigned long long)flow.first_dequeue_us,(unsigned long long)flow.last_dequeue_us,
+        (unsigned long long)flow.first_admit_us,(unsigned long long)flow.last_admit_us,
+        (unsigned long long)flow.first_stale_us,(unsigned long long)flow.last_stale_us);
+#endif
     osal_printk("[AUDIOPCM] RX_SERVICE seen=%u foreign=%u prestart=%u stopped=%u faulted=%u stale=%u invalid=%u pushed=%u push_failed=%u irq=%d\r\n",
         channel.rx_seen,channel.rx_foreign,channel.prestart_rx,channel.rx_stopped,channel.rx_faulted,
         channel.stale_media_rx,channel.invalid_media_rx,channel.rx_pushed,channel.rx_push_failed,osal_in_interrupt());
