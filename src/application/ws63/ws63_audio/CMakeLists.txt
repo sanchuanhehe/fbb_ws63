@@ -756,6 +756,26 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME two_row_profile_subset COMMAND test_profile_period_switch)
 
+# Reuse the same admission/airtime/peer counterexamples in both isolated rows.
+# A passing model does not advertise or certify either experimental mode.
+foreach(profile_variant fixed20 secure)
+    set(target test_profile_${profile_variant})
+    add_executable(${target} tests/test_ws63_profile.c core/audio_ws63_profile.c)
+    target_include_directories(${target} PRIVATE include core)
+    if(profile_variant STREQUAL "fixed20")
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
+    else()
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_SECURE=1)
+    endif()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    target_link_libraries(${target} PRIVATE ws63_audio_core)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME ${profile_variant}_profile_subset COMMAND ${target})
+endforeach()
+
 # Compile the candidate row explicitly; the default core/profile tests above
 # continue to reject20ms. The executable's profile replaces that archive member.
 add_executable(test_service_channel_20ms tests/test_service_channel_20ms.c

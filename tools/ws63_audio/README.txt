@@ -49,6 +49,12 @@ Do not treat this entry or its profile as a supported secure release.
 The existing secure_start host fixture also covers1920 actual reservation-window
 cases (two roles, four parent occupancies, slot/fine boundaries). It is a model,
 not device installation/decryption evidence; test_host archives inputs/results.
+The shared test_ws63_profile fixture is compiled for default, fixed20ms, period
+switch and secure builds. Each probes2.5/5/10/20ms admission, asymmetric/rejected
+configurations, serialized peer-field mutations and full-frame byte boundaries.
+Run with test_host.py NEW --sanitize; for an existing retained host build:
+  ctest --test-dir BUILD -R '^(ws63_pcm_supported_radio_profile|two_row_profile_subset|fixed20_profile_subset|secure_profile_subset)$' --output-on-failure
+These are host policy/airtime models, not new modes or hardware capacity results.
 
 Parent reservation guard regression (host only)
 ----------------------------------------------

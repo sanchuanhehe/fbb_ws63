@@ -5,10 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
-static audio_as_configuration configuration(void)
+static audio_as_configuration configuration(uint32_t period)
 {
-    return (audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
-        .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,
+    return (audio_as_configuration){.present=7,.format=audio_pcm_16k(period),
+        .qos={.interval_us=period,.maximum_sdu=(uint16_t)(period*32u/1000u),.transport_ms=20,.buffer_ms=60,
               .set_id=1,.group_id=1}};
 }
 static void reject(const audio_as_configuration ap[2])
@@ -17,9 +17,15 @@ static void reject(const audio_as_configuration ap[2])
     assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&out)!=AUDIO_OK);
     assert(!memcmp(&out,&before,sizeof(out)));
 }
-int main(void)
+static void row(uint32_t period)
 {
-    audio_as_configuration ap[2]={configuration(),configuration()};
+    audio_as_configuration ap[2]={configuration(period),configuration(period)};
+    const unsigned bytes=period==20000?640u:320u;
+#ifdef WS63_AUDIO_PCM_SECURE
+    const unsigned mic=4,slots=24;
+#else
+    const unsigned mic=0,slots=period==20000?44u:23u;
+#endif
     audio_iob_wire w,t;
     assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&w)==AUDIO_OK);
     assert(audio_ws63_pcm_proposal(ap,1,0x123456,3220,&t)==AUDIO_OK);
@@ -27,29 +33,32 @@ int main(void)
     assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,a,sizeof(a),&na)==AUDIO_OK);
     assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&t,b,sizeof(b),&nb)==AUDIO_OK);
     assert(na==nb && !memcmp(a,b,na));
-    assert(w.group_interval==80 && w.event_interval==46 && w.events==1 && w.slot==4);
-    assert(w.first_max_time==23 && w.second_max_time==23 && w.first_pdu==327 && w.second_pdu==327);
+    assert(w.group_interval==period/125u && w.event_interval==2u*slots && w.events==1 && w.slot==4);
+    assert(w.first_max_time==slots && w.second_max_time==slots &&
+        w.first_pdu==bytes+7u && w.second_pdu==bytes+7u);
     assert(audio_ws63_pcm_peer_supported(ap,0,&w));
     /* Independent full PHY calculation and rounding, not payload/rate scaling. */
     audio_iob_direction d={.frame=0,.bandwidth=0,.pilot=3,.crc_type=0,
-        .feedback=26,.pdu_max=327,.storage_bytes=327};uint32_t us=0;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==2722);
+        .feedback=26,.pdu_max=(uint16_t)(bytes+7u),.storage_bytes=(uint16_t)(bytes+7u+mic)};uint32_t us=0;
+    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==10u+32u+40u+(bytes+7u+mic)*8u+24u);
     assert((us+125u+124u)/125u==w.first_max_time);
     assert(w.first_max_time+w.second_max_time==w.event_interval);
-    /* Byte capacity boundary of this airtime budget, not a new supported SDU. */
-    d.pdu_max=d.storage_bytes=330;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==2746 && us<=2750);
-    d.pdu_max=d.storage_bytes=331;
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us==2754 && us>2750);
-    d.pdu_max=327;d.storage_bytes=331; /* MIC consumes the same budget */
-    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us>2750);
+    /* Full-frame byte boundary for each selected row. PHY overhead is106us;
+     * subtract the following125us gap, and reserve MIC inside the frame.
+     * Boundary PDUs are model inputs, never new advertised SDU capacities. */
+    const unsigned budget=slots*125u-125u;
+    const unsigned max_storage=(budget-106u)/8u;
+    d.pdu_max=(uint16_t)(max_storage-mic);d.storage_bytes=(uint16_t)max_storage;
+    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us<=budget);
+    ++d.pdu_max;++d.storage_bytes;
+    assert(audio_iob_gfsk_airtime(NULL,&d,&us)==AUDIO_OK && us>budget);
     /* Preserve exact supported subset, including valid but unsupported peers. */
 #define REJECT_FIELD(field,value) do { t=w;t.field=value;assert(!audio_ws63_pcm_peer_supported(ap,1,&t)); } while(0)
-    REJECT_FIELD(second_id,0x654321);REJECT_FIELD(second_pdu,326);
-    REJECT_FIELD(second_sdu,319);REJECT_FIELD(first_bw,1);REJECT_FIELD(first_frame,1);
+    REJECT_FIELD(second_id,0x654321);REJECT_FIELD(second_pdu,w.second_pdu-1u);
+    REJECT_FIELD(second_sdu,w.second_sdu-1u);REJECT_FIELD(first_bw,1);REJECT_FIELD(first_frame,1);
     REJECT_FIELD(first_crc_type,1);REJECT_FIELD(first_pilot,2);REJECT_FIELD(intra_us,150);
     REJECT_FIELD(inter_us,150);REJECT_FIELD(slot,3);REJECT_FIELD(events,2);
-    REJECT_FIELD(first_max_time,22);REJECT_FIELD(second_max_time,24);
+    REJECT_FIELD(first_max_time,w.first_max_time-1u);REJECT_FIELD(second_max_time,w.second_max_time+1u);
     REJECT_FIELD(first_flush,2);REJECT_FIELD(first_new_packets,2);
     REJECT_FIELD(first_adaptation,1);REJECT_FIELD(second_feedback,6);
     REJECT_FIELD(group_interval,40);REJECT_FIELD(anchor_delay_us,125);
@@ -62,34 +71,43 @@ int main(void)
     t=w;t.logical_id=123;t.reason=9; /* not encoded in ESTABLISH */
     assert(audio_ws63_pcm_peer_supported(ap,1,&t));
     for(unsigned i=0;i<2;i++) {
-        ap[i].qos.group_id=2;reject(ap);ap[i]=configuration();
-        ap[i].qos.set_id=2;reject(ap);ap[i]=configuration();
-        ap[i].format=audio_pcm_16k(20000);ap[i].qos.interval_us=20000;ap[i].qos.maximum_sdu=640;
-        reject(ap);ap[i]=configuration();
+        ap[i].qos.group_id=2;reject(ap);ap[i]=configuration(period);
+        ap[i].qos.set_id=2;reject(ap);ap[i]=configuration(period);
+        ap[i]=configuration(period==20000?10000u:20000u);
+        reject(ap);ap[i]=configuration(period);
         ap[i].format.interval_us=5000;ap[i].format.sdu_bytes=160;
         ap[i].qos.interval_us=5000;ap[i].qos.maximum_sdu=160;reject(ap);
         ap[i].format.interval_us=2500;ap[i].format.sdu_bytes=80;
-        ap[i].qos.interval_us=2500;ap[i].qos.maximum_sdu=80;reject(ap);ap[i]=configuration();
-        ap[i].qos.retransmissions=1;reject(ap);ap[i]=configuration();
-        ap[i].qos.buffer_ms=61;reject(ap);ap[i]=configuration();
+        ap[i].qos.interval_us=2500;ap[i].qos.maximum_sdu=80;reject(ap);ap[i]=configuration(period);
+        ap[i].qos.retransmissions=1;reject(ap);ap[i]=configuration(period);
+        ap[i].qos.buffer_ms=61;reject(ap);ap[i]=configuration(period);
     }
-#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
-    for(unsigned i=0;i<2;i++) {
-        ap[i]=configuration();ap[i].format=audio_pcm_16k(20000);
-        ap[i].qos.interval_us=20000;ap[i].qos.maximum_sdu=640;
-    }
-    assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&w)==AUDIO_OK);
-    assert(w.group_interval==160 && w.event_interval==88 && w.first_max_time==44 &&
-        w.second_max_time==44 && w.first_pdu==647 && w.second_pdu==647);
+    /* The exact serialized subset is checked in both local roles. */
     assert(audio_ws63_pcm_peer_supported(ap,1,&w));
-    t=w;t.first_max_time=23;t.second_max_time=23;t.event_interval=46;
-    assert(!audio_ws63_pcm_peer_supported(ap,1,&t));
-    for(unsigned i=0;i<2;i++) {
-        ap[i].format.interval_us=5000;ap[i].format.sdu_bytes=160;
-        ap[i].qos.interval_us=5000;ap[i].qos.maximum_sdu=160;
-    }
-    reject(ap); /* smaller two-sided payload is not a supported period */
+}
+int main(void)
+{
+    static const uint32_t periods[]={2500,5000,10000,20000};
+    for(unsigned i=0;i<sizeof(periods)/sizeof(periods[0]);i++) {
+        uint32_t period=periods[i];
+        audio_as_configuration ap[2]={configuration(period),configuration(period)};
+        /* Even when the generic PCM helper refuses a short period, provide a
+         * consistent caller-built format to probe adapter admission itself. */
+        ap[0].format.sdu_bytes=ap[0].qos.maximum_sdu;ap[1]=ap[0];
+#ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
+        int supported=period==10000 || period==20000;
+#elif defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
+        int supported=period==20000;
+#else
+        int supported=period==10000;
 #endif
-    puts("WS63 fixed profile, complete airtime, subset and rollback: PASS (host only)");
+        audio_result expected=supported?AUDIO_OK:AUDIO_E_UNSUPPORTED;
+        assert(audio_ws63_pcm_format_supported(&ap[0].format)==expected);
+        assert(audio_ws63_pcm_configuration(&ap[0])==expected);
+        assert(audio_ws63_pcm_pair(ap)==expected);
+        if(supported)row(period);
+        else reject(ap); /* symmetric short packets must not bypass policy */
+    }
+    puts("WS63 profile admission, complete airtime, peer subset and rollback: PASS (host only)");
     return 0;
 }
