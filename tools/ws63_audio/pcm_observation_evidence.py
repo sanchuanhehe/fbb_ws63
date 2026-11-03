@@ -6,6 +6,21 @@ from lifecycle_evidence import pcm_pdu_digest
 PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
 
 
+def pcm_storage_observation(reset_data,capacity):
+    """Task storage report precedes PCM BOOT; caller supplies recorded reset window."""
+    from secure_pcm_evidence import _row
+    if type(capacity) is not int or capacity not in (640,1440):raise ValueError('explicit storage capacity required')
+    r=_row(reset_data,'STORAGE','pcm_pool_max_sdu tx_slots rx_slots irq','PCM')
+    boot=reset_data.find(b'[AUDIOPCM] BOOT ');position=reset_data.find(b'[AUDIOPCM] STORAGE ')
+    checks={'one_record':r is not None,'single_boot_after_storage':
+        reset_data.count(b'[AUDIOPCM] BOOT ')==1 and 0<=position<boot,
+        'reported_storage_matches':bool(r and r['pcm_pool_max_sdu']==capacity and
+            r['tx_slots']==8 and r['rx_slots']==12 and r['irq']==0 and r.get('capability')=='unchanged')}
+    return {'scope':'reported task storage ABI in recorded reset epoch only; NOT allocation bounds, free slots, image attestation or radio capability',
+            'record_available':r is not None,'observation_pass':all(checks.values()),
+            'checks':checks,'record':r,'full_acceptance':False}
+
+
 def layered_pcm_observation(data, role):
     """One retired, unfragmented epoch: reconcile counters, never infer RF ACK."""
     from secure_pcm_evidence import _row

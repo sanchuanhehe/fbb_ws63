@@ -3,6 +3,28 @@ from pcm_observation_evidence import observation_checks, tx_raw_observation, con
 from lifecycle_evidence import pcm_pdu_digest
 
 
+class StorageObservation(unittest.TestCase):
+    def test_reported_capacity_is_separate_from_supported_format(self):
+        from pcm_observation_evidence import pcm_storage_observation as check
+        for capacity in (640,1440):
+            raw=f'[AUDIOPCM] STORAGE pcm_pool_max_sdu={capacity} tx_slots=8 rx_slots=12 capability=unchanged irq=0\n[AUDIOPCM] BOOT test\n'.encode()
+            r=check(raw,capacity);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+            self.assertFalse(check(raw,2080-capacity)['observation_pass'])
+            for line in raw.splitlines(keepends=True):
+                self.assertFalse(check(raw+line,capacity)['observation_pass'])
+                self.assertFalse(check(raw.replace(line,b''),capacity)['observation_pass'])
+            for old,new in ((b'tx_slots=8',b'tx_slots=9'),(b'rx_slots=12',b'rx_slots=13'),
+                            (b'irq=0',b'irq=1'),(b'capability=unchanged',b'capability=expanded'),
+                            (b'irq=0',b'irq=0 irq=0')):
+                self.assertFalse(check(raw.replace(old,new),capacity)['observation_pass'])
+            lines=raw.splitlines(keepends=True)
+            self.assertFalse(check(lines[1]+lines[0],capacity)['observation_pass'])
+        legacy=check(b'[AUDIOPCM] BOOT legacy\n',640)
+        self.assertFalse(legacy['record_available']);self.assertFalse(legacy['observation_pass'])
+        for capacity in (True,None,1441):
+            with self.assertRaises(ValueError):check(b'',capacity)
+
+
 class LayeredPcmObservation(unittest.TestCase):
     @staticmethod
     def trace(role=0):

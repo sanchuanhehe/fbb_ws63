@@ -2686,6 +2686,8 @@ EM块尺寸（仅停止实验后的已知空闲板，不能用于正在运行的
   构建核对pool字符串和实际getter常量；capture要求两端容量/flag一致，STORAGE任务行仅作观测。
   既有serial_flash.py会烧录应用并复位，control_campaign.py会复位/采集，仍须区分这些入口。
   完整命令、原始失败、逐层map增量和未验证范围见docs/ws63_audio/high-rate-memory.md。
+  phy_evidence.py另报storage_pair_match，使用包含STORAGE的唯一reset/boot窗口。
+  基础boot选择会保留失败标记，原成功child/PHY选择仍拒绝FAIL/异常；容量匹配不改变原总FAIL。
   仅读取明确PSK4M双端manifest及录制reset/boot窗口，核对精确wire、原生字段、PSK同步字、
   安全退休；不改control-result。register_pair_pass不是射频认证、吞吐或M4/M5。
   PUBLICATION_GUARD/PHY_OBSERVE失败退休也保留，STALE各分支只观测、不放宽或重试身份。

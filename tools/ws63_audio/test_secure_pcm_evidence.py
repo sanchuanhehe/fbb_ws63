@@ -14,6 +14,23 @@ def child_trace(role):
 
 
 class ChildInstallEvidence(unittest.TestCase):
+    def test_boot_observation_keeps_failure_and_strict_child_rejects_it(self):
+        from secure_pcm_evidence import campaign_boot_epoch
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp);uart=p/'23121305.uart.bin';campaign=p/'campaign.json'
+            boot=b'[AUDIOPCM] STORAGE pcm_pool_max_sdu=1440 tx_slots=8 rx_slots=12 capability=unchanged irq=0\n[AUDIOPCM] BOOT test\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 test\n'
+            campaign.write_text(json.dumps({'expected_boards':{'23121305':{'node':1,'pcm_session_audit':True}},'reset_offsets':{'23121305':3}}))
+            uart.write_bytes(b'old'+boot)
+            _,provenance=campaign_boot_epoch(uart,campaign,0)
+            self.assertFalse(provenance['has_failure_or_exception'])
+            self.assertNotIn('has_failure_or_exception',campaign_child_epoch(uart,campaign,0)[1])
+            for marker in (b'[AUDIOCTRL] FAIL code=-7\n',b'APP|exception:\n',b'SP error!\n'):
+                uart.write_bytes(b'old'+boot+marker)
+                data,provenance=campaign_boot_epoch(uart,campaign,0)
+                self.assertTrue(provenance['has_failure_or_exception']);self.assertIn(marker,data)
+                with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
+            with self.assertRaises(ValueError):campaign_boot_epoch(uart,campaign,1)
+
     def test_distinct_installation_not_pcm_or_air_acceptance(self):
         for role in (0,1):
             r=child_install_observation(child_trace(role),role)

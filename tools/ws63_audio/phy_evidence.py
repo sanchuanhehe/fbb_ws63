@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 import re
 from pcm_profile import expected_wire, campaign_profile
-from secure_pcm_evidence import _row, campaign_child_epoch, child_install_observation
+from secure_pcm_evidence import _row, campaign_child_epoch, campaign_boot_epoch, child_install_observation
 from syncword_reference import encode, valid
-from pcm_observation_evidence import layered_pcm_observation
+from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation
 
 
 def field_observation(data, role):
@@ -63,14 +63,26 @@ def main():
         p.error('two explicit PSK4M candidate builds required; never infer the candidate from UART')
     boards={}
     for serial,b in expected.items():
+        role=b['node']-1;uart=args.run/(serial+'.uart.bin')
+        # Storage is a separate observation even if the later OPEN fails.
+        # Boot selection flags that failure; strict PHY/child still rejects it.
         try:
-            role=b['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
+            _,selection=campaign_boot_epoch(uart,campaign,role)
+            reset=uart.read_bytes()[selection['reset_offset']:]
+            storage=pcm_storage_observation(reset,b.get('pcm_pool_capacity_bytes',640))
+            storage['selection']=selection
+        except (ValueError,KeyError) as error:
+            storage={'observation_pass':False,'error':str(error),'full_acceptance':False}
+        try:
+            data,provenance=campaign_child_epoch(uart,campaign,role)
             boards[serial]=dict(field_observation(data,role),provenance=provenance,
                                 layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}
+        boards[serial]['storage']=storage
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
+    result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())
     directions=[]
     if (len(boards)==2 and all(b.get('layered_pcm',{}).get('accounting_consistent') for b in boards.values()) and
         {b['layered_pcm']['role'] for b in boards.values()}=={0,1} and

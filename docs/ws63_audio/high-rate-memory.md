@@ -128,3 +128,31 @@ node2只改--control-node，默认640B去掉--pcm-1440-pool。上述命令不烧
 `artifacts/ws63-audio/pool1440-evidence-20261104-r1/`，commit.txt定位实现。
 本小里程碑提交后再对两板正常烧录大池候选，用原320B参数检查实际栈/回收，
 不预写硬件成功，也不计1440B无线、低时延或AUTO完成。
+
+## 大池首轮硬件：OPEN失败，未进入PCM
+
+实现068ab978，两端应用包烧录/复位exit0：`flash-pool1440-{301,305}-20261104-r1`。
+沿用G305/T301，`control-pool1440-20261104-r1`完整45s观察（精确值在campaign.json）。
+源计划3s/320B/10ms，但实际两端submitted/received/consumed全部0；不能算大池PCM回归通过。
+两端STORAGE均报1440、TX8/RX12、capability=unchanged；独立storage_pair_match=true。
+该行在PCM BOOT之前，必须从已记录reset_offset窗口读取，不能从截断后的PCM slice搜索。
+
+G305：END fault=-7，native_retired0；CHANNEL_BUILD_RETIRED全部尚未安装/调度/消耗安全身份。
+PUBLICATION_GUARD checks0/stage0，PHY getter未执行成功（-3/default零值），因此没有定位到
+发布guard，也不能把零值当成真实radio clock/PHY。具体STALE来源尚未定因。
+T301：曾安装/调度成功，guard stage6、PHY mismatch0，随后随父链取消安全清理，END fault=-3。
+子crypto attempted/installed/retired各1、live_failures1/first=-9原样保留，不改成安全通过。
+
+两端FAULT_RETIRED的TXPD/缓冲/原生/公开队列0、REARM_POOLS credit2，最终parked；
+G没有构造原生对象，不能把native_retired0改成“成功退休”。实际Host阶段峰G2936、T3096，
+8192B栈、overflow0，只覆盖配置、失败OPEN及清理，没有稳态或高格式栈测量。
+原control总FAIL保留，PHY/正常子生命周期窄检也保持false。
+
+工具把“唯一reset/boot选择”和“成功子生命周期”分开：基础选择记录failure标志，
+STORAGE只观察已报告容量；原campaign_child_epoch仍严格拒绝control FAIL/异常。
+因此失败轮可记录容量而不能冒充PHY/PCM成功。29观测+12安全证据+4PHY工具测试通过。
+本轮失败和工具增量证据见`artifacts/ws63-audio/pool1440-hardware-evidence-20261104-r1/`。
+
+后续先定位构造前STALE。源码中还存在“先取now、再获取可能刷新的父参考、随后用旧now投影”
+的竞态候选，需先模型复现；本轮没有足够直接时间快照证明它就是当前硬件失败原因。
+不盲目重启重试、不放宽时间/父链准入，原生多SDU、高格式能力和AUTO继续未完成。

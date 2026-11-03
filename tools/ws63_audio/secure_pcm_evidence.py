@@ -112,8 +112,8 @@ def wrong_key_fault_exit_observation(data,role,target_role):
             'records':{**normal['records'],'fault_retired':retired,'control':control,'pools':pools,'rearm':rearm}}
 
 
-def campaign_child_epoch(uart, campaign, role):
-    """Explicit reset/unique-boot selection; retain raw hashes and all failures."""
+def campaign_boot_epoch(uart, campaign, role):
+    """Recorded reset/unique boot only; failure flag is NOT protocol acceptance."""
     from pcm_session_evidence import pcm_boot_epoch
     uart=Path(uart).resolve();campaign=Path(campaign).resolve()
     if type(role) is not int or role not in (0,1):raise ValueError('role must be G0/T1')
@@ -130,13 +130,20 @@ def campaign_child_epoch(uart, campaign, role):
     if start is None:raise ValueError('one PCM/control boot required after reset')
     marker=f'[AUDIOCTRL] BOOT ws63-audio-control-node-{role+1} '.encode()
     if marker not in data:raise ValueError('actual control node mismatch')
-    if any(tag in reset for tag in (b'[AUDIOCTRL] FAIL',b'APP|exception:',b'SP error!')):
-        raise ValueError('failure/exception in reset window')
     return data,{'serial':serial,'reset_offset':offset,'pcm_epoch_offset':offset+start,
         'uart_sha256':hashlib.sha256(raw).hexdigest(),
         'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest(),
         'selected_sha256':hashlib.sha256(data).hexdigest(),
-        'scope':'explicit recorded reset and unique boot; original UART/results preserved'}
+        'scope':'explicit recorded reset and unique boot; original UART/results preserved',
+        'has_failure_or_exception':any(tag in reset for tag in (b'[AUDIOCTRL] FAIL',b'APP|exception:',b'SP error!'))}
+
+
+def campaign_child_epoch(uart,campaign,role):
+    """Strict successful-lifetime selection; preserve the existing rejection."""
+    data,provenance=campaign_boot_epoch(uart,campaign,role)
+    if provenance.pop('has_failure_or_exception'):
+        raise ValueError('failure/exception in reset window')
+    return data,provenance
 
 
 def main():
