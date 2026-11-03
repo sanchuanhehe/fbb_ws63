@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline strict control-path checks; never promotes a control result to PCM."""
 import argparse
-from pcm_profile import selected,expected_wire,wire_matches,source_lead
+from pcm_profile import selected,expected_wire,wire_matches,source_lead,campaign_profile,format_contract
 from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation, radio_sync_observation, hci_timer_observation
 from service_config_evidence import config_checks, config_pair_matches
 from service_event_evidence import event_checks, event_pair_matches
@@ -11,6 +11,7 @@ from pcm_session_evidence import duration_observation, application_stop_checks, 
 from pcm_session_evidence import start_fault_observation
 from lifecycle_evidence import property_checks, property_pair_matches, service_db_checks, service_db_pair_matches, tx_timing_checks, pcm_source_checks, pcm_retirement_checks
 import json
+import hashlib
 from parent_timeout import timeout_observation
 from parent_update_evidence import update_observation
 from commissioning import protocol_checks, POLICY, open_timing_observation
@@ -91,6 +92,22 @@ def iob_reject_payload(instant, establish=False):
 
 def analyze(out, *, result_path=None):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
+    if any(b.get('pcm_1440_session_experiment',False) for b in manifest['expected_boards'].values()):
+        # The legacy aggregate embeds16bit capability/sample assumptions. Do
+        # not run it on24bit frames, silently skip its gates, or lose the report
+        # to an exception. The separately scoped observer has its own evidence.
+        campaign_profile(manifest['expected_boards'])
+        for serial,b in manifest['expected_boards'].items():
+            uart=out/(serial+'.uart.bin')
+            boards[serial]={'node':b['node'],'pcm_format':format_contract(b),
+                'checks':{'aggregate_format_coverage':False},'pass':False,
+                'uart_sha256':hashlib.sha256(uart.read_bytes()).hexdigest() if uart.exists() else None}
+        result={'scope':'1440B candidate capture retained; legacy16bit aggregate coverage is NOT implemented',
+            'pass':False,'analysis_supported':False,'full_acceptance':False,'boards':boards,
+            'public_pcm_pair_matches':None,'candidate_observer':'tools/ws63_audio/phy_evidence.py',
+            'reason':'Use separate explicit-format callback/CRC/resource observations; these do not satisfy aggregate M0-M5 acceptance.'}
+        destination=out/'control-result.json' if result_path is None else Path(result_path)
+        destination.write_text(json.dumps(result,indent=2)+'\n');return result
     for sn,expected in manifest['expected_boards'].items():
         period_us,size,experimental=selected(expected)
         lead_us=source_lead(expected)

@@ -2713,8 +2713,8 @@ campaign/UART files, output is JSON on stdout, with no device access. It checks
 unique complete task rows, integer widths, sample>=entry/reference and the
 current100ms reference age limit. Missing/unexecuted rows are not successful
 zero-clock measurements. Legacy register/control verdicts are unchanged.
-  python3 tools/ws63_audio/test_pcm_observation_evidence.py
-  python3 tools/ws63_audio/test_phy_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
 For an already indexed report, write a NEW output filename when replaying;
 do not overwrite the historical report to insert the extra observation.
 PCM标准配置表示层：
@@ -2730,4 +2730,23 @@ PCM标准配置表示层：
   test_host.py现有入口包含pcm1440_explicit_service_and_native_translation，完整core按
   独立1440B/secure/PSK4M/session ABI编译，不链接默认640B core。真实配置、公开数据生命周期
   与translate来自源码，transport/parent仅模型；不运行ROM、烧录或复位。
-  受控SDK/采集开关尚未接入。下一步与边界见docs/ws63_audio/pcm1440-single-sdu.md。
+  SDK/采集的显式开关及独立观察入口见下节，边界见docs/ws63_audio/pcm1440-single-sdu.md。
+
+1440B单SDU受控SDK/采集（48k24 mono10ms，非最终stereo5ms/AUTO）：
+  build_audio.py现有secure/PSK4M/pool/align4/layout/fresh-pair命令再加--pcm-1440-session。
+  依赖SDK本机工具链；构建不访问设备。完整示例、两端镜像哈希及限制见pcm1440-single-sdu.md。
+  manifest记录完整pcm_format和session flag；新构建默认清零该flag，不能由period或UART推断。
+  control_campaign.py沿用既有烧录身份、串口和OpenOCD依赖，执行两板nRESET与录制，
+  按完整格式/存储/安全依赖拒绝不一致；未适配GPIO/恢复/复用实验不能与该模式混用。
+  analyze_control.py对此显式高格式写analysis_supported=false/pass=false及UART哈希，
+  不运行未适配16bit假设，不丢失结果，也不改旧格式判据。综合M0-M5仍未覆盖。
+  独立只读工具：python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > NEW.json
+  输入campaign.json/两个UART及可选control-result；输出线包/原生/存储/正式回调观察JSON。
+  pcm1440_pair_observed仅要求本epoch的正式计数/格式及4个独立CRC见证，不是逐包完整抓取、
+  交付率/时延/安全/恢复验收。补零、原生错误、TX UNCONFIRMED、原总FAIL单列，不改标准PCM。
+  formal_callback_bytes_per_s_local_tcxo按本机TRACE区间算，仅为未校准本地观察率。
+  回归命令（均不访问设备）：
+    python3 -m unittest discover -s tools/ws63_audio -p test_pcm_profile.py
+    python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+    python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
+    /home/sanchuanhehe/.hs-fbb/venv/bin/python3 -m unittest discover -s tools/ws63_audio -p test_control_campaign.py

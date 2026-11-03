@@ -290,7 +290,7 @@ if("$ENV{WS63_AUDIO_PCM_GPIO_TRACE}" STREQUAL "1")
 endif()
 
 # Apply after ALL conditional sources have been appended: same private storage
-# ABI in core/platform/app. Service/radio remains320B in this pool experiment.
+# ABI in core/platform/app. Pool-only keeps320B; session is a separate opt-in.
 if("$ENV{WS63_AUDIO_PCM_1440_POOL}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1")
         message(FATAL_ERROR "1440B pool experiment requires explicit PSK4M entry")
@@ -298,6 +298,24 @@ if("$ENV{WS63_AUDIO_PCM_1440_POOL}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_1440_POOL=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_1440_POOL}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_FRESH_PAIR}" STREQUAL "1")
+        message(FATAL_ERROR "1440B session requires pool/PSK4M/secure/align4/layout/fresh-pair")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                WS63_AUDIO_PCM_1440_SESSION=1 WS63_AUDIO_PCM_1440_POOL=1
+                WS63_AUDIO_PCM_PSK4M=1 WS63_AUDIO_PCM_SECURE=1
+                WS63_AUDIO_PCM_TX_ALIGN4=1 WS63_AUDIO_PCM_LAYOUT_CAPTURE=1)
         endif()
     endforeach()
 endif()

@@ -1,4 +1,5 @@
 import unittest
+import re
 from pcm_observation_evidence import observation_checks, tx_raw_observation, connection_notification_observation, native_counter_observation
 from lifecycle_evidence import pcm_pdu_digest
 
@@ -34,7 +35,66 @@ class OpenPreflightObservation(unittest.TestCase):
         self.assertFalse(check(self.raw.replace(b'AUDIOPCM',b'AUDIOCTRL'),7,2)['record_available'])
 
 
+class Pcm1440Observation(unittest.TestCase):
+    fmt={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,
+         'channels':1,'signed_samples':1,'little_endian':1}
+    @staticmethod
+    def trace(role):
+        import struct,zlib
+        base=0x8002 if role==0 else 0x1001
+        lines=[b'[AUDIOPCM] FORMAT rate_hz=48000 bits=24 channels=1 signed=1 endian=LE bytes=1440 period_us=10000 pcm_1440_session=1 irq=0',
+               b'[AUDIOPCM] TRACE generation=7 origin_us=1000 end_us=3001000 samples=4 irq=0',
+               f'[AUDIOPCM] END node={role+1} fault=0 submitted=300 received=300 consumed=294 bad=0 duplicate=0 zero=1 irq=0'.encode(),
+               b'[AUDIOPCM] STATS rx_bytes=432000 tx_used=0 rx_used=0 credits=2']
+        for frame in range(4):
+            # Independent packing path: strip each LE32 container to3 bytes.
+            raw=b''.join(struct.pack('<I',base+frame*480+i)[:3] for i in range(480))
+            lines.append(f'[AUDIOPCM] SAMPLE seq={frame} frame={frame} bytes=1440 crc={zlib.crc32(raw):08x} quality=1 capture_us={1001+frame*10000} generation=7 irq=0'.encode())
+        return b'\n'.join(lines)+b'\n'
+
+    def test_real_format_counts_and_bounded_crc_witness_scope(self):
+        from pcm_observation_evidence import pcm1440_observation as check
+        for role in (0,1):
+            raw=self.trace(role);r=check(raw,role,self.fmt)
+            self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+            self.assertEqual(r['zero_filled'],1) # Exposed; NOT delivery/latency acceptance.
+            self.assertEqual(len(r['samples']),4)
+            self.assertEqual(r['formal_callback_bytes'],432000)
+            self.assertEqual(r['valid_consumed_business_bytes'],423360)
+            self.assertEqual(r['formal_callback_bytes_per_s_local_tcxo'],144000)
+            self.assertFalse(check(raw,1-role,self.fmt)['observation_pass'])
+        for fmt in (None,dict(self.fmt,bits=16),dict(self.fmt,channels=2),dict(self.fmt,signed_samples=True)):
+            with self.assertRaises(ValueError):check(self.trace(0),0,fmt)
+
+    def test_wrong_length_crc_identity_context_or_counter_cannot_pass(self):
+        from pcm_observation_evidence import pcm1440_observation as check
+        raw=self.trace(0)
+        changes=((b'bits=24',b'bits=16'),(b'endian=LE',b'endian=BE'),
+                 (b'pcm_1440_session=1',b'pcm_1440_session=0'),(b'bytes=1440',b'bytes=320'),
+                 (b'rx_bytes=432000',b'rx_bytes=431999'),(b'bad=0',b'bad=1'),
+                 (b'duplicate=0',b'duplicate=1'),(b'credits=2',b'credits=1'),
+                 (b'fault=0',b'fault=-7'),(b'consumed=294',b'consumed=301'),
+                 (b'seq=1',b'seq=0'),(b'frame=1',b'frame=0'),
+                 (b'frame=0',b'frame=524288'),(b'capture_us=1001',b'capture_us=999'),
+                 (b'quality=1',b'quality=8'),(b'irq=0',b'irq=1'),(b'samples=4',b'samples=3'))
+        for a,b in changes:self.assertFalse(check(raw.replace(a,b),0,self.fmt)['observation_pass'],(a,b))
+        for line in raw.splitlines(keepends=True):
+            self.assertFalse(check(raw+line,0,self.fmt)['observation_pass'])
+            self.assertFalse(check(raw.replace(line,b''),0,self.fmt)['observation_pass'])
+        sample=next(x for x in raw.splitlines(keepends=True) if b'SAMPLE seq=0' in x)
+        corrupt=re.sub(rb'crc=[0-9a-f]{8}',b'crc=00000000',sample)
+        self.assertFalse(check(raw.replace(sample,corrupt),0,self.fmt)['observation_pass'])
+
+
 class StorageObservation(unittest.TestCase):
+    def test_session_capability_is_explicit_and_cannot_pass_as_pool_only(self):
+        from pcm_observation_evidence import pcm_storage_observation as check
+        raw=b'[AUDIOPCM] STORAGE pcm_pool_max_sdu=1440 tx_slots=8 rx_slots=12 capability=pcm1440-experimental irq=0\n[AUDIOPCM] BOOT test\n'
+        self.assertTrue(check(raw,1440,'pcm1440-experimental')['observation_pass'])
+        self.assertFalse(check(raw,1440)['observation_pass'])
+        self.assertFalse(check(raw.replace(b'pcm1440-experimental',b'unchanged'),1440,'pcm1440-experimental')['observation_pass'])
+        with self.assertRaises(ValueError):check(raw,640,'pcm1440-experimental')
+
     def test_reported_capacity_is_separate_from_supported_format(self):
         from pcm_observation_evidence import pcm_storage_observation as check
         for capacity in (640,1440):

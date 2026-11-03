@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches,source_lead,capture_budget_ms
+from pcm_profile import dimensions,selected,paired,campaign_profile,expected_wire,wire_matches,source_lead,capture_budget_ms,format_contract
 from pcm_session_evidence import duration_observation,pcm_session_checks
 from pcm_recovery_evidence import _pcm_samples_valid
 from service_config_evidence import vectors,codec,qos
@@ -23,6 +23,64 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_1440_session_needs_full_format_and_matching_dependencies(self):
+        f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
+           'signed_samples':1,'little_endian':1}
+        b={'pcm_session_audit':True,'pcm_1440_session_experiment':True,'pcm_1440_pool_experiment':True,
+           'pcm_pool_capacity_bytes':1440,'pcm_psk4m_experiment':True,'pcm_secure_experiment':True,
+           'pcm_tx_align4_experiment':True,'pcm_layout_capture_experiment':True,'parent_fresh_pair_experiment':True,
+           'pcm_period_us':10000,'pcm_sdu_bytes':1440,'pcm_20ms_experiment':False,'pcm_format':f}
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        self.assertEqual(format_contract(b),f);self.assertEqual(dimensions(10000),320)
+        self.assertEqual(source_lead(b),5000)
+        changes=({'pcm_1440_session_experiment':False},{'pcm_1440_session_experiment':1},
+                 {'pcm_1440_pool_experiment':False},{'pcm_pool_capacity_bytes':640},
+                 {'parent_fresh_pair_experiment':False},{'pcm_session_audit':False},
+                 {'pcm_gpio_trace_experiment':True},{'pcm_sdu_bytes':320},
+                 {'pcm_period_us':20000},{'pcm_format':dict(f,bits=16)},
+                 {'pcm_format':dict(f,channels=2)},{'pcm_format':dict(f,signed_samples=True)})
+        for change in changes:
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**change)})
+        for key in ('pcm_format','pcm_period_us','pcm_sdu_bytes','pcm_20ms_experiment'):
+            missing=dict(b);del missing[key]
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':missing})
+        with self.assertRaises(ValueError):selected({'pcm_format':f})
+        word=expected_wire(10000,psk4m=True,pcm1440=True);v=int.from_bytes(word,'little')
+        self.assertEqual(len(word),56);self.assertEqual(int.from_bytes(word[8:10],'little'),26)
+        self.assertEqual((v>>240)&0xfff,1440);self.assertEqual((v>>252)&0xfff,1440)
+        self.assertEqual((v>>304)&0x7ff,1447);self.assertEqual((v>>326)&0x1ff,13)
+        self.assertNotEqual(word,expected_wire(10000,psk4m=True))
+        for kwargs in ({},{'psk4m':False},{'psk4m':True,'period_us':20000}):
+            with self.assertRaises(ValueError):expected_wire(10000,pcm1440=True,**kwargs)
+        # Explicit unsupported aggregate persists a FAIL report instead of
+        # throwing from16bit helpers or interpreting high-format PCM as16bit.
+        import tempfile,json
+        from pathlib import Path
+        from unittest.mock import patch
+        from analyze_control import analyze
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':{'a':dict(b,node=1),'b':dict(b,node=2)}}))
+            (path/'a.uart.bin').write_bytes(b'high-format capture fixture')
+            old=path/'control-result.json';old.write_text('historical result')
+            with patch('analyze_control.property_checks',side_effect=AssertionError('unadapted16bit helper')):
+                r=analyze(path,result_path=path/'separate-result.json')
+            self.assertFalse(r['pass']);self.assertFalse(r['analysis_supported']);self.assertFalse(r['full_acceptance'])
+            self.assertIsNone(r['public_pcm_pair_matches']);self.assertEqual(old.read_text(),'historical result')
+            self.assertIsNone(r['boards']['b']['uart_sha256'])
+            self.assertIsNotNone(r['boards']['a']['uart_sha256'])
+            self.assertEqual(json.loads((path/'separate-result.json').read_text()),r)
+
+    def test_1440_build_rejects_incomplete_mode_before_any_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for args in ([],['--pcm-1440-pool'],['--pcm-1440-pool','--pcm-psk4m']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused','--pcm-1440-session']+args),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_large_storage_is_explicit_and_not_a_large_radio_sdu(self):
         b={'pcm_secure_experiment':True,'pcm_layout_capture_experiment':True,
            'pcm_tx_align4_experiment':True,'pcm_psk4m_experiment':True,

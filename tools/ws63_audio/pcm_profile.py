@@ -7,13 +7,33 @@ def dimensions(period_us=10000):
 
 
 def selected(expected):
+    large=expected.get('pcm_1440_session_experiment',False)
+    if type(large) is not bool:raise ValueError('explicit boolean1440B session selection required')
     keys=('pcm_period_us','pcm_sdu_bytes','pcm_20ms_experiment')
-    if not any(k in expected for k in keys):return 10000,320,False
+    if not any(k in expected for k in keys):
+        if large or 'pcm_format' in expected:raise ValueError('complete PCM profile/format required')
+        return 10000,320,False
     if not all(k in expected for k in keys):raise ValueError('incomplete PCM build profile')
     p,n,x=(expected[k] for k in keys)
-    if type(n) is not int or type(x) is not bool or n!=dimensions(p) or x!=(p==20000):
+    if type(n) is not int or type(x) is not bool or type(p) is not int or n!=(1440 if large else dimensions(p)) or x!=(p==20000) or large and p!=10000:
         raise ValueError('PCM build size/period/experimental flag mismatch')
+    fmt=_format(p,n,large)
+    if 'pcm_format' in expected:
+        value=expected['pcm_format']
+        if type(value) is not dict or value!=fmt or any(type(v) is not int for v in value.values()):
+            raise ValueError('PCM format contract mismatch')
+    elif large:raise ValueError('explicit1440B format contract required')
     return p,n,x
+
+
+def _format(period,size,large):
+    return {'sample_rate_hz':48000 if large else 16000,'interval_us':period,'sdu_bytes':size,
+            'bits':24 if large else 16,'channels':1,'signed_samples':1,'little_endian':1}
+
+
+def format_contract(expected):
+    period,size,_=selected(expected)
+    return _format(period,size,expected.get('pcm_1440_session_experiment',False))
 
 
 def source_lead(expected):
@@ -70,6 +90,11 @@ def campaign_profile(expected,peer_reset=False):
         any(type(v) is not int or v!=(1440 if large else 640) for v,large in zip(capacities,pools)) or
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
+    sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
+    if (sessions[0]!=sessions[1] or sessions[0] and
+        (not all(pools) or not all(psk) or not all(fresh) or any(gpio) or
+         any(b.get('pcm_session_audit') is not True for b in expected.values()))):
+        raise ValueError('1440B session requires matching explicit format/pool/PSK4M/fresh-pair builds')
     if any(type(v) is not bool for v in security) or security[0]!=security[1]:
         raise ValueError('matching explicit PCM security profiles required')
     if security[0] and (profile[2] or peer_reset or any(b.get(k) for b in expected.values()
@@ -119,16 +144,18 @@ def capture_budget_ms(expected):
     return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
-def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456):
+def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
     """
-    n=dimensions(period_us);offset=23 if period_us==10000 else 44
+    if type(pcm1440) is not bool or pcm1440 and (not psk4m or period_us!=10000):
+        raise ValueError('1440B wire requires explicit10ms PSK4M selection')
+    n=1440 if pcm1440 else dimensions(period_us);offset=23 if period_us==10000 else 44
     if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
     if type(psk4m) is not bool or type(logical_id) is not int or not 0<logical_id<=0xffffff:
         raise ValueError('explicit radio selection and24bit PID required')
     if psk4m and period_us!=10000:raise ValueError('PSK4M comparison only10ms')
-    if psk4m:offset=4
+    if psk4m:offset=13 if pcm1440 else 4
     frame,bandwidth,pilot=(1,2,2) if psk4m else (0,0,3)
     fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(offset*2,16),(125,16),(125,16),(1,8),
         (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),

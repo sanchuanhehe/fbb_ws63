@@ -19,6 +19,18 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_1440_wire_requires_explicit_selection_and_formal_format_witness(self):
+        from test_pcm_observation_evidence import Pcm1440Observation
+        raw,_,ready=fixture(0)
+        large=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                            expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode())
+        data=raw.replace(ready,large)+Pcm1440Observation.trace(0)
+        r=field_observation(data,0,True,Pcm1440Observation.fmt)
+        self.assertTrue(r['register_observation_pass']);self.assertTrue(r['pcm1440']['observation_pass'])
+        self.assertFalse(field_observation(data,0)['register_observation_pass'])
+        r=field_observation(data.replace(b'bits=24',b'bits=16'),0,True,Pcm1440Observation.fmt)
+        self.assertTrue(r['register_observation_pass']);self.assertFalse(r['pcm1440']['observation_pass'])
+
     def test_preflight_observation_stays_separate_from_legacy_register_verdict(self):
         raw,_,_=fixture(0);r=field_observation(raw,0)
         self.assertTrue(r['register_observation_pass']);self.assertFalse(r['open_preflight']['record_available'])

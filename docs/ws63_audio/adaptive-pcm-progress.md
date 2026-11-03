@@ -286,3 +286,11 @@ dfab39dd新候选已交换至G301/T305：45.144224s观察含3s源，正式RX299/
 内容/重复0，原生错误1/0、补零1/0；TX300/306全部退休/取出但仍UNCONFIRMED。
 正常终止且所列资源归零/credit2，Host峰各3080、overflow0。独立preflight观察两端通过，
 没有撞到快照更新竞态，不定因旧失败；原control FAIL保留。详见high-rate-memory.md。
+
+
+P2显式1440B中间候选的软件入口已接入：48k24 mono10ms/100SDU/s保持new1/flush1，
+V6双向13槽，完整FORMAT/manifest依赖校验；76工具模型、两端SDK及随后关闭开关的320B
+回归构建通过。独立观察核对正式回调计数及四条24bit CRC，旧综合覆盖明确unsupported/FAIL，
+不运行未适配16bit假设；旧320B原结果完全相同。静态OPEN2608B/SRAM119404B，未测新水位。
+这只是单SDU尺寸中间步骤，未计最终stereo5ms/30ms或真实AUTO。提交后才开始两板验证。
+构建哈希、原始失败、复现及未覆盖项见pcm1440-single-sdu.md的B节。

@@ -129,6 +129,8 @@ def main():
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),
                       'pcm_1440_pool_experiment':m.get('pcm_1440_pool_experiment',False),
+                      'pcm_1440_session_experiment':m.get('pcm_1440_session_experiment',False),
+                      **({'pcm_format':m['pcm_format']} if 'pcm_format' in m else {}),
                       'pcm_pool_capacity_bytes':m.get('pcm_pool_capacity_bytes',640),
                       'pcm_wrong_key_role':m.get('pcm_wrong_key_role'),
                       'pcm_tx_align4_experiment':m.get('pcm_tx_align4_experiment',False),

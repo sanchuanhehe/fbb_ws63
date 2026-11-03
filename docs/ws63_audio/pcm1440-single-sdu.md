@@ -7,7 +7,7 @@
 ## A：准入、协议字段和完整 core 模型
 
 新增私有编译开关`WS63_AUDIO_PCM_1440_SESSION=1`。依赖显式1440B池、secure和PSK4M，
-本阶段只由隔离CMake测试启用；SDK构建/采集入口尚未开放它，未生成/烧录高格式固件。
+A阶段只由隔离CMake测试启用；B阶段新增显式SDK/采集入口，分开记录如下。
 默认源码路径保持旧能力，普通1440B pool-only构建仍发送320B。
 
 | 项目 | 本候选的明确选择 |
@@ -72,3 +72,50 @@ FORMAT另报rate/bits/channels/bytes/period与显式开关；不继续写“capa
    安全、flush实参语义、收集/供给相位及逐帧期限，然后接真实planner/变更事务/AUTO。
 
 B/C及1440B空口尚未通过。停止/异常/安全/SLE/长测及最终48k24 stereo5ms/30ms要求继续未完成。
+
+## B：显式SDK与独立观察工具（2026-11-04）
+
+基于f641f7d8，把--pcm-1440-session接到既有build_audio.py。必须同时选pool、PSK4M、
+secure、align4、layout、fresh-pair；不允许尚未适配的GPIO、20ms、恢复或复用fixture。
+最后一段component规则在所有条件源追加后统一宏，避免core/platform/app池ABI不一致。
+默认构建清零session宏；pool-only保持320B。构建器检查V6候选名、FORMAT标记、实际
+pool getter；清单新增显式flag及七字段pcm_format，不从“10ms”猜测格式。
+
+control_campaign在设备操作前核对两端完整格式和依赖。旧综合analyze_control内嵌16bit
+能力/样本假设，初次合成负例复放暴露unknown capability maximum异常（原堆栈保留）；
+现在对此显式模式产生analysis_supported=false/pass=false结果及UART哈希，不调用旧
+16bit检查器。其余旧格式走原路径，320B历史结果逐字段相同，原结果不覆盖。
+这是综合证据覆盖边界，不是把当前候选改成通过。
+
+phy_evidence复用已有只读观察器，显式选择V6独立wire向量、STORAGE能力token及24bit
+单声道正式回调观察。FORMAT/TRACE/END/STATS必须唯一完整，正式字节数与回调数×1440
+一致、公开池0/credit2；首四条正式SAMPLE按独立Python紧凑24bit生成器核CRC并绑定
+代次/序号/本地时间窗。固件仍逐帧逐字节验证；离线独立载荷证据只有四帧，不能宣称抓取
+了全部载荷。补零、RX错误、TX UNCONFIRMED及层次对账另列，不计入成功消费。
+本地callback_bytes/TRACE区间速率仅为未校准TCXO观察率，不是稳态吞吐或跨端时延。
+
+工具验证：76项（profile28、observation34、PHY6、campaign8）通过。合成负例将实际
+320B旧UART与1440B元数据配对，wire/storage/正式1440B观察全部为false；不是新硬件。
+之前直接执行无main的test_pcm_profile.py所得空日志不计测试；r6均使用unittest discover。
+旧observation r3的fixture漏import re失败、第一高格式构建守卫失败及异常堆栈全部保留。
+
+| 构建目录，均在artifacts/ws63-audio | signed SHA-256 | 清单核对 |
+|---|---|---|
+| build-pcm1440-session-node1-20261104-r2 | 46408a1881238d8b0adfada9a70bc4a88d8c02b3a94c618fe8e21118be975b74 | 373/373 |
+| build-pcm1440-session-node2-20261104-r1 | eac659380ea40a2a2740b4b00b0f748d5c7e7ce21bf91742aa078fef913da3b0 | 375/375 |
+| build-pcm1440-session-default-node1-20261104-r1，关闭session、大池320B | 1e79b12cc6fe63fbd512c932c6b6518f00a514bd89477bef9f1f98b8f154b50a | 427/427 |
+
+首个node1 r1已链接V6，但构建器仍期待V5而中止，未产生已接受manifest；shared输出已在
+下一构建前保存到linked-candidate。修复仅把显式高格式映射到V6，不放宽链接守卫。
+新高格式静态审计stack-pcm1440-session-node1-20261104-r1：所选OPEN2608B、组件
+SRAM输入119404B（可写119390B），代码/只读139105B另计；不含完整ROM/间接调用/
+上下文/动态/EM，不是新硬件水位。
+
+复现高格式SDK（N=1/2，用不同NEW名字，串行构建）：
+```
+TMPDIR="$PWD/artifacts/ws63-audio/native-start-milestone/tmp" python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --pcm-secure --pcm-layout-capture --pcm-tx-align4 --parent-fresh-pair --pcm-playout-tracking --pcm-duration-ms 3000 --parent-timeout-ms 2000 --iob-open-lead-events 20 --startup-policy ready-gate --pcm-psk4m --pcm-1440-pool --pcm-1440-session
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > NEW.json
+```
+构建/离线观察均不操作设备。烧录复位仍使用既有serial_flash.py/control_campaign.py及原授权。
+B源码、失败、测试、三套构建/ELF/map和索引在pcm1440-session-tools-evidence-20261104-r1；
+commit.txt记录提交。B提交时尚未烧录新候选；C两板正式验证继续执行，不能借用旧320B结果。

@@ -1464,3 +1464,10 @@ step求模索引、逐字节验证，历史高水位改uint32；真实源按数�
 回调、消费及停止，native translate验证双G/T和父资源；143默认/144大池ASan+UBSan组。
 只构建默认320B node1作SDK回归，未启用新模式SDK/采集/板。下一步接显式构建/manifest/
 独立24bit证据工具后真机；不是1440B无线或最终双声道/AUTO通过。详见pcm1440-single-sdu.md。
+
+2026-11-04 P2显式1440B SDK/观察入口：mono48k24/10ms，不代替最终stereo5ms/AUTO。
+76工具模型、两端高格式SDK和关闭session后的320B构建通过；旧综合16bit假设明确不覆盖，
+输出unsupported/FAIL，独立wire/storage/正式回调CRC观察不升级总验收。原始异常/构建失败/
+历史FAIL均保留，静态OPEN2608B/SRAM119404B非硬件水位。先本地提交，再烧录做正式双向
+回调及角色交换，后续多SDU/组安全计数、planner实际初选/运行中切换及M0～M5仍未完成。
+证据与命令：pcm1440-single-sdu.md B节，pcm1440-session-tools-evidence-20261104-r1。

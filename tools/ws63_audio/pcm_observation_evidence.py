@@ -33,19 +33,76 @@ def pcm_open_preflight_observation(data,generation,epoch):
             'full_acceptance':False}
 
 
-def pcm_storage_observation(reset_data,capacity):
+def pcm_storage_observation(reset_data,capacity,capability='unchanged'):
     """Task storage report precedes PCM BOOT; caller supplies recorded reset window."""
     from secure_pcm_evidence import _row
     if type(capacity) is not int or capacity not in (640,1440):raise ValueError('explicit storage capacity required')
+    if capability not in ('unchanged','pcm1440-experimental') or capability!='unchanged' and capacity!=1440:
+        raise ValueError('explicit storage/capability selection required')
     r=_row(reset_data,'STORAGE','pcm_pool_max_sdu tx_slots rx_slots irq','PCM')
     boot=reset_data.find(b'[AUDIOPCM] BOOT ');position=reset_data.find(b'[AUDIOPCM] STORAGE ')
     checks={'one_record':r is not None,'single_boot_after_storage':
         reset_data.count(b'[AUDIOPCM] BOOT ')==1 and 0<=position<boot,
         'reported_storage_matches':bool(r and r['pcm_pool_max_sdu']==capacity and
-            r['tx_slots']==8 and r['rx_slots']==12 and r['irq']==0 and r.get('capability')=='unchanged')}
+            r['tx_slots']==8 and r['rx_slots']==12 and r['irq']==0 and r.get('capability')==capability)}
     return {'scope':'reported task storage ABI in recorded reset epoch only; NOT allocation bounds, free slots, image attestation or radio capability',
             'record_available':r is not None,'observation_pass':all(checks.values()),
             'checks':checks,'record':r,'full_acceptance':False}
+
+
+def pcm1440_observation(data,role,expected_format):
+    """Formal callback counts + four CRC witnesses, NOT full RF acceptance."""
+    import zlib
+    from secure_pcm_evidence import _row
+    contract={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,
+              'channels':1,'signed_samples':1,'little_endian':1}
+    if (type(role) is not int or role not in (0,1) or type(expected_format) is not dict or
+        expected_format!=contract or any(type(v) is not int for v in expected_format.values())):
+        raise ValueError('explicit mono48k24/10ms/1440B metadata required')
+    tags={'FORMAT':'rate_hz bits channels signed bytes period_us pcm_1440_session irq',
+          'TRACE':'generation origin_us end_us samples irq',
+          'END':'node fault submitted received consumed bad duplicate zero irq',
+          'STATS':'rx_bytes tx_used rx_used credits'}
+    records={k:_row(data,k,v,'PCM') for k,v in tags.items()}
+    pattern=rb'^\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=(\d+) crc=([0-9a-f]{8}) quality=(\d+) capture_us=(\d+) generation=(\d+) irq=0\r?$'
+    raw=re.findall(pattern,data,re.M);samples=[]
+    for seq,frame,length,crc,quality,at,gen in raw:
+        seq,frame,length,quality,at,gen=map(int,(seq,frame,length,quality,at,gen))
+        base=0x8002 if role==0 else 0x1001
+        # Independent Python byte packing; no call to firmware's generator or
+        # inverse. Body size is fixed by the explicit mono candidate contract.
+        first=base+frame*480
+        crc_expected=zlib.crc32(b''.join(((first+i)&0xffffff).to_bytes(3,'little') for i in range(480)))
+        samples.append({'sequence':seq,'frame':frame,'bytes':length,'quality':quality,'capture_us':at,
+                        'generation':gen,'crc':int(crc,16),'expected_crc':crc_expected})
+    checks={'complete_single_records':all(r is not None for r in records.values()),
+            'format_matches':False,'formal_counts_and_pool_drain':False,'trace_identity':False,
+            'four_callback_crc_witnesses':False}
+    if checks['complete_single_records']:
+        f,t,e,s=(records[k] for k in tags)
+        checks['format_matches']=all(f[k]==v for k,v in {'rate_hz':48000,'bits':24,'channels':1,'signed':1,
+            'bytes':1440,'period_us':10000,'pcm_1440_session':1,'irq':0}.items()) and f.get('endian')=='LE'
+        checks['formal_counts_and_pool_drain']=(e['node']==role+1 and e['fault']==e['bad']==e['duplicate']==e['irq']==0 and
+            4<=e['received']<2**32 and 0<e['consumed']<=e['received'] and 0<e['submitted']<2**32 and
+            0<=e['zero']<2**32 and s['rx_bytes']==e['received']*1440 and s['tx_used']==s['rx_used']==0 and s['credits']==2)
+        checks['trace_identity']=(0<t['generation']<2**32 and 0<t['origin_us']<t['end_us']<2**64 and t['samples']==4 and t['irq']==0)
+        checks['four_callback_crc_witnesses']=(len(samples)==len(re.findall(rb'\[AUDIOPCM\] SAMPLE ',data))==4 and
+            len({(x['generation'],x['sequence']) for x in samples})==4 and
+            len({x['frame'] for x in samples})==4 and all(
+                x['generation']==t['generation'] and 0<=x['sequence']<65536 and 0<=x['frame']<524288 and
+                x['bytes']==1440 and 0<=x['quality']<=2 and t['origin_us']<=x['capture_us']<=t['end_us'] and
+                x['crc']==x['expected_crc'] for x in samples))
+    format_counts=checks['format_matches'] and checks['formal_counts_and_pool_drain']
+    elapsed=records['TRACE']['end_us']-records['TRACE']['origin_us'] if checks['trace_identity'] else None
+    callback_bytes=records['STATS']['rx_bytes'] if format_counts else None
+    return {'scope':'single formal1440B callback epoch, application byte/error counts and four independent CRC witnesses; NOT every payload capture, latency, delivery-rate, security or M5 acceptance',
+            'observation_pass':all(checks.values()),'checks':checks,'records':records,'samples':samples,
+            'formal_callback_bytes':callback_bytes,
+            'valid_consumed_business_bytes':records['END']['consumed']*1440 if format_counts else None,
+            'local_trace_elapsed_us':elapsed,
+            'formal_callback_bytes_per_s_local_tcxo':callback_bytes*1000000/elapsed if elapsed and callback_bytes is not None else None,
+            'rate_scope':'callback bytes over this board\'s TRACE interval; nominal uncalibrated local TCXO, not steady-state/RF throughput or cross-board time',
+            'zero_filled':records['END']['zero'] if records['END'] else None,'full_acceptance':False}
 
 
 def layered_pcm_observation(data, role):
