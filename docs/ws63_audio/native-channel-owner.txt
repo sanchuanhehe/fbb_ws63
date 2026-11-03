@@ -112,3 +112,48 @@ keeps the association per standard. No diagnostic side effect may stand in for
 these outcomes. Then connect public continuous PCM and proceed with M3-M5.
 IND/shared ACK flow control, encrypted traffic, resource/loss root causes,
 calibrated latency, recovery, continuous tests and full ordinary SLE stay open.
+2026-11-04 OPEN parent-snapshot clock ordering (model/build milestone)
+------------------------------------------------------------------
+Current source is well beyond the original bridge described below; older
+sections retain their original evidence scope. After d6a7cc0c's failed pool1440
+hardware OPEN, independent model reproduction found a clock-order defect:
+work() saved now before ws63_native_llcp_parent(), whose snapshot can advance
+reference.observed_us. Passing that old now to audio_radio_project() correctly
+rejects the apparently future reference. Reproduction used the real time
+projector: entry100, observed105, actual105, translate100 => AUDIO_E_STALE(-7).
+Only native_channel_lifecycle_owner failed; the other140 groups passed. This
+proves a source/model defect, NOT the specific cause of the historical hardware
+failure (that run has no preflight timestamp snapshot).
+
+Now sample TCXO after successful parent capture and recheck the ORIGINAL
+absolute1.5s deadline before identity/translation. No deadline restart, relaxed
+reference age, future-time allowance, automatic key reuse or radio change.
+Genuinely future/stale references remain rejected; capture crossing the original
+deadline cannot start the scheduler. Transactional failed open remains unchanged.
+
+The owner keeps only its last successful capture's entered/observed/sampled
+local times, reference sequence, check count and translation result (40B).
+OPEN_PREFLIGHT prints once with the existing PSK4M terminal task report: no ISR
+printing, per-frame logging or app execution. checks0 means not executed. These
+are one board's local times, not cross-board latency or an air success result.
+Passing preflight does not prove the later native publication guard passed.
+
+Evidence (all under artifacts/ws63-audio):
+- host-parent-snapshot-repro-20261104-r1: intentional failure retained.
+- host-parent-snapshot-fix-20261104-r1:141/141 ASan+UBSan,1440B pool.
+- host-parent-snapshot-default-20261104-r1:140/140 ASan+UBSan,640B pool.
+- build-parent-snapshot-node{1,2}-20261104-r1: SDK builds; exact signed hashes
+  and manifests in parent-snapshot-evidence-20261104-r1/summary.json.
+- stack-parent-snapshot-node1-20261104-r1: selected OPEN2624B unchanged,
+  component SRAM119404B (+40), writable119390B; code/readonly137949B separate.
+  No complete ROM/indirect/context stack bound or hardware water mark inferred.
+- parent-snapshot-evidence-20261104-r1/index.json: immutable source/log hashes;
+  commit.txt identifies this local implementation milestone.
+
+Reproduce without devices:
+ python3 tools/ws63_audio/test_host.py NEW --sanitize --pool-1440
+ python3 tools/ws63_audio/test_host.py OTHER --sanitize
+Build/stack commands and original command lines are in the indexed manifests.
+New hardware is not yet claimed by this section. Keep320B/10ms/60ms as control;
+pool capacity is not1440B radio support,48k24 or AUTO completion. The current
+high-rate/adaptive goal and M0-M5 security/recovery/SLE/long tests stay active.

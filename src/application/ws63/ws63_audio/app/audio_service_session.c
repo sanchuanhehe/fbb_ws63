@@ -605,6 +605,10 @@ static __attribute__((noinline)) void phy_report_once(void)
     static uint32_t generation,epoch;
     if(generation==channel.generation && epoch==channel.native.epoch)return;
     generation=channel.generation;epoch=channel.native.epoch;
+    const ws63_channel_preflight *f=&channel.native.preflight;
+    osal_printk("[AUDIOPCM] OPEN_PREFLIGHT generation=%u epoch=%u checks=%u reference=%u entered_us=%llu observed_us=%llu sampled_us=%llu result=%d irq=%d\r\n",
+        generation,epoch,f->checks,f->reference,(unsigned long long)f->entered_us,
+        (unsigned long long)f->observed_us,(unsigned long long)f->sampled_us,f->result,osal_in_interrupt());
     const ws63_native_iob_build *b=&channel.native.build;
     ws63_iob_phy_observation phy={0};
     audio_result phr=ws63_native_iob_phy_read(b->handle,channel.generation,&phy);

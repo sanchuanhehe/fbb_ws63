@@ -75,15 +75,32 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
         audio_result r=ws63_native_llcp_parent(c->acb,c->generation,&current);
         if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return failed(c,r);
+        /* Capture can refresh observed_us after work's entry clock. Use a
+         * subsequent local sample for validation, without extending OPEN's
+         * original absolute deadline or accepting genuinely future time. */
+        c->preflight.entered_us=now;
+        now=uapi_tcxo_get_us();
+        c->preflight.observed_us=current.reference.observed_us;
+        c->preflight.sampled_us=now;
+        c->preflight.reference=current.reference.sequence;
+        if(c->preflight.checks!=UINT32_MAX)++c->preflight.checks;
+        if(now>=c->deadline_us) {
+            c->preflight.result=AUDIO_E_TIMEOUT;
+            return failed(c,AUDIO_E_TIMEOUT);
+        }
         /* The same parent identity must survive between request and execution.
          * Map/time may advance normally; translate rechecks live admission. */
         if(current.reference.role!=c->parent.reference.role || current.address_type!=c->parent.address_type ||
-            memcmp(current.peer,c->parent.peer,6))return failed(c,AUDIO_E_STALE);
+            memcmp(current.peer,c->parent.peer,6)) {
+            c->preflight.result=AUDIO_E_STALE;
+            return failed(c,AUDIO_E_STALE);
+        }
 #ifdef WS63_AUDIO_PCM_SECURE
         r=ws63_native_iob_translate_owned(&c->wire,&current,now,c->crypto_epoch,&c->plan);
 #else
         r=ws63_native_iob_translate(&c->wire,&current,now,&c->plan);
 #endif
+        c->preflight.result=r;
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return failed(c,r);
         c->parent=current;

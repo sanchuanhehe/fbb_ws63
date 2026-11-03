@@ -11,6 +11,13 @@
 typedef enum { WS63_CHANNEL_EMPTY, WS63_CHANNEL_OPENING, WS63_CHANNEL_ACQUIRING,
     WS63_CHANNEL_LINK_READY, WS63_CHANNEL_STOPPING, WS63_CHANNEL_CLOSED,
     WS63_CHANNEL_FAULTED } ws63_channel_state;
+/* Last successful parent capture at OPEN preflight. Bounded owner storage;
+ * checks==0 means not executed, not a measured zero clock or radio result. */
+typedef struct {
+    uint64_t entered_us,observed_us,sampled_us;
+    uint32_t checks,reference;
+    audio_result result;
+} ws63_channel_preflight;
 typedef struct {
     ws63_channel_state state;
     long task;
@@ -25,6 +32,7 @@ typedef struct {
     ws63_native_iob_start_plan plan;
     ws63_native_iob_build build;
     ws63_native_iob_observation observation;
+    ws63_channel_preflight preflight;
 } ws63_native_channel;
 
 /* Copy negotiated inputs and reserve this owner; no native construction yet.

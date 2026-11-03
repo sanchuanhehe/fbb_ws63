@@ -2695,3 +2695,13 @@ EM块尺寸（仅停止实验后的已知空闲板，不能用于正在运行的
   expected/projected coarse/fine相同、reference不倒退、实际clock/anchor/lead可复算。
   reference_advance_exercised单独报告，避免偶然成功被误记为参考推进缺陷已覆盖。
   同时保留正式应用样本配对结果和原控制总结果；字段通过不覆盖原生RX错误/补零。
+OPEN preflight clock-order regression (2026-11-04)
+test_host.py NEW --sanitize [--pool-1440] exercises the real radio time projector
+inside native_channel_lifecycle_owner, with parent capture advancing TCXO,
+original-deadline crossing and genuinely future/old references. Host tools do
+not touch devices. build_audio.py/stack_audit.py remain the existing build/audit
+entry points; outputs go to artifacts/ws63-audio/NEW, never source directories.
+PSK4M firmware OPEN_PREFLIGHT is a bounded owner snapshot, reported once from
+the terminal Host task path; checks0 means unexecuted. It is neither a radio
+completion nor calibrated cross-board time. No new flashing/reset entry point.
+See docs/ws63_audio/native-channel-owner.txt for scope, evidence and commands.

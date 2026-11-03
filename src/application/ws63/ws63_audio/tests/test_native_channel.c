@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 static uint64_t now;
+static uint64_t parent_delay,reference_future,last_translate_time;
+static int check_projection,refresh_stamp;
 static long tid=15;
 static int irq,live,tx_attached,parent_alive=1,valid_frame,retain,close_in_poll,crypto_consumed;
 static unsigned starts,stops,unbinds;
@@ -22,10 +24,21 @@ void *lm_comm_get_desc_env(uint16_t h) { return evt_task_comm_env_get(h); }
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t gen)
 { assert(acb==1 && gen==11);return parent_alive; }
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
-{ assert(acb==1 && gen==11);if(parent_result)return parent_result;*out=parent;return AUDIO_OK; }
+{
+    assert(acb==1 && gen==11);if(parent_result)return parent_result;
+    now+=parent_delay;
+    if(refresh_stamp)parent.reference.observed_us=now+reference_future;
+    *out=parent;return AUDIO_OK;
+}
 audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,ws63_native_iob_start_plan *out)
 {
-    assert(w->first_sdu==320 && p->acb==1 && t==now);
+    assert(w->first_sdu==320 && p->acb==1 && (check_projection || t==now));
+    last_translate_time=t;
+    if(check_projection) {
+        audio_radio_instant projected;
+        audio_result r=audio_radio_project(&p->reference,11,t,1100,0,&projected);
+        if(r!=AUDIO_OK)return r;
+    }
     if(translate_result)return translate_result;
     memset(out,0,sizeof(*out));out->config.generation=11;return AUDIO_OK;
 }
@@ -57,6 +70,7 @@ static void reset(ws63_native_channel *c)
     starts=stops=unbinds=0;crypto_consumed=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
+    parent_delay=reference_future=last_translate_time=0;check_projection=refresh_stamp=0;
 }
 static void open_ready(ws63_native_channel *c)
 {
@@ -67,6 +81,37 @@ static void open_ready(ws63_native_channel *c)
 int main(void)
 {
     ws63_native_channel c;reset(&c);
+    /* Reproduce actual time validation, not a mock accepting a future cache
+     * observation. Parent capture may advance TCXO after poll's entry clock. */
+    parent.reference=(audio_radio_reference){.generation=11,.sequence=1,.remote_tick=1000,
+        .local_tick=1000,.interval_ticks=80,.observed_us=now};
+    assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+    parent_delay=5;refresh_stamp=check_projection=1;
+    audio_result timing=ws63_native_channel_poll(&c);
+    if(timing!=AUDIO_E_BUSY)fprintf(stderr,"parent snapshot timing: translate_now=%llu reference_observed=%llu actual_now=%llu result=%d\n",
+        (unsigned long long)last_translate_time,(unsigned long long)parent.reference.observed_us,(unsigned long long)now,timing);
+    assert(timing==AUDIO_E_BUSY && starts==1 && c.owned);
+    assert(last_translate_time==105 && c.preflight.checks==1 && c.preflight.reference==1 &&
+        c.preflight.entered_us==100 && c.preflight.observed_us==105 &&
+        c.preflight.sampled_us==105 && c.preflight.result==AUDIO_OK);
+    /* Crossing the original absolute deadline while capturing a parent must
+     * not grant a fresh deadline or start the native scheduler. */
+    reset(&c);assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+    uint64_t original_deadline=c.deadline_us;
+    parent_delay=c.deadline_us-now+1;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_TIMEOUT && !starts);
+    assert(c.deadline_us==original_deadline && c.preflight.result==AUDIO_E_TIMEOUT);
+    /* Fresh clock sampling still rejects genuinely future/old references. */
+    for(unsigned stale=0;stale<2;stale++) {
+        reset(&c);assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+        parent.reference=(audio_radio_reference){.generation=11,.sequence=1,.remote_tick=1000,
+            .local_tick=1000,.interval_ticks=80,.observed_us=1};
+        check_projection=1;parent_delay=stale?100001:5;
+        refresh_stamp=!stale;reference_future=1;
+        assert(ws63_native_channel_poll(&c)==AUDIO_E_STALE && !starts);
+        assert(c.preflight.result==AUDIO_E_STALE);
+    }
+    reset(&c);
     const audio_result transient[]={AUDIO_E_BUSY,AUDIO_E_STALE};
     for(unsigned i=0;i<2;i++)for(int consumed=0;consumed<2;consumed++) {
         reset(&c);assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);

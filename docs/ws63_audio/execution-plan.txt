@@ -1431,3 +1431,7 @@ one nativeRX0x8081 (event8) requiring investigation. Evidence and exact hashes,
 counts, uncertainty and reproduction in external-pcm-timing.md and
 gpio-pcm-hardware-evidence-20261104-r1. Goal remains ACTIVE; continue secure
 protocol/recovery/ordinarySLE and full timing/long-run work, not codec expansion.
+2026-11-04 OPEN时间顺序已独立复现并修复：父快照后取TCXO，保留原绝对期限/陈旧检查，
+40B有界preflight快照。141大池/140默认主机组和两端SDK通过；OPEN2624B、SRAM119404B。
+原大池硬件STALE无该快照，尚不能定因；下一步提交后按320B/10ms/60ms烧录回归。
+未开放1440B无线/48k24/AUTO，goal ACTIVE。证据见native-channel-owner.txt新增日期节。
