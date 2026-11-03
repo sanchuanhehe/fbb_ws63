@@ -299,6 +299,15 @@ def analyze(out, *, result_path=None):
         if expected.get('pcm_secure_experiment'):
             checks['secure_pcm_acceptance_implemented']=False
             boards[sn]['secure_pcm_scope']='Experimental capture only; secure wire/install/MIC observation not yet integrated; retain legacy checks without waiving any gate'
+        if expected.get('parent_fresh_pair_experiment') or b'[AUDIOCTRL] SECURITY_FRESH_PAIR ' in data:
+            from parent_auth_evidence import observe_fresh_pair,observe_security_queue
+            checks['fresh_pair_manifest']=(expected.get('parent_fresh_pair_experiment') is True and
+                expected.get('pcm_secure_experiment') is True and
+                data.count(b'[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 ')==1)
+            boards[sn]['fresh_pair_observation']=observe_fresh_pair(data)
+            boards[sn]['security_command_observation']=observe_security_queue(data)
+            checks['fresh_pair_selected_contract']=boards[sn]['fresh_pair_observation']['pass']
+            checks['fresh_pair_command_retirement']=boards[sn]['security_command_observation']['pass']
         if expected.get('parent_auth_after_pcm_experiment'):
             from parent_auth_evidence import observe_parent_auth
             boards[sn]['parent_auth_observation']=observe_parent_auth(data,expected['node'],expected.get('parent_auth_existing_key',False))

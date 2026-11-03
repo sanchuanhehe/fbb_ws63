@@ -7,6 +7,35 @@ import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
 
 class ControlEvidence(unittest.TestCase):
+    def test_fresh_pair_report_keeps_pcm_gate_and_requires_manifest(self):
+        raw=(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'
+             b'[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0\n'
+             b'[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=1 accepted=1 scope=only-test-peer irq=0\n'
+             b'[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=0 callback=0 seen=1 native_absent=1 queues_quiet=1 foreign=0 irq=0\n'
+             b'[AUDIOCTRL] PARENT_AUTH_INITIAL generation=1 conn=0 acb=0 auth=0 encrypted=0 protection=0 irq=0\n'
+             b'[AUDIOCTRL] PARENT_AUTH_REQUEST generation=1 conn=0 acb=0 initiator=1 accepted=1 irq=0\n'
+             b'[AUDIOCTRL] PARENT_AUTH_CONFIRMED generation=1 conn=0 acb=0 auth=1 encrypted=1 protection=3840 auth_seen=1 pair_seen=1 api=0 auth_status=0 pair_status=0 elapsed_us=1000 scope=parent-only irq=0\n'
+             b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=1 submitted=1 executed=1 cancelled=0 rejected=0 pending=0 high=1 failures=0 stale=0 producer=-1 consumer=15 scope=selected-external-SM-not-timers irq=0\n'
+             b'[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=1 created=2 create_failed=0 queued=0 executed=0 cancelled=0 deleted=2 stale=0 failures=0 pending=0 high=1 freed=2 owner=15 scope=owned-SM-timers-not-full-generation irq=0\n'
+             b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=1 fault=0 notification_error=0 scope=adapter-not-full-SM irq=0\n')
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            for flag,secure,old,new in ((True,True,b'',b''),(False,True,b'',b''),
+                (True,False,b'',b''),(True,True,b'auth_seen=1',b'auth_seen=0'),
+                (True,True,b'pending=0',b'pending=1')):
+                (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{
+                    'node':1,'parent_fresh_pair_experiment':flag,'pcm_secure_experiment':secure}}}))
+                (out/'301.uart.bin').write_bytes(raw.replace(old,new) if old else raw)
+                destination=out/'reanalysis.json'
+                result=analyze(out,result_path=destination);b=result['boards']['301']
+                self.assertEqual(b['checks']['fresh_pair_manifest'],flag and secure)
+                self.assertEqual(b['checks']['fresh_pair_selected_contract'],not old)
+                self.assertEqual(b['checks']['fresh_pair_command_retirement'],old!=b'pending=0')
+                self.assertFalse(b['fresh_pair_observation']['full_acceptance'])
+                if secure:self.assertFalse(b['checks']['secure_pcm_acceptance_implemented'])
+                self.assertFalse(result['pass'])
+                self.assertTrue(destination.exists());self.assertFalse((out/'control-result.json').exists())
+
     def test_secure_boot_policy_never_proves_secure_pcm(self):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)

@@ -9,6 +9,12 @@ and ordinary build/flash commands below are unchanged. Read
 docs/ws63_audio/fresh-pairing.txt for ABI, ownership, commands and limitations.
 Offline parent_auth_evidence.observe_fresh_pair(raw_uart_bytes) requires actual
 fresh auth plus exercised SM retirement; it is not a PCM/M4/M5 verdict.
+analyze_control.py RUN --output /tmp/fresh-reanalysis.json now includes this
+observation and selected SM command retirement with manifest checks. Read-only:
+Python3, existing campaign.json/UART inputs, separate JSON output; no device I/O.
+Exit1 still means overall gates failed even if fresh pairing passed. Do not omit
+--output when preserving an original campaign result. Integration tests:
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_control test_parent_auth_evidence
 
 Selected SM timer final-link audit
 -----------------------------------

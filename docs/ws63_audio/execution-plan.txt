@@ -1,3 +1,12 @@
+2026-11-04 新配对硬件增量（实现1f7ae96f6）：两轮G305/T301正常移除指定peer后
+从auth0完成新鉴权/加密，SM每端created/deleted/freed4、pending/fault0；未跑到期。
+正式回调首轮298/300、次轮290/285，后者native RX错误7/15、补零8/15。G端5帧
+差额已对账为服务STOP后4+公开STOPPING1，消费差额为cancel_after6/3；不是空口
+成功或达标。TX均UNCONFIRMED、credit退休平衡；原总FAIL及第二轮G父快照复核FAIL
+保留，缺protection/map_pending日志需补证。70工具测试/141哈希复核通过，无新设备
+操作；详情fresh-pairing.txt。下一步补父快照可观测性、定位稳态RX错误，继续安全
+异常/复用屏障与正式PCM；不扩大缓存、不放宽M0～M5，goal ACTIVE。
+
 2026-11-03 安全定时器前置边界：补齐timer_del_free_lite组合删除入口，
 已接管计时器复用所有者删除/释放逻辑；失败保留句柄，未接管仍走原厂。
 128主机组、24工具测试及加密/明文两种SDK构建通过，未烧录。SM创建/到期

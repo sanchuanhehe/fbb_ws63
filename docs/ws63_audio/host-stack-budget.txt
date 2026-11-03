@@ -1,3 +1,9 @@
+2026-11-04 1f7ae96f6新配对硬件两轮：G305/T301各创建/删除/释放4个SM定时器，
+Host15各阶段峰2968/8192B、overflow0；正常删除已执行，到期queued/executed0。
+包含配置/OPEN/START/稳态/STOP/RELEASE阶段，不覆盖Task9或安全异常/到期完整峰值。
+证据control-fresh-pair-20261104-r{1,2}及fresh-pair-hardware-evidence-20261104-r1；
+固件哈希、正式PCM失败及范围见fresh-pairing.txt。旧失败/更高水位记录保留。
+
 2026-11-04 3dc2271f3硬件集成负例：G305/T301阶段所见峰值3364/2968B，
 容量8192B，overflow0；未创建SM定时器，不能覆盖定时器路径或全任务峰值。
 control-sm-timer-g-20261104-r1保留原始FAIL及各阶段水位；详见security-timer-ownership.txt。

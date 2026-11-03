@@ -93,3 +93,98 @@ and resets via the existing authorized flash/campaign tools; read their README.
 Evidence index/verification and commit receipt remain in the implementation
 artifact directory. Armed-timer expiry, wrong-key fresh pairing, role exchange,
 secure recovery, ordinary SLE and full acceptance remain open at this milestone.
+
+Hardware increment — 2026-11-04, implementation1f7ae96f6
+------------------------------------------------------
+G/node1=23121305, T/node2=23121301. Same signed images listed above; flash receipts
+flash-fresh-pair-{305,301}-20261104-r1 report flash/reset exits0. Captures
+control-fresh-pair-20261104-r1/r2 retain original FAIL results, UART and manifests.
+Each requests3000ms PCM plus45s full observation after reset (actual45.06943s,
+45.13366s); neither is a long run. Second run resets the installed images only.
+
+Both runs: normal one-peer removal callback/native absence/queue fence succeed;
+initial auth0/enc0/protection0 -> auth_seen1/pair_seen1/enc1/protection0xf00.
+Authentication times G/T:368539/358537us, then378486/368622us. Initial pairing
+record presence0/0 then1/1 shows the second reset found a record and removed it;
+not proof of all NV failure atomicity, key entropy or automatic secure recovery.
+SM timers each created4/deleted4/freed4, high1, owner15, failures/pending0.
+This exercises armed timer cancellation in the normal authentication path, NOT
+native expiry execution (queued/executed0), late callbacks or exception recovery.
+Security notifications each3/3, pending/fault0; historical log scope string
+"auth-encryption-callbacks" now includes owned group12/id11 pair removal. No
+extra notification or unchanged timer counter is invented from that label.
+
+                           r1 G305  r1 T301  r2 G305  r2 T301
+local PCM submissions          300      303      300      302
+formal peer callbacks          298      300      290      285
+valid digital consumptions     292      297      284      282
+zero-fill consumptions           0        0        8       15
+native RX errors                 0        0        7       15
+native payload deliveries      303      300      295      285
+source submission rejects        0        0        0        1
+callback bad / duplicate         0/0      0/0      0/0      0/0
+local RX-to-consume max(us)    61378    60395    61315    60499
+
+The5-frame G native-to-callback difference is now fully accounted in BOTH runs:
+RX_SERVICE.stopped4 + RX_PUBLIC.reject_state1; RX_STATE_REJECT.stopping1 identifies
+that latter gate. First four formal samples start at peer frame0. Public accepted
+298/290 = delivered298/290 = consumed292/284 + cancel_after6. T accepted/delivered
+300/285 = consumed297/282 + cancel_after3. No pre-callback cancellation, queue
+full, expired or stale RX is recorded. These stop cancellations are NOT successful
+consumption and do not justify relaxing the delivery/latency target. This closes
+the old unexplained5-frame accounting gap, not the full STOP/drain acceptance.
+
+Second-run errors are independent: masked7/15, first0x80c8, OR0x80c9. Existing
+bounded RX_ERROR captures retain4 rows/side, omit3/11. G includes0x80c8,0x8081,
+0x8088; native0x3b3f mask rejects bits3/0 here, while bit6 alone is excluded.
+Hardware meanings remain unproven; do not call these MIC/CRC or inferred RF loss.
+Both sides have midstream errors (first event154/139), so stopping alone cannot
+explain the second-run shortfall. T source index152 rejected result-5 withcredit0,
+tx_used2; no causal link to an individual RX error has been established.
+
+Native TX submitted/programmed/returned/collected balance, free2 and all pending0
+on every board; public outcomes are entirely UNCONFIRMED (300/303/300/302), not
+successful air TX. Actual termination request/ACK on T and peer termination on G;
+SERVICE_CHANNEL_RETIRED all owned counts/faults0. Both bounded first RX320B samples
+match the opposite TX sample; formal application bad0 is the per-frame check,
+not a claim that a bounded raw capture proves complete formal delivery.
+
+Host15 phase watermarks peak2968/8192B on both boards/both runs, overflow0;
+phases0..6 and8 retained. Task9 notification/crypto, native timer expiry, abnormal
+security paths and total RAM/heap peak are NOT bounded by this observation.
+All consumptions remain unverified local time; calibrated_max0 is absence of
+calibrated measurement, NOT zero end-to-end delay or a100ms acceptance pass.
+
+Original failed gates: pcm_tx_success, configured_radio_profile,
+secure_pcm_acceptance_implemented on all four board results. In addition r2 G
+fails parent_revalidation: the two printed parent profiles match but prior_result
+is-7. Native parent_validate also compares protection/map_pending, which the
+current PARENT log omits; snapshot/read races are not excluded. Do not infer a
+broken live parent, silently waive the gate, or attribute it to PCM errors.
+Next bounded diagnostic must expose those compared fields without key material.
+The legacy fixed radio/profile and secure acceptance integration gaps remain.
+
+Offline analysis integration / reproducibility
+----------------------------------------------
+Existing analyze_control.py now includes fresh_pair_observation and selected
+security_command_observation when the manifest/marker opts into fresh pairing;
+manifest mismatch/missing records fail. This does not remove any prior gate.
+70 tests (test_control, test_pcm_profile, test_parent_auth_evidence,
+test_timer_audit) PASS, including report integration, failed fresh evidence,
+mismatched flags and preserving overall FAIL. No firmware source changed in
+this evidence milestone; no new flash/reset or SDK build was performed.
+
+Evidence:artifacts/ws63-audio/fresh-pair-hardware-evidence-20261104-r1 contains
+run{1,2}-reanalysis.json, summary.json, per-board layout observations, test log,
+141-file index/verification and generation script; original captures untouched.
+Read-only reproduction (choose unused output paths):
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-fresh-pair-20261104-r1 --output /tmp/fresh-r1-reanalysis.json
+ python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-fresh-pair-20261104-r2 --output /tmp/fresh-r2-reanalysis.json
+Both commands exit1 for retained global FAIL, not tool failure.
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_control test_pcm_profile test_parent_auth_evidence test_timer_audit
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/fresh-pair-hardware-evidence-20261104-r1/index.json
+
+Still open: stable encrypted delivery/99.9%, calibrated100ms, fresh role exchange,
+expiry/exception SM lifetime, secure software restart/recovery, hour/day runs,
+1000start/stops,100faults/role and full ordinary SLE/third-party acceptance.
+Baseline320B/10ms,60ms buffer, two credits and original M0–M5 requirements remain.
