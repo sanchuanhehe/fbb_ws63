@@ -2857,3 +2857,22 @@ PCM标准配置表示层：
   既有目录拒绝覆盖。没有USB、烧录或复位，不修改设备。不是Python设备决策引擎。
   模型声明的时钟/处理上界不算实测证据；本API当前未接正式planner，不能因PASS宣称
   多SDU、AUTO、原生执行或30ms通过。接口/标准时间轴纠正见periodic-service-budget.md。
+
+原生TX组额度／计数窗口：
+  实际固定池producer最多处理两个新PDU；正式profile仍new1/FT1/单SDU，不新增支持档。
+  build_audio.py所有--pcm-session构建声明pcm_tx_counter_window_audit；control_campaign
+  在操作设备前要求两端显式标志一致。原构建／烧录／复位副作用不变，无新增设备入口。
+  退休后任务输出一次TX_COUNTER_SCOPE，不逐帧打印，不在ISR执行应用回调。
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_observation_evidence.py
+  python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
+  python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > /tmp/counter-readback.json
+  依赖：Python标准库／host C编译器；构建固件仍使用原SDK。输入：源码，或已保存的
+  campaign/UART及明确profile；输出：新host artifact或只读JSON。以上测试／离线观察
+  不烧录、不复位；不能覆盖旧control-result或提升其总FAIL。
+  pcm_observation_evidence.native_tx_counter_observation(raw,new_packets,generation)
+  要求明确所属代次，核对actual SED/descriptor两域、组额度、4个不同raw见证与安全
+  退休账。新硬件目前期望new_packets=1；旧manifest不要求新行，历史JSON保持。
+  C模型另覆盖双PDU、重复调用／credit回收、暂停恢复、32/39bit边界、错配、安全及
+  停止／重配置回滚。模型不算多SDU RF、所有nonce或端到端验收。详见
+  docs/ws63_audio/native-tx-counter-window.md；原始结果保存在artifacts/ws63-audio/。

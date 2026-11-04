@@ -23,7 +23,7 @@ void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
-uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx && depth);return counter-2; }
+uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx && depth);return counter-env[353]; }
 int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
 void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
 { assert(h==1 && g==11 && r!=AUDIO_OK);live=0;++errors; }
@@ -75,16 +75,27 @@ int native_evt_task_gle_iob_tx_node_free(void *node) { assert(node==(void *)99);
 void evt_task_gle_iob_config_tx_flush_time(void *a,void *e,unsigned n)
 { assert(irq && depth && (a==aux[0] || a==aux[1]) && e==env && n==0); }
 uint64_t evt_task_gle_iob_cal_basecnt(uint8_t flush,uint8_t count,void *e)
-{ assert(irq && depth && flush==1 && count==1 && e==env);return counter++; }
+{ assert(irq && depth && flush==1 && count==env[353] && e==env);return counter; }
 void evt_task_gle_iob_prog_tx_node(void *e,void *node)
 {
     assert(irq && depth && e==env);last_node=node;++programs;
     uint16_t index=u16((uint8_t *)node+4);assert(index<2 && u16(aux[index]+4)==programmed_length);
     void *buf;memcpy(&buf,aux[index]+24,sizeof(buf));assert(buf==buffers[index]);
     assert(ws63_test_em[u16(buffers[index]+4)]==0x63);
+    uint64_t assigned;memcpy(&assigned,aux[index]+16,sizeof(assigned));
+    assert(assigned>=counter && assigned-counter<env[353]);
+    p16(ws63_test_em+64+28*index+2,(uint16_t)(assigned-counter));
     p16(ws63_test_em+64+28*index+8,programmed_status8);
 }
-static void program(void) { irq=1;evt_task_gle_iob_prog_hci_data(env);irq=0; }
+static void produce_current_group(void) { irq=1;evt_task_gle_iob_prog_hci_data(env);irq=0; }
+/* Advance the modeled GROUP once, including empty events. cal_basecnt itself
+ * is a pure function of that group, never an incrementing PDU allocator. */
+static void program(void) { produce_current_group();counter+=env[353]; }
+static void native_profile(unsigned count)
+{
+    assert(count && count<=2);env[351]=env[352]=1;
+    env[353]=env[354]=(uint8_t)count;env[49]=1;p16(env+346,(uint16_t)count);
+}
 static void returned(uint16_t status8,uint16_t status10)
 {
     unsigned i=u16((uint8_t *)last_node+4);p16(ws63_test_em+64+28*i+8,status8);p16(ws63_test_em+64+28*i+10,status10);
@@ -385,7 +396,7 @@ static void two_credit_source_phase(void)
 }
 int main(void)
 {
-    env[351]=env[353]=1;source_phase();source_phase_20ms();
+    native_profile(1);source_phase();source_phase_20ms();counter=100;
     for(unsigned fail=1;fail<=4;fail++) {
         alloc_calls=0;failed_at=fail;
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);

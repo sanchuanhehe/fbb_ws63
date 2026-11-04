@@ -547,6 +547,39 @@ class ConnectionNotification(unittest.TestCase):
             self.assertFalse(connection_notification_observation(bad)['pass'],bad)
 
 
+class NativeTxWindow(unittest.TestCase):
+    @staticmethod
+    def trace(count):
+        groups=4//count;wire=4-count
+        rows=[f'[AUDIOPCM] TX_COUNTER_SCOPE generation=1 groups={groups} quota_waits=1 faults=0 new_packets={count} used={count} batch_high={count} descriptor_base={wire+count} wire_base={wire} irq=0',
+              '[AUDIOPCM] TX_LEDGER generation=1 valid=1 submitted=4 programmed=4 returned=4 collected=4 cancelled=0 expired=0 security=0 free=2 queued=0 inflight=0 done=0 irq=0']
+        rows.extend(f'[AUDIOPCM] TX_STARTUP slot={i} generation=1 ticket={i+1} raw=1 packet={i+count} wire={i} irq=0' for i in range(4))
+        return ('\n'.join(rows)+'\n').encode()
+
+    def test_separate_descriptor_and_actual_wire_domains(self):
+        from pcm_observation_evidence import native_tx_counter_observation as observe
+        for count in (1,2):
+            raw=self.trace(count);r=observe(raw,count,1)
+            self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+            self.assertEqual(r['samples'][0]['packet']-r['samples'][0]['wire'],count)
+            self.assertFalse(observe(raw,3-count,1)['observation_pass'])
+            self.assertFalse(observe(raw,count,2)['observation_pass'])
+            for a,b in ((b'faults=0',b'faults=1'),(b'quota_waits=1',b'quota_waits=-1'),
+                        (b'used='+str(count).encode(),b'used=0'),(b'batch_high='+str(count).encode(),b'batch_high=3'),
+                        (b'groups='+str(4//count).encode(),b'groups=1'),(b'wire_base='+str(4-count).encode(),b'wire_base=-1'),
+                        (b'descriptor_base=4',b'descriptor_base=549755813888'),(b'collected=4',b'collected=3'),
+                        (b'returned=4',b'returned=3'),(b'queued=0',b'queued=1'),(b'irq=0',b'irq=1'),
+                        (b'generation=1 ticket',b'generation=2 ticket'),(b'ticket=1',b'ticket=2'),
+                        (b'raw=1',b'raw=0'),(b'wire=3',b'wire=1')):
+                self.assertFalse(observe(raw.replace(a,b),count,1)['observation_pass'],(count,a,b))
+            for damaged in (b'',raw+raw,raw.replace(b'TX_STARTUP slot=3',b'MISSING slot=3')):
+                self.assertFalse(observe(damaged,count,1)['observation_pass'])
+        for count in (True,0,3,1.0):
+            with self.assertRaises(ValueError):observe(b'',count,1)
+        for generation in (True,0,2**32,1.0):
+            with self.assertRaises(ValueError):observe(b'',1,generation)
+
+
 class NativeCounter(unittest.TestCase):
     def test_two_wraps_and_bad_ledgers(self):
         raw=b'[AUDIOPCM] NATIVE_COUNTER result=0 generation=1 starts=139859 cancels=141 wraps=2 high=2 low=8928 fault=0 irq=0\n'

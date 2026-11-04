@@ -7,7 +7,7 @@ audio_result ws63_native_iob_secure(uint16_t h,uint32_t gen)
 { assert(depth && h==1 && gen==11);return private_health; }
 int main(void)
 {
-    env[351]=env[353]=1;
+    native_profile(1);
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY); /* MIC is mandatory */
     mic=1;private_health=AUDIO_E_SECURITY;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);

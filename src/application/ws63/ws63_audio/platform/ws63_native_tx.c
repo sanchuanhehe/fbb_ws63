@@ -64,6 +64,8 @@ static struct {
     uint32_t producer_group_ticks;
     uint16_t producer_events;
     uint8_t have_producer;
+    uint64_t descriptor_base,wire_base;
+    uint8_t have_counter,counter_used,new_packets;
     long owner;
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
@@ -172,6 +174,11 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(!ws63_native_iob_tx_live(h,gen)) { osal_irq_restore(k);return AUDIO_E_STATE; }
     uint8_t *e=evt_task_comm_env_get(h),*lm=lm_comm_get_desc_env(h);
     if(!e || !lm || !security_ok(e,h,gen)) { osal_irq_restore(k);return AUDIO_E_SECURITY; }
+    /* The formal binding still admits one new packet/group. This private
+     * owner can reserve at most its two actual credits for a future batch;
+     * no caller may expand it by changing NSE or a queue size alone. */
+    if(e[351]!=1 || !e[353] || e[353]>WS63_TX_CREDITS ||
+       u16(e+346)<e[353] || e[49]!=1) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     if(list_size(e+240) || list_size(e+252)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     /* Pinned ROM em_tx_buff_init(0x1381f8): node+4 is block+2;
      * data_size is the block stride, not payload capacity from that address.
@@ -181,6 +188,7 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(required+2u>stride || required>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
+    path.new_packets=e[353];
     osal_irq_restore(k);audio_result r=AUDIO_OK;
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
         slot *s=&path.slots[n];s->node=em_alloc_txpd(32);
@@ -212,6 +220,8 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     k=osal_irq_lock();
     if(r==AUDIO_OK && (!ws63_native_iob_tx_live(h,gen) || evt_task_comm_env_get(h)!=e || lm_comm_get_desc_env(h)!=lm)) r=AUDIO_E_STALE;
     if(r==AUDIO_OK && !security_ok(e,h,gen))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && (e[351]!=1 || e[353]!=path.new_packets ||
+       e[49]!=1 || u16(e+346)<path.new_packets))r=AUDIO_E_STALE;
     if(r==AUDIO_OK) { path.active=1;path.preparing=0; }
     osal_irq_restore(k);
     if(r!=AUDIO_OK) { release_resources();k=osal_irq_lock();memset(&path,0,sizeof(path));osal_irq_restore(k); }
@@ -274,6 +284,32 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const
     }
     osal_irq_restore(k);return r;
 }
+/* IRQ-serialized private FT1/step1 window. Native START installs the SED base
+ * before incrementing env164; update_dataid subsequently uses the post-increment
+ * software base. Preserve that distinction instead of treating cal_basecnt as
+ * an incrementing allocator. No state is reset on DONE/FREE or pause/resume. */
+static audio_result counter_window(uint64_t descriptor,uint64_t wire)
+{
+    const uint64_t limit=UINT64_C(1)<<39;unsigned count=path.new_packets;
+    if(path.env[351]!=1 || path.env[353]!=count || path.env[49]!=1 ||
+       !count || count>WS63_TX_CREDITS || u16(path.env+346)<count)
+        return AUDIO_E_UNSUPPORTED;
+    /* Reserve the WHOLE group in both domains before any descriptor write.
+     * The descriptor base is not the nonce, but must not wrap either. */
+    if(wire>=limit || descriptor>=limit || wire>limit-count ||
+       descriptor>limit-count || (count==2 && (wire&1u)) || descriptor!=wire+count)
+        return AUDIO_E_DATA;
+    if(path.have_counter) {
+        if(wire<path.wire_base)return AUDIO_E_STALE;
+        if(wire==path.wire_base) {
+            if(descriptor!=path.descriptor_base)return AUDIO_E_DATA;
+            return path.counter_used<count?AUDIO_OK:AUDIO_E_BUSY;
+        }
+    }
+    path.wire_base=wire;path.descriptor_base=descriptor;
+    path.counter_used=0;path.have_counter=1;++path.stats.program_groups;
+    return AUDIO_OK;
+}
 void evt_task_gle_iob_prog_hci_data(void *env)
 {
     unsigned k=osal_irq_lock();
@@ -282,6 +318,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
     }
     if(list_size(path.env+240)) {
         ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_STATE);cancel_pending();
+        ws63_native_work_notify();
         osal_irq_restore(k);return; /* competing legacy producer: fail closed */
     }
     /* Keep the producer check and original traversal atomic: otherwise a
@@ -294,9 +331,11 @@ void evt_task_gle_iob_prog_hci_data(void *env)
     path.producer_events=u16(path.env+346);path.have_producer=1;
     if(path.paused) { osal_irq_restore(k);return; }
     if(uapi_tcxo_get_us()<path.not_before) { osal_irq_restore(k);return; }
-    slot *s=NULL;
-    for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED && (!s || path.slots[n].order<s->order)) s=&path.slots[n];
-    if(s) {
+    unsigned programmed=0;
+    for(unsigned attempt=0;attempt<path.new_packets;attempt++) {
+        slot *s=NULL;
+        for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED && (!s || path.slots[n].order<s->order)) s=&path.slots[n];
+        if(!s)break;
         if(s->deadline<=uapi_tcxo_get_us()) {
             s->state=DONE;s->result.result=AUDIO_E_TIMEOUT;
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.expired;
@@ -307,12 +346,29 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.returned_us=uapi_tcxo_get_us();++path.stats.security;
             ws63_native_work_notify();
             ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_SECURITY);
+            cancel_pending();break;
         } else {
+            uint64_t descriptor=evt_task_gle_iob_cal_basecnt(path.env[351],path.env[353],env);
+            uint64_t wire=evt_task_gle_iob_get_base(path.handle,0);
+            audio_result admitted=counter_window(descriptor,wire);
+            if(admitted==AUDIO_E_BUSY) { ++path.stats.group_quota_waits;break; }
+            if(admitted!=AUDIO_OK) {
+                ++path.stats.counter_faults;
+                ws63_native_iob_fail(path.handle,path.generation,admitted);cancel_pending();
+                ws63_native_work_notify();break;
+            }
+            uint8_t ordinal=path.counter_used;
+            uint64_t counter=descriptor+ordinal,expected_wire=wire+ordinal;
             memset(s->aux,0,32);put16(s->aux+4,s->result.length);putpointer(s->aux+24,s->buffer);
             evt_task_gle_iob_init_txpd(s->index);
+            /* Preserve the original per-input argument0. It is not proven
+             * to be a group SDU ordinal; deadlines/multi-SDU mapping need
+             * their separate executable admission before opening that mode. */
             evt_task_gle_iob_config_tx_flush_time(s->aux,env,0);
-            uint64_t counter=evt_task_gle_iob_cal_basecnt(path.env[351],path.env[353],env);
             put32(s->aux+16,(uint32_t)counter);put32(s->aux+20,(uint32_t)(counter>>32));
+            /* Burn before native publication. A void native programmer gives
+             * no safe rollback signal, even if later readback is inconsistent. */
+            ++path.counter_used;
             s->result.packet_counter=counter;s->state=INFLIGHT;++path.stats.programmed;
             evt_task_gle_iob_prog_tx_node(env,s->node);
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
@@ -321,6 +377,12 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
+            ++programmed;
+            if(s->result.wire_sequence!=ordinal || s->result.wire_counter!=expected_wire) {
+                ++path.stats.counter_faults;
+                ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
+                cancel_pending();ws63_native_work_notify();break; /* keep this INFLIGHT resource reserved */
+            }
 #ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
             ws63_pcm_layout_meta m={.generation=path.generation,.ticket=s->result.ticket,
                 .handle=path.handle,.index=s->index,.buffer_offset=s->offset,.pd_buffer_offset=u16(pd+4),
@@ -334,6 +396,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
 #endif
         }
     }
+    if(programmed>path.stats.batch_high)path.stats.batch_high=(uint8_t)programmed;
     osal_irq_restore(k);
 }
 int evt_task_gle_iob_tx_node_free(void *node)
@@ -341,7 +404,10 @@ int evt_task_gle_iob_tx_node_free(void *node)
     unsigned k=osal_irq_lock();
     for(unsigned n=0;path.active && n<WS63_TX_CREDITS;n++) {
         slot *s=&path.slots[n];if(node!=s->node) continue;
-        if(s->state!=INFLIGHT) { ++path.stats.invalid;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA); }
+        if(s->state!=INFLIGHT) {
+            ++path.stats.invalid;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
+            ws63_native_work_notify();
+        }
         else {
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
             s->result.returned_us=uapi_tcxo_get_us();
@@ -444,6 +510,8 @@ void ws63_native_tx_stats_get(ws63_native_tx_stats *out)
     if(!out) return;
     unsigned k=osal_irq_lock();*out=path.stats;
     out->paused=path.paused;
+    out->descriptor_base=path.descriptor_base;out->wire_base=path.wire_base;
+    out->counter_used=path.counter_used;out->new_packets=path.new_packets;
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
         if(path.slots[n].node)++out->reserved_txpd;
         if(path.slots[n].buffer)++out->reserved_buffers;

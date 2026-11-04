@@ -125,6 +125,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
+                      'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),

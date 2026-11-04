@@ -19,6 +19,36 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_explicit_counter_window_needs_owned_generation_and_real_rows(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import phy_evidence
+        from test_pcm_observation_evidence import Pcm1440Observation,NativeTxWindow
+        from test_pcm_profile import high_pcm_build
+        expected={str(role):dict(high_pcm_build(),node=role+1,pcm_tx_counter_window_audit=True) for role in (0,1)}
+        raw={}
+        for role in (0,1):
+            data,_,ready=fixture(role)
+            changed=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode())
+            raw[str(role)]=data.replace(ready,changed)+Pcm1440Observation.trace(role)
+        for counters,passed in ((NativeTxWindow.trace(1).replace(b'generation=1',b'generation=7'),True),
+                                (NativeTxWindow.trace(1),False),(b'',False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
+                for sn,data in raw.items():(path/(sn+'.uart.bin')).write_bytes(data+counters)
+                def selected(uart,*args):return (uart.read_bytes(),{'reset_offset':0})
+                output=io.StringIO()
+                with patch('sys.argv',['phy_evidence',tmp]), \
+                     patch.object(phy_evidence,'campaign_boot_epoch',side_effect=selected), \
+                     patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as e:phy_evidence.main()
+                r=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1)
+                self.assertEqual(r['tx_counter_pair_observed'],passed)
+                self.assertTrue(r['register_pair_pass']);self.assertTrue(r['pcm1440_pair_observed'])
+                self.assertFalse(r['full_acceptance'])
+
     def test_raw_timing_readback_is_explicit_and_compared_with_each_margin(self):
         from pcm_profile import EVENT_PROFILES
         from test_pcm_observation_evidence import Pcm1440Observation

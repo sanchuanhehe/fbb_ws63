@@ -950,6 +950,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'pcm_session_audit':a.pcm_session,
+        'pcm_tx_counter_window_audit':a.pcm_session,
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

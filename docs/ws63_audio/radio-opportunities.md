@@ -155,6 +155,11 @@ new_packets>1时不能只复用当前“扩展组号<2^39”的检查。还须�
 pre-increment SED基准、组内5位ID、丢帧/取消及新会话安全代次，避免循环装载复用nonce。
 当前counter_begin和原生入口仍只准入new=flush=1，未改运行参数、源供给或硬件限制。
 
+后续实现见`native-tx-counter-window.md`：实际owned producer增加最多两个新PDU的
+组内编号／额度，保留SED与后增软件基数之差，39bit边界、重复调用、credit回收及
+暂停恢复不重置额度。旧cal_basecnt测试stub逐调用递增的错误已纠正。这里的私有PDU
+基础不取消本节正式单SDU/new1/FT1与A/R限制，也不代替收集／交付／RX／flush的执行。
+
 这组结论是本机静态证据/推导，不是多事件、重传、flush结果分类或高SDU真机成功。
 未重新生成旧result.json；audit_iob_abi.py后续输出措辞改为third argument并保留未知项。
 本轮3项匹配及来源见proposal-snapshot-hardware-evidence-20261104-r1/reference-check.json。

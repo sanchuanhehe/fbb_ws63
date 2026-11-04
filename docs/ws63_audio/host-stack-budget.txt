@@ -1147,3 +1147,10 @@ OPEN2720/construction2880B selected; SRAM123052/RW123038/codeRO143438B.
 Hardware G301/T305 peak3316/3192, G305/T3013192/3192, all8192 capacity/
 overflow0; phases0..6,8 only. No all-path or failure/recovery bound inferred.
 Evidence:first1-hardware-evidence-20261104-r1; native-event-boundaries.md.
+
+2026-11-04 native TX counter-window software:
+Final build-tx-counter-node1-20261104-r3, stack-tx-counter-node1-20261104-r2:
+OPEN2720/construction2880B selected unchanged; producer entry128B (previous80),
+TX OPEN48B. Component SRAM123268/RW123254/codeRO144285B, +216B static
+(control40/session120/TX56). Not total RAM, interrupt peak or all-path bound.
+Hardware watermarks must be recorded for this firmware separately.

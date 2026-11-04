@@ -6,6 +6,45 @@ from lifecycle_evidence import pcm_pdu_digest
 PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
 
 
+def native_tx_counter_observation(data,new_packets,generation):
+    """Normal-lifetime private counter window; NOT nonce/RF/application proof."""
+    from secure_pcm_evidence import _row
+    if type(new_packets) is not int or new_packets not in (1,2):
+        raise ValueError('explicit private1/2-new-PDU window required')
+    if type(generation) is not int or not 0<generation<2**32:
+        raise ValueError('explicit owned native generation required')
+    r=_row(data,'TX_COUNTER_SCOPE','generation groups quota_waits faults new_packets used batch_high descriptor_base wire_base irq','PCM')
+    l=_row(data,'TX_LEDGER','generation valid submitted programmed returned collected cancelled expired security free queued inflight done irq','PCM')
+    checks={'single_records':bool(r and l),'counter_bounds':False,'same_generation':False,
+            'owned_window':False,'normal_resource_retirement':False,'four_distinct_samples':False}
+    samples=[]
+    rows=re.findall(rb'^\[AUDIOPCM\] TX_STARTUP ([^\r\n]+)\r?$',data,re.M)
+    for row in rows:
+        sample=_row(b'[AUDIOPCM] TX_STARTUP '+row+b'\n','TX_STARTUP',
+            'slot generation ticket raw packet wire irq','PCM')
+        if sample is not None:samples.append(sample)
+    if r and l:
+        checks['counter_bounds']=(all(0<=r[k]<2**32 for k in 'generation groups quota_waits faults'.split()) and
+            all(0<=r[k]<2**39 for k in ('descriptor_base','wire_base')) and
+            all(0<=l[k]<2**32 for k in 'submitted programmed returned collected cancelled expired security'.split()))
+        checks['same_generation']=generation==r['generation']==l['generation'] and r['irq']==l['irq']==0
+        checks['owned_window']=(r['new_packets']==new_packets and 1<=r['used']<=new_packets and
+            1<=r['batch_high']<=new_packets and r['groups']>0 and r['faults']==0 and
+            r['descriptor_base']==r['wire_base']+new_packets and r['wire_base']%new_packets==0 and
+            r['descriptor_base']+new_packets<=2**39 and 0<l['programmed']<=r['groups']*new_packets)
+        checks['normal_resource_retirement']=(l['valid']==1 and l['returned']==l['programmed'] and
+            l['submitted']==l['collected']==l['returned']+l['cancelled']+l['expired']+l['security'] and
+            l['free']==2 and l['queued']==l['inflight']==l['done']==0)
+        checks['four_distinct_samples']=(len(samples)==len(rows)==data.count(b'[AUDIOPCM] TX_STARTUP ')==4 and
+            [s['slot'] for s in samples]==list(range(4)) and len({s['ticket'] for s in samples})==4 and
+            all(s['generation']==r['generation'] and s['raw']==1 and s['irq']==0 and 0<s['ticket']<2**32 and
+                0<=s['wire']<s['packet']<2**39 and s['packet']-s['wire']==new_packets for s in samples) and
+            all(b['wire']>a['wire'] for a,b in zip(samples,samples[1:])))
+    return {'scope':'normal private PDU window snapshot, safe retirement ledger and four raw counter witnesses; NOT every nonce capture, multi-SDU timing, air result or peer delivery',
+            'observation_pass':all(checks.values()),'checks':checks,'record':r,'ledger':l,
+            'samples':samples,'full_acceptance':False}
+
+
 def pcm_open_preflight_observation(data,generation,epoch):
     """Last OPEN capture on ONE local clock; not a latency or causality proof."""
     from secure_pcm_evidence import _row

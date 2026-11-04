@@ -27,7 +27,7 @@ static void clean(void)
 }
 int main(void)
 {
-    env[351]=env[353]=1;mic=AUDIO_WS63_MIC_BYTES?1:0;
+    native_profile(1);mic=AUDIO_WS63_MIC_BYTES?1:0;
     const uint16_t sizes[]={1,320,640
 #if AUDIO_MAX_SDU>640
         ,AUDIO_MAX_SDU

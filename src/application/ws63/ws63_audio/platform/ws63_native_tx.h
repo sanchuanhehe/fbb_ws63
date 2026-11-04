@@ -3,7 +3,9 @@
 #include "ws63_audio.h"
 /* PRIVATE native periodic-PDU boundary, not a public ISO/PCM capability.
  * Two reserved TXPDs and EM buffers per open path; no per-PDU heap allocation.
- * Current implementation supports one owned unencrypted IOB per Controller.
+ * Current implementation supports one owned IOB per Controller; secure builds
+ * additionally require the live parent/child crypto owner. The private producer
+ * handles at most two new PDUs/group, not a declaration of multi-SDU capability.
  * Wire DLI/SDU adaptation, negotiated service admission and RX sequence mapping
  * remain the caller's responsibility. Native return never proves peer receipt.
  * Live native retirements currently report TX_UNCONFIRMED for every raw bit
@@ -55,6 +57,11 @@ typedef struct {
      * Does not attribute resources owned by ACB or any other native client. */
     uint16_t reserved_txpd,reserved_buffers;
     uint8_t paused;
+    /* Diagnostic counts never authorize counter reuse. The current window
+     * survives completion collection and pause/resume until native retirement. */
+    uint32_t program_groups,group_quota_waits,counter_faults;
+    uint64_t descriptor_base,wire_base;
+    uint8_t counter_used,new_packets,batch_high;
 } ws63_native_tx_stats;
 audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
 /* Optional one-shot local eligibility gate, before any submit. Does not alter
@@ -81,7 +88,8 @@ audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native
  * collecting real completion/cancellation records. quiescent is OK only after
  * every record was taken and no native references remain. The session owns
  * its two-second stop deadline; a timeout must retain the live pool.
- * resume requires paused+quiescent and a live, still-unencrypted native link.
+ * resume requires paused+quiescent and a live native link with its expected
+ * security owner. Neither resume nor collection restores this group's quota.
  * All calls are owner-task only. No allocation/free or native termination. */
 audio_result ws63_native_tx_pause(uint16_t handle,uint32_t generation);
 audio_result ws63_native_tx_quiescent(uint16_t handle,uint32_t generation);

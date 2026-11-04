@@ -113,6 +113,10 @@ def campaign_profile(expected,peer_reset=False):
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
+    tx_window=[b.get('pcm_tx_counter_window_audit',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in tx_window) or tx_window[0]!=tx_window[1] or
+        tx_window[0] and any(b.get('pcm_session_audit') is not True for b in expected.values())):
+        raise ValueError('matching explicit PCM native TX counter-window observations required')
     timing=[b.get('pcm_native_radio_timing_observation',False) for b in expected.values()]
     if any(type(v) is not bool for v in timing) or timing[0]!=timing[1] or timing[0] and not all(sessions):
         raise ValueError('matching explicit1440B raw radio timing observations required')

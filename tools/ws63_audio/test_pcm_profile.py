@@ -138,6 +138,11 @@ class ProfileTest(unittest.TestCase):
     def test_1440_session_needs_full_format_and_matching_dependencies(self):
         b=high_pcm_build();f=b['pcm_format']
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        counted=dict(b,pcm_tx_counter_window_audit=True)
+        self.assertEqual(campaign_profile({'a':counted,'b':counted}),(10000,1440,False))
+        for bad in (dict(b,pcm_tx_counter_window_audit=1),dict(counted,pcm_session_audit=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        with self.assertRaises(ValueError):campaign_profile({'a':counted,'b':b})
         timed=dict(b,pcm_native_radio_timing_observation=True)
         self.assertEqual(campaign_profile({'a':timed,'b':timed}),(10000,1440,False))
         for bad in (dict(b,pcm_native_radio_timing_observation=1),

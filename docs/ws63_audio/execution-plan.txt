@@ -1639,3 +1639,13 @@ child/4CRC每端窄观察匹配，原总FAIL与TX UNCONFIRMED保留。SED91仍�
 或LA测量。本阶段不证明14最小或AUTO；下一步双SDU顺序载荷/安全计数/flush/credit/
 供给、标准A/R执行及真实planner/切换。见native-event-boundaries.md和
 first1-hardware-evidence-20261104-r1；原M0～M5及全部未完成验收继续，goal ACTIVE。
+
+2026-11-04 原生TX计数窗口软件：纠正cal_basecnt stub逐调用递增，实际producer明确
+SED/后增软件两域、最多2个新PDU的组内ordinal、39bit整组边界、重复调用及回收/暂停
+不重用额度；错配保留INFLIGHT并唤醒Host，OPEN分配中配置变化回滚。正式native/plan/
+source/RX仍只准入单SDU/new1/FT1，不假称5ms双声道已支持。177默认/178大池ASan+
+UBSan及98工具项通过，旧四份14/13/15/13报告重放相同。两端SDK387/388哈希匹配，
+静态SRAM123268B(+216)、OPEN2720/构造2880B，producer入口128B而非完整峰值。
+待提交后在同14/13单包配置做真实计数/PCM/释放及角色回归。多SDU收集/映射/flush、
+标准A/R执行、真实AUTO和原M0～M5未完成。证据tx-counter-window-evidence-20261104-r1，
+详见native-tx-counter-window.md；goal ACTIVE。
