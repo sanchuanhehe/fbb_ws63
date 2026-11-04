@@ -1,5 +1,9 @@
 """Bounded task/IRQ timing and rejection witnesses; no RF/AUTO acceptance."""
 import re
+import argparse
+import hashlib
+import json
+from pathlib import Path
 from collections import Counter
 from secure_pcm_evidence import _row
 from rx_identity_evidence import conditional_task_window
@@ -113,6 +117,96 @@ REASONS={'busy':-4,'credit':-5,'queue':-6,'state':-3,'expired':-8,'stale':-7,'se
     'context':-12,'argument':-1,'unsupported':-2,'data':-11,'resource':-13}
 
 
+def runtime_budget_observation(data,generation,stream,epoch,role,wire):
+    """Join exact source tickets and deadline tokens on ONE serialized Host.
+
+    Separate from the historical observer/verdict. Intersections are LOCAL
+    callback wall intervals, not RF collisions, same-frame E2E, CPU cycles or
+    worst-case bounds. Missing bounded-prefix witnesses stay missing.
+    """
+    from service_timing_evidence import service_timing_observation
+    from tx_acceptance_evidence import acceptance_observation
+    service=service_timing_observation(data,generation,stream,epoch,role,wire)
+    wake=wake_observation(data,stream)
+    acceptance=acceptance_observation(data,generation,stream,1440)
+    checks=dict(wake_integrity=wake['observation_pass'],acceptance_integrity=acceptance['observation_pass'],
+        collection_windows=service['checks'].get('exact_collection_windows',False),
+        accepted_target=service['checks'].get('target_bound_publication',False),
+        source_schedule=service['checks'].get('absolute_source_schedule',False),
+        rx_projection=service['checks'].get('owned_rx_projection',False),
+        rx_targets=service['checks'].get('r1_matches_rx_target',False),source_records=False)
+    sources=[];dispatches=[];errors=[]
+    try:
+        schedule=rows(data,'SOURCE_SCHEDULE','slot generation ticket index scheduled_us generated_us deadline_us irq')
+        submitted=rows(data,'SOURCE_SAMPLE','slot generation ticket index generated_us before_us accepted_us irq')
+        captures=[r for r in service['records']['SERVICE_T_CAPTURE'] if r['kind']==0]
+        publish=acceptance['records'];windows=service['records']['TX_COLLECT']
+        groups=(schedule,submitted,captures,publish,windows)
+        if any(len(g)!=4 or len({r['ticket'] for r in g})!=4 for g in groups):
+            raise ValueError('four unique exact tickets required in every source stage')
+        by_ticket=[{r['ticket']:r for r in g} for g in groups]
+        if any(set(g)!=set(by_ticket[0]) for g in by_ticket):raise ValueError('source stage ticket sets differ')
+        for s in schedule:
+            _,a,c,p,t=(g[s['ticket']] for g in by_ticket)
+            if not (s['generation']==a['generation']==stream and s['irq']==a['irq']==0 and
+                    s['slot']==a['slot'] and s['index']==a['index'] and
+                    s['generated_us']==a['generated_us'] and
+                    0<s['scheduled_us']<=a['generated_us']<=a['before_us']<=a['accepted_us']<=
+                    c['observed_us']<=p['copy_begin_us']<=p['before_us']<=p['after_us']<=t['through_us']<2**64):
+                raise ValueError('source ownership or stage order mismatch')
+            matching=[v for v in wake['records'] if v['state']==3 and v['generation']==stream and
+                v['due_us']==s['scheduled_us'] and v['host_enter_us']<=a['generated_us']<=v['host_exit_us']]
+            if len(matching)>1:raise ValueError('ambiguous exact source wake')
+            v=matching[0] if matching else None
+            sources.append(dict(ticket=s['ticket'],index=s['index'],scheduled_us=s['scheduled_us'],
+                source_wake_token=v['token'] if v else None,
+                wake_host_enter_to_generated_us=a['generated_us']-v['host_enter_us'] if v else None,
+                scheduled_to_generated_us=a['generated_us']-s['scheduled_us'],
+                generated_to_public_accept_us=a['accepted_us']-a['generated_us'],
+                public_accept_to_select_us=c['observed_us']-a['accepted_us'],
+                select_to_copy_us=p['copy_begin_us']-c['observed_us'],
+                copy_to_publication_us=[p['before_us']-p['copy_begin_us'],p['after_us']-p['copy_begin_us']],
+                cutoff_slack_after_publication_us=t['through_us']-p['after_us']))
+        checks['source_records']=True
+        r1=service['r1_record']
+        for r in service['records']['RX_R1_SAMPLE']:
+            if not (r1 and r1['generation']==r['generation']==generation and
+                    r1['source_generation']==r['source_generation']==stream and
+                    0<r1['epoch']==r['epoch']<2**32 and r['irq']==0 and
+                    0<r['due_us']<r['deadline_us']<2**64 and
+                    r['due_us']<=r['observed_us']<2**64 and r['status'] in (0,1,2)):
+                raise ValueError('foreign r1 dispatch')
+            matching=[v for v in wake['records'] if v['state']==3 and v['due_us']==r['due_us'] and
+                v['host_enter_us']<=r['observed_us']<=v['host_exit_us']]
+            if len(matching)>1:raise ValueError('ambiguous exact r1 wake')
+            v=matching[0] if matching else None
+            # Multiple deadlines may join ONE pending post. Count its wall
+            # interval once, retaining all observed tokens rather than
+            # inventing multiple serialized callbacks from joined records.
+            other={}
+            for x in wake['records']:
+                if (x['state']==3 and x['host_enter_us']<r['due_us']<x['host_exit_us'] and
+                        (v is None or x['post']!=v['post'])):
+                    key=(x['post'],x['host_enter_us'],x['host_exit_us'])
+                    if key not in other:other[key]=dict(tokens=[],post=x['post'],host_exit_us=x['host_exit_us'],
+                        carryover_past_due_us=x['host_exit_us']-r['due_us'],
+                        remaining_after_callback_us=r['deadline_us']-x['host_exit_us'])
+                    other[key]['tokens'].append(x['token'])
+            dispatches.append(dict(group=r['group'],status=r['status'],due_us=r['due_us'],
+                deadline_us=r['deadline_us'],observed_us=r['observed_us'],
+                token=v['token'] if v else None,other_host_callbacks_crossing_due=list(other.values()),
+                timer_lateness_us=v['fired_us']-v['due_us'] if v else None,
+                fire_to_host_us=v['host_enter_us']-v['fired_us'] if v else None,
+                host_to_dispatch_us=r['observed_us']-v['host_enter_us'] if v else None,
+                dispatch_slack_us=r['deadline_us']-r['observed_us']))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='bounded exact-ticket/token local Host wall-time budget witnesses; NOT CPU/RF/E2E or a future bound',
+        observation_pass=all(checks.values()) and not errors,checks=checks,sources=sources,dispatches=dispatches,
+        source_wake_matches=sum(v['source_wake_token'] is not None for v in sources),
+        r1_wake_matches=sum(v['token'] is not None for v in dispatches),errors=errors,
+        quality_without_rejection=service['quality_without_rejection'],physical_bound_verified=False,full_acceptance=False)
+
+
 def rejection_observation(data,generation,stream,role,wire):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
@@ -173,3 +267,43 @@ def rejection_observation(data,generation,stream,role,wire):
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
         observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)
+
+
+def main():
+    """Separate offline report; never overwrite historical control/PHY verdicts."""
+    from pcm_profile import campaign_profile
+    from secure_pcm_evidence import campaign_child_epoch
+    p=argparse.ArgumentParser(description='Exact local runtime budget witnesses; no device access or PCM acceptance')
+    p.add_argument('run',type=Path);p.add_argument('--phy',type=Path,required=True)
+    a=p.parse_args()
+    try:
+        campaign=a.run/'campaign.json';manifest=json.loads(campaign.read_text());expected=manifest['expected_boards']
+        campaign_profile(expected)
+        phy=json.loads(a.phy.read_text());campaign_hash=hashlib.sha256(campaign.read_bytes()).hexdigest()
+        if set(phy['boards'])!=set(expected) or phy['campaign_sha256']!=campaign_hash:
+            raise ValueError('PHY report belongs to a different campaign')
+        boards={}
+        for serial,b in expected.items():
+            if b.get('pcm_wake_budget_audit') is not True or b.get('pcm_service_timing_experiment') is not True:
+                raise ValueError('explicit paired service/wake build required')
+            role=b['node']-1;data,provenance=campaign_child_epoch(a.run/(serial+'.uart.bin'),campaign,role)
+            observed=phy['boards'][serial]
+            if observed['provenance']!=provenance or observed['register_observation_pass'] is not True:
+                raise ValueError('PHY report provenance or native geometry mismatch')
+            child=observed['child']['records']['child']
+            stream=_row(data,'TX_STARTUP_SCOPE','parent generation count irq','PCM')
+            if not stream or stream['parent']!=child['generation'] or stream['irq']:
+                raise ValueError('missing exact native/source owner')
+            boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
+                child['epoch'],role,bytes.fromhex(observed['wire'])),provenance=provenance)
+        result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
+            campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
+            tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
+            observation_pass=all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        result=dict(observation_pass=False,error=str(error),full_acceptance=False)
+    print(json.dumps(result,indent=2))
+    return 0 if result['observation_pass'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

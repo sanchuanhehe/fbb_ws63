@@ -79,3 +79,53 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit test_wake_
 rejection分类、正常启停/资源、正式应用内容和丢帧。若仍失败继续查父相位与执行
 预算，不通过改cache/期限或仅报告好样本宣称完成。真正AUTO/多SDU/安全恢复/
 普通SLE/长测/外部时延及原M0～M5仍保持ACTIVE。
+
+## f5e4a064 两物理映射硬件结果
+
+源码提交`f5e4a0640ee681aac425a5b8fc5f7c2c2b249d37`，两镜像哈希见上文，
+应用分区串口烧录及nRESET均exit0；输入镜像哈希不是独立Flash回读。
+实际格式仍48kHz/24bit/**mono10ms/1440B**、加密4MHz、14/13、60ms缓存，
+不是最终stereo5ms／30ms。每轮源请求3s，全观察45.174／45.180s，不是45s持续PCM。
+
+| 映射／接收板 | 正式RX／数字消费 | 补零 | native RX错 | r1 late／入口拒绝 | TX adapter拒绝 |
+|---|---:|---:|---:|---:|---:|
+| G305/T301：305 | 268／262 | 31 | 6 | 27／2 | 8=SELECT2+PUBLISH6 |
+| G305/T301：301 | 286／284 | 14 | 6 | 0／0 | 0 |
+| G301/T305：301 | 273／267 | 26 | 3 | 23／2 | 6=SELECT2+PUBLISH4 |
+| G301/T305：305 | 293／291 | 7 | 0 | 1／0 | 1=PUBLISH1 |
+
+四端内容、重复、乱序及公开溢出0，每端4个正式回调CRC独立匹配。正常STOP／RELEASE
+均正式异步result0，TERM／ACK成对完成；所列公开池、native TX/RX、TXPD／buffer归零、
+credit2。Host峰3192／3192、3220／3192，均8192B，无越界。
+原生accepted=programmed=returned=collected分别292／307及294／305；公开接受
+300／307及300／306，差额分别8／0及6／1与adapter实际拒绝一致。保留原总FAIL、
+历史layered观察器的失败项及TX UNCONFIRMED；没有仅为本轮修改原验收器。
+
+相对8fde50e6的单轮G305/T301，G正式仍268，r1 late32→27、TX拒绝仍8；T正式289→286。
+RF／信道图及调度可能跨轮变化，不据此声称交付率改善或全部根因解决。最终ELF少64位
+商余数是直接证据，硬件收益仍未形成稳健的因果／最坏时间结论。
+
+原始数据：`artifacts/ws63-audio/control-radio-math-g305-20261105-r2/`、
+`control-radio-math-g301-20261105-r1/`，相邻`.phy.json`由原观察器生成，
+`.runtime-budget.json`为新增的独立本地预算报告。`radio-math-hardware-evidence-20261105-r1/`
+保存summary、index及提交收据。G305 r1首次尝试因烧录尚占串口Errno16而未开始采集，
+无UART／无reset记录，保留`control-radio-math-g305-20261105-r1/`和driver日志，
+不是无线失败样本；确认烧录metadata完成后才执行r2。
+
+新增工具只读核验campaign、所选UART、PHY provenance和实际安装值，再进行精确ticket／
+token预算关联；原控制／PHY结果不覆盖。152项工具测试通过，包含缺失精确wake不猜配、
+错owner／ticket／时间次序／重复、不同campaign／provenance／安装失败、joined同一callback不重复计入及原FAIL保持。
+首次新fixture把T的7us相位差漏记，r1仅该预期失败；修正独立预期后r2/r3通过，保留日志。
+无新增固件代码变化，不重复设备构建或原算术oracle。
+对旧8fde50e6 G端，源与原生各前4条ticket集合不同，新增预算报告明确无法完整关联，
+不猜配、不补造比较值；该新报告FAIL不改写旧控制／PHY结果。
+
+```sh
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > artifacts/ws63-audio/RUN.phy.json
+python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json > artifacts/ws63-audio/RUN.runtime-budget.json
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence test_service_timing_evidence test_tx_acceptance_evidence test_radio_math_audit
+```
+
+复测仍失败，下一步回到完整时隙／运行任务／资源预算，见[radio-slot-budget.md](radio-slot-budget.md)
+最新审计；不通过改cache、期限、priority或单独换A/R常量宣布完成。
+当前安装G301=node1、T305=node2，已正常停止，未操作ES8311或逻辑分析仪。

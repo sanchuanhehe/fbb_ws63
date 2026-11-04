@@ -2961,3 +2961,22 @@ linked_math in the same module checks selected RV32 no64-divide and zero-rate
 branch witnesses; build_audio.py invokes it for conditional service candidates.
 Python negative tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit
 Full scope, hashes, commands and hardware boundary:docs/ws63_audio/radio-math-cost.md.
+
+Exact runtime budget reconciliation (offline)
+--------------------------------------------
+wake_budget_evidence.py RUN --phy PHY_JSON joins the first4 exact source tickets
+and first16 actual wake tokens on each board. It reports source generation,
+public/native submission stages, remaining collection cutoff, local r1 deadline
+decomposition and other callbacks crossing that due time. It never matches by
+adjacent events or equates a local TX ticket with an RX SDU. Missing exact-prefix
+matches remain null. Overlapping wall intervals are not added twice or called
+CPU execution, RF collisions, cross-device latency or future worst-case bounds.
+Requires Python3 and retained campaign/UART plus a phy_evidence.py report for the
+same explicit service/wake builds. Campaign/selected-UART provenance and native
+geometry must match. JSON goes to stdout; exit0 means bounded metadata integrity
+only, not PCM/goal acceptance. No firmware build, flashing, reset or device I/O;
+original control-result and PHY reports are unchanged. Example:
+  python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > artifacts/ws63-audio/RUN.phy.json
+  python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json > artifacts/ws63-audio/RUN.runtime-budget.json
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence
+Evidence/limits: docs/ws63_audio/radio-slot-budget.md and radio-math-cost.md.

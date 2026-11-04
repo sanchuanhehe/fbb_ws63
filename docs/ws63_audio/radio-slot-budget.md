@@ -1,5 +1,52 @@
 # 双向时隙预算与参考控制器证据
 
+## 2026-11-05 当前执行审计与剩余工程缺口
+
+本节优先于下文的历史进度描述。参考3322／3372已有按完整方向包时长、跟随间隔、
+125us向上对齐、双向／多成员累计及排列方式计算并安装的机制；不是固定13／17槽表。
+现有`radio-schedule-reference-20261104-r4`的30输入／24输出再次哈希匹配，保存于
+`artifacts/ws63-audio/radio-schedule-reference-recheck-20261105-r1.json`，不重复提取。
+Host组字段250us与内部125us的纠正保持；参考ROM精确airtime和硬件效果仍未知。
+
+| WS63链路 | 最新实际状态 | 补齐要求 |
+|---|---|---|
+| 标准PCM需求→每向SDU／分片→完整PHY→方向槽／event／NSE | 计算模块已实现；受限profile的proposal、peer及native实际使用共享几何，46／23已不写死 | 由实际业务query选择候选并贯穿提案／对端接受／原生安装，不能止于模型或编译期开关 |
+| 父周期、相位、T提前及前后保护 | 实际OPEN复核；保留整除、窗口和容量限制 | 新模式逐项取得正常调度证据，不删除检查获得5ms支持 |
+| 收集／装载／r1交付 | 隔离A8/R6已真实执行，仍单SDU/new1/FT1，质量失败 | 同时预算源准备／提交、任务串行占用、timer→Host、RX处理与交付；A/R不是RF起点偏移 |
+| 跨组资源／credit／flush | 本轮正常退休有账；原生两credit，未知TX结果仍UNCONFIRMED | 证明最坏持有／连续供给、多SDU身份及异常清退，不能拿平均速率或安全退休当发送成功 |
+| `audio_iob_business_measure`／`audio_radio_select` | 有界组合／dry-run已测，生产planner尚未接入 | 接入Host所有者持有的业务、peer、安全和资源一致快照；不凭现有几何填PROOF_ALL |
+| 初选→运行更新→生效确认／失败回退 | 固定候选正常建立已有；完整业务AUTO未完成 | 一个事务维护双向容量、NSE、PHY／MCS／导频、预算及actual readback；实时复核、迟到事件和代次隔离 |
+
+源代码位置：`core/audio_iob_budget.c`、`audio_iob_airtime.c`、`audio_iob_service.c`、
+`audio_iob_business.c`、`audio_radio_select.c`、`audio_ws63_profile.c`；实际执行在
+`platform/ws63_service_channel.c`、`ws63_service_timing.c`、`ws63_native_iob_start.c`。
+前两行已经执行的部分不再重做。业务组合模型被GC不是实现完成；本任务仍以补齐执行链为目标。
+
+### 实测揭示的运行预算缺口
+
+f5e4a064只降低有范围证明的算术成本，不改14/13、A8/R6、2ms源相位、1ms装载保护、
+2ms本地dispatch期限、priority或60ms缓存。两物理映射均有正式内容正确和安全退休，
+但G侧仍有收集拒绝／r1迟到，完整目标没有通过。具体表格、固件哈希及原始路径见
+[radio-math-cost.md](radio-math-cost.md)硬件节。
+
+新增`wake_budget_evidence.py::runtime_budget_observation`把现有记录按**同ticket**串起
+计划→生成完成→公开接受→选组→copy→发布，并按**同token及due**拆r1时延。
+每端最多4条源／r1与16个实际wake；缺少精确匹配保持未知，不按相邻事件猜配，
+不把同板TX ticket与本地RX group说成同一端到端帧。
+
+G305首个LOST r1：timer迟275us＋fire→Host1377us＋Host→dispatch485us=2137us，
+超过原2ms保护137us。同一Host上一源回调跨过due，直到due后1438us才退出，
+留下562us；这是与上述等待**重叠**的占用见证，不能再加到2137us上。四向16条源
+记录中，源计划→生成完成887～1747us；G305 ticket1发布后距cutoff仅82us。
+这些都含抢占／排队，不是纯CPU生成成本或最坏界。只有完整运行预算可行才可将
+几何可行升级为可执行候选；不能通过放宽迟到判据、增加缓存或换一个固定标签代替。
+
+后续P0/P1实施顺序保持：用实际所有者／业务快照接预算；处理源与RX共享Host的期限
+冲突并核对父相位；补跨组资源及多SDU执行；正常初选／更新事务。预算输出必须贯穿
+本地选择、对端校验、安装及观测，且在生效前复核资源。未知物理误差／处理上界保持
+未知，不把本轮最大样本当通用准入界。保留原基线及M0～M5、stereo5ms／30ms、
+持续供给、恢复、安全、普通SLE与长测要求；goal ACTIVE。
+
 最新执行前置见[native-tx-copy.md](native-tx-copy.md)：3322／3372参考30输入/24输出再次一致，
 沿用已实现完整PHY/slot/父窗口计算，不重做固定表。d4ec3f5d本机checked EM-copy两角色短测
 缩短了IRQ内实际准备区间，但RX错误仍有；真实收集/A/R、FT持有、生产planner/AUTO及运行切换

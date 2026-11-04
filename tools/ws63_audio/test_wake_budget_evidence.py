@@ -1,6 +1,6 @@
 """Independent counterexamples; synthetic metadata is not hardware success."""
 import unittest
-from wake_budget_evidence import wake_observation,rejection_observation,linked_wake_budget
+from wake_budget_evidence import wake_observation,rejection_observation,linked_wake_budget,runtime_budget_observation,rows
 from pcm_profile import expected_wire,campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -43,6 +43,111 @@ def reject_fixture(role=0):
 
 
 class WakeBudget(unittest.TestCase):
+    @staticmethod
+    def runtime_fixture(role=0,joined=False):
+        from test_service_timing_evidence import fixture
+        raw,wire=fixture(role)
+        # Independently chosen callback intervals: source index1 occupies the
+        # same Host across RX group65534's due time. This is LOCAL scheduling,
+        # not identity between that source ticket and that received SDU.
+        import re
+        for tag,extra in [('RX_R1_SAMPLE',300),('SAMPLE',400)]:
+            key=b'observed_us=' if tag=='RX_R1_SAMPLE' else b'capture_us='
+            old_extra=40 if tag=='RX_R1_SAMPLE' else 100
+            raw=re.sub(rb'(\[AUDIOPCM\] '+tag.encode()+rb' [^\n]*?'+key+rb')(\d+)',
+                lambda m:m[1]+str(int(m[2])-old_extra+extra).encode(),raw)
+        source=rows(raw,'SOURCE_SCHEDULE','slot generation ticket index scheduled_us generated_us deadline_us irq')
+        rx=rows(raw,'RX_R1_SAMPLE','slot generation source_generation epoch group due_us deadline_us observed_us bytes status irq')
+        points=[]
+        for s in source:
+            t=s['scheduled_us'];points.append(dict(due=t,fire=t+20,begin=t+30,end=t+40,enter=t+70,leave=t+1800))
+        for r in rx:
+            t=r['due_us'];points.append(dict(due=t,fire=t+25,begin=t+200,end=t+210,enter=t+250,leave=t+350))
+        for i in range(8):
+            t=10100000+i*10000;points.append(dict(due=t,fire=t+20,begin=t+30,end=t+40,enter=t+70,leave=t+90))
+        if joined:
+            points.pop();p=dict(points[1]);p.update(due=p['due']+5,fire=p['fire']+10,post=2,joined=1);points.append(p)
+        text=line('WAKE_SCOPE',result=0,version=1,samples=16,seen=200,overflow=184,invalid=0,clock_errors=0,capacity=16,irq=0)
+        for i,p in enumerate(sorted(points,key=lambda v:v['fire'])):
+            text+=line('WAKE_SAMPLE',slot=i,generation=19,token=i+1,post=p.get('post',i+1),state=3,joined=p.get('joined',0),
+                due_us=p['due'],fired_us=p['fire'],enqueue_begin_us=p['begin'],enqueue_end_us=p['end'],
+                host_enter_us=p['enter'],host_exit_us=p['leave'],cancel_us=0,irq=0)
+        return raw+text.encode(),wire
+
+    def test_runtime_budget_exact_tickets_and_local_callback_intersection(self):
+        for role in (0,1):
+            raw,wire=self.runtime_fixture(role);r=runtime_budget_observation(raw,7,19,2,role,wire)
+            self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+            self.assertFalse(r['physical_bound_verified']);self.assertEqual(r['source_wake_matches'],4)
+            self.assertEqual(r['r1_wake_matches'],4)
+            first=r['sources'][0]
+            self.assertEqual(first['scheduled_to_generated_us'],94)
+            self.assertEqual(first['generated_to_public_accept_us'],2)
+            self.assertEqual(first['copy_to_publication_us'],[100,107])
+            d=r['dispatches'][0];self.assertEqual(d['dispatch_slack_us'],1700)
+            self.assertEqual((d['timer_lateness_us'],d['fire_to_host_us'],d['host_to_dispatch_us']),(25,225,50))
+            # The literal T capture/reference fixture differs by7us.
+            self.assertEqual(d['other_host_callbacks_crossing_due'][0]['carryover_past_due_us'],168 if role else 175)
+            self.assertEqual(d['other_host_callbacks_crossing_due'][0]['remaining_after_callback_us'],1832 if role else 1825)
+
+    def test_runtime_missing_exact_wake_never_uses_adjacent_pulse(self):
+        raw,wire=self.runtime_fixture()
+        changed=raw.replace(b'due_us=9996006 fired_us=',b'due_us=9996007 fired_us=',1)
+        self.assertNotEqual(raw,changed)
+        r=runtime_budget_observation(changed,7,19,2,0,wire)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['source_wake_matches'],3)
+        self.assertIsNone(r['sources'][0]['source_wake_token'])
+
+    def test_runtime_joined_deadlines_do_not_double_count_other_callback(self):
+        raw,wire=self.runtime_fixture(joined=True);r=runtime_budget_observation(raw,7,19,2,0,wire)
+        self.assertTrue(r['observation_pass'],r)
+        other=r['dispatches'][0]['other_host_callbacks_crossing_due']
+        self.assertEqual(len(other),1);self.assertEqual(other[0]['tokens'],[2,3])
+        self.assertEqual(other[0]['carryover_past_due_us'],175)
+
+    def test_runtime_owner_ticket_order_missing_and_duplicate_fail_closed(self):
+        raw,wire=self.runtime_fixture()
+        for old,new in [(b'accepted_us=9996102',b'accepted_us=9996501'),
+            (b'ticket=1 index=0',b'ticket=2 index=0'),(b'epoch=5 group=65534',b'epoch=6 group=65534')]:
+            self.assertIn(old,raw)
+            self.assertFalse(runtime_budget_observation(raw.replace(old,new,1),7,19,2,0,wire)['observation_pass'],old)
+        row=next(r for r in raw.splitlines(keepends=True) if b'SOURCE_SAMPLE slot=0 ' in r)
+        for bad in (raw+row,raw.replace(row,b'')):
+            self.assertFalse(runtime_budget_observation(bad,7,19,2,0,wire)['observation_pass'])
+
+    def test_runtime_command_pins_campaign_and_selected_bytes_without_changing_verdict(self):
+        import contextlib,hashlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import wake_budget_evidence as module
+        for damage in ('none','campaign','provenance','geometry'):
+            with tempfile.TemporaryDirectory() as tmp:
+                run=Path(tmp);expected={};boards={};selected={}
+                for role in (0,1):
+                    serial=str(role);raw,wire=self.runtime_fixture(role)
+                    raw+=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
+                    uart=run/(serial+'.uart.bin');uart.write_bytes(raw)
+                    selected[serial]=(raw,dict(serial=serial,selected_sha256=hashlib.sha256(raw).hexdigest()))
+                    expected[serial]=dict(selected_build(),node=role+1,pcm_wake_budget_audit=True)
+                    boards[serial]=dict(provenance=selected[serial][1],register_observation_pass=True,
+                        child=dict(records=dict(child=dict(generation=7,epoch=2))),wire=wire.hex())
+                campaign=run/'campaign.json';campaign.write_text(json.dumps(dict(expected_boards=expected)))
+                verdict=run/'control-result.json';verdict.write_text('{"pass": false}')
+                sha=hashlib.sha256(campaign.read_bytes()).hexdigest()
+                if damage=='campaign':sha='0'*64
+                if damage=='provenance':boards['0']['provenance']={}
+                if damage=='geometry':boards['0']['register_observation_pass']=False
+                phy=run/'observation.json';phy.write_text(json.dumps(dict(boards=boards,campaign_sha256=sha)))
+                output=io.StringIO()
+                def selection(uart,*args):return selected[uart.name.split('.')[0]]
+                with patch('sys.argv',['wake_budget_evidence',tmp,'--phy',str(phy)]), \
+                    patch('secure_pcm_evidence.campaign_child_epoch',side_effect=selection),contextlib.redirect_stdout(output):
+                    code=module.main()
+                result=json.loads(output.getvalue())
+                self.assertEqual(code,0 if damage=='none' else 1)
+                self.assertEqual(result['observation_pass'],damage=='none');self.assertFalse(result['full_acceptance'])
+                self.assertEqual(verdict.read_text(),'{"pass": false}')
+
     def test_linked_cold_block_paths_follow_jumps_not_address_order(self):
         raw='''00000020 <expired>:
  20: 000000ef jal ra,900 <ws63_native_work_observe_deadline>

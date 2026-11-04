@@ -1,5 +1,12 @@
 # 业务需求到无线候选预算
 
+2026-11-05最新执行审计见[radio-slot-budget.md](radio-slot-budget.md)首节。固定profile的
+完整PHY／双向槽／父窗口已真实执行，条件A8/R6也已进入真实收集／r1；两角色仍有
+期限拒绝与迟到，不能再笼统记成“尚未执行A/R”，也不能算完整支持。业务组合／selector
+仍无生产planner，后续必须把业务、peer、安全、资源及任务期限接到同一预算与事务，
+不重复已通过模型，不以新增固定档位代替AUTO。f5e4a064两角色及精确ticket/token
+预算见radio-math-cost.md；下文保留原日期结论，不改写旧证据。goal ACTIVE。
+
 最新收集前置见[tx-sdu-collection.md](tx-sdu-collection.md)：复用d4ec3f5d两轮16个真实SDU/组
 关联，在未校准条件模型下R=0/2.5ms均过早、R5ms仍漏3条；不能直接照搬模型配置。
 新增native指定组排队/错组安全退休原语（197/198主机组、149工具及两SDK），尚无生产collector

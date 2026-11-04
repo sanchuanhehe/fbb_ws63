@@ -595,3 +595,14 @@ r1late32/1仍FAIL；STOP/RELEASE/资源0credit2、Host3192无越界。Host hot m
 向量/500000调用零差异、失败输出不变；202/203 ASan+UBSan、147工具、两SDK424/424
 及实际RV32除法/零分支见证通过，SRAM129687不变/OPEN2720，硬件尚待提交后AB/交换。
 见radio-math-cost.md及radio-math-evidence-20261105-r1；业务AUTO/M0～M5 ACTIVE。
+
+2026-11-05 f5e4a064 radio数学两角色实测：G305/T301正式268/286、消费262/284，交换
+G301/T305正式273/293、消费267/291；内容/重复/乱序/公开溢出0，但G r1late27/23、
+收集拒绝8/6，原生错6/6与3/0、补零31/14与26/7保留，总FAIL/TX未知不改。正常
+STOP/RELEASE、资源0credit2，Host3192/3192与3220/3192无越界。每轮源3s/观察45.174
+和45.180s，非长测。新增独立运行预算核验（152工具通过）取得16源/16r1精确关联；
+G305首LOST由275+1377+485=2137us组成，上一源Host跨due1438us与其中等待重叠，
+不能重复相加。数学不是全部根因，继续真实业务planner/父相位/任务期限与跨组资源，
+再正常AUTO更新；3322/3372的30/24参考哈希仍匹配，不重做几何模型。详radio-slot-
+budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-20261105-r1。
+当前G301/T305正常静止；最终stereo5ms/30ms、安全恢复SLE长测及全部M0～M5 ACTIVE。
