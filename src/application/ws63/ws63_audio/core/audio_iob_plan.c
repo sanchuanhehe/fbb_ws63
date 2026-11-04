@@ -31,6 +31,29 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     *out=p;return AUDIO_OK;
 }
 
+audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
+    uint64_t origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+{
+    if(!w || !out || first>1 || origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39))
+        return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_budget b;audio_result r=audio_iob_periodic_measure(w,first,&b);
+    if(r!=AUDIO_OK)return r;
+    uint32_t bn=first?w->first_new_packets:w->second_new_packets;
+    if(bn!=b.required_new_pdus)return AUDIO_E_UNSUPPORTED;
+    if(w->instant>AUDIO_RADIO_MASK || ordinal>=bn)return AUDIO_E_DATA;
+    if(base<origin)return AUDIO_E_STALE;
+    uint64_t relative=base-origin;
+    if(relative%bn || base>((UINT64_C(1)<<39)-1u)-(bn-1u))return AUDIO_E_DATA;
+    audio_iob_periodic_identity id={.counter=base+ordinal,.group=relative/bn,.ordinal=ordinal};
+    id.sdu_in_group=(uint8_t)(ordinal/b.pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b.pdus_per_sdu);
+    id.sdu=id.group*b.sdus_per_group+id.sdu_in_group;
+    uint64_t start=(uint64_t)w->instant+id.group*w->group_interval;
+    uint64_t delay=(uint64_t)b.delivery_offset_us+id.sdu_in_group*(first?w->first_period_us:w->second_period_us);
+    id.group_start=(audio_radio_instant){(uint32_t)(start&AUDIO_RADIO_MASK),0};
+    id.delivery=(audio_radio_instant){(uint32_t)((start+delay/125u)&AUDIO_RADIO_MASK),(uint16_t)(delay%125u)};
+    *out=id;return AUDIO_OK;
+}
+
 static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_limits *lim,
                               audio_iob_direction *d)
 {

@@ -1673,3 +1673,5 @@ counter faults0；两域差1/4原始计数及4CRC每端独立核对。所列资�
 FAIL/TX UNCONFIRMED不变。已安装G301=node1/T305=node2且PCM正常停止。新双PDU/
 故障路径仍仅模型，未真机开放；下一步标准收集/交付时间、两SDU/RX/flush及实际
 planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 RX身份前置：实际Host已接accepted IND＋39bit SED batch→group/SDU/fragment；有界4份raw/local/G metadata、独立counter原点观察器及quiet report。软件193/194 ASan+UBSan、126工具、两SDK通过；随后同14/13基线两物理角色核对真实event/phase、正式PCM/TERM/ACK/回收。不得把算术或SED76匹配提升为A/R执行／clock bound／AUTO。详见rx-group-identity.md；原P0/P1、最终目标及M0～M5未完成。

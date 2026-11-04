@@ -293,6 +293,15 @@ def audit(build, out):
             'reference_projection':base+['audio_radio_unproject'],
             'publication_latch_frontier':['native_start_admit','ws63_native_clock_latch'],
         }.items()}
+    if 'receive_identity' in available:
+        # Both arithmetic and clock conversion execute below the same RX
+        # callback, but sequentially. Unknown native/indirect dispatch remains
+        # excluded; do not add these branches to form a fictitious peak.
+        report['rx_identity_paths']={name:path_evidence(rows,path) for name,path in {
+            'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
+            'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
+            'deferred_report':['radio_report_if_quiet','rx_identity_report'],
+        }.items()}
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(__file__, out / 'stack_audit.py')
     print(json.dumps(dict(open_path=report['open_path'], sram_input_bytes=report['memory']['sram_input_bytes']), indent=2))

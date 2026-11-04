@@ -1,0 +1,101 @@
+"""Offline owned RX counter/group witnesses, not a clock or delivery proof."""
+import re
+from secure_pcm_evidence import _row
+
+
+FIELDS = {
+    'RX_IDENTITY': 'slot generation source_generation epoch base counter group sdu ordinal position fragment group_start delivery delivery_fine native_event sed_group control bytes irq',
+    'RX_IDENTITY_TIME': 'slot generation epoch result raw raw_fine local local_fine remote remote_fine reference phase_us irq',
+    'RX_IDENTITY_PROFILE': 'slot generation epoch first instant group_ticks period_us sdu_bytes pdu_bytes new_packets flush anchor_us reference_us irq',
+}
+
+
+def rx_identity_observation(data, generation, epoch, role, wire):
+    """ONE normal OPEN and stream. Wider periodic models are not admission.
+
+    Independently decode the actual accepted IND, never synthesize it from the
+    printed RX profile. SED76 is retained as unknown; it is not a proof gate.
+    An event/phase mismatch is reported separately from record integrity and
+    formal PCM delivery, and must not be fitted to the first received payload.
+    """
+    if (any(type(v) is not int or not 0 < v < 2**32 for v in (generation, epoch)) or
+        type(role) is not int or role not in (0, 1) or type(wire) is not bytes or len(wire) != 56):
+        raise ValueError('explicit owned normal OPEN, role and accepted 56B IND required')
+    bits = int.from_bytes(wire, 'little')
+    def field(offset, size):
+        return (bits >> offset) & ((1 << size) - 1)
+    profile = dict(first=role, instant=field(16, 32), group_ticks=field(48, 16),
+        period_us=field(264 if role else 284, 20),
+        sdu_bytes=field(240 if role else 252, 12), pdu_bytes=field(304 if role else 315, 11),
+        new_packets=field(344 if role else 348, 4), flush=field(416 if role else 424, 8),
+        anchor_us=field(120, 24), reference_us=field(144, 24))
+    group_us = profile['group_ticks'] * 125
+    period, sdu, pdu = (profile[k] for k in ('period_us', 'sdu_bytes', 'pdu_bytes'))
+    n = group_us // period if period else 0
+    fragments = (sdu+pdu-1)//pdu if pdu else 0
+    supported = (profile['instant'] < 2**30 and group_us > 0 and period > 0 and
+        group_us % period == 0 and n == fragments == profile['new_packets'] == profile['flush'] == 1 and
+        sdu > 0 and pdu > 0)
+    scope = _row(data, 'RX_IDENTITY_SCOPE', 'generation seen derived invalid mapped clock_errors event_match sed_match phase_in_group samples capacity saturated origin irq', 'PCM')
+    trace = _row(data, 'TRACE', 'generation', 'PCM')
+    checks = dict(single_owned_scope=bool(scope and trace and scope['generation'] == generation and
+        0 < trace['generation'] < 2**32 and scope['origin'] == scope['irq'] == scope['saturated'] == 0),
+        bounded_accounting=False, four_unique_records=True, owned_samples=False,
+        accepted_profile=False, exact_counter_identity=False, exact_radio_arithmetic=False,
+        normalized_local_time=False, mapped_time=False, supported_native_layout=supported)
+    records = {}
+    for tag, names in FIELDS.items():
+        raw = re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' ([^\r\n]+)\r?$', data, re.M)
+        parsed = [_row(b'[AUDIOPCM] '+tag.encode()+b' '+line+b'\n', tag, names, 'PCM') for line in raw]
+        checks['four_unique_records'] &= (len(raw) == data.count(b'[AUDIOPCM] '+tag.encode()+b' ') == 4 and
+            all(r is not None for r in parsed) and [r['slot'] for r in parsed] == list(range(4)))
+        records[tag] = parsed
+    if scope:
+        checks['bounded_accounting'] = (all(0 <= scope[k] < 2**32 for k in
+            'seen derived invalid mapped clock_errors event_match sed_match phase_in_group'.split()) and
+            scope['seen'] == scope['derived']+scope['invalid'] and scope['derived'] >= 4 and
+            scope['mapped']+scope['clock_errors'] == scope['derived'] and
+            0 <= scope['event_match'] <= scope['derived'] and 0 <= scope['sed_match'] <= scope['derived'] and
+            0 <= scope['phase_in_group'] <= scope['mapped'] and scope['samples'] == scope['capacity'] == 4)
+    witnesses = []
+    if checks['four_unique_records'] and supported:
+        owned = accepted = counters = arithmetic = normalized = mapped = True
+        for r, t, p in zip(*(records[tag] for tag in FIELDS)):
+            owned &= (all(x['generation'] == generation and x['epoch'] == epoch and x['irq'] == 0 for x in (r,t,p)) and
+                bool(trace and r['source_generation'] == trace['generation']))
+            accepted &= all(p[k] == v for k,v in profile.items())
+            base, ordinal = r['base'], (r['control'] >> 3) & 31
+            bn = profile['new_packets']
+            group = base//bn
+            position, fragment = ordinal//fragments, ordinal % fragments
+            counters &= (0 <= base < 2**39 and base % bn == 0 and base+bn <= 2**39 and
+                0 <= r['control'] < 256 and 0 <= ordinal < bn and r['ordinal'] == ordinal and
+                r['counter'] == base+ordinal and r['group'] == group and
+                r['position'] == position and r['fragment'] == fragment and r['sdu'] == group*n+position and
+                0 < r['bytes'] <= pdu and 0 <= r['native_event'] < 65536 and 0 <= r['sed_group'] < 65536)
+            start = (profile['instant']+group*profile['group_ticks']) % 2**30
+            delivery = (start*125+profile['anchor_us']+(profile['flush']-1)*group_us+position*period) % (2**30*125)
+            arithmetic &= (r['group_start'] == start and
+                r['delivery'] == delivery//125 and r['delivery_fine'] == delivery % 125)
+            raw_ok = 0 <= t['raw'] < 2**30 and 0 <= t['raw_fine'] <= 125
+            local = (t['raw']*125+t['raw_fine']) % (2**30*125)
+            normalized &= raw_ok and t['local'] == local//125 and t['local_fine'] == local % 125
+            ticks = (t['remote']-start) % 2**30
+            if ticks >= 2**29:
+                ticks -= 2**30
+            phase = ticks*125+t['remote_fine']
+            mapped &= (t['result'] == 0 and 0 < t['reference'] < 2**32 and
+                0 <= t['remote'] < 2**30 and 0 <= t['remote_fine'] < 125 and t['phase_us'] == phase)
+            witnesses.append(dict(counter=r['counter'],group=r['group'],native_event=r['native_event'],
+                sed76_unknown=r['sed_group'],phase_us=phase,reference=t['reference'],
+                event_matches=r['native_event'] == group % 65536, phase_in_group=0 <= phase < group_us))
+        checks.update(owned_samples=owned, accepted_profile=accepted, exact_counter_identity=counters,
+            exact_radio_arithmetic=arithmetic, normalized_local_time=normalized, mapped_time=mapped)
+    integrity = all(checks.values())
+    origin = bool(integrity and scope['invalid'] == scope['clock_errors'] == 0 and
+        scope['event_match'] == scope['derived'] and scope['phase_in_group'] == scope['mapped'] and
+        all(w['event_matches'] and w['phase_in_group'] for w in witnesses))
+    return dict(scope='one normal BN1/FT1 RX lifetime, bounded task metadata; NOT multi-SDU/flush, calibrated clock error, scheduled A/R delivery, every payload or M0-M5 acceptance',
+        observation_pass=origin, integrity_pass=integrity, zero_origin_observation_supported=origin,
+        checks=checks, record=scope, profile=profile, records=records, witnesses=witnesses,
+        uninterpreted=['SED76 semantic meaning', 'future clock error/rate bound'], full_acceptance=False)

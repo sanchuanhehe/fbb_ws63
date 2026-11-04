@@ -563,6 +563,27 @@ static __attribute__((noinline)) void tx_raw_report(void)
  * escapes either report and neither report invokes an application callback. */
 static ws63_iob_rx_phase_stats phase;
 static __attribute__((noinline)) void tx_ledger_report(void);
+static __attribute__((noinline)) void rx_identity_report(void)
+{
+    const ws63_rx_identity_observation *o=&channel.rx_identity;
+    osal_printk("[AUDIOPCM] RX_IDENTITY_SCOPE generation=%u seen=%u derived=%u invalid=%u mapped=%u clock_errors=%u event_match=%u sed_match=%u phase_in_group=%u samples=%u capacity=4 saturated=%u origin=0 irq=0\r\n",
+        channel.generation,o->seen,o->derived,o->invalid,o->mapped,o->clock_errors,o->event_match,
+        o->sed_match,o->phase_in_group,o->used,o->saturated);
+    for(unsigned i=0;i<o->used;i++) {
+        const ws63_rx_identity_sample *p=&o->sample[i];const audio_iob_periodic_identity *id=&p->identity;
+        osal_printk("[AUDIOPCM] RX_IDENTITY slot=%u generation=%u source_generation=%u epoch=%u base=%llu counter=%llu group=%llu sdu=%llu ordinal=%u position=%u fragment=%u group_start=%u delivery=%u delivery_fine=%u native_event=%u sed_group=%u control=%u bytes=%u irq=0\r\n",
+            i,p->generation,p->source_generation,p->epoch,(unsigned long long)p->base,
+            (unsigned long long)id->counter,(unsigned long long)id->group,(unsigned long long)id->sdu,
+            id->ordinal,id->sdu_in_group,id->fragment,id->group_start.coarse,id->delivery.coarse,id->delivery.fine_us,
+            p->native_event,p->sed_group,p->control,p->length);
+        osal_printk("[AUDIOPCM] RX_IDENTITY_TIME slot=%u generation=%u epoch=%u result=%d raw=%u raw_fine=%u local=%u local_fine=%u remote=%u remote_fine=%u reference=%u phase_us=%lld irq=0\r\n",
+            i,p->generation,p->epoch,p->clock_result,p->raw.coarse,p->raw.fine_us,p->local.coarse,p->local.fine_us,p->remote.coarse,
+            p->remote.fine_us,p->reference,(long long)p->group_phase_us);
+        osal_printk("[AUDIOPCM] RX_IDENTITY_PROFILE slot=%u generation=%u epoch=%u first=%u instant=%u group_ticks=%u period_us=%u sdu_bytes=%u pdu_bytes=%u new_packets=%u flush=%u anchor_us=%u reference_us=%u irq=0\r\n",
+            i,p->generation,p->epoch,p->first,p->instant,p->group_ticks,p->period_us,p->sdu_bytes,p->pdu_bytes,
+            p->new_packets,p->flush,p->anchor_us,p->reference_us);
+    }
+}
 static void ledger_report_once(void)
 {
     if(reported_ledger)return;
@@ -598,6 +619,7 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
         phase.sync_invalid,phase.sync_lost,phase.sync_expired,osal_in_interrupt());
     osal_printk("[AUDIOPCM] RX_RADIO_DELIVERY generation=%u dropped=%u resyncs=%u lost=%u irq=%d\r\n",
         channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
+    rx_identity_report(); /* only this actual media-quiet boundary */
 }
 #ifdef WS63_AUDIO_PCM_PSK4M
 static __attribute__((noinline)) void phy_report_once(void)

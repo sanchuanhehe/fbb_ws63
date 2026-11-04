@@ -21,8 +21,21 @@ static void radio_delivery(void)
         assert(!audio_as_owner_method(&o,o.generation,17,0,req,3,response,&length));
         radio_status.active=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
         ws63_native_rx input={.generation=o.generation,.handle=3,.stream_epoch=rx_epoch,
-            .metadata_valid=1,.status=0x8000,.length=320,.native_base=1000};
+            .metadata_valid=1,.status=0x8000,.length=320,.native_base=1000,
+            .native_event=1000,.group_counter=1000,.coarse=AUDIO_RADIO_MASK,.fine=125};
+        rx_clock_result=AUDIO_OK;rx_remote=(ws63_radio_event_time){
+            .remote={(s.native.wire.instant+1000u*s.native.wire.group_interval+4u)&AUDIO_RADIO_MASK,0},
+            .reference_sequence=8};
         unsigned before=delivered;native_rx(&input,native_user);assert(delivered==before+1);
+        assert(rx_clock_calls==1 && !rx_local.coarse && !rx_local.fine_us && s.rx_identity.derived==1 &&
+            s.rx_identity.mapped==1 && s.rx_identity.phase_in_group==1 && s.rx_identity.event_match==1 &&
+            s.rx_identity.sed_match==1 && s.rx_identity.sample[0].identity.sdu==1000 &&
+            s.rx_identity.sample[0].source_generation==1 && s.rx_identity.sample[0].epoch==s.native.epoch &&
+            s.rx_identity.sample[0].raw.coarse==AUDIO_RADIO_MASK && s.rx_identity.sample[0].raw.fine_us==125 &&
+            !s.rx_identity.sample[0].local.coarse && !s.rx_identity.sample[0].local.fine_us);
+        input.air_control=8;native_rx(&input,native_user); /* BN1 cannot carry ordinal1 */
+        assert(delivered==before+1 && s.invalid_media_rx==1 && s.rx_identity.invalid==1 && rx_clock_calls==1);
+        input.air_control=0;rx_clock_result=AUDIO_E_BUSY; /* LOCAL baseline remains usable */
         radio_status.losses=radio_status.lost=1;
         assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.radio_lost && !s.rx.initialized && rx_epoch==2);
         assert(sync_count==1 && sync_events[0]==AUDIO_SYNC_LOST && s.rx_totals.delivered==1);

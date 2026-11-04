@@ -515,3 +515,5 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 有界定时RX原语：复用12槽及分片逻辑，持有完整SDU到delivery，缺片／hard-deadline报告LOST；任务逐回调重读时钟、错误保留、绝对目标查询和停止回收。默认180/大池181 ASan+UBSan、两SDK与7栈工具测试通过，SRAM+144B、OPEN2720/构造2880B保持。timed函数未在生产调用且被GC；G instant/载荷原点/本地时钟映射、真实wake仲裁、A/R与多SDU执行及AUTO/M0～M5未完成。见timed-receive.md；goal ACTIVE。
 
 2026-11-04 a68952e8共享legacy装配真机回归：G305/T301正式291/291、消费287/289、T拒绝4；交换G301/T305正式294/300、消费288/298、拒绝0，内容/重复0但RX错误与补零保留。3s源/45.177与45.162s观察，资源0/credit2、正常TERM/ACK；timed API仍GC，原总FAIL及TX未知。T301 index298有ticket294退休782us后仍未Host取回的交叠证据（DONE等待1446us），下一步优先有界完成收集与新生成顺序，不能据此解释其它3次或扩大credit。修正显式observed_origin拒绝观察语义，52工具测试通过，不改整体门槛。见timed-receive.md及timed-rx-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 RX counter→group／SDU身份接入真实Host：固定4份自身OPEN/profile／raw radio记录，静止后输出，非法ordinal不回调；时间投影失败仍保留LOCAL基线。默认193/大池194 ASan+UBSan、126工具、两SDK通过，SRAM124756B、OPEN2720／构造2880B，RX分支496／480B独立。零原点关系待两板观察，SED76未知；A/R、多SDU、AUTO、30ms及M0～M5未完成。详见rx-group-identity.md与rx-identity-evidence-20261104-r1；goal ACTIVE。

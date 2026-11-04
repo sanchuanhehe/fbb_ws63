@@ -1176,3 +1176,5 @@ Hardware watermarks must be recorded for this firmware separately.
 3220/3192B; exchanged G301/T3053192/3192B, all8192 capacity/overflow0.
 Phases0..6,8; no full fault/IRQ/recovery bound. Normal3s source within45s
 capture, not endurance. See native-tx-counter-window.md hardware evidence.
+
+2026-11-04 RX identity candidate（基线cfaec6cc3）：build-rx-identity-node1/2-20261104-r1，组件SRAM输入124756/RW124742B（metadata+616），非SRAM代码/RO149069/149199B。rx96→receive_identity224→identify128→measure48=选定496B；radio projection分支96+224+112+48=480B，不能相加。quiet report为尾调用，选定驻留80B，不是entry96+80的伪峰值。OPEN2720/构造2880保持；未知native/间接dispatch、ROM/中断上下文仍排除，不是全峰值。原始audit见stack-rx-identity-node1/2-20261104-r1；硬件水位尚待测量，门槛仍8KiB/≤7KiB。

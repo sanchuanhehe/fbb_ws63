@@ -24,6 +24,25 @@ typedef struct {
     uint32_t epochs;
     uint16_t high_water;
 } ws63_service_rx_totals;
+#define WS63_RX_IDENTITY_SAMPLES 4u
+typedef struct {
+    audio_iob_periodic_identity identity;
+    audio_radio_instant raw,local,remote;
+    int64_t group_phase_us;
+    uint64_t base;
+    uint32_t generation,source_generation,epoch,instant,group_ticks,reference;
+    uint32_t period_us,anchor_us,reference_us;
+    uint16_t native_event,sed_group,control,length,sdu_bytes,pdu_bytes;
+    uint8_t first,new_packets,flush;
+    audio_result clock_result;
+} ws63_rx_identity_sample;
+typedef struct {
+    /* Native-owner lifetime; sample retains its OWN OPEN and stream identity.
+     * Metadata only, no PCM or Controller pointers. No reset at source START. */
+    ws63_rx_identity_sample sample[WS63_RX_IDENTITY_SAMPLES];
+    uint32_t seen,derived,invalid,mapped,clock_errors,event_match,sed_match,phase_in_group,saturated;
+    uint8_t used;
+} ws63_rx_identity_observation;
 typedef struct {
     audio_as_owner *owner;
     /* Manager identity retained to parent retirement; pending blocks OPEN.
@@ -35,6 +54,7 @@ typedef struct {
     audio_periodic_rx rx;
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;
+    ws63_rx_identity_observation rx_identity;
     uint8_t rx_epoch_active;
     audio_callbacks callbacks;
     audio_as_channel_request work;

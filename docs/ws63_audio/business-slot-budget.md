@@ -100,3 +100,8 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 采样点的相位／量化残差不能充当未来clock_error或SERVICE证明。先绑定接受的G instant
 及独立组／SDU原点，再落实TX收集、RX r1与绝对wake，保留源期限／STOP／失步代次。
 真实PCM错误／补零及原总FAIL继续保留，详见radio-task-clock.md硬件末节。
+
+2026-11-04 实际RX身份接入：rx()由接受的IND和39bit SED batch计数推导group／SDU／fragment，
+任务保存4条原始radio／G投影／accepted profile，静止后输出；零原点event／phase假设与记录
+完整性分开验，SED76仍未知。默认193/大池194 ASan+UBSan、126工具和两SDK通过，尚待同
+14/13基线两角色真机。没有开放A/R、多SDU或生产AUTO。详见rx-group-identity.md。

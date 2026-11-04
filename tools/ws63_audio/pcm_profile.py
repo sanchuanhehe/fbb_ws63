@@ -117,6 +117,10 @@ def campaign_profile(expected,peer_reset=False):
     origin=[b.get('pcm_tx_origin_audit',False) for b in expected.values()]
     credit=[b.get('pcm_source_credit_audit',False) for b in expected.values()]
     task_clock=[b.get('pcm_radio_task_clock_audit',False) for b in expected.values()]
+    rx_identity=[b.get('pcm_rx_identity_audit',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in rx_identity) or rx_identity[0]!=rx_identity[1] or
+        rx_identity[0] and any(b.get('pcm_session_audit') is not True for b in expected.values())):
+        raise ValueError('matching explicit RX counter/group observations require PCM sessions')
     if (any(type(v) is not bool for v in task_clock) or task_clock[0]!=task_clock[1] or
         task_clock[0] and any(b.get('pcm_session_audit') is not True for b in expected.values())):
         raise ValueError('matching explicit task/radio clock observations require PCM sessions')

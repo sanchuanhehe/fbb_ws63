@@ -1,0 +1,53 @@
+#include "audio_iob_plan.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static void bad(const audio_iob_wire *w,unsigned first,uint64_t origin,uint64_t base,uint8_t ordinal,audio_result want)
+{
+    audio_iob_periodic_identity id,saved;memset(&saved,0xa5,sizeof(saved));id=saved;
+    assert(audio_iob_periodic_identify(w,first,origin,base,ordinal,&id)==want);
+    assert(!memcmp(&id,&saved,sizeof(id)));
+}
+int main(void)
+{
+    unsigned count=0;
+    for(unsigned n=1;n<=5;n++)for(unsigned fragments=1;fragments<=3;fragments++)
+        for(unsigned direction=0;direction<2;direction++)for(unsigned ft=1;ft<=3;ft++) {
+            uint32_t bn=n*fragments;
+            audio_iob_wire w={.group_interval=n*40u,.instant=AUDIO_RADIO_MASK-20u,
+                .anchor_delay_us=8001,.reference_delay_us=2500,
+                .first_period_us=5000,.second_period_us=5000,.first_pdu=32,.second_pdu=32,
+                .first_sdu=fragments*32u-1u,.second_sdu=fragments*32u-1u,
+                .first_new_packets=bn,.second_new_packets=bn,.first_flush=ft,.second_flush=ft};
+            uint64_t groups[]={0,1,65535,65536,UINT32_MAX,UINT64_C(0x100000001)};
+            for(unsigned o=0;o<3;o++)for(unsigned k=0;k<sizeof(groups)/sizeof(groups[0]);k++)
+                for(uint8_t ordinal=0;ordinal<bn;ordinal++) {
+                    uint64_t origin=o==0?0:o==1?17:UINT64_C(0x100000007),g=groups[k],base=origin+g*bn;
+                    audio_iob_periodic_identity id;
+                    assert(audio_iob_periodic_identify(&w,direction,origin,base,ordinal,&id)==AUDIO_OK);
+                    assert(id.counter==base+ordinal && id.group==g && id.sdu==g*n+ordinal/fragments);
+                    assert(id.ordinal==ordinal && id.fragment==ordinal%fragments && id.sdu_in_group==ordinal/fragments);
+                    uint64_t start=(uint64_t)w.instant+g*n*40u;
+                    uint64_t delivery=start*125u+8001u+(ft-1u)*n*5000u+(ordinal/fragments)*5000u;
+                    assert(id.group_start.coarse==(start&AUDIO_RADIO_MASK) && !id.group_start.fine_us);
+                    assert(id.delivery.coarse==((delivery/125u)&AUDIO_RADIO_MASK) && id.delivery.fine_us==delivery%125u);
+                    ++count;
+                }
+            bad(&w,direction,0,0,(uint8_t)bn,AUDIO_E_DATA);
+            audio_iob_periodic_identity id;uint64_t last=(UINT64_C(1)<<39)-bn;
+            assert(audio_iob_periodic_identify(&w,direction,last,last,(uint8_t)(bn-1u),&id)==AUDIO_OK);
+            if(bn>1)bad(&w,direction,last+1,last+1,0,AUDIO_E_DATA); /* WHOLE batch overflow */
+            if(bn>1)bad(&w,direction,0,1,0,AUDIO_E_DATA);
+            bad(&w,direction,1,0,0,AUDIO_E_STALE);
+        }
+    audio_iob_wire w={.group_interval=80,.first_sdu=320,.first_pdu=327,.first_period_us=10000,
+        .first_flush=1,.first_new_packets=1};
+    bad(&w,2,0,0,0,AUDIO_E_ARGUMENT);bad(&w,1,UINT64_C(1)<<39,0,0,AUDIO_E_ARGUMENT);
+    bad(&w,1,0,UINT64_C(1)<<39,0,AUDIO_E_ARGUMENT);
+    w.first_new_packets=2;bad(&w,1,0,0,0,AUDIO_E_UNSUPPORTED);w.first_new_packets=1;
+    w.instant=AUDIO_RADIO_MASK+1u;bad(&w,1,0,0,0,AUDIO_E_DATA);w.instant=0;
+    w.first_period_us=6000;bad(&w,1,0,0,0,AUDIO_E_UNSUPPORTED);
+    assert(count==9720);
+    printf("Periodic identity PASS:%u counter/group/SDU/delivery vectors, no native multi-SDU or timing proof\n",count);return 0;
+}
