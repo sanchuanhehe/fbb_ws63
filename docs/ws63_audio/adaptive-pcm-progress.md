@@ -615,3 +615,13 @@ budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-202611
 129823(+136)B、OPEN2720/构造2880保持；硬件待提交后G301/T305及交换，不能挪用
 f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
 多SDU/资源/校准与M0～M5继续ACTIVE。
+
+2026-11-05 4794bf3b source相位预算两物理映射：实际均250us，四端TX期限拒绝/本地r1
+late均0；G301/T305正式298/300、消费292/297，交换G305/T301正式295/297、消费289/294。
+内容/重复/乱序/公开溢出0，native错1/0及5/4、补零1/0及4/3、G301过期准入1仍保留。
+STOP/RELEASE/TERMACK和所列资源0credit2，Host均3192/8192无越界。源3s/观察45.143
+及45.159s，原总FAIL/TX未知/物理bound0不改。16源中仅3条实际deadline post包含生成，
+due→Host exit1824/1572/2244us；其余13条生成早于同due后续post，真实源post未知，
+不能放宽匹配把3ms变绿。下一步在源执行处直接关联当前Host post/聚合job成本，同时
+排查native缺失并接业务planner/资源峰值/正常AUTO更新。当前G305/T301正常静止；
+详source-phase-budget.md及source-phase-hardware-evidence-20261105-r1，M0～M5 ACTIVE。

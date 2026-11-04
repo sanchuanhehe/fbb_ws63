@@ -123,8 +123,61 @@ python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > artifacts/ws
 python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json > artifacts/ws63-audio/RUN.runtime-budget.json
 ```
 
-上述软件／离线工具不烧录、复位。两板硬件待源码提交后执行，先同G301/T305再交换，
-核对实际origin、任务job、credit／资源、期限、正式内容与数字消费；不能挪用f5e4a064
-结果。若仍有原生RX错、拒绝／迟到或预算超限，保留失败并继续处理。
+上述软件／离线工具不烧录、复位。软件提交时硬件待执行；随后4794bf3b的真实结果见
+下节，不挪用f5e4a064结果。仍有原生RX错、拒绝／迟到或预算未验证时保留并继续处理。
 实际业务初选／无线更新、多SDU／flush、物理校准、stereo5ms/30ms、安全恢复、
 普通SLE和长测及全部M0～M5继续ACTIVE；本实现不替代3322／3372完整排表／自适应机制。
+
+## 4794bf3b 两物理映射硬件
+
+源码提交`4794bf3b3b547d333ea67bae9bb6ac1daeb3f2c9`，使用上文两个r2签名镜像；
+四次应用烧录／nRESET均exit0，记录的是输入镜像哈希，不是独立Flash回读。
+每轮源请求3s，完整观察45.143／45.159s，不是45s持续PCM。
+
+| 映射／接收板 | 正式RX／数字消费 | 补零 | native RX错 | 本地r1 late／过期准入拒绝 | TX期限拒绝 |
+|---|---:|---:|---:|---:|---:|
+| G301/T305：301 | 298／292 | 1 | 1 | 0／1 | 0 |
+| G301/T305：305 | 300／297 | 0 | 0 | 0／0 | 0 |
+| G305/T301：305 | 295／289 | 4 | 5 | 0／0 | 0 |
+| G305/T301：301 | 297／294 | 3 | 4 | 0／0 | 0 |
+
+四端均实际求得250us（不是manifest预写的实际相位），同次capture／opposite r1／
+完整相位穷举与已选receipt匹配。16条实际TX源／发布记录和16条同token r1记录的
+模型窗口关联有效。全部正式回调的内容检查、重复／乱序／公开溢出0，每端4个正式
+回调CRC独立匹配；错误原生描述符与补零没有计成成功。
+
+STOP／RELEASE正式异步result0，TERM／ACK成对退休，所列native／公开池／TXPD／
+buffer归零、credit2。每轮两向accepted=programmed=returned=collected分别300/305，
+等于公开提交；原先6/8次G侧adapter期限拒绝本轮未复现。Host四端峰均3192/8192B，
+无越界。G305的timed周期池另有1个STOP取消槽，保持记录，不混作完成交付。
+
+与同f5e4a064两映射相比，G侧6/8次拒绝、23/27次本地r1迟到本轮均为0；正式RX由
+273/293及268/286变为298/300及295/297。保留跨轮信道图／ID／RF条件变化，只有
+每种映射一轮，不能据此宣布全部根因解决、稳定交付率≥99.9%或最终stereo5ms/30ms。
+native错误1/0、5/4及G301一次过期准入拒绝仍未解释；原总FAIL和TX UNCONFIRMED不改。
+
+### 3ms任务预算仍未知：发现真实post观测缺口
+
+4端各前4个源记录中，只有3条能匹配“相同source due且包含生成时刻”的deadline post，
+测得due→Host exit为1824、1572、2244us。其它13条的**同一due**定时器记录进入的Host
+post已经晚于实际生成；它们不是源工作所属的post，退出时间保持未知。不能把这些
+post的结束时间、邻近post或表面更好的交付数拿来填预算。
+
+这符合`ws63_native_work.c::execute`的真实规则：callback运行时pending保持，期间IRQ
+归后续post，trace_host只覆盖入口时固定的range。原生／常规工作触发的当前Host回调
+可以已经完成源生成，deadline记录随后才进入另一个post。
+原`declared_source_job_observed_prefix_pass=false`表示覆盖不足，未观察到的13条既不是
+已经通过，也不是已证实超过3ms。physical_bound_verified仍false。
+
+下一观测必须从**源实际执行处**关联当时正在执行的Host post，记录due、生成、提交、
+该post退出，覆盖普通、完成及deadline触发路径；采用固定metadata／聚合计数并在静止
+后输出，不在ISR执行应用逻辑，不按邻近事件猜配，也不改本轮验收器让预算变绿。
+同时用标准SDU身份排查剩余native错误／正式缺失；主线业务planner、正常更新与资源
+峰值的实现继续，不将这次源相位求解称为完整AUTO。
+
+原始目录`artifacts/ws63-audio/control-source-phase-g301-20261105-r1/`及
+`control-source-phase-g305-20261105-r1/`，相邻`.phy.json`、`.runtime-budget.json`
+保存独立结果；`source-phase-hardware-evidence-20261105-r1/`保存summary／索引／提交
+收据。复现烧录／采集沿用现有serial_flash.py与control_campaign.py，build选项见两份
+manifest，仅对授权23121301/23121305应用分区操作。原始失败、备份及旧对照均保留。
+当前安装G305=node1、T301=node2，已正常停止；本轮没有操作GPIO／ES8311／LA。
