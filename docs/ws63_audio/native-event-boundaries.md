@@ -110,3 +110,28 @@ JSON复放亦完全相同，包括V6失败和两种V7角色结果，未放宽原
 证据索引`artifacts/ws63-audio/pcm1440-direction-margins-evidence-20261104-r1/`，
 commit.txt定位软件提交。此软件里程碑尚未烧录；先提交，再分别执行V8/V9的正常协议
 45s观察（每次请求3s源），沿用当前物理G301/T305，不能用构建通过替代正式回调结果。
+
+## 对既有V7消费差额的只读复核纠正
+
+此前cd660324将正式回调与消费差6/2记录为待分类；本次检查发现原始UART已有完整
+RX_PUBLIC，既有layered_pcm_observation也已核对public_consumption_partition。
+不需要再增加计数器或修改固件。复放原始结果后明确纠正聚合分类：
+
+| 既有run / 板角色 | delivered | consumed | cancel_after | expire_after |
+|---|---:|---:|---:|---:|
+| wide-event，G305 | 295 | 289 | 6 | 0 |
+| wide-event，T301 | 291 | 289 | 2 | 0 |
+| wide-event-swap，G301 | 299 | 293 | 6 | 0 |
+| wide-event-swap，T305 | 300 | 298 | 2 | 0 |
+
+四项均cancel_before/expire_before/used=0，对应delivered=consumed+cancel_after+expire_after，
+完整分层accounting_consistent=true。core/audio_core.c的clear_receive在清除state2槽时
+增加rx_cancel_after，而正式消费在sink_poll单独记consumed；已取消帧不算成功消费。
+这支持“已正式回调、随后未消费的6/2聚合差额为接收副本取消”，不能再将总数说成未知
+空口丢失。仍无逐帧取消身份/调用时刻日志，不据此声称每条原始空口错误已定位。
+
+原历史说明/固件/结果保留，本节为显式纠正，不修改原始UART或验收器。
+聚合摘录、输入UART/JSON哈希与复现命令位于
+`artifacts/ws63-audio/pcm1440-playout-cancel-review-20261104-r1/summary.json`。
+计数对账不是达到交付率：保留原生错误、补零、未校准时延及所有原验收门槛，
+不通过事后修改分母让99.9%或30ms通过。

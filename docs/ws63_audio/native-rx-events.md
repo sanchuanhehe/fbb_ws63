@@ -330,3 +330,6 @@ skipped606/overflow12/invalid_post0；采样跨度最大G303/T297us，样本不�
 证据索引`pcm1440-wide-event-swap-hardware-evidence-20261104-r1`，commit.txt定位记录。
 
 后续独立方向对照的源码、构建、实际证据和结论维护于[native-event-boundaries.md](native-event-boundaries.md)；V6/V7历史结果不改写。
+后续只读复核更正：已有RX_PUBLIC和layered_pcm工具已将两种V7映射的6/2差额对账为
+cancel_after（expire_after=0），无需新增实现；此前未核对该行而将聚合差额留作未知过于保守。
+取消仍不计成功消费，逐帧身份/空口错误及完整时延/交付率边界仍未闭环，详见后续文档纠正节。

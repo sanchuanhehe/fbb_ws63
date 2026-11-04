@@ -1553,3 +1553,10 @@ flush/期限和实际业务planner初选/运行切换；原99.9%/30ms/恢复/安
 signed哈希及三份旧硬件JSON均不变。OPEN2608B/SRAM122988B未增加；未烧录新诊断。
 先提交后当前G301/T305分别短测，主目标仍双声道5ms/30ms/业务AUTO及完整M0～M5。
 详见native-event-boundaries.md及pcm1440-direction-margins-evidence-20261104-r1，goal ACTIVE。
+
+2026-11-04 只读更正V7消费差额：既有RX_PUBLIC与layered_pcm已经将两种映射正式回调
+减消费6/2对账为cancel_after6/2，expire_before/after及used0。无需再实现计数器；
+之前将聚合差额留未知的记录保留并显式纠正。取消不计有效消费，不事后改验收分母；
+逐帧取消身份、原生错误、补零与时延仍保留。摘要/输入哈希/既有工具复现见
+pcm1440-playout-cancel-review-20261104-r1和native-event-boundaries.md纠正节。未改固件
+或打断方向预算烧录，goal ACTIVE。
