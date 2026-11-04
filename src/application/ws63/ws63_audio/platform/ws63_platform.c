@@ -158,6 +158,28 @@ audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,
     (void)generation;(void)origin;(void)producer;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_credit_observation *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    *out=(audio_source_credit_observation){0};
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(instance.polling)r=AUDIO_E_CONTEXT;
+    else if(generation!=instance.generation)r=AUDIO_E_STALE;
+    else if(instance.state!=AUDIO_STREAMING || instance.pending || instance.backend_fault)r=AUDIO_E_STATE;
+    else out->before=out->after=instance.stats.credits;
+    osal_irq_restore(k);
+    if(r!=AUDIO_OK || out->before)return r;
+    out->checked=1;
+    r=audio_service_session_pcm_collect_tx(generation,&out->native_collected);
+    if(r==AUDIO_OK)r=audio_ws63_host_poll();
+    k=osal_irq_lock();out->after=instance.stats.credits;osal_irq_restore(k);
+    return r;
+#else
+    (void)generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_ws63_host_rearm(uint32_t retired_parent_generation)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL

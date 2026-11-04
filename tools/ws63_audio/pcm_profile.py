@@ -115,6 +115,9 @@ def campaign_profile(expected,peer_reset=False):
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
     tx_window=[b.get('pcm_tx_counter_window_audit',False) for b in expected.values()]
     origin=[b.get('pcm_tx_origin_audit',False) for b in expected.values()]
+    credit=[b.get('pcm_source_credit_audit',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in credit) or credit[0]!=credit[1] or credit[0] and not all(origin)):
+        raise ValueError('matching explicit credit collection requires observed source origins')
     if (any(type(v) is not bool for v in origin) or origin[0]!=origin[1] or
         origin[0] and any(b.get('pcm_session_audit') is not True for b in expected.values())):
         raise ValueError('matching explicit source completion-origin observations required')

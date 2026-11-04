@@ -647,6 +647,8 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,s->residency_samples,s->residency_invalid,held->ticket,held->length,held->native_event,
         (unsigned long long)held->submitted_us,(unsigned long long)held->programmed_us,
         (unsigned long long)held->returned_us,(unsigned long long)held->collected_us,held->result,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_RESIDENCY_ORIGIN generation=%u source_generation=%u ticket=%u valid=%u irq=%d\r\n",
+        channel.generation,held->source_generation,held->ticket,held->generated_valid,osal_in_interrupt());
     const ws63_native_tx_delay *stages[]={&s->submit_program,&s->program_return,&s->return_collect};
     for(unsigned i=0;i<3;i++) {
         const ws63_native_tx_delay *d=stages[i];
@@ -917,6 +919,8 @@ audio_result audio_service_session_remote_result(void)
 }
 audio_result audio_service_session_pcm_bind(uint32_t generation,const audio_callbacks *cb)
 { return ws63_service_channel_media(&channel,generation,cb); }
+audio_result audio_service_session_pcm_collect_tx(uint32_t generation,uint16_t *collected)
+{ return ws63_service_channel_collect_tx(&channel,generation,collected); }
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;

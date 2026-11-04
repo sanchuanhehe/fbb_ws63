@@ -1,3 +1,8 @@
+2026-11-04 最新供给小里程碑：源生成前公开credit为0时有界收集真实DONE，再正常Host
+poll及复核STOP/fault；192/193主机组、110工具项、两SDK通过，硬件待测。统一时隙预算
+及3322/3372参考复核沿用；生产业务planner、A/R执行、多SDU、AUTO/切换仍未完成。
+见source-credit-collection.md和business-slot-budget.md；goal ACTIVE，原门槛不放宽。
+
 2026-11-04 周期服务C核心已实现逐SDU准备/新传机会/末片收齐/标准交付/消费期限
 必要条件，149/150主机组、5工具项、2880独立离散事件零差异。尚未由正式planner
 调用，SDK链接GC；不计AUTO、多SDU、安全计数或30ms硬件。下一步必须接真实业务

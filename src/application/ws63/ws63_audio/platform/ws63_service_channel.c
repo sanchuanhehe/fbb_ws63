@@ -216,13 +216,18 @@ audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t gen,ui
 audio_result ws63_service_channel_submit_origin(ws63_service_channel *s,uint32_t gen,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline)
 { return submit(s,gen,ticket,p,n,generated,deadline,1); }
-static audio_result tx_completions(ws63_service_channel *s)
+static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
 {
     if(!s->tx_open)return AUDIO_OK;
     for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
         ws63_native_tx_result result;audio_result r=ws63_native_tx_take(s->native.handle,s->generation,&result);
         if(r==AUDIO_E_BUSY)break;
         if(r!=AUDIO_OK)return fail(s,r);
+        if(collected)++*collected;
+        if(result.generated_valid>1)return fail(s,AUDIO_E_DATA);
+        if(result.generation!=s->generation ||
+           (result.generated_valid && result.source_generation!=s->stream_generation))
+            return fail(s,AUDIO_E_STALE);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         ws63_pcm_gpio_native(s->stream_generation,&result);
 #endif
@@ -232,6 +237,15 @@ static audio_result tx_completions(ws63_service_channel *s)
             (audio_stream_handle){s->stream_generation,1},result.ticket,result.result);
     }
     return AUDIO_OK;
+}
+audio_result ws63_service_channel_collect_tx(ws63_service_channel *s,uint32_t generation,uint16_t *collected)
+{
+    if(!collected)return AUDIO_E_ARGUMENT;
+    *collected=0;
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->media_enabled || !s->tx_open || !s->callbacks.sent)return AUDIO_E_STATE;
+    s->busy=1;audio_result result=tx_completions(s,collected);s->busy=0;return result;
 }
 static audio_result proposal(const ws63_service_channel *s,const ws63_iob_parent *p,audio_iob_wire *w)
 {
@@ -306,7 +320,7 @@ static audio_result retire(ws63_service_channel *s)
         if(s->native.needs_parent_close)s->needs_parent_close=1;
     }
     if(s->native.native_retired && s->tx_open) {
-        audio_result completed=tx_completions(s);if(completed!=AUDIO_OK)return completed;
+        audio_result completed=tx_completions(s,NULL);if(completed!=AUDIO_OK)return completed;
         ws63_native_tx_stats_get(&s->tx_final);
         audio_result r=ws63_native_tx_close(s->native.handle,s->generation);
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
@@ -383,7 +397,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         if(s->work.mask&1u) {
             s->transmitting=0;r=ws63_native_tx_pause(s->native.handle,s->generation);
             if(r!=AUDIO_OK)return fail(s,r);
-            r=tx_completions(s);if(r!=AUDIO_OK)return r;
+            r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
             r=ws63_native_tx_quiescent(s->native.handle,s->generation);
             if(r==AUDIO_E_BUSY)return r;
             if(r!=AUDIO_OK)return fail(s,r);
@@ -486,7 +500,7 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         if(s->native.native_retired || s->native.state==WS63_CHANNEL_CLOSED) {
             s->ready=0;s->closing=1;s->receiving=s->transmitting=0;return retire(s);
         }
-        r=tx_completions(s);if(r!=AUDIO_OK)return r;
+        r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
         if(s->receiving) {
             r=radio_poll(s);if(r!=AUDIO_OK)return r;
             if(!s->radio_lost)(void)audio_periodic_poll(&s->rx,now);

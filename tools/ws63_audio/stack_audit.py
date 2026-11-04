@@ -274,6 +274,18 @@ def audit(build, out):
                               'SRAM inputs exclude padding, vendor objects, heap/task stacks and Controller EM',
                               'source basename ownership is restricted to retained component source; inspect object rows for collisions',
                               'ELF FUNC boundaries exclude OBJECT symbols/data headings; intra-function compiler thunks stay local'])
+    if 'audio_ws63_host_collect_retired' in available:
+        base=['pcm_endpoint_poll_owned','audio_ws63_host_collect_retired']
+        native=['audio_service_session_pcm_collect_tx','ws63_service_channel_collect_tx',
+                'tx_completions','ws63_native_tx_take']
+        # Native collection and public callback dispatch happen sequentially.
+        # Keep each frontier separate; an outlined endpoint jump may leave its
+        # retained SP unknown, and callbacks/ROM are not a bounded whole path.
+        report['source_credit_paths']={name:path_evidence(rows,path) for name,path in {
+            'source_native_collection':base+native,
+            'owner_native_collection':base[1:]+native,
+            'source_public_poll':base+['audio_ws63_host_poll','audio_poll'],
+        }.items()}
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(__file__, out / 'stack_audit.py')
     print(json.dumps(dict(open_path=report['open_path'], sram_input_bytes=report['memory']['sram_input_bytes']), indent=2))

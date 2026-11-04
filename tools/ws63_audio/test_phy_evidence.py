@@ -19,6 +19,39 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_credit_observation_requires_explicit_manifest_and_owned_stream(self):
+        import contextlib,io,json,re,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import phy_evidence
+        from test_pcm_observation_evidence import Pcm1440Observation,RetiredCreditGap,SourceCreditObservation
+        from test_pcm_profile import high_pcm_build
+        base=dict(high_pcm_build(),pcm_tx_origin_audit=True)
+        for flag,damage,passed in ((False,b'',True),(True,b'',True),(True,b'missing',False),
+                                   (True,b'wrong-generation',False)):
+            b=dict(base,pcm_source_credit_audit=True) if flag else base
+            expected={str(role):dict(b,node=role+1) for role in (0,1)}
+            raw=(RetiredCreditGap.trace()+SourceCreditObservation.records()).replace(b'generation=2 ',b'generation=7 ').replace(b'parent=2 ',b'parent=7 ')
+            raw=re.sub(rb'^\[AUDIOPCM\] END [^\n]*\n',b'',raw,flags=re.M) # the PCM fixture owns its END
+            if damage==b'missing':raw=raw.replace(b'SOURCE_CREDIT ',b'MISSING ')
+            if damage==b'wrong-generation':raw=raw.replace(b'SOURCE_CREDIT generation=9',b'SOURCE_CREDIT generation=8')
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
+                for role in (0,1):
+                    data,_,ready=fixture(role)
+                    data=data.replace(ready,ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                        expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode()))
+                    (path/(str(role)+'.uart.bin')).write_bytes(data+Pcm1440Observation.trace(role)+raw)
+                def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
+                output=io.StringIO()
+                with patch('sys.argv',['phy_evidence',tmp]),patch.object(phy_evidence,'campaign_boot_epoch',side_effect=selected), \
+                     patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as e:phy_evidence.main()
+                r=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1,(flag,damage,r.get('source_credit_pair_integrity')))
+                if flag:self.assertEqual(r['source_credit_pair_integrity'],passed)
+                else:self.assertNotIn('source_credit_pair_integrity',r)
+                self.assertFalse(r['full_acceptance'])
+
     def test_explicit_origin_audit_requires_exact_observations(self):
         import contextlib,io,json,tempfile
         from pathlib import Path

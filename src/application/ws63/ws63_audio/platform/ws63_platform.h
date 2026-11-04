@@ -18,6 +18,18 @@ audio_result audio_ws63_host_peer_format(audio_pcm_format *);
  * same Host turn. One bounded existing poll, never a wait or an ISR callback.
  * Other-task submissions still use the existing notification/wake path. */
 audio_result audio_ws63_host_flush_submissions(void);
+typedef struct {
+    uint32_t before,after;
+    uint16_t native_collected;
+    uint8_t checked;
+} audio_source_credit_observation;
+/* Source/Host owner only, outside a public poll/callback. A zero-credit
+ * snapshot triggers at most one bounded native completion take pass and one
+ * ordinary public poll (including normal security/peer-STOP checks). May run
+ * task application callbacks: caller MUST recheck state before generating.
+ * No wait/retry/reservation or guarantee of a credit; actual submit still
+ * decides. Output initialized and preserves partial observations on errors. */
+audio_result audio_ws63_host_collect_retired(uint32_t,audio_source_credit_observation *);
 audio_result audio_ws63_host_source_origin(uint32_t stream_generation,uint64_t *origin_us,uint64_t *producer_us);
 /* Host owner only; no reconnect/forced release. Old parent transports, media
  * and public callback ownership must all be quiescent. Then a new parent and

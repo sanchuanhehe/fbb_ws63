@@ -23,6 +23,9 @@ static audio_session_observation observation={.generation=1};
 static audio_callbacks media;
 static audio_context *context;
 static uint8_t native_copy[TEST_PCM_BYTES];static uint32_t native_ticket,native_generation;
+static unsigned collect_calls,collect_ready;
+static uint32_t collect_ticket;
+static audio_result collect_result=AUDIO_OK;
 void ws63_native_work_notify_submission(void) { assert(!irq && !depth); }
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
@@ -92,6 +95,14 @@ audio_result audio_service_session_pcm_submit_origin(uint32_t gen,uint32_t ticke
 }
 audio_result audio_service_session_pcm_source_origin(uint32_t gen,uint64_t *origin,uint64_t *producer)
 { assert(gen==context->generation);*origin=now+TEST_PCM_PERIOD/2u;*producer=now;return AUDIO_OK; }
+audio_result audio_service_session_pcm_collect_tx(uint32_t gen,uint16_t *count)
+{
+    assert(!irq && !depth && tid==15 && gen==observation.stream_generation && count);
+    ++collect_calls;*count=0;
+    if(collect_result!=AUDIO_OK)return collect_result;
+    if(collect_ready){collect_ready=0;*count=1;media.sent(media.user,(audio_stream_handle){gen,1},collect_ticket,AUDIO_E_TX_UNCONFIRMED);}
+    return AUDIO_OK;
+}
 static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }
 static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {

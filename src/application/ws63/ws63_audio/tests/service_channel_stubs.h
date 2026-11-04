@@ -26,6 +26,8 @@ static ws63_iob_sync_status radio_status;
 audio_result ws63_native_iob_sync_status(uint16_t h,uint32_t g,ws63_iob_sync_status *out)
 { assert(!irq && h==3 && out);*out=radio_status;out->generation=g;return AUDIO_OK; }
 static int tx_paused,tx_inflight,tx_done;
+static ws63_native_tx_result test_returns[WS63_TX_CREDITS+1];
+static unsigned test_return_count,test_return_cursor;
 static unsigned tx_delivered;
 uint64_t uapi_tcxo_get_us(void) { return now; }
 int osal_in_interrupt(void) { return irq; }
@@ -85,6 +87,7 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t g,uint16_t n)
 audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *out)
 {
     assert(h==3 && g && out);
+    if(test_return_count){*out=test_returns[test_return_cursor++];--test_return_count;return AUDIO_OK;}
     if(!tx_done)return AUDIO_E_BUSY;
     *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.result=AUDIO_E_TIMEOUT};
     tx_done=tx_inflight=0;return AUDIO_OK;
@@ -126,6 +129,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
+    test_return_count=test_return_cursor=0;
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};
     assert(audio_as_owner_open(o,gen,17,test_sdu,7,9)==AUDIO_OK);

@@ -42,6 +42,7 @@ audio_result audio_service_session_remote_result(void);
 audio_result audio_service_session_pcm_bind(uint32_t stream_generation,const audio_callbacks *);
 audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
     uint64_t *origin_us,uint64_t *producer_us);
+audio_result audio_service_session_pcm_collect_tx(uint32_t stream_generation,uint16_t *collected);
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);
 audio_result audio_service_session_pcm_submit_origin(uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t,uint64_t);

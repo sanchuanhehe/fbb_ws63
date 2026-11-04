@@ -102,6 +102,7 @@ typedef struct {
     uint32_t bad_rx,bad_consume;
     bad_pcm_sample bad_samples[2];
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
+    uint32_t credit_polls,credit_checks,credit_collected,credit_restored,credit_errors;
     /* Diagnostic endpoint: observed completion is separate from the absolute
      * source schedule. Bounded metadata only, no wait/retry or PCM wire header. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
@@ -207,6 +208,13 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     else if(r!=AUDIO_E_BUSY)return r;
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
+}
+static audio_result source_stop_gate(void)
+{
+    ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
+    audio_result r=ws63_native_deadline_cancel();
+    if(r!=AUDIO_OK)endpoint.fault=r;
+    return endpoint.fault;
 }
 
 static audio_result owner_context(void)
@@ -335,6 +343,7 @@ static void event_inner(void *u,const audio_event *e)
         endpoint.source_alignment_pending=1;endpoint.source_origin_wait=1;
         endpoint.source_producer_us=0;
         endpoint.source_sample_count=0;
+        endpoint.credit_polls=endpoint.credit_checks=endpoint.credit_collected=endpoint.credit_restored=endpoint.credit_errors=0;
         memset(endpoint.source_samples,0,sizeof(endpoint.source_samples));
 #if WS63_AUDIO_PCM_MULTI_CYCLES
         if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint.fault=AUDIO_E_RESOURCE;break; }
@@ -620,6 +629,8 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,
         e->reject_expired,e->irq);
     osal_printk("[%s] SOURCE_REJECT_SCOPE records=%u rejected=%u capacity=8 irq=0\r\n",prefix,e->source_reject_count,e->rejected);
+    osal_printk("[%s] SOURCE_CREDIT generation=%u polls=%u checks=%u collected=%u restored=%u errors=%u scope=latest-stream irq=0\r\n",prefix,
+        e->tx.generation,e->credit_polls,e->credit_checks,e->credit_collected,e->credit_restored,e->credit_errors);
     for(unsigned i=0;i<e->source_reject_count;i++) {
         const source_reject_sample *s=&e->source_rejects[i];
         osal_printk("[%s] SOURCE_REJECT slot=%u generation=%u index=%u period_us=%u result=%d generated_us=%llu attempted_us=%llu observed_us=%llu tx_used=%u credits=%u reference_result=%d producer_us=%llu due_us=%llu irq=0\r\n",
@@ -881,12 +892,23 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         /* Peer STOP closes public admission before its asynchronous completion.
          * Do not generate another frame or rearm the source while it retires. */
         if(audio_get_state(endpoint.context)==AUDIO_STOPPING) {
-            ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
-            audio_result r=ws63_native_deadline_cancel();
-            if(r!=AUDIO_OK)endpoint.fault=r;
-            return endpoint.fault;
+            return source_stop_gate();
         }
         if(endpoint.stop_requested) { op=AUDIO_STOP;break; }
+        /* A native retirement may arrive after the regular Host poll but
+         * before this producer. Only the actual owning task can take DONE and
+         * update public credit. One bounded pass, no submit retry or wait. */
+        audio_source_credit_observation credit;
+        ++endpoint.credit_polls;
+        audio_result collected=audio_ws63_host_collect_retired(endpoint.tx.generation,&credit);
+        endpoint.credit_checks+=credit.checked;endpoint.credit_collected+=credit.native_collected;
+        if(credit.checked && credit.after>credit.before)endpoint.credit_restored+=credit.after-credit.before;
+        if(collected!=AUDIO_OK && collected!=AUDIO_E_BUSY) {
+            ++endpoint.credit_errors;endpoint.fault=collected;return collected;
+        }
+        if(endpoint.fault)return endpoint.fault;
+        if(audio_get_state(endpoint.context)==AUDIO_STOPPING)return source_stop_gate();
+        if(endpoint.phase!=STREAM)return 0; /* callbacks may advance lifecycle */
         uint64_t now=uapi_tcxo_get_us();
         if(endpoint.source_alignment_pending) {
             if(now>=endpoint.source_alignment_deadline) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }

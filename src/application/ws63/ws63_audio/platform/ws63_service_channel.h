@@ -83,6 +83,11 @@ audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);
 audio_result ws63_service_channel_media(ws63_service_channel *,uint32_t,const audio_callbacks *);
 /* Certifies that the caller validated the actual peer sink START response. */
 audio_result ws63_service_channel_source_start(ws63_service_channel *,uint32_t);
+/* Host-only retirement collection, at most WS63_TX_CREDITS results. Does not
+ * program/stop resources. Invokes the registered task sent bridge; platform
+ * delivers public callbacks through its normal poll. Count reports actual native takes, including before an
+ * error. No INFLIGHT node or public credit is synthesized. */
+audio_result ws63_service_channel_collect_tx(ws63_service_channel *,uint32_t,uint16_t *);
 audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t);
 audio_result ws63_service_channel_submit_origin(ws63_service_channel *,uint32_t,uint32_t,

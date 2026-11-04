@@ -439,6 +439,64 @@ class RetiredCreditGap(unittest.TestCase):
         for args in ((True,9,1440),(2,0,1440),(2,9,1000)):
             with self.assertRaises(ValueError):observe(raw,*args)
 
+    def test_explicit_ticket_origin_fences_old_or_malformed_stream_identity(self):
+        from pcm_observation_evidence import retired_credit_gap_observation as observe
+        origin=b'[AUDIOPCM] TX_RESIDENCY_ORIGIN generation=2 source_generation=9 ticket=9 valid=1 irq=0\n'
+        r=observe(self.trace()+origin,2,9,1440)
+        self.assertTrue(r['integrity_pass']);self.assertEqual(len(r['witnesses']),1)
+        self.assertEqual(r['sample_stream_generation'],9)
+        self.assertNotIn('lacks its own',r['scope'])
+        r=observe(self.trace()+origin.replace(b'source_generation=9',b'source_generation=8'),2,9,1440)
+        self.assertTrue(r['integrity_pass']);self.assertEqual(r['witnesses'],[])
+        for bad in (origin+origin,origin.replace(b'source_generation=9',b'source_generation=10'),
+                    origin.replace(b'ticket=9',b'ticket=8'),origin.replace(b'valid=1',b'valid=0'),
+                    origin.replace(b'generation=2 ',b'generation=3 '),origin.replace(b'irq=0',b'irq=1')):
+            r=observe(self.trace()+bad,2,9,1440)
+            self.assertFalse(r['integrity_pass']);self.assertEqual(r['witnesses'],[])
+
+
+class SourceCreditObservation(unittest.TestCase):
+    @staticmethod
+    def records():
+        return (b'[AUDIOPCM] SOURCE_CREDIT generation=9 polls=300 checks=2 collected=2 restored=2 errors=0 scope=latest-stream irq=0\n'
+            b'[AUDIOPCM] TX_RESIDENCY_ORIGIN generation=2 source_generation=9 ticket=9 valid=1 irq=0\n')
+
+    def test_bounded_actual_takes_distinct_from_branch_exercise_and_credit_snapshot(self):
+        from pcm_observation_evidence import source_credit_observation as observe
+        raw=RetiredCreditGap.trace()+self.records()
+        r=observe(raw,2,9);self.assertTrue(r['observation_pass'],r)
+        self.assertTrue(r['zero_credit_path_exercised']);self.assertTrue(r['native_collection_exercised'])
+        self.assertTrue(r['credits_observed_returned']);self.assertFalse(r['full_acceptance'])
+        idle=raw.replace(b'checks=2 collected=2 restored=2',b'checks=0 collected=0 restored=0')
+        r=observe(idle,2,9);self.assertTrue(r['observation_pass'])
+        for k in ('zero_credit_path_exercised','native_collection_exercised','credits_observed_returned'):
+            self.assertFalse(r[k])
+        # Normal public poll may also return a previously queued completion.
+        mixed=raw.replace(b'checks=2 collected=2 restored=2',b'checks=2 collected=1 restored=2')
+        self.assertTrue(observe(mixed,2,9)['observation_pass'])
+        # The longest native residency can belong to an earlier stream.
+        old=raw.replace(b'source_generation=9 ticket=9 valid',b'source_generation=8 ticket=9 valid')
+        self.assertTrue(observe(old,2,9)['observation_pass'])
+
+    def test_missing_duplicate_width_generation_and_counter_conflicts_fail_closed(self):
+        from pcm_observation_evidence import source_credit_observation as observe
+        raw=RetiredCreditGap.trace()+self.records()
+        for a,b in ((b'polls=300',b'polls=0'),(b'polls=300',b'polls=1'),
+                    (b'checks=2 collected=2',b'checks=0 collected=2'),(b'restored=2',b'restored=5'),
+                    (b'checks=2 collected=2',b'checks=10 collected=10'),(b'errors=0',b'errors=1'),
+                    (b'polls=300',b'polls=4294967296'),(b'restored=2',b'restored=-1'),
+                    (b'source_generation=9 ticket=9 valid',b'source_generation=10 ticket=9 valid'),
+                    (b'source_generation=9 ticket=9 valid',b'source_generation=9 ticket=8 valid'),
+                    (b'valid=1 irq=0',b'valid=0 irq=0'),(b'scope=latest-stream',b'scope=lifetime'),
+                    (b'SOURCE_CREDIT generation=9',b'SOURCE_CREDIT generation=2'),
+                    (b'TX_RESIDENCY_ORIGIN generation=2',b'TX_RESIDENCY_ORIGIN generation=3'),
+                    (b'irq=0',b'irq=1')):
+            self.assertFalse(observe(raw.replace(a,b),2,9)['observation_pass'],(a,b))
+        for bad in (b'',raw+raw,raw+self.records(),raw.replace(b'TX_RESIDENCY_ORIGIN ',b'MISSING ')):
+            self.assertFalse(observe(bad,2,9)['observation_pass'])
+        for args in ((True,9),(0,9),(2,2**32)):
+            with self.assertRaises(ValueError):observe(raw,*args)
+
 
 class RxStateObservation(unittest.TestCase):
     def test_partition_and_public_total_without_success_reclassification(self):

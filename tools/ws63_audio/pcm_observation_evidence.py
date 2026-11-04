@@ -494,6 +494,12 @@ def retired_credit_gap_observation(data,native_generation,stream_generation,pcm_
     checks={'unique_records':bool(r and ledger and scope),'owned_generations':False,
         'retirement_ledger':False,'sample_bounds':False,'source_records':rejected['pass'],
         'observed_source_contract':native_tx_origin_observation(data,native_generation)['observation_pass']}
+    origin=None
+    if b'[AUDIOPCM] TX_RESIDENCY_ORIGIN ' in data:
+        origin=_row(data,'TX_RESIDENCY_ORIGIN','generation source_generation ticket valid irq','PCM')
+        checks['sample_generation_record']=bool(origin and r and origin['irq']==0 and origin['valid']==1 and
+            origin['generation']==native_generation and origin['ticket']==r['ticket'] and
+            0<origin['source_generation']<=stream_generation)
     if r and ledger and scope:
         checks['owned_generations']=(scope['parent']==r['generation']==ledger['generation']==native_generation and
             scope['generation']==stream_generation and scope['count']==4 and scope['irq']==r['irq']==ledger['irq']==0 and
@@ -510,15 +516,49 @@ def retired_credit_gap_observation(data,native_generation,stream_generation,pcm_
     if all(checks.values()):
         for row in rejected['rows']:
             t=row['attempted_us']
-            if row['result']==-5 and row['tx_used']==2 and row['credits']==0 and r['returned_us']<=t<r['collected_us']:
+            if (row['result']==-5 and row['tx_used']==2 and row['credits']==0 and r['returned_us']<=t<r['collected_us'] and
+                (origin is None or origin['source_generation']==stream_generation)):
                 witnesses.append({'source_index':row['index'],'native_ticket':r['ticket'],
                     'since_retirement_at_attempt_us':t-r['returned_us'],
                     'remaining_to_collection_us':r['collected_us']-t,
                     'native_hold_us':r['returned_us']-r['programmed_us'],
                     'done_wait_us':r['collected_us']-r['returned_us']})
-    return {'scope':'ONE same-device/native-owner sampled programmed-ticket retirement-to-Host-take interval overlapping NO_CREDIT attempts; the residency row lacks its own stream-generation field, so no cross-stream identity claim; post-refusal public snapshots are not atomic full occupancy or proof of RF cause/peer delivery',
+    identity=('the residency row lacks its own stream-generation field, so no cross-stream identity claim' if origin is None else
+        'the sampled ticket carries its own source generation; only matching-stream intervals can witness a rejection')
+    return {'scope':'ONE same-device/native-owner sampled programmed-ticket retirement-to-Host-take interval overlapping NO_CREDIT attempts; '+identity+'; post-refusal public snapshots are not atomic full occupancy or proof of RF cause/peer delivery',
         'integrity_pass':all(checks.values()),'checks':checks,'witnesses':witnesses,
-        'sample':r,'sample_stream_generation':None,'ledger':ledger,'source_rejections':rejected,'full_acceptance':False}
+        'sample':r,'sample_stream_generation':origin['source_generation'] if origin else None,
+        'ledger':ledger,'source_rejections':rejected,'full_acceptance':False}
+
+
+def source_credit_observation(data,native_generation,stream_generation):
+    """Latest-stream bounded Host collection counters, not a fix/air verdict."""
+    from secure_pcm_evidence import _row
+    if any(type(g) is not int or not 0<g<2**32 for g in (native_generation,stream_generation)):
+        raise ValueError('explicit native/stream generation required')
+    r=_row(data,'SOURCE_CREDIT','generation polls checks collected restored errors irq','PCM')
+    ledger=_row(data,'TX_LEDGER','generation valid collected irq','PCM')
+    held=_row(data,'TX_RESIDENCY','generation ticket irq','PCM')
+    origin=_row(data,'TX_RESIDENCY_ORIGIN','generation source_generation ticket valid irq','PCM')
+    checks={'unique_records':bool(r and ledger and held and origin),'owned_generations':False,
+        'bounded_work':False,'actual_retirements':False,'healthy_source_collection':False}
+    if r and ledger and held and origin:
+        checks['owned_generations']=(r['generation']==stream_generation and
+            ledger['generation']==held['generation']==origin['generation']==native_generation and
+            origin['ticket']==held['ticket'] and 0<origin['ticket']<2**32 and
+            origin['valid']==1 and 0<origin['source_generation']<=stream_generation and
+            r.get('scope')=='latest-stream' and r['irq']==ledger['irq']==held['irq']==origin['irq']==0)
+        checks['bounded_work']=(all(0<=r[k]<2**32 for k in 'polls checks collected restored errors'.split()) and
+            0<r['polls'] and r['checks']<=r['polls'] and
+            r['collected']<=2*r['checks'] and r['restored']<=2*r['checks'])
+        checks['actual_retirements']=ledger['valid']==1 and 0<=r['collected']<=ledger['collected']<2**32
+        checks['healthy_source_collection']=r['errors']==0
+    ok=all(checks.values())
+    return {'scope':'latest-stream task collection counters; zero checks/takes do not prove the race was exercised, and restored credit need not all come from newly taken native results; no RF/PCM/throughput acceptance',
+        'observation_pass':ok,'checks':checks,'record':r,'residency_origin':origin,
+        'zero_credit_path_exercised':bool(ok and r['checks']),
+        'native_collection_exercised':bool(ok and r['collected']),
+        'credits_observed_returned':bool(ok and r['restored']),'full_acceptance':False}
 
 
 def rx_state_observation(data):

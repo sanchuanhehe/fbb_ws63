@@ -1,0 +1,96 @@
+/* Actual public core/platform/coordinator, service retirement injection only.
+ * Models a DONE arriving between regular Host poll and the source; no RF claim. */
+#define main retained_backend_models
+#include "test_session_backend.c"
+#undef main
+static unsigned callback_stop,callback_submit;
+static uint8_t callback_pcm[TEST_PCM_BYTES];
+static uint32_t callback_ticket;
+#ifdef WS63_AUDIO_PCM_SECURE
+static audio_result source_security=AUDIO_OK;
+audio_result audio_service_session_security_ready(uint32_t g)
+{ assert(!irq && !depth && tid==15 && g==observation.generation);return source_security; }
+#endif
+static void credit_sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
+{
+    tx(u,h,ticket,result);
+    audio_source_credit_observation c;
+    assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_E_CONTEXT && !c.checked);
+    if(callback_stop){callback_stop=0;assert(audio_request(context,AUDIO_STOP,NULL)==AUDIO_OK);}
+    if(callback_submit){callback_submit=0;assert(audio_submit(context,h,callback_pcm,TEST_PCM_BYTES,now,&callback_ticket)==AUDIO_OK);}
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2);const char *mode=argv[1];
+    audio_callbacks cb={.event=event,.receive=rx,.sent=credit_sent,.consume=sink};
+#ifdef WS63_AUDIO_PCM_SECURE
+    assert(audio_ws63_init(&cb,&context)==AUDIO_OK);
+#else
+    assert(audio_ws63_init_policy(&cb,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,&context)==AUDIO_OK);
+#endif
+    assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+    audio_stream_handle h,rh;assert(audio_get_streams(context,&h,&rh)==AUDIO_OK);
+    audio_source_credit_observation c;
+    assert(audio_ws63_host_collect_retired(h.generation,NULL)==AUDIO_E_ARGUMENT);
+    tid=99;assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_ws63_host_collect_retired(h.generation+1,&c)==AUDIO_E_STALE);
+    context->polling=1;assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_E_CONTEXT);context->polling=0;
+    assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_OK && !c.checked &&
+        c.before==2 && c.after==2 && !c.native_collected && !collect_calls);
+    uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));memcpy(callback_pcm,pcm,sizeof(pcm));
+    uint32_t first=0,second=0,third=99;
+    assert(audio_submit(context,h,pcm,sizeof(pcm),now,&first)==AUDIO_OK);
+    assert(audio_submit(context,h,pcm,sizeof(pcm),now,&second)==AUDIO_OK);
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==2 && !sent);
+    poll(); /* the regular Host turn has already run; no completion yet */
+    assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT && third==99);
+    assert(context->stats.tx_used==2 && !context->stats.credits);
+    collect_ticket=first;collect_ready=strcmp(mode,"no-done")!=0;
+    if(!strcmp(mode,"stop"))callback_stop=1;
+    if(!strcmp(mode,"callback-submit"))callback_submit=1;
+    if(!strcmp(mode,"error"))collect_result=AUDIO_E_STALE;
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(!strcmp(mode,"security"))source_security=AUDIO_E_SECURITY;
+#endif
+    audio_result r=audio_ws63_host_collect_retired(h.generation,&c);
+    assert(c.checked && c.before==0 && collect_calls==1 && native_submitted==2);
+    if(!strcmp(mode,"error")) {
+        assert(r==AUDIO_E_STALE && !c.native_collected && !c.after && !sent && context->stats.tx_used==2);
+        return 0;
+    }
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(!strcmp(mode,"security")) {
+        assert(r==AUDIO_E_SECURITY && c.native_collected==1 && c.after==1 && context->stats.tx_used==1);
+        assert(audio_get_state(context)==AUDIO_FAULTED && audio_backend_failure(context)==AUDIO_E_SECURITY);
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_STATE);
+        media.sent(media.user,h,second,AUDIO_E_TX_UNCONFIRMED);(void)audio_ws63_host_poll();
+        assert(!context->stats.tx_used && context->stats.credits==2);return 0;
+    }
+#endif
+    assert(r==AUDIO_OK);
+    if(!strcmp(mode,"no-done")) {
+        assert(!c.native_collected && !c.after && !sent && context->stats.tx_used==2);
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT);
+        media.sent(media.user,h,first,AUDIO_E_TX_UNCONFIRMED);
+    } else {
+        assert(c.native_collected==1 && sent==1 && context->stats.tx_unconfirmed==1 && !context->stats.tx_completed);
+        if(!strcmp(mode,"stop")) {
+            assert(audio_get_state(context)==AUDIO_STOPPING && c.after==1);
+            assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_STATE);
+        } else if(!strcmp(mode,"callback-submit")) {
+            assert(!c.after && callback_ticket && context->stats.tx_used==2);
+            assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT);
+            assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==3);
+            media.sent(media.user,h,callback_ticket,AUDIO_E_TX_UNCONFIRMED);
+        } else {
+            assert(c.after==1 && context->stats.tx_used==1);
+            assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_OK && third!=99);
+            assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==3);
+            media.sent(media.user,h,third,AUDIO_E_TX_UNCONFIRMED);
+        }
+    }
+    media.sent(media.user,h,second,AUDIO_E_TX_UNCONFIRMED);poll();
+    assert(!context->stats.tx_used && context->stats.credits==2);
+    puts("Bounded source credit collection PASS: real core/Host, modeled native return, no early credit/RF result");return 0;
+}

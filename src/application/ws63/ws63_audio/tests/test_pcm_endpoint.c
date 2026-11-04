@@ -128,9 +128,20 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
     if(!held)assert(audio_backend_tx_done(&core,gen,ticket,AUDIO_OK)==AUDIO_OK);
     return AUDIO_OK;
 }
+static unsigned collect_requests,collect_stops;
+static audio_result collect_error;
+audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_credit_observation *out)
+{
+    assert(generation==core.generation && !osal_in_interrupt() && task_id==15 && out);
+    *out=(audio_source_credit_observation){.before=core.stats.credits,.after=core.stats.credits};
+    ++collect_requests;
+    if(collect_stops){--collect_stops;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);}
+    return collect_error;
+}
 static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=TEST_PCM_INITIAL_CLOCK_US;transmissions=held=irq=stream_prints=hold_control=0;
+    collect_requests=collect_stops=0;collect_error=AUDIO_OK;
     reported_trace_origin=0;
 #if WS63_AUDIO_PCM_RECONFIGURE
     reported_windows=0;memset(reported_periods,0,sizeof(reported_periods));
@@ -603,6 +614,17 @@ static void actual_generation_observation(void)
     assert(core.tx[0].generated_us==planned+1250 && core.tx[0].deadline_us==planned+100000);
     assert(audio_poll(&core)==AUDIO_OK);
 }
+static void collect_before_generation_gate(void)
+{
+    init(1);unsigned before=transmissions;uint32_t next=endpoint.next;
+    collect_stops=1;
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.phase==WAIT_STOP && endpoint.next==next &&
+        !endpoint.submitted && !endpoint.source_attempts && transmissions==before && !deadline_active);
+    assert(endpoint.source_stop_gates==1 && audio_get_state(&core)==AUDIO_STOPPING);
+    init(1);next=endpoint.next;collect_error=AUDIO_E_STALE;
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_STALE && endpoint.credit_errors==1 && endpoint.next==next &&
+        !endpoint.submitted && !endpoint.source_attempts);
+}
 int main(void)
 {
     compact_endpoint_patterns();
@@ -611,6 +633,7 @@ int main(void)
     report_capacity();
     initial_source_alignment();
     actual_generation_observation();
+    collect_before_generation_gate();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);
     assert(audio_pcm_endpoint_received_frames(1)==0 && endpoint.session==1);

@@ -32,6 +32,16 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_source_credit_audit_requires_paired_boolean_and_observed_origins(self):
+        b=dict(high_pcm_build(),pcm_tx_origin_audit=True)
+        audited=dict(b,pcm_source_credit_audit=True)
+        self.assertEqual(campaign_profile({'a':audited,'b':audited}),(10000,1440,False))
+        for value in (1,'true',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_source_credit_audit=value),'b':b})
+        with self.assertRaises(ValueError):campaign_profile({'a':audited,'b':b})
+        bad=dict(audited,pcm_tx_origin_audit=False)
+        with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
     def test_source_origin_audit_is_explicit_and_paired(self):
         b=high_pcm_build()
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
