@@ -1,3 +1,11 @@
+2026-11-05 最新c018d5c8硬件已有六次同due r1迟到现场：总2064..2302us，主要未解释
+区间fire→enqueue1334..1537us，另外Host处理420..442us。source1819个job都≤声明3ms
+不能证明全Host服务。下一实际动作：冻结notify-return、relay-wait-return及实际prio，
+确定IRQ/唤醒/ready-to-run/kick占比，再做保留旧25请求/原期限的调度候选对照与角色
+交换；不能靠扩大缓存/晚移r1过关。继续RX启动日志/队列唤醒、跨组资源/多SDU及真正
+业务初选/正常更新。三轮失败及未触发边界全保留，M0～M5/stereo5ms/30ms ACTIVE。
+证据r1-failures-hardware-evidence-20261105-r1，当前G305/T301正常释放、无本轮采集。
+
 2026-11-05 r1后段失败现场软件已完成：207/208主机、146工具和两SDK通过。提交后先
 G301/T305再交换；独立拆真实目标timer/bridge/Host，不能把最近IRQ当因果。计数与
 first4失败分账，跨失步重建不重标旧epoch；不放宽期限、不扩大缓存。若未复现则保留

@@ -2,6 +2,13 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+c018d5c8三轮（G301重复及G305交换）已捕获六次真实r1 dispatch迟到：总2064～2302us，
+超原2ms64～302us。主要区间fire→enqueue开始1334～1537us，Host再420～442us；
+不是已证明的优先级或纯调度器原因，继续拆notify/ISR/relay/wait/kick。1819个source
+job最大2756us、overrun0仍不足以给SERVICE证明。原期限/缓存/原始FAIL保持，见
+[r1-failure-budget.md](r1-failure-budget.md)真实硬件节；下一步修实际唤醒链，继而跨组
+资源/多SDU及业务初选/正常更新，不重复已执行的几何或参考提取。
+
 接续105e6a4b的下一执行候选见[r1-failure-budget.md](r1-failure-budget.md)：真实错误
 分支独立保存first4，不再只观察运行前缀；Host任务原子冻结当前timer／post，精确
 目标才能拆耗时。207/208主机、146工具和两SDK通过，软件提交时硬件待测。assembler

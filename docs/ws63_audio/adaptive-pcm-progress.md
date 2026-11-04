@@ -616,6 +616,17 @@ budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-202611
 f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
 多SDU/资源/校准与M0～M5继续ACTIVE。
 
+2026-11-05 c018d5c8 r1现场三轮完成：G301-r1/r2正式300/300与298/300，交换G305正式
+295/295；native错0/0、0/0、1/5，补零0/0、2/0、5/5。六次dispatch迟到在两物理G
+复现，总2064～2302us，timer168等+fire→enqueue1334～1537+enqueue→Host80～103+
+Host420～442明确，前一component未跨due；不是优先级/ISR根因已证明。G3054现场+1
+遗漏真实触发容量，T错误分支未触发。1819源job对账/最大2756/overrun0，STOP/RELEASE/
+TERMACK/资源0credit2，Host最高3780/8192无越界。三次各3s源/45.188、45.182、45.168s
+观察非长测；首轮rx_targets前缀不足FALSE、旧无过期谓词及总FAIL/TX未知不改。
+新失败现场完整性三轮全部TRUE。继续拆notify返回/relay wait/实际优先级，再对照
+实际唤醒修复，不扩大r1/cache；业务预算/AUTO、资源、多SDU、正常更新/M0～M5 ACTIVE。
+见r1-failure-budget.md及r1-failures-hardware-evidence-20261105-r1，当前G305/T301静止。
+
 2026-11-05 r1失败现场软件候选：portable第一4真实失败+全计数；真实push/poll返回后
 同IRQ区间取timer及当前Host快照，当前回调外/未返回enqueue/无关或后触发timer都保留
 未知。跨RX重建保留父代次历史，assembler与native fence epoch分开；原2ms判据不变。

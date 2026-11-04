@@ -120,3 +120,95 @@ python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy 
 软件提交时尚未烧录本候选，随后先G301/T305复现再交换；没有失败发生就只报告未触发，
 不注入虚假硬件成功。原生RX错误、完整运行预算／资源租约／多SDU／业务初选与正常
 更新、stereo5ms/30ms、安全恢复、普通SLE、长测和M0～M5继续未完成，goal ACTIVE。
+
+## c018d5c8 实际失败现场、重复与角色交换
+
+使用上文两份r2签名镜像，四次应用烧录/nRESET均exit0；输入镜像哈希已核对，未
+独立回读Flash。先G301/T305，再同固件正常复位重复一轮，最后交换为G305/T301。
+每轮源请求3s、完整观察45.188270484／45.181931544／45.167713510s，不是45s持续
+PCM，不是stereo5ms或长测。RF／SDU／周期／缓存／原2ms期限与软件提交相同。
+
+| 原始目录后缀／本板 | 正式RX／消费 | native RX错／补零 | r1 dispatch late／late push | 源job最大us | Host峰B |
+|---|---:|---:|---:|---:|---:|
+| g301-r1：301 | 300／294 | 0／0 | 0／2 | 2618 | 3208 |
+| g301-r1：305 | 300／297 | 0／0 | 0／0 | 2434 | 3236 |
+| g301-r2：301 | 298／292 | 0／2 | 2／1 | 2756 | 3208 |
+| g301-r2：305 | 300／297 | 0／0 | 0／0 | 2442 | 3780 |
+| g305-r1：305 | 295／289 | 1／5 | 4／1 | 2599 | 3208 |
+| g305-r1：301 | 295／292 | 5／5 | 0／0 | 2523 | 3208 |
+
+目录全名为`artifacts/ws63-audio/control-r1-failures-g301-20261105-r1`、同名g301-r2、
+g305-r1；每个有独立`.phy.json`及`.runtime-budget.json`。所有正式回调内容错误、
+重复、乱序、公开池溢出0，各端四个正式回调CRC独立匹配；没有全量外部载荷捕获。
+补零、LOST、过期准入及native错误均保留，不计为成功PCM。
+
+三轮全部1819次源attempt/marks/completed对账，source skip／提交拒绝／overrun／
+诊断拒绝／时钟错／饱和0，最大2756us低于声明3ms；这仍是有限观测。六端正式
+STOP/RELEASE异步result0，TERM/ACK成对安全退休，所列native／公开池／TXPD／buffer／
+队列归零、credit2。每轮两向提交＝programmed＝returned＝collected分别300/307、
+300/306、300/306；这是资源退休，不是确认空口或对端应用交付。Host峰值不超过
+3780/8192、overflow0，未证明所有安全／异常／中断路径的完整上界。
+
+### 六次真实dispatch迟到的同due分解
+
+下表均满足timer generation/due精确匹配，fire不晚于Host入口且enqueue开始晚于fire。
+每行各段相加与原observed-due完全一致。enqueue_end均为0：Host在enqueue返回前
+抢占执行，不能计算一个虚假的“enqueue返回后排队”。
+
+| 物理G／group | timer迟到 | fire→enqueue开始 | enqueue开始→Host | Host→failure观察 | 总us／超2ms |
+|---|---:|---:|---:|---:|---:|
+| G301／138 | 137 | 1437 | 100 | 433 | 2107／107 |
+| G301／289 | 193 | 1365 | 99 | 441 | 2098／98 |
+| G305／78 | 168 | 1390 | 93 | 442 | 2093／93 |
+| G305／128 | 222 | 1537 | 103 | 440 | 2302／302 |
+| G305／278 | 226 | 1360 | 80 | 423 | 2089／89 |
+| G305／279 | 220 | 1334 | 90 | 420 | 2064／64 |
+
+主要未解释区间是fire→enqueue开始的1334～1537us。它包含notify执行、ISR剩余／
+嵌套、relay等待／运行及kick前段，**不是已证明的纯调度器等待或优先级根因**。
+六条的前一component post均没有跨due；source满足3ms并不能替代这段的预算。
+Host→failure420～442us也在同一2ms期限内，不能漏算；failure→snapshot另132～157us，
+发生在原过期处理／回调之后，不再加到前面的cause总和中。
+
+G305累计5次失败，但raw容量4已被4次dispatch迟到占满，后一次late push只有计数、
+omitted1。这是硬件真实触发了容量边界，不伪造第五条现场。T侧三轮均seen0，明确
+failure_exercised=false，不把空trace算成该角色错误分支的硬件验收。
+
+### 准入失败与前缀覆盖边界
+
+G301首轮两条late push的最新timer都与该due无关，分解保持null：
+
+- group15：due3308792、deadline3310792、observed3315729，晚于due6937us；
+  最后timer due3314983（本地首个source due），不是该帧的timer。Host入口3315145，
+  之前component退出3310488。原RX_FLOW第一条generation/handle/event与RX_IDENTITY
+  group15一致，copy-complete stamp3304268、dequeue3315523，间隔11255us；其中还
+  包含发布／元数据尾部与等待，不能全部命名为队列或调度延迟。
+- group317：due6328736、observed6330296，迟1560us但未超过hard deadline；push规则
+  仍在delivery处拒绝，保持失败。snapshot时timer active0，最后due6314983，不靠
+  相邻旧timer猜配。没有用剩余440us延长已关闭的准入窗口。
+
+源码START分支先打印EVENT、检查栈，再保存TRACE origin（本轮3309891）；该值不是
+回调入口，更不是严格的业务起点。同步日志和RX缺少独立唤醒是需核查的线索，不能
+据这一采样把group15从业务分母剔除、宣布它在正式START之前，或声称已证明全部根因。
+
+首轮旧runtime总完整性仍FALSE：其`rx_targets`要求first4 RX投影与first4 r1 dispatch
+全匹配；group15被真实拒绝后，两组前缀分别15..18及16..19，末条缺少同组capture。
+这是旧有限前缀覆盖不足，不由新failure快照填成成功。保留原FALSE与全部原始字段；
+新R1 failure元数据完整性两端均TRUE。另两轮runtime完整性TRUE仍不等同质量通过。
+G侧旧layered要求无push失败／过期／取消的谓词仍FAIL；原control总FAIL、TX UNCONFIRMED、
+physical_bound_verified=false和未校准消费均不改。native错误描述符不直接当业务
+SDU丢失数，更不能与软件过期混为同一原因。
+
+### 下一实际修复边界
+
+优先拆清fire→notify返回→relay wait返回→kick及实际任务优先级，再以相同期限做
+可回退的唤醒／调度候选对照；需要判断等待缩短还是移到Host队列，不能只看总PASS。
+本机源码`audio_entry.c`请求relay priority25；本版OSAL setter直接调用LOS_TaskPriSet，
+但目前没有读取本轮实际relay优先级，不能把源码请求当运行观测。共享Host原优先级
+及8KiB保护保持，普通SLE仍须独立回归。不得用延长r1、扩大grace/cache或TX假成功补门槛。
+另查START同步输出与native RX队列唤醒，但它们不能自动解释上述六次已持有SDU的迟到。
+
+软件／硬件、计数完整性／交付质量分账；预算时钟上界、跨组credit/FT与多SDU、
+生产业务初选和正常更新／失败回退、安全恢复／SLE／长测、30ms及M0～M5继续ACTIVE。
+证据`r1-failures-hardware-evidence-20261105-r1/`保存summary、冻结分析源码、精确命令、
+签名哈希、原日志索引、验证及提交收据。当前G305/T301完成正常释放，无本轮实验在跑。
