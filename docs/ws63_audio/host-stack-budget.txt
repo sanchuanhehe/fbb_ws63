@@ -1154,3 +1154,8 @@ OPEN2720/construction2880B selected unchanged; producer entry128B (previous80),
 TX OPEN48B. Component SRAM123268/RW123254/codeRO144285B, +216B static
 (control40/session120/TX56). Not total RAM, interrupt peak or all-path bound.
 Hardware watermarks must be recorded for this firmware separately.
+
+7c3f3802 counter-window hardware (single new PDU only): G305/T301 peak
+3220/3192B; exchanged G301/T3053192/3192B, all8192 capacity/overflow0.
+Phases0..6,8; no full fault/IRQ/recovery bound. Normal3s source within45s
+capture, not endurance. See native-tx-counter-window.md hardware evidence.

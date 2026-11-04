@@ -105,3 +105,55 @@ TX producer入口由80增至128B，OPEN自身48B；不是IRQ或整机峰值证�
 组件SRAM输入123268B、RW123254B、非SRAM代码/RO144285B；比14/13旧候选增加216B，
 分别audio_control40B、session120B、TX56B（窗口状态及受控统计副本）。
 不包含厂商全栈、Host栈/堆/对齐/Controller EM，未冒用旧固件实际水位为新候选通过。
+
+## 7c3f3802实际单包硬件回归与角色交换
+
+仅在无其他运行实验时刷写上表两份镜像，四次nRESET/flash均exit0；角色交换不重建。
+两轮各请求3s、1440B/10ms、48k24mono双向、secure PSK4M、14/13、60ms缓存，
+不是本期最终5ms stereo，也不是45s连续源。目录前缀artifacts/ws63-audio：
+
+| 完整采集 | 物理G/T | 正式RX回调G/T | 有效消费G/T | 补零G/T | 原生RX错误G/T |
+|---|---|---|---|---|---|
+| control-tx-counter-g305-20261104-r1，45.149736s | 305/301 | 298/296 | 292/293 | 2/4 | 2/4 |
+| control-tx-counter-g301-20261104-r1，45.136756s | 301/305 | 299/300 | 293/298 | 1/0 | 1/0 |
+
+四端END fault0，正式内容错误／重复／乱序／公开溢出0，源拒绝／跳过0。
+正式RX减消费6/3与6/2均由cancel_after对账，expire_before/after0；补零不计有效接收。
+G的公开ingress299/300=正式298/299+停止状态拒绝1，service STOP均丢3。
+各端分层守恒检查true；独立4帧CRC witness/端一致，不是全量外部载荷捕获。
+
+新counter观察的实际结果：
+
+| 端／轮次 | 接受=装载=退休=Host取回 | groups | quota_waits／faults | 末次descriptor／wire base |
+|---|---|---|---|---|
+| G305首轮 | 300 | 300 | 0／0 | 314／313 |
+| T301首轮 | 304 | 304 | 0／0 | 318／317 |
+| G301交换 | 300 | 300 | 0／0 | 315／314 |
+| T305交换 | 305 | 305 | 0／0 | 320／319 |
+
+四端new_packets=used=batch_high=1；实际原生PD回读守卫未报错，明确处于单包路径。
+新`native_tx_counter_observation`检查所属child代次、窗口／范围、4个不同原始TX见证、
+两域差1及正常退休账，`tx_counter_pair_observed=true`；wire／PHY／发布／正常child／
+正式1440观察也true。没有将两个域改为相等，也没有依赖实验载荷的私有编号。
+raw group80/event27/first14、预约G27/T31、NSE1一致；SED91仍保留0并标未知。
+
+T TERM得到ACK、G收到TERM，父／子正常退休；public TX/RX、native RX、queued/
+inflight/done、TXPD及buffer均归0，free/credit回到2。原controller返回的逐包空口结果
+仍UNCONFIRMED；两轮原control-result unsupported/FAIL、campaign exit1完整保存。
+独立窄观察不提升其总结果，更不能把资源退休当对端交付。
+
+共享Host峰首轮3220/3192B、交换3192/3192B，容量8192、overflow0；phase0..6及8，
+未覆盖故障／恢复7/9或所有IRQ上下文。native callback有界采样最大271/312us及
+267/308us，采样策略不完整，不能作为执行上界。未校准本地RX→消费最大60696/61719us
+及60650/61269us；无外部LA，不判端到端30ms/20ms通过。
+
+完整固件／源提交／烧录元数据／原UART／原FAIL／独立结果／文档快照索引：
+`tx-counter-window-hardware-evidence-20261104-r1/`，引用本节软件5710项哈希索引。
+本轮结束已安装G301=node1(`80fb59eb…`)、T305=node2(`c61b3197…`)，PCM正常停止。
+没有外设、GPIO标记、I²S或模拟音频操作。
+
+通过范围是**新分配守卫的单包硬件正常回归**。双PDU／重复生产／边界及异常回收的
+新路径目前只在主机模型执行，未硬件注入；24项模型不可写成24项真机通过。
+下一阶段继续标准收集cutoff／A/R交付执行、两SDU数据ID与RX时刻映射、flush／供给／
+39bit组进位边界的实际多包准入，再接业务planner和正常切换。不得直接删new1限制。
+原M0～M5及30ms/99.9%、安全负面、恢复、普通SLE和长测仍未完成，goal ACTIVE。

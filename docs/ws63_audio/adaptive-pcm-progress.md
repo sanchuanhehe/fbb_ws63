@@ -477,3 +477,13 @@ UBSan及98工具项通过，旧四份14/13/15/13报告重放相同。两端SDK38
 待提交后在同14/13单包配置做真实计数/PCM/释放及角色回归。多SDU收集/映射/flush、
 标准A/R执行、真实AUTO和原M0～M5未完成。证据tx-counter-window-evidence-20261104-r1，
 详见native-tx-counter-window.md；goal ACTIVE。
+
+2026-11-04 7c3f3802计数窗口硬件正常回归：同14/13、新包1、1440B/10ms/mono/60ms
+两映射均正常协商/正式回调/TERM/ACK/回收。G305/T301正式298/296、消费292/293，
+交换G301/T305正式299/300、消费293/298；内容/重复/乱序0，补零2/4与1/0、原生
+错误2/4与1/0保留。TX接受/装载/退休/取回300/304及300/305，groups同数、quota/
+counter faults0；两域差1/4原始计数及4CRC每端独立核对。所列资源0/credit2，Host
+3220/3192及3192/3192无越界；每轮源3s/完整观察45.150/45.137s，不算长测。原总
+FAIL/TX UNCONFIRMED不变。已安装G301=node1/T305=node2且PCM正常停止。新双PDU/
+故障路径仍仅模型，未真机开放；下一步标准收集/交付时间、两SDU/RX/flush及实际
+planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evidence-20261104-r1；goal ACTIVE。
