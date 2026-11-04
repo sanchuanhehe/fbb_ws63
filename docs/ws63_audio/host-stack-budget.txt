@@ -1112,3 +1112,13 @@ steady RX. Selected static OPEN2608B remains a partial path, not the measured
 peak or a complete bound; no attribution of the284B difference to diagnostics.
 This FAILED duplex run does not certify unexercised encryption/fault/ROM paths.
 See pcm1440-single-sdu.md D hardware and the indexed raw phase rows.
+
+2026-11-04 unified slots/parent budget (see radio-slot-budget.md):
+Final build-slot-budget-first-node1-20261104-r2 audited in
+stack-slot-budget-first-node1-20261104-r4. OPEN selected retention2720B,
+construction2880B, slots2656B, parent1968B, profile configuration slots1664B.
+Profile PHY entry sum1776B has unresolved outlined SP edges; selected retention
+null, not a peak bound. New helpers slots80B/parent16B/profile_budget176B.
+Component SRAM inputs122988B/RW122974B, code/RO143036B; not whole RAM.
+No inferred hardware stack watermarks; actual new-candidate results recorded
+separately after flash. ROM, indirect dispatch/context save exclusions retained.

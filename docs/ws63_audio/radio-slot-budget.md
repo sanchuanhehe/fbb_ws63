@@ -88,3 +88,78 @@ r4为当前正式范围。工具不会覆盖已有目录，不访问、烧录或
 回读确认、失败回退、代次隔离及资源退休。不能先给PROOF_ALL或只换码率标签。
 周期、聚合、缓存或调度变更须复核本页约束，保留实际固件/原始日志/参数与失败。
 30ms、99.9%、多SDU、安全/恢复/SLE/长测及实际AUTO仍未通过，不以本页完成goal。
+
+## WS63统一计算核心（本页所在实现提交）
+
+新增 `core/audio_iob_budget.h/.c`，125us单成员预算，固定容量、无堆/设备操作：
+
+1. 每方向由完整PHY帧模型得到`frame_us`，加各自跟随间隔，向上对齐到125us槽。
+2. 将额外处理/转向余量单独以`extra_ticks`输入；收到对端精确offset时只校验，不修改。
+3. 双向offset相加是一次exchange；event间隔可显式给定，或从exchange紧凑推导。
+4. 整组占用=`(NSE-1)×event间隔+exchange`，保留最后跟随间隔一次。
+   所需新PDU来自既有周期/分片计算，与NSE、新包额度分别比较。
+5. 先核对组内几何与父占用/保护总量，再在原生入口核对真实父周期整数关系、
+   相位、双向完整占用和T提前500us的实际起点；保持前1000us/后500us保护。
+
+这套计算已接入运行源码：
+
+| 路径 | 实现 | 生效行为 |
+|---|---|---|
+| CONFIGURE静态拒绝 | `audio_ws63_pcm_configuration`→`profile_budget` | 用完整帧模型及周期需求先算时隙；当前未支持的格式仍在配置阶段拒绝 |
+| 正常本地提案 | `audio_ws63_pcm_proposal`→同一budget | 不再从表取固定first/second/event槽数；原PHY/周期/容量模板不变 |
+| 对端接受/事务 | `audio_ws63_pcm_peer_supported`调用同一提案；`audio_iob_plan_build`校验精确IND | 保持选定支持子集和接受事务一致性，不把标准合法等同于本机支持 |
+| 安装前 | `ws63_native_iob_translate_owned`→`audio_iob_parent_measure` | 同一计算规则输出reservation_ticks；实时父身份/安全/map/新鲜度复核全部保留 |
+| 安装/观测 | 既有`ws63_native_iob_config`及PHY/SED回读 | group/event/first_offset/NSE/预约来自已校验提案与plan，独立工具继续逐项比对 |
+
+删除头文件中重复的23/24/44/4/13/17槽定义，以及模板中的相同固定时隙值。
+已有模式的计算结果保持：明文320为23/23，secure320 GFSK为24/24，640/20ms为44/44，
+secure320 PSK4M为4/4，1440为13/13；V7/V8/V9分别额外加4槽于两向/第一向/第二向。
+它们是版本受控的支持范围与诊断策略，不自动产生新业务能力。
+未复制3322/3372的MCS枚举、私有地址、PDU增量或Host250us字段。
+
+预算API输出事务性发布，64bit中间运算避免大值回绕；参数错误、容量/组合不支持、
+运行资源不足分别返回错误。公开池、ISR复制、回调线程、credit、PCM内容及验收器未改。
+新增按0/1等方向参数试算的能力不代表原生允许非对称模式或feedback-only会话。
+单SDU/组、new=flush=1、父整数关系、全部guard继续在原生入口执行。
+
+## 本轮软件验证
+
+```
+python3 tools/ws63_audio/test_host.py host-slot-budget-20261104-r3 --sanitize
+python3 tools/ws63_audio/test_host.py host-slot-budget-pool-20261104-r2 --sanitize --pool-1440
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/build-slot-budget-first-node1-20261104-r2 artifacts/ws63-audio/stack-slot-budget-first-node1-20261104-r4
+```
+
+默认148/148、大池149/149 ASan+UBSan通过。新增逐向已知airtime向量、所有槽余数的最小性
+不等式、511槽界、溢出、非对称预算、显式偏移、事件/新包分别不足、父相位及保护、
+失败不发布输出；既有四个1440诊断、10/20ms配置及原生模型继续通过。
+两事件13/13的10ms几何6500us可放在当前相位，但不是SERVICE证明；
+两事件17/13的7500us在当前父相位被正确拒绝。NSE不能代替新包额度。
+112项相关工具测试通过，完整结果在`slot-budget-evidence-20261104-r1/tool-tests.log`；
+曾误用不存在的test_campaign_profile.py模式导致0项/exit5，改用实际test_control_campaign.py，
+不将那次调用算验证通过。
+
+两端正式SDK均通过（均为1440/10ms/mono中间诊断、secure PSK4M、first-margin）：
+
+| 构建目录，前缀artifacts/ws63-audio/ | signed SHA256 | 清单复核 |
+|---|---|---|
+| build-slot-budget-first-node1-20261104-r2 | `909a62397fd1103bb4ac130d3acd591f3eb65455279452d5b7dd578f03cd1994` | 389/389 |
+| build-slot-budget-first-node2-20261104-r1 | `26e6176490f5e0d32498bfed9458193697744a8ab4edd48adc71f7b262891a64` | 382/382 |
+
+SDK精确命令/构建日志/源快照/ELF/map/signed及哈希位于对应目录和evidence复现记录。
+没有将构建成功写成硬件通过，也没有把10ms mono改名为最终5ms stereo。
+
+静态分账：音频组件SRAM输入段122988B、其中RW122974B不变；非SRAM代码/RO143036B，
+不含整套厂商栈、对齐、堆、任务栈、Controller EM。所选OPEN驻留2720B、构造2880B，
+不是全峰值；共享slots分支2656B，parent分支1968B，profile配置slots分支1664B。
+profile PHY分支入口和1776B，但compiler outlined helper边上的SP无法完整恢复，
+`selected_path_reservation=null`，未填伪上界；ROM除法/拷贝及中断保存继续未知。
+`stack_audit.py`增加这些独立分支，不把顺序wire编码/PHY/slots机械相加；7项审计工具测试通过。
+
+## 本轮之后仍要完成
+
+统一预算核心补上了从完整PHY/周期需求生成与校验时隙的实际入口。
+业务候选枚举、逐SDU准备相位/突发/期限的完整SERVICE证明、多SDU安全计数与持续供给、
+实时资源预留、对端参数标签更新、生效instant、完成回读、回退/代次隔离及实际AUTO仍未完成。
+不会把本轮几何成功填为AUDIO_PROOF_ALL；V8/V9历史差异、所有原始FAIL和未知TX保持。
+后续硬件结果另记；外部校准时延、30ms/99.9%/长期稳定性和M0～M5保持未完成。

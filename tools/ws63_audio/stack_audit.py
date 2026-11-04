@@ -239,12 +239,30 @@ def audit(build, out):
     construction += (['ws63_native_iob_start_owned','ws63_native_iob_translate_owned']+OPEN[6:] if owned else
                      ['ws63_native_iob_translate']+OPEN[6:])
     reports = {str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))}
+    # Budget arithmetic and the complete PHY oracle are separate branches
+    # from wire encoding. Do not add all sequential callees to one peak, or
+    # assume an outlined/indirect oracle edge has a known retained frame.
+    budget_paths = {}
+    available = {r['name'] for r in rows}
+    if 'audio_iob_slots_measure' in available:
+        plan_prefix = open_names[:open_names.index('audio_iob_plan_build')+1]
+        candidates = {'negotiated_slots':plan_prefix+['audio_iob_slots_measure'],
+            'parent_window':open_names[:open_names.index('ws63_native_iob_translate_owned' if owned else 'ws63_native_iob_translate')+1]+['audio_iob_parent_measure'],
+            'profile_slots':prefix+['send_proposal','audio_ws63_pcm_proposal','profile_budget','audio_iob_slots_measure'],
+            'profile_configuration_slots':prefix+['send_proposal','audio_ws63_pcm_proposal',
+                'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget','audio_iob_slots_measure'],
+            'profile_phy_frontier':prefix+['send_proposal','audio_ws63_pcm_proposal',
+                'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget',
+                'audio_iob_psk2_airtime','audio_iob_psk2_measure']}
+        for name, path in candidates.items():
+            if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},
                   open_path=path_evidence(rows, open_names),
                   construction_path=path_evidence(rows, construction),
                   proposal_path=path_evidence(rows, prefix+(['send_proposal'] if split else [])+tail),
+                  budget_paths=budget_paths,
                   dispatcher_frames=[r for r in rows if r['name'] in ('schedule_loop', 'execute')],
                   functions=rows, memory=dict(sram_input_bytes=sum(r['size'] for r in sram),
                       writable_sram_input_bytes=sum(r['size'] for r in sram if 'W' in r['flags']),

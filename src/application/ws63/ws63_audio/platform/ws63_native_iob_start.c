@@ -1,6 +1,7 @@
 #include "ws63_native_iob_start.h"
 #include "ws63_native_iob.h"
 #include "audio_iob_airtime.h"
+#include "audio_iob_budget.h"
 #include "audio_ws63_profile.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -46,8 +47,7 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
        p.plan.tx.crc_initial!=p.plan.rx.crc_initial || v->intra_us!=AUDIO_WS63_GAP_US || v->inter_us!=AUDIO_WS63_GAP_US ||
        v->first_new_packets!=1 || v->second_new_packets!=1 || v->first_flush!=1 || v->second_flush!=1 ||
-       v->first_feedback!=26 || v->second_feedback!=7 || v->reference_delay_us ||
-       v->group_interval%r->interval_ticks) return AUDIO_E_UNSUPPORTED;
+       v->first_feedback!=26 || v->second_feedback!=7 || v->reference_delay_us) return AUDIO_E_UNSUPPORTED;
     /* Phase against the live parent anchor, including modular30bit wrap.
      * Require the WHOLE reservation to fit between successive parent events,
      * not merely sum durations over a20ms group containing two10ms parents. */
@@ -57,14 +57,16 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     /* T's actual reservation begins500us before the negotiated instant.
      * Keep the front guard before that start, not inside the acquisition
      * window. Its longer reservation ends at the same nominal event end. */
-    if(p.phase_us<(parent_ticks+advance)*AUDIO_WS63_SLOT_US+AUDIO_WS63_GUARD_BEFORE_US ||
-       (uint64_t)p.phase_us+p.plan.occupied_us+AUDIO_WS63_GUARD_AFTER_US>(uint64_t)r->interval_ticks*125u) return AUDIO_E_RESOURCE;
-    uint32_t reservation=(p.plan.occupied_us+124u)/125u+advance;
-    if(reservation>UINT16_MAX || v->first_max_time>511) return AUDIO_E_UNSUPPORTED;
+    audio_iob_parent_window window={.group_ticks=p.plan.group_ticks,.parent_ticks=(uint16_t)r->interval_ticks,
+        .parent_busy_ticks=(uint16_t)parent_ticks,.advance_ticks=(uint16_t)advance,
+        .phase_us=p.phase_us,.occupied_us=p.plan.occupied_us,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+    audio_iob_parent_budget budget;result=audio_iob_parent_measure(&window,&budget);
+    if(result!=AUDIO_OK)return result;
     p.config=(ws63_native_iob_config){.generation=r->generation,.crypto_epoch=crypto_epoch,.shared_pid=v->first_id,
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
-        .reservation_ticks=(uint16_t)reservation,.event_count=p.plan.events,.role=r->role,.map_valid=1,
+        .reservation_ticks=budget.reservation_ticks,.event_count=p.plan.events,.role=r->role,.map_valid=1,
         .follow_parent=1,.parent_acb=parent->acb,.phy_profile=AUDIO_WS63_NATIVE_PHY};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;

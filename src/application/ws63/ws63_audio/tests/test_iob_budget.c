@@ -1,0 +1,125 @@
+/* Geometry only. No service/latency/security/Controller support attestation. */
+#include "audio_iob_budget.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static audio_iob_slot_request request(void)
+{
+    return (audio_iob_slot_request){.group_ticks=80,.events=1,
+        .direction={{.frame_us=1404,.gap_us=125,.required_new=1,.new_cap=1},
+                    {.frame_us=1404,.gap_us=125,.required_new=1,.new_cap=1}}};
+}
+static void reject(audio_iob_slot_request *r,audio_result expected)
+{
+    audio_iob_slot_budget b,canary;memset(&canary,0x5a,sizeof(canary));b=canary;
+    assert(audio_iob_slots_measure(r,&b)==expected && !memcmp(&b,&canary,sizeof(b)));
+}
+static void offsets_and_opportunities(void)
+{
+    struct vector {unsigned a,b,ga,gb,ta,tb;} v[]={
+        {2722,2722,125,125,23,23},{2754,2754,125,125,24,24},
+        {5282,5282,125,125,44,44},{350,350,125,125,4,4},
+        {1404,1404,125,125,13,13},{1000,1700,150,200,10,16},
+        {125,126,0,124,1,2},{124,125,1,1,1,2}};
+    for(unsigned i=0;i<sizeof(v)/sizeof(v[0]);i++) {
+        audio_iob_slot_request r=request();r.group_ticks=160;
+        r.direction[0].frame_us=v[i].a;r.direction[1].frame_us=v[i].b;
+        r.direction[0].gap_us=v[i].ga;r.direction[1].gap_us=v[i].gb;
+        audio_iob_slot_budget b;assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK);
+        assert(b.phy_ticks[0]==v[i].ta && b.phy_ticks[1]==v[i].tb);
+        assert(b.offset_ticks[0]==v[i].ta && b.offset_ticks[1]==v[i].tb);
+        assert(b.event_ticks==v[i].ta+v[i].tb && b.occupied_us==(v[i].ta+v[i].tb)*125u);
+        r.direction[0].extra_ticks=4;
+        assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.phy_ticks[0]==v[i].ta &&
+            b.offset_ticks[0]==v[i].ta+4u && b.event_ticks==v[i].ta+v[i].tb+4u);
+    }
+    audio_iob_slot_request r=request();audio_iob_slot_budget b;
+    /* Same span, distinct direction offsets. Neither gets SERVICE proof. */
+    r.direction[0].extra_ticks=4;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.offset_ticks[0]==17 && b.offset_ticks[1]==13);
+    r.direction[0].extra_ticks=0;r.direction[1].extra_ticks=4;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.offset_ticks[0]==13 && b.offset_ticks[1]==17 &&
+        b.occupied_us==3750);
+    r=request();r.events=2;r.direction[0].required_new=r.direction[1].required_new=2;
+    reject(&r,AUDIO_E_UNSUPPORTED); /* NSE does not manufacture new-PDU credit. */
+    r.direction[0].new_cap=r.direction[1].new_cap=2;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.occupied_us==6500);
+    r.event_ticks=40;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.occupied_us==8250);
+    r.event_ticks=25;reject(&r,AUDIO_E_DATA);
+    r=request();r.direction[0].offset_ticks=17;r.direction[1].offset_ticks=13;r.event_ticks=30;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.occupied_us==3750 && b.phy_ticks[0]==13);
+    r.direction[0].offset_ticks=12;reject(&r,AUDIO_E_UNSUPPORTED);
+    r=request();r.direction[0].required_new=0; /* Feedback-only modeled direction still takes time. */
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.exchange_ticks==26);
+    r.direction[0].frame_us=0;reject(&r,AUDIO_E_DATA);
+    r=request();r.direction[0].frame_us=UINT32_MAX;reject(&r,AUDIO_E_UNSUPPORTED);
+    r=request();r.direction[0].extra_ticks=UINT16_MAX;reject(&r,AUDIO_E_UNSUPPORTED);
+    r=request();r.parent_reserved_us=UINT32_MAX;r.guard_us=UINT32_MAX;reject(&r,AUDIO_E_RESOURCE);
+    r=request();r.parent_reserved_us=6250;r.guard_us=500;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.reserved_us==10000);
+    ++r.guard_us;reject(&r,AUDIO_E_RESOURCE);
+    r=request();r.events=4;reject(&r,AUDIO_E_DATA);
+    r=request();r.direction[1].new_cap=16;reject(&r,AUDIO_E_DATA);
+    r=request();r.group_ticks=65535;r.direction[0].frame_us=63750;
+    assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK && b.offset_ticks[0]==511);
+    ++r.direction[0].frame_us;reject(&r,AUDIO_E_UNSUPPORTED);
+    r=request();r.direction[0].gap_us=65536;reject(&r,AUDIO_E_DATA);
+    r=request();r.group_ticks=0;reject(&r,AUDIO_E_DATA);
+    r=request();r.events=0;reject(&r,AUDIO_E_DATA);
+    assert(audio_iob_slots_measure(NULL,&b)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_slots_measure(&r,NULL)==AUDIO_E_ARGUMENT);
+}
+static void rounding_boundaries(void)
+{
+    /* Independent inequalities prove minimality, exact gap inclusion and slot
+     * alignment over every sub-slot residue, not just hand-picked rows. */
+    for(unsigned frame=1;frame<60000;frame+=17)for(unsigned gap=0;gap<=250;gap+=25) {
+        audio_iob_slot_request r=request();r.group_ticks=65535;
+        r.direction[0].frame_us=frame;r.direction[0].gap_us=gap;
+        audio_iob_slot_budget b;assert(audio_iob_slots_measure(&r,&b)==AUDIO_OK);
+        unsigned offset=(unsigned)b.offset_ticks[0]*125u;
+        assert(offset>=frame+gap && offset-125u<frame+gap && b.phy_ticks[0]==b.offset_ticks[0]);
+        r.direction[0].offset_ticks=(uint16_t)(b.offset_ticks[0]-1u);
+        if(r.direction[0].offset_ticks)reject(&r,AUDIO_E_UNSUPPORTED);
+    }
+}
+static void parent_windows(void)
+{
+    audio_iob_parent_window w={.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=8,
+        .phase_us=2500,.occupied_us=6500,.before_us=1000,.after_us=500};
+    audio_iob_parent_budget b,canary;memset(&canary,0x5a,sizeof(canary));
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_OK && b.start_us==2500 && b.end_us==9000 &&
+        b.before_slack_us==500 && b.after_slack_us==500 && b.reservation_ticks==52);
+    w.advance_ticks=4;
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_OK && b.start_us==2000 && b.end_us==9000 &&
+        !b.before_slack_us && b.after_slack_us==500 && b.reservation_ticks==56);
+    w.occupied_us=7500;b=canary;assert(audio_iob_parent_measure(&w,&b)==AUDIO_E_RESOURCE &&
+        !memcmp(&b,&canary,sizeof(b))); /* two V8-sized events do not fit current phase */
+    for(unsigned role=0;role<2;role++)for(unsigned phase=0;phase<10000;phase+=31) {
+        w.occupied_us=5750;w.advance_ticks=(uint16_t)(role*4u);w.phase_us=phase;
+        /* Independent physical interval inequalities; exact front/end edges
+         * are also checked by the existing native installation model. */
+        int64_t start=(int64_t)phase-(role?500:0),end=(int64_t)phase+5750;
+        audio_result expected=start>=2000 && end<=9500?AUDIO_OK:AUDIO_E_RESOURCE;
+        b=canary;assert(audio_iob_parent_measure(&w,&b)==expected);
+        if(expected==AUDIO_OK)assert(b.start_us==(uint64_t)start && b.end_us==(uint64_t)end);
+        else assert(!memcmp(&b,&canary,sizeof(b)));
+    }
+    w.phase_us=2500;w.group_ticks=160;w.parent_ticks=81;b=canary;
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_E_UNSUPPORTED && !memcmp(&b,&canary,sizeof(b)));
+    w.parent_ticks=80;w.before_us=UINT32_MAX;
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_E_RESOURCE);
+    w.before_us=1000;w.after_us=UINT32_MAX;
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_E_RESOURCE);
+    w.after_us=500;w.occupied_us=5751;
+    assert(audio_iob_parent_measure(&w,&b)==AUDIO_E_DATA);
+    assert(audio_iob_parent_measure(NULL,&b)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_parent_measure(&w,NULL)==AUDIO_E_ARGUMENT);
+}
+int main(void)
+{
+    offsets_and_opportunities();rounding_boundaries();parent_windows();
+    puts("Shared directional/event/parent budget PASS; no service or RF admission");return 0;
+}

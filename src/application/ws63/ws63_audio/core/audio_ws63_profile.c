@@ -1,6 +1,8 @@
 #include "audio_ws63_profile.h"
 #include "audio_iob_syncword.h"
 #include "audio_radio_time.h"
+#include "audio_iob_airtime.h"
+#include "audio_iob_budget.h"
 #include <string.h>
 
 /* GFSK type1/A3, 1MHz, no FEC/pilot, CRC24, no MIC; 327B PHY data
@@ -18,7 +20,7 @@
  * the standard airtime result stays1404us. No RF capacity or AUTO claim. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
-    .event_interval=AUDIO_WS63_FIRST_SLOTS+AUDIO_WS63_SECOND_SLOTS,.events=1,.slot=4,.receiver_order=1,
+    .events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
     .first_frame=AUDIO_WS63_FRAME,.second_frame=AUDIO_WS63_FRAME,
     .first_bw=AUDIO_WS63_BANDWIDTH,.second_bw=AUDIO_WS63_BANDWIDTH,
@@ -26,7 +28,6 @@ static const audio_iob_wire baseline={
     .first_sdu=AUDIO_WS63_PCM_BYTES,.second_sdu=AUDIO_WS63_PCM_BYTES,
     .first_period_us=AUDIO_WS63_PCM_PERIOD_US,.second_period_us=AUDIO_WS63_PCM_PERIOD_US,
     .first_pdu=AUDIO_WS63_PCM_PDU_BYTES,.second_pdu=AUDIO_WS63_PCM_PDU_BYTES,
-    .first_max_time=AUDIO_WS63_FIRST_SLOTS,.second_max_time=AUDIO_WS63_SECOND_SLOTS,
     .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
     .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
 };
@@ -35,15 +36,53 @@ static const audio_iob_wire baseline={
  * No MIC, extra retransmission, SDU aggregation or fragmentation claim. */
 #if defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
 static const audio_iob_wire pcm20={
-    .group_interval=160,.event_interval=88,.events=1,.slot=4,.receiver_order=1,
+    .group_interval=160,.events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
     .first_pilot=3,.second_pilot=3,.first_sdu=640,.second_sdu=640,
     .first_period_us=20000,.second_period_us=20000,.first_pdu=647,.second_pdu=647,
-    .first_max_time=44,.second_max_time=44,
     .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
     .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
 };
 #endif
+/* The immutable row selects supported PHY/traffic, not guessed airtime slots.
+ * Both directions run the complete local standard oracle and the shared slot
+ * engine. Explicit diagnostic processing margins are independent of PHY time.
+ * No reference-chip raw MCS or hidden extra bytes are introduced here. */
+static audio_result profile_budget(const audio_iob_wire *w,audio_iob_slot_budget *out)
+{
+    audio_iob_slot_request request={.group_ticks=(uint16_t)w->group_interval,.events=(uint8_t)w->events};
+    audio_iob_airtime calculate=audio_iob_gfsk_airtime;void *context=NULL;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    audio_iob_psk2_mode mode={1,10};calculate=audio_iob_psk2_airtime;context=&mode;
+#endif
+    for(unsigned i=0;i<2;i++) {
+        uint32_t pdu=i?w->second_pdu:w->first_pdu;
+        audio_iob_direction direction={.frame=(uint8_t)(i?w->second_frame:w->first_frame),
+            .bandwidth=(uint8_t)(i?w->second_bw:w->first_bw),.pilot=(uint8_t)(i?w->second_pilot:w->first_pilot),
+            .crc_type=(uint8_t)(i?w->second_crc_type:w->first_crc_type),
+            .feedback=(uint8_t)(i?w->second_feedback:w->first_feedback),
+            .pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+AUDIO_WS63_MIC_BYTES)};
+        audio_iob_slot_direction *d=&request.direction[i];
+        audio_result r=calculate(context,&direction,&d->frame_us);if(r!=AUDIO_OK)return r;
+        d->gap_us=i?w->inter_us:w->intra_us;
+        audio_iob_periodic_budget demand;
+        r=audio_iob_periodic_measure(w,i?0u:1u,&demand);if(r!=AUDIO_OK)return r;
+        /* Actual producer/counter support still limits this row to one SDU
+         * per group. Demand is measured, not inferred from NSE or PHY speed. */
+        if(demand.sdus_per_group!=1)return AUDIO_E_UNSUPPORTED;
+        d->required_new=demand.required_new_pdus;
+        d->new_cap=(uint8_t)(i?w->second_new_packets:w->first_new_packets);
+#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+        d->extra_ticks=4;
+#elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
+        if(!i)d->extra_ticks=4;
+#elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==2
+        if(i)d->extra_ticks=4;
+#endif
+    }
+    return audio_iob_slots_measure(&request,out);
+}
+
 static const audio_iob_wire *profile(const audio_pcm_format *f)
 {
     if(audio_pcm_validate(f)!=AUDIO_OK)return NULL;
@@ -71,7 +110,8 @@ audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
        q->maximum_sdu!=a->format.sdu_bytes || q->interval_us!=a->format.interval_us ||
        q->adaptation || q->retransmissions || q->transport_ms!=AUDIO_WS63_TRANSPORT_MS ||
        q->buffer_ms!=AUDIO_WS63_BUFFER_MS || !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
-    return AUDIO_OK;
+    audio_iob_slot_budget budget;
+    return profile_budget(profile(&a->format),&budget);
 }
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2])
 {
@@ -89,8 +129,13 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
     if(!ap || !out || role>1)return AUDIO_E_ARGUMENT;
     audio_result r=audio_ws63_pcm_pair(ap);if(r!=AUDIO_OK)return r;
     if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,AUDIO_WS63_FRAME)!=AUDIO_OK)return AUDIO_E_DATA;
-    /* All remaining operations are infallible. No stack-sized wire copy. */
-    *out=*profile(&ap[0].format);out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
+    const audio_iob_wire *selected=profile(&ap[0].format);
+    audio_iob_slot_budget budget;r=profile_budget(selected,&budget);if(r!=AUDIO_OK)return r;
+    /* Publish only the complete, valid derived proposal. No stack-sized wire
+     * copy and no modification of the versioned PHY/traffic template. */
+    *out=*selected;out->event_interval=budget.event_ticks;
+    out->first_max_time=budget.offset_ticks[0];out->second_max_time=budget.offset_ticks[1];
+    out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
     out->instant=instant;out->first_id=out->second_id=id;return AUDIO_OK;
 }
 int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],uint8_t role,const audio_iob_wire *w)

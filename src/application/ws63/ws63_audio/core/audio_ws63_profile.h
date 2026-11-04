@@ -32,23 +32,19 @@
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 #ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic"
-enum { AUDIO_WS63_FIRST_SLOTS=17,AUDIO_WS63_SECOND_SLOTS=17 };
 #elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v8-first-margin-diagnostic"
-enum { AUDIO_WS63_FIRST_SLOTS=17,AUDIO_WS63_SECOND_SLOTS=13 };
 #elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==2
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v9-second-margin-diagnostic"
-enum { AUDIO_WS63_FIRST_SLOTS=13,AUDIO_WS63_SECOND_SLOTS=17 };
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v6-1440-experimental"
-enum { AUDIO_WS63_FIRST_SLOTS=13,AUDIO_WS63_SECOND_SLOTS=13 };
 #endif
 /* Controlled +500us direction margins, NOT airtime corrections or supported
  * AUTO rows. First-only and second-only both keep a30-slot total event. */
 enum { AUDIO_WS63_PCM_CAPACITY=1440 };
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v5-experimental"
-enum { AUDIO_WS63_PCM_CAPACITY=320,AUDIO_WS63_FIRST_SLOTS=4,AUDIO_WS63_SECOND_SLOTS=4 };
+enum { AUDIO_WS63_PCM_CAPACITY=320 };
 #endif
 enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -60,9 +56,9 @@ enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #elif defined(WS63_AUDIO_PCM_SECURE)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v4-secure-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
-       AUDIO_WS63_MIC_BYTES=4, AUDIO_WS63_FIRST_SLOTS=24,AUDIO_WS63_SECOND_SLOTS=24 };
+       AUDIO_WS63_MIC_BYTES=4 };
 #else
-enum { AUDIO_WS63_MIC_BYTES=0,AUDIO_WS63_FIRST_SLOTS=23,AUDIO_WS63_SECOND_SLOTS=23 };
+enum { AUDIO_WS63_MIC_BYTES=0 };
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v3-switch-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
@@ -74,7 +70,9 @@ enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=20000 };
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
 #endif
 #endif
-/* Selected radio row, shared by proposal and native translation. High-rate
+/* Direction offsets/event interval are derived from complete airtime plus
+ * explicit diagnostic policy in audio_ws63_profile.c, never duplicated slot
+ * constants here. Selected radio row, shared by proposal and native translation. High-rate
  * is an explicit isolated candidate, not a deployed or AUTO capability. */
 #ifdef WS63_AUDIO_PCM_PSK4M
 enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2,

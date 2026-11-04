@@ -2339,6 +2339,13 @@ Radio reference evidence (read-only, no build/flash/reset/device modification)
   output directories are rejected. Does not build, flash, reset or access USB.
   Extraction success is provenance/decoder coverage, never RF or ABI acceptance.
   Semantic review/corrections: docs/ws63_audio/radio-slot-budget.md.
+
+  The shared C budget is exercised by test_host.py (default and --pool-1440).
+  It is used by actual CONFIGURE/proposal, negotiated plan and native parent
+  placement, with no device writes in the calculation. stack_audit.py records
+  independent slots/parent/profile branches when linked, retaining unresolved
+  outlined/indirect/ROM boundaries. See radio-slot-budget.md for exact test and
+  build evidence; neither tool authorizes AUTO or proves every-SDU deadlines.
 Inputs: pinned Hi3322 hs-fbb, Hi3372 demo_bmic_tx/rx and WS63 libraries;
 retained hi3322-audio-reference-jv8358sr objects; local opensparklink standard
 PDFs and reference/WS63 source. Dependencies: Python3, bundled Hi3322 LLVM and

@@ -17,6 +17,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_map_timeline.c
     ${WS63_AUDIO_DIR}/core/audio_radio_time.c
     ${WS63_AUDIO_DIR}/core/audio_iob_plan.c
+    ${WS63_AUDIO_DIR}/core/audio_iob_budget.c
     ${WS63_AUDIO_DIR}/core/audio_iob_airtime.c
     ${WS63_AUDIO_DIR}/core/audio_ws63_profile.c
     ${WS63_AUDIO_DIR}/core/audio_iob_syncword.c

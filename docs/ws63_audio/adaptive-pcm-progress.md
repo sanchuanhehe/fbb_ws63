@@ -407,3 +407,11 @@ pcm1440-direction-margins-aba-evidence-20261104-r1；99.9%/30ms/恢复/安全/SL
 9工具测试通过，r4静态提取通过；r1映射重复加签名头的边界拒绝保留。没有设备操作。
 静态表不是实际运行/WS63 ABI或吞吐证明；正式AUTO、30ms、多SDU及M0～M5仍未完成。
 下一步统一WS63方向/交换/事件/父预算计算，保留V8与历史失败；详见radio-slot-budget.md。
+
+2026-11-04 统一时隙预算实现：完整PHY+各向gap对齐、额外处理余量、精确peer偏移、
+NSE/新包分别检查、event跨度、整组及真实父相位/提前/保护预算归一。实际CONFIGURE、
+正常proposal、plan及native安装使用同一核心，去掉重复固定slot字段；不开放新模式。
+默认148/大池149 ASan+UBSan与112工具项通过，两端SDK清单389/382哈希匹配。
+音频SRAM122988B不变，OPEN/构造所选驻留2720/2880B，PHY outlined/ROM仍非完整上界。
+尚未操作设备，随后提交并做两板参数/正式回调短回归。实际业务AUTO、逐SDU服务证明、
+多SDU计数/供给和正常切换未完成；详见radio-slot-budget.md，goal ACTIVE。

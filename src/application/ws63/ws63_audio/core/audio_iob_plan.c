@@ -1,5 +1,6 @@
 #include "audio_iob_plan.h"
 #include "audio_iob_syncword.h"
+#include "audio_iob_budget.h"
 #include <string.h>
 
 audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
@@ -104,29 +105,26 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
         return AUDIO_E_UNSUPPORTED;
     first->flush_us=first->periodic.discard_span_us;
     second->flush_us=second->periodic.discard_span_us;
-    /* Both encoded offsets INCLUDE their gap and slot alignment. Adding
-     * intra/inter again double counts gaps; comparing PHY airtime against
-     * the full offset instead would incorrectly admit an oversized frame.
-     * Reserve the final inter-event gap too, conservatively. */
-    uint64_t event_span=(uint64_t)first->max_offset_us+second->max_offset_us;
-    if(event_span>p.event_us) return AUDIO_E_DATA;
-    uint64_t occupied=(uint64_t)(w->events-1)*p.event_us+event_span;
-    if(occupied>p.group_us) return AUDIO_E_DATA;
-    uint64_t reserved=occupied+lim->parent_reserved_us+lim->guard_us;
-    if(reserved>p.group_us) return AUDIO_E_RESOURCE;
-    p.occupied_us=(uint32_t)occupied;p.reserved_us=(uint32_t)reserved;
     r=audio_radio_project(reference,generation,now,w->instant,w->anchor_delay_us,&p.anchor);
     if(r!=AUDIO_OK) return r;
     /* Check both maximum frame budgets with the radio adapter's bounded-airtime oracle. A
      * successful parameter encode or a large TXPD length mask is not capacity. */
-    uint32_t required=0;r=lim->airtime(lim->user,first,&required);
-    if(r!=AUDIO_OK) return r;
-    if(!required) return AUDIO_E_DATA;
-    if(required>first->max_frame_us) return AUDIO_E_UNSUPPORTED;
-    required=0;r=lim->airtime(lim->user,second,&required);
-    if(r!=AUDIO_OK) return r;
-    if(!required) return AUDIO_E_DATA;
-    if(required>second->max_frame_us) return AUDIO_E_UNSUPPORTED;
+    audio_iob_slot_request request={.group_ticks=(uint16_t)w->group_interval,
+        .event_ticks=(uint16_t)w->event_interval,.events=(uint8_t)w->events,
+        .parent_reserved_us=lim->parent_reserved_us,.guard_us=lim->guard_us};
+    for(unsigned i=0;i<2;i++) {
+        const audio_iob_direction *d=i?second:first;
+        audio_iob_slot_direction *s=&request.direction[i];
+        r=lim->airtime(lim->user,d,&s->frame_us);
+        if(r!=AUDIO_OK)return r;
+        if(!s->frame_us)return AUDIO_E_DATA;
+        s->gap_us=d->following_gap_us;
+        s->offset_ticks=(uint16_t)(d->max_offset_us/125u);
+        s->required_new=d->periodic.required_new_pdus;s->new_cap=d->new_packets;
+    }
+    audio_iob_slot_budget budget;r=audio_iob_slots_measure(&request,&budget);
+    if(r!=AUDIO_OK)return r;
+    p.occupied_us=budget.occupied_us;p.reserved_us=budget.reserved_us;
     p.generation=generation;p.reference_sequence=reference->sequence;
     p.group_ticks=(uint16_t)w->group_interval;p.event_ticks=(uint16_t)w->event_interval;
     p.intra_us=(uint16_t)w->intra_us;p.inter_us=(uint16_t)w->inter_us;
