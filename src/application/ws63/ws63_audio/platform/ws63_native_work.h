@@ -4,6 +4,9 @@
 #if defined(WS63_AUDIO_PCM_SOURCE_JOBS) && (!defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
 #error "Direct source job observation requires the isolated source/service budget"
 #endif
+#if defined(WS63_AUDIO_PCM_R1_FAILURES) && !defined(WS63_AUDIO_PCM_SOURCE_JOBS)
+#error "R1 failure snapshots require actual Host/source job observation"
+#endif
 /* Single coalesced work item. configure/kick/stop are task-only; callback runs
  * on native Host FSM, never on the caller or an ISR. user must remain alive
  * until stop returns OK. The native queue may allocate. It also drives source,
@@ -71,5 +74,15 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
 audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
     uint64_t due_us,uint64_t generated_us,audio_result result);
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
+#endif
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+typedef struct {
+    uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;
+    uint32_t post,previous_post,running,pending,dirty;
+} ws63_host_snapshot;
+/* Atomic metadata on the known Host task, even outside our callback. running0
+ * explicitly means host_enter is unknown. enqueue_end0 means enqueue has not
+ * returned yet (Host preemption is legal). One clock read, no state changes. */
+audio_result ws63_native_work_snapshot(ws63_host_snapshot *out);
 #endif
 #endif

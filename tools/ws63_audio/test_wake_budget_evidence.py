@@ -253,14 +253,19 @@ class WakeBudget(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         import wake_budget_evidence as module
-        for damage in ('none','campaign','provenance','geometry','jobs-none','jobs-owner'):
+        for damage in ('none','campaign','provenance','geometry','jobs-none','jobs-owner','r1-none','r1-owner'):
             with tempfile.TemporaryDirectory() as tmp:
                 run=Path(tmp);expected={};boards={};selected={}
                 for role in (0,1):
-                    jobs=damage.startswith('jobs-')
+                    jobs=damage.startswith(('jobs-','r1-'))
                     serial=str(role);raw,wire=self.source_jobs_fixture(role=role) if jobs else self.runtime_fixture(role)
                     if damage=='jobs-owner' and role==1:
                         raw=raw.replace(b'version=1 parent=7 generation=19',b'version=1 parent=8 generation=19')
+                    if damage.startswith('r1-'):
+                        epoch=rows(raw,'RX_R1_SCOPE','epoch')[0]['epoch']
+                        raw+=line('R1_FAILURE_SCOPE',version=1,parent=8 if damage=='r1-owner' and role==1 else 7,
+                            generation=19,seen=0,admission_late=0,dispatch_late=0,incomplete=0,samples=0,
+                            omitted=0,saturated=0,invalid=0,epochs=2,epoch=epoch,native_epoch=epoch,epoch_seen=0,capacity=4,irq=0).encode()
                     raw+=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
                     uart=run/(serial+'.uart.bin');uart.write_bytes(raw)
                     selected[serial]=(raw,dict(serial=serial,selected_sha256=hashlib.sha256(raw).hexdigest()))
@@ -269,6 +274,7 @@ class WakeBudget(unittest.TestCase):
                         from pcm_profile import service_timing_policy
                         expected[serial].update(pcm_source_jobs_audit=True,pcm_source_budget_experiment=True,
                             pcm_service_timing_policy=service_timing_policy(True))
+                    if damage.startswith('r1-'):expected[serial]['pcm_r1_failures_audit']=True
                     boards[serial]=dict(provenance=selected[serial][1],register_observation_pass=True,
                         child=dict(records=dict(child=dict(generation=7,epoch=2))),wire=wire.hex())
                 campaign=run/'campaign.json';campaign.write_text(json.dumps(dict(expected_boards=expected)))
@@ -284,10 +290,11 @@ class WakeBudget(unittest.TestCase):
                     patch('secure_pcm_evidence.campaign_child_epoch',side_effect=selection),contextlib.redirect_stdout(output):
                     code=module.main()
                 result=json.loads(output.getvalue())
-                passed=damage in ('none','jobs-none')
+                passed=damage in ('none','jobs-none','r1-none')
                 self.assertEqual(code,0 if passed else 1)
                 self.assertEqual(result['observation_pass'],passed);self.assertFalse(result['full_acceptance'])
                 if jobs:self.assertIn('direct_source_jobs',result['boards']['0'])
+                if damage.startswith('r1-'):self.assertIn('r1_failures',result['boards']['0'])
                 self.assertEqual(verdict.read_text(),'{"pass": false}')
 
     def test_linked_cold_block_paths_follow_jumps_not_address_order(self):

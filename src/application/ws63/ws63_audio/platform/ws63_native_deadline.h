@@ -18,4 +18,14 @@ audio_result ws63_native_deadline_cancel(void);
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+typedef struct {
+    uint64_t due_us,armed_us,fire_due_us,fire_us;
+    uint32_t generation,token,active,armed,fault,fire_generation,fire_token;
+} ws63_deadline_snapshot;
+/* Task-owner atomic metadata only. Last ACCEPTED firing may be unrelated to
+ * a particular RX due; never label it that RX's timer without exact matching.
+ * No new clock read, timer change, allocation or callback. Failure leaves out. */
+audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out);
+#endif
 #endif

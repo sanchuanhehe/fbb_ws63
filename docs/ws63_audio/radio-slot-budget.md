@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+接续105e6a4b的下一执行候选见[r1-failure-budget.md](r1-failure-budget.md)：真实错误
+分支独立保存first4，不再只观察运行前缀；Host任务原子冻结当前timer／post，精确
+目标才能拆耗时。207/208主机、146工具和两SDK通过，软件提交时硬件待测。assembler
+与native epoch分开，不重标旧错误；原期限／缓存／RF不变，未授予SERVICE或AUTO。
+
 当前补齐项见[source-host-job-budget.md](source-host-job-budget.md)：实际源attempt直接
 关联正在执行的Host post，全部job统计与端点总账相核对，避免同due的未来post掩盖
 任务占用。499bbebf两物理映射全部1210次源job完整对账，最大2168us／overrun0，

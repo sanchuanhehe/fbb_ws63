@@ -1,0 +1,122 @@
+# 接收期限失败现场与运行预算
+
+2026-11-05，接续105e6a4b。当前 ACTIVE 的完整时隙／业务预算工程前置，不是AUTO、
+最终stereo5ms/30ms或M0～M5完成。3322／3372参考与已执行PHY／slot／parent计算
+复用 [radio-slot-budget.md](radio-slot-budget.md)，不再重复提取或新增固定档位。
+
+## 要解决的实际盲点
+
+499bbebf两映射共1210个源job都低于声明3ms，G301仍出现4次r1迟到及1次过期准入，
+说明源job约束不能独立证明整个共享Host接收服务。原先first4 r1 dispatch和first16
+timer仅覆盖前缀，运行后段失败缺少现场。原失败、补零、UNCONFIRMED和未校准结果保留，
+见 [source-host-job-budget.md](source-host-job-budget.md)。
+
+本阶段在实际错误分支冻结元数据：原2ms dispatch期限、push在delivery时拒绝、
+不完整SDU丢弃、LOST及补零语义全部不变。没有从样本自动增加缓存／期限或调整RF。
+
+## 实现、所有权与范围
+
+1. `ws63_audio_periodic.h`／`audio_periodic.c`保存每个assembler epoch的前4次
+   timing failure和全部计数，独立于成功dispatch前缀。kind1=晚到push，kind2=
+   完整SDU超过dispatch期限，kind3=delivery时不完整。记录group、due、deadline、
+   实际clock观察、长度和LOST状态；不从PCM读取私有序号，不调用应用／平台observer。
+   仅有界元数据，无新PCM队列。计数饱和显式标记，后续遗漏数继续累计。
+2. `--pcm-r1-failures` / `WS63_AUDIO_PCM_R1_FAILURES`要求实际source-jobs／source-
+   budget／service-timing隔离构建，两端metadata显式同值bool。当前只允许既有
+   secure1440B/10ms/mono/first1/3s候选，不增加公开能力。普通构建也有portable
+   failure元数据，原有API／交付／所有权不变；结构布局由组件源码统一重编译。
+3. `ws63_service_channel.c::receive_failures`在真实push和timed poll返回后收集新错误。
+   raw前4条跨安全RX epoch重建保留在父连接Host所有者中，按parent／stream／epoch／
+   epoch内ordinal记录，未覆盖的错误计入omitted。分别累计三种错误及当前epoch基线，
+   不把重新初始化当成清除父代次失败历史。函数无堆、日志、通知或应用回调。
+   assembler epoch单独保存；失步fencing可先推进native epoch，不能把保留的旧统计
+   重标成新epoch。恢复重建只清当前基线，旧失败记录和父代次总数继续保留。
+4. 每条可保存的失败在**同一IRQ排除区间**读取deadline与Host快照，随后恢复IRQ。
+   前者保存当前arm及最后一次有效token触发，复用既有IRQ的时钟读数；后者保存当前
+   post、enqueue开始／返回、callback入口、前一component callback退出及capture时刻。
+   捕获发生在错误处理／回调之后，必须保留observed→capture间隔，不能伪装成原始
+   失败瞬间的timer状态。getter失败保持输出不变；接收所有者的初始零值和错误码保留。
+5. `source_host_enter/leave`复用已有采样保存前一post退出；显式诊断模式还在**所有**
+   component enqueue前后采样，而非first16之后停止记录。额外每post两次TCXO读取，
+   每个保存失败另一次capture读取，timer IRQ只增加常量字段存储。没有在ISR执行应用。
+   这些操作会扰动时序，尚无完整开销／抢占上界；不能自动归因或从耗时里扣除。
+6. `audio_service_session.c::r1_failure_report`在既有media／security静止后的冷报告边界
+   输出冻结的scope及最多4组sample/host/timer。报告不重新读取现场，不逐帧打印，
+   不参与正常控制决策、资源归还、STOP或故障恢复。
+
+timer的armed_us是`deadline_at`已有TCXO采样点、早于native stop/start的请求时间，
+不是已证明的硬件安装完成时间。active／armed／fault也是软件租约状态，不能凭它
+推断成功空口或实际timer抖动上界。
+
+Host快照的running0表示当前在已知Host任务、但不在注册component callback内，
+不能为它编造callback入口；enqueue_end0表示Host可能抢占了尚未返回的enqueue。
+前一个component post不是整个厂商Host事件循环的全部工作；ROM及其他分发占用仍未知。
+不得把pending时间、前一callback重叠及同一等待再相加。
+
+## 独立校验规则
+
+复用 `wake_budget_evidence.py`。只有新显式配对开关才添加`r1_failures`报告，保留旧
+control／PHY／source verdict。元数据完整与“没有失败”分开；seen0可以通过完整性，
+但failure_exercised=false，不能声称测到了迟到路径。
+
+- scope seen＝三类错误总数，samples＝min(4,seen)，omitted＝seen-samples；当前
+  epoch计数与正式RX_R1_SCOPE交叉核对，保留跨epoch总数和所有代次。
+- 精确一组sample／host／timer对应每个slot；检查所有者、epoch／ordinal、真实
+  deadline、LOST状态、时间顺序、getter错误码及零值、未返回enqueue和计数饱和。
+- 最新timer可能属于其他due、其他stream，甚至在原失败之后触发。只有
+  **fire_generation＝stream、fire_due＝失败due、fire_time≤observed** 才给出同due
+  timer迟到。它是共享timer的同目标触发，不凭它宣称唯一的RX触发来源。
+- 再有callback包含原observed、fire≤Host入口，才分解fire→Host。enqueue若在fire
+  之前已发生则bridge分段未知；fire发生时callback已运行也不把它当成该callback
+  的启动原因。已明确的Host→failure、观察→快照间隔独立报告。
+- 调用审计验证实际rx／work→capture→两个getter及冷报告；活动capture无间接
+  回调／分配／打印／enqueue，timer getter不修改timer。不是整个CFG或CPU最坏界证明。
+
+kind1是没有入队的PDU准入失败；kind2/3以LOST交付，不计为有效PCM接收。没有改动
+原标准PCM载荷、生成器、credit、14/13、A8/R6、源相位、60ms缓存或验收门槛。
+本工具不证明失败组的实际radio↔TCXO误差界，不能拿当时“最新”投影冒充该组投影。
+
+## 软件验证
+
+原始路径均在`artifacts/ws63-audio/`，冻结源码、命令、失败和哈希见
+`r1-failures-evidence-20261105-r1/index.json`及提交收据。
+
+- `host-r1-failures-20261105-r5`：207/207 ASan+UBSan；
+  `host-r1-failures-pool-20261105-r3`：208/208。portable模型覆盖成功前缀之后才失败、
+  late push／dispatch／不完整、后续遗漏、饱和和64bit边界。真实consumer模型两角色
+  在成功前缀后连续5次过期，保留4现场／1遗漏；getter模型覆盖早触发、陈旧token、
+  失败停止、跨代次、未返回enqueue及输出不变。r1较早快照为206项，非最终集成覆盖。
+  后加恢复反例的r4/大池r2曾把旧epoch的输入拿去测新epoch clock错误，原栈正确地
+  先丢弃陈旧输入；保留失败。r5明确先验旧epoch被挡，再用新epoch测clock错误，
+  没有删除原clock判据；同时确认恢复前后历史失败不改代次且总数不清零。
+- `r1-failures-tools-20261105-r5.log`：146项。空trace、四条之后继续失败、无关或
+  晚于错误的timer、预先排队／执行、缺快照保留未知、坏所有者／时刻／类型／总账
+  等反例。r1新增fixture将Host入口移至enqueue之前而失败；修正fixture真实顺序，
+  未放宽生产规则，原失败日志保留。
+- 两SDK均构建且实际调用／原生安装／安全／wake／source／R1审计通过：
+  `build-r1-failures-node1-20261105-r2`，signed
+  `c4d7a866fd3aca79cb3d651f535b933fbf680b6119dfe9fa06db6581acdd01c8`；
+  node2同名r2，signed `6c489d56eae3bd334be80cef1b69ccb5904ebae87734670ea99e95e604262fbb`。
+  清单430/430及427/427匹配，各230/231份C/H与当前完全相同；唯一差异为后加恢复
+  反例的`tests/test_service_timing.c`，它不在SDK组件源列表／map中。实际应用C/H相同，
+  最终host快照保存新测试。r1 SDK在补齐assembler/native epoch区分后重建，均未烧录。
+  独立离线分析工具另有其哈希，不能用较早build工具快照声称包含后加的parser测试。
+  四份旧运行报告除工具哈希外逐字段相同，见r1-failures-replay-summary-20261105-r1.json。
+- 组件SRAM输入131407B／其中RW131379B，较上一版+1048B；node1/2代码／RO164515/164645B。
+  按对象，session所有者+1000B、deadline+32B、native_work+16B，均为元数据，非新PCM池。
+  所选OPEN2720／构造2880保持。dispatch64、push176、task capture clock128／
+  timer112、rx capture clock176、冷报告160B为**分开的**所选frontier，不机械相加。
+  这些不含完整厂商分发／ROM／中断上下文、全机堆／Controller EM或完整栈峰值。
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_r1_failure_evidence test_wake_budget_evidence
+# 上一source-jobs构建选项增加 --pcm-r1-failures；两个SDK串行，完整命令见软件索引。
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > artifacts/ws63-audio/RUN.phy.json
+python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json > artifacts/ws63-audio/RUN.runtime-budget.json
+```
+
+软件提交时尚未烧录本候选，随后先G301/T305复现再交换；没有失败发生就只报告未触发，
+不注入虚假硬件成功。原生RX错误、完整运行预算／资源租约／多SDU／业务初选与正常
+更新、stereo5ms/30ms、安全恢复、普通SLE、长测和M0～M5继续未完成，goal ACTIVE。

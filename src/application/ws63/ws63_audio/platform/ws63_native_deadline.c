@@ -10,6 +10,10 @@ static struct {
     uint32_t token,maximum_us;
     long owner;
     unsigned have_owner,fault;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    uint64_t armed_us,fire_due_us,fire_us;
+    uint32_t fire_generation,fire_token;
+#endif
     ws63_native_deadline_stats stats;
 } deadline;
 static void expired(uintptr_t token)
@@ -20,6 +24,10 @@ static void expired(uintptr_t token)
     }
     deadline.stats.armed=0;++deadline.stats.fired;
     uint64_t now=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    deadline.fire_due_us=deadline.due;deadline.fire_us=now;
+    deadline.fire_generation=deadline.stats.generation;deadline.fire_token=deadline.token;
+#endif
     if(now<deadline.due)++deadline.stats.early;
     else if(now-deadline.due>deadline.stats.late_max_us)deadline.stats.late_max_us=now-deadline.due;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
@@ -79,6 +87,9 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
             }
             if(deadline.stats.armed)++deadline.stats.cancelled;
             ++deadline.token;deadline.due=due;deadline.stats.armed=1;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+            deadline.armed_us=now;
+#endif
             if(uapi_timer_start(deadline.timer,(uint32_t)wait,expired,deadline.token)!=ERRCODE_SUCC) {
                 deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
                 /* Could retain native state: cancel must confirm stop, no free. */
@@ -106,6 +117,22 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out)
 {
     if(out) { unsigned key=osal_irq_lock();*out=deadline.stats;osal_irq_restore(key); }
 }
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.timer)r=AUDIO_E_RESOURCE;
+    if(r==AUDIO_OK)*out=(ws63_deadline_snapshot){.due_us=deadline.due,.armed_us=deadline.armed_us,
+        .fire_due_us=deadline.fire_due_us,.fire_us=deadline.fire_us,
+        .generation=deadline.stats.generation,.token=deadline.token,.active=deadline.stats.active,
+        .armed=deadline.stats.armed,.fault=deadline.fault,.fire_generation=deadline.fire_generation,
+        .fire_token=deadline.fire_token};
+    osal_irq_restore(key);return r;
+}
+#endif
 
 audio_result ws63_native_deadline_quiescent(void)
 {

@@ -70,6 +70,9 @@ static void tick(void *user)
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
 static uint32_t job_parent=7,job_generation=19,job_index,job_budget=3000;
 static unsigned job_guards,job_fire,job_delay;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+static unsigned job_expect_partial;
+#endif
 static audio_result job_result;
 static void source_tick(void *user)
 {
@@ -84,6 +87,14 @@ static void source_tick(void *user)
         assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,0,1,trace_now,0)==AUDIO_E_ARGUMENT);
     }
     uint64_t due=trace_now-100,generated=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    ws63_host_snapshot h;
+    assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.running && h.pending && h.post>h.previous_post);
+    assert(h.enqueue_begin_us>0 && h.enqueue_begin_us<=h.host_enter_us && h.host_enter_us<=generated && h.captured_us>=generated);
+    assert(h.previous_exit_us<=h.host_enter_us);
+    if(job_expect_partial)assert(!h.enqueue_end_us);
+    else assert(h.enqueue_end_us>=h.enqueue_begin_us);
+#endif
     assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,job_result?0:42+job_index,
         due,generated,job_result)==AUDIO_OK);
     ws63_source_job_stats stats,unchanged;ws63_source_job_sample row,saved;
@@ -141,6 +152,16 @@ static void source_tests(void)
     assert(stats.parent==8 && stats.generation==1 && stats.marks==1 && stats.completed==1 && !stats.rejected);
     assert(row.ticket==0 && row.result==AUDIO_E_NO_CREDIT && row.valid);
     assert(ws63_native_work_source_scope(7,20,3000)==AUDIO_E_CONTEXT);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    ws63_host_snapshot h,unchanged_host;
+    assert(ws63_native_work_snapshot(&h)==AUDIO_OK && !h.running && !h.pending && !h.host_enter_us && h.previous_post==h.post && h.previous_exit_us>0);
+    unchanged_host=h;irq=1;assert(ws63_native_work_snapshot(&h)==AUDIO_E_CONTEXT);irq=0;
+    assert(!memcmp(&h,&unchanged_host,sizeof(h)));
+    tid=1;assert(ws63_native_work_snapshot(&h)==AUDIO_E_CONTEXT);
+    assert(!memcmp(&h,&unchanged_host,sizeof(h)));
+    job_index=1;job_expect_partial=1;run_inside_enqueue=1;
+    assert(ws63_native_work_kick()==AUDIO_OK);job_expect_partial=0;
+#endif
     tid=1;assert(ws63_native_work_stop()==AUDIO_OK);
 }
 #endif

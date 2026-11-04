@@ -25,12 +25,24 @@ typedef struct {
  * Returns an actual observation, not a fabricated zero on failure. Clock
  * calibration and mapping a negotiated radio target are the caller's job. */
 typedef audio_result (*audio_periodic_clock)(void *,uint64_t *);
+enum { AUDIO_PERIODIC_LATE_PUSH=1,AUDIO_PERIODIC_LATE_DISPATCH=2,AUDIO_PERIODIC_INCOMPLETE=3 };
+typedef struct {
+    uint64_t group,delivery,deadline,observed;
+    uint16_t length;
+    uint8_t kind,status;
+} audio_periodic_failure;
 typedef struct {
     uint32_t held,dispatches,late,incomplete,rejected_late,clock_errors,clock_backwards;
     /* First four real task dispatch observations; full assembly identity, not
      * payload samples or calibrated application callback entry timestamps. */
     struct { uint64_t group,delivery,deadline,observed;uint16_t length;uint8_t status; } sample[4];
     uint8_t samples;
+    /* First four REAL timing failures anywhere in this assembler epoch,
+     * independently of the successful-dispatch prefix. Metadata only; push
+     * still never calls an application. No timer/platform assumptions. */
+    audio_periodic_failure failure[4];
+    uint32_t failures,failure_overflow,failure_saturated;
+    uint8_t failure_samples;
 } audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;

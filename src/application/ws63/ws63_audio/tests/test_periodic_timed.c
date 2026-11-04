@@ -154,9 +154,37 @@ static void maximum_sdu(void)
     clock_us=100;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1 && !rx.stats.used);
     check(0,64,AUDIO_RX_VALID,sizeof(pcm));assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
+static void failures_after_successful_prefix(void)
+{
+    open_rx(640,327,12);
+    for(unsigned i=0;i<6;i++) {
+        clock_us=100u*i+1u;uint64_t due=clock_us+9;
+        push(2u*i,pcm,327,due,due+20,AUDIO_OK);
+        push(2u*i+1u,pcm+327,313,due,due+20,AUDIO_OK);
+        clock_us=due;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK);
+    }
+    assert(calls==6 && rx.timing.samples==4 && !rx.timing.failures);
+    clock_us=600;push(12,pcm,327,600,620,AUDIO_E_TIMEOUT);
+    clock_us=601;push(14,pcm,327,700,720,AUDIO_OK);
+    clock_us=700;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK);
+    clock_us=701;push(16,pcm,327,800,820,AUDIO_OK);push(17,pcm+327,313,800,820,AUDIO_OK);
+    clock_us=820;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK);
+    assert(calls==8 && rx.timing.failures==3 && rx.timing.failure_samples==3 && !rx.timing.failure_overflow);
+    const audio_periodic_failure *a=&rx.timing.failure[0],*b=&rx.timing.failure[1],*c=&rx.timing.failure[2];
+    assert(a->kind==AUDIO_PERIODIC_LATE_PUSH && a->group==6 && a->delivery==a->observed && a->length==327);
+    assert(b->kind==AUDIO_PERIODIC_INCOMPLETE && b->group==7 && b->observed==700 && !b->length);
+    assert(c->kind==AUDIO_PERIODIC_LATE_DISPATCH && c->group==8 && c->observed==c->deadline && !c->length);
+    assert(a->status==AUDIO_RX_LOST && b->status==AUDIO_RX_LOST && c->status==AUDIO_RX_LOST);
+    for(unsigned i=0;i<5;i++)push(18u+2u*i,pcm,327,800,900,AUDIO_E_TIMEOUT);
+    assert(rx.timing.failures==8 && rx.timing.failure_samples==4 && rx.timing.failure_overflow==4 && calls==8);
+    rx.timing.failures=rx.timing.failure_overflow=UINT32_MAX;
+    push(28,pcm,327,800,900,AUDIO_E_TIMEOUT);
+    assert(rx.timing.failures==UINT32_MAX && rx.timing.failure_overflow==UINT32_MAX && rx.timing.failure_saturated);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+}
 int main(void)
 {
     for(unsigned i=0;i<sizeof(pcm);i++)pcm[i]=(uint8_t)(i*17u+3u);
-    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();
+    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();failures_after_successful_prefix();
     puts("Timed task SDU delivery PASS: bounded shared slots, immutable targets, slow callbacks/clock faults/stop; no radio-time calibration claim");return 0;
 }

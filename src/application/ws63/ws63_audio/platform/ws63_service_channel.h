@@ -7,6 +7,23 @@
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #endif
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+#include "ws63_native_work.h"
+#include "ws63_native_deadline.h"
+typedef struct {
+    audio_periodic_failure failure;
+    ws63_host_snapshot host;
+    ws63_deadline_snapshot timer;
+    uint32_t parent,generation,epoch,ordinal;
+    audio_result host_result,timer_result;
+} ws63_r1_failure_sample;
+typedef struct {
+    ws63_r1_failure_sample sample[4];
+    uint32_t seen,omitted,saturated,invalid,epoch_seen;
+    uint32_t count[3],epoch_count[3],epochs,epoch;
+    uint8_t used,cursor;
+} ws63_r1_failure_trace;
+#endif
 #ifndef WS63_AUDIO_IOB_OPEN_LEAD_EVENTS
 #define WS63_AUDIO_IOB_OPEN_LEAD_EVENTS 40
 #endif
@@ -61,6 +78,11 @@ typedef struct {
     audio_periodic_rx rx;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     ws63_service_timing timing;
+#endif
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    /* Parent-owner lifetime, across safe RX epoch resets; raw first4 failures,
+     * all subsequent failure counts. No payload/native references. */
+    ws63_r1_failure_trace r1_failures;
 #endif
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;

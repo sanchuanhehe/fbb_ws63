@@ -366,6 +366,15 @@ def audit(build, out):
             'endpoint_scope':['event','ws63_native_work_source_scope'],
             'quiet_owner_read':['source_job_report','ws63_native_work_source_read'],
         }.items()}
+    if 'receive_failures' in available:
+        report['r1_failure_paths']={name:path_evidence(rows,path) for name,path in {
+            'dispatch_core':['work','audio_periodic_poll_timed'],
+            'late_push_core':['rx','audio_periodic_push_timed'],
+            'task_capture_clock':['work','receive_failures','ws63_native_work_snapshot','trace_clock'],
+            'task_capture_timer':['work','receive_failures','ws63_native_deadline_snapshot'],
+            'rx_capture_clock':['rx','receive_failures','ws63_native_work_snapshot','trace_clock'],
+            'cold_report':['service_timing_report','r1_failure_report'],
+        }.items()}
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

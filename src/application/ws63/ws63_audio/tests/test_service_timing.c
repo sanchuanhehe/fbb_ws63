@@ -2,6 +2,24 @@
 #include "audio_ws63_profile.h"
 static ws63_native_tx_window saved_window;
 static audio_result group_result,publish_result;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+static unsigned irq_depth;
+unsigned osal_irq_lock(void){return irq_depth++;}
+void osal_irq_restore(unsigned key){assert(irq_depth==key+1);irq_depth=key;}
+audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
+{
+    assert(!irq && irq_depth && tid==15);
+    *out=(ws63_host_snapshot){.captured_us=now,.post=200,.running=1,.pending=1,
+        .enqueue_begin_us=now-3000,.enqueue_end_us=now-2990,.host_enter_us=now-2500,
+        .previous_post=199,.previous_exit_us=now-3100};return AUDIO_OK;
+}
+audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
+{
+    assert(!irq && irq_depth && tid==15);
+    *out=(ws63_deadline_snapshot){.generation=1,.token=42,.active=1,.due_us=now-2800,
+        .armed_us=now-5000,.fire_generation=1,.fire_token=42,.fire_due_us=now-2800,.fire_us=now-2750};return AUDIO_OK;
+}
+#endif
 audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t e,const audio_iob_wire *w,const ws63_iob_parent *p)
 { return ws63_native_channel_open(c,e,w,p); }
 audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint32_t proposed,uint32_t *id)
@@ -97,6 +115,43 @@ int main(void)
         now=due;assert(ws63_service_channel_poll(&s)==AUDIO_OK && delivered==before+1 && s.rx.stats.used==0);
         assert(s.rx.timing.samples==1 && s.rx.timing.sample[0].group==5 && s.rx.timing.sample[0].observed==due);
         assert(ws63_service_channel_next_delivery(&s,1,&due)==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+        /* Exhaust the successful-dispatch prefix before any failure. Every
+         * subsequent late SDU retains its actual epoch/group and Host/timer
+         * snapshots; after4 rows totals/omission must still advance. */
+        for(unsigned n=6;n<15;n++) {
+            ++now;input.native_base=n;input.native_event=(uint16_t)n;
+            group=(s.native.wire.instant+n*80u)&AUDIO_RADIO_MASK;
+            capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
+            native_rx(&input,native_user);
+            assert(ws63_service_channel_next_delivery(&s,1,&due)==AUDIO_OK);
+            now=due+(n>=10?2000u:0u);
+            assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        }
+        assert(s.rx.timing.samples==4 && s.rx.timing.late==5 && s.r1_failures.seen==5 &&
+            s.r1_failures.used==4 && s.r1_failures.omitted==1 && !s.r1_failures.invalid &&
+            !s.r1_failures.saturated && s.r1_failures.count[1]==5);
+        for(unsigned i=0;i<4;i++) {
+            const ws63_r1_failure_sample *f=&s.r1_failures.sample[i];
+            assert(f->failure.group==10u+i && f->failure.kind==AUDIO_PERIODIC_LATE_DISPATCH &&
+                f->failure.observed==f->failure.deadline && f->host.captured_us==f->failure.observed);
+            assert(f->parent==owner.generation && f->generation==1 && f->epoch==rx_epoch && f->ordinal==i &&
+                f->host_result==AUDIO_OK && f->timer_result==AUDIO_OK && f->host.running && f->host.post==200);
+        }
+        radio_status=(ws63_iob_sync_status){.active=1,.losses=1,.lost=1};
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.radio_lost && !s.rx.initialized);
+        assert(s.r1_failures.epoch==1 && s.rx_epoch==2 && s.r1_failures.epoch_seen==5);
+        radio_status.recovered=1;radio_status.lost=0;
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.radio_lost && s.rx.initialized);
+        assert(s.r1_failures.epoch==3 && s.rx_epoch==3 && !s.r1_failures.epoch_seen &&
+            s.r1_failures.seen==5 && s.r1_failures.used==4 && s.r1_failures.count[1]==5);
+        for(unsigned i=0;i<4;i++)assert(s.r1_failures.sample[i].epoch==1);
+        uint32_t stale=s.stale_media_rx;unsigned delivered_before=delivered;
+        native_rx(&input,native_user); /* old native epoch must be fenced */
+        assert(s.stale_media_rx==stale+1 && delivered==delivered_before);
+        input.stream_epoch=rx_epoch; /* subsequent clock-failure probe is NEW */
+        before=delivered-1u;
+#endif
         /* Clock failure cannot become immediate delivery. */
         input.native_base=6;input.native_event=6;rx_task_result=AUDIO_E_STALE;
         native_rx(&input,native_user);assert(delivered==before+1 && s.invalid_media_rx==1);

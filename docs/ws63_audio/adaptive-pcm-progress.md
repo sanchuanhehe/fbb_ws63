@@ -616,6 +616,14 @@ budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-202611
 f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
 多SDU/资源/校准与M0～M5继续ACTIVE。
 
+2026-11-05 r1失败现场软件候选：portable第一4真实失败+全计数；真实push/poll返回后
+同IRQ区间取timer及当前Host快照，当前回调外/未返回enqueue/无关或后触发timer都保留
+未知。跨RX重建保留父代次历史，assembler与native fence epoch分开；原2ms判据不变。
+207/208 ASan+UBSan、146工具、两SDK通过，清单430/427；应用C/H相同，仅1个未链接
+host测试后加恢复反例。SRAM+1048B/OPEN2720/构造2880不变；四旧报告重放相同。
+软件提交时未烧录；后续G301/T305先复现再交换，没有迟到只记未触发。详r1-failure-
+budget.md及r1-failures-evidence-20261105-r1；完整预算/业务AUTO/资源/更新及M0～M5 ACTIVE。
+
 2026-11-05 499bbebf实际源Host job两映射完成：1210次直接对账，最大2168us、overrun0；
 正式RX G305/T301为299/299，G301/T305为292/300；消费293/296及286/297。内容/重复/
 乱序/公开溢出0、每端4正式CRC匹配，但native错0/1与3/0、补零0/1与7/0；G301仍r1

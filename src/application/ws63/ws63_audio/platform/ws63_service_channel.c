@@ -23,6 +23,39 @@ static audio_result receive_clock(void *u,uint64_t *out)
     *out=value;return AUDIO_OK;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+static __attribute__((noinline)) void receive_failures(ws63_service_channel *s)
+{
+    ws63_r1_failure_trace *t=&s->r1_failures;const audio_periodic_timing_stats *r=&s->rx.timing;
+    if(r->failures<t->epoch_seen || r->failure_samples>4 || t->cursor>r->failure_samples) {
+        if(t->invalid!=UINT32_MAX)++t->invalid;else t->saturated=1;
+        return;
+    }
+    uint32_t delta=r->failures-t->epoch_seen;t->epoch_seen=r->failures;
+    if(delta>UINT32_MAX-t->seen){t->seen=UINT32_MAX;t->saturated=1;}else t->seen+=delta;
+    const uint32_t counts[3]={r->rejected_late,r->late,r->incomplete};
+    for(unsigned i=0;i<3;i++) {
+        if(counts[i]<t->epoch_count[i]){if(t->invalid!=UINT32_MAX)++t->invalid;else t->saturated=1;continue;}
+        delta=counts[i]-t->epoch_count[i];t->epoch_count[i]=counts[i];
+        if(delta>UINT32_MAX-t->count[i]){t->count[i]=UINT32_MAX;t->saturated=1;}else t->count[i]+=delta;
+    }
+    if(r->failure_saturated)t->saturated=1;
+    while(t->cursor<r->failure_samples) {
+        unsigned ordinal=t->cursor++;
+        if(t->used>=4)continue;
+        ws63_r1_failure_sample *p=&t->sample[t->used++];memset(p,0,sizeof(*p));
+        p->failure=r->failure[ordinal];p->parent=s->generation;p->generation=s->stream_generation;
+        p->epoch=t->epoch;p->ordinal=ordinal;
+        /* Both snapshots share ONE IRQ-exclusion interval. The TCXO capture
+         * occurs after the failure/callback; keep that observation gap. */
+        unsigned key=osal_irq_lock();
+        p->timer_result=ws63_native_deadline_snapshot(&p->timer);
+        p->host_result=ws63_native_work_snapshot(&p->host);
+        osal_irq_restore(key);
+    }
+    t->omitted=t->seen>=t->used?t->seen-t->used:0;
+}
+#endif
 static audio_result receive_init(ws63_service_channel *s,uint32_t generation);
 static int context(const ws63_service_channel *s)
 { return s && s->bound && !osal_in_interrupt() && s->task==osal_get_current_tid(); }
@@ -161,6 +194,9 @@ static void rx(const ws63_native_rx *r,void *user)
     if(due>UINT64_MAX-2000u){++s->invalid_media_rx;return;}
     audio_result result=audio_periodic_push_timed(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    receive_failures(s);
+#endif
 #else
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,now,now+20000u);
@@ -321,7 +357,16 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
 static audio_result receive_init(ws63_service_channel *s,uint32_t generation)
 {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
-    return audio_periodic_init_timed(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks,receive_clock,s);
+    audio_result r=audio_periodic_init_timed(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks,receive_clock,s);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    if(r==AUDIO_OK){
+        s->r1_failures.cursor=0;s->r1_failures.epoch_seen=0;
+        s->r1_failures.epoch=s->rx_epoch;
+        memset(s->r1_failures.epoch_count,0,sizeof(s->r1_failures.epoch_count));
+        if(s->r1_failures.epochs!=UINT32_MAX)++s->r1_failures.epochs;else s->r1_failures.saturated=1;
+    }
+#endif
+    return r;
 #else
     return audio_periodic_init(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
 #endif
@@ -629,6 +674,9 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
             r=radio_poll(s);if(r!=AUDIO_OK)return r;
             if(!s->radio_lost) {
                 r=s->rx.timed?audio_periodic_poll_timed(&s->rx):audio_periodic_poll(&s->rx,now);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+                if(s->rx.timed)receive_failures(s);
+#endif
                 if(r!=AUDIO_OK)return fail(s,r);
             }
         }

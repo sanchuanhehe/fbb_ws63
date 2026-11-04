@@ -55,7 +55,11 @@ static void trace_post_begin(void)
 {
     /* Capture even an empty prefix while the diagnostic window is open:
      * an IRQ can join this already posted item before execute starts. */
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    timing.enqueue_begin=trace_clock(); /* current-post metadata beyond prefix */
+#else
     timing.enqueue_begin=timing.stats.samples<WS63_WORK_WAKE_SAMPLES || timing.begin<timing.end?trace_clock():0;
+#endif
     timing.enqueue_end=0;
     for(unsigned i=timing.begin;i<timing.end;i++) {
         ws63_native_work_wake_sample *r=&timing.rows[i];
@@ -119,6 +123,10 @@ static struct {
     uint64_t entered_us;
     uint32_t post;
     unsigned running,marked;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    uint64_t previous_exit_us;
+    uint32_t previous_post;
+#endif
 } source_jobs;
 static void source_count(uint32_t *v)
 { if(*v==UINT32_MAX)source_jobs.stats.saturated=1;else ++*v; }
@@ -148,6 +156,9 @@ static __attribute__((noinline)) void source_host_leave(void)
             source_jobs.sample[source_jobs.stats.samples++]=*r;
         source_jobs.marked=0;
     }
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    source_jobs.previous_exit_us=now;source_jobs.previous_post=source_jobs.post;
+#endif
     source_jobs.running=0;
 }
 audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget)
@@ -193,6 +204,19 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
     if(source_jobs.marked)r=AUDIO_E_BUSY;
     else if(sample && index>=source_jobs.stats.samples)r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK){*stats=source_jobs.stats;if(sample)*sample=source_jobs.sample[index];}
+    osal_irq_restore(key);return r;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
+{
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();uint64_t now=trace_clock();audio_result r=now?AUDIO_OK:AUDIO_E_DATA;
+    if(r==AUDIO_OK)*out=(ws63_host_snapshot){.captured_us=now,.enqueue_begin_us=timing.enqueue_begin,
+        .enqueue_end_us=timing.enqueue_end,.host_enter_us=source_jobs.running?source_jobs.entered_us:0,
+        .previous_exit_us=source_jobs.previous_exit_us,.post=work.stats.posted,
+        .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,.dirty=work.dirty};
     osal_irq_restore(key);return r;
 }
 #endif

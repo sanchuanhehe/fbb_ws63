@@ -120,6 +120,21 @@ def rows(data,tag,fields):
     return result
 
 
+def linked_r1_failures(assembly):
+    body=lambda name:_body(assembly,name)
+    capture=body('receive_failures');report=body('r1_failure_report')
+    checks={'task_rx_and_poll_capture':bool(_sites(body('rx'),'receive_failures')) and bool(_sites(body('work'),'receive_failures')),
+        'capture_reads_actual_host_and_timer':bool(_sites(capture,'ws63_native_work_snapshot')) and bool(_sites(capture,'ws63_native_deadline_snapshot')),
+        'capture_no_function_pointer_alloc_or_print':not any(op=='jalr' or re.search(r'<[^>]*(?:alloc|printk|fsm_event|notify)[^>]*>',arg) for _,op,arg in capture),
+        'host_snapshot_samples_clock':len(_sites(body('ws63_native_work_snapshot'),'trace_clock'))==1,
+        'timer_snapshot_does_not_change_timer':not any(re.search(r'<[^>]*(?:timer_(?:start|stop|create)|notify|printk)[^>]*>',arg) for _,_,arg in body('ws63_native_deadline_snapshot')),
+        'quiet_report_reads_frozen_records':bool(_sites(body('service_timing_report'),'r1_failure_report')) and not any(
+            re.search(r'<[^>]*(?:snapshot|tcxo_get_us|timer_(?:start|stop))[^>]*>',arg) for _,_,arg in report)}
+    if not all(checks.values()):raise ValueError('R1 failure call-site witness failed: '+repr(checks))
+    return dict(scope='selected task capture and frozen quiet-report edges only, not all control/dataflow paths or future timing bounds',
+        checks=checks,full_acceptance=False)
+
+
 def wake_observation(data,stream):
     if type(stream) is not int or not 0<stream<2**32:raise ValueError('explicit stream owner required')
     scope=_row(data,'WAKE_SCOPE','result version samples seen overflow invalid clock_errors capacity irq','PCM')
@@ -251,6 +266,100 @@ def _one_host_owner(matching,kind):
     owners={(v['post'],v['host_enter_us'],v['host_exit_us']) for v in matching}
     if len(owners)>1:raise ValueError('ambiguous exact '+kind+' wake')
     return matching[0] if matching else None
+
+
+def r1_failure_observation(data,parent,stream):
+    """Frozen task snapshots AFTER actual failure; not assumed causal wakes.
+
+    An unrelated/latest timer firing stays raw. Derive timer/bridge/Host splits
+    only with exact due+stream and temporal containment, never nearby tokens.
+    Snapshot gaps and unfinished enqueue remain visible.
+    """
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):
+        raise ValueError('explicit R1 failure owners required')
+    sf='version parent generation seen admission_late dispatch_late incomplete samples omitted saturated invalid epochs epoch native_epoch epoch_seen capacity irq'
+    scope=_row(data,'R1_FAILURE_SCOPE',sf,'PCM')
+    current=_row(data,'RX_R1_SCOPE','generation source_generation epoch late incomplete rejected_late irq','PCM')
+    checks=dict(owned_balanced_scope=bool(scope and current and scope['parent']==current['generation']==parent and
+        scope['generation']==current['source_generation']==stream and scope['epoch']<=scope['native_epoch']==current['epoch'] and
+        scope['version']==1 and scope['capacity']==4 and scope['irq']==scope['saturated']==scope['invalid']==current['irq']==0 and
+        0<scope['epochs'] and 0<scope['epoch'] and scope['seen']==sum(scope[k] for k in ('admission_late','dispatch_late','incomplete')) and
+        scope['samples']==min(4,scope['seen']) and scope['omitted']==scope['seen']-scope['samples'] and
+        scope['seen']>=scope['epoch_seen']==sum(current[k] for k in ('late','incomplete','rejected_late')) and
+        all(0<=scope[k]<2**32 for k in sf.split())),
+        owned_failure_records=False,atomic_snapshot_metadata=False,sampled_kinds_bounded=False)
+    records={};samples=[];errors=[]
+    ff='slot parent generation epoch ordinal kind group due_us deadline_us observed_us length status irq'
+    hf='slot result captured_us post running pending dirty enqueue_begin_us enqueue_end_us host_enter_us previous_post previous_exit_us irq'
+    tf='slot result generation token active armed fault due_us armed_us fire_generation fire_token fire_due_us fire_us irq'
+    try:
+        failures=rows(data,'R1_FAILURE_SAMPLE',ff);hosts=rows(data,'R1_FAILURE_HOST',hf);timers=rows(data,'R1_FAILURE_TIMER',tf)
+        records=dict(failures=failures,hosts=hosts,timers=timers)
+        expected=list(range(scope['samples'])) if scope else []
+        if not scope or any([r['slot'] for r in group]!=expected for group in (failures,hosts,timers)):
+            raise ValueError('missing, duplicate or unordered failure/snapshot slots')
+        checks['owned_failure_records']=(all(f['parent']==parent and f['generation']==stream and
+            0<f['epoch']<=scope['epoch'] and 0<=f['ordinal']<4 and f['kind'] in (1,2,3) and
+            f['irq']==0 and f['status']==2 and 0<=f['group']<2**64 and
+            0<f['due_us']<f['deadline_us']<2**64 and f['deadline_us']-f['due_us']==2000 and
+            f['due_us']<=f['observed_us']<2**64 and
+            (0<=f['length']<=1440 if f['kind']==1 else f['length']==0) and
+            (f['observed_us']>=f['deadline_us'] if f['kind']==2 else True) for f in failures) and
+            all((a['epoch'],a['ordinal'])<(b['epoch'],b['ordinal']) and a['observed_us']<=b['observed_us']
+                for a,b in zip(failures,failures[1:])))
+        snapshot_ok=True
+        for f,h,t in zip(failures,hosts,timers):
+            valid_host=h['result']==0;valid_timer=t['result']==0
+            snapshot_ok &= h['irq']==t['irq']==0
+            if valid_host:
+                snapshot_ok &= (f['observed_us']<=h['captured_us']<2**64 and 0<h['post']<2**32 and
+                    h['running'] in (0,1) and h['pending'] in (0,1) and h['dirty'] in (0,1) and
+                    0<h['enqueue_begin_us']<=h['captured_us'] and
+                    (h['enqueue_end_us']==0 or h['enqueue_begin_us']<=h['enqueue_end_us']<=h['captured_us']) and
+                    0<=h['previous_post']<=h['post'] and 0<=h['previous_exit_us']<=h['captured_us'] and
+                    bool(h['previous_post'])==bool(h['previous_exit_us']) and
+                    (h['pending']==1 and h['previous_post']<h['post'] and h['enqueue_begin_us']<=h['host_enter_us']<=f['observed_us'] and
+                     h['previous_exit_us']<=h['host_enter_us'] if h['running'] else h['host_enter_us']==0))
+            else:
+                snapshot_ok &= h['result'] in (-11,-12) and all(h[k]==0 for k in hf.split() if k not in ('slot','result'))
+            if valid_timer:
+                snapshot_ok &= (0<t['generation']<2**32 and all(0<=t[k]<2**32 for k in ('token','fire_token','fire_generation')) and
+                    all(t[k] in (0,1) for k in ('active','armed','fault')) and
+                    all(0<=t[k]<2**64 for k in ('due_us','armed_us','fire_due_us','fire_us')) and
+                    (t['due_us']>0 and t['armed_us']>0 if t['token'] else t['due_us']==t['armed_us']==0) and
+                    t['fire_token']<=t['token'] and
+                    (t['fire_generation']>0 and t['fire_due_us']>0 and t['fire_us']>0 if t['fire_token'] else t['fire_generation']==t['fire_due_us']==t['fire_us']==0) and
+                    (not valid_host or max(t['armed_us'],t['fire_us'])<=h['captured_us']))
+            else:
+                snapshot_ok &= t['result'] in (-12,-13) and all(t[k]==0 for k in tf.split() if k not in ('slot','result'))
+            running=valid_host and h['running']==1
+            exact=(valid_timer and t['fire_generation']==stream and t['fire_due_us']==f['due_us'] and
+                0<t['fire_us']<=f['observed_us'])
+            prehost=bool(exact and running and t['fire_us']<=h['host_enter_us'])
+            bridge=bool(prehost and t['fire_us']<=h['enqueue_begin_us'])
+            samples.append(dict(slot=f['slot'],kind=f['kind'],group=f['group'],epoch=f['epoch'],
+                lateness_past_delivery_us=f['observed_us']-f['due_us'],
+                deadline_slack_us=f['deadline_us']-f['observed_us'],
+                snapshot_gap_us=h['captured_us']-f['observed_us'] if valid_host else None,
+                executing_post=h['post'] if running else None,exact_due_firing_observed=bool(exact),
+                actual_callback_already_late=bool(h['host_enter_us']>=f['deadline_us']) if running else None,
+                timer_lateness_us=t['fire_us']-f['due_us'] if exact else None,
+                fire_to_host_us=h['host_enter_us']-t['fire_us'] if prehost else None,
+                fire_to_enqueue_begin_us=h['enqueue_begin_us']-t['fire_us'] if bridge else None,
+                enqueue_begin_to_host_us=h['host_enter_us']-h['enqueue_begin_us'] if running else None,
+                enqueue_return_observed=bool(h['enqueue_end_us']) if valid_host else None,
+                host_to_failure_us=f['observed_us']-h['host_enter_us'] if running else None,
+                previous_post_carryover_us=max(0,h['previous_exit_us']-f['due_us']) if valid_host else None))
+        checks['atomic_snapshot_metadata']=bool(snapshot_ok)
+        counts=Counter(f['kind'] for f in failures)
+        checks['sampled_kinds_bounded']=all(counts[k]<=scope[name] for k,name in
+            ((1,'admission_late'),(2,'dispatch_late'),(3,'incomplete')))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    integrity=all(checks.values()) and not errors
+    return dict(scope='first4 actual timing failures over parent owner lifetime, snapshots AFTER failure/callback; latest unrelated timer is not its cause; no future bound',
+        observation_pass=integrity,checks=checks,record=scope,records=records,samples=samples,errors=errors,
+        failure_exercised=bool(scope and scope['seen']>0),no_recorded_timing_failure=bool(integrity and scope['seen']==0),
+        physical_bound_verified=False,full_acceptance=False)
 
 
 def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False):
@@ -446,6 +555,10 @@ def main():
                 jobs=source_job_observation(data,child['generation'],stream['generation'])
                 boards[serial]['direct_source_jobs']=jobs
                 boards[serial]['observation_pass'] &= jobs['observation_pass']
+            if b.get('pcm_r1_failures_audit') is True:
+                failure=r1_failure_observation(data,child['generation'],stream['generation'])
+                boards[serial]['r1_failures']=failure
+                boards[serial]['observation_pass'] &= failure['observation_pass']
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,

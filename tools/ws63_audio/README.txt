@@ -3024,3 +3024,20 @@ Same-due tokens are one callback ONLY with identical post+Host entry+Host exit.
 Keep all token IDs; unique token/timer scalars remain null when ambiguous. RX
 timer intervals are reported per-token, never pick the convenient one. Different
 posts/intervals still fail closed. Preserve old failed JSON; write a new report.
+
+R1 failure scenes after the prefix (2026-11-05)
+---------------------------------------------
+build_audio.py --pcm-r1-failures requires the actual source-jobs/service budget
+candidate. Adds first4 real timing failures across the parent owner lifetime,
+all counts/omission, atomic timer/current Host snapshots after failure. No new
+PCM queue or changed expiry/LOST semantics. Explicit mode reads current enqueue
+times after the original16-event prefix; adds2 TCXO reads/post and1 per captured
+failure. Build/host tools write artifacts only, never flash/reset devices.
+wake_budget_evidence.py RUN --phy PHY_JSON adds r1_failures for a matching typed
+pair. Distinguishes empty/unexercised trace from valid failure evidence. Latest
+timer is NOT its cause: derive stages only for exact stream/due/time matching,
+retain snapshot gaps, enqueue-in-progress and foreign callback unknowns. Uses
+Python stdlib, raw UART/manifest/PHY; leaves original result files unchanged.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_r1_failure_evidence
+Device steps remain serial_flash.py/control_campaign.py and DO flash/reset/run.
+Full ownership, constraints and commands: docs/ws63_audio/r1-failure-budget.md.

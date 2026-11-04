@@ -1,5 +1,15 @@
 #include "ws63_audio_periodic.h"
 #include <string.h>
+static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
+    uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status)
+{
+    audio_periodic_timing_stats *t=&r->timing;
+    if(t->failures==UINT32_MAX)t->failure_saturated=1;else ++t->failures;
+    if(t->failure_samples<4) {
+        t->failure[t->failure_samples++]=(audio_periodic_failure){.group=group,.delivery=delivery,
+            .deadline=deadline,.observed=observed,.length=length,.kind=kind,.status=status};
+    } else if(t->failure_overflow==UINT32_MAX)t->failure_saturated=1;else ++t->failure_overflow;
+}
 static void remember(audio_periodic_rx *r,uint64_t group)
 {
     if(!r->have_highest) { r->highest=group;r->completed=1;r->have_highest=1; }
@@ -146,7 +156,10 @@ audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
     if(length>r->max_pdu || length>r->max_sdu-offset){++r->stats.invalid;return AUDIO_E_DATA;}
     r->busy=1;uint64_t now=0;audio_result result=observe(r,&now);
     uint64_t group=counter/r->fragments;
-    if(result==AUDIO_OK && now>=delivery){++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;}
+    if(result==AUDIO_OK && now>=delivery){
+        ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
+        timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST);
+    }
     if(result==AUDIO_OK && r->have_highest && group<=r->highest) {
         uint64_t age=r->highest-group;
         if(age>=64){++r->stats.stale;result=AUDIO_E_STALE;}
@@ -202,8 +215,13 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
              (r->slots[n].delivery==slot->delivery && r->slots[n].group<slot->group)))slot=&r->slots[n];
         if(!slot)break;
         audio_rx_status status=(audio_rx_status)slot->status;uint16_t length=slot->total;
-        if(!slot->ready){++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
-        else if(now>=slot->deadline){++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
+        if(!slot->ready){
+            ++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
+            timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST);
+        } else if(now>=slot->deadline){
+            ++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
+            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST);
+        }
         if(r->timing.samples<4) {
             unsigned i=r->timing.samples++;
             r->timing.sample[i].group=slot->group;r->timing.sample[i].delivery=slot->delivery;

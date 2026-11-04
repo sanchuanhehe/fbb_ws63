@@ -53,11 +53,26 @@ int main(void)
     assert(ws63_native_deadline_at(1,1011000)==AUDIO_OK && stops==1 && delay==10900);
     irq=1;cb(old);irq=0;assert(!signals && deadline.stats.stale==1);
     now=1011050;fire();assert(signals==1 && deadline.stats.late_max_us==50);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    ws63_deadline_snapshot snapshot,saved;
+    assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_OK);
+    assert(snapshot.generation==snapshot.fire_generation && snapshot.generation==1 &&
+        snapshot.token==snapshot.fire_token && snapshot.fire_us==now && snapshot.fire_due_us==1011000 &&
+        snapshot.armed_us==1000100 && snapshot.active && !snapshot.armed && !snapshot.fault);
+    saved=snapshot;irq=1;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);irq=0;
+    tid=9;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);tid=15;
+    assert(!memcmp(&snapshot,&saved,sizeof(snapshot)));
+    assert(ws63_native_deadline_snapshot(NULL)==AUDIO_E_ARGUMENT);
+#endif
     assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && delay==50); /* overdue: no spin */
     now+=50;fire();assert(signals==2);
     assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK);now=1019999;fire();assert(deadline.stats.early==1);
     assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK && delay==50);old=argument;
     assert(ws63_native_deadline_cancel()==AUDIO_OK && !running && !deadline.stats.active);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_OK && !snapshot.active && !snapshot.armed &&
+        snapshot.fire_us==1019999 && snapshot.fire_due_us==1020000 && snapshot.token>snapshot.fire_token);
+#endif
     irq=1;cb(old);irq=0;assert(signals==3 && deadline.stats.stale==2);
     assert(ws63_native_deadline_quiescent()==AUDIO_OK);
     irq=1;assert(ws63_native_deadline_quiescent()==AUDIO_E_CONTEXT);irq=0;
@@ -68,6 +83,9 @@ int main(void)
     assert(ws63_native_deadline_at(2,1030000)==AUDIO_OK);old=argument;
     fail_stop=1;assert(ws63_native_deadline_cancel()==AUDIO_E_RESOURCE && deadline.stats.armed);
     irq=1;cb(old);irq=0;assert(signals==3); /* failed stop suppresses admission, retains storage */
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_OK && snapshot.fault && !snapshot.active && snapshot.armed && snapshot.fire_generation==1 && snapshot.generation==2);
+#endif
     assert(ws63_native_deadline_begin(3)==AUDIO_E_RESOURCE);
     fail_stop=0;assert(ws63_native_deadline_cancel()==AUDIO_OK && !deadline.stats.armed);
     assert(ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE); /* sticky even after successful stop */
