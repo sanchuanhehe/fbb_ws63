@@ -1,3 +1,10 @@
+2026-11-04 4b97ccc6实际时钟前置：复用有界latch，Host TCXO-before/coarse/after及
+实际ACB参考入两份固定静止后报告。192/193主机组、122工具项、两SDK通过；两映射
+3s源/45s窗口，8次配对宽7～13us、投影自洽，正式RX300/299及297/300、内容/重复0、
+资源0/credit2，但RX错误/补零/原总FAIL保留。无外部频率/时延校准，不授予clock proof、
+A/R或AUTO；下一步接受instant+独立计数原点、实际收集/r1、绝对wake与取消代次。
+见radio-task-clock.md；goal ACTIVE，全部原门槛继续。
+
 2026-11-04 最新供给小里程碑：源生成前公开credit为0时有界收集真实DONE，再正常Host
 poll及复核STOP/fault；192/193主机组、110工具项、两SDK通过。dbcafd50两映射3s源／45s
 短回归正式RX295/300及298/298、内容/重复0、资源0/credit2；仍有RX错误/补零和原总FAIL。

@@ -95,3 +95,8 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 2026-11-04 实际时钟接入前置见radio-task-clock.md：Host读取真正无线coarse／TCXO bracket，
 保留独立ACB参考，不再以ISR observed_us假定事件TCXO时刻。复用两份固定报告及原startup
 有界latch，未接服务执行或添加clock proof；误差／计数原点、A/R、实际AUTO仍未完成。
+
+4b97ccc6两映射取得8次实际coarse/TCXO bracket（7～13us），前进／投影自洽；两个
+采样点的相位／量化残差不能充当未来clock_error或SERVICE证明。先绑定接受的G instant
+及独立组／SDU原点，再落实TX收集、RX r1与绝对wake，保留源期限／STOP／失步代次。
+真实PCM错误／补零及原总FAIL继续保留，详见radio-task-clock.md硬件末节。

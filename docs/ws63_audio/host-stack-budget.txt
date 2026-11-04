@@ -1,3 +1,10 @@
+2026-11-04 4b97ccc6无线/任务采样：control336/sample224/capture128/latch0选定688B，
+投影分支736B；guard/latch前沿96B，非顺序相加或ROM/IRQ/异常/间接完整峰值。
+OPEN2720/构造2880B不变；SRAM输入124140/RW124126B，增160B固定元数据；非SRAM
+代码/RO node1/2为146506/146636B，厂商/padding/堆/任务栈/EM另计。两映射阶段任务15
+峰3192/3192和3604/3192B，8KiB、overflow0，非所有安全/异常/ISR上界。每板仅2次
+真实latch，bracket7～13us不代表256轮异常路径耗时上界；详见radio-task-clock.md。
+
 2026-11-04 dbcafd50 源生成前收集：Host32/session尾调用0/channel32/completion128/take32，
 选定驻留224B；源入口128B但outlined SP未知，完整源路径null，不机械报352B完整峰值。
 公开poll为另一顺序分支，不与native take分支相加。OPEN2720/构造2880B不变；组件SRAM

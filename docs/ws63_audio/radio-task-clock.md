@@ -54,7 +54,7 @@ coarse相位差按±125us，整数TCXO输出的名义量化允许共2us计；这
 不是已证明的硬件完整误差预算。`oscillator_bound_verified=false`与`full_acceptance=false`
 固定保留。不得将metadata／投影自洽提升为误差有界、SDU交付或30ms验收。
 
-## 软件验证及构建（尚未烧录）
+## 软件验证及构建（提交时尚未烧录）
 
 - `host-radio-task-clock-20261104-r3` 192/192、大池对应r3 193/193 ASan+UBSan通过。
   实际LLCP／shared latch消费者模型覆盖G／T、zero radio tick、30bit回绕、错误／过期／
@@ -86,3 +86,53 @@ python3 tools/ws63_audio/phy_evidence.py SAVED_RUN > NEW_RESULT.json
 上述审计／测试／离线观察不烧录或复位。下一步在空闲两板验证真实采样及物理角色交换，
 保留内容／RX错误／补零／credit／STOP回收及原总FAIL；再据误差和原生计数证据接收集／
 交付窗口及绝对wake。A/R、多SDU、生产AUTO／切换、30ms、安全恢复／SLE／长测仍未完成。
+
+## 4b97ccc6 两板实际配对与角色交换
+
+每端请求3s源，完整观察45.182259／45.187954s；不是45s持续源或长期漂移测试。
+目录 `control-radio-task-clock-g305-20261104-r1/`、`control-radio-task-clock-g301-20261104-r1/`。
+同两份上表signed固件交换物理角色；四次烧录reset_exit／flash_exit均0且哈希匹配。
+没有LA／GPIO标记、音频外设或独立频率基准测量。
+
+| G/T映射 | 正式RX G/T | 有效sink消费 G/T | RX错误 G/T | 补零 G/T | 回调后取消 G/T | 源拒绝 G/T |
+|---|---|---|---|---|---|---|
+| G305/T301 | 300/299 | 294/297 | 0/1 | 0/1 | 6/2 | 0/0 |
+| G301/T305 | 297/300 | 292/298 | 4/0 | 3/0 | 5/2 | 0/0 |
+
+四端fault、正式内容错误、重复、乱序及公开RX溢出0；逐层账一致，取消解释全部回调→
+未消费差额，但取消／补零不计成功。每端4个独立CRC见证匹配，不是捕获所有PCM字节。
+TX接受=装载=安全退休=Host取回分别300/305、300/306，全部仍UNCONFIRMED。
+正常TERM／ACK、child退休及所列公开／原生队列、在途／DONE、TXPD／buffer归零，credit回2。
+源收集分支本轮checks/takes全0，不借本轮升级其硬件修复覆盖范围。
+
+8次CLOCK_TASK均result0、IRQ0，bracket宽7～13us，参考年龄362～9353us，保留实际
+reference sequence／event和30bit逆投影。wire／PHY／预算安装、preflight、counter／source
+及新时钟窄观察匹配；固定group80／NSE1、14/13、event27、G预约27／T31不变。
+
+| 板号／角色 | 两次bracket宽度us | coarse差值×125，us | TCXO差值区间us | TCXO减coarse残差区间us |
+|---|---|---|---|---|
+| 305 G | 13 / 7 | 999875 | [999934,999958] | [-66,208] |
+| 301 T | 12 / 9 | 1001375 | [1001318,1001343] | [-182,93] |
+| 301 G | 13 / 9 | 1007000 | [1006955,1006981] | [-170,106] |
+| 305 T | 12 / 13 | 1001625 | [1001571,1001600] | [-179,100] |
+
+coarse相位差±125us及整数TCXO名义量化共2us已分账。表只覆盖两个实际采样点，不是连续
+1秒每点覆盖、未来速率或完整同步误差界；不能取表中最大值填clock_error并设置proof。
+两板TCXO没有直接相减。一条原始差异例子：G305 sample1 before2599203与reference
+observed2589863相差9340us；coarse22718与22640之差×125为9750us。410us差额不是
+校准后的ISR延迟，不能将observed_us当无线事件的任务时刻计算期限。
+
+任务15阶段所见栈峰3192/3192、3604/3192B，8KiB且overflow0，含配置／OPEN／START／
+稳态／STOP／释放记录；非所有异常／ISR／安全上界。原本地RX→消费和未校准标记保留，
+未判跨端30ms通过。两轮control-result均unsupported/FAIL、进程exit1；窄观察exit0不提升
+总结果。新工具重放前轮source-credit两份旧日志，完整JSON及SHA与原独立结果相同。
+
+证据索引 `artifacts/ws63-audio/radio-task-clock-hardware-evidence-20261104-r1/index.json`
+保存源提交、固件、原UART／FAIL、观察器快照、历史重放、复现命令和独立结果。
+当前安装G301=node1(`4dc5daf8…`)、T305=node2(`9f9d352e…`)，PCM正常停止。
+
+下一执行边界：用接受的G instant及独立核实的packet／组原点建立SDU身份，结合新鲜
+parent关联和真实radio／task样本定义TX收集及RX r1目标；不能用可变RX窗口加500us、
+首个PCM或ISR观察代替组原点。高层接收t0、实际生成、公开复制、native入队分别记录，
+原名义期限不延长。误差、计数回绕、不可变目标、source／playout／delivery最早绝对wake、
+STOP／失步取消及代次须共同验证后扩展准入。本次只有实际输入接口，goal保持ACTIVE。
