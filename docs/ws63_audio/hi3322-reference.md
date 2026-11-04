@@ -62,7 +62,7 @@ slew及到达序号筛选是本工程设计，**不是 Hi3322 算法移植或校
 | H3 **D/I** `ssf_as_client.c.obj::sle_as_asmc_operation_result_callback` 0xbf8/0xbfc 选择分支；0xbfe/0xc02 取 music 组/成员表，0xc26/0xc2a 取 tele 表，0xc62 调 `sle_iso_set_group_param_v1`，随后检查返回值。可证表被配置调用引用，不能证某个设备默认运行哪一分支。 | **S** 会话参数按协商结果配置并等待真实异步完成，拒绝把静态表存在当成生效。保留版本受控转换边界。 | `platform/ws63_native_hci.c`、`ws63_native_iob_config.c`、`ws63_native_iob_start.c`：本机短测已有真实建立/完成；完整公共音频配置→ISO 联动、失败回滚仍需完成。 |
 | H4 **D/I/U** `ssf_autorate_config.c.obj::ssf_iso_get_member_param` 输出数量5，循环复制5×30B，引用 level0…4 配置；不能证明运行时选择、切换门限、回退或效果。 | **S** 先固定可重现基线；自适应必须记录旧/新参数、生效时刻、决策输入和失败回退。不得套用未经证实的五档算法。 | `platform/ws63_native_map.c` 有原生地图事务/生效时刻边界，**不是**音频自适应速率实现。自适应音频策略 **U/未实现**，不作为 M0～M5 已完成项。 |
 | H5 **D/I** `ssf_as_server.c.obj::sle_as_iso_label_update_cbk` 0x44 分配4B、0x56 `memcpy_s`、0x64 同对象 `OUTLINED_FUNCTION_X1_5` → `ssf_send_simple_msg`；失败分支0x82释放。`ssf_thread.c.obj::ssf_send_simple_msg` 0x6a 调 `osal_msg_queue_write_head_copy`；同对象任务侧有 `osal_msg_queue_read_copy`。report 同名回调有客户端/服务端两份，不能混淆。 | **S** ISR 有界处理，复制必要记录到有界池，Host 任务投递；队列满和停止要对账、回收。Hi3322 控制消息模式不能证明 PCM 延迟、上下文全部安全或完整同步算法。 | `platform/ws63_native_work.c`、`ws63_native_iob.c`、`ws63_native_tx.c`，`app/audio_pdu_exercise.c::pcm_receive`。任务回调/资源短测与主机模型已有；公共数据面、所有失败出口及慢消费者仍未验收。不照搬逐帧堆分配。 |
-| H6 **D/U** music/tele 组表前两 u32 均20000、offset8 u16=80；后续字节分别05/05和03/03。default 表为10000/10000、40、0f/0f。Host `gle_aa_ios_set_group_param_v1` 有字段打包及 `gle_hci_cmd_send_proc` 调用。 | **S** 表值首先作为原始整数保存；只有匹配该版本头文件、Host/HCI 命令结构及单位定义后才能换算。**禁止把 WS63 原生125μs单位套用到 Hi3322 的80/40。** | `platform/ws63_native_iob_config.c` 的 WS63 换算只适用于本机已验证 ABI。Hi3322 表中字段单位、完整约束、生效周期仍 **U**；不据此声称固定5/10/20ms无线周期。 |
+| H6 **D/I，11月4日纠正** music/tele SDU=20000/20000、组原值80、FT=5/5和3/3；default=10000/10000、40、15/15。控制器4e324..4e32c将Host组字段×2，结合DLI定义核实Host单位250us。 | **S** 保存原值和转换：组表20ms/20ms/10ms；WS63 IND/native125us不能直接套Host。 | 旧版曾将组单位列U，仅追到Host打包；现补控制器及DLI证据，见[时隙预算](radio-slot-budget.md)。静态初始表不是实测运行周期；选择/约束/运行变化仍U。 |
 | H7 **D/I** `ssf_as_util.c.obj::ssf_as_get_codec_payload_len` 对 codec0 返回0x80006003；对1/2/255写24并返回0。头文件 PCM ID=0，`sle_errcode.h` 将相应值定义为参数错误；`ssf_as_get_attribute_group_len` 调用并处理非零错误。 | **S** PCM 能力、配置、QoS 与服务接入要自行按标准补齐；不能假定声明 PCM ID 就已有完整 PCM 服务。这里24是**能力编码长度，不是PCM SDU容量上限**。 | `core/audio_service_wire.c`、`app/audio_service_properties.c`、`platform/ws63_native_service.c`。`bfbb81b5` 已接入0605访问点/0606能力：301G/305T两端各8项实际属性读取及句柄对应通过；正向配置方法、状态事件和正式会话联动仍未实现。该轮PCM为79/80与80/80，整体失败，不能以属性通过判M2完成。 |
 | H8 **D/I/U** `sle_srv_isom.c.obj::sle_iso_send_data` 分配/复制后送 `sapi_gle_iso_send_data`；`gle_isom_core.c.obj::gle_iso_send_data_handle`→`gle_aa_iso_send_data`→`gle_hci_imb_data_send`。RX handler 复制、调用 `gle_iso_exter_cbk(7,…)` 后释放；所查路径无编码调用，不证明端到端原始 PCM 服务可用。 | **S** 提交成功复制到组件固定池；RX 借用到任务回调返回；实际完成/credit 独立于提交。保留同步参考和消费时刻的映射接口。 | `platform/ws63_native_tx.c`、`core/audio_periodic.c`、`include/ws63_audio_media.h::audio_clock_map`。原生flush分类尚不等于对端ACK；仿射时钟原语不是已测漂移跟踪/校准算法，100ms端到端仍未通过。 |
 
@@ -122,7 +122,7 @@ RX目标/上限/播放期限；缺帧补零/丢弃/回收策略：
 
 ## 后续 Hi3322 补查清单
 
-- H3/H6：从服务配置源字段→选择分支→Host组/成员打包→HCI命令定义→Controller实际生效逐级确认。特别确认80/40的字段、单位及与SDU间隔、组内机会的约束。当前只追到部分Host打包，不能跳过缺失ABI定义。
+- H3/H6：继续服务选择→运行修改→实际生效核查。11月4日已补组字段250us及控制器×2证据，80/40对应静态20/10ms；修正此前“只追到Host打包”的范围。SDU/组内机会/动态约束仍不能跳步，见radio-slot-budget.md。
 - H4：找出五档的调用方、指标采样、门限/迟滞、切换事务、完成事件与失败回退；静态可达性和真机实际效果分开记录。
 - H5/H8：核对完成事件/credit、RX所有权/失败回收、同步参考质量和播放时刻映射；排队模型与实际任务调度分开。
 - 预编译库不构成停止分析的理由。继续按需抽取对象、符号/重定位、完整局部调用链，与头文件、本地opensparklink标准和WS63实际ROM ABI交叉核验。不要重新拆出已核实的178个对象，也不要为分析中断其他构建或实验。

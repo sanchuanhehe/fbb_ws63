@@ -400,3 +400,10 @@ Host3316/3080，池0/credit2，独立首4 CRC/端及wire/PHY/正常child一致�
 下一步收窄服务余量并进入既有PROOF_SERVICE/TIMELINE等准入，不造新证明；随后双SDU
 计数/flush/供给/映射与实际AUTO事务。详见native-event-boundaries.md和
 pcm1440-direction-margins-aba-evidence-20261104-r1；99.9%/30ms/恢复/安全/SLE/长测及M0～M5未完成，goal ACTIVE。
+
+2026-11-04 参考调度补查：独立核验3322/3372原控制器SHA、四个3322原库及旧增量表，
+正式保存3372段表/0x7540主段/实际VMA ELF/匹配BiSheng有界反汇编。两版Host组字段
+250us及控制器×2已确认；方向airtime+gap对齐、成员累计和安装路径复核，纠正旧单位U。
+9工具测试通过，r4静态提取通过；r1映射重复加签名头的边界拒绝保留。没有设备操作。
+静态表不是实际运行/WS63 ABI或吞吐证明；正式AUTO、30ms、多SDU及M0～M5仍未完成。
+下一步统一WS63方向/交换/事件/父预算计算，保留V8与历史失败；详见radio-slot-budget.md。

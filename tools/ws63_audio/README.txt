@@ -2328,7 +2328,17 @@ Selected owned-HCI timer candidate audit
 Radio reference evidence (read-only, no build/flash/reset/device modification)
 ---------------------------------------------------------------------------
   python3 tools/ws63_audio/audit_radio_reference.py NEW
+  python3 tools/ws63_audio/audit_radio_reference.py NEW --schedule
   python3 tools/ws63_audio/test_radio_reference.py
+
+  --schedule rechecks pinned3322/3372 images, original library hashes and
+  retained table outputs; persists3372 segment table, runtime-VMA RV32 ELF,
+  bounded BiSheng Controller disassembly, raw static tables and DLI standard
+  text under artifacts/ws63-audio/NEW. Requires both local SDKs/BiSheng Linux
+  tools and pdftotext. Records exact commands/input/output hashes; existing
+  output directories are rejected. Does not build, flash, reset or access USB.
+  Extraction success is provenance/decoder coverage, never RF or ABI acceptance.
+  Semantic review/corrections: docs/ws63_audio/radio-slot-budget.md.
 Inputs: pinned Hi3322 hs-fbb, Hi3372 demo_bmic_tx/rx and WS63 libraries;
 retained hi3322-audio-reference-jv8358sr objects; local opensparklink standard
 PDFs and reference/WS63 source. Dependencies: Python3, bundled Hi3322 LLVM and
