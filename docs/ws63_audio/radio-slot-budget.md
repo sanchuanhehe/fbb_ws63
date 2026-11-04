@@ -163,3 +163,63 @@ profile PHY分支入口和1776B，但compiler outlined helper边上的SP无法�
 实时资源预留、对端参数标签更新、生效instant、完成回读、回退/代次隔离及实际AUTO仍未完成。
 不会把本轮几何成功填为AUDIO_PROOF_ALL；V8/V9历史差异、所有原始FAIL和未知TX保持。
 后续硬件结果另记；外部校准时延、30ms/99.9%/长期稳定性和M0～M5保持未完成。
+
+## 8066c924c 两板真实回归与角色交换
+
+已完成两次授权烧录/正常协议实验，原始目录前缀`artifacts/ws63-audio/`：
+
+- `control-slot-budget-g301-20261104-r1/`，完整观察45.140645s。
+- `control-slot-budget-g305-20261104-r1/`，完整观察45.178694s。
+
+每轮仅请求3s音源，不是45s持续业务。相同两份上表固件，第二轮交换物理板装入的node角色；
+软件未重建，始终为48kHz/24bit/mono、1440B/10ms、60ms缓存中间诊断。
+未改变载荷、标识、时隙、PHY、播放缓存或验收器。两轮四端均正常END/fault0，
+源提交拒绝/跳过0。不是独立于G/T的全部应用角色排列验收。
+
+| G/T映射 | 正式RX回调 G/T | 有效sink消费 G/T | 原生RX错误 G/T | 补零 G/T | 回调后取消 G/T |
+|---|---|---|---|---|---|
+| G301/T305 | 299/300 | 293/297 | 1/0 | 1/0 | 6/3 |
+| G305/T301 | 296/292 | 290/290 | 5/8 | 5/8 | 6/2 |
+
+四端正式内容错误、重复交付、乱序、公开RX溢出均0；独立工具每端四帧CRC witness匹配。
+完整接收内容计数由固件正式任务回调逐帧校验，只有四帧有独立载荷CRC见证，不能写成
+外部抓获全部载荷。公开pool cancel_after解释全部回调→未消费差额，不计成功消费。
+
+逐层账均一致：第一轮G的300入公开池=正式299+停止状态拒绝1；服务STOP丢3。
+第二轮G为297入池=296+状态拒绝1，服务STOP丢4。原生错误与这些停止边界分别保留，
+不按源总提交直接计算稳态交付率，不从聚合计数虚构逐帧丢失身份。
+第一轮G/T提交=programmed=资源退休=Host取回300/304；第二轮300/306。
+四端全部TX仍UNCONFIRMED，失败/未知不影响已安全退休后的credit回收。
+各轮所观测公开TX/RX、原生队列、inflight/done、TXPD、buffer均归零，credit回到2；
+T发起TERM且收到ACK、G收到TERM，子链正常退休，不是仅父断链强清后假装完成。
+
+既有`phy_evidence.py`逐项核对原线上IND、PSK/同步字/安装回读、发布投影/lead与正常child：
+两轮`register_pair_pass`、`pcm1440_pair_observed`、storage/preflight均true，
+四端`layered_pcm.accounting_consistent=true`。计算后值保持first17/second13/event30，
+G/T预约30/34、组80tick/NSE1，未用debugger写参数。源码严格peer子集仍未放宽。
+原始`control-result.json`两轮都为unsupported/FAIL、campaign进程exit1，完整保存；
+独立窄观测exit0不覆盖或提升原总结果。
+
+四端阶段Host栈峰均3192/8192B、overflow0；覆盖日志中的配置/OPEN/START/稳态/STOP/释放，
+不代表所有异常/加密/中断路径上界。采样native callback最大跨度第一轮293/295us、
+第二轮270/315us，只是有界采样，不将它等同于PHY airtime或自动取作安全余量。
+未校准的本地RX→消费最大60677/61740us与60658/62976us；无跨端相减、无外部波形，
+不判生成→消费30ms通过，仍保留60ms对照。
+
+硬件复现：
+
+```
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD NEW_FLASH_DIR --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/build-slot-budget-first-node1-20261104-r2 --node2-build artifacts/ws63-audio/build-slot-budget-first-node2-20261104-r1 --client-serial G_SERIAL --seconds 45 --full-window
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/NEW_RUN
+```
+
+SERIAL仅23121301/23121305；G板烧node1，另一板node2；仅在无实验占用时按原授权执行。
+烧录工具含指定板nRESET，不应在刷写已经开始后额外复位。
+源码提交/两份固件哈希/精确命令/四次烧录记录/原UART/原FAIL/独立结果和源文档快照索引：
+`artifacts/ws63-audio/slot-budget-hardware-evidence-20261104-r1/`。
+最终已安装：G305=node1(`909a6239…`)、T301=node2(`26e61764…`)，无外设引脚或LA测量变更。
+
+结论只限统一计算与正常协议/原生安装、任务交付及回收的两角色短回归。
+RX错误/补零仍在，方向处理余量的最小界未知，未完成逐SDU SERVICE、持续高目标、多SDU供给/
+安全计数、实际AUTO初选与在线切换、恢复/安全/SLE/长测；goal继续ACTIVE。

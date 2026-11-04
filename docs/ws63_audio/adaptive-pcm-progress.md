@@ -415,3 +415,12 @@ NSE/新包分别检查、event跨度、整组及真实父相位/提前/保护预
 音频SRAM122988B不变，OPEN/构造所选驻留2720/2880B，PHY outlined/ROM仍非完整上界。
 尚未操作设备，随后提交并做两板参数/正式回调短回归。实际业务AUTO、逐SDU服务证明、
 多SDU计数/供给和正常切换未完成；详见radio-slot-budget.md，goal ACTIVE。
+
+2026-11-04 8066c924硬件短回归：统一计算保持V8 first17/second13/event30，两个物理G/T
+映射均正常协商/正式PCM/TERM/释放，wire/PHY/发布及4CRC/端窄观测一致。G301/T305
+正式299/300、消费293/297、RX错误1/0、补零1/0、cancel_after6/3；G305/T301正式
+296/292、消费290/290、RX错误5/8、补零5/8、cancel_after6/2。四端内容/重复/乱序0、
+池/TXPD/buffer0、credit2、Host3192/8192无越界。每轮源3s/完整观察45.14/45.18s，
+不是长测，原control unsupported/FAIL和TX UNCONFIRMED保留；未校准、不计30ms。
+实际AUTO/逐SDU服务、多SDU供给计数/更新事务/恢复安全SLE长测仍未完成。当前安装
+G305=node1、T301=node2。见radio-slot-budget.md及slot-budget-hardware-evidence-20261104-r1；goal ACTIVE。

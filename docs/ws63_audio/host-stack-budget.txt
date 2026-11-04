@@ -1122,3 +1122,9 @@ null, not a peak bound. New helpers slots80B/parent16B/profile_budget176B.
 Component SRAM inputs122988B/RW122974B, code/RO143036B; not whole RAM.
 No inferred hardware stack watermarks; actual new-candidate results recorded
 separately after flash. ROM, indirect dispatch/context save exclusions retained.
+
+8066c924c new-candidate hardware: control-slot-budget-g301/g305-20261104-r1
+(two45s observations,3s requested PCM each). Both G/T mappings and all4
+board epochs report phase IDs0,1,2,3,4,5,6,8; peak3192/8192B, overflow0.
+Normal TERM/resource retirement only; fault/recovery phases7/9 not exercised.
+Not all-path stack bound, not secure negative/SLE/endurance acceptance.
