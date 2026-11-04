@@ -3077,6 +3077,23 @@ Run: original complete relay build command + --pcm-due-service --pcm-due-service
 Test: python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
 Detailed contract, evidence, memory, reproducibility: docs/ws63_audio/due-service.md.
 
+Accepted-wire radio catalog resolution (2026-11-05)
+-------------------------------------------------
+No new CLI/profile switch. Current build_audio service-channel builds use the
+shared catalog oracle for profile geometry AND native translation; the accepted
+fields choose the installed existing GFSK1M or opt-in PSK4M/MCS10 association.
+Fixed service peer/configuration policy stays strict. This is not runtime AUTO
+or arbitrary MCS negotiation. test_host runs the same-image PSK/GFSK/PSK native
+installation model, both roles and corruption/mixed-direction rejection.
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+  python3 tools/ws63_audio/stack_audit.py BUILD NEW_AUDIT
+Inputs: versioned accepted wire/catalog and existing build configuration.
+Outputs: existing artifact manifests, stack/memory paths, ELF/map/firmware.
+These commands only build/test/analyze files, using current CMake/Clang/SDK;
+serial_flash/control_campaign remain the explicit flash/reset device tools.
+See docs/ws63_audio/radio-slot-budget.md for exact tuple/ABI and untested limits.
+
 Owned RX publication notification (2026-11-05)
 ---------------------------------------------
 Formal component now signals the existing fixed event AFTER successful bounded

@@ -294,14 +294,20 @@ def audit(build, out):
     available = {r['name'] for r in rows}
     if 'audio_iob_slots_measure' in available:
         plan_prefix = open_names[:open_names.index('audio_iob_plan_build')+1]
+        radio_oracle=['audio_ws63_radio_airtime'] if 'audio_ws63_radio_airtime' in available else []
         candidates = {'negotiated_slots':plan_prefix+['audio_iob_slots_measure'],
             'parent_window':open_names[:open_names.index('ws63_native_iob_translate_owned' if owned else 'ws63_native_iob_translate')+1]+['audio_iob_parent_measure'],
             'profile_slots':prefix+['send_proposal','audio_ws63_pcm_proposal','profile_budget','audio_iob_slots_measure'],
             'profile_configuration_slots':prefix+['send_proposal','audio_ws63_pcm_proposal',
                 'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget','audio_iob_slots_measure'],
             'profile_phy_frontier':prefix+['send_proposal','audio_ws63_pcm_proposal',
-                'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget',
-                'audio_iob_psk2_airtime','audio_iob_psk2_measure']}
+                'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget']+
+                radio_oracle+['audio_iob_psk2_airtime','audio_iob_psk2_measure']}
+        if radio_oracle:
+            candidates['profile_gfsk_frontier']=prefix+['send_proposal','audio_ws63_pcm_proposal',
+                'audio_ws63_pcm_pair','audio_ws63_pcm_configuration','profile_budget']+radio_oracle+['audio_iob_gfsk_airtime']
+            candidates['native_radio_resolution']=open_names[:open_names.index(
+                'ws63_native_iob_translate_owned' if owned else 'ws63_native_iob_translate')+1]+['audio_ws63_radio_resolve']
         for name, path in candidates.items():
             if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',

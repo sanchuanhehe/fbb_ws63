@@ -2,6 +2,7 @@
 #define AUDIO_WS63_PROFILE_H
 #include "audio_service_config.h"
 #include "audio_iob_wire.h"
+#include "audio_iob_plan.h"
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
@@ -94,11 +95,9 @@ enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
  * constants here. Selected radio row, shared by proposal and native translation. High-rate
  * is an explicit isolated candidate, not a deployed or AUTO capability. */
 #ifdef WS63_AUDIO_PCM_PSK4M
-enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2,
-       AUDIO_WS63_NATIVE_PHY=1 };
+enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2 };
 #else
-enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3,
-       AUDIO_WS63_NATIVE_PHY=0 };
+enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3 };
 #endif
 enum {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
@@ -125,6 +124,24 @@ audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *);
 /* Pure static checks; no parent/resource access and no allocation. */
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *);
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
+/* Pinned local radio catalog, independent of the selected PCM service row.
+ * ESTABLISH frame/BW/pilot fields do not themselves negotiate arbitrary MCS.
+ * PSK resolves only to the existing versioned MCS10 association, when built;
+ * the caller must still establish the SAME association with the peer. This
+ * is not discovery, a BENCH/proof bit, or permission to change a live link. */
+typedef enum { AUDIO_WS63_RADIO_GFSK1M, AUDIO_WS63_RADIO_PSK4M_MCS10 } audio_ws63_radio_kind;
+enum { AUDIO_WS63_RADIO_CATALOG_VERSION=1 };
+audio_result audio_ws63_radio_resolve(const audio_iob_direction *,audio_ws63_radio_kind *);
+/* Complete standard oracle for ONLY those exact local catalog tuples. Null
+ * user required. Failure leaves output unchanged; no heap/device/state access. */
+audio_result audio_ws63_radio_airtime(void *,const audio_iob_direction *,uint32_t *);
+#ifdef WS63_AUDIO_PCM_PSK4M
+enum { AUDIO_WS63_RADIO_FRAME_MASK=3, AUDIO_WS63_RADIO_BW_MASK=5,
+       AUDIO_WS63_RADIO_PILOT_MASK=12 };
+#else
+enum { AUDIO_WS63_RADIO_FRAME_MASK=1, AUDIO_WS63_RADIO_BW_MASK=1,
+       AUDIO_WS63_RADIO_PILOT_MASK=8 };
+#endif
 /* Exact selected template + accepted transaction identity. Output unchanged
  * on failure. G/T only affects direction mapping, never application identity.
  * Symmetry is required by v1; future asymmetric profiles need their own row. */

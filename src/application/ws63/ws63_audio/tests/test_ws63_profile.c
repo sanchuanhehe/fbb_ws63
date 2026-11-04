@@ -11,6 +11,37 @@ static audio_as_configuration configuration(uint32_t period)
         .qos={.interval_us=period,.maximum_sdu=(uint16_t)(period*32u/1000u),.transport_ms=20,.buffer_ms=60,
               .set_id=1,.group_id=1}};
 }
+static void radio_catalog(void)
+{
+    /* Known standard vectors, independent of the selected service row. A
+     * PSK-enabled image must still evaluate the conservative low-rate row. */
+    audio_iob_direction d={.frame=0,.bandwidth=0,.pilot=3,.crc_type=0,
+        .feedback=26,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};
+    audio_ws63_radio_kind kind=AUDIO_WS63_RADIO_PSK4M_MCS10;uint32_t us=0;
+    assert(audio_ws63_radio_resolve(&d,&kind)==AUDIO_OK && kind==AUDIO_WS63_RADIO_GFSK1M);
+    assert(audio_ws63_radio_airtime(NULL,&d,&us)==AUDIO_OK && us==2722u+8u*AUDIO_WS63_MIC_BYTES);
+    d.frame=1;d.bandwidth=2;d.pilot=2;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    assert(audio_ws63_radio_resolve(&d,&kind)==AUDIO_OK && kind==AUDIO_WS63_RADIO_PSK4M_MCS10);
+    assert(audio_ws63_radio_airtime(NULL,&d,&us)==AUDIO_OK && us==(AUDIO_WS63_MIC_BYTES?350u:344u));
+#else
+    assert(audio_ws63_radio_resolve(&d,&kind)==AUDIO_E_UNSUPPORTED && kind==AUDIO_WS63_RADIO_GFSK1M);
+#endif
+    for(unsigned frame=0;frame<4;frame++)for(unsigned bw=0;bw<4;bw++)
+        for(unsigned pilot=0;pilot<4;pilot++)for(unsigned crc=0;crc<3;crc++) {
+            d.frame=(uint8_t)frame;d.bandwidth=(uint8_t)bw;d.pilot=(uint8_t)pilot;d.crc_type=(uint8_t)crc;
+            int known=frame==0 && bw==0 && pilot==3 && !crc;
+#ifdef WS63_AUDIO_PCM_PSK4M
+            known|=frame==1 && bw==2 && pilot==2 && !crc;
+#endif
+            kind=AUDIO_WS63_RADIO_GFSK1M;us=123456;
+            audio_result r=audio_ws63_radio_airtime(NULL,&d,&us);
+            assert(r==(known?AUDIO_OK:AUDIO_E_UNSUPPORTED));
+            if(!known)assert(us==123456);
+        }
+    assert(audio_ws63_radio_airtime(&d,&d,&us)==AUDIO_E_ARGUMENT);
+    assert(audio_ws63_radio_resolve(NULL,&kind)==AUDIO_E_ARGUMENT);
+}
 static void reject(const audio_as_configuration ap[2])
 {
     audio_iob_wire out,before;memset(&out,0xa5,sizeof(out));before=out;
@@ -102,6 +133,7 @@ static void row(uint32_t period)
 }
 int main(void)
 {
+    radio_catalog();
     static const uint32_t periods[]={2500,5000,10000,20000};
     for(unsigned i=0;i<sizeof(periods)/sizeof(periods[0]);i++) {
         uint32_t period=periods[i];

@@ -5,6 +5,32 @@
 #include "audio_iob_budget.h"
 #include <string.h>
 
+audio_result audio_ws63_radio_resolve(const audio_iob_direction *d,audio_ws63_radio_kind *out)
+{
+    if(!d || !out)return AUDIO_E_ARGUMENT;
+    if(d->frame==0 && d->bandwidth==0 && d->pilot==3 && d->crc_type==0)
+        *out=AUDIO_WS63_RADIO_GFSK1M;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    else if(d->frame==1 && d->bandwidth==2 && d->pilot==2 && d->crc_type==0)
+        *out=AUDIO_WS63_RADIO_PSK4M_MCS10;
+#endif
+    else return AUDIO_E_UNSUPPORTED;
+    return AUDIO_OK;
+}
+audio_result audio_ws63_radio_airtime(void *user,const audio_iob_direction *d,uint32_t *out)
+{
+    if(user || !out)return AUDIO_E_ARGUMENT;
+    audio_ws63_radio_kind kind;audio_result r=audio_ws63_radio_resolve(d,&kind);
+    if(r!=AUDIO_OK)return r;
+    if(kind==AUDIO_WS63_RADIO_GFSK1M)return audio_iob_gfsk_airtime(NULL,d,out);
+#ifdef WS63_AUDIO_PCM_PSK4M
+    const audio_iob_psk2_mode mode={1,10};
+    return audio_iob_psk2_airtime((void *)&mode,d,out);
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+
 /* GFSK type1/A3, 1MHz, no FEC/pilot, CRC24, no MIC; 327B PHY data
  * includes the periodic SDU layout. 10+32+40+327*8+24=2722us.
  * ceil((2722+125)/125)=23 slots/direction; 46 slots/event.
@@ -52,10 +78,6 @@ static const audio_iob_wire pcm20={
 static audio_result profile_budget(const audio_iob_wire *w,audio_iob_slot_budget *out)
 {
     audio_iob_slot_request request={.group_ticks=(uint16_t)w->group_interval,.events=(uint8_t)w->events};
-    audio_iob_airtime calculate=audio_iob_gfsk_airtime;void *context=NULL;
-#ifdef WS63_AUDIO_PCM_PSK4M
-    audio_iob_psk2_mode mode={1,10};calculate=audio_iob_psk2_airtime;context=&mode;
-#endif
     for(unsigned i=0;i<2;i++) {
         uint32_t pdu=i?w->second_pdu:w->first_pdu;
         audio_iob_direction direction={.frame=(uint8_t)(i?w->second_frame:w->first_frame),
@@ -64,7 +86,7 @@ static audio_result profile_budget(const audio_iob_wire *w,audio_iob_slot_budget
             .feedback=(uint8_t)(i?w->second_feedback:w->first_feedback),
             .pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+AUDIO_WS63_MIC_BYTES)};
         audio_iob_slot_direction *d=&request.direction[i];
-        audio_result r=calculate(context,&direction,&d->frame_us);if(r!=AUDIO_OK)return r;
+        audio_result r=audio_ws63_radio_airtime(NULL,&direction,&d->frame_us);if(r!=AUDIO_OK)return r;
         d->gap_us=i?w->inter_us:w->intra_us;
         audio_iob_periodic_budget demand;
         r=audio_iob_periodic_measure(w,i?0u:1u,&demand);if(r!=AUDIO_OK)return r;

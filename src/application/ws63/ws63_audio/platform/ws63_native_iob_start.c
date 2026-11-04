@@ -42,18 +42,22 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         parent->duration_88_ticks:parent->duration_92_ticks;
     /* Generic/diagnostic native capacity stays distinct from the service profile.
      * Formal service proposals are selected and matched by audio_ws63_profile. */
-    audio_iob_limits limits={.airtime=audio_iob_gfsk_airtime,.max_sdu=AUDIO_MAX_SDU,
-        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,.frame_mask=1,
-        .bandwidth_mask=1,.pilot_mask=8,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,.guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
-#ifdef WS63_AUDIO_PCM_PSK4M
-    audio_iob_psk2_mode mode={1,10};
-    limits.airtime=audio_iob_psk2_airtime;limits.user=&mode;
-    limits.frame_mask=2;limits.bandwidth_mask=4;limits.pilot_mask=4;
-#endif
+    audio_iob_limits limits={.airtime=audio_ws63_radio_airtime,.max_sdu=AUDIO_MAX_SDU,
+        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+        .frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,.bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,
+        .pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,
+        .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
     ws63_native_iob_start_plan p={0};
     audio_result result=audio_iob_plan_build(w,r->role,r,r->generation,now,&limits,&p.plan);
     if(result!=AUDIO_OK) return result;
     const audio_iob_wire *v=&p.plan.negotiated;
+    audio_ws63_radio_kind tx_radio,rx_radio;
+    result=audio_ws63_radio_resolve(&p.plan.tx,&tx_radio);if(result!=AUDIO_OK)return result;
+    result=audio_ws63_radio_resolve(&p.plan.rx,&rx_radio);if(result!=AUDIO_OK)return result;
+    /* The present installer has ONE symmetric PHY association. Different
+     * individually legal directions must not silently share a compile-time
+     * PHY. Reject before exact parent-phase admission or installation. */
+    if(tx_radio!=rx_radio)return AUDIO_E_UNSUPPORTED;
     /* Native consumers have only one syncword/CRC, fixed G-first order and
      *125us gaps. Reject rather than silently erase negotiated differences. */
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
@@ -79,7 +83,8 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
         .reservation_ticks=budget.reservation_ticks,.event_count=p.plan.events,.role=r->role,.map_valid=1,
-        .follow_parent=1,.parent_acb=parent->acb,.phy_profile=AUDIO_WS63_NATIVE_PHY};
+        .follow_parent=1,.parent_acb=parent->acb,.phy_profile=(uint8_t)(tx_radio==AUDIO_WS63_RADIO_GFSK1M?
+            WS63_IOB_PHY_GFSK1M:WS63_IOB_PHY_PSK4M_MCS10)};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;
     /* This legacy field is a radio start. Nonzero standard synchronization

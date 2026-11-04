@@ -5,10 +5,15 @@
 #include "audio_iob_plan.h"
 
 /* Private M1 integration candidate, not a public capability advertisement.
- * Native profile: G first, shared PID/CRC24, unencrypted GFSK/1MHz,125us gaps,
+ * Native profile: G first, shared PID/CRC24, catalog-resolved symmetric
+ * GFSK1M or explicitly built PSK4M/MCS10 association,125us gaps,
  * periodic SDUs, one new packet/flush1. T acquisition advances500us; the full
  * front guard precedes that actual reservation. Accounting is conservative;
  * actual native SDU/PDU adaptation and RF admission still require validation.
+ * Compile-time service selection is NOT the installed PHY authority: translate
+ * resolves the accepted fields through the same bounded catalog oracle used
+ * by proposal geometry. Peer/MCS association and normal negotiation remain
+ * necessary; this adds no advertised/automatic/runtime-change capability.
  * No allocation, hardware access or state mutation in translate(). */
 typedef struct {
     uint32_t legacy[20]; /* aligned80byte input, NOT standard LLCP bytes */

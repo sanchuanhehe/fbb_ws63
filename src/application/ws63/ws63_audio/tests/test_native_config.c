@@ -17,6 +17,7 @@
 static ws63_iob_parent profile_parent;
 static unsigned profile_check, profile_validations, profile_bindings;
 static uint32_t profile_period; /* Independent test input, not default row. */
+static unsigned profile_offset,profile_radio;
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
 { assert(profile_check && p==&profile_parent);++profile_validations;*r=p->reference;return AUDIO_OK; }
 uint32_t ws63_test_radio_clock_read(void) { assert(profile_check);return 100; }
@@ -189,17 +190,23 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
         if(profile_check) {
             const unsigned group=profile_period/125u;
-#ifdef WS63_AUDIO_PCM_PSK4M
-            const unsigned offset=4;
-#else
-            const unsigned offset=group==80?23u:44u;
-#endif
+            const unsigned offset=profile_offset;
             const unsigned span=offset*2u+(profile_parent.reference.role?4u:0u);
             assert(irq && profile_bindings==1 && profile_validations==2);
             assert(rd32(e+100)==group && rd32(e+104)==span && rd32(e+108)==span);
             assert(rd16(e+74)==offset && rd16(e+76)==offset*2u && rd16(e+346)==1);
             assert((sed(rd16(e+40))[78]&0x1ffu)==offset && sed(rd16(e+40))[50]==offset*2u);
             assert((sed(rd16(e+40))[49]&255u)==1);
+            /* Independent pre-schedule PHY/MCS witnesses, not a label-only
+             * change. One image reuses the handle through PSK/GFSK/PSK. */
+            assert(e[60]==(profile_radio?2u:0u) && e[61]==e[60] &&
+                e[62]==(profile_radio?4u:0u) && e[63]==e[62]);
+            assert(copied[23]==(profile_radio?0x22u:0u) &&
+                (copied[32]&15u)==(profile_radio?10u:0u));
+            uint16_t *s=sed(rd16(e+40));
+            assert((s[46]&0x6707u)==(profile_radio?0x6404u:0u));
+            assert((s[84]&0x0c00u)==(profile_radio?0x0800u:0u));
+            assert((s[77]&0xe000u)==(profile_radio?0x4000u:0u));
         } else
 #endif
         {
@@ -743,11 +750,17 @@ static void profile_installation(void)
 #else
     const uint32_t periods[]={AUDIO_WS63_PCM_DEFAULT_PERIOD_US};
 #endif
+#ifdef WS63_AUDIO_PCM_PSK4M
+    const unsigned radios[]={1,0,1};
+#else
+    const unsigned radios[]={0};
+#endif
     for(unsigned role=0;role<2;role++) for(unsigned damage=0;damage<=8;damage++) {
         reset();
         /* Reuse the same native handle through every row, without reset/deinit
          * between cycles. This is an installer model, not parent negotiation. */
         for(unsigned cycle=0;cycle<sizeof(periods)/sizeof(periods[0]);cycle++) {
+        for(unsigned radio=0;radio<sizeof(radios)/sizeof(radios[0]);radio++) {
         profile_check=1;profile_validations=profile_bindings=0;next_id=1;
         const uint32_t period=periods[cycle];profile_period=period;
         audio_as_configuration ap[2];
@@ -757,15 +770,40 @@ static void profile_installation(void)
         ap[1]=ap[0];audio_iob_wire proposal,received;
         assert(audio_ws63_pcm_pair(ap)==AUDIO_OK);
         assert(audio_ws63_pcm_proposal(ap,(uint8_t)role,0x123456,3220,&proposal)==AUDIO_OK);
+        profile_radio=radios[radio];
+        profile_offset=profile_radio?4u:period==20000?44u:23u;
+#ifdef WS63_AUDIO_PCM_PSK4M
+        if(!profile_radio) {
+            /* Private native catalog check only. Fixed service peer policy
+             * still rejects this alternate row until a normal catalog
+             * negotiation/selection exists. */
+            proposal.first_frame=proposal.second_frame=0;
+            proposal.first_bw=proposal.second_bw=0;
+            proposal.first_pilot=proposal.second_pilot=3;
+            proposal.first_max_time=proposal.second_max_time=profile_offset;
+            proposal.event_interval=profile_offset*2u;
+        }
+#endif
         uint8_t encoded[AUDIO_IOB_WIRE_MAX];size_t size=0;
         assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&proposal,encoded,sizeof(encoded),&size)==AUDIO_OK);
         assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,encoded,size,&received)==AUDIO_OK);
-        assert(audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&received));
+        assert(audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&received)==
+            (int)(radios[0]==profile_radio));
         profile_parent=(ws63_iob_parent){.acb=0,.timeout_native=500,
             .duration_88_ticks=8,.duration_92_ticks=8,
             .reference={.generation=9,.sequence=2,.interval_ticks=period/125u,
                 .observed_us=local_us,.role=(uint8_t)role,.local_tick=role?1000u:0u}};
         memset(profile_parent.sed_map,0xff,10);profile_parent.sed_map[9]=15;
+#ifdef WS63_AUDIO_PCM_PSK4M
+        audio_iob_wire mixed=received;
+        mixed.second_frame=profile_radio?0u:1u;mixed.second_bw=profile_radio?0u:2u;
+        mixed.second_pilot=profile_radio?3u:2u;mixed.second_max_time=profile_radio?23u:4u;
+        mixed.event_interval=mixed.first_max_time+mixed.second_max_time;
+        ws63_native_iob_start_plan rejected,saved;memset(&saved,0xa5,sizeof(saved));rejected=saved;
+        unsigned calls_before=starts;
+        assert(ws63_native_iob_translate(&mixed,&profile_parent,local_us,&rejected)==AUDIO_E_UNSUPPORTED);
+        assert(!memcmp(&rejected,&saved,sizeof(saved)) && starts==calls_before);
+#endif
         /* requested is only the old stub's IRQ expectation; no hand-built
          * timing config is passed to the installer in this integration. */
         requested.guard=guard;corrupt=damage;unsigned before=scheduled;
@@ -782,6 +820,7 @@ static void profile_installation(void)
             assert(!active[build.handle]);
         }
         assert(!irq && !task_lock && !profile_bindings && !active[1]);profile_check=0;
+        }
         }
     }
     puts("Shared profile -> wire -> native plan -> pre-scheduler env/SED; both roles, eight corruption cases: MODEL ONLY");

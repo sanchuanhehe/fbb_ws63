@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+本轮P1原生接入修正：`audio_ws63_radio_resolve/airtime`统一解析已接受方向字段，
+`ws63_native_iob_translate_owned`据解析结果生成实际native PHY，移除编译期唯一
+`AUDIO_WS63_NATIVE_PHY`安装常量。详文末“按接受报文选择原生PHY”。默认能力、
+固定服务peer子集和普通建链／安全／资源检查未放宽；业务AUTO仍未完成。
+
 dabc638c入口候选三轮已实际执行1781次：G305两轮各dispatch late2，重复轮late push1；
 G301该轮无迟到但native错4。正式297/299、296/297、295/300，消费291/294、290/292、
 289/296；正常释放/资源0credit2，1813源job最高2599us、Host峰3668/8192。四次精确
@@ -355,3 +360,54 @@ PHY能力或AUTO准入，不改变本页的统一计算公式及父保护。`per
 仍明确逐SDU模型尚未接实际planner/原生时间执行，多SDU及A/R时钟缺口不因几何可行关闭。
 
 2026-11-04 后续业务组合预算见business-slot-budget.md：audio_radio_query驱动SDU/分片、新机会、完整airtime、slots、父窗口和每SDU期限统一评估；暂时资源与静态容量分开。模型输出尚未进入生产planner/native执行，不给proof位、不放开A/R或多包。旧固定参数审计和真机结果保持；实际AUTO及M0～M5未完成。
+
+## 按接受报文选择原生PHY：P1接入基础
+
+2026-11-05，前序e45ab185。核对最新源码后发现：尽管方向时长已使用完整标准oracle，
+native translate仍按`WS63_AUDIO_PCM_PSK4M`替换整个oracle／mask，并把编译期唯一
+`AUDIO_WS63_NATIVE_PHY`写入config。它使同一映像不能评估已有低速组合，是后续真实
+业务planner的接入限制。本轮修此入口，不另造一套时隙模型。
+
+`core/audio_ws63_profile.c/.h`增加catalog v1：
+
+| 受控组合 | 已接受字段（两个方向独立解析） | 预算 | 本机安装 |
+|---|---|---|---|
+| GFSK1M | frame0、BW0、pilot3、CRC type0 | 原完整A3 GFSK oracle | `WS63_IOB_PHY_GFSK1M` |
+| 显式PSK4M/MCS10 | frame1、BW2、pilot2、CRC type0；仅PSK构建可用 | 原标准frame2/MCS10 oracle | `WS63_IOB_PHY_PSK4M_MCS10` |
+
+这张表只约束已核实本机映射，没有固定方向时长／事件间隔。完整包长、MIC、编码块、
+导频、CRC仍由原oracle计算，再由同一slots／parent引擎处理间隔、125us取整和保护。
+frame/BW/pilot并不能自行协商任意MCS；第二行依赖既有版本绑定的MCS10关联，不能
+从ESTABLISH字段猜MCS或宣布其它档位已支持。将来peer/catalog事务必须绑定同一版本。
+
+实际调用链：profile_budget→共享catalog oracle→完整PHY；native translate→原标准
+codec/plan→分别解析TX/RX→确认同一受控PHY→生成config.phy_profile→原native安装／
+读回。当前installer仅一个对称PHY关联，混合方向即使各自可计算也拒绝；所有失败
+不发布部分plan。默认构建仍拒绝PSK；显式PSK构建可在私有native入口处理两已有组合。
+固定服务的CONFIGURE／proposal／peer严格比较仍保持；不会因此接收未经协商的替代档。
+未增加线上字段、私有PCM头、proof位或新的诊断开关。
+
+软件验证：最终host-radio-resolve-20261105-r2及pool-r2，212/212与213/213 ASan＋UBSan；
+276证据工具、11栈工具通过。catalog测试对192种frame/BW/pilot/CRC组合逐项拒绝未支持
+项并保留失败输出，核对327B及MIC的2722/2754us GFSK、344/350us PSK独立向量。
+真实profile→wire→translate→config→legacy→env/SED安装模型在同一主机测试程序、同一handle
+正常退休后执行PSK→GFSK→PSK，覆盖两角色、原8种损坏拒绝；同时核对实际MCS nibble、
+调制／带宽字段与SED掩码，不只核标签。不同方向组合拒绝且无constructor副作用。
+这些是主机模型，不能写成硬件动态切换／自动恢复或认证结果。
+
+node1/node2均为build-radio-resolve-nodeN-20261105-r1，串行SDK构建通过；各232份C/H
+与本候选一致，manifest核443/433项全部匹配。signed SHA256：
+`09aaca686c7c88dcdb140f20b3810c8ce4bcc3f5eac595f74921215f55fc517e`／
+`a6104e43cba53780df0db4aff52a756b1ec310a9afabb8ecc02af99f8097b383`。
+所选OPEN2720B／构造2880B不变；新增native解析路径与完整PHY分支分开审计，不将
+顺序callee机械相加。完整oracle分支含outlined SP，保持null；ROM／上下文未知不变。
+组件SRAM输入131927B／RW131899B不变；非SRAM代码／RO166502／166636B，较前序
+各增144B，不把代码或只读数据混作总RAM，也不含厂商堆／任务栈／Controller EM。
+本候选软件提交时未烧录，不能借用e45ab185硬件结果。
+
+源码、模型、SDK/map/ELF、哈希及复现命令：
+`artifacts/ws63-audio/radio-resolve-evidence-20261105-r1/`。使用现有test_host／build_audio／
+stack_audit，无新入口；serial_flash／control_campaign才会烧录和复位。
+下一步先按原1440B/10ms基线回归实际安装，然后把真实业务query、peer关联、安全及
+跨组资源快照接到候选选择；补完整响应界和IOB更新instant／确认／回退。
+本轮不证明同一真机映像已正常协商两种PHY，更不证明生产AUTO、stereo5ms/30ms或M0～M5。
