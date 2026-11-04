@@ -2,6 +2,9 @@
 #define WS63_SERVICE_TIMING_H
 #include "audio_iob_collect.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+#include "audio_iob_budget.h"
+#endif
 typedef struct {
     audio_radio_task_sample clock;
     audio_iob_collect_window choice;
@@ -33,6 +36,11 @@ typedef struct {
     uint32_t reject_stage[4],reject_code[WS63_REJECT_CODES];
     ws63_service_timing_rejection rejection[4];
     uint8_t busy,tx_used,origin_valid,rejection_used;
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+    audio_radio_task_window source_rx;
+    audio_iob_source_phase_budget source_trial,source_budget;
+    uint32_t source_phase_checks,source_phase_failures;
+#endif
 } ws63_service_timing;
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,

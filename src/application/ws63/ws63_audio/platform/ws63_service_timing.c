@@ -4,6 +4,26 @@
 /* Explicit offset-only diagnostic model. Bounds are conditional and MUST NOT
  * set physical_bound_verified, calibrated time quality or AUTO proof bits. */
 static const audio_radio_task_limits limits={1000000u,0,0,1};
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+/* Declared experiment inputs, NOT measured worst-case guarantees. Evaluate
+ * against actual accepted collection/RX windows instead of prescribing a new
+ * fixed phase. No AIRTIME/SERVICE/clock proof or advertised mode is added. */
+static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_timing *s,const audio_iob_wire *w,unsigned first,
+    uint32_t generation,uint64_t now)
+{
+    ++s->source_phase_checks;
+    audio_result r=audio_iob_collect_next_receive(w,first,&s->clock,generation,now,&limits,&s->choice,&s->source_rx);
+    if(r==AUDIO_OK) {
+        audio_iob_source_phase_request request={.opening_latest_us=s->choice.after_us,
+            .cutoff_us=s->choice.through_us,.rx_earliest_us=s->source_rx.earliest_us,
+            .period_us=first?w->first_period_us:w->second_period_us,.minimum_phase_us=250,
+            .preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
+        r=audio_iob_source_phase_measure(&request,&s->source_trial);
+    }
+    if(r!=AUDIO_OK)++s->source_phase_failures;
+    return r;
+}
+#endif
 static unsigned rejection_code(audio_result result)
 {
     switch(result) {
@@ -94,9 +114,20 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK)for(unsigned i=0;i<=2;i++) {
         r=audio_iob_collect_at(w,first,&s->clock,generation,now,&limits,current.counter+i,1000u,&s->choice);
         if(r!=AUDIO_OK)break;
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+        r=plan_source_phase(s,w,first,generation,now);if(r!=AUDIO_OK)break;
+        uint64_t due=s->source_trial.source_due_us;
+#else
         if(s->choice.after_us>UINT64_MAX-2000u){r=AUDIO_E_DATA;break;}
         uint64_t due=s->choice.after_us+2000u;
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+        uint64_t checked_now=uapi_tcxo_get_us();
+        if(checked_now<now){r=AUDIO_E_STALE;break;}
+        if(due<=checked_now || due-checked_now<1000u)continue;
+#else
         if(due<=now || due-now<1000u)continue;
+#endif
         uint32_t period=first?w->first_period_us:w->second_period_us;
         if(due>s->choice.through_us || due-now>(uint64_t)period*3u/2u)continue;
         *origin=due;*producer=current.producer_us;found=1;
@@ -104,6 +135,9 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
             s->origin.clock=s->clock;s->origin.choice=s->choice;s->origin.observed_us=now;
             s->origin.current_counter=current.counter;s->origin.ticket=0;
             s->origin.stream_generation=s->source_generation;s->origin_valid=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+            s->source_budget=s->source_trial;
+#endif
         }
         break;
     }

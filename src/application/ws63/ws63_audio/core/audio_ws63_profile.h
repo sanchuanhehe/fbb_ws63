@@ -2,6 +2,9 @@
 #define AUDIO_WS63_PROFILE_H
 #include "audio_service_config.h"
 #include "audio_iob_wire.h"
+#if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#error "Source budget placement requires the isolated conditional service timing path"
+#endif
 #if defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
 #error "Conditional service timing is an isolated secure1440B PSK4M policy"
 #endif

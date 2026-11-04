@@ -135,7 +135,7 @@ def main():
                     'pcm1440':pcm1440_observation(boot_data,role,format_contract(b)),
                     'layered_pcm':layered_pcm_observation(boot_data,role)}
                 if b.get('pcm_service_timing_experiment') is True:
-                    boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role)
+                    boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role,b.get('pcm_source_budget_experiment',False))
         boards[serial]['storage']=storage
         if b.get('pcm_native_rx_flow_observation') is True and boot_data is not None:
             boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
@@ -179,7 +179,7 @@ def main():
                     wire=boards[serial].get('wire')
                     if stream and stream['parent']==child['generation'] and stream['irq']==0 and wire:
                         boards[serial]['service_timing']=dict(service_timing_observation(boot_data or b'',
-                            child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
+                            child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire),b.get('pcm_source_budget_experiment',False)),selection=selection)
                         if b.get('pcm_wake_budget_audit') is True:
                             boards[serial]['wake_budget']=dict(wake_observation(boot_data or b'',stream['generation']),selection=selection)
                             boards[serial]['service_rejections']=dict(rejection_observation(boot_data or b'',child['generation'],

@@ -9,6 +9,21 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
                        for n in (1,2,3)})
 
 
+def service_timing_policy(source_budget=False):
+    if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
+    p=dict(version=2 if source_budget else 1,anchor_us=8000,reference_us=6000,
+        setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False)
+    if source_budget:p['source_phase_policy']=dict(version=1,minimum_us=250,preferred_us=2000,
+        quantum_us=125,source_job_us=3000,handoff_us=500)
+    else:p['source_phase_us']=2000
+    return p
+
+
+def _same_policy(a,b):
+    if type(a) is not dict or set(a)!=set(b):return False
+    return all(_same_policy(a[k],v) if type(v) is dict else type(a[k]) is type(v) and a[k]==v for k,v in b.items())
+
+
 def event_margin(expected):
     """Versioned diagnostic selection, with the retained V7 boolean alias.
 
@@ -130,12 +145,13 @@ def campaign_profile(expected,peer_reset=False):
     wake=[b.get('pcm_wake_budget_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in wake) or wake[0]!=wake[1] or wake[0] and not all(service):
         raise ValueError('matching explicit wake/rejection diagnostics require conditional service timing')
-    timing_policy={'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False}
+    source_budget=[b.get('pcm_source_budget_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in source_budget) or source_budget[0]!=source_budget[1] or source_budget[0] and not all(service+wake):
+        raise ValueError('matching explicit source budget placement requires service/wake builds')
+    timing_policy=service_timing_policy(source_budget[0])
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
         (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or
-         type(b.get('pcm_service_timing_policy')) is not dict or
-         b['pcm_service_timing_policy']!=timing_policy or
-         any(type(b['pcm_service_timing_policy'].get(k)) is not type(v) for k,v in timing_policy.items())
+         not _same_policy(b.get('pcm_service_timing_policy'),timing_policy)
          for b in expected.values()))):
         raise ValueError('matching explicit checked1440B/first1/single3s conditional service timing required')
     if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or

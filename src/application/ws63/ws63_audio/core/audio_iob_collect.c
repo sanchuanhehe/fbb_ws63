@@ -54,3 +54,26 @@ audio_result audio_iob_collect_select(const audio_iob_wire *w,unsigned first,
     }
     return AUDIO_E_STALE;
 }
+
+audio_result audio_iob_collect_next_receive(const audio_iob_wire *w,unsigned first,
+    const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
+    const audio_radio_task_limits *limits,const audio_iob_collect_window *choice,audio_radio_task_window *out)
+{
+    if(!w || !sample || !limits || !choice || !out || first>1)return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_budget tx,rx;
+    audio_result r=audio_iob_periodic_measure(w,first,&tx);if(r!=AUDIO_OK)return r;
+    r=audio_iob_periodic_measure(w,1u-first,&rx);if(r!=AUDIO_OK)return r;
+    if(tx.sdus_per_group!=1 || tx.pdus_per_sdu!=1 || rx.sdus_per_group!=1 || rx.pdus_per_sdu!=1 ||
+       w->first_new_packets!=1 || w->second_new_packets!=1 || w->first_flush!=1 || w->second_flush!=1 ||
+       w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
+    if(choice->counter>=(UINT64_C(1)<<39)-1u || choice->group_start.fine_us ||
+       choice->group_start.coarse!=((w->instant+choice->counter*w->group_interval)&AUDIO_RADIO_MASK) ||
+       choice->after_us!=choice->opening.latest_us || choice->after_us>=choice->through_us)return AUDIO_E_DATA;
+    uint32_t period=w->group_interval*125u;
+    /* Encoded24-bit A/R and N1 bound this sum below2^25. Neither PCM frame
+     * duration nor RF event spacing is substituted for either SDU period. */
+    uint32_t delta=(rx.delivery_offset_us+tx.source_span_us)%period;
+    if(!delta)delta=period;
+    audio_radio_instant due=shift(choice->group_start,(int32_t)delta-(int32_t)tx.source_span_us);
+    return audio_radio_task_project(sample,generation,now,due,limits,out);
+}

@@ -117,7 +117,7 @@ REASONS={'busy':-4,'credit':-5,'queue':-6,'state':-3,'expired':-8,'stale':-7,'se
     'context':-12,'argument':-1,'unsupported':-2,'data':-11,'resource':-13}
 
 
-def runtime_budget_observation(data,generation,stream,epoch,role,wire):
+def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False):
     """Join exact source tickets and deadline tokens on ONE serialized Host.
 
     Separate from the historical observer/verdict. Intersections are LOCAL
@@ -126,7 +126,7 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire):
     """
     from service_timing_evidence import service_timing_observation
     from tx_acceptance_evidence import acceptance_observation
-    service=service_timing_observation(data,generation,stream,epoch,role,wire)
+    service=service_timing_observation(data,generation,stream,epoch,role,wire,source_budget)
     wake=wake_observation(data,stream)
     acceptance=acceptance_observation(data,generation,stream,1440)
     checks=dict(wake_integrity=wake['observation_pass'],acceptance_integrity=acceptance['observation_pass'],
@@ -135,6 +135,7 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire):
         source_schedule=service['checks'].get('absolute_source_schedule',False),
         rx_projection=service['checks'].get('owned_rx_projection',False),
         rx_targets=service['checks'].get('r1_matches_rx_target',False),source_records=False)
+    if source_budget:checks['source_phase_policy']=service['checks'].get('source_phase_budget',False)
     sources=[];dispatches=[];errors=[]
     try:
         schedule=rows(data,'SOURCE_SCHEDULE','slot generation ticket index scheduled_us generated_us deadline_us irq')
@@ -167,6 +168,9 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire):
                 select_to_copy_us=p['copy_begin_us']-c['observed_us'],
                 copy_to_publication_us=[p['before_us']-p['copy_begin_us'],p['after_us']-p['copy_begin_us']],
                 cutoff_slack_after_publication_us=t['through_us']-p['after_us']))
+            if source_budget:sources[-1].update(
+                source_job_observed_us=v['host_exit_us']-s['scheduled_us'] if v else None,
+                within_declared_source_job=v['host_exit_us']-s['scheduled_us']<=3000 if v else None)
         checks['source_records']=True
         r1=service['r1_record']
         for r in service['records']['RX_R1_SAMPLE']:
@@ -200,11 +204,14 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire):
                 host_to_dispatch_us=r['observed_us']-v['host_enter_us'] if v else None,
                 dispatch_slack_us=r['deadline_us']-r['observed_us']))
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
-    return dict(scope='bounded exact-ticket/token local Host wall-time budget witnesses; NOT CPU/RF/E2E or a future bound',
+    result=dict(scope='bounded exact-ticket/token local Host wall-time budget witnesses; NOT CPU/RF/E2E or a future bound',
         observation_pass=all(checks.values()) and not errors,checks=checks,sources=sources,dispatches=dispatches,
         source_wake_matches=sum(v['source_wake_token'] is not None for v in sources),
         r1_wake_matches=sum(v['token'] is not None for v in dispatches),errors=errors,
         quality_without_rejection=service['quality_without_rejection'],physical_bound_verified=False,full_acceptance=False)
+    if source_budget:result['declared_source_job_observed_prefix_pass']=bool(len(sources)==4 and
+        all(v['within_declared_source_job'] is True for v in sources))
+    return result
 
 
 def rejection_observation(data,generation,stream,role,wire):
@@ -295,7 +302,7 @@ def main():
             if not stream or stream['parent']!=child['generation'] or stream['irq']:
                 raise ValueError('missing exact native/source owner')
             boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
-                child['epoch'],role,bytes.fromhex(observed['wire'])),provenance=provenance)
+                child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False)),provenance=provenance)
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,

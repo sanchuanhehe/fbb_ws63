@@ -51,3 +51,31 @@ audio_result audio_iob_parent_measure(const audio_iob_parent_window *w,audio_iob
         .reservation_ticks=(uint16_t)reservation};
     *out=b;return AUDIO_OK;
 }
+
+audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request *r,audio_iob_source_phase_budget *out)
+{
+    if(!r || !out)return AUDIO_E_ARGUMENT;
+    if(!r->opening_latest_us || !r->period_us || r->period_us>0xfffffu ||
+       !r->minimum_phase_us || r->minimum_phase_us>r->preferred_phase_us ||
+       r->preferred_phase_us>=r->period_us || !r->quantum_us || r->quantum_us>=r->period_us ||
+       !r->source_work_us || !r->handoff_us)return AUDIO_E_ARGUMENT;
+    /* This is the NEXT periodic RX obligation, not an arbitrarily postponed
+     * deadline which could make a source job longer than its period fit. */
+    if(r->rx_earliest_us>r->opening_latest_us &&
+       r->rx_earliest_us-r->opening_latest_us>r->period_us)return AUDIO_E_ARGUMENT;
+    uint64_t minimum=((uint64_t)r->minimum_phase_us+r->quantum_us-1u)/r->quantum_us*r->quantum_us;
+    uint64_t work=r->source_work_us, receive=work+r->handoff_us, opening=r->opening_latest_us;
+    if(r->cutoff_us<=opening || r->rx_earliest_us<=opening ||
+       r->cutoff_us-opening<work || r->rx_earliest_us-opening<receive)return AUDIO_E_TIMEOUT;
+    uint64_t latest=r->cutoff_us-opening-work;
+    if(r->rx_earliest_us-opening-receive<latest)latest=r->rx_earliest_us-opening-receive;
+    if(r->preferred_phase_us<latest)latest=r->preferred_phase_us;
+    latest=latest/r->quantum_us*r->quantum_us;
+    if(latest<minimum)return AUDIO_E_TIMEOUT;
+    /* Both additions are bounded by the checked absolute endpoints above. */
+    audio_iob_source_phase_budget b={.source_due_us=opening+latest,
+        .source_end_us=opening+latest+work,.rx_ready_us=opening+latest+receive,
+        .collection_slack_us=r->cutoff_us-(opening+latest+work),
+        .receive_slack_us=r->rx_earliest_us-(opening+latest+receive),.phase_us=(uint32_t)latest};
+    *out=b;return AUDIO_OK;
+}

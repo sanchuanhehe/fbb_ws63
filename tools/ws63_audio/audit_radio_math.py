@@ -14,6 +14,31 @@ from stack_audit import instructions
 ROOT=Path(__file__).resolve().parents[2]
 REFERENCE='8fde50e69743be492b0372abf59bd31152638780'
 COMPONENT='src/application/ws63/ws63_audio'
+ADDITIVE_HEADERS={
+    'audio_iob_budget.h':'fb50188b23729b865dce3638dd797077aef27af2b92d7c424a7920efccbbd0e3',
+    'audio_iob_collect.h':'994c6e0d4aa80b143bfc38733315ff8405067e3a3043e925a94e2fd53a5d580b'}
+ADDITIVE_GUARDS={'audio_ws63_profile.h':b'#if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)\n#error "Source budget placement requires the isolated conditional service timing path"\n#endif\n'}
+
+
+def header_extension(name,original,current):
+    """Permit only pinned additions/new-mode guard; existing ABI stays exact.
+
+    Compile both instances with ORIGINAL headers. The two reviewed additions
+    contain new independent types/prototypes and an exact guard for the new
+    isolated mode, no replacement definitions or macros affecting an old
+    type/API. Unknown suffix/prefix changes fail.
+    """
+    if current==original:return None
+    guard=ADDITIVE_GUARDS.get(name)
+    if guard and current.count(guard)==1 and current.replace(guard,b'',1)==original:
+        return hashlib.sha256(guard).hexdigest()
+    end=b'#endif\n'
+    if not original.endswith(end) or not current.endswith(end):raise ValueError('header guard changed: '+name)
+    prefix=original[:-len(end)]
+    if not current.startswith(prefix):raise ValueError('reference/current header ABI changed: '+name)
+    suffix=current[len(prefix):-len(end)];sha=hashlib.sha256(suffix).hexdigest()
+    if ADDITIVE_HEADERS.get(name)!=sha:raise ValueError('unreviewed header addition: '+name)
+    return sha
 
 
 def linked_math(assembly):
@@ -57,12 +82,16 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('name');a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(parents=True,exist_ok=False)
-    source=ROOT/COMPONENT;commands=[];outputs=[]
+    source=ROOT/COMPONENT;commands=[];outputs=[];extensions={}
     for folder in ('include','core'):
         for header in (source/folder).glob('*.h'):
             target=out/folder/header.name;target.parent.mkdir(exist_ok=True)
             blob=subprocess.check_output(['git','show',REFERENCE+':'+str(header.relative_to(ROOT))],cwd=ROOT)
-            if header.read_bytes()!=blob:raise ValueError('reference/current header ABI changed: '+str(header))
+            extension=header_extension(header.name,blob,header.read_bytes())
+            if extension:
+                extensions[str(header.relative_to(source))]=extension
+                current=out/'additive-headers'/folder/header.name;current.parent.mkdir(parents=True,exist_ok=True)
+                current.write_bytes(header.read_bytes())
             target.write_bytes(blob)
     for name in ('audio_radio_time.c','audio_iob_collect.c','audio_iob_plan.c'):
         rel=COMPONENT+'/core/'+name;blob=subprocess.check_output(['git','show',REFERENCE+':'+rel],cwd=ROOT)
@@ -92,6 +121,7 @@ def main():
     comparison=json.loads((out/f'{len(commands)-1}.log').read_text()) if passed else None
     result={'scope':'original/current Host math equivalence only; NOT timing bound/clock calibration/RF or M0-M5 acceptance',
         'reference_commit':REFERENCE,'repository':repository_state(),'pass':passed,'comparison':comparison,'commands':outputs,
+        'reviewed_additive_headers':extensions,'compiled_headers':'unchanged ORIGINAL headers for both instances',
         'files':{str(f.relative_to(out)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.rglob('*')) if f.is_file()}}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({'pass':passed,'comparison':comparison,'output':str(out)}))

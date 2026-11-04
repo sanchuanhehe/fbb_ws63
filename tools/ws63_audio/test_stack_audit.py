@@ -5,6 +5,27 @@ from stack_audit import adjustment, analyze_function, functions, instructions, m
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_source_phase_solver_and_projection_are_separate_call_frontiers(self):
+        frames={'ws63_service_timing_origin':128,'plan_source_phase':96,'audio_iob_source_phase_measure':80,
+            'audio_iob_collect_next_receive':96,'audio_radio_task_project':64,'audio_radio_unproject':32,
+            'audio_iob_periodic_measure':0}
+        addresses={n:0x100+i*0x100 for i,n in enumerate(frames)}
+        links={'ws63_service_timing_origin':['plan_source_phase'],
+            'plan_source_phase':['audio_iob_collect_next_receive','audio_iob_source_phase_measure'],
+            'audio_iob_collect_next_receive':['audio_iob_periodic_measure','audio_radio_task_project'],
+            'audio_radio_task_project':['audio_radio_unproject']}
+        rows=[]
+        for n,frame in frames.items():
+            a=addresses[n];code=([(a,'push',f'{{ra}},-{frame}')] if frame else [])
+            code += [(a+2+i*4,'jal',f'ra,{addresses[t]:x} <{t}>') for i,t in enumerate(links.get(n,[]))]
+            rows.append(analyze_function(dict(name=n,address=a,size=64),code,set(addresses.values())))
+        paths=service_timing_paths(rows,True)
+        self.assertEqual(paths['source_phase_cost']['selected_path_reservation'],304)
+        self.assertEqual(paths['source_phase_projection']['selected_path_reservation'],416)
+        self.assertEqual(paths['source_phase_periodic']['selected_path_reservation'],320)
+        damaged=[dict(r,edges=[e for e in r['edges'] if e['symbol']!='audio_iob_source_phase_measure']) for r in rows]
+        self.assertFalse(service_timing_paths(damaged,True)['source_phase_cost']['all_edges_present'])
+
     def test_service_timing_frontiers_include_actual_adapter_without_sequential_sums(self):
         names=['ws63_service_channel_submit_origin','ws63_service_timing_submit','audio_iob_collect_select',
             'audio_iob_collect_at','audio_iob_periodic_measure','audio_radio_task_project','audio_radio_unproject',

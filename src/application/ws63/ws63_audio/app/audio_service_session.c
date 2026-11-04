@@ -739,9 +739,20 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
 static __attribute__((noinline)) void service_timing_report(void)
 {
     const ws63_service_timing *t=&channel.timing;
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+    osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=2 anchor_us=8000 reference_us=6000 phase_us=%u setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
+        channel.generation,t->source_generation,t->source_budget.phase_us,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,
+        t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
+    osal_printk("[AUDIOPCM] SOURCE_PHASE_BUDGET generation=%u source_generation=%u checks=%u failures=%u valid=%u minimum_us=250 preferred_us=2000 quantum_us=125 source_job_us=3000 handoff_us=500 phase_us=%u due_us=%llu source_end_us=%llu rx_ready_us=%llu collection_slack_us=%llu receive_slack_us=%llu irq=0\r\n",
+        channel.generation,t->source_generation,t->source_phase_checks,t->source_phase_failures,t->origin_valid,
+        t->source_budget.phase_us,(unsigned long long)t->source_budget.source_due_us,
+        (unsigned long long)t->source_budget.source_end_us,(unsigned long long)t->source_budget.rx_ready_us,
+        (unsigned long long)t->source_budget.collection_slack_us,(unsigned long long)t->source_budget.receive_slack_us);
+#else
     osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=1 anchor_us=8000 reference_us=6000 phase_us=2000 setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
         channel.generation,t->source_generation,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,
         t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
+#endif
     if(t->origin_valid)service_timing_point(0,1,&t->origin);
     for(unsigned i=0;i<t->tx_used;i++)service_timing_point(i,0,&t->tx[i]);
     const audio_periodic_timing_stats *r=&channel.rx.timing;

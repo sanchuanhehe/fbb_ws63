@@ -2980,3 +2980,23 @@ original control-result and PHY reports are unchanged. Example:
   python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json > artifacts/ws63-audio/RUN.runtime-budget.json
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence
 Evidence/limits: docs/ws63_audio/radio-slot-budget.md and radio-math-cost.md.
+
+Conditional source phase budget experiment
+-----------------------------------------
+build_audio.py adds --pcm-source-budget ONLY with the existing isolated
+--pcm-service-timing secure1440B/first1/3s configuration. Both nodes need the same
+explicit version2 timing policy. It derives the local source phase from accepted
+collection and opposite-direction RX deadlines plus DECLARED job/handoff inputs;
+it does not select/advertise a new wireless mode or prove a Host/clock bound.
+Source due->owning Host callback exit is the job interval, including wake/queue
+and preemption, not pure PCM generation time. No cache/deadline/credit increase.
+Build writes frozen source/ELF/firmware/map/link witnesses to artifacts; no device
+I/O or reset. Existing serial_flash/control_campaign remain the explicit device
+steps. Offline phy_evidence and wake_budget_evidence validate the receipt by
+independent grid enumeration and exact source/token joins, retaining original
+FAIL/UNCONFIRMED. The latter separately flags observed jobs above the declaration.
+audit_radio_math.py allows only reviewed additive declarations and exact new-mode
+guard while compiling BOTH math instances with unchanged ORIGINAL headers; it
+still rejects unknown prefix/suffix/ABI changes. New phase APIs have separate
+tests, not covered by the old five-function equivalence claim.
+Dependencies/commands/hashes/boundaries: docs/ws63_audio/source-phase-budget.md.

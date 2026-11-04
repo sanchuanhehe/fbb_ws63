@@ -606,3 +606,12 @@ G305首LOST由275+1377+485=2137us组成，上一源Host跨due1438us与其中等�
 再正常AUTO更新；3322/3372的30/24参考哈希仍匹配，不重做几何模型。详radio-slot-
 budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-20261105-r1。
 当前G301/T305正常静止；最终stereo5ms/30ms、安全恢复SLE长测及全部M0～M5 ACTIVE。
+
+2026-11-05 source相位预算软件接入：实际accepted wire＋同次clock capture导出对向r1，
+在TX cutoff与下次RX任务余量内求125us对齐相位，不再在新候选固定+2ms。旧相位保留
+对照，原A8/R6/14-13/60ms/credit不动。3ms源due→Host退出和500us handoff仅声明，
+无物理上界证明；放不下拒绝，actual前缀超预算单独报告。203/204 ASan+UBSan、158工具、
+500000旧接口比较零差异、两SDK425/424清单与各231份C/H一致、实际调用见证通过。SRAM
+129823(+136)B、OPEN2720/构造2880保持；硬件待提交后G301/T305及交换，不能挪用
+f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
+多SDU/资源/校准与M0～M5继续ACTIVE。

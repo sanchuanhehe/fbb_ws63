@@ -226,7 +226,7 @@ def acceptance_paths(rows):
     return result
 
 
-def service_timing_paths(rows):
+def service_timing_paths(rows,source_budget=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
         'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -241,6 +241,12 @@ def service_timing_paths(rows):
             'ws63_native_llcp_task_clock','ws63_native_clock_latch'],
         'rx_timed_projection':['rx','receive_identity','ws63_service_timing_project',
             'audio_radio_task_project','audio_radio_unproject']}
+    if source_budget:paths.update(
+        source_phase_cost=['ws63_service_timing_origin','plan_source_phase','audio_iob_source_phase_measure'],
+        source_phase_projection=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',
+            'audio_radio_task_project','audio_radio_unproject'],
+        source_phase_periodic=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',
+            'audio_iob_periodic_measure'])
     return {name:path_evidence(rows,path) for name,path in paths.items()}
 
 
@@ -348,7 +354,7 @@ def audit(build, out):
             'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
     if 'ws63_service_timing_project' in available:
-        report['service_timing_paths']=service_timing_paths(rows)
+        report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available)
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

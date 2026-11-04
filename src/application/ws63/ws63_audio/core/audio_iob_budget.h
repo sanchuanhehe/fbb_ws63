@@ -47,4 +47,24 @@ typedef struct {
     uint16_t reservation_ticks;
 } audio_iob_parent_budget;
 audio_result audio_iob_parent_measure(const audio_iob_parent_window *,audio_iob_parent_budget *);
+
+/* Place one source job inside its real collection cutoff AND before the next
+ * receive delivery on the SAME serialized Host. Bounds are caller-declared
+ * wall-time policies (including preemption), not estimates from naked bitrate
+ * or proof obtained by this arithmetic. Radio/task uncertainty must already
+ * be included in opening_latest/rx_earliest. Never extends a deadline. */
+typedef struct {
+    uint64_t opening_latest_us, cutoff_us, rx_earliest_us;
+    uint32_t period_us, minimum_phase_us, preferred_phase_us, quantum_us;
+    uint32_t source_work_us, handoff_us;
+} audio_iob_source_phase_request;
+typedef struct {
+    uint64_t source_due_us, source_end_us, rx_ready_us;
+    uint64_t collection_slack_us, receive_slack_us;
+    uint32_t phase_us;
+} audio_iob_source_phase_budget;
+/* Choose the latest aligned phase no later than preferred which satisfies
+ * both constraints; fail atomically when no phase fits. Pure bounded model,
+ * no clock/device/heap/callback, no runtime or AUDIO_PROOF_* authorization. */
+audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request *,audio_iob_source_phase_budget *);
 #endif

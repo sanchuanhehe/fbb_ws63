@@ -61,7 +61,62 @@ def fixture(role=0):
     return ('\n'.join(lines)+'\n').encode(),expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,margin_mode='first1',service_timing=True)
 
 
+def source_budget_fixture(role=0):
+    raw,wire=fixture(role);lines=[]
+    for line in raw.decode().splitlines():
+        tag=line.split()[1];f=dict(p.split('=',1) for p in line.split()[2:])
+        if tag=='SERVICE_TIMING_SCOPE':f.update(version='2',phase_us='250')
+        if tag=='SOURCE_ORIGIN':
+            f['origin_us']=str(int(f['origin_us'])-1750);f['producer_us']=str(int(f['producer_us'])-500)
+        if tag=='SERVICE_T_CAPTURE' and f['kind']=='1':
+            # Capture500us earlier as well: retain the real >=1ms startup
+            # lead gate instead of weakening it for the earlier source phase.
+            for k in ('before_us','after_us','observed_us'):f[k]=str(int(f[k])-500)
+            for k in ('local','remote'):f[k]=str((int(f[k])-4)%2**30)
+        if tag=='SERVICE_T_REFERENCE' and f['kind']=='1':f['observed_us']=str(int(f['observed_us'])-500)
+        if tag=='SOURCE_SCHEDULE':f['scheduled_us']=str(int(f['scheduled_us'])-1750)
+        if tag in ('SOURCE_SCHEDULE','TX_ORIGIN','TX_ACCEPT'):f['deadline_us']=str(int(f['deadline_us'])-1750)
+        lines.append('[AUDIOPCM] '+tag+' '+' '.join(k+'='+v for k,v in f.items()))
+    # Literal independent vector: opening9994006, cutoff9998874,
+    # opposite periodic RX earliest9997874. 250+3000+500 leaves118us;
+    # the next125us-aligned phase375 would miss by7us.
+    lines.append('[AUDIOPCM] SOURCE_PHASE_BUDGET generation=7 source_generation=19 checks=1 failures=0 valid=1 minimum_us=250 preferred_us=2000 quantum_us=125 source_job_us=3000 handoff_us=500 phase_us=250 due_us=9994256 source_end_us=9997256 rx_ready_us=9997756 collection_slack_us=1618 receive_slack_us=118 irq=0')
+    return ('\n'.join(lines)+'\n').encode(),wire
+
+
 class ServiceTiming(unittest.TestCase):
+    def test_source_phase_recomputed_from_same_capture_and_opposite_deadline(self):
+        for role in (0,1):
+            raw,wire=source_budget_fixture(role);r=service_timing_observation(raw,7,19,2,role,wire,True)
+            self.assertTrue(r['observation_pass'],(r['checks'],r['errors']));self.assertFalse(r['full_acceptance'])
+            self.assertEqual(r['source_phase_budget']['recomputed_phase_us'],250)
+            self.assertEqual(r['source_phase_budget']['feasible_phases_us'],[250])
+            self.assertFalse(r['source_phase_budget']['physical_bound_verified'])
+            self.assertFalse(service_timing_observation(raw,7,19,2,role,wire)['observation_pass'])
+
+    def test_source_phase_missing_or_unjustified_policy_cannot_authorize(self):
+        raw,wire=source_budget_fixture()
+        for old,new in ((b'source_job_us=3000',b'source_job_us=2999'),(b'phase_us=250',b'phase_us=375'),
+            (b'rx_ready_us=9997756',b'rx_ready_us=9997755'),(b'receive_slack_us=118',b'receive_slack_us=119'),
+            (b'minimum_us=250',b'minimum_us=125'),(b'failures=0 valid=1',b'failures=1 valid=1')):
+            self.assertFalse(service_timing_observation(raw.replace(old,new,1),7,19,2,0,wire,True)['observation_pass'],old)
+        row=next(l for l in raw.splitlines(keepends=True) if b'SOURCE_PHASE_BUDGET ' in l)
+        for bad in (raw+row,raw.replace(row,b'')):
+            self.assertFalse(service_timing_observation(bad,7,19,2,0,wire,True)['observation_pass'])
+
+    def test_source_budget_manifest_requires_paired_typed_versioned_policy(self):
+        from pcm_profile import service_timing_policy
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,
+            pcm_service_timing_policy=service_timing_policy(True))
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for bad in (selected_build(),dict(b,pcm_source_budget_experiment=1),
+            dict(b,pcm_service_timing_policy=service_timing_policy()),dict(b,pcm_wake_budget_audit=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':bad})
+        for key,value in (('version',True),('source_job_us',3000.0),('quantum_us',250)):
+            policy=service_timing_policy(True);policy['source_phase_policy'][key]=value
+            bad=dict(b,pcm_service_timing_policy=policy)
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
     def observe(self,data,wire,role=0):return service_timing_observation(data,7,19,2,role,wire)
 
     def test_exact_owned_both_roles_and_distinct_rx_fence(self):
@@ -168,9 +223,15 @@ class ServiceTiming(unittest.TestCase):
           ('receive_init','audio_periodic_init_timed'),('rx','audio_periodic_push_timed'),('work','audio_periodic_poll_timed'),
           ('arm_stream_deadline','audio_ws63_host_next_receive'),('arm_stream_deadline','ws63_native_deadline_at'),
           ('ws63_service_channel_next_delivery','audio_periodic_next_delivery')]
+        pairs += [('ws63_service_timing_origin','plan_source_phase'),
+            ('plan_source_phase','audio_iob_collect_next_receive'),('plan_source_phase','audio_iob_source_phase_measure'),
+            ('audio_iob_collect_next_receive','audio_radio_task_project')]
         names=list(dict.fromkeys(n for p in pairs for n in p));addresses={n:0x1000+i*0x100 for i,n in enumerate(names)}
         raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
         self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
+        self.assertTrue(all(linked_service_timing(raw,True)['checks'].values()))
+        for name in ('plan_source_phase','audio_iob_source_phase_measure','audio_iob_collect_next_receive'):
+            with self.assertRaises(ValueError):linked_service_timing(raw.replace('<'+name+'>','<fake>'),True)
         for old,new in (('jal ra,','jalr ra,'),('<audio_iob_collect_select>','<audio_iob_collect_select+0x4>'),
             ('<audio_periodic_push_timed>','<fake>')):
             with self.assertRaises(ValueError):linked_service_timing(raw.replace(old,new))

@@ -18,7 +18,7 @@ from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import linked_rx_events,linked_rx_copy
-from pcm_profile import EVENT_PROFILES
+from pcm_profile import EVENT_PROFILES,service_timing_policy
 
 
 def audit_host_link(nm, disassembly):
@@ -610,6 +610,7 @@ def main():
     margins.add_argument('--pcm-1440-wide-event',action='store_true',help='retained V7 diagnostic:17/17 slots; requires1440B session, no supported/AUTO claim')
     margins.add_argument('--pcm-1440-event-margin',choices=('first','second'),help='diagnostic17/13 or13/17, both30-slot total; not a supported/AUTO profile')
     margins.add_argument('--pcm-1440-first-margin-ticks',type=int,choices=(1,2,3),help='isolated first-direction sweep:1..3 extra125us ticks, second unchanged; not supported/AUTO')
+    p.add_argument('--pcm-source-budget',action='store_true',help='conditional service experiment: derive local source phase from collection/RX deadlines and declared Host job budget; no verified bound or AUTO claim')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -653,6 +654,7 @@ def main():
         a.pcm_duration_ms!=3000 or a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         a.pcm_restart or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('--pcm-service-timing requires checked1440B/first-margin1/single3s, without fault/reuse/GPIO fixtures')
+    if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -751,6 +753,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
+    env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -828,6 +831,8 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'SERVICE_TIMING_SCOPE generation=' in raw.read_bytes())!=a.pcm_service_timing:
         raise RuntimeError('linked complete-SDU service timing policy mismatch')
+    if (b'SOURCE_PHASE_BUDGET generation=' in raw.read_bytes())!=a.pcm_source_budget:
+        raise RuntimeError('linked source phase budget selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
         raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
@@ -920,7 +925,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
@@ -1007,8 +1012,9 @@ def main():
         'pcm_tx_acceptance_audit':a.pcm_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'pcm_service_timing_experiment':a.pcm_service_timing,
+        'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_wake_budget_audit':a.pcm_service_timing,
-        'pcm_service_timing_policy':({'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False} if a.pcm_service_timing else None),
+        'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

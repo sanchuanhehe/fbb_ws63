@@ -13,6 +13,18 @@ int main(void)
     audio_radio_task_limits limits={1000000,0,0,1};audio_iob_collect_window v;
     assert(audio_iob_collect_select(&w,1,&sample,7,1000000,&limits,5,1000,&v)==AUDIO_OK);
     assert(v.counter==5 && v.group_start.coarse==1400 && v.after_us==998000 && v.through_us==1002869);
+    audio_radio_task_window receive;
+    assert(audio_iob_collect_next_receive(&w,1,&sample,7,1000000,&limits,&v,&receive)==AUDIO_OK &&
+        receive.earliest_us==1001869 && receive.latest_us==1002000);
+    audio_radio_task_window saved=receive;
+    assert(audio_iob_collect_next_receive(&w,1,&sample,8,1000000,&limits,&v,&receive)==AUDIO_E_STALE &&
+        !memcmp(&saved,&receive,sizeof(saved)));
+    ++v.group_start.coarse;
+    assert(audio_iob_collect_next_receive(&w,1,&sample,7,1000000,&limits,&v,&receive)==AUDIO_E_DATA);
+    --v.group_start.coarse;
+    w.second_period_us=5000;
+    assert(audio_iob_collect_next_receive(&w,1,&sample,7,1000000,&limits,&v,&receive)==AUDIO_E_UNSUPPORTED);
+    w.second_period_us=10000;
     assert(audio_iob_collect_select(&w,1,&sample,7,998000,&limits,5,1000,&v)==AUDIO_E_BUSY);
     assert(audio_iob_collect_select(&w,1,&sample,7,998001,&limits,5,1000,&v)==AUDIO_OK);
     assert(audio_iob_collect_select(&w,1,&sample,7,1002869,&limits,5,1000,&v)==AUDIO_OK);
@@ -34,5 +46,7 @@ int main(void)
     sample.reference.local_tick=sample.reference.remote_tick=sample.local_tick;
     assert(audio_iob_collect_at(&w,0,&sample,7,1000000,&limits,5,1000,&v)==AUDIO_OK &&
         v.group_start.coarse==group && v.after_us==997999 && v.opening.delta_us==7999);
+    assert(audio_iob_collect_next_receive(&w,0,&sample,7,1000000,&limits,&v,&receive)==AUDIO_OK &&
+        receive.earliest_us==1001869 && receive.latest_us==1002000);
     puts("Immutable complete-SDU collection window arithmetic MODEL PASS; no clock calibration or RF admission");return 0;
 }

@@ -118,8 +118,47 @@ static void parent_windows(void)
     assert(audio_iob_parent_measure(NULL,&b)==AUDIO_E_ARGUMENT);
     assert(audio_iob_parent_measure(&w,NULL)==AUDIO_E_ARGUMENT);
 }
+static void source_phase(void)
+{
+    audio_iob_source_phase_request r={.opening_latest_us=1000000,.cutoff_us=1004860,.rx_earliest_us=1003860,
+        .period_us=10000,.minimum_phase_us=250,.preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
+    audio_iob_source_phase_budget b,old;memset(&old,0xa5,sizeof(old));
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==250 &&
+        b.source_due_us==1000250 && b.source_end_us==1003250 && b.rx_ready_us==1003750 &&
+        b.collection_slack_us==1610 && b.receive_slack_us==110);
+    r.source_work_us=2000;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==1250);
+    r.source_work_us=3000;r.cutoff_us=1003250;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==250 && !b.collection_slack_us);
+    --r.cutoff_us;b=old;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
+    r.cutoff_us=1004860;r.opening_latest_us=UINT64_MAX-4000;r.cutoff_us=UINT64_MAX;
+    r.rx_earliest_us=UINT64_MAX;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==500 && b.rx_ready_us==UINT64_MAX);
+    r.rx_earliest_us=r.opening_latest_us;b=old;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
+    r.quantum_us=0;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
+    r.quantum_us=125;r.opening_latest_us=1000000;r.cutoff_us=UINT64_MAX;r.rx_earliest_us=1010001;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
+    /* Independent enumeration, never the clamp/divide implementation. */
+    uint32_t seed=0x63;
+    for(unsigned i=0;i<1000;i++) {
+        seed=seed*1664525u+1013904223u;
+        r=(audio_iob_source_phase_request){.opening_latest_us=1000000,.cutoff_us=1000000+seed%7000u,
+            .rx_earliest_us=1000000+(seed>>8)%8000u,.period_us=10000,.minimum_phase_us=1u+seed%300u,
+            .preferred_phase_us=2000,.quantum_us=1u+((seed>>10)%250u),.source_work_us=1u+((seed>>4)%5000u),.handoff_us=500};
+        uint32_t chosen=0;
+        for(uint32_t phase=r.minimum_phase_us;phase<=r.preferred_phase_us;phase++)
+            if(!(phase%r.quantum_us) && r.opening_latest_us+phase+r.source_work_us<=r.cutoff_us &&
+               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us)chosen=phase;
+        b=old;audio_result result=audio_iob_source_phase_measure(&r,&b);
+        if(chosen)assert(result==AUDIO_OK && b.phase_us==chosen);
+        else assert(result==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
+    }
+}
 int main(void)
 {
-    offsets_and_opportunities();rounding_boundaries();parent_windows();
+    offsets_and_opportunities();rounding_boundaries();parent_windows();source_phase();
     puts("Shared directional/event/parent budget PASS; no service or RF admission");return 0;
 }

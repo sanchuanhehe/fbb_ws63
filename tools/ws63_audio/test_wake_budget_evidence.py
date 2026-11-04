@@ -44,9 +44,9 @@ def reject_fixture(role=0):
 
 class WakeBudget(unittest.TestCase):
     @staticmethod
-    def runtime_fixture(role=0,joined=False):
-        from test_service_timing_evidence import fixture
-        raw,wire=fixture(role)
+    def runtime_fixture(role=0,joined=False,source_budget=False,source_job_us=2500):
+        from test_service_timing_evidence import fixture,source_budget_fixture
+        raw,wire=(source_budget_fixture if source_budget else fixture)(role)
         # Independently chosen callback intervals: source index1 occupies the
         # same Host across RX group65534's due time. This is LOCAL scheduling,
         # not identity between that source ticket and that received SDU.
@@ -60,7 +60,8 @@ class WakeBudget(unittest.TestCase):
         rx=rows(raw,'RX_R1_SAMPLE','slot generation source_generation epoch group due_us deadline_us observed_us bytes status irq')
         points=[]
         for s in source:
-            t=s['scheduled_us'];points.append(dict(due=t,fire=t+20,begin=t+30,end=t+40,enter=t+70,leave=t+1800))
+            t=s['scheduled_us'];points.append(dict(due=t,fire=t+20,begin=t+30,end=t+40,enter=t+70,
+                leave=t+(source_job_us if source_budget else 1800)))
         for r in rx:
             t=r['due_us'];points.append(dict(due=t,fire=t+25,begin=t+200,end=t+210,enter=t+250,leave=t+350))
         for i in range(8):
@@ -104,6 +105,15 @@ class WakeBudget(unittest.TestCase):
         other=r['dispatches'][0]['other_host_callbacks_crossing_due']
         self.assertEqual(len(other),1);self.assertEqual(other[0]['tokens'],[2,3])
         self.assertEqual(other[0]['carryover_past_due_us'],175)
+
+    def test_declared_source_job_budget_is_checked_against_real_wake_wall_interval(self):
+        for duration,within in ((2500,True),(3500,False)):
+            raw,wire=self.runtime_fixture(source_budget=True,source_job_us=duration)
+            r=runtime_budget_observation(raw,7,19,2,0,wire,True)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['declared_source_job_observed_prefix_pass'],within)
+            self.assertEqual([v['source_job_observed_us'] for v in r['sources']],[duration]*4)
+            self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
 
     def test_runtime_owner_ticket_order_missing_and_duplicate_fail_closed(self):
         raw,wire=self.runtime_fixture()

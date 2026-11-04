@@ -1,8 +1,20 @@
 import unittest
-from audit_radio_math import linked_math
+from audit_radio_math import linked_math,header_extension,ADDITIVE_HEADERS,ADDITIVE_GUARDS,ROOT,REFERENCE,COMPONENT
 
 
 class RadioMathAudit(unittest.TestCase):
+    def test_pinned_additions_never_allow_a_changed_existing_header(self):
+        import subprocess,hashlib
+        changes=dict(ADDITIVE_HEADERS,**{n:hashlib.sha256(b).hexdigest() for n,b in ADDITIVE_GUARDS.items()})
+        for name,expected in changes.items():
+            rel=COMPONENT+'/core/'+name
+            original=subprocess.check_output(['git','show',REFERENCE+':'+rel],cwd=ROOT)
+            current=(ROOT/rel).read_bytes()
+            self.assertIsNone(header_extension(name,original,original))
+            self.assertEqual(header_extension(name,original,current),expected)
+            for bad in (b' '+current,current.replace(b'#define ',b'#define BAD_',1),
+                        current.replace(b'#endif\n',b'#define MUTATE_OLD_ABI 1\n#endif\n'),current[:-1]):
+                with self.assertRaises(ValueError):header_extension(name,original,bad)
     @staticmethod
     def assembly():return '''00000100 <audio_radio_unproject>:
  100: 00008067 ret

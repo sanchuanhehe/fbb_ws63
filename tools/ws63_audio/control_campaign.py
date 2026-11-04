@@ -134,6 +134,7 @@ def main():
                       'pcm_tx_acceptance_audit':m.get('pcm_tx_acceptance_audit',False),
                       'pcm_tx_checked_copy_experiment':m.get('pcm_tx_checked_copy_experiment',False),
                       'pcm_service_timing_experiment':m.get('pcm_service_timing_experiment',False),
+                      'pcm_source_budget_experiment':m.get('pcm_source_budget_experiment',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),

@@ -51,11 +51,21 @@ int main(void)
         capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
         uint64_t origin=0,producer=0;
         assert(ws63_service_timing_origin(&s.timing,0,3,owner.generation,&s.native.wire,role?0u:1u,&origin,&producer)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+        assert(origin==now+8250 && producer==now-5000 && s.timing.source_budget.phase_us==250);
+        assert(s.timing.source_budget.rx_ready_us<=s.timing.source_rx.earliest_us);
+#else
         assert(origin==now+10000 && producer==now-5000);
+#endif
         /* A native head naming an upcoming group must not force an extraG. */
         ws63_service_timing upcoming={0};capture(owner.generation,role,(group-72u)&AUDIO_RADIO_MASK);
         assert(ws63_service_timing_origin(&upcoming,0,3,owner.generation,&s.native.wire,role?0u:1u,&origin,&producer)==AUDIO_OK &&
-            origin==now+5000 && upcoming.choice.counter==5);
+            upcoming.choice.counter==5);
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+        assert(origin==now+3250 && upcoming.source_budget.phase_us==250);
+#else
+        assert(origin==now+5000);
+#endif
         capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
         static uint8_t pcm[1440];
         assert(ws63_service_channel_submit(&s,1,1,pcm,sizeof(pcm),now+100000)==AUDIO_E_UNSUPPORTED);

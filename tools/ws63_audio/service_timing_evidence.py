@@ -11,7 +11,7 @@ from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
 
 
-def linked_service_timing(assembly):
+def linked_service_timing(assembly,source_budget=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -35,6 +35,11 @@ def linked_service_timing(assembly):
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
+    if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
+    if source_budget:required.update(origin_source_budget='ws63_service_timing_origin plan_source_phase',
+        opposite_rx_deadline='plan_source_phase audio_iob_collect_next_receive',
+        actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',
+        same_capture_projection='audio_iob_collect_next_receive audio_radio_task_project')
     checks={k:edge(*v.split()) for k,v in required.items()}
     if not all(checks.values()):raise ValueError('service timing link audit failed: '+repr(checks))
     return dict(scope='actual function-boundary direct/tail call witnesses; NOT every CFG, indirect/ROM path, clock error or RF acceptance',
@@ -103,7 +108,7 @@ def _rows(data,tag):
     return rows
 
 
-def failed_service_timing_observation(data,role):
+def failed_service_timing_observation(data,role,source_budget=False):
     """Retain partial witnesses in a failed boot; never authorize normal life."""
     ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role irq','CTRL')
     stream=_row(data,'TX_STARTUP_SCOPE','parent generation count irq','PCM')
@@ -112,15 +117,15 @@ def failed_service_timing_observation(data,role):
     if not ready or not stream or not wire or type(role) is not int or role not in (0,1) or \
         ready['role']!=role or ready['generation']!=stream['parent'] or ready['irq']!=0 or stream['irq']!=0:
         return dict(observation_pass=False,error='no unique owned failed-epoch service transaction',full_acceptance=False)
-    result=service_timing_observation(data,ready['generation'],stream['generation'],ready['epoch'],role,bytes.fromhex(wire[1].decode()))
+    result=service_timing_observation(data,ready['generation'],stream['generation'],ready['epoch'],role,bytes.fromhex(wire[1].decode()),source_budget)
     result.update(scope='FAILED reset epoch partial diagnostics; '+result['scope'],normal_lifetime_accepted=False)
     return result
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
-        type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56):
+        type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
         raise ValueError('explicit normal native/stream/OPEN owners, role and accepted IND required')
     a=acceptance_observation(data,generation,stream,1440)
     counter=native_tx_counter_observation(data,1,generation,stream)
@@ -130,14 +135,17 @@ def service_timing_observation(data,generation,stream,epoch,role,wire):
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
     checks={'owned_acceptance':a['observation_pass'],'counter_retirement':counter['observation_pass'],
         'owned_rx_projection':rx['observation_pass'],'exact_experiment':bool(s and
-            all(s[k]==v for k,v in dict(generation=generation,source_generation=stream,version=1,anchor_us=8000,
-             reference_us=6000,phase_us=2000,setup_us=1000,grace_us=2000,origin_valid=1,samples=4,bound_verified=0,irq=0).items()) and
+            all(s[k]==v for k,v in dict(generation=generation,source_generation=stream,version=2 if source_budget else 1,anchor_us=8000,
+             reference_us=6000,setup_us=1000,grace_us=2000,origin_valid=1,samples=4,bound_verified=0,irq=0).items()) and
+            (source_budget or s['phase_us']==2000) and
             s['attempts']==s['accepted']+s['rejected'] and s['accepted']==counter.get('ledger',{}).get('submitted') and
             4<=s['accepted']<2**32 and 0<=s['rejected']<2**32 and 0<s['origins']<2**32 and
             (bits>>120)&0xffffff==8000 and (bits>>144)&0xffffff==6000 and g==80),
         'five_unique_clock_points':False,'exact_collection_windows':False,'target_bound_publication':False,
         'actual_initial_origin':False,'absolute_source_schedule':False,'owned_r1_dispatch':False,
         'r1_matches_rx_target':False,'formal_callback_after_host_dispatch':False}
+    phase_budget=None
+    if source_budget:checks['source_phase_budget']=False
     records={};samples=[];errors=[]
     try:
         records={tag:_rows(data,tag) for tag in FIELDS}
@@ -182,7 +190,8 @@ def service_timing_observation(data,generation,stream,epoch,role,wire):
             c,opening,through=origin_window
             checks['actual_initial_origin']=(c['ticket']==0 and origin['generation']==stream and origin['lead_us']==origin['irq']==0 and
                 origin['period_us']==10000 and 0<origin['producer_us']<=c['observed_us'] and
-                origin['origin_us']==opening+2000<=through and 1000<=origin['origin_us']-c['observed_us']<=15000)
+                origin['origin_us']==opening+(s['phase_us'] if source_budget and s else 2000)<=through and
+                1000<=origin['origin_us']-c['observed_us']<=15000)
             raw=re.findall(rb'^\[AUDIOPCM\] SOURCE_SCHEDULE ([^\r\n]+)\r?$',data,re.M)
             schedule=[_row(b'[AUDIOPCM] SOURCE_SCHEDULE '+v+b'\n','SOURCE_SCHEDULE',
                 'slot generation ticket index scheduled_us generated_us deadline_us irq','PCM') for v in raw]
@@ -192,6 +201,36 @@ def service_timing_observation(data,generation,stream,epoch,role,wire):
                     v['scheduled_us']==origin['origin_us']+v['index']*10000 and
                     v['scheduled_us']<=v['generated_us']<v['deadline_us']==v['scheduled_us']+100000 and
                     v['ticket'] in accepts and v['deadline_us']==accepts[v['ticket']]['deadline_us'] for v in schedule))
+            if source_budget:
+                fields='generation source_generation checks failures valid minimum_us preferred_us quantum_us source_job_us handoff_us phase_us due_us source_end_us rx_ready_us collection_slack_us receive_slack_us irq'
+                record=_row(data,'SOURCE_PHASE_BUDGET',fields,'PCM')
+                reference=maps['SERVICE_T_REFERENCE'][(1,0)]
+                group=(instant+c['counter']*g)%2**30
+                # Independent periodic r1 construction and exhaustive phase
+                # grid, not the C solver's clamp implementation. Explicit
+                # current BN1/FT1 experiment; no RF/clock proof is inferred.
+                period=10000;anchor=(bits>>120)&0xffffff;ref=(bits>>144)&0xffffff
+                after=(anchor+ref)%period or period
+                coarse,fine=divmod(after-ref,125)
+                target=(group+coarse)%2**30
+                window=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),reference,target,fine)
+                feasible=[v for v in range(250,2001,125) if opening+v+3000<=through and
+                    opening+v+3500<=window['earliest_us']]
+                phase=max(feasible) if feasible else None
+                expected=dict(generation=generation,source_generation=stream,failures=0,valid=1,
+                    minimum_us=250,preferred_us=2000,quantum_us=125,source_job_us=3000,handoff_us=500,irq=0)
+                checks['source_phase_budget']=bool(record and s and phase is not None and
+                    all(record[k]==v for k,v in expected.items()) and 0<record['checks']<2**32 and
+                    all((bits>>offset)&mask==1 for offset,mask in ((344,15),(348,15),(416,255),(424,255))) and
+                    all((bits>>offset)&0xfffff==period for offset in (264,284)) and
+                    record['phase_us']==s['phase_us']==phase and
+                    record['due_us']==origin['origin_us']==opening+phase and
+                    record['source_end_us']==opening+phase+3000 and record['rx_ready_us']==opening+phase+3500 and
+                    record['collection_slack_us']==through-record['source_end_us'] and
+                    record['receive_slack_us']==window['earliest_us']-record['rx_ready_us'])
+                phase_budget=dict(record=record,recomputed_rx_window=window,recomputed_phase_us=phase,
+                    feasible_phases_us=feasible,observation_pass=checks['source_phase_budget'],
+                    physical_bound_verified=False,full_acceptance=False)
         dispatch=records['RX_R1_SAMPLE']
         checks['owned_r1_dispatch']=bool(r1 and r1['generation']==generation and r1['source_generation']==stream and
             0<r1['epoch']<2**32 and r1['irq']==0 and r1['samples']==4 and r1['dispatches']>=4 and
@@ -213,7 +252,9 @@ def service_timing_observation(data,generation,stream,epoch,role,wire):
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     quality=bool(s and r1 and s['rejected']==s['clock_errors']==0 and
         all(r1[k]==0 for k in ('late','incomplete','rejected_late','clock_errors','backwards')))
-    return dict(scope='explicit one-PDU A8/R6 conditional collection and Host r1 task dispatch; final application PCM checked separately; NOT calibrated/E2E latency, all SDUs, RF or AUTO acceptance',
+    result=dict(scope='explicit one-PDU A8/R6 conditional collection and Host r1 task dispatch; final application PCM checked separately; NOT calibrated/E2E latency, all SDUs, RF or AUTO acceptance',
         observation_pass=all(checks.values()),checks=checks,quality_without_rejection=quality,
         scope_record=s,r1_record=r1,records=records,samples=samples,errors=errors,
         physical_bound_verified=False,full_acceptance=False)
+    if source_budget:result['source_phase_budget']=phase_budget
+    return result
