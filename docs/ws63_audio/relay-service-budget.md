@@ -139,3 +139,19 @@ set_event走SemPost。fsm_q_buf_write@0x33dee6在页满时btos_new(408)，每页
 调用（0xa0ccc2），本次没有识别当时全部handler或改其优先级／kernel行为。
 以上9个函数均按ELF FUNC边界保存真实指令及edge，不将后续data反汇编当成调用。
 它们是后续完整Host预算及正常AUTO准入的证据，不是放宽当前2ms或填SERVICE的理由。
+
+## 8ab0bf71映像的软件timer静态入口（未加运行期探针）
+
+为后续查真实handler而只读检查新node1 ELF，复用stack_audit的FUNC/指令解析，保存6个
+严格函数边界：OsSwtmrTask／Init、LOS_SwtmrCreate、OsSwtmrIdVerify、LOS_GetSwtmrInfo、
+osal_timer_init。`artifacts/ws63-audio/kernel-swtmr-abi-20261105-r1/`保存指令、输入SHA及推导。
+实际g_percpu为48B：expiry head+16、free+20、buf pointer+24；CB数组576B＝16×36B，
+IdVerify也明确mask15／stride36；CB timerId+16、inProcess+15、arg+28、handler+32。
+Task在+0x60间接调用handler，返回后才推进head；Create写同一handler/arg偏移。
+此版本osal_timer_init把用户handler直接传给LOS_SwtmrCreate，没有另一个通用跳板。
+
+这些是本ELF的静态事实，不代表采到了导致迟到的callback。即使下一轮在ISR看到
+Swtmr task和非空head，head也可能处于调用前／返回后的边界；需验证实际ring／CB
+范围和代码地址，不能据一个函数地址推断全部等待时间或更改全局优先级。
+本轮无新kernel hook、无callback参数读取、无硬件访问，继续保留完整IRQ／Host响应
+未知项。下次若需要现场证据，应复用已有first4冻结机制做有界元数据采样。

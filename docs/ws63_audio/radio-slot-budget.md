@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+8ab0bf71两映射原基线回归：2652次实际PHY读回匹配、正常释放/资源0credit2；正式
+292/300及297/297、消费286/296及291/292。仍有native错7/0及3/3、G301迟到1，
+不计完整PCM或AUTO通过。新现场fire task18/priority5、enqueue→Host1098us，不能
+只盯Swt_Task。详本页末节；继续完整响应/资源预算和真实业务初选/正常更新。
+
 本轮P1原生接入修正：`audio_ws63_radio_resolve/airtime`统一解析已接受方向字段，
 `ws63_native_iob_translate_owned`据解析结果生成实际native PHY，移除编译期唯一
 `AUDIO_WS63_NATIVE_PHY`安装常量。详文末“按接受报文选择原生PHY”。默认能力、
@@ -411,3 +416,44 @@ stack_audit，无新入口；serial_flash／control_campaign才会烧录和复�
 下一步先按原1440B/10ms基线回归实际安装，然后把真实业务query、peer关联、安全及
 跨组资源快照接到候选选择；补完整响应界和IOB更新instant／确认／回退。
 本轮不证明同一真机映像已正常协商两种PHY，更不证明生产AUTO、stereo5ms/30ms或M0～M5。
+
+### 8ab0bf71两板固定基线回归
+
+run前缀`control-radio-resolve-`，后缀g301-20261105-r1、g305-20261105-r1；同一对上列
+signed映像交换物理角色，均源3s、分别45.167767253／45.173797815s完整观察。
+实际仍PSK4M/MCS10、14/13槽、A8/R6、250us源相位、1440B/10ms mono、60ms sink。
+没有使用调试器改参数，没有用模型中的GFSK替代行绕过服务协商。
+
+| G/T映射 | 正式RX G/T | 消费 G/T | 补零 G/T | native错误 G/T | dispatch迟到 G/T | late push G/T | PHY读回 G/T |
+|---|---|---|---|---|---|---|---|
+| G301/T305 | 292/300 | 286/296 | 7/0 | 7/0 | 1/0 | 0/0 | 664/664 |
+| G305/T301 | 297/297 | 291/292 | 3/3 | 3/3 | 0/0 | 0/0 | 662/662 |
+
+共2652次profile1的实际env/SED读回均mismatches0，原register_pair_pass与wire／安装
+geometry一致；证明本轮已有PSK接受值仍正确进入新解析器和实际安装，不证明另一PHY
+已通过真机协商或在线切换。正式内容bad／duplicate／reordered／overflow均0，各端
+4帧CRC witness符合模式；G两轮原layered gate仍false，不拿这些窄计数覆盖复合失败。
+
+1208源attempt全部归属执行Host post，最大due→exit2552us、3ms overrun0；1195次
+RX发布/通知对账。entry服务最大2103us，不将其藏在源job数据之外或当作2ms服务界。
+四端正常STOP/RELEASE result0，TERM/ACK对应，所列native/TXPD/buffer/queue及公开
+pool0、credit2，submitted=programmed=returned=collected。回调→未消费差额6/4及6/5
+均为停止后的公开cancel_after，不计成功消费。Host峰最高3604/8192B、overflow0。
+
+G301 group235精确due现场：总迟到2009us，timer late44us、fire→enqueue605us、
+enqueue→Host1098us、Host→检查262us。fire task18/priority5；原ordered_partition=false
+及TIMEOUT保留。这次大区间在enqueue之后，不可把此前Swt_Task/priority0线索推广到
+所有现场，也不能在交换后的另一映像/角色里查到tid18就冒充该次任务身份。
+后续需要精确冻结当时任务/执行入口与全局FIFO等待，结合IRQ余段；本轮没有改优先级。
+软件timer6函数静态布局核对另见relay-service-budget.md，尚未增加运行期kernel探针。
+
+两次原control为unsupported/FAIL、exit1；离线runtime两次true仅证明日志/阶段观测，
+不是质量或M0～M5通过。TX仍UNCONFIRMED、physical_bound_verified=false，无外部
+时延标记或校准；无1小时/24小时、异常恢复、安全负面及完整普通SLE回归。
+最终已装G305=node1、T301=node2，正常静止；没有外设/LA/GPIO变更。
+
+源码提交、哈希、四次烧录、原UART/FAIL、独立结果、命令和静态ABI证据：
+`artifacts/ws63-audio/radio-resolve-hardware-evidence-20261105-r1/`。
+复现仍使用README中的serial_flash／control_campaign（会烧录/复位），然后分别执行
+phy_evidence.py与wake_budget_evidence.py（纯离线）。本次入口基础可以提交，完整
+响应与跨组资源、生产业务planner/peer关联及IOB运行更新继续未完成，goal ACTIVE。

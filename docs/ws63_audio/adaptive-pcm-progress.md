@@ -691,3 +691,14 @@ late0但native错4。正式297/299、296/297、295/300，消费291/294、290/292
 中间runtime false、G layered false均保留；不是长测、外部时延或AUTO通过。仍需完整
 IRQ/FIFO响应、跨组资源、多SDU和实际业务planner/正常更新，M0～M5继续ACTIVE。
 详due-service.md及due-entry-hardware-evidence-20261105-r1；已装G301/T305正常静止。
+
+2026-11-05 8ab0bf71改原生PHY安装为接受wire经统一受控catalog解析；默认服务能力/
+peer严格子集不放宽，MCS10依赖既有版本关联。212/213 ASan+UBSan、276证据、11栈
+工具和两SDK通过，SRAM不增，OPEN2720/构造2880。两物理映射同PSK基线回归2652次
+PHY读回匹配，正式292/300及297/297，消费286/296及291/292；native错7/0及3/3、
+G301迟到1仍FAIL。1208源job最大2552us，无3ms超限，正常释放/资源0credit2、Host
+峰3604/8192。各源3s、45.168/45.174s观察；不算另一PHY已真机协商、在线切换或AUTO。
+新失败fire task18/priority5且enqueue→Host1098us，不能全归Swt_Task；需原现场入口/
+IRQ/FIFO预算。软件timer私有布局已只读核6函数，无新kernel探针。继续真实业务query/
+peer/安全/资源快照和正常更新；stereo5ms/30ms、M0～M5 ACTIVE。详radio-slot-budget.md
+及radio-resolve两份冻结证据；已装G305/T301正常静止。

@@ -1810,3 +1810,14 @@ origin。三轮两映射已实际执行1781次，G305两轮各dispatch late2、�
 due-service.md与due-entry两份冻结证据。下一步完整IRQ/FIFO响应及跨组资源预算接到
 真实业务query/候选快照，再补正常更新对端接受/instant/actual回读/回退；不止于固定
 表或模型，最终stereo5ms/30ms、AUTO和原M0～M5验收继续ACTIVE。已装G301/T305静止。
+
+2026-11-05 8ab0bf71 P1：统一catalog oracle解析已接受方向字段并决定native PHY，
+取消编译期唯一安装常量；默认服务能力/peer校验不变，不从ESTABLISH猜任意MCS。
+212/213 ASan+UBSan、276证据、11栈工具/两SDK通过；同程序同handle的PSK/GFSK/PSK
+模型不计真机切换。两板交换角色原PSK基线2652读回匹配，正式292/300、297/297，
+消费286/296、291/292，native错7/0、3/3和G301 late1保留；正常释放/资源0credit2，
+1208源job最高2552us/overrun0，Host最高3604/8192。新现场task18/priority5、enqueue
+至Host1098us，下一步必须兼顾全局FIFO/实际任务与IRQ，不只查Swt_Task；其6函数
+静态ABI另存，未加kernel运行探针。再接真实业务query/capability/peer/security/resource
+一致快照与IOB正常更新，M0～M5、AUTO、stereo5ms/30ms均未完成。详radio-slot-budget.md
+及radio-resolve-hardware-evidence-20261105-r1。当前G305/T301正常静止。
