@@ -616,6 +616,14 @@ budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-202611
 f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
 多SDU/资源/校准与M0～M5继续ACTIVE。
 
+2026-11-05 实际源Host job软件接入：从执行处绑定真实post而非同due未来IRQ，全部attempt
+与公开提交/拒绝对账，前4明细+有界总量/峰值/overrun；同代次不得清证据，静止后输出。
+204/205 ASan+UBSan、135工具及两SDK通过；清单432/425，各231 C/H一致；SRAM+536B，
+OPEN2720/构造2880保持。GCC共享clock helper/内联event按真实调用校验，r1拒绝保留；
+两旧PHY重放相同。硬件待本软件提交后，3ms仍声明且物理bound0，不升级SERVICE/AUTO。
+见source-host-job-budget.md/source-jobs-evidence-20261105-r1。继续跨组资源/实际业务初选/
+正常更新与native RX错，不以补观测完成3322/3372同等完整预算；M0～M5 ACTIVE。
+
 2026-11-05 4794bf3b source相位预算两物理映射：实际均250us，四端TX期限拒绝/本地r1
 late均0；G301/T305正式298/300、消费292/297，交换G305/T301正式295/297、消费289/294。
 内容/重复/乱序/公开溢出0，native错1/0及5/4、补零1/0及4/3、G301过期准入1仍保留。

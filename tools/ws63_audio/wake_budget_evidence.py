@@ -10,34 +10,70 @@ from rx_identity_evidence import conditional_task_window
 from stack_audit import instructions
 
 
+def _body(assembly,name):
+    m=re.findall(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+    if len(m)!=1:raise ValueError('missing/ambiguous wake function: '+name)
+    return instructions(m[0])
+def _sites(code,name):return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
+def _reachable(code,start,goal,blocked):
+    # Compiler outlines cold blocks AFTER the indirect callback in address
+    # order. Follow real local jumps; text order cannot prove execution.
+    positions={a:i for i,(a,_,_) in enumerate(code)};todo=[start];visited=set()
+    while todo:
+        at=todo.pop()
+        if at==goal:return True
+        if at in visited or at in blocked or at not in positions:continue
+        visited.add(at);i=positions[at];_,op,arg=code[i]
+        nxt=code[i+1][0] if i+1<len(code) else None
+        m=re.search(r'([0-9a-f]+) <[^>]+>$',arg);target=int(m[1],16) if m else None
+        if op in ('ret','popret','jr'):continue
+        if op in ('j','j16','tail'):
+            if target in positions:todo.append(target)
+        elif op.startswith('b'):
+            if target in positions:todo.append(target)
+            if nxt is not None:todo.append(nxt)
+        elif nxt is not None:todo.append(nxt)
+    return False
+
+
+def _logical_clock_sites(code):
+    """Recognize GCC's shared straight-line local helper with explicit link.
+
+    A local jal sN/helper ... jr sN is an outline, not an extra callback or a
+    missing clock. Require exactly two callers and one clock per return path;
+    do not treat arbitrary internal jumps/indirect calls as verified clocks.
+    """
+    clocks=_sites(code,'trace_clock')
+    if len(clocks)==2:return clocks,[]
+    if len(clocks)!=1:return clocks,[]
+    positions={a:i for i,(a,_,_) in enumerate(code)};outlines=[]
+    for address,op,arg in code:
+        m=re.fullmatch(r'(s\d+),([0-9a-f]+) <[^>]+>',arg)
+        if op!='jal' or not m:continue
+        register,target=m[1],int(m[2],16)
+        if target not in positions:continue
+        start=positions[target];path=[]
+        for insn in code[start:start+8]:
+            path.append(insn)
+            if insn[1]=='jr':break
+        if not path or path[-1][1:]!=('jr',register):continue
+        if len(_sites(path,'trace_clock'))!=1:continue
+        plain={'mv','addi','add','addshf','muliadd','lw','li'}
+        if any(op not in plain and op!='jr' and not (op in ('jal','jal16') and '<trace_clock>' in arg)
+               for _,op,arg in path):continue
+        if start==0 or code[start-1][1] not in ('j','j16','jr','ret','popret'):continue
+        outlines.append(dict(call=address,target=target,clock=clocks[0],return_register=register))
+    if len(outlines)!=2 or len({(v['target'],v['return_register']) for v in outlines})!=1:
+        raise ValueError('unproven outlined Host clocks')
+    return [v['call'] for v in outlines],outlines
+
+
 def linked_wake_budget(assembly):
-    def body(name):
-        m=re.findall(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
-        if len(m)!=1:raise ValueError('missing/ambiguous wake function: '+name)
-        return instructions(m[0])
-    def sites(code,name):return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
-    def reachable(code,start,goal,blocked):
-        # Compiler outlines cold blocks AFTER the indirect callback in address
-        # order. Follow real local jumps; text order cannot prove execution.
-        positions={a:i for i,(a,_,_) in enumerate(code)};todo=[start];visited=set()
-        while todo:
-            at=todo.pop()
-            if at==goal:return True
-            if at in visited or at in blocked or at not in positions:continue
-            visited.add(at);i=positions[at];_,op,arg=code[i]
-            nxt=code[i+1][0] if i+1<len(code) else None
-            m=re.search(r'([0-9a-f]+) <[^>]+>$',arg);target=int(m[1],16) if m else None
-            if op in ('ret','popret','jr'):continue
-            if op in ('j','j16','tail'):
-                if target in positions:todo.append(target)
-            elif op.startswith('b'):
-                if target in positions:todo.append(target)
-                if nxt is not None:todo.append(nxt)
-            elif nxt is not None:todo.append(nxt)
-        return False
+    body=lambda name:_body(assembly,name)
+    sites=_sites;reachable=_reachable
     irq=body('expired');observe=body('ws63_native_work_observe_deadline');execute=body('execute');kick=body('ws63_native_work_kick')
     seen=sites(irq,'ws63_native_work_observe_deadline');notify=sites(irq,'ws63_native_work_notify_deadline')
-    clocks=sites(execute,'trace_clock');callbacks=[a for a,op,arg in execute if op=='jalr']
+    clocks,outlines=_logical_clock_sites(execute);callbacks=[a for a,op,arg in execute if op=='jalr']
     posts=sites(kick,'__wrap_fsm_event_func_external');post_clocks=sites(kick,'trace_clock')
     host_paths=[(before,callbacks[0],after) for before in clocks for after in clocks if
         len(callbacks)==1 and before!=after and
@@ -49,9 +85,31 @@ def linked_wake_budget(assembly):
         'quiet_report_reads_actual_samples':bool(sites(body('service_wake_report'),'ws63_native_work_wake_read')),
         'quiet_timing_report_calls_wake_report':bool(sites(body('service_timing_report'),'service_wake_report'))}
     if not all(checks.values()):raise ValueError('wake call-site witness failed: '+repr(checks))
-    return dict(scope='actual selected function call sites only; not all CFG/ROM/context paths, cycle bounds or RF acceptance',
+    result=dict(scope='actual selected function call sites only; not all CFG/ROM/context paths, cycle bounds or RF acceptance',
         checks=checks,irq_observation_sites=seen,host_clock_sites=clocks,host_callback_sites=callbacks,selected_host_paths=host_paths,
         enqueue_sites=posts,bridge_clock_sites=post_clocks,full_acceptance=False)
+    if outlines:result['host_outlined_clocks']=outlines
+    return result
+
+
+def linked_source_jobs(assembly):
+    body=lambda name:_body(assembly,name)
+    execute=body('execute');callbacks=[a for a,op,_ in execute if op=='jalr']
+    enter=_sites(execute,'source_host_enter');leave=_sites(execute,'source_host_leave')
+    checks={'actual_callback_bracket':len(callbacks)==len(enter)==len(leave)==1 and
+        _reachable(execute,enter[0],callbacks[0],set(leave)) and
+        _reachable(execute,callbacks[0],leave[0],set(enter)),
+        'endpoint_marks_actual_attempt':bool(_sites(body('pcm_endpoint_poll_owned'),'ws63_native_work_source_mark')),
+        'endpoint_sets_scope_on_event':bool(_sites(body('event'),'ws63_native_work_source_scope')),
+        'quiet_report_reads_owner':bool(_sites(body('source_job_report'),'ws63_native_work_source_read')),
+        'timing_report_calls_owner_report':bool(_sites(body('service_timing_report'),'source_job_report')),
+        'clocks_at_enter_and_return':all(len(_sites(body(name),'trace_clock'))==1 for name in ('source_host_enter','source_host_leave')),
+        'no_alloc_print_enqueue_in_active_observer':all(not any(op=='jalr' or
+            re.search(r'<[^>]*(?:alloc|fsm_event|printk|notify)[^>]*>',arg) for _,op,arg in body(name))
+            for name in ('source_host_enter','source_host_leave','ws63_native_work_source_mark','ws63_native_work_source_scope'))}
+    if not all(checks.values()):raise ValueError('actual source job link witness failed: '+repr(checks))
+    return dict(scope='selected actual source/Host and quiet-report call edges; not all paths or measured overhead bounds',
+        checks=checks,enter=enter,callback=callbacks,leave=leave,full_acceptance=False)
 
 
 def rows(data,tag,fields):
@@ -115,6 +173,72 @@ def wake_observation(data,stream):
 
 REASONS={'busy':-4,'credit':-5,'queue':-6,'state':-3,'expired':-8,'stale':-7,'security':-10,
     'context':-12,'argument':-1,'unsupported':-2,'data':-11,'resource':-13}
+
+
+def source_job_observation(data,parent,stream):
+    """Direct callback ownership, independent of a deadline IRQ/wake prefix.
+
+    Aggregate covers all attempted source jobs, first4 rows cross-check exact
+    endpoint indices/tickets. Finite observations never establish future bounds.
+    """
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):
+        raise ValueError('explicit source job scope required')
+    scope_fields='result version parent generation budget_us marks completed overrun rejected clock_errors samples saturated setup_result max_job_us max_callback_us capacity irq'
+    scope=_row(data,'SOURCE_JOB_SCOPE',scope_fields,'PCM')
+    total=_row(data,'SOURCE_TIMING','attempts irq','PCM')
+    end=_row(data,'END','submitted rejected irq','PCM')
+    checks=dict(complete_owned_scope=bool(scope and total and end and scope['parent']==parent and
+        scope['generation']==stream and scope['version']==1 and scope['capacity']==4 and scope['budget_us']==3000 and
+        scope['result']==scope['setup_result']==scope['irq']==scope['rejected']==scope['clock_errors']==scope['saturated']==total['irq']==end['irq']==0 and
+        scope['marks']==scope['completed']==total['attempts']==end['submitted']+end['rejected']>0 and
+        scope['samples']==min(4,scope['completed']) and 0<=scope['overrun']<=scope['completed'] and
+        all(0<=scope[k]<2**32 for k in scope_fields.split() if k not in ('max_job_us','max_callback_us')) and
+        all(0<scope[k]<2**64 for k in ('max_job_us','max_callback_us'))),
+        owned_bounded_rows=False,endpoint_identity=False,aggregate_consistency=False)
+    records=[];samples=[];errors=[]
+    try:
+        fields='slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us valid result irq'
+        records=rows(data,'SOURCE_JOB_SAMPLE',fields)
+        checks['owned_bounded_rows']=bool(scope and len(records)==scope['samples'] and
+            [r['slot'] for r in records]==list(range(len(records))) and
+            all(r['parent']==parent and r['generation']==stream and r['valid']==1 and r['irq']==0 and
+                0<=r['index']<2**32 and 0<r['post']<2**32 and -13<=r['result']<=0 and
+                (0<r['ticket']<2**32 if r['result']==0 else r['ticket']==0) and
+                0<r['due_us']<=r['generated_us']<=r['host_exit_us']<2**64 and
+                0<r['host_enter_us']<=r['generated_us'] for r in records) and
+            all(a['index']<b['index'] and a['post']<b['post'] and a['host_exit_us']<=b['host_enter_us']
+                for a,b in zip(records,records[1:])))
+        schedules=rows(data,'SOURCE_SCHEDULE','generation ticket index scheduled_us generated_us irq')
+        submitted=rows(data,'SOURCE_SAMPLE','generation ticket index generated_us before_us accepted_us irq')
+        rejected=rows(data,'SOURCE_REJECT','generation index due_us generated_us result irq')
+        identity=True
+        for r in records:
+            key=(r['generation'],r['index'],r['generated_us'])
+            if r['result']==0:
+                a=[s for s in schedules if (s['generation'],s['index'],s['generated_us'])==key and s['ticket']==r['ticket'] and s['scheduled_us']==r['due_us'] and s['irq']==0]
+                b=[s for s in submitted if (s['generation'],s['index'],s['generated_us'])==key and s['ticket']==r['ticket'] and s['irq']==0 and
+                    r['generated_us']<=s['before_us']<=s['accepted_us']<=r['host_exit_us']]
+                identity &= len(a)==len(b)==1
+            else:
+                a=[s for s in rejected if (s['generation'],s['index'],s['generated_us'])==key and s['due_us']==r['due_us'] and s['result']==r['result'] and s['irq']==0]
+                identity &= len(a)==1
+            samples.append(dict(index=r['index'],ticket=r['ticket'],post=r['post'],result=r['result'],
+                planned_to_host_return_us=r['host_exit_us']-r['due_us'],
+                host_callback_us=r['host_exit_us']-r['host_enter_us'],
+                generated_to_host_return_us=r['host_exit_us']-r['generated_us']))
+        checks['endpoint_identity']=identity and bool(records)
+        checks['aggregate_consistency']=bool(scope and samples and
+            scope['overrun']>=sum(s['planned_to_host_return_us']>scope['budget_us'] for s in samples) and
+            (scope['max_job_us']>scope['budget_us'])==(scope['overrun']>0) and
+            scope['max_job_us']>=max(s['planned_to_host_return_us'] for s in samples) and
+            scope['max_callback_us']>=max(s['host_callback_us'] for s in samples) and
+            (scope['completed']>len(samples) or scope['max_job_us']==max(s['planned_to_host_return_us'] for s in samples)))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    integrity=all(checks.values()) and not errors
+    return dict(scope='all attempted jobs: planned source due to actual owning Host return sample; first4 exact endpoint witnesses; finite observations, not CPU/RF/future bound',
+        observation_pass=integrity,checks=checks,record=scope,records=records,samples=samples,errors=errors,
+        observed_jobs_within_declared_budget=bool(integrity and scope['overrun']==0),
+        physical_bound_verified=False,full_acceptance=False)
 
 
 def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False):
@@ -303,6 +427,10 @@ def main():
                 raise ValueError('missing exact native/source owner')
             boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
                 child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False)),provenance=provenance)
+            if b.get('pcm_source_jobs_audit') is True:
+                jobs=source_job_observation(data,child['generation'],stream['generation'])
+                boards[serial]['direct_source_jobs']=jobs
+                boards[serial]['observation_pass'] &= jobs['observation_pass']
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,

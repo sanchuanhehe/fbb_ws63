@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+当前补齐项见[source-host-job-budget.md](source-host-job-budget.md)：实际源attempt直接
+关联正在执行的Host post，全部job统计与端点总账相核对，避免同due的未来post掩盖
+任务占用。204/205主机、135工具及两SDK通过，硬件待本软件提交后；这项不是全AUTO，
+也不把3ms声明填为已验证SERVICE界。下文已完成几何／参考工作复用，不重做固定表。
+
 下一预算接入已实现软件候选，见[source-phase-budget.md](source-phase-budget.md)：
 从实际TX collection／对向r1和同次clock capture求源相位，声明源job／handoff放不下
 则拒绝，旧2ms相位保留。203/204主机、158工具、两个SDK与实际调用检查通过。

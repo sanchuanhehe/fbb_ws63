@@ -1,6 +1,6 @@
 """Independent counterexamples; synthetic metadata is not hardware success."""
 import unittest
-from wake_budget_evidence import wake_observation,rejection_observation,linked_wake_budget,runtime_budget_observation,rows
+from wake_budget_evidence import wake_observation,rejection_observation,linked_wake_budget,linked_source_jobs,runtime_budget_observation,source_job_observation,rows
 from pcm_profile import expected_wire,campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -43,6 +43,87 @@ def reject_fixture(role=0):
 
 
 class WakeBudget(unittest.TestCase):
+    @staticmethod
+    def source_jobs_fixture(later_overrun=False,failed_first=False,role=0):
+        raw,wire=WakeBudget.runtime_fixture(source_budget=True,role=role)
+        schedules=rows(raw,'SOURCE_SCHEDULE','slot generation ticket index scheduled_us generated_us deadline_us irq')
+        text=line('SOURCE_TIMING',attempts=300,irq=0)
+        text+=line('END',submitted=299 if failed_first else 300,rejected=int(failed_first),irq=0)
+        text+=line('SOURCE_JOB_SCOPE',result=0,version=1,parent=7,generation=19,budget_us=3000,
+            marks=300,completed=300,overrun=int(later_overrun),rejected=0,clock_errors=0,samples=4,saturated=0,
+            setup_result=0,max_job_us=3500 if later_overrun else 2500,max_callback_us=3436 if later_overrun else 2436,capacity=4,irq=0)
+        for i,s in enumerate(schedules):
+            result=-5 if failed_first and i==0 else 0
+            text+=line('SOURCE_JOB_SAMPLE',slot=i,parent=7,generation=19,index=s['index'],ticket=0 if result else s['ticket'],
+                post=70+i,due_us=s['scheduled_us'],generated_us=s['generated_us'],host_enter_us=s['scheduled_us']+64,
+                host_exit_us=s['scheduled_us']+2500,valid=1,result=result,irq=0)
+            if result:text+=line('SOURCE_REJECT',slot=0,generation=19,index=s['index'],due_us=s['scheduled_us'],generated_us=s['generated_us'],result=result,irq=0)
+        return raw+text.encode(),wire
+
+    def test_actual_source_post_does_not_need_same_due_irq(self):
+        raw,_=self.source_jobs_fixture()
+        # No deadline rows: this could be ordinary or retirement-triggered Host
+        # work. Ownership is direct, never guessed from adjacent/future IRQs.
+        raw=b'\n'.join(l for l in raw.splitlines() if b' WAKE_' not in l)+b'\n'
+        r=source_job_observation(raw,7,19)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['observed_jobs_within_declared_budget'])
+        self.assertEqual([s['post'] for s in r['samples']],[70,71,72,73])
+        self.assertEqual([s['planned_to_host_return_us'] for s in r['samples']],[2500]*4)
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['physical_bound_verified'])
+
+    def test_actual_source_aggregate_late_after_raw_capacity_is_failure_of_budget(self):
+        raw,_=self.source_jobs_fixture(later_overrun=True);r=source_job_observation(raw,7,19)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['observed_jobs_within_declared_budget'])
+        self.assertEqual(r['record']['completed'],300);self.assertEqual(r['record']['overrun'],1)
+        self.assertTrue(all(s['planned_to_host_return_us']==2500 for s in r['samples']))
+
+    def test_failed_submit_remains_a_measured_source_job(self):
+        raw,_=self.source_jobs_fixture(failed_first=True);r=source_job_observation(raw,7,19)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual((r['samples'][0]['result'],r['samples'][0]['ticket']),(-5,0))
+
+    def test_direct_source_bad_owner_time_identity_totals_and_censored_overrun(self):
+        raw,_=self.source_jobs_fixture()
+        changes=[(b'version=1 parent=7 generation=19',b'version=1 parent=8 generation=19'),
+            (b'marks=300 completed=300',b'marks=300 completed=299'),
+            (b'attempts=300',b'attempts=301'),(b'rejected=0 clock_errors=0',b'rejected=1 clock_errors=0'),
+            (b'valid=1 result=0',b'valid=0 result=0'),(b'post=71',b'post=70'),
+            (b'ticket=1 post=70',b'ticket=2 post=70'),(b'host_exit_us=9996756',b'host_exit_us=9994256'),
+            (b'max_job_us=2500',b'max_job_us=2400'),(b'overrun=0',b'overrun=1'),
+            (b'max_callback_us=2436 capacity=4 irq=0',b'max_callback_us=2436 capacity=4 irq=1')]
+        prefix,tail=raw.split(b'[AUDIOPCM] SOURCE_TIMING ',1)
+        for old,new in changes:
+            self.assertIn(old,tail)
+            bad=prefix+b'[AUDIOPCM] SOURCE_TIMING '+tail.replace(old,new,1)
+            self.assertFalse(source_job_observation(bad,7,19)['observation_pass'],old)
+        row=next(l for l in raw.splitlines(keepends=True) if b' SOURCE_JOB_SAMPLE slot=0 ' in l)
+        for bad in (raw+row,raw.replace(row,b'')):
+            self.assertFalse(source_job_observation(bad,7,19)['observation_pass'])
+
+    def test_source_job_build_requires_matching_typed_explicit_phase_policy(self):
+        from pcm_profile import service_timing_policy
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,
+            pcm_service_timing_policy=service_timing_policy(True),pcm_source_jobs_audit=True)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for other in (dict(b,pcm_source_jobs_audit=False),dict(b,pcm_source_jobs_audit=1),
+            dict(b,pcm_source_budget_experiment=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':other})
+
+    def test_actual_job_link_requires_real_bracket_and_no_active_print(self):
+        def fn(name,calls):
+            return '100 <'+name+'>:\n'+''.join(f' {256+4*i:x}: 00000000  {op} {arg}\n' for i,(op,arg) in enumerate(calls))+'\n'
+        assembly=fn('execute',[('jal','ra,800 <source_host_enter>'),('jalr','s0'),('jal','ra,900 <source_host_leave>')])
+        assembly+=fn('pcm_endpoint_poll_owned',[('jal','ra,1000 <ws63_native_work_source_mark>')])
+        assembly+=fn('event',[('jal','ra,1100 <ws63_native_work_source_scope>')])
+        assembly+=fn('source_job_report',[('jal','ra,1200 <ws63_native_work_source_read>')])
+        assembly+=fn('service_timing_report',[('jal','ra,1300 <source_job_report>')])
+        for name in ('source_host_enter','source_host_leave'):assembly+=fn(name,[('jal','ra,1400 <trace_clock>')])
+        for name in ('ws63_native_work_source_mark','ws63_native_work_source_scope'):assembly+=fn(name,[('ret','')])
+        self.assertTrue(all(linked_source_jobs(assembly)['checks'].values()))
+        for bad in (assembly.replace('800 <source_host_enter>','800 <missing>'),
+            assembly.replace('1400 <trace_clock>','1400 <osal_printk>',1)):
+            with self.assertRaises(ValueError):linked_source_jobs(bad)
+
     @staticmethod
     def runtime_fixture(role=0,joined=False,source_budget=False,source_job_us=2500):
         from test_service_timing_evidence import fixture,source_budget_fixture
@@ -130,15 +211,22 @@ class WakeBudget(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         import wake_budget_evidence as module
-        for damage in ('none','campaign','provenance','geometry'):
+        for damage in ('none','campaign','provenance','geometry','jobs-none','jobs-owner'):
             with tempfile.TemporaryDirectory() as tmp:
                 run=Path(tmp);expected={};boards={};selected={}
                 for role in (0,1):
-                    serial=str(role);raw,wire=self.runtime_fixture(role)
+                    jobs=damage.startswith('jobs-')
+                    serial=str(role);raw,wire=self.source_jobs_fixture(role=role) if jobs else self.runtime_fixture(role)
+                    if damage=='jobs-owner' and role==1:
+                        raw=raw.replace(b'version=1 parent=7 generation=19',b'version=1 parent=8 generation=19')
                     raw+=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
                     uart=run/(serial+'.uart.bin');uart.write_bytes(raw)
                     selected[serial]=(raw,dict(serial=serial,selected_sha256=hashlib.sha256(raw).hexdigest()))
                     expected[serial]=dict(selected_build(),node=role+1,pcm_wake_budget_audit=True)
+                    if jobs:
+                        from pcm_profile import service_timing_policy
+                        expected[serial].update(pcm_source_jobs_audit=True,pcm_source_budget_experiment=True,
+                            pcm_service_timing_policy=service_timing_policy(True))
                     boards[serial]=dict(provenance=selected[serial][1],register_observation_pass=True,
                         child=dict(records=dict(child=dict(generation=7,epoch=2))),wire=wire.hex())
                 campaign=run/'campaign.json';campaign.write_text(json.dumps(dict(expected_boards=expected)))
@@ -154,8 +242,10 @@ class WakeBudget(unittest.TestCase):
                     patch('secure_pcm_evidence.campaign_child_epoch',side_effect=selection),contextlib.redirect_stdout(output):
                     code=module.main()
                 result=json.loads(output.getvalue())
-                self.assertEqual(code,0 if damage=='none' else 1)
-                self.assertEqual(result['observation_pass'],damage=='none');self.assertFalse(result['full_acceptance'])
+                passed=damage in ('none','jobs-none')
+                self.assertEqual(code,0 if passed else 1)
+                self.assertEqual(result['observation_pass'],passed);self.assertFalse(result['full_acceptance'])
+                if jobs:self.assertIn('direct_source_jobs',result['boards']['0'])
                 self.assertEqual(verdict.read_text(),'{"pass": false}')
 
     def test_linked_cold_block_paths_follow_jumps_not_address_order(self):
@@ -188,6 +278,16 @@ class WakeBudget(unittest.TestCase):
             (' 30: 00008067 ret',' 30: 000000ef jal ra,940 <dts_malloc>'),
             ('930 <ws63_native_work_wake_read>','930 <fake>')]:
             with self.assertRaises(ValueError):linked_wake_budget(raw.replace(old,new))
+        outlined=raw.replace(' 200: 000000ef jal ra,800 <trace_clock>',
+            ' 200: 000000ef jal s3,260 <execute+0x160>').replace(
+            ' 220: 000000ef jal ra,800 <trace_clock>',' 220: 000000ef jal s3,260 <execute+0x160>').replace(
+            ' 224: 00008067 ret',' 224: 00008067 ret\n 260: 000000ef jal ra,800 <trace_clock>\n 264: 00008067 jr s3')
+        r=linked_wake_budget(outlined)
+        self.assertEqual(r['selected_host_paths'],[(0x200,0x104,0x220)])
+        self.assertEqual(len(r['host_outlined_clocks']),2)
+        for old,new in [('jr s3','jr s2'),('jal s3,260','jal s3,264'),
+            ('jal ra,800 <trace_clock>\n 264','jalr s0\n 264')]:
+            with self.assertRaises(ValueError):linked_wake_budget(outlined.replace(old,new,1))
 
     def test_join_and_preemption_not_negative_queue_delay(self):
         r=wake_observation(wake_fixture(),19)

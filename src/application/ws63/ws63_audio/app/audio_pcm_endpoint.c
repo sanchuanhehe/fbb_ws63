@@ -9,6 +9,9 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
 #include "ws63_pcm_source.h"
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#include "ws63_native_work.h"
+#endif
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -336,6 +339,9 @@ static void event_inner(void *u,const audio_event *e)
     case AUDIO_ENABLE:endpoint.phase=START;break;
     case AUDIO_START:
         endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+        if(!endpoint.fault)(void)ws63_native_work_source_scope(endpoint.parent_generation,endpoint.tx.generation,WS63_PCM_SOURCE_JOB_US);
+#endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         if(!endpoint.fault)endpoint.fault=ws63_pcm_gpio_start(endpoint.node,endpoint.session,endpoint.parent_generation,endpoint.tx.generation);
 #endif
@@ -995,6 +1001,13 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(r==AUDIO_OK && scheduled>UINT64_MAX-100000u)r=AUDIO_E_RESOURCE;
         if(r==AUDIO_OK)r=audio_submit_before(endpoint.context,endpoint.tx,endpoint_pcm,bytes,
             generate_done,scheduled+100000u,&ticket);
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+        /* Observe the executing callback directly; a same-due IRQ may have
+         * been assigned to a FUTURE post while this one generated the frame.
+         * Errors remain diagnostic counters, never change the data result. */
+        (void)ws63_native_work_source_mark(endpoint.parent_generation,endpoint.tx.generation,index,ticket,
+            scheduled,generate_done,r);
+#endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         ws63_pcm_gpio_submitted(endpoint.tx.generation,index,ticket,r,submit_before,uapi_tcxo_get_us());
 #endif

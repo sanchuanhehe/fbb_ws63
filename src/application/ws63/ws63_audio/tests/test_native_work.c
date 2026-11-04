@@ -2,6 +2,9 @@
 #include "los_event.h"
 #include <assert.h>
 #include <stdio.h>
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#include <string.h>
+#endif
 static unsigned depth,irq,posts,calls,drop_immediately,stop_in_callback;
 static unsigned event_writes,signal_in_callback,stop_in_wait,event_failure;
 static long tid=1;
@@ -64,6 +67,83 @@ static void tick(void *user)
     if(fire_in_callback) { fire_in_callback=0;trace_now+=200;trace_fire(3); }
 #endif
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+static uint32_t job_parent=7,job_generation=19,job_index,job_budget=3000;
+static unsigned job_guards,job_fire,job_delay;
+static audio_result job_result;
+static void source_tick(void *user)
+{
+    assert(user==&fsm2 && !irq && !depth && tid==7);
+    assert(ws63_native_work_source_scope(job_parent,job_generation,job_budget)==AUDIO_OK);
+    if(job_guards) {
+        assert(ws63_native_work_source_scope(job_parent,job_generation,job_budget+1)==AUDIO_E_STALE);
+        assert(ws63_native_work_source_scope(job_parent,job_generation,job_budget)==AUDIO_OK);
+        assert(ws63_native_work_source_scope(job_parent,job_generation-1,job_budget)==AUDIO_E_STALE);
+        assert(ws63_native_work_source_mark(job_parent-1,job_generation,job_index,42,1,trace_now,0)==AUDIO_E_STALE);
+        assert(ws63_native_work_source_mark(job_parent,job_generation,job_index-1,42,1,trace_now,0)==AUDIO_E_STALE);
+        assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,0,1,trace_now,0)==AUDIO_E_ARGUMENT);
+    }
+    uint64_t due=trace_now-100,generated=uapi_tcxo_get_us();
+    assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,job_result?0:42+job_index,
+        due,generated,job_result)==AUDIO_OK);
+    ws63_source_job_stats stats,unchanged;ws63_source_job_sample row,saved;
+    memset(&stats,0x5a,sizeof(stats));unchanged=stats;
+    memset(&row,0x6a,sizeof(row));saved=row;
+    assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_E_BUSY);
+    assert(!memcmp(&stats,&unchanged,sizeof(stats)) && !memcmp(&row,&saved,sizeof(row)));
+    if(job_guards) {
+        assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,42,due,generated,0)==AUDIO_E_BUSY);
+        assert(ws63_native_work_source_scope(job_parent+1,1,job_budget)==AUDIO_E_BUSY);
+    }
+    if(job_fire){job_fire=0;trace_fire(100);}
+    trace_now+=job_delay;
+}
+static void source_tests(void)
+{
+    ws63_source_job_stats stats,saved;ws63_source_job_sample row,unchanged;
+    assert(ws63_native_work_configure(source_tick,&fsm2)==AUDIO_OK && ws63_native_work_signal_enable()==AUDIO_OK);
+    assert(ws63_native_work_source_scope(7,19,3000)==AUDIO_E_CONTEXT);
+    /* An ordinary post generates a source BEFORE a same-due IRQ can enqueue
+     * its future callback. Direct ownership must remain this actual post. */
+    job_fire=1;assert(ws63_native_work_kick()==AUDIO_OK);
+    ws63_native_work_stats native;ws63_native_work_get_stats(&native);uint32_t first_post=native.posted;
+    run();tid=7;
+    assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_OK);
+    assert(stats.marks==1 && stats.completed==1 && stats.samples==1 && !stats.rejected);
+    assert(row.post==first_post && row.index==0 && row.parent==7 && row.generation==19 && row.valid);
+    assert(row.due_us<row.host_enter_us && row.host_enter_us<row.generated_us && row.generated_us<row.host_exit_us);
+    uint64_t first_duration=row.host_exit_us-row.due_us;
+    assert(stats.max_job_us==first_duration && !stats.overrun);
+    tid=1;job_index=1;job_guards=1;assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(1,&stats,&row)==AUDIO_OK);
+    assert(row.post>first_post && stats.marks==2 && stats.completed==2 && stats.rejected==7 && stats.setup_result==AUDIO_E_BUSY);
+    job_guards=0;tid=1;
+    /* Aggregate continues after the first four raw samples; a later overrun
+     * and a rejected submission remain observed rather than being censored. */
+    for(job_index=2;job_index<6;job_index++) {
+        job_delay=job_index==5?3500:0;job_result=job_index==4?AUDIO_E_NO_CREDIT:AUDIO_OK;
+        assert(ws63_native_work_kick()==AUDIO_OK);run();
+    }
+    tid=7;assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_OK);
+    assert(stats.marks==6 && stats.completed==6 && stats.samples==4 && stats.overrun==1 && stats.max_job_us>3500);
+    assert(stats.max_job_us>first_duration && stats.max_callback_us>3500 && stats.rejected==7 && !stats.setup_result);
+    saved=stats;unchanged=row;
+    assert(ws63_native_work_source_read(4,&stats,&row)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&stats,&saved,sizeof(stats)) && !memcmp(&row,&unchanged,sizeof(row)));
+    assert(ws63_native_work_source_read(0,NULL,&row)==AUDIO_E_ARGUMENT);
+    irq=1;assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_E_CONTEXT);irq=0;
+    tid=1;assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_E_CONTEXT);
+    /* New parent generation may restart stream numbering, old scope cannot
+     * overwrite it, and same-scope configure must not erase observations. */
+    job_parent=8;job_generation=1;job_index=0;job_delay=0;job_result=AUDIO_E_NO_CREDIT;
+    assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_OK);
+    assert(stats.parent==8 && stats.generation==1 && stats.marks==1 && stats.completed==1 && !stats.rejected);
+    assert(row.ticket==0 && row.result==AUDIO_E_NO_CREDIT && row.valid);
+    assert(ws63_native_work_source_scope(7,20,3000)==AUDIO_E_CONTEXT);
+    tid=1;assert(ws63_native_work_stop()==AUDIO_OK);
+}
+#endif
 int main(void)
 {
     assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
@@ -174,6 +254,9 @@ int main(void)
     ws63_native_work_observe_deadline(99,21,trace_now,trace_now);
     assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && timing.invalid==1 && !timing.clock_errors);
     assert(ws63_native_work_stop()==AUDIO_OK);
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    source_tests();
 #endif
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }

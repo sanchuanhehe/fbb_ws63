@@ -2,6 +2,9 @@
 #include "soc_osal.h"
 #include "los_event.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#include <string.h>
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "tcxo.h"
 #include <limits.h>
@@ -109,6 +112,90 @@ audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_sta
     osal_irq_restore(key);return result;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+static struct {
+    ws63_source_job_stats stats;
+    ws63_source_job_sample sample[WS63_SOURCE_JOB_SAMPLES],current;
+    uint64_t entered_us;
+    uint32_t post;
+    unsigned running,marked;
+} source_jobs;
+static void source_count(uint32_t *v)
+{ if(*v==UINT32_MAX)source_jobs.stats.saturated=1;else ++*v; }
+static audio_result source_reject(audio_result result)
+{ source_count(&source_jobs.stats.rejected);return result; }
+static int source_context(void)
+{ return !osal_in_interrupt() && source_jobs.running && work.have_tid && work.host_tid==osal_get_current_tid(); }
+static __attribute__((noinline)) int source_host_enter(void)
+{
+    if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
+    source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();return 1;
+}
+static __attribute__((noinline)) void source_host_leave(void)
+{
+    uint64_t now=trace_clock();
+    if(source_jobs.marked) {
+        ws63_source_job_sample *r=&source_jobs.current;r->host_exit_us=now;
+        r->valid=now>=r->generated_us && now>=r->host_enter_us && now>=r->due_us;
+        source_count(&source_jobs.stats.completed);
+        if(r->valid) {
+            uint64_t duration=now-r->due_us,callback=now-r->host_enter_us;
+            if(duration>source_jobs.stats.max_job_us)source_jobs.stats.max_job_us=duration;
+            if(callback>source_jobs.stats.max_callback_us)source_jobs.stats.max_callback_us=callback;
+            if(duration>source_jobs.stats.budget_us)source_count(&source_jobs.stats.overrun);
+        } else source_count(&source_jobs.stats.clock_errors);
+        if(source_jobs.stats.samples<WS63_SOURCE_JOB_SAMPLES)
+            source_jobs.sample[source_jobs.stats.samples++]=*r;
+        source_jobs.marked=0;
+    }
+    source_jobs.running=0;
+}
+audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=source_reject(AUDIO_E_CONTEXT);
+    else if(!parent || !generation || !budget)r=source_reject(AUDIO_E_ARGUMENT);
+    else if(source_jobs.marked)r=source_reject(AUDIO_E_BUSY);
+    else if(parent==source_jobs.stats.parent && generation==source_jobs.stats.generation) {
+        if(budget!=source_jobs.stats.budget_us)r=source_reject(AUDIO_E_STALE);
+    } else if(parent<source_jobs.stats.parent ||
+        (parent==source_jobs.stats.parent && generation<source_jobs.stats.generation))r=source_reject(AUDIO_E_STALE);
+    else {
+        memset(&source_jobs.stats,0,sizeof(source_jobs.stats));
+        memset(source_jobs.sample,0,sizeof(source_jobs.sample));
+        source_jobs.stats.parent=parent;source_jobs.stats.generation=generation;source_jobs.stats.budget_us=budget;
+    }
+    source_jobs.stats.setup_result=r;osal_irq_restore(key);return r;
+}
+audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
+    uint64_t due,uint64_t generated,audio_result result)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=source_reject(AUDIO_E_CONTEXT);
+    else if(!parent || parent!=source_jobs.stats.parent || !generation || generation!=source_jobs.stats.generation)
+        r=source_reject(AUDIO_E_STALE);
+    else if(source_jobs.marked)r=source_reject(AUDIO_E_BUSY);
+    else if(source_jobs.stats.marks && index<=source_jobs.current.index)r=source_reject(AUDIO_E_STALE);
+    else if(!due || !source_jobs.entered_us || generated<due || generated<source_jobs.entered_us ||
+        !source_jobs.post || result>AUDIO_OK || (result==AUDIO_OK && !ticket))r=source_reject(AUDIO_E_ARGUMENT);
+    else {
+        source_jobs.current=(ws63_source_job_sample){.due_us=due,.generated_us=generated,.host_enter_us=source_jobs.entered_us,
+            .parent=parent,.generation=generation,.index=index,.ticket=ticket,.post=source_jobs.post,.result=result};
+        source_jobs.marked=1;source_count(&source_jobs.stats.marks);
+    }
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *stats,ws63_source_job_sample *sample)
+{
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!stats)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(source_jobs.marked)r=AUDIO_E_BUSY;
+    else if(sample && index>=source_jobs.stats.samples)r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK){*stats=source_jobs.stats;if(sample)*sample=source_jobs.sample[index];}
+    osal_irq_restore(key);return r;
+}
+#endif
 static void signal_locked(void)
 {
     if(LOS_EventWrite(&wake,1)!=LOS_OK)++work.stats.signal_errors;
@@ -204,9 +291,15 @@ static void execute(void *instance,uint32_t event,void *argument)
     unsigned trace_begin=timing.begin,trace_end=timing.end;
     trace_host(trace_begin,trace_end,0);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    int source_traced=source_host_enter();
+#endif
     osal_irq_restore(key);
     callback(user); /* pending stays set: no concurrent/reentrant slot reuse */
     key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    if(source_traced)source_host_leave();
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     trace_host(trace_begin,trace_end,1);
 #endif

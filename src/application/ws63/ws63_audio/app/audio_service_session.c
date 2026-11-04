@@ -20,6 +20,9 @@ static audio_as_owner owner;
 #include "ws63_service_channel.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+#include "ws63_pcm_source.h"
+#endif
 #include "tcxo.h"
 static ws63_service_channel channel;
 static long session_task;
@@ -687,6 +690,26 @@ static __attribute__((noinline)) void phy_report_once(void)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+static ws63_source_job_stats source_job_stats;
+static ws63_source_job_sample source_job_row;
+static __attribute__((noinline)) void source_job_report(void)
+{
+    audio_result r=ws63_native_work_source_read(0,&source_job_stats,NULL);
+    const ws63_source_job_stats *s=&source_job_stats;
+    osal_printk("[AUDIOPCM] SOURCE_JOB_SCOPE result=%d version=1 parent=%u generation=%u budget_us=%u marks=%u completed=%u overrun=%u rejected=%u clock_errors=%u samples=%u saturated=%u setup_result=%d max_job_us=%llu max_callback_us=%llu capacity=4 irq=0\r\n",
+        r,s->parent,s->generation,s->budget_us,s->marks,s->completed,s->overrun,s->rejected,s->clock_errors,
+        s->samples,s->saturated,s->setup_result,(unsigned long long)s->max_job_us,(unsigned long long)s->max_callback_us);
+    if(r!=AUDIO_OK)return;
+    for(unsigned i=0;i<s->samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
+        r=ws63_native_work_source_read(i,&source_job_stats,&source_job_row);if(r!=AUDIO_OK)break;
+        const ws63_source_job_sample *p=&source_job_row;
+        osal_printk("[AUDIOPCM] SOURCE_JOB_SAMPLE slot=%u parent=%u generation=%u index=%u ticket=%u post=%u due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u result=%d irq=0\r\n",
+            i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)p->due_us,
+            (unsigned long long)p->generated_us,(unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us,p->valid,p->result);
+    }
+}
+#endif
 static __attribute__((noinline)) void service_wake_report(void)
 {
     static ws63_native_work_wake_stats stats;
@@ -743,9 +766,9 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=2 anchor_us=8000 reference_us=6000 phase_us=%u setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
         channel.generation,t->source_generation,t->source_budget.phase_us,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,
         t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
-    osal_printk("[AUDIOPCM] SOURCE_PHASE_BUDGET generation=%u source_generation=%u checks=%u failures=%u valid=%u minimum_us=250 preferred_us=2000 quantum_us=125 source_job_us=3000 handoff_us=500 phase_us=%u due_us=%llu source_end_us=%llu rx_ready_us=%llu collection_slack_us=%llu receive_slack_us=%llu irq=0\r\n",
+    osal_printk("[AUDIOPCM] SOURCE_PHASE_BUDGET generation=%u source_generation=%u checks=%u failures=%u valid=%u minimum_us=250 preferred_us=2000 quantum_us=125 source_job_us=%u handoff_us=500 phase_us=%u due_us=%llu source_end_us=%llu rx_ready_us=%llu collection_slack_us=%llu receive_slack_us=%llu irq=0\r\n",
         channel.generation,t->source_generation,t->source_phase_checks,t->source_phase_failures,t->origin_valid,
-        t->source_budget.phase_us,(unsigned long long)t->source_budget.source_due_us,
+        WS63_PCM_SOURCE_JOB_US,t->source_budget.phase_us,(unsigned long long)t->source_budget.source_due_us,
         (unsigned long long)t->source_budget.source_end_us,(unsigned long long)t->source_budget.rx_ready_us,
         (unsigned long long)t->source_budget.collection_slack_us,(unsigned long long)t->source_budget.receive_slack_us);
 #else
@@ -771,6 +794,9 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->reject_code[12],t->rejection_used);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
     service_wake_report();
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    source_job_report();
+#endif
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)
@@ -1234,6 +1260,12 @@ audio_result audio_service_session_rx_events_report(uint32_t generation)
     audio_result r=audio_service_session_media_quiescent(generation);
     if(r!=AUDIO_OK)return r;
     if(reported)return reported==generation?AUDIO_OK:AUDIO_E_STALE;
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    /* Do not add cold UART time to an active source job. A subsequent Host
+     * post may report only after execute has sampled its previous return. */
+    r=ws63_native_work_source_read(0,&source_job_stats,NULL);
+    if(r!=AUDIO_OK)return r;
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     /* Existing terminal hook: its caller has retired security queues/timers,
      * and media_quiescent above verifies old native resources/owner identity.

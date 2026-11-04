@@ -355,6 +355,17 @@ def audit(build, out):
         }.items()}
     if 'ws63_service_timing_project' in available:
         report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available)
+    if 'source_host_enter' in available:
+        # The callback, entry clock, return clock and quiet report are
+        # sequential; never add their stacks into a fictitious peak. Native
+        # dispatch/ROM/context-save costs remain outside these frontiers.
+        report['source_job_paths']={name:path_evidence(rows,path) for name,path in {
+            'host_entry_clock':['execute','source_host_enter','trace_clock'],
+            'host_return_clock':['execute','source_host_leave','trace_clock'],
+            'endpoint_attempt':['pcm_endpoint_poll_owned','ws63_native_work_source_mark'],
+            'endpoint_scope':['event','ws63_native_work_source_scope'],
+            'quiet_owner_read':['source_job_report','ws63_native_work_source_read'],
+        }.items()}
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

@@ -1,6 +1,7 @@
 #include "ws63_service_timing.h"
 #include "ws63_native_llcp.h"
 #include "tcxo.h"
+#include "ws63_pcm_source.h"
 /* Explicit offset-only diagnostic model. Bounds are conditional and MUST NOT
  * set physical_bound_verified, calibrated time quality or AUTO proof bits. */
 static const audio_radio_task_limits limits={1000000u,0,0,1};
@@ -17,7 +18,7 @@ static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_tim
         audio_iob_source_phase_request request={.opening_latest_us=s->choice.after_us,
             .cutoff_us=s->choice.through_us,.rx_earliest_us=s->source_rx.earliest_us,
             .period_us=first?w->first_period_us:w->second_period_us,.minimum_phase_us=250,
-            .preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
+            .preferred_phase_us=2000,.quantum_us=125,.source_work_us=WS63_PCM_SOURCE_JOB_US,.handoff_us=500};
         r=audio_iob_source_phase_measure(&request,&s->source_trial);
     }
     if(r!=AUDIO_OK)++s->source_phase_failures;

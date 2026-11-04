@@ -3000,3 +3000,23 @@ guard while compiling BOTH math instances with unchanged ORIGINAL headers; it
 still rejects unknown prefix/suffix/ABI changes. New phase APIs have separate
 tests, not covered by the old five-function equivalence claim.
 Dependencies/commands/hashes/boundaries: docs/ws63_audio/source-phase-budget.md.
+
+Actual source/Host job budget (2026-11-05)
+-----------------------------------------
+build_audio.py --pcm-source-jobs requires --pcm-source-budget and all existing
+isolated service-timing flags. Records EVERY source attempt on its executing
+Host post (including ordinary/retirement-triggered work), aggregate job counts,
+maxima/overruns, first4 metadata only. No per-frame UART, allocation or ISR app
+logic; adds2 TCXO reads per post. Cold report waits for actual callback return.
+The declared3ms is a policy, not a verified processing/clock bound or AUTO proof.
+Same source/RF/cache/credit/deadlines; matching typed bool required on both builds.
+Build freezes source/ELF/firmware/link audit under artifacts; no device access.
+Existing serial_flash.py/control_campaign.py explicitly flash/reset/run devices.
+wake_budget_evidence.py RUN --phy PHY_JSON adds direct_source_jobs only for the
+explicit new pair. Reconciles ALL attempts with public totals; exact raw first4
+join by stream/index/ticket, never adjacent IRQ. Integrity can pass while the
+observed3ms budget fails, including overruns AFTER raw sample capacity. No change
+to historical verdicts/missing wake joins. Uses Python stdlib, existing manifests
+and raw UART only; does not change devices/files or historical result JSON.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence
+Full commands, memory/stack boundaries: docs/ws63_audio/source-host-job-budget.md.

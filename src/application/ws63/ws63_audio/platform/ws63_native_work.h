@@ -1,9 +1,13 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_SOURCE_JOBS) && (!defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
+#error "Direct source job observation requires the isolated source/service budget"
+#endif
 /* Single coalesced work item. configure/kick/stop are task-only; callback runs
  * on native Host FSM, never on the caller or an ISR. user must remain alive
- * until stop returns OK. The native queue may allocate; not a PCM data path. */
+ * until stop returns OK. The native queue may allocate. It also drives source,
+ * RX and completion work: steady-state allocation freedom is NOT certified. */
 typedef struct {
     uint32_t posted, executed, cancelled, coalesced, context_errors;
     uint32_t signals,wakes,rearms,wait_timeouts,signal_errors;
@@ -43,5 +47,29 @@ typedef struct { uint32_t seen,samples,overflow,invalid,clock_errors; } ws63_nat
  * to a future post, not the callback already in progress. */
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired);
 audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *,ws63_native_work_wake_sample *);
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#define WS63_SOURCE_JOB_SAMPLES 4u
+typedef struct {
+    uint64_t due_us,generated_us,host_enter_us,host_exit_us;
+    uint32_t parent,generation,index,ticket,post,valid;
+    audio_result result;
+} ws63_source_job_sample;
+typedef struct {
+    uint32_t parent,generation,budget_us,marks,completed,overrun,rejected,clock_errors,samples,saturated;
+    audio_result setup_result;
+    uint64_t max_job_us,max_callback_us;
+} ws63_source_job_stats;
+/* Task metadata only, on the currently executing registered Host callback.
+ * Scope is parent+stream, monotonically renewed; same-scope calls never reset
+ * evidence or change its budget. Mark EVERY generation attempt, even failure.
+ * No allocation/notification/data ownership/ISR application work. Two bounded
+ * TCXO samples per execute, constant aggregate updates, first4 raw jobs.
+ * Read returns BUSY and changes neither output while a marked job is active:
+ * cold logging must wait for callback return rather than inflate that job. */
+audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget_us);
+audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
+    uint64_t due_us,uint64_t generated_us,audio_result result);
+audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
 #endif
 #endif

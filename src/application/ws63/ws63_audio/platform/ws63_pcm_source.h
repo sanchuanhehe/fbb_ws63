@@ -1,6 +1,10 @@
 #ifndef WS63_PCM_SOURCE_H
 #define WS63_PCM_SOURCE_H
 #include <stdint.h>
+#ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
+/* Declared experimental due->Host-return policy, never a verified bound. */
+enum { WS63_PCM_SOURCE_JOB_US=3000 };
+#endif
 /* Local digital-source preparation policy, never an advertised radio mode.
  * lead is time BEFORE the predicted next producer invocation. The initial
  * source phase is producer + period - lead. No ongoing clock discipline. */
