@@ -376,3 +376,10 @@ signed哈希及三份旧硬件JSON均不变。OPEN2608B/SRAM122988B未增加；�
 逐帧取消身份、原生错误、补零与时延仍保留。摘要/输入哈希/既有工具复现见
 pcm1440-playout-cancel-review-20261104-r1和native-event-boundaries.md纠正节。未改固件
 或打断方向预算烧录，goal ACTIVE。
+
+2026-11-04 ad9002ca V8真机G301/T305：17/13、event30正常完成请求3s短流，45.148s观察。
+正式回调296/300、消费290/297、cancel_after6/3对账，内容/重复0，原生错误3/0、补零2/0，
+提交拒绝0；独立首4 CRC/端及wire/PHY/正常child一致，原总unsupported/FAIL不变。
+Host3156/3080、所列资源0/credit2。仅本轮有限结果，下一V9同30槽交换方向预算；
+不把跨轮信道图/anchor变化下的单轮差异当严格RF因果，不计99.9%/30ms/AUTO达标。
+详见native-event-boundaries.md及pcm1440-first-margin-hardware-evidence-20261104-r1，goal ACTIVE。

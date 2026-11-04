@@ -135,3 +135,38 @@ RX_PUBLIC，既有layered_pcm_observation也已核对public_consumption_partitio
 `artifacts/ws63-audio/pcm1440-playout-cancel-review-20261104-r1/summary.json`。
 计数对账不是达到交付率：保留原生错误、补零、未校准时延及所有原验收门槛，
 不通过事后修改分母让99.9%或30ms通过。
+
+## V8真机：17/13、30槽总事件
+
+软件ad9002ca，后续34f0ff7d仅纠正文档。两端烧录hash与上表一致、reset/flash exit0；
+G301/T305的`control-pcm1440-first-margin-20261104-r1`完整观察45.148491740s，
+请求3s源、application fault0并正常断开/退休。没有原位改参数或中途复位。
+
+| 真实观测 | G301 | T305 |
+|---|---:|---:|
+| 提交/装载/退休/Host取出 | 300/300/300/300 | 303/303/303/303 |
+| 正式应用回调 / 有效数字消费 | 296 / 290 | 300 / 297 |
+| 正式回调后的接收副本取消 | 6 | 3 |
+| 正式内容错误 / 重复 | 0 / 0 | 0 / 0 |
+| 原生RX错误描述符，未分类CRC/MIC | 3 | 0 |
+| 补零 / 公开提交拒绝 | 2 / 0 | 0 / 0 |
+| Host峰/容量B，overflow | 3156/8192，0 | 3080/8192，0 |
+
+独立direction-margin-result.json确认两端V8 wire/原生PHY、正常child退休、明确1440B
+格式/字节数及首4帧正式CRC见证一致；所有接受帧另经固件逐字节校验。原control仍
+unsupported/FAIL，full_acceptance=false。分层accounting_consistent=true，公开used0、
+原生queued/inflight/DONE0、credit2，取消/过期/状态拒绝均分账，TX结果仍UNCONFIRMED。
+G ingress297=accepted296+reject_state1；delivered296=consumed290+cancel_after6。
+T delivered300=consumed297+cancel_after3，两端expire_before/after0。无逐帧身份/跨端
+校准或RF仪器证据，不能将一次聚合对账当99.9%或时延达标。
+G额外3条由RX_SERVICE.stopped拒绝，1条由RX_PUBLIC.reject_state拒绝：本轮聚合
+303个对端programmed=3原生错误+3服务停止拒绝+1公开状态拒绝+296正式回调；
+这是累计分层对账，不是逐SDU错误归因。RX callback trace两端END/RX各329次、48行，
+skipped598/overflow12/invalid_post0，采样不完整；最大跨度G279/T305us。
+本机接收至消费最大60742/61650us仍仅本地缓存观察，未通过跨端30ms指标。
+
+V8在缩短V7第二方向预算后仍完成短流，当前只能证明本次17/13配置的有限行为。
+下一组V9同30槽总长、仅交换方向预算，结果未出前不认定第一方向就是根因。
+每次正常建链的anchor、信道图及新安全会话由协议产生，可能随轮次变化；保留wire/map、
+采集及固件哈希，不能把单轮质量差异当成严格同RF条件的因果证明。
+证据索引`pcm1440-first-margin-hardware-evidence-20261104-r1`，commit.txt定位记录。
