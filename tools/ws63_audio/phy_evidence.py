@@ -68,7 +68,7 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
             timing['env_group']==80 and timing['env_event']==event and timing['env_first']==first and
             timing['env104']==timing['env108']==reserve and timing['env_events']==1 and
             timing['sed100']==event and timing['sed156']&511==first and
-            timing['sed98']==0x1101 and timing['sed62']&8191==1 and timing['sed91']==1 and
+            timing['sed98']==0x1101 and timing['sed62']&8191==1 and 0<=timing['sed91']<256 and
             all(0<=timing[k]<65536 for k in ('sed100','sed156','sed98','sed62')))
     result={'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
             'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,'publication':g,
@@ -80,7 +80,13 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
     # Historical manifests retain their exact output and verdict. Only an
     # explicit new build contract requires the new raw record; never generate
     # installed values by re-encoding the requested wire row.
-    if timing_required:result['timing_observation']=timing
+    if timing_required:
+        result['timing_observation']=timing
+        result['timing_uninterpreted_fields']=['sed91']
+        # Installation writes sed91=NSE, but the last runtime observation can
+        # differ (first2 hardware:0 on both roles). It is NOT an invariant
+        # installed-NSE mirror. Preserve the raw byte without assigning a
+        # counter meaning; compare NSE through env346/SED62, not this byte.
     return result
 
 

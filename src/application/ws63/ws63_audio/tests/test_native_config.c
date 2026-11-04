@@ -900,6 +900,13 @@ static void psk_installation(void)
         in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK &&
             o.sed100==(requested.event_ticks^1u) && o.env_event==requested.event_ticks);
         sed(b.handle)[50]^=1u;in_irq=1;
+        /* Installation equality is not a runtime invariant for every field.
+         * Preserve the changed raw byte, without inventing its HW semantics. */
+        uint16_t saved90=sed(b.handle)[45];sed(b.handle)[45]&=0xffu;
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==0);
+        in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK &&
+            o.sed91==0 && o.env_events==requested.event_count);
+        sed(b.handle)[45]=saved90;in_irq=1;
 #endif
         assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_E_CONTEXT);
         sed(b.handle)[63]^=4;calls=event_starts;

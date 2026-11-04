@@ -47,9 +47,17 @@ class PhyEvidence(unittest.TestCase):
                 for damaged in (raw,raw+timing+timing,raw+timing.replace(b'RADIO_BUDGET result',b'RADIO_BUDGET invalid_result')):
                     self.assertFalse(observe(damaged)['register_observation_pass'])
                 for key,value in values.items():
+                    if key=='sed91':continue
                     replacement=(value+1 if key!='sed156' else -1)
                     altered=timing.replace(f'{key}={value}'.encode(),f'{key}={replacement}'.encode())
                     self.assertFalse(observe(raw+altered)['register_observation_pass'],(role,mode,key))
+                self.assertEqual(good['timing_uninterpreted_fields'],['sed91'])
+                for value in (0,255):
+                    observed=observe(raw+timing.replace(b'sed91=1',f'sed91={value}'.encode()))
+                    self.assertTrue(observed['register_observation_pass'])
+                    self.assertEqual(observed['timing_observation']['sed91'],value)
+                for value in (-1,256):
+                    self.assertFalse(observe(raw+timing.replace(b'sed91=1',f'sed91={value}'.encode()))['register_observation_pass'])
                 # A correct raw row cannot make failed normal retirement pass.
                 self.assertFalse(observe((raw+timing).replace(b'installed=1',b'installed=0'))['register_observation_pass'])
         raw,_,_=fixture(0)

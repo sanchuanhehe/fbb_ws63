@@ -327,3 +327,26 @@ signed SHA256分别`0cb5cdfc745f6a60b3192eca673b778716cd6b0700432f322f05cdea78d4
 音频组件SRAM输入123052B/RW123038B（新增原值快照64B），非SRAM代码/RO143440B；
 不含厂商整个栈、对齐、堆、Host任务栈及Controller EM。未将入口数机械加成系统峰值。
 后续实际Host水位单独报告；8KiB/峰≤7KiB只是阶段余量门槛。
+
+## 首轮原值发现：SED+91不能按安装不变量校验
+
+cf44e9c2的first2首轮`control-first2-g305-20261104-r1`：raw env group80/event28/
+first15、G/T预约28/32、env NSE1、SED100=28、SED156低9位15、SED98=0x1101、
+SED62低13位1都匹配；**SED+91在两端末次快照均为0**。首版工具要求它仍为1，因此
+`first2-original-timing-result.json`的register_pair_pass=false，唯一false检查是
+raw_timing_matches。原报告、原UART和原control FAIL全部保留，不覆盖或改写。
+
+独立核查本机原库对象`abi-secure-rx-layout-20261103-r1/evt_task_gle_iob.c.obj.asm`：
+`evt_task_gle_iob_init_link_param+0x14..0x38`从group/event计算n，将同一n写入
+SED98低字节、SED62低13位、SED91和env346（+0x34明确sb至91）。
+`evt_task_gle_iob_event_start_config_sed+0x48..0x58`在每次事件重新从env346装入
+SED62；这条函数没有重新写SED91。结合两端实际末期值，**初始化等式不等于运行期
+不变量**。这些证据没有识别SED91的确切硬件含义或改写阶段，不能命名剩余次数/超时；
+更不能将它作为组NSE已变为0的证明。其他IMB函数的同偏移写0不是IOB的直接证据。
+
+工具契约据此作明确收窄：NSE一致性仍由env346、SED62及已核实的安装守卫检查；
+SED91仅验证原始u8、保留实际数值，并输出`timing_uninterpreted_fields=['sed91']`。
+它不再提供运行期NSE相等的证明；没有将0伪造为1，也没有放宽其余时隙/代次/角色/
+normal-child检查。原生安装matches()和运行PHY判定未修改，PCM/空口/资源总验收未修改。
+新增模型模拟安装后SED91改变，观察器必须如实保留；解析测试覆盖0/255保留、负数/
+256拒绝，其余字段错配仍拒绝。软件与硬件结果分别记录，不能仅凭修正解析判整体验收。

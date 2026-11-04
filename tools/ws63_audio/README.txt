@@ -2840,6 +2840,9 @@ PCM标准配置表示层：
   追补新记录，历史JSON保持；不能把原总FAIL改成通过。运行上述host测试及
   python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
   具体ABI、存储开销、复现和边界见docs/ws63_audio/native-event-boundaries.md。
+  首轮实测纠正：SED91仅保留原始u8并列入timing_uninterpreted_fields，不能将安装时
+  等于NSE当成末次运行快照不变量。NSE仍比较env346/SED62。旧首轮误判JSON保留，
+  修正后另存结果；不改原control总FAIL、固件、PCM指标或其他字段守卫。
 
 周期SDU服务预算审计（host only）：
   python3 tools/ws63_audio/test_host.py NEW --sanitize
