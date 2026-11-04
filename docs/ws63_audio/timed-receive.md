@@ -72,3 +72,72 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/timed-rx-
 ```
 
 这些软件命令不烧录／复位设备。硬件仍沿用已授权两板应用分区与nRESET，未操作音频外设或逻辑分析仪。
+
+## a68952e8 共享legacy装配路径两板回归
+
+新timed API仍未生产调用；本轮实际运行的是共享append后的**立即交付基线**，
+1440B/10ms/mono、14/13、event27、new1/FT1、60ms缓存。每轮请求3s源，观察45.177／45.162s。
+
+| G/T映射 | 正式RX | 有效sink消费 | RX错误 | 补零 | 回调后取消 | 源提交拒绝 |
+|---|---|---|---|---|---|---|
+| G305/T301 | 291/291 | 287/289 | 5/9 | 7/9 | 4/2 | 0/4 |
+| G301/T305 | 294/300 | 288/298 | 7/0 | 6/0 | 6/2 | 0/0 |
+
+四端fault、内容错误、重复、乱序及公开溢出均0。TX接受=装载=安全退休=Host取回为300/301、300/305。
+所列公开TX/RX、原生队列／在途／DONE、TXPD及缓冲归零，credit回2；正常TERM/ACK及child退休通过窄观察。
+各端首4 CRC／wire／PHY／两域计数／源时间精确见证匹配，但不等同于全帧离线载荷捕获。
+Host栈峰G/T为3220/3192、3192/3192B，8KiB且overflow0；非所有异常／ISR／安全路径上界。
+原control结果两轮均unsupported/FAIL、进程exit1，TX均UNCONFIRMED，完整保存。
+
+原目录`control-timed-rx-g305-20261104-r1/`、`control-timed-rx-g301-20261104-r1/`；
+独立文件名`timed-rx-legacy-result.json`，不覆盖`control-result.json`。
+四次烧录reset_exit／flash_exit均0，镜像哈希匹配上表。当前安装G301=node1、T305=node2且PCM正常停止。
+没有真实timed交付、A/R或校准时延的硬件通过结论，原30ms／99.9%及M0～M5继续未完成。
+硬件与工具证据索引：`artifacts/ws63-audio/timed-rx-hardware-evidence-20261104-r1/index.json`。
+
+## 一次NO_CREDIT的已退休等待证据
+
+G305/T301轮，T301源index298返回NO_CREDIT；同一设备、同一native owner、本轮单流运行中的保留ticket294记录：
+
+| 本板TCXO时间(us) | 事件 |
+|---|---|
+| 6552074 | ticket294原生接受 |
+| 6556362 | 原生装载 |
+| 6570836 | 原生安全退休时间观察 |
+| 6571618 | index298提交尝试，返回NO_CREDIT |
+| 6571712 | 拒绝后快照：tx_used2／credits0 |
+| 6572282 | Host取回ticket294，恢复可复用资源 |
+
+该ticket的原生排队4288us、native hold14474us、DONE→Host取回1446us，合计同ticket驻留20208us；拒绝发生在退休782us后、取回664us前。
+`retired_credit_gap_observation`用显式代次／包长、源合同、原始行及正常退休账关联此交叠。
+residency原行尚未打印其source_generation，工具将sample_stream_generation标为未知；不支持跨stream身份归因。
+它不是全部并发槽状态的原子快照，也不据此解释其余3次拒绝、丢包或RF根因。
+程序取回14ms、按时交付及空口成功继续分开；未知状态不命名为超时或ACK。
+
+下一步优先在真实拥有任务中消除“已退休但生成前未取回”的窗口：用确定性测试在常规poll和
+source之间注入DONE，验证有界完成收集／公开credit更新先于新提交；保留停止、安全、代次与回调重入守卫。
+没有已退休资源时仍返回真实NO_CREDIT，不增加credit／队列、不提前释放INFLIGHT，也不通过重试隐藏拒绝计数。
+跨组14ms持有及其它拒绝仍需原生flush／调度证据；本轮不声称根因全解或资源充分支持new2。
+
+## 拒绝观察器的时间合同纠正
+
+6000f318后`generated_us`是生成函数返回后的观察，旧helper的“差值严格等于index差×period”
+只适用于旧计划时间。四次拒绝的新观测相对绝对计划的滞后分别195/359/199/393us；原索引、
+期限、拒绝和载荷不改。`source_rejection_observation(..., observed_origin=True)`改为核对唯一SOURCE_ORIGIN、
+代次／周期、计划不晚于生成及实际时钟单调；默认nominal合同保持原规则。
+`analyze_control.py`仅按显式`pcm_tx_origin_audit`转发此语义；没有把此helper接入整体成功门槛。
+large诊断本来的control unsupported/FAIL与此helper无关。startup旧nominal观察器不作为新生成时间的证据，
+精确source/native关系使用已验证的`native_tx_origin_observation`。
+
+新增gap工具只报告一个已记录ticket的退休等待交叠，不给PCM通过标志，full_acceptance固定false。
+44项观察器与8项campaign测试通过。两个旧无origin标志的日志用新工具与a68952e8工具复放完全相同；
+更早保存的原报告已有其它诊断字段差异，三个版本总判据均FAIL，原报告不改。
+比较结果和工具版本见`legacy-tool-compatibility.json`，未声称与最早报告逐字节一致。
+
+## 下一步收集边界须区分SDU接收与生成
+
+重新读取标准§6.5.3.2.2，t0定义基于**发送端接收高层递交的SDU**，而不是PCM采样／生成时刻。
+后续应明确绑定本机MAC／Host接入点，分别记录生成完成、公开复制接受、原生SDU接受和装载；
+不能将其中任意两个直接视为同一时刻。现有service模型对ready相位／提交上界的声明是保守输入模式，
+不是“标准要求PCM一定在收集阈值后才生成”的通用结论。应用生成→消费期限仍从真实生成观察核查，
+不能通过改MAC收集边界延长期限。该边界核查、真实时钟映射、定时任务wake、TX窗口／flush和业务AUTO继续推进。

@@ -166,3 +166,5 @@ service-timeline-audit-20261104-r1。实际供给、安全计数、新传机会�
 5ms stereo/30ms、恢复/安全/SLE/长测及M0～M5仍未完成。
 
 2026-11-04 定时接收原语见timed-receive.md：同一有界装配池保留完整SDU，push不回调，按不可变delivery/deadline由任务poll交付；慢回调重读时钟，错误／倒退保留所有权，next_delivery供未来绝对wake。尚无真实协议时钟映射／生产初始化者，不开非零A/R、不把LOCAL目标塞入source reference。完整标准服务与实际AUTO仍未完成。
+
+2026-11-04 收集边界补充：标准6.5.3.2.2以发送端接收高层SDU为t0定义，生成完成／公开复制接受／原生SDU接受须分账。当前ready模式是保守声明，不概括所有标准合法生成模式。后续需把本机实际服务接入点绑定到collect窗口；真实生成到消费期限保持独立。详见timed-receive.md末节及原标准文本2678段起。

@@ -344,6 +344,23 @@ class PlayoutClockObservation(unittest.TestCase):
 
 
 class SourceRejectionObservation(unittest.TestCase):
+    def test_observed_generation_keeps_absolute_schedule_separate(self):
+        from pcm_observation_evidence import source_rejection_observation as check
+        raw=(b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=2 rejected=2 capacity=8 irq=0\n'
+            b'[AUDIOPCM] SOURCE_ORIGIN generation=1 producer_us=995000 origin_us=1000000 pending=0 waiting=0 period_us=10000 lead_us=5000 irq=0\n'
+            b'[AUDIOPCM] SOURCE_REJECT slot=0 generation=1 index=2 period_us=10000 result=-5 generated_us=1020005 attempted_us=1020100 observed_us=1020200 tx_used=2 credits=0 reference_result=-4 producer_us=0 due_us=0 irq=0\n'
+            b'[AUDIOPCM] SOURCE_REJECT slot=1 generation=1 index=3 period_us=10000 result=-5 generated_us=1030017 attempted_us=1030100 observed_us=1030200 tx_used=2 credits=0 reference_result=-4 producer_us=0 due_us=0 irq=0\n'
+            b'[AUDIOPCM] END node=1 rejected=2 rest\n')
+        self.assertFalse(check(raw)['pass']) # historical nominal-clock contract remains strict
+        r=check(raw,observed_origin=True);self.assertTrue(r['pass'],r)
+        self.assertEqual([s['nominal_to_generation_observation_us'] for s in r['rows']],[5,17])
+        for a,b in ((b'SOURCE_ORIGIN ',b'MISSING '),(b'origin_us=1000000',b'origin_us=1000006'),
+                    (b'SOURCE_ORIGIN generation=1',b'SOURCE_ORIGIN generation=2'),
+                    (b'waiting=0',b'waiting=1'),(b'period_us=10000 lead',b'period_us=20000 lead'),
+                    (b'generated_us=1030017',b'generated_us=1019999')):
+            self.assertFalse(check(raw.replace(a,b),observed_origin=True)['pass'],(a,b))
+        with self.assertRaises(ValueError):check(raw,observed_origin=1)
+
     @staticmethod
     def trace():
         return (b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=1 rejected=1 capacity=8 irq=0\n'
@@ -389,6 +406,38 @@ class SourceRejectionObservation(unittest.TestCase):
         for bad in (b'',raw+raw,raw.replace(b'SOURCE_REJECT slot=',b'MISSING slot=')):
             self.assertFalse(check(bad)['pass'])
         self.assertFalse(check(raw,'lead5ms20')['pass'])
+
+
+class RetiredCreditGap(unittest.TestCase):
+    @staticmethod
+    def trace():
+        return SourceOrigin.trace()+(b'[AUDIOPCM] TX_STARTUP_SCOPE parent=2 generation=9 count=4 irq=0\n'
+            b'[AUDIOPCM] TX_RESIDENCY generation=2 samples=9 invalid=0 ticket=9 bytes=1440 event=10 submitted_us=100000 programmed_us=105000 returned_us=106000 collected_us=107000 result=-14 irq=0\n'
+            b'[AUDIOPCM] TX_LEDGER generation=2 valid=1 submitted=9 programmed=9 returned=9 collected=9 cancelled=0 expired=0 security=0 free=2 queued=0 inflight=0 done=0 irq=0\n'
+            b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=1 rejected=1 capacity=8 irq=0\n'
+            b'[AUDIOPCM] SOURCE_ORIGIN generation=9 producer_us=0 origin_us=0 pending=0 waiting=0 period_us=10000 lead_us=5000 irq=0\n'
+            b'[AUDIOPCM] SOURCE_REJECT slot=0 generation=9 index=10 period_us=10000 result=-5 generated_us=106100 attempted_us=106500 observed_us=106600 tx_used=2 credits=0 reference_result=-4 producer_us=0 due_us=0 irq=0\n'
+            b'[AUDIOPCM] END node=1 rejected=1 rest\n')
+    def test_known_returned_ticket_and_stream_are_distinct(self):
+        from pcm_observation_evidence import retired_credit_gap_observation as observe
+        r=observe(self.trace(),2,9,1440);self.assertTrue(r['integrity_pass'],r)
+        self.assertFalse(r['full_acceptance']);self.assertEqual(r['witnesses'],[
+            {'source_index':10,'native_ticket':9,'since_retirement_at_attempt_us':500,
+             'remaining_to_collection_us':500,'native_hold_us':1000,'done_wait_us':1000}])
+        for raw in (self.trace().replace(b'result=-5 ',b'result=-6 '),
+                    self.trace().replace(b'collected_us=107000',b'collected_us=106500')):
+            r=observe(raw,2,9,1440);self.assertTrue(r['integrity_pass']);self.assertEqual(r['witnesses'],[])
+    def test_missing_mixed_or_unsafe_records_cannot_explain_credit(self):
+        from pcm_observation_evidence import retired_credit_gap_observation as observe
+        raw=self.trace()
+        for a,b in ((b'parent=2',b'parent=3'),(b'SOURCE_ORIGIN generation=9',b'SOURCE_ORIGIN generation=2'),
+                    (b'returned_us=106000',b'returned_us=108000'),(b'bytes=1440',b'bytes=320'),
+                    (b'free=2',b'free=1'),(b'irq=0',b'irq=1'),(b'invalid=0',b'invalid=1'),
+                    (b'TX_RESIDENCY ',b'MISSING '),(b'TX_ORIGIN slot=0',b'MISSING slot=0')):
+            r=observe(raw.replace(a,b,1),2,9,1440);self.assertFalse(r['integrity_pass'],(a,b));self.assertEqual(r['witnesses'],[])
+        for bad in (b'',raw+raw):self.assertFalse(observe(bad,2,9,1440)['integrity_pass'])
+        for args in ((True,9,1440),(2,0,1440),(2,9,1000)):
+            with self.assertRaises(ValueError):observe(raw,*args)
 
 
 class RxStateObservation(unittest.TestCase):

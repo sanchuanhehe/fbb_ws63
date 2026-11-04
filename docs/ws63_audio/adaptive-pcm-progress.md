@@ -495,3 +495,5 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 业务候选预算组合：新增audio_iob_business_measure，从实际业务query重新推SDU/周期/分片/事件，统一完整PHY、父窗口、当前槽与每SDU服务期限；逻辑方向显式映射，失败不发布。默认179/大池180 ASan+UBSan、1080独立组合零差异（仅26模型可行）及两SDK编译通过。模型无生产planner调用且被链接GC，signed与6000f318相同，不挪用其硬件结果；A/R定时、多SDU/flush、实际AUTO事务和全部未通过M0～M5继续。详见business-slot-budget.md，goal ACTIVE。
 
 2026-11-04 有界定时RX原语：复用12槽及分片逻辑，持有完整SDU到delivery，缺片／hard-deadline报告LOST；任务逐回调重读时钟、错误保留、绝对目标查询和停止回收。默认180/大池181 ASan+UBSan、两SDK与7栈工具测试通过，SRAM+144B、OPEN2720/构造2880B保持。timed函数未在生产调用且被GC；G instant/载荷原点/本地时钟映射、真实wake仲裁、A/R与多SDU执行及AUTO/M0～M5未完成。见timed-receive.md；goal ACTIVE。
+
+2026-11-04 a68952e8共享legacy装配真机回归：G305/T301正式291/291、消费287/289、T拒绝4；交换G301/T305正式294/300、消费288/298、拒绝0，内容/重复0但RX错误与补零保留。3s源/45.177与45.162s观察，资源0/credit2、正常TERM/ACK；timed API仍GC，原总FAIL及TX未知。T301 index298有ticket294退休782us后仍未Host取回的交叠证据（DONE等待1446us），下一步优先有界完成收集与新生成顺序，不能据此解释其它3次或扩大credit。修正显式observed_origin拒绝观察语义，52工具测试通过，不改整体门槛。见timed-receive.md及timed-rx-hardware-evidence-20261104-r1；goal ACTIVE。

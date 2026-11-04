@@ -426,8 +426,9 @@ def playout_clock_observation(data, enabled, period_us=10000):
     return result
 
 
-def source_rejection_observation(data, policy='half'):
+def source_rejection_observation(data, policy='half', observed_origin=False):
     """Post-rejection task snapshots, not atomic failure/airtime/clock proof."""
+    if type(observed_origin) is not bool:raise ValueError('explicit source clock semantics required')
     scope=re.findall(rb'\[AUDIOPCM\] SOURCE_REJECT_SCOPE records=(\d+) rejected=(\d+) capacity=8 irq=0\r?\n',data)
     names='slot generation index period_us result generated_us attempted_us observed_us tx_used credits reference_result producer_us due_us'.split()
     pattern=rb'\[AUDIOPCM\] SOURCE_REJECT '+b' '.join(k.encode()+rb'=(-?\d+)' for k in names)+rb' irq=0\r?\n'
@@ -436,6 +437,12 @@ def source_rejection_observation(data, policy='half'):
     checks={'one_scope':len(scope)==data.count(b'[AUDIOPCM] SOURCE_REJECT_SCOPE ')==1,
             'complete_records':len(rows)==data.count(b'[AUDIOPCM] SOURCE_REJECT '),
             'bounded_counts':False,'fields':True,'reference':policy in ('half','lead5ms20'),'source_order':True}
+    origin=None
+    if observed_origin:
+        from secure_pcm_evidence import _row
+        origin=_row(data,'SOURCE_ORIGIN','generation origin_us pending waiting period_us irq','PCM')
+        checks['observed_origin_identity']=(not rows or bool(origin and origin['irq']==origin['pending']==origin['waiting']==0 and
+            0<origin['generation']<2**32 and 0<=origin['origin_us']<2**64))
     if len(scope)==len(ends)==1:
         count,total=map(int,scope[0])
         checks['bounded_counts']=count==len(rows)==min(total,8) and total==int(ends[0])<=0xffffffff
@@ -444,14 +451,20 @@ def source_rejection_observation(data, policy='half'):
         checks['fields'] &= (r['slot']==i and 0<r['generation']<=0xffffffff and
             0<=r['index']<=0xffffffff and period in (10000,20000) and
             -13<=r['result']<0 and -13<=r['reference_result']<=0 and
-            0<g<=before<=after<1<<64 and g>=r['index']*period and
+            (0<=g if observed_origin else 0<g) and g<=before<=after<1<<64 and g>=r['index']*period and
             0<=r['tx_used']<=2 and 0<=r['credits']<=2 and r['tx_used']+r['credits']==2)
         if i:
             old=rows[i-1]
             checks['source_order'] &= (r['generation']>=old['generation'] and
                 (r['generation']!=old['generation'] or (r['index']>old['index'] and period==old['period_us'] and
-                    g-old['generated_us']==(r['index']-old['index'])*period)) and
+                    (g>old['generated_us'] if observed_origin else
+                     g-old['generated_us']==(r['index']-old['index'])*period))) and
                 before>=old['observed_us'])
+        if observed_origin and origin:
+            nominal=origin['origin_us']+r['index']*period
+            checks['observed_origin_identity'] &= (origin['generation']==r['generation'] and
+                origin['period_us']==period and nominal<=g and nominal<2**64)
+            r['nominal_to_generation_observation_us']=g-nominal
         lead=5000 if policy=='lead5ms20' else period//2
         checks['reference'] &= policy in ('half','lead5ms20') and (policy!='lead5ms20' or period==20000)
         if r['reference_result']==0:
@@ -466,6 +479,46 @@ def source_rejection_observation(data, policy='half'):
         r['preparation_due_delta_us']=r['due_us']-after if r['reference_result']==0 else None
     return {'pass':all(checks.values()),'checks':checks,'rows':rows,
             'scope':'first eight post-rejection local task snapshots; public pool and producer preparation reference only, not atomic cause, native slot identity, RF opportunity, calibrated E2E or PCM acceptance'}
+
+
+def retired_credit_gap_observation(data,native_generation,stream_generation,pcm_bytes):
+    """Join one retained ticket interval to same-board refusal observations."""
+    from secure_pcm_evidence import _row
+    if (any(type(g) is not int or not 0<g<2**32 for g in (native_generation,stream_generation)) or
+        type(pcm_bytes) is not int or pcm_bytes not in (320,640,1440)):
+        raise ValueError('explicit native/stream generation and supported observation size required')
+    r=_row(data,'TX_RESIDENCY','generation samples invalid ticket bytes event submitted_us programmed_us returned_us collected_us result irq','PCM')
+    ledger=_row(data,'TX_LEDGER','generation valid submitted programmed returned collected cancelled expired security free queued inflight done irq','PCM')
+    scope=_row(data,'TX_STARTUP_SCOPE','parent generation count irq','PCM')
+    rejected=source_rejection_observation(data,observed_origin=True)
+    checks={'unique_records':bool(r and ledger and scope),'owned_generations':False,
+        'retirement_ledger':False,'sample_bounds':False,'source_records':rejected['pass'],
+        'observed_source_contract':native_tx_origin_observation(data,native_generation)['observation_pass']}
+    if r and ledger and scope:
+        checks['owned_generations']=(scope['parent']==r['generation']==ledger['generation']==native_generation and
+            scope['generation']==stream_generation and scope['count']==4 and scope['irq']==r['irq']==ledger['irq']==0 and
+            all(row['generation']==stream_generation for row in rejected['rows']))
+        checks['retirement_ledger']=(ledger['valid']==1 and ledger['free']==2 and
+            ledger['queued']==ledger['inflight']==ledger['done']==0 and
+            0<r['samples']==ledger['returned']==ledger['programmed']<2**32 and
+            ledger['submitted']==ledger['collected']==ledger['returned']+ledger['cancelled']+ledger['expired']+ledger['security'] and
+            all(0<=ledger[k]<2**32 for k in ('submitted','collected','cancelled','expired','security')))
+        checks['sample_bounds']=(r['invalid']==0 and r['bytes']==pcm_bytes and 0<r['ticket']<2**32 and
+            0<=r['event']<65536 and r['result'] in (-14,-9) and
+            0<=r['submitted_us']<=r['programmed_us']<=r['returned_us']<=r['collected_us']<2**64)
+    witnesses=[]
+    if all(checks.values()):
+        for row in rejected['rows']:
+            t=row['attempted_us']
+            if row['result']==-5 and row['tx_used']==2 and row['credits']==0 and r['returned_us']<=t<r['collected_us']:
+                witnesses.append({'source_index':row['index'],'native_ticket':r['ticket'],
+                    'since_retirement_at_attempt_us':t-r['returned_us'],
+                    'remaining_to_collection_us':r['collected_us']-t,
+                    'native_hold_us':r['returned_us']-r['programmed_us'],
+                    'done_wait_us':r['collected_us']-r['returned_us']})
+    return {'scope':'ONE same-device/native-owner sampled programmed-ticket retirement-to-Host-take interval overlapping NO_CREDIT attempts; the residency row lacks its own stream-generation field, so no cross-stream identity claim; post-refusal public snapshots are not atomic full occupancy or proof of RF cause/peer delivery',
+        'integrity_pass':all(checks.values()),'checks':checks,'witnesses':witnesses,
+        'sample':r,'sample_stream_generation':None,'ledger':ledger,'source_rejections':rejected,'full_acceptance':False}
 
 
 def rx_state_observation(data):
