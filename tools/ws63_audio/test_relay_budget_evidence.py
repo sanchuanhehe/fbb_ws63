@@ -1,6 +1,6 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
-from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation
+from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -21,6 +21,32 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_rx_publication_signal_must_follow_descriptor_release(self):
+        addresses={'receive_descriptor':0x100,'ws63_native_work_notify_receive':0x200,'notify':0x300,'signal_locked':0x400}
+        def fn(name,calls):
+            start=addresses[name]
+            return f'{start:x} <'+name+'>:\n'+''.join(f' {start+4*i:x}: 00000000  jal ra,{addresses.get(s,0x800):x} <{s}>\n' for i,s in enumerate(calls))+'\n'
+        raw=fn('receive_descriptor',['memcpy_s','em_free_gle_rx_desc','ws63_native_work_notify_receive'])
+        raw+=fn('ws63_native_work_notify_receive',['notify'])+fn('notify',['signal_locked'])+fn('signal_locked',['LOS_EventWrite'])
+        self.assertTrue(all(linked_rx_notification(raw)['checks'].values()))
+        for before,after in (('<em_free_gle_rx_desc>','<missing>'),('<LOS_EventWrite>','<fsm_event_func_external>'),('<notify>','<missing>')):
+            with self.assertRaises(ValueError):linked_rx_notification(raw.replace(before,after,1))
+        reversed_order=fn('receive_descriptor',['ws63_native_work_notify_receive','em_free_gle_rx_desc'])+raw[raw.index('200 <ws63_native_work_notify_receive>'):]
+        with self.assertRaises(ValueError):linked_rx_notification(reversed_order)
+        outlined=('100 <receive_descriptor>:\n'
+            ' 100: 00000000 beqz a0,110 <receive_descriptor+0x10>\n'
+            ' 104: 00000000 jal ra,120 <receive_descriptor+0x20>\n'
+            ' 108: 00000000 jal ra,200 <ws63_native_work_notify_receive>\n'
+            ' 10c: 00008067 ret\n'
+            ' 110: 00000000 jal ra,120 <receive_descriptor+0x20>\n'
+            ' 114: 00008067 ret\n'
+            ' 120: 00000000 mv a0,s1\n'
+            ' 124: 00000000 j 800 <em_free_gle_rx_desc>\n\n')+raw[raw.index('200 <ws63_native_work_notify_receive>'):]
+        self.assertEqual(len(linked_rx_notification(outlined)['release_outlines']),1)
+        with self.assertRaises(ValueError):linked_rx_notification(outlined.replace('mv a0,s1','mv a1,s1'))
+        # Same-name SDK statics must not substitute for the actual target.
+        self.assertTrue(all(linked_rx_notification(outlined+'900 <notify>:\n 900: 00000000 jal ra,800 <osal_printk>\n')['checks'].values()))
+
     def test_due_pass_scope_and_unexercised_counter(self):
         raw=line('DUE_SERVICE',generation=19,checks=100,runs=3,busy=0,errors=0,max_us=250,irq=0).encode()
         self.assertTrue(due_service_observation(raw,19)['exercised'])
@@ -93,6 +119,10 @@ class RelayBudget(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':due,'b':due}),(10000,1440,False))
         for bad in (dict(due,pcm_due_service_experiment=1),dict(due,pcm_due_service_experiment=False)):
             with self.assertRaises(ValueError):campaign_profile({'a':due,'b':bad})
+        rx=dict(b,pcm_rx_notification_audit=True)
+        self.assertEqual(campaign_profile({'a':rx,'b':rx}),(10000,1440,False))
+        for bad in (dict(rx,pcm_rx_notification_audit=1),dict(rx,pcm_rx_notification_audit=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':rx,'b':bad})
 
     def test_link_witness_requires_getters_clocks_and_no_setter(self):
         def fn(name,calls):

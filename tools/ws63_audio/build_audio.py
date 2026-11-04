@@ -962,6 +962,8 @@ def main():
             (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
+        from relay_budget_evidence import linked_rx_notification
+        (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
@@ -1049,6 +1051,7 @@ def main():
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_due_service_experiment':a.pcm_due_service,
+        'pcm_rx_notification_audit':a.pcm_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,

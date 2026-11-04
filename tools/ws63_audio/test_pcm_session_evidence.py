@@ -280,6 +280,20 @@ class TxCreditEvidence(unittest.TestCase):
                         (b'control_signals=1',b'control_signals=-1'),(b'signals=5 ',b'signals=4 ')):
             self.assertFalse(tx_notification_checks(data.replace(old,new))['pass'],(old,new))
 
+    def test_rx_publication_wakes_are_separate_from_tx_retirement(self):
+        from pcm_session_evidence import rx_notification_checks
+        data=(self.trace()+b'[AUDIO] tx_completion_notify=0\n'+
+            b'[AUDIOPCM] TX_WAKE signals=6 wakes=3 rearms=1 timeouts=7 errors=0 posted=9 executed=8 coalesced=1 context_errors=0 irq=0\n'+
+            b'[AUDIOPCM] RX_WAKE signals=2 irq=0\n'+b'[AUDIOPCM] RX_NATIVE queued=2 used=0 irq=0\n'+
+            b'[AUDIOPCM] TX_OUTCOME completed=0 unconfirmed=3 expired=1 cancelled=1 failed=0 irq=0\n'+
+            b'[AUDIOPCM] END node=1 fault=0 submitted=5 skipped=0 rejected=0 received=2 bad=0 duplicate=0 sent=0 tx_error=5 consumed=2 zero=3 irq=0\n')
+        r=rx_notification_checks(data);self.assertTrue(r['observation_pass'],r);self.assertTrue(r['exercised'])
+        self.assertEqual(r['combined_notification']['outcomes'][0]['unconfirmed'],3)
+        for before,after in ((b'RX_WAKE signals=2',b'RX_WAKE signals=3'),(b'queued=2 used',b'queued=1 used'),
+            (b'used=0',b'used=1'),(b'signals=6 wakes',b'signals=4 wakes'),(b'RX_WAKE signals=2 irq=0\n',b'')):
+            self.assertFalse(rx_notification_checks(data.replace(before,after))['observation_pass'],before)
+        self.assertFalse(rx_notification_checks(data+b'[AUDIOPCM] RX_WAKE signals=2 irq=0\n')['observation_pass'])
+
 
 class RxPhaseEvidence(unittest.TestCase):
     def trace(self):

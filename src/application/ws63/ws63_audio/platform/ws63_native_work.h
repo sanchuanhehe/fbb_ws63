@@ -20,6 +20,7 @@ typedef struct {
     uint32_t submit_signals;
     uint32_t deadline_signals;
     uint32_t control_signals;
+    uint32_t receive_signals;
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
@@ -32,6 +33,9 @@ audio_result ws63_native_work_stop(void);
  * Host functional enqueue still occurs ONLY in task through kick(). */
 audio_result ws63_native_work_signal_enable(void);
 void ws63_native_work_notify(void); /* native TX retirement only */
+/* Owned native RX has finished copying, published its queue slot and released
+ * the descriptor. IRQ-safe event only; no Host enqueue/application callback. */
+void ws63_native_work_notify_receive(void);
 void ws63_native_work_notify_control(void); /* task-only copied control event/request, not TX */
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
 void ws63_native_work_notify_submission(void); /* task-only successful admission */

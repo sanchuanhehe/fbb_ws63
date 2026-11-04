@@ -391,6 +391,17 @@ def audit(build, out):
             'normal_public':['ws63_audio_control_poll','audio_pcm_endpoint_service_due','audio_ws63_host_poll','audio_poll'],
             'absolute_rearm':['ws63_audio_control_poll','audio_pcm_endpoint_service_due','arm_stream_deadline','ws63_native_deadline_at'],
         }.items()}
+    if 'ws63_native_work_notify_receive' in available:
+        names=['receive_descriptor','ws63_native_work_notify_receive','notify','signal_locked','LOS_EventWrite']
+        chosen=[r for r in rows if r['name']==names[0]];problem=None
+        if len(chosen)!=1:problem='ambiguous/missing notification root'
+        else:
+            for name in names[1:]:
+                targets={e['target'] for e in chosen[-1]['edges'] if e['symbol']==name}
+                matches=[r for r in rows if r['name']==name and r['address'] in targets]
+                if len(matches)!=1:problem='ambiguous/missing actual notification callee: '+name;break
+                chosen.append(matches[0])
+        report['rx_notification_path']=dict(error=problem) if problem else path_evidence(chosen,names)
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

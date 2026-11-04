@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+下一供给修复见[rx-task-wake.md](rx-task-wake.md)：原生完整copy→queue publish→free后
+才设置原固定event，不再仅依赖TX／timer／fallback。211/212模型、274证据工具与两SDK
+通过，软件提交时硬件待测；IRQ成本／post干扰仍须实测，不提升SERVICE或AUTO证明。
+due-service保留隔离对照但本候选关闭；原2ms／RF／priority／缓存保持。
+
 dbb85283三轮到期服务：G305重复／G301交换，G dispatch late1/3/5、late push各1仍
 失败，G tail runs全部0；T11次tail最大1718us，不能称G修复。1816源job最大2935us、
 overrun0，但完整callback可3153us。priority0 task／timeout重叠的完整干扰仍未知。

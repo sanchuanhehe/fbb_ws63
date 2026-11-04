@@ -285,11 +285,13 @@ static void notify(unsigned source)
         ++work.stats.signals;if(source==1)++work.stats.submit_signals;
         if(source==2)++work.stats.deadline_signals;
         if(source==3)++work.stats.control_signals;
+        if(source==4)++work.stats.receive_signals;
         work.dirty=1;signal_locked();
     }
     osal_irq_restore(key);
 }
 void ws63_native_work_notify(void) { notify(0); }
+void ws63_native_work_notify_receive(void) { notify(4); }
 void ws63_native_work_notify_deadline(void) { notify(2); }
 static void notify_task(unsigned source)
 {

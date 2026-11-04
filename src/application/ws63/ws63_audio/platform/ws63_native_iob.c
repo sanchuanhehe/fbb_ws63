@@ -7,6 +7,7 @@
  * It does NOT fabricate SDU sequence/status from diagnostic payload bytes.
  * Standard DLI/ISO adaptation remains above the raw native receive boundary. */
 #include "ws63_native_iob.h"
+#include "ws63_native_work.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -484,6 +485,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         ++stats.stale_rx;em_free_gle_rx_desc(index);++stats.released;return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);
+    unsigned published=0;
     uint32_t data_offset=em_get_rx_buff_offset(pd[34]);
     const uint8_t *env=b->env;
     if ((status&0x3b3f) || env[265] || !length || length>AUDIO_MAX_SDU ||
@@ -539,8 +541,13 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
 #endif
         head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
+        published=1;
     }
     em_free_gle_rx_desc(index); stats.released++;
+    /* Storage and descriptor ownership are settled before making the Host
+     * runnable. The existing one-waiter event is bounded and coalesces; all
+     * enqueue and formal PCM/application work remain on the owning task. */
+    if(published)ws63_native_work_notify_receive();
 }
 
 void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,uint16_t event_count)

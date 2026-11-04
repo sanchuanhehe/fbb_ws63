@@ -155,9 +155,16 @@ def tx_notification_checks(data):
             'one_task_snapshot':len(wakes)==data.count(b'[AUDIOPCM] TX_WAKE ')==1,
             'one_outcome_snapshot':len(results)==data.count(b'[AUDIOPCM] TX_OUTCOME ')==1,
             'wake_accounting':False,'public_outcome_accounting':False}
+    receive=None
+    if b'[AUDIOPCM] RX_WAKE ' in data:
+        from secure_pcm_evidence import _row
+        receive=_row(data,'RX_WAKE','signals irq','PCM')
+        native=_row(data,'RX_NATIVE','queued irq','PCM')
+        checks['receive_notification_accounting']=bool(receive and native and receive['irq']==native['irq']==0 and
+            0<=receive['signals']==native['queued']<2**32)
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
-        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0) and
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0)+(receive['signals'] if receive else 0) and
             0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
             w['posted']>=w['executed']>0)
     if len(results)==len(ends)==1:
@@ -179,7 +186,20 @@ def tx_notification_checks(data):
     result={'pass':all(checks.values()),'checks':checks,'wakes':wakes,'outcomes':results,
             'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
     if delays:result['public_delays']=delays
+    if receive is not None:result['receive_notification']=receive
     return result
+
+
+def rx_notification_checks(data):
+    """New-image RX publication signal ledger, not delivery or timing proof."""
+    from secure_pcm_evidence import _row
+    receive=_row(data,'RX_WAKE','signals irq','PCM');native=_row(data,'RX_NATIVE','queued used irq','PCM')
+    ledger=tx_notification_checks(data)
+    passed=bool(receive and native and receive['irq']==native['irq']==native['used']==0 and
+        0<=receive['signals']==native['queued']<2**32 and ledger['pass'])
+    return dict(scope='RX publication/event and combined signal accounting only, not successful application frames or timing bound',
+        observation_pass=passed,record=receive,native=native,combined_notification=ledger,
+        exercised=bool(passed and receive['signals']>0),full_acceptance=False)
 
 
 def deadline_observation(data):

@@ -3072,3 +3072,18 @@ The runtime report adds counters, not accepted frame counts or a bound proof.
 Run: original complete relay build command + --pcm-due-service
 Test: python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
 Detailed contract, evidence, memory, reproducibility: docs/ws63_audio/due-service.md.
+
+Owned RX publication notification (2026-11-05)
+---------------------------------------------
+Formal component now signals the existing fixed event AFTER successful bounded
+copy, queue publication and descriptor release. No new CLI capability switch.
+No enqueue/heap/application ISR logic. RX_WAKE is a separate global signal
+ledger, included in combined TX_WAKE total but never counted as TX completion.
+Existing build_audio (manifest pcm_rx_notification_audit), serial_flash and
+control_campaign entry points are reused. This revision is paired strictly.
+  python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy PHY_JSON > NEW_REPORT
+  python3 -m unittest discover -s tools/ws63_audio -p test_pcm_session_evidence.py
+Parser checks raw queue/signal accounting and preserves old reports without the
+new tag. Uses Python stdlib/current manifest/UART; offline only. Build/tests
+write artifacts; serial_flash/campaign DO flash/reset devices. No quality or
+latency acceptance from notification counts. Details: docs/ws63_audio/rx-task-wake.md.

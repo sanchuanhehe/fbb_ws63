@@ -9,6 +9,15 @@ uint16_t g_em_comm_sed_offset=64;
 uint8_t g_em_gle_rx_desc_count=6,g_em_comm_rx_buff_count=6,g_max_nb_active_link=16;
 static uint8_t env[368],parent[368],lm[128],payload[7],expected[AUDIO_MAX_SDU];
 static unsigned nesting,in_irq,freed,callbacks,msg_freed,fallback,step,queued,allocation_failure;
+static unsigned receive_notifications;
+static uint32_t freed_queue,freed_released;
+void ws63_native_work_notify_receive(void)
+{
+    ws63_native_stats s;ws63_native_iob_stats(&s);
+    assert(nesting && s.used && s.queued==receive_notifications+1 &&
+        s.queued==freed_queue && s.released==freed_released+1);
+    ++receive_notifications; /* fake notification never invokes the RX callback */
+}
 uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==3 && rx==1 && nesting);return UINT64_C(0x123456789); }
 static unsigned acked,ack_fallback,rx_termination,rx_fallback;
 static unsigned stop_requests;static uint32_t stop_event;
@@ -86,6 +95,7 @@ uint16_t em_get_rx_buff_offset(uint8_t i) { assert(i<6); return rx_offset; }
 uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i) { assert(h==3 && i<6); return length; }
 void em_free_gle_rx_desc(uint8_t i)
 {
+    ws63_native_stats s;ws63_native_iob_stats(&s);freed_queue=s.queued;freed_released=s.released;
     assert(i<6); uint8_t *p=ws63_test_em+g_em_gle_rx_desc_offset+72*i;
     assert(p[3]&0x80); p[3]&=0x7f; freed++;
     size_t n=rx_offset<=g_em_size ? g_em_size-rx_offset : 0;
@@ -213,7 +223,7 @@ int main(void)
     assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_OK);
     assert(observation.generation==11 && observation.coarse==0x3f781234 && !observation.fine && observation.status==0x8000);
     length=320;
-    interrupt_feed();assert(freed==1 && !callbacks);
+    interrupt_feed();assert(freed==1 && !callbacks && receive_notifications==1);
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK);
     assert(flow.queued==1 && !flow.dequeued && !flow.polls && flow.first_queue_us==1000);
@@ -228,9 +238,9 @@ int main(void)
     assert(flow.first_admit_us==flow.first_dequeue_us && !flow.stale && !flow.last_gate);
 #endif
     length=AUDIO_MAX_SDU;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
-    ws63_native_stats s;ws63_native_iob_stats(&s);assert(s.used==12 && s.overflow==1 && freed==14);
+    ws63_native_stats s;ws63_native_iob_stats(&s);assert(s.used==12 && s.overflow==1 && freed==14 && receive_notifications==13);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==13);
-    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(freed==15);ws63_native_iob_stats(&s);assert(s.invalid==1);
+    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(freed==15 && receive_notifications==13);ws63_native_iob_stats(&s);assert(s.invalid==1);
     length=320;uint8_t msg[26]={0};msg[12]=3;msg[22]=0x40;msg[23]=1;
     fill();assert(__wrap_hci_gle_rx_icb_data(msg,324)==0 && msg_freed==1 && freed==16);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==14);

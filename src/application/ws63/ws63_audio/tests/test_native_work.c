@@ -214,9 +214,10 @@ int main(void)
     assert(ws63_native_work_signal_enable()==AUDIO_OK);
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
     unsigned old_posts=posts;
-    irq=1;ws63_native_work_notify();ws63_native_work_notify();
+    irq=1;ws63_native_work_notify();ws63_native_work_notify_receive();
     assert(ws63_native_work_wait()==AUDIO_E_CONTEXT);irq=0;
     assert(posts==old_posts && event_writes==2);
+    ws63_native_work_get_stats(&s);assert(s.receive_signals==1);
     assert(ws63_native_work_wait()==AUDIO_OK);
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
     stop_in_callback=0;signal_in_callback=1;

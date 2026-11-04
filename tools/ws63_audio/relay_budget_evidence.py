@@ -75,6 +75,40 @@ def due_service_observation(data,stream):
         observation_pass=valid,record=row,exercised=bool(valid and row['runs']>0),full_acceptance=False)
 
 
+def linked_rx_notification(assembly):
+    from stack_audit import instructions
+    def actual_callee(code,name):
+        calls=[arg for _,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
+        if len(calls)!=1:raise ValueError('one actual callee required: '+name)
+        m=re.search(r'(?:^|,)([0-9a-f]+) <',calls[0]);address=m[1] if m else ''
+        definitions=re.findall(r'^0*'+address+r' <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+        if len(definitions)!=1:raise ValueError('selected callee not found: '+name)
+        return instructions(definitions[0])
+    receive=_body(assembly,'receive_descriptor');notify=_body(assembly,'ws63_native_work_notify_receive')
+    # Other SDK objects have private functions named notify too. Follow the
+    # actual target address, never pick the first same-name static function.
+    common=actual_callee(notify,'notify');signal=actual_callee(common,'signal_locked')
+    publish=_sites(receive,'ws63_native_work_notify_receive');release=_sites(receive,'em_free_gle_rx_desc');outlines=[]
+    # GCC shares descriptor free through a two-instruction local trampoline:
+    # mv a0,sN; tail em_free_gle_rx_desc. Count actual ra callers as barriers,
+    # because the generic intraprocedural CFG deliberately resumes after jal.
+    if len(release)==1 and len(receive)>=3 and receive[-1][0]==release[0] and receive[-1][1] in ('j','j16','tail') and \
+        receive[-2][1]=='mv' and re.fullmatch(r'a0,s\d+',receive[-2][2]) and receive[-3][1] in ('j','j16','ret','popret'):
+        target=receive[-2][0]
+        calls=[a for a,op,arg in receive if op=='jal' and re.fullmatch(r'ra,'+format(target,'x')+r' <receive_descriptor\+0x[0-9a-f]+>',arg)]
+        if len(calls)==2:
+            outlines=[dict(target=target,release=release[0],callers=calls)];release=calls
+    checks=dict(one_publication_signal=len(publish)==1,
+        release_dominates_signal=bool(publish and release and not _reachable(receive,receive[0][0],publish[0],set(release))),
+        signal_uses_existing_event=bool(_sites(notify,'notify')) and len(_sites(common,'signal_locked'))==1,
+        signal_no_enqueue_allocation_or_app=all(not any(op=='jalr' or re.search(r'<[^>]*(?:alloc|printk|fsm_event)[^>]*>',arg)
+            for _,op,arg in code) for code in (notify,common,signal)),
+        fixed_event_write=bool(_sites(signal,'LOS_EventWrite')))
+    if not all(checks.values()):raise ValueError('RX notification link witness failed: '+repr(checks))
+    return dict(scope='selected copy/release/event call edges; not full ISR bound or application/RF acceptance',checks=checks,
+        logical_release_sites=release,release_outlines=outlines,full_acceptance=False)
+
+
 def relay_budget_observation(data,parent,stream):
     base=r1_failure_observation(data,parent,stream)
     sf='result version relay_tid host_tid relay_initial_priority host_initial_priority relay_priority host_priority waits clock_errors saturated irq'
