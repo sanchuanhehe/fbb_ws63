@@ -1545,3 +1545,11 @@ wire/PHY/正常child观察一致，原总unsupported/FAIL不变；Host3108/3080�
 V7不是新能力/AUTO，接着分离first_offset/event跨度及服务预算，再补多SDU/组安全计数、
 flush/期限和实际业务planner初选/运行切换；原99.9%/30ms/恢复/安全/SLE/长测未完成。
 详见native-rx-events.md角色交换节及pcm1440-wide-event-swap-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 独立方向预算诊断：V8=17/13、V9=13/17，两者event30及G/T预约30/34相同，
+用于分离first_offset与总跨度，不开放支持/AUTO能力。CLI与原V7 wide互斥且保留旧语义；
+单一FIRST/SECOND配置贯穿提案、peer/plan/native，父保护及失败不发布保持。默认147/
+大池148 ASan+UBSan组、96工具测试、四端诊断SDK及三份基线SDK通过，旧V7/V6/320B
+signed哈希及三份旧硬件JSON均不变。OPEN2608B/SRAM122988B未增加；未烧录新诊断。
+先提交后当前G301/T305分别短测，主目标仍双声道5ms/30ms/业务AUTO及完整M0～M5。
+详见native-event-boundaries.md及pcm1440-direction-margins-evidence-20261104-r1，goal ACTIVE。

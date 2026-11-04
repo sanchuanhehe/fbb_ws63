@@ -22,14 +22,58 @@ def samples20(raw,node,deferred=False):
     return re.sub(rb'SAMPLE seq=(\d+) frame=(\d+) bytes=320 crc=[0-9a-f]{8}',convert,raw)
 
 
+def high_pcm_build():
+    f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
+       'signed_samples':1,'little_endian':1}
+    return {'pcm_session_audit':True,'pcm_1440_session_experiment':True,'pcm_1440_pool_experiment':True,
+       'pcm_pool_capacity_bytes':1440,'pcm_psk4m_experiment':True,'pcm_secure_experiment':True,
+       'pcm_tx_align4_experiment':True,'pcm_layout_capture_experiment':True,'parent_fresh_pair_experiment':True,
+       'pcm_period_us':10000,'pcm_sdu_bytes':1440,'pcm_20ms_experiment':False,'pcm_format':f}
+
+
 class ProfileTest(unittest.TestCase):
+    def test_one_direction_margins_have_same_total_but_distinct_identity(self):
+        from pcm_profile import event_margin
+        a=high_pcm_build();a['pcm_1440_event_margin']='first'
+        b=dict(a,pcm_1440_event_margin='second')
+        for mode,expected in (('first',(17,13)),('second',(13,17))):
+            build=dict(a,pcm_1440_event_margin=mode)
+            self.assertEqual(event_margin(build),mode)
+            self.assertEqual(campaign_profile({'a':build,'b':build}),(10000,1440,False))
+            wire=expected_wire(10000,psk4m=True,pcm1440=True,margin_mode=mode)
+            v=int.from_bytes(wire,'little')
+            self.assertEqual(int.from_bytes(wire[8:10],'little'),30)
+            self.assertEqual(((v>>326)&511,(v>>335)&511),expected)
+        first=int.from_bytes(expected_wire(10000,psk4m=True,pcm1440=True,margin_mode='first'),'little')
+        second=int.from_bytes(expected_wire(10000,psk4m=True,pcm1440=True,margin_mode='second'),'little')
+        mask=((1<<18)-1)<<326
+        self.assertEqual(first&~mask,second&~mask)
+        with self.assertRaises(ValueError):campaign_profile({'a':a,'b':b})
+        for change in ({'pcm_1440_event_margin':True},{'pcm_1440_event_margin':None},
+            {'pcm_1440_event_margin':'invalid'},{'pcm_1440_wide_event_experiment':True},
+            {'pcm_1440_session_experiment':False}):
+            bad=dict(a,**change)
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        self.assertEqual(event_margin({}),'none')
+        self.assertEqual(event_margin({'pcm_1440_wide_event_experiment':True}),'both')
+        with self.assertRaises(ValueError):expected_wire(1,margin_mode='first')
+        with self.assertRaises(ValueError):expected_wire(1,psk4m=True,pcm1440=True,wide_event=True,margin_mode='second')
+
+    def test_direction_margin_cli_rejects_missing_scope_or_competing_selection(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for args in (['--pcm-1440-event-margin','first'],['--pcm-1440-event-margin','second'],
+            ['--pcm-1440-wide-event','--pcm-1440-event-margin','first'],
+            ['--pcm-1440-event-margin','both']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                 patch('sys.argv',['build_audio','unused',*args]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:build_audio.main()
+                self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_wide_event_is_explicit_diagnostic_and_legacy_wire_stays_exact(self):
-        f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
-           'signed_samples':1,'little_endian':1}
-        b={'pcm_session_audit':True,'pcm_1440_session_experiment':True,'pcm_1440_pool_experiment':True,
-           'pcm_pool_capacity_bytes':1440,'pcm_psk4m_experiment':True,'pcm_secure_experiment':True,
-           'pcm_tx_align4_experiment':True,'pcm_layout_capture_experiment':True,'parent_fresh_pair_experiment':True,
-           'pcm_period_us':10000,'pcm_sdu_bytes':1440,'pcm_20ms_experiment':False,'pcm_format':f}
+        b=high_pcm_build();f=b['pcm_format']
         wide=dict(b,pcm_1440_wide_event_experiment=True)
         self.assertEqual(campaign_profile({'a':wide,'b':wide}),(10000,1440,False))
         for expected in ({'a':b,'b':wide},{'a':dict(wide,pcm_1440_wide_event_experiment=1),'b':wide},
@@ -55,12 +99,7 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
 
     def test_1440_session_needs_full_format_and_matching_dependencies(self):
-        f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
-           'signed_samples':1,'little_endian':1}
-        b={'pcm_session_audit':True,'pcm_1440_session_experiment':True,'pcm_1440_pool_experiment':True,
-           'pcm_pool_capacity_bytes':1440,'pcm_psk4m_experiment':True,'pcm_secure_experiment':True,
-           'pcm_tx_align4_experiment':True,'pcm_layout_capture_experiment':True,'parent_fresh_pair_experiment':True,
-           'pcm_period_us':10000,'pcm_sdu_bytes':1440,'pcm_20ms_experiment':False,'pcm_format':f}
+        b=high_pcm_build();f=b['pcm_format']
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
         self.assertEqual(format_contract(b),f);self.assertEqual(dimensions(10000),320)
         flow=dict(b,pcm_native_rx_flow_observation=True)

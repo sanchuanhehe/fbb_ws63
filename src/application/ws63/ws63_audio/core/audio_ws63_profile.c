@@ -14,11 +14,11 @@
 /* Explicit PSK4M v5 row: standard frame2/MCS10,16:1 pilot,CRC24,
  *331B including MIC ->349.25us, rounded350us;125us gap ->4 slots.
  * Isolated1440B v6:1451B including MIC ->1403.25us, rounded1404us;
- *125us gap ->13 slots/direction. V7 only adds4 diagnostic slots each;
+ *125us gap ->13 slots/direction. V7/8/9 add4 slots in selected directions;
  * the standard airtime result stays1404us. No RF capacity or AUTO claim. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
-    .event_interval=2u*AUDIO_WS63_DIRECTION_SLOTS,.events=1,.slot=4,.receiver_order=1,
+    .event_interval=AUDIO_WS63_FIRST_SLOTS+AUDIO_WS63_SECOND_SLOTS,.events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,
     .first_frame=AUDIO_WS63_FRAME,.second_frame=AUDIO_WS63_FRAME,
     .first_bw=AUDIO_WS63_BANDWIDTH,.second_bw=AUDIO_WS63_BANDWIDTH,
@@ -26,7 +26,7 @@ static const audio_iob_wire baseline={
     .first_sdu=AUDIO_WS63_PCM_BYTES,.second_sdu=AUDIO_WS63_PCM_BYTES,
     .first_period_us=AUDIO_WS63_PCM_PERIOD_US,.second_period_us=AUDIO_WS63_PCM_PERIOD_US,
     .first_pdu=AUDIO_WS63_PCM_PDU_BYTES,.second_pdu=AUDIO_WS63_PCM_PDU_BYTES,
-    .first_max_time=AUDIO_WS63_DIRECTION_SLOTS,.second_max_time=AUDIO_WS63_DIRECTION_SLOTS,
+    .first_max_time=AUDIO_WS63_FIRST_SLOTS,.second_max_time=AUDIO_WS63_SECOND_SLOTS,
     .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
     .first_crc=0x555555,.second_crc=0x555555,.first_feedback=26,.second_feedback=7
 };

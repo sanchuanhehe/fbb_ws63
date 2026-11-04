@@ -1,0 +1,112 @@
+# 1440B双向事件边界的独立方向对照
+
+2026-11-04，前序cd660324；不是新支持能力、AUTO或根因关闭声明。
+当前主目标仍48k24紧凑双声道5ms、4MHz加密双向、准备完成到数字消费30ms及业务AUTO。
+本页只处理其1440B mono10ms中间通路的时间预算证据，原M0～M5和失败不变。
+
+## 已验证的起点与未知项
+
+详见[native-rx-events.md](native-rx-events.md)及其中索引：
+
+- V6（13/13槽）在两个角色映射均持续G缺RX，正式G只0～1帧；检查复制/Host准入后仍失败。
+- 受检EM复制使长RX回调采样跨度约500us降至约280us，但未修复V6持续双向。
+- V7（17/17槽）两种角色映射都完成请求3s双向，正式295/291和299/300，内容/重复0；
+  原生错误、补零、消费差额及未校准时延保留，不算99.9%/30ms/长测通过。
+- V7同时移动first_offset并扩大总事件，无法区分是哪一个因素改变结果。
+- 同板原生label→RX时标随4槽移动500us，只是相对观测，尚未确定精确空口边界。
+  不能据此宣称DMA/收发转向硬件定时或tick编码错误。
+
+固定Controller仍SHA256
+`017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f`。
+复用`abi-pcm1440-event-budget-20261104-r1`的精确对象段/命令/哈希，不重复拆库。
+原生init_sed将env74/76安装到SED156低9bit/SED100；create_es_task将env104/108乘125
+交给ES时长请求。它们是不同消费者，静态写入不构成射频时序证明。
+
+## 本次受控矩阵
+
+125us/槽；第一方向是无线G→T，与应用服务端/客户端及物理板号分开。
+各行保持group80、event_count1、new1/flush1、1440B/10ms、4MHz/MCS10/pilot16、CRC24/
+MIC4、双credit、60ms缓存、标准PCM内容及超时不变；没有调试器改anchor/环境结构。
+
+| 行 | 第一/第二方向槽数 | first_offset | event/占用 | 外层G/T预留槽 | 选择 |
+|---|---|---:|---|---|---|
+| V6对照 | 13/13 | 13 | 26 / 3250us | 26/30 | 不选margin |
+| V7对照 | 17/17 | 17 | 34 / 4250us | 34/38 | 保留`--pcm-1440-wide-event` |
+| V8诊断 | 17/13 | 17 | 30 / 3750us | 30/34 | `--pcm-1440-event-margin first` |
+| V9诊断 | 13/17 | 13 | 30 / 3750us | 30/34 | `--pcm-1440-event-margin second` |
+
+V8/V9总跨度与外层预留相同，第一偏移相差500us，数据方向预算交换；不从裸字节率
+线性外推airtime。标准完整帧计算仍1404us/方向，额外槽只是诊断余量。
+候选仍受完整父连接占用、相位、前1000/后500us保护、周期整除、容量、安全和实时发布
+复核约束。没有为实验放宽任何边界。
+
+比较解释必须受真实结果限制：若V8和V9结果不同，只能支持本组参数下方向位置/预算相关，
+不能立即确定是哪条硬件微观定时；若都改善，优先调查总跨度；若都不改善而V7可工作，
+需要核查更大跨度或两方向余量的组合。任何结论均需保留实际正式回调/丢弃/资源结果，
+不把控制器完成、原始快照或模型当作接收成功。
+
+## 单一配置与兼容入口
+
+`core/audio_ws63_profile`分开FIRST_SLOTS与SECOND_SLOTS，提案的event取两者之和；
+同一wire继续进入peer严格编码比较、plan和native config。对等格式仍对称，只有隔离
+诊断时间预算不对称；不放开任意组合，也不以相同总跨度当成同一已接受事务。
+没有修改原生计数器、PHY、安全密钥、RX所有权、任务回调或资源退休实现。
+
+CLI旧wide与新direction-margin互斥，均要求完整显式1440B依赖。CMake在全部component
+源码追加结束后统一宏，头文件拒绝非法值及冲突。每次构建显式清零未选环境变量。
+新manifest/campaign保存`pcm_1440_event_margin=none/first/second/both`，与旧wide bool
+交叉核对。旧记录缺新字段按原bool读取；未知/混合/矛盾值在设备操作前拒绝。
+
+既有`pcm_profile.py`统一元数据选择及独立wire打包，`phy_evidence.py`只按明确选项检查
+对应向量，不从UART猜测margin。V8/V9即使总长相同也不能互相通过。旧V6失败和两种V7
+硬件结果用新工具复放，JSON逐字段相同，原始报告不覆盖。
+
+## 主机验证、构建与复现
+
+主机默认147/147、大池148/148 ASan+UBSan组通过。四个独立完整core复用相同测试源码，
+实际走PCM能力/CONFIGURE、提案/peer、双G/T native翻译、公开复制/回调/消费和停止模型；
+检查第一/第二TX/RX预算映射、native first/event/reservation计划，逐行拒绝其他profile。
+父后保护恰好500us的完整事件可接受，再加1tick必须RESOURCE且输出plan逐字节不变。
+原T提前量、前保护、安全拒绝以及过小单方向airtime拒绝仍覆盖。模型原生/空口为stub，
+不计硬件或完整峰值。无新增ISR打印、堆/任务/PCM池或逐帧日志。
+
+96工具测试通过（profile31、PHY9、RX10、campaign8、observation38）：等总长方向交换
+的逐位wire差异、显式配置一致性、混用/矛盾/类型/依赖/CLI副作用拒绝、旧bool回放均覆盖。
+既有完整session命令只替换最后的margin选项；serial_flash会烧录复位，control_campaign
+会复位并录制，沿用授权；build/test/audit/只读JSON复放不访问设备。
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+python3 -m unittest discover -s tools/ws63_audio -p test_pcm_profile.py
+python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > NEW.json
+```
+
+固件与硬件结果在下续记录；构建未结束时不预先记通过。最终多SDU/组39bit安全/flush/
+逐帧期限、实际业务planner初选/生效事务/自动切换、安全负面/恢复/SLE/长测均未完成。
+
+## SDK候选与基线回归
+
+七次SDK串行构建通过，完整命令保留于各manifest及
+`pcm1440-direction-margins-build-results-20261104-r1.json`。没有与原构建并行竞争SDK输出。
+
+| artifacts/ws63-audio下构建目录 | signed SHA256 | 清单 |
+|---|---|---|
+| build-pcm1440-first-margin-node1-20261104-r1 | d4c6030fb09408fe8a76750cb976d791b9b8b943a62c75e808a9824c99f7574f | 431/431 |
+| build-pcm1440-first-margin-node2-20261104-r1 | 448d525be3c56bfafffbdc26471b13fa74dc8cf597db34cd78023fe8a4bd8d5f | 379/379 |
+| build-pcm1440-second-margin-node1-20261104-r1 | d55658583bd47b3e11672829c5aba3eee8f31c4a88ceb95f08fca8f88d6ea970 | 431/431 |
+| build-pcm1440-second-margin-node2-20261104-r1 | 044e8f539b4e902416253b9835792dc00e0ce6e7bb498f54974f24457b44acd8 | 379/379 |
+| build-pcm1440-margins-compat-both-node1-20261104-r1 | 7fa656cefc38865ae778f2ff0122bf454234498452496e14af108dbcac852da0 | 431/431 |
+| build-pcm1440-margins-compat-none-node1-20261104-r1 | 9fc865c99e5390fd9786dba96f80ba2f4a25793ef3c7c9e3139ac4d7bfcb2f32 | 431/431 |
+| build-pcm1440-margins-default320-node1-20261104-r1 | 1e79b12cc6fe63fbd512c932c6b6518f00a514bd89477bef9f1f98b8f154b50a | 431/431 |
+
+后三份分别恢复原V7、V6和320B signed哈希；旧选项没有隐式改变语义。三份旧硬件
+JSON复放亦完全相同，包括V6失败和两种V7角色结果，未放宽原验收器。
+首方向/次方向node1各自静态审计OPEN2608B/构造2768B，音频组件SRAM输入122988B、
+可写122974B，未增加堆/队列/任务。首方向代码/只读142126B；该分账不含完整厂商/
+动态/EM或ISR/ROM/上下文峰值，不能据此复用上一镜像水位。
+精确结果与工具源分别在`stack-pcm1440-{first,second}-margin-node1-20261104-r1/`。
+
+证据索引`artifacts/ws63-audio/pcm1440-direction-margins-evidence-20261104-r1/`，
+commit.txt定位软件提交。此软件里程碑尚未烧录；先提交，再分别执行V8/V9的正常协议
+45s观察（每次请求3s源），沿用当前物理G301/T305，不能用构建通过替代正式回调结果。

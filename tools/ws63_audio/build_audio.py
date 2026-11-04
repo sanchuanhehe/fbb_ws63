@@ -18,6 +18,7 @@ from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import linked_rx_events,linked_rx_copy
+from pcm_profile import EVENT_PROFILES
 
 
 def audit_host_link(nm, disassembly):
@@ -586,7 +587,9 @@ def main():
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
     p.add_argument('--pcm-1440-session',action='store_true',help='isolated48k24 mono10ms/1440B encrypted PSK4M single-SDU candidate; not stereo5ms or AUTO')
-    p.add_argument('--pcm-1440-wide-event',action='store_true',help='diagnostic only:17 instead of13 slots per direction; requires1440B session, no supported/AUTO claim')
+    margins=p.add_mutually_exclusive_group()
+    margins.add_argument('--pcm-1440-wide-event',action='store_true',help='retained V7 diagnostic:17/17 slots; requires1440B session, no supported/AUTO claim')
+    margins.add_argument('--pcm-1440-event-margin',choices=('first','second'),help='diagnostic17/13 or13/17, both30-slot total; not a supported/AUTO profile')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -612,11 +615,12 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    a.pcm_1440_event_margin='both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none'
     if a.pcm_1440_pool and not a.pcm_psk4m:p.error('--pcm-1440-pool requires explicit --pcm-psk4m')
     if a.pcm_1440_session and (not a.pcm_1440_pool or not a.pcm_psk4m or not a.parent_fresh_pair or a.pcm_gpio_trace):
         p.error('--pcm-1440-session requires explicit pool/PSK4M/fresh-pair and excludes unadapted GPIO trace')
-    if a.pcm_1440_wide_event and not a.pcm_1440_session:
-        p.error('--pcm-1440-wide-event requires explicit1440B session')
+    if a.pcm_1440_event_margin!='none' and not a.pcm_1440_session:
+        p.error('event-margin diagnostics require explicit1440B session')
     if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
@@ -711,6 +715,7 @@ def main():
     env['WS63_AUDIO_PCM_1440_POOL']=str(int(a.pcm_1440_pool))
     env['WS63_AUDIO_PCM_1440_SESSION']=str(int(a.pcm_1440_session))
     env['WS63_AUDIO_PCM_1440_WIDE_EVENT']=str(int(a.pcm_1440_wide_event))
+    env['WS63_AUDIO_PCM_1440_EVENT_MARGIN']=str({'first':1,'second':2}.get(a.pcm_1440_event_margin,0))
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
@@ -812,8 +817,7 @@ def main():
             raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
-        expected_profile=(b'ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic' if a.pcm_1440_wide_event else
-            b'ws63-pcm-psk4m-mcs10-v6-1440-experimental' if a.pcm_1440_session else
+        expected_profile=(EVENT_PROFILES[a.pcm_1440_event_margin][0].encode() if a.pcm_1440_session else
             b'ws63-pcm-psk4m-mcs10-v5-experimental' if a.pcm_psk4m else b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
         if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
@@ -856,8 +860,7 @@ def main():
         body=re.search(r'<audio_pool_capacity>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.S)
         if marker not in raw.read_bytes() or other in raw.read_bytes() or not body or not re.search(r'\bli\s+a0,'+str(pool)+r'\b',body[1]):
             raise RuntimeError('selected fixed storage ABI not linked consistently')
-        candidate=(b'ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic' if a.pcm_1440_wide_event else
-            b'ws63-pcm-psk4m-mcs10-v6-1440-experimental')
+        candidate=EVENT_PROFILES[a.pcm_1440_event_margin][0].encode()
         format_marker=b'pcm_1440_session=1'
         if (candidate in raw.read_bytes())!=a.pcm_1440_session or (format_marker in raw.read_bytes())!=a.pcm_1440_session:
             raise RuntimeError('selected1440B session contract not linked consistently')
@@ -953,6 +956,7 @@ def main():
         'pcm_1440_pool_experiment':a.pcm_1440_pool,
         'pcm_1440_session_experiment':a.pcm_1440_session,
         'pcm_1440_wide_event_experiment':a.pcm_1440_wide_event,
+        'pcm_1440_event_margin':a.pcm_1440_event_margin,
         'pcm_native_rx_flow_observation':a.pcm_1440_session,
         'pcm_native_rx_event_observation':a.pcm_1440_session,
         'pcm_native_rx_checked_copy':a.pcm_1440_session,

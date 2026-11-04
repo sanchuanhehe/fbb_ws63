@@ -1,5 +1,25 @@
 """Explicit build-selected PCM observation dimensions, never inferred from UART."""
 
+EVENT_PROFILES={
+    'none':('ws63-pcm-psk4m-mcs10-v6-1440-experimental',13,13),
+    'both':('ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic',17,17),
+    'first':('ws63-pcm-psk4m-mcs10-v8-first-margin-diagnostic',17,13),
+    'second':('ws63-pcm-psk4m-mcs10-v9-second-margin-diagnostic',13,17)}
+
+
+def event_margin(expected):
+    """Versioned diagnostic selection, with the retained V7 boolean alias.
+
+    A missing new key preserves recorded old manifests. Never infer a margin
+    from UART wire bytes, successful callbacks or the requested SDU size.
+    """
+    wide=expected.get('pcm_1440_wide_event_experiment',False)
+    mode=expected.get('pcm_1440_event_margin','both' if wide else 'none')
+    if (type(wide) is not bool or type(mode) is not str or mode not in EVENT_PROFILES or
+        wide!=(mode=='both')):
+        raise ValueError('explicit consistent diagnostic event-margin selection required')
+    return mode
+
 def dimensions(period_us=10000):
     if type(period_us) is not int or period_us not in (10000,20000):
         raise ValueError('only explicit10ms/20ms PCM observation profiles exist')
@@ -91,9 +111,9 @@ def campaign_profile(expected,peer_reset=False):
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
-    wide=[b.get('pcm_1440_wide_event_experiment',False) for b in expected.values()]
-    if any(type(v) is not bool for v in wide) or wide[0]!=wide[1] or wide[0] and not all(sessions):
-        raise ValueError('matching explicit1440B wide-event diagnostic builds required')
+    margins=[event_margin(b) for b in expected.values()]
+    if margins[0]!=margins[1] or margins[0]!='none' and not all(sessions):
+        raise ValueError('matching explicit1440B event-margin diagnostic builds required')
     flow=[b.get('pcm_native_rx_flow_observation',False) for b in expected.values()]
     if any(type(v) is not bool for v in flow) or flow[0]!=flow[1] or flow[0] and not all(sessions):
         raise ValueError('matching explicit1440B native RX observations required')
@@ -157,26 +177,30 @@ def capture_budget_ms(expected):
     return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
-def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False):
+def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False,margin_mode=None):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
     """
     if type(pcm1440) is not bool or pcm1440 and (not psk4m or period_us!=10000):
         raise ValueError('1440B wire requires explicit10ms PSK4M selection')
-    if type(wide_event) is not bool or wide_event and not pcm1440:
-        raise ValueError('wide event is an explicit1440B diagnostic only')
+    selection={'pcm_1440_wide_event_experiment':wide_event}
+    if margin_mode is not None:selection['pcm_1440_event_margin']=margin_mode
+    margin=event_margin(selection)
+    if margin!='none' and not pcm1440:raise ValueError('event margin is an explicit1440B diagnostic only')
     n=1440 if pcm1440 else dimensions(period_us);offset=23 if period_us==10000 else 44
     if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
     if type(psk4m) is not bool or type(logical_id) is not int or not 0<logical_id<=0xffffff:
         raise ValueError('explicit radio selection and24bit PID required')
     if psk4m and period_us!=10000:raise ValueError('PSK4M comparison only10ms')
-    if psk4m:offset=(17 if wide_event else 13) if pcm1440 else 4
+    if psk4m:offset=13 if pcm1440 else 4
+    first=second=offset
+    if pcm1440:_,first,second=EVENT_PROFILES[margin]
     frame,bandwidth,pilot=(1,2,2) if psk4m else (0,0,3)
-    fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(offset*2,16),(125,16),(125,16),(1,8),
+    fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(first+second,16),(125,16),(125,16),(1,8),
         (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
         (logical_id,24),(logical_id,24),(frame,4),(frame,4),(bandwidth,2),(bandwidth,2),(pilot,2),(pilot,2),
         (n,12),(n,12),(period_us,20),(period_us,20),(n+7,11),(n+7,11),
-        (offset,9),(offset,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
+        (first,9),(second,9),(1,4),(1,4),(0x555555,32),(0x555555,32),
         (1,8),(1,8),(0,1),(0,1),(26,6),(7,3),(0,5)]
     value=shift=0
     for field,width in fields:

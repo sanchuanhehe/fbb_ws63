@@ -2798,3 +2798,12 @@ PCM标准配置表示层：
   输入依赖与前述build/capture相同，输出仍是独立artifacts目录的固件/清单/UART/JSON。
   build/test/audit只写产物；serial_flash烧录复位，control_campaign复位两板。诊断不声明
   新支持能力或AUTO，细节及真实结果见docs/ws63_audio/native-rx-events.md。
+
+  分离方向预算时，完整session命令追加--pcm-1440-event-margin first或second，
+  分别选择17/13或13/17，两者event均30槽；与旧--pcm-1440-wide-event互斥。
+  旧wide入口继续17/17，未选仍13/13。新manifest/campaign的pcm_1440_event_margin
+  保存none/first/second/both，并与旧bool交叉检查；旧记录缺新字段仍按旧bool读取。
+  同一profile的第一/第二时间分别进入wire、peer校验和native计划，数据格式仍对称。
+  test_host复用同一测试源码独立构建四个core；PHY观察拒绝把等总长的两个配置混认。
+  既有构建/烧录/采集副作用不变，固件/UART/JSON仍放新artifacts目录；不增加设备入口。
+  判别方法、条件结论、实际证据及下一步边界见docs/ws63_audio/native-event-boundaries.md。

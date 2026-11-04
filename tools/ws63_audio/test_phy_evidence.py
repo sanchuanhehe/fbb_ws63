@@ -19,6 +19,19 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_same_total_different_direction_margin_cannot_pass_each_other(self):
+        from test_pcm_observation_evidence import Pcm1440Observation
+        for role in (0,1):
+            raw,_,ready=fixture(role)
+            for mode,other in (('first','second'),('second','first')):
+                changed=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                    expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,margin_mode=mode).hex().encode())
+                data=raw.replace(ready,changed)+Pcm1440Observation.trace(role)
+                result=field_observation(data,role,True,Pcm1440Observation.fmt,False,mode)
+                self.assertTrue(result['register_observation_pass']);self.assertFalse(result['full_acceptance'])
+                for wrong in (None,other):
+                    self.assertFalse(field_observation(data,role,True,Pcm1440Observation.fmt,False,wrong)['register_observation_pass'])
+
     def test_wide_event_wire_never_inferred_from_ready_payload(self):
         from test_pcm_observation_evidence import Pcm1440Observation
         raw,_,ready=fixture(0)

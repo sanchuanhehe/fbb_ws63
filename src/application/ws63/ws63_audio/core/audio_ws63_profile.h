@@ -7,8 +7,17 @@
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
  * Changing this profile requires airtime, native ABI and two-board validation;
  * changing only these constants must never enable a new advertised mode. */
-#if defined(WS63_AUDIO_PCM_1440_WIDE_EVENT) && !defined(WS63_AUDIO_PCM_1440_SESSION)
-#error "Wide event is an isolated1440B diagnostic only"
+#ifndef WS63_AUDIO_PCM_1440_EVENT_MARGIN
+#define WS63_AUDIO_PCM_1440_EVENT_MARGIN 0
+#endif
+#if WS63_AUDIO_PCM_1440_EVENT_MARGIN<0 || WS63_AUDIO_PCM_1440_EVENT_MARGIN>2
+#error "Select diagnostic margin0/first1/second2"
+#endif
+#if defined(WS63_AUDIO_PCM_1440_WIDE_EVENT) && WS63_AUDIO_PCM_1440_EVENT_MARGIN
+#error "Select legacy both margins or one directional margin"
+#endif
+#if (defined(WS63_AUDIO_PCM_1440_WIDE_EVENT) || WS63_AUDIO_PCM_1440_EVENT_MARGIN) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+#error "Event margins are isolated1440B diagnostics only"
 #endif
 #if defined(WS63_AUDIO_PCM_PERIOD_SWITCH) && defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
 #error "Select period switching or fixed20ms experiment"
@@ -23,16 +32,23 @@
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 #ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic"
-/* Controlled +500us/direction experiment, NOT an airtime correction or a
- * supported/AUTO row. Ordinary1440B V6 remains13 slots. */
-enum { AUDIO_WS63_PCM_CAPACITY=1440,AUDIO_WS63_DIRECTION_SLOTS=17 };
+enum { AUDIO_WS63_FIRST_SLOTS=17,AUDIO_WS63_SECOND_SLOTS=17 };
+#elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v8-first-margin-diagnostic"
+enum { AUDIO_WS63_FIRST_SLOTS=17,AUDIO_WS63_SECOND_SLOTS=13 };
+#elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==2
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v9-second-margin-diagnostic"
+enum { AUDIO_WS63_FIRST_SLOTS=13,AUDIO_WS63_SECOND_SLOTS=17 };
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v6-1440-experimental"
-enum { AUDIO_WS63_PCM_CAPACITY=1440,AUDIO_WS63_DIRECTION_SLOTS=13 };
+enum { AUDIO_WS63_FIRST_SLOTS=13,AUDIO_WS63_SECOND_SLOTS=13 };
 #endif
+/* Controlled +500us direction margins, NOT airtime corrections or supported
+ * AUTO rows. First-only and second-only both keep a30-slot total event. */
+enum { AUDIO_WS63_PCM_CAPACITY=1440 };
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v5-experimental"
-enum { AUDIO_WS63_PCM_CAPACITY=320,AUDIO_WS63_DIRECTION_SLOTS=4 };
+enum { AUDIO_WS63_PCM_CAPACITY=320,AUDIO_WS63_FIRST_SLOTS=4,AUDIO_WS63_SECOND_SLOTS=4 };
 #endif
 enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -44,9 +60,9 @@ enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #elif defined(WS63_AUDIO_PCM_SECURE)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v4-secure-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
-       AUDIO_WS63_MIC_BYTES=4, AUDIO_WS63_DIRECTION_SLOTS=24 };
+       AUDIO_WS63_MIC_BYTES=4, AUDIO_WS63_FIRST_SLOTS=24,AUDIO_WS63_SECOND_SLOTS=24 };
 #else
-enum { AUDIO_WS63_MIC_BYTES=0, AUDIO_WS63_DIRECTION_SLOTS=23 };
+enum { AUDIO_WS63_MIC_BYTES=0,AUDIO_WS63_FIRST_SLOTS=23,AUDIO_WS63_SECOND_SLOTS=23 };
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v3-switch-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };

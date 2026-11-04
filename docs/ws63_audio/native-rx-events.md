@@ -328,3 +328,5 @@ skipped606/overflow12/invalid_post0；采样跨度最大G303/T297us，样本不�
 供给；随后把业务需求planner接入真实初选及运行切换。V7不自动加入正式AUTO候选能力，
 既有V6/320B/r40/16B/宽接收窗口及原始失败全部保留，原M0～M5门槛不放宽。
 证据索引`pcm1440-wide-event-swap-hardware-evidence-20261104-r1`，commit.txt定位记录。
+
+后续独立方向对照的源码、构建、实际证据和结论维护于[native-event-boundaries.md](native-event-boundaries.md)；V6/V7历史结果不改写。
