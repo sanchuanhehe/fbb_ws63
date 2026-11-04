@@ -22,6 +22,9 @@ static void expired(uintptr_t token)
     uint64_t now=uapi_tcxo_get_us();
     if(now<deadline.due)++deadline.stats.early;
     else if(now-deadline.due>deadline.stats.late_max_us)deadline.stats.late_max_us=now-deadline.due;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    ws63_native_work_observe_deadline(deadline.stats.generation,deadline.token,deadline.due,now);
+#endif
     /* No timer re-arm, Host enqueue, user callback, logging or allocation. */
     ws63_native_work_notify_deadline();osal_irq_restore(key);
 }

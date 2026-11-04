@@ -2933,3 +2933,17 @@ service_timing_evidence.linked_deferred_reporting. Requires final linked.asm and
 symbols.txt; emits deferred-report-link-audit.json, no device I/O.
 LATE_REPORT_SCOPE measures this board's terminal printing interval, not PCM or
 peer latency. Models/link success do not settle the prior RELEASE timeout.
+
+Bounded runtime wake/rejection budget observations
+------------------------------------------------
+The isolated --pcm-service-timing build now records first16 actual timer firings
+and first4 adapter rejections; new manifest pcm_wake_budget_audit is explicit and
+paired. No new payload pool/credit or RF/clock/callback policy is introduced.
+wake_budget_evidence.py is reused by build_audio.py (final call/jump witnesses)
+and phy_evidence.py RUN (saved raw samples, stage accounting, nominal cutoff
+recomputation). Requires Python3 and retained build/campaign/UART inputs; offline
+steps do not flash/reset. Emits wake-budget-link-audit.json or separate PHY JSON
+with wake_budget/rejection_pair_observed, leaving original control-result intact.
+Run PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence.
+Use test_host.py for the actual C work/deadline models; new behavior is not
+verified by synthetic UART alone. Details/commands/hashes:docs/ws63_audio/wake-service-budget.md.

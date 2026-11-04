@@ -828,6 +828,9 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'SERVICE_TIMING_SCOPE generation=' in raw.read_bytes())!=a.pcm_service_timing:
         raise RuntimeError('linked complete-SDU service timing policy mismatch')
+    if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
+           (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
+        raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
     if (b'pcm_secure=1 scope=encrypted-PCM-candidate' in raw.read_bytes())!=a.pcm_secure:
         raise RuntimeError('linked secure PCM policy mismatch')
     if (b'parent_auth_after_pcm=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
@@ -915,8 +918,10 @@ def main():
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_service_timing:
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
+        from wake_budget_evidence import linked_wake_budget
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
+        (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
@@ -1000,6 +1005,7 @@ def main():
         'pcm_tx_acceptance_audit':a.pcm_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'pcm_service_timing_experiment':a.pcm_service_timing,
+        'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':({'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False} if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,

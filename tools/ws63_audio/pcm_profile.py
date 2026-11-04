@@ -127,6 +127,9 @@ def campaign_profile(expected,peer_reset=False):
         checked[0] and not all(acceptance+sessions+align+security)):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
+    wake=[b.get('pcm_wake_budget_audit',False) for b in expected.values()]
+    if any(type(v) is not bool for v in wake) or wake[0]!=wake[1] or wake[0] and not all(service):
+        raise ValueError('matching explicit wake/rejection diagnostics require conditional service timing')
     timing_policy={'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False}
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
         (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or

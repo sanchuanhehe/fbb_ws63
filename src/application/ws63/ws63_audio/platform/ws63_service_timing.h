@@ -8,6 +8,18 @@ typedef struct {
     uint64_t observed_us,current_counter;
     uint32_t ticket,stream_generation;
 } ws63_service_timing_sample;
+enum { WS63_REJECT_GROUP=0,WS63_REJECT_CLOCK=1,WS63_REJECT_SELECT=2,WS63_REJECT_PUBLISH=3 };
+enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE,
+    WS63_REJECT_EXPIRED,WS63_REJECT_STALE,WS63_REJECT_SECURITY,WS63_REJECT_CONTEXT,
+    WS63_REJECT_ARGUMENT,WS63_REJECT_UNSUPPORTED,WS63_REJECT_DATA,WS63_REJECT_RESOURCE,
+    WS63_REJECT_OTHER,WS63_REJECT_CODES };
+typedef struct {
+    audio_radio_task_sample clock;
+    uint64_t current,observed_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
+    uint32_t ticket,source_generation,group_ticks;
+    audio_result result;
+    uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */
+} ws63_service_timing_rejection;
 /* One serialized channel owner, fixed workspace, no payload/reference owner.
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
@@ -18,7 +30,9 @@ typedef struct {
     ws63_service_timing_sample origin;
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped,clock_errors,origin_checks;
     uint32_t source_generation;
-    uint8_t busy,tx_used,origin_valid;
+    uint32_t reject_stage[4],reject_code[WS63_REJECT_CODES];
+    ws63_service_timing_rejection rejection[4];
+    uint8_t busy,tx_used,origin_valid,rejection_used;
 } ws63_service_timing;
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,

@@ -10,6 +10,14 @@ static uint32_t delay;
 static int native;
 static timer_callback_t callback;
 static uintptr_t argument;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static unsigned observations;
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
+{
+    assert(irq && depth && generation==deadline.stats.generation && token==deadline.token && due==deadline.due && fired==now);
+    ++observations;assert(observations==signals+1);
+}
+#endif
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -25,7 +33,11 @@ unsigned uapi_timer_stop(timer_handle_t t)
 void ws63_native_work_notify_deadline(void) { assert(irq && depth);++signals; }
 static void fire(void) { assert(running);running=0;irq=1;callback(argument);irq=0; }
 static void reset(void)
-{ memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000; }
+{ memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+observations=0;
+#endif
+}
 int main(void)
 {
     reset();assert(ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE);fail_create=1;assert(ws63_native_deadline_init()==AUDIO_E_RESOURCE);

@@ -687,6 +687,39 @@ static __attribute__((noinline)) void phy_report_once(void)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static __attribute__((noinline)) void service_wake_report(void)
+{
+    static ws63_native_work_wake_stats stats;
+    static ws63_native_work_wake_sample row;
+    audio_result r=ws63_native_work_wake_read(0,&stats,NULL);
+    osal_printk("[AUDIOPCM] WAKE_SCOPE result=%d version=1 samples=%u seen=%u overflow=%u invalid=%u clock_errors=%u capacity=16 irq=0\r\n",
+        r,stats.samples,stats.seen,stats.overflow,stats.invalid,stats.clock_errors);
+    if(r!=AUDIO_OK)return;
+    for(unsigned i=0;i<stats.samples && i<WS63_WORK_WAKE_SAMPLES;i++) {
+        r=ws63_native_work_wake_read(i,&stats,&row);if(r!=AUDIO_OK)break;
+        osal_printk("[AUDIOPCM] WAKE_SAMPLE slot=%u generation=%u token=%u post=%u state=%u joined=%u due_us=%llu fired_us=%llu enqueue_begin_us=%llu enqueue_end_us=%llu host_enter_us=%llu host_exit_us=%llu cancel_us=%llu irq=0\r\n",
+            i,row.generation,row.token,row.post,row.state,row.joined_existing,(unsigned long long)row.due_us,
+            (unsigned long long)row.fired_us,(unsigned long long)row.enqueue_begin_us,(unsigned long long)row.enqueue_end_us,
+            (unsigned long long)row.host_enter_us,(unsigned long long)row.host_exit_us,(unsigned long long)row.cancel_us);
+    }
+}
+static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
+{
+    osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,p->stage,p->flags,p->result,
+        (unsigned long long)p->current,p->group_ticks,(unsigned long long)p->observed_us,
+        (unsigned long long)p->finished_us,(unsigned long long)p->generated_us,(unsigned long long)p->deadline_us,
+        (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us);
+    if(p->flags&2u) {
+        const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
+        osal_printk("[AUDIOPCM] SERVICE_REJECT_CAPTURE slot=%u generation=%u before_us=%llu after_us=%llu local=%u remote=%u fine=%u irq=0\r\n",
+            slot,channel.generation,(unsigned long long)c->before_us,(unsigned long long)c->after_us,
+            c->local_tick,c->remote.coarse,c->remote.fine_us);
+        osal_printk("[AUDIOPCM] SERVICE_REJECT_REFERENCE slot=%u generation=%u owner=%u sequence=%u event=%u remote=%u local=%u fine=%u interval=%u observed_us=%llu role=%u irq=0\r\n",
+            slot,channel.generation,r->generation,r->sequence,r->event_count,r->remote_tick,r->local_tick,
+            r->local_fine_us,r->interval_ticks,(unsigned long long)r->observed_us,r->role);
+    }
+}
 static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigned kind,const ws63_service_timing_sample *p)
 {
     const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
@@ -720,6 +753,13 @@ static __attribute__((noinline)) void service_timing_report(void)
             i,channel.generation,channel.rx.stream.generation,channel.rx_epoch,(unsigned long long)r->sample[i].group,
             (unsigned long long)r->sample[i].delivery,(unsigned long long)r->sample[i].deadline,
             (unsigned long long)r->sample[i].observed,r->sample[i].length,r->sample[i].status);
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_SCOPE generation=%u source_generation=%u group=%u clock=%u select=%u publish=%u busy=%u credit=%u queue=%u state=%u expired=%u stale=%u security=%u context=%u argument=%u unsupported=%u data=%u resource=%u other=%u samples=%u capacity=4 irq=0\r\n",
+        channel.generation,t->source_generation,t->reject_stage[0],t->reject_stage[1],t->reject_stage[2],t->reject_stage[3],
+        t->reject_code[0],t->reject_code[1],t->reject_code[2],t->reject_code[3],t->reject_code[4],t->reject_code[5],
+        t->reject_code[6],t->reject_code[7],t->reject_code[8],t->reject_code[9],t->reject_code[10],t->reject_code[11],
+        t->reject_code[12],t->rejection_used);
+    for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
+    service_wake_report();
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)
@@ -729,6 +769,8 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     const ws63_native_tx_stats *s=&channel.tx_final;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     service_timing_report();
+    osal_printk("[AUDIOPCM] TX_TARGET_SCOPE generation=%u waits=%u missed=%u rejected=%u irq=0\r\n",
+        channel.generation,s->target_waits,s->target_missed,s->target_rejected);
 #endif
     osal_printk("[AUDIOPCM] TX_LEDGER generation=%u valid=%u submitted=%u programmed=%u returned=%u cancelled=%u expired=%u security=%u collected=%u free=%u queued=%u inflight=%u done=%u raw00=%u raw80=%u raw08=%u raw88=%u last8=%u last10=%u irq=%d\r\n",
         channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,

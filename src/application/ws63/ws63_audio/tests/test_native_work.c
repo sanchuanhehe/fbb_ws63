@@ -10,6 +10,17 @@ void *g_gle_fsminst;
 typedef void (*callback)(void *,uint32_t,void *);
 static callback queued,cancelled;
 static void *queued_instance,*queued_arg;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static uint64_t trace_now=10000;
+static unsigned fire_in_callback,run_inside_enqueue;
+uint64_t uapi_tcxo_get_us(void) { trace_now+=10;return trace_now; }
+static void trace_fire(uint32_t token)
+{
+    irq=1;ws63_native_work_observe_deadline(99,token,trace_now-50,trace_now);
+    ws63_native_work_notify_deadline();irq=0;
+}
+#endif
+static void run(void);
 unsigned int osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned int key) { assert(depth==key+1); depth=key; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -32,6 +43,9 @@ void fsm_event_func_external(void *instance,callback run,callback cancel,void *a
     assert(!depth && !irq && flag==1 && !queued); ++posts;
     if(drop_immediately) { cancel(NULL,221,arg); return; }
     queued=run; cancelled=cancel; queued_arg=arg; queued_instance=instance;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(run_inside_enqueue) { run_inside_enqueue=0;tid=7;queued=NULL;run(instance,0,arg);tid=1; }
+#endif
 }
 static void run(void)
 { callback fn=queued; queued=NULL; assert(fn); tid=7; fn(queued_instance,0,queued_arg); tid=1; }
@@ -46,6 +60,9 @@ static void tick(void *user)
         assert(ws63_native_work_kick()==AUDIO_E_BUSY);tid=7;
     }
     if(stop_in_callback) assert(ws63_native_work_stop()==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(fire_in_callback) { fire_in_callback=0;trace_now+=200;trace_fire(3); }
+#endif
 }
 int main(void)
 {
@@ -122,5 +139,41 @@ int main(void)
     assert(ws63_native_work_stop()==AUDIO_OK);
     old_writes=event_writes;ws63_native_work_notify_control();
     ws63_native_work_get_stats(&s);assert(s.signals==8 && s.control_signals==2 && event_writes==old_writes);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    ws63_native_work_wake_stats timing;ws63_native_work_wake_sample a,b,c;
+    assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && !timing.samples);
+    assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
+    assert(ws63_native_work_signal_enable()==AUDIO_OK);
+    trace_fire(1);trace_now+=200;assert(ws63_native_work_kick()==AUDIO_OK);
+    /* This IRQ joins an existing queued item, not a fictitious future post. */
+    trace_now+=100;trace_fire(2);fire_in_callback=1;trace_now+=200;run();
+    assert(ws63_native_work_wake_read(0,&timing,&a)==AUDIO_OK && a.state==WS63_WAKE_FINISHED);
+    assert(ws63_native_work_wake_read(1,&timing,&b)==AUDIO_OK && b.state==WS63_WAKE_FINISHED);
+    assert(!a.joined_existing && b.joined_existing && a.post==b.post && a.generation==99 && a.token==1 && b.token==2);
+    assert(a.fired_us<a.enqueue_begin_us && a.enqueue_begin_us<=a.enqueue_end_us && a.enqueue_end_us<a.host_enter_us && a.host_enter_us<a.host_exit_us);
+    assert(b.enqueue_end_us<b.fired_us && b.fired_us<b.host_enter_us && b.host_enter_us==a.host_enter_us);
+    assert(ws63_native_work_wake_read(2,&timing,&c)==AUDIO_OK && c.token==3 && c.state==WS63_WAKE_WAITING && !c.post);
+    trace_now+=100;assert(ws63_native_work_kick()==AUDIO_OK);run();
+    assert(ws63_native_work_wake_read(2,&timing,&c)==AUDIO_OK && c.state==WS63_WAKE_FINISHED && c.post>a.post && !c.joined_existing);
+    /* Cancellation inside enqueue and Host preemption before enqueue returns. */
+    trace_fire(4);drop_immediately=1;assert(ws63_native_work_kick()==AUDIO_OK);drop_immediately=0;
+    assert(ws63_native_work_wake_read(3,&timing,&c)==AUDIO_OK && c.state==WS63_WAKE_CANCELLED && !c.host_enter_us && c.enqueue_begin_us<c.cancel_us && c.cancel_us<c.enqueue_end_us);
+    trace_fire(5);run_inside_enqueue=1;assert(ws63_native_work_kick()==AUDIO_OK);
+    assert(ws63_native_work_wake_read(4,&timing,&c)==AUDIO_OK && c.state==WS63_WAKE_FINISHED && c.enqueue_begin_us<c.host_enter_us && c.host_exit_us<c.enqueue_end_us);
+    assert(ws63_native_work_stop()==AUDIO_OK);trace_fire(6);
+    assert(ws63_native_work_wake_read(5,&timing,&c)==AUDIO_OK && c.state==WS63_WAKE_DISABLED && !c.post);
+    /* Metadata survives configure; full capacity never changes work progress. */
+    assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK && ws63_native_work_signal_enable()==AUDIO_OK);
+    for(unsigned i=7;i<=20;i++)trace_fire(i);
+    assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && timing.samples==16 && timing.seen==20 && timing.overflow==4);
+    assert(ws63_native_work_kick()==AUDIO_OK);run();
+    assert(ws63_native_work_wake_read(15,&timing,&c)==AUDIO_OK && c.state==WS63_WAKE_FINISHED && c.token==16);
+    irq=1;assert(ws63_native_work_wake_read(0,&timing,&c)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_work_wake_read(16,&timing,&c)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_work_wake_read(0,NULL,&c)==AUDIO_E_ARGUMENT);
+    ws63_native_work_observe_deadline(99,21,trace_now,trace_now);
+    assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && timing.invalid==1 && !timing.clock_errors);
+    assert(ws63_native_work_stop()==AUDIO_OK);
+#endif
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }

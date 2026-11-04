@@ -1,6 +1,7 @@
 #include "service_channel_stubs.h"
 #include "audio_ws63_profile.h"
 static ws63_native_tx_window saved_window;
+static audio_result group_result,publish_result;
 audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t e,const audio_iob_wire *w,const ws63_iob_parent *p)
 { return ws63_native_channel_open(c,e,w,p); }
 audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint32_t proposed,uint32_t *id)
@@ -9,12 +10,14 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     uint32_t epoch,ws63_native_iob_start_plan *out)
 { assert(epoch);return ws63_native_iob_translate(w,p,t,out); }
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
-{ assert(h==3 && g && !tx_paused);*out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK; }
+{ assert(h==3 && g && !tx_paused);if(group_result!=AUDIO_OK)return group_result;
+  *out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK; }
 audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {
     assert(stream && generated<=now && window->bounded==1 && window->after_us<now && now<=window->through_us);
-    saved_window=*window;return ws63_native_tx_submit(h,gen,ticket,p,n,deadline);
+    saved_window=*window;if(publish_result!=AUDIO_OK)return publish_result;
+    return ws63_native_tx_submit(h,gen,ticket,p,n,deadline);
 }
 static void capture(uint32_t generation,uint8_t role,uint32_t tick)
 {
@@ -58,6 +61,22 @@ int main(void)
         assert(ws63_service_channel_submit(&s,1,1,pcm,sizeof(pcm),now+100000)==AUDIO_E_UNSUPPORTED);
         assert(ws63_service_channel_submit_origin(&s,1,1,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_OK && saved_window.counter==5);
         assert(s.timing.tx_used==1 && s.timing.tx[0].ticket==1 && s.timing.tx_accepted==1);
+        group_result=AUDIO_E_STALE;
+        assert(ws63_service_channel_submit_origin(&s,1,2,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_STALE);
+        group_result=AUDIO_OK;rx_task_result=AUDIO_E_DATA;
+        assert(ws63_service_channel_submit_origin(&s,1,3,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_DATA);
+        capture(owner.generation,role,(group-8u)&AUDIO_RADIO_MASK);
+        assert(ws63_service_channel_submit_origin(&s,1,4,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_TIMEOUT);
+        capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);publish_result=AUDIO_E_NO_CREDIT;
+        assert(ws63_service_channel_submit_origin(&s,1,5,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        publish_result=AUDIO_OK;
+        assert(s.timing.tx_attempts==5 && s.timing.tx_accepted==1 && s.timing.tx_rejected==4 && s.timing.rejection_used==4);
+        for(unsigned i=0;i<4;i++) {
+            assert(s.timing.reject_stage[i]==1 && s.timing.rejection[i].stage==i && s.timing.rejection[i].ticket==i+2);
+            assert(s.timing.rejection[i].flags==(i==0?0u:i==1?1u:i==2?3u:7u));
+            assert(s.timing.rejection[i].finished_us>=s.timing.rejection[i].observed_us);
+        }
+        assert(s.timing.reject_code[WS63_REJECT_EXPIRED]==1 && s.timing.reject_code[WS63_REJECT_CREDIT]==1);
         now+=10000;capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
         ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,
             .metadata_valid=1,.status=0x8000,.length=1440,.native_base=5,.native_event=5};

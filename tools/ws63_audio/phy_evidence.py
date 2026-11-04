@@ -14,6 +14,7 @@ from pcm_observation_evidence import native_tx_counter_observation,native_tx_ori
 from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
 from tx_acceptance_evidence import acceptance_observation,copy_observation
 from service_timing_evidence import service_timing_observation,failed_service_timing_observation
+from wake_budget_evidence import wake_observation,rejection_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False,service_timing=False):
@@ -179,6 +180,10 @@ def main():
                     if stream and stream['parent']==child['generation'] and stream['irq']==0 and wire:
                         boards[serial]['service_timing']=dict(service_timing_observation(boot_data or b'',
                             child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
+                        if b.get('pcm_wake_budget_audit') is True:
+                            boards[serial]['wake_budget']=dict(wake_observation(boot_data or b'',stream['generation']),selection=selection)
+                            boards[serial]['service_rejections']=dict(rejection_observation(boot_data or b'',child['generation'],
+                                stream['generation'],role,bytes.fromhex(wire)),selection=selection)
                     else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
@@ -204,6 +209,9 @@ def main():
         result['tx_copy_pair_observed']=all(b.get('tx_copy',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_service_timing_experiment') is True for b in expected.values()):
         result['service_timing_pair_observed']=all(b.get('service_timing',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_wake_budget_audit') is True for b in expected.values()):
+        result['wake_budget_pair_observed']=all(b.get('wake_budget',{}).get('observation_pass',False) for b in boards.values())
+        result['rejection_pair_observed']=all(b.get('service_rejections',{}).get('observation_pass',False) for b in boards.values())
     result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
                                       for b in boards.values())
     result['pcm1440_pair_observed']=all(bool(b.get('pcm1440') and b['pcm1440'].get('observation_pass'))
@@ -235,7 +243,8 @@ def main():
                      result.get('source_credit_pair_integrity',True) and result.get('radio_task_clock_pair_observed',True) and
                      result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) and
                      result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) and
-                     result.get('service_timing_pair_observed',True) else 1)
+                     result.get('service_timing_pair_observed',True) and result.get('wake_budget_pair_observed',True) and
+                     result.get('rejection_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

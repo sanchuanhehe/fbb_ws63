@@ -291,6 +291,10 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     s->timing.source_generation=generation;s->timing.origin_valid=s->timing.tx_used=0;
     s->timing.tx_attempts=s->timing.tx_accepted=s->timing.tx_rejected=s->timing.origin_checks=0;
+    s->timing.rejection_used=0;
+    memset(s->timing.reject_stage,0,sizeof(s->timing.reject_stage));
+    memset(s->timing.reject_code,0,sizeof(s->timing.reject_code));
+    memset(s->timing.rejection,0,sizeof(s->timing.rejection));
 #endif
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }

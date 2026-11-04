@@ -27,4 +27,21 @@ void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
 void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);
 void ws63_native_work_get_stats(ws63_native_work_stats *out);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#define WS63_WORK_WAKE_SAMPLES 16u
+enum { WS63_WAKE_WAITING=0,WS63_WAKE_POSTED=1,WS63_WAKE_RUNNING=2,
+    WS63_WAKE_FINISHED=3,WS63_WAKE_CANCELLED=4,WS63_WAKE_CONTEXT=5,WS63_WAKE_DISABLED=6 };
+typedef struct {
+    uint64_t due_us,fired_us,enqueue_begin_us,enqueue_end_us,host_enter_us,host_exit_us,cancel_us;
+    uint32_t generation,token,post,state,joined_existing;
+} ws63_native_work_wake_sample;
+typedef struct { uint32_t seen,samples,overflow,invalid,clock_errors; } ws63_native_work_wake_stats;
+/* Diagnostic metadata only: one O(1) write from the real deadline IRQ; no
+ * enqueue/allocation/callback. Existing notify/kick remain authoritative.
+ * First16 system-lifetime firings, never reset by configure or generation reuse.
+ * Several IRQs may share one subsequent task post. A fire during execute belongs
+ * to a future post, not the callback already in progress. */
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired);
+audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *,ws63_native_work_wake_sample *);
+#endif
 #endif

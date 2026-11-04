@@ -1,0 +1,175 @@
+"""Bounded task/IRQ timing and rejection witnesses; no RF/AUTO acceptance."""
+import re
+from collections import Counter
+from secure_pcm_evidence import _row
+from rx_identity_evidence import conditional_task_window
+from stack_audit import instructions
+
+
+def linked_wake_budget(assembly):
+    def body(name):
+        m=re.findall(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+        if len(m)!=1:raise ValueError('missing/ambiguous wake function: '+name)
+        return instructions(m[0])
+    def sites(code,name):return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
+    def reachable(code,start,goal,blocked):
+        # Compiler outlines cold blocks AFTER the indirect callback in address
+        # order. Follow real local jumps; text order cannot prove execution.
+        positions={a:i for i,(a,_,_) in enumerate(code)};todo=[start];visited=set()
+        while todo:
+            at=todo.pop()
+            if at==goal:return True
+            if at in visited or at in blocked or at not in positions:continue
+            visited.add(at);i=positions[at];_,op,arg=code[i]
+            nxt=code[i+1][0] if i+1<len(code) else None
+            m=re.search(r'([0-9a-f]+) <[^>]+>$',arg);target=int(m[1],16) if m else None
+            if op in ('ret','popret','jr'):continue
+            if op in ('j','j16','tail'):
+                if target in positions:todo.append(target)
+            elif op.startswith('b'):
+                if target in positions:todo.append(target)
+                if nxt is not None:todo.append(nxt)
+            elif nxt is not None:todo.append(nxt)
+        return False
+    irq=body('expired');observe=body('ws63_native_work_observe_deadline');execute=body('execute');kick=body('ws63_native_work_kick')
+    seen=sites(irq,'ws63_native_work_observe_deadline');notify=sites(irq,'ws63_native_work_notify_deadline')
+    clocks=sites(execute,'trace_clock');callbacks=[a for a,op,arg in execute if op=='jalr']
+    posts=sites(kick,'__wrap_fsm_event_func_external');post_clocks=sites(kick,'trace_clock')
+    host_paths=[(before,callbacks[0],after) for before in clocks for after in clocks if
+        len(callbacks)==1 and before!=after and
+        reachable(execute,before,callbacks[0],{after}) and reachable(execute,callbacks[0],after,{before})]
+    checks={'irq_observes_before_existing_notify':len(seen)==len(notify)==1 and seen[0]<notify[0],
+        'observer_no_function_pointer_or_enqueue':not any(op=='jalr' for _,op,_ in observe) and not any(re.search(r'<[^>]*(?:alloc|fsm_event|osal_printk)[^>]*>',arg) for _,op,arg in observe if op in ('jal','jal16','j','j16','call','tail')),
+        'selected_host_path_brackets_one_callback':len(clocks)==2 and len(callbacks)==1 and len(host_paths)==1,
+        'bridge_clocks_bracket_real_enqueue':len(posts)==1 and len(post_clocks)==2 and post_clocks[0]<posts[0]<post_clocks[1],
+        'quiet_report_reads_actual_samples':bool(sites(body('service_wake_report'),'ws63_native_work_wake_read')),
+        'quiet_timing_report_calls_wake_report':bool(sites(body('service_timing_report'),'service_wake_report'))}
+    if not all(checks.values()):raise ValueError('wake call-site witness failed: '+repr(checks))
+    return dict(scope='actual selected function call sites only; not all CFG/ROM/context paths, cycle bounds or RF acceptance',
+        checks=checks,irq_observation_sites=seen,host_clock_sites=clocks,host_callback_sites=callbacks,selected_host_paths=host_paths,
+        enqueue_sites=posts,bridge_clock_sites=post_clocks,full_acceptance=False)
+
+
+def rows(data,tag,fields):
+    raw=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
+    result=[_row(b'[AUDIOPCM] '+tag.encode()+b' '+v+b'\n',tag,fields,'PCM') for v in raw]
+    if len(raw)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' ') or any(v is None for v in result):
+        raise ValueError('malformed '+tag)
+    return result
+
+
+def wake_observation(data,stream):
+    if type(stream) is not int or not 0<stream<2**32:raise ValueError('explicit stream owner required')
+    scope=_row(data,'WAKE_SCOPE','result version samples seen overflow invalid clock_errors capacity irq','PCM')
+    fields='slot generation token post state joined due_us fired_us enqueue_begin_us enqueue_end_us host_enter_us host_exit_us cancel_us irq'
+    checks={'bounded_scope':bool(scope and scope['result']==scope['irq']==scope['invalid']==scope['clock_errors']==0 and
+        scope['version']==1 and scope['capacity']==16 and 0<=scope['samples']<=16 and
+        scope['seen']==scope['samples']+scope['overflow']+scope['invalid'] and
+        all(0<=scope[k]<2**32 for k in ('seen','overflow'))),
+        'exercised_prefix':bool(scope and scope['samples']==16),'unique_owned_records':False,'stage_order':False}
+    samples=[];matches=[];errors=[];parsed=[]
+    try:
+        parsed=rows(data,'WAKE_SAMPLE',fields)
+        checks['unique_owned_records']=bool(scope and len(parsed)==scope['samples'] and
+            [v['slot'] for v in parsed]==list(range(len(parsed))) and
+            len({v['token'] for v in parsed})==len(parsed) and
+            all(v['generation']==stream and v['irq']==0 and 0<v['token']<2**32 and
+                0<=v['post']<2**32 and 0<=v['state']<=6 and v['joined'] in (0,1) and
+                all(0<=v[k]<2**64 for k in fields.split() if k.endswith('_us')) for v in parsed) and
+            all(b['token']>a['token'] for a,b in zip(parsed,parsed[1:])))
+        ordered=True
+        for v in parsed:
+            due,fire,begin,end,enter,leave,cancel=(v[k] for k in
+                ('due_us','fired_us','enqueue_begin_us','enqueue_end_us','host_enter_us','host_exit_us','cancel_us'))
+            ordered &= due>0 and fire>0
+            s=dict(token=v['token'],post=v['post'],state=v['state'],joined_existing=bool(v['joined']),timer_lateness_us=fire-due)
+            if v['state']==3:
+                ordered &= (0<begin<=end and max(begin,fire)<=enter<=leave and cancel==0 and v['post']>0 and
+                    (begin<=fire if v['joined'] else fire<=begin))
+                s.update(enqueue_span_us=end-begin,fire_to_host_us=enter-fire,host_callback_us=leave-enter,
+                    fire_to_enqueue_us=None if v['joined'] else begin-fire,
+                    host_preempted_enqueue=enter<end)
+            elif v['state'] in (4,5) or v['state']==6 and v['post']:
+                ordered &= (v['post']>0 and max(begin,fire)<=cancel and end>=begin>0 and enter==leave==0)
+            elif v['state']==6 or v['state']==0:
+                ordered &= v['post']==begin==end==enter==leave==cancel==v['joined']==0
+            elif v['state'] in (1,2):
+                ordered &= v['post']>0 and end>=begin>0 and cancel==0
+            samples.append(s)
+        checks['stage_order']=ordered
+        dispatch=rows(data,'RX_R1_SAMPLE','slot generation source_generation epoch group due_us deadline_us observed_us bytes status irq')
+        for r in dispatch:
+            candidates=[v for v in parsed if v['state']==3 and v['due_us']==r['due_us'] and
+                v['host_enter_us']<=r['observed_us']<=v['host_exit_us'] and r['source_generation']==stream and r['irq']==0]
+            matches.append(dict(group=r['group'],due_us=r['due_us'],status=r['status'],tokens=[v['token'] for v in candidates],
+                matched_one=len(candidates)==1,host_enter_to_r1_us=r['observed_us']-candidates[0]['host_enter_us'] if len(candidates)==1 else None))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='first16 actual firings on ONE board; enqueue may be preempted and pending work may be joined; no cross-board or calibrated latency',
+        observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,records=parsed,samples=samples,
+        r1_matches=matches,r1_tokens_observed=any(v['matched_one'] for v in matches),errors=errors,full_acceptance=False)
+
+
+REASONS={'busy':-4,'credit':-5,'queue':-6,'state':-3,'expired':-8,'stale':-7,'security':-10,
+    'context':-12,'argument':-1,'unsupported':-2,'data':-11,'resource':-13}
+
+
+def rejection_observation(data,generation,stream,role,wire):
+    if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
+        role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
+    fields='generation source_generation group clock select publish busy credit queue state expired stale security context argument unsupported data resource other samples capacity irq'
+    scope=_row(data,'SERVICE_REJECT_SCOPE',fields,'PCM')
+    total=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation attempts accepted rejected irq','PCM')
+    target=_row(data,'TX_TARGET_SCOPE','generation waits missed rejected irq','PCM')
+    checks={'owned_balanced_scope':bool(scope and total and target and
+        scope['generation']==total['generation']==target['generation']==generation and scope['source_generation']==total['source_generation']==stream and
+        scope['irq']==total['irq']==target['irq']==0 and scope['capacity']==4 and
+        all(0<=scope[k]<2**32 for k in fields.split()) and total['rejected']==sum(scope[k] for k in ('group','clock','select','publish'))==sum(scope[k] for k in (*REASONS,'other')) and
+        total['attempts']==total['accepted']+total['rejected'] and scope['samples']==min(4,total['rejected'])),'bounded_rows':False,'valid_partial_snapshots':False,'select_results_recomputed':False,'sampled_reason_totals':False}
+    samples=[];errors=[];records={}
+    bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
+    checks['explicit_conditional_profile']=(instant<2**30 and g==80 and (bits>>120)&0xffffff==8000 and
+        (bits>>144)&0xffffff==6000 and (bits>>264)&0xfffff==10000 and (bits>>284)&0xfffff==10000 and
+        all((bits>>offset)&mask==1 for offset,mask in ((344,15),(348,15),(416,255),(424,255))))
+    try:
+        parsed=rows(data,'SERVICE_REJECT','slot generation source_generation ticket stage flags result current group_ticks observed_us finished_us generated_us deadline_us target after_us through_us irq')
+        captures=rows(data,'SERVICE_REJECT_CAPTURE','slot generation before_us after_us local remote fine irq')
+        refs=rows(data,'SERVICE_REJECT_REFERENCE','slot generation owner sequence event remote local fine interval observed_us role irq')
+        records=dict(rejections=parsed,captures=captures,references=refs)
+        checks['bounded_rows']=bool(scope and len(parsed)==scope['samples'] and [v['slot'] for v in parsed]==list(range(len(parsed))) and
+            len({v['ticket'] for v in parsed})==len(parsed) and len({v['slot'] for v in captures})==len(captures) and len({v['slot'] for v in refs})==len(refs) and
+            {v['slot'] for v in captures}=={v['slot'] for v in refs}=={v['slot'] for v in parsed if v['flags']&2})
+        snapshots=prediction=True
+        stage_counts=Counter(v['stage'] for v in parsed);codes=Counter(v['result'] for v in parsed)
+        checks['sampled_reason_totals']=bool(scope and all(scope[k]>=stage_counts[i] for i,k in enumerate(('group','clock','select','publish'))) and
+            all(scope[k]>=codes[value] for k,value in REASONS.items()) and scope['other']>=sum(n for c,n in codes.items() if c not in REASONS.values()))
+        cm={v['slot']:v for v in captures};rm={v['slot']:v for v in refs}
+        for v in parsed:
+            flags=v['flags'];stage=v['stage']
+            snapshots &= (v['generation']==generation and v['source_generation']==stream and v['irq']==0 and
+                0<v['ticket']<2**32 and v['result']<0 and 0<=stage<=3 and
+                flags in ((0,1) if stage==0 else (1,) if stage==1 else (3,) if stage==2 else (7,)) and
+                0<v['generated_us']<=v['observed_us']<=v['finished_us']<2**64 and v['generated_us']<v['deadline_us']<2**64 and
+                (0<=v['current']<2**39 and v['group_ticks']==g if flags&1 else v['current']==v['group_ticks']==0) and
+                (0<=v['target']<2**39 and v['after_us']<v['through_us'] if flags&4 else v['target']==v['after_us']==v['through_us']==0))
+            item=dict(ticket=v['ticket'],stage=stage,result=v['result'],snapshot_flags=flags)
+            if flags&2:
+                c,r=cm[v['slot']],rm[v['slot']]
+                snapshots &= c['generation']==r['generation']==r['owner']==generation and c['irq']==r['irq']==0 and r['role']==role and c['after_us']<=v['observed_us'] and v['observed_us']-c['after_us']<=100000
+                if stage==2:
+                    if (bits>>120)&0xffffff!=8000 or (bits>>144)&0xffffff!=6000 or g!=80:raise ValueError('rejection model is only A8/R6/G10ms/N1')
+                    predicted=-7;windows=[]
+                    for counter in range(v['current'],v['current']+3):
+                        point=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),r,(instant+counter*g)%2**30)
+                        after=point['latest_us']-6000;through=point['earliest_us']-1000;next_open=point['earliest_us']+4000
+                        windows.append(dict(counter=counter,after_us=after,through_us=through,next_open_us=next_open))
+                        if v['observed_us']<=after:predicted=-4;break
+                        if v['observed_us']<=next_open:
+                            predicted=-8 if v['observed_us']>through else 0;break
+                    prediction &= predicted==v['result']
+                    item.update(predicted_result=predicted,windows=windows)
+            samples.append(item)
+        checks.update(valid_partial_snapshots=snapshots,select_results_recomputed=prediction)
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
+        observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,records=records,
+        samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)

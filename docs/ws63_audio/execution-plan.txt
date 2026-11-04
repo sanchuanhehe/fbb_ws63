@@ -1723,3 +1723,10 @@ evidence-20261104-r1。业务AUTO/切换/多SDU/全部M0～M5未完成，goal AC
 下一步有界token绑定timer→bridge→Host→r1及拒绝分类，不能盲调prio或加大缓存；
 之后接实际业务预算/更新。详service-timing.md与service-report-hardware-evidence-
 20261105-r1。现安装G305/T301且正常静止，原M0～M5/最终stereo5ms/AUTO ACTIVE。
+
+2026-11-05 运行期预算埋点软件：真实token/due/IRQ→bridge enqueue bracket→Host enter/exit，
+pending合并与callback内未来IRQ分开，固定16条；adapter四阶段/13原因及前4失败原始
+快照，部分证据flags严格，不复用上次choice。202/203 ASan+UBSan、145工具、八旧JSON
+重放相同，两SDK418/420哈希通过，SRAM输入129687(+2108元数据)B/OPEN2720保持。
+未调整prio/A-R/相位/队列/缓存/credit；硬件待提交后实测，下一步用同次事件找G侧
+运行时间缺口再改实际业务预算/更新。见wake-service-budget.md。M0～M5/业务AUTO ACTIVE。

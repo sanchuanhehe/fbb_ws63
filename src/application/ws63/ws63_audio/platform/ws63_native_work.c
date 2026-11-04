@@ -2,6 +2,10 @@
 #include "soc_osal.h"
 #include "los_event.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#include "tcxo.h"
+#include <limits.h>
+#endif
 /* Pinned Host library: external enqueue(instance, function, cancellation,
  * borrowed argument, functional-event flag1). Cancellation must not free our
  * static slot. Original SSAP callbacks use the same three-argument function ABI. */
@@ -17,6 +21,94 @@ static struct {
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
 static EVENT_CB_S wake;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static struct {
+    ws63_native_work_wake_sample rows[WS63_WORK_WAKE_SAMPLES];
+    ws63_native_work_wake_stats stats;
+    unsigned unposted,begin,end;
+    uint64_t enqueue_begin,enqueue_end;
+} timing;
+static void trace_increment(uint32_t *value) { if(*value<UINT32_MAX)++*value; }
+static uint64_t trace_clock(void)
+{
+    uint64_t value=uapi_tcxo_get_us();if(!value)trace_increment(&timing.stats.clock_errors);
+    return value;
+}
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
+{
+    unsigned key=osal_irq_lock();trace_increment(&timing.stats.seen);
+    if(!osal_in_interrupt() || !generation || !token || !due || !fired) {
+        trace_increment(&timing.stats.invalid);osal_irq_restore(key);return;
+    }
+    if(timing.stats.samples>=WS63_WORK_WAKE_SAMPLES) {
+        trace_increment(&timing.stats.overflow);osal_irq_restore(key);return;
+    }
+    ws63_native_work_wake_sample *r=&timing.rows[timing.stats.samples++];
+    *r=(ws63_native_work_wake_sample){.generation=generation,.token=token,.due_us=due,.fired_us=fired,
+        .state=work.enabled && work.signal_enabled?WS63_WAKE_WAITING:WS63_WAKE_DISABLED};
+    osal_irq_restore(key);
+}
+static void trace_post_begin(void)
+{
+    /* Capture even an empty prefix while the diagnostic window is open:
+     * an IRQ can join this already posted item before execute starts. */
+    timing.enqueue_begin=timing.stats.samples<WS63_WORK_WAKE_SAMPLES || timing.begin<timing.end?trace_clock():0;
+    timing.enqueue_end=0;
+    for(unsigned i=timing.begin;i<timing.end;i++) {
+        ws63_native_work_wake_sample *r=&timing.rows[i];
+        if(r->state==WS63_WAKE_DISABLED)continue;
+        r->post=work.stats.posted;r->enqueue_begin_us=timing.enqueue_begin;r->state=WS63_WAKE_POSTED;
+    }
+}
+static void trace_post_end(uint32_t post)
+{
+    if(!timing.enqueue_begin)return;
+    uint64_t now=trace_clock();
+    if(post==work.stats.posted)timing.enqueue_end=now;
+    /* Host priority can preempt the bridge INSIDE enqueue and finish before
+     * enqueue returns. Include rows joined at that Host entry, without
+     * overwriting a subsequent post or assigning a callback-running IRQ. */
+    for(unsigned i=0;i<timing.stats.samples;i++)if(timing.rows[i].post==post && timing.rows[i].enqueue_begin_us)
+        timing.rows[i].enqueue_end_us=now;
+}
+static void trace_host(unsigned begin,unsigned end,int finish)
+{
+    if(begin==end)return;
+    uint64_t now=trace_clock();
+    for(unsigned i=begin;i<end;i++) {
+        ws63_native_work_wake_sample *r=&timing.rows[i];
+        if(!finish && r->state==WS63_WAKE_POSTED) { r->host_enter_us=now;r->state=WS63_WAKE_RUNNING; }
+        if(finish && r->state==WS63_WAKE_RUNNING) { r->host_exit_us=now;r->state=WS63_WAKE_FINISHED; }
+    }
+}
+static void trace_join_pending(void)
+{
+    for(unsigned i=timing.end;i<timing.stats.samples;i++) {
+        ws63_native_work_wake_sample *r=&timing.rows[i];
+        if(r->state!=WS63_WAKE_WAITING)continue;
+        r->post=work.stats.posted;r->state=WS63_WAKE_POSTED;r->joined_existing=1;
+        r->enqueue_begin_us=timing.enqueue_begin;r->enqueue_end_us=timing.enqueue_end;
+    }
+    timing.end=timing.stats.samples;timing.unposted=timing.end;
+}
+static void trace_cancel(unsigned state)
+{
+    if(timing.begin==timing.end)return;
+    uint64_t now=trace_clock();
+    for(unsigned i=timing.begin;i<timing.end;i++)if(timing.rows[i].state==WS63_WAKE_POSTED) {
+        timing.rows[i].cancel_us=now;timing.rows[i].state=state;
+    }
+}
+audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *stats,ws63_native_work_wake_sample *row)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!stats)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();*stats=timing.stats;
+    audio_result result=row && index>=timing.stats.samples?AUDIO_E_ARGUMENT:AUDIO_OK;
+    if(result==AUDIO_OK && row)*row=timing.rows[index];
+    osal_irq_restore(key);return result;
+}
+#endif
 static void signal_locked(void)
 {
     if(LOS_EventWrite(&wake,1)!=LOS_OK)++work.stats.signal_errors;
@@ -78,6 +170,9 @@ static void cancel(void *instance,uint32_t event,void *argument)
     (void)instance; (void)event;
     unsigned int key=osal_irq_lock();
     if(argument==&work && work.pending) {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        trace_cancel(WS63_WAKE_CANCELLED);
+#endif
         work.pending=0; ++work.stats.cancelled;
         if(work.enabled && work.signal_enabled && work.dirty)signal_locked();
     }
@@ -89,18 +184,32 @@ static void execute(void *instance,uint32_t event,void *argument)
     unsigned int key=osal_irq_lock();
     if(argument!=&work || !work.pending) { osal_irq_restore(key); return; }
     if(osal_in_interrupt() || (work.have_tid && work.host_tid!=osal_get_current_tid())) {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        trace_cancel(WS63_WAKE_CONTEXT);
+#endif
         ++work.stats.context_errors; work.enabled=0; work.pending=0;
         osal_irq_restore(key); return;
     }
     if(!work.enabled || instance!=work.instance || instance!=g_gle_fsminst) {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        trace_cancel(WS63_WAKE_DISABLED);
+#endif
         work.pending=0; ++work.stats.cancelled; osal_irq_restore(key); return;
     }
     work.host_tid=osal_get_current_tid(); work.have_tid=1;
     work.dirty=0;
     void (*callback)(void *)=work.callback; void *user=work.user;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    trace_join_pending();
+    unsigned trace_begin=timing.begin,trace_end=timing.end;
+    trace_host(trace_begin,trace_end,0);
+#endif
     osal_irq_restore(key);
     callback(user); /* pending stays set: no concurrent/reentrant slot reuse */
     key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    trace_host(trace_begin,trace_end,1);
+#endif
     /* Completion can interrupt the callback after it drained TX; the bridge
      * may already have consumed its wake and got BUSY. Re-arm after release. */
     if(work.enabled && work.signal_enabled && work.dirty) { ++work.stats.rearms;signal_locked(); }
@@ -123,8 +232,16 @@ audio_result ws63_native_work_kick(void)
     if(!work.enabled || !g_gle_fsminst) { osal_irq_restore(key); return AUDIO_E_STATE; }
     if(work.pending) { ++work.stats.coalesced; osal_irq_restore(key); return AUDIO_E_BUSY; }
     work.pending=1; work.instance=g_gle_fsminst; ++work.stats.posted;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    timing.begin=timing.unposted;timing.end=timing.stats.samples;timing.unposted=timing.end;
+    uint32_t trace_post_id=work.stats.posted;
+    trace_post_begin();
+#endif
     void *instance=work.instance; osal_irq_restore(key);
     fsm_event_func_external(instance,execute,cancel,&work,1);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    key=osal_irq_lock();trace_post_end(trace_post_id);osal_irq_restore(key);
+#endif
     return AUDIO_OK; /* enqueue attempted; completion/cancellation is observed separately */
 }
 audio_result ws63_native_work_stop(void)

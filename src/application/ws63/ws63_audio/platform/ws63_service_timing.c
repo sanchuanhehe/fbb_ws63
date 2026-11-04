@@ -4,6 +4,18 @@
 /* Explicit offset-only diagnostic model. Bounds are conditional and MUST NOT
  * set physical_bound_verified, calibrated time quality or AUTO proof bits. */
 static const audio_radio_task_limits limits={1000000u,0,0,1};
+static unsigned rejection_code(audio_result result)
+{
+    switch(result) {
+    case AUDIO_E_BUSY:return WS63_REJECT_BUSY;case AUDIO_E_NO_CREDIT:return WS63_REJECT_CREDIT;
+    case AUDIO_E_QUEUE_FULL:return WS63_REJECT_QUEUE;case AUDIO_E_STATE:return WS63_REJECT_STATE;
+    case AUDIO_E_TIMEOUT:return WS63_REJECT_EXPIRED;case AUDIO_E_STALE:return WS63_REJECT_STALE;
+    case AUDIO_E_SECURITY:return WS63_REJECT_SECURITY;case AUDIO_E_CONTEXT:return WS63_REJECT_CONTEXT;
+    case AUDIO_E_ARGUMENT:return WS63_REJECT_ARGUMENT;case AUDIO_E_UNSUPPORTED:return WS63_REJECT_UNSUPPORTED;
+    case AUDIO_E_DATA:return WS63_REJECT_DATA;case AUDIO_E_RESOURCE:return WS63_REJECT_RESOURCE;
+    default:return WS63_REJECT_OTHER;
+    }
+}
 audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uint32_t generation,audio_radio_instant target)
 {
     if(!s)return AUDIO_E_ARGUMENT;
@@ -21,16 +33,24 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(!s || !w)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
     s->busy=1;++s->tx_attempts;
+    unsigned stage=WS63_REJECT_GROUP,flags=0;
     ws63_native_tx_group_reference current;
     audio_result r=ws63_native_tx_current_group(handle,generation,&current);
+    if(r==AUDIO_OK)flags|=1u;
     if(r==AUDIO_OK && current.group_ticks!=w->group_interval)r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
+        stage=WS63_REJECT_CLOCK;
         r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
-        if(r!=AUDIO_OK)++s->clock_errors;
+        if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
     }
     uint64_t observed=uapi_tcxo_get_us();
-    if(r==AUDIO_OK)r=audio_iob_collect_select(w,first,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
     if(r==AUDIO_OK) {
+        stage=WS63_REJECT_SELECT;
+        r=audio_iob_collect_select(w,first,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        if(r==AUDIO_OK)flags|=4u;
+    }
+    if(r==AUDIO_OK) {
+        stage=WS63_REJECT_PUBLISH;
         ws63_native_tx_window window={s->choice.counter,s->choice.after_us,s->choice.through_us,1};
         r=ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
     }
@@ -41,7 +61,18 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->clock=s->clock;p->choice=s->choice;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
             p->current_counter=current.counter;
         }
-    } else ++s->tx_rejected;
+    } else {
+        ++s->tx_rejected;++s->reject_stage[stage];++s->reject_code[rejection_code(r)];
+        if(s->rejection_used<4) {
+            ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
+            p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
+            p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;
+            p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
+            if(flags&1u){p->current=current.counter;p->group_ticks=current.group_ticks;}
+            if(flags&2u)p->clock=s->clock;
+            if(flags&4u){p->target=s->choice.counter;p->after_us=s->choice.after_us;p->through_us=s->choice.through_us;}
+        }
+    }
     s->busy=0;return r;
 }
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,
