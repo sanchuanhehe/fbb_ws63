@@ -15,6 +15,8 @@ typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;
     uint64_t wire_counter;
+    uint64_t target_wire_counter; /* Caller-bound collection group, if targeted. */
+    uint8_t targeted;
     uint64_t submitted_us,programmed_us,returned_us,collected_us;
     /* Native PDU acceptance, not source generation/public copy or RF result.
      * submitted_us is the lower bracket immediately before QUEUED publication;
@@ -55,6 +57,7 @@ typedef struct {
      * Saturating observations only; they never grant a credit or ticket. */
     uint32_t reject_expired_before_copy,reject_expired_after_copy,reject_clock,reject_saturated;
     uint32_t reject_copy; /* Bounds/checked-copy error; no accepted/credit debt. */
+    uint32_t target_waits,target_missed,target_rejected;
     /* Collected raw bit7 combinations: PD+8 bit7 | (PD+10 bit7 << 1).
      * No ACK/TIMEOUT names: register meaning is still under ABI review. */
     uint32_t raw[4];
@@ -100,6 +103,18 @@ audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t 
  * PCM bytes, assign a collection window, or treat submit time as generation. */
 audio_result ws63_native_tx_submit_origin(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us);
+/* PRIVATE execution primitive for a future standard SDU collector. The caller
+ * must derive this exact wire counter from the accepted instant, verified
+ * counter origin and complete-SDU collection window; this API does not do that
+ * clock/SDU association or authorize nonzero A/R. Currently one new PDU/group
+ * only. It copies once, waits for the requested group, and retires unprogrammed
+ * if that group is missed; never silently moves the payload to another group.
+ * FIFO/group scheduling cannot mix during one native open (including restarts).
+ * No callbacks in ISR, added pool, resource release, counter rollback or RF ACK.
+ * A missed queued target completes software TIMEOUT; credit returns after take. */
+audio_result ws63_native_tx_submit_group(uint16_t handle,uint32_t generation,uint32_t ticket,
+    const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us,
+    uint64_t target_wire_counter);
 audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native_tx_result *out);
 /* STOP keeps the associated IOB and its fixed pool alive. pause atomically
  * rejects new submissions and cancels QUEUED copies, never INFLIGHT nodes.

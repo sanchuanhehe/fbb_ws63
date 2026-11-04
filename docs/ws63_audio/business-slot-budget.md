@@ -1,5 +1,10 @@
 # 业务需求到无线候选预算
 
+最新收集前置见[tx-sdu-collection.md](tx-sdu-collection.md)：复用d4ec3f5d两轮16个真实SDU/组
+关联，在未校准条件模型下R=0/2.5ms均过早、R5ms仍漏3条；不能直接照搬模型配置。
+新增native指定组排队/错组安全退休原语（197/198主机组、149工具及两SDK），尚无生产collector
+调用/硬件执行，不放开A/R或给PROOF_ALL。继续源相位、跨组资源、r1/wake与实际AUTO。
+
 最新执行前置：见[native-tx-copy.md](native-tx-copy.md)。3322／3372参考30输入/24输出再核一致；
 已有几何计算继续复用，未重复实现。先以本机原厂EM写入口缩短实际TX复制IRQ区间，再执行
 原始SDU收集/A/R/r1及资源持有；本轮没有把短样本、模型service或固定profile改名为生产AUTO。

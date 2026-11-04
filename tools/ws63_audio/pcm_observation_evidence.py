@@ -54,13 +54,19 @@ def native_tx_origin_observation(data,generation):
         'samples':samples,'full_acceptance':False}
 
 
-def native_tx_counter_observation(data,new_packets,generation):
-    """Normal-lifetime private counter window; NOT nonce/RF/application proof."""
+def native_tx_counter_observation(data,new_packets,generation,stream_generation=None):
+    """Normal-lifetime private counter window; NOT nonce/RF/application proof.
+
+    Explicit stream_generation binds TX_STARTUP.parent separately. Absence
+    retains the historical single-generation record contract/output shape.
+    """
     from secure_pcm_evidence import _row
     if type(new_packets) is not int or new_packets not in (1,2):
         raise ValueError('explicit private1/2-new-PDU window required')
     if type(generation) is not int or not 0<generation<2**32:
         raise ValueError('explicit owned native generation required')
+    if stream_generation is not None and (type(stream_generation) is not int or not 0<stream_generation<2**32):
+        raise ValueError('explicit stream generation required')
     r=_row(data,'TX_COUNTER_SCOPE','generation groups quota_waits faults new_packets used batch_high descriptor_base wire_base irq','PCM')
     l=_row(data,'TX_LEDGER','generation valid submitted programmed returned collected cancelled expired security free queued inflight done irq','PCM')
     checks={'single_records':bool(r and l),'counter_bounds':False,'same_generation':False,
@@ -69,7 +75,8 @@ def native_tx_counter_observation(data,new_packets,generation):
     rows=re.findall(rb'^\[AUDIOPCM\] TX_STARTUP ([^\r\n]+)\r?$',data,re.M)
     for row in rows:
         sample=_row(b'[AUDIOPCM] TX_STARTUP '+row+b'\n','TX_STARTUP',
-            'slot generation ticket raw packet wire irq','PCM')
+            ('slot parent generation ticket raw packet wire irq' if stream_generation is not None else
+             'slot generation ticket raw packet wire irq'),'PCM')
         if sample is not None:samples.append(sample)
     if r and l:
         checks['counter_bounds']=(all(0<=r[k]<2**32 for k in 'generation groups quota_waits faults'.split()) and
@@ -85,7 +92,9 @@ def native_tx_counter_observation(data,new_packets,generation):
             l['free']==2 and l['queued']==l['inflight']==l['done']==0)
         checks['four_distinct_samples']=(len(samples)==len(rows)==data.count(b'[AUDIOPCM] TX_STARTUP ')==4 and
             [s['slot'] for s in samples]==list(range(4)) and len({s['ticket'] for s in samples})==4 and
-            all(s['generation']==r['generation'] and s['raw']==1 and s['irq']==0 and 0<s['ticket']<2**32 and
+            all((s['generation']==r['generation'] if stream_generation is None else
+                 s['parent']==generation and s['generation']==stream_generation) and
+                s['raw']==1 and s['irq']==0 and 0<s['ticket']<2**32 and
                 0<=s['wire']<s['packet']<2**39 and s['packet']-s['wire']==new_packets for s in samples) and
             all(b['wire']>a['wire'] for a,b in zip(samples,samples[1:])))
     return {'scope':'normal private PDU window snapshot, safe retirement ledger and four raw counter witnesses; NOT every nonce capture, multi-SDU timing, air result or peer delivery',

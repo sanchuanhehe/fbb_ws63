@@ -190,3 +190,60 @@ R_RISCV_CALL\tdts_free'''
             (acb,acb.replace('add a0,a0,a5','add a2,a0,a5')),(rom,rom.replace('14ce68','14ce6c'))):
             args=[acb,rom,veneer,copy];args[0 if original==acb else 1]=changed
             with self.assertRaises(RuntimeError):tx_copy_witnesses(*args)
+
+
+class CollectionPhase(unittest.TestCase):
+    @staticmethod
+    def trace(role):
+        from test_rx_identity_evidence import task_fixture
+        data,wire=task_fixture(role)
+        rows=['[AUDIOPCM] TX_ACCEPT_SCOPE generation=7 expired_before_copy=0 expired_after_copy=0 clock_errors=0 saturated=0 irq=0',
+            '[AUDIOPCM] TX_COUNTER_SCOPE generation=7 groups=70000 quota_waits=0 faults=0 new_packets=1 used=1 batch_high=1 descriptor_base=65538 wire_base=65537 irq=0',
+            '[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=4 programmed=4 returned=4 collected=4 cancelled=0 expired=0 security=0 free=2 queued=0 inflight=0 done=0 irq=0']
+        for i in range(4):
+            base=10000000+i*10000;before=base-3500;after=before+7;gen=base-3900;scheduled=base-4000;deadline=scheduled+100000
+            values={
+                'TX_STARTUP':dict(slot=i,parent=7,generation=19,ticket=i+1,bytes=1440,raw=1,packet=65535+i,wire=65534+i,
+                    event=(65534+i)%65536,submitted_us=before,programmed_us=base-1000,returned_us=base+3000,collected_us=base+4000,result=-14,irq=0),
+                'TX_ORIGIN':dict(slot=i,generation=7,source_generation=19,ticket=i+1,valid=1,generated_us=gen,deadline_us=deadline,submitted_us=before,programmed_us=base-1000,irq=0),
+                'SOURCE_SAMPLE':dict(slot=i,generation=19,ticket=i+1,index=i,generated_us=gen,before_us=gen+1,accepted_us=gen+2,irq=0),
+                'SOURCE_SCHEDULE':dict(slot=i,generation=19,ticket=i+1,index=i,scheduled_us=scheduled,generated_us=gen,deadline_us=deadline,irq=0),
+                'TX_ACCEPT':dict(slot=i,generation=7,source_generation=19,ticket=i+1,valid=1,copy_begin_us=before-100,before_us=before,after_us=after,deadline_us=deadline,bytes=1440,irq=0)}
+            for tag,fields in values.items():rows.append('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in fields.items()))
+        return data+('\n'.join(rows)+'\n').encode(),wire
+
+    def test_strict_threshold_uncertainty_and_next_window(self):
+        from tx_acceptance_evidence import collection_phase as phase
+        self.assertEqual(phase([100,100],[100,110],1000,0)['phase'],'before')
+        self.assertEqual(phase([110,111],[100,110],1000,0)['phase'],'ambiguous')
+        self.assertEqual(phase([111,120],[100,110],1000,0)['phase'],'inside')
+        self.assertEqual(phase([1100,1100],[100,110],1000,0)['phase'],'inside')
+        self.assertEqual(phase([1101,1110],[100,110],1000,0)['phase'],'ambiguous')
+        self.assertEqual(phase([1111,1111],[100,110],1000,0)['phase'],'after')
+        for args in (([2,1],[3,4],1000,0),([1,2],[3,4],0,0),([1,2],[3,4],1000,5)):
+            with self.assertRaises(ValueError):phase(*args)
+
+    def test_actual_counter_not_slot_pairing_and_distinct_owners(self):
+        from tx_acceptance_evidence import collection_observation as check
+        for role in (0,1):
+            data,wire=self.trace(role);r=check(data,7,19,2,role,wire,1440)
+            self.assertTrue(r['evidence_integrity_pass'],r['checks'])
+            self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['execution_authorized']);self.assertFalse(r['full_acceptance'])
+            self.assertEqual([s['group'] for s in r['samples']],[65534,65535,65536,65537])
+            self.assertEqual(r['samples'][0]['capture_relation'],'following')
+            self.assertEqual(r['samples'][1]['capture_slot'],0) # not same-index TX/RX slot pairing
+            self.assertEqual(r['samples'][1]['capture_relation'],'preceding')
+            for s in r['samples']:
+                self.assertEqual(s['reference_trials']['0']['phase'],'before')
+                self.assertEqual(s['reference_trials']['2500']['phase'],'before')
+                self.assertEqual(s['reference_trials']['5000']['phase'],'inside')
+                self.assertLessEqual(s['conditional_reference_interval_us'][0],5000)
+
+    def test_mixed_counter_stream_parent_or_clock_records_fail_closed(self):
+        from tx_acceptance_evidence import collection_observation as check
+        data,wire=self.trace(0)
+        for old,new in ((b'packet=65535 wire=65534',b'packet=65536 wire=65535'),
+            (b'event=65534',b'event=65533'),(b'parent=7 generation=19',b'parent=6 generation=19'),
+            (b'source_generation=19 ticket=1',b'source_generation=7 ticket=1'),
+            (b'new_packets=1 used=1',b'new_packets=2 used=1'),(b'bound_verified=0',b'bound_verified=1')):
+            self.assertFalse(check(data.replace(old,new,1),7,19,2,0,wire,1440)['evidence_integrity_pass'],old)

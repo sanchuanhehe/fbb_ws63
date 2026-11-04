@@ -5,6 +5,90 @@ from pcm_observation_evidence import native_tx_origin_observation
 from stack_audit import instructions
 
 
+def collection_phase(accepted,group_window,period_us,reference_us):
+    """N=1 conditional phase, strict opening and inclusive next threshold.
+
+    Intervals include capture/coarse uncertainty. Never fit an origin or use
+    two boards' timestamps. Caller must prove complete SDU/single PDU scope.
+    """
+    values=(*accepted,*group_window,period_us,reference_us)
+    if (len(accepted)!=2 or len(group_window)!=2 or any(type(v) is not int for v in values) or
+        not 0<accepted[0]<=accepted[1]<2**64 or not 0<group_window[0]<=group_window[1]<2**64 or
+        not 0<period_us<=0xfffff or not 0<=reference_us<=0xffffff):
+        raise ValueError('bounded ordered local intervals and explicit periodic reference required')
+    opening=[v-reference_us for v in group_window];closing=[v+period_us for v in opening]
+    if opening[0]<0 or closing[1]>=2**64:raise ValueError('collection threshold outside local time domain')
+    if accepted[1]<=opening[0]:phase='before'
+    elif accepted[0]>closing[1]:phase='after'
+    elif accepted[0]>opening[1] and accepted[1]<=closing[0]:phase='inside'
+    else:phase='ambiguous'
+    return dict(phase=phase,opening_window_us=opening,next_opening_window_us=closing,
+        accepted_minus_opening_us=[accepted[0]-opening[1],accepted[1]-opening[0]])
+
+
+def collection_observation(data,generation,stream_generation,epoch,role,wire,pcm_bytes):
+    """Reuse actual TX counters/acceptance and fresh RX task-clock captures.
+
+    This does not claim native PDU acceptance always equals SDU acceptance.
+    The command wrapper separately pins the audited COMPLETE-SDU caller and
+    direct one-PDU copy source. N=F=BN=FT=1 and zero counter origin only.
+    """
+    from rx_identity_evidence import rx_task_window_observation
+    from pcm_observation_evidence import native_tx_counter_observation
+    acceptance=acceptance_observation(data,generation,stream_generation,pcm_bytes)
+    clocks=rx_task_window_observation(data,generation,epoch,role,wire)
+    counters=native_tx_counter_observation(data,1,generation,stream_generation)
+    bits=int.from_bytes(wire,'little')
+    def field(offset,size):return (bits>>offset)&((1<<size)-1)
+    first=1-role;period=field(264 if first else 284,20);sdu=field(240 if first else 252,12)
+    pdu=field(304 if first else 315,11);group_ticks=field(48,16);instant=field(16,32)
+    ref=field(144,24);flush=field(416 if first else 424,8);bn=field(344 if first else 348,4)
+    checks=dict(acceptance=acceptance['observation_pass'],owned_clock=clocks['observation_pass'],
+        actual_counters=counters['observation_pass'],single_complete_sdu_layout=bool(field(173,1)==1 and
+            field(174,2)==0 and period==group_ticks*125 and sdu==pcm_bytes and 0<sdu<=pdu and bn==flush==1),
+        exact_join=False,fresh_local_capture=False)
+    samples=[]
+    if all(checks[k] for k in ('acceptance','owned_clock','actual_counters','single_complete_sdu_layout')):
+        rows=re.findall(rb'^\[AUDIOPCM\] TX_STARTUP ([^\r\n]+)\r?$',data,re.M)
+        tx=[_row(b'[AUDIOPCM] TX_STARTUP '+r+b'\n','TX_STARTUP',
+            'slot parent generation ticket bytes raw packet wire event submitted_us programmed_us returned_us collected_us result irq','PCM') for r in rows]
+        joined=len(tx)==4 and all(t is not None for t in tx);fresh=True
+        if joined:
+            captures=clocks['records']['RX_TASK_CAPTURE']
+            for a,t in zip(acceptance['records'],tx):
+                joined &= (t['slot']==a['slot'] and t['parent']==generation and t['generation']==stream_generation and
+                    t['ticket']==a['ticket'] and t['bytes']==pcm_bytes and t['raw']==1 and t['irq']==0 and
+                    t['submitted_us']==a['before_us'] and a['after_us']<=t['programmed_us']<=t['returned_us']<=t['collected_us']<2**64 and
+                    0<=t['wire']<t['packet']<2**39 and t['packet']==t['wire']+1 and t['event']==t['wire']%65536)
+                # Prefer the latest preceding capture. If none exists, use the
+                # earliest following capture; NEVER choose by best phase fit.
+                preceding=[c for c in captures if c['after_us']<=a['before_us'] and a['after_us']-c['after_us']<=100000]
+                following=[c for c in captures if c['before_us']>=a['after_us'] and c['after_us']-a['before_us']<=100000]
+                c=max(preceding,key=lambda x:x['after_us']) if preceding else min(following,key=lambda x:x['before_us']) if following else None
+                if c is None:fresh=False;continue
+                target=(instant+t['wire']*group_ticks)%2**30
+                ticks=(target-c['remote'])%2**30
+                if ticks>=2**29:ticks-=2**30
+                delta=ticks*125-c['remote_fine']
+                if abs(delta)>1000000:fresh=False;continue
+                window=[c['before_us']+delta-126,c['after_us']+delta+1]
+                phases={str(r):collection_phase([a['before_us'],a['after_us']],window,period,r) for r in sorted({ref,2500,5000})}
+                lower=max(0,window[1]-a['before_us']+1)
+                upper=min(0xffffff,window[0]+period-a['after_us'])
+                samples.append(dict(ticket=a['ticket'],source_generation=stream_generation,wire=t['wire'],
+                    group=t['wire'],counter_origin=0,group_start_tick=target,capture_slot=c['slot'],
+                    capture_relation='preceding' if preceding else 'following',
+                    group_start_conditional_window_us=window,accepted_window_us=[a['before_us'],a['after_us']],
+                    accepted_minus_group_start_us=[a['before_us']-window[1],a['after_us']-window[0]],
+                    programmed_minus_group_start_us=[t['programmed_us']-window[1],t['programmed_us']-window[0]],
+                    negotiated_reference_us=ref,reference_trials=phases,
+                    conditional_reference_interval_us=[lower,upper] if lower<=upper else None))
+        checks.update(exact_join=bool(joined),fresh_local_capture=fresh and len(samples)==4)
+    return dict(scope='four exact complete-SDU candidate boundaries in an explicitly audited one-PDU path; conditional nominal collection phase, NOT clock calibration/A-R execution/service/AUTO or peer delivery',
+        checks=checks,evidence_integrity_pass=all(checks.values()),samples=samples,
+        physical_bound_verified=False,execution_authorized=False,full_acceptance=False)
+
+
 def linked_copy(assembly):
     """Actual caller->checked copy, linked veneer and word/tail witnesses.
 

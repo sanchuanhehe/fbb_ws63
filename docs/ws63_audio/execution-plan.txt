@@ -1,3 +1,10 @@
+2026-11-04 收集前置：复用d4ec3f5d16条真实SDU/组/同板时钟关系，条件模型共同R样本
+区间5235～12797us；R0/2500均过早，5000仍3条过早，不是未来界/已支持配置。
+原生指定组排队/当前组发送/错过组安全TIMEOUT与take回收已实现；197/198主机组、
+149工具、两SDK通过，未烧录，正式collector尚未调用/API被GC。下一步接真实完整SDU
+收集、源相位、跨组资源持有、A/R及r1/wake，不能把模型/新private入口计为实际AUTO。
+见tx-sdu-collection.md；此前RX错误/原总FAIL和M0～M5继续保留，goal ACTIVE。
+
 2026-11-04 d4ec3f5d完整预算供给前置已做两映射硬件：原厂TX EM-write checked API/
 ROM→ELF RAM memcpy有直接证据，保留IRQ所有权/原期限/发布复核。196/197主机组、
 140工具、两SDK通过；16条同ticket IRQ内观测98～107us（旧334～340us）。正式RX

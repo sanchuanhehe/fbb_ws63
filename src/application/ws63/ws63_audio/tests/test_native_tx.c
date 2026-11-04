@@ -531,6 +531,13 @@ static void checked_copy_cases(void)
     assert(ws63_native_tx_pause(1,11)==AUDIO_OK && ws63_native_tx_take(1,11,&done)==AUDIO_OK &&
         done.ticket==2 && done.result==AUDIO_E_CANCELLED);
     assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);retired_close();
+    /* A rejected targeted copy cannot choose the native-open scheduling mode
+     * or reserve a target/credit. The same ticket can still use FIFO. */
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);copy_fail=1;
+    assert(ws63_native_tx_submit_group(1,11,1,data,320,22,499999,600000,123)==AUDIO_E_DATA);
+    copy_fail=0;ws63_native_tx_stats_get(&stats);
+    assert(stats.reject_copy==1 && stats.target_rejected==1 && stats.free==2 && !stats.submitted);
+    assert(ws63_native_tx_submit(1,11,1,data,320,600000)==AUDIO_OK);retired_close();
 }
 #endif
 int main(void)

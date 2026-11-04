@@ -9,6 +9,12 @@
 
 ## 当前状态（2026-11-04 最新阶段摘要）
 
+- 收集阶段：复用上一轮16条实际完整SDU/单PDU接受区间、wire counter和同板task capture，
+  条件模型下共同R样本区间5235～12797us；R=0/2500不符，R5000仍3条过早，非未来安全界。
+  native新增目标组等待/指定发送/错组TIMEOUT及任务退休，197/198主机组、149工具、两SDK通过；
+  尚无正式collector调用，API被当前SDK GC，不计新硬件或A/R/AUTO完成。
+  继续真正SDU收集与源相位、资源持有、r1及绝对wake联动，见[tx-sdu-collection.md](tx-sdu-collection.md)。
+
 - 完整预算供给前置：原厂ACB的TX EM写复制→ROM checked API→候选ELF RAM libc链已核对；
   新隔离checked-copy保留IRQ所有权、发布前后过期复核及credit2，不改无线槽或60ms缓存。
   196/197主机组、140工具项、两SDK通过；尚不能计硬件、准备最坏界、SERVICE或AUTO。
