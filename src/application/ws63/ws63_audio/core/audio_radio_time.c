@@ -54,3 +54,44 @@ audio_result audio_radio_unproject(const audio_radio_reference *r,uint32_t gener
         (uint32_t)((int64_t)r->remote_tick+coarse)&AUDIO_RADIO_MASK,(uint16_t)fine};
     *out=value;return AUDIO_OK;
 }
+
+static int shifted(uint64_t base,int64_t delta,uint64_t *out)
+{
+    if(delta>=0) {
+        if((uint64_t)delta>UINT64_MAX-base)return 0;
+        *out=base+(uint64_t)delta;
+    } else {
+        uint64_t magnitude=(uint64_t)(-delta); /* bounded to1s by caller */
+        if(magnitude>base)return 0;
+        *out=base-magnitude;
+    }
+    return 1;
+}
+audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
+{
+    if(!s || !l || !out || !generation || target.coarse>AUDIO_RADIO_MASK || target.fine_us>=125u ||
+       !l->max_distance_us || l->max_distance_us>1000000u || l->rate_error_ppm>1000000u ||
+       l->association_error_us>0xffffffu || l->read_error_us>0xffffffu)return AUDIO_E_ARGUMENT;
+    if(!s->before_us || s->after_us<s->before_us || s->after_us-s->before_us>1000u)return AUDIO_E_DATA;
+    if(now<s->after_us || now-s->after_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)return AUDIO_E_STALE;
+    audio_radio_instant mapped;
+    audio_result result=audio_radio_unproject(&s->reference,generation,s->after_us,
+        (audio_radio_instant){s->local_tick,0},&mapped);
+    if(result!=AUDIO_OK)return result;
+    if(mapped.coarse!=s->remote.coarse || mapped.fine_us!=s->remote.fine_us)return AUDIO_E_DATA;
+    uint32_t distance=(target.coarse-mapped.coarse)&AUDIO_RADIO_MASK;
+    int64_t ticks=distance;if(distance>=UINT32_C(0x20000000))ticks-=(INT64_C(1)<<30);
+    int64_t delta=ticks*125+target.fine_us-mapped.fine_us;
+    uint64_t magnitude=(uint64_t)(delta<0?-delta:delta);
+    if(magnitude>l->max_distance_us)return AUDIO_E_ARGUMENT;
+    /* Include the unknown coarse phase in the relative-rate term, round
+     * upward, and retain both TCXO endpoints rather than a guessed midpoint. */
+    uint64_t rate=((magnitude+125u)*l->rate_error_ppm+999999u)/1000000u;
+    uint64_t margin=rate+l->association_error_us+l->read_error_us;
+    uint64_t low,high;
+    if(!shifted(s->before_us,delta,&low) || !shifted(s->after_us,delta,&high) ||
+       low<125u+margin || margin>UINT64_MAX-high)return AUDIO_E_DATA;
+    audio_radio_task_window value={low-125u-margin,high+margin,delta,(uint32_t)margin};
+    *out=value;return AUDIO_OK;
+}

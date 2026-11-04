@@ -301,6 +301,8 @@ def audit(build, out):
             'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
             'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
             'deferred_report':['radio_report_if_quiet','rx_identity_report'],
+            'rx_task_capture':['rx','receive_identity','ws63_native_llcp_task_clock','ws63_native_clock_latch'],
+            'rx_target_conversion':['rx','receive_identity','audio_radio_task_project','audio_radio_unproject'],
         }.items()}
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(__file__, out / 'stack_audit.py')

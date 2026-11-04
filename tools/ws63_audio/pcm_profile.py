@@ -118,6 +118,10 @@ def campaign_profile(expected,peer_reset=False):
     credit=[b.get('pcm_source_credit_audit',False) for b in expected.values()]
     task_clock=[b.get('pcm_radio_task_clock_audit',False) for b in expected.values()]
     rx_identity=[b.get('pcm_rx_identity_audit',False) for b in expected.values()]
+    rx_window=[b.get('pcm_rx_task_window_audit',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in rx_window) or rx_window[0]!=rx_window[1] or
+        rx_window[0] and (not all(rx_identity) or not all(task_clock))):
+        raise ValueError('matching RX task windows require RX identity and actual task clock audits')
     if (any(type(v) is not bool for v in rx_identity) or rx_identity[0]!=rx_identity[1] or
         rx_identity[0] and any(b.get('pcm_session_audit') is not True for b in expected.values())):
         raise ValueError('matching explicit RX counter/group observations require PCM sessions')

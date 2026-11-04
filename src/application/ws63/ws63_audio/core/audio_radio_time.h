@@ -38,4 +38,35 @@ audio_result audio_radio_project(const audio_radio_reference *reference,
 audio_result audio_radio_unproject(const audio_radio_reference *reference,
     uint32_t generation,uint64_t now_us,audio_radio_instant local,
     audio_radio_instant *out);
+
+/* One real coarse latch bracketed by TCXO reads. remote is the projection of
+ * local_tick+0fine using this exact reference; it is NOT the latch's unknown
+ * phase within its125us tick, nor the ISR observation time. */
+typedef struct {
+    audio_radio_reference reference;
+    audio_radio_instant remote;
+    uint32_t local_tick;
+    uint64_t before_us,after_us;
+} audio_radio_task_sample;
+/* Explicit CONDITIONAL model inputs, not proof that a bound is calibrated.
+ * rate_error_ppm bounds TCXO-us per radio-us error; association_error_us
+ * covers the G/local association in TCXO-equivalent us, read_error_us each
+ * bracket endpoint. They are additive TCXO-domain terms, not raw PHY units.
+ * The caller owns the evidence for these bounds. Zero is an explicit nominal
+ * offset-only model, never an assertion of perfect oscillators/synchrony. */
+typedef struct {
+    uint32_t max_distance_us,rate_error_ppm,association_error_us,read_error_us;
+} audio_radio_task_limits;
+typedef struct {
+    uint64_t earliest_us,latest_us;
+    int64_t delta_us;
+    uint32_t model_margin_us;
+} audio_radio_task_window;
+/* G target -> conditional TCXO window. Covers past/future targets and30bit
+ * wraps, the entire125us coarse phase, capture/read uncertainty and explicit
+ * model expansion. Validates the exact sample projection, generation and
+ * freshness; out unchanged on failure. No clock read, allocation, callbacks,
+ * calibration/proof bit or native admission. Inputs/output must not overlap. */
+audio_result audio_radio_task_project(const audio_radio_task_sample *,uint32_t generation,
+    uint64_t now_us,audio_radio_instant target,const audio_radio_task_limits *,audio_radio_task_window *);
 #endif

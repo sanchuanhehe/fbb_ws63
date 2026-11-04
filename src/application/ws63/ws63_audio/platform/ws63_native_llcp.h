@@ -39,12 +39,7 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
  * local_tick is quantized125us; remote is its offset projection through the
  * retained reference. It is NOT a calibrated TCXO/G map, rate/error bound,
  * SDU/counter origin or permission to enable nonzero A/R. */
-typedef struct {
-    audio_radio_reference reference;
-    audio_radio_instant remote;
-    uint32_t local_tick;
-    uint64_t before_us,after_us;
-} ws63_radio_task_sample;
+typedef audio_radio_task_sample ws63_radio_task_sample;
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out);
 /* Private live-parent input to the normal IOB constructor. The two maps are

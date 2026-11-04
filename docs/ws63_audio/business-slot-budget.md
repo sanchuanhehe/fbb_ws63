@@ -107,3 +107,8 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 14/13基线两角色真机。没有开放A/R、多SDU或生产AUTO。详见rx-group-identity.md。
 
 483dc457两映射RX实测补录：1196有效native记录支持BN1/FT1原生零原点和接受G instant关系；仅4份metadata/端独立复算，SED76一般语义仍未知。正式回调301/300与298/295，交换轮原生错误/补零2/5；资源正常停止，原总FAIL保留。A/R/time-error/多SDU/实际planner和AUTO仍待执行，不能据本阶段补齐了数据身份就声称完整时隙预算落地。详见rx-group-identity.md硬件节。
+
+2026-11-04 接受G delivery→TCXO条件窗口已在真实RX首次4条metadata执行，保留实际锁存
+前后端点及完整参考；目前offset-only、physical_bound_verified=false。默认194/大池195
+ASan+UBSan、129工具和两SDK通过，实际调度准入仍A=R=0。后续须有依据的误差策略、
+真实t0/收集/r1/绝对wake，不能将条件窗口填成SERVICE/AUTO证明。见radio-target-window.md。

@@ -11,7 +11,7 @@ from syncword_reference import encode, valid
 from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation,pcm1440_observation,native_rx_flow_observation
 from rx_event_evidence import native_rx_events_observation
 from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation,radio_task_clock_observation
-from rx_identity_evidence import rx_identity_observation
+from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False):
@@ -152,13 +152,18 @@ def main():
                     if wire:
                         boards[serial]['rx_identity']=dict(rx_identity_observation(boot_data or b'',child['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
                     else:boards[serial]['rx_identity']={'observation_pass':False,'error':'no owned accepted wire','full_acceptance':False}
+                if b.get('pcm_rx_task_window_audit') is True:
+                    wire=boards[serial].get('wire')
+                    if wire:
+                        boards[serial]['rx_task_window']=dict(rx_task_window_observation(boot_data or b'',child['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
+                    else:boards[serial]['rx_task_window']={'observation_pass':False,'error':'no owned accepted wire','full_acceptance':False}
                 if b.get('pcm_source_credit_audit') is True:
                     scope=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation count irq','PCM')
                     if scope and scope['parent']==child['generation'] and 0<scope['generation']<2**32:
                         boards[serial]['source_credit']=dict(source_credit_observation(boot_data or b'',child['generation'],scope['generation']),selection=selection)
                     else:boards[serial]['source_credit']={'observation_pass':False,'error':'no owned stream scope','full_acceptance':False}
             else:
-                for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity')):
+                for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
@@ -173,6 +178,8 @@ def main():
         result['radio_task_clock_pair_observed']=all(b.get('radio_task_clock',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_rx_identity_audit') is True for b in expected.values()):
         result['rx_identity_pair_observed']=all(b.get('rx_identity',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_rx_task_window_audit') is True for b in expected.values()):
+        result['rx_task_window_pair_observed']=all(b.get('rx_task_window',{}).get('observation_pass',False) for b in boards.values())
     result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
                                       for b in boards.values())
     result['pcm1440_pair_observed']=all(bool(b.get('pcm1440') and b['pcm1440'].get('observation_pass'))
@@ -202,7 +209,7 @@ def main():
     raise SystemExit(0 if result['register_pair_pass'] and result['pcm1440_pair_observed'] is not False and
                      result.get('tx_counter_pair_observed',True) and result.get('tx_origin_pair_observed',True) and
                      result.get('source_credit_pair_integrity',True) and result.get('radio_task_clock_pair_observed',True) and
-                     result.get('rx_identity_pair_observed',True) else 1)
+                     result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

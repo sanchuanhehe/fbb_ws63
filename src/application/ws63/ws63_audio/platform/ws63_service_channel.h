@@ -35,6 +35,10 @@ typedef struct {
     uint16_t native_event,sed_group,control,length,sdu_bytes,pdu_bytes;
     uint8_t first,new_packets,flush;
     audio_result clock_result;
+    audio_radio_task_sample task_clock;
+    audio_radio_task_window task_window;
+    uint64_t host_observed_us;
+    audio_result task_result,window_result;
 } ws63_rx_identity_sample;
 typedef struct {
     /* Native-owner lifetime; sample retains its OWN OPEN and stream identity.

@@ -582,6 +582,18 @@ static __attribute__((noinline)) void rx_identity_report(void)
         osal_printk("[AUDIOPCM] RX_IDENTITY_PROFILE slot=%u generation=%u epoch=%u first=%u instant=%u group_ticks=%u period_us=%u sdu_bytes=%u pdu_bytes=%u new_packets=%u flush=%u anchor_us=%u reference_us=%u irq=0\r\n",
             i,p->generation,p->epoch,p->first,p->instant,p->group_ticks,p->period_us,p->sdu_bytes,p->pdu_bytes,
             p->new_packets,p->flush,p->anchor_us,p->reference_us);
+        const ws63_radio_task_sample *c=&p->task_clock;
+        const audio_radio_reference *r=&c->reference;
+        osal_printk("[AUDIOPCM] RX_TASK_CAPTURE slot=%u generation=%u epoch=%u result=%d before_us=%llu after_us=%llu local_tick=%u remote=%u remote_fine=%u irq=0\r\n",
+            i,p->generation,p->epoch,p->task_result,(unsigned long long)c->before_us,
+            (unsigned long long)c->after_us,c->local_tick,c->remote.coarse,c->remote.fine_us);
+        osal_printk("[AUDIOPCM] RX_TASK_REFERENCE slot=%u generation=%u epoch=%u owner=%u sequence=%u event=%u remote=%u local=%u fine=%u interval=%u observed_us=%llu role=%u irq=0\r\n",
+            i,p->generation,p->epoch,r->generation,r->sequence,r->event_count,r->remote_tick,r->local_tick,r->local_fine_us,
+            r->interval_ticks,(unsigned long long)r->observed_us,r->role);
+        osal_printk("[AUDIOPCM] RX_TASK_WINDOW slot=%u generation=%u epoch=%u result=%d host_us=%llu earliest_us=%llu latest_us=%llu delta_us=%lld margin_us=%u horizon_us=1000000 rate_ppm=0 association_us=0 read_us=1 bound_verified=0 model=offset-only irq=0\r\n",
+            i,p->generation,p->epoch,p->window_result,(unsigned long long)p->host_observed_us,
+            (unsigned long long)p->task_window.earliest_us,(unsigned long long)p->task_window.latest_us,
+            (long long)p->task_window.delta_us,p->task_window.model_margin_us);
     }
 }
 static void ledger_report_once(void)

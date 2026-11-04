@@ -63,7 +63,7 @@ static audio_result fail(ws63_service_channel *s,audio_result r);
 static void identity_count(ws63_rx_identity_observation *o,uint32_t *value)
 { if(*value!=UINT32_MAX)++*value;else o->saturated=1; }
 static __attribute__((noinline)) audio_result receive_identity(ws63_service_channel *s,const ws63_native_rx *r,
-    audio_iob_periodic_identity *id)
+    uint64_t host_us,audio_iob_periodic_identity *id)
 {
     ws63_rx_identity_observation *o=&s->rx_identity;identity_count(o,&o->seen);
     /* Normal native installation still admits only BN1/FT1. Its zero-origin
@@ -102,6 +102,15 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
             .reference_us=s->native.wire.reference_delay_us,
             .new_packets=(uint8_t)(s->role?s->native.wire.first_new_packets:s->native.wire.second_new_packets),
             .flush=(uint8_t)(s->role?s->native.wire.first_flush:s->native.wire.second_flush)};
+        /* Four owned real captures only. Nominal offset-only expansion has
+         * no measured oscillator/association bound and MUST NOT authorize
+         * A/R, timed delivery or calibrated public timestamps. */
+        const audio_radio_task_limits limits={1000000u,0,0,1};
+        p->host_observed_us=host_us;
+        p->task_result=ws63_native_llcp_task_clock(s->acb,s->generation,&p->task_clock);
+        p->window_result=p->task_result;
+        if(p->task_result==AUDIO_OK)p->window_result=audio_radio_task_project(&p->task_clock,
+            s->generation,p->task_clock.after_us,id->delivery,&limits,&p->task_window);
     }
     /* Current baseline is LOCAL immediate delivery. A missing clock or an
      * unverified event/phase relation does not fabricate timing or authorize
@@ -124,7 +133,7 @@ static void rx(const ws63_native_rx *r,void *user)
     uint64_t now=uapi_tcxo_get_us();
     if(now>UINT64_MAX-20000u || r->native_base>UINT64_MAX-31u) { ++s->invalid_media_rx;return; }
     audio_iob_periodic_identity identity;
-    if(receive_identity(s,r,&identity)!=AUDIO_OK){++s->invalid_media_rx;return;}
+    if(receive_identity(s,r,now,&identity)!=AUDIO_OK){++s->invalid_media_rx;return;}
     /* Air metadata only, never a sequence or private header read from PCM. */
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,now,now+20000u);

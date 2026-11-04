@@ -1,7 +1,7 @@
 """Independent UART metadata fixtures; no hardware or clock calibration claim."""
 import unittest
 from pcm_profile import expected_wire, campaign_profile
-from rx_identity_evidence import rx_identity_observation
+from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
 
 
 def fixture(role=0,carry=False):
@@ -23,6 +23,24 @@ def fixture(role=0,carry=False):
         for tag,data in (('RX_IDENTITY',fields),('RX_IDENTITY_TIME',time),('RX_IDENTITY_PROFILE',profile)):
             rows.append('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in data.items()))
     return ('\n'.join(rows)+'\n').encode(),wire
+
+
+def task_fixture(role=0):
+    data,wire=fixture(role);rows=[];start=int.from_bytes(wire[2:6],'little')
+    for i in range(4):
+        group=(start+(65534+i)*80)%2**30;local=(group+(400 if role else 0))%2**30
+        fine=7 if role else 0;absolute=((group+3)*125-fine)%(2**30*125)
+        before=10000000+i*10000;delta=group*125-absolute
+        c=dict(slot=i,generation=7,epoch=2,result=0,before_us=before,after_us=before+5,
+            local_tick=(local+3)%2**30,remote=absolute//125,remote_fine=absolute%125,irq=0)
+        r=dict(slot=i,generation=7,epoch=2,owner=7,sequence=100+i,event=(65534+i)%65536,
+            remote=group,local=local,fine=fine,interval=80,observed_us=before-500,role=role,irq=0)
+        w=dict(slot=i,generation=7,epoch=2,result=0,host_us=before-1,earliest_us=before+delta-126,
+            latest_us=before+5+delta+1,delta_us=delta,margin_us=1,horizon_us=1000000,
+            rate_ppm=0,association_us=0,read_us=1,bound_verified=0,model='offset-only',irq=0)
+        for tag,values in (('RX_TASK_CAPTURE',c),('RX_TASK_REFERENCE',r),('RX_TASK_WINDOW',w)):
+            rows.append('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items()))
+    return data+('\n'.join(rows)+'\n').encode(),wire
 
 
 class RxIdentityEvidence(unittest.TestCase):
@@ -95,23 +113,28 @@ class RxIdentityEvidence(unittest.TestCase):
         from unittest.mock import patch
         import phy_evidence
         from test_pcm_profile import high_pcm_build
-        from test_pcm_observation_evidence import Pcm1440Observation
+        from test_pcm_observation_evidence import Pcm1440Observation,RadioTaskClockObservation
         from test_phy_evidence import fixture as phy_fixture
         for enabled,damage,passed in ((False,'missing',True),(True,'good',True),
-                (True,'missing',False),(True,'owner',False),(True,'wire',False)):
+                (True,'missing',False),(True,'owner',False),(True,'wire',False),
+                (True,'window',True),(True,'bad-window',False)):
             base=high_pcm_build()
             if enabled:base['pcm_rx_identity_audit']=True
+            window=damage in ('window','bad-window')
+            if window:base.update(pcm_rx_task_window_audit=True,pcm_radio_task_clock_audit=True)
             expected={str(role):dict(base,node=role+1) for role in (0,1)}
             with tempfile.TemporaryDirectory() as tmp:
                 p=Path(tmp);(p/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
                 for role in (0,1):
-                    data,_,ready=phy_fixture(role);rows,wire=fixture(role)
+                    data,_,ready=phy_fixture(role);rows,wire=task_fixture(role) if window else fixture(role)
                     data=data.replace(ready,ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),wire.hex().encode()))
                     # Public stream has its own generation, unlike native7.
                     rows=b'\n'.join(line for line in rows.split(b'\n') if not line.startswith(b'[AUDIOPCM] TRACE '))
                     if damage=='missing':rows=b''
                     if damage=='owner':rows=rows.replace(b'generation=7',b'generation=6')
                     if damage=='wire':rows=rows.replace(b'pdu_bytes=1447',b'pdu_bytes=1440')
+                    if damage=='bad-window':rows=rows.replace(b'bound_verified=0',b'bound_verified=1')
+                    if window:rows+=RadioTaskClockObservation.trace(role)
                     (p/(str(role)+'.uart.bin')).write_bytes(data+Pcm1440Observation.trace(role).replace(b'generation=7',b'generation=19')+rows)
                 def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
                 output=io.StringIO()
@@ -120,6 +143,43 @@ class RxIdentityEvidence(unittest.TestCase):
                     with self.assertRaises(SystemExit) as e:phy_evidence.main()
                 result=json.loads(output.getvalue())
                 self.assertEqual(e.exception.code,0 if passed else 1,(damage,{k:v.get('rx_identity',{}).get('checks') for k,v in result['boards'].items()}))
-                if enabled:self.assertEqual(result['rx_identity_pair_observed'],passed)
+                if enabled:self.assertEqual(result['rx_identity_pair_observed'],passed or damage=='bad-window')
                 else:self.assertNotIn('rx_identity_pair_observed',result)
+                if window:self.assertEqual(result['rx_task_window_pair_observed'],passed)
+                else:self.assertNotIn('rx_task_window_pair_observed',result)
                 self.assertFalse(result['full_acceptance'])
+
+
+class RxTaskWindowEvidence(unittest.TestCase):
+    def test_real_capture_and_conditional_window_both_roles(self):
+        for role in (0,1):
+            data,wire=task_fixture(role);r=rx_task_window_observation(data,7,2,role,wire)
+            self.assertTrue(r['observation_pass'],r['checks'])
+            self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
+            self.assertEqual(len(r['samples']),4)
+            self.assertTrue(all(s['conditional_window_us'][1]-s['conditional_window_us'][0]==132 for s in r['samples']))
+
+    def test_wrong_owner_clock_arithmetic_or_claim_is_rejected(self):
+        data,wire=task_fixture()
+        for old,new in ((b'owner=7',b'owner=6'),(b'role=0',b'role=1'),
+            (b'bound_verified=0',b'bound_verified=1'),(b'model=offset-only',b'model=calibrated'),
+            (b'rate_ppm=0',b'rate_ppm=500'),(b'association_us=0',b'association_us=1'),
+            (b'read_us=1',b'read_us=0'),(b'margin_us=1',b'margin_us=0'),
+            (b'horizon_us=1000000',b'horizon_us=1000001'),
+            (b'before_us=10000000',b'before_us=10000001'),(b'host_us=9999999',b'host_us=10000001'),
+            (b'observed_us=9999500',b'observed_us=9899999'),(b'sequence=100',b'sequence=0'),
+            (b'delta_us=-375',b'delta_us=-374'),(b'result=0 before_us',b'result=-3 before_us')):
+            self.assertFalse(rx_task_window_observation(data.replace(old,new,1),7,2,0,wire)['observation_pass'],old)
+        line=next(l for l in data.splitlines(keepends=True) if b'RX_TASK_WINDOW ' in l)
+        for bad in (data+line,data.replace(line,b'',1)):
+            self.assertFalse(rx_task_window_observation(bad,7,2,0,wire)['observation_pass'])
+
+    def test_manifest_requires_explicit_paired_capture_and_identity(self):
+        from test_pcm_profile import high_pcm_build
+        base=dict(high_pcm_build(),pcm_rx_identity_audit=True,pcm_radio_task_clock_audit=True)
+        candidate=dict(base,pcm_rx_task_window_audit=True)
+        self.assertEqual(campaign_profile({'a':candidate,'b':candidate}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':candidate,'b':base})
+        for key,value in (('pcm_rx_task_window_audit',1),('pcm_rx_identity_audit',False),('pcm_radio_task_clock_audit',False)):
+            bad=dict(candidate,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})

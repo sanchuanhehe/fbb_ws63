@@ -26,6 +26,12 @@ static void radio_delivery(void)
         rx_clock_result=AUDIO_OK;rx_remote=(ws63_radio_event_time){
             .remote={(s.native.wire.instant+1000u*s.native.wire.group_interval+4u)&AUDIO_RADIO_MASK,0},
             .reference_sequence=8};
+        uint32_t group_tick=(s.native.wire.instant+1000u*s.native.wire.group_interval)&AUDIO_RADIO_MASK;
+        rx_task_result=AUDIO_OK;rx_task_sample=(ws63_radio_task_sample){
+            .reference={.generation=o.generation,.sequence=8,.remote_tick=group_tick,
+                .local_tick=group_tick,.interval_ticks=80,.observed_us=now},
+            .local_tick=group_tick,.remote={group_tick,0},
+            .before_us=now,.after_us=now+5u};
         unsigned before=delivered;native_rx(&input,native_user);assert(delivered==before+1);
         assert(rx_clock_calls==1 && !rx_local.coarse && !rx_local.fine_us && s.rx_identity.derived==1 &&
             s.rx_identity.mapped==1 && s.rx_identity.phase_in_group==1 && s.rx_identity.event_match==1 &&
@@ -33,9 +39,14 @@ static void radio_delivery(void)
             s.rx_identity.sample[0].source_generation==1 && s.rx_identity.sample[0].epoch==s.native.epoch &&
             s.rx_identity.sample[0].raw.coarse==AUDIO_RADIO_MASK && s.rx_identity.sample[0].raw.fine_us==125 &&
             !s.rx_identity.sample[0].local.coarse && !s.rx_identity.sample[0].local.fine_us);
+        assert(rx_task_calls==1 && s.rx_identity.sample[0].task_result==AUDIO_OK &&
+            s.rx_identity.sample[0].window_result==AUDIO_OK &&
+            s.rx_identity.sample[0].host_observed_us==now &&
+            s.rx_identity.sample[0].task_window.earliest_us==now-126u &&
+            s.rx_identity.sample[0].task_window.latest_us==now+6u);
         input.air_control=8;native_rx(&input,native_user); /* BN1 cannot carry ordinal1 */
         assert(delivered==before+1 && s.invalid_media_rx==1 && s.rx_identity.invalid==1 && rx_clock_calls==1);
-        input.air_control=0;rx_clock_result=AUDIO_E_BUSY; /* LOCAL baseline remains usable */
+        input.air_control=0;rx_clock_result=rx_task_result=AUDIO_E_BUSY; /* LOCAL baseline remains usable */
         radio_status.losses=radio_status.lost=1;
         assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.radio_lost && !s.rx.initialized && rx_epoch==2);
         assert(sync_count==1 && sync_events[0]==AUDIO_SYNC_LOST && s.rx_totals.delivered==1);
@@ -51,6 +62,10 @@ static void radio_delivery(void)
         assert(rx_epoch==5 && s.stale_media_rx==2 && delivered==before+2 && sync_count==4);
         assert(sync_events[1]==AUDIO_SYNC_NONE && sync_events[2]==AUDIO_SYNC_LOST && sync_events[3]==AUDIO_SYNC_NONE);
         input.stream_epoch=rx_epoch;input.native_base++;native_rx(&input,native_user);assert(delivered==before+3);
+        assert(rx_task_calls==4 && s.rx_identity.used==4 &&
+            s.rx_identity.sample[1].task_result==AUDIO_E_BUSY && s.rx_identity.sample[1].window_result==AUDIO_E_BUSY);
+        input.native_base++;native_rx(&input,native_user);
+        assert(delivered==before+4 && rx_task_calls==4); /* no steady-state latches */
         radio_status.losses=3;radio_status.lost=1;radio_status.expired=1;
         assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && s.native.owned && tx_live);
         parent_alive=0;retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT);

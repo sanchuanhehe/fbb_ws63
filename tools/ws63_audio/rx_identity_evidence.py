@@ -99,3 +99,60 @@ def rx_identity_observation(data, generation, epoch, role, wire):
         observation_pass=origin, integrity_pass=integrity, zero_origin_observation_supported=origin,
         checks=checks, record=scope, profile=profile, records=records, witnesses=witnesses,
         uninterpreted=['SED76 semantic meaning', 'future clock error/rate bound'], full_acceptance=False)
+
+
+def rx_task_window_observation(data,generation,epoch,role,wire):
+    """Conditional offset-only TCXO windows for accepted G delivery targets.
+
+    Each sample has a fresh, actually captured reference and TCXO bracket.
+    This independently verifies arithmetic and ownership, never the unknown
+    oscillator/association bounds or actual execution of the delivery target.
+    """
+    identity=rx_identity_observation(data,generation,epoch,role,wire)
+    fields={
+        'RX_TASK_CAPTURE':'slot generation epoch result before_us after_us local_tick remote remote_fine irq',
+        'RX_TASK_REFERENCE':'slot generation epoch owner sequence event remote local fine interval observed_us role irq',
+        'RX_TASK_WINDOW':'slot generation epoch result host_us earliest_us latest_us delta_us margin_us horizon_us rate_ppm association_us read_us bound_verified irq'}
+    checks={'owned_identity':identity['observation_pass'],'four_unique_records':True,
+        'fresh_capture_ownership':False,'exact_radio_projection':False,'explicit_conditional_model':False,
+        'exact_target_window':False}
+    records={};samples=[]
+    for tag,names in fields.items():
+        raw=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
+        rows=[_row(b'[AUDIOPCM] '+tag.encode()+b' '+line+b'\n',tag,names,'PCM') for line in raw]
+        checks['four_unique_records'] &= (len(rows)==data.count(b'[AUDIOPCM] '+tag.encode()+b' ')==4 and
+            all(r is not None for r in rows) and [r['slot'] for r in rows]==list(range(4)))
+        records[tag]=rows
+    if checks['owned_identity'] and checks['four_unique_records']:
+        owned=projection=model=windows=True
+        for c,r,w,i in zip(*(records[k] for k in fields),identity['records']['RX_IDENTITY']):
+            owned &= (all(x['generation']==generation and x['epoch']==epoch and x['irq']==0 for x in (c,r,w)) and
+                c['result']==w['result']==0 and r['owner']==generation and r['role']==role and
+                0<r['sequence']<2**32 and 0<=r['event']<65536 and 0<r['interval']<65536 and
+                0<w['host_us']<=c['before_us']<=c['after_us']<2**64 and c['after_us']-c['before_us']<=1000 and
+                0<r['observed_us']<=c['before_us'] and c['after_us']-r['observed_us']<=100000)
+            projection &= (all(0<=v<2**30 for v in (c['local_tick'],c['remote'],r['remote'],r['local'])) and
+                0<=c['remote_fine']<125 and 0<=r['fine']<125 and
+                (role==1 or r['remote']==r['local'] and r['fine']==0))
+            difference=(c['local_tick']-r['local'])%2**30
+            if difference>=2**29:difference-=2**30
+            displacement=difference*125-r['fine']
+            remote=(r['remote']*125+displacement)%(2**30*125)
+            projection &= (abs(displacement)<=1000000 and c['remote']*125+c['remote_fine']==remote)
+            distance=(i['delivery']-c['remote'])%2**30
+            if distance>=2**29:distance-=2**30
+            delta=distance*125+i['delivery_fine']-c['remote_fine']
+            model &= (w['horizon_us']==1000000 and w['rate_ppm']==w['association_us']==w['bound_verified']==0 and
+                w['read_us']==1 and w.get('model')=='offset-only')
+            low=c['before_us']+delta-126;high=c['after_us']+delta+1
+            windows &= (abs(delta)<=1000000 and w['delta_us']==delta and w['margin_us']==1 and
+                0<=low==w['earliest_us']<=high==w['latest_us']<2**64)
+            samples.append(dict(slot=w['slot'],capture_width_us=c['after_us']-c['before_us'],
+                target_delta_us=delta,conditional_window_us=[w['earliest_us'],w['latest_us']],
+                host_minus_target_window_us=[w['host_us']-w['latest_us'],w['host_us']-w['earliest_us']],
+                scope='conditional nominal G-target conversion, not actual timed delivery or end-to-end latency'))
+        checks.update(fresh_capture_ownership=owned,exact_radio_projection=projection,
+            explicit_conditional_model=model,exact_target_window=windows)
+    return dict(scope='four owned accepted-G-target to TCXO conditional windows; NOT verified physical error bounds, A/R execution, calibrated latency or AUTO',
+        observation_pass=all(checks.values()),checks=checks,records=records,samples=samples,
+        physical_bound_verified=False,full_acceptance=False)

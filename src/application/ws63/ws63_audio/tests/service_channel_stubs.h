@@ -27,6 +27,15 @@ static audio_result rx_clock_result=AUDIO_E_BUSY;
 static ws63_radio_event_time rx_remote;
 static audio_radio_instant rx_local;
 static unsigned rx_clock_calls;
+static unsigned rx_task_calls;
+static audio_result rx_task_result=AUDIO_E_BUSY;
+static ws63_radio_task_sample rx_task_sample;
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_radio_task_sample *out)
+{
+    assert(!irq && tid==15 && !acb && generation && out);++rx_task_calls;
+    if(rx_task_result==AUDIO_OK)*out=rx_task_sample;
+    return rx_task_result;
+}
 audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,audio_radio_instant local,ws63_radio_event_time *out)
 {
     assert(!irq && tid==15 && !acb && generation && local.fine_us<125);++rx_clock_calls;rx_local=local;
@@ -140,6 +149,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
     rx_clock_result=AUDIO_E_BUSY;rx_clock_calls=0;memset(&rx_remote,0,sizeof(rx_remote));
+    rx_task_result=AUDIO_E_BUSY;rx_task_calls=0;memset(&rx_task_sample,0,sizeof(rx_task_sample));
     test_return_count=test_return_cursor=0;
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};
