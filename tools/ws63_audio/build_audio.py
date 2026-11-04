@@ -919,9 +919,11 @@ def main():
     if a.pcm_service_timing:
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
+        from audit_radio_math import linked_math
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
+        (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')

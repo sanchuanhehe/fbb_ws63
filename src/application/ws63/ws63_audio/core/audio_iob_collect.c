@@ -1,10 +1,13 @@
 #include "audio_iob_collect.h"
-static audio_radio_instant shift(audio_radio_instant t,int64_t us)
+static audio_radio_instant shift(audio_radio_instant t,int32_t us)
 {
-    int64_t absolute=(int64_t)t.coarse*125+t.fine_us+us;
-    const int64_t modulus=(INT64_C(1)<<30)*125;
-    absolute%=modulus;if(absolute<0)absolute+=modulus;
-    return (audio_radio_instant){(uint32_t)(absolute/125),(uint16_t)(absolute%125)};
+    /* Private callers below have N=1 and encoded24-bit reference /20-bit
+     * period, so us+fine fits signed32. Normalize only this bounded offset;
+     * no64-bit absolute clock modulo or division is needed. */
+    int32_t delta=us+(int32_t)t.fine_us;
+    int32_t coarse=delta/125,fine=delta%125;
+    if(fine<0){fine+=125;--coarse;}
+    return (audio_radio_instant){(t.coarse+(uint32_t)coarse)&AUDIO_RADIO_MASK,(uint16_t)fine};
 }
 audio_result audio_iob_collect_at(const audio_iob_wire *w,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
@@ -21,11 +24,11 @@ audio_result audio_iob_collect_at(const audio_iob_wire *w,unsigned first,
         .group_start={(uint32_t)((w->instant+counter*w->group_interval)&AUDIO_RADIO_MASK),0}};
     r=audio_radio_task_project(sample,generation,now,v.group_start,limits,&v.group);
     if(r!=AUDIO_OK)return r;
-    audio_radio_instant opening=shift(v.group_start,-(int64_t)b.source_span_us);
+    audio_radio_instant opening=shift(v.group_start,-(int32_t)b.source_span_us);
     r=audio_radio_task_project(sample,generation,now,opening,limits,&v.opening);
     if(r!=AUDIO_OK)return r;
     uint32_t period=first?w->first_period_us:w->second_period_us;
-    r=audio_radio_task_project(sample,generation,now,shift(opening,period),limits,&v.next_opening);
+    r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&v.next_opening);
     if(r!=AUDIO_OK)return r;
     if(v.group.earliest_us<setup)return AUDIO_E_DATA;
     v.after_us=v.opening.latest_us;

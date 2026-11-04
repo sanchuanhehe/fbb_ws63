@@ -589,3 +589,9 @@ r1late32/1仍FAIL；STOP/RELEASE/资源0credit2、Host3192无越界。Host hot m
 商余数，下一步保持全校验的有界数学等价优化及真实对照，非盲调priority/扩大缓存。
 本候选尚未交换角色。详wake-service-budget.md与wake-budget-hardware-evidence-
 20261105-r1。实际业务AUTO/更新/全部M0～M5 ACTIVE。
+
+2026-11-05 radio hot math软件：仅在已有±1s/encoded bounds证明之后用signed32商余数，
+零率跳过恒零64bit ceil；全校验/窗口/priority/缓存/credit保持。原版独立实例100000
+向量/500000调用零差异、失败输出不变；202/203 ASan+UBSan、147工具、两SDK424/424
+及实际RV32除法/零分支见证通过，SRAM129687不变/OPEN2720，硬件尚待提交后AB/交换。
+见radio-math-cost.md及radio-math-evidence-20261105-r1；业务AUTO/M0～M5 ACTIVE。

@@ -47,8 +47,14 @@ audio_result audio_radio_unproject(const audio_radio_reference *r,uint32_t gener
     if(delta < -limit || delta > limit) return AUDIO_E_ARGUMENT;
     /* Floor, not truncation toward zero, determines the coarse tick before a
      * reference. A1us negative displacement is previous tick+124us. */
-    int64_t coarse=delta/AUDIO_RADIO_TICK_US;
-    int64_t fine=delta%AUDIO_RADIO_TICK_US;
+    /* The guard above proves |delta|<=1s. Use signed32-bit quotient and
+     * remainder only AFTER that proof, retaining negative floor and wraps.
+     * Avoid two software64-bit divisions on the WS63 task hot path. */
+    _Static_assert(AUDIO_RADIO_PROJECTION_MAX_TICKS<=INT32_MAX/AUDIO_RADIO_TICK_US,
+        "radio projection bound must fit signed32-bit microseconds");
+    int32_t bounded=(int32_t)delta;
+    int32_t coarse=bounded/125;
+    int32_t fine=bounded%125;
     if(fine<0) { fine+=AUDIO_RADIO_TICK_US;--coarse; }
     audio_radio_instant value={
         (uint32_t)((int64_t)r->remote_tick+coarse)&AUDIO_RADIO_MASK,(uint16_t)fine};
@@ -87,7 +93,10 @@ audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t 
     if(magnitude>l->max_distance_us)return AUDIO_E_ARGUMENT;
     /* Include the unknown coarse phase in the relative-rate term, round
      * upward, and retain both TCXO endpoints rather than a guessed midpoint. */
-    uint64_t rate=((magnitude+125u)*l->rate_error_ppm+999999u)/1000000u;
+    /* Zero is the explicit nominal model, not calibrated perfect clocks.
+     * Its expansion is identically zero; nonzero bounds retain ceil64 math. */
+    uint64_t rate=l->rate_error_ppm?
+        ((magnitude+125u)*l->rate_error_ppm+999999u)/1000000u:0;
     uint64_t margin=rate+l->association_error_us+l->read_error_us;
     uint64_t low,high;
     if(!shifted(s->before_us,delta,&low) || !shifted(s->after_us,delta,&high) ||

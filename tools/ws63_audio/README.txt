@@ -2947,3 +2947,17 @@ with wake_budget/rejection_pair_observed, leaving original control-result intact
 Run PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence.
 Use test_host.py for the actual C work/deadline models; new behavior is not
 verified by synthetic UART alone. Details/commands/hashes:docs/ws63_audio/wake-service-budget.md.
+
+Pinned original/current radio math comparison
+--------------------------------------------
+audit_radio_math.py NEW compiles the exact8fde50e6 originals and current radio
+math into one ASan+UBSan executable using tests/radio_math_equivalence.c. It
+requires unchanged header ABI/shared periodic parser, runs100000 seeded vectors
+(500000 calls), and retains sources, aliases, commands, logs, outcomes and hashes
+in artifacts/ws63-audio/NEW. Requires Python3, Git and Clang; no device I/O/reset.
+Failure returns1 and remains archived. It compares defined fields/error contracts,
+not struct padding on success or clock/RF correctness.
+linked_math in the same module checks selected RV32 no64-divide and zero-rate
+branch witnesses; build_audio.py invokes it for conditional service candidates.
+Python negative tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit
+Full scope, hashes, commands and hardware boundary:docs/ws63_audio/radio-math-cost.md.
