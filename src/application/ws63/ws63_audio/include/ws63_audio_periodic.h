@@ -11,27 +11,62 @@
  * must be asynchronous in the owning session. No allocations. */
 #define AUDIO_PERIODIC_FRAGMENTS 15u
 typedef struct {
-    uint64_t group,deadline;
+    uint64_t group,deadline,delivery;
     uint16_t mask,lengths[AUDIO_PERIODIC_FRAGMENTS];
-    uint8_t active;
+    uint16_t total;
+    uint8_t active,ready,status;
     uint8_t bytes[AUDIO_MAX_SDU];
 } audio_periodic_slot;
 typedef struct {
     uint32_t accepted,delivered,duplicates,stale,invalid,expired,overflow,cancelled;
     uint16_t used,high_water;
 } audio_periodic_stats;
+/* A serialized task reader, same monotonic-us domain as delivery/deadline.
+ * Returns an actual observation, not a fabricated zero on failure. Clock
+ * calibration and mapping a negotiated radio target are the caller's job. */
+typedef audio_result (*audio_periodic_clock)(void *,uint64_t *);
+typedef struct {
+    uint32_t held,dispatches,late,incomplete,rejected_late,clock_errors,clock_backwards;
+} audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;
     audio_callbacks callbacks;
     uint16_t max_sdu,max_pdu;
     uint8_t fragments,initialized,busy,have_highest;
     uint64_t highest,completed;
+    audio_periodic_clock clock;
+    void *clock_user;
+    uint64_t last_observation;
+    uint8_t timed,have_observation;
     audio_periodic_stats stats;
+    audio_periodic_timing_stats timing;
     audio_periodic_slot slots[AUDIO_RX_SLOTS];
 } audio_periodic_rx;
 /* Object must initially be zeroed. Reinitializing a live object is BUSY. */
 audio_result audio_periodic_init(audio_periodic_rx *rx,audio_stream_handle stream,
     uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *callbacks);
+/* Explicit timed mode uses the SAME bounded assembly slots, no second PCM
+ * queue. Push never invokes an application callback. Every fragment of a SDU
+ * must carry the identical immutable delivery/deadline; deadline>delivery.
+ * Fragments observed at/after delivery are late, even if dispatch grace remains.
+ * Complete/invalid SDUs wait until delivery; incomplete ones become LOST there.
+ * Complete SDUs dispatched at/after deadline become LOST too. These local
+ * observations cannot certify RF timing, calibrated source time or E2E latency.
+ * Callback storage remains borrowed until return; no reentry/synchronous stop.
+ * Legacy push/poll reject a timed object, and timed APIs reject a legacy one. */
+audio_result audio_periodic_init_timed(audio_periodic_rx *,audio_stream_handle,
+    uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *);
+audio_result audio_periodic_push_timed(audio_periodic_rx *,uint32_t generation,
+    uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us);
+/* Earliest delivery first; fresh clock before EACH callback, including after
+ * a slow callback. At most AUDIO_RX_SLOTS dispatches/call. Clock failure or
+ * backwards observation retains all remaining slots and returns the error;
+ * owning session must stop/fault rather than report successful delivery.
+ * No whole-missing-SDU inference. Poll does not sleep or allocate. */
+audio_result audio_periodic_poll_timed(audio_periodic_rx *);
+/* Earliest owned SDU target, for the owning task's absolute wake arbitration.
+ * Empty=BUSY, output unchanged; no clock/device access and no timer ownership. */
+audio_result audio_periodic_next_delivery(const audio_periodic_rx *,uint64_t *);
 audio_result audio_periodic_push(audio_periodic_rx *rx,uint32_t generation,
     uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t now_us,uint64_t deadline_us);
 /* Expires only SDUs with at least one fragment. Whole missing SDUs require

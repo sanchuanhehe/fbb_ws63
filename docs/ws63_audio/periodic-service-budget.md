@@ -164,3 +164,5 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 service-timeline-audit-20261104-r1。实际供给、安全计数、新传机会、处理/时钟误差上界及
 定时交付仍须实现和实测；不能用声明值代替证据。多SDU/非零A/R未开放；实际AUTO、
 5ms stereo/30ms、恢复/安全/SLE/长测及M0～M5仍未完成。
+
+2026-11-04 定时接收原语见timed-receive.md：同一有界装配池保留完整SDU，push不回调，按不可变delivery/deadline由任务poll交付；慢回调重读时钟，错误／倒退保留所有权，next_delivery供未来绝对wake。尚无真实协议时钟映射／生产初始化者，不开非零A/R、不把LOCAL目标塞入source reference。完整标准服务与实际AUTO仍未完成。

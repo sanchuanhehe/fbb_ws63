@@ -23,6 +23,33 @@ static void expire(audio_periodic_rx *r,uint64_t now)
         ++r->stats.expired;deliver(r,&r->slots[n],AUDIO_RX_LOST,0);
     }
 }
+/* Shared assembly/duplicate/padding semantics. This helper never releases
+ * storage or calls the application; immediate/timed dispatch stays separate. */
+static audio_result append(audio_periodic_rx *r,audio_periodic_slot *s,unsigned fragment,
+    const uint8_t *pdu,uint16_t length)
+{
+    unsigned offset=fragment*r->max_pdu;uint16_t bit=(uint16_t)(1u<<fragment);
+    if(s->mask&bit) {
+        ++r->stats.duplicates;
+        if(s->lengths[fragment]!=length || (length && memcmp(s->bytes+offset,pdu,length))) {
+            ++r->stats.invalid;s->ready=1;s->status=AUDIO_RX_INVALID;s->total=0;return AUDIO_E_DATA;
+        }
+        return AUDIO_E_STALE;
+    }
+    if(s->ready)return AUDIO_E_DATA; /* a poisoned partial SDU cannot revive */
+    if(length)memcpy(s->bytes+offset,pdu,length);
+    s->lengths[fragment]=length;s->mask|=bit;++r->stats.accepted;
+    if(s->mask==(uint16_t)((1u<<r->fragments)-1u)) {
+        unsigned total=0;int padding=0,invalid=0;
+        for(unsigned n=0;n<r->fragments;n++) {
+            if(padding && s->lengths[n])invalid=1;
+            total+=s->lengths[n];if(s->lengths[n]<r->max_pdu)padding=1;
+        }
+        s->ready=1;s->total=(uint16_t)total;s->status=AUDIO_RX_VALID;
+        if(invalid){++r->stats.invalid;s->status=AUDIO_RX_INVALID;s->total=0;return AUDIO_E_DATA;}
+    }
+    return AUDIO_OK;
+}
 audio_result audio_periodic_init(audio_periodic_rx *r,audio_stream_handle stream,
     uint16_t maximum,uint16_t pdu,const audio_callbacks *callbacks)
 {
@@ -42,6 +69,7 @@ audio_result audio_periodic_push(audio_periodic_rx *r,uint32_t generation,
     if(!r || (!pdu && length))return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
     if(!r->initialized)return AUDIO_E_STATE;
+    if(r->timed)return AUDIO_E_STATE;
     if(generation!=r->stream.generation)return AUDIO_E_STALE;
     unsigned fragment=(unsigned)(counter%r->fragments),offset=fragment*r->max_pdu;
     if(length>r->max_pdu || length>r->max_sdu-offset) { ++r->stats.invalid;return AUDIO_E_DATA; }
@@ -66,27 +94,9 @@ audio_result audio_periodic_push(audio_periodic_rx *r,uint32_t generation,
         }
     }
     if(result==AUDIO_OK) {
-        uint16_t bit=(uint16_t)(1u<<fragment);
-        if(slot->mask&bit) {
-            ++r->stats.duplicates;
-            if(slot->lengths[fragment]!=length || (length && memcmp(slot->bytes+offset,pdu,length))) {
-                ++r->stats.invalid;deliver(r,slot,AUDIO_RX_INVALID,0);result=AUDIO_E_DATA;
-            } else result=AUDIO_E_STALE;
-        } else {
-            if(deadline<slot->deadline)slot->deadline=deadline; /* cannot extend a partial SDU */
-            if(length)memcpy(slot->bytes+offset,pdu,length);
-            slot->lengths[fragment]=length;slot->mask|=bit;++r->stats.accepted;
-            if(slot->mask==(uint16_t)((1u<<r->fragments)-1u)) {
-                unsigned total=0;int padding=0,invalid=0;
-                for(unsigned n=0;n<r->fragments;n++) {
-                    if(padding && slot->lengths[n])invalid=1;
-                    total+=slot->lengths[n];
-                    if(slot->lengths[n]<r->max_pdu)padding=1;
-                }
-                if(invalid) { ++r->stats.invalid;deliver(r,slot,AUDIO_RX_INVALID,0);result=AUDIO_E_DATA; }
-                else deliver(r,slot,AUDIO_RX_VALID,(uint16_t)total);
-            }
-        }
+        if(!(slot->mask&(1u<<fragment)) && deadline<slot->deadline)slot->deadline=deadline;
+        result=append(r,slot,fragment,pdu,length);
+        if(slot->ready)deliver(r,slot,(audio_rx_status)slot->status,slot->total);
     }
     r->busy=0;return result;
 }
@@ -95,6 +105,7 @@ audio_result audio_periodic_poll(audio_periodic_rx *r,uint64_t now)
     if(!r)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
     if(!r->initialized)return AUDIO_E_STATE;
+    if(r->timed)return AUDIO_E_STATE;
     r->busy=1;expire(r,now);r->busy=0;return AUDIO_OK;
 }
 audio_result audio_periodic_stop(audio_periodic_rx *r)
@@ -104,4 +115,96 @@ audio_result audio_periodic_stop(audio_periodic_rx *r)
     if(!r->initialized)return AUDIO_E_STATE;
     for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active) { ++r->stats.cancelled;r->slots[n].active=0; }
     r->stats.used=0;r->initialized=0;return AUDIO_OK;
+}
+
+audio_result audio_periodic_init_timed(audio_periodic_rx *r,audio_stream_handle stream,
+    uint16_t maximum,uint16_t pdu,const audio_callbacks *cb,audio_periodic_clock clock,void *user)
+{
+    if(!clock)return AUDIO_E_ARGUMENT;
+    audio_result result=audio_periodic_init(r,stream,maximum,pdu,cb);
+    if(result==AUDIO_OK){r->clock=clock;r->clock_user=user;r->timed=1;}
+    return result;
+}
+/* busy is held by every caller, including across the reader and user callback. */
+static audio_result observe(audio_periodic_rx *r,uint64_t *now)
+{
+    uint64_t value=0;audio_result result=r->clock(r->clock_user,&value);
+    if(result!=AUDIO_OK){++r->timing.clock_errors;return result;}
+    if(r->have_observation && value<r->last_observation) {
+        ++r->timing.clock_backwards;return AUDIO_E_DATA;
+    }
+    r->last_observation=value;r->have_observation=1;*now=value;return AUDIO_OK;
+}
+audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline)
+{
+    if(!r || (!pdu && length) || deadline<=delivery)return AUDIO_E_ARGUMENT;
+    if(r->busy)return AUDIO_E_CONTEXT;
+    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(generation!=r->stream.generation)return AUDIO_E_STALE;
+    unsigned fragment=(unsigned)(counter%r->fragments),offset=fragment*r->max_pdu;
+    if(length>r->max_pdu || length>r->max_sdu-offset){++r->stats.invalid;return AUDIO_E_DATA;}
+    r->busy=1;uint64_t now=0;audio_result result=observe(r,&now);
+    uint64_t group=counter/r->fragments;
+    if(result==AUDIO_OK && now>=delivery){++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;}
+    if(result==AUDIO_OK && r->have_highest && group<=r->highest) {
+        uint64_t age=r->highest-group;
+        if(age>=64){++r->stats.stale;result=AUDIO_E_STALE;}
+        else if(r->completed&(UINT64_C(1)<<age)){++r->stats.duplicates;result=AUDIO_E_STALE;}
+    }
+    audio_periodic_slot *slot=NULL,*free_slot=NULL;
+    if(result==AUDIO_OK)for(unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
+        if(r->slots[n].active && r->slots[n].group==group)slot=&r->slots[n];
+        else if(!r->slots[n].active && !free_slot)free_slot=&r->slots[n];
+    }
+    if(result==AUDIO_OK && slot && (slot->delivery!=delivery || slot->deadline!=deadline)) {
+        /* Reject a mismatched time identity without extending, shrinking or
+         * retiring the existing borrower. No application callback from push. */
+        ++r->stats.invalid;result=AUDIO_E_DATA;
+    }
+    if(result==AUDIO_OK && !slot) {
+        if(!free_slot){++r->stats.overflow;result=AUDIO_E_QUEUE_FULL;}
+        else {
+            slot=free_slot;memset(slot,0,sizeof(*slot));slot->group=group;
+            slot->active=1;slot->delivery=delivery;slot->deadline=deadline;++r->stats.used;
+            if(r->stats.used>r->stats.high_water)r->stats.high_water=r->stats.used;
+        }
+    }
+    if(result==AUDIO_OK) {
+        int ready=slot->ready;result=append(r,slot,fragment,pdu,length);
+        if(!ready && slot->ready)++r->timing.held;
+    }
+    r->busy=0;return result;
+}
+audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
+{
+    if(!r || !out)return AUDIO_E_ARGUMENT;
+    if(r->busy)return AUDIO_E_CONTEXT;
+    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    uint64_t first=UINT64_MAX;int found=0;
+    for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && (!found || r->slots[n].delivery<first)) {
+        first=r->slots[n].delivery;found=1;
+    }
+    if(!found)return AUDIO_E_BUSY;
+    *out=first;return AUDIO_OK;
+}
+audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
+{
+    if(!r)return AUDIO_E_ARGUMENT;
+    if(r->busy)return AUDIO_E_CONTEXT;
+    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    r->busy=1;audio_result result=AUDIO_OK;
+    for(unsigned dispatch=0;dispatch<AUDIO_RX_SLOTS;dispatch++) {
+        uint64_t now=0;result=observe(r,&now);if(result!=AUDIO_OK)break;
+        audio_periodic_slot *slot=NULL;
+        for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && r->slots[n].delivery<=now &&
+            (!slot || r->slots[n].delivery<slot->delivery ||
+             (r->slots[n].delivery==slot->delivery && r->slots[n].group<slot->group)))slot=&r->slots[n];
+        if(!slot)break;
+        audio_rx_status status=(audio_rx_status)slot->status;uint16_t length=slot->total;
+        if(!slot->ready){++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
+        else if(now>=slot->deadline){++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
+        ++r->timing.dispatches;deliver(r,slot,status,length);
+    }
+    r->busy=0;return result;
 }
