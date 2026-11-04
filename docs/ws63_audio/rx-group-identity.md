@@ -51,6 +51,11 @@ RX_IDENTITY_SCOPE／RX_IDENTITY／TIME／PROFILE。固定记录在session所有�
 唯一4条各类记录、代次、39bit计数、30bit目标、原始fine进位、映射算术及汇总账。
 当前native观察仅支持N1/F1/BN1/FT1；多OPEN／故障捕获不混进单正常轮观察。
 
+483dc457之后、首次campaign之前的源码复查纠正观察器字段宽度：实际producer读取
+`u16(RXPD+4)`，control按完整16bit保存，只有位3..7提取ordinal。未知高位不应被当成
+畸形字节；新增0x8000合法及0x10000越界夹具，6项观察器测试通过。固件及准入均未修改；
+该纠正不来自硬件失败，也不提升任何空口或交付结论。
+
 `integrity_pass`与`zero_origin_observation_supported`分别报告。事件或相位不匹配不能
 通过“加一个拟合offset”消除，原始PCM与FAIL均保留。SED76匹配不作为门槛。
 即使本观察通过，也不表示每包内容、收集／r1实际执行、clock误差、E2E或M0～M5通过。

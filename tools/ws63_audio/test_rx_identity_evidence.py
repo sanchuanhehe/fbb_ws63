@@ -43,7 +43,7 @@ class RxIdentityEvidence(unittest.TestCase):
             (b'origin=0',b'origin=1'),(b'saturated=0',b'saturated=1'),
             (b'seen=300',b'seen=301'),(b'mapped=300',b'mapped=299'),
             (b'base=65534',b'base=549755813888'),(b'counter=65534',b'counter=65535'),
-            (b'ordinal=0',b'ordinal=1'),(b'control=0',b'control=8'),(b'fragment=0',b'fragment=1'),
+            (b'ordinal=0',b'ordinal=1'),(b'control=0',b'control=8'),(b'control=0',b'control=65536'),(b'fragment=0',b'fragment=1'),
             (b'position=0',b'position=1'),(b'new_packets=1',b'new_packets=2'),
             (b'bytes=1440',b'bytes=1448'),(b'period_us=10000',b'period_us=5000'),
             (b'delivery_fine=0',b'delivery_fine=1'),(b'phase_us=500',b'phase_us=501'),
@@ -55,6 +55,9 @@ class RxIdentityEvidence(unittest.TestCase):
         for bad in (data+line,data.replace(line,b'',1),data.replace(b'slot=1',b'slot=0',1),
             data.replace(b'phase_us=500',b'phase_us=500 phase_us=500',1)):
             self.assertFalse(self.observe(bad,wire)['observation_pass'])
+        # The actual producer reads u16(RXPD+4), not a byte. Preserve unknown
+        # upper header bits; only bits3..7 select the audited PDU ordinal.
+        self.assertTrue(self.observe(data.replace(b'control=0',b'control=32768'),wire)['observation_pass'])
 
     def test_origin_hypothesis_is_separate_and_never_fitted(self):
         data,wire=fixture()

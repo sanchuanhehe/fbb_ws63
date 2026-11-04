@@ -69,7 +69,7 @@ def rx_identity_observation(data, generation, epoch, role, wire):
             group = base//bn
             position, fragment = ordinal//fragments, ordinal % fragments
             counters &= (0 <= base < 2**39 and base % bn == 0 and base+bn <= 2**39 and
-                0 <= r['control'] < 256 and 0 <= ordinal < bn and r['ordinal'] == ordinal and
+                0 <= r['control'] < 65536 and 0 <= ordinal < bn and r['ordinal'] == ordinal and
                 r['counter'] == base+ordinal and r['group'] == group and
                 r['position'] == position and r['fragment'] == fragment and r['sdu'] == group*n+position and
                 0 < r['bytes'] <= pdu and 0 <= r['native_event'] < 65536 and 0 <= r['sed_group'] < 65536)
