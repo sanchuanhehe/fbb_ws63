@@ -616,6 +616,17 @@ budget.md最新审计、radio-math-cost.md及radio-math-hardware-evidence-202611
 f5e结果。见source-phase-budget.md及source-phase-evidence-20261105-r1。业务AUTO/更新、
 多SDU/资源/校准与M0～M5继续ACTIVE。
 
+2026-11-05 499bbebf实际源Host job两映射完成：1210次直接对账，最大2168us、overrun0；
+正式RX G305/T301为299/299，G301/T305为292/300；消费293/296及286/297。内容/重复/
+乱序/公开溢出0、每端4正式CRC匹配，但native错0/1与3/0、补零0/1与7/0；G301仍r1
+late4/过期准入1，源job预算不能证明完整Host服务。STOP/RELEASE和TX退休均有账、
+所列资源0credit2、Host3208/8192无越界；源3s/窗口45.173及45.192s，非长测。旧G侧
+layered无取消/过期谓词FAIL、总FAIL及TX未知保留。b8bb7459仅修正同post/entry/exit
+完全相同的双timer归属，保留原失败报告；136工具通过，旧两报告相同。见source-host-
+job-budget.md及source-jobs-hardware-evidence-20261105-r1；当前G301/T305静止。
+下一步有界r1失败现场、跨组持有/多SDU、生产业务初选及正常更新；3ms不是未来界，
+不授予PROOF_ALL，不替代3322/3372完整机制、stereo5ms/30ms或M0～M5，goal ACTIVE。
+
 2026-11-05 实际源Host job软件接入：从执行处绑定真实post而非同due未来IRQ，全部attempt
 与公开提交/拒绝对账，前4明细+有界总量/峰值/overrun；同代次不得清证据，静止后输出。
 204/205 ASan+UBSan、135工具及两SDK通过；清单432/425，各231 C/H一致；SRAM+536B，

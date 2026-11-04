@@ -4,8 +4,11 @@
 
 当前补齐项见[source-host-job-budget.md](source-host-job-budget.md)：实际源attempt直接
 关联正在执行的Host post，全部job统计与端点总账相核对，避免同due的未来post掩盖
-任务占用。204/205主机、135工具及两SDK通过，硬件待本软件提交后；这项不是全AUTO，
-也不把3ms声明填为已验证SERVICE界。下文已完成几何／参考工作复用，不重做固定表。
+任务占用。499bbebf两物理映射全部1210次源job完整对账，最大2168us／overrun0，
+Host峰3208/8192；但G301仍r1迟到4／过期准入1、native错3，源预算不足以证明整个
+共享Host调度可行。136相关工具和两SDK通过，原FAIL／未知TX保留。这项不是全AUTO，
+也不把3ms有限观测填为SERVICE上界；继续RX失败现场、跨组资源及业务初选／更新。
+下文已完成几何／参考工作复用，不重做固定表。
 
 下一预算接入已实现软件候选，见[source-phase-budget.md](source-phase-budget.md)：
 从实际TX collection／对向r1和同次clock capture求源相位，声明源job／handoff放不下

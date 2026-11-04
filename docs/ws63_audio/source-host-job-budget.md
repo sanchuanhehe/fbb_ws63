@@ -134,3 +134,66 @@ token 的 timer迟到／fire→Host分别列出，不挑较早／较晚 token �
 两token、RX双timer值分账，以及不同post／区间必须拒绝的反例。两份4794bf3b的
 旧runtime板报告逐字段相同。独立软件索引`source-job-owner-evidence-20261105-r1/`。
 两种物理角色的完整硬件结果另记，不以该离线修正宣称硬件验收通过。
+
+## 499bbebf 两板与角色交换结果
+
+使用上文两份已核验签名镜像，四次应用分区烧录／nRESET均exit0，记录输入镜像哈希，
+不是独立Flash回读。G305/T301先测，再交换为G301/T305；没有改变固件、RF、标准PCM、
+source policy或验收器。每轮请求3s音源，完整观察45.173383533／45.191881383s，
+不是45s持续业务或最终48k24/stereo5ms。当前仍1440B/10ms **mono**、60ms缓存。
+
+| 映射／本板 | 实际源job数／最大due→return，us | 最大整个callback，us | 正式RX／消费 | native RX错／补零 | r1迟到／过期准入拒绝 |
+|---|---:|---:|---:|---:|---:|
+| G305/T301：305 | 300／1890 | 1869 | 299／293 | 0／0 | 0／0 |
+| G305/T301：301 | 305／1609 | 2319 | 299／296 | 1／1 | 0／0 |
+| G301/T305：301 | 300／1867 | 1888 | 292／286 | 3／7 | 4／1 |
+| G301/T305：305 | 305／2168 | 2242 | 300／297 | 0／0 | 0／0 |
+
+全部1210次源attempt＝marks＝completed，source skip／提交拒绝／观测拒绝／时钟错／
+overrun／饱和均0。16条源原始记录的任务、代次、index、ticket及实际时间与端点精确
+匹配；两种映射的直接观测均完整。旧唯一timer token匹配仅1/2及1/1，另有同post
+双token及无deadline普通post；这些不足没有被填成虚假唯一token，新的直接链路
+独立补齐了实际源任务归属。
+
+source callback有时在计划due之前进入，因此整个callback可比due→return更长；
+T301的2319不能与1609相减后称为生成或排队上界。6条同时拥有旧wake及新direct
+区间的记录中，direct入口晚3～14us，direct返回样本早13～20us。这只是具体样本的
+两套采样点差，包含元数据操作，不是新增观测的完整成本或未来误差上界；不从任何
+耗时中减掉这些数字。未测仪器、真实oscillator误差、频漂或外部同帧端到端时延。
+
+四端均fault0，正式STOP／RELEASE异步result0，TERM／ACK成对退休；公开TX/RX池、
+native引用、TXPD、buffer及队列在所列最终快照归零、credit2。每轮两向公开提交＝
+native提交＝programmed＝returned＝collected为300/305，不把资源退休当空口确认。
+Host四端峰3208/8192B、overflow0；比4794的3192多16B，是本轮样本，不是完整峰值。
+
+所有正式回调内容检查／重复／乱序／公开溢出均0，各端四个正式回调CRC见证独立
+匹配。全量PCM未逐帧捕获，不能把四个CRC当成每帧独立外部校验。两个G侧旧layered
+“无取消／无过期”严格谓词仍FAIL：G305 periodic接受301、有效交付300、STOP取消1；
+G301接受297、有效交付293、过期4并以LOST投递，公开侧reject_invalid4。它们没有
+作为内容正确的正式PCM计数；相应公开停止状态拒绝各1、已交付后STOP取消各6，
+T侧各3。原始字段及未通过谓词保存在summary，不修改旧谓词掩盖失败。
+
+新直接预算没有消除所有RX失败。特别是G301的源job均低于3ms，但仍4次r1迟到，
+说明只约束源due→return不足以证明完整Host执行／接收期限。当前first4 r1与first16
+wake是前缀，不能自动解释运行后半段的所有迟到；后续需要有界失败现场，分开timer、
+bridge、其他Host工作／厂商分发及RX处理，保留原2ms门槛，不扩大缓存或晚移r1。
+新增每post两次clock读会扰动时序；两种物理映射各一轮，RF条件也可能变化，不能
+把新增4次迟到全部归因于观测、也不能宣称源相位已解决全部调度根因。
+
+原control总FAIL、TX UNCONFIRMED、physical_bound_verified=false及未校准消费保持；
+未达到99.9%、30ms、长测或完整AUTO。下一执行预算仍按任务与RF分账，补RX失败
+现场、跨组资源／多SDU安全持有、生产业务快照／初选、正常更新／回退；3ms有限观测
+不是给PROOF_ALL的授权。旧基线、安全恢复、普通SLE和M0～M5全部未通过项继续。
+
+原始目录前缀 `artifacts/ws63-audio/`：
+
+- `control-source-jobs-g305-20261105-r1/`、`control-source-jobs-g301-20261105-r1/`：UART、复位、campaign和原control结果。
+- 各自`.phy.json`；首轮`.runtime-budget.json`原失败与`.runtime-budget-r2.json`修正报告均保留，交换轮`.runtime-budget.json`完整。
+- `flash-source-jobs-g305/t301/g301/t305-20261105-r1/`：每次独立烧录日志及metadata。
+- `source-jobs-hardware-evidence-20261105-r1/summary.json`、`index.json`、提交收据：精确版本／哈希／复现命令／计数／未通过谓词。
+
+复现：同一两份build，`serial_flash.py SERIAL BUILD NEW --entry ws63-audio`按角色
+写入；必须等待flash_exit/reset_exit0及进程结束。运行
+`control_campaign.py NEW --node1-build NODE1 --node2-build NODE2 --client-serial SERIAL --seconds 45 --full-window`，
+再执行上文phy／wake工具。烧录和campaign会修改／复位设备，离线工具只读。
+当前G301/T305完成正常释放，无正在运行的本轮采集。
