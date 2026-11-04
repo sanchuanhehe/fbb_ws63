@@ -91,3 +91,55 @@ C模型由test_host运行；完整实际命令在各result.json/工具日志。�
 软件提交后先G305/T301，再交换角色。所有运行期结果仍待本候选实测；采样开销可能
 影响首次16个事件，需要明确它是带埋点候选，不能拿来声称未埋点最坏时延。保持
 真实M0～M5、业务AUTO、持续PCM、安全/恢复/普通SLE/长测和外部测量未完成项。
+
+## 8fde50e6 首次真实运行预算：G305/T301
+
+2026-11-05，源码8fde50e69743be492b0372abf59bd31152638780、签名哈希同上一节。
+`control-wake-budget-g305-20261105-r1`请求3s源、完整观察45.177s；本候选目前只测
+这一映射，尚未交换角色，不计为双角色完成或长测。
+
+G305正式回调268、有效消费264、补零29，T301为289/287/10；应用bad/duplicate0，
+公开duplicate/reorder/overflow0，首四帧独立CRC/角色校验匹配。原生错误描述符1/2；
+条件r1 late32/1。不能将带埋点样本改善直接当成无埋点性能改善或交付率分母。
+四项真实阶段形成新证据：
+
+1. 两端wake16条均完整、token唯一且代次/阶段顺序匹配，无invalid/clock error；
+   seen601/611、overflow585/595是固定前缀截断，非丢失PCM。32条全部出现Host在
+   enqueue返回前执行的情况，证明不能用enter−enqueue_end作为队列延迟。
+2. 两端各四个实际r1与对应due/token、Host区间配对，不按邻接日志。G首个LOST样本
+   token2：timer晚1228us、fired→Host678us、Host→r1404us，同次三段相加2310us，
+   确实超过2ms本地期限。LOST仍不计PCM成功。另三个G Host→r1为383/1094/1017us，
+   T为400/1043/1021/1082us。说明不能把全部迟交付归因于bridge或全部归因于timer。
+3. G adapter尝试300/接受292/拒绝8，其中SELECT2、PUBLISH6；T307/306/1，仅
+   PUBLISH1。全部实际结果为AUDIO_E_TIMEOUT，没有NO_CREDIT，阶段/13原因总数对账；
+   G已采SELECT原始时钟独立重算截止匹配。PUBLISH的前3个样本observed→失败出口
+   839/853/883us，选择时离cutoff仅192/202/312us；不能将全段耗时都归给native复制。
+4. 同ticket的选择前观察→copy_begin：G[678,195,186,668]us，T[181,212,211,434]us；
+   copy_begin→发布前G94～97/T94～100us。都是本板区间，可能含抢占，非纯CPU或
+   memcpy最坏时延。最终ELF在unproject和collect_at仍有__divdi3/__moddi3，
+   task_project有__wrap___udivdi3。实际callee见division-call-witnesses.json；
+   这提示保持全校验的有界算术优化，不等于已证明每个拒绝都由除法造成。
+
+初步父窗口关联也保持证据等级：上一17e7aca2的四个RX_TASK_REFERENCE上，
+accepted instant相对父remote anchor相位均20ticks=2500us，A8ms后的r1相位均
+4ticks=500us；PARENT两次实际duration88/92均8ticks=1000us。r1条件名义相位落在
+下一父预留内，可能影响执行预算，但预留不等于CPU一直占用，更不是实测IRQ全宽。
+未据此修改A/R或删除父相位/保护检查。
+
+本轮两端正式STOP/RELEASE result0、ENDfault0、真实TERM/ACK；native ledger
+submitted=programmed=returned=collected292/306，free2/queued/inflight/done0，
+公开池0/credit2、RX used/TXPD/buffers0。Host峰均3192/8192、无overflow；仅本轮
+路径观测。TX仍UNCONFIRMED。wire/PHY、前四PCM、wake/rejection窄观察均匹配，
+service_timing_pair_observed=false和原control FAIL保持，物理误差、30ms/AUTO与
+M0～M5仍未通过。正常停止后现在安装G305=node1/T301=node2测量候选。
+
+原始目录及各`.phy.json`、`flash-wake-budget-g305-23121305/23121301-20261105-r1`
+中reset/flash_exit0且输入哈希一致；无独立Flash回读。
+`wake-budget-hardware-evidence-20261105-r1/summary.json`保存完整计数、同token分解、
+同ticket区间、源码/固件及原始UART哈希；索引有确切分析工具快照与提交收据。
+
+下一小里程碑：保留generation/freshness/horizon/overflow及发布后复核，优化经过
+±1s证明后的32位商余数、collection内部有界shift，以及rate_error_ppm=0的零项
+分支；先用原版独立编译实例做边界/随机等价比较，再查最终ELF、同参数真机及
+交换角色。不能直接改窗口常量让失败消失；实际业务初选/更新、持续负载及所有
+安全/恢复/普通SLE/长测继续保持ACTIVE。

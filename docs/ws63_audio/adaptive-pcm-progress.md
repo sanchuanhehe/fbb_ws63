@@ -581,3 +581,11 @@ pending合并与callback内未来IRQ分开，固定16条；adapter四阶段/13�
 重放相同，两SDK418/420哈希通过，SRAM输入129687(+2108元数据)B/OPEN2720保持。
 未调整prio/A-R/相位/队列/缓存/credit；硬件待提交后实测，下一步用同次事件找G侧
 运行时间缺口再改实际业务预算/更新。见wake-service-budget.md。M0～M5/业务AUTO ACTIVE。
+
+2026-11-05 8fde50e6单映射G305/T301预算实测：wake16×2/token/r1和拒绝分类独立匹配，
+G8拒绝=SELECT2+PUBLISH6，T1=PUBLISH1，全为实际TIMEOUT而非credit；首G迟帧由同token
+1228+678+404=2310us组成，32个Host均抢占enqueue返回。正式268/289、消费264/287，
+r1late32/1仍FAIL；STOP/RELEASE/资源0credit2、Host3192无越界。Host hot math有64bit
+商余数，下一步保持全校验的有界数学等价优化及真实对照，非盲调priority/扩大缓存。
+本候选尚未交换角色。详wake-service-budget.md与wake-budget-hardware-evidence-
+20261105-r1。实际业务AUTO/更新/全部M0～M5 ACTIVE。

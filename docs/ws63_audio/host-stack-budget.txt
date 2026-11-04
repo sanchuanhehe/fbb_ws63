@@ -1204,3 +1204,8 @@ entry sum不能冒充完整驻留。原r1输出保留，10栈工具项通过；�
 2026-11-05 17e7aca2诊断后移两映射：G301/T305 Host峰3192/3460B、G305/T301为
 3192/3192，size8192/overflow0；本次含最终重诊断分支，仍非全峰值。所有正式STOP/
 RELEASE回调result0，运行期r1失败另列。静态127579B/OPEN2720保持，详service-timing.md。
+
+2026-11-05 8fde50e6 runtime-budget：组件静态输入129687/RW129659B(+2108元数据)，
+非SRAMcode/RO159243/159373B，OPEN2720/构造2880；IRQ expired16/observer48及Host
+execute32仅入口，不含native/ROM/上下文。G305/T301一次3s源/45.177s观察Host峰
+3192/8192/overflow0。其它边界仍unknown，未交换本候选角色；见wake-service-budget.md。
