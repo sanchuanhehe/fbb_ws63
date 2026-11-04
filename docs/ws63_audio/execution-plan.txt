@@ -1516,3 +1516,10 @@ T517us含观测和嵌套，非纯复制；Host峰3080/8192、overflow0，所列�
 完全相同，未把静态路径/模型当成ROM性能。下一步提交后同配置G305/T301短测，仍保留
 13槽/向、60ms缓存、credit2及原FAIL；最终stereo5ms/30ms/业务AUTO和M0～M5未完成。
 ABI、固件哈希与失败测试桩记录见native-rx-events.md接收复制节；goal ACTIVE。
+
+2026-11-04 847957ab受检复制真机G305/T301：正式接收/消费0/0与99/99，仍FAIL；45.157s
+观察内约1s业务。T长RX事件15～19跨度由498～517降为258～279us，但G仍在自身长TX
+退出后114附近才再有长RX；清理时10条全因fault拒绝、首条Host等待113852us，另记而非
+归因初始缺RX。所列资源0/credit2、Host3080/8192且overflow0。复制开销改善不算故障
+修复；继续独立核对空口事件边界与ES预留，保留V6/父连接保护和原验收。证据见
+native-rx-events.md真机节及pcm1440-rx-copy-hardware-evidence-20261104-r1，goal ACTIVE。
