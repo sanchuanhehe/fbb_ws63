@@ -1537,3 +1537,11 @@ Host3080/8192、所列池0/credit2；trace48行上限导致12条采样overflow�
 仅支持事件边界相关假设，未定第一偏移/总跨度/相位根因；V6保留，接着交换角色。
 未达99.9%/30ms/真实AUTO/M0～M5。见native-rx-events.md V7真机节和
 pcm1440-wide-event-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 同548842f7两镜像交换至G301/T305：请求3s短流正常结束，正式回调299/300、
+有效消费293/298、内容/重复/乱序0，原生错误2/0、补零1/0。首4帧/端独立CRC及
+wire/PHY/正常child观察一致，原总unsupported/FAIL不变；Host3108/3080、池0/credit2。
+45.170s完整观察不计45s持续；6/2未消费差额及trace12条采样overflow均保留。
+V7不是新能力/AUTO，接着分离first_offset/event跨度及服务预算，再补多SDU/组安全计数、
+flush/期限和实际业务planner初选/运行切换；原99.9%/30ms/恢复/安全/SLE/长测未完成。
+详见native-rx-events.md角色交换节及pcm1440-wide-event-swap-hardware-evidence-20261104-r1；goal ACTIVE。

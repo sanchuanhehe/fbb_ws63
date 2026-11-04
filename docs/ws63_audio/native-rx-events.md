@@ -293,3 +293,38 @@ V7事件0 local26580/fine0→RX26596/fine2，差2002us。按本版本125us粗细
 不能把此诊断提升为支持能力/AUTO或根因已闭环。接着交换同两镜像的物理G/T角色，
 保留V6镜像/失败，再逐步分离方向偏移与总事件预算。
 证据索引`pcm1440-wide-event-hardware-evidence-20261104-r1`，commit.txt定位本次记录。
+
+### 同镜像交换G301/T305：第二种映射短流结果
+
+1331696d之后仅将上述两镜像互换到另一块物理板（烧录reset/flash均exit0），没有构建/源码
+或参数变化。`control-pcm1440-wide-event-swap-20261104-r1`完整观察45.170410173s，
+请求3s源，G/T提交300/305，application fault0，正常断开/退休，未复位恢复掩盖故障。
+
+| 正式/分层结果 | G301 | T305 |
+|---|---:|---:|
+| 正式应用回调 / 有效PCM字节 | 299 / 430560 | 300 / 432000 |
+| 有效数字消费 / 补零 | 293 / 1 | 298 / 0 |
+| 接受内容错误 / 重复 / 乱序 / 公开溢出 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| 原生RX错误描述符，未分类CRC/MIC | 2 | 0 |
+| 原生TX提交/装载/退休/Host取出 | 300/300/300/300 | 305/305/305/305 |
+| Host峰/容量B、overflow | 3108/8192、0 | 3080/8192、0 |
+
+所列公开/native池和队列0、credit2，child private install/retire=1/live_failures0、
+控制/安全队列无本轮pending；TX仍UNCONFIRMED。本地接收至消费最大60733/61222us，
+不是校准跨端时延。回调与有效消费数差6/2包含启停期间未播放数据的核查边界，
+当前没有逐帧生命周期对账来将它们全部归为空口丢失或正常取消，不能藏进平均值。
+前一映射T曾有1次公开提交拒绝：TX_REJECT credit=1，full/state/busy/expired=0，
+SOURCE_REJECT记录index214、tx_used2/credits0；本次两端拒绝0。拒绝不能算空口丢包。
+
+独立`wide-event-result.json`两端明确wire、PHY/正常child、正式格式/字节记账及首4帧
+24bit CRC见证全部一致；两端仍原control unsupported/FAIL、full_acceptance=false。
+firmware校验覆盖每个接受载荷，旁路独立CRC只有4帧/端。END/RX各333次，trace48行、
+skipped606/overflow12/invalid_post0；采样跨度最大G303/T297us，样本不完整明确保留。
+本次没有新增外部LA测量、I2S/真实音频、安全负面、恢复、普通SLE专项或长测结果。
+
+两种映射支持“17槽诊断预算可以连续完成1440B双向短流”的有限结论；不宣称13槽ABI
+根因已证、99.9%/30ms或业务AUTO通过。下一步先分离first_offset与event总跨度，
+核对真实服务机会及转向预算，再推进双SDU/组的独立39bit安全计数、flush/期限与实际
+供给；随后把业务需求planner接入真实初选及运行切换。V7不自动加入正式AUTO候选能力，
+既有V6/320B/r40/16B/宽接收窗口及原始失败全部保留，原M0～M5门槛不放宽。
+证据索引`pcm1440-wide-event-swap-hardware-evidence-20261104-r1`，commit.txt定位记录。
