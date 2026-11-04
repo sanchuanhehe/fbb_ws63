@@ -40,3 +40,29 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm-origi
 ```
 
 此阶段未烧录／复位板。非零A/R仍UNSUPPORTED；标准收集／交付执行、业务预算planner、真实AUTO切换及全部未通过M0～M5保持未完成。
+
+## 6000f318 两种物理角色的硬件观察
+
+相同两份上表固件，先G301/T305，再交换为G305/T301；每轮仅请求3s音源，完整观察
+45.167／45.149s，不计45s连续业务。14/13、event27、单SDU/new1/FT1、1440B/10ms/mono、60ms缓存均不变。
+
+| 映射 G/T | 正式回调 | 有效数字消费 | RX错误 | 补零 | 回调后取消 |
+|---|---|---|---|---|---|
+| G301/T305 | 294/300 | 288/298 | 7/0 | 7/0 | 6/2 |
+| G305/T301 | 295/295 | 289/293 | 5/5 | 6/5 | 6/2 |
+
+四端内容/重复/乱序/公开溢出0、fault0；TX提交=装载=安全退休=Host取回分别300/306、300/305。
+资源所列公开TX/RX、原生队列及在途/完成均归零，credit回到2；正常TERM/ACK不靠父断链假清理。
+交换轮T301有1次源提交NO_CREDIT（index63、tx_used2、credits0），完整保存，不能写成全部提交成功。
+第一轮G原生队列299、正式294，第二轮G300、正式295；这些差额与停止/状态拒绝保留原分层账，不凭聚合数分配逐帧原因。
+
+每端4条源／原生记录的代次、ticket、真实生成观察、原计划期限完全对应，wire/实际PHY/计数窗口/正常child及首4帧CRC窄观察通过。
+生成后观测到原生装载为本地计时，不是跨端时延；每次观测可含抢占，不能据此授予时钟误差上界。
+综合原`control-result.json`两轮仍unsupported/FAIL（进程exit1），全部TX UNCONFIRMED原样保留。
+Host栈峰G/T为3192/3192、3364/3192B（8KiB），overflow0，阶段原行在硬件summary对应日志；不代表全部路径上界。
+
+原始目录：`control-pcm-origin-g301-20261104-r1/`、`control-pcm-origin-g305-20261104-r1/`。
+四次烧录metadata均reset_exit/flash_exit0，签名镜像哈希匹配上表。
+硬件索引`pcm-origin-hardware-evidence-20261104-r1/index.json`固定源提交6000f318、原日志、实际结果、烧录记录与复现命令。
+当前安装G305=node1／T301=node2，已正常停止PCM。没有GPIO／外设／LA测量。
+该结果仅验证本地生成元数据沿真实链路保持及基线短回归；丢帧、credit拒绝、99.9%/30ms、A/R定时、实际AUTO、安全/恢复/SLE/长测继续未完成。
