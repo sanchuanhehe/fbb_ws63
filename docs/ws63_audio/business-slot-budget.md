@@ -105,3 +105,5 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 任务保存4条原始radio／G投影／accepted profile，静止后输出；零原点event／phase假设与记录
 完整性分开验，SED76仍未知。默认193/大池194 ASan+UBSan、126工具和两SDK通过，尚待同
 14/13基线两角色真机。没有开放A/R、多SDU或生产AUTO。详见rx-group-identity.md。
+
+483dc457两映射RX实测补录：1196有效native记录支持BN1/FT1原生零原点和接受G instant关系；仅4份metadata/端独立复算，SED76一般语义仍未知。正式回调301/300与298/295，交换轮原生错误/补零2/5；资源正常停止，原总FAIL保留。A/R/time-error/多SDU/实际planner和AUTO仍待执行，不能据本阶段补齐了数据身份就声称完整时隙预算落地。详见rx-group-identity.md硬件节。

@@ -1178,3 +1178,5 @@ Phases0..6,8; no full fault/IRQ/recovery bound. Normal3s source within45s
 capture, not endurance. See native-tx-counter-window.md hardware evidence.
 
 2026-11-04 RX identity candidate（基线cfaec6cc3）：build-rx-identity-node1/2-20261104-r1，组件SRAM输入124756/RW124742B（metadata+616），非SRAM代码/RO149069/149199B。rx96→receive_identity224→identify128→measure48=选定496B；radio projection分支96+224+112+48=480B，不能相加。quiet report为尾调用，选定驻留80B，不是entry96+80的伪峰值。OPEN2720/构造2880保持；未知native/间接dispatch、ROM/中断上下文仍排除，不是全峰值。原始audit见stack-rx-identity-node1/2-20261104-r1；硬件水位尚待测量，门槛仍8KiB/≤7KiB。
+
+2026-11-04 483dc457 RX身份候选两板两映射：G301/T305、G305/T301所有HOST_STACK size8192/peak3192/current512/overflow0，原阶段checkpoint日志保留在control-rx-identity-g301/g305-20261104-r1。每轮源3s、完整观察45s，不构成安全/加密异常/恢复/长测全路径上界；8KiB/≤7KiB工程门槛不变。

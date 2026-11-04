@@ -100,3 +100,62 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-identi
 再做双SDU／flush／资源与生产planner／对端接受／生效确认／失败回退。
 3322／3372提供机制参考；WS63的单位、资源、实测处理余量与时隙执行独立验收。
 5ms/stereo、≤30ms、实际业务AUTO／运行切换、安全恢复SLE长测及M0～M5保持未完成。
+
+## 483dc457 两板实际观察及角色交换
+
+固件源码483dc457，离线观察器字段宽度修正caddc9cc；固件与上列两SDK SHA完全一致。
+普通授权入口烧录、nRESET、正常建链；没有修改GPIO、I²S、LA、PCM或时隙配置。
+原始目录均为 `artifacts/ws63-audio/` 前缀，每轮源请求3000ms，完整观察45s，不能称为
+45s持续发送或长测。原control-result保持总FAIL，独立rx-identity-result也明确非完整验收。
+
+`control-rx-identity-g301-20261104-r1`实际观察45.158443s：
+
+| 指标 | G301 | T305 |
+|---|---:|---:|
+| 有效原生RX seen／derived／mapped／event_match／phase_in_group | 各302 | 各300 |
+| identity invalid／clock error／饱和 | 0/0/0 | 0/0/0 |
+| 首4条G域RX相位us | 1749,1748,1748,1748 | 2,2,2,3 |
+| 正式应用回调／数字sink消费 | 301/295 | 300/298 |
+| 正式内容错误／重复／补零／原生RX错误 | 0/0/0/0 | 0/0/0/0 |
+| 源拒绝／public STOP后取消 | 0/6 | 0/2 |
+| TX接受=装载=退休=取回 | 300 | 306 |
+| Host栈峰值／容量B，越界 | 3192/8192,0 | 3192/8192,0 |
+
+G侧另有1条已到public ingress但因状态拒绝的记录；302 assembler交付／301正式回调／295
+消费按层对账，不混成一个成功数。原生有效RX计数不是正式应用交付率。
+两端4份正式CRC见证独立匹配，分层账一致、所列资源均0、credit2，正常TERM及对端ACK。
+所有TX仍UNCONFIRMED；资源归还不代表空口成功。
+
+这一轮支持当前BN1/FT1零原点／G instant关系，SED76也恰好相等，但不据此确认其一般语义。
+相位只是同G无线域内观测，不是端到端时延或未来clock误差上界。
+
+交换后 `control-rx-identity-g305-20261104-r1` 实际观察45.145942s：
+
+| 指标 | G305 | T301 |
+|---|---:|---:|
+| 有效原生RX seen／derived／mapped／event_match／phase_in_group | 各299 | 各295 |
+| identity invalid／clock error／饱和 | 0/0/0 | 0/0/0 |
+| 首4条G域RX相位us | 1749,1748,1748,1748 | 3,3,3,3 |
+| 正式应用回调／数字sink消费 | 298/292 | 295/293 |
+| 正式内容错误／重复 | 0/0 | 0/0 |
+| 原生RX错误／补零 | 2/2 | 5/5 |
+| 源拒绝／public STOP后取消 | 0/6 | 0/2 |
+| TX接受=装载=退休=取回 | 300 | 305 |
+| Host栈峰值／容量B，越界 | 3192/8192,0 | 3192/8192,0 |
+
+G侧同样1条public状态拒绝，分层账一致；所列资源0、credit2、正常TERM/ACK。
+四端均无内容／重复／乱序／公开队列溢出，但交换轮的2/5原生错误及2/5补零是真实未通过项，
+不因身份匹配归因已解决。有效原生RX共1196条支持本配置的原点关系，不含坏描述符；
+每端只有4份完整metadata／CRC见证，不能宣称每帧原始时间均独立复算。
+
+四端SOURCE_CREDIT checks/takes均0；本轮没有新增late-DONE分支硬件证明。RX identity及
+正常单包释放不证明多SDU／flush／异常重启。原总control FAIL／exit1与全部TX UNCONFIRMED
+保持；独立phy观察exit0只覆盖自身窄合同，未提高M0～M5结论。
+本地CONSUMPTION均unverified，不用于跨板30ms判定；未使用逻辑分析仪、模拟音频或外设。
+
+硬件证据 `artifacts/ws63-audio/rx-identity-hardware-evidence-20261104-r1/index.json` 保存
+两轮原始UART、campaign／完整退出结果、独立报告、四次reset／flash日志及输入固件哈希、
+源／工具快照、复现命令与软件证据索引。前两次flash输出误放仓库根目录，进程正常完成后
+仅将本任务这两个目录移入artifacts，原日志保留，未更改.gitignore或中断烧录。
+当前安装G305=node1、T301=node2；两板PCM及正常协议会话已停止。
+非零A/R及timed RX仍未在生产执行，AUTO与所有原未完成验收继续保持未完成。
