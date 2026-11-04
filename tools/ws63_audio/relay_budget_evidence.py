@@ -48,6 +48,33 @@ def linked_relay_budget(assembly):
         checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)
 
 
+def linked_due_service(assembly):
+    tail=_body(assembly,'audio_pcm_endpoint_service_due');control=_body(assembly,'ws63_audio_control_poll')
+    # This last text function can precede inline rodata before the next symbol.
+    # Only instruction addresses reachable from its entry count as code. A
+    # linear objdump scan would misread format bytes as calls/indirect jumps.
+    tail=[i for i in tail if _reachable(tail,tail[0][0],i[0],set())]
+    flush=_sites(control,'audio_ws63_host_flush_submissions');service=_sites(control,'audio_pcm_endpoint_service_due')
+    channel=_sites(tail,'audio_service_session_channel_poll');host=_sites(tail,'audio_ws63_host_poll');arm=_sites(tail,'arm_stream_deadline')
+    checks=dict(after_actual_tx_dispatch=len(flush)==len(service)==1 and _reachable(control,flush[0],service[0],set()),
+        normal_channel_then_core_then_rearm=len(channel)==len(host)==len(arm)==1 and
+            _reachable(tail,channel[0],host[0],set(arm)) and _reachable(tail,host[0],arm[0],set(channel)),
+        actual_due_query=bool(_sites(tail,'audio_ws63_host_next_receive')),
+        no_source_retry_or_print=not any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|source_pcm_frame|audio_submit|pcm_endpoint_poll_owned)[^>]*>',arg)
+            for _,op,arg in tail))
+    if not all(checks.values()):raise ValueError('due service link witness failed: '+repr(checks))
+    return dict(scope='one linked normal channel/core tail, not all paths or certified timing',checks=checks,full_acceptance=False)
+
+
+def due_service_observation(data,stream):
+    row=_row(data,'DUE_SERVICE','generation checks runs busy errors max_us irq','PCM')
+    valid=bool(row and row['generation']==stream and row['irq']==row['errors']==0 and
+        0<=row['busy']<=row['runs']<=row['checks']<2**32 and 0<=row['max_us']<2**64 and
+        (row['max_us']>0 if row['runs'] else row['max_us']==0))
+    return dict(scope='bounded due-pass counters, not PCM quality or future budget proof',
+        observation_pass=valid,record=row,exercised=bool(valid and row['runs']>0),full_acceptance=False)
+
+
 def relay_budget_observation(data,parent,stream):
     base=r1_failure_observation(data,parent,stream)
     sf='result version relay_tid host_tid relay_initial_priority host_initial_priority relay_priority host_priority waits clock_errors saturated irq'

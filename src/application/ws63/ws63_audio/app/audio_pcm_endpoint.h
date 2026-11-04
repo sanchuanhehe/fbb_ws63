@@ -12,6 +12,12 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     const audio_pcm_format *format);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
+#ifdef WS63_AUDIO_PCM_DUE_SERVICE
+/* One bounded owning-Host tail pass after source dispatch. Rechecks normal
+ * session/security/lifecycle paths before servicing an already due RX, then
+ * recomputes the earliest absolute wake. No source retry or callback recursion. */
+audio_result audio_pcm_endpoint_service_due(void);
+#endif
 /* Immutable build configuration, not an elapsed-time or completion claim. */
 uint32_t audio_pcm_endpoint_duration_ms(void);
 /* Owning task (including its callbacks): latch active-stream stop, do not wait.

@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+最新实际补齐候选见[due-service.md](due-service.md)：cdef2973实测发现RX due在Host
+执行期间经过后才重新arm，额外relay轮使两次越过原2ms。源dispatch后已到期RX只做
+一次正常channel/core服务并重算绝对wake；不改无线／priority／缓存／期限。211/212
+模型、272证据及两SDK通过，软件提交时该修复硬件待测；完整业务AUTO／更新仍未完成。
+
 下一服务预算候选见[relay-service-budget.md](relay-service-budget.md)：同一真实post冻结
 EventRead与notify前后时间、实际kernel优先级；不盲调priority、不扩大期限或缓存。
 这是补齐执行时间预算的前置，不把诊断或组合模型称为3322／3372同等完整AUTO。

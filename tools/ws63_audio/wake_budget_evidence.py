@@ -564,6 +564,11 @@ def main():
                 relay=relay_budget_observation(data,child['generation'],stream['generation'])
                 boards[serial]['relay_budget']=relay
                 boards[serial]['observation_pass'] &= relay['observation_pass']
+            if b.get('pcm_due_service_experiment') is True:
+                from relay_budget_evidence import due_service_observation
+                due=due_service_observation(data,stream['generation'])
+                boards[serial]['due_service']=due
+                boards[serial]['observation_pass'] &= due['observation_pass']
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,

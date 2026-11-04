@@ -71,3 +71,31 @@ python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy PHY_JSON > NEW_JSON
 软件提交时尚未烧录本候选。下一步同参数两板取证，据区间选择可回退修复并交换角色，
 检查等待是否只是转移到Host队列。业务真实初选、跨组credit/FT、多SDU／分片、更新／
 回退、恢复、安全、普通SLE、外部时延和长测继续未完成，不授予PROOF_ALL。
+
+## cdef2973 单映射真实结果及修复依据
+
+G305/T301，`control-relay-budget-g305-20261105-r2`：源3s／观察45.195457785s。
+正式RX295/294、消费289/291、补零4/6；内容／重复／乱序／公开溢出0，各端4份正式
+回调CRC独立匹配；native错误描述符2/6，不能直接当业务丢包数。605源job完整对账，
+最大2219/2468us、overrun0。STOP／RELEASE正式完成，TERM/ACK配对，TX提交／装载／
+退休／收集300/305各自相等，所列在途／pool／TXPD／buffer归零、credit2；Host峰
+3208/8192无越界。原control总FAIL、TX UNCONFIRMED、未校准端到端仍不改，非长测。
+本轮未交换此候选角色，不借用其它版本的交换结果。
+
+实际relay tid14/priority25、Host tid15/priority11。G侧两次dispatch失败均在同一Host
+前一回调内过了due后才重新装载timer，不是旧证据中fire后1.4ms等待的简单复现：
+
+| group | arm超过due | fire超过due | notify span | 前一component退出超过due | failure超过due |
+|---|---:|---:|---:|---:|---:|
+| 135 | 1772us | 1846us | 5us | 1814us | 2496us |
+| 235 | 1941us | 2014us | 2us | 1975us | 2679us |
+
+两条wait_begin都晚于notify返回，EventRead马上消费已存在的事件bit，不能把该wait当
+fire唤醒的睡眠等待；工具正确保留ordered_partition=false。被中断task为Host，不证明
+Host本身或哪个嵌套IRQ耗尽全部时间。另一条group315 late push保留，最新timer与其due
+无关；T侧failure seen0＝未触发。两端元数据完整性TRUE，不等于交付通过。
+
+据此选择[due-service.md](due-service.md)的最小执行修复：源下交后已到期的RX在当前
+Host再做一次正常通道／公开poll，减少不必要的第二轮relay/FSM等待。不盲调25／11、
+不放大2ms，不删除安全／同步／父链检查，仍需实际对照。原始失败、一次参数路径
+预检查失败（未复位）、两板flash元数据及独立报告由due-service-evidence-20261105-r1冻结。

@@ -1,0 +1,67 @@
+/* Real core/endpoint, fake normal session service; no RF acceptance. */
+#define main existing_endpoint_main
+#include "test_pcm_endpoint.c"
+#undef main
+static uint64_t receive_due;
+static unsigned channel_calls,core_calls,stop_in_channel,stop_in_core,recurse,inject_in_channel;
+static audio_result next_result=AUDIO_E_BUSY,channel_result,core_result;
+audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
+{
+    assert(generation==core.generation && task_id==15 && !irq);
+    if(next_result==AUDIO_OK)*due=receive_due;
+    return next_result;
+}
+audio_result audio_service_session_channel_poll(void)
+{
+    ++channel_calls;assert(endpoint.busy && !endpoint.callback_depth);
+    if(recurse)assert(audio_pcm_endpoint_service_due()==AUDIO_E_CONTEXT);
+    if(stop_in_channel)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    if(inject_in_channel) {
+        uint8_t pcm[AUDIO_MAX_SDU];
+        assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(2),pcm,core.format.sdu_bytes)==AUDIO_OK);
+        audio_rx_info info={.sequence=0,.length=core.format.sdu_bytes,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+        assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);
+    }
+    next_result=AUDIO_E_BUSY;clock_us+=100;
+    return channel_result;
+}
+audio_result audio_ws63_host_poll(void)
+{
+    ++core_calls;assert(endpoint.busy && !endpoint.callback_depth);
+    if(stop_in_core)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    clock_us+=50;
+    return core_result?core_result:audio_poll(&core);
+}
+static void setup(void)
+{
+    next_result=AUDIO_E_BUSY;channel_calls=core_calls=stop_in_channel=stop_in_core=recurse=inject_in_channel=0;
+    channel_result=core_result=AUDIO_OK;init(1);
+    next_result=AUDIO_OK;receive_due=clock_us;
+}
+int main(void)
+{
+    setup();unsigned submissions=endpoint.submitted;uint32_t next=endpoint.next;
+    recurse=inject_in_channel=1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1 && core_calls==1);
+    assert(endpoint.received==1 && !endpoint.bad && !endpoint.busy && endpoint.due_runs==1 && endpoint.due_max_us==150);
+    assert(endpoint.submitted==submissions && endpoint.next==next && !endpoint.due_errors);
+    assert(deadline_due==endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1); /* no spin on empty */
+    setup();receive_due=clock_us+1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !channel_calls && !core_calls);
+    receive_due=clock_us;irq=1;assert(audio_pcm_endpoint_service_due()==AUDIO_E_CONTEXT);irq=0;
+    task_id=14;assert(audio_pcm_endpoint_service_due()==AUDIO_E_CONTEXT);task_id=15;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_service_due()==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+    endpoint.stop_requested=1;assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !channel_calls);
+    setup();stop_in_channel=1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !deadline_active && endpoint.phase==RELEASE);
+    setup();channel_result=AUDIO_E_SECURITY;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_E_SECURITY && !core_calls && endpoint.fault==AUDIO_E_SECURITY && !endpoint.busy);
+    setup();core_result=AUDIO_E_STALE;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_E_STALE && endpoint.due_errors==1 && !endpoint.busy);
+    setup();channel_result=AUDIO_E_BUSY;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && endpoint.due_busy==1 && core_calls==1);
+    setup();next_result=AUDIO_E_STALE;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_E_STALE && !channel_calls);
+    puts("bounded due service: task/STOP/fault/reentry/normal PCM callback/rearm passed; host model only");return 0;
+}

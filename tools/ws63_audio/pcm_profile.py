@@ -158,6 +158,9 @@ def campaign_profile(expected,peer_reset=False):
     relay=[b.get('pcm_relay_budget_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in relay) or relay[0]!=relay[1] or relay[0] and not all(r1_failures):
         raise ValueError('matching explicit relay budget observations require R1 failure snapshots')
+    due_service=[b.get('pcm_due_service_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in due_service) or due_service[0]!=due_service[1] or due_service[0] and not all(relay):
+        raise ValueError('matching explicit due service requires relay audit')
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
         (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or
          not _same_policy(b.get('pcm_service_timing_policy'),timing_policy)

@@ -385,6 +385,12 @@ def audit(build, out):
             'rx_priority':['rx','receive_failures','ws63_native_work_snapshot','LOS_TaskPriGet'],
             'cold_priority':['r1_failure_report','ws63_native_work_relay_read','LOS_TaskPriGet'],
         }.items()}
+    if 'audio_pcm_endpoint_service_due' in available:
+        report['due_service_paths']={name:path_evidence(rows,path) for name,path in {
+            'normal_channel':['ws63_audio_control_poll','audio_pcm_endpoint_service_due','audio_service_session_channel_poll','ws63_service_channel_poll','work','audio_periodic_poll_timed'],
+            'normal_public':['ws63_audio_control_poll','audio_pcm_endpoint_service_due','audio_ws63_host_poll','audio_poll'],
+            'absolute_rearm':['ws63_audio_control_poll','audio_pcm_endpoint_service_due','arm_stream_deadline','ws63_native_deadline_at'],
+        }.items()}
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

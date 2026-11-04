@@ -614,6 +614,7 @@ def main():
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
+    p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX pass after source dispatch when a receive deadline became due; requires relay audit')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -661,6 +662,7 @@ def main():
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
     if a.pcm_relay_budget and not a.pcm_r1_failures:p.error('--pcm-relay-budget requires --pcm-r1-failures')
+    if a.pcm_due_service and not a.pcm_relay_budget:p.error('--pcm-due-service requires --pcm-relay-budget')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -763,6 +765,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
+    env['WS63_AUDIO_PCM_DUE_SERVICE']=str(int(a.pcm_due_service))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -848,6 +851,8 @@ def main():
         raise RuntimeError('linked R1 failure snapshots mismatch')
     if (b'RELAY_SCOPE result=' in raw.read_bytes())!=a.pcm_relay_budget:
         raise RuntimeError('linked relay budget observation mismatch')
+    if (b'DUE_SERVICE generation=' in raw.read_bytes())!=a.pcm_due_service:
+        raise RuntimeError('linked due service selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
         raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
@@ -952,6 +957,9 @@ def main():
         if a.pcm_relay_budget:
             from relay_budget_evidence import linked_relay_budget
             (out/'relay-budget-link-audit.json').write_text(json.dumps(linked_relay_budget(disassembly),indent=2)+'\n')
+        if a.pcm_due_service:
+            from relay_budget_evidence import linked_due_service
+            (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
@@ -1040,6 +1048,7 @@ def main():
         'pcm_source_jobs_audit':a.pcm_source_jobs,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
+        'pcm_due_service_experiment':a.pcm_due_service,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,

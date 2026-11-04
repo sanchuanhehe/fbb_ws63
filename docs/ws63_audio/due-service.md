@@ -1,0 +1,61 @@
+# 已到期RX的有界Host尾部服务
+
+2026-11-05，前序cdef2973。完整时隙预算／生产AUTO／M0～M5继续ACTIVE。
+几何已执行，不重做3322／3372排表；本次补Host执行期间到期任务的处理，不能将其
+当作最终服务上界、5ms/stereo能力或完整运行切换。
+
+## 依据与实现
+
+实测group135/235的RX due在前一Host回调期间经过，timer却在due后1772/1941us才
+重装；再次IRQ／relay／Host处理后变成2496/2679us，超原2ms期限。详
+[relay-service-budget.md](relay-service-budget.md)。此前fire→enqueue约1.4ms的失败
+继续保留，不声称本次已证明全部相同根因。
+
+隔离`--pcm-due-service`要求原relay/source/service完整候选：
+
+1. `audio_control.c`在真实源submissions flush之后调用一次endpoint服务入口。
+2. 仅所属Host、无busy／callback重入、STREAMING且无已请求停止／fault时查询原通道
+   最早RX交付时刻。未到期或无帧直接返回，不改变无线参数／源相位。
+3. 已到期则执行一次原`audio_service_session_channel_poll`和`audio_ws63_host_poll`。
+   父连接、失步／超时、STOP／RELEASE、原生退休、session鉴权和core故障检查保留，
+   不直接调用周期RX函数绕过通道。
+4. 保留原due／hard deadline、过期／缺失语义及正式任务回调，原arm函数重算绝对
+   最早source／RX／playout；状态已停止则取消。不重复生成／提交，无循环追赶。
+5. 有界checks/runs/busy/errors/max_us静止后报告；runs只是尝试，不能算成功帧。
+
+额外处理增加当前callback成本，源job3ms仍按真实退出计算，不放宽门槛。
+不增加credit／queue、不延长r1或60ms缓存，默认固件不启用。不保证复活已过期帧，
+不自动解决native坏包、late push或全部失步。
+
+## 软件验证
+
+- 默认211／211、大池212／212 ASan＋UBSan；新增实际endpoint/core模型覆盖任务／ISR／
+  callback重入、未来due、空队列不循环、正式RX、STOP不重装、安全／stale错误、BUSY
+  和绝对rearm。fixture为320B fake session service，仅证明控制／所有权；secure1440
+  periodic已有独立integration，不能把两者拼成硬件验收。
+- 272证据工具、11栈工具通过，新模式bool必须双端一致。链接检查实际flush之后
+  走正常通道→公开poll→rearm，没有源重试或直接周期RX绕过。
+- node1 r2/node2 r1 SDK通过，清单431/432 SHA匹配，各232份C/H与工作区一致。
+  signed：3f51294b1657053490e618d589c3b29238429dd239b9c5d7db7c4f619a0b68c3、
+  5f21f9e747210e5f783e01f07e57a805eff0f4dee857c0e42a4cb4957f556de8。
+- 组件SRAM输入131915／RW131887B，比relay增加72B计数／报告副本；非SRAM代码／RO
+  166135／166267B。OPEN2720／构造2880保持；分开tail frontier：channel736、public512、
+  rearm448B，不相加，不包含全部厂商栈／ROM／上下文。
+- 保留host r1错误使用隔离profile的fixture编译失败，修正测试配置；生产profile守卫未删。
+  SDK r1证据器误解最后函数后的format数据，按入口可达CFG严格过滤后r2通过；补真实
+  call拒绝与return后data反例，不忽略可达错误。
+
+软件提交时尚未烧录本候选。完整命令、冻结源码、失败／成功产物和基线硬件日志见
+`artifacts/ws63-audio/due-service-evidence-20261105-r1/`。
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
+```
+
+原完整relay构建命令增加`--pcm-due-service`。设备步骤仍由serial_flash／control_campaign
+明确烧录／复位。离线wake_budget_evidence读取原UART/manifest/PHY，分列due_service、
+r1_failures及正式质量；空trace／runs0未触发，不填SERVICE证明。
+下一步同G305/T301对照并交换角色，保留源／RX期限、资源及全部原FAIL；之后继续真实
+业务planner、跨组持有／多SDU和正常更新，不停留在诊断候选。

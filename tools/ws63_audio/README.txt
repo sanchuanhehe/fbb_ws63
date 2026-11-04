@@ -3058,3 +3058,17 @@ Commands: existing build command + --pcm-relay-budget; existing offline command
 Build/host write artifacts, no device modification. Existing serial_flash and
 control_campaign explicitly DO flash/reset/run devices. Historical verdicts are
 untouched. Detailed memory, stack, evidence: docs/ws63_audio/relay-service-budget.md.
+
+Due RX service in the owning Host (2026-11-05)
+--------------------------------------------
+build_audio.py --pcm-due-service adds one normal channel/core tail pass ONLY
+when the original RX target became due during source work. Requires paired
+relay/source/service diagnostic flags. No source retry/loop/ISR application or
+changed RF/deadline/cache/credit/priority; STOP/security/sync checks retained.
+Uses existing build/serial_flash/control_campaign and wake_budget_evidence
+commands. Build and offline analysis only write artifacts; serial_flash and
+campaign DO flash/reset/run devices. Python stdlib/SDK dependencies unchanged.
+The runtime report adds counters, not accepted frame counts or a bound proof.
+Run: original complete relay build command + --pcm-due-service
+Test: python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
+Detailed contract, evidence, memory, reproducibility: docs/ws63_audio/due-service.md.

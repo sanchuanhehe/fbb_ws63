@@ -1,6 +1,6 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
-from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites
+from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -21,6 +21,27 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_due_pass_scope_and_unexercised_counter(self):
+        raw=line('DUE_SERVICE',generation=19,checks=100,runs=3,busy=0,errors=0,max_us=250,irq=0).encode()
+        self.assertTrue(due_service_observation(raw,19)['exercised'])
+        for before,after in ((b'generation=19',b'generation=20'),(b'checks=100',b'checks=2'),(b'errors=0',b'errors=1'),(b'max_us=250',b'max_us=0')):
+            self.assertFalse(due_service_observation(raw.replace(before,after),19)['observation_pass'])
+        r=due_service_observation(raw.replace(b'runs=3',b'runs=0').replace(b'max_us=250',b'max_us=0'),19)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+
+    def test_due_pass_uses_normal_paths_after_source_dispatch(self):
+        def fn(name,calls):
+            return '100 <'+name+'>:\n'+''.join(f' {256+4*i:x}: 00000000  jal ra,800 <{s}>\n' for i,s in enumerate(calls))+'\n'
+        raw=fn('ws63_audio_control_poll',['audio_ws63_host_flush_submissions','audio_pcm_endpoint_service_due'])
+        raw+=fn('audio_pcm_endpoint_service_due',['audio_ws63_host_next_receive','audio_service_session_channel_poll','audio_ws63_host_poll','arm_stream_deadline'])
+        self.assertTrue(all(linked_due_service(raw)['checks'].values()))
+        # Format bytes after the real return may disassemble as calls. They
+        # must not count, while an actual reachable print still rejects.
+        data=' 110: 00008067 ret\n 114: 00000000 jal ra,800 <osal_printk>\n'
+        self.assertTrue(all(linked_due_service(raw+data)['checks'].values()))
+        for before,after in (('<audio_service_session_channel_poll>','<audio_periodic_poll_timed>'),('<audio_ws63_host_poll>','<audio_submit_before>'),('<arm_stream_deadline>','<missing>')):
+            with self.assertRaises(ValueError):linked_due_service(raw.replace(before,after,1))
+
     def test_clock_trampoline_is_only_one_tail_with_three_ra_callers(self):
         code=[(0x100,'jal','ra,120 <expired+0x20>'),(0x104,'jal','ra,120 <expired+0x20>'),
             (0x108,'jal','ra,120 <expired+0x20>'),(0x110,'j','100 <expired>'),(0x120,'j16','800 <uapi_tcxo_get_us>')]
@@ -68,6 +89,10 @@ class RelayBudget(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
         for bad in (dict(b,pcm_relay_budget_audit=1),dict(b,pcm_relay_budget_audit=False),dict(b,pcm_r1_failures_audit=False)):
             with self.assertRaises(ValueError):campaign_profile({'a':b,'b':bad})
+        due=dict(b,pcm_due_service_experiment=True)
+        self.assertEqual(campaign_profile({'a':due,'b':due}),(10000,1440,False))
+        for bad in (dict(due,pcm_due_service_experiment=1),dict(due,pcm_due_service_experiment=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':due,'b':bad})
 
     def test_link_witness_requires_getters_clocks_and_no_setter(self):
         def fn(name,calls):
