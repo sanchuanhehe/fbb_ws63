@@ -3087,3 +3087,17 @@ Parser checks raw queue/signal accounting and preserves old reports without the
 new tag. Uses Python stdlib/current manifest/UART; offline only. Build/tests
 write artifacts; serial_flash/campaign DO flash/reset devices. No quality or
 latency acceptance from notification counts. Details: docs/ws63_audio/rx-task-wake.md.
+
+Parked task identity and queue ABI investigation (2026-11-05)
+-----------------------------------------------------------
+Existing cross-GDB/stack_audit provide offline ELF FUNC and type evidence;
+existing OpenOCD handles the one-off bounded read. No new capture entry point.
+The retained per-ELF read.tcl checks the actual array/count and validated name
+pointers, then reads three64B TCB headers and32B names. It HALTS and RESUMES the
+selected idle board, with no reset/memory write; exclude the pause from PCM runs.
+  openocd -s LOCAL_OPENOCD_DIR -f jlink.cfg -c 'adapter serial SERIAL; set WS63_FLASH 0' -f ws63.cfg -f NEW_READ.tcl
+Use a NEW artifact directory and a matching running ELF; private kernel getters
+here use108B/+52, unlike the unrelated96B DWARF/RTOS layout. No automatic RTOS
+mode was enabled. Exact checked inputs, commands and raw output are retained in
+task-identity-g301-20261105-r1/r2. Full interpretation and boundaries:
+docs/ws63_audio/relay-service-budget.md. These are identities, not a time trace.

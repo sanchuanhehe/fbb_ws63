@@ -1215,3 +1215,9 @@ execute32仅入口，不含native/ROM/上下文。G305/T301一次3s源/45.177s�
 IRQ priority64、wait clock48、task priority240、RX priority288、cold priority112B，
 不包含全部ROM/间接分发/上下文，不机械相加。210/211模型通过；硬件峰值尚待本固件。
 详relay-service-budget.md和stack-relay-budget-node1-20261105-r2/node2-20261105-r1。
+
+2026-11-05 be5905fc停流后只读task1/14/15：Swt_Task priority0/stack2048、
+ws63_audio25/4096、schedule_loop11/8192，均恢复运行，暂停不计入原PCM实验窗口。
+私有TCB实际stride108/name+52，由两个实际getter及运行数据核对；ELF其它CU的同名
+96B DWARF与OpenOCD固定96布局均未用于解析。公开TSK_INFO_S分配92B符合输出范围，
+不与私有TCB混淆。以上是单独任务栈容量，不是完整峰值或全机RAM总和；详relay-service-budget.md。

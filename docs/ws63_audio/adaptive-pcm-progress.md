@@ -673,3 +673,13 @@ STOP/RELEASE/所列资源0credit2、Host3208/8192无越界。三次各源3s/45.1
 看到fire时task1 priority0与TIMEOUT返回重叠，名称/完整干扰未知，不盲调25/11。
 下一步独立RX入队唤醒和整个Host响应/原生错，再跨组资源、多SDU及真实业务AUTO/
 正常更新；M0～M5/stereo5ms/30ms ACTIVE。详due-service.md及对应hardware evidence。
+
+2026-11-05 be5905fc RX发布事件供给三轮：G301/T305、G305/T301重复，1803发布与
+通知完全对账，late push均0；正式295/300、292/296、298/300，消费289/295、286/291、
+292/295，G dispatch late5/5/1仍FAIL，native错1/0、3/4、0/0，补零5/0、8/4、1/0保留。
+1811源attempt最大2473us/overrun0，正常STOP/RELEASE/所列资源0credit2，Host最高
+3620/8192无越界。各源3s/观察45.195、45.199、45.180s，非长测，未外部时延校准。
+停流核实task1=Swt_Task0，但本轮fire多31另有5，不当全因；实际TCB108/+52，拒绝
+其它CU/工具96类型。FSM入口会mutex(-1)、满页btos_new408，不能直接放ISR。继续
+Host入口due优先与完整IRQ/FIFO响应预算、跨组资源、多SDU和真实业务AUTO/更新；
+全部M0～M5/最终stereo5ms/30ms ACTIVE。详rx-task-wake.md与rx-notify-hardware证据。

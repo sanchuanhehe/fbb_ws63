@@ -104,3 +104,38 @@ Host本身或哪个嵌套IRQ耗尽全部时间。另一条group315 late push保�
 Host再做一次正常通道／公开poll，减少不必要的第二轮relay/FSM等待。不盲调25／11、
 不放大2ms，不删除安全／同步／父链检查，仍需实际对照。原始失败、一次参数路径
 预检查失败（未复位）、两板flash元数据及独立报告由due-service-evidence-20261105-r1冻结。
+
+## be5905fc 后续身份及入队边界核对
+
+RX通知两角色首轮结束后，在G301已正式释放且45s采集结束的边界暂停／只读／恢复。
+实际kernel getter指令要求TCB stride108，name pointer+52、priority+6、tid+20；
+g_osTaskCBArray运行值0xa34cf4、g_taskMaxNum28，分配29槽（含额外保留槽）。匹配
+本ELF后只读取task1/14/15的64B头和32B名称，未复位、写内存或调用目标函数；
+恢复状态running。该暂停不纳入PCM时延或质量窗口，随后交换角色重新烧录／复位。
+
+| tid | 实际名称／入口 | priority | 栈容量 |
+|---|---|---:|---:|
+| 1 | Swt_Task／OsSwtmrTask | 0 | 2048B |
+| 14 | ws63_audio／audio_task | 25 | 4096B |
+| 15 | schedule_loop | 11 | 8192B |
+
+这说明此前fire task1的身份，但不是该任务在整个等待区间持续运行的证明。be5905fc
+两映射first4实际失败的fire priority主要31，另有5，不能把所有迟到归给Swt_Task。
+尚缺整个IRQ余段、软件timer callback、native Host其它消息与mutex等待的时序预算。
+
+当前ELF也含其它CU的96B同名LosTaskCB DWARF，不能据此直接读内核；本机OpenOCD
+liteos_ws63实现亦固定96/+40，本次没有启用。实际LOS_TaskPriGet／TaskInfoGet各自
+使用108，TaskInfoGet用+52名称，且与运行三个已知任务交叉一致。组件公开
+TSK_INFO_S存储92B，对应kernel输出范围到+88，不能与私有TCB尺寸混同。
+首次count29检查安全拒绝并恢复，核对额外槽及实际有效28后再读；原失败保留。
+证据task-identity-g301-20261105-r1/r2和rx-notify-task-layout-20261105-r1.txt，均在artifacts。
+
+同一ELF实际Host边界：fsm_event_func_external@0x33e3d2调用fsm_q_buf_write；
+enter_critical@0x34f044进入LOS_MuxPend，timeout=-1；leave_critical走MuxPost，
+set_event走SemPost。fsm_q_buf_write@0x33dee6在页满时btos_new(408)，每页20条
+20B记录及8B头，可串联页。故此入口既有阻塞mutex也有扩展分配，不能搬入ISR；
+本组件仅一个pending不等于全Host队列有峰值证明。不能称为每帧必分配，也不能在
+未核对稳态其它消息／高水位前宣称全数据面零分配。内核SwtmrTask通过间接handler
+调用（0xa0ccc2），本次没有识别当时全部handler或改其优先级／kernel行为。
+以上9个函数均按ELF FUNC边界保存真实指令及edge，不将后续data反汇编当成调用。
+它们是后续完整Host预算及正常AUTO准入的证据，不是放宽当前2ms或填SERVICE的理由。

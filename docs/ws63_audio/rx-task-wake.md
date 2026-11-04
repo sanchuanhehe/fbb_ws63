@@ -69,3 +69,48 @@ serial_flash／control_campaign明确烧录／复位。下一步提交后两映�
 通知、Host阶段、正式RX、消费／补零、r1、源job与停止资源，不因ledger相等宣称质量。
 随后继续整个Host干扰／父相位与任务期限、native坏包、跨组FT/credit、多SDU和实际
 业务初选／正常更新；5ms/stereo／30ms、安全恢复、普通SLE、长测与M0～M5保持未完成。
+
+## be5905fc 两映射及重复硬件
+
+实际仍为1440B/10ms单声道、每向100 SDU/s、14/13、A8/R6和60ms缓存，due-service关闭。
+run前缀`control-rx-notify-`，下面轮次对应g301-20261105-r1、g305-20261105-r1/r2。
+各源3s，观察45.194609815／45.198849765／45.179967442s；不是长测或stereo5ms。
+
+| 实际映射／轮次 | 发布＝通知 G/T | 正式RX G/T | 有效消费 G/T | 补零 G/T | native错误描述符 G/T | r1 dispatch迟到 G/T | late push G/T |
+|---|---|---|---|---|---|---|---|
+| G301/T305 r1 | 303/300 | 295/300 | 289/295 | 5/0 | 1/0 | 5/0 | 0/0 |
+| G305/T301 r1 | 301/296 | 292/296 | 286/291 | 8/4 | 3/4 | 5/0 | 0/0 |
+| G305/T301 r2 | 303/300 | 298/300 | 292/295 | 1/0 | 0/0 | 1/0 | 0/0 |
+
+共1803次成功queue发布有1803次独立RX signal，总signal与TX退休、submit、deadline、
+control、RX分项严格对账。通知不是应用帧：原生prestart／epoch／STOP及timed丢弃
+依旧生效。队列发布后的独立任务供给已真实执行；三轮late push未复现，不据短样本
+宣称所有负载下已根除，更不将raw RX当正式交付。
+
+1811源attempt（G300/300/300，T304/304/303）全部对账，source job最高2473us、
+overrun0。六端正式有效内容bad／duplicate／reorder／公开overflow0，各4份CRC见证
+独立符合PCM模式；有效callback字节和消费字节另存各PHY JSON，不以补零作成功。
+G的layered复合判据仍失败，原control aggregate对1440仍FAIL，TX UNCONFIRMED不变。
+native错误描述符含空／非业务帧，不能直接与dispatch丢弃相加当作业务丢包率。
+
+正常STOP/RELEASE均正式result0、TERM/ACK配对；TX submitted/programmed/returned/
+collected分别300/304、300/304、300/303相等。所列native、TXPD、buffer、queue及公开
+pool最终0、credit2；Host峰最高3620/8192、无越界。不是1000次启停／软件无复位重启、
+异常回收／安全负面／普通SLE完整回归。动态堆／整个Host queue峰值仍未认证。
+
+复制后采样至first Host dequeue的单个同板前缀分别932/630、843/648、892/663us；
+包含元数据／发布／free／ISR尾部和排队，不是纯queue等待、应用交付或端到端时延，
+也不是未来上界。未做两端外部GPIO校准，physical_bound_verified=false保持；
+不能将两端TCXO直接相减或判定30ms／100ms指标通过。
+
+两物理G都仍有r1失败，first4 raw中fire priority多为31，另有5，并非总是priority0。
+停流后读到的Swt_Task身份只解释task1，不证明全部等待由它造成；详
+[relay-service-budget.md](relay-service-budget.md)的108B内核布局及阻塞FSM入口。
+G的5次失败只存4条、omitted1仍保留；T的failure seen0明确未触发，不计错误分支通过。
+
+冻结日志／报告／签名哈希／命令／代码／停流只读证据见
+`artifacts/ws63-audio/rx-notify-hardware-evidence-20261105-r1/`。当前G305/T301正常静止。
+下一执行候选应优先验证同一正常通道服务在Host入口、批量控制poll之前按due优先处理，
+继续保持父链／同步／安全／STOP和代次检查；不能把原FSM mutex/动态扩展入口搬进ISR。
+之后将完整Host响应／IRQ／FIFO及跨组资源预算接到业务planner和正常更新事务，
+不把修好RX事件供给当作3322／3372同等完整预算、5ms/stereo或AUTO完成。

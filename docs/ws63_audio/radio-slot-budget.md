@@ -2,6 +2,14 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+be5905fc RX独立供给两映射／重复已执行：1803发布＝1803通知，三轮late push0；
+正式295/300、292/296、298/300，但G dispatch late5/5/1仍FAIL。1811源job最高2473us，
+正常释放／资源0credit2，Host峰3620/8192。供给修复不等于完整服务预算，详
+[rx-task-wake.md](rx-task-wake.md)硬件节。task1已停流只读确认Swt_Task/priority0，
+但本轮失败fire还有31/5，不能当全部根因。实际FSM入口mutex(-1)及满页分配408B，
+不得移入ISR。继续Host入口due优先候选、整个IRQ／FIFO／响应预算，再跨组资源、
+多SDU、生产业务初选／正常更新；M0～M5、stereo5ms/30ms／长测不计完成。
+
 下一供给修复见[rx-task-wake.md](rx-task-wake.md)：原生完整copy→queue publish→free后
 才设置原固定event，不再仅依赖TX／timer／fallback。211/212模型、274证据工具与两SDK
 通过，软件提交时硬件待测；IRQ成本／post干扰仍须实测，不提升SERVICE或AUTO证明。
