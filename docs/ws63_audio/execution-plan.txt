@@ -1801,3 +1801,12 @@ due→Host exit1824/1572/2244us；其余13条生成早于同due后续post，真�
 不能放宽匹配把3ms变绿。下一步在源执行处直接关联当前Host post/聚合job成本，同时
 排查native缺失并接业务planner/资源峰值/正常AUTO更新。当前G305/T301正常静止；
 详source-phase-budget.md及source-phase-hardware-evidence-20261105-r1，M0～M5 ACTIVE。
+
+2026-11-05 dabc638c Host入口due处理：212/213 ASan+UBSan、276证据、11栈工具和两SDK
+通过；保留查询跨due的原失败反例，入口更新时钟/正常通道安全检查且不重装旧source
+origin。三轮两映射已实际执行1781次，G305两轮各dispatch late2、另late push1；G301
+该轮late0但native错4，不能推广。1813源job最大2599us，正常释放/资源0credit2，Host
+最高3668/8192；原总FAIL、G layered false、TX未知、物理时钟bound false不改。详
+due-service.md与due-entry两份冻结证据。下一步完整IRQ/FIFO响应及跨组资源预算接到
+真实业务query/候选快照，再补正常更新对端接受/instant/actual回读/回退；不止于固定
+表或模型，最终stereo5ms/30ms、AUTO和原M0～M5验收继续ACTIVE。已装G301/T305静止。

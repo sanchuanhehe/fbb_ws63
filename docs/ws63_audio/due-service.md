@@ -36,7 +36,7 @@ node1 r3／node2 r2串行SDK构建通过，各232份C/H均与本候选一致。s
 组件SRAM输入131927B／RW131899B（相对RX通知基线+72B）；所选OPEN2720／构造2880B，
 entry channel736／public512B，正常rearm含outlined SP未知，保留null，不机械相加。
 这些不是厂商整体RAM或完整Host峰值，ROM／间接调用／上下文仍分列未知。
-源码／ELF／map／签名固件／
+两份manifest核434／433项全部匹配。源码／ELF／map／签名固件／
 原失败／软件结果与精确命令将冻结到`artifacts/ws63-audio/due-entry-evidence-20261105-r1/`。
 提交时未做本候选硬件验收。源job3ms、r1 grace2ms、RF14/13槽、A8/R6、60ms缓存、
 priority25/11和credit2均保持；新增Host成本必须由真实source exit计入。
@@ -151,3 +151,54 @@ pool最终0、credit2；Host峰3208/8192无越界。仅三次短测，没有无�
 整个Host干扰／响应时间、父相位／期限和native坏包。跨组FT/credit、多SDU、业务初选／
 正常更新、30ms外测和M0～M5仍未完成，不因几何可行授予PROOF_ALL。
 冻结日志、固件哈希、工具和命令见`artifacts/ws63-audio/due-service-hardware-evidence-20261105-r1/`。
+
+## dabc638c入口候选三轮硬件：仍未满足完整服务预算
+
+两份上列signed映像，RX发布通知保持；源3s、完整观察45.145654630／45.162062826／
+45.191235298s。run前缀`control-due-entry-`，后缀依次g305-20261105-r1、g305-20261105-r2、
+g301-20261105-r1。无线14/13槽、A8/R6、250us源相位、2ms grace、60ms sink、两credit
+及priority25/11未改。仍是加密1440B/10ms单声道中间诊断，不是最终stereo5ms。
+
+| G/T物理映射 | 正式回调 G/T | 实际消费 G/T | 补零 G/T | native错误 G/T | dispatch迟到 G/T | late push G/T | entry runs G/T |
+|---|---|---|---|---|---|---|---|
+| G305/T301 r1 | 297/299 | 291/294 | 3/1 | 1/1 | 2/0 | 0/0 | 299/299 |
+| G305/T301 r2 | 296/297 | 290/292 | 4/3 | 2/3 | 2/0 | 1/0 | 297/297 |
+| G301/T305 r1 | 295/300 | 289/296 | 4/0 | 4/0 | 0/0 | 0/0 | 289/300 |
+
+1781次entry均明确stage1，最大观察跨度1892us；1813次源attempt全部归属真实Host
+post，最大due→exit2599us、3ms overrun0。1802次RX发布＝通知。它们是有限观测，
+不是未来界或成功消费数；G301无dispatch迟到不能覆盖其4个native错误／4次补零。
+六端bad／duplicate／reordered／公开overflow均0，每端四帧独立CRC witness匹配。
+这些内容计数不能替代原layered composite：G三轮仍false，交换轮仅periodic取消1帧
+已使其严格无取消条件不成立；其它轮另有late分支。原工具和判据没有修改。
+
+六端正常STOP／RELEASE result0；T TERM/ACK与G TERM_RX成对。所列native／TXPD／
+buffer／队列／公开pool均0、credit2，submitted=programmed=returned=collected。
+正式回调→消费差额分别6/5、6/5、6/4，均记录为停止后的公开cancel_after，不算消费。
+Host阶段峰最高3668/8192B，overflow0；只限本轮正常路径，不是安全／恢复的完整上界。
+
+G305四次精确同due现场（group141/292、144/295）仍在目标后2007～2171us检查失败。
+timer late188～272us，fire→enqueue1445～1564us，enqueue→Host117～132us，
+Host入口→失败检查226～256us；notify本身13～21us。fire均为task1/priority0，
+EventRead返回TIMEOUT。停流读到的task1为Swt_Task，但这不证明完整期间都运行它，
+也不能证明EventWrite失效：超时可能已将任务置为ready，EventRead的实测括号不是
+内核pend区间。原ordered_partition=false保持，未把采样片段称成纯调度延迟或根因。
+重复轮另有group15在Host接入时已晚2555us，单列late push，不归因入口查询旧时钟。
+
+三次原control均unsupported/FAIL、进程exit1；离线runtime为true／false／true，
+中间false包含真实rx_targets失败，未修验收器让它通过。TX全部UNCONFIRMED，
+physical_bound_verified=false，无外部时延测量，不能判30ms／100ms或99.9%通过。
+没有长测、异常重启／恢复、安全负面或完整SLE回归。最终已装G301=node1、T305=node2，
+正常静止；本轮没有改外设／GPIO／LA。
+
+冻结源码提交、固件哈希、四次烧录、三次原UART／原FAIL、独立报告和精确命令：
+`artifacts/ws63-audio/due-entry-hardware-evidence-20261105-r1/`。
+复用前节serial_flash／control_campaign命令，build改为node1-r3／node2-r2两个目录，
+然后`phy_evidence.py RUN`和`wake_budget_evidence.py RUN --phy PHY_JSON`分别输出新报告。
+这些工具的烧录／复位副作用和纯离线边界见正式README；不运行新并行栈。
+
+下一步为真实timer/IRQ／relay／全局Host FIFO干扰与跨组资源持有预算，并将已有业务
+query／组合预算接入同一候选快照和正式事务。IOB成员运行参数更新仍只有wire编解码基础，
+必须补对端接受、instant生效、双向容量/PHY/NSE同步更新、完成回读和失败回退。
+不以更多固定表、提高队列/credit、延长期限或一次无迟到样本替代这些执行工作。
+3322/3372同等完整机制、生产AUTO和M0～M5保持ACTIVE／未完成。

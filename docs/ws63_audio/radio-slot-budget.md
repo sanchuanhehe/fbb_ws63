@@ -2,6 +2,13 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+dabc638c入口候选三轮已实际执行1781次：G305两轮各dispatch late2，重复轮late push1；
+G301该轮无迟到但native错4。正式297/299、296/297、295/300，消费291/294、290/292、
+289/296；正常释放/资源0credit2，1813源job最高2599us、Host峰3668/8192。四次精确
+失败的fire→enqueue仍1445～1564us，入口→检查226～256us；TIMEOUT/priority0只为
+采样，不证明根因或响应上界。详[due-service.md](due-service.md)末节。继续完整IRQ/
+FIFO干扰、跨组资源和真实业务planner/正常更新，不把本候选推广成完整时隙机制。
+
 入口优先候选见[due-service.md](due-service.md)：held RX在Host bulk polls前执行一次
 原正常channel/core，查询后重新读时钟，避免查询期间跨due却按旧时间漏处理；
 正常endpoint仍独占源相位和绝对rearm。212/213模型、276证据和11栈工具通过，

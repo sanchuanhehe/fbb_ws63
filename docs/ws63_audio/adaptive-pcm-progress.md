@@ -683,3 +683,11 @@ STOP/RELEASE/所列资源0credit2、Host3208/8192无越界。三次各源3s/45.1
 其它CU/工具96类型。FSM入口会mutex(-1)、满页btos_new408，不能直接放ISR。继续
 Host入口due优先与完整IRQ/FIFO响应预算、跨组资源、多SDU和真实业务AUTO/更新；
 全部M0～M5/最终stereo5ms/30ms ACTIVE。详rx-task-wake.md与rx-notify-hardware证据。
+
+2026-11-05 dabc638c入口due三轮：G305重复各late2/0，另late push1；交换G301该轮
+late0但native错4。正式297/299、296/297、295/300，消费291/294、290/292、289/296；
+1781次入口服务、1802发布通知、1813源job最高2599us/overrun0，正常STOP/RELEASE/
+所列资源0credit2，Host峰3668/8192。源各3s/45.146、45.162、45.191s观察，原总FAIL、
+中间runtime false、G layered false均保留；不是长测、外部时延或AUTO通过。仍需完整
+IRQ/FIFO响应、跨组资源、多SDU和实际业务planner/正常更新，M0～M5继续ACTIVE。
+详due-service.md及due-entry-hardware-evidence-20261105-r1；已装G301/T305正常静止。
