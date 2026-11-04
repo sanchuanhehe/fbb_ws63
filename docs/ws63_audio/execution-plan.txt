@@ -1567,3 +1567,11 @@ pcm1440-playout-cancel-review-20261104-r1和native-event-boundaries.md纠正节�
 Host3156/3080、所列资源0/credit2。仅本轮有限结果，下一V9同30槽交换方向预算；
 不把跨轮信道图/anchor变化下的单轮差异当严格RF因果，不计99.9%/30ms/AUTO达标。
 详见native-event-boundaries.md及pcm1440-first-margin-hardware-evidence-20261104-r1，goal ACTIVE。
+
+2026-11-04 ad9002ca V9真机G301/T305：13/17、同event30再次持续G缺RX，正式0/99、
+消费0/99，约1s业务后fault，45.166s观察不计3s持续。明确wire/PHY/发布字段匹配，
+正常child仍拒绝/原总FAIL；G END124/RX25，直到114才再有长RX。所列池0/credit2、
+TX退休/取消分账，Host3080/3540，未删fault/同步门控。两相同总长方向预算的差异支持
+first_offset/转向处理相关而非单纯总跨度；未证精确ABI/根因。正在恢复同V8镜像做
+A–B–A重复，RF/map跨轮变化保留；原99.9%/30ms/AUTO/M0～M5仍未完成。
+详见native-event-boundaries.md及pcm1440-second-margin-hardware-evidence-20261104-r1。

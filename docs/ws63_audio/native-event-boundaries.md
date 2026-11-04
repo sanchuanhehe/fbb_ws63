@@ -170,3 +170,43 @@ V8在缩短V7第二方向预算后仍完成短流，当前只能证明本次17/1
 每次正常建链的anchor、信道图及新安全会话由协议产生，可能随轮次变化；保留wire/map、
 采集及固件哈希，不能把单轮质量差异当成严格同RF条件的因果证明。
 证据索引`pcm1440-first-margin-hardware-evidence-20261104-r1`，commit.txt定位记录。
+
+## V9真机：同30槽总长、13/17再次失败
+
+两端换为上表V9镜像、reset/flash exit0，仍G301/T305；
+`control-pcm1440-second-margin-20261104-r1`完整观察45.166135877s，源请求3s，
+但约1s业务后G fault=-8、T fault=-3，不能记为3s持续或正常停止。
+
+| 真实观测 | G301 | T305 |
+|---|---:|---:|
+| 提交/装载/退休/Host取出 | 99/99/99/99 | 112/111/111/112 |
+| 未装载TX取消 | 0 | 1 |
+| 正式应用回调 / 有效数字消费 | 0 / 0 | 99 / 99 |
+| 正式内容错误 / 重复 / 提交拒绝 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 原生RX错误描述符，未分类CRC/MIC | 0 | 2 |
+| 补零 | 0 | 6 |
+| Host峰/容量B，overflow | 3080/8192，0 | 3540/8192，0 |
+
+所列公开池/native queued/inflight/DONE0、credit2；这是故障后可观测退休，不是正常
+TERM/重启/恢复通过。TX仍UNCONFIRMED。正常child选择拒绝故障窗口，原control与
+register_pair_pass/pcm1440_pair_observed均保持false，缺TRACE时不伪造CRC/吞吐/时延。
+
+使用既有campaign_boot_epoch和field_observation函数另写
+`failed-field-observation.json`，没有修改工具判据或原结果：两端明确V9线上wire、PHY字段、
+PSK syncword、发布投影/余量均匹配，但normal_child_retirement=false，因此总体仍false。
+复现为对campaign中每板取得唯一boot，调用
+`field_observation(data,node-1,True,format_contract(build),False,'second')`；保留选择窗口/
+输入哈希及完整结果，不能把部分字段一致升级为正常生命周期或正式PCM通过。
+
+G的END124次/RX25次，采样43行、skipped106/overflow0/invalid_post0；
+事件0～14采到空RX，直到自身长TX退出附近114才出现raw1444的长帧。
+T的END/RX各126次，样本46、skipped206/overflow0/invalid_post0，事件15起持续长RX。
+采样跨度最大G300/T286us。它复现了V6在G发送期间缺长RX的形状，不能以清理阶段
+收到过原始载荷当作正式接收恢复；原有fault/同步门控保留。
+
+V8和V9具有相同event30及ES预约30/34，后者仅把额外余量放到第二方向仍失败；
+当前证据不支持“只增加总事件跨度即可解决”。第一偏移/转向处理相关的解释更有支持，
+但仍未确定硬件精确转向边界、软件处理期限或某个寄存器编码错误。
+本轮信道图与V8不同，外界RF条件未校准。继续恢复同一V8两镜像做A–B–A复测，
+先核查现象可重复，再决定如何收窄余量与完善准入模型；不提前把诊断写成业务能力。
+证据索引`pcm1440-second-margin-hardware-evidence-20261104-r1`，commit.txt定位记录。
