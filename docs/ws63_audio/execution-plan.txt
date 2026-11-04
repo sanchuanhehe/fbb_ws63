@@ -1529,3 +1529,11 @@ native-rx-events.md真机节及pcm1440-rx-copy-hardware-evidence-20261104-r1，g
 守卫全留。默认145/大池146 ASan+UBSan组、93工具测试与两端SDK通过，OPEN2608B/
 SRAM122988B未增长；旧硬件结果复放相同。不算新支持或业务AUTO，待提交后同G305/T301
 真机判别；wire变更的静态/设计/未知边界见native-rx-events.md V7节。goal ACTIVE。
+
+2026-11-04 548842f7 V7真机G305/T301：请求3s双向正常结束，正式回调295/291、有效消费
+289/289、内容/重复/乱序0，原生错误4/9与补零5/9保留。独立首4帧/端24bit CRC与明确
+wire/原生PHY/正常child观察通过，原综合仍unsupported/FAIL，非全量离线载荷或验收。
+Host3080/8192、所列池0/credit2；trace48行上限导致12条采样overflow，显式记录。
+仅支持事件边界相关假设，未定第一偏移/总跨度/相位根因；V6保留，接着交换角色。
+未达99.9%/30ms/真实AUTO/M0～M5。见native-rx-events.md V7真机节和
+pcm1440-wide-event-hardware-evidence-20261104-r1；goal ACTIVE。
