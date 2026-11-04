@@ -12,6 +12,61 @@ from prepare_overlay import LIB, PIN, ROOT, TOOL, HOST_LIB, HOST_PIN
 from provenance import repository_state
 
 
+def tx_copy_witnesses(acb,rom,veneer,copy):
+    """Version-specific instruction witnesses, not arbitrary ABI inference."""
+    checks={
+        'native_tx_allocator': 'R_RISCV_CALL\tem_alloc_gle_pri_tx_buff' in acb,
+        'node_offset':bool(re.search(r'\blhu\s+a5,4\(a0\)',acb)),
+        'payload_length':bool(re.search(r'\blhu\s+a3,22\(s0\)',acb)),
+        'source_pointer':bool(re.search(r'\blw\s+a2,28\(s0\)',acb)),
+        'em_destination':bool(re.search(r'\blui\s+a0,0x49010',acb) and re.search(r'\badd\s+a0,a0,a5',acb)),
+        'capacity_equals_length':bool(re.search(r'\bmv\s+a1,a3',acb)),
+        'checked_copy_and_error_free':all('R_RISCV_CALL\t'+s in acb for s in ('memcpy_s','em_free_gle_pri_tx_buff','dts_free')),
+        'rom_capacity_check':bool(re.search(r'\bbltu\s+a1,a3,',rom)),
+        'rom_callback_veneer':bool(re.search(r'\bjal\s+ra,(?:0x)?14ce68\b',rom)),
+        'elf_veneer_to_memcpy':bool(re.search(r'\b(?:j|j16)\s+[0-9a-f]+ <memcpy>',veneer)),
+        'word_and_tail_writes':all(re.search(r'\b'+op+r'\s',copy) for op in ('lw','sw','lbu','sb'))}
+    if not all(checks.values()):raise RuntimeError('pinned TX-copy witnesses changed: '+repr(checks))
+    return checks
+
+
+def tx_copy_reference(args,out):
+    """Retain one cached ACB member plus actual ROM->ELF copy chain."""
+    rom=args.rom.read_bytes()
+    if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db':
+        raise RuntimeError('ROM size/hash changed; no TX-copy output created')
+    obj=args.acb_object or ROOT/'artifacts/ws63-audio/abi-native-tx-r1/evt_task_gle_acb.c.obj'
+    ar=TOOL/'riscv32-linux-musl-ar';dump=TOOL/'riscv32-linux-musl-objdump'
+    member_command=[str(ar),'p',str(LIB),obj.name]
+    if obj.name!='evt_task_gle_acb.c.obj' or obj.read_bytes()!=subprocess.check_output(member_command):
+        raise RuntimeError('cached TX object differs from pinned archive; no output created')
+    if not args.layout_elf.is_file():raise RuntimeError('actual linked ELF required')
+    commands=[member_command]
+    def decode(*argv):
+        command=[str(dump),*map(str,argv)];commands.append(command)
+        return subprocess.check_output(command,text=True)
+    acb=decode('-dr','--section=.text.evt_task_gle_acb_prog_copy_data',obj)
+    checked=decode('-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+        '--start-address=0x10aeb4','--stop-address=0x10aeec',args.rom)
+    veneer=decode('-d','--disassemble=__wrap_memcpy',args.layout_elf)
+    copy=decode('-d','--disassemble=memcpy',args.layout_elf)
+    checks=tx_copy_witnesses(acb,checked,veneer,copy)
+    out.mkdir(parents=True,exist_ok=False)
+    for name,value in (('acb-tx-copy.asm',acb),('memcpy-s-rom.asm',checked),('memcpy-veneer-elf.asm',veneer),('memcpy-elf.asm',copy)):
+        (out/name).write_text(value)
+    (out/obj.name).write_bytes(obj.read_bytes())
+    (out/'memcpy-s-rom.bin').write_bytes(rom[0xaeb4:0xaeec])
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    inputs=[LIB,obj,args.rom,args.layout_elf,ar,dump]
+    result=dict(scope='pinned original TX EM-write ABI and ROM->linked RAM memcpy; not latency/hardware/airtime acceptance',
+        repository=repository_state(),commands=commands,checks=checks,
+        inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()},
+        interpretation='ACB copies synchronously to EM_BASE+node+4 using capacity=count; handles error before publish/free source. IOB candidate retains IRQ ownership and independent capacity/EM bounds.',
+        unknown='Not all securec/libc CFG paths, EM bus widths/ordering, worst latency or IRQ/RF interactions are proven. ROM dump ends0x14c000; veneer0x14ce68 is evidenced by THIS ELF, not dump.',full_acceptance=False)
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -19,9 +74,14 @@ def main():
     parser.add_argument('--layout-elf', type=Path, help='optional candidate ELF: retain EM layout functions and SHA; static evidence, not live configuration')
     parser.add_argument('--high-rate', action='store_true', help='extract pinned MCS conversion table and IOB/IMB field writers; no device access or support claim')
     parser.add_argument('--clock-only', action='store_true', help='retain only pinned coarse/fine ROM clock functions and symbols; requires --rom, no device access')
+    parser.add_argument('--tx-copy-only',action='store_true',help='one original ACB EM-write path and actual ROM/ELF memcpy chain; requires --rom and --layout-elf')
+    parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.acb_object and not args.tx_copy_only:parser.error('--acb-object requires --tx-copy-only')
+    if args.tx_copy_only and (not args.rom or not args.layout_elf or args.clock_only or args.high_rate):
+        parser.error('--tx-copy-only requires --rom/--layout-elf and excludes other modes')
     if args.clock_only:
         if not args.rom or args.layout_elf or args.high_rate:
             parser.error('--clock-only requires --rom and no other extraction mode')
@@ -31,6 +91,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.tx_copy_only:
+        tx_copy_reference(args,out);return
     out.mkdir(parents=True, exist_ok=False)
 
     def run(tool, *argv):

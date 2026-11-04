@@ -679,6 +679,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] TX_ACCEPT_SCOPE generation=%u expired_before_copy=%u expired_after_copy=%u clock_errors=%u saturated=%u irq=%d\r\n",
         channel.generation,s->reject_expired_before_copy,s->reject_expired_after_copy,s->reject_clock,
         s->reject_saturated,osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+    osal_printk("[AUDIOPCM] TX_COPY_SCOPE generation=%u checked=1 rejected=%u irq=%d\r\n",
+        channel.generation,s->reject_copy,osal_in_interrupt());
+#endif
     const ws63_native_tx_result *held=&s->longest_residency;
     osal_printk("[AUDIOPCM] TX_RESIDENCY generation=%u samples=%u invalid=%u ticket=%u bytes=%u event=%u submitted_us=%llu programmed_us=%llu returned_us=%llu collected_us=%llu result=%d irq=%d\r\n",
         channel.generation,s->residency_samples,s->residency_invalid,held->ticket,held->length,held->native_event,

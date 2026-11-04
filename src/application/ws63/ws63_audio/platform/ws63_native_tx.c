@@ -16,6 +16,12 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_TX_ALIGN4) || !defined(WS63_AUDIO_PCM_1440_SESSION))
+#error Checked TX copy is isolated to the secure aligned1440B comparison
+#endif
+extern int memcpy_s(void *,size_t,const void *,size_t);
+#endif
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint8_t ws63_test_em[];
 #define EM_BASE ((uintptr_t)ws63_test_em)
@@ -261,6 +267,21 @@ audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint32_t perio
 }
 static void reject_count(uint32_t *value)
 { if(*value!=UINT32_MAX)++*value;else path.stats.reject_saturated=1; }
+/* Original ACB prog_copy_data writes EM_BASE+buffer_node[4] with memcpy_s
+ * (capacity=count), then frees its source and publishes the node. Retain this
+ * synchronous copy and our IRQ/slot ownership; no early unlock or DMA lease.
+ * Independent owned-capacity/current-EM checks precede either copy backend. */
+static __attribute__((noinline)) audio_result ws63_tx_copy_payload(slot *s,const uint8_t *data,uint16_t len)
+{
+    if(len>s->capacity || s->offset>g_em_size || g_em_size-s->offset<len)return AUDIO_E_DATA;
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+    return memcpy_s((void *)(EM_BASE+s->offset),len,data,len)==0?AUDIO_OK:AUDIO_E_DATA;
+#else
+    volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
+    for(unsigned n=0;n<len;n++)dst[n]=data[n];
+    return AUDIO_OK;
+#endif
+}
 /* Explicit audit boundary, callable only from the owned submit with IRQ held. */
 static __attribute__((noinline)) void ws63_tx_publish_queued(slot *s)
 {
@@ -295,8 +316,11 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         if(r==AUDIO_OK && !s) r=AUDIO_E_NO_CREDIT;
     }
     if(r==AUDIO_OK) {
-        volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
-        for(unsigned n=0;n<len;n++) dst[n]=data[n];
+        r=ws63_tx_copy_payload(s,data,len);
+        if(r!=AUDIO_OK) {
+            reject_count(&path.stats.reject_copy);
+            osal_irq_restore(k);return r; /* FREE; partial bytes never published */
+        }
         uint64_t before=uapi_tcxo_get_us();
         if(before<copy_begin || (source_generation && !before)) {
             reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;

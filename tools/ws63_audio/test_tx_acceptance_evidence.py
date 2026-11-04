@@ -1,5 +1,5 @@
 import unittest
-from tx_acceptance_evidence import acceptance_observation,linked_acceptance
+from tx_acceptance_evidence import acceptance_observation,linked_acceptance,linked_copy,copy_observation
 import test_pcm_observation_evidence as origin_fixture
 
 
@@ -58,9 +58,12 @@ class Acceptance(unittest.TestCase):
         from test_phy_evidence import fixture
         from pcm_profile import expected_wire
         for enabled,damage,passed in ((False,'missing',True),(True,'good',True),
-            (True,'missing',False),(True,'owner',False)):
+            (True,'missing',False),(True,'owner',False),(True,'copy-good',True),
+            (True,'copy-missing',False),(True,'copy-owner',False)):
             base=high_pcm_build()
             if enabled:base.update(pcm_tx_origin_audit=True,pcm_tx_acceptance_audit=True)
+            checked=damage.startswith('copy-')
+            if checked:base['pcm_tx_checked_copy_experiment']=True
             with tempfile.TemporaryDirectory() as tmp:
                 p=Path(tmp);(p/'campaign.json').write_text(json.dumps({'expected_boards':
                     {str(role):dict(base,node=role+1) for role in (0,1)}}))
@@ -71,6 +74,8 @@ class Acceptance(unittest.TestCase):
                     extra=trace().replace(b'generation=2',b'generation=7').replace(b'generation=9',b'generation=19').replace(b'parent=2',b'parent=7')
                     if damage=='missing':extra=b''
                     if damage=='owner':extra=extra.replace(b'TX_ACCEPT slot=0 generation=7',b'TX_ACCEPT slot=0 generation=6')
+                    if checked and damage!='copy-missing':
+                        extra+=b'[AUDIOPCM] TX_COPY_SCOPE generation='+ (b'6' if damage=='copy-owner' else b'7')+b' checked=1 rejected=0 irq=0\n'
                     extra+=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
                     (p/(str(role)+'.uart.bin')).write_bytes(data+origin_fixture.Pcm1440Observation.trace(role).replace(b'generation=7',b'generation=19')+extra)
                 def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
@@ -79,8 +84,10 @@ class Acceptance(unittest.TestCase):
                      patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
                     with self.assertRaises(SystemExit) as e:phy_evidence.main()
                 result=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1)
-                if enabled:self.assertEqual(result['tx_acceptance_pair_observed'],passed)
+                if enabled:self.assertEqual(result['tx_acceptance_pair_observed'],True if checked else passed)
                 else:self.assertNotIn('tx_acceptance_pair_observed',result)
+                if checked:self.assertEqual(result['tx_copy_pair_observed'],passed)
+                else:self.assertNotIn('tx_copy_pair_observed',result)
                 self.assertFalse(result['full_acceptance'])
 
 
@@ -115,3 +122,71 @@ class AcceptanceLink(unittest.TestCase):
             ('a5,1','a5,0'),(' 306: 00008067 ret',' 306: 000000ef jal ra,2000 <alloc>')):
             with self.assertRaises(ValueError):linked_acceptance(self.assembly().replace(old,new))
         with self.assertRaises(ValueError):linked_acceptance(self.assembly()+self.assembly())
+
+
+class CheckedCopy(unittest.TestCase):
+    @staticmethod
+    def assembly():
+        return '''00000200 <ws63_tx_submit_owned>:
+ 200: 000000ef jal ra,300 <ws63_tx_copy_payload>
+00000300 <ws63_tx_copy_payload>:
+ 300: 000000ef jal ra,10aeb4 <memcpy_s>
+0014ce68 <__wrap_memcpy>:
+ 14ce68: 0000006f j16 a10000 <memcpy>
+00a10000 <memcpy>:
+ a10000: 00052703 lw a4,0(a0)
+ a10004: 00e5a023 sw a4,0(a1)
+ a10008: 00054703 lbu a4,0(a0)
+ a1000c: 00e58023 sb a4,0(a1)
+'''
+
+    def test_actual_checked_edge_and_linked_veneer_required(self):
+        raw=self.assembly();r=linked_copy(raw)
+        self.assertTrue(all(r['checks'].values()));self.assertFalse(r['full_acceptance'])
+        self.assertEqual(linked_copy(raw.replace('ws63_tx_copy_payload','ws63_tx_copy_payload.isra.0'))['copy_function'][1],
+            'ws63_tx_copy_payload.isra.0')
+        for old,new in (('jal ra,300','j16 300'),('10aeb4 <memcpy_s>','10aeec <memcpy_sOptAsm>'),
+            ('0014ce68','0014ce6c'),('j16 a10000','jal ra,a10000'),
+            ('sw a4','sh a4'),('sb a4','sh a4'),('j16 a10000 <memcpy>','j16 a10004 <memcpy>')):
+            with self.assertRaises(ValueError):linked_copy(raw.replace(old,new))
+        with self.assertRaises(ValueError):linked_copy(raw+raw)
+
+    def test_owned_copy_counter_never_upgrades_acceptance(self):
+        raw=b'[AUDIOPCM] TX_COPY_SCOPE generation=2 checked=1 rejected=0 irq=0\n'
+        r=copy_observation(raw,2);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        for bad in (b'',raw+raw,raw.replace(b'generation=2',b'generation=3'),raw.replace(b'checked=1',b'checked=0'),
+            raw.replace(b'rejected=0',b'rejected=1'),raw.replace(b'irq=0',b'irq=1')):
+            self.assertFalse(copy_observation(bad,2)['observation_pass'])
+        with self.assertRaises(ValueError):copy_observation(raw,True)
+
+    def test_paired_manifest_scope(self):
+        from test_pcm_profile import high_pcm_build
+        from pcm_profile import campaign_profile
+        base=dict(high_pcm_build(),pcm_tx_origin_audit=True,pcm_tx_acceptance_audit=True)
+        b=dict(base,pcm_tx_checked_copy_experiment=True)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':base})
+        for key,value in (('pcm_tx_checked_copy_experiment',1),('pcm_tx_acceptance_audit',False),
+            ('pcm_1440_session_experiment',False),('pcm_tx_align4_experiment',False)):
+            bad=dict(b,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
+    def test_original_write_direction_and_rom_witnesses(self):
+        from audit_iob_abi import tx_copy_witnesses
+        acb='''R_RISCV_CALL\tem_alloc_gle_pri_tx_buff
+lhu a5,4(a0)
+lhu a3,22(s0)
+lw a2,28(s0)
+lui a0,0x49010
+add a0,a0,a5
+mv a1,a3
+R_RISCV_CALL\tmemcpy_s
+R_RISCV_CALL\tem_free_gle_pri_tx_buff
+R_RISCV_CALL\tdts_free'''
+        rom='bltu a1,a3,0x10aedc\njal ra,0x14ce68'
+        veneer='j16 a10000 <memcpy>';copy='lw a0,0(a1)\nsw a0,0(a2)\nlbu a0,0(a1)\nsb a0,0(a2)'
+        self.assertTrue(all(tx_copy_witnesses(acb,rom,veneer,copy).values()))
+        for original,changed in ((acb,acb.replace('mv a1,a3','mv a1,a2')),
+            (acb,acb.replace('add a0,a0,a5','add a2,a0,a5')),(rom,rom.replace('14ce68','14ce6c'))):
+            args=[acb,rom,veneer,copy];args[0 if original==acb else 1]=changed
+            with self.assertRaises(RuntimeError):tx_copy_witnesses(*args)

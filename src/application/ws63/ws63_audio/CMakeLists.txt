@@ -1124,6 +1124,27 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_tx_align4_experiment COMMAND test_native_tx_align)
 
+# Same ownership/deadline models with the checked EM-copy candidate. The model
+# stub exercises failure/partial writes; actual ROM and EM require device tests.
+foreach(copy_mode ownership aligned)
+    set(target test_native_tx_checked_${copy_mode})
+    if(copy_mode STREQUAL "ownership")
+        add_executable(${target} tests/test_native_tx.c platform/ws63_native_tx.c)
+    else()
+        add_executable(${target} tests/test_native_tx_align.c platform/ws63_native_tx.c platform/ws63_pcm_layout.c)
+        target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_LAYOUT_CAPTURE=1
+            WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_TX_ALIGN4=1)
+    endif()
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_PCM_TX_CHECKED_COPY=1)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME native_tx_checked_${copy_mode} COMMAND ${target})
+endforeach()
+
 # Negative-test injection copies only the child's key, before scheduling.
 foreach(wrong_role 0 1)
     set(target test_parent_wrong_key_${wrong_role})

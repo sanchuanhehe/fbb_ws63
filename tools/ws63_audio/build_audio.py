@@ -633,6 +633,7 @@ def main():
     p.add_argument('--pcm-gpio-trace',action='store_true',help='explicit single3s baseline: sparse task GPIO08 generation/consume markers and fixed identity ledger')
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
+    p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
@@ -645,6 +646,8 @@ def main():
     if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
+    if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
+        p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -741,6 +744,7 @@ def main():
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
+    env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -958,6 +962,9 @@ def main():
     if a.pcm_session:
         from tx_acceptance_evidence import linked_acceptance
         (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly),indent=2)+'\n')
+        if a.pcm_tx_checked_copy:
+            from tx_acceptance_evidence import linked_copy
+            (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly),indent=2)+'\n')
         selected=a.pcm_media_loss_node==a.control_node
         present=' audio_media_loss_probe_drop' in nm
         if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
@@ -978,6 +985,7 @@ def main():
         'pcm_rx_identity_audit':a.pcm_session,
         'pcm_rx_task_window_audit':a.pcm_session,
         'pcm_tx_acceptance_audit':a.pcm_session,
+        'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

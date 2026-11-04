@@ -12,7 +12,7 @@ from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observa
 from rx_event_evidence import native_rx_events_observation
 from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation,radio_task_clock_observation
 from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
-from tx_acceptance_evidence import acceptance_observation
+from tx_acceptance_evidence import acceptance_observation,copy_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False):
@@ -168,6 +168,8 @@ def main():
                     if scope and scope['parent']==child['generation'] and 0<scope['generation']<2**32:
                         boards[serial]['tx_acceptance']=dict(acceptance_observation(boot_data or b'',child['generation'],scope['generation'],b['pcm_sdu_bytes']),selection=selection)
                     else:boards[serial]['tx_acceptance']={'observation_pass':False,'error':'no owned native acceptance stream','full_acceptance':False}
+                if b.get('pcm_tx_checked_copy_experiment') is True:
+                    boards[serial]['tx_copy']=dict(copy_observation(boot_data or b'',child['generation']),selection=selection)
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
@@ -188,6 +190,8 @@ def main():
         result['rx_task_window_pair_observed']=all(b.get('rx_task_window',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_acceptance_audit') is True for b in expected.values()):
         result['tx_acceptance_pair_observed']=all(b.get('tx_acceptance',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_tx_checked_copy_experiment') is True for b in expected.values()):
+        result['tx_copy_pair_observed']=all(b.get('tx_copy',{}).get('observation_pass',False) for b in boards.values())
     result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
                                       for b in boards.values())
     result['pcm1440_pair_observed']=all(bool(b.get('pcm1440') and b['pcm1440'].get('observation_pass'))
@@ -218,7 +222,7 @@ def main():
                      result.get('tx_counter_pair_observed',True) and result.get('tx_origin_pair_observed',True) and
                      result.get('source_credit_pair_integrity',True) and result.get('radio_task_clock_pair_observed',True) and
                      result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) and
-                     result.get('tx_acceptance_pair_observed',True) else 1)
+                     result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

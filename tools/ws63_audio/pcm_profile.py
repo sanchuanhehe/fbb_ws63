@@ -116,6 +116,10 @@ def campaign_profile(expected,peer_reset=False):
     tx_window=[b.get('pcm_tx_counter_window_audit',False) for b in expected.values()]
     origin=[b.get('pcm_tx_origin_audit',False) for b in expected.values()]
     acceptance=[b.get('pcm_tx_acceptance_audit',False) for b in expected.values()]
+    checked=[b.get('pcm_tx_checked_copy_experiment',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in checked) or checked[0]!=checked[1] or
+        checked[0] and not all(acceptance+sessions+align+security)):
+        raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or
         acceptance[0] and not all(origin)):
         raise ValueError('matching explicit native acceptance audits require actual source origins')

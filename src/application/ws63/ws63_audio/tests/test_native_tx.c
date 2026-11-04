@@ -9,6 +9,19 @@ static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
 static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
 static unsigned security_loss_at;
 static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queue;
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+/* Model of the checked API, NOT execution of ROM/libc or EM bus semantics. */
+static unsigned copy_calls,copy_fail;
+int memcpy_s(void *dst,size_t capacity,const void *src,size_t count)
+{
+    assert(depth && !irq && capacity==count && count);
+    uintptr_t at=(uintptr_t)dst,base=(uintptr_t)ws63_test_em;
+    assert(at>=base && at-base<=g_em_size && count<=g_em_size-(at-base));
+    ++copy_calls;
+    if(copy_fail){memcpy(dst,src,count/2u);return 1;} /* partial failure */
+    memcpy(dst,src,count);return 0;
+}
+#endif
 static long tid=15;
 static uint64_t clock_us=1000,counter=100;
 static uint64_t clock_values[3];
@@ -472,6 +485,54 @@ static void acceptance_boundaries(void)
         r.submitted_us==3000 && r.accepted_us==3000 && r.result==AUDIO_E_CANCELLED);
     retired_close();live=present=1;clock_us=1000;
 }
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+static void checked_copy_cases(void)
+{
+    static const unsigned sizes[]={1,2,3,31,32,33,319,320,321,639,640,1439,1440};
+    _Alignas(4) uint8_t input[AUDIO_MAX_SDU+8],original[AUDIO_MAX_SDU+8];
+    uint16_t stride=g_em_gle_tx_buff_data_size;g_em_gle_tx_buff_data_size=1532;
+    native_profile(1);live=present=1;mic=0;clock_us=500000;clock_count=clock_cursor=copy_check_offset=0;
+    assert(ws63_native_tx_open(1,11,AUDIO_MAX_SDU)==AUDIO_OK);
+    for(unsigned size=0;size<sizeof(sizes)/sizeof(sizes[0]);size++)for(unsigned alignment=0;alignment<4;alignment++) {
+        unsigned n=sizes[size];if(n>AUDIO_MAX_SDU)continue;
+        for(unsigned i=0;i<sizeof(input);i++)input[i]=(uint8_t)(i*37u+size);
+        memcpy(original,input,sizeof(input));memset(ws63_test_em+512,0xa5,3064);
+        unsigned calls=copy_calls;
+        assert(ws63_native_tx_submit_origin(1,11,71,input+alignment,(uint16_t)n,22,499999,600000)==AUDIO_OK);
+        unsigned offset=u16(buffers[0]+4);
+        assert(copy_calls==calls+1 && !memcmp(ws63_test_em+offset,input+alignment,n));
+        for(unsigned i=512;i<512+3064;i++)if(i<offset || i>=offset+n)assert(ws63_test_em[i]==0xa5);
+        assert(!memcmp(original,input,sizeof(input)));
+        assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+        ws63_native_tx_result done;assert(ws63_native_tx_take(1,11,&done)==AUDIO_OK &&
+            done.ticket==71 && done.result==AUDIO_E_CANCELLED && done.length==n);
+        assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK && ws63_native_tx_resume(1,11)==AUDIO_OK);
+    }
+    retired_close();g_em_gle_tx_buff_data_size=stride;
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit(1,11,1,data,320,600000)==AUDIO_OK);program();
+    uint8_t held[320];memcpy(held,ws63_test_em+u16(buffers[0]+4),sizeof(held));
+    unsigned signals=completion_signals,calls=copy_calls;
+    copy_fail=1;
+    assert(ws63_native_tx_submit(1,11,2,data,320,600000)==AUDIO_E_DATA);
+    copy_fail=0;
+    ws63_native_tx_stats stats;ws63_native_tx_stats_get(&stats);
+    assert(stats.free==1 && stats.inflight==1 && !stats.queued && !stats.completed &&
+        stats.submitted==1 && stats.reject_copy==1 && copy_calls==calls+1 && completion_signals==signals);
+    assert(!memcmp(held,ws63_test_em+u16(buffers[0]+4),sizeof(held)));
+    g_em_size=(uint32_t)u16(buffers[1]+4)+319u;
+    assert(ws63_native_tx_submit(1,11,2,data,320,600000)==AUDIO_E_DATA);
+    assert(copy_calls==calls+1);g_em_size=sizeof(ws63_test_em);
+    assert(ws63_native_tx_submit(1,11,2,data,320,600000)==AUDIO_OK); /* SAME ticket */
+    ws63_native_tx_stats_get(&stats);assert(stats.submitted==2 && stats.reject_copy==2 && stats.queued==1);
+    returned(0,0);ws63_native_tx_result done;
+    assert(ws63_native_tx_take(1,11,&done)==AUDIO_OK && done.ticket==1 && done.result==AUDIO_E_TX_UNCONFIRMED);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK && ws63_native_tx_take(1,11,&done)==AUDIO_OK &&
+        done.ticket==2 && done.result==AUDIO_E_CANCELLED);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);retired_close();
+}
+#endif
 int main(void)
 {
     native_profile(1);source_phase();source_phase_20ms();counter=100;
@@ -560,6 +621,9 @@ int main(void)
     two_credit_source_phase();
     source_origin_metadata();
     acceptance_boundaries();
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+    checked_copy_cases();
+#endif
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

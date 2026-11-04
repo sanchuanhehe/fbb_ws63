@@ -47,6 +47,28 @@ class StackAuditTest(unittest.TestCase):
         self.assertEqual(len(r['unknown']), 1)
         self.assertEqual(r['edges'][0]['target'], 0x200)
 
+    def test_copy_and_publication_are_separate_resident_branches(self):
+        names=[('ws63_native_tx_submit_origin',0x100),('ws63_tx_submit_owned',0x200),
+            ('ws63_tx_publish_queued.isra.0',0x300),('ws63_tx_copy_payload.isra.3',0x400)]
+        ins=instructions('''
+ 100: 8048 push {ra},-16
+ 102: 000000ef jal ra,200 <ws63_tx_submit_owned>
+ 106: 8044 popret {ra},16
+ 200: 8048 push {ra},-64
+ 202: 000000ef jal ra,400 <ws63_tx_copy_payload.isra.3>
+ 206: 000000ef jal ra,300 <ws63_tx_publish_queued.isra.0>
+ 20a: 8044 popret {ra},64
+ 300: 00008067 ret
+ 400: 8048 push {ra},-32
+ 402: 000000ef jal ra,10aeb4 <memcpy_s>
+ 406: 8044 popret {ra},32
+''')
+        rows=[analyze_function(dict(name=n,address=a,size=16),ins,{q[1] for q in names}) for n,a in names]
+        paths=acceptance_paths(rows)
+        self.assertEqual(paths['native_copy']['selected_path_reservation'],112)
+        self.assertEqual(paths['native_publication']['selected_path_reservation'],80)
+        self.assertTrue(any(e['boundary']=='ROM/absolute/unresolved' for e in rows[-1]['edges']))
+
     def test_function_boundaries_not_data(self):
         sec = [dict(index='1', flags='AX'), dict(index='2', flags='WA')]
         sym = '''1: 00000100 32 FUNC LOCAL DEFAULT 1 work

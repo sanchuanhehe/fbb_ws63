@@ -54,6 +54,7 @@ typedef struct {
     /* Rejected submissions never enter accepted/retired resource accounting.
      * Saturating observations only; they never grant a credit or ticket. */
     uint32_t reject_expired_before_copy,reject_expired_after_copy,reject_clock,reject_saturated;
+    uint32_t reject_copy; /* Bounds/checked-copy error; no accepted/credit debt. */
     /* Collected raw bit7 combinations: PD+8 bit7 | (PD+10 bit7 << 1).
      * No ACK/TIMEOUT names: register meaning is still under ABI review. */
     uint32_t raw[4];

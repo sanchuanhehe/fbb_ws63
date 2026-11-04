@@ -214,8 +214,14 @@ def acceptance_paths(rows):
         return dict(error='missing/ambiguous actual native acceptance call chain',
             roots=[r['name'] for r in roots],native=[r['name'] for r in native],publication=[r['name'] for r in publication])
     chain=['ws63_native_tx_submit_origin',native[0]['name'],publication[0]['name']]
-    return {name:path_evidence(rows,path) for name,path in {
-        'native_publication':chain,'channel_submission':['ws63_service_channel_submit_origin']+chain}.items()}
+    paths={'native_publication':chain,'channel_submission':['ws63_service_channel_submit_origin']+chain}
+    copy=targets(native[0],'ws63_tx_copy_payload')
+    if len(copy)==1:
+        paths['native_copy']=chain[:-1]+[copy[0]['name']]
+        paths['channel_copy']=['ws63_service_channel_submit_origin']+paths['native_copy']
+    result={name:path_evidence(rows,path) for name,path in paths.items()}
+    if len(copy)>1:result['copy_error']='ambiguous actual owned-copy call target'
+    return result
 
 
 def audit(build, out):

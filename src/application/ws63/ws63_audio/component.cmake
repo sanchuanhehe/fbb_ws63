@@ -269,6 +269,19 @@ if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
     endforeach()
 endif()
 
+if("$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Checked TX copy requires secure aligned1440B comparison")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_CHECKED_COPY=1)
+        endif()
+    endforeach()
+endif()
+
 if("$ENV{WS63_AUDIO_PCM_WRONG_KEY_ROLE}" MATCHES "^[01]$")
     if(NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
         message(FATAL_ERROR "Wrong-key experiment requires secure aligned capture")
