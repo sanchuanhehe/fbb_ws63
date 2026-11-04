@@ -1575,3 +1575,12 @@ TX退休/取消分账，Host3080/3540，未删fault/同步门控。两相同总�
 first_offset/转向处理相关而非单纯总跨度；未证精确ABI/根因。正在恢复同V8镜像做
 A–B–A重复，RF/map跨轮变化保留；原99.9%/30ms/AUTO/M0～M5仍未完成。
 详见native-event-boundaries.md及pcm1440-second-margin-hardware-evidence-20261104-r1。
+
+2026-11-04 A–B–A最后恢复原V8两镜像（未重建）：G301/T305正式297/300、消费291/298、
+cancel_after6/2对账，原生错误4/0、补零4/0、内容/重复/乱序0，正常结束；45.123s观察
+仍只是请求3s源。三轮V8→V9→V8为296/300→0/99故障→297/300，支持第一方向位置/
+转向服务相关而非总event30即可准入；RF/map/anchor不同和未测14/15/16边界明确保留。
+Host3316/3080，池0/credit2，独立首4 CRC/端及wire/PHY/正常child一致，原总FAIL不变。
+下一步收窄服务余量并进入既有PROOF_SERVICE/TIMELINE等准入，不造新证明；随后双SDU
+计数/flush/供给/映射与实际AUTO事务。详见native-event-boundaries.md和
+pcm1440-direction-margins-aba-evidence-20261104-r1；99.9%/30ms/恢复/安全/SLE/长测及M0～M5未完成，goal ACTIVE。
