@@ -90,6 +90,11 @@ G305/T301，`control-relay-budget-g305-20261105-r2`：源3s／观察45.195457785
 | 135 | 1772us | 1846us | 5us | 1814us | 2496us |
 | 235 | 1941us | 2014us | 2us | 1975us | 2679us |
 
+表中arm是最后一次请求在timer stop/start之前的TCXO采样，给出重新装载发生时间的
+下界，不是硬件安装完成时刻。该快照也不能排除更早一次同due已经触发；不据此
+断言“最初timer从未按时装载”。修复针对当前回调已到期却仍等第二轮的处理缺口，
+不是将最后一条timer记录当全部调度历史。
+
 两条wait_begin都晚于notify返回，EventRead马上消费已存在的事件bit，不能把该wait当
 fire唤醒的睡眠等待；工具正确保留ordered_partition=false。被中断task为Host，不证明
 Host本身或哪个嵌套IRQ耗尽全部时间。另一条group315 late push保留，最新timer与其due

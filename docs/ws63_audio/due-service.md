@@ -59,3 +59,50 @@ python3 -m unittest discover -s tools/ws63_audio -p 'test_*evidence.py'
 r1_failures及正式质量；空trace／runs0未触发，不填SERVICE证明。
 下一步同G305/T301对照并交换角色，保留源／RX期限、资源及全部原FAIL；之后继续真实
 业务planner、跨组持有／多SDU和正常更新，不停留在诊断候选。
+
+## dbb85283 三轮硬件：未解决G侧预算
+
+同一对签名映像，加密1440B／10ms单声道、14/13槽、A8/R6、60ms缓存，源3s；
+不是最终stereo5ms。run前缀`control-due-service-`，依次g305-20261105-r1、
+g305-20261105-r2、g301-20261105-r1，观察45.172818754／45.164575105／45.005007082s。
+
+| 实际映射／轮次 | 正式RX G/T | 消费 G/T | 补零 G/T | native错误描述符 G/T | r1 dispatch迟到 G/T | late push G/T | tail次数 G/T |
+|---|---|---|---|---|---|---|---|
+| G305/T301 r1 | 290/290 | 284/287 | 9/10 | 8/10 | 1/0 | 1/0 | 0/5 |
+| G305/T301 r2 | 292/294 | 286/291 | 8/6 | 5/6 | 3/0 | 1/0 | 0/5 |
+| G301/T305 r1 | 290/300 | 284/297 | 9/0 | 4/0 | 5/0 | 1/0 | 0/1 |
+
+1816源attempt全部对账，source job最大2935us／overrun0；T完整callback最大3153us
+（可在source due前进入），不能漏出整个Host预算。11次tail最大1718us，均在T；G
+从未进入新增分支，不能把迟到数波动解释成G修复。G301 failures6／raw4／omitted2
+保留，不伪造其余现场。T空failure trace不算错误分支验收。
+
+各端有效PCM的bad／duplicate／reorder／公开溢出0，独立1440B observer各有4份正式
+回调CRC见证；G的layered formal_content_clean复合判据仍FALSE，不用bad0覆盖LOST／
+拒绝。原control aggregate仍FAIL，单独observer完整性TRUE不是质量通过。TX仍
+UNCONFIRMED，补零不是有效交付，native错误描述符也不直接当业务丢失数。
+
+六端STOP/RELEASE正式result0、TERM/ACK配对；TX submitted/programmed/returned/
+collected分别300/305、300/306、300/305相等，所列native／TXPD／buffer／queue／公开
+pool最终0、credit2；Host峰3208/8192无越界。仅三次短测，没有无复位重启、故障恢复、
+安全负面、普通SLE完整回归、长测或外部校准端到端验收。
+
+前两轮四条dispatch raw均fire时task1／priority0，relay25、Host11；wait在fire前开始、
+返回TIMEOUT，可能fire时已由tick超时变ready。以下只是同板采样区间相加，共享bit
+不能证明通知唤醒，也不能把notify返回→wait返回叫作纯scheduler等待：
+
+| G group | timer late | fire→notify | notify span | notify返回→wait返回 | wait返回→enqueue | enqueue→Host | Host→failure | 总计 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 134 r1 | 63 | 19 | 22 | 616 | 20 | 808 | 453 | 2001us |
+| 92 r2 | 133 | 16 | 15 | 1254 | 21 | 106 | 462 | 2007us |
+| 242 r2 | 235 | 16 | 23 | 1262 | 20 | 127 | 457 | 2140us |
+| 288 r2 | 251 | 18 | 22 | 1376 | 15 | 123 | 490 | 2295us |
+
+原ordered_partition=false保留，不将TIMEOUT改OK。task1名称、嵌套IRQ及完整运行者
+未核实，priority0只是fire瞬间观测，不证明整个区间由它占用；不盲调relay或共享Host。
+
+入口继续作为隔离对照，**不推广为生产支持／完整预算通过**。下一步补真实RX入队后
+有界任务唤醒（目前靠其它事件／fallback），保留copy→publish→release所有权；再处理
+整个Host干扰／响应时间、父相位／期限和native坏包。跨组FT/credit、多SDU、业务初选／
+正常更新、30ms外测和M0～M5仍未完成，不因几何可行授予PROOF_ALL。
+冻结日志、固件哈希、工具和命令见`artifacts/ws63-audio/due-service-hardware-evidence-20261105-r1/`。

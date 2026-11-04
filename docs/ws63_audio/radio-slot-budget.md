@@ -2,6 +2,13 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+dbb85283三轮到期服务：G305重复／G301交换，G dispatch late1/3/5、late push各1仍
+失败，G tail runs全部0；T11次tail最大1718us，不能称G修复。1816源job最大2935us、
+overrun0，但完整callback可3153us。priority0 task／timeout重叠的完整干扰仍未知。
+正式290/290、292/294、290/300；正常释放／资源0credit2、Host峰3208通过，不是
+时延或AUTO证明。详[due-service.md](due-service.md)硬件节。下一步独立RX唤醒及完整
+Host响应预算，再跨组资源、多SDU与生产初选／正常更新，不扩大期限。
+
 最新实际补齐候选见[due-service.md](due-service.md)：cdef2973实测发现RX due在Host
 执行期间经过后才重新arm，额外relay轮使两次越过原2ms。源dispatch后已到期RX只做
 一次正常channel/core服务并重算绝对wake；不改无线／priority／缓存／期限。211/212

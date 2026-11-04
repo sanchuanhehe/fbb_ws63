@@ -663,3 +663,13 @@ due→Host exit1824/1572/2244us；其余13条生成早于同due后续post，真�
 不能放宽匹配把3ms变绿。下一步在源执行处直接关联当前Host post/聚合job成本，同时
 排查native缺失并接业务planner/资源峰值/正常AUTO更新。当前G305/T301正常静止；
 详source-phase-budget.md及source-phase-hardware-evidence-20261105-r1，M0～M5 ACTIVE。
+
+2026-11-05 dbb85283到期服务三轮：G305重复及G301交换，正式290/290、292/294、
+290/300，消费284/287、286/291、284/297；G late1/3/5、late push各1，native错
+8/10、5/6、4/0，补零9/10、8/6、9/0仍FAIL。G tail0，T11次最大1718us，不记G修复。
+1816源job全部对账最大2935us/overrun0，完整callback可3153us，不能漏出Host预算；
+STOP/RELEASE/所列资源0credit2、Host3208/8192无越界。三次各源3s/45.173、45.165、
+45.005s观察，非长测；TX未知/时钟物理界false/普通SLE完整回归未测均保留。精确raw
+看到fire时task1 priority0与TIMEOUT返回重叠，名称/完整干扰未知，不盲调25/11。
+下一步独立RX入队唤醒和整个Host响应/原生错，再跨组资源、多SDU及真实业务AUTO/
+正常更新；M0～M5/stereo5ms/30ms ACTIVE。详due-service.md及对应hardware evidence。
