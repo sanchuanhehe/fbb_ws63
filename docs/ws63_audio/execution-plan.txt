@@ -1620,3 +1620,11 @@ first2两端SDK394/387项哈希通过，静态SRAM123052(+64)B、OPEN2720/构造
 尚未烧录本候选；接着保持G305/T301短测及交换角色，不能据几何关闭多SDU供给/计数、
 实际A/R时间执行/业务AUTO/30ms/安全恢复SLE长测。详见native-event-boundaries.md，
 证据first-margin-sweep-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 cf44e9c2 first2(15/13,event28)真实两板：G305/T301及交换G301/T305均正常
+完成请求3s源/45.144与45.172s完整窗口，正式回调300/299及298/300，消费294/297及
+292/297，内容/重复/乱序0，补零0/1及2/0、原生错误1/2及2/0保留。cancel_after全部
+解释回调→消费差额，所列资源0/credit2，Host3192及3220/3192无越界。真实raw时隙
+匹配；首版误用SED91运行不变量的FAIL保留，a6a6b8ab仅将该u8标未知，不改原control
+unsupported/FAIL或PCM验收。不是5ms stereo/30ms/AUTO/99.9%/完整M0～M5通过。
+正在按同条件测14/13；详见native-event-boundaries.md及first2-hardware-evidence-20261104-r1，goal ACTIVE。

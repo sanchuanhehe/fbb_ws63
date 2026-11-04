@@ -1136,3 +1136,8 @@ phy_report_once entry240B, not an independent peak or ROM/print upper bound.
 Audio SRAM inputs123052B/RW123038B (+64B for two retained raw timing records),
 non-SRAM code/RO143440B. Default320B observation ABI unchanged. Hardware
 watermarks must be recorded separately; no inferred pass from this audit.
+
+cf44e9c2 first2 hardware: G305/T301 peak3192/3192, exchanged G301/T305
+3220/3192, all8192B capacity and overflow0. Phase IDs0..6,8 only; not fault/
+recovery7/9, all-path timing bound, or full security/SLE/endurance acceptance.
+See native-event-boundaries.md and first2-hardware-evidence-20261104-r1.

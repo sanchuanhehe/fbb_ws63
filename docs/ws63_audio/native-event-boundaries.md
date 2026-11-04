@@ -350,3 +350,45 @@ SED91仅验证原始u8、保留实际数值，并输出`timing_uninterpreted_fie
 normal-child检查。原生安装matches()和运行PHY判定未修改，PCM/空口/资源总验收未修改。
 新增模型模拟安装后SED91改变，观察器必须如实保留；解析测试覆盖0/255保留、负数/
 256拒绝，其余字段错配仍拒绝。软件与硬件结果分别记录，不能仅凭修正解析判整体验收。
+
+## 15/13槽两板回调及角色交换
+
+固件来源cf44e9c2软件快照，两镜像及SHA见前节；观察解释纠正a6a6b8ab。
+先确认无运行实验，再授权刷写，四次reset/flash exit0；换角色只交换同两份镜像，未重建。
+原始目录（前缀artifacts/ws63-audio/）：
+
+| 完整采集 | 物理G/T | 正式回调G/T | 有效消费G/T | 补零G/T | 原生RX错误G/T |
+|---|---|---|---|---|---|
+| control-first2-g305-20261104-r1，45.144231s | 305/301 | 300/299 | 294/297 | 0/1 | 1/2 |
+| control-first2-g301-20261104-r1，45.172026s | 301/305 | 298/300 | 292/297 | 2/0 | 2/0 |
+
+每轮仅请求**3s、48kHz/24bit/mono、1440B/10ms双向**，60ms缓存；45s是包含停机的
+完整观察，不算45s持续源。四端正常END fault0、公开拒绝/跳过0；正式内容错误、重复、
+乱序、公开溢出均0。独立校验每端前4帧24bit CRC witness匹配，不是全部载荷外部捕获。
+总接收数不直接除以源生命周期计数伪造稳态交付率，补零不算有效PCM消费。
+
+正式回调与消费差额分别6/2、6/3，均由cancel_after解释，expire_before/after和最终
+公开used0。G的ingress分别301/299=正式300/298+停止状态拒绝1；服务STOP丢3。
+原生RX错误和停止边界丢弃各自保留，不互相抵消。各端分层守恒工具检查true。
+首轮G/T TX接受=装载=退休=Host取回300/305，交换后300/304；四端free2、queued/
+inflight/done0。公共TX/RX池0、原生RX used0、终止后的TXPD/buffers0；T TERM得到ACK，
+G收到TERM，父/子正常退休。全部TX仍UNCONFIRMED，不用对端收到内容替它伪报空口成功。
+
+独立观察首轮`first2-runtime-byte-result.json`、交换`first2-timing-result.json`均核对
+确切wire、PSK/同步字、发布投影/lead、正常child、正式1440格式及4CRC/端；窄观察true。
+raw group80/event28/first15、G/T预约28/32、NSE1一致；SED91=0仍列uninterpreted。
+首轮误认为SED91不变的原始解析FAIL、两轮原`control-result.json` unsupported/FAIL及
+campaign exit1全部保留；a6a6b8ab收窄解释不提升任何PCM/SERVICE/AUTO或M4/M5总结果。
+
+Host首轮两端峰3192/8192B、交换G3220/T3192，overflow0；记录phase0..6及8，未覆盖
+异常/恢复7/9。native有界callback采样最大首轮293/299us、交换314/297us，采样策略
+不完整；不是实际airtime/硬实时上界，也不能据最大采样反推通用安全余量。
+本地RX→消费最大60775/61764us、60928/61165us，所有消费仍unverified；无跨端校准或
+外部LA，不能判30ms/20ms目标通过。
+
+本阶段结论：15/13的两种物理G/T映射可完成上述有限正常协议/正式PCM/停止回收短测，
+17槽并非这些短测的必需固定常量；不能证明15最小、长期稳定、全信道抗扰或双SDU。
+不同轮次map/anchor/RF条件保留，不将比较当完全受控因果实验。下一步14/13对照；
+多SDU/组顺序安全计数/flush/供给、A/R服务时间执行、实际业务planner/运行切换、
+30ms/99.9%、故障恢复/安全/SLE/长测及M0～M5仍未完成。证据索引
+`first2-hardware-evidence-20261104-r1/`，不因本节关闭goal或变更能力声明。
