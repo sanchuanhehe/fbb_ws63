@@ -112,3 +112,5 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 前后端点及完整参考；目前offset-only、physical_bound_verified=false。默认194/大池195
 ASan+UBSan、129工具和两SDK通过，实际调度准入仍A=R=0。后续须有依据的误差策略、
 真实t0/收集/r1/绝对wake，不能将条件窗口填成SERVICE/AUTO证明。见radio-target-window.md。
+
+4f75eaa8真实条件窗口两映射已完成：16capture/窗口独立匹配，物理界仍未验证；新证据为当前A=R=0的名义r1早于Host观察约3.9～4.5ms。预算不能只填正确几何后直接开启timed；下一步以真实native SDU接入t0执行收集，并协商A/R、实际r1/wake。正式PCM300/298及300/300、正常资源0credit2，保留原生错误/补零2和原总FAIL/TX未知。没有升级SERVICE/PROOF_ALL或生产AUTO。详见radio-target-window.md硬件节。

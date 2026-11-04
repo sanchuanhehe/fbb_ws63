@@ -93,3 +93,57 @@ campaign副作用保持。原始输出与复现命令见
 软件索引 `artifacts/ws63-audio/radio-target-window-evidence-20261104-r1/index.json` 保存精确
 源／工具／命令、host日志、ELF/map/signed及独立审计。接着在同参数两板及交换物理角色，
 核对实际target窗口／原生及正式PCM／正常停止资源；没有由模型给物理误差或时延认证。
+
+## TCXO单位的补充只读复核
+
+`artifacts/ws63-audio/radio-target-tcxo-survey-20261104-r1/`保存原ROM哈希、具体objdump命令、
+所用工具哈希及源码路径／SHA。固定ROM仍为22d92fbb…575f39db；acore.sym标识
+uapi_tcxo_get_count=0x10d2f4、get_us=0x10d34a、ticks_per_usec_get=0x10d4a8。
+get_us的ROM +0x34c调用get_count、+0x352读ticks、+0x35c进入64bit除法；与SDK源码
+`get_count()/ticks_per_usec_get()`一致。该证据支持整数us量化解释，不能提供晶振误差界。
+
+SDK clock_init.c会根据选择24MHz／40MHz设置ticks_per_usec为24／40；porting初值24。
+本次没有读取当前活跃divisor、证明TCXO／radio共用同一源或测量所有电源／时钟状态。
+后续实际时钟策略须处理divisor／重初始化／休眠补偿变化，不能仅凭初值或函数名锁死24MHz，
+也不能将本次只读分析提升为物理bound_verified。
+
+## 4f75eaa8 两板真实窗口及角色交换
+
+两轮都使用上列同一组signed SHA、1440B/10ms/mono、14/13、60ms及A=R=0。
+每轮请求源3s、完整观察45s，原总control FAIL/exit1、TX UNCONFIRMED保持；独立窗口观察
+exit0仅覆盖条件算术与本轮正常生命周期，不升级为完整验收。
+
+| 项目 | G305／T301 | 交换G301／T305 |
+|---|---|---|
+| 原始目录，前缀artifacts/ws63-audio/ | control-radio-target-g305-20261104-r1 | control-radio-target-g301-20261104-r1 |
+| 实际完整观察s | 45.123179 | 45.137407 |
+| 正式应用回调，两端 | 300／298 | 300／300 |
+| 实际sink消费，两端 | 294／296 | 294／298 |
+| 原生RX错误／补零，两端 | 0／2，0／2 | 0／0，0／0 |
+| 内容错误／重复／公开乱序／溢出 | 全0 | 全0 |
+| public状态拒绝／STOP后取消，两端 | 1／0，6／2 | 1／0，6／2 |
+| identity有效计数，两端 | 301／298 | 301／300 |
+| TX接受=装载=退休=取回，两端 | 300／305 | 300／305 |
+| Host栈峰值／容量B | 两端3192／8192，无越界 | 两端3192／8192，无越界 |
+
+1200个有效RX的既有event/phase关系匹配；四端各4个新实际capture、完整参考及条件窗口
+逐项独立复算，捕获事务宽度4～12us，对应offset-only窗口宽131～139us。
+这些宽度只含本模型纳入的粗相位和端点量化，**不是已验证的完整物理误差上界**。
+窗口观察physical_bound_verified固定false；没有把新采样参数当成真实调度授权。
+
+同板host−target条件差值窗口总体落在3897～4517us，目标是A=R=0推导出的G交付时刻。
+这说明该基线的Host接收观察在名义r1之后；直接改用timed init会拒绝正常帧。
+必须一起落实正确协商的A/R、实际MAC SDU接入t0、收集与交付窗口及wake，不能偷偷加
+本地延时冒充标准参数，也不能将上述约4ms称为生成到消费或跨板E2E时延。
+
+正式回调到消费差额全部由STOP取消解释，另2条public状态拒绝按层分账。
+分层账一致，所列资源归零、credit2、正常TERM/ACK；四端4个正式CRC见证各自匹配。
+SOURCE_CREDIT checks/takes本轮均0，不新增late-DONE或异常恢复证明。
+第一轮T301的2个RX错误／补零仍是失败，未因窗口通过而消除；不是99.9%或长测。
+本地消费全部unverified，未采LA／模拟输出，全部M0～M5未通过项继续保持。
+
+硬件索引 `artifacts/ws63-audio/radio-target-window-hardware-evidence-20261104-r1/index.json`
+保留原始UART、控制与独立结果、四次flash/reset及输入固件哈希、精确源／工具和复现命令。
+当前安装G301=node1、T305=node2，正常PCM与协议会话已停止。下一步从
+`ws63_native_tx.c::submit`的EM复制后、QUEUED发布边界核查并绑定实际MAC接入t0；
+生成时间、public copy接受与原生接入不能混用，仍需处理复制期间过期及原点／代次。

@@ -1679,3 +1679,5 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 483dc457计数原点实测完成两映射：1196有效native RX的event/phase匹配，正式301/300及298/295、内容/重复0但交换原生错/补零2/5，未提升整体门槛。资源0credit2、正常停止，已安装G305/T301。下一执行层仍是有误差界radio↔task、真实MAC SDU接入t0、收集/r1/绝对wake，再多SDU/flush与实际business planner/正常更新事务；不重新做已完成固定表或几何。见rx-group-identity.md；目标及M0～M5 ACTIVE。
 
 2026-11-04 真实RX已有接受G目标→TCXO条件窗口路径，前4条实际capture/reference/owner及fine/回绕/区间独立观察，offset-only明确未验证物理rate/关联界。软件194/195 ASan+UBSan/129工具/两SDK通过，随后同14/13候选两映射硬件。下一层继续误差证据→MAC t0→收集/r1/绝对wake→多SDU/flush/生产AUTO，不以窗口算术放行A/R或关闭M0～M5。见radio-target-window.md。
+
+2026-11-04 4f75eaa8条件窗口两映射真实回归完成，16capture/1200有效RX身份匹配，正式300/298及300/300，保留T301原生错/补零2。正常停止/资源0credit2，已安装G301/T305。新证据：offset-only下Host观察已晚于A=R=0推导r1约3.9～4.5ms，严禁直接开timed或增加私有本地延时假装A/R。下一具体入口：native_tx submit EM复制后→QUEUED边界绑定实际SDU接入t0并复核复制期间过期；再完成协商A/R/收集/交付/wake及业务AUTO。物理误差界、30ms、全M0～M5继续未完成，见radio-target-window.md。
