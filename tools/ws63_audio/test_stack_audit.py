@@ -1,10 +1,28 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_service_timing_frontiers_include_actual_adapter_without_sequential_sums(self):
+        names=['ws63_service_channel_submit_origin','ws63_service_timing_submit','audio_iob_collect_select',
+            'audio_iob_collect_at','audio_iob_periodic_measure','audio_radio_task_project','audio_radio_unproject',
+            'ws63_native_llcp_task_clock','ws63_native_clock_latch','ws63_service_timing_origin',
+            'rx','receive_identity','ws63_service_timing_project']
+        addresses={n:0x100+i*0x100 for i,n in enumerate(names)}
+        links={names[0]:[names[1]],names[1]:[names[2],names[7]],names[2]:[names[3]],
+            names[3]:[names[4],names[5]],names[5]:[names[6]],names[7]:[names[8]],
+            names[9]:[names[3]],names[10]:[names[11]],names[11]:[names[12]],names[12]:[names[7],names[5]]}
+        rows=[]
+        for n in names:
+            a=addresses[n];code=[(a,'push','{ra},-16')]+[(a+2+i*4,'jal',f'ra,{addresses[t]:x} <{t}>') for i,t in enumerate(links.get(n,[]))]
+            rows.append(analyze_function(dict(name=n,address=a,size=64),code,set(addresses.values())))
+        paths=service_timing_paths(rows)
+        self.assertTrue(all(p['all_edges_present'] for p in paths.values()))
+        self.assertEqual(paths['tx_collection_projection']['selected_path_reservation'],96)
+        self.assertEqual(paths['tx_collection_capture']['selected_path_reservation'],64)
+        self.assertIn('error',service_timing_paths([r for r in rows if r['name']!=names[12]])['rx_timed_capture'])
     def test_acceptance_follows_actual_clone_addresses_not_name_prefix_alone(self):
         names=[('ws63_service_channel_submit_origin',0x100,16),('ws63_native_tx_submit_origin',0x200,16),
             ('ws63_tx_submit_owned.isra.1',0x300,64),('ws63_tx_publish_queued.isra.0',0x400,0),

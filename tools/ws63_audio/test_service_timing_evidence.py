@@ -1,7 +1,7 @@
 """Counterexamples for explicit conditional service timing, no hardware claim."""
 import re
 import unittest
-from service_timing_evidence import linked_service_timing,service_timing_observation
+from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation
 from pcm_profile import expected_wire,campaign_profile
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
@@ -70,6 +70,16 @@ class ServiceTiming(unittest.TestCase):
             self.assertTrue(r['observation_pass'],(r['checks'],r['errors']))
             self.assertTrue(r['quality_without_rejection']);self.assertFalse(r['physical_bound_verified'])
             self.assertFalse(r['full_acceptance']);self.assertEqual(r['r1_record']['epoch'],5)
+
+    def test_failed_epoch_diagnostics_never_authorize_normal_lifetime(self):
+        raw,wire=fixture()
+        ready=f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=2 role=0 handle=3 irq=0 wire={wire.hex()}\n'.encode()
+        scope=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
+        r=failed_service_timing_observation(raw+ready+scope,0)
+        self.assertTrue(r['observation_pass'],r['checks']);self.assertFalse(r['normal_lifetime_accepted'])
+        self.assertFalse(r['full_acceptance']);self.assertTrue(r['scope'].startswith('FAILED'))
+        for bad in (raw,raw+ready+ready+scope,raw+ready+scope.replace(b'parent=7',b'parent=6')):
+            self.assertFalse(failed_service_timing_observation(bad,0)['observation_pass'])
 
     def test_missing_duplicate_owner_clock_counter_and_target_fail_closed(self):
         raw,wire=fixture()

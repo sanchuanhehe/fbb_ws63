@@ -56,6 +56,20 @@ def _rows(data,tag):
     return rows
 
 
+def failed_service_timing_observation(data,role):
+    """Retain partial witnesses in a failed boot; never authorize normal life."""
+    ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role irq','CTRL')
+    stream=_row(data,'TX_STARTUP_SCOPE','parent generation count irq','PCM')
+    lines=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY ([^\r\n]+)\r?$',data,re.M)
+    wire=re.search(rb'(?:^| )wire=([0-9a-f]{112})(?: |$)',lines[0]) if len(lines)==1 else None
+    if not ready or not stream or not wire or type(role) is not int or role not in (0,1) or \
+        ready['role']!=role or ready['generation']!=stream['parent'] or ready['irq']!=0 or stream['irq']!=0:
+        return dict(observation_pass=False,error='no unique owned failed-epoch service transaction',full_acceptance=False)
+    result=service_timing_observation(data,ready['generation'],stream['generation'],ready['epoch'],role,bytes.fromhex(wire[1].decode()))
+    result.update(scope='FAILED reset epoch partial diagnostics; '+result['scope'],normal_lifetime_accepted=False)
+    return result
+
+
 def service_timing_observation(data,generation,stream,epoch,role,wire):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or

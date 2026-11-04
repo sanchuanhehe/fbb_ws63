@@ -552,3 +552,11 @@ UBSan、135工具、两SDK及legacy基线通过；六旧JSON重放相同，OPEN2
 正式PCM/资源/时序硬件尚待提交后两映射验证，不能挪用前轮。见service-timing.md及
 service-timing-evidence-20261104-r1。业务planner/运行更新、多SDU/flush、时延校准、安全
 恢复/SLE长测与原M0～M5继续，goal ACTIVE。
+
+2026-11-04 9f868d41条件r1两映射真实失败：G305/T301正式254/282、消费248/280，
+交换G301/T305为256/282、251/280；G拒绝13/16、r1 late45/39，T late各1，G均STOP
+完成后RELEASE TIMEOUT。两端资源所列0credit2/正常TERMACK，Host峰3192～3380无越界。
+T四帧绑定与r1见证匹配但全轮质量失败，G故障缺完整trace，不能补造。原总FAIL/TX
+UNCONFIRMED/物理误差未知保持。先查有界wake/拒绝分类，并将重诊断移出控制应答
+关键路径作同参数判别；既有flush不重做。见service-timing.md及service-timing-hardware-
+evidence-20261104-r1。业务AUTO/切换/多SDU/全部M0～M5未完成，goal ACTIVE。

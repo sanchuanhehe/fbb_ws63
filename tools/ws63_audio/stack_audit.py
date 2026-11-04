@@ -226,6 +226,24 @@ def acceptance_paths(rows):
     return result
 
 
+def service_timing_paths(rows):
+    """Each sequential clock/collection/publication frontier stays separate."""
+    paths={
+        'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+            'audio_iob_collect_select','audio_iob_collect_at','audio_iob_periodic_measure'],
+        'tx_collection_projection':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+            'audio_iob_collect_select','audio_iob_collect_at','audio_radio_task_project','audio_radio_unproject'],
+        'tx_collection_capture':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+            'ws63_native_llcp_task_clock','ws63_native_clock_latch'],
+        'source_origin_projection':['ws63_service_timing_origin','audio_iob_collect_at',
+            'audio_radio_task_project','audio_radio_unproject'],
+        'rx_timed_capture':['rx','receive_identity','ws63_service_timing_project',
+            'ws63_native_llcp_task_clock','ws63_native_clock_latch'],
+        'rx_timed_projection':['rx','receive_identity','ws63_service_timing_project',
+            'audio_radio_task_project','audio_radio_unproject']}
+    return {name:path_evidence(rows,path) for name,path in paths.items()}
+
+
 def audit(build, out):
     out.mkdir(parents=True, exist_ok=False)
     elf = build / 'ws63-audio.elf'
@@ -321,13 +339,16 @@ def audit(build, out):
         # Both arithmetic and clock conversion execute below the same RX
         # callback, but sequentially. Unknown native/indirect dispatch remains
         # excluded; do not add these branches to form a fictitious peak.
+        timing=['ws63_service_timing_project'] if 'ws63_service_timing_project' in available else []
         report['rx_identity_paths']={name:path_evidence(rows,path) for name,path in {
             'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
             'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
             'deferred_report':['radio_report_if_quiet','rx_identity_report'],
-            'rx_task_capture':['rx','receive_identity','ws63_native_llcp_task_clock','ws63_native_clock_latch'],
-            'rx_target_conversion':['rx','receive_identity','audio_radio_task_project','audio_radio_unproject'],
+            'rx_task_capture':['rx','receive_identity']+timing+['ws63_native_llcp_task_clock','ws63_native_clock_latch'],
+            'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
+    if 'ws63_service_timing_project' in available:
+        report['service_timing_paths']=service_timing_paths(rows)
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

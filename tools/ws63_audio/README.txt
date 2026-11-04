@@ -2917,3 +2917,10 @@ Original control-result FAIL, TX UNCONFIRMED and all M0-M5 gates are preserved.
 Test: PYTHONPATH=tools/ws63_audio python3 -m unittest test_service_timing_evidence
 Use existing control_campaign.py only on idle authorized boards; it nRESETs
 and starts firmware. Do not run multiple SDK builds against shared output.
+
+For failed normal-epoch selection, the explicit service-timing fixture also
+keeps partial observations under failed_capture.service_timing. It never admits
+the boot as a normal lifetime or changes aggregate FAIL. Missing fault-epoch
+source/callback records stay missing. stack_audit.py now includes actual timing
+adapter frontiers; unresolved local-thunk SP remains unknown, never an entry-sum
+peak. Inputs are saved build/campaign artifacts; no device I/O.

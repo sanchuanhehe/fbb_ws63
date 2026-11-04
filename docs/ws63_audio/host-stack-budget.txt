@@ -1195,3 +1195,8 @@ SRAM输入127578/可写127550B，非SRAMcode/RO156256/156386B，排除厂商/hea
 含service_timing_submit128B，window wrapper尾调用不重复累加16B入口。collect_select224B、
 collect_at272B为入口，仍有投影调用，非峰值。真实调用地址/额外SP/编译器.su/未知边界
 留audit.json；8KiB/≤7KiB工程门槛不变，实际硬件各阶段水位待验证。详service-timing.md。
+
+2026-11-04 9f868d41条件r1硬件两映射：G305/T301、G301/T305峰3192/3192、3192/3380，
+全部size8192/overflow0，非完整峰值。stack-service-timing-node1/2-20261104-r2修正
+适配器路径，TX算术752/捕获336、RX捕获480/投影464B；收集投影因内部跳板SP仍unknown，
+entry sum不能冒充完整驻留。原r1输出保留，10栈工具项通过；详service-timing.md。

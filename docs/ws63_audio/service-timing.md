@@ -104,3 +104,65 @@ campaign/UART，新增 service_timing_pair_observed，不覆盖 control-result�
 下一阶段仍需：两角色真实条件定时与回收、时钟误差及外部测量、多 SDU/flush/RX
 服务、业务初选器生产接入与正常协议更新/回退；安全/异常恢复/SLE/长测和原 M0～M5
 门槛不放宽。
+
+## 9f868d41 条件定时真机：两角色失败结果保留
+
+实际源码9f868d41136f413274c13ef2dc83056881946b1b，两份signed哈希与上表一致。
+G305/T301与G301/T305分别完整观察45.171/45.156s，请求3s源，实际T源均提交307次，
+不能把整段观察称为45s持续PCM，也不能将提交与空口或正式应用交付混同。
+
+| 映射/本端 | native尝试/接受/拒绝 | 正式回调/有效消费/补零 | 条件r1 late/rejected_late | 应用结束 |
+|---|---:|---:|---:|---|
+| G305 | 300/287/13 | 254/248/45 | 45/0 | TIMEOUT(-8) |
+| T301 | 307/307/0 | 282/280/17 | 1/0 | 0 |
+| G301 | 300/284/16 | 256/251/42 | 39/2 | TIMEOUT(-8) |
+| T305 | 307/306/1 | 282/280/18 | 1/0 | 0 |
+
+四端应用报告bad/duplicate=0，公开late/duplicate/reordered/overflow=0；native错误
+描述符依次3/4/6/1，不能直接等同r1迟交付或给每个缺帧归因。T各四帧由既有PCM
+观察器独立校验；G故障短报告未保留完整TRACE/SAMPLE/初始SOURCE_ORIGIN，独立全链
+观察失败，不能把应用bad=0写成所有字节已经独立核验。新工具只在failed_capture
+保留G的部分原始见证，原正常epoch拒绝及总FAIL完全不变。
+
+两映射的T端首次四帧实际counter/收集/发布/源绝对计划/r1/后续正式回调观察匹配，
+但quality_without_rejection=false，全轮依然未通过。G首次五个原始时钟点/窗口及
+目标发布绑定也匹配，整体缺失元数据/迟交付保留。四条任务dispatch−条件due分别：
+G305[2231,1870,1461,1574]us，T301[1533,1578,1651,1580]，
+G301[2263,1857,1790,1605]，T305[1542,1659,1681,1597]；是本地名义读数，
+不是空口时延或经物理校准的端到端值。G timer ISR late_max1261/1588us，
+T545/1219us；不能把这些不配对的极值相减当作bridge或Host排队时延。
+
+每端native ledger submitted=programmed=returned=collected，分别287/307/284/306，
+free2、queued/inflight/done0；列出的公开池0/credit2，原生RX used0、TXPD/buffers0。
+所有TX结果仍UNCONFIRMED，不解码WS63 bit13。每轮T真实TERM queued1/ACK1，G收到TERM1，
+term_failed0。G STOP(op4)完成result0，但随后RELEASE(op5)事件type3/result-8；
+之后故障控制退休/parked，不是正常应用RELEASE完成。安全timer/command/private-copy
+退休记录保留，不提升为全部安全或自动恢复通过。
+
+Host四端8192B，最大水位分别3192/3192/3192/3380B，overflow0；仅本轮路径观察，
+不代替完整异常/加密栈上界。独立stack工具r2补真实service_timing层：TX收集算术
+选定752B、捕获336B，RX捕获480/投影464B；收集投影边存在内部编译器跳板，SP
+驻留仍unknown，不能把entry sum816/496B冒称峰值。原r1缺失两条RX边的输出保留。
+10项栈工具及更新后137工具项通过，均不算硬件协议通过。
+
+原始日志/完整命令/复位与固件输入：
+`control-service-timing-g305/g301-20261104-r1/`、
+`flash-service-timing-g305/g301-23121301/23121305-20261104-r1/`。
+各flash reset_exit=flash_exit=0且输入哈希相符，不是独立Flash回读。
+G305 `.phy.json`初版保留；`.followup.json`添加失败epoch诊断，不改变原control-result。
+G301 `.phy.json`同新工具；`service-timing-hardware-evidence-20261104-r1/summary.json`
+集中记录原始计数/哈希。复现：用本节两build和`--client-serial`相应G板运行既有
+control_campaign.py NEW（指定本节两build、对应`--client-serial`和`--seconds 45 --full-window`），再
+`python3 tools/ws63_audio/phy_evidence.py RUN > NEW.json`，返回1，保持FAIL。
+
+下一步先定位两个独立问题：
+1. 不扩大2ms本地dispatch期限，补有界、可关联的timer→bridge→Host→r1观测及
+   backend拒绝分类，核查G侧运行时间预算。现有同轮flush_submissions已经存在，
+   不能重复增加一个同义flush来宣称解决排队。
+2. 源码确认channel_poll在处理待发送SSAP响应前同步打印大量radio/ledger元数据；
+   新实验增加约数千字节，可能占用控制时限，但尚无同轮打印耗时证明。应复用已有
+   最终security/transport退休诊断入口后移重日志，并在相同参数下实测RELEASE。
+
+现在安装G301=node1/T305=node2；完整窗口已结束，两端资源静止，G故障parked。
+这不是可发布的稳定候选。实际业务AUTO、多SDU/flush、校准/外部测量、安全恢复、
+普通SLE与长测及M0～M5全部未通过项继续保持ACTIVE。

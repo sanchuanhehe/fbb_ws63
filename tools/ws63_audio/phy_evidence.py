@@ -13,7 +13,7 @@ from rx_event_evidence import native_rx_events_observation
 from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation,radio_task_clock_observation
 from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
 from tx_acceptance_evidence import acceptance_observation,copy_observation
-from service_timing_evidence import service_timing_observation
+from service_timing_evidence import service_timing_observation,failed_service_timing_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False,service_timing=False):
@@ -133,6 +133,8 @@ def main():
                     'selection':selection,'full_acceptance':False,
                     'pcm1440':pcm1440_observation(boot_data,role,format_contract(b)),
                     'layered_pcm':layered_pcm_observation(boot_data,role)}
+                if b.get('pcm_service_timing_experiment') is True:
+                    boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role)
         boards[serial]['storage']=storage
         if b.get('pcm_native_rx_flow_observation') is True and boot_data is not None:
             boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
