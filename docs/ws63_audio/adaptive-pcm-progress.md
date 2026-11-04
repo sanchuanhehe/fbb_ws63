@@ -317,3 +317,11 @@ every32最多48条，cookie防复用，重日志等真实控制/安全退休后�
 均核对，首个旧审计拒绝原样保留。SRAM增3296B、OPEN2608B未变；尚未新硬件，不计
 故障修复或AUTO。提交后烧录G305/T301核查原生回调/环，不更改wire/缓存/超时/credit。
 详见native-rx-events.md和pcm1440-rx-events-evidence-20261104-r1。goal ACTIVE。
+
+2026-11-04 bbd250d3 RX_EVENTS真机：G305/T301正式接收/消费1/1与97/97，补零93/3，内容/重复0；
+45.181s观察但约1s业务后故障，持续双向FAIL。G END116次/RX16次，事件14长帧后直到115才
+再次RX，中间采样SED累计/软件processed0；无DONE的旧长度不计新帧。采样最大跨度G522/
+T517us含观测和嵌套，非纯复制；Host峰3080/8192、overflow0，所列资源归零/credit2。
+接着核查ROM EM复制ABI，保持wire/槽/缓存/credit不变做复制开销对照；长TX与G缺RX
+仅相关性假设。原FAIL、未知TX、CRC/校准缺口及最终stereo5ms/30ms/AUTO、M0～M5保留。
+详见native-rx-events.md真机节及pcm1440-rx-events-hardware-evidence-20261104-r1，goal ACTIVE。
