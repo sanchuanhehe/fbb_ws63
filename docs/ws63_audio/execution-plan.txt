@@ -1683,3 +1683,5 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 4f75eaa8条件窗口两映射真实回归完成，16capture/1200有效RX身份匹配，正式300/298及300/300，保留T301原生错/补零2。正常停止/资源0credit2，已安装G301/T305。新证据：offset-only下Host观察已晚于A=R=0推导r1约3.9～4.5ms，严禁直接开timed或增加私有本地延时假装A/R。下一具体入口：native_tx submit EM复制后→QUEUED边界绑定实际SDU接入t0并复核复制期间过期；再完成协商A/R/收集/交付/wake及业务AUTO。物理误差界、30ms、全M0～M5继续未完成，见radio-target-window.md。
 
 2026-11-04 已落地native PDU实际接受区间和复制期间过期守卫：公开source origin、原生copy/QUEUED、装载/退休及对端回调分层保留。host194/195 ASan+UBSan、135工具和两SDK通过，待两映射硬件；不把PDU接受自动当原始SDU t0，下一层须按阈值、分片/组原点及完整时间区间分配收集，之后r1/wake/AUTO。原M0～M5未完成。详见native-tx-acceptance.md。
+
+2026-11-04 37adc3c5两映射接受区间正常硬件回归完成，16同ticket记录匹配/所列资源0credit2，但原生错5/0及4/6、补零5/0及3/5保留。新证据把下一优先项明确为TX整帧EM复制临界区：334～340us观察区间仍全部位于IRQ排除内，先核对已有EM写复制ABI或实现可靠COPYING租约/发布前再验证，不能盲目提前解锁。然后实际MAC原始SDU t0/收集/r1/wake/生产AUTO；不能把原生PDU接受冒充完整收集。已安装G305/T301且正常停止；整体M0～M5 ACTIVE。

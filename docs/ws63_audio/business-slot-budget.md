@@ -116,3 +116,5 @@ ASan+UBSan、129工具和两SDK通过，实际调度准入仍A=R=0。后续须�
 4f75eaa8真实条件窗口两映射已完成：16capture/窗口独立匹配，物理界仍未验证；新证据为当前A=R=0的名义r1早于Host观察约3.9～4.5ms。预算不能只填正确几何后直接开启timed；下一步以真实native SDU接入t0执行收集，并协商A/R、实际r1/wake。正式PCM300/298及300/300、正常资源0credit2，保留原生错误/补零2和原总FAIL/TX未知。没有升级SERVICE/PROOF_ALL或生产AUTO。详见radio-target-window.md硬件节。
 
 2026-11-04 实际native PDU接受已保存IRQ内QUEUED发布区间，复制期间过期/时钟错误在发布可见前拒绝，credit/accepted账不变；公开pool底层拒绝一次完成与复用已模型验证。该区间是标准收集阈值的后续输入，尚未关联原始多片SDU或执行A/R。host194/195、135工具和两SDK通过，待两板；不能补为PROOF_ALL。详见native-tx-acceptance.md。
+
+37adc3c5两映射接受区间已实测16条，原始SDU t0/collect尚未分配；本轮没有触发拒绝/clock硬件分支。RX错误描述符5/0及4/6、补零5/0及3/5保留。关键后续风险为整帧EM复制仍IRQ排除，同ticket观测334～340us；应先审计EM写复制ABI或安全COPYING租约/发布前复核，再完成真正SDU收集及A/R/r1/wake和业务AUTO。不得用增大credit/时隙或把名义窗口填PROOF_ALL掩盖。详见native-tx-acceptance.md。

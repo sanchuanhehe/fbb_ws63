@@ -98,3 +98,58 @@ python3 tools/ws63_audio/phy_evidence.py SAVED_RUN > NEW_RESULT.json
 正常TERM/ACK和资源，故障分支若未真机执行保持未测。
 下一步以完整接受区间、已验证计数原点及G→task转换执行真实收集／r1／绝对wake；
 物理误差、A/R、多SDU／flush、生产业务AUTO／切换、目标5ms/stereo/30ms及M0～M5仍未完成。
+
+## 37adc3c5 两映射硬件接受区间与资源
+
+采用上列同一组signed SHA，1440B/10ms/mono、14/13槽、A=R=0及60ms缓存不变。
+每轮源请求3s，完整观察45s；原control FAIL/exit1及全部TX UNCONFIRMED保留。
+
+| 项目 | G301／T305 | 交换G305／T301 |
+|---|---|---|
+| 原始目录，前缀artifacts/ws63-audio/ | control-tx-acceptance-g301-20261104-r1 | control-tx-acceptance-g305-20261104-r1 |
+| 实际完整观察s | 45.179556 | 45.147290 |
+| 正式应用回调，两端 | 295／300 | 297／295 |
+| 数字sink消费，两端 | 289／298 | 291／293 |
+| 原生错误描述符，两端 | 5／0 | 4／6 |
+| 数字补零，两端 | 5／0 | 3／5 |
+| 内容错误／重复／公开乱序／溢出 | 全0 | 全0 |
+| public状态拒绝／STOP后取消，两端 | 1／0，6／2 | 1／0，6／2 |
+| TX接受=装载=退休=取回，两端 | 300／305 | 300／305 |
+| Host栈peak／size B，两端 | 3380／8192，3220／8192 | 3588／8192，3192／8192 |
+
+每端4条真实TX_ACCEPT与原generated／deadline／ticket及装载时间匹配。
+16条记录的copy_begin→发布前观察为322～325us、发布before／after为11～16us。
+**同一条ticket**的copy_begin→accepted区间为334～340us；不能把跨ticket最大值相加。
+这些是同板TCXO API观测，不是纯复制CPU时间、物理时钟误差界或跨板E2E时延。
+
+四端reject_expired_before／after_copy／clock／saturated均0，所以本轮未硬件执行新的
+拒绝／回滚故障分支；这些分支仍只有确定性主机模型证据。正常接受区间通过不能提升
+为原始SDU收集正确、坏时钟硬件恢复或实际A/R执行。
+
+四端分层资源账一致、所列池0、credit2、正常TERM/ACK及无栈越界；每端4个正式CRC
+见证匹配。回调到消费差额全部由STOP取消解释；原生错误描述符与补零不一一对应，
+不将4／6改成3／5，也不把它们命名成未经证实的CRC/MIC或flush。
+第一轮5个及交换轮4／6个错误描述符全部保留，未按平均数掩盖或宣称99.9%通过。
+交换轮T301有4次SOURCE_CREDIT零credit检查，collected/restored均0；其余三端checks为0。
+这证明检查路径曾执行，不证明有DONE可取、credit已恢复或late-DONE竞态修复经过硬件验证。
+
+硬件索引 `artifacts/ws63-audio/tx-acceptance-hardware-evidence-20261104-r1/index.json` 保存
+原始UART、完整控制结果／退出码、独立接受观察、四次flash/reset及输入固件SHA、源／工具
+快照与复现命令。当前安装G305=node1、T301=node2，正常PCM与协议会话均已停止。
+
+## 新证据改变的下一优先项
+
+当前ws63_tx_submit_owned在整段EM复制期间保持IRQ排除。上述334～340us采样区间
+位于IRQ排除区内部，并不包含它的全部开销。这是任务临界区预算风险的直接源码／测量证据；
+尚不能据此断定本轮RX错误根因，更不能把误差都归到无线环境。
+
+提高负载前优先审查并缩短该区间：先核对本机已有EM写入／复制入口的写方向、范围、
+同步完成及容量ABI，不能用已验证的RX读复制直接证明TX写行为；若采用复制期间解锁，
+必须实现明确的COPYING所有者租约，保证EM/描述符及原生全局池在重入、父断开、安全变化、
+STOP/关闭期间不释放，并在发布前复核全部条件。不能简单把irq_restore移到循环前。
+保持当前字节复制候选作对照，不通过增加队列／credit或时隙掩盖临界区问题。
+
+随后继续真正的MAC SDU接入／收集与r1／绝对wake：原始SDU接受和原生PDU staging必须
+分账，分片不能重定义原始t0；用接受的G instant和真实counter原点定位组，保留会话代次。
+固定的首次RX_TASK sample可用于同板条件对照，不允许选择一个offset拟合成正确窗口。
+必要业务planner、实际AUTO／切换、安全恢复/SLE、长测及原M0～M5继续未完成。

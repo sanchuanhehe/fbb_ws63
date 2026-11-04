@@ -1186,3 +1186,5 @@ capture, not endurance. See native-tx-counter-window.md hardware evidence.
 2026-11-04 4f75eaa8 radio-target窗口两映射硬件：G305/T301和G301/T305四端size8192/peak3192/current512/overflow0。原阶段checkpoint/全部日志见control-radio-target-g305/g301-20261104-r1；每轮仅3s源/45s观察，不能作为所有安全/异常/恢复/长测路径完整上界，8KiB/≤7KiB工程门槛保留。
 
 2026-11-04 TX接受候选：SRAM输入125492/RW125478B（固定metadata+256），代码/RO151286/151416B；排除厂商/heap/stacks/EM。OPEN2720/构造2880B保持；origin→owned submit→publish的选定驻留80B，channel→同链160B。private submit入口80B，publish.isra.0为leaf0；三次TCXO共享单纯跳板，ROM/间接/IRQ开销仍未知，不能把顺序调用相加当峰值。两SDK/128生产源通过；水位待硬件。见stack-tx-acceptance-node1/2-20261104-r1。
+
+2026-11-04 37adc3c5接受守卫硬件：G301/T305 Host peak3380/3220B，交换G305/T301为3588/3192B，size8192/current512/overflow0；原phase日志保留在control-tx-acceptance-g301/g305-20261104-r1。仅3s源/45s观察，不含所有异常/长测上界。另copy_begin→accepted同ticket334～340us属于IRQ排除区内的TCXO名义观察，下一阶段须缩短TX复制临界区/复核生命周期，不能把静态栈通过当作实时预算通过。
