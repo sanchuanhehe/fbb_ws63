@@ -205,3 +205,55 @@ TX数据来自channel持有的tx_final/tx_startup，PHY读静态phy_observed，R
 软件提交后同参数至少先做G301/T305，核对RELEASE、最终诊断次序/实际耗时、正式
 PCM、迟交付/拒绝与资源；不能期待日志后移自动解决运行期r1或收集失败。两角色
 完整回归及业务AUTO/原M0～M5保持未完成。
+
+## 17e7aca2 诊断后移两角色硬件结果
+
+2026-11-05，实际源码17e7aca26c82c166235a52f8e2a4b1e679aa3a6d，签名镜像哈希同
+上一软件节。G301/T305、G305/T301完整观察45.111/45.162s，请求3s源；T均公开提交
+307次，仍不能表述成45s持续PCM或把提交数当空口/应用分母。
+
+| 映射/本端 | native尝试/接受/拒绝 | 正式回调/有效消费/补零 | 条件r1 late/rejected_late | 最终诊断打印 |
+|---|---:|---:|---:|---:|
+| G301 | 300/284/16 | 253/247/46 | 44/2 | 1695222us |
+| T305 | 307/306/1 | 282/280/17 | 2/0 | 1660669us |
+| G305 | 300/281/19 | 242/238/55 | 53/0 | 1709186us |
+| T301 | 307/307/0 | 273/271/25 | 1/0 | 1718041us |
+
+四端正式STOP(op4)、RELEASE(op5)均完成result0，RELEASE进入state0/public generation3，
+应用END fault0。原生TERM/ACK仍真实完成，所列公开池0/credit2、native free2、
+queued/inflight/done0，TXPD/buffers/RX used0。输出中的TX_RAW_SCOPE/OPEN_TIMING/
+SERVICE_TIMING_SCOPE/TX_LEDGER/LATE_REPORT_SCOPE均在正式RELEASE完成及
+PARENT_AUTH_RETIRED之后，顺序由原始UART独立核对。最终打印1.66～1.72s是本板
+实际TCXO壁钟观察，包含本次打印路径，不是PCM端到端时延。
+
+与9f868d41相比，协议参数/期限未变，控制关键路径重打印被后移，两物理G板的
+RELEASE TIMEOUT本轮均未复现，支持日志阻塞控制时限是一个实际问题；还不是全部
+异常/长期控制回归证明，不能抹去原两次失败或对旧轮逐指令归因。
+
+两轮wire/安装PHY窄观察与正式应用首四帧CRC独立比对均匹配，且应用报告内容错误、
+重复及公开重排/溢出0；不等于每帧已经保存并独立校验。G端首四个公开提交ticket与
+首四个native实际接受ticket不同（前者包含被拒绝的ticket），独立接受源连接观察
+正确保持失败/覆盖不足，不能按slot拼成同一帧。每端目标窗口/发布counter原始见证
+仍单列。全轮service_timing_pair_observed=false、原control FAIL不变，所有TX仍
+UNCONFIRMED，不能声称交付率/30ms/物理时钟误差/实际AUTO或M0～M5通过。
+
+Host四端size8192，G301/T305峰3192/3460，G305/T301峰3192/3192，overflow0；
+这是本轮路径观测，含迟后诊断分支，不能当所有安全/异常/中断保存的完整峰值。
+code/静态SRAM及模型验证沿用上一软件节；没有新增硬件通过的主机模型项目。
+
+原始证据：`control-service-report-g301/g305-20261105-r1/`及各自`.phy.json`，
+`flash-service-report-g301/g305-23121301/23121305-20261105-r1/`；flash/reset_exit0
+且输入镜像哈希匹配，未做独立Flash回读。集中计数、顺序、哈希在
+`service-report-hardware-evidence-20261105-r1/summary.json`与index/提交收据。
+
+下一优先项仍是运行期：按同一次deadline/token绑定due→timer ISR→bridge实际post
+→Host enter/exit→r1，区分被合并/取消/迟到；以及按阶段、ticket记录collection选择、
+native复制/发布拒绝类别。保持ISR有界固定记录、任务输出，不直接排队任意应用回调。
+源码已确认bridge任务priority25、Host schedule_loop11；这只是待测调度关系，
+不先盲调优先级或扩大缓存/credit。已有源前credit收集和源后flush路径继续复用，
+不能重复增加同义入口。完成CPU/队列时间核查后，再将其纳入实际业务初选与更新
+预算，不把临时A/R/相位写成通用能力。
+
+现在安装G305=node1/T301=node2，完整窗口结束，正常STOP/RELEASE及资源静止。
+真实业务AUTO/运行切换、多SDU/flush、校准/外部时延、安全恢复、普通SLE及长测与
+所有原M0～M5未通过项保持ACTIVE。

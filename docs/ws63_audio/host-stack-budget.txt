@@ -1200,3 +1200,7 @@ collect_at272B为入口，仍有投影调用，非峰值。真实调用地址/�
 全部size8192/overflow0，非完整峰值。stack-service-timing-node1/2-20261104-r2修正
 适配器路径，TX算术752/捕获336、RX捕获480/投影464B；收集投影因内部跳板SP仍unknown，
 entry sum不能冒充完整驻留。原r1输出保留，10栈工具项通过；详service-timing.md。
+
+2026-11-05 17e7aca2诊断后移两映射：G301/T305 Host峰3192/3460B、G305/T301为
+3192/3192，size8192/overflow0；本次含最终重诊断分支，仍非全峰值。所有正式STOP/
+RELEASE回调result0，运行期r1失败另列。静态127579B/OPEN2720保持，详service-timing.md。

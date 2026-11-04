@@ -566,3 +566,11 @@ evidence-20261104-r1。业务AUTO/切换/多SDU/全部M0～M5未完成，goal AC
 A8/R6/1ms装载/2msdispatch/60ms缓存及状态结果。200主机、138工具、两SDK/实际门控
 见证及474/417哈希通过，尚待提交后真实对照，不能预判解决TIMEOUT/r1。见service-
 timing.md与service-report-evidence-20261105-r1；M0～M5/业务AUTO ACTIVE。
+
+2026-11-05 17e7aca2最终诊断后移真机两映射：G301/T305、G305/T301四端STOP/RELEASE
+正式完成result0/ENDfault0，重日志在RELEASE/安全退休之后，耗时1.66～1.72s，原超时
+本轮未复现。资源所列0credit2、Host峰3192～3460/8192无越界。正式253/282及242/273，
+消费247/280及238/271，G本地r1 late44/53与拒绝16/19保留；总体FAIL/TX未知不改。
+下一步有界token绑定timer→bridge→Host→r1及拒绝分类，不能盲调prio或加大缓存；
+之后接实际业务预算/更新。详service-timing.md与service-report-hardware-evidence-
+20261105-r1。现安装G305/T301且正常静止，原M0～M5/最终stereo5ms/AUTO ACTIVE。
