@@ -2765,3 +2765,15 @@ PCM标准配置表示层：
   门控及队列分账。准入不等于正式应用回调；first-stale是原短路检查失败位置，不是根因。
   默认固件不启用；两份固定观察存储共288B。模型/字段和复现见pcm1440-single-sdu.md D节。
   test_host现有入口另含native_iob_rx_flow_observation_model；工具unittest discover命令不变。
+
+1440B原生RX事件/环游标观察：
+  rx_event_evidence.py由既有build_audio.py和phy_evidence.py调用，无独立设备入口。
+  显式1440B session添加原库回调弱别名/强观察器，链接检查注册与8条精确text内指定边。
+  任务报告最多48条，SM退休后输出；ISR不打印。每行包含前/后不同环项的原始header，
+  不把快照差叫实际接收数量，不把回调跨度当RF/E2E或应用成功；缺flag不追认新观察。
+  输入为既有ELF/map/nm/反汇编或campaign/UART；输出rx-event-link-audit.json及
+  phy_evidence JSON的native_rx_events。缺行/overflow/所有者退休/缺字段都显式保留。
+  依赖Python标准库及现有审计模块，overlay依赖SDK ar/objcopy/objdump；无网络需求。
+    python3 -m unittest discover -s tools/ws63_audio -p test_rx_event_evidence.py
+  构建/只读分析不操作设备，烧录复位入口不变。ABI/固定RAM/栈和验证边界见
+  docs/ws63_audio/native-rx-events.md；原始输出均在artifacts/ws63-audio/。

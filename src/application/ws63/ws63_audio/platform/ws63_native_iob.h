@@ -49,6 +49,32 @@ typedef struct {
 /* Task-only value snapshot, no reset/live state mutation. Default builds
  * return UNSUPPORTED without writing out. No cross-board clock calibration. */
 audio_result ws63_native_iob_rx_flow_read(ws63_native_rx_flow *out);
+enum { WS63_RX_EVENT_END=0,WS63_RX_EVENT_DATA=1,WS63_RX_EVENT_SAMPLES=48 };
+typedef struct {
+    uint16_t pd_status,pd_length,env_event;
+    uint8_t processed,total,secondary,cursor,buffer,valid;
+} ws63_native_rx_event_point;
+typedef struct {
+    uint64_t entered_us,left_us;
+    uint32_t generation,ordinal;
+    uint16_t handle,event;
+    uint8_t kind,info_valid,post_owner,role,origin_irq;
+    ws63_native_rx_event_point before,after;
+} ws63_native_rx_event;
+typedef struct {
+    uint32_t dispatch[6],calls[2],used,skipped,overflow,invalid_post,saturated;
+} ws63_native_rx_events;
+/* The same explicit candidate only. Lifetime, bounded first20/each32 callback
+ * samples. Point.valid: env1/mainSED2/secondarySED4/ring8/stable-status16;
+ * fault32/stop64/parent-live128 are owner flags, not descriptor validity.
+ * Raw counters are not assigned unverified hardware meanings. */
+audio_result ws63_native_iob_rx_events_read(unsigned index,ws63_native_rx_events *stats,
+    ws63_native_rx_event *sample);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+int evt_task_gle_iob_evt_cbk(void *task,const void *info);
+int evt_task_gle_iob_rx_cbk(void *task,const void *info);
+int evt_task_gle_iob_isr_cbk(uint8_t event,void *task,const void *info);
+#endif
 audio_result ws63_native_iob_init(ws63_native_rx_callback callback, void *user);
 audio_result ws63_native_iob_bind(uint16_t iob, uint16_t acb, uint32_t logical_id, uint32_t generation);
 /* RX-only installation for incremental data-path tests; DOES NOT enable LLCP

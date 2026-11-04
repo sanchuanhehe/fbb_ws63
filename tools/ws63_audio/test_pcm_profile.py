@@ -34,8 +34,10 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(format_contract(b),f);self.assertEqual(dimensions(10000),320)
         flow=dict(b,pcm_native_rx_flow_observation=True)
         self.assertEqual(campaign_profile({'a':flow,'b':flow}),(10000,1440,False))
+        events=dict(flow,pcm_native_rx_event_observation=True)
+        self.assertEqual(campaign_profile({'a':events,'b':events}),(10000,1440,False))
         self.assertEqual(source_lead(b),5000)
-        changes=({'pcm_native_rx_flow_observation':True},{'pcm_native_rx_flow_observation':1},{'pcm_1440_session_experiment':False},{'pcm_1440_session_experiment':1},
+        changes=({'pcm_native_rx_event_observation':True},{'pcm_native_rx_event_observation':1},{'pcm_native_rx_flow_observation':True},{'pcm_native_rx_flow_observation':1},{'pcm_1440_session_experiment':False},{'pcm_1440_session_experiment':1},
                  {'pcm_1440_pool_experiment':False},{'pcm_pool_capacity_bytes':640},
                  {'parent_fresh_pair_experiment':False},{'pcm_session_audit':False},
                  {'pcm_gpio_trace_experiment':True},{'pcm_sdu_bytes':320},

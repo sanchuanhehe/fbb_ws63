@@ -94,6 +94,9 @@ def campaign_profile(expected,peer_reset=False):
     flow=[b.get('pcm_native_rx_flow_observation',False) for b in expected.values()]
     if any(type(v) is not bool for v in flow) or flow[0]!=flow[1] or flow[0] and not all(sessions):
         raise ValueError('matching explicit1440B native RX observations required')
+    events=[b.get('pcm_native_rx_event_observation',False) for b in expected.values()]
+    if any(type(v) is not bool for v in events) or events[0]!=events[1] or events[0] and not all(flow):
+        raise ValueError('matching explicit native RX event traces require1440B flow observation')
     if (sessions[0]!=sessions[1] or sessions[0] and
         (not all(pools) or not all(psk) or not all(fresh) or any(gpio) or
          any(b.get('pcm_session_audit') is not True for b in expected.values()))):

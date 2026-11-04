@@ -604,6 +604,11 @@ static audio_result parent_auth_retired(void)
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",
             parent_auth.generation,parent_auth.fault,parent_auth.notification_error);
     }
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    /* Heavy diagnostics only after real security queues/timers are retired.
+     * They neither gate retirement nor erase its fault or restart the stream. */
+    if(r==AUDIO_OK)(void)audio_service_session_rx_events_report(generation);
+#endif
     return r;
 }
 #endif

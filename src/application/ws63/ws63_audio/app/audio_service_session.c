@@ -1020,6 +1020,39 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
     }
     return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+static void rx_event_point_report(unsigned i,unsigned side,const ws63_native_rx_event_point *p)
+{
+    osal_printk("[AUDIOPCM] RX_EVENT_POINT i=%u side=%u status=%u raw=%u env_event=%u processed=%u total=%u secondary=%u cursor=%u buffer=%u valid=%u irq=0\r\n",
+        i,side,p->pd_status,p->pd_length,p->env_event,p->processed,p->total,p->secondary,p->cursor,p->buffer,p->valid);
+}
+audio_result audio_service_session_rx_events_report(uint32_t generation)
+{
+    static uint32_t reported;
+    static ws63_native_rx_events trace;
+    static ws63_native_rx_event row;
+    audio_result r=audio_service_session_media_quiescent(generation);
+    if(r!=AUDIO_OK)return r;
+    if(reported)return reported==generation?AUDIO_OK:AUDIO_E_STALE;
+    r=ws63_native_iob_rx_events_read(0,&trace,NULL);if(r!=AUDIO_OK)return r;
+    reported=generation;
+    osal_printk("[AUDIOPCM] RX_EVENTS generation=%u result=0 end_calls=%u data_calls=%u d5=%u d6=%u d7=%u d8=%u d9=%u d10=%u samples=%u skipped=%u overflow=%u invalid_post=%u saturated=%u scope=local-native-callbacks-not-RF irq=0\r\n",
+        generation,trace.calls[0],trace.calls[1],trace.dispatch[0],trace.dispatch[1],trace.dispatch[2],
+        trace.dispatch[3],trace.dispatch[4],trace.dispatch[5],trace.used,trace.skipped,trace.overflow,trace.invalid_post,trace.saturated);
+    for(unsigned i=0;i<trace.used && i<WS63_RX_EVENT_SAMPLES;i++) {
+        r=ws63_native_iob_rx_events_read(i,&trace,&row);
+        if(r!=AUDIO_OK) {
+            osal_printk("[AUDIOPCM] RX_EVENT_READ_FAIL i=%u result=%d irq=0\r\n",i,r);break;
+        }
+        osal_printk("[AUDIOPCM] RX_EVENT i=%u generation=%u handle=%u event=%u kind=%u ordinal=%u role=%u info=%u post_owner=%u origin_irq=%u entered_us=%llu left_us=%llu irq=0\r\n",
+            i,row.generation,row.handle,row.event,row.kind,row.ordinal,row.role,row.info_valid,row.post_owner,row.origin_irq,
+            (unsigned long long)row.entered_us,(unsigned long long)row.left_us);
+        rx_event_point_report(i,0,&row.before);rx_event_point_report(i,1,&row.after);
+    }
+    osal_printk("[AUDIOPCM] RX_EVENTS_END generation=%u samples=%u result=%d irq=0\r\n",generation,trace.used,r);
+    return r;
+}
+#endif
 audio_result audio_service_session_security_ready(uint32_t generation)
 {
     if(osal_in_interrupt() || session_task!=osal_get_current_tid() ||

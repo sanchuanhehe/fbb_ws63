@@ -18,6 +18,34 @@ static uint8_t present=1;
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 static uint64_t test_clock=1000;
 uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
+static uint8_t trace_cursor;
+static unsigned trace_action,trace_native_calls[3];
+static unsigned trace_outer_index;
+uint8_t em_get_gle_rx_desc(void) { assert(nesting);return trace_cursor; }
+static void trace_original(void *task,const void *info)
+{
+    if(trace_action==1) {
+        assert(task && *(const uint16_t *)task==3 && info);
+        env[46]=3;env[148]=7;
+        ws63_test_em[g_em_comm_sed_offset+196u*3u+85u]=8;
+        trace_cursor=1;
+    } else if(trace_action==2) { ws63_native_iob_retire(3);present=0; }
+    else if(trace_action==3) {
+        assert(!in_irq);ws63_native_iob_retire(3);present=0;
+        assert(ws63_native_iob_unbind(3)==AUDIO_OK);present=1;
+        assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    } else if(trace_action==4) {
+        ws63_native_rx_events pending;ws63_native_rx_event unfinished;
+        assert(!in_irq && ws63_native_iob_rx_events_read(trace_outer_index,&pending,&unfinished)==AUDIO_E_BUSY);
+        trace_action=0;assert(evt_task_gle_iob_rx_cbk(task,info)==92);trace_action=4;
+    }
+}
+int native_evt_task_gle_iob_evt_cbk(void *task,const void *info)
+{ ++trace_native_calls[0];trace_original(task,info);return 91; }
+int native_evt_task_gle_iob_rx_cbk(void *task,const void *info)
+{ ++trace_native_calls[1];trace_original(task,info);return 92; }
+int native_evt_task_gle_iob_isr_cbk(uint8_t event,void *task,const void *info)
+{ (void)task;(void)info;++trace_native_calls[2];return 100+event; }
 #endif
 unsigned int osal_irq_lock(void) { return nesting++; }
 void osal_irq_restore(unsigned int k) { assert(nesting==k+1); nesting=k; }
@@ -125,6 +153,16 @@ int main(void)
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_E_UNSUPPORTED);
 #endif
     assert(!memcmp(&flow,&untouched_flow,sizeof(flow)));
+    ws63_native_rx_events events,original_events;
+    memset(&events,0xa5,sizeof(events));original_events=events;
+    assert(ws63_native_iob_rx_events_read(0,NULL,NULL)==AUDIO_E_ARGUMENT);
+    in_irq=1;assert(ws63_native_iob_rx_events_read(0,&events,NULL)==AUDIO_E_CONTEXT);in_irq=0;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    assert(ws63_native_iob_rx_events_read(0,&events,NULL)==AUDIO_E_STATE);
+#else
+    assert(ws63_native_iob_rx_events_read(0,&events,NULL)==AUDIO_E_UNSUPPORTED);
+#endif
+    assert(!memcmp(&events,&original_events,sizeof(events)));
     env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
     for(unsigned i=0;i<sizeof(expected);i++) { expected[i]=(uint8_t)(i*37+11); }
     assert(ws63_native_iob_init(callback,NULL)==AUDIO_OK);
@@ -333,8 +371,67 @@ int main(void)
     assert(flow.admitted==s.delivered && flow.first_stale_gate==WS63_RX_GATE_CHILD && flow.last_gate==WS63_RX_GATE_FAULT);
     assert(flow.first_descriptor_us<=flow.last_descriptor_us && flow.first_stale_us<=flow.last_stale_us);
     assert(flow.first_dequeue_us<=flow.last_dequeue_us && flow.first_poll_us<=flow.last_poll_us);
+    /* Native callback bodies are modeled, not RF. Verify exact delegation,
+     * bounded owned snapshots, post-retirement pointer safety and no masking
+     * of native return values. Production linked call edges are audited too. */
+    assert(ws63_native_iob_rx_events_read(0,&events,NULL)==AUDIO_OK && !events.used);
+    uint16_t callback_task=3;uint8_t callback_info[12]={0};callback_info[8]=7;
+    env[56]=4;env[57]=0;env[46]=2;
+    ws63_test_em[g_em_comm_sed_offset+196u*3u+85u]=7;
+    ws63_test_em[g_em_comm_sed_offset+196u*4u+5u]=0x50;
+    fill();frame_pd[26]=0;frame_pd[27]=40; /* raw320 */
+    trace_action=1;in_irq=1;
+    assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);in_irq=0;trace_action=0;
+    ws63_native_rx_event event_row;
+    assert(ws63_native_iob_rx_events_read(0,&events,&event_row)==AUDIO_OK);
+    assert(events.used==1 && events.calls[0]==1 && !events.calls[1] && trace_native_calls[0]==1);
+    assert(event_row.generation==11 && event_row.handle==3 && event_row.kind==WS63_RX_EVENT_END &&
+        event_row.event==7 && event_row.info_valid && event_row.post_owner && event_row.origin_irq);
+    assert(event_row.entered_us<event_row.left_us && event_row.before.processed==2 && event_row.after.processed==3);
+    assert(event_row.before.total==7 && event_row.after.total==8 && event_row.before.secondary==5);
+    assert(event_row.before.cursor==0 && event_row.after.cursor==1 && event_row.before.pd_length==320);
+    assert((event_row.before.valid&31u)==31u && (event_row.after.valid&31u)==31u);
+    assert(event_row.before.pd_status==0x8000 && !event_row.after.pd_status); /* different ring entries */
+    in_irq=1;assert(evt_task_gle_iob_rx_cbk(&callback_task,callback_info)==92);
+    for(unsigned code=5;code<=10;code++)assert(evt_task_gle_iob_isr_cbk((uint8_t)code,&callback_task,callback_info)==100+(int)code);
+    assert(evt_task_gle_iob_isr_cbk(255,NULL,NULL)==355);in_irq=0;
+    assert(ws63_native_iob_rx_events_read(1,&events,&event_row)==AUDIO_OK && event_row.kind==WS63_RX_EVENT_DATA);
+    assert(trace_native_calls[2]==7);for(unsigned code=0;code<6;code++)assert(events.dispatch[code]==1);
+    trace_cursor=g_em_gle_rx_desc_count;in_irq=1;
+    assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);in_irq=0;
+    assert(ws63_native_iob_rx_events_read(2,&events,&event_row)==AUDIO_OK && !(event_row.before.valid&8u));
+    trace_cursor=0;env[56]=env[57]=255;in_irq=1;
+    assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);in_irq=0;
+    assert(ws63_native_iob_rx_events_read(3,&events,&event_row)==AUDIO_OK && !(event_row.before.valid&4u));
+    env[56]=4;env[57]=0;trace_action=2;in_irq=1;
+    assert(evt_task_gle_iob_rx_cbk(&callback_task,callback_info)==92);in_irq=0;trace_action=0;
+    assert(ws63_native_iob_rx_events_read(4,&events,&event_row)==AUDIO_OK && !event_row.post_owner && !event_row.after.valid);
+    assert(events.invalid_post==1);
+    assert(ws63_native_iob_unbind(3)==AUDIO_OK);present=1;
+    assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    trace_action=3;assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);trace_action=0;
+    assert(ws63_native_iob_rx_events_read(5,&events,&event_row)==AUDIO_OK && !event_row.post_owner && !event_row.after.valid);
+    assert(events.invalid_post==2); /* exact env/handle/generation reuse, new cookie */
+    trace_outer_index=events.used;trace_action=4;
+    assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);trace_action=0;
+    ws63_native_rx_event nested_row;
+    assert(ws63_native_iob_rx_events_read(trace_outer_index,&events,&event_row)==AUDIO_OK);
+    assert(ws63_native_iob_rx_events_read(trace_outer_index+1,&events,&nested_row)==AUDIO_OK);
+    assert(event_row.kind==WS63_RX_EVENT_END && nested_row.kind==WS63_RX_EVENT_DATA &&
+        event_row.post_owner && nested_row.post_owner && event_row.entered_us<nested_row.entered_us &&
+        nested_row.left_us<event_row.left_us);
+    in_irq=1;for(unsigned i=0;i<2000;i++) {
+        assert(evt_task_gle_iob_evt_cbk(&callback_task,callback_info)==91);
+        assert(evt_task_gle_iob_rx_cbk(&callback_task,callback_info)==92);
+    }in_irq=0;
+    assert(ws63_native_iob_rx_events_read(0,&events,NULL)==AUDIO_OK);
+    assert(events.used==WS63_RX_EVENT_SAMPLES && events.overflow && events.skipped && !events.saturated);
+    original_events=events;
+    assert(ws63_native_iob_rx_events_read(WS63_RX_EVENT_SAMPLES,&events,&event_row)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&events,&original_events,sizeof(events)));
+    assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK && !flow.saturated);
 #endif
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
-    puts("PASS host native-ABI model: RX copy/release/task delivery; 320/640 boundaries; bounded queue; quarantine; FSM transfer; real terminate envelope + state/timer ordering");
+    puts("PASS host native-ABI model: fixed-capacity RX copy/release/task delivery; bounded queue; quarantine; FSM transfer; terminate envelope/state/timer ordering; conditional owned callback snapshots");
     return 0;
 }

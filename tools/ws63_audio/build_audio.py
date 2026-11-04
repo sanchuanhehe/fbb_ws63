@@ -17,6 +17,7 @@ from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
+from rx_event_evidence import linked_rx_events
 
 
 def audit_host_link(nm, disassembly):
@@ -322,13 +323,14 @@ def audit_llcp_link(disassembly, secure=False):
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
 
 
-def audit_config_link(disassembly):
+def audit_config_link(disassembly,rx_event_observation=False):
+    if type(rx_event_observation) is not bool:raise ValueError('explicit RX event audit selection required')
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match: raise RuntimeError('Missing configuration function: '+name)
         return match.group(2)
     pairs={
-        'event_start_is_interposed':('evt_task_gle_iob_isr_cbk','evt_task_gle_iob_start_cbk'),
+        'event_start_is_interposed':('native_evt_task_gle_iob_isr_cbk' if rx_event_observation else 'evt_task_gle_iob_isr_cbk','evt_task_gle_iob_start_cbk'),
         'carry_point_interposed':('native_evt_task_gle_iob_start_cbk','evt_task_gle_iob_judge_flush'),
         'cancel_carry_interposed':('evt_task_gle_iob_sw_cbk','evt_task_gle_iob_cancel_cbk'),
         'initialization_interposed':('evt_task_gle_iob_init','evt_task_gle_iob_init_sed'),
@@ -345,6 +347,8 @@ def audit_config_link(disassembly):
         'reset_retires_rx':('evt_task_gle_iob_env_deinit','ws63_native_iob_retire_all'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
+    if rx_event_observation:
+        checks['event_dispatch_observer_delegates']='<native_evt_task_gle_iob_isr_cbk>' in body('evt_task_gle_iob_isr_cbk')
     for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk','judge_flush','cancel_cbk'):
         symbol='evt_task_gle_iob_'+name
         checks[name+'_original_fallback']='<native_'+symbol+'>' in body(symbol)
@@ -682,7 +686,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=parent_auth)
+                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -855,6 +859,10 @@ def main():
             raise RuntimeError('mixed320B/1440B service profiles in session image')
         if (b'RX_FLOW_HOST poll_first_us=' in raw.read_bytes())!=a.pcm_1440_session:
             raise RuntimeError('selected1440B native RX observation not linked consistently')
+        if (b'RX_EVENTS_END generation=' in raw.read_bytes())!=a.pcm_1440_session:
+            raise RuntimeError('selected1440B native callback trace not linked consistently')
+        (out/'rx-event-link-audit.json').write_text(json.dumps(linked_rx_events(disassembly,nm,
+            (out/(prefix+'.map')).read_text(),a.pcm_1440_session),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
@@ -886,7 +894,7 @@ def main():
             if not all(checks.values()):raise RuntimeError('Fragment diagnostic call-site mismatch: '+repr(checks))
             (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
     if native_config:
-        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly),indent=2)+'\n')
+        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure),indent=2)+'\n')
@@ -937,6 +945,7 @@ def main():
         'pcm_1440_pool_experiment':a.pcm_1440_pool,
         'pcm_1440_session_experiment':a.pcm_1440_session,
         'pcm_native_rx_flow_observation':a.pcm_1440_session,
+        'pcm_native_rx_event_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,

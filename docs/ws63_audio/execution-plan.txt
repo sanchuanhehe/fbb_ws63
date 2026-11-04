@@ -1494,3 +1494,10 @@ SRAM增288B、所选OPEN2608B，不借用旧硬件水位。提交后再烧录定
 聚焦进队列前故障，不先修改无线预算或删除同步检查。原生/公开所列资源0/credit2，
 Host峰3364/3080、overflow0；未知TX/原始失败、独立CRC/跨端时延缺口和M0～M5不放宽。
 完整命令/证据/后续边界见pcm1440-single-sdu.md D真机节及pcm1440-rx-flow-hardware-evidence-20261104-r1。
+
+2026-11-04 G持续RX续进：在显式1440B候选补三原生回调的有界原始前/后快照，first20/
+every32最多48条，cookie防复用，重日志等真实控制/安全退休后输出。144/145主机组及
+88工具测试、两端SDK/关闭开关的320B回归通过，默认signed仍原SHA；真实注册与8条跳转
+均核对，首个旧审计拒绝原样保留。SRAM增3296B、OPEN2608B未变；尚未新硬件，不计
+故障修复或AUTO。提交后烧录G305/T301核查原生回调/环，不更改wire/缓存/超时/credit。
+详见native-rx-events.md和pcm1440-rx-events-evidence-20261104-r1。goal ACTIVE。

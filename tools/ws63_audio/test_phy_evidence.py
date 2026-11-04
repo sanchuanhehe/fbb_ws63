@@ -26,9 +26,10 @@ class PhyEvidence(unittest.TestCase):
         from test_pcm_observation_evidence import Pcm1440Observation
         import phy_evidence
         expected={str(role):dict(node=role+1,pcm_session_audit=True,pcm_psk4m_experiment=True,
-            pcm_1440_session_experiment=True,pcm_native_rx_flow_observation=True,pcm_period_us=10000,pcm_sdu_bytes=1440,
+            pcm_1440_session_experiment=True,pcm_native_rx_flow_observation=True,pcm_native_rx_event_observation=True,pcm_period_us=10000,pcm_sdu_bytes=1440,
             pcm_20ms_experiment=False,pcm_format=Pcm1440Observation.fmt) for role in (0,1)}
-        raw=Pcm1440Observation.trace(0).replace(b'fault=0',b'fault=-8')
+        from test_rx_event_evidence import trace
+        raw=Pcm1440Observation.trace(0).replace(b'fault=0',b'fault=-8')+trace()
         selection={'has_failure_or_exception':True,'reset_offset':0}
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
@@ -44,6 +45,8 @@ class PhyEvidence(unittest.TestCase):
             self.assertFalse(r['full_acceptance'])
             self.assertFalse(r['boards']['0']['native_rx_flow']['observation_consistent'])
             self.assertTrue(r['boards']['0']['native_rx_flow']['selection']['has_failure_or_exception'])
+            self.assertTrue(r['boards']['0']['native_rx_events']['observation_consistent'])
+            self.assertFalse(r['boards']['1']['native_rx_events']['observation_consistent'])
             f=r['boards']['0']['failed_capture'];self.assertFalse(f['full_acceptance'])
             self.assertEqual(f['pcm1440']['records']['END']['fault'],-8)
             self.assertEqual(f['pcm1440']['records']['END']['received'],300)

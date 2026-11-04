@@ -310,3 +310,10 @@ G持续故障、补零93；最终所列池0/credit2。G两条原生队列记录�
 并通过Host准入，服务同步门控丢1条；不是Host积压/stale造成此轮持续接收失败。
 优先追进队列前的RX事件/描述符及同步/调度，不删门控、不因对账一致升级硬件PASS。
 Host实测峰G3364/T3080、overflow0；仍缺独立CRC/校准时延。详见pcm1440-single-sdu.md D真机节。
+
+2026-11-04 G持续RX续进：在显式1440B候选补三原生回调的有界原始前/后快照，first20/
+every32最多48条，cookie防复用，重日志等真实控制/安全退休后输出。144/145主机组及
+88工具测试、两端SDK/关闭开关的320B回归通过，默认signed仍原SHA；真实注册与8条跳转
+均核对，首个旧审计拒绝原样保留。SRAM增3296B、OPEN2608B未变；尚未新硬件，不计
+故障修复或AUTO。提交后烧录G305/T301核查原生回调/环，不更改wire/缓存/超时/credit。
+详见native-rx-events.md和pcm1440-rx-events-evidence-20261104-r1。goal ACTIVE。

@@ -61,6 +61,11 @@ static ws63_native_rx queue[AUDIO_RX_SLOTS];
 static ws63_native_stats stats;
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 static ws63_native_rx_flow rx_flow;
+static struct {
+    ws63_native_rx_events stats;
+    ws63_native_rx_event rows[WS63_RX_EVENT_SAMPLES];
+    uint8_t ready[WS63_RX_EVENT_SAMPLES];
+} rx_events;
 static void flow_count(uint32_t *value)
 { if(*value!=UINT32_MAX)++*value;else rx_flow.saturated=1; }
 static void flow_stamp(uint64_t *first,uint64_t *last,uint64_t now)
@@ -116,6 +121,107 @@ audio_result ws63_native_iob_rx_flow_read(ws63_native_rx_flow *out)
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result ws63_native_iob_rx_events_read(unsigned index,ws63_native_rx_events *out,
+    ws63_native_rx_event *sample)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    unsigned k=osal_irq_lock();audio_result r=!initialized?AUDIO_E_STATE:
+        sample && index>=rx_events.stats.used?AUDIO_E_ARGUMENT:
+        sample && !rx_events.ready[index]?AUDIO_E_BUSY:AUDIO_OK;
+    if(r==AUDIO_OK) { *out=rx_events.stats;if(sample)*sample=rx_events.rows[index]; }
+    osal_irq_restore(k);return r;
+#else
+    (void)index;(void)sample;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+extern uint8_t em_get_gle_rx_desc(void);
+extern int native_evt_task_gle_iob_evt_cbk(void *,const void *);
+extern int native_evt_task_gle_iob_rx_cbk(void *,const void *);
+extern int native_evt_task_gle_iob_isr_cbk(uint8_t,void *,const void *);
+typedef struct { unsigned index;uint32_t cookie; } event_token;
+_Static_assert(sizeof(ws63_native_rx_event_point)==12 && sizeof(ws63_native_rx_event)==64,
+    "bounded native RX observation ABI changed");
+static void event_count(uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else rx_events.stats.saturated=1; }
+/* Only aligned bounded EM halfwords; no payload access or free-list action. */
+static const volatile uint16_t *event_sed(uint16_t id)
+{
+    uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*id;
+    return id<g_max_nb_active_link && !(offset&1u) && offset<=g_em_size && g_em_size-offset>=196u?
+        (const volatile uint16_t *)(EM_BASE+offset):NULL;
+}
+static void event_point(binding *b,ws63_native_rx_event_point *p)
+{
+    const uint8_t *env=b->env;p->valid=1;
+    if(b->fault)p->valid|=32u;
+    if(b->stop_requested)p->valid|=64u;
+    if(parent_live(b))p->valid|=128u;
+    p->processed=env[46];p->env_event=u16(env+148);
+    const volatile uint16_t *s=event_sed(b->iob);
+    if(s) { p->total=(uint8_t)(s[42]>>8);p->valid|=2u; }
+    s=event_sed(u16(env+56));
+    if(s) { p->secondary=(uint8_t)(s[2]>>12);p->valid|=4u; }
+    p->cursor=em_get_gle_rx_desc();
+    uint32_t offset=(uint32_t)g_em_gle_rx_desc_offset+72u*p->cursor;
+    if(p->cursor>=g_em_gle_rx_desc_count || (offset&1u) || offset>g_em_size || g_em_size-offset<72u)return;
+    const volatile uint16_t *pd=(const volatile uint16_t *)(EM_BASE+offset);
+    p->pd_status=pd[1];p->pd_length=(uint16_t)(pd[13]>>5);
+    p->buffer=(uint8_t)pd[17];p->valid|=8u;
+    if(p->pd_status==pd[1])p->valid|=16u;
+}
+static event_token event_begin(unsigned kind,void *task,const void *info)
+{
+    event_token token={WS63_RX_EVENT_SAMPLES,0};unsigned k=osal_irq_lock();
+    binding *b=task?find(u16(task)):NULL;
+    if(b && child_live(b)) {
+        event_count(&rx_events.stats.calls[kind]);uint32_t count=rx_events.stats.calls[kind];
+        if(count<=20u || count%32u==0) {
+            if(rx_events.stats.used<WS63_RX_EVENT_SAMPLES) {
+                token.index=rx_events.stats.used++;token.cookie=b->cookie;
+                ws63_native_rx_event *r=&rx_events.rows[token.index];
+                r->entered_us=uapi_tcxo_get_us();r->generation=b->generation;r->handle=b->iob;r->ordinal=count;
+                r->kind=(uint8_t)kind;r->role=((const uint8_t *)b->env)[42];r->origin_irq=(uint8_t)!!osal_in_interrupt();
+                r->info_valid=(uint8_t)(info!=NULL);if(info)r->event=u16((const uint8_t *)info+8);
+                event_point(b,&r->before);
+            } else event_count(&rx_events.stats.overflow);
+        } else event_count(&rx_events.stats.skipped);
+    }
+    osal_irq_restore(k);return token;
+}
+static void event_end(event_token token)
+{
+    if(token.index>=WS63_RX_EVENT_SAMPLES)return;
+    unsigned k=osal_irq_lock();ws63_native_rx_event *r=&rx_events.rows[token.index];
+    binding *b=find(r->handle);
+    if(b && b->cookie==token.cookie && b->generation==r->generation && child_live(b)) {
+        r->post_owner=1;event_point(b,&r->after);
+    } else event_count(&rx_events.stats.invalid_post);
+    r->left_us=uapi_tcxo_get_us();rx_events.ready[token.index]=1;
+    osal_irq_restore(k);
+}
+int evt_task_gle_iob_evt_cbk(void *task,const void *info)
+{
+    event_token token=event_begin(WS63_RX_EVENT_END,task,info);
+    int result=native_evt_task_gle_iob_evt_cbk(task,info);event_end(token);return result;
+}
+int evt_task_gle_iob_rx_cbk(void *task,const void *info)
+{
+    event_token token=event_begin(WS63_RX_EVENT_DATA,task,info);
+    int result=native_evt_task_gle_iob_rx_cbk(task,info);event_end(token);return result;
+}
+int evt_task_gle_iob_isr_cbk(uint8_t event,void *task,const void *info)
+{
+    if(event>=5 && event<=10 && task) {
+        unsigned k=osal_irq_lock();binding *b=find(u16(task));
+        if(b && child_live(b))event_count(&rx_events.stats.dispatch[event-5u]);
+        osal_irq_restore(k);
+    }
+    return native_evt_task_gle_iob_isr_cbk(event,task,info);
+}
+#endif
 void ws63_native_iob_fail(uint16_t iob,uint32_t generation,audio_result reason)
 {
     if(reason==AUDIO_OK) return;

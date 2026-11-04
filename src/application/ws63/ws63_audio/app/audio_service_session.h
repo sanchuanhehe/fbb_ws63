@@ -72,6 +72,11 @@ audio_result audio_service_session_quiescent(uint32_t parent_generation);
 /* Same exact media ownership checks, before the manager closes LLCP/SSAP.
  * OK certifies neither control teardown nor the public PCM pools. */
 audio_result audio_service_session_media_quiescent(uint32_t parent_generation);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+/* Diagnostic only, after real media/control/security retirement. Prints at
+ * most48 value-only snapshots once per boot; no protocol-state mutation. */
+audio_result audio_service_session_rx_events_report(uint32_t parent_generation);
+#endif
 /* Pre-media security may use a never-bound empty owner. After any bind, the
  * existing exact-generation media retirement barrier still applies. No reset. */
 audio_result audio_service_session_security_quiescent(uint32_t parent_generation);
