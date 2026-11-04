@@ -91,3 +91,7 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 容量、PCM格式或60ms缓存，不能代替上述执行链或解决全部原生RX错误。
 后续按真实时钟／收集交付→多SDU与资源→planner／正常切换推进，不再重做已通过的固定表／
 几何模块。5ms/stereo和30ms仍须同一最终固件、正式回调及外部校准验收；goal ACTIVE。
+
+2026-11-04 实际时钟接入前置见radio-task-clock.md：Host读取真正无线coarse／TCXO bracket，
+保留独立ACB参考，不再以ISR observed_us假定事件TCXO时刻。复用两份固定报告及原startup
+有界latch，未接服务执行或添加clock proof；误差／计数原点、A/R、实际AUTO仍未完成。

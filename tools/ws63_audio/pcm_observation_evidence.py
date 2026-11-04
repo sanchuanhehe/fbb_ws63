@@ -561,6 +561,66 @@ def source_credit_observation(data,native_generation,stream_generation):
         'credits_observed_returned':bool(ok and r['restored']),'full_acceptance':False}
 
 
+def radio_task_clock_observation(data,generation,role):
+    """Two task coarse-latch/TCXO brackets, never a verified clock-error bound."""
+    from secure_pcm_evidence import _row
+    if type(generation) is not int or not 0<generation<2**32 or type(role) is not int or role not in (0,1):
+        raise ValueError('explicit owner generation and G0/T1 role required')
+    fields={'CLOCK_TASK':'sample generation role result local_tick before_us after_us resolution_us irq',
+        'CLOCK_TASK_REFERENCE':'sample generation seq event remote local fine interval observed_us mapped mapped_fine irq'}
+    report=_row(data,'CLOCK_REPORT','generation samples error irq','CTRL')
+    rows={};checks={'two_unique_samples':True,'owned_task_captures':False,'brackets_and_reference_age':False,
+        'exact_radio_projection':False,'forward_progress':False,
+        'deferred_owned_report':bool(report and report['generation']==generation and report['samples']==2 and
+            report['error']==report['irq']==0 and report.get('scope')=='deferred-after-media-quiet')}
+    for tag,names in fields.items():
+        raw=re.findall(rb'^\[AUDIOCTRL\] '+tag.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
+        parsed=[_row(b'[AUDIOCTRL] '+tag.encode()+b' '+line+b'\n',tag,names,'CTRL') for line in raw]
+        checks['two_unique_samples'] &= (len(parsed)==data.count(b'[AUDIOCTRL] '+tag.encode()+b' ')==2 and
+            all(r is not None for r in parsed) and [r['sample'] for r in parsed]==[1,2])
+        rows[tag]=parsed
+    samples=[];delta=None
+    if checks['two_unique_samples']:
+        owned=bracket=projection=True
+        for c,r in zip(rows['CLOCK_TASK'],rows['CLOCK_TASK_REFERENCE']):
+            owned &= (c['generation']==r['generation']==generation and c['role']==role and
+                c['result']==c['irq']==r['irq']==0 and c['resolution_us']==125 and c.get('quality')=='uncalibrated' and
+                0<r['seq']<2**32 and 0<=r['event']<2**16 and 0<r['interval']<2**16 and
+                all(0<=v<2**30 for v in [c['local_tick'],r['remote'],r['local'],r['mapped']]) and
+                0<=r['fine']<125 and 0<=r['mapped_fine']<125 and
+                (role==1 or (r['local']==r['remote'] and r['fine']==0)))
+            bracket &= (0<r['observed_us']<=c['before_us']<=c['after_us']<2**64 and
+                c['after_us']-c['before_us']<=1000 and c['after_us']-r['observed_us']<=100000)
+            diff=(c['local_tick']-r['local'])%(2**30)
+            if diff>=2**29:diff-=2**30
+            displacement=diff*125-r['fine']
+            mapped=(r['remote']*125+displacement)%((2**30)*125)
+            projection &= (abs(displacement)<=1000000 and
+                r['mapped']*125+r['mapped_fine']==mapped)
+            samples.append({'capture_width_us':c['after_us']-c['before_us'],
+                'reference_age_us':c['after_us']-r['observed_us'],
+                'local_coarse_resolution_us':125,'reference_sequence':r['seq']})
+        checks.update(owned_task_captures=owned,brackets_and_reference_age=bracket,exact_radio_projection=projection)
+        a,b=rows['CLOCK_TASK'];ar,br=rows['CLOCK_TASK_REFERENCE']
+        ticks=(b['local_tick']-a['local_tick'])%(2**30)
+        checks['forward_progress']=(a['after_us']<b['before_us'] and 0<ticks<2**29 and
+            br['seq']>ar['seq'] and br['interval']==ar['interval'] and
+            0<(br['event']-ar['event'])%65536<32768)
+        if all(checks.values()):
+            # Both unobserved coarse phases may differ. These interval
+            # residuals describe this pair, not a guaranteed future rate.
+            nominal=ticks*125
+            local_lo=max(0,b['before_us']-a['after_us']-2)
+            local_hi=b['after_us']-a['before_us']+2
+            delta={'coarse_elapsed_us':nominal,'tcxo_elapsed_window_us':[local_lo,local_hi],
+                'coarse_phase_window_us':[nominal-125,nominal+125],
+                'tcxo_minus_coarse_window_us':[local_lo-nominal-125,local_hi-nominal+125],
+                'scope':'two observed brackets with125us coarse phase and2us read quantization allowances; NOT a future oscillator/TCXO/G synchronization bound'}
+    return {'scope':'actual task coarse latch and TCXO brackets plus retained ACB projection; NOT calibrated time, SDU origin, A/R execution, drift guarantee or E2E acceptance',
+        'observation_pass':all(checks.values()),'checks':checks,'records':rows,'samples':samples,
+        'elapsed_observation':delta,'oscillator_bound_verified':False,'full_acceptance':False}
+
+
 def rx_state_observation(data):
     """Partition public state rejection; counts do not certify packet delivery."""
     fields='total fault radio_lost stopping ready other'.split()

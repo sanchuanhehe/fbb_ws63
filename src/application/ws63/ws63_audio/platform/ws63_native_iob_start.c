@@ -1,5 +1,6 @@
 #include "ws63_native_iob_start.h"
 #include "ws63_native_iob.h"
+#include "ws63_native_clock.h"
 #include "audio_iob_airtime.h"
 #include "audio_iob_budget.h"
 #include "audio_ws63_profile.h"
@@ -90,25 +91,6 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     uint64_t now,ws63_native_iob_start_plan *out)
 { return ws63_native_iob_translate_owned(w,p,now,0,out); }
 
-#ifdef WS63_AUDIO_NATIVE_TEST
-extern uint32_t ws63_test_radio_clock_read(void);
-extern void ws63_test_radio_clock_write(uint32_t);
-#define CLOCK_READ() ws63_test_radio_clock_read()
-#define CLOCK_WRITE(v) ws63_test_radio_clock_write(v)
-#else
-#define CLOCK_READ() (*(volatile uint32_t *)(uintptr_t)0x49001500u)
-#define CLOCK_WRITE(v) (*(volatile uint32_t *)(uintptr_t)0x49001500u=(v))
-#endif
-/* Pinned ROM0x136576 coarse latch transaction, with a bounded busy poll.
- * Never used idle: the publication guard has validated a live parent first.
- * No fine latch, TCXO-to-radio calibration or application latency claim. */
-static audio_result radio_now(uint32_t *out)
-{
-    uint32_t v=CLOCK_READ();if(v&0x80000000u) return AUDIO_E_BUSY;
-    CLOCK_WRITE((v&0x7fffffffu)|0x80000000u);
-    for(unsigned n=0;n<256;n++) { v=CLOCK_READ();if(!(v&0x80000000u)) { *out=v&AUDIO_RADIO_MASK;return AUDIO_OK; } }
-    return AUDIO_E_TIMEOUT;
-}
 typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;
     ws63_native_iob_build *out;uint8_t bound; } startup;
 static audio_result native_start_admit(void *user,uint16_t handle,int published)
@@ -138,7 +120,7 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
     if(projected.coarse!=s->plan->plan.anchor.coarse || projected.fine_us!=s->plan->plan.anchor.fine_us)
         return AUDIO_E_STALE;
     o->stage=WS63_PUBLISH_CLOCK;
-    uint32_t tick;result=radio_now(&tick);if(result!=AUDIO_OK) return result;
+    uint32_t tick;result=ws63_native_clock_latch(&tick);if(result!=AUDIO_OK) return result;
     uint32_t anchor=s->plan->legacy[17];
     uint32_t lead=(anchor-tick)&AUDIO_RADIO_MASK;
     o->stage=WS63_PUBLISH_LEAD;o->clock=tick;o->lead=lead;

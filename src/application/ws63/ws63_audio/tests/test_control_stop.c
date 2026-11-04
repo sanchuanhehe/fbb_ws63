@@ -30,6 +30,8 @@ static char parent_record[512];
 static ws63_iob_parent clock_parent;
 static audio_result clock_parent_result;
 static unsigned clock_reads,clock_reports;
+static unsigned task_clock_reads,task_clock_prints;
+static audio_result task_clock_result=AUDIO_OK;
 static unsigned clock_reference_prints,timing_prints;
 audio_result audio_service_session_media_quiescent(uint32_t gen)
 { (void)gen;return service_quiet; }
@@ -42,6 +44,13 @@ audio_result audio_service_session_parent_retire(uint32_t gen)
 uint32_t audio_pcm_endpoint_duration_ms(void) { return 60000; }
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
 { (void)acb;(void)gen;++clock_reads;*out=clock_parent;return clock_parent_result; }
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t gen,ws63_radio_task_sample *out)
+{
+    assert(!irq && !depth && acb==native_acb && gen==generation);++task_clock_reads;
+    if(task_clock_result==AUDIO_OK)*out=(ws63_radio_task_sample){.reference=clock_parent.reference,
+        .local_tick=clock_parent.reference.local_tick,.before_us=clock_us,.after_us=clock_us+3};
+    return task_clock_result;
+}
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *out)
 { *out=p->reference;return AUDIO_OK; }
 audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t gen,ws63_native_map_snapshot *out)
@@ -65,6 +74,7 @@ int osal_printk(const char *format,...)
     if(strstr(format,"TIMING")) { assert(!irq && !depth);++timing_prints; }
     if(strstr(format,"CLOCK_OBSERVATION")) ++clock_reports;
     if(strstr(format,"CLOCK_REFERENCE")) ++clock_reference_prints;
+    if(strstr(format,"CLOCK_TASK")) { assert(!irq && !depth);++task_clock_prints; }
     if(strstr(format,"REARM_POOLS")) { assert(!irq && !depth);++final_pool_reports; }
     return 0;
 }
@@ -263,18 +273,22 @@ static void protocol_commission_and_observer(void)
     pcm_clock_report();assert(clock_reports==2);
     stage=6;assert(pcm_commission_begin(1000)==AUDIO_OK);
     clock_parent_result=AUDIO_OK;generation=1;clock_us=1000000;
+    task_clock_reads=task_clock_prints=0;task_clock_result=AUDIO_OK;
     clock_parent=(ws63_iob_parent){.acb=0,.timeout_native=200,
         .reference={.generation=1,.sequence=1,.event_count=1,.role=0,.interval_ticks=80,
                     .remote_tick=8000,.local_tick=8000,.observed_us=1000000}};
     irq=1;pcm_clock_observe(1000);irq=0;assert(!clock_samples);
     pcm_clock_observe(1000);assert(clock_samples==1 && clock_sequence==1 && stage==8);
+    assert(task_clock_reads==1 && !task_clock_prints && clock_records[0].task_clock_result==AUDIO_OK);
     unsigned read=clock_reads;pcm_clock_observe(1999);assert(clock_reads==read);
     clock_us=2000000;clock_parent.reference.observed_us=clock_us;
     /* Re-reading the same sequence is not another clock sample. */
     pcm_clock_observe(2000);assert(clock_samples==1 && !clock_observe_failed);
     clock_parent.reference.sequence=2;clock_parent.reference.event_count=101;
     clock_parent.reference.remote_tick=clock_parent.reference.local_tick=16000;
+    task_clock_result=AUDIO_E_BUSY;
     pcm_clock_observe(2010);assert(clock_samples==2 && stage==8 && !method_done && !method_ok);
+    assert(task_clock_reads==2 && !task_clock_prints && clock_records[1].task_clock_result==AUDIO_E_BUSY);
     read=clock_reads;pcm_clock_observe(9000);assert(clock_reads==read && clock_reports==2);
     assert(!clock_reference_prints); /* No synchronous output while sampling. */
     ws63_iob_parent saved=clock_records[1].parent;
@@ -282,6 +296,7 @@ static void protocol_commission_and_observer(void)
     service_quiet=AUDIO_E_BUSY;pcm_clock_report();assert(!clock_reference_prints);
     service_quiet=AUDIO_OK;irq=1;pcm_clock_report();irq=0;assert(!clock_reference_prints);
     pcm_clock_report();assert(clock_reference_prints==2 && clock_reported);
+    assert(task_clock_prints==4); /* two bounded rows/sample, only after quiet */
     assert(!memcmp(&saved,&clock_records[1].parent,sizeof(saved)));
     pcm_clock_report();assert(clock_reference_prints==2);
     assert(sample_clock_reference(0)==AUDIO_E_ARGUMENT && sample_clock_reference(3)==AUDIO_E_ARGUMENT);

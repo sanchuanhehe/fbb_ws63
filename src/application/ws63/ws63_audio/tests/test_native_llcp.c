@@ -39,6 +39,21 @@ void ws63_native_iob_parent_retire(uint16_t h,int complete)
 uint8_t g_max_nb_active_link=16;
 static uint32_t last_generation;static audio_iob_wire last_value;
 static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update;
+static uint32_t radio_tick;
+static unsigned radio_reads,radio_writes,radio_busy,radio_requested,radio_wait;
+static int32_t latch_move;
+uint32_t ws63_test_radio_clock_read(void)
+{
+    assert(locks && !irq);++radio_reads;
+    if(radio_busy)return 0x80000000u;
+    if(radio_requested && radio_wait){--radio_wait;return 0x80000000u;}
+    radio_requested=0;return radio_tick;
+}
+void ws63_test_radio_clock_write(uint32_t value)
+{
+    assert(locks && !irq && value==(radio_tick|0x80000000u));++radio_writes;radio_requested=1;
+    if(latch_move<0)clock_us-=(uint32_t)(-latch_move);else clock_us+=(uint32_t)latch_move;
+}
 static uint32_t sync_remote,sync_local;static uint16_t sync_fine;
 uint64_t uapi_tcxo_get_us(void) { return clock_us; }
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
@@ -270,6 +285,53 @@ static void parents(void)
     assert(ws63_native_llcp_parent_validate(&p,&r)==AUDIO_E_STALE);clock_us=saved_clock;
     assert(ws63_native_llcp_parent(2,1,&bad)==AUDIO_E_STALE);
 }
+static void task_clock_rejected(uint16_t acb,uint32_t gen,audio_result expected)
+{
+    ws63_radio_task_sample s,saved;memset(&s,0xa5,sizeof(s));saved=s;
+    assert(ws63_native_llcp_task_clock(acb,gen,&s)==expected && !memcmp(&s,&saved,sizeof(s)));
+}
+static void task_clocks(void)
+{
+    ws63_radio_task_sample s;uint64_t saved_us=clock_us;
+    unsigned previous=radio_reads;
+    assert(ws63_native_llcp_task_clock(2,2,NULL)==AUDIO_E_ARGUMENT);
+    task_clock_rejected(2,0,AUDIO_E_ARGUMENT);
+    irq=1;task_clock_rejected(2,2,AUDIO_E_CONTEXT);irq=0;
+    tid=99;task_clock_rejected(2,2,AUDIO_E_CONTEXT);tid=15;
+    task_clock_rejected(2,1,AUDIO_E_STALE);task_clock_rejected(9,2,AUDIO_E_STATE);
+    present[1]=0;task_clock_rejected(2,2,AUDIO_E_STATE);present[1]=1;
+    env[1][103]=0;task_clock_rejected(2,2,AUDIO_E_STALE);env[1][103]=1;
+    clock_us=0;task_clock_rejected(2,2,AUDIO_E_STALE);clock_us=saved_us;
+    assert(radio_reads==previous); /* never latch idle/stale/foreign bindings */
+    radio_tick=1140;radio_wait=2;latch_move=7;
+    assert(ws63_native_llcp_task_clock(2,2,&s)==AUDIO_OK);
+    assert(s.reference.generation==2 && s.reference.sequence==6 && s.local_tick==1140 &&
+        s.remote.coarse==639 && s.remote.fine_us==121 && s.before_us==saved_us && s.after_us==saved_us+7);
+    assert(radio_reads==previous+4 && radio_writes==1 && !locks);
+    /* Zero radio tick and the30bit wrap are valid; TCXO zero is not. */
+    radio_tick=0;radio_wait=0;latch_move=0;
+    assert(ws63_native_llcp_task_clock(2,2,&s)==AUDIO_OK && !s.local_tick &&
+        s.remote.coarse==AUDIO_RADIO_MASK-500 && s.remote.fine_us==121);
+    radio_tick=0x40000000u|1140u; /* result bit30 is not part of coarse time */
+    assert(ws63_native_llcp_task_clock(2,2,&s)==AUDIO_OK && s.local_tick==1140);
+    radio_tick=1140;radio_busy=1;previous=radio_reads;unsigned writes=radio_writes;
+    task_clock_rejected(2,2,AUDIO_E_BUSY);assert(radio_reads==previous+1 && radio_writes==writes);radio_busy=0;
+    radio_wait=256;previous=radio_reads;
+    task_clock_rejected(2,2,AUDIO_E_TIMEOUT);assert(radio_reads==previous+257);radio_requested=radio_wait=0;
+    latch_move=1000;assert(ws63_native_llcp_task_clock(2,2,&s)==AUDIO_OK && s.after_us-s.before_us==1000);
+    latch_move=1001;task_clock_rejected(2,2,AUDIO_E_TIMEOUT);
+    latch_move=-1;task_clock_rejected(2,2,AUDIO_E_STALE);
+    latch_move=2;clock_us=saved_us+99999;
+    task_clock_rejected(2,2,AUDIO_E_STALE); /* reference expires DURING capture */
+    latch_move=0;clock_us=saved_us+100001;previous=radio_reads;
+    task_clock_rejected(2,2,AUDIO_E_STALE);assert(previous==radio_reads);clock_us=saved_us;
+    radio_tick=1140;
+    task_clock_rejected(1,1,AUDIO_E_STALE); /* G's earlier reference also ages */
+    uint8_t event[12]={0};put32(event,1100);put16(event+8,11);put16(env[0]+128,12);
+    irq=1;evt_task_gle_acb_save_time_info(env[0],event);irq=0;
+    assert(ws63_native_llcp_task_clock(1,1,&s)==AUDIO_OK && s.reference.role==0 &&
+        s.remote.coarse==1140 && !s.remote.fine_us);
+}
 static void event_time_rejected(uint16_t acb,uint32_t generation,audio_radio_instant local,audio_result expected)
 {
     ws63_radio_event_time out,canary;memset(&canary,0xa5,sizeof(canary));out=canary;
@@ -393,7 +455,7 @@ int main(void)
     assert(ws63_native_llcp_quiescent(1,2)==AUDIO_E_STALE);
     irq=1;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);irq=0;
     tid=16;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);tid=15;
-    references();parents();event_times();map_records();
+    references();parents();task_clocks();event_times();map_records();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
@@ -428,12 +490,14 @@ int main(void)
     for(unsigned n=0;n<5;n++) feed(1,sent,59);
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==1 && last_result==AUDIO_E_QUEUE_FULL);
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    unsigned closed_reads=radio_reads;task_clock_rejected(2,2,AUDIO_E_STATE);assert(radio_reads==closed_reads);
     feed(1,sent,59);assert(unknown==3 && fallback==1);
     /* No forced native TX free on close. Real destroy releases the pending
      * ownership and same env pointer reuse cannot resurrect old ingress. */
     host[0][1]=1;
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==2);
     assert(ws63_native_llcp_close(1)==AUDIO_E_BUSY);
+    task_clock_rejected(1,1,AUDIO_E_STATE);assert(radio_reads==closed_reads);
     irq=1;event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STATE);irq=0;
     assert(evt_task_gle_acb_destory(1)==17 && destroy==1);
     assert(!ws63_native_llcp_parent_alive(1,1) && parent_retire_before[1]==1 && parent_retire_after[1]==1);

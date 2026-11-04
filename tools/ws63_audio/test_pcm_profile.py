@@ -32,6 +32,15 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):
+        b=high_pcm_build();c=dict(b,pcm_radio_task_clock_audit=True)
+        self.assertEqual(campaign_profile({'a':c,'b':c}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':c,'b':b})
+        for value in (1,'true',None):
+            bad=dict(b,pcm_radio_task_clock_audit=value)
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        bad=dict(c,pcm_session_audit=False)
+        with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
     def test_source_credit_audit_requires_paired_boolean_and_observed_origins(self):
         b=dict(high_pcm_build(),pcm_tx_origin_audit=True)
         audited=dict(b,pcm_source_credit_audit=True)

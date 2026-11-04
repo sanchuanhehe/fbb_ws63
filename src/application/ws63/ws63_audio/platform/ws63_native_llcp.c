@@ -1,5 +1,6 @@
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
+#include "ws63_native_clock.h"
 #include "audio_map_timeline.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -257,6 +258,28 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_r
     audio_result result=parent_binding(acb,generation,&b);
     if(result==AUDIO_OK) result=reference_locked(b,out);
     osal_irq_restore(k);return result;
+}
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_radio_task_sample *out)
+{
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();binding *b=NULL;
+    audio_result r=parent_binding(acb,generation,&b);
+    ws63_radio_task_sample sample={0};
+    if(r==AUDIO_OK) {
+        sample.before_us=uapi_tcxo_get_us();
+        r=reference_locked_at(b,sample.before_us,&sample.reference);
+        if(r==AUDIO_OK)r=ws63_native_clock_latch(&sample.local_tick);
+        if(r==AUDIO_OK) {
+            sample.after_us=uapi_tcxo_get_us();
+            if(!sample.before_us || !sample.after_us || sample.after_us<sample.before_us)r=AUDIO_E_STALE;
+            else if(sample.after_us-sample.before_us>1000u)r=AUDIO_E_TIMEOUT;
+            else r=audio_radio_unproject(&sample.reference,generation,sample.after_us,
+                (audio_radio_instant){sample.local_tick,0},&sample.remote);
+        }
+    }
+    if(r==AUDIO_OK)*out=sample;
+    osal_irq_restore(k);return r;
 }
 
 static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)

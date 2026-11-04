@@ -140,6 +140,8 @@ typedef struct {
     audio_radio_instant target;
     uint32_t age_us;
     audio_result prior;
+    ws63_radio_task_sample task_clock;
+    audio_result task_clock_result;
 } control_clock_record;
 static control_clock_record clock_records[2];
 static void pcm_clock_report(void);
@@ -773,6 +775,10 @@ static __attribute__((noinline)) audio_result sample_clock_reference(unsigned sa
 #ifdef WS63_AUDIO_PCM_SESSION
     control_clock_record *record=&clock_records[sample-1];
     record->parent=parent;record->target=target;record->age_us=(uint32_t)(t-r.observed_us);record->prior=prior;
+    /* Separate actual coarse/TCXO capture; never substitute r.observed_us for
+     * event time or alter normal media admission based on a diagnostic sample.
+     * The private capture API itself enforces live task ownership/freshness. */
+    record->task_clock_result=ws63_native_llcp_task_clock(native_acb,generation,&record->task_clock);
 #else
     print_clock_reference(sample,&parent,&target,(uint32_t)(t-r.observed_us),prior);
     ws63_audio_control_log_map("MAP",sample);
@@ -826,6 +832,14 @@ static void pcm_clock_report(void)
     for(unsigned i=0;i<clock_samples && i<2;i++) {
         const control_clock_record *r=&clock_records[i];
         print_clock_reference(i+1,&r->parent,&r->target,r->age_us,r->prior);
+        const ws63_radio_task_sample *c=&r->task_clock;
+        osal_printk("[AUDIOCTRL] CLOCK_TASK sample=%u generation=%u role=%u result=%d local_tick=%u before_us=%llu after_us=%llu resolution_us=125 quality=uncalibrated irq=0\r\n",
+            i+1,r->parent.reference.generation,r->parent.reference.role,r->task_clock_result,c->local_tick,
+            (unsigned long long)c->before_us,(unsigned long long)c->after_us);
+        osal_printk("[AUDIOCTRL] CLOCK_TASK_REFERENCE sample=%u generation=%u seq=%u event=%u remote=%u local=%u fine=%u interval=%u observed_us=%llu mapped=%u mapped_fine=%u irq=0\r\n",
+            i+1,c->reference.generation,c->reference.sequence,c->reference.event_count,c->reference.remote_tick,
+            c->reference.local_tick,c->reference.local_fine_us,c->reference.interval_ticks,
+            (unsigned long long)c->reference.observed_us,c->remote.coarse,c->remote.fine_us);
     }
     if(clock_observe_failed)
         osal_printk("[AUDIOCTRL] CLOCK_OBSERVATION sample=%u result=%d generation=%u scope=diagnostic-only irq=0\r\n",clock_samples+1,clock_observe_error,generation);

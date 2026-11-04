@@ -128,6 +128,7 @@ def main():
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
                       'pcm_tx_origin_audit':m.get('pcm_tx_origin_audit',False),
                       'pcm_source_credit_audit':m.get('pcm_source_credit_audit',False),
+                      'pcm_radio_task_clock_audit':m.get('pcm_radio_task_clock_audit',False),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),

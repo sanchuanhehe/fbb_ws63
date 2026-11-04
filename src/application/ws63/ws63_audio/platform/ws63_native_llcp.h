@@ -31,6 +31,22 @@ void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
  * latch the radio clock (unsafe while idle) or claim an E2E timing bound. */
 audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
     audio_radio_reference *out);
+/* Actual task/radio capture, NOT the ISR's observation timestamp treated as an
+ * event time. One coarse latch is bracketed by two TCXO reads under IRQ lock.
+ * Exact owner/live binding/fresh real ACB association required. At most256 busy
+ * reads; no idle latch, fine read, retries, allocation or callbacks. Zero TCXO,
+ * backwards time or a bracket wider than1000us fails without changing output.
+ * local_tick is quantized125us; remote is its offset projection through the
+ * retained reference. It is NOT a calibrated TCXO/G map, rate/error bound,
+ * SDU/counter origin or permission to enable nonzero A/R. */
+typedef struct {
+    audio_radio_reference reference;
+    audio_radio_instant remote;
+    uint32_t local_tick;
+    uint64_t before_us,after_us;
+} ws63_radio_task_sample;
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,
+    ws63_radio_task_sample *out);
 /* Private live-parent input to the normal IOB constructor. The two maps are
  * deliberately distinct: LM stores LLCP bits, while IOB's legacy input needs
  * SED bits. Snapshot only supports the audited 1MHz, divisor1 parent subset.

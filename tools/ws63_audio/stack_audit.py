@@ -286,6 +286,13 @@ def audit(build, out):
             'owner_native_collection':base[1:]+native,
             'source_public_poll':base+['audio_ws63_host_poll','audio_poll'],
         }.items()}
+    if 'ws63_native_llcp_task_clock' in available:
+        base=['ws63_audio_control_poll','sample_clock_reference','ws63_native_llcp_task_clock']
+        report['radio_task_clock_paths']={name:path_evidence(rows,path) for name,path in {
+            'coarse_capture':base+['ws63_native_clock_latch'],
+            'reference_projection':base+['audio_radio_unproject'],
+            'publication_latch_frontier':['native_start_admit','ws63_native_clock_latch'],
+        }.items()}
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(__file__, out / 'stack_audit.py')
     print(json.dumps(dict(open_path=report['open_path'], sram_input_bytes=report['memory']['sram_input_bytes']), indent=2))

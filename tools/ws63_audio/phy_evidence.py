@@ -10,7 +10,7 @@ from secure_pcm_evidence import _row, campaign_child_epoch, campaign_boot_epoch,
 from syncword_reference import encode, valid
 from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation,pcm1440_observation,native_rx_flow_observation
 from rx_event_evidence import native_rx_events_observation
-from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation
+from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation,radio_task_clock_observation
 
 
 def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False):
@@ -135,7 +135,7 @@ def main():
             boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
         if b.get('pcm_native_rx_event_observation') is True and boot_data is not None:
             boards[serial]['native_rx_events']=dict(native_rx_events_observation(boot_data,role),selection=selection)
-        if b.get('pcm_tx_counter_window_audit') is True or b.get('pcm_tx_origin_audit') is True:
+        if any(b.get(k) is True for k in ('pcm_tx_counter_window_audit','pcm_tx_origin_audit','pcm_radio_task_clock_audit')):
             # The formal executable profiles STILL admit new=1. A future
             # multi-PDU build must version its metadata/SDU mapping separately.
             child=boards[serial].get('child',{}).get('records',{}).get('child')
@@ -144,13 +144,15 @@ def main():
                     boards[serial]['native_tx_counter']=dict(native_tx_counter_observation(boot_data or b'',1,child['generation']),selection=selection)
                 if b.get('pcm_tx_origin_audit') is True:
                     boards[serial]['native_tx_origin']=dict(native_tx_origin_observation(boot_data or b'',child['generation']),selection=selection)
+                if b.get('pcm_radio_task_clock_audit') is True:
+                    boards[serial]['radio_task_clock']=dict(radio_task_clock_observation(boot_data or b'',child['generation'],role),selection=selection)
                 if b.get('pcm_source_credit_audit') is True:
                     scope=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation count irq','PCM')
                     if scope and scope['parent']==child['generation'] and 0<scope['generation']<2**32:
                         boards[serial]['source_credit']=dict(source_credit_observation(boot_data or b'',child['generation'],scope['generation']),selection=selection)
                     else:boards[serial]['source_credit']={'observation_pass':False,'error':'no owned stream scope','full_acceptance':False}
             else:
-                for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit')):
+                for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
@@ -161,6 +163,8 @@ def main():
         result['tx_origin_pair_observed']=all(b.get('native_tx_origin',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_source_credit_audit') is True for b in expected.values()):
         result['source_credit_pair_integrity']=all(b.get('source_credit',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_radio_task_clock_audit') is True for b in expected.values()):
+        result['radio_task_clock_pair_observed']=all(b.get('radio_task_clock',{}).get('observation_pass',False) for b in boards.values())
     result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
                                       for b in boards.values())
     result['pcm1440_pair_observed']=all(bool(b.get('pcm1440') and b['pcm1440'].get('observation_pass'))
@@ -189,7 +193,7 @@ def main():
     print(json.dumps(result,indent=2))
     raise SystemExit(0 if result['register_pair_pass'] and result['pcm1440_pair_observed'] is not False and
                      result.get('tx_counter_pair_observed',True) and result.get('tx_origin_pair_observed',True) and
-                     result.get('source_credit_pair_integrity',True) else 1)
+                     result.get('source_credit_pair_integrity',True) and result.get('radio_task_clock_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

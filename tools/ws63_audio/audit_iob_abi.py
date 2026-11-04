@@ -18,9 +18,16 @@ def main():
     parser.add_argument('--rom', type=Path, help='optional saved0x100000/0x4c000 ROM dump; read-only, hash pinned')
     parser.add_argument('--layout-elf', type=Path, help='optional candidate ELF: retain EM layout functions and SHA; static evidence, not live configuration')
     parser.add_argument('--high-rate', action='store_true', help='extract pinned MCS conversion table and IOB/IMB field writers; no device access or support claim')
+    parser.add_argument('--clock-only', action='store_true', help='retain only pinned coarse/fine ROM clock functions and symbols; requires --rom, no device access')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.clock_only:
+        if not args.rom or args.layout_elf or args.high_rate:
+            parser.error('--clock-only requires --rom and no other extraction mode')
+        rom=args.rom.read_bytes()
+        if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db':
+            raise RuntimeError('ROM size/hash changed; no clock output created')
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
@@ -28,6 +35,32 @@ def main():
 
     def run(tool, *argv):
         return subprocess.check_output([TOOL/('riscv32-linux-musl-'+tool), *argv])
+
+    if args.clock_only:
+        symbols=ROOT/'src/drivers/chips/ws63/rom_config/acore/acore.sym'
+        text=symbols.read_text()
+        for name,address in (('dts_gle_read_cur_clock','136576'),('dts_gle_read_finecntclock','1365a8')):
+            if not re.search(r'^'+name+r'\s*=\s*0x'+address+r';$',text,re.M):
+                raise RuntimeError('Clock symbol ABI changed')
+        (out/'acore.sym').write_bytes(symbols.read_bytes())
+        commands=[]
+        for label,start,end in [('coarse',0x136576,0x1365a8),('fine',0x1365a8,0x1365d6)]:
+            argv=['-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+                  f'--start-address={start}',f'--stop-address={end}',str(args.rom)]
+            commands.append([str(TOOL/'riscv32-linux-musl-objdump'),*argv])
+            (out/(label+'-clock-rom.asm')).write_bytes(run('objdump',*argv))
+            (out/(label+'-clock-rom.bin')).write_bytes(rom[start-0x100000:end-0x100000])
+        (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+        result={'scope':'pinned ROM clock ABI only; no hardware timing, fine phase interpretation or calibration',
+            'repository':repository_state(),'commands':commands,
+            'inputs':{str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in
+                [args.rom,symbols,TOOL/'riscv32-linux-musl-objdump']},
+            'outputs':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()},
+            'coarse':'0x49001500 request bit31; native unbounded wait; coarse low30bits,125us units from separately verified scheduler ABI',
+            'fine':'same new request then 0x49001504 &127; direction, sub-tick convention and coherent pairing NOT established',
+            'choice':'reuse bounded coarse transaction; bracket it with actual TCXO reads on a validated live owner; never use the ISR observation timestamp as event time',
+            'full_acceptance':False}
+        (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out);return
 
     def obj(name,library=LIB):
         path = out/name

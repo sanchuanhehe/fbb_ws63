@@ -455,6 +455,51 @@ class RetiredCreditGap(unittest.TestCase):
             self.assertFalse(r['integrity_pass']);self.assertEqual(r['witnesses'],[])
 
 
+class RadioTaskClockObservation(unittest.TestCase):
+    @staticmethod
+    def trace(role=0,wrap=False):
+        rows=['[AUDIOCTRL] CLOCK_REPORT generation=7 samples=2 error=0 scope=deferred-after-media-quiet irq=0']
+        for n in (1,2):
+            coarse=((2**30-4000 if wrap else 8000)+(n-1)*8000)%(2**30)
+            local_ref=(coarse-8)%(2**30);remote_ref=(local_ref-500 if role else local_ref)%(2**30)
+            mapped=(coarse*125-(500*125+124 if role else 0))%((2**30)*125)
+            before=n*1000000;seq=n+100;fine=124 if role else 0
+            rows.extend((f'[AUDIOCTRL] CLOCK_TASK sample={n} generation=7 role={role} result=0 local_tick={coarse} before_us={before} after_us={before+3} resolution_us=125 quality=uncalibrated irq=0',
+                f'[AUDIOCTRL] CLOCK_TASK_REFERENCE sample={n} generation=7 seq={seq} event={(65500+(n-1)*100)%65536} remote={remote_ref} local={local_ref} fine={fine} interval=80 observed_us={before-1000} mapped={mapped//125} mapped_fine={mapped%125} irq=0'))
+        return ('\n'.join(rows)+'\n').encode()
+
+    def test_actual_brackets_and_offset_projection_never_grant_calibrated_time(self):
+        from pcm_observation_evidence import radio_task_clock_observation as observe
+        for role in (0,1):
+            for wrap in (False,True):
+                r=observe(self.trace(role,wrap),7,role);self.assertTrue(r['observation_pass'],r)
+                self.assertFalse(r['full_acceptance']);self.assertFalse(r['oscillator_bound_verified'])
+                self.assertEqual(r['elapsed_observation']['coarse_elapsed_us'],1000000)
+                self.assertEqual(r['elapsed_observation']['tcxo_elapsed_window_us'],[999995,1000005])
+                self.assertEqual(r['elapsed_observation']['tcxo_minus_coarse_window_us'],[-130,130])
+                self.assertEqual(r['samples'][0]['capture_width_us'],3)
+                self.assertEqual(r['samples'][1]['reference_age_us'],1003)
+
+    def test_missing_mixed_or_misclassified_clocks_are_not_accepted(self):
+        from pcm_observation_evidence import radio_task_clock_observation as observe
+        raw=self.trace(1)
+        for a,b in ((b'quality=uncalibrated',b'quality=calibrated'),(b'resolution_us=125',b'resolution_us=1'),
+                    (b'CLOCK_TASK sample=1 generation=7',b'CLOCK_TASK sample=1 generation=8'),
+                    (b'samples=2',b'samples=1'),(b'error=0',b'error=-7'),
+                    (b'before_us=1000000',b'before_us=0'),(b'after_us=1000003',b'after_us=999999'),
+                    (b'after_us=1000003',b'after_us=1001001'),(b'observed_us=999000',b'observed_us=899999'),
+                    (b'observed_us=999000',b'observed_us=1000001'),(b'fine=124',b'fine=125'),
+                    (b'local_tick=8000',b'local_tick=1073741824'),(b'mapped=7499',b'mapped=7500'),
+                    (b'role=1',b'role=0'),(b'seq=102',b'seq=101'),(b'event=64',b'event=65500'),
+                    (b'interval=80',b'interval=65536'),(b'irq=0',b'irq=1'),(b'result=0',b'result=-4'),
+                    (b'CLOCK_TASK_REFERENCE sample=1',b'MISSING sample=1')):
+            r=observe(raw.replace(a,b),7,1);self.assertFalse(r['observation_pass'],(a,b));self.assertIsNone(r['elapsed_observation'])
+        for bad in (b'',raw+raw,raw.replace(b'CLOCK_REPORT ',b'MISSING ')):
+            self.assertFalse(observe(bad,7,1)['observation_pass'])
+        for args in ((0,1),(True,1),(7,2),(7,True)):
+            with self.assertRaises(ValueError):observe(raw,*args)
+
+
 class SourceCreditObservation(unittest.TestCase):
     @staticmethod
     def records():

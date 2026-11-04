@@ -19,6 +19,36 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_radio_task_clock_uses_explicit_flag_and_actual_child_owner(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import phy_evidence
+        from test_pcm_observation_evidence import Pcm1440Observation,RadioTaskClockObservation
+        from test_pcm_profile import high_pcm_build
+        for enabled,clock,passed in ((False,'good',True),(True,'good',True),(True,'missing',False),(True,'old-owner',False)):
+            base=high_pcm_build()
+            if enabled:base['pcm_radio_task_clock_audit']=True
+            expected={str(role):dict(base,node=role+1) for role in (0,1)}
+            with tempfile.TemporaryDirectory() as tmp:
+                p=Path(tmp);(p/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
+                for role in (0,1):
+                    data,_,ready=fixture(role)
+                    data=data.replace(ready,ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                        expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode()))
+                    rows=RadioTaskClockObservation.trace(role) if clock!='missing' else b''
+                    if clock=='old-owner':rows=rows.replace(b'generation=7',b'generation=6')
+                    (p/(str(role)+'.uart.bin')).write_bytes(data+Pcm1440Observation.trace(role)+rows)
+                def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
+                output=io.StringIO()
+                with patch('sys.argv',['phy_evidence',tmp]),patch.object(phy_evidence,'campaign_boot_epoch',side_effect=selected), \
+                     patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as e:phy_evidence.main()
+                r=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1)
+                if enabled:self.assertEqual(r['radio_task_clock_pair_observed'],passed)
+                else:self.assertNotIn('radio_task_clock_pair_observed',r)
+                self.assertFalse(r['full_acceptance'])
+
     def test_credit_observation_requires_explicit_manifest_and_owned_stream(self):
         import contextlib,io,json,re,tempfile
         from pathlib import Path
