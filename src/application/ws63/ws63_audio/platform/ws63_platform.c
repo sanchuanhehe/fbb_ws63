@@ -2,6 +2,7 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include "ws63_platform.h"
+static audio_context instance;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
@@ -21,11 +22,12 @@ static audio_result platform_transmit(void *u,uint32_t gen,uint32_t ticket,const
 {
     (void)u;
     if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt())return AUDIO_E_CONTEXT;
-    return audio_session_backend_transmit(&session,gen,ticket,p,n,deadline);
+    uint64_t generated=0;
+    audio_result r=audio_backend_tx_origin(&instance,gen,ticket,&generated);
+    return r!=AUDIO_OK?r:audio_session_backend_transmit_origin(&session,gen,ticket,p,n,generated,deadline);
 }
 #endif
 
-static audio_context instance;
 static uint8_t initialized;
 static uintptr_t platform_lock(void *user) { (void)user; return osal_irq_lock(); }
 static void platform_unlock(void *user, uintptr_t key) { (void)user; osal_irq_restore((unsigned int)key); }

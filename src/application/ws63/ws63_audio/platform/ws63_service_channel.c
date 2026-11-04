@@ -200,15 +200,22 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     s->transmitting=1;s->tx_started_generation=generation;s->tx_startup_count=0;
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
-audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
-    const uint8_t *p,uint16_t n,uint64_t deadline)
+static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline,int known)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(generation!=s->stream_generation)return AUDIO_E_STALE;
     if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
     if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
-    return ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
+    return known?ws63_native_tx_submit_origin(s->native.handle,s->generation,ticket,p,n,generation,generated,deadline):
+        ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
 }
+audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t gen,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t deadline)
+{ return submit(s,gen,ticket,p,n,0,deadline,0); }
+audio_result ws63_service_channel_submit_origin(ws63_service_channel *s,uint32_t gen,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline)
+{ return submit(s,gen,ticket,p,n,generated,deadline,1); }
 static audio_result tx_completions(ws63_service_channel *s)
 {
     if(!s->tx_open)return AUDIO_OK;

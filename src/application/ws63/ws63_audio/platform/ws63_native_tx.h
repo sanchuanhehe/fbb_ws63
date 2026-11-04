@@ -16,6 +16,10 @@ typedef struct {
     uint64_t packet_counter;
     uint64_t wire_counter;
     uint64_t submitted_us,programmed_us,returned_us,collected_us;
+    uint64_t generated_us; /* Source-local application timestamp, no calibration. */
+    uint64_t deadline_us; /* Exact accepted software expiry, not native flush/ACK. */
+    uint32_t source_generation; /* Public stream, distinct from native parent. */
+    uint8_t generated_valid; /* Legacy private PDU submit leaves this0. */
     uint16_t status8,status10,length;
     uint16_t programmed_status8;
     uint32_t retire_pc; /* Native return address; resolve against this ELF. */
@@ -81,6 +85,10 @@ audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,
  * one credit until a real native return/cancellation is collected in task. */
 audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *data,uint16_t length,uint64_t deadline_us);
+/* Exact sideband source identity, copied with the owned PDU. Does not alter
+ * PCM bytes, assign a collection window, or treat submit time as generation. */
+audio_result ws63_native_tx_submit_origin(uint16_t handle,uint32_t generation,uint32_t ticket,
+    const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us);
 audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native_tx_result *out);
 /* STOP keeps the associated IOB and its fixed pool alive. pause atomically
  * rejects new submissions and cancels QUEUED copies, never INFLIGHT nodes.

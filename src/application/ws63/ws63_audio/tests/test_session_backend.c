@@ -84,6 +84,12 @@ audio_result audio_service_session_pcm_submit(uint32_t gen,uint32_t ticket,const
     assert(!irq && !depth && gen==observation.stream_generation && observation.streaming==3 && n==TEST_PCM_BYTES && deadline>now);
     memcpy(native_copy,p,n);native_ticket=ticket;native_generation=gen;++native_submitted;return AUDIO_OK;
 }
+audio_result audio_service_session_pcm_submit_origin(uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint64_t generated,uint64_t deadline)
+{
+    assert(generated<=now && generated<deadline);
+    return audio_service_session_pcm_submit(gen,ticket,p,n,deadline);
+}
 audio_result audio_service_session_pcm_source_origin(uint32_t gen,uint64_t *origin,uint64_t *producer)
 { assert(gen==context->generation);*origin=now+TEST_PCM_PERIOD/2u;*producer=now;return AUDIO_OK; }
 static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }

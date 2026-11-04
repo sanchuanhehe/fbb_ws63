@@ -2876,3 +2876,5 @@ PCM标准配置表示层：
   C模型另覆盖双PDU、重复调用／credit回收、暂停恢复、32/39bit边界、错配、安全及
   停止／重配置回滚。模型不算多SDU RF、所有nonce或端到端验收。详见
   docs/ws63_audio/native-tx-counter-window.md；原始结果保存在artifacts/ws63-audio/。
+
+PCM source timing: pcm_observation_evidence.py / phy_evidence.py validate four task-side SOURCE_SCHEDULE/SOURCE_SAMPLE/TX_ORIGIN/TX_STARTUP witnesses only when pcm_tx_origin_audit is explicit in both builds. Read-only offline UART/manifest input -> JSON; no flash/reset. See docs/ws63_audio/pcm-source-origin.md; generated_us is a post-generator local TCXO observation, never cross-board calibrated latency.

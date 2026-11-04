@@ -96,8 +96,8 @@ audio_result audio_get_streams(audio_context *c, audio_stream_handle *tx, audio_
     unlock(c,k); return AUDIO_OK;
 }
 
-audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *pcm,
-                          uint16_t length, uint64_t generated, uint32_t *ticket)
+static audio_result submit(audio_context *c, audio_stream_handle h, const void *pcm,
+    uint16_t length,uint64_t generated,uint64_t deadline,int fixed_default,uint32_t *ticket)
 {
     if (!c || !pcm || !ticket) { return AUDIO_E_ARGUMENT; }
     if (isr(c)) { return AUDIO_E_CONTEXT; }
@@ -108,6 +108,9 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
     else if (c->state != AUDIO_STREAMING || c->pending || c->backend_fault) { r = AUDIO_E_STATE; }
     else if (length != c->format.sdu_bytes || length>AUDIO_MAX_SDU) { r = AUDIO_E_ARGUMENT; }
     else if (generated > t || t-generated >= 100000) { r = AUDIO_E_TIMEOUT; }
+    else if (fixed_default && generated>UINT64_MAX-100000u) { r=AUDIO_E_RESOURCE; }
+    else if (!fixed_default && (deadline<=generated || deadline-generated>100000u)) { r=AUDIO_E_ARGUMENT; }
+    else if (!fixed_default && deadline<=t) { r=AUDIO_E_TIMEOUT; }
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
     else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
     else if (c->ticket == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
@@ -117,7 +120,8 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
             if (s->state) { continue; }
             memcpy(s->data, pcm, length);
             s->state = 1; s->ticket = ++c->ticket; s->generation = c->generation;
-            s->deadline_us = generated+100000;s->submitted_us=t; *ticket = s->ticket;
+            s->deadline_us = fixed_default?generated+100000:deadline;
+            s->submitted_us=t;s->generated_us=generated; *ticket = s->ticket;
             c->stats.credits--; c->stats.submitted++; c->stats.tx_used++;
             if (c->stats.tx_used > c->stats.tx_high_water) { c->stats.tx_high_water = c->stats.tx_used; }
             break;
@@ -127,7 +131,26 @@ audio_result audio_submit(audio_context *c, audio_stream_handle h, const void *p
     if(r==AUDIO_OK && c->backend.notify_submit)c->backend.notify_submit(c->backend.user);
     return r;
 }
+audio_result audio_submit(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,uint64_t generated,uint32_t *ticket)
+{ return submit(c,h,p,n,generated,0,1,ticket); }
+audio_result audio_submit_before(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,
+    uint64_t generated,uint64_t deadline,uint32_t *ticket)
+{ return submit(c,h,p,n,generated,deadline,0,ticket); }
 
+audio_result audio_backend_tx_origin(audio_context *c,uint32_t gen,uint32_t ticket,uint64_t *generated)
+{
+    if(!c || !gen || !ticket || !generated)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result result=AUDIO_E_STATE;
+    if(gen!=c->generation)result=AUDIO_E_STALE;
+    else if(c->polling && c->state==AUDIO_STREAMING && !c->pending && !c->backend_fault) {
+        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state==2 &&
+            c->tx[i].generation==gen && c->tx[i].ticket==ticket) {
+            *generated=c->tx[i].generated_us;result=AUDIO_OK;break;
+        }
+    }
+    unlock(c,k);return result;
+}
 audio_result audio_backend_complete(audio_context *c, uint32_t gen, uint32_t token, audio_result r)
 {
     if (!c) { return AUDIO_E_ARGUMENT; }

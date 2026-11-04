@@ -626,4 +626,44 @@ class StartupTiming(unittest.TestCase):
             self.assertFalse(startup_timing_observation(bad)['pass'])
 
 
+class SourceOrigin(unittest.TestCase):
+    @staticmethod
+    def trace():
+        rows=[]
+        for i in range(4):
+            scheduled=i*10000;generated=scheduled+1250
+            common=f'slot={i} generation=9 ticket={i+1} index={i}'
+            rows.extend((
+                f'[AUDIOPCM] SOURCE_SAMPLE {common} generated_us={generated} before_us={generated+2} accepted_us={generated+10} irq=0',
+                f'[AUDIOPCM] SOURCE_SCHEDULE {common} scheduled_us={scheduled} generated_us={generated} deadline_us={scheduled+100000} irq=0',
+                f'[AUDIOPCM] TX_ORIGIN slot={i} generation=2 source_generation=9 ticket={i+1} valid=1 generated_us={generated} deadline_us={scheduled+100000} submitted_us={generated+5} programmed_us={generated+30} irq=0',
+                f'[AUDIOPCM] TX_STARTUP slot={i} parent=2 generation=9 ticket={i+1} submitted_us={generated+5} programmed_us={generated+30} irq=0'))
+        return ('\n'.join(rows)+'\n').encode()
+
+    def test_exact_observation_distinct_generation_and_preempted_return(self):
+        from pcm_observation_evidence import native_tx_origin_observation as observe
+        r=observe(self.trace(),2)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['samples'][0]['scheduled_to_completion_observation_us'],1250)
+        # Timestamp zero remains a valid source observation, not "unknown".
+        raw=self.trace().replace(b'generated_us=1250 ',b'generated_us=0 ')
+        self.assertTrue(observe(raw,2)['observation_pass'])
+
+    def test_missing_mixed_or_extended_expiry_fails(self):
+        from pcm_observation_evidence import native_tx_origin_observation as observe
+        raw=self.trace()
+        for a,b in ((b'source_generation=9',b'source_generation=2'),
+                    (b'valid=1',b'valid=0'),(b'parent=2',b'parent=3'),
+                    (b'generated_us=1250',b'generated_us=1251'),
+                    (b'index=1',b'index=-1'),(b'irq=0',b'irq=1'),
+                    (b'deadline_us=100000',b'deadline_us=101250'),
+                    (b'scheduled_us=0',b'scheduled_us=2000'),
+                    (b'programmed_us=1280',b'programmed_us=100000'),
+                    (b'SOURCE_SCHEDULE slot=3',b'MISSING slot=3')):
+            self.assertFalse(observe(raw.replace(a,b,1),2)['observation_pass'],(a,b))
+        for bad in (b'',raw+raw):self.assertFalse(observe(bad,2)['observation_pass'])
+        for generation in (True,0,-1,2**32):
+            with self.assertRaises(ValueError):observe(raw,generation)
+
+
 if __name__=='__main__':unittest.main()

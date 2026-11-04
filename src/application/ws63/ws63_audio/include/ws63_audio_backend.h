@@ -57,6 +57,17 @@ audio_result audio_backend_complete(audio_context *ctx, uint32_t generation, uin
                                      audio_result result);
 audio_result audio_backend_tx_done(audio_context *ctx, uint32_t generation, uint32_t ticket,
                                     audio_result result);
+/* Read the exact application-provided generation time at the backend's
+ * transmit boundary, while that pool copy is borrowed/in-flight. Never infer
+ * it from a deadline or admission clock. Task-only, output unchanged on error;
+ * not a source-clock calibration or permission to retain a new reference. */
+audio_result audio_backend_tx_origin(audio_context *,uint32_t generation,uint32_t ticket,
+    uint64_t *generated_us);
+/* Internal endpoint scheduling: preserve an earlier absolute expiry while
+ * supplying the actual observed generation-complete time. Cannot extend the
+ * public100ms bound; all ordinary copy/admission/ownership rules still apply. */
+audio_result audio_submit_before(audio_context *,audio_stream_handle,const void *,uint16_t,
+    uint64_t generated_us,uint64_t deadline_us,uint32_t *ticket);
 audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle stream,
                                     const uint8_t *pcm, const audio_rx_info *info);
 /* Latch a real asynchronous backend failure. Worker emits the fault; native

@@ -19,6 +19,31 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_explicit_origin_audit_requires_exact_observations(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import phy_evidence
+        from test_pcm_observation_evidence import Pcm1440Observation,SourceOrigin
+        from test_pcm_profile import high_pcm_build
+        base=dict(high_pcm_build(),pcm_tx_origin_audit=True)
+        expected={str(role):dict(base,node=role+1) for role in (0,1)}
+        for origin,passed in ((SourceOrigin.trace().replace(b'generation=2 ',b'generation=7 ').replace(b'parent=2 ',b'parent=7 '),True),(b'',False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp);(path/'campaign.json').write_text(json.dumps({'expected_boards':expected}))
+                for role in (0,1):
+                    data,_,ready=fixture(role)
+                    data=data.replace(ready,ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                        expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode()))
+                    (path/(str(role)+'.uart.bin')).write_bytes(data+Pcm1440Observation.trace(role)+origin)
+                def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
+                output=io.StringIO()
+                with patch('sys.argv',['phy_evidence',tmp]),patch.object(phy_evidence,'campaign_boot_epoch',side_effect=selected), \
+                     patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as e:phy_evidence.main()
+                r=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1)
+                self.assertEqual(r['tx_origin_pair_observed'],passed);self.assertFalse(r['full_acceptance'])
+
     def test_explicit_counter_window_needs_owned_generation_and_real_rows(self):
         import contextlib,io,json,tempfile
         from pathlib import Path

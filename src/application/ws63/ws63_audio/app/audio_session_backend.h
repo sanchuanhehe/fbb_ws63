@@ -17,6 +17,7 @@ typedef struct {
 audio_result audio_session_backend_attach(audio_session_backend *,audio_context *,uint8_t role,int initiator);
 audio_result audio_session_backend_request(void *,audio_operation,uint32_t,uint32_t,const audio_pcm_format *);
 audio_result audio_session_backend_transmit(void *,uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t);
+audio_result audio_session_backend_transmit_origin(void *,uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t,uint64_t);
 audio_result audio_session_backend_poll(audio_session_backend *);
 audio_result audio_session_backend_follow(audio_session_backend *,int enable);
 audio_result audio_session_backend_peer_format(audio_session_backend *,audio_pcm_format *);

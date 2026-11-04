@@ -259,13 +259,15 @@ audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint32_t perio
     if(r==AUDIO_OK) { *origin=due;*producer=path.producer_us; }
     osal_irq_restore(k);return r;
 }
-audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,uint64_t deadline)
+static audio_result submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
+    uint32_t source_generation,uint64_t generated,uint64_t deadline)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
     if(r==AUDIO_OK && (!ticket || !data || !len || len>path.maximum)) r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
     if(r==AUDIO_OK && path.paused)r=AUDIO_E_STATE;
     if(r==AUDIO_OK && !security_ok(path.env,h,gen)) r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && source_generation && (generated>uapi_tcxo_get_us() || generated>=deadline))r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && (deadline<=uapi_tcxo_get_us() || deadline<=path.not_before)) r=AUDIO_E_TIMEOUT;
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
@@ -279,10 +281,21 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const
         volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
         for(unsigned n=0;n<len;n++) dst[n]=data[n];
         s->result=(ws63_native_tx_result){.generation=gen,.ticket=ticket,.length=len};
+        s->result.source_generation=source_generation;s->result.generated_us=generated;
+        s->result.deadline_us=deadline;
+        s->result.generated_valid=(uint8_t)(source_generation!=0);
         s->result.submitted_us=uapi_tcxo_get_us();
         s->deadline=deadline;s->order=++path.order;s->state=QUEUED;++path.stats.submitted;
     }
     osal_irq_restore(k);return r;
+}
+audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
+{ return submit(h,gen,ticket,p,n,0,0,deadline); }
+audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint32_t source_generation,uint64_t generated,uint64_t deadline)
+{
+    if(!source_generation)return AUDIO_E_ARGUMENT;
+    return submit(h,gen,ticket,p,n,source_generation,generated,deadline);
 }
 /* IRQ-serialized private FT1/step1 window. Native START installs the SED base
  * before incrementing env164; update_dataid subsequently uses the post-increment

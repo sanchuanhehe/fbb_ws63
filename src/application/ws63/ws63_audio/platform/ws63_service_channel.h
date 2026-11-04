@@ -85,4 +85,6 @@ audio_result ws63_service_channel_media(ws63_service_channel *,uint32_t,const au
 audio_result ws63_service_channel_source_start(ws63_service_channel *,uint32_t);
 audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t);
+audio_result ws63_service_channel_submit_origin(ws63_service_channel *,uint32_t,uint32_t,
+    const uint8_t *,uint16_t,uint64_t generated_us,uint64_t deadline_us);
 #endif

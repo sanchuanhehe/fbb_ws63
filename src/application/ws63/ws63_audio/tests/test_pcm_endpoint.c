@@ -5,8 +5,11 @@
 #include <stdarg.h>
 #include <string.h>
 int osal_printk(const char *,...);
+static audio_result delayed_generate(const audio_pcm_format *,audio_pcm_pattern,uint32_t,uint64_t,uint8_t *,size_t);
+#define audio_pcm_generate_frame delayed_generate
 #define WS63_AUDIO_SERVICE_CHANNEL 1
 #include "../app/audio_pcm_endpoint.c"
+#undef audio_pcm_generate_frame
 #ifndef TEST_PCM_INTERVAL_US
 #define TEST_PCM_INTERVAL_US 10000u
 #endif
@@ -15,6 +18,14 @@ int osal_printk(const char *,...);
 #endif
 static audio_context core;
 static uint64_t clock_us;
+static uint64_t generation_delay;
+static audio_result delayed_generate(const audio_pcm_format *f,audio_pcm_pattern pattern,uint32_t seed,
+    uint64_t first,uint8_t *out,size_t capacity)
+{
+    audio_result r=audio_pcm_generate_frame(f,pattern,seed,first,out,capacity);
+    if(r==AUDIO_OK)clock_us+=generation_delay;
+    return r;
+}
 static uint32_t deadline_gen;
 static uint64_t deadline_due;
 static unsigned deadline_active,deadline_stuck;
@@ -580,6 +591,18 @@ static void compact_endpoint_patterns(void)
         }
     }
 }
+static void actual_generation_observation(void)
+{
+    init(1);uint64_t planned=endpoint.origin;
+    clock_us=planned+1000;generation_delay=250;
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.submitted==1);
+    generation_delay=0;
+    assert(endpoint.source_samples[0].scheduled==planned &&
+        endpoint.source_samples[0].generated==planned+1250 &&
+        endpoint.source_samples[0].before==planned+1250);
+    assert(core.tx[0].generated_us==planned+1250 && core.tx[0].deadline_us==planned+100000);
+    assert(audio_poll(&core)==AUDIO_OK);
+}
 int main(void)
 {
     compact_endpoint_patterns();
@@ -587,6 +610,7 @@ int main(void)
     rx_before_local_source(1);rx_before_local_source(2);
     report_capacity();
     initial_source_alignment();
+    actual_generation_observation();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);
     assert(audio_pcm_endpoint_received_frames(1)==0 && endpoint.session==1);

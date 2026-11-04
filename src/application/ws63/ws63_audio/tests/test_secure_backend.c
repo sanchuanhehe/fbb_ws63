@@ -50,9 +50,12 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"queued-rx"))media.receive(media.user,(audio_stream_handle){h.generation,2},pcm,&info);
         security_result=AUDIO_E_SECURITY;
         if(!strcmp(mode,"transmit")) {
-            assert(context->backend.transmit(context->backend.user,h.generation,777,pcm,
-                sizeof(pcm),now+10000)==AUDIO_E_SECURITY);
-            assert(native_submitted==1);
+            /* Exercise a real borrowed TX slot. A direct call with a made-up
+             * ticket is now rejected before dispatch/origin lookup. */
+            uint32_t rejected=0;
+            assert(audio_submit(context,h,pcm,sizeof(pcm),now,&rejected)==AUDIO_OK && rejected!=ticket);
+            (void)audio_poll(context); /* bypass coordinator poll: test the TX security gate */
+            assert(native_submitted==1 && audio_backend_failure(context)==AUDIO_E_SECURITY);
         }
         if(!strcmp(mode,"rx"))media.receive(media.user,(audio_stream_handle){h.generation,2},pcm,&info);
         /* Native completion still returns the accepted slot after security

@@ -6,6 +6,54 @@ from lifecycle_evidence import pcm_pdu_digest
 PLAYOUT_REASONS='age order gap spacing cursor phase bounds argument'.split()
 
 
+def native_tx_origin_observation(data,generation):
+    """Four exact local source observations; no cross-board time conversion."""
+    from secure_pcm_evidence import _row
+    if type(generation) is not int or not 0<generation<2**32:
+        raise ValueError('explicit owned native generation required')
+    fields={
+        'TX_ORIGIN':'slot generation source_generation ticket valid generated_us deadline_us submitted_us programmed_us irq',
+        'SOURCE_SAMPLE':'slot generation ticket index generated_us before_us accepted_us irq',
+        'SOURCE_SCHEDULE':'slot generation ticket index scheduled_us generated_us deadline_us irq',
+        'TX_STARTUP':'slot parent generation ticket submitted_us programmed_us irq'}
+    groups={};checks={'four_unique_records':True,'owned_identities':False,
+        'exact_source_observation':False,'local_time_order':False,'unchanged_nominal_expiry':False}
+    for name,names in fields.items():
+        rows=re.findall(rb'^\[AUDIOPCM\] '+name.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
+        parsed=[_row(b'[AUDIOPCM] '+name.encode()+b' '+row+b'\n',name,names,'PCM') for row in rows]
+        valid=(len(rows)==data.count(b'[AUDIOPCM] '+name.encode()+b' ')==4 and
+            all(r is not None for r in parsed) and
+            [r['slot'] for r in parsed]==list(range(4)) and len({r['ticket'] for r in parsed})==4)
+        checks['four_unique_records'] &= valid
+        groups[name]=parsed
+    samples=[]
+    if checks['four_unique_records']:
+        identities=exact=order=expiry=True
+        for o,s,c,t in zip(*(groups[k] for k in fields)):
+            identities &= (o['generation']==t['parent']==generation and
+                0<o['source_generation']==s['generation']==c['generation']==t['generation']<2**32 and
+                0<o['ticket']==s['ticket']==c['ticket']==t['ticket']<2**32 and
+                0<=s['index']==c['index']<2**32 and o['valid']==1 and
+                o['irq']==s['irq']==c['irq']==t['irq']==0)
+            exact &= (o['generated_us']==s['generated_us']==c['generated_us'] and
+                o['submitted_us']==t['submitted_us'] and o['programmed_us']==t['programmed_us'])
+            # Dispatch may preempt the submitting task before it observes the
+            # API return. Do not invent accepted<=native-submitted ordering.
+            order &= (all(0<=v<2**64 for r in (o,s,c,t) for k,v in r.items() if k.endswith('_us')) and
+                c['scheduled_us']<=s['generated_us']<=s['before_us']<=s['accepted_us'] and
+                o['generated_us']<=o['submitted_us']<=o['programmed_us']<o['deadline_us'])
+            expiry &= o['deadline_us']==c['deadline_us']==c['scheduled_us']+100000
+            samples.append({'ticket':o['ticket'],'source_generation':o['source_generation'],
+                'scheduled_to_completion_observation_us':s['generated_us']-c['scheduled_us'],
+                'completion_observation_to_native_submit_us':o['submitted_us']-o['generated_us'],
+                'completion_observation_to_program_us':o['programmed_us']-o['generated_us']})
+        checks.update(owned_identities=identities,exact_source_observation=exact,
+            local_time_order=order,unchanged_nominal_expiry=expiry)
+    return {'scope':'four task-side exact source-generation observations and original nominal expiry; post-generator clock read may include preemption, NOT generator CPU duration, radio calibration or end-to-end latency',
+        'observation_pass':all(checks.values()),'checks':checks,'records':groups,
+        'samples':samples,'full_acceptance':False}
+
+
 def native_tx_counter_observation(data,new_packets,generation):
     """Normal-lifetime private counter window; NOT nonce/RF/application proof."""
     from secure_pcm_evidence import _row

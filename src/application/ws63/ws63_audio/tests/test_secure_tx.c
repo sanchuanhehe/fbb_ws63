@@ -23,9 +23,10 @@ int main(void)
     mic=1;security_loss_at=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     uint8_t data[320];memset(data,0x63,sizeof(data));
-    assert(ws63_native_tx_submit(1,11,1,data,320,10000)==AUDIO_OK);
+    assert(ws63_native_tx_submit_origin(1,11,1,data,320,22,1000,10000)==AUDIO_OK);
     program();returned(0x80,0);ws63_native_tx_result r;
-    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_TX_UNCONFIRMED);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_TX_UNCONFIRMED &&
+        r.generated_valid && r.generated_us==1000 && r.source_generation==22);
     assert(ws63_native_tx_submit(1,11,2,data,320,10000)==AUDIO_OK);
     private_health=AUDIO_E_SECURITY;program();
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_SECURITY && !r.raw_valid);

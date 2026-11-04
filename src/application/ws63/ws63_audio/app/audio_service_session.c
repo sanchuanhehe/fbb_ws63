@@ -663,6 +663,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             (unsigned long long)r->packet_counter,(unsigned long long)r->wire_counter,r->native_event,
             (unsigned long long)r->submitted_us,(unsigned long long)r->programmed_us,
             (unsigned long long)r->returned_us,(unsigned long long)r->collected_us,r->result,osal_in_interrupt());
+        osal_printk("[AUDIOPCM] TX_ORIGIN slot=%u generation=%u source_generation=%u ticket=%u valid=%u generated_us=%llu deadline_us=%llu submitted_us=%llu programmed_us=%llu irq=%d\r\n",
+            i,r->generation,r->source_generation,r->ticket,r->generated_valid,
+            (unsigned long long)r->generated_us,(unsigned long long)r->deadline_us,(unsigned long long)r->submitted_us,
+            (unsigned long long)r->programmed_us,osal_in_interrupt());
     }
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
@@ -925,6 +929,9 @@ audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
 { return ws63_service_channel_submit(&channel,generation,ticket,p,n,deadline); }
+audio_result audio_service_session_pcm_submit_origin(uint32_t generation,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline)
+{ return ws63_service_channel_submit_origin(&channel,generation,ticket,p,n,generated,deadline); }
 audio_result audio_service_session_observe(audio_session_observation *out)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

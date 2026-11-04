@@ -154,7 +154,7 @@ class AuthEvidence(unittest.TestCase):
             'ws63_native_iob_secure':['crypto_live'],
             'audio_session_backend_attach':['audio_service_session_security_ready'],
             'audio_session_backend_request':['audio_service_session_security_ready'],
-            'audio_session_backend_transmit':['audio_service_session_security_ready'],
+            'audio_session_backend_transmit_origin':['audio_service_session_security_ready'],
             'audio_session_backend_poll':['audio_service_session_security_ready'],
             'audio_service_session_security_ready':['ws63_parent_crypto_ready'],
             'audio_service_session_parent_prepare':['ws63_parent_crypto_ready'],

@@ -487,3 +487,5 @@ counter faults0；两域差1/4原始计数及4CRC每端独立核对。所列资�
 FAIL/TX UNCONFIRMED不变。已安装G301=node1/T305=node2且PCM正常停止。新双PDU/
 故障路径仍仅模型，未真机开放；下一步标准收集/交付时间、两SDU/RX/flush及实际
 planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 PCM源时间输入修复：区分绝对计划与生成后TCXO观测，保持计划+100ms旧期限；真实Host dispatch按ticket/流代次传到原生结果，旧诊断unknown。默认178/大池179 ASan+UBSan及121工具测试通过，两SDK与实际新路径/安全门审计通过；尚未烧录。标准A/R执行、逐业务预算与AUTO仍未完成，详见pcm-source-origin.md；goal ACTIVE。

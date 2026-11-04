@@ -102,14 +102,14 @@ typedef struct {
     uint32_t bad_rx,bad_consume;
     bad_pcm_sample bad_samples[2];
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
-    /* Diagnostic endpoint only: bounded local source observations. The first
-     * four successful submissions add one TCXO read each, no wait or retry. */
+    /* Diagnostic endpoint: observed completion is separate from the absolute
+     * source schedule. Bounded metadata only, no wait/retry or PCM wire header. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
     uint32_t source_sample_count;
     uint32_t source_reject_count;
     source_reject_sample source_rejects[8];
-    struct { uint64_t generated,before,accepted;uint32_t ticket,index; } source_samples[4];
+    struct { uint64_t generated,before,accepted,scheduled,deadline;uint32_t ticket,index; } source_samples[4];
     struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
     /* START callback opens the duplex capture window. TX source alignment may
      * move origin into the future; valid peer RX does not wait for local TX. */
@@ -133,7 +133,7 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
-static void source_reject_record(uint32_t index,uint64_t attempted,audio_result result)
+static void source_reject_record(uint32_t index,uint64_t generated,uint64_t attempted,audio_result result)
 {
     /* Observational only: keep the original result, source cadence and timers.
      * At most eight samples per endpoint lifetime, after rejected attempts.
@@ -143,7 +143,7 @@ static void source_reject_record(uint32_t index,uint64_t attempted,audio_result 
     source_reject_sample *s=&endpoint.source_rejects[endpoint.source_reject_count++];
     memset(s,0,sizeof(*s));s->generation=endpoint.tx.generation;s->index=index;
     s->period=endpoint.format.interval_us;s->result=result;s->attempted=attempted;
-    s->generated=endpoint.origin+(uint64_t)index*s->period;
+    s->generated=generated;
     audio_get_stats(endpoint.context,&endpoint_stats);
     s->used=endpoint_stats.tx_used;s->credits=endpoint_stats.credits;
     s->reference_result=audio_ws63_host_source_origin(s->generation,&s->due,&s->producer);
@@ -637,11 +637,16 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->source_polls,e->source_attempts,e->skip_events,e->skip_records,
         (unsigned long long)e->poll_gap_max,(unsigned long long)e->phase_sum,
         (unsigned long long)e->phase_max,e->irq);
-    for(unsigned i=0;i<e->source_sample_count;i++)
+    for(unsigned i=0;i<e->source_sample_count;i++) {
         osal_printk("[%s] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",prefix,
             i,e->tx.generation,e->source_samples[i].ticket,e->source_samples[i].index,
             (unsigned long long)e->source_samples[i].generated,(unsigned long long)e->source_samples[i].before,
             (unsigned long long)e->source_samples[i].accepted);
+        osal_printk("[%s] SOURCE_SCHEDULE slot=%u generation=%u ticket=%u index=%u scheduled_us=%llu generated_us=%llu deadline_us=%llu irq=0\r\n",
+            prefix,i,e->tx.generation,e->source_samples[i].ticket,e->source_samples[i].index,
+            (unsigned long long)e->source_samples[i].scheduled,(unsigned long long)e->source_samples[i].generated,
+            (unsigned long long)e->source_samples[i].deadline);
+    }
     osal_printk("[%s] SOURCE_ORIGIN generation=%u producer_us=%llu origin_us=%llu pending=%u waiting=%u period_us=%u lead_us=%u irq=0\r\n",prefix,
         e->tx.generation,(unsigned long long)e->source_producer_us,
         (unsigned long long)e->origin,e->source_alignment_pending,e->source_origin_wait,e->format.interval_us,ws63_pcm_source_lead_us(e->format.interval_us));
@@ -946,12 +951,17 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         uint64_t generate_enter=uapi_tcxo_get_us();
 #endif
         audio_result r=source_pcm_frame(index);
-#ifdef WS63_AUDIO_PCM_GPIO_TRACE
         uint64_t generate_done=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_GPIO_TRACE
         if(r==AUDIO_OK)ws63_pcm_gpio_generated(endpoint.tx.generation,index,generate_enter,generate_done);
-        uint64_t submit_before=uapi_tcxo_get_us();
 #endif
-        if(r==AUDIO_OK)r=audio_submit(endpoint.context,endpoint.tx,endpoint_pcm,bytes,endpoint.origin+(uint64_t)index*endpoint.format.interval_us,&ticket);
+        uint64_t submit_before=uapi_tcxo_get_us();
+        uint64_t scheduled=endpoint.origin+(uint64_t)index*endpoint.format.interval_us;
+        /* Keep the old nominal expiry. Correcting generation metadata must
+         * not revive an old frame or postpone its existing100ms deadline. */
+        if(r==AUDIO_OK && scheduled>UINT64_MAX-100000u)r=AUDIO_E_RESOURCE;
+        if(r==AUDIO_OK)r=audio_submit_before(endpoint.context,endpoint.tx,endpoint_pcm,bytes,
+            generate_done,scheduled+100000u,&ticket);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         ws63_pcm_gpio_submitted(endpoint.tx.generation,index,ticket,r,submit_before,uapi_tcxo_get_us());
 #endif
@@ -960,8 +970,10 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             if(endpoint.source_sample_count<4) {
                 unsigned slot=endpoint.source_sample_count++;
                 endpoint.source_samples[slot].ticket=ticket;endpoint.source_samples[slot].index=index;
-                endpoint.source_samples[slot].generated=endpoint.origin+(uint64_t)index*endpoint.format.interval_us;
-                endpoint.source_samples[slot].before=now;
+                endpoint.source_samples[slot].generated=generate_done;
+                endpoint.source_samples[slot].before=submit_before;
+                endpoint.source_samples[slot].scheduled=scheduled;
+                endpoint.source_samples[slot].deadline=scheduled+100000u;
                 endpoint.source_samples[slot].accepted=uapi_tcxo_get_us();
             }
         }
@@ -975,7 +987,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             default:endpoint.fault=r;break;
             }
             ++endpoint.rejected;
-            source_reject_record(index,now,r);
+            source_reject_record(index,generate_done,submit_before,r);
         }
         audio_result arm=!endpoint.fault?
             arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):

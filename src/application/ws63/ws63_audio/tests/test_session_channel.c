@@ -542,7 +542,8 @@ int main(void)
     assert(!channel.transmitting);
     assert(audio_service_session_remote_result()==AUDIO_OK && channel.transmitting && owner.streaming==3);
     assert(audio_service_session_pcm_submit(100,1,pcm,320,now+10000)==AUDIO_E_STALE);
-    assert(audio_service_session_pcm_submit(101,1,pcm,320,now+10000)==AUDIO_OK);
+    assert(audio_service_session_pcm_submit_origin(101,1,pcm,320,now-37,now+10000)==AUDIO_OK);
+    assert(tx_origin_stream==101 && tx_origin_parent==channel.generation && tx_origin_us==now-37);
     uint64_t origin=0,producer=0;
     assert(audio_service_session_pcm_source_origin(100,&origin,&producer)==AUDIO_E_STALE && !source_phase_calls);
     irq=1;assert(audio_service_session_pcm_source_origin(101,&origin,&producer)==AUDIO_E_CONTEXT);irq=0;

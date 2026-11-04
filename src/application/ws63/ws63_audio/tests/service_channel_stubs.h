@@ -101,6 +101,16 @@ audio_result ws63_native_tx_submit(uint16_t h,uint32_t g,uint32_t ticket,const u
     if(tx_inflight)return AUDIO_E_NO_CREDIT;
     tx_inflight=1;tx_ticket=ticket;return AUDIO_OK;
 }
+static uint32_t tx_origin_parent,tx_origin_stream;
+static uint64_t tx_origin_us;
+audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t g,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint32_t source,uint64_t generated,uint64_t deadline)
+{
+    assert(source && generated<=now && generated<deadline);
+    audio_result r=ws63_native_tx_submit(h,g,ticket,p,n,deadline);
+    if(r==AUDIO_OK) { tx_origin_parent=g;tx_origin_stream=source;tx_origin_us=generated; }
+    return r;
+}
 audio_result ws63_native_tx_close(uint16_t h,uint32_t g)
 { assert(h==3 && g && retired);++tx_closes;tx_live=0;return AUDIO_OK; }
 static ws63_native_tx_stats retained_tx_stats;

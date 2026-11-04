@@ -394,6 +394,27 @@ static void two_credit_source_phase(void)
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2);
     retired_close();live=present=1;clock_us=1000;p16(env+100,80);
 }
+static void source_origin_metadata(void)
+{
+    live=present=1;clock_us=5000;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit_origin(1,11,1,data,320,0,4321,20000)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_submit_origin(1,11,1,data,320,99,5001,20000)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_submit_origin(1,11,1,data,320,99,5000,5000)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_submit_origin(1,11,1,data,320,99,4321,20000)==AUDIO_OK);
+    clock_us=6000;program();clock_us=7000;returned(0,0);
+    ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK &&
+        r.generation==11 && r.source_generation==99 && r.generated_valid &&
+        r.generated_us==4321 && r.submitted_us==5000 && r.programmed_us==6000);
+    assert(ws63_native_tx_submit(1,11,2,data,320,20000)==AUDIO_OK);
+    program();returned(0,0);assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK &&
+        !r.generated_valid && !r.generated_us && !r.source_generation);
+    assert(ws63_native_tx_submit_origin(1,11,3,data,320,100,0,20000)==AUDIO_OK);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_CANCELLED &&
+        r.generated_valid && r.source_generation==100 && !r.generated_us);
+    retired_close();live=present=1;clock_us=1000;
+}
 int main(void)
 {
     native_profile(1);source_phase();source_phase_20ms();counter=100;
@@ -480,6 +501,7 @@ int main(void)
     bit13_observation();
     longest_residency();
     two_credit_source_phase();
+    source_origin_metadata();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

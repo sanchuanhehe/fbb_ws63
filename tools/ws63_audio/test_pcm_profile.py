@@ -32,6 +32,14 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_source_origin_audit_is_explicit_and_paired(self):
+        b=high_pcm_build()
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for value in (1,'true',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_tx_origin_audit=value),'b':b})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_tx_origin_audit=True),'b':b})
+        self.assertEqual(campaign_profile({'a':dict(b,pcm_tx_origin_audit=True),'b':dict(b,pcm_tx_origin_audit=True)}),(10000,1440,False))
+
     def test_first_direction_tick_sweep_keeps_nonbudget_wire_exact(self):
         from pcm_profile import event_margin
         baseline=int.from_bytes(expected_wire(10000,psk4m=True,pcm1440=True),'little')

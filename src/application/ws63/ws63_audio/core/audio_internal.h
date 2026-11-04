@@ -6,7 +6,7 @@
 typedef struct {
     uint8_t state; /* 0 free, 1 queued, 2 native in-flight, 3 completion pending */
     uint32_t ticket, generation;
-    uint64_t deadline_us,submitted_us;
+    uint64_t deadline_us,submitted_us,generated_us;
     audio_result result;
     uint8_t data[AUDIO_MAX_SDU];
 } audio_tx_slot;

@@ -140,8 +140,8 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
 #endif
     return AUDIO_OK;
 }
-audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
-    uint16_t n,uint64_t deadline)
+static audio_result transmit(void *user,uint32_t gen,uint32_t ticket,const uint8_t *p,
+    uint16_t n,uint64_t generated,uint64_t deadline,int known)
 {
     audio_session_backend *b=user;
     if(!b || !b->attached || b->released || b->fault || b->active)return AUDIO_E_STATE;
@@ -149,8 +149,14 @@ audio_result audio_session_backend_transmit(void *user,uint32_t gen,uint32_t tic
     audio_result security=audio_service_session_security_ready(b->parent_generation);
     if(security!=AUDIO_OK)return fault(b,security);
 #endif
-    return audio_service_session_pcm_submit(gen,ticket,p,n,deadline);
+    return known?audio_service_session_pcm_submit_origin(gen,ticket,p,n,generated,deadline):
+        audio_service_session_pcm_submit(gen,ticket,p,n,deadline);
 }
+audio_result audio_session_backend_transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
+{ return transmit(u,gen,ticket,p,n,0,deadline,0); }
+audio_result audio_session_backend_transmit_origin(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint64_t generated,uint64_t deadline)
+{ return transmit(u,gen,ticket,p,n,generated,deadline,1); }
 static audio_result finish(audio_session_backend *b)
 {
     audio_result r=audio_backend_complete(b->context,b->generation,b->token,AUDIO_OK);

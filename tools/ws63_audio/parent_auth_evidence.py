@@ -364,7 +364,7 @@ def linked_secure_pcm(disassembly):
         'tx_native_identity':('ws63_native_iob_secure','crypto_live'),
         'public_attach_security':('audio_session_backend_attach','audio_service_session_security_ready'),
         'public_request_security':('audio_session_backend_request','audio_service_session_security_ready'),
-        'public_transmit_security':('audio_session_backend_transmit','audio_service_session_security_ready'),
+        'public_transmit_security':('audio_session_backend_transmit_origin','audio_service_session_security_ready'),
         'public_poll_security':('audio_session_backend_poll','audio_service_session_security_ready'),
         'public_private_owner':('audio_service_session_security_ready','ws63_parent_crypto_ready'),
     }
