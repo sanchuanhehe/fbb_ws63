@@ -1141,3 +1141,9 @@ cf44e9c2 first2 hardware: G305/T301 peak3192/3192, exchanged G301/T305
 3220/3192, all8192B capacity and overflow0. Phase IDs0..6,8 only; not fault/
 recovery7/9, all-path timing bound, or full security/SLE/endurance acceptance.
 See native-event-boundaries.md and first2-hardware-evidence-20261104-r1.
+
+cf44e9c2 first1(14/13) software/hardware: stack-first1-node1-20261104-r1
+OPEN2720/construction2880B selected; SRAM123052/RW123038/codeRO143438B.
+Hardware G301/T305 peak3316/3192, G305/T3013192/3192, all8192 capacity/
+overflow0; phases0..6,8 only. No all-path or failure/recovery bound inferred.
+Evidence:first1-hardware-evidence-20261104-r1; native-event-boundaries.md.

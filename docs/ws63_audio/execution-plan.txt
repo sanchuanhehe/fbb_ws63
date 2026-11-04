@@ -1628,3 +1628,14 @@ first2两端SDK394/387项哈希通过，静态SRAM123052(+64)B、OPEN2720/构造
 匹配；首版误用SED91运行不变量的FAIL保留，a6a6b8ab仅将该u8标未知，不改原control
 unsupported/FAIL或PCM验收。不是5ms stereo/30ms/AUTO/99.9%/完整M0～M5通过。
 正在按同条件测14/13；详见native-event-boundaries.md及first2-hardware-evidence-20261104-r1，goal ACTIVE。
+
+2026-11-04 cf44e9c2 first1(14/13,event27)两板两角色短测：G301/T305正式300/300、消费
+293/298、补零2/0、原生错误2/0；交换G305/T301正式300/297、消费294/294、补零1/3、
+原生错误2/4。每轮请求3s/完整观察45.193/45.177s，内容/重复/乱序0、cancel_after
+解释全部差额、所列资源0/credit2、Host3316/3192和3192/3192无越界。wire/raw/正常
+child/4CRC每端窄观察匹配，原总FAIL与TX UNCONFIRMED保留。SED91仍未知，不改报1。
+两构建428源快照等cf44、哈希441/387通过；静态OPEN2720/构造2880B。70.942ms本地
+消费最大值保留，未校准/未算30ms通过。已安装G305/T301 first1且正常停机；没有外设
+或LA测量。本阶段不证明14最小或AUTO；下一步双SDU顺序载荷/安全计数/flush/credit/
+供给、标准A/R执行及真实planner/切换。见native-event-boundaries.md和
+first1-hardware-evidence-20261104-r1；原M0～M5及全部未完成验收继续，goal ACTIVE。

@@ -392,3 +392,48 @@ Host首轮两端峰3192/8192B、交换G3220/T3192，overflow0；记录phase0..6�
 多SDU/组顺序安全计数/flush/供给、A/R服务时间执行、实际业务planner/运行切换、
 30ms/99.9%、故障恢复/安全/SLE/长测及M0～M5仍未完成。证据索引
 `first2-hardware-evidence-20261104-r1/`，不因本节关闭goal或变更能力声明。
+
+## 14/13槽的下一档判别与角色交换
+
+不改源码、PCM内容、PHY、MIC、60ms缓存或正式验收器，仅同一已提交构建入口选择
+`--pcm-1440-first-margin-ticks 1`。两端SDK分别`build-first1-node1-20261104-r1`及
+node2；441/441与387/387清单哈希通过，428份输入源码逐份与cf44e9c2提交完全相同。
+signed SHA256：node1 `f5591ca8cefdcc1cd193c201da54a66c2233e10b3f1b66e55fc7894da441d72f`，
+node2 `683045f2c101ed435c7fd3700e69411f8017a07ff50a5c91157a2a8be638056b`。
+此后a6a6b8ab只改模型/离线解释，不改变固件。四次reset/flash exit0，第二轮换同镜像角色。
+
+| 完整采集，前缀artifacts/ws63-audio | 物理G/T | 正式回调G/T | 有效消费G/T | 补零G/T | 原生RX错误G/T |
+|---|---|---|---|---|---|
+| control-first1-g301-20261104-r1，45.192754s | 301/305 | 300/300 | 293/298 | 2/0 | 2/0 |
+| control-first1-g305-20261104-r1，45.177193s | 305/301 | 300/297 | 294/294 | 1/3 | 2/4 |
+
+仍是每轮请求3s、1440B/10ms/48k24mono双向中间诊断，实际group80/event27/first14，
+G/T预约27/31、NSE1；不是最终stereo5ms或45s持续传输。正常child/发布、wire及上述
+raw字段全部核对一致；SED91均为0、继续标未知。每端4帧24bit CRC witness匹配；
+固件正式任务逐帧校验内容错误0、重复/乱序/公开溢出0，源公开拒绝/跳过0。
+第一轮TX接受/装载/安全退休/Host取回300/307；交换300/305，各端free2和queued/
+inflight/done0。正式回调→消费7/2与6/3，全部由cancel_after解释；G的公开ingress
+均301=正式300+停止状态拒绝1、service STOP均3。其余观察池/TXPD/buffers0，
+TERM/ACK和父子正常退休；各端分层守恒true。不是1000轮软件启停或异常资源证明。
+
+两轮原control unsupported/FAIL与campaign exit1保留，独立`first1-timing-result.json`
+只给窄观察true；TX全部UNCONFIRMED。不能用收到内容改TX结果，也不以补零替成功。
+Host峰首轮3316/3192、交换3192/3192（8192B容量、overflow0）；phase0..6及8，
+未覆盖异常/恢复7/9。采样native callback最大315/299us及303/302us，采样不完整；
+不将它命名为每机会可用服务上界。未校准本地RX→消费最大70942/62558us及
+61217/60687us；70.9ms异常较大值如实保留，不删除样本、改缓存或算跨端30ms通过。
+
+静态`stack-first1-node1-20261104-r1`：所选OPEN2720/构造2880B，组件SRAM123052B、
+RW123038B、非SRAM代码/RO143438B。所有原静态审计未知/ROM/上下文及分账边界保留。
+原始固件/日志、源提交、精确命令、独立结果和文档快照索引：
+`first1-hardware-evidence-20261104-r1/`。本轮完成后已安装G305=node1、T301=node2
+上述first1镜像，协议和PCM已正常停止；没有进行外设/LA/模拟音频测量。
+
+该结果缩小了旧“只要event30足够”假设：当前14/13的有限正常短测也可行，但仍不能
+宣称14是通用/最小安全值。旧13/13与13/17失败、17/13及17/17对照全部保留，
+不同轮次RF/map/anchor未受控；短测不填AUDIO_PROOF_SERVICE或开放AUTO。
+下一工程出口是**两个SDU/组的顺序载荷与39bit安全计数、flush/credit/有界供给，
+标准收集/交付时刻执行，及同一预算接真实业务planner/协商切换**。
+两机会几何可放入当前父窗口只是必要条件；仍须实际父资源复核、正常协议生效与回读、
+校准时延、持续业务、失败回退和资源隔离。原30ms/99.9%/恢复/安全/SLE/长测与
+M0～M5门槛不变，goal ACTIVE。
