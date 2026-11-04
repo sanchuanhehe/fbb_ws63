@@ -585,8 +585,8 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     report_identity(e,prefix);
     report_bad_pcm(e,prefix);
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
-    osal_printk("[%s] DUE_SERVICE generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu irq=0\r\n",
-        prefix,e->trace_generation,e->due_checks,e->due_runs,e->due_busy,e->due_errors,(unsigned long long)e->due_max_us);
+    osal_printk("[%s] DUE_SERVICE generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu stage=%u irq=0\r\n",
+        prefix,e->trace_generation,e->due_checks,e->due_runs,e->due_busy,e->due_errors,(unsigned long long)e->due_max_us,(unsigned)WS63_AUDIO_PCM_DUE_ENTRY);
 #endif
     osal_printk("[%s] PLAYOUT_CLOCK observations=%llu ignored=%llu advance_us=%llu delay_us=%llu scope=local-phase-only irq=0\r\n",prefix,
         (unsigned long long)stats->playout_observations,(unsigned long long)stats->playout_ignored,
@@ -1085,20 +1085,37 @@ audio_result audio_pcm_endpoint_service_due(void)
     uint64_t due=0,now=uapi_tcxo_get_us();
     if(!now)return AUDIO_E_DATA;
     r=audio_ws63_host_next_receive(endpoint.tx.generation,&due);
-    if(r==AUDIO_E_BUSY || (r==AUDIO_OK && now<due))return AUDIO_OK;
+    if(r==AUDIO_E_BUSY)return AUDIO_OK;
+#if WS63_AUDIO_PCM_DUE_ENTRY
+    /* The normal receive query is preemptable. Keep its cost in `now`, but
+     * decide against a fresh clock so a deadline crossed in the query is not
+     * deferred until the regular control prefix has run. */
+    if(r==AUDIO_OK) {
+        uint64_t checked=uapi_tcxo_get_us();
+        if(!checked || checked<now)return AUDIO_E_DATA;
+        if(checked<due)return AUDIO_OK;
+    }
+#else
+    if(r==AUDIO_OK && now<due)return AUDIO_OK;
+#endif
     if(r!=AUDIO_OK)return r;
-    /* A due time may have passed during source preparation/native dispatch.
-     * Do not wait for a second relay/FSM round. Retain the full normal channel
+    /* A held RX may already be due at entry, or become due during source work.
+     * Retain the full normal channel
      * checks (parent, sync, STOP/RELEASE, retirement), not a raw RX bypass. */
     endpoint.busy=1;++endpoint.due_runs;
     r=audio_service_session_channel_poll();
     if(r==AUDIO_E_BUSY){++endpoint.due_busy;r=AUDIO_OK;}
     if(r==AUDIO_OK)r=audio_ws63_host_poll();
     if(r==AUDIO_OK && endpoint.fault)r=endpoint.fault;
-    /* Callbacks may request STOP or change state. arm_stream_deadline cancels
+#if !WS63_AUDIO_PCM_DUE_ENTRY
+    /* Tail: callbacks may request STOP or change state. arm_stream_deadline cancels
      * outside STREAMING; never re-run source generation or spin to catch up. */
     if(r==AUDIO_OK && !endpoint.fault)r=arm_stream_deadline(
         endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+#endif
+    /* Entry does not know that first source alignment has finished. The normal
+     * endpoint poll later in this callback owns rearm, including STOP/cancel;
+     * do not arm against the old trace origin or retry source generation here. */
     uint64_t end=uapi_tcxo_get_us();
     if(!now || end<now)r=AUDIO_E_DATA;
     else if(end-now>endpoint.due_max_us)endpoint.due_max_us=end-now;

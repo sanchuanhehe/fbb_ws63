@@ -1,4 +1,49 @@
-# 已到期RX的有界Host尾部服务
+# 已到期RX的有界Host服务
+
+## 2026-11-05 入口优先候选：软件验证
+
+前序b588003a，复用已有RX发布通知和完整几何预算，不重新实现参考控制器排表。
+be5905fc的三轮仍有G dispatch late5/5/1；tail候选三轮G runs均0。
+本候选将一次已经到期的held RX正常处理放在所属Host回调入口，减少SSAP／LLCP等
+控制前缀等待；它不是完整IRQ／全局FIFO响应界，也不是业务AUTO或正常在线更新。
+
+- 构建原relay完整命令增加`--pcm-due-service --pcm-due-service-stage entry`。
+  未给stage时仍选择历史tail对照；未启用due-service时不编入额外处理。
+  两端manifest／campaign必须同stage，entry必须匹配本轮RX通知版本。
+- 只有attached、stage8、STREAMING、所属任务、无STOP／fault／busy／callback重入
+  才查询。一次正常channel poll后走正常Host/core poll，保留parent、sync、退休、
+  STOP／RELEASE与实时鉴权检查，不调用裸periodic RX，不在ISR投递应用。
+- entry不重装timer：第一次源相位可能尚未从旧trace origin完成对齐；同一callback
+  后面的正常endpoint poll仍独占对齐、生成、停止及绝对source/RX/playout重装。
+  tail原有重装行为保留，两个模式不会在同一callback重复调用helper。
+- 新增确定性反例：查询期间目标由未来变为到期，原判断使用查询前时间而漏处理。
+  `host-due-entry-20261105-r2`仅public_pcm_due_entry断言失败，完整保留。
+  entry现使用查询后的新TCXO决定，0／倒退拒绝；耗时仍从查询前计，模型100us
+  查询＋150us正常路径累计250us。此反例不是旧硬件失败的根因证明。
+- quiet DUE_SERVICE明确stage1。工具严格区分旧tail记录，计数是运行次数，不能
+  计作有效交付；空分支不算已触发。链接检查入口在bulk polls前、正常channel/core
+  保留、helper无rearm且正常endpoint仍有rearm。
+
+默认212／212、大池213／213 ASan＋UBSan；276证据工具、11栈工具通过。
+模型fake session为320B，仅证明顺序／上下文／所有权；不把它与其它secure1440
+backend模型拼成硬件结果。8份历史runtime报告除工具SHA外完全相同，包括原FAIL。
+SDK初次链接审计错误地要求正式service-channel未编入的standalone IOB poll，原拒绝
+保留；现仅此controller调用可选，SSAP／LLCP及helper正常channel/core仍强制校验。
+
+node1 r3／node2 r2串行SDK构建通过，各232份C/H均与本候选一致。signed SHA256为
+`006ca046be3dcb53d931c407f0ee5b6419cbd95e0f334829917a52b03aa79107`／
+`ff9abab98764a912f46032a09260ec526d65b93430677cbfdd7cfa181aeab281`。
+组件SRAM输入131927B／RW131899B（相对RX通知基线+72B）；所选OPEN2720／构造2880B，
+entry channel736／public512B，正常rearm含outlined SP未知，保留null，不机械相加。
+这些不是厂商整体RAM或完整Host峰值，ROM／间接调用／上下文仍分列未知。
+源码／ELF／map／签名固件／
+原失败／软件结果与精确命令将冻结到`artifacts/ws63-audio/due-entry-evidence-20261105-r1/`。
+提交时未做本候选硬件验收。源job3ms、r1 grace2ms、RF14/13槽、A8/R6、60ms缓存、
+priority25/11和credit2均保持；新增Host成本必须由真实source exit计入。
+下一步两物理映射比较正式回调、消费／缺失、entry实际触发、全部源job和清理，
+再推进跨组资源、多SDU、真实业务初选及正常更新；M0～M5和stereo5ms／30ms未完成。
+
+## 历史tail候选（以下保持原验证范围）
 
 2026-11-05，前序cdef2973。完整时隙预算／生产AUTO／M0～M5继续ACTIVE。
 几何已执行，不重做3322／3372排表；本次补Host执行期间到期任务的处理，不能将其

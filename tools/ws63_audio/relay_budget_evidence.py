@@ -48,7 +48,8 @@ def linked_relay_budget(assembly):
         checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)
 
 
-def linked_due_service(assembly):
+def linked_due_service(assembly,stage='tail'):
+    if stage not in ('tail','entry'):raise ValueError('explicit due service stage required')
     tail=_body(assembly,'audio_pcm_endpoint_service_due');control=_body(assembly,'ws63_audio_control_poll')
     # This last text function can precede inline rodata before the next symbol.
     # Only instruction addresses reachable from its entry count as code. A
@@ -56,21 +57,41 @@ def linked_due_service(assembly):
     tail=[i for i in tail if _reachable(tail,tail[0][0],i[0],set())]
     flush=_sites(control,'audio_ws63_host_flush_submissions');service=_sites(control,'audio_pcm_endpoint_service_due')
     channel=_sites(tail,'audio_service_session_channel_poll');host=_sites(tail,'audio_ws63_host_poll');arm=_sites(tail,'arm_stream_deadline')
-    checks=dict(after_actual_tx_dispatch=len(flush)==len(service)==1 and _reachable(control,flush[0],service[0],set()),
-        normal_channel_then_core_then_rearm=len(channel)==len(host)==len(arm)==1 and
-            _reachable(tail,channel[0],host[0],set(arm)) and _reachable(tail,host[0],arm[0],set(channel)),
-        actual_due_query=bool(_sites(tail,'audio_ws63_host_next_receive')),
+    checks=dict(actual_due_query=bool(_sites(tail,'audio_ws63_host_next_receive')),
         no_source_retry_or_print=not any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|source_pcm_frame|audio_submit|pcm_endpoint_poll_owned)[^>]*>',arg)
             for _,op,arg in tail))
+    if stage=='tail':checks.update(
+        after_actual_tx_dispatch=len(flush)==len(service)==1 and _reachable(control,flush[0],service[0],set()),
+        normal_channel_then_core_then_rearm=len(channel)==len(host)==len(arm)==1 and
+            _reachable(tail,channel[0],host[0],set(arm)) and _reachable(tail,host[0],arm[0],set(channel)))
+    else:
+        polls=[_sites(control,name) for name in ('ws63_native_ssap_poll','ws63_native_llcp_poll')]
+        optional=_sites(control,'ws63_native_iob_poll')
+        # The standalone IOB_ESTABLISH driver is not compiled into the formal
+        # service-channel candidate. Check its controller call only if present;
+        # normal private-channel safety/polling remains mandatory below.
+        valid=bool(len(service)==1 and all(len(p)==1 for p in polls) and len(optional)<=1)
+        if optional:polls.append(optional)
+        checks.update(entry_before_bulk_polls=valid and _reachable(control,control[0][0],service[0],{p[0] for p in polls}) and
+            all(_reachable(control,service[0],p[0],set()) and not _reachable(control,p[0],service[0],set()) for p in polls),
+            normal_channel_then_core=len(channel)==len(host)==1 and _reachable(tail,channel[0],host[0],set()),
+            entry_does_not_rearm_source=len(arm)==0,
+            regular_endpoint_still_owns_rearm=bool(_sites(_body(assembly,'pcm_endpoint_poll_owned'),'arm_stream_deadline')))
     if not all(checks.values()):raise ValueError('due service link witness failed: '+repr(checks))
-    return dict(scope='one linked normal channel/core tail, not all paths or certified timing',checks=checks,full_acceptance=False)
+    result=dict(scope='one linked normal channel/core '+stage+', not all paths or certified timing',checks=checks,full_acceptance=False)
+    if stage=='entry':result['stage']='entry'
+    if stage=='entry':result['controller_iob_poll_sites']=optional
+    return result
 
 
-def due_service_observation(data,stream):
+def due_service_observation(data,stream,stage='tail'):
+    if type(stream) is not int or not 0<stream<2**32:raise ValueError('explicit due service owner required')
+    if stage not in ('tail','entry'):raise ValueError('explicit due service stage required')
     row=_row(data,'DUE_SERVICE','generation checks runs busy errors max_us irq','PCM')
     valid=bool(row and row['generation']==stream and row['irq']==row['errors']==0 and
         0<=row['busy']<=row['runs']<=row['checks']<2**32 and 0<=row['max_us']<2**64 and
-        (row['max_us']>0 if row['runs'] else row['max_us']==0))
+        (row['max_us']>0 if row['runs'] else row['max_us']==0) and
+        (row.get('stage',0)==0 if stage=='tail' else type(row.get('stage')) is int and row['stage']==1))
     return dict(scope='bounded due-pass counters, not PCM quality or future budget proof',
         observation_pass=valid,record=row,exercised=bool(valid and row['runs']>0),full_acceptance=False)
 

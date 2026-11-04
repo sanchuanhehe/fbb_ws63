@@ -5,10 +5,13 @@
 static uint64_t receive_due;
 static unsigned channel_calls,core_calls,stop_in_channel,stop_in_core,recurse,inject_in_channel;
 static audio_result next_result=AUDIO_E_BUSY,channel_result,core_result;
+static uint64_t query_delay;
+static unsigned query_clock_error;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
 {
     assert(generation==core.generation && task_id==15 && !irq);
     if(next_result==AUDIO_OK)*due=receive_due;
+    clock_us=query_clock_error?0:clock_us+query_delay;
     return next_result;
 }
 audio_result audio_service_session_channel_poll(void)
@@ -34,17 +37,20 @@ audio_result audio_ws63_host_poll(void)
 }
 static void setup(void)
 {
-    next_result=AUDIO_E_BUSY;channel_calls=core_calls=stop_in_channel=stop_in_core=recurse=inject_in_channel=0;
+    next_result=AUDIO_E_BUSY;channel_calls=core_calls=stop_in_channel=stop_in_core=recurse=inject_in_channel=query_clock_error=0;
+    query_delay=0;
     channel_result=core_result=AUDIO_OK;init(1);
     next_result=AUDIO_OK;receive_due=clock_us;
 }
 int main(void)
 {
     setup();unsigned submissions=endpoint.submitted;uint32_t next=endpoint.next;
+    unsigned arms_before=deadline_at_calls;
     recurse=inject_in_channel=1;
     assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1 && core_calls==1);
     assert(endpoint.received==1 && !endpoint.bad && !endpoint.busy && endpoint.due_runs==1 && endpoint.due_max_us==150);
     assert(endpoint.submitted==submissions && endpoint.next==next && !endpoint.due_errors);
+    assert(deadline_at_calls==arms_before+(WS63_AUDIO_PCM_DUE_ENTRY?0u:1u));
     assert(deadline_due==endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
     assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1); /* no spin on empty */
     setup();receive_due=clock_us+1;
@@ -63,5 +69,20 @@ int main(void)
     assert(audio_pcm_endpoint_service_due()==AUDIO_OK && endpoint.due_busy==1 && core_calls==1);
     setup();next_result=AUDIO_E_STALE;
     assert(audio_pcm_endpoint_service_due()==AUDIO_E_STALE && !channel_calls);
+#if WS63_AUDIO_PCM_DUE_ENTRY
+    /* A preemptable next-delivery query may return after its target became
+     * due. Do not decide using the timestamp captured before that query. */
+    setup();receive_due=clock_us+25;query_delay=100;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1 && core_calls==1 && endpoint.due_max_us==250);
+    setup();query_clock_error=1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_E_DATA && !channel_calls && !core_calls);
+    /* At callback entry the original trace origin may precede initial source
+     * alignment. Only the regular endpoint poll may select/arm the new origin. */
+    setup();endpoint.source_alignment_pending=endpoint.source_origin_wait=1;endpoint.origin=1;
+    arms_before=deadline_at_calls;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && deadline_at_calls==arms_before && !endpoint.submitted);
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.source_alignment_pending && deadline_due==endpoint.origin &&
+        endpoint.origin>clock_us && !endpoint.submitted && deadline_at_calls==arms_before+1u);
+#endif
     puts("bounded due service: task/STOP/fault/reentry/normal PCM callback/rearm passed; host model only");return 0;
 }

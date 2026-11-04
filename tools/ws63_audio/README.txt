@@ -3061,15 +3061,19 @@ untouched. Detailed memory, stack, evidence: docs/ws63_audio/relay-service-budge
 
 Due RX service in the owning Host (2026-11-05)
 --------------------------------------------
-build_audio.py --pcm-due-service adds one normal channel/core tail pass ONLY
-when the original RX target became due during source work. Requires paired
-relay/source/service diagnostic flags. No source retry/loop/ISR application or
+build_audio.py --pcm-due-service adds one bounded normal channel/core due pass.
+Default --pcm-due-service-stage tail retains the historical after-source comparison;
+--pcm-due-service-stage entry services held due RX before bulk Host control polls.
+Entry refreshes the clock AFTER the preemptable query and leaves timer rearm to
+the normal endpoint poll later in the SAME callback, including source alignment.
+Requires paired relay/source/service flags; entry also requires owned RX notification.
+No source retry/loop/ISR application or
 changed RF/deadline/cache/credit/priority; STOP/security/sync checks retained.
 Uses existing build/serial_flash/control_campaign and wake_budget_evidence
 commands. Build and offline analysis only write artifacts; serial_flash and
 campaign DO flash/reset/run devices. Python stdlib/SDK dependencies unchanged.
 The runtime report adds counters, not accepted frame counts or a bound proof.
-Run: original complete relay build command + --pcm-due-service
+Run: original complete relay build command + --pcm-due-service --pcm-due-service-stage entry
 Test: python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
 Detailed contract, evidence, memory, reproducibility: docs/ws63_audio/due-service.md.
 

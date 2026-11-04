@@ -614,7 +614,8 @@ def main():
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
-    p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX pass after source dispatch when a receive deadline became due; requires relay audit')
+    p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX due pass; requires relay audit, defaults to retained tail comparison')
+    p.add_argument('--pcm-due-service-stage',choices=('tail','entry'),help='with --pcm-due-service: process held due RX at Host entry before bulk control polls, or retained tail comparison')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -663,6 +664,8 @@ def main():
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
     if a.pcm_relay_budget and not a.pcm_r1_failures:p.error('--pcm-relay-budget requires --pcm-r1-failures')
     if a.pcm_due_service and not a.pcm_relay_budget:p.error('--pcm-due-service requires --pcm-relay-budget')
+    if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
+    if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -766,6 +769,7 @@ def main():
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_DUE_SERVICE']=str(int(a.pcm_due_service))
+    env['WS63_AUDIO_PCM_DUE_SERVICE_STAGE']=a.pcm_due_service_stage or ''
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -959,7 +963,7 @@ def main():
             (out/'relay-budget-link-audit.json').write_text(json.dumps(linked_relay_budget(disassembly),indent=2)+'\n')
         if a.pcm_due_service:
             from relay_budget_evidence import linked_due_service
-            (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly),indent=2)+'\n')
+            (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
@@ -1051,6 +1055,7 @@ def main():
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_due_service_experiment':a.pcm_due_service,
+        'pcm_due_service_stage':a.pcm_due_service_stage,
         'pcm_rx_notification_audit':a.pcm_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),

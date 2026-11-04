@@ -526,7 +526,7 @@ def rejection_observation(data,generation,stream,role,wire):
 
 def main():
     """Separate offline report; never overwrite historical control/PHY verdicts."""
-    from pcm_profile import campaign_profile
+    from pcm_profile import campaign_profile,due_service_stage
     from secure_pcm_evidence import campaign_child_epoch
     p=argparse.ArgumentParser(description='Exact local runtime budget witnesses; no device access or PCM acceptance')
     p.add_argument('run',type=Path);p.add_argument('--phy',type=Path,required=True)
@@ -566,7 +566,7 @@ def main():
                 boards[serial]['observation_pass'] &= relay['observation_pass']
             if b.get('pcm_due_service_experiment') is True:
                 from relay_budget_evidence import due_service_observation
-                due=due_service_observation(data,stream['generation'])
+                due=due_service_observation(data,stream['generation'],due_service_stage(b))
                 boards[serial]['due_service']=due
                 boards[serial]['observation_pass'] &= due['observation_pass']
             if b.get('pcm_rx_notification_audit') is True:

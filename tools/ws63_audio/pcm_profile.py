@@ -24,6 +24,15 @@ def _same_policy(a,b):
     return all(_same_policy(a[k],v) if type(v) is dict else type(a[k]) is type(v) and a[k]==v for k,v in b.items())
 
 
+def due_service_stage(build):
+    enabled=build.get('pcm_due_service_experiment',False)
+    if type(enabled) is not bool:raise ValueError('typed due service selection required')
+    stage=build.get('pcm_due_service_stage','tail' if enabled else None)
+    if (enabled and (type(stage) is not str or stage not in ('tail','entry'))) or (not enabled and stage is not None):
+        raise ValueError('explicit consistent due service stage required')
+    return stage
+
+
 def event_margin(expected):
     """Versioned diagnostic selection, with the retained V7 boolean alias.
 
@@ -161,9 +170,12 @@ def campaign_profile(expected,peer_reset=False):
     due_service=[b.get('pcm_due_service_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in due_service) or due_service[0]!=due_service[1] or due_service[0] and not all(relay):
         raise ValueError('matching explicit due service requires relay audit')
+    due_stages=[due_service_stage(b) for b in expected.values()]
+    if due_stages[0]!=due_stages[1]:raise ValueError('matching due service stages required')
     rx_notify=[b.get('pcm_rx_notification_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in rx_notify) or rx_notify[0]!=rx_notify[1]:
         raise ValueError('matching explicit RX notification revisions required')
+    if due_stages[0]=='entry' and not all(rx_notify):raise ValueError('entry service requires owned RX notifications')
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
         (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or
          not _same_policy(b.get('pcm_service_timing_policy'),timing_policy)

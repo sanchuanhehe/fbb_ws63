@@ -1095,6 +1095,15 @@ void ws63_audio_control_init(void)
 void ws63_audio_control_poll(void *unused)
 {
     CONTROL_TIME(FIRST_POLL);
+#if defined(WS63_AUDIO_PCM_DUE_SERVICE) && WS63_AUDIO_PCM_DUE_ENTRY
+    /* Only held timed RX is eligible. The normal channel/public backend still
+     * checks parent, radio, security and STOP; do not call raw RX from ISR or
+     * delay its due service behind unrelated SSAP/control queue work. */
+    if(pcm_attached && stage==8) {
+        audio_result due_service=audio_pcm_endpoint_service_due();
+        if(due_service!=AUDIO_OK){fail("pcm_due_entry",(unsigned)due_service);return;}
+    }
+#endif
     (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     audio_result connection_poll=audio_service_properties_connections_poll();
@@ -1447,7 +1456,7 @@ void ws63_audio_control_poll(void *unused)
         if(dispatch!=AUDIO_OK && dispatch!=AUDIO_E_BUSY && dispatch!=AUDIO_E_NO_CREDIT && dispatch!=AUDIO_E_QUEUE_FULL) {
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
-#ifdef WS63_AUDIO_PCM_DUE_SERVICE
+#if defined(WS63_AUDIO_PCM_DUE_SERVICE) && !WS63_AUDIO_PCM_DUE_ENTRY
         audio_result due_service=audio_pcm_endpoint_service_due();
         if(due_service!=AUDIO_OK){fail("pcm_due_service",(unsigned)due_service);return;}
 #endif

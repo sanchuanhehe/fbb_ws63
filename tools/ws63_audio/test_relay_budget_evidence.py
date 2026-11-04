@@ -4,7 +4,7 @@ from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
-from pcm_profile import campaign_profile,service_timing_policy
+from pcm_profile import campaign_profile,service_timing_policy,due_service_stage
 
 
 def fixture(empty=False):
@@ -21,6 +21,35 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_entry_link_requires_precedence_normal_paths_and_regular_rearm(self):
+        def fn(name,calls):
+            return '100 <'+name+'>:\n'+''.join(f' {256+4*i:x}: 00000000  jal ra,800 <{s}>\n' for i,s in enumerate(calls))+'\n'
+        polls=['ws63_native_ssap_poll','ws63_native_llcp_poll','ws63_native_iob_poll']
+        control=fn('ws63_audio_control_poll',['audio_pcm_endpoint_service_due',*polls,'audio_ws63_host_flush_submissions'])
+        service=fn('audio_pcm_endpoint_service_due',['audio_ws63_host_next_receive','audio_service_session_channel_poll','audio_ws63_host_poll'])
+        endpoint=fn('pcm_endpoint_poll_owned',['arm_stream_deadline'])
+        raw=control+service+endpoint
+        self.assertTrue(all(linked_due_service(raw,'entry')['checks'].values()))
+        formal=fn('ws63_audio_control_poll',['audio_pcm_endpoint_service_due',*polls[:2]])+service+endpoint
+        self.assertTrue(all(linked_due_service(formal,'entry')['checks'].values()))
+        self.assertEqual(linked_due_service(formal,'entry')['controller_iob_poll_sites'],[])
+        for bad in (fn('ws63_audio_control_poll',[polls[0],'audio_pcm_endpoint_service_due',*polls[1:]])+service+endpoint,
+            control+service.replace('800 <audio_ws63_host_poll>','800 <audio_periodic_poll_timed>')+endpoint,
+            control+fn('audio_pcm_endpoint_service_due',['audio_ws63_host_next_receive','audio_service_session_channel_poll','audio_ws63_host_poll','arm_stream_deadline'])+endpoint,
+            control+service+endpoint.replace('800 <arm_stream_deadline>','800 <missing>')):
+            with self.assertRaises(ValueError):linked_due_service(bad,'entry')
+        with self.assertRaises(ValueError):linked_due_service(raw,'tail')
+
+    def test_entry_record_cannot_be_inferred_from_successful_tail_counters(self):
+        raw=line('DUE_SERVICE',generation=19,checks=100,runs=3,busy=0,errors=0,max_us=250,irq=0).encode()
+        self.assertFalse(due_service_observation(raw,19,'entry')['observation_pass'])
+        entry=raw.replace(b'irq=0',b'stage=1 irq=0')
+        self.assertTrue(due_service_observation(entry,19,'entry')['observation_pass'])
+        self.assertFalse(due_service_observation(entry,19,'tail')['observation_pass'])
+        self.assertFalse(due_service_observation(entry.replace(b'stage=1',b'stage=0'),19,'entry')['observation_pass'])
+        for bad in (True,0,-1,2**32):
+            with self.assertRaises(ValueError):due_service_observation(entry,bad,'entry')
+
     def test_rx_publication_signal_must_follow_descriptor_release(self):
         addresses={'receive_descriptor':0x100,'ws63_native_work_notify_receive':0x200,'notify':0x300,'signal_locked':0x400}
         def fn(name,calls):
@@ -123,6 +152,15 @@ class RelayBudget(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':rx,'b':rx}),(10000,1440,False))
         for bad in (dict(rx,pcm_rx_notification_audit=1),dict(rx,pcm_rx_notification_audit=False)):
             with self.assertRaises(ValueError):campaign_profile({'a':rx,'b':bad})
+        entry=dict(rx,pcm_due_service_experiment=True,pcm_due_service_stage='entry')
+        self.assertEqual(campaign_profile({'a':entry,'b':entry}),(10000,1440,False))
+        self.assertEqual(due_service_stage(due),'tail')
+        self.assertIsNone(due_service_stage(b))
+        for bad in (dict(entry,pcm_due_service_stage='tail'),dict(entry,pcm_due_service_stage=None),
+            dict(entry,pcm_due_service_stage=1),dict(entry,pcm_due_service_experiment=False),dict(entry,pcm_rx_notification_audit=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':entry,'b':bad})
+        no_rx=dict(entry,pcm_rx_notification_audit=False)
+        with self.assertRaises(ValueError):campaign_profile({'a':no_rx,'b':no_rx})
 
     def test_link_witness_requires_getters_clocks_and_no_setter(self):
         def fn(name,calls):

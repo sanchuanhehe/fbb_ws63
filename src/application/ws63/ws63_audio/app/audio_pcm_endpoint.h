@@ -1,6 +1,15 @@
 #ifndef AUDIO_PCM_ENDPOINT_H
 #define AUDIO_PCM_ENDPOINT_H
 #include "ws63_audio.h"
+#ifndef WS63_AUDIO_PCM_DUE_ENTRY
+#define WS63_AUDIO_PCM_DUE_ENTRY 0
+#endif
+#if WS63_AUDIO_PCM_DUE_ENTRY!=0 && WS63_AUDIO_PCM_DUE_ENTRY!=1
+#error "Due service entry must be0 or1"
+#endif
+#if WS63_AUDIO_PCM_DUE_ENTRY && !defined(WS63_AUDIO_PCM_DUE_SERVICE)
+#error "Entry service requires the explicit due-service candidate"
+#endif
 /* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
@@ -13,9 +22,11 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
-/* One bounded owning-Host tail pass after source dispatch. Rechecks normal
+/* One bounded owning-Host due pass. Rechecks normal
  * session/security/lifecycle paths before servicing an already due RX, then
- * recomputes the earliest absolute wake. No source retry or callback recursion. */
+ * tail mode recomputes the earliest absolute wake. Entry mode leaves rearm to
+ * the regular endpoint poll later in the SAME Host callback, including startup
+ * source alignment and STOP. No source retry or callback recursion. */
 audio_result audio_pcm_endpoint_service_due(void);
 #endif
 /* Immutable build configuration, not an elapsed-time or completion claim. */

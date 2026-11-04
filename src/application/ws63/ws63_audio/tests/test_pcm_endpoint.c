@@ -29,6 +29,7 @@ static audio_result delayed_generate(const audio_pcm_format *f,audio_pcm_pattern
 static uint32_t deadline_gen;
 static uint64_t deadline_due;
 static unsigned deadline_active,deadline_stuck;
+static unsigned deadline_at_calls;
 static audio_result cancel_result,timer_quiet,transport_quiet;
 static long task_id=15;
 static uint32_t attached_parent=1;
@@ -68,7 +69,7 @@ static void align_source(void)
 }
 audio_result ws63_native_deadline_begin(uint32_t g) { assert(g);deadline_gen=g;deadline_active=1;return AUDIO_OK; }
 audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
-{ assert(deadline_active && g==deadline_gen);deadline_due=due;return AUDIO_OK; }
+{ assert(deadline_active && g==deadline_gen);++deadline_at_calls;deadline_due=due;return AUDIO_OK; }
 audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_result;deadline_active=0;return AUDIO_OK; }
 audio_result ws63_native_deadline_quiescent(void)
 { return timer_quiet?timer_quiet:(deadline_active || deadline_stuck?AUDIO_E_BUSY:AUDIO_OK); }
@@ -147,7 +148,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
     reported_windows=0;memset(reported_periods,0,sizeof(reported_periods));
     memset(reported_bytes,0,sizeof(reported_bytes));memset(reported_generations,0,sizeof(reported_generations));
 #endif
-    deadline_active=deadline_stuck=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
+    deadline_active=deadline_stuck=deadline_at_calls=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif

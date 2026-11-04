@@ -139,6 +139,7 @@ def main():
                       'pcm_r1_failures_audit':m.get('pcm_r1_failures_audit',False),
                       'pcm_relay_budget_audit':m.get('pcm_relay_budget_audit',False),
                       'pcm_due_service_experiment':m.get('pcm_due_service_experiment',False),
+                      'pcm_due_service_stage':m.get('pcm_due_service_stage','tail' if m.get('pcm_due_service_experiment',False) else None),
                       'pcm_rx_notification_audit':m.get('pcm_rx_notification_audit',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),
