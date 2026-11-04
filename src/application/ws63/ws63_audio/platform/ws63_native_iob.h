@@ -14,6 +14,11 @@ typedef struct {
     uint16_t handle, length, status, fine;
     uint16_t native_event,group_counter,air_control;
     uint8_t metadata_valid;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    /* Private component ABI, uniform for the explicit high-SDU image. Keep
+     * the owned destination word-aligned for the native checked EM copy. */
+    _Alignas(4)
+#endif
     uint8_t payload[AUDIO_MAX_SDU];
 } ws63_native_rx;
 typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);

@@ -36,6 +36,12 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':flow,'b':flow}),(10000,1440,False))
         events=dict(flow,pcm_native_rx_event_observation=True)
         self.assertEqual(campaign_profile({'a':events,'b':events}),(10000,1440,False))
+        copied=dict(events,pcm_native_rx_checked_copy=True)
+        self.assertEqual(campaign_profile({'a':copied,'b':copied}),(10000,1440,False))
+        for bad in (dict(events,pcm_native_rx_checked_copy=1),
+                    dict(b,pcm_native_rx_checked_copy=True)):
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        with self.assertRaises(ValueError):campaign_profile({'a':copied,'b':events})
         self.assertEqual(source_lead(b),5000)
         changes=({'pcm_native_rx_event_observation':True},{'pcm_native_rx_event_observation':1},{'pcm_native_rx_flow_observation':True},{'pcm_native_rx_flow_observation':1},{'pcm_1440_session_experiment':False},{'pcm_1440_session_experiment':1},
                  {'pcm_1440_pool_experiment':False},{'pcm_pool_capacity_bytes':640},

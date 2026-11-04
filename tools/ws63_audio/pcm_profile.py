@@ -97,6 +97,10 @@ def campaign_profile(expected,peer_reset=False):
     events=[b.get('pcm_native_rx_event_observation',False) for b in expected.values()]
     if any(type(v) is not bool for v in events) or events[0]!=events[1] or events[0] and not all(flow):
         raise ValueError('matching explicit native RX event traces require1440B flow observation')
+    checked_copy=[b.get('pcm_native_rx_checked_copy',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in checked_copy) or checked_copy[0]!=checked_copy[1] or
+        checked_copy[0] and not all(events)):
+        raise ValueError('matching explicit native checked-copy candidates require1440B event traces')
     if (sessions[0]!=sessions[1] or sessions[0] and
         (not all(pools) or not all(psk) or not all(fresh) or any(gpio) or
          any(b.get('pcm_session_audit') is not True for b in expected.values()))):

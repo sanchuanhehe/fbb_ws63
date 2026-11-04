@@ -1509,3 +1509,10 @@ T517us含观测和嵌套，非纯复制；Host峰3080/8192、overflow0，所列�
 接着核查ROM EM复制ABI，保持wire/槽/缓存/credit不变做复制开销对照；长TX与G缺RX
 仅相关性假设。原FAIL、未知TX、CRC/校准缺口及最终stereo5ms/30ms/AUTO、M0～M5保留。
 详见native-rx-events.md真机节及pcm1440-rx-events-hardware-evidence-20261104-r1，goal ACTIVE。
+
+2026-11-04 接收复制候选：本机ROM em_rd→memcpy_s及ELF trampoline/flash memcpy已核对，
+显式1440B私有payload偏移35→36且结构/总池不增，受检同步复制失败不发布。默认144/大池
+145 ASan+UBSan组、91工具测试和两端SDK通过，SRAM122988B/OPEN2608B保持；旧结果复放
+完全相同，未把静态路径/模型当成ROM性能。下一步提交后同配置G305/T301短测，仍保留
+13槽/向、60ms缓存、credit2及原FAIL；最终stereo5ms/30ms/业务AUTO和M0～M5未完成。
+ABI、固件哈希与失败测试桩记录见native-rx-events.md接收复制节；goal ACTIVE。

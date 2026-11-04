@@ -127,3 +127,52 @@ G在自身长TX开始前收到事件14长响应，在自身长TX结束附近事�
 缺正式逐帧独立CRC捕获及跨端校准，不报告吞吐、交付率或端到端时延通过。
 本轮证据索引`artifacts/ws63-audio/pcm1440-rx-events-hardware-evidence-20261104-r1/`；
 commit.txt定位本次文档提交。最终stereo5ms/30ms、业务AUTO及M0～M5继续未完成。
+
+## 接收复制候选：先验证原厂边界，不提前定因
+
+基于6eecf95e做单一数据路径对照：显式1440B session将私有ws63_native_rx.payload从
+偏移35对齐到36，结构总大小仍1480B、12槽仍17760B；不增加池、credit、任务或堆。
+所有组件源码统一session宏，普通构建保持原字段布局和volatile字节循环。
+高候选改调本机memcpy_s，检查返回值，失败释放已验证的PD并记invalid，但不推进head、
+不发布半成品。原有owner/索引/长度/EM块与EM总边界复核全保留，复制先于release，
+应用仍只借用任务回调期间的组件缓冲。没有新增应用ISR逻辑或直接自制EM宽读。
+
+固定证据位于`artifacts/ws63-audio/abi-pcm1440-rx-copy-20261104-r1/manifest.json`：
+ROM仍22d92f...39db。em_rd@0x137c5e把a2偏移加0x49010000后调用memcpy_s@0x10aeb4；
+本机adv_parse_con_ind调用者设置a0目的、a1容量、a2 EM偏移、a3长度（尾调用前a1=a3）。
+memcpy_s检查容量、指针/非零、非重叠，成功调用0x14ce68并返回0。
+**0x14ce68在已留ROM dump之外**；当前ELF的该位置__wrap_memcpy明确跳转到flash memcpy，
+后者有4字节对齐的lw/sw批量路径及不对齐fallback。保留其精确段、命令与ELF哈希；
+这不是运行时patch读回，也不预先证明速度。此前空闲两板实测共享RX块起点12532、
+stride1532均4对齐，只是历史实际配置佐证，不替代逐PD容量检查。
+
+新rx-copy-link-audit按nm text范围检查receive_descriptor→memcpy_s，仅检查指定边，
+不宣称完整CFG、原生执行或复制正确性。manifest/campaign明确标记checked_copy；
+工具拒绝混用、非bool及缺少前序trace依赖，旧缺字段候选仍按false读取。
+旧bbd硬件记录用新工具复放与原JSON完全相同，没有追认新实现或改变FAIL。
+
+- 主机默认144/144、大池145/145 ASan+UBSan通过。原生模型验证1/3/4/1439/1440B、
+  源地址模4为0/2、EM尾边界、块不足/零长/超长拒绝；释放即覆写源后逐字节核对全部载荷。
+  注入复制一半后报错，确认无队列发布/无任务回调、有效资源释放，后续提交能复用该槽。
+  模型memcpy_s为stub，不是ROM或RF执行。首轮stub错误要求所有复制in_irq，原FSM任务
+  入口亦允许同步复制；修正仅移除该错误上下文假设，IRQ锁/范围/容量/对齐断言全保留，
+  原143/144失败日志与来源保留，不以此归因硬件。
+- 91工具测试通过（RX模块10、profile28、campaign8、PHY7、observation38）；
+  新链接测试拒绝text外伪调用、数据符号、重复/零长边界、错误模式，原观察判据不放宽。
+- 两端SDK链接确认checked-copy边和原8条回调边。SRAM输入122988B、可写122974B不变，
+  代码/只读142120B；所选OPEN2608B/构造2768B不变，receive_descriptor入口128B。
+  ROM memcpy_s入口16B及未知异常/IRQ/上下文需另计，不能当作完整峰值证明或借用旧硬件水位。
+
+| 受控构建目录 | signed SHA256 |
+|---|---|
+| build-pcm1440-rx-copy-node1-20261104-r1 | 9fc865c99e5390fd9786dba96f80ba2f4a25793ef3c7c9e3139ac4d7bfcb2f32 |
+| build-pcm1440-rx-copy-node2-20261104-r1 | b49abb910b5cfc16f7e4f1e8d950dbeb444856494c0f5294622d4c8d8be55a18 |
+| build-pcm1440-rx-copy-default-node1-20261104-r1，关闭session | 1e79b12cc6fe63fbd512c932c6b6518f00a514bd89477bef9f1f98b8f154b50a |
+
+三份manifest哈希分别431/431、379/379、431/431；关闭session的signed与原320B完全相同。
+证据索引`artifacts/ws63-audio/pcm1440-rx-copy-evidence-20261104-r1/`，commit.txt定位源码提交。
+
+构建命令仍使用上节显式1440B完整参数，不新增设备入口；先提交再烧录同角色G305/T301，
+比较正式回调和原生采样跨度。wire13槽/向、26槽event、10ms组、60ms缓存、期限/超时及
+双credit均不变；若仍失败则保留此结果，再独立核对长TX/RX事件预算，不以复制优化结论替代。
+此处软件结果不算硬件修复、48k24stereo5ms、30ms或AUTO/M0～M5完成。

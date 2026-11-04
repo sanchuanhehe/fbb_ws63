@@ -17,7 +17,7 @@ from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
-from rx_event_evidence import linked_rx_events
+from rx_event_evidence import linked_rx_events,linked_rx_copy
 
 
 def audit_host_link(nm, disassembly):
@@ -863,6 +863,8 @@ def main():
             raise RuntimeError('selected1440B native callback trace not linked consistently')
         (out/'rx-event-link-audit.json').write_text(json.dumps(linked_rx_events(disassembly,nm,
             (out/(prefix+'.map')).read_text(),a.pcm_1440_session),indent=2)+'\n')
+        (out/'rx-copy-link-audit.json').write_text(json.dumps(linked_rx_copy(disassembly,nm,
+            a.pcm_1440_session),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
@@ -946,6 +948,7 @@ def main():
         'pcm_1440_session_experiment':a.pcm_1440_session,
         'pcm_native_rx_flow_observation':a.pcm_1440_session,
         'pcm_native_rx_event_observation':a.pcm_1440_session,
+        'pcm_native_rx_checked_copy':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,

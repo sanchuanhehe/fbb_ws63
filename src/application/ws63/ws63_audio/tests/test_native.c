@@ -14,8 +14,21 @@ static unsigned acked,ack_fallback,rx_termination,rx_fallback;
 static unsigned stop_requests;static uint32_t stop_event;
 static unsigned established,retire_on_alloc,rebind_on_alloc,retire_in_callback,parent_present=1,parent_closing;
 static uint16_t length=320;
+static uint16_t rx_offset=0x4000;
 static uint8_t present=1;
 #ifdef WS63_AUDIO_PCM_1440_SESSION
+static unsigned copy_calls,copy_failure;
+int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
+{
+    assert(nesting && capacity==AUDIO_MAX_SDU && n && n<=capacity);
+    assert((uintptr_t)dst%4u==0 && src==ws63_test_em+rx_offset);
+    assert(rx_offset<=g_em_size && n<=g_em_size-rx_offset);
+    ++copy_calls;
+    /* Model failure after a partial write: still must not publish or advance
+     * the queue. This is not an execution of the WS63 ROM implementation. */
+    if(copy_failure) { memset(dst,0xa5,n/2u);return 22; }
+    memcpy(dst,src,n);return 0;
+}
 static uint64_t test_clock=1000;
 uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
 static uint8_t trace_cursor;
@@ -69,12 +82,15 @@ void em_free_gle_rx_desc(uint8_t);
 static unsigned parsed;
 void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t count)
 { assert(e==env && index==0 && count==7);++parsed;em_free_gle_rx_desc(index); }
-uint16_t em_get_rx_buff_offset(uint8_t i) { assert(i<6); return 0x4000; }
+uint16_t em_get_rx_buff_offset(uint8_t i) { assert(i<6); return rx_offset; }
 uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i) { assert(h==3 && i<6); return length; }
 void em_free_gle_rx_desc(uint8_t i)
 {
     assert(i<6); uint8_t *p=ws63_test_em+g_em_gle_rx_desc_offset+72*i;
-    assert(p[3]&0x80); p[3]&=0x7f; freed++; memset(ws63_test_em+0x4000,0xee,AUDIO_MAX_SDU);
+    assert(p[3]&0x80); p[3]&=0x7f; freed++;
+    size_t n=rx_offset<=g_em_size ? g_em_size-rx_offset : 0;
+    if(n>AUDIO_MAX_SDU)n=AUDIO_MAX_SDU;
+    memset(ws63_test_em+rx_offset,0xee,n);
 }
 void *fsm_msg_alloc(uint16_t size)
 {
@@ -127,7 +143,7 @@ static void callback(const ws63_native_rx *r,void *u)
         assert(r->metadata_valid && r->native_event==7 && r->group_counter==77);
         assert(r->native_base==UINT64_C(0x123456789) && r->air_control==0x8328);
     }
-    assert(ws63_test_em[0x4000]==0xee); callbacks++;
+    assert(ws63_test_em[rx_offset]==0xee); callbacks++;
     if(retire_in_callback) { ws63_native_iob_retire(3);present=0; }
     assert(ws63_native_iob_unbind(3)==AUDIO_E_BUSY);
     assert(ws63_native_iob_poll()==AUDIO_E_STATE);
@@ -137,7 +153,9 @@ static void fill(void)
     uint8_t *p=ws63_test_em+g_em_gle_rx_desc_offset;
     memset(p,0,72);p[3]=0x80;p[16]=125;p[4]=0x28;p[5]=0x83;
     ws63_test_em[g_em_comm_sed_offset+196*3+76]=77;
-    memcpy(ws63_test_em+0x4000,expected,sizeof(expected));
+    size_t n=rx_offset<=g_em_size ? g_em_size-rx_offset : 0;
+    if(n>sizeof(expected))n=sizeof(expected);
+    memcpy(ws63_test_em+rx_offset,expected,n);
 }
 static void interrupt_feed(void)
 { fill();in_irq=1;evt_task_gle_iob_process_rx_content_isr(env,0,7);in_irq=0; }
@@ -430,6 +448,32 @@ int main(void)
     assert(ws63_native_iob_rx_events_read(WS63_RX_EVENT_SAMPLES,&events,&event_row)==AUDIO_E_ARGUMENT);
     assert(!memcmp(&events,&original_events,sizeof(events)));
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK && !flow.saturated);
+    /* Real native ingress/queue code with a modeled checked-copy boundary.
+     * All bytes are verified after descriptor release destroys the source. */
+    const uint16_t copy_lengths[]={1,3,4,1439,1440};
+    for(unsigned align=0;align<2;align++) {
+        rx_offset=(uint16_t)(0x4000u+2u*align);
+        for(unsigned i=0;i<sizeof(copy_lengths)/sizeof(copy_lengths[0]);i++) {
+            length=copy_lengths[i];unsigned old_copy=copy_calls,old_count=callbacks;
+            interrupt_feed();assert(copy_calls==old_copy+1u);
+            assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_count+1u);
+        }
+    }
+    rx_offset=(uint16_t)(g_em_size-AUDIO_MAX_SDU);length=AUDIO_MAX_SDU;
+    interrupt_feed();assert(ws63_native_iob_poll()==AUDIO_OK);
+    unsigned old_copy=copy_calls,old_count=callbacks,old_free=freed;
+    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
+    rx_offset=(uint16_t)(g_em_size-1u);length=2;
+    interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
+    rx_offset=0x4000;length=1440;g_em_comm_rx_buff_size=1439;
+    interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);g_em_comm_rx_buff_size=1532;
+    length=0;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
+    length=1440;copy_failure=1;
+    ws63_native_iob_stats(&s);uint32_t invalid_before=s.invalid;
+    interrupt_feed();assert(copy_calls==old_copy+1u && freed==++old_free);copy_failure=0;
+    ws63_native_iob_stats(&s);assert(!s.used && s.invalid==invalid_before+1u);
+    assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_count);
+    interrupt_feed();assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_count+1u);
 #endif
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
     puts("PASS host native-ABI model: fixed-capacity RX copy/release/task delivery; bounded queue; quarantine; FSM transfer; terminate envelope/state/timer ordering; conditional owned callback snapshots");

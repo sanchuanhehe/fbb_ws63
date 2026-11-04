@@ -12,6 +12,11 @@
 #include <string.h>
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 #include "tcxo.h"
+/* Pinned ROM memcpy_s@0x10aeb4, also called by native em_rd@0x137c5e.
+ * Both sizes are 32-bit size_t in this ABI. Unlike em_rd's error logger,
+ * propagate a checked-copy failure without publishing a partial record. */
+extern int memcpy_s(void *destination,size_t capacity,const void *source,size_t length);
+_Static_assert(offsetof(ws63_native_rx,payload)%4u==0,"owned RX payload alignment");
 #endif
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_llcp.h"
@@ -503,7 +508,17 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         /* Preserve an invalid timestamp marker; do not claim a calibrated time. */
         record->fine=fine<=125 ? (uint16_t)(125-fine) : UINT16_MAX;
         const volatile uint8_t *data=(const volatile uint8_t *)(EM_BASE+data_offset);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        /* All EM index/range/length and owner checks above remain mandatory.
+         * Native EM reads use this same checked ROM boundary. The copy is
+         * synchronous and complete before freeing the descriptor; no borrowed
+         * EM pointer or partially copied record reaches the Host task. */
+        if(memcpy_s(record->payload,sizeof(record->payload),(const void *)data,length)!=0) {
+            ++stats.invalid;em_free_gle_rx_desc(index);++stats.released;return;
+        }
+#else
         for (uint16_t i=0;i<length;i++) { record->payload[i]=data[i]; }
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
         if(!rx_flow.queued) {
             rx_flow.first_generation=b->generation;rx_flow.first_handle=b->iob;

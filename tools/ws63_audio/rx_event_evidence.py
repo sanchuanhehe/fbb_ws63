@@ -6,6 +6,24 @@ from secure_pcm_evidence import _row
 CALLBACKS=('evt_task_gle_iob_evt_cbk','evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk')
 
 
+def linked_rx_copy(assembly,symbols,enabled):
+    """Check only the selected copy call within the exact receive text extent.
+
+    This does not execute the ROM trampoline or prove memcpy timing, bounds,
+    alignment or the failure/publication branch; those need separate evidence.
+    """
+    if type(enabled) is not bool:raise ValueError('explicit RX copy selection required')
+    entries=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] receive_descriptor$',symbols,re.M)
+    if len(entries)!=1:raise ValueError('missing/ambiguous receive text')
+    start,size=(int(v,16) for v in entries[0])
+    rows=[(a,op,args) for a,op,args in instructions(assembly) if start<=a<start+size]
+    if not size or not rows:raise ValueError('missing receive text body')
+    sites=[a for a,op,args in rows if op in ('j','j16','jal','jal16','call','tail') and '<memcpy_s>' in args]
+    if bool(sites)!=enabled:raise ValueError('native RX checked-copy selection differs')
+    return {'scope':'selected ELF receive-to-checked-copy edge only; not runtime safety/timing or RF proof',
+        'enabled':enabled,'address':start,'size':size,'copy_sites':sites,'full_acceptance':False}
+
+
 def linked_rx_events(assembly,symbols,link_map,enabled):
     """Selected ELF text bounds from nm/map, never the next label or data."""
     if type(enabled) is not bool:raise ValueError('explicit RX event selection required')

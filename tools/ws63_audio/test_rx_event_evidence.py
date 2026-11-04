@@ -1,5 +1,29 @@
 import unittest
-from rx_event_evidence import CALLBACKS,linked_rx_events,native_rx_events_observation
+from rx_event_evidence import CALLBACKS,linked_rx_events,linked_rx_copy,native_rx_events_observation
+
+
+class RxCopyLink(unittest.TestCase):
+    symbols='00001000 00000010 t receive_descriptor\n0010aeb4 A memcpy_s\n'
+    assembly='00001000 <receive_descriptor>:\n 1000: 000000ef jal ra,10aeb4 <memcpy_s>\n'
+
+    def test_checked_copy_selected_in_exact_receive_text(self):
+        r=linked_rx_copy(self.assembly,self.symbols,True)
+        self.assertEqual(r['copy_sites'],[0x1000]);self.assertFalse(r['full_acceptance'])
+        ordinary=self.assembly.replace('jal ra,10aeb4 <memcpy_s>','addi zero,zero,0')
+        self.assertFalse(linked_rx_copy(ordinary,self.symbols,False)['enabled'])
+        with self.assertRaises(ValueError):linked_rx_copy(ordinary,self.symbols,True)
+        with self.assertRaises(ValueError):linked_rx_copy(self.assembly,self.symbols,False)
+
+    def test_decoy_outside_text_or_data_label_does_not_supply_copy(self):
+        for a,s in ((self.assembly.replace('1000:','1010:'),self.symbols),
+            (self.assembly,self.symbols.replace('00000010','00000000')),
+            (self.assembly,self.symbols.replace(' t receive',' b receive')),
+            (self.assembly,self.symbols+self.symbols)):
+            with self.assertRaises(ValueError):linked_rx_copy(a,s,True)
+
+    def test_selection_requires_an_explicit_boolean(self):
+        for enabled in (None,1,'yes'):
+            with self.assertRaises(ValueError):linked_rx_copy(self.assembly,self.symbols,enabled)
 
 
 def point(i,side,**values):

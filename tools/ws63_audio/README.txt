@@ -2777,3 +2777,14 @@ PCM标准配置表示层：
     python3 -m unittest discover -s tools/ws63_audio -p test_rx_event_evidence.py
   构建/只读分析不操作设备，烧录复位入口不变。ABI/固定RAM/栈和验证边界见
   docs/ws63_audio/native-rx-events.md；原始输出均在artifacts/ws63-audio/。
+
+1440B原生接收复制对照：
+  同一显式session候选将私有RX载荷字段按4字节对齐，通过本机memcpy_s做有界同步EM复制；
+  普通320B构建继续原字节循环。所有权/索引/长度验证在复制前，复制失败不发布队列项，
+  先复制后释放PD，正式回调仍在任务上下文。没有新烧录/实验入口，不改无线预算或缓存。
+  build_audio额外输出rx-copy-link-audit.json，按nm精确text边界检查receive_descriptor内
+  是否实际调用memcpy_s；这不证明ROM执行、对齐/复制正确性或性能。manifest与campaign
+  保存pcm_native_rx_checked_copy，profile检查两端模式一致；旧缺字段保留为false。
+  现有test_host覆盖边界长度、源释放即覆写、源不同对齐和复制失败后的队列复用；
+  test_rx_event_evidence.py覆盖链接边界/伪调用。依赖、命令、设备副作用与上节相同。
+  ABI及原始失败/性能比较记录在docs/ws63_audio/native-rx-events.md；不能当作RF修复。
