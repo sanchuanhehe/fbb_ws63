@@ -1,3 +1,12 @@
+2026-11-04 d4ec3f5d完整预算供给前置已做两映射硬件：原厂TX EM-write checked API/
+ROM→ELF RAM memcpy有直接证据，保留IRQ所有权/原期限/发布复核。196/197主机组、
+140工具、两SDK通过；16条同ticket IRQ内观测98～107us（旧334～340us）。正式RX
+301/300及293/291，内容/重复0，交换轮RX错误7/9、补零7/8仍有，原总FAIL/TX未知保留。
+资源0/credit2、Host峰3192/8192；每轮只3s源/45s观察，非最坏界/30ms/长期证明。
+3322/3372参考30输入24输出再核一致，完整PHY/slot/parent计算复用；继续真实SDU t0/
+收集、协商A/R和实际r1/wake、多SDU/FT资源、实际生产planner及正常运行切换，不以
+时隙几何或复制优化替代完整业务预算/AUTO。见native-tx-copy.md，goal ACTIVE。
+
 2026-11-04 4b97ccc6实际时钟前置：复用有界latch，Host TCXO-before/coarse/after及
 实际ACB参考入两份固定静止后报告。192/193主机组、122工具项、两SDK通过；两映射
 3s源/45s窗口，8次配对宽7～13us、投影自洽，正式RX300/299及297/300、内容/重复0、

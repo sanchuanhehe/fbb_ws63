@@ -3,6 +3,9 @@
 最新执行前置：见[native-tx-copy.md](native-tx-copy.md)。3322／3372参考30输入/24输出再核一致；
 已有几何计算继续复用，未重复实现。先以本机原厂EM写入口缩短实际TX复制IRQ区间，再执行
 原始SDU收集/A/R/r1及资源持有；本轮没有把短样本、模型service或固定profile改名为生产AUTO。
+d4ec3f5d两板角色交换已执行：16条IRQ内同ticket观测由334～340us降至98～107us，
+但交换轮RX错误7/9、补零7/8仍有；不向budget自动填入最坏submit界、clock界或PROOF_ALL。
+源/提交/退休、无线机会与正式交付/消费分账，完整生产预算和正常切换仍未完成。
 
 2026-11-04，基线690c34a6。纳入ACTIVE WS63 PCM goal；此为P0/P1候选预算组合，**未完成生产AUTO初选或运行切换**。
 保留48kHz/24bit/双声道/5ms/1440B/4MHz/双向加密与≤30ms目标和全部M0～M5，不把已测mono10ms当作最终配置。

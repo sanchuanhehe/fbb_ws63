@@ -84,3 +84,62 @@ SDK精确命令保存在两份manifest：原secure/PSK4M/1440/first-margin1基�
 生效确认和失败回退。各向PHY/MCS/导频、容量、NSE、偏移、期限及安装回读须同事务更新。
 目前非零A/R、多SDU与生产AUTO仍拒绝/未接入；不开放5ms/stereo或2.5ms能力。
 保留所有基线、原始失败及M0～M5门槛，goal继续ACTIVE。
+
+## d4ec3f5d 两板角色交换实测
+
+两轮使用上述同一两份signed固件，第二轮仅交换物理G/T映射，仍为加密
+48kHz/24bit/**mono**、1440B/10ms、first14/second13/event27、group80ticks、NSE1，
+接收目标缓存60ms。不是目标5ms/stereo，也不是新无线配置或AUTO。
+原始目录前缀`artifacts/ws63-audio/`：
+
+- `control-tx-checked-copy-g301-20261104-r1/`，完整观察45.155605s。
+- `control-tx-checked-copy-g305-20261104-r1/`，完整观察45.168530s。
+
+每轮source只请求3s。独立`phy_evidence.py`检查原线上IND、正常子链、安全/PHY及安装回读，
+两端copy scope与实际代次、四条接受区间、正式PCM CRC见证及分层对账均通过；
+两轮原`control-result.json`及campaign exit1/FAIL保留，窄观察exit0从不覆盖总结果。
+
+| 映射 | 正式RX回调 G/T | 有效消费 G/T | 原生错误 G/T | 补零 G/T | 回调后取消 G/T |
+|---|---|---|---|---|---|
+| G301/T305 | 301/300 | 295/298 | 0/0 | 0/0 | 6/2 |
+| G305/T301 | 293/291 | 287/290 | 7/9 | 7/8 | 6/1 |
+
+四端内容错误、重复、乱序、公开RX溢出、源提交拒绝/跳过0；每端四条CRC为独立载荷见证，
+全部正式回调内容由固件逐帧校验，不能写成外部捕获了所有帧。
+停止边界公开状态拒绝G端各1、T端0，消费差额全部为上表取消；不算成功消费。
+第二轮9个原生错误与8次补零不是同一个计数，不能为了对齐而修改。
+
+copy_begin→before（每端前4个真实ticket，单位us）：
+
+| 映射/端 | 复制至发布前 | 发布括号 | **同ticket**copy_begin→accepted |
+|---|---|---|---|
+| G301 | 97,97,97,98 | 6,6,6,8 | 103,103,103,106 |
+| T305 | 97,96,96,92 | 6,6,6,6 | 103,102,102,98 |
+| G305 | 97,92,96,99 | 6,7,9,8 | 103,99,105,107 |
+| T301 | 96,97,98,97 | 6,7,6,6 | 102,104,104,103 |
+
+旧37adc3c5两映射的16条同ticket跨度334～340us，本轮98～107us。
+这些区间均在IRQ排除内，包含相应的时钟读取/检查/发布开销，**不是纯memcpy时长**、
+完整关中断总时长、未来最坏界或物理校准结果。没有把不同ticket阶段最大值相加。
+四端copy拒绝/过期/clock计数0，负面分支仍仅主机模型；第一轮RX错误0不能说明根因已解决，
+第二轮错误再次出现提供直接反例。不能据此增加SERVICE证明或缩短时隙。
+
+TX accepted/programmed/retired/taken第一轮300/306、第二轮300/305，各端四账相等，
+全部空口结果仍UNCONFIRMED。各轮公开池/原生队列/inflight/done/TXPD/buffer归零，credit恢复2；
+T主动TERM收到ACK、G收到TERM，fault/owner_fault0。不是仅父断链强制清空。
+四端Host阶段采样峰3192/8192、overflow0，覆盖所记录配置/OPEN/START/稳态/STOP/释放，
+不代表全部加密/异常/ISR上界。T301 source零credit检查7次、实际take/restored0，
+旧DONE等待场景仍没有硬件命中证明。
+未校准本地RX→消费最大60732/61729us、60847/61307us，不是跨端延迟；
+没有改GPIO、逻辑分析仪、I²S或音频模块，不判30ms或完整时钟映射通过。
+
+源码commit `d4ec3f5da92ccbb305a96b4c60b4348f318da424`；软件6231项文件索引
+`tx-checked-copy-evidence-20261104-r1/index.json`，独立验证全部匹配。
+四次刷写输入哈希及exit、两个真实reset/观察窗口、原UART/原FAIL、独立输出、
+同ticket统计和精确重现命令见`tx-checked-copy-hardware-evidence-20261104-r1/`。
+刷写哈希是输入镜像与工具完成证据，不是独立Flash读回校验。
+最终已安装G305=node1(`ea63bc20…`)、T301=node2(`f9d6b193…`)，本轮PCM/control已正常停止。
+
+结论：补上了有本机ABI依据、实际执行且更短的TX供给复制路径；尚未补齐真实SDU收集、
+A/R/r1、跨组FT资源证明、生产业务planner及正常运行切换，第二轮失帧也未解决。
+下一步仍沿上节顺序推进，不把参考排表或本轮优化当成完整预算验收。

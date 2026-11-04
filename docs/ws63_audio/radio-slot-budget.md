@@ -1,5 +1,10 @@
 # 双向时隙预算与参考控制器证据
 
+最新执行前置见[native-tx-copy.md](native-tx-copy.md)：3322／3372参考30输入/24输出再次一致，
+沿用已实现完整PHY/slot/父窗口计算，不重做固定表。d4ec3f5d本机checked EM-copy两角色短测
+缩短了IRQ内实际准备区间，但RX错误仍有；真实收集/A/R、FT持有、生产planner/AUTO及运行切换
+仍未补齐，不能只凭几何或短样本宣称已有3322／3372同等完整预算机制。
+
 > 后续时间轴纠正见[周期SDU服务预算](periodic-service-budget.md)：标准同步锚点时延
 > 不应平移RF组起点。旧非零private模型说明保留为历史，正式已测A=R=0候选不受影响。
 
