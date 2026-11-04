@@ -16,6 +16,14 @@ const char *ws63_service_channel_open_profile(void)
 #include "tcxo.h"
 #include <string.h>
 static uint64_t clock_us(void *u) { (void)u;return uapi_tcxo_get_us(); }
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static audio_result receive_clock(void *u,uint64_t *out)
+{
+    (void)u;uint64_t value=uapi_tcxo_get_us();if(!value)return AUDIO_E_DATA;
+    *out=value;return AUDIO_OK;
+}
+#endif
+static audio_result receive_init(ws63_service_channel *s,uint32_t generation);
 static int context(const ws63_service_channel *s)
 { return s && s->bound && !osal_in_interrupt() && s->task==osal_get_current_tid(); }
 static void configure_admit(void *user,uint8_t ap,const audio_as_configuration *candidate,
@@ -90,6 +98,9 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
         if(phase>=0 && (uint64_t)phase<(uint64_t)s->native.wire.group_interval*125u)
             identity_count(o,&o->phase_in_group);
     } else identity_count(o,&o->clock_errors);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    audio_result timed=ws63_service_timing_project(&s->timing,s->acb,s->generation,id->delivery);
+#endif
     if(o->used<WS63_RX_IDENTITY_SAMPLES) {
         ws63_rx_identity_sample *p=&o->sample[o->used++];
         *p=(ws63_rx_identity_sample){.identity=*id,.raw={r->coarse,r->fine},.local=local,.remote=remote.remote,.group_phase_us=phase,
@@ -105,17 +116,27 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
         /* Four owned real captures only. Nominal offset-only expansion has
          * no measured oscillator/association bound and MUST NOT authorize
          * A/R, timed delivery or calibrated public timestamps. */
-        const audio_radio_task_limits limits={1000000u,0,0,1};
         p->host_observed_us=host_us;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        p->task_result=p->window_result=timed;
+        p->task_clock=s->timing.clock;
+        if(timed==AUDIO_OK)p->task_window=s->timing.projected;
+#else
+        const audio_radio_task_limits limits={1000000u,0,0,1};
         p->task_result=ws63_native_llcp_task_clock(s->acb,s->generation,&p->task_clock);
         p->window_result=p->task_result;
         if(p->task_result==AUDIO_OK)p->window_result=audio_radio_task_project(&p->task_clock,
             s->generation,p->task_clock.after_us,id->delivery,&limits,&p->task_window);
+#endif
     }
     /* Current baseline is LOCAL immediate delivery. A missing clock or an
      * unverified event/phase relation does not fabricate timing or authorize
      * nonzero A/R; only counter layout/ordinal validation gates this path. */
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    return timed;
+#else
     return AUDIO_OK;
+#endif
 }
 static void rx(const ws63_native_rx *r,void *user)
 {
@@ -135,8 +156,15 @@ static void rx(const ws63_native_rx *r,void *user)
     audio_iob_periodic_identity identity;
     if(receive_identity(s,r,now,&identity)!=AUDIO_OK){++s->invalid_media_rx;return;}
     /* Air metadata only, never a sequence or private header read from PCM. */
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    uint64_t due=s->timing.projected.latest_us;
+    if(due>UINT64_MAX-2000u){++s->invalid_media_rx;return;}
+    audio_result result=audio_periodic_push_timed(&s->rx,s->stream_generation,
+        identity.counter,r->payload,r->length,due,due+2000u);
+#else
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,now,now+20000u);
+#endif
     if(result!=AUDIO_OK)++s->rx_push_failed;else ++s->rx_pushed;
 }
 /* Called only by the serialized Host owner. Archive exactly after successful
@@ -168,7 +196,7 @@ static audio_result radio_fence(ws63_service_channel *s,int lost)
     if(!lost) {
         if(s->rx_resyncs==UINT32_MAX)return fail(s,AUDIO_E_RESOURCE);
         uint64_t highest=s->rx.highest,completed=s->rx.completed;uint8_t have=s->rx.have_highest;
-        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
+        r=receive_init(s,s->stream_generation);
         if(r!=AUDIO_OK)return fail(s,r);
         /* Same stream: old completed SDUs remain duplicates after radio
          * recovery. Only partial payload ownership and time mapping reset. */
@@ -252,11 +280,18 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     if(!s->media_enabled || !s->ready || s->fault || s->closing || s->transmitting ||
        generation<=s->tx_started_generation)return AUDIO_E_STATE;
     if(s->working || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(s->timing.busy)return AUDIO_E_CONTEXT;
+#endif
     audio_result r=ws63_native_tx_resume(s->native.handle,s->generation);
     if(r!=AUDIO_OK)return r;
     r=audio_as_owner_source_started(s->owner,s->generation);
     if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
     s->transmitting=1;s->tx_started_generation=generation;s->tx_startup_count=0;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    s->timing.source_generation=generation;s->timing.origin_valid=s->timing.tx_used=0;
+    s->timing.tx_attempts=s->timing.tx_accepted=s->timing.tx_rejected=s->timing.origin_checks=0;
+#endif
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
 static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
@@ -266,8 +301,30 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
     if(generation!=s->stream_generation)return AUDIO_E_STALE;
     if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
     if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(!known)return AUDIO_E_UNSUPPORTED;
+    return ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
+        s->role?0u:1u,generation,ticket,p,n,generated,deadline);
+#else
     return known?ws63_native_tx_submit_origin(s->native.handle,s->generation,ticket,p,n,generation,generated,deadline):
         ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
+#endif
+}
+static audio_result receive_init(ws63_service_channel *s,uint32_t generation)
+{
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    return audio_periodic_init_timed(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks,receive_clock,s);
+#else
+    return audio_periodic_init(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
+#endif
+}
+audio_result ws63_service_channel_next_delivery(ws63_service_channel *s,uint32_t generation,uint64_t *out)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->ready || !s->receiving || s->radio_lost || s->closing || s->fault || !s->rx.timed)return AUDIO_E_BUSY;
+    return audio_periodic_next_delivery(&s->rx,out);
 }
 audio_result ws63_service_channel_submit(ws63_service_channel *s,uint32_t gen,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
@@ -441,7 +498,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         if(r!=AUDIO_OK)return fail(s,r);
         ++s->rx_epoch;
         if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
-        r=audio_periodic_init(&s->rx,(audio_stream_handle){s->stream_generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
+        r=receive_init(s,s->stream_generation);
         if(r!=AUDIO_OK)return fail(s,r);
         ws63_iob_sync_status status;
         r=ws63_native_iob_sync_status(s->native.handle,s->generation,&status);
@@ -518,7 +575,7 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
         r=ws63_native_tx_pause(s->native.handle,s->generation);
         if(r!=AUDIO_OK)return fail(s,r);
     }
-    r=audio_periodic_init(&s->rx,(audio_stream_handle){s->generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks);
+    r=receive_init(s,s->generation);
     if(r!=AUDIO_OK)return fail(s,r);
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);
@@ -562,7 +619,10 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
         if(s->receiving) {
             r=radio_poll(s);if(r!=AUDIO_OK)return r;
-            if(!s->radio_lost)(void)audio_periodic_poll(&s->rx,now);
+            if(!s->radio_lost) {
+                r=s->rx.timed?audio_periodic_poll_timed(&s->rx):audio_periodic_poll(&s->rx,now);
+                if(r!=AUDIO_OK)return fail(s,r);
+            }
         }
     }
     return s->ready?AUDIO_OK:AUDIO_E_BUSY;

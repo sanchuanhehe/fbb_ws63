@@ -4,7 +4,9 @@
 /* Local digital-source preparation policy, never an advertised radio mode.
  * lead is time BEFORE the predicted next producer invocation. The initial
  * source phase is producer + period - lead. No ongoing clock discipline. */
-#ifdef WS63_AUDIO_PCM_SOURCE_5MS_LEAD
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#define WS63_PCM_SOURCE_POLICY "pcm_source_policy=radio-collection-conditional"
+#elif defined(WS63_AUDIO_PCM_SOURCE_5MS_LEAD)
 #ifndef WS63_AUDIO_PCM_20MS_EXPERIMENT
 #error "5ms source lead requires explicit20ms PCM experiment"
 #endif

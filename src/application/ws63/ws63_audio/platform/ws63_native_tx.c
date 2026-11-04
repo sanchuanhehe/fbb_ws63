@@ -290,8 +290,9 @@ static __attribute__((noinline)) void ws63_tx_publish_queued(slot *s)
     __asm__ volatile ("" ::: "memory");
 }
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
-    uint32_t source_generation,uint64_t generated,uint64_t deadline,int targeted,uint64_t target)
+    uint32_t source_generation,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {
+    int targeted=window!=NULL;uint64_t target=window?window->counter:0;
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
     if(r==AUDIO_OK && (!ticket || !data || !len || len>path.maximum)) r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
@@ -303,6 +304,8 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
     /* Descriptor base=wire+1 must also stay below39bits. Do not authorize the
      * last counter simply because the requested wire value itself still fits. */
     if(r==AUDIO_OK && targeted && target>=(UINT64_C(1)<<39)-1u)r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && window && (window->bounded>1 || (window->bounded &&
+       (window->after_us>=window->through_us || window->through_us>deadline))))r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && targeted && path.have_counter && target<path.wire_base+path.counter_used)r=AUDIO_E_STALE;
     uint64_t copy_begin=0;
     if(r==AUDIO_OK) {
@@ -336,6 +339,10 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         } else if(before>=deadline) {
             reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
         }
+        if(r==AUDIO_OK && window && window->bounded) {
+            if(before<=window->after_us)r=AUDIO_E_BUSY;
+            else if(before>window->through_us)r=AUDIO_E_TIMEOUT;
+        }
         if(r!=AUDIO_OK){
             if(targeted)reject_count(&path.stats.target_rejected);
             osal_irq_restore(k);return r; /* slot is still FREE */
@@ -344,6 +351,10 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         s->result.source_generation=source_generation;s->result.generated_us=generated;
         s->result.deadline_us=deadline;
         s->result.targeted=(uint8_t)targeted;s->result.target_wire_counter=target;
+        if(window && window->bounded) {
+            s->result.collection_valid=1;s->result.collect_after_us=window->after_us;
+            s->result.collect_through_us=window->through_us;
+        }
         s->result.generated_valid=(uint8_t)(source_generation!=0);
         s->result.copy_begin_us=copy_begin;s->result.submitted_us=before;
         s->deadline=deadline;s->order=path.order+1u;
@@ -354,6 +365,7 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         } else if(after>=deadline) {
             reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
         }
+        if(r==AUDIO_OK && window && window->bounded && after>window->through_us)r=AUDIO_E_TIMEOUT;
         if(r!=AUDIO_OK) {
             /* IRQ remains excluded on this single-core owner. No native
              * producer has observed this tentative QUEUED node or references
@@ -372,17 +384,43 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
-{ return ws63_tx_submit_owned(h,gen,ticket,p,n,0,0,deadline,0,0); }
+{ return ws63_tx_submit_owned(h,gen,ticket,p,n,0,0,deadline,NULL); }
 audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t source_generation,uint64_t generated,uint64_t deadline)
 {
     if(!source_generation)return AUDIO_E_ARGUMENT;
-    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,0,0);
+    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,NULL);
 }
 audio_result ws63_native_tx_submit_group(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t source_generation,uint64_t generated,uint64_t deadline,uint64_t target)
 {
-    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,1,target);
+    const ws63_native_tx_window window={.counter=target};
+    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,&window);
+}
+audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint32_t source_generation,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
+{
+    if(!window || window->bounded!=1)return AUDIO_E_ARGUMENT;
+    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,window);
+}
+audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx_group_reference *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && (!path.have_producer || path.producer_events!=1 || path.new_packets!=1))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (!path.producer_group_ticks || path.producer_group_ticks>65535u))r=AUDIO_E_DATA;
+    uint64_t now=uapi_tcxo_get_us();
+    if(r==AUDIO_OK && (!now || now<path.producer_us ||
+       now-path.producer_us>(uint64_t)path.producer_group_ticks*125u*3u/2u))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (u32(path.env+100)!=path.producer_group_ticks || path.env[353]!=1 ||
+       u16(path.env+346)!=1 || path.env[351]!=1 || path.env[49]!=1))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK) {
+        uint64_t counter=evt_task_gle_iob_get_base(h,0);
+        if(counter>=(UINT64_C(1)<<39)-1u)r=AUDIO_E_DATA;
+        else *out=(ws63_native_tx_group_reference){counter,path.producer_us,path.producer_group_ticks};
+    }
+    osal_irq_restore(k);return r;
 }
 /* IRQ-serialized private FT1/step1 window. Native START installs the SED base
  * before incrementing env164; update_dataid subsequently uses the post-increment

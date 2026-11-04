@@ -204,6 +204,12 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
         audio_rx_status status=(audio_rx_status)slot->status;uint16_t length=slot->total;
         if(!slot->ready){++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
         else if(now>=slot->deadline){++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
+        if(r->timing.samples<4) {
+            unsigned i=r->timing.samples++;
+            r->timing.sample[i].group=slot->group;r->timing.sample[i].delivery=slot->delivery;
+            r->timing.sample[i].deadline=slot->deadline;r->timing.sample[i].observed=now;
+            r->timing.sample[i].length=length;r->timing.sample[i].status=(uint8_t)status;
+        }
         ++r->timing.dispatches;deliver(r,slot,status,length);
     }
     r->busy=0;return result;

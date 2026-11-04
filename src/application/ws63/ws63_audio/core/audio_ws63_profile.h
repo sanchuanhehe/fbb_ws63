@@ -2,6 +2,9 @@
 #define AUDIO_WS63_PROFILE_H
 #include "audio_service_config.h"
 #include "audio_iob_wire.h"
+#if defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
+#error "Conditional service timing is an isolated secure1440B PSK4M policy"
+#endif
 
 /* Versioned adapter policy, NOT the complete standard/chip capability.
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
@@ -95,6 +98,11 @@ enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3,
        AUDIO_WS63_NATIVE_PHY=0 };
 #endif
 enum {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    AUDIO_WS63_SERVICE_ANCHOR_US=8000, AUDIO_WS63_SERVICE_REFERENCE_US=6000,
+#else
+    AUDIO_WS63_SERVICE_ANCHOR_US=0, AUDIO_WS63_SERVICE_REFERENCE_US=0,
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     AUDIO_WS63_PCM_BYTES=1440,
 #else

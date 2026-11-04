@@ -17,6 +17,8 @@ typedef struct {
     uint64_t wire_counter;
     uint64_t target_wire_counter; /* Caller-bound collection group, if targeted. */
     uint8_t targeted;
+    uint64_t collect_after_us,collect_through_us;
+    uint8_t collection_valid;
     uint64_t submitted_us,programmed_us,returned_us,collected_us;
     /* Native PDU acceptance, not source generation/public copy or RF result.
      * submitted_us is the lower bracket immediately before QUEUED publication;
@@ -115,6 +117,19 @@ audio_result ws63_native_tx_submit_origin(uint16_t handle,uint32_t generation,ui
 audio_result ws63_native_tx_submit_group(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us,
     uint64_t target_wire_counter);
+typedef struct {
+    uint64_t counter,after_us,through_us;
+    uint8_t bounded;
+} ws63_native_tx_window;
+/* Exact local collection interval, checked after copy and after tentative
+ * publication while IRQ excludes the producer. This does NOT calibrate the
+ * caller's window. Errors leave FREE and no ticket/order/credit debt. */
+audio_result ws63_native_tx_submit_window(uint16_t,uint32_t,uint32_t,const uint8_t *,uint16_t,
+    uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_window *);
+typedef struct { uint64_t counter,producer_us;uint32_t group_ticks; } ws63_native_tx_group_reference;
+/* Task-owned read-only actual native group, never an incrementing allocator.
+ * It may advance before submission; target enforcement handles that race. */
+audio_result ws63_native_tx_current_group(uint16_t,uint32_t,ws63_native_tx_group_reference *);
 audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native_tx_result *out);
 /* STOP keeps the associated IOB and its fixed pool alive. pause atomically
  * rejects new submissions and cancels QUEUED copies, never INFLIGHT nodes.

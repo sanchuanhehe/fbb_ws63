@@ -1,0 +1,158 @@
+"""Explicit A8/R6 experiment: actual call edges and conditional task timing.
+
+No physical clock bound, calibrated latency, RF result or AUTO acceptance is
+inferred. Host r1 dispatch and final application callbacks remain separate.
+"""
+import re
+from secure_pcm_evidence import _row
+from rx_identity_evidence import conditional_task_window,rx_task_window_observation,rx_identity_observation
+from tx_acceptance_evidence import acceptance_observation
+from pcm_observation_evidence import native_tx_counter_observation
+
+
+def linked_service_timing(assembly):
+    bodies={}
+    for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
+        bodies.setdefault(name,[]).append((address,code))
+    def edge(caller,target):
+        if len(bodies.get(caller,[]))!=1 or len(bodies.get(target,[]))!=1:return False
+        return bool(re.search(r'\b(?:jal|jal16|j|j16|call|tail)\b[^\n]*\b'+
+            format(int(bodies[target][0][0],16),'x')+r' <'+re.escape(target)+r'>',bodies[caller][0][1]))
+    required={
+        'owned_submit':'ws63_service_channel_submit_origin ws63_service_timing_submit',
+        'actual_group':'ws63_service_timing_submit ws63_native_tx_current_group',
+        'actual_clock':'ws63_service_timing_submit ws63_native_llcp_task_clock',
+        'collection_choice':'ws63_service_timing_submit audio_iob_collect_select',
+        'bounded_native_publish':'ws63_service_timing_submit ws63_native_tx_submit_window',
+        'origin_collection':'ws63_service_timing_origin audio_iob_collect_at',
+        'rx_actual_projection':'receive_identity ws63_service_timing_project',
+        'rx_actual_clock':'ws63_service_timing_project ws63_native_llcp_task_clock',
+        'rx_conditional_window':'ws63_service_timing_project audio_radio_task_project',
+        'owned_timed_init':'receive_init audio_periodic_init_timed',
+        'owned_timed_push':'rx audio_periodic_push_timed',
+        'owned_timed_poll':'work audio_periodic_poll_timed',
+        'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
+        'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
+        'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
+    checks={k:edge(*v.split()) for k,v in required.items()}
+    if not all(checks.values()):raise ValueError('service timing link audit failed: '+repr(checks))
+    return dict(scope='actual function-boundary direct/tail call witnesses; NOT every CFG, indirect/ROM path, clock error or RF acceptance',
+        checks=checks,edges={k:v.split() for k,v in required.items()},full_acceptance=False)
+
+
+FIELDS={
+ 'SERVICE_T_CAPTURE':'slot kind generation source_generation ticket current counter observed_us before_us after_us local remote fine irq',
+ 'SERVICE_T_REFERENCE':'slot kind generation owner sequence event remote local fine interval observed_us role irq',
+ 'SERVICE_T_WINDOW':'slot kind generation counter group earliest_us latest_us after_us through_us irq',
+ 'TX_COLLECT':'slot generation source_generation ticket targeted valid target after_us through_us wire irq',
+ 'RX_R1_SAMPLE':'slot generation source_generation epoch group due_us deadline_us observed_us bytes status irq'}
+
+
+def _rows(data,tag):
+    raw=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
+    rows=[_row(b'[AUDIOPCM] '+tag.encode()+b' '+r+b'\n',tag,FIELDS[tag],'PCM') for r in raw]
+    if len(raw)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' ') or any(r is None for r in rows):
+        raise ValueError('malformed '+tag)
+    return rows
+
+
+def service_timing_observation(data,generation,stream,epoch,role,wire):
+    """Join by actual owned ticket/group; never infer matching adjacent pulses."""
+    if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
+        type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56):
+        raise ValueError('explicit normal native/stream/OPEN owners, role and accepted IND required')
+    a=acceptance_observation(data,generation,stream,1440)
+    counter=native_tx_counter_observation(data,1,generation,stream)
+    rx=rx_task_window_observation(data,generation,epoch,role,wire)
+    s=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation version anchor_us reference_us phase_us setup_us grace_us attempts accepted rejected rx_mapped clock_errors origins origin_valid samples bound_verified irq','PCM')
+    r1=_row(data,'RX_R1_SCOPE','generation source_generation epoch held dispatches late incomplete rejected_late clock_errors backwards samples irq','PCM')
+    bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
+    checks={'owned_acceptance':a['observation_pass'],'counter_retirement':counter['observation_pass'],
+        'owned_rx_projection':rx['observation_pass'],'exact_experiment':bool(s and
+            all(s[k]==v for k,v in dict(generation=generation,source_generation=stream,version=1,anchor_us=8000,
+             reference_us=6000,phase_us=2000,setup_us=1000,grace_us=2000,origin_valid=1,samples=4,bound_verified=0,irq=0).items()) and
+            s['attempts']==s['accepted']+s['rejected'] and s['accepted']==counter.get('ledger',{}).get('submitted') and
+            4<=s['accepted']<2**32 and 0<=s['rejected']<2**32 and 0<s['origins']<2**32 and
+            (bits>>120)&0xffffff==8000 and (bits>>144)&0xffffff==6000 and g==80),
+        'five_unique_clock_points':False,'exact_collection_windows':False,'target_bound_publication':False,
+        'actual_initial_origin':False,'absolute_source_schedule':False,'owned_r1_dispatch':False,
+        'r1_matches_rx_target':False,'formal_callback_after_host_dispatch':False}
+    records={};samples=[];errors=[]
+    try:
+        records={tag:_rows(data,tag) for tag in FIELDS}
+        maps={tag:{(r['kind'],r['slot']):r for r in records[tag]} for tag in ('SERVICE_T_CAPTURE','SERVICE_T_REFERENCE','SERVICE_T_WINDOW')}
+        keys={(1,0)}|{(0,i) for i in range(4)}
+        checks['five_unique_clock_points']=all(len(records[t])==5 and set(m)==keys for t,m in maps.items())
+        collect={r['ticket']:r for r in records['TX_COLLECT']}
+        accepts={r['ticket']:r for r in a['records'] if r is not None}
+        startup={r['ticket']:r for r in counter['samples']}
+        windows=publication=checks['five_unique_clock_points']
+        origin_window=None
+        if windows:
+            for key in sorted(keys):
+                c,r,w=(maps[t][key] for t in maps)
+                group=(instant+c['counter']*g)%2**30
+                point=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),r,group)
+                opening=point['latest_us']-6000
+                through=min(point['earliest_us']-1000,point['earliest_us']-6000+10000)
+                windows &= (all(z['generation']==generation and z['irq']==0 for z in (c,r,w)) and
+                    c['source_generation']==stream and r['owner']==generation and r['role']==role and
+                    0<=c['current']<=c['counter']<=c['current']+2<2**39 and
+                    c['after_us']<=c['observed_us']<2**64 and c['observed_us']-c['after_us']<=100000 and
+                    w['counter']==c['counter'] and w['group']==group and
+                    w['earliest_us']==point['earliest_us'] and w['latest_us']==point['latest_us'] and
+                    w['after_us']==opening and w['through_us']==through and 0<opening<through)
+                if key[0]==0:
+                    t=collect.get(c['ticket']);accepted=accepts.get(c['ticket']);native=startup.get(c['ticket'])
+                    publication &= bool(t and accepted and native and t['generation']==generation and t['source_generation']==stream and
+                        t['slot']==c['slot'] and t['targeted']==t['valid']==1 and t['irq']==0 and
+                        t['target']==t['wire']==native['wire']==c['counter'] and
+                        t['after_us']==opening and t['through_us']==through and
+                        opening<accepted['before_us']<=accepted['after_us']<=through and
+                        c['observed_us']<=accepted['copy_begin_us'])
+                else:
+                    origin_window=(c,opening,through)
+                samples.append(dict(kind=key[0],slot=key[1],ticket=c['ticket'],counter=c['counter'],
+                    group_window_us=[point['earliest_us'],point['latest_us']],collect_after_us=opening,collect_through_us=through))
+        checks['exact_collection_windows']=windows
+        checks['target_bound_publication']=bool(publication and len(collect)==len(records['TX_COLLECT'])==4 and set(collect)==set(accepts)==set(startup))
+        origin=_row(data,'SOURCE_ORIGIN','generation producer_us origin_us pending waiting period_us lead_us irq','PCM')
+        if origin_window and origin:
+            c,opening,through=origin_window
+            checks['actual_initial_origin']=(c['ticket']==0 and origin['generation']==stream and origin['lead_us']==origin['irq']==0 and
+                origin['period_us']==10000 and 0<origin['producer_us']<=c['observed_us'] and
+                origin['origin_us']==opening+2000<=through and 1000<=origin['origin_us']-c['observed_us']<=15000)
+            raw=re.findall(rb'^\[AUDIOPCM\] SOURCE_SCHEDULE ([^\r\n]+)\r?$',data,re.M)
+            schedule=[_row(b'[AUDIOPCM] SOURCE_SCHEDULE '+v+b'\n','SOURCE_SCHEDULE',
+                'slot generation ticket index scheduled_us generated_us deadline_us irq','PCM') for v in raw]
+            checks['absolute_source_schedule']=(len(schedule)==data.count(b'[AUDIOPCM] SOURCE_SCHEDULE ')==4 and
+                all(v is not None for v in schedule) and len({v['ticket'] for v in schedule})==4 and
+                all(v['generation']==stream and v['irq']==0 and v['index']>=0 and
+                    v['scheduled_us']==origin['origin_us']+v['index']*10000 and
+                    v['scheduled_us']<=v['generated_us']<v['deadline_us']==v['scheduled_us']+100000 and
+                    v['ticket'] in accepts and v['deadline_us']==accepts[v['ticket']]['deadline_us'] for v in schedule))
+        dispatch=records['RX_R1_SAMPLE']
+        checks['owned_r1_dispatch']=bool(r1 and r1['generation']==generation and r1['source_generation']==stream and
+            0<r1['epoch']<2**32 and r1['irq']==0 and r1['samples']==4 and r1['dispatches']>=4 and
+            len(dispatch)==4 and [v['slot'] for v in dispatch]==list(range(4)) and
+            all(v['generation']==generation and v['source_generation']==stream and v['epoch']==r1['epoch'] and v['irq']==0 and
+                v['bytes']==1440 and v['status']==0 and 0<v['due_us']<=v['observed_us']<v['deadline_us']<2**64 and
+                v['deadline_us']==v['due_us']+2000 for v in dispatch))
+        if rx['observation_pass']:
+            # RX identity rows are returned by the nested identity observer.
+            identities=rx_identity_observation(data,generation,epoch,role,wire)['records']['RX_IDENTITY']
+            targets={v['sdu']:w['latest_us'] for v,w in zip(identities,rx['records']['RX_TASK_WINDOW'])}
+            checks['r1_matches_rx_target']=len(targets)==4 and len(dispatch)==4 and all(targets.get(v['group'])==v['due_us'] for v in dispatch)
+        raw=re.findall(rb'^\[AUDIOPCM\] SAMPLE ([^\r\n]+)\r?$',data,re.M)
+        callbacks=[_row(b'[AUDIOPCM] SAMPLE '+v+b'\n','SAMPLE','seq bytes capture_us generation irq','PCM') for v in raw]
+        by_sequence={v['seq']:v for v in callbacks if v is not None}
+        checks['formal_callback_after_host_dispatch']=(len(callbacks)==data.count(b'[AUDIOPCM] SAMPLE ')==len(by_sequence)==4 and
+            len(dispatch)==4 and all(v is not None and v['generation']==stream and v['irq']==0 and v['bytes']==1440 for v in callbacks) and
+            all(v['group']%65536 in by_sequence and by_sequence[v['group']%65536]['capture_us']>=v['observed_us'] for v in dispatch))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    quality=bool(s and r1 and s['rejected']==s['clock_errors']==0 and
+        all(r1[k]==0 for k in ('late','incomplete','rejected_late','clock_errors','backwards')))
+    return dict(scope='explicit one-PDU A8/R6 conditional collection and Host r1 task dispatch; final application PCM checked separately; NOT calibrated/E2E latency, all SDUs, RF or AUTO acceptance',
+        observation_pass=all(checks.values()),checks=checks,quality_without_rejection=quality,
+        scope_record=s,r1_record=r1,records=records,samples=samples,errors=errors,
+        physical_bound_verified=False,full_acceptance=False)

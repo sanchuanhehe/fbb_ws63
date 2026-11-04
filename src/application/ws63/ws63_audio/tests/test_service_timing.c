@@ -1,0 +1,78 @@
+#include "service_channel_stubs.h"
+#include "audio_ws63_profile.h"
+static ws63_native_tx_window saved_window;
+audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t e,const audio_iob_wire *w,const ws63_iob_parent *p)
+{ return ws63_native_channel_open(c,e,w,p); }
+audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint32_t proposed,uint32_t *id)
+{ assert(!acb && gen && epoch);*id=proposed?proposed:3;return AUDIO_OK; }
+audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,
+    uint32_t epoch,ws63_native_iob_start_plan *out)
+{ assert(epoch);return ws63_native_iob_translate(w,p,t,out); }
+audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
+{ assert(h==3 && g && !tx_paused);*out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK; }
+audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
+    uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
+{
+    assert(stream && generated<=now && window->bounded==1 && window->after_us<now && now<=window->through_us);
+    saved_window=*window;return ws63_native_tx_submit(h,gen,ticket,p,n,deadline);
+}
+static void capture(uint32_t generation,uint8_t role,uint32_t tick)
+{
+    rx_task_result=AUDIO_OK;
+    rx_task_sample=(ws63_radio_task_sample){.reference={.generation=generation,.sequence=8,
+        .remote_tick=tick,.local_tick=tick,.interval_ticks=80,.observed_us=now-10,.role=role},
+        .local_tick=tick,.remote={tick,0},.before_us=now-5,.after_us=now-1};
+}
+int main(void)
+{
+    for(uint8_t role=0;role<2;role++) {
+        static ws63_service_channel s;audio_as_owner owner;now=1000000;test_sdu=1440;
+        setup(&s,&owner,role,20+role);
+        for(unsigned i=0;i<2;i++){owner.ap[i].format=audio_pcm_default_format();owner.ap[i].qos.maximum_sdu=1440;}
+        method(&owner,2,0);
+        if(role) {
+            assert(audio_ws63_pcm_proposal(owner.ap,role,3,1000+40*80+20,&sent)==AUDIO_OK);
+            assert(ws63_service_channel_event(&s,owner.generation,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+        }
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+        if(!role)assert(ws63_service_channel_event(&s,owner.generation,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
+        observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        assert(s.native.wire.anchor_delay_us==8000 && s.native.wire.reference_delay_us==6000 && s.rx.timed);
+        audio_callbacks cb={.receive=receive,.sent=sent_pcm};
+        assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
+        uint8_t req[]={3,1,2},response[6];uint16_t length=sizeof(response);
+        assert(!audio_as_owner_method(&owner,owner.generation,17,0,req,sizeof(req),response,&length));
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.receiving && s.rx.timed);
+        assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK);
+        uint32_t group=(s.native.wire.instant+5u*80u)&AUDIO_RADIO_MASK;
+        capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
+        uint64_t origin=0,producer=0;
+        assert(ws63_service_timing_origin(&s.timing,0,3,owner.generation,&s.native.wire,role?0u:1u,&origin,&producer)==AUDIO_OK);
+        assert(origin==now+10000 && producer==now-5000);
+        /* A native head naming an upcoming group must not force an extraG. */
+        ws63_service_timing upcoming={0};capture(owner.generation,role,(group-72u)&AUDIO_RADIO_MASK);
+        assert(ws63_service_timing_origin(&upcoming,0,3,owner.generation,&s.native.wire,role?0u:1u,&origin,&producer)==AUDIO_OK &&
+            origin==now+5000 && upcoming.choice.counter==5);
+        capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
+        static uint8_t pcm[1440];
+        assert(ws63_service_channel_submit(&s,1,1,pcm,sizeof(pcm),now+100000)==AUDIO_E_UNSUPPORTED);
+        assert(ws63_service_channel_submit_origin(&s,1,1,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_OK && saved_window.counter==5);
+        assert(s.timing.tx_used==1 && s.timing.tx[0].ticket==1 && s.timing.tx_accepted==1);
+        now+=10000;capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
+        ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,
+            .metadata_valid=1,.status=0x8000,.length=1440,.native_base=5,.native_event=5};
+        unsigned before=delivered;native_rx(&input,native_user);
+        assert(s.rx.stats.used==1 && delivered==before && s.rx.timing.held==1);
+        uint64_t due=0;assert(ws63_service_channel_next_delivery(&s,1,&due)==AUDIO_OK && due==now+4000);
+        now=due-1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && delivered==before);
+        now=due;assert(ws63_service_channel_poll(&s)==AUDIO_OK && delivered==before+1 && s.rx.stats.used==0);
+        assert(s.rx.timing.samples==1 && s.rx.timing.sample[0].group==5 && s.rx.timing.sample[0].observed==due);
+        assert(ws63_service_channel_next_delivery(&s,1,&due)==AUDIO_E_BUSY);
+        /* Clock failure cannot become immediate delivery. */
+        input.native_base=6;input.native_event=6;rx_task_result=AUDIO_E_STALE;
+        native_rx(&input,native_user);assert(delivered==before+1 && s.invalid_media_rx==1);
+        retired=1;tx_inflight=0;s.closing=1;
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK || s.native.native_retired);
+    }
+    puts("Real service collection/timed assembler/deadline query MODEL PASS; native clock/EM/RF modeled");return 0;
+}

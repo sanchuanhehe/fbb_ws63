@@ -13,9 +13,10 @@ from rx_event_evidence import native_rx_events_observation
 from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation,source_credit_observation,radio_task_clock_observation
 from rx_identity_evidence import rx_identity_observation,rx_task_window_observation
 from tx_acceptance_evidence import acceptance_observation,copy_observation
+from service_timing_evidence import service_timing_observation
 
 
-def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False):
+def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False,service_timing=False):
     if type(pcm1440) is not bool:raise ValueError('explicit1440B session flag required')
     if type(timing_required) is not bool or timing_required and not pcm1440:
         raise ValueError('explicit1440B raw timing observation flag required')
@@ -48,7 +49,7 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
         if len(wire)==1 and 0<c['id']<=0xffffff:
             gen,epoch,actual_role,payload=wire[0];binary=bytes.fromhex(payload.decode())
             checks['exact_wire']=(int(gen)==c['generation'] and int(epoch)==c['epoch'] and int(actual_role)==role and
-                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440,wide_event=wide_event,margin_mode=margin))
+                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440,wide_event=wide_event,margin_mode=margin,service_timing=service_timing))
     if g and c:
         checks['publication_complete']=(g['generation']==c['generation'] and g['epoch']==c['epoch'] and
             g['result']==g['irq']==0 and g['checks']==2 and g['stage']==6 and g['published']==1 and
@@ -118,7 +119,7 @@ def main():
             large=b.get('pcm_1440_session_experiment',False)
             boards[serial]=dict(field_observation(data,role,large,format_contract(b) if large else None,
                                 b.get('pcm_1440_wide_event_experiment',False),b.get('pcm_1440_event_margin'),
-                                b.get('pcm_native_radio_timing_observation',False)),provenance=provenance,
+                                b.get('pcm_native_radio_timing_observation',False),b.get('pcm_service_timing_experiment',False)),provenance=provenance,
                                 layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}
@@ -170,6 +171,13 @@ def main():
                     else:boards[serial]['tx_acceptance']={'observation_pass':False,'error':'no owned native acceptance stream','full_acceptance':False}
                 if b.get('pcm_tx_checked_copy_experiment') is True:
                     boards[serial]['tx_copy']=dict(copy_observation(boot_data or b'',child['generation']),selection=selection)
+                if b.get('pcm_service_timing_experiment') is True:
+                    stream=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation count irq','PCM')
+                    wire=boards[serial].get('wire')
+                    if stream and stream['parent']==child['generation'] and stream['irq']==0 and wire:
+                        boards[serial]['service_timing']=dict(service_timing_observation(boot_data or b'',
+                            child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
+                    else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
@@ -192,6 +200,8 @@ def main():
         result['tx_acceptance_pair_observed']=all(b.get('tx_acceptance',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_checked_copy_experiment') is True for b in expected.values()):
         result['tx_copy_pair_observed']=all(b.get('tx_copy',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_service_timing_experiment') is True for b in expected.values()):
+        result['service_timing_pair_observed']=all(b.get('service_timing',{}).get('observation_pass',False) for b in boards.values())
     result['preflight_pair_pass']=all(bool(b.get('open_preflight') and b['open_preflight'].get('observation_pass'))
                                       for b in boards.values())
     result['pcm1440_pair_observed']=all(bool(b.get('pcm1440') and b['pcm1440'].get('observation_pass'))
@@ -222,7 +232,8 @@ def main():
                      result.get('tx_counter_pair_observed',True) and result.get('tx_origin_pair_observed',True) and
                      result.get('source_credit_pair_integrity',True) and result.get('radio_task_clock_pair_observed',True) and
                      result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) and
-                     result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) else 1)
+                     result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) and
+                     result.get('service_timing_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

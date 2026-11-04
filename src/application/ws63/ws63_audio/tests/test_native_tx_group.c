@@ -10,7 +10,7 @@ static audio_result submit_group(uint32_t ticket,uint64_t group)
 static void open_group(void)
 {
     live=present=1;mic=0;counter=100;clock_us=1000;clock_count=clock_cursor=0;
-    native_profile(1);memset(pcm,0x63,sizeof(pcm));
+    native_profile(1);p16(env+100,80);p16(env+102,0);memset(pcm,0x63,sizeof(pcm));
     assert(ws63_native_tx_open(1,11,sizeof(pcm))==AUDIO_OK);
 }
 static void waits_and_exact_group(void)
@@ -100,9 +100,41 @@ static void security_and_retirement_preserve_ownership(void)
     returned(0,0);assert(ws63_native_tx_take(1,11,&done)==AUDIO_OK && done.result==AUDIO_E_CANCELLED);
     assert(ws63_native_tx_close(1,11)==AUDIO_OK);
 }
+static void immutable_collection_bounds(void)
+{
+    for(unsigned variant=0;variant<3;variant++) {
+        open_group();clock_values[0]=1000;clock_values[1]=1010;clock_values[2]=1020;
+        clock_count=3;clock_cursor=0;
+        ws63_native_tx_window w={.counter=99,.after_us=variant==0?1010u:999u,
+            .through_us=variant==1?1019u:1020u,.bounded=1};
+        audio_result expected=variant==0?AUDIO_E_BUSY:variant==1?AUDIO_E_TIMEOUT:AUDIO_OK;
+        assert(ws63_native_tx_submit_window(1,11,1,pcm,sizeof(pcm),21,900,50000,&w)==expected);
+        clock_count=clock_cursor=0;
+        ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+        if(variant<2) {
+            assert(s.free==2 && !s.queued && !s.submitted && !s.completed);
+            assert(ws63_native_tx_submit(1,11,1,pcm,sizeof(pcm),50000)==AUDIO_OK); /* mode unclaimed */
+            retired_close();
+        } else {
+            program();returned(0,0);ws63_native_tx_result done;
+            assert(ws63_native_tx_take(1,11,&done)==AUDIO_OK && done.collection_valid && done.collect_after_us==999 &&
+                done.collect_through_us==1020 && done.submitted_us==1010 && done.accepted_us==1020);
+            retired_close();
+        }
+    }
+    open_group();ws63_native_tx_group_reference r,before;
+    memset(&r,0xa5,sizeof(r));before=r;
+    assert(ws63_native_tx_current_group(1,11,&r)==AUDIO_E_BUSY && !memcmp(&r,&before,sizeof(r)));
+    produce_current_group();assert(ws63_native_tx_current_group(1,11,&r)==AUDIO_OK &&
+        r.counter==99 && r.producer_us==1000 && r.group_ticks==80);
+    before=r;clock_us=17001;
+    assert(ws63_native_tx_current_group(1,11,&r)==AUDIO_E_STALE && !memcmp(&r,&before,sizeof(r)));
+    retired_close();
+}
 int main(void)
 {
     waits_and_exact_group();skipped_and_old_targets();cancel_expire_mode_and_counter_boundaries();
     security_and_retirement_preserve_ownership();
+    immutable_collection_bounds();
     assert(!depth && !irq);puts("Exact group PDU queue/retirement MODEL PASS; no SDU collector, A/R, RF or AUTO admission");return 0;
 }

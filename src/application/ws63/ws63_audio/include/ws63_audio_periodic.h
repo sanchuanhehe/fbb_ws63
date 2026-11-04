@@ -27,6 +27,10 @@ typedef struct {
 typedef audio_result (*audio_periodic_clock)(void *,uint64_t *);
 typedef struct {
     uint32_t held,dispatches,late,incomplete,rejected_late,clock_errors,clock_backwards;
+    /* First four real task dispatch observations; full assembly identity, not
+     * payload samples or calibrated application callback entry timestamps. */
+    struct { uint64_t group,delivery,deadline,observed;uint16_t length;uint8_t status; } sample[4];
+    uint8_t samples;
 } audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;

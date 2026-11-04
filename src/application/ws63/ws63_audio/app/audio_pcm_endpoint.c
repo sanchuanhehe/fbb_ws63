@@ -201,6 +201,12 @@ static uint32_t offset(unsigned node)
 static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due)
 {
     if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    uint64_t receive_due=0;
+    audio_result receive=audio_ws63_host_next_receive(endpoint.tx.generation,&receive_due);
+    if(receive==AUDIO_OK){if(receive_due<source_due)source_due=receive_due;}
+    else if(receive!=AUDIO_E_BUSY)return receive;
+#endif
 #ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
     uint64_t playout_due=0;
     audio_result r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&playout_due);
@@ -660,7 +666,12 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     }
     osal_printk("[%s] SOURCE_ORIGIN generation=%u producer_us=%llu origin_us=%llu pending=%u waiting=%u period_us=%u lead_us=%u irq=0\r\n",prefix,
         e->tx.generation,(unsigned long long)e->source_producer_us,
-        (unsigned long long)e->origin,e->source_alignment_pending,e->source_origin_wait,e->format.interval_us,ws63_pcm_source_lead_us(e->format.interval_us));
+        (unsigned long long)e->origin,e->source_alignment_pending,e->source_origin_wait,e->format.interval_us,
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        0u); /* radio collection phase, not the legacy producer half-period */
+#else
+        ws63_pcm_source_lead_us(e->format.interval_us));
+#endif
     for(unsigned i=0;i<e->skip_records;i++)
         osal_printk("[%s] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",prefix,
             i,e->skip[i].index,e->skip[i].missed,(unsigned long long)e->skip[i].elapsed,

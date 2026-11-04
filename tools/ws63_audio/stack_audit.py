@@ -204,7 +204,7 @@ def compiler_comparison(reports, rows):
 
 def acceptance_paths(rows):
     """Follow actual ELF call addresses, including compiler-qualified clones."""
-    roots=[r for r in rows if r['name']=='ws63_native_tx_submit_origin']
+    roots=[r for r in rows if r['name'] in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window')]
     def targets(caller,prefix):
         addresses={e['target'] for e in caller['edges']}
         return [r for r in rows if r['name'].startswith(prefix) and r['address'] in addresses]
@@ -213,12 +213,14 @@ def acceptance_paths(rows):
     if len(roots)!=1 or len(native)!=1 or len(publication)!=1:
         return dict(error='missing/ambiguous actual native acceptance call chain',
             roots=[r['name'] for r in roots],native=[r['name'] for r in native],publication=[r['name'] for r in publication])
-    chain=['ws63_native_tx_submit_origin',native[0]['name'],publication[0]['name']]
-    paths={'native_publication':chain,'channel_submission':['ws63_service_channel_submit_origin']+chain}
+    chain=[roots[0]['name'],native[0]['name'],publication[0]['name']]
+    channel=['ws63_service_channel_submit_origin']
+    if roots[0]['name']=='ws63_native_tx_submit_window':channel+=['ws63_service_timing_submit']
+    paths={'native_publication':chain,'channel_submission':channel+chain}
     copy=targets(native[0],'ws63_tx_copy_payload')
     if len(copy)==1:
         paths['native_copy']=chain[:-1]+[copy[0]['name']]
-        paths['channel_copy']=['ws63_service_channel_submit_origin']+paths['native_copy']
+        paths['channel_copy']=channel+paths['native_copy']
     result={name:path_evidence(rows,path) for name,path in paths.items()}
     if len(copy)>1:result['copy_error']='ambiguous actual owned-copy call target'
     return result

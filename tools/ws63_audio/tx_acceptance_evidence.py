@@ -33,7 +33,7 @@ def collection_observation(data,generation,stream_generation,epoch,role,wire,pcm
     The command wrapper separately pins the audited COMPLETE-SDU caller and
     direct one-PDU copy source. N=F=BN=FT=1 and zero counter origin only.
     """
-    from rx_identity_evidence import rx_task_window_observation
+    from rx_identity_evidence import rx_task_window_observation,conditional_task_window
     from pcm_observation_evidence import native_tx_counter_observation
     acceptance=acceptance_observation(data,generation,stream_generation,pcm_bytes)
     clocks=rx_task_window_observation(data,generation,epoch,role,wire)
@@ -67,11 +67,10 @@ def collection_observation(data,generation,stream_generation,epoch,role,wire,pcm
                 c=max(preceding,key=lambda x:x['after_us']) if preceding else min(following,key=lambda x:x['before_us']) if following else None
                 if c is None:fresh=False;continue
                 target=(instant+t['wire']*group_ticks)%2**30
-                ticks=(target-c['remote'])%2**30
-                if ticks>=2**29:ticks-=2**30
-                delta=ticks*125-c['remote_fine']
-                if abs(delta)>1000000:fresh=False;continue
-                window=[c['before_us']+delta-126,c['after_us']+delta+1]
+                reference=clocks['records']['RX_TASK_REFERENCE'][c['slot']]
+                try:point=conditional_task_window(c,reference,target)
+                except ValueError:fresh=False;continue
+                window=[point['earliest_us'],point['latest_us']]
                 phases={str(r):collection_phase([a['before_us'],a['after_us']],window,period,r) for r in sorted({ref,2500,5000})}
                 lower=max(0,window[1]-a['before_us']+1)
                 upper=min(0xffffff,window[0]+period-a['after_us'])
@@ -124,7 +123,7 @@ def copy_observation(data,generation):
         checks=checks,record=row,observation_pass=all(checks.values()),full_acceptance=False)
 
 
-def linked_acceptance(assembly):
+def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
     """Ordered actual call/store witnesses, not every CFG/ROM-path proof."""
     def body(name):
         matches=re.findall(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
@@ -134,7 +133,9 @@ def linked_acceptance(assembly):
         refs=re.findall(r'\b(?:jal|jal16|j|j16|call|tail)\b[^\n]*<('+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*)>',text)
         if len(refs)!=1:raise ValueError('missing/ambiguous actual call target: '+prefix)
         return refs[0]
-    native=target(body('ws63_native_tx_submit_origin'),'ws63_tx_submit_owned')
+    if entry not in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window'):
+        raise ValueError('explicit native origin/window entry required')
+    native=target(body(entry),'ws63_tx_submit_owned')
     caller=body(native);publication=target(caller,'ws63_tx_publish_queued');publish=body(publication)
     code=instructions(caller);by_address={r[0]:r for r in code};clocks=[];points=[]
     for address,op,args in code:

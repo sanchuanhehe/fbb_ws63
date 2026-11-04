@@ -10,6 +10,36 @@ FIELDS = {
 }
 
 
+def conditional_task_window(c,r,target,fine=0):
+    """Independent offset-only projection from raw capture/reference fields.
+
+    Shared by RX and collection auditors; validates nominal association/fresh
+    brackets only. It cannot manufacture a physical clock-error bound.
+    """
+    cv=('before_us','after_us','local_tick','remote','remote_fine')
+    rv=('sequence','event','remote','local','fine','interval','observed_us','role')
+    if (any(type(c.get(k)) is not int for k in cv) or any(type(r.get(k)) is not int for k in rv) or
+        type(target) is not int or type(fine) is not int or not 0<=target<2**30 or not 0<=fine<125 or
+        not 0<c['before_us']<=c['after_us']<2**64 or c['after_us']-c['before_us']>1000 or
+        not 0<r['observed_us']<=c['before_us'] or c['after_us']-r['observed_us']>100000 or
+        not 0<r['sequence']<2**32 or not 0<=r['event']<65536 or not 0<r['interval']<65536 or r['role'] not in (0,1) or
+        any(not 0<=v<2**30 for v in (c['local_tick'],c['remote'],r['remote'],r['local'])) or
+        not 0<=c['remote_fine']<125 or not 0<=r['fine']<125 or
+        r['role']==0 and (r['remote']!=r['local'] or r['fine']!=0)):
+        raise ValueError('fresh coherent nominal clock capture required')
+    d=(c['local_tick']-r['local'])%2**30
+    if d>=2**29:d-=2**30
+    displacement=d*125-r['fine']
+    remote=(r['remote']*125+displacement)%(2**30*125)
+    if abs(displacement)>1000000 or c['remote']*125+c['remote_fine']!=remote:
+        raise ValueError('capture projection mismatch')
+    d=(target-c['remote'])%2**30
+    if d>=2**29:d-=2**30
+    delta=d*125+fine-c['remote_fine'];low=c['before_us']+delta-126;high=c['after_us']+delta+1
+    if abs(delta)>1000000 or not 0<=low<=high<2**64:raise ValueError('target outside nominal projection horizon')
+    return dict(earliest_us=low,latest_us=high,delta_us=delta)
+
+
 def rx_identity_observation(data, generation, epoch, role, wire):
     """ONE normal OPEN and stream. Wider periodic models are not admission.
 
@@ -131,26 +161,19 @@ def rx_task_window_observation(data,generation,epoch,role,wire):
                 0<r['sequence']<2**32 and 0<=r['event']<65536 and 0<r['interval']<65536 and
                 0<w['host_us']<=c['before_us']<=c['after_us']<2**64 and c['after_us']-c['before_us']<=1000 and
                 0<r['observed_us']<=c['before_us'] and c['after_us']-r['observed_us']<=100000)
-            projection &= (all(0<=v<2**30 for v in (c['local_tick'],c['remote'],r['remote'],r['local'])) and
-                0<=c['remote_fine']<125 and 0<=r['fine']<125 and
-                (role==1 or r['remote']==r['local'] and r['fine']==0))
-            difference=(c['local_tick']-r['local'])%2**30
-            if difference>=2**29:difference-=2**30
-            displacement=difference*125-r['fine']
-            remote=(r['remote']*125+displacement)%(2**30*125)
-            projection &= (abs(displacement)<=1000000 and c['remote']*125+c['remote_fine']==remote)
-            distance=(i['delivery']-c['remote'])%2**30
-            if distance>=2**29:distance-=2**30
-            delta=distance*125+i['delivery_fine']-c['remote_fine']
             model &= (w['horizon_us']==1000000 and w['rate_ppm']==w['association_us']==w['bound_verified']==0 and
                 w['read_us']==1 and w.get('model')=='offset-only')
-            low=c['before_us']+delta-126;high=c['after_us']+delta+1
-            windows &= (abs(delta)<=1000000 and w['delta_us']==delta and w['margin_us']==1 and
-                0<=low==w['earliest_us']<=high==w['latest_us']<2**64)
-            samples.append(dict(slot=w['slot'],capture_width_us=c['after_us']-c['before_us'],
-                target_delta_us=delta,conditional_window_us=[w['earliest_us'],w['latest_us']],
-                host_minus_target_window_us=[w['host_us']-w['latest_us'],w['host_us']-w['earliest_us']],
-                scope='conditional nominal G-target conversion, not actual timed delivery or end-to-end latency'))
+            try:
+                point=conditional_task_window(c,r,i['delivery'],i['delivery_fine'])
+                delta=point['delta_us']
+                windows &= (w['delta_us']==delta and w['margin_us']==1 and
+                    w['earliest_us']==point['earliest_us'] and w['latest_us']==point['latest_us'])
+                samples.append(dict(slot=w['slot'],capture_width_us=c['after_us']-c['before_us'],
+                    target_delta_us=delta,conditional_window_us=[w['earliest_us'],w['latest_us']],
+                    host_minus_target_window_us=[w['host_us']-w['latest_us'],w['host_us']-w['earliest_us']],
+                    scope='conditional nominal G-target conversion, not actual timed delivery or end-to-end latency'))
+            except ValueError as error:
+                projection=windows=False;samples.append(dict(slot=w['slot'],error=str(error)))
         checks.update(fresh_capture_ownership=owned,exact_radio_projection=projection,
             explicit_conditional_model=model,exact_target_window=windows)
     return dict(scope='four owned accepted-G-target to TCXO conditional windows; NOT verified physical error bounds, A/R execution, calibrated latency or AUTO',

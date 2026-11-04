@@ -416,7 +416,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -471,7 +471,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'platform_preserves_source_origin':('platform_transmit','audio_session_backend_transmit_origin'),
         'backend_submits_real_service':('audio_session_backend_transmit_origin','audio_service_session_pcm_submit_origin'),
         'service_preserves_source_origin':('audio_service_session_pcm_submit_origin','ws63_service_channel_submit_origin'),
-        'channel_preserves_source_origin':('ws63_service_channel_submit_origin','ws63_native_tx_submit_origin'),
+        'channel_preserves_source_origin':('ws63_service_channel_submit_origin','ws63_service_timing_submit' if service_timing else 'ws63_native_tx_submit_origin'),
         'source_collects_retired_before_generation':('pcm_endpoint_poll_owned','audio_ws63_host_collect_retired'),
         'source_collection_uses_service_owner':('audio_ws63_host_collect_retired','audio_service_session_pcm_collect_tx'),
         'source_collection_uses_public_worker':('audio_ws63_host_collect_retired','audio_ws63_host_poll'),
@@ -484,8 +484,8 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'rx_uses_owned_counter_identity':('rx','receive_identity'),
         'rx_derives_group_from_accepted_profile':('receive_identity','audio_iob_periodic_identify'),
         'rx_projects_actual_radio_observation':('receive_identity','ws63_native_llcp_event_time'),
-        'rx_captures_actual_task_bracket':('receive_identity','ws63_native_llcp_task_clock'),
-        'rx_converts_protocol_target_window':('receive_identity','audio_radio_task_project'),
+        'rx_captures_actual_task_bracket':('ws63_service_timing_project' if service_timing else 'receive_identity','ws63_native_llcp_task_clock'),
+        'rx_converts_protocol_target_window':('ws63_service_timing_project' if service_timing else 'receive_identity','audio_radio_task_project'),
         'rx_identity_report_waits_media_quiet':('radio_report_if_quiet','rx_identity_report'),
         'schedule_creation_wrapped':('init_schedule','__wrap_create_thread'),
         'pcm_thread_uses_native_creator':('__wrap_create_thread','sys_bt_thread_new'),
@@ -634,6 +634,7 @@ def main():
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
@@ -648,6 +649,10 @@ def main():
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
+    if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
+        a.pcm_duration_ms!=3000 or a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
+        a.pcm_restart or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+        p.error('--pcm-service-timing requires checked1440B/first-margin1/single3s, without fault/reuse/GPIO fixtures')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -745,6 +750,7 @@ def main():
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
+    env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -820,6 +826,8 @@ def main():
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
         raise RuntimeError('linked PCM layout capture policy mismatch')
+    if (b'SERVICE_TIMING_SCOPE generation=' in raw.read_bytes())!=a.pcm_service_timing:
+        raise RuntimeError('linked complete-SDU service timing policy mismatch')
     if (b'pcm_secure=1 scope=encrypted-PCM-candidate' in raw.read_bytes())!=a.pcm_secure:
         raise RuntimeError('linked secure PCM policy mismatch')
     if (b'parent_auth_after_pcm=1' in raw.read_bytes())!=a.parent_auth_after_pcm:
@@ -835,7 +843,7 @@ def main():
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
-        source_policy=b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
+        source_policy=b'radio-collection-conditional' if a.pcm_service_timing else b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
         playout_policy=b'bounded-local-phase-v1' if a.pcm_playout_tracking else b'fixed'
         if re.findall(rb'pcm_playout_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[playout_policy]:
             raise RuntimeError('linked PCM playout policy mismatch')
@@ -905,8 +913,11 @@ def main():
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
+    if a.pcm_service_timing:
+        from service_timing_evidence import linked_service_timing
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly),indent=2)+'\n')
     if a.pcm_session:
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -961,7 +972,8 @@ def main():
     ])
     if a.pcm_session:
         from tx_acceptance_evidence import linked_acceptance
-        (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly),indent=2)+'\n')
+        (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly,
+            'ws63_native_tx_submit_window' if a.pcm_service_timing else 'ws63_native_tx_submit_origin'),indent=2)+'\n')
         if a.pcm_tx_checked_copy:
             from tx_acceptance_evidence import linked_copy
             (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly),indent=2)+'\n')
@@ -986,6 +998,8 @@ def main():
         'pcm_rx_task_window_audit':a.pcm_session,
         'pcm_tx_acceptance_audit':a.pcm_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
+        'pcm_service_timing_experiment':a.pcm_service_timing,
+        'pcm_service_timing_policy':({'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False} if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,
@@ -1021,7 +1035,7 @@ def main():
             'sdu_bytes':1440 if a.pcm_1440_session else 640 if a.pcm_20ms_experiment else 320,
             'bits':24 if a.pcm_1440_session else 16,'channels':1,'signed_samples':1,'little_endian':1},
         'pcm_source_5ms_lead_experiment':a.pcm_source_5ms_lead,
-        'pcm_source_lead_us':5000 if a.pcm_source_5ms_lead or not a.pcm_20ms_experiment else 10000,
+        'pcm_source_lead_us':0 if a.pcm_service_timing else 5000 if a.pcm_source_5ms_lead or not a.pcm_20ms_experiment else 10000,
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_period_switch_experiment':a.pcm_period_switch,

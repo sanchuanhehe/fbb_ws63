@@ -919,3 +919,10 @@ wrong-key failure. Original failure preserved, endpoints parked. This supports
 only WS63 task-owned command draining/resource retirement, not a Hi3322 result
 or armed SM timer/re-authentication proof.45.1206s evidence/limits and independent
 observers:security-command-queue.txt. M0–M5 remains open.
+
+2026-11-04 参考调度分层 → WS63 条件收集/r1 执行候选：在本机实际counter、
+LLCP taskclock和统一PHY预算之上，service_timing adapter绑定完整单SDU到目标组，
+复制/发布后复核收集截止，复用任务装配池与绝对wake。A8/R6、2ms源相位仅隔离
+实验，时间误差界未验证，不提升Hi3322/3372静态结论为硬件通过。200/201主机、
+135工具、两候选SDK及legacy基线构建通过，真机待软件提交后另测。实际实现位置、
+来源区分、哈希及未知项见service-timing.md；业务AUTO/更新/多SDU及M0～M5继续。

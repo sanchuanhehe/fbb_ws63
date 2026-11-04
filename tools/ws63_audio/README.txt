@@ -66,8 +66,8 @@ Isolated external audio hardware
 See peripheral/README.md for bounded DSLogic capture, saved/restored GPIO pulses
 and ES8311 identity reads. These tools modify idle-board GPIO temporarily, but
 do not flash/reset or start playback. Raw evidence stays in artifacts; mapping
-and electrical limits are in docs/ws63_audio/peripheral-hardware.md. User has
-confirmed the analyzer is not currently wired to WS63; do not repeat blind mapping.
+and electrical limits are in docs/ws63_audio/peripheral-hardware.md. Current user-confirmed wiring is CH24=305/GPIO08 and CH25=301/GPIO08 with
+common GND; keep pulse verification/results separate from presumed mapping.
 
 Wrong child-key negative experiment
 -----------------------------------
@@ -2898,3 +2898,22 @@ Native TX acceptance: tx_acceptance_evidence.py follows actual qualified ELF cal
 Checked TX copy: audit_iob_abi.py NEW --tx-copy-only --rom SAVED_ROM --layout-elf ELF retains one original ACB TX-write object (default retained abi-native-tx-r1 object, optional --acb-object), checked against the pinned archive, plus ROM memcpy_s and actual ELF veneer/libc. Requires Python3/local SDK binutils; writes only a new artifacts/ws63-audio directory, never flash/reset. build_audio.py --pcm-tx-checked-copy is limited to explicit secure aligned1440B sessions, preserves byte-copy default and retains linked-copy witnesses. Existing flash/campaign tools retain their documented device/reset effects; both manifests must agree. phy_evidence.py RUN checks quiet owned TX_COPY_SCOPE, keeps UNCONFIRMED/full_acceptance=false and original control result. Host tests model partial failures/canaries/ownership; not ROM/bus evidence. See docs/ws63_audio/native-tx-copy.md for exact commands, hashes and budget limitations.
 
 SDU collection phase: audit_service.py NEW --tx-collection SAVED_NORMAL_RUN reuses accepted TX_STARTUP/TX_ACCEPT and real RX_TASK_CAPTURE/reference records, never builds/flashes/resets. Requires Python3, pinned local standard and immutable normal campaign/build snapshots from the audited d4ec3f5d single-SDU/PDU boundary. Verifies manifest/signed/source hashes and exact native/stream ownership, uses actual counter origin/accepted instant and deterministic preceding/following capture selection; outputs a new artifacts/ws63-audio JSON with conditional reference windows. evidence_integrity_pass is NOT clock calibration, actual collection/A-R/AUTO execution or PCM delivery acceptance; physical_bound_verified/execution_authorized/full_acceptance remain false. Existing --host-build [--business] modes retain their discrete-model checks. Host native_tx_exact_group_model covers the new private future/current/missed-target queue primitive; no production collector or new advertised mode. See docs/ws63_audio/tx-sdu-collection.md for commands, source pins and remaining resource/timing work.
+
+Conditional complete-SDU collection / Host r1 experiment
+------------------------------------------------------
+build_audio.py --pcm-service-timing is an isolated checked-copy secure1440B/
+10ms/PSK4M/first1/single3s fixture. A8/R6 and source phase2ms are experimental;
+physical timing bounds remain unverified. Default behavior/capabilities do not
+change. Build writes artifacts only; it does not flash/reset. Dependencies and
+full commands/firmware hashes are in docs/ws63_audio/service-timing.md.
+service_timing_evidence.py is a shared library invoked by build_audio.py for
+actual final-ELF call witnesses and by phy_evidence.py RUN for saved campaign/
+UART checks. Outputs service-timing-link-audit.json and per-board service_timing
+plus service_timing_pair_observed in the separate PHY JSON. Offline audit has
+no device I/O. It independently reconstructs task windows and joins actual
+owner/ticket/counter, not adjacent records. Host dispatch is distinct from
+formal app SAMPLE capture; PCM CRC and consumption stay independently checked.
+Original control-result FAIL, TX UNCONFIRMED and all M0-M5 gates are preserved.
+Test: PYTHONPATH=tools/ws63_audio python3 -m unittest test_service_timing_evidence
+Use existing control_campaign.py only on idle authorized boards; it nRESETs
+and starts firmware. Do not run multiple SDK builds against shared output.

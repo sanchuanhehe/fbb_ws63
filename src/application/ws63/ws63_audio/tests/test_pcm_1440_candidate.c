@@ -93,12 +93,21 @@ static void service_and_translation(void)
             wire.first_max_time==expected_first && wire.second_max_time==expected_second);
         assert(wire.first_sdu==1440 && wire.second_sdu==1440 && wire.first_pdu==1447 && wire.second_pdu==1447);
         assert(wire.first_new_packets==1 && wire.first_flush==1 && wire.first_frame==1 && wire.first_bw==2 && wire.first_pilot==2);
+        assert(wire.anchor_delay_us==AUDIO_WS63_SERVICE_ANCHOR_US && wire.reference_delay_us==AUDIO_WS63_SERVICE_REFERENCE_US);
         assert(audio_ws63_pcm_peer_supported(owner.ap,role,&wire));
         ws63_iob_parent parent={.acb=1,.protection=0xf00,.timeout_native=16,.duration_88_ticks=8,.duration_92_ticks=8,
             .reference={.generation=1,.sequence=1,.role=role,.interval_ticks=80,.remote_tick=1000,.local_tick=1000,.observed_us=clock_us},
             .sed_map={1,0,0,0,0,0,0,0,0,15}};
         ws63_native_iob_start_plan plan;
         assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==AUDIO_OK);
+        assert(plan.plan.anchor.coarse==wire.instant && plan.plan.anchor.fine_us==0); /* A is not RF phase */
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        audio_iob_wire untimed=wire;untimed.anchor_delay_us=untimed.reference_delay_us=0;
+        assert(!audio_ws63_pcm_peer_supported(owner.ap,role,&untimed));
+        ws63_native_iob_start_plan rejected=plan;
+        assert(ws63_native_iob_translate_owned(&untimed,&parent,clock_us,1,&rejected)==AUDIO_E_UNSUPPORTED);
+        assert(!memcmp(&rejected,&plan,sizeof(plan)));
+#endif
         assert(plan.plan.tx.sdu_max==1440 && plan.plan.tx.pdu_max==1447 && plan.plan.tx.storage_bytes==1451);
         audio_iob_psk2_mode mode={1,10};uint32_t airtime=0;
         assert(audio_iob_psk2_airtime(&mode,&plan.plan.tx,&airtime)==AUDIO_OK && airtime==1404);

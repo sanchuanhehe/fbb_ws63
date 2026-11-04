@@ -19,6 +19,7 @@
  *125us gap ->13 slots/direction. V7/8/9 add4 slots in selected directions;
  * the standard airtime result stays1404us. No RF capacity or AUTO claim. */
 static const audio_iob_wire baseline={
+    .anchor_delay_us=AUDIO_WS63_SERVICE_ANCHOR_US,.reference_delay_us=AUDIO_WS63_SERVICE_REFERENCE_US,
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
     .events=1,.slot=4,.receiver_order=1,
     .intra_us=AUDIO_WS63_GAP_US,.inter_us=AUDIO_WS63_GAP_US,

@@ -31,6 +31,7 @@ typedef struct {
  * decides. Output initialized and preserves partial observations on errors. */
 audio_result audio_ws63_host_collect_retired(uint32_t,audio_source_credit_observation *);
 audio_result audio_ws63_host_source_origin(uint32_t stream_generation,uint64_t *origin_us,uint64_t *producer_us);
+audio_result audio_ws63_host_next_receive(uint32_t stream_generation,uint64_t *due_us);
 /* Host owner only; no reconnect/forced release. Old parent transports, media
  * and public callback ownership must all be quiescent. Then a new parent and
  * normal discovery/configuration are still required. */

@@ -543,3 +543,12 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 native接受事务：EM复制后及实际QUEUED发布后复核clock/期限；失败在IRQ排除内撤回尚未交Controller的临时节点，无accepted/完成/credit债。每实际接受PDU保存copy_begin/发布before-after，原generated/deadline不变。默认194/大池195 ASan+UBSan及135工具、两SDK403/405清单通过；SRAM125492(+256)B、OPEN2720/构造2880B，publication80/channel160选定路径。尚未烧录；这是native PDU接受输入，未完成原始SDU收集/标准t0绑定/A/R/多SDU/AUTO。见native-tx-acceptance.md及tx-acceptance-evidence-20261104-r1；goal ACTIVE。
 
 2026-11-04 37adc3c5接受守卫两映射：G301/T305正式295/300、消费289/298、原生错误描述符5/0、补零5/0；交换G305/T301正式297/295、消费291/293、原生错4/6、补零3/5（分别记录，不能混用）。16真实接受区间/源/期限/装载独立匹配，copy_begin→before322～325us、publish11～16us，同ticket全段334～340us；仍位于IRQ排除区，下一优先缩短该临界区并核查EM写ABI/所有权租约，不能认定已是RX错误根因。拒绝/回滚硬件计数均0，故障仅主机模型；资源0credit2/正常TERM/ACK，Host3380/3220及3588/3192无越界。源3s/观察45.180/45.147s，原总FAIL/TX未知保持。现G305/T301且正常停止；MAC SDU收集/A/R/AUTO及M0～M5未完成。见native-tx-acceptance.md及tx-acceptance-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 条件A/R服务时间软件候选：在真实完整单SDU入口和原生counter上接收集
+选择/不可变窗口，owned复制和QUEUED后复核并绑定目标G；RX复用池持有到实际映射r1，
+最早r1加入绝对wake仲裁。隔离A8/R6/source phase2ms、保留1440B/10ms mono/60ms/
+14/13空口几何，offset-only物理误差界未验证，不自动宣告能力或AUTO。200/201 ASan+
+UBSan、135工具、两SDK及legacy基线通过；六旧JSON重放相同，OPEN2720/构造2880保持。
+正式PCM/资源/时序硬件尚待提交后两映射验证，不能挪用前轮。见service-timing.md及
+service-timing-evidence-20261104-r1。业务planner/运行更新、多SDU/flush、时延校准、安全
+恢复/SLE长测与原M0～M5继续，goal ACTIVE。

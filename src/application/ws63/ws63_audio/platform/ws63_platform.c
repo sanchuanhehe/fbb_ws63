@@ -158,6 +158,17 @@ audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,
     (void)generation;(void)origin;(void)producer;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
+{
+#if defined(WS63_AUDIO_SERVICE_CHANNEL) && defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(generation!=instance.generation)return AUDIO_E_STALE;
+    if(audio_get_state(&instance)!=AUDIO_STREAMING)return AUDIO_E_BUSY;
+    return audio_service_session_pcm_next_delivery(generation,due);
+#else
+    (void)generation;(void)due;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_credit_observation *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;

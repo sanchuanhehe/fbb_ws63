@@ -4,6 +4,9 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#include "ws63_service_timing.h"
+#endif
 #ifndef WS63_AUDIO_IOB_OPEN_LEAD_EVENTS
 #define WS63_AUDIO_IOB_OPEN_LEAD_EVENTS 40
 #endif
@@ -56,6 +59,9 @@ typedef struct {
     uint8_t parent_update_pending;
     ws63_native_channel native;
     audio_periodic_rx rx;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    ws63_service_timing timing;
+#endif
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;
     ws63_rx_identity_observation rx_identity;
@@ -116,4 +122,5 @@ audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_
     const uint8_t *,uint16_t,uint64_t);
 audio_result ws63_service_channel_submit_origin(ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t generated_us,uint64_t deadline_us);
+audio_result ws63_service_channel_next_delivery(ws63_service_channel *,uint32_t,uint64_t *);
 #endif

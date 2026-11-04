@@ -663,11 +663,50 @@ static __attribute__((noinline)) void phy_report_once(void)
         o->projected_coarse,o->projected_fine,osal_in_interrupt());
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigned kind,const ws63_service_timing_sample *p)
+{
+    const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
+    const audio_iob_collect_window *w=&p->choice;
+    osal_printk("[AUDIOPCM] SERVICE_T_CAPTURE slot=%u kind=%u generation=%u source_generation=%u ticket=%u current=%llu counter=%llu observed_us=%llu before_us=%llu after_us=%llu local=%u remote=%u fine=%u irq=0\r\n",
+        slot,kind,channel.generation,p->stream_generation,p->ticket,(unsigned long long)p->current_counter,
+        (unsigned long long)w->counter,(unsigned long long)p->observed_us,(unsigned long long)c->before_us,
+        (unsigned long long)c->after_us,c->local_tick,c->remote.coarse,c->remote.fine_us);
+    osal_printk("[AUDIOPCM] SERVICE_T_REFERENCE slot=%u kind=%u generation=%u owner=%u sequence=%u event=%u remote=%u local=%u fine=%u interval=%u observed_us=%llu role=%u irq=0\r\n",
+        slot,kind,channel.generation,r->generation,r->sequence,r->event_count,r->remote_tick,r->local_tick,
+        r->local_fine_us,r->interval_ticks,(unsigned long long)r->observed_us,r->role);
+    osal_printk("[AUDIOPCM] SERVICE_T_WINDOW slot=%u kind=%u generation=%u counter=%llu group=%u earliest_us=%llu latest_us=%llu after_us=%llu through_us=%llu irq=0\r\n",
+        slot,kind,channel.generation,(unsigned long long)w->counter,w->group_start.coarse,
+        (unsigned long long)w->group.earliest_us,(unsigned long long)w->group.latest_us,
+        (unsigned long long)w->after_us,(unsigned long long)w->through_us);
+}
+static __attribute__((noinline)) void service_timing_report(void)
+{
+    const ws63_service_timing *t=&channel.timing;
+    osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=1 anchor_us=8000 reference_us=6000 phase_us=2000 setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
+        channel.generation,t->source_generation,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,
+        t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
+    if(t->origin_valid)service_timing_point(0,1,&t->origin);
+    for(unsigned i=0;i<t->tx_used;i++)service_timing_point(i,0,&t->tx[i]);
+    const audio_periodic_timing_stats *r=&channel.rx.timing;
+    osal_printk("[AUDIOPCM] RX_R1_SCOPE generation=%u source_generation=%u epoch=%u held=%u dispatches=%u late=%u incomplete=%u rejected_late=%u clock_errors=%u backwards=%u samples=%u irq=0\r\n",
+        channel.generation,channel.rx.stream.generation,channel.rx_epoch,r->held,r->dispatches,r->late,r->incomplete,
+        r->rejected_late,r->clock_errors,r->clock_backwards,r->samples);
+    for(unsigned i=0;i<r->samples;i++)
+        osal_printk("[AUDIOPCM] RX_R1_SAMPLE slot=%u generation=%u source_generation=%u epoch=%u group=%llu due_us=%llu deadline_us=%llu observed_us=%llu bytes=%u status=%u irq=0\r\n",
+            i,channel.generation,channel.rx.stream.generation,channel.rx_epoch,(unsigned long long)r->sample[i].group,
+            (unsigned long long)r->sample[i].delivery,(unsigned long long)r->sample[i].deadline,
+            (unsigned long long)r->sample[i].observed,r->sample[i].length,r->sample[i].status);
+}
+#endif
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
      * an additional large stack copy. Counts measure retirement, not peer RX. */
     const ws63_native_tx_stats *s=&channel.tx_final;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    service_timing_report();
+#endif
     osal_printk("[AUDIOPCM] TX_LEDGER generation=%u valid=%u submitted=%u programmed=%u returned=%u cancelled=%u expired=%u security=%u collected=%u free=%u queued=%u inflight=%u done=%u raw00=%u raw80=%u raw08=%u raw88=%u last8=%u last10=%u irq=%d\r\n",
         channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
         s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
@@ -714,6 +753,11 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,r->generation,r->source_generation,r->ticket,r->accepted_valid,
             (unsigned long long)r->copy_begin_us,(unsigned long long)r->submitted_us,
             (unsigned long long)r->accepted_us,(unsigned long long)r->deadline_us,r->length,osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        osal_printk("[AUDIOPCM] TX_COLLECT slot=%u generation=%u source_generation=%u ticket=%u targeted=%u valid=%u target=%llu after_us=%llu through_us=%llu wire=%llu irq=0\r\n",
+            i,r->generation,r->source_generation,r->ticket,r->targeted,r->collection_valid,(unsigned long long)r->target_wire_counter,
+            (unsigned long long)r->collect_after_us,(unsigned long long)r->collect_through_us,(unsigned long long)r->wire_counter);
+#endif
     }
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
@@ -966,14 +1010,27 @@ audio_result audio_service_session_pcm_bind(uint32_t generation,const audio_call
 { return ws63_service_channel_media(&channel,generation,cb); }
 audio_result audio_service_session_pcm_collect_tx(uint32_t generation,uint16_t *collected)
 { return ws63_service_channel_collect_tx(&channel,generation,collected); }
+audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_t *due)
+{
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    return ws63_service_channel_next_delivery(&channel,generation,due);
+#else
+    (void)generation;(void)due;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     if(generation!=channel.stream_generation)return AUDIO_E_STALE;
     if(!channel.bound || !channel.ready || !channel.transmitting || channel.fault || channel.closing ||
        channel.working || channel.owner->queued)return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    return ws63_service_timing_origin(&channel.timing,channel.acb,channel.native.handle,channel.generation,
+        &channel.native.wire,channel.role?0u:1u,origin,producer);
+#else
     uint32_t period=channel.role?channel.native.wire.second_period_us:channel.native.wire.first_period_us;
     return ws63_native_tx_source_origin(channel.native.handle,channel.generation,period,origin,producer);
+#endif
 }
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)

@@ -1,0 +1,136 @@
+"""Counterexamples for explicit conditional service timing, no hardware claim."""
+import re
+import unittest
+from service_timing_evidence import linked_service_timing,service_timing_observation
+from pcm_profile import expected_wire,campaign_profile
+from rx_identity_evidence import conditional_task_window
+import test_tx_acceptance_evidence as tx_fixture
+from test_pcm_profile import high_pcm_build
+
+
+def selected_build():
+    return dict(high_pcm_build(),pcm_service_timing_experiment=True,pcm_tx_checked_copy_experiment=True,
+        pcm_tx_acceptance_audit=True,pcm_tx_origin_audit=True,pcm_source_lead_us=0,
+        pcm_source_5ms_lead_experiment=False,pcm_duration_ms=3000,pcm_1440_event_margin='first1',
+        pcm_service_timing_policy=dict(version=1,anchor_us=8000,reference_us=6000,source_phase_us=2000,
+            setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False))
+
+
+def fixture(role=0):
+    data,_=tx_fixture.CollectionPhase.trace(role)
+    # Modify independent literal RX fixtures to the accepted A8/R6 transaction.
+    lines=[];rx_due={}
+    for line in data.decode().splitlines():
+        tag=line.split()[1]
+        fields=dict(x.split('=',1) for x in line.split()[2:])
+        if tag=='RX_IDENTITY':fields['delivery']=str((int(fields['delivery'])+64)%2**30)
+        if tag=='RX_IDENTITY_PROFILE':fields.update(anchor_us='8000',reference_us='6000')
+        if tag=='RX_TASK_WINDOW':
+            for k in ('earliest_us','latest_us','delta_us'):fields[k]=str(int(fields[k])+8000)
+            rx_due[int(fields['slot'])]=int(fields['latest_us'])
+        if tag in ('SOURCE_SCHEDULE','TX_ORIGIN','TX_ACCEPT') and 'deadline_us' in fields:
+            fields['deadline_us']=str(int(fields['deadline_us'])+6)
+        if tag=='SOURCE_SCHEDULE':fields['scheduled_us']=str(int(fields['scheduled_us'])+6)
+        lines.append('[AUDIOPCM] '+tag+' '+' '.join(k+'='+v for k,v in fields.items()))
+    def row(tag,fields):lines.append('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in fields.items()))
+    row('SERVICE_TIMING_SCOPE',dict(generation=7,source_generation=19,version=1,anchor_us=8000,reference_us=6000,
+        phase_us=2000,setup_us=1000,grace_us=2000,attempts=4,accepted=4,rejected=0,rx_mapped=300,
+        clock_errors=0,origins=1,origin_valid=1,samples=4,bound_verified=0,irq=0))
+    for kind,i in [(1,0)]+[(0,i) for i in range(4)]:
+        base=10000000+i*10000;counter=65534+i;group=(10000+counter*80)%2**30
+        offset=52 if kind else 30;before=base-offset*125
+        capture=dict(slot=i,kind=kind,generation=7,source_generation=19,ticket=0 if kind else i+1,
+            current=counter,counter=counter,observed_us=before+7,before_us=before,after_us=before+5,
+            local=(group+(400 if role else 0)-offset)%2**30,remote=(group-offset)%2**30,fine=0,irq=0)
+        reference=dict(slot=i,kind=kind,generation=7,owner=7,sequence=100+i,event=counter%65536,remote=group,
+            local=(group+(400 if role else 0))%2**30,fine=0,interval=80,observed_us=before-500,role=role,irq=0)
+        p=conditional_task_window(dict(capture,local_tick=capture['local'],remote_fine=0),reference,group)
+        window=dict(slot=i,kind=kind,generation=7,counter=counter,group=group,earliest_us=p['earliest_us'],
+            latest_us=p['latest_us'],after_us=p['latest_us']-6000,through_us=p['earliest_us']-1000,irq=0)
+        for tag,r in (('SERVICE_T_CAPTURE',capture),('SERVICE_T_REFERENCE',reference),('SERVICE_T_WINDOW',window)):row(tag,r)
+        if not kind:row('TX_COLLECT',dict(slot=i,generation=7,source_generation=19,ticket=i+1,targeted=1,valid=1,
+            target=counter,after_us=window['after_us'],through_us=window['through_us'],wire=counter,irq=0))
+        else:row('SOURCE_ORIGIN',dict(generation=19,producer_us=before-100,origin_us=window['after_us']+2000,
+            pending=0,waiting=0,period_us=10000,lead_us=0,irq=0))
+    row('RX_R1_SCOPE',dict(generation=7,source_generation=19,epoch=5,held=300,dispatches=300,late=0,
+        incomplete=0,rejected_late=0,clock_errors=0,backwards=0,samples=4,irq=0))
+    for i in range(4):
+        row('RX_R1_SAMPLE',dict(slot=i,generation=7,source_generation=19,epoch=5,group=65534+i,
+            due_us=rx_due[i],deadline_us=rx_due[i]+2000,observed_us=rx_due[i]+40,bytes=1440,status=0,irq=0))
+        row('SAMPLE',dict(seq=(65534+i)%65536,bytes=1440,capture_us=rx_due[i]+100,generation=19,irq=0))
+    return ('\n'.join(lines)+'\n').encode(),expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,margin_mode='first1',service_timing=True)
+
+
+class ServiceTiming(unittest.TestCase):
+    def observe(self,data,wire,role=0):return service_timing_observation(data,7,19,2,role,wire)
+
+    def test_exact_owned_both_roles_and_distinct_rx_fence(self):
+        for role in (0,1):
+            raw,wire=fixture(role);r=self.observe(raw,wire,role)
+            self.assertTrue(r['observation_pass'],(r['checks'],r['errors']))
+            self.assertTrue(r['quality_without_rejection']);self.assertFalse(r['physical_bound_verified'])
+            self.assertFalse(r['full_acceptance']);self.assertEqual(r['r1_record']['epoch'],5)
+
+    def test_missing_duplicate_owner_clock_counter_and_target_fail_closed(self):
+        raw,wire=fixture()
+        for old,new in ((b'bound_verified=0',b'bound_verified=1'),(b'anchor_us=8000',b'anchor_us=0'),
+            (b'kind=1 generation=7',b'kind=1 generation=8'),(b'owner=7 sequence=100',b'owner=8 sequence=100'),
+            (b'targeted=1',b'targeted=0'),(b'valid=1 target=',b'valid=0 target='),
+            (b'target=65534',b'target=65535'),(b'kind=0 generation=7 source_generation=19 ticket=1',b'kind=0 generation=7 source_generation=20 ticket=1'),
+            (b'lead_us=0',b'lead_us=5000'),(b'phase_us=2000',b'phase_us=1000'),
+            (b'epoch=5 group=65534',b'epoch=2 group=65534'),(b'bytes=1440 status=0',b'bytes=1440 status=1'),
+            (b'current=65534 counter=65534',b'current=65535 counter=65534')):
+            self.assertIn(old,raw)
+            self.assertFalse(self.observe(raw.replace(old,new,1),wire)['observation_pass'],old)
+        for tag in ('SERVICE_T_CAPTURE','SERVICE_T_REFERENCE','SERVICE_T_WINDOW','TX_COLLECT','RX_R1_SAMPLE'):
+            line=next(l for l in raw.splitlines(keepends=True) if (' '+tag+' ').encode() in l)
+            for bad in (raw+line,raw.replace(line,b'',1),raw.replace(line,line.replace(b'irq=0',b'irq=1'),1)):
+                self.assertFalse(self.observe(bad,wire)['observation_pass'],tag)
+        self.assertFalse(self.observe(raw,expected_wire(10000,psk4m=True,pcm1440=True))['observation_pass'])
+        for args in ((True,19,2,0,wire),(7,0,2,0,wire),(7,19,2,True,wire),(7,19,2,0,wire[:-1])):
+            with self.assertRaises(ValueError):service_timing_observation(raw,*args)
+
+    def test_boundaries_not_just_plausible_integers(self):
+        raw,wire=fixture()
+        for tag,key in (('SERVICE_T_WINDOW','after_us'),('TX_COLLECT','through_us'),('RX_R1_SAMPLE','due_us'),('SOURCE_ORIGIN','origin_us')):
+            pattern=rb'(\[AUDIOPCM\] '+tag.encode()+rb' [^\n]*?'+key.encode()+rb'=)(\d+)'
+            changed,n=re.subn(pattern,lambda m:m[1]+str(int(m[2])+1).encode(),raw,count=1)
+            self.assertEqual(n,1);self.assertFalse(self.observe(changed,wire)['observation_pass'],(tag,key))
+
+    def test_paired_exact_manifest_types_and_wire(self):
+        b=selected_build();self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for key,value in (('pcm_service_timing_experiment',1),('pcm_tx_checked_copy_experiment',False),
+            ('pcm_source_lead_us',False),('pcm_1440_event_margin','first2'),('pcm_duration_ms',5000)):
+            bad=dict(b,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        for key,value in (('version',True),('physical_bound_verified',0),('anchor_us',8000.0),('reference_us',5000)):
+            bad=dict(b,pcm_service_timing_policy=dict(b['pcm_service_timing_policy'],**{key:value}))
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':high_pcm_build()})
+
+    def test_window_native_acceptance_entry_is_explicit(self):
+        from tx_acceptance_evidence import linked_acceptance
+        raw=tx_fixture.AcceptanceLink.assembly().replace('ws63_native_tx_submit_origin','ws63_native_tx_submit_window')
+        self.assertTrue(all(linked_acceptance(raw,'ws63_native_tx_submit_window')['checks'].values()))
+        with self.assertRaises(ValueError):linked_acceptance(raw)
+        with self.assertRaises(ValueError):linked_acceptance(raw,'arbitrary_wrapper')
+
+    def test_actual_link_witnesses_do_not_accept_strings_or_other_functions(self):
+        # One literal edge per required stage; no code/data section scanning.
+        pairs=[('ws63_service_channel_submit_origin','ws63_service_timing_submit'),
+          ('ws63_service_timing_submit','ws63_native_tx_current_group'),('ws63_service_timing_submit','ws63_native_llcp_task_clock'),
+          ('ws63_service_timing_submit','audio_iob_collect_select'),('ws63_service_timing_submit','ws63_native_tx_submit_window'),
+          ('ws63_service_timing_origin','audio_iob_collect_at'),('receive_identity','ws63_service_timing_project'),
+          ('ws63_service_timing_project','ws63_native_llcp_task_clock'),('ws63_service_timing_project','audio_radio_task_project'),
+          ('receive_init','audio_periodic_init_timed'),('rx','audio_periodic_push_timed'),('work','audio_periodic_poll_timed'),
+          ('arm_stream_deadline','audio_ws63_host_next_receive'),('arm_stream_deadline','ws63_native_deadline_at'),
+          ('ws63_service_channel_next_delivery','audio_periodic_next_delivery')]
+        names=list(dict.fromkeys(n for p in pairs for n in p));addresses={n:0x1000+i*0x100 for i,n in enumerate(names)}
+        raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
+        self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
+        for old,new in (('jal ra,','jalr ra,'),('<audio_iob_collect_select>','<audio_iob_collect_select+0x4>'),
+            ('<audio_periodic_push_timed>','<fake>')):
+            with self.assertRaises(ValueError):linked_service_timing(raw.replace(old,new))
+
+
+if __name__=='__main__':unittest.main()

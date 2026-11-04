@@ -61,6 +61,12 @@ def format_contract(expected):
 def source_lead(expected):
     """Local preparation experiment pinned by build metadata, never UART inference."""
     period,_,experimental=selected(expected)
+    timing=expected.get('pcm_service_timing_experiment',False)
+    if type(timing) is not bool:raise ValueError('explicit service timing boolean required')
+    if timing:
+        if expected.get('pcm_source_lead_us')!=0 or type(expected.get('pcm_source_lead_us')) is not int or expected.get('pcm_source_5ms_lead_experiment') is not False:
+            raise ValueError('service timing uses an explicit radio collection phase, no legacy producer lead')
+        return 0
     keys=('pcm_source_lead_us','pcm_source_5ms_lead_experiment')
     if not any(k in expected for k in keys):return period//2
     if not all(k in expected for k in keys):raise ValueError('incomplete PCM source policy')
@@ -120,6 +126,15 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not bool for v in checked) or checked[0]!=checked[1] or
         checked[0] and not all(acceptance+sessions+align+security)):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
+    service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
+    timing_policy={'version':1,'anchor_us':8000,'reference_us':6000,'source_phase_us':2000,'setup_us':1000,'dispatch_grace_us':2000,'physical_bound_verified':False}
+    if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
+        (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or
+         type(b.get('pcm_service_timing_policy')) is not dict or
+         b['pcm_service_timing_policy']!=timing_policy or
+         any(type(b['pcm_service_timing_policy'].get(k)) is not type(v) for k,v in timing_policy.items())
+         for b in expected.values()))):
+        raise ValueError('matching explicit checked1440B/first1/single3s conditional service timing required')
     if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or
         acceptance[0] and not all(origin)):
         raise ValueError('matching explicit native acceptance audits require actual source origins')
@@ -213,7 +228,7 @@ def capture_budget_ms(expected):
     return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
-def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False,margin_mode=None):
+def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False,margin_mode=None,service_timing=False):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
     """
@@ -222,6 +237,8 @@ def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1
     selection={'pcm_1440_wide_event_experiment':wide_event}
     if margin_mode is not None:selection['pcm_1440_event_margin']=margin_mode
     margin=event_margin(selection)
+    if type(service_timing) is not bool or service_timing and (not pcm1440 or not psk4m or margin!='first1'):
+        raise ValueError('service timing wire requires explicit1440B PSK4M first1')
     if margin!='none' and not pcm1440:raise ValueError('event margin is an explicit1440B diagnostic only')
     n=1440 if pcm1440 else dimensions(period_us);offset=23 if period_us==10000 else 44
     if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
@@ -233,7 +250,7 @@ def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1
     if pcm1440:_,first,second=EVENT_PROFILES[margin]
     frame,bandwidth,pilot=(1,2,2) if psk4m else (0,0,3)
     fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(first+second,16),(125,16),(125,16),(1,8),
-        (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
+        (8000 if service_timing else 0,24),(6000 if service_timing else 0,24),(4,3),(0,2),(1,1),(0,1),(0,1),
         (logical_id,24),(logical_id,24),(frame,4),(frame,4),(bandwidth,2),(bandwidth,2),(pilot,2),(pilot,2),
         (n,12),(n,12),(period_us,20),(period_us,20),(n+7,11),(n+7,11),
         (first,9),(second,9),(1,4),(1,4),(0x555555,32),(0x555555,32),

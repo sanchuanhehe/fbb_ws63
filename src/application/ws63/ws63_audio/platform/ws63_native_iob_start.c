@@ -30,7 +30,14 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     /* Static implementation gap, independent of the current parent window.
      * Reject before resource admission, with encoded widths still checked. */
     if(w->anchor_delay_us>0xffffffu || w->reference_delay_us>0xffffffu)return AUDIO_E_DATA;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    /* Exact isolated software collection/r1 policy; not an RF start offset
+     * or a verified clock bound. Keep the default rejection unchanged. */
+    if(w->anchor_delay_us!=AUDIO_WS63_SERVICE_ANCHOR_US ||
+       w->reference_delay_us!=AUDIO_WS63_SERVICE_REFERENCE_US)return AUDIO_E_UNSUPPORTED;
+#else
     if(w->anchor_delay_us || w->reference_delay_us)return AUDIO_E_UNSUPPORTED;
+#endif
     uint32_t parent_ticks=parent->duration_88_ticks>parent->duration_92_ticks?
         parent->duration_88_ticks:parent->duration_92_ticks;
     /* Generic/diagnostic native capacity stays distinct from the service profile.

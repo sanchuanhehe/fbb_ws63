@@ -20,6 +20,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_iob_budget.c
     ${WS63_AUDIO_DIR}/core/audio_iob_service.c
     ${WS63_AUDIO_DIR}/core/audio_iob_business.c
+    ${WS63_AUDIO_DIR}/core/audio_iob_collect.c
     ${WS63_AUDIO_DIR}/core/audio_iob_airtime.c
     ${WS63_AUDIO_DIR}/core/audio_ws63_profile.c
     ${WS63_AUDIO_DIR}/core/audio_iob_syncword.c
@@ -29,6 +30,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_channel.c
     ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c
+    ${WS63_AUDIO_DIR}/platform/ws63_service_timing.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_fsm.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
@@ -278,6 +280,18 @@ if("$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_CHECKED_COPY=1)
+        endif()
+    endforeach()
+endif()
+
+if("$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Service timing requires explicit checked1440B comparison")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SERVICE_TIMING=1)
         endif()
     endforeach()
 endif()
