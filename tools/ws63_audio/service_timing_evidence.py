@@ -8,6 +8,7 @@ from secure_pcm_evidence import _row
 from rx_identity_evidence import conditional_task_window,rx_task_window_observation,rx_identity_observation
 from tx_acceptance_evidence import acceptance_observation
 from pcm_observation_evidence import native_tx_counter_observation
+from stack_audit import instructions
 
 
 def linked_service_timing(assembly):
@@ -38,6 +39,52 @@ def linked_service_timing(assembly):
     if not all(checks.values()):raise ValueError('service timing link audit failed: '+repr(checks))
     return dict(scope='actual function-boundary direct/tail call witnesses; NOT every CFG, indirect/ROM path, clock error or RF acceptance',
         checks=checks,edges={k:v.split() for k,v in required.items()},full_acceptance=False)
+
+
+def linked_deferred_reporting(assembly,symbols):
+    """Exact cold-gate/terminal-call witnesses, not a complete CFG proof."""
+    matches=re.findall(r'^([0-9a-f]+) 0*1 [bB] timing_reports_released$',symbols,re.M)
+    if len(matches)!=1:raise ValueError('one byte BSS report gate required')
+    gate=int(matches[0],16)
+    def body(name):
+        rows=re.findall(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+        if len(rows)!=1:raise ValueError('missing/ambiguous report function: '+name)
+        return rows[0]
+    def calls(code,target):
+        return [a for a,op,arg in instructions(code) if op in ('jal','jal16','j','j16','call','tail') and
+            re.search(r'<'+re.escape(target)+r'>$',arg)]
+    checks={};guards={}
+    for name in ('raw_report_once','radio_report_if_quiet','ledger_report_once'):
+        code=instructions(body(name));ok=False
+        for i,(a,op,arg) in enumerate(code[:-2]):
+            pointer=re.fullmatch(r'(\w+),0x([0-9a-f]+)',arg)
+            if op!='l.li' or not pointer or int(pointer[2],16)!=gate:continue
+            _,load,operand=code[i+1];value=re.fullmatch(r'(\w+),0\('+pointer[1]+r'\)',operand)
+            at,branch,operand=code[i+2];cold=re.fullmatch(r'(\w+),([0-9a-f]+) <[^>]+>',operand)
+            if load!='lbu' or not value or branch!='beqz' or not cold or value[1]!=cold[1]:continue
+            target=next((x for x in code if x[0]==int(cold[2],16)),None)
+            ok=bool(target and target[1] in ('ret','popret') and
+                not any(x[1] in ('jal','jal16','call','jalr') for x in code[:i+3]))
+            guards[name]=dict(gate=gate,branch=at,cold_return=target[0] if target else None)
+        checks[name+'_cold_returns_before_work']=ok
+    final=body('audio_service_session_rx_events_report');code=instructions(final)
+    setters=[]
+    for i,(a,op,arg) in enumerate(code):
+        pointer=re.fullmatch(r'(\w+),0x([0-9a-f]+)',arg)
+        if op!='l.li' or not pointer or int(pointer[2],16)!=gate:continue
+        for j,(at,store,operand) in enumerate(code[i+1:],i+1):
+            value=re.fullmatch(r'(\w+),0\('+pointer[1]+r'\)',operand)
+            if store=='sb' and value and any(p[1]=='li' and p[2]==value[1]+',1' for p in code[i+1:j]):setters.append(at)
+    quiet=calls(final,'audio_service_session_media_quiescent')
+    report_calls={n:calls(final,n) for n in ('raw_report_once','radio_report_if_quiet','ledger_report_once')}
+    checks['terminal_release_after_quiet_before_reports']=(len(setters)==len(quiet)==1 and
+        quiet[0]<setters[0] and all(len(v)==1 and setters[0]<v[0] for v in report_calls.values()))
+    caller=body('audio_service_session_channel_poll')
+    checks['no_unguarded_channel_dumps']=not calls(caller,'tx_raw_report') and not calls(caller,'tx_ledger_report')
+    checks['existing_security_retirement_terminal_hook']=bool(calls(body('parent_auth_retired'),'audio_service_session_rx_events_report'))
+    if not all(checks.values()):raise ValueError('deferred report link witness failed: '+repr(checks))
+    return dict(scope='cold byte gate and ordered actual terminal-call witnesses; no complete CFG, timing or hardware proof',
+        checks=checks,guards=guards,gate_setters=setters,full_acceptance=False)
 
 
 FIELDS={

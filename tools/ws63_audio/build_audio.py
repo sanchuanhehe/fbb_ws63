@@ -914,8 +914,9 @@ def main():
     if a.service_channel:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_service_timing:
-        from service_timing_evidence import linked_service_timing
+        from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly),indent=2)+'\n')
+        (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
     if a.pcm_session:
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')

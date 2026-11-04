@@ -229,6 +229,11 @@ audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epo
 #endif
 }
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger,reported_fault_retired;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+/* Single-session diagnostic fixture. Do not block the Host/control response
+ * with payload/window dumps between native retirement and public RELEASE. */
+static uint8_t timing_reports_released;
+#endif
 static uint32_t report_channel_epoch;
 static uint16_t recovery_lcid;
 static struct {
@@ -530,6 +535,9 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=remote_opcode=0;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        timing_reports_released=0;
+#endif
         report_channel_epoch=0;
         recovery_lcid=peer.lcid;
         osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
@@ -563,6 +571,15 @@ static __attribute__((noinline)) void tx_raw_report(void)
  * escapes either report and neither report invokes an application callback. */
 static ws63_iob_rx_phase_stats phase;
 static __attribute__((noinline)) void tx_ledger_report(void);
+static __attribute__((noinline)) void raw_report_once(void)
+{
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(!timing_reports_released)return;
+#endif
+    if(channel.media_enabled && channel.tx_final_valid && !reported_raw) {
+        reported_raw=1;tx_raw_report();
+    }
+}
 static __attribute__((noinline)) void rx_identity_report(void)
 {
     const ws63_rx_identity_observation *o=&channel.rx_identity;
@@ -598,11 +615,17 @@ static __attribute__((noinline)) void rx_identity_report(void)
 }
 static void ledger_report_once(void)
 {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(!timing_reports_released)return;
+#endif
     if(reported_ledger)return;
     reported_ledger=1;tx_ledger_report();
 }
 static __attribute__((noinline)) void radio_report_if_quiet(void)
 {
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    if(!timing_reports_released)return;
+#endif
     /* Faulted channels deliberately retain FAULTED rather than reporting a
      * successful service close. Capture the native watch after actual media
      * retirement anyway, before a later binding reuses its generation slot.
@@ -846,12 +869,13 @@ audio_result audio_service_session_channel_poll(void)
     if(channel.native.epoch && channel.native.epoch!=report_channel_epoch) {
         report_channel_epoch=channel.native.epoch;
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=0;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+        timing_reports_released=0;
+#endif
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_SCOPE generation=%u epoch=%u irq=0\r\n",
             channel.generation,report_channel_epoch);
     }
-    if(channel.media_enabled && channel.tx_final_valid && !reported_raw) {
-        reported_raw=1;tx_raw_report();
-    }
+    raw_report_once();
     radio_report_if_quiet();
     if(channel.ready && !was_ready) {
         was_ready=1;
@@ -1157,6 +1181,19 @@ audio_result audio_service_session_rx_events_report(uint32_t generation)
     audio_result r=audio_service_session_media_quiescent(generation);
     if(r!=AUDIO_OK)return r;
     if(reported)return reported==generation?AUDIO_OK:AUDIO_E_STALE;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    /* Existing terminal hook: its caller has retired security queues/timers,
+     * and media_quiescent above verifies old native resources/owner identity.
+     * Logging cannot complete operations, relax timers or clear a fault. */
+    if(!timing_reports_released) {
+        uint64_t entered=uapi_tcxo_get_us();timing_reports_released=1;
+        raw_report_once();radio_report_if_quiet();ledger_report_once();
+        uint64_t completed=uapi_tcxo_get_us();
+        osal_printk("[AUDIOPCM] LATE_REPORT_SCOPE generation=%u released=1 entered_us=%llu completed_us=%llu elapsed_us=%llu irq=0\r\n",
+            generation,(unsigned long long)entered,(unsigned long long)completed,
+            (unsigned long long)(completed>=entered?completed-entered:0));
+    }
+#endif
     r=ws63_native_iob_rx_events_read(0,&trace,NULL);if(r!=AUDIO_OK)return r;
     reported=generation;
     osal_printk("[AUDIOPCM] RX_EVENTS generation=%u result=0 end_calls=%u data_calls=%u d5=%u d6=%u d7=%u d8=%u d9=%u d10=%u samples=%u skipped=%u overflow=%u invalid_post=%u saturated=%u scope=local-native-callbacks-not-RF irq=0\r\n",

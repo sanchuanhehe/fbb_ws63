@@ -1,7 +1,7 @@
 """Counterexamples for explicit conditional service timing, no hardware claim."""
 import re
 import unittest
-from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation
+from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting
 from pcm_profile import expected_wire,campaign_profile
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
@@ -70,6 +70,39 @@ class ServiceTiming(unittest.TestCase):
             self.assertTrue(r['observation_pass'],(r['checks'],r['errors']))
             self.assertTrue(r['quality_without_rejection']);self.assertFalse(r['physical_bound_verified'])
             self.assertFalse(r['full_acceptance']);self.assertEqual(r['r1_record']['epoch'],5)
+
+    def test_deferred_reporting_requires_cold_return_and_actual_terminal_setter(self):
+        raw=''
+        for name,base,target in [('raw_report_once',0x100,'tx_raw_report'),('ledger_report_once',0x200,'tx_ledger_report'),
+            ('radio_report_if_quiet',0x300,'ws63_pcm_layout_report')]:
+            raw+=f'''{base:08x} <{name}>:
+ {base:x}: 00000000 l.li a5,0xa10000
+ {base+4:x}: 00000000 lbu a5,0(a5)
+ {base+8:x}: 00000000 beqz a5,{base+16:x} <{name}+0x10>
+ {base+12:x}: 000000ef jal ra,1000 <{target}>
+ {base+16:x}: 00008067 ret
+'''
+        raw+='''00000400 <audio_service_session_rx_events_report>:
+ 400: 000000ef jal ra,1000 <audio_service_session_media_quiescent>
+ 404: 00000000 l.li s0,0xa10000
+ 408: 00000000 li a5,1
+ 40c: 00000000 sb a5,0(s0)
+ 410: 000000ef jal ra,100 <raw_report_once>
+ 414: 000000ef jal ra,200 <ledger_report_once>
+ 418: 000000ef jal ra,300 <radio_report_if_quiet>
+00000500 <audio_service_session_channel_poll>:
+ 500: 000000ef jal ra,100 <raw_report_once>
+00000600 <parent_auth_retired>:
+ 600: 000000ef jal ra,400 <audio_service_session_rx_events_report>
+'''
+        symbols='00a10000 00000001 b timing_reports_released\n'
+        self.assertTrue(all(linked_deferred_reporting(raw,symbols)['checks'].values()))
+        for old,new in [('beqz a5','bnez a5'),('lbu a5','lw a5'),('li a5,1','li a5,0'),
+            ('1000 <audio_service_session_media_quiescent>','1000 <fake>'),
+            ('100 <raw_report_once>\n00000600','100 <tx_raw_report>\n00000600')]:
+            with self.assertRaises(ValueError):linked_deferred_reporting(raw.replace(old,new),symbols)
+        for bad in ('',symbols+symbols,symbols.replace('00000001','00000004')):
+            with self.assertRaises(ValueError):linked_deferred_reporting(raw,bad)
 
     def test_failed_epoch_diagnostics_never_authorize_normal_lifetime(self):
         raw,wire=fixture()

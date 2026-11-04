@@ -2924,3 +2924,12 @@ the boot as a normal lifetime or changes aggregate FAIL. Missing fault-epoch
 source/callback records stay missing. stack_audit.py now includes actual timing
 adapter frontiers; unresolved local-thunk SP remains unknown, never an entry-sum
 peak. Inputs are saved build/campaign artifacts; no device I/O.
+
+Conditional timing builds now gate heavy raw/radio/ledger dumps until the
+existing final security-retirement RX-event report hook and media_quiescent.
+The default profile keeps its old reporting policy. build_audio.py additionally
+checks six actual cold-return/terminal-setter witnesses with
+service_timing_evidence.linked_deferred_reporting. Requires final linked.asm and
+symbols.txt; emits deferred-report-link-audit.json, no device I/O.
+LATE_REPORT_SCOPE measures this board's terminal printing interval, not PCM or
+peer latency. Models/link success do not settle the prior RELEASE timeout.

@@ -560,3 +560,9 @@ T四帧绑定与r1见证匹配但全轮质量失败，G故障缺完整trace，�
 UNCONFIRMED/物理误差未知保持。先查有界wake/拒绝分类，并将重诊断移出控制应答
 关键路径作同参数判别；既有flush不重做。见service-timing.md及service-timing-hardware-
 evidence-20261104-r1。业务AUTO/切换/多SDU/全部M0～M5未完成，goal ACTIVE。
+
+2026-11-05 控制关键路径诊断后移软件：cold gate阻止原生退休到公开RELEASE之间的
+重raw/radio/ledger打印，复用已存在的安全/媒体最终静止入口释放；+1静态字节，不动
+A8/R6/1ms装载/2msdispatch/60ms缓存及状态结果。200主机、138工具、两SDK/实际门控
+见证及474/417哈希通过，尚待提交后真实对照，不能预判解决TIMEOUT/r1。见service-
+timing.md与service-report-evidence-20261105-r1；M0～M5/业务AUTO ACTIVE。

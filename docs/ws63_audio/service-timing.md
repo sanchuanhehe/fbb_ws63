@@ -166,3 +166,42 @@ control_campaign.py NEW（指定本节两build、对应`--client-serial`和`--se
 现在安装G301=node1/T305=node2；完整窗口已结束，两端资源静止，G故障parked。
 这不是可发布的稳定候选。实际业务AUTO、多SDU/flush、校准/外部测量、安全恢复、
 普通SLE与长测及M0～M5全部未通过项继续保持ACTIVE。
+
+## 控制应答路径的诊断输出后移：软件候选
+
+2026-11-05，前基线9cce07c0，尚未烧录此修正。保持A8/R6、2ms源相位、
+1ms装载保护、2ms本地dispatch期限、14/13空口几何、1440B/10ms mono/60ms缓存。
+修复仅移交诊断输出时机，不把上一轮时序失败改成通过。
+
+`audio_service_session.c` 新增1字节、通道Host拥有的cold gate，在bind/新OPEN epoch
+清零；raw_report_once、radio_report_if_quiet、ledger_report_once在cold时返回。
+仍正常处理真实native关闭、owner状态、SSAP响应/ACK及公开STOP/RELEASE，门控不参与
+这些结果。复用原`parent_auth_retired → audio_service_session_rx_events_report`最终
+入口，在真实安全队列/timer退休、media_quiescent校验task/generation/原生资源及
+owner静止后释放输出。仅本隔离single-session构建启用，无堆、无新payload池。
+旧默认配置的输出时机保留。T/slot/调度选择和所有失败语义不修改。
+
+TX数据来自channel持有的tx_final/tx_startup，PHY读静态phy_observed，RX phase读
+本代保留的config/phase数组（解绑清used/env，未在下一绑定前清这些代次数据），
+不延后解引用已释放的Controller payload。该实验禁止重配置/复用，不能自动推广
+到未来多会话或新OPEN覆盖前代观测；扩展时必须重新设计有界快照/发布所有权。
+新增LATE_REPORT_SCOPE记录本板打印前后TCXO及elapsed，观测不驱动状态、放宽计时器
+或清除故障；其耗时不是PCM时延，也不能自动证明上一固件同样耗时。
+
+- host-service-report-20261105-r1：200/200 ASan+UBSan（Host模型，未执行真实console）。
+- service-report-tools-20261105-r2.log：138工具项，含冷分支返回、BSS宽度、最终
+  setter/实际调用顺序、漏失媒体quiet和绕过wrapper的反例。不是完整CFG证明。
+- build-service-report-node1-20261105-r1、node2对应r1：474/474及417/417哈希；
+  各230份C/H快照与当前源码相同。node1在新增工具检查前构建，
+  service-report-node1-link-postbuild-20261105-r1.json是之后独立审计；node2由构建
+  自动生成deferred-report-link-audit.json，六个实际门控/调用见证匹配。
+- signed node1 `a4dd4abb012623225d37c4c8afeb79e36ccafc4c76ffec2cee9d17c97c636aea`，
+  node2 `7f44104d085039f9f5aacbcd667f4e187aa9aee4201a06b2f9946e95504d7d87`。
+- stack-service-report-node1/2-20261105-r1：静态SRAM输入127579/可写127551B，
+  比前版+1字节；非SRAM代码/RO156510/156640B，排除项不变。OPEN2720/构造2880B，
+  其它栈未知分支仍保留，不将诊断后移当成内存安全证明。
+
+证据前缀均为artifacts/ws63-audio/；新收据service-report-evidence-20261105-r1。
+软件提交后同参数至少先做G301/T305，核对RELEASE、最终诊断次序/实际耗时、正式
+PCM、迟交付/拒绝与资源；不能期待日志后移自动解决运行期r1或收集失败。两角色
+完整回归及业务AUTO/原M0～M5保持未完成。
