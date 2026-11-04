@@ -90,3 +90,77 @@ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/NEW_BUILD artifacts
 完整源快照、失败/通过日志、标准摘录定位、固件及提交回执索引：
 artifacts/ws63-audio/group-start-semantics-evidence-20261104-r1/。
 未新增执行支持，不计完整标准服务、实际AUTO、5ms/30ms或M0～M5通过。
+
+## 逐SDU必要服务条件的C实现
+
+新增`core/audio_iob_service.h/.c`，输入线上ESTABLISH参数、两向完整PHY时间上界、
+每个PDU明确分配的新传event索引，以及各向源相位/抖动、提交上界、批次装载cutoff、
+Host处理上界、额外sink等待、时钟转换总误差和消费期限。索引为传输先/后顺序，
+不固定绑定J-Link或应用客户端。所有时间在同一组起点坐标系计算，不相减两块板时钟。
+
+执行顺序：
+
+1. 复用标准wire宽度/周期分片和统一slots计算；NSE与new_cap分别检查。
+2. 每方向明确列出全部所需新PDU的递增机会，未列出的event不算可用新包或重传保证。
+3. 源ready最早/最晚时刻须留在正确周期窗口；最后一个SDU的ready上界加提交时间，
+   不得超过声明的装载cutoff。cutoff又必须早于所分配首个新传机会。
+4. 每SDU的最后分片RF结束加Host处理和时钟误差，须早于该SDU的标准交付目标。
+5. 标准交付目标加额外sink等待，减源ready最早值并计时钟误差，逐SDU核对消费期限。
+
+当前只表示两个连续周期源、每方向每组一个批次装载，burst_limit必须1；
+不是所有突发/禁发窗口/多成员/动态重传模型。每SDU输出准备区间、末片RF结束、
+标准交付/消费时刻、时延模型上界及首尾event。batch_payload_bytes只是该组载荷，
+不能当跨组等待、公开池或Controller EM的完整峰值预算。
+
+输出由planner工作区持有；两个有界pass先校验全部方向/SDU，再发布，错误时整个输出不变。
+没有完整输出的深栈副本、无保护static、堆、时钟或设备操作。调用者须提供不变且互不重叠的
+输入/输出/error，并串行调用。零时钟误差仅是显式理想模型，不证明实际校准为0。
+模型成功不写任何AUDIO_PROOF_*、不授权协商或执行。
+
+### 可复核的2×5ms例子
+
+此例只是时序算术，未验证4MHz/双SDU原生执行：G=10ms、P=5ms、两个1440B SDU/向，
+两次13/13槽exchange，完整PHY上界1404us/向。R=2500us、源在收集阈值后1000us准备
+（±100us）、submit≤500us、cutoff=-500us；A=8000us、FT1、Host≤1000us、
+声明时钟误差≤100us、sink额外等待0。
+
+| 项目，单位us | 第一SDU | 第二SDU |
+|---|---:|---:|
+| 源ready区间 | [-6600,-6400] | [-1600,-1400] |
+| 先发方向RF结束 | 1404 | 4654 |
+| 后发方向RF结束 | 3029 | 6279 |
+| 标准交付/消费目标 | 8000 | 13000 |
+| 最坏ready→consume模型界，含声明误差 | 14700 | 14700 |
+
+反例：R=0来不及在cutoff前备齐；A=0/FT1在RF收齐前要求交付；额外加20ms sink等待
+超过30ms。first改为17槽仍可有逐SDU算术结果，但两个17/13 event占7500us，
+在当前父相位/保护下被独立parent预算拒绝。不以某一子模型通过掩盖另一失败，
+更不把13槽PHY最低预算当成实际处理已支持。
+
+### 验证与实现边界
+
+- host-periodic-service-20261104-r2默认149/149、host-periodic-service-pool-20261104-r1
+  大池150/150 ASan+UBSan通过。覆盖不对称周期、四片的末片收齐、精确截止边界、
+  Host/提交/时钟误差、非法/重复/缺失event、突发拒绝、最大字段/32bit以上时刻及失败不发布。
+  原baseline、四种1440诊断、安全和停止模型保留。
+- audit_service.py复用通过的C binary --dump，由独立离散事件模型核对2880个合成32B/350us
+  配置的每SDU坐标与结果，零差异：284满足模型必要条件，1400准备不足、960源窗口越界、64交付过早、
+  172消费超期。只是模型输入集，合成airtime不是新PCM/PHY容量。Python不成为设备策略。
+  test_audit_service.py另有5项独立向量/枚举检查通过。
+- build-periodic-service-node1-20261104-r1 SDK构建通过，384/384文件哈希一致；模块C/头与
+  当前源码逐字节相同。函数目前**没有正式运行调用者，已被链接GC移除**，signed仍为
+  `f9907fb6e9ff6e87d25358ee0a92783631424fa7794b2ccce694542f67ed3135`。
+  不能写成AUTO或原生服务已接入。编译器su仅给measure368B/frame80B，不是实际链接路径/
+  ROM/context峰值。SDK之后只新增host dump入口，生产模块哈希相同。
+- 本阶段无烧录/复位、无新硬件结果；硬件仍为8066c924c两镜像。
+
+```
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/audit_service.py NEW_AUDIT --host-build artifacts/ws63-audio/NEW
+python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
+```
+
+原始CSV压缩记录、源码/命令/结果见periodic-service-evidence-20261104-r1和
+service-timeline-audit-20261104-r1。实际供给、安全计数、新传机会、处理/时钟误差上界及
+定时交付仍须实现和实测；不能用声明值代替证据。多SDU/非零A/R未开放；实际AUTO、
+5ms stereo/30ms、恢复/安全/SLE/长测及M0～M5仍未完成。

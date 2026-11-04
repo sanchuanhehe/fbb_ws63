@@ -2824,3 +2824,17 @@ PCM标准配置表示层：
   test_host复用同一测试源码独立构建四个core；PHY观察拒绝把等总长的两个配置混认。
   既有构建/烧录/采集副作用不变，固件/UART/JSON仍放新artifacts目录；不增加设备入口。
   判别方法、条件结论、实际证据及下一步边界见docs/ws63_audio/native-event-boundaries.md。
+
+周期SDU服务预算审计（host only）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize
+  python3 tools/ws63_audio/audit_service.py NEW_AUDIT --host-build artifacts/ws63-audio/NEW
+  python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
+
+  用途：复用C核心audio_iob_service及完成的test_host binary --dump，独立离散事件模型
+  核对2880个合成32B/350us场景的逐SDU准备/末片RF结束/交付/消费/期限坐标及拒绝原因。
+  依赖：Python标准库、已通过的本机C测试构建、固定SHA的本地T/XS10002-2025 V2.2 PDF。
+  输入：--host-build目录中result.json、测试binary和源码快照；不读取运行设备参数。
+  输出：新artifacts/ws63-audio/NEW_AUDIT下C原始CSV.gz、stderr、哈希/命令/结果JSON；
+  既有目录拒绝覆盖。没有USB、烧录或复位，不修改设备。不是Python设备决策引擎。
+  模型声明的时钟/处理上界不算实测证据；本API当前未接正式planner，不能因PASS宣称
+  多SDU、AUTO、原生执行或30ms通过。接口/标准时间轴纠正见periodic-service-budget.md。

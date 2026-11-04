@@ -431,3 +431,11 @@ G305=node1、T301=node2。见radio-slot-budget.md及slot-budget-hardware-evidenc
 但其内容收到不证明按标准r1定时交付。148默认/149大池主机组通过，node1 SDK404哈希
 一致，SRAM122988及OPEN2720/构造2880不变；未烧录。下一步逐SDU准备/机会/交付/
 消费预算，不能把当前0delay和60ms sink算协议时序完成。详见periodic-service-budget.md；goal ACTIVE。
+
+2026-11-04 逐SDU服务必要条件C核心：按收集窗口/源抖动/批次cutoff、每PDU新传event、
+最后分片RF结束、标准交付和sink期限逐帧核对；复用周期需求及slots，不给proof位。
+默认149/大池150 ASan+UBSan组及5工具测试通过；独立离散事件核对2880合成32B/350us
+配置零差异（284满足模型必要条件，其余按窗口/准备/交付/期限分别拒绝）。
+node1 SDK384清单哈希通过，但函数尚无正式planner调用者，链接GC；signed与7cd1f389
+组起点修正相同，未烧录。本地声明上界不是测量，不计实际AUTO或多SDU执行。
+下一步真实业务planner/时间执行、多包安全计数及持续供给；详见periodic-service-budget.md；goal ACTIVE。
