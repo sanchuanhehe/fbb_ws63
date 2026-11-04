@@ -19,6 +19,18 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_wide_event_wire_never_inferred_from_ready_payload(self):
+        from test_pcm_observation_evidence import Pcm1440Observation
+        raw,_,ready=fixture(0)
+        wide=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+            expected_wire(10000,psk4m=True,pcm1440=True,wide_event=True,logical_id=3).hex().encode())
+        data=raw.replace(ready,wide)+Pcm1440Observation.trace(0)
+        self.assertFalse(field_observation(data,0,True,Pcm1440Observation.fmt)['register_observation_pass'])
+        r=field_observation(data,0,True,Pcm1440Observation.fmt,True)
+        self.assertTrue(r['register_observation_pass']);self.assertFalse(r['full_acceptance'])
+        for args in ((False,None,True),(True,Pcm1440Observation.fmt,1)):
+            with self.assertRaises(ValueError):field_observation(data,0,*args)
+
     def test_failed_1440_boot_exposes_counts_without_passing_child_selection(self):
         import contextlib,io,json,tempfile
         from pathlib import Path

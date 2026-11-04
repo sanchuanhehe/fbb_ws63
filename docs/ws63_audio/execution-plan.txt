@@ -1523,3 +1523,9 @@ ABI、固件哈希与失败测试桩记录见native-rx-events.md接收复制节�
 归因初始缺RX。所列资源0/credit2、Host3080/8192且overflow0。复制开销改善不算故障
 修复；继续独立核对空口事件边界与ES预留，保留V6/父连接保护和原验收。证据见
 native-rx-events.md真机节及pcm1440-rx-copy-hardware-evidence-20261104-r1，goal ACTIVE。
+
+2026-11-04 V7事件预算判别软件阶段：显式--pcm-1440-wide-event选择17/17与34槽，V6
+13/13与26槽保留；标准airtime1404us不变，父连接/整除/相位/保护/容量及安装readback
+守卫全留。默认145/大池146 ASan+UBSan组、93工具测试与两端SDK通过，OPEN2608B/
+SRAM122988B未增长；旧硬件结果复放相同。不算新支持或业务AUTO，待提交后同G305/T301
+真机判别；wire变更的静态/设计/未知边界见native-rx-events.md V7节。goal ACTIVE。

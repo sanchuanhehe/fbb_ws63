@@ -2788,3 +2788,13 @@ PCM标准配置表示层：
   现有test_host覆盖边界长度、源释放即覆写、源不同对齐和复制失败后的队列复用；
   test_rx_event_evidence.py覆盖链接边界/伪调用。依赖、命令、设备副作用与上节相同。
   ABI及原始失败/性能比较记录在docs/ws63_audio/native-rx-events.md；不能当作RF修复。
+
+1440B事件预算判别实验：
+  仅在上节完整session构建命令额外传--pcm-1440-wide-event，选择V7诊断行：每向17槽、
+  event34槽（125us/槽）；不传则仍V6的13/26。group、PHY/MIC、载荷、缓存/credit均不变。
+  两端manifest/campaign保存pcm_1440_wide_event_experiment，采集拒绝混用；phy_evidence
+  只有该显式标志才检查17/34向量，不从实际wire猜测配置，不升级原FAIL/验收。
+  主机模型同时构建独立baseline/wide core，验证提案、对端拒绝、原生翻译和父窗口资源拒绝。
+  输入依赖与前述build/capture相同，输出仍是独立artifacts目录的固件/清单/UART/JSON。
+  build/test/audit只写产物；serial_flash烧录复位，control_campaign复位两板。诊断不声明
+  新支持能力或AUTO，细节及真实结果见docs/ws63_audio/native-rx-events.md。

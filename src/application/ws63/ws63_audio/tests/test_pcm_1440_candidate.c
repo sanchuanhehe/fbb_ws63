@@ -9,6 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 _Static_assert(AUDIO_MAX_SDU==1440 && AUDIO_WS63_PCM_CAPACITY==1440,"isolated candidate ABI");
+#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+enum { expected_slots=17 };
+#else
+enum { expected_slots=13 };
+#endif
 static audio_context core;
 static uint64_t clock_us=1000000;
 static uint32_t held_ticket;
@@ -77,7 +82,8 @@ static void service_and_translation(void)
     assert(audio_ws63_pcm_pair(owner.ap)==AUDIO_OK);
     for(uint8_t role=0;role<2;role++) {
         audio_iob_wire wire;assert(audio_ws63_pcm_proposal(owner.ap,role,0x123456,2620,&wire)==AUDIO_OK);
-        assert(wire.group_interval==80 && wire.event_interval==26 && wire.events==1 && wire.first_max_time==13 && wire.second_max_time==13);
+        assert(wire.group_interval==80 && wire.event_interval==2u*expected_slots && wire.events==1 &&
+            wire.first_max_time==expected_slots && wire.second_max_time==expected_slots);
         assert(wire.first_sdu==1440 && wire.second_sdu==1440 && wire.first_pdu==1447 && wire.second_pdu==1447);
         assert(wire.first_new_packets==1 && wire.first_flush==1 && wire.first_frame==1 && wire.first_bw==2 && wire.first_pilot==2);
         assert(audio_ws63_pcm_peer_supported(owner.ap,role,&wire));
@@ -89,12 +95,24 @@ static void service_and_translation(void)
         assert(plan.plan.tx.sdu_max==1440 && plan.plan.tx.pdu_max==1447 && plan.plan.tx.storage_bytes==1451);
         audio_iob_psk2_mode mode={1,10};uint32_t airtime=0;
         assert(audio_iob_psk2_airtime(&mode,&plan.plan.tx,&airtime)==AUDIO_OK && airtime==1404);
-        assert((airtime+125u+124u)/125u==AUDIO_WS63_DIRECTION_SLOTS);
-        assert(plan.plan.tx.max_frame_us==1500 && plan.plan.occupied_us==3250 && plan.config.event_ticks==26);
-        assert(plan.config.first_offset_ticks==13 && plan.config.reservation_ticks==(role?30:26));
+        assert((airtime+125u+124u)/125u==13); /* standard airtime unchanged */
+        assert(plan.plan.tx.max_frame_us==(expected_slots-1u)*125u &&
+            plan.plan.occupied_us==2u*expected_slots*125u && plan.config.event_ticks==2u*expected_slots);
+        assert(plan.config.first_offset_ticks==expected_slots &&
+            plan.config.reservation_ticks==2u*expected_slots+(role?4u:0u));
+        /* Other diagnostic/baseline row is standard-shaped but is not the
+         * accepted local row. Do not erase transaction/profile checks. */
+        audio_iob_wire other=wire;
+        other.first_max_time=other.second_max_time=expected_slots==17?13:17;
+        other.event_interval=2u*other.first_max_time;
+        assert(!audio_ws63_pcm_peer_supported(owner.ap,role,&other));
+        wire.instant+=24;
+        assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==
+            (expected_slots==17?AUDIO_E_RESOURCE:AUDIO_OK));
+        wire.instant-=24;
         wire.first_max_time=12;assert(!audio_ws63_pcm_peer_supported(owner.ap,role,&wire));
         assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==AUDIO_E_UNSUPPORTED);
-        wire.first_max_time=13;parent.duration_88_ticks=9;
+        wire.first_max_time=expected_slots;parent.duration_88_ticks=9;
         if(role)assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==AUDIO_E_RESOURCE);
         parent.protection=0;assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==AUDIO_E_SECURITY);
     }

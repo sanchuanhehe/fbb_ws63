@@ -23,6 +23,37 @@ def samples20(raw,node,deferred=False):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_wide_event_is_explicit_diagnostic_and_legacy_wire_stays_exact(self):
+        f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
+           'signed_samples':1,'little_endian':1}
+        b={'pcm_session_audit':True,'pcm_1440_session_experiment':True,'pcm_1440_pool_experiment':True,
+           'pcm_pool_capacity_bytes':1440,'pcm_psk4m_experiment':True,'pcm_secure_experiment':True,
+           'pcm_tx_align4_experiment':True,'pcm_layout_capture_experiment':True,'parent_fresh_pair_experiment':True,
+           'pcm_period_us':10000,'pcm_sdu_bytes':1440,'pcm_20ms_experiment':False,'pcm_format':f}
+        wide=dict(b,pcm_1440_wide_event_experiment=True)
+        self.assertEqual(campaign_profile({'a':wide,'b':wide}),(10000,1440,False))
+        for expected in ({'a':b,'b':wide},{'a':dict(wide,pcm_1440_wide_event_experiment=1),'b':wide},
+                         {'a':{'pcm_1440_wide_event_experiment':True},'b':{'pcm_1440_wide_event_experiment':True}}):
+            with self.assertRaises(ValueError):campaign_profile(expected)
+        original=expected_wire(10000,psk4m=True,pcm1440=True)
+        diagnostic=expected_wire(10000,psk4m=True,pcm1440=True,wide_event=True)
+        self.assertEqual(int.from_bytes(original[8:10],'little'),26)
+        self.assertEqual(int.from_bytes(diagnostic[8:10],'little'),34)
+        a=int.from_bytes(original,'little');z=int.from_bytes(diagnostic,'little')
+        mask=((1<<16)-1)<<64|((1<<18)-1)<<326
+        self.assertEqual(a&~mask,z&~mask)
+        self.assertEqual((z>>326)&511,17);self.assertEqual((z>>335)&511,17)
+        for kwargs in ({'wide_event':True},{'wide_event':1},{'pcm1440':True,'wide_event':True}):
+            with self.assertRaises(ValueError):expected_wire(1,**kwargs)
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+             patch('sys.argv',['build_audio','unused','--pcm-1440-wide-event']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:build_audio.main()
+            self.assertEqual(e.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_1440_session_needs_full_format_and_matching_dependencies(self):
         f={'sample_rate_hz':48000,'interval_us':10000,'sdu_bytes':1440,'bits':24,'channels':1,
            'signed_samples':1,'little_endian':1}

@@ -12,8 +12,10 @@ from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observa
 from rx_event_evidence import native_rx_events_observation
 
 
-def field_observation(data, role,pcm1440=False,pcm_format=None):
+def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False):
     if type(pcm1440) is not bool:raise ValueError('explicit1440B session flag required')
+    if type(wide_event) is not bool or wide_event and not pcm1440:
+        raise ValueError('explicit1440B wide-event diagnostic selection required')
     names='result generation profile checks mismatches format_tx format_rx bw_tx bw_rx sed92 sed126 sed154 sed168 sync0 sync1 sync2 sync3 irq'
     p=_row(data,'PHY_OBSERVE',names)
     g=_row(data,'PUBLICATION_GUARD','generation epoch result checks stage published expected_ref current_ref anchor clock lead expected_coarse expected_fine projected_coarse projected_fine irq')
@@ -39,7 +41,7 @@ def field_observation(data, role,pcm1440=False,pcm_format=None):
         if len(wire)==1 and 0<c['id']<=0xffffff:
             gen,epoch,actual_role,payload=wire[0];binary=bytes.fromhex(payload.decode())
             checks['exact_wire']=(int(gen)==c['generation'] and int(epoch)==c['epoch'] and int(actual_role)==role and
-                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440))
+                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440,wide_event=wide_event))
     if g and c:
         checks['publication_complete']=(g['generation']==c['generation'] and g['epoch']==c['epoch'] and
             g['result']==g['irq']==0 and g['checks']==2 and g['stage']==6 and g['published']==1 and
@@ -83,7 +85,8 @@ def main():
         try:
             data,provenance=campaign_child_epoch(uart,campaign,role)
             large=b.get('pcm_1440_session_experiment',False)
-            boards[serial]=dict(field_observation(data,role,large,format_contract(b) if large else None),provenance=provenance,
+            boards[serial]=dict(field_observation(data,role,large,format_contract(b) if large else None,
+                                b.get('pcm_1440_wide_event_experiment',False)),provenance=provenance,
                                 layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}

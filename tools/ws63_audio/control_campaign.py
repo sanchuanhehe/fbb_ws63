@@ -130,6 +130,7 @@ def main():
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),
                       'pcm_1440_pool_experiment':m.get('pcm_1440_pool_experiment',False),
                       'pcm_1440_session_experiment':m.get('pcm_1440_session_experiment',False),
+                      'pcm_1440_wide_event_experiment':m.get('pcm_1440_wide_event_experiment',False),
                       'pcm_native_rx_flow_observation':m.get('pcm_native_rx_flow_observation',False),
                       'pcm_native_rx_event_observation':m.get('pcm_native_rx_event_observation',False),
                       'pcm_native_rx_checked_copy':m.get('pcm_native_rx_checked_copy',False),

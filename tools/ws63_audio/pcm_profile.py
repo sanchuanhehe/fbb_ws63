@@ -91,6 +91,9 @@ def campaign_profile(expected,peer_reset=False):
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
+    wide=[b.get('pcm_1440_wide_event_experiment',False) for b in expected.values()]
+    if any(type(v) is not bool for v in wide) or wide[0]!=wide[1] or wide[0] and not all(sessions):
+        raise ValueError('matching explicit1440B wide-event diagnostic builds required')
     flow=[b.get('pcm_native_rx_flow_observation',False) for b in expected.values()]
     if any(type(v) is not bool for v in flow) or flow[0]!=flow[1] or flow[0] and not all(sessions):
         raise ValueError('matching explicit1440B native RX observations required')
@@ -154,18 +157,20 @@ def capture_budget_ms(expected):
     return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
 
 
-def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False):
+def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False):
     """Independent T/XS10002 ESTABLISH packing for the selected service rows.
     This is negotiated-wire evidence, not an installed-register observation.
     """
     if type(pcm1440) is not bool or pcm1440 and (not psk4m or period_us!=10000):
         raise ValueError('1440B wire requires explicit10ms PSK4M selection')
+    if type(wide_event) is not bool or wide_event and not pcm1440:
+        raise ValueError('wide event is an explicit1440B diagnostic only')
     n=1440 if pcm1440 else dimensions(period_us);offset=23 if period_us==10000 else 44
     if type(instant) is not int or not 0<=instant<2**30:raise ValueError('invalid instant')
     if type(psk4m) is not bool or type(logical_id) is not int or not 0<logical_id<=0xffffff:
         raise ValueError('explicit radio selection and24bit PID required')
     if psk4m and period_us!=10000:raise ValueError('PSK4M comparison only10ms')
-    if psk4m:offset=13 if pcm1440 else 4
+    if psk4m:offset=(17 if wide_event else 13) if pcm1440 else 4
     frame,bandwidth,pilot=(1,2,2) if psk4m else (0,0,3)
     fields=[(1,8),(1,8),(instant,32),(period_us//125,16),(offset*2,16),(125,16),(125,16),(1,8),
         (0,24),(0,24),(4,3),(0,2),(1,1),(0,1),(0,1),

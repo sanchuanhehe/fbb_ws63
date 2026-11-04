@@ -205,3 +205,51 @@ env+74/+76到SED+156/+100，以及env+104/+108到原生ES时长的独立消费�
 记录实际安装值，不开放新能力或放宽应用判据。
 证据索引`pcm1440-rx-copy-hardware-evidence-20261104-r1`；最终stereo5ms/30ms、
 真实AUTO与M0～M5继续未完成，goal ACTIVE。
+
+## V7事件预算判别候选（默认保留V6）
+
+872884bb之后复用固定库反汇编，保存精确段及原库哈希到
+`abi-pcm1440-event-budget-20261104-r1/manifest.json`。直接消费者：init_sed+0xd0～0xec
+将env74低9bit写SED156低9bit、env76写SED100；create_es_task+0x40～0x58将env108/104
+乘125传入任务请求时长。二者不能混为一个字段，也不能据此证明故障是无线时间不足。
+
+增加`--pcm-1440-wide-event`，CLI/CMake/头文件均限制为显式1440B session。
+V7只是方向预算判别，V6未传开关仍13槽/向、26槽event；不是新的支持/AUTO行。
+V7每向17槽（各加500us），event34槽/4250us，G外层预约34槽、T38槽含原500us提前量。
+group80、new1/flush1、PDU1447/MIC4、MCS10/4MHz/16:1、双credit、60ms缓存均不变。
+标准airtime计算仍1404us，没有将诊断余量写成新airtime公式或通用硬件要求。
+
+单一profile结果继续贯穿提案/peer编码比较、plan和native config；未删除任何容量、
+父周期整除、相位、父占用、前1000/后500us保护、发布前复核或加密所有权。
+正常安装边界原有matches()实际读取env100/104/108/74/76及SED156/100并与config比较，
+失败不得调用首次scheduler；这是一致性守卫，不能只看wire就当实际射频时序已验证。
+17槽移动第一方向偏移与总事件跨度；即使对照改善，仍需后续分离是哪条边界/相位，
+不能直接把V7写成最终stereo5ms可用预算。
+
+工具显式保存wide_event bool并检查两端一致；缺flag仍V6，不能按实际wire推断模式。
+独立wire编码仅改变event_interval和双向max_time三字段；其余字段与V6逐位相同。
+phy_evidence只按显式flag选17/34向量，原child/安全/正式PCM/原总FAIL判据不变。
+已留847957ab硬件JSON经新工具复放逐字段相同，不追认诊断配置。
+
+主机默认145/145、大池146/146 ASan+UBSan组通过：独立完整baseline/wide core复用同一
+测试源码，实际CONFIGURE→提案→双G/T native翻译、正式复制/回调/消费/停止模型；
+验证17/34与34/38安装计划、V6/V7对端拒绝及不能塞进父窗口的RESOURCE回滚，
+原前保护收紧与安全拒绝仍覆盖。新槽预算模型不等于硬件或认证。
+93工具测试通过（profile29、PHY8、RX10、campaign8、observation38），含混用/非bool/
+无高格式依赖拒绝、明确新wire才能匹配、旧向量不变与CLI失败前无输出副作用。
+无新增ISR测量/逐帧打印/池/任务。SDK静态OPEN2608/构造2768B，SRAM输入122988B、
+可写122974B，代码/只读142124B；不是整机/ISR/ROM/上下文完整预算。
+
+| 构建目录 | signed SHA256 | manifest |
+|---|---|---|
+| build-pcm1440-wide-event-node1-20261104-r1 | 7fa656cefc38865ae778f2ff0122bf454234498452496e14af108dbcac852da0 | 431/431 |
+| build-pcm1440-wide-event-node2-20261104-r1 | 283417ecfc7e195a4620be29e45d54ea2bf7f69d08be0a04e221bb02a540e981 | 379/379 |
+| build-pcm1440-wide-event-off-node1-20261104-r1，V6 | 9fc865c99e5390fd9786dba96f80ba2f4a25793ef3c7c9e3139ac4d7bfcb2f32 | 431/431 |
+| build-pcm1440-wide-event-default-node1-20261104-r1，320B | 1e79b12cc6fe63fbd512c932c6b6518f00a514bd89477bef9f1f98b8f154b50a | 431/431 |
+
+关闭wide及再关闭session后两份signed分别恢复原V6和原320B哈希，未残留宏。
+证据索引`pcm1440-wide-event-evidence-20261104-r1`，commit.txt定位实现提交。
+
+复现沿用上节完整构建命令，仅追加`--pcm-1440-wide-event`；既有烧录/采集入口与设备
+副作用不变。当前先留源码/模型/构建证据再本地提交，随后G305/T301短测；尚未记真机通过。
+本阶段不改30ms/AUTO/M0～M5目标；未知TX、所有历史失败和24h/启停/恢复/安全/SLE缺口保留。

@@ -7,6 +7,9 @@
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
  * Changing this profile requires airtime, native ABI and two-board validation;
  * changing only these constants must never enable a new advertised mode. */
+#if defined(WS63_AUDIO_PCM_1440_WIDE_EVENT) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+#error "Wide event is an isolated1440B diagnostic only"
+#endif
 #if defined(WS63_AUDIO_PCM_PERIOD_SWITCH) && defined(WS63_AUDIO_PCM_20MS_EXPERIMENT)
 #error "Select period switching or fixed20ms experiment"
 #endif
@@ -18,8 +21,15 @@
 #error "PSK4M experiment only admits the10ms comparison PCM"
 #endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
+#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic"
+/* Controlled +500us/direction experiment, NOT an airtime correction or a
+ * supported/AUTO row. Ordinary1440B V6 remains13 slots. */
+enum { AUDIO_WS63_PCM_CAPACITY=1440,AUDIO_WS63_DIRECTION_SLOTS=17 };
+#else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v6-1440-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=1440,AUDIO_WS63_DIRECTION_SLOTS=13 };
+#endif
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v5-experimental"
 enum { AUDIO_WS63_PCM_CAPACITY=320,AUDIO_WS63_DIRECTION_SLOTS=4 };

@@ -14,7 +14,8 @@
 /* Explicit PSK4M v5 row: standard frame2/MCS10,16:1 pilot,CRC24,
  *331B including MIC ->349.25us, rounded350us;125us gap ->4 slots.
  * Isolated1440B v6:1451B including MIC ->1403.25us, rounded1404us;
- *125us gap ->13 slots/direction. Neither row proves RF capacity or AUTO. */
+ *125us gap ->13 slots/direction. V7 only adds4 diagnostic slots each;
+ * the standard airtime result stays1404us. No RF capacity or AUTO claim. */
 static const audio_iob_wire baseline={
     .group_interval=AUDIO_WS63_PCM_PERIOD_US/AUDIO_WS63_SLOT_US,
     .event_interval=2u*AUDIO_WS63_DIRECTION_SLOTS,.events=1,.slot=4,.receiver_order=1,
