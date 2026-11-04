@@ -1,3 +1,13 @@
+2026-11-04 dbcafd50 源生成前收集：Host32/session尾调用0/channel32/completion128/take32，
+选定驻留224B；源入口128B但outlined SP未知，完整源路径null，不机械报352B完整峰值。
+公开poll为另一顺序分支，不与native take分支相加。OPEN2720/构造2880B不变；组件SRAM
+输入123980B/RW123966B，代码/RO node1/2为145807/145945B；排除厂商/堆/栈/EM/padding。
+两物理映射正常3s源/45s观察，各阶段任务15峰3192/3192、3540/3192B，容量8192、overflow0；
+3540在OPEN结束已观测，不归因于后续源收集。新分支仅T301零credit检查2次、实际take0，
+未覆盖实际DONE桥接回调或所有故障/ISR/安全峰值；<=7KiB仅当前工程余量门槛。
+证据stack-source-credit-node1-20261104-r2、stack-source-credit-node2-20261104-r1及
+source-credit-hardware-evidence-20261104-r1，详见source-credit-collection.md，原失败保留。
+
 2026-11-04 GPIO08测量候选静态预算：component SRAM84448B/可写84434B，新增
 ws63_pcm_gpio固定账本1392B；代码/只读135455B另计。OPEN选定路径2480B不变，
 trace入口16..80B，无大局部载荷或新增任务。未烧录/测水位，不沿用旧2968B当作新峰值。

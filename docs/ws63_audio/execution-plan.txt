@@ -1,5 +1,7 @@
 2026-11-04 最新供给小里程碑：源生成前公开credit为0时有界收集真实DONE，再正常Host
-poll及复核STOP/fault；192/193主机组、110工具项、两SDK通过，硬件待测。统一时隙预算
+poll及复核STOP/fault；192/193主机组、110工具项、两SDK通过。dbcafd50两映射3s源／45s
+短回归正式RX295/300及298/298、内容/重复0、资源0/credit2；仍有RX错误/补零和原总FAIL。
+T301零credit分支2次但实际take0，退休等待竞态仅模型覆盖，硬件仍未验证修复效果。统一时隙预算
 及3322/3372参考复核沿用；生产业务planner、A/R执行、多SDU、AUTO/切换仍未完成。
 见source-credit-collection.md和business-slot-budget.md；goal ACTIVE，原门槛不放宽。
 

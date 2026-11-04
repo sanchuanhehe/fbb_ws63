@@ -73,3 +73,40 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-cr
 下一步设备空闲后做正常协商、正式PCM回调、双物理角色和STOP／资源对账。单轮分支未
 执行不能宣布竞态硬件修复。真实业务预算执行、A/R时间映射、多SDU／flush、AUTO及
 正常切换回退、30ms／99.9%、安全恢复、普通SLE和M0～M5长测继续未完成。
+
+## dbcafd50 两板回归与物理角色交换
+
+两轮完整观察45.180811／45.178120s，每端计划3s音源，非45s持续业务。
+`control-source-credit-g301-20261104-r1`及`control-source-credit-g305-20261104-r1`
+保留原UART、campaign、原control FAIL／exit1和独立`source-credit-result.json`。
+同两份上表固件，四次应用分区烧录reset_exit／flash_exit均0且镜像哈希匹配；未操作外设或LA。
+
+| G/T映射 | 正式RX G/T | 有效sink消费 G/T | RX错误 G/T | 补零 G/T | 回调后取消 G/T | 源拒绝 G/T |
+|---|---|---|---|---|---|---|
+| G301/T305 | 295/300 | 290/299 | 5/0 | 4/0 | 5/1 | 0/0 |
+| G305/T301 | 298/298 | 292/296 | 2/2 | 2/2 | 6/2 | 0/0 |
+
+四端fault、内容错误、重复、乱序和公开RX溢出0；layered对账一致，cancel_after解释
+回调→未消费差额，补零／取消不计成功。每端4条独立CRC见证匹配，不是离线捕获全部载荷。
+正常TERM／ACK与child退休有证据；公开TX/RX、原生队列／在途／DONE、TXPD及缓冲归零，
+credit回2。TX接受=装载=安全退休=Host取回第一轮300/306、第二轮300/305；全部仍UNCONFIRMED。
+原END的tx_error包含未知结果，原字段及总FAIL不改，不将其解释成已证实的全部空口失败。
+
+SOURCE_CREDIT四端polls为609/613、604/615；checks为0/0、0/2，collected/restored/errors全0。
+T301两次零credit分支确实执行且无DONE，不提前归还credit；本轮没有在新分支取回已退休票，
+**不得宣称已退休等待竞态的硬件修复效果通过**。该场景目前仅确定性主机模型验证，仍保留硬件覆盖缺口。
+两轮0源拒绝不能解释或抹去旧4次拒绝、RX错误或跨组长持有。
+
+统一预算实际值仍为group80tick／NSE1、first14／second13、event27；G预约27、T31。
+wire／PHY／SED回读、父投影／preflight、counter／source-origin和新credit记录完整性均匹配。
+这是固定候选计算→协商→实际安装的一致性回归，不是业务AUTO或新配置支持。
+
+各阶段任务15所见栈峰第一轮3192/3192、第二轮3540/3192B，8KiB且overflow0；第二轮G在
+OPEN结束观测已3540，不归因于尚未执行的源收集。配置／OPEN／START／稳态／STOP／释放
+记录均保留；不是所有中断／异常／安全路径上界，新实际DONE桥接分支仍未硬件执行。
+本地RX→消费最大60891/61429、60723/61350us，均无跨端时钟校准；不判生成→消费30ms通过。
+
+当前安装G305=node1(`0ea4fd6c…`)、T301=node2(`bf12f4af…`)，PCM正常停止。
+硬件证据、源码提交、固件哈希、精确构建／烧录／实验命令和文档／工具快照索引：
+`artifacts/ws63-audio/source-credit-hardware-evidence-20261104-r1/index.json`。
+后续继续实际时钟／收集交付、多SDU与资源、生产planner／切换；M0～M5仍未完成。

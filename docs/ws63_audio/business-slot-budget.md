@@ -72,3 +72,22 @@ python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
 工具为离线host二进制与标准／源码核对，输出artifacts中的CSV.gz、JSON、命令、SHA及oracle副本；无烧录、复位或设备操作。
 软件索引`artifacts/ws63-audio/business-budget-evidence-20261104-r1/index.json`固定源码、编译器报告、原始失败、两SDK及重现命令。
 硬件生成时间结果独立见`pcm-source-origin.md`与690c34a6；新预算未硬件执行，实际AUTO／切换、目标持续PCM／30ms、安全恢复SLE长测与M0～M5继续未完成。
+
+## dbcafd50 接入复核与下一执行边界
+
+最新候选ELF再次核对：slots／parent预算已链接并执行，business／service／selector／timed RX
+尚被GC。不能因文件已存在或模型可选出配置而声称设备有完整自适应预算机制。
+3322／3372参考30输入／24输出重新核验一致，原排表复现及Host250us纠正不重复执行。
+
+| 执行链 | 已具备 | 必须补齐后才可扩大实际支持 |
+|---|---|---|
+| 需求→逐方向SDU／PDU→PHY→slot／NSE→父窗口→逐SDU期限 | 有界业务组合模型，固定正常路径已共用几何计算 | 真实Host所有者的业务／peer／资源／安全一致快照与生产planner调用 |
+| 生成／提交→收集→原生装载 | 实际源时间与ticket链；本次生成前安全退休收集 | t0绑定实际高层SDU接入边界；按接受instant和计数原点执行A/R窗口，非可变RX窗口 |
+| 每SDU RF机会→接收／交付→sink | 有界timed装配原语，基线仍立即回调 | 有误差界的radio↔task映射、绝对wake仲裁、失步取消／新代次预缓冲 |
+| 新传／重传／FT→资源 | 双域原生ordinal模型、正式仍new1/FT1 | 真实多SDU身份／分片、flush／旧引用退休和跨组最大持有；2credit不能只按平均速率证明充分 |
+| 本地选择→对端接受→生效→确认 | 正常固定候选协商／安装回读 | 完整变更事务、实时预留、约定instant、实际值确认、迟到事件隔离／回退；AUTO须真执行 |
+
+源收集修复见[source-credit-collection.md](source-credit-collection.md)。它不改时隙、NSE、
+容量、PCM格式或60ms缓存，不能代替上述执行链或解决全部原生RX错误。
+后续按真实时钟／收集交付→多SDU与资源→planner／正常切换推进，不再重做已通过的固定表／
+几何模块。5ms/stereo和30ms仍须同一最终固件、正式回调及外部校准验收；goal ACTIVE。
