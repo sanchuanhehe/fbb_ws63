@@ -590,6 +590,7 @@ def main():
     margins=p.add_mutually_exclusive_group()
     margins.add_argument('--pcm-1440-wide-event',action='store_true',help='retained V7 diagnostic:17/17 slots; requires1440B session, no supported/AUTO claim')
     margins.add_argument('--pcm-1440-event-margin',choices=('first','second'),help='diagnostic17/13 or13/17, both30-slot total; not a supported/AUTO profile')
+    margins.add_argument('--pcm-1440-first-margin-ticks',type=int,choices=(1,2,3),help='isolated first-direction sweep:1..3 extra125us ticks, second unchanged; not supported/AUTO')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -615,7 +616,8 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
-    a.pcm_1440_event_margin='both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none'
+    a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
+                           'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')
     if a.pcm_1440_pool and not a.pcm_psk4m:p.error('--pcm-1440-pool requires explicit --pcm-psk4m')
     if a.pcm_1440_session and (not a.pcm_1440_pool or not a.pcm_psk4m or not a.parent_fresh_pair or a.pcm_gpio_trace):
         p.error('--pcm-1440-session requires explicit pool/PSK4M/fresh-pair and excludes unadapted GPIO trace')
@@ -716,6 +718,7 @@ def main():
     env['WS63_AUDIO_PCM_1440_SESSION']=str(int(a.pcm_1440_session))
     env['WS63_AUDIO_PCM_1440_WIDE_EVENT']=str(int(a.pcm_1440_wide_event))
     env['WS63_AUDIO_PCM_1440_EVENT_MARGIN']=str({'first':1,'second':2}.get(a.pcm_1440_event_margin,0))
+    env['WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS']=str(a.pcm_1440_first_margin_ticks or 0)
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
@@ -960,6 +963,7 @@ def main():
         'pcm_native_rx_flow_observation':a.pcm_1440_session,
         'pcm_native_rx_event_observation':a.pcm_1440_session,
         'pcm_native_rx_checked_copy':a.pcm_1440_session,
+        'pcm_native_radio_timing_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,

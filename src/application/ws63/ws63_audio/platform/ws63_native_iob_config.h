@@ -74,6 +74,14 @@ typedef struct {
     uint32_t generation,checks,mismatches;
     uint16_t handle,sed92,sed126,sed154,sed168,sync[4];
     uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    /* Raw last existing PHY-check boundary, retained after retirement. No
+     * extra timer/read transaction and no timing-policy admission from this.
+     * sed156 is raw: compare low9 only. sed91 is the raw event-count byte. */
+    uint32_t env_group,env104,env108;
+    uint16_t env_event,env_first,env_events,sed100,sed156,sed98,sed62;
+    uint8_t role,sed91,timing_valid;
+#endif
 } ws63_iob_phy_observation;
 audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation *);
 

@@ -5,6 +5,8 @@ EVENT_PROFILES={
     'both':('ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic',17,17),
     'first':('ws63-pcm-psk4m-mcs10-v8-first-margin-diagnostic',17,13),
     'second':('ws63-pcm-psk4m-mcs10-v9-second-margin-diagnostic',13,17)}
+EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-diagnostic',13+n,13)
+                       for n in (1,2,3)})
 
 
 def event_margin(expected):
@@ -111,6 +113,9 @@ def campaign_profile(expected,peer_reset=False):
         pools[0] and not all(psk)):
         raise ValueError('matching explicit storage ABI required;1440B pools need PSK4M comparison')
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
+    timing=[b.get('pcm_native_radio_timing_observation',False) for b in expected.values()]
+    if any(type(v) is not bool for v in timing) or timing[0]!=timing[1] or timing[0] and not all(sessions):
+        raise ValueError('matching explicit1440B raw radio timing observations required')
     margins=[event_margin(b) for b in expected.values()]
     if margins[0]!=margins[1] or margins[0]!='none' and not all(sessions):
         raise ValueError('matching explicit1440B event-margin diagnostic builds required')

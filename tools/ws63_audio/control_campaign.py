@@ -135,6 +135,7 @@ def main():
                       'pcm_native_rx_flow_observation':m.get('pcm_native_rx_flow_observation',False),
                       'pcm_native_rx_event_observation':m.get('pcm_native_rx_event_observation',False),
                       'pcm_native_rx_checked_copy':m.get('pcm_native_rx_checked_copy',False),
+                      'pcm_native_radio_timing_observation':m.get('pcm_native_radio_timing_observation',False),
                       **({'pcm_format':m['pcm_format']} if 'pcm_format' in m else {}),
                       'pcm_pool_capacity_bytes':m.get('pcm_pool_capacity_bytes',640),
                       'pcm_wrong_key_role':m.get('pcm_wrong_key_role'),

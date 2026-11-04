@@ -323,6 +323,27 @@ if("$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
 endif()
 
 # Explicit diagnostic only; apply after every conditional audio source exists.
+set(audio_first_extra "$ENV{WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS}")
+if(audio_first_extra STREQUAL "")
+    set(audio_first_extra "0")
+endif()
+if(NOT audio_first_extra MATCHES "^[0123]$")
+    message(FATAL_ERROR "Invalid first-direction sweep ticks")
+endif()
+if(NOT audio_first_extra STREQUAL "0")
+    if(NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_WIDE_EVENT}" STREQUAL "1" OR
+       (NOT "$ENV{WS63_AUDIO_PCM_1440_EVENT_MARGIN}" STREQUAL "" AND
+        NOT "$ENV{WS63_AUDIO_PCM_1440_EVENT_MARGIN}" STREQUAL "0"))
+        message(FATAL_ERROR "First-direction sweep requires1440B and excludes legacy margins")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=${audio_first_extra})
+        endif()
+    endforeach()
+endif()
 set(audio_event_margin "$ENV{WS63_AUDIO_PCM_1440_EVENT_MARGIN}")
 if(audio_event_margin STREQUAL "")
     set(audio_event_margin "0")

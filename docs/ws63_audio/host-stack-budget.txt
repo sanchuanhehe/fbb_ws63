@@ -1128,3 +1128,11 @@ separately after flash. ROM, indirect dispatch/context save exclusions retained.
 board epochs report phase IDs0,1,2,3,4,5,6,8; peak3192/8192B, overflow0.
 Normal TERM/resource retirement only; fault/recovery phases7/9 not exercised.
 Not all-path stack bound, not secure negative/SLE/endurance acceptance.
+
+2026-11-04 bounded raw timing observation / first2 diagnostic software:
+build-first2-node1-20261104-r2 and stack-first2-node1-20261104-r2 retain
+OPEN2720B/construction2880B selected paths. observe_phy entry32B;
+phy_report_once entry240B, not an independent peak or ROM/print upper bound.
+Audio SRAM inputs123052B/RW123038B (+64B for two retained raw timing records),
+non-SRAM code/RO143440B. Default320B observation ABI unchanged. Hardware
+watermarks must be recorded separately; no inferred pass from this audit.

@@ -616,6 +616,12 @@ static __attribute__((noinline)) void phy_report_once(void)
         phr,phy.generation,phy.profile,phy.checks,phy.mismatches,phy.format_tx,phy.format_rx,
         phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
         phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],phy.handle,osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    osal_printk("[AUDIOPCM] RADIO_BUDGET result=%d generation=%u handle=%u checks=%u role=%u valid=%u env_group=%u env_event=%u env_first=%u env104=%u env108=%u env_events=%u sed100=%u sed156=%u sed98=%u sed62=%u sed91=%u irq=%d\r\n",
+        phr,phy.generation,phy.handle,phy.checks,phy.role,phy.timing_valid,phy.env_group,
+        phy.env_event,phy.env_first,phy.env104,phy.env108,phy.env_events,
+        phy.sed100,phy.sed156,phy.sed98,phy.sed62,phy.sed91,osal_in_interrupt());
+#endif
     const ws63_iob_publication_observation *o=&b->publication;
     osal_printk("[AUDIOPCM] PUBLICATION_GUARD generation=%u epoch=%u result=%d checks=%u stage=%u published=%u expected_ref=%u current_ref=%u anchor=%u clock=%u lead=%u expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u irq=%d\r\n",
         generation,epoch,b->admission,o->checks,o->stage,o->published,o->expected_reference,

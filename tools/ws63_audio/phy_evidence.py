@@ -5,15 +5,17 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from pcm_profile import expected_wire, campaign_profile,format_contract,event_margin
+from pcm_profile import expected_wire, campaign_profile,format_contract,event_margin,EVENT_PROFILES
 from secure_pcm_evidence import _row, campaign_child_epoch, campaign_boot_epoch, child_install_observation
 from syncword_reference import encode, valid
 from pcm_observation_evidence import layered_pcm_observation,pcm_storage_observation,pcm_open_preflight_observation,pcm1440_observation,native_rx_flow_observation
 from rx_event_evidence import native_rx_events_observation
 
 
-def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None):
+def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False):
     if type(pcm1440) is not bool:raise ValueError('explicit1440B session flag required')
+    if type(timing_required) is not bool or timing_required and not pcm1440:
+        raise ValueError('explicit1440B raw timing observation flag required')
     selected={'pcm_1440_wide_event_experiment':wide_event}
     if margin_mode is not None:selected['pcm_1440_event_margin']=margin_mode
     margin=event_margin(selected)
@@ -55,13 +57,31 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
             checks['publication_projection'] &= (g['expected_coarse']==int.from_bytes(bytes.fromhex(wire[0][3].decode())[2:6],'little') and g['expected_fine']==0)
         checks['publication_lead']=(0<=g['clock']<2**30 and 0<=g['anchor']<2**30 and
             9<=g['lead']<=8000 and g['lead']==(g['anchor']-g['clock'])&0x3fffffff)
-    return {'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
+    timing=None
+    if timing_required:
+        timing=_row(data,'RADIO_BUDGET','result generation handle checks role valid env_group env_event env_first env104 env108 env_events sed100 sed156 sed98 sed62 sed91 irq',subsystem='PCM')
+        _,first,second=EVENT_PROFILES[margin];event=first+second;reserve=event+(4 if role else 0)
+        checks['raw_timing_matches']=bool(timing and p and c and
+            timing['result']==timing['irq']==0 and timing['valid']==1 and timing['role']==role and
+            timing['generation']==p['generation']==c['generation'] and
+            timing['handle']==p.get('handle')==c['iob'] and timing['checks']==p['checks'] and
+            timing['env_group']==80 and timing['env_event']==event and timing['env_first']==first and
+            timing['env104']==timing['env108']==reserve and timing['env_events']==1 and
+            timing['sed100']==event and timing['sed156']&511==first and
+            timing['sed98']==0x1101 and timing['sed62']&8191==1 and timing['sed91']==1 and
+            all(0<=timing[k]<65536 for k in ('sed100','sed156','sed98','sed62')))
+    result={'scope':'requested wire and bounded native readback with child retirement; NOT RF certification, throughput, latency, recovery or M4/M5 acceptance',
             'register_observation_pass':all(checks.values()),'checks':checks,'phy':p,'child':child,'publication':g,
             'open_preflight':pcm_open_preflight_observation(data,c['generation'],c['epoch'])
                 if c and all(0<c[k]<2**32 for k in ('generation','epoch')) else None,
             'pcm1440':pcm1440_observation(data,role,pcm_format) if pcm1440 else None,
             'reference_advance_exercised':bool(g and g['current_ref']>g['expected_ref']),
             'wire':wire[0][3].decode() if len(wire)==1 else None,'full_acceptance':False}
+    # Historical manifests retain their exact output and verdict. Only an
+    # explicit new build contract requires the new raw record; never generate
+    # installed values by re-encoding the requested wire row.
+    if timing_required:result['timing_observation']=timing
+    return result
 
 
 def main():
@@ -88,7 +108,8 @@ def main():
             data,provenance=campaign_child_epoch(uart,campaign,role)
             large=b.get('pcm_1440_session_experiment',False)
             boards[serial]=dict(field_observation(data,role,large,format_contract(b) if large else None,
-                                b.get('pcm_1440_wide_event_experiment',False),b.get('pcm_1440_event_margin')),provenance=provenance,
+                                b.get('pcm_1440_wide_event_experiment',False),b.get('pcm_1440_event_margin'),
+                                b.get('pcm_native_radio_timing_observation',False)),provenance=provenance,
                                 layered_pcm=layered_pcm_observation(data,role))
         except (ValueError,KeyError) as error:
             boards[serial]={'register_observation_pass':False,'error':str(error)}

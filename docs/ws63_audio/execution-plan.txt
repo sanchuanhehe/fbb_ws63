@@ -1611,3 +1611,12 @@ Host3316/3080，池0/credit2，独立首4 CRC/端及wire/PHY/正常child一致�
 下一步收窄服务余量并进入既有PROOF_SERVICE/TIMELINE等准入，不造新证明；随后双SDU
 计数/flush/供给/映射与实际AUTO事务。详见native-event-boundaries.md和
 pcm1440-direction-margins-aba-evidence-20261104-r1；99.9%/30ms/恢复/安全/SLE/长测及M0～M5未完成，goal ACTIVE。
+
+2026-11-04 第一方向余量细分/实际时隙原值软件里程碑：复用8066c924统一budget，诊断
+1/2/3额外处理槽对应14/13、15/13、16/13，不自动声明能力。新增既有PHY边界raw env/
+SED快照与退休后任务单行输出，新manifest要求独立核对，旧A–B–A JSON重放完全相同。
+参考调度r4的54个input/output哈希匹配；默认153/大池154 ASan+UBSan与72工具项通过。
+first2两端SDK394/387项哈希通过，静态SRAM123052(+64)B、OPEN2720/构造2880B。
+尚未烧录本候选；接着保持G305/T301短测及交换角色，不能据几何关闭多SDU供给/计数、
+实际A/R时间执行/业务AUTO/30ms/安全恢复SLE长测。详见native-event-boundaries.md，
+证据first-margin-sweep-evidence-20261104-r1；goal ACTIVE。

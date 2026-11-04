@@ -32,6 +32,41 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_first_direction_tick_sweep_keeps_nonbudget_wire_exact(self):
+        from pcm_profile import event_margin
+        baseline=int.from_bytes(expected_wire(10000,psk4m=True,pcm1440=True),'little')
+        mask=((1<<16)-1)<<64|((1<<9)-1)<<326
+        for ticks in (1,2,3):
+            mode=f'first{ticks}';b=dict(high_pcm_build(),pcm_1440_event_margin=mode)
+            self.assertEqual(event_margin(b),mode)
+            self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+            wire=expected_wire(10000,psk4m=True,pcm1440=True,margin_mode=mode)
+            value=int.from_bytes(wire,'little')
+            self.assertEqual(int.from_bytes(wire[8:10],'little'),26+ticks)
+            self.assertEqual(((value>>326)&511,(value>>335)&511),(13+ticks,13))
+            self.assertEqual(value&~mask,baseline&~mask)
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_1440_event_margin='first')})
+        for mode in ('first0','first4','first-1'):
+            with self.assertRaises(ValueError):event_margin({'pcm_1440_event_margin':mode})
+
+    def test_first_sweep_header_rejects_unscoped_or_conflicting_macros(self):
+        import subprocess
+        from prepare_overlay import ROOT
+        source=ROOT/'src/application/ws63/ws63_audio'
+        base=['cc','-E','-x','c','-I'+str(source/'core'),'-I'+str(source/'include'),'-']
+        scoped=['-DWS63_AUDIO_PCM_1440_SESSION=1','-DWS63_AUDIO_PCM_1440_POOL=1',
+                '-DWS63_AUDIO_PCM_SECURE=1','-DWS63_AUDIO_PCM_PSK4M=1']
+        for flags in (['-DWS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=2'],
+            scoped+['-DWS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=4'],
+            scoped+['-DWS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=2','-DWS63_AUDIO_PCM_1440_EVENT_MARGIN=1'],
+            scoped+['-DWS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=2','-DWS63_AUDIO_PCM_1440_WIDE_EVENT=1']):
+            p=subprocess.run(base+flags,input=b'#include "audio_ws63_profile.h"\n',stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            self.assertNotEqual(p.returncode,0,p.stderr)
+        for ticks in (1,2,3):
+            p=subprocess.run(base+scoped+[f'-DWS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS={ticks}'],
+                input=b'#include "audio_ws63_profile.h"\n',stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            self.assertEqual(p.returncode,0,p.stderr)
+
     def test_one_direction_margins_have_same_total_but_distinct_identity(self):
         from pcm_profile import event_margin
         a=high_pcm_build();a['pcm_1440_event_margin']='first'
@@ -66,7 +101,9 @@ class ProfileTest(unittest.TestCase):
         import build_audio
         for args in (['--pcm-1440-event-margin','first'],['--pcm-1440-event-margin','second'],
             ['--pcm-1440-wide-event','--pcm-1440-event-margin','first'],
-            ['--pcm-1440-event-margin','both']):
+            ['--pcm-1440-event-margin','both'],['--pcm-1440-first-margin-ticks','2'],
+            ['--pcm-1440-first-margin-ticks','0'],['--pcm-1440-first-margin-ticks','4'],
+            ['--pcm-1440-first-margin-ticks','2','--pcm-1440-event-margin','first']):
             with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
                  patch('sys.argv',['build_audio','unused',*args]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as e:build_audio.main()
@@ -101,6 +138,12 @@ class ProfileTest(unittest.TestCase):
     def test_1440_session_needs_full_format_and_matching_dependencies(self):
         b=high_pcm_build();f=b['pcm_format']
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        timed=dict(b,pcm_native_radio_timing_observation=True)
+        self.assertEqual(campaign_profile({'a':timed,'b':timed}),(10000,1440,False))
+        for bad in (dict(b,pcm_native_radio_timing_observation=1),
+                    dict(b,pcm_native_radio_timing_observation=True,pcm_1440_session_experiment=False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+        with self.assertRaises(ValueError):campaign_profile({'a':timed,'b':b})
         self.assertEqual(format_contract(b),f);self.assertEqual(dimensions(10000),320)
         flow=dict(b,pcm_native_rx_flow_observation=True)
         self.assertEqual(campaign_profile({'a':flow,'b':flow}),(10000,1440,False))

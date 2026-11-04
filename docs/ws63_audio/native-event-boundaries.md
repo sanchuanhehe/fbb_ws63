@@ -262,3 +262,68 @@ PHY帧时间、协议gap/槽对齐、原生软件服务/转向预算、父保护
 39bit计数/新包基数、原生flush实参、双机会供给及RX序号/时刻映射须逐项补齐，
 再连接正式业务初选与运行变更事务。安全负面/异常恢复/软件启停/普通SLE/长测及
 原M0～M5全部未完成项继续保留；60ms仍仅回归缓存，不替代30ms主目标。
+
+## 第一方向1/2/3槽细分：软件里程碑
+
+2026-11-04，源码前序`692904da2`。已独立复核参考调度r4全部54项inputs/outputs哈希，
+以及旧V8→V9→V8的三个完整观察JSON：当前工具重放与原结果逐对象相同，失败仍失败。
+复核输出`artifacts/ws63-audio/first-margin-sweep-evidence-20261104-r1/replay-reference.json`。
+不重复拆参考库；完整包时长/125us对齐规则已由`8066c924c`接入运行源码，参见
+`radio-slot-budget.md`。本次只缩小处理余量未知范围，不重复建立另一套预算公式。
+
+新增诊断参数`--pcm-1440-first-margin-ticks 1|2|3`，由同一个profile_budget生成：
+
+| 额外处理槽 | first/second/event | 单次交换 | 假设两个机会的整组占用 |
+|---|---|---|---|
+| 0，既有V6 | 13/13/26 | 3250us | 6500us |
+| 1 | 14/13/27 | 3375us | 6750us |
+| 2 | 15/13/28 | 3500us | 7000us |
+| 3 | 16/13/29 | 3625us | 7250us |
+| 4，既有V8 first | 17/13/30 | 3750us | 7500us |
+
+本表最后一列只是NSE2紧排的几何，**本次固件仍NSE1/new1/FT1、10ms/1440B mono**。
+在当前父相位2500us、尾保护500us的模型下，7000us恰好占满10ms；7500us正确拒绝。
+不能据此认定2槽可用、真实父资源充足或已满足5ms业务。需硬件/处理上界/多SDU供给、
+安全计数、实际A/R服务时钟及30ms期限全部独立准入。
+完整PHY帧1404us不改，额外槽明确是诊断处理余量，不能称为空口时长修正。
+profile→wire→peer→plan→native均选同一行；旧none/wide/first/second语义保持，
+不支持的macro/CLI组合在构建/配置阶段拒绝，不通过删除父guard扩容量。
+
+原先`matches()`已有安装前后时隙回读，但留存日志主要是PHY；现补充**实际原值**，
+便于独立审查“协商与执行是否一致”，不再只从wire请求推测安装时序：
+
+| 原生偏移 | 保留字段 | 校验范围 |
+|---|---|---|
+| env+100/104/108 | group、两份预约 | group80；G=event、T=event+4，125us刻度 |
+| env+74/76/346 | first、event、NSE | 所选profile与实际原值一致 |
+| SED+100/+156 | event、first | 前者完整u16；后者低9位 |
+| SED+98/+62/+91 | 新包/FT及事件计数字段 | 当前安装0x1101、低13位1、原始byte1；不扩展其ABI |
+
+读取发生在既有`observe_phy`边界，固定数目加载后保存在所属binding；无新计时任务、
+无扫描/动态分配/ISR打印。`ws63_iob_phy_observation`仅large-session变体增加32B，
+两份binding共64B；普通320B ABI不变。任务`phy_report_once`在退休阶段一次输出
+`RADIO_BUDGET`，同时保留旧PHY/发布记录。它是最后一次既有检查的快照，不是完整轨迹
+或整个运行期时隙永远不变的证明；原PHY guard返回值未改，也未新加静默参数修复。
+
+新build/campaign显式声明`pcm_native_radio_timing_observation`，两端必须一致；
+`phy_evidence`只对新声明要求唯一完整原值行、相同代次/句柄/检查次数/角色及上述值。
+缺失、重复、错误、跨代次拒绝；不拿请求值生成伪读回。旧manifest输出逐对象不变，
+新窄观察也不能使失败的normal child生命周期通过，原control总结果继续独立。
+
+验证：默认153/153、大池154/154 ASan+UBSan，另72项工具测试通过（33 profile、10 PHY、
+8 campaign、9 reference、5 service、7 stack）。新原生模型同时覆盖G/T原值；故意改
+SED event后观察器如实读出，未改变旧PHY判定。独立解析覆盖全部7种margin与两角色、
+每个字段错配/缺失/重复/负数、旧记录兼容；主机结果不算硬件。
+正式SDK/静态分账及硬件后续证据在本节续记，未刷写前不填硬件通过。
+
+两端正式SDK：`build-first2-node1-20261104-r2`及node2同名目录（前缀artifacts/ws63-audio）。
+signed SHA256分别`0cb5cdfc745f6a60b3192eca673b778716cd6b0700432f322f05cdea78d40840`、
+`c5d44a5cc5a366433d29564420284e4547eac797a86f63746c320ee6d94dca62`；清单394/394、
+387/387哈希一致。r1为尚无原值观察的中间构建，保留、不烧录或冒充最终本轮候选。
+构建/主机输入快照、工具重放、精确命令及证据索引在`first-margin-sweep-evidence-20261104-r1`。
+
+`stack-first2-node1-20261104-r2/audit.json`：所选OPEN驻留2720B、construction2880B，
+观察器入口32B、任务报告入口240B；与该路径同时驻留的ROM/分发/异常仍未全界定。
+音频组件SRAM输入123052B/RW123038B（新增原值快照64B），非SRAM代码/RO143440B；
+不含厂商整个栈、对齐、堆、Host任务栈及Controller EM。未将入口数机械加成系统峰值。
+后续实际Host水位单独报告；8KiB/峰≤7KiB只是阶段余量门槛。

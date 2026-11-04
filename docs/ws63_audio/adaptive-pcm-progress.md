@@ -439,3 +439,12 @@ G305=node1、T301=node2。见radio-slot-budget.md及slot-budget-hardware-evidenc
 node1 SDK384清单哈希通过，但函数尚无正式planner调用者，链接GC；signed与7cd1f389
 组起点修正相同，未烧录。本地声明上界不是测量，不计实际AUTO或多SDU执行。
 下一步真实业务planner/时间执行、多包安全计数及持续供给；详见periodic-service-budget.md；goal ACTIVE。
+
+2026-11-04 第一方向余量细分/实际时隙原值软件里程碑：复用8066c924统一budget，诊断
+1/2/3额外处理槽对应14/13、15/13、16/13，不自动声明能力。新增既有PHY边界raw env/
+SED快照与退休后任务单行输出，新manifest要求独立核对，旧A–B–A JSON重放完全相同。
+参考调度r4的54个input/output哈希匹配；默认153/大池154 ASan+UBSan与72工具项通过。
+first2两端SDK394/387项哈希通过，静态SRAM123052(+64)B、OPEN2720/构造2880B。
+尚未烧录本候选；接着保持G305/T301短测及交换角色，不能据几何关闭多SDU供给/计数、
+实际A/R时间执行/业务AUTO/30ms/安全恢复SLE长测。详见native-event-boundaries.md，
+证据first-margin-sweep-evidence-20261104-r1；goal ACTIVE。

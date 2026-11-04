@@ -19,11 +19,49 @@ def fixture(role):
 
 
 class PhyEvidence(unittest.TestCase):
+    def test_raw_timing_readback_is_explicit_and_compared_with_each_margin(self):
+        from pcm_profile import EVENT_PROFILES
+        from test_pcm_observation_evidence import Pcm1440Observation
+        for role in (0,1):
+            for mode,(_,first,second) in EVENT_PROFILES.items():
+                raw,line,ready=fixture(role)
+                raw=raw.replace(line,line.replace(b'profile=1',b'handle=1 profile=1'))
+                changed=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                    expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,wide_event=mode=='both',margin_mode=mode).hex().encode())
+                raw=raw.replace(ready,changed)+Pcm1440Observation.trace(role)
+                event=first+second;reserve=event+4*role
+                values=dict(result=0,generation=7,handle=1,checks=600,role=role,valid=1,
+                    env_group=80,env_event=event,env_first=first,env104=reserve,env108=reserve,
+                    env_events=1,sed100=event,sed156=first|0x8000,sed98=0x1101,sed62=0x4001,sed91=1,irq=0)
+                timing=b'[AUDIOPCM] RADIO_BUDGET '+' '.join(f'{k}={v}' for k,v in values.items()).encode()+b'\n'
+                def observe(data,required=True):
+                    return field_observation(data,role,True,Pcm1440Observation.fmt,mode=='both',mode,required)
+                good=observe(raw+timing)
+                self.assertTrue(good['register_observation_pass'],good)
+                self.assertEqual(good['timing_observation'],values)
+                self.assertFalse(good['full_acceptance'])
+                old=observe(raw,False)
+                self.assertNotIn('timing_observation',old)
+                self.assertNotIn('raw_timing_matches',old['checks'])
+                self.assertEqual(old,observe(raw+timing,False))
+                for damaged in (raw,raw+timing+timing,raw+timing.replace(b'RADIO_BUDGET result',b'RADIO_BUDGET invalid_result')):
+                    self.assertFalse(observe(damaged)['register_observation_pass'])
+                for key,value in values.items():
+                    replacement=(value+1 if key!='sed156' else -1)
+                    altered=timing.replace(f'{key}={value}'.encode(),f'{key}={replacement}'.encode())
+                    self.assertFalse(observe(raw+altered)['register_observation_pass'],(role,mode,key))
+                # A correct raw row cannot make failed normal retirement pass.
+                self.assertFalse(observe((raw+timing).replace(b'installed=1',b'installed=0'))['register_observation_pass'])
+        raw,_,_=fixture(0)
+        for args in ((False,None,False,None,True),(True,Pcm1440Observation.fmt,False,None,1)):
+            with self.assertRaises(ValueError):field_observation(raw,0,*args)
+
     def test_same_total_different_direction_margin_cannot_pass_each_other(self):
         from test_pcm_observation_evidence import Pcm1440Observation
         for role in (0,1):
             raw,_,ready=fixture(role)
-            for mode,other in (('first','second'),('second','first')):
+            for mode,other in (('first','second'),('second','first'),('first1','first2'),
+                               ('first2','first'),('first3','first2')):
                 changed=ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
                     expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,margin_mode=mode).hex().encode())
                 data=raw.replace(ready,changed)+Pcm1440Observation.trace(role)

@@ -135,7 +135,15 @@ static int observe_phy(binding *b)
         o->sync[0]=s[91];o->sync[1]=s[92];o->sync[2]=s[89];o->sync[3]=s[90];
     }
     o->format_tx=b->env[60];o->format_rx=b->env[61];
-    o->bandwidth_tx=b->env[62];o->bandwidth_rx=b->env[63];return valid;
+    o->bandwidth_tx=b->env[62];o->bandwidth_rx=b->env[63];
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+    o->role=b->env[42];o->env_group=get32(b->env+100);
+    o->env104=get32(b->env+104);o->env108=get32(b->env+108);
+    o->env_first=get16(b->env+74);o->env_event=get16(b->env+76);o->env_events=get16(b->env+346);
+    o->timing_valid=(uint8_t)(s!=NULL);
+    if(s) { o->sed100=s[50];o->sed156=s[78];o->sed98=s[49];o->sed62=s[31];o->sed91=(uint8_t)(s[45]>>8); }
+#endif
+    return valid;
 }
 audio_result ws63_native_iob_phy_read(uint16_t handle,uint32_t generation,ws63_iob_phy_observation *out)
 {

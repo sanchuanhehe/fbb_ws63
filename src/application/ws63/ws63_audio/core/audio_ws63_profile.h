@@ -10,6 +10,15 @@
 #ifndef WS63_AUDIO_PCM_1440_EVENT_MARGIN
 #define WS63_AUDIO_PCM_1440_EVENT_MARGIN 0
 #endif
+#ifndef WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS
+#define WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS 0
+#endif
+#if WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS<0 || WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS>3
+#error "First-direction sweep supports1/2/3 extra125us ticks, or disabled0"
+#endif
+#if WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS && (defined(WS63_AUDIO_PCM_1440_WIDE_EVENT) || WS63_AUDIO_PCM_1440_EVENT_MARGIN || !defined(WS63_AUDIO_PCM_1440_SESSION))
+#error "First-direction sweep requires isolated1440B and excludes legacy margins"
+#endif
 #if WS63_AUDIO_PCM_1440_EVENT_MARGIN<0 || WS63_AUDIO_PCM_1440_EVENT_MARGIN>2
 #error "Select diagnostic margin0/first1/second2"
 #endif
@@ -30,7 +39,11 @@
 #error "PSK4M experiment only admits the10ms comparison PCM"
 #endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
-#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+#if WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS
+#define AUDIO_PROFILE_STR1(v) #v
+#define AUDIO_PROFILE_STR(v) AUDIO_PROFILE_STR1(v)
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v10-first" AUDIO_PROFILE_STR(WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS) "-margin-diagnostic"
+#elif defined(WS63_AUDIO_PCM_1440_WIDE_EVENT)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v7-wide-event-diagnostic"
 #elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v8-first-margin-diagnostic"
@@ -39,8 +52,8 @@
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v6-1440-experimental"
 #endif
-/* Controlled +500us direction margins, NOT airtime corrections or supported
- * AUTO rows. First-only and second-only both keep a30-slot total event. */
+/* Controlled processing/turnaround margins, NOT airtime corrections or AUTO
+ * rows. Retained first/second aliases are4ticks; sweep probes1..3 first ticks. */
 enum { AUDIO_WS63_PCM_CAPACITY=1440 };
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-mcs10-v5-experimental"

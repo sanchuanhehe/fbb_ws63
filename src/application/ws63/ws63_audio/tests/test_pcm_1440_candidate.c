@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 _Static_assert(AUDIO_MAX_SDU==1440 && AUDIO_WS63_PCM_CAPACITY==1440,"isolated candidate ABI");
-#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+#if WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS
+enum { expected_first=13+WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS,expected_second=13 };
+#elif defined(WS63_AUDIO_PCM_1440_WIDE_EVENT)
 enum { expected_first=17,expected_second=17 };
 #elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
 enum { expected_first=17,expected_second=13 };
@@ -108,10 +110,11 @@ static void service_and_translation(void)
             plan.config.reservation_ticks==expected_event+(role?4u:0u));
         /* Other diagnostic/baseline row is standard-shaped but is not the
          * accepted local row. Do not erase transaction/profile checks. */
-        for(unsigned m=0;m<4;m++) {
+        static const uint8_t offsets[][2]={{13,13},{17,17},{17,13},{13,17},{14,13},{15,13},{16,13}};
+        for(unsigned m=0;m<sizeof(offsets)/sizeof(offsets[0]);m++) {
             audio_iob_wire other=wire;
-            other.first_max_time=(m&1u)?17u:13u;
-            other.second_max_time=(m&2u)?17u:13u;
+            other.first_max_time=offsets[m][0];
+            other.second_max_time=offsets[m][1];
             other.event_interval=other.first_max_time+other.second_max_time;
             assert(audio_ws63_pcm_peer_supported(owner.ap,role,&other)==
                 (other.first_max_time==expected_first && other.second_max_time==expected_second));

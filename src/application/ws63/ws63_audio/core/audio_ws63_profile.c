@@ -72,7 +72,9 @@ static audio_result profile_budget(const audio_iob_wire *w,audio_iob_slot_budget
         if(demand.sdus_per_group!=1)return AUDIO_E_UNSUPPORTED;
         d->required_new=demand.required_new_pdus;
         d->new_cap=(uint8_t)(i?w->second_new_packets:w->first_new_packets);
-#ifdef WS63_AUDIO_PCM_1440_WIDE_EVENT
+#if WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS
+        if(!i)d->extra_ticks=WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS;
+#elif defined(WS63_AUDIO_PCM_1440_WIDE_EVENT)
         d->extra_ticks=4;
 #elif WS63_AUDIO_PCM_1440_EVENT_MARGIN==1
         if(!i)d->extra_ticks=4;

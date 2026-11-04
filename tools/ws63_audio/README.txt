@@ -2825,6 +2825,22 @@ PCM标准配置表示层：
   既有构建/烧录/采集副作用不变，固件/UART/JSON仍放新artifacts目录；不增加设备入口。
   判别方法、条件结论、实际证据及下一步边界见docs/ws63_audio/native-event-boundaries.md。
 
+第一方向处理余量细分与原生时隙原值：
+  在上述完整1440B session构建命令追加--pcm-1440-first-margin-ticks 1、2或3，
+  分别为14/13、15/13、16/13槽；与wide和旧first/second参数互斥。默认及旧入口保持。
+  依赖/输入/输出与build_audio一致：SDK/本机编译器，源码→新artifacts固件/ELF/map/
+  manifest；构建不烧录、不复位。执行候选仍是10ms mono/60ms缓存的隔离诊断，不算
+  5ms stereo、新支持能力或AUTO。正式刷写/采集按既有命令，仅授权的两块板。
+  新large-session manifest显式pcm_native_radio_timing_observation=true，campaign要求
+  两端一致。既有PHY观察边界附带复制原生env/SED时隙字段，退休后任务只输出一次
+  RADIO_BUDGET。无逐帧打印、无新轮询/额外应用ISR回调、无计时准入政策改变。
+  python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN > /tmp/timing-result.json
+  此命令只读campaign/UART并输出JSON，不操作设备；按明确margin选择核对请求wire、
+  raw group/event/first、G/T预约、NSE和原生字段，缺失/重复/错配失败。旧manifest不
+  追补新记录，历史JSON保持；不能把原总FAIL改成通过。运行上述host测试及
+  python3 -m unittest discover -s tools/ws63_audio -p test_phy_evidence.py
+  具体ABI、存储开销、复现和边界见docs/ws63_audio/native-event-boundaries.md。
+
 周期SDU服务预算审计（host only）：
   python3 tools/ws63_audio/test_host.py NEW --sanitize
   python3 tools/ws63_audio/audit_service.py NEW_AUDIT --host-build artifacts/ws63-audio/NEW

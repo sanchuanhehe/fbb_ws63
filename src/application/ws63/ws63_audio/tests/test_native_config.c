@@ -877,6 +877,14 @@ static void psk_installation(void)
         assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK && o.profile==1 && !o.mismatches);
         assert((o.sed92&0x6707u)==0x6404 && (o.sed126&63u)==0x3b);
         assert(o.format_tx==2 && o.format_rx==2 && o.bandwidth_tx==4 && o.bandwidth_rx==4);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        assert(o.timing_valid && o.role==role && o.env_group==requested.group_ticks &&
+            o.env104==requested.reservation_ticks && o.env108==requested.reservation_ticks &&
+            o.env_event==requested.event_ticks && o.env_first==requested.first_offset_ticks &&
+            o.env_events==requested.event_count && o.sed100==requested.event_ticks &&
+            (o.sed156&511u)==requested.first_offset_ticks && (o.sed62&8191u)==requested.event_count &&
+            o.sed98==(0x1100u|requested.event_count) && o.sed91==requested.event_count);
+#endif
         uint32_t psk[2];assert(audio_iob_syncword_encode(requested.shared_pid,1,psk)==AUDIO_OK);
         assert(o.sync[0]==(uint16_t)psk[0] && o.sync[1]==(uint16_t)(psk[0]>>16));
         assert(o.sync[2]==(uint16_t)psk[1] && o.sync[3]==(uint16_t)(psk[1]>>16));
@@ -884,6 +892,15 @@ static void psk_installation(void)
         assert((sed(b.handle)[46]&0x6707u)==0x6404);
         uint8_t info[12]={0};in_irq=1;unsigned calls=event_starts;
         assert(evt_task_gle_iob_start_cbk(&b.handle,info)==0 && event_starts==calls+1);
+#ifdef WS63_AUDIO_PCM_1440_SESSION
+        /* Observer copies raw runtime values, never re-encodes the requested
+         * row as a fake readback or changes the existing PHY decision. */
+        sed(b.handle)[50]^=1u;
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==0);
+        in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK &&
+            o.sed100==(requested.event_ticks^1u) && o.env_event==requested.event_ticks);
+        sed(b.handle)[50]^=1u;in_irq=1;
+#endif
         assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_E_CONTEXT);
         sed(b.handle)[63]^=4;calls=event_starts;
         assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls);
