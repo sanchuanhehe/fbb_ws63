@@ -375,6 +375,16 @@ def audit(build, out):
             'rx_capture_clock':['rx','receive_failures','ws63_native_work_snapshot','trace_clock'],
             'cold_report':['service_timing_report','r1_failure_report'],
         }.items()}
+    if 'ws63_native_work_relay_read' in available:
+        # IRQ sampling, EventRead sampling, task snapshots and cold logging
+        # are separate frontiers, never simultaneously resident branches.
+        report['relay_budget_paths']={name:path_evidence(rows,path) for name,path in {
+            'irq_priority':['expired','LOS_TaskPriGet'],
+            'relay_wait_clock':['ws63_native_work_wait','relay_clock'],
+            'task_priority':['work','receive_failures','ws63_native_work_snapshot','LOS_TaskPriGet'],
+            'rx_priority':['rx','receive_failures','ws63_native_work_snapshot','LOS_TaskPriGet'],
+            'cold_priority':['r1_failure_report','ws63_native_work_relay_read','LOS_TaskPriGet'],
+        }.items()}
     if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
         report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')

@@ -3041,3 +3041,20 @@ Python stdlib, raw UART/manifest/PHY; leaves original result files unchanged.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_r1_failure_evidence
 Device steps remain serial_flash.py/control_campaign.py and DO flash/reset/run.
 Full ownership, constraints and commands: docs/ws63_audio/r1-failure-budget.md.
+
+Relay service interval diagnostics (2026-11-05)
+----------------------------------------------
+build_audio.py --pcm-relay-budget requires the isolated --pcm-r1-failures pair.
+Adds bounded actual kernel priorities, notify before/after and EventRead
+before/after samples frozen into each owning post. No priority/timing/RF/cache
+changes; diagnostic clock/getter overhead has no measured bound yet.
+relay_budget_evidence.py is shared by build and wake_budget_evidence, not a
+second campaign entry. Stdlib Python, original manifest/UART/linked asm only.
+Ordered exact owner/due/post intervals do NOT prove wake cause or scheduler-only
+delay. Timeout/old wake/later timer stay unknown; empty failure trace unexercised.
+Commands: existing build command + --pcm-relay-budget; existing offline command
+  python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy PHY_JSON > NEW_JSON
+  python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
+Build/host write artifacts, no device modification. Existing serial_flash and
+control_campaign explicitly DO flash/reset/run devices. Historical verdicts are
+untouched. Detailed memory, stack, evidence: docs/ws63_audio/relay-service-budget.md.

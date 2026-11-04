@@ -559,6 +559,11 @@ def main():
                 failure=r1_failure_observation(data,child['generation'],stream['generation'])
                 boards[serial]['r1_failures']=failure
                 boards[serial]['observation_pass'] &= failure['observation_pass']
+            if b.get('pcm_relay_budget_audit') is True:
+                from relay_budget_evidence import relay_budget_observation
+                relay=relay_budget_observation(data,child['generation'],stream['generation'])
+                boards[serial]['relay_budget']=relay
+                boards[serial]['observation_pass'] &= relay['observation_pass']
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,

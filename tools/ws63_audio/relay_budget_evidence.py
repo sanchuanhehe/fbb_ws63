@@ -1,0 +1,107 @@
+"""Diagnostic relay interval samples; no scheduler-causality or RF proof.
+
+Imported by the existing build and runtime evidence tools. No device access.
+Only exact owner/due/post joins may yield a partition. Event bit1 is shared;
+even an ordered partition does not identify the notification that woke a task.
+"""
+import re
+from secure_pcm_evidence import _row
+from wake_budget_evidence import _body, _sites, _reachable, rows, r1_failure_observation
+
+
+def _irq_clock_sites(code):
+    direct=_sites(code,'uapi_tcxo_get_us')
+    if len(direct)==3:return direct,[]
+    # GCC may outline the identical call into one final tail trampoline. It
+    # must consist ONLY of that clock tail and have exactly three ra callers;
+    # never count arbitrary local jumps as clocks.
+    if len(direct)!=1:return direct,[]
+    address,op,_=code[-1]
+    if address!=direct[0] or op not in ('j','j16','tail') or len(code)<2 or code[-2][1] not in ('j','j16','ret','popret'):
+        return direct,[]
+    calls=[a for a,op,arg in code if op=='jal' and re.fullmatch(r'ra,'+format(address,'x')+r' <expired\+0x[0-9a-f]+>',arg)]
+    if len(calls)!=3:return direct,[]
+    return calls,[dict(target=address,clock=direct[0],callers=calls)]
+
+
+def linked_relay_budget(assembly):
+    body=lambda name:_body(assembly,name)
+    irq=body('expired');wait=body('ws63_native_work_wait')
+    clock,outlines=_irq_clock_sites(irq);notify=_sites(irq,'ws63_native_work_notify_deadline')
+    wc=_sites(wait,'relay_clock');read=_sites(wait,'LOS_EventRead')
+    paths=[(a,read[0],b) for a in wc for b in wc if len(read)==1 and a!=b and
+        _reachable(wait,a,read[0],{b}) and _reachable(wait,read[0],b,{a})]
+    active=('expired','relay_clock','ws63_native_work_wait','ws63_native_work_snapshot','ws63_native_work_relay_read')
+    checks=dict(
+        notify_clock_bracket=len(clock)==3 and len(notify)==1 and clock[0]<clock[1]<notify[0]<clock[2],
+        direct_interrupted_task_getters=len(_sites(irq,'LOS_CurTaskIDGet'))==len(_sites(irq,'LOS_TaskPriGet'))==1,
+        actual_wait_bracket=len(wc)==2 and len(paths)==1,
+        wait_clock_is_read_only=len(_sites(body('relay_clock'),'uapi_tcxo_get_us'))==1,
+        snapshot_reads_actual_priorities=len(_sites(body('ws63_native_work_snapshot'),'LOS_TaskPriGet'))==2,
+        initial_priority_reads=all(len(_sites(body(n),'LOS_TaskPriGet'))==1 for n in ('execute','ws63_native_work_configure')),
+        quiet_report_reads_owner=bool(_sites(body('r1_failure_report'),'ws63_native_work_relay_read')),
+        no_setter_alloc_or_logging=all(not any(op=='jalr' or re.search(
+            r'<[^>]*(?:TaskPriSet|set_priority|alloc|printk|fsm_event)[^>]*>',arg)
+            for _,op,arg in body(n)) for n in active))
+    if not all(checks.values()):raise ValueError('relay link witness failed: '+repr(checks))
+    return dict(scope='selected linked call sites, not all CFG/ROM paths or overhead bounds',
+        checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)
+
+
+def relay_budget_observation(data,parent,stream):
+    base=r1_failure_observation(data,parent,stream)
+    sf='result version relay_tid host_tid relay_initial_priority host_initial_priority relay_priority host_priority waits clock_errors saturated irq'
+    scope=_row(data,'RELAY_SCOPE',sf,'PCM')
+    priority=lambda v:0<=v<32 or v==65535
+    checks=dict(failure_snapshots=base['observation_pass'],owned_scope=bool(scope and
+        scope['version']==1 and scope['result']==scope['irq']==scope['clock_errors']==scope['saturated']==0 and
+        0<=scope['relay_tid']<2**32 and 0<=scope['host_tid']<2**32 and scope['relay_tid']!=scope['host_tid'] and
+        all(priority(scope[k]) for k in ('relay_initial_priority','host_initial_priority','relay_priority','host_priority')) and
+        0<scope['waits']<2**32),paired_records=False,valid_samples=False)
+    records={};samples=[];errors=[]
+    hf='slot post relay_tid relay_priority host_priority wait_sequence wait_begin_us wait_return_us wait_result irq'
+    tf='slot generation token fire_token fire_tid fire_priority fire_irq notify_begin_us notify_return_us irq'
+    try:
+        hs=rows(data,'R1_RELAY_HOST',hf);ts=rows(data,'R1_RELAY_TIMER',tf)
+        records=dict(hosts=hs,timers=ts)
+        failures=base['records']['failures'];hosts=base['records']['hosts'];timers=base['records']['timers']
+        expected=list(range(len(failures)))
+        if not scope or [r['slot'] for r in hs]!=expected or [r['slot'] for r in ts]!=expected:
+            raise ValueError('missing/duplicate/unordered relay rows')
+        checks['paired_records']=True;valid=True
+        for f,h,t,r,n,b in zip(failures,hosts,timers,hs,ts,base['samples']):
+            valid &= r['irq']==n['irq']==0 and all(0<=r[k]<2**64 for k in ('wait_begin_us','wait_return_us'))
+            if h['result']==0:
+                valid &= r['post']==h['post'] and r['relay_tid']==scope['relay_tid'] and priority(r['relay_priority']) and priority(r['host_priority'])
+                valid &= (0<r['wait_sequence']<=scope['waits'] and 0<r['wait_begin_us']<=r['wait_return_us']<=h['enqueue_begin_us'] and
+                    r['wait_result'] in (0,-3,-8,-13) if r['wait_sequence'] else r['wait_begin_us']==r['wait_return_us']==r['wait_result']==0)
+            else:valid &= all(r[k]==0 for k in hf.split() if k!='slot')
+            if t['result']==0:
+                valid &= all(n[k]==t[k] for k in ('generation','token','fire_token'))
+                if t['fire_token']:
+                    valid &= (0<=n['fire_tid']<2**32 and priority(n['fire_priority']) and n['fire_irq']==1 and
+                        0<t['fire_us']<=n['notify_begin_us']<=n['notify_return_us']<2**64 and
+                        (h['result']!=0 or n['notify_return_us']<=h['captured_us']))
+                else:valid &= all(n[k]==0 for k in ('fire_tid','fire_priority','fire_irq','notify_begin_us','notify_return_us'))
+            else:valid &= all(n[k]==0 for k in tf.split() if k!='slot')
+            partition=bool(h['result']==t['result']==0 and b['exact_due_firing_observed'] and h['running'] and
+                r['wait_sequence'] and r['wait_result']==0 and r['wait_begin_us']<=t['fire_us']<=n['notify_begin_us']<=
+                n['notify_return_us']<=r['wait_return_us']<=h['enqueue_begin_us']<=h['host_enter_us']<=f['observed_us'])
+            item=dict(slot=f['slot'],group=f['group'],kind=f['kind'],ordered_partition=partition,
+                relay_priority=None if r['relay_priority']==65535 else r['relay_priority'],
+                host_priority=None if r['host_priority']==65535 else r['host_priority'],
+                interrupted_priority=None if n['fire_priority']==65535 else n['fire_priority'],
+                interrupted_host=n['fire_tid']==scope['host_tid'] if t['fire_token'] else None,
+                interrupted_relay=n['fire_tid']==scope['relay_tid'] if t['fire_token'] else None,
+                intervals_us=None)
+            if partition:
+                item['intervals_us']=dict(timer_lateness=t['fire_us']-f['due_us'],fire_to_notify=n['notify_begin_us']-t['fire_us'],
+                    notify_span=n['notify_return_us']-n['notify_begin_us'],notify_return_to_wait_return=r['wait_return_us']-n['notify_return_us'],
+                    wait_return_to_enqueue=h['enqueue_begin_us']-r['wait_return_us'],enqueue_to_host=h['host_enter_us']-h['enqueue_begin_us'],
+                    host_to_failure=f['observed_us']-h['host_enter_us'])
+            samples.append(item)
+        checks['valid_samples']=bool(valid)
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='frozen first4 failures; wait/notify timestamps are sampled intervals, shared event bits do not prove wake causality or pure scheduler delay',
+        observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,records=records,samples=samples,errors=errors,
+        failure_exercised=base['failure_exercised'],physical_bound_verified=False,full_acceptance=False)

@@ -22,6 +22,10 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
 typedef struct {
     uint64_t due_us,armed_us,fire_due_us,fire_us;
     uint32_t generation,token,active,armed,fault,fire_generation,fire_token;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    uint64_t notify_begin_us,notify_return_us;
+    uint32_t fire_tid,fire_priority,fire_irq;
+#endif
 } ws63_deadline_snapshot;
 /* Task-owner atomic metadata only. Last ACCEPTED firing may be unrelated to
  * a particular RX due; never label it that RX's timer without exact matching.

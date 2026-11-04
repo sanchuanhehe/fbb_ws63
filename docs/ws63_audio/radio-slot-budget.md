@@ -2,6 +2,11 @@
 
 ## 2026-11-05 当前执行审计与剩余工程缺口
 
+下一服务预算候选见[relay-service-budget.md](relay-service-budget.md)：同一真实post冻结
+EventRead与notify前后时间、实际kernel优先级；不盲调priority、不扩大期限或缓存。
+这是补齐执行时间预算的前置，不把诊断或组合模型称为3322／3372同等完整AUTO。
+210/211主机、270证据工具及两SDK通过；软件提交时本候选硬件待测，几何实现继续复用。
+
 c018d5c8三轮（G301重复及G305交换）已捕获六次真实r1 dispatch迟到：总2064～2302us，
 超原2ms64～302us。主要区间fire→enqueue开始1334～1537us，Host再420～442us；
 不是已证明的优先级或纯调度器原因，继续拆notify/ISR/relay/wait/kick。1819个source

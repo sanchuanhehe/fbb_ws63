@@ -10,6 +10,10 @@ static uint32_t delay;
 static int native;
 static timer_callback_t callback;
 static uintptr_t argument;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+uint32_t LOS_CurTaskIDGet(void){assert(depth && irq);return (uint32_t)tid;}
+uint16_t LOS_TaskPriGet(uint32_t id){assert(depth && irq && id==(uint32_t)tid);return 11;}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static unsigned observations;
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
@@ -60,6 +64,10 @@ int main(void)
         snapshot.token==snapshot.fire_token && snapshot.fire_us==now && snapshot.fire_due_us==1011000 &&
         snapshot.armed_us==1000100 && snapshot.active && !snapshot.armed && !snapshot.fault);
     saved=snapshot;irq=1;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);irq=0;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    assert(snapshot.fire_tid==15 && snapshot.fire_priority==11 && snapshot.fire_irq==1 &&
+        snapshot.notify_begin_us==now && snapshot.notify_return_us==now);
+#endif
     tid=9;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);tid=15;
     assert(!memcmp(&snapshot,&saved,sizeof(snapshot)));
     assert(ws63_native_deadline_snapshot(NULL)==AUDIO_E_ARGUMENT);

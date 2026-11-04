@@ -13,6 +13,9 @@ void *g_gle_fsminst;
 typedef void (*callback)(void *,uint32_t,void *);
 static callback queued,cancelled;
 static void *queued_instance,*queued_arg;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+uint16_t LOS_TaskPriGet(uint32_t id){assert(depth);return id==1?25u:id==7?11u:UINT16_MAX;}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static uint64_t trace_now=10000;
 static unsigned fire_in_callback,run_inside_enqueue;
@@ -94,6 +97,11 @@ static void source_tick(void *user)
     assert(h.previous_exit_us<=h.host_enter_us);
     if(job_expect_partial)assert(!h.enqueue_end_us);
     else assert(h.enqueue_end_us>=h.enqueue_begin_us);
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    assert(h.relay_tid==1 && h.relay_priority==25 && h.host_priority==11);
+    if(h.wait_sequence)assert(h.wait_begin_us<=h.wait_return_us && h.wait_return_us<=h.enqueue_begin_us);
+    else assert(!h.wait_begin_us && !h.wait_return_us);
+#endif
 #endif
     assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,job_result?0:42+job_index,
         due,generated,job_result)==AUDIO_OK);
@@ -159,6 +167,16 @@ static void source_tests(void)
     assert(!memcmp(&h,&unchanged_host,sizeof(h)));
     tid=1;assert(ws63_native_work_snapshot(&h)==AUDIO_E_CONTEXT);
     assert(!memcmp(&h,&unchanged_host,sizeof(h)));
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    ws63_relay_stats relay_stats;
+    tid=7;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_OK && relay_stats.relay_tid==1 &&
+        relay_stats.host_tid==7 && relay_stats.relay_initial_priority==25 && relay_stats.host_initial_priority==11 &&
+        relay_stats.relay_priority==25 && relay_stats.host_priority==11 && relay_stats.waits>0 && !relay_stats.clock_errors);
+    irq=1;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_E_CONTEXT);irq=0;
+    tid=1;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_E_CONTEXT);
+    audio_result wait_result=ws63_native_work_wait();
+    assert(wait_result==AUDIO_OK || wait_result==AUDIO_E_TIMEOUT);
+#endif
     job_index=1;job_expect_partial=1;run_inside_enqueue=1;
     assert(ws63_native_work_kick()==AUDIO_OK);job_expect_partial=0;
 #endif

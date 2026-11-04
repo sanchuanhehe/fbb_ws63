@@ -4,6 +4,9 @@
 #include "timer.h"
 #include "tcxo.h"
 #include <limits.h>
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+#include "los_task.h"
+#endif
 static struct {
     timer_handle_t timer;
     uint64_t due;
@@ -13,6 +16,10 @@ static struct {
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     uint64_t armed_us,fire_due_us,fire_us;
     uint32_t fire_generation,fire_token;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    uint64_t notify_begin_us,notify_return_us;
+    uint32_t fire_tid,fire_priority,fire_irq;
+#endif
 #endif
     ws63_native_deadline_stats stats;
 } deadline;
@@ -27,6 +34,12 @@ static void expired(uintptr_t token)
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     deadline.fire_due_us=deadline.due;deadline.fire_us=now;
     deadline.fire_generation=deadline.stats.generation;deadline.fire_token=deadline.token;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    /* Direct kernel getters have no error logging/allocation path. The task
+     * is the interrupted task, not proof of which nested IRQ blocked relay. */
+    deadline.fire_tid=LOS_CurTaskIDGet();deadline.fire_priority=LOS_TaskPriGet(deadline.fire_tid);
+    deadline.fire_irq=(uint32_t)!!osal_in_interrupt();
+#endif
 #endif
     if(now<deadline.due)++deadline.stats.early;
     else if(now-deadline.due>deadline.stats.late_max_us)deadline.stats.late_max_us=now-deadline.due;
@@ -34,7 +47,14 @@ static void expired(uintptr_t token)
     ws63_native_work_observe_deadline(deadline.stats.generation,deadline.token,deadline.due,now);
 #endif
     /* No timer re-arm, Host enqueue, user callback, logging or allocation. */
-    ws63_native_work_notify_deadline();osal_irq_restore(key);
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    deadline.notify_begin_us=uapi_tcxo_get_us();
+#endif
+    ws63_native_work_notify_deadline();
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    deadline.notify_return_us=uapi_tcxo_get_us();
+#endif
+    osal_irq_restore(key);
 }
 audio_result ws63_native_deadline_init(void)
 {
@@ -129,7 +149,12 @@ audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
         .fire_due_us=deadline.fire_due_us,.fire_us=deadline.fire_us,
         .generation=deadline.stats.generation,.token=deadline.token,.active=deadline.stats.active,
         .armed=deadline.stats.armed,.fault=deadline.fault,.fire_generation=deadline.fire_generation,
-        .fire_token=deadline.fire_token};
+        .fire_token=deadline.fire_token
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        ,.notify_begin_us=deadline.notify_begin_us,.notify_return_us=deadline.notify_return_us,
+        .fire_tid=deadline.fire_tid,.fire_priority=deadline.fire_priority,.fire_irq=deadline.fire_irq
+#endif
+    };
     osal_irq_restore(key);return r;
 }
 #endif

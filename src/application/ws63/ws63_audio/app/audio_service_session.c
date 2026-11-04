@@ -730,6 +730,13 @@ static __attribute__((noinline)) void service_wake_report(void)
 static __attribute__((noinline)) void r1_failure_report(void)
 {
     const ws63_r1_failure_trace *t=&channel.r1_failures;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    static ws63_relay_stats relay;
+    audio_result rr=ws63_native_work_relay_read(&relay);
+    osal_printk("[AUDIOPCM] RELAY_SCOPE result=%d version=1 relay_tid=%u host_tid=%u relay_initial_priority=%u host_initial_priority=%u relay_priority=%u host_priority=%u waits=%u clock_errors=%u saturated=%u irq=0\r\n",
+        rr,relay.relay_tid,relay.host_tid,relay.relay_initial_priority,relay.host_initial_priority,
+        relay.relay_priority,relay.host_priority,relay.waits,relay.clock_errors,relay.saturated);
+#endif
     osal_printk("[AUDIOPCM] R1_FAILURE_SCOPE version=1 parent=%u generation=%u seen=%u admission_late=%u dispatch_late=%u incomplete=%u samples=%u omitted=%u saturated=%u invalid=%u epochs=%u epoch=%u native_epoch=%u epoch_seen=%u capacity=4 irq=0\r\n",
         channel.generation,channel.stream_generation,t->seen,t->count[0],t->count[1],t->count[2],t->used,
         t->omitted,t->saturated,t->invalid,t->epochs,t->epoch,channel.rx_epoch,t->epoch_seen);
@@ -747,6 +754,14 @@ static __attribute__((noinline)) void r1_failure_report(void)
         osal_printk("[AUDIOPCM] R1_FAILURE_TIMER slot=%u result=%d generation=%u token=%u active=%u armed=%u fault=%u due_us=%llu armed_us=%llu fire_generation=%u fire_token=%u fire_due_us=%llu fire_us=%llu irq=0\r\n",
             i,p->timer_result,d->generation,d->token,d->active,d->armed,d->fault,(unsigned long long)d->due_us,
             (unsigned long long)d->armed_us,d->fire_generation,d->fire_token,(unsigned long long)d->fire_due_us,(unsigned long long)d->fire_us);
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        osal_printk("[AUDIOPCM] R1_RELAY_HOST slot=%u post=%u relay_tid=%u relay_priority=%u host_priority=%u wait_sequence=%u wait_begin_us=%llu wait_return_us=%llu wait_result=%d irq=0\r\n",
+            i,h->post,h->relay_tid,h->relay_priority,h->host_priority,h->wait_sequence,
+            (unsigned long long)h->wait_begin_us,(unsigned long long)h->wait_return_us,h->wait_result);
+        osal_printk("[AUDIOPCM] R1_RELAY_TIMER slot=%u generation=%u token=%u fire_token=%u fire_tid=%u fire_priority=%u fire_irq=%u notify_begin_us=%llu notify_return_us=%llu irq=0\r\n",
+            i,d->generation,d->token,d->fire_token,d->fire_tid,d->fire_priority,d->fire_irq,
+            (unsigned long long)d->notify_begin_us,(unsigned long long)d->notify_return_us);
+#endif
     }
 }
 #endif

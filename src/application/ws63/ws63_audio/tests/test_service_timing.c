@@ -11,13 +11,22 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
     assert(!irq && irq_depth && tid==15);
     *out=(ws63_host_snapshot){.captured_us=now,.post=200,.running=1,.pending=1,
         .enqueue_begin_us=now-3000,.enqueue_end_us=now-2990,.host_enter_us=now-2500,
-        .previous_post=199,.previous_exit_us=now-3100};return AUDIO_OK;
+        .previous_post=199,.previous_exit_us=now-3100
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        ,.wait_sequence=1,.wait_begin_us=now-5000,.wait_return_us=now-3100,.wait_result=AUDIO_OK,
+        .relay_tid=14,.relay_priority=25,.host_priority=11
+#endif
+    };return AUDIO_OK;
 }
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
 {
     assert(!irq && irq_depth && tid==15);
     *out=(ws63_deadline_snapshot){.generation=1,.token=42,.active=1,.due_us=now-2800,
-        .armed_us=now-5000,.fire_generation=1,.fire_token=42,.fire_due_us=now-2800,.fire_us=now-2750};return AUDIO_OK;
+        .armed_us=now-5000,.fire_generation=1,.fire_token=42,.fire_due_us=now-2800,.fire_us=now-2750
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        ,.notify_begin_us=now-2740,.notify_return_us=now-2730,.fire_tid=15,.fire_priority=11,.fire_irq=1
+#endif
+    };return AUDIO_OK;
 }
 #endif
 audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t e,const audio_iob_wire *w,const ws63_iob_parent *p)

@@ -4,6 +4,9 @@
 #if defined(WS63_AUDIO_PCM_SOURCE_JOBS) && (!defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
 #error "Direct source job observation requires the isolated source/service budget"
 #endif
+#if defined(WS63_AUDIO_PCM_RELAY_BUDGET) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
+#error "Relay budget observation requires actual R1 failure snapshots"
+#endif
 #if defined(WS63_AUDIO_PCM_R1_FAILURES) && !defined(WS63_AUDIO_PCM_SOURCE_JOBS)
 #error "R1 failure snapshots require actual Host/source job observation"
 #endif
@@ -79,10 +82,25 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
 typedef struct {
     uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;
     uint32_t post,previous_post,running,pending,dirty;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    uint64_t wait_begin_us,wait_return_us;
+    uint32_t wait_sequence,relay_tid,relay_priority,host_priority;
+    audio_result wait_result;
+#endif
 } ws63_host_snapshot;
 /* Atomic metadata on the known Host task, even outside our callback. running0
  * explicitly means host_enter is unknown. enqueue_end0 means enqueue has not
  * returned yet (Host preemption is legal). One clock read, no state changes. */
 audio_result ws63_native_work_snapshot(ws63_host_snapshot *out);
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+typedef struct {
+    uint32_t relay_tid,host_tid,relay_initial_priority,host_initial_priority;
+    uint32_t relay_priority,host_priority,waits,clock_errors,saturated;
+} ws63_relay_stats;
+/* Known Host task, metadata only. Priorities are read from LiteOS, never set.
+ * Wait stamps belong to the exact subsequently posted work item. They sample
+ * around EventRead, not a certified scheduler ready/running transition. */
+audio_result ws63_native_work_relay_read(ws63_relay_stats *);
 #endif
 #endif

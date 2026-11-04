@@ -137,6 +137,7 @@ def main():
                       'pcm_source_budget_experiment':m.get('pcm_source_budget_experiment',False),
                       'pcm_source_jobs_audit':m.get('pcm_source_jobs_audit',False),
                       'pcm_r1_failures_audit':m.get('pcm_r1_failures_audit',False),
+                      'pcm_relay_budget_audit':m.get('pcm_relay_budget_audit',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),

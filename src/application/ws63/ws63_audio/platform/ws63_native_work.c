@@ -2,6 +2,9 @@
 #include "soc_osal.h"
 #include "los_event.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+#include "los_task.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
 #include <string.h>
 #endif
@@ -24,6 +27,20 @@ static struct {
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
 static EVENT_CB_S wake;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+static struct {
+    ws63_relay_stats stats;
+    uint64_t wait_begin_us,wait_return_us,post_wait_begin_us,post_wait_return_us;
+    uint32_t post_wait_sequence;
+    audio_result wait_result,post_wait_result;
+} relay;
+static __attribute__((noinline)) uint64_t relay_clock(void)
+{
+    uint64_t value=uapi_tcxo_get_us();
+    if(!value){if(relay.stats.clock_errors!=UINT32_MAX)++relay.stats.clock_errors;else relay.stats.saturated=1;}
+    return value;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static struct {
     ws63_native_work_wake_sample rows[WS63_WORK_WAKE_SAMPLES];
@@ -61,6 +78,10 @@ static void trace_post_begin(void)
     timing.enqueue_begin=timing.stats.samples<WS63_WORK_WAKE_SAMPLES || timing.begin<timing.end?trace_clock():0;
 #endif
     timing.enqueue_end=0;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    relay.post_wait_begin_us=relay.wait_begin_us;relay.post_wait_return_us=relay.wait_return_us;
+    relay.post_wait_sequence=relay.wait_begin_us?relay.stats.waits:0;relay.post_wait_result=relay.wait_result;
+#endif
     for(unsigned i=timing.begin;i<timing.end;i++) {
         ws63_native_work_wake_sample *r=&timing.rows[i];
         if(r->state==WS63_WAKE_DISABLED)continue;
@@ -216,8 +237,26 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
     if(r==AUDIO_OK)*out=(ws63_host_snapshot){.captured_us=now,.enqueue_begin_us=timing.enqueue_begin,
         .enqueue_end_us=timing.enqueue_end,.host_enter_us=source_jobs.running?source_jobs.entered_us:0,
         .previous_exit_us=source_jobs.previous_exit_us,.post=work.stats.posted,
-        .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,.dirty=work.dirty};
+        .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,.dirty=work.dirty
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        ,.wait_begin_us=relay.post_wait_begin_us,.wait_return_us=relay.post_wait_return_us,
+        .wait_sequence=relay.post_wait_sequence,.wait_result=relay.post_wait_result,
+        .relay_tid=(uint32_t)work.producer_tid,.relay_priority=LOS_TaskPriGet((uint32_t)work.producer_tid),
+        .host_priority=LOS_TaskPriGet((uint32_t)work.host_tid)
+#endif
+    };
     osal_irq_restore(key);return r;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+audio_result ws63_native_work_relay_read(ws63_relay_stats *out)
+{
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();*out=relay.stats;
+    out->relay_priority=LOS_TaskPriGet((uint32_t)work.producer_tid);
+    out->host_priority=LOS_TaskPriGet((uint32_t)work.host_tid);
+    osal_irq_restore(key);return AUDIO_OK;
 }
 #endif
 static void signal_locked(void)
@@ -267,13 +306,21 @@ audio_result ws63_native_work_wait(void)
     unsigned key=osal_irq_lock();
     if(work.producer_tid!=osal_get_current_tid() || work.waiting) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
     if(!work.enabled || !work.signal_enabled) { osal_irq_restore(key);return AUDIO_E_STATE; }
-    work.waiting=1;osal_irq_restore(key);
+    work.waiting=1;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    relay.wait_begin_us=relay_clock();
+#endif
+    osal_irq_restore(key);
     unsigned result=LOS_EventRead(&wake,1,LOS_WAITMODE_OR|LOS_WAITMODE_CLR,1);
     key=osal_irq_lock();work.waiting=0;audio_result r=AUDIO_OK;
     if(result==1)++work.stats.wakes;
     else if(result==LOS_ERRNO_EVENT_READ_TIMEOUT) { ++work.stats.wait_timeouts;r=AUDIO_E_TIMEOUT; }
     else { ++work.stats.signal_errors;r=AUDIO_E_RESOURCE; }
     if(!work.enabled)r=AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    relay.wait_return_us=relay_clock();relay.wait_result=r;
+    if(relay.stats.waits==UINT32_MAX)relay.stats.saturated=1;else ++relay.stats.waits;
+#endif
     osal_irq_restore(key);return r;
 }
 static void cancel(void *instance,uint32_t event,void *argument)
@@ -307,7 +354,11 @@ static void execute(void *instance,uint32_t event,void *argument)
 #endif
         work.pending=0; ++work.stats.cancelled; osal_irq_restore(key); return;
     }
-    work.host_tid=osal_get_current_tid(); work.have_tid=1;
+    work.host_tid=osal_get_current_tid();
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    if(!work.have_tid){relay.stats.host_tid=(uint32_t)work.host_tid;relay.stats.host_initial_priority=LOS_TaskPriGet((uint32_t)work.host_tid);}
+#endif
+    work.have_tid=1;
     work.dirty=0;
     void (*callback)(void *)=work.callback; void *user=work.user;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
@@ -340,6 +391,11 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
     if(work.pending || work.enabled || work.waiting) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
     work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    relay.stats.relay_tid=(uint32_t)work.producer_tid;
+    relay.stats.relay_initial_priority=LOS_TaskPriGet((uint32_t)work.producer_tid);
+    relay.wait_begin_us=relay.wait_return_us=0;relay.wait_result=AUDIO_OK;
+#endif
     osal_irq_restore(key); return AUDIO_OK;
 }
 audio_result ws63_native_work_kick(void)

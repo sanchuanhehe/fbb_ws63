@@ -1209,3 +1209,9 @@ RELEASE回调result0，运行期r1失败另列。静态127579B/OPEN2720保持，
 非SRAMcode/RO159243/159373B，OPEN2720/构造2880；IRQ expired16/observer48及Host
 execute32仅入口，不含native/ROM/上下文。G305/T301一次3s源/45.177s观察Host峰
 3192/8192/overflow0。其它边界仍unknown，未交换本候选角色；见wake-service-budget.md。
+
+2026-11-05 relay预算隔离软件：SRAM输入131843/RW131815B，比c018增加436B元数据，
+非SRAM代码/RO165656/165786B；OPEN2720/构造2880保持。实际linked分开frontier：
+IRQ priority64、wait clock48、task priority240、RX priority288、cold priority112B，
+不包含全部ROM/间接分发/上下文，不机械相加。210/211模型通过；硬件峰值尚待本固件。
+详relay-service-budget.md和stack-relay-budget-node1-20261105-r2/node2-20261105-r1。
