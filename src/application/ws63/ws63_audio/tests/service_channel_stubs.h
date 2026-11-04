@@ -50,7 +50,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     translated_us=t;
     if(project_parent_time) {
         audio_radio_instant projected;
-        audio_result r=audio_radio_project(&p->reference,p->reference.generation,t,w->instant,w->anchor_delay_us,&projected);
+        audio_result r=audio_radio_project(&p->reference,p->reference.generation,t,w->instant,0,&projected);
         if(r!=AUDIO_OK)return r;
     }
     memset(out,0,sizeof(*out));return AUDIO_OK;

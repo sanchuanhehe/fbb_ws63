@@ -36,7 +36,7 @@ audio_result audio_iob_slots_measure(const audio_iob_slot_request *,audio_iob_sl
  * ratio and the WHOLE reservation between successive parent events. These are
  * explicit adapter limits, not universal standard/chip restrictions. T's
  * receive advance shifts the start; it is not hidden inside the front guard.
- * Exact nominal phase includes anchor_delay fine time. Output unchanged on
+ * Exact nominal radio phase is independent of SDU synchronization delays. Output unchanged on
  * failure. Live owner/map/security/freshness checks remain the caller's job. */
 typedef struct {
     uint16_t group_ticks, parent_ticks, parent_busy_ticks, advance_ticks;

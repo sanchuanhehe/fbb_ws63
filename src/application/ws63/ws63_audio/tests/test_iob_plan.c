@@ -111,7 +111,7 @@ int main(void)
     audio_radio_reference r=reference();audio_iob_plan p;
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && o.calls==2);
     assert(p.group_us==10000 && p.event_us==5000 && p.occupied_us==9250 && p.reserved_us==9850);
-    assert(p.anchor.coarse==1801 && p.anchor.fine_us==12 && p.reference_sequence==5);
+    assert(p.anchor.coarse==1800 && p.anchor.fine_us==100 && p.reference_sequence==5);
     assert(p.tx.logical_id==0x654321 && p.rx.logical_id==0x123456 && !p.local_first);
     assert(p.tx.new_packets==3 && p.rx.new_packets==2 && p.tx.flush_us==20000 && p.rx.flush_us==10000);
     assert(p.tx.periodic.required_new_pdus==2 && p.rx.periodic.required_new_pdus==2);
@@ -122,6 +122,11 @@ int main(void)
     assert(o.seen[0].logical_id==0x123456 && o.seen[1].logical_id==0x654321);
     assert(p.rx.max_offset_us==2000 && p.rx.following_gap_us==150 && p.rx.max_frame_us==1850);
     assert(p.tx.max_offset_us==2250 && p.tx.following_gap_us==200 && p.tx.max_frame_us==2050);
+    /* Delivery timing may change without moving the radio or parent phase. */
+    audio_iob_plan delayed;audio_iob_wire other=w;other.anchor_delay_us=20000;reset(&o);
+    assert(build(&other,&r,&lim,&delayed)==AUDIO_OK && delayed.anchor.coarse==p.anchor.coarse &&
+        delayed.anchor.fine_us==p.anchor.fine_us && delayed.tx.periodic.delivery_offset_us==30000 &&
+        delayed.rx.periodic.delivery_offset_us==20000);
     /* PHY frame + gap exactly fits the encoded offset; one extra us must
      * fail, even though the uncorrected offset-only airtime test accepted it. */
     reset(&o);o.required[0]=1850;o.required[1]=2050;

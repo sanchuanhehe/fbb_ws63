@@ -90,6 +90,7 @@ static void physical_parent_window(void)
             live.reference.local_tick=role?1000:0;
             audio_iob_wire w=wire();ws63_native_iob_start_plan p;
             w.instant=3200+phase;w.anchor_delay_us=fine[i];
+            if(fine[i]) { rejected(&w,AUDIO_E_UNSUPPORTED);continue; }
             int64_t start=(int64_t)phase*125+fine[i]-(role?500:0);
             int64_t end=start+5750+(role?500:0);
             if(start<2000 || end>9500)rejected(&w,AUDIO_E_RESOURCE);
@@ -200,24 +201,25 @@ int main(void)
     live.reference.role=1;live.reference.local_tick=1000;live.reference.local_fine_us=124;
     assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
     assert(p.legacy[17]==4216 && rd16((uint8_t *)p.legacy+72)==124 && p.config.reservation_ticks==50);
-    /* Independent absolute-time oracle: normalized native addition must retain
-     * fine carry and30bit wrap; T's500us acquisition advance is separate. */
+    /* Independent absolute-time oracle: T's local fine association and
+     *30bit wrap stay physical; SDU synchronization delay is not an RF shift. */
     for(unsigned role=0;role<2;role++) for(unsigned fine=0;fine<125;fine++) {
         live.reference.role=(uint8_t)role;live.reference.remote_tick=AUDIO_RADIO_MASK-100u;
         live.reference.local_tick=role?AUDIO_RADIO_MASK-50u:live.reference.remote_tick;
         live.reference.local_fine_us=(uint16_t)(role?fine:0);
-        w.instant=(live.reference.remote_tick+3220u)&AUDIO_RADIO_MASK;w.anchor_delay_us=37;
+        w.instant=(live.reference.remote_tick+3220u)&AUDIO_RADIO_MASK;w.anchor_delay_us=0;
         assert(ws63_native_iob_translate(&w,&live,10000,&p)==AUDIO_OK);
-        uint64_t expected=(uint64_t)live.reference.local_tick*125u+3220u*125u+live.reference.local_fine_us+37u-(role?500u:0u);
+        uint64_t expected=(uint64_t)live.reference.local_tick*125u+3220u*125u+live.reference.local_fine_us-(role?500u:0u);
         uint64_t period=((uint64_t)AUDIO_RADIO_MASK+1)*125u;
         assert(((uint64_t)p.legacy[17]*125u+rd16((uint8_t *)p.legacy+72))==expected%period);
-        assert(p.legacy[0]==((w.instant+37u/125u)&AUDIO_RADIO_MASK));
+        assert(p.legacy[0]==w.instant);
     }
     reset();w=wire();live.map_pending=1;rejected(&w,AUDIO_E_BUSY);live.map_pending=0;
     live.protection=0x100;rejected(&w,AUDIO_E_SECURITY);live.protection=0;
     w.second_id=0x654321;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
     w.receiver_order=0;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
     w.reference_delay_us=1;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
+    w.anchor_delay_us=37;rejected(&w,AUDIO_E_UNSUPPORTED);w=wire();
     w.instant=3210;rejected(&w,AUDIO_E_RESOURCE);w=wire();
     w.instant=3235;rejected(&w,AUDIO_E_RESOURCE);w=wire();
     /*20ms does NOT admit one11ms reservation across its10ms parent event. */

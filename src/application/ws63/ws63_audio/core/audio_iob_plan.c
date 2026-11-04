@@ -105,7 +105,10 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
         return AUDIO_E_UNSUPPORTED;
     first->flush_us=first->periodic.discard_span_us;
     second->flush_us=second->periodic.discard_span_us;
-    r=audio_radio_project(reference,generation,now,w->instant,w->anchor_delay_us,&p.anchor);
+    /* ESTABLISH instant locates the radio group. The standard synchronization
+     * anchor delay is a delivery offset INSIDE that group (6.5.3.2.2), not a
+     * fine-time correction of its start. Keep it only in periodic delivery. */
+    r=audio_radio_project(reference,generation,now,w->instant,0,&p.anchor);
     if(r!=AUDIO_OK) return r;
     /* Check both maximum frame budgets with the radio adapter's bounded-airtime oracle. A
      * successful parameter encode or a large TXPD length mask is not capacity. */

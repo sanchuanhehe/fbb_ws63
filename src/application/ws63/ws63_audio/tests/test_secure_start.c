@@ -31,12 +31,12 @@ static void secure_parent_window(void)
                 assert(audio_ws63_pcm_pair(ap)==AUDIO_OK);
                 assert(audio_ws63_pcm_proposal(ap,(uint8_t)role,0x123456,3200+phase,&w)==AUDIO_OK);
                 assert(audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&w));
-                /* Fine delay probes the private translate boundary; nonzero
-                 * delay is deliberately not a newly admitted service mode. */
+                /* Nonzero SDU delay cannot be used as a private RF shift. */
                 w.anchor_delay_us=fine[i];
                 int64_t start=(int64_t)phase*125+fine[i]-(role?500:0);
                 int64_t end=start+6000+(role?500:0);
-                if(start<(int64_t)parent_ticks[k]*125+1000 || end>9500)
+                if(fine[i])secure_reject(&w,7,AUDIO_E_UNSUPPORTED);
+                else if(start<(int64_t)parent_ticks[k]*125+1000 || end>9500)
                     secure_reject(&w,7,AUDIO_E_RESOURCE);
                 else {
                     ws63_native_iob_start_plan p;

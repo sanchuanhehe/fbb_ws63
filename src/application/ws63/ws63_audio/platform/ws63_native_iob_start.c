@@ -26,6 +26,10 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
        parent->duration_92_ticks>r->interval_ticks || (parent->sed_map[9]&0xf0u)) return AUDIO_E_DATA;
     unsigned any=0;for(unsigned n=0;n<10;n++) any|=parent->sed_map[n];
     if(!any) return AUDIO_E_DATA;
+    /* Static implementation gap, independent of the current parent window.
+     * Reject before resource admission, with encoded widths still checked. */
+    if(w->anchor_delay_us>0xffffffu || w->reference_delay_us>0xffffffu)return AUDIO_E_DATA;
+    if(w->anchor_delay_us || w->reference_delay_us)return AUDIO_E_UNSUPPORTED;
     uint32_t parent_ticks=parent->duration_88_ticks>parent->duration_92_ticks?
         parent->duration_88_ticks:parent->duration_92_ticks;
     /* Generic/diagnostic native capacity stays distinct from the service profile.
@@ -47,12 +51,12 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
        p.plan.tx.crc_initial!=p.plan.rx.crc_initial || v->intra_us!=AUDIO_WS63_GAP_US || v->inter_us!=AUDIO_WS63_GAP_US ||
        v->first_new_packets!=1 || v->second_new_packets!=1 || v->first_flush!=1 || v->second_flush!=1 ||
-       v->first_feedback!=26 || v->second_feedback!=7 || v->reference_delay_us) return AUDIO_E_UNSUPPORTED;
+       v->first_feedback!=26 || v->second_feedback!=7) return AUDIO_E_UNSUPPORTED;
     /* Phase against the live parent anchor, including modular30bit wrap.
      * Require the WHOLE reservation to fit between successive parent events,
      * not merely sum durations over a20ms group containing two10ms parents. */
     uint32_t delta=(v->instant-r->remote_tick)&AUDIO_RADIO_MASK;
-    p.phase_us=(uint32_t)(((uint64_t)delta*125u+v->anchor_delay_us)%((uint64_t)r->interval_ticks*125u));
+    p.phase_us=(uint32_t)(((uint64_t)delta*125u)%((uint64_t)r->interval_ticks*125u));
     uint32_t advance=r->role?4u:0u;
     /* T's actual reservation begins500us before the negotiated instant.
      * Keep the front guard before that start, not inside the acquisition
@@ -70,9 +74,10 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .follow_parent=1,.parent_acb=parent->acb,.phy_profile=AUDIO_WS63_NATIVE_PHY};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;
-    /* Normalize delay into both anchors. Leaving legacy+4 zero avoids native
-     * uint16 quotient truncation and unmasked carry at the30bit wrap. */
-    put32(legacy,(v->instant+v->anchor_delay_us/125u)&AUDIO_RADIO_MASK);
+    /* This legacy field is a radio start. Nonzero standard synchronization
+     * delays require a real SDU timing implementation, never shifting radio
+     * start to impersonate delivery. +4 remains zero; T fine mapping is kept. */
+    put32(legacy,v->instant);
     put16(legacy+9,p.config.group_ticks);put32(legacy+38,p.config.shared_crc24);
     put16(legacy+48,parent->timeout_native);memcpy(legacy+50,parent->sed_map,10);
     legacy[60]=r->role;legacy[61]=parent->address_type;memcpy(legacy+62,parent->peer,6);
@@ -127,7 +132,7 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
      * association and both future endpoints are checked by project(). */
     audio_radio_instant projected;
     result=audio_radio_project(&current,s->parent->reference.generation,uapi_tcxo_get_us(),
-        s->plan->plan.negotiated.instant,s->plan->plan.negotiated.anchor_delay_us,&projected);
+        s->plan->plan.negotiated.instant,0,&projected);
     if(result!=AUDIO_OK)return result==AUDIO_E_ARGUMENT?AUDIO_E_STALE:result;
     o->projected_coarse=projected.coarse;o->projected_fine=projected.fine_us;
     if(projected.coarse!=s->plan->plan.anchor.coarse || projected.fine_us!=s->plan->plan.anchor.fine_us)

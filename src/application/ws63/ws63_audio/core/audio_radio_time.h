@@ -19,14 +19,15 @@ typedef struct {
 } audio_radio_reference;
 typedef struct { uint32_t coarse; uint16_t fine_us; } audio_radio_instant;
 
-/* Map a future G coarse instant plus a nonnegative microsecond anchor delay.
+/* Map a future G coarse instant plus an explicit physical offset.
+ * This arithmetic offset is NOT the standard SDU synchronization anchor delay.
  * Both the instant and delayed endpoint must be <=1s beyond the observation;
  * wrap is modular30-bit, half-range/old/zero leads are rejected. This is ONLY
  * arithmetic: it does not prove the instant is still future at radio dispatch,
  * reserve airtime, compensate drift, or authorize native IOB construction.
  * Output untouched on failure; caller must supply the live session generation. */
 audio_result audio_radio_project(const audio_radio_reference *reference,
-    uint32_t generation,uint64_t now_us,uint32_t instant,uint32_t anchor_delay_us,
+    uint32_t generation,uint64_t now_us,uint32_t instant,uint32_t physical_offset_us,
     audio_radio_instant *out);
 /* Inverse local->G association, allowing either side of the reference, zero,
  * and wraps. Both endpoints must be within1s in microseconds. No drift/rate

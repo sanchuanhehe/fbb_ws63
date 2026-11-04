@@ -424,3 +424,10 @@ NSE/新包分别检查、event跨度、整组及真实父相位/提前/保护预
 不是长测，原control unsupported/FAIL和TX UNCONFIRMED保留；未校准、不计30ms。
 实际AUTO/逐SDU服务、多SDU供给计数/更新事务/恢复安全SLE长测仍未完成。当前安装
 G305=node1、T301=node2。见radio-slot-budget.md及slot-budget-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 周期服务时间轴纠正：本机标准§6.5.3.2.2/7.3.2.37确认同步锚点delay属于
+交付关系，不能平移RF组起点。通用plan/publication只投影instant；未实现非零A/R的
+原生入口明确UNSUPPORTED，保留T fine/回绕/guard。已有正式profile全A=R=0不改值；
+但其内容收到不证明按标准r1定时交付。148默认/149大池主机组通过，node1 SDK404哈希
+一致，SRAM122988及OPEN2720/构造2880不变；未烧录。下一步逐SDU准备/机会/交付/
+消费预算，不能把当前0delay和60ms sink算协议时序完成。详见periodic-service-budget.md；goal ACTIVE。

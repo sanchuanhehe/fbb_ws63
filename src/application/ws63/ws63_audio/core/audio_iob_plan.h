@@ -39,7 +39,7 @@ typedef struct {
     uint32_t group_us, event_us, occupied_us, reserved_us;
     uint16_t group_ticks, event_ticks, intra_us, inter_us;
     uint8_t events, set_id, group_id, local_first;
-    audio_radio_instant anchor;
+    audio_radio_instant anchor; /* local RADIO GROUP START, not SDU delivery anchor */
     uint32_t reference_delay_us;
     audio_iob_direction tx,rx;
     /* Keep exact negotiated wire values, including ignored upper CRC24 bits,
