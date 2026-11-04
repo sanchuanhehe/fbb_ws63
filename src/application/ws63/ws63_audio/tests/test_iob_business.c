@@ -1,0 +1,153 @@
+#include "audio_iob_business.h"
+#include "audio_iob_airtime.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static audio_business_contract contract(void)
+{
+    audio_business_contract c={.schema_version=1,.revision=17,.required_bandwidth_mhz=4,
+        .security_required=1,.quality_locked=1};
+    c.direction[0]=(audio_business_direction){.enabled=1,.sample_rate_hz=48000,.valid_bits=24,
+        .channels=2,.signed_samples=1,.little_endian=1,.period_count=2,
+        .period_us={5000,10000},.preferred_period_us=5000,.deadline_us=30000,
+        .playout_target_us=1000,.burst_sdu_limit=1};
+    c.direction[1]=c.direction[0];return c;
+}
+static audio_iob_wire profile(void)
+{
+    return (audio_iob_wire){.slot=4,.receiver_order=1,.group_interval=80,.events=1,
+        .intra_us=125,.inter_us=125,.anchor_delay_us=8000,.reference_delay_us=2500,
+        .first_id=0x123456,.second_id=0x123456,.first_frame=1,.second_frame=1,
+        .first_bw=2,.second_bw=2,.first_pilot=2,.second_pilot=2,
+        .first_pdu=1447,.second_pdu=1447,.first_new_packets=2,.second_new_packets=2,
+        .first_flush=1,.second_flush=1,.first_feedback=26,.second_feedback=7};
+}
+static audio_iob_business_request request(const audio_radio_query *q,const audio_iob_wire *p,
+    audio_iob_psk2_mode *mode)
+{
+    audio_iob_business_request r={.query=q,.profile=p,.max_events=4,.extra_ticks={1,0},
+        .available_new_pdus={2,2},.available_sdu_slots={2,2},
+        .limits={.airtime=audio_iob_psk2_airtime,.user=mode,.mic_bytes=4,
+            .max_sdu=4095,.max_pdu=2047,.buffer_bytes=2047,.frame_mask=2,
+            .bandwidth_mask=4,.pilot_mask=4,.crc_mask=1},
+        .parent={.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=8,.advance_ticks=4,
+            .phase_us=2500,.before_us=1000,.after_us=500}};
+    for(unsigned d=0;d<2;d++)r.source[d]=(audio_iob_business_source){
+        .ready_phase_us=1000,.jitter_us=100,.submit_us=500,.host_us=1000,
+        .clock_error_us=100,.producer_cutoff_us=-500};
+    return r;
+}
+static void rejected(const audio_iob_business_request *r,audio_result expected,audio_iob_business_stage stage)
+{
+    audio_iob_business_workspace workspace;
+    audio_iob_business_budget out,before;memset(&out,0xa5,sizeof(out));before=out;
+    audio_iob_business_error e;
+    assert(audio_iob_business_measure(r,&workspace,&out,&e)==expected && e.stage==stage);
+    assert(!memcmp(&out,&before,sizeof(out)));
+}
+static void derivation(void)
+{
+    audio_business_contract c=contract();audio_business_plan b;
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile();audio_iob_psk2_mode mode={1,10};
+    audio_iob_business_request r=request(&q,&p,&mode);
+    audio_iob_business_workspace w;audio_iob_business_budget out;audio_iob_business_error e;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_OK && e.stage==AUDIO_BUSINESS_BUDGET_OK);
+    assert(out.business_revision==17 && out.candidate_id==71 && out.candidate_version==3);
+    assert(out.snapshot.resource_epoch==2 && out.wire.first_sdu==1440 && out.wire.second_sdu==1440);
+    assert(out.wire.first_period_us==5000 && out.wire.events==2 && out.wire.first_new_packets==2);
+    assert(out.frame_us[0]==1404 && out.frame_us[1]==1404 && out.wire.first_max_time==14 &&
+        out.wire.second_max_time==13 && out.wire.event_interval==27 && out.geometry.occupied_us==6750);
+    assert(out.parent.reservation_ticks==58 && out.parent.after_slack_us==250);
+    assert(out.service.direction[0].sdus==2 && out.service.direction[0].batch_payload_bytes==2880 &&
+        out.service.direction[0].max_ready_to_consume_us==15700 && out.service.direction[1].new_pdus==2);
+    assert(w.service.direction[0].new_event[0]==0 && w.service.direction[0].new_event[1]==1);
+    /* Business demand changes the result without a named PCM preset. Cached
+     * derived demand and stale template SDU/slot values are not authoritative. */
+    b.direction[0].period[0].sdu_bytes=7;p.first_sdu=77;p.first_period_us=1;
+    p.first_max_time=p.second_max_time=511;p.event_interval=65535;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==1440 &&
+        out.wire.first_max_time==14 && out.wire.event_interval==27);
+    /* Asymmetric logical source. Conservative maximum PDU airtime is retained;
+     * no linear shrink based on actual smaller SDU or bare rate. */
+    b.normalized.direction[1]=(audio_business_direction){.enabled=1,.sample_rate_hz=16000,.valid_bits=16,
+        .channels=1,.signed_samples=1,.little_endian=1,.period_count=1,.period_us={10000},
+        .preferred_period_us=10000,.deadline_us=30000,.playout_target_us=1000,.burst_sdu_limit=1};
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.second_sdu==320 &&
+        out.wire.second_period_us==10000 && out.wire.second_new_packets==1 && out.wire.events==2 &&
+        out.frame_us[1]==1404 && out.service.direction[1].sdus==1);
+    r.first_direction=1;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==320 &&
+        out.wire.first_new_packets==1 && out.wire.second_sdu==1440 && out.wire.second_new_packets==2);
+    /* Real standard fragmentation demand: one10ms/2880B SDU needs2 PDUs.
+     * This is explicitly model-only; native does not admit this configuration. */
+    b.normalized=c;q.period_index[0]=q.period_index[1]=1;r.first_direction=0;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==2880 &&
+        out.service.direction[0].sdus==1 && out.service.direction[0].fragments==2 && out.wire.events==2);
+}
+static void failures(void)
+{
+    audio_business_contract c=contract();audio_business_plan b;
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile();audio_iob_psk2_mode mode={1,10};audio_iob_business_request r=request(&q,&p,&mode);
+    p.first_new_packets=1;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);p=profile();
+    r.max_events=1;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);r=request(&q,&p,&mode);
+    r.limits.buffer_bytes=1450;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);r=request(&q,&p,&mode);
+    r.limits.mic_bytes=0;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PROFILE);r=request(&q,&p,&mode);
+    r.available_new_pdus[1]=1;rejected(&r,AUDIO_E_RESOURCE,AUDIO_BUSINESS_BUDGET_RESOURCES);r=request(&q,&p,&mode);
+    r.available_sdu_slots[0]=0;rejected(&r,AUDIO_E_RESOURCE,AUDIO_BUSINESS_BUDGET_RESOURCES);r=request(&q,&p,&mode);
+    mode.standard_mcs=16;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_AIRTIME);mode.standard_mcs=10;
+    r.extra_ticks[0]=600;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_SLOTS);r=request(&q,&p,&mode);
+    r.extra_ticks[0]=4;rejected(&r,AUDIO_E_RESOURCE,AUDIO_BUSINESS_BUDGET_PARENT);r=request(&q,&p,&mode);
+    r.parent.group_ticks=40;rejected(&r,AUDIO_E_DATA,AUDIO_BUSINESS_BUDGET_PARENT);r=request(&q,&p,&mode);
+    p.group_interval=r.parent.group_ticks=40;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PARENT);p=profile();r=request(&q,&p,&mode);
+    p.anchor_delay_us=0;rejected(&r,AUDIO_E_TIMEOUT,AUDIO_BUSINESS_BUDGET_SERVICE);p=profile();
+    p.reference_delay_us=0;rejected(&r,AUDIO_E_TIMEOUT,AUDIO_BUSINESS_BUDGET_SERVICE);p=profile();
+    b.normalized.direction[1].deadline_us=15699;rejected(&r,AUDIO_E_TIMEOUT,AUDIO_BUSINESS_BUDGET_SERVICE);b.normalized=c;
+    b.normalized.direction[1].burst_sdu_limit=2;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_SERVICE);b.normalized=c;
+    q.period_index[0]=4;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_QUERY);q.period_index[0]=0;
+    candidate.bandwidth_mhz=2;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PROFILE);candidate.bandwidth_mhz=4;
+    p.first_frame=1000;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PROFILE);p=profile();
+    r.query=NULL;rejected(&r,AUDIO_E_ARGUMENT,AUDIO_BUSINESS_BUDGET_QUERY);
+}
+static void dump(void)
+{
+    const unsigned periods[]={2500,5000,10000},groups[]={40,80,160},phases[]={2250,2500,3000};
+    for(unsigned pi=0;pi<3;pi++)for(unsigned gi=0;gi<3;gi++)for(unsigned ch=1;ch<=2;ch++)
+      for(unsigned extra=0;extra<=4;extra++)for(unsigned phase=0;phase<3;phase++)
+       for(unsigned reference=0;reference<=2500;reference+=2500)for(unsigned anchor=0;anchor<=8000;anchor+=8000) {
+        audio_business_contract c=contract();
+        for(unsigned d=0;d<2;d++) {
+            c.direction[d].channels=(uint8_t)ch;c.direction[d].period_count=1;
+            c.direction[d].period_us[0]=c.direction[d].preferred_period_us=periods[pi];
+        }
+        audio_business_plan b;assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+        audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+        audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+        audio_iob_wire p=profile();p.group_interval=groups[gi];p.reference_delay_us=reference;p.anchor_delay_us=anchor;
+        audio_iob_psk2_mode mode={1,10};audio_iob_business_request r=request(&q,&p,&mode);
+        r.parent.group_ticks=(uint16_t)groups[gi];r.parent.phase_us=phases[phase];r.extra_ticks[0]=(uint16_t)extra;
+        audio_iob_business_workspace w;audio_iob_business_budget out;audio_iob_business_error e;
+        audio_result result=audio_iob_business_measure(&r,&w,&out,&e);
+        printf("%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u,%u",periods[pi],groups[gi],ch,extra,
+            phases[phase],reference,anchor,(int)result,(unsigned)e.stage,e.direction,(unsigned)e.service.reason,e.service.sdu);
+        if(result==AUDIO_OK) {
+            printf(",%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",out.wire.first_sdu,out.wire.first_period_us,
+                out.wire.first_max_time,out.wire.second_max_time,out.wire.event_interval,out.wire.events,
+                out.wire.first_new_packets,out.geometry.occupied_us,out.parent.reservation_ticks,out.parent.after_slack_us);
+            for(unsigned d=0;d<2;d++)printf(",%llu,%u,%u,%u",(unsigned long long)out.service.direction[d].max_ready_to_consume_us,
+                out.service.direction[d].sdus,out.service.direction[d].fragments,out.service.direction[d].batch_payload_bytes);
+        }
+        putchar('\n');
+    }
+}
+int main(int argc,char **argv)
+{
+    if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
+    derivation();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
+}

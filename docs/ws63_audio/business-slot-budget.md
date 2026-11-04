@@ -1,0 +1,74 @@
+# 业务需求到无线候选预算
+
+2026-11-04，基线690c34a6。纳入ACTIVE WS63 PCM goal；此为P0/P1候选预算组合，**未完成生产AUTO初选或运行切换**。
+保留48kHz/24bit/双声道/5ms/1440B/4MHz/双向加密与≤30ms目标和全部M0～M5，不把已测mono10ms当作最终配置。
+
+## 固定参数审计结论
+
+3322／3372证据已由`audit_radio_reference.py --schedule`复现保存，详见`radio-slot-budget.md`。
+两版Host组字段按250us，控制器×2为125us；逐方向完整包时长加间隔再向上对齐，累计双向／多成员跨度，均有静态指令证据。
+参考ROM精确airtime、模板实际选择和运行测量仍未知；不复制参考私有字段／MCS／额外+4的未明语义。
+
+| 值或约束 | 来源与适用范围 | 当前处理 |
+|---|---|---|
+| 46／23槽 | 旧320B、1MHz、明文候选；非通用标准能力 | 8066c924c起由完整airtime派生，不再在proposal写死 |
+| 125us槽 | 所核WS63线上／原生单位；与参考Host250us分开 | 所有预算单位显式转换；不是任意Host/HCI字段的默认单位 |
+| 125us跟随间隔 | 当前受控profile选择，参考排表也有该常量 | 每向各算一次，不当成所有模式唯一合法值 |
+| 前1000us／后500us保护 | 当前适配器保守父窗口政策 | 保留；不是已证明的芯片最小保护 |
+| T提前500us | WS63本机安装路径 | 与保护分别核算，不能重复或漏算 |
+| G是父周期整数倍、完整预约放入父事件间隙 | 当前适配器模型的限制 | 保留；5ms拒绝不等于芯片永不支持5ms |
+| 1440B时13槽PHY，第一向额外1／2／3／4槽 | 1404us完整PHY模型与独立处理政策；14/13、15/13有两角色短测，17/13 A–B–A保留 | 不称13或14为已证明的通用最小边界；不由平均ISR耗时生成安全上界 |
+| A=R=0、单SDU/new1/FT1 | 现有显式诊断可执行子集 | 保留内容／资源证据，但不证明标准收集／r1交付时序；非零A/R仍拒绝 |
+
+## 本次组合实现
+
+`core/audio_iob_business.h/.c::audio_iob_business_measure`接收`audio_radio_query`与版本受控无线约束；不是按业务名称查固定slot表。
+逐项复用既有标准编码、PCM需求、完整airtime、周期分片、slots、父窗口和service模型：
+
+1. 从query的规范化业务契约重新计算各向PCM字节；不信任陈旧缓存的SDU长度。周期索引按`audio_business_prepare`的规范排序。
+2. 用显式映射区分应用逻辑方向与无线先／后顺序，不把G/T或客户端身份固定为某个音频方向。
+3. SDU数/组与PDU数/SDU决定各向新PDU需求；与候选允许的新包cap、最大event数分别比较。
+4. 完整PHY模型使用候选的帧型、带宽、导频、CRC、反馈、最大PDU和明确MIC存储量；标准PSK2 oracle的MCS版本由caller绑定。
+   按最大PDU预算，不随小SDU线性缩短，反向0载荷目前明确不支持，未丢掉反馈预算。
+5. 推导方向offset、紧凑event间隔和NSE，按所需分片给每个新PDU分配递增event。额外event只保留机会，不虚构重传保证。
+6. 检查snapshot声明的当前PDU／SDU槽可用量与真实父相位／保护窗口；暂时不足返回RESOURCE，编码／模式cap不足返回UNSUPPORTED。
+7. 把每SDU收集、ready抖动、批次cutoff、最后分片结束、Host上界、交付、额外sink等待和时钟误差送入同一个service模型。
+   deadline、sink等待和burst来自同一业务契约；不让独立配置悄悄延长期限或忽略突发。
+8. 输出候选ID/版本、业务revision、原snapshot、完整wire、airtime、slots、父预算和逐SDU结果；所有失败保持整个输出不变。
+
+工作区由调用者独占、固定容量、串行使用；没有无保护static、逐帧堆或ISR应用回调。先完成所有其它检查，最后直接调用service的事务输出，再发布其余小字段，避免深栈完整结果副本。
+SDK编译器`.su`记录本函数静态帧272B；不是含business/service/oracle/ROM/异常上下文的完整峰值。
+
+## 必须保留的执行边界
+
+本函数已纳入正式组件编译，但**尚无生产planner调用者，当前镜像被链接GC**；不是已执行的AUTO。
+它不设置AUDIO_PROOF_ALL，不替代native支持、加密身份、peer接受、实时资源租约或正常更新事务。
+资源字段只是本轮snapshot必要条件，不是跨组FT持有/credit周转/队列峰值的充分证明；使用前还须真实预留和重新检查。
+source/Host/clock界为输入，不会自动从短测样本得到可靠上界；0clock_error仅为理想模型。
+非零A/R收集／任务交付、组内多SDU映射、在途flush／资源、正常更新instant、完成确认／回退、代次隔离仍须实际接入。
+固定诊断proposal／peer严格子集及native门控未放宽；未来接入必须由同一budget输出贯穿提案、对端验证、安装和实际readback，不能只改标签。
+
+## 验证范围与原始失败
+
+- 默认`host-business-budget-20261104-r3`179/179，大池`host-business-budget-pool-20261104-r3`180/180 ASan+UBSan通过。
+  新用例覆盖业务变化、逻辑方向交换、非对称SDU、分片、容量与暂时资源不足、过期缓存、MIC、父相位、A/R期限及全部失败不发布。
+- `audit_service.py --business`复用独立标准PSK2计算与离散事件模型，1080种period/group/channels/margin/phase/A/R组合，零差异；仅26种满足这些声明的模型条件。
+  不是26种硬件能力。示例5ms/1440B、10ms组、14/13、NSE2/new2，在**假设**A8ms/R2.5ms、ready1ms±100us、submit≤500us、Host≤1ms、clock误差≤100us、额外sink1ms下，模型生成→消费界15.7ms。
+  这些上界没有硬件证明，不授权5ms／30ms通过。
+- 首次独立脚本漏拒绝G不能整除P的组，保留`business-budget-oracle-20261104-r1`差异；补齐独立模型条件后r2/r3零差异，C端限制未修改。
+- 既有32B service离散模型2880组回归仍零差异，6项工具单元测试通过；均为离线模型。
+- 第一次SDK因GCC的misleading-indentation警告拒绝，修正语句排版后重建；保留`build-business-budget-node1-20261104-r1`原始失败。
+- 两端正式SDK均编译通过；signed分别为`ad760c7b86783bad2ffbbb553cc5a933867644e349408271e35069d6355863e2`、`0706740361c0c3f0d01ba40802c3a43e38302f928a269343e13c5904cbc93809`。
+  清单391/391及392/392匹配。与6000f318完全相同，因新预算尚未进入运行调用链，**不能将其硬件短测归到新业务预算上**。
+- 静态组件SRAM输入123788B、RW123774B、非SRAM代码/RO145042B保持；所选OPEN2720／构造2880B，不是全机内存或完整栈峰值。
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+python3 tools/ws63_audio/audit_service.py NEW_AUDIT --host-build artifacts/ws63-audio/NEW_HOST --business
+python3 -m unittest discover -s tools/ws63_audio -p test_audit_service.py
+```
+
+工具为离线host二进制与标准／源码核对，输出artifacts中的CSV.gz、JSON、命令、SHA及oracle副本；无烧录、复位或设备操作。
+软件索引`artifacts/ws63-audio/business-budget-evidence-20261104-r1/index.json`固定源码、编译器报告、原始失败、两SDK及重现命令。
+硬件生成时间结果独立见`pcm-source-origin.md`与690c34a6；新预算未硬件执行，实际AUTO／切换、目标持续PCM／30ms、安全恢复SLE长测与M0～M5继续未完成。

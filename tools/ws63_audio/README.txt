@@ -2878,3 +2878,5 @@ PCM标准配置表示层：
   docs/ws63_audio/native-tx-counter-window.md；原始结果保存在artifacts/ws63-audio/。
 
 PCM source timing: pcm_observation_evidence.py / phy_evidence.py validate four task-side SOURCE_SCHEDULE/SOURCE_SAMPLE/TX_ORIGIN/TX_STARTUP witnesses only when pcm_tx_origin_audit is explicit in both builds. Read-only offline UART/manifest input -> JSON; no flash/reset. See docs/ws63_audio/pcm-source-origin.md; generated_us is a post-generator local TCXO observation, never cross-board calibrated latency.
+
+Business slot budget audit: audit_service.py NEW --host-build artifacts/ws63-audio/PASSING_HOST --business checks1080 compact-PCM/full-PSK2/slot/parent/per-SDU combinations against the C test binary. Requires Python3 and a passing test_host build (ASAN_OPTIONS is retained); outputs CSV.gz, JSON, commands/hashes and model copies under ignored artifacts/. Read-only analysis, no flashing/reset/device edits. Default32B service mode remains available. See docs/ws63_audio/business-slot-budget.md; model success does not authorize native/AUTO execution.

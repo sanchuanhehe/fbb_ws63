@@ -491,3 +491,5 @@ planner/AUTO。见native-tx-counter-window.md和tx-counter-window-hardware-evide
 2026-11-04 PCM源时间输入修复：区分绝对计划与生成后TCXO观测，保持计划+100ms旧期限；真实Host dispatch按ticket/流代次传到原生结果，旧诊断unknown。默认178/大池179 ASan+UBSan及121工具测试通过，两SDK与实际新路径/安全门审计通过；尚未烧录。标准A/R执行、逐业务预算与AUTO仍未完成，详见pcm-source-origin.md；goal ACTIVE。
 
 2026-11-04 6000f318生成元数据真机两角色：G301/T305正式294/300、消费288/298，交换G305/T301正式295/295、消费289/293；四端内容/重复0但RX错误和补零保留，T301源index63有1次NO_CREDIT。每端4条源计划/生成观察/原生结果精确对应，原截止不变，所列资源0/credit2、正常TERM/ACK。3s源与45.167/45.149s观察分开，原总FAIL及TX UNCONFIRMED不改，不计跨端时延/完整标准时间/AUTO。见pcm-source-origin.md与pcm-origin-hardware-evidence-20261104-r1；goal ACTIVE。
+
+2026-11-04 业务候选预算组合：新增audio_iob_business_measure，从实际业务query重新推SDU/周期/分片/事件，统一完整PHY、父窗口、当前槽与每SDU服务期限；逻辑方向显式映射，失败不发布。默认179/大池180 ASan+UBSan、1080独立组合零差异（仅26模型可行）及两SDK编译通过。模型无生产planner调用且被链接GC，signed与6000f318相同，不挪用其硬件结果；A/R定时、多SDU/flush、实际AUTO事务和全部未通过M0～M5继续。详见business-slot-budget.md，goal ACTIVE。

@@ -231,3 +231,5 @@ RX错误/补零仍在，方向处理余量的最小界未知，未完成逐SDU S
 本次使实际env/SED预算在任务日志中可独立核对，不仅由线上请求推断安装值；不新增
 PHY能力或AUTO准入，不改变本页的统一计算公式及父保护。`periodic-service-budget.md`
 仍明确逐SDU模型尚未接实际planner/原生时间执行，多SDU及A/R时钟缺口不因几何可行关闭。
+
+2026-11-04 后续业务组合预算见business-slot-budget.md：audio_radio_query驱动SDU/分片、新机会、完整airtime、slots、父窗口和每SDU期限统一评估；暂时资源与静态容量分开。模型输出尚未进入生产planner/native执行，不给proof位、不放开A/R或多包。旧固定参数审计和真机结果保持；实际AUTO及M0～M5未完成。

@@ -1,9 +1,18 @@
 import unittest
 
-from audit_service import expected, identities
+from audit_service import expected, identities,business_expected,business_identities
 
 
 class ServiceAuditTests(unittest.TestCase):
+    def test_business_composes_full_airtime_and_standard_deadline(self):
+        self.assertEqual(business_expected((5000,80,2,1,2500,2500,8000)),
+            (0,0,0,0,0,1440,5000,14,13,27,2,2,6750,58,250,15700,2,1,2880,15700,2,1,2880))
+        self.assertEqual(business_expected((5000,80,2,4,2500,2500,8000)),(-13,6,0,0,0))
+        self.assertEqual(business_expected((5000,80,2,1,2500,0,8000)),(-8,7,0,7,1))
+        self.assertEqual(business_expected((5000,80,2,1,2500,2500,0)),(-8,7,0,8,0))
+        self.assertEqual(business_expected((10000,40,1,0,2500,2500,8000)),(-2,3,0,0,0))
+        self.assertEqual(len(set(business_identities())),1080)
+
     def test_exact_two_sdu_trace(self):
         row=expected((5000,2500,8000,1,1000,100,0,0))
         self.assertEqual(row[:8],(0,0,0,0,14700,2,1,2))
