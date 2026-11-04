@@ -241,6 +241,18 @@ def source_job_observation(data,parent,stream):
         physical_bound_verified=False,full_acceptance=False)
 
 
+def _one_host_owner(matching,kind):
+    """Several exact-due firings can join ONE post before its callback.
+
+    They retain distinct timer observations. A common post+entry+exit proves
+    only one serialized callback interval, never a unique timer token. Any
+    differing owner/interval remains ambiguous and fails closed.
+    """
+    owners={(v['post'],v['host_enter_us'],v['host_exit_us']) for v in matching}
+    if len(owners)>1:raise ValueError('ambiguous exact '+kind+' wake')
+    return matching[0] if matching else None
+
+
 def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False):
     """Join exact source tickets and deadline tokens on ONE serialized Host.
 
@@ -281,10 +293,9 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
                 raise ValueError('source ownership or stage order mismatch')
             matching=[v for v in wake['records'] if v['state']==3 and v['generation']==stream and
                 v['due_us']==s['scheduled_us'] and v['host_enter_us']<=a['generated_us']<=v['host_exit_us']]
-            if len(matching)>1:raise ValueError('ambiguous exact source wake')
-            v=matching[0] if matching else None
+            v=_one_host_owner(matching,'source')
             sources.append(dict(ticket=s['ticket'],index=s['index'],scheduled_us=s['scheduled_us'],
-                source_wake_token=v['token'] if v else None,
+                source_wake_token=v['token'] if len(matching)==1 else None,
                 wake_host_enter_to_generated_us=a['generated_us']-v['host_enter_us'] if v else None,
                 scheduled_to_generated_us=a['generated_us']-s['scheduled_us'],
                 generated_to_public_accept_us=a['accepted_us']-a['generated_us'],
@@ -292,6 +303,8 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
                 select_to_copy_us=p['copy_begin_us']-c['observed_us'],
                 copy_to_publication_us=[p['before_us']-p['copy_begin_us'],p['after_us']-p['copy_begin_us']],
                 cutoff_slack_after_publication_us=t['through_us']-p['after_us']))
+            if len(matching)>1:sources[-1].update(source_wake_post=v['post'],
+                source_wake_tokens=[x['token'] for x in matching])
             if source_budget:sources[-1].update(
                 source_job_observed_us=v['host_exit_us']-s['scheduled_us'] if v else None,
                 within_declared_source_job=v['host_exit_us']-s['scheduled_us']<=3000 if v else None)
@@ -306,8 +319,7 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
                 raise ValueError('foreign r1 dispatch')
             matching=[v for v in wake['records'] if v['state']==3 and v['due_us']==r['due_us'] and
                 v['host_enter_us']<=r['observed_us']<=v['host_exit_us']]
-            if len(matching)>1:raise ValueError('ambiguous exact r1 wake')
-            v=matching[0] if matching else None
+            v=_one_host_owner(matching,'r1')
             # Multiple deadlines may join ONE pending post. Count its wall
             # interval once, retaining all observed tokens rather than
             # inventing multiple serialized callbacks from joined records.
@@ -322,11 +334,14 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
                     other[key]['tokens'].append(x['token'])
             dispatches.append(dict(group=r['group'],status=r['status'],due_us=r['due_us'],
                 deadline_us=r['deadline_us'],observed_us=r['observed_us'],
-                token=v['token'] if v else None,other_host_callbacks_crossing_due=list(other.values()),
-                timer_lateness_us=v['fired_us']-v['due_us'] if v else None,
-                fire_to_host_us=v['host_enter_us']-v['fired_us'] if v else None,
+                token=v['token'] if len(matching)==1 else None,other_host_callbacks_crossing_due=list(other.values()),
+                timer_lateness_us=v['fired_us']-v['due_us'] if len(matching)==1 else None,
+                fire_to_host_us=v['host_enter_us']-v['fired_us'] if len(matching)==1 else None,
                 host_to_dispatch_us=r['observed_us']-v['host_enter_us'] if v else None,
                 dispatch_slack_us=r['deadline_us']-r['observed_us']))
+            if len(matching)>1:dispatches[-1].update(post=v['post'],deadline_token_observations=[dict(
+                token=x['token'],timer_lateness_us=x['fired_us']-x['due_us'],
+                fire_to_host_us=x['host_enter_us']-x['fired_us']) for x in matching])
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     result=dict(scope='bounded exact-ticket/token local Host wall-time budget witnesses; NOT CPU/RF/E2E or a future bound',
         observation_pass=all(checks.values()) and not errors,checks=checks,sources=sources,dispatches=dispatches,

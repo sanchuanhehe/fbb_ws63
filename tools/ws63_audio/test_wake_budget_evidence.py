@@ -187,6 +187,48 @@ class WakeBudget(unittest.TestCase):
         self.assertEqual(len(other),1);self.assertEqual(other[0]['tokens'],[2,3])
         self.assertEqual(other[0]['carryover_past_due_us'],175)
 
+    def test_same_due_tokens_keep_one_exact_post_but_never_invent_unique_timer(self):
+        import re
+        raw,wire=self.runtime_fixture()
+        source=rows(raw,'SOURCE_SCHEDULE','scheduled_us')[0]
+        rx=rows(raw,'RX_R1_SAMPLE','due_us')[0]
+        wake=rows(raw,'WAKE_SAMPLE','slot generation token post state joined due_us fired_us enqueue_begin_us enqueue_end_us host_enter_us host_exit_us cancel_us irq')
+        # Reuse an irrelevant row (not its identity) to model an extra firing
+        # BEFORE enqueue, with the identical actual callback interval.
+        def duplicate(target,old_token):
+            original=next(v for v in wake if v['due_us']==target);d=dict(original)
+            d.update(slot=old_token-1,token=old_token,fired_us=original['fired_us']+1)
+            old=next(l for l in raw.splitlines(keepends=True) if l.startswith(f'[AUDIOPCM] WAKE_SAMPLE slot={old_token-1} '.encode()))
+            return old,line('WAKE_SAMPLE',**d).encode(),original
+        source_old,source_new,s=duplicate(source['scheduled_us'],15)
+        rx_old,rx_new,r=duplicate(rx['due_us'],16)
+        changed=raw.replace(source_old,source_new).replace(rx_old,rx_new)
+        # Rows must stay in firing/token order; token identity need not be
+        # adjacent to a source, and these exact samples are enough for join.
+        changed=re.sub(rb'(?m)^\[AUDIOPCM\] WAKE_SAMPLE [^\n]+\n',b'',changed)
+        points=[dict(v) for v in wake if v['token'] not in (15,16)]
+        for v in (source_new,rx_new):points+=rows(v,'WAKE_SAMPLE','token fired_us')
+        points.sort(key=lambda v:v['fired_us'])
+        tokens={}
+        for i,p in enumerate(points):
+            tokens.setdefault(p['due_us'],[]).append(i+1)
+            p.update(slot=i,token=i+1);changed+=line('WAKE_SAMPLE',**p).encode()
+        result=runtime_budget_observation(changed,7,19,2,0,wire)
+        self.assertTrue(result['observation_pass'],result)
+        first=result['sources'][0];dispatch=result['dispatches'][0]
+        self.assertIsNone(first['source_wake_token']);self.assertEqual(first['source_wake_tokens'],tokens[s['due_us']])
+        self.assertEqual(first['source_wake_post'],s['post']);self.assertIsNone(dispatch['token'])
+        self.assertIsNone(dispatch['timer_lateness_us']);self.assertIsNone(dispatch['fire_to_host_us'])
+        self.assertEqual(len(dispatch['deadline_token_observations']),2)
+        self.assertEqual(dispatch['host_to_dispatch_us'],50)
+        # One differing post or interval is still a real ambiguity; direct
+        # source ownership never licenses accepting a contradictory wake.
+        duplicate_token=tokens[s['due_us']][1]
+        target=next(l for l in changed.splitlines(keepends=True) if f'token={duplicate_token} '.encode() in l and b' WAKE_SAMPLE ' in l)
+        for old,new in ((f'post={s["post"]}'.encode(),b'post=99'),
+            (f'host_enter_us={s["host_enter_us"]}'.encode(),f'host_enter_us={s["host_enter_us"]+1}'.encode())):
+            self.assertFalse(runtime_budget_observation(changed.replace(target,target.replace(old,new)),7,19,2,0,wire)['observation_pass'])
+
     def test_declared_source_job_budget_is_checked_against_real_wake_wall_interval(self):
         for duration,within in ((2500,True),(3500,False)):
             raw,wire=self.runtime_fixture(source_budget=True,source_job_us=duration)

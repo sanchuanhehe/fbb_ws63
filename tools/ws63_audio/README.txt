@@ -3020,3 +3020,7 @@ to historical verdicts/missing wake joins. Uses Python stdlib, existing manifest
 and raw UART only; does not change devices/files or historical result JSON.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_wake_budget_evidence
 Full commands, memory/stack boundaries: docs/ws63_audio/source-host-job-budget.md.
+Same-due tokens are one callback ONLY with identical post+Host entry+Host exit.
+Keep all token IDs; unique token/timer scalars remain null when ambiguous. RX
+timer intervals are reported per-token, never pick the convenient one. Different
+posts/intervals still fail closed. Preserve old failed JSON; write a new report.

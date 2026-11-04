@@ -108,3 +108,29 @@ python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy 
 上述测试／构建／离线核验不操作设备。软件小里程碑提交时两板尚未烧录新候选；
 随后两种物理角色结果另记，不挪用4794bf3b。完整业务初选／更新、多SDU／资源峰值、
 native RX错误、物理校准、stereo5ms/30ms、持续PCM、安全恢复／SLE／长测继续未完成。
+
+## 499bbebf 首轮揭示：多个 timer token 可以属于一个真实 post
+
+`control-source-jobs-g305-20261105-r1` 已结束。最初离线输出
+`control-source-jobs-g305-20261105-r1.runtime-budget.json` 保留 observation FAIL：
+T301 的 ticket2/index1/due3660200 同时匹配两个 token，旧代码一律视为歧义。
+原 control-result、PHY、固件和原始 UART 均不修改。
+
+直接记录：token2/3 fired3660217/3660385，enqueue3660512..3661922，均属于
+post218，Host entry3660560/exit3661814 完全相同；源生成3661218 位于其中。
+两次 IRQ 都在 enqueue 之前，joined 原值均0，不能依赖 joined=1 才识别共同所有者。
+这是两次真实 timer 观测、一个串行 callback，不是两个可任选的源回调。
+
+`_one_host_owner` 现在只在 **post＋Host entry＋Host exit 三者全部相同** 时合并
+所有者；保留全部 token。任一 post 或区间不同仍拒绝，绝不靠相邻、同 due 单独或
+新 direct 记录覆盖矛盾证据。原唯一-token字段在这种情况下保持 null；RX 每个
+token 的 timer迟到／fire→Host分别列出，不挑较早／较晚 token 制造一个数值。
+同一真实 callback 的 Host→生成／dispatch 与源job耗时仍可计算。
+
+使用新工具生成独立 `...runtime-budget-r2.json`，首轮两端 metadata核验均通过；
+这只纠正本地归属模型，不改变任何正式PCM／期限／质量判据。直接计数仍为300/305，
+未超3ms，最大1890/1609us；这是有限运行观测，不是处理上界。
+136项相关工具测试通过，`source-jobs-owner-tools-20261105-r2.log`；包含相同post的
+两token、RX双timer值分账，以及不同post／区间必须拒绝的反例。两份4794bf3b的
+旧runtime板报告逐字段相同。独立软件索引`source-job-owner-evidence-20261105-r1/`。
+两种物理角色的完整硬件结果另记，不以该离线修正宣称硬件验收通过。
