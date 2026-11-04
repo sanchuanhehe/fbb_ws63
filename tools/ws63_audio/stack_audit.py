@@ -202,6 +202,22 @@ def compiler_comparison(reports, rows):
     return result
 
 
+def acceptance_paths(rows):
+    """Follow actual ELF call addresses, including compiler-qualified clones."""
+    roots=[r for r in rows if r['name']=='ws63_native_tx_submit_origin']
+    def targets(caller,prefix):
+        addresses={e['target'] for e in caller['edges']}
+        return [r for r in rows if r['name'].startswith(prefix) and r['address'] in addresses]
+    native=targets(roots[0],'ws63_tx_submit_owned') if len(roots)==1 else []
+    publication=targets(native[0],'ws63_tx_publish_queued') if len(native)==1 else []
+    if len(roots)!=1 or len(native)!=1 or len(publication)!=1:
+        return dict(error='missing/ambiguous actual native acceptance call chain',
+            roots=[r['name'] for r in roots],native=[r['name'] for r in native],publication=[r['name'] for r in publication])
+    chain=['ws63_native_tx_submit_origin',native[0]['name'],publication[0]['name']]
+    return {name:path_evidence(rows,path) for name,path in {
+        'native_publication':chain,'channel_submission':['ws63_service_channel_submit_origin']+chain}.items()}
+
+
 def audit(build, out):
     out.mkdir(parents=True, exist_ok=False)
     elf = build / 'ws63-audio.elf'
@@ -304,6 +320,8 @@ def audit(build, out):
             'rx_task_capture':['rx','receive_identity','ws63_native_llcp_task_clock','ws63_native_clock_latch'],
             'rx_target_conversion':['rx','receive_identity','audio_radio_task_project','audio_radio_unproject'],
         }.items()}
+    if any(r['name'].startswith('ws63_tx_submit_owned') for r in rows):
+        report['native_acceptance_paths']=acceptance_paths(rows)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
     shutil.copy2(__file__, out / 'stack_audit.py')
     print(json.dumps(dict(open_path=report['open_path'], sram_input_bytes=report['memory']['sram_input_bytes']), indent=2))

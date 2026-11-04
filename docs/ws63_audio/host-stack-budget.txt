@@ -1184,3 +1184,5 @@ capture, not endurance. See native-tx-counter-window.md hardware evidence.
 2026-11-04 radio-target候选：组件SRAM125236/RW125222B（4metadata+480），代码/RO150620/150750B；排除厂商/heap/stacks/EM。OPEN2720/构造2880保持，RX各选定分支arithmetic528/投影512/capture480/target464B，quiet尾调用80B；顺序分支不相加，ROM/dispatch/IRQ未知。host194/195 ASan+UBSan，两SDK426/402哈希匹配，未烧录水位待测。见stack-radio-target-node1/2-20261104-r1；8KiB/≤7KiB工程门槛不变。
 
 2026-11-04 4f75eaa8 radio-target窗口两映射硬件：G305/T301和G301/T305四端size8192/peak3192/current512/overflow0。原阶段checkpoint/全部日志见control-radio-target-g305/g301-20261104-r1；每轮仅3s源/45s观察，不能作为所有安全/异常/恢复/长测路径完整上界，8KiB/≤7KiB工程门槛保留。
+
+2026-11-04 TX接受候选：SRAM输入125492/RW125478B（固定metadata+256），代码/RO151286/151416B；排除厂商/heap/stacks/EM。OPEN2720/构造2880B保持；origin→owned submit→publish的选定驻留80B，channel→同链160B。private submit入口80B，publish.isra.0为leaf0；三次TCXO共享单纯跳板，ROM/间接/IRQ开销仍未知，不能把顺序调用相加当峰值。两SDK/128生产源通过；水位待硬件。见stack-tx-acceptance-node1/2-20261104-r1。

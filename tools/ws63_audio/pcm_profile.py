@@ -115,6 +115,10 @@ def campaign_profile(expected,peer_reset=False):
     sessions=[b.get('pcm_1440_session_experiment',False) for b in expected.values()]
     tx_window=[b.get('pcm_tx_counter_window_audit',False) for b in expected.values()]
     origin=[b.get('pcm_tx_origin_audit',False) for b in expected.values()]
+    acceptance=[b.get('pcm_tx_acceptance_audit',False) for b in expected.values()]
+    if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or
+        acceptance[0] and not all(origin)):
+        raise ValueError('matching explicit native acceptance audits require actual source origins')
     credit=[b.get('pcm_source_credit_audit',False) for b in expected.values()]
     task_clock=[b.get('pcm_radio_task_clock_audit',False) for b in expected.values()]
     rx_identity=[b.get('pcm_rx_identity_audit',False) for b in expected.values()]

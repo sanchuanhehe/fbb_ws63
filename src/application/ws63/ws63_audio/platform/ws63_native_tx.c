@@ -259,7 +259,16 @@ audio_result ws63_native_tx_source_origin(uint16_t h,uint32_t gen,uint32_t perio
     if(r==AUDIO_OK) { *origin=due;*producer=path.producer_us; }
     osal_irq_restore(k);return r;
 }
-static audio_result submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
+static void reject_count(uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else path.stats.reject_saturated=1; }
+/* Explicit audit boundary, callable only from the owned submit with IRQ held. */
+static __attribute__((noinline)) void ws63_tx_publish_queued(slot *s)
+{
+    __asm__ volatile ("" ::: "memory");
+    s->state=QUEUED;
+    __asm__ volatile ("" ::: "memory");
+}
+static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
     uint32_t source_generation,uint64_t generated,uint64_t deadline)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
@@ -267,8 +276,16 @@ static audio_result submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
     if(r==AUDIO_OK && path.paused)r=AUDIO_E_STATE;
     if(r==AUDIO_OK && !security_ok(path.env,h,gen)) r=AUDIO_E_SECURITY;
-    if(r==AUDIO_OK && source_generation && (generated>uapi_tcxo_get_us() || generated>=deadline))r=AUDIO_E_ARGUMENT;
-    if(r==AUDIO_OK && (deadline<=uapi_tcxo_get_us() || deadline<=path.not_before)) r=AUDIO_E_TIMEOUT;
+    if(r==AUDIO_OK && source_generation && generated>=deadline)r=AUDIO_E_ARGUMENT;
+    uint64_t copy_begin=0;
+    if(r==AUDIO_OK) {
+        copy_begin=uapi_tcxo_get_us();
+        if(source_generation && !copy_begin){reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;}
+        else if(source_generation && generated>copy_begin)r=AUDIO_E_ARGUMENT;
+        else if(deadline<=copy_begin || deadline<=path.not_before) {
+            reject_count(&path.stats.reject_expired_before_copy);r=AUDIO_E_TIMEOUT;
+        }
+    }
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
         for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
@@ -280,22 +297,48 @@ static audio_result submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t
     if(r==AUDIO_OK) {
         volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
         for(unsigned n=0;n<len;n++) dst[n]=data[n];
+        uint64_t before=uapi_tcxo_get_us();
+        if(before<copy_begin || (source_generation && !before)) {
+            reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
+        } else if(before>=deadline) {
+            reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
+        }
+        if(r!=AUDIO_OK){osal_irq_restore(k);return r;} /* slot is still FREE */
         s->result=(ws63_native_tx_result){.generation=gen,.ticket=ticket,.length=len};
         s->result.source_generation=source_generation;s->result.generated_us=generated;
         s->result.deadline_us=deadline;
         s->result.generated_valid=(uint8_t)(source_generation!=0);
-        s->result.submitted_us=uapi_tcxo_get_us();
-        s->deadline=deadline;s->order=++path.order;s->state=QUEUED;++path.stats.submitted;
+        s->result.copy_begin_us=copy_begin;s->result.submitted_us=before;
+        s->deadline=deadline;s->order=path.order+1u;
+        ws63_tx_publish_queued(s);
+        uint64_t after=uapi_tcxo_get_us();
+        if(after<before || (source_generation && !after)) {
+            reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
+        } else if(after>=deadline) {
+            reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
+        }
+        if(r!=AUDIO_OK) {
+            /* IRQ remains excluded on this single-core owner. No native
+             * producer has observed this tentative QUEUED node or references
+             * its EM/descriptor. Abort before unlock without minting order,
+             * accepted count, completion or credit debt. Never an INFLIGHT
+             * rollback, buffer release or forced Controller cleanup. */
+            s->state=FREE;s->result.accepted_valid=0;
+        } else {
+            s->result.accepted_us=after;
+            s->result.accepted_valid=(uint8_t)(copy_begin && before && after);
+            ++path.order;++path.stats.submitted;
+        }
     }
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
-{ return submit(h,gen,ticket,p,n,0,0,deadline); }
+{ return ws63_tx_submit_owned(h,gen,ticket,p,n,0,0,deadline); }
 audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t source_generation,uint64_t generated,uint64_t deadline)
 {
     if(!source_generation)return AUDIO_E_ARGUMENT;
-    return submit(h,gen,ticket,p,n,source_generation,generated,deadline);
+    return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline);
 }
 /* IRQ-serialized private FT1/step1 window. Native START installs the SED base
  * before incrementing env164; update_dataid subsequently uses the post-increment

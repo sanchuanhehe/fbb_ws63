@@ -1,0 +1,117 @@
+import unittest
+from tx_acceptance_evidence import acceptance_observation,linked_acceptance
+import test_pcm_observation_evidence as origin_fixture
+
+
+def trace(pcm_bytes=1440):
+    rows=['[AUDIOPCM] TX_ACCEPT_SCOPE generation=2 expired_before_copy=0 expired_after_copy=0 clock_errors=0 saturated=0 irq=0']
+    for i in range(4):
+        generated=i*10000+1250
+        rows.append(f'[AUDIOPCM] TX_ACCEPT slot={i} generation=2 source_generation=9 ticket={i+1} valid=1 copy_begin_us={generated+2} before_us={generated+5} after_us={generated+8} deadline_us={i*10000+100000} bytes={pcm_bytes} irq=0')
+    return origin_fixture.SourceOrigin.trace()+('\n'.join(rows)+'\n').encode()
+
+
+class Acceptance(unittest.TestCase):
+    def test_owned_brackets_are_separate_from_source_and_air(self):
+        for length in (320,640,1440):
+            r=acceptance_observation(trace(length),2,9,length)
+            self.assertTrue(r['observation_pass'],r['checks']);self.assertFalse(r['full_acceptance'])
+            self.assertFalse(r['post_copy_expiry_rejection_observed']);self.assertFalse(r['clock_rejection_observed'])
+            self.assertEqual(r['samples'][0]['generated_to_native_acceptance_window_us'],[5,8])
+        raw=trace().replace(b'expired_after_copy=0',b'expired_after_copy=1')
+        self.assertTrue(acceptance_observation(raw,2,9,1440)['post_copy_expiry_rejection_observed'])
+
+    def test_old_malformed_clock_or_extended_expiry_is_rejected(self):
+        raw=trace()
+        for old,new in ((b'TX_ACCEPT_SCOPE generation=2',b'TX_ACCEPT_SCOPE generation=1'),
+            (b'TX_ACCEPT slot=0 generation=2',b'TX_ACCEPT slot=0 generation=1'),
+            (b'source_generation=9 ticket=1 valid=1 copy_begin',b'source_generation=2 ticket=1 valid=1 copy_begin'),
+            (b'valid=1 copy_begin',b'valid=0 copy_begin'),(b'copy_begin_us=1252',b'copy_begin_us=0'),
+            (b'copy_begin_us=1252',b'copy_begin_us=1256'),(b'before_us=1255',b'before_us=1254'),
+            (b'after_us=1258',b'after_us=1254'),(b'after_us=1258',b'after_us=1281'),
+            (b'after_us=1258',b'after_us=100000'),(b'deadline_us=100000 bytes',b'deadline_us=100001 bytes'),
+            (b'bytes=1440',b'bytes=320'),(b'saturated=0',b'saturated=1'),
+            (b'clock_errors=0',b'clock_errors=4294967296')):
+            self.assertFalse(acceptance_observation(raw.replace(old,new,1),2,9,1440)['observation_pass'],old)
+        row=next(l for l in raw.splitlines(keepends=True) if b'TX_ACCEPT slot=0 ' in l)
+        for bad in (raw+row,raw.replace(row,b'',1)):
+            self.assertFalse(acceptance_observation(bad,2,9,1440)['observation_pass'])
+        for args in ((True,9,1440),(2,0,1440),(2,9,80),(2,9,True)):
+            with self.assertRaises(ValueError):acceptance_observation(raw,*args)
+
+    def test_manifest_requires_paired_source_origin_contract(self):
+        from test_pcm_profile import high_pcm_build
+        from pcm_profile import campaign_profile
+        base=dict(high_pcm_build(),pcm_tx_origin_audit=True);b=dict(base,pcm_tx_acceptance_audit=True)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':base})
+        for key,value in (('pcm_tx_acceptance_audit',1),('pcm_tx_origin_audit',False)):
+            bad=dict(b,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
+    def test_campaign_uses_actual_native_and_stream_owners(self):
+        import contextlib,io,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import phy_evidence
+        from test_pcm_profile import high_pcm_build
+        from test_phy_evidence import fixture
+        from pcm_profile import expected_wire
+        for enabled,damage,passed in ((False,'missing',True),(True,'good',True),
+            (True,'missing',False),(True,'owner',False)):
+            base=high_pcm_build()
+            if enabled:base.update(pcm_tx_origin_audit=True,pcm_tx_acceptance_audit=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                p=Path(tmp);(p/'campaign.json').write_text(json.dumps({'expected_boards':
+                    {str(role):dict(base,node=role+1) for role in (0,1)}}))
+                for role in (0,1):
+                    data,_,ready=fixture(role)
+                    data=data.replace(ready,ready.replace(expected_wire(10000,psk4m=True,logical_id=3).hex().encode(),
+                        expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3).hex().encode()))
+                    extra=trace().replace(b'generation=2',b'generation=7').replace(b'generation=9',b'generation=19').replace(b'parent=2',b'parent=7')
+                    if damage=='missing':extra=b''
+                    if damage=='owner':extra=extra.replace(b'TX_ACCEPT slot=0 generation=7',b'TX_ACCEPT slot=0 generation=6')
+                    extra+=b'[AUDIOPCM] TX_STARTUP_SCOPE parent=7 generation=19 count=4 irq=0\n'
+                    (p/(str(role)+'.uart.bin')).write_bytes(data+origin_fixture.Pcm1440Observation.trace(role).replace(b'generation=7',b'generation=19')+extra)
+                def selected(uart,*args):return uart.read_bytes(),{'reset_offset':0}
+                output=io.StringIO()
+                with patch('sys.argv',['phy_evidence',tmp]),patch.object(phy_evidence,'campaign_boot_epoch',side_effect=selected), \
+                     patch.object(phy_evidence,'campaign_child_epoch',side_effect=selected),contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as e:phy_evidence.main()
+                result=json.loads(output.getvalue());self.assertEqual(e.exception.code,0 if passed else 1)
+                if enabled:self.assertEqual(result['tx_acceptance_pair_observed'],passed)
+                else:self.assertNotIn('tx_acceptance_pair_observed',result)
+                self.assertFalse(result['full_acceptance'])
+
+
+class AcceptanceLink(unittest.TestCase):
+    @staticmethod
+    def assembly():
+        return '''00000100 <ws63_native_tx_submit_origin>:
+ 100: 000000ef jal ra,200 <ws63_tx_submit_owned>
+00000200 <ws63_tx_submit_owned>:
+ 200: 000000ef jal ra,1000 <uapi_tcxo_get_us>
+ 204: 000000ef jal ra,1000 <uapi_tcxo_get_us>
+ 208: 000000ef jal ra,300 <ws63_tx_publish_queued>
+ 20c: 000000ef jal ra,1000 <uapi_tcxo_get_us>
+ 210: 00008067 ret
+00000300 <ws63_tx_publish_queued>:
+ 300: 4785 li a5,1
+ 302: 00f50aa3 sb a5,21(a0)
+ 306: 00008067 ret
+'''
+    def test_actual_call_order_and_leaf_store(self):
+        r=linked_acceptance(self.assembly());self.assertTrue(all(r['checks'].values()));self.assertFalse(r['full_acceptance'])
+        cloned=self.assembly().replace('ws63_tx_submit_owned','ws63_tx_submit_owned.isra.1').replace('ws63_tx_publish_queued','ws63_tx_publish_queued.isra.0').replace('21(a0)','0(a0)')
+        cloned+='\n00000400 <submit>:\n 400: 00008067 ret\n'
+        r=linked_acceptance(cloned);self.assertEqual(r['publication_function'],'ws63_tx_publish_queued.isra.0')
+        self.assertEqual(r['publication_store'][1],'0') # compiler passed state pointer
+        thunked=self.assembly().replace('1000 <uapi_tcxo_get_us>','214 <ws63_tx_submit_owned+0x14>')
+        thunked=thunked.replace(' 210: 00008067 ret',' 210: 00008067 ret\n 214: 0000006f j16 1000 <uapi_tcxo_get_us>')
+        r=linked_acceptance(thunked);self.assertEqual([w['thunk'] for w in r['clock_witnesses']],[0x214]*3)
+        with self.assertRaises(ValueError):linked_acceptance(thunked.replace('j16 1000','jal ra,1000'))
+        for old,new in ((' 204: 000000ef jal ra,1000 <uapi_tcxo_get_us>',''),
+            (' 208: 000000ef jal ra,300 <ws63_tx_publish_queued>',' 208: 000000ef jal ra,1000 <uapi_tcxo_get_us>'),
+            ('a5,1','a5,0'),(' 306: 00008067 ret',' 306: 000000ef jal ra,2000 <alloc>')):
+            with self.assertRaises(ValueError):linked_acceptance(self.assembly().replace(old,new))
+        with self.assertRaises(ValueError):linked_acceptance(self.assembly()+self.assembly())

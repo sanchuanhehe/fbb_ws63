@@ -11,6 +11,8 @@ static unsigned security_loss_at;
 static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queue;
 static long tid=15;
 static uint64_t clock_us=1000,counter=100;
+static uint64_t clock_values[3];
+static unsigned clock_count,clock_cursor,copy_check_offset;
 static void *last_node;
 static unsigned completion_signals;
 static uint16_t programmed_status8;
@@ -22,7 +24,15 @@ unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
-uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+uint64_t uapi_tcxo_get_us(void)
+{
+    if(clock_cursor<clock_count) {
+        if(clock_cursor==1 && copy_check_offset)for(unsigned n=0;n<320;n++)
+            assert(ws63_test_em[copy_check_offset+n]==0x63); /* EM copied BEFORE this clock */
+        clock_us=clock_values[clock_cursor++];
+    }
+    return clock_us;
+}
 uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx && depth);return counter-env[353]; }
 int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
 void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
@@ -415,6 +425,53 @@ static void source_origin_metadata(void)
         r.generated_valid && r.source_generation==100 && !r.generated_us);
     retired_close();live=present=1;clock_us=1000;
 }
+static void clocks(uint64_t a,uint64_t b,uint64_t c,unsigned count,unsigned offset)
+{ clock_values[0]=a;clock_values[1]=b;clock_values[2]=c;clock_count=count;clock_cursor=0;copy_check_offset=offset; }
+static void unaccepted(audio_result expected,uint64_t deadline)
+{
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    unsigned before=programs;
+    assert(ws63_native_tx_submit_origin(1,11,42,data,320,99,900,deadline)==expected);
+    assert(clock_cursor==clock_count);clock_count=copy_check_offset=0;
+    ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+    assert(!s.submitted && s.free==2 && !s.queued && !s.inflight && !s.completed && programs==before);
+    ws63_native_tx_result out,saved;memset(&saved,0xa5,sizeof(saved));out=saved;
+    assert(ws63_native_tx_take(1,11,&out)==AUDIO_E_BUSY && !memcmp(&out,&saved,sizeof(out)));
+    for(unsigned n=0;n<sizeof(data);n++)assert(data[n]==0x63);
+}
+static void acceptance_boundaries(void)
+{
+    live=present=1;clock_us=1000;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    memset(ws63_test_em+514,0x11,320);
+    clocks(1000,0,0,1,0);unaccepted(AUDIO_E_TIMEOUT,1000);
+    assert(ws63_test_em[514]==0x11); /* rejected before copy */
+    clocks(1000,2000,0,2,514);unaccepted(AUDIO_E_TIMEOUT,2000);
+    clocks(1000,1100,2000,3,514);unaccepted(AUDIO_E_TIMEOUT,2000); /* tentative QUEUED aborted */
+    clocks(0,0,0,1,0);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,999,0,2,514);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,1100,1099,3,514);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,1100,0,3,514);unaccepted(AUDIO_E_DATA,2000);
+    ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+    assert(s.reject_expired_before_copy==1 && s.reject_expired_after_copy==2 && s.reject_clock==4 && !s.reject_saturated);
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    clocks(1000,1500,1999,3,514);
+    assert(ws63_native_tx_submit_origin(1,11,42,data,320,99,900,2000)==AUDIO_OK);
+    assert(clock_cursor==3);clock_count=copy_check_offset=0;
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==42 &&
+        r.result==AUDIO_E_CANCELLED && r.accepted_valid && r.generated_us==900 &&
+        r.copy_begin_us==1000 && r.submitted_us==1500 && r.accepted_us==1999 && r.deadline_us==2000);
+    assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+    clock_us=3000;assert(ws63_native_tx_submit_origin(1,11,50,data,320,99,2900,10000)==AUDIO_OK);
+    clocks(4000,10000,0,2,1156);
+    assert(ws63_native_tx_submit_origin(1,11,51,data,320,99,3900,10000)==AUDIO_E_TIMEOUT);
+    assert(clock_cursor==2);clock_count=copy_check_offset=0;
+    ws63_native_tx_stats_get(&s);assert(s.submitted==2 && s.queued==1 && s.free==1 && s.reject_expired_after_copy==3);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==50 && r.accepted_valid &&
+        r.submitted_us==3000 && r.accepted_us==3000 && r.result==AUDIO_E_CANCELLED);
+    retired_close();live=present=1;clock_us=1000;
+}
 int main(void)
 {
     native_profile(1);source_phase();source_phase_20ms();counter=100;
@@ -502,6 +559,7 @@ int main(void)
     longest_residency();
     two_credit_source_phase();
     source_origin_metadata();
+    acceptance_boundaries();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

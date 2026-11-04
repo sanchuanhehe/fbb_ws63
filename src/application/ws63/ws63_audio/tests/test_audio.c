@@ -6,12 +6,12 @@
 
 typedef struct {
     audio_context core;
-    uint64_t time,rx_delay_us,sent_delay_us,request_delay_us;
+    uint64_t time,rx_delay_us,sent_delay_us,request_delay_us,transmit_delay_us;
     unsigned transmit_calls,request_calls;
     audio_event last_control;
     unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
-    audio_result control_result,last_sent_result;
+    audio_result control_result,last_sent_result,transmit_result;
     uint8_t copied[AUDIO_MAX_SDU];
     uint32_t last_ticket, last_generation;
     const uint8_t *borrowed;
@@ -32,7 +32,8 @@ static audio_result transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t 
 {
     fixture *f=u; assert(!f->locked && !f->irq && due>f->time);
     ++f->transmit_calls;memcpy(f->copied,data,n); f->borrowed=data; f->last_ticket=ticket; f->last_generation=gen;
-    return AUDIO_OK;
+    f->time+=f->transmit_delay_us;f->transmit_delay_us=0;
+    return f->transmit_result;
 }
 static void notify_submit(void *u)
 {
@@ -894,8 +895,33 @@ static void test_control_deadline_publication(void)
     }
 }
 
+static void test_backend_rejection_has_one_public_completion(void)
+{
+    const audio_result errors[]={AUDIO_E_TIMEOUT,AUDIO_E_DATA,AUDIO_E_NO_CREDIT,AUDIO_E_QUEUE_FULL,AUDIO_E_STATE};
+    for(unsigned n=0;n<sizeof(errors)/sizeof(errors[0]);n++) {
+        fixture f;init(&f,2);start(&f,10000);audio_stream_handle tx,rx;
+        assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+        f.transmit_result=errors[n];if(errors[n]==AUDIO_E_TIMEOUT)f.transmit_delay_us=100001;
+        uint8_t data[320];memset(data,0x63,sizeof(data));uint32_t a,b;
+        assert(audio_submit(&f.core,tx,data,320,f.time,&a)==AUDIO_OK);
+        memset(data,0x17,sizeof(data));
+        assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==1 && f.copied[0]==0x63 &&
+            f.sent==1 && f.last_sent_result==errors[n] && !f.core.stats.tx_used && f.core.stats.credits==2);
+        assert(!f.core.stats.tx_completed && f.core.stats.tx_expired==(unsigned)(errors[n]==AUDIO_E_TIMEOUT) &&
+            f.core.stats.tx_failed==(unsigned)(errors[n]!=AUDIO_E_TIMEOUT));
+        assert(audio_backend_tx_done(&f.core,tx.generation,a,AUDIO_OK)==AUDIO_E_STALE);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.core.stats.credits==2);
+        f.transmit_result=AUDIO_OK;
+        assert(audio_submit(&f.core,tx,data,320,f.time,&b)==AUDIO_OK && b!=a);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.core.stats.credits==1);
+        assert(audio_backend_tx_done(&f.core,tx.generation,b,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.sent==2 && f.core.stats.credits==2 && !f.core.stats.tx_used &&
+            f.core.stats.tx_unconfirmed==1);
+    }
+}
 int main(void)
 {
+    test_backend_rejection_has_one_public_completion();
     test_playout_tracking();
     test_playout_reject_samples();
     test_local_residence_deadline();

@@ -1,10 +1,35 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_acceptance_follows_actual_clone_addresses_not_name_prefix_alone(self):
+        names=[('ws63_service_channel_submit_origin',0x100,16),('ws63_native_tx_submit_origin',0x200,16),
+            ('ws63_tx_submit_owned.isra.1',0x300,64),('ws63_tx_publish_queued.isra.0',0x400,0),
+            ('ws63_tx_submit_owned.constprop.2',0x800,1024)]
+        ins=instructions('''
+ 100: 8048 push {ra},-16
+ 102: 000000ef jal ra,200 <ws63_native_tx_submit_origin>
+ 106: 8044 popret {ra},16
+ 200: 8048 push {ra},-16
+ 202: 000000ef jal ra,300 <ws63_tx_submit_owned.isra.1>
+ 206: 8044 popret {ra},16
+ 300: 8048 push {ra},-64
+ 302: 000000ef jal ra,400 <ws63_tx_publish_queued.isra.0>
+ 306: 8044 popret {ra},64
+ 400: 00008067 ret
+ 800: 8048 push {ra},-1024
+ 802: 8044 popret {ra},1024
+''')
+        rows=[analyze_function(dict(name=n,address=a,size=16),ins,{q[1] for q in names}) for n,a,_ in names]
+        r=acceptance_paths(rows)
+        self.assertTrue(r['native_publication']['all_edges_present'])
+        self.assertEqual(r['native_publication']['selected_path_reservation'],80)
+        self.assertEqual(r['channel_submission']['selected_path_reservation'],96)
+        self.assertIn('error',acceptance_paths([x for x in rows if x['address']!=0x400]))
+
     def test_split_prologue_and_epilogue(self):
         f = dict(name='work', address=0x100, size=0x20)
         ins = instructions('''

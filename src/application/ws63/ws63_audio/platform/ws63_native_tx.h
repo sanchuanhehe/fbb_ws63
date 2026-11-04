@@ -16,10 +16,17 @@ typedef struct {
     uint64_t packet_counter;
     uint64_t wire_counter;
     uint64_t submitted_us,programmed_us,returned_us,collected_us;
+    /* Native PDU acceptance, not source generation/public copy or RF result.
+     * submitted_us is the lower bracket immediately before QUEUED publication;
+     * accepted_us the upper bracket. copy_begin_us precedes the owned EM copy.
+     * Only successful publication carries this record; source SDU identity and
+     * collection-group assignment remain the upper transport's responsibility. */
+    uint64_t copy_begin_us,accepted_us;
     uint64_t generated_us; /* Source-local application timestamp, no calibration. */
     uint64_t deadline_us; /* Exact accepted software expiry, not native flush/ACK. */
     uint32_t source_generation; /* Public stream, distinct from native parent. */
     uint8_t generated_valid; /* Legacy private PDU submit leaves this0. */
+    uint8_t accepted_valid; /* Positive monotonic TCXO bracket, NOT calibration. */
     uint16_t status8,status10,length;
     uint16_t programmed_status8;
     uint32_t retire_pc; /* Native return address; resolve against this ELF. */
@@ -44,6 +51,9 @@ typedef struct {
 typedef struct {
     uint32_t submitted,programmed,returned,cancelled,expired,invalid;
     uint32_t security,collected;
+    /* Rejected submissions never enter accepted/retired resource accounting.
+     * Saturating observations only; they never grant a credit or ticket. */
+    uint32_t reject_expired_before_copy,reject_expired_after_copy,reject_clock,reject_saturated;
     /* Collected raw bit7 combinations: PD+8 bit7 | (PD+10 bit7 << 1).
      * No ACK/TIMEOUT names: register meaning is still under ABI review. */
     uint32_t raw[4];

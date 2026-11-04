@@ -956,6 +956,8 @@ def main():
         f"{out/(prefix+'-sign.bin')}|0x230000|{signed.stat().st_size:#x}|1",
     ])
     if a.pcm_session:
+        from tx_acceptance_evidence import linked_acceptance
+        (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly),indent=2)+'\n')
         selected=a.pcm_media_loss_node==a.control_node
         present=' audio_media_loss_probe_drop' in nm
         if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
@@ -975,6 +977,7 @@ def main():
         'pcm_radio_task_clock_audit':a.pcm_session,
         'pcm_rx_identity_audit':a.pcm_session,
         'pcm_rx_task_window_audit':a.pcm_session,
+        'pcm_tx_acceptance_audit':a.pcm_session,
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

@@ -676,6 +676,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,s->program_groups,s->group_quota_waits,s->counter_faults,
         s->new_packets,s->counter_used,s->batch_high,(unsigned long long)s->descriptor_base,
         (unsigned long long)s->wire_base,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_ACCEPT_SCOPE generation=%u expired_before_copy=%u expired_after_copy=%u clock_errors=%u saturated=%u irq=%d\r\n",
+        channel.generation,s->reject_expired_before_copy,s->reject_expired_after_copy,s->reject_clock,
+        s->reject_saturated,osal_in_interrupt());
     const ws63_native_tx_result *held=&s->longest_residency;
     osal_printk("[AUDIOPCM] TX_RESIDENCY generation=%u samples=%u invalid=%u ticket=%u bytes=%u event=%u submitted_us=%llu programmed_us=%llu returned_us=%llu collected_us=%llu result=%d irq=%d\r\n",
         channel.generation,s->residency_samples,s->residency_invalid,held->ticket,held->length,held->native_event,
@@ -703,6 +706,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,r->generation,r->source_generation,r->ticket,r->generated_valid,
             (unsigned long long)r->generated_us,(unsigned long long)r->deadline_us,(unsigned long long)r->submitted_us,
             (unsigned long long)r->programmed_us,osal_in_interrupt());
+        osal_printk("[AUDIOPCM] TX_ACCEPT slot=%u generation=%u source_generation=%u ticket=%u valid=%u copy_begin_us=%llu before_us=%llu after_us=%llu deadline_us=%llu bytes=%u irq=%d\r\n",
+            i,r->generation,r->source_generation,r->ticket,r->accepted_valid,
+            (unsigned long long)r->copy_begin_us,(unsigned long long)r->submitted_us,
+            (unsigned long long)r->accepted_us,(unsigned long long)r->deadline_us,r->length,osal_in_interrupt());
     }
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
