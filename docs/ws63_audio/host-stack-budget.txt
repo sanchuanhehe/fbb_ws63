@@ -1,3 +1,10 @@
+2026-11-06 615a8c6a60秒源两角色：SRAM149169B/RW149141B未增，RO196372/196494B，
+选定OPEN2720/构造2880B不变，组件C/H与既有模型快照匹配；时长常量改变不作新容量声明。
+配置/OPEN/START/稳态/STOP/RELEASE阶段所见峰最高3972/8192B、overflow0；仍非完整ROM/
+IRQ/异常/安全界。source job3370us、overrun530，整callback3630us另账，不能作为未来界。
+资源0/credit2不证明质量通过，native错114、周期迟到9及正式回调超差724保留。详
+service-duration-hardware-evidence-20261106-r1及delivery-distribution.md，动态/厂商/EM另账。
+
 2026-11-06 ef9f1797全帧分布两映射：配置/OPEN/START/稳态/STOP/RELEASE阶段所见峰均
 3400/8192B、overflow0；仅正常短测，不涵盖全部ROM/IRQ/安全/异常。静态SRAM149169B、
 RW149141B及selected OPEN2720/构造2880B分账同下，不按有限水位推未来界。source job新
