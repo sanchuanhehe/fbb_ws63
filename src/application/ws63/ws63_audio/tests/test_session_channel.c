@@ -1,5 +1,6 @@
 /* Actual session, owner and native consumer; mocked discovery/transport/radio.
  * Exercises the configured build path, not the older pre-channel campaign. */
+#define WS63_TEST_CUSTOM_IOB_STATS 1
 #include "service_channel_stubs.h"
 #include <stdarg.h>
 #define AUDIO_SERVICE_CATALOG_H

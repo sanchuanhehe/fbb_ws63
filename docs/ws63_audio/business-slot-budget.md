@@ -1,5 +1,9 @@
 # 业务需求到无线候选预算
 
+2026-11-05 最新接入：实际Host OPEN已调用业务预算，冻结真实配置／已预留本机容量并
+独立复算。下文“尚无生产调用／被GC”是当时历史结论；本轮改为实际影子评估，仍无
+可执行AUTO初选或在线切换。见[host-business-review.md](host-business-review.md)。
+
 2026-11-05最新执行审计见[radio-slot-budget.md](radio-slot-budget.md)首节。固定profile的
 完整PHY／双向槽／父窗口已真实执行，条件A8/R6也已进入真实收集／r1；两角色仍有
 期限拒绝与迟到，不能再笼统记成“尚未执行A/R”，也不能算完整支持。业务组合／selector

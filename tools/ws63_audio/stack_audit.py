@@ -310,6 +310,18 @@ def audit(build, out):
                 'ws63_native_iob_translate_owned' if owned else 'ws63_native_iob_translate')+1]+['audio_ws63_radio_resolve']
         for name, path in candidates.items():
             if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
+    if 'review_business' in available:
+        review_prefix=prefix+['review_business']
+        candidates={
+            'business_live_capacity':review_prefix+['ws63_native_tx_capacity_get'],
+            'business_review':review_prefix+['ws63_radio_planner_review','audio_radio_review','evaluate'],
+            'business_query_frontier':['ws63_radio_candidate_query','audio_iob_business_measure'],
+            'business_service_frontier':['ws63_radio_candidate_query','audio_iob_business_measure','audio_iob_service_measure'],
+            'business_report':['radio_review_report','radio_review_wire','audio_iob_wire_encode','transfer']}
+        for name,path in candidates.items():
+            if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
+        # evaluate's function pointer dispatch is intentionally a separate
+        # frontier. Do not invent a direct edge or a complete peak proof.
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},

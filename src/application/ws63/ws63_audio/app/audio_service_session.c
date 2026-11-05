@@ -798,6 +798,57 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
         (unsigned long long)w->group.earliest_us,(unsigned long long)w->group.latest_us,
         (unsigned long long)w->after_us,(unsigned long long)w->through_us);
 }
+#endif /* WS63_AUDIO_PCM_SERVICE_TIMING */
+static __attribute__((noinline)) void radio_review_wire(unsigned slot,const audio_iob_wire *wire)
+{
+    uint8_t raw[AUDIO_IOB_WIRE_MAX];char hex[AUDIO_IOB_WIRE_MAX*2u+1u];size_t n=0;
+    audio_result result=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,wire,raw,sizeof(raw),&n);
+    static const char digits[]="0123456789abcdef";
+    for(size_t i=0;i<n;i++){hex[2u*i]=digits[raw[i]>>4];hex[2u*i+1u]=digits[raw[i]&15u];}
+    hex[2u*n]=0;
+    osal_printk("[AUDIOCTRL] RADIO_REVIEW_WIRE slot=%u result=%d bytes=%u wire=%s irq=0\r\n",
+        slot,result,(unsigned)n,hex);
+}
+static __attribute__((noinline)) void radio_review_report(void)
+{
+    const ws63_radio_planner *p=&channel.radio_planner;
+    osal_printk("[AUDIOCTRL] RADIO_REVIEW_SCOPE version=1 parent=%u reviews=%u samples=%u omitted=%u unavailable=%u input_error=%d busy=%u max_us=%llu bounds_verified=0 execute=0 irq=0\r\n",
+        channel.generation,p->reviews,p->used,p->omitted,p->unavailable,p->input_error,p->busy,(unsigned long long)p->maximum_us);
+    for(unsigned slot=0;slot<p->used;slot++) {
+        const ws63_radio_review_record *r=&p->records[slot];
+        osal_printk("[AUDIOCTRL] RADIO_REVIEW slot=%u parent=%u epoch=%u revision=%u resource=%u result=%d fresh=%u reference=%u start_us=%llu end_us=%llu until_us=%llu candidates=%u selected=%u execute=%u irq=0\r\n",
+            slot,r->snapshot.peer_epoch,r->snapshot.configuration_epoch,r->business.revision,r->snapshot.resource_epoch,r->result,r->fresh,
+            r->reference_sequence,(unsigned long long)r->snapshot.captured_us,(unsigned long long)r->finished_us,
+            (unsigned long long)r->snapshot.valid_until_us,r->count,r->selected,r->execution_authorized);
+        radio_review_wire(slot,&r->input.accepted);
+        for(unsigned d=0;d<2;d++) {
+            const audio_business_direction *b=&r->business.direction[d];
+            osal_printk("[AUDIOCTRL] RADIO_BUSINESS slot=%u direction=%u enabled=%u rate=%u bits=%u channels=%u periods=%u p0=%u p1=%u p2=%u p3=%u deadline_us=%u sink_us=%u bandwidth=%u security=%u irq=0\r\n",
+                slot,d,b->enabled,b->sample_rate_hz,b->valid_bits,b->channels,b->period_count,
+                b->period_us[0],b->period_us[1],b->period_us[2],b->period_us[3],b->deadline_us,b->playout_target_us,
+                r->business.required_bandwidth_mhz,r->business.security_required);
+        }
+        const ws63_radio_review_input *in=&r->input;
+        osal_printk("[AUDIOCTRL] RADIO_REVIEW_INPUT slot=%u first_direction=%u tx_max=%u buffer=%u pdus0=%u pdus1=%u sdus0=%u sdus1=%u group=%u phase_us=%u advance=%u anchor_us=%u reference_us=%u source_bound_us=%u host_bound_us=%u clock_error_us=%u security_ready=%u max_sdu=%u max_pdu=%u mic=%u parent_ticks=%u parent_busy=%u guard_before=%u guard_after=%u ready_phase_us=%u jitter_us=%u cutoff_us=%d irq=0\r\n",
+            slot,in->first_direction,in->tx_maximum_sdu,in->limits.buffer_bytes,in->available_pdus[0],in->available_pdus[1],
+            in->available_sdus[0],in->available_sdus[1],r->group_ticks,r->phase_us,in->parent.advance_ticks,
+            r->anchor_us,r->reference_us,in->source[0].submit_us,in->source[0].host_us,in->source[0].clock_error_us,in->security_ready,
+            in->limits.max_sdu,in->limits.max_pdu,in->limits.mic_bytes,in->parent.parent_ticks,in->parent.parent_busy_ticks,in->parent.before_us,
+            in->parent.after_us,in->source[0].ready_phase_us,in->source[0].jitter_us,in->source[0].producer_cutoff_us);
+        for(unsigned i=0;i<r->count;i++) {
+            const audio_radio_candidate_report *c=&r->decisions[i];
+            if(!c->candidate_id || c->candidate_id>WS63_RADIO_ROWS)continue;
+            const ws63_radio_review_row *row=&r->rows[c->candidate_id-1u];
+            osal_printk("[AUDIOCTRL] RADIO_REVIEW_ROW slot=%u candidate=%u evaluated=%u admitted=%u reasons=%u calls=%u feasible=%u model=%d stage=%u decision=%u period0=%u period1=%u bytes0=%u bytes1=%u frame0_us=%u frame1_us=%u first=%u second=%u event=%u nse=%u bn0=%u bn1=%u reserve_us=%u horizon_us=%u bound0_us=%u bound1_us=%u proofs=%u irq=0\r\n",
+                slot,c->candidate_id,c->evaluated,c->admitted,c->reasons,row->calls,row->feasible,row->model_result,
+                (unsigned)row->error.stage,(unsigned)row->decision,row->quote.period_us[0],row->quote.period_us[1],
+                row->quote.sdu_bytes[0],row->quote.sdu_bytes[1],row->frame_us[0],row->frame_us[1],row->first_ticks,
+                row->second_ticks,row->event_ticks,row->events,row->new_pdus[0],row->new_pdus[1],row->quote.reservation_us,
+                row->quote.horizon_us,row->quote.ready_to_consume_bound_us[0],row->quote.ready_to_consume_bound_us[1],row->quote.proofs);
+        }
+    }
+}
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static __attribute__((noinline)) void service_timing_report(void)
 {
     const ws63_service_timing *t=&channel.timing;
@@ -1018,6 +1069,7 @@ audio_result audio_service_session_channel_poll(void)
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
         if(channel.media_enabled)ledger_report_once();
+        radio_review_report(); /* child/media retired; no per-frame printing */
     }
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {
         follow.fault=AUDIO_E_TIMEOUT;peer.failed=1;

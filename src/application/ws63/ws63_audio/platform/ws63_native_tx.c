@@ -685,3 +685,21 @@ int ws63_native_tx_attached(uint16_t h,uint32_t gen)
     unsigned k=osal_irq_lock();int attached=(path.active || path.preparing) && path.handle==h && path.generation==gen;
     osal_irq_restore(k);return attached;
 }
+audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t gen,ws63_native_tx_capacity *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    ws63_native_tx_capacity value={.generation=path.generation,.maximum_sdu=path.maximum,
+        .buffer_bytes=UINT16_MAX,.paused=path.paused};
+    for(unsigned i=0;r==AUDIO_OK && i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];
+        if(!s->node || !s->buffer || !s->capacity || s->state>DONE){r=AUDIO_E_DATA;break;}
+        if(s->capacity<value.buffer_bytes)value.buffer_bytes=s->capacity;
+        switch(s->state) {
+        case FREE:++value.free;break;case QUEUED:++value.queued;break;
+        case INFLIGHT:++value.inflight;break;case DONE:++value.done;break;
+        }
+    }
+    if(r==AUDIO_OK)*out=value;
+    osal_irq_restore(k);return r;
+}

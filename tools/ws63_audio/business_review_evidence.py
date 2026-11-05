@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Offline Host-owned business budget review; no admission or device access."""
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+from audit_airtime import expected as psk_airtime
+from secure_pcm_evidence import _row
+from wake_budget_evidence import _body, _sites
+
+
+def linked_business_review(assembly):
+    names = ('work_open', 'review_business', 'ws63_native_tx_capacity_get',
+             'ws63_radio_planner_review', 'audio_radio_review', 'evaluate',
+             'ws63_radio_candidate_query', 'audio_iob_business_measure',
+             'ws63_radio_planner_finish', 'radio_review_report', 'radio_review_wire')
+    bodies = {name: _body(assembly, name) for name in names}
+    edge = lambda a, b: bool(_sites(bodies[a], b))
+    checks = dict(normal_open_calls_review=edge('work_open', 'review_business'),
+        two_live_capacity_reads=len(_sites(bodies['review_business'], 'ws63_native_tx_capacity_get')) == 2,
+        owning_host_review=edge('review_business', 'ws63_radio_planner_review'),
+        live_parent_recheck=edge('review_business', 'ws63_native_llcp_parent_validate'),
+        matching_review_finish=edge('review_business', 'ws63_radio_planner_finish'),
+        explicit_diagnostic_selector=edge('ws63_radio_planner_review', 'audio_radio_review'),
+        selector_calls_evaluator=edge('audio_radio_review', 'evaluate'),
+        actual_business_budget=edge('ws63_radio_candidate_query', 'audio_iob_business_measure'),
+        frozen_wire_report=edge('radio_review_report', 'radio_review_wire'))
+    # This is a selected-symbol witness. Indirect query dispatch, whole-program
+    # CFG, ROM, scheduling time and complete absence of side effects are NOT proven.
+    forbidden = re.compile(r'<[^>]*(?:malloc|calloc|btos_new|fsm_event|printk|channel_open|iob_start|tx_submit)[^>]*>')
+    pure = ('ws63_radio_planner_review', 'ws63_radio_candidate_query',
+            'audio_radio_review', 'evaluate', 'audio_iob_business_measure',
+            'ws63_radio_planner_finish', 'ws63_native_tx_capacity_get')
+    checks['selected_budget_bodies_no_install_alloc_print_enqueue'] = all(
+        not forbidden.search(arg) for name in pure for _, _, arg in bodies[name])
+    if not all(checks.values()):
+        raise ValueError('business review link witness failed: ' + repr(checks))
+    return dict(scope='selected ELF call edges; indirect planner dispatch is covered by C models, not proven here',
+                checks=checks, full_acceptance=False, execution_authorized=False)
+
+
+def ctrl_rows(data, tag, fields):
+    marker = b'[AUDIOCTRL] ' + tag.encode() + b' '
+    lines = [v for v in data.splitlines() if v.startswith(marker)]
+    if len(lines) != data.count(marker):
+        raise ValueError('malformed marker ' + tag)
+    result = [_row(v + b'\n', tag, fields, 'CTRL') for v in lines]
+    if any(v is None for v in result):
+        raise ValueError('malformed fields ' + tag)
+    if tag == 'RADIO_REVIEW_WIRE':
+        for line, record in zip(lines, result):
+            match=re.search(rb'(?:^| )wire=([0-9a-f]{112})(?: |$)',line)
+            if not match:raise ValueError('complete canonical hex review wire required')
+            record['wire']=match[1].decode()  # leading zeroes even if hex is all decimal digits
+    return result
+
+
+def decode_wire(hexadecimal):
+    raw = bytes.fromhex(hexadecimal)
+    if len(raw) != 56:
+        raise ValueError('complete56B ESTABLISH required')
+    value = int.from_bytes(raw, 'little'); offset = 0; result = {}
+    # Independent LSB field reader. Widths are the version-pinned standard wire
+    # schema, not native C struct offsets or the requested build's slot table.
+    fields = [('set_id',8),('group_id',8),('instant',32),('group_interval',16),
+        ('event_interval',16),('intra_us',16),('inter_us',16),('events',8),
+        ('anchor_delay_us',24),('reference_delay_us',24),('slot',3),('_r0',2),
+        ('receiver_order',1),('first_adaptation',1),('second_adaptation',1),
+        ('first_id',24),('second_id',24),('first_frame',4),('second_frame',4),
+        ('first_bw',2),('second_bw',2),('first_pilot',2),('second_pilot',2),
+        ('first_sdu',12),('second_sdu',12),('first_period_us',20),('second_period_us',20),
+        ('first_pdu',11),('second_pdu',11),('first_max_time',9),('second_max_time',9),
+        ('first_new_packets',4),('second_new_packets',4),('first_crc',32),('second_crc',32),
+        ('first_flush',8),('second_flush',8),('first_crc_type',1),('second_crc_type',1),
+        ('first_feedback',6),('second_feedback',3),('_r1',5)]
+    for name, width in fields:
+        result[name] = value >> offset & ((1 << width) - 1); offset += width
+    if offset != 448 or result['_r0'] or result['_r1'] or result['slot'] != 4:
+        raise ValueError('invalid/reserved ESTABLISH fields')
+    return result
+
+
+def frame_us(kind, storage):
+    if not 0 < storage <= 2047:
+        raise ValueError('PHY storage capacity')
+    return psk_airtime((storage, 0, 10, 2, 2))[-1] if kind == 2 else 10+32+40+storage*8+24
+
+
+def calculate(wire, resource, business, candidate):
+    """Conditional arithmetic only; cannot attest bounds, leases or peer support.
+
+    v1 runtime observation supports the owner's one requested period/direction.
+    No table of old13/23/46 slot constants is used in candidate calculations.
+    """
+    try:
+        first = resource['first_direction']; group = resource['group']*125
+        if candidate not in (1,2) or first not in (0,1) or group <= 0:
+            raise ValueError('candidate/direction/group')
+        margins=[]; periods=[]; sizes=[]; fragments=[]; counts=[]; airtime=[]
+        for d, prefix in enumerate(('first_', 'second_')):
+            b = business[d ^ first]
+            if b['periods'] != 1 or not b['enabled'] or b['bits'] not in (16,24):
+                raise ValueError('v1 observer needs one signedLE PCM period/direction')
+            period=b['p0']; numerator=b['rate']*b['bits']*b['channels']*period
+            if period <= 0 or numerator % 8000000 or group % period:
+                raise ValueError('nonintegral demand/period')
+            size=numerator//8000000; old_pdu=wire[prefix+'pdu']; old_sdu=wire[prefix+'sdu']
+            accepted=(wire[prefix+'frame'],wire[prefix+'bw'],wire[prefix+'pilot'],wire[prefix+'crc_type'])
+            kind={(0,0,3,0):1,(1,2,2,0):2}.get(accepted)
+            if not kind or old_pdu < old_sdu or wire[prefix+'adaptation']:
+                raise ValueError('unsupported accepted catalog entry')
+            gap=wire['inter_us' if d else 'intra_us']
+            margin=wire[prefix+'max_time']-(frame_us(kind,old_pdu+resource['mic'])+gap+124)//125
+            if margin < 0:
+                raise ValueError('accepted offset below complete airtime')
+            margins.append(margin); pdu=min(size+old_pdu-old_sdu,resource['max_pdu'])
+            count=group//period; fragment=(size+pdu-1)//pdu
+            if not 0<size<=resource['max_sdu'] or not 0<pdu<=2047 or pdu+resource['mic']>resource['buffer']:
+                raise ValueError('SDU/PDU/buffer')
+            if b['security'] and resource['mic'] != 4:
+                raise ValueError('MIC capacity')
+            if not 0<count*fragment<=15 or count*fragment>resource['pdus'+str(d)] or count>resource['sdus'+str(d)]:
+                raise ValueError('live PDU/SDU snapshot capacity')
+            airtime.append(frame_us(candidate,pdu+resource['mic']));periods.append(period)
+            sizes.append(size);fragments.append(fragment);counts.append(count)
+        ticks=[(airtime[d]+wire['inter_us' if d else 'intra_us']+124)//125+margins[d] for d in range(2)]
+        event=sum(ticks); nse=max(counts[d]*fragments[d] for d in range(2)); occupied=nse*event*125
+        parent=resource['parent_ticks']*125; phase=resource['phase_us']; advance=resource['advance']*125
+        if (any(v>511 for v in ticks) or wire['group_interval'] != resource['group'] or
+            not resource['parent_ticks'] or resource['group']%resource['parent_ticks'] or
+            resource['anchor_us'] != wire['anchor_delay_us'] or resource['reference_us'] != wire['reference_delay_us'] or
+            occupied+resource['parent_busy']*125+resource['guard_before']+resource['guard_after']>group or
+            phase < resource['parent_busy']*125+advance+resource['guard_before'] or
+            phase+occupied+resource['guard_after']>parent):
+            raise ValueError('slot/parent phase/guard capacity')
+        bounds=[]
+        for d,prefix in enumerate(('first_','second_')):
+            b=business[d ^ first]; period=periods[d]; count=counts[d]; fragment=fragments[d]
+            source_span=(count-1)*period+resource['reference_us']
+            maximum=0
+            for s in range(count):
+                ready=-source_span+resource['ready_phase_us']+s*period
+                delivery=resource['anchor_us']+(wire[prefix+'flush']-1)*group+s*period
+                radio_end=((s+1)*fragment-1)*event*125+(ticks[0]*125 if d else 0)+airtime[d]
+                bound=delivery+b['sink_us']-ready+resource['jitter_us']+resource['clock_error_us']
+                if (ready+resource['jitter_us']+resource['source_bound_us']>resource['cutoff_us'] or
+                    radio_end+resource['host_bound_us']+resource['clock_error_us']>delivery or
+                    not 0<bound<=b['deadline_us']):
+                    raise ValueError('source/cutoff/delivery/consume deadline')
+                maximum=max(maximum,bound)
+            bounds.append(maximum)
+        # Quote lengths and deadlines are in logical localTX/RX order; slot and
+        # frame arrays remain radio first/second. This matters on the T role.
+        return dict(period0=periods[first],period1=periods[1-first],bytes0=sizes[first],bytes1=sizes[1-first],
+            frame0_us=airtime[0],frame1_us=airtime[1],first=ticks[0],second=ticks[1],event=event,nse=nse,
+            bn0=counts[0]*fragments[0],bn1=counts[1]*fragments[1],
+            reserve_us=occupied+advance+resource['parent_busy']*125+resource['guard_before']+resource['guard_after'],
+            horizon_us=group,bound0_us=bounds[first],bound1_us=bounds[1-first])
+    except (ValueError,ZeroDivisionError):
+        return None
+
+
+def business_review_observation(data, parent, role, accepted_wire=None):
+    checks={}; errors=[]; samples=[]; scope=None
+    try:
+        scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
+        if len(scope_rows)!=1:raise ValueError('one review scope required')
+        scope=scope_rows[0]
+        checks['bounded_host_owner']=scope['version']==1 and scope['parent']==parent and 0<scope['samples']<=4 and (
+            scope['reviews']==scope['samples']+scope['omitted'] and scope['samples']==min(4,scope['reviews']) and
+            scope['unavailable']==scope['input_error']==scope['busy']==scope['bounds_verified']==scope['execute']==scope['irq']==0)
+        records=ctrl_rows(data,'RADIO_REVIEW','slot parent epoch revision resource result fresh reference start_us end_us until_us candidates selected execute irq')
+        inputs=ctrl_rows(data,'RADIO_REVIEW_INPUT','slot first_direction tx_max buffer pdus0 pdus1 sdus0 sdus1 group phase_us advance anchor_us reference_us source_bound_us host_bound_us clock_error_us security_ready max_sdu max_pdu mic parent_ticks parent_busy guard_before guard_after ready_phase_us jitter_us cutoff_us irq')
+        businesses=ctrl_rows(data,'RADIO_BUSINESS','slot direction enabled rate bits channels periods p0 p1 p2 p3 deadline_us sink_us bandwidth security irq')
+        rows=ctrl_rows(data,'RADIO_REVIEW_ROW','slot candidate evaluated admitted reasons calls feasible model stage decision period0 period1 bytes0 bytes1 frame0_us frame1_us first second event nse bn0 bn1 reserve_us horizon_us bound0_us bound1_us proofs irq')
+        wires=ctrl_rows(data,'RADIO_REVIEW_WIRE','slot result bytes irq')
+        n=scope['samples']
+        checks['unique_frozen_records']=all([v['slot'] for v in group]==list(range(n)) for group in (records,inputs,wires)) and len(businesses)==2*n and len(rows)==sum(v['candidates'] for v in records)
+        if not checks['unique_frozen_records']:raise ValueError('missing/duplicate/out-of-order review records')
+        previous=0;max_time=0
+        for slot,(r,resource,w) in enumerate(zip(records,inputs,wires)):
+            if (r['parent']!=parent or not previous<r['epoch']==r['revision']==r['resource']<2**32 or
+                r['result']!=0 or r['fresh']!=1 or not 0<r['reference']<2**32 or
+                not 0<r['start_us']<=r['end_us']<=r['until_us']<=r['start_us']+100000 or
+                r['selected'] or r['execute'] or r['irq'] or w['result'] or w['irq'] or w['bytes']!=56):
+                raise ValueError('stale/unowned/authorized review')
+            previous=r['epoch'];max_time=max(max_time,r['end_us']-r['start_us'])
+            wire=decode_wire(w['wire'])
+            if slot==0 and accepted_wire is not None and bytes.fromhex(w['wire'])!=accepted_wire:
+                raise ValueError('first review differs from accepted transaction')
+            if resource['first_direction']!=role or resource['advance']!=(4 if role else 0) or resource['irq']:
+                raise ValueError('logical/radio direction owner mismatch')
+            if any(resource[k]!=v for k,v in dict(source_bound_us=3000,host_bound_us=3000,
+                clock_error_us=0,ready_phase_us=250,jitter_us=0,cutoff_us=-1000).items()):
+                raise ValueError('unrecognized v1 DECLARED bound policy')
+            b=[v for v in businesses if v['slot']==slot]
+            if [v['direction'] for v in b]!=[0,1] or any(v['irq'] for v in b):
+                raise ValueError('business direction records')
+            candidates=[v for v in rows if v['slot']==slot]
+            if [v['candidate'] for v in candidates]!=list(range(1,r['candidates']+1)) or not 1<=r['candidates']<=2:
+                raise ValueError('catalog candidate identity')
+            for c in candidates:
+                if c['admitted'] or c['proofs'] or c['irq'] or c['evaluated']!=c['calls'] or not 0<=c['feasible']<=c['calls']<=1:
+                    raise ValueError('false admission/proof or unbounded query')
+                if not c['reasons'] & (1<<4):raise ValueError('missing unverified-evidence rejection')
+                if not c['calls']:
+                    if c['feasible'] or c['model']==0:raise ValueError('unevaluated candidate reported feasible')
+                    continue
+                expected=calculate(wire,resource,b,c['candidate'])
+                if bool(expected)!=bool(c['feasible']) or (c['model']==0)!=bool(expected):
+                    raise ValueError('independent model feasibility mismatch')
+                if expected:
+                    if any(c[k]!=v for k,v in expected.items()):raise ValueError('independent full budget mismatch')
+                    decision=10
+                    if expected['nse']!=1 or expected['bn0']!=1 or expected['bn1']!=1:decision=2
+                    elif expected['bytes0']>resource['tx_max']:decision=8
+                    else:
+                        kind=(1,2)[wire['first_frame']]
+                        if c['candidate']!=kind or any(expected['bytes'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'sdu'] or
+                            expected['period'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'period_us'] for d in range(2)):
+                            decision=3
+                    if c['decision']!=decision or not c['reasons'] & (1<<c['decision']):
+                        raise ValueError('conditional result must retain actual rejection')
+                elif c['decision'] not in (6,7,8,11) or not c['reasons'] & (1<<c['decision']):
+                    raise ValueError('missing capacity/deadline/resource rejection')
+                samples.append(dict(slot=slot,candidate=c['candidate'],model_feasible=bool(expected),
+                    recomputed=expected,record=c))
+        checks['lifetime_max_covers_prefix']=scope['max_us']>=max_time and (scope['omitted']>0 or scope['max_us']==max_time)
+        checks['independent_full_budget']=True
+    except (ValueError,KeyError,TypeError,OverflowError) as error:
+        errors.append(str(error))
+    return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
+        observation_pass=all(checks.values()) and bool(checks) and not errors,checks=checks,record=scope,
+        samples=samples,errors=errors,execution_authorized=False,physical_bound_verified=False,full_acceptance=False)
+
+
+def main():
+    from pcm_profile import campaign_profile
+    from secure_pcm_evidence import campaign_child_epoch
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('run',type=Path);parser.add_argument('--phy',type=Path,required=True)
+    args=parser.parse_args()
+    try:
+        campaign=args.run/'campaign.json';manifest=json.loads(campaign.read_text());expected=manifest['expected_boards']
+        campaign_profile(expected);phy=json.loads(args.phy.read_text())
+        digest=hashlib.sha256(campaign.read_bytes()).hexdigest()
+        if phy['campaign_sha256']!=digest or set(phy['boards'])!=set(expected):raise ValueError('unmatched campaign')
+        boards={}
+        for serial,build in expected.items():
+            if build.get('radio_business_review_version')!=1:raise ValueError('explicit v1 review builds required')
+            role=build['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
+            observed=phy['boards'][serial]
+            if observed['provenance']!=provenance or observed['register_observation_pass'] is not True:
+                raise ValueError('PHY evidence owner/readback mismatch')
+            parent=observed['child']['records']['child']['generation']
+            boards[serial]=dict(business_review_observation(data,parent,role,bytes.fromhex(observed['wire'])),provenance=provenance)
+        result=dict(campaign_sha256=digest,phy_sha256=hashlib.sha256(args.phy.read_bytes()).hexdigest(),
+            tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
+            observation_pass=all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        result=dict(observation_pass=False,error=str(error),full_acceptance=False)
+    print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

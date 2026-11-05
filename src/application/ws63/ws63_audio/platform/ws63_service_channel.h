@@ -4,6 +4,7 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#include "ws63_radio_planner.h"
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #endif
@@ -87,6 +88,9 @@ typedef struct {
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;
     ws63_rx_identity_observation rx_identity;
+    ws63_radio_planner radio_planner;
+    ws63_radio_review_input radio_input;
+    audio_business_contract radio_business;
     uint8_t rx_epoch_active;
     audio_callbacks callbacks;
     audio_as_channel_request work;

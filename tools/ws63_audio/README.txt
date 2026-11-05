@@ -3122,3 +3122,23 @@ here use108B/+52, unlike the unrelated96B DWARF/RTOS layout. No automatic RTOS
 mode was enabled. Exact checked inputs, commands and raw output are retained in
 task-identity-g301-20261105-r1/r2. Full interpretation and boundaries:
 docs/ws63_audio/relay-service-budget.md. These are identities, not a time trace.
+
+Host business review (v1; shadow only)
+  Normal service-channel OPEN reads actual reserved native TX capacities and RX
+  occupancy, freezes configured PCM/accepted wire/parent, then runs the shared
+  business/PHY/slot/parent/service budget on its owning Host. First4 reviews are
+  printed only after channel retirement. No candidate is installed by review.
+  Dependencies: Python3; existing ELF build/disassembler; CMake/Clang for models.
+  Models: python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+  Parser/oracle counterexamples:
+    python3 -m unittest discover -s tools/ws63_audio -p test_business_review_evidence.py
+  After the existing campaign and phy_evidence.py report:
+    python3 tools/ws63_audio/business_review_evidence.py RUN --phy PHY_JSON
+  Input: retained campaign/UART and matching PHY JSON. Output: JSON on stdout,
+  independent full-PHY, slot, parent/advance/guard and per-SDU conditional budget
+  comparison. Build driver also retains business-review-link-audit.json and v1
+  manifest revision; mixed or mistyped paired revisions are rejected.
+  These commands do not flash/reset/write a device. The separate serial_flash
+  and control_campaign tools DO flash/reset as documented. Observation integrity
+  is not RF capacity, verified task/clock bounds, leases, AUTO or goal acceptance.
+  No queue/credit/cache/deadline increase; details docs/ws63_audio/host-business-review.md.

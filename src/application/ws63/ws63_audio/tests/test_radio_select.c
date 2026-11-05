@@ -119,5 +119,20 @@ int main(void)
     assert(audio_radio_select(&c,many,AUDIO_RADIO_CANDIDATES,&policy,&snap,150,model,&f,&s)==AUDIO_OK);
     assert(s.selected && s.choice.candidate_id==20 && f.calls==128);
     for(unsigned i=0;i<AUDIO_RADIO_CANDIDATES;i++)assert(s.candidate[i].evaluated==16 && s.candidate[i].admitted==16);
+    /* Review may execute the PURE planner to explain unknown candidates,
+     * but even its otherwise complete quote must not manufacture evidence. */
+    c=business(0);f.calls=0;policy.include_unverified=1;
+    audio_radio_candidate unknown={20,1,4,AUDIO_RADIO_STANDARD};
+    assert(audio_radio_review(&c,&unknown,1,&policy,&snap,150,model,&f,&s)==AUDIO_OK);
+    assert(f.calls==4 && s.candidate[0].evaluated==4 && !s.candidate[0].admitted && !s.selected && !s.execution_authorized);
+    assert((s.candidate[0].reasons&((1u<<AUDIO_ADMIT_NATIVE)|(1u<<AUDIO_ADMIT_PEER)|(1u<<AUDIO_ADMIT_UNVERIFIED)))==
+        ((1u<<AUDIO_ADMIT_NATIVE)|(1u<<AUDIO_ADMIT_PEER)|(1u<<AUDIO_ADMIT_UNVERIFIED)));
+    unknown.evidence=7;f.calls=0;
+    assert(audio_radio_review(&c,&unknown,1,&policy,&snap,150,model,&f,&s)==AUDIO_OK && f.calls==4 && !s.selected);
+    unknown.evidence=15;f.fault=4;
+    assert(audio_radio_review(&c,&unknown,1,&policy,&snap,150,model,&f,&s)==AUDIO_OK && !s.selected &&
+        (s.candidate[0].reasons&(1u<<AUDIO_ADMIT_UNKNOWN)));
+    policy.include_unverified=0;prior=s;
+    assert(audio_radio_review(&c,&unknown,1,&policy,&snap,150,model,&f,&s)==AUDIO_E_ARGUMENT && !memcmp(&s,&prior,sizeof(s)));
     puts("business-driven dry-run selection model PASS; no WS63 airtime, execution or hardware claim");return 0;
 }

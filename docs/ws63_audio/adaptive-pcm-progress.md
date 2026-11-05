@@ -7,6 +7,14 @@
 目标工具只支持状态更新，不支持修改 active objective；没有删除、完成或另建 goal。
 此文和 execution-plan 是当前目标范围的持久更新，旧 objective 中格式/时延仅作回归。
 
+## 2026-11-05 最新增量
+
+正常OPEN的Host所有者已接业务预算影子评估，输入来自当前正式PCM配置、接受wire、
+父窗口、实际TX预留及RX占用。固定wire的PHY解析与几何复用；完整需求／期限组合已在
+ELF调用链中，旧文GC结论保留为历史。本轮尚不安装评估候选，资源快照不是持有租约，
+声明3ms／理想clock不是未来上界。验证与未完成项见[host-business-review.md](host-business-review.md)。
+真正业务初选、正常切换／确认／回退、多SDU／跨组资源、stereo5ms／30ms及M0～M5仍未完成。
+
 ## 当前状态（2026-11-04 最新阶段摘要）
 
 - 收集阶段：复用上一轮16条实际完整SDU/单PDU接受区间、wire counter和同板task capture，

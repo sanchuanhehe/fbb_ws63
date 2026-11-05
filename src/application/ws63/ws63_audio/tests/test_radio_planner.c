@@ -1,0 +1,98 @@
+/* Real reviewer/budget/catalog, value-only fabricated live snapshots. No RF. */
+#include "ws63_radio_planner.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static ws63_radio_planner state;
+static ws63_radio_review_input input;
+static audio_business_contract business;
+static void setup(unsigned role)
+{
+    memset(&state,0,sizeof(state));memset(&input,0,sizeof(input));memset(&business,0,sizeof(business));
+#ifdef WS63_AUDIO_PCM_PSK4M
+    const unsigned bytes=1440,rate=48000,bits=24,first=14,second=13,frame=1,bw=2,pilot=2,anchor=8000;
+#else
+    const unsigned bytes=320,rate=16000,bits=16,first=24,second=24,frame=0,bw=0,pilot=3,anchor=10000;
+#endif
+    input.accepted=(audio_iob_wire){.slot=4,.set_id=1,.group_id=1,.instant=3220,.group_interval=80,
+        .event_interval=first+second,.events=1,.receiver_order=1,.intra_us=125,.inter_us=125,
+        .anchor_delay_us=anchor,.reference_delay_us=6000,.first_id=0x123456,.second_id=0x123456,
+        .first_frame=frame,.second_frame=frame,.first_bw=bw,.second_bw=bw,.first_pilot=pilot,.second_pilot=pilot,
+        .first_sdu=bytes,.second_sdu=bytes,.first_pdu=bytes+7,.second_pdu=bytes+7,
+        .first_period_us=10000,.second_period_us=10000,.first_max_time=first,.second_max_time=second,
+        .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
+        .first_feedback=26,.second_feedback=7};
+    input.limits=(audio_iob_limits){.airtime=audio_ws63_radio_airtime,.max_sdu=4095,.max_pdu=2043,
+        .buffer_bytes=2047,.mic_bytes=4,.frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,
+        .bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,.pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,
+        .crc_mask=1,.parent_reserved_us=1000,.guard_us=1500};
+    input.parent=(audio_iob_parent_window){.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=8,
+        .advance_ticks=(uint16_t)(role?4:0),.phase_us=2500,.before_us=1000,.after_us=500};
+    input.snapshot=(audio_radio_snapshot){7,9,1,10000,110000};input.first_direction=(uint8_t)(role?1:0);
+    input.available_pdus[role]=input.available_sdus[role]=2;
+    input.available_pdus[1u-role]=input.available_sdus[1u-role]=12;
+    input.tx_maximum_sdu=4095;input.security_ready=1;input.reference_sequence=22;
+    business=(audio_business_contract){.schema_version=1,.revision=1,.security_required=1,.quality_locked=1};
+    for(unsigned d=0;d<2;d++) {
+        business.direction[d]=(audio_business_direction){.enabled=1,.sample_rate_hz=rate,
+            .valid_bits=(uint8_t)bits,.channels=1,.signed_samples=1,.little_endian=1,.period_count=1,
+            .period_us={10000},.preferred_period_us=10000,.deadline_us=100000,.playout_target_us=60000,.burst_sdu_limit=1};
+        input.source[d]=(audio_iob_business_source){.ready_phase_us=250,.submit_us=3000,.host_us=3000,.producer_cutoff_us=-1000};
+    }
+}
+static void run(void)
+{
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK && state.busy);
+    assert(ws63_radio_planner_finish(&state,7,input.snapshot.configuration_epoch,10500,1)==AUDIO_OK && !state.busy);
+}
+int main(void)
+{
+    for(unsigned role=0;role<2;role++) {
+        setup(role);ws63_radio_review_input saved_input=input;audio_business_contract saved_business=business;run();
+        assert(!memcmp(&input,&saved_input,sizeof(input)) && !memcmp(&business,&saved_business,sizeof(business)));
+        ws63_radio_review_record *r=&state.records[0];
+#ifdef WS63_AUDIO_PCM_PSK4M
+        unsigned row=1;const unsigned reservation=5875u+role*500u;
+#else
+        unsigned row=0;const unsigned reservation=8500u+role*500u;
+#endif
+        assert(r->rows[row].feasible==1 && r->rows[row].model_result==AUDIO_OK &&
+            r->rows[row].quote.reservation_us==reservation && r->rows[row].quote.proofs==0);
+        assert(r->fresh && !r->selected && !r->execution_authorized && state.maximum_us==500);
+        assert(r->rows[row].decision==AUDIO_ADMIT_UNKNOWN && r->snapshot.resource_epoch==9);
+        assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_STALE);
+        static ws63_radio_review_record first;first=*r;
+        for(unsigned epoch=2;epoch<=7;epoch++) {input.snapshot.configuration_epoch=epoch;business.revision=epoch;run();}
+        assert(state.reviews==7 && state.used==4 && state.omitted==3 && !memcmp(&first,&state.records[0],sizeof(first)));
+    }
+    setup(0);input.available_pdus[0]=0;run();
+    for(unsigned row=0;row<WS63_RADIO_ROWS;row++)if(state.records[0].rows[row].calls)
+        assert(!state.records[0].rows[row].feasible && state.records[0].rows[row].model_result!=AUDIO_OK);
+    setup(0);assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK);
+    assert(ws63_radio_planner_finish(&state,8,1,10500,1)==AUDIO_E_STALE && state.busy);
+    assert(ws63_radio_planner_finish(&state,7,1,110001,1)==AUDIO_E_STALE && !state.busy && !state.records[0].fresh);
+    setup(0);input.accepted.first_frame=256;
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_ARGUMENT && !state.reviews);
+#ifdef WS63_AUDIO_PCM_PSK4M
+    /* Requested stereo5ms produces two1440B SDUs/group, not a renamed mono
+     * preset. Its conditional geometry fits; current native BN1 rejects it. */
+    setup(1);business.required_bandwidth_mhz=4;
+    for(unsigned d=0;d<2;d++) {
+        business.direction[d].channels=2;business.direction[d].period_us[0]=5000;
+        business.direction[d].preferred_period_us=5000;business.direction[d].deadline_us=30000;
+        business.direction[d].playout_target_us=10000;
+    }
+    run();ws63_radio_review_row *r=&state.records[0].rows[1];
+    assert(state.records[0].rows[0].calls==0 && r->feasible==1 && r->events==2 &&
+        r->new_pdus[0]==2 && r->new_pdus[1]==2 && r->decision==AUDIO_ADMIT_NATIVE);
+    assert(r->quote.sdu_bytes[0]==1440 && r->quote.period_us[0]==5000 && r->quote.reservation_us==9750);
+    assert(!state.records[0].selected && !state.records[0].execution_authorized);
+    setup(1);business.required_bandwidth_mhz=4;
+    business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
+    run();r=&state.records[0].rows[1];
+    assert(r->feasible==1 && r->quote.sdu_bytes[0]==320 && r->quote.sdu_bytes[1]==1440 &&
+        state.budget.wire.first_sdu==1440 && state.budget.wire.second_sdu==320 && r->decision==AUDIO_ADMIT_PEER);
+    setup(0);input.limits.buffer_bytes=1450;run();assert(!state.records[0].rows[1].feasible);
+#endif
+    puts("Host-owned conditional business review: MODEL ONLY; no admission, RF, AUTO or switch acceptance");return 0;
+}

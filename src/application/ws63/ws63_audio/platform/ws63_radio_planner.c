@@ -1,0 +1,154 @@
+#include "ws63_radio_planner.h"
+#include <string.h>
+
+static audio_admit_reason rejected(audio_result r,audio_iob_business_stage stage)
+{
+    if(r==AUDIO_E_RESOURCE)return AUDIO_ADMIT_RESOURCE;
+    if(stage==AUDIO_BUSINESS_BUDGET_SERVICE)return AUDIO_ADMIT_DEADLINE;
+    if(r==AUDIO_E_STALE)return AUDIO_ADMIT_STALE;
+    if(r==AUDIO_E_ARGUMENT || r==AUDIO_E_DATA)return AUDIO_ADMIT_MALFORMED;
+    return AUDIO_ADMIT_CAPACITY;
+}
+static audio_result margin(const ws63_radio_review_input *in,unsigned d,uint16_t *out)
+{
+    const audio_iob_wire *a=&in->accepted;
+    uint32_t pdu=d?a->second_pdu:a->first_pdu;
+    if(pdu>2047 || pdu+in->limits.mic_bytes>2047)return AUDIO_E_DATA;
+    audio_iob_direction phy={.frame=(uint8_t)(d?a->second_frame:a->first_frame),
+        .bandwidth=(uint8_t)(d?a->second_bw:a->first_bw),.pilot=(uint8_t)(d?a->second_pilot:a->first_pilot),
+        .crc_type=(uint8_t)(d?a->second_crc_type:a->first_crc_type),
+        .feedback=(uint8_t)(d?a->second_feedback:a->first_feedback),
+        .pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+in->limits.mic_bytes)};
+    uint32_t time=0;audio_result r=audio_ws63_radio_airtime(NULL,&phy,&time);
+    if(r!=AUDIO_OK)return r;
+    uint64_t minimum=((uint64_t)time+(d?a->inter_us:a->intra_us)+124u)/125u;
+    uint32_t actual=d?a->second_max_time:a->first_max_time;
+    if(actual<minimum || actual-minimum>UINT16_MAX)return AUDIO_E_DATA;
+    *out=(uint16_t)(actual-minimum);return AUDIO_OK;
+}
+static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radio_query *q,audio_radio_quote *quote)
+{
+    ws63_radio_planner *p=user;const ws63_radio_review_input *in=&p->input;
+    unsigned index=q->candidate->id-1u;
+    if(index>=WS63_RADIO_ROWS)return AUDIO_ADMIT_MALFORMED;
+    ws63_radio_review_row *row=&p->current->rows[index];++row->calls;
+    const audio_iob_wire *a=&in->accepted;p->trial=*a;
+    unsigned kind=index;
+    p->trial.first_frame=p->trial.second_frame=kind?1u:0u;
+    p->trial.first_bw=p->trial.second_bw=kind?2u:0u;
+    p->trial.first_pilot=p->trial.second_pilot=kind?2u:3u;
+    /* Recompute the PDU ceiling from THIS query and the accepted headroom
+     * policy; then rerun complete airtime. No scaling of old slot counts. */
+    for(unsigned d=0;d<2;d++) {
+        unsigned logical=d?1u-in->first_direction:in->first_direction;
+        const audio_business_period *b=&q->business->direction[logical].period[q->period_index[logical]];
+        uint32_t old_sdu=d?a->second_sdu:a->first_sdu,old_pdu=d?a->second_pdu:a->first_pdu;
+        if(old_pdu<old_sdu)return AUDIO_ADMIT_NATIVE; /* current accepted path is unfragmented */
+        uint64_t size=(uint64_t)b->sdu_bytes+old_pdu-old_sdu;
+        if(size>in->limits.max_pdu)size=in->limits.max_pdu;
+        if(d)p->trial.second_pdu=(uint32_t)size;else p->trial.first_pdu=(uint32_t)size;
+    }
+    p->trial.events=1;p->trial.first_new_packets=p->trial.second_new_packets=15;
+    audio_iob_business_request request={.query=q,.profile=&p->trial,.limits=in->limits,.parent=in->parent,
+        .first_direction=in->first_direction,.max_events=15};
+    memcpy(request.source,in->source,sizeof(request.source));
+    memcpy(request.available_new_pdus,in->available_pdus,sizeof(request.available_new_pdus));
+    memcpy(request.available_sdu_slots,in->available_sdus,sizeof(request.available_sdu_slots));
+    audio_iob_business_error error={0};audio_result r=margin(in,0,&request.extra_ticks[0]);
+    if(r==AUDIO_OK)r=margin(in,1,&request.extra_ticks[1]);
+    if(r==AUDIO_OK)r=audio_iob_business_measure(&request,&p->workspace,&p->budget,&error);
+    else error.stage=AUDIO_BUSINESS_BUDGET_AIRTIME;
+    audio_admit_reason decision=rejected(r,error.stage);
+    if(r==AUDIO_OK) {
+        const audio_iob_business_budget *b=&p->budget;
+        *quote=(audio_radio_quote){.planner_version=1,.evidence_id=AUDIO_WS63_RADIO_CATALOG_VERSION,
+            .business_revision=b->business_revision,.candidate_id=b->candidate_id,.candidate_version=b->candidate_version,
+            .snapshot=b->snapshot,.reservation_us=(uint32_t)b->parent.reservation_ticks*125u+
+                in->limits.parent_reserved_us+in->limits.guard_us,.horizon_us=b->wire.group_interval*125u,
+            .proofs=0}; /* conditional arithmetic does not certify execution */
+        decision=AUDIO_ADMIT_UNKNOWN; /* declared bounds/peak leases are NOT verified */
+        for(unsigned d=0;d<2;d++) {
+            unsigned logical=d?1u-in->first_direction:in->first_direction;
+            const audio_iob_service_direction *s=&b->service.direction[d];
+            if(s->max_ready_to_consume_us>UINT32_MAX)return AUDIO_ADMIT_DEADLINE;
+            quote->period_us[logical]=d?b->wire.second_period_us:b->wire.first_period_us;
+            quote->sdu_bytes[logical]=d?b->wire.second_sdu:b->wire.first_sdu;
+            quote->ready_to_consume_bound_us[logical]=(uint32_t)s->max_ready_to_consume_us;
+            if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1)decision=AUDIO_ADMIT_NATIVE;
+        }
+        if(decision==AUDIO_ADMIT_UNKNOWN && quote->sdu_bytes[0]>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
+        /* Existing accepted PHY/configuration is the ONLY known peer scope. */
+        if(decision==AUDIO_ADMIT_UNKNOWN && (b->wire.first_frame!=a->first_frame ||
+           b->wire.first_bw!=a->first_bw || b->wire.first_pilot!=a->first_pilot ||
+           b->wire.first_sdu!=a->first_sdu || b->wire.second_sdu!=a->second_sdu ||
+           b->wire.first_period_us!=a->first_period_us || b->wire.second_period_us!=a->second_period_us))
+            decision=AUDIO_ADMIT_PEER;
+        ++row->feasible;
+    }
+    if(row->calls==1 || (r==AUDIO_OK && row->feasible==1)) {
+        row->model_result=r;row->error=error;row->decision=decision;
+        if(r==AUDIO_OK) {
+            row->quote=*quote;row->frame_us[0]=p->budget.frame_us[0];row->frame_us[1]=p->budget.frame_us[1];
+            row->first_ticks=(uint16_t)p->budget.wire.first_max_time;row->second_ticks=(uint16_t)p->budget.wire.second_max_time;
+            row->event_ticks=(uint16_t)p->budget.wire.event_interval;row->events=(uint8_t)p->budget.wire.events;
+            row->new_pdus[0]=(uint8_t)p->budget.wire.first_new_packets;row->new_pdus[1]=(uint8_t)p->budget.wire.second_new_packets;
+        }
+    }
+    return decision;
+}
+audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_review_input *in,
+    const audio_business_contract *business)
+{
+    if(!p || !in || !business || in->first_direction>1 || !in->snapshot.peer_epoch ||
+       !in->snapshot.configuration_epoch || in->limits.user || in->limits.airtime!=audio_ws63_radio_airtime)
+        return AUDIO_E_ARGUMENT;
+    if(p->busy)return AUDIO_E_CONTEXT;
+    uint8_t encoded[AUDIO_IOB_WIRE_MAX];size_t length=0;
+    audio_result checked=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&in->accepted,encoded,sizeof(encoded),&length);
+    if(checked!=AUDIO_OK)return checked; /* validate before narrowing direction fields */
+    if((p->generation && p->generation!=in->snapshot.peer_epoch) || in->snapshot.configuration_epoch<=p->last_epoch)
+        return AUDIO_E_STALE;
+    if(p->reviews==UINT32_MAX)return AUDIO_E_RESOURCE;
+    p->busy=1;p->input=*in;p->generation=in->snapshot.peer_epoch;p->last_epoch=in->snapshot.configuration_epoch;++p->reviews;
+    p->current=p->used<WS63_RADIO_REVIEWS?&p->records[p->used++]:&p->discard;
+    if(p->current==&p->discard)++p->omitted;
+    ws63_radio_review_record *record=p->current;memset(record,0,sizeof(*record));
+    for(unsigned i=0;i<WS63_RADIO_ROWS;i++) {
+        record->rows[i].model_result=AUDIO_E_BUSY;record->rows[i].decision=AUDIO_ADMIT_UNKNOWN;
+    }
+    record->business=*business;record->input=*in;record->snapshot=in->snapshot;record->reference_sequence=in->reference_sequence;
+    record->group_ticks=in->accepted.group_interval;record->phase_us=in->parent.phase_us;
+    record->anchor_us=in->accepted.anchor_delay_us;record->reference_us=in->accepted.reference_delay_us;
+    audio_radio_candidate candidates[2];size_t count=0;
+    for(unsigned kind=0;kind<2;kind++) {
+        audio_iob_direction d={.frame=(uint8_t)(kind?1:0),.bandwidth=(uint8_t)(kind?2:0),
+            .pilot=(uint8_t)(kind?2:3),.crc_type=0};audio_ws63_radio_kind mode;
+        if(audio_ws63_radio_resolve(&d,&mode)!=AUDIO_OK)continue;
+        unsigned evidence=AUDIO_RADIO_STANDARD|AUDIO_RADIO_NATIVE;
+        if(in->accepted.first_frame==d.frame && in->accepted.second_frame==d.frame &&
+           in->accepted.first_bw==d.bandwidth && in->accepted.second_bw==d.bandwidth &&
+           in->accepted.first_pilot==d.pilot && in->accepted.second_pilot==d.pilot)evidence|=AUDIO_RADIO_PEER;
+        candidates[count++]=(audio_radio_candidate){kind+1u,AUDIO_WS63_RADIO_CATALOG_VERSION,(uint8_t)(kind?4:1),(uint8_t)evidence};
+    }
+    audio_radio_policy policy={.version=1,.allowed_bandwidths=7,.include_unverified=1};
+    record->count=(uint8_t)count;
+    record->result=audio_radio_review(business,candidates,count,&policy,&in->snapshot,in->snapshot.captured_us,
+        ws63_radio_candidate_query,p,&p->selection);
+    if(record->result==AUDIO_OK) {
+        for(unsigned i=0;i<count;i++)record->decisions[i]=p->selection.candidate[i];
+        record->selected=p->selection.selected;record->execution_authorized=p->selection.execution_authorized;
+    }
+    /* No pointer to caller-owned input/business survives this call. */
+    return record->result;
+}
+audio_result ws63_radio_planner_finish(ws63_radio_planner *p,uint32_t generation,uint32_t epoch,uint64_t end,int fresh)
+{
+    if(!p || !p->busy || !p->current)return AUDIO_E_STATE;
+    if(generation!=p->generation || epoch!=p->last_epoch)return AUDIO_E_STALE;
+    ws63_radio_review_record *r=p->current;r->finished_us=end;
+    r->fresh=(uint8_t)(fresh && end>=r->snapshot.captured_us && end<=r->snapshot.valid_until_us);
+    if(end>=r->snapshot.captured_us && end-r->snapshot.captured_us>p->maximum_us)
+        p->maximum_us=end-r->snapshot.captured_us;
+    if(!r->fresh){r->selected=r->execution_authorized=0;r->result=AUDIO_E_STALE;}
+    p->current=NULL;p->busy=0;return r->result;
+}

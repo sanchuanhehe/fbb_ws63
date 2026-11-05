@@ -43,6 +43,9 @@ int main(void)
         }
         g_em_gle_tx_buff_data_size=minimum;
         assert(ws63_native_tx_open(1,11,size)==AUDIO_OK);
+        ws63_native_tx_capacity capacity;
+        assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_OK &&
+            capacity.maximum_sdu==size && capacity.buffer_bytes==size+AUDIO_WS63_MIC_BYTES && capacity.free==2);
         /* Full PCM copy must not alter the next block or our two head bytes. */
         uint8_t data[AUDIO_MAX_SDU];memset(data,0x63,sizeof(data));
         memset(ws63_test_em+512,0xa5,2u*minimum);

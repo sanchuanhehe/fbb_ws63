@@ -577,6 +577,75 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
     if(s->work.opcode==AUDIO_AS_START)s->rx_started_generation=s->stream_generation;
     s->working=0;return AUDIO_OK;
     }
+static __attribute__((noinline)) void review_business(ws63_service_channel *s,const ws63_iob_parent *parent)
+{
+    ws63_radio_planner *planner=&s->radio_planner;
+    if(planner->last_epoch==s->work.epoch)return;
+    audio_result r=AUDIO_OK;
+    {
+    ws63_native_tx_capacity before,after;ws63_native_stats rx_before,rx_after;
+    r=ws63_native_tx_capacity_get(s->native.handle,s->generation,&before);
+    if(r!=AUDIO_OK)goto unavailable;
+    ws63_native_iob_stats(&rx_before);
+    if(rx_before.used>AUDIO_RX_SLOTS || s->rx.stats.used>AUDIO_RX_SLOTS) {r=AUDIO_E_DATA;goto unavailable;}
+    ws63_radio_review_input *in=&s->radio_input;memset(in,0,sizeof(*in));
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now>UINT64_MAX-100000u || parent->reference.interval_ticks>UINT16_MAX) {r=AUDIO_E_DATA;goto unavailable;}
+    in->accepted=s->native.wire;
+    in->snapshot=(audio_radio_snapshot){s->generation,s->work.epoch,s->work.epoch,now,now+100000u};
+    if(in->snapshot.valid_until_us>s->deadline_us)in->snapshot.valid_until_us=s->deadline_us;
+    in->reference_sequence=parent->reference.sequence;in->tx_maximum_sdu=before.maximum_sdu;
+    in->first_direction=s->role?1u:0u;
+    unsigned tx=s->role?1u:0u,receive=1u-tx;
+    in->available_pdus[tx]=in->available_sdus[tx]=before.free;
+    in->available_pdus[receive]=(uint8_t)(AUDIO_RX_SLOTS-rx_before.used);
+    in->available_sdus[receive]=(uint8_t)(AUDIO_RX_SLOTS-s->rx.stats.used);
+    uint32_t busy=parent->duration_88_ticks>parent->duration_92_ticks?parent->duration_88_ticks:parent->duration_92_ticks;
+    if(busy>UINT16_MAX) {r=AUDIO_E_DATA;goto unavailable;}
+    in->limits=(audio_iob_limits){.airtime=audio_ws63_radio_airtime,.max_sdu=AUDIO_MAX_SDU,
+        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=before.buffer_bytes,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+        .frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,.bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,
+        .pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,.crc_mask=1,.parent_reserved_us=busy*125u,
+        .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
+    /* Reuse the actual accepted preflight phase, not unsigned modulo of an
+     * already-past instant (the30bit wrap is not a multiple of parent period). */
+    in->parent=(audio_iob_parent_window){.group_ticks=(uint16_t)in->accepted.group_interval,
+        .parent_ticks=(uint16_t)parent->reference.interval_ticks,.parent_busy_ticks=(uint16_t)busy,
+        .advance_ticks=(uint16_t)(s->role?4u:0u),.phase_us=s->native.plan.phase_us,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+#ifdef WS63_AUDIO_PCM_SECURE
+    in->security_ready=(uint8_t)(ws63_native_iob_secure(s->native.handle,s->generation)==AUDIO_OK);
+#endif
+    audio_business_contract *business=&s->radio_business;memset(business,0,sizeof(*business));
+    business->schema_version=1;business->revision=s->work.epoch;business->quality_locked=1;
+    business->security_required=AUDIO_WS63_MIC_BYTES?1u:0u;
+    for(unsigned d=0;d<2;d++) {
+        const audio_as_configuration *a=&s->work.ap[d];
+        /* Explicit baseline observer contract, not a new QoS inference or the
+         * final stereo5ms/30ms target. No advertised capability is expanded. */
+        business->direction[d]=(audio_business_direction){.enabled=1,.sample_rate_hz=a->format.sample_rate_hz,
+            .valid_bits=a->format.bits,.channels=a->format.channels,.signed_samples=1,.little_endian=1,
+            .period_count=1,.period_us={a->format.interval_us},.preferred_period_us=a->format.interval_us,
+            .deadline_us=100000,.playout_target_us=(uint32_t)a->qos.buffer_ms*1000u,.burst_sdu_limit=1};
+        in->source[d]=(audio_iob_business_source){.ready_phase_us=250,.submit_us=3000,.host_us=3000,
+            .producer_cutoff_us=-1000}; /* declared/ideal-clock MODEL, no proof bits */
+    }
+    r=ws63_radio_planner_review(planner,in,business);
+    if(!planner->busy)goto unavailable;
+    audio_radio_reference reference;
+    int fresh=ws63_native_llcp_parent_validate(parent,&reference)==AUDIO_OK;
+    fresh &= ws63_native_tx_capacity_get(s->native.handle,s->generation,&after)==AUDIO_OK;
+    if(fresh)fresh=before.generation==after.generation && before.maximum_sdu==after.maximum_sdu &&
+        before.buffer_bytes==after.buffer_bytes && before.free==after.free && before.queued==after.queued &&
+        before.inflight==after.inflight && before.done==after.done;
+    ws63_native_iob_stats(&rx_after);fresh &= rx_before.used==rx_after.used && rx_before.queued==rx_after.queued;
+    (void)ws63_radio_planner_finish(planner,s->generation,s->work.epoch,uapi_tcxo_get_us(),fresh);
+    return; /* Shadow results NEVER choose/install or complete the service operation. */
+    }
+unavailable:
+    if(planner->unavailable!=UINT32_MAX)++planner->unavailable;
+    planner->input_error=r;
+}
 static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 {
     ws63_iob_parent p;audio_result r=ws63_native_llcp_parent(s->acb,s->generation,&p);
@@ -630,6 +699,8 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     }
     r=receive_init(s,s->generation);
     if(r!=AUDIO_OK)return fail(s,r);
+    review_business(s,&p);
+    if(uapi_tcxo_get_us()>=s->deadline_us)return fail(s,AUDIO_E_TIMEOUT);
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE

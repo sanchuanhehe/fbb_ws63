@@ -1,0 +1,100 @@
+"""Synthetic counterexamples; these fixtures are not hardware evidence."""
+import unittest
+from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review
+from pcm_profile import expected_wire, campaign_profile
+from test_service_timing_evidence import selected_build
+
+
+def line(tag,**fields):
+    return '[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n'
+
+
+def fixture(role=0):
+    wire=expected_wire(10000,psk4m=True,pcm1440=True,logical_id=3,margin_mode='first1',service_timing=True)
+    resource=dict(slot=0,first_direction=role,tx_max=1440,buffer=1528,
+        pdus0=12 if role else 2,pdus1=2 if role else 12,sdus0=12 if role else 2,sdus1=2 if role else 12,
+        group=80,phase_us=2500,advance=role*4,anchor_us=8000,reference_us=6000,
+        source_bound_us=3000,host_bound_us=3000,clock_error_us=0,security_ready=1,
+        max_sdu=1440,max_pdu=1447,mic=4,parent_ticks=80,parent_busy=8,
+        guard_before=1000,guard_after=500,ready_phase_us=250,jitter_us=0,cutoff_us=-1000,irq=0)
+    businesses=[dict(slot=0,direction=d,enabled=1,rate=48000,bits=24,channels=1,periods=1,
+        p0=10000,p1=0,p2=0,p3=0,deadline_us=100000,sink_us=60000,bandwidth=0,security=1,irq=0) for d in range(2)]
+    quote=dict(period0=10000,period1=10000,bytes0=1440,bytes1=1440,frame0_us=1404,frame1_us=1404,
+        first=14,second=13,event=27,nse=1,bn0=1,bn1=1,reserve_us=5875+role*500,horizon_us=10000,
+        bound0_us=73750,bound1_us=73750)
+    text=line('RADIO_REVIEW_SCOPE',version=1,parent=7,reviews=1,samples=1,omitted=0,unavailable=0,
+        input_error=0,busy=0,max_us=500,bounds_verified=0,execute=0,irq=0)
+    text+=line('RADIO_REVIEW',slot=0,parent=7,epoch=3,revision=3,resource=3,result=0,fresh=1,reference=10,
+        start_us=10000,end_us=10500,until_us=110000,candidates=2,selected=0,execute=0,irq=0)
+    text+=line('RADIO_REVIEW_WIRE',slot=0,result=0,bytes=56,wire=wire.hex(),irq=0)
+    text+=line('RADIO_REVIEW_INPUT',**resource)
+    text+=''.join(line('RADIO_BUSINESS',**b) for b in businesses)
+    zeros={k:0 for k in quote}
+    text+=line('RADIO_REVIEW_ROW',slot=0,candidate=1,evaluated=1,admitted=0,reasons=(1<<11)|(1<<4)|(1<<3),
+        calls=1,feasible=0,model=-11,stage=6,decision=11,**zeros,proofs=0,irq=0)
+    text+=line('RADIO_REVIEW_ROW',slot=0,candidate=2,evaluated=1,admitted=0,reasons=(1<<10)|(1<<4),
+        calls=1,feasible=1,model=0,stage=0,decision=10,**quote,proofs=0,irq=0)
+    return text.encode(),wire,resource,businesses,quote
+
+
+class BusinessReview(unittest.TestCase):
+    def test_independent_complete_budget_and_role_advance(self):
+        for role in (0,1):
+            raw,wire,resource,business,quote=fixture(role)
+            self.assertEqual(calculate(decode_wire(wire.hex()),resource,business,2),quote)
+            self.assertIsNone(calculate(decode_wire(wire.hex()),resource,business,1))
+            result=business_review_observation(raw,7,role,wire)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertFalse(result['execution_authorized']);self.assertFalse(result['physical_bound_verified'])
+            self.assertFalse(result['full_acceptance'])
+
+    def test_no_admission_from_arithmetic_or_uncalibrated_bounds(self):
+        raw,wire,*_=fixture()
+        changes=[(b'proofs=0',b'proofs=31'),(b'feasible=1 model=0',b'feasible=0 model=0'),
+            (b'fresh=1',b'fresh=0'),(b'parent=7 epoch=3',b'parent=8 epoch=3'),
+            (b'resource=3',b'resource=4'),(b'bounds_verified=0',b'bounds_verified=1'),
+            (b'selected=0',b'selected=1'),(b'execute=0',b'execute=1'),(b'bound0_us=73750',b'bound0_us=60000'),
+            (b'reserve_us=5875',b'reserve_us=5375'),(b'first=14',b'first=13'),
+            (b'bytes0=1440',b'bytes0=320'),(b'host_bound_us=3000',b'host_bound_us=1000'),
+            (b'pdus0=2',b'pdus0=0'),(b'irq=0',b'irq=1'),(b'max_us=500',b'max_us=499'),
+            (b'candidate=1 evaluated=1',b'candidate=2 evaluated=1')]
+        for old,new in changes:
+            self.assertIn(old,raw)
+            self.assertFalse(business_review_observation(raw.replace(old,new,1),7,0,wire)['observation_pass'],old)
+        for tag in ('RADIO_REVIEW_SCOPE','RADIO_REVIEW','RADIO_REVIEW_WIRE','RADIO_REVIEW_INPUT','RADIO_BUSINESS','RADIO_REVIEW_ROW'):
+            row=next(l for l in raw.splitlines(keepends=True) if l.startswith(('[AUDIOCTRL] '+tag+' ').encode()))
+            for bad in (raw+row,raw.replace(row,b'',1),raw.replace(row,row.replace(b' irq=0',b' irq=0 irq=0'),1)):
+                self.assertFalse(business_review_observation(bad,7,0,wire)['observation_pass'],tag)
+
+    def test_actual_pcm_change_recomputes_count_and_resource_rejection(self):
+        _,wire,r,b,_=fixture(1);r.update(max_sdu=4095,max_pdu=2043,buffer=2047)
+        for d in b:d.update(channels=2,p0=5000,deadline_us=30000,sink_us=10000)
+        q=calculate(decode_wire(wire.hex()),r,b,2)
+        self.assertIsNotNone(q);self.assertEqual((q['bytes0'],q['bytes1'],q['bn0'],q['bn1'],q['nse']),(1440,1440,2,2,2))
+        self.assertEqual(q['reserve_us'],9750)
+        r['pdus1']=1;self.assertIsNone(calculate(decode_wire(wire.hex()),r,b,2))
+        r['pdus1']=2;r['buffer']=1450;self.assertIsNone(calculate(decode_wire(wire.hex()),r,b,2))
+
+    def test_revisions_require_exact_types_and_pair(self):
+        b=dict(selected_build(),radio_business_review_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for version in (True,2,0,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,radio_business_review_version=version)})
+
+    def test_actual_link_edges_required_not_symbol_presence(self):
+        def fn(name,calls):
+            return '100 <'+name+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{call}>\n' for i,call in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        edges={'work_open':['review_business'], 'review_business':['ws63_native_tx_capacity_get']*2+
+            ['ws63_radio_planner_review','ws63_native_llcp_parent_validate','ws63_radio_planner_finish'],
+            'ws63_native_tx_capacity_get':[], 'ws63_radio_planner_review':['audio_radio_review'],
+            'audio_radio_review':['evaluate'],'evaluate':[],
+            'ws63_radio_candidate_query':['audio_iob_business_measure'],'audio_iob_business_measure':[],
+            'ws63_radio_planner_finish':[],'radio_review_report':['radio_review_wire'],'radio_review_wire':[]}
+        assembly=''.join(fn(n,c) for n,c in edges.items())
+        self.assertTrue(all(linked_business_review(assembly)['checks'].values()))
+        for bad in (assembly.replace('<audio_iob_business_measure>\n','<missing>\n',1),
+                    assembly.replace('1f0: 8082 ret','1f0: 00000000 jal ra,800 <malloc>',3)):
+            with self.assertRaises(ValueError):linked_business_review(bad)
+
+
+if __name__=='__main__':unittest.main()

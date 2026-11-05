@@ -50,9 +50,9 @@ static int better(const audio_business_plan *p,const audio_radio_quote *a,const 
     for(unsigned d=0;d<2;d++)if(a->period_us[d]!=b->period_us[d])return a->period_us[d]<b->period_us[d];
     return 0;
 }
-audio_result audio_radio_select(const audio_business_contract *c,const audio_radio_candidate *candidates,
+static audio_result evaluate(const audio_business_contract *c,const audio_radio_candidate *candidates,
     size_t count,const audio_radio_policy *policy,const audio_radio_snapshot *snapshot,uint64_t now,
-    audio_radio_planner planner,void *context,audio_radio_selection *out)
+    audio_radio_planner planner,void *context,audio_radio_selection *out,int review)
 {
     if(!c || !out || !policy || !snapshot || !planner || count>AUDIO_RADIO_CANDIDATES ||
        (count && !candidates) || !policy->version || !policy->allowed_bandwidths ||
@@ -80,7 +80,17 @@ audio_result audio_radio_select(const audio_business_contract *c,const audio_rad
         else if(!(a->evidence&AUDIO_RADIO_BENCH) && !policy->include_unverified)reason=AUDIO_ADMIT_UNVERIFIED;
         else if(!(policy->allowed_bandwidths&a->bandwidth_mhz) ||
                 (c->required_bandwidth_mhz && c->required_bandwidth_mhz!=a->bandwidth_mhz))reason=AUDIO_ADMIT_BANDWIDTH;
-        if(reason!=AUDIO_ADMIT_OK){cr->reasons=1u<<(unsigned)reason;continue;}
+        uint32_t missing=0;
+        if(review && (reason==AUDIO_ADMIT_OK || reason==AUDIO_ADMIT_NATIVE || reason==AUDIO_ADMIT_PEER || reason==AUDIO_ADMIT_UNVERIFIED)) {
+            if(!(a->evidence&AUDIO_RADIO_NATIVE))missing|=1u<<AUDIO_ADMIT_NATIVE;
+            if(!(a->evidence&AUDIO_RADIO_PEER))missing|=1u<<AUDIO_ADMIT_PEER;
+            if(!(a->evidence&AUDIO_RADIO_BENCH))missing|=1u<<AUDIO_ADMIT_UNVERIFIED;
+            reason=(!(policy->allowed_bandwidths&a->bandwidth_mhz) ||
+                (c->required_bandwidth_mhz && c->required_bandwidth_mhz!=a->bandwidth_mhz))?
+                AUDIO_ADMIT_BANDWIDTH:AUDIO_ADMIT_OK;
+        }
+        cr->reasons=missing;
+        if(reason!=AUDIO_ADMIT_OK){cr->reasons|=1u<<(unsigned)reason;continue;}
         unsigned n0=business.direction[0].period_count,n1=business.direction[1].period_count;
         if(!n0)n0=1;
         if(!n1)n1=1;
@@ -91,6 +101,7 @@ audio_result audio_radio_select(const audio_business_contract *c,const audio_rad
             if((unsigned)reason>=AUDIO_ADMIT_REASON_COUNT)reason=AUDIO_ADMIT_MALFORMED;
             if(reason==AUDIO_ADMIT_OK)reason=check(&query,&quote);
             if(reason!=AUDIO_ADMIT_OK){cr->reasons|=1u<<(unsigned)reason;continue;}
+            if(missing)continue; /* diagnostic evaluation cannot grant evidence */
             cr->admitted++;
             if(!s.selected || better(&business,&quote,&s.choice)) {
                 s.selected=1;s.choice=quote;s.needs_bench_validation=(uint8_t)!(a->evidence&AUDIO_RADIO_BENCH);
@@ -98,4 +109,15 @@ audio_result audio_radio_select(const audio_business_contract *c,const audio_rad
         }
     }
     *out=s;return AUDIO_OK;
+}
+audio_result audio_radio_select(const audio_business_contract *c,const audio_radio_candidate *candidates,
+    size_t count,const audio_radio_policy *policy,const audio_radio_snapshot *snapshot,uint64_t now,
+    audio_radio_planner planner,void *context,audio_radio_selection *out)
+{ return evaluate(c,candidates,count,policy,snapshot,now,planner,context,out,0); }
+audio_result audio_radio_review(const audio_business_contract *c,const audio_radio_candidate *candidates,
+    size_t count,const audio_radio_policy *policy,const audio_radio_snapshot *snapshot,uint64_t now,
+    audio_radio_planner planner,void *context,audio_radio_selection *out)
+{
+    if(!policy || policy->include_unverified!=1)return AUDIO_E_ARGUMENT;
+    return evaluate(c,candidates,count,policy,snapshot,now,planner,context,out,1);
 }

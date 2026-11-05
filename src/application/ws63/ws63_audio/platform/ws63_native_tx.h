@@ -83,6 +83,17 @@ typedef struct {
     uint64_t descriptor_base,wire_base;
     uint8_t counter_used,new_packets,batch_high;
 } ws63_native_tx_stats;
+typedef struct {
+    uint32_t generation;
+    uint16_t maximum_sdu,buffer_bytes;
+    uint8_t free,queued,inflight,done,paused;
+} ws63_native_tx_capacity;
+/* Owning task only, two-slot read-only snapshot of ACTUALLY reserved storage.
+ * buffer_bytes is the minimum usable data region after address alignment and
+ * includes any MIC space; maximum_sdu is this open path's payload limit.
+ * No allocation, credit consumption, retirement or lease. DONE is owned until
+ * take. Failure leaves output unchanged; not a cross-group resource proof. */
+audio_result ws63_native_tx_capacity_get(uint16_t,uint32_t,ws63_native_tx_capacity *);
 audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
 /* Optional one-shot local eligibility gate, before any submit. Does not alter
  * negotiated radio anchors or create PCM; caller must submit already generated

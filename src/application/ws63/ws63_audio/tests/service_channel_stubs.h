@@ -61,6 +61,15 @@ audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
     if(refresh_parent_time)parent.reference.observed_us=now+parent_reference_future;
     *p=parent;p->reference.generation=g;return AUDIO_OK;
 }
+audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
+{ assert(!irq && tid==15 && p);*r=p->reference;return parent_alive?AUDIO_OK:AUDIO_E_STATE; }
+#ifndef WS63_TEST_CUSTOM_IOB_STATS
+void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
+#endif
+#ifdef WS63_AUDIO_PCM_SECURE
+audio_result ws63_native_iob_secure(uint16_t h,uint32_t generation)
+{ assert(!irq && tid==15 && h==3 && generation);return AUDIO_OK; }
+#endif
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
 { assert(!a && op==AUDIO_IOB_ESTABLISH);if(send_result)return send_result;++sends;sent=*w;return AUDIO_OK; }
 audio_result ws63_native_llcp_reject(uint16_t a,uint16_t op,uint8_t reason)
@@ -80,7 +89,7 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
 {
     assert(!c->owned && epoch>c->epoch && w->first_sdu==test_sdu && p->reference.generation);
     ++opens;*c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.epoch=epoch,
-        .generation=p->reference.generation,.handle=3,.wire=*w};return AUDIO_OK;
+        .generation=p->reference.generation,.handle=3,.wire=*w,.plan={.phase_us=2500}};return AUDIO_OK;
 }
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
@@ -103,6 +112,14 @@ audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t
 }
 audio_result ws63_native_tx_open(uint16_t h,uint32_t g,uint16_t n)
 { assert(h==3 && g && n==test_sdu);++tx_opens;if(tx_result)return tx_result;tx_live=1;tx_paused=0;return AUDIO_OK; }
+audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t g,ws63_native_tx_capacity *out)
+{
+    assert(!irq && tid==15 && h==3 && g && out);
+    if(!tx_live)return AUDIO_E_STATE;
+    *out=(ws63_native_tx_capacity){.generation=g,.maximum_sdu=test_sdu,.buffer_bytes=(uint16_t)(test_sdu+11u),
+        .free=(uint8_t)(2u-(unsigned)tx_inflight-(unsigned)tx_done),.inflight=(uint8_t)tx_inflight,
+        .done=(uint8_t)tx_done,.paused=(uint8_t)tx_paused};return AUDIO_OK;
+}
 audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *out)
 {
     assert(h==3 && g && out);

@@ -74,4 +74,12 @@ typedef struct {
 audio_result audio_radio_select(const audio_business_contract *,
     const audio_radio_candidate *,size_t,const audio_radio_policy *,
     const audio_radio_snapshot *,uint64_t now_us,audio_radio_planner,void *,audio_radio_selection *);
+/* Explicit shadow review. Requires include_unverified=1 and invokes the pure
+ * planner even when native/peer/bench evidence is missing, to retain capacity
+ * and deadline diagnostics. Missing evidence AND ALL proof gates still prevent
+ * admission; execution_authorized remains zero. Standard/bandwidth gates stay
+ * hard. Never use this as permission to install or change a live link. */
+audio_result audio_radio_review(const audio_business_contract *,
+    const audio_radio_candidate *,size_t,const audio_radio_policy *,
+    const audio_radio_snapshot *,uint64_t now_us,audio_radio_planner,void *,audio_radio_selection *);
 #endif

@@ -1,0 +1,67 @@
+#ifndef WS63_RADIO_PLANNER_H
+#define WS63_RADIO_PLANNER_H
+#include "audio_iob_business.h"
+#include "audio_ws63_profile.h"
+
+#define WS63_RADIO_REVIEWS 4u
+#define WS63_RADIO_ROWS 2u
+/* Value-only input from the serialized Host owner AFTER actual reservation.
+ * Local TX and RX capacities are distinct; neither is a remote credit or a
+ * cross-group lease. Source/Host bounds below remain DECLARED/uncalibrated. */
+typedef struct {
+    audio_iob_wire accepted;
+    audio_iob_limits limits; /* user=NULL, shared catalog oracle only */
+    audio_iob_parent_window parent;
+    audio_radio_snapshot snapshot;
+    audio_iob_business_source source[2]; /* local TX, local RX */
+    uint32_t reference_sequence;
+    uint16_t tx_maximum_sdu;
+    uint8_t available_pdus[2],available_sdus[2]; /* radio order */
+    uint8_t first_direction,security_ready;
+} ws63_radio_review_input;
+typedef struct {
+    uint32_t calls,feasible;
+    audio_result model_result;
+    audio_iob_business_error error;
+    audio_radio_quote quote; /* first feasible, otherwise first rejected */
+    uint32_t frame_us[2];
+    uint16_t first_ticks,second_ticks,event_ticks;
+    uint8_t events,new_pdus[2];
+    audio_admit_reason decision;
+} ws63_radio_review_row;
+typedef struct {
+    audio_business_contract business;
+    ws63_radio_review_input input;
+    audio_radio_snapshot snapshot;
+    ws63_radio_review_row rows[WS63_RADIO_ROWS];
+    audio_radio_candidate_report decisions[WS63_RADIO_ROWS];
+    uint64_t finished_us;
+    uint32_t reference_sequence,group_ticks,phase_us,anchor_us,reference_us;
+    audio_result result;
+    uint8_t count,selected,execution_authorized,fresh;
+} ws63_radio_review_record;
+/* One channel-owned workspace, no global scratch or retained caller pointers.
+ * First4 records survive all OPENs on that parent; later attempts are counted.
+ * No install, allocator, clock read, callbacks or device access here. */
+typedef struct {
+    ws63_radio_review_input input;
+    audio_iob_business_workspace workspace;
+    audio_iob_business_budget budget;
+    audio_iob_wire trial;
+    audio_radio_selection selection;
+    ws63_radio_review_record records[WS63_RADIO_REVIEWS],discard;
+    ws63_radio_review_record *current;
+    uint64_t maximum_us;
+    uint32_t generation,reviews,omitted,last_epoch,unavailable;
+    audio_result input_error;
+    uint8_t used,busy;
+} ws63_radio_planner;
+/* Explicit shadow review with unchanged ALL-proof/evidence admission gates.
+ * Caller holds the channel's owning-Host/busy guard, immutable input and
+ * business; all inputs and planner storage must be disjoint. */
+audio_result ws63_radio_planner_review(ws63_radio_planner *,const ws63_radio_review_input *,
+    const audio_business_contract *);
+/* Complete the same review after a fresh parent/resource recheck. A stale or
+ * backward snapshot is reported, never silently upgraded to a live quote. */
+audio_result ws63_radio_planner_finish(ws63_radio_planner *,uint32_t,uint32_t,uint64_t,int fresh);
+#endif

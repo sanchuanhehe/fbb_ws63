@@ -139,6 +139,13 @@ static void pause_resume(void)
     uint8_t data[320];memset(data,0x63,sizeof(data));
     live=present=1;clock_us=100000;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_capacity capacity,saved;memset(&saved,0xa5,sizeof(saved));capacity=saved;
+    assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_OK && capacity.generation==11 &&
+        capacity.maximum_sdu==320 && capacity.buffer_bytes==640 && capacity.free==2 &&
+        !capacity.queued && !capacity.inflight && !capacity.done);
+    capacity=saved;assert(ws63_native_tx_capacity_get(1,12,&capacity)==AUDIO_E_STALE && !memcmp(&capacity,&saved,sizeof(saved)));
+    tid=99;assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_E_CONTEXT);irq=0;
     unsigned allocations=alloc_calls,frees=free_calls,buffer_frees=buf_free_calls;
     assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_STATE);
     assert(ws63_native_tx_resume(1,11)==AUDIO_E_STATE);
@@ -164,6 +171,8 @@ static void pause_resume(void)
     ws63_native_tx_stats stats;ws63_native_tx_stats_get(&stats);
     assert(stats.paused && stats.inflight==1 && stats.completed==1 && !stats.queued);
     assert(stats.cancelled==1 && stats.reserved_txpd==2 && stats.reserved_buffers==2);
+    assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_OK && capacity.paused &&
+        capacity.free==0 && capacity.inflight==1 && capacity.done==1 && capacity.buffer_bytes==640);
     ws63_native_tx_result r;
     assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY);
     assert(ws63_native_tx_resume(1,11)==AUDIO_E_BUSY);

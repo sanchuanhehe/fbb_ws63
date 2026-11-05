@@ -80,6 +80,13 @@ int main(void)
         g_em_gle_tx_buff_data_offset=(uint16_t)base;live=present=1;
         memset(ws63_test_em+base,0xa5,660);
         assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+        ws63_native_tx_capacity capacity;unsigned minimum=UINT16_MAX;
+        for(unsigned n=0;n<2;n++) {
+            unsigned origin=base+330u*n+2u,delta=(4u-(origin&3u))&3u;
+            if(328u-delta<minimum)minimum=328u-delta;
+        }
+        assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_OK &&
+            capacity.buffer_bytes==minimum && capacity.maximum_sdu==320 && capacity.free==2);
         unsigned frees=buf_free_calls;
         uint8_t data[320];memset(data,0x63,sizeof(data));
         assert(ws63_native_tx_submit(1,11,1,data,320,10000)==AUDIO_OK);
