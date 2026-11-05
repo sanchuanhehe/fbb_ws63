@@ -761,6 +761,13 @@ static __attribute__((noinline)) void r1_failure_report(void)
         osal_printk("[AUDIOPCM] R1_RELAY_TIMER slot=%u generation=%u token=%u fire_token=%u fire_tid=%u fire_priority=%u fire_irq=%u notify_begin_us=%llu notify_return_us=%llu irq=0\r\n",
             i,d->generation,d->token,d->fire_token,d->fire_tid,d->fire_priority,d->fire_irq,
             (unsigned long long)d->notify_begin_us,(unsigned long long)d->notify_return_us);
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+        const ws63_kernel_context *k=&d->kernel;
+        osal_printk("[AUDIOPCM] R1_KERNEL_CONTEXT version=1 slot=%u generation=%u fire_token=%u flags=%u tid=%u priority=%u entry=%u state=%u head=%u tail=%u free=%u cb=%u handler=%u interval=%u expiry=%u in_process=%u timer_id=%u begin_us=%llu end_us=%llu irq=0\r\n",
+            i,d->fire_generation,d->fire_token,k->flags,k->tid,k->priority,k->entry,k->task_state,
+            k->head,k->tail,k->free_nodes,k->cb,k->handler,k->interval,k->expiry,k->in_process,k->timer_id,
+            (unsigned long long)k->begin_us,(unsigned long long)k->end_us);
+#endif
 #endif
     }
 }

@@ -322,6 +322,8 @@ def audit(build, out):
             if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
         # evaluate's function pointer dispatch is intentionally a separate
         # frontier. Do not invent a direct edge or a complete peak proof.
+    if 'ws63_kernel_context_read' in available:
+        budget_paths['isolated_kernel_irq_capture']=path_evidence(rows,['expired','ws63_kernel_context_read'])
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},

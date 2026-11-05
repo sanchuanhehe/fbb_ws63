@@ -167,6 +167,9 @@ def campaign_profile(expected,peer_reset=False):
     relay=[b.get('pcm_relay_budget_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in relay) or relay[0]!=relay[1] or relay[0] and not all(r1_failures):
         raise ValueError('matching explicit relay budget observations require R1 failure snapshots')
+    kernel=[b.get('pcm_kernel_context_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in kernel) or kernel[0]!=kernel[1] or kernel[0] and not all(relay):
+        raise ValueError('matching explicit pinned kernel context requires relay audits')
     review=[b.get('radio_business_review_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in review) or review[0]!=review[1]:
         raise ValueError('matching explicit Host business review revisions required')

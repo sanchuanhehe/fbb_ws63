@@ -1,6 +1,12 @@
 #ifndef WS63_NATIVE_DEADLINE_H
 #define WS63_NATIVE_DEADLINE_H
 #include "ws63_audio.h"
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+#include "ws63_kernel_context.h"
+#ifndef WS63_AUDIO_PCM_RELAY_BUDGET
+#error "Kernel context requires the relay/failure ownership audit"
+#endif
+#endif
 /* One system-lifetime lease from the already initialized timer1 fixed pool.
  * Never initializes/adapts/deinitializes shared hardware. Task-only init;
  * begin/at/cancel belong to one Host owner. IRQ only signals native_work.
@@ -25,6 +31,9 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     uint64_t notify_begin_us,notify_return_us;
     uint32_t fire_tid,fire_priority,fire_irq;
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+    ws63_kernel_context kernel;
+#endif
 #endif
 } ws63_deadline_snapshot;
 /* Task-owner atomic metadata only. Last ACCEPTED firing may be unrelated to

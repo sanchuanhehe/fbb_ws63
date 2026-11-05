@@ -170,6 +170,13 @@ class RelayBudget(unittest.TestCase):
         raw+=fn('ws63_native_work_snapshot',['LOS_TaskPriGet','LOS_TaskPriGet'])+fn('ws63_native_work_relay_read',['LOS_TaskPriGet','LOS_TaskPriGet'])
         raw+=fn('execute',['LOS_TaskPriGet'])+fn('ws63_native_work_configure',['LOS_TaskPriGet'])+fn('r1_failure_report',['ws63_native_work_relay_read'])
         self.assertTrue(all(linked_relay_budget(raw)['checks'].values()))
+        # Use distinct sorted fake instruction addresses for the expanded IRQ.
+        expired='100 <expired>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{name}>\n' for i,name in enumerate([
+            'uapi_tcxo_get_us','LOS_CurTaskIDGet','LOS_TaskPriGet','uapi_tcxo_get_us','ws63_kernel_context_read',
+            'uapi_tcxo_get_us','uapi_tcxo_get_us','ws63_native_work_notify_deadline','uapi_tcxo_get_us']))+'\n'
+        kernel=expired+raw[raw.index('100 <ws63_native_work_wait>'):]
+        self.assertTrue(all(linked_relay_budget(kernel,True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_relay_budget(kernel)
         for before,after in (('<LOS_CurTaskIDGet>','<osal_get_current_tid>'),('<LOS_EventRead>','<missing>'),
             ('<ws63_native_work_notify_deadline>','<LOS_TaskPriSet>'),('<relay_clock>','<missing>')):
             with self.assertRaises(ValueError):linked_relay_budget(raw.replace(before,after,1))

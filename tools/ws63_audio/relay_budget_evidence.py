@@ -9,9 +9,9 @@ from secure_pcm_evidence import _row
 from wake_budget_evidence import _body, _sites, _reachable, rows, r1_failure_observation
 
 
-def _irq_clock_sites(code):
+def _irq_clock_sites(code,expected=3):
     direct=_sites(code,'uapi_tcxo_get_us')
-    if len(direct)==3:return direct,[]
+    if len(direct)==expected:return direct,[]
     # GCC may outline the identical call into one final tail trampoline. It
     # must consist ONLY of that clock tail and have exactly three ra callers;
     # never count arbitrary local jumps as clocks.
@@ -20,20 +20,21 @@ def _irq_clock_sites(code):
     if address!=direct[0] or op not in ('j','j16','tail') or len(code)<2 or code[-2][1] not in ('j','j16','ret','popret'):
         return direct,[]
     calls=[a for a,op,arg in code if op=='jal' and re.fullmatch(r'ra,'+format(address,'x')+r' <expired\+0x[0-9a-f]+>',arg)]
-    if len(calls)!=3:return direct,[]
+    if len(calls)!=expected:return direct,[]
     return calls,[dict(target=address,clock=direct[0],callers=calls)]
 
 
-def linked_relay_budget(assembly):
+def linked_relay_budget(assembly,kernel_context=False):
     body=lambda name:_body(assembly,name)
     irq=body('expired');wait=body('ws63_native_work_wait')
-    clock,outlines=_irq_clock_sites(irq);notify=_sites(irq,'ws63_native_work_notify_deadline')
+    expected=5 if kernel_context else 3
+    clock,outlines=_irq_clock_sites(irq,expected);notify=_sites(irq,'ws63_native_work_notify_deadline')
     wc=_sites(wait,'relay_clock');read=_sites(wait,'LOS_EventRead')
     paths=[(a,read[0],b) for a in wc for b in wc if len(read)==1 and a!=b and
         _reachable(wait,a,read[0],{b}) and _reachable(wait,read[0],b,{a})]
     active=('expired','relay_clock','ws63_native_work_wait','ws63_native_work_snapshot','ws63_native_work_relay_read')
     checks=dict(
-        notify_clock_bracket=len(clock)==3 and len(notify)==1 and clock[0]<clock[1]<notify[0]<clock[2],
+        notify_clock_bracket=len(clock)==expected and len(notify)==1 and clock[0]<clock[-2]<notify[0]<clock[-1],
         direct_interrupted_task_getters=len(_sites(irq,'LOS_CurTaskIDGet'))==len(_sites(irq,'LOS_TaskPriGet'))==1,
         actual_wait_bracket=len(wc)==2 and len(paths)==1,
         wait_clock_is_read_only=len(_sites(body('relay_clock'),'uapi_tcxo_get_us'))==1,
@@ -43,6 +44,9 @@ def linked_relay_budget(assembly):
         no_setter_alloc_or_logging=all(not any(op=='jalr' or re.search(
             r'<[^>]*(?:TaskPriSet|set_priority|alloc|printk|fsm_event)[^>]*>',arg)
             for _,op,arg in body(n)) for n in active))
+    if kernel_context:
+        capture=_sites(irq,'ws63_kernel_context_read')
+        checks['explicit_kernel_capture_bracket']=len(clock)==5 and len(capture)==1 and clock[1]<capture[0]<clock[2]
     if not all(checks.values()):raise ValueError('relay link witness failed: '+repr(checks))
     return dict(scope='selected linked call sites, not all CFG/ROM paths or overhead bounds',
         checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)

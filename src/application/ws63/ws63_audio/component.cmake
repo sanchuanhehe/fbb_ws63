@@ -26,6 +26,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_iob_syncword.c
     ${WS63_AUDIO_DIR}/platform/ws63_platform.c
     ${WS63_AUDIO_DIR}/platform/ws63_radio_planner.c
+    ${WS63_AUDIO_DIR}/platform/ws63_kernel_context.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_clock.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
@@ -356,6 +357,16 @@ if("$ENV{WS63_AUDIO_PCM_RELAY_BUDGET}" STREQUAL "1")
     endforeach()
 endif()
 
+if("$ENV{WS63_AUDIO_PCM_KERNEL_CONTEXT}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RELAY_BUDGET}" STREQUAL "1")
+        message(FATAL_ERROR "Kernel context requires the isolated relay budget")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_KERNEL_CONTEXT=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_WRONG_KEY_ROLE}" MATCHES "^[01]$")
     if(NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
         message(FATAL_ERROR "Wrong-key experiment requires secure aligned capture")

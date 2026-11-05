@@ -3142,3 +3142,25 @@ Host business review (v1; shadow only)
   and control_campaign tools DO flash/reset as documented. Observation integrity
   is not RF capacity, verified task/clock bounds, leases, AUTO or goal acceptance.
   No queue/credit/cache/deadline increase; details docs/ws63_audio/host-business-review.md.
+
+Pinned kernel response context (isolated diagnostic, v1)
+  Add --pcm-kernel-context to an existing --pcm-relay-budget build; this does
+  NOT change priorities, radio slots, deadlines, queues or caches. Builds check
+  actual ELF FUNC boundaries, object sizes and selected global-load/offset
+  instructions before accepting this kernel ABI. Unknown versions fail closed.
+  Readout: python3 tools/ws63_audio/kernel_context_evidence.py RUN
+  Input: retained campaign/UART and the exact per-board build paths recorded in
+  campaign.json. Output: JSON with exact firing identity, capture bracket, task
+  entry and optional expiry-head handler symbolization. Zero failures is marked
+  unexercised; outside-ELF (including ROM) addresses remain unresolved.
+  The reader performs no device operations. Capture runs in the real deadline
+  IRQ as constant bounded metadata reads; reports are quiet task-only first4
+  failure records. Never dereferences handler arguments or calls the handler.
+  Dependencies: Python3, pinned SDK readelf, retained ELF/asm; models additionally
+  require Linux MAP_FIXED_NOREPLACE and Clang PIE/ASan/UBSan for an owned SRAM
+  address fixture (no physical/device memory mapping).
+  Tests: test_host.py NEW --sanitize (also --pool-1440); unittest discover -s
+  tools/ws63_audio -p test_kernel_context_evidence.py. A head may be before or
+  after callback execution: this is not a callback-duration/cause proof.
+  See docs/ws63_audio/kernel-response-context.md. Flash/campaign remain the
+  separate explicit device-mutating tools documented above.

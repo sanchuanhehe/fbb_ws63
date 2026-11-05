@@ -1,5 +1,10 @@
 # 双向时隙预算与参考控制器证据
 
+服务预算继续接入隔离kernel-context候选：只读冻结真实deadline打断的task entry，
+仅对当前SWT入口读取合法expiry头元数据；精确ELF布局门槛、216/217模型、两SDK通过。
+软件阶段尚未硬件执行，不把队列头当完整callback时长。见[kernel-response-context.md](kernel-response-context.md)；
+仍须解释完整响应/资源预算并执行真正业务初选与正常更新，goal ACTIVE。
+
 491820ae 两映射真机接入已完成：四端实际业务review独立复算一致，真实TX容量1528B、
 TX2/RX12，PSK完整预约G5875/T6375us；GFSK拒绝。snapshot→完成897～1357us，仍
 UNKNOWN/proofs0/执行0。正式RX297/297、297/300，消费291/292、291/295；G r1 late1/2、

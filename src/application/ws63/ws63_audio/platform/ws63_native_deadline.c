@@ -19,6 +19,9 @@ static struct {
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     uint64_t notify_begin_us,notify_return_us;
     uint32_t fire_tid,fire_priority,fire_irq;
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+    ws63_kernel_context kernel;
+#endif
 #endif
 #endif
     ws63_native_deadline_stats stats;
@@ -39,6 +42,11 @@ static void expired(uintptr_t token)
      * is the interrupted task, not proof of which nested IRQ blocked relay. */
     deadline.fire_tid=LOS_CurTaskIDGet();deadline.fire_priority=LOS_TaskPriGet(deadline.fire_tid);
     deadline.fire_irq=(uint32_t)!!osal_in_interrupt();
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+    uint64_t context_begin=uapi_tcxo_get_us();
+    ws63_kernel_context_read(deadline.fire_tid,deadline.fire_priority,&deadline.kernel);
+    deadline.kernel.begin_us=context_begin;deadline.kernel.end_us=uapi_tcxo_get_us();
+#endif
 #endif
 #endif
     if(now<deadline.due)++deadline.stats.early;
@@ -153,6 +161,9 @@ audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
         ,.notify_begin_us=deadline.notify_begin_us,.notify_return_us=deadline.notify_return_us,
         .fire_tid=deadline.fire_tid,.fire_priority=deadline.fire_priority,.fire_irq=deadline.fire_irq
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+        ,.kernel=deadline.kernel
+#endif
 #endif
     };
     osal_irq_restore(key);return r;

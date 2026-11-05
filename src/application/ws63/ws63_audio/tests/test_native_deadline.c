@@ -14,6 +14,13 @@ static uintptr_t argument;
 uint32_t LOS_CurTaskIDGet(void){assert(depth && irq);return (uint32_t)tid;}
 uint16_t LOS_TaskPriGet(uint32_t id){assert(depth && irq && id==(uint32_t)tid);return 11;}
 #endif
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+void ws63_kernel_context_read(uint32_t id,uint32_t priority,ws63_kernel_context *out)
+{
+    assert(depth && irq && id==(uint32_t)tid && priority==11);
+    *out=(ws63_kernel_context){.flags=WS63_KERNEL_TASK,.tid=id,.priority=priority,.entry=0x240000};
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static unsigned observations;
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
@@ -67,6 +74,10 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     assert(snapshot.fire_tid==15 && snapshot.fire_priority==11 && snapshot.fire_irq==1 &&
         snapshot.notify_begin_us==now && snapshot.notify_return_us==now);
+#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+    assert(snapshot.kernel.flags==WS63_KERNEL_TASK && snapshot.kernel.tid==15 &&
+        snapshot.kernel.priority==11 && snapshot.kernel.begin_us==now && snapshot.kernel.end_us==now);
+#endif
 #endif
     tid=9;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);tid=15;
     assert(!memcmp(&snapshot,&saved,sizeof(snapshot)));
