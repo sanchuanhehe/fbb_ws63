@@ -864,10 +864,28 @@ static __attribute__((noinline)) void radio_lease_report(unsigned slot,unsigned 
         (unsigned long long)lease->native.longest_hold_us,(unsigned long long)lease->public_tx.longest_hold_us,
         lease->native.witness_phase_us,lease->public_tx.witness_phase_us,lease->native.fits,lease->public_tx.fits);
 }
+static __attribute__((noinline)) void radio_rx_pool_report(unsigned slot,unsigned candidate,unsigned layer,
+    unsigned capacity,unsigned unavailable,const audio_iob_resource_budget *budget)
+{
+    osal_printk("[AUDIOCTRL] RADIO_RX_POOL slot=%u candidate=%u layer=%u capacity=%u unavailable=%u peak=%llu hold_us=%llu phase_us=%u fits=%u irq=0\r\n",
+        slot,candidate,layer,capacity,unavailable,(unsigned long long)budget->peak_units,
+        (unsigned long long)budget->longest_hold_us,budget->witness_phase_us,budget->fits);
+}
+static __attribute__((noinline)) void radio_rx_lease_report(unsigned slot,unsigned candidate,
+    const ws63_radio_review_input *in,const ws63_radio_review_row *row)
+{
+    const audio_iob_rx_lease_policy *p=&in->rx_lease;
+    const audio_iob_rx_lease_budget *b=&row->rx_lease;
+    osal_printk("[AUDIOCTRL] RADIO_RX_LEASE slot=%u candidate=%u result=%d known=%u records_per_event=%u native_hold_us=%u periodic_release_us=%u public_hold_us=%u irq=0\r\n",
+        slot,candidate,row->rx_lease_result,p->known,p->records_per_event,p->native_hold_us,p->periodic_release_us,p->public_hold_us);
+    radio_rx_pool_report(slot,candidate,0,p->native_capacity,p->native_unavailable,&b->native);
+    radio_rx_pool_report(slot,candidate,1,p->periodic_capacity,p->periodic_unavailable,&b->periodic);
+    radio_rx_pool_report(slot,candidate,2,p->public_capacity,p->public_unavailable,&b->public_rx);
+}
 static __attribute__((noinline)) void radio_review_report(void)
 {
     const ws63_radio_planner *p=&channel.radio_planner;
-    osal_printk("[AUDIOCTRL] RADIO_REVIEW_SCOPE version=2 parent=%u reviews=%u samples=%u omitted=%u unavailable=%u input_error=%d busy=%u max_us=%llu bounds_verified=0 execute=0 irq=0\r\n",
+    osal_printk("[AUDIOCTRL] RADIO_REVIEW_SCOPE version=3 parent=%u reviews=%u samples=%u omitted=%u unavailable=%u input_error=%d busy=%u max_us=%llu bounds_verified=0 execute=0 irq=0\r\n",
         channel.generation,p->reviews,p->used,p->omitted,p->unavailable,p->input_error,p->busy,(unsigned long long)p->maximum_us);
     for(unsigned slot=0;slot<p->used;slot++) {
         const ws63_radio_review_record *r=&p->records[slot];
@@ -901,6 +919,7 @@ static __attribute__((noinline)) void radio_review_report(void)
                 row->second_ticks,row->event_ticks,row->events,row->new_pdus[0],row->new_pdus[1],row->quote.reservation_us,
                 row->quote.horizon_us,row->quote.ready_to_consume_bound_us[0],row->quote.ready_to_consume_bound_us[1],row->quote.proofs);
             radio_lease_report(slot,c->candidate_id,in,row);
+            radio_rx_lease_report(slot,c->candidate_id,in,row);
         }
     }
 }

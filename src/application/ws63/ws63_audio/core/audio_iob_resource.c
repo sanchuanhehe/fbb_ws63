@@ -16,7 +16,7 @@ audio_result audio_iob_resource_measure(const audio_iob_resource_request *r,audi
     for(unsigned i=0;i<r->count;i++) {
         const audio_iob_lease *l=&r->lease[i];
         if(!l->units || l->acquire_us<-(int64_t)UINT32_MAX || l->release_us>(int64_t)UINT32_MAX ||
-           l->release_us<=l->acquire_us)return AUDIO_E_ARGUMENT;
+           l->release_us<l->acquire_us)return AUDIO_E_ARGUMENT;
         uint64_t hold=(uint64_t)(l->release_us-l->acquire_us);
         if(hold>longest)longest=hold;
     }
@@ -79,5 +79,59 @@ audio_result audio_iob_tx_lease_measure(const audio_iob_service_request *r,
     }
     scratch->capacity=p->public_capacity;scratch->unavailable=p->public_unavailable;
     result=audio_iob_resource_measure(scratch,&value.public_tx);if(result!=AUDIO_OK)return result;
+    *out=value;return AUDIO_OK;
+}
+
+audio_result audio_iob_rx_lease_measure(const audio_iob_service_request *r,
+    const audio_iob_service_budget *service,unsigned direction,const audio_iob_rx_lease_policy *p,
+    audio_iob_resource_request *scratch,audio_iob_rx_lease_budget *out)
+{
+    if(!r || !r->wire || !service || !p || !scratch || !out || direction>1 ||
+       (p->known&~AUDIO_RX_LEASE_ALL))return AUDIO_E_ARGUMENT;
+    if(p->known!=AUDIO_RX_LEASE_ALL)return AUDIO_E_BUSY;
+    const audio_iob_wire *w=r->wire;const audio_iob_service_direction *s=&service->direction[direction];
+    const audio_iob_service_policy *policy=&r->direction[direction];
+    audio_iob_periodic_budget periodic;
+    audio_result result=audio_iob_periodic_measure(w,direction?0u:1u,&periodic);
+    if(result!=AUDIO_OK)return result;
+    if(!w->events || w->events>AUDIO_IOB_LEASES || !w->event_interval || w->event_interval>65535 ||
+       w->first_max_time>511 || !r->frame_us[direction] || !p->records_per_event ||
+       p->public_hold_us<policy->sink_delay_us ||
+       s->sdus!=periodic.sdus_per_group || s->fragments!=periodic.pdus_per_sdu ||
+       s->new_pdus!=periodic.required_new_pdus)return AUDIO_E_DATA;
+    uint64_t group=(uint64_t)w->group_interval*125u;
+    uint64_t offset=direction?(uint64_t)w->first_max_time*125u:0u;
+    if(group>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+    memset(scratch,0,sizeof(*scratch));scratch->group_us=(uint32_t)group;
+    scratch->capacity=p->native_capacity;scratch->unavailable=p->native_unavailable;
+    scratch->count=(uint8_t)w->events;
+    for(unsigned i=0;i<w->events;i++) {
+        uint64_t start=(uint64_t)i*w->event_interval*125u+offset;
+        uint64_t end=start+r->frame_us[direction]+policy->clock_error_us+p->native_hold_us;
+        if(end>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+        scratch->lease[i]=(audio_iob_lease){(int64_t)start-policy->clock_error_us,
+            (int64_t)end,p->records_per_event};
+    }
+    audio_iob_rx_lease_budget value;
+    result=audio_iob_resource_measure(scratch,&value.native);if(result!=AUDIO_OK)return result;
+    scratch->capacity=p->periodic_capacity;scratch->unavailable=p->periodic_unavailable;
+    scratch->count=s->sdus;
+    for(unsigned i=0;i<s->sdus;i++) {
+        int64_t end=s->sdu[i].delivery_us;
+        /* Validate before adding to a caller-provided signed timestamp. */
+        if(end<0 || end>(int64_t)UINT32_MAX)return AUDIO_E_DATA;
+        uint64_t release=(uint64_t)end+policy->clock_error_us+p->periodic_release_us;
+        if(release>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+        scratch->lease[i]=(audio_iob_lease){(int64_t)offset-policy->clock_error_us,(int64_t)release,1};
+    }
+    result=audio_iob_resource_measure(scratch,&value.periodic);if(result!=AUDIO_OK)return result;
+    scratch->capacity=p->public_capacity;scratch->unavailable=p->public_unavailable;
+    for(unsigned i=0;i<s->sdus;i++) {
+        uint64_t release=(uint64_t)scratch->lease[i].release_us+p->public_hold_us;
+        if(release>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+        scratch->lease[i].acquire_us=s->sdu[i].delivery_us-policy->clock_error_us;
+        scratch->lease[i].release_us=(int64_t)release;
+    }
+    result=audio_iob_resource_measure(scratch,&value.public_rx);if(result!=AUDIO_OK)return result;
     *out=value;return AUDIO_OK;
 }

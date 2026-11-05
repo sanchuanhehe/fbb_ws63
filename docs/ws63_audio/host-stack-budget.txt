@@ -1,3 +1,12 @@
+2026-11-05 RX三层预算：最终node1 r3/node2 r2（due-service/priority均关闭）已构建并审计。
+RX汇总使用channel所有的串行query workspace，避免共享Host深层局部复制；初版query
+400B降为304B，RX lease176B、pool112B、冷RX报告48/32B。三个池顺序调用不能累加为
+同一峰值；outline处保留SP仍未知，新前沿为null。OPEN2736/构造2896B仅所选路径，非
+完整峰值。组件SRAM输入145567/RW145539B，代码/RO182261/182391B；不含padding、厂商、
+动态堆、任务栈、Controller EM。硬件水位待实测，不将8KiB/7KiB工程余量策略当完整上界。
+栈证据stack-rx-lease-node1-20261105-r3、stack-rx-lease-node2-20261105-r1；来源和未提交
+after-source文本的构建边界见cross-group-resource-budget.md末节。原失败和旧水位保留。
+
 2026-11-04 4b97ccc6无线/任务采样：control336/sample224/capture128/latch0选定688B，
 投影分支736B；guard/latch前沿96B，非顺序相加或ROM/IRQ/异常/间接完整峰值。
 OPEN2720/构造2880B不变；SRAM输入124140/RW124126B，增160B固定元数据；非SRAM

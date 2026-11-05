@@ -1,5 +1,9 @@
 # 跨组资源与时隙执行预算
 
+2026-11-05 RX 增量：已增加三层 RX 周期持有计算和同一候选的拒绝门槛，见文末
+“三层 RX 持有预算”。这补上此前明确列出的 RX 算术缺口；真实到达/响应上界、完整
+资源快照、租约、业务 AUTO 和正常在线更新仍未完成，不能将本阶段称为完整机制。
+
 2026-11-05，接续 `8e06e7bef3a6350ee05daba51e4d3f1274b4cf02`。本工作纳入当前
 WS63 PCM goal；M0～M5、48kHz/24bit/stereo/5ms、4MHz双向加密、30ms和真实AUTO仍未完成。
 
@@ -185,9 +189,116 @@ kernel-context JSON为正式工具独立分析。源码88ea3de7、命令、固�
 
 ## 仍需继续补齐
 
-本次只完成跨组TX池计算与Host拒绝接入。原生RX队列、周期重组槽、公开抖动缓冲仍须按
+本节保留 TX 阶段当时的边界；三层 RX 算术已由下节接续，真实边界仍待验证。
+该阶段只完成跨组TX池计算与Host拒绝接入。原生RX队列、周期重组槽、公开抖动缓冲仍须按
 各自所有权/释放端点分别建账；不能把一个池的容量借给另一个。可靠处理/IRQ/时钟界、
 多SDU原生身份/供给/加密计数、当前父窗口下5ms支持、资源真实租约、正常初选和在线更新
 事务（接受/instant/确认/回退/迟到事件）继续未完成。业务最终要求不变；不得为允许更多
 候选而删除保护或填入UNKNOWN的假值。后续硬件仍以正式回调、实际sink、独立时延校准、
 资源回收、安全/恢复/SLE及原长测门槛分别验收，goal保持ACTIVE。
+
+## 三层 RX 持有预算：模型与接入
+
+本阶段接续 `5d1e117b678b9d88a268cb25847da3f471020896`，没有重新还原参考镜像或
+照搬其字段。已有 3322/3372 参考的 30 输入、24 输出再次 54/54 匹配，结果保存在
+`artifacts/ws63-audio/rx-lease-reference-20261105-r1.json`。另直接复读两份已保存反汇编：
+3322 `4e324..4e32c`、3372 `52598..525b8` 的组单位转换，以及 `4e3be..4e3f0` /
+`52610..52642` 的两次包时长调用、加125、商/余数进位与双向相加。它们支持既有
+“完整方向包时间→间隔→对齐→跨度→成员排列/安装”的结构；参考 ROM 函数体和真实
+运行效果仍未知。本次 RX 持有公式是 WS63 工程设计，**不是还原出的参考芯片算法**。
+
+`audio_iob_rx_lease_measure` 复用同一个 `audio_iob_resource_measure` 闭区间算法、
+业务 service 结果、wire、方向映射及 channel 所有的 scratch，顺序计算三个独立池：
+
+| 池 / 当前所有权依据 | 保守申请端点 | 安全释放端点 / 必需证据 |
+|---|---|---|
+| 原生 RX queue：ISR 完成有界复制、发布并释放 EM 描述符；任务回调返回后才推进 tail/used | 每个事件的该方向机会起点减 clock 误差，数量为明确声明的 records/event | 该机会完整包结束加误差及 native hold，覆盖任务等待和借用回调返回。每个机会都计算，不能只按 BN/新包数推断重复/重传到达 |
+| periodic RX：push_timed 组装并持有至 delivery；deliver 虽先减 used，busy 仍保护借用存储 | 每个 batch SDU 保守从本组首个该方向机会即占槽 | 同一 service 的 delivery（含 FT）加误差及 periodic release，覆盖晚调度、缺片/过期和回调返回；2ms grace 不是任务响应上界 |
+| 公开 RX：core 复制，正式 receive 回调后仍为 state2；sink consume/expiry 回调返回才释放 | delivery 减误差，不提前假设正式接收成功 | delivery 加误差、periodic release 和 public hold；后者至少覆盖同一候选的 sink delay，并包括播放调整、慢回调及回收 |
+
+三层复制分别承担“先归还 EM”“片段/交付时刻”“正式回调后持有至消费”的职责；
+目前没有删除任一层、扩大队列/credit/播放缓存，或把一个池的空位加给另一池。
+Controller EM、其它连接、停止故障后的保留引用仍须另算，不含在这些容量中。
+
+到达、native hold、periodic release、public hold、完整三池同 epoch 快照分别设 known 位。
+缺任一位返回 BUSY，输出不发布；零数值不代表零上界。当前 OPEN 只取得原生/periodic
+的部分实时占用，公开 RX 占用及全部可靠时间界尚未提供，因而 known=0。不能把公开
+unavailable 的占位0写成“已核实没有占用”。配置清零也不证明底层引用已停止。
+
+每条租约用 [acquire,release] 闭区间。此次补充 acquire==release 的单瞬间租约：仍需
+一个资源，不是空租约。未证明同刻先释放再申请时，不能用该资源支付新申请。
+错误/溢出只改变 caller-owned scratch，不发布部分三池结果；无堆/设备/时钟访问。
+
+### 候选、拒绝和观测的一致性
+
+同一次 ws63_radio_candidate_query 在完整 PHY/geometry/parent/service 后计算 TX 和 RX，
+两者复用同一 workspace，RX 对应 1-first_direction。已知策略下任一 RX 池不 fit 则拒绝
+RESOURCE；原生多 SDU/分片/NSE 不支持仍为主拒绝 NATIVE，分账保留所有池结果。
+无论已知策略可行还是 UNKNOWN，本阶段均未增加 proof 位或授予安装/执行许可。
+
+冷报告版本3为每个候选保留 RADIO_RX_LEASE 和依次为 native/periodic/public 的三份
+RADIO_RX_POOL。旧版本1/2继续读取；版本3不得缺层、重复、乱序或混用两端 manifest。
+工具区分 UNKNOWN / NOT_EVALUATED，拒绝伪造 fits、零持有证明和完整快照。
+SDK 链接审核增加真实 query→RX helper、三个 pool 计算和三份冷报告的调用点；仍是
+所选 ELF FUNC 边界/有界局部尾跳证据，不是完整 CFG、ROM、IRQ 或 WCET 证明。
+
+### 验证和剩余边界
+
+模型新增两方向、同组两个5ms SDU、分层不足、慢任务/借用回调、额外重传机会、FT、
+时钟误差、31种缺失 known 组合、零时长、溢出、非法输入及失败不发布。峰值另用独立
+逐时间点/逐实例枚举对照，保留原6000个固定种子通用区间反例。
+
+一组条件例子：10ms组、两个5ms SDU、1404us完整方向包、27槽事件间隔、14/13槽、
+100us时间误差、native hold500us、periodic release2000us、public hold60000us。原生峰值1，
+periodic 依第一/第二方向为4/3，公开 RX 峰值13，大于12槽。它是所声明保守策略的模型
+结果，**不是硬件至少需要13槽的证明**；必须核查实际生产、释放顺序和时钟/播放调整，
+不能仅扩大缓存或删边界来开放5ms。第三个重传机会增加 native 需求，不增加新 SDU 数。
+
+首次测试的手写预期把上述 periodic/public 峰值写为3/14，断言失败；原始
+host-rx-lease-20261105-r1、host-rx-lease-pool-20261105-r1 保留。独立实例枚举确认应为
+4/3及13后纠正预期，没有放宽预算或验收器。public hold 小于配置 sink delay 也被拒绝，
+不能用矛盾配置制造 fit。
+
+当前工作区含先前尚未完成的 after-source due 候选。为防混报，另从上述提交导出组件，
+只叠加本 RX 里程碑文件，最终为 rx-lease-stage-20261105-r3/source。该独立源码快照及其
+CMake/ASan/UBSan 命令和结果是本阶段主机证据；working-tree 模型另存，不混为固件。
+本阶段 SDK 不启用 due-service/priority/after-source，不凭其构建推广未完成候选。
+
+复现（从本里程碑提交检出后使用新名称；不烧录/复位）：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_RX_HOST --sanitize
+python3 tools/ws63_audio/test_host.py NEW_RX_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_business_review_evidence test_pcm_profile
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-lease-evidence-20261105-r1/index.json
+```
+
+最终独立快照默认222/222、大池223/223 ASan+UBSan通过；300项 evidence、66项
+business/profile/stack/reference工具测试通过。working-tree另一次223项包含未完成的
+after-source模型，不能据此把该候选写成已发布。
+
+最终SDK为 build-rx-lease-node1-20261105-r3、build-rx-lease-node2-20261105-r2；17/17
+所选真实预算调用/报告门槛通过，manifest分别456/456、452/452匹配。signed SHA-256：
+
+- node1：799f024eac365c6d9d84ec9854bcf212696be546d7003b6d211a7e2501b7395e。
+- node2：c4e6acdadeec844497b92968a30169775dd2eb6a2098458077ca5cd94ead3f58。
+
+SDK完整保存了当时工作区源码：245个C/H中241个与独立里程碑快照相同，四份不同为
+audio_control.c、audio_pcm_endpoint.c/.h、test_pcm_due_service.c（另有CMake测试项差异）。
+这些是已保留的after-source在制文本；本SDK未启用三个due宏，实际bin无DUE_SERVICE、
+DUE_PRIORITY_SCOPE、DUE_AFTER_SOURCE标记。**固件以完整保存的dirty源码/manifest识别，
+不能只凭本地commit重述成245份源码完全相同**。本阶段只提交RX相关文件。
+
+两端组件SRAM已分配输入145567B、可写145539B，非SRAM代码/RO为182261/182391B；
+不是全机RAM，不含padding/动态堆/Host任务栈/厂商对象/Controller EM。RX汇总从深层局部
+移到同一channel所有的workspace，首次原型query入口400B降为304B；RX helper176B、
+pool计算112B，冷report48/32B。OPEN/构造所选驻留2736/2896B；新RX计算/报告均有实际
+边，但编译器outline处保留SP仍未知，整体前沿输出null，不机械将全部入口相加。
+这不是8KiB任务完整峰值证明，硬件仍须分阶段水位验证。
+
+源码/工具/独立快照/测试/构建/栈及早期输出的SHA索引保存于
+rx-lease-evidence-20261105-r1/index.json，receipt记录实际本地commit。提交时新版本硬件
+未执行；此前 v1/v2 原始
+FAIL/UNCONFIRMED 和正式回调/补零/资源分账不改写。完整响应/时钟界、真实租约、多 SDU
+身份/安全计数及供给、早期业务准入和正常在线更新（接受/instant/确认/回退/迟到隔离）、
+两板角色交换/外部时延/长测/安全/普通 SLE 均继续按原 goal 验收，未完成不计通过。

@@ -1,10 +1,31 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths,resource_paths
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_tx_rx_and_three_pool_calls_are_separate_stack_frontiers(self):
+        frames={'ws63_radio_candidate_query':304,'audio_iob_tx_lease_measure':144,
+            'audio_iob_rx_lease_measure':176,'audio_iob_resource_measure':112,
+            'radio_review_report':64,'radio_rx_lease_report':48,'radio_rx_pool_report':32}
+        addresses={n:0x100+i*0x100 for i,n in enumerate(frames)}
+        links={'ws63_radio_candidate_query':['audio_iob_tx_lease_measure','audio_iob_rx_lease_measure'],
+            'audio_iob_tx_lease_measure':['audio_iob_resource_measure']*2,
+            'audio_iob_rx_lease_measure':['audio_iob_resource_measure']*3,
+            'radio_review_report':['radio_rx_lease_report'],'radio_rx_lease_report':['radio_rx_pool_report']*3}
+        rows=[]
+        for n,frame in frames.items():
+            a=addresses[n];code=[(a,'push',f'{{ra}},-{frame}')]
+            code += [(a+2+i*4,'jal',f'ra,{addresses[t]:x} <{t}>') for i,t in enumerate(links.get(n,[]))]
+            rows.append(analyze_function(dict(name=n,address=a,size=64),code,set(addresses.values())))
+        paths=resource_paths(rows)
+        self.assertTrue(all(v['all_edges_present'] for v in paths.values()))
+        self.assertEqual(paths['business_credit_lease_frontier']['selected_path_reservation'],560)
+        self.assertEqual(paths['business_rx_lease_frontier']['selected_path_reservation'],592)
+        self.assertEqual(paths['business_rx_lease_report']['selected_path_reservation'],144)
+        bad=[dict(r,edges=[] if r['name']=='audio_iob_rx_lease_measure' else r['edges']) for r in rows]
+        self.assertFalse(resource_paths(bad)['business_rx_lease_frontier']['all_edges_present'])
     def test_source_phase_solver_and_projection_are_separate_call_frontiers(self):
         frames={'ws63_service_timing_origin':128,'plan_source_phase':96,'audio_iob_source_phase_measure':80,
             'audio_iob_collect_next_receive':96,'audio_radio_task_project':64,'audio_radio_unproject':32,

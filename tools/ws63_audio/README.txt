@@ -3153,7 +3153,18 @@ Host business review (v2; shadow only; v1 retained-log compatibility)
   NOT zero holds or resource proofs. The C periodic closed-interval calculator
   covers cross-group/FT holds; known-policy model shortages reject the candidate.
   Its6000 deterministic cases use independent explicit instance enumeration.
-  Build driver also retains business-review-link-audit.json and v2
+  Version3 adds RADIO_RX_LEASE and exactly three ordered RADIO_RX_POOL records
+  per candidate. Native queue (all declared per-event arrivals, including
+  retry/duplicates), periodic SDU slots and public sink buffers are independent.
+  Arrival/return/residence bounds and COMPLETE same-epoch pool snapshots remain
+  UNKNOWN on current device input. Partial occupancy0 never proves a full
+  snapshot. Missing/duplicate/mixed-version records or fake fits are rejected.
+  Known-policy C models separately reject a shortage in any RX layer; no RF or
+  AUTO capability follows. Current build driver requires v3 selected ELF call
+  edges for all three pool calculations/reports; old v1/v2 observation replay is
+  retained. Same stdlib/CMake/compiler dependencies, input/output paths and
+  offline commands above; no new device-mutating command.
+  Build driver also retains business-review-link-audit.json and explicit
   manifest revision; mixed or mistyped paired revisions are rejected.
   These commands do not flash/reset/write a device. The separate serial_flash
   and control_campaign tools DO flash/reset as documented. Observation integrity

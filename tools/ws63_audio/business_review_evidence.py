@@ -10,12 +10,14 @@ from secure_pcm_evidence import _row
 from wake_budget_evidence import _body, _sites, logical_tail_sites
 
 
-def linked_business_review(assembly,build=None):
+def linked_business_review(assembly,build=None,version=2):
+    if type(version) is not int or version not in (2,3):raise ValueError('explicit link review version')
     names = ('work_open', 'review_business', 'ws63_native_tx_capacity_get',
              'ws63_radio_planner_review', 'audio_radio_review', 'evaluate',
              'ws63_radio_candidate_query', 'audio_iob_business_measure',
              'ws63_radio_planner_finish', 'radio_review_report', 'radio_review_wire',
              'audio_iob_tx_lease_measure', 'audio_iob_resource_measure', 'radio_lease_report')
+    if version==3:names+=('audio_iob_rx_lease_measure','radio_rx_lease_report','radio_rx_pool_report')
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -37,6 +39,14 @@ def linked_business_review(assembly,build=None):
         actual_cross_group_query=edge('ws63_radio_candidate_query', 'audio_iob_tx_lease_measure'),
         separate_native_public_pools=len(pools) == 2,
         frozen_lease_report=edge('radio_review_report', 'radio_lease_report'))
+    rx_pool_thunks=[]
+    if version==3:
+        rx_pools,rx_pool_thunks=logical_tail_sites(bodies['audio_iob_rx_lease_measure'],'audio_iob_resource_measure')
+        reports,_=logical_tail_sites(bodies['radio_rx_lease_report'],'radio_rx_pool_report')
+        checks.update(actual_rx_cross_group_query=edge('ws63_radio_candidate_query','audio_iob_rx_lease_measure'),
+            three_distinct_rx_pool_calculations=len(rx_pools)==3,
+            frozen_rx_lease_report=edge('radio_review_report','radio_rx_lease_report'),
+            three_rx_pool_reports=len(reports)==3)
     # This is a selected-symbol witness. Indirect query dispatch, whole-program
     # CFG, ROM, scheduling time and complete absence of side effects are NOT proven.
     forbidden = re.compile(r'<[^>]*(?:malloc|calloc|btos_new|fsm_event|printk|channel_open|iob_start|tx_submit)[^>]*>')
@@ -44,12 +54,13 @@ def linked_business_review(assembly,build=None):
             'audio_radio_review', 'evaluate', 'audio_iob_business_measure',
             'ws63_radio_planner_finish', 'ws63_native_tx_capacity_get',
             'audio_iob_tx_lease_measure', 'audio_iob_resource_measure')
+    if version==3:pure+=('audio_iob_rx_lease_measure',)
     checks['selected_budget_bodies_no_install_alloc_print_enqueue'] = all(
         not forbidden.search(arg) for name in pure for _, _, arg in bodies[name])
     if not all(checks.values()):
         raise ValueError('business review link witness failed: ' + repr(checks))
     return dict(scope='selected ELF call edges and bounded local tail thunks; indirect planner dispatch is covered by C models, not proven here',
-                checks=checks,selected=selected,thunks=dict(capacity=capacity_thunks,pools=pool_thunks),
+                checks=checks,selected=selected,thunks=dict(capacity=capacity_thunks,pools=pool_thunks,rx_pools=rx_pool_thunks),
                 full_acceptance=False, execution_authorized=False)
 
 
@@ -177,6 +188,8 @@ def calculate(wire, resource, business, candidate):
 LEASE_FIELDS=('slot candidate result known retire_us take_us callback_us native_capacity native_unavailable '
     'public_capacity public_unavailable native_peak public_peak native_hold_us public_hold_us '
     'native_phase_us public_phase_us native_fits public_fits irq')
+RX_LEASE_FIELDS='slot candidate result known records_per_event native_hold_us periodic_release_us public_hold_us irq'
+RX_POOL_FIELDS='slot candidate layer capacity unavailable peak hold_us phase_us fits irq'
 
 
 def lease_observation(record, candidate, resource):
@@ -197,13 +210,32 @@ def lease_observation(record, candidate, resource):
         native_credit_bound_verified=False,public_pool_bound_verified=False,execution_authorized=False)
 
 
+def rx_lease_observation(record,pools,candidate,resource):
+    """v3 retains unknown arrival, callback and complete snapshot evidence.
+
+    A cold input value0 is not a measured public pool occupancy or a timing
+    bound. Even explicitly declared ideal-policy models confer no execution.
+    """
+    if (any(record[k] for k in ('known','records_per_event','native_hold_us','periodic_release_us','public_hold_us','irq')) or
+        record['result']!=(-4 if candidate['feasible'] else -3) or [p['layer'] for p in pools]!=[0,1,2]):
+        raise ValueError('unknown RX arrival/retirement/snapshot must remain unknown')
+    receive=1-resource['first_direction']
+    unavailable=[12-resource['pdus'+str(receive)],12-resource['sdus'+str(receive)],0]
+    for layer,pool in enumerate(pools):
+        if (pool['capacity']!=12 or pool['unavailable']!=unavailable[layer] or not 0<=pool['unavailable']<=12 or
+            any(pool[k] for k in ('peak','hold_us','phase_us','fits','irq'))):
+            raise ValueError('RX pools must retain separate partial counts without a fabricated fit')
+    return dict(status='UNKNOWN' if candidate['feasible'] else 'NOT_EVALUATED',record=record,pools=pools,
+        arrival_bound_verified=False,complete_snapshot_verified=False,execution_authorized=False)
+
+
 def business_review_observation(data, parent, role, accepted_wire=None,version=None):
     checks={}; errors=[]; samples=[]; scope=None
     try:
         scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
         if len(scope_rows)!=1:raise ValueError('one review scope required')
         scope=scope_rows[0]
-        checks['bounded_host_owner']=scope['version'] in (1,2) and (version is None or scope['version']==version) and scope['parent']==parent and 0<scope['samples']<=4 and (
+        checks['bounded_host_owner']=scope['version'] in (1,2,3) and (version is None or scope['version']==version) and scope['parent']==parent and 0<scope['samples']<=4 and (
             scope['reviews']==scope['samples']+scope['omitted'] and scope['samples']==min(4,scope['reviews']) and
             scope['unavailable']==scope['input_error']==scope['busy']==scope['bounds_verified']==scope['execute']==scope['irq']==0)
         records=ctrl_rows(data,'RADIO_REVIEW','slot parent epoch revision resource result fresh reference start_us end_us until_us candidates selected execute irq')
@@ -212,9 +244,15 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         rows=ctrl_rows(data,'RADIO_REVIEW_ROW','slot candidate evaluated admitted reasons calls feasible model stage decision period0 period1 bytes0 bytes1 frame0_us frame1_us first second event nse bn0 bn1 reserve_us horizon_us bound0_us bound1_us proofs irq')
         wires=ctrl_rows(data,'RADIO_REVIEW_WIRE','slot result bytes irq')
         leases=ctrl_rows(data,'RADIO_TX_LEASE',LEASE_FIELDS)
+        rx_leases=ctrl_rows(data,'RADIO_RX_LEASE',RX_LEASE_FIELDS)
+        rx_pools=ctrl_rows(data,'RADIO_RX_POOL',RX_POOL_FIELDS)
         if scope['version']==1 and leases:raise ValueError('v1 cannot silently contain v2 lease results')
-        if scope['version']==2 and [(v['slot'],v['candidate']) for v in leases]!=[(v['slot'],v['candidate']) for v in rows]:
+        if scope['version'] in (2,3) and [(v['slot'],v['candidate']) for v in leases]!=[(v['slot'],v['candidate']) for v in rows]:
             raise ValueError('missing/duplicate/out-of-order cross-group lease results')
+        if scope['version']!=3 and (rx_leases or rx_pools):raise ValueError('older review cannot silently contain v3 RX results')
+        if scope['version']==3 and ([(v['slot'],v['candidate']) for v in rx_leases]!=[(v['slot'],v['candidate']) for v in rows] or
+            [(v['slot'],v['candidate'],v['layer']) for v in rx_pools]!=[(v['slot'],v['candidate'],d) for v in rows for d in range(3)]):
+            raise ValueError('missing/duplicate/out-of-order RX lease or layer records')
         n=scope['samples']
         checks['unique_frozen_records']=all([v['slot'] for v in group]==list(range(n)) for group in (records,inputs,wires)) and len(businesses)==2*n and len(rows)==sum(v['candidates'] for v in records)
         if not checks['unique_frozen_records']:raise ValueError('missing/duplicate/out-of-order review records')
@@ -241,10 +279,14 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
             if [v['candidate'] for v in candidates]!=list(range(1,r['candidates']+1)) or not 1<=r['candidates']<=2:
                 raise ValueError('catalog candidate identity')
             for c in candidates:
-                lease=None
-                if scope['version']==2:
+                lease=None;rx_lease=None
+                if scope['version'] in (2,3):
                     record=next(v for v in leases if v['slot']==slot and v['candidate']==c['candidate'])
                     lease=lease_observation(record,c,resource)
+                if scope['version']==3:
+                    record=next(v for v in rx_leases if v['slot']==slot and v['candidate']==c['candidate'])
+                    pools=[v for v in rx_pools if v['slot']==slot and v['candidate']==c['candidate']]
+                    rx_lease=rx_lease_observation(record,pools,c,resource)
                 if c['admitted'] or c['proofs'] or c['irq'] or c['evaluated']!=c['calls'] or not 0<=c['feasible']<=c['calls']<=1:
                     raise ValueError('false admission/proof or unbounded query')
                 if not c['reasons'] & (1<<4):raise ValueError('missing unverified-evidence rejection')
@@ -269,10 +311,11 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 elif c['decision'] not in (6,7,8,11) or not c['reasons'] & (1<<c['decision']):
                     raise ValueError('missing capacity/deadline/resource rejection')
                 samples.append(dict(slot=slot,candidate=c['candidate'],model_feasible=bool(expected),
-                    recomputed=expected,record=c,lease=lease))
+                    recomputed=expected,record=c,lease=lease,rx_lease=rx_lease))
         checks['lifetime_max_covers_prefix']=scope['max_us']>=max_time and (scope['omitted']>0 or scope['max_us']==max_time)
         checks['independent_full_budget']=True
-        if scope['version']==2:checks['explicit_unknown_cross_group_bounds']=True
+        if scope['version'] in (2,3):checks['explicit_unknown_cross_group_bounds']=True
+        if scope['version']==3:checks['three_rx_layers_keep_unknown_bounds']=True
     except (ValueError,KeyError,TypeError,OverflowError) as error:
         errors.append(str(error))
     return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
@@ -294,7 +337,7 @@ def main():
         boards={}
         for serial,build in expected.items():
             version=build.get('radio_business_review_version')
-            if type(version) is not int or version not in (1,2):raise ValueError('explicit review revision required')
+            if type(version) is not int or version not in (1,2,3):raise ValueError('explicit review revision required')
             role=build['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
             observed=phy['boards'][serial]
             if observed['provenance']!=provenance or observed['register_observation_pass'] is not True:

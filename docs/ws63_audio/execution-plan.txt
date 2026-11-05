@@ -1,3 +1,9 @@
+2026-11-05 RX预算增量：同一业务候选已接native queue/periodic/public RX三层周期持有、
+独立不足拒绝及v3冷报告。到达、响应、回调返回和完整三池快照均显式unknown，不新增
+proof/执行许可。见cross-group-resource-budget.md末节。先前after-source工作区保留且
+不混入本里程碑提交；持续补真实Host响应、实际所有者快照/租约、多SDU供给和正常
+初选/更新/确认/回退，原M0～M5与stereo5ms/30ms未完成，goal ACTIVE。
+
 2026-11-05 2c18fbb0两角色短测未改善：priority实际1191次，正式286/300与291/300，
 G r1迟到12/10、补零12/9，原FAIL保持；正常资源0/credit2、阶段Host峰3668/8192。
 该v1保持隔离不提升默认。真实现场分列timer本身迟到、relay/Host等待和Host内抢占，

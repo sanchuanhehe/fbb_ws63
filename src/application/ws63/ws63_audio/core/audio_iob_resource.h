@@ -7,6 +7,7 @@
  * pool's actual total, unavailable covers other owners, not these leases.
  * [acquire, release] is deliberately CLOSED: without a proven ordering, a
  * release at the same instant as a new acquire cannot supply that acquire.
+ * An acquire==release lease occupies one instant; it is not an empty lease.
  * Negative phases and holds spanning many groups are supported. Time bounds
  * are explicit caller contracts; this arithmetic cannot establish them. */
 typedef struct { int64_t acquire_us, release_us; uint16_t units; } audio_iob_lease;
@@ -49,4 +50,43 @@ typedef struct { audio_iob_resource_budget native, public_tx; } audio_iob_tx_lea
 audio_result audio_iob_tx_lease_measure(const audio_iob_service_request *,
     const audio_iob_service_budget *,unsigned direction,const audio_iob_tx_lease_policy *,
     audio_iob_resource_request *scratch,audio_iob_tx_lease_budget *);
+
+enum { AUDIO_RX_LEASE_ARRIVALS=1u, AUDIO_RX_LEASE_NATIVE=2u,
+       AUDIO_RX_LEASE_PERIODIC=4u, AUDIO_RX_LEASE_PUBLIC=8u,
+       AUDIO_RX_LEASE_SNAPSHOT=16u, AUDIO_RX_LEASE_ALL=31u };
+typedef struct {
+    /* Declared maximum records per RF opportunity, including duplicates and
+     * retries. NSE/new-PDU/BN alone cannot prove this arrival envelope. */
+    uint16_t records_per_event;
+    /* From latest publish through native queue callback RETURN/release. */
+    uint32_t native_hold_us;
+    /* From standard delivery through periodic callback RETURN, including a
+     * late/incomplete expiry. A dispatch grace is not a scheduling bound. */
+    uint32_t periodic_release_us;
+    /* From public core admission through consume/expiry callback RETURN;
+     * includes cache, timing adjustment, slow callbacks and reclamation.
+     * Must cover at least this request's configured sink_delay_us. */
+    uint32_t public_hold_us;
+    uint16_t native_capacity,native_unavailable;
+    uint16_t periodic_capacity,periodic_unavailable;
+    uint16_t public_capacity,public_unavailable;
+    uint8_t known; /* includes an actual same-epoch snapshot of ALL pools */
+} audio_iob_rx_lease_policy;
+typedef struct {
+    audio_iob_resource_budget native,periodic,public_rx;
+} audio_iob_rx_lease_budget;
+/* Three independent RX pools; never add their capacity or borrow between them.
+ * Native: reserve records_per_event over EVERY opportunity, not just new PDUs.
+ * Periodic: conservatively allow every SDU in the batch to arrive at its first
+ * group opportunity, and hold through standard delivery + release bound.
+ * Public: earliest admission is delivery; latest retirement additionally covers
+ * periodic release and public residence. Clock uncertainty expands both ends.
+ * The caller must bind the service result to this immutable request, as for TX.
+ * Arrival/processing/ownership bounds and fresh pool occupancy are explicit
+ * evidence inputs; UNKNOWN returns BUSY without publication. No timers, queue
+ * mutations, callbacks, leases or execution permission. Caller-owned scratch is
+ * reused sequentially; failure leaves output unchanged, scratch unspecified. */
+audio_result audio_iob_rx_lease_measure(const audio_iob_service_request *,
+    const audio_iob_service_budget *,unsigned direction,const audio_iob_rx_lease_policy *,
+    audio_iob_resource_request *scratch,audio_iob_rx_lease_budget *);
 #endif

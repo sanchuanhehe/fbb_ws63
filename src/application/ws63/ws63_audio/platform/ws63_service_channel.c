@@ -609,6 +609,13 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
     in->tx_lease.native_unavailable=(uint16_t)(before.queued+before.inflight+before.done);
     in->tx_lease.public_capacity=AUDIO_TX_SLOTS;
     in->tx_lease.known=0;
+    /* Three copies have three owners/release points. Public occupancy is not
+     * exposed by this channel, and neither arrival nor processing/retirement
+     * bounds are established. Keep SNAPSHOT and every timing bit unknown;
+     * partial local counts below never authorize a complete RX lease proof. */
+    in->rx_lease=(audio_iob_rx_lease_policy){.native_capacity=AUDIO_RX_SLOTS,
+        .native_unavailable=rx_before.used,.periodic_capacity=AUDIO_RX_SLOTS,
+        .periodic_unavailable=s->rx.stats.used,.public_capacity=AUDIO_RX_SLOTS};
     in->first_direction=s->role?1u:0u;
     unsigned tx=s->role?1u:0u,receive=1u-tx;
     in->available_pdus[tx]=in->available_sdus[tx]=before.free;

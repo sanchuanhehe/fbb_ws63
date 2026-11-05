@@ -20,6 +20,7 @@ typedef struct {
     uint8_t available_pdus[2],available_sdus[2]; /* radio order */
     uint8_t first_direction,security_ready;
     audio_iob_tx_lease_policy tx_lease; /* local TX only; unknown bounds explicit */
+    audio_iob_rx_lease_policy rx_lease; /* local RX; all three pools stay distinct */
 } ws63_radio_review_input;
 typedef struct {
     uint32_t calls,feasible;
@@ -32,6 +33,8 @@ typedef struct {
     audio_admit_reason decision;
     audio_result lease_result;
     audio_iob_tx_lease_budget lease;
+    audio_result rx_lease_result;
+    audio_iob_rx_lease_budget rx_lease;
 } ws63_radio_review_row;
 typedef struct {
     audio_business_contract business;
@@ -52,6 +55,7 @@ typedef struct {
     audio_iob_business_workspace workspace;
     audio_iob_business_budget budget;
     audio_iob_resource_request lease_workspace;
+    audio_iob_rx_lease_budget rx_lease_work; /* serialized query scratch, not a deep Host local */
     audio_iob_wire trial;
     audio_radio_selection selection;
     ws63_radio_review_record records[WS63_RADIO_REVIEWS],discard;

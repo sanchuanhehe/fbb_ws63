@@ -33,6 +33,7 @@ static void setup(unsigned role)
     input.available_pdus[1u-role]=input.available_sdus[1u-role]=12;
     input.tx_maximum_sdu=4095;input.security_ready=1;input.reference_sequence=22;
     input.tx_lease=(audio_iob_tx_lease_policy){.native_capacity=2,.public_capacity=8};
+    input.rx_lease=(audio_iob_rx_lease_policy){.native_capacity=12,.periodic_capacity=12,.public_capacity=12};
     business=(audio_business_contract){.schema_version=1,.revision=1,.security_required=1,.quality_locked=1};
     for(unsigned d=0;d<2;d++) {
         business.direction[d]=(audio_business_direction){.enabled=1,.sample_rate_hz=rate,
@@ -62,6 +63,7 @@ int main(void)
         assert(r->fresh && !r->selected && !r->execution_authorized && state.maximum_us==500);
         assert(r->rows[row].decision==AUDIO_ADMIT_UNKNOWN && r->snapshot.resource_epoch==9);
         assert(r->rows[row].lease_result==AUDIO_E_BUSY); /* unknown is not a zero hold */
+        assert(r->rows[row].rx_lease_result==AUDIO_E_BUSY && !r->rows[row].rx_lease.native.fits);
         assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_STALE);
         static ws63_radio_review_record first;first=*r;
         for(unsigned epoch=2;epoch<=7;epoch++) {input.snapshot.configuration_epoch=epoch;business.revision=epoch;run();}
@@ -86,6 +88,23 @@ int main(void)
     lease_row=&state.records[0].rows[state.records[0].count-1u];
     assert(lease_row->lease.native.fits && !lease_row->lease.public_tx.fits &&
         lease_row->decision==AUDIO_ADMIT_RESOURCE && !state.records[0].execution_authorized);
+    /* Each RX layer can reject independently while the SAME radio geometry
+     * and instantaneous PDU/SDU snapshot still fit. No capacity is borrowed. */
+    for(unsigned role=0;role<2;role++)for(unsigned layer=0;layer<3;layer++) {
+        setup(role);
+        input.rx_lease=(audio_iob_rx_lease_policy){.records_per_event=1,.native_hold_us=500,
+            .periodic_release_us=2000,.public_hold_us=60000,.native_capacity=12,
+            .periodic_capacity=12,.public_capacity=12,.known=AUDIO_RX_LEASE_ALL};
+        if(layer==0)input.rx_lease.native_hold_us=130000;
+        if(layer==1)input.rx_lease.periodic_release_us=130000;
+        if(layer==2)input.rx_lease.public_hold_us=130000;
+        run();lease_row=&state.records[0].rows[state.records[0].count-1u];
+        assert(lease_row->model_result==AUDIO_OK && lease_row->rx_lease_result==AUDIO_OK &&
+            lease_row->decision==AUDIO_ADMIT_RESOURCE && !state.records[0].selected && !state.records[0].execution_authorized);
+        if(layer==0)assert(!lease_row->rx_lease.native.fits && lease_row->rx_lease.periodic.fits && lease_row->rx_lease.public_rx.fits);
+        if(layer==1)assert(lease_row->rx_lease.native.fits && !lease_row->rx_lease.periodic.fits);
+        if(layer==2)assert(lease_row->rx_lease.native.fits && lease_row->rx_lease.periodic.fits && !lease_row->rx_lease.public_rx.fits);
+    }
 #ifdef WS63_AUDIO_PCM_PSK4M
     /* Requested stereo5ms produces two1440B SDUs/group, not a renamed mono
      * preset. Its conditional geometry fits; current native BN1 rejects it. */

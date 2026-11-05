@@ -64,7 +64,7 @@ static void invalid(void)
         case 0:bad.group_us=0;break;case 1:bad.count=0;break;
         case 2:bad.count=AUDIO_IOB_LEASES+1;break;case 3:bad.capacity=0;break;
         case 4:bad.unavailable=3;break;case 5:bad.lease[0].units=0;break;
-        case 6:bad.lease[0].release_us=-2;break;
+        case 6:bad.lease[0].release_us=-3;break;
         case 7:bad.lease[0].acquire_us=INT64_MIN;break;
         case 8:bad.lease[0].release_us=INT64_MAX;break;
         }
@@ -130,9 +130,98 @@ static void tx(void)
             out.native.peak_units==4 && out.public_tx.peak_units==4 && !out.native.fits && out.public_tx.fits);
     }
 }
+static void rx(void)
+{
+    audio_iob_wire w={.slot=4,.group_interval=80,.event_interval=27,.events=2,
+        .first_sdu=1440,.second_sdu=1440,.first_pdu=1447,.second_pdu=1447,
+        .first_period_us=5000,.second_period_us=5000,.first_flush=1,.second_flush=1,
+        .first_max_time=14,.second_max_time=13,.first_new_packets=2,.second_new_packets=2,
+        .anchor_delay_us=8000,.reference_delay_us=2500,.intra_us=125,.inter_us=125};
+    audio_iob_service_request r={.wire=&w,.frame_us={1404,1404}};
+    for(unsigned d=0;d<2;d++)r.direction[d]=(audio_iob_service_policy){
+        .first_ready_phase_us=1000,.source_jitter_us=100,.submit_bound_us=500,
+        .producer_cutoff_us=-500,.host_bound_us=1000,.clock_error_us=100,
+        .deadline_us=30000,.burst_sdu_limit=1,.event_count=2,.new_event={0,1}};
+    audio_iob_service_budget service;
+    assert(audio_iob_service_measure(&r,&service,NULL)==AUDIO_OK);
+    audio_iob_rx_lease_policy p={.records_per_event=1,.native_hold_us=500,.periodic_release_us=2000,
+        .public_hold_us=60000,.native_capacity=12,.periodic_capacity=12,.public_capacity=12,
+        .known=AUDIO_RX_LEASE_ALL};
+    audio_iob_resource_request scratch;audio_iob_rx_lease_budget out,saved;
+    for(unsigned d=0;d<2;d++) {
+        assert(audio_iob_rx_lease_measure(&r,&service,d,&p,&scratch,&out)==AUDIO_OK);
+        assert(out.native.peak_units==1 && out.periodic.peak_units==(d?3u:4u) && out.public_rx.peak_units==13 &&
+            out.native.fits && out.periodic.fits && !out.public_rx.fits);
+        /* Explicit instance enumeration of independently constructed envelopes.
+         * Every event may produce duplicate/retry records, irrespective of BN.
+         * Periodic starts at the first opportunity for EACH batch member. */
+        audio_iob_resource_request oracle={.group_us=10000,.capacity=12,.count=2};
+        int64_t offset=d?1750:0;
+        for(unsigned i=0;i<2;i++)oracle.lease[i]=(audio_iob_lease){
+            offset+(int64_t)i*3375-100,offset+(int64_t)i*3375+1404+100+500,1};
+        assert(out.native.peak_units==enumerated(&oracle));
+        for(unsigned i=0;i<2;i++)oracle.lease[i]=(audio_iob_lease){offset-100,8000+(int64_t)i*5000+100+2000,1};
+        assert(out.periodic.peak_units==enumerated(&oracle));
+        for(unsigned i=0;i<2;i++)oracle.lease[i]=(audio_iob_lease){8000+(int64_t)i*5000-100,
+            8000+(int64_t)i*5000+100+2000+60000,1};
+        assert(out.public_rx.peak_units==enumerated(&oracle));
+    }
+    /* A slow native borrower cannot be hidden by the much larger public pool. */
+    p.native_hold_us=30000;p.native_capacity=4;p.public_capacity=100;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        !out.native.fits && out.periodic.fits && out.public_rx.fits);
+    p.native_hold_us=500;p.native_capacity=12;p.periodic_capacity=2;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        out.native.fits && !out.periodic.fits && out.public_rx.fits);
+    /* Unavailable capacity is local to each layer and is counted exactly once. */
+    p.periodic_capacity=12;p.native_unavailable=12;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        out.native.peak_units==13 && !out.native.fits && out.periodic.peak_units==4);
+    p.native_unavailable=0;p.records_per_event=3;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        out.native.peak_units==3 && out.periodic.peak_units==4);
+    /* FT affects standard delivery/assembly retention, not an invented native
+     * RX credit hold. No payload is counted as valid by these calculations. */
+    p.records_per_event=1;w.first_flush=3;
+    assert(audio_iob_service_measure(&r,&service,NULL)==AUDIO_E_TIMEOUT);
+    r.direction[0].deadline_us=60000;
+    assert(audio_iob_service_measure(&r,&service,NULL)==AUDIO_OK);
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        out.native.peak_units==1 && out.periodic.peak_units==8);
+    memset(&saved,0xa5,sizeof(saved));
+    out=saved;r.direction[0].sink_delay_us=60000;p.public_hold_us=59999;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA &&
+        !memcmp(&out,&saved,sizeof(out)));
+    r.direction[0].sink_delay_us=0;p.public_hold_us=60000;
+    for(unsigned known=0;known<AUDIO_RX_LEASE_ALL;known++) {
+        p.known=(uint8_t)known;out=saved;
+        assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_BUSY &&
+            !memcmp(&out,&saved,sizeof(out)));
+    }
+    p.known=AUDIO_RX_LEASE_ALL;p.public_hold_us=UINT32_MAX;out=saved;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_UNSUPPORTED &&
+        !memcmp(&out,&saved,sizeof(out)));
+    p.public_hold_us=60000;p.records_per_event=0;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA &&
+        !memcmp(&out,&saved,sizeof(out)));
+    p.records_per_event=1;service.direction[0].sdu[0].delivery_us=INT64_MAX;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA &&
+        !memcmp(&out,&saved,sizeof(out)));
+    p.known=32;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_ARGUMENT);
+    /* A third retry-capable opportunity is NOT a third new SDU. Native queue
+     * demand still includes it, while periodic/public counts remain two. */
+    w.first_flush=1;w.events=3;w.event_interval=26;w.first_max_time=13;
+    p.known=AUDIO_RX_LEASE_ALL;p.native_hold_us=10000;
+    assert(audio_iob_service_measure(&r,&service,NULL)==AUDIO_OK && service.direction[0].new_pdus==2);
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK && out.native.peak_units==4);
+    audio_iob_resource_request point={.group_us=1,.capacity=1,.count=1,.lease={{0,0,1}}};
+    audio_iob_resource_budget point_out;
+    assert(audio_iob_resource_measure(&point,&point_out)==AUDIO_OK && point_out.peak_units==1 && point_out.fits);
+}
 int main(void)
 {
-    arcs();invalid();tx();
-    puts("Cross-group periodic pool and TX lease MODEL PASS; no retirement WCET, RF, AUTO or hardware acceptance");
+    arcs();invalid();tx();rx();
+    puts("Cross-group TX and three-layer RX lease MODEL PASS; no arrival/retirement WCET, RF, AUTO or hardware acceptance");
     return 0;
 }

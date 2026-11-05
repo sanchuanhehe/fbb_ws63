@@ -202,6 +202,20 @@ def compiler_comparison(reports, rows):
     return result
 
 
+def resource_paths(rows):
+    """TX, RX calculation and RX report are separate sequential frontiers.
+
+    Three RX pool calls reuse the same frame; never add three invocations to
+    one stack peak. Retained depth at compiler outlines may still be unknown.
+    """
+    available={r['name'] for r in rows}
+    candidates={
+        'business_credit_lease_frontier':['ws63_radio_candidate_query','audio_iob_tx_lease_measure','audio_iob_resource_measure'],
+        'business_rx_lease_frontier':['ws63_radio_candidate_query','audio_iob_rx_lease_measure','audio_iob_resource_measure'],
+        'business_rx_lease_report':['radio_review_report','radio_rx_lease_report','radio_rx_pool_report']}
+    return {n:path_evidence(rows,path) for n,path in candidates.items() if all(v in available for v in path)}
+
+
 def acceptance_paths(rows):
     """Follow actual ELF call addresses, including compiler-qualified clones."""
     roots=[r for r in rows if r['name'] in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window')]
@@ -334,11 +348,11 @@ def audit(build, out):
             'business_review':review_prefix+['ws63_radio_planner_review','audio_radio_review','evaluate'],
             'business_query_frontier':['ws63_radio_candidate_query','audio_iob_business_measure'],
             'business_service_frontier':['ws63_radio_candidate_query','audio_iob_business_measure','audio_iob_service_measure'],
-            'business_credit_lease_frontier':['ws63_radio_candidate_query','audio_iob_tx_lease_measure','audio_iob_resource_measure'],
             'business_lease_report':['radio_review_report','radio_lease_report'],
             'business_report':['radio_review_report','radio_review_wire','audio_iob_wire_encode','transfer']}
         for name,path in candidates.items():
             if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)
+        budget_paths.update(resource_paths(rows))
         # evaluate's function pointer dispatch is intentionally a separate
         # frontier. Do not invent a direct edge or a complete peak proof.
     if 'ws63_kernel_context_read' in available:

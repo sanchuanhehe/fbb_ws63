@@ -38,6 +38,23 @@ def fixture(role=0):
     return text.encode(),wire,resource,businesses,quote
 
 
+def lease_fixture(role,version):
+    raw,wire,*_=fixture(role)
+    raw=raw.replace(b'version=1 parent=',f'version={version} parent='.encode())
+    for candidate in (1,2):
+        raw+=line('RADIO_TX_LEASE',slot=0,candidate=candidate,result=-4 if candidate==2 else -3,
+            known=0,retire_us=0,take_us=0,callback_us=0,native_capacity=2,native_unavailable=0,
+            public_capacity=8,public_unavailable=0,native_peak=0,public_peak=0,native_hold_us=0,
+            public_hold_us=0,native_phase_us=0,public_phase_us=0,native_fits=0,public_fits=0,irq=0).encode()
+        if version==3:
+            raw+=line('RADIO_RX_LEASE',slot=0,candidate=candidate,result=-4 if candidate==2 else -3,
+                known=0,records_per_event=0,native_hold_us=0,periodic_release_us=0,public_hold_us=0,irq=0).encode()
+            for layer in range(3):
+                raw+=line('RADIO_RX_POOL',slot=0,candidate=candidate,layer=layer,capacity=12,unavailable=0,
+                    peak=0,hold_us=0,phase_us=0,fits=0,irq=0).encode()
+    return raw,wire
+
+
 class BusinessReview(unittest.TestCase):
     def test_shared_tail_thunk_requires_real_invocations_and_bounded_setup(self):
         code=[(0x100,'jal','ra,120 <owner+0x20>'),(0x104,'jal','ra,120 <owner+0x20>'),
@@ -130,6 +147,58 @@ class BusinessReview(unittest.TestCase):
                 self.assertFalse(business_review_observation(bad,7,role,wire,version=2)['observation_pass'])
         b=dict(selected_build(),radio_business_review_version=2)
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+
+    def test_v3_three_rx_pools_unknown_is_not_zero_residence_or_verified_snapshot(self):
+        for role in (0,1):
+            raw,wire=lease_fixture(role,3)
+            result=business_review_observation(raw,7,role,wire,version=3)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertEqual(result['samples'][1]['rx_lease']['status'],'UNKNOWN')
+            self.assertEqual([p['layer'] for p in result['samples'][1]['rx_lease']['pools']],[0,1,2])
+            self.assertFalse(result['samples'][1]['rx_lease']['complete_snapshot_verified'])
+            for version in (1,2,4):
+                self.assertFalse(business_review_observation(raw,7,role,wire,version=version)['observation_pass'])
+            for tag in ('RADIO_RX_LEASE','RADIO_RX_POOL'):
+                row=next(v for v in raw.splitlines(keepends=True) if v.startswith(('[AUDIOCTRL] '+tag+' ').encode()))
+                for bad in (raw+row,raw.replace(row,b'',1),raw.replace(row,row.replace(b'irq=0',b'irq=0 irq=0'),1)):
+                    self.assertFalse(business_review_observation(bad,7,role,wire,version=3)['observation_pass'])
+            for old,new in ((b'records_per_event=0',b'records_per_event=1'),
+                (b'periodic_release_us=0',b'periodic_release_us=2000'),(b'capacity=12',b'capacity=36'),
+                (b'peak=0',b'peak=1'),(b'fits=0',b'fits=1'),(b'unavailable=0',b'unavailable=-1'),
+                (b'layer=0',b'layer=1'),(b'known=0 records_per_event=',b'known=31 records_per_event=')):
+                self.assertIn(old,raw)
+                self.assertFalse(business_review_observation(raw.replace(old,new,1),7,role,wire,version=3)['observation_pass'],old)
+            # Old versions must not silently accept the new RX record set.
+            for version in (1,2):
+                bad=raw.replace(b'version=3 parent=',f'version={version} parent='.encode())
+                self.assertFalse(business_review_observation(bad,7,role,wire)['observation_pass'])
+        b=dict(selected_build(),radio_business_review_version=3)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for version in (True,0,1,2,4,'3'):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,radio_business_review_version=version)})
+
+    def test_v3_link_requires_real_three_pool_calls_and_frozen_reports(self):
+        def fn(name,calls):
+            return '100 <'+name+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{call}>\n' for i,call in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        edges={'work_open':['review_business'], 'review_business':['ws63_native_tx_capacity_get']*2+
+            ['ws63_radio_planner_review','ws63_native_llcp_parent_validate','ws63_radio_planner_finish'],
+            'ws63_native_tx_capacity_get':[], 'ws63_radio_planner_review':['audio_radio_review'],
+            'audio_radio_review':['evaluate'],'evaluate':[],
+            'ws63_radio_candidate_query':['audio_iob_business_measure','audio_iob_tx_lease_measure','audio_iob_rx_lease_measure'],
+            'audio_iob_business_measure':[],'ws63_radio_planner_finish':[],
+            'radio_review_report':['radio_review_wire','radio_lease_report','radio_rx_lease_report'],'radio_review_wire':[],
+            'radio_lease_report':[],'audio_iob_tx_lease_measure':['audio_iob_resource_measure']*2,
+            'audio_iob_resource_measure':[],'audio_iob_rx_lease_measure':['audio_iob_resource_measure']*3,
+            'radio_rx_lease_report':['radio_rx_pool_report']*3,'radio_rx_pool_report':[]}
+        assembly=''.join(fn(n,c) for n,c in edges.items())
+        self.assertTrue(all(linked_business_review(assembly,version=3)['checks'].values()))
+        for owner,target in (('ws63_radio_candidate_query','audio_iob_rx_lease_measure'),
+            ('audio_iob_rx_lease_measure','audio_iob_resource_measure'),('radio_review_report','radio_rx_lease_report'),
+            ('radio_rx_lease_report','radio_rx_pool_report')):
+            changed={k:list(v) for k,v in edges.items()};changed[owner].remove(target)
+            with self.assertRaises(ValueError):linked_business_review(''.join(fn(n,c) for n,c in changed.items()),version=3)
+        for version in (True,1,4):
+            with self.assertRaises(ValueError):linked_business_review(assembly,version=version)
 
 
 if __name__=='__main__':unittest.main()
