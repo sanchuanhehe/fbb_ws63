@@ -1,6 +1,6 @@
 """Independent counterexamples; synthetic metadata is not hardware success."""
 import unittest
-from wake_budget_evidence import wake_observation,rejection_observation,clock_failure_observation,linked_wake_budget,linked_source_jobs,runtime_budget_observation,source_job_observation,rows
+from wake_budget_evidence import wake_observation,rejection_observation,clock_failure_observation,clock_policy_observation,linked_wake_budget,linked_source_jobs,runtime_budget_observation,source_job_observation,rows
 from pcm_profile import expected_wire,campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -82,6 +82,49 @@ class WakeBudget(unittest.TestCase):
         self.assertTrue(r['observation_pass'],r);self.assertFalse(r['exercised']);self.assertEqual(r['samples'][0]['cause'],'UNKNOWN')
         self.assertFalse(clock_failure_observation(line('SERVICE_CLOCK_FAILURE',**unknown).encode(),7,19,[f],1)['observation_pass'])
         r=clock_failure_observation(b'',7,19,[],1);self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+
+    @staticmethod
+    def continuation_fixture(stop=2):
+        f=dict(slot=0,ticket=17,stage=1,raw_result=-8,generated_us=1000,observed_us=2500)
+        c=dict(version=2,slot=0,parent=7,generation=19,ticket=17,phase=2,valid=1,time_valid=1,span_over=0,
+            result=-8,before_us=1200,after_us=2200,reference=8,latch_valid=1,initial=1140,last=2**31,polls=300,requested=1,irq=0)
+        d=dict(version=1,kind=0,slot=0,parent=7,generation=19,ticket=17,valid=1,stop=stop,
+            checked_us=2200,busy256=2**31,checks=45,irq=0)
+        if stop==4:c.update(polls=4096,after_us=1250);d.update(checks=3840,checked_us=1240)
+        if stop==3:c.update(result=-7,after_us=1250);f['raw_result']=-7;d['checked_us']=1239
+        return f,c,d
+
+    def test_deadline_clock_failure_exits_and_counterexamples(self):
+        for stop,cause in ((2,'CONTINUATION_TIME_BUDGET'),(3,'CONTINUATION_CLOCK_INVALID_REPORTED'),(4,'CONTINUATION_HARD_LIMIT')):
+            f,c,d=self.continuation_fixture(stop)
+            raw=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**d)).encode()
+            r=clock_failure_observation(raw,7,19,[f],2)
+            self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['cause'],cause)
+            self.assertFalse(clock_failure_observation(raw,7,19,[f],1)['observation_pass'])
+            for change in (dict(parent=8),dict(generation=20),dict(ticket=18),dict(kind=1),dict(checks=4097),dict(busy256=0),dict(stop=5)):
+                bad=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**dict(d,**change))).encode()
+                self.assertFalse(clock_failure_observation(bad,7,19,[f],2)['observation_pass'],change)
+            self.assertFalse(clock_failure_observation(raw+line('SERVICE_CLOCK_CONTINUATION',**d).encode(),7,19,[f],2)['observation_pass'])
+        f,c,d=self.continuation_fixture()
+        bad=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**dict(d,checked_us=2199))).encode()
+        self.assertFalse(clock_failure_observation(bad,7,19,[f],2)['observation_pass'])
+
+    def test_usable_clock_is_not_sdu_publish_or_pcm_success(self):
+        _,c,d=self.continuation_fixture()
+        c.update(version=1,phase=5,result=0,after_us=1270,polls=257,last=1140)
+        d.update(kind=1,stop=1,checked_us=1269,checks=1)
+        policy=dict(version=1,parent=7,generation=19,calls=20,continued=2,completed=1,usable=1,
+            timed=1,invalid=0,limited=0,samples=1,capacity=4,acquisition_us=1000,initial_polls=256,hard_polls=4096,irq=0)
+        scope=dict(clock=1,select=2,publish=7,accepted=10)
+        raw=(line('SERVICE_CLOCK_RESCUE',**c)+line('SERVICE_CLOCK_CONTINUATION',**d)+line('SERVICE_CLOCK_POLICY',**policy)).encode()
+        r=clock_policy_observation(raw,7,19,scope,1)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['samples'][0]['bracket_us'],70)
+        self.assertFalse(clock_policy_observation(raw,7,19,scope,0)['observation_pass'])
+        for bad in (raw.replace(b'checks=1',b'checks=2'),raw.replace(b'checked_us=1269',b'checked_us=2200'),
+                    raw.replace(b'after_us=1270',b'after_us=2201'),raw.replace(b'usable=1',b'usable=2'),
+                    raw.replace(b'calls=20',b'calls=21'),raw.replace(b'stop=1',b'stop=0'),raw+raw):
+            self.assertFalse(clock_policy_observation(bad,7,19,scope,1)['observation_pass'])
 
     @staticmethod
     def source_jobs_fixture(later_overrun=False,failed_first=False,role=0):

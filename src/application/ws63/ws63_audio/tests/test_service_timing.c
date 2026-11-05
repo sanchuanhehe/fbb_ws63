@@ -153,6 +153,31 @@ int main(void)
             clock_trial.rejection[2].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[2].result==AUDIO_E_TIMEOUT &&
             clock_trial.rejection[3].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[3].result==AUDIO_E_TIMEOUT &&
             !memcmp(&saved_window,&before_window,sizeof(saved_window)));
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+        /* A usable extended clock is not a successful native SDU publication.
+         * Retain its by-value witness even when the later resource gate refuses. */
+        static ws63_service_timing rescue_trial;memset(&rescue_trial,0,sizeof(rescue_trial));
+        capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
+        rx_task_capture=(ws63_task_clock_capture){.before_us=now-20,.after_us=now-5,.reference_sequence=8,
+            .result=AUDIO_OK,.phase=WS63_CLOCK_COMPLETE,.valid=1,.time_valid=1,
+            .latch={1140,1140,257,1,1},
+            .continuation={.checked_us=now-6,.busy_at_256=0x80000000u,.checks=1,
+                .stop=WS63_CLOCK_CONTINUE_COMPLETE,.valid=1}};
+        publish_result=AUDIO_E_NO_CREDIT;
+        for(unsigned i=0;i<6;i++)assert(ws63_service_timing_submit(&rescue_trial,0,3,owner.generation,
+            &s.native.wire,role?0u:1u,1,90+i,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(rescue_trial.clock_calls==6 && rescue_trial.clock_continued==6 && rescue_trial.clock_completed==6 &&
+            rescue_trial.clock_usable==6 && rescue_trial.clock_rescue_used==4 && !rescue_trial.tx_accepted);
+        rx_task_capture.continuation.checked_us=0;
+        assert(rescue_trial.clock_rescue[0].capture.continuation.checked_us==now-6 &&
+            rescue_trial.clock_rescue[0].ticket==90 && rescue_trial.clock_rescue[3].ticket==93);
+        rx_task_capture.phase=WS63_CLOCK_SPAN;rx_task_capture.result=AUDIO_E_TIMEOUT;
+        rx_task_result=AUDIO_E_TIMEOUT;
+        assert(ws63_service_timing_submit(&rescue_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
+            1,96,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_CLOCK_SAMPLE);
+        assert(rescue_trial.clock_completed==7 && rescue_trial.clock_usable==6 && rescue_trial.clock_rescue_used==4);
+        publish_result=AUDIO_OK;rx_task_capture=(ws63_task_clock_capture){0};
+#endif
         now+=10000;capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
         ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,
             .metadata_valid=1,.status=0x8000,.length=1440,.native_base=5,.native_event=5};

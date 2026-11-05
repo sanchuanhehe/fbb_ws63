@@ -33,4 +33,38 @@ audio_result ws63_native_clock_latch(uint32_t *out)
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
 audio_result ws63_native_clock_latch(uint32_t *out)
 { return ws63_native_clock_latch_observed(out,NULL); }
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#include "tcxo.h"
+audio_result ws63_native_clock_continue(uint32_t *out,ws63_clock_latch_capture *capture,
+    uint64_t before_us,ws63_clock_continuation *continuation)
+{
+    if(!out || !capture || !continuation || !capture->valid || !capture->requested ||
+       capture->polls!=256 || capture->initial&0x80000000u || !(capture->last&0x80000000u))
+        return AUDIO_E_ARGUMENT;
+    ws63_clock_continuation c={.busy_at_256=capture->last,.valid=1};
+    uint32_t v=capture->last;unsigned polls=256;
+    uint64_t previous=before_us;
+    audio_result result=AUDIO_E_TIMEOUT;
+    if(!before_us || before_us>UINT64_MAX-WS63_CLOCK_ACQUISITION_US) {
+        c.stop=WS63_CLOCK_CONTINUE_INVALID;result=AUDIO_E_STALE;
+    } else for(;polls<WS63_CLOCK_HARD_POLLS;) {
+        c.checked_us=uapi_tcxo_get_us();++c.checks;
+        if(!c.checked_us || c.checked_us<previous) {
+            c.stop=WS63_CLOCK_CONTINUE_INVALID;result=AUDIO_E_STALE;break;
+        }
+        if(c.checked_us-before_us>=WS63_CLOCK_ACQUISITION_US) {
+            c.stop=WS63_CLOCK_CONTINUE_TIME;break;
+        }
+        previous=c.checked_us;
+        v=CLOCK_READ();++polls;
+        if(!(v&0x80000000u)) {
+            c.stop=WS63_CLOCK_CONTINUE_COMPLETE;result=AUDIO_OK;break;
+        }
+    }
+    if(!c.stop)c.stop=WS63_CLOCK_CONTINUE_LIMIT;
+    capture->last=v;capture->polls=(uint16_t)polls;*continuation=c;
+    if(result==AUDIO_OK)*out=v&AUDIO_RADIO_MASK;
+    return result;
+}
+#endif
 #endif

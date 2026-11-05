@@ -1,3 +1,13 @@
+2026-11-06 TX clock绝对预算软件候选：默认OFF --pcm-clock-deadline，capture2/policy1。
+同一IRQ/parent/代次内，先原256次，再按原before+1000μs逐次TCXO guard继续同一请求；
+不重写请求/重试SDU/换组/移动r1，4096总读取仅故障有限调用数保护，不称1ms物理IRQ界。
+普通RX/启动仍256，完成后仍查SPAN/参考及原收集/原生资源窗口。239/240 ASan+UBSan、
+工具219、两ON SDK/所选路径审计通过；硬件未测，设备仍G301/T305上一capture1正常静止。
+SRAM149753/RW149725B比capture1增376B元数据，OPEN2720/构造2880，TX继续前沿432B，
+不是完整ROM/IRQ/上下文界。两OFF签名逐字节等于上一已测capture1，详clock-acquisition-budget.md及软件索引。接续
+真实继续事务与正式PCM/偏差/资源对照，再持续源相位/SELECT/Host等待及原生RX独立缺陷；
+可靠业务预算/AUTO/正常更新回退、多SDU/恢复安全SLE长测和全部M0～M5保持ACTIVE。
+
 2026-11-06 176b118d clock现场两角色真机完成：T301 CLOCK_SAMPLE16，first4拒绝中仅
 两条CLOCK有原寄存器，均请求一次/256轮仍忙，本地76/71μs未耗尽1000μs跨度；其余14次
 未知，交换轮未触发，不称已修复。另SELECT4，保留两条错过收集窗口但SDU总期限未过，

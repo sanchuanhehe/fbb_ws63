@@ -264,7 +264,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -288,13 +288,20 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool or type(clock_capture) is not bool:
+    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool or type(clock_capture) is not bool or type(clock_deadline) is not bool:
         raise ValueError('explicit source budget/projection selections required')
+    if clock_deadline and not clock_capture:raise ValueError('deadline audit requires owned capture path')
     if clock_capture:required.update(
         actual_clock='ws63_service_timing_submit ws63_native_llcp_task_clock_observed',
         ordinary_clock_wrapper='ws63_native_llcp_task_clock ws63_native_llcp_task_clock_observed',
         bounded_observed_clock='ws63_native_llcp_task_clock_observed ws63_native_clock_latch_observed',
         ordinary_latch_wrapper='ws63_native_clock_latch ws63_native_clock_latch_observed')
+    if clock_deadline:required.update(
+        actual_clock='ws63_service_timing_submit ws63_native_llcp_task_clock_budgeted',
+        bounded_observed_clock='task_clock_owned ws63_native_clock_latch_observed',
+        ordinary_owner='ws63_native_llcp_task_clock_observed task_clock_owned',
+        budgeted_owner='ws63_native_llcp_task_clock_budgeted task_clock_owned',
+        same_request_continuation='task_clock_owned ws63_native_clock_continue')
     if projected_context:required.update(owned_timed_push='rx audio_periodic_push_projected',
         owned_projected_core='audio_periodic_push_projected push_timed')
     if receive_budget:required['owned_timed_init']='receive_init audio_periodic_init_budgeted'
@@ -303,9 +310,18 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',
         same_capture_projection='audio_iob_collect_next_receive audio_radio_task_project')
     checks={k:edge(*v.split()) for k,v in required.items()}
+    rom_edges={}
+    if clock_deadline:
+        # Pinned WS63 acore.sym: absolute ROM target, no linked application FUNC
+        # body exists. Require the real instruction and exact target; do not
+        # infer the ROM callee's stack/time from its symbol annotation.
+        caller='ws63_native_clock_continue';code=bodies.get(caller,[])
+        checks['continuation_tcxo_rom_call']=bool(len(code)==1 and re.search(
+            r'\b(?:jal|jal16|call)\b[^\n]*\b10d34a <uapi_tcxo_get_us>',code[0][1]))
+        rom_edges['continuation_tcxo_rom_call']=[caller,'uapi_tcxo_get_us',0x10d34a]
     if not all(checks.values()):raise ValueError('service timing link audit failed: '+repr(checks))
     return dict(scope='actual function-boundary direct/tail call witnesses; NOT every CFG, indirect/ROM path, clock error or RF acceptance',
-        checks=checks,edges={k:v.split() for k,v in required.items()},full_acceptance=False)
+        checks=checks,edges={k:v.split() for k,v in required.items()},rom_edges=rom_edges,full_acceptance=False)
 
 
 def linked_deferred_reporting(assembly,symbols):

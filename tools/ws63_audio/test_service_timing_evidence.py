@@ -423,6 +423,18 @@ class ServiceTiming(unittest.TestCase):
         with self.assertRaises(ValueError):linked_service_timing(cap,True)
         for n in (observed,latch):
             with self.assertRaises(ValueError):linked_service_timing(cap.replace('<'+n+'>','<fake>'),True,clock_capture=True)
+        budgeted='ws63_native_llcp_task_clock_budgeted';owner='task_clock_owned';cont='ws63_native_clock_continue'
+        deadline=[(c,budgeted if c=='ws63_service_timing_submit' and t==observed else owner if c==observed else t) for c,t in captured]
+        deadline += [(budgeted,owner),(owner,latch),(owner,cont),(cont,'uapi_tcxo_get_us')]
+        names=list(dict.fromkeys(n for p in deadline for n in p));addr={n:0x1000+i*0x100 for i,n in enumerate(names)}
+        addr['uapi_tcxo_get_us']=0x10d34a
+        text='\n'.join(f'{addr[n]:08x} <{n}>:\n'+''.join(f' {addr[n]+4*i:x}: 000000ef jal ra,{addr[t]:x} <{t}>\n' for i,(c,t) in enumerate(deadline) if c==n)+' 0: 00008067 ret\n' for n in names)
+        self.assertTrue(all(linked_service_timing(text,True,clock_capture=True,clock_deadline=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(text,True,clock_capture=True)
+        with self.assertRaises(ValueError):linked_service_timing(text,True,clock_deadline=True)
+        with self.assertRaises(ValueError):linked_service_timing(text.replace('10d34a','10d34c'),True,clock_capture=True,clock_deadline=True)
+        for n in (budgeted,owner,cont,'uapi_tcxo_get_us'):
+            with self.assertRaises(ValueError):linked_service_timing(text.replace('<'+n+'>','<fake>'),True,clock_capture=True,clock_deadline=True)
 
 
 class DeliveryDistribution(unittest.TestCase):

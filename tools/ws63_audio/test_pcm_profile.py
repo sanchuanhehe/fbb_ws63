@@ -43,6 +43,18 @@ class ProfileTest(unittest.TestCase):
         bad=dict(new,pcm_tx_rejection_semantics_version=0)
         with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
 
+    def test_clock_deadline_requires_capture2_and_explicit_matching_policy(self):
+        from test_wake_budget_evidence import selected_build
+        new=dict(selected_build(),pcm_tx_rejection_semantics_version=1,pcm_clock_failure_capture_version=2,
+            pcm_clock_deadline_policy_version=1)
+        self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        for key,values in [('pcm_clock_failure_capture_version',(0,1,True,None,3)),
+                           ('pcm_clock_deadline_policy_version',(0,True,False,None,2,'1'))]:
+            for value in values:
+                with self.assertRaises(ValueError):campaign_profile({'g':new,'t':dict(new,**{key:value})})
+                bad=dict(new,**{key:value})
+                with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_tx_rejection_semantics_requires_paired_typed_timing(self):
         from test_wake_budget_evidence import selected_build
         old=selected_build();new=dict(old,pcm_tx_rejection_semantics_version=1)

@@ -64,7 +64,27 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         stage=WS63_REJECT_CLOCK;
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
         s->clock_capture=(ws63_task_clock_capture){0};
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+        ++s->clock_calls;
+        r=ws63_native_llcp_task_clock_budgeted(acb,generation,&s->clock,&s->clock_capture);
+        const ws63_clock_continuation *c=&s->clock_capture.continuation;
+        if(c->valid) {
+            ++s->clock_continued;
+            if(c->stop==WS63_CLOCK_CONTINUE_COMPLETE)++s->clock_completed;
+            else if(c->stop==WS63_CLOCK_CONTINUE_TIME)++s->clock_time;
+            else if(c->stop==WS63_CLOCK_CONTINUE_INVALID)++s->clock_invalid;
+            else if(c->stop==WS63_CLOCK_CONTINUE_LIMIT)++s->clock_limit;
+            if(r==AUDIO_OK) {
+                ++s->clock_usable;
+                if(s->clock_rescue_used<4) {
+                    ws63_service_clock_rescue *p=&s->clock_rescue[s->clock_rescue_used++];
+                    p->capture=s->clock_capture;p->ticket=ticket;p->stream_generation=stream;
+                }
+            }
+        }
+#else
         r=ws63_native_llcp_task_clock_observed(acb,generation,&s->clock,&s->clock_capture);
+#endif
 #else
         r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
 #endif

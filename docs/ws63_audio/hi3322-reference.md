@@ -968,3 +968,11 @@ clock-failure-capture.md；在直接WS63硬件证据形成前，原latch耗尽�
 TXDONE/FLUSH或任务调度上界。正式23758/消费23740、资源0/credit2与Host late41/
 native错180及原FAIL同时保留，见clock-failure-capture.md和硬件索引。可靠响应/时钟
 预算、业务AUTO/正常更新与原M0～M5仍未完成，参考分析不代替WS63硬件验收。
+
+2026-11-06 WS63本机续修：针对两条直接latch耗尽现场，新增默认OFF的TX同一次请求
+时间guard继续路径，capture2/policy1；不移植Hi3322/3372时钟单位、优先级、寄存器或
+硬完成上界。首256次、1000μs最终跨度与参考/收集/资源守卫保留，4096仅故障有限调用数。
+新增completed/usable/最终SDU发布分账及first4按值记录，对应参考的分层思想，不把
+可用取钟当资源退休或正式应用接收。239/240模型、219工具和两ON SDK仅软件结果，新
+候选硬件未测；详clock-acquisition-budget.md。源持续相位、Host响应、AUTO正常更新和
+M0～M5继续；不以这条独立取钟修复解释原生RX或播放时钟。

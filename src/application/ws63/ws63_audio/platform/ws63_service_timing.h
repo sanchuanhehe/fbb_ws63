@@ -29,12 +29,24 @@ typedef struct {
     ws63_task_clock_capture clock_capture;
 #endif
 } ws63_service_timing_rejection;
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+typedef struct {
+    ws63_task_clock_capture capture;
+    uint32_t ticket,stream_generation;
+} ws63_service_clock_rescue;
+#endif
 /* One serialized channel owner, fixed workspace, no payload/reference owner.
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
     audio_radio_task_sample clock;
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     ws63_task_clock_capture clock_capture; /* owner workspace, no native refs */
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+    uint32_t clock_calls,clock_continued,clock_completed,clock_usable;
+    uint32_t clock_time,clock_invalid,clock_limit;
+    ws63_service_clock_rescue clock_rescue[4];
+    uint8_t clock_rescue_used;
+#endif
 #endif
     audio_radio_task_window projected;
     audio_iob_collect_window choice;

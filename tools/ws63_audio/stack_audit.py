@@ -280,8 +280,12 @@ def clock_path(rows,path):
     for i,name in enumerate(path):
         previous=path[i-1] if i else None
         if name=='ws63_native_llcp_task_clock':
-            if previous!='ws63_service_timing_submit':result.append(name)
-            result.append('ws63_native_llcp_task_clock_observed')
+            if previous=='ws63_service_timing_submit' and 'ws63_native_llcp_task_clock_budgeted' in names:
+                result.append('ws63_native_llcp_task_clock_budgeted')
+            else:
+                if previous!='ws63_service_timing_submit':result.append(name)
+                result.append('ws63_native_llcp_task_clock_observed')
+            if 'task_clock_owned' in names:result.append('task_clock_owned')
         elif name=='ws63_native_clock_latch':
             if previous!='ws63_native_llcp_task_clock':result.append(name)
             result.append('ws63_native_clock_latch_observed')
@@ -304,6 +308,9 @@ def service_timing_paths(rows,source_budget=False):
             'ws63_native_llcp_task_clock','ws63_native_clock_latch'],
         'rx_timed_projection':['rx','receive_identity','ws63_service_timing_project',
             'audio_radio_task_project','audio_radio_unproject']}
+    if any(r['name']=='ws63_native_llcp_task_clock_budgeted' for r in rows):
+        paths['tx_clock_continuation']=['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+            'ws63_native_llcp_task_clock_budgeted','task_clock_owned','ws63_native_clock_continue']
     if source_budget:paths.update(
         source_phase_cost=['ws63_service_timing_origin','plan_source_phase','audio_iob_source_phase_measure'],
         source_phase_projection=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',

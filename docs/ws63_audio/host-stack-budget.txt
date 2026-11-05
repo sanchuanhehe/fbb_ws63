@@ -1,3 +1,11 @@
+2026-11-06 TX clock绝对预算候选软件：ON组件SRAM149753/RW149725B，比capture1增376B
+固定元数据，无新载荷池/任务；代码RO198725/198847B另账。所选OPEN2720/构造2880B，
+TX首段384B和继续前沿432B分开，不把顺序阶段相加。owner144B、continue48B、submit160B，
+quiet rescue64B/continuation32B均为局部入口，ROM取钟内部栈/IRQ/context未知。239/240模型、
+工具219及两ON SDK通过，新硬件水位未测，不借旧3400/8192。逐次TCXO guard和4096总
+读取只约束本地准入/有限调用数，不是严格1ms物理IRQ或未来Host响应界；厂商/padding/
+堆/栈/EM仍独立，见clock-acquisition-budget.md。原质量/时延失败和goal ACTIVE保留。
+
 2026-11-06 176b118d clock捕获两映射真机：配置/OPEN/START/稳态/STOP/RELEASE阶段所
 见峰均3400/8192B，overflow0；不是ROM/IRQ/context/安全异常/恢复上界。静态SRAM149377/
 RW149349B、所选OPEN2720/构造2880B及TX前沿384B分账不变；无新PCM池/任务，厂商/

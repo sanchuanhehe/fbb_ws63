@@ -40,6 +40,14 @@ class StackAuditTest(unittest.TestCase):
         broken=[dict(r,edges=[]) if r['name']==names[2] else r for r in rows]
         self.assertFalse(path_evidence(broken,clock_path(broken,old))['all_edges_present'])
 
+    def test_deadline_clock_tx_and_ordinary_paths_have_distinct_owner_calls(self):
+        tx=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_clock_latch']
+        names=tx+['ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed',
+            'ws63_native_llcp_task_clock_budgeted','task_clock_owned','ws63_native_clock_continue']
+        rows=[dict(name=n) for n in names]
+        self.assertEqual(clock_path(rows,tx),[tx[0],'ws63_native_llcp_task_clock_budgeted','task_clock_owned','ws63_native_clock_latch_observed'])
+        self.assertEqual(clock_path(rows,tx[1:]),[tx[1],'ws63_native_llcp_task_clock_observed','task_clock_owned','ws63_native_clock_latch_observed'])
+
     def test_due_shared_worker_uses_actual_clone_and_separate_rearm_frontier(self):
         frames={'audio_pcm_endpoint_service_due':16,'audio_pcm_endpoint_service_after_source':48,
             'endpoint_due_pass.constprop.0':64,'endpoint_due_pass.unused':2048,

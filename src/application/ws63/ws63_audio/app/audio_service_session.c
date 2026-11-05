@@ -843,6 +843,24 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #endif
 }
 #endif
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+static __attribute__((noinline)) void service_clock_continuation_point(unsigned kind,unsigned slot,
+    uint32_t generation,uint32_t ticket,const ws63_clock_continuation *c)
+{
+    osal_printk("[AUDIOPCM] SERVICE_CLOCK_CONTINUATION version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u valid=%u stop=%u checked_us=%llu busy256=%u checks=%u irq=0\r\n",
+        kind,slot,channel.generation,generation,ticket,c->valid,c->stop,(unsigned long long)c->checked_us,
+        c->busy_at_256,c->checks);
+}
+static __attribute__((noinline)) void service_clock_rescue_point(unsigned slot,const ws63_service_clock_rescue *p)
+{
+    const ws63_task_clock_capture *c=&p->capture;
+    osal_printk("[AUDIOPCM] SERVICE_CLOCK_RESCUE version=1 slot=%u parent=%u generation=%u ticket=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",
+        slot,channel.generation,p->stream_generation,p->ticket,c->phase,c->valid,c->time_valid,c->span_over,c->result,
+        (unsigned long long)c->before_us,(unsigned long long)c->after_us,c->reference_sequence,c->latch.valid,
+        c->latch.initial,c->latch.last,c->latch.polls,c->latch.requested);
+    service_clock_continuation_point(1,slot,p->stream_generation,p->ticket,&c->continuation);
+}
+#endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
     osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d raw_result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
@@ -853,10 +871,13 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     if(p->stage==WS63_REJECT_CLOCK) {
         const ws63_task_clock_capture *c=&p->clock_capture;
-        osal_printk("[AUDIOPCM] SERVICE_CLOCK_FAILURE version=1 slot=%u parent=%u generation=%u ticket=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",
+        osal_printk("[AUDIOPCM] SERVICE_CLOCK_FAILURE version=" WS63_CLOCK_CAPTURE_TEXT " slot=%u parent=%u generation=%u ticket=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",
             slot,channel.generation,p->source_generation,p->ticket,c->phase,c->valid,c->time_valid,c->span_over,c->result,
             (unsigned long long)c->before_us,(unsigned long long)c->after_us,c->reference_sequence,c->latch.valid,
             c->latch.initial,c->latch.last,c->latch.polls,c->latch.requested);
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+        service_clock_continuation_point(0,slot,p->source_generation,p->ticket,&c->continuation);
+#endif
     }
 #endif
     if(p->flags&2u) {
@@ -1037,6 +1058,12 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->reject_code[6],t->reject_code[7],t->reject_code[8],t->reject_code[9],t->reject_code[10],t->reject_code[11],
         t->reject_code[WS63_REJECT_OTHER],t->reject_code[WS63_REJECT_CLOCK_SAMPLE],t->rejection_used);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+    osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=1 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",
+        channel.generation,t->source_generation,t->clock_calls,t->clock_continued,t->clock_completed,t->clock_usable,
+        t->clock_time,t->clock_invalid,t->clock_limit,t->clock_rescue_used);
+    for(unsigned i=0;i<t->clock_rescue_used;i++)service_clock_rescue_point(i,&t->clock_rescue[i]);
+#endif
     service_wake_report();
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     r1_failure_report();

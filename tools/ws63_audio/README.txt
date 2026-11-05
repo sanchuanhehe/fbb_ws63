@@ -1,3 +1,17 @@
+TX clock acquisition within an absolute budget (default OFF)
+-----------------------------------------------------------
+build_audio.py --pcm-clock-deadline requires --pcm-clock-failure-capture and
+service-timing. Paired capture2/policy1 distinguishes it from capture1's256
+reads. Only the explicit owning TX path continues the SAME pending transaction;
+no second request or SDU retry. Each extra read requires a monotonic TCXO guard
+inside the original1000us span;4096 total reads are a finite-call fault guard,
+not a measured wall-time/IRQ bound. RX/startup retain the legacy path. Quiet
+policy and first4 usable-clock witnesses are checked by the existing PHY/wake
+observers; usable clock is NOT successful SDU publication or formal PCM RX.
+Python3/SDK/model dependencies and artifact-only offline behavior are unchanged.
+serial_flash DOES flash/reset; control_campaign DOES reset/run/capture. Exact
+inputs/outputs, commands and pending hardware: docs/ws63_audio/clock-acquisition-budget.md.
+
 Clock failure capture (default OFF)
 -----------------------------------
 build_audio.py --pcm-clock-failure-capture requires --pcm-service-timing.

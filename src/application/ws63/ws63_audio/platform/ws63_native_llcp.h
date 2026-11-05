@@ -55,6 +55,9 @@ typedef struct {
     uint32_t reference_sequence;
     audio_result result;
     uint8_t phase,valid,time_valid,span_over;
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+    ws63_clock_continuation continuation;
+#endif
 } ws63_task_clock_capture;
 /* Explicit diagnostic attempt, same live-parent/IRQ/generation rules. No
  * output on pre-admission errors; caller must clear its own capture first.
@@ -62,6 +65,13 @@ typedef struct {
  * ordinary after read. Raw clock result/output policy never changes. */
 audio_result ws63_native_llcp_task_clock_observed(uint16_t,uint32_t,
     ws63_radio_task_sample *,ws63_task_clock_capture *);
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+/* Explicit TX-only opt-in. Same parent/IRQ ownership and1000us final bracket;
+ * only a256-poll pending transaction may continue. Ordinary observed/RX/guard
+ * calls never extend. No sample/window/SDU retry or changed radio target. */
+audio_result ws63_native_llcp_task_clock_budgeted(uint16_t,uint32_t,
+    ws63_radio_task_sample *,ws63_task_clock_capture *);
+#endif
 #endif
 /* Private live-parent input to the normal IOB constructor. The two maps are
  * deliberately distinct: LM stores LLCP bits, while IOB's legacy input needs

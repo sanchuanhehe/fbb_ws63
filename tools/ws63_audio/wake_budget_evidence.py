@@ -652,26 +652,110 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
+CLOCK_CAPTURE_FIELDS='version slot parent generation ticket phase valid time_valid span_over result before_us after_us reference latch_valid initial last polls requested irq'
+CLOCK_CONTINUATION_FIELDS='version kind slot parent generation ticket valid stop checked_us busy256 checks irq'
+
+
+def clock_continuation_check(c,d,kind,generation,stream):
+    if (d['version']!=1 or d['kind']!=kind or d['slot']!=c['slot'] or d['parent']!=generation or
+        d['generation']!=stream or d['ticket']!=c['ticket'] or d['irq']!=0 or d['valid'] not in (0,1) or
+        not 0<=d['checked_us']<2**64 or not 0<=d['busy256']<2**32 or not 0<=d['checks']<=3840):
+        raise ValueError('continuation owner/range mismatch')
+    if not d['valid']:
+        if any(d[k] for k in ('stop','checked_us','busy256','checks')) or c['polls']>256:
+            raise ValueError('unexercised continuation must retain legacy budget')
+        return None
+    if (not c['valid'] or not c['latch_valid'] or not c['requested'] or c['initial']&2**31 or
+        not d['busy256']&2**31 or c['phase']<2 or not 256<=c['polls']<=4096):
+        raise ValueError('continuation must own a pending256-read request')
+    extra=c['polls']-256
+    if d['stop']==1:
+        if (not extra or d['checks']!=extra or c['last']&2**31 or
+            not c['before_us']<=d['checked_us']<c['before_us']+1000 or
+            c['time_valid'] and d['checked_us']>c['after_us']):
+            raise ValueError('completed continuation guard/poll mismatch')
+        return 'CONTINUATION_COMPLETE'
+    if c['phase']!=2 or not c['last']&2**31:raise ValueError('failed continuation is a pending latch failure')
+    if d['stop']==2:
+        if (c['result']!=-8 or d['checks']!=extra+1 or d['checked_us']<c['before_us']+1000 or
+            c['time_valid'] and d['checked_us']>c['after_us']):raise ValueError('time budget not observed')
+        return 'CONTINUATION_TIME_BUDGET'
+    if d['stop']==3:
+        if c['result']!=-7 or d['checks']!=extra+1 and not(d['checks']==extra==0):
+            raise ValueError('invalid clock exit mismatch')
+        # Only the final guard is retained: an intermediate backward jump cannot
+        # be reconstructed. This is a reported exit, not a verified physical fault.
+        return 'CONTINUATION_CLOCK_INVALID_REPORTED'
+    if d['stop']==4:
+        if (c['result']!=-8 or c['polls']!=4096 or d['checks']!=3840 or
+            not c['before_us']<=d['checked_us']<c['before_us']+1000):raise ValueError('hard safety limit mismatch')
+        return 'CONTINUATION_HARD_LIMIT'
+    raise ValueError('unknown continuation exit')
+
+
+def clock_policy_observation(data,generation,stream,scope,revision):
+    errors=[];samples=[];parsed=[];continuations=[];r=None
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('typed clock policy required')
+        parsed=rows(data,'SERVICE_CLOCK_RESCUE',CLOCK_CAPTURE_FIELDS)
+        continuations=rows(data,'SERVICE_CLOCK_CONTINUATION',CLOCK_CONTINUATION_FIELDS)
+        policy=rows(data,'SERVICE_CLOCK_POLICY','version parent generation calls continued completed usable timed invalid limited samples capacity acquisition_us initial_polls hard_polls irq')
+        if not revision:
+            if parsed or continuations or policy:raise ValueError('undeclared clock deadline policy')
+            return dict(observation_pass=True,exercised=False,full_acceptance=False,scope='clock deadline policy disabled')
+        if len(policy)!=1:raise ValueError('one owned clock policy scope required')
+        r=policy[0]
+        if (r['version']!=1 or r['parent']!=generation or r['generation']!=stream or r['irq']!=0 or
+            (r['acquisition_us'],r['initial_polls'],r['hard_polls'],r['capacity'])!=(1000,256,4096,4) or
+            any(not 0<=v<2**32 for v in r.values()) or
+            r['continued']!=sum(r[k] for k in ('completed','timed','invalid','limited')) or
+            not r['usable']<=r['completed']<=r['continued']<=r['calls'] or
+            r['calls']!=sum(scope[k] for k in ('clock','select','publish'))+scope['accepted'] or
+            r['samples']!=min(4,r['usable']) or len(parsed)!=r['samples'] or
+            {c['slot'] for c in parsed}!=set(range(r['samples']))):raise ValueError('clock policy ledger mismatch')
+        rescues=[d for d in continuations if d['kind']==1]
+        if len(rescues)!=len(parsed) or len({d['slot'] for d in rescues})!=len(rescues):raise ValueError('rescue continuation slots mismatch')
+        for c in parsed:
+            if (c['version']!=1 or c['parent']!=generation or c['generation']!=stream or not 0<c['ticket']<2**32 or c['irq']!=0 or
+                (c['phase'],c['valid'],c['time_valid'],c['span_over'],c['result'],c['latch_valid'],c['requested'])!=(5,1,1,0,0,1,1) or
+                not 0<c['before_us']<=c['after_us']<2**64 or c['after_us']-c['before_us']>1000 or
+                not 0<c['reference']<2**32 or not 0<=c['initial']<2**32 or not 0<=c['last']<2**32 or
+                c['initial']&2**31 or c['last']&2**31):raise ValueError('invalid usable clock witness')
+            d=next(d for d in rescues if d['slot']==c['slot'])
+            if clock_continuation_check(c,d,1,generation,stream)!='CONTINUATION_COMPLETE':raise ValueError('rescue must actually complete')
+            samples.append(dict(ticket=c['ticket'],polls=c['polls'],bracket_us=c['after_us']-c['before_us'],checks=d['checks']))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='local usable clock acquisition and first4 copies, NOT native SDU publish/retirement, RF, physical bounds or formal PCM delivery',
+        observation_pass=not errors,record=r,records=parsed,continuations=continuations,samples=samples,errors=errors,
+        exercised=bool(r and r['continued']),full_acceptance=False)
+
+
 def clock_failure_observation(data,generation,stream,rejections,revision):
     """Owned first4 attempt details, not clock calibration or an RF result."""
     errors=[];parsed=[];samples=[]
-    fields='version slot parent generation ticket phase valid time_valid span_over result before_us after_us reference latch_valid initial last polls requested irq'
+    fields=CLOCK_CAPTURE_FIELDS
     try:
-        if type(revision) is not int or revision not in (0,1):raise ValueError('typed clock capture revision required')
+        if type(revision) is not int or revision not in (0,1,2):raise ValueError('typed clock capture revision required')
         parsed=rows(data,'SERVICE_CLOCK_FAILURE',fields)
         if not revision:
             if parsed:raise ValueError('undeclared clock failure capture')
             return dict(observation_pass=True,exercised=False,full_acceptance=False,scope='capture disabled')
+        continuation_rows=rows(data,'SERVICE_CLOCK_CONTINUATION',CLOCK_CONTINUATION_FIELDS) if revision==2 else []
+        failures=[d for d in continuation_rows if d['kind']==0]
+        if revision==2 and (len(failures)!=len(parsed) or len({d['slot'] for d in failures})!=len(failures) or
+            any(d['kind'] not in (0,1) for d in continuation_rows)):
+            raise ValueError('clock failure continuation slots mismatch')
         expected={r['slot']:r for r in rejections if r['stage']==1}
         if len(parsed)!=len(expected) or len({r['slot'] for r in parsed})!=len(parsed) or set(expected)!={r['slot'] for r in parsed}:
             raise ValueError('clock capture slots must match exactly the retained CLOCK failures')
         for c in parsed:
             f=expected[c['slot']]
-            if (c['version']!=1 or c['parent']!=generation or c['generation']!=stream or c['ticket']!=f['ticket'] or c['irq']!=0 or
+            if (c['version']!=revision or c['parent']!=generation or c['generation']!=stream or c['ticket']!=f['ticket'] or c['irq']!=0 or
                 any(c[k] not in (0,1) for k in ('valid','time_valid','span_over','latch_valid','requested')) or
                 not all(0<=c[k]<2**64 for k in ('before_us','after_us')) or
-                not all(0<=c[k]<2**32 for k in ('initial','last','reference')) or not 0<=c['polls']<=256):
+                not all(0<=c[k]<2**32 for k in ('initial','last','reference')) or not 0<=c['polls']<=(4096 if revision==2 else 256)):
                 raise ValueError('clock capture identity/ranges/context mismatch')
+            continued=clock_continuation_check(c,next(d for d in failures if d['slot']==c['slot']),0,generation,stream) if revision==2 else None
             if not c['valid']:
                 if f['raw_result']==-8 or any(c[k] for k in fields.split() if k not in ('version','slot','parent','generation','ticket','irq')):
                     raise ValueError('uncaptured CLOCK failure cannot fabricate an acquisition timeout')
@@ -690,7 +774,10 @@ def clock_failure_observation(data,generation,stream,rejections,revision):
             else:
                 if not c['reference'] or not c['latch_valid']:raise ValueError('missing admitted reference/latch transaction')
                 if c['phase']==2:
-                    if c['result']==-4:
+                    if continued:
+                        if continued=='CONTINUATION_COMPLETE':raise ValueError('completed latch cannot fail at LATCH phase')
+                        cause=continued
+                    elif c['result']==-4:
                         if c['requested'] or c['polls'] or c['initial']!=c['last'] or not c['initial']&2**31:
                             raise ValueError('already-busy transaction must not request/poll again')
                         cause='LATCH_ALREADY_BUSY'
@@ -700,7 +787,7 @@ def clock_failure_observation(data,generation,stream,rejections,revision):
                         cause='LATCH_POLL_BUDGET'
                     else:raise ValueError('invalid raw latch failure')
                 else:
-                    if c['requested']!=1 or not 1<=c['polls']<=256 or c['initial']&2**31 or c['last']&2**31:
+                    if c['requested']!=1 or not 1<=c['polls']<=(4096 if continued else 256) or c['initial']&2**31 or c['last']&2**31:
                         raise ValueError('post-latch failure needs a completed raw transaction')
                     if c['phase']==3:
                         if not(c['result']==-8 and c['span_over'] or c['result']==-7 and not time_valid):
@@ -718,12 +805,13 @@ def clock_failure_observation(data,generation,stream,rejections,revision):
         exercised=any(s['captured'] for s in samples),full_acceptance=False)
 
 
-def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0):
+def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0,clock_policy=0):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
     if type(revision) is not int or revision not in (0,1):raise ValueError('explicit TX rejection semantics revision required')
-    if type(capture_revision) is not int or capture_revision not in (0,1):raise ValueError('explicit clock capture revision required')
+    if type(capture_revision) is not int or capture_revision not in (0,1,2):raise ValueError('explicit clock capture revision required')
     if capture_revision and revision!=1:raise ValueError('clock capture requires TX rejection semantics1')
+    if type(clock_policy) is not int or clock_policy not in (0,1) or bool(clock_policy)!=(capture_revision==2):raise ValueError('deadline policy1 requires capture2')
     reasons=dict(REASONS,clock_sample=-15) if revision else REASONS
     fields='generation source_generation group clock select publish busy credit queue state expired stale security context argument unsupported data resource other samples capacity irq'
     if revision:fields+=' version clock_sample'
@@ -795,6 +883,10 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
         detail=clock_failure_observation(data,generation,stream,records.get('rejections',[]),capture_revision)
         checks['clock_failure_capture_consistent']=revision==1 and detail['observation_pass']
         records['clock_failure_capture']=detail
+    policy_scope=dict(scope or {},accepted=total['accepted'] if total else -1)
+    policy=clock_policy_observation(data,generation,stream,policy_scope,clock_policy)
+    checks['clock_policy_consistent']=policy['observation_pass']
+    if clock_policy:records['clock_policy']=policy
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
         semantics_revision=revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)
