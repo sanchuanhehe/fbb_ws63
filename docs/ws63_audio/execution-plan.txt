@@ -1,3 +1,13 @@
+2026-11-05 最新时间预算闭环：cf08f2ed统一schema2/origin1、service共同绝对播放相位及RX租约，
+不再把完整接收缓存重复算成r1后额外等待。四项响应/时钟界缺失为BUSY/TIMING_UNKNOWN，
+真实两板/两映射已验证v4记录与正常STOP/RELEASE；不授权AUTO。主机230/231、工具102、两SDK。
+G305/T301正式283/289、消费278/285，原生错14/11、G迟派发4；G301/T305正式297/300、消费
+292/296，原生错2/0、G迟派发1。坏轮、原FAIL与TX_UNCONFIRMED均保留，资源0/credit2，
+栈峰3400/8192非完整上界。源首末约2.99～3.029s，不把45s观察当连续PCM。当前G301/T305停止。
+接续：同post的生成/提交/flush/r1时间拆分→有证据的Host优化/软件启停→真实业务请求/peer音宿
+预算→Host ISO多SDU及正常更新生效/回退。普通SLE/安全/恢复/长测和stereo5ms/30ms目标仍ACTIVE。
+详business-receive-budget.md与budget-origin-hardware-evidence-20261105-r1；以下旧记录保留历史范围。
+
 2026-11-05 IOB更新准备层：按标准补REQ/RSP实际计数和接收者相对方向，旧组扩展ordinal
 校验及last-old+offset生效点；默认224/大池225 ASan+UBSan、两SDK通过。r1未区分
 REQ/RSP接收者的模型/源码保留，r2已纠正并增加反例；不是标签事务或原生更新。

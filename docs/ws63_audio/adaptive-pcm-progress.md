@@ -755,3 +755,10 @@ RELEASE；每端原生退休/取回对账、池/TXPD/buffer0、credit2，TX均UN
 未在硬件复现关闭；完整资源/故障恢复/安全/SLE/长测均未完成。详runtime-time-observation.md及
 runtime-time-hardware-evidence-20261105-r1；当前G305/T301已正常停止。接续修正模型缓存起点及
 同一Host内长工作/重臂与响应预算，不改变2ms来伪装修复。
+
+2026-11-05 cf08f2ed已将接收完成起点接入service/business/Host planner及RX租约，schema1旧模型
+保留，schema2共同相位不随每帧arrival重建；缺失响应/时钟界为UNKNOWN，仍execute0。
+两映射实际记录v4完整，但正式RX283/289和297/300、消费278/285及292/296，原生错14/11及2/0、
+G迟派发4/1仍FAIL；不择优或平均坏轮。可见正常释放0/credit2、Host峰3400，源真实首末约3s、
+观察45s分账。详business-receive-budget.md；当前G301/T305已停止。继续Host同post时间拆分/
+优化与软件启停、真实业务/peer音宿合同、多SDU及正常更新；M0～M5、AUTO、30ms未完成。
