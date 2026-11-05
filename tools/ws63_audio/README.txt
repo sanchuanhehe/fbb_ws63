@@ -3406,3 +3406,15 @@ Formal STOP receive-admission fence v1 (2026-11-06)
   declared revision. Invalid/cross-boundary clocks remain UNKNOWN; late_ready
   retains missed deadlines preceding STOP and is a subset of cancellations.
   Replay/tests stay read-only; no changes to PCM/r1/2ms/PHY/cache or device effects.
+
+Before-source due service v1 (2026-11-06)
+  build_audio.py --pcm-due-before-source is default OFF; requires the isolated
+  after-source/entry/priority chain. One same-worker due pass after normal Host
+  work and before producer/control-clock work; no new timer or source loop.
+  Paired pcm_due_before_source_version; DUE_BEFORE_SOURCE counters are separate
+  from entry/after and must reconcile actual priority calls. Never count runs
+  as PCM delivery or finite wall-time maxima as future response bounds.
+  Same Python3/SDK/host-model dependencies and device effects as above; read-only:
+    python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
+  Add test_relay_budget_evidence to the timing/profile model test group.
+  See docs/ws63_audio/due-before-source.md for order, evidence and repro commands.

@@ -1,0 +1,80 @@
+# 常规 Host 工作后的单次到期服务
+
+2026-11-06，基线a4e269ea。goal ACTIVE；保留原10ms/320B、60ms/100ms和隔离1440B/10ms
+mono对照，以及已批准的stereo5ms/30ms目标。此次不改变PHY、A/R/FT/G/P、r1、2ms门槛、
+PCM载荷、credit、池容量或任务优先级，不声明新增无线能力或业务AUTO已可执行。
+
+## 实测依据与假设
+
+eb6b4b8d两次G305运行期现场中，当前Host post在条件target前1061/656us已进入；精确前一
+source callback分别在target前1295/891us返回，其flush后尾部51/61us，不曾跨target。
+但同generation/due/token的timer在target后1823/685us才重装，随后338/1366us记录迟派发。
+这支持检查“常规Host后→端点credit/源工作/重臂→源后到期处理”之间的顺序；不证明这些
+区间是纯CPU、唯一根因，或解释其它timer/relay/原生RX错误。原始失败见stop-admission-fence.md。
+
+STOP时间契约已独立补齐并提交a4e269ea，不能把它与本次调度位置变化混为同一修复。
+Hi3322任务分发/队列参考仍沿用既有hi3322-reference.md的证据边界；没有从静态库推导本机
+响应上界，也没有将编码帧、SDU周期、无线组周期和播放缓存合为一个10ms。
+
+## 执行契约
+
+新增默认关闭`--pcm-due-before-source`，要求完整after-source/held-priority/entry及既有
+service/source/relay观察依赖。正常stage8在常规channel和Host/core工作之后、控制时钟观察
+和源端点poll之前，只调用一次`audio_pcm_endpoint_service_before_source`。
+新wrapper调用原endpoint_due_pass，使用独立24B计数，不复制其实现。
+
+worker重新读真实时钟和held target，仅已到期帧走原native生命周期、父连接/security/sync/
+STOP检查及原periodic派发，再经原Host/session/core正式任务回调。已经过期/不完整的帧仍
+按原规则失败；未到期/无RX不等待、不自旋。不直接生成/提交新源PCM，不直接重装timer。
+正式应用回调允许原契约内的提交/异步STOP，后续正常端点poll继续检查状态和绝对source轴，
+原源后服务仍负责相应wake刷新。没有增加独立相对delay循环或修改core消费顺序。
+
+这可能把已有RX工作移到源准备之前，**必须同时观察TX供给/期限、源作业、正式交付和
+消费**；不能只因私有r1 late减少就宣布整体改善。未知Host响应/时钟界继续UNKNOWN，
+不得把有限最大值授予SERVICE/ALL证明。实际更新A/R/FT/G/无线参数仍需原正常协商/生效路径。
+
+## 观测和版本
+
+`pcm_due_before_source_version=1`严格成对声明，缺字段按旧0；不满足依赖在构建/采集前拒绝。
+quiet任务输出DUE_BEFORE_SOURCE v1的checks/runs/busy/errors/max；runs不是有效SDU数，
+max仅为实际运行分支的本机墙钟包围，含抢占/IRQ/应用回调，未运行查询成本不因此有上界。
+这些计数和entry/after各自独立；priority调用/延后总账必须等于三个实际入口的对应总数，
+不能为了新入口放宽原记录。声明0却出现新行拒绝。
+
+正式工具复用relay_budget_evidence/wake_budget_evidence。实际ELF FUNC/CFG审计核对
+常规Host调用到生产者的所选路径须经过middle，且新wrapper调用同一worker、没有新源/
+timer/打印路径。模型覆盖状态/边界；静态CFG可达性不是所有分支、ROM或WCET证明。
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_relay_budget_evidence test_service_timing_evidence test_r1_failure_evidence test_wake_budget_evidence test_business_review_evidence test_pcm_profile test_control test_stack_audit
+python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
+```
+
+依赖、输入输出及设备影响沿用tools/ws63_audio/README：模型/构建/离线重放不接触设备，
+既有serial_flash/control_campaign会写授权应用区并复位。正常固件不逐帧打印/堆分配，
+工具和配置入Git，原始输出/固件/波形留artifacts。
+
+## 软件证据与对照资格
+
+host-before-source-20261106-r1 232/232、大池pool r1 233/233，ASan+UBSan通过。
+新增真实endpoint/core模型覆盖常规工作跨target但没有生成新源的情况，正式callback在
+新入口执行，源计数/序号及timer arm不变；覆盖空检查、正常STOP回调、security错误、
+ISR/错误任务/回调重入。原未开启入口/after全部模型保持运行。工具185项通过，
+before-source-tools-20261106-r2.log；r1仅缺失夹具的RX通知依赖而拒绝，原记录保留。
+
+build-before-source-node1/node2-20261106-r1两SDK串行通过，清单531/531、466/466，
+各255份C/H及模型258份源码文件与定稿一致。signed SHA256分别：
+`10e2d1c6d9a2ff08999b672383e39e2d1a8329d6242866c728eb0ac5baf34ce6`、
+`2532cff9fc1d25e14de87fd2c37c04c0e695ff1a3f0f890c89ac737f029a99c8`。
+组件SRAM输入148753B/RW148725B，比a4e269ea多72B：24B活动endpoint统计及两份已有
+退休报告快照各24B，不能只按活动对象算24B。不是全机RAM；代码RO195207/195329B另账。
+OPEN/构造所选2720/2880B不变；control336B、wrapper0B tail、共用worker48B均非完整峰值。
+
+用**同一份当前源码**关闭新开关重建off-node1/node2-r1，signed分别逐字节等于
+build-stop-clock-node1-r2/node2-r1的a4e269ea已测基线。清单530/530、465/465，C/H各255匹配。
+因此原基线镜像可作为OFF比较，不能把“重建相同”说成ON已上板。
+原始比对before-source-off-equivalence-20261106-r1.json。当前隔离ON尚未硬件验证，
+下一步与OFF做两角色正式回调/按时消费/实际源时长/取消/credit和资源对账，保留所有失败。
+M0～M5、安全/普通SLE/恢复/长测、物理校准及真正业务初选/更新保持未完成。

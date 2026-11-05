@@ -115,6 +115,9 @@ typedef struct {
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
     pcm_due_stats due;
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+    pcm_due_stats before_due;
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
     pcm_due_stats after_due;
     uint64_t after_maximum_us;
@@ -695,6 +698,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     report_identity(e,prefix);
     report_bad_pcm(e,prefix);
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+    osal_printk("[%s] DUE_BEFORE_SOURCE version=1 generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu irq=0\r\n",
+        prefix,e->trace_generation,e->before_due.checks,e->before_due.runs,e->before_due.busy,e->before_due.errors,
+        (unsigned long long)e->before_due.maximum_us);
+#endif
     osal_printk("[%s] DUE_SERVICE generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu stage=%u irq=0\r\n",
         prefix,e->trace_generation,e->due.checks,e->due.runs,e->due.busy,e->due.errors,(unsigned long long)e->due.maximum_us,(unsigned)WS63_AUDIO_PCM_DUE_ENTRY);
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
@@ -1267,6 +1275,10 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 }
 audio_result audio_pcm_endpoint_service_due(void)
 { return endpoint_due_pass(&endpoint.due); }
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+audio_result audio_pcm_endpoint_service_before_source(void)
+{ return endpoint_due_pass(&endpoint.before_due); }
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
 audio_result audio_pcm_endpoint_service_after_source(void)
 {

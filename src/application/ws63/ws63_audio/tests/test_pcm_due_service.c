@@ -21,6 +21,9 @@ audio_result audio_service_session_channel_poll(void)
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
     if(recurse)assert(audio_pcm_endpoint_service_after_source()==AUDIO_E_CONTEXT);
 #endif
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+    if(recurse)assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);
+#endif
     if(stop_in_channel)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
     if(inject_in_channel) {
         uint8_t pcm[AUDIO_MAX_SDU];
@@ -152,6 +155,27 @@ int main(void)
     task_id=14;assert(audio_pcm_endpoint_service_after_source()==AUDIO_E_CONTEXT);task_id=15;
     endpoint.callback_depth=1;assert(audio_pcm_endpoint_service_after_source()==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
     assert(!endpoint.after_calls && !channel_calls);
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+    /* Regular Host work crosses a held target without generating a source.
+     * This additional single pass delivers before the later producer work;
+     * neither it nor a second empty check arms a timer or creates PCM. */
+    setup();receive_due=clock_us+50;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !channel_calls);
+    clock_us+=100;inject_in_channel=recurse=1;submissions=endpoint.submitted;next=endpoint.next;arms_before=deadline_at_calls;
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && endpoint.received==1 && !endpoint.bad);
+    assert(endpoint.before_due.runs==1 && !endpoint.due.runs && !endpoint.after_due.runs &&
+        endpoint.before_due.maximum_us==150 && endpoint.submitted==submissions && endpoint.next==next && deadline_at_calls==arms_before);
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && channel_calls==1 && deadline_at_calls==arms_before);
+    setup();stop_in_core=1;arms_before=deadline_at_calls;
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && audio_get_state(&core)!=AUDIO_STREAMING && deadline_at_calls==arms_before);
+    setup();channel_result=AUDIO_E_SECURITY;
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_SECURITY && endpoint.before_due.errors==1 && !core_calls && !endpoint.busy);
+    setup();endpoint.stop_requested=1;
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && !channel_calls && !endpoint.before_due.checks);
+    setup();irq=1;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);irq=0;
+    task_id=14;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);task_id=15;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
 #endif
     puts("bounded due service: task/STOP/fault/reentry/normal PCM callback/rearm passed; host model only");return 0;
 }

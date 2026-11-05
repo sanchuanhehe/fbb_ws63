@@ -1447,6 +1447,12 @@ void ws63_audio_control_poll(void *unused)
         if(!method_ok) { fail("method_result",0); return; }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
+#ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
+        /* Host/core work may have crossed a held RX target. Service it before
+         * producer credit queries, source generation or arming an overdue wake. */
+        audio_result before_source=audio_pcm_endpoint_service_before_source();
+        if(before_source!=AUDIO_OK){fail("pcm_due_before_source",(unsigned)before_source);return;}
+#endif
         pcm_clock_observe(t);
         int pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }

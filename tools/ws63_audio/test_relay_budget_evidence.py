@@ -1,6 +1,7 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
 from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification,due_priority_observation,linked_channel_owned_start,due_after_source_observation
+from relay_budget_evidence import linked_before_source,due_before_source_observation
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -39,6 +40,40 @@ class RelayBudget(unittest.TestCase):
             'ws63_native_iob_terminal','ws63_native_iob_secure','radio_poll','ws63_native_llcp_parent_alive','audio_periodic_poll_timed'])
         code+='100 <ws63_native_channel_poll_control>:\n 100: 4501 li a0,0\n 102: 000000ef jal ra,800 <ws63_native_iob_poll_budget>\n 106: 8082 ret\n\n'
         return code+fn('ws63_native_iob_poll_budget',[])
+
+    def test_before_source_dominates_producer_and_keeps_one_guarded_worker(self):
+        def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        calls=['audio_pcm_endpoint_service_due','audio_service_session_channel_poll','audio_ws63_host_poll',
+            'audio_pcm_endpoint_service_before_source','audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions','audio_pcm_endpoint_service_after_source']
+        raw=fn('ws63_audio_control_poll',calls)+self.common_due_links().split('\n\n',1)[1]+fn('audio_pcm_endpoint_service_before_source',['endpoint_due_pass'])
+        self.assertTrue(all(linked_before_source(raw)['checks'].values()))
+        for old,new in (('800 <audio_ws63_host_poll>','800 <missing>'),('800 <audio_pcm_endpoint_service_before_source>','800 <missing>')):
+            with self.assertRaises(ValueError):linked_before_source(raw.replace(old,new,1))
+        swapped=raw.replace('800 <audio_pcm_endpoint_service_before_source>','800 <TEMP>',1).replace(
+            '800 <audio_pcm_endpoint_poll>','800 <audio_pcm_endpoint_service_before_source>',1).replace('800 <TEMP>','800 <audio_pcm_endpoint_poll>',1)
+        with self.assertRaises(ValueError):linked_before_source(swapped)
+        wrapper=fn('audio_pcm_endpoint_service_before_source',['endpoint_due_pass'])
+        for wrong in (['endpoint_due_pass','ws63_native_deadline_at'],['other_due_pass']):
+            with self.assertRaises(ValueError):linked_before_source(raw.replace(wrapper,fn('audio_pcm_endpoint_service_before_source',wrong)))
+
+    def test_before_source_counters_are_declared_and_reconcile_with_priority(self):
+        raw=line('DUE_BEFORE_SOURCE',version=1,generation=19,checks=8,runs=3,busy=2,errors=0,max_us=150,irq=0).encode()
+        before=due_before_source_observation(raw,19);self.assertTrue(before['observation_pass']);self.assertTrue(before['exercised'])
+        priority=line('DUE_PRIORITY_SCOPE',version=1,parent=1,generation=19,checks=14,runs=11,deferred=3,
+            delivered=8,late=2,incomplete=1,errors=0,irq=0).encode()
+        self.assertTrue(due_priority_observation(priority,1,19,dict(runs=10,busy=1),dict(runs=1,busy=0),before['record'])['observation_pass'])
+        self.assertFalse(due_priority_observation(priority,1,19,dict(runs=10,busy=1),dict(runs=1,busy=0))['observation_pass'])
+        for old,new in ((b'generation=19',b'generation=20'),(b'busy=2',b'busy=4'),(b'errors=0',b'errors=1'),(b'max_us=150',b'max_us=0')):
+            self.assertFalse(due_before_source_observation(raw.replace(old,new),19)['observation_pass'])
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,
+            pcm_service_timing_policy=service_timing_policy(True),pcm_source_jobs_audit=True,pcm_r1_failures_audit=True,
+            pcm_relay_budget_audit=True,pcm_rx_notification_audit=True,pcm_due_service_experiment=True,pcm_due_service_stage='entry',pcm_due_priority_version=1,
+            pcm_due_after_source_version=1,pcm_due_before_source_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for v in (True,False,-1,0,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_due_before_source_version=v)})
+        bad=dict(b,pcm_due_after_source_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
 
     def test_two_passes_must_reach_same_worker_after_source_and_flush(self):
         code=self.common_due_links()

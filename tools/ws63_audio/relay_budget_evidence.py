@@ -210,17 +210,17 @@ def linked_channel_owned_start(assembly,build=None):
     return linked_channel_edge(assembly,'ws63_native_iob_start_owned',build)
 
 
-def due_priority_observation(data,parent,stream,due,after=None):
+def due_priority_observation(data,parent,stream,due,after=None,before=None):
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):raise ValueError('explicit parent/stream required')
     r=_row(data,'DUE_PRIORITY_SCOPE','version parent generation checks runs deferred delivered late incomplete errors irq','PCM')
     counts_valid=all(isinstance(v,dict) and all(type(v.get(k)) is int and 0<=v[k]<2**32 for k in ('runs','busy'))
-        for v in ([due]+([after] if after is not None else [])))
+        for v in ([due]+([after] if after is not None else [])+([before] if before is not None else [])))
     valid=bool(counts_valid and r and r['version']==1 and r['parent']==parent and r['generation']==stream and
         r['irq']==r['errors']==0 and r['checks']==r['runs']+r['deferred'] and
         0<r['checks']<2**32 and all(0<=r[k]<2**32 for k in ('runs','deferred','delivered','late','incomplete')) and
         r['delivered']+r['late']+r['incomplete']<=12*r['runs'] and
-        due and r['checks']==due['runs']+(after['runs'] if after else 0) and
-        r['deferred']==due['busy']+(after['busy'] if after else 0))
+        due and r['checks']==due['runs']+(after['runs'] if after else 0)+(before['runs'] if before else 0) and
+        r['deferred']==due['busy']+(after['busy'] if after else 0)+(before['busy'] if before else 0))
     return dict(scope='actual held-RX priority calls and unchanged-deadline results; not PCM quality or future response bound',
         observation_pass=valid,record=r,exercised=bool(valid and r['runs']>0),full_acceptance=False)
 
@@ -250,6 +250,36 @@ def due_after_source_observation(data,stream):
         (r['total_max_us']>0 if r['calls'] else r['total_max_us']==0))
     return dict(scope='separate after-source due attempts/rearm/cancel counters; no PCM quality or future response bound',
         observation_pass=valid,record=r,exercised=bool(valid and r['runs']>0),full_acceptance=False)
+
+
+def due_before_source_observation(data,stream):
+    if type(stream) is not int or not 0<stream<2**32:raise ValueError('explicit before-source owner required')
+    r=_row(data,'DUE_BEFORE_SOURCE','version generation checks runs busy errors max_us irq','PCM')
+    valid=bool(r and r['version']==1 and r['generation']==stream and r['irq']==r['errors']==0 and
+        0<=r['busy']<=r['runs']<=r['checks']<2**32 and 0<=r['max_us']<2**64 and
+        (r['max_us']>0 if r['runs'] else r['max_us']==0))
+    return dict(scope='separate single before-source pass counters; not successful SDUs or a future response bound',
+        observation_pass=valid,record=r,exercised=bool(valid and r['runs']),full_acceptance=False)
+
+
+def linked_before_source(assembly,build=None):
+    bodies,helper,selected=due_service_bodies(assembly,build,after_source=True,need_endpoint=False)
+    name='audio_pcm_endpoint_service_before_source'
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        bodies[name]=selected_functions(image_layout(build),assembly,(name,))[name]['instructions']
+    else:bodies[name]=_body(assembly,name)
+    c=bodies['ws63_audio_control_poll'];host=_sites(c,'audio_ws63_host_poll');middle=_sites(c,name);source=_sites(c,'audio_pcm_endpoint_poll')
+    ordered=bool(len(host)==len(middle)==len(source)==1 and
+        _reachable(c,host[0],middle[0],set(source)) and _reachable(c,middle[0],source[0],set(host)) and
+        not _reachable(c,host[0],source[0],set(middle)))
+    checks=dict(actual_middle_dominates_producer=ordered,
+        same_guarded_worker=bool(helper and _sites(bodies[name],helper)),
+        no_extra_source_timer_or_print=not any(o=='jalr' or re.search(r'<[^>]*(?:native_deadline|source_pcm|audio_submit|alloc|printk|notify)[^>]*>',v)
+            for _,o,v in bodies[name]))
+    if not all(checks.values()):raise ValueError('before-source selected call/CFG witness failed: '+repr(checks))
+    return dict(scope='selected ELF call/CFG order on one function, not all branches/ROM/CPU bounds or hardware acceptance',
+        checks=checks,host_sites=host,before_sites=middle,source_sites=source,worker=helper,full_acceptance=False)
 
 
 def linked_rx_notification(assembly):
