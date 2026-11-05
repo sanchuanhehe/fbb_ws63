@@ -3123,7 +3123,7 @@ mode was enabled. Exact checked inputs, commands and raw output are retained in
 task-identity-g301-20261105-r1/r2. Full interpretation and boundaries:
 docs/ws63_audio/relay-service-budget.md. These are identities, not a time trace.
 
-Host business review (v1; shadow only)
+Host business review (v2; shadow only; v1 retained-log compatibility)
   Normal service-channel OPEN reads actual reserved native TX capacities and RX
   occupancy, freezes configured PCM/accepted wire/parent, then runs the shared
   business/PHY/slot/parent/service budget on its owning Host. First4 reviews are
@@ -3136,12 +3136,21 @@ Host business review (v1; shadow only)
     python3 tools/ws63_audio/business_review_evidence.py RUN --phy PHY_JSON
   Input: retained campaign/UART and matching PHY JSON. Output: JSON on stdout,
   independent full-PHY, slot, parent/advance/guard and per-SDU conditional budget
-  comparison. Build driver also retains business-review-link-audit.json and v1
+  comparison. Version2 adds mandatory RADIO_TX_LEASE records: native and public
+  TX pools are distinct; unknown retirement/take/public-completion bounds are
+  NOT zero holds or resource proofs. The C periodic closed-interval calculator
+  covers cross-group/FT holds; known-policy model shortages reject the candidate.
+  Its6000 deterministic cases use independent explicit instance enumeration.
+  Build driver also retains business-review-link-audit.json and v2
   manifest revision; mixed or mistyped paired revisions are rejected.
   These commands do not flash/reset/write a device. The separate serial_flash
   and control_campaign tools DO flash/reset as documented. Observation integrity
   is not RF capacity, verified task/clock bounds, leases, AUTO or goal acceptance.
-  No queue/credit/cache/deadline increase; details docs/ws63_audio/host-business-review.md.
+  The link audit uses exact ELF FUNC bounds and narrowly checked local tail
+  thunks (two invocations may share one physical jump); store/SP/link/branch
+  counterexamples are rejected. No whole-CFG/ROM/WCET proof follows.
+  No queue/credit/cache/deadline increase; see host-business-review.md and
+  cross-group-resource-budget.md under docs/ws63_audio/ for scope and unknowns.
 
 Pinned kernel response context (isolated diagnostic, v1)
   Add --pcm-kernel-context to an existing --pcm-relay-budget build; this does

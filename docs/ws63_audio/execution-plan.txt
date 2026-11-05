@@ -1,3 +1,9 @@
+2026-11-05 最新增量：跨组资源预算已接Host候选：每组周期租约分别计算native credit/
+公开TX峰值，覆盖FT最后机会、安全退休、DONE->take及公开完成。219/220主机模型通过；
+真实时间界仍UNKNOWN，不伪填0或自动授予执行许可。见cross-group-resource-budget.md。
+继续两板验证此接入/静止回收，随后补RX各层持有、可靠响应界、多SDU/真正业务初选和
+正常运行更新事务；保持原基线、stereo5ms/30ms及全部M0～M5未完成项ACTIVE。
+
 2026-11-05 当前增量：正常OPEN已接Host所有业务影子评估（正式AP需求＋接受wire＋父连接＋
 已预留TX／RX容量），完整airtime／slot／parent／service组合进入实际ELF。影子不授权安装，
 资源快照／声明3ms／理想clock不构成ALL证明。见host-business-review.md；继续真实业务

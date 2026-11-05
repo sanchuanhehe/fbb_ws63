@@ -602,6 +602,13 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
     in->snapshot=(audio_radio_snapshot){s->generation,s->work.epoch,s->work.epoch,now,now+100000u};
     if(in->snapshot.valid_until_us>s->deadline_us)in->snapshot.valid_until_us=s->deadline_us;
     in->reference_sequence=parent->reference.sequence;in->tx_maximum_sdu=before.maximum_sdu;
+    /* Pool ceilings are real; no bound on safe native retirement, DONE->take
+     * or public completion has yet been proved. In particular the2s STOP
+     * guard is NOT a promise that a live reference will retire in2s. */
+    in->tx_lease.native_capacity=(uint16_t)(before.free+before.queued+before.inflight+before.done);
+    in->tx_lease.native_unavailable=(uint16_t)(before.queued+before.inflight+before.done);
+    in->tx_lease.public_capacity=AUDIO_TX_SLOTS;
+    in->tx_lease.known=0;
     in->first_direction=s->role?1u:0u;
     unsigned tx=s->role?1u:0u,receive=1u-tx;
     in->available_pdus[tx]=in->available_sdus[tx]=before.free;

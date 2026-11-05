@@ -59,8 +59,12 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     if(r==AUDIO_OK)r=audio_iob_business_measure(&request,&p->workspace,&p->budget,&error);
     else error.stage=AUDIO_BUSINESS_BUDGET_AIRTIME;
     audio_admit_reason decision=rejected(r,error.stage);
+    audio_result lease_result=AUDIO_E_STATE;
+    audio_iob_tx_lease_budget lease={0};
     if(r==AUDIO_OK) {
         const audio_iob_business_budget *b=&p->budget;
+        lease_result=audio_iob_tx_lease_measure(&p->workspace.service,&b->service,
+            in->first_direction,&in->tx_lease,&p->lease_workspace,&lease);
         *quote=(audio_radio_quote){.planner_version=1,.evidence_id=AUDIO_WS63_RADIO_CATALOG_VERSION,
             .business_revision=b->business_revision,.candidate_id=b->candidate_id,.candidate_version=b->candidate_version,
             .snapshot=b->snapshot,.reservation_us=(uint32_t)b->parent.reservation_ticks*125u+
@@ -77,6 +81,8 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1)decision=AUDIO_ADMIT_NATIVE;
         }
         if(decision==AUDIO_ADMIT_UNKNOWN && quote->sdu_bytes[0]>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
+        if(lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits))decision=AUDIO_ADMIT_RESOURCE;
+        else if(lease_result!=AUDIO_OK && lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
         /* Existing accepted PHY/configuration is the ONLY known peer scope. */
         if(decision==AUDIO_ADMIT_UNKNOWN && (b->wire.first_frame!=a->first_frame ||
            b->wire.first_bw!=a->first_bw || b->wire.first_pilot!=a->first_pilot ||
@@ -87,6 +93,7 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     }
     if(row->calls==1 || (r==AUDIO_OK && row->feasible==1)) {
         row->model_result=r;row->error=error;row->decision=decision;
+        row->lease_result=lease_result;row->lease=lease;
         if(r==AUDIO_OK) {
             row->quote=*quote;row->frame_us[0]=p->budget.frame_us[0];row->frame_us[1]=p->budget.frame_us[1];
             row->first_ticks=(uint16_t)p->budget.wire.first_max_time;row->second_ticks=(uint16_t)p->budget.wire.second_max_time;
@@ -115,6 +122,7 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     ws63_radio_review_record *record=p->current;memset(record,0,sizeof(*record));
     for(unsigned i=0;i<WS63_RADIO_ROWS;i++) {
         record->rows[i].model_result=AUDIO_E_BUSY;record->rows[i].decision=AUDIO_ADMIT_UNKNOWN;
+        record->rows[i].lease_result=AUDIO_E_STATE;
     }
     record->business=*business;record->input=*in;record->snapshot=in->snapshot;record->reference_sequence=in->reference_sequence;
     record->group_ticks=in->accepted.group_interval;record->phase_us=in->parent.phase_us;

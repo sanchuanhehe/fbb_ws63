@@ -317,6 +317,8 @@ def audit(build, out):
             'business_review':review_prefix+['ws63_radio_planner_review','audio_radio_review','evaluate'],
             'business_query_frontier':['ws63_radio_candidate_query','audio_iob_business_measure'],
             'business_service_frontier':['ws63_radio_candidate_query','audio_iob_business_measure','audio_iob_service_measure'],
+            'business_credit_lease_frontier':['ws63_radio_candidate_query','audio_iob_tx_lease_measure','audio_iob_resource_measure'],
+            'business_lease_report':['radio_review_report','radio_lease_report'],
             'business_report':['radio_review_report','radio_review_wire','audio_iob_wire_encode','transfer']}
         for name,path in candidates.items():
             if all(n in available for n in path):budget_paths[name]=path_evidence(rows,path)

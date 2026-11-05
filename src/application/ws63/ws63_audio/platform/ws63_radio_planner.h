@@ -2,6 +2,7 @@
 #define WS63_RADIO_PLANNER_H
 #include "audio_iob_business.h"
 #include "audio_ws63_profile.h"
+#include "audio_iob_resource.h"
 
 #define WS63_RADIO_REVIEWS 4u
 #define WS63_RADIO_ROWS 2u
@@ -18,6 +19,7 @@ typedef struct {
     uint16_t tx_maximum_sdu;
     uint8_t available_pdus[2],available_sdus[2]; /* radio order */
     uint8_t first_direction,security_ready;
+    audio_iob_tx_lease_policy tx_lease; /* local TX only; unknown bounds explicit */
 } ws63_radio_review_input;
 typedef struct {
     uint32_t calls,feasible;
@@ -28,6 +30,8 @@ typedef struct {
     uint16_t first_ticks,second_ticks,event_ticks;
     uint8_t events,new_pdus[2];
     audio_admit_reason decision;
+    audio_result lease_result;
+    audio_iob_tx_lease_budget lease;
 } ws63_radio_review_row;
 typedef struct {
     audio_business_contract business;
@@ -47,6 +51,7 @@ typedef struct {
     ws63_radio_review_input input;
     audio_iob_business_workspace workspace;
     audio_iob_business_budget budget;
+    audio_iob_resource_request lease_workspace;
     audio_iob_wire trial;
     audio_radio_selection selection;
     ws63_radio_review_record records[WS63_RADIO_REVIEWS],discard;

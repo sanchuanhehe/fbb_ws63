@@ -1,5 +1,10 @@
 # 双向时隙预算与参考控制器证据
 
+最新跨组资源增量见[cross-group-resource-budget.md](cross-group-resource-budget.md)：复核参考
+54/54哈希，新增有界周期占用/FT/退休/Host take/公开完成双池计算，并接入真实Host候选
+资源拒绝。219/220模型通过；实际退休界仍UNKNOWN，不把瞬时两空credit或计算OK当可执行
+准入，AUTO/运行更新和M0～M5继续ACTIVE。既有slot/parent共用几何与硬件证据保留。
+
 共享响应预算接续：隔离task-switch trace已实现空槽安装/只卸载自身、16项ring和首次4份
 有代次冻结。218/219模型、293证据与两SDK通过，尚未计硬件。stamp在实际切换前，
 不把区间当纯CPU/callback时间。见[schedule-response-trace.md](schedule-response-trace.md)；

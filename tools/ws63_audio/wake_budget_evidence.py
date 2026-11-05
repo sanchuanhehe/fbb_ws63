@@ -15,6 +15,28 @@ def _body(assembly,name):
     if len(m)!=1:raise ValueError('missing/ambiguous wake function: '+name)
     return instructions(m[0])
 def _sites(code,name):return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
+def logical_tail_sites(code,name):
+    """Selected call witnesses including a bounded GCC local tail thunk.
+
+    Caller supplies actual ELF FUNC instructions. Accept only jal-ra to a
+    local, non-fallthrough, <=4-instruction register/read-only setup ending in
+    an exact tail jump. No branch, SP/link write, store, indirect call or nested
+    helper is accepted. Return invoking sites, not one shared jump counted as
+    two independent calls. This is not whole-program CFG/dataflow proof.
+    """
+    physical=set(_sites(code,name));positions={a:i for i,(a,_,_) in enumerate(code)}
+    expanded={};wrappers=[]
+    for at,op,arg in code:
+        m=re.fullmatch(r'ra,([0-9a-f]+) <[^>]+>',arg)
+        if op!='jal' or not m or int(m[1],16) not in positions:continue
+        start=positions[int(m[1],16)]
+        if not start or code[start-1][1] not in ('j','j16','tail','ret','popret','jr'):continue
+        for a,o,v in code[start:start+4]:
+            if a in physical and o in ('j','j16','tail'):
+                expanded.setdefault(a,[]).append(at);wrappers.append(dict(call=at,start=code[start][0],tail=a));break
+            if o not in ('mv','li','lw','lhu','lbu','addi','add','lui') or v.split(',')[0] in ('sp','ra'):
+                break
+    return sorted((physical-set(expanded))|{a for calls in expanded.values() for a in calls}),wrappers
 def _reachable(code,start,goal,blocked):
     # Compiler outlines cold blocks AFTER the indirect callback in address
     # order. Follow real local jumps; text order cannot prove execution.

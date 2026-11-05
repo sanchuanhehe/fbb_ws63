@@ -1,5 +1,6 @@
 """Synthetic counterexamples; these fixtures are not hardware evidence."""
 import unittest
+from wake_budget_evidence import logical_tail_sites
 from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review
 from pcm_profile import expected_wire, campaign_profile
 from test_service_timing_evidence import selected_build
@@ -38,6 +39,17 @@ def fixture(role=0):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_shared_tail_thunk_requires_real_invocations_and_bounded_setup(self):
+        code=[(0x100,'jal','ra,120 <owner+0x20>'),(0x104,'jal','ra,120 <owner+0x20>'),
+            (0x108,'ret',''),(0x120,'mv','a0,s1'),(0x122,'j','800 <callee>')]
+        sites,thunks=logical_tail_sites(code,'callee')
+        self.assertEqual(sites,[0x100,0x104]);self.assertEqual(len(thunks),2)
+        for op,arg in [('sw','a0,0(s1)'),('addi','sp,sp,-16'),('mv','ra,s1'),
+                       ('jalr','a5'),('bnez','a0,122 <owner+0x22>')]:
+            bad=code[:3]+[(0x120,op,arg)]+code[4:]
+            self.assertEqual(logical_tail_sites(bad,'callee')[0],[0x122])
+        self.assertEqual(logical_tail_sites(code[1:],'callee')[0],[0x104])
+        self.assertEqual(logical_tail_sites(code[:2]+[(0x108,'mv','a1,s2')]+code[3:],'callee')[0],[0x122])
     def test_independent_complete_budget_and_role_advance(self):
         for role in (0,1):
             raw,wire,resource,business,quote=fixture(role)
@@ -88,13 +100,36 @@ class BusinessReview(unittest.TestCase):
             ['ws63_radio_planner_review','ws63_native_llcp_parent_validate','ws63_radio_planner_finish'],
             'ws63_native_tx_capacity_get':[], 'ws63_radio_planner_review':['audio_radio_review'],
             'audio_radio_review':['evaluate'],'evaluate':[],
-            'ws63_radio_candidate_query':['audio_iob_business_measure'],'audio_iob_business_measure':[],
-            'ws63_radio_planner_finish':[],'radio_review_report':['radio_review_wire'],'radio_review_wire':[]}
+            'ws63_radio_candidate_query':['audio_iob_business_measure','audio_iob_tx_lease_measure'],'audio_iob_business_measure':[],
+            'ws63_radio_planner_finish':[],'radio_review_report':['radio_review_wire','radio_lease_report'],'radio_review_wire':[],
+            'radio_lease_report':[],'audio_iob_tx_lease_measure':['audio_iob_resource_measure']*2,'audio_iob_resource_measure':[]}
         assembly=''.join(fn(n,c) for n,c in edges.items())
         self.assertTrue(all(linked_business_review(assembly)['checks'].values()))
         for bad in (assembly.replace('<audio_iob_business_measure>\n','<missing>\n',1),
-                    assembly.replace('1f0: 8082 ret','1f0: 00000000 jal ra,800 <malloc>',3)):
+                    assembly.replace('1f0: 8082 ret','1f0: 00000000 jal ra,800 <malloc>',3),
+                    assembly.replace('<audio_iob_tx_lease_measure>\n','<missing>\n',1)):
             with self.assertRaises(ValueError):linked_business_review(bad)
+
+    def test_v2_requires_unknown_cross_group_bounds_not_zero_time_success(self):
+        for role in (0,1):
+            raw,wire,*_=fixture(role);raw=raw.replace(b'version=1 parent=',b'version=2 parent=')
+            rows=[]
+            for candidate in (1,2):
+                rows.append(line('RADIO_TX_LEASE',slot=0,candidate=candidate,result=-4 if candidate==2 else -3,
+                    known=0,retire_us=0,take_us=0,callback_us=0,native_capacity=2,native_unavailable=0,
+                    public_capacity=8,public_unavailable=0,native_peak=0,public_peak=0,native_hold_us=0,
+                    public_hold_us=0,native_phase_us=0,public_phase_us=0,native_fits=0,public_fits=0,irq=0).encode())
+            raw+=b''.join(rows)
+            result=business_review_observation(raw,7,role,wire,version=2)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertEqual(result['samples'][1]['lease']['status'],'UNKNOWN')
+            self.assertFalse(business_review_observation(raw,7,role,wire,version=1)['observation_pass'])
+            for bad in (raw+rows[0],raw.replace(rows[1],b''),raw.replace(b'known=0',b'known=7'),
+                        raw.replace(b'native_fits=0',b'native_fits=1'),raw.replace(b'result=-4 known=',b'result=0 known='),
+                        raw.replace(b'native_capacity=2',b'native_capacity=12')):
+                self.assertFalse(business_review_observation(bad,7,role,wire,version=2)['observation_pass'])
+        b=dict(selected_build(),radio_business_review_version=2)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
 
 
 if __name__=='__main__':unittest.main()
