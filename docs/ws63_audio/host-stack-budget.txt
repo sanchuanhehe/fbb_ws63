@@ -1,3 +1,9 @@
+2026-11-06 submit-drain软件：SRAM149225B/RW149197B，比615a8c6a增56B（work统计28、
+quiet scratch28），不增载荷池/任务；RO196965/197087B另账。所选OPEN2720/构造2880B不变，
+notified gate32B、drained32B、flush16B仅局部入口，非完整ROM/IRQ/上下文峰值。两ON SDK/
+源快照匹配，235/236模型及工具201通过。两OFF重建signed逐字节等于旧60秒基线；ON硬件
+水位未测，不借用旧3972/8192；厂商/对齐/堆/栈/EM分账不变。详submission-wake-drain.md。
+
 2026-11-06 615a8c6a60秒源两角色：SRAM149169B/RW149141B未增，RO196372/196494B，
 选定OPEN2720/构造2880B不变，组件C/H与既有模型快照匹配；时长常量改变不作新容量声明。
 配置/OPEN/START/稳态/STOP/RELEASE阶段所见峰最高3972/8192B、overflow0；仍非完整ROM/

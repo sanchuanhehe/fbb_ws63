@@ -26,7 +26,26 @@ static uint8_t native_copy[TEST_PCM_BYTES];static uint32_t native_ticket,native_
 static unsigned collect_calls,collect_ready;
 static uint32_t collect_ticket;
 static audio_result collect_result=AUDIO_OK;
-void ws63_native_work_notify_submission(void) { assert(!irq && !depth); }
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+static unsigned submit_notice,submission_drains;
+static audio_result drain_failure;
+#endif
+void ws63_native_work_notify_submission(void) {
+    assert(!irq && !depth);
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+    submit_notice=1;
+#endif
+}
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+audio_result ws63_native_work_submission_drained(void)
+{
+    assert(depth && !irq && tid==15 && !context->polling);
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)assert(context->tx[i].state!=1);
+    ++submission_drains;
+    if(drain_failure)return drain_failure;
+    submit_notice=0;return AUDIO_OK;
+}
+#endif
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }

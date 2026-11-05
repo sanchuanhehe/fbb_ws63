@@ -926,3 +926,13 @@ LLCP taskclock和统一PHY预算之上，service_timing adapter绑定完整单SD
 实验，时间误差界未验证，不提升Hi3322/3372静态结论为硬件通过。200/201主机、
 135工具、两候选SDK及legacy基线构建通过，真机待软件提交后另测。实际实现位置、
 来源区分、哈希及未知项见service-timing.md；业务AUTO/更新/多SDU及M0～M5继续。
+
+2026-11-06 本机提交通知消重候选，参考边界继续分开：
+
+| 参考/证据类别 | WS63设计选择 | 实现及验证位置 |
+|---|---|---|
+| Hi3322既有任务消息分发与credit/资源退休分析；不证明WS63调度时延，也没有相同dirty位消重的直接证据 | 保留任务上下文和真实完成归还credit，只消除已被同步flush处理完的公开提交唤醒 | ws63_native_work.c、ws63_platform.c、audio_entry.c；submission-wake-drain.md |
+| WS63直接源码调用链：公开提交notify后，同一post flush，旧dirty/EventRead仍可再kick | 原子空队列检查仅清submission位；其它通知及timeout/bootstrap保留，重入/STOP/代次边界仍受原所有者约束 | 真实work及core/platform/session模型，最终ELF FUNC调用边；硬件收益独立验证 |
+
+这不是移植Hi3322内部字段/优先级或把静态库分析当硬件成功。默认关闭候选不改变空口结果、
+TX_UNCONFIRMED或M0～M5验收，不据post减少填充未知的业务响应/时钟/租约上界。

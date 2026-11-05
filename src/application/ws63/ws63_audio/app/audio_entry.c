@@ -76,14 +76,25 @@ static int audio_task(void *unused)
     /* LiteOS LOS_Msleep rounds up and adds a compensating tick: 10ms
      * becomes two 10ms ticks here. Wake once per native tick; PCM deadlines
      * use TCXO time in the task and do not infer elapsed time from this wait. */
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+    unsigned periodic_kick=1;
+#endif
     for(;;) {
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        if(periodic_kick)(void)ws63_native_work_kick();
+        else (void)ws63_native_work_kick_notified();
+#else
         (void)ws63_native_work_kick();
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
         audio_result wait=ws63_native_work_wait();
         if(wait!=AUDIO_OK && wait!=AUDIO_E_TIMEOUT) {
             osal_printk("[AUDIO] tx_completion_wait=%d\r\n",wait);
             (void)ws63_native_work_stop();return 0;
         }
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        periodic_kick=wait==AUDIO_E_TIMEOUT;
+#endif
 #else
         (void)LOS_TaskDelay(1);
 #endif

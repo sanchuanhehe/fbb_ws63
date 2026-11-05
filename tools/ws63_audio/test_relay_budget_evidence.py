@@ -330,4 +330,57 @@ class RelayBudget(unittest.TestCase):
             with self.assertRaises(ValueError):linked_relay_budget(raw.replace(before,after,1))
 
 
+class SubmitDrain(unittest.TestCase):
+    @staticmethod
+    def raw(**values):
+        v=dict(version=1,checks=800,cleared=300,preserved=17,empty_wakes=250,rejected=0,source_mask=9,saturated=0,
+            scope='work-lifetime-wake-reasons-not-resources',irq=0);v.update(values)
+        return line('WORK_SUBMIT_DRAIN',**v).encode()
+
+    def test_reason_counts_are_not_resource_or_timing_acceptance(self):
+        from relay_budget_evidence import submit_drain_observation
+        r=submit_drain_observation(self.raw());self.assertTrue(r['observation_pass']);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
+        self.assertTrue(submit_drain_observation(self.raw(checks=0,cleared=0,preserved=0,empty_wakes=0))['observation_pass'])
+        self.assertFalse(submit_drain_observation(self.raw(cleared=0))['exercised'])
+
+    def test_missing_unknown_and_bad_ledger_rejected(self):
+        from relay_budget_evidence import submit_drain_observation
+        raw=self.raw()
+        for bad in (b'',raw+raw,raw.replace(b'cleared=300',b'cleared=300 cleared=300')):
+            self.assertFalse(submit_drain_observation(bad)['observation_pass'])
+        for key,value in (('version',0),('checks',-1),('checks',2**32),('checks','false'),('checks',299),
+            ('preserved',801),('source_mask',32),('source_mask',-1),('saturated',1),('rejected',1),('irq',1),('scope','retired-credits')):
+            self.assertFalse(submit_drain_observation(self.raw(**{key:value}))['observation_pass'],(key,value))
+
+    def test_declaration_is_typed_paired_and_requires_before_source(self):
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,
+            pcm_service_timing_policy=service_timing_policy(True),pcm_source_jobs_audit=True,pcm_r1_failures_audit=True,
+            pcm_relay_budget_audit=True,pcm_rx_notification_audit=True,pcm_due_service_experiment=True,pcm_due_service_stage='entry',
+            pcm_due_priority_version=1,pcm_due_after_source_version=1,pcm_due_before_source_version=1,pcm_submit_drain_version=1)
+        campaign_profile({'a':b,'b':dict(b)})
+        for v in (True,False,None,-1,0,2,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_submit_drain_version=v)})
+        bad=dict(b,pcm_due_before_source_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
+    def test_selected_call_edges_preserve_normal_handoff(self):
+        from relay_budget_evidence import linked_submit_drain
+        def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        raw=fn('audio_task',['ws63_native_work_kick','ws63_native_work_kick_notified'])
+        raw+=fn('audio_ws63_host_flush_submissions',['audio_ws63_host_poll','ws63_native_work_submission_drained'])
+        raw+=fn('ws63_native_work_submission_drained',['osal_irq_lock','osal_get_current_tid','osal_irq_restore'])
+        raw+=fn('ws63_native_work_kick_notified',['osal_irq_lock','osal_irq_restore','ws63_native_work_kick'])
+        raw+=fn('ws63_native_work_kick',['fsm_event_func_external'])
+        self.assertTrue(all(linked_submit_drain(raw)['checks'].values()))
+        self.assertFalse(linked_submit_drain(raw)['actual_elf_bounds'])
+        wrapped=raw.replace('800 <fsm_event_func_external>','800 <__wrap_fsm_event_func_external>')
+        wrapped+=fn('__wrap_fsm_event_func_external',['fsm_event_func_external'])
+        self.assertTrue(linked_submit_drain(wrapped)['enqueue_via_wrapper'])
+        with self.assertRaises(ValueError):linked_submit_drain(wrapped.replace('800 <fsm_event_func_external>','800 <missing>'))
+        for old,new in (('800 <audio_ws63_host_poll>','800 <missing>'),('800 <ws63_native_work_submission_drained>','800 <missing>'),
+            ('800 <fsm_event_func_external>','800 <missing>'),('800 <osal_get_current_tid>','800 <audio_backend_tx_done>'),
+            ('800 <osal_get_current_tid>','800 <LOS_TaskPriSet>')):
+            with self.assertRaises(ValueError):linked_submit_drain(raw.replace(old,new,1))
+
+
 if __name__=='__main__':unittest.main()

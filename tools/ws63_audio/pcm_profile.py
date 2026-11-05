@@ -249,6 +249,9 @@ def campaign_profile(expected,peer_reset=False):
     before=[b.get('pcm_due_before_source_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in before) or before[0]!=before[1] or before[0] and after[0]!=1:
         raise ValueError('matching explicit before-source service requires after-source owner')
+    drain=[b.get('pcm_submit_drain_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in drain) or drain[0]!=drain[1] or drain[0] and before[0]!=1:
+        raise ValueError('matching typed submission wake drain requires before-source comparison')
     rx_notify=[b.get('pcm_rx_notification_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in rx_notify) or rx_notify[0]!=rx_notify[1]:
         raise ValueError('matching explicit RX notification revisions required')

@@ -1,3 +1,12 @@
+2026-11-06 当前软件修复候选：已同步flush的公开提交通知可重复触发Host；默认OFF的
+submit-drain在同一IRQ区确认公开queued为空后只消费submit原因，保留所有completion/RX/
+control/deadline及bootstrap/timeout轮询；不返credit/不释放在途。235/236 ASan+UBSan、
+工具201、两ON SDK通过，ON新增固定元数据56B。当前源码两OFF镜像逐字节等于615a8c6a
+60秒已测基线，未将等价说成ON硬件通过；未烧录，设备仍G301/T305 OFF静止。
+接续先两角色60秒正式回调/完整偏差/原生RX/资源与栈对照，不据post减少填可靠时钟/响应/
+租约界。真实业务初选/0x25-26更新、多SDU/重传和M0～M5/stereo5ms/30ms仍ACTIVE。
+详submission-wake-drain.md，原114 native错/9周期迟到/724应用超差和旧FAIL保留。
+
 2026-11-06 615a8c6a有版本源时长合同及60秒两映射完成：实际源首末59.990～60.029秒，
 各100秒观察另账，原FAIL保留。正式23875/消费23857、整段单向99.3000～99.6833%，
 native错114、周期Host迟到9、正式回调本地cutoff超差724、补零124，不能跨口径相加或

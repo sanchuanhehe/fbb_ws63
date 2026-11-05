@@ -1,3 +1,18 @@
+Submission wake drain comparison (default OFF)
+----------------------------------------------
+build_audio.py --pcm-submit-drain requires the before-source comparison chain.
+It consumes only submission reasons after an atomic public queued-copy check;
+notified relay skips stale event bits, retaining initial/timeout polls and all
+completion/RX/control/deadline notifications. It never returns credit or frees
+a native buffer. Version1 declarations are paired; old missing stays0.
+relay_budget_evidence.submit_drain_observation reads the one quiet
+WORK_SUBMIT_DRAIN record; wake_budget_evidence.py RUN --phy RUN.phy.json uses
+it only when declared. Linked-call audits use final ELF FUNC boundaries.
+Python3 and existing SDK dependencies apply. Build/models/offline tools write
+artifacts and do not access devices; serial_flash writes the authorized app
+partition and resets; control_campaign resets/captures. No timing bound or
+PCM acceptance follows from fewer posts. See submission-wake-drain.md.
+
 Versioned service source duration
 --------------------------------
 build_audio.py --pcm-service-timing uses the existing explicit --pcm-duration-ms

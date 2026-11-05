@@ -634,6 +634,7 @@ def main():
     p.add_argument('--pcm-due-priority',action='store_true',help='entry candidate: same native lifecycle, zero new-RX drain, then held due RX before ordinary work')
     p.add_argument('--pcm-due-after-source',action='store_true',help='isolated held-priority candidate: a second bounded due pass after source/flush, then refresh the absolute wake; no source retry or relaxed deadline')
     p.add_argument('--pcm-due-before-source',action='store_true',help='isolated bounded due pass after regular Host work and before producer/control-clock work; same guarded worker, no rearm or source retry')
+    p.add_argument('--pcm-submit-drain',action='store_true',help='isolated submission wake consumption after atomic empty-queue check; notified relay skips stale event bits, preserves periodic fallback and other reasons')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -695,6 +696,7 @@ def main():
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_due_after_source and not a.pcm_due_priority:p.error('--pcm-due-after-source requires --pcm-due-priority')
     if a.pcm_due_before_source and not a.pcm_due_after_source:p.error('--pcm-due-before-source requires --pcm-due-after-source')
+    if a.pcm_submit_drain and not a.pcm_due_before_source:p.error('--pcm-submit-drain requires --pcm-due-before-source')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -811,6 +813,7 @@ def main():
     env['WS63_AUDIO_PCM_DUE_PRIORITY']=str(int(a.pcm_due_priority))
     env['WS63_AUDIO_PCM_DUE_AFTER_SOURCE']=str(int(a.pcm_due_after_source))
     env['WS63_AUDIO_PCM_DUE_BEFORE_SOURCE']=str(int(a.pcm_due_before_source))
+    env['WS63_AUDIO_PCM_SUBMIT_DRAIN']=str(int(a.pcm_submit_drain))
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
@@ -908,6 +911,8 @@ def main():
         raise RuntimeError('linked after-source selection mismatch')
     if (b'DUE_BEFORE_SOURCE version=' in raw.read_bytes())!=a.pcm_due_before_source:
         raise RuntimeError('linked before-source selection mismatch')
+    if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
+        raise RuntimeError('linked submission wake drain selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
         raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
@@ -1030,6 +1035,9 @@ def main():
         if a.pcm_due_before_source:
             from relay_budget_evidence import linked_before_source
             (out/'before-source-link-audit.json').write_text(json.dumps(linked_before_source(disassembly,out),indent=2)+'\n')
+        if a.pcm_submit_drain:
+            from relay_budget_evidence import linked_submit_drain
+            (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
@@ -1135,6 +1143,7 @@ def main():
         'pcm_due_priority_version':1 if a.pcm_due_priority else 0,
         'pcm_due_after_source_version':1 if a.pcm_due_after_source else 0,
         'pcm_due_before_source_version':1 if a.pcm_due_before_source else 0,
+        'pcm_submit_drain_version':1 if a.pcm_submit_drain else 0,
         'pcm_rx_notification_audit':a.pcm_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),

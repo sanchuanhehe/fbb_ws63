@@ -145,7 +145,19 @@ audio_result audio_ws63_host_flush_submissions(void)
     /* Reuse the session fault/peer-STOP checks and the core's ownership,
      * deadline and callback guards. No recursive drain loop: a callback may
      * enqueue another packet, which keeps the ordinary notification path. */
-    return queued?audio_ws63_host_poll():AUDIO_OK;
+    audio_result result=queued?audio_ws63_host_poll():AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+    if(result==AUDIO_OK) {
+        /* Keep the queued-state observation and wake acknowledgement atomic.
+         * A sent/RX callback may have queued another copy, so recheck AFTER
+         * the full normal Host poll as well as on the already-empty path. */
+        key=osal_irq_lock();queued=0;
+        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)queued|=instance.tx[i].state==1;
+        if(!queued)result=ws63_native_work_submission_drained();
+        osal_irq_restore(key);
+    }
+#endif
+    return result;
 #else
     return AUDIO_E_UNSUPPORTED;
 #endif

@@ -24,6 +24,47 @@ def _irq_clock_sites(code,expected=3):
     return calls,[dict(target=address,clock=direct[0],callers=calls)]
 
 
+def linked_submit_drain(assembly,build=None):
+    names=('audio_task','audio_ws63_host_flush_submissions','ws63_native_work_submission_drained',
+        'ws63_native_work_kick_notified','ws63_native_work_kick')
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        selected=selected_functions(image_layout(build),assembly,names)
+        code={n:selected[n]['instructions'] for n in names}
+    else:
+        selected={};code={n:_body(assembly,n) for n in names}
+    edge=lambda a,b:bool(_sites(code[a],b))
+    wrapped=edge('ws63_native_work_kick','__wrap_fsm_event_func_external')
+    if wrapped:
+        if build is not None:
+            extra=selected_functions(image_layout(build),assembly,('__wrap_fsm_event_func_external',))
+            selected.update(extra);code['__wrap_fsm_event_func_external']=extra['__wrap_fsm_event_func_external']['instructions']
+        else:code['__wrap_fsm_event_func_external']=_body(assembly,'__wrap_fsm_event_func_external')
+    prohibited=r'<[^>]*(?:alloc|printk|TaskPriSet|timer_start|audio_backend_tx_done|audio_backend_complete)[^>]*>'
+    checks=dict(bootstrap_or_timeout_preserved=edge('audio_task','ws63_native_work_kick'),
+        notified_loop_uses_checked_gate=edge('audio_task','ws63_native_work_kick_notified'),
+        normal_flush_still_uses_session_core=edge('audio_ws63_host_flush_submissions','audio_ws63_host_poll'),
+        empty_check_ack_uses_work_owner=edge('audio_ws63_host_flush_submissions','ws63_native_work_submission_drained'),
+        notified_uses_original_reservation=edge('ws63_native_work_kick_notified','ws63_native_work_kick'),
+        original_task_enqueue_preserved=edge('ws63_native_work_kick','fsm_event_func_external') or
+            wrapped and edge('__wrap_fsm_event_func_external','fsm_event_func_external'),
+        drain_and_gate_no_indirect_resource_timer_or_priority_calls=not any(o=='jalr' or re.search(prohibited,v)
+            for n in ('ws63_native_work_submission_drained','ws63_native_work_kick_notified') for _,o,v in code[n]))
+    if not all(checks.values()):raise ValueError('submission drain selected-call witness failed: '+repr(checks))
+    return dict(scope='selected actual ELF function call edges when build supplied; not whole CFG/IRQ exclusion, queue safety, WCET or PCM acceptance',
+        actual_elf_bounds=build is not None,enqueue_via_wrapper=wrapped,checks=checks,selected=selected,full_acceptance=False)
+
+
+def submit_drain_observation(data):
+    fields='version checks cleared preserved empty_wakes rejected source_mask saturated irq'
+    r=_row(data,'WORK_SUBMIT_DRAIN',fields,'PCM')
+    valid=bool(r and r['version']==1 and r.get('scope')=='work-lifetime-wake-reasons-not-resources' and
+        all(0<=r[k]<2**32 for k in fields.split()) and r['irq']==0 and r['source_mask']<32 and
+        r['cleared']<=r['checks'] and r['preserved']<=r['checks'] and r['saturated'] in (0,1) and r['rejected']==0)
+    return dict(scope='Work-lifetime notification reasons consumed after public queue emptiness; NOT credits, buffer retirement, saved CPU or timing acceptance',
+        record=r,observation_pass=bool(valid and not r['saturated']),exercised=bool(valid and r['cleared'] and r['empty_wakes']),full_acceptance=False)
+
+
 def linked_relay_budget(assembly,kernel_context=False):
     body=lambda name:_body(assembly,name)
     irq=body('expired');wait=body('ws63_native_work_wait')

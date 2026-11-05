@@ -27,6 +27,19 @@ typedef struct {
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+/* Producer task after a successful event wait: skip a stale consumed wake if
+ * no reason remains. Timeout/bootstrap still use ordinary kick. No allocation
+ * or callback if skipped, no change to existing pending-item coalescing. */
+audio_result ws63_native_work_kick_notified(void);
+/* Host only, inside the SAME IRQ exclusion as the public queued-copy check.
+ * Caller has proved no TX slot is queued (state1). Clear only the submission
+ * wake reason, never a credit/resource/completion or another notification.
+ * Reentrant IRQ exclusion is supported; no clock or application work. */
+audio_result ws63_native_work_submission_drained(void);
+typedef struct { uint32_t checks,cleared,preserved,empty_wakes,rejected,source_mask,saturated; } ws63_submit_drain_stats;
+void ws63_native_work_submission_stats(ws63_submit_drain_stats *);
+#endif
 audio_result ws63_native_work_stop(void);
 /* Optional completion wake for the configure caller (existing bridge task).
  * One static LiteOS event, one waiter, no IRQ enqueue/allocation/app callback.

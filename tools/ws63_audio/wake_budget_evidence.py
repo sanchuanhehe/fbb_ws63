@@ -784,6 +784,12 @@ def main():
                 boards[serial]['observation_pass'] &= before['observation_pass']
             elif b'[AUDIOPCM] DUE_BEFORE_SOURCE ' in data:
                 raise ValueError('undeclared before-source runtime record')
+            if b.get('pcm_submit_drain_version',0)==1:
+                from relay_budget_evidence import submit_drain_observation
+                drain=submit_drain_observation(data);boards[serial]['submit_drain']=drain
+                boards[serial]['observation_pass'] &= drain['observation_pass']
+            elif b'[AUDIOPCM] WORK_SUBMIT_DRAIN ' in data:
+                raise ValueError('undeclared submission wake drain record')
             if b.get('pcm_due_service_experiment') is True:
                 from relay_budget_evidence import due_service_observation
                 due=due_service_observation(data,stream['generation'],due_service_stage(b))

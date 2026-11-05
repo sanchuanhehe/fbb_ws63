@@ -10,7 +10,7 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
 #include "ws63_pcm_source.h"
-#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#if defined(WS63_AUDIO_PCM_SOURCE_JOBS) || defined(WS63_AUDIO_PCM_SUBMIT_DRAIN)
 #include "ws63_native_work.h"
 #endif
 #include "soc_osal.h"
@@ -169,6 +169,9 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
 static audio_stop_observation stop_report;
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+static ws63_submit_drain_stats submit_report;
+#endif
 static void source_reject_record(uint32_t index,uint64_t generated,uint64_t attempted,audio_result result)
 {
     /* Observational only: keep the original result, source cadence and timers.
@@ -652,6 +655,12 @@ static void report_bad_pcm(const pcm_endpoint_state *e,const char *prefix)
 }
 static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,const char *prefix)
 {
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+    ws63_native_work_submission_stats(&submit_report);
+    osal_printk("[%s] WORK_SUBMIT_DRAIN version=1 checks=%u cleared=%u preserved=%u empty_wakes=%u rejected=%u source_mask=%u saturated=%u scope=work-lifetime-wake-reasons-not-resources irq=0\r\n",
+        prefix,submit_report.checks,submit_report.cleared,submit_report.preserved,submit_report.empty_wakes,
+        submit_report.rejected,submit_report.source_mask,submit_report.saturated);
+#endif
     audio_result stop_result=audio_backend_stop_snapshot(e->context,&stop_report);
     if(stop_result==AUDIO_OK)
         osal_printk("[%s] STOP_ACCEPT version=1 generation=%u token=%u current_generation=%u state=%u active=%u before_us=%llu after_us=%llu clock_valid=%u scope=core-lifetime-last-stop irq=0\r\n",

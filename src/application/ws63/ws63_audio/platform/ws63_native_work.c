@@ -30,6 +30,11 @@ static struct {
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
 static EVENT_CB_S wake;
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+static ws63_submit_drain_stats submit_drain;
+static void drain_count(uint32_t *value)
+{ if(*value==UINT32_MAX)submit_drain.saturated=1;else ++*value; }
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
 static struct {
     ws63_relay_stats stats;
@@ -323,7 +328,12 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
     if(r==AUDIO_OK)*out=(ws63_host_snapshot){.captured_us=now,.enqueue_begin_us=timing.enqueue_begin,
         .enqueue_end_us=timing.enqueue_end,.host_enter_us=source_jobs.running?source_jobs.entered_us:0,
         .previous_exit_us=source_jobs.previous_exit_us,.post=work.stats.posted,
-        .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,.dirty=work.dirty
+        .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        .dirty=!!work.dirty /* preserve the existing boolean snapshot ABI */
+#else
+        .dirty=work.dirty
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
         ,.wait_begin_us=relay.post_wait_begin_us,.wait_return_us=relay.post_wait_return_us,
         .wait_sequence=relay.post_wait_sequence,.wait_result=relay.post_wait_result,
@@ -380,7 +390,12 @@ static void notify(unsigned source)
         if(source==2)++work.stats.deadline_signals;
         if(source==3)++work.stats.control_signals;
         if(source==4)++work.stats.receive_signals;
-        work.dirty=1;signal_locked();
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        work.dirty|=1u<<source; /* source0=retirement,1=submit,2=deadline,3=control,4=RX */
+#else
+        work.dirty=1;
+#endif
+        signal_locked();
     }
     osal_irq_restore(key);
 }
@@ -516,6 +531,40 @@ audio_result ws63_native_work_kick(void)
 #endif
     return AUDIO_OK; /* enqueue attempted; completion/cancellation is observed separately */
 }
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+audio_result ws63_native_work_kick_notified(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || !work.signal_enabled)r=AUDIO_E_STATE;
+    else if(work.producer_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!work.dirty){drain_count(&submit_drain.empty_wakes);r=AUDIO_E_BUSY;}
+    if(r==AUDIO_E_STATE || r==AUDIO_E_CONTEXT)drain_count(&submit_drain.rejected);
+    osal_irq_restore(key);
+    /* Reuse normal slot reservation/coalescing/queueing. A Host preemption
+     * after this read may leave a redundant post, never lost work; holding
+     * IRQ exclusion across the external allocator/enqueue would be unsafe. */
+    return r==AUDIO_OK?ws63_native_work_kick():r;
+}
+audio_result ws63_native_work_submission_drained(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || !work.signal_enabled)r=AUDIO_E_STATE;
+    else if(!work.have_tid || !work.pending || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    if(r==AUDIO_OK) {
+        drain_count(&submit_drain.checks);
+        if(work.dirty&2u)drain_count(&submit_drain.cleared);
+        work.dirty&=~2u;
+        if(work.dirty)drain_count(&submit_drain.preserved);
+    } else drain_count(&submit_drain.rejected);
+    osal_irq_restore(key);return r;
+}
+void ws63_native_work_submission_stats(ws63_submit_drain_stats *out)
+{
+    if(out){unsigned key=osal_irq_lock();*out=submit_drain;out->source_mask=work.dirty;osal_irq_restore(key);}
+}
+#endif
 audio_result ws63_native_work_stop(void)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
