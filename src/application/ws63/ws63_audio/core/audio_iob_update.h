@@ -1,0 +1,33 @@
+#ifndef AUDIO_IOB_UPDATE_H
+#define AUDIO_IOB_UPDATE_H
+#include "audio_iob_wire.h"
+
+/* Standard7.3.2.41: instant is the LAST OLD group's start, not the new start.
+ * Old slot4=125us only. The expanded ordinal belongs to the exact current
+ * schedule incarnation; never derive it by dividing a wrapped clock distance.
+ * No label registry, peer acceptance, fresh clock, lease or installation is
+ * inferred. Caller serializes immutable inputs and owns their provenance. */
+typedef struct {
+    audio_iob_wire establish; /* normalized ESTABLISH at the effective start */
+    uint64_t last_old_group;
+    uint32_t last_old_tick,effective_tick,old_occupied_ticks,idle_ticks;
+} audio_iob_update_preparation;
+
+/* actual_parameters must be normalized by audio_iob_parameters_decode, not
+ * raw RSP fields. parameter_opcode identifies their source (REQ G->T or RSP
+ * T->G): the RSP's receiver_order is inverted for ESTABLISH's T receiver.
+ * Verify set/group/tag and preserve logical lane IDs/physical order.
+ * Check the old nominal event reservation ends by the new nominal start;
+ * RX advance, parent placement and resource retirement need separate checks.
+ * No assumption
+ * that update_offset equals old/new period. Unsupported512/16/256 actual
+ * counts never truncate to an ESTABLISH value. Atomic output, no heap/device/
+ * callback/clock access. Inputs/output must not overlap.
+ * This is preparation, not a state transition or execution permission. Feed
+ * establish through the full PHY/parent/service/resource planner, obtain real
+ * peer acceptance and recheck a fresh clock before any native publication.
+ * Cannot use it to reset counters, nonces or retire old in-flight resources. */
+audio_result audio_iob_update_prepare(const audio_iob_wire *current,uint64_t last_old_group,
+    uint16_t parameter_opcode,const audio_iob_wire *actual_parameters,const audio_iob_wire *indication,
+    audio_iob_update_preparation *out);
+#endif

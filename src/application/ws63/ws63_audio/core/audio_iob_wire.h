@@ -38,4 +38,17 @@ audio_result audio_iob_wire_decode(uint16_t opcode, const uint8_t *payload,
     size_t length, audio_iob_wire *out);
 audio_result audio_iob_wire_encode(uint16_t opcode, const audio_iob_wire *value,
     uint8_t *payload, size_t capacity, size_t *written);
+
+/* Parameter exchange only (0x23/0x24), with ACTUAL counts in the value:
+ * REQ flush=raw+1; RSP max_time/new_packets/flush=raw+1. The raw codec above
+ * keeps its existing wire-value ABI. A valid RSP can represent512 slots,
+ *16 new packets or256 flush groups; this does NOT enable those native modes
+ * or make them encodable in ESTABLISH. Only counts are normalized:
+ * receiver_order still describes THIS message's receiver, not a G/T identity.
+ * No negotiation/acceptance is implied.
+ * Exact lengths, byte aliasing and atomic failure follow the raw codec. */
+audio_result audio_iob_parameters_decode(uint16_t opcode,const uint8_t *payload,
+    size_t length,audio_iob_wire *actual);
+audio_result audio_iob_parameters_encode(uint16_t opcode,const audio_iob_wire *actual,
+    uint8_t *payload,size_t capacity,size_t *written);
 #endif

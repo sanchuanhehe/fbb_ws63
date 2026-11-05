@@ -1,3 +1,10 @@
+2026-11-05 IOB更新准备层：按标准补REQ/RSP实际计数和接收者相对方向，旧组扩展ordinal
+校验及last-old+offset生效点；默认224/大池225 ASan+UBSan、两SDK通过。r1未区分
+REQ/RSP接收者的模型/源码保留，r2已纠正并增加反例；不是标签事务或原生更新。
+当前最终ELF裁剪新函数、镜像与no-switch相同，未重烧或归入新硬件验收。下一步补
+真实标签所有者/0x23-26事务/生效/拒绝超时/回读回退，同时保留PCM迟到/原生错误。
+详iob-parameter-update.md；AUTO/stereo5ms/30ms和M0～M5继续ACTIVE。
+
 2026-11-05 task-switch观测开／关对照两映射已完成：245份C/H一致，仅可选观测1→0；
 正式1187／消费1166、r1迟到1、native错15、补零12，原FAIL保留。1208TX安全收集、
 所列池0／credit2；源job最大2554us不等于完整callback最大3240us，实际阶段栈最高

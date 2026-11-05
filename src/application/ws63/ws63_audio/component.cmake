@@ -14,6 +14,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_periodic.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
     ${WS63_AUDIO_DIR}/core/audio_iob_wire.c
+    ${WS63_AUDIO_DIR}/core/audio_iob_update.c
     ${WS63_AUDIO_DIR}/core/audio_map_timeline.c
     ${WS63_AUDIO_DIR}/core/audio_radio_time.c
     ${WS63_AUDIO_DIR}/core/audio_iob_plan.c

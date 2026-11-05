@@ -1,3 +1,15 @@
+IOB parameter/update preparation
+--------------------------------
+Core protocol preparation and its tests are documented in
+docs/ws63_audio/iob-parameter-update.md. Run test_host.py NEW --sanitize
+(and --pool-1440 for the larger pool). These are host models, not a live
+parameter transaction. Raw wire codec ABI stays raw; the new count helpers
+normalize only0x23/24 counts. Update preparation takes the source opcode for
+receiver-relative direction, an expanded OLD group ordinal and0x26 offset.
+The new helpers are currently GC in the firmware: no AUTO/install/switch
+success is declared. Existing build/test/verify only write artifacts and do
+not flash/reset; retained driver-command.json gives exact SDK reproduction.
+
 Build invocation provenance
 --------------------------
 build_audio.py NEW_NAME [options] creates artifacts/ws63-audio/NEW_NAME and

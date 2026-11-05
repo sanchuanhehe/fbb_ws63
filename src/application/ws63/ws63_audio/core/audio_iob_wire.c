@@ -112,3 +112,38 @@ audio_result audio_iob_wire_encode(uint16_t opcode,const audio_iob_wire *v,uint8
     if(!transfer(opcode,v,NULL,bytes,0)) return AUDIO_E_ARGUMENT;
     memcpy(p,bytes,expected); *written=expected; return AUDIO_OK;
 }
+
+audio_result audio_iob_parameters_decode(uint16_t op,const uint8_t *p,size_t n,audio_iob_wire *actual)
+{
+    if(op!=AUDIO_IOB_PARAMETERS_REQ && op!=AUDIO_IOB_PARAMETERS_RSP)return AUDIO_E_UNSUPPORTED;
+    if(!actual)return AUDIO_E_ARGUMENT;
+    audio_iob_wire v;
+    audio_result r=audio_iob_wire_decode(op,p,n,&v);if(r!=AUDIO_OK)return r;
+    ++v.first_flush;++v.second_flush;
+    if(op==AUDIO_IOB_PARAMETERS_RSP) {
+        ++v.first_max_time;++v.second_max_time;
+        ++v.first_new_packets;++v.second_new_packets;
+    }
+    *actual=v;return AUDIO_OK;
+}
+
+audio_result audio_iob_parameters_encode(uint16_t op,const audio_iob_wire *actual,
+    uint8_t *p,size_t n,size_t *written)
+{
+    if(op!=AUDIO_IOB_PARAMETERS_REQ && op!=AUDIO_IOB_PARAMETERS_RSP)return AUDIO_E_UNSUPPORTED;
+    if(!actual)return AUDIO_E_ARGUMENT;
+    unsigned response=op==AUDIO_IOB_PARAMETERS_RSP;
+    if(!actual->first_flush || actual->first_flush>256u ||
+       !actual->second_flush || actual->second_flush>256u ||
+       !actual->first_max_time || actual->first_max_time>511u+response ||
+       !actual->second_max_time || actual->second_max_time>511u+response ||
+       !actual->first_new_packets || actual->first_new_packets>15u+response ||
+       !actual->second_new_packets || actual->second_new_packets>15u+response)return AUDIO_E_ARGUMENT;
+    audio_iob_wire v=*actual;
+    --v.first_flush;--v.second_flush;
+    if(response) {
+        --v.first_max_time;--v.second_max_time;
+        --v.first_new_packets;--v.second_new_packets;
+    }
+    return audio_iob_wire_encode(op,&v,p,n,written);
+}
