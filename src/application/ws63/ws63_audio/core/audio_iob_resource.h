@@ -58,7 +58,9 @@ typedef struct {
     /* Declared maximum records per RF opportunity, including duplicates and
      * retries. NSE/new-PDU/BN alone cannot prove this arrival envelope. */
     uint16_t records_per_event;
-    /* From latest publish through native queue callback RETURN/release. */
+    /* From this opportunity's RF completion through ISR delay/copy/publish,
+     * queue wait and native callback RETURN/release. Publish->return alone
+     * cannot bound retirement relative to the RF group clock. */
     uint32_t native_hold_us;
     /* From standard delivery through periodic callback RETURN, including a
      * late/incomplete expiry. A dispatch grace is not a scheduling bound. */

@@ -1,3 +1,10 @@
+2026-11-05 dbbbb840两映射已完成3s源/完整45s观察，v3分层完整性通过但已知界仍0；
+正式RX280/300、295/299，消费274/295、289/294，G r1迟到21/6、T301原生错1及原FAIL保留。
+1208TX安全回收/credit2只证资源正常退休，不计空口成功。最高水位3796/8192、overflow0，
+非全部WCET。下一步完成保留的after-source有界服务/绝对唤醒及全响应预算，再实际全池
+快照/租约、多SDU和业务驱动初选/正常更新；M0～M5/stereo5ms/30ms仍ACTIVE。设备G305/
+T301已正常结束，无本轮任务运行。详见cross-group-resource-budget.md硬件节。
+
 2026-11-05 RX预算增量：同一业务候选已接native queue/periodic/public RX三层周期持有、
 独立不足拒绝及v3冷报告。到达、响应、回调返回和完整三池快照均显式unknown，不新增
 proof/执行许可。见cross-group-resource-budget.md末节。先前after-source工作区保留且

@@ -4,6 +4,10 @@
 “三层 RX 持有预算”。这补上此前明确列出的 RX 算术缺口；真实到达/响应上界、完整
 资源快照、租约、业务 AUTO 和正常在线更新仍未完成，不能将本阶段称为完整机制。
 
+`dbbbb840` 已完成下文两映射短测：实际 v3 保留 UNKNOWN，正常释放/credit2；G301正式
+280/消费274、G305正式295/消费289，累计G迟到27，原FAIL仍在。见文末硬件节，不以
+观测分账通过代替PCM质量、未来时间界或AUTO完成。
+
 2026-11-05，接续 `8e06e7bef3a6350ee05daba51e4d3f1274b4cf02`。本工作纳入当前
 WS63 PCM goal；M0～M5、48kHz/24bit/stereo/5ms、4MHz双向加密、30ms和真实AUTO仍未完成。
 
@@ -212,7 +216,7 @@ kernel-context JSON为正式工具独立分析。源码88ea3de7、命令、固�
 
 | 池 / 当前所有权依据 | 保守申请端点 | 安全释放端点 / 必需证据 |
 |---|---|---|
-| 原生 RX queue：ISR 完成有界复制、发布并释放 EM 描述符；任务回调返回后才推进 tail/used | 每个事件的该方向机会起点减 clock 误差，数量为明确声明的 records/event | 该机会完整包结束加误差及 native hold，覆盖任务等待和借用回调返回。每个机会都计算，不能只按 BN/新包数推断重复/重传到达 |
+| 原生 RX queue：ISR 完成有界复制、发布并释放 EM 描述符；任务回调返回后才推进 tail/used | 每个事件的该方向机会起点减 clock 误差，数量为明确声明的 records/event | 该机会完整包结束加误差及 native hold，覆盖 ISR 延迟/复制/发布、任务等待和借用回调返回。只测 publish→return 不够；每个机会都计算，不能只按 BN/新包数推断重复/重传到达 |
 | periodic RX：push_timed 组装并持有至 delivery；deliver 虽先减 used，busy 仍保护借用存储 | 每个 batch SDU 保守从本组首个该方向机会即占槽 | 同一 service 的 delivery（含 FT）加误差及 periodic release，覆盖晚调度、缺片/过期和回调返回；2ms grace 不是任务响应上界 |
 | 公开 RX：core 复制，正式 receive 回调后仍为 state2；sink consume/expiry 回调返回才释放 | delivery 减误差，不提前假设正式接收成功 | delivery 加误差、periodic release 和 public hold；后者至少覆盖同一候选的 sink delay，并包括播放调整、慢回调及回收 |
 
@@ -302,3 +306,67 @@ rx-lease-evidence-20261105-r1/index.json，receipt记录实际本地commit。提
 FAIL/UNCONFIRMED 和正式回调/补零/资源分账不改写。完整响应/时钟界、真实租约、多 SDU
 身份/安全计数及供给、早期业务准入和正常在线更新（接受/instant/确认/回退/迟到隔离）、
 两板角色交换/外部时延/长测/安全/普通 SLE 均继续按原 goal 验收，未完成不计通过。
+
+### dbbbb840 两板硬件结果：预算分账成立，PCM 质量未通过
+
+两轮都是48kHz/LE24/mono、1440B/10ms、PSK4M/MCS10双向加密候选，源3秒，完整观察
+45.168936s / 45.203540s。最终目标 stereo/5ms/30ms、原320B/10ms和640B/20ms的完整
+回归均不能由本轮替代。due-service/priority/after-source都关闭；保留原14/13、A8/R6、
+源相位、r1 2ms、60ms缓存、两个native credit和原优先级。本轮不是与2c18fbb0的单变量
+比较，不能把质量差异归因于新RX预算，也不能据短样本推广改动。
+
+| 角色/板 | TX提交 | 正式RX | 有效消费 | 补零 | 原生RX错误 | r1 dispatch迟到 |
+|---|---:|---:|---:|---:|---:|---:|
+| G301 | 300 | 280 | 274 | 20 | 0 | 21 |
+| T305 | 304 | 300 | 295 | 0 | 0 | 0 |
+| G305 | 300 | 295 | 289 | 5 | 0 | 6 |
+| T301 | 304 | 299 | 294 | 1 | 1 | 0 |
+
+- 四次flash/reset都退出0，之后才开始对应campaign；两轮原始control退出1、pass=false，
+  仍明确1440B legacy aggregate unsupported。G层级严格质量/periodic交付检查false；
+  没有通过修改判据把迟到、缺帧、补零或TX未知改成成功。
+- phy/business/kernel/runtime四组正式离线工具的观测完整性都通过；2648次PHY/槽读回
+  mismatch0。四端每个可行PSK行都有独立三层RX记录，known0/UNKNOWN、fits0/proofs0/
+  selected0/execute0；GFSK不可行行NOT_EVALUATED。已编译的三个pool调用不等于这轮
+  执行过已知界的峰值运算：当前helper在unknown输入处返回BUSY，正向计算仍由模型覆盖。
+- 1208份TX提交=装载=安全返回=Host collected；全部仍为UNCONFIRMED，不是空口失败
+  或ACK成功。正式1174帧，实际有效消费1152帧，剩余22份已交付公开帧在正常STOP后
+  cancel_after，补零26不计成功。正常TERM_RX或真实TERM/ACK、STOP/RELEASE均已记录；
+  已列native/RX/TXPD/buffer/public资源归零、credit2。没有由此证明异常回收/重启安全。
+- 正式endpoint bad/duplicate/ISR为0；16份正式回调CRC见证与确定性PCM重建相符，
+  **不是16份独立原始全载荷捕获**。没有从汇总中新增未单独记录的乱序/CRC硬件语义。
+- 全1208个源job记录配对，最大2856us、overrun0；观测callback最大2976us。所有已记录
+  配置/OPEN/START/STOP/RELEASE与稳态栈水位overflow0，最高3796/8192B；<=7KiB只是
+  当前工程余量门槛，不是所有IRQ、安全、故障或未来任务服务上界。
+- physical_bound_verified=false，消费calibrated0；约60ms本地驻留不能当跨板E2E，
+  本轮无GPIO/LA测量、5ms多SDU、在线AUTO/更新、受控恢复、加密负例、完整SLE或长测。
+
+两份历史v2 campaign重放的旧结果在忽略新null RX可选字段及工具SHA后相同，输出为
+rx-lease-legacy-replay-20261105-r1；没有改写历史FAIL。248份独立组件文件已与软件提交
+逐字节复核，结果在software evidence的postcommit-source-verification.json；SDK仍按
+上文dirty快照识别。此次另澄清native_hold输入从RF完成开始，必须包含ISR延迟/复制/
+发布，单独publish→return的测量不能作为这个上界；只是注释澄清，计算/固件未改，
+实际known始终0。public hold也必须包括真实core缓存/播放调整/应用借用返回；当前
+core60ms不会因影子业务写入10ms目标而自动改变，生效前仍需真实配置与证明。
+
+原始campaign为control-rx-lease-g301-20261105-r1、control-rx-lease-g305-20261105-r1。
+同名前缀.phy/.business-review/.kernel-context/.runtime-budget.json由正式工具生成；
+rx-lease-hardware-summary-20261105-r2.json仅为便捷聚合，不是验收器。硬件/源码/完整命令/
+原日志/双向结果/软件索引链保存于rx-lease-hardware-evidence-20261105-r1/index.json，
+receipt固定本地文档提交。
+
+设备操作重现（先按已有serial_flash接口烧录对应node，并确认两路退出0）：
+
+```sh
+python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build BUILD_NODE1 --node2-build BUILD_NODE2 --client-serial 23121301 --seconds 45 --full-window
+python3 tools/ws63_audio/phy_evidence.py RUN > NEW_PHY_JSON
+python3 tools/ws63_audio/business_review_evidence.py RUN --phy NEW_PHY_JSON > NEW_BUSINESS_JSON
+python3 tools/ws63_audio/kernel_context_evidence.py RUN > NEW_KERNEL_JSON
+python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy NEW_PHY_JSON > NEW_RUNTIME_JSON
+```
+
+第一条会复位、配对和运行无线业务；后四条只读已有文件。交换角色需将node1烧录305、
+node2烧录301并改client-serial。当前两端已正常结束，停留G305/T301，无本轮采集或构建。
+下一层继续工作期间跨due与绝对唤醒/真实Host响应、全池同epoch快照/实际预留和退休、
+多SDU身份/持续供给/安全计数，再接业务驱动初选与正常更新/确认/回退。原M0～M5和
+stereo5ms/30ms继续未完成，goal ACTIVE，不移除任何原失败或放宽门槛。

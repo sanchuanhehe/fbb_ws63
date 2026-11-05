@@ -1,3 +1,8 @@
+2026-11-05 dbbbb840 RX预算两映射硬件：四端正常配置/OPEN/START/STOP/RELEASE与稳态
+已记录水位overflow0，最高3796/8192B；不能据短测推全部IRQ/安全/故障上界，7KiB仍只
+是工程余量。两G迟到21/6、T301原生RX错误1及原FAIL保留，非质量通过。见
+cross-group-resource-budget.md硬件节与rx-lease-hardware-evidence-20261105-r1。
+
 2026-11-05 RX三层预算：最终node1 r3/node2 r2（due-service/priority均关闭）已构建并审计。
 RX汇总使用channel所有的串行query workspace，避免共享Host深层局部复制；初版query
 400B降为304B，RX lease176B、pool112B、冷RX报告48/32B。三个池顺序调用不能累加为

@@ -1,5 +1,9 @@
 # 双向时隙预算与参考控制器证据
 
+dbbbb840三层RX分账已两映射实测、保持UNKNOWN，正式RX280/300及295/299、消费274/295
+及289/294；G dispatch迟到21/6、T301原生错1和原FAIL保留。正常资源0/credit2不计AUTO或
+可靠上界；详见[cross-group-resource-budget.md](cross-group-resource-budget.md)硬件节。
+
 2026-11-05 接续：除既有完整 PHY/slot/parent/service 和跨组 TX 外，同一 Host 候选新增
 原生 RX queue、periodic 槽、公开 RX 播放池三层持有预算与 v3 分账。详见
 [跨组资源预算](cross-group-resource-budget.md)末节。真实到达/响应界、完整快照仍 UNKNOWN；
