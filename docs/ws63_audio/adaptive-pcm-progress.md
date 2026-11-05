@@ -1,5 +1,11 @@
 # 4MHz 业务驱动 PCM：P0/P1 实施记录
 
+2026-11-05 补齐范围已按实际入口整理到[radio-slot-budget.md](radio-slot-budget.md)首节：
+共享完整PHY／父窗口／逐SDU／跨组TX与三层RX已存在，真实AUTO初选、正常更新事务及
+可靠服务／所有权界仍未闭合。参考54/54哈希再核；task-switch观测关闭两映射正式1187／
+消费1166，仍迟到1、native错15、补零12，不能靠去观测或多固定表宣布完成。正常资源0／
+credit2，完整证据见[due-service.md](due-service.md)对照节；原FAIL及M0～M5目标均保留。
+
 2026-11-04。工程根 `/home/sanchuanhehe/Documents/hispark/fbb_ws63`，以下路径均相对此根。
 当前 goal **ACTIVE**。完整范围以 [批准方案](ws63-4mhz-adaptive-pcm-plan.md) 为准。
 方案从 `artifacts/ws63-audio/roadmap-handoff-20261104/` 原样保存，SHA-256

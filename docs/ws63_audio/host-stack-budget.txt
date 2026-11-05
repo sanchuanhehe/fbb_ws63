@@ -1,3 +1,10 @@
+2026-11-05 关闭可选task-switch观测的同源码两映射：阶段水位overflow0，最高3508/8192B；
+不是全IRQ／安全／异常／恢复路径上界。静态组件SRAM输入142847B／可写142819B，
+比开启观测少2968B；非SRAM代码／RO181838/181974B。OPEN2736／构造2912B不变。
+厂商／padding／堆／任务栈／EM另计；两SDK及正常STOP资源0不等于完整质量通过，
+r1迟到1／native错15和原FAIL保留。详due-service.md对照节及stack-due-after-source-
+no-switch-node1/node2-20261105-r1。此前开启观测的全部失败和水位保持原样。
+
 2026-11-05 fc4e97b2组合两映射：已记录配置/OPEN/START/稳态/STOP/RELEASE水位overflow0，
 最高3700/8192B，非所有安全/异常/IRQ完整峰值。source job1207个最大2711us、overrun0，
 after bracket最大2577us含抢占/应用工作，不能填成未来响应/纯CPU上界。G仍late2/1及

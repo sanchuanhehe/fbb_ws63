@@ -1,5 +1,27 @@
 # 双向时隙预算与参考控制器证据
 
+## 当前补齐范围与执行出口（2026-11-05）
+
+3322／3372的机制继续作为参考，WS63需要交付的是业务驱动的真实初选、正常参数变更、
+生效确认和失败回退。不能将当前受限候选的预算算术、影子review或可选观测当作完成。
+本次复核参考30输入／24输出仍54/54匹配，见
+`artifacts/ws63-audio/due-after-source-no-switch-reference-20261105-r1.json`；未重复提取库，
+也未将参考ROM单位、私有位号或未解释的airtime增量移植到WS63。
+
+| 预算／执行项 | 当前实际入口 | 已验证范围与剩余出口 |
+|---|---|---|
+| 完整包时长、方向间隔、槽对齐、NSE及父窗口 | `audio_iob_airtime`、`audio_iob_slots_measure`、`audio_iob_parent_measure`；proposal／peer／native共用 | 受限GFSK／PSK候选已有真机读回；旧46／23不再是通用常量，父周期整除与整段预约仍为适配器限制 |
+| SDU周期、分片、新传机会与逐帧期限 | `audio_iob_business_measure`、`audio_iob_service`，正常OPEN中的`ws63_radio_planner_review` | 已执行真实输入的影子评估；不能用NSE替代新SDU／重传数；5ms双声道及多SDU供给未完成 |
+| 收集／提交／接收任务服务 | collection、绝对source／RX wake、Host入口及源后有界due处理 | 1440B/10ms/mono两映射仍有r1迟到和native错误；3ms源job、2msgrace等政策不是经证明的未来响应界 |
+| 跨组FT与所有权 | `audio_iob_tx_lease_measure`的native／public TX及`audio_iob_rx_lease_measure`的三层RX | 实际OPEN仍known0／UNKNOWN；须闭合安全退休、DONE→take、RX发布至回调返回的可靠界、全池快照和真实租约；瞬时空槽不足以放行 |
+| 业务AUTO及在线切换 | query／catalog／selector及Host review已有 | 尚无生产AUTO安装；继续同一事务保存peer接受、instant、双向PHY／容量／NSE、安装回读、超时／拒绝／回退和代次隔离，不给未知输入补PROOF_ALL |
+
+执行顺序继续是：定位并修复现有正式PCM的响应与原生RX失败，闭合实际资源与服务预算，
+再将同一业务候选接入正常初选／更新事务。必要的协议入口审计可并行于这些缺口，不能
+把一个尚未识别的TX结果位作为所有工程的前置阻塞，也不能以新增固定档位代替AUTO。
+任务切换观测开／关的隔离对照及原FAIL见[due-service.md](due-service.md)，该对照不改变
+无线槽、PCM内容、加密、期限、credit或60ms缓存。M0～M5、stereo5ms／30ms保持ACTIVE。
+
 dbbbb840三层RX分账已两映射实测、保持UNKNOWN，正式RX280/300及295/299、消费274/295
 及289/294；G dispatch迟到21/6、T301原生错1和原FAIL保留。正常资源0/credit2不计AUTO或
 可靠上界；详见[cross-group-resource-budget.md](cross-group-resource-budget.md)硬件节。

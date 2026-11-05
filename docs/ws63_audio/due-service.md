@@ -132,6 +132,75 @@ RX原始状态另线核对，既有历史0x8081/0xa080记录继续参考，避�
 入口/IRQ排除时间，也未证明外部hook空闲；没有注册/覆盖hook或修改kernel。证据为
 due-after-source-next-context-static-20261105-r1.json，不是新IRQ测量或修复。
 
+### 可选任务切换观测开／关对照：未闭合剩余预算
+
+2026-11-05，组件源码仍为`fc4e97b2c50ece8b7604cb20b54334ecb7c6f242`。
+`build-due-after-source-no-switch-node{1,2}-20261105-r1`均已串行构建；各245份C/H
+与原候选逐字节相同。manifest除文件哈希／Git记录外唯一声明差异是
+`pcm_schedule_trace_version:1→0`。实际bin无SCHEDULE_SCOPE且仍有DUE_AFTER_SOURCE。
+kernel-context／relay／r1／source-job观测及全部协议、内容、安全、期限和生命周期守卫
+保留；这不是零探针的生产构建，也没有修改kernel hook、Host／relay优先级或无线参数。
+
+两份signed SHA256分别为：
+`cc58ad3e90d12a8b6adf9f2d7bc285f1023c785225a8798ddd2f76c0be6d7a2d`、
+`193d95e67ff9b45713a3bb3c1778b7afe6314130e23a3fc9bf4db9f9fe365e88`。
+manifest514/514、452/452匹配。四次烧录／复位返回0后，先G301/T305再G305/T301，
+源均3s，完整观察45.003790438／45.188073508s；原control仍FAIL/exit1，未改验收器。
+保持1440B/10ms/mono、双向PSK4M加密、14/13、A8/R6、250us源相位、2ms grace、
+60ms sink和两credit；不是最终stereo5ms/30ms配置。
+
+| 实际角色 | TX提交 | 正式RX | 有效消费 | 补零 | native RX错误 | r1迟到 | entry／after runs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| G301 | 300 | 297 | 291 | 3 | 3 | 1 | 294／3 |
+| T305 | 304 | 300 | 295 | 0 | 0 | 0 | 298／2 |
+| G305 | 300 | 296 | 291 | 3 | 5 | 0 | 289／7 |
+| T301 | 304 | 294 | 289 | 6 | 7 | 0 | 293／1 |
+
+- 1174次入口＋13次源后＝1187 private checks，deferred/errors/late0，private有效1187；
+  这是合计结果，不提供逐帧pass归属。13次rearm均为成功刷新请求，仍可能幂等，不当作
+  13个物理timer重启或13次成功消费。唯一r1迟到来自另一正常periodic路径，未从统计中删除。
+- 正式1187／有效消费1166，差额21由正常STOP后的cancel_after对账。G各另有1次公开
+  READY/state拒绝，G301周期过期1／取消1，G305周期取消1；原严格layered分支false保留，
+  不把bad0改写成所有帧均按期交付。12次补零不是成功消费，native错误数也不是丢包数。
+  四端bad／duplicate／ISR为0，16个正式回调全帧CRC与独立重建匹配；不是原始全payload捕获。
+- 1208个TX提交＝programmed＝returned＝collected，credit2，结果全部UNCONFIRMED。
+  四端正常TERM_RX或TERM/ACK、STOP／RELEASE；所列native／TXPD／buffer／RX／public池
+  均0。没有借发送成功判断安全退休，也未将正常一轮回收扩大为异常或跨轮验收。
+- 四端phy／business／kernel／runtime完整性均通过，2644次PHY／slot读回mismatch0。
+  无SCHEDULE记录时只分析保留的kernel快照，不虚构任务区间。v3业务review依然known0、
+  UNKNOWN、proofs/selected/execute0，未将观测完整性变成SERVICE、资源租约或AUTO许可。
+- 1208个source job都完成、3ms overrun0，最大2554us；完整Host callback最大3240us，
+  两个起点不同，不能用前者覆盖后者或把其中抢占当纯CPU成本。源后pass最大1822us、
+  wrapper bracket最大2284us，都只是本轮观测跨度，不是未来响应上界。
+- 静态组件SRAM输入142847B、可写142819B，分别比开关开启时少2968B；非SRAM代码／RO
+  node1/2为181838/181974B。厂商对象、padding、动态堆、任务栈、EM另算，不称全机RAM。
+  所选OPEN2736／构造2912B不变；阶段水位均overflow0，最高3508/8192B，只满足本轮
+  7KiB工程余量政策，不能证明所有IRQ、安全、恢复和异常路径的上界。
+
+唯一r1失败为G301 group315：due→检查2154us，超过原2ms期限154us。缺少精确同due
+firing，不能补造timer/relay分区；enqueue→Host68us、Host→检查647us，前post跨due
+1315us为重叠量，不能再相加。发生于本板source origin后3,005,884us，但没有那一刻的
+精确STOP状态，不能以“源已结束”排除该失败。继续保留native原始error_or：G301和G305
+均0x8081，T305为0，T301为0xa0c9；不将其位号命名为CRC/MIC或TXPLD_FLUSH。
+
+此前开启switch观测的两轮为3次r1迟到／16个native错误／17次补零，本次为1／15／12。
+每映射只有一轮，次序不同、无随机化且未控制全部射频干扰，移除观测也改变代码／内存
+布局；不能据此量化单次探针CPU成本、证明质量改善或宣称其为主要根因。关闭后仍能
+复现迟到和错误，故“只关闭switch trace就解决完整预算”的解释不成立。两组原FAIL均保留。
+
+原始run前缀`control-due-after-source-no-switch-g301/g305-20261105-r1`，独立报告同前缀
+`.phy/.business-review/.kernel-context/.runtime-budget.json`；冻结索引、精确设备命令、
+参考哈希、堆栈审计和源快照见`due-after-source-no-switch-evidence-20261105-r1/`。
+历史manifest的command仅是SDK子命令，完整driver复现命令在补充JSON中明确标为按实际
+执行转录，未冒充原始argv。工具提交`edcf08b7`已让未来构建自动记录driver-command.json
+及manifest.driver_command，本批固件生成于该修正之前，不倒改旧manifest或索引。
+
+本轮没有新的外部时钟校准／LA测量，消费calibrated=0、physical_bound_verified=false；
+不判30ms或100ms通过。没有本配置的长测、软件重启循环、异常回收／自动恢复、安全
+负面或完整普通SLE回归。当前G305=node1／T301=node2，已正常结束，无本轮采集运行。
+下一步继续原生RX原因与完整响应／安全资源持有、正常业务初选／更新／确认／回退，
+不靠扩大槽、队列或播放缓存掩盖失败。目标及M0～M5保持ACTIVE。
+
 ## 此前入口priority v1及单处对照（保留历史结果）
 
 2c18fbb0 priority v1已两映射实测，G迟到12/10、正式286/300和291/300，未改善原质量，
