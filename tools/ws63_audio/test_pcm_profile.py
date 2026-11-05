@@ -32,6 +32,15 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_time_observation_revision_requires_typed_pair_and_pcm(self):
+        b=dict(high_pcm_build(),pcm_time_observation_version=1)
+        self.assertEqual(campaign_profile({'g':b,'t':b}),(10000,1440,False))
+        for value in (False,True,-1,2,None,'1',0):
+            with self.assertRaises(ValueError):
+                campaign_profile({'g':b,'t':dict(b,pcm_time_observation_version=value)})
+        bad=dict(b,pcm_session_audit=False)
+        with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_reference_precheck_revision_is_explicit_typed_and_paired(self):
         old=high_pcm_build();new=dict(old,native_reference_precheck_version=1)
         self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))

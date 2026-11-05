@@ -90,6 +90,10 @@ typedef struct {
 } pcm_due_stats;
 #endif
 typedef struct {
+    uint64_t first_us,last_us,stop_observed_us;
+    uint32_t generation,generated,first_index,last_index,clock_errors,stop_kind;
+} pcm_source_run;
+typedef struct {
     audio_context *context;
     audio_pcm_format format;
     long owner;
@@ -105,6 +109,7 @@ typedef struct {
 #endif
     audio_result fault;
     uint64_t origin,last_stack;
+    pcm_source_run source_run;
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -234,8 +239,26 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
+/* Actual completed generation and the first observed source-close boundary.
+ * No nominal schedule/observation window is substituted for either endpoint. */
+static void source_run_generated(uint32_t index,uint64_t at)
+{
+    pcm_source_run *s=&endpoint.source_run;
+    if(s->generated && at<s->last_us)++s->clock_errors;
+    if(!s->generated) {s->first_us=at;s->first_index=index;}
+    ++s->generated;s->last_us=at;s->last_index=index;
+}
+static void source_run_closed(uint32_t kind)
+{
+    pcm_source_run *s=&endpoint.source_run;
+    if(!s->stop_kind) {
+        s->stop_observed_us=uapi_tcxo_get_us();s->stop_kind=kind;
+        if(s->generated && s->stop_observed_us<s->last_us)++s->clock_errors;
+    }
+}
 static audio_result source_stop_gate(void)
 {
+    source_run_closed(2); /* peer STOP observed; not its remote request time */
     ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
     audio_result r=ws63_native_deadline_cancel();
     if(r!=AUDIO_OK)endpoint.fault=r;
@@ -370,6 +393,7 @@ static void event_inner(void *u,const audio_event *e)
         endpoint.source_alignment_deadline=endpoint.origin+100000u;
         endpoint.source_alignment_pending=1;endpoint.source_origin_wait=1;
         endpoint.source_producer_us=0;
+        endpoint.source_run=(pcm_source_run){.generation=endpoint.tx.generation};
         endpoint.source_sample_count=0;
         endpoint.credit_polls=endpoint.credit_checks=endpoint.credit_collected=endpoint.credit_restored=endpoint.credit_errors=0;
         memset(endpoint.source_samples,0,sizeof(endpoint.source_samples));
@@ -387,6 +411,7 @@ static void event_inner(void *u,const audio_event *e)
 #endif
         break;
     case AUDIO_STOP:
+        source_run_closed(5); /* completion fallback if no earlier gate ran */
         endpoint.fault=ws63_native_deadline_cancel();
 #if WS63_AUDIO_PCM_MULTI_CYCLES
         if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint.fault=AUDIO_E_RESOURCE;break; }
@@ -644,6 +669,11 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->receive_cache_samples,(unsigned long long)stats->receive_cache_min_us,
         (unsigned long long)stats->receive_cache_max_us,(unsigned long long)stats->receive_cache_over_target,
         (unsigned long long)stats->consume_tardiness_max_us);
+    osal_printk("[%s] CONSUME_RETURN version=1 samples=%llu invalid=%llu min_us=%llu max_us=%llu over_target=%llu tardiness_max_us=%llu callback_max_us=%llu scope=core-lifetime-software-completion-to-callback-return irq=0\r\n",prefix,
+        (unsigned long long)stats->consume_return_samples,(unsigned long long)stats->consume_return_invalid,
+        (unsigned long long)stats->consume_return_cache_min_us,(unsigned long long)stats->consume_return_cache_max_us,
+        (unsigned long long)stats->consume_return_over_target,(unsigned long long)stats->consume_return_tardiness_max_us,
+        (unsigned long long)stats->consume_callback_max_us);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     receive_budget_report(prefix);
 #endif
@@ -766,6 +796,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
 #else
         ws63_pcm_source_lead_us(e->format.interval_us));
 #endif
+    const pcm_source_run *run=&e->source_run;
+    osal_printk("[%s] SOURCE_RUN version=1 parent=%u generation=%u generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u scope=last-source-stream-actual-completion irq=0\r\n",prefix,
+        e->parent_generation,run->generation,run->generated,run->first_index,run->last_index,
+        (unsigned long long)run->first_us,(unsigned long long)run->last_us,
+        (unsigned long long)run->stop_observed_us,run->stop_kind,run->clock_errors);
     for(unsigned i=0;i<e->skip_records;i++)
         osal_printk("[%s] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",prefix,
             i,e->skip[i].index,e->skip[i].missed,(unsigned long long)e->skip[i].elapsed,
@@ -946,6 +981,7 @@ audio_result audio_pcm_endpoint_request_stop(uint64_t requested_us)
     if(requested_us>UINT64_MAX-2000000u)return AUDIO_E_RESOURCE;
     if(t-requested_us>=2000000u)return AUDIO_E_TIMEOUT;
     endpoint.stop_due=requested_us+2000000u;endpoint.stop_requested=1;
+    source_run_closed(3); /* application request accepted on this local task */
     endpoint.stop_submitted=endpoint.submitted;
     return AUDIO_OK;
 #endif
@@ -957,6 +993,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(!endpoint.context || !endpoint.parent_generation)return AUDIO_E_STATE;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(endpoint.fault || endpoint.phase==DONE) {
+        source_run_closed(endpoint.fault?4u:5u);
         audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
         report();return endpoint.fault?endpoint.fault:1;
     }
@@ -1079,6 +1116,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
 #endif
         audio_result r=source_pcm_frame(index);
         uint64_t generate_done=uapi_tcxo_get_us();
+        if(r==AUDIO_OK)source_run_generated(index,generate_done);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         if(r==AUDIO_OK)ws63_pcm_gpio_generated(endpoint.tx.generation,index,generate_enter,generate_done);
 #endif
@@ -1132,6 +1170,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     default:return 0; /* peer-owned asynchronous STOP/RELEASE */
     }
     if(op==AUDIO_STOP || op==AUDIO_RELEASE) {
+        if(op==AUDIO_STOP)source_run_closed(1); /* local decision, before request */
         audio_result cancel=ws63_native_deadline_cancel();
         if(cancel!=AUDIO_OK) { endpoint.fault=cancel;return cancel; }
     }

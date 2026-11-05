@@ -95,6 +95,40 @@ def receive_budget_observation(data,parent,generation,period_us=10000):
         captured_callback_queue_us=[r['callback_us']-r['dispatch_us'] for r in rows])
 
 
+def runtime_time_observation(data,parent,generation):
+    """Actual source first/last and post-consume-return local lifetime ledger.
+
+    These are different scopes: SOURCE_RUN is the last source stream, whereas
+    CONSUME_RETURN/RECEIVE_CACHE are core lifetime. Never subtract transmitter
+    and receiver clocks or reinterpret a quiet capture as active generation.
+    """
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
+        raise ValueError('explicit parent and source stream identity required')
+    source_fields='version parent generation generated first_index last_index first_us last_us stop_observed_us stop_kind clock_errors irq'
+    s=_row(data,'SOURCE_RUN',source_fields,'PCM')
+    fields='version samples invalid min_us max_us over_target tardiness_max_us callback_max_us irq'
+    c=_row(data,'CONSUME_RETURN',fields,'PCM')
+    old=_row(data,'RECEIVE_CACHE','version samples min_us max_us over_target consume_tardiness_max_us irq','PCM')
+    valid_s=bool(s and s['version']==1 and s['parent']==parent and s['generation']==generation and s['irq']==0 and
+        all(0<=s[k]<2**64 for k in source_fields.split()) and 0<=s['stop_kind']<=5 and
+        all(s[k]<2**32 for k in ('generated','first_index','last_index','clock_errors')) and
+        (s['generated'] and s['last_index']-s['first_index']>=s['generated']-1 and s['last_us']>=s['first_us'] or
+         not s['generated'] and s['first_us']==s['last_us']==s['first_index']==s['last_index']==0) and
+        (s['stop_kind'] and (not s['generated'] or s['stop_observed_us']>=s['last_us']) or
+         not s['stop_kind'] and s['stop_observed_us']==0))
+    valid_c=bool(c and old and c['version']==old['version']==1 and c['irq']==old['irq']==0 and
+        all(0<=c[k]<2**64 for k in fields.split()) and c['samples']+c['invalid']==old['samples'] and
+        c['over_target']<=c['samples'] and
+        (c['samples'] and 0<c['min_us']<=c['max_us'] and c['callback_max_us']<=c['max_us'] or
+         not c['samples'] and all(c[k]==0 for k in ('min_us','max_us','over_target','tardiness_max_us','callback_max_us'))))
+    exercised=bool(valid_s and s['generated'] and valid_c and c['samples'])
+    return dict(scope='Last source stream actual generation spans plus independent core-lifetime callback-return ledger; no continuous-source, E2E, deadline, RF or PCM acceptance',
+        source=s,consume_return=c,decision_cache=old,source_well_formed=valid_s,consume_ledger_consistent=valid_c,
+        actual_generation_span_us=s['last_us']-s['first_us'] if valid_s and s['generated'] and not s['clock_errors'] else None,
+        observed_source_until_close_us=s['stop_observed_us']-s['first_us'] if valid_s and s['generated'] and s['stop_kind'] and not s['clock_errors'] else None,
+        exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
+
+
 def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
@@ -350,17 +384,18 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
     args=parser.parse_args(argv)
-    if args.mode=="receive-budget" and args.generation is None:parser.error("--generation required for receive-budget")
+    if args.mode!="periodic-causes" and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
-        result=(receive_budget_observation(raw,args.parent,args.generation,args.period_us) if args.mode=="receive-budget"
-            else periodic_cause_observation(raw,args.parent))
+        if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us)
+        elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
+        else:result=periodic_cause_observation(raw,args.parent)
         result.update(input=str(args.uart.resolve()),input_sha256=hashlib.sha256(raw).hexdigest())
         ok=result.get("observation_pass",result.get("ledger_consistent",False))
         print(json.dumps(result,indent=2));return 0 if ok else 1

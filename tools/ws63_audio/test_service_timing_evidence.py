@@ -90,6 +90,31 @@ def source_budget_fixture(role=0):
 
 
 class ServiceTiming(unittest.TestCase):
+    def test_actual_run_and_callback_return_are_local_distinct_scopes(self):
+        from service_timing_evidence import runtime_time_observation,main
+        raw=(b'[AUDIOPCM] SOURCE_RUN version=1 parent=7 generation=9 generated=3 first_index=0 last_index=3 first_us=1000 last_us=31100 stop_observed_us=40000 stop_kind=1 clock_errors=0 irq=0\n'
+             b'[AUDIOPCM] CONSUME_RETURN version=1 samples=2 invalid=0 min_us=60100 max_us=65000 over_target=2 tardiness_max_us=5000 callback_max_us=4000 irq=0\n'
+             b'[AUDIOPCM] RECEIVE_CACHE version=1 samples=2 min_us=60000 max_us=61000 over_target=1 consume_tardiness_max_us=1000 irq=0\n')
+        r=runtime_time_observation(raw,7,9)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['actual_generation_span_us'],30100);self.assertEqual(r['observed_source_until_close_us'],39000)
+        for bad in (raw+raw.splitlines(keepends=True)[0],raw.replace(b'parent=7',b'parent=8'),
+                    raw.replace(b'last_us=31100',b'last_us=900'),raw.replace(b'clock_errors=0',b'clock_errors=1'),
+                    raw.replace(b'invalid=0',b'invalid=1'),raw.replace(b'samples=2',b'samples=-1'),
+                    raw.replace(b'generated=3',b'generated=5'),raw.replace(b'stop_kind=1',b'stop_kind=0'),
+                    raw.replace(b'max_us=65000',b'max_us=18446744073709551616'),
+                    raw.replace(b'callback_max_us=4000',b'callback_max_us=70000')):
+            self.assertFalse(runtime_time_observation(bad,7,9)['observation_pass'],bad)
+        invalid=raw.replace(b'samples=2 invalid=0',b'samples=1 invalid=1').replace(b'over_target=2',b'over_target=1')
+        self.assertTrue(runtime_time_observation(invalid,7,9)['consume_ledger_consistent'])
+        self.assertFalse(runtime_time_observation(invalid,7,9)['observation_pass'])
+        self.assertFalse(runtime_time_observation(b'historical missing stamps\n',7,9)['exercised'])
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'uart.bin';p.write_bytes(raw)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['runtime-time',str(p),'--parent','7','--generation','9']),0)
+                self.assertEqual(main(['runtime-time',str(p),'--parent','7','--generation','10']),1)
+
     def test_receive_budget_is_a_local_witness_not_latency_acceptance(self):
         raw=(b'[AUDIOPCM] RECEIVE_BUDGET version=1 anchors=1 invalid=0 expired=0 bracket_max_us=10 dispatch_wait_max_us=7990 observations=10 ignored=1 advance_us=0 delay_us=4 physical_bound_verified=0 irq=0\n'
              b'[AUDIOPCM] RECEIVE_CACHE version=1 samples=2 min_us=60000 max_us=60100 over_target=1 consume_tardiness_max_us=100 irq=0\n'

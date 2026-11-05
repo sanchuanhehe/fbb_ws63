@@ -1137,6 +1137,7 @@ def main():
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
+        'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,

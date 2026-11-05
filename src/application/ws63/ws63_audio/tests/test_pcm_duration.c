@@ -22,6 +22,10 @@ static void duration_cycle(unsigned node)
     assert(deadline_due==endpoint.origin+SOURCE_DURATION_US);
     assert(transmissions==frames && endpoint.source_attempts==frames);
     assert(endpoint.source_sample_count==4 && !endpoint.skip_events);
+    assert(endpoint.source_run.generated==frames && endpoint.source_run.generation==endpoint.tx.generation &&
+        endpoint.source_run.first_index==0 && endpoint.source_run.last_index==frames-1 &&
+        endpoint.source_run.first_us==endpoint.origin && endpoint.source_run.last_us==endpoint.origin+(uint64_t)(frames-1)*10000 &&
+        !endpoint.source_run.stop_kind && !endpoint.source_run.clock_errors);
     assert(endpoint.poll_gap_max==10000 && !endpoint.phase_sum && !endpoint.phase_max);
     clock_us=endpoint.origin+SOURCE_DURATION_US;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
@@ -35,6 +39,8 @@ static void duration_cycle(unsigned node)
     assert(core.stats.tx_high_water<=2 && core.stats.rx_high_water<=AUDIO_RX_SLOTS);
     assert(endpoint.received==frames && !endpoint.bad && !endpoint.duplicates);
     assert(endpoint.trace_end==endpoint.origin+SOURCE_DURATION_US);
+    assert(endpoint.source_run.stop_observed_us==endpoint.origin+SOURCE_DURATION_US &&
+        endpoint.source_run.stop_kind==(node==1?1u:5u));
 }
 static void ramp_window(void)
 {

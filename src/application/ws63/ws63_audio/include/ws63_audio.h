@@ -163,6 +163,12 @@ typedef struct {
     uint64_t receive_clock_observations,receive_clock_ignored,receive_clock_advance_us,receive_clock_delay_us;
     uint64_t receive_cache_samples,receive_cache_min_us,receive_cache_max_us,receive_cache_over_target;
     uint64_t consume_tardiness_max_us;
+    /* v1 decision-time counters above remain unchanged. These v2 local
+     * observations end AFTER the digital consume callback returns; missing
+     * callbacks or backwards clocks never count as observed consumption. */
+    uint64_t consume_return_samples,consume_return_invalid;
+    uint64_t consume_return_cache_min_us,consume_return_cache_max_us,consume_return_over_target;
+    uint64_t consume_return_tardiness_max_us,consume_callback_max_us;
     uint64_t rx_reject_late,rx_reject_duplicate,rx_reject_full;
     /* Partition rx_reject_state in gate order: backend fault, radio loss,
      * STOPPING, READY without accepted START, then other inactive states.

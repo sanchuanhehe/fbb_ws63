@@ -46,6 +46,42 @@ static void core_budget_axis(void)
         !f.core.have_playout && f.core.stats.receive_budget_expired==1);
     op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
 }
+static uint64_t consume_delay;
+static unsigned backwards_consume;
+static void observed_consume(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    consumed(u,p,n,seq,due,missing);
+    fixture *f=u;
+    if(backwards_consume)--f->time;else f->time+=consume_delay;
+}
+static void callback_return_budget(void)
+{
+    for(unsigned mode=0;mode<4;mode++) {
+        fixture f;init(&f,2);f.core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+        f.core.callbacks.consume=mode==2?NULL:observed_consume;
+        consume_delay=mode==1?25000:4000;backwards_consume=mode==3;
+        start(&f,10000);audio_stream_handle h=rx_handle(&f);uint8_t pcm[320]={0};
+        audio_rx_info info=frame_info(65535,1000000,1008000);f.time=1010000;
+        assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+        f.time=1060000;if(!mode)f.stop_in_sink=1;
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.consumed==1 && !f.core.stats.rx_used);
+        assert(f.core.stats.receive_cache_samples==1 && f.core.stats.receive_cache_max_us==60000);
+        if(mode<2) {
+            assert(f.core.stats.consume_return_samples==1 && !f.core.stats.consume_return_invalid);
+            assert(f.core.stats.consume_return_cache_max_us==60000+consume_delay &&
+                f.core.stats.consume_callback_max_us==consume_delay &&
+                f.core.stats.consume_return_tardiness_max_us==consume_delay && f.core.stats.consume_return_over_target==1);
+        } else assert(!f.core.stats.consume_return_samples && f.core.stats.consume_return_invalid==1);
+        if(mode==1) {
+            /* A slow callback does not move the absolute next cursor. */
+            assert(f.core.next_playout==1070000);assert(audio_poll(&f.core)==AUDIO_OK);
+            assert(f.core.stats.consumer_skipped==1 && f.core.next_playout==1090000 && f.core.stats.zero_filled==1);
+        }
+        if(mode==3)f.time=1060000;
+        if(mode)op(&f,AUDIO_STOP,NULL);else assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(!f.core.stats.rx_used && f.core.stats.credits==2);op(&f,AUDIO_RELEASE,NULL);
+    }
+}
 static void clock_boundaries_and_drift(void)
 {
     audio_receive_clock c={0};audio_rx_info i=frame_info(65530,1000000,1008000);uint64_t due=33;
@@ -106,6 +142,6 @@ static void completion_capture(void)
 }
 int main(void)
 {
-    core_budget_axis();clock_boundaries_and_drift();completion_capture();
+    core_budget_axis();callback_return_budget();clock_boundaries_and_drift();completion_capture();
     puts("Receive-budget absolute axis MODEL PASS; Host arrival is not clock drift or a new buffer origin");return 0;
 }

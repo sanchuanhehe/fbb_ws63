@@ -114,6 +114,11 @@ def campaign_profile(expected,peer_reset=False):
     precheck=[b.get('native_reference_precheck_version',0) for b in expected.values()]
     if (len(precheck)!=2 or any(type(v) is not int or v not in (0,1) for v in precheck) or precheck[0]!=precheck[1]):
         raise ValueError('matching typed native reference precheck revisions required')
+    time_version=[b.get('pcm_time_observation_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in time_version) or time_version[0]!=time_version[1]:
+        raise ValueError('matching typed source/consume time observation revisions required')
+    if time_version[0] and not all(b.get('pcm_session_audit') is True for b in expected.values()):
+        raise ValueError('source/consume observations require formal PCM session')
     delivery=[b.get('pcm_delivery_semantics_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in delivery) or len(set(delivery))!=1:
         raise ValueError('matching typed periodic delivery semantics revision required')

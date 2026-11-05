@@ -736,3 +736,12 @@ G301迟到1仍FAIL。1208源job最大2552us，无3ms超限，正常释放/资源
 IRQ/FIFO预算。软件timer私有布局已只读核6函数，无新kernel探针。继续真实业务query/
 peer/安全/资源快照和正常更新；stereo5ms/30ms、M0～M5 ACTIVE。详radio-slot-budget.md
 及radio-resolve两份冻结证据；已装G305/T301正常静止。
+
+2026-11-05：时间闭环已接续b59f2dadd原因/身份、5690dcc4接收完成起点及绝对消费轴、
+8ae7501f真实硬件记录。G305/T301短测正式RX各298、消费293/294；1个完整帧Host迟派发仍失败，
+交换G301/T305两轮未运行PCM；原总FAIL保留。3526ec76补构造前相同instant参考复核，
+未放宽发布检查/重用child身份；旧失败已由guard精确定位coarse相同、fine102→101。
+当前新增源实际生成首末/关闭边界及consume返回全帧本机账：主机230/231、工具91与两SDK通过，
+未将其冒充硬件成功。参见runtime-time-observation.md及receive-budget-timeline.md。
+仍需先两板交换角色/停止及真实时间观测，再修service/business中整份buffer重复算sink_delay的
+影子预算；AUTO仍0，正常0x25/26生效/切换、物理校准、30ms、恢复/SLE/安全/长测均未完成。

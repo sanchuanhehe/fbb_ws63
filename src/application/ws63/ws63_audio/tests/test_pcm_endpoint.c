@@ -626,6 +626,24 @@ static void collect_before_generation_gate(void)
     assert(audio_pcm_endpoint_poll()==AUDIO_E_STALE && endpoint.credit_errors==1 && endpoint.next==next &&
         !endpoint.submitted && !endpoint.source_attempts);
 }
+static void actual_source_run_observations(void)
+{
+    init(1);uint64_t origin=endpoint.origin;generation_delay=300;
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.source_run.generated==1 && endpoint.source_run.first_us==origin+300);
+    clock_us=origin+20000;
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    generation_delay=0;
+    assert(endpoint.source_run.generated==2 && endpoint.source_run.last_index==2 &&
+        endpoint.source_run.last_us==origin+20300 && endpoint.skipped==1 && !endpoint.source_run.clock_errors);
+    assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK && endpoint.source_run.stop_kind==3 &&
+        endpoint.source_run.stop_observed_us==clock_us);
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    assert(endpoint.source_run.generated==2 && !core.stats.tx_used && core.stats.credits==2);
+    /* Repeated close cannot extend the observed source-active interval. */
+    uint64_t closed=endpoint.source_run.stop_observed_us;clock_us+=1000;source_run_closed(4);
+    assert(endpoint.source_run.stop_observed_us==closed && endpoint.source_run.stop_kind==3);
+}
 int main(void)
 {
     compact_endpoint_patterns();
@@ -634,7 +652,7 @@ int main(void)
     report_capacity();
     initial_source_alignment();
     actual_generation_observation();
-    collect_before_generation_gate();
+    collect_before_generation_gate();actual_source_run_observations();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);
     assert(audio_pcm_endpoint_received_frames(1)==0 && endpoint.session==1);

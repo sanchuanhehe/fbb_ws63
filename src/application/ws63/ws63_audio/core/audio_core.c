@@ -638,9 +638,28 @@ static void sink_poll(audio_context *c)
             if (upper>c->stats.latency_upper_max_us) { c->stats.latency_upper_max_us=upper; }
         } else { c->stats.latency_unverified++; }
     } else { c->stats.zero_filled++; }
+    int observe_return=selected && (c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT);
     unlock(c,k);
+    uint64_t enter=observe_return?now(c):0;
     if (c->callbacks.consume) { c->callbacks.consume(c->callbacks.user,selected?selected->data:silence,size,seq,due,!selected); }
-    if (selected) { k=lock(c); selected->state=0; c->stats.rx_used--; unlock(c,k); }
+    uint64_t returned=observe_return?now(c):0;
+    if (selected) {
+        k=lock(c);
+        if(observe_return) {
+            if(!c->callbacks.consume || enter<t || returned<enter || returned<selected->info.delivery.complete_after_us) {
+                ++c->stats.consume_return_invalid;
+            } else {
+                uint64_t age=returned-selected->info.delivery.complete_before_us;
+                if(!c->stats.consume_return_samples || age<c->stats.consume_return_cache_min_us)c->stats.consume_return_cache_min_us=age;
+                ++c->stats.consume_return_samples;
+                if(age>c->stats.consume_return_cache_max_us)c->stats.consume_return_cache_max_us=age;
+                if(age>selected->info.delivery.receive_buffer_us)++c->stats.consume_return_over_target;
+                if(returned-due>c->stats.consume_return_tardiness_max_us)c->stats.consume_return_tardiness_max_us=returned-due;
+                if(returned-enter>c->stats.consume_callback_max_us)c->stats.consume_callback_max_us=returned-enter;
+            }
+        }
+        selected->state=0;c->stats.rx_used--;unlock(c,k);
+    }
 }
 
 audio_result audio_poll(audio_context *c)

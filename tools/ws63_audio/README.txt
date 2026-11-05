@@ -3343,3 +3343,14 @@ Native preconstruction reference revision (2026-11-05)
   and add --pool-1440 for the large-pool model. Neither accesses hardware.
   SDK manifests contain source snapshots, linked guard/precheck call audits and
   hashes. See docs/ws63_audio/receive-budget-timeline.md; output in artifacts/.
+
+Actual source and consume-return observations (2026-11-05)
+  service_timing_evidence.py runtime-time UART --parent N --generation N
+  reads SOURCE_RUN (last source stream) and CONSUME_RETURN (core lifetime).
+  Python3, read-only saved UART -> JSON; no flashing/reset/device access.
+  Exit 0=exercised local ledger, 1=missing/not exercised/inconsistent, 2=input
+  error. full_acceptance=false: no continuous generation, RF, PCM contents,
+  calibrated E2E or whole-goal verdict follows. Old reports are not rewritten.
+  build/campaign pair pcm_time_observation_version=1; no new wireless option.
+  See docs/ws63_audio/runtime-time-observation.md. Models use test_host.py;
+  raw logs, firmware, hashes and indexes stay in artifacts/ws63-audio/.
