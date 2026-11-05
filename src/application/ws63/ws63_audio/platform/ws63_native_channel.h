@@ -33,6 +33,8 @@ typedef struct {
     ws63_native_iob_build build;
     ws63_native_iob_observation observation;
     ws63_channel_preflight preflight;
+    uint32_t reference_retries;
+    ws63_iob_reference_precheck first_reference_retry;
 } ws63_native_channel;
 
 /* Copy negotiated inputs and reserve this owner; no native construction yet.

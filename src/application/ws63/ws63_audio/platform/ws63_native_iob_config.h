@@ -24,8 +24,16 @@ typedef struct {
     uint32_t checks,stage,expected_reference,current_reference,anchor,clock,lead;
     uint32_t expected_coarse,projected_coarse;
     uint16_t expected_fine,projected_fine;
-    uint8_t published;
+    uint8_t published,reason;
 } ws63_iob_publication_observation;
+enum { WS63_REFERENCE_OK=0,WS63_REFERENCE_PARENT=1,WS63_REFERENCE_ROLLBACK=2,
+    WS63_REFERENCE_PROJECT=3,WS63_REFERENCE_MAPPING=4 };
+typedef struct {
+    uint32_t expected_reference,current_reference,expected_coarse,projected_coarse;
+    uint16_t expected_fine,projected_fine;
+    audio_result result;
+    uint8_t reason;
+} ws63_iob_reference_precheck;
 enum { WS63_PUBLISH_PARENT=1, WS63_PUBLISH_REFERENCE=2, WS63_PUBLISH_CLOCK=3,
        WS63_PUBLISH_LEAD=4, WS63_PUBLISH_BIND=5, WS63_PUBLISH_COMPLETE=6 };
 typedef struct {
@@ -48,6 +56,9 @@ typedef struct {
     uint16_t handle;
     uint8_t installed, scheduler_called, retained, crypto_consumed;
     ws63_iob_publication_observation publication;
+    /* Pre-construction proof, before allocator/native init/key consumption.
+     * A successful check is NOT publication; the final strict guard remains. */
+    ws63_iob_reference_precheck precheck;
 } ws63_native_iob_build;
 /* legacy80 is copied; never modified or retained. Result is initialized even
  * on rejection (handle=UINT16_MAX). A nonzero retained means native resources

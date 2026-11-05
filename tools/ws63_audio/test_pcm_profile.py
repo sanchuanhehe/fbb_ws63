@@ -32,6 +32,16 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_reference_precheck_revision_is_explicit_typed_and_paired(self):
+        old=high_pcm_build();new=dict(old,native_reference_precheck_version=1)
+        self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        self.assertEqual(campaign_profile({'g':old,'t':dict(old)}),(10000,1440,False))
+        for bad in (False,True,-1,2,None,'1'):
+            with self.assertRaises(ValueError):
+                campaign_profile({'g':new,'t':dict(new,native_reference_precheck_version=bad)})
+        with self.assertRaises(ValueError):campaign_profile({'g':new,'t':old})
+        with self.assertRaises(ValueError):campaign_profile({'g':new})
+
     def test_parameter_exchange_revision_requires_matching_service_owners(self):
         b=dict(high_pcm_build(),service_channel_audit=True,iob_parameter_exchange_version=1)
         self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))

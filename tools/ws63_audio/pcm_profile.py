@@ -111,6 +111,9 @@ def paired(expected):
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     parameters=[b.get('iob_parameter_exchange_version',0) for b in expected.values()]
+    precheck=[b.get('native_reference_precheck_version',0) for b in expected.values()]
+    if (len(precheck)!=2 or any(type(v) is not int or v not in (0,1) for v in precheck) or precheck[0]!=precheck[1]):
+        raise ValueError('matching typed native reference precheck revisions required')
     delivery=[b.get('pcm_delivery_semantics_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in delivery) or len(set(delivery))!=1:
         raise ValueError('matching typed periodic delivery semantics revision required')

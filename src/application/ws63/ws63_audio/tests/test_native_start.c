@@ -7,6 +7,7 @@
 static unsigned irq,in_irq,constructed,binds,unbinds,validations,fail_validation;
 static unsigned clock_reads,clock_writes,clock_stuck,clock_busy,post_clock_stuck,advance_seq,native_fail;
 static unsigned shifted_mapping,rollback_reference,future_reference;
+static unsigned initial_fine_change;
 static uint32_t tick,post_tick;static uint8_t bound;static audio_result bind_result;
 static ws63_iob_parent live;
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -24,6 +25,7 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
     assert(p->acb==live.acb);++validations;
     if(fail_validation && validations==fail_validation) return AUDIO_E_STALE;
     *r=live.reference;
+    if(validations==1 && initial_fine_change) { ++r->sequence;--r->local_fine_us; }
     if(validations>1) {
         if(advance_seq) { ++r->sequence;r->remote_tick+=80;r->local_tick+=80; }
         if(shifted_mapping)++r->local_tick;
@@ -65,7 +67,7 @@ static void reset(void)
 {
     assert(!irq);constructed=binds=unbinds=validations=fail_validation=0;
     clock_reads=clock_writes=clock_stuck=clock_busy=post_clock_stuck=advance_seq=native_fail=0;
-    shifted_mapping=rollback_reference=future_reference=0;
+    shifted_mapping=rollback_reference=future_reference=initial_fine_change=0;
     bound=0;bind_result=AUDIO_OK;tick=100;post_tick=101;
     live=(ws63_iob_parent){.acb=1,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
         .reference={.generation=11,.sequence=2,.interval_ticks=80,.observed_us=10000},.peer={2,0x63,0,0,0,2}};
@@ -232,6 +234,19 @@ int main(void)
     reset();advance_seq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_OK && bound && clock_reads);
     assert(out.publication.stage==WS63_PUBLISH_COMPLETE && out.publication.expected_reference==2 && out.publication.current_reference==3);
     assert(out.publication.expected_coarse==out.publication.projected_coarse && out.publication.expected_fine==out.publication.projected_fine);
+    /* Real failure shape: already-known fresh reference has the SAME coarse
+     * instant and1us smaller fine. Reject before construction/key consumption,
+     * not after initializing a child. Same wire instant is retried normally. */
+    reset();live.reference.role=1;live.reference.local_tick=1000;live.reference.local_fine_us=102;
+    initial_fine_change=1;
+    assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !constructed && !binds && !clock_reads);
+    assert(!out.crypto_consumed && !out.retained && !out.publication.checks &&
+        out.admission==AUDIO_E_STALE && out.generation==11 &&
+        out.precheck.reason==WS63_REFERENCE_MAPPING && out.precheck.expected_fine==102 && out.precheck.projected_fine==101 &&
+        out.precheck.expected_coarse==out.precheck.projected_coarse);
+    initial_fine_change=0;live.reference.local_fine_us=101;
+    assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_OK && constructed==1 && bound &&
+        out.precheck.result==AUDIO_OK && out.precheck.expected_fine==101 && w.instant==3220);
     reset();rollback_reference=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
     reset();future_reference=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_STALE && !clock_reads);
     reset();live.reference.role=1;live.reference.local_tick=1000;advance_seq=shifted_mapping=1;

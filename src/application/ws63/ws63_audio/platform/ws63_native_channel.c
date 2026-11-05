@@ -110,7 +110,14 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
         r=ws63_native_iob_start_negotiated(&c->wire,&current,&c->build);
 #endif
         if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained) {
-            if(!c->build.crypto_consumed)return AUDIO_E_BUSY;
+            if(!c->build.crypto_consumed) {
+                if(c->build.precheck.result==AUDIO_E_STALE && c->build.precheck.reason) {
+                    if(c->reference_retries==UINT32_MAX)return failed(c,AUDIO_E_RESOURCE);
+                    if(!c->reference_retries)c->first_reference_retry=c->build.precheck;
+                    ++c->reference_retries;
+                }
+                return AUDIO_E_BUSY;
+            }
             /* Resources may be gone while this negotiated key/IV identity is
              * irrevocably burned. BUSY cannot signal another local retry;
              * retain the original cause in build.admission, close the parent

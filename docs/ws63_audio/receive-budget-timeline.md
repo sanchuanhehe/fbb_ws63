@@ -141,8 +141,8 @@ sink完成的最大时延。RECEIVE_TIME首4记录另含sink入口与验证完�
 - 同固件仅复位重试r2：父连接鉴权成功，T305 OPEN_PREFLIGHT检查1/result0；随后
   CHANNEL_BUILD_RETIRED为installed1、scheduled0、admission−7、native_status−1、
   retained_at_return0。G301已scheduled1，随后父链reason16断开，事件−3。
-  接收预算轴尚未开始工作。错误位于安装后的准入/调度门，现有日志不足以定位具体STALE分支；
-  不将preflight成功当最终安装成功，也不通过增加lead/删相位检查/盲目重试掩盖。
+  接收预算轴尚未开始工作。初次报告未检查完整PUBLICATION_GUARD，具体分支当时记为未知；
+  下文补查纠正此判断，原日志和FAIL保留。不将preflight成功当最终安装成功。
 - r2两端SERVICE_CHANNEL_FAULT_RETIRED、FAULT_CONTROL_RETIRED及REARM_RETIRED保留；
   可见公开/原生池、TXPD/buffer、关联/队列均0、credit2，child私有资源退休。
   这仅证明本轮可见资源对账，不是所有异常安全状态或自动恢复通过。
@@ -162,3 +162,39 @@ python3 tools/ws63_audio/service_timing_evidence.py periodic-causes RUN/23121305
 
 formal CLI参数/缺失文件/错代次及原工具共88项通过。固件源码仍5690dcc4，不因离线工具/文档
 提交改变设备程序。硬件证据索引/复现命令/完整输入哈希见receive-budget-hardware-evidence-20261105-r1。
+
+## OPEN参考时间复核：补查与最小修复
+
+2026-11-05，前序8ae7501f。重新检查同一r2原日志：T305的PUBLICATION_GUARD明确记录
+result−7、checks1、stage2、published0，expected_ref127/current_ref128，
+expected_coarse/projected_coarse均30042，expected_fine102/projected_fine101。
+这是**发布前参考投影严格相等检查失败**的直接证据，纠正上述早期“具体分支未知”。
+clock/lead尚为0，不能把本次失败归为lead不足或latch超时；不能把1us差异视为已获标准容差。
+原日志、固件、control-result及历史失败均不改写。
+
+`start_owned`原先在translate后验证父快照，却只在构造/消耗child crypto身份后的guard复核
+其时间映射。现在复用同一个reference_check，在构造前检查父代次/参考回退、同一已接受wire
+instant的重新投影及coarse/fine严格一致性。已知变化返回STALE，由原owner使用新完整快照
+重建本地plan；保持wire instant、事务epoch和原deadline，不移动r1或本地已安装anchor。
+新检查失败时不构造、不绑定、不消耗子链路身份，admission和precheck分别保留同一失败。
+构造前/发布前/发布后的检查全部保留；构造后才变化仍可能安全中止，不能宣称本修复覆盖了
+原硬件事件的发生窗口，更不能盲目重用已消耗的key/IV。
+
+未保留资源且未消耗crypto时，原BUSY/STALE重试分支继续生效；首次已知reference失败及
+重试次数由会话owner持有，PRECONSTRUCT_REFERENCE/RETRY只在静止任务报告。
+无大队列、IRQ内应用逻辑或新增长临界区。新manifest/campaign成对声明
+native_reference_precheck_version=1；旧缺字段为0，混用和非整数拒绝。
+
+模型验证先知102→101时构造次数0、无绑定/读硬件钟/身份消耗，下一次同wire成功；
+也覆盖构造后变化仍被原guard拒绝、回退/父断开、lead及发布后资源保留。
+channel模型验证旧deadline/epoch/wire未改变、重试账保留。默认主机230/230、大池231/231
+ASan+UBSan通过；最终默认host-preconstruct-reference-20261105-r3，池r1。
+node1最终build-preconstruct-reference-node1-20261105-r2 SDK通过；先前r1保留。
+相关工具89项通过，最终SDK清单462/462、255份C/H与工作区一致。
+signed SHA256 `2c925938214417cf4e38ff3a122d117ec4cc9c6b9738cb479b066b4332223922`。
+组件SRAM输入146401B（RW146373B），增加56B元数据；所选OPEN/构造2720/2880B，
+只是选定路径，未覆盖ROM/间接调用/IRQ和硬件峰值。代码/RO188090B不计为RAM。
+本小里程碑**未烧录、未复位、未运行两板PCM**，不计交换角色或恢复通过。
+其源码/工具/模型/SDK、原失败行、栈审计和独立哈希索引保存在
+artifacts/ws63-audio/preconstruct-reference-evidence-20261105-r1；提交号另存commit-receipt。
+后续先补实际生成首末及sink返回后的全帧本机统计，再构建成对候选验证交换失败与正式PCM。

@@ -15,6 +15,7 @@ audio_result ws63_native_iob_poll_budget(unsigned budget)
 { assert(budget==0);++control_calls;return AUDIO_OK; }
 #endif
 static audio_result parent_result,start_result,translate_result,stop_result;
+static uint8_t precheck_mapping_change;
 static uint8_t terminal_flags=3;
 static audio_result terminal_result;
 audio_result ws63_native_iob_terminal(uint16_t h,uint32_t g,uint8_t *flags)
@@ -51,6 +52,8 @@ audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *w,const ws63
 {
     assert(w->first_sdu==320 && p->acb==1);++starts;
     *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed};
+    if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
+        .reason=WS63_REFERENCE_MAPPING,.expected_reference=127,.current_reference=128,.expected_fine=102,.projected_fine=101};
     live=start_result==AUDIO_OK || retain;return start_result;
 }
 audio_result ws63_native_iob_poll(void)
@@ -72,7 +75,7 @@ static audio_iob_wire wire={.first_sdu=320};
 static void reset(ws63_native_channel *c)
 {
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
-    starts=stops=unbinds=0;crypto_consumed=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
+    starts=stops=unbinds=0;crypto_consumed=precheck_mapping_change=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
     parent_delay=reference_future=last_translate_time=0;check_projection=refresh_stamp=0;
@@ -86,6 +89,15 @@ static void open_ready(ws63_native_channel *c)
 int main(void)
 {
     ws63_native_channel c;reset(&c);
+    assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+    uint64_t retry_deadline=c.deadline_us;start_result=AUDIO_E_STALE;precheck_mapping_change=1;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.fault && !c.owned &&
+        c.reference_retries==1 && c.first_reference_retry.expected_fine==102 && c.first_reference_retry.projected_fine==101 &&
+        c.deadline_us==retry_deadline && c.epoch==1 && c.wire.first_sdu==320);
+    start_result=AUDIO_OK;precheck_mapping_change=0;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.owned && c.reference_retries==1 &&
+        c.deadline_us==retry_deadline);
+    reset(&c);
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
     assert(ws63_native_channel_poll_control(&c)==AUDIO_E_BUSY && !control_calls && !starts);
     open_ready(&c);unsigned old_starts=starts;

@@ -3333,3 +3333,13 @@ Completion-based receive budget (isolated v1)
       --parent ACTUAL_PARENT
   Exit0=local witness/ledger integrity, exit1=missing/not-exercised/failed witness,
   exit2=input/argument error. None signifies full PCM/RF/E2E acceptance.
+Native preconstruction reference revision (2026-11-05)
+  build_audio.py emits native_reference_precheck_version=1 for the service
+  channel; control_campaign/pcm_profile require matching typed revisions on
+  both nodes (missing historical field=0). Existing build/capture dependencies
+  and device effects apply. PRECONSTRUCT_REFERENCE/RETRY are bounded quiet
+  task reports, not PCM success. The original strict publication guard remains.
+  Reproduce models: python3 tools/ws63_audio/test_host.py NEW --sanitize
+  and add --pool-1440 for the large-pool model. Neither accesses hardware.
+  SDK manifests contain source snapshots, linked guard/precheck call audits and
+  hashes. See docs/ws63_audio/receive-budget-timeline.md; output in artifacts/.

@@ -105,32 +105,52 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
 
 typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;
     ws63_native_iob_build *out;uint8_t bound; } startup;
+static audio_result reference_check(const startup *s,ws63_iob_reference_precheck *o)
+{
+    *o=(ws63_iob_reference_precheck){.expected_reference=s->parent->reference.sequence,
+        .expected_coarse=s->plan->plan.anchor.coarse,.expected_fine=s->plan->plan.anchor.fine_us,
+        .reason=WS63_REFERENCE_PARENT};
+    audio_radio_reference current;
+    audio_result r=ws63_native_llcp_parent_validate(s->parent,&current);
+    if(r==AUDIO_OK) {
+        o->current_reference=current.sequence;o->reason=WS63_REFERENCE_ROLLBACK;
+        if(current.sequence<s->parent->reference.sequence)r=AUDIO_E_STALE;
+        else {
+            o->reason=WS63_REFERENCE_PROJECT;audio_radio_instant projected;
+            r=audio_radio_project(&current,s->parent->reference.generation,uapi_tcxo_get_us(),
+                s->plan->plan.negotiated.instant,0,&projected);
+            if(r==AUDIO_E_ARGUMENT)r=AUDIO_E_STALE;
+            if(r==AUDIO_OK) {
+                o->projected_coarse=projected.coarse;o->projected_fine=projected.fine_us;
+                o->reason=WS63_REFERENCE_MAPPING;
+                if(projected.coarse!=o->expected_coarse || projected.fine_us!=o->expected_fine)r=AUDIO_E_STALE;
+            }
+        }
+    }
+    if(r==AUDIO_OK)o->reason=WS63_REFERENCE_OK;
+    o->result=r;return r;
+}
 static audio_result native_start_admit(void *user,uint16_t handle,int published)
 {
-    startup *s=user;audio_radio_reference current;
+    startup *s=user;
     ws63_iob_publication_observation *o=&s->out->publication;
     ++o->checks;o->published=(uint8_t)published;o->stage=WS63_PUBLISH_PARENT;
     o->expected_reference=s->parent->reference.sequence;
     o->current_reference=o->clock=o->lead=0;o->anchor=s->plan->legacy[17];
     o->expected_coarse=s->plan->plan.anchor.coarse;o->expected_fine=s->plan->plan.anchor.fine_us;
     o->projected_coarse=0;o->projected_fine=0;
-    audio_result result=ws63_native_llcp_parent_validate(s->parent,&current);
-    if(result!=AUDIO_OK) return result;
-    o->stage=WS63_PUBLISH_REFERENCE;o->current_reference=current.sequence;
-    if(current.sequence<s->parent->reference.sequence)return AUDIO_E_STALE;
     /* A normal parent observation advances its cache version. Revalidate the
      * exact accepted instant against that fresh association; equality of a
      * cache sequence is not the timing/resource invariant. Never change the
      * negotiated wire instant or installed local anchor to make it pass.
      * Ownership/geometry/maps were checked above; age/generation/role/clock
      * association and both future endpoints are checked by project(). */
-    audio_radio_instant projected;
-    result=audio_radio_project(&current,s->parent->reference.generation,uapi_tcxo_get_us(),
-        s->plan->plan.negotiated.instant,0,&projected);
-    if(result!=AUDIO_OK)return result==AUDIO_E_ARGUMENT?AUDIO_E_STALE:result;
-    o->projected_coarse=projected.coarse;o->projected_fine=projected.fine_us;
-    if(projected.coarse!=s->plan->plan.anchor.coarse || projected.fine_us!=s->plan->plan.anchor.fine_us)
-        return AUDIO_E_STALE;
+    ws63_iob_reference_precheck checked;
+    audio_result result=reference_check(s,&checked);
+    o->reason=checked.reason;o->current_reference=checked.current_reference;
+    o->projected_coarse=checked.projected_coarse;o->projected_fine=checked.projected_fine;
+    if(checked.reason!=WS63_REFERENCE_PARENT)o->stage=WS63_PUBLISH_REFERENCE;
+    if(result!=AUDIO_OK)return result;
     o->stage=WS63_PUBLISH_CLOCK;
     uint32_t tick;result=ws63_native_clock_latch(&tick);if(result!=AUDIO_OK) return result;
     uint32_t anchor=s->plan->legacy[17];
@@ -155,10 +175,20 @@ audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
     ws63_native_iob_start_plan plan;
     audio_result r=ws63_native_iob_translate_owned(wire,parent,uapi_tcxo_get_us(),crypto_epoch,&plan);
     if(r!=AUDIO_OK) return r;
-    audio_radio_reference current;r=ws63_native_llcp_parent_validate(parent,&current);
-    if(r!=AUDIO_OK) return r;
-    startup s={.parent=parent,.plan=&plan,.out=out};plan.config.guard=native_start_admit;plan.config.guard_user=&s;
+    startup s={.parent=parent,.plan=&plan,.out=out};
+    ws63_iob_reference_precheck checked;
+    r=reference_check(&s,&checked);
+    if(r!=AUDIO_OK) {
+        out->generation=plan.config.generation;out->admission=r;
+        out->precheck=checked;return r;
+    }
+    /* A fresh parent snapshot was already available here before construction.
+     * Reproject it BEFORE consuming any child key/IV identity. If the mapping
+     * moved, let the existing owner retry with a fresh full plan, SAME wire
+     * instant and original deadline. Never retry a consumed crypto identity. */
+    plan.config.guard=native_start_admit;plan.config.guard_user=&s;
     r=ws63_native_iob_start_configured(plan.legacy,&plan.config,out);
+    out->precheck=checked;
     if(r!=AUDIO_OK && s.bound && !out->retained) {
         audio_result detached=ws63_native_iob_unbind(out->handle);
         if(detached!=AUDIO_OK) { out->retained=1;return AUDIO_E_STATE; }

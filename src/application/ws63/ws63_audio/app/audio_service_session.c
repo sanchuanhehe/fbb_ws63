@@ -690,6 +690,15 @@ static __attribute__((noinline)) void phy_report_once(void)
         generation,epoch,b->admission,o->checks,o->stage,o->published,o->expected_reference,
         o->current_reference,o->anchor,o->clock,o->lead,o->expected_coarse,o->expected_fine,
         o->projected_coarse,o->projected_fine,osal_in_interrupt());
+    const ws63_iob_reference_precheck *pre=&b->precheck;
+    osal_printk("[AUDIOPCM] PRECONSTRUCT_REFERENCE version=1 generation=%u epoch=%u result=%d reason=%u expected_ref=%u current_ref=%u expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u final_reason=%u irq=0\r\n",
+        generation,epoch,pre->result,pre->reason,pre->expected_reference,pre->current_reference,
+        pre->expected_coarse,pre->expected_fine,pre->projected_coarse,pre->projected_fine,o->reason);
+    const ws63_iob_reference_precheck *retry=&channel.native.first_reference_retry;
+    osal_printk("[AUDIOPCM] PRECONSTRUCT_RETRY version=1 generation=%u epoch=%u count=%u first_result=%d first_reason=%u expected_ref=%u current_ref=%u expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u irq=0\r\n",
+        generation,epoch,channel.native.reference_retries,retry->result,retry->reason,
+        retry->expected_reference,retry->current_reference,retry->expected_coarse,retry->expected_fine,
+        retry->projected_coarse,retry->projected_fine);
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
