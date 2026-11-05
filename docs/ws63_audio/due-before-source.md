@@ -75,6 +75,75 @@ OPEN/构造所选2720/2880B不变；control336B、wrapper0B tail、共用worker4
 用**同一份当前源码**关闭新开关重建off-node1/node2-r1，signed分别逐字节等于
 build-stop-clock-node1-r2/node2-r1的a4e269ea已测基线。清单530/530、465/465，C/H各255匹配。
 因此原基线镜像可作为OFF比较，不能把“重建相同”说成ON已上板。
-原始比对before-source-off-equivalence-20261106-r1.json。当前隔离ON尚未硬件验证，
-下一步与OFF做两角色正式回调/按时消费/实际源时长/取消/credit和资源对账，保留所有失败。
+原始比对before-source-off-equivalence-20261106-r1.json。此处为软件里程碑当时记录；
+随后ON/OFF硬件结果见下节，不覆盖原始失败。
 M0～M5、安全/普通SLE/恢复/长测、物理校准及真正业务初选/更新保持未完成。
+
+## 52384ddb：两角色、重复与返回OFF对照
+
+2026-11-06。固件/工具均为52384ddb的冻结版本；OFF使用上节已证明逐字节等价的
+a4e269ea镜像。各次烧录metadata的flash/reset均0、signed哈希与清单相符。仅复位/应用区
+烧录，不改无线参数、r1、2ms、缓存、PCM、credit或优先级。未操作音频外设/逻辑分析仪。
+
+| 顺序、策略及映射 | 正式有效RX G/T | 有效数字消费 G/T | Host派发迟到 G/T | 原生RX错误 G/T | 补零 G/T |
+|---|---:|---:|---:|---:|---:|
+| OFF G301/T305，stop-clock r1 | 291/297 | 286/293 | 1/1 | 8/2 | 8/3 |
+| OFF G305/T301，stop-clock r1 | 298/299 | 293/295 | 1/0 | 0/1 | 1/1 |
+| ON G305/T301 r1 | 299/299 | 294/295 | 0/0 | 1/1 | 1/1 |
+| ON G301/T305 r1 | 300/300 | 295/296 | 0/0 | 0/0 | 0/0 |
+| ON G301/T305 r2，仅复位重复 | 299/300 | 294/296 | 0/0 | 1/0 | 1/0 |
+| 返回OFF G301/T305 r1 | 297/300 | 292/296 | 2/0 | 0/0 | 2/0 |
+
+前三个ON目录分别为`control-before-source-g305-20261106-r1`、
+`control-before-source-g301-20261106-r{1,2}`；返回目录为
+`control-before-source-return-off-g301-20261106-r1`。前两OFF原记录及冻结索引详
+stop-admission-fence.md。每轮均保留原control-result **FAIL/exit1**、G层原账不一致和
+TX_UNCONFIRMED，不因新观测通过改写整体判据。内容错、重复、乱序、公开溢出、ISR应用回调
+在这些短测中均0；补零不是有效接收。返回OFF首次CLI误传带路径name，在设备访问前拒绝，
+driver.log原样保留；改用合法新目录名的实际采集为driver-r2.log，不能把前者算实验。
+
+当前证据支持继续保留该**默认关闭**候选：两种映射及G301重复未出现原2ms判定的Host迟派发，
+返回OFF同映射又出现2次。它不是随机化/长期/相同RF条件的因果证明，不能据此认定原生错误、
+所有排队或同步已解决。返回OFF两次失败均发生在实际公开STOP之前：group147/246，
+观察分别target+2040/+2055us，即超本地cutoff40/55us；不能删除为停止尾部。
+其timer迟到588/1836us，第一轮fire→enqueue1080us，第二轮该段未被精确包围，保留UNKNOWN。
+
+ON新增入口的实际runs依G/T为47/30、58/40、49/30；每轮entry+before+after的调用账与
+priority总账精确相符，busy/errors为0。runs不是有效SDU数。运行分支包围最大2396us含
+抢占/IRQ/正式回调；不是CPU或未来响应上界。G305轮T301的source job达到3009us、
+overrun1，仍反驳旧3ms声明；不能用其余短轮最大值给业务planner授予SERVICE证明。
+
+各轮源配置3000000us；ON实际首末生成跨度G为2990045/2990214/2990049us，T为
+3028947/3028799/3028599us；返回OFF为2989794/3018392us。采集45.156/45.199/45.180/
+45.172秒仅是观察窗口，不能声称持续45秒PCM。ON各G原生提交300、各T304，返回OFF
+G300/T303；三ON共1812、返回OFF603个资源均accepted/programmed/retired/collected对齐。
+这不是空口ACK；所列公开池/原生queued/inflight/DONE/RX/TXPD/buffer正常归零、credit2，
+无故障退休。停后回调取消与各自正式RX−消费差额保留，不改为有效消费。
+
+ON全帧core消费决策相对软件完成的缓存范围合计60176～61360us，名义60000us并非实际上界；
+返回OFF60152～61316us。消费决策早于sink回调完成，不能冒称全帧sink完成时延。
+实际端点完整callback最大3181us与源job最大3009us是不同包围。首4 RECEIVE_TIME只能提供
+首4回调/验证时刻；**正式应用全部帧的交付偏差分布仍缺**。无外部波形/新增校准，跨端
+100ms/30ms均未验证，不直接相减两板TCXO。当前投影还是条件offset模型，known界为0，
+business v4维持TIMING_UNKNOWN/execute0，不把短测零Host late转换成可执行AUTO。
+
+阶段Host峰ON最高3620/8192B，返回OFF3812/8192B，overflow0；仅正常短测，非所有
+安全/异常/ROM/IRQ边界。静态内存和选定栈路径仍以上节独立软件审计为准。
+当前设备已恢复G301/T305 OFF镜像，正常停止释放，未启动新源。
+
+独立汇总`artifacts/ws63-audio/before-source-hardware-summary-20261106-r1.json`只引用正式
+phy/layered、runtime-time、periodic-causes、receive-budget和runtime-budget结果；原始UART、
+manifest、固件及命令冻结于`before-source-hardware-evidence-20261106-r2/index.json`，
+提交后回执记录源码号。复现下列离线命令不会访问设备：
+
+```sh
+python3 tools/ws63_audio/phy_evidence.py RUN
+python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
+python3 tools/ws63_audio/service_timing_evidence.py periodic-causes RUN/23121301.uart.bin --parent 1
+python3 tools/ws63_audio/service_timing_evidence.py runtime-time RUN/23121301.uart.bin --parent 1 --generation 1
+python3 tools/ws63_audio/service_timing_evidence.py receive-budget RUN/23121301.uart.bin --parent 1 --generation 1
+```
+
+下一小里程碑补有界的全帧周期判定/正式回调偏差分布及慢回调/旧代次边界，先不改变丢弃策略。
+之后推进更长实际源窗口、软件启停/恢复/安全/SLE及正常业务初选/更新，不以重复短探针代替
+原M0～M5、stereo5ms/30ms、资源/时钟可靠界及长测验收。

@@ -1,3 +1,12 @@
+2026-11-06 52384ddb新增源前到期服务：组件SRAM输入148753B/RW148725B，比a4e269ea增72B
+固定统计元数据（活动24B加已有两份退休快照），非新PCM池；代码/RO195207/195329B另账。
+OPEN2720/构造2880B为所选路径，control336B、wrapper0B tail、共用worker48B非完整峰值。
+两角色加重复ON阶段峰最高3620/8192B，返回OFF3812/8192B，overflow0，含正常配置/OPEN/
+START/稳态/STOP/RELEASE，不覆盖所有ROM/IRQ/安全/异常。此前a4两映射最高3620，原失败
+及水位保留。新入口实际分支最大2396us含抢占/IRQ/应用；源job3009us仍超过旧3ms声明，
+不是WCET或SERVICE证明。所列资源正常0/credit2不代表质量/时延通过；详due-before-source.md
+及before-source-hardware-evidence-20261106-r2。厂商/padding/堆/任务栈/Controller EM分账不变。
+
 2026-11-06 eb6b4b8d本地STOP RX栅栏最新静态/硬件：组件SRAM输入148345B，可写148317B，
 较ba1f7043增加48B元数据，不含厂商/padding/堆/任务栈/EM；代码/RO193279/193411B另账。
 所选OPEN2720/构造2880B非峰值；栅栏32B、media32B、context绑定32B、bind_media.isra.1

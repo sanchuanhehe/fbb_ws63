@@ -1,3 +1,14 @@
+2026-11-06 最新52384ddb常规Host后/源前的共享到期worker完成两映射及G301重复，再返回
+OFF交替对照。ON三轮正式1797/数字消费1770，Host迟派发0、native错3、补零3，原FAIL/
+TX_UNCONFIRMED保留；返回OFF G301/T305正式297/300、消费292/296、Host迟到2/0，均在
+实际公开STOP之前。ON1812/返回603 TX安全取回，所列资源0/credit2；ON阶段栈最高3620、
+返回3812/8192，overflow0，仅正常短测。源实际首末约2.99～3.029s，45s只作观察。
+新增入口默认OFF；T301源job3009us/overrun1不授予3ms上界。当前G301/T305 OFF正常释放。
+a4e269ea已补实际STOP接受区间及取消关系，不能再把清理时刻当请求接受；4f1e48b2记录
+两映射kind1窗口内取消，原运行期失败保留。详stop-admission-fence.md、due-before-source.md。
+接续补全帧周期/正式应用偏差分布，再更长源/软件启停与恢复、安全/SLE；可靠Host/时钟/租约
+和真正业务初选/0x25-26生效仍未知，不将短测零迟到授予AUTO。原M0～M5/stereo5ms/30ms ACTIVE。
+
 2026-11-06 eb6b4b8d正式STOP本地RX栅栏已两映射验证：G各取消1个装配副本，T未触发，
 正常SSAP停止/原生退休及credit独立保留。1176正式有效RX/1158消费，native错17、运行期
 Host迟到7、补零24及原FAIL全部保留，不算质量提升。1208TX安全取回，所列池0/credit2，
