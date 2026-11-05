@@ -81,8 +81,13 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1)decision=AUDIO_ADMIT_NATIVE;
         }
         if(decision==AUDIO_ADMIT_UNKNOWN && quote->sdu_bytes[0]>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
-        if(lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits))decision=AUDIO_ADMIT_RESOURCE;
-        else if(lease_result!=AUDIO_OK && lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
+        /* A capacity shortage must not disguise an already-known unsupported
+         * native execution mode as a temporary resource problem. Keep both
+         * findings in their separate records, with native rejection primary. */
+        if(decision==AUDIO_ADMIT_UNKNOWN) {
+            if(lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits))decision=AUDIO_ADMIT_RESOURCE;
+            else if(lease_result!=AUDIO_OK && lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
+        }
         /* Existing accepted PHY/configuration is the ONLY known peer scope. */
         if(decision==AUDIO_ADMIT_UNKNOWN && (b->wire.first_frame!=a->first_frame ||
            b->wire.first_bw!=a->first_bw || b->wire.first_pilot!=a->first_pilot ||

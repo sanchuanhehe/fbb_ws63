@@ -61,8 +61,8 @@ PDU数量或“有2个空credit”代替跨组峰值。完整FT/事件机会及�
 ## Host实际接入
 
 `ws63_radio_planner`已有真实Host OPEN调用，本次在同一业务/peer/resource/config快照、
-同一候选完整service结果后调用上述两池计算。完整已知策略下，任一池fits=0将候选拒为
-RESOURCE，即使PHY、时隙和逐SDU期限计算都通过。未知或已知可行都不会授予PROOF_ALL，
+同一候选完整service结果后调用上述两池计算。完整已知策略且原生模式已支持时，任一池
+fits=0将候选拒为RESOURCE，即使PHY、时隙和逐SDU期限计算都通过。未知或已知可行都不会授予PROOF_ALL，
 现有native/peer/bench/时钟/服务/更新门槛保留。硬件原2ms期限、两credit、60ms缓存、
 14/13、A8/R6、源相位、优先级和正式PCM内容未改。
 
@@ -118,6 +118,26 @@ signed SHA-256分别为：
 写成完整峰值。冷报告前沿208B；ROM、间接planner分发、IRQ上下文仍需另计。
 完整源码/测试/工具/构建/命令索引位于 `cross-group-budget-evidence-20261105-r1/`，
 receipt记录实际本地commit。软件提交时本候选尚未烧录。
+
+### 双SDU回归与拒绝分类纠正
+
+`88ea3de7`之后补充两个独立SDU/组的C helper与真实planner测试，区别于原有一个SDU/两
+分片。目标48k24/stereo/5ms、10ms组、14/13、NSE2、新包2的几何/service条件模型仍
+可行；在“各SDU从最早ready即预留、直到FT最后机会才释放”的政策下，即使把三个退休
+时间故意声明为理想0，原生和公开池的计算峰值均为4，原生2槽fits=0、公开8槽fits=1。
+这说明单组所需2个新PDU≤瞬时2空槽不充分；**不是硬件至少需要4槽的证明**。未来按
+cutoff延后预留/提交可降低占用，必须同步验证截止时间和实际生产路径，不能只改预算数字。
+
+补测同时发现原实现会以RESOURCE覆盖已知多SDU原生模式不支持的NATIVE分类。已修正
+为保留NATIVE主拒绝，同时单独保留池峰值/fits记录；真正原生支持的单SDU路径仍独立
+拒绝native不足或public不足。未因资源充足开放多SDU，也不把配置不支持伪装成重试可解
+的暂时资源不足。`host-cross-group-budget-target-20261105-r2`及pool-r2分别219/220通过
+ASan+UBSan；r1为分类纠正前模型，原始快照保留。
+
+本段分类/测试增量仅经过主机编译与模型验证，**未重新SDK构建或烧录**。两板实验使用
+`88ea3de71464d2d7e152c3ce249f6d31739dca9c`冻结固件；实际known=0，不会进入本段known=7
+分支，硬件结果不能记成本段主拒绝分类已验收。证据及独立commit receipt位于
+`cross-group-budget-target-evidence-20261105-r1/`。
 
 ## 仍需继续补齐
 

@@ -100,6 +100,14 @@ int main(void)
         r->new_pdus[0]==2 && r->new_pdus[1]==2 && r->decision==AUDIO_ADMIT_NATIVE);
     assert(r->quote.sdu_bytes[0]==1440 && r->quote.period_us[0]==5000 && r->quote.reservation_us==9750);
     assert(!state.records[0].selected && !state.records[0].execution_authorized);
+    /* Same final business, fresh epoch, explicit ideal declared lease bounds.
+     * Geometry/service fit but this conservative reservation peaks at4, not the
+     * snapshot's two new-PDU slots. This still grants no execution authority. */
+    input.snapshot.configuration_epoch++;input.tx_lease.known=AUDIO_TX_LEASE_ALL;run();
+    r=&state.records[1].rows[1];
+    assert(r->model_result==AUDIO_OK && r->lease_result==AUDIO_OK && r->lease.native.peak_units==4 &&
+        !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
+        r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
     run();r=&state.records[0].rows[1];

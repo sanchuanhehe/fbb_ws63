@@ -113,6 +113,22 @@ static void tx(void)
         !memcmp(&out,&saved,sizeof(out)));
     p.retire_us=0;service.direction[0].sdus=2;
     assert(audio_iob_tx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA);
+    /* Two distinct SDUs/group, rather than two fragments of one SDU. This
+     * conservative early-reservation policy peaks at FOUR even with declared
+     * zero retirement/take delays; it is not a hardware minimum proof. */
+    for(unsigned d=0;d<2;d++) {
+        service.direction[d].sdus=2;service.direction[d].fragments=1;
+        service.direction[d].sdu[0].ready_earliest_us=-10750;
+        service.direction[d].sdu[1].ready_earliest_us=-5750;
+        r.direction[d].clock_error_us=0;
+    }
+    w.first_pdu=w.second_pdu=1447;w.first_period_us=w.second_period_us=5000;
+    w.reference_delay_us=6000;
+    p.retire_us=p.take_us=p.callback_us=0;
+    for(unsigned d=0;d<2;d++) {
+        assert(audio_iob_tx_lease_measure(&r,&service,d,&p,&scratch,&out)==AUDIO_OK &&
+            out.native.peak_units==4 && out.public_tx.peak_units==4 && !out.native.fits && out.public_tx.fits);
+    }
 }
 int main(void)
 {
