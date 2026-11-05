@@ -4,6 +4,10 @@ No physical clock bound, calibrated latency, RF result or AUTO acceptance is
 inferred. Host r1 dispatch and final application callbacks remain separate.
 """
 import re
+import argparse
+import hashlib
+import json
+from pathlib import Path
 from secure_pcm_evidence import _row
 from rx_identity_evidence import conditional_task_window,rx_task_window_observation,rx_identity_observation
 from tx_acceptance_evidence import acceptance_observation
@@ -342,3 +346,27 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         physical_bound_verified=False,full_acceptance=False)
     if source_budget:result['source_phase_budget']=phase_budget
     return result
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes"))
+    parser.add_argument("uart",type=Path)
+    parser.add_argument("--parent",type=int,required=True)
+    parser.add_argument("--generation",type=int)
+    parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
+    args=parser.parse_args(argv)
+    if args.mode=="receive-budget" and args.generation is None:parser.error("--generation required for receive-budget")
+    try:
+        raw=args.uart.read_bytes()
+        result=(receive_budget_observation(raw,args.parent,args.generation,args.period_us) if args.mode=="receive-budget"
+            else periodic_cause_observation(raw,args.parent))
+        result.update(input=str(args.uart.resolve()),input_sha256=hashlib.sha256(raw).hexdigest())
+        ok=result.get("observation_pass",result.get("ledger_consistent",False))
+        print(json.dumps(result,indent=2));return 0 if ok else 1
+    except (OSError,ValueError) as error:
+        print(json.dumps(dict(error=str(error),full_acceptance=False),indent=2));return 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

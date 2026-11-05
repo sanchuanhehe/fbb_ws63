@@ -83,3 +83,82 @@ SDK复用两个build目录driver-command.json实际argv/cwd，换新输出名、
 以上命令不访问设备；serial_flash.py会覆盖已授权应用区并复位，control_campaign会复位/捕获。
 源/配置/工具/日志/固件/独立校验与提交回执保存在receive-budget-evidence-20261105-r1，
 硬件结果单独追加，不用上述主机/构建记录冒充真机通过。
+
+## 5690dcc4 两板硬件记录
+
+实际固件为上表node1/node2，4次应用区烧录及nRESET退出均0，镜像哈希一致；未修改外设或GPIO。
+当前安装G301=node1、T305=node2，最后一轮已故障退休并parked，未启动新的源。
+三轮原control-result均保持FAIL/exit1，完整原始日志保留，**不能计角色互换或M0～M5通过**。
+
+| 轮次 | 正式有效RX（G/T） | 有效core消费（G/T） | 原生RX状态错误 | Host派发迟到 | 补零 |
+|---|---:|---:|---:|---:|---:|
+| G305/T301 r1 | 298/298 | 293/294 | 1/2 | 1/0 | 2/2 |
+| G301/T305 r1 | 未开始 | 未开始 | 未执行PCM | 未执行PCM | 未执行PCM |
+| G301/T305 r2 | 0/0，ENABLE失败 | 0/0 | 0/0，未执行PCM | 0/0，未执行PCM | 0/0，未执行PCM |
+
+正常运行轮内容错误、重复、乱序、公开溢出和ISR应用回调均0；这些数字不证明99.9%。
+两端正式有效PCM各429120字节，core有效消费G421920/T423360字节；精确吞吐暂不由观察窗口推算。
+G公开提交300，原生接受/装载/安全退休/Host取回均300；T公开提交304，原生均303，
+另有1个公开TX过期（非取消、非空口失败）。实际TX结果300/303均UNCONFIRMED，不能叫ACK成功。
+正常停止后公开池、原生队列/在途/DONE、TXPD和buffer均0，credit2；TX高水位G1/T2、RX均6。
+回调后取消G5/T4，与298−293/294对账；G另有1个STOPPING状态拒绝。
+
+新原因账显示G派发299次=有效298+完整帧Host迟到1；T派发298次全部有效。
+该Host迟到为group315，target6247739us、deadline6249739us、观察6249886us，即target+2147us，
+比本地2ms门槛多147us。仍计正式交付失败；没有将其改称无线丢包或删除为停止尾部样本。
+3个原生RX错误也不据状态聚合推断为已定位的RF CRC/MIC根因，缺帧差额不能仅靠相加归因。
+
+| 接收端本机指标，单位us | G305 | T301 |
+|---|---:|---:|
+| 完成区间最大宽度（实测最大，非未来界） | 62 | 522 |
+| 完成后→周期交付判定最大等待 | 5185 | 6910 |
+| 完成区间起点→core消费决策 min/max | 60179/60510 | 59214/61698 |
+| core决策超过名义60000us次数 | 293/293 | 274/294 |
+| core消费决策相对due最大迟到 | 495 | 1430 |
+| 首4正式callback相对周期判定等待 | 1006～1228 | 1072～1129 |
+| 首4sink内容验证完成的缓存时长上界 | 60480～60581 | 60808～61174 |
+
+这里的全帧cache统计在core选择帧时读钟，早于consume callback返回；不能冒称全帧
+sink完成的最大时延。RECEIVE_TIME首4记录另含sink入口与验证完成，二者分别报告。
+下一观测里程碑须补每帧回调返回后的有界统计。全部仍为本机软件时长，CALIBRATED计数0；
+没有新外部波形/时钟校准，不能从这些数字判定跨端100ms/30ms通过。60ms是计划目标，
+未假设标准容忍上述超差，也未通过移动r1/加宽2ms降低失败计数。
+
+正常轮各自anchor1、预算无效/耗尽0；协议区间跟踪G/T各298次，初次无增量观察各忽略1，
+总前移32/6us，后移0。只是条件模型的跟踪观测，不是物理漂移或稳定性证明。
+阶段栈水位报告峰值3320/8192B、overflow0；交换失败轮分别最高1904/1904和3224/3796B。
+没有把这些有限阶段观测当全部ROM/IRQ/安全/异常路径上界。
+
+观察窗口分别45.186、45.159、45.137秒，不是源持续运行时间。正常轮源配置3秒，G/T有
+300/304次生成作业、公开提交300/304；按计划周期的首末跨度为2.99/3.03秒。
+**缺少终端实际生成时间戳，实际源运行时长尚未完整测得**，不据TRACE或45秒声称持续PCM时长，
+也暂不据这些窗口计算精确业务吞吐。交换两失败轮SOURCE_ORIGIN均无记录，实际未产生PCM。
+
+### 两个交换失败分别保留
+
+- `control-receive-budget-g301-20261105-r1`：两端prehost_parent_down，stage4/5，尚无源或
+  ISO/PCM运行。不是缓存/接收交付实验成功，也不能据此归因新播放逻辑；根因未知。
+- 同固件仅复位重试r2：父连接鉴权成功，T305 OPEN_PREFLIGHT检查1/result0；随后
+  CHANNEL_BUILD_RETIRED为installed1、scheduled0、admission−7、native_status−1、
+  retained_at_return0。G301已scheduled1，随后父链reason16断开，事件−3。
+  接收预算轴尚未开始工作。错误位于安装后的准入/调度门，现有日志不足以定位具体STALE分支；
+  不将preflight成功当最终安装成功，也不通过增加lead/删相位检查/盲目重试掩盖。
+- r2两端SERVICE_CHANNEL_FAULT_RETIRED、FAULT_CONTROL_RETIRED及REARM_RETIRED保留；
+  可见公开/原生池、TXPD/buffer、关联/队列均0、credit2，child私有资源退休。
+  这仅证明本轮可见资源对账，不是所有异常安全状态或自动恢复通过。
+
+下一步先细分native_start_admit的父快照/参考更新/相位/lead等失败证据，补源实际首末和
+sink回调完成统计，再把修正的时间合同接回service/business/planner。原交付率、同步/恢复、
+安全/SLE及长测均保持未完成，普通建链偶发失败不能被正常轮平均数掩盖。
+
+硬件原始目录均在artifacts/ws63-audio；独立派生结果以同名`.receive-budget-SERIAL.json`、
+`.periodic-causes-SERIAL.json`、`.runtime-budget.json`等保存，未改写原control-result。
+可复现离线命令（不访问设备，失败/未执行的轮次会返回1）：
+
+```sh
+python3 tools/ws63_audio/service_timing_evidence.py receive-budget RUN/23121305.uart.bin --parent 1 --generation 1 --period-us 10000
+python3 tools/ws63_audio/service_timing_evidence.py periodic-causes RUN/23121305.uart.bin --parent 1
+```
+
+formal CLI参数/缺失文件/错代次及原工具共88项通过。固件源码仍5690dcc4，不因离线工具/文档
+提交改变设备程序。硬件证据索引/复现命令/完整输入哈希见receive-budget-hardware-evidence-20261105-r1。

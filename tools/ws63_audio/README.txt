@@ -3326,3 +3326,10 @@ Completion-based receive budget (isolated v1)
   Build/test/replay do not modify devices; serial_flash/control_campaign DO
   modify/reset devices as described above. Paired manifests require matching
   pcm_receive_budget_version. See docs/ws63_audio/receive-budget-timeline.md.
+  Formal read-only CLI (Python3; stdout JSON, caller chooses artifacts output):
+    python3 tools/ws63_audio/service_timing_evidence.py receive-budget UART \
+      --parent ACTUAL_PARENT --generation ACTUAL_STREAM --period-us 10000
+    python3 tools/ws63_audio/service_timing_evidence.py periodic-causes UART \
+      --parent ACTUAL_PARENT
+  Exit0=local witness/ledger integrity, exit1=missing/not-exercised/failed witness,
+  exit2=input/argument error. None signifies full PCM/RF/E2E acceptance.

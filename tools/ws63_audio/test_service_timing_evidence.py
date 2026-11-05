@@ -1,6 +1,11 @@
 """Counterexamples for explicit conditional service timing, no hardware claim."""
 import re
 import unittest
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
 from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation,receive_budget_observation
 from pcm_profile import expected_wire,campaign_profile
 from rx_identity_evidence import conditional_task_window
@@ -91,6 +96,16 @@ class ServiceTiming(unittest.TestCase):
              b'[AUDIOPCM] RX_PUBLIC consumed=2\n'
              b'[AUDIOPCM] RECEIVE_TIME version=1 slot=0 parent=7 generation=9 frame=0 seq=600 metadata=2 buffer_us=60000 complete_valid=1 complete_before_us=1000 complete_after_us=1010 target_us=9000 dispatch_us=9001 callback_us=9100 consumed=1 due_us=61000 consume_enter_us=61100 validated_us=61110 projection=1 schedule_epoch=3 mapping=8 irq=0\n')
         r=receive_budget_observation(raw,7,9);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        from service_timing_evidence import main
+        with tempfile.TemporaryDirectory() as directory:
+            uart=Path(directory)/'board.uart.bin';uart.write_bytes(raw)
+            stream=io.StringIO()
+            with contextlib.redirect_stdout(stream):
+                self.assertEqual(main(['receive-budget',str(uart),'--parent','7','--generation','9']),0)
+            self.assertEqual(json.loads(stream.getvalue())['input'],str(uart.resolve()))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['receive-budget',str(uart),'--parent','7','--generation','10']),1)
+                self.assertEqual(main(['receive-budget',str(uart)+'missing','--parent','7','--generation','9']),2)
         self.assertEqual(r['captured_cache_upper_us'],[60110]);self.assertEqual(r['captured_callback_queue_us'],[99])
         for bad in (raw.replace(b'callback_us=9100',b'callback_us=9000'),raw.replace(b'metadata=2',b'metadata=1'),
                     raw.replace(b'physical_bound_verified=0',b'physical_bound_verified=1'),raw.replace(b'samples=2',b'samples=3'),
