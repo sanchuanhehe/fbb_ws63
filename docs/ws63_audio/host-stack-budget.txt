@@ -1,3 +1,11 @@
+2026-11-06 e70f722b submit-drain三轮ON（两角色+重复）阶段栈峰最高3620/8192B，
+返回OFF3604/8192B；含配置/OPEN/START/稳态/STOP/RELEASE，overflow0，仅正常短测，
+不覆盖所有ROM/IRQ/上下文/安全异常/恢复。ON SRAM149225B/RW149197B、OFF149169B/
+149141B及局部/所选调用路径审计不变，厂商/padding/堆/任务栈/EM仍另账。ON源due→Host
+离开max3676us、Host进入→离开max4006us，区间不同且含抢占，596次超旧3ms声明；不能
+由水位或有限最大值补可靠响应界。资源0/credit2不代表质量通过：Host late24、app超差
+1519/native错145及原FAIL保留。当前默认OFF静止；详submission-wake-drain.md真机节。
+
 2026-11-06 submit-drain软件：SRAM149225B/RW149197B，比615a8c6a增56B（work统计28、
 quiet scratch28），不增载荷池/任务；RO196965/197087B另账。所选OPEN2720/构造2880B不变，
 notified gate32B、drained32B、flush16B仅局部入口，非完整ROM/IRQ/上下文峰值。两ON SDK/

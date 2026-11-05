@@ -110,3 +110,139 @@ packet success，但新审核器只认直接FSM调用，拒绝了本工程原有
 关联实际Git号。此软件里程碑尚未烧录/复位；设备仍615a8c6a G301/T305、正常静止。
 下一步保持同一60秒配置，两角色实际验证提交位消费/空旧wake跳过是否触发，以及所有正式
 数据/时间/资源指标。WORK_SUBMIT_DRAIN本身不是质量、恢复、安全、SLE或AUTO通过条件。
+
+## e70f722b 两角色、重复ON及返回OFF硬件结果
+
+2026-11-06，软件e70f722bf16640d5333b43981066ca47fcdee13b。四轮已全部结束，当前
+设备为G305/T301 OFF，正常STOP/RELEASE后静止。**默认继续关闭**；机制触发、资源账
+成立，但尚无稳定交付/时限收益或可靠响应界，不给业务planner增加PROOF_SERVICE。
+此前软件阶段“未烧录”是该阶段的历史状态，以下是新的真机结果。
+
+### 配置、源时长和比较口径
+
+三轮ON沿用本页最终node1-r2/node2-r1；返回OFF使用同一源码的off-node1/node2-r1，
+signed与615a8c6a逐字节相同。均为48kHz/LE24/mono、1440B/10ms、双向、加密PSK候选、
+4MHz、对齐checked-copy、A8/R6、first-margin1、60ms接收缓存、原2ms本地门槛，以及
+相同entry/after/before-source组合。无任务优先级、PCM池、credit、r1或无线参数调整。
+不是stereo5ms候选，不改变原320B/10ms、60ms/100ms和已批准低时延目标。
+
+| 本轮输出目录（均位于artifacts/ws63-audio） | 实际观察秒 | G源首末跨度/首帧至关闭（μs） | T源首末跨度/首帧至关闭（μs） |
+|---|---:|---:|---:|
+| control-submit-drain-g301-20261106-r1 | 100.192289 | 59989988 / 59999955 | 60019022 / 60026574 |
+| control-submit-drain-g305-20261106-r1 | 100.036006 | 59990156 / 60000070 | 60029568 / 60047231 |
+| control-submit-drain-repeat-g305-20261106-r1 | 100.054162 | 59990026 / 59999986 | 60029568 / 60047130 |
+| control-submit-drain-return-off-g305-20261106-r1 | 100.037060 | 59989638 / 60000005 | 60029320 / 60046881 |
+
+源时长明确声明60000ms；不是100秒持续PCM。源序号首0、末generated−1，skip/reject/
+clock_errors为0。T多出的3/4帧及停止尾部保留，不裁掉失败尾段。每轮捕获终止且独立确认
+正常TX/RX/终止协议及资源对账后，才进入下一次复位/交换角色/重烧。未强制清空在途资源。
+
+以下为整段原始计数。native列仅原生RX错误状态，不能直接命名为无线丢包；Host late
+为完整装配帧未在本地cutoff前派发；app超差是内容有效正式回调相对条件本地target达到
+2ms的计数。三列不是互斥丢包分类，不能相加。数字消费列不含补零。
+
+| 配置/轮次 | 接收端 | 正式有效RX | 有效消费 | native错 | 周期Host late | app超差 | 补零 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 旧OFF G301 | G301 | 5973 | 5968 | 26 | 0 | 202 | 26 |
+| 旧OFF G301 | T305 | 5981 | 5977 | 14 | 5 | 231 | 19 |
+| 旧OFF G305 | G305 | 5963 | 5958 | 32 | 4 | 273 | 37 |
+| 旧OFF G305 | T301 | 5958 | 5954 | 42 | 0 | 18 | 42 |
+| ON G301 | G301 | 5958 | 5953 | 36 | 5 | 432 | 41 |
+| ON G301 | T305 | 5971 | 5967 | 18 | 11 | 361 | 29 |
+| ON G305 | G305 | 5993 | 5988 | 2 | 5 | 368 | 7 |
+| ON G305 | T301 | 6000 | 5996 | 0 | 0 | 17 | 0 |
+| 重复ON G305 | G305 | 5950 | 5945 | 36 | 3 | 327 | 50 |
+| 重复ON G305 | T301 | 5947 | 5943 | 53 | 0 | 14 | 53 |
+| 返回OFF G305 | G305 | 5933 | 5928 | 46 | 10 | 382 | 67 |
+| 返回OFF G305 | T301 | 5944 | 5940 | 56 | 0 | 28 | 56 |
+
+保留原peer-native-accepted分母；新汇总另列peer-public-submitted分母，显式包含下交前
+过期，避免用较小分母掩盖业务失败。例如重复ON G305为5950/5993(native)及5950/6004
+(public)，T301为5947/6000；返回OFF G305为5933/5993及5933/6004。它们含停止尾部，
+都不是校准后的稳态按期限交付率。单轮T301的6000/6000不能替代99.9%及长测验收。
+formal_pcm_bytes与digital_selected_pcm_bytes分别按正式RX/有效消费×1440保存在独立
+汇总；补零、截获的PDU或控制器完成不计有效PCM。没有新的校准E2E吞吐/延迟结论。
+
+### 机制触发、时间与失败解释
+
+| ON端点顺序 | submission清位 | 空旧event wake | work posted | 周期偏差μs（samples） | 正式回调偏差μs（samples） |
+|---|---:|---:|---:|---|---|
+| G301 | 6000 | 56 | 18249 | 124..2273（5963） | 528..2533（5958） |
+| T305 | 6003 | 1208 | 24024 | 122..2428（5982） | 511..2384（5971） |
+| G305 | 6000 | 30 | 18275 | 196..2265（5998） | 599..2558（5993） |
+| T301 | 6004 | 1850 | 18347 | 385..1792（6000） | 1439..2179（6000） |
+| 重复G305 | 6000 | 71 | 18295 | 119..2230（5953） | 467..2609（5950） |
+| 重复T301 | 6004 | 1898 | 18263 | 358..1729（5947） | 1435..2103（5947） |
+
+六端checks/cleared/preserved/empty_wakes有界账均通过，rejected/source_mask/saturated为0；
+所有其它唤醒原因及timeout/bootstrap仍工作。六端共36011次清submission位，不等于省掉
+36011个post。旧OFF G301/T305 posted为18908/25225，旧OFF G305/T301为18361/20416，
+返回OFF为18326/21638。它们是启动至quiet的work生命周期账，且通知合并、deadline及
+timeout次数不同，不直接换算CPU节省或稳态调度上界。
+
+ON周期Host late共24，正式回调cutoff超差1519，原生错误状态145、补零180；均保留。
+周期/正式两处完整分布各有独立分母，无invalid/early/饱和。首4失败槽只保留15个ON样本，
+不能代表全部24个迟派发；所保留样本全部早于实际公开STOP接受，不能改作停止取消。
+G301首4次失败的Host进入早于目标、对应timer在当前post期间触发，fire_to_host=null；
+host_to_failure为2827..3014μs。T305首4次有1272..1785μs fire→Host，不能把二者都
+解释成首次排队等待，也不能因前一source post已结束便证明当前post毫无必要。
+IRQ上下文的tid仍是被中断任务，不据此声称timer运行在该任务中。
+
+ON六端SOURCE_JOB max为3334/2815/3303/3676/3055/3440μs，overrun为190/0/296/48/5/57；
+对应whole callback最大3402/2872/3390/3388/3267/4006μs。前者=Host离开−源绝对due，
+后者=Host离开−Host进入，时段不同且含抢占/IRQ，不互当纯CPU成本。旧3ms响应声明仍被
+反驳，不能用本次有限3676/4006加padding写成可靠上界。返回OFF125次overrun也保留。
+
+重复ON与返回OFF均有T301公开提交6004、原生接受5993、公开expired11；service reject
+分别为clock10/select1与clock11/select0，expired均11。此11个没有进入原生提交/退休账，不能命名空口超时；
+也不是ON独有现象。原生RX错误状态的具体射频/底层位置继续独立审计，不能据上述波动
+证明“消重导致/解决无线丢失”。目前证据只支持本机重复唤醒路径得到处理，不支持质量
+稳定改善；保持候选默认OFF，不移动r1、扩大2ms或缓存来使结果通过。
+
+### 资源、栈、仍未通过的边界
+
+三轮ON：公开提交36011、原生program/retire/collect均36000、公开下交前expired11；
+全部原生结果仍UNCONFIRMED，不重命名为空口成功/失败。正式RX35819、有效消费35792，
+差27为正常停止取消after-delivery，expire_after=0。四轮所列原生queued/inflight/done、
+TXPD、buffer、服务/公开RX/公开TX池均0，credit2，fault/owner_fault/overflow为0；
+正常终止ACK/对端终止和回调静止独立保留。返回OFF对应原生11993、公开expired11、
+正式11877/消费11868/停止取消9，资源同样归零，不用配置清除代替数据池回收。
+
+正式内容bad、重复、乱序、溢出及ISR应用回调观测为0；不等于全部故障/慢应用测试通过。
+ON配置/OPEN/START/稳态/STOP/RELEASE阶段所见栈峰最高3620/8192、返回OFF最高3604，
+overflow0。静态ON为149225B SRAM/149197B RW、OFF为149169B/149141B，局部/调用路径预算不变；有限水位不是
+ROM/上下文/安全异常/恢复的完整上界，不能把峰值下降当根因已全部解决。
+
+所有原control-result/overall FAIL/exit1和TX_UNCONFIRMED保持原样；1440B显式观察不冒充
+legacy16bit aggregate覆盖。未新增时钟校准、LA/GPIO操作或I2S/模拟输出；没有把条件
+latest或声明零漂移当物理r1误差界。60ms本地播放预算观察仍不是100ms/30ms E2E通过。
+也没有软件连续重启、远端复位恢复、安全负面、完整普通SLE、1小时/24小时或1000启停新验收。
+
+### 复现与后续接回planner
+
+每轮campaign.json保存角色/固件/来源与实际观察时长；串口原文、reset、原判据及正式
+phy/business-review/kernel-context/wake-budget、runtime-time/receive-budget/periodic-causes/
+delivery-distribution JSON全部保留。分析argv和退出值在各*.analysis-commands.json及
+*.runtime-time-summary.json；没有只修改验收器。首条错误venv路径的exit127也保留在
+G301 *.driver.log，尚未访问设备；正确运行是*.campaign.driver.log。
+
+```sh
+# 已授权的设备实验：复位/运行/捕获；烧录仍使用既有serial_flash.py。
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build /ABS/BUILD_NODE1 --node2-build /ABS/BUILD_NODE2 --client-serial 23121305 --seconds 100 --full-window
+# 以下仅离线读证据，不修改设备或改写原判据。
+python3 tools/ws63_audio/phy_evidence.py RUN
+python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
+python3 tools/ws63_audio/service_timing_evidence.py delivery-distribution RUN/23121301.uart.bin --parent 1 --generation 1
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/submit-drain-hardware-evidence-20261106-r1/index.json
+```
+
+独立汇总为submit-drain-hardware-summary-20261106-r1.json和submit-drain-comparison-
+20261106-r1.json，后者包括历史OFF、两角色ON、重复ON和返回OFF，分母/时间/资源分账。
+冻结目录submit-drain-hardware-evidence-20261106-r1保存这些结果、精确命令、工具源快照、
+各固件/清单/原始UART的哈希、文档源及commit-receipt；先前软件和失败索引继续保留。
+
+接续次序：以相同身份拆分timer在当前Host执行内触发与真正fire→Host等待，检查测得的
+不可抢占工作/重复排队；独立追公开pre-native过期和原生RX错误，不把24个Host late解释
+成空口丢失。随后补可靠响应/时钟及资源持有界、正常软件启停/异常回收，再接同一预算的
+业务自动初选、0x25/26正常更新/读回/回退和多SDU/重传机会。现在不重做时隙计算器，
+不以有限最大值或本地改变r1授予AUTO；全部M0～M5及stereo5ms/30ms仍ACTIVE。

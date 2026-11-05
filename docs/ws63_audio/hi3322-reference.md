@@ -936,3 +936,11 @@ LLCP taskclock和统一PHY预算之上，service_timing adapter绑定完整单SD
 
 这不是移植Hi3322内部字段/优先级或把静态库分析当硬件成功。默认关闭候选不改变空口结果、
 TX_UNCONFIRMED或M0～M5验收，不据post减少填充未知的业务响应/时钟/租约上界。
+
+e70f722b本机硬件续证：两角色ON加同映射重复、再返回OFF，每轮真实源约60秒，
+submission原因清位及空旧wake跳过均触发，正常资源0/credit2。但ON仍有Host迟派发24、
+正式回调本地cutoff超差1519及原生RX错误145，重复/交替结果有波动；保持默认OFF，
+不授予可靠响应界或AUTO。原生安全退休36000与公开下交前过期11、正式交付35819分账，
+TX仍UNCONFIRMED。具体源码/固件/原始日志/两处分布/反例和复现见submission-wake-drain.md
+及submit-drain-hardware-evidence-20261106-r1。此为WS63直接实验，不是新Hi3322/3372
+硬件或静态字段语义证据；继续保留参考分层与本机独立验证的边界。

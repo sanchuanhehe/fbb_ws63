@@ -1,3 +1,13 @@
+2026-11-06 e70f722b提交唤醒消重已两角色ON、重复ON、返回OFF真机验证，仍默认关闭。
+每轮源实际59.989～60.030秒、观察约100秒；三轮ON正式35819/消费35792、原生TX安全
+收回36000，另11次公开下交前过期。所列资源0/credit2，阶段栈最高3620/8192、overflow0，
+非完整界。机制实际清位/跳旧wake，但周期Host late24、app本地cutoff超差1519、native
+错误145、补零180和原FAIL/UNCONFIRMED保留，尚无可靠质量/响应收益；返回OFF同样有
+原生错误102/Host late10、公开过期11，不能以单轮变化归因射频或授予AUTO。当前G305/T301
+OFF正常静止。详submission-wake-drain.md及硬件冻结索引。接续按同帧/同post分离timer在
+执行内触发与真正Host等待，独立追pre-native过期/RX状态；补可靠响应/时钟/持有界与正常
+软件启停回收，再真实业务初选/0x25-26更新/回退/多SDU重传。M0～M5/stereo5ms/30ms ACTIVE。
+
 2026-11-06 当前软件修复候选：已同步flush的公开提交通知可重复触发Host；默认OFF的
 submit-drain在同一IRQ区确认公开queued为空后只消费submit原因，保留所有completion/RX/
 control/deadline及bootstrap/timeout轮询；不返credit/不释放在途。235/236 ASan+UBSan、
