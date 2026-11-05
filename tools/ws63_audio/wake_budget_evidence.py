@@ -454,6 +454,15 @@ def r1_failure_observation(data,parent,stream):
         all(0<=scope[k]<2**32 for k in sf.split())),
         owned_failure_records=False,atomic_snapshot_metadata=False,sampled_kinds_bounded=False)
     records={};samples=[];errors=[]
+    # Reuse the versioned source-time parser. This is local lifecycle context,
+    # not the RX SDU's source clock or proof that protocol STOP was accepted.
+    from service_timing_evidence import runtime_time_observation
+    source_time=runtime_time_observation(data,parent,stream)
+    source=source_time['source']
+    source_known=bool(source_time['source_well_formed'] and source['generated'] and
+        source['first_us']>0 and not source['clock_errors'])
+    source_context=dict(version=1,known=source_known,source=source,
+        scope='same-board last local source stream/first close marker only; not RX SDU identity, STOP admission/completion, cancellation or an exclusion from failures')
     ff='slot parent generation epoch ordinal kind group due_us deadline_us observed_us length status irq'
     hf='slot result captured_us post running pending dirty enqueue_begin_us enqueue_end_us host_enter_us previous_post previous_exit_us irq'
     tf='slot result generation token active armed fault due_us armed_us fire_generation fire_token fire_due_us fire_us irq'
@@ -515,6 +524,12 @@ def r1_failure_observation(data,parent,stream):
                 enqueue_return_observed=bool(h['enqueue_end_us']) if valid_host else None,
                 host_to_failure_us=f['observed_us']-h['host_enter_us'] if running else None,
                 previous_post_carryover_us=max(0,h['previous_exit_us']-f['due_us']) if valid_host else None))
+            close=source['stop_observed_us'] if source_known and source['stop_kind'] else None
+            phase=('UNKNOWN' if not source_known else 'BEFORE_FIRST_GENERATION' if f['observed_us']<source['first_us'] else
+                'CLOSE_NOT_OBSERVED' if close is None else 'BEFORE_LOCAL_CLOSE' if f['observed_us']<close else
+                'AT_LOCAL_CLOSE' if f['observed_us']==close else 'AFTER_LOCAL_CLOSE')
+            samples[-1]['local_source_context']=dict(version=1,phase=phase,
+                observed_minus_close_us=f['observed_us']-close if close is not None else None)
         checks['atomic_snapshot_metadata']=bool(snapshot_ok)
         counts=Counter(f['kind'] for f in failures)
         checks['sampled_kinds_bounded']=all(counts[k]<=scope[name] for k,name in
@@ -522,7 +537,7 @@ def r1_failure_observation(data,parent,stream):
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     integrity=all(checks.values()) and not errors
     return dict(scope='first4 actual timing failures over parent owner lifetime, snapshots AFTER failure/callback; latest unrelated timer is not its cause; no future bound',
-        observation_pass=integrity,checks=checks,record=scope,records=records,samples=samples,errors=errors,
+        observation_pass=integrity,checks=checks,record=scope,records=records,samples=samples,errors=errors,local_source_context=source_context,
         failure_exercised=bool(scope and scope['seen']>0),no_recorded_timing_failure=bool(integrity and scope['seen']==0),
         physical_bound_verified=False,full_acceptance=False)
 

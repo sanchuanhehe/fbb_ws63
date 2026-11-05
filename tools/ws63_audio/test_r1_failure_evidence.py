@@ -33,6 +33,39 @@ def fixture(empty=False,extra=0):
 
 class R1Failures(unittest.TestCase):
     @staticmethod
+    def source_close(**changes):
+        fields=dict(version=1,parent=7,generation=19,generated=2,first_index=0,last_index=1,
+            first_us=90000,last_us=100000,stop_observed_us=112300,stop_kind=1,clock_errors=0,irq=0)
+        fields.update(changes)
+        return line('SOURCE_RUN',**fields).encode()
+
+    def test_local_close_context_never_excludes_a_failed_delivery(self):
+        before=r1_failure_observation(fixture(),7,19)
+        r=r1_failure_observation(fixture()+self.source_close(),7,19)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual([v['local_source_context']['phase'] for v in r['samples']],
+            ['BEFORE_LOCAL_CLOSE','AT_LOCAL_CLOSE','AFTER_LOCAL_CLOSE'])
+        self.assertEqual([v['local_source_context']['observed_minus_close_us'] for v in r['samples']],[-12200,0,7800])
+        self.assertEqual(r['record'],before['record']);self.assertEqual(r['records'],before['records'])
+        self.assertTrue(r['failure_exercised']);self.assertFalse(r['no_recorded_timing_failure'])
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['physical_bound_verified'])
+
+    def test_missing_bad_or_other_source_clock_context_stays_unknown(self):
+        for extra in (b'',self.source_close(parent=8),self.source_close(generation=20),self.source_close(version=2),
+                      self.source_close(clock_errors=1),self.source_close(stop_observed_us=99999),
+                      self.source_close(irq=1),self.source_close(first_us=0),self.source_close()+self.source_close()):
+            r=r1_failure_observation(fixture()+extra,7,19)
+            self.assertTrue(r['observation_pass'],r);self.assertFalse(r['local_source_context']['known'])
+            self.assertTrue(all(v['local_source_context']==dict(version=1,phase='UNKNOWN',observed_minus_close_us=None) for v in r['samples']))
+
+    def test_local_close_not_observed_does_not_invent_a_stop(self):
+        r=r1_failure_observation(fixture()+self.source_close(stop_observed_us=0,stop_kind=0),7,19)
+        self.assertTrue(r['local_source_context']['known'])
+        self.assertTrue(all(v['local_source_context']==dict(version=1,phase='CLOSE_NOT_OBSERVED',observed_minus_close_us=None) for v in r['samples']))
+        r=r1_failure_observation(fixture()+self.source_close(first_us=105000,last_us=110000),7,19)
+        self.assertEqual(r['samples'][0]['local_source_context']['phase'],'BEFORE_FIRST_GENERATION')
+
+    @staticmethod
     def post_fixture():
         raw,_=WakeBudget.source_jobs_fixture()
         raw=b'\n'.join(s for s in raw.splitlines() if not s.startswith(b'[AUDIOPCM] RX_R1_SCOPE '))+b'\n'

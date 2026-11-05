@@ -3379,3 +3379,8 @@ Host source phase v1 (2026-11-05)
   test_r1_failure_evidence plus existing wake/control/profile tests. Never
   infer pure CPU time, a WCET bound or RX SDU identity from a local TX post.
   See docs/ws63_audio/post-phase-budget.md for commands, scopes and limits.
+  R1 offline local_source_context v1 reuses the versioned SOURCE_RUN parser to
+  label observations before/at/after the local close marker. It is NOT protocol
+  STOP admission/completion, the failed RX SDU's source, or a failure exclusion.
+  Wrong/missing owners, bad clocks and missing close remain explicit UNKNOWN /
+  CLOSE_NOT_OBSERVED. Existing failure rows, totals and verdicts are preserved.
