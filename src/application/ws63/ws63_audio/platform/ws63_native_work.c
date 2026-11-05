@@ -2,6 +2,9 @@
 #include "soc_osal.h"
 #include "los_event.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+#include "ws63_schedule_trace.h"
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
 #include "los_task.h"
 #endif
@@ -393,6 +396,9 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
     if(work.pending || work.enabled || work.waiting) { osal_irq_restore(key); return AUDIO_E_BUSY; }
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
     work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+    (void)ws63_schedule_trace_begin(); /* optional observer, no admission power */
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     relay.stats.relay_tid=(uint32_t)work.producer_tid;
     relay.stats.relay_initial_priority=LOS_TaskPriGet((uint32_t)work.producer_tid);
@@ -424,6 +430,9 @@ audio_result ws63_native_work_stop(void)
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock(); work.enabled=0;
     work.signal_enabled=0;work.dirty=0;
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+    (void)ws63_schedule_trace_end();
+#endif
     if(work.waiting && work.signal_ready)signal_locked();
     audio_result r=work.pending?AUDIO_E_BUSY:AUDIO_OK; osal_irq_restore(key); return r;
 }

@@ -17,6 +17,10 @@ typedef struct {
     ws63_deadline_snapshot timer;
     uint32_t parent,generation,epoch,ordinal;
     audio_result host_result,timer_result;
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+    uint32_t schedule_handle;
+    audio_result schedule_result;
+#endif
 } ws63_r1_failure_sample;
 typedef struct {
     ws63_r1_failure_sample sample[4];

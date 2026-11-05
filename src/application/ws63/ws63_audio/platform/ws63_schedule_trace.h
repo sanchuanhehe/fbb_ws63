@@ -1,0 +1,36 @@
+#ifndef WS63_SCHEDULE_TRACE_H
+#define WS63_SCHEDULE_TRACE_H
+#include "ws63_audio.h"
+#include "ws63_kernel_context.h"
+#define WS63_SCHEDULE_EVENTS 16u
+#define WS63_SCHEDULE_FAILURES 4u
+typedef struct {
+    uint64_t observed_us;
+    uint32_t sequence,old_entry,new_entry;
+    uint32_t old_tid,new_tid;
+    uint8_t old_priority,new_priority,flags,reserved;
+} ws63_schedule_event;
+typedef struct {
+    uint64_t due_us,observed_us,capture_begin_us,capture_end_us;
+    uint32_t parent,generation,epoch,ordinal,seen,installation;
+    uint8_t count,active,reserved[2];
+    ws63_schedule_event events[WS63_SCHEDULE_EVENTS];
+} ws63_schedule_frozen;
+typedef struct {
+    uint64_t maximum_hook_us,maximum_capture_us;
+    uint32_t installed,active,calls,seen,invalid,clock_errors,reentered,saturated;
+    uint32_t installations,removals,lost,snapshots,omitted;
+    audio_result begin_result,end_result;
+} ws63_schedule_stats;
+/* Isolated diagnostic, one existing kernel hook slot. Never replace a nonnull
+ * hook. No task priority, queue, timer or application callback changes. Ring is
+ * module-owned under IRQ exclusion; first4 frozen failures have permanent
+ * lifetime, unique handles, and explicit parent/stream/epoch ownership. */
+audio_result ws63_schedule_trace_begin(void);
+audio_result ws63_schedule_trace_end(void);
+audio_result ws63_schedule_trace_freeze(uint32_t parent,uint32_t generation,uint32_t epoch,
+    uint32_t ordinal,uint64_t due,uint64_t observed,uint32_t *handle);
+/* Task-only immutable borrow, no copying of the ring to a task stack. */
+const ws63_schedule_frozen *ws63_schedule_trace_frozen(uint32_t handle);
+audio_result ws63_schedule_trace_stats(ws63_schedule_stats *);
+#endif

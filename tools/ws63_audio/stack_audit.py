@@ -324,6 +324,14 @@ def audit(build, out):
         # frontier. Do not invent a direct edge or a complete peak proof.
     if 'ws63_kernel_context_read' in available:
         budget_paths['isolated_kernel_irq_capture']=path_evidence(rows,['expired','ws63_kernel_context_read'])
+    if 'ws63_schedule_switched' in available:
+        for name,path in {
+            'schedule_kernel_indirect_frontier':['OsSchedResched','OsTaskSwitchCheck'],
+            'schedule_hook_identity_frontier':['ws63_schedule_switched','ws63_kernel_task_read'],
+            'schedule_r1_freeze':['receive_failures','ws63_schedule_trace_freeze'],
+            'schedule_registration':['ws63_native_work_configure','ws63_schedule_trace_begin','LOS_TaskSwitchHookReg'],
+            'schedule_quiet_report':['r1_failure_report','schedule_report','ws63_schedule_trace_frozen']}.items():
+            budget_paths[name]=path_evidence(rows,path)
     report = dict(scope='Static artifact audit; no device access, no hardware pass and no complete stack/RAM bound',
                   build=str(build), hashes={name: hashlib.sha256((build / name).read_bytes()).hexdigest()
                        for name in ('ws63-audio.elf', 'ws63-audio.map', 'linked.asm', 'manifest.json')},

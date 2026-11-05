@@ -14,6 +14,18 @@ static uint32_t word(const uint8_t *p)
 { return *(const volatile uint32_t *)(const void *)p; }
 static uint16_t half(const uint8_t *p)
 { return *(const volatile uint16_t *)(const void *)p; }
+int ws63_kernel_task_read(uint32_t tid,ws63_kernel_task *out)
+{
+    if(!out)return 0;
+    *out=(ws63_kernel_task){0};
+    uintptr_t base=(uintptr_t)g_osTaskCBArray;
+    if(!g_taskMaxNum || g_taskMaxNum>128u || tid>=g_taskMaxNum || (base&3u) ||
+       !ram(base,(size_t)g_taskMaxNum*108u))return 0;
+    const uint8_t *task=(const uint8_t *)(base+(uintptr_t)tid*108u);
+    uint16_t state=half(task+4),priority=half(task+6);
+    if(word(task+20)!=tid || (state&1u) || priority>31u)return 0;
+    *out=(ws63_kernel_task){.entry=word(task+24),.state=state,.priority=priority,.valid=1};return 1;
+}
 void ws63_kernel_context_read(uint32_t tid,uint32_t priority,ws63_kernel_context *out)
 {
     if(!out)return;

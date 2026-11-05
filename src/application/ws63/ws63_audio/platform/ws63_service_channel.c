@@ -2,6 +2,9 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "ws63_service_channel.h"
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+#include "ws63_schedule_trace.h"
+#endif
 #include "audio_ws63_profile.h"
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_parent_crypto.h"
@@ -51,6 +54,10 @@ static __attribute__((noinline)) void receive_failures(ws63_service_channel *s)
         unsigned key=osal_irq_lock();
         p->timer_result=ws63_native_deadline_snapshot(&p->timer);
         p->host_result=ws63_native_work_snapshot(&p->host);
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+        p->schedule_result=ws63_schedule_trace_freeze(p->parent,p->generation,p->epoch,p->ordinal,
+            p->failure.delivery,p->failure.observed,&p->schedule_handle);
+#endif
         osal_irq_restore(key);
     }
     t->omitted=t->seen>=t->used?t->seen-t->used:0;

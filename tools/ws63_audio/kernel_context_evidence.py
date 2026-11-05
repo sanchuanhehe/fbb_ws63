@@ -15,7 +15,7 @@ KERNEL_FUNCTIONS=('OsTaskEntry','LOS_CurTaskIDGet','LOS_TaskPriGet','OsSwtmrTask
                   'OsSwtmrIdVerify','LOS_SwtmrCreate')
 
 
-def literal_loads(code):
+def literal_loads(code,memory_ops=('lw',)):
     """Selected straight-line LUI/ADDI loads only, not general dataflow proof."""
     values={};loads=set();constants=set()
     for _,op,arg in code:
@@ -25,7 +25,7 @@ def literal_loads(code):
         if op=='addi' and len(parts)==3 and parts[1] in values:
             values[target]=(values[parts[1]]+int(parts[2],0))&0xffffffff;constants.add(values[target]);continue
         match=re.fullmatch(r'\w+,(-?\d+)\((\w+)\)',arg)
-        if op=='lw' and match and match[2] in values:loads.add((values[match[2]]+int(match[1]))&0xffffffff)
+        if op in memory_ops and match and match[2] in values:loads.add((values[match[2]]+int(match[1]))&0xffffffff)
         if op in ('jal','jal16','jalr','call'):
             values={k:v for k,v in values.items() if k.startswith('s')};continue
         if not op.startswith('b') and op not in ('sw','sh','sb','j','j16','ret','popret'):
@@ -42,20 +42,26 @@ def image_layout(build):
     for line in symbol_text.splitlines():
         p=line.split()
         if len(p)>=8 and p[3]=='OBJECT' and p[7] in ('g_osTaskCBArray','g_newTask','g_taskMaxNum',
-                'g_percpu','g_osSwtmrCBArray','g_swtmrCBArray','g_taskCBArray'):
+                'g_percpu','g_osSwtmrCBArray','g_swtmrCBArray','g_taskCBArray','g_pfnUsrTskSwitchHook'):
             if p[7] in symbols:raise ValueError('ambiguous kernel object')
             symbols[p[7]]=dict(address=int(p[1],16),size=int(p[2]))
     return dict(functions=func,sections=sec,symbols=symbols,elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
 
 
-def linked_kernel_context(build):
-    layout=image_layout(build);assembly=(build/'linked.asm').read_text();code=instructions(assembly)
+def selected_functions(layout,assembly,names):
+    code=instructions(assembly)
     addresses=[v[0] for v in code];selected={}
-    for name in KERNEL_FUNCTIONS:
+    for name in names:
         matches=[v for v in layout['functions'] if v['name']==name]
         if len(matches)!=1:raise ValueError('one actual ELF FUNC required: '+name)
         f=matches[0];body=code[bisect.bisect_left(addresses,f['address']):bisect.bisect_left(addresses,f['address']+f['size'])]
         selected[name]=dict(**f,instructions=body)
+    return selected
+
+
+def linked_kernel_context(build):
+    layout=image_layout(build);assembly=(build/'linked.asm').read_text()
+    selected=selected_functions(layout,assembly,KERNEL_FUNCTIONS)
     contains=lambda name,op,args:any(o==op and re.fullmatch(args,a) for _,o,a in selected[name]['instructions'])
     symbols=layout['symbols'];expected={'g_osTaskCBArray':4,'g_newTask':4,'g_taskMaxNum':4,
         'g_percpu':48,'g_osSwtmrCBArray':4,'g_swtmrCBArray':576}
@@ -84,6 +90,35 @@ def linked_kernel_context(build):
     if not all(checks.values()):raise ValueError('pinned kernel ABI witness failed: '+repr(checks))
     return dict(scope='exact selected ELF FUNC instructions/object sizes only; not portable ABI, callback duration or full CFG proof',
         version=1,checks=checks,selected=selected,symbols=symbols,elf_sha256=layout['elf_sha256'],full_acceptance=False)
+
+
+def linked_schedule_trace(build):
+    layout=image_layout(build);assembly=(build/'linked.asm').read_text()
+    selected=selected_functions(layout,assembly,('OsTaskSwitchCheck','LOS_TaskSwitchHookReg',
+        'ws63_schedule_switched','ws63_schedule_trace_begin','ws63_schedule_trace_end','ws63_schedule_trace_freeze',
+        'ws63_schedule_trace_frozen','ws63_kernel_task_read','schedule_report'))
+    body=lambda n:selected[n]['instructions']
+    hook=layout['symbols'].get('g_pfnUsrTskSwitchHook',{})
+    edge=lambda n,t:bool(_sites(body(n),t))
+    checks=dict(hook_object4=hook.get('size')==4,
+        actual_hook_global_load=hook.get('address') in literal_loads(body('OsTaskSwitchCheck'))[0],
+        actual_hook_registration_store=hook.get('address') in literal_loads(body('LOS_TaskSwitchHookReg'),('sw',))[0],
+        two_task_identity_reads=len(_sites(body('ws63_schedule_switched'),'ws63_kernel_task_read'))==2,
+        two_hook_clock_reads=len(_sites(body('ws63_schedule_switched'),'uapi_tcxo_get_us'))==2,
+        begin_and_end_use_kernel_registration=edge('ws63_schedule_trace_begin','LOS_TaskSwitchHookReg') and edge('ws63_schedule_trace_end','LOS_TaskSwitchHookReg'),
+        native_configure_installs=bool(_sites(_body(assembly,'ws63_native_work_configure'),'ws63_schedule_trace_begin')),
+        native_stop_unregisters=bool(_sites(_body(assembly,'ws63_native_work_stop'),'ws63_schedule_trace_end')),
+        actual_failure_freezes=bool(_sites(_body(assembly,'receive_failures'),'ws63_schedule_trace_freeze')),
+        quiet_report_reads_frozen=edge('schedule_report','ws63_schedule_trace_frozen') and edge('schedule_report','ws63_schedule_trace_end'),
+        no_hook_alloc_queue_app_or_priority_calls=not any(op in ('jalr','jr') and arg not in ('ra','zero,0(ra)') or re.search(
+            r'<[^>]*(?:printk|alloc|fsm_event|EventWrite|TaskPriSet|timer_(?:start|stop|create))[^>]*>',arg)
+            for _,op,arg in body('ws63_schedule_switched')))
+    ids=body('OsTaskSwitchCheck')
+    checks['two_u32_task_ids_at_hook']=all(any(op==o and arg==a for _,op,arg in ids) for o,a in
+        [('mv','s2,a0'),('mv','s1,a1'),('lw','a0,20(s2)'),('lw','a1,20(s1)'),('jr','t1')])
+    if not all(checks.values()):raise ValueError('schedule ABI/call witness failed: '+repr(checks))
+    return dict(scope='selected exact ELF kernel-hook/observer call sites; model validates slot ownership, not whole CFG or timing',
+        checks=checks,selected=selected,elf_sha256=layout['elf_sha256'],full_acceptance=False)
 
 
 def symbolize(layout,address):
@@ -143,6 +178,76 @@ def kernel_context_observation(data,layout):
         failure_exercised=bool(result),handler_observed=any(v['handler'] is not None for v in result),full_acceptance=False)
 
 
+def schedule_observation(data,layout):
+    """Time BETWEEN pre-switch stamps includes IRQ/context overhead, not CPU time."""
+    checks={};errors=[];samples=[];scope=None
+    try:
+        scope=_row(data,'SCHEDULE_SCOPE','version result end installed active calls seen invalid clock_errors reentered saturated installations removals lost snapshots omitted begin_result end_result max_hook_us max_capture_us capacity irq','PCM')
+        failure=_row(data,'R1_FAILURE_SCOPE','version parent generation samples capacity irq','PCM')
+        relay=_row(data,'RELAY_SCOPE','host_tid relay_tid host_priority relay_priority irq','PCM')
+        checks['empty_slot_observer_retired']=bool(scope and scope['version']==1 and scope['capacity']==16 and
+            scope['result']==scope['end']==scope['installed']==scope['active']==scope['invalid']==scope['clock_errors']==
+            scope['reentered']==scope['saturated']==scope['lost']==scope['omitted']==scope['begin_result']==scope['end_result']==scope['irq']==0 and
+            scope['calls']==scope['seen']>0 and scope['installations']==scope['removals']==1 and
+            all(0<=v<(2**64 if k in ('max_hook_us','max_capture_us') else 2**32) for k,v in scope.items() if type(v) is int))
+        if not failure or not relay:raise ValueError('owned failure/relay scope required')
+        legacy=r1_failure_observation(data,failure['parent'],failure['generation'])
+        checks['legacy_failure_owner_and_accounting']=legacy['observation_pass']
+        raw=rows(data,'R1_FAILURE_SAMPLE','slot parent generation epoch ordinal kind group due_us deadline_us observed_us length status irq')
+        refs=rows(data,'R1_SCHEDULE','slot result handle parent generation epoch ordinal irq')
+        frozen=rows(data,'SCHEDULE_FROZEN','handle parent generation epoch ordinal installation seen count active due_us observed_us begin_us end_us irq')
+        events=rows(data,'SCHEDULE_SWITCH','handle index sequence observed_us old new old_priority new_priority old_entry new_entry flags irq')
+        checks['unique_frozen_set']=bool(scope and scope['snapshots']==len(refs)==len(frozen)==len(raw)==failure['samples'] and
+            [v['slot'] for v in refs]==list(range(len(raw))) and
+            [v['handle'] for v in frozen]==[v['handle'] for v in refs]==list(range(1,len(refs)+1)) and
+            len(events)==sum(v['count'] for v in frozen))
+        if not checks['unique_frozen_set']:raise ValueError('missing/duplicate/unordered frozen trace')
+        maximum=0
+        for ref,f,r in zip(refs,frozen,raw):
+            if (ref['result'] or ref['irq'] or f['irq'] or f['active']!=1 or f['installation']!=1 or
+                any(ref[k]!=f[k] or ref[k]!=r[k] for k in ('parent','generation','epoch','ordinal')) or
+                f['parent']!=failure['parent'] or f['generation']!=failure['generation'] or
+                not 0<f['due_us']==r['due_us']<=f['observed_us']==r['observed_us']<=f['begin_us']<=f['end_us']<2**64 or
+                not 0<f['seen']<=scope['seen'] or f['count']!=min(16,f['seen'])):
+                raise ValueError('wrong trace lifetime/target/capture')
+            maximum=max(maximum,f['end_us']-f['begin_us'])
+            selected=[v for v in events if v['handle']==ref['handle']]
+            if ([v['index'] for v in selected]!=list(range(f['count'])) or
+                [v['sequence'] for v in selected]!=list(range(f['seen']-f['count']+1,f['seen']+1))):
+                raise ValueError('lost/duplicate/reordered switch sequence')
+            for index,e in enumerate(selected):
+                if (e['irq'] or e['flags'] not in (1,2,3) or not 0<=e['old']<128 or not 0<=e['new']<128 or
+                    e['old']==e['new'] or not 0<e['observed_us']<=f['begin_us']):
+                    raise ValueError('invalid task/switch stamp')
+                for name,bit in [('old',1),('new',2)]:
+                    if e['flags']&bit:
+                        if not 0<=e[name+'_priority']<=31 or not 0<=e[name+'_entry']<2**32:raise ValueError('invalid task identity')
+                    elif e[name+'_priority']!=255 or e[name+'_entry']:
+                        raise ValueError('unknown identity fabricated')
+                if index and (selected[index-1]['new']!=e['old'] or selected[index-1]['observed_us']>e['observed_us']):
+                    raise ValueError('noncontiguous selected task chain/clock')
+            due=r['due_us'];observed=r['observed_us'];intervals=[]
+            for i,e in enumerate(selected):
+                next_stamp=selected[i+1]['observed_us'] if i+1<len(selected) else f['begin_us']
+                start=max(due,e['observed_us']);end=min(observed,next_stamp)
+                if end>start:
+                    intervals.append(dict(start_us=start,end_us=end,between_stamps_us=end-start,
+                        selected_tid=e['new'],selected_priority=e['new_priority'],
+                        selected_entry=symbolize(layout,e['new_entry']) if e['flags']&2 else None,
+                        host=e['new']==relay['host_tid'],relay=e['new']==relay['relay_tid']))
+            covered=bool(selected and selected[0]['observed_us']<=due)
+            total=sum(v['between_stamps_us'] for v in intervals)
+            if covered and total!=observed-due:raise ValueError('incomplete claimed target partition')
+            samples.append(dict(slot=r['slot'],handle=ref['handle'],group=r['group'],kind=r['kind'],
+                capture_us=f['end_us']-f['begin_us'],window_covered=covered,unobserved_prefix_us=max(0,selected[0]['observed_us']-due),
+                intervals=intervals,records=selected))
+        checks['capture_cost_accounting']=bool(scope and scope['max_capture_us']==maximum)
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='selected task intervals between pre-switch hook stamps INCLUDE IRQ/context overhead; not task CPU/callback/causality or response bound',
+        observation_pass=all(checks.values()) and bool(checks) and not errors,checks=checks,record=scope,samples=samples,
+        errors=errors,failure_exercised=bool(samples),physical_bound_verified=False,full_acceptance=False)
+
+
 def main():
     from secure_pcm_evidence import campaign_child_epoch
     from pcm_profile import campaign_profile
@@ -157,6 +262,11 @@ def main():
             layout=image_layout(build);linked_kernel_context(build)
             data,provenance=campaign_child_epoch(a.run/(serial+'.uart.bin'),campaign,b['node']-1)
             boards[serial]=dict(kernel_context_observation(data,layout),provenance=provenance,elf_sha256=layout['elf_sha256'])
+            if b.get('pcm_schedule_trace_version')==1:
+                linked_schedule_trace(build)
+                schedule=schedule_observation(data,layout)
+                boards[serial]['schedule']=schedule
+                boards[serial]['observation_pass'] &= schedule['observation_pass']
         result=dict(boards=boards,campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             observation_pass=all(v['observation_pass'] for v in boards.values()),full_acceptance=False)

@@ -93,4 +93,83 @@ class KernelContext(unittest.TestCase):
         with self.assertRaises(ValueError):campaign_profile({'a':b,'b':b})
 
 
+
+
+def schedule_fixture(clipped=False,empty=False):
+    layout=dict(functions=[dict(name='frw_task',address=0x240000,size=100),dict(name='audio',address=0x240100,size=100),
+        dict(name='schedule_loop',address=0x240200,size=100),dict(name='OsIdleTask',address=0xa0c234,size=16)],
+        sections=[dict(address=0x240000,size=0x400,flags='AX')],symbols={})
+    text=line('SCHEDULE_SCOPE',version=1,result=0,end=0,installed=0,active=0,calls=30,seen=30,invalid=0,
+        clock_errors=0,reentered=0,saturated=0,installations=1,removals=1,lost=0,snapshots=0 if empty else 1,
+        omitted=0,begin_result=0,end_result=0,max_hook_us=10,max_capture_us=0 if empty else 50,capacity=16,irq=0)
+    text+=line('R1_FAILURE_SCOPE',version=1,parent=7,generation=19,samples=0 if empty else 1,capacity=4,irq=0)
+    text+=line('RELAY_SCOPE',host_tid=15,relay_tid=14,host_priority=11,relay_priority=25,irq=0)
+    if empty:return text.encode(),layout
+    text+=line('R1_FAILURE_SAMPLE',slot=0,parent=7,generation=19,epoch=1,ordinal=0,kind=2,group=99,
+        due_us=10000,deadline_us=11999,observed_us=12010,length=0,status=2,irq=0)
+    text+=line('R1_SCHEDULE',slot=0,result=0,handle=1,parent=7,generation=19,epoch=1,ordinal=0,irq=0)
+    text+=line('SCHEDULE_FROZEN',handle=1,parent=7,generation=19,epoch=1,ordinal=0,installation=1,
+        seen=20,count=16,active=1,due_us=10000,observed_us=12010,begin_us=14050 if clipped else 12050,
+        end_us=14100 if clipped else 12100,irq=0)
+    ids=[2,14,4,15];entry={2:0xa0c234,14:0x240100,4:0x240000,15:0x240200};priority={2:31,14:25,4:4,15:11}
+    for index in range(16):
+        old,new=ids[index%4],ids[(index+1)%4]
+        text+=line('SCHEDULE_SWITCH',handle=1,index=index,sequence=index+5,observed_us=8700+index*200+(2000 if clipped else 0),
+            old=old,new=new,old_priority=priority[old],new_priority=priority[new],old_entry=entry[old],new_entry=entry[new],flags=3,irq=0)
+    return text.encode(),layout
+
+
+class ScheduleEvidence(unittest.TestCase):
+    def setUp(self):
+        mock=patch('kernel_context_evidence.r1_failure_observation',side_effect=lambda data,parent,stream:
+            dict(observation_pass=parent==7 and stream==19))
+        mock.start();self.addCleanup(mock.stop)
+
+    def test_complete_partition_is_not_cpu_or_response_proof(self):
+        from kernel_context_evidence import schedule_observation
+        raw,layout=schedule_fixture();r=schedule_observation(raw,layout)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['samples'][0]['window_covered'])
+        self.assertEqual(sum(v['between_stamps_us'] for v in r['samples'][0]['intervals']),2010)
+        self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
+
+    def test_clipped_prefix_does_not_invent_coverage(self):
+        from kernel_context_evidence import schedule_observation
+        raw,layout=schedule_fixture(clipped=True);r=schedule_observation(raw,layout)
+        self.assertTrue(r['observation_pass'],r);sample=r['samples'][0]
+        self.assertFalse(sample['window_covered']);self.assertEqual(sample['unobserved_prefix_us'],700)
+        self.assertEqual(sum(v['between_stamps_us'] for v in sample['intervals']),1310)
+
+    def test_bad_epoch_hook_ownership_clock_or_chain_is_not_accepted(self):
+        from kernel_context_evidence import schedule_observation
+        raw,layout=schedule_fixture()
+        changes=[(b'begin_result=0',b'begin_result=-4'),(b'installed=0',b'installed=1'),(b'removals=1',b'removals=0'),
+            (b'calls=30',b'calls=31'),(b'lost=0',b'lost=1'),(b'max_capture_us=50',b'max_capture_us=49'),
+            (b'epoch=1 ordinal=0 kind=',b'epoch=2 ordinal=0 kind='),(b'sequence=5',b'sequence=4'),
+            (b'old=14 new=4',b'old=15 new=4'),(b'old_priority=31',b'old_priority=32'),
+            (b'new=14',b'new=129'),(b'observed_us=8900',b'observed_us=8600'),
+            (b'max_hook_us=10',b'max_hook_us=-1')]
+        for before,after in changes:
+            self.assertIn(before,raw)
+            self.assertFalse(schedule_observation(raw.replace(before,after,1),layout)['observation_pass'],before)
+        row=next(v for v in raw.splitlines(keepends=True) if b'SCHEDULE_SWITCH ' in v)
+        for bad in (raw+row,raw.replace(row,b'',1),raw.replace(row,row.replace(b' irq=0',b' irq=1'))):
+            self.assertFalse(schedule_observation(bad,layout)['observation_pass'])
+
+    def test_no_failure_still_requires_installed_retired_observer(self):
+        from kernel_context_evidence import schedule_observation
+        raw,layout=schedule_fixture(empty=True);r=schedule_observation(raw,layout)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['failure_exercised'])
+        self.assertFalse(schedule_observation(b'',layout)['observation_pass'])
+
+    def test_schedule_builds_require_exact_paired_kernel_revision(self):
+        from pcm_profile import service_timing_policy
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,
+            pcm_service_timing_policy=service_timing_policy(True),pcm_source_jobs_audit=True,
+            pcm_r1_failures_audit=True,pcm_relay_budget_audit=True,pcm_kernel_context_version=1,pcm_schedule_trace_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for value in [0,2,True,'1']:
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_schedule_trace_version=value)})
+        b['pcm_kernel_context_version']=0
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':b})
+
 if __name__=='__main__':unittest.main()

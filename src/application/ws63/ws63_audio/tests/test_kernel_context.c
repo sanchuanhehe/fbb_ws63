@@ -32,6 +32,12 @@ int main(void)
         MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
     assert(memory!=(void *)-1 && (uintptr_t)memory==0xa00000);
     setup();ws63_kernel_context result;
+    ws63_kernel_task task;
+    assert(ws63_kernel_task_read(1,&task) && task.valid && !task.priority && task.entry==(uint32_t)(uintptr_t)OsSwtmrTask);
+    assert(!ws63_kernel_task_read(28,&task) && !task.valid && !task.entry);
+    u16(g_newTask+4,1);assert(!ws63_kernel_task_read(1,&task) && !task.valid);setup();
+    g_newTask=memory;assert(ws63_kernel_task_read(1,&task)); /* scheduler ID need not be current */
+    setup();
     ws63_kernel_context_read(1,0,&result);
     assert(result.flags==31 && result.tid==1 && result.priority==0 && result.entry==(uint32_t)(uintptr_t)OsSwtmrTask &&
         result.cb==(uint32_t)(uintptr_t)(g_osSwtmrCBArray+3*36) && result.handler==0x240000 &&

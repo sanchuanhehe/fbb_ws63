@@ -20,6 +20,9 @@ static audio_as_owner owner;
 #include "ws63_service_channel.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+#include "ws63_schedule_trace.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 #include "ws63_pcm_source.h"
 #endif
@@ -727,6 +730,36 @@ static __attribute__((noinline)) void service_wake_report(void)
     }
 }
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+static __attribute__((noinline)) void schedule_report(void)
+{
+    /* Native media is retired. End ownership before slow UART output; frozen
+     * records have permanent lifetime and cannot be overwritten by a restart. */
+    audio_result end=ws63_schedule_trace_end();ws63_schedule_stats stats={0};
+    audio_result result=ws63_schedule_trace_stats(&stats);
+    osal_printk("[AUDIOPCM] SCHEDULE_SCOPE version=1 result=%d end=%d installed=%u active=%u calls=%u seen=%u invalid=%u clock_errors=%u reentered=%u saturated=%u installations=%u removals=%u lost=%u snapshots=%u omitted=%u begin_result=%d end_result=%d max_hook_us=%llu max_capture_us=%llu capacity=16 irq=0\r\n",
+        result,end,stats.installed,stats.active,stats.calls,stats.seen,stats.invalid,stats.clock_errors,stats.reentered,
+        stats.saturated,stats.installations,stats.removals,stats.lost,stats.snapshots,stats.omitted,stats.begin_result,
+        stats.end_result,(unsigned long long)stats.maximum_hook_us,(unsigned long long)stats.maximum_capture_us);
+    for(unsigned slot=0;slot<channel.r1_failures.used;slot++) {
+        const ws63_r1_failure_sample *p=&channel.r1_failures.sample[slot];
+        const ws63_schedule_frozen *f=ws63_schedule_trace_frozen(p->schedule_handle);
+        osal_printk("[AUDIOPCM] R1_SCHEDULE slot=%u result=%d handle=%u parent=%u generation=%u epoch=%u ordinal=%u irq=0\r\n",
+            slot,p->schedule_result,p->schedule_handle,p->parent,p->generation,p->epoch,p->ordinal);
+        if(!f)continue;
+        osal_printk("[AUDIOPCM] SCHEDULE_FROZEN handle=%u parent=%u generation=%u epoch=%u ordinal=%u installation=%u seen=%u count=%u active=%u due_us=%llu observed_us=%llu begin_us=%llu end_us=%llu irq=0\r\n",
+            p->schedule_handle,f->parent,f->generation,f->epoch,f->ordinal,f->installation,f->seen,f->count,f->active,
+            (unsigned long long)f->due_us,(unsigned long long)f->observed_us,(unsigned long long)f->capture_begin_us,
+            (unsigned long long)f->capture_end_us);
+        for(unsigned i=0;i<f->count;i++) {
+            const ws63_schedule_event *e=&f->events[i];
+            osal_printk("[AUDIOPCM] SCHEDULE_SWITCH handle=%u index=%u sequence=%u observed_us=%llu old=%u new=%u old_priority=%u new_priority=%u old_entry=%u new_entry=%u flags=%u irq=0\r\n",
+                p->schedule_handle,i,e->sequence,(unsigned long long)e->observed_us,e->old_tid,e->new_tid,
+                e->old_priority,e->new_priority,e->old_entry,e->new_entry,e->flags);
+        }
+    }
+}
+#endif
 static __attribute__((noinline)) void r1_failure_report(void)
 {
     const ws63_r1_failure_trace *t=&channel.r1_failures;
@@ -770,6 +803,9 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #endif
 #endif
     }
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+    schedule_report();
+#endif
 }
 #endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)

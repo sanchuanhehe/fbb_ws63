@@ -615,6 +615,7 @@ def main():
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
     p.add_argument('--pcm-kernel-context',action='store_true',help='isolated pinned-kernel task/expiry-head snapshots at deadline IRQ; requires relay audit, no callback argument dereference')
+    p.add_argument('--pcm-schedule-trace',action='store_true',help='isolated empty-slot-only task-switch ring and frozen R1 timelines; requires checked kernel context, no priority change')
     p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX due pass; requires relay audit, defaults to retained tail comparison')
     p.add_argument('--pcm-due-service-stage',choices=('tail','entry'),help='with --pcm-due-service: process held due RX at Host entry before bulk control polls, or retained tail comparison')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
@@ -665,6 +666,7 @@ def main():
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
     if a.pcm_relay_budget and not a.pcm_r1_failures:p.error('--pcm-relay-budget requires --pcm-r1-failures')
     if a.pcm_kernel_context and not a.pcm_relay_budget:p.error('--pcm-kernel-context requires --pcm-relay-budget')
+    if a.pcm_schedule_trace and not a.pcm_kernel_context:p.error('--pcm-schedule-trace requires --pcm-kernel-context')
     if a.pcm_due_service and not a.pcm_relay_budget:p.error('--pcm-due-service requires --pcm-relay-budget')
     if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
     if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
@@ -771,6 +773,7 @@ def main():
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_KERNEL_CONTEXT']=str(int(a.pcm_kernel_context))
+    env['WS63_AUDIO_PCM_SCHEDULE_TRACE']=str(int(a.pcm_schedule_trace))
     env['WS63_AUDIO_PCM_DUE_SERVICE']=str(int(a.pcm_due_service))
     env['WS63_AUDIO_PCM_DUE_SERVICE_STAGE']=a.pcm_due_service_stage or ''
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
@@ -970,6 +973,9 @@ def main():
         if a.pcm_kernel_context:
             from kernel_context_evidence import linked_kernel_context
             (out/'kernel-context-link-audit.json').write_text(json.dumps(linked_kernel_context(out),indent=2)+'\n')
+        if a.pcm_schedule_trace:
+            from kernel_context_evidence import linked_schedule_trace
+            (out/'schedule-trace-link-audit.json').write_text(json.dumps(linked_schedule_trace(out),indent=2)+'\n')
         if a.pcm_due_service:
             from relay_budget_evidence import linked_due_service
             (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage),indent=2)+'\n')
@@ -1065,6 +1071,7 @@ def main():
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_kernel_context_version':1 if a.pcm_kernel_context else 0,
+        'pcm_schedule_trace_version':1 if a.pcm_schedule_trace else 0,
         'pcm_due_service_experiment':a.pcm_due_service,
         'pcm_due_service_stage':a.pcm_due_service_stage,
         'pcm_rx_notification_audit':a.pcm_session,

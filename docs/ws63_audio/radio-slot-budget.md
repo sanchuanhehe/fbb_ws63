@@ -1,5 +1,10 @@
 # 双向时隙预算与参考控制器证据
 
+共享响应预算接续：隔离task-switch trace已实现空槽安装/只卸载自身、16项ring和首次4份
+有代次冻结。218/219模型、293证据与两SDK通过，尚未计硬件。stamp在实际切换前，
+不把区间当纯CPU/callback时间。见[schedule-response-trace.md](schedule-response-trace.md)；
+仍需真实IRQ/高优先级工作/Host FIFO及业务初选/正常更新，原验收保持ACTIVE。
+
 8a727155内核快照三轮已执行：5次精确dispatch迟到，3次合法SWT头指向Wi-Fi FRW handler，
 另2次当前入口为OsIdleTask，不能把所有间隔归为SWT持续运行。Idle样本分别有
 notify→wait-return1393us与wait-return→enqueue1438us。三轮正式299/300、298/300、296/300，

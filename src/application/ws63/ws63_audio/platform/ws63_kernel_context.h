@@ -11,6 +11,11 @@ typedef struct {
 } ws63_kernel_context;
 enum { WS63_KERNEL_TASK=1u,WS63_KERNEL_SWT=2u,WS63_KERNEL_RING=4u,
        WS63_KERNEL_CB=8u,WS63_KERNEL_HANDLER_SEEN=16u };
+typedef struct { uint32_t entry,state;uint16_t priority;uint8_t valid,reserved; } ws63_kernel_task;
+/* Caller holds IRQ exclusion. Bounded identity read for a scheduler-hook ID;
+ * no current-task assumption. Clears output on failure. Never reads a name,
+ * stack or callback argument. Validity is an identity, not execution time. */
+int ws63_kernel_task_read(uint32_t tid,ws63_kernel_task *);
 /* Caller is the actual timer IRQ under its existing IRQ lock. Constant loads,
  * checks and one fixed output; no queue traversal, allocation, clock or calls
  * to kernel/application callbacks. Source validates RAM bounds and pool index;

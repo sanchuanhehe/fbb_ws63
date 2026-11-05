@@ -3164,3 +3164,23 @@ Pinned kernel response context (isolated diagnostic, v1)
   after callback execution: this is not a callback-duration/cause proof.
   See docs/ws63_audio/kernel-response-context.md. Flash/campaign remain the
   separate explicit device-mutating tools documented above.
+
+Task-switch timelines for response budgeting (isolated v1)
+  Add --pcm-schedule-trace to the checked --pcm-kernel-context baseline. Uses
+  LOS_TaskSwitchHookReg only when its single existing slot is empty; never
+  chains/replaces a foreign hook. STOP/quiet reporting unregister only our hook.
+  One fixed16-event rolling ring, first4 immutable failure snapshots, explicit
+  parent/stream/epoch/ordinal and monotonic handles. No heap, task creation,
+  priority/radio/cache/credit/deadline change or application logic in the hook.
+  Quiet SCHEDULE_SCOPE/R1_SCHEDULE/SCHEDULE_FROZEN/SCHEDULE_SWITCH records are
+  parsed by the existing kernel_context_evidence.py RUN command. Exact ELF ABI
+  and final call edges are checked by build_audio.py; paired manifest revision
+  is mandatory. No-failure and clipped-prefix results remain explicit.
+  Two TCXO samples per observed switch and bounded16-event copies at failures
+  have overhead. Hook stamps PRECEDE the actual architectural context switch;
+  intervals include IRQ/context costs, not pure task CPU or callback duration.
+  Models: test_host.py NEW --sanitize, also --pool-1440; new ownership/immutable
+  ring tests and actual native-work failure-boundary model are included.
+  Evidence tests: unittest discover -s tools/ws63_audio -p test_kernel_context_evidence.py.
+  Tool reading is offline and does not flash/reset; device commands remain
+  serial_flash/control_campaign. See docs/ws63_audio/schedule-response-trace.md.

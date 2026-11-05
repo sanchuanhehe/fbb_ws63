@@ -8,6 +8,12 @@
 static unsigned depth,irq,posts,calls,drop_immediately,stop_in_callback;
 static unsigned event_writes,signal_in_callback,stop_in_wait,event_failure;
 static long tid=1;
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+#include "ws63_schedule_trace.h"
+static unsigned observer_begins,observer_ends;
+audio_result ws63_schedule_trace_begin(void){assert(depth && !irq);++observer_begins;return AUDIO_E_BUSY;}
+audio_result ws63_schedule_trace_end(void){assert(depth && !irq);++observer_ends;return AUDIO_E_STALE;}
+#endif
 static int fsm1,fsm2;
 void *g_gle_fsminst;
 typedef void (*callback)(void *,uint32_t,void *);
@@ -297,6 +303,9 @@ int main(void)
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     source_tests();
+#endif
+#ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
+    assert(observer_begins && observer_ends); /* observer rejection cannot alter queue/stop semantics */
 #endif
     puts("coalesced native Host work model passed; no hardware claim"); return 0;
 }
