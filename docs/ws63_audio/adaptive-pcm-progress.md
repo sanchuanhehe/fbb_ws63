@@ -745,3 +745,13 @@ peer/安全/资源快照和正常更新；stereo5ms/30ms、M0～M5 ACTIVE。详r
 未将其冒充硬件成功。参见runtime-time-observation.md及receive-budget-timeline.md。
 仍需先两板交换角色/停止及真实时间观测，再修service/business中整份buffer重复算sink_delay的
 影子预算；AUTO仍0，正常0x25/26生效/切换、物理校准、30ms、恢复/SLE/安全/长测均未完成。
+
+2026-11-05 719f6f5b硬件：四次烧录/复位0，两轮G301/T305与G305/T301均正式PCM后正常STOP/
+RELEASE；每端原生退休/取回对账、池/TXPD/buffer0、credit2，TX均UNCONFIRMED。
+正式RX295/297和296/297、实际数字消费290/293和291/293，内容bad0；G两轮各4个完整帧
+因Host派发>2ms丢弃，T均0。新全帧consume-return缓存60.464～61.982ms，全部超过60ms名义
+目标；LOCAL/no外部校准，不能证明100ms或30ms。源实际首末跨度约2.990～3.030s，观察各45s，
+不冒称45s持续PCM；原control整体FAIL及G分层失败保留。precheck重试均0，偶发OPEN根因
+未在硬件复现关闭；完整资源/故障恢复/安全/SLE/长测均未完成。详runtime-time-observation.md及
+runtime-time-hardware-evidence-20261105-r1；当前G305/T301已正常停止。接续修正模型缓存起点及
+同一Host内长工作/重臂与响应预算，不改变2ms来伪装修复。
