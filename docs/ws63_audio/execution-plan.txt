@@ -1,3 +1,13 @@
+2026-11-06 ec9e28d8真实TX语义两映射已测：T301 CLOCK_SAMPLE12/公开failed12/expired0，
+原生5992安全收回；另三端CLOCK未触发。共23996原生TX安全收回、资源0/credit2，
+正式RX23826/消费23808，Host late5/app本地超差453/native错157/补零174和原FAIL保持。
+源实际59.990～60.030秒、观察约100秒，不是100秒持续PCM。阶段栈最高3764/8192、
+overflow0，非完整界。当前G301/T305正常静止。T301 first4 CLOCK失败尚余98.6～99.4ms
+SDU预算，生成至失败365～415μs；在单调同板时钟和已核对调用顺序下优先查256次latch
+耗尽，但未直接捕获寄存器/子阶段。详tx-admission-results.md及硬件索引。接续有界latch
+子现场、Host内跨target/真正等待及源相位持续跟踪，不盲增限制/移r1；再可靠预算、正常
+业务初选/更新/多SDU/回退及恢复安全SLE长测。全部M0～M5/stereo5ms/30ms继续ACTIVE。
+
 2026-11-06 TX失败归因修订：v0 expired11中CLOCK10/SELECT1及返回OFF CLOCK11，
 不能统称SDU期限已过。新增真实sent结果CLOCK_SAMPLE，仅未过SDU deadline的CLOCK
 预算超时；原始TIMEOUT和阶段保留，恰好/已过deadline仍TIMEOUT，不重试/换组/延长。

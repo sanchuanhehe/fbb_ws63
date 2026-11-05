@@ -949,3 +949,9 @@ TX仍UNCONFIRMED。具体源码/固件/原始日志/两处分布/反例和复现
 DONE/flush/资源退休解释；本机新增CLOCK_SAMPLE真实应用结果及原始码/SDU deadline
 分账。Hi3322仍仅提供提交、退休、空口结果分层参考，未移植其时钟/字段ABI。实现、
 原v0 expired解释纠正、主机/SDK及未测边界见tx-admission-results.md；不宣称质量改善。
+
+ec9e28d8 WS63两映射续证：T301真实本地CLOCK_SAMPLE12与公开failed12一致，原生
+23996安全退休及正式RX23826分账；交换映射CLOCK未触发。阶段栈最高3764/8192、
+所列资源0/credit2不掩盖Host late5/app超差453/native错157及原FAIL。first4本地时间
+包围仅条件支持优先查latch预算耗尽，未捕获失败寄存器，不推广为Hi3322字段/时钟规律。
+源一次START对齐与后续持续跟踪也继续独立核查；具体证据/哈希/未知项见tx-admission-results.md。

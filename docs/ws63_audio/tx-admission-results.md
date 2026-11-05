@@ -108,3 +108,81 @@ artifacts/ws63-audio/tx-clock-class-evidence-20261106-r1/index.json，commit-rec
 本软件里程碑尚未复位/烧录，设备仍7326ecec所记录的G305/T301 OFF正常静止；下一步
 用修订版两板交换角色，核对真实CLOCK_SAMPLE/原始码/公开失败、正常退休与正式PCM，
 没有CLOCK失败的轮次应报告未触发，不能以注入或控制器完成代替正式应用证据。
+
+## ec9e28d8 两板实际验证
+
+软件提交ec9e28d89b3fc69831a5d24db07c32dbc8b58011，上文r2两signed镜像。四次应用区
+烧录/nRESET均退出0且哈希匹配；先G305/T301，确认正常STOP/RELEASE及真实资源退休后
+才交换为G301/T305。目前后者正常静止，没有本轮构建或实验仍在运行。没有操作GPIO/LA、
+I2S或ES8311/功放，未增加校准/E2E测量。
+
+仍为隔离48kHz/LE24/mono、1440B/10ms、PSK4M双向PCM、60ms缓存、2ms本地cutoff，
+submit-drain关闭；不是stereo5ms能力验收。两轮目录分别control-tx-clock-class-g305-
+20261106-r1及control-tx-clock-class-g301-20261106-r1，均位于artifacts/ws63-audio。
+完整观察100.201206s /100.005352s，与配置60秒源分账：
+
+| 源端顺序 | 实际生成首末跨度μs | 首帧至实际源关闭μs | public提交 | native安全收回 | CLOCK_SAMPLE / expired |
+|---|---:|---:|---:|---:|---:|
+| G305 | 59990142 | 59999915 | 6000 | 6000 | 0 /0 |
+| T301 | 60029525 | 60047057 | 6004 | 5992 | 12 /0 |
+| G301 | 59990156 | 60000068 | 6000 | 6000 | 0 /0 |
+| T305 | 60029537 | 60046013 | 6004 | 6004 | 0 /0 |
+
+源first_index0、last=generated−1，skip/reject/clock_errors0。两端版本均1。T301 scope
+CLOCK12/clock_sample12，公开TX_OUTCOME failed12、expired0，与全部public未进入native
+的12次对账。native23996全部仍UNCONFIRMED，不能当作空口成功；公开callback的既有
+tx_error仍按全部非OK计，不伪装12次失败传通。另一映射CLOCK错误0，**该分支未触发**，
+不是其硬件排除性证明；deadline重叠分支本轮仍只有模型，未注入假硬件成功。
+
+T301保留first4 raw=-8/result=-15的ticket3887/4827/5179/5220；同板generation→observed
+为392/365/381/415μs，SDU deadline尚余98789/98732/98636/99398μs，明确不是公开SDU
+deadline到达。CALL→CLOCK在generation完成之后、observed之前；若保留调用顺序及本地
+TCXO单调成立，则其采样前后>1000μs分支被该上包围排除，优先核查256次latch尝试耗尽。
+这是**静态调用链加本地日志的条件推导**，不是失败寄存器/循环次数直接捕获，不推广到
+另外8次未保存子现场的CLOCK失败。独立*.clock-inference.json保存假设和逐ticket值。
+本轮没有增加latch尝试次数、解除IRQ排除、移用Hi3322字段或改为无界等待。
+
+| 接收端 | 正式有效RX/对端public提交 | 有效数字消费 | native RX错误状态 | 完整帧Host late | app本地cutoff超差 | 补零 |
+|---|---:|---:|---:|---:|---:|---:|
+| G305 | 5936/6004 | 5931 | 48 | 4 | 245 | 64 |
+| T301 | 5935/6000 | 5931 | 65 | 0 | 11 | 65 |
+| G301 | 5966/6004 | 5961 | 33 | 1 | 166 | 34 |
+| T305 | 5989/6000 | 5985 | 11 | 0 | 31 | 11 |
+
+这是包含正常停止尾部及下交前失败的整段分母，比例98.8674/98.9167/99.3671/99.8167%，
+不是校准稳态按期限交付率，也没有达到原99.9%目标。旧peer-native分母另存于汇总，
+不以排除CLOCK失败提高业务交付率。正式23826、有效消费23808，相差18为正常STOP
+cancel_after，expire_after0。正式字节/选中消费字节按各自计数×1440另存；补零不计有效字节。
+157个native错误状态、5个Host late、12个CLOCK失败和174次补零的单位/身份不同；即使
+数值恰好相加相等，也不构成逐帧丢失原因分区，更不能一律叫无线丢包。原FAIL保持。
+
+| 接收端 | 周期偏差μs /样本数 | 正式回调偏差μs /样本数 | source due→Host离开maxμs /超旧3ms次数 | marked Host callback maxμs |
+|---|---|---|---|---:|
+| G305 | 86..2096 /5940 | 456..2800 /5936 | 3114 /3 | 3405 |
+| T301 | 83..1829 /5935 | 460..2193 /5935 | 3375 /22 | 3562 |
+| G301 | 89..2204 /5967 | 468..2601 /5966 | 3220 /4 | 3286 |
+| T305 | 1..1810 /5989 | 472..2154 /5989 | 3063 /1 | 3301 |
+
+完整两处分布invalid/early/saturated0，分母不同；条件latest不是物理r1上界，453个
+正式回调本地超差不能被“periodic只late5”掩盖。5个保留Host late均在实际公开STOP之前，
+不能改作停止取消；CLOCK分类与这5个失败不同链路。30次源作业超旧3ms仍保留，有限
+3375/3562μs不是可靠未来响应界或可授予AUTO的值。不据本轮较少overrun推断分类优化了CPU。
+
+四端正常终止ACK/对端终止、原生submitted=programmed=returned=collected，对应
+6000/5992/6000/6004；native queued/inflight/done、TXPD/buffer、关联及公开TX/RX/
+原生RX池归零，credit2，fault/owner_fault0。正式bad/重复/乱序/溢出及ISR回调观测0。
+正常阶段栈峰为3400/3460/3400/3764B，size8192、overflow0，包括配置/OPEN/START/
+稳态/STOP/RELEASE；仍非全部ROM/IRQ/安全异常/恢复上界。原control-result/exit1及
+1440B legacy aggregate未覆盖、原严格质量失败均保留，不将分账完整性当质量通过。
+
+每轮phy/business-review/kernel-context/wake-budget及source-time/receive-budget/
+periodic-causes/distribution独立报告、命令/退出值、原UART和固件哈希冻结在
+tx-clock-class-hardware-evidence-20261106-r1/index.json，commit-receipt对应阶段Git。
+汇总为tx-clock-class-hardware-summary-20261106-r1.json；软件索引/r1限制及旧失败不变。
+
+接续先有界采集latch失败子阶段/寄存器/耗时，保留IRQ及活parent/代次验证，不盲目增加
+256或1000μs；并独立拆分Host已执行跨target与真正唤醒等待。另已确认源START对齐后用
+origin+index×period，后续源相位相对无线时钟的持续跟踪需独立实现/验证，不从当前Host
+到达抖动反推漂移，不直接改源相位或协议r1。可靠响应/时钟/全池持有界、业务AUTO与正常
+0x25/26更新/回退、多SDU/重传、软件启停/故障恢复、安全/SLE及长测仍未完成；本轮不新增
+100ms/30ms E2E、低时延或整体协议通过项，M0～M5继续ACTIVE。
