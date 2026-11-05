@@ -1377,3 +1377,7 @@ ws63_audio25/4096、schedule_loop11/8192，均恢复运行，暂停不计入原P
 producer48、getter96B为入口。ROM读钟绝对符号无ELF FUNC尺寸，保持unknown，不能把
 Host与ISR相加或当TCXO/厂商分发/异常/上下文完整上界。新缓存为binding私有元数据，
 无新PCM池。8KiB/≤7KiB工程门槛保持；软件阶段硬件水位尚未测，详controller-clock-capture.md。
+
+2026-11-06 7b6049de原生clock副本硬件两映射：四端阶段Host size8192、已报告peak3400、
+overflow0。ISR成本/栈与ROM完整峰值未测，不能当完整≤7KiB证明。223个source job超
+旧3ms，callback另有4455us有限max，仍无可用WCET上界；详controller-clock-capture.md。

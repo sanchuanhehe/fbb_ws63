@@ -1,3 +1,13 @@
+2026-11-06 7b6049de原生clock副本观测两角色完成：TX24008/RX23891查询均可用，
+成功查询max age TX6064/RX1687us、span14us，非所有ISR或物理界。T301旧CLOCK_SAMPLE6，
+前4同票据副本可用但未接管、未救回；SELECT0不关闭历史组/相位问题。正式23841/消费
+23823，原生24002安全取回UNCONFIRMED、正常资源0/credit2。Host late48/正式回调超
+本地cutoff1315/native RX错105/补零159、两轮原FAIL保留。223个source job超过旧3ms，
+不能称该预算有效；源59.990～60.030s、观察约100s、Host报告峰3400/8192非全峰值。
+当前G301/T305正常静止，详情controller-clock-capture.md及硬件索引。下一独立版本让
+TX/RX投影只读该副本，无fallback/移动r1/源，保留初始建链边界；再源/组身份/Host等待/
+RX、可靠业务预算、AUTO正常更新回退、多SDU/恢复安全SLE长测。M0～M5、stereo5ms/30ms ACTIVE。
+
 2026-11-06 原生clock副本隔离观测软件：默认OFF --pcm-controller-clock-capture，
 仅匹配实际gle_isr+24的原有一次ROM读钟，配对TCXO并绑定父代次/ACB参考序号；
 Host getter严格查同owner/live/refseq、span≤1000us、age≤15000us，无Hostlatch fallback。
