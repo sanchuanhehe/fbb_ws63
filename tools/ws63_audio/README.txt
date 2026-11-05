@@ -3354,3 +3354,13 @@ Actual source and consume-return observations (2026-11-05)
   build/campaign pair pcm_time_observation_version=1; no new wireless option.
   See docs/ws63_audio/runtime-time-observation.md. Models use test_host.py;
   raw logs, firmware, hashes and indexes stay in artifacts/ws63-audio/.
+
+Completion-origin business review v4 (2026-11-05)
+  business_review_evidence.py RUN --phy RUN.phy.json independently reads the
+  schema2/origin1 timing inputs and one absolute-axis phase envelope. Missing
+  specified response/clock bounds are UNKNOWN, never measured zero or a passed
+  service budget. Old review1..3/calculations remain distinct. Python3, saved
+  campaign/UART/PHY/build -> JSON; read-only, no flash/reset/device mutation.
+  Build/campaign pair radio_business_review_version=4 only with receive-budget
+  owners. test_host.py covers declared model boundaries/resources, not RF/WCET.
+  See docs/ws63_audio/business-receive-budget.md; raw outputs in artifacts/.

@@ -85,7 +85,11 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
         *policy=(audio_iob_service_policy){.first_ready_phase_us=s->ready_phase_us,
             .source_jitter_us=s->jitter_us,.submit_bound_us=s->submit_us,.host_bound_us=s->host_us,
             .clock_error_us=s->clock_error_us,.producer_cutoff_us=s->producer_cutoff_us,
-            .deadline_us=b->deadline_us,.sink_delay_us=b->playout_target_us,
+            .deadline_us=b->deadline_us,
+            .sink_delay_us=b->playout_origin==AUDIO_PLAYOUT_FROM_DELIVERY?b->playout_target_us:0,
+            .receive_buffer_us=b->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION?b->playout_target_us:0,
+            .playout_origin=b->playout_origin,.delivery_response_us=s->delivery_response_us,
+            .consume_response_us=s->consume_response_us,.timing_specified=s->timing_specified,
             .burst_sdu_limit=b->burst_sdu_limit,.event_count=periodic.required_new_pdus};
         for(unsigned k=0;k<periodic.required_new_pdus;k++)policy->new_event[k]=(uint8_t)k;
     }

@@ -2,16 +2,23 @@
 #define AUDIO_BUSINESS_H
 #include "ws63_audio.h"
 
-/* Internal configuration ABI v1, NOT a standard wire packet or a supported
+/* Internal configuration ABI v1/v2, NOT a standard wire packet or a supported
  * PCM capability declaration. Logical directions are mapped to G/T later. */
 #define AUDIO_BUSINESS_VERSION 1u
+#define AUDIO_BUSINESS_RECEIVE_VERSION 2u
 #define AUDIO_BUSINESS_PERIODS 4u
 #define AUDIO_BUSINESS_CANONICAL_BYTES 112u
+#define AUDIO_BUSINESS_RECEIVE_CANONICAL_BYTES 120u
+enum { AUDIO_PLAYOUT_FROM_DELIVERY=0, AUDIO_PLAYOUT_FROM_COMPLETION=1 };
 typedef struct {
     uint32_t sample_rate_hz, period_us[AUDIO_BUSINESS_PERIODS], preferred_period_us;
     uint32_t deadline_us, playout_target_us, interruption_budget_us;
     uint16_t burst_sdu_limit;
     uint8_t enabled, valid_bits, channels, signed_samples, little_endian, period_count;
+    /* v1 requires DELIVERY. v2 makes the nominal target's origin explicit;
+     * COMPLETION means the owned assembler's before/after completion bracket,
+     * not RF arrival, source generation or a fresh per-frame arrival timer. */
+    uint8_t playout_origin;
 } audio_business_direction;
 typedef struct {
     uint32_t schema_version, revision;

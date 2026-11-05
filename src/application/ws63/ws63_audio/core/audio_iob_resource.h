@@ -67,7 +67,8 @@ typedef struct {
     uint32_t periodic_release_us;
     /* From public core admission through consume/expiry callback RETURN;
      * includes cache, timing adjustment, slow callbacks and reclamation.
-     * Must cover at least this request's configured sink_delay_us. */
+     * Must cover the SAME service result's consume-return minus delivery,
+     * and legacy sink_delay_us. Completion-origin B is not added again. */
     uint32_t public_hold_us;
     uint16_t native_capacity,native_unavailable;
     uint16_t periodic_capacity,periodic_unavailable;

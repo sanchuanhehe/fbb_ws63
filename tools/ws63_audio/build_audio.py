@@ -982,7 +982,7 @@ def main():
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if a.service_channel:
         from business_review_evidence import linked_business_review
-        (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=3),indent=2)+'\n')
+        (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3),indent=2)+'\n')
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
     if a.service_channel:
@@ -1088,7 +1088,7 @@ def main():
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
-        'radio_business_review_version':3 if a.service_channel else 0,
+        'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,

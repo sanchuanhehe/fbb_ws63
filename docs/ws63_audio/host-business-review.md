@@ -1,5 +1,9 @@
 # Host 业务快照与完整无线预算评估
 
+2026-11-05 最新接收预算起点纠正见[business-receive-budget.md](business-receive-budget.md)：
+新receive模式使用schema2/origin1与共同绝对播放相位，不再把整份缓存当r1后的额外等待。
+Host响应/时钟界缺失明确UNKNOWN；下面schema1/旧影子和原始结果保留历史范围，不作新执行证明。
+
 2026-11-05 口径纠正：`SAMPLE`保存正式回调的全帧CRC及身份，工具按旁路序号重建期望
 模式并独立复算CRC；不是首4份原始全帧payload捕获。下文旧“独立完整payload捕获”表述
 予以纠正，原UART/工具输出不改；应用逐帧内容检查与独立CRC见证也不能混为一项证据。

@@ -102,6 +102,15 @@ audio_result audio_iob_rx_lease_measure(const audio_iob_service_request *r,
     uint64_t group=(uint64_t)w->group_interval*125u;
     uint64_t offset=direction?(uint64_t)w->first_max_time*125u:0u;
     if(group>UINT32_MAX)return AUDIO_E_UNSUPPORTED;
+    for(unsigned i=0;i<s->sdus;i++) {
+        /* Reuse the service's actual axis/response result, not the complete
+         * receive buffer as another post-delivery hold. Preserve legacy
+         * sink_delay lower check above for historical callers. */
+        int64_t delivery=s->sdu[i].delivery_us,consume=s->sdu[i].consume_us;
+        if(delivery<0 || consume<delivery || delivery>UINT32_MAX || consume>UINT32_MAX)
+            return AUDIO_E_DATA;
+        if((uint64_t)(consume-delivery)>p->public_hold_us)return AUDIO_E_DATA;
+    }
     memset(scratch,0,sizeof(*scratch));scratch->group_us=(uint32_t)group;
     scratch->capacity=p->native_capacity;scratch->unavailable=p->native_unavailable;
     scratch->count=(uint8_t)w->events;

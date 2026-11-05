@@ -35,6 +35,7 @@ typedef struct {
     audio_iob_tx_lease_budget lease;
     audio_result rx_lease_result;
     audio_iob_rx_lease_budget rx_lease;
+    int64_t completion_phase_min_us[2],completion_phase_max_us[2]; /* radio order, only feasible rows */
 } ws63_radio_review_row;
 typedef struct {
     audio_business_contract business;

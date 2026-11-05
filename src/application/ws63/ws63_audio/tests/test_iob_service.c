@@ -73,6 +73,31 @@ static void timeline(void)
     assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK && out.direction[1].sdus==1 &&
         out.direction[1].batch_payload_bytes==1440 && out.direction[1].sdu[0].ready_earliest_us==-1600);
 }
+static void completion_axis(void)
+{
+    audio_iob_wire w=wire();audio_iob_service_request r=request(&w);audio_iob_service_budget out;
+    for(unsigned d=0;d<2;d++) {
+        r.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;r.direction[d].receive_buffer_us=10000;
+        r.direction[d].delivery_response_us=100;r.direction[d].consume_response_us=250;
+    }
+    reject(&r,AUDIO_E_BUSY,AUDIO_SERVICE_TIMING_UNKNOWN,0);
+    r.direction[0].timing_specified=AUDIO_SERVICE_RX_ALL;
+    reject(&r,AUDIO_E_BUSY,AUDIO_SERVICE_TIMING_UNKNOWN,1);
+    r.direction[1].timing_specified=AUDIO_SERVICE_RX_ALL;
+    assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    assert(out.direction[0].completion_phase_min_us==-9750 && out.direction[0].completion_phase_max_us==-5596 &&
+        out.direction[1].completion_phase_min_us==-8125 && out.direction[1].completion_phase_max_us==-3971);
+    assert(out.direction[0].sdu[0].consume_us==12654 && out.direction[0].max_ready_to_consume_us==19354 &&
+        out.direction[1].sdu[0].consume_us==14279 && out.direction[1].max_ready_to_consume_us==20979);
+    for(unsigned d=0;d<2;d++)assert(out.direction[d].sdu[1].consume_us-out.direction[d].sdu[0].consume_us==5000);
+    /* Exact formal-callback availability at earliest playback is too late for
+     * startup admission. A future frame cannot slide the whole absolute axis. */
+    r.direction[0].receive_buffer_us=9950;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_PLAYOUT,0);
+    r.direction[0].receive_buffer_us=9951;assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    r.direction[0].sink_delay_us=1;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);
+    r.direction[0].sink_delay_us=0;r.direction[0].timing_specified=16;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);
+    r=request(&w);r.direction[0].receive_buffer_us=1;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);
+}
 static void fragments_and_parent(void)
 {
     audio_iob_wire w=wire();w.group_interval=160;w.events=4;w.event_interval=10;
@@ -174,6 +199,6 @@ static void dump(void)
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
-    timeline();fragments_and_parent();invalid();
+    timeline();completion_axis();fragments_and_parent();invalid();
     puts("Periodic service necessary conditions PASS; declared/model bounds, no native/RF/AUTO proof");return 0;
 }

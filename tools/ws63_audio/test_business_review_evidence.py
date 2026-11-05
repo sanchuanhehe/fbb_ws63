@@ -56,6 +56,47 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_v4_completion_origin_keeps_unspecified_response_unknown(self):
+        for role in (0,1):
+            raw,wire=lease_fixture(role,3);raw=raw.replace(b'version=3 parent=',b'version=4 parent=')
+            quote=fixture(role)[-1];lines=[]
+            for row in raw.decode().splitlines():
+                if row.startswith('[AUDIOCTRL] RADIO_BUSINESS '):row=row.replace(' irq=0',' schema=2 origin=1 irq=0')
+                if row.startswith('[AUDIOCTRL] RADIO_REVIEW_ROW slot=0 candidate=2 '):
+                    row=row.replace('feasible=1 model=0 stage=0','feasible=0 model=-4 stage=7')
+                    import re
+                    for k in quote:row=re.sub(r'\b'+k+r'=\d+',k+'=0',row)
+                if row.startswith(('[AUDIOCTRL] RADIO_TX_LEASE slot=0 candidate=2 ', '[AUDIOCTRL] RADIO_RX_LEASE slot=0 candidate=2 ')):
+                    row=row.replace('result=-4','result=-3')
+                lines.append(row+'\n')
+            raw=''.join(lines).encode()
+            for d in range(2):raw+=line('RADIO_TIMING_INPUT',slot=0,direction=d,origin=1,specified=0,
+                complete_bound_us=3000,delivery_response_us=0,consume_response_us=0,clock_error_us=0,irq=0).encode()
+            for candidate in (1,2):raw+=line('RADIO_TIMING_RESULT',slot=0,candidate=candidate,valid=0,
+                reason=10 if candidate==2 else 0,direction=0,sdu=0,min0_us=0,max0_us=0,min1_us=0,max1_us=0,irq=0).encode()
+            r=business_review_observation(raw,7,role,wire,version=4)
+            self.assertTrue(r['observation_pass'],r);self.assertTrue(r['samples'][1]['timing_unknown'])
+            self.assertFalse(r['full_acceptance']);self.assertFalse(r['execution_authorized'])
+            for bad in (raw.replace(b'reason=10',b'reason=0'),raw.replace(b'min0_us=0',b'min0_us=1'),
+                        raw.replace(b'schema=2',b'schema=1'),raw.replace(b'origin=1',b'origin=0'),
+                        raw.replace(b'specified=0',b'specified=16'),raw.replace(b'complete_bound_us=3000',b'complete_bound_us=3001'),
+                        raw.replace(b'feasible=0 model=-4',b'feasible=1 model=0'),raw+raw.splitlines(keepends=True)[-1]):
+                self.assertFalse(business_review_observation(bad,7,role,wire,version=4)['observation_pass'],bad)
+        b=dict(selected_build(),service_channel_audit=True,pcm_delivery_semantics_version=1,
+            pcm_receive_budget_version=1,pcm_playout_tracking_experiment=False,radio_business_review_version=4)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,radio_business_review_version=3)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_receive_budget_version=0),'b':dict(b,pcm_receive_budget_version=0)})
+
+    def test_completion_axis_uses_periodic_phase_not_each_arrival(self):
+        _,raw,resource,business,_=fixture();wire=decode_wire(raw.hex())
+        for b in business:b.update(origin=1,specified=15,delivery_response_us=100,consume_response_us=250)
+        r=calculate(wire,resource,business,2)
+        self.assertEqual((r['bound0_us'],r['bound1_us']),(70404,72154))
+        self.assertEqual(r['completion_phases'],dict(min0_us=-8000,max0_us=-3596,min1_us=-6250,max1_us=-1846))
+        for b in business:b['sink_us']=8100
+        self.assertIsNone(calculate(wire,resource,business,2)) # exact availability at first due
+
     def test_shared_tail_thunk_requires_real_invocations_and_bounded_setup(self):
         code=[(0x100,'jal','ra,120 <owner+0x20>'),(0x104,'jal','ra,120 <owner+0x20>'),
             (0x108,'ret',''),(0x120,'mv','a0,s1'),(0x122,'j','800 <callee>')]
@@ -197,7 +238,8 @@ class BusinessReview(unittest.TestCase):
             ('radio_rx_lease_report','radio_rx_pool_report')):
             changed={k:list(v) for k,v in edges.items()};changed[owner].remove(target)
             with self.assertRaises(ValueError):linked_business_review(''.join(fn(n,c) for n,c in changed.items()),version=3)
-        for version in (True,1,4):
+        self.assertTrue(all(linked_business_review(assembly,version=4)['checks'].values()))
+        for version in (True,1,5):
             with self.assertRaises(ValueError):linked_business_review(assembly,version=version)
 
 

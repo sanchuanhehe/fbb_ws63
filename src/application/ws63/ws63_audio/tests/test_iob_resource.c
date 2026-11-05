@@ -219,9 +219,34 @@ static void rx(void)
     audio_iob_resource_budget point_out;
     assert(audio_iob_resource_measure(&point,&point_out)==AUDIO_OK && point_out.peak_units==1 && point_out.fits);
 }
+static void completion_hold(void)
+{
+    audio_iob_wire w={.slot=4,.group_interval=80,.event_interval=26,.events=1,
+        .first_sdu=1440,.second_sdu=1440,.first_pdu=1447,.second_pdu=1447,
+        .first_period_us=10000,.second_period_us=10000,.first_flush=1,.second_flush=1,
+        .first_max_time=13,.second_max_time=13,.first_new_packets=1,.second_new_packets=1,
+        .anchor_delay_us=8000,.reference_delay_us=2500,.intra_us=125,.inter_us=125};
+    audio_iob_service_request r={.wire=&w,.frame_us={1404,1404}};
+    for(unsigned d=0;d<2;d++)r.direction[d]=(audio_iob_service_policy){
+        .first_ready_phase_us=1000,.submit_bound_us=500,.producer_cutoff_us=-500,
+        .host_bound_us=1000,.deadline_us=30000,.burst_sdu_limit=1,.event_count=1,
+        .playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION,.receive_buffer_us=10000,
+        .delivery_response_us=100,.consume_response_us=250,.timing_specified=AUDIO_SERVICE_RX_ALL};
+    audio_iob_service_budget service;assert(audio_iob_service_measure(&r,&service,NULL)==AUDIO_OK);
+    audio_iob_rx_lease_policy p={.records_per_event=1,.native_hold_us=500,.periodic_release_us=2000,
+        .public_hold_us=4653,.native_capacity=12,.periodic_capacity=12,.public_capacity=12,.known=AUDIO_RX_LEASE_ALL};
+    audio_iob_resource_request scratch;audio_iob_rx_lease_budget out,saved;
+    memset(&out,0xa5,sizeof(out));saved=out;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA && !memcmp(&out,&saved,sizeof(out)));
+    p.public_hold_us=4654;
+    assert(audio_iob_rx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK && p.public_hold_us<r.direction[0].receive_buffer_us);
+    /* Actual public hold after r1 is reused from the SAME absolute-axis
+     * service result. The receive buffer is not counted another time. */
+    assert(service.direction[0].sdu[0].consume_us-service.direction[0].sdu[0].delivery_us==4654);
+}
 int main(void)
 {
-    arcs();invalid();tx();rx();
+    arcs();invalid();tx();rx();completion_hold();
     puts("Cross-group TX and three-layer RX lease MODEL PASS; no arrival/retirement WCET, RF, AUTO or hardware acceptance");
     return 0;
 }

@@ -196,8 +196,10 @@ def campaign_profile(expected,peer_reset=False):
     if any(type(v) is not int or v not in (0,1) for v in schedule) or schedule[0]!=schedule[1] or schedule[0] and not all(kernel):
         raise ValueError('matching explicit scheduler trace requires checked kernel builds')
     review=[b.get('radio_business_review_version',0) for b in expected.values()]
-    if any(type(v) is not int or v not in (0,1,2,3) for v in review) or review[0]!=review[1]:
+    if any(type(v) is not int or v not in (0,1,2,3,4) for v in review) or review[0]!=review[1]:
         raise ValueError('matching explicit Host business review revisions required')
+    if review[0]==4 and not all(b.get('pcm_receive_budget_version')==1 and b.get('service_channel_audit') is True for b in expected.values()):
+        raise ValueError('receive-origin business review requires receive-budget service owners')
     due_service=[b.get('pcm_due_service_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in due_service) or due_service[0]!=due_service[1] or due_service[0] and not all(relay):
         raise ValueError('matching explicit due service requires relay audit')

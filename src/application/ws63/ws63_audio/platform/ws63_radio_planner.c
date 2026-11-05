@@ -4,6 +4,7 @@
 static audio_admit_reason rejected(audio_result r,audio_iob_business_stage stage)
 {
     if(r==AUDIO_E_RESOURCE)return AUDIO_ADMIT_RESOURCE;
+    if(r==AUDIO_E_BUSY)return AUDIO_ADMIT_UNKNOWN;
     if(stage==AUDIO_BUSINESS_BUDGET_SERVICE)return AUDIO_ADMIT_DEADLINE;
     if(r==AUDIO_E_STALE)return AUDIO_ADMIT_STALE;
     if(r==AUDIO_E_ARGUMENT || r==AUDIO_E_DATA)return AUDIO_ADMIT_MALFORMED;
@@ -113,6 +114,10 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             row->first_ticks=(uint16_t)p->budget.wire.first_max_time;row->second_ticks=(uint16_t)p->budget.wire.second_max_time;
             row->event_ticks=(uint16_t)p->budget.wire.event_interval;row->events=(uint8_t)p->budget.wire.events;
             row->new_pdus[0]=(uint8_t)p->budget.wire.first_new_packets;row->new_pdus[1]=(uint8_t)p->budget.wire.second_new_packets;
+            for(unsigned d=0;d<2;d++) {
+                row->completion_phase_min_us[d]=p->budget.service.direction[d].completion_phase_min_us;
+                row->completion_phase_max_us[d]=p->budget.service.direction[d].completion_phase_max_us;
+            }
         }
     }
     return decision;

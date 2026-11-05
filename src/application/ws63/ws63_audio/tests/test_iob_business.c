@@ -88,6 +88,26 @@ static void derivation(void)
     assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==2880 &&
         out.service.direction[0].sdus==1 && out.service.direction[0].fragments==2 && out.wire.events==2);
 }
+static void completion_origin(void)
+{
+    audio_business_contract c=contract();c.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++){c.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;c.direction[d].playout_target_us=10000;}
+    audio_business_plan b;assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile();audio_iob_psk2_mode mode={1,10};audio_iob_business_request r=request(&q,&p,&mode);
+    rejected(&r,AUDIO_E_BUSY,AUDIO_BUSINESS_BUDGET_SERVICE);
+    for(unsigned d=0;d<2;d++){r.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;r.source[d].delivery_response_us=100;r.source[d].consume_response_us=250;}
+    audio_iob_business_workspace work;audio_iob_business_budget out;
+    assert(audio_iob_business_measure(&r,&work,&out,NULL)==AUDIO_OK);
+    assert(work.service.direction[0].sink_delay_us==0 && work.service.direction[0].receive_buffer_us==10000 &&
+        out.service.direction[0].max_ready_to_consume_us==19354 && out.service.direction[1].max_ready_to_consume_us==21104);
+    /* Changing radio/logical direction mapping changes the policy owner, not
+     * the shared clock origin or duplicated receive cache. */
+    r.source[0].consume_response_us=500;r.first_direction=1;
+    assert(audio_iob_business_measure(&r,&work,&out,NULL)==AUDIO_OK && work.service.direction[1].consume_response_us==500 &&
+        work.service.direction[0].consume_response_us==250 && out.service.direction[1].max_ready_to_consume_us==21354);
+}
 static void failures(void)
 {
     audio_business_contract c=contract();audio_business_plan b;
@@ -149,5 +169,5 @@ static void dump(void)
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
-    derivation();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
+    derivation();completion_origin();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
 }

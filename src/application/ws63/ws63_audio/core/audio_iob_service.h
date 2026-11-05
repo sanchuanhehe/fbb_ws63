@@ -1,8 +1,11 @@
 #ifndef AUDIO_IOB_SERVICE_H
 #define AUDIO_IOB_SERVICE_H
 #include "audio_iob_plan.h"
+#include "audio_business.h"
 
 #define AUDIO_IOB_SERVICE_PDUS 15u
+enum { AUDIO_SERVICE_RX_COMPLETE=1u,AUDIO_SERVICE_RX_DISPATCH=2u,
+    AUDIO_SERVICE_RX_CONSUME=4u,AUDIO_SERVICE_RX_CLOCK=8u,AUDIO_SERVICE_RX_ALL=15u };
 /* One continuous periodic source per direction, one batch-load cutoff/group.
  * All times are relative to ONE common radio group start, not timestamps from
  * two unsynchronized boards. Source ready phase is strictly after the standard
@@ -22,6 +25,17 @@ typedef struct {
     int32_t producer_cutoff_us;
     uint16_t burst_sdu_limit; /* v1 supports exactly1, other bursts rejected */
     uint8_t event_count, new_event[AUDIO_IOB_SERVICE_PDUS];
+    /* DELIVERY=legacy extra sink_delay only. COMPLETION=receive_buffer from
+     * the first/rebuffer completion phase, advanced by SDU sequence, never
+     * per-frame arrival+B. host_bound then bounds last new-PDU RF end through
+     * owned completion (including native/Host queue and bracket processing).
+     * delivery_response bounds target->formal callback availability;
+     * consume_response bounds planned due->consume callback RETURN.
+     * Clock error also covers future phase tracking. Zero is meaningful only
+     * with an explicitly specified bit (e.g. ideal model). Bits certify NO
+     * hardware/WCET/proof; unspecified inputs return BUSY, not a zero bound. */
+    uint32_t receive_buffer_us,delivery_response_us,consume_response_us;
+    uint8_t playout_origin,timing_specified;
 } audio_iob_service_policy;
 typedef struct {
     const audio_iob_wire *wire; /* ESTABLISH fields; immutable for the call */
@@ -37,6 +51,9 @@ typedef struct {
 typedef struct {
     uint64_t max_ready_to_consume_us;
     uint32_t batch_payload_bytes, delivery_offset_us;
+    /* First/rebuffer complete-before phase envelope relative to r1+kP,
+     * shared by the whole absolute sequence axis. Not per-frame retiming. */
+    int64_t completion_phase_min_us,completion_phase_max_us;
     uint8_t sdus, fragments, new_pdus;
     audio_iob_sdu_service sdu[AUDIO_IOB_SERVICE_PDUS];
 } audio_iob_service_direction;
@@ -45,7 +62,7 @@ typedef enum {
     AUDIO_SERVICE_OK, AUDIO_SERVICE_FIELDS, AUDIO_SERVICE_CAPACITY,
     AUDIO_SERVICE_GEOMETRY, AUDIO_SERVICE_SOURCE_WINDOW, AUDIO_SERVICE_BURST,
     AUDIO_SERVICE_EVENT_MAP, AUDIO_SERVICE_SOURCE_SETUP, AUDIO_SERVICE_DELIVERY,
-    AUDIO_SERVICE_DEADLINE
+    AUDIO_SERVICE_DEADLINE,AUDIO_SERVICE_TIMING_UNKNOWN,AUDIO_SERVICE_PLAYOUT
 } audio_iob_service_reason;
 typedef struct { audio_iob_service_reason reason; uint8_t direction, sdu; } audio_iob_service_error;
 /* Bounded necessary service conditions for the declared continuous pattern.

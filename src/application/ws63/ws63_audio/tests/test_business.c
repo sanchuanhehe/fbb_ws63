@@ -57,7 +57,8 @@ int main(void)
     assert(p.direction[1].payload_bits_per_second==2304000);
     c=target();c.direction[0].period_us[0]=1000;c.direction[0].period_us[1]=10000;c.direction[0].preferred_period_us=10000;
     assert(audio_business_prepare(&c,&p,&e)==AUDIO_OK && p.direction[0].period[0].sdu_bytes==288 && p.direction[0].period[1].sdu_bytes==2880);
-    c=target();c.schema_version=2;unchanged(c,AUDIO_BUSINESS_BAD_VERSION);
+    c=target();c.schema_version=3;unchanged(c,AUDIO_BUSINESS_BAD_VERSION);
+    c=target();c.direction[0].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;unchanged(c,AUDIO_BUSINESS_BAD_VERSION);
     c=target();c.quality_locked=0;unchanged(c,AUDIO_BUSINESS_BAD_CONTRACT);
     c=target();c.required_bandwidth_mhz=3;unchanged(c,AUDIO_BUSINESS_BAD_CONTRACT);
     c=target();c.direction[0].enabled=c.direction[1].enabled=0;unchanged(c,AUDIO_BUSINESS_BAD_CONTRACT);
@@ -72,6 +73,13 @@ int main(void)
     c=target();c.direction[0].playout_target_us=c.direction[0].deadline_us;unchanged(c,AUDIO_BUSINESS_BAD_DEADLINE);
     c=target();size_t n=19;assert(audio_business_encode(&c,b,111,&n)==AUDIO_E_RESOURCE && n==19);
     assert(audio_business_prepare(NULL,&p,&e)==AUDIO_E_ARGUMENT);
+    c=target();c.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++)c.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+    uint8_t v2[AUDIO_BUSINESS_RECEIVE_CANONICAL_BYTES+1];memset(v2,0x71,sizeof(v2));size_t n2=0;
+    assert(audio_business_prepare(&c,&p,&e)==AUDIO_OK && p.normalized.direction[0].playout_origin==1);
+    assert(audio_business_encode(&c,v2,sizeof(v2),&n2)==AUDIO_OK && n2==120 && v2[n2]==0x71);
+    assert(v2[0]==2 && v2[60]==1 && v2[112]==1); /* header +48/52 byte directions */
+    c.direction[0].playout_origin=2;unchanged(c,AUDIO_BUSINESS_BAD_VERSION);
     /* Preparation must not widen the currently deployed PCM admission. */
     audio_pcm_format unsupported={48000,5000,1440,24,2,1,1};
     assert(audio_pcm_validate(&unsupported)==AUDIO_E_UNSUPPORTED);

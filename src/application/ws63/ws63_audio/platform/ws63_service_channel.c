@@ -775,6 +775,9 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
 #endif
     audio_business_contract *business=&s->radio_business;memset(business,0,sizeof(*business));
     business->schema_version=1;business->revision=s->work.epoch;business->quality_locked=1;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    business->schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+#endif
     business->security_required=AUDIO_WS63_MIC_BYTES?1u:0u;
     for(unsigned d=0;d<2;d++) {
         const audio_as_configuration *a=&s->work.ap[d];
@@ -786,6 +789,15 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
             .deadline_us=100000,.playout_target_us=(uint32_t)a->qos.buffer_ms*1000u,.burst_sdu_limit=1};
         in->source[d]=(audio_iob_business_source){.ready_phase_us=250,.submit_us=3000,.host_us=3000,
             .producer_cutoff_us=-1000}; /* declared/ideal-clock MODEL, no proof bits */
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+        business->direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+        /* Actual receive mode starts its cache at owned completion. Keep the
+         * unestablished complete/dispatch/consume/clock response intervals
+         * UNKNOWN. A finite sample maximum is not a certified upper bound;
+         * the new service model returns BUSY instead of treating zeros as
+         * measured/ideal inputs. This shadow path never installs or grants AUTO. */
+        in->source[d].timing_specified=0;
+#endif
     }
     r=ws63_radio_planner_review(planner,in,business);
     if(!planner->busy)goto unavailable;

@@ -10,7 +10,8 @@ static audio_result reject(audio_business_error *e,audio_business_reason reason,
 audio_result audio_business_prepare(const audio_business_contract *c,audio_business_plan *out,audio_business_error *e)
 {
     if(!c || !out)return reject(e,AUDIO_BUSINESS_BAD_CONTRACT,0,0,AUDIO_E_ARGUMENT);
-    if(c->schema_version!=AUDIO_BUSINESS_VERSION)return reject(e,AUDIO_BUSINESS_BAD_VERSION,0,0,AUDIO_E_UNSUPPORTED);
+    if(c->schema_version!=AUDIO_BUSINESS_VERSION && c->schema_version!=AUDIO_BUSINESS_RECEIVE_VERSION)
+        return reject(e,AUDIO_BUSINESS_BAD_VERSION,0,0,AUDIO_E_UNSUPPORTED);
     if(!c->revision || c->quality_locked!=1 || c->security_required>1 ||
        (c->required_bandwidth_mhz!=0 && c->required_bandwidth_mhz!=1 &&
         c->required_bandwidth_mhz!=2 && c->required_bandwidth_mhz!=4) ||
@@ -24,6 +25,9 @@ audio_result audio_business_prepare(const audio_business_contract *c,audio_busin
     for(unsigned d=0;d<2;d++) {
         const audio_business_direction *in=&c->direction[d];
         if(!in->enabled)continue;
+        if(in->playout_origin>AUDIO_PLAYOUT_FROM_COMPLETION ||
+           (c->schema_version==AUDIO_BUSINESS_VERSION && in->playout_origin!=AUDIO_PLAYOUT_FROM_DELIVERY))
+            return reject(e,AUDIO_BUSINESS_BAD_VERSION,d,0,AUDIO_E_UNSUPPORTED);
         if(!in->sample_rate_hz || (in->valid_bits!=16 && in->valid_bits!=24 && in->valid_bits!=32) ||
            !in->channels || in->channels>8 || in->signed_samples!=1 || in->little_endian!=1)
             return reject(e,AUDIO_BUSINESS_BAD_FORMAT,d,0,AUDIO_E_UNSUPPORTED);
@@ -66,7 +70,9 @@ static void put32(uint8_t **p,uint32_t v)
 audio_result audio_business_encode(const audio_business_contract *c,uint8_t *out,size_t capacity,size_t *length)
 {
     if(!out || !length)return AUDIO_E_ARGUMENT;
-    if(capacity<AUDIO_BUSINESS_CANONICAL_BYTES)return AUDIO_E_RESOURCE;
+    size_t needed=c && c->schema_version==AUDIO_BUSINESS_RECEIVE_VERSION?
+        AUDIO_BUSINESS_RECEIVE_CANONICAL_BYTES:AUDIO_BUSINESS_CANONICAL_BYTES;
+    if(capacity<needed)return AUDIO_E_RESOURCE;
     audio_business_plan p;
     audio_result r=audio_business_prepare(c,&p,NULL);if(r!=AUDIO_OK)return r;
     uint8_t *b=out;const audio_business_contract *n=&p.normalized;
@@ -80,6 +86,7 @@ audio_result audio_business_encode(const audio_business_contract *c,uint8_t *out
         put32(&b,f->deadline_us);put32(&b,f->playout_target_us);put32(&b,f->interruption_budget_us);
         put32(&b,f->burst_sdu_limit);
         for(unsigned i=0;i<AUDIO_BUSINESS_PERIODS;i++)put32(&b,f->period_us[i]);
+        if(n->schema_version==AUDIO_BUSINESS_RECEIVE_VERSION)put32(&b,f->playout_origin);
     }
     /* 12 byte header +2*48 byte direction, four reserved trailing bytes. */
     put32(&b,0);*length=(size_t)(b-out);return AUDIO_OK;

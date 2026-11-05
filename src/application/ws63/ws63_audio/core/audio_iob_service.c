@@ -9,7 +9,7 @@ static audio_result reject(audio_iob_service_error *error,audio_iob_service_reas
     return result;
 }
 static void frame(const audio_iob_service_request *r,const audio_iob_periodic_budget *b,
-    unsigned direction,unsigned sdu,audio_iob_sdu_service *out)
+    unsigned direction,unsigned sdu,int64_t completion_phase,audio_iob_sdu_service *out)
 {
     const audio_iob_wire *w=r->wire;const audio_iob_service_policy *p=&r->direction[direction];
     uint32_t period=direction?w->second_period_us:w->first_period_us;
@@ -18,7 +18,8 @@ static void frame(const audio_iob_service_request *r,const audio_iob_periodic_bu
     int64_t delivery=(int64_t)b->delivery_offset_us+(int64_t)sdu*period;
     int64_t end=(int64_t)p->new_event[last]*w->event_interval*125u+
         (direction?(int64_t)w->first_max_time*125u:0)+r->frame_us[direction];
-    int64_t consume=delivery+p->sink_delay_us;
+    int64_t consume=delivery+(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION?
+        completion_phase+p->receive_buffer_us+p->consume_response_us:p->sink_delay_us);
     /* Encoded maxima and32bit policy values keep every signed intermediate
      * within int64. Rejected negative durations are not narrowed to unsigned. */
     *out=(audio_iob_sdu_service){.ready_earliest_us=ready-p->source_jitter_us,
@@ -27,6 +28,28 @@ static void frame(const audio_iob_service_request *r,const audio_iob_periodic_bu
         .last_event=p->new_event[last]};
     if(consume>=out->ready_earliest_us)
         out->ready_to_consume_bound_us=(uint64_t)(consume-out->ready_earliest_us)+p->clock_error_us;
+}
+static void phases(const audio_iob_service_request *r,const audio_iob_periodic_budget *b,
+    unsigned d,int64_t *early,int64_t *late)
+{
+    const audio_iob_service_policy *p=&r->direction[d];const audio_iob_wire *w=r->wire;
+    *early=*late=0;if(p->playout_origin!=AUDIO_PLAYOUT_FROM_COMPLETION)return;
+    uint32_t period=d?w->second_period_us:w->first_period_us;
+    for(unsigned s=0;s<b->sdus_per_group;s++) {
+        unsigned last=(s+1u)*b->pdus_per_sdu-1u;
+        int64_t delivery=(int64_t)b->delivery_offset_us+(int64_t)s*period;
+        int64_t start=(int64_t)p->new_event[last]*w->event_interval*125u+
+            (d?(int64_t)w->first_max_time*125u:0);
+        /* The full conservative PHY time is an UPPER end, never a lower RF
+         * completion bound. Earliest before-append is no earlier than the last
+         * fragment's opportunity start. The common envelope covers any first
+         * valid/rebuffer SDU in the batch and all later absolute sequence steps.
+         * Only declared NEW opportunities are modeled; unassigned retries are
+         * not manufactured. Native/nonce/update/clock proofs remain separate. */
+        int64_t lo=start-delivery,hi=start+r->frame_us[d]+p->host_bound_us-delivery;
+        if(!s || lo<*early)*early=lo;
+        if(!s || hi>*late)*late=hi;
+    }
 }
 
 audio_result audio_iob_service_measure(const audio_iob_service_request *r,
@@ -73,7 +96,17 @@ audio_result audio_iob_service_measure(const audio_iob_service_request *r,
             if(p->new_event[k]>=w->events || (k && p->new_event[k]<=p->new_event[k-1u]))
                 return reject(error,AUDIO_SERVICE_EVENT_MAP,d,k/b->pdus_per_sdu,AUDIO_E_DATA);
         }
-        audio_iob_sdu_service last;frame(r,b,d,b->sdus_per_group-1u,&last);
+        if(p->playout_origin>AUDIO_PLAYOUT_FROM_COMPLETION || (p->timing_specified&~AUDIO_SERVICE_RX_ALL))
+            return reject(error,AUDIO_SERVICE_FIELDS,d,0,AUDIO_E_DATA);
+        if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION) {
+            if(!p->receive_buffer_us || p->sink_delay_us)
+                return reject(error,AUDIO_SERVICE_FIELDS,d,0,AUDIO_E_DATA);
+            if(p->timing_specified!=AUDIO_SERVICE_RX_ALL)
+                return reject(error,AUDIO_SERVICE_TIMING_UNKNOWN,d,0,AUDIO_E_BUSY);
+        } else if(p->receive_buffer_us || p->delivery_response_us || p->consume_response_us || p->timing_specified)
+            return reject(error,AUDIO_SERVICE_FIELDS,d,0,AUDIO_E_DATA);
+        int64_t earliest,latest;phases(r,b,d,&earliest,&latest);
+        audio_iob_sdu_service last;frame(r,b,d,b->sdus_per_group-1u,latest,&last);
         if(last.ready_latest_us+p->submit_bound_us>p->producer_cutoff_us)
             return reject(error,AUDIO_SERVICE_SOURCE_SETUP,d,b->sdus_per_group-1u,AUDIO_E_TIMEOUT);
         int64_t first_start=(int64_t)p->new_event[0]*w->event_interval*125u+
@@ -81,9 +114,13 @@ audio_result audio_iob_service_measure(const audio_iob_service_request *r,
         if(p->producer_cutoff_us>first_start)
             return reject(error,AUDIO_SERVICE_EVENT_MAP,d,0,AUDIO_E_DATA);
         for(unsigned s=0;s<b->sdus_per_group;s++) {
-            audio_iob_sdu_service f;frame(r,b,d,s,&f);
+            audio_iob_sdu_service f;frame(r,b,d,s,latest,&f);
             if(f.radio_end_us+p->host_bound_us+p->clock_error_us>f.delivery_us)
                 return reject(error,AUDIO_SERVICE_DELIVERY,d,s,AUDIO_E_TIMEOUT);
+            if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION &&
+               f.delivery_us+p->delivery_response_us+p->clock_error_us>=
+                   f.delivery_us+earliest+p->receive_buffer_us)
+                return reject(error,AUDIO_SERVICE_PLAYOUT,d,s,AUDIO_E_TIMEOUT);
             if(f.consume_us<f.ready_earliest_us || f.ready_to_consume_bound_us>p->deadline_us)
                 return reject(error,AUDIO_SERVICE_DEADLINE,d,s,AUDIO_E_TIMEOUT);
             if(f.ready_to_consume_bound_us>maximum[d])maximum[d]=f.ready_to_consume_bound_us;
@@ -98,7 +135,8 @@ audio_result audio_iob_service_measure(const audio_iob_service_request *r,
         v->fragments=b->pdus_per_sdu;v->new_pdus=b->required_new_pdus;
         v->batch_payload_bytes=(uint32_t)b->sdus_per_group*(d?w->second_sdu:w->first_sdu);
         v->delivery_offset_us=b->delivery_offset_us;
-        for(unsigned s=0;s<v->sdus;s++)frame(r,b,d,s,&v->sdu[s]);
+        phases(r,b,d,&v->completion_phase_min_us,&v->completion_phase_max_us);
+        for(unsigned s=0;s<v->sdus;s++)frame(r,b,d,s,v->completion_phase_max_us,&v->sdu[s]);
     }
     if(error)*error=(audio_iob_service_error){AUDIO_SERVICE_OK,0,0};
     return AUDIO_OK;

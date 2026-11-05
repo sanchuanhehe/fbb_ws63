@@ -134,5 +134,17 @@ int main(void)
         state.budget.wire.first_sdu==1440 && state.budget.wire.second_sdu==320 && r->decision==AUDIO_ADMIT_PEER);
     setup(0);input.limits.buffer_bytes=1450;run();assert(!state.records[0].rows[1].feasible);
 #endif
+    setup(0);business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++)business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+    run();ws63_radio_review_row *timed=&state.records[0].rows[state.records[0].count-1u];
+    assert(timed->model_result==AUDIO_E_BUSY && timed->error.stage==AUDIO_BUSINESS_BUDGET_SERVICE &&
+        timed->error.service.reason==AUDIO_SERVICE_TIMING_UNKNOWN && timed->decision==AUDIO_ADMIT_UNKNOWN && !timed->feasible);
+    for(unsigned d=0;d<2;d++) {
+        input.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;
+        input.source[d].delivery_response_us=100;input.source[d].consume_response_us=250;
+    }
+    input.snapshot.configuration_epoch++;run();timed=&state.records[1].rows[state.records[1].count-1u];
+    assert(timed->model_result==AUDIO_OK && timed->feasible && timed->completion_phase_min_us[0]<0 &&
+        timed->quote.ready_to_consume_bound_us[0]<73750 && !state.records[1].execution_authorized);
     puts("Host-owned conditional business review: MODEL ONLY; no admission, RF, AUTO or switch acceptance");return 0;
 }

@@ -11,13 +11,13 @@ from wake_budget_evidence import _body, _sites, logical_tail_sites
 
 
 def linked_business_review(assembly,build=None,version=2):
-    if type(version) is not int or version not in (2,3):raise ValueError('explicit link review version')
+    if type(version) is not int or version not in (2,3,4):raise ValueError('explicit link review version')
     names = ('work_open', 'review_business', 'ws63_native_tx_capacity_get',
              'ws63_radio_planner_review', 'audio_radio_review', 'evaluate',
              'ws63_radio_candidate_query', 'audio_iob_business_measure',
              'ws63_radio_planner_finish', 'radio_review_report', 'radio_review_wire',
              'audio_iob_tx_lease_measure', 'audio_iob_resource_measure', 'radio_lease_report')
-    if version==3:names+=('audio_iob_rx_lease_measure','radio_rx_lease_report','radio_rx_pool_report')
+    if version>=3:names+=('audio_iob_rx_lease_measure','radio_rx_lease_report','radio_rx_pool_report')
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -40,7 +40,7 @@ def linked_business_review(assembly,build=None,version=2):
         separate_native_public_pools=len(pools) == 2,
         frozen_lease_report=edge('radio_review_report', 'radio_lease_report'))
     rx_pool_thunks=[]
-    if version==3:
+    if version>=3:
         rx_pools,rx_pool_thunks=logical_tail_sites(bodies['audio_iob_rx_lease_measure'],'audio_iob_resource_measure')
         reports,_=logical_tail_sites(bodies['radio_rx_lease_report'],'radio_rx_pool_report')
         checks.update(actual_rx_cross_group_query=edge('ws63_radio_candidate_query','audio_iob_rx_lease_measure'),
@@ -54,7 +54,7 @@ def linked_business_review(assembly,build=None,version=2):
             'audio_radio_review', 'evaluate', 'audio_iob_business_measure',
             'ws63_radio_planner_finish', 'ws63_native_tx_capacity_get',
             'audio_iob_tx_lease_measure', 'audio_iob_resource_measure')
-    if version==3:pure+=('audio_iob_rx_lease_measure',)
+    if version>=3:pure+=('audio_iob_rx_lease_measure',)
     checks['selected_budget_bodies_no_install_alloc_print_enqueue'] = all(
         not forbidden.search(arg) for name in pure for _, _, arg in bodies[name])
     if not all(checks.values()):
@@ -158,16 +158,30 @@ def calculate(wire, resource, business, candidate):
             phase < resource['parent_busy']*125+advance+resource['guard_before'] or
             phase+occupied+resource['guard_after']>parent):
             raise ValueError('slot/parent phase/guard capacity')
-        bounds=[]
+        for d in range(2):
+            b=business[d ^ first]
+            if b.get('origin',0)==1 and b.get('specified',0)!=15:
+                return dict(timing_unknown=True,direction=d,service_reason=10)
+        bounds=[];phases={}
         for d,prefix in enumerate(('first_','second_')):
             b=business[d ^ first]; period=periods[d]; count=counts[d]; fragment=fragments[d]
             source_span=(count-1)*period+resource['reference_us']
+            phase_lo=phase_hi=0
+            if b.get('origin',0)==1:
+                starts=[((s+1)*fragment-1)*event*125+(ticks[0]*125 if d else 0) for s in range(count)]
+                targets=[resource['anchor_us']+(wire[prefix+'flush']-1)*group+s*period for s in range(count)]
+                phase_lo=min(a-t for a,t in zip(starts,targets))
+                phase_hi=max(a+airtime[d]+resource['host_bound_us']-t for a,t in zip(starts,targets))
+                phases['min'+str(d)+'_us']=phase_lo;phases['max'+str(d)+'_us']=phase_hi
             maximum=0
             for s in range(count):
                 ready=-source_span+resource['ready_phase_us']+s*period
                 delivery=resource['anchor_us']+(wire[prefix+'flush']-1)*group+s*period
                 radio_end=((s+1)*fragment-1)*event*125+(ticks[0]*125 if d else 0)+airtime[d]
-                bound=delivery+b['sink_us']-ready+resource['jitter_us']+resource['clock_error_us']
+                consume=delivery+b['sink_us']+(phase_hi+b['consume_response_us'] if b.get('origin',0)==1 else 0)
+                bound=consume-ready+resource['jitter_us']+resource['clock_error_us']
+                if b.get('origin',0)==1 and b['delivery_response_us']+resource['clock_error_us']>=phase_lo+b['sink_us']:
+                    raise ValueError('formal callback reaches earliest playback too late')
                 if (ready+resource['jitter_us']+resource['source_bound_us']>resource['cutoff_us'] or
                     radio_end+resource['host_bound_us']+resource['clock_error_us']>delivery or
                     not 0<bound<=b['deadline_us']):
@@ -176,11 +190,13 @@ def calculate(wire, resource, business, candidate):
             bounds.append(maximum)
         # Quote lengths and deadlines are in logical localTX/RX order; slot and
         # frame arrays remain radio first/second. This matters on the T role.
-        return dict(period0=periods[first],period1=periods[1-first],bytes0=sizes[first],bytes1=sizes[1-first],
+        result=dict(period0=periods[first],period1=periods[1-first],bytes0=sizes[first],bytes1=sizes[1-first],
             frame0_us=airtime[0],frame1_us=airtime[1],first=ticks[0],second=ticks[1],event=event,nse=nse,
             bn0=counts[0]*fragments[0],bn1=counts[1]*fragments[1],
             reserve_us=occupied+advance+resource['parent_busy']*125+resource['guard_before']+resource['guard_after'],
             horizon_us=group,bound0_us=bounds[first],bound1_us=bounds[1-first])
+        if phases:result['completion_phases']=phases
+        return result
     except (ValueError,ZeroDivisionError):
         return None
 
@@ -235,7 +251,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
         if len(scope_rows)!=1:raise ValueError('one review scope required')
         scope=scope_rows[0]
-        checks['bounded_host_owner']=scope['version'] in (1,2,3) and (version is None or scope['version']==version) and scope['parent']==parent and 0<scope['samples']<=4 and (
+        checks['bounded_host_owner']=scope['version'] in (1,2,3,4) and (version is None or scope['version']==version) and scope['parent']==parent and 0<scope['samples']<=4 and (
             scope['reviews']==scope['samples']+scope['omitted'] and scope['samples']==min(4,scope['reviews']) and
             scope['unavailable']==scope['input_error']==scope['busy']==scope['bounds_verified']==scope['execute']==scope['irq']==0)
         records=ctrl_rows(data,'RADIO_REVIEW','slot parent epoch revision resource result fresh reference start_us end_us until_us candidates selected execute irq')
@@ -246,11 +262,24 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         leases=ctrl_rows(data,'RADIO_TX_LEASE',LEASE_FIELDS)
         rx_leases=ctrl_rows(data,'RADIO_RX_LEASE',RX_LEASE_FIELDS)
         rx_pools=ctrl_rows(data,'RADIO_RX_POOL',RX_POOL_FIELDS)
+        timing_inputs=ctrl_rows(data,'RADIO_TIMING_INPUT','slot direction origin specified complete_bound_us delivery_response_us consume_response_us clock_error_us irq')
+        timing_results=ctrl_rows(data,'RADIO_TIMING_RESULT','slot candidate valid reason direction sdu min0_us max0_us min1_us max1_us irq')
+        if scope['version']<4 and (timing_inputs or timing_results):raise ValueError('older review cannot reinterpret receive-origin times')
+        if scope['version']==4:
+            if ([(v['slot'],v['direction']) for v in timing_inputs]!=[(v['slot'],v['direction']) for v in businesses] or
+                [(v['slot'],v['candidate']) for v in timing_results]!=[(v['slot'],v['candidate']) for v in rows]):
+                raise ValueError('missing/duplicate/out-of-order receive timing records')
+            businesses=ctrl_rows(data,'RADIO_BUSINESS','slot direction enabled rate bits channels periods p0 p1 p2 p3 deadline_us sink_us bandwidth security schema origin irq')
+            for b,t in zip(businesses,timing_inputs):
+                if b['schema']!=2 or b['origin']!=t['origin'] or t['origin']!=1 or t['specified']&~15 or t['irq'] or any(
+                    not 0<=t[k]<2**32 for k in ('specified','complete_bound_us','delivery_response_us','consume_response_us','clock_error_us')):
+                    raise ValueError('explicit versioned receive-origin policy required')
+                b.update(specified=t['specified'],delivery_response_us=t['delivery_response_us'],consume_response_us=t['consume_response_us'])
         if scope['version']==1 and leases:raise ValueError('v1 cannot silently contain v2 lease results')
-        if scope['version'] in (2,3) and [(v['slot'],v['candidate']) for v in leases]!=[(v['slot'],v['candidate']) for v in rows]:
+        if scope['version'] in (2,3,4) and [(v['slot'],v['candidate']) for v in leases]!=[(v['slot'],v['candidate']) for v in rows]:
             raise ValueError('missing/duplicate/out-of-order cross-group lease results')
-        if scope['version']!=3 and (rx_leases or rx_pools):raise ValueError('older review cannot silently contain v3 RX results')
-        if scope['version']==3 and ([(v['slot'],v['candidate']) for v in rx_leases]!=[(v['slot'],v['candidate']) for v in rows] or
+        if scope['version']<3 and (rx_leases or rx_pools):raise ValueError('older review cannot silently contain v3 RX results')
+        if scope['version']>=3 and ([(v['slot'],v['candidate']) for v in rx_leases]!=[(v['slot'],v['candidate']) for v in rows] or
             [(v['slot'],v['candidate'],v['layer']) for v in rx_pools]!=[(v['slot'],v['candidate'],d) for v in rows for d in range(3)]):
             raise ValueError('missing/duplicate/out-of-order RX lease or layer records')
         n=scope['samples']
@@ -275,15 +304,18 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
             b=[v for v in businesses if v['slot']==slot]
             if [v['direction'] for v in b]!=[0,1] or any(v['irq'] for v in b):
                 raise ValueError('business direction records')
+            if scope['version']==4 and any(v['complete_bound_us']!=resource['host_bound_us'] or
+                v['clock_error_us']!=resource['clock_error_us'] for v in timing_inputs if v['slot']==slot):
+                raise ValueError('timing inputs disagree with the same owned resource snapshot')
             candidates=[v for v in rows if v['slot']==slot]
             if [v['candidate'] for v in candidates]!=list(range(1,r['candidates']+1)) or not 1<=r['candidates']<=2:
                 raise ValueError('catalog candidate identity')
             for c in candidates:
                 lease=None;rx_lease=None
-                if scope['version'] in (2,3):
+                if scope['version'] in (2,3,4):
                     record=next(v for v in leases if v['slot']==slot and v['candidate']==c['candidate'])
                     lease=lease_observation(record,c,resource)
-                if scope['version']==3:
+                if scope['version']>=3:
                     record=next(v for v in rx_leases if v['slot']==slot and v['candidate']==c['candidate'])
                     pools=[v for v in rx_pools if v['slot']==slot and v['candidate']==c['candidate']]
                     rx_lease=rx_lease_observation(record,pools,c,resource)
@@ -294,10 +326,28 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                     if c['feasible'] or c['model']==0:raise ValueError('unevaluated candidate reported feasible')
                     continue
                 expected=calculate(wire,resource,b,c['candidate'])
+                timing=None
+                if scope['version']==4:
+                    timing=next(v for v in timing_results if v['slot']==slot and v['candidate']==c['candidate'])
+                    if (timing['irq'] or timing['valid']!=c['feasible'] or not 0<=timing['reason']<=11 or
+                        timing['direction'] not in (0,1) or not 0<=timing['sdu']<15 or
+                        any(not -(2**63)<=timing[k]<2**63 for k in ('min0_us','max0_us','min1_us','max1_us')) or
+                        not timing['valid'] and any(timing[k] for k in ('min0_us','max0_us','min1_us','max1_us'))):
+                        raise ValueError('malformed or invented completion phase witness')
+                    if expected and expected.get('timing_unknown'):
+                        if (c['feasible'] or c['model']!=-4 or c['stage']!=7 or c['decision']!=10 or
+                            not c['reasons']&(1<<10) or timing['reason']!=10 or timing['direction']!=expected['direction'] or timing['sdu']):
+                            raise ValueError('unspecified Host/clock response must remain UNKNOWN')
+                        samples.append(dict(slot=slot,candidate=c['candidate'],model_feasible=False,
+                            timing_unknown=True,recomputed=expected,record=c,lease=lease,rx_lease=rx_lease,timing=timing))
+                        continue
                 if bool(expected)!=bool(c['feasible']) or (c['model']==0)!=bool(expected):
                     raise ValueError('independent model feasibility mismatch')
                 if expected:
-                    if any(c[k]!=v for k,v in expected.items()):raise ValueError('independent full budget mismatch')
+                    if any(c[k]!=v for k,v in expected.items() if k!='completion_phases'):raise ValueError('independent full budget mismatch')
+                    if 'completion_phases' in expected and (not timing or timing['reason'] or
+                        any(timing[k]!=v for k,v in expected['completion_phases'].items())):
+                        raise ValueError('independent absolute completion-axis envelope mismatch')
                     decision=10
                     if expected['nse']!=1 or expected['bn0']!=1 or expected['bn1']!=1:decision=2
                     elif expected['bytes0']>resource['tx_max']:decision=8
@@ -311,11 +361,11 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 elif c['decision'] not in (6,7,8,11) or not c['reasons'] & (1<<c['decision']):
                     raise ValueError('missing capacity/deadline/resource rejection')
                 samples.append(dict(slot=slot,candidate=c['candidate'],model_feasible=bool(expected),
-                    recomputed=expected,record=c,lease=lease,rx_lease=rx_lease))
+                    recomputed=expected,record=c,lease=lease,rx_lease=rx_lease,timing=timing))
         checks['lifetime_max_covers_prefix']=scope['max_us']>=max_time and (scope['omitted']>0 or scope['max_us']==max_time)
         checks['independent_full_budget']=True
-        if scope['version'] in (2,3):checks['explicit_unknown_cross_group_bounds']=True
-        if scope['version']==3:checks['three_rx_layers_keep_unknown_bounds']=True
+        if scope['version'] in (2,3,4):checks['explicit_unknown_cross_group_bounds']=True
+        if scope['version']>=3:checks['three_rx_layers_keep_unknown_bounds']=True
     except (ValueError,KeyError,TypeError,OverflowError) as error:
         errors.append(str(error))
     return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
@@ -337,7 +387,7 @@ def main():
         boards={}
         for serial,build in expected.items():
             version=build.get('radio_business_review_version')
-            if type(version) is not int or version not in (1,2,3):raise ValueError('explicit review revision required')
+            if type(version) is not int or version not in (1,2,3,4):raise ValueError('explicit review revision required')
             role=build['node']-1;data,provenance=campaign_child_epoch(args.run/(serial+'.uart.bin'),campaign,role)
             observed=phy['boards'][serial]
             if observed['provenance']!=provenance or observed['register_observation_pass'] is not True:
