@@ -81,6 +81,12 @@ typedef struct {
     audio_result result,reference_result;
     uint32_t used,credits;
 } source_reject_sample;
+#ifdef WS63_AUDIO_PCM_DUE_SERVICE
+typedef struct {
+    uint32_t checks,runs,busy,errors;
+    uint64_t maximum_us;
+} pcm_due_stats;
+#endif
 typedef struct {
     audio_context *context;
     audio_pcm_format format;
@@ -101,8 +107,12 @@ typedef struct {
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
-    uint32_t due_checks,due_runs,due_busy,due_errors;
-    uint64_t due_max_us;
+    pcm_due_stats due;
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+    pcm_due_stats after_due;
+    uint64_t after_maximum_us;
+    uint32_t after_calls,after_rearms,after_cancels,after_alignment_waits;
+#endif
 #endif
     /* One RX and one consume record per endpoint lifetime, copied into the
      * existing retired report. No pointers, heap, ISR work or live printing. */
@@ -586,7 +596,13 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     report_bad_pcm(e,prefix);
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
     osal_printk("[%s] DUE_SERVICE generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu stage=%u irq=0\r\n",
-        prefix,e->trace_generation,e->due_checks,e->due_runs,e->due_busy,e->due_errors,(unsigned long long)e->due_max_us,(unsigned)WS63_AUDIO_PCM_DUE_ENTRY);
+        prefix,e->trace_generation,e->due.checks,e->due.runs,e->due.busy,e->due.errors,(unsigned long long)e->due.maximum_us,(unsigned)WS63_AUDIO_PCM_DUE_ENTRY);
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+    osal_printk("[%s] DUE_AFTER_SOURCE version=1 generation=%u calls=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu total_max_us=%llu rearms=%u cancels=%u alignment_waits=%u irq=0\r\n",
+        prefix,e->trace_generation,e->after_calls,e->after_due.checks,e->after_due.runs,e->after_due.busy,
+        e->after_due.errors,(unsigned long long)e->after_due.maximum_us,(unsigned long long)e->after_maximum_us,
+        e->after_rearms,e->after_cancels,e->after_alignment_waits);
+#endif
 #endif
     osal_printk("[%s] PLAYOUT_CLOCK observations=%llu ignored=%llu advance_us=%llu delay_us=%llu scope=local-phase-only irq=0\r\n",prefix,
         (unsigned long long)stats->playout_observations,(unsigned long long)stats->playout_ignored,
@@ -1074,14 +1090,14 @@ int audio_pcm_endpoint_poll(void)
     endpoint.busy=1;int result=pcm_endpoint_poll_owned();endpoint.busy=0;return result;
 }
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
-audio_result audio_pcm_endpoint_service_due(void)
+static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *stats)
 {
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
     if(endpoint.phase!=STREAM || endpoint.fault || endpoint.stop_requested ||
        audio_get_state(endpoint.context)!=AUDIO_STREAMING)return AUDIO_OK;
-    if(endpoint.due_checks==UINT32_MAX)return AUDIO_E_RESOURCE;
-    ++endpoint.due_checks;
+    if(stats->checks==UINT32_MAX)return AUDIO_E_RESOURCE;
+    ++stats->checks;
     uint64_t due=0,now=uapi_tcxo_get_us();
     if(!now)return AUDIO_E_DATA;
     r=audio_ws63_host_next_receive(endpoint.tx.generation,&due);
@@ -1102,13 +1118,13 @@ audio_result audio_pcm_endpoint_service_due(void)
     /* A held RX may already be due at entry, or become due during source work.
      * Retain the full normal channel
      * checks (parent, sync, STOP/RELEASE, retirement), not a raw RX bypass. */
-    endpoint.busy=1;++endpoint.due_runs;
+    endpoint.busy=1;++stats->runs;
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
     r=audio_service_session_channel_poll_due(endpoint.tx.generation);
 #else
     r=audio_service_session_channel_poll();
 #endif
-    if(r==AUDIO_E_BUSY){++endpoint.due_busy;r=AUDIO_OK;}
+    if(r==AUDIO_E_BUSY){++stats->busy;r=AUDIO_OK;}
     if(r==AUDIO_OK)r=audio_ws63_host_poll();
     if(r==AUDIO_OK && endpoint.fault)r=endpoint.fault;
 #if !WS63_AUDIO_PCM_DUE_ENTRY
@@ -1121,9 +1137,46 @@ audio_result audio_pcm_endpoint_service_due(void)
      * endpoint poll later in this callback owns rearm, including STOP/cancel;
      * do not arm against the old trace origin or retry source generation here. */
     uint64_t end=uapi_tcxo_get_us();
-    if(!now || end<now)r=AUDIO_E_DATA;
-    else if(end-now>endpoint.due_max_us)endpoint.due_max_us=end-now;
-    if(r!=AUDIO_OK){++endpoint.due_errors;endpoint.fault=r;}
+    if(!end || end<now){if(r==AUDIO_OK)r=AUDIO_E_DATA;}
+    else if(end-now>stats->maximum_us)stats->maximum_us=end-now;
+    if(r!=AUDIO_OK){++stats->errors;endpoint.fault=r;}
     endpoint.busy=0;return r;
 }
+audio_result audio_pcm_endpoint_service_due(void)
+{ return endpoint_due_pass(&endpoint.due); }
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+audio_result audio_pcm_endpoint_service_after_source(void)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(endpoint.after_calls==UINT32_MAX)return AUDIO_E_RESOURCE;
+    uint64_t start=uapi_tcxo_get_us();if(!start)return AUDIO_E_DATA;
+    ++endpoint.after_calls;
+    uint32_t ran=endpoint.after_due.runs;
+    r=endpoint_due_pass(&endpoint.after_due);
+    if(r!=AUDIO_OK && !endpoint.fault){++endpoint.after_due.errors;endpoint.fault=r;}
+    if(r==AUDIO_OK) {
+        endpoint.busy=1;
+        if(endpoint.phase!=STREAM || endpoint.stop_requested ||
+           audio_get_state(endpoint.context)!=AUDIO_STREAMING) {
+            r=ws63_native_deadline_cancel();if(r==AUDIO_OK)++endpoint.after_cancels;
+        } else if(endpoint.after_due.runs!=ran) {
+            if(endpoint.source_alignment_pending)++endpoint.after_alignment_waits;
+            else {
+                uint64_t offset=(uint64_t)endpoint.next*endpoint.format.interval_us;
+                if(offset>UINT64_MAX-endpoint.origin)r=AUDIO_E_RESOURCE;
+                else r=arm_stream_deadline(endpoint.origin+offset);
+                if(r==AUDIO_OK)++endpoint.after_rearms;
+            }
+        }
+        if(r!=AUDIO_OK){++endpoint.after_due.errors;endpoint.fault=r;}
+        endpoint.busy=0;
+    }
+    uint64_t end=uapi_tcxo_get_us();
+    if(!end || end<start) {
+        if(r==AUDIO_OK){++endpoint.after_due.errors;endpoint.fault=AUDIO_E_DATA;r=AUDIO_E_DATA;}
+    } else if(end-start>endpoint.after_maximum_us)endpoint.after_maximum_us=end-start;
+    return r;
+}
+#endif
 #endif

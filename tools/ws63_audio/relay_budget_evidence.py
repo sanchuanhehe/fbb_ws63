@@ -52,19 +52,55 @@ def linked_relay_budget(assembly,kernel_context=False):
         checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)
 
 
-def linked_due_service(assembly,stage='tail',priority=False,build=None):
+def due_service_bodies(assembly,build=None,after_source=False,need_endpoint=True):
+    """Follow the actual called common worker, keeping old direct images.
+
+    Production selects exact ELF FUNC ranges/addresses; headings-only reading
+    is retained solely for synthetic fixtures and old offline tests.
+    """
+    names=('audio_pcm_endpoint_service_due','ws63_audio_control_poll')
+    if need_endpoint:names+=('pcm_endpoint_poll_owned',)
+    if after_source:names+=('audio_pcm_endpoint_service_after_source',)
+    selected=None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        layout=image_layout(build)
+        helpers=[f['name'] for f in layout['functions'] if f['name'].startswith('endpoint_due_pass')]
+        selected=selected_functions(layout,assembly,(*names,*helpers))
+        bodies={n:v['instructions'] for n,v in selected.items()}
+    else:
+        helpers=re.findall(r'^[0-9a-f]+ <(endpoint_due_pass[^>]*)>:',assembly,re.M)
+        bodies={n:_body(assembly,n) for n in (*names,*helpers)}
+    # Real returns may precede a trailing inline data/format region.
+    if selected is None:
+        for n,body in bodies.items():
+            bodies[n]=[i for i in body if _reachable(body,body[0][0],i[0],set())] if body else []
+    wrapper=bodies['audio_pcm_endpoint_service_due']
+    called=[h for h in helpers if _sites(wrapper,h)]
+    if len(called)>1:raise ValueError('ambiguous actual due worker')
+    helper=called[0] if called else None
+    if selected and helper:
+        target=selected[helper]['address']
+        for _,op,arg in wrapper:
+            if op in ('jal','jal16','j','j16','call','tail') and re.search('<'+re.escape(helper)+'>$',arg):
+                m=re.search(r'(?:^|,)([0-9a-f]+) <',arg)
+                if not m or int(m[1],16)!=target:raise ValueError('due worker address mismatch')
+    return bodies,helper,selected
+
+
+def linked_due_service(assembly,stage='tail',priority=False,build=None,after_source=False):
     if stage not in ('tail','entry'):raise ValueError('explicit due service stage required')
     if type(priority) is not bool or priority and stage!='entry':raise ValueError('held priority requires entry')
-    tail=_body(assembly,'audio_pcm_endpoint_service_due');control=_body(assembly,'ws63_audio_control_poll')
-    # This last text function can precede inline rodata before the next symbol.
-    # Only instruction addresses reachable from its entry count as code. A
-    # linear objdump scan would misread format bytes as calls/indirect jumps.
-    tail=[i for i in tail if _reachable(tail,tail[0][0],i[0],set())]
+    if type(after_source) is not bool or after_source and not priority:raise ValueError('after-source requires held priority')
+    bodies,helper,selected=due_service_bodies(assembly,build,after_source,stage=='entry')
+    wrapper=bodies['audio_pcm_endpoint_service_due'];control=bodies['ws63_audio_control_poll']
+    tail=bodies[helper] if helper else wrapper
     flush=_sites(control,'audio_ws63_host_flush_submissions');service=_sites(control,'audio_pcm_endpoint_service_due')
     channel=_sites(tail,'audio_service_session_channel_poll_due' if priority else 'audio_service_session_channel_poll');host=_sites(tail,'audio_ws63_host_poll');arm=_sites(tail,'arm_stream_deadline')
+    forbidden=lambda body:any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|source_pcm_frame|audio_submit|pcm_endpoint_poll_owned|audio_pcm_endpoint_poll>)[^>]*>',arg)
+        for _,op,arg in body)
     checks=dict(actual_due_query=bool(_sites(tail,'audio_ws63_host_next_receive')),
-        no_source_retry_or_print=not any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|source_pcm_frame|audio_submit|pcm_endpoint_poll_owned)[^>]*>',arg)
-            for _,op,arg in tail))
+        no_source_retry_or_print=not forbidden(tail) and not forbidden(wrapper))
     if stage=='tail':checks.update(
         after_actual_tx_dispatch=len(flush)==len(service)==1 and _reachable(control,flush[0],service[0],set()),
         normal_channel_then_core_then_rearm=len(channel)==len(host)==len(arm)==1 and
@@ -80,12 +116,34 @@ def linked_due_service(assembly,stage='tail',priority=False,build=None):
         checks.update(entry_before_bulk_polls=valid and _reachable(control,control[0][0],service[0],{p[0] for p in polls}) and
             all(_reachable(control,service[0],p[0],set()) and not _reachable(control,p[0],service[0],set()) for p in polls),
             normal_channel_then_core=len(channel)==len(host)==1 and _reachable(tail,channel[0],host[0],set()),
-            entry_does_not_rearm_source=len(arm)==0,
-            regular_endpoint_still_owns_rearm=bool(_sites(_body(assembly,'pcm_endpoint_poll_owned'),'arm_stream_deadline')))
+            entry_does_not_rearm_source=len(arm)==0 and not _sites(wrapper,'arm_stream_deadline'),
+            regular_endpoint_still_owns_rearm=bool(_sites(bodies['pcm_endpoint_poll_owned'],'arm_stream_deadline')))
+    after_calls=_sites(control,'audio_pcm_endpoint_service_after_source')
+    if not after_source and after_calls:raise ValueError('undeclared after-source pass')
+    after_checks=None
+    if after_source:
+        after=bodies['audio_pcm_endpoint_service_after_source']
+        source=_sites(control,'audio_pcm_endpoint_poll')
+        common=_sites(after,helper) if helper else []
+        if selected and helper:
+            for _,op,arg in after:
+                if op in ('jal','jal16','j','j16','call','tail') and re.search('<'+re.escape(helper)+'>$',arg):
+                    m=re.search(r'(?:^|,)([0-9a-f]+) <',arg)
+                    if not m or int(m[1],16)!=selected[helper]['address']:raise ValueError('after-source worker address mismatch')
+        after_checks=dict(same_actual_common_worker=bool(helper and len(_sites(wrapper,helper))==len(common)==1),
+            after_source_and_actual_flush=len(source)==len(flush)==len(after_calls)==1 and
+                _reachable(control,source[0],flush[0],set(after_calls)) and
+                _reachable(control,flush[0],after_calls[0],set(source)),
+            no_source_retry_or_print=not forbidden(after),
+            refresh_absolute_wake=bool(_sites(after,'arm_stream_deadline')),
+            stopped_state_can_cancel=bool(_sites(after,'ws63_native_deadline_cancel')))
+        if not all(after_checks.values()):raise ValueError('after-source link witness failed: '+repr(after_checks))
     if not all(checks.values()):raise ValueError('due service link witness failed: '+repr(checks))
     result=dict(scope='one linked normal channel/core '+stage+', not all paths or certified timing',checks=checks,full_acceptance=False)
     if stage=='entry':result['stage']='entry'
     if stage=='entry':result['controller_iob_poll_sites']=optional
+    if helper:result['common_worker']=dict(name=helper,entry_sites=_sites(wrapper,helper),selected=selected)
+    if after_source:result['after_source']=dict(checks=after_checks,sites=after_calls,full_acceptance=False)
     if priority:result['priority']=linked_due_priority(assembly,build)
     return result
 
@@ -152,14 +210,17 @@ def linked_channel_owned_start(assembly,build=None):
     return linked_channel_edge(assembly,'ws63_native_iob_start_owned',build)
 
 
-def due_priority_observation(data,parent,stream,due):
+def due_priority_observation(data,parent,stream,due,after=None):
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):raise ValueError('explicit parent/stream required')
     r=_row(data,'DUE_PRIORITY_SCOPE','version parent generation checks runs deferred delivered late incomplete errors irq','PCM')
-    valid=bool(r and r['version']==1 and r['parent']==parent and r['generation']==stream and
+    counts_valid=all(isinstance(v,dict) and all(type(v.get(k)) is int and 0<=v[k]<2**32 for k in ('runs','busy'))
+        for v in ([due]+([after] if after is not None else [])))
+    valid=bool(counts_valid and r and r['version']==1 and r['parent']==parent and r['generation']==stream and
         r['irq']==r['errors']==0 and r['checks']==r['runs']+r['deferred'] and
         0<r['checks']<2**32 and all(0<=r[k]<2**32 for k in ('runs','deferred','delivered','late','incomplete')) and
         r['delivered']+r['late']+r['incomplete']<=12*r['runs'] and
-        due and r['checks']==due['runs'] and r['deferred']==due['busy'])
+        due and r['checks']==due['runs']+(after['runs'] if after else 0) and
+        r['deferred']==due['busy']+(after['busy'] if after else 0))
     return dict(scope='actual held-RX priority calls and unchanged-deadline results; not PCM quality or future response bound',
         observation_pass=valid,record=r,exercised=bool(valid and r['runs']>0),full_acceptance=False)
 
@@ -174,6 +235,21 @@ def due_service_observation(data,stream,stage='tail'):
         (row.get('stage',0)==0 if stage=='tail' else type(row.get('stage')) is int and row['stage']==1))
     return dict(scope='bounded due-pass counters, not PCM quality or future budget proof',
         observation_pass=valid,record=row,exercised=bool(valid and row['runs']>0),full_acceptance=False)
+
+
+def due_after_source_observation(data,stream):
+    if type(stream) is not int or not 0<stream<2**32:raise ValueError('explicit after-source owner required')
+    r=_row(data,'DUE_AFTER_SOURCE','version generation calls checks runs busy errors max_us total_max_us rearms cancels alignment_waits irq','PCM')
+    counters=('calls','checks','runs','busy','errors','rearms','cancels','alignment_waits')
+    valid=bool(r and r['version']==1 and r['generation']==stream and r['irq']==r['errors']==0 and
+        all(type(r[k]) is int and 0<=r[k]<2**32 for k in counters) and
+        r['busy']<=r['runs']<=r['checks']<=r['calls'] and
+        r['rearms']+r['alignment_waits']+r['cancels']<=r['calls'] and
+        r['rearms']+r['alignment_waits']<=r['runs'] and 0<=r['max_us']<=r['total_max_us']<2**64 and
+        (r['max_us']>0 if r['runs'] else r['max_us']==0) and
+        (r['total_max_us']>0 if r['calls'] else r['total_max_us']==0))
+    return dict(scope='separate after-source due attempts/rearm/cancel counters; no PCM quality or future response bound',
+        observation_pass=valid,record=r,exercised=bool(valid and r['runs']>0),full_acceptance=False)
 
 
 def linked_rx_notification(assembly):

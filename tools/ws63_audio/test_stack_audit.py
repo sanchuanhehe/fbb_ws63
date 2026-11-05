@@ -1,10 +1,35 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths,resource_paths
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths,resource_paths,due_service_paths
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_due_shared_worker_uses_actual_clone_and_separate_rearm_frontier(self):
+        frames={'audio_pcm_endpoint_service_due':16,'audio_pcm_endpoint_service_after_source':48,
+            'endpoint_due_pass.constprop.0':64,'endpoint_due_pass.unused':2048,
+            'audio_service_session_channel_poll_due':0,'ws63_service_channel_poll_due':16,
+            'due_owned':48,'audio_periodic_poll_timed':64,'audio_ws63_host_poll':32,'audio_poll':112,
+            'arm_stream_deadline':96,'ws63_native_deadline_at':32,'ws63_native_deadline_cancel':16}
+        addresses={n:0x100+i*0x100 for i,n in enumerate(frames)}
+        links={'audio_pcm_endpoint_service_due':['endpoint_due_pass.constprop.0'],
+            'audio_pcm_endpoint_service_after_source':['endpoint_due_pass.constprop.0','arm_stream_deadline','ws63_native_deadline_cancel'],
+            'endpoint_due_pass.constprop.0':['audio_service_session_channel_poll_due','audio_ws63_host_poll'],
+            'audio_service_session_channel_poll_due':['ws63_service_channel_poll_due'],
+            'ws63_service_channel_poll_due':['due_owned'],'due_owned':['audio_periodic_poll_timed'],
+            'audio_ws63_host_poll':['audio_poll'],'arm_stream_deadline':['ws63_native_deadline_at']}
+        rows=[]
+        for n,frame in frames.items():
+            a=addresses[n];code=([(a,'push',f'{{ra}},-{frame}')] if frame else [(a,'nop','')])
+            code += [(a+2+i*4,'jal',f'ra,{addresses[t]:x} <{t}>') for i,t in enumerate(links.get(n,[]))]
+            rows.append(analyze_function(dict(name=n,address=a,size=64),code,set(addresses.values())))
+        paths=due_service_paths(rows)
+        self.assertEqual(paths['held_rx_due_delivery']['selected_path_reservation'],208)
+        self.assertEqual(paths['after_source_due_delivery']['selected_path_reservation'],240)
+        self.assertEqual(paths['after_source_rearm']['selected_path_reservation'],176)
+        self.assertTrue(all(p['all_edges_present'] for p in paths.values()))
+        bad=[dict(r,edges=[] if r['name']=='endpoint_due_pass.constprop.0' else r['edges']) for r in rows]
+        self.assertFalse(due_service_paths(bad)['after_source_due_delivery']['all_edges_present'])
     def test_tx_rx_and_three_pool_calls_are_separate_stack_frontiers(self):
         frames={'ws63_radio_candidate_query':304,'audio_iob_tx_lease_measure':144,
             'audio_iob_rx_lease_measure':176,'audio_iob_resource_measure':112,

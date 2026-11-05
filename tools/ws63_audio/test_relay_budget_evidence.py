@@ -1,6 +1,6 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
-from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification,due_priority_observation,linked_channel_owned_start
+from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification,due_priority_observation,linked_channel_owned_start,due_after_source_observation
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -21,6 +21,67 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    @staticmethod
+    def common_due_links(after=True):
+        def fn(n,calls):
+            return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        control=['audio_pcm_endpoint_service_due','ws63_native_ssap_poll','ws63_native_llcp_poll',
+            'audio_service_session_channel_poll','audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions']
+        if after:control+=['audio_pcm_endpoint_service_after_source']
+        code=fn('ws63_audio_control_poll',control)
+        code+=fn('audio_pcm_endpoint_service_due',['endpoint_due_pass'])
+        code+=fn('endpoint_due_pass',['audio_ws63_host_next_receive','audio_service_session_channel_poll_due','audio_ws63_host_poll'])
+        code+=fn('pcm_endpoint_poll_owned',['arm_stream_deadline'])
+        if after:code+=fn('audio_pcm_endpoint_service_after_source',['endpoint_due_pass','arm_stream_deadline','ws63_native_deadline_cancel'])
+        code+=fn('audio_service_session_channel_poll_due',['ws63_service_channel_poll_due'])
+        code+=fn('ws63_service_channel_poll_due',['due_owned'])
+        code+=fn('due_owned',['ws63_native_llcp_parent_alive','ws63_native_channel_poll_control',
+            'ws63_native_iob_terminal','ws63_native_iob_secure','radio_poll','ws63_native_llcp_parent_alive','audio_periodic_poll_timed'])
+        code+='100 <ws63_native_channel_poll_control>:\n 100: 4501 li a0,0\n 102: 000000ef jal ra,800 <ws63_native_iob_poll_budget>\n 106: 8082 ret\n\n'
+        return code+fn('ws63_native_iob_poll_budget',[])
+
+    def test_two_passes_must_reach_same_worker_after_source_and_flush(self):
+        code=self.common_due_links()
+        result=linked_due_service(code,'entry',True,after_source=True)
+        self.assertEqual(result['common_worker']['name'],'endpoint_due_pass')
+        self.assertTrue(all(result['after_source']['checks'].values()))
+        for old,new in (('<audio_ws63_host_flush_submissions>','<missing>'),
+            ('800 <audio_pcm_endpoint_poll>','800 <missing>'),('800 <arm_stream_deadline>','800 <source_pcm_frame>'),
+            ('800 <endpoint_due_pass>','800 <uncalled>'),('li a0,0','li a0,1')):
+            with self.assertRaises(ValueError):linked_due_service(code.replace(old,new,1),'entry',True,after_source=True)
+        # Mere existence of the correct helper must not replace an actual edge.
+        with self.assertRaises(ValueError):linked_due_service(code,'entry',True)
+        for args in (dict(stage='tail',priority=True),dict(stage='entry',priority=False),dict(stage='entry',priority=True,after_source=1)):
+            with self.assertRaises(ValueError):linked_due_service(code,**args)
+        # Swap source and after locations, while keeping every symbol/call.
+        bad=code.replace('800 <audio_pcm_endpoint_poll>','800 <TEMP>').replace('800 <audio_pcm_endpoint_service_after_source>',
+            '800 <audio_pcm_endpoint_poll>').replace('800 <TEMP>','800 <audio_pcm_endpoint_service_after_source>')
+        with self.assertRaises(ValueError):linked_due_service(bad,'entry',True,after_source=True)
+        plain=self.common_due_links(False)
+        self.assertTrue(all(linked_due_service(plain,'entry',True)['checks'].values()))
+
+    def test_after_source_counters_remain_separate_and_unexercised_is_not_delivery(self):
+        raw=line('DUE_AFTER_SOURCE',version=1,generation=19,calls=8,checks=5,runs=3,busy=1,errors=0,
+            max_us=150,total_max_us=200,rearms=2,cancels=2,alignment_waits=1,irq=0).encode()
+        r=due_after_source_observation(raw,19)
+        self.assertTrue(r['observation_pass']);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
+        for old,new in ((b'version=1',b'version=2'),(b'checks=5',b'checks=9'),(b'runs=3',b'runs=1'),
+            (b'rearms=2',b'rearms=3'),(b'cancels=2',b'cancels=6'),(b'errors=0',b'errors=1'),
+            (b'max_us=150',b'max_us=0'),(b'total_max_us=200',b'total_max_us=149'),
+            (b'calls=8',b'calls=-1'),(b'generation=19',b'generation=18'),(b'irq=0',b'irq=1')):
+            self.assertFalse(due_after_source_observation(raw.replace(old,new),19)['observation_pass'],old)
+        self.assertFalse(due_after_source_observation(raw+raw,19)['observation_pass'])
+        empty=line('DUE_AFTER_SOURCE',version=1,generation=19,calls=10,checks=8,runs=0,busy=0,errors=0,
+            max_us=0,total_max_us=3,rearms=0,cancels=2,alignment_waits=0,irq=0).encode()
+        r=due_after_source_observation(empty,19)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+        priority=line('DUE_PRIORITY_SCOPE',version=1,parent=1,generation=19,checks=13,runs=11,deferred=2,
+            delivered=8,late=2,incomplete=1,errors=0,irq=0).encode()
+        due=dict(runs=10,busy=1)
+        self.assertTrue(due_priority_observation(priority,1,19,due,after=due_after_source_observation(raw,19)['record'])['observation_pass'])
+        self.assertFalse(due_priority_observation(priority,1,19,due)['observation_pass'])
+        for after in ({},{'runs':True,'busy':1},{'runs':3,'busy':0}):
+            self.assertFalse(due_priority_observation(priority,1,19,due,after)['observation_pass'])
     def test_shared_lifecycle_must_really_connect_normal_poll_to_owned_start(self):
         def fn(n,calls):
             return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+'\n'
@@ -201,6 +262,11 @@ class RelayBudget(unittest.TestCase):
         for bad in (dict(priority,pcm_due_priority_version=True),dict(priority,pcm_due_priority_version=0),
                     dict(priority,pcm_due_service_stage='tail')):
             with self.assertRaises(ValueError):campaign_profile({'a':priority,'b':bad})
+        after=dict(priority,pcm_due_after_source_version=1)
+        self.assertEqual(campaign_profile({'a':after,'b':after}),(10000,1440,False))
+        for version in (True,0,2,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'a':after,'b':dict(after,pcm_due_after_source_version=version)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(after,pcm_due_priority_version=0),'b':dict(after,pcm_due_priority_version=0)})
         self.assertEqual(due_service_stage(due),'tail')
         self.assertIsNone(due_service_stage(b))
         for bad in (dict(entry,pcm_due_service_stage='tail'),dict(entry,pcm_due_service_stage=None),

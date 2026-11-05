@@ -184,6 +184,9 @@ def campaign_profile(expected,peer_reset=False):
     priority=[b.get('pcm_due_priority_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in priority) or priority[0]!=priority[1] or priority[0] and due_stages[0]!='entry':
         raise ValueError('matching explicit held RX priority requires entry due service')
+    after=[b.get('pcm_due_after_source_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in after) or after[0]!=after[1] or after[0] and priority[0]!=1:
+        raise ValueError('matching explicit after-source service requires held RX priority')
     rx_notify=[b.get('pcm_rx_notification_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in rx_notify) or rx_notify[0]!=rx_notify[1]:
         raise ValueError('matching explicit RX notification revisions required')

@@ -1460,6 +1460,10 @@ void ws63_audio_control_poll(void *unused)
         audio_result due_service=audio_pcm_endpoint_service_due();
         if(due_service!=AUDIO_OK){fail("pcm_due_service",(unsigned)due_service);return;}
 #endif
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+        audio_result after=audio_pcm_endpoint_service_after_source();
+        if(after!=AUDIO_OK){fail("pcm_due_after_source",(unsigned)after);return;}
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
         if(audio_pcm_endpoint_received_frames(generation))CONTROL_TIME(RX);
         if(reconnect.phase==AUDIO_RECONNECT_CONNECTING && audio_pcm_endpoint_received_frames(generation)) {

@@ -1,5 +1,71 @@
 # 已到期RX的有界Host服务
 
+## 入口与源后组合候选（2026-11-05）
+
+起点 `863bb8f77f9be2df053684e29aedecc29c76b193`。前两轮RX预算硬件G迟到21/6，之前
+priority v1两轮为12/10，全部保留；两者due开关不同，不能当单变量对照。此前已保存的
+精确失败中存在前一Host post跨过due的情况。入口检查只能处理当时已经到期的持有帧，
+不能覆盖同一个callback后续源生成/提交期间才跨过due的帧；这不说明所有失败都在源内。
+
+新隔离 `--pcm-due-after-source` 必须同时启用 `--pcm-due-service --pcm-due-service-stage
+entry --pcm-due-priority`，保留原relay/source/service依赖。默认关闭；不改变无线14/13、
+A8/R6、250us源相位、r1 2ms硬期限、60ms缓存、两credit或任务优先级，不开放5ms/stereo。
+
+1. 入口和源后复用同一个 noinline `endpoint_due_pass`，保留所属Host、代次、STREAMING、
+   STOP/fault/busy/callback及查询后实际时钟检查，private-channel的生命周期/parent/sync/
+   terminal/加密检查和RX预算0全部保留。周期RX仍按真实时钟与原deadline决定VALID/LOST。
+2. 第二次调用位于正常endpoint poll和实际flush_submissions之后，每个Host callback
+   最多一次；不循环、等待、生成/提交第二份PCM，不在ISR处理应用。formal应用回调仍走
+   原Host/session/core链。已有正常完整RX/TX poll保持，零队列预算不取消后来排空的责任。
+3. 只有第二次确实尝试了held due处理、且源首次对齐完成、状态仍STREAMING时，复用
+   arm_stream_deadline取绝对next source/RX/playout最早值。未完成对齐不使用旧trace origin；
+   已停止则cancel。offset加origin显式检查64位溢出。取消/重装失败保留故障与可能仍活动
+   的timer/资源，不能报告已停止；后续时钟坏值不覆盖先出现的安全/状态错误。
+4. 源job已有的“计划due→实际Host返回”计量包含新增处理，3ms声明不放宽。源后计量的
+   TCXO起点在owner/context前置检查后，终点在查询/交付/rearm后；max只是采样区间，
+   不含全部外层/IRQ成本，也不是WCET或未来响应保证。
+5. DUE_SERVICE仍只记入口；新增DUE_AFTER_SOURCE version1分别记calls/checks/runs/busy/
+   errors、pass max、wrapper bracket max、rearms/cancels/alignment_waits。private
+   DUE_PRIORITY_SCOPE检查数必须等于两处runs之和，deferred等于两处busy之和。runs和
+   rearm都不是有效交付；零runs明确unexercised，不伪报覆盖或把补零算成功。
+
+### 主机、工具和SDK结果
+
+- `host-due-after-source-20261105-r1`默认223/223，大池对应224/224 ASan+UBSan通过。
+  actual endpoint/core模型执行真正的source generate延迟跨due，再由正常public callback
+  收到载荷，确认next/提交次数/绝对相位不重复；另覆盖查询延迟、STOP、首次对齐、
+  context/reentry、安全/时钟双故障、重装/取消失败及计数/时间溢出。它是fake正常session、
+  320B主机模型；不能与另一个secure1440 backend模型拼成硬件证明。
+- 302项evidence工具与75项stack/profile/relay/campaign测试通过。工具测试首轮的栈fixture
+  缺少函数地址处的实际入口指令，保留深度为UNKNOWN/None；补NOP入口后通过，没有将
+  静态工具的unknown改成默认0。r1/r2测试日志均保留。
+- ELF审核沿public wrapper的实际调用，选中同一个endpoint_due_pass（含编译器clone处理），
+  不靠未被调用的符号满足。新增5项源后顺序/共同worker/rearm/cancel见证、原6项入口和
+  11项priority见证通过。完整普通poll、zero-budget实参及所有安全/生命周期原门槛保留。
+  生产用真实FUNC边界；旧直接函数路径继续支持。所选边不是完整CFG/间接/ROM证明。
+- 两份旧priority ELF复核通过；四份旧priority/RX-budget runtime报告除工具SHA外完全
+  相同，保留原FAIL和质量结论。新manifest两端必须同型同值after_source_version1，
+  依赖priority1；缺行、重复、假rearm计数、未知版本或未声明的运行标签均拒绝。
+- node1/node2 `build-due-after-source-node{1,2}-20261105-r1`串行SDK通过，515/515、453/453
+  manifest匹配；两端245份C/H都与本候选完全相同。signed SHA256：
+  `e699b809575f750715248c36ca1d39a7f06ed2e65b0150904179c960f7be1727` /
+  `07b80575ecc5fe820ddaad6e1dd0df9256249be3e6520181571a2dab568b6ffc`。
+- 组件SRAM输入145815B、可写145787B，非SRAM代码/RO184286/184422B；厂商对象、堆、
+  padding、任务栈、EM另算。公共worker入口48B，after wrapper32B；所选held交付前沿
+  entry144/after176B，public poll176/208B，after rearm96B/cancel64B是另外的顺序分支，
+  不相加。OPEN2736/构造2912B仅所选驻留，不是整个Host/ROM/IRQ/异常的峰值上界。
+
+软件索引/精确命令/源码/ELF/map/固件/测试和原工具失败位于
+`artifacts/ws63-audio/due-after-source-evidence-20261105-r1/`，receipt记录实际本地源码
+commit。提交时该候选尚未上板。正式工具依旧由tools/ws63_audio/README.txt说明；
+build/test/离线分析不烧录，serial_flash/control_campaign仍是明确的设备操作入口。
+下一步两板交换角色、完整观察45秒，分账入口/源后尝试、实际正式RX/消费、丢帧/迟到、
+新成本、TX退休/UNCONFIRMED与停止回收。不能放宽期限或把观测完整性当业务质量。
+可靠全Host/IRQ/FIFO响应、时钟误差、实际全池租约、多SDU供给、安全/恢复/普通SLE、
+业务AUTO/正常在线更新和M0～M5仍未完成，goal ACTIVE。
+
+## 此前入口priority v1及单处对照（保留历史结果）
+
 2c18fbb0 priority v1已两映射实测，G迟到12/10、正式286/300和291/300，未改善原质量，
 原FAIL保留；1191次路径与资源0/credit2只证实执行/正常回收。该候选仍隔离，详见
 [held-rx-priority.md](held-rx-priority.md)硬件节；后续须覆盖工作期间跨due及完整响应。

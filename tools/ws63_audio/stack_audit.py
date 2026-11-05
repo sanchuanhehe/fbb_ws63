@@ -202,6 +202,33 @@ def compiler_comparison(reports, rows):
     return result
 
 
+def due_service_paths(rows):
+    """Follow the actual common worker clone; keep sequential phases apart."""
+    available={r['name'] for r in rows};result={}
+    for label,root in (('held_rx','audio_pcm_endpoint_service_due'),
+        ('after_source','audio_pcm_endpoint_service_after_source')):
+        entry=[r for r in rows if r['name']==root]
+        if not entry:continue
+        targets={e['target'] for e in entry[0]['edges']}
+        helpers=[r for r in rows if r['name'].startswith('endpoint_due_pass') and r['address'] in targets]
+        if len(entry)!=1 or len(helpers)>1:
+            result[label+'_common_worker']=dict(error='ambiguous actual due worker');continue
+        prefix=[root]+([helpers[0]['name']] if helpers else [])
+        urgent=prefix+['audio_service_session_channel_poll_due','ws63_service_channel_poll_due','due_owned']
+        candidates={label+'_due_delivery':urgent+['audio_periodic_poll_timed'],
+            label+'_parent_guard':urgent+['ws63_native_llcp_parent_alive'],
+            label+'_security_guard':urgent+['ws63_native_iob_secure'],
+            label+'_terminal_guard':urgent+['ws63_native_iob_terminal'],
+            label+'_native_control_frontier':urgent+['ws63_native_channel_poll_control'],
+            label+'_public_poll_frontier':prefix+['audio_ws63_host_poll','audio_poll']}
+        if label=='after_source':candidates.update(
+            after_source_rearm=[root,'arm_stream_deadline','ws63_native_deadline_at'],
+            after_source_cancel=[root,'ws63_native_deadline_cancel'])
+        for name,path in candidates.items():
+            if all(n in available for n in path):result[name]=path_evidence(rows,path)
+    return result
+
+
 def resource_paths(rows):
     """TX, RX calculation and RX report are separate sequential frontiers.
 
@@ -313,16 +340,7 @@ def audit(build, out):
     budget_paths = {}
     available = {r['name'] for r in rows}
     if 'ws63_service_channel_poll_due' in available:
-        urgent=['audio_pcm_endpoint_service_due','audio_service_session_channel_poll_due',
-            'ws63_service_channel_poll_due','due_owned']
-        for name,path in {
-            'held_rx_due_delivery':urgent+['audio_periodic_poll_timed'],
-            'held_rx_parent_guard':urgent+['ws63_native_llcp_parent_alive'],
-            'held_rx_security_guard':urgent+['ws63_native_iob_secure'],
-            'held_rx_terminal_guard':urgent+['ws63_native_iob_terminal'],
-            'held_rx_native_control_frontier':urgent+['ws63_native_channel_poll_control'],
-            'held_rx_public_poll_frontier':['audio_pcm_endpoint_service_due','audio_ws63_host_poll','audio_poll']}.items():
-            budget_paths[name]=path_evidence(rows,path)
+        budget_paths.update(due_service_paths(rows))
     if 'audio_iob_slots_measure' in available:
         plan_prefix = open_names[:open_names.index('audio_iob_plan_build')+1]
         radio_oracle=['audio_ws63_radio_airtime'] if 'audio_ws63_radio_airtime' in available else []

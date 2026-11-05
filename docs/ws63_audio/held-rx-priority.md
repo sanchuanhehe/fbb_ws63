@@ -1,5 +1,9 @@
 # 已持有 RX 的截止时间优先交付
 
+2026-11-05 接续组合候选见[due-service.md](due-service.md)首节：同一worker在入口与源
+flush后分别做一次有界检查，源后在原绝对时间轴刷新wake；原2ms及所有安全/生命周期
+guard保持。223/224主机模型和两SDK通过，尚须真实角色交换验证；本页v1原FAIL不改写。
+
 2026-11-05，起点 `004504af5af092b06b59e1917663f726c89cde45`，当前 goal ACTIVE。
 本工作补真实服务响应预算；不修改RF、A8/R6、250us源相位、原2ms r1硬期限、60ms缓存、
 两credit或Host/relay优先级，也不扩展5ms/stereo、AUTO或M0～M5完成范围。

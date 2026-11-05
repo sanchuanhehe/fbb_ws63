@@ -13,6 +13,9 @@
 #if defined(WS63_AUDIO_PCM_DUE_PRIORITY) && !WS63_AUDIO_PCM_DUE_ENTRY
 #error "Held RX priority requires isolated entry due service"
 #endif
+#if defined(WS63_AUDIO_PCM_DUE_AFTER_SOURCE) && !defined(WS63_AUDIO_PCM_DUE_PRIORITY)
+#error "After-source service requires the isolated held RX priority path"
+#endif
 /* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
@@ -31,6 +34,11 @@ int audio_pcm_endpoint_poll(void);
  * the regular endpoint poll later in the SAME Host callback, including startup
  * source alignment and STOP. No source retry or callback recursion. */
 audio_result audio_pcm_endpoint_service_due(void);
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+/* Second bounded pass after source/flush. No source retry; a completed source
+ * alignment and live STREAMING state are required before rearming. */
+audio_result audio_pcm_endpoint_service_after_source(void);
+#endif
 #endif
 /* Immutable build configuration, not an elapsed-time or completion claim. */
 uint32_t audio_pcm_endpoint_duration_ms(void);

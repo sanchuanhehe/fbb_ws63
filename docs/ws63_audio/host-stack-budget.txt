@@ -1,3 +1,11 @@
+2026-11-05 after-source组合候选静态：同一due worker入口48B，after wrapper32B；entry/
+after所选periodic交付144/176B，public poll176/208B，after重装96B及取消64B各是顺序
+前沿，不能机械相加。OPEN2736/构造2912B；组件SRAM输入145815/RW145787B，代码/RO
+184286/184422B，不含厂商/padding/动态堆/任务栈/EM/ROM/上下文完整上界。新工具沿
+实际called clone，未被调用的同名前缀不能满足；未知SP不填0。两SDK构建通过，硬件
+阶段水位待测，7KiB/8KiB仅工程策略。详见due-service.md首节和stack-due-after-source-
+node1/node2-20261105-r1。原失败/水位保留，不认定所有根因解决。
+
 2026-11-05 dbbbb840 RX预算两映射硬件：四端正常配置/OPEN/START/STOP/RELEASE与稳态
 已记录水位overflow0，最高3796/8192B；不能据短测推全部IRQ/安全/故障上界，7KiB仍只
 是工程余量。两G迟到21/6、T301原生RX错误1及原FAIL保留，非质量通过。见

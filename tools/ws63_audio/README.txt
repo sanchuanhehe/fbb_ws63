@@ -3088,6 +3088,25 @@ The runtime report adds counters, not accepted frame counts or a bound proof.
 Run: original complete relay build command + --pcm-due-service --pcm-due-service-stage entry
 Test: python3 -m unittest discover -s tools/ws63_audio -p test_relay_budget_evidence.py
 Detailed contract, evidence, memory, reproducibility: docs/ws63_audio/due-service.md.
+Optional --pcm-due-after-source adds a SECOND bounded held-due check after
+normal endpoint source work and actual flush. Requires the explicit entry+
+--pcm-due-priority candidate; default off, paired typed manifest
+pcm_due_after_source_version=1. Both passes call the SAME owned worker; no
+source retry, wait, ISR application work or relaxed deadline. Entry still does
+not rearm; after-source refreshes the absolute next source/RX/playout wake only
+after completed initial alignment, and cancels on STOP. Failed cancellation
+must not be reported as successful retirement.
+DUE_SERVICE remains entry-only; DUE_AFTER_SOURCE carries separate counters,
+and the private priority scope must reconcile with BOTH passes. No-attempt is
+unexercised, not delivery. The existing wake_budget_evidence.py RUN --phy FILE
+parser and stack_audit.py BUILD NEW_OUT reuse exact owner/generation and actual
+ELF common-worker call edges; arm/cancel/private/public are separate stack
+frontiers. Same Python/SDK/compiler/CMake dependencies and artifact outputs.
+Tests: test_host.py NEW --sanitize [--pool-1440], unittest test_relay_budget_evidence,
+test_stack_audit, test_pcm_profile and test_control_campaign with PYTHONPATH set
+to tools/ws63_audio. These offline commands do not flash/reset; serial_flash
+and control_campaign remain the device-mutating interfaces. Full firmware
+flags/source/ELF/map/hashes and replay evidence are documented in due-service.md.
 
 Accepted-wire radio catalog resolution (2026-11-05)
 -------------------------------------------------

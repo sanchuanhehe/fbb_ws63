@@ -586,14 +586,22 @@ def main():
                 relay=relay_budget_observation(data,child['generation'],stream['generation'])
                 boards[serial]['relay_budget']=relay
                 boards[serial]['observation_pass'] &= relay['observation_pass']
+            if b.get('pcm_due_after_source_version',0)==0 and b'[AUDIOPCM] DUE_AFTER_SOURCE ' in data:
+                raise ValueError('undeclared after-source runtime record')
             if b.get('pcm_due_service_experiment') is True:
                 from relay_budget_evidence import due_service_observation
                 due=due_service_observation(data,stream['generation'],due_service_stage(b))
                 boards[serial]['due_service']=due
                 boards[serial]['observation_pass'] &= due['observation_pass']
+                after=None
+                if b.get('pcm_due_after_source_version',0)==1:
+                    from relay_budget_evidence import due_after_source_observation
+                    after=due_after_source_observation(data,stream['generation'])
+                    boards[serial]['due_after_source']=after
+                    boards[serial]['observation_pass'] &= after['observation_pass']
                 if b.get('pcm_due_priority_version',0)==1:
                     from relay_budget_evidence import due_priority_observation
-                    priority=due_priority_observation(data,child['generation'],stream['generation'],due['record'])
+                    priority=due_priority_observation(data,child['generation'],stream['generation'],due['record'],after['record'] if after else None)
                     boards[serial]['due_priority']=priority
                     boards[serial]['observation_pass'] &= priority['observation_pass']
             if b.get('pcm_rx_notification_audit') is True:
