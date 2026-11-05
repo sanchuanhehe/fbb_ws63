@@ -463,6 +463,16 @@ def audit(build, out):
         }.items()}
     if 'ws63_service_timing_project' in available:
         report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available)
+    if 'ws63_native_llcp_controller_clock' in available:
+        report['controller_clock_paths']={name:path_evidence(rows,path) for name,path in {
+            'tx_observation':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+                'controller_observe','ws63_native_llcp_controller_clock'],
+            'rx_observation':['rx','receive_identity','ws63_service_timing_project',
+                'controller_observe','ws63_native_llcp_controller_clock'],
+            'native_isr_copy':['gle_isr','__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observed'],
+            'native_isr_original_rom':['gle_isr','__wrap_dts_gle_read_cur_clock','dts_gle_read_cur_clock'],
+        }.items()}
+        report['controller_clock_scope']='diagnostic copies only; Host and ISR are separate stacks; ROM/IRQ/context and all other callees remain outside selected frontiers'
     if 'source_host_enter' in available:
         # The callback, entry clock, return clock and quiet report are
         # sequential; never add their stacks into a fictitious peak. Native

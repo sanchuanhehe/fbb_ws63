@@ -2,6 +2,23 @@
 #include "audio_ws63_profile.h"
 static ws63_native_tx_window saved_window;
 static audio_result group_result,publish_result;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+static audio_result controller_result=AUDIO_E_BUSY;
+static unsigned controller_reads;
+audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t parent_generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+{
+    assert(!acb && parent_generation && !irq);++controller_reads;
+    *trace=(ws63_controller_clock_trace){.reason=WS63_CC_EMPTY,.now_us=now};
+    if(controller_result==AUDIO_OK) {
+        *out=rx_task_sample;out->before_us=now-10000;out->after_us=now-9990;
+        *trace=(ws63_controller_clock_trace){.reason=WS63_CC_OK,.valid=1,.now_us=now,
+            .before_us=out->before_us,.after_us=out->after_us,.sequence=1,
+            .reference_sequence=out->reference.sequence,.current_reference=out->reference.sequence};
+    }
+    return controller_result;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 static unsigned irq_depth;
 unsigned osal_irq_lock(void){return irq_depth++;}
@@ -114,6 +131,19 @@ int main(void)
             assert(s.timing.rejection[i].finished_us>=s.timing.rejection[i].observed_us);
         }
         assert(s.timing.reject_code[WS63_REJECT_EXPIRED]==1 && s.timing.reject_code[WS63_REJECT_CREDIT]==1);
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+        assert(s.timing.controller_calls[0]==4 && s.timing.controller_reason[0][WS63_CC_EMPTY]==4 &&
+            s.timing.controller_used[0]==4 && s.timing.controller_sample[0][0].ticket==1 &&
+            !s.timing.rejection[0].controller.parent && s.timing.rejection[2].controller.ticket==4);
+        controller_result=AUDIO_OK;capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
+        assert(ws63_service_channel_submit_origin(&s,1,6,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(s.timing.controller.trace.valid && s.timing.controller_max_age[0]==9990 &&
+            s.timing.controller_max_span[0]==10 && s.timing.clock.before_us==now-5 &&
+            s.timing.controller.clock.before_us<now-100);
+        /* Paired snapshot can predate generation; old actual clock/window stay
+         * unchanged. No dynamic cache result can rescue or reject the SDU. */
+        controller_result=AUDIO_E_BUSY;
+#endif
         /* Clock acquisition has its own local budget. With almost100ms SDU
          * budget remaining it must not report SDU expiry or invoke publish.
          * The four original failures stay frozen; no retry/group shift. */

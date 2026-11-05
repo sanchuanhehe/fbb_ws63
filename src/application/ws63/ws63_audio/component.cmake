@@ -34,6 +34,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_kernel_context.c
     ${WS63_AUDIO_DIR}/platform/ws63_schedule_trace.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_clock.c
+    ${WS63_AUDIO_DIR}/platform/ws63_controller_clock.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_channel.c
@@ -421,6 +422,16 @@ if("$ENV{WS63_AUDIO_PCM_CLOCK_DEADLINE}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_CLOCK_DEADLINE=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR "$ENV{WS63_AUDIO_PCM_CLOCK_DEADLINE}" STREQUAL "1")
+        message(FATAL_ERROR "Native clock comparison requires service timing and excludes TX continuation")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1)
         endif()
     endforeach()
 endif()

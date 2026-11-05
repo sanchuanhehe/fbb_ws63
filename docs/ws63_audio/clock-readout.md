@@ -192,3 +192,11 @@ scratch或新增ISR应用逻辑；采样失败/过期不发布，不能用缓存
 权威聚合clock-readout-hardware-summary-20261106-r1.json、逐票据/资源校验crosschecks-
 20261106-r2.json。原UART/FAIL、工具及argv、源码提交a0899e64、固件哈希、软件索引与
 本阶段文档冻结到clock-readout-hardware-evidence-20261106-r1，receipt记录实际本地提交。
+
+## 后续接入：原生读钟副本先隔离观测
+
+默认OFF的Controller clock capture v1见[controller-clock-capture.md](controller-clock-capture.md)。
+复用gle_isr已有的原始ROM调用，只加TCXO配对与binding副本，不再把Host任意读钟视作
+已验证可用性。首阶段只配对记录，旧capture1选窗/RX/源起点和本地2ms判据仍执行；
+此时没有承诺替换或修复，副本失败不能改变旧结果。待真实覆盖率和开销可解释后，
+另一个明确版本才接管TX/RX；不得把旧a089的失败记录改写为成功或等待该支线才推进恢复。

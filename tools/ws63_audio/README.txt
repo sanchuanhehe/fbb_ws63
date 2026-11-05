@@ -1,3 +1,21 @@
+Controller native-clock paired observation (default OFF, capture1, execute=0)
+-------------------------------------------------------------------------
+build_audio.py --pcm-controller-clock-capture requires service-timing and
+excludes clock-deadline. Preserve exactly one original clock call for every
+caller; only pinned gle_isr+24 in ISR supplies a TCXO-bracketed private copy.
+Final-ELF checks enforce the actual return PC, comparison and ROM0x136576 call.
+Host TX/RX only OBSERVE this copy alongside the old clock: no selection/r1/
+sink change, fallback, new radio request or capability claim. Parent/owner/
+reference sequence, span and age checks fail closed. Report only after quiet.
+controller_clock_evidence.py BUILD --build --output NEW.json audits final ELF;
+controller_clock_evidence.py RUN --output NEW.json validates bounded UART
+records and aggregate availability. Python3/FP105/readelf are required, as in
+stack_audit. Outputs must be new paths under artifacts. Tools/models do NOT
+operate devices; serial_flash DOES flash/reset and control_campaign DOES
+reset/run/capture. Model, static, build and hardware results stay separate.
+Exact evidence/commands, counter scope, timing and missing bounds:
+docs/ws63_audio/controller-clock-capture.md. No PHY calibration or AUTO proof.
+
 Clock readout comparison (default OFF, policy2/capture3)
 -----------------------------------------------------
 --pcm-clock-deadline now records the first-ready word and one separate final

@@ -2,6 +2,15 @@
 #define WS63_SERVICE_TIMING_H
 #include "audio_iob_collect.h"
 #include "ws63_native_tx.h"
+#include "ws63_controller_clock.h"
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+typedef struct {
+    audio_radio_task_sample clock;
+    ws63_controller_clock_trace trace;
+    uint32_t parent,generation,ticket;
+    audio_result result;
+} ws63_service_controller_clock;
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
 #include "ws63_native_llcp.h"
 #endif
@@ -25,6 +34,9 @@ typedef struct {
     uint32_t ticket,source_generation,group_ticks;
     audio_result result,raw_result; /* acquisition result and published class distinct */
     uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    ws63_service_controller_clock controller;
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     ws63_task_clock_capture clock_capture;
 #endif
@@ -39,6 +51,13 @@ typedef struct {
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    ws63_service_controller_clock controller;
+    ws63_service_controller_clock controller_sample[2][4];
+    uint32_t controller_calls[2],controller_reason[2][WS63_CC_REASONS];
+    uint64_t controller_max_age[2],controller_max_span[2];
+    uint8_t controller_used[2];
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     ws63_task_clock_capture clock_capture; /* owner workspace, no native refs */
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE

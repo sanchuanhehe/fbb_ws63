@@ -1,3 +1,13 @@
+2026-11-06 原生clock副本隔离观测软件：默认OFF --pcm-controller-clock-capture，
+仅匹配实际gle_isr+24的原有一次ROM读钟，配对TCXO并绑定父代次/ACB参考序号；
+Host getter严格查同owner/live/refseq、span≤1000us、age≤15000us，无Hostlatch fallback。
+TX/RX只配对记录，不替换现有capture1选窗、初始源轴、r1/2ms或播放/credit。241/242
+ASan/UBSan与工具126通过，两ON SDK/精确ELF返回PC及callee审计通过；SRAM151545B，
+Host/ISR所选路径不当完整上界。未烧录，设备仍G301/T305 a089正常静止；详
+controller-clock-capture.md。先完成OFF等价/证据提交和两角色副本可用性/开销核查，
+再在独立版本中让有证据的副本接管TX/RX投影。源/组身份、Host/RX、可靠业务预算、
+AUTO正常更新回退、多SDU/恢复安全SLE长测与M0～M5/stereo5ms/30ms继续ACTIVE。
+
 2026-11-06 a0899e64两角色真机完成：T301继续7/可用7，保留前4 ready==final且同票据
 仍SELECT拒绝，独立最终读未解释这4条异常；其余3条逐字未知，另三端未触发。正式
 23800/消费23782、原生24000安全取回、资源0/credit2；Host late25/app超差608/native错167/

@@ -1,0 +1,30 @@
+#ifndef WS63_CONTROLLER_CLOCK_H
+#define WS63_CONTROLLER_CLOCK_H
+#include "audio_radio_time.h"
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+/* Pinned native gle_isr's one existing clock call. Final-ELF audit must verify
+ * the return offset, ROM callee and wrapper. No other caller supplies samples. */
+#define WS63_CONTROLLER_CLOCK_RETURN_OFFSET 24u
+/* Engineering observation limits, NOT physical clock uncertainty bounds. */
+#define WS63_CONTROLLER_CLOCK_MAX_SPAN_US 1000u
+#define WS63_CONTROLLER_CLOCK_MAX_AGE_US 15000u
+enum { WS63_CC_OK,WS63_CC_EMPTY,WS63_CC_REFERENCE,WS63_CC_AGE,WS63_CC_PAIR,
+       WS63_CC_PROJECT,WS63_CC_ADMISSION,WS63_CC_REASONS };
+typedef struct {
+    uint64_t now_us,before_us,after_us;
+    uint32_t sequence,reference_sequence,current_reference,local_tick;
+    uint32_t seen,stored,invalid;
+    uint8_t reason,valid;
+} ws63_controller_clock_trace;
+/* ISR producer: private copies only; no Host lookup, callback, allocation,
+ * radio MMIO, clock request or reference refresh. At most two bound parents. */
+void ws63_native_llcp_clock_observed(uint32_t,uint64_t,uint64_t);
+/* Host-owner snapshot; out unchanged on ANY error. Trace is written only after
+ * live-parent admission. Exact current reference sequence is required; an old
+ * snapshot cannot cross a native ACB reference update. Never fall back to a
+ * Host latch. The diagnostic caller must NOT use this as a physical error bound. */
+audio_result ws63_native_llcp_controller_clock(uint16_t,uint32_t,
+    audio_radio_task_sample *,ws63_controller_clock_trace *);
+uint32_t __wrap_dts_gle_read_cur_clock(void);
+#endif
+#endif

@@ -5,6 +5,25 @@
 /* Explicit offset-only diagnostic model. Bounds are conditional and MUST NOT
  * set physical_bound_verified, calibrated time quality or AUTO proof bits. */
 static const audio_radio_task_limits limits={1000000u,0,0,1};
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+/* Paired observation only: its result NEVER controls old choices, submission,
+ * RX projection, source origin, delivery cutoff or sink scheduling. */
+static __attribute__((noinline)) void controller_observe(ws63_service_timing *s,
+    uint16_t acb,uint32_t parent,unsigned kind,uint32_t generation,uint32_t ticket)
+{
+    ws63_service_controller_clock *p=&s->controller;
+    *p=(ws63_service_controller_clock){.parent=parent,.generation=generation,.ticket=ticket,
+        .trace={.reason=WS63_CC_ADMISSION}};
+    p->result=ws63_native_llcp_controller_clock(acb,parent,&p->clock,&p->trace);
+    ++s->controller_calls[kind];++s->controller_reason[kind][p->trace.reason];
+    if(p->trace.valid) {
+        uint64_t age=p->trace.now_us-p->trace.after_us,span=p->trace.after_us-p->trace.before_us;
+        if(age>s->controller_max_age[kind])s->controller_max_age[kind]=age;
+        if(span>s->controller_max_span[kind])s->controller_max_span[kind]=span;
+    }
+    if(s->controller_used[kind]<4)s->controller_sample[kind][s->controller_used[kind]++]=*p;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 /* Declared experiment inputs, NOT measured worst-case guarantees. Evaluate
  * against actual accepted collection/RX windows instead of prescribing a new
@@ -43,6 +62,9 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
     if(!s)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
     s->busy=1;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    controller_observe(s,acb,generation,1,s->source_generation,0);
+#endif
     audio_result r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
     if(r==AUDIO_OK)r=audio_radio_task_project(&s->clock,generation,s->clock.after_us,target,&limits,&s->projected);
     if(r==AUDIO_OK)++s->rx_mapped;else ++s->clock_errors;
@@ -62,6 +84,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK && current.group_ticks!=w->group_interval)r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_CLOCK;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+        controller_observe(s,acb,generation,0,stream,ticket);
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
         s->clock_capture=(ws63_task_clock_capture){0};
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
@@ -123,6 +148,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
             p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+            p->controller=stage>=WS63_REJECT_CLOCK?s->controller:(ws63_service_controller_clock){0};
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
             p->clock_capture=stage==WS63_REJECT_CLOCK?s->clock_capture:(ws63_task_clock_capture){0};
 #endif

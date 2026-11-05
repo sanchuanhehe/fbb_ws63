@@ -1,6 +1,7 @@
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
 #include "ws63_native_clock.h"
+#include "ws63_controller_clock.h"
 #include "audio_map_timeline.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -52,6 +53,11 @@ typedef struct {
     ingress rx[SLOTS]; ws63_llcp_callback callback; void *user; long owner;
     audio_radio_reference reference;
     uint8_t reference_invalid;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    audio_radio_task_sample controller_clock;
+    uint32_t clock_sequence,clock_seen,clock_stored,clock_invalid;
+    uint8_t clock_valid,clock_reason;
+#endif
     uintptr_t map_token;
     ws63_native_map_snapshot map;
     audio_map_timeline timeline;
@@ -259,6 +265,76 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_r
     if(result==AUDIO_OK) result=reference_locked(b,out);
     osal_irq_restore(k);return result;
 }
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+static void clock_count(uint32_t *value) { if(*value!=UINT32_MAX)++*value; }
+void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t after)
+{
+    if(!osal_in_interrupt())return;
+    unsigned key=osal_irq_lock();
+    for(unsigned n=0;n<LINKS;n++) {
+        binding *b=&links[n];
+        if(!b->active || b->closing || b->dead || b->fault ||
+           evt_task_comm_env_get(b->acb)!=b->env || lm_comm_get_desc_env(b->acb)!=b->lm ||
+           em_get_sed_type(b->acb)!=7 || ((uint8_t *)b->env)[46]!=b->role)continue;
+        clock_count(&b->clock_seen);b->clock_valid=0;b->clock_reason=WS63_CC_PAIR;
+        if(!before || after<before || after-before>WS63_CONTROLLER_CLOCK_MAX_SPAN_US ||
+           coarse>AUDIO_RADIO_MASK || b->clock_sequence==UINT32_MAX) {
+            clock_count(&b->clock_invalid);continue;
+        }
+        b->clock_reason=WS63_CC_REFERENCE;
+        /* Read directly into this binding's private workspace, while invalid.
+         * Do not allocate another complete plan/reference on the ISR stack. */
+        if(reference_locked_at(b,before,&b->controller_clock.reference)!=AUDIO_OK ||
+           after-b->controller_clock.reference.observed_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US) {
+            clock_count(&b->clock_invalid);continue;
+        }
+        b->controller_clock.before_us=before;b->controller_clock.after_us=after;
+        b->controller_clock.local_tick=coarse;b->controller_clock.remote=(audio_radio_instant){0};
+        ++b->clock_sequence;clock_count(&b->clock_stored);
+        b->clock_reason=WS63_CC_OK;b->clock_valid=1;
+    }
+    osal_irq_restore(key);
+}
+audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+{
+    if(!out || !trace || !generation)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();binding *b=NULL;
+    audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK) {
+        uint64_t now=uapi_tcxo_get_us();
+        *trace=(ws63_controller_clock_trace){.now_us=now,.sequence=b->clock_sequence,
+            .current_reference=b->reference.sequence,.seen=b->clock_seen,.stored=b->clock_stored,
+            .invalid=b->clock_invalid,.reason=WS63_CC_EMPTY};
+        if(b->clock_seen)trace->reason=b->clock_reason;
+        r=AUDIO_E_BUSY;
+        if(b->clock_valid) {
+            const audio_radio_task_sample *s=&b->controller_clock;
+            trace->before_us=s->before_us;trace->after_us=s->after_us;trace->local_tick=s->local_tick;
+            trace->reference_sequence=s->reference.sequence;
+            trace->reason=WS63_CC_REFERENCE;r=AUDIO_E_STALE;
+            const uint8_t *e=b->env;
+            if(!b->reference_invalid && b->reference.sequence==s->reference.sequence &&
+               b->reference.generation==generation && u32(e+84)==s->reference.interval_ticks &&
+               (!b->role || e[103]) && now>=s->reference.observed_us &&
+               now-s->reference.observed_us<=AUDIO_RADIO_REFERENCE_MAX_AGE_US) {
+                trace->reason=WS63_CC_AGE;
+                if(now>=s->after_us && now-s->after_us<=WS63_CONTROLLER_CLOCK_MAX_AGE_US) {
+                    audio_radio_instant remote;
+                    trace->reason=WS63_CC_PROJECT;
+                    r=audio_radio_unproject(&s->reference,generation,now,
+                        (audio_radio_instant){s->local_tick,0},&remote);
+                    if(r==AUDIO_OK) {
+                        *out=*s;out->remote=remote;trace->reason=WS63_CC_OK;trace->valid=1;
+                    }
+                }
+            }
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
 static WS63_CLOCK_CAPTURE_ENTRY audio_result task_clock_owned(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture,unsigned may_continue)

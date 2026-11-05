@@ -32,6 +32,19 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_controller_clock_capture_requires_paired_typed_diagnostic_scope(self):
+        from test_wake_budget_evidence import selected_build
+        old=selected_build();new=dict(old,pcm_controller_clock_capture_version=1)
+        self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'g':new,'t':old})
+        for value in (True,False,2,-1,None,'1'):
+            bad=dict(new,pcm_controller_clock_capture_version=value)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+        for change in ({'pcm_service_timing_experiment':False},
+            {'pcm_clock_deadline_policy_version':2,'pcm_clock_failure_capture_version':3}):
+            bad=dict(new,**change)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_clock_failure_capture_requires_paired_typed_rejection_semantics(self):
         from test_wake_budget_evidence import selected_build
         old=dict(selected_build(),pcm_tx_rejection_semantics_version=1)

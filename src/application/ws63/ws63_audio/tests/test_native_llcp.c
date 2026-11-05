@@ -1,5 +1,6 @@
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
+#include "ws63_controller_clock.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,6 +41,15 @@ uint8_t g_max_nb_active_link=16;
 static uint32_t last_generation;static audio_iob_wire last_value;
 static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update,tcxo_reads;
 static uint32_t radio_tick;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+static uintptr_t clock_caller;
+static unsigned original_clock_calls,original_clock_move;
+static uint32_t original_clock_tick;
+void gle_isr(void) { }
+uintptr_t ws63_test_clock_caller(void) { return clock_caller; }
+uint32_t __real_dts_gle_read_cur_clock(void)
+{ ++original_clock_calls;clock_us+=original_clock_move;return original_clock_tick; }
+#endif
 static unsigned radio_reads,radio_writes,radio_busy,radio_requested,radio_wait;
 static int32_t latch_move;
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
@@ -352,6 +362,71 @@ static void task_clocks(void)
     assert(ws63_native_llcp_task_clock(1,1,&s)==AUDIO_OK && s.reference.role==0 &&
         s.remote.coarse==1140 && !s.remote.fine_us);
 }
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+static void controller_clocks(void)
+{
+    audio_radio_task_sample out,saved;ws63_controller_clock_trace t,unchanged;
+    memset(&out,0xa5,sizeof(out));saved=out;memset(&t,0x5a,sizeof(t));unchanged=t;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,NULL)==AUDIO_E_ARGUMENT);
+    irq=1;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_llcp_controller_clock(2,1,&out,&t)==AUDIO_E_STALE);
+    assert(!memcmp(&t,&unchanged,sizeof(t)) && !memcmp(&out,&saved,sizeof(out)));
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && t.reason==WS63_CC_EMPTY);
+    unsigned reads=radio_reads,writes=radio_writes,clocks=tcxo_reads;
+    /* Unclaimed callers, including the exact PC outside ISR, still perform
+     * exactly one original call with no extra TCXO reads or publication. */
+    clock_caller=0;original_clock_tick=1140;
+    assert(__wrap_dts_gle_read_cur_clock()==1140 && original_clock_calls==1 && tcxo_reads==clocks);
+    clock_caller=(uintptr_t)gle_isr+WS63_CONTROLLER_CLOCK_RETURN_OFFSET;
+    assert(__wrap_dts_gle_read_cur_clock()==1140 && original_clock_calls==2 && tcxo_reads==clocks);
+    clock_caller-=2;irq=1;
+    assert(__wrap_dts_gle_read_cur_clock()==1140 && original_clock_calls==3 && tcxo_reads==clocks);
+    clock_caller+=2;original_clock_move=3;
+    assert(__wrap_dts_gle_read_cur_clock()==1140 && original_clock_calls==4 && tcxo_reads==clocks+2);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && t.valid && !t.reason &&
+        t.sequence==1 && t.seen==1 && t.stored==1 && !t.invalid && t.reference_sequence==t.current_reference &&
+        out.reference.generation==2 && out.local_tick==1140 && out.after_us-out.before_us==3);
+    uint64_t captured=out.after_us;original_clock_move=0;clock_us=captured+15000;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+    ++clock_us;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE &&
+        t.reason==WS63_CC_AGE && !t.valid && !memcmp(&out,&saved,sizeof(out)));
+    clock_us=captured-1;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_AGE);
+    clock_us=captured;
+    /* A new native association makes the old cache ineligible even within its
+     * age limit. Only a subsequent actual native clock call can refresh it. */
+    uint8_t event[12]={0};put16(event+8,18);put32(event,1200);
+    sync_update=1;sync_local=1200;sync_remote=700;sync_fine=4;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE);
+    original_clock_tick=0;irq=1;assert(!__wrap_dts_gle_read_cur_clock());irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && !out.local_tick && t.sequence==2);
+    saved=out;
+    /* Invalid newly observed pairs invalidate old data; no silent reuse. */
+    const uint64_t before=clock_us;
+    irq=1;ws63_native_llcp_clock_observed(10,0,before);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && t.reason==WS63_CC_PAIR);
+    irq=1;ws63_native_llcp_clock_observed(10,before,before-1);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY);
+    irq=1;ws63_native_llcp_clock_observed(10,before,before+1001);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY);
+    irq=1;ws63_native_llcp_clock_observed(AUDIO_RADIO_MASK+1,before,before);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && t.invalid==4 &&
+        !memcmp(&out,&saved,sizeof(out)));
+    clock_us=before+1000;irq=1;ws63_native_llcp_clock_observed(AUDIO_RADIO_MASK,before,clock_us);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && out.local_tick==AUDIO_RADIO_MASK);
+    put32(env[1]+84,160);
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE);
+    put32(env[1]+84,80);
+    /* Task misuse does not publish/invalidate any slot; no radio access. */
+    ws63_native_llcp_clock_observed(10,clock_us,clock_us);
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);
+    assert(radio_reads==reads && radio_writes==writes);
+    /* Refresh T for the following independent map tests; leave original native
+     * observation counters/expected sequences to those tests. */
+}
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
 static void clock_failure_captures(void)
 {
@@ -612,6 +687,9 @@ int main(void)
     irq=1;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);irq=0;
     tid=16;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);tid=15;
     references();parents();task_clocks();
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    controller_clocks();
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     clock_failure_captures();
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
@@ -659,6 +737,10 @@ int main(void)
     assert(ws63_native_llcp_poll()==AUDIO_OK && faults==1 && last_result==AUDIO_E_QUEUE_FULL);
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
     unsigned closed_reads=radio_reads;task_clock_rejected(2,2,AUDIO_E_STATE);assert(radio_reads==closed_reads);
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    audio_radio_task_sample cc;ws63_controller_clock_trace cc_trace;
+    assert(ws63_native_llcp_controller_clock(2,2,&cc,&cc_trace)==AUDIO_E_STATE);
+#endif
     feed(1,sent,59);assert(unknown==3 && fallback==1);
     /* No forced native TX free on close. Real destroy releases the pending
      * ownership and same env pointer reuse cannot resurrect old ingress. */
@@ -680,6 +762,11 @@ int main(void)
     assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_BUSY); /* closed binding alone insufficient */
     assert(ws63_native_llcp_bind_peer(peer[0],1,cb,NULL,&h,&role)==AUDIO_E_STALE);
     bind(0,3);bind(1,4);
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+    assert(ws63_native_llcp_controller_clock(2,2,&cc,&cc_trace)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_controller_clock(2,4,&cc,&cc_trace)==AUDIO_E_BUSY && cc_trace.reason==WS63_CC_EMPTY &&
+        !cc_trace.seen && !cc_trace.sequence);
+#endif
     ws63_native_map_snapshot map;
     assert(ws63_native_llcp_map_snapshot(1,1,&map)==AUDIO_E_STALE);
     assert(ws63_native_llcp_map_snapshot(1,3,&map)==AUDIO_E_BUSY);

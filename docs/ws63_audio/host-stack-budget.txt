@@ -1371,3 +1371,9 @@ ws63_audio25/4096、schedule_loop11/8192，均恢复运行，暂停不计入原P
 私有TCB实际stride108/name+52，由两个实际getter及运行数据核对；ELF其它CU的同名
 96B DWARF与OpenOCD固定96布局均未用于解析。公开TSK_INFO_S分配92B符合输出范围，
 不与私有TCB混淆。以上是单独任务栈容量，不是完整峰值或全机RAM总和；详relay-service-budget.md。
+
+2026-11-06 Controller时钟副本隔离观测：两ON SRAM输入151545/RW151517B，
+非SRAM代码/RO199590/199712B。所选TX观察368/RX观察544/ISR复制112B；wrapper32、
+producer48、getter96B为入口。ROM读钟绝对符号无ELF FUNC尺寸，保持unknown，不能把
+Host与ISR相加或当TCXO/厂商分发/异常/上下文完整上界。新缓存为binding私有元数据，
+无新PCM池。8KiB/≤7KiB工程门槛保持；软件阶段硬件水位尚未测，详controller-clock-capture.md。
