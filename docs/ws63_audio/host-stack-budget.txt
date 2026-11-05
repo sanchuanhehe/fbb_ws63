@@ -1,3 +1,13 @@
+2026-11-06 eb6b4b8d本地STOP RX栅栏最新静态/硬件：组件SRAM输入148345B，可写148317B，
+较ba1f7043增加48B元数据，不含厂商/padding/堆/任务栈/EM；代码/RO193279/193411B另账。
+所选OPEN2720/构造2880B非峰值；栅栏32B、media32B、context绑定32B、bind_media.isra.1
+48B为局部入口，不能把顺序路径机械相加。两SDK/源快照匹配；两映射配置/OPEN/START/
+稳态/STOP/RELEASE阶段报告最高3400/8192B、overflow0，不是全部ROM/IRQ/安全/异常上界。
+旧3ms source job声明被3078/3086us反驳；整callback最高3622us另账，不能填成未来界。
+正常退休资源0/credit2不代表PCM质量通过；native错17、Host迟到7、原FAIL保留。
+详stop-admission-fence.md、stack-rx-stop-fence-node1-20261106-r2与
+stack-rx-stop-fence-node2-20261106-r1，旧记录保留。
+
 2026-11-05 关闭可选task-switch观测的同源码两映射：阶段水位overflow0，最高3508/8192B；
 不是全IRQ／安全／异常／恢复路径上界。静态组件SRAM输入142847B／可写142819B，
 比开启观测少2968B；非SRAM代码／RO181838/181974B。OPEN2736／构造2912B不变。
