@@ -109,3 +109,77 @@ python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy PHY_JSON
 下一步两板角色交换核对正式RX/实际消费、迟到/补零、source/TX持续供给、native RX
 错误、正常STOP/RELEASE、栈水位和资源回收。仍需完整共享Host/IRQ响应、RX分层持有、
 跨组可靠时间界、多SDU供给/加密身份、真实业务初选与正常更新；不因本修复缩小goal。
+
+## 2c18fbb0 两映射执行：质量仍未通过
+
+实际源码 `2c18fbb0b70c53a066c232bd1647938b470250dc`，两SDK及SHA如上，四次flash/
+reset退出码均0。依次G301/T305、G305/T301，完整观察45.1995/45.1867秒；源配置3秒，
+实际提交如下，不把观察窗口当持续业务。仍是secure1440B/10ms mono、A8/R6、14/13、
+60ms sink和原2ms r1，没有操作GPIO、分析仪、I²C或ES8311。
+
+| 映射/端点 | 提交 | 正式RX | 有效消费 | 补零 | native RX错 | 全部r1迟到 | priority runs/有效/迟到 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| G301/T305：G301 | 300 | 286 | 280 | 12 | 1 | 12 | 291/280/11 |
+| G301/T305：T305 | 302 | 300 | 295 | 0 | 0 | 0 | 300/300/0 |
+| G305/T301：G305 | 300 | 291 | 285 | 9 | 0 | 10 | 300/291/9 |
+| G305/T301：T301 | 304 | 300 | 295 | 0 | 0 | 0 | 300/300/0 |
+
+1191次真实priority checks=runs、deferred/errors=0；其私有periodic边界有效1171、迟到20、
+incomplete0。另有普通路径6次有效交付和2次迟到，不能把priority runs当正式应用帧数。
+正式回调1177、实际消费1155，22帧STOP后取消；21次补零不算成功。应用内容/重复/乱序/
+越界/ISR回调错误记录0，每端首4个正式回调的16份全帧CRC由独立模式重建核验；不是16份
+原始全帧payload捕获。两个G的严格unfragmented对账诊断仍false，两轮原control-result
+仍FAIL/exit1及1440 aggregate未覆盖；未修改任何质量验收器放行。
+
+2644次native PHY/slot readback匹配。四端业务review仍UNKNOWN/known0、proofs/selected/
+execute0，不因新交付顺序授予SERVICE/资源/clock或AUTO。1206个TX submitted=programmed=
+returned=collected，结果仍UNCONFIRMED；安全退休不等于发送成功。四端正常TERM/ACK或
+TERM_RX、STOP/RELEASE；已列native/RX/TXPD/buffer/public池均0、credit恢复2。
+Host阶段峰最高3668/8192B、overflow0。1206个source job最大2859us、overrun0；完整
+callback样本最大2879us。priority endpoint最大查询至返回2428us，包含可能抢占/应用工作，
+不是纯私有控制开销或未来上界。
+
+**该v1候选保持隔离，不提升为默认或推荐模式。** 上一88ea3de7两映射G各迟到2；本候选
+本次为12/10，未显示质量改善。两组有限短测没有随机化/重复交叉，不能据此证明某一个
+新增guard或代码位置就是差异根因，也不能用模型中消除5ms等待的反例覆盖真实结果。
+native RX队列高水位为1；本次未单独测得新RX身份处理的完整成本，不把它当全部迟到原因。
+
+实际首次4份故障/端（其余8/6条仅计数、缺失明细保持未知）支持继续拆分响应时间：
+
+| 端/group | timer late | fire→enqueue | enqueue→Host | Host→失败 | 总窗口 |
+|---|---:|---:|---:|---:|---:|
+| G301/37 | 1531 | 154 | 81 | 251 | 2017 |
+| G301/45 | 368 | 175 | 61 | 1469 | 2073 |
+| G301/46 | 29 | 628 | 1141 | 256 | 2054 |
+| G301/107 | 415 | 116 | 80 | 1393 | 2004 |
+| G305/47 | 600 | 870 | 128 | 478 | 2076 |
+| G305/75 | 241 | 1402 | 110 | 271 | 2024 |
+| G305/100 | 239 | 1382 | 147 | 258 | 2026 |
+| G305/137 | 291 | 1290 | 115 | 478 | 2174 |
+
+八条均同due/token实测，不是最近timer猜配。G301/37和107前一Host post分别跨due1496/
+375us；它是重叠占用，不能加到表中总计，也尚未由此确定post内部具体工作。
+入口一次检查不能防止后续工作期间跨due；同时其它样本还存在fire→enqueue或enqueue→
+Host等待，单补尾部也不能宣称解决全部问题。继续核查已到期工作在源/提交之后的有界
+服务和绝对rearm，以及整个Host/IRQ/高优先级干扰，不扩大原期限或盲改共享任务优先级。
+
+后续组合候选应复用已有entry/tail实现，避免重新生成源或循环追赶；只有源origin已经
+完成真实对齐、代次仍匹配且处于STREAMING时才能按next source/RX/playout重装绝对wake。
+回调请求STOP或故障后必须取消；source_alignment_pending时不能用旧trace origin重装。
+必须用独立版本记录两处服务、保留v1失败对照。历史tail的G runs0发生于其当时相位/
+实现，不能直接套到当前250us源相位；也不能先假定组合必然有效。
+
+另保存只读工作量线索 `due-priority-next-cost-static-20261105-r1.json`：精确本候选ELF/
+源码显示通用PCM生成/校验在标量循环中调用sample_word；ramp identify先计算layout，
+随后通用verify再次计算。它不是函数耗时、已实现优化或根因证明。后续优化必须保留
+16/24/32位、声道/回绕/溢出、完整逐字节校验及独立模式等价证据，不靠删掉内容检查减负。
+
+本次无外部时钟校准，physical_bound_verified=false、消费calibrated=0；本地约62ms驻留
+不能用作≤100ms或≤30ms证明。失步恢复/远端复位/软件重启循环、安全负面、完整普通SLE
+和长测本轮未执行。单周期正常回收不扩展为跨轮资源验收。
+
+原始run：`control-due-priority-g301-20261105-r1`、`control-due-priority-g305-20261105-r1`；
+对应phy/business-review/kernel-context/runtime-budget独立JSON均通过记录完整性。
+原始日志、分析命令/退出码、固件和源码索引链固定于
+`artifacts/ws63-audio/due-priority-hardware-evidence-20261105-r1/`；便捷summary不是新增验证器。
+当前停在G305/T301，正常清理完毕，无本轮采集在运行；goal及全部未完成验收保持ACTIVE。

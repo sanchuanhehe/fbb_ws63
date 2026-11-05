@@ -1,3 +1,10 @@
+2026-11-05 2c18fbb0两角色短测未改善：priority实际1191次，正式286/300与291/300，
+G r1迟到12/10、补零12/9，原FAIL保持；正常资源0/credit2、阶段Host峰3668/8192。
+该v1保持隔离不提升默认。真实现场分列timer本身迟到、relay/Host等待和Host内抢占，
+继续处理工作期间跨due后的有界服务/绝对rearm及整个Host工作量，不能只改入口或删
+内容校验。详见held-rx-priority.md；RX分层资源、多SDU/实际AUTO/更新及原M0～M5/
+stereo5ms/30ms未完成，goal ACTIVE。
+
 2026-11-05 当前执行修复：隔离held-RX priority路径先完成同一native生命周期/control-only
 检查和已持有r1交付，再走正式Host回调，后续保留完整新RX/TX/控制poll。原2ms/RF/缓存
 不改，222/223模型通过；见held-rx-priority.md。继续两角色真实回调/资源/栈验证，之后

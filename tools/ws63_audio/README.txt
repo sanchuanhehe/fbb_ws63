@@ -3073,6 +3073,8 @@ Host poll. The regular full queue/control/TX poll remains later in that callback
 No new RX borrow/free, TX collection, source generation or cold reports occur in
 the priority pass. DUE_PRIORITY_SCOPE counts real attempts/valid/late/incomplete
 separately; neither runs nor a metadata pass is audio success or a WCET bound.
+2c18fbb0 two-role short tests still had G late12/10; this v1 remains isolated,
+not a promoted default or proven latency fix. Read the retained hardware results.
 The ELF audit retains actual zero-budget calls and shared lifecycle edges for
 owned construction, live translation and crypto retirement. Isolated uncalled
 helpers cannot satisfy those checks. See docs/ws63_audio/held-rx-priority.md.

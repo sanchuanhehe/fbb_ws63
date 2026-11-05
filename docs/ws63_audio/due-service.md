@@ -1,5 +1,9 @@
 # 已到期RX的有界Host服务
 
+2c18fbb0 priority v1已两映射实测，G迟到12/10、正式286/300和291/300，未改善原质量，
+原FAIL保留；1191次路径与资源0/credit2只证实执行/正常回收。该候选仍隔离，详见
+[held-rx-priority.md](held-rx-priority.md)硬件节；后续须覆盖工作期间跨due及完整响应。
+
 最新候选见[held-rx-priority.md](held-rx-priority.md)：将已持有due SDU放在新RX排空和TX
 完成之前，复用同一native生命周期并明确RX预算0，随后仍走正式Host回调与常规完整poll。
 原2ms期限/缓存/RF保持；222/223模型通过，硬件另记，不以此授予完整响应界或AUTO。
