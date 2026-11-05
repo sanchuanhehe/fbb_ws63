@@ -110,6 +110,10 @@ def paired(expected):
 
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
+    parameters=[b.get('iob_parameter_exchange_version',0) for b in expected.values()]
+    if (len(parameters)!=2 or any(type(v) is not int or v not in (0,1) for v in parameters) or parameters[0]!=parameters[1] or
+        parameters[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
+        raise ValueError('matching explicit IOB parameter owner requires service channels')
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
     gpio=[b.get('pcm_gpio_trace_experiment',False) for b in expected.values()]

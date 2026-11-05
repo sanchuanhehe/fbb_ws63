@@ -71,10 +71,12 @@ static audio_result secure_result;
 audio_result ws63_native_iob_secure(uint16_t h,uint32_t generation)
 { assert(!irq && tid==15 && h==3 && generation);return secure_result; }
 #endif
+#ifndef WS63_TEST_PARAMETER_LLCP
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
 { assert(!a && op==AUDIO_IOB_ESTABLISH);if(send_result)return send_result;++sends;sent=*w;return AUDIO_OK; }
 audio_result ws63_native_llcp_reject(uint16_t a,uint16_t op,uint8_t reason)
 { assert(!a && op==AUDIO_IOB_ESTABLISH && reason==14);if(reject_result)return reject_result;++rejects;return AUDIO_OK; }
+#endif
 audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,ws63_native_iob_start_plan *out)
 {
     assert(w->first_sdu==test_sdu && w->second_sdu==test_sdu && p->reference.generation && (project_parent_time || t==now));

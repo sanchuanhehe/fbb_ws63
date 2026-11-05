@@ -601,6 +601,7 @@ def main():
     p.add_argument('--service-db',action='store_true',help='explicit standard method/event registration and remote discovery fixture; not full audio service')
     p.add_argument('--service-config',action='store_true',help='with --service-properties: pre-channel method configuration/readback; partial MCP identity only, not ISO acceptance')
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
+    p.add_argument('--iob-parameters',action='store_true',help='with --service-channel: real label parameter exchange before OPEN completion; no native update/AUTO claim')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
@@ -649,6 +650,7 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.iob_parameters and not a.service_channel:p.error('--iob-parameters requires --service-channel')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
                            'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')
     if a.pcm_1440_pool and not a.pcm_psk4m:p.error('--pcm-1440-pool requires explicit --pcm-psk4m')
@@ -788,6 +790,7 @@ def main():
     env['WS63_AUDIO_PCM_DUE_SERVICE_STAGE']=a.pcm_due_service_stage or ''
     env['WS63_AUDIO_PCM_DUE_PRIORITY']=str(int(a.pcm_due_priority))
     env['WS63_AUDIO_PCM_DUE_AFTER_SOURCE']=str(int(a.pcm_due_after_source))
+    env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -877,6 +880,8 @@ def main():
         raise RuntimeError('linked due service selection mismatch')
     if (b'DUE_PRIORITY_SCOPE version=' in raw.read_bytes())!=a.pcm_due_priority:
         raise RuntimeError('linked held RX priority selection mismatch')
+    if (b'IOB_PARAMETERS_SCOPE version=' in raw.read_bytes())!=a.iob_parameters:
+        raise RuntimeError('linked IOB parameter owner selection mismatch')
     if (b'DUE_AFTER_SOURCE version=' in raw.read_bytes())!=a.pcm_due_after_source:
         raise RuntimeError('linked after-source selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
@@ -1072,6 +1077,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'radio_business_review_version':3 if a.service_channel else 0,
+        'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'pcm_session_audit':a.pcm_session,
         'pcm_tx_counter_window_audit':a.pcm_session,
         'pcm_tx_origin_audit':a.pcm_session,

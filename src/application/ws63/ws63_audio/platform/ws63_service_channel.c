@@ -280,6 +280,96 @@ static audio_result fail(ws63_service_channel *s,audio_result r)
     s->needs_parent_close=1;
     return s->fault;
 }
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+static void parameter_packet(ws63_service_channel *s,const char *side,uint16_t op,const audio_iob_wire *w)
+{
+    if(s->parameter_records>=8)return;
+    uint8_t bytes[52];size_t n=0;
+    if(op!=3 && audio_iob_wire_encode(op,w,bytes,sizeof(bytes),&n)!=AUDIO_OK)return;
+    ++s->parameter_records;
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_PACKET generation=%u epoch=%u side=%s opcode=%u length=%u irq=0 bytes=",
+        s->generation,s->parameters.epoch,side,op,(unsigned)n);
+    for(size_t i=0;i<n;i++)osal_printk("%02x",bytes[i]);
+    osal_printk("\r\n");
+}
+static audio_result parameter_send(void *user,uint16_t op,const audio_iob_wire *w)
+{
+    ws63_service_channel *s=user;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now<s->parameters.last_us)return AUDIO_E_DATA;
+    if(now>=s->deadline_us)return AUDIO_E_TIMEOUT;
+    audio_result r=op==3?ws63_native_llcp_reject(s->acb,AUDIO_IOB_PARAMETERS_REQ,14):
+        ws63_native_llcp_send(s->acb,op,w);
+    if(r==AUDIO_OK)parameter_packet(s,"tx",op,w);
+    return r;
+}
+static audio_result parameter_quiet(void *user)
+{
+    ws63_service_channel *s=user;
+    return ws63_native_llcp_tx_quiescent(s->acb,s->generation);
+}
+static __attribute__((noinline)) audio_result parameter_validate(void *user,const audio_iob_wire *w)
+{
+    ws63_service_channel *s=user;const audio_iob_wire *old=&s->native.wire;
+    if(!context(s) || s->closing || s->fault || s->native.state!=WS63_CHANNEL_LINK_READY ||
+       s->parameters.epoch!=s->native.epoch)return AUDIO_E_STATE;
+    /* A radio label cannot silently reconfigure PCM or change lane/security
+     * identities. Different legal geometry/PHY still uses the full adapter. */
+    if(w->set_id!=old->set_id || w->group_id!=old->group_id || w->first_id!=old->first_id ||
+       w->second_id!=old->second_id || w->receiver_order!=old->receiver_order ||
+       w->first_sdu!=old->first_sdu || w->second_sdu!=old->second_sdu ||
+       w->first_period_us!=old->first_period_us || w->second_period_us!=old->second_period_us)
+        return AUDIO_E_UNSUPPORTED;
+    if(s->parent_update_pending)return AUDIO_E_BUSY;
+    ws63_iob_sync_status sync;audio_result r=ws63_native_iob_sync_status(s->native.handle,s->generation,&sync);
+    if(r!=AUDIO_OK)return r;
+    if(!sync.active || sync.lost || sync.expired)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=ws63_native_iob_secure(s->native.handle,s->generation);if(r!=AUDIO_OK)return r;
+#endif
+    ws63_iob_parent *p=&s->parameter_parent;
+    r=ws63_native_llcp_parent(s->acb,s->generation,p);if(r!=AUDIO_OK)return r;
+    if(p->reference.role!=s->role || s->native.plan.phase_us%125u)return AUDIO_E_STALE;
+    /* Preview placement only: no scheduler, reservation, nonce or clock latch.
+     * The future real UPDATE must compute its own last-old-group instant. */
+    s->parameter_trial=*w;s->parameter_trial.slot=old->slot;
+    s->parameter_trial.instant=(p->reference.remote_tick+20u*p->reference.interval_ticks+
+        s->native.plan.phase_us/125u)&AUDIO_RADIO_MASK;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=ws63_native_iob_translate_owned(&s->parameter_trial,p,uapi_tcxo_get_us(),s->native.crypto_epoch,&s->parameter_plan);
+#else
+    r=ws63_native_iob_translate(&s->parameter_trial,p,uapi_tcxo_get_us(),&s->parameter_plan);
+#endif
+    if(r!=AUDIO_OK)return r;
+    audio_radio_reference current;
+    r=ws63_native_llcp_parent_validate(p,&current);if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now<s->parameters.last_us)return AUDIO_E_DATA;
+    return now>=s->deadline_us?AUDIO_E_TIMEOUT:AUDIO_OK;
+}
+static __attribute__((noinline)) audio_result parameter_gate(ws63_service_channel *s)
+{
+    audio_iob_labels *m=&s->parameters;
+    if(s->parameter_completed_epoch==s->work.epoch)return AUDIO_OK;
+    uint64_t now=uapi_tcxo_get_us();audio_result r;
+    if(!s->role && s->parameter_requested_epoch!=s->work.epoch) {
+        unsigned tag=0;while(tag<16 && (m->used_tags&(1u<<tag)))++tag;
+        if(tag==16)return AUDIO_E_RESOURCE;
+        s->parameter_trial=s->native.wire;s->parameter_trial.tag=tag;
+        r=audio_iob_labels_request(m,s->generation,&s->parameter_trial,now,s->deadline_us);
+        if(r!=AUDIO_OK)return r;
+        s->parameter_requested_epoch=s->work.epoch;
+    }
+    r=audio_iob_labels_poll(m,now,1);if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return r;
+    uint32_t sequence;audio_result result;
+    r=audio_iob_labels_take(m,s->generation,&sequence,&result);if(r!=AUDIO_OK)return r;
+    osal_printk("[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=1 generation=%u epoch=%u role=%u sequence=%u tag=%u result=%d accepted=%u requests=%u responses=%u acks=%u cancelled=%u timeouts=%u parent_close=%u iso_update=0 irq=0\r\n",
+        s->generation,m->epoch,s->role,sequence,m->tag,result,m->labels[m->tag].valid,
+        m->stats.requests,m->stats.responses,m->stats.acks,m->stats.cancelled,m->stats.timeouts,m->needs_parent_close);
+    if(result!=AUDIO_OK)return result;
+    s->parameter_completed_epoch=s->work.epoch;return AUDIO_OK;
+}
+#endif
 audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *owner,uint16_t acb,
     uint8_t role,uint32_t id,const audio_callbacks *cb)
 {
@@ -294,6 +384,11 @@ audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *o
     }
     *s=(ws63_service_channel){.owner=owner,.callbacks=*cb,.task=osal_get_current_tid(),
         .generation=owner->generation,.acb=acb,.role=role,.logical_id=id,.bound=1,.io_registered=1};
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    audio_iob_label_ops ops={s,parameter_validate,parameter_send,parameter_quiet};
+    audio_result prepared=audio_iob_labels_bind(&s->parameters,s->generation,role,&ops);
+    if(prepared!=AUDIO_OK){s->bound=0;return prepared;}
+#endif
     audio_result r=audio_as_owner_channel_backend(owner,s->generation,admit,s);
     if(r!=AUDIO_OK) { s->bound=0;return r; }
     owner->configure=configure_admit;owner->clock_us=clock_us;return AUDIO_OK;
@@ -446,6 +541,17 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
 {
     if(!context(s))return AUDIO_E_CONTEXT;
     if(gen!=s->generation)return AUDIO_E_STALE;
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    if(opcode==AUDIO_IOB_PARAMETERS_REQ || opcode==AUDIO_IOB_PARAMETERS_RSP ||
+       (event==WS63_LLCP_TX_ACK && opcode==3 && s->parameters.active && s->parameters.tx_opcode==3)) {
+        if(result!=AUDIO_OK && !(event==WS63_LLCP_PEER_UNKNOWN && result==AUDIO_E_UNSUPPORTED))return fail(s,result);
+        audio_iob_label_event e=event==WS63_LLCP_TX_ACK?AUDIO_LABEL_TX_ACK:
+            (event==WS63_LLCP_PEER_REJECT || event==WS63_LLCP_PEER_UNKNOWN)?AUDIO_LABEL_REJECT:AUDIO_LABEL_RX;
+        audio_result r=audio_iob_labels_event(&s->parameters,gen,e,opcode,w,uapi_tcxo_get_us(),s->deadline_us);
+        if(r==AUDIO_OK && event==WS63_LLCP_RX)parameter_packet(s,"rx",opcode,w);
+        return r==AUDIO_E_STALE?AUDIO_OK:r==AUDIO_OK?AUDIO_OK:fail(s,r);
+    }
+#endif
     if(result!=AUDIO_OK)return fail(s,result);
     if(event==WS63_LLCP_TX_ACK && s->reject_pending && s->reject_sent && !s->reject_acked && opcode==3) {
         s->reject_acked=1;return AUDIO_OK;
@@ -471,6 +577,13 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
 }
 static audio_result retire(ws63_service_channel *s)
 {
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    if(s->parameters.active) {
+        (void)audio_iob_labels_cancel(&s->parameters,s->fault?s->fault:AUDIO_E_CANCELLED);
+        (void)audio_iob_labels_poll(&s->parameters,uapi_tcxo_get_us(),0);
+        if(s->parameters.needs_parent_close)s->needs_parent_close=1;
+    }
+#endif
     /* Unsupported establishment gets a real standard rejection before parent
      * teardown. Its native packet remains owned until actual ACK or destruction;
      * submission is never treated as completion. Deadline is the original work
@@ -508,6 +621,9 @@ static audio_result retire(ws63_service_channel *s)
     }
     if(s->native.state!=WS63_CHANNEL_EMPTY)(void)ws63_native_channel_poll(&s->native);
     if(s->native.owned || s->tx_open || s->rx.initialized)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    if(s->parameters.active)return AUDIO_E_BUSY;
+#endif
     if(s->needs_parent_close && ws63_native_llcp_parent_alive(s->acb,s->generation))return AUDIO_E_BUSY;
     if(s->working) {
         audio_result r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,s->fault);
@@ -708,6 +824,11 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
         s->open_timing.constructed=uapi_tcxo_get_us();s->open_timing.seen|=8u;
     }
     if(s->native.state!=WS63_CHANNEL_LINK_READY)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    r=parameter_gate(s);
+    if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE || r==AUDIO_E_NO_CREDIT)return AUDIO_E_BUSY;
+    if(r!=AUDIO_OK)return fail(s,r);
+#endif
     if(s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&16u)) {
         s->open_timing.ready=uapi_tcxo_get_us();s->open_timing.seen|=16u;
     }
@@ -737,6 +858,10 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         if(r!=AUDIO_OK)return r;
         s->working=1;s->deadline_us=s->work.queued_us+2000000u;
         if(s->work.opcode==AUDIO_AS_OPEN) {
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+            r=audio_iob_labels_scope(&s->parameters,s->work.epoch);
+            if(r!=AUDIO_OK)return fail(s,r);
+#endif
             s->sent=s->acked=0;
             open_timing_begin(s,&s->work);
             /* Previous channel resources already retired before a fresh OPEN
@@ -837,6 +962,9 @@ audio_result ws63_service_channel_poll_due(ws63_service_channel *s,uint32_t gene
 audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    if(s->parameters.active)return AUDIO_E_BUSY;
+#endif
     if(s->working || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
     audio_result r=audio_as_owner_channel_backend(s->owner,s->generation,NULL,NULL);
     if(r==AUDIO_OK)s->bound=0;

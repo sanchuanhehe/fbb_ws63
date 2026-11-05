@@ -460,7 +460,10 @@ int main(void)
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
     fail_alloc=1;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_NO_CREDIT);fail_alloc=0;
+    assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_OK);
+    assert(ws63_native_llcp_tx_quiescent(1,2)==AUDIO_E_STALE);
     assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_OK && send_count==1 && last_length==59);
+    assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_E_BUSY);
     uint8_t sent[59];memcpy(sent,packet,59);
     assert(sent[0]==0x22 && sent[1]==0 && sent[2]==56 && sent[24]==4);
     assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_BUSY);
@@ -471,7 +474,9 @@ int main(void)
     packet[4]^=1;assert(!ws63_native_llcp_ack(env[0],1,packet,59));packet[4]^=1;
     irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,59));irq=0;assert(!acks);
     assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_BUSY); /* consume completion first */
+    assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_E_BUSY);
     assert(ws63_native_llcp_poll()==AUDIO_OK && acks==1 && last_generation==1);
+    assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_OK);
     assert(!ws63_native_llcp_ack(env[0],1,packet,59));
     assert(ws63_native_llcp_reject(2,0x22,0x11)==AUDIO_OK && last_length==6);
     const uint8_t rejected[]={3,0,3,0x22,0,0x11};assert(!memcmp(packet,rejected,6));

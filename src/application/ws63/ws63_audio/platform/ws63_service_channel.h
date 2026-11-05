@@ -5,6 +5,9 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+#include "audio_iob_labels.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #endif
@@ -99,6 +102,14 @@ typedef struct {
     audio_callbacks callbacks;
     audio_as_channel_request work;
     audio_iob_wire wire;
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+    audio_iob_labels parameters;
+    ws63_iob_parent parameter_parent;
+    ws63_native_iob_start_plan parameter_plan;
+    audio_iob_wire parameter_trial;
+    uint32_t parameter_requested_epoch,parameter_completed_epoch;
+    uint8_t parameter_records;
+#endif
     /* Owner-task snapshot immediately before native close resets its counters.
      * Valid only after close succeeds; not a second resource owner. */
     ws63_native_tx_stats tx_final;

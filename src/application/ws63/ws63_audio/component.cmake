@@ -15,6 +15,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
     ${WS63_AUDIO_DIR}/core/audio_iob_wire.c
     ${WS63_AUDIO_DIR}/core/audio_iob_update.c
+    ${WS63_AUDIO_DIR}/core/audio_iob_labels.c
     ${WS63_AUDIO_DIR}/core/audio_map_timeline.c
     ${WS63_AUDIO_DIR}/core/audio_radio_time.c
     ${WS63_AUDIO_DIR}/core/audio_iob_plan.c
@@ -503,6 +504,16 @@ if("$ENV{WS63_AUDIO_PCM_1440_WIDE_EVENT}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_1440_WIDE_EVENT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1")
+        message(FATAL_ERROR "IOB parameter exchange requires the owning formal service channel")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_PARAMETERS=1)
         endif()
     endforeach()
 endif()

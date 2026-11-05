@@ -24,6 +24,10 @@ audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request_opcode,uint8_
  * native TX ACK or parent destruction. No forced release of Controller-owned TX.
  * Reentrant close is asynchronous: BUSY while poll callback is active. */
 audio_result ws63_native_llcp_close(uint16_t acb);
+/* Owning task, same live binding/generation. No pending or unconsumed control
+ * TX ACK; dead bindings additionally require native event AND LM absence.
+ * Does not prove response acceptance, ISO retirement or parent disconnection. */
+audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation);
 audio_result ws63_native_llcp_poll(void);
 void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
 /* Host-owner snapshot, from a NEW native event after bind, never the initial

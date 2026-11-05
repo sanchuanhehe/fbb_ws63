@@ -3262,3 +3262,20 @@ Task-switch timelines for response budgeting (isolated v1)
   Evidence tests: unittest discover -s tools/ws63_audio -p test_kernel_context_evidence.py.
   Tool reading is offline and does not flash/reset; device commands remain
   serial_flash/control_campaign. See docs/ws63_audio/schedule-response-trace.md.
+
+IOB parameter labels (isolated control exchange, v1)
+  Add --iob-parameters to an existing --service-channel build. Default is OFF.
+  Build with build_audio.py NEW using the retained driver-command.json argv;
+  build both nodes SERIALly. Inputs: current accepted PCM/wire/parent and real
+  LLCP RX/ACK. Output: firmware/manifest under artifacts and bounded control-only
+  IOB_PARAMETER_PACKET/IOB_PARAMETERS_SCOPE records. Paired campaigns require
+  matching revision1. This prepares immutable parameter labels, NOT 0x25/0x26
+  update installation, business AUTO, radio airtime success or PCM delivery.
+  Cancellation retains control ownership until native quiescence; at most16
+  newly defined tags per parent. Dependencies: existing Python3/SDK/compiler;
+  host tests additionally Clang/CMake and ASan/UBSan.
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_control
+  Building/testing/offline verification does not flash/reset a device.
+  serial_flash/control_campaign DO modify/reset devices as documented above.
+  See docs/ws63_audio/iob-parameter-update.md for evidence and untested limits.

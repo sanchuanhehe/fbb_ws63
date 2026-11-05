@@ -145,6 +145,7 @@ def main():
                       'pcm_due_priority_version':m.get('pcm_due_priority_version',0),
                       'pcm_due_after_source_version':m.get('pcm_due_after_source_version',0),
                       'radio_business_review_version':m.get('radio_business_review_version',0),
+                      'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),
                       'pcm_rx_notification_audit':m.get('pcm_rx_notification_audit',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),

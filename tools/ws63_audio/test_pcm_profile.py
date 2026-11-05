@@ -32,6 +32,14 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_parameter_exchange_revision_requires_matching_service_owners(self):
+        b=dict(high_pcm_build(),service_channel_audit=True,iob_parameter_exchange_version=1)
+        self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        for bad in (False,True,-1,2,None,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,iob_parameter_exchange_version=bad)})
+        with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,iob_parameter_exchange_version=0)})
+        with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,service_channel_audit=False)})
+
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):
         b=high_pcm_build();c=dict(b,pcm_radio_task_clock_audit=True)
         self.assertEqual(campaign_profile({'a':c,'b':c}),(10000,1440,False))
