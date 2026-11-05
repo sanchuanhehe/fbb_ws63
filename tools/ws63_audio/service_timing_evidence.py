@@ -55,7 +55,43 @@ def periodic_cause_observation(data,parent):
         records={tag:list(table.values()) for tag,table in tables.items()})
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False):
+def receive_budget_observation(data,parent,generation,period_us=10000):
+    """Local completion->callback->digital-consume witnesses, not E2E proof."""
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or period_us not in (10000,20000):
+        raise ValueError('explicit parent/stream identity and supported experiment period required')
+    b=_row(data,'RECEIVE_BUDGET','version anchors invalid expired bracket_max_us dispatch_wait_max_us observations ignored advance_us delay_us physical_bound_verified irq','PCM')
+    cache=_row(data,'RECEIVE_CACHE','version samples min_us max_us over_target consume_tardiness_max_us irq','PCM')
+    public=_row(data,'RX_PUBLIC','consumed','PCM')
+    fields='version slot parent generation frame seq metadata buffer_us complete_valid complete_before_us complete_after_us target_us dispatch_us callback_us consumed due_us consume_enter_us validated_us projection schedule_epoch mapping irq'
+    rows=[];well_formed=True
+    for line in re.findall(rb'^\[AUDIOPCM\] RECEIVE_TIME [^\r\n]*\r?$',data,re.M):
+        r=_row(line,'RECEIVE_TIME',fields,'PCM');well_formed &= r is not None
+        if r:rows.append(r)
+    counts=bool(b and all(0<=b[k]<2**64 for k in ('anchors','invalid','expired','bracket_max_us','dispatch_wait_max_us','observations','ignored','advance_us','delay_us')) and
+        b['version']==1 and b['irq']==b['physical_bound_verified']==0 and b['ignored']<=b['observations'] and
+        b['advance_us']+b['delay_us']<=(b['observations']-b['ignored'])*(period_us//1000))
+    identity=bool(well_formed and 0<len(rows)<=4 and len({r['slot'] for r in rows})==len(rows) and
+        len({(r['generation'],r['seq']) for r in rows})==len(rows) and all(r['version']==1 and r['parent']==parent and
+        r['generation']==generation and all(0<=r[k]<2**64 for k in fields.split()) and
+        0<=r['slot']<4 and 0<=r['seq']<65536 and r['metadata']==2 and
+        r['complete_valid']==r['projection']==1 and r['schedule_epoch']>0 and r['mapping']>0 and r['irq']==0 and
+        0<r['buffer_us']<=100000 and r['consumed'] in (0,1) for r in rows))
+    ordered=all(0<=r['complete_before_us']<=r['complete_after_us']<=r['dispatch_us']<=r['callback_us']<2**64 and
+        r['target_us']<=r['dispatch_us'] and (not r['consumed'] or
+        r['callback_us']<=r['consume_enter_us']<=r['validated_us']<2**64 and r['due_us']<=r['consume_enter_us']) for r in rows)
+    checks={'typed_scope_and_slew':counts,'bounded_real_identities':identity,'ordered_local_stamps':ordered,
+        'public_consumption_accounted':bool(cache and public and cache['version']==1 and cache['irq']==0 and
+            cache['samples']==public['consumed'] and 0<=cache['over_target']<=cache['samples'] and
+            (0<cache['min_us']<=cache['max_us'] if cache['samples'] else cache['min_us']==cache['max_us']==0))}
+    consumed=[r for r in rows if r['consumed']]
+    return dict(scope='Receiver-local software completion brackets, formal callback and matched digital validation only; no physical clock/E2E or RF acceptance',
+        parent=parent,generation=generation,checks=checks,records=rows,budget=b,cache=cache,
+        exercised=bool(consumed),observation_pass=bool(consumed) and all(checks.values()),full_acceptance=False,
+        captured_cache_upper_us=[r['validated_us']-r['complete_before_us'] for r in consumed],
+        captured_callback_queue_us=[r['callback_us']-r['dispatch_us'] for r in rows])
+
+
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -79,10 +115,11 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False):
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if type(source_budget) is not bool or type(projected_context) is not bool:
+    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool:
         raise ValueError('explicit source budget/projection selections required')
     if projected_context:required.update(owned_timed_push='rx audio_periodic_push_projected',
         owned_projected_core='audio_periodic_push_projected push_timed')
+    if receive_budget:required['owned_timed_init']='receive_init audio_periodic_init_budgeted'
     if source_budget:required.update(origin_source_budget='ws63_service_timing_origin plan_source_phase',
         opposite_rx_deadline='plan_source_phase audio_iob_collect_next_receive',
         actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',

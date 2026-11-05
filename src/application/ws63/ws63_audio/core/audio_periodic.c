@@ -29,6 +29,13 @@ static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status 
         .projection=s->projection,
         .observed_us=observed,.version=AUDIO_RX_DELIVERY_VERSION,.reason=(uint8_t)reason,
         .assembly_status=s->ready?s->status:AUDIO_RX_LOST};
+    if(r->receive_buffer_us) {
+        info.delivery.version=AUDIO_RX_RECEIVE_BUDGET_VERSION;
+        info.delivery.receive_buffer_us=r->receive_buffer_us;
+        info.delivery.completion_valid=s->completion_valid;
+        info.delivery.complete_before_us=s->complete_before_us;
+        info.delivery.complete_after_us=s->complete_after_us;
+    }
     remember(r,s->group);s->active=0;--r->stats.used;
     if(status==AUDIO_RX_VALID)++r->stats.delivered;
     /* busy stays set, including while storage is borrowed by the callback. */
@@ -142,6 +149,14 @@ audio_result audio_periodic_init_timed(audio_periodic_rx *r,audio_stream_handle 
     if(result==AUDIO_OK){r->clock=clock;r->clock_user=user;r->timed=1;}
     return result;
 }
+audio_result audio_periodic_init_budgeted(audio_periodic_rx *r,audio_stream_handle stream,
+    uint16_t maximum,uint16_t pdu,const audio_callbacks *cb,audio_periodic_clock clock,void *user,uint32_t buffer)
+{
+    if(!buffer || buffer>100000u)return AUDIO_E_ARGUMENT;
+    audio_result result=audio_periodic_init_timed(r,stream,maximum,pdu,cb,clock,user);
+    if(result==AUDIO_OK)r->receive_buffer_us=buffer;
+    return result;
+}
 /* busy is held by every caller, including across the reader and user callback. */
 static audio_result observe(audio_periodic_rx *r,uint64_t *now)
 {
@@ -211,6 +226,12 @@ static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
     if(result==AUDIO_OK) {
         int ready=slot->ready;result=append(r,slot,fragment,pdu,length);
         if(!ready && slot->ready)++r->timing.held;
+        if(r->receive_buffer_us && !ready && slot->ready && slot->status==AUDIO_RX_VALID) {
+            slot->complete_before_us=now;
+            audio_result capture=observe(r,&slot->complete_after_us);
+            if(capture==AUDIO_OK)slot->completion_valid=1;
+            else { result=capture;clock_failed=1; }
+        }
     }
     if(clock_failed)++r->causes.push_clock;
     else switch(result) {

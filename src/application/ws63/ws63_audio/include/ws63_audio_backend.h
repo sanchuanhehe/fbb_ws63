@@ -18,7 +18,10 @@ enum {
     AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT = 128u,
     /* Receiver-local digital playout experiment, NOT air capability or E2E
      * calibration. Absence retains the fixed local cadence for comparison. */
-    AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT = 256u
+    AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT = 256u,
+    /* Absolute receive-budget timeline, conditional radio projection only.
+     * Mutually exclusive with arrival-based phase tracking. */
+    AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT = 512u
 };
 
 typedef struct {

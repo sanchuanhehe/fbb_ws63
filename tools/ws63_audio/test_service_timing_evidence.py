@@ -1,7 +1,7 @@
 """Counterexamples for explicit conditional service timing, no hardware claim."""
 import re
 import unittest
-from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation
+from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation,receive_budget_observation
 from pcm_profile import expected_wire,campaign_profile
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
@@ -85,6 +85,18 @@ def source_budget_fixture(role=0):
 
 
 class ServiceTiming(unittest.TestCase):
+    def test_receive_budget_is_a_local_witness_not_latency_acceptance(self):
+        raw=(b'[AUDIOPCM] RECEIVE_BUDGET version=1 anchors=1 invalid=0 expired=0 bracket_max_us=10 dispatch_wait_max_us=7990 observations=10 ignored=1 advance_us=0 delay_us=4 physical_bound_verified=0 irq=0\n'
+             b'[AUDIOPCM] RECEIVE_CACHE version=1 samples=2 min_us=60000 max_us=60100 over_target=1 consume_tardiness_max_us=100 irq=0\n'
+             b'[AUDIOPCM] RX_PUBLIC consumed=2\n'
+             b'[AUDIOPCM] RECEIVE_TIME version=1 slot=0 parent=7 generation=9 frame=0 seq=600 metadata=2 buffer_us=60000 complete_valid=1 complete_before_us=1000 complete_after_us=1010 target_us=9000 dispatch_us=9001 callback_us=9100 consumed=1 due_us=61000 consume_enter_us=61100 validated_us=61110 projection=1 schedule_epoch=3 mapping=8 irq=0\n')
+        r=receive_budget_observation(raw,7,9);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['captured_cache_upper_us'],[60110]);self.assertEqual(r['captured_callback_queue_us'],[99])
+        for bad in (raw.replace(b'callback_us=9100',b'callback_us=9000'),raw.replace(b'metadata=2',b'metadata=1'),
+                    raw.replace(b'physical_bound_verified=0',b'physical_bound_verified=1'),raw.replace(b'samples=2',b'samples=3'),
+                    raw+raw.splitlines(keepends=True)[-1],raw.replace(b'complete_valid=1',b'complete_valid=0')):
+            self.assertFalse(receive_budget_observation(bad,7,9)['observation_pass'])
+        self.assertFalse(receive_budget_observation(raw,7,10)['observation_pass'])
     def test_independent_local_cause_ledger(self):
         raw=(b'[AUDIOPCM] PERIODIC_PUSH_CAUSES version=1 parent=7 stream=9 epoch=3 archived=1 attempts=5 accepted=2 late=1 full=1 invalid=0 duplicate=1 stale=0 clock=0 other=0 irq=0\n'
              b'[AUDIOPCM] PERIODIC_DISPATCH_CAUSES version=1 parent=7 stream=9 epoch=3 archived=1 dispatches=2 valid=1 invalid=0 incomplete=1 host_late=0 irq=0\n')
@@ -110,6 +122,11 @@ class ServiceTiming(unittest.TestCase):
         for version in (True,'1',2,0):
             with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_delivery_semantics_version=version)})
         with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_service_timing_experiment=False)})
+        new=dict(b,pcm_receive_budget_version=1,pcm_playout_tracking_experiment=False)
+        self.assertEqual(campaign_profile({'a':new,'b':new}),(10000,1440,False))
+        for bad in (dict(new,pcm_receive_budget_version=0),dict(new,pcm_receive_budget_version=True),
+                    dict(new,pcm_playout_tracking_experiment=True),dict(new,pcm_delivery_semantics_version=0)):
+            with self.assertRaises(ValueError):campaign_profile({'a':new,'b':bad})
 
     def test_source_phase_recomputed_from_same_capture_and_opposite_deadline(self):
         for role in (0,1):

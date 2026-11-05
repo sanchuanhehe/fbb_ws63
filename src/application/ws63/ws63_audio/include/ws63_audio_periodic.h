@@ -13,9 +13,11 @@
 typedef struct {
     uint64_t group,deadline,delivery;
     audio_delivery_projection projection;
+    uint64_t complete_before_us,complete_after_us;
     uint16_t mask,lengths[AUDIO_PERIODIC_FRAGMENTS];
     uint16_t total;
     uint8_t active,ready,status;
+    uint8_t completion_valid;
     uint8_t bytes[AUDIO_MAX_SDU];
 } audio_periodic_slot;
 typedef struct {
@@ -69,6 +71,7 @@ typedef struct {
     void *clock_user;
     uint64_t last_observation;
     uint8_t timed,have_observation;
+    uint32_t receive_buffer_us; /* nonzero selects explicit v2 completion capture */
     audio_periodic_stats stats;
     audio_periodic_causes causes;
     audio_periodic_timing_stats timing;
@@ -88,6 +91,11 @@ audio_result audio_periodic_init(audio_periodic_rx *rx,audio_stream_handle strea
  * Legacy push/poll reject a timed object, and timed APIs reject a legacy one. */
 audio_result audio_periodic_init_timed(audio_periodic_rx *,audio_stream_handle,
     uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *);
+/* Same bounded slots/drop rules. Capture real completion brackets and attach
+ * the accepted AP receive budget. Adds one task clock read per completed SDU.
+ * Clock failure retains copies; owner must fault/stop, never fabricate time. */
+audio_result audio_periodic_init_budgeted(audio_periodic_rx *,audio_stream_handle,
+    uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *,uint32_t buffer_us);
 audio_result audio_periodic_push_timed(audio_periodic_rx *,uint32_t generation,
     uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us);
 /* Same drop/ownership rules, with an immutable conditional projection attached

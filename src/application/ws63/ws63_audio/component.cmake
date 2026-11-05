@@ -12,6 +12,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_service_owner.c
     ${WS63_AUDIO_DIR}/core/audio_media.c
     ${WS63_AUDIO_DIR}/core/audio_periodic.c
+    ${WS63_AUDIO_DIR}/core/audio_receive_clock.c
     ${WS63_AUDIO_DIR}/core/audio_ssap.c
     ${WS63_AUDIO_DIR}/core/audio_iob_wire.c
     ${WS63_AUDIO_DIR}/core/audio_iob_update.c
@@ -193,6 +194,17 @@ if("$ENV{WS63_AUDIO_PCM_20MS_EXPERIMENT}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_20MS_EXPERIMENT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_RECEIVE_BUDGET}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_PLAYOUT_TRACKING}" STREQUAL "1")
+        message(FATAL_ERROR "Receive budget requires service timing and excludes arrival tracking")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
         endif()
     endforeach()
 endif()

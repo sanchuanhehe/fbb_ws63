@@ -61,6 +61,7 @@ typedef enum {
     AUDIO_DELIVERY_INCOMPLETE, AUDIO_DELIVERY_HOST_LATE, AUDIO_DELIVERY_REASON_COUNT
 } audio_delivery_reason;
 #define AUDIO_RX_DELIVERY_VERSION 1u
+#define AUDIO_RX_RECEIVE_BUDGET_VERSION 2u
 enum { AUDIO_DELIVERY_NO_PROJECTION=0,AUDIO_DELIVERY_CONDITIONAL_PROJECTION=1 };
 typedef struct {
     /* kind0 unavailable; kind1 offset-only conditional projection, NEVER a
@@ -78,6 +79,11 @@ typedef struct {
     uint64_t target_us,deadline_us,observed_us;
     audio_delivery_projection projection;
     uint8_t version,reason,assembly_status;
+    /* v2 only: last-fragment append/validation is bracketed by real local
+     * clock reads. This is software SDU completion, not RF arrival. */
+    uint8_t completion_valid;
+    uint64_t complete_before_us,complete_after_us;
+    uint32_t receive_buffer_us;
 } audio_rx_delivery;
 typedef enum { AUDIO_SYNC_NONE, AUDIO_SYNC_LOCKED, AUDIO_SYNC_STARVED, AUDIO_SYNC_LOST } audio_sync_state;
 typedef enum { AUDIO_EVENT_COMPLETE, AUDIO_EVENT_FAILED, AUDIO_EVENT_SYNC, AUDIO_EVENT_FAULT } audio_event_type;
@@ -152,6 +158,11 @@ typedef struct {
     /* Partition nonvalid reports rejected by the public ingress validity gate.
      * They are NOT formal valid application delivery or air-loss counts. */
     uint64_t rx_delivery_rejected[AUDIO_DELIVERY_REASON_COUNT];
+    uint64_t receive_budget_anchors,receive_budget_invalid,receive_budget_expired;
+    uint64_t receive_bracket_max_us,receive_dispatch_wait_max_us;
+    uint64_t receive_clock_observations,receive_clock_ignored,receive_clock_advance_us,receive_clock_delay_us;
+    uint64_t receive_cache_samples,receive_cache_min_us,receive_cache_max_us,receive_cache_over_target;
+    uint64_t consume_tardiness_max_us;
     uint64_t rx_reject_late,rx_reject_duplicate,rx_reject_full;
     /* Partition rx_reject_state in gate order: backend fault, radio loss,
      * STOPPING, READY without accepted START, then other inactive states.

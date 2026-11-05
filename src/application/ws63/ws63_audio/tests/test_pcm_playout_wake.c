@@ -1,6 +1,8 @@
 /* Actual core + endpoint + absolute source/playout timer selection. Only
  * backend, packet arrivals and timer latency are modeled; no RF acceptance. */
+#ifndef WS63_AUDIO_PCM_RECEIVE_BUDGET
 #define WS63_AUDIO_PCM_PLAYOUT_TRACKING 1
+#endif
 #define WS63_AUDIO_PCM_DURATION_MS 450000
 #define TEST_PCM_INITIAL_CLOCK_US UINT64_C(4200000000)
 #define main fixed_endpoint_models_unused
@@ -9,7 +11,12 @@
 
 static void cycle(unsigned node,int ppm)
 {
-    init(node);core.backend.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
+    init(node);
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+#else
+    core.backend.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
+#endif
     const uint32_t period=core.format.interval_us;
     uint64_t first=endpoint.origin+1700,arrival=first,end=endpoint.origin+SOURCE_DURATION_US;
     unsigned generated=0,dropped=0,media_wakes=0;
@@ -29,10 +36,24 @@ static void cycle(unsigned node,int ppm)
                     pcm,core.format.sdu_bytes)==AUDIO_OK);
                 audio_rx_info info={.sequence=(uint16_t)(65000u+generated),.length=core.format.sdu_bytes,
                     .status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+                int64_t elapsed=(int64_t)generated*period;elapsed+=elapsed*ppm/1000000;
+                uint64_t protocol=first+(uint64_t)elapsed;
+                info.delivery=(audio_rx_delivery){.version=AUDIO_RX_RECEIVE_BUDGET_VERSION,
+                    .reason=AUDIO_DELIVERY_VALID,.assembly_status=AUDIO_RX_VALID,.target_us=protocol,
+                    .deadline_us=protocol+2000,.observed_us=clock_us,.completion_valid=1,
+                    .complete_before_us=protocol-8000,.complete_after_us=protocol-7990,.receive_buffer_us=60000,
+                    .projection={.earliest_us=protocol-10,.latest_us=protocol,.protocol_tick=100,
+                        .mapping_sequence=generated+1,.schedule_epoch=3,.kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION}};
+#endif
                 assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);dispatch=1;
             }
             ++generated;int64_t nominal=(int64_t)generated*period;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+            arrival=first+(uint64_t)(nominal+nominal*ppm/1000000)+(generated*37u%19u)*100u;
+#else
             arrival=first+(uint64_t)(nominal+nominal*ppm/1000000)+(generated*37u%21u)*100u;
+#endif
         }
         if(!dispatch)continue;
         assert(audio_poll(&core)==AUDIO_OK);
@@ -51,6 +72,10 @@ static void cycle(unsigned node,int ppm)
     assert(!endpoint.bad && !endpoint.duplicates && !endpoint.skipped && !endpoint.rejected && !endpoint.fault);
     assert(!core.stats.rx_late && !core.stats.rx_overflow && !core.stats.consumer_skipped);
     assert(core.stats.local_residence_max_us<66000 && !core.stats.latency_verified);
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    assert(core.stats.receive_budget_anchors==1 && !core.stats.receive_budget_invalid && !core.stats.receive_budget_expired);
+    assert(core.stats.receive_cache_samples==endpoint.consumed && core.stats.receive_cache_max_us<64000);
+#endif
     assert(endpoint.submitted==SOURCE_DURATION_US/period);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);

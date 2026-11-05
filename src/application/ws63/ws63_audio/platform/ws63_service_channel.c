@@ -203,8 +203,16 @@ static void rx(const ws63_native_rx *r,void *user)
         .latest_us=due,.protocol_tick=identity.delivery.coarse,.protocol_fine_us=identity.delivery.fine_us,
         .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
         .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
+    uint32_t clock_errors=s->rx.timing.clock_errors,backwards=s->rx.timing.clock_backwards;
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u,&projection);
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    if(clock_errors!=s->rx.timing.clock_errors || backwards!=s->rx.timing.clock_backwards) {
+        ++s->rx_push_failed;(void)fail(s,result);return;
+    }
+#else
+    (void)clock_errors;(void)backwards;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     receive_failures(s);
 #endif
@@ -466,7 +474,12 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
 static audio_result receive_init(ws63_service_channel *s,uint32_t generation)
 {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    audio_result r=audio_periodic_init_budgeted(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),
+        &s->callbacks,receive_clock,s,(uint32_t)s->owner->ap[1].qos.buffer_ms*1000u);
+#else
     audio_result r=audio_periodic_init_timed(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks,receive_clock,s);
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     if(r==AUDIO_OK){
         s->r1_failures.cursor=0;s->r1_failures.epoch_seen=0;

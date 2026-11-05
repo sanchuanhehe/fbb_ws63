@@ -418,7 +418,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -519,8 +519,13 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         del edges['preparation_can_request_real_update']
         del edges['manager_dispatches_sdk_request']
         edges['preparation_requires_private_security']=('audio_service_session_parent_prepare','ws63_parent_crypto_ready')
-    if playout_tracking:
+    if playout_tracking or receive_budget:
         edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
+    if receive_budget:
+        edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),
+            receive_budget_anchor=('audio_backend_receive','audio_receive_clock_begin'),
+            protocol_projection_tracking=('audio_poll','audio_receive_clock_adjust'),
+            completion_capture_init=('receive_init','audio_periodic_init_budgeted'))
     if reconfigure:
         edges.update({
             'endpoint_enables_passive_follow':('audio_pcm_endpoint_attach','audio_ws63_host_follow'),
@@ -605,6 +610,7 @@ def main():
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
+    p.add_argument('--pcm-receive-budget',action='store_true',help='isolated completion-based receive cache and absolute protocol-projection playout; no physical clock proof')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
@@ -711,6 +717,8 @@ def main():
     if a.pcm_recovery and not a.pcm_session:p.error('--pcm-recovery requires --pcm-session')
     if a.pcm_playout_tracking and not a.pcm_session:p.error('--pcm-playout-tracking requires --pcm-session')
     if a.pcm_playout_tracking and a.pcm_period_switch:p.error('--pcm-playout-tracking currently requires a fixed-period session')
+    if a.pcm_receive_budget and (not a.pcm_service_timing or a.pcm_playout_tracking or a.pcm_period_switch):
+        p.error('--pcm-receive-budget requires service timing and excludes arrival tracking/period-switch fixtures')
     if a.pcm_recovery and a.hci_fragment_probe:p.error('--pcm-recovery excludes fragment injection')
     if a.pcm_stop_node and (not a.pcm_recovery or a.pcm_restart):p.error('--pcm-stop-node requires --pcm-recovery and excludes --pcm-restart')
     if bool(a.pcm_fail_node)!=(a.pcm_fail_after is not None):p.error('--pcm-fail-node and --pcm-fail-after are required together')
@@ -794,6 +802,7 @@ def main():
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
+    env['WS63_AUDIO_PCM_RECEIVE_BUDGET']=str(int(a.pcm_receive_budget))
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_MEDIA_LOSS_NODE']=str(a.pcm_media_loss_node or 0)
@@ -903,7 +912,7 @@ def main():
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
         if markers!=[str(expected_duration).encode()]:raise RuntimeError('linked PCM duration differs from requested configuration')
         source_policy=b'radio-collection-conditional' if a.pcm_service_timing else b'lead5ms20' if a.pcm_source_5ms_lead else b'half'
-        playout_policy=b'bounded-local-phase-v1' if a.pcm_playout_tracking else b'fixed'
+        playout_policy=b'receive-budget-timeline-v1' if a.pcm_receive_budget else b'bounded-local-phase-v1' if a.pcm_playout_tracking else b'fixed'
         if re.findall(rb'pcm_playout_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[playout_policy]:
             raise RuntimeError('linked PCM playout policy mismatch')
         if re.findall(rb'pcm_source_policy=([a-z0-9-]+)\x00',raw.read_bytes())!=[source_policy]:
@@ -979,7 +988,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         if a.pcm_source_jobs:
@@ -1004,7 +1013,7 @@ def main():
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1123,6 +1132,7 @@ def main():
         'pcm_wrong_key_role':a.pcm_wrong_key_role,
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
+        'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         'pcm_commissioning':'protocol-only' if a.pcm_session else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,

@@ -116,6 +116,11 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching typed periodic delivery semantics revision required')
     if delivery[0] and not all(b.get('pcm_service_timing_experiment') is True for b in expected.values()):
         raise ValueError('periodic delivery metadata requires explicit service timing')
+    receive=[b.get('pcm_receive_budget_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in receive) or len(set(receive))!=1:
+        raise ValueError('matching explicit receive budget revisions required')
+    if receive[0] and (delivery[0]!=1 or any(b.get('pcm_playout_tracking_experiment') is not False for b in expected.values())):
+        raise ValueError('receive budget requires delivery metadata and excludes arrival tracking')
     if (len(parameters)!=2 or any(type(v) is not int or v not in (0,1) for v in parameters) or parameters[0]!=parameters[1] or
         parameters[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit IOB parameter owner requires service channels')

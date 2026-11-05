@@ -1,5 +1,10 @@
 # 4MHz 业务驱动 PCM：P0/P1 实施记录
 
+2026-11-05 [接收预算与绝对播放轴候选](receive-budget-timeline.md)已接实际装配/公开core/端点：
+新模式以完整SDU软件确认区间扣算QoS缓存，协议投影跟踪与Host抖动分开，保留旧arrival对照。
+默认关闭，2ms及无线参数不改；Host影子planner旧buffer→额外sink映射仍待下一里程碑修正，
+不能把它当新时间预算证明。软件/构建和硬件分别记录，goal ACTIVE、M0～M5未完成。
+
 2026-11-05 新增[周期交付/Host/播放时间合同](delivery-time-contract.md)进入当前goal，
 顺序为时间语义及失败原因、播放绝对时间轴/缓存预算、实测调度优化、业务AUTO及正常更新。
 首个里程碑只改元数据/原因账，2ms及现有丢弃不变；完整迟派发不再仅以LOST推断无线丢包。

@@ -3307,3 +3307,22 @@ Periodic delivery causes and time semantics (v1)
   See docs/ws63_audio/delivery-time-contract.md for time ownership, unknown
   physical error/dispatch bounds, unchanged drop policy and the remaining
   playout/planner/update milestones. No overall analyzer acceptance was relaxed.
+
+Completion-based receive budget (isolated v1)
+  --pcm-receive-budget requires --pcm-service-timing and excludes the old
+  --pcm-playout-tracking and period-switch fixtures. Default remains OFF.
+  QoS receive buffer is read from the accepted sink AP. v2 delivery metadata
+  brackets software SDU completion; first/rebuffer play target uses its BEFORE
+  endpoint + budget. Later Host arrival jitter cannot rebase the absolute axis.
+  Conditional protocol interval tracking is NOT physical clock calibration.
+  Bounded first4 RECEIVE_TIME records link real app callback to validated sink
+  consumption; missing/zero/cancelled frames are never marked successful.
+  Offline service_timing_evidence.receive_budget_observation(uart_bytes,
+    actual_parent_generation, actual_stream_generation, period_us=10000)
+  returns local witnesses, exceptions and cache ranges; full_acceptance=false.
+  Inputs: retained per-board UART. Output: JSON-serializable observations.
+  Python3 only for replay; existing SDK/compiler for builds, Clang/CMake and
+  ASan/UBSan for host models. Test commands are the same as the preceding section.
+  Build/test/replay do not modify devices; serial_flash/control_campaign DO
+  modify/reset devices as described above. Paired manifests require matching
+  pcm_receive_budget_version. See docs/ws63_audio/receive-budget-timeline.md.

@@ -60,7 +60,9 @@ static const char source_policy_marker[]=WS63_PCM_SOURCE_POLICY;
 #else
 #define PCM_SECURITY_LABEL "plaintext"
 #endif
-#ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+static const char playout_policy_marker[]="pcm_playout_policy=receive-budget-timeline-v1";
+#elif defined(WS63_AUDIO_PCM_PLAYOUT_TRACKING)
 static const char playout_policy_marker[]="pcm_playout_policy=bounded-local-phase-v1";
 #else
 static const char playout_policy_marker[]="pcm_playout_policy=fixed";
@@ -224,7 +226,7 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     if(receive==AUDIO_OK){if(receive_due<source_due)source_due=receive_due;}
     else if(receive!=AUDIO_E_BUSY)return receive;
 #endif
-#ifdef WS63_AUDIO_PCM_PLAYOUT_TRACKING
+#if defined(WS63_AUDIO_PCM_PLAYOUT_TRACKING) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
     uint64_t playout_due=0;
     audio_result r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&playout_due);
     if(r==AUDIO_OK) { if(playout_due<source_due)source_due=playout_due; }
@@ -437,10 +439,37 @@ static void event_inner(void *u,const audio_event *e)
         break;
     }
 }
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+static struct {
+    audio_rx_delivery delivery;
+    uint64_t callback_us,consume_enter_us,validated_us,due_us;
+    uint32_t parent,generation,frame;
+    uint16_t sequence;
+    uint8_t consumed;
+} receive_budget_samples[4];
+static uint8_t receive_budget_used,receive_budget_reported;
+static __attribute__((noinline)) void receive_budget_report(const char *prefix)
+{
+    if(receive_budget_reported)return;
+    receive_budget_reported=1;
+    for(unsigned i=0;i<receive_budget_used;i++) {
+        const audio_rx_delivery *d=&receive_budget_samples[i].delivery;
+        osal_printk("[%s] RECEIVE_TIME version=1 slot=%u parent=%u generation=%u frame=%u seq=%u metadata=%u buffer_us=%u complete_valid=%u complete_before_us=%llu complete_after_us=%llu target_us=%llu dispatch_us=%llu callback_us=%llu consumed=%u due_us=%llu consume_enter_us=%llu validated_us=%llu projection=%u schedule_epoch=%u mapping=%u irq=0\r\n",
+            prefix,i,receive_budget_samples[i].parent,receive_budget_samples[i].generation,
+            receive_budget_samples[i].frame,receive_budget_samples[i].sequence,d->version,d->receive_buffer_us,
+            d->completion_valid,(unsigned long long)d->complete_before_us,(unsigned long long)d->complete_after_us,
+            (unsigned long long)d->target_us,(unsigned long long)d->observed_us,
+            (unsigned long long)receive_budget_samples[i].callback_us,receive_budget_samples[i].consumed,
+            (unsigned long long)receive_budget_samples[i].due_us,(unsigned long long)receive_budget_samples[i].consume_enter_us,
+            (unsigned long long)receive_budget_samples[i].validated_us,d->projection.kind,
+            d->projection.schedule_epoch,d->projection.mapping_sequence);
+    }
+}
+#endif
 static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     (void)u;if(!callback_context())return;
-#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
     uint64_t callback_at=uapi_tcxo_get_us();
 #endif
     uint32_t frame=0;
@@ -456,6 +485,14 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     if(!seen)ws63_pcm_gpio_received(h.generation,frame,info->sequence,callback_at);
 #endif
     ++endpoint.received;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    if(!seen && receive_budget_used<4) {
+        unsigned i=receive_budget_used++;
+        receive_budget_samples[i].delivery=info->delivery;receive_budget_samples[i].callback_us=callback_at;
+        receive_budget_samples[i].parent=endpoint.parent_generation;receive_budget_samples[i].generation=h.generation;
+        receive_budget_samples[i].sequence=info->sequence;receive_budget_samples[i].frame=frame;
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_STOP_TEST
     /* Explicit hardware fixture: actual application callback requests stop.
      * No native state injection, reset, protocol bypass or altered SDU bytes. */
@@ -495,7 +532,7 @@ static void sent_inner(void *u,audio_stream_handle h,uint32_t ticket,audio_resul
 static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
     (void)u;(void)seq;(void)due;if(!callback_context())return;
-#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
     uint64_t consume_enter=uapi_tcxo_get_us();
 #endif
     if(missing) {
@@ -506,6 +543,14 @@ static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint
         int valid=validate(p,n,&frame);
         if(!valid)bad_pcm_record(1,BAD_CONSUME,endpoint.rx,seq,0,p,n);
         ++endpoint.consumed;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+        if(valid)for(unsigned i=0;i<receive_budget_used;i++)if(!receive_budget_samples[i].consumed &&
+            receive_budget_samples[i].generation==endpoint.rx.generation && receive_budget_samples[i].sequence==seq &&
+            receive_budget_samples[i].frame==frame) {
+            receive_budget_samples[i].due_us=due;receive_budget_samples[i].consume_enter_us=consume_enter;
+            receive_budget_samples[i].validated_us=uapi_tcxo_get_us();receive_budget_samples[i].consumed=1;break;
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         if(valid)ws63_pcm_gpio_consumed(endpoint.rx.generation,frame,seq,consume_enter,uapi_tcxo_get_us());
 #endif
@@ -589,6 +634,19 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_CONTENT_INVALID],
         (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_INCOMPLETE],
         (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_HOST_LATE]);
+    osal_printk("[%s] RECEIVE_BUDGET version=1 anchors=%llu invalid=%llu expired=%llu bracket_max_us=%llu dispatch_wait_max_us=%llu observations=%llu ignored=%llu advance_us=%llu delay_us=%llu physical_bound_verified=0 irq=0\r\n",prefix,
+        (unsigned long long)stats->receive_budget_anchors,(unsigned long long)stats->receive_budget_invalid,
+        (unsigned long long)stats->receive_budget_expired,(unsigned long long)stats->receive_bracket_max_us,
+        (unsigned long long)stats->receive_dispatch_wait_max_us,(unsigned long long)stats->receive_clock_observations,
+        (unsigned long long)stats->receive_clock_ignored,(unsigned long long)stats->receive_clock_advance_us,
+        (unsigned long long)stats->receive_clock_delay_us);
+    osal_printk("[%s] RECEIVE_CACHE version=1 samples=%llu min_us=%llu max_us=%llu over_target=%llu consume_tardiness_max_us=%llu scope=software-completion-not-E2E irq=0\r\n",prefix,
+        (unsigned long long)stats->receive_cache_samples,(unsigned long long)stats->receive_cache_min_us,
+        (unsigned long long)stats->receive_cache_max_us,(unsigned long long)stats->receive_cache_over_target,
+        (unsigned long long)stats->consume_tardiness_max_us);
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    receive_budget_report(prefix);
+#endif
 }
 static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     const ws63_native_deadline_stats *d,audio_state state,uint64_t captured,const char *prefix)
