@@ -1,3 +1,15 @@
+Build invocation provenance
+--------------------------
+build_audio.py NEW_NAME [options] creates artifacts/ws63-audio/NEW_NAME and
+records driver-command.json immediately after validating arguments and creating
+the new directory. It contains the actual Python/driver argv and working
+directory; the same record is in a successful manifest's driver_command field.
+The existing manifest command field is the SDK build subprocess, NOT the full
+build_audio.py invocation. Older manifests lack driver_command: a reconstructed
+reproduction command must be labelled as such, not treated as captured argv.
+No environment dump or device access is added. Python3 and the usual pinned SDK
+dependencies apply; successful builds index/hash driver-command.json as well.
+
 Fresh parent pairing experiment
 --------------------------------
 build_audio.py --parent-fresh-pair requires --pcm-secure on both boards. Build

@@ -730,6 +730,10 @@ def main():
     if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
+    # Keep the driver invocation even when an ABI/build/link audit later fails.
+    # `command` below remains the SDK subprocess, not this driver's argv.
+    driver_command={'argv':[sys.executable,*sys.argv],'cwd':str(Path.cwd().resolve())}
+    (out/'driver-command.json').write_text(json.dumps(driver_command,indent=2)+'\n')
     if a.pcm_session:audit_pcm_host_stack_inputs(out/'host-stack-abi')
     if parent_auth:
         # Existing pinned ABI audit owns these hashes; fail closed on new libraries.
@@ -1063,7 +1067,7 @@ def main():
             (out/'media-loss-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     files={str(q.relative_to(out)):{'size':q.stat().st_size,'sha256':hashlib.sha256(q.read_bytes()).hexdigest()}
            for q in sorted(out.rglob('*')) if q.is_file()}
-    (out/'manifest.json').write_text(json.dumps({'command':command,'entry':prefix,
+    (out/'manifest.json').write_text(json.dumps({'command':command,'driver_command':driver_command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
