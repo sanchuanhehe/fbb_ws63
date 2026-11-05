@@ -199,8 +199,12 @@ static void rx(const ws63_native_rx *r,void *user)
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     uint64_t due=s->timing.projected.latest_us;
     if(due>UINT64_MAX-2000u){++s->invalid_media_rx;return;}
-    audio_result result=audio_periodic_push_timed(&s->rx,s->stream_generation,
-        identity.counter,r->payload,r->length,due,due+2000u);
+    const audio_delivery_projection projection={.earliest_us=s->timing.projected.earliest_us,
+        .latest_us=due,.protocol_tick=identity.delivery.coarse,.protocol_fine_us=identity.delivery.fine_us,
+        .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
+        .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
+    audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
+        identity.counter,r->payload,r->length,due,due+2000u,&projection);
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     receive_failures(s);
 #endif
@@ -223,6 +227,9 @@ static audio_result rx_stop(ws63_service_channel *s)
         ACCUMULATE(stale);ACCUMULATE(invalid);ACCUMULATE(expired);
         ACCUMULATE(overflow);ACCUMULATE(cancelled);
 #undef ACCUMULATE
+#define ACCUMULATE_CAUSE(k) s->rx_totals.causes.k+=s->rx.causes.k;
+        AUDIO_PERIODIC_CAUSE_FIELDS(ACCUMULATE_CAUSE)
+#undef ACCUMULATE_CAUSE
         if(s->rx.stats.high_water>s->rx_totals.high_water)
             s->rx_totals.high_water=s->rx.stats.high_water;
         ++s->rx_totals.epochs;s->rx_epoch_active=0;

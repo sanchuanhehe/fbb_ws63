@@ -3279,3 +3279,31 @@ IOB parameter labels (isolated control exchange, v1)
   Building/testing/offline verification does not flash/reset a device.
   serial_flash/control_campaign DO modify/reset devices as documented above.
   See docs/ws63_audio/iob-parameter-update.md for evidence and untested limits.
+
+Periodic delivery causes and time semantics (v1)
+  Existing --pcm-service-timing builds now carry
+  pcm_delivery_semantics_version=1; mixed paired revisions fail before capture.
+  No new radio/tolerance/cache switch. LOCAL public metadata separately records
+  execution target/cutoff/pre-dispatch observation; reference_us remains mapped
+  source generation only when calibrated. New quiet PERIODIC_PUSH_CAUSES and
+  PERIODIC_DISPATCH_CAUSES distinguish fragments from SDUs, archived totals
+  from a still-active epoch. RX_DELIVERY_REJECTED partitions the existing public
+  validity gate; LOST/invalid frames remain failures, not successful app delivery.
+  Each SDU also retains protocol tick/fine, conditional earliest/latest, mapping
+  sequence and schedule epoch; kind1 is NOT a physical clock bound. First4
+  R1_FAILURE_CONTEXT records preserve the same identity for failed admissions.
+  Offline API (Python3, no device access):
+    from service_timing_evidence import periodic_cause_observation
+    result = periodic_cause_observation(uart_bytes, actual_parent_generation)
+  Input: one retained per-board UART byte stream and explicit parent generation.
+  Output: JSON-serializable ledger_consistent, errors, fragment/SDU totals and
+  raw rows; full_acceptance always false. Missing old records remain unavailable.
+  Do not add rejected last fragments and incomplete SDUs into one loss count.
+  Test with PYTHONPATH=tools/ws63_audio python3 -m unittest
+    test_service_timing_evidence test_pcm_profile test_control
+  Host boundaries: test_host.py NEW --sanitize [--pool-1440]. Same compiler/SDK
+  dependencies as above. Outputs go under artifacts. These commands never
+  flash/reset; serial_flash/control_campaign are the separate device writers.
+  See docs/ws63_audio/delivery-time-contract.md for time ownership, unknown
+  physical error/dispatch bounds, unchanged drop policy and the remaining
+  playout/planner/update milestones. No overall analyzer acceptance was relaxed.

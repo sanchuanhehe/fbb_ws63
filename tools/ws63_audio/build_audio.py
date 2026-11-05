@@ -979,7 +979,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         if a.pcm_source_jobs:
@@ -1078,6 +1078,7 @@ def main():
         'service_channel_audit':a.service_channel,
         'radio_business_review_version':3 if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
+        'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_session_audit':a.pcm_session,
         'pcm_tx_counter_window_audit':a.pcm_session,
         'pcm_tx_origin_audit':a.pcm_session,

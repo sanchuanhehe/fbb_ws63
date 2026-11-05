@@ -9,6 +9,7 @@ typedef struct {
     uint64_t time,rx_delay_us,sent_delay_us,request_delay_us,transmit_delay_us;
     unsigned transmit_calls,request_calls;
     audio_event last_control;
+    audio_rx_delivery last_delivery;
     unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
     unsigned stop_in_rx, stop_in_sink, hold_control, fault_in_rx, fault_in_sent;
     audio_result control_result,last_sent_result,transmit_result;
@@ -60,7 +61,7 @@ static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_
     fixture *f=u; assert(!f->locked && !f->irq); assert(h.id==2 && p && i->status==AUDIO_RX_VALID);
     assert(audio_backend_rearm(&f->core)==AUDIO_E_CONTEXT);
     assert(audio_backend_radio(&f->core,h.generation,1)==AUDIO_E_CONTEXT);
-    f->received++; memcpy(f->copied,p,i->length);
+    f->received++;f->last_delivery=i->delivery; memcpy(f->copied,p,i->length);
     f->time+=f->rx_delay_us;f->rx_delay_us=0;
     assert(audio_poll(&f->core)==AUDIO_E_CONTEXT);
     if (f->stop_in_rx) { f->stop_in_rx=0; assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK); }
@@ -103,7 +104,8 @@ static audio_stream_handle rx_handle(fixture *f)
 { audio_stream_handle tx,rx; assert(audio_get_streams(&f->core,&tx,&rx)==AUDIO_OK); return rx; }
 static audio_result receive_frame(fixture *f,uint16_t seq,const uint8_t *p,audio_time_quality q)
 {
-    audio_rx_info info={seq,f->core.format.sdu_bytes,AUDIO_RX_VALID,q,f->time,50};
+    audio_rx_info info={.sequence=seq,.length=f->core.format.sdu_bytes,.status=AUDIO_RX_VALID,
+        .time_quality=q,.reference_us=f->time,.time_error_us=50};
     return audio_backend_receive(&f->core,rx_handle(f),p,&info);
 }
 static void test_format(void)
@@ -199,7 +201,7 @@ static void test_receive(void)
     f.time+=200000; assert(audio_poll(&f.core)==AUDIO_OK && f.core.stats.consumer_skipped==19);
     assert(f.core.sync==AUDIO_SYNC_STARVED);
     op(&f,AUDIO_STOP,NULL); op(&f,AUDIO_START,NULL);
-    audio_rx_info info={0,320,AUDIO_RX_VALID,AUDIO_TIME_LOCAL,0,0};
+    audio_rx_info info={.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     assert(audio_backend_receive(&f.core,old,data,&info)==AUDIO_E_STALE);
     for (unsigned i=0;i<12;i++) { assert(receive_frame(&f,(uint16_t)i,data,AUDIO_TIME_LOCAL)==AUDIO_OK); }
     assert(receive_frame(&f,12,data,AUDIO_TIME_LOCAL)==AUDIO_E_QUEUE_FULL);
@@ -657,7 +659,8 @@ static void test_local_residence_deadline(void)
      * raw age is still <100ms, but its declared upper bound is already late. */
     for(unsigned error=0;error<=2;error+=2) {
         fixture f;init(&f,2);start(&f,10000);
-        audio_rx_info info={65532,320,AUDIO_RX_VALID,AUDIO_TIME_CALIBRATED,f.time,error};
+        audio_rx_info info={.sequence=65532,.length=320,.status=AUDIO_RX_VALID,
+            .time_quality=AUDIO_TIME_CALIBRATED,.reference_us=f.time,.time_error_us=error};
         assert(audio_backend_receive(&f.core,rx_handle(&f),data,&info)==AUDIO_OK);
         info.sequence=0;
         assert(audio_backend_receive(&f.core,rx_handle(&f),data,&info)==AUDIO_OK);
@@ -919,8 +922,35 @@ static void test_backend_rejection_has_one_public_completion(void)
             f.core.stats.tx_unconfirmed==1);
     }
 }
+static void test_delivery_reason_is_not_air_loss(void)
+{
+    fixture f;init(&f,2);start(&f,10000);audio_stream_handle h=rx_handle(&f);
+    const uint8_t causes[]={AUDIO_DELIVERY_INCOMPLETE,AUDIO_DELIVERY_CONTENT_INVALID,AUDIO_DELIVERY_HOST_LATE,255};
+    for(unsigned n=0;n<sizeof(causes);n++) {
+        audio_rx_info i={.status=AUDIO_RX_LOST,.delivery={.version=AUDIO_RX_DELIVERY_VERSION,.reason=causes[n]}};
+        assert(audio_backend_receive(&f.core,h,NULL,&i)==AUDIO_E_DATA);
+    }
+    audio_rx_info legacy={.status=AUDIO_RX_LOST};
+    assert(audio_backend_receive(&f.core,h,NULL,&legacy)==AUDIO_E_DATA);
+    assert(f.core.stats.rx_reject_invalid==5 && f.core.stats.rx_delivery_rejected[AUDIO_DELIVERY_UNKNOWN]==2 &&
+        f.core.stats.rx_delivery_rejected[AUDIO_DELIVERY_INCOMPLETE]==1 &&
+        f.core.stats.rx_delivery_rejected[AUDIO_DELIVERY_HOST_LATE]==1 &&
+        f.core.stats.rx_delivery_rejected[AUDIO_DELIVERY_CONTENT_INVALID]==1 && !f.received && !f.core.stats.rx_used);
+    uint8_t pcm[320]={0};
+    audio_rx_info valid={.length=320,.status=AUDIO_RX_VALID,.delivery={.version=AUDIO_RX_DELIVERY_VERSION,
+        .reason=AUDIO_DELIVERY_VALID,.target_us=f.time-2,.deadline_us=f.time+2000,.observed_us=f.time}};
+    assert(audio_backend_receive(&f.core,h,pcm,&valid)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1 &&
+        f.last_delivery.version==AUDIO_RX_DELIVERY_VERSION && f.last_delivery.reason==AUDIO_DELIVERY_VALID &&
+        f.last_delivery.target_us==valid.delivery.target_us && f.last_delivery.deadline_us==valid.delivery.deadline_us &&
+        f.last_delivery.observed_us==valid.delivery.observed_us);
+    assert(!f.core.stats.latency_verified); /* local dispatch never calibrates source */
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(!f.core.stats.rx_used && f.core.stats.credits==2);
+}
 int main(void)
 {
+    test_delivery_reason_is_not_air_loss();
     test_backend_rejection_has_one_public_completion();
     test_playout_tracking();
     test_playout_reject_samples();

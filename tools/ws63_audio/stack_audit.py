@@ -448,7 +448,8 @@ def audit(build, out):
     if 'receive_failures' in available:
         report['r1_failure_paths']={name:path_evidence(rows,path) for name,path in {
             'dispatch_core':['work','audio_periodic_poll_timed'],
-            'late_push_core':['rx','audio_periodic_push_timed'],
+            'late_push_core':(['rx','audio_periodic_push_projected','push_timed'] if
+                'audio_periodic_push_projected' in available else ['rx','audio_periodic_push_timed']),
             'task_capture_clock':['work','receive_failures','ws63_native_work_snapshot','trace_clock'],
             'task_capture_timer':['work','receive_failures','ws63_native_deadline_snapshot'],
             'rx_capture_clock':['rx','receive_failures','ws63_native_work_snapshot','trace_clock'],

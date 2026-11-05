@@ -1,13 +1,15 @@
 #include "ws63_audio_periodic.h"
 #include <string.h>
 static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
-    uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status)
+    uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status,
+    const audio_delivery_projection *projection)
 {
     audio_periodic_timing_stats *t=&r->timing;
     if(t->failures==UINT32_MAX)t->failure_saturated=1;else ++t->failures;
     if(t->failure_samples<4) {
         t->failure[t->failure_samples++]=(audio_periodic_failure){.group=group,.delivery=delivery,
             .deadline=deadline,.observed=observed,.length=length,.kind=kind,.status=status};
+        if(projection)t->failure[t->failure_samples-1u].projection=*projection;
     } else if(t->failure_overflow==UINT32_MAX)t->failure_saturated=1;else ++t->failure_overflow;
 }
 static void remember(audio_periodic_rx *r,uint64_t group)
@@ -18,10 +20,15 @@ static void remember(audio_periodic_rx *r,uint64_t group)
         r->completed=gap>=64?1:(r->completed<<gap)|1;r->highest=group;
     } else if(r->highest-group<64)r->completed|=UINT64_C(1)<<(r->highest-group);
 }
-static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status status,uint16_t length)
+static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status status,uint16_t length,
+    audio_delivery_reason reason,uint64_t observed)
 {
     audio_rx_info info={.sequence=(uint16_t)s->group,.length=length,.status=status,
         .time_quality=AUDIO_TIME_LOCAL};
+    if(r->timed)info.delivery=(audio_rx_delivery){.target_us=s->delivery,.deadline_us=s->deadline,
+        .projection=s->projection,
+        .observed_us=observed,.version=AUDIO_RX_DELIVERY_VERSION,.reason=(uint8_t)reason,
+        .assembly_status=s->ready?s->status:AUDIO_RX_LOST};
     remember(r,s->group);s->active=0;--r->stats.used;
     if(status==AUDIO_RX_VALID)++r->stats.delivered;
     /* busy stays set, including while storage is borrowed by the callback. */
@@ -30,7 +37,7 @@ static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status 
 static void expire(audio_periodic_rx *r,uint64_t now)
 {
     for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && now>=r->slots[n].deadline) {
-        ++r->stats.expired;deliver(r,&r->slots[n],AUDIO_RX_LOST,0);
+        ++r->stats.expired;deliver(r,&r->slots[n],AUDIO_RX_LOST,0,AUDIO_DELIVERY_UNKNOWN,now);
     }
 }
 /* Shared assembly/duplicate/padding semantics. This helper never releases
@@ -106,7 +113,7 @@ audio_result audio_periodic_push(audio_periodic_rx *r,uint32_t generation,
     if(result==AUDIO_OK) {
         if(!(slot->mask&(1u<<fragment)) && deadline<slot->deadline)slot->deadline=deadline;
         result=append(r,slot,fragment,pdu,length);
-        if(slot->ready)deliver(r,slot,(audio_rx_status)slot->status,slot->total);
+        if(slot->ready)deliver(r,slot,(audio_rx_status)slot->status,slot->total,AUDIO_DELIVERY_UNKNOWN,now);
     }
     r->busy=0;return result;
 }
@@ -145,24 +152,40 @@ static audio_result observe(audio_periodic_rx *r,uint64_t *now)
     }
     r->last_observation=value;r->have_observation=1;*now=value;return AUDIO_OK;
 }
-audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
-    uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline)
+static int same_projection(const audio_delivery_projection *a,const audio_delivery_projection *b)
+{
+    if(!b)return a->kind==AUDIO_DELIVERY_NO_PROJECTION;
+    return a->kind==b->kind && a->earliest_us==b->earliest_us && a->latest_us==b->latest_us &&
+        a->protocol_tick==b->protocol_tick && a->protocol_fine_us==b->protocol_fine_us &&
+        a->mapping_sequence==b->mapping_sequence && a->schedule_epoch==b->schedule_epoch;
+}
+static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline,
+    const audio_delivery_projection *projection)
 {
     if(!r || (!pdu && length) || deadline<=delivery)return AUDIO_E_ARGUMENT;
+    if(projection && (projection->kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION ||
+       projection->earliest_us>projection->latest_us || projection->latest_us!=delivery ||
+       projection->protocol_tick>UINT32_C(0x3fffffff) || projection->protocol_fine_us>=125u ||
+       !projection->mapping_sequence || !projection->schedule_epoch))return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
     if(!r->initialized || !r->timed)return AUDIO_E_STATE;
     if(generation!=r->stream.generation)return AUDIO_E_STALE;
+    ++r->causes.push_attempts;
     unsigned fragment=(unsigned)(counter%r->fragments),offset=fragment*r->max_pdu;
-    if(length>r->max_pdu || length>r->max_sdu-offset){++r->stats.invalid;return AUDIO_E_DATA;}
+    if(length>r->max_pdu || length>r->max_sdu-offset){
+        ++r->stats.invalid;++r->causes.push_invalid;return AUDIO_E_DATA;
+    }
     r->busy=1;uint64_t now=0;audio_result result=observe(r,&now);
+    int clock_failed=result!=AUDIO_OK,old_stale=0;
     uint64_t group=counter/r->fragments;
     if(result==AUDIO_OK && now>=delivery){
         ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
-        timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST);
+        timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST,projection);
     }
     if(result==AUDIO_OK && r->have_highest && group<=r->highest) {
         uint64_t age=r->highest-group;
-        if(age>=64){++r->stats.stale;result=AUDIO_E_STALE;}
+        if(age>=64){++r->stats.stale;result=AUDIO_E_STALE;old_stale=1;}
         else if(r->completed&(UINT64_C(1)<<age)){++r->stats.duplicates;result=AUDIO_E_STALE;}
     }
     audio_periodic_slot *slot=NULL,*free_slot=NULL;
@@ -170,7 +193,8 @@ audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
         if(r->slots[n].active && r->slots[n].group==group)slot=&r->slots[n];
         else if(!r->slots[n].active && !free_slot)free_slot=&r->slots[n];
     }
-    if(result==AUDIO_OK && slot && (slot->delivery!=delivery || slot->deadline!=deadline)) {
+    if(result==AUDIO_OK && slot && (slot->delivery!=delivery || slot->deadline!=deadline ||
+       !same_projection(&slot->projection,projection))) {
         /* Reject a mismatched time identity without extending, shrinking or
          * retiring the existing borrower. No application callback from push. */
         ++r->stats.invalid;result=AUDIO_E_DATA;
@@ -179,6 +203,7 @@ audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
         if(!free_slot){++r->stats.overflow;result=AUDIO_E_QUEUE_FULL;}
         else {
             slot=free_slot;memset(slot,0,sizeof(*slot));slot->group=group;
+            if(projection)slot->projection=*projection;
             slot->active=1;slot->delivery=delivery;slot->deadline=deadline;++r->stats.used;
             if(r->stats.used>r->stats.high_water)r->stats.high_water=r->stats.used;
         }
@@ -187,7 +212,28 @@ audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
         int ready=slot->ready;result=append(r,slot,fragment,pdu,length);
         if(!ready && slot->ready)++r->timing.held;
     }
+    if(clock_failed)++r->causes.push_clock;
+    else switch(result) {
+    case AUDIO_OK:++r->causes.push_accepted;break;
+    case AUDIO_E_TIMEOUT:++r->causes.push_late;break;
+    case AUDIO_E_QUEUE_FULL:++r->causes.push_full;break;
+    case AUDIO_E_DATA:++r->causes.push_invalid;break;
+    case AUDIO_E_STALE:
+        if(old_stale)++r->causes.push_stale;else ++r->causes.push_duplicate;
+        break;
+    default:++r->causes.push_other;break;
+    }
     r->busy=0;return result;
+}
+audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline)
+{ return push_timed(r,generation,counter,pdu,length,delivery,deadline,NULL); }
+audio_result audio_periodic_push_projected(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline,
+    const audio_delivery_projection *projection)
+{
+    if(!projection)return AUDIO_E_ARGUMENT;
+    return push_timed(r,generation,counter,pdu,length,delivery,deadline,projection);
 }
 audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
 {
@@ -215,20 +261,24 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
              (r->slots[n].delivery==slot->delivery && r->slots[n].group<slot->group)))slot=&r->slots[n];
         if(!slot)break;
         audio_rx_status status=(audio_rx_status)slot->status;uint16_t length=slot->total;
+        audio_delivery_reason reason=status==AUDIO_RX_VALID?AUDIO_DELIVERY_VALID:AUDIO_DELIVERY_CONTENT_INVALID;
         if(!slot->ready){
+            reason=AUDIO_DELIVERY_INCOMPLETE;++r->causes.dispatch_incomplete;
             ++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
-            timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST);
+            timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST,&slot->projection);
         } else if(now>=slot->deadline){
+            reason=AUDIO_DELIVERY_HOST_LATE;++r->causes.dispatch_late;
             ++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
-            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST);
-        }
+            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST,&slot->projection);
+        } else if(status==AUDIO_RX_VALID)++r->causes.dispatch_valid;
+        else ++r->causes.dispatch_invalid;
         if(r->timing.samples<4) {
             unsigned i=r->timing.samples++;
             r->timing.sample[i].group=slot->group;r->timing.sample[i].delivery=slot->delivery;
             r->timing.sample[i].deadline=slot->deadline;r->timing.sample[i].observed=now;
             r->timing.sample[i].length=length;r->timing.sample[i].status=(uint8_t)status;
         }
-        ++r->timing.dispatches;deliver(r,slot,status,length);
+        ++r->timing.dispatches;++r->causes.dispatches;deliver(r,slot,status,length,reason,now);
     }
     r->busy=0;return result;
 }

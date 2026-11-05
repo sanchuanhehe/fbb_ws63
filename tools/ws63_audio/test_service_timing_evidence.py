@@ -1,7 +1,7 @@
 """Counterexamples for explicit conditional service timing, no hardware claim."""
 import re
 import unittest
-from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting
+from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation
 from pcm_profile import expected_wire,campaign_profile
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
@@ -85,6 +85,32 @@ def source_budget_fixture(role=0):
 
 
 class ServiceTiming(unittest.TestCase):
+    def test_independent_local_cause_ledger(self):
+        raw=(b'[AUDIOPCM] PERIODIC_PUSH_CAUSES version=1 parent=7 stream=9 epoch=3 archived=1 attempts=5 accepted=2 late=1 full=1 invalid=0 duplicate=1 stale=0 clock=0 other=0 irq=0\n'
+             b'[AUDIOPCM] PERIODIC_DISPATCH_CAUSES version=1 parent=7 stream=9 epoch=3 archived=1 dispatches=2 valid=1 invalid=0 incomplete=1 host_late=0 irq=0\n')
+        r=periodic_cause_observation(raw,7)
+        self.assertTrue(r['ledger_consistent']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['fragments']['late'],1);self.assertEqual(r['sdus']['incomplete'],1)
+        active=raw.replace(b'archived=1',b'archived=0')
+        self.assertEqual(periodic_cause_observation(raw+active,7)['sdus']['valid'],2)
+        for bad in (raw+raw,raw.replace(b'attempts=5',b'attempts=6'),raw.replace(b'full=1',b'full=-1'),
+                    raw.replace(b'version=1',b'version=2'),raw.replace(b'irq=0',b'irq=1'),
+                    raw.replace(b'dispatches=2',b'dispatches=3'),
+                    raw.replace(b'epoch=3 archived=1 dispatches',b'epoch=4 archived=1 dispatches'),
+                    raw.replace(b'late=1',b'late=18446744073709551616')):
+            self.assertFalse(periodic_cause_observation(bad,7)['ledger_consistent'],bad)
+        self.assertFalse(periodic_cause_observation(raw,8)['ledger_consistent'])
+        old=periodic_cause_observation(b'old retained report\n',7)
+        self.assertFalse(old['present']);self.assertFalse(old['ledger_consistent'])
+        with self.assertRaises(ValueError):periodic_cause_observation(raw,True)
+
+    def test_periodic_semantics_revision_is_paired(self):
+        b=dict(selected_build(),pcm_delivery_semantics_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for version in (True,'1',2,0):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_delivery_semantics_version=version)})
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_service_timing_experiment=False)})
+
     def test_source_phase_recomputed_from_same_capture_and_opposite_deadline(self):
         for role in (0,1):
             raw,wire=source_budget_fixture(role);r=service_timing_observation(raw,7,19,2,role,wire,True)
@@ -230,6 +256,15 @@ class ServiceTiming(unittest.TestCase):
         raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
         self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
         self.assertTrue(all(linked_service_timing(raw,True)['checks'].values()))
+        projected=raw.replace('audio_periodic_push_timed','audio_periodic_push_projected')
+        with self.assertRaises(ValueError):linked_service_timing(projected,True,True)
+        # A real bounded wrapper->core edge is also required, not just a symbol.
+        target=addresses['audio_periodic_push_timed']
+        projected=projected.replace(f'{target:08x} <audio_periodic_push_projected>:\n',
+            f'{target:08x} <audio_periodic_push_projected>:\n {target:x}: 000000ef jal ra,ff000 <push_timed>\n')
+        projected+='\n000ff000 <push_timed>:\n ff000: 00008067 ret\n'
+        self.assertTrue(all(linked_service_timing(projected,True,True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(projected,True)
         for name in ('plan_source_phase','audio_iob_source_phase_measure','audio_iob_collect_next_receive'):
             with self.assertRaises(ValueError):linked_service_timing(raw.replace('<'+name+'>','<fake>'),True)
         for old,new in (('jal ra,','jalr ra,'),('<audio_iob_collect_select>','<audio_iob_collect_select+0x4>'),

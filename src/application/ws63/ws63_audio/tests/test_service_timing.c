@@ -140,6 +140,8 @@ int main(void)
         assert(s.rx.timing.samples==4 && s.rx.timing.late==5 && s.r1_failures.seen==5 &&
             s.r1_failures.used==4 && s.r1_failures.omitted==1 && !s.r1_failures.invalid &&
             !s.r1_failures.saturated && s.r1_failures.count[1]==5);
+        assert(s.rx.causes.push_attempts==10 && s.rx.causes.push_accepted==10 &&
+            s.rx.causes.dispatches==10 && s.rx.causes.dispatch_valid==5 && s.rx.causes.dispatch_late==5);
         for(unsigned i=0;i<4;i++) {
             const ws63_r1_failure_sample *f=&s.r1_failures.sample[i];
             assert(f->failure.group==10u+i && f->failure.kind==AUDIO_PERIODIC_LATE_DISPATCH &&
@@ -154,6 +156,8 @@ int main(void)
         assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.radio_lost && s.rx.initialized);
         assert(s.r1_failures.epoch==3 && s.rx_epoch==3 && !s.r1_failures.epoch_seen &&
             s.r1_failures.seen==5 && s.r1_failures.used==4 && s.r1_failures.count[1]==5);
+        assert(s.rx_totals.causes.dispatches==10 && s.rx_totals.causes.dispatch_valid==5 &&
+            s.rx_totals.causes.dispatch_late==5 && !s.rx.causes.dispatches && !s.rx.causes.push_attempts);
         for(unsigned i=0;i<4;i++)assert(s.r1_failures.sample[i].epoch==1);
         uint32_t stale=s.stale_media_rx;unsigned delivered_before=delivered;
         native_rx(&input,native_user); /* old native epoch must be fenced */

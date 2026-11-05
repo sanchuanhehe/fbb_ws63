@@ -1,0 +1,176 @@
+# 周期交付、Host调度与播放预算：时间合同 v1
+
+2026-11-05，前序70e1a68b。当前goal ACTIVE，M0～M5及批准的
+48kHz/LE24/stereo/5ms/1440B/双向加密/4MHz/AUTO/≤30ms目标均未取消。
+320B/10ms、60ms缓存/100ms期限和当前1440B/10ms mono隔离候选继续作对照，
+不是用旧格式覆盖新目标。本文首期仅更正语义、原因与观测，不改变丢弃/播放/无线策略。
+
+## 标准与软件边界
+
+复核本机T/XS10002 V2.2.0 §6.5.3.2.2及图21，PDF第56/57页（印刷50/51）；
+T/XS30003 V1.1.0表6，PDF第18页（印刷12）。全文复用radio-reference-20261102-r2，
+本次重新核对PDF/全文哈希并渲染、检查整页，证据与精确路径见
+`artifacts/ws63-audio/delivery-time-contract-20261105-r1/standards.json`。
+10002 PDF SHA256 `2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7`；
+30003 PDF SHA256 `618658ad50cc9fd7ebf6ac1553c32dfcabc6ee8e84e90869ef557f6cf430924d`。
+
+令组周期G、SDU周期P、A为同步锚点时延、R为同步参考点时延，n=G/P。
+发送收集阈值为t1−(n−1)P−R；t0是阈值之后收到高层SDU的时刻，并非PCM生成时间。
+接收r0是对应组起点，首SDU协议目标r1=r0+A+(FT−1)G，随后r1+kP。
+图21区分组装、R、组时长、A及重传等时段，不能混成同一个10ms。
+这些条文/表6没有提供当前实现采用的统一2ms派发容差依据；本地2ms只作工程门槛，
+不由此宣称标准允许或禁止某个具体偏差，也不声称已穷尽所有相关配置/认证规则。
+
+表6的接收缓存是接入层收到音频帧至播放，发送缓存是产生至交给接入层。
+本工程拟将接收“收到音频帧”的可解释边界绑定到**有效完整SDU重组完成**：
+`append()`确认全部分片、顺序/填充有效、设置ready。这是本机软件边界选择，
+不是首次PDU中断、公开池接受或应用回调；其完整时刻尚无逐SDU实测时间戳。
+接收缓存起点的正式接入与应用配置对应仍待下一里程碑实现/验证，不能先计为标准已满足。
+PCM配置参照既有PCM能力/TLV；T/XS30022相关媒体角色的L2HC要求及未认证边界不变。
+
+| 时刻 | 实际源码入口/拥有者 | 时钟、身份、现有证据及误差 |
+|---|---|---|
+| PCM实际生成完成 | `audio_pcm_endpoint.c` source中的generate返回后`generate_done`；源任务 | 本端TCXO；stream generation+source index；GPIO/首4 SOURCE_SAMPLE/SCHEDULE。读取在返回后，含抢占，不把绝对计划时刻当完成 |
+| 公开提交接受 | `audio_core.c::audio_submit_before`固定池复制/发布；公开池所有者 | 同端单调时钟；generation+ticket；调用前/返回后包围，非底层接受、非空口成功 |
+| 底层接受完整SDU | `ws63_service_timing_submit`→`ws63_native_tx_submit_window`原生节点发布 | generation+ticket+stream及目标组；已有TX_ACCEPT前后区间。完整SDU当前单PDU候选成立，不把首次分片/多次公开接受泛化为标准t0；多SDU/分片适配接入仍受门控 |
+| 原生RX | `evt_task_gle_iob_process_rx_content_isr`→原生有界队列，任务取出 | Controller coarse/fine及本机处理观察是不同量；parent generation+stream_epoch+native counter。RX_FLOW_DESCRIPTOR/QUEUE/DEQUEUE为本地软件观察，非精确RF到达 |
+| 完整重组 | `audio_periodic.c::append`置ready；Host装配槽所有者 | 扩展group/分片counter+stream generation；尚无完成时刻包围。push前clock读不能命名为完成后时刻 |
+| 协议目标 | `audio_iob_periodic_identify`的delivery | G无线参考coarse/fine、扩展group及接受wire/ISO epoch，r1+kP；不是TCXO、不是源生成reference |
+| 投影与执行目标 | `ws63_service_timing_project`→`audio_radio_task_project`→`audio_periodic_push_projected`；同一Host | 采样before/after、父reference sequence、earliest/latest；每SDU绑定协议tick/fine、投影区间、mapping sequence及schedule epoch。当前offset-only、声明漂移0没有已验证物理误差界。实际执行target=latest，cutoff=target+2000us |
+| 周期交付判定 | `audio_periodic_poll_timed`→私有backend bridge | 新`audio_rx_info.delivery` v1：target/deadline/observed；observed为判定前fresh读钟，非实际回调入口，抢占误差未知 |
+| 正式应用回调 | `audio_core.c::rx_poll`→`audio_pcm_endpoint.c::received` | 公开池另一道状态/长度/期限/容量门控；stream+16bit SDU序号/旁路frame；首4 callback_at，非全部帧采样。周期私有桥接不算正式应用成功 |
+| 计划播放/实际消费 | `audio_core.c::sink_poll`及endpoint consumed | 本端绝对cursor+序号，consume_enter/旁路GPIO；due是计划，入口/标记是观察，含抢占/标记偏差。缺帧补零不能算收到或消费成功 |
+
+跨端只用已校准映射及其误差，或同一分析仪按会话+序号关联GPIO。当前新候选没有新的
+物理误差界或外部测量；不能直接相减两个TCXO。CH24=305普通板GPIO08、CH25=301音频板GPIO08、
+共地已确认，沿用已完成的映射/测量记录；本轮未操作GPIO或外设。
+
+## 首个里程碑：不改变丢弃策略的原因分账
+
+原逻辑保留：push的now≥target拒绝；未完整的拥有槽在target输出LOST；完整帧在
+now≥cutoff输出LOST；坏内容在cutoff前输出INVALID。2ms、A/R/FT/G/P、无线时隙、
+credit、缓冲容量及播放时钟均未修改。target之后且cutoff之前的完整帧仍可按原策略交付，
+但不能把小于2ms当精确r1已达标。
+
+新增公共结构`audio_rx_delivery`，内部ABI需所有组件源重新编译，不改变标准PCM/控制报文。
+version0=无信息；version1的三个时间均属接收端单调域，reason为本地证据。
+`assembly_status`保存截止判定前状态，完整有效帧因派发迟到变LOST后仍可辨识；
+完整但无效且又迟到的两项事实均保留。`reference_us`仅在CALIBRATED时表示映射后的
+源生成时刻，含`time_error_us`；本路径仍LOCAL/reference0，绝不拿它装r1或到达时刻。
+`delivery.projection.kind=1`明确标记条件offset模型，分别保存协议30bit/125us tick及fine、
+本地earliest/latest、映射序号及调度epoch。kind0为不可用。它们与执行target/cutoff/observed
+一起经同一原有12槽和公开池复制，跟随同一个SDU回调；不只依赖首4诊断快照。
+`push_projected`要求latest等于执行target、字段范围正确，分片期间整份身份不可变；
+不同映射不能静默覆盖已有槽。原`push_timed`保留kind0、旧丢弃规则，支持旧主机/回放。
+没有新增PCM队列或堆；完整重组完成时刻、真实回调入口的误差界仍未由这些字段给出。
+
+| 分类 | 证据与计数 | 不能推出的结论 |
+|---|---|---|
+| Host准入迟到 | `push_late`，片段尝试单位；原rejected_late保留 | 无法据此判空口丢失；最后一片拒绝与随后incomplete不能算两次SDU丢失 |
+| Host派发迟到 | `dispatch_late`，已有完整槽且到cutoff；reason HOST_LATE | 未知首次唤醒/抢占根因；不能据LOST声称无线没传到 |
+| 重组不完整 | `dispatch_incomplete`，至少有一片、目标时仍缺片 | 缺片可能发生在无线/原生队列/Host门控；其位置UNKNOWN |
+| 内容/身份不一致 | `push_invalid`和/或`dispatch_invalid`；后者SDU单位 | 是结构/分片一致性证据，不自动等同无线CRC或MIC错误 |
+| 队列不足 | `push_full`，与既有原生overflow、公开rx_reject_full分层报告 | 不把三层缓存错误混成无线容量不足 |
+| 完全没有SDU | 装配器不虚构槽；由会话/源序号/消费时间轴发现缺失 | 未知根因保留UNKNOWN，不能凭补零推断无线丢包 |
+| 播放过期/慢应用 | 原rx_expire_before/after、consumer_skipped、zero_filled及callback捕获 | 不是协议交付成功；单帧不能挤占后续绝对播放机会 |
+
+`causes`只在timed模式计数，合法当前代次尝试分为accepted/late/full/invalid/duplicate/stale/
+clock/other，正好对账；非法API参数、外代次、重入/状态拒绝不混入本流计数。
+每个周期回调分为valid/invalid/incomplete/host_late，也与dispatches对账。
+旧accepted是分片数，旧delivered是有效SDU数，均保留，不能跨单位相加。
+新push_accepted明确指本次API返回OK；旧accepted在复制/处理过程中累加，最终一致性判坏的
+片段可能已计入旧accepted，不能强制要求这两个不同语义计数相等。
+资源静止后归档至父所有者累积，报告archived=1；仍活跃epoch独立archived=0，防止重复相加。
+报告的stream/epoch是快照上下文，归档总数可能跨多个流/失步epoch，不冒称同一会话。
+64bit新计数不逐帧输出；旧32bit计数及其历史结果不改写。
+
+公开核心继续拒绝非VALID，不将LOST递为成功PCM；`rx_delivery_rejected[]`仅将原
+rx_reject_invalid有效性门控分成已知原因与UNKNOWN。长度错/旧接口/未知版本保留UNKNOWN，
+更早状态/代次拒绝继续由原账分类。因此正式应用未收到有效帧仍计交付失败。
+静止报告新增PERIODIC_PUSH_CAUSES、PERIODIC_DISPATCH_CAUSES、RX_DELIVERY_REJECTED。
+原首4失败槽另保留投影身份，包括准入迟到未建槽的片段；R1_FAILURE_CONTEXT与原
+parent/stream/epoch/ordinal绑定，便于区分协议目标、条件区间及本地门槛。没有增加失败槽容量。
+离线`service_timing_evidence.periodic_cause_observation`只核对账/身份/版本，不修改旧验收器。
+campaign成对核查`pcm_delivery_semantics_version`，旧manifest缺失视0，混合0/1明确拒绝。
+
+## 播放与planner已确认的缺口，按此顺序接续
+
+1. 本文v1先落语义/原因；首次4条捕获不能给完整分布或最坏界，未来须补有界分布与
+   重组/正式回调/消费的同序号关联。旧r1失败和原总FAIL一并保留。
+2. `audio_backend_receive`首次和重缓冲，LOCAL仍从公开接受t+60ms；CALIBRATED从
+   source reference+60ms；`audio_playout_adjust`跟随arrival+60ms。这三者起点不同，
+   不能等同标准接收缓存，更不能把协议前等待后再完整加60ms当总缓存已正确。
+   现有sink是按cursor追赶，不是每帧任意到达后播放；但arrival跟踪混入Host抖动，
+   不证明源/无线时钟漂移。下一阶段用会话/序号绝对轴和独立接收起点纠正，保留旧策略对照。
+   已过播放期限不得挪后时间轴；完整迟交付是否可用，须先核算剩余预算且保留协议超差。
+3. 优先对照测得的Host等待、不可抢占区和重复排队。2/4ms可交替重复比较；
+   减少本地丢弃不等于修复无线、同步或端到端时延。有限最大样本不是WCET。
+4. 复用`audio_iob_service`（host_bound覆盖RX处理/重组/交接，sink_delay只表示交付后
+   额外等待）、`audio_iob_business`、资源租约及`ws63_radio_planner`。
+   当前Host影子输入的host/clock为声明条件，不能转换为SERVICE证明。需要使源生成→提交、
+   完整PHY/分片/新传与重传、父占用/收集、Host响应、时钟误差、接入缓存及最终期限同账，
+   防止将playout_target整份重复作sink_delay。统一预算贯穿初选/对端协商/安装/readback。
+   不支持与暂时资源不足分别拒绝，必要的建链前重新核查保留。
+
+   已核对具体映射：`ws63_service_channel.c::review_business`由AP的buffer_ms×1000赋
+   business.playout_target_us；`audio_iob_business.c`再直接赋service.sink_delay_us。
+   当前影子诊断的100ms deadline、submit/host各3000us也是声明输入，非新30ms业务合同、
+   非实测最大值或已证明上界。下一阶段必须修正这条重复计时风险与消费轴，不能只换常数。
+
+A/R/FT/G/P或PHY变化必须走正常协商和约定生效。0x23/24标签软件里程碑不是0x25/26安装。
+更新必须定义旧/新轴、扩展计数/安全身份、在途资源与代次隔离、错过生效点/失败回退；
+仅移动本地r1不成立。5ms/stereo和2.5ms探索不因此进入已支持能力。
+最终分别报告内容/正式交付、协议偏差与原因、有效按时消费/补零、含校准误差E2E、
+TX安全退休/UNCONFIRMED/credit/回收；源运行时间与45s观察窗口分开。
+M0～M5交付率/时延/恢复/安全/SLE/长测要求全部保留。
+
+## 验证记录
+
+本阶段原始标准页/摘录、模型、SDK、固件和独立校验均在artifacts；不烧录/复位。
+主机边界覆盖r1−1/等于r1/r1+1、完整帧迟派发、坏内容兼迟到、不完整、慢回调/连续迟到、
+队满、clock失败/倒退、16bit序号及64bit时钟边界、停止/重建与旧事件。
+另覆盖每SDU协议/投影身份复制、错映射/epoch和旧API混用不能覆盖在途槽、非法投影不发布。
+公开核心验证原因拒绝仍无正式成功、元数据复制不改变LOCAL语义、停止后资源/credit归还。
+已有播放期限/失步/切换/取消模型继续运行，不能将模型当硬件恢复验收。
+最终软件证据如下；硬件、外部误差、角色交换及正常更新仍未验证。
+
+- `host-delivery-causes-20261105-r5`默认226/226、`host-delivery-causes-pool-20261105-r4`
+  大池227/227，ASan+UBSan通过。r1～r4为过程中不同元数据版本的模型结果，全部保留；
+  不把早期未绑定projection的版本当最终版本。新增断言验证归档10次派发=5有效+5派发迟到，
+  radio loss/recovery后新epoch计数0、旧账保留。公开有效回调与资源退休仍独立。
+- `delivery-tools-20261105-r3.log`，87项通过：包含版本成对拒绝、旧缺记录不可用、
+  分片/SDU独立账、错代次/重复/负数/溢出/坏账、真实函数边界和旧/新接入链分开核查。
+  原整体control/PCM判据未修改，未用新计数让历史轮通过。
+- 最终SDK为node1 r4、node2 r3，串行构建；清单464/464、460/460文件哈希匹配，
+  两端各252份C/H与本次源码逐字节一致。ELF确认rx→push_projected→push_timed，
+  原绝对wake/collection/poll链仍存在。两个构建均关闭标签实验，不把两个新策略混作一轮验证。
+- node1 signed SHA256 `f469c52165a477880326ac7e3c98fdbc32e8cbd262bd8a3226f4c3e69ea6a039`；
+  node2 `acb011ec93b9c56573574663c386a5bfcabfb4c762574637f51315ab9cc4df14`。
+  本轮**没有烧录/复位**。设备仍G305/T301、此前observer-off固件、PCM正常静止。
+- 最终组件SRAM输入144679B，其中RW144651B；非SRAM代码/RO node1/2为184070/184206B。
+  对同配置observer-off对照，SRAM增加1832B：channel元数据864B、公开context808B、
+  公开stats及保留报告副本160B；未新增载荷池或逐帧堆。不含对齐、厂商全栈、动态资源、
+  共享Host栈/IRQ/context或Controller EM，不能当整机RAM预算。
+- 所选OPEN/构造预约2720/2896B，仅静态选定路径。RX入口112B、push_timed112B、
+  projected wrapper16B、periodic poll64B、deliver208B、quiet causes96B、failure report80B。
+  deliver由原64B增加为208B，需后续真机阶段栈水位确认；不能据OPEN下降16B声称峰值优化。
+  间接callback/reader、ROM、IRQ/context和其它路径仍是未知边界，7KiB工程门槛尚无本轮硬件复测。
+- 初次node1 r1 SDK日志有target/packet success，但外层会话exit143、manifest缺失，
+  原因未知，保留为**驱动未完成**，不计构建验证成功。确认无残留进程后用新目录重试。
+  中间r2/r3构建/旧未含最终失败上下文的固件全部保留，不覆盖或挪用它们的证据。
+
+复现（均不操作设备）：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_service_timing_evidence test_pcm_profile test_control test_stack_audit
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_STACK
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/delivery-time-contract-20261105-r1/index.json
+```
+
+SDK实际argv/cwd在`build-delivery-causes-node1-20261105-r4/driver-command.json`及node2 r3对应文件；
+换新输出名后串行执行。源快照、命令、模型/工具日志、标准页、ELF/map/固件、独立账及
+哈希校验索引在`delivery-time-contract-20261105-r1/`，提交后另留commit-receipt。
+未做本轮两板正式回调、源实际持续时间/交付率、偏差分布、消费/校准E2E、自动更新、
+安全负面/恢复/SLE/长测验收；不会拿本轮软件通过关闭goal或原M0～M5。

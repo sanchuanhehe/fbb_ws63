@@ -12,6 +12,7 @@
 #define AUDIO_PERIODIC_FRAGMENTS 15u
 typedef struct {
     uint64_t group,deadline,delivery;
+    audio_delivery_projection projection;
     uint16_t mask,lengths[AUDIO_PERIODIC_FRAGMENTS];
     uint16_t total;
     uint8_t active,ready,status;
@@ -21,6 +22,19 @@ typedef struct {
     uint32_t accepted,delivered,duplicates,stale,invalid,expired,overflow,cancelled;
     uint16_t used,high_water;
 } audio_periodic_stats;
+/* Timed mode only. Attempts exclude foreign generation, reentry, API state and
+ * malformed API arguments. Exactly one push outcome per attempt; exactly one
+ * dispatch outcome per callback. Units differ: fragments vs SDUs. Never sum a
+ * rejected last fragment and its incomplete SDU as two lost SDUs. */
+#define AUDIO_PERIODIC_CAUSE_FIELDS(X) \
+    X(push_attempts) X(push_accepted) X(push_late) X(push_full) X(push_invalid) \
+    X(push_duplicate) X(push_stale) X(push_clock) X(push_other) \
+    X(dispatches) X(dispatch_valid) X(dispatch_invalid) X(dispatch_incomplete) X(dispatch_late)
+typedef struct {
+#define AUDIO_PERIODIC_CAUSE_DECLARE(name) uint64_t name;
+    AUDIO_PERIODIC_CAUSE_FIELDS(AUDIO_PERIODIC_CAUSE_DECLARE)
+#undef AUDIO_PERIODIC_CAUSE_DECLARE
+} audio_periodic_causes;
 /* A serialized task reader, same monotonic-us domain as delivery/deadline.
  * Returns an actual observation, not a fabricated zero on failure. Clock
  * calibration and mapping a negotiated radio target are the caller's job. */
@@ -28,6 +42,7 @@ typedef audio_result (*audio_periodic_clock)(void *,uint64_t *);
 enum { AUDIO_PERIODIC_LATE_PUSH=1,AUDIO_PERIODIC_LATE_DISPATCH=2,AUDIO_PERIODIC_INCOMPLETE=3 };
 typedef struct {
     uint64_t group,delivery,deadline,observed;
+    audio_delivery_projection projection;
     uint16_t length;
     uint8_t kind,status;
 } audio_periodic_failure;
@@ -55,6 +70,7 @@ typedef struct {
     uint64_t last_observation;
     uint8_t timed,have_observation;
     audio_periodic_stats stats;
+    audio_periodic_causes causes;
     audio_periodic_timing_stats timing;
     audio_periodic_slot slots[AUDIO_RX_SLOTS];
 } audio_periodic_rx;
@@ -74,6 +90,13 @@ audio_result audio_periodic_init_timed(audio_periodic_rx *,audio_stream_handle,
     uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *);
 audio_result audio_periodic_push_timed(audio_periodic_rx *,uint32_t generation,
     uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us);
+/* Same drop/ownership rules, with an immutable conditional projection attached
+ * to this SDU. Explicit kind1, latest==delivery, valid protocol tick/fine and
+ * nonzero mapping/schedule identities required. Projection is not calibration.
+ * Every fragment must carry identical context. Inputs may not alias rx. */
+audio_result audio_periodic_push_projected(audio_periodic_rx *,uint32_t generation,
+    uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us,
+    const audio_delivery_projection *);
 /* Earliest delivery first; fresh clock before EACH callback, including after
  * a slow callback. At most AUDIO_RX_SLOTS dispatches/call. Clock failure or
  * backwards observation retains all remaining slots and returns the error;

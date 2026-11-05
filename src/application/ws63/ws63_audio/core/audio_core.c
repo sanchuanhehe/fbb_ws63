@@ -196,6 +196,11 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     }
     if (info->status != AUDIO_RX_VALID || info->length != c->format.sdu_bytes || info->length>AUDIO_MAX_SDU ||
         (info->time_quality != AUDIO_TIME_LOCAL && info->time_quality != AUDIO_TIME_CALIBRATED)) {
+        unsigned reason=AUDIO_DELIVERY_UNKNOWN;
+        if(info->status!=AUDIO_RX_VALID && info->delivery.version==AUDIO_RX_DELIVERY_VERSION &&
+           info->delivery.reason>=AUDIO_DELIVERY_CONTENT_INVALID && info->delivery.reason<AUDIO_DELIVERY_REASON_COUNT)
+            reason=info->delivery.reason;
+        ++c->stats.rx_delivery_rejected[reason];
         c->stats.rx_invalid++;c->stats.rx_reject_invalid++; unlock(c,k); return AUDIO_E_DATA;
     }
     if (info->time_quality == AUDIO_TIME_CALIBRATED &&

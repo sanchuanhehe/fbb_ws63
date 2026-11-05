@@ -8,7 +8,7 @@ static uint8_t pcm[AUDIO_MAX_SDU],bad[327];
 static uint64_t clock_us,slow_us;
 static audio_result clock_result;
 static unsigned calls,clock_reads,fail_after_callback;
-static struct { uint16_t sequence,length;audio_rx_status status;uint64_t observed; } delivered[32];
+static struct { uint16_t sequence,length;audio_rx_status status;uint64_t observed;audio_rx_delivery delivery; } delivered[32];
 static audio_result read_clock(void *user,uint64_t *now)
 {
     assert(user==&clock_us && rx.busy);++clock_reads;
@@ -21,13 +21,18 @@ static void receive(void *user,audio_stream_handle stream,const uint8_t *p,const
 {
     assert(user==&rx && stream.id==2 && stream.generation==rx.stream.generation && calls<32);
     assert(info->time_quality==AUDIO_TIME_LOCAL && !info->reference_us && !info->time_error_us);
+    assert(info->delivery.version==AUDIO_RX_DELIVERY_VERSION && info->delivery.observed_us==clock_us &&
+        info->delivery.target_us<=clock_us && info->delivery.deadline_us>info->delivery.target_us);
     assert(!info->length || (p && !memcmp(p,pcm,info->length)));
     assert(audio_periodic_stop(&rx)==AUDIO_E_CONTEXT);
     assert(audio_periodic_poll_timed(&rx)==AUDIO_E_CONTEXT);
     assert(audio_periodic_push_timed(&rx,stream.generation,0,pcm,1,1,2)==AUDIO_E_CONTEXT);
     uint64_t due=33;assert(audio_periodic_next_delivery(&rx,&due)==AUDIO_E_CONTEXT && due==33);
     delivered[calls].sequence=info->sequence;delivered[calls].length=info->length;
-    delivered[calls].status=info->status;delivered[calls].observed=clock_us;++calls;
+    delivered[calls].status=info->status;delivered[calls].observed=clock_us;
+    delivered[calls].delivery=info->delivery;++calls;
+    assert(rx.causes.dispatch_valid+rx.causes.dispatch_invalid+rx.causes.dispatch_incomplete+
+        rx.causes.dispatch_late==rx.timing.dispatches);
     clock_us+=slow_us;
     if(fail_after_callback)clock_result=AUDIO_E_STALE;
 }
@@ -43,6 +48,9 @@ static void push(uint64_t counter,const uint8_t *p,uint16_t n,uint64_t due,uint6
     unsigned before=calls;
     assert(audio_periodic_push_timed(&rx,rx.stream.generation,counter,p,n,due,deadline)==result);
     assert(calls==before); /* includes invalid, expiry, full and duplicate cases */
+    const audio_periodic_causes *c=&rx.causes;
+    assert(c->push_attempts==c->push_accepted+c->push_late+c->push_full+c->push_invalid+
+        c->push_duplicate+c->push_stale+c->push_clock+c->push_other);
 }
 static void check(unsigned index,unsigned sequence,audio_rx_status status,unsigned length)
 {
@@ -154,6 +162,70 @@ static void maximum_sdu(void)
     clock_us=100;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1 && !rx.stats.used);
     check(0,64,AUDIO_RX_VALID,sizeof(pcm));assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
+static void reason_boundaries(void)
+{
+    open_rx(320,327,15);clock_us=99;
+    push(0,pcm,320,100,120,AUDIO_OK); /* r1-1 accepted */
+    clock_us=100;push(1,pcm,320,100,120,AUDIO_E_TIMEOUT); /* exact r1 rejected */
+    clock_us=101;push(2,pcm,320,100,120,AUDIO_E_TIMEOUT);
+    assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1);
+    assert(delivered[0].delivery.reason==AUDIO_DELIVERY_VALID &&
+        delivered[0].delivery.assembly_status==AUDIO_RX_VALID);
+    push(3,pcm,320,110,120,AUDIO_OK);clock_us=120;
+    assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==2);
+    assert(delivered[1].delivery.reason==AUDIO_DELIVERY_HOST_LATE &&
+        delivered[1].delivery.assembly_status==AUDIO_RX_VALID && !delivered[1].length);
+    /* An invalid complete copy that also misses dispatch keeps both facts. */
+    clock_us=121;push(4,pcm,320,130,140,AUDIO_OK);
+    memcpy(bad,pcm,sizeof(bad));bad[0]^=1;
+    push(4,bad,320,130,140,AUDIO_E_DATA);clock_us=140;
+    assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==3);
+    assert(delivered[2].delivery.reason==AUDIO_DELIVERY_HOST_LATE &&
+        delivered[2].delivery.assembly_status==AUDIO_RX_INVALID);
+    assert(rx.causes.push_attempts==6 && rx.causes.push_accepted==3 && rx.causes.push_late==2 &&
+        rx.causes.push_invalid==1 && rx.causes.dispatch_valid==1 && rx.causes.dispatch_late==2);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+    open_rx(640,327,16);clock_us=1;
+    push(0,pcm,327,100,120,AUDIO_OK);clock_us=100;
+    assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1 &&
+        delivered[0].delivery.reason==AUDIO_DELIVERY_INCOMPLETE &&
+        delivered[0].delivery.assembly_status==AUDIO_RX_LOST && rx.causes.dispatch_incomplete==1);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+}
+static void immutable_projection_context(void)
+{
+    open_rx(640,327,18);clock_us=10;
+    audio_delivery_projection p={.earliest_us=90,.latest_us=100,.protocol_tick=0x3fffffff,
+        .protocol_fine_us=124,.mapping_sequence=8,.schedule_epoch=4,.kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
+    assert(audio_periodic_push_projected(&rx,18,0,pcm,327,100,120,&p)==AUDIO_OK);
+    audio_delivery_projection changed=p;changed.mapping_sequence++;
+    assert(audio_periodic_push_projected(&rx,18,1,pcm+327,313,100,120,&changed)==AUDIO_E_DATA);
+    assert(rx.slots[0].projection.mapping_sequence==8 && rx.slots[0].mask==1);
+    assert(audio_periodic_push_timed(&rx,18,1,pcm+327,313,100,120)==AUDIO_E_DATA);
+    assert(audio_periodic_push_projected(&rx,18,1,pcm+327,313,100,120,&p)==AUDIO_OK);
+    clock_us=100;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1);
+    const audio_delivery_projection *got=&delivered[0].delivery.projection;
+    assert(got->kind==AUDIO_DELIVERY_CONDITIONAL_PROJECTION && got->earliest_us==90 && got->latest_us==100 &&
+        got->protocol_tick==0x3fffffff && got->protocol_fine_us==124 &&
+        got->mapping_sequence==8 && got->schedule_epoch==4);
+    uint64_t attempts=rx.causes.push_attempts;
+    for(unsigned n=0;n<7;n++) {
+        changed=p;
+        switch(n) {
+        case 0:changed.earliest_us=101;break;case 1:changed.latest_us=99;break;
+        case 2:changed.protocol_tick=0x40000000;break;case 3:changed.protocol_fine_us=125;break;
+        case 4:changed.mapping_sequence=0;break;case 5:changed.schedule_epoch=0;break;
+        default:changed.kind=2;break;
+        }
+        assert(audio_periodic_push_projected(&rx,18,2,pcm,327,100,120,&changed)==AUDIO_E_ARGUMENT);
+    }
+    assert(rx.causes.push_attempts==attempts && !rx.stats.used && calls==1);
+    assert(audio_periodic_push_projected(&rx,18,2,pcm,327,100,120,&p)==AUDIO_E_TIMEOUT);
+    assert(rx.timing.failure_samples==1 && rx.timing.failure[0].kind==AUDIO_PERIODIC_LATE_PUSH &&
+        rx.timing.failure[0].projection.mapping_sequence==8 && rx.timing.failure[0].projection.schedule_epoch==4 &&
+        rx.timing.failure[0].projection.earliest_us==90);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+}
 static void failures_after_successful_prefix(void)
 {
     open_rx(640,327,12);
@@ -185,6 +257,6 @@ static void failures_after_successful_prefix(void)
 int main(void)
 {
     for(unsigned i=0;i<sizeof(pcm);i++)pcm[i]=(uint8_t)(i*17u+3u);
-    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();failures_after_successful_prefix();
+    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();failures_after_successful_prefix();reason_boundaries();immutable_projection_context();
     puts("Timed task SDU delivery PASS: bounded shared slots, immutable targets, slow callbacks/clock faults/stop; no radio-time calibration claim");return 0;
 }

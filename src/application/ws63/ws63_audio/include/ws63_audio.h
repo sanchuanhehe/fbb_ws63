@@ -54,6 +54,31 @@ typedef enum {
 
 typedef enum { AUDIO_TIME_LOCAL, AUDIO_TIME_CALIBRATED } audio_time_quality;
 typedef enum { AUDIO_RX_VALID, AUDIO_RX_INVALID, AUDIO_RX_LOST } audio_rx_status;
+/* Local evidence, not air/Controller status. UNKNOWN includes legacy reports.
+ * INCOMPLETE does not locate the missing fragment on the radio or Host path. */
+typedef enum {
+    AUDIO_DELIVERY_UNKNOWN, AUDIO_DELIVERY_VALID, AUDIO_DELIVERY_CONTENT_INVALID,
+    AUDIO_DELIVERY_INCOMPLETE, AUDIO_DELIVERY_HOST_LATE, AUDIO_DELIVERY_REASON_COUNT
+} audio_delivery_reason;
+#define AUDIO_RX_DELIVERY_VERSION 1u
+enum { AUDIO_DELIVERY_NO_PROJECTION=0,AUDIO_DELIVERY_CONDITIONAL_PROJECTION=1 };
+typedef struct {
+    /* kind0 unavailable; kind1 offset-only conditional projection, NEVER a
+     * verified physical clock bound. Protocol target is a30bit125us tick and
+     * fine0..124us in the accepted G clock, distinct from both local endpoints. */
+    uint64_t earliest_us,latest_us;
+    uint32_t protocol_tick,mapping_sequence,schedule_epoch;
+    uint16_t protocol_fine_us;
+    uint8_t kind;
+} audio_delivery_projection;
+typedef struct {
+    /* Receiver monotonic-us execution target and local cutoff, NOT exact r1,
+     * source generation, actual application entry or a physical error bound.
+     * observed_us is the clock read BEFORE the periodic dispatch decision. */
+    uint64_t target_us,deadline_us,observed_us;
+    audio_delivery_projection projection;
+    uint8_t version,reason,assembly_status;
+} audio_rx_delivery;
 typedef enum { AUDIO_SYNC_NONE, AUDIO_SYNC_LOCKED, AUDIO_SYNC_STARVED, AUDIO_SYNC_LOST } audio_sync_state;
 typedef enum { AUDIO_EVENT_COMPLETE, AUDIO_EVENT_FAILED, AUDIO_EVENT_SYNC, AUDIO_EVENT_FAULT } audio_event_type;
 
@@ -81,6 +106,10 @@ typedef struct {
      * Meaningful only with CALIBRATED and a conservative conversion error. */
     uint64_t reference_us;
     uint32_t time_error_us;
+    /* version0: unavailable. version1: all three local stamps valid, with
+     * primary reason and the assembly status before the dispatch cutoff.
+     * This metadata never changes source reference/time_quality semantics. */
+    audio_rx_delivery delivery;
 } audio_rx_info;
 
 typedef struct {
@@ -120,6 +149,9 @@ typedef struct {
     /* Valid-argument ingress attempts and mutually exclusive rejection reasons.
      * Separate from legacy rx_late, which also counts owned copy expiry. */
     uint64_t rx_ingress,rx_reject_state,rx_reject_stale,rx_reject_invalid;
+    /* Partition nonvalid reports rejected by the public ingress validity gate.
+     * They are NOT formal valid application delivery or air-loss counts. */
+    uint64_t rx_delivery_rejected[AUDIO_DELIVERY_REASON_COUNT];
     uint64_t rx_reject_late,rx_reject_duplicate,rx_reject_full;
     /* Partition rx_reject_state in gate order: backend fault, radio loss,
      * STOPPING, READY without accepted START, then other inactive states.

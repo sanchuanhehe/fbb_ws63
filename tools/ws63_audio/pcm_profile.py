@@ -111,6 +111,11 @@ def paired(expected):
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     parameters=[b.get('iob_parameter_exchange_version',0) for b in expected.values()]
+    delivery=[b.get('pcm_delivery_semantics_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in delivery) or len(set(delivery))!=1:
+        raise ValueError('matching typed periodic delivery semantics revision required')
+    if delivery[0] and not all(b.get('pcm_service_timing_experiment') is True for b in expected.values()):
+        raise ValueError('periodic delivery metadata requires explicit service timing')
     if (len(parameters)!=2 or any(type(v) is not int or v not in (0,1) for v in parameters) or parameters[0]!=parameters[1] or
         parameters[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit IOB parameter owner requires service channels')

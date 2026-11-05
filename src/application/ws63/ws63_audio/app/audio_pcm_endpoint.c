@@ -583,6 +583,12 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->consumer_skipped,(unsigned long long)stats->latency_over_deadline,
         (unsigned long long)stats->latency_verified,(unsigned long long)stats->latency_unverified,
         (unsigned long long)stats->local_residence_max_us,(unsigned long long)stats->latency_upper_max_us);
+    osal_printk("[%s] RX_DELIVERY_REJECTED version=1 unknown=%llu valid=%llu invalid=%llu incomplete=%llu host_late=%llu scope=public-validity-gate irq=0\r\n",prefix,
+        (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_UNKNOWN],
+        (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_VALID],
+        (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_CONTENT_INVALID],
+        (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_INCOMPLETE],
+        (unsigned long long)stats->rx_delivery_rejected[AUDIO_DELIVERY_HOST_LATE]);
 }
 static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     const ws63_native_deadline_stats *d,audio_state state,uint64_t captured,const char *prefix)

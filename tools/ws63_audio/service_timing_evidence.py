@@ -11,7 +11,51 @@ from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
 
 
-def linked_service_timing(assembly,source_budget=False):
+def periodic_cause_observation(data,parent):
+    """Independent v1 local ledgers; never an air-loss or PCM acceptance gate.
+
+    Archived totals span retired epochs. Their stream/epoch identify the report
+    context, not all contributing sessions. Active rows, if present, are disjoint.
+    Push outcomes count fragments; dispatch outcomes count SDUs. No addition of
+    those two totals into a loss count is meaningful.
+    """
+    if type(parent) is not int or not 0<parent<2**32:raise ValueError('explicit parent generation required')
+    push='attempts accepted late full invalid duplicate stale clock other'
+    dispatch='dispatches valid invalid incomplete host_late'
+    tables={};errors=[];present=False
+    for tag,fields in (('PERIODIC_PUSH_CAUSES',push),('PERIODIC_DISPATCH_CAUSES',dispatch)):
+        raw=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]*\r?$',data,re.M)
+        present |= bool(raw)
+        table={}
+        if not 1<=len(raw)<=2:errors.append(tag+': expected archived and optional active record')
+        for line in raw:
+            r=_row(line,tag,'version parent stream epoch archived irq '+fields,'PCM')
+            if not r or any(not 0<=r[k]<2**64 for k in fields.split()) or r['version']!=1 or r['irq']!=0 or \
+               r['parent']!=parent or not 0<=r['stream']<2**32 or not 0<=r['epoch']<2**32 or r['archived'] not in (0,1):
+                errors.append(tag+': malformed/version/owner/context');continue
+            key=(r['stream'],r['epoch'],r['archived'])
+            if key in table:errors.append(tag+': duplicate scope')
+            table[key]=r
+        if sum(k[2]==1 for k in table)!=1 or sum(k[2]==0 for k in table)>1:
+            errors.append(tag+': ambiguous retired/live ownership')
+        tables[tag]=table
+    p=tables['PERIODIC_PUSH_CAUSES'];d=tables['PERIODIC_DISPATCH_CAUSES']
+    if set(p)!=set(d):errors.append('push/dispatch scope mismatch')
+    for r in p.values():
+        if r['attempts']!=sum(r[k] for k in push.split() if k!='attempts'):
+            errors.append('fragment admission ledger mismatch')
+    for r in d.values():
+        if r['dispatches']!=sum(r[k] for k in dispatch.split() if k!='dispatches'):
+            errors.append('SDU dispatch ledger mismatch')
+    return dict(scope='Local fragment admission and SDU dispatch accounting only; not radio errors, physical timing, formal app delivery or playout acceptance',
+        present=present,version=1 if present else None,parent=parent,errors=errors,
+        ledger_consistent=present and not errors,full_acceptance=False,
+        fragments={k:sum(r[k] for r in p.values()) for k in push.split()},
+        sdus={k:sum(r[k] for r in d.values()) for k in dispatch.split()},
+        records={tag:list(table.values()) for tag,table in tables.items()})
+
+
+def linked_service_timing(assembly,source_budget=False,projected_context=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -35,7 +79,10 @@ def linked_service_timing(assembly,source_budget=False):
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
+    if type(source_budget) is not bool or type(projected_context) is not bool:
+        raise ValueError('explicit source budget/projection selections required')
+    if projected_context:required.update(owned_timed_push='rx audio_periodic_push_projected',
+        owned_projected_core='audio_periodic_push_projected push_timed')
     if source_budget:required.update(origin_source_budget='ws63_service_timing_origin plan_source_phase',
         opposite_rx_deadline='plan_source_phase audio_iob_collect_next_receive',
         actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',

@@ -49,6 +49,7 @@ const char *ws63_service_channel_open_profile(void);
  * Continue poll after errors until retired; never zero live native references. */
 typedef struct {
     uint64_t accepted,delivered,duplicates,stale,invalid,expired,overflow,cancelled;
+    audio_periodic_causes causes; /* retired epochs only; live epoch separate */
     uint32_t epochs;
     uint16_t high_water;
 } ws63_service_rx_totals;
