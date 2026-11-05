@@ -1,3 +1,13 @@
+2026-11-06 176b118d clock现场两角色真机完成：T301 CLOCK_SAMPLE16，first4拒绝中仅
+两条CLOCK有原寄存器，均请求一次/256轮仍忙，本地76/71μs未耗尽1000μs跨度；其余14次
+未知，交换轮未触发，不称已修复。另SELECT4，保留两条错过收集窗口但SDU总期限未过，
+不能把公开expired4统称SDU到期。正式23758/消费23740、原生23987安全收回、资源0/
+credit2；Host late41/app本地超差1006/native错180/补零241和原FAIL保留。实际源59.990～
+60.029秒、观察约100秒，阶段栈3400/8192非完整上界。当前G301/T305正常静止。详
+clock-failure-capture.md及硬件索引。接续同一TX取钟事务的绝对预算与边界/IRQ验证，再持续
+源相位、SELECT/Host等待及原生RX独立缺陷；不盲增常数/移动r1。可靠业务预算、AUTO/
+正常更新回退、多SDU/恢复安全SLE长测及M0～M5/stereo5ms/30ms仍ACTIVE。
+
 2026-11-06 默认OFF的有界clock-failure-capture软件完成：复用实际latch读值，记录
 first4原拒绝中的子阶段/initial/last/polls及同板时间。无额外latch MMIO，获准提前失败
 补一次TCXO；256次/1000μs、IRQ/parent/代次、r1/2ms/源/无线/队列/credit不变。
