@@ -1,3 +1,10 @@
+2026-11-06 a0899e64两映射实际阶段峰3400/3796/3400/3400B，8192B/overflow0；仅正常
+配置/OPEN/START/稳态/STOP/RELEASE，不是全部ROM/IRQ/context/安全异常/恢复界。静态
+SRAM149825/RW149797B、OPEN2720/构造2880B、继续前沿464B同下。4条保留继续采样
+133～240μs且ready==final，仍SELECT拒绝，不是完整IRQ/未来时钟界。source job最高3151μs/
+overrun15，整callback最高3766μs为不同有限区间；Host late25/native错167及原FAIL不变。
+所列资源0/credit2不代表质量通过；厂商/padding/堆/栈/EM继续另账，见clock-readout.md。
+
 2026-11-06 扩展取钟最终读取软件：ON SRAM149825B/RW149797B，较policy1增72B固定
 元数据，无新PCM池/任务；代码RO198870/198992B。OPEN2720/构造2880B，继续前沿464B
 （原432）；continue入口80B（原48）、owner144B、静止printer48B为局部/所选预算，非
