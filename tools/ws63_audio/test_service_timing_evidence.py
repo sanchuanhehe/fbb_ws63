@@ -414,6 +414,15 @@ class ServiceTiming(unittest.TestCase):
         for old,new in (('jal ra,','jalr ra,'),('<audio_iob_collect_select>','<audio_iob_collect_select+0x4>'),
             ('<audio_periodic_push_timed>','<fake>')):
             with self.assertRaises(ValueError):linked_service_timing(raw.replace(old,new))
+        observed='ws63_native_llcp_task_clock_observed';latch='ws63_native_clock_latch_observed'
+        captured=[(c,observed if c=='ws63_service_timing_submit' and t=='ws63_native_llcp_task_clock' else t) for c,t in pairs]
+        captured += [('ws63_native_llcp_task_clock',observed),(observed,latch),('ws63_native_clock_latch',latch)]
+        names=list(dict.fromkeys(n for p in captured for n in p));addr={n:0x1000+i*0x100 for i,n in enumerate(names)}
+        cap='\n'.join(f'{addr[n]:08x} <{n}>:\n'+''.join(f' {addr[n]+4*i:x}: 000000ef jal ra,{addr[t]:x} <{t}>\n' for i,(c,t) in enumerate(captured) if c==n)+' 0: 00008067 ret\n' for n in names)
+        self.assertTrue(all(linked_service_timing(cap,True,clock_capture=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(cap,True)
+        for n in (observed,latch):
+            with self.assertRaises(ValueError):linked_service_timing(cap.replace('<'+n+'>','<fake>'),True,clock_capture=True)
 
 
 class DeliveryDistribution(unittest.TestCase):

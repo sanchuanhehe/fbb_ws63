@@ -1,3 +1,17 @@
+Clock failure capture (default OFF)
+-----------------------------------
+build_audio.py --pcm-clock-failure-capture requires --pcm-service-timing.
+No extra latch-register access: record actual initial/last values and poll count,
+preserving one request /256-poll budget. An admitted early failure adds one TCXO
+after-read; timing perturbation is not assumed zero. Caller-owned phase capture
+and existing first4 rejections are reported only at normal media quiet.
+Use existing PHY rejection observer; paired pcm_clock_failure_capture_version1
+requires TX rejection semantics1. No source retry, window shift or AUTO proof.
+Stack audit also preserves leading allocation across leaf epilogues and follows
+actual observed wrappers. Test/build/offline commands do not modify devices;
+serial_flash/control_campaign DO flash/reset/run. Inputs/outputs, dependencies,
+exact commands and remaining limits: docs/ws63_audio/clock-failure-capture.md.
+
 TX admission result semantics v1
 --------------------------------
 Service-timing builds now declare pcm_tx_rejection_semantics_version=1; no new

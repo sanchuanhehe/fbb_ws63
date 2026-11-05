@@ -121,6 +121,11 @@ int main(void)
         memset(&clock_trial,0,sizeof(clock_trial));
         ws63_native_tx_window before_window=saved_window;
         rx_task_result=AUDIO_E_TIMEOUT;
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+        rx_task_capture=(ws63_task_clock_capture){.before_us=now-20,.after_us=now-5,.reference_sequence=8,
+            .result=AUDIO_E_TIMEOUT,.phase=WS63_CLOCK_LATCH,.valid=1,.time_valid=1,
+            .latch={.initial=1140,.last=0x80000000u,.polls=256,.requested=1,.valid=1}};
+#endif
         assert(ws63_service_timing_submit(&clock_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
             1,77,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_CLOCK_SAMPLE);
         assert(clock_trial.tx_attempts==1 && !clock_trial.tx_accepted && clock_trial.tx_rejected==1 &&
@@ -129,6 +134,12 @@ int main(void)
         assert(clock_trial.rejection_used==1 && clock_trial.rejection[0].flags==1 &&
             clock_trial.rejection[0].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[0].result==AUDIO_E_CLOCK_SAMPLE &&
             !memcmp(&saved_window,&before_window,sizeof(saved_window)));
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+        assert(clock_trial.rejection[0].clock_capture.valid && clock_trial.rejection[0].clock_capture.latch.polls==256 &&
+            clock_trial.rejection[0].clock_capture.after_us==now-5);
+        rx_task_capture=(ws63_task_clock_capture){0};
+        assert(clock_trial.rejection[0].clock_capture.latch.last==0x80000000u); /* by-value, not a borrowed scratch */
+#endif
         rx_task_result=AUDIO_E_STALE;
         assert(ws63_service_timing_submit(&clock_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
             1,78,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_STALE);

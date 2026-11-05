@@ -1,10 +1,45 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths,resource_paths,due_service_paths
+from stack_audit import adjustment, analyze_function, functions, instructions, memory_rows, path_evidence, compiler_comparison, acceptance_paths,service_timing_paths,resource_paths,due_service_paths,clock_path
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_leaf_epilogue_does_not_cancel_entry_reservation(self):
+        leaf=analyze_function(dict(name='leaf',address=0x100,size=16),
+            [(0x100,'push','{ra},-16'),(0x102,'addi','sp,sp,-32'),(0x106,'lw','a0,0(a1)'),
+             (0x10a,'addi','sp,sp,32'),(0x10e,'popret','{ra},16')],{0x100})
+        self.assertEqual(leaf['entry_reserved'],48)
+        self.assertEqual(path_evidence([leaf],['leaf'])['selected_path_reservation'],48)
+        self.assertFalse(leaf['flow_problems'])
+
+    def test_observed_clock_paths_keep_real_wrappers_and_no_missing_edge_shortcut(self):
+        old=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_clock_latch']
+        self.assertEqual(clock_path([],old),old)
+        names=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_llcp_task_clock_observed',
+            'ws63_native_clock_latch','ws63_native_clock_latch_observed','native_start_admit']
+        rows=[dict(name=n) for n in names]
+        self.assertEqual(clock_path(rows,old),[names[0],names[2],names[4]])
+        self.assertEqual(clock_path(rows,old[1:]),[names[1],names[2],names[4]])
+        self.assertEqual(clock_path(rows,[names[5],names[3]]),[names[5],names[3],names[4]])
+        # One observed symbol is not permission to silently fall back to the
+        # old shorter path; the absent function/edge remains an audit unknown.
+        self.assertIn(names[4],clock_path([dict(name=names[2])],old))
+        frames=dict(zip(names,(160,0,128,0,32,16)))
+        addresses={n:0x100+i*0x100 for i,n in enumerate(names)}
+        links={names[0]:names[2],names[1]:names[2],names[2]:names[4],names[3]:names[4],names[5]:names[3]}
+        ins=[]
+        for n in names:
+            a=addresses[n];frame=frames[n];offset=0
+            if frame:ins.append((a,'push',f'{{ra}},-{frame}'));offset=2
+            if n in links:ins.append((a+offset,'jal',f'ra,{addresses[links[n]]:x} <{links[n]}>'));offset+=4
+            else:ins.append((a+offset,'lw','a0,0(a1)'));offset+=4
+            ins.append((a+offset,'popret' if frame else 'ret',f'{{ra}},{frame}' if frame else ''))
+        rows=[analyze_function(dict(name=n,address=addresses[n],size=0x80),ins,set(addresses.values())) for n in names]
+        r=path_evidence(rows,clock_path(rows,old));self.assertTrue(r['all_edges_present']);self.assertEqual(r['selected_path_reservation'],320)
+        broken=[dict(r,edges=[]) if r['name']==names[2] else r for r in rows]
+        self.assertFalse(path_evidence(broken,clock_path(broken,old))['all_edges_present'])
+
     def test_due_shared_worker_uses_actual_clone_and_separate_rearm_frontier(self):
         frames={'audio_pcm_endpoint_service_due':16,'audio_pcm_endpoint_service_after_source':48,
             'endpoint_due_pass.constprop.0':64,'endpoint_due_pass.unused':2048,

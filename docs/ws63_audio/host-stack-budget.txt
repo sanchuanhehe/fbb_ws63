@@ -1,3 +1,13 @@
+2026-11-06 clock-failure-capture软件：ON SRAM149377B/RW149349B，比OFF增200B会话元
+数据，无新载荷池/任务；非SRAM代码RO197354/197476B独立。所选OPEN2720/构造2880B
+不变，TX捕获前沿384B；observed LLCP144B、wrapper/latch入口0B、quiet printer96B，
+都非完整ROM/IRQ/上下文峰值。237/238模型、213工具、两ON SDK及两OFF byte-equal通过，
+新硬件水位未测。原共享栈/任务栈/堆/EM/厂商/padding分账不变。
+本次修复analyze_function在首次分支前将叶函数退栈抵消真实入口分配的低估，保留前沿
+最大分配，实际call-edge深度仍单独使用。新工具重算原失败OPEN3920B、构造仍UNKNOWN，
+音频SRAM61303/RW61289B；当前ec9e基线OPEN2720/构造2880B。旧输出保留，未将工具
+修正称硬件通过/全栈上界；详clock-failure-capture.md及stack-clock-capture-*。
+
 2026-11-06 ec9e28d8 TX语义v1两映射真机：四端正常配置/OPEN/START/稳态/STOP/
 RELEASE所见峰3400/3460/3400/3764B，8192B、overflow0；非全部ROM/IRQ/异常安全/
 恢复界。静态SRAM149177/RW149149B、所选OPEN2720/构造2880B及submit160B/printer96B

@@ -259,28 +259,67 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_r
     if(result==AUDIO_OK) result=reference_locked(b,out);
     osal_irq_restore(k);return result;
 }
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+WS63_CLOCK_CAPTURE_ENTRY audio_result ws63_native_llcp_task_clock_observed(uint16_t acb,uint32_t generation,
+    ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
+#else
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_radio_task_sample *out)
+#endif
 {
     if(!out || !generation)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned k=osal_irq_lock();binding *b=NULL;
     audio_result r=parent_binding(acb,generation,&b);
     ws63_radio_task_sample sample={0};
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+    unsigned phase=WS63_CLOCK_REFERENCE,after_read=0;
+#endif
     if(r==AUDIO_OK) {
         sample.before_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+        if(capture)*capture=(ws63_task_clock_capture){.before_us=sample.before_us,.valid=1};
+#endif
         r=reference_locked_at(b,sample.before_us,&sample.reference);
-        if(r==AUDIO_OK)r=ws63_native_clock_latch(&sample.local_tick);
+        if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+            phase=WS63_CLOCK_LATCH;
+            if(capture)capture->reference_sequence=sample.reference.sequence;
+            r=ws63_native_clock_latch_observed(&sample.local_tick,capture?&capture->latch:NULL);
+#else
+            r=ws63_native_clock_latch(&sample.local_tick);
+#endif
+        }
         if(r==AUDIO_OK) {
             sample.after_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+            after_read=1;phase=WS63_CLOCK_SPAN;
+#endif
             if(!sample.before_us || !sample.after_us || sample.after_us<sample.before_us)r=AUDIO_E_STALE;
             else if(sample.after_us-sample.before_us>1000u)r=AUDIO_E_TIMEOUT;
-            else r=audio_radio_unproject(&sample.reference,generation,sample.after_us,
-                (audio_radio_instant){sample.local_tick,0},&sample.remote);
+            else {
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+                phase=WS63_CLOCK_PROJECT;
+#endif
+                r=audio_radio_unproject(&sample.reference,generation,sample.after_us,
+                    (audio_radio_instant){sample.local_tick,0},&sample.remote);
+            }
         }
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+        if(capture) {
+            capture->after_us=after_read?sample.after_us:uapi_tcxo_get_us();
+            capture->phase=(uint8_t)(r==AUDIO_OK?WS63_CLOCK_COMPLETE:phase);capture->result=r;
+            capture->time_valid=(uint8_t)(capture->before_us && capture->after_us && capture->after_us>=capture->before_us);
+            capture->span_over=(uint8_t)(capture->time_valid && capture->after_us-capture->before_us>1000u);
+        }
+#endif
     }
     if(r==AUDIO_OK)*out=sample;
     osal_irq_restore(k);return r;
 }
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_radio_task_sample *out)
+{ return ws63_native_llcp_task_clock_observed(acb,generation,out,NULL); }
+#endif
 
 static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)
 {

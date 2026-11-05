@@ -955,3 +955,8 @@ ec9e28d8 WS63两映射续证：T301真实本地CLOCK_SAMPLE12与公开failed12�
 所列资源0/credit2不掩盖Host late5/app超差453/native错157及原FAIL。first4本地时间
 包围仅条件支持优先查latch预算耗尽，未捕获失败寄存器，不推广为Hi3322字段/时钟规律。
 源一次START对齐与后续持续跟踪也继续独立核查；具体证据/哈希/未知项见tx-admission-results.md。
+
+2026-11-06 本机clock-failure-capture默认关闭软件：使用WS63既有粗时钟事务，捕获
+真实读取的initial/last及最多256次poll和本地阶段；不移植Hi3322时钟单位/字段，不扩大
+限制或从静态库推出完成/空口结果。软件与原FAILED重审计、OFF字节对照及待测边界见
+clock-failure-capture.md；在直接WS63硬件证据形成前，原latch耗尽推导不升级为定论。

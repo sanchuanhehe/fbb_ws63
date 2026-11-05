@@ -38,7 +38,7 @@ void ws63_native_iob_parent_retire(uint16_t h,int complete)
 }
 uint8_t g_max_nb_active_link=16;
 static uint32_t last_generation;static audio_iob_wire last_value;
-static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update;
+static uint64_t clock_us=1000;static unsigned native_sync_calls,sync_update,tcxo_reads;
 static uint32_t radio_tick;
 static unsigned radio_reads,radio_writes,radio_busy,radio_requested,radio_wait;
 static int32_t latch_move;
@@ -55,7 +55,7 @@ void ws63_test_radio_clock_write(uint32_t value)
     if(latch_move<0)clock_us-=(uint32_t)(-latch_move);else clock_us+=(uint32_t)latch_move;
 }
 static uint32_t sync_remote,sync_local;static uint16_t sync_fine;
-uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+uint64_t uapi_tcxo_get_us(void) { ++tcxo_reads;return clock_us; }
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void put32(uint8_t *p,uint32_t v)
 { for(unsigned n=0;n<4;n++) p[n]=(uint8_t)(v>>(n*8)); }
@@ -332,6 +332,53 @@ static void task_clocks(void)
     assert(ws63_native_llcp_task_clock(1,1,&s)==AUDIO_OK && s.reference.role==0 &&
         s.remote.coarse==1140 && !s.remote.fine_us);
 }
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+static void clock_failure_captures(void)
+{
+    ws63_radio_task_sample s,saved;ws63_task_clock_capture c,unchanged;
+    memset(&s,0xa5,sizeof(s));saved=s;memset(&c,0xa5,sizeof(c));unchanged=c;
+    uint64_t saved_us=clock_us;unsigned reads=radio_reads,writes=radio_writes;
+    tid=99;assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_llcp_task_clock_observed(2,0,&s,&c)==AUDIO_E_ARGUMENT);
+    assert(radio_reads==reads && radio_writes==writes && !memcmp(&c,&unchanged,sizeof(c)) && !memcmp(&s,&saved,sizeof(s)));
+    radio_tick=1140;radio_wait=255;latch_move=3;
+    unsigned clocks=tcxo_reads;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_OK && tcxo_reads==clocks+2);
+    assert(c.valid && c.phase==WS63_CLOCK_COMPLETE && c.result==AUDIO_OK && c.time_valid && !c.span_over &&
+        c.before_us==saved_us && c.after_us==saved_us+3 && c.reference_sequence==6 &&
+        c.latch.valid && c.latch.requested && c.latch.polls==256 && c.latch.initial==1140 && c.latch.last==1140);
+    saved=s;reads=radio_reads;writes=radio_writes;clocks=tcxo_reads;
+    radio_wait=256;latch_move=0;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_TIMEOUT && tcxo_reads==clocks+2);
+    assert(!memcmp(&s,&saved,sizeof(s)) && radio_reads==reads+257 && radio_writes==writes+1 &&
+        c.phase==WS63_CLOCK_LATCH && c.result==AUDIO_E_TIMEOUT && c.latch.polls==256 &&
+        c.latch.requested && c.latch.initial==1140 && c.latch.last==0x80000000u && c.time_valid && !c.span_over);
+    radio_requested=radio_wait=0;radio_busy=1;reads=radio_reads;writes=radio_writes;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_BUSY && radio_reads==reads+1 && radio_writes==writes);
+    assert(c.phase==WS63_CLOCK_LATCH && c.latch.valid && !c.latch.requested && !c.latch.polls &&
+        c.latch.initial==0x80000000u && c.latch.last==c.latch.initial && !memcmp(&s,&saved,sizeof(s)));
+    radio_busy=0;radio_wait=256;latch_move=1001;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_TIMEOUT && c.phase==WS63_CLOCK_LATCH &&
+        c.latch.polls==256 && c.span_over && c.time_valid); /* preserve both facts */
+    radio_requested=radio_wait=0;latch_move=1001;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_TIMEOUT && c.phase==WS63_CLOCK_SPAN &&
+        c.time_valid && c.span_over && c.latch.polls==1 && !memcmp(&s,&saved,sizeof(s)));
+    latch_move=-1;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_STALE && c.phase==WS63_CLOCK_SPAN &&
+        !c.time_valid && !c.span_over && c.after_us<c.before_us);
+    latch_move=0;radio_tick=20000;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_ARGUMENT && c.phase==WS63_CLOCK_PROJECT &&
+        c.time_valid && c.latch.valid && c.latch.polls==1 && !memcmp(&s,&saved,sizeof(s)));
+    clock_us=saved_us+100001;reads=radio_reads;
+    assert(ws63_native_llcp_task_clock_observed(2,2,&s,&c)==AUDIO_E_STALE && c.phase==WS63_CLOCK_REFERENCE &&
+        c.valid && c.time_valid && !c.reference_sequence && !c.latch.valid && radio_reads==reads);
+    /* NULL capture uses the legacy clock-call count/ownership contract. */
+    clock_us=saved_us;radio_tick=1140;radio_wait=256;clocks=tcxo_reads;
+    assert(ws63_native_llcp_task_clock(2,2,&s)==AUDIO_E_TIMEOUT && tcxo_reads==clocks+1);
+    radio_requested=radio_wait=0;
+}
+#endif
 static void event_time_rejected(uint16_t acb,uint32_t generation,audio_radio_instant local,audio_result expected)
 {
     ws63_radio_event_time out,canary;memset(&canary,0xa5,sizeof(canary));out=canary;
@@ -455,7 +502,11 @@ int main(void)
     assert(ws63_native_llcp_quiescent(1,2)==AUDIO_E_STALE);
     irq=1;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);irq=0;
     tid=16;assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_CONTEXT);tid=15;
-    references();parents();task_clocks();event_times();map_records();
+    references();parents();task_clocks();
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+    clock_failure_captures();
+#endif
+    event_times();map_records();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;

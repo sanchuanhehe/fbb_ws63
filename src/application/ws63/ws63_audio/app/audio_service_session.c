@@ -850,6 +850,15 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
         (unsigned long long)p->current,p->group_ticks,(unsigned long long)p->observed_us,
         (unsigned long long)p->finished_us,(unsigned long long)p->generated_us,(unsigned long long)p->deadline_us,
         (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us);
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+    if(p->stage==WS63_REJECT_CLOCK) {
+        const ws63_task_clock_capture *c=&p->clock_capture;
+        osal_printk("[AUDIOPCM] SERVICE_CLOCK_FAILURE version=1 slot=%u parent=%u generation=%u ticket=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",
+            slot,channel.generation,p->source_generation,p->ticket,c->phase,c->valid,c->time_valid,c->span_over,c->result,
+            (unsigned long long)c->before_us,(unsigned long long)c->after_us,c->reference_sequence,c->latch.valid,
+            c->latch.initial,c->latch.last,c->latch.polls,c->latch.requested);
+    }
+#endif
     if(p->flags&2u) {
         const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
         osal_printk("[AUDIOPCM] SERVICE_REJECT_CAPTURE slot=%u generation=%u before_us=%llu after_us=%llu local=%u remote=%u fine=%u irq=0\r\n",

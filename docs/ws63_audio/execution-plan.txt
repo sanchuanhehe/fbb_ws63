@@ -1,3 +1,13 @@
+2026-11-06 默认OFF的有界clock-failure-capture软件完成：复用实际latch读值，记录
+first4原拒绝中的子阶段/initial/last/polls及同板时间。无额外latch MMIO，获准提前失败
+补一次TCXO；256次/1000μs、IRQ/parent/代次、r1/2ms/源/无线/队列/credit不变。
+237/238 ASan+UBSan、工具213、两ON SDK及两OFF重建通过；OFF signed逐字节等于
+ec9e28d8已测基线。SRAM增200B、所选OPEN2720/构造2880B；新硬件未测，当前仍G301/
+T305旧OFF静止。另修正通用直线leaf退栈抵消入口预算的审计漏洞；原失败重算OPEN3920，
+构造UNKNOWN，不称原越界根因全解。详clock-failure-capture.md及冻结索引。接续T301
+真实失败/角色交换，再按直接数据修复latch和持续源跟踪/Host等待，保留所有失败；可靠
+预算、业务AUTO/正常更新、多SDU/恢复安全SLE长测及M0～M5/stereo5ms/30ms ACTIVE。
+
 2026-11-06 ec9e28d8真实TX语义两映射已测：T301 CLOCK_SAMPLE12/公开failed12/expired0，
 原生5992安全收回；另三端CLOCK未触发。共23996原生TX安全收回、资源0/credit2，
 正式RX23826/消费23808，Host late5/app本地超差453/native错157/补零174和原FAIL保持。

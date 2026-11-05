@@ -62,7 +62,12 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK && current.group_ticks!=w->group_interval)r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_CLOCK;
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+        s->clock_capture=(ws63_task_clock_capture){0};
+        r=ws63_native_llcp_task_clock_observed(acb,generation,&s->clock,&s->clock_capture);
+#else
         r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
+#endif
         if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
     }
     uint64_t observed=uapi_tcxo_get_us();
@@ -97,6 +102,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
             p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+            p->clock_capture=stage==WS63_REJECT_CLOCK?s->clock_capture:(ws63_task_clock_capture){0};
+#endif
             if(flags&1u){p->current=current.counter;p->group_ticks=current.group_ticks;}
             if(flags&2u)p->clock=s->clock;
             if(flags&4u){p->target=s->choice.counter;p->after_us=s->choice.after_us;p->through_us=s->choice.through_us;}

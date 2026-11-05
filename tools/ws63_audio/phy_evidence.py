@@ -183,7 +183,8 @@ def main():
                         if b.get('pcm_wake_budget_audit') is True:
                             boards[serial]['wake_budget']=dict(wake_observation(boot_data or b'',stream['generation']),selection=selection)
                             boards[serial]['service_rejections']=dict(rejection_observation(boot_data or b'',child['generation'],
-                                stream['generation'],role,bytes.fromhex(wire),b.get('pcm_tx_rejection_semantics_version',0)),selection=selection)
+                                stream['generation'],role,bytes.fromhex(wire),b.get('pcm_tx_rejection_semantics_version',0),
+                                b.get('pcm_clock_failure_capture_version',0)),selection=selection)
                     else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):

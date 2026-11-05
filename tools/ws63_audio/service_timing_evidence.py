@@ -264,7 +264,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -288,8 +288,13 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool:
+    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool or type(clock_capture) is not bool:
         raise ValueError('explicit source budget/projection selections required')
+    if clock_capture:required.update(
+        actual_clock='ws63_service_timing_submit ws63_native_llcp_task_clock_observed',
+        ordinary_clock_wrapper='ws63_native_llcp_task_clock ws63_native_llcp_task_clock_observed',
+        bounded_observed_clock='ws63_native_llcp_task_clock_observed ws63_native_clock_latch_observed',
+        ordinary_latch_wrapper='ws63_native_clock_latch ws63_native_clock_latch_observed')
     if projected_context:required.update(owned_timed_push='rx audio_periodic_push_projected',
         owned_projected_core='audio_periodic_push_projected push_timed')
     if receive_budget:required['owned_timed_init']='receive_init audio_periodic_init_budgeted'

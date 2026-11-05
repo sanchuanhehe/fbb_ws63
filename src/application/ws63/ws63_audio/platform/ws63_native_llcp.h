@@ -46,6 +46,23 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
 typedef audio_radio_task_sample ws63_radio_task_sample;
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out);
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#include "ws63_native_clock.h"
+enum { WS63_CLOCK_REFERENCE=1,WS63_CLOCK_LATCH,WS63_CLOCK_SPAN,WS63_CLOCK_PROJECT,WS63_CLOCK_COMPLETE };
+typedef struct {
+    uint64_t before_us,after_us;
+    ws63_clock_latch_capture latch;
+    uint32_t reference_sequence;
+    audio_result result;
+    uint8_t phase,valid,time_valid,span_over;
+} ws63_task_clock_capture;
+/* Explicit diagnostic attempt, same live-parent/IRQ/generation rules. No
+ * output on pre-admission errors; caller must clear its own capture first.
+ * One additional TCXO read only when this admitted capture fails before the
+ * ordinary after read. Raw clock result/output policy never changes. */
+audio_result ws63_native_llcp_task_clock_observed(uint16_t,uint32_t,
+    ws63_radio_task_sample *,ws63_task_clock_capture *);
+#endif
 /* Private live-parent input to the normal IOB constructor. The two maps are
  * deliberately distinct: LM stores LLCP bits, while IOB's legacy input needs
  * SED bits. Snapshot only supports the audited 1MHz, divisor1 parent subset.

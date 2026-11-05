@@ -421,7 +421,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -516,6 +516,11 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if clock_capture:
+        edges['task_clock_uses_bounded_latch']=('ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed')
+        edges['ordinary_task_clock_uses_same_capture']=('ws63_native_llcp_task_clock','ws63_native_llcp_task_clock_observed')
+        edges['ordinary_latch_uses_same_transaction']=('ws63_native_clock_latch','ws63_native_clock_latch_observed')
+        edges['tx_clock_supplies_owned_capture']=('ws63_service_timing_submit','ws63_native_llcp_task_clock_observed')
     if secure:
         # This candidate admits an already-matched10ms protected parent. The
         # plaintext normal-update entry is intentionally unreachable here.
@@ -635,6 +640,7 @@ def main():
     p.add_argument('--pcm-due-after-source',action='store_true',help='isolated held-priority candidate: a second bounded due pass after source/flush, then refresh the absolute wake; no source retry or relaxed deadline')
     p.add_argument('--pcm-due-before-source',action='store_true',help='isolated bounded due pass after regular Host work and before producer/control-clock work; same guarded worker, no rearm or source retry')
     p.add_argument('--pcm-submit-drain',action='store_true',help='isolated submission wake consumption after atomic empty-queue check; notified relay skips stale event bits, preserves periodic fallback and other reasons')
+    p.add_argument('--pcm-clock-failure-capture',action='store_true',help='isolated owned first4 clock failures: existing latch-register values/poll count/phase; extra TCXO read on early failure, no extra latch MMIO, retry or relaxed budget')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -697,6 +703,7 @@ def main():
     if a.pcm_due_after_source and not a.pcm_due_priority:p.error('--pcm-due-after-source requires --pcm-due-priority')
     if a.pcm_due_before_source and not a.pcm_due_after_source:p.error('--pcm-due-before-source requires --pcm-due-after-source')
     if a.pcm_submit_drain and not a.pcm_due_before_source:p.error('--pcm-submit-drain requires --pcm-due-before-source')
+    if a.pcm_clock_failure_capture and not a.pcm_service_timing:p.error('--pcm-clock-failure-capture requires --pcm-service-timing')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -814,6 +821,7 @@ def main():
     env['WS63_AUDIO_PCM_DUE_AFTER_SOURCE']=str(int(a.pcm_due_after_source))
     env['WS63_AUDIO_PCM_DUE_BEFORE_SOURCE']=str(int(a.pcm_due_before_source))
     env['WS63_AUDIO_PCM_SUBMIT_DRAIN']=str(int(a.pcm_submit_drain))
+    env['WS63_AUDIO_PCM_CLOCK_CAPTURE']=str(int(a.pcm_clock_failure_capture))
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
@@ -913,6 +921,8 @@ def main():
         raise RuntimeError('linked before-source selection mismatch')
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
+    if (b'SERVICE_CLOCK_FAILURE version=1 ' in raw.read_bytes())!=a.pcm_clock_failure_capture:
+        raise RuntimeError('linked clock failure capture selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=',
             b'other=%u clock_sample=%u version=1 samples=%u capacity=4 irq=0',
@@ -1010,7 +1020,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         if a.pcm_source_jobs:
@@ -1046,7 +1056,7 @@ def main():
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1123,6 +1133,7 @@ def main():
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_tx_rejection_semantics_version':1 if a.pcm_service_timing else 0,
+        'pcm_clock_failure_capture_version':1 if a.pcm_clock_failure_capture else 0,
         'pcm_session_audit':a.pcm_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':a.pcm_session,

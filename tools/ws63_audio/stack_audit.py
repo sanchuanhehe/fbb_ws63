@@ -104,6 +104,7 @@ def stack_flow(body, start):
 def analyze_function(f, insns, known):
     body = [i for i in insns if f['address'] <= i[0] < f['address'] + f['size']]
     reserve = 0
+    entry_depth = 0
     entry = True
     adjustments, calls, unknown = [], [], []
     for address, op, args in body:
@@ -111,7 +112,11 @@ def analyze_function(f, insns, known):
         if delta is not None:
             adjustments.append(dict(address=address, instruction=f'{op} {args}', delta=delta, entry=entry))
             if entry:
-                reserve += delta
+                # A straight-line leaf may restore SP before its first branch
+                # or return. That release cannot erase the actual entry-frame
+                # reservation. Call-edge depths below remain path-specific.
+                entry_depth += delta
+                reserve = max(reserve,entry_depth)
         elif re.match(r'(?:sp,)', args) and op not in ('sw', 'sd', 'sb', 'sh'):
             unknown.append(dict(address=address, reason='unmodeled SP write', instruction=f'{op} {args}'))
         direct = op in ('jal', 'jal16', 'j', 'j16', 'call', 'tail')
@@ -267,6 +272,23 @@ def acceptance_paths(rows):
     return result
 
 
+def clock_path(rows,path):
+    """Follow the optional actual wrappers; absent edges stay unknown."""
+    names={r['name'] for r in rows}
+    if not names.intersection(('ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed')):return path
+    result=[]
+    for i,name in enumerate(path):
+        previous=path[i-1] if i else None
+        if name=='ws63_native_llcp_task_clock':
+            if previous!='ws63_service_timing_submit':result.append(name)
+            result.append('ws63_native_llcp_task_clock_observed')
+        elif name=='ws63_native_clock_latch':
+            if previous!='ws63_native_llcp_task_clock':result.append(name)
+            result.append('ws63_native_clock_latch_observed')
+        else:result.append(name)
+    return result
+
+
 def service_timing_paths(rows,source_budget=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
@@ -288,7 +310,7 @@ def service_timing_paths(rows,source_budget=False):
             'audio_radio_task_project','audio_radio_unproject'],
         source_phase_periodic=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',
             'audio_iob_periodic_measure'])
-    return {name:path_evidence(rows,path) for name,path in paths.items()}
+    return {name:path_evidence(rows,clock_path(rows,path)) for name,path in paths.items()}
 
 
 def audit(build, out):
@@ -415,7 +437,7 @@ def audit(build, out):
         }.items()}
     if 'ws63_native_llcp_task_clock' in available:
         base=['ws63_audio_control_poll','sample_clock_reference','ws63_native_llcp_task_clock']
-        report['radio_task_clock_paths']={name:path_evidence(rows,path) for name,path in {
+        report['radio_task_clock_paths']={name:path_evidence(rows,clock_path(rows,path)) for name,path in {
             'coarse_capture':base+['ws63_native_clock_latch'],
             'reference_projection':base+['audio_radio_unproject'],
             'publication_latch_frontier':['native_start_admit','ws63_native_clock_latch'],
@@ -425,7 +447,7 @@ def audit(build, out):
         # callback, but sequentially. Unknown native/indirect dispatch remains
         # excluded; do not add these branches to form a fictitious peak.
         timing=['ws63_service_timing_project'] if 'ws63_service_timing_project' in available else []
-        report['rx_identity_paths']={name:path_evidence(rows,path) for name,path in {
+        report['rx_identity_paths']={name:path_evidence(rows,clock_path(rows,path)) for name,path in {
             'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
             'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
             'deferred_report':['radio_report_if_quiet','rx_identity_report'],

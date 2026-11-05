@@ -652,10 +652,78 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
-def rejection_observation(data,generation,stream,role,wire,revision=0):
+def clock_failure_observation(data,generation,stream,rejections,revision):
+    """Owned first4 attempt details, not clock calibration or an RF result."""
+    errors=[];parsed=[];samples=[]
+    fields='version slot parent generation ticket phase valid time_valid span_over result before_us after_us reference latch_valid initial last polls requested irq'
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('typed clock capture revision required')
+        parsed=rows(data,'SERVICE_CLOCK_FAILURE',fields)
+        if not revision:
+            if parsed:raise ValueError('undeclared clock failure capture')
+            return dict(observation_pass=True,exercised=False,full_acceptance=False,scope='capture disabled')
+        expected={r['slot']:r for r in rejections if r['stage']==1}
+        if len(parsed)!=len(expected) or len({r['slot'] for r in parsed})!=len(parsed) or set(expected)!={r['slot'] for r in parsed}:
+            raise ValueError('clock capture slots must match exactly the retained CLOCK failures')
+        for c in parsed:
+            f=expected[c['slot']]
+            if (c['version']!=1 or c['parent']!=generation or c['generation']!=stream or c['ticket']!=f['ticket'] or c['irq']!=0 or
+                any(c[k] not in (0,1) for k in ('valid','time_valid','span_over','latch_valid','requested')) or
+                not all(0<=c[k]<2**64 for k in ('before_us','after_us')) or
+                not all(0<=c[k]<2**32 for k in ('initial','last','reference')) or not 0<=c['polls']<=256):
+                raise ValueError('clock capture identity/ranges/context mismatch')
+            if not c['valid']:
+                if f['raw_result']==-8 or any(c[k] for k in fields.split() if k not in ('version','slot','parent','generation','ticket','irq')):
+                    raise ValueError('uncaptured CLOCK failure cannot fabricate an acquisition timeout')
+                samples.append(dict(slot=c['slot'],ticket=c['ticket'],captured=False,cause='UNKNOWN'));continue
+            time_valid=bool(c['before_us'] and c['after_us'] and c['after_us']>=c['before_us'])
+            span=c['after_us']-c['before_us'] if time_valid else None
+            if (c['result']!=f['raw_result'] or c['phase'] not in (1,2,3,4) or c['time_valid']!=int(time_valid) or
+                c['span_over']!=int(span is not None and span>1000) or
+                time_valid and not(f['generated_us']<=c['before_us']<=c['after_us']<=f['observed_us'])):
+                raise ValueError('clock capture phase/result/time facts mismatch')
+            cause='UNKNOWN'
+            if c['phase']==1:
+                if c['reference'] or c['latch_valid'] or c['initial'] or c['last'] or c['polls'] or c['requested'] or c['result'] not in (-4,-7):
+                    raise ValueError('reference rejection must precede MMIO')
+                cause='REFERENCE'
+            else:
+                if not c['reference'] or not c['latch_valid']:raise ValueError('missing admitted reference/latch transaction')
+                if c['phase']==2:
+                    if c['result']==-4:
+                        if c['requested'] or c['polls'] or c['initial']!=c['last'] or not c['initial']&2**31:
+                            raise ValueError('already-busy transaction must not request/poll again')
+                        cause='LATCH_ALREADY_BUSY'
+                    elif c['result']==-8:
+                        if c['requested']!=1 or c['polls']!=256 or c['initial']&2**31 or not c['last']&2**31:
+                            raise ValueError('latch exhaustion requires256 polls and an uncleared final request')
+                        cause='LATCH_POLL_BUDGET'
+                    else:raise ValueError('invalid raw latch failure')
+                else:
+                    if c['requested']!=1 or not 1<=c['polls']<=256 or c['initial']&2**31 or c['last']&2**31:
+                        raise ValueError('post-latch failure needs a completed raw transaction')
+                    if c['phase']==3:
+                        if not(c['result']==-8 and c['span_over'] or c['result']==-7 and not time_valid):
+                            raise ValueError('span failure must retain its actual time predicate')
+                        cause='ACQUISITION_SPAN' if c['result']==-8 else 'ACQUISITION_CLOCK_INVALID'
+                    else:
+                        if not time_valid or c['span_over'] or c['result'] not in (-1,-7,-11):raise ValueError('invalid projection failure')
+                        cause='REFERENCE_PROJECTION'
+            samples.append(dict(slot=c['slot'],ticket=c['ticket'],captured=True,cause=cause,raw_result=c['result'],
+                phase=c['phase'],polls=c['polls'],requested=c['requested'],initial=c['initial'],last=c['last'],
+                bracket_us=span,time_valid=time_valid,span_over=bool(c['span_over'])))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='retained first4 rejection records only; raw existing MMIO and local bracket, not all failures, calibrated clock, CPU bound or air outcome',
+        observation_pass=not errors,records=parsed,samples=samples,errors=errors,
+        exercised=any(s['captured'] for s in samples),full_acceptance=False)
+
+
+def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
     if type(revision) is not int or revision not in (0,1):raise ValueError('explicit TX rejection semantics revision required')
+    if type(capture_revision) is not int or capture_revision not in (0,1):raise ValueError('explicit clock capture revision required')
+    if capture_revision and revision!=1:raise ValueError('clock capture requires TX rejection semantics1')
     reasons=dict(REASONS,clock_sample=-15) if revision else REASONS
     fields='generation source_generation group clock select publish busy credit queue state expired stale security context argument unsupported data resource other samples capacity irq'
     if revision:fields+=' version clock_sample'
@@ -723,6 +791,10 @@ def rejection_observation(data,generation,stream,role,wire,revision=0):
             samples.append(item)
         checks.update(valid_partial_snapshots=snapshots,select_results_recomputed=prediction)
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    if capture_revision or b'[AUDIOPCM] SERVICE_CLOCK_FAILURE ' in data:
+        detail=clock_failure_observation(data,generation,stream,records.get('rejections',[]),capture_revision)
+        checks['clock_failure_capture_consistent']=revision==1 and detail['observation_pass']
+        records['clock_failure_capture']=detail
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
         semantics_revision=revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)

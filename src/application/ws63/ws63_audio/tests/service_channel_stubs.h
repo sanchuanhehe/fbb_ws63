@@ -36,6 +36,16 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
     if(rx_task_result==AUDIO_OK)*out=rx_task_sample;
     return rx_task_result;
 }
+#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+static ws63_task_clock_capture rx_task_capture;
+audio_result ws63_native_llcp_task_clock_observed(uint16_t acb,uint32_t generation,
+    ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
+{
+    audio_result r=ws63_native_llcp_task_clock(acb,generation,out);
+    if(capture)*capture=rx_task_capture;
+    return r;
+}
+#endif
 audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,audio_radio_instant local,ws63_radio_event_time *out)
 {
     assert(!irq && tid==15 && !acb && generation && local.fine_us<125);++rx_clock_calls;rx_local=local;

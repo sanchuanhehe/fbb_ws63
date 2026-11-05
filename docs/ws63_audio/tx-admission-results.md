@@ -111,6 +111,9 @@ artifacts/ws63-audio/tx-clock-class-evidence-20261106-r1/index.json，commit-rec
 
 ## ec9e28d8 两板实际验证
 
+后续诊断软件见clock-failure-capture.md：默认关闭，直接保留失败子阶段/已读latch值，
+不改本页结果契约或预算。下方ec9e28d8推导继续保持其证据等级，尚不能改成已知硬件根因。
+
 软件提交ec9e28d89b3fc69831a5d24db07c32dbc8b58011，上文r2两signed镜像。四次应用区
 烧录/nRESET均退出0且哈希匹配；先G305/T301，确认正常STOP/RELEASE及真实资源退休后
 才交换为G301/T305。目前后者正常静止，没有本轮构建或实验仍在运行。没有操作GPIO/LA、

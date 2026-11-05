@@ -1,6 +1,6 @@
 """Independent counterexamples; synthetic metadata is not hardware success."""
 import unittest
-from wake_budget_evidence import wake_observation,rejection_observation,linked_wake_budget,linked_source_jobs,runtime_budget_observation,source_job_observation,rows
+from wake_budget_evidence import wake_observation,rejection_observation,clock_failure_observation,linked_wake_budget,linked_source_jobs,runtime_budget_observation,source_job_observation,rows
 from pcm_profile import expected_wire,campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -43,6 +43,46 @@ def reject_fixture(role=0):
 
 
 class WakeBudget(unittest.TestCase):
+    def test_raw_clock_exhaustion_requires_exact_owned_attempt(self):
+        failure=dict(slot=1,ticket=17,stage=1,raw_result=-8,generated_us=1000,observed_us=1400)
+        c=dict(version=1,slot=1,parent=7,generation=19,ticket=17,phase=2,valid=1,time_valid=1,span_over=0,
+            result=-8,before_us=1200,after_us=1250,reference=8,latch_valid=1,initial=1140,last=2**31,polls=256,requested=1,irq=0)
+        raw=line('SERVICE_CLOCK_FAILURE',**c).encode()
+        r=clock_failure_observation(raw,7,19,[failure],1)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['exercised'])
+        self.assertEqual(r['samples'][0]['cause'],'LATCH_POLL_BUDGET');self.assertEqual(r['samples'][0]['bracket_us'],50)
+        overlap=dict(c,after_us=2201,span_over=1)
+        r=clock_failure_observation(line('SERVICE_CLOCK_FAILURE',**overlap).encode(),7,19,[dict(failure,observed_us=3000)],1)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['samples'][0]['span_over'])
+        self.assertEqual(r['samples'][0]['cause'],'LATCH_POLL_BUDGET')
+        for k,v in (('polls',255),('last',0),('initial',2**31),('requested',0),('result',-7),('ticket',18),
+            ('slot',0),('parent',8),('generation',20),('irq',1),('before_us',900),('after_us',1500),('version',2),('valid',0),('time_valid',0)):
+            bad=line('SERVICE_CLOCK_FAILURE',**dict(c,**{k:v})).encode()
+            self.assertFalse(clock_failure_observation(bad,7,19,[failure],1)['observation_pass'],k)
+        self.assertFalse(clock_failure_observation(raw+raw,7,19,[failure],1)['observation_pass'])
+        self.assertFalse(clock_failure_observation(b'',7,19,[failure],1)['observation_pass'])
+        self.assertFalse(clock_failure_observation(raw,7,19,[failure],0)['observation_pass'])
+        for rev in (True,False,-1,2,'1',None):
+            self.assertFalse(clock_failure_observation(raw,7,19,[failure],rev)['observation_pass'])
+
+    def test_clock_capture_preserves_other_failure_exits_and_unknown(self):
+        f=dict(slot=0,ticket=18,stage=1,raw_result=-8,generated_us=1000,observed_us=4000)
+        c=dict(version=1,slot=0,parent=7,generation=19,ticket=18,phase=3,valid=1,time_valid=1,span_over=1,
+            result=-8,before_us=1200,after_us=2201,reference=8,latch_valid=1,initial=1140,last=1140,polls=1,requested=1,irq=0)
+        for raw_result,change,cause in (
+            (-8,{},'ACQUISITION_SPAN'),
+            (-7,dict(after_us=1199,time_valid=0,span_over=0),'ACQUISITION_CLOCK_INVALID'),
+            (-1,dict(phase=4,after_us=1250,span_over=0),'REFERENCE_PROJECTION'),
+            (-4,dict(phase=2,after_us=1250,span_over=0,initial=2**31,last=2**31,polls=0,requested=0),'LATCH_ALREADY_BUSY'),
+            (-7,dict(phase=1,after_us=1250,span_over=0,reference=0,latch_valid=0,initial=0,last=0,polls=0,requested=0),'REFERENCE')):
+            row=dict(c,**change,result=raw_result);r=clock_failure_observation(line('SERVICE_CLOCK_FAILURE',**row).encode(),7,19,[dict(f,raw_result=raw_result)],1)
+            self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['cause'],cause)
+        unknown={k:0 for k in c};unknown.update(version=1,slot=0,parent=7,generation=19,ticket=18)
+        r=clock_failure_observation(line('SERVICE_CLOCK_FAILURE',**unknown).encode(),7,19,[dict(f,raw_result=-7)],1)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['exercised']);self.assertEqual(r['samples'][0]['cause'],'UNKNOWN')
+        self.assertFalse(clock_failure_observation(line('SERVICE_CLOCK_FAILURE',**unknown).encode(),7,19,[f],1)['observation_pass'])
+        r=clock_failure_observation(b'',7,19,[],1);self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+
     @staticmethod
     def source_jobs_fixture(later_overrun=False,failed_first=False,role=0):
         raw,wire=WakeBudget.runtime_fixture(source_budget=True,role=role)

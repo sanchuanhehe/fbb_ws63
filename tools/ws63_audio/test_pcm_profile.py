@@ -32,6 +32,17 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_clock_failure_capture_requires_paired_typed_rejection_semantics(self):
+        from test_wake_budget_evidence import selected_build
+        old=dict(selected_build(),pcm_tx_rejection_semantics_version=1)
+        new=dict(old,pcm_clock_failure_capture_version=1)
+        self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'g':new,'t':old})
+        for value in (True,False,2,-1,None,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':new,'t':dict(new,pcm_clock_failure_capture_version=value)})
+        bad=dict(new,pcm_tx_rejection_semantics_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_tx_rejection_semantics_requires_paired_typed_timing(self):
         from test_wake_budget_evidence import selected_build
         old=selected_build();new=dict(old,pcm_tx_rejection_semantics_version=1)
