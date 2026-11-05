@@ -88,3 +88,40 @@ python3 tools/ws63_audio/kernel_context_evidence.py RUN
 软件索引与完整构建命令见 `artifacts/ws63-audio/schedule-trace-evidence-20261105-r1/`，
 receipt记录精确源码commit。软件提交时硬件未执行；随后必须观察实际被选择任务、IRQ/
 恢复执行区间、仪器成本、正式PCM和回收，不能用模型/构建完成本goal。
+
+## 88ea3de7 组合候选首次硬件执行
+
+实际烧录的是88ea3de7跨组资源候选，包含8e06e7be观测器实现；不是上文旧软件镜像
+的同一次烧录。两端signed SHA、3s源/45s观察、正常释放、正式PCM缺失/补零和所有失败
+见 `cross-group-resource-budget.md` 硬件表。无线14/13、A8/R6、60ms及原2ms期限未改。
+两物理映射的原始/独立报告位于 `control-cross-group-budget-g305-20261105-r1`、
+`control-cross-group-budget-g301-20261105-r1`，冻结于同名hardware evidence目录。
+
+四端observer均成功独占空hook一次并卸载自身一次，共58115次seen/calls，无非法task、
+clock/reentry/saturation/lost/omitted；最多一次hook夹测28us。两个G各冻结2份真实失败，
+捕获各14us；两个T没有失败，明确failure_exercised=false，不当成恢复或未来界证明。
+独立工具全部通过元数据完整性，四个冻结的最早stamp均早于due，未观察前缀0。
+
+下表为同一失败的[due,observed]内，**pre-switch stamp之间被选择任务区间的总和**，
+含IRQ/调度/上下文和观测器成本；不是纯任务CPU或某callback完整时长，不作因果归因。
+
+| 物理端/G group | 总窗口us | Host schedule_loop | bt_thread_handle | relay audio_task | SWT | FRW | Idle | 未解析入口 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| G305/284 | 2005 | 1343 | 203 | 125 | 94 | 240 | 0 | 0 |
+| G305/316 | 2162 | 1771 | 112 | 177 | 37 | 0 | 0 | 65 |
+| G301/148 | 2033 | 267 | 459 | 847 | 0 | 0 | 460 | 0 |
+| G301/313 | 2001 | 1763 | 107 | 131 | 0 | 0 | 0 | 0 |
+
+本固件明确读到Host tid15/prio11、relay14/25、bt_thread_handle6/1、FRW16/4、SWT1/0。
+这不是旧固件task18/5身份的追认；未解析入口保持UNKNOWN，不用其它版本符号猜测。
+
+group284精确同due：timer迟435us，fire→enqueue145us，enqueue→Host76us，Host→失败
+1349us，总2005us。group148同due：33＋621＋1177＋202=2033us。两者并非同一种
+迟到分区。group316/313冻结的最近timer属于其它due，分解相应项保持null；上一Host
+post分别跨due1256/1292us，是重叠占用见证，不能再加到总窗口上。
+
+四次enqueue_end尚为0：relay在enqueue开始后可被更高优先级Host抢占，不能用缺少return
+采样声称完整enqueue耗时或把整个区间都归到mutex。实际时间线证实Host与其它任务交错，
+仅观察被打断SWT头或Idle无法解释全部响应。下一步继续真实Host工作/IRQ返回/旧post/唤醒
+和截止时间仲裁预算，不盲升relay优先级或扩大2ms期限。没有因此授予SERVICE、资源上界、
+clock或AUTO证明，原PCM失败及完整goal继续ACTIVE。

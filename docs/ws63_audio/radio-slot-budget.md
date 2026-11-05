@@ -1,5 +1,11 @@
 # 双向时隙预算与参考控制器证据
 
+88ea3de7跨组门槛已两映射实测：四端真实review保留known0/UNKNOWN、未执行AUTO；正式
+295/296及295/300，正常资源0/credit2，但G各r1迟到2及native错/补零、原FAIL保留。
+新task-switch四窗显示Host/BT/relay/部分FRW-SWT交错，不能统一归因SWT。见
+[跨组资源](cross-group-resource-budget.md)硬件节与[schedule trace](schedule-response-trace.md)。
+8644c4e5补了stereo5ms保守峰值4与NATIVE优先分类，仅主机验证，未烧录；goal ACTIVE。
+
 最新跨组资源增量见[cross-group-resource-budget.md](cross-group-resource-budget.md)：复核参考
 54/54哈希，新增有界周期占用/FT/退休/Host take/公开完成双池计算，并接入真实Host候选
 资源拒绝。219/220模型通过；实际退休界仍UNKNOWN，不把瞬时两空credit或计算OK当可执行

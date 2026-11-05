@@ -1,5 +1,10 @@
 # Host 业务快照与完整无线预算评估
 
+2026-11-05 口径纠正：`SAMPLE`保存正式回调的全帧CRC及身份，工具按旁路序号重建期望
+模式并独立复算CRC；不是首4份原始全帧payload捕获。下文旧“独立完整payload捕获”表述
+予以纠正，原UART/工具输出不改；应用逐帧内容检查与独立CRC见证也不能混为一项证据。
+最新跨组资源/角色交换见[cross-group-resource-budget.md](cross-group-resource-budget.md)。
+
 2026-11-05，起点 `bffca069e185e43aa5f042fa194793530248841c`。纳入当前 ACTIVE goal，
 这是 P0/P1 的实际调用接入小里程碑，**不是可执行 AUTO 初选或运行中切换完成**。
 原 M0～M5、最终 48kHz/LE24/stereo/5ms/1440B/4MHz/双向加密/≤30ms 不变。
@@ -135,8 +140,8 @@ MCS10、CRC/MIC、ceil槽、NSE、父窗口/advance/guard和逐SDU期限，输�
   TX submitted=programmed=returned=collected共1207，全部仍为UNCONFIRMED。
   资源退休不是空口成功。RX发布1202次均对应1202次通知；正式1191帧中22帧在STOP后的
   缓存清理取消，故实际消费1169；这些取消与补零不计有效消费。
-- 应用逐帧内容/重复错误0；独立完整payload捕获每端首4帧，共16份CRC/内容见证匹配。
-  没有独立捕获全部1191帧，不把首4帧见证扩充成所有字节的独立验证。
+- 应用逐帧内容/重复错误0；每端首4个正式回调保存全帧CRC，共16份独立期望模式CRC见证匹配。
+  原称“独立完整payload捕获”不准确，按本页纠正说明解释；未独立捕获全部1191帧。
 
 保留失败：G305 group297超2ms期限7us；交换轮G301 group146/297分别超98/8us。
 精确分解timer late102/200/173us，fire→enqueue1567/1553/1507us、enqueue→Host

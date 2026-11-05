@@ -139,6 +139,50 @@ ASan+UBSan；r1为分类纠正前模型，原始快照保留。
 分支，硬件结果不能记成本段主拒绝分类已验收。证据及独立commit receipt位于
 `cross-group-budget-target-evidence-20261105-r1/`。
 
+## 88ea3de7 两板硬件执行
+
+烧录并测试的是88ea3de7冻结的两个SDK候选，signed SHA与上文相同；四次flash/reset
+退出码均0，原始metadata保存。随后8644c4e5仅修正已知策略下的拒绝分类并增加模型测试，
+没有重烧，不能把以下结果算到该已知策略分支。两轮分别45.1888/45.1608秒完整观察，
+源配置3秒；不是45秒持续PCM或长测。实际格式仍48k24/mono、1440B/10ms、加密、60ms sink，
+不是最终stereo5ms/30ms。没有操作GPIO、逻辑分析仪、I²C或ES8311。
+
+| 角色映射与端点 | 实际提交 | 正式RX回调 | 实际有效消费 | 补零 | native RX错 | r1 dispatch迟到 |
+|---|---:|---:|---:|---:|---:|---:|
+| G305/T301：G305 | 300 | 295 | 289 | 5 | 4 | 2 |
+| G305/T301：T301 | 304 | 296 | 291 | 4 | 4 | 0 |
+| G301/T305：G301 | 300 | 295 | 289 | 4 | 3 | 2 |
+| G301/T305：T305 | 303 | 300 | 295 | 0 | 0 | 0 |
+
+- 四端真实OPEN review各执行一次，输入与正式配置/accepted wire/父窗口一致；原生总量2、
+  全部FREE，公开TX构建容量8。三个退休界known=0：GFSK条件几何不可行时NOT_EVALUATED，
+  PSK条件可行时明确UNKNOWN。没有零持有或资源通过的假记录；selected/proofs/execute均0。
+  实际snapshot→复核结束888/860/873/903us，只是有限样本，不能填成未来服务上界。
+- 两轮v2 business独立报告均通过完整性；PHY actual readback2644次无mismatch，仍14/13、
+  event27/group80/NSE1。runtime、kernel及task-switch观测完整性均通过，**不是PCM质量通过**。
+- 四端正常TERM/释放，已列native/RX/TXPD/buffer/public池均0，credit恢复2。1207个TX的
+  submitted/programmed/returned/collected一致，结果仍UNCONFIRMED。历史字段tx_error包含
+  未确认结果，不能说1207次空口都失败；资源回收也不证明接收。
+- 正式回调1186帧，应用内容/重复/乱序/越界及ISR回调错误记录0；独立工具按旁路序号
+  重建期望模式，复算每端4个正式回调保存的全帧CRC，共16份见证匹配。这不是16份原始
+  全帧payload捕获，没有独立保存全部载荷。实际消费1164帧，另22帧在STOP后清理取消，
+  13次补零不算成功。没有拿“CPU快照里有PCM”作正式接收。
+- 实测Host峰值最高3620/8192B、overflow0；1207个source job最大2552us、overrun0，
+  完整callback样本最大2888us。它们含调度/抢占且不覆盖未来异常路径，不能据此填SERVICE。
+- 四次真实G r1迟到均保留：G305 group284/316，分别超原2ms5/162us；G301 group148/313，
+  分别超33/1us。group316/313没有同due实际timer firing记录，保持UNKNOWN，不拿最近一次
+  source timer替代。G的旧分层unfragmented对账诊断仍失败，原control-result两轮FAIL/exit1
+  及aggregate_format_coverage=false均未改变。
+- physical_bound_verified仍false、消费calibrated=0。本机约62ms驻留不是已校准跨端时延；
+  不据此判≤100ms或≤30ms。恢复、安全负面、完整普通SLE及长测本轮未执行。
+
+实际任务切换证据及解释限制见 `schedule-response-trace.md` 硬件节。两轮原始UART和
+campaign位于 `control-cross-group-budget-g305-20261105-r1`、
+`control-cross-group-budget-g301-20261105-r1`；同名前缀phy/business-review/runtime-budget/
+kernel-context JSON为正式工具独立分析。源码88ea3de7、命令、固件SHA、分析退出码与
+原始索引固定于 `cross-group-budget-hardware-evidence-20261105-r1/`；便捷汇总JSON不是
+新增验收器。当前G301/T305已正常结束，无本轮采集；goal保持ACTIVE。
+
 ## 仍需继续补齐
 
 本次只完成跨组TX池计算与Host拒绝接入。原生RX队列、周期重组槽、公开抖动缓冲仍须按

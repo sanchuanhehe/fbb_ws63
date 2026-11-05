@@ -1,3 +1,10 @@
+2026-11-05 硬件接续：88ea3de7两物理映射均完成3s源/45s观察，真实v2资源记录UNKNOWN，
+正常资源0/credit2，正式295/296及295/300；G各迟到2、native错/补零及原FAIL保留。
+四个task-switch窗口发现Host/BT/relay/部分SWT-FRW交错，不能统一归因定时器任务。
+8644c4e5多SDU保守持有峰值4及NATIVE主拒绝仅主机219/220通过，未计硬件。详见
+cross-group-resource-budget.md、schedule-response-trace.md；继续RX分层持有、真实Host
+响应/时钟界、多SDU执行及业务初选/正常更新，M0～M5与stereo5ms/30ms保持ACTIVE。
+
 2026-11-05 最新增量：跨组资源预算已接Host候选：每组周期租约分别计算native credit/
 公开TX峰值，覆盖FT最后机会、安全退休、DONE->take及公开完成。219/220主机模型通过；
 真实时间界仍UNKNOWN，不伪填0或自动授予执行许可。见cross-group-resource-budget.md。
