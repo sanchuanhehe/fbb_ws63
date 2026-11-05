@@ -31,7 +31,7 @@ def fixture(role=0):
     text+=''.join(line('RADIO_BUSINESS',**b) for b in businesses)
     zeros={k:0 for k in quote}
     text+=line('RADIO_REVIEW_ROW',slot=0,candidate=1,evaluated=1,admitted=0,reasons=(1<<11)|(1<<4)|(1<<3),
-        calls=1,feasible=0,model=-11,stage=6,decision=11,**zeros,proofs=0,irq=0)
+        calls=1,feasible=0,model=-11,stage=5,decision=11,**zeros,proofs=0,irq=0)
     text+=line('RADIO_REVIEW_ROW',slot=0,candidate=2,evaluated=1,admitted=0,reasons=(1<<10)|(1<<4),
         calls=1,feasible=1,model=0,stage=0,decision=10,**quote,proofs=0,irq=0)
     return text.encode(),wire,resource,businesses,quote

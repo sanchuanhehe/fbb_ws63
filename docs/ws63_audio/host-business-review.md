@@ -99,3 +99,59 @@ MCS10、CRC/MIC、ceil槽、NSE、父窗口/advance/guard和逐SDU期限，输�
 约定生效/完成/失败回退、跨组资源租约、多SDU原生执行、真实服务/clock界仍未完成。
 短测的有限最大值不能授予SERVICE/ALL或稳定性结论。安全负面、自动恢复、普通SLE、
 外部数字时延与原长测门槛仍需继续，不以本轮影子评估代替M0～M5验收。
+
+## 491820ae 两板执行与角色交换
+
+软件提交 `491820ae42ae5c83c317470ef38cba80936ca632` 后，两端上述同一候选分别烧录，
+四次flash/reset元数据均为0。两轮各计划3s源、完整观察45.190s/45.009s；实际提交数量
+以下表为准，没有将45s观察当45s持续PCM。节点仍为1440B/10ms mono加密/60ms sink，
+不是最终5ms/stereo/30ms。本轮没有操作ES8311、GPIO或逻辑分析仪。
+
+| 轮次及无线角色 | 实际TX提交 | 正式RX回调 | 实际有效消费 | 补零 | native RX错误 | r1 dispatch late |
+|---|---:|---:|---:|---:|---:|---:|
+| G305/T301：G305 | 300 | 297 | 291 | 2 | 1 | 1 |
+| G305/T301：T301 | 303 | 297 | 292 | 3 | 3 | 0 |
+| G301/T305：G301 | 300 | 297 | 291 | 3 | 1 | 2 |
+| G301/T305：T305 | 304 | 300 | 295 | 0 | 0 | 0 |
+
+硬件预算接入证据：
+
+- 四端各真实调用一次review、两个candidate各评估一次，unavailable/busy/输入错误均0。
+  输入来自正式AP：48kHz/24bit/mono、10ms、100ms observer期限、60ms sink。
+  实际TX最大SDU1440B、对齐后块容量1528B、MIC4B、可用TX2/RX12；T角色的逻辑方向和
+  无线顺序互换。group/parent各80槽、phase2500us、父占用8槽、保护1000/500us，均保存。
+- 接受wire与quiet冻结wire逐字节一致。独立PSK2/FEC/导频/CRC/MIC模型重算每向1404us、
+  offsets14/13、event27、NSE1/new1。包含父占用/保护/T提前后总预约G5875us、T6375us。
+  逐SDU ready→consume条件界73750us只是上述声明/理想clock模型，**不是测得端到端时延**。
+- GFSK候选的完整时长放不入组，返回SLOTS/DATA及拒绝诊断；PSK条件计算可行，仍为
+  UNKNOWN、reasons1040、proofs0、admitted/selected/execute全部0。没有自动安装或切换。
+- 四次snapshot→评估→新鲜性/容量复核完成壁钟耗时1357、903、897、909us，含可能抢占，
+  不是纯CPU开销或未来上界。2648次原生PHY/时隙readback均无mismatch；未测同一运行会话
+  GFSK↔PSK正常协商，不把两个shadow候选当两个无线模式均已执行。
+- 新CLI两轮预算独立复算均通过，旧runtime evidence记录完整性均通过；这只验证观测和
+  条件算术。四端所采配置/OPEN/START/运行/STOP/RELEASE栈峰3272/8192B、overflow0；
+  不是所有异常/加密/未知间接路径的峰值证明。
+- 四端TERM/正常释放、已列native/RX/TXPD/buffer/public池均归零，credit恢复2；
+  TX submitted=programmed=returned=collected共1207，全部仍为UNCONFIRMED。
+  资源退休不是空口成功。RX发布1202次均对应1202次通知；正式1191帧中22帧在STOP后的
+  缓存清理取消，故实际消费1169；这些取消与补零不计有效消费。
+- 应用逐帧内容/重复错误0；独立完整payload捕获每端首4帧，共16份CRC/内容见证匹配。
+  没有独立捕获全部1191帧，不把首4帧见证扩充成所有字节的独立验证。
+
+保留失败：G305 group297超2ms期限7us；交换轮G301 group146/297分别超98/8us。
+精确分解timer late102/200/173us，fire→enqueue1567/1553/1507us、enqueue→Host
+122/113/114us、Host→failure216/232/214us。采样为interrupted priority0，但分区时序未完全
+闭合，不能由此声称已识别某个SWT callback或证明全部迟到根因。1049次入口due服务最大
+2261us；1207个源job最大2499us/overrun0仍不能授予3ms未来界或SERVICE证明。
+本轮RX少收、native错误、r1迟到、TX未知分别保留，不将其全部归于同一原因。
+
+两轮原 `control-result.json` 均FAIL/exit1，旧1440B aggregate未覆盖标志保留；G的分层
+unfragmented-periodic诊断也仍失败，未修改验收器放行。时钟物理误差界仍false，没有外部
+测量，消费记录calibrated=0；不以本地约61.9ms驻留判端到端≤100ms或≤30ms通过。
+正常连接/鉴权/SSAP控制有本轮日志，完整普通SLE回归、安全负面、恢复/长测未在本轮执行。
+
+原始UART/元数据/失败输出位于 `control-business-review-g305-20261105-r1` 与
+`control-business-review-g301-20261105-r1`；同名前缀 `.phy.json`、`.business-review.json`、
+`.runtime-budget.json` 为独立报告。冻结命令、工具、汇总和索引见
+`business-review-hardware-evidence-20261105-r1/`。当前停在G301/T305，正常释放、无本轮
+采集运行。后续继续实际Host干扰预算、跨组资源/多SDU与业务初选/正常更新事务；goal ACTIVE。
