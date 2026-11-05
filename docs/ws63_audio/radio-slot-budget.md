@@ -1,5 +1,12 @@
 # 双向时隙预算与参考控制器证据
 
+8a727155内核快照三轮已执行：5次精确dispatch迟到，3次合法SWT头指向Wi-Fi FRW handler，
+另2次当前入口为OsIdleTask，不能把所有间隔归为SWT持续运行。Idle样本分别有
+notify→wait-return1393us与wait-return→enqueue1438us。三轮正式299/300、298/300、296/300，
+仍有原FAIL和r1/首4点关联失败，正常资源0/credit2，栈峰3604/8192。详
+[kernel-response-context.md](kernel-response-context.md)硬件节；继续IRQ退出/调度/Host FIFO、
+跨组持有与真正业务初选/正常更新，不把新诊断当完整预算或AUTO完成。
+
 服务预算继续接入隔离kernel-context候选：只读冻结真实deadline打断的task entry，
 仅对当前SWT入口读取合法expiry头元数据；精确ELF布局门槛、216/217模型、两SDK通过。
 软件阶段尚未硬件执行，不把队列头当完整callback时长。见[kernel-response-context.md](kernel-response-context.md)；

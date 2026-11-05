@@ -73,3 +73,84 @@ python3 tools/ws63_audio/kernel_context_evidence.py RUN
 receipt记录本地源码commit。软件提交时硬件尚未执行；随后再记录两板实际捕获耗时、
 现场入口/handler、PCM和资源结果，不能将本节模型/构建当作硬件修复通过。
 完整服务响应界、干扰消除、跨组资源/多SDU、真实初选/切换、目标PCM及原验收仍未完成。
+
+## 8a727155 三轮真机与反例
+
+源码 `8a727155c360fe9b2f1476eca2c5da6291bfe5e8`。同一对固件、相同14/13槽/A8/R6、
+1440B/10ms mono加密/60ms缓存及原2ms r1期限；每轮计划源3s、完整观察45.199/45.195/45.164s。
+两映射及G301重复轮原始记录均保留，四次flash/reset退出0。未动GPIO、ES8311或逻辑分析仪。
+
+| 轮次/G与T | 正式RX | 实际消费 | 补零 | native RX错误 | r1准入迟到/dispatch迟到 |
+|---|---|---|---|---|---|
+| G301/T305 r1 | 299/300 | 293/295 | 1/0 | 1/0 | G0/0，T0/0 |
+| G301/T305 r2 | 298/300 | 292/295 | 2/0 | 0/0 | G1/2，T0/0 |
+| G305/T301 r1 | 296/300 | 290/295 | 3/0 | 0/0 | G0/3，T0/0 |
+
+第一轮未触发任何r1失败，故kernel记录为空、handler未触发；不是原因已定位或已经修复。
+重复轮G的准入迟到group15发生在第一次accepted timer fire之前，fire token/上下文全0，
+明确unknown，不能拿后来的FRW timer为它归因。该条还有前一个Host post跨due1775us，
+观察迟于delivery2558us。两条dispatch失败group144/295分别晚2040/2162us。
+
+**直接现场D/I**：后两轮共5个与真实RX due、fire token和snapshot一致的dispatch现场：
+
+| 现场 | 被打断任务入口 | 合法SWT头handler | 夹测耗时 | 超原2ms期限 |
+|---|---|---|---:|---:|
+| G301 r2 group144 | OsSwtmrTask，tid1/priority0 | frw_timer_timeout_proc_event_etc | 19us | 40us |
+| G301 r2 group295 | 同上 | 同上 | 19us | 162us |
+| G305 group148 | OsIdleTask，tid2/priority31 | 无；没有读取SWT ring | 14us | 12us |
+| G305 group253 | OsSwtmrTask，tid1/priority0 | 同一FRW handler | 17us | 20us |
+| G305 group299 | OsIdleTask，tid2/priority31 | 无 | 14us | 138us |
+
+三份CB均在该ELF静态16×36B池内、ID低4位/index/in_process一致；entry与handler均命中
+当前镜像FUNC起点，可执行section匹配。node1 handler为`0x290cf4`，来源是
+`libwifi_driver_tcm.a(frw_timer.c.obj)`。原始interval/expiry字段均1，未将其解释成无线周期或
+未经核对的毫秒值。14～19us只是两次TCXO夹测值，非所有ISR仪器成本或未来上界。
+
+**静态调用证据D/I**（`frw-selected-static.json`保存严格FUNC边界内指令/调用/输入SHA）：
+handler构造内部消息593、pri0、vap0，调用`frw_asyn_host_post_msg`，继而
+`frw_host_post_msg_async → frw_host_post_async`；后者有节点分配、IRQ保护的链表投递和
+`osal_adapt_wait_wakeup`。成功分支计数返回；失败分支另取时间、锁调度、重新安排timer。
+不能把这两条条件分支全当作一次实测路径。`frw_thread_init`确实向priority setter传4，
+`osal_kthread_set_priority`在所选ELF将其交LOS_TaskPriSet；这不是本轮FRW运行时tid/priority
+的测量，也不能因此将旧固件task18/priority5命名为FRW。若要补完整等待界，还须看它投递
+之后的任务处理、IRQ/调度和共享Host工作，不只审计这个82B handler。
+
+**重要反例**：两次OsIdleTask入口足以否定“所有1.5ms间隔都是SWT该callback持续运行”
+这一归因。G305的两个有序样本分解为：
+
+| 区间/us | group148 | group299 |
+|---|---:|---:|
+| timer late | 177 | 259 |
+| fire→notify begin | 36 | 35 |
+| notify调用跨度 | 17 | 20 |
+| notify return→wait return采样 | 1393 | 25 |
+| wait return采样→enqueue begin | 22 | 1438 |
+| enqueue begin→Host enter | 122 | 130 |
+| Host enter→failure | 245 | 231 |
+
+延迟可落在EventRead之后、kick之前；相邻代码之间也可能被抢占。`wait_return`是
+EventRead返回后、IRQ保护下的采样，尚未覆盖随后的IRQ restore/调度及实际函数返回。
+Event共享bit不能证明哪条通知唤醒任务，有序区间也不是纯ready-to-run时间。另三个
+SWT现场该次wait记录为TIMEOUT，不满足完整有序分区，保持intervals=null，不拼造因果。
+静态桥接循环只有kick/wait，没有在两者间另加相对sleep；仍需采完整IRQ退出与调度/
+高优先级工作、桥接恢复执行、全局Host FIFO，才能给出准入所需响应界。
+
+验证分账：三轮kernel observation完整性均通过，业务shadow预算独立复算均通过；
+G301 r2的原PHY总报告exit1（寄存器pair本身匹配）与runtime budget false保留，具体为
+`r1_matches_rx_target/rx_targets`首4点关联未过。不能直接把它定性为所有时间映射都错，
+也不能修改验收器把该轮放行。其它两轮runtime完整性通过，仍不是PCM质量/时延通过。
+三轮原control-result均FAIL/exit1、1440 aggregate未覆盖标志保留。
+
+六端正常终止与所列资源归零、credit2，TX提交/装载/返回/收集共1812全部对账，仍为
+UNCONFIRMED。正式回调1793、有效消费1760，差额33均在STOP后cancel_after清理；补零6
+不计成功。应用内容/重复错误0；独立完整载荷捕获每端首4、共24份，不能扩充成全量独立验证。
+1811次RX发布/通知对账；3976次PHY/时隙readback无mismatch。1812个源job最高2654us、
+overrun0，1795次入口due服务最高2319us；有限最大值都不是未来安全界。
+阶段Host栈最高3604/8192、overflow0；physical clock bound仍false，没有外部端到端测量。
+安全负面、恢复、完整普通SLE、1000启停、每角色1h/24h均非本轮执行范围，不计验收完成。
+
+证据：`control-kernel-context-g301-20261105-r1/r2`、`control-kernel-context-g305-20261105-r1`
+及同名前缀的 `.phy/.runtime-budget/.business-review/.kernel-context.json`；冻结索引、
+工具、命令、汇总和静态FRW选段在 `kernel-context-hardware-evidence-20261105-r1/`。
+当前G305/T301已正常释放，无本轮采集。继续实际响应/跨组持有预算、业务初选及正常
+更新事务；本轮保持原优先级、缓存、credit及deadline，goal ACTIVE。
