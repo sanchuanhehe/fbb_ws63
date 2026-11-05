@@ -25,6 +25,9 @@ audio_result audio_service_session_release_local(const uint8_t *aps,uint8_t coun
 audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role);
 audio_result audio_service_session_channel_event(uint32_t,ws63_llcp_event,uint16_t,const audio_iob_wire *,audio_result);
 audio_result audio_service_session_channel_poll(void);
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+audio_result audio_service_session_channel_poll_due(uint32_t generation);
+#endif
 int audio_service_session_needs_parent_close(void);
 int audio_service_session_channel_ready(void);
 int audio_service_session_channel_retired(void);

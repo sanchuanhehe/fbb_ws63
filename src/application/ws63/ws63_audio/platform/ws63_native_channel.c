@@ -63,7 +63,7 @@ audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t epoch,uin
     if(c->fault==AUDIO_OK)c->state=WS63_CHANNEL_STOPPING;
     return AUDIO_OK;
 }
-static audio_result work(ws63_native_channel *c,uint64_t now)
+static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now,int control_only)
 {
     if(c->state==WS63_CHANNEL_EMPTY)return AUDIO_E_STATE;
     if(c->state==WS63_CHANNEL_CLOSED)return AUDIO_OK;
@@ -122,6 +122,12 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
         c->state=WS63_CHANNEL_ACQUIRING;
     }
     if(!c->owned)return c->fault==AUDIO_OK?AUDIO_E_BUSY:c->fault;
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    if(control_only)(void)ws63_native_iob_poll_budget(0);
+    else
+#else
+    (void)control_only;
+#endif
     (void)ws63_native_iob_poll();
     uint8_t terminal=0;
     audio_result terminal_result=ws63_native_iob_terminal(c->handle,c->generation,&terminal);
@@ -166,5 +172,13 @@ static audio_result work(ws63_native_channel *c,uint64_t now)
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
-    c->polling=1;audio_result r=work(c,uapi_tcxo_get_us());c->polling=0;return r;
+    c->polling=1;audio_result r=ws63_native_channel_work(c,uapi_tcxo_get_us(),0);c->polling=0;return r;
 }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
+{
+    if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
+    if(c->state!=WS63_CHANNEL_LINK_READY || !c->owned || c->stop_requested)return AUDIO_E_BUSY;
+    c->polling=1;audio_result r=ws63_native_channel_work(c,uapi_tcxo_get_us(),1);c->polling=0;return r;
+}
+#endif

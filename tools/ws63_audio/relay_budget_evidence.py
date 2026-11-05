@@ -6,7 +6,7 @@ even an ordered partition does not identify the notification that woke a task.
 """
 import re
 from secure_pcm_evidence import _row
-from wake_budget_evidence import _body, _sites, _reachable, rows, r1_failure_observation
+from wake_budget_evidence import _body, _sites, _reachable, rows, r1_failure_observation,logical_tail_sites
 
 
 def _irq_clock_sites(code,expected=3):
@@ -52,15 +52,16 @@ def linked_relay_budget(assembly,kernel_context=False):
         checks=checks,wait_paths=paths,notify_sites=notify,irq_clocks=clock,irq_clock_outlines=outlines,full_acceptance=False)
 
 
-def linked_due_service(assembly,stage='tail'):
+def linked_due_service(assembly,stage='tail',priority=False,build=None):
     if stage not in ('tail','entry'):raise ValueError('explicit due service stage required')
+    if type(priority) is not bool or priority and stage!='entry':raise ValueError('held priority requires entry')
     tail=_body(assembly,'audio_pcm_endpoint_service_due');control=_body(assembly,'ws63_audio_control_poll')
     # This last text function can precede inline rodata before the next symbol.
     # Only instruction addresses reachable from its entry count as code. A
     # linear objdump scan would misread format bytes as calls/indirect jumps.
     tail=[i for i in tail if _reachable(tail,tail[0][0],i[0],set())]
     flush=_sites(control,'audio_ws63_host_flush_submissions');service=_sites(control,'audio_pcm_endpoint_service_due')
-    channel=_sites(tail,'audio_service_session_channel_poll');host=_sites(tail,'audio_ws63_host_poll');arm=_sites(tail,'arm_stream_deadline')
+    channel=_sites(tail,'audio_service_session_channel_poll_due' if priority else 'audio_service_session_channel_poll');host=_sites(tail,'audio_ws63_host_poll');arm=_sites(tail,'arm_stream_deadline')
     checks=dict(actual_due_query=bool(_sites(tail,'audio_ws63_host_next_receive')),
         no_source_retry_or_print=not any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|source_pcm_frame|audio_submit|pcm_endpoint_poll_owned)[^>]*>',arg)
             for _,op,arg in tail))
@@ -85,7 +86,82 @@ def linked_due_service(assembly,stage='tail'):
     result=dict(scope='one linked normal channel/core '+stage+', not all paths or certified timing',checks=checks,full_acceptance=False)
     if stage=='entry':result['stage']='entry'
     if stage=='entry':result['controller_iob_poll_sites']=optional
+    if priority:result['priority']=linked_due_priority(assembly,build)
     return result
+
+
+def linked_due_priority(assembly,build=None):
+    names=('audio_service_session_channel_poll_due','ws63_service_channel_poll_due','due_owned',
+        'ws63_native_channel_poll_control','ws63_native_iob_poll_budget')
+    selected=None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        layout=image_layout(build)
+        extra=[f['name'] for f in layout['functions'] if f['name'].startswith('ws63_native_channel_work')]
+        selected=selected_functions(layout,assembly,(*names,*extra))
+        body={name:v['instructions'] for name,v in selected.items()}
+    else:body={name:_body(assembly,name) for name in names}
+    edge=lambda a,b:bool(_sites(body[a],b))
+    native=[body['ws63_native_channel_poll_control']]+[v for n,v in body.items() if n.startswith('ws63_native_channel_work')]
+    zero=[]
+    for code in native:
+        calls=set(_sites(code,'ws63_native_iob_poll_budget'))
+        zero += [a for i,(a,_,_) in enumerate(code) if a in calls and i and code[i-1][1:] == ('li','a0,0')]
+    owned=body['due_owned']
+    checks=dict(session_uses_owning_service=edge('audio_service_session_channel_poll_due','ws63_service_channel_poll_due'),
+        owner_guarded_worker=edge('ws63_service_channel_poll_due','due_owned'),
+        same_native_lifecycle=edge('due_owned','ws63_native_channel_poll_control'),
+        zero_queue_drain_argument=len(zero)==1,
+        current_terminal_check=edge('due_owned','ws63_native_iob_terminal'),
+        current_security_check=edge('due_owned','ws63_native_iob_secure'),
+        current_radio_check=edge('due_owned','radio_poll'),
+        parent_checked_twice=len(logical_tail_sites(owned,'ws63_native_llcp_parent_alive')[0])==2,
+        same_real_clock_deadline_delivery=edge('due_owned','audio_periodic_poll_timed'),
+        no_new_rx_tx_source_or_print=not any(re.search(r'<[^>]*(?:tx_completions|ws63_native_iob_poll>|printk|alloc|source_pcm_frame|audio_submit)[^>]*>',v)
+            for _,_,v in owned),
+        regular_channel_poll_remains=bool(_sites(_body(assembly,'ws63_audio_control_poll'),'audio_service_session_channel_poll')))
+    if not all(checks.values()):raise ValueError('held RX priority call witness failed: '+repr(checks))
+    return dict(scope='selected ELF FUNC/call/zero-budget witnesses; C models cover branch/ownership, not whole CFG/ROM/WCET',
+        checks=checks,selected=selected,zero_budget_sites=zero,full_acceptance=False)
+
+
+def linked_channel_edge(assembly,target,build=None):
+    """Keep the original secure start witness through ONE shared lifecycle.
+
+    A helper merely existing in the image is insufficient: both actual call
+    edges must be present. Production uses ELF FUNC bounds, fixtures headings.
+    """
+    entry='ws63_native_channel_poll'
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        layout=image_layout(build)
+        helpers=[f['name'] for f in layout['functions'] if f['name'].startswith('ws63_native_channel_work')]
+        selected=selected_functions(layout,assembly,(entry,*helpers))
+        bodies={n:v['instructions'] for n,v in selected.items()}
+    else:
+        helpers=re.findall(r'^[0-9a-f]+ <(ws63_native_channel_work[^>]*)>:',assembly,re.M)
+        bodies={n:_body(assembly,n) for n in (entry,*helpers)}
+    direct=_sites(bodies[entry],target)
+    paths=[dict(helper=h,entry_sites=_sites(bodies[entry],h),start_sites=_sites(bodies[h],target))
+        for h in helpers if _sites(bodies[entry],h) and _sites(bodies[h],target)]
+    return dict(pass_=bool(direct or paths),direct_sites=direct,shared_paths=paths,
+        scope='selected direct or one shared-body call chain, not complete start/lifecycle proof')
+
+
+def linked_channel_owned_start(assembly,build=None):
+    return linked_channel_edge(assembly,'ws63_native_iob_start_owned',build)
+
+
+def due_priority_observation(data,parent,stream,due):
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):raise ValueError('explicit parent/stream required')
+    r=_row(data,'DUE_PRIORITY_SCOPE','version parent generation checks runs deferred delivered late incomplete errors irq','PCM')
+    valid=bool(r and r['version']==1 and r['parent']==parent and r['generation']==stream and
+        r['irq']==r['errors']==0 and r['checks']==r['runs']+r['deferred'] and
+        0<r['checks']<2**32 and all(0<=r[k]<2**32 for k in ('runs','deferred','delivered','late','incomplete')) and
+        r['delivered']+r['late']+r['incomplete']<=12*r['runs'] and
+        due and r['checks']==due['runs'] and r['deferred']==due['busy'])
+    return dict(scope='actual held-RX priority calls and unchanged-deadline results; not PCM quality or future response bound',
+        observation_pass=valid,record=r,exercised=bool(valid and r['runs']>0),full_acceptance=False)
 
 
 def due_service_observation(data,stream,stage='tail'):

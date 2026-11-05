@@ -9,6 +9,11 @@ static int check_projection,refresh_stamp;
 static long tid=15;
 static int irq,live,tx_attached,parent_alive=1,valid_frame,retain,close_in_poll,crypto_consumed;
 static unsigned starts,stops,unbinds;
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+static unsigned control_calls;
+audio_result ws63_native_iob_poll_budget(unsigned budget)
+{ assert(budget==0);++control_calls;return AUDIO_OK; }
+#endif
 static audio_result parent_result,start_result,translate_result,stop_result;
 static uint8_t terminal_flags=3;
 static audio_result terminal_result;
@@ -81,6 +86,17 @@ static void open_ready(ws63_native_channel *c)
 int main(void)
 {
     ws63_native_channel c;reset(&c);
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    assert(ws63_native_channel_poll_control(&c)==AUDIO_E_BUSY && !control_calls && !starts);
+    open_ready(&c);unsigned old_starts=starts;
+    assert(ws63_native_channel_poll_control(&c)==AUDIO_OK && control_calls==1 && starts==old_starts);
+    irq=1;assert(ws63_native_channel_poll_control(&c)==AUDIO_E_CONTEXT);irq=0;
+    c.polling=1;assert(ws63_native_channel_poll_control(&c)==AUDIO_E_CONTEXT);c.polling=0;
+    c.stop_requested=1;assert(ws63_native_channel_poll_control(&c)==AUDIO_E_BUSY && control_calls==1);
+    c.stop_requested=0;terminal_result=AUDIO_E_DATA;
+    assert(ws63_native_channel_poll_control(&c)==AUDIO_E_DATA && c.owned && !c.native_retired);
+    reset(&c);
+#endif
     /* Reproduce actual time validation, not a mock accepting a future cache
      * observation. Parent capture may advance TCXO after poll's entry clock. */
     parent.reference=(audio_radio_reference){.generation=11,.sequence=1,.remote_tick=1000,

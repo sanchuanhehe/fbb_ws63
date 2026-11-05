@@ -51,4 +51,9 @@ audio_result ws63_native_channel_close(ws63_native_channel *,uint32_t epoch,uint
  * needs_parent_close requires the higher owner to disconnect the real parent.
  * FAULTED cannot be reused even after late cleanup; recover a fresh session. */
 audio_result ws63_native_channel_poll(ws63_native_channel *);
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+/* Existing lifecycle validation/cascade with ZERO RX queue drain; only an
+ * already LINK_READY owner is eligible. Does not replace normal polling. */
+audio_result ws63_native_channel_poll_control(ws63_native_channel *);
+#endif
 #endif

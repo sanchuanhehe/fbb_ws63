@@ -3066,6 +3066,16 @@ Default --pcm-due-service-stage tail retains the historical after-source compari
 --pcm-due-service-stage entry services held due RX before bulk Host control polls.
 Entry refreshes the clock AFTER the preemptable query and leaves timer rearm to
 the normal endpoint poll later in the SAME callback, including source alignment.
+Optional --pcm-due-priority requires entry and paired version1 manifests. It
+uses the SAME native lifetime with RX queue budget0, then terminal/security/
+sync/parent guards and original timed SDU delivery, followed by normal public
+Host poll. The regular full queue/control/TX poll remains later in that callback.
+No new RX borrow/free, TX collection, source generation or cold reports occur in
+the priority pass. DUE_PRIORITY_SCOPE counts real attempts/valid/late/incomplete
+separately; neither runs nor a metadata pass is audio success or a WCET bound.
+The ELF audit retains actual zero-budget calls and shared lifecycle edges for
+owned construction, live translation and crypto retirement. Isolated uncalled
+helpers cannot satisfy those checks. See docs/ws63_audio/held-rx-priority.md.
 Requires paired relay/source/service flags; entry also requires owned RX notification.
 No source retry/loop/ISR application or
 changed RF/deadline/cache/credit/priority; STOP/security/sync checks retained.

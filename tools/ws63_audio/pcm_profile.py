@@ -181,6 +181,9 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit due service requires relay audit')
     due_stages=[due_service_stage(b) for b in expected.values()]
     if due_stages[0]!=due_stages[1]:raise ValueError('matching due service stages required')
+    priority=[b.get('pcm_due_priority_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in priority) or priority[0]!=priority[1] or priority[0] and due_stages[0]!='entry':
+        raise ValueError('matching explicit held RX priority requires entry due service')
     rx_notify=[b.get('pcm_rx_notification_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in rx_notify) or rx_notify[0]!=rx_notify[1]:
         raise ValueError('matching explicit RX notification revisions required')

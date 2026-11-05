@@ -773,6 +773,60 @@ audio_result ws63_service_channel_poll(ws63_service_channel *s)
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     s->busy=1;audio_result r=work(s);s->busy=0;return r;
 }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,uint32_t generation)
+{
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(s->fault || s->closing)return s->fault?s->fault:AUDIO_E_BUSY;
+    if(!s->ready || !s->receiving || !s->media_enabled || !s->rx.timed ||
+       s->working || s->owner->queued || s->owner->inflight || !s->owner->active)
+        return AUDIO_E_BUSY;
+    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return fail(s,AUDIO_E_STATE);
+    uint64_t due=0;audio_result r=audio_periodic_next_delivery(&s->rx,&due);
+    if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now)return fail(s,AUDIO_E_DATA);
+    if(now<due)return AUDIO_E_BUSY;
+    r=ws63_native_channel_poll_control(&s->native);
+    if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fail(s,r);
+    if(s->native.native_retired || s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested)
+        return AUDIO_E_BUSY;
+    uint8_t terminal=0;r=ws63_native_iob_terminal(s->native.handle,s->generation,&terminal);
+    if(r!=AUDIO_OK)return fail(s,r);
+    if(terminal)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=ws63_native_iob_secure(s->native.handle,s->generation);
+    if(r!=AUDIO_OK)return fail(s,r);
+#endif
+    r=radio_poll(s);if(r!=AUDIO_OK)return r;
+    if(s->radio_lost || !s->receiving || !s->rx.initialized)return AUDIO_E_BUSY;
+    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return fail(s,AUDIO_E_STATE);
+    ++s->due_priority.runs;
+    uint32_t delivered=s->rx.stats.delivered,late=s->rx.timing.late,incomplete=s->rx.timing.incomplete;
+    r=audio_periodic_poll_timed(&s->rx); /* actual current clock and unchanged deadline */
+    s->due_priority.delivered+=s->rx.stats.delivered-delivered;
+    s->due_priority.late+=s->rx.timing.late-late;
+    s->due_priority.incomplete+=s->rx.timing.incomplete-incomplete;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    receive_failures(s);
+#endif
+    return r==AUDIO_OK?r:fail(s,r);
+}
+audio_result ws63_service_channel_poll_due(ws63_service_channel *s,uint32_t generation)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    /* One call can dispatch at most AUDIO_RX_SLOTS slots. Prevent every
+     * diagnostic counter from wrapping without adding an unbounded observer. */
+    if(s->due_priority.checks==UINT32_MAX || s->due_priority.delivered>UINT32_MAX-AUDIO_RX_SLOTS ||
+       s->due_priority.late>UINT32_MAX-AUDIO_RX_SLOTS || s->due_priority.incomplete>UINT32_MAX-AUDIO_RX_SLOTS)
+        return fail(s,AUDIO_E_RESOURCE);
+    ++s->due_priority.checks;s->busy=1;
+    audio_result r=due_owned(s,generation);
+    if(r==AUDIO_E_BUSY)++s->due_priority.deferred;
+    else if(r!=AUDIO_OK)++s->due_priority.errors;
+    s->busy=0;return r;
+}
+#endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;

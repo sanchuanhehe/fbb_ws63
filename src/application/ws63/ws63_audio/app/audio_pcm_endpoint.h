@@ -10,6 +10,9 @@
 #if WS63_AUDIO_PCM_DUE_ENTRY && !defined(WS63_AUDIO_PCM_DUE_SERVICE)
 #error "Entry service requires the explicit due-service candidate"
 #endif
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) && !WS63_AUDIO_PCM_DUE_ENTRY
+#error "Held RX priority requires isolated entry due service"
+#endif
 /* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);

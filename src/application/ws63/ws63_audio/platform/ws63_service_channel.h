@@ -128,12 +128,22 @@ typedef struct {
     uint8_t reject_pending,reject_sent,reject_acked;
     uint8_t media_enabled,receiving,transmitting;
     audio_result fault;
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors; } due_priority;
+#endif
 } ws63_service_channel;
 audio_result ws63_service_channel_bind(ws63_service_channel *,audio_as_owner *,uint16_t acb,
     uint8_t role,uint32_t logical_id,const audio_callbacks *);
 audio_result ws63_service_channel_event(ws63_service_channel *,uint32_t,ws63_llcp_event,
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_channel_poll(ws63_service_channel *);
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+/* Held timed RX only, serialized owner. Uses the SAME native lifecycle with
+ * zero new-RX drain, then validates terminal/security/sync and normal periodic
+ * delivery. No TX completion, source generation or cold reporting. The regular
+ * poll MUST follow in the same owning callback; pending lifecycle work wins. */
+audio_result ws63_service_channel_poll_due(ws63_service_channel *,uint32_t generation);
+#endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
 audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);
 /* Private backend bridge, not a second public audio API. Install only with no

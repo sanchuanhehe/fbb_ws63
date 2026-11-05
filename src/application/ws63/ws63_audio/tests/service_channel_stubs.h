@@ -67,8 +67,9 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
+static audio_result secure_result;
 audio_result ws63_native_iob_secure(uint16_t h,uint32_t generation)
-{ assert(!irq && tid==15 && h==3 && generation);return AUDIO_OK; }
+{ assert(!irq && tid==15 && h==3 && generation);return secure_result; }
 #endif
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
 { assert(!a && op==AUDIO_IOB_ESTABLISH);if(send_result)return send_result;++sends;sent=*w;return AUDIO_OK; }
@@ -91,7 +92,7 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
     ++opens;*c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.epoch=epoch,
         .generation=p->reference.generation,.handle=3,.wire=*w,.plan={.phase_us=2500}};return AUDIO_OK;
 }
-audio_result ws63_native_channel_poll(ws63_native_channel *c)
+static audio_result model_native_poll(ws63_native_channel *c)
 {
     if(c->state==WS63_CHANNEL_OPENING && !construct_blocked) { c->owned=1;c->state=WS63_CHANNEL_ACQUIRING; }
     if(c->owned && retired) {
@@ -102,6 +103,23 @@ audio_result ws63_native_channel_poll(ws63_native_channel *c)
     if(c->stop_requested)return AUDIO_E_BUSY;
     if(observed && c->owned)c->state=WS63_CHANNEL_LINK_READY;
     return c->state==WS63_CHANNEL_LINK_READY || c->state==WS63_CHANNEL_CLOSED?AUDIO_OK:AUDIO_E_BUSY;
+}
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+static uint64_t ordinary_delay;
+static unsigned ordinary_polls,control_polls;
+static uint8_t test_terminal;
+static audio_result test_terminal_result;
+audio_result ws63_native_iob_terminal(uint16_t handle,uint32_t generation,uint8_t *out)
+{ assert(handle==3 && generation);*out=test_terminal;return test_terminal_result; }
+audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
+{ ++control_polls;return model_native_poll(c); }
+#endif
+audio_result ws63_native_channel_poll(ws63_native_channel *c)
+{
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    ++ordinary_polls;now+=ordinary_delay;
+#endif
+    return model_native_poll(c);
 }
 audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t reason,int signal)
 {
@@ -168,6 +186,12 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     rx_clock_result=AUDIO_E_BUSY;rx_clock_calls=0;memset(&rx_remote,0,sizeof(rx_remote));
     rx_task_result=AUDIO_E_BUSY;rx_task_calls=0;memset(&rx_task_sample,0,sizeof(rx_task_sample));
     test_return_count=test_return_cursor=0;
+#ifdef WS63_AUDIO_PCM_SECURE
+    secure_result=AUDIO_OK;
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    ordinary_delay=0;ordinary_polls=control_polls=0;test_terminal=0;test_terminal_result=AUDIO_OK;
+#endif
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};
     assert(audio_as_owner_open(o,gen,17,test_sdu,7,9)==AUDIO_OK);

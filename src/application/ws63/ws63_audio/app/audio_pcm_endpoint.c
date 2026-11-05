@@ -1103,7 +1103,11 @@ audio_result audio_pcm_endpoint_service_due(void)
      * Retain the full normal channel
      * checks (parent, sync, STOP/RELEASE, retirement), not a raw RX bypass. */
     endpoint.busy=1;++endpoint.due_runs;
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    r=audio_service_session_channel_poll_due(endpoint.tx.generation);
+#else
     r=audio_service_session_channel_poll();
+#endif
     if(r==AUDIO_E_BUSY){++endpoint.due_busy;r=AUDIO_OK;}
     if(r==AUDIO_OK)r=audio_ws63_host_poll();
     if(r==AUDIO_OK && endpoint.fault)r=endpoint.fault;

@@ -1088,6 +1088,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
     }
 }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+audio_result audio_service_session_channel_poll_due(uint32_t generation)
+{ return ws63_service_channel_poll_due(&channel,generation); }
+#endif
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
@@ -1125,6 +1129,12 @@ audio_result audio_service_session_channel_poll(void)
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
         if(channel.media_enabled)ledger_report_once();
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+        osal_printk("[AUDIOPCM] DUE_PRIORITY_SCOPE version=1 parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u irq=0\r\n",
+            channel.generation,channel.stream_generation,channel.due_priority.checks,channel.due_priority.runs,
+            channel.due_priority.deferred,channel.due_priority.delivered,channel.due_priority.late,
+            channel.due_priority.incomplete,channel.due_priority.errors);
+#endif
         radio_review_report(); /* child/media retired; no per-frame printing */
     }
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {

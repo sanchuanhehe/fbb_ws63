@@ -607,9 +607,10 @@ static void cascade_parent_loss(void)
 }
 #endif
 
-audio_result ws63_native_iob_poll(void)
+audio_result ws63_native_iob_poll_budget(unsigned maximum)
 {
     if (osal_in_interrupt()) { return AUDIO_E_CONTEXT; }
+    if(maximum>AUDIO_RX_SLOTS)return AUDIO_E_ARGUMENT;
     unsigned int k=osal_irq_lock();
     if (!initialized || polling) {
 #ifdef WS63_AUDIO_PCM_1440_SESSION
@@ -625,7 +626,7 @@ audio_result ws63_native_iob_poll(void)
 #ifdef WS63_AUDIO_LLCP
     cascade_parent_loss();
 #endif
-    for (unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
+    for (unsigned n=0;n<maximum;n++) {
         k=osal_irq_lock();
         if (!stats.used) { osal_irq_restore(k); break; }
         const ws63_native_rx *r=&queue[tail];binding *b=find(r->handle);
@@ -654,6 +655,8 @@ audio_result ws63_native_iob_poll(void)
     }
     k=osal_irq_lock(); polling=0; osal_irq_restore(k); return AUDIO_OK;
 }
+audio_result ws63_native_iob_poll(void)
+{ return ws63_native_iob_poll_budget(AUDIO_RX_SLOTS); }
 void ws63_native_iob_stats(ws63_native_stats *out)
 { if (out) { unsigned int k=osal_irq_lock(); *out=stats; osal_irq_restore(k); } }
 

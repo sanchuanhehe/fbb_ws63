@@ -28,6 +28,10 @@ audio_result audio_service_session_channel_poll(void)
     next_result=AUDIO_E_BUSY;clock_us+=100;
     return channel_result;
 }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+audio_result audio_service_session_channel_poll_due(uint32_t generation)
+{ assert(generation==core.generation);return audio_service_session_channel_poll(); }
+#endif
 audio_result audio_ws63_host_poll(void)
 {
     ++core_calls;assert(endpoint.busy && !endpoint.callback_depth);

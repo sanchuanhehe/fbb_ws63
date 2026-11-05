@@ -96,6 +96,10 @@ audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t 
 audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer);
 /* Also queues bounded, retryable local child stops after native parent loss. */
 audio_result ws63_native_iob_poll(void);
+/* Same context/reentry guard and parent-loss cascade. A zero RX budget runs
+ * control/lifetime work without borrowing, delivering or releasing RX queue
+ * storage. Later normal polling must still drain it. No ISR use. */
+audio_result ws63_native_iob_poll_budget(unsigned maximum);
 void ws63_native_iob_stats(ws63_native_stats *out);
 /* Private per-binding terminal evidence, available until unbind: bit0 actual
  * peer termination dispatched, bit1 actual owned termination packet ACKed.

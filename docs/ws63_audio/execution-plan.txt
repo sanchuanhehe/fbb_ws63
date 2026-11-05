@@ -1,3 +1,8 @@
+2026-11-05 当前执行修复：隔离held-RX priority路径先完成同一native生命周期/control-only
+检查和已持有r1交付，再走正式Host回调，后续保留完整新RX/TX/控制poll。原2ms/RF/缓存
+不改，222/223模型通过；见held-rx-priority.md。继续两角色真实回调/资源/栈验证，之后
+推进RX分层资源与完整Host响应、多SDU和真正业务初选/更新；全部原goal未完成项ACTIVE。
+
 2026-11-05 硬件接续：88ea3de7两物理映射均完成3s源/45s观察，真实v2资源记录UNKNOWN，
 正常资源0/credit2，正式295/296及295/300；G各迟到2、native错/补零及原FAIL保留。
 四个task-switch窗口发现Host/BT/relay/部分SWT-FRW交错，不能统一归因定时器任务。

@@ -591,6 +591,11 @@ def main():
                 due=due_service_observation(data,stream['generation'],due_service_stage(b))
                 boards[serial]['due_service']=due
                 boards[serial]['observation_pass'] &= due['observation_pass']
+                if b.get('pcm_due_priority_version',0)==1:
+                    from relay_budget_evidence import due_priority_observation
+                    priority=due_priority_observation(data,child['generation'],stream['generation'],due['record'])
+                    boards[serial]['due_priority']=priority
+                    boards[serial]['observation_pass'] &= priority['observation_pass']
             if b.get('pcm_rx_notification_audit') is True:
                 from pcm_session_evidence import rx_notification_checks
                 receive=rx_notification_checks(data)

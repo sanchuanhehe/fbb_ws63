@@ -283,6 +283,12 @@ def audit(build, out):
     if any(r['name']=='open_owned' for r in rows):open_names+=['open_owned']
     open_names += tail
     construction = prefix+['ws63_native_channel_poll']
+    # Follow the actual shared lifecycle body when the compiler retains it.
+    # Otherwise it is inlined into poll; do not add a fictitious stack frame.
+    native_poll=next((r for r in rows if r['name']=='ws63_native_channel_poll'),None)
+    shared=[r['name'] for r in rows if r['name'].startswith('ws63_native_channel_work') and native_poll and
+        any(e['target']==r['address'] for e in native_poll['edges'])]
+    if len(shared)==1:construction+=shared
     if not secure:construction+=['ws63_native_iob_start_negotiated']
     construction += (['ws63_native_iob_start_owned','ws63_native_iob_translate_owned']+OPEN[6:] if owned else
                      ['ws63_native_iob_translate']+OPEN[6:])
@@ -292,6 +298,17 @@ def audit(build, out):
     # assume an outlined/indirect oracle edge has a known retained frame.
     budget_paths = {}
     available = {r['name'] for r in rows}
+    if 'ws63_service_channel_poll_due' in available:
+        urgent=['audio_pcm_endpoint_service_due','audio_service_session_channel_poll_due',
+            'ws63_service_channel_poll_due','due_owned']
+        for name,path in {
+            'held_rx_due_delivery':urgent+['audio_periodic_poll_timed'],
+            'held_rx_parent_guard':urgent+['ws63_native_llcp_parent_alive'],
+            'held_rx_security_guard':urgent+['ws63_native_iob_secure'],
+            'held_rx_terminal_guard':urgent+['ws63_native_iob_terminal'],
+            'held_rx_native_control_frontier':urgent+['ws63_native_channel_poll_control'],
+            'held_rx_public_poll_frontier':['audio_pcm_endpoint_service_due','audio_ws63_host_poll','audio_poll']}.items():
+            budget_paths[name]=path_evidence(rows,path)
     if 'audio_iob_slots_measure' in available:
         plan_prefix = open_names[:open_names.index('audio_iob_plan_build')+1]
         radio_oracle=['audio_ws63_radio_airtime'] if 'audio_ws63_radio_airtime' in available else []

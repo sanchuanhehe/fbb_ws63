@@ -246,11 +246,13 @@ def audit_hci_rx_link(nm,disassembly):
     return {'scope':'native HCI queue/epoch call sites only; no RF or full transport-recovery proof','checks':checks}
 
 
-def audit_llcp_link(disassembly, secure=False):
+def audit_llcp_link(disassembly, secure=False,build=None):
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match: raise RuntimeError('Missing LLCP function: '+name)
         return match.group(2)
+    from relay_budget_evidence import linked_channel_owned_start
+    selected_start=linked_channel_owned_start(disassembly,build) if secure else None
     checks={
         'receive_isr_uses_owner':'<evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp_isr'),
         'owner_keeps_original_rx_fallback':'<native_evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp'),
@@ -281,7 +283,7 @@ def audit_llcp_link(disassembly, secure=False):
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
         'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in body('ws63_native_llcp_parent'),
-        'selected_start_uses_owned':'<ws63_native_iob_start_owned>' in body('ws63_native_channel_poll' if secure else 'ws63_native_iob_start_negotiated'),
+        'selected_start_uses_owned':selected_start['pass_'] if secure else '<ws63_native_iob_start_owned>' in body('ws63_native_iob_start_negotiated'),
         'owned_start_uses_translation':'<ws63_native_iob_translate_owned>' in body('ws63_native_iob_start_owned'),
         'owned_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_owned'),
         'publication_guard_revalidates_parent':'<ws63_native_llcp_parent_validate>' in body('native_start_admit'),
@@ -321,7 +323,7 @@ def audit_llcp_link(disassembly, secure=False):
         r'l\.li\s+\w+,0x'+format(int(callback.group(1),16),'x')+r'\b',
         body('lm_gle_acb_map_add_instant_prog')))
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
-    return {'scope':'static native call sites only; no ISO readiness claim','checks':checks}
+    return {'scope':'static native call sites only; no ISO readiness claim','checks':checks,'selected_start':selected_start}
 
 
 def audit_config_link(disassembly,rx_event_observation=False):
@@ -618,6 +620,7 @@ def main():
     p.add_argument('--pcm-schedule-trace',action='store_true',help='isolated empty-slot-only task-switch ring and frozen R1 timelines; requires checked kernel context, no priority change')
     p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX due pass; requires relay audit, defaults to retained tail comparison')
     p.add_argument('--pcm-due-service-stage',choices=('tail','entry'),help='with --pcm-due-service: process held due RX at Host entry before bulk control polls, or retained tail comparison')
+    p.add_argument('--pcm-due-priority',action='store_true',help='entry candidate: same native lifecycle, zero new-RX drain, then held due RX before ordinary work')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
     p.add_argument('--pcm-session',action='store_true',help='with --service-channel: explicit plaintext public PCM source/sink and lifecycle, short experiment only')
@@ -670,6 +673,7 @@ def main():
     if a.pcm_due_service and not a.pcm_relay_budget:p.error('--pcm-due-service requires --pcm-relay-budget')
     if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
     if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
+    if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_gpio_trace and (not a.pcm_session or a.pcm_duration_ms!=3000 or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.pcm_wrong_key_role is not None or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-gpio-trace requires explicit3000ms baseline and excludes restart/reconfigure/fault fixtures')
     parent_auth=a.parent_auth_after_pcm or a.pcm_secure
@@ -776,6 +780,7 @@ def main():
     env['WS63_AUDIO_PCM_SCHEDULE_TRACE']=str(int(a.pcm_schedule_trace))
     env['WS63_AUDIO_PCM_DUE_SERVICE']=str(int(a.pcm_due_service))
     env['WS63_AUDIO_PCM_DUE_SERVICE_STAGE']=a.pcm_due_service_stage or ''
+    env['WS63_AUDIO_PCM_DUE_PRIORITY']=str(int(a.pcm_due_priority))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -863,6 +868,8 @@ def main():
         raise RuntimeError('linked relay budget observation mismatch')
     if (b'DUE_SERVICE generation=' in raw.read_bytes())!=a.pcm_due_service:
         raise RuntimeError('linked due service selection mismatch')
+    if (b'DUE_PRIORITY_SCOPE version=' in raw.read_bytes())!=a.pcm_due_priority:
+        raise RuntimeError('linked held RX priority selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
         raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
@@ -978,7 +985,7 @@ def main():
             (out/'schedule-trace-link-audit.json').write_text(json.dumps(linked_schedule_trace(out),indent=2)+'\n')
         if a.pcm_due_service:
             from relay_budget_evidence import linked_due_service
-            (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage),indent=2)+'\n')
+            (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage,a.pcm_due_priority,out),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
@@ -1011,7 +1018,7 @@ def main():
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
-        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure),indent=2)+'\n')
+        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
@@ -1026,8 +1033,8 @@ def main():
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure),indent=2)+'\n')
-        (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly),indent=2)+'\n')
-        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly),indent=2)+'\n')
+        (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly,out),indent=2)+'\n')
+        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -1074,6 +1081,7 @@ def main():
         'pcm_schedule_trace_version':1 if a.pcm_schedule_trace else 0,
         'pcm_due_service_experiment':a.pcm_due_service,
         'pcm_due_service_stage':a.pcm_due_service_stage,
+        'pcm_due_priority_version':1 if a.pcm_due_priority else 0,
         'pcm_rx_notification_audit':a.pcm_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),

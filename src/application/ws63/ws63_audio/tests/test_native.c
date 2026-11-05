@@ -230,10 +230,15 @@ int main(void)
     assert(flow.first_generation==11 && flow.first_handle==3 && flow.first_event==7 && flow.first_length==320);
 #endif
     assert(ws63_native_iob_rx_epoch(3,11,2)==AUDIO_OK);
+    assert(ws63_native_iob_poll_budget(AUDIO_RX_SLOTS+1u)==AUDIO_E_ARGUMENT);
+    in_irq=1;assert(ws63_native_iob_poll_budget(0)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(ws63_native_iob_poll_budget(0)==AUDIO_OK && !callbacks);
+    ws63_native_stats held_stats;ws63_native_iob_stats(&held_stats);
+    assert(held_stats.used==1 && !held_stats.delivered && !held_stats.stale_rx);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==1);
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK);
-    assert(flow.dequeued==1 && flow.admitted==1 && flow.busy==1 && flow.polls==1);
+    assert(flow.dequeued==1 && flow.admitted==1 && flow.busy==1 && flow.polls==2);
     assert(flow.first_queue_us<flow.first_poll_us && flow.first_poll_us<flow.first_dequeue_us);
     assert(flow.first_admit_us==flow.first_dequeue_us && !flow.stale && !flow.last_gate);
 #endif

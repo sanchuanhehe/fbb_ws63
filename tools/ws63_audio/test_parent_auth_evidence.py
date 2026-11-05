@@ -128,14 +128,14 @@ class AuthEvidence(unittest.TestCase):
             'crypto_live': ['ws63_parent_crypto_iob_live'],
             'evt_task_gle_iob_start_cbk': ['crypto_live'],
         }
-        text = ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' jal <{callee}>\n' for callee in calls)+'\n'
+        text = ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' {i*64+j*4:x}: 000000ef jal ra,4000 <{callee}>\n' for j,callee in enumerate(calls))+'\n'
                        for i, (name,calls) in enumerate(bodies.items()))
         result = linked_iso_install(text)
         self.assertEqual(len(result['checks']), 9)
         self.assertFalse(result['full_acceptance'])
         for caller,calls in bodies.items():
             for callee in calls:
-                damaged = text.replace(f' jal <{callee}>\n', ' ret\n', 1)
+                damaged = text.replace(f'jal ra,4000 <{callee}>\n', 'ret\n', 1)
                 with self.assertRaises(RuntimeError): linked_iso_install(damaged)
                 with self.assertRaises(RuntimeError):
                     linked_iso_install(damaged+f'00004000 <foreign>:\n jal <{callee}>\n')
@@ -160,7 +160,7 @@ class AuthEvidence(unittest.TestCase):
             'audio_service_session_parent_prepare':['ws63_parent_crypto_ready'],
         }
         def render(rows):
-            return ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' jal <{callee}>\n' for callee in calls)+'\n'
+            return ''.join(f'{i*64:08x} <{name}>:\n'+''.join(f' {i*64+j*4:x}: 000000ef jal ra,4000 <{callee}>\n' for j,callee in enumerate(calls))+'\n'
                            for i,(name,calls) in enumerate(rows.items()))
         text=render(bodies)
         self.assertTrue(all(linked_secure_pcm(text)['checks'].values()))

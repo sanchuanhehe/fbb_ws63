@@ -323,7 +323,7 @@ def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):
     result['pass']=all(checks.values());return result
 
 
-def linked_iso_install(disassembly):
+def linked_iso_install(disassembly,build=None):
     """Private construction/retirement edges; never a secure-PCM verdict."""
     edges = {
         'constructor_installs_private_material': ('evt_task_gle_iob_init_sed', 'ws63_parent_crypto_install_iob'),
@@ -339,13 +339,16 @@ def linked_iso_install(disassembly):
     bodies = re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', disassembly, re.M | re.S)
     checks = {key: sum(name == caller and '<'+callee+'>' in code for name, code in bodies) == 1
               for key, (caller, callee) in edges.items()}
+    from relay_budget_evidence import linked_channel_edge
+    reaper=linked_channel_edge(disassembly,'ws63_native_iob_reap_configured',build)
+    checks['host_reaps_private_installation']=reaper['pass_']
     if not all(checks.values()):
         raise RuntimeError('Private ISO installation link audit failed: '+repr(checks))
     return {'scope': 'linked private constructor/retirement only; no secure profile, scheduling or RF acceptance',
-            'checks': checks, 'full_acceptance': False}
+            'checks': checks, 'reaper_path':reaper,'full_acceptance': False}
 
 
-def linked_secure_pcm(disassembly):
+def linked_secure_pcm(disassembly,build=None):
     """Explicit experimental path; no inference from a profile name alone."""
     edges={
         'g_identity':('send_proposal','ws63_parent_crypto_reserve_iob'),
@@ -371,9 +374,13 @@ def linked_secure_pcm(disassembly):
     bodies=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
     checks={label:sum(name==caller and '<'+callee+'>' in code for name,code in bodies)==1
             for label,(caller,callee) in edges.items()}
+    from relay_budget_evidence import linked_channel_edge
+    paths={label:linked_channel_edge(disassembly,target,build) for label,target in
+        (('live_budget','ws63_native_iob_translate_owned'),('owned_constructor','ws63_native_iob_start_owned'))}
+    checks.update({label:path['pass_'] for label,path in paths.items()})
     prepare=[code for name,code in bodies if name=='audio_service_session_parent_prepare']
     checks['no_unimplemented_protected_parent_update']=(len(prepare)==1 and
         '<ws63_parent_update_begin>' not in prepare[0] and '<ws63_parent_crypto_ready>' in prepare[0])
     if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
     return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
-            'checks':checks,'full_acceptance':False}
+            'checks':checks,'channel_paths':paths,'full_acceptance':False}
