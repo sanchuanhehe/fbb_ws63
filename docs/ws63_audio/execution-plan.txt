@@ -1,3 +1,12 @@
+2026-11-06 TX失败归因修订：v0 expired11中CLOCK10/SELECT1及返回OFF CLOCK11，
+不能统称SDU期限已过。新增真实sent结果CLOCK_SAMPLE，仅未过SDU deadline的CLOCK
+预算超时；原始TIMEOUT和阶段保留，恰好/已过deadline仍TIMEOUT，不重试/换组/延长。
+默认235/大池236 ASan+UBSan、工具206、两SDK r2与清单通过；SRAM比OFF增8B，
+submit局部帧144→160B。尚未烧录，新硬件未测，设备仍G305/T301旧OFF正常静止。
+原FAIL/正式交付/补零和旧计数保留，详tx-admission-results.md。接续两角色真实分类/回收
+与PCM验证，再拆Host内跨目标/真正等待及原生RX；可靠响应/时钟/持有界、业务AUTO/
+0x25-26正常更新/多SDU/恢复/安全/SLE/长测和M0～M5/stereo5ms/30ms继续ACTIVE。
+
 2026-11-06 e70f722b提交唤醒消重已两角色ON、重复ON、返回OFF真机验证，仍默认关闭。
 每轮源实际59.989～60.030秒、观察约100秒；三轮ON正式35819/消费35792、原生TX安全
 收回36000，另11次公开下交前过期。所列资源0/credit2，阶段栈最高3620/8192、overflow0，

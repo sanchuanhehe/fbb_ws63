@@ -1,3 +1,17 @@
+TX admission result semantics v1
+--------------------------------
+Service-timing builds now declare pcm_tx_rejection_semantics_version=1; no new
+mode/CLI switch. CLOCK-stage TIMEOUT before the separately observed SDU deadline
+becomes real sent(CLOCK_SAMPLE), counted as tx_failed; raw_result remains -8.
+At/past that deadline stays TIMEOUT. No retry, retarget, resource or RF changes.
+The existing PHY rejection observer checks versioned stage/raw/public results,
+public failed/expired lower bounds and the unchanged conditional SELECT model.
+Legacy missing version=0 is replayable; mixed/unknown versions are rejected.
+Use existing test_host, build_audio, phy_evidence and verify_evidence commands;
+offline/build commands do not modify devices. serial_flash/control_campaign DO
+flash/reset/run devices. Exact arguments, output schema and validation limits:
+docs/ws63_audio/tx-admission-results.md. Original failure logs stay in artifacts.
+
 Submission wake drain comparison (default OFF)
 ----------------------------------------------
 build_audio.py --pcm-submit-drain requires the before-source comparison chain.

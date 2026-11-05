@@ -34,6 +34,7 @@ static unsigned rejection_code(audio_result result)
     case AUDIO_E_SECURITY:return WS63_REJECT_SECURITY;case AUDIO_E_CONTEXT:return WS63_REJECT_CONTEXT;
     case AUDIO_E_ARGUMENT:return WS63_REJECT_ARGUMENT;case AUDIO_E_UNSUPPORTED:return WS63_REJECT_UNSUPPORTED;
     case AUDIO_E_DATA:return WS63_REJECT_DATA;case AUDIO_E_RESOURCE:return WS63_REJECT_RESOURCE;
+    case AUDIO_E_CLOCK_SAMPLE:return WS63_REJECT_CLOCK_SAMPLE;
     default:return WS63_REJECT_OTHER;
     }
 }
@@ -75,6 +76,13 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         ws63_native_tx_window window={s->choice.counter,s->choice.after_us,s->choice.through_us,1};
         r=ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
     }
+    audio_result raw_result=r;
+    /* Only this stage has exhausted a LOCAL acquisition budget. The SDU has
+     * not reached native submit_window, so calling it SDU expiry is false.
+     * Preserve the original result; do not retry, shift a window or alter any
+     * resource/credit ownership. Other TIMEOUT sources remain unchanged. */
+    if(stage==WS63_REJECT_CLOCK && r==AUDIO_E_TIMEOUT && generated && observed>=generated && observed<deadline)
+        r=AUDIO_E_CLOCK_SAMPLE;
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
         if(s->tx_used<4) {
@@ -87,7 +95,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         if(s->rejection_used<4) {
             ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
-            p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;
+            p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
             if(flags&1u){p->current=current.counter;p->group_ticks=current.group_ticks;}
             if(flags&2u)p->clock=s->clock;

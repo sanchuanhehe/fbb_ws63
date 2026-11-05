@@ -652,25 +652,32 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
-def rejection_observation(data,generation,stream,role,wire):
+def rejection_observation(data,generation,stream,role,wire,revision=0):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
+    if type(revision) is not int or revision not in (0,1):raise ValueError('explicit TX rejection semantics revision required')
+    reasons=dict(REASONS,clock_sample=-15) if revision else REASONS
     fields='generation source_generation group clock select publish busy credit queue state expired stale security context argument unsupported data resource other samples capacity irq'
+    if revision:fields+=' version clock_sample'
     scope=_row(data,'SERVICE_REJECT_SCOPE',fields,'PCM')
     total=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation attempts accepted rejected irq','PCM')
     target=_row(data,'TX_TARGET_SCOPE','generation waits missed rejected irq','PCM')
+    public=_row(data,'TX_OUTCOME','completed unconfirmed expired cancelled failed irq','PCM') if revision else None
     checks={'owned_balanced_scope':bool(scope and total and target and
         scope['generation']==total['generation']==target['generation']==generation and scope['source_generation']==total['source_generation']==stream and
         scope['irq']==total['irq']==target['irq']==0 and scope['capacity']==4 and
-        all(0<=scope[k]<2**32 for k in fields.split()) and total['rejected']==sum(scope[k] for k in ('group','clock','select','publish'))==sum(scope[k] for k in (*REASONS,'other')) and
+        (scope.get('version')==1 and scope['clock_sample']<=scope['clock'] if revision else 'version' not in scope and 'clock_sample' not in scope) and
+        all(0<=scope[k]<2**32 for k in fields.split()) and total['rejected']==sum(scope[k] for k in ('group','clock','select','publish'))==sum(scope[k] for k in (*reasons,'other')) and
         total['attempts']==total['accepted']+total['rejected'] and scope['samples']==min(4,total['rejected'])),'bounded_rows':False,'valid_partial_snapshots':False,'select_results_recomputed':False,'sampled_reason_totals':False}
+    if revision:checks['public_failure_class_partition']=bool(scope and public and public['irq']==0 and
+        all(0<=v<2**32 for v in public.values()) and public['failed']>=scope['clock_sample'] and public['expired']>=scope['expired'])
     samples=[];errors=[];records={}
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
     checks['explicit_conditional_profile']=(instant<2**30 and g==80 and (bits>>120)&0xffffff==8000 and
         (bits>>144)&0xffffff==6000 and (bits>>264)&0xfffff==10000 and (bits>>284)&0xfffff==10000 and
         all((bits>>offset)&mask==1 for offset,mask in ((344,15),(348,15),(416,255),(424,255))))
     try:
-        parsed=rows(data,'SERVICE_REJECT','slot generation source_generation ticket stage flags result current group_ticks observed_us finished_us generated_us deadline_us target after_us through_us irq')
+        parsed=rows(data,'SERVICE_REJECT','slot generation source_generation ticket stage flags result current group_ticks observed_us finished_us generated_us deadline_us target after_us through_us irq'+(' raw_result' if revision else ''))
         captures=rows(data,'SERVICE_REJECT_CAPTURE','slot generation before_us after_us local remote fine irq')
         refs=rows(data,'SERVICE_REJECT_REFERENCE','slot generation owner sequence event remote local fine interval observed_us role irq')
         records=dict(rejections=parsed,captures=captures,references=refs)
@@ -680,7 +687,7 @@ def rejection_observation(data,generation,stream,role,wire):
         snapshots=prediction=True
         stage_counts=Counter(v['stage'] for v in parsed);codes=Counter(v['result'] for v in parsed)
         checks['sampled_reason_totals']=bool(scope and all(scope[k]>=stage_counts[i] for i,k in enumerate(('group','clock','select','publish'))) and
-            all(scope[k]>=codes[value] for k,value in REASONS.items()) and scope['other']>=sum(n for c,n in codes.items() if c not in REASONS.values()))
+            all(scope[k]>=codes[value] for k,value in reasons.items()) and scope['other']>=sum(n for c,n in codes.items() if c not in reasons.values()))
         cm={v['slot']:v for v in captures};rm={v['slot']:v for v in refs}
         for v in parsed:
             flags=v['flags'];stage=v['stage']
@@ -690,7 +697,14 @@ def rejection_observation(data,generation,stream,role,wire):
                 0<v['generated_us']<=v['observed_us']<=v['finished_us']<2**64 and v['generated_us']<v['deadline_us']<2**64 and
                 (0<=v['current']<2**39 and v['group_ticks']==g if flags&1 else v['current']==v['group_ticks']==0) and
                 (0<=v['target']<2**39 and v['after_us']<v['through_us'] if flags&4 else v['target']==v['after_us']==v['through_us']==0))
+            if revision:
+                snapshots &= (v['raw_result']==-8 and stage==1 and v['observed_us']<v['deadline_us'] if v['result']==-15 else
+                    v['raw_result']==v['result'] and (v['observed_us']>=v['deadline_us'] if stage==1 and v['result']==-8 else True))
+            else:snapshots &= 'raw_result' not in v and v['result']!=-15
             item=dict(ticket=v['ticket'],stage=stage,result=v['result'],snapshot_flags=flags)
+            if revision:item['raw_result']=v['raw_result']
+            item['local_clock_acquisition_timeout']=(stage==1 and (v['raw_result'] if revision else v['result'])==-8)
+            item['public_sdu_deadline_observed']=(v['observed_us']>=v['deadline_us'])
             if flags&2:
                 c,r=cm[v['slot']],rm[v['slot']]
                 snapshots &= c['generation']==r['generation']==r['owner']==generation and c['irq']==r['irq']==0 and r['role']==role and c['after_us']<=v['observed_us'] and v['observed_us']-c['after_us']<=100000
@@ -710,7 +724,7 @@ def rejection_observation(data,generation,stream,role,wire):
         checks.update(valid_partial_snapshots=snapshots,select_results_recomputed=prediction)
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
-        observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,records=records,
+        semantics_revision=revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)
 
 

@@ -32,6 +32,17 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_tx_rejection_semantics_requires_paired_typed_timing(self):
+        from test_wake_budget_evidence import selected_build
+        old=selected_build();new=dict(old,pcm_tx_rejection_semantics_version=1)
+        self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        self.assertEqual(campaign_profile({'g':old,'t':dict(old)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'g':new,'t':old})
+        for value in (True,False,-1,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'g':new,'t':dict(new,pcm_tx_rejection_semantics_version=value)})
+        bad=dict(new,pcm_service_timing_experiment=False)
+        with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_time_observation_revision_requires_typed_pair_and_pcm(self):
         b=dict(high_pcm_build(),pcm_time_observation_version=1)
         self.assertEqual(campaign_profile({'g':b,'t':b}),(10000,1440,False))

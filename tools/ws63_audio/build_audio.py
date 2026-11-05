@@ -914,7 +914,9 @@ def main():
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
-           (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=')):
+           (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=',
+            b'other=%u clock_sample=%u version=1 samples=%u capacity=4 irq=0',
+            b'result=%d raw_result=%d current=%llu group_ticks=')):
         raise RuntimeError('linked bounded wake/rejection audit selection mismatch')
     if (b'pcm_secure=1 scope=encrypted-PCM-candidate' in raw.read_bytes())!=a.pcm_secure:
         raise RuntimeError('linked secure PCM policy mismatch')
@@ -1120,6 +1122,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
+        'pcm_tx_rejection_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_session_audit':a.pcm_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':a.pcm_session,

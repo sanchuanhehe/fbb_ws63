@@ -114,6 +114,34 @@ int main(void)
             assert(s.timing.rejection[i].finished_us>=s.timing.rejection[i].observed_us);
         }
         assert(s.timing.reject_code[WS63_REJECT_EXPIRED]==1 && s.timing.reject_code[WS63_REJECT_CREDIT]==1);
+        /* Clock acquisition has its own local budget. With almost100ms SDU
+         * budget remaining it must not report SDU expiry or invoke publish.
+         * The four original failures stay frozen; no retry/group shift. */
+        static ws63_service_timing clock_trial;
+        memset(&clock_trial,0,sizeof(clock_trial));
+        ws63_native_tx_window before_window=saved_window;
+        rx_task_result=AUDIO_E_TIMEOUT;
+        assert(ws63_service_timing_submit(&clock_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
+            1,77,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_CLOCK_SAMPLE);
+        assert(clock_trial.tx_attempts==1 && !clock_trial.tx_accepted && clock_trial.tx_rejected==1 &&
+            clock_trial.reject_stage[WS63_REJECT_CLOCK]==1 &&
+            clock_trial.reject_code[WS63_REJECT_CLOCK_SAMPLE]==1 && !clock_trial.reject_code[WS63_REJECT_EXPIRED]);
+        assert(clock_trial.rejection_used==1 && clock_trial.rejection[0].flags==1 &&
+            clock_trial.rejection[0].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[0].result==AUDIO_E_CLOCK_SAMPLE &&
+            !memcmp(&saved_window,&before_window,sizeof(saved_window)));
+        rx_task_result=AUDIO_E_STALE;
+        assert(ws63_service_timing_submit(&clock_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
+            1,78,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_STALE);
+        assert(clock_trial.rejection[1].raw_result==AUDIO_E_STALE && clock_trial.rejection[1].result==AUDIO_E_STALE);
+        /* Equality/past the separately observed SDU deadline stays expiry. */
+        rx_task_result=AUDIO_E_TIMEOUT;
+        for(unsigned past=0;past<2;past++)
+            assert(ws63_service_timing_submit(&clock_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
+                1,79+past,pcm,sizeof(pcm),now-100,now-past)==AUDIO_E_TIMEOUT);
+        assert(clock_trial.reject_code[WS63_REJECT_CLOCK_SAMPLE]==1 && clock_trial.reject_code[WS63_REJECT_EXPIRED]==2 &&
+            clock_trial.rejection[2].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[2].result==AUDIO_E_TIMEOUT &&
+            clock_trial.rejection[3].raw_result==AUDIO_E_TIMEOUT && clock_trial.rejection[3].result==AUDIO_E_TIMEOUT &&
+            !memcmp(&saved_window,&before_window,sizeof(saved_window)));
         now+=10000;capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
         ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,
             .metadata_valid=1,.status=0x8000,.length=1440,.native_base=5,.native_event=5};

@@ -148,6 +148,7 @@ def main():
                       'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),
                       'native_reference_precheck_version':m.get('native_reference_precheck_version',0),
                       'pcm_delivery_semantics_version':m.get('pcm_delivery_semantics_version',0),
+                      'pcm_tx_rejection_semantics_version':m.get('pcm_tx_rejection_semantics_version',0),
                       'pcm_rx_notification_audit':m.get('pcm_rx_notification_audit',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),

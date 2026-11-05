@@ -39,7 +39,10 @@ typedef enum {
     AUDIO_E_CONTEXT = -12, AUDIO_E_RESOURCE = -13,
     /* TX buffer is no longer borrowed, but backend cannot certify air outcome.
      * Neither success nor deadline expiry; never proof of peer delivery. */
-    AUDIO_E_TX_UNCONFIRMED = -14
+    AUDIO_E_TX_UNCONFIRMED = -14,
+    /* Local radio/task clock capture exhausted its acquisition budget before
+     * native SDU acceptance. Not SDU expiry or an air result; no retry implied. */
+    AUDIO_E_CLOCK_SAMPLE = -15
 } audio_result;
 
 typedef enum {
@@ -189,7 +192,10 @@ typedef struct {
     /* Task-only retirement notification: credit and owned copy are reusable.
      * AUDIO_OK is backend-certified TX completion, not peer application RX.
      * TX_UNCONFIRMED means safe retirement with unknown air outcome; callers
-     * must not treat it as success, TIMEOUT, or permission for a late retry. */
+     * must not treat it as success, TIMEOUT, or permission for a late retry.
+     * CLOCK_SAMPLE is local pre-native admission failure, counted in tx_failed,
+     * not tx_expired. Its copy/credit can be reclaimed because no native
+     * reference was accepted, not because a transmission completed. */
     void (*sent)(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result);
     /* missing=1 means synthesized zero samples, never successful reception. */
     void (*consume)(void *user, const uint8_t *pcm, uint16_t length,

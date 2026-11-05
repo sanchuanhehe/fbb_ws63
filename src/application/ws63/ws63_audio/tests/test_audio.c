@@ -934,7 +934,7 @@ static void test_control_deadline_publication(void)
 
 static void test_backend_rejection_has_one_public_completion(void)
 {
-    const audio_result errors[]={AUDIO_E_TIMEOUT,AUDIO_E_DATA,AUDIO_E_NO_CREDIT,AUDIO_E_QUEUE_FULL,AUDIO_E_STATE};
+    const audio_result errors[]={AUDIO_E_TIMEOUT,AUDIO_E_CLOCK_SAMPLE,AUDIO_E_DATA,AUDIO_E_NO_CREDIT,AUDIO_E_QUEUE_FULL,AUDIO_E_STATE};
     for(unsigned n=0;n<sizeof(errors)/sizeof(errors[0]);n++) {
         fixture f;init(&f,2);start(&f,10000);audio_stream_handle tx,rx;
         assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);

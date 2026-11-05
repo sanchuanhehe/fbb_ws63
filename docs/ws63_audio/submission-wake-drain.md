@@ -113,6 +113,11 @@ packet success，但新审核器只认直接FSM调用，拒绝了本工程原有
 
 ## e70f722b 两角色、重复ON及返回OFF硬件结果
 
+后续语义审计纠正：下文“公开下交前过期”是v0 tx_expired计数的历史简称，不能据此
+断定SDU deadline已过。重复ON T301的11次分别为CLOCK10/SELECT1，返回OFF的11次
+全部CLOCK；原始接口码均TIMEOUT。CLOCK采样失败不等同SDU期限或空口结果，参见
+tx-admission-results.md的新真实接口分类；本节旧计数/固件/失败保留，不作追溯改写。
+
 2026-11-06，软件e70f722bf16640d5333b43981066ca47fcdee13b。四轮已全部结束，当前
 设备为G305/T301 OFF，正常STOP/RELEASE后静止。**默认继续关闭**；机制触发、资源账
 成立，但尚无稳定交付/时限收益或可靠响应界，不给业务planner增加PROOF_SERVICE。

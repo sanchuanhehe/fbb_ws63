@@ -365,6 +365,56 @@ class WakeBudget(unittest.TestCase):
             self.assertTrue(r['observation_pass'],r);self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
             self.assertTrue(all(v['predicted_result']==-8 for v in r['samples']))
 
+    def test_clock_acquisition_failure_is_not_sdu_expiry(self):
+        for role in (0,1):
+            raw,wire=reject_fixture(role);parts=[]
+            for row in raw.splitlines():
+                if b'SERVICE_REJECT_SCOPE ' in row:
+                    row=row.replace(b'clock=0',b'clock=1').replace(b'select=4',b'select=3').replace(b'expired=4',b'expired=3')
+                    row+=b' version=1 clock_sample=1'
+                if b'SERVICE_REJECT ' in row:
+                    row+=b' raw_result=-8'
+                    if b'slot=0 ' in row:
+                        row=row.replace(b'stage=2',b'stage=1').replace(b'flags=3',b'flags=1').replace(b'result=-8 current=',b'result=-15 current=')
+                if (b'SERVICE_REJECT_CAPTURE slot=0 ' in row or b'SERVICE_REJECT_REFERENCE slot=0 ' in row):continue
+                parts.append(row)
+            raw=b'\n'.join(parts)+b'\n'+line('TX_OUTCOME',completed=0,unconfirmed=296,expired=3,cancelled=0,failed=1,irq=0).encode()
+            result=rejection_observation(raw,7,19,role,wire,1)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertTrue(result['samples'][0]['local_clock_acquisition_timeout'])
+            self.assertEqual(result['samples'][0]['raw_result'],-8)
+            self.assertEqual(result['samples'][0]['result'],-15)
+            self.assertTrue(all(r['predicted_result']==-8 for r in result['samples'][1:]))
+            self.assertFalse(result['samples'][0]['public_sdu_deadline_observed'])
+            for past in (0,1):
+                deadline=str(9999510-past).encode()
+                both=raw.replace(b'deadline_us=10097500',b'deadline_us='+deadline,1).replace(b'result=-15 current=',b'result=-8 current=',1)
+                both=both.replace(b'clock_sample=1',b'clock_sample=0').replace(b'expired=3',b'expired=4').replace(b'failed=1',b'failed=0')
+                r=rejection_observation(both,7,19,role,wire,1)
+                self.assertTrue(r['observation_pass'],r)
+                self.assertTrue(r['samples'][0]['local_clock_acquisition_timeout'])
+                self.assertTrue(r['samples'][0]['public_sdu_deadline_observed'])
+            self.assertFalse(rejection_observation(raw,7,19,role,wire,0)['observation_pass'])
+            for old,new in ((b'clock_sample=1',b'clock_sample=2'),(b'raw_result=-8',b'raw_result=-7'),
+                (b'version=1',b'version=2'),(b'stage=1',b'stage=2'),(b'result=-15 current=',b'result=-8 current='),
+                (b'failed=1',b'failed=0'),(b'expired=3 cancelled=',b'expired=2 cancelled=')):
+                self.assertIn(old,raw)
+                self.assertFalse(rejection_observation(raw.replace(old,new,1),7,19,role,wire,1)['observation_pass'],old)
+            for rev in (True,False,2,-1,'1',None):
+                with self.assertRaises(ValueError):rejection_observation(raw,7,19,role,wire,rev)
+
+    def test_new_rejection_revision_requires_raw_fields_even_without_clock_error(self):
+        raw,wire=reject_fixture()
+        self.assertFalse(rejection_observation(raw,7,19,0,wire,1)['observation_pass'])
+        rows=[]
+        for row in raw.splitlines():
+            if b'SERVICE_REJECT_SCOPE ' in row:row+=b' version=1 clock_sample=0'
+            if b'SERVICE_REJECT ' in row:row+=b' raw_result=-8'
+            rows.append(row)
+        new=b'\n'.join(rows)+b'\n'+line('TX_OUTCOME',completed=0,unconfirmed=296,expired=4,cancelled=0,failed=0,irq=0).encode()
+        self.assertTrue(rejection_observation(new,7,19,0,wire,1)['observation_pass'])
+        self.assertFalse(rejection_observation(new.replace(b'raw_result=-8',b'raw_result=-11',1),7,19,0,wire,1)['observation_pass'])
+
     def test_rejection_scope_partial_snapshot_or_clock_mismatch_rejected(self):
         raw,wire=reject_fixture()
         for old,new in [(b'expired=4',b'expired=3'),(b'select=4',b'select=3'),(b'flags=3',b'flags=7'),

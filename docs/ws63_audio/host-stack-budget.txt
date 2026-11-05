@@ -1,3 +1,11 @@
+2026-11-06 TX本地准入语义v1软件r2：组件SRAM149177B/RW149149B，比同配置OFF增8B
+固定元数据，无新载荷池/任务；代码RO196506/196628B另账。所选OPEN2720/构造2880B
+不变，service_timing_submit入口144→160B、quiet rejection printer96B不变；仅所选/
+局部栈预算，未知ROM/间接/上下文另列，不能相加为峰值。235/236模型、206工具及两SDK
+通过，新固件尚未烧录/水位未测。原FAIL及CLOCK/窗口TIMEOUT分账不因分类而通过。
+厂商/padding/堆/任务栈/EM仍独立分账；详tx-admission-results.md及stack-tx-clock-class-*
+node1/node2-20261106-r2。原首版及错误输出参数拒绝日志保留，不作为最终审计。
+
 2026-11-06 e70f722b submit-drain三轮ON（两角色+重复）阶段栈峰最高3620/8192B，
 返回OFF3604/8192B；含配置/OPEN/START/稳态/STOP/RELEASE，overflow0，仅正常短测，
 不覆盖所有ROM/IRQ/上下文/安全异常/恢复。ON SRAM149225B/RW149197B、OFF149169B/

@@ -146,6 +146,10 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching typed periodic delivery semantics revision required')
     if delivery[0] and not all(b.get('pcm_service_timing_experiment') is True for b in expected.values()):
         raise ValueError('periodic delivery metadata requires explicit service timing')
+    tx_reason=[b.get('pcm_tx_rejection_semantics_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in tx_reason) or len(set(tx_reason))!=1 or
+        tx_reason[0] and not all(b.get('pcm_service_timing_experiment') is True for b in expected.values())):
+        raise ValueError('matching typed TX rejection semantics require explicit service timing')
     receive=[b.get('pcm_receive_budget_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in receive) or len(set(receive))!=1:
         raise ValueError('matching explicit receive budget revisions required')

@@ -845,8 +845,8 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
-    osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
-        slot,channel.generation,p->source_generation,p->ticket,p->stage,p->flags,p->result,
+    osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d raw_result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,p->stage,p->flags,p->result,p->raw_result,
         (unsigned long long)p->current,p->group_ticks,(unsigned long long)p->observed_us,
         (unsigned long long)p->finished_us,(unsigned long long)p->generated_us,(unsigned long long)p->deadline_us,
         (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us);
@@ -1022,11 +1022,11 @@ static __attribute__((noinline)) void service_timing_report(void)
             i,channel.generation,channel.rx.stream.generation,channel.rx_epoch,(unsigned long long)r->sample[i].group,
             (unsigned long long)r->sample[i].delivery,(unsigned long long)r->sample[i].deadline,
             (unsigned long long)r->sample[i].observed,r->sample[i].length,r->sample[i].status);
-    osal_printk("[AUDIOPCM] SERVICE_REJECT_SCOPE generation=%u source_generation=%u group=%u clock=%u select=%u publish=%u busy=%u credit=%u queue=%u state=%u expired=%u stale=%u security=%u context=%u argument=%u unsupported=%u data=%u resource=%u other=%u samples=%u capacity=4 irq=0\r\n",
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_SCOPE generation=%u source_generation=%u group=%u clock=%u select=%u publish=%u busy=%u credit=%u queue=%u state=%u expired=%u stale=%u security=%u context=%u argument=%u unsupported=%u data=%u resource=%u other=%u clock_sample=%u version=1 samples=%u capacity=4 irq=0\r\n",
         channel.generation,t->source_generation,t->reject_stage[0],t->reject_stage[1],t->reject_stage[2],t->reject_stage[3],
         t->reject_code[0],t->reject_code[1],t->reject_code[2],t->reject_code[3],t->reject_code[4],t->reject_code[5],
         t->reject_code[6],t->reject_code[7],t->reject_code[8],t->reject_code[9],t->reject_code[10],t->reject_code[11],
-        t->reject_code[12],t->rejection_used);
+        t->reject_code[WS63_REJECT_OTHER],t->reject_code[WS63_REJECT_CLOCK_SAMPLE],t->rejection_used);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
     service_wake_report();
 #ifdef WS63_AUDIO_PCM_R1_FAILURES

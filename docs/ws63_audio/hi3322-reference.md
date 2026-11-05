@@ -944,3 +944,8 @@ submission原因清位及空旧wake跳过均触发，正常资源0/credit2。但
 TX仍UNCONFIRMED。具体源码/固件/原始日志/两处分布/反例和复现见submission-wake-drain.md
 及submit-drain-hardware-evidence-20261106-r1。此为WS63直接实验，不是新Hi3322/3372
 硬件或静态字段语义证据；继续保留参考分层与本机独立验证的边界。
+
+2026-11-06 本机准入边界修订：CLOCK采样TIMEOUT在原生SDU接受前，不套用Hi3322
+DONE/flush/资源退休解释；本机新增CLOCK_SAMPLE真实应用结果及原始码/SDU deadline
+分账。Hi3322仍仅提供提交、退休、空口结果分层参考，未移植其时钟/字段ABI。实现、
+原v0 expired解释纠正、主机/SDK及未测边界见tx-admission-results.md；不宣称质量改善。
