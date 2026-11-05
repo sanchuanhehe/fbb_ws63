@@ -713,12 +713,23 @@ static __attribute__((noinline)) void source_job_report(void)
         r,s->parent,s->generation,s->budget_us,s->marks,s->completed,s->overrun,s->rejected,s->clock_errors,
         s->samples,s->saturated,s->setup_result,(unsigned long long)s->max_job_us,(unsigned long long)s->max_callback_us);
     if(r!=AUDIO_OK)return;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    osal_printk("[AUDIOPCM] SOURCE_POST_SCOPE version=1 parent=%u generation=%u attempts=%u submit_returns=%u flush_returns=%u invalid=%u max_generation_us=%llu max_submit_us=%llu max_before_flush_us=%llu max_flush_us=%llu irq=0\r\n",
+        s->parent,s->generation,s->phase_attempts,s->phase_submitted,s->phase_flushed,s->phase_invalid,
+        (unsigned long long)s->max_generation_us,(unsigned long long)s->max_submit_us,(unsigned long long)s->max_before_flush_us,(unsigned long long)s->max_flush_us);
+#endif
     for(unsigned i=0;i<s->samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
         r=ws63_native_work_source_read(i,&source_job_stats,&source_job_row);if(r!=AUDIO_OK)break;
         const ws63_source_job_sample *p=&source_job_row;
         osal_printk("[AUDIOPCM] SOURCE_JOB_SAMPLE slot=%u parent=%u generation=%u index=%u ticket=%u post=%u due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u result=%d irq=0\r\n",
             i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)p->due_us,
             (unsigned long long)p->generated_us,(unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us,p->valid,p->result);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        osal_printk("[AUDIOPCM] SOURCE_POST_SAMPLE version=1 slot=%u parent=%u generation=%u post=%u index=%u ticket=%u mask=%u generation_enter_us=%llu submit_enter_us=%llu submitted_us=%llu flush_enter_us=%llu flush_return_us=%llu flush_result=%d irq=0\r\n",
+            i,p->parent,p->generation,p->post,p->index,p->ticket,p->phase_mask,(unsigned long long)p->generation_enter_us,
+            (unsigned long long)p->submit_enter_us,(unsigned long long)p->submitted_us,
+            (unsigned long long)p->flush_enter_us,(unsigned long long)p->flush_return_us,p->flush_result);
+#endif
     }
 }
 #endif
@@ -797,6 +808,15 @@ static __attribute__((noinline)) void r1_failure_report(void)
             i,p->host_result,(unsigned long long)h->captured_us,h->post,h->running,h->pending,h->dirty,
             (unsigned long long)h->enqueue_begin_us,(unsigned long long)h->enqueue_end_us,
             (unsigned long long)h->host_enter_us,h->previous_post,(unsigned long long)h->previous_exit_us);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        const ws63_source_job_sample *j=&h->source;
+        osal_printk("[AUDIOPCM] R1_SOURCE_POST version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u mask=%u due_us=%llu generation_enter_us=%llu generated_us=%llu submit_enter_us=%llu submitted_us=%llu flush_enter_us=%llu flush_return_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u submit_result=%d flush_result=%d irq=0\r\n",
+            i,h->post,h->source_kind,j->post,j->parent,j->generation,j->index,j->ticket,j->phase_mask,
+            (unsigned long long)j->due_us,(unsigned long long)j->generation_enter_us,(unsigned long long)j->generated_us,
+            (unsigned long long)j->submit_enter_us,(unsigned long long)j->submitted_us,
+            (unsigned long long)j->flush_enter_us,(unsigned long long)j->flush_return_us,
+            (unsigned long long)j->host_enter_us,(unsigned long long)j->host_exit_us,j->valid,j->result,j->flush_result);
+#endif
         const ws63_deadline_snapshot *d=&p->timer;
         osal_printk("[AUDIOPCM] R1_FAILURE_TIMER slot=%u result=%d generation=%u token=%u active=%u armed=%u fault=%u due_us=%llu armed_us=%llu fire_generation=%u fire_token=%u fire_due_us=%llu fire_us=%llu irq=0\r\n",
             i,p->timer_result,d->generation,d->token,d->active,d->armed,d->fault,(unsigned long long)d->due_us,

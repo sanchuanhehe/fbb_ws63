@@ -186,6 +186,9 @@ def campaign_profile(expected,peer_reset=False):
     r1_failures=[b.get('pcm_r1_failures_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in r1_failures) or r1_failures[0]!=r1_failures[1] or r1_failures[0] and not all(source_jobs):
         raise ValueError('matching explicit R1 failure snapshots require actual Host job observation')
+    post_phase=[b.get('pcm_post_phase_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in post_phase) or post_phase[0]!=post_phase[1] or post_phase[0] and not all(r1_failures):
+        raise ValueError('matching typed post-phase observations require owned R1/source jobs')
     relay=[b.get('pcm_relay_budget_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in relay) or relay[0]!=relay[1] or relay[0] and not all(r1_failures):
         raise ValueError('matching explicit relay budget observations require R1 failure snapshots')

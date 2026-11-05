@@ -10,6 +10,9 @@
 #if defined(WS63_AUDIO_PCM_R1_FAILURES) && !defined(WS63_AUDIO_PCM_SOURCE_JOBS)
 #error "R1 failure snapshots require actual Host/source job observation"
 #endif
+#if defined(WS63_AUDIO_PCM_POST_PHASES) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
+#error "Post phase observations require owned source jobs and frozen R1 failures"
+#endif
 /* Single coalesced work item. configure/kick/stop are task-only; callback runs
  * on native Host FSM, never on the caller or an ISR. user must remain alive
  * until stop returns OK. The native queue may allocate. It also drives source,
@@ -64,11 +67,20 @@ typedef struct {
     uint64_t due_us,generated_us,host_enter_us,host_exit_us;
     uint32_t parent,generation,index,ticket,post,valid;
     audio_result result;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint64_t generation_enter_us,submit_enter_us,submitted_us,flush_enter_us,flush_return_us;
+    uint32_t phase_mask; /* 0=no public API call,1=submit returned,3=flush entered,7=flush returned */
+    audio_result flush_result;
+#endif
 } ws63_source_job_sample;
 typedef struct {
     uint32_t parent,generation,budget_us,marks,completed,overrun,rejected,clock_errors,samples,saturated;
     audio_result setup_result;
     uint64_t max_job_us,max_callback_us;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint32_t phase_attempts,phase_submitted,phase_flushed,phase_invalid;
+    uint64_t max_generation_us,max_submit_us,max_before_flush_us,max_flush_us;
+#endif
 } ws63_source_job_stats;
 /* Task metadata only, on the currently executing registered Host callback.
  * Scope is parent+stream, monotonically renewed; same-scope calls never reset
@@ -81,11 +93,28 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
 audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
     uint64_t due_us,uint64_t generated_us,audio_result result);
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+/* Only the currently executing owning Host post and its marked source may
+ * bracket synchronous public->native dispatch. No retry/notify or data result
+ * change. Each accepted boundary adds one bounded TCXO read. BUSY means this
+ * post generated no source; STATE means duplicate/out-of-order instrumentation. */
+audio_result ws63_native_work_flush_begin(void);
+audio_result ws63_native_work_flush_end(audio_result result);
+/* Record already sampled boundaries AFTER public submission. `called` is
+ * independent of clock validity: a zero failed sample must not mean skipped.
+ * No extra clock read; a skipped API requires submit_enter0 and called0. */
+audio_result ws63_native_work_source_inputs(uint32_t parent,uint32_t generation,uint32_t index,
+    uint64_t generation_enter,uint64_t submit_enter,int called);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 typedef struct {
     uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;
     uint32_t post,previous_post,running,pending,dirty;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint32_t source_kind; /* 0=unknown,1=current marked,2=exact previous returned post */
+    ws63_source_job_sample source; /* never an arbitrary old source or a future post */
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     uint64_t wait_begin_us,wait_return_us;
     uint32_t wait_sequence,relay_tid,relay_priority,host_priority;

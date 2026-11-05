@@ -278,6 +278,149 @@ def source_job_observation(data,parent,stream):
         physical_bound_verified=False,full_acceptance=False)
 
 
+def linked_post_phases(assembly,build=None):
+    names=('ws63_audio_control_poll','pcm_endpoint_poll_owned','ws63_native_work_source_mark',
+        'ws63_native_work_source_inputs','ws63_native_work_flush_begin','ws63_native_work_flush_end',
+        'source_phase_finish','source_host_leave','ws63_native_work_snapshot')
+    selected=None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        selected=selected_functions(image_layout(build),assembly,names)
+        bodies={k:v['instructions'] for k,v in selected.items()}
+    else:bodies={k:_body(assembly,k) for k in names}
+    control=bodies['ws63_audio_control_poll'];positions=[_sites(control,n) for n in
+        ('ws63_native_work_flush_begin','audio_ws63_host_flush_submissions','ws63_native_work_flush_end')]
+    edge=lambda a,b:bool(_sites(bodies[a],b))
+    clocks=lambda n:len(_sites(bodies[n],'trace_clock'))+len(_sites(bodies[n],'uapi_tcxo_get_us'))
+    checks=dict(source_begin_from_actual_loop=edge('pcm_endpoint_poll_owned','ws63_native_work_source_inputs'),
+        actual_sync_flush_bracket=all(len(v)==1 for v in positions) and positions[0][0]<positions[1][0]<positions[2][0],
+        completed_job_keeps_phase_stats=edge('source_host_leave','source_phase_finish'),
+        one_clock_per_submit_flush_boundary=all(clocks(n)==1 for n in
+            ('ws63_native_work_source_mark','ws63_native_work_flush_begin','ws63_native_work_flush_end')),
+        source_started_reuses_clock=clocks('ws63_native_work_source_inputs')==0,
+        snapshot_still_one_clock=clocks('ws63_native_work_snapshot')==1)
+    pure=('ws63_native_work_source_inputs','ws63_native_work_flush_begin','ws63_native_work_flush_end','source_phase_finish')
+    checks['phase_metadata_no_alloc_notify_or_print']=not any(re.search(r'<[^>]*(?:alloc|printk|fsm_event|notify|timer_(?:start|stop))[^>]*>',arg)
+        for n in pure for _,_,arg in bodies[n])
+    if not all(checks.values()):raise ValueError('post phase link witness failed: '+repr(checks))
+    return dict(scope='selected executable-symbol boundaries/order only, not whole-CFG or cycle/response proof',checks=checks,selected=selected,full_acceptance=False)
+
+
+def post_phase_observation(data,parent,stream):
+    """Same-post source intervals; failure RX and local TX are NOT one SDU.
+
+    Capture kind1 is current source work; kind2 is the exact preceding returned
+    callback. Other old sources remain UNKNOWN. Gaps include observation,
+    preemption and IRQ time; they are not CPU costs or a scheduler/WCET proof.
+    """
+    jobs=source_job_observation(data,parent,stream);failure=r1_failure_observation(data,parent,stream)
+    sf='version parent generation attempts submit_returns flush_returns invalid max_generation_us max_submit_us max_before_flush_us max_flush_us irq'
+    scope=_row(data,'SOURCE_POST_SCOPE',sf,'PCM');errors=[];prefix=[];failures=[];owners={}
+    fields='version slot parent generation post index ticket mask generation_enter_us submit_enter_us submitted_us flush_enter_us flush_return_us flush_result irq'
+    ff='version slot post kind source_post parent generation index ticket mask due_us generation_enter_us generated_us submit_enter_us submitted_us flush_enter_us flush_return_us host_enter_us host_exit_us valid submit_result flush_result irq'
+    def remember(post,p,j):
+        value={k:j[k] for k in ('parent','generation','index','ticket','due_us','generated_us','host_enter_us')}
+        value.update(generation_enter_us=p['generation_enter_us'],submit_enter_us=p['submit_enter_us'],submitted_us=p['submitted_us'],
+            submit_result=j.get('result',p.get('submit_result')))
+        if p['mask']>=3:value['flush_enter_us']=p['flush_enter_us']
+        if p['mask']==7:value.update(flush_return_us=p['flush_return_us'],flush_result=p['flush_result'])
+        if j['host_exit_us']:value['host_exit_us']=j['host_exit_us']
+        old=owners.setdefault(post,{})
+        if any(k in old and old[k]!=v for k,v in value.items()):raise ValueError('one post changed source identity or observed boundary')
+        old.update(value)
+    def intervals(p,j,ceiling):
+        if p['mask']==0:
+            if (not j['host_enter_us']<=p['generation_enter_us']<=j['generated_us']<=ceiling or
+                j.get('result',p.get('submit_result',0))==0 or
+                any(p[k] for k in ('submit_enter_us','submitted_us','flush_enter_us','flush_return_us','flush_result'))):
+                raise ValueError('skipped public API has invented acceptance/flush')
+            return dict(control_prefix_us=p['generation_enter_us']-j['host_enter_us'],generation_us=j['generated_us']-p['generation_enter_us'],
+                prepare_submit_us=None,submit_us=None,before_flush_us=None,flush_us=None)
+        if (p['mask'] not in (1,3,7) or not j['host_enter_us']<=p['generation_enter_us']<=j['generated_us']<=p['submit_enter_us']<=p['submitted_us']<=ceiling or
+            p['mask']==1 and (p['flush_enter_us'] or p['flush_return_us'] or p['flush_result']) or
+            p['mask']>=3 and not p['submitted_us']<=p['flush_enter_us']<=ceiling or
+            p['mask']==3 and (p['flush_return_us'] or p['flush_result']) or
+            p['mask']==7 and (not p['flush_enter_us']<=p['flush_return_us']<=ceiling or not -(2**31)<=p['flush_result']<=0)):
+            raise ValueError('unordered/invented source phase interval')
+        return dict(control_prefix_us=p['generation_enter_us']-j['host_enter_us'],
+            generation_us=j['generated_us']-p['generation_enter_us'],prepare_submit_us=p['submit_enter_us']-j['generated_us'],
+            submit_us=p['submitted_us']-p['submit_enter_us'],
+            before_flush_us=p['flush_enter_us']-p['submitted_us'] if p['mask']>=3 else None,
+            flush_us=p['flush_return_us']-p['flush_enter_us'] if p['mask']==7 else None)
+    try:
+        if not jobs['observation_pass'] or not failure['observation_pass']:raise ValueError('owned base source/failure records required')
+        if (not scope or scope['version']!=1 or scope['parent']!=parent or scope['generation']!=stream or
+            scope['attempts']!=jobs['record']['completed'] or not 0<=scope['flush_returns']<=scope['submit_returns']<=scope['attempts'] or
+            scope['invalid'] or scope['irq'] or any(not 0<=scope[k]<2**64 for k in sf.split())):
+            raise ValueError('invalid source post lifetime ledger/clock')
+        if any(scope[k]>=2**32 for k in ('parent','generation','attempts','submit_returns','flush_returns','invalid')):raise ValueError('source counter width')
+        accepted=_row(data,'END','submitted rejected irq','PCM')
+        if scope['submit_returns']<accepted['submitted']:raise ValueError('API acceptances exceed observed submit calls')
+        captured=rows(data,'SOURCE_POST_SAMPLE',fields)
+        api=rows(data,'SOURCE_SAMPLE','generation index ticket before_us accepted_us irq')
+        if [p['slot'] for p in captured]!=[j['slot'] for j in jobs['records']]:raise ValueError('missing/duplicate prefix phase slots')
+        for p,j in zip(captured,jobs['records']):
+            if (p['version']!=1 or p['irq'] or any(p[k]!=j[k] for k in ('parent','generation','post','index','ticket')) or
+                any(not 0<=p[k]<2**32 for k in ('parent','generation','post','index','ticket','mask')) or
+                any(not 0<=p[k]<2**64 for k in fields.split() if k!='flush_result')):
+                raise ValueError('phase prefix owner/version/range')
+            split=intervals(p,j,j['host_exit_us'])
+            remember(p['post'],p,j)
+            submit_call=None
+            if j['result']==0:
+                observed=[a for a in api if all(a[k]==j[k] for k in ('generation','index','ticket'))]
+                if len(observed)!=1 or observed[0]['before_us']!=p['submit_enter_us'] or not p['submit_enter_us']<=p['submitted_us']<=observed[0]['accepted_us']:
+                    raise ValueError('submit return outside the real public API bracket')
+                submit_call=p['submitted_us']-observed[0]['before_us']
+            for k in ('generation_us','submit_us','before_flush_us','flush_us'):
+                if split[k] is not None and split[k]>scope['max_'+k]:raise ValueError('prefix exceeds lifetime maximum')
+            prefix.append(dict(record=p,intervals_us=split,submit_api_upper_us=submit_call))
+        if scope['flush_returns']<sum(p['record']['mask']==7 for p in prefix):raise ValueError('prefix flush completions exceed lifetime ledger')
+        if scope['submit_returns']<sum(p['record']['mask']!=0 for p in prefix):raise ValueError('prefix submit calls exceed lifetime ledger')
+        captured=rows(data,'R1_SOURCE_POST',ff);hosts=failure['records']['hosts'];raw=failure['records']['failures']
+        if [p['slot'] for p in captured]!=[f['slot'] for f in raw]:raise ValueError('missing/duplicate frozen failure source slots')
+        for p,h,f in zip(captured,hosts,raw):
+            if (p['version']!=1 or p['post']!=h['post'] or p['kind'] not in (0,1,2) or p['irq'] or
+                any(not 0<=p[k]<2**32 for k in ('source_post','parent','generation','index','ticket','mask')) or
+                any(not 0<=p[k]<2**64 for k in ff.split() if k not in ('submit_result','flush_result'))):
+                raise ValueError('frozen source scope/version/range')
+            split=None;after=None;overlap=None;partition=None;previous_tail=None
+            if not p['kind']:
+                if any(p[k] for k in ff.split() if k not in ('version','slot','post','irq')):raise ValueError('unknown source contains old/future metadata')
+            else:
+                if (h['result'] or not h['running'] or p['parent']!=parent or not 0<p['generation']<2**32 or
+                    not -(2**31)<=p['submit_result']<=0 or (p['submit_result']==0 and not p['ticket']) or
+                    not 0<p['host_enter_us'] or not 0<p['due_us']<=p['generated_us']):
+                    raise ValueError('source identity or result')
+                if p['kind']==1:
+                    if p['source_post']!=h['post'] or p['host_enter_us']!=h['host_enter_us'] or p['host_exit_us'] or p['valid']:
+                        raise ValueError('current source falsely retired/owned')
+                    ceiling=h['captured_us']
+                else:
+                    if (p['source_post']!=h['previous_post'] or p['host_exit_us']!=h['previous_exit_us'] or p['valid']!=1 or
+                        not p['host_enter_us']<=p['host_exit_us']<=h['host_enter_us']):raise ValueError('previous source is not exact returned post')
+                    ceiling=p['host_exit_us'];overlap=max(0,ceiling-max(f['due_us'],p['host_enter_us']))
+                split=intervals(p,p,ceiling)
+                remember(p['source_post'],p,p)
+                if p['generation']==stream and any(split[k] is not None and split[k]>scope['max_'+k]
+                    for k in ('generation_us','submit_us','before_flush_us','flush_us')):raise ValueError('failure phase exceeds lifetime maximum')
+                if p['kind']==2 and p['generation']==stream and (
+                    p['host_exit_us']-p['host_enter_us']>jobs['record']['max_callback_us'] or
+                    p['host_exit_us']-p['due_us']>jobs['record']['max_job_us']):raise ValueError('returned failure job exceeds lifetime maximum')
+                if p['kind']==1 and p['mask']==7 and p['flush_return_us']<=f['observed_us']:
+                    after=f['observed_us']-p['flush_return_us'];parts=dict(split,after_flush_us=after)
+                    partition=dict(intervals_us=parts,total_us=sum(parts.values()),host_to_failure_us=f['observed_us']-h['host_enter_us'])
+                    if partition['total_us']!=partition['host_to_failure_us']:raise ValueError('current post interval partition does not balance')
+                if p['kind']==2 and p['mask']==7:previous_tail=p['host_exit_us']-p['flush_return_us']
+            failures.append(dict(slot=p['slot'],kind=p['kind'],record=p,intervals_us=split,
+                flush_to_failure_us=after,current_partition=partition,previous_post_overlap_after_target_us=overlap,
+                previous_after_flush_us=previous_tail))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='Current/exact previous local TX source post versus RX failure snapshot only; not matching SDUs, CPU/WCET, radio or latency acceptance',
+        observation_pass=not errors,errors=errors,record=scope,prefix=prefix,failures=failures,
+        failure_source_observed=any(p['kind'] for p in failures),full_acceptance=False,physical_bound_verified=False)
+
+
 def _one_host_owner(matching,kind):
     """Several exact-due firings can join ONE post before its callback.
 
@@ -581,6 +724,12 @@ def main():
                 failure=r1_failure_observation(data,child['generation'],stream['generation'])
                 boards[serial]['r1_failures']=failure
                 boards[serial]['observation_pass'] &= failure['observation_pass']
+            if b.get('pcm_post_phase_version',0)==1:
+                phase=post_phase_observation(data,child['generation'],stream['generation'])
+                boards[serial]['post_phases']=phase
+                boards[serial]['observation_pass'] &= phase['observation_pass']
+            elif any(tag in data for tag in (b'[AUDIOPCM] SOURCE_POST_',b'[AUDIOPCM] R1_SOURCE_POST ')):
+                raise ValueError('undeclared source post phase records')
             if b.get('pcm_relay_budget_audit') is True:
                 from relay_budget_evidence import relay_budget_observation
                 relay=relay_budget_observation(data,child['generation'],stream['generation'])

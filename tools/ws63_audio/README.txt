@@ -3364,3 +3364,18 @@ Completion-origin business review v4 (2026-11-05)
   Build/campaign pair radio_business_review_version=4 only with receive-budget
   owners. test_host.py covers declared model boundaries/resources, not RF/WCET.
   See docs/ws63_audio/business-receive-budget.md; raw outputs in artifacts/.
+
+Host source phase v1 (2026-11-05)
+  build_audio.py --pcm-post-phases is default OFF and requires source-jobs /
+  r1-failures. SOURCE_POST_* and R1_SOURCE_POST add bounded task-only records;
+  no changed deadline, PHY, credit or PCM acceptance. Four extra clock reads
+  per normal generated frame; wall time includes preemption and probe costs.
+  Python3 read-only replay of saved campaign/build/UART/PHY -> stdout JSON:
+    python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
+  Existing dependency/build/flash/campaign rules apply; replay and host models
+  do not touch devices, flash/campaign modify/reset devices. Paired manifests
+  require matching pcm_post_phase_version; old missing field is version0.
+  Tests: test_host.py NEW --sanitize [--pool-1440]; Python tests in
+  test_r1_failure_evidence plus existing wake/control/profile tests. Never
+  infer pure CPU time, a WCET bound or RX SDU identity from a local TX post.
+  See docs/ws63_audio/post-phase-budget.md for commands, scopes and limits.

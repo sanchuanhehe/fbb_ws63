@@ -1111,7 +1111,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         ++endpoint.source_attempts;
         endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
         uint32_t ticket=0;uint16_t bytes=endpoint.format.sdu_bytes;
-#ifdef WS63_AUDIO_PCM_GPIO_TRACE
+#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_POST_PHASES)
         uint64_t generate_enter=uapi_tcxo_get_us();
 #endif
         audio_result r=source_pcm_frame(index);
@@ -1125,8 +1125,22 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         /* Keep the old nominal expiry. Correcting generation metadata must
          * not revive an old frame or postpone its existing100ms deadline. */
         if(r==AUDIO_OK && scheduled>UINT64_MAX-100000u)r=AUDIO_E_RESOURCE;
-        if(r==AUDIO_OK)r=audio_submit_before(endpoint.context,endpoint.tx,endpoint_pcm,bytes,
-            generate_done,scheduled+100000u,&ticket);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        uint64_t submit_enter=0;
+        int submit_called=0;
+#endif
+        if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+            submit_enter=submit_before;
+            submit_called=1;
+#endif
+            r=audio_submit_before(endpoint.context,endpoint.tx,endpoint_pcm,bytes,generate_done,scheduled+100000u,&ticket);
+        }
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        /* Bookkeeping stays outside the generation/API bracket; a skipped
+         * submit is distinct from an API call returning an error. */
+        (void)ws63_native_work_source_inputs(endpoint.parent_generation,endpoint.tx.generation,index,generate_enter,submit_enter,submit_called);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
         /* Observe the executing callback directly; a same-due IRQ may have
          * been assigned to a FUTURE post while this one generated the frame.

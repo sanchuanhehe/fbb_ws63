@@ -1452,7 +1452,13 @@ void ws63_audio_control_poll(void *unused)
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
         /* The source runs after the regular Host poll. Do not leave its newly
          * accepted copy waiting for a second bridge/FSM scheduling round. */
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        (void)ws63_native_work_flush_begin();
+#endif
         audio_result dispatch=audio_ws63_host_flush_submissions();
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        (void)ws63_native_work_flush_end(dispatch);
+#endif
         if(dispatch!=AUDIO_OK && dispatch!=AUDIO_E_BUSY && dispatch!=AUDIO_E_NO_CREDIT && dispatch!=AUDIO_E_QUEUE_FULL) {
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }

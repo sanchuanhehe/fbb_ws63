@@ -1,7 +1,8 @@
 """Synthetic failure scenes; host models/metadata never claim hardware pass."""
 import unittest
-from wake_budget_evidence import r1_failure_observation,linked_r1_failures
-from test_wake_budget_evidence import line
+from wake_budget_evidence import r1_failure_observation,linked_r1_failures,post_phase_observation,linked_post_phases,source_job_observation
+from test_wake_budget_evidence import line,WakeBudget
+import re
 from test_service_timing_evidence import selected_build
 from pcm_profile import campaign_profile,service_timing_policy
 
@@ -31,6 +32,102 @@ def fixture(empty=False,extra=0):
 
 
 class R1Failures(unittest.TestCase):
+    @staticmethod
+    def post_fixture():
+        raw,_=WakeBudget.source_jobs_fixture()
+        raw=b'\n'.join(s for s in raw.splitlines() if not s.startswith(b'[AUDIOPCM] RX_R1_SCOPE '))+b'\n'
+        raw=raw.replace(b'max_job_us=2500',b'max_job_us=20000').replace(b'max_callback_us=2436',b'max_callback_us=20000').replace(b'overrun=0',b'overrun=1')
+        jobs=source_job_observation(raw,7,19)['records']
+        raw+=line('SOURCE_POST_SCOPE',version=1,parent=7,generation=19,attempts=300,submit_returns=300,flush_returns=300,invalid=0,
+            max_generation_us=100,max_submit_us=20,max_before_flush_us=30,max_flush_us=30,irq=0).encode()
+        for j in jobs:raw+=line('SOURCE_POST_SAMPLE',version=1,slot=j['slot'],parent=7,generation=19,post=j['post'],
+            index=j['index'],ticket=j['ticket'],mask=7,generation_enter_us=j['generated_us']-100,submit_enter_us=j['generated_us']+1,
+            submitted_us=j['generated_us']+2,flush_enter_us=j['generated_us']+32,flush_return_us=j['generated_us']+62,flush_result=0,irq=0).encode()
+        failed=fixture()
+        failed=re.sub(rb'(\w+_us)=(\d+)',lambda m:m[1]+b'='+str(int(m[2])+10000000 if int(m[2]) else 0).encode(),failed)
+        failed=re.sub(rb'\bpost=(\d+)',lambda m:b'post='+str(int(m[1])+89).encode(),failed)
+        failed=re.sub(rb'previous_post=(\d+)',lambda m:b'previous_post='+str(int(m[1])+89).encode(),failed)
+        raw+=failed
+        identity=dict(parent=7,generation=19,index=20,ticket=66,mask=7,due_us=10099999,generation_enter_us=10100051,
+            generated_us=10100060,submit_enter_us=10100065,submitted_us=10100070,flush_enter_us=10100080,flush_return_us=10100090,
+            host_enter_us=10100050,submit_result=0,flush_result=0,irq=0)
+        raw+=line('R1_SOURCE_POST',version=1,slot=0,post=100,kind=1,source_post=100,host_exit_us=0,valid=0,**identity).encode()
+        raw+=line('R1_SOURCE_POST',version=1,slot=1,post=101,kind=2,source_post=100,host_exit_us=10110100,valid=1,**identity).encode()
+        raw+=line('R1_SOURCE_POST',version=1,slot=2,post=102,kind=0,source_post=0,
+            **{k:0 for k in (*identity,'host_exit_us','valid')}).encode()
+        return raw
+
+    def test_same_post_phases_and_exact_returned_predecessor(self):
+        raw=self.post_fixture();r=post_phase_observation(raw,7,19)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['prefix'][0]['intervals_us']['generation_us'],100)
+        self.assertEqual(r['failures'][0]['flush_to_failure_us'],10)
+        self.assertEqual(r['failures'][0]['current_partition']['total_us'],50)
+        self.assertEqual(r['failures'][1]['previous_post_overlap_after_target_us'],100)
+        self.assertEqual(r['failures'][1]['previous_after_flush_us'],10010)
+        self.assertIsNone(r['failures'][2]['intervals_us'])
+        self.assertTrue(r['failure_source_observed'])
+        # Current snapshot can stop at flush entry. Zero return is UNKNOWN,
+        # not a zero-duration flush; the later exact previous post completes it.
+        partial=raw.replace(b'mask=7 due_us=10099999',b'mask=3 due_us=10099999',1).replace(b'flush_return_us=10100090',b'flush_return_us=0',1)
+        p=post_phase_observation(partial,7,19);self.assertTrue(p['observation_pass'],p)
+        self.assertIsNone(p['failures'][0]['intervals_us']['flush_us'])
+        for bad in (raw+raw.splitlines(keepends=True)[-1],raw.replace(b'source_post=100',b'source_post=99'),
+                    raw.replace(b'invalid=0 max_generation_us',b'invalid=1 max_generation_us'),
+                    raw.replace(b'kind=1 source_post=100',b'kind=0 source_post=100'),
+                    raw.replace(b'ticket=66',b'ticket=4294967296'),raw.replace(b'flush_return_us=10100090',b'flush_return_us=10100079'),
+                    raw.replace(b'submit_returns=300',b'submit_returns=299'),raw.replace(b'max_flush_us=30',b'max_flush_us=29'),
+                    raw.replace(b'flush_returns=300',b'flush_returns=3'),
+                    raw.replace(b'host_exit_us=10110100',b'host_exit_us=10110101')):
+            self.assertFalse(post_phase_observation(bad,7,19)['observation_pass'],bad)
+        # A conflicting timestamp for the SAME post must not be accepted just
+        # because each separate snapshot has internally ordered timestamps.
+        inconsistent=raw.replace(b'generated_us=10100060',b'generated_us=10100061',1)
+        self.assertFalse(post_phase_observation(inconsistent,7,19)['observation_pass'])
+        first=source_job_observation(raw,7,19)['records'][0]['generated_us']
+        outside=raw.replace(f'submitted_us={first+2}'.encode(),f'submitted_us={first+3}'.encode(),1)
+        self.assertFalse(post_phase_observation(outside,7,19)['observation_pass'])
+
+    def test_post_phase_link_order_and_no_hidden_dispatch(self):
+        edges={'ws63_audio_control_poll':['ws63_native_work_flush_begin','audio_ws63_host_flush_submissions','ws63_native_work_flush_end'],
+            'pcm_endpoint_poll_owned':['ws63_native_work_source_inputs','ws63_native_work_source_mark'],
+            'ws63_native_work_source_mark':['trace_clock'],'ws63_native_work_source_inputs':[],
+            'ws63_native_work_flush_begin':['trace_clock'],'ws63_native_work_flush_end':['trace_clock'],
+            'source_phase_finish':[],'source_host_leave':['source_phase_finish'],'ws63_native_work_snapshot':['trace_clock']}
+        def assembly(e):
+            return ''.join('100 <'+n+'>:\n'+''.join(f' {0x100+i*4:x}: 000000ef jal ra,800 <{v}>\n' for i,v in enumerate(c))+
+                f' {0x100+len(c)*4:x}: 8082 ret\n\n' for n,c in e.items())
+        self.assertTrue(all(linked_post_phases(assembly(edges))['checks'].values()))
+        for n,c in (('ws63_audio_control_poll',list(reversed(edges['ws63_audio_control_poll']))),
+                    ('source_phase_finish',['osal_printk']),('ws63_native_work_flush_end',['trace_clock','trace_clock']),
+                    ('ws63_native_work_source_inputs',['trace_clock'])):
+            with self.assertRaises(ValueError):linked_post_phases(assembly(dict(edges,**{n:c})))
+
+    def test_generation_failure_is_not_a_public_submit_return(self):
+        raw=self.post_fixture();j=source_job_observation(raw,7,19)['records'][0];out=[]
+        for row in raw.decode().splitlines():
+            if row.startswith(('[AUDIOPCM] SOURCE_SAMPLE slot=0 ','[AUDIOPCM] SOURCE_SCHEDULE slot=0 ')):continue
+            if row.startswith('[AUDIOPCM] SOURCE_JOB_SAMPLE slot=0 '):row=row.replace('ticket=1 ','ticket=0 ').replace('result=0','result=-1')
+            if row.startswith('[AUDIOPCM] SOURCE_POST_SAMPLE version=1 slot=0 '):
+                row=row.replace('ticket=1 ','ticket=0 ').replace('mask=7','mask=0')
+                row=re.sub(r'\b(submit_enter_us|submitted_us|flush_enter_us|flush_return_us)=\d+',r'\1=0',row)
+            row=row.replace('[AUDIOPCM] END submitted=300 rejected=0','[AUDIOPCM] END submitted=299 rejected=1')
+            row=row.replace('submit_returns=300 flush_returns=300','submit_returns=299 flush_returns=299')
+            out.append(row+'\n')
+        raw=''.join(out).encode()+line('SOURCE_REJECT',generation=19,index=0,due_us=j['due_us'],generated_us=j['generated_us'],result=-1,irq=0).encode()
+        r=post_phase_observation(raw,7,19);self.assertTrue(r['observation_pass'],r)
+        self.assertIsNone(r['prefix'][0]['intervals_us']['submit_us']);self.assertIsNone(r['prefix'][0]['submit_api_upper_us'])
+        self.assertEqual(r['record']['attempts']-r['record']['submit_returns'],1)
+
+    def test_post_phase_revision_is_paired_and_requires_failure_ownership(self):
+        b=dict(selected_build(),pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,pcm_service_timing_policy=service_timing_policy(True),
+            pcm_source_jobs_audit=True,pcm_r1_failures_audit=True,pcm_post_phase_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for v in (True,False,-1,0,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_post_phase_version=v)})
+        bad=dict(b,pcm_r1_failures_audit=False)
+        with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':bad})
+
     def test_exact_due_decomposition_and_unrelated_timer_unknown(self):
         r=r1_failure_observation(fixture(),7,19)
         self.assertTrue(r['observation_pass'],r);self.assertTrue(r['failure_exercised'])

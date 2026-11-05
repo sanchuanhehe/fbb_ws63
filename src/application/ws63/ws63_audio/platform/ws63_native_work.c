@@ -147,6 +147,10 @@ static struct {
     uint64_t entered_us;
     uint32_t post;
     unsigned running,marked;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint64_t generation_enter_us,submit_enter_us;
+    uint32_t generation_index,generation_started,submit_called;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     uint64_t previous_exit_us;
     uint32_t previous_post;
@@ -161,8 +165,42 @@ static int source_context(void)
 static __attribute__((noinline)) int source_host_enter(void)
 {
     if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
-    source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();return 1;
+    source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    source_jobs.generation_enter_us=source_jobs.submit_enter_us=0;source_jobs.generation_started=source_jobs.submit_called=0;
+#endif
+    return 1;
 }
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+static __attribute__((noinline)) void source_phase_finish(uint64_t now)
+{
+    const ws63_source_job_sample *s=&source_jobs.current;ws63_source_job_stats *st=&source_jobs.stats;
+    source_count(&st->phase_attempts);
+    if(s->phase_mask)source_count(&st->phase_submitted);
+    if((s->phase_mask!=0 && s->phase_mask!=1 && s->phase_mask!=3 && s->phase_mask!=7) ||
+       !s->generation_enter_us || s->generation_enter_us<s->host_enter_us || s->generated_us<s->generation_enter_us ||
+       (s->phase_mask==0 && (s->submit_enter_us || s->submitted_us || s->flush_enter_us || s->flush_return_us || s->result==AUDIO_OK)) ||
+       (s->phase_mask && (!s->submit_enter_us || s->submit_enter_us<s->generated_us || s->submitted_us<s->submit_enter_us || now<s->submitted_us)) ||
+       (s->phase_mask>=3 && (!s->flush_enter_us || s->flush_enter_us<s->submitted_us || now<s->flush_enter_us)) ||
+       (s->phase_mask==7 && (!s->flush_return_us || s->flush_return_us<s->flush_enter_us || now<s->flush_return_us))) {
+        source_count(&st->phase_invalid);return;
+    }
+    uint64_t generation=s->generated_us-s->generation_enter_us;
+    if(generation>st->max_generation_us)st->max_generation_us=generation;
+    if(s->phase_mask) {
+        uint64_t submit=s->submitted_us-s->submit_enter_us;
+        if(submit>st->max_submit_us)st->max_submit_us=submit;
+    }
+    if(s->phase_mask>=3) {
+        uint64_t wait=s->flush_enter_us-s->submitted_us;
+        if(wait>st->max_before_flush_us)st->max_before_flush_us=wait;
+    }
+    if(s->phase_mask==7) {
+        source_count(&st->phase_flushed);uint64_t duration=s->flush_return_us-s->flush_enter_us;
+        if(duration>st->max_flush_us)st->max_flush_us=duration;
+    }
+}
+#endif
 static __attribute__((noinline)) void source_host_leave(void)
 {
     uint64_t now=trace_clock();
@@ -176,6 +214,9 @@ static __attribute__((noinline)) void source_host_leave(void)
             if(callback>source_jobs.stats.max_callback_us)source_jobs.stats.max_callback_us=callback;
             if(duration>source_jobs.stats.budget_us)source_count(&source_jobs.stats.overrun);
         } else source_count(&source_jobs.stats.clock_errors);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        source_phase_finish(now);
+#endif
         if(source_jobs.stats.samples<WS63_SOURCE_JOB_SAMPLES)
             source_jobs.sample[source_jobs.stats.samples++]=*r;
         source_jobs.marked=0;
@@ -216,10 +257,52 @@ audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,ui
     else {
         source_jobs.current=(ws63_source_job_sample){.due_us=due,.generated_us=generated,.host_enter_us=source_jobs.entered_us,
             .parent=parent,.generation=generation,.index=index,.ticket=ticket,.post=source_jobs.post,.result=result};
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+        source_jobs.current.generation_enter_us=source_jobs.generation_started && source_jobs.generation_index==index?
+            source_jobs.generation_enter_us:0;
+        source_jobs.current.submit_enter_us=source_jobs.generation_started && source_jobs.generation_index==index?
+            source_jobs.submit_enter_us:0;
+        if(source_jobs.generation_started && source_jobs.generation_index==index && source_jobs.submit_called) {
+            source_jobs.current.submitted_us=trace_clock();source_jobs.current.phase_mask=1;
+        }
+#endif
         source_jobs.marked=1;source_count(&source_jobs.stats.marks);
     }
     osal_irq_restore(key);return r;
 }
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+audio_result ws63_native_work_source_inputs(uint32_t parent,uint32_t generation,uint32_t index,uint64_t at,uint64_t submit,int called)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=AUDIO_E_CONTEXT;
+    else if(!parent || !generation)r=AUDIO_E_ARGUMENT;
+    else if(parent!=source_jobs.stats.parent || generation!=source_jobs.stats.generation)r=AUDIO_E_STALE;
+    else if(source_jobs.marked || source_jobs.generation_started)r=AUDIO_E_BUSY;
+    else if(!at || at<source_jobs.entered_us || called<0 || called>1 || (!called && submit) || (submit && submit<at))r=AUDIO_E_ARGUMENT;
+    else {source_jobs.generation_started=1;source_jobs.generation_enter_us=at;source_jobs.submit_enter_us=submit;
+        source_jobs.submit_called=(uint32_t)called;source_jobs.generation_index=index;}
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_work_flush_begin(void)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=AUDIO_E_CONTEXT;
+    else if(!source_jobs.marked || source_jobs.current.post!=source_jobs.post)r=AUDIO_E_BUSY;
+    else if(source_jobs.current.phase_mask!=1)r=AUDIO_E_STATE;
+    else {source_jobs.current.flush_enter_us=trace_clock();source_jobs.current.phase_mask=3;}
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_work_flush_end(audio_result result)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=AUDIO_E_CONTEXT;
+    else if(!source_jobs.marked || source_jobs.current.post!=source_jobs.post)r=AUDIO_E_BUSY;
+    else if(source_jobs.current.phase_mask!=3)r=AUDIO_E_STATE;
+    else if(result>AUDIO_OK)r=AUDIO_E_ARGUMENT;
+    else {source_jobs.current.flush_return_us=trace_clock();source_jobs.current.flush_result=result;source_jobs.current.phase_mask=7;}
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *stats,ws63_source_job_sample *sample)
 {
     if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
@@ -248,6 +331,14 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
         .host_priority=LOS_TaskPriGet((uint32_t)work.host_tid)
 #endif
     };
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    if(r==AUDIO_OK && source_jobs.running && source_jobs.marked && source_jobs.current.post==source_jobs.post) {
+        out->source_kind=1;out->source=source_jobs.current;
+    } else if(r==AUDIO_OK && source_jobs.running && !source_jobs.marked &&
+        source_jobs.current.post && source_jobs.current.post==source_jobs.previous_post) {
+        out->source_kind=2;out->source=source_jobs.current;
+    }
+#endif
     osal_irq_restore(key);return r;
 }
 #endif

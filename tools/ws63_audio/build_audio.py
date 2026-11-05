@@ -624,6 +624,7 @@ def main():
     margins.add_argument('--pcm-1440-first-margin-ticks',type=int,choices=(1,2,3),help='isolated first-direction sweep:1..3 extra125us ticks, second unchanged; not supported/AUTO')
     p.add_argument('--pcm-source-budget',action='store_true',help='conditional service experiment: derive local source phase from collection/RX deadlines and declared Host job budget; no verified bound or AUTO claim')
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
+    p.add_argument('--pcm-post-phases',action='store_true',help='isolated same-post submit/flush boundaries and frozen failure correlation; extra bounded clock reads, no scheduling change')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
     p.add_argument('--pcm-kernel-context',action='store_true',help='isolated pinned-kernel task/expiry-head snapshots at deadline IRQ; requires relay audit, no callback argument dereference')
@@ -679,6 +680,7 @@ def main():
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
+    if a.pcm_post_phases and not a.pcm_r1_failures:p.error('--pcm-post-phases requires --pcm-r1-failures')
     if a.pcm_relay_budget and not a.pcm_r1_failures:p.error('--pcm-relay-budget requires --pcm-r1-failures')
     if a.pcm_kernel_context and not a.pcm_relay_budget:p.error('--pcm-kernel-context requires --pcm-relay-budget')
     if a.pcm_schedule_trace and not a.pcm_kernel_context:p.error('--pcm-schedule-trace requires --pcm-kernel-context')
@@ -793,6 +795,7 @@ def main():
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
+    env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_KERNEL_CONTEXT']=str(int(a.pcm_kernel_context))
@@ -1000,6 +1003,9 @@ def main():
         if a.pcm_r1_failures:
             from wake_budget_evidence import linked_r1_failures
             (out/'r1-failure-link-audit.json').write_text(json.dumps(linked_r1_failures(disassembly),indent=2)+'\n')
+        if a.pcm_post_phases:
+            from wake_budget_evidence import linked_post_phases
+            (out/'post-phase-link-audit.json').write_text(json.dumps(linked_post_phases(disassembly,out),indent=2)+'\n')
         if a.pcm_relay_budget:
             from relay_budget_evidence import linked_relay_budget
             (out/'relay-budget-link-audit.json').write_text(json.dumps(linked_relay_budget(disassembly,a.pcm_kernel_context),indent=2)+'\n')
@@ -1104,6 +1110,7 @@ def main():
         'pcm_service_timing_experiment':a.pcm_service_timing,
         'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_source_jobs_audit':a.pcm_source_jobs,
+        'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_kernel_context_version':1 if a.pcm_kernel_context else 0,

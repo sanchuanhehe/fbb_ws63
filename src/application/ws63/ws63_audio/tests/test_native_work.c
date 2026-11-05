@@ -79,6 +79,9 @@ static void tick(void *user)
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
 static uint32_t job_parent=7,job_generation=19,job_index,job_budget=3000;
 static unsigned job_guards,job_fire,job_delay;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+static unsigned job_phase_partial,job_phase_badclock,job_skip_submit,job_phase_zero;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 static unsigned job_expect_partial;
 #endif
@@ -95,10 +98,28 @@ static void source_tick(void *user)
         assert(ws63_native_work_source_mark(job_parent,job_generation,job_index-1,42,1,trace_now,0)==AUDIO_E_STALE);
         assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,0,1,trace_now,0)==AUDIO_E_ARGUMENT);
     }
-    uint64_t due=trace_now-100,generated=uapi_tcxo_get_us();
+    uint64_t due=trace_now-100;
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint64_t started=uapi_tcxo_get_us();
+    trace_now+=150;
+#endif
+    uint64_t generated=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    assert(ws63_native_work_source_inputs(0,job_generation,job_index,started,generated,1)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_work_source_inputs(job_parent+1,job_generation,job_index,started,generated,1)==AUDIO_E_STALE);
+    assert(ws63_native_work_source_inputs(job_parent,job_generation,job_index,started,generated,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_work_source_inputs(job_parent,job_generation,job_index,started,(job_skip_submit || job_phase_zero)?0:generated,!job_skip_submit)==AUDIO_OK);
+    assert(ws63_native_work_source_inputs(job_parent,job_generation,job_index,started,generated,1)==AUDIO_E_BUSY);
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     ws63_host_snapshot h;
     assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.running && h.pending && h.post>h.previous_post);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    assert(h.source_kind!=1); /* exact previous is labeled separately, never current */
+    if(h.source_kind==2)assert(h.source.post==h.previous_post && h.source.host_exit_us==h.previous_exit_us && h.source.valid);
+    else assert(!h.source.post && !h.source.generated_us);
+    assert(ws63_native_work_flush_begin()==AUDIO_E_BUSY);
+#endif
     assert(h.enqueue_begin_us>0 && h.enqueue_begin_us<=h.host_enter_us && h.host_enter_us<=generated && h.captured_us>=generated);
     assert(h.previous_exit_us<=h.host_enter_us);
     if(job_expect_partial)assert(!h.enqueue_end_us);
@@ -111,6 +132,31 @@ static void source_tick(void *user)
 #endif
     assert(ws63_native_work_source_mark(job_parent,job_generation,job_index,job_result?0:42+job_index,
         due,generated,job_result)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.source_kind==1 && h.source.phase_mask==(job_skip_submit?0u:1u) &&
+        h.source.post==h.post && h.source.index==job_index && h.source.generated_us==generated &&
+        (job_skip_submit?!h.source.submitted_us:h.source.submitted_us>=generated) && !h.source.valid && !h.source.host_exit_us);
+    if(job_skip_submit)assert(!h.source.submit_enter_us && ws63_native_work_flush_begin()==AUDIO_E_STATE);
+    else {
+    assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_E_STATE);
+    trace_now+=100;uint64_t forward_clock=trace_now;
+    if(job_phase_badclock)trace_now=generated-100;
+    assert(ws63_native_work_flush_begin()==AUDIO_OK);
+    assert(ws63_native_work_flush_begin()==AUDIO_E_STATE);
+    if(job_phase_badclock)trace_now=forward_clock+100;
+    assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.source.phase_mask==3 &&
+        (job_phase_badclock || h.source.flush_enter_us>=h.source.submitted_us) && !h.source.flush_return_us);
+    irq=1;assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_E_CONTEXT);irq=0;
+    trace_now+=200;
+    if(!job_phase_partial) {
+        assert(ws63_native_work_flush_end(AUDIO_E_NO_CREDIT)==AUDIO_OK);
+        assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_E_STATE);
+        assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.source.phase_mask==7 &&
+            h.source.flush_return_us>=h.source.flush_enter_us+200 && h.source.flush_result==AUDIO_E_NO_CREDIT &&
+            h.source.result==job_result); /* resource rejection != changed submit result */
+    }
+    }
+#endif
     ws63_source_job_stats stats,unchanged;ws63_source_job_sample row,saved;
     memset(&stats,0x5a,sizeof(stats));unchanged=stats;
     memset(&row,0x6a,sizeof(row));saved=row;
@@ -135,6 +181,10 @@ static void source_tests(void)
     run();tid=7;
     assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_OK);
     assert(stats.marks==1 && stats.completed==1 && stats.samples==1 && !stats.rejected);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    assert(stats.phase_submitted==1 && stats.phase_flushed==1 && !stats.phase_invalid &&
+        stats.max_generation_us>=150 && stats.max_flush_us>=200 && row.phase_mask==7 && row.flush_return_us<=row.host_exit_us);
+#endif
     assert(row.post==first_post && row.index==0 && row.parent==7 && row.generation==19 && row.valid);
     assert(row.due_us<row.host_enter_us && row.host_enter_us<row.generated_us && row.generated_us<row.host_exit_us);
     uint64_t first_duration=row.host_exit_us-row.due_us;
@@ -169,6 +219,9 @@ static void source_tests(void)
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     ws63_host_snapshot h,unchanged_host;
     assert(ws63_native_work_snapshot(&h)==AUDIO_OK && !h.running && !h.pending && !h.host_enter_us && h.previous_post==h.post && h.previous_exit_us>0);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    assert(!h.source_kind && !h.source.post && ws63_native_work_flush_begin()==AUDIO_E_CONTEXT);
+#endif
     unchanged_host=h;irq=1;assert(ws63_native_work_snapshot(&h)==AUDIO_E_CONTEXT);irq=0;
     assert(!memcmp(&h,&unchanged_host,sizeof(h)));
     tid=1;assert(ws63_native_work_snapshot(&h)==AUDIO_E_CONTEXT);
@@ -185,6 +238,23 @@ static void source_tests(void)
 #endif
     job_index=1;job_expect_partial=1;run_inside_enqueue=1;
     assert(ws63_native_work_kick()==AUDIO_OK);job_expect_partial=0;
+#endif
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    tid=1;job_index=2;job_phase_partial=1;assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(2,&stats,&row)==AUDIO_OK && row.phase_mask==3 && !row.flush_return_us &&
+        !stats.phase_invalid && stats.phase_flushed+1==stats.phase_submitted);
+    tid=1;job_index=3;job_phase_partial=0;job_phase_badclock=1;assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(3,&stats,&row)==AUDIO_OK && row.valid && stats.phase_invalid==1 &&
+        stats.max_flush_us<1000000 && stats.phase_flushed+2==stats.phase_submitted);
+    job_phase_badclock=0;
+    tid=1;job_index=4;job_skip_submit=1;job_result=AUDIO_E_ARGUMENT;assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(0,&stats,NULL)==AUDIO_OK && stats.phase_attempts==stats.completed &&
+        stats.phase_submitted+1==stats.phase_attempts && stats.phase_invalid==1);
+    job_skip_submit=0;
+    tid=1;job_index=5;job_phase_zero=1;assert(ws63_native_work_kick()==AUDIO_OK);run();tid=7;
+    assert(ws63_native_work_source_read(0,&stats,NULL)==AUDIO_OK && stats.phase_invalid==2 &&
+        stats.phase_submitted+1==stats.phase_attempts); /* failed clock was a call, not a skip */
+    job_phase_zero=0;
 #endif
     tid=1;assert(ws63_native_work_stop()==AUDIO_OK);
 }
