@@ -1,3 +1,8 @@
+2026-11-05 fc4e97b2组合两映射：已记录配置/OPEN/START/稳态/STOP/RELEASE水位overflow0，
+最高3700/8192B，非所有安全/异常/IRQ完整峰值。source job1207个最大2711us、overrun0，
+after bracket最大2577us含抢占/应用工作，不能填成未来响应/纯CPU上界。G仍late2/1及
+native RX错误16、原FAIL保留；所列资源正常归零/credit2。详见due-service.md硬件节。
+
 2026-11-05 after-source组合候选静态：同一due worker入口48B，after wrapper32B；entry/
 after所选periodic交付144/176B，public poll176/208B，after重装96B及取消64B各是顺序
 前沿，不能机械相加。OPEN2736/构造2912B；组件SRAM输入145815/RW145787B，代码/RO

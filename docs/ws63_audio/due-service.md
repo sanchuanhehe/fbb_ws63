@@ -1,5 +1,9 @@
 # 已到期RX的有界Host服务
 
+`fc4e97b2`组合候选已完成两映射：源后237次尝试/成功wake刷新请求，计数对账成立；正式
+1182、消费1161，但仍有3次G迟到、16个native RX错误描述符及17次补零，原FAIL保留。
+该候选继续隔离。见下方“组合候选硬件结果”；源后runs/rearms不等于成功交付。
+
 ## 入口与源后组合候选（2026-11-05）
 
 起点 `863bb8f77f9be2df053684e29aedecc29c76b193`。前两轮RX预算硬件G迟到21/6，之前
@@ -63,6 +67,70 @@ build/test/离线分析不烧录，serial_flash/control_campaign仍是明确的�
 新成本、TX退休/UNCONFIRMED与停止回收。不能放宽期限或把观测完整性当业务质量。
 可靠全Host/IRQ/FIFO响应、时钟误差、实际全池租约、多SDU供给、安全/恢复/普通SLE、
 业务AUTO/正常在线更新和M0～M5仍未完成，goal ACTIVE。
+
+### 组合候选硬件结果：接入真实触发，质量仍未通过
+
+源码 `fc4e97b2c50ece8b7604cb20b54334ecb7c6f242`，上文两份精确SDK镜像。先G305/T301，
+再G301/T305，完整观察45.175986s / 45.186512s；配置源窗口3s，T跟随正常STOP有额外
+3/4个提交，不是45s持续发送。四次烧录/复位退出0后才开始采集。仍为48k/LE24/mono、
+1440B/10ms、双向PSK4M加密；不是stereo5ms/30ms验收或原320/640档的完整回归。
+
+| 角色/板 | TX提交 | 正式RX | 有效消费 | 补零 | native RX错误 | r1 dispatch迟到 | entry/after runs | after wake刷新请求 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 300 | 296 | 290 | 4 | 3 | 2 | 290/7 | 7 |
+| T301 | 304 | 293 | 288 | 7 | 7 | 0 | 293/0 | 0 |
+| G301 | 300 | 294 | 288 | 5 | 5 | 1 | 277/17 | 17 |
+| T305 | 303 | 299 | 295 | 1 | 1 | 0 | 32/213 | 213 |
+
+- 入口892次＋源后237次等于private checks1129，deferred/errors都0；private delivered1128/
+  late1，另外正常路径交付54、迟到2，正式1182。private结果是两处的聚合，未逐帧保存
+  pass标签，不能把237个runs/rearms写成237份对端正式成功交付。T301源后未触发，明确
+  unexercised；首次对齐等待/错误恢复的分支仍只有模型覆盖。
+- rearm计数是arm_stream_deadline返回OK的绝对wake刷新请求，可能为同目标幂等；不是
+  uapi_timer_start次数。cancel计数也包括原本已inactive的幂等成功。硬件arm/stop/token仍
+  由原native deadline账记录；这些计数不能代替生命周期或交付证据。
+- 四端phy/business/kernel/runtime观测完整性通过，2644次PHY/槽读回mismatch0。v3三层
+  RX/TX持有界继续known0/UNKNOWN，proofs/selected/execute0；本轮不执行已知界的峰值
+  计算，也不证明业务AUTO/正常更新或未来响应。
+- 1207份TX提交=装载=安全返回=Host collected，全部UNCONFIRMED，不作为空口成功/失败。
+  正式1182和有效消费1161之间的21份由正常STOP的cancel_after对账；补零17不计成功。
+  四端正常TERM_RX或TERM/ACK、STOP/RELEASE、所列native/RX/TXPD/buffer/public池0、
+  credit2，原始control仍退出1/pass=false（1440B legacy aggregate未实现）。G严格periodic
+  质量分支false；不能以完整性或安全回收把总体FAIL改为通过。
+- endpoint bad/duplicate/ISR为0，16份正式回调CRC见证与重建值一致，不是16份独立原始
+  全载荷捕获。native错误独立保留，不能将RXPD状态位套用TXPLD_FLUSH或未经证据命名
+  CRC/MIC；各端error_or分别0x8081、0xa0c9、0x8089、0xa080。
+- 1207个源job都完成、overrun0，最大2711us；Host callback采样最大2759us。after pass
+  max2507us、wrapper bracket max2577us包含抢占和应用工作，不是纯CPU/未来上界，
+  更不能据该max给单帧r1结果分类。已记录各阶段栈水位overflow0，最高3700/8192B；
+  只满足当前7KiB工程余量策略，不构成所有安全/故障/IRQ路径的完整峰值。
+- 消费calibrated0、physical_bound_verified=false；本轮没有GPIO/LA E2E、加密负例、
+  受控异常/软件重启/自动恢复、完整普通SLE、5ms多SDU或长测。原M0～M5继续未完成。
+
+剩余三次真实失败没有以平均指标隐藏：
+
+| 板/group | 总late相对delivery/us | 可解释的局部现场（均非纯CPU） |
+|---|---:|---|
+| G305/253 | 2156 | 精确due firing：timer本身377，fire→enqueue78，enqueue→Host98，Host→失败1603；选中区间Host1055、BT241、Idle295、relay77、SWT129、FRW188、tcpip126、未解析45 |
+| G305/315 | 2519 | 无精确due firing，禁止补造timer分区；前post跨due1832是重叠量，不能再加到总数；选中Host1840、BT231、SWT122、FRW186、relay102、未解析38 |
+| G301/314 | 2394 | 无精确due firing；前post跨due683也是重叠量；选中Host1734、BT214、SWT123、FRW177、relay106、未解析40 |
+
+后两条发生在本板标称源3s结束后的约6.3/6.1ms，但缺少当时精确STOP状态快照，不能
+据此断言是已停止流的预期取消，也不能从原质量指标中排除。任务区间包含IRQ/context，
+没有把Host区间全归给PCM计算或把tcpip/FRW删掉来过关。
+
+原始campaign与同名前缀正式JSON为control-due-after-source-g305/g301-20261105-r1。
+便捷聚合due-after-source-hardware-summary-20261105-r1.json不是验收器。精确命令、
+原始UART、固件/软件索引链、源码提交及独立分析固定于
+due-after-source-hardware-evidence-20261105-r1/index.json和receipt。当前此两轮均正常
+结束；G301/T305保留该镜像，无本轮采集运行。
+
+下一步先用同一PCM/安全/时序/内容/生命周期校验，仅关闭可选高频task-switch诊断做
+独立对照，量化观测本身是否影响；不得把去除正常协议守卫或放宽期限当优化。native
+RX原始状态另线核对，既有历史0x8081/0xa080记录继续参考，避免重复取库。若仍有未解释
+区间，已只读核对本机OsIntHandle/weak consume hooks实际ELF，但它们不覆盖全部异常
+入口/IRQ排除时间，也未证明外部hook空闲；没有注册/覆盖hook或修改kernel。证据为
+due-after-source-next-context-static-20261105-r1.json，不是新IRQ测量或修复。
 
 ## 此前入口priority v1及单处对照（保留历史结果）
 

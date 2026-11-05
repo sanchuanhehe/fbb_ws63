@@ -1,5 +1,9 @@
 # 已持有 RX 的截止时间优先交付
 
+fc4e97b2源后组合已真实两映射：after runs7/0与17/213，对账通过；仍有G late2/1和
+native RX错误3/7、5/1，原总FAIL保持。见[due-service.md](due-service.md)硬件节；该
+功能仍隔离，不能把runs/重装请求当正式交付或替代全部响应界、AUTO及M0～M5验收。
+
 2026-11-05 接续组合候选见[due-service.md](due-service.md)首节：同一worker在入口与源
 flush后分别做一次有界检查，源后在原绝对时间轴刷新wake；原2ms及所有安全/生命周期
 guard保持。223/224主机模型和两SDK通过，尚须真实角色交换验证；本页v1原FAIL不改写。

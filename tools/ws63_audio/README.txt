@@ -3098,7 +3098,10 @@ after completed initial alignment, and cancels on STOP. Failed cancellation
 must not be reported as successful retirement.
 DUE_SERVICE remains entry-only; DUE_AFTER_SOURCE carries separate counters,
 and the private priority scope must reconcile with BOTH passes. No-attempt is
-unexercised, not delivery. The existing wake_budget_evidence.py RUN --phy FILE
+unexercised, not delivery. rearms/cancels count successful API returns, including
+same-target/already-inactive idempotence; they are not hardware start/stop counts
+or PCM success. The separate native deadline ledger retains arms/tokens/stops.
+The existing wake_budget_evidence.py RUN --phy FILE
 parser and stack_audit.py BUILD NEW_OUT reuse exact owner/generation and actual
 ELF common-worker call edges; arm/cancel/private/public are separate stack
 frontiers. Same Python/SDK/compiler/CMake dependencies and artifact outputs.

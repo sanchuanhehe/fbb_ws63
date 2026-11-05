@@ -1,3 +1,10 @@
+2026-11-05 fc4e97b2两映射组合已完成3s源窗口/完整45s观察：after实际237次，对账成立；
+正式1182/消费1161，G late2/1、native RX错误16、补零17，原FAIL保持。1207TX安全回收、
+所列池0/credit2，最高栈3700/8192、overflow0仅为正常短测。下一步同配置去掉可选高频
+task-switch观测做独立对照，并独立核查native RX状态；不删协议/内容/安全守卫，不扩大
+期限。全部响应/时钟界、实际租约、多SDU与真正初选/更新/安全/恢复/普通SLE/长测继续
+未完成，goal ACTIVE。详见due-service.md硬件节，原两轮及已通过项全部保留。
+
 2026-11-05 当前after-source隔离候选已完成：入口与源flush后共用一个due worker，后者
 按原绝对source/RX/playout重装，STOP取消/首次未对齐保护/失败保留资源，原2ms/无线/
 缓存/优先级不变。223/224 ASan+UBSan、302证据/75工具、两SDK通过，详见due-service.md。
