@@ -1,3 +1,16 @@
+Versioned service source duration
+--------------------------------
+build_audio.py --pcm-service-timing uses the existing explicit --pcm-duration-ms
+with revision1 (3000..86400000ms,10ms aligned); no extra radio capability.
+Older missing/0 manifests remain3s. pcm_profile.service_duration_ms enforces
+strict types, pairing and explicit intent; capture_budget_ms requires the
+existing source-duration+15s observation margin before device reset. It does
+not guarantee successful connection or an actually continuous source window.
+Build writes only artifacts; serial_flash writes the authorized app partition
+and pulses nRESET; control_campaign resets/captures. Existing Python3/SDK/USB
+requirements apply. Source/actual-runtime evidence stays separate from capture
+length and from RF/E2E/long-test acceptance. See delivery-distribution.md.
+
 Full local delivery distributions
 ---------------------------------
 service_timing_evidence.py delivery-distribution RUN/SERIAL.uart.bin --parent P --generation G

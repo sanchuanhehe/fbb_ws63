@@ -495,4 +495,42 @@ class DeliveryDistribution(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):main(['delivery-distribution',str(p),'--parent','7'])
 
 
+class ServiceDuration(unittest.TestCase):
+    @staticmethod
+    def selected(duration=60000):
+        return dict(selected_build(),pcm_service_duration_version=1,pcm_duration_ms=duration,pcm_duration_explicit=True)
+
+    def test_existing_three_seconds_and_longer_explicit_windows(self):
+        from pcm_profile import service_duration_ms,capture_budget_ms
+        for duration in (3000,3010,60000,3600000,86400000):
+            b=self.selected(duration);self.assertEqual(service_duration_ms(b),duration)
+            self.assertEqual(campaign_profile({'a':b,'b':dict(b)}),(10000,1440,False))
+            self.assertEqual(capture_budget_ms({'a':b,'b':dict(b)}),duration+15000)
+
+    def test_legacy_missing_or_zero_remains_three_seconds(self):
+        from pcm_profile import service_duration_ms
+        b=selected_build();self.assertEqual(service_duration_ms(b),3000)
+        self.assertEqual(service_duration_ms(dict(b,pcm_service_duration_version=0)),3000)
+        for duration in (None,True,3000.0,3010,60000):
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_duration_ms=duration),'b':dict(b,pcm_duration_ms=duration)})
+
+    def test_strict_revision_pair_and_explicit_selection(self):
+        b=self.selected()
+        for value in (None,True,False,'1',-1,0,2):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_service_duration_version=value)})
+        for value in (None,False,1,'true'):
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_duration_explicit=value),'b':dict(b,pcm_duration_explicit=value)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_service_timing_experiment=False),'b':dict(b,pcm_service_timing_experiment=False)})
+
+    def test_range_quantum_mismatch_and_existing_fault_guards(self):
+        for duration in (None,True,False,60000.0,'60000',-1,0,2990,3001,86400010,2**32):
+            b=self.selected(duration)
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b)})
+        b=self.selected()
+        with self.assertRaises(ValueError):campaign_profile({'a':b,'b':self.selected(60010)})
+        for key in ('pcm_recovery_experiment','pcm_restart_experiment','pcm_reconfigure_experiment','pcm_gpio_trace_experiment'):
+            bad=dict(b,**{key:True})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+
+
 if __name__=='__main__':unittest.main()

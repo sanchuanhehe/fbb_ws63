@@ -165,3 +165,55 @@ runtime-time、receive-budget、periodic-causes和runtime-budget结果；冻结�
 下一步：保持本轮有界统计和对照，核实同帧交接/重复处理及任务等待，再实施有依据的优化；
 同时推进可复现的更长实际源窗口与正常软件启停/恢复。可靠Host/时钟/持有界、实际多SDU和
 业务驱动初选/0x25-26更新仍未闭合，原M0～M5/stereo5ms/30ms保持ACTIVE。
+
+## 版本化的实际源窗口，接续60秒隔离候选
+
+2026-11-06，前序4965abb2。继续保留原3秒/45秒对照。源码/最终ELF只读核查显示安全查询
+是原Host链表查找和状态读取，尚无同帧证据把交接约1ms全部归因它；不删除安全检查或贸然
+重排交错完成/错误/新下交的tx_poll。为推进持续供给和停止回收，先纠正工具层人为固定3秒的
+实验范围：固件已有1000～86400000ms源时长参数，service-timing驱动和成对校验却只允许3000。
+这不是无线SDU/PDU或组周期能力，扩大源窗口不应改变它们。
+
+新增`pcm_service_duration_version=1`，复用`--pcm-duration-ms`，要求明确3000～86400000ms、
+10ms整数单位。缺失/0维持旧3秒；两端版本、实际请求时长必须严格匹配，bool/float/string/
+未知版本/非法范围拒绝。服务格式、checked copy、first1、保护/配置、故障与GPIO混用限制
+继续保留。新revision并不表示已完成24小时硬件验收，也不是放开恢复/重配置路径。
+
+源代码逐项核查：SOURCE_DURATION_US在乘1000之前转uint64；生成按绝对周期逐帧重装
+短timer，不一次等待完整24小时。control stage8已将源时长加入自身deadline，公开STOP/RELEASE
+的2秒保护不随源窗口扩大。各固定观察环/首4样本容量不变；32bit计数与原拒绝饱和保护不删。
+真实RF/TCXO/事件序号回绕及全部异常路径仍须单独验收，不能据这些算术检查宣称长期稳定。
+
+campaign复用已存在的`capture_budget_ms`，必须覆盖请求窗口加15秒采集准备/清理余量，否则
+在复位前拒绝。它是采集工程余量，不是连接成功/停止时延保证。60秒候选计划采集100秒，
+源实际首末、关闭时刻、生成/提交/消费/丢弃和资源独立报告；提前故障不能凭配置60000或
+观察100秒算持续60秒。若接收错误仍发生，保留全部失败，不靠延长窗口稀释或平均掉。
+
+本里程碑没有修改组件C/H、无线协商、r1、2ms门槛、缓存、队列、credit或优先级；
+只扩展有版本的构建/采集合同，后续镜像只把源结束常量改为60000ms。沿用ef9f1797最终
+模型的261份组件源码逐字节匹配及既有两角色/10和20ms/漂移/450秒模型，未重复冒称新
+主机测试；新测试覆盖版本和端点时长/捕获预算边界。新的SDK、固件及真机结果另行记录。
+
+复现既有SDK driver-command.json的argv，将新目录名及`--pcm-duration-ms 60000`替换后串行
+构建两角色；build不操作设备。烧录仍用serial_flash.py，100秒采集用既有control_campaign.py
+并传两个绝对build路径、相应client-serial、`--seconds 100 --full-window`，会复位授权两板。
+不得修改旧manifest来让旧固件冒充长源。正式观察器/判据及原失败不改写。
+
+### 60秒候选的软件核验
+
+工具`service-duration-tools-20261106-r2.log`197项通过；原g305全帧分布轮用新工具重放
+observation_pass=true/full_acceptance=false，原UART/判据未改。组件261份源码与已通过
+232/233 ASan+UBSan模型的最终快照匹配，复用已有450秒端点模型，未声称新硬件长测。
+
+两SDK分别为`build-service-duration60-node1/node2-20261106-r1`，串行成功；清单470/470、
+469/469文件哈希匹配，各258份C/H与ef9f1797组件源一致。两ELF的真实FUNC
+audio_pcm_endpoint_duration_ms分别位于0x25b414/0x25b48c，均执行`l.li a0,0xea60; ret`
+返回60000，最终raw镜像唯一duration marker也是60000；不只检查请求manifest。
+signed SHA256：node1 `05b12dcc87f94359361ffad3dece333d2ee95797c3497214b1177eef6c90a243`；
+node2 `7626f5e4a19487e6d1351abddd7b5bae453e97d0a78464196821a5c82badd5bd`。
+
+组件SRAM149169B/RW149141B、所选OPEN2720/构造2880B保持相同；代码/RO196372/196494B，
+比3秒候选各多1B。不据这些有限静态路径推完整栈或长期资源上界，厂商/堆/栈/EM另账。
+软件冻结索引在`service-duration-evidence-20261106-r1/index.json`，提交后receipt记录本机
+源码号；此软件阶段未烧录/复位。下一步按G305/T301、交换G301/T305分别执行60秒源，
+记录完整实际运行/全帧分布/供给/停止和资源；失败提前退出照实保留。

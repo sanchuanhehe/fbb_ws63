@@ -174,6 +174,7 @@ def main():
                       'parent_auth_native_material':m.get('parent_auth_native_material',False),
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_receive_budget_version':m.get('pcm_receive_budget_version',0),
+                      'pcm_service_duration_version':m.get('pcm_service_duration_version',0),
                       'pcm_delivery_distribution_version':m.get('pcm_delivery_distribution_version',0),
                       'pcm_time_observation_version':m.get('pcm_time_observation_version',0),
                       'pcm_stop_admission_version':m.get('pcm_stop_admission_version',0),

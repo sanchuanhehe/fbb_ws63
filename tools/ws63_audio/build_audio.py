@@ -18,7 +18,7 @@ from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import linked_rx_events,linked_rx_copy
-from pcm_profile import EVENT_PROFILES,service_timing_policy
+from pcm_profile import EVENT_PROFILES,service_timing_policy,service_duration_ms
 
 
 def audit_host_link(nm, disassembly):
@@ -675,9 +675,13 @@ def main():
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
-        a.pcm_duration_ms!=3000 or a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
+        a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         a.pcm_restart or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
-        p.error('--pcm-service-timing requires checked1440B/first-margin1/single3s, without fault/reuse/GPIO fixtures')
+        p.error('--pcm-service-timing requires checked1440B/first-margin1, without fault/reuse/GPIO fixtures')
+    if a.pcm_service_timing:
+        try:service_duration_ms(dict(pcm_service_duration_version=1,pcm_duration_ms=a.pcm_duration_ms,
+            pcm_duration_explicit=a.pcm_duration_ms is not None))
+        except ValueError as error:p.error(str(error))
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
@@ -1156,6 +1160,7 @@ def main():
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
+        'pcm_service_duration_version':1 if a.pcm_service_timing else 0,
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,

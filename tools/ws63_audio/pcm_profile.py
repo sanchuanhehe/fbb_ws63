@@ -24,6 +24,24 @@ def _same_policy(a,b):
     return all(_same_policy(a[k],v) if type(v) is dict else type(a[k]) is type(v) and a[k]==v for k,v in b.items())
 
 
+def service_duration_ms(build):
+    """Diagnostic source window, not a radio capability or timing guarantee.
+
+    Missing revision retains the historical explicit3s fixture. Revision1 uses
+    the existing bounded source/control timers and explicit10ms-aligned duration.
+    A longer requested window is not evidence the source actually ran that long.
+    """
+    revision=build.get('pcm_service_duration_version',0)
+    duration=build.get('pcm_duration_ms',3000)
+    if type(revision) is not int or revision not in (0,1) or type(duration) is not int:
+        raise ValueError('typed service source-duration revision and milliseconds required')
+    if revision==0:
+        if duration!=3000:raise ValueError('legacy service timing requires3s source duration')
+    elif build.get('pcm_duration_explicit') is not True or not 3000<=duration<=86400000 or duration%10:
+        raise ValueError('service source duration requires explicit3000..86400000ms in10ms units')
+    return duration
+
+
 def due_service_stage(build):
     enabled=build.get('pcm_due_service_experiment',False)
     if type(enabled) is not bool:raise ValueError('typed due service selection required')
@@ -181,6 +199,12 @@ def campaign_profile(expected,peer_reset=False):
         checked[0] and not all(acceptance+sessions+align+security)):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
+    service_durations=[b.get('pcm_service_duration_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in service_durations) or
+        service_durations[0]!=service_durations[1] or service_durations[0] and not all(v is True for v in service)):
+        raise ValueError('matching typed service source-duration revisions require service timing')
+    if all(v is True for v in service) and len({service_duration_ms(b) for b in expected.values()})!=1:
+        raise ValueError('matching explicit service source durations required')
     wake=[b.get('pcm_wake_budget_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in wake) or wake[0]!=wake[1] or wake[0] and not all(service):
         raise ValueError('matching explicit wake/rejection diagnostics require conditional service timing')
@@ -230,10 +254,10 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit RX notification revisions required')
     if due_stages[0]=='entry' and not all(rx_notify):raise ValueError('entry service requires owned RX notifications')
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
-        (not all(checked) or any(event_margin(b)!='first1' or b.get('pcm_duration_ms')!=3000 or
+        (not all(checked) or any(event_margin(b)!='first1' or
          not _same_policy(b.get('pcm_service_timing_policy'),timing_policy)
          for b in expected.values()))):
-        raise ValueError('matching explicit checked1440B/first1/single3s conditional service timing required')
+        raise ValueError('matching explicit checked1440B/first1/versioned-duration conditional service timing required')
     if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or
         acceptance[0] and not all(origin)):
         raise ValueError('matching explicit native acceptance audits require actual source origins')
