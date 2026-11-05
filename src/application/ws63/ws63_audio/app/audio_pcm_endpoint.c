@@ -2,6 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "audio_pcm_endpoint.h"
+#include "audio_distribution_report.h"
 #include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
@@ -113,6 +114,12 @@ typedef struct {
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    /* Content-valid formal PCM callbacks, using the existing clock read inside
+     * received_inner. Owned by this endpoint, copied with retired reports. Not
+     * the core pre-call time or an RF timestamp; bad PCM remains in bad_samples. */
+    audio_delivery_distribution callback_deviation;
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
     pcm_due_stats due;
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
@@ -515,6 +522,10 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
 #endif
     ++endpoint.received;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    const audio_rx_delivery *d=&info->delivery;
+    audio_delivery_distribution_observe(&endpoint.callback_deviation,h.generation,info->sequence,
+        d->target_us,d->deadline_us,callback_at,callback_at>=d->observed_us &&
+        (d->version==AUDIO_RX_DELIVERY_VERSION || d->version==AUDIO_RX_RECEIVE_BUDGET_VERSION));
     if(!seen && receive_budget_used<4) {
         unsigned i=receive_budget_used++;
         receive_budget_samples[i].delivery=info->delivery;receive_budget_samples[i].callback_us=callback_at;
@@ -684,6 +695,8 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->consume_return_over_target,(unsigned long long)stats->consume_return_tardiness_max_us,
         (unsigned long long)stats->consume_callback_max_us);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    audio_distribution_report(prefix,"APP_RX_DEVIATION","endpoint-lifetime-content-valid-callback-observation-local-target",
+        e->parent_generation,e->rx.generation,0,&e->callback_deviation);
     receive_budget_report(prefix);
 #endif
 }

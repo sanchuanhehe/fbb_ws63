@@ -517,20 +517,75 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
+def delivery_distribution_observation(data,parent,generation):
+    """Complete local-target bins at two distinct software boundaries.
+
+    Periodic is the retained assembler epoch only; app is endpoint lifetime and
+    can span generations. Invalid/early/saturated observations are not hidden.
+    Even a complete clean histogram is not physical r1 or E2E acceptance.
+    """
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
+        raise ValueError('explicit parent and stream generations required')
+    fields=('version parent generation epoch first_generation last_generation samples invalid early cutoff saturated '
+        'min_us max_us b0 b1 b2 b3 b4 b5 b6 b7 max_generation max_sequence max_target_us max_observed_us physical_bound_verified irq')
+    scopes={'PERIODIC_DEVIATION':'retained-assembler-epoch-decision-local-target',
+        'APP_RX_DEVIATION':'endpoint-lifetime-content-valid-callback-observation-local-target'}
+    records={tag:_row(data,tag,fields,'PCM') for tag in scopes};errors=[]
+    def bin_for(value):
+        return 0 if value==0 else 1 if value<250 else 2 if value<500 else 3 if value<1000 else 4 if value<2000 else 5 if value<4000 else 6 if value<8000 else 7
+    for tag,r in records.items():
+        if not r or r.get('scope')!=scopes[tag] or r['version']!=1 or r['parent']!=parent or r['generation']!=generation or r['irq']!=0 or r['physical_bound_verified']!=0 or any(
+            not 0<=r[k]<(2**64 if k.endswith('_us') else 2**32) for k in fields.split()):
+            errors.append(tag+': missing/version/type/scope/owner');continue
+        n=sum(r['b'+str(i)] for i in range(8));occupied=[i for i in range(8) if r['b'+str(i)]]
+        if (r['samples']!=n+r['invalid']+r['early'] or r['cutoff']>n or r['saturated'] not in (0,1) or
+            r['saturated'] and r['samples']!=2**32-1 or r['max_sequence']>=65536):
+            errors.append(tag+': partition/saturation/range')
+        if r['samples']:
+            if not r['first_generation'] or not r['last_generation']:errors.append(tag+': missing history')
+        elif any(r[k] for k in ('first_generation','last_generation','min_us','max_us','max_generation','max_sequence','max_target_us','max_observed_us')):
+            errors.append(tag+': nonempty identity on empty distribution')
+        if n:
+            if not (r['max_generation']>0 and r['min_us']<=r['max_us'] and r['max_observed_us']>=r['max_target_us'] and
+                r['max_observed_us']-r['max_target_us']==r['max_us'] and
+                occupied[0]==bin_for(r['min_us']) and occupied[-1]==bin_for(r['max_us'])):
+                errors.append(tag+': min/max or largest-observation identity')
+        elif any(r[k] for k in ('min_us','max_us','max_generation','max_sequence','max_target_us','max_observed_us')):
+            errors.append(tag+': no timed observations but nonempty min/max')
+        if tag=='PERIODIC_DEVIATION' and (r['epoch']==0 or r['samples'] and
+            (r['first_generation']!=generation or r['last_generation']!=generation or n and r['max_generation']!=generation)):
+            errors.append(tag+': assembler identity mismatch')
+        if tag=='APP_RX_DEVIATION' and r['epoch']!=0:errors.append(tag+': endpoint lifetime is not an assembler epoch')
+    decision=_row(data,'RX_R1_SCOPE','generation source_generation epoch dispatches irq','PCM')
+    public=_row(data,'END','received irq','PCM')
+    periodic=records['PERIODIC_DEVIATION'];app=records['APP_RX_DEVIATION']
+    if not (decision and periodic and decision['generation']==parent and decision['source_generation']==generation and
+        decision['epoch']==periodic['epoch'] and decision['irq']==0 and decision['dispatches']==periodic['samples']):
+        errors.append('retained periodic decision count/epoch mismatch')
+    if not (public and app and public['irq']==0 and public['received']==app['samples']):
+        errors.append('content-valid formal PCM callback count mismatch')
+    return dict(scope='Local execution-target deviation distributions; periodic retained epoch versus formal endpoint lifetime, not interchangeable or calibrated r1/E2E',
+        records=records,errors=errors,observation_pass=not errors,
+        complete_local_observations=not errors and all(not r['saturated'] and not r['invalid'] and not r['early'] for r in records.values()),
+        bin_ranges_us=[[0,0],[1,249],[250,499],[500,999],[1000,1999],[2000,3999],[4000,7999],[8000,None]],
+        physical_bound_verified=False,full_acceptance=False)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
     args=parser.parse_args(argv)
-    if args.mode in ("receive-budget","runtime-time") and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode in ("receive-budget","runtime-time","delivery-distribution") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
         if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
         elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)
+        elif args.mode=="delivery-distribution":result=delivery_distribution_observation(raw,args.parent,args.generation)
         else:result=periodic_cause_observation(raw,args.parent)
         result.update(input=str(args.uart.resolve()),input_sha256=hashlib.sha256(raw).hexdigest())
         ok=result.get("observation_pass",result.get("ledger_consistent",False))

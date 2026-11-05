@@ -1,6 +1,7 @@
 #ifndef WS63_AUDIO_PERIODIC_H
 #define WS63_AUDIO_PERIODIC_H
 #include "ws63_audio.h"
+#include "ws63_audio_distribution.h"
 /* T/XS10002-2025 6.5.3.2 periodic air-PDU assembly, NOT DLI fragmentation.
  * Caller supplies the independently verified extended air payload counter and
  * local assembly deadline. No sequence is read from payload bytes. Exactly
@@ -60,6 +61,9 @@ typedef struct {
     audio_periodic_failure failure[4];
     uint32_t failures,failure_overflow,failure_saturated;
     uint8_t failure_samples;
+    /* All timed dispatch decisions in this assembler epoch, including LOST
+     * and INVALID. It is not an application callback distribution. */
+    audio_delivery_distribution dispatch_deviation;
 } audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;

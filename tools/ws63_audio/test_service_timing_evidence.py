@@ -416,4 +416,83 @@ class ServiceTiming(unittest.TestCase):
             with self.assertRaises(ValueError):linked_service_timing(raw.replace(old,new))
 
 
+class DeliveryDistribution(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def row(tag,**v):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={x}' for k,x in v.items())+'\n').encode()
+        p=dict(version=1,parent=7,generation=19,epoch=5,first_generation=19,last_generation=19,
+            samples=3,invalid=0,early=0,cutoff=2,saturated=0,min_us=0,max_us=4000,
+            b0=1,b1=0,b2=0,b3=0,b4=0,b5=1,b6=1,b7=0,max_generation=19,max_sequence=0,
+            max_target_us=10000,max_observed_us=14000,physical_bound_verified=0,irq=0,
+            scope='retained-assembler-epoch-decision-local-target')
+        a=dict(p,epoch=0,min_us=1000,max_us=9000,b0=0,b4=1,b6=0,b7=1,max_sequence=65535,
+            max_observed_us=19000,scope='endpoint-lifetime-content-valid-callback-observation-local-target')
+        return row('PERIODIC_DEVIATION',**p)+row('APP_RX_DEVIATION',**a)+row('RX_R1_SCOPE',generation=7,
+            source_generation=19,epoch=5,dispatches=3,irq=0)+row('END',received=3,irq=0)
+
+    def observe(self,raw=None):
+        from service_timing_evidence import delivery_distribution_observation
+        return delivery_distribution_observation(self.fixture() if raw is None else raw,7,19)
+
+    def test_two_boundaries_never_become_delivery_or_physical_acceptance(self):
+        r=self.observe();self.assertTrue(r['observation_pass'],r);self.assertTrue(r['complete_local_observations'])
+        self.assertEqual(r['records']['PERIODIC_DEVIATION']['max_us'],4000)
+        self.assertEqual(r['records']['APP_RX_DEVIATION']['max_us'],9000)
+        self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
+
+    def test_missing_duplicate_malformed_and_foreign_records(self):
+        raw=self.fixture()
+        for bad in (b'',raw+raw,raw.replace(b'parent=7',b'parent=8'),raw.replace(b'generation=19',b'generation=20'),
+            raw.replace(b'version=1',b'version=0'),raw.replace(b'irq=0',b'irq=1'),raw.replace(b'b7=1',b'b7=1 b7=1'),
+            raw.replace(b'samples=3',b'samples=-1'),raw.replace(b'samples=3',b'samples=4294967296'),
+            raw.replace(b'samples=3',b'samples=true'),raw.replace(b'endpoint-lifetime-content-valid-callback-observation-local-target',b'calibrated')):
+            self.assertFalse(self.observe(bad)['observation_pass'],bad)
+
+    def test_partition_and_extrema_counterexamples(self):
+        raw=self.fixture()
+        for old,new in ((b'b0=1',b'b0=2'),(b'cutoff=2',b'cutoff=4'),(b'max_sequence=65535',b'max_sequence=65536'),
+            (b'min_us=1000',b'min_us=999'),(b'max_us=9000',b'max_us=8000'),(b'max_us=9000',b'max_us=3000'),
+            (b'max_observed_us=19000',b'max_observed_us=9999'),(b'max_generation=19',b'max_generation=0'),
+            (b'first_generation=19',b'first_generation=0'),(b'saturated=0',b'saturated=1'),
+            (b'physical_bound_verified=0',b'physical_bound_verified=1')):
+            self.assertFalse(self.observe(raw.replace(old,new))['observation_pass'],(old,new))
+
+    def test_ledger_scope_and_epoch_counterexamples(self):
+        raw=self.fixture()
+        for bad in (raw.replace(b'dispatches=3',b'dispatches=4'),raw.replace(b'received=3',b'received=2'),
+            raw.replace(b'epoch=5',b'epoch=0'),raw.replace(b'APP_RX_DEVIATION version=1 parent=7 generation=19 epoch=0',
+                b'APP_RX_DEVIATION version=1 parent=7 generation=19 epoch=5')):
+            self.assertFalse(self.observe(bad)['observation_pass'])
+
+    def test_explicit_invalid_early_are_not_removed_from_denominator(self):
+        raw=self.fixture().replace(b'b0=1 b1=0',b'b0=0 b1=0').replace(b'samples=3 invalid=0 early=0 cutoff=2',
+            b'samples=3 invalid=1 early=0 cutoff=2',1).replace(b'min_us=0',b'min_us=2000')
+        r=self.observe(raw);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['complete_local_observations'])
+        raw=raw.replace(b'invalid=1 early=0',b'invalid=0 early=1')
+        r=self.observe(raw);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['complete_local_observations'])
+
+    def test_endpoint_lifetime_keeps_previous_generation_maximum(self):
+        raw=self.fixture().replace(b'APP_RX_DEVIATION version=1 parent=7 generation=19 epoch=0 first_generation=19',
+            b'APP_RX_DEVIATION version=1 parent=7 generation=19 epoch=0 first_generation=17')
+        raw=raw.replace(b'b7=1 max_generation=19',b'b7=1 max_generation=17')
+        self.assertTrue(self.observe(raw)['observation_pass'])
+
+    def test_declaration_must_be_paired_typed_and_have_receive_budget(self):
+        b=dict(selected_build(),pcm_receive_budget_version=1,pcm_delivery_semantics_version=1,
+            pcm_playout_tracking_experiment=False,pcm_delivery_distribution_version=1)
+        campaign_profile({'a':b,'b':dict(b)})
+        for value in (None,True,False,'1',-1,0,2):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_delivery_distribution_version=value)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_receive_budget_version=0),
+            'b':dict(b,pcm_receive_budget_version=0)})
+
+    def test_cli_requires_generation_and_writes_original_input_hash(self):
+        from service_timing_evidence import main
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'uart.bin';p.write_bytes(self.fixture());out=io.StringIO()
+            with contextlib.redirect_stdout(out):self.assertEqual(main(['delivery-distribution',str(p),'--parent','7','--generation','19']),0)
+            r=json.loads(out.getvalue());self.assertTrue(r['observation_pass']);self.assertEqual(r['input'],str(p.resolve()))
+            with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):main(['delivery-distribution',str(p),'--parent','7'])
+
+
 if __name__=='__main__':unittest.main()

@@ -1,3 +1,10 @@
+2026-11-06 全帧分布软件：组件SRAM输入149169B/RW149141B，比52384ddb增416B固定元数据，
+assembler104B及活动endpoint/已有两份退休快照各104B；不扩公开stats/PCM池/任务或逐帧读钟。
+代码/RO196371/196493B另账。所选OPEN2720/构造2880B不变；helper32B、periodic64B、端点
+received96B、冷printer128B为各自局部入口，非完整路径峰值。两SDK构建及源清单匹配；硬件
+阶段水位尚未测，不覆盖全部ROM/IRQ/安全/异常。详delivery-distribution.md及stack-delivery-
+distribution-node1-r2/node2-r1证据；厂商/对齐/堆/任务栈/Controller EM仍独立分账。
+
 2026-11-06 52384ddb新增源前到期服务：组件SRAM输入148753B/RW148725B，比a4e269ea增72B
 固定统计元数据（活动24B加已有两份退休快照），非新PCM池；代码/RO195207/195329B另账。
 OPEN2720/构造2880B为所选路径，control336B、wrapper0B tail、共用worker48B非完整峰值。

@@ -299,6 +299,8 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
             r->timing.sample[i].deadline=slot->deadline;r->timing.sample[i].observed=now;
             r->timing.sample[i].length=length;r->timing.sample[i].status=(uint8_t)status;
         }
+        audio_delivery_distribution_observe(&r->timing.dispatch_deviation,r->stream.generation,
+            (uint16_t)slot->group,slot->delivery,slot->deadline,now,1);
         ++r->timing.dispatches;++r->causes.dispatches;deliver(r,slot,status,length,reason,now);
     }
     r->busy=0;return result;

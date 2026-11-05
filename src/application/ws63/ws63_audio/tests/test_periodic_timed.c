@@ -33,6 +33,7 @@ static void receive(void *user,audio_stream_handle stream,const uint8_t *p,const
     delivered[calls].delivery=info->delivery;++calls;
     assert(rx.causes.dispatch_valid+rx.causes.dispatch_invalid+rx.causes.dispatch_incomplete+
         rx.causes.dispatch_late==rx.timing.dispatches);
+    assert(rx.timing.dispatch_deviation.samples==rx.timing.dispatches);
     clock_us+=slow_us;
     if(fail_after_callback)clock_result=AUDIO_E_STALE;
 }
@@ -106,6 +107,10 @@ static void slow_and_failed_clock(void)
     assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==2);
     check(0,0,AUDIO_RX_VALID,320);check(1,1,AUDIO_RX_LOST,0);
     assert(delivered[1].observed==120 && rx.timing.late==1 && !rx.stats.used);
+    const audio_delivery_distribution *d=&rx.timing.dispatch_deviation;
+    assert(d->samples==2 && d->bins[0]==1 && d->bins[1]==1 && d->cutoff==1 &&
+        !d->invalid && !d->early && d->min_us==0 && d->max_us==10 &&
+        d->max_generation==7 && d->max_sequence==1 && d->max_target_us==110 && d->max_observed_us==120);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);
     open_rx(320,327,8);clock_us=1;
     push(0,pcm,320,100,200,AUDIO_OK);push(1,pcm,320,110,210,AUDIO_OK);
@@ -254,9 +259,27 @@ static void failures_after_successful_prefix(void)
     assert(rx.timing.failures==UINT32_MAX && rx.timing.failure_overflow==UINT32_MAX && rx.timing.failure_saturated);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
+static void distribution_numeric_boundaries(void)
+{
+    audio_delivery_distribution d={0};
+    const uint64_t deltas[]={0,1,249,250,499,500,999,1000,1999,2000,3999,4000,7999,8000,UINT64_MAX};
+    for(unsigned i=0;i<sizeof(deltas)/sizeof(deltas[0]);i++)
+        audio_delivery_distribution_observe(&d,9,(uint16_t)(65530u+i),0,2000,deltas[i],1);
+    assert(d.samples==15 && d.bins[0]==1 && d.cutoff==6 && d.max_us==UINT64_MAX &&
+        d.max_sequence==8 && d.max_observed_us==UINT64_MAX && d.max_generation==9);
+    for(unsigned i=1;i<8;i++)assert(d.bins[i]==2);
+    audio_delivery_distribution_observe(&d,9,3,1,2,0,1); /* early, no unsigned subtraction */
+    audio_delivery_distribution_observe(&d,10,4,1,1,4,1); /* broken cutoff */
+    audio_delivery_distribution_observe(&d,10,5,1,2,4,0); /* unknown metadata */
+    assert(d.samples==18 && d.early==1 && d.invalid==2 && d.first_generation==9 &&
+        d.last_generation==10 && !d.saturated && d.min_us==0 && d.max_us==UINT64_MAX);
+    d.samples=UINT32_MAX;audio_delivery_distribution before=d;
+    audio_delivery_distribution_observe(&d,11,6,1,2,3,1);before.saturated=1;
+    assert(!memcmp(&d,&before,sizeof(d))); /* never wrap a long-run count */
+}
 int main(void)
 {
     for(unsigned i=0;i<sizeof(pcm);i++)pcm[i]=(uint8_t)(i*17u+3u);
-    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();failures_after_successful_prefix();reason_boundaries();immutable_projection_context();
+    assembly_and_targets();slow_and_failed_clock();capacity_generation_and_wrap();maximum_sdu();failures_after_successful_prefix();reason_boundaries();immutable_projection_context();distribution_numeric_boundaries();
     puts("Timed task SDU delivery PASS: bounded shared slots, immutable targets, slow callbacks/clock faults/stop; no radio-time calibration claim");return 0;
 }

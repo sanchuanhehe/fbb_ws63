@@ -1,3 +1,16 @@
+Full local delivery distributions
+---------------------------------
+service_timing_evidence.py delivery-distribution RUN/SERIAL.uart.bin --parent P --generation G
+reads existing UART and emits JSON; Python3 only, no flash/reset/device I/O.
+PERIODIC_DEVIATION covers the retained assembler epoch; APP_RX_DEVIATION uses
+an existing clock read inside formal content-valid PCM callbacks over the
+endpoint lifetime. They have different denominators. Version1 is paired and
+requires receive-budget; old missing manifests stay0. wake_budget_evidence.py
+RUN --phy RUN.phy.json incorporates declared observations without changing
+PCM acceptance or granting planner timing proof. Fixed bins, invalid/early,
+cutoff and saturation are independently checked. See docs/ws63_audio/
+delivery-distribution.md for clock semantics, models, input/output and limits.
+
 IOB parameter/update preparation
 --------------------------------
 Core protocol preparation and its tests are documented in

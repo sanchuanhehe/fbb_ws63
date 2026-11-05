@@ -748,6 +748,13 @@ def main():
                 boards[serial]['observation_pass'] &= admission['observation_pass']
             elif b'[AUDIOPCM] RX_ADMISSION_SCOPE ' in data:
                 raise ValueError('undeclared local RX admission record')
+            if b.get('pcm_delivery_distribution_version',0)==1:
+                from service_timing_evidence import delivery_distribution_observation
+                distribution=delivery_distribution_observation(data,child['generation'],stream['generation'])
+                boards[serial]['delivery_distribution']=distribution
+                boards[serial]['observation_pass'] &= distribution['observation_pass']
+            elif any(tag in data for tag in (b'[AUDIOPCM] PERIODIC_DEVIATION ',b'[AUDIOPCM] APP_RX_DEVIATION ')):
+                raise ValueError('undeclared delivery distribution records')
             if b.get('pcm_source_jobs_audit') is True:
                 jobs=source_job_observation(data,child['generation'],stream['generation'])
                 boards[serial]['direct_source_jobs']=jobs

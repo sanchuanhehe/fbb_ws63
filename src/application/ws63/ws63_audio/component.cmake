@@ -2,6 +2,7 @@
 set(WS63_AUDIO_DIR ${CMAKE_CURRENT_LIST_DIR})
 list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_core.c
+    ${WS63_AUDIO_DIR}/core/audio_distribution.c
     ${WS63_AUDIO_DIR}/core/audio_business.c
     ${WS63_AUDIO_DIR}/core/audio_radio_select.c
     ${WS63_AUDIO_DIR}/core/audio_playout_clock.c

@@ -12,6 +12,7 @@ target_sources(ws63_audio_core PRIVATE core/audio_radio_select.c core/audio_busi
 target_sources(ws63_audio_core PRIVATE core/audio_iob_service.c core/audio_iob_business.c core/audio_iob_resource.c)
 target_sources(ws63_audio_core PRIVATE core/audio_iob_collect.c)
 target_sources(ws63_audio_core PRIVATE core/audio_receive_clock.c)
+target_sources(ws63_audio_core PRIVATE core/audio_distribution.c)
 target_include_directories(ws63_audio_core PUBLIC include PRIVATE core)
 target_compile_options(ws63_audio_core PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow)
 add_executable(test_audio tests/test_audio.c)

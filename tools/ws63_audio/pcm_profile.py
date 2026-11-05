@@ -133,6 +133,10 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit receive budget revisions required')
     if receive[0] and (delivery[0]!=1 or any(b.get('pcm_playout_tracking_experiment') is not False for b in expected.values())):
         raise ValueError('receive budget requires delivery metadata and excludes arrival tracking')
+    distribution=[b.get('pcm_delivery_distribution_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in distribution) or len(set(distribution))!=1 or
+        distribution[0] and receive[0]!=1):
+        raise ValueError('matching typed delivery distribution revisions require receive budget')
     if (len(parameters)!=2 or any(type(v) is not int or v not in (0,1) for v in parameters) or parameters[0]!=parameters[1] or
         parameters[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit IOB parameter owner requires service channels')

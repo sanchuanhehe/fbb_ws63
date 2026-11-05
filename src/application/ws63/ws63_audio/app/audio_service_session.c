@@ -6,6 +6,7 @@
 #include "ws63_parent_crypto.h"
 #endif
 #include "audio_service_session.h"
+#include "audio_distribution_report.h"
 #include "audio_service_catalog.h"
 #include "audio_service_properties.h"
 #include "ws63_native_ssap.h"
@@ -1009,6 +1010,10 @@ static __attribute__((noinline)) void service_timing_report(void)
     if(t->origin_valid)service_timing_point(0,1,&t->origin);
     for(unsigned i=0;i<t->tx_used;i++)service_timing_point(i,0,&t->tx[i]);
     const audio_periodic_timing_stats *r=&channel.rx.timing;
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    audio_distribution_report("AUDIOPCM","PERIODIC_DEVIATION","retained-assembler-epoch-decision-local-target",
+        channel.generation,channel.rx.stream.generation,channel.rx_epoch,&r->dispatch_deviation);
+#endif
     osal_printk("[AUDIOPCM] RX_R1_SCOPE generation=%u source_generation=%u epoch=%u held=%u dispatches=%u late=%u incomplete=%u rejected_late=%u clock_errors=%u backwards=%u samples=%u irq=0\r\n",
         channel.generation,channel.rx.stream.generation,channel.rx_epoch,r->held,r->dispatches,r->late,r->incomplete,
         r->rejected_late,r->clock_errors,r->clock_backwards,r->samples);
