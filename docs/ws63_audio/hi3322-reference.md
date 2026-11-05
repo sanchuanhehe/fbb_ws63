@@ -976,3 +976,10 @@ native错180及原FAIL同时保留，见clock-failure-capture.md和硬件索引�
 可用取钟当资源退休或正式应用接收。239/240模型、219工具和两ON SDK仅软件结果，新
 候选硬件未测；详clock-acquisition-budget.md。源持续相位、Host响应、AUTO正常更新和
 M0～M5继续；不以这条独立取钟修复解释原生RX或播放时钟。
+
+76042316 WS63真实续证：T3014次同一请求继续后采样可用，但逐票据核对全部在SELECT
+错过收集窗口，未进入原生下交；另三端未触发。再次验证参考分层的必要性：本地取钟
+completed/usable、SDU接管/退休和正式应用接收不是同一成功。正式23809/消费23791、
+资源0/credit2与Host late23/native错164/原FAIL独立保留。接续核对本机源相位、SDU/group
+身份和投影，不借Hi3322/3372单位或表项跳过此问题。有限采样198～389μs不作物理时钟/
+IRQ保证，候选默认OFF，详clock-acquisition-budget.md及硬件逐票据r2校验。

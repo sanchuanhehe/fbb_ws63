@@ -1,3 +1,13 @@
+2026-11-06 76042316 clock继续候选两角色真机完成：T301有4次256读后继续并取得可用
+采样（总331～451读，包围198～389μs），但同4票据随后全部SELECT拒绝，没有救回SDU。
+按当前条件投影，生成已晚于through约1.25ms；须核对源相位、index→SDU/group、current/
+next组及参考/投影，不能把物理截止或漂移根因当已证明。另三端未触发。正式23809/消费
+23791、原生24004安全取回、资源0/credit2；Host late23/app超差656/native错164/补零191及
+原FAIL保留。源实际59.990～60.030秒、观察约100秒；阶段栈最高3972/8192非完整界。
+当前G301/T305正常静止，候选默认OFF；详clock-acquisition-budget.md及硬件索引。接续
+源/组身份/收集预算、Host等待及原生RX，再可靠业务预算/AUTO正常更新回退、多SDU/
+恢复安全SLE长测；M0～M5/stereo5ms/30ms ACTIVE，不再用仅可用取钟表述业务修复。
+
 2026-11-06 TX clock绝对预算软件候选：默认OFF --pcm-clock-deadline，capture2/policy1。
 同一IRQ/parent/代次内，先原256次，再按原before+1000μs逐次TCXO guard继续同一请求；
 不重写请求/重试SDU/换组/移动r1，4096总读取仅故障有限调用数保护，不称1ms物理IRQ界。

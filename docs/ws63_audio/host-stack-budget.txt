@@ -1,3 +1,10 @@
+2026-11-06 76042316真机两映射：配置/OPEN/START/稳态/STOP/RELEASE峰3400/3400/
+3400/3972B，8192B/overflow0，仅正常短测，非ROM/IRQ/context/安全异常/恢复界。SRAM
+149753/RW149725B、OPEN2720/构造2880B和TX继续前沿432B同下，厂商/padding/堆/栈/EM
+另账。4次真实继续采样198～389μs不是完整IRQ或未来界，且同4票据仍SELECT拒绝；资源
+0/credit2不代表业务成功。source job最高3339μs/overrun3、整callback3909μs不同区间，
+原Host late23/native错164及FAIL保留，不授予planner可靠界，见clock-acquisition-budget.md。
+
 2026-11-06 TX clock绝对预算候选软件：ON组件SRAM149753/RW149725B，比capture1增376B
 固定元数据，无新载荷池/任务；代码RO198725/198847B另账。所选OPEN2720/构造2880B，
 TX首段384B和继续前沿432B分开，不把顺序阶段相加。owner144B、continue48B、submit160B，
