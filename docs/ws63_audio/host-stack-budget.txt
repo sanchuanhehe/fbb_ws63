@@ -1,3 +1,10 @@
+2026-11-06 ef9f1797全帧分布两映射：配置/OPEN/START/稳态/STOP/RELEASE阶段所见峰均
+3400/8192B、overflow0；仅正常短测，不涵盖全部ROM/IRQ/安全/异常。静态SRAM149169B、
+RW149141B及selected OPEN2720/构造2880B分账同下，不按有限水位推未来界。source job新
+3248us/overrun14又否定旧3ms声明，整callback3251us另账；统计调用32B/端点96B是局部入口。
+资源0/credit2不代表质量/时间通过；正式回调67个本地cutoff超差、native错7及原FAIL保留。
+详delivery-distribution.md及delivery-distribution-hardware-evidence-20261106-r1。
+
 2026-11-06 全帧分布软件：组件SRAM输入149169B/RW149141B，比52384ddb增416B固定元数据，
 assembler104B及活动endpoint/已有两份退休快照各104B；不扩公开stats/PCM池/任务或逐帧读钟。
 代码/RO196371/196493B另账。所选OPEN2720/构造2880B不变；helper32B、periodic64B、端点

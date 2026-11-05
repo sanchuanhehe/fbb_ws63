@@ -97,3 +97,71 @@ core探针及其额外stats/读钟；早期源码/模型/固件原样保留，�
 `artifacts/ws63-audio/distribution-software-summary-20261106-r1.json`，完整索引在
 `delivery-distribution-evidence-20261106-r1/index.json`，提交后receipt记录实际源码号。
 本软件里程碑没有烧录/复位，设备仍上轮G301/T305 OFF、正常静止；下一步两映射验证。
+
+## ef9f1797 两板与角色交换：实际硬件结果
+
+两端使用上节最终固件，4次应用区烧录/复位均退出0、signed哈希与清单匹配；未操作GPIO、
+逻辑分析仪或音频外设。先G301/T305，再G305/T301，均正常STOP/RELEASE，第二轮结束后设备
+保持G305/T301、正常静止。原control-result **FAIL/exit1**及各层原账/失败完整保留。
+
+| 本机接收端 | 周期判定偏差min/max us | 周期cutoff次数/全部判定 | 正式内容有效回调偏差min/max us | 应用观察cutoff次数/全部有效回调 |
+|---|---:|---:|---:|---:|
+| G301 | 294/1792 | 0/296 | 678/2330 | 30/296 |
+| T305 | 229/1764 | 0/300 | 1386/2146 | 3/300 |
+| G305 | 225/1906 | 0/297 | 594/2369 | 33/297 |
+| T301 | 103/1734 | 0/299 | 572/2112 | 1/299 |
+
+四端完整计数均与各自RX_R1_SCOPE/END.received对齐，invalid/early/saturated均0。
+全部桶保存在对应`.delivery-distribution-SERIAL.json`及`.runtime-budget.json`。
+两个分布的样本范围恰好在这些单epoch轮次一致；不能推广到恢复/多epoch。
+**周期层零迟派发不等于正式应用观察在2ms内**。这里67个回调cutoff超差仍是内容有效交付，
+时间超差独立保留；没有改为“空口没收到”，也没有将它们从时间指标分母移除或宣布标准允许。
+缺乏统一标准容差和可靠投影误差界，2ms仍是本机工程标尺，不自动变成标准符合性结论。
+
+G301轮T305的最大周期与应用观察恰好属于同代次/seq267、同target6129623us，二者实际
+观测间隔为382us；G301两种最大值属于不同seq143/297，不能相减最大值来推断该帧排队。
+G301轮首4正式样本的周期判定→回调内部观察分别1069/1153/1066/1203us，T305分别
+1167/1170/1140/1228us。它们不是全帧Host交接分布或纯CPU成本，含原安全检查、公开准入/
+复制、Host/session及core顺序处理、可能的抢占；不能先归因某一函数。
+
+已只读核对接续源码：periodic的deliver进入session backend received后执行原security_ready
+及audio_backend_receive；endpoint due pass随后走audio_ws63_host_poll，其中session控制/
+security检查在audio_poll之前，core仍按control→radio→tx→rx→sink→playout执行。
+这些保护不能为降时延删除；`tx_poll`还交错完成、credit返还、失败通知和新下交，直接把
+整个tx_poll挪到RX之后会改变故障/回调顺序，尚无证据允许。下一优化须用同帧目标/观察
+拆分并保持STOP/安全/完成优先约束，不因私有派发计数为0就略过正式交接。
+
+| 轮次 | 正式有效RX G/T | 有效数字消费 G/T | 原生RX状态错误 G/T | 补零 G/T |
+|---|---:|---:|---:|---:|
+| G301/T305 | 296/300 | 292/296 | 3/0 | 2/0 |
+| G305/T301 | 297/299 | 292/295 | 3/1 | 3/1 |
+
+合计1192帧正式有效PCM、1175帧有效数字消费；内容错、重复、乱序、公开溢出和ISR应用回调
+在本次两短轮均0，不能称99.9%或完整质量通过。端点与core/Controller的单位及取消尾部独立：
+原生TX两轮G300/T303和G300/T304，共1207个accepted/programmed/retired/collected对账；
+所列公开池/queued/inflight/DONE/RX/TXPD/buffer均正常0、credit2。结果均UNCONFIRMED，
+资源退休不是空口ACK或对端接收。所有17个回调后取消与RX−有效消费差额保留。
+本轮没有新的异常恢复、加密负面、普通SLE或1000次启停/1小时/24小时验收。
+
+源配置每轮3秒；实际首末生成跨度依G301/T305/G305/T301为2990189/3018806/2990113/
+3028674us。观察45.178552/45.011414秒不算源持续时间。source job最大2824/2600/3248/
+3192us，overrun0/0/12/2；整source callback最大2982/2840/3251/3130us是另一包围。
+新的14次反例继续否定旧3ms声明，不将3248us加余量后冒称已证明上界，business v4仍
+TIMING_UNKNOWN/execute0。helper纯统计有新增成本，但这两轮不是其开/关因果对照，
+也不能把全部调度/原生错误归因它。
+
+软件完成→core消费决策本机范围G30160124～60949us、T30559378～61694us、G30560093～
+60945us、T30160226～61200us。完整sink返回另有原CONSUME_RETURN账；上述数值不等于
+全帧sink完成或跨端E2E。阶段Host峰均3400/8192B、overflow0，仅这些正常短测，不证明
+全部ROM/IRQ/安全/异常峰值；未新增校准/外部波形，100ms/30ms目标仍未验收。
+
+原始目录为`artifacts/ws63-audio/control-delivery-distribution-g301-20261106-r1`及g305对应目录。
+独立汇总`distribution-hardware-summary-20261106-r1.json`引用正式phy/layered、全帧分布、
+runtime-time、receive-budget、periodic-causes和runtime-budget结果；冻结索引及复现argv在
+`delivery-distribution-hardware-evidence-20261106-r1/`，提交后receipt关联真实源码号。
+新增工具也对旧before-source G301 version0原轮独立重放通过，原文件未改写，见
+`distribution-legacy-replay-20261106-r1.json`。全部观测完整性通过仍不改变原整体FAIL。
+
+下一步：保持本轮有界统计和对照，核实同帧交接/重复处理及任务等待，再实施有依据的优化；
+同时推进可复现的更长实际源窗口与正常软件启停/恢复。可靠Host/时钟/持有界、实际多SDU和
+业务驱动初选/0x25-26更新仍未闭合，原M0～M5/stereo5ms/30ms保持ACTIVE。
