@@ -31,6 +31,7 @@ struct audio_context {
     audio_operation operation;
     audio_result completion,backend_fault;
     uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
+    audio_stop_record last_stop;
     uint64_t poll_time;
     uint64_t rebuffer_due;
     uint16_t rebuffer_sequence;

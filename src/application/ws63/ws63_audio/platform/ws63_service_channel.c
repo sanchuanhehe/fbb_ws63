@@ -250,23 +250,50 @@ static audio_result rx_stop(ws63_service_channel *s)
 static __attribute__((noinline)) audio_result receive_admission(ws63_service_channel *s)
 {
     if(!s->media_context || !s->receiving || s->local_receive_closed)return AUDIO_OK;
-    if(audio_backend_generation(s->media_context)!=s->stream_generation)return fail(s,AUDIO_E_STALE);
-    if(audio_get_state(s->media_context)!=AUDIO_STOPPING)return AUDIO_OK;
+    audio_stop_observation stop;
+    audio_result observed=audio_backend_stop_snapshot(s->media_context,&stop);
+    if(observed!=AUDIO_OK)return fail(s,observed);
+    if(stop.current_generation!=s->stream_generation)return fail(s,AUDIO_E_STALE);
+    if(stop.state!=AUDIO_STOPPING)return AUDIO_OK;
+    if(!stop.active)return fail(s,AUDIO_E_STATE);
     if(s->receive_admission.closures==UINT32_MAX ||
        s->receive_admission.cancelled>UINT32_MAX-AUDIO_RX_SLOTS)return fail(s,AUDIO_E_RESOURCE);
     /* Only this task owns the assembler copies. Do not alter native RX epoch,
      * TX pause/retirement, owner.streaming or protocol operation completion. */
     uint64_t before=uapi_tcxo_get_us(),cancelled=s->rx.stats.cancelled;
+    uint32_t relation[4]={0},late_ready=0,total=0;uint8_t captured=0;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(s->rx.slots[i].active) {
+        const audio_periodic_slot *p=&s->rx.slots[i];unsigned kind=3;
+        if(s->rx.timed && p->delivery<p->deadline && stop.clock_valid) {
+            if(stop.accepted.after_us<p->delivery)kind=0;
+            else if(stop.accepted.before_us>=p->deadline)kind=2;
+            else if(stop.accepted.before_us>=p->delivery && stop.accepted.after_us<p->deadline)kind=1;
+        }
+        ++total;++relation[kind];
+        if(kind==2 && p->ready && p->status==AUDIO_RX_VALID)++late_ready;
+        if((unsigned)s->receive_admission.samples+captured<4) {
+            s->receive_admission.sample[s->receive_admission.samples+captured++]=(ws63_stop_cancel_sample){
+                .group=p->group,.target_us=p->delivery,.deadline_us=p->deadline,
+                .stop_before_us=stop.accepted.before_us,.stop_after_us=stop.accepted.after_us,
+                .generation=s->stream_generation,.token=stop.accepted.token,.closure=s->receive_admission.closures+1u,
+                .timed=s->rx.timed,.ready=p->ready,.status=p->status,.kind=(uint8_t)kind};
+        }
+    }
     if(s->rx.initialized) {
         audio_result r=rx_stop(s);if(r!=AUDIO_OK)return fail(s,r);
     }
     uint64_t after=uapi_tcxo_get_us(),delta=s->rx.stats.cancelled-cancelled;
-    if(delta>AUDIO_RX_SLOTS)return fail(s,AUDIO_E_DATA);
+    if(delta>AUDIO_RX_SLOTS || delta!=total)return fail(s,AUDIO_E_DATA);
     s->local_receive_closed=1;++s->receive_admission.closures;
     s->receive_admission.cancelled+=(uint32_t)delta;
     s->receive_admission.generation=s->stream_generation;s->receive_admission.state=AUDIO_STOPPING;
     s->receive_admission.before_us=before;s->receive_admission.after_us=after;
     s->receive_admission.clock_valid=(uint32_t)(before>0 && after>=before);
+    s->receive_admission.stop_before_us=stop.accepted.before_us;s->receive_admission.stop_after_us=stop.accepted.after_us;
+    s->receive_admission.stop_token=stop.accepted.token;s->receive_admission.stop_clock_valid=stop.clock_valid;
+    s->receive_admission.before_target+=relation[0];s->receive_admission.in_window+=relation[1];
+    s->receive_admission.after_deadline+=relation[2];s->receive_admission.unknown+=relation[3];
+    s->receive_admission.late_ready+=late_ready;s->receive_admission.samples=(uint8_t)(s->receive_admission.samples+captured);
     return AUDIO_OK;
 }
 static audio_result radio_fence(ws63_service_channel *s,int lost)

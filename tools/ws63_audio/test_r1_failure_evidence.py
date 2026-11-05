@@ -32,6 +32,19 @@ def fixture(empty=False,extra=0):
 
 
 class R1Failures(unittest.TestCase):
+    def test_public_stop_uses_actual_bracket_without_excluding_failed_frames(self):
+        raw=fixture()+line('STOP_ACCEPT',version=1,generation=19,token=45,current_generation=21,state=0,active=0,
+            before_us=112300,after_us=112300,clock_valid=1,scope='core-lifetime-last-stop',irq=0).encode()
+        r=r1_failure_observation(raw,7,19);old=r1_failure_observation(fixture(),7,19)
+        self.assertTrue(r['observation_pass']);self.assertEqual(r['record'],old['record']);self.assertEqual(r['records'],old['records'])
+        self.assertEqual([s['public_stop_context']['phase'] for s in r['samples']],
+            ['BEFORE_PUBLIC_STOP','STOP_BRACKET_BOUNDARY','AFTER_PUBLIC_STOP'])
+        self.assertEqual(r['samples'][2]['public_stop_context']['observed_minus_accept_us'],[7800,7800])
+        for bad in (raw.replace(b'STOP_ACCEPT version=1 generation=19',b'STOP_ACCEPT version=1 generation=20'),
+                    raw.replace(b'after_us=112300 clock_valid=1',b'after_us=112299 clock_valid=0')):
+            u=r1_failure_observation(bad,7,19)
+            self.assertTrue(all(s['public_stop_context']['phase']=='UNKNOWN' for s in u['samples']))
+
     @staticmethod
     def source_close(**changes):
         fields=dict(version=1,parent=7,generation=19,generated=2,first_index=0,last_index=1,

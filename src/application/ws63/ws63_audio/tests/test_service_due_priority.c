@@ -39,6 +39,9 @@ static void formal_fence(void)
     assert(channel.local_receive_closed && !channel.rx.initialized && !channel.rx.stats.used && channel.rx.stats.cancelled==1);
     assert(channel.receive_admission.closures==1 && channel.receive_admission.cancelled==1 &&
         channel.receive_admission.generation==1 && channel.receive_admission.state==AUDIO_STOPPING && channel.receive_admission.clock_valid);
+    assert(channel.receive_admission.stop_before_us==now && channel.receive_admission.stop_after_us==now &&
+        channel.receive_admission.stop_token==formal.token && channel.receive_admission.before_target==1 &&
+        channel.receive_admission.samples==1 && !channel.receive_admission.late_ready);
     assert(owner.streaming==streaming && channel.receiving==receiving && ordinary_polls==ordinary && !channel.working);
     assert(formal.state==AUDIO_STOPPING && formal.pending && !formal.dispatched && !formal.completed &&
         formal.tx[0].state==2 && formal.tx[0].ticket==71 && formal.stats.tx_used==1 && formal.stats.credits==1);
@@ -55,6 +58,8 @@ static void formal_fence(void)
     assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
     assert(ws63_service_channel_poll(&channel)==AUDIO_OK && !callback_count && channel.rx.stats.cancelled==1 &&
         channel.local_receive_closed && !channel.rx.timing.late && formal.tx[0].state==2 && formal.pending);
+    assert(channel.receive_admission.after_deadline==1 && channel.receive_admission.late_ready==1 &&
+        channel.receive_admission.sample[0].kind==2); /* separately retained missed deadline */
 
     held();assert(audio_periodic_stop(&channel.rx)==AUDIO_OK);
     assert(audio_periodic_init_timed(&channel.rx,(audio_stream_handle){1,2},1440,720,&channel.callbacks,read_now,NULL)==AUDIO_OK);
@@ -86,6 +91,25 @@ static void formal_fence(void)
     assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && channel.local_receive_closed &&
         !channel.receive_admission.clock_valid && !channel.rx.stats.used && !callback_count);
 }
+static void cancel_time_boundaries(void)
+{
+    static const struct { uint64_t lower,upper;uint8_t kind; } cases[]={
+        {1000,1000,0},{2000,2000,1},{3999,3999,1},{4000,4000,2},{5000,5000,2},
+        {1999,2000,3},{3999,4000,3},{0,0,3}};
+    for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        held();formal_owner();assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
+        /* Inject a clock uncertainty interval into the already accepted model
+         * request. The real core publication brackets are tested separately. */
+        formal.last_stop.before_us=cases[i].lower?1000000+cases[i].lower:0;
+        formal.last_stop.after_us=cases[i].upper?1000000+cases[i].upper:0;
+        now=1010000;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
+        assert(channel.receive_admission.sample[0].kind==cases[i].kind && channel.receive_admission.cancelled==1);
+        assert(channel.receive_admission.before_target+channel.receive_admission.in_window+
+            channel.receive_admission.after_deadline+channel.receive_admission.unknown==1);
+        assert(channel.receive_admission.late_ready==(cases[i].kind==2?1u:0u));
+        assert(!channel.rx.timing.dispatches && !channel.rx.timing.late && formal.tx[0].state==2);
+    }
+}
 static audio_result read_now(void *user,uint64_t *out)
 { (void)user;*out=now;return AUDIO_OK; }
 static void arrived(void *user,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -111,6 +135,7 @@ int main(void)
 {
     assert(legacy_timing_main()==0); /* keep full normal setup/stop/sync model */
     formal_fence();
+    cancel_time_boundaries();
     held();now+=2000;
     assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_LOST);
     held();now+=1999;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);

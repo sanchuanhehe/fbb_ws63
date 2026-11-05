@@ -77,6 +77,11 @@ typedef struct {
     uint8_t used;
 } ws63_rx_identity_observation;
 typedef struct {
+    uint64_t group,target_us,deadline_us,stop_before_us,stop_after_us;
+    uint32_t generation,token,closure;
+    uint8_t timed,ready,status,kind;
+} ws63_stop_cancel_sample;
+typedef struct {
     audio_as_owner *owner;
     /* Manager identity retained to parent retirement; pending blocks OPEN.
      * Rebind cannot erase the identity, even after APPLIED. Unbind remains
@@ -108,6 +113,14 @@ typedef struct {
     struct {
         uint64_t before_us,after_us;
         uint32_t closures,cancelled,generation,state,clock_valid;
+        uint64_t stop_before_us,stop_after_us;
+        uint32_t stop_token,stop_clock_valid;
+        /* Exclusive cancellation-time relations, not dispatch outcomes:
+         * kind0 before target,1 in [target,deadline),2 deadline before STOP,
+         * 3 unknown/crossing bracket. late_ready is a subset of kind2. */
+        uint32_t before_target,in_window,after_deadline,unknown,late_ready;
+        ws63_stop_cancel_sample sample[4];
+        uint8_t samples;
     } receive_admission;
     audio_as_channel_request work;
     audio_iob_wire wire;

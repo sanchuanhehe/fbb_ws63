@@ -19,7 +19,7 @@ def logical_tail_sites(code,name):
     """Selected call witnesses including a bounded GCC local tail thunk.
 
     Caller supplies actual ELF FUNC instructions. Accept only jal-ra to a
-    local, non-fallthrough, <=4-instruction register/read-only setup ending in
+    local, non-fallthrough, <=5-instruction register/read-only setup ending in
     an exact tail jump. No branch, SP/link write, store, indirect call or nested
     helper is accepted. Return invoking sites, not one shared jump counted as
     two independent calls. This is not whole-program CFG/dataflow proof.
@@ -31,7 +31,7 @@ def logical_tail_sites(code,name):
         if op!='jal' or not m or int(m[1],16) not in positions:continue
         start=positions[int(m[1],16)]
         if not start or code[start-1][1] not in ('j','j16','tail','ret','popret','jr'):continue
-        for a,o,v in code[start:start+4]:
+        for a,o,v in code[start:start+5]:
             if a in physical and o in ('j','j16','tail'):
                 expanded.setdefault(a,[]).append(at);wrappers.append(dict(call=at,start=code[start][0],tail=a));break
             if o not in ('mv','li','lw','lhu','lbu','addi','add','lui') or v.split(',')[0] in ('sp','ra'):
@@ -463,6 +463,10 @@ def r1_failure_observation(data,parent,stream):
         source['first_us']>0 and not source['clock_errors'])
     source_context=dict(version=1,known=source_known,source=source,
         scope='same-board last local source stream/first close marker only; not RX SDU identity, STOP admission/completion, cancellation or an exclusion from failures')
+    public_stop=None
+    if b'[AUDIOPCM] STOP_ACCEPT ' in data:
+        from service_timing_evidence import stop_acceptance_observation
+        public_stop=stop_acceptance_observation(data)
     ff='slot parent generation epoch ordinal kind group due_us deadline_us observed_us length status irq'
     hf='slot result captured_us post running pending dirty enqueue_begin_us enqueue_end_us host_enter_us previous_post previous_exit_us irq'
     tf='slot result generation token active armed fault due_us armed_us fire_generation fire_token fire_due_us fire_us irq'
@@ -530,6 +534,12 @@ def r1_failure_observation(data,parent,stream):
                 'AT_LOCAL_CLOSE' if f['observed_us']==close else 'AFTER_LOCAL_CLOSE')
             samples[-1]['local_source_context']=dict(version=1,phase=phase,
                 observed_minus_close_us=f['observed_us']-close if close is not None else None)
+            if public_stop is not None:
+                a=public_stop['record'];known=bool(public_stop['clock_witness'] and a['generation']==f['generation'])
+                phase=('UNKNOWN' if not known else 'BEFORE_PUBLIC_STOP' if f['observed_us']<a['before_us'] else
+                    'AFTER_PUBLIC_STOP' if f['observed_us']>a['after_us'] else 'STOP_BRACKET_BOUNDARY')
+                samples[-1]['public_stop_context']=dict(version=1,phase=phase,
+                    observed_minus_accept_us=[f['observed_us']-a['after_us'],f['observed_us']-a['before_us']] if known else None)
         checks['atomic_snapshot_metadata']=bool(snapshot_ok)
         counts=Counter(f['kind'] for f in failures)
         checks['sampled_kinds_bounded']=all(counts[k]<=scope[name] for k,name in
@@ -731,9 +741,9 @@ def main():
                 raise ValueError('missing exact native/source owner')
             boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
                 child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False)),provenance=provenance)
-            if b.get('pcm_stop_admission_version',0)==1:
+            if b.get('pcm_stop_admission_version',0) in (1,2):
                 from service_timing_evidence import receive_admission_observation
-                admission=receive_admission_observation(data,child['generation'])
+                admission=receive_admission_observation(data,child['generation'],revision=b['pcm_stop_admission_version'])
                 boards[serial]['receive_admission']=admission
                 boards[serial]['observation_pass'] &= admission['observation_pass']
             elif b'[AUDIOPCM] RX_ADMISSION_SCOPE ' in data:

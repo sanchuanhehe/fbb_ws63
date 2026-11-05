@@ -15,9 +15,11 @@ from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
 
 
-def linked_receive_admission(assembly,build=None,priority=False):
+def linked_receive_admission(assembly,build=None,priority=False,revision=1):
+    if type(revision) is not int or revision not in (1,2):raise ValueError('explicit admission link revision required')
     names=('bind_media','audio_service_session_pcm_bind_context','ws63_service_channel_media_context','media',
         'receive_admission','work','rx','rx_stop')+ (('due_owned',) if priority else ())
+    if revision==2:names+=('audio_backend_stop_snapshot','report_totals','receive_admission_report')
     variants=lambda n,v:re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop)\.\d+)?',v) is not None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -40,19 +42,94 @@ def linked_receive_admission(assembly,build=None,priority=False):
         session_uses_guarded_owner=bool(sites('audio_service_session_pcm_bind_context','ws63_service_channel_media_context')),
         binding_uses_same_media_owner=bool(sites('ws63_service_channel_media_context','media')),
         binding_checks_core_generation=bool(sites('media','audio_backend_generation')),
-        gate_checks_core_generation=bool(sites('receive_admission','audio_backend_generation')),
-        gate_reads_actual_public_state=bool(sites('receive_admission','audio_get_state')),
+        gate_checks_core_generation=bool(sites('receive_admission','audio_backend_generation' if revision==1 else 'audio_backend_stop_snapshot')),
+        gate_reads_actual_public_state=bool(sites('receive_admission','audio_get_state' if revision==1 else 'audio_backend_stop_snapshot')),
         gate_cancels_owned_copies=bool(sites('receive_admission','rx_stop')) and bool(sites('rx_stop','audio_periodic_stop')),
         ordinary_and_native_rx_consult_gate=all(sites(n,'receive_admission') for n in ('work','rx')),
         gate_no_indirect_native_tx_or_completion=not any(o=='jalr' or re.search(r'<[^>]*(?:ws63_native_|tx_done|backend_complete|printk|alloc|notify)[^>]*>',v) for _,o,v in code['receive_admission']))
     # Non-priority PCM may collect this helper away; selected deployments with
     # DUE_PRIORITY retain it. Never require a symbol that the caller did not use.
     if priority:checks['priority_consults_gate']=bool(sites('due_owned','receive_admission'))
+    if revision==2:
+        checks['quiet_reads_actual_core_stop']=bool(sites('report_totals','audio_backend_stop_snapshot'))
+        checks['quiet_admission_uses_frozen_records']=not bool(sites('receive_admission_report','audio_backend_stop_snapshot'))
     if not all(checks.values()):raise ValueError('receive admission call witness failed: '+repr(checks))
     return dict(scope='selected ELF function call edges; not whole CFG/state/ROM proof, RF or PCM acceptance',checks=checks,full_acceptance=False)
 
 
-def receive_admission_observation(data,parent):
+def stop_acceptance_observation(data):
+    fields='version generation token current_generation state active before_us after_us clock_valid irq'
+    r=_row(data,'STOP_ACCEPT',fields,'PCM')
+    valid=bool(r and r.get('scope')=='core-lifetime-last-stop' and r['version']==1 and r['irq']==0 and r['active'] in (0,1) and r['clock_valid'] in (0,1) and
+        all(0<=r[k]<2**32 for k in fields.split() if not k.endswith('_us')) and
+        all(0<=r[k]<2**64 for k in ('before_us','after_us')) and 0<r['current_generation'] and 0<=r['state']<=7 and
+        (0<r['generation']<=r['current_generation'] and r['token']>0 if r['token'] else
+         r['generation']==r['before_us']==r['after_us']==r['clock_valid']==r['active']==0) and
+        bool(r['clock_valid'])==(0<r['before_us']<=r['after_us']) and
+        (r['generation']==r['current_generation'] and r['state']==5 and r['token']>0 if r['active'] else True))
+    return dict(scope='atomic last local core STOP acceptance record; no parent association, protocol completion or RF timing',
+        record=r,observation_pass=valid,known=bool(valid and r['token']),clock_witness=bool(valid and r['clock_valid']),full_acceptance=False)
+
+
+def _receive_admission_v2(data,parent,base,periodic):
+    fields=('version parent generation guarded closed closures cancelled state before_us after_us clock_valid '
+        'stop_before_us stop_after_us stop_token stop_clock_valid before_target in_window after_deadline unknown late_ready samples irq')
+    r=_row(data,'RX_ADMISSION_SCOPE',fields,'PCM');stop=stop_acceptance_observation(data);errors=[];records=[]
+    sf='version slot parent generation token closure group target_us deadline_us stop_before_us stop_after_us timed ready status kind irq'
+    def relation(v):
+        if not v['timed'] or not 0<v['stop_before_us']<=v['stop_after_us']:return 3
+        if v['stop_after_us']<v['target_us']:return 0
+        if v['stop_before_us']>=v['deadline_us']:return 2
+        if v['stop_before_us']>=v['target_us'] and v['stop_after_us']<v['deadline_us']:return 1
+        return 3
+    valid=bool(r and periodic and stop['observation_pass'] and r['version']==2 and r['parent']==parent and
+        r['guarded']==1 and r['closed'] in (0,1) and r['irq']==0 and
+        all(0<=r[k]<2**64 if k.endswith('_us') else 0<=r[k]<2**32 for k in fields.split()) and
+        r['clock_valid'] in (0,1) and r['stop_clock_valid'] in (0,1) and
+        r['cancelled']==sum(r[k] for k in ('before_target','in_window','after_deadline','unknown')) and
+        r['late_ready']<=r['after_deadline'] and r['samples']==min(4,r['cancelled']) and
+        r['cancelled']<=periodic['cancelled'] and periodic['used']==0)
+    if valid and r['closures']:
+        a=stop['record']
+        valid &= (r['generation']>0 and r['state']==5 and r['cancelled']<=r['closures']*12 and r['stop_token']>0 and
+            bool(r['clock_valid'])==(0<r['before_us']<=r['after_us']) and
+            bool(r['stop_clock_valid'])==(0<r['stop_before_us']<=r['stop_after_us']) and
+            (r['stop_after_us']<=r['before_us'] if r['clock_valid'] and r['stop_clock_valid'] else True) and
+            r['generation']<=a['generation'] and
+            (r['stop_token']==a['token'] and r['stop_before_us']==a['before_us'] and r['stop_after_us']==a['after_us']
+             if r['generation']==a['generation'] else True))
+    elif valid:
+        valid &= all(r[k]==0 for k in fields.split() if k not in ('version','parent','guarded'))
+    try:
+        raw=re.findall(rb'^\[AUDIOPCM\] STOP_CANCEL [^\r\n]*\r?$',data,re.M)
+        records=[_row(v,'STOP_CANCEL',sf,'PCM') for v in raw]
+        if (not valid or len(records)!=r['samples'] or len(raw)!=data.count(b'[AUDIOPCM] STOP_CANCEL ') or
+            any(v is None for v in records) or [v['slot'] for v in records]!=list(range(len(records)))):
+            raise ValueError('missing/invalid admission or bounded cancellation records')
+        identities=set();counts=[0]*4;late=0
+        for v in records:
+            if (v['version']!=1 or v['parent']!=parent or v['irq'] or not 0<v['generation']<=r['generation'] or
+                not 0<v['token'] or not 0<v['closure']<=r['closures'] or v['timed'] not in (0,1) or
+                v['ready'] not in (0,1) or v['status'] not in (0,1,2) or v['kind'] not in range(4) or
+                any(not 0<=v[k]<2**64 if k.endswith('_us') or k=='group' else not 0<=v[k]<2**32 for k in sf.split()) or
+                (not v['target_us']<v['deadline_us'] if v['timed'] else False) or relation(v)!=v['kind']):
+                raise ValueError('cancel owner/clock/relation mismatch')
+            if v['closure']==r['closures'] and (v['generation']!=r['generation'] or v['token']!=r['stop_token'] or
+                v['stop_before_us']!=r['stop_before_us'] or v['stop_after_us']!=r['stop_after_us']):
+                raise ValueError('last closure differs from accepted stop')
+            identity=(v['closure'],v['group'])
+            if identity in identities:raise ValueError('duplicated cancelled SDU')
+            identities.add(identity);counts[v['kind']]+=1
+            late+=v['kind']==2 and v['ready']==1 and v['status']==0
+        if any(counts[i]>r[k] for i,k in enumerate(('before_target','in_window','after_deadline','unknown'))) or late>r['late_ready']:
+            raise ValueError('bounded cancel subset exceeds totals')
+    except (ValueError,TypeError,KeyError) as error:errors.append(str(error))
+    return dict(scope='local STOP acceptance brackets and cancellation relations, not protocol completion or successful delivery; late_ready remains a missed deadline',
+        version=2,record=r,periodic=periodic,stop=stop,cancel_records=records,errors=errors,observation_pass=bool(valid and not errors),
+        fence_exercised=bool(valid and r['closures']),local_clock_witness=bool(valid and r['clock_valid'] and r['stop_clock_valid']),full_acceptance=False)
+
+
+def receive_admission_observation(data,parent,revision=None):
     if type(parent) is not int or not 0<parent<2**32:raise ValueError('explicit parent generation required')
     fields='version parent generation guarded closed closures cancelled state before_us after_us clock_valid irq'
     r=_row(data,'RX_ADMISSION_SCOPE',fields,'PCM');periodic=_row(data,'RX_PERIODIC','cancelled used','PCM')
@@ -63,8 +140,13 @@ def receive_admission_observation(data,parent):
         (r['closures'] and r['generation']>0 and r['state']==5 and r['cancelled']<=r['closures']*12 and
          (0<r['before_us']<=r['after_us'] if r['clock_valid'] else not (0<r['before_us']<=r['after_us'])) or
          not r['closures'] and all(r[k]==0 for k in ('generation','cancelled','state','before_us','after_us','clock_valid','closed'))))
+    if revision is None:revision=2 if r and r['version']==2 else 1
+    if type(revision) is not int or revision not in (1,2):raise ValueError('known local admission revision required')
+    valid &= bool(r and r['version']==revision)
+    if revision==2:return _receive_admission_v2(data,parent,r,periodic)
+    valid &= b'[AUDIOPCM] STOP_ACCEPT ' not in data and b'[AUDIOPCM] STOP_CANCEL ' not in data
     return dict(scope='local RX admission/copy cancellation only; not protocol STOP completion, TX retirement or a delivery success/exclusion',
-        version=1,record=r,periodic=periodic,observation_pass=valid,fence_exercised=bool(valid and r['closures']),
+        version=1,record=r,periodic=periodic,observation_pass=bool(valid),fence_exercised=bool(valid and r['closures']),
         local_clock_witness=bool(valid and r['closures'] and r['clock_valid']),full_acceptance=False)
 
 

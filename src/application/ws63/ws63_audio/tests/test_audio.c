@@ -21,7 +21,10 @@ typedef struct {
 static uintptr_t take(void *u) { fixture *f=u; assert(!f->locked); f->locked=1; return 0; }
 static void give(void *u,uintptr_t k) { fixture *f=u; (void)k; assert(f->locked); f->locked=0; }
 static int irq(void *u) { return ((fixture *)u)->irq; }
-static uint64_t clock_now(void *u) { return ((fixture *)u)->time; }
+static const uint64_t *stop_clock_script;
+static unsigned stop_clock_index;
+static uint64_t clock_now(void *u)
+{ return stop_clock_script && stop_clock_index<3?stop_clock_script[stop_clock_index++]:((fixture *)u)->time; }
 static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *format)
 {
     fixture *f=u; (void)op; (void)format; assert(!f->locked && !f->irq);
@@ -156,6 +159,37 @@ static void test_lifecycle(void)
     }
     op(&f,AUDIO_STOP,NULL); op(&f,AUDIO_RELEASE,NULL); assert(f.core.state==AUDIO_DISCONNECTED);
     f.core.backend.capabilities=0; assert(audio_request(&f.core,AUDIO_DISCOVER,NULL)==AUDIO_E_UNSUPPORTED);
+}
+static void test_stop_acceptance_boundary(void)
+{
+    fixture f;init(&f,2);start(&f,10000);
+    audio_stop_observation observed={0};
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_OK && !observed.active &&
+        !observed.clock_valid && !observed.accepted.token);
+    const uint64_t clocks[]={f.time,f.time+3,f.time+8};stop_clock_script=clocks;stop_clock_index=0;
+    uint32_t generation=f.core.generation;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && stop_clock_index==3);
+    stop_clock_script=NULL;
+    f.time=clocks[2];
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_OK && observed.active && observed.clock_valid &&
+        observed.current_generation==generation && observed.accepted.generation==generation &&
+        observed.accepted.token==f.core.token && observed.accepted.before_us==clocks[1] && observed.accepted.after_us==clocks[2]);
+    audio_stop_record accepted=observed.accepted;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_E_BUSY);
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_OK && !memcmp(&accepted,&observed.accepted,sizeof(accepted)));
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_OK && !observed.active &&
+        observed.current_generation==generation+1 && !memcmp(&accepted,&observed.accepted,sizeof(accepted)));
+    audio_stop_observation unchanged=observed;f.irq=1;
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_E_CONTEXT && !memcmp(&unchanged,&observed,sizeof(observed)));
+    f.irq=0;assert(audio_backend_stop_snapshot(NULL,&observed)==AUDIO_E_ARGUMENT);
+    assert(audio_backend_stop_snapshot(&f.core,NULL)==AUDIO_E_ARGUMENT);
+    op(&f,AUDIO_START,NULL);
+    const uint64_t reversed[]={f.time,f.time+10,f.time+9};stop_clock_script=reversed;stop_clock_index=0;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
+    stop_clock_script=NULL;
+    assert(audio_backend_stop_snapshot(&f.core,&observed)==AUDIO_OK && observed.active && !observed.clock_valid &&
+        observed.accepted.generation==generation+1 && observed.accepted.token!=accepted.token);
 }
 static void test_ownership(void)
 {
@@ -967,7 +1001,7 @@ int main(void)
     test_fault_receive_ownership();
     test_fault_rearm();
     test_explicit_policy_and_pending_start();
-    test_format(); test_lifecycle(); test_ownership(); test_receive(); test_media();
+    test_format(); test_lifecycle(); test_stop_acceptance_boundary(); test_ownership(); test_receive(); test_media();
     puts("PASS host-only: PCM vectors; lifecycle + 1000 cycles; credit/ownership; stop timeout; ISR ingress; stale/reorder/wrap; reassembly; clock error");
     return 0;
 }

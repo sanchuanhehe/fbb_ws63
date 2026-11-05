@@ -108,6 +108,11 @@ class BusinessReview(unittest.TestCase):
             self.assertEqual(logical_tail_sites(bad,'callee')[0],[0x122])
         self.assertEqual(logical_tail_sites(code[1:],'callee')[0],[0x104])
         self.assertEqual(logical_tail_sites(code[:2]+[(0x108,'mv','a1,s2')]+code[3:],'callee')[0],[0x122])
+        large=code[:3]+[(0x120,'lui','a5,0x9'),(0x122,'add','a5,a5,s1'),
+            (0x124,'lw','a1,1960(a5)'),(0x128,'lhu','a0,2040(a5)'),(0x12c,'j','800 <callee>')]
+        self.assertEqual(logical_tail_sites(large,'callee')[0],[0x100,0x104])
+        too_long=large[:-1]+[(0x12a,'mv','a2,s1'),large[-1]]
+        self.assertEqual(logical_tail_sites(too_long,'callee')[0],[0x12c])
     def test_independent_complete_budget_and_role_advance(self):
         for role in (0,1):
             raw,wire,resource,business,quote=fixture(role)

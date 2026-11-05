@@ -1,5 +1,65 @@
 # 公开 STOP 与本地周期 RX 的准入栅栏
 
+2026-11-06 接续v2：下面v1硬件缺少公开STOP接受区间的问题已在软件中补齐，硬件另验。
+core在实际发布STOPPING前/后各读一次本机时钟，保存代次/token；原请求截止时间不变。
+`audio_backend_stop_snapshot`在同一锁内返回最后接受记录及当前state/generation/active。
+拒绝/重复请求不覆盖原记录；STOP完成、RELEASE和rearm不把历史时间改成新代次。
+零/回退时钟显式无效，不撤回已经接受的STOP，不伪造时间或完成。
+
+正式接收栅栏使用这一原子快照，替代先后两次读取代次/状态；正常帧不新增读钟。取消时
+两次原清理时钟仍独立保留。`RX_ADMISSION_SCOPE version=2`及manifest
+`pcm_stop_admission_version=2`与历史0/1区分；新旧版本不能成对混用。
+`STOP_ACCEPT version=1`冷报告是core-lifetime最后一次真正接受记录，既不归到某个父连接，
+也不表示协议停止/退休；只可按实际代次/token与同板记录关联。T侧即使没有触发本地栅栏，
+也能报告其公开STOP接受记录。`reference_us`等音频源时间字段未挪用。
+
+每个取消副本相对接受区间[L,U]和本地目标D/截止E独立分为：
+
+- U<D：停止确定早于该目标。
+- L>=D且U<E：停止位于本地交付窗口[D,E)。
+- L>=E：截止时间在停止之前已经到达；`late_ready`另外保留其中已完成装配/状态VALID的数目。
+- 跨越边界、无效时钟或非timed装配器：UNKNOWN。
+
+恰好E采用原本地now>=deadline规则，落入第三类；区间跨E不能强行选一侧。
+这只是同板软件边界和条件投影的比较，不是物理时钟误差界/标准统一容差；装配VALID也
+不证明业务PCM内容已通过正式回调校验。四类之和等于本地取消数，`late_ready`是第三类
+的子集，不能再相加成新的丢包分母。原periodic dispatch/Host late计数保持原单位；
+取消发生后不会伪造一次回调来增加这些计数，取消也不会变成成功交付。
+
+固定首4个`STOP_CANCEL`保存各自parent、stream generation、token、closure、SDU group、
+目标/截止、接受区间及ready/status/分类；未采到的副本只计总数，不冒称全量逐帧关联。
+样本预写到该channel拥有的固定元数据区，只有原rx_stop成功且取消数一致才发布计数。
+失败/活跃借用仍保留资源并走fault，不能发布取消成功。无新载荷副本、队列、堆或ISR应用逻辑。
+冷报告拆成独立小函数，避免大printf参数栈框抬高整个OPEN路径。
+
+离线receive-admission命令自动识别1/2；campaign要求匹配声明版本。工具独立重算分类、
+取消分账、首4样本子集和最后接受记录，检查代次/token及时间一致性。R1失败旁路解释
+仅在存在新STOP_ACCEPT时新增BEFORE_PUBLIC_STOP/AFTER_PUBLIC_STOP/BRACKET_BOUNDARY，
+不同代次或坏时钟为UNKNOWN，原失败、计数、判据不变；旧日志不增加虚构新记录。
+新API/记录不提供AUTO、可靠响应界、空口结果或端到端时延证明。
+
+v2软件验证：host-stop-clock-20261106-r1 231/231、大池pool r1 232/232（ASan+UBSan），
+stop-clock-tools-20261106-r6.log 165项通过。真实core模型检查发布前后3次读钟的位置、
+重复请求不覆盖、完成后历史代次不变、新STOP覆盖为新身份、ISR/参数拒绝及回退时钟；
+真实装配器模型覆盖目标之前/恰好目标/截止前/恰好截止/已过截止、跨两边界、完整/残缺、
+零时钟、借用失败不发布、代次/credit/正常启停，公开STOP接受后仍不伪造TX退休。
+工具独立复算、拒绝错身份/分类/分账/时钟/重复/未声明版本；v1日志保留旧字段语义。
+
+build-stop-clock-node1-20261106-r2、node2-r1串行SDK通过；清单463/463、465/465，
+各255份C/H与上述模型和定稿相同。signed SHA256分别
+`f1e61d8963a6c245f9f8e4008cc085af98f7d87adc5e3587b2cc8ad6ac17acca`、
+`bd4bd9b54496a97dd7ab4696c6f50a8bda2c36180be1f9fff407338de6456887`。
+node1-r1编译成功后被旧priority审计拒绝：结构体偏移跨页后，GCC将两次parent检查折成
+一个5指令只读参数准备tail helper。已用真实ELF FUNC边界/调用点确认两次调用，工具仅
+将原4指令限额扩为5，仍拒绝store/branch/间接/SP/RA修改及6指令未知路径，反例保留。
+不是删除第二次检查或据函数名放行。最终两节点所有接入审计通过。
+组件SRAM输入148681B/RW148653B，较eb6b4b8d增加336B元数据，不含全厂商栈/padding/
+动态/任务栈/EM；node1代码RO194994B另账。所选OPEN2720/构造2880B不变，非完整峰值；
+局部request48B、snapshot64B、gate128B、quiet report96B，各自顺序/并发关系不能机械相加。
+冷报告拆分保持channel_poll入口272B。8KiB/7KiB策略不变，硬件水位及异常路径另测。
+软件源码/固件/map/原始中间失败/命令与索引在stop-clock-evidence-20261106-r1；
+本软件里程碑未烧录/复位，不能把以上通过写成两板验收。
+
 2026-11-06，基线4dc50b94，接续post-phase-budget.md。goal ACTIVE，M0～M5及stereo5ms/
 30ms目标不变。本改动不改变r1、原2ms准入/派发门槛、无线参数或60ms接收缓存。
 

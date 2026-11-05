@@ -111,7 +111,7 @@ def paired(expected):
 def campaign_profile(expected,peer_reset=False):
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     stop_admission=[b.get('pcm_stop_admission_version',0) for b in expected.values()]
-    if (len(stop_admission)!=2 or any(type(v) is not int or v not in (0,1) for v in stop_admission) or
+    if (len(stop_admission)!=2 or any(type(v) is not int or v not in (0,1,2) for v in stop_admission) or
         len(set(stop_admission))!=1 or stop_admission[0] and not all(b.get('pcm_session_audit') is True for b in expected.values())):
         raise ValueError('matching typed formal PCM stop admission revisions required')
     parameters=[b.get('iob_parameter_exchange_version',0) for b in expected.values()]

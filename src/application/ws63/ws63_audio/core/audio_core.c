@@ -74,7 +74,11 @@ audio_result audio_request(audio_context *c, audio_operation op, const audio_pcm
          * actual parent activation. Backend phase deadlines remain independent;
          * retries cannot move this outer deadline. */
         c->operation_deadline=request_now+budget;
-        if (op == AUDIO_STOP) { c->state = AUDIO_STOPPING; }
+        if (op == AUDIO_STOP) {
+            c->last_stop=(audio_stop_record){.before_us=now(c),.generation=c->generation,.token=c->token};
+            c->state = AUDIO_STOPPING;
+            c->last_stop.after_us=now(c);
+        }
     }
     unlock(c,k); return r;
 }
@@ -83,6 +87,17 @@ audio_state audio_get_state(audio_context *c)
 {
     if (!c) { return AUDIO_FAULTED; }
     uintptr_t k = lock(c); audio_state s = c->state; unlock(c,k); return s;
+}
+audio_result audio_backend_stop_snapshot(audio_context *c,audio_stop_observation *out)
+{
+    if(!c || !out)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);
+    *out=(audio_stop_observation){.accepted=c->last_stop,.current_generation=c->generation,.state=c->state,
+        .active=(uint8_t)(c->state==AUDIO_STOPPING && c->pending && c->operation==AUDIO_STOP &&
+            c->last_stop.generation==c->generation && c->last_stop.token==c->token),
+        .clock_valid=(uint8_t)(c->last_stop.before_us>0 && c->last_stop.after_us>=c->last_stop.before_us)};
+    unlock(c,k);return AUDIO_OK;
 }
 void audio_get_stats(audio_context *c, audio_stats *s)
 {

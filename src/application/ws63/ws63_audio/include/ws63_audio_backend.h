@@ -51,6 +51,22 @@ typedef struct {
     void (*notify_submit)(void *user);
 } audio_backend;
 
+/* Local STOP acceptance brackets the actual core state publication, under the
+ * same lock. It is not source intent, backend dispatch or protocol completion.
+ * Invalid clocks do not undo an accepted STOP. Historical identity survives
+ * completion/rearm; current state/active are an atomic query-time snapshot. */
+typedef struct {
+    uint64_t before_us,after_us;
+    uint32_t generation,token;
+} audio_stop_record;
+typedef struct {
+    audio_stop_record accepted;
+    uint32_t current_generation;
+    audio_state state;
+    uint8_t active,clock_valid;
+} audio_stop_observation;
+audio_result audio_backend_stop_snapshot(audio_context *,audio_stop_observation *);
+
 /* Ingress may run in ISR; copies bounded metadata/PCM under backend lock.
  * An overflow is explicit. The backend retains its own RX descriptor ownership. */
 /* Latches a matching result, not public success. The worker must finish the

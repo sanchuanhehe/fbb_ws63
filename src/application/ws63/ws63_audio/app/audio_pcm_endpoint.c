@@ -158,6 +158,7 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
+static audio_stop_observation stop_report;
 static void source_reject_record(uint32_t index,uint64_t generated,uint64_t attempted,audio_result result)
 {
     /* Observational only: keep the original result, source cadence and timers.
@@ -637,6 +638,11 @@ static void report_bad_pcm(const pcm_endpoint_state *e,const char *prefix)
 }
 static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,const char *prefix)
 {
+    audio_result stop_result=audio_backend_stop_snapshot(e->context,&stop_report);
+    if(stop_result==AUDIO_OK)
+        osal_printk("[%s] STOP_ACCEPT version=1 generation=%u token=%u current_generation=%u state=%u active=%u before_us=%llu after_us=%llu clock_valid=%u scope=core-lifetime-last-stop irq=0\r\n",
+            prefix,stop_report.accepted.generation,stop_report.accepted.token,stop_report.current_generation,stop_report.state,
+            stop_report.active,(unsigned long long)stop_report.accepted.before_us,(unsigned long long)stop_report.accepted.after_us,stop_report.clock_valid);
     osal_printk("[%s] END node=%u fault=%d submitted=%u skipped=%u rejected=%u received=%u bad=%u duplicate=%u sent=%u tx_error=%u consumed=%u zero=%u irq=%u\r\n",prefix,
         e->node,e->fault,e->submitted,e->skipped,e->rejected,e->received,
         e->bad,e->duplicates,e->sent,e->tx_error,e->consumed,e->zero,e->irq);

@@ -1178,6 +1178,25 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 audio_result audio_service_session_channel_poll_due(uint32_t generation)
 { return ws63_service_channel_poll_due(&channel,generation); }
 #endif
+static __attribute__((noinline)) void receive_admission_report(void)
+{
+    osal_printk("[AUDIOPCM] RX_ADMISSION_SCOPE version=2 parent=%u generation=%u guarded=%u closed=%u closures=%u cancelled=%u state=%u before_us=%llu after_us=%llu clock_valid=%u stop_before_us=%llu stop_after_us=%llu stop_token=%u stop_clock_valid=%u before_target=%u in_window=%u after_deadline=%u unknown=%u late_ready=%u samples=%u irq=0\r\n",
+        channel.generation,channel.receive_admission.generation,!!channel.media_context,channel.local_receive_closed,
+        channel.receive_admission.closures,channel.receive_admission.cancelled,channel.receive_admission.state,
+        (unsigned long long)channel.receive_admission.before_us,(unsigned long long)channel.receive_admission.after_us,
+        channel.receive_admission.clock_valid,
+        (unsigned long long)channel.receive_admission.stop_before_us,(unsigned long long)channel.receive_admission.stop_after_us,
+        channel.receive_admission.stop_token,channel.receive_admission.stop_clock_valid,channel.receive_admission.before_target,
+        channel.receive_admission.in_window,channel.receive_admission.after_deadline,channel.receive_admission.unknown,
+        channel.receive_admission.late_ready,channel.receive_admission.samples);
+    for(unsigned i=0;i<channel.receive_admission.samples;i++) {
+        const ws63_stop_cancel_sample *p=&channel.receive_admission.sample[i];
+        osal_printk("[AUDIOPCM] STOP_CANCEL version=1 slot=%u parent=%u generation=%u token=%u closure=%u group=%llu target_us=%llu deadline_us=%llu stop_before_us=%llu stop_after_us=%llu timed=%u ready=%u status=%u kind=%u irq=0\r\n",
+            i,channel.generation,p->generation,p->token,p->closure,(unsigned long long)p->group,
+            (unsigned long long)p->target_us,(unsigned long long)p->deadline_us,(unsigned long long)p->stop_before_us,
+            (unsigned long long)p->stop_after_us,p->timed,p->ready,p->status,p->kind);
+    }
+}
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
@@ -1216,11 +1235,7 @@ audio_result audio_service_session_channel_poll(void)
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
         if(channel.media_enabled) {
             ledger_report_once();
-            osal_printk("[AUDIOPCM] RX_ADMISSION_SCOPE version=1 parent=%u generation=%u guarded=%u closed=%u closures=%u cancelled=%u state=%u before_us=%llu after_us=%llu clock_valid=%u irq=0\r\n",
-                channel.generation,channel.receive_admission.generation,!!channel.media_context,channel.local_receive_closed,
-                channel.receive_admission.closures,channel.receive_admission.cancelled,channel.receive_admission.state,
-                (unsigned long long)channel.receive_admission.before_us,(unsigned long long)channel.receive_admission.after_us,
-                channel.receive_admission.clock_valid);
+            receive_admission_report();
         }
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
         osal_printk("[AUDIOPCM] DUE_PRIORITY_SCOPE version=1 parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u irq=0\r\n",

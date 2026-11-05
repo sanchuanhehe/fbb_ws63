@@ -3398,3 +3398,11 @@ Formal STOP receive-admission fence v1 (2026-11-06)
   Tests/dependencies: same test_host.py ASan/UBSan and service/wake/profile tests
   above. Existing build/flash/campaign effects apply. See
   docs/ws63_audio/stop-admission-fence.md for ownership and verification scope.
+
+  Revision2 adds atomic core STOP acceptance brackets/identity, separate from
+  cleanup time, plus bounded STOP_CANCEL samples and exclusive timing relations.
+  STOP_ACCEPT is core-lifetime last-stop metadata, not parent/protocol completion.
+  The same receive-admission CLI auto-detects v1/v2; campaigns enforce the paired
+  declared revision. Invalid/cross-boundary clocks remain UNKNOWN; late_ready
+  retains missed deadlines preceding STOP and is a subset of cancellations.
+  Replay/tests stay read-only; no changes to PCM/r1/2ms/PHY/cache or device effects.

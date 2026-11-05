@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation,receive_budget_observation
 from pcm_profile import expected_wire,campaign_profile
-from service_timing_evidence import linked_receive_admission,receive_admission_observation
+from service_timing_evidence import linked_receive_admission,receive_admission_observation,stop_acceptance_observation
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
 from test_pcm_profile import high_pcm_build
@@ -92,6 +92,45 @@ def source_budget_fixture(role=0):
 
 class ServiceTiming(unittest.TestCase):
     @staticmethod
+    def admission_v2():
+        def line(tag,**fields):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n').encode()
+        raw=line('RX_ADMISSION_SCOPE',version=2,parent=7,generation=19,guarded=1,closed=1,closures=1,cancelled=2,state=5,
+            before_us=123000,after_us=123010,clock_valid=1,stop_before_us=100,stop_after_us=110,stop_token=44,stop_clock_valid=1,
+            before_target=1,in_window=0,after_deadline=1,unknown=0,late_ready=1,samples=2,irq=0)
+        raw+=line('RX_PERIODIC',cancelled=3,used=0,irq=0)
+        raw+=line('STOP_ACCEPT',version=1,generation=19,token=44,current_generation=21,state=0,active=0,before_us=100,after_us=110,clock_valid=1,scope='core-lifetime-last-stop',irq=0)
+        for i,(target,deadline,kind) in enumerate(((1000,2000,0),(50,90,2))):
+            raw+=line('STOP_CANCEL',version=1,slot=i,parent=7,generation=19,token=44,closure=1,group=i+300,
+                target_us=target,deadline_us=deadline,stop_before_us=100,stop_after_us=110,timed=1,ready=1,status=0,kind=kind,irq=0)
+        return raw
+
+    def test_actual_stop_boundary_and_preexisting_deadline_remain_visible(self):
+        raw=self.admission_v2();r=receive_admission_observation(raw,7,revision=2)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['local_clock_witness'])
+        self.assertEqual(r['record']['late_ready'],1);self.assertEqual(r['cancel_records'][1]['kind'],2)
+        self.assertFalse(r['full_acceptance']);self.assertFalse(receive_admission_observation(raw,7,revision=1)['observation_pass'])
+        b=dict(selected_build(),pcm_session_audit=True,pcm_stop_admission_version=2)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for bad in (raw.replace(b'after_deadline=1',b'after_deadline=0'),raw.replace(b'late_ready=1',b'late_ready=0'),
+                    raw.replace(b'core-lifetime-last-stop',b'source-intent'),
+                    raw.replace(b'kind=2',b'kind=0'),raw.replace(b'group=301',b'group=300'),raw.replace(b'stop_token=44',b'stop_token=43'),
+                    raw.replace(b'current_generation=21',b'current_generation=18'),raw.replace(b'active=0 before_us',b'active=1 before_us'),
+                    raw.replace(b'samples=2',b'samples=1'),raw.replace(b'stop_after_us=110',b'stop_after_us=120',1)):
+            self.assertFalse(receive_admission_observation(bad,7,revision=2)['observation_pass'])
+
+    def test_stop_boundary_crossing_and_bad_clock_stay_unknown(self):
+        raw=self.admission_v2().replace(b'stop_before_us=100',b'stop_before_us=85').replace(b'stop_after_us=110',b'stop_after_us=95')
+        raw=raw.replace(b'active=0 before_us=100 after_us=110',b'active=0 before_us=85 after_us=95')
+        raw=raw.replace(b'after_deadline=1 unknown=0 late_ready=1',b'after_deadline=0 unknown=1 late_ready=0').replace(b'kind=2',b'kind=3')
+        self.assertTrue(receive_admission_observation(raw,7,revision=2)['observation_pass'])
+        raw=self.admission_v2().replace(b'stop_before_us=100',b'stop_before_us=200').replace(b'stop_after_us=110',b'stop_after_us=100')
+        raw=raw.replace(b'active=0 before_us=100 after_us=110 clock_valid=1',b'active=0 before_us=200 after_us=100 clock_valid=0')
+        raw=raw.replace(b'stop_clock_valid=1',b'stop_clock_valid=0').replace(b'before_target=1 in_window=0 after_deadline=1 unknown=0 late_ready=1',
+            b'before_target=0 in_window=0 after_deadline=0 unknown=2 late_ready=0').replace(b'kind=0',b'kind=3').replace(b'kind=2',b'kind=3')
+        r=receive_admission_observation(raw,7,revision=2);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['local_clock_witness'])
+        stop=stop_acceptance_observation(raw);self.assertTrue(stop['known']);self.assertFalse(stop['clock_witness'])
+
+    @staticmethod
     def admission_fixture(**changes):
         fields=dict(version=1,parent=7,generation=19,guarded=1,closed=1,closures=1,cancelled=2,
             state=5,before_us=123000,after_us=123010,clock_valid=1,irq=0)
@@ -128,6 +167,10 @@ class ServiceTiming(unittest.TestCase):
             'rx_stop':['audio_periodic_stop'],'work':['receive_admission'],'rx':['receive_admission'],'due_owned':['receive_admission']}
         def assembly(table):return ''.join('100 <'+name+'>:\n'+''.join(f' {0x100+i*4:x}: 000000ef jal ra,800 <{n}>\n' for i,n in enumerate(calls))+' 180: 8082 ret\n\n' for name,calls in table.items())
         self.assertTrue(all(linked_receive_admission(assembly(edges),priority=True)['checks'].values()))
+        revised=dict(edges,receive_admission=['audio_backend_stop_snapshot','rx_stop'],
+            audio_backend_stop_snapshot=[],report_totals=['audio_backend_stop_snapshot'],receive_admission_report=[])
+        self.assertTrue(all(linked_receive_admission(assembly(revised),priority=True,revision=2)['checks'].values()))
+        with self.assertRaises(ValueError):linked_receive_admission(assembly(edges),priority=True,revision=2)
         renamed=assembly(edges).replace('<bind_media>', '<bind_media.isra.1>')
         self.assertTrue(all(linked_receive_admission(renamed,priority=True)['checks'].values()))
         with self.assertRaises(ValueError):linked_receive_admission(renamed+assembly({'bind_media':[]}),priority=True)
