@@ -162,7 +162,7 @@ int main(void)
             .result=AUDIO_OK,.phase=WS63_CLOCK_COMPLETE,.valid=1,.time_valid=1,
             .latch={1140,1140,257,1,1},
             .continuation={.checked_us=now-6,.busy_at_256=0x80000000u,.checks=1,
-                .stop=WS63_CLOCK_CONTINUE_COMPLETE,.valid=1}};
+                .stop=WS63_CLOCK_CONTINUE_COMPLETE,.valid=1,.ready_word=1140,.final_reads=1}};
         publish_result=AUDIO_E_NO_CREDIT;
         for(unsigned i=0;i<6;i++)assert(ws63_service_timing_submit(&rescue_trial,0,3,owner.generation,
             &s.native.wire,role?0u:1u,1,90+i,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
@@ -176,6 +176,12 @@ int main(void)
         assert(ws63_service_timing_submit(&rescue_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
             1,96,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_CLOCK_SAMPLE);
         assert(rescue_trial.clock_completed==7 && rescue_trial.clock_usable==6 && rescue_trial.clock_rescue_used==4);
+        rx_task_capture.phase=WS63_CLOCK_LATCH;rx_task_capture.result=AUDIO_E_BUSY;
+        rx_task_capture.continuation.stop=WS63_CLOCK_CONTINUE_READOUT_BUSY;
+        rx_task_result=AUDIO_E_BUSY;
+        assert(ws63_service_timing_submit(&rescue_trial,0,3,owner.generation,&s.native.wire,role?0u:1u,
+            1,97,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_BUSY);
+        assert(rescue_trial.clock_completed==8 && rescue_trial.clock_readout_busy==1 && rescue_trial.clock_usable==6);
         publish_result=AUDIO_OK;rx_task_capture=(ws63_task_clock_capture){0};
 #endif
         now+=10000;capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);

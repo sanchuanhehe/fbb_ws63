@@ -847,9 +847,9 @@ static __attribute__((noinline)) void r1_failure_report(void)
 static __attribute__((noinline)) void service_clock_continuation_point(unsigned kind,unsigned slot,
     uint32_t generation,uint32_t ticket,const ws63_clock_continuation *c)
 {
-    osal_printk("[AUDIOPCM] SERVICE_CLOCK_CONTINUATION version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u valid=%u stop=%u checked_us=%llu busy256=%u checks=%u irq=0\r\n",
+    osal_printk("[AUDIOPCM] SERVICE_CLOCK_CONTINUATION version=2 kind=%u slot=%u parent=%u generation=%u ticket=%u valid=%u stop=%u checked_us=%llu busy256=%u checks=%u ready=%u post_reads=%u irq=0\r\n",
         kind,slot,channel.generation,generation,ticket,c->valid,c->stop,(unsigned long long)c->checked_us,
-        c->busy_at_256,c->checks);
+        c->busy_at_256,c->checks,c->ready_word,c->final_reads);
 }
 static __attribute__((noinline)) void service_clock_rescue_point(unsigned slot,const ws63_service_clock_rescue *p)
 {
@@ -1059,9 +1059,9 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->reject_code[WS63_REJECT_OTHER],t->reject_code[WS63_REJECT_CLOCK_SAMPLE],t->rejection_used);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
-    osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=1 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",
+    osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=2 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u readout_busy=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",
         channel.generation,t->source_generation,t->clock_calls,t->clock_continued,t->clock_completed,t->clock_usable,
-        t->clock_time,t->clock_invalid,t->clock_limit,t->clock_rescue_used);
+        t->clock_time,t->clock_invalid,t->clock_limit,t->clock_readout_busy,t->clock_rescue_used);
     for(unsigned i=0;i<t->clock_rescue_used;i++)service_clock_rescue_point(i,&t->clock_rescue[i]);
 #endif
     service_wake_report();

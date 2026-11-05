@@ -151,13 +151,13 @@ def campaign_profile(expected,peer_reset=False):
         tx_reason[0] and not all(b.get('pcm_service_timing_experiment') is True for b in expected.values())):
         raise ValueError('matching typed TX rejection semantics require explicit service timing')
     capture=[b.get('pcm_clock_failure_capture_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1,2) for v in capture) or len(set(capture))!=1 or
+    if (any(type(v) is not int or v not in (0,1,2,3) for v in capture) or len(set(capture))!=1 or
         capture[0] and tx_reason[0]!=1):
         raise ValueError('matching typed clock failure captures require TX rejection semantics1')
     clock_policy=[b.get('pcm_clock_deadline_policy_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in clock_policy) or len(set(clock_policy))!=1 or
-        bool(clock_policy[0])!=(capture[0]==2)):
-        raise ValueError('clock deadline policy1 requires paired capture2; legacy capture cannot extend')
+    if (any(type(v) is not int or v not in (0,1,2) for v in clock_policy) or len(set(clock_policy))!=1 or
+        (clock_policy[0],capture[0]) not in ((0,0),(0,1),(1,2),(2,3))):
+        raise ValueError('clock policy/capture pair requires0/legacy,1/2 or2/3')
     receive=[b.get('pcm_receive_budget_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in receive) or len(set(receive))!=1:
         raise ValueError('matching explicit receive budget revisions required')

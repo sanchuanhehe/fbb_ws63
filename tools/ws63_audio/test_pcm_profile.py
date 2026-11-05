@@ -48,6 +48,9 @@ class ProfileTest(unittest.TestCase):
         new=dict(selected_build(),pcm_tx_rejection_semantics_version=1,pcm_clock_failure_capture_version=2,
             pcm_clock_deadline_policy_version=1)
         self.assertEqual(campaign_profile({'g':new,'t':dict(new)}),(10000,1440,False))
+        final=dict(new,pcm_clock_failure_capture_version=3,pcm_clock_deadline_policy_version=2)
+        self.assertEqual(campaign_profile({'g':final,'t':dict(final)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'g':new,'t':final})
         for key,values in [('pcm_clock_failure_capture_version',(0,1,True,None,3)),
                            ('pcm_clock_deadline_policy_version',(0,True,False,None,2,'1'))]:
             for value in values:

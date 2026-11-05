@@ -983,3 +983,10 @@ completed/usable、SDU接管/退休和正式应用接收不是同一成功。正
 资源0/credit2与Host late23/native错164/原FAIL独立保留。接续核对本机源相位、SDU/group
 身份和投影，不借Hi3322/3372单位或表项跳过此问题。有限采样198～389μs不作物理时钟/
 IRQ保证，候选默认OFF，详clock-acquisition-budget.md及硬件逐票据r2校验。
+
+2026-11-06 本机ROM继续复核：首次就绪轮询后还独立读取最终coarse；这来自WS63固定
+ROM，不来自Hi3322/3372字段或单位。默认OFF policy2/capture3仅对TX继续路径补此读，
+保留ready/last，最终忙则拒绝，普通RX/启动保持旧对照。请求mask用同版编译器C夹具
+交叉核查，不按定制指令的普通AND助记符猜测。静态/模型/SDK结果及未测边界见
+clock-readout.md；不能据独立最终读证明异常根因、采样物理误差或对端正式应用成功。
+后续仍以本机正常协议、所有权/credit和M0～M5实测为准，参考库不代替这些证据。

@@ -647,7 +647,7 @@ def main():
     p.add_argument('--pcm-due-after-source',action='store_true',help='isolated held-priority candidate: a second bounded due pass after source/flush, then refresh the absolute wake; no source retry or relaxed deadline')
     p.add_argument('--pcm-due-before-source',action='store_true',help='isolated bounded due pass after regular Host work and before producer/control-clock work; same guarded worker, no rearm or source retry')
     p.add_argument('--pcm-submit-drain',action='store_true',help='isolated submission wake consumption after atomic empty-queue check; notified relay skips stale event bits, preserves periodic fallback and other reasons')
-    p.add_argument('--pcm-clock-deadline',action='store_true',help='isolated TX clock continuation: same pending request within original1000us span; finite4096 total-poll safety cap, requires owned capture; no SDU retry or radio-target change')
+    p.add_argument('--pcm-clock-deadline',action='store_true',help='isolated TX clock continuation: same pending request within original1000us span; 4096 status-poll safety cap plus one post-ready read, requires owned capture; no SDU retry or radio-target change')
     p.add_argument('--pcm-clock-failure-capture',action='store_true',help='isolated owned first4 clock failures: existing latch-register values/poll count/phase; extra TCXO read on early failure, no extra latch MMIO, retry or relaxed budget')
     p.add_argument('--parent-fresh-pair',action='store_true',help='secure test only: normal SDK unpair of the designated peer before connect; may persist its key removal; require fresh auth0 entry')
     p.add_argument('--parent-auth-after-pcm',action='store_true',help='explicit normal SDK pairing AFTER plaintext PCM release; parent only, not encrypted ISO; no recovery/reuse')
@@ -931,10 +931,10 @@ def main():
         raise RuntimeError('linked before-source selection mismatch')
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
-    clock_marker=b'SERVICE_CLOCK_FAILURE version='+ (b'2' if a.pcm_clock_deadline else b'1')+b' '
+    clock_marker=b'SERVICE_CLOCK_FAILURE version='+ (b'3' if a.pcm_clock_deadline else b'1')+b' '
     if (clock_marker in raw.read_bytes())!=a.pcm_clock_failure_capture:
         raise RuntimeError('linked clock failure capture selection mismatch')
-    if (b'SERVICE_CLOCK_POLICY version=1 ' in raw.read_bytes())!=a.pcm_clock_deadline:
+    if (b'SERVICE_CLOCK_POLICY version=2 ' in raw.read_bytes())!=a.pcm_clock_deadline:
         raise RuntimeError('linked clock deadline policy selection mismatch')
     if any((marker in raw.read_bytes())!=a.pcm_service_timing for marker in
            (b'WAKE_SCOPE result=',b'SERVICE_REJECT_SCOPE generation=',
@@ -1146,8 +1146,8 @@ def main():
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_tx_rejection_semantics_version':1 if a.pcm_service_timing else 0,
-        'pcm_clock_failure_capture_version':(2 if a.pcm_clock_deadline else 1) if a.pcm_clock_failure_capture else 0,
-        'pcm_clock_deadline_policy_version':int(a.pcm_clock_deadline),
+        'pcm_clock_failure_capture_version':(3 if a.pcm_clock_deadline else 1) if a.pcm_clock_failure_capture else 0,
+        'pcm_clock_deadline_policy_version':2 if a.pcm_clock_deadline else 0,
         'pcm_session_audit':a.pcm_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':a.pcm_session,

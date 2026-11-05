@@ -1,3 +1,20 @@
+Clock readout comparison (default OFF, policy2/capture3)
+-----------------------------------------------------
+--pcm-clock-deadline now records the first-ready word and one separate final
+read ONLY after the owning TX continuation exceeded256 status polls. This
+matches a pinned ROM readout step; ordinary RX/startup/<=256 completion remain
+legacy controls. A busy final read fails closed. No new request/SDU retry,
+radio target, r1/grace, payload/queue/credit or capability change. Old policy1/
+capture2 logs/images remain replayable; mixed declarations reject.
+audit_iob_abi.py NEW --clock-only --rom SAVED_ROM also audits the post-ready
+ROM instructions and compiles fixtures/clock_request_masks.c with the saved
+clock_mask_flags.json (FP105 toolchain plus existing objdump/Python3 required).
+It writes only artifacts, has no device effect. The model/build/offline tools
+also have no device effect; serial_flash DOES flash/reset, control_campaign
+DOES reset/run/capture. Native ready/readout differences are NOT physical
+clock calibration, accepted SDUs or formal PCM success. Full commands,
+versions, observations and limits: docs/ws63_audio/clock-readout.md.
+
 TX clock acquisition within an absolute budget (default OFF)
 -----------------------------------------------------------
 build_audio.py --pcm-clock-deadline requires --pcm-clock-failure-capture and

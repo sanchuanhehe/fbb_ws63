@@ -43,7 +43,7 @@ typedef struct {
     ws63_task_clock_capture clock_capture; /* owner workspace, no native refs */
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
     uint32_t clock_calls,clock_continued,clock_completed,clock_usable;
-    uint32_t clock_time,clock_invalid,clock_limit;
+    uint32_t clock_time,clock_invalid,clock_limit,clock_readout_busy;
     ws63_service_clock_rescue clock_rescue[4];
     uint8_t clock_rescue_used;
 #endif

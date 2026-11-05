@@ -71,6 +71,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         if(c->valid) {
             ++s->clock_continued;
             if(c->stop==WS63_CLOCK_CONTINUE_COMPLETE)++s->clock_completed;
+            else if(c->stop==WS63_CLOCK_CONTINUE_READOUT_BUSY) {++s->clock_completed;++s->clock_readout_busy;}
             else if(c->stop==WS63_CLOCK_CONTINUE_TIME)++s->clock_time;
             else if(c->stop==WS63_CLOCK_CONTINUE_INVALID)++s->clock_invalid;
             else if(c->stop==WS63_CLOCK_CONTINUE_LIMIT)++s->clock_limit;

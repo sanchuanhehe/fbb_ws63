@@ -126,6 +126,39 @@ class WakeBudget(unittest.TestCase):
                     raw.replace(b'calls=20',b'calls=21'),raw.replace(b'stop=1',b'stop=0'),raw+raw):
             self.assertFalse(clock_policy_observation(bad,7,19,scope,1)['observation_pass'])
 
+    def test_post_ready_read_failure_is_not_timeout_or_usable_clock(self):
+        f,c,d=self.continuation_fixture();f['raw_result']=-4
+        c.update(version=3,phase=2,result=-4,after_us=1270,polls=257,last=2**31|1177)
+        d.update(version=2,stop=5,checked_us=1269,checks=1,ready=1140,post_reads=1)
+        raw=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**d)).encode()
+        r=clock_failure_observation(raw,7,19,[f],3)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['cause'],'CONTINUATION_READOUT_BUSY')
+        for change in (dict(post_reads=0),dict(post_reads=2),dict(ready=2**31),dict(version=1),dict(stop=1)):
+            bad=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**dict(d,**change))).encode()
+            self.assertFalse(clock_failure_observation(bad,7,19,[f],3)['observation_pass'],change)
+        # Ready/readout can succeed but still fail the unchanged final span.
+        c.update(phase=3,result=-8,after_us=2201,span_over=1,last=1177);f['raw_result']=-8;d['stop']=1
+        raw=(line('SERVICE_CLOCK_FAILURE',**c)+line('SERVICE_CLOCK_CONTINUATION',**d)).encode()
+        r=clock_failure_observation(raw,7,19,[f],3)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['cause'],'ACQUISITION_SPAN')
+
+    def test_final_read_word_and_declared_policy_are_preserved(self):
+        _,c,d=self.continuation_fixture()
+        c.update(version=1,phase=5,result=0,after_us=1270,polls=257,last=1177)
+        d.update(version=2,kind=1,stop=1,checked_us=1269,checks=1,ready=1140,post_reads=1)
+        policy=dict(version=2,parent=7,generation=19,calls=20,continued=2,completed=2,usable=1,
+            timed=0,invalid=0,limited=0,readout_busy=1,samples=1,capacity=4,acquisition_us=1000,initial_polls=256,hard_polls=4096,irq=0)
+        scope=dict(clock=1,select=2,publish=7,accepted=10)
+        raw=(line('SERVICE_CLOCK_RESCUE',**c)+line('SERVICE_CLOCK_CONTINUATION',**d)+line('SERVICE_CLOCK_POLICY',**policy)).encode()
+        r=clock_policy_observation(raw,7,19,scope,2)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['ready_word'],1140)
+        self.assertEqual(r['samples'][0]['final_word'],1177);self.assertEqual(r['samples'][0]['coarse_delta_ticks'],37)
+        self.assertTrue(r['samples'][0]['changed']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(clock_policy_observation(raw,7,19,scope,1)['observation_pass'])
+        for bad in (raw.replace(b'post_reads=1',b'post_reads=0'),raw.replace(b'ready=1140',b'ready=2147483648'),
+                    raw.replace(b'readout_busy=1',b'readout_busy=3')):
+            self.assertFalse(clock_policy_observation(bad,7,19,scope,2)['observation_pass'])
+
     @staticmethod
     def source_jobs_fixture(later_overrun=False,failed_first=False,role=0):
         raw,wire=WakeBudget.runtime_fixture(source_budget=True,role=role)

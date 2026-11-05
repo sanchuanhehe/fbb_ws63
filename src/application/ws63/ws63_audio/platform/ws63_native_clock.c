@@ -58,7 +58,14 @@ audio_result ws63_native_clock_continue(uint32_t *out,ws63_clock_latch_capture *
         previous=c.checked_us;
         v=CLOCK_READ();++polls;
         if(!(v&0x80000000u)) {
-            c.stop=WS63_CLOCK_CONTINUE_COMPLETE;result=AUDIO_OK;break;
+            /* Pinned ROM136596..1365a2 polls the ready bit, THEN reads data.
+             * Do not assume the first ready word is the final readout. Only
+             * this isolated continuation changes; ordinary callers retain
+             * their previous path for a controlled hardware comparison. */
+            c.ready_word=v;c.final_reads=1;v=CLOCK_READ();
+            if(v&0x80000000u) {c.stop=WS63_CLOCK_CONTINUE_READOUT_BUSY;result=AUDIO_E_BUSY;}
+            else {c.stop=WS63_CLOCK_CONTINUE_COMPLETE;result=AUDIO_OK;}
+            break;
         }
     }
     if(!c.stop)c.stop=WS63_CLOCK_CONTINUE_LIMIT;

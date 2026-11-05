@@ -1,3 +1,11 @@
+2026-11-06 扩展取钟最终读取软件：ON SRAM149825B/RW149797B，较policy1增72B固定
+元数据，无新PCM池/任务；代码RO198870/198992B。OPEN2720/构造2880B，继续前沿464B
+（原432）；continue入口80B（原48）、owner144B、静止printer48B为局部/所选预算，非
+ROM/IRQ/context/安全异常峰值。状态轮询4096不含初始1读，policy2另最多1次最终读，
+最多4098次MMIO；TCXO/原生查验等调用另账，不是墙钟或IRQ1ms保证。239/240模型及
+两ON SDK通过，新硬件水位未测，不能借用旧3972。厂商/padding/堆/栈/EM分账不变，
+真实4票据仍被SELECT拒绝的历史保持，见clock-readout.md；goal ACTIVE。
+
 2026-11-06 76042316真机两映射：配置/OPEN/START/稳态/STOP/RELEASE峰3400/3400/
 3400/3972B，8192B/overflow0，仅正常短测，非ROM/IRQ/context/安全异常/恢复界。SRAM
 149753/RW149725B、OPEN2720/构造2880B和TX继续前沿432B同下，厂商/padding/堆/栈/EM

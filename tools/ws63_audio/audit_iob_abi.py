@@ -67,6 +67,44 @@ def tx_copy_reference(args,out):
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
 
 
+def clock_readout_contract(assembly):
+    """Pinned ROM instruction witnesses, not a hardware settling guarantee."""
+    from stack_audit import instructions
+    code={at:(op,arg) for at,op,arg in instructions(assembly)}
+    required={0x13657e:('li',r'a4,-17'),0x136580:('andshf',r'a5,a5,a4,ror,5'),0x136596:('lw',r'a4,1280\(a4\)'),0x13659a:('bltz',r'a4,(?:0x)?13658e'),
+        0x13659e:('lw',r'a5,0\(a5\)'),0x1365a2:('andshf',r'a0,a5,a0,ror,5')}
+    checks={hex(at):at in code and code[at][0]==op and bool(re.fullmatch(pattern,code[at][1].split('#')[0].strip()))
+        for at,(op,pattern) in required.items()}
+    if not all(checks.values()):raise ValueError('pinned ROM post-ready read changed: '+repr(checks))
+    return dict(poll_address=0x136596,poll_branch=0x13659a,post_ready_read=0x13659e,
+        result_uses_final_read=0x1365a2,checks=checks,
+        scope='Separate read after ready in pinned ROM; not a measured first/final data difference, settling rule or current-time bound',full_acceptance=False)
+
+
+def clock_mask_reference(out):
+    """Reproduce vendor fused-mask spelling from known C, not an ISA guess."""
+    fixture=Path(__file__).parent/'fixtures/clock_request_masks.c'
+    settings=Path(__file__).parent/'fixtures/clock_mask_flags.json'
+    compiler=ROOT/'src/tools/bin/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl_fp/bin/riscv32-linux-musl-gcc'
+    flags=json.loads(settings.read_text())['flags']
+    source=out/fixture.name;source.write_bytes(fixture.read_bytes())
+    (out/settings.name).write_bytes(settings.read_bytes())
+    assembly=out/'clock_request_masks.s'
+    argv=[str(compiler),*flags,'-S',str(source),'-o',str(assembly)]
+    subprocess.run(argv,check=True)
+    text=assembly.read_text()
+    def body(name):
+        found=re.findall(r'^'+name+r':\n(.*?)^\s*\.size\s+'+name+r',',text,re.M|re.S)
+        if len(found)!=1:raise ValueError('missing mask fixture function')
+        return found[0]
+    checks={n:bool(re.search(r'li\s+a5,'+str(mask)+r'\n\s*andshf\s+a0,a0,a5,ror,'+str(rotate),body(n)))
+        for n,mask,rotate in [('clear31',-17,5),('clear30',-17,6),('low30',-25,5)]}
+    if not all(checks.values()):raise ValueError('pinned compiler mask spelling changed; inspect output')
+    return dict(command=argv,inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (fixture,settings,compiler)},checks=checks,
+        limitation='C-mask equivalence for this compiler/flags only; not a general custom-ISA or hardware-readout proof')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -112,13 +150,16 @@ def main():
             commands.append([str(TOOL/'riscv32-linux-musl-objdump'),*argv])
             (out/(label+'-clock-rom.asm')).write_bytes(run('objdump',*argv))
             (out/(label+'-clock-rom.bin')).write_bytes(rom[start-0x100000:end-0x100000])
+        readout=clock_readout_contract((out/'coarse-clock-rom.asm').read_text())
+        mask=clock_mask_reference(out)
         (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
         result={'scope':'pinned ROM clock ABI only; no hardware timing, fine phase interpretation or calibration',
             'repository':repository_state(),'commands':commands,
             'inputs':{str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in
                 [args.rom,symbols,TOOL/'riscv32-linux-musl-objdump']},
             'outputs':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()},
-            'coarse':'0x49001500 request bit31; native unbounded wait; coarse low30bits,125us units from separately verified scheduler ABI',
+            'coarse':'0x49001500 request bit31; native unbounded wait THEN a separate final read; coarse low30bits,125us units from separately verified scheduler ABI',
+            'post_ready_read':readout,'request_mask_reference':mask,
             'fine':'same new request then 0x49001504 &127; direction, sub-tick convention and coherent pairing NOT established',
             'choice':'reuse bounded coarse transaction; bracket it with actual TCXO reads on a validated live owner; never use the ISR observation timestamp as event time',
             'full_acceptance':False}
