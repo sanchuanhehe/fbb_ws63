@@ -175,6 +175,7 @@ def main():
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_receive_budget_version':m.get('pcm_receive_budget_version',0),
                       'pcm_time_observation_version':m.get('pcm_time_observation_version',0),
+                      'pcm_stop_admission_version':m.get('pcm_stop_admission_version',0),
                       'pcm_post_phase_version':m.get('pcm_post_phase_version',0),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),

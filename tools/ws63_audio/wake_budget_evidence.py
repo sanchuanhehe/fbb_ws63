@@ -731,6 +731,13 @@ def main():
                 raise ValueError('missing exact native/source owner')
             boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
                 child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False)),provenance=provenance)
+            if b.get('pcm_stop_admission_version',0)==1:
+                from service_timing_evidence import receive_admission_observation
+                admission=receive_admission_observation(data,child['generation'])
+                boards[serial]['receive_admission']=admission
+                boards[serial]['observation_pass'] &= admission['observation_pass']
+            elif b'[AUDIOPCM] RX_ADMISSION_SCOPE ' in data:
+                raise ValueError('undeclared local RX admission record')
             if b.get('pcm_source_jobs_audit') is True:
                 jobs=source_job_observation(data,child['generation'],stream['generation'])
                 boards[serial]['direct_source_jobs']=jobs

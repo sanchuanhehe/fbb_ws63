@@ -1021,6 +1021,8 @@ def main():
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
+        from service_timing_evidence import linked_receive_admission
+        (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
@@ -1099,6 +1101,7 @@ def main():
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_session_audit':a.pcm_session,
+        'pcm_stop_admission_version':1 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':a.pcm_session,
         'pcm_tx_origin_audit':a.pcm_session,
         'pcm_source_credit_audit':a.pcm_session,

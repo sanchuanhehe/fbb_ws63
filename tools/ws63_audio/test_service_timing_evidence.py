@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 from service_timing_evidence import linked_service_timing,service_timing_observation,failed_service_timing_observation,linked_deferred_reporting,periodic_cause_observation,receive_budget_observation
 from pcm_profile import expected_wire,campaign_profile
+from service_timing_evidence import linked_receive_admission,receive_admission_observation
 from rx_identity_evidence import conditional_task_window
 import test_tx_acceptance_evidence as tx_fixture
 from test_pcm_profile import high_pcm_build
@@ -90,6 +91,49 @@ def source_budget_fixture(role=0):
 
 
 class ServiceTiming(unittest.TestCase):
+    @staticmethod
+    def admission_fixture(**changes):
+        fields=dict(version=1,parent=7,generation=19,guarded=1,closed=1,closures=1,cancelled=2,
+            state=5,before_us=123000,after_us=123010,clock_valid=1,irq=0)
+        fields.update(changes)
+        return ('[AUDIOPCM] RX_ADMISSION_SCOPE '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n'
+            '[AUDIOPCM] RX_PERIODIC cancelled=3 used=0 irq=0\n').encode()
+
+    def test_admission_scope_retains_cancellations_without_claiming_stop_or_delivery(self):
+        r=receive_admission_observation(self.admission_fixture(),7)
+        self.assertTrue(r['observation_pass']);self.assertTrue(r['fence_exercised']);self.assertFalse(r['full_acceptance'])
+        self.assertTrue(r['local_clock_witness']);self.assertEqual(r['record']['cancelled'],2)
+        r=receive_admission_observation(self.admission_fixture(generation=0,closed=0,closures=0,cancelled=0,state=0,before_us=0,after_us=0,clock_valid=0),7)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['fence_exercised'])
+        r=receive_admission_observation(self.admission_fixture(before_us=0,after_us=0,clock_valid=0),7)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['local_clock_witness'])
+
+    def test_admission_bad_owner_counter_clock_or_retained_copy_is_rejected(self):
+        raw=self.admission_fixture()
+        for bad in (raw+raw,raw.replace(b'used=0',b'used=1'),raw.replace(b'cancelled=3 used',b'cancelled=1 used'),b''):
+            self.assertFalse(receive_admission_observation(bad,7)['observation_pass'])
+        for k,v in (('version',0),('parent',8),('guarded',0),('closed',2),('generation',0),('generation',2**32),
+                    ('cancelled',13),('closures',0),('state',4),('before_us',123011),('clock_valid',0),('irq',1)):
+            self.assertFalse(receive_admission_observation(self.admission_fixture(**{k:v}),7)['observation_pass'],(k,v))
+
+    def test_admission_revision_and_real_link_guards(self):
+        b=dict(selected_build(),pcm_session_audit=True,pcm_stop_admission_version=1)
+        self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        for v in (True,False,-1,0,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,pcm_stop_admission_version=v)})
+        edges={'bind_media':['audio_service_session_pcm_bind_context'],
+            'audio_service_session_pcm_bind_context':['ws63_service_channel_media_context'],
+            'ws63_service_channel_media_context':['media'],'media':['audio_backend_generation'],
+            'receive_admission':['audio_backend_generation','audio_get_state','rx_stop'],
+            'rx_stop':['audio_periodic_stop'],'work':['receive_admission'],'rx':['receive_admission'],'due_owned':['receive_admission']}
+        def assembly(table):return ''.join('100 <'+name+'>:\n'+''.join(f' {0x100+i*4:x}: 000000ef jal ra,800 <{n}>\n' for i,n in enumerate(calls))+' 180: 8082 ret\n\n' for name,calls in table.items())
+        self.assertTrue(all(linked_receive_admission(assembly(edges),priority=True)['checks'].values()))
+        renamed=assembly(edges).replace('<bind_media>', '<bind_media.isra.1>')
+        self.assertTrue(all(linked_receive_admission(renamed,priority=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_receive_admission(renamed+assembly({'bind_media':[]}),priority=True)
+        for name,calls in (('bind_media',[]),('due_owned',[]),('receive_admission',['audio_get_state','rx_stop']),
+                           ('receive_admission',edges['receive_admission']+['ws63_native_tx_close'])):
+            with self.assertRaises(ValueError):linked_receive_admission(assembly(dict(edges,**{name:calls})),priority=True)
     def test_actual_run_and_callback_return_are_local_distinct_scopes(self):
         from service_timing_evidence import runtime_time_observation,main
         raw=(b'[AUDIOPCM] SOURCE_RUN version=1 parent=7 generation=9 generated=3 first_index=0 last_index=3 first_us=1000 last_us=31100 stop_observed_us=40000 stop_kind=1 clock_errors=0 irq=0\n'

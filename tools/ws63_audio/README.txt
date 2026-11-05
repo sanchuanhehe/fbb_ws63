@@ -3384,3 +3384,17 @@ Host source phase v1 (2026-11-05)
   STOP admission/completion, the failed RX SDU's source, or a failure exclusion.
   Wrong/missing owners, bad clocks and missing close remain explicit UNKNOWN /
   CLOSE_NOT_OBSERVED. Existing failure rows, totals and verdicts are preserved.
+
+Formal STOP receive-admission fence v1 (2026-11-06)
+  Formal backend binds the actual core/generation; STOPPING cancels only
+  task-owned assembler copies. Native/SSAP STOP, TX retirement and credit remain
+  separate. No new queue, changed r1/2ms policy or per-frame print.
+  Paired pcm_stop_admission_version=1; historical missing=0. Quiet task output
+  RX_ADMISSION_SCOPE is lifetime cancellation metadata, NOT delivery success.
+  Python3, read-only UART -> stdout JSON, no device access:
+    python3 tools/ws63_audio/service_timing_evidence.py receive-admission UART --parent N
+  wake_budget_evidence.py RUN --phy PHY also checks declared v1 records.
+  Exit0=local ledger, exit1=missing/inconsistent, exit2=bad input; no M0-M5 pass.
+  Tests/dependencies: same test_host.py ASan/UBSan and service/wake/profile tests
+  above. Existing build/flash/campaign effects apply. See
+  docs/ws63_audio/stop-admission-fence.md for ownership and verification scope.

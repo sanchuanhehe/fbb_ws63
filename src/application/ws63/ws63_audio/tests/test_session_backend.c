@@ -49,6 +49,14 @@ audio_result audio_service_session_pcm_bind(uint32_t gen,const audio_callbacks *
     assert(gen>observation.stream_generation && cb->receive && cb->sent && !observation.streaming);
     media=*cb;observation.stream_generation=gen;return AUDIO_OK;
 }
+audio_result audio_service_session_pcm_bind_context(uint32_t gen,const audio_callbacks *cb,audio_context *owner)
+{
+    assert(owner==context && gen==audio_backend_generation(context));
+    if(gen==observation.stream_generation) {
+        assert(cb->user==media.user && cb->receive==media.receive && cb->sent==media.sent && cb->event==media.event);return AUDIO_OK;
+    }
+    return audio_service_session_pcm_bind(gen,cb);
+}
 audio_result audio_service_session_local(uint8_t op)
 {
     assert(op>0 && op<=5);++local_calls[op];

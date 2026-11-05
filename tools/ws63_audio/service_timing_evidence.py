@@ -15,6 +15,59 @@ from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
 
 
+def linked_receive_admission(assembly,build=None,priority=False):
+    names=('bind_media','audio_service_session_pcm_bind_context','ws63_service_channel_media_context','media',
+        'receive_admission','work','rx','rx_stop')+ (('due_owned',) if priority else ())
+    variants=lambda n,v:re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop)\.\d+)?',v) is not None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        layout=image_layout(build);resolved={}
+        for n in names:
+            found=[v['name'] for v in layout['functions'] if variants(n,v['name'])]
+            if len(found)!=1:raise ValueError('one actual admission ELF FUNC required: '+n)
+            resolved[n]=found[0]
+        selected=selected_functions(layout,assembly,tuple(resolved.values()))
+        code={n:selected[v]['instructions'] for n,v in resolved.items()}
+    else:
+        functions=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+        bodies={n:[v for label,v in functions if variants(n,label)] for n in names}
+        if any(len(v)!=1 for v in bodies.values()):raise ValueError('missing/ambiguous admission function')
+        bodies={k:v[0] for k,v in bodies.items()}
+        code={k:instructions(v) for k,v in bodies.items()}
+    def sites(caller,callee):return [a for a,o,v in code[caller] if o in ('jal','jal16','call','j','j16','tail') and
+        re.search(r'<'+re.escape(callee)+r'(?:\.(?:isra|constprop)\.\d+)?>$',v)]
+    checks=dict(formal_backend_binds_context=bool(sites('bind_media','audio_service_session_pcm_bind_context')),
+        session_uses_guarded_owner=bool(sites('audio_service_session_pcm_bind_context','ws63_service_channel_media_context')),
+        binding_uses_same_media_owner=bool(sites('ws63_service_channel_media_context','media')),
+        binding_checks_core_generation=bool(sites('media','audio_backend_generation')),
+        gate_checks_core_generation=bool(sites('receive_admission','audio_backend_generation')),
+        gate_reads_actual_public_state=bool(sites('receive_admission','audio_get_state')),
+        gate_cancels_owned_copies=bool(sites('receive_admission','rx_stop')) and bool(sites('rx_stop','audio_periodic_stop')),
+        ordinary_and_native_rx_consult_gate=all(sites(n,'receive_admission') for n in ('work','rx')),
+        gate_no_indirect_native_tx_or_completion=not any(o=='jalr' or re.search(r'<[^>]*(?:ws63_native_|tx_done|backend_complete|printk|alloc|notify)[^>]*>',v) for _,o,v in code['receive_admission']))
+    # Non-priority PCM may collect this helper away; selected deployments with
+    # DUE_PRIORITY retain it. Never require a symbol that the caller did not use.
+    if priority:checks['priority_consults_gate']=bool(sites('due_owned','receive_admission'))
+    if not all(checks.values()):raise ValueError('receive admission call witness failed: '+repr(checks))
+    return dict(scope='selected ELF function call edges; not whole CFG/state/ROM proof, RF or PCM acceptance',checks=checks,full_acceptance=False)
+
+
+def receive_admission_observation(data,parent):
+    if type(parent) is not int or not 0<parent<2**32:raise ValueError('explicit parent generation required')
+    fields='version parent generation guarded closed closures cancelled state before_us after_us clock_valid irq'
+    r=_row(data,'RX_ADMISSION_SCOPE',fields,'PCM');periodic=_row(data,'RX_PERIODIC','cancelled used','PCM')
+    valid=bool(r and periodic and r['version']==1 and r['parent']==parent and r['guarded']==1 and r['irq']==0 and
+        all(0<=r[k]<2**32 for k in fields.split() if not k.endswith('_us')) and
+        all(0<=r[k]<2**64 for k in ('before_us','after_us')) and r['closed'] in (0,1) and r['clock_valid'] in (0,1) and
+        r['cancelled']<=periodic['cancelled'] and periodic['used']==0 and
+        (r['closures'] and r['generation']>0 and r['state']==5 and r['cancelled']<=r['closures']*12 and
+         (0<r['before_us']<=r['after_us'] if r['clock_valid'] else not (0<r['before_us']<=r['after_us'])) or
+         not r['closures'] and all(r[k]==0 for k in ('generation','cancelled','state','before_us','after_us','clock_valid','closed'))))
+    return dict(scope='local RX admission/copy cancellation only; not protocol STOP completion, TX retirement or a delivery success/exclusion',
+        version=1,record=r,periodic=periodic,observation_pass=valid,fence_exercised=bool(valid and r['closures']),
+        local_clock_witness=bool(valid and r['closures'] and r['clock_valid']),full_acceptance=False)
+
+
 def periodic_cause_observation(data,parent):
     """Independent v1 local ledgers; never an air-loss or PCM acceptance gate.
 
@@ -384,17 +437,18 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
     args=parser.parse_args(argv)
-    if args.mode!="periodic-causes" and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode in ("receive-budget","runtime-time") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
         if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
+        elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)
         else:result=periodic_cause_observation(raw,args.parent)
         result.update(input=str(args.uart.resolve()),input_sha256=hashlib.sha256(raw).hexdigest())
         ok=result.get("observation_pass",result.get("ledger_consistent",False))

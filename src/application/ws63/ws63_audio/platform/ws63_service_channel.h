@@ -101,6 +101,14 @@ typedef struct {
     audio_business_contract radio_business;
     uint8_t rx_epoch_active;
     audio_callbacks callbacks;
+    /* Optional formal core owner, borrowed until media rebind/unbind after
+     * quiescence. Diagnostic callbacks may remain unguarded for comparison. */
+    audio_context *media_context;
+    uint8_t local_receive_closed;
+    struct {
+        uint64_t before_us,after_us;
+        uint32_t closures,cancelled,generation,state,clock_valid;
+    } receive_admission;
     audio_as_channel_request work;
     audio_iob_wire wire;
 #ifdef WS63_AUDIO_IOB_PARAMETERS
@@ -163,6 +171,10 @@ audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);
  * change it after full STOP before restarting. Callback PCM is borrowed only
  * until return, completion comes from actual native return, never submit OK. */
 audio_result ws63_service_channel_media(ws63_service_channel *,uint32_t,const audio_callbacks *);
+/* Formal backend binding. STOPPING closes only local copied RX admission;
+ * it does not finish protocol STOP, pause native TX, return credit or change
+ * the owner's streaming bits. Context lifetime must cover all callbacks. */
+audio_result ws63_service_channel_media_context(ws63_service_channel *,uint32_t,const audio_callbacks *,audio_context *);
 /* Certifies that the caller validated the actual peer sink START response. */
 audio_result ws63_service_channel_source_start(ws63_service_channel *,uint32_t);
 /* Host-only retirement collection, at most WS63_TX_CREDITS results. Does not

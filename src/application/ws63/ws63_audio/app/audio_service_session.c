@@ -1214,7 +1214,14 @@ audio_result audio_service_session_channel_poll(void)
             owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
-        if(channel.media_enabled)ledger_report_once();
+        if(channel.media_enabled) {
+            ledger_report_once();
+            osal_printk("[AUDIOPCM] RX_ADMISSION_SCOPE version=1 parent=%u generation=%u guarded=%u closed=%u closures=%u cancelled=%u state=%u before_us=%llu after_us=%llu clock_valid=%u irq=0\r\n",
+                channel.generation,channel.receive_admission.generation,!!channel.media_context,channel.local_receive_closed,
+                channel.receive_admission.closures,channel.receive_admission.cancelled,channel.receive_admission.state,
+                (unsigned long long)channel.receive_admission.before_us,(unsigned long long)channel.receive_admission.after_us,
+                channel.receive_admission.clock_valid);
+        }
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
         osal_printk("[AUDIOPCM] DUE_PRIORITY_SCOPE version=1 parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u irq=0\r\n",
             channel.generation,channel.stream_generation,channel.due_priority.checks,channel.due_priority.runs,
@@ -1358,6 +1365,8 @@ audio_result audio_service_session_remote_result(void)
 }
 audio_result audio_service_session_pcm_bind(uint32_t generation,const audio_callbacks *cb)
 { return ws63_service_channel_media(&channel,generation,cb); }
+audio_result audio_service_session_pcm_bind_context(uint32_t generation,const audio_callbacks *cb,audio_context *context)
+{ return ws63_service_channel_media_context(&channel,generation,cb,context); }
 audio_result audio_service_session_pcm_collect_tx(uint32_t generation,uint16_t *collected)
 { return ws63_service_channel_collect_tx(&channel,generation,collected); }
 audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_t *due)

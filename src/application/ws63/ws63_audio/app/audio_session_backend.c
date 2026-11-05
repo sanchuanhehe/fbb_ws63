@@ -59,11 +59,11 @@ static void radio_event(void *user,const audio_event *event)
      * suppresses new media; a late radio transition cannot reopen it. */
     if(r!=AUDIO_OK && !(r==AUDIO_E_STATE && audio_get_state(b->context)==AUDIO_STOPPING)) (void)fault(b,r);
 }
-static audio_result bind_media(audio_session_backend *b,const audio_session_observation *s)
+static __attribute__((noinline)) audio_result bind_media(audio_session_backend *b,const audio_session_observation *s)
 {
-    if(s->stream_generation==b->generation)return AUDIO_OK;
+    (void)s;
     audio_callbacks cb={.event=radio_event,.receive=received,.sent=sent,.user=b};
-    return audio_service_session_pcm_bind(b->generation,&cb);
+    return audio_service_session_pcm_bind_context(b->generation,&cb,b->context);
 }
 audio_result audio_session_backend_attach(audio_session_backend *b,audio_context *ctx,uint8_t role,int initiator)
 {

@@ -3,11 +3,89 @@
 #define main legacy_timing_main
 #include "test_service_timing.c"
 #undef main
+#include "audio_internal.h"
 static ws63_service_channel channel;
 static audio_as_owner owner;
 static uint8_t pcm[1440];
 static audio_rx_status status_seen;
 static unsigned callback_count;
+static void held(void);
+static audio_result read_now(void *,uint64_t *);
+static audio_context formal;
+static unsigned formal_depth;
+static uintptr_t formal_lock(void *u) { (void)u;return formal_depth++; }
+static void formal_unlock(void *u,uintptr_t k) { (void)u;assert(formal_depth==k+1);formal_depth=(unsigned)k; }
+static int formal_isr(void *u) { (void)u;return osal_in_interrupt(); }
+static uint64_t formal_now(void *u) { (void)u;return now; }
+static audio_result formal_request(void *u,audio_operation o,uint32_t g,uint32_t t,const audio_pcm_format *f)
+{ (void)u;(void)o;(void)g;(void)t;(void)f;assert(0);return AUDIO_E_STATE; }
+static audio_result formal_transmit(void *u,uint32_t g,uint32_t t,const uint8_t *p,uint16_t n,uint64_t d)
+{ (void)u;(void)g;(void)t;(void)p;(void)n;(void)d;assert(0);return AUDIO_E_STATE; }
+static void formal_owner(void)
+{
+    audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED,.tx_credits=2,.lock=formal_lock,.unlock=formal_unlock,
+        .in_isr=formal_isr,.now_us=formal_now,.request=formal_request,.transmit=formal_transmit};
+    audio_callbacks callbacks={0};assert(audio_core_init(&formal,&backend,&callbacks)==AUDIO_OK);
+    formal.state=AUDIO_STREAMING;channel.media_context=&formal;
+    /* Model a still-borrowed native TX. A local receive fence cannot retire it. */
+    formal.tx[0].state=2;formal.tx[0].ticket=71;formal.stats.tx_used=1;formal.stats.credits=1;
+}
+static void formal_fence(void)
+{
+    held();formal_owner();now+=1000;
+    assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
+    uint8_t streaming=owner.streaming,receiving=channel.receiving;unsigned ordinary=ordinary_polls;
+    assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
+    assert(channel.local_receive_closed && !channel.rx.initialized && !channel.rx.stats.used && channel.rx.stats.cancelled==1);
+    assert(channel.receive_admission.closures==1 && channel.receive_admission.cancelled==1 &&
+        channel.receive_admission.generation==1 && channel.receive_admission.state==AUDIO_STOPPING && channel.receive_admission.clock_valid);
+    assert(owner.streaming==streaming && channel.receiving==receiving && ordinary_polls==ordinary && !channel.working);
+    assert(formal.state==AUDIO_STOPPING && formal.pending && !formal.dispatched && !formal.completed &&
+        formal.tx[0].state==2 && formal.tx[0].ticket==71 && formal.stats.tx_used==1 && formal.stats.credits==1);
+    uint64_t due=123;assert(ws63_service_channel_next_delivery(&channel,1,&due)==AUDIO_E_BUSY && due==123);
+    now+=10000;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && !callback_count && ordinary_polls==ordinary+1);
+    assert(channel.receive_admission.closures==1 && channel.rx.timing.late==0 && !channel.rx.timing.dispatches);
+    assert(channel.rx_totals.cancelled==1 && channel.rx_totals.epochs==1 && !channel.rx_epoch_active);
+    /* A subsequent native callback is released by its normal owner and never
+     * admitted to an already-cancelled assembler; no new periodic timeout. */
+    uint32_t stopped=channel.rx_stopped;ws63_native_rx native={.generation=channel.generation,.handle=3};
+    native_rx(&native,native_user);assert(channel.rx_stopped==stopped+1 && !callback_count);
+
+    held();formal_owner();now+=4000; /* already late at STOP: cancel, never VALID */
+    assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && !callback_count && channel.rx.stats.cancelled==1 &&
+        channel.local_receive_closed && !channel.rx.timing.late && formal.tx[0].state==2 && formal.pending);
+
+    held();assert(audio_periodic_stop(&channel.rx)==AUDIO_OK);
+    assert(audio_periodic_init_timed(&channel.rx,(audio_stream_handle){1,2},1440,720,&channel.callbacks,read_now,NULL)==AUDIO_OK);
+    assert(audio_periodic_push_timed(&channel.rx,1,2,pcm,720,now+2000,now+4000)==AUDIO_OK);
+    assert(audio_periodic_push_timed(&channel.rx,1,3,pcm+720,720,now+2000,now+4000)==AUDIO_OK);
+    assert(audio_periodic_push_timed(&channel.rx,1,4,pcm,720,now+2000,now+4000)==AUDIO_OK);
+    formal_owner();assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
+    irq=1;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_CONTEXT);irq=0;
+    tid=14;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_CONTEXT);tid=15;
+    assert(channel.rx.stats.used==2 && !channel.local_receive_closed);
+    assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
+    assert(channel.receive_admission.cancelled==2 && channel.rx_totals.cancelled==2 && !channel.rx.stats.used);
+    channel.receiving=0;formal.generation=2;formal.state=AUDIO_READY;
+    assert(ws63_service_channel_media_context(&channel,2,&channel.callbacks,NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_service_channel_media_context(&channel,3,&channel.callbacks,&formal)==AUDIO_E_STALE && channel.local_receive_closed);
+    assert(ws63_service_channel_media_context(&channel,2,&channel.callbacks,&formal)==AUDIO_OK &&
+        !channel.local_receive_closed && channel.media_context==&formal && channel.stream_generation==2);
+    assert(ws63_service_channel_media_context(&channel,2,&channel.callbacks,&formal)==AUDIO_OK);
+    audio_callbacks different=channel.callbacks;different.user=&formal;
+    assert(ws63_service_channel_media_context(&channel,2,&different,&formal)==AUDIO_E_STALE && channel.callbacks.user==NULL);
+
+    held();formal_owner();formal.generation=2;
+    assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_STALE && channel.closing &&
+        !channel.local_receive_closed && channel.rx.stats.used==1 && formal.tx[0].state==2);
+    held();formal_owner();assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);channel.rx.busy=1;
+    assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_CONTEXT && channel.closing &&
+        !channel.local_receive_closed && channel.rx.busy && channel.rx.stats.used==1 && formal.tx[0].state==2);
+    held();formal_owner();assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);now=0;
+    assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && channel.local_receive_closed &&
+        !channel.receive_admission.clock_valid && !channel.rx.stats.used && !callback_count);
+}
 static audio_result read_now(void *user,uint64_t *out)
 { (void)user;*out=now;return AUDIO_OK; }
 static void arrived(void *user,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -22,15 +100,17 @@ static void held(void)
     now=1000000;test_sdu=1440;setup(&channel,&owner,0,20);observed=1;
     channel.native=(ws63_native_channel){.state=WS63_CHANNEL_LINK_READY,.owned=1,.handle=3,.generation=20};
     channel.ready=channel.receiving=channel.media_enabled=1;channel.stream_generation=1;
-    channel.callbacks=(audio_callbacks){.receive=arrived};
+    channel.callbacks=(audio_callbacks){.receive=arrived,.sent=sent_pcm};
     assert(audio_periodic_init_timed(&channel.rx,(audio_stream_handle){1,2},1440,1440,
         &channel.callbacks,read_now,NULL)==AUDIO_OK);
     assert(audio_periodic_push_timed(&channel.rx,1,1,pcm,sizeof(pcm),now+2000,now+4000)==AUDIO_OK);
+    channel.rx_epoch_active=1;
     callback_count=0;ordinary_delay=5000;
 }
 int main(void)
 {
     assert(legacy_timing_main()==0); /* keep full normal setup/stop/sync model */
+    formal_fence();
     held();now+=2000;
     assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_LOST);
     held();now+=1999;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
