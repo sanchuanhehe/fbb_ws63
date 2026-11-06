@@ -4,6 +4,8 @@
 4MHz/AUTO/stereo5ms/1440B/≤30ms目标未完成。保留320B/10ms、640B/20ms及现有
 1440B定时候选；不把本模型列成新的无线能力或加密/恢复/互通验收。
 
+最新状态（2026-11-07）：933b907a已完成两种物理映射的正常加密定时两流短测，不是M0～M5完成。软件门禁现按显式版本开放timed STOP/START；异常恢复/重配置仍独立未接入。最新硬件分账与剩余T端重启初期可交付预算见文末，以下早期“仍禁止/待实施”叙述保留其历史范围。
+
 ## 已有工作与本阶段接续
 
 已有receive_init在新START推进native RX epoch、停止旧装配器并重建定时接收。
@@ -319,3 +321,92 @@ RECEIVE_TIME的自身v1/v2/v3语义保持，不重标已有流或source referenc
 artifacts/ws63-audio/timed-restart-native-evidence-20261107-r1，提交后receipt标记源码版本。
 两端各3000ms的加密定时重启、正式callback/sink、角色交换和最终资源账接下来才做。
 本软件结果不关闭M0～M5、AUTO/正常参数更新、恢复/安全负面/SLE及1h/24h/循环验收。
+
+## 2026-11-07 933b907a 两角色正常协议硬件短测
+
+固件源码933b907ad928365a333562a83d9c6fb95db6402e，使用上节两个r2 signed固件；仅授权应用分区
+烧录和nRESET。先G301/T305，再G305/T301，镜像node1/node2随角色交换。每端两轮
+显式3000ms源窗口，通过实际协调器/SSAP START与STOP成功响应，不使用调试器写anchor、
+原生counter、核心状态或假完成。每端仅一套ISO OPEN/最终RELEASE，两个流public代次
+1→2，原native epoch保留、RX epoch1→2、实际source origin counter递增，counter faults0。
+这是有限的正常重启/保护安装及资源观察，不是完整安全/nonce审计或故障恢复。
+
+| 映射 | PCM方向 | 源实际生成SDU | 正式内容有效回调 | 数字sink有效消费 | RX异常描述符记录 |
+|---|---|---:|---:|---:|---:|
+| G301/T305 | 301→305 | 600 | 596 | 592 | 2 |
+| G301/T305 | 305→301 | 609 | 593 | 583 | 3 |
+| G305/T301 | 305→301 | 600 | 596 | 588 | 3 |
+| G305/T301 | 301→305 | 603 | 595 | 585 | 0 |
+
+实际格式48kHz/LE24/mono、1440B/10ms、每方向100SDU/s；4MHz/MCS10，已接受14/13
+槽、A8ms/R6ms/FT1、接收目标缓存60ms、原2ms工程门槛和v3声明response3000/E0均不变。
+不把mono10ms当成已批准但尚未通过的stereo5ms/≤30ms，也不替代320B/10ms旧对照。
+
+两轮观察窗口分别60.174081s、60.204574s，**不是60秒连续PCM**。各源流实际生成首末
+观察跨度：G301 2.990161/2.990297s，T305 3.029089/3.039637s；G305 2.990119/
+2.990405s，T301 3.029703/2.979599s。T的停流由正常对端控制到达，不能假设每流严格
+300帧或两端同时停止。source first/last均为生成函数返回后的任务观察，仍含读钟/抢占误差。
+
+### 分层对账及保留的失败
+
+- 2412生成=2412 native接受/装载/安全退休/Host取回；公开TX_OUTCOME为2412
+  UNCONFIRMED，completed/failed/expired/cancelled0。没有把对端收到了就改报TX成功。
+- 原生RX排队、任务取出及释放均2405。源生成与原生排队计数相差7，位置仍UNKNOWN。
+  RX异常描述符8条，完整签名8001:3、8008:4、a000:1，overflow/saturated/missing_done0。
+  8条异常并非7个缺SDU的逐帧说明，更不能命名成CRC/MIC或WS63 TXPLD_FLUSH。
+- 2405进入队列后=17停止期Host拒收+2388装配尝试；2388=2387准入成功+1准入迟到。
+  2387=2383周期派发+4装配器停止取消；2383=2378原本有效+5完整迟派发。
+  5迟派发中2在既有播放预算内保留并正式消费、3仍LOST；正式有效2380=2378+2。
+  这些是当前单PDU模式的记录/SDU分层账，未把停止取消或被拒绝载荷当正式收到。
+- 2380正式有效=2348有效sink返回+32正式回调后停止取消；公开过期0、返时观察无效0。
+  补零8不计有效消费。正式回调相对条件local target+2ms超差40，原counter/FAIL全部保留。
+- 内容校验bad0、重复交付0、源跳过/公开提交拒绝0，原生/公开队满0、ISR应用回调计数0。
+  独立CRC检查32条正式CYCLE_SAMPLE见证；没有独立捕获全部2380份完整载荷。
+- 最终四端公开池0/credit2、native queued/inflight/DONE0、实际TXPD/缓冲0、正常TERM
+  及材料退休均可对账。每个STOP的native TX free2/paused1，保留安装中ISO；最后RELEASE
+  才结束安装。Host峰3448/3620/4020/3448B，size8192、overflow0；非所有路径峰值证明。
+
+队列后分账使用新timed_restart_rx_balance，复用原始行解析与已有周期cause契约；明确
+只支持已核实单PDU、无非法/重复内部片段分支，未覆盖路径返回UNKNOWN/不一致而不造账。
+新timed_restart_pair按调用者指定的同次正常START/STOP序列做两方向**计数**关联，保留
+source/receiver各自代次，不假设两端代次号是全局身份。仅在发送端自己的时钟上作
+first→last/first→close差，绝不相减两板时钟，不用于同帧延迟/脉冲关联。
+
+有效PCM共3427200B；每流“正式有效字节/对端源first→close观察时间”为139818～143998B/s，
+包含启动/停止边缘，不是PHY峰值或长期保证。源生成到正式回调总缺额32仍保留：队前
+UNKNOWN7、停止拒收17、装配取消4、准入迟到1、迟派发LOST3；不将其全部叫无线丢包，
+这是计数差额分解，不是逐SDU归因；停止期丢弃记录未全量复核内容/身份。也不为了达到99.9%擅自删掉停止边缘的分母。原两个control-result均FAIL；观察账一致
+不是传输质量、标准时限或M0～M5通过。
+
+本地软件完整重组→sink回调返回观察约59936～67736us；这不是跨端生成→消费。
+没有新LA波形、物理clock error界或校准E2E，不能判定≤100ms/≤30ms。E0只是原声明，
+2ms仍为本地工程门槛；每流APP分布与累计消费分布保持各自范围，不拿累计max作每流界。
+
+### 恢复开始时的具体时间缺口
+
+两种物理映射的T端第2流均见对端所选首组counter336的完整迟派发。T305的成功START
+事件观察比该条件local target晚9084us，判定晚9572us；下一组337准入晚3006us。
+T301同两组336/337的START事件分别晚15984/6016us，判定晚4899/6508us。3个迟派发
+LOST的v3结果均为unavailable，不能建立不存在的首帧播放轴；另2迟帧已有轴并消费。
+丢弃后的SAMPLE length0/statusLOST是输出语义，不能据此说没有完成重组。以上是同一T本地时钟比较及正常counter关联，非跨板时间差、物理r1误差或已证明CPU根因。
+原生BEGIN/周期目标可早于合并后的public START完成；“接收路径已安装”和“正式应用可
+运行”不能视为同一时刻。源正运行时coordinator的待完成START、任务服务机会及初始
+时间轴仍需进一步核查；不能只改4ms或移动r1消除这组失败。证据resume-availability.json。
+
+下一优先在不变baseline下追踪T恢复START的正常协调器步骤、RX装配/派发及Host等待，
+将首次可交付预算与稳态响应分开，再接正常参数更新/在途代次及business planner。
+当前timing_specified/Host/clock证明仍UNKNOWN，不提升AUTO。timed异常恢复/取消仍有
+独立门禁；错误密钥/MIC、普通SLE完整回归、1000启停/每角色100恢复、1h/24h均未完成。
+没有用本次STOP取消数推断deadline替换刷新分支已在硬件覆盖，也未触碰ES8311/GPIO/LA。
+
+原始源码/固件与软件索引沿用上节；本轮flash metadata、完整raw UART、reset offsets及
+边界收据、timeline、原control FAIL、初始观察、加强后的independent-r2/paired结果、
+RX owned签名与独立proof/index保存在
+artifacts/ws63-audio/timed-restart-native-hardware-evidence-20261107-r1。
+最初status审计缺owner而拒绝，不是硬件失败；按child的真实generation/handle复核后
+分布完整。初次临时分析的空RX_EVENT_BUCKET列表不是RX_STATUS_BIN统计，后者单独核验。
+最终118项工具测试涵盖异常boot、未释放队列、错源/代次/格式、坏账、最终END不匹配，及
+平移一端源时钟原点不影响配对计数/源本地速率；原旧1秒明文验收函数未改。
+复现命令见tools/ws63_audio/README.txt；r6日志和command.json明确模块清单，先前117项
+日志仍保留，不将工具模型通过写成硬件质量通过。
+当前G305/node1、T301/node2为933b907a r2，源与捕获正常结束，完整goal保持ACTIVE。

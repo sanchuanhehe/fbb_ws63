@@ -1081,3 +1081,11 @@ TXPD+0x08 bit13的TXPLD_FLUSH。本机process_rx_desc_isr有bit0提前释放和m
 两个路径；Hi3322错误/完成分层只作设计参考，位号/单位不移植。正式交付/消费/TX资源
 继续分账；T305无native错误仍Host迟53，下一步仍需本机真实Host调用链证据。精确库/
 对象/调用偏移、原始分布与限制见native-rx-events.md和rx-status-hardware-evidence索引。
+
+2026-11-07 参考分层在WS63的有限实测：933b907a的两角色正常加密定时两流中，
+2412 TX实际安全退休/取回而公开结果仍UNCONFIRMED；2380正式有效回调和2348sink返回
+单独对账。每STOP暂停TX/take完但保留ISO，最终RELEASE才核原生描述符/缓冲及材料退休；
+不把Hi3322“共同回收流程”或其flush位名移植成WS63的空口成功。新周期观察v2从接受
+START请求开始计数，覆盖pending START RX；首次Host可用性与稳态H仍分开，不能从静态
+复制入队行为推出时延。真实WS63结果/源码/固件/限制见timed-restart.md硬件节与相应
+hardware-evidence；Hi3322/3372静态表和算法仍只是参考，本轮没有它们的硬件验收。

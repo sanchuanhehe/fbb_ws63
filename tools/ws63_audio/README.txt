@@ -3931,3 +3931,29 @@ Nonzero Host late/expiry/UNKNOWN and the original1s plaintext verdict remain
 reported; observation_pass is only scoped consistency, full_acceptance false.
 No flash/reset, native writes, ISR application work or radio parameter changes.
 See timed-restart.md for the START-ingress negative and hardware limitations.
+
+Paired counts and RX custody closure
+-----------------------------------
+The timed observer now additionally checks native RX queued/delivered/released,
+Host gate/attempt partitions, archived one-PDU assembler totals, public pools,
+per-cycle deltas, final END counters and single selected boot. Unsupported
+malformed/duplicate fragment paths remain unknown; not a fragmented verifier.
+It does not equate descriptor error count to missing SDUs or an air result.
+
+After producing the opposite-role JSON with the command above, append:
+  --peer-observation PEER.observation.json
+The result contains board and pair sections. Pairing is EXPLICIT caller-supplied
+normal START/STOP ordinal aggregates, not per-frame association. Source clocks
+provide only their OWN first-to-last and first-to-close intervals; translating
+one source clock origin leaves metrics unchanged (tested). No two-board clock
+subtraction or E2E number. Reports full formal callbacks, local-target cutoff
+excesses, sink callbacks, zeros and cancellations without changing quality gates.
+Byte rate = formal valid PCM bytes / peer-source first-to-close observation;
+this includes stream edges and is not PHY throughput or a worst-case guarantee.
+Preserve the original control verdict and full raw/reset/build evidence.
+
+Reproduce this reporter/profile/ownership regression (118 tests at this stage):
+  cd tools/ws63_audio
+  python3 -m unittest test_pcm_profile test_pcm_restart_evidence test_secure_pcm_evidence test_pcm_session_evidence test_rx_status_evidence test_pcm_stop_evidence
+All six modules are host-only; no USB access, flash or reset. Keep the explicit
+command alongside its log; a passing model does not override hardware FAIL.

@@ -2475,3 +2475,19 @@ receive-budget/v3/source jobs及显式每流3000ms；旧未适配重启/恢复/�
 本软件阶段尚未新烧录。下一步以正常协调器/SSAP验证两流、正式callback/sink、native
 计数/epoch不回退、两角色和最终资源释放，不把model完成或观察对账当安全/E2E/M5通过。
 详timed-restart.md及timed-restart-native-evidence-20261107-r1；goal完整ACTIVE。
+
+2026-11-07 933b907a加密定时软件重启两映射已实际执行，无中途调试器状态注入/复位：
+每端两正常START/STOP，同native ISO、RX epoch1→2，source origin counter递增，最终
+TERM/公开池/native TXPD/缓冲归零、credit2。2412 native接受/装载/安全退休/取回全部
+UNCONFIRMED；2380正式有效=2348sink返回+32回调后停止取消。队列后2405记录分账闭合，
+队前缺7 UNKNOWN；native异常8（8001:3/8008:4/a000:1）不对应7个丢SDU，零填充8与
+APP超条件local2ms40、原control FAIL保留。实际每源流首末2.979599～3.039637s，两轮
+观察60.174/60.205s；不是每角色1h/24h或99.9%证明。Host peak最大4020/8192、overflow0
+只限本轮；无新LA/跨端误差或E2E。最终118工具测试包括独立RX custody及显式双向source-local
+计数/吞吐，平移单端源时钟不变，不输出未校准延迟；旧1秒明文函数不变。
+新发现两T角色第2流的首组336/下一组337在public START完成附近迟到，v3因没有既有
+播放轴拒绝首迟帧。下一优先核查audio_session_backend::start及Host派发/初始时间轴，
+区分首次可交付预算与稳态响应，不能仅改4ms/r1、提前签H/E或扩缓存。然后接正常参数
+更新/在途代次/业务planner；timed异常恢复/取消、安全负面/普通SLE/1000启停/100恢复及
+长测仍未完成。详timed-restart.md硬件节、timed-restart-native-hardware-evidence索引；
+当前933 G305/node1、T301/node2，源/捕获正常终止，原M0～M5与stereo5ms/30ms goal ACTIVE。

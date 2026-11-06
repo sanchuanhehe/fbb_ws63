@@ -226,6 +226,8 @@ def timed_restart_observation(data,node,pcm_format):
         type(pcm_format.get(k)) is not int or pcm_format[k]!=v for k,v in expected.items()):
         raise ValueError('explicit current secure1440B/10ms/LE24/mono format and node required')
     timing=cycle_time_observation(data,2,receive_budget=True,semantics_version=2);errors=list(timing['errors'])
+    if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
+        errors.append('one selected PCM/control boot required')
     schemas={
         'CYCLE_NATIVE':('index parent generation result native_epoch rx_epoch captured_us source_valid source_counter source_observed_us source_after_us free queued inflight done paused','paused-TX-archived-assembler-ISO-retained'),
         'CYCLE_TRANSPORT':('index generation tx_attempts tx_accepted tx_rejected rx_mapped_total clock_errors_total rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs','TX-stream-RX-parent-cumulative'),
@@ -268,6 +270,13 @@ def timed_restart_observation(data,node,pcm_format):
             previous=records['CYCLE_PERIODIC'][i-1] if i else {}
             deltas.append({k:c[k]-previous.get(k,0) for k in c.keys()-{'version','index','generation','irq','scope'}})
     legacy=restart_observation(data,node)
+    if not legacy['checks']['no_fault']:errors.append('original control/exception failure retained')
+    endpoint=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
+    if not endpoint or endpoint['node']!=node or endpoint['fault'] or endpoint['irq']:
+        errors.append('missing/failed endpoint completion')
+    if endpoint and len(legacy['cycles'])==2 and any(endpoint.get(k)!=legacy['cycles'][-1][k]
+            for k in ('submitted','received','consumed','bad','duplicate','zero','skipped','rejected','tx_error')):
+        errors.append('STOP snapshots disagree with final endpoint counters')
     if len(legacy['cycles'])!=2:errors.append('legacy cumulative cycle record coverage')
     for i,(old,w) in enumerate(zip(legacy['cycles'],timing['records']['CYCLE_TIME'])):
         if old['generation']!=w['generation'] or old['end_us']!=w['end_us'] or not w['start_us']<=old['origin_us']<=w['end_us']:
@@ -303,11 +312,111 @@ def timed_restart_observation(data,node,pcm_format):
         errors.append('per-stream accepted TX does not match final native total')
     if tx and len(records['CYCLE_NATIVE'])==2 and tx['generation']!=records['CYCLE_NATIVE'][0]['parent']:
         errors.append('final TX parent differs from STOP snapshots')
-    return dict(version=1,scope='two secure timed streams: normal-wire, original identity and owned-resource observations only',
+    rx_balance=timed_restart_rx_balance(data,records,timing['streams'])
+    if not rx_balance['observation_pass']:errors.append('native queue/Host/periodic/public retirement scope mismatch')
+    return dict(version=1,node=node,pcm_format=expected,scope='two secure timed streams: normal-wire, original identity and owned-resource observations only',
         observation_pass=not errors,errors=errors,timing=timing,records=records,periodic_deltas=deltas,
         wire_checks=wire,selected_pcm_witnesses=bool(witnesses),legacy_1s_plaintext_pass=legacy['pass'],
         legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
+        endpoint=endpoint,
+        rx_balance=rx_balance,
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
+
+
+def timed_restart_rx_balance(data,records,streams):
+    """One-PDU, archived parent ledger. Descriptor errors are NOT SDU losses.
+    Explicit unknown for unsupported malformed/duplicate fragment paths; never
+    equate old fragment accepted counters with successful API returns there.
+    """
+    from secure_pcm_evidence import _row
+    specs={'RX_NATIVE':'queued delivered released used',
+        'RX_SERVICE':'seen foreign prestart stopped faulted stale invalid pushed push_failed',
+        'RX_PERIODIC':'fragments accepted delivered expired cancelled used',
+        'RX_PERIODIC_TOTAL':'epochs active accepted delivered expired cancelled used',
+        'RX_PUBLIC':'ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used'}
+    rows={tag:_row(data,tag,fields+' irq','PCM') for tag,fields in specs.items()}
+    radio=_row(data,'RX_RADIO_DELIVERY','dropped irq','PCM')
+    checks={'rows':all(rows.values()),'stopped_snapshots':all(len(records[k])==2 for k in ('CYCLE_TRANSPORT','CYCLE_PERIODIC')),
+        'radio_row':b'[AUDIOPCM] RX_RADIO_DELIVERY ' not in data or bool(radio)}
+    balance={}
+    if all(checks.values()):
+        n,s,p,u=(rows[k] for k in ('RX_NATIVE','RX_SERVICE','RX_PERIODIC_TOTAL','RX_PUBLIC'))
+        c=records['CYCLE_PERIODIC'][-1];t=records['CYCLE_TRANSPORT'][-1];dropped=radio['dropped'] if radio else 0
+        checks['ranges']=all(0<=row[k]<2**64 and row['irq']==0 for tag,row in rows.items() for k in specs[tag].split())
+        checks['radio_range']=radio is None or (0<=radio['dropped']<2**32 and radio['irq']==0)
+        checks['one_pdu_archived']=rows['RX_PERIODIC']['fragments']==1 and p['active']==0
+        checks['latest_epoch_is_subset']=all(rows['RX_PERIODIC'][k]<=p[k] for k in ('accepted','delivered','expired','cancelled'))
+        checks['native_queue']=n['queued']==n['delivered']==n['released']==s['seen']
+        gates=sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid'))+dropped
+        checks['service_partition']=s['seen']==gates+s['pushed']+s['push_failed']
+        checks['push_api_partition']=s['pushed']+s['push_failed']==c['push_attempts'] and s['pushed']==c['push_accepted']
+        known=not any(c[k] for k in ('push_invalid','push_duplicate','push_stale','push_clock','push_other'))
+        checks['fragment_lifetime_known']=known
+        checks['fragment_lifetime']=known and p['accepted']==c['push_accepted']==c['dispatches']+p['cancelled']
+        checks['archived_snapshots']=all(t['rx_'+k]==p[k] for k in ('accepted','delivered','expired','cancelled')) and t['rx_epochs']==p['epochs']
+        kept=p['delivered']-c['dispatch_valid']
+        checks['private_outcomes']=0<=kept<=c['dispatch_late'] and p['delivered']<=c['dispatches']
+        checks['public_admission']=u['ingress']==c['dispatches']==u['accepted']+sum(u[k] for k in specs['RX_PUBLIC'].split() if k.startswith('reject_'))
+        checks['public_retirement']=u['accepted']==u['delivered']+u['cancel_before']+u['expire_before'] and u['delivered']==u['consumed']+u['cancel_after']+u['expire_after']
+        checks['cycle_public_totals']=len(streams)==2 and all(sum(r['rx'][k] for r in streams)==u[k] for k in ('accepted','delivered','consumed','cancel_before','cancel_after','expire_before','expire_after'))
+        checks['quiescent']=n['used']==p['used']==u['used']==0
+        balance=dict(native_queued_records=n['queued'],host_gated_records=gates,push_attempts=c['push_attempts'],
+            push_late=c['push_late'],assembler_cancelled=p['cancelled'],periodic_dispatches=c['dispatches'],
+            timely_private_valid=c['dispatch_valid'],host_dispatch_late=c['dispatch_late'],late_retained=kept,
+            private_unusable=c['dispatches']-p['delivered'],public_ingress=u['ingress'],public_valid=u['delivered'],
+            sink_selected=u['consumed'],cancel_after_callback=u['cancel_after'])
+    return dict(scope='one-PDU queued records and SDU custody, parent totals versus per-stream deltas; no pre-queue/RF loss claim',
+        observation_pass=all(checks.values()),checks=checks,rows=rows,balance=balance,full_acceptance=False)
+
+
+def timed_restart_pair(observations):
+    """Explicit caller-paired START/STOP ordinal aggregates, not frame pairing.
+    Each duration is formed on ONE source clock. No receiver timestamp is
+    subtracted from any transmitter timestamp. Local target is conditional,
+    not a physical protocol-r1 tolerance or calibrated E2E success criterion.
+    """
+    if not isinstance(observations,dict) or set(observations)!= {'1','2'} or any(
+        not isinstance(observations[k],dict) or type(observations[k].get('node')) is not int or
+        observations[k]['node']!=int(k) for k in observations):
+        raise ValueError('two explicitly labelled application-role observations required')
+    errors=[];directions=[]
+    if not all(r.get('observation_pass') is True for r in observations.values()):
+        errors.append('one or both original board observations are incomplete')
+    for receiver in ('1','2'):
+        source='2' if receiver=='1' else '1';rx=observations[receiver];tx=observations[source]
+        if rx.get('pcm_format')!=tx.get('pcm_format'):errors.append('format mismatch');continue
+        frames=rx['timing']['streams'];sources=tx['timing']['records']['CYCLE_SOURCE']
+        legacy=rx['legacy_cycle_counts'];apps=rx['timing']['app_distributions']
+        if any(len(a)!=2 for a in (frames,sources,legacy,apps)):
+            errors.append('two complete source/receiver ordinal windows required');continue
+        previous={}
+        for i,(r,s,l,a) in enumerate(zip(frames,sources,legacy,apps)):
+            counts={k:l[k]-previous.get(k,0) for k in ('received','consumed','bad','duplicate')};previous=l
+            if any(v<0 for v in counts.values()):errors.append('cumulative endpoint rollback');continue
+            active=s['stop_observed_us']-s['first_us'] if s['generated'] else None
+            if active is not None and active<=0:errors.append('unavailable source active observation');active=None
+            actual_span=s['last_us']-s['first_us'] if s['generated'] else None
+            callback=counts['received'];valid_bytes=callback*rx['pcm_format']['sdu_bytes'];expected=s['generated']
+            deficit=expected-callback
+            if deficit<0:errors.append('callback count exceeds peer generated count; do not clamp')
+            before_cutoff=callback-a['cutoff'] if a['samples']==callback and not any(a[k] for k in ('invalid','early','saturated')) else None
+            directions.append(dict(source_node=int(source),receiver_node=int(receiver),cycle=i,
+                source_generation=s['generation'],receiver_generation=r['generation'],generated=expected,
+                actual_source_span_us=actual_span,source_first_to_close_observation_us=active,
+                formal_content_callbacks=callback,formal_deficit=deficit,valid_pcm_bytes=valid_bytes,
+                formal_callback_ratio=callback/expected if expected else None,
+                valid_pcm_bytes_per_source_active_second=valid_bytes*1000000/active if active else None,
+                local_target_cutoff_exceeded=a['cutoff'],formal_before_local_cutoff=before_cutoff,
+                formal_before_local_cutoff_ratio=before_cutoff/expected if before_cutoff is not None and expected else None,
+                content_valid_sink_callbacks=counts['consumed'],core_consume_returns=r['rx']['returned'],
+                consume_return_invalid=r['rx']['return_invalid'],zero_filled=r['rx']['zero'],
+                cancelled_after_callback=r['rx']['cancel_after'],expired_after_callback=r['rx']['expire_after'],
+                bad=counts['bad'],duplicates=counts['duplicate']))
+    return dict(version=1,scope='caller-paired normal START/STOP ordinal counts; durations use source-local observations only',
+        observation_pass=not errors,errors=errors,directions=directions,
+        physical_bound_verified=False,full_acceptance=False,end_to_end_latency_us=None,
+        unassessed=['per-frame cross-device association','physical r1/clock error','E2E latency/jitter',
+            'steady-state99.9%/long-run quality','cause of every absent formal callback'])
 
 
 if __name__=='__main__':
@@ -321,6 +430,7 @@ if __name__=='__main__':
     parser.add_argument('--cycle-semantics',type=int,choices=(1,2),default=1,help='explicit from paired build; v2 includes pending-START admission')
     parser.add_argument('--timed-native-build',type=Path,help='explicit v1 paired build manifest for secure1440B/native ledgers')
     parser.add_argument('--node',type=int,choices=(1,2))
+    parser.add_argument('--peer-observation',type=Path,help='explicit opposite-role JSON from the same campaign; aggregate counts only')
     args=parser.parse_args()
     if args.timed_native_build:
         from pcm_profile import campaign_profile
@@ -329,5 +439,9 @@ if __name__=='__main__':
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'])
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
+    if args.peer_observation:
+        if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')
+        result={'board':result,'pair':timed_restart_pair({str(args.node):result,
+            str(3-args.node):json.loads(args.peer_observation.read_text())})}
     print(json.dumps(result,indent=2,sort_keys=True))
-    raise SystemExit(0 if result['observation_pass'] else 1)
+    raise SystemExit(0 if result.get('pair',result)['observation_pass'] else 1)

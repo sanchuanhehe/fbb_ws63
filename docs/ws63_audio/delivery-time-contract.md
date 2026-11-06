@@ -204,3 +204,13 @@ backend worker前取基线；新增request_us的本任务观察，原start_us/ev
 语义不变。显式v1/v2解析及paired拒绝保留历史，未修改RX准入/丢弃/r1/缓存。新暂停TX/
 归档装配器快照仍保留ISO/native RX，不称整个Controller静止；正常协议两流与角色交换
 继续作为后续硬件证据，见timed-restart.md“START准入边界v2”。H/E、物理E2E与AUTO未知。
+
+2026-11-07 933b907a正常定时加密重启两映射完成：共2412生成/native安全退休取回
+UNCONFIRMED，2380正式内容有效=2348有效sink返回+32回调后停止取消。进入RX队列后
+2405条的Host停止拒收17、准入迟1、装配取消4、迟派发LOST3及正式2380完整对账；
+队前缺额7仍UNKNOWN，RX异常8不能当7个无线丢帧。原控制FAIL、APP超local2ms40、补零8
+均保留，未改r1/缓存/PHY或旧判据。两T角色的第二START完成观察晚于首个条件本地r1
+9.084/15.984ms，首次可交付的Host可用性需与稳态H分开；不据两次max签上界、移动r1
+或宣称标准容差。正常协调器待完成START/RX/初始播放轴是接下来具体核查点，详
+ timed-restart.md硬件节及resume-availability.json。物理clock/E2E/LA、正常更新/AUTO、
+异常恢复/安全/SLE和M0～M5长测仍未完成；当前933 G305/T301正常静止。

@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,_CYCLE_SCHEMAS
+from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,timed_restart_pair,_CYCLE_SCHEMAS
 
 
 def trace(node):
@@ -133,11 +133,12 @@ class CycleTimeEvidence(unittest.TestCase):
 
 def timed_trace(node):
     data=trace(node)
+    first,rest=data.split(b'\n',1);data=first+b'\n[AUDIOCTRL] BOOT fixture\n'+rest
     data=re.sub(rb'^\[AUDIOPCM\] CYCLE(?:_SAMPLE)? [^\n]*\n',b'',data,flags=re.M)
     lines=[]
     for c in range(2):
         start=1000000+c*1000000;g=c+1;n=12*g;consumed=12 if c==0 else 20
-        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+5000} end_us={start+170000} submitted={n} received={n} consumed={consumed} tx_error={n} bad=0 duplicate=0 zero=0 skipped={c*4} rejected=0 accepted={n} delivered={n} cancel_before=0 cancel_after=0 tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
+        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+5000} end_us={start+170000} submitted={n} received={n} consumed={consumed} tx_error={n} bad=0 duplicate=0 zero=0 skipped=0 rejected=0 accepted={n} delivered={n} cancel_before=0 cancel_after=0 tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
         for f in range(4):
             base=(0x8002 if node==1 else 0x1001)+c*4
             pcm=b''.join(((base+f*480+j)&0xffffff).to_bytes(3,'little') for j in range(480))
@@ -153,6 +154,17 @@ def timed_trace(node):
         b'generation=2 start_us=',b'generation=2 request_us=1999900 start_us=').replace(
         b'scope=accepted-START-to-completed-STOP-local',b'scope=accepted-request-to-completed-STOP-local')
     data+=timed
+    data=data.replace(b'unknown=1 valid=0 content_invalid=1 incomplete=1 host_late=1',
+        b'unknown=0 valid=0 content_invalid=0 incomplete=0 host_late=0')
+    replacements={
+        'RX_NATIVE':'descriptors=24 errors=0 valid=24 queued=24 delivered=24 released=24 overflow=0 invalid=0 stale=0 used=0 high=1 missing_done=0 masked=0 error_or=0 first_error=0 last_status=32896',
+        'RX_SERVICE':'seen=24 foreign=0 prestart=0 stopped=0 faulted=0 stale=0 invalid=0 pushed=24 push_failed=0',
+        'RX_PERIODIC':'fragments=1 accepted=12 delivered=12 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 used=0',
+        'RX_PERIODIC_TOTAL':'epochs=2 active=0 accepted=24 delivered=24 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 high=1 used=0',
+        'RX_PUBLIC':'ingress=24 accepted=24 delivered=24 consumed=20 reject_state=0 reject_stale=0 reject_invalid=0 reject_late=0 reject_duplicate=0 reject_full=0 cancel_before=0 cancel_after=0 expire_before=0 expire_after=4 used=0'}
+    for tag,fields in replacements.items():
+        data=re.sub(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\n]+\n',b'[AUDIOPCM] '+tag.encode()+b' '+fields.encode()+b' irq=0\n',data,flags=re.M)
+    data=re.sub(rb'^\[AUDIOPCM\] END [^\n]+\n',f'[AUDIOPCM] END node={node} fault=0 submitted=24 skipped=0 rejected=0 received=24 bad=0 duplicate=0 sent=0 tx_error=24 consumed=20 zero=0 irq=0\n'.encode(),data,flags=re.M)
     data+=('\n'.join(lines)+'\n[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=24 programmed=24 returned=24 cancelled=0 expired=0 security=0 collected=24 queued=0 inflight=0 done=0 irq=0\n').encode()
     return data
 
@@ -174,10 +186,30 @@ class TimedRestartEvidence(unittest.TestCase):
             (b'paused=1',b'paused=0'),(b'collected=24',b'collected=23'),(b'txpd=0',b'txpd=1'),
             (b'push_attempts=24',b'push_attempts=12'),(b'tx_accepted=12',b'tx_accepted=11'),
             (b'seq=0 frame=0',b'seq=0 frame=1'),(b'source_valid=1',b'source_valid=0'),
-            (b'captured_us=2170000',b'captured_us=2169999')):
+            (b'captured_us=2170000',b'captured_us=2169999'),
+            (b'released=24',b'released=23'),(b'RX_PUBLIC ingress=24',b'RX_PUBLIC ingress=25'),
+            (b'RX_PERIODIC_TOTAL epochs=2 active=0 accepted=24',b'RX_PERIODIC_TOTAL epochs=2 active=0 accepted=25')):
             self.assertFalse(timed_restart_observation(data.replace(old,new),1,self.fmt)['observation_pass'],(old,new))
         for line in data.splitlines(True):
             if b'CYCLE_NATIVE ' in line or b'CYCLE_TRANSPORT ' in line or b'CYCLE_PERIODIC ' in line:
                 self.assertFalse(timed_restart_observation(data+line,1,self.fmt)['observation_pass'])
                 self.assertFalse(timed_restart_observation(data.replace(line,b''),1,self.fmt)['observation_pass'])
+        self.assertFalse(timed_restart_observation(data+b'[AUDIOPCM] BOOT duplicate\n',1,self.fmt)['observation_pass'])
+        self.assertFalse(timed_restart_observation(data+b'[AUDIOCTRL] FAIL injected\n',1,self.fmt)['observation_pass'])
+        self.assertFalse(timed_restart_observation(data.replace(b'fault=0 submitted',b'fault=-3 submitted'),1,self.fmt)['observation_pass'])
         with self.assertRaises(ValueError):timed_restart_observation(data,1,dict(self.fmt,bits=16))
+    def test_pair_keeps_failures_and_never_subtracts_two_clocks(self):
+        import copy
+        boards={str(n):timed_restart_observation(timed_trace(n),n,self.fmt) for n in (1,2)}
+        r=timed_restart_pair(boards);self.assertTrue(r['observation_pass'],r)
+        self.assertFalse(r['full_acceptance']);self.assertIsNone(r['end_to_end_latency_us'])
+        self.assertEqual(r['directions'][0]['formal_callback_ratio'],1)
+        self.assertEqual(r['directions'][0]['formal_before_local_cutoff_ratio'],0)
+        self.assertEqual(r['directions'][1]['content_valid_sink_callbacks'],8)
+        shifted=copy.deepcopy(boards)
+        for row in shifted['2']['timing']['records']['CYCLE_SOURCE']:
+            for key in ('first_us','last_us','stop_observed_us'):row[key]+=10**12
+        self.assertEqual(r,timed_restart_pair(shifted))
+        bad=copy.deepcopy(boards);bad['2']['legacy_cycle_counts'][1]['received']=25
+        self.assertFalse(timed_restart_pair(bad)['observation_pass'])
+        with self.assertRaises(ValueError):timed_restart_pair({'1':boards['1'],'2':boards['1']})
