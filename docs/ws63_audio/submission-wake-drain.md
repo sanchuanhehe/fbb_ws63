@@ -310,3 +310,66 @@ Host模型见各`tx-flush-model-20261107-r5/result.json`、`tx-flush-pool-202611
 分别核对正式内容、native错误/Host准入和派发迟到/播放过期、source job各阶段、TX公开
 接受与native退休/credit以及启停回收，保留旧r1覆盖缺口和所有原总判据失败。不得将
 最大值下降直接写成最坏界、因果或AUTO资格；此处软件提交时尚未烧录四份候选。
+
+## 2026-11-07 四轮硬件对照：不提升默认、不授予AUTO
+
+源实现`44422e06`，同一r2镜像按OFF G301/T305 → ON G301/T305 → ON G305/T301 → OFF
+G305/T301执行。不是旧v3保留开关；四轮都late ON H3000/E0，48kHz/LE24/mono、1440B/
+10ms、60ms缓存/100ms期限、同无线/11-25及21545ba3 precopy门控。不是stereo5ms/30ms
+或320B基线重验。每轮观察100.037～100.093s；下表源span为首末实际生成完成间隔，
+另保存实际marks/提交数，不能把100秒观察叫100秒持续源。没有新外部LA/跨端校准。
+
+| TX flush / G | 板及角色 | 源span s | 正式RX / 数字消费 / 补零 | native错误 / push迟尝试 / Host迟SDU | APP超本地cutoff | 源job超3ms | Host峰B |
+|---|---|---:|---|---|---:|---:|---:|
+| OFF / 301 | 301 G | 59.988908 | 5929 / 5923 / 71 | 68 / 3 / 0 | 61 | 4485 | 3432 |
+| OFF / 301 | 305 T | 60.028619 | 6000 / 5996 / 0 | 0 / 0 / 8 | 187 | 8 | 3432 |
+| ON / 301 | 301 G | 59.989690 | 5951 / 5946 / 49 | 46 / 4 / 0 | 26 | 1732 | 3432 |
+| ON / 301 | 305 T | 60.029555 | 5999 / 5995 / 1 | 1 / 0 / 16 | 325 | 0 | 3432 |
+| ON / 305 | 305 G | 59.990122 | 5952 / 5947 / 47 | 47 / 0 / 0 | 13 | 2252 | 3432 |
+| ON / 305 | 301 T | 60.019746 | 5916 / 5912 / 84 | 84 / 0 / 20 | 317 | 15 | 3812 |
+| OFF / 305 | 305 G | 59.988817 | 5939 / 5934 / 60 | 59 / 0 / 0 | 48 | 3045 | 3432 |
+| OFF / 305 | 301 T | 60.019834 | 5888 / 5884 / 112 | 112 / 0 / 13 | 370 | 3 | 3432 |
+
+直接观测：ON在G301/G305的source job超3ms次数分别4485→1732、3045→2252；但T端
+Host迟派发分别8→16、13→20。G的max flush分别1790→1865、1742→2498us，没有一致
+最大值下降。正式RX增加22/-1和13/28帧，native错误仍在；一次/映射、交替且非隔离RF
+条件不足以证明因果、可靠交付改善或最坏界。默认继续OFF，保留候选及原失败。
+
+四轮48,014次公开接受中48,013次实际进入native，programmed=returned=collected，全部
+UNCONFIRMED，credit均恢复2。另1个是OFF G305的T301 ticket5937、stage CLOCK/result
+STALE：snapshot reference6014/current6015，未到native。它不是RF丢包、SDU过期或ROM
+采样超时；不盲重试或挪到下一组。旧3个pre-native失败仍独立保留，不能拿本轮无窗口
+超时宣称21545ba3已修复其根因。提交、资源退休、空口状态和正式应用交付继续分层。
+
+正式47,574=数字消费47,537+STOP后缓存取消37，expire_after=0。补零424不算成功；内容/
+重复/乱序/overflow/ISR应用回调错误为0，normal SERVICE_CHANNEL_RETIRED各占用及公开
+池归零，TX free2，无残留在途。57个保留的Host迟帧均走正式回调、被sink选中并实际返回；
+其中8个有固定2+2时间槽及精确owner/gen/seq/target的外部工具关联（每轮T各2）。这是
+有界样本，不是全部57帧逐序号时间证明，也不抹掉协议超差。
+
+本地完整前观察→消费入口的24个固定样本为59,981～62,113us；这不是源生成→消费。
+`CONSUMPTION.verified=0`、物理误差界false，不能据此判100ms/30ms E2E通过。迟帧目标
+与core授予目标差-2～+2us（采集读取/当前轴观察），仍不能当作精确RF时间或clock界。
+四轮`kernel-context`精确关联均通过；notify-return→wait-sample等区间含抢占/观测，不
+可求和当CPU，也不能仅从优先级/选中任务符号认定根因。示例ON G301/T305 frame70/112
+notify-return→wait为1315/1457us，enqueue→Host为125/148us，Host→首次失败329/341us。
+
+全部原`control-result`仍FAIL/exit1、runtime-budget仍exit1。PHY/业务静态复核和kernel
+观察通过只表示各自scope，不代替整体工程验收；APP超cutoff不能与periodic Host迟数
+混为同一个指标。旧ON/OFF a1原PHY重放完全相同（包括旧首4覆盖失败），未改验收器。
+8KiB栈本轮正常阶段最大3812B、overflow0，满足本轮≤7KiB余量策略，异常/ROM/IRQ/
+安全/恢复仍无全界。原99.9%、长期/1000启停/100故障恢复、安全/SLE/第三方均未关闭。
+
+原始及独立输出：`artifacts/ws63-audio/control-tx-flush-{off,on}-g{301,305}-20261107-r1`，
+同名前缀`.phy.json`、`.runtime-budget.json`、`.kernel-context.json`、`.selected-timing/`
+保留完整分布、原因、时间、样本与原判据。汇总`tx-flush-hardware-summary-20261107-r1.json`；
+命令/顺序`tx-flush-hardware-sequence-20261107-r1.json`。八次flash metadata均复核image/
+package哈希及reset/flash exit0。索引、冻结脚本、源码版本和独立对账在
+`tx-flush-hardware-evidence-20261107-r1/`，硬件说明提交号另见commit-receipt.json。
+
+当前设备停在本轮OFF G305/T301，正常释放，无运行采集。后续保持原time-contract /
+receive-origin/绝对播放轴；优先同身份有界分解relay等待、Host不可抢占/重复工作以及
+收集窗/父reference竞态，独立排查native RX错误，不先扩大缓存/队列或移r1。业务
+`audio_iob_service`/business/lease已有预算，receive-budget shadow输入timing_specified=0、
+quote.proofs=0，仍拒UNKNOWN；本轮有限最大值不回填为保证值。只有Host/clock边界和
+正常协商/更新过渡得到验证，才能允许初选/切换，旧/新代次及在途资源规则仍须完成。

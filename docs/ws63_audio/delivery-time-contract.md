@@ -174,3 +174,10 @@ SDK实际argv/cwd在`build-delivery-causes-node1-20261105-r4/driver-command.json
 哈希校验索引在`delivery-time-contract-20261105-r1/`，提交后另留commit-receipt。
 未做本轮两板正式回调、源实际持续时间/交付率、偏差分布、消费/校准E2E、自动更新、
 安全负面/恢复/SLE/长测验收；不会拿本轮软件通过关闭goal或原M0～M5。
+
+2026-11-07 后续进展索引：本页是v1初始里程碑记录，其“尚未采集/未执行”描述限当时。
+后续完整SDU完成v2、按完成起算的绝对接收预算、v3迟派发剩余播放预算和消费退休见
+receive-budget-timeline.md、late-complete-policy.md。44422e06的TX source flush四轮
+两角色对照见submission-wake-drain.md：区分native错误、Host准入/派发、APP偏差及数字
+消费，原2ms/r1/60ms不变，不以少丢弃改变原判据。保留有限结果/clock未知，无端到端
+校准、标准容差或AUTO保证的新声明，原M0～M5及新业务目标仍ACTIVE。

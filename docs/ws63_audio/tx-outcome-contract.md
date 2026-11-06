@@ -439,3 +439,12 @@ reason=REFERENCE，快照reference3833/5129、当前3834/5130。SERVICE_CLOCK_FA
 275项通过的工作区快照还包含未提交TX drain候选，不冒称仅本局部commit的全固件。
 本局部修复提交前未构建SDK/烧录，证据native-window-precopy-evidence-20261107-r1，
 只证明模型中的事务性拒绝；保持原失败、UNCONFIRMED、M0～M5及后续硬件门槛。
+
+2026-11-07 44422e06 TX drain硬件四轮：48,014公开接受、48,013 native入队/装载/退休/
+收集；全部native UNCONFIRMED/free2。另1个是OFF G305/T301的T301 ticket5937，CLOCK
+stage1、result/raw=-7、Controller reasonREFERENCE2、snapshot6014/current6015，尚未
+选择/发布原生窗，不应叫RF失败/超时。`generated65937914/observed65938807/finished65938832`
+均为本机us，公开deadline66034147，target0未选择；零旧Host capture不证明ROM出错。
+不自动重试或给同一SDU换下一组。旧a1三条pre-native失败及bit7/flush未知保持独立。
+原始与独立总结见submission-wake-drain.md和tx-flush-hardware-evidence-20261107-r1；
+正式PCM47,574/内容无错是对端应用事实，不能反向把本机UNCONFIRMED改为成功。

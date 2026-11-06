@@ -164,3 +164,11 @@ unfragmented-periodic诊断也仍失败，未修改验收器放行。时钟物�
 `.runtime-budget.json` 为独立报告。冻结命令、工具、汇总和索引见
 `business-review-hardware-evidence-20261105-r1/`。当前停在G301/T305，正常释放、无本轮
 采集运行。后续继续实际Host干扰预算、跨组资源/多SDU与业务初选/正常更新事务；goal ACTIVE。
+
+2026-11-07 周期/Host/播放闭环接续：现有audio_iob_business把真实PCM/完整airtime、分片/
+机会/parent窗口接audio_iob_service，再接TX/RX租约。receive-budget review的源/接收
+时间输入仍timing_specified=0，quote.proofs=0，不因短测给予AUTO或正常安装授权。
+44422e06四轮Host source flush对照中G over减少但T迟派发增加；source约60秒、观察100秒，
+不是Host最坏界。不得把H3000/E0或有限phase最大值回填成已证时钟/Host保证。具体分账、
+源码/固件/原始路径及下一步正常更新/在途代次边界见submission-wake-drain.md。原目标
+继续ACTIVE，当前OFF G305/T301正常静止，不能用此注释替代后续业务自动初选/切换实现。

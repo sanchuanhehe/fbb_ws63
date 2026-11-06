@@ -2366,3 +2366,14 @@ selected OPEN2736B但无全栈界。本软件里程碑未部署；下一步两�
 3个未到native的公开结果不伪装RF失败，原r1样本覆盖缺口不改验收器。源/固件/清单/
 完整复现和提交回执见tx-flush-evidence-20261107-r1及submission-wake-drain.md。AUTO/
 正常协商更新/物理时钟界与原M0～M5、stereo5ms/30ms仍ACTIVE；短测不作完成。
+
+2026-11-07 44422e06 TX flush四轮OFF G301→ON G301→ON G305→OFF G305完成，每板真实
+源span约59.989～60.030秒、各观察约100秒。ON两G source over减少，但两T Host迟增加
+8→16/13→20；native RX错误及原总/runtime失败都保留，默认不提升。48014公开接受中
+48013 native退休/收集UNCONFIRMED、另1CLOCK STALE未下交；正式47574=消费47537+STOP
+取消37。内容/重复/乱序/队列overflow及ISR回调计数0、正常池0credit2，Host峰3812/8192无overflow。
+57保留迟帧实际消费返回，8固定时间样本精确关联，不宣称全部时间/E2E。无新LA校准、
+无Host/clock上界，shadow timing_specified/proofs仍0/UNKNOWN。后续分解relay等待/Host
+不可抢占及reference竞态、独立native错误；再验证正常协商更新/在途代次并回业务选择。
+详submission-wake-drain.md及tx-flush-hardware-evidence-20261107-r1，当前OFF G305/T301
+静止，原M0～M5与stereo5ms/30ms、安全/恢复/SLE/长测继续ACTIVE。
