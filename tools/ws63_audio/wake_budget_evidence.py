@@ -978,8 +978,10 @@ def main():
                 boards[serial]['observation_pass'] &= guard['observation_pass']
             elif any(tag in data for tag in (b'[AUDIOPCM] DUE_GUARD_SCOPE ',b'[AUDIOPCM] R1_DUE_GUARD ')):
                 raise ValueError('undeclared due guard trace records')
-            if b.get('pcm_host_stage_version',0)==1:
+            if b.get('pcm_host_stage_version',0) in (1,2):
                 host_stages=host_stage_observation(data,child['generation'],stream['generation'])
+                host_stages['checks']['declared_policy']=bool(host_stages['policy'] and host_stages['policy']['version']==b['pcm_host_stage_version'])
+                host_stages['observation_pass'] &= host_stages['checks']['declared_policy']
                 boards[serial]['host_stages']=host_stages
                 boards[serial]['observation_pass'] &= host_stages['observation_pass']
             elif any(tag in data for tag in (b'[AUDIOPCM] HOST_STAGE_POLICY ',b'[AUDIOPCM] R1_HOST_STAGE ')):
@@ -998,6 +1000,13 @@ def main():
             if b.get('pcm_due_after_source_version',0)==0 and b'[AUDIOPCM] DUE_AFTER_SOURCE ' in data:
                 raise ValueError('undeclared after-source runtime record')
             before=None
+            if b.get('pcm_control_due_version',0)==1:
+                from relay_budget_evidence import control_due_observation
+                control=control_due_observation(data,stream['generation'])
+                boards[serial]['control_due']=control
+                boards[serial]['observation_pass'] &= control['observation_pass']
+            elif b'[AUDIOPCM] CONTROL_DUE ' in data:
+                raise ValueError('undeclared control due checkpoint records')
             if b.get('pcm_due_before_source_version',0)==1:
                 from relay_budget_evidence import due_before_source_observation
                 before=due_before_source_observation(data,stream['generation'])
@@ -1060,14 +1069,14 @@ HOST_STAGES={i+1:name for i,name in enumerate(('entry-held-due','ssap','llcp','p
     'iob-cleanup','parent-auth','channel','public-core','control-rest','before-source-held-due',
     'source','source-flush','tail-held-due','after-source-held-due','channel-admission',
     'channel-check-before','channel-native-poll','channel-check-after','channel-tx-completion',
-    'channel-radio-watch','channel-periodic-poll'))}
+    'channel-radio-watch','channel-periodic-poll','control-after-llcp','control-after-auth'))}
 
 
 def host_stage_observation(data,parent,stream):
     """Last same-post call boundary, not a CPU partition or an SDU/TX join."""
     failure=r1_failure_observation(data,parent,stream)
     policy=_row(data,'HOST_STAGE_POLICY','version sites irq','PCM')
-    checks=dict(policy=bool(policy and policy['version']==1 and policy['sites']==22 and policy['irq']==0 and
+    checks=dict(policy=bool(policy and (policy['version'],policy['sites']) in ((1,22),(2,24)) and policy['irq']==0 and
         policy.get('scope')=='current-owned-post-last-boundary'),owned_r1=failure['observation_pass'],records=False)
     observations=[];errors=[];stages=[]
     try:
@@ -1078,7 +1087,7 @@ def host_stage_observation(data,parent,stream):
         for s,f,h in zip(stages,fs,hs):
             if not (all(0<=s[k]<2**32 for k in ('version','slot','post','stage','marks','errors','irq')) and
                 s['version']==1 and s['irq']==s['errors']==0 and 0<=s['begin_us']<2**64 and
-                (s['stage'] in HOST_STAGES and h['result']==0 and h['running']==1 and
+                (s['stage'] in HOST_STAGES and s['stage']<=policy['sites'] and h['result']==0 and h['running']==1 and
                  s['post']==h['post'] and s['marks']>0 and
                  0<h['host_enter_us']<=s['begin_us']<=h['captured_us'] or
                  s['stage']==s['post']==s['begin_us']==0)):

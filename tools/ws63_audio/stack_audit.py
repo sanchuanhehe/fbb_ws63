@@ -211,14 +211,15 @@ def due_service_paths(rows):
     """Follow the actual common worker clone; keep sequential phases apart."""
     available={r['name'] for r in rows};result={}
     for label,root in (('held_rx','audio_pcm_endpoint_service_due'),
-        ('after_source','audio_pcm_endpoint_service_after_source')):
+        ('after_source','audio_pcm_endpoint_service_after_source'),
+        ('control_phase','audio_pcm_endpoint_service_control')):
         entry=[r for r in rows if r['name']==root]
         if not entry:continue
         targets={e['target'] for e in entry[0]['edges']}
         helpers=[r for r in rows if r['name'].startswith('endpoint_due_pass') and r['address'] in targets]
         if len(entry)!=1 or len(helpers)>1:
             result[label+'_common_worker']=dict(error='ambiguous actual due worker');continue
-        prefix=[root]+([helpers[0]['name']] if helpers else [])
+        prefix=(['ws63_audio_control_poll'] if label=='control_phase' else [])+[root]+([helpers[0]['name']] if helpers else [])
         urgent=prefix+['audio_service_session_channel_poll_due','ws63_service_channel_poll_due','due_owned']
         candidates={label+'_due_delivery':urgent+['audio_periodic_poll_timed'],
             label+'_parent_guard':urgent+['ws63_native_llcp_parent_alive'],

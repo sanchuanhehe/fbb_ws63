@@ -180,7 +180,7 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit IOB parameter owner requires service channels')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
-        guard[0] and not all(b.get('pcm_host_stage_version')==1 and b.get('pcm_r1_failures_audit') is True and
+        guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and
             b.get('pcm_due_priority_version')==1 for b in expected.values())):
         raise ValueError('matching typed due guard trace requires R1/Host stages/held-RX')
     profile=paired(expected)
@@ -248,7 +248,7 @@ def campaign_profile(expected,peer_reset=False):
     if any(type(v) is not bool for v in r1_failures) or r1_failures[0]!=r1_failures[1] or r1_failures[0] and not all(source_jobs):
         raise ValueError('matching explicit R1 failure snapshots require actual Host job observation')
     host_stage=[b.get('pcm_host_stage_version',0) for b in expected.values()]
-    if any(type(v) is not int or v not in (0,1) for v in host_stage) or host_stage[0]!=host_stage[1] or host_stage[0] and not all(r1_failures):
+    if any(type(v) is not int or v not in (0,1,2) for v in host_stage) or host_stage[0]!=host_stage[1] or host_stage[0] and not all(r1_failures):
         raise ValueError('matching typed Host stages require owned R1 snapshots')
     post_phase=[b.get('pcm_post_phase_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in post_phase) or post_phase[0]!=post_phase[1] or post_phase[0] and not all(r1_failures):
@@ -275,6 +275,10 @@ def campaign_profile(expected,peer_reset=False):
     priority=[b.get('pcm_due_priority_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in priority) or priority[0]!=priority[1] or priority[0] and due_stages[0]!='entry':
         raise ValueError('matching explicit held RX priority requires entry due service')
+    control=[b.get('pcm_control_due_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in control) or len(set(control))!=1 or
+        (host_stage[0]==2)!=(control[0]==1) or control[0] and (priority[0]!=1 or not all(b.get('pcm_secure_experiment') is True for b in expected.values()))):
+        raise ValueError('matching typed control checkpoints require guarded entry and Host stages2')
     after=[b.get('pcm_due_after_source_version',0) for b in expected.values()]
     channel_due=[b.get('pcm_channel_due_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in channel_due) or channel_due[0]!=channel_due[1] or

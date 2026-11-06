@@ -1462,3 +1462,10 @@ stack-due-guard-node2-20261106-r1。新增guard helper路径与原guard调用并
 8781cb88 两板有效各约60s源：G305/T301/G301/T305实际峰3416/3796/3416/3604B，
 8192B栈overflow0。正常路径≤7KiB工程门槛成立，不代表全异常/安全/ROM/IRQ峰值。
 首次角色编排错误轮未作有效角色验收；原始失败保留。详见due-guard-trace.md。
+
+2026-11-06 control-phase checkpoints软件：实际control wrapper16B/shared endpoint
+worker48B/control主函数352B；所选OPEN入口和2768B，按尾调用保留2736B，与8781cb88相同。
+SRAM输入153293/RW153265B（+144B计数及retired副本），code/RO203833/203971B另账。
+新的control_phase路径已纳入原预算表；不是全ROM/异常/IRQ峰值证明。最终ELF/map及
+compiler对照：artifacts/ws63-audio/stack-control-due-node1-20261106-r2、node2同类r1。
+261/262主机模型不是硬件水位验收；部署后需独立记录8KiB/≤7KiB工程门槛。

@@ -804,7 +804,11 @@ static __attribute__((noinline)) void r1_failure_report(void)
         channel.generation,channel.stream_generation,channel.due_guard.started,channel.due_guard.clock_errors,channel.due_guard.saturated);
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    osal_printk("[AUDIOPCM] HOST_STAGE_POLICY version=2 sites=24 scope=current-owned-post-last-boundary irq=0\r\n");
+#else
     osal_printk("[AUDIOPCM] HOST_STAGE_POLICY version=1 sites=22 scope=current-owned-post-last-boundary irq=0\r\n");
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     static ws63_relay_stats relay;

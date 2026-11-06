@@ -6,6 +6,10 @@ static uint64_t receive_due;
 static unsigned channel_calls,core_calls,stop_in_channel,stop_in_core,recurse,inject_in_channel;
 static audio_result next_result=AUDIO_E_BUSY,channel_result,core_result;
 static uint64_t query_delay;
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+static uint64_t control_cutoff;
+static unsigned control_lost;
+#endif
 static unsigned query_clock_error,channel_clock_error;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
 {
@@ -25,7 +29,13 @@ audio_result audio_service_session_channel_poll(void)
     if(recurse)assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);
 #endif
     if(stop_in_channel)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    if(recurse)assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_CONTEXT);
+    if(control_cutoff && clock_us>=control_cutoff)++control_lost;
+    if(inject_in_channel && (!control_cutoff || clock_us<control_cutoff)) {
+#else
     if(inject_in_channel) {
+#endif
         uint8_t pcm[AUDIO_MAX_SDU];
         assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(2),pcm,core.format.sdu_bytes)==AUDIO_OK);
         audio_rx_info info={.sequence=0,.length=core.format.sdu_bytes,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
@@ -49,6 +59,9 @@ static void setup(void)
 {
     next_result=AUDIO_E_BUSY;channel_calls=core_calls=stop_in_channel=stop_in_core=recurse=inject_in_channel=query_clock_error=0;
     query_delay=0;channel_clock_error=0;generation_delay=0;
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    control_cutoff=0;control_lost=0;
+#endif
     channel_result=core_result=AUDIO_OK;init(1);
     next_result=AUDIO_OK;receive_due=clock_us;
 }
@@ -176,6 +189,55 @@ int main(void)
     setup();irq=1;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);irq=0;
     task_id=14;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);task_id=15;
     endpoint.callback_depth=1;assert(audio_pcm_endpoint_service_before_source()==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+#endif
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    /* Entry is early; an unchanged2ms gate rejects after a modeled long
+     * control prefix. The extra boundary can consume the same held frame
+     * between completed operations before that prefix finishes. */
+    setup();receive_due=clock_us+500;control_cutoff=receive_due+2000;inject_in_channel=1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !channel_calls);
+    clock_us+=2600;
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && control_lost==1 && !endpoint.received);
+    setup();receive_due=clock_us+500;control_cutoff=receive_due+2000;inject_in_channel=recurse=1;
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !channel_calls);
+    clock_us+=600;arms_before=deadline_at_calls;submissions=endpoint.submitted;next=endpoint.next;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_OK && endpoint.received==1 && !endpoint.bad && !control_lost);
+    assert(endpoint.control_due[0].checks==1 && endpoint.control_due[0].runs==1 &&
+        !endpoint.control_due[1].checks && endpoint.submitted==submissions && endpoint.next==next &&
+        deadline_at_calls==arms_before);
+    clock_us+=2000;
+    assert(audio_pcm_endpoint_service_control(1)==AUDIO_OK && channel_calls==1 && endpoint.received==1 &&
+        endpoint.control_due[1].checks==1 && !endpoint.control_due[1].runs && deadline_at_calls==arms_before);
+    assert(audio_pcm_endpoint_service_before_source()==AUDIO_OK && channel_calls==1);
+    /* A new checkpoint cannot revive a frame whose cutoff was already met. */
+    setup();control_cutoff=clock_us;inject_in_channel=1;
+    assert(audio_pcm_endpoint_service_control(1)==AUDIO_OK && control_lost==1 && !endpoint.received);
+    setup();receive_due=clock_us+1;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_OK && !channel_calls && endpoint.control_due[0].checks==1);
+    setup();query_delay=100;receive_due=clock_us+25;inject_in_channel=1;
+    assert(audio_pcm_endpoint_service_control(1)==AUDIO_OK && endpoint.received==1);
+    setup();stop_in_channel=1;arms_before=deadline_at_calls;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_OK && !deadline_active && endpoint.phase==RELEASE &&
+        deadline_at_calls==arms_before); /* normal core handles STOP, never rearm */
+    setup();channel_result=AUDIO_E_SECURITY;
+    assert(audio_pcm_endpoint_service_control(1)==AUDIO_E_SECURITY && !core_calls &&
+        endpoint.control_due[1].errors==1 && endpoint.fault==AUDIO_E_SECURITY && !endpoint.busy);
+    /* A queued operation/STOP can leave core STREAMING until normal control
+     * applies it. BUSY at this earlier boundary must not pump core callbacks. */
+    setup();channel_result=AUDIO_E_BUSY;stop_in_core=1;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_OK && channel_calls==1 && !core_calls &&
+        endpoint.control_due[0].busy==1 && audio_get_state(&core)==AUDIO_STREAMING && !endpoint.fault);
+    setup();next_result=AUDIO_E_STALE;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_STALE && !channel_calls);
+    setup();endpoint.stop_requested=1;
+    assert(audio_pcm_endpoint_service_control(1)==AUDIO_OK && !channel_calls && !endpoint.control_due[1].checks);
+    setup();endpoint.control_due[0].checks=UINT32_MAX;
+    assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_RESOURCE && !channel_calls);
+    setup();assert(audio_pcm_endpoint_service_control(2)==AUDIO_E_ARGUMENT && !endpoint.control_due[0].checks &&
+        !endpoint.control_due[1].checks);
+    irq=1;assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_CONTEXT);irq=0;
+    task_id=14;assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_CONTEXT);task_id=15;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_service_control(0)==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
 #endif
     puts("bounded due service: task/STOP/fault/reentry/normal PCM callback/rearm passed; host model only");return 0;
 }

@@ -3639,3 +3639,29 @@ device boundaries and retains legacy safety/STOP cases. Run test_host.py NEW
 only write local evidence; build_audio.py builds but never operates hardware.
 serial_flash.py/control_campaign.py are separate authorized device operations.
 See docs/ws63_audio/due-guard-trace.md and held-rx-reacquisition.md for limits.
+
+Control-phase held-RX checkpoints (default OFF, v1)
+-------------------------------------------------
+--pcm-control-due requires guarded entry due service/priority and Host stages.
+Two calls run ONLY after complete LLCP polling and complete parent-auth polling,
+while attached control stage8 is active. They reuse endpoint_due_pass and the
+same session guard/public core. No new source generation, rearm, radio policy,
+2ms cutoff, queue or credit. Idle/future targets do not run the core worker.
+STOP/security/parent/sync gates remain; no checkpoint inside a partially
+processed vendor operation or ISR. New CONTROL_DUE quiet rows (boundary0/1)
+are per-endpoint generation and included in retired endpoint observations.
+
+Matching pcm_control_due_version=1 requires pcm_host_stage_version=2; the
+old first22 IDs remain, IDs23/24 identify after-LLCP/after-parent-auth checks.
+Policy v1 remains sites22, v2 is sites24; R1_HOST_STAGE row layout stays v1.
+Do not interpret a new site as an old SSAP/LLCP native callee or pure CPU.
+Existing relay_budget_evidence.py and wake_budget_evidence.py parse paired,
+bounded counts; undeclared CONTROL_DUE rows and policy mismatches reject.
+The SDK audits real FUNC/CFG edges from completed phases to the shared guard.
+
+Run test_host.py NEW --sanitize (also --pool-1440), and unittest
+ test_control_due_evidence test_host_stage_evidence test_due_guard_evidence.
+Models use real endpoint/core and modeled session/device timing; they do not
+prove RF or deadlines. Builds/analysis do not operate devices. Authorized
+serial_flash/control_campaign remain the separate reset/program/run steps.
+See docs/ws63_audio/control-delivery-checkpoints.md for basis and evidence.

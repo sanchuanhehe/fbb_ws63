@@ -25,6 +25,14 @@ static void stage_tick(void *user)
     assert(ws63_native_work_stage(WS63_STAGE_PERIODIC)==AUDIO_OK);
     assert(ws63_native_work_snapshot(&after)==AUDIO_OK && after.stage==WS63_STAGE_PERIODIC);
     assert(after.stage_begin_us>marked.stage_begin_us+2100);
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    assert(WS63_HOST_STAGE_VERSION==2 && WS63_HOST_STAGE_LAST==24);
+    assert(ws63_native_work_stage(WS63_STAGE_CONTROL_LLCP)==AUDIO_OK);
+    assert(ws63_native_work_stage(WS63_STAGE_CONTROL_AUTH)==AUDIO_OK);
+    assert(ws63_native_work_snapshot(&after)==AUDIO_OK && after.stage==WS63_STAGE_CONTROL_AUTH);
+    assert(ws63_native_work_stage(25)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_work_snapshot(&marked)==AUDIO_OK && !marked.stage);
+#endif
     if(!stage_round) {
         assert(ws63_native_work_stage(0)==AUDIO_E_ARGUMENT);
         assert(ws63_native_work_snapshot(&after)==AUDIO_OK && !after.stage && !after.stage_post &&

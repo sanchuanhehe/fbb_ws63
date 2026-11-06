@@ -37,6 +37,11 @@ int audio_pcm_endpoint_poll(void);
  * the regular endpoint poll later in the SAME Host callback, including startup
  * source alignment and STOP. No source retry or callback recursion. */
 audio_result audio_pcm_endpoint_service_due(void);
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+/* Owning Host only, after complete LLCP or parent-auth phase, never mid-operation.
+ * Same guarded held-RX pass; no source generation, rearm or protocol bypass. */
+audio_result audio_pcm_endpoint_service_control(unsigned boundary);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
 /* Second bounded pass after source/flush. No source retry; a completed source
  * alignment and live STREAMING state are required before rearming. */

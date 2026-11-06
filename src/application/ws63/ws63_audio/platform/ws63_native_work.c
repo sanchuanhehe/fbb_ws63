@@ -333,7 +333,7 @@ __attribute__((noinline)) audio_result ws63_native_work_stage(unsigned stage)
 {
     unsigned key=osal_irq_lock();audio_result result=AUDIO_OK;
     if(!source_context()) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
-    if(stage<WS63_STAGE_ENTRY || stage>WS63_STAGE_PERIODIC)result=AUDIO_E_ARGUMENT;
+    if(stage<WS63_STAGE_ENTRY || stage>WS63_HOST_STAGE_LAST)result=AUDIO_E_ARGUMENT;
     else if(host_stage.marks==UINT32_MAX)result=AUDIO_E_RESOURCE;
     else {
         uint64_t now=trace_clock();

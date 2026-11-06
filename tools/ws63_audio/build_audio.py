@@ -642,6 +642,7 @@ def main():
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
     p.add_argument('--pcm-post-phases',action='store_true',help='isolated same-post submit/flush boundaries and frozen failure correlation; extra bounded clock reads, no scheduling change')
     p.add_argument('--pcm-crypto-identity-cache',action='store_true',help='isolated constructor-validated identity cache; every live auth/cipher/native check remains, no key or result caching')
+    p.add_argument('--pcm-control-due',action='store_true',help='isolated guarded held-RX checkpoints after LLCP and parent-auth phases; no deadline/rearm/source change')
     p.add_argument('--pcm-due-guard-trace',action='store_true',help='isolated six owning-Host due-guard boundaries; no deadline or safety policy change')
     p.add_argument('--pcm-host-stages',action='store_true',help='isolated owning-Host phase at actual R1 failures; one clock per boundary, no scheduling/deadline change')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
@@ -711,6 +712,7 @@ def main():
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
     if a.pcm_crypto_identity_cache and not a.pcm_secure:p.error('--pcm-crypto-identity-cache requires --pcm-secure')
+    if a.pcm_control_due and not (a.pcm_host_stages and a.pcm_due_priority and a.pcm_due_service_stage=='entry' and a.pcm_secure):p.error('--pcm-control-due requires secure PCM, Host stages and guarded entry held-RX')
     if a.pcm_due_guard_trace and not (a.pcm_host_stages and a.pcm_r1_failures and a.pcm_due_priority):p.error('--pcm-due-guard-trace requires Host stages/R1/held-RX')
     if a.pcm_host_stages and not a.pcm_r1_failures:p.error('--pcm-host-stages requires --pcm-r1-failures')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
@@ -844,6 +846,7 @@ def main():
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_HOST_STAGES']=str(int(a.pcm_host_stages))
     env['WS63_AUDIO_PCM_DUE_GUARD_TRACE']=str(int(a.pcm_due_guard_trace))
+    env['WS63_AUDIO_PCM_CONTROL_DUE']=str(int(a.pcm_control_due))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_KERNEL_CONTEXT']=str(int(a.pcm_kernel_context))
     env['WS63_AUDIO_PCM_SCHEDULE_TRACE']=str(int(a.pcm_schedule_trace))
@@ -944,6 +947,8 @@ def main():
         raise RuntimeError('linked actual source job observation mismatch')
     if (b'CRYPTO_IDENTITY_CACHE version=' in raw.read_bytes())!=a.pcm_crypto_identity_cache:
         raise RuntimeError('linked identity cache policy mismatch')
+    if (b'CONTROL_DUE version=' in raw.read_bytes())!=a.pcm_control_due:
+        raise RuntimeError('control due image declaration mismatch')
     if (b'R1_DUE_GUARD version=' in raw.read_bytes())!=a.pcm_due_guard_trace:
         raise RuntimeError('due guard trace image declaration mismatch')
     if (b'R1_HOST_STAGE version=' in raw.read_bytes())!=a.pcm_host_stages:
@@ -1087,6 +1092,9 @@ def main():
         if a.pcm_r1_failures:
             from wake_budget_evidence import linked_r1_failures
             (out/'r1-failure-link-audit.json').write_text(json.dumps(linked_r1_failures(disassembly),indent=2)+'\n')
+        if a.pcm_control_due:
+            from relay_budget_evidence import linked_control_due
+            (out/'control-due-link-audit.json').write_text(json.dumps(linked_control_due(disassembly,out),indent=2)+'\n')
         if a.pcm_due_guard_trace:
             from due_guard_evidence import linked_due_guard
             (out/'due-guard-link-audit.json').write_text(json.dumps(linked_due_guard(disassembly,out),indent=2)+'\n')
@@ -1225,7 +1233,8 @@ def main():
         'pcm_source_jobs_audit':a.pcm_source_jobs,
         'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
-        'pcm_host_stage_version':1 if a.pcm_host_stages else 0,
+        'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,
+        'pcm_control_due_version':1 if a.pcm_control_due else 0,
         'pcm_due_guard_trace_version':1 if a.pcm_due_guard_trace else 0,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_kernel_context_version':1 if a.pcm_kernel_context else 0,

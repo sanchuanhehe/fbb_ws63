@@ -10,7 +10,7 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
 #include "ws63_pcm_source.h"
-#if defined(WS63_AUDIO_PCM_SOURCE_JOBS) || defined(WS63_AUDIO_PCM_SUBMIT_DRAIN)
+#if defined(WS63_AUDIO_PCM_SOURCE_JOBS) || defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_CONTROL_DUE)
 #include "ws63_native_work.h"
 #endif
 #include "soc_osal.h"
@@ -84,6 +84,9 @@ typedef struct {
     audio_result result,reference_result;
     uint32_t used,credits;
 } source_reject_sample;
+#if defined(WS63_AUDIO_PCM_CONTROL_DUE) && (!defined(WS63_AUDIO_PCM_DUE_PRIORITY) || !WS63_AUDIO_PCM_DUE_ENTRY)
+#error Control due checkpoints require the guarded entry-style held-RX pass
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 typedef struct {
     uint32_t checks,runs,busy,errors;
@@ -122,6 +125,9 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
     pcm_due_stats due;
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    pcm_due_stats control_due[2];
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
     pcm_due_stats before_due;
 #endif
@@ -729,6 +735,13 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         (unsigned long long)stats->rx_task_max_us);
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    for(unsigned i=0;i<2;i++) {
+        const pcm_due_stats *checkpoint=&e->control_due[i];
+        osal_printk("[%s] CONTROL_DUE version=1 generation=%u boundary=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu scope=guarded-held-rx-no-rearm irq=0\r\n",
+            prefix,e->trace_generation,i,checkpoint->checks,checkpoint->runs,checkpoint->busy,checkpoint->errors,(unsigned long long)checkpoint->maximum_us);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
     osal_printk("[%s] DUE_BEFORE_SOURCE version=1 generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu irq=0\r\n",
         prefix,e->trace_generation,e->before_due.checks,e->before_due.runs,e->before_due.busy,e->before_due.errors,
@@ -1286,8 +1299,23 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 #else
     r=audio_service_session_channel_poll();
 #endif
-    if(r==AUDIO_E_BUSY){++stats->busy;r=AUDIO_OK;}
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    int core_allowed=1;
+#endif
+    if(r==AUDIO_E_BUSY) {
+        ++stats->busy;r=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+        /* Unlike the usual after-control passes, a mid-control pass may
+         * precede applying a queued peer STOP/configuration. BUSY is not
+         * permission to pump public callbacks ahead of that operation. */
+        if(stats==&endpoint.control_due[0] || stats==&endpoint.control_due[1])core_allowed=0;
+#endif
+    }
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+    if(r==AUDIO_OK && core_allowed)r=audio_ws63_host_poll();
+#else
     if(r==AUDIO_OK)r=audio_ws63_host_poll();
+#endif
     if(r==AUDIO_OK && endpoint.fault)r=endpoint.fault;
 #if !WS63_AUDIO_PCM_DUE_ENTRY
     /* Tail: callbacks may request STOP or change state. arm_stream_deadline cancels
@@ -1306,6 +1334,16 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 }
 audio_result audio_pcm_endpoint_service_due(void)
 { return endpoint_due_pass(&endpoint.due); }
+#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+audio_result audio_pcm_endpoint_service_control(unsigned boundary)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(boundary>=2)return AUDIO_E_ARGUMENT;
+    WS63_HOST_STAGE(boundary?WS63_STAGE_CONTROL_AUTH:WS63_STAGE_CONTROL_LLCP);
+    return endpoint_due_pass(&endpoint.control_due[boundary]);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
 audio_result audio_pcm_endpoint_service_before_source(void)
 { return endpoint_due_pass(&endpoint.before_due); }

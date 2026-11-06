@@ -2216,3 +2216,10 @@ TX24007全部安全退休/收取仍UNCONFIRMED、资源0credit2；正常停止�
 Host/时钟上界UNKNOWN，不能用有限最大值批准AUTO。16个消费样本只证明本地约60ms缓存，
 无校准E2E/LA结果。r1角色编排错误及派生输入错误均保留，不改判据；原始/哈希/复现
 见due-guard-trace.md及due-guard-hardware-evidence-20261106-r1。完整goal继续ACTIVE。
+
+2026-11-06 下一隔离优化：control-delivery-checkpoints.md。仅在完成LLCP及父鉴权
+轮询之后、正常会话处理前，复用同一guard服务已到期held RX；未编入正式候选的顶层
+IOB_ESTABLISH RX/cleanup不能拿来定义边界。前缀guard BUSY不pump core，待正常
+控制应用peer STOP/configuration；不改源、rearm、2ms、无线、缓存或credit。
+新Host policy2/sites24与control_due1成对，OFF镜像逐字节等价8781cb88；261/262模型、
+233工具、4SDK及10旧PHY重放通过，尚无新硬件效果。Host/物理时钟上界仍UNKNOWN。

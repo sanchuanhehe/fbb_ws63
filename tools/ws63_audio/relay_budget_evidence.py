@@ -506,3 +506,45 @@ def relay_budget_observation(data,parent,stream):
     return dict(scope='frozen first4 failures; wait/notify timestamps are sampled intervals, shared event bits do not prove wake causality or pure scheduler delay',
         observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,records=records,samples=samples,errors=errors,
         failure_exercised=base['failure_exercised'],physical_bound_verified=False,full_acceptance=False)
+
+
+def control_due_observation(data,stream):
+    """Two completed control-phase checkpoints, not a deadline or RF pass."""
+    found=[];errors=[]
+    try:
+        found=rows(data,'CONTROL_DUE','version generation boundary checks runs busy errors max_us irq')
+        if [r['boundary'] for r in found]!=[0,1]:raise ValueError('two ordered control checkpoint rows required')
+        for r in found:
+            if not (all(0<=r[k]<2**32 for k in ('version','generation','boundary','checks','runs','busy','errors','irq')) and
+                r['version']==1 and r['generation']==stream and r['irq']==r['errors']==0 and
+                r.get('scope')=='guarded-held-rx-no-rearm' and r['busy']<=r['runs']<=r['checks'] and
+                0<=r['max_us']<2**64 and bool(r['max_us'])==bool(r['runs'])):
+                raise ValueError('control checkpoint owner/count/time/context invalid')
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='two task-owned phase-boundary guarded held-RX passes; wall includes guards/core/IRQ, no source/rearm or RF/future bound',
+        records=found,errors=errors,observation_pass=not errors,exercised=any(r['runs'] for r in found),full_acceptance=False)
+
+
+def linked_control_due(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    names=('ws63_audio_control_poll','audio_pcm_endpoint_service_control','endpoint_due_pass')
+    selected=selected_functions(image_layout(build),assembly,names)
+    c={n:selected[n]['instructions'] for n in names};worker=c['ws63_audio_control_poll']
+    points,outlined=logical_tail_sites(worker,'audio_pcm_endpoint_service_control')
+    llcp=_sites(worker,'ws63_native_llcp_poll');auth,auth_outlined=logical_tail_sites(worker,'ws63_parent_auth_poll')
+    prefix_auth=[a for a in auth if len(points)==2 and _reachable(worker,a,points[1],set(points[:1]))]
+    # All sources retain their actual per-call guards. This checks selected
+    # boundary reachability, not complete state/data flow or a timing bound.
+    positions={a:i for i,(a,_,_) in enumerate(worker)}
+    arguments=[worker[positions[a]-1][1:] if positions[a] else None for a in points]
+    checks=dict(two_distinct_calls=len(points)==2,
+        boundary_arguments=arguments==[('li','a0,0'),('li','a0,1')],
+        first_after_llcp=bool(len(points)==2 and len(llcp)==1 and _reachable(worker,llcp[0],points[0],set(points[1:]))),
+        second_after_parent_auth=bool(len(points)==2 and len(prefix_auth)==1),
+        shared_guarded_worker=bool(_sites(c[names[1]],'endpoint_due_pass')),
+        guarded_session_and_core=bool(_sites(c[names[2]],'audio_service_session_channel_poll_due') and _sites(c[names[2]],'audio_ws63_host_poll')),
+        wrapper_no_source_or_rearm=not any(re.search(r'<[^>]*(?:generate|source_mark|deadline_at|deadline_cancel|arm_stream_deadline|transmit|alloc|printk|notify)[^>]*>',a)
+            for _,_,a in c[names[1]]))
+    if not all(checks.values()):raise ValueError('control due link witness failed: '+repr(checks))
+    return dict(scope='selected actual FUNC/CFG call edges, not complete state/data flow, ROM/IRQ/WCET or RF proof',checks=checks,
+        points=points,arguments=arguments,parent_auth=prefix_auth,parent_auth_outlines=auth_outlined,outlines=outlined,full_acceptance=False)
