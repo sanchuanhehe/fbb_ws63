@@ -127,6 +127,10 @@ int main(void)
             uint32_t ticket=0;
             assert(audio_submit_before(&core,tx,expected,1440,now,now+100000,&ticket)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
             assert(tx_inflight && core.stats.tx_used==1 && core.stats.credits==1);
+            ws63_stopped_stream_observation observation,saved;
+            memset(&observation,0x5a,sizeof(observation));saved=observation;
+            assert(ws63_service_channel_stopped(&restart_channel,expected_generation,&observation)==AUDIO_E_BUSY &&
+                !memcmp(&observation,&saved,sizeof(saved)));
             now=due;assert(ws63_service_channel_poll(&restart_channel)==AUDIO_OK && formal_count==cycle*2u+1u);
             assert(core.next_playout==complete+60000 && core.receive_clock.valid);
             assert(previous_info.sequence==(uint16_t)group);
@@ -151,6 +155,17 @@ int main(void)
             assert(audio_backend_complete(&core,pending_generation,pending_token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
             assert(audio_get_state(&core)==AUDIO_READY && core.stats.tx_used==0 && core.stats.rx_used==0 && core.stats.credits==2 && sent_count==cycle+1u);
             assert(!core.receive_clock.valid && restart_channel.rx_totals.epochs==cycle+1u);
+            assert(ws63_service_channel_stopped(&restart_channel,expected_generation,&observation)==AUDIO_OK);
+            assert(observation.parent==restart_owner.generation && observation.generation==expected_generation &&
+                observation.rx_epoch==rx_epoch && observation.source_valid && observation.source_counter==group+1u &&
+                observation.tx_attempts==1 && observation.tx_accepted==1 && !observation.tx_rejected &&
+                observation.capacity.free==2 && observation.capacity.paused && observation.causes.dispatches==(cycle+1u)*2u &&
+                observation.causes.dispatch_late==cycle+1u && observation.rx_epochs==cycle+1u && tx_live);
+            saved=observation;
+            assert(ws63_service_channel_stopped(&restart_channel,expected_generation+1u,&observation)==AUDIO_E_STALE &&
+                !memcmp(&saved,&observation,sizeof(saved)));
+            irq=1;assert(ws63_service_channel_stopped(&restart_channel,expected_generation,&observation)==AUDIO_E_CONTEXT);
+            irq=0;assert(!memcmp(&saved,&observation,sizeof(saved)));
             prior_tx=tx;prior_rx=receive_handle;prior_epoch=rx_epoch;prior_ticket=ticket;expected_generation++;
             /* Virtual long pause preserves ideal sample/radio elapsed time;
              * the next stream begins at65535 and crosses the SDU sequence wrap. */

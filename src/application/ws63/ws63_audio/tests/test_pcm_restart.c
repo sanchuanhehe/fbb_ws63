@@ -40,8 +40,27 @@ static void one_cycle(unsigned node,unsigned c)
         assert(endpoint.trace_start==new_trace_start && endpoint.trace_start<endpoint.origin);
     }
 }
+static void pending_start_ingress(unsigned node)
+{
+    reset_restart(node);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && completed_cycles==1);
+    clock_us+=1000;hold_control=1;
+    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK && core.pending && core.operation==AUDIO_START);
+    uint8_t pcm[320];uint32_t base=node==1?0x8006u:0x1005u;
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,base,pcm,sizeof(pcm))==AUDIO_OK);
+    audio_rx_info info={.sequence=0,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    audio_stream_handle h={.generation=core.generation,.id=2};
+    assert(audio_backend_receive(&core,h,pcm,&info)==AUDIO_OK);
+    assert(audio_backend_complete(&core,core.generation,core.token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    hold_control=0;
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && completed_cycles==2);
+    const pcm_cycle_core *s=&cycles[1].core;
+    assert(s->valid && s->frozen && s->rx_accepted==1 && s->rx_delivered==1 && s->rx_cancel_after==1 &&
+        !s->consumed && !endpoint.bad && cycles[1].request_us<=cycles[1].trace_start);
+}
 int main(void)
 {
+    pending_start_ingress(1);pending_start_ingress(2);
     application_stop(1);application_stop(2);
     fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     for(unsigned node=1;node<=2;node++) {

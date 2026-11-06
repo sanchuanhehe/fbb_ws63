@@ -244,3 +244,78 @@ SDK完整argv/cwd另见两个build目录的driver-command.json，复现需使用
 静止。下一里程碑先完善原生侧逐流快照/正常协调器接入，再按正常协议执行两端加密
 定时启停和交换角色；该项、参数正常更新/自动初选切换、Host/clock可靠界、外部E2E、
 安全负面/异常恢复/SLE及1h/24h、1000启停/100恢复全部仍未完成，goal保持ACTIVE。
+
+## 2026-11-07 定时加密重启候选与 START 准入边界 v2
+
+接续92241bbf。当前无WS63实验；唯一未识别Python进程经/proc核对属于另一个工程，
+未中断。新增显式 --pcm-timed-restart / pcm_timed_restart_version=1，要求既有secure/
+1440B service-timing、receive-budget、v3 late、source-budget/jobs及显式每流时长。
+普通legacy入口保留；没有该版本的secure+restart仍拒绝，recovery/reconfigure/故障注入
+等门禁不因本候选解除。首次使用两流各3000ms，配置总源窗口6000ms；不是实际源时长。
+
+平台只读 ws63_service_channel_stopped 要求原Host所有者、原stream、通道ready、无
+working/streaming/装配槽、native TX暂停且无queued/inflight/DONE，Host take后free2。
+不满足时输出不变。快照保存原parent/stream/native OPEN epoch/RX epoch、实际选择的
+source counter、逐流TX attempts/accepted/rejected及parent累计RX/原因；STOP后调用，
+不是ISR回调或Controller指针接口。ISO仍安装，两个TX描述符/缓冲可继续保留；native RX
+仍能产生有epoch的记录，不能把该快照叫ISR/RF静止或整个ISO已释放。最后RELEASE另核
+原生TXPD/缓冲、队列、TERM ACK及crypto退休账。记录失败结果保留，不能清零后报成功。
+
+实际core/service组合模型补充：有在途TX时BUSY且输出逐字节不变；实际取完模拟原生
+完成后快照可用，两个流保留同native身份、递增RX epoch和source counter；旧代次/ISR
+拒绝。native/时钟/peer仍是夹具，没有用模拟完成冒充正常协调器/加密硬件结果。
+
+构建r1两端均完成但未部署。期间补查发现上轮v1观察存在真实漏账：核心正常允许
+READY/pending START先接受有效RX，而endpoint在START完成event才取计数基线。
+负例实际得到accepted=0、delivered=1、cancel_after=1，valid/frozen仍1。证据为
+artifacts/ws63-audio/timed-restart-start-ingress-before-r1.{log,json}；不是空口丢包、
+重复释放或credit丢失，不能只放宽验收器消除。独立负例句柄两个字段用位置初始化且
+第二代刚好均为2；正式回归改为显式.generation/.id，保留原负例及后续编译窄化失败。
+
+修复在audio_request(START)已接受、尚未返回Host worker/执行backend之前，使用原有
+静态scratch读取基线并保存当前core generation。START完成event只验证该基线身份，不
+再次覆盖；没有相应请求观察则valid0，不编造已知起点。没有改公共预START准入、播放
+时钟、停止策略或任何协议响应。正式测试两种角色均在待完成START中注入有效帧，之后
+完成START/STOP，核对accepted1=delivered1=cancel_after1，实际消费0。
+
+此覆盖语义使用 pcm_cycle_time_version=2。CYCLE_TIME/SOURCE/RX/REJECT/LATE全部明确
+version2；request_us是接受请求返回后、计数快照之后的本任务TCXO观察，不是精确API
+线性化时刻。原start_us仍是成功START event观察，end_us仍是完成STOP观察，不挪用为
+request或RF时刻。request_us≤start_us；CYCLE_RX等delta现在包含待完成START的拥有副本。
+原v1原始记录/判据保留，解析器显式选择1或2，mixed/boolean版本拒绝；APP分布及
+RECEIVE_TIME的自身v1/v2/v3语义保持，不重标已有流或source reference_us。
+
+新增CYCLE_NATIVE/TRANSPORT/PERIODIC v1是上述暂停边界的原值和parent累计原因。
+离线timed_restart_observation复用旧正常wire START/STOP顺序检查和最终native ledger；
+另按两流真实generation/格式核对所选4+4条正式PCM CRC见证，不把控制器退休当对端收到。
+周期cause分别求差，原Host late/UNKNOWN/过期与旧1秒明文判据仍保留。整体M3/M4/M5、
+时钟界/物理E2E/质量指标和完整安全不由observation_pass授权。
+
+过程中还保留：错误将320B endpoint夹具编译为1440B radio profile，被原guard拒绝，
+未放宽guard；工具夹具缺relay依赖、缺AUDIOCTRL前缀的错误已修正。r2临时构建驱动曾
+误替换基线目录而在启动前失败，未重启或打断任何活实验。最终模型/工具/SDK、后续设备
+操作与实际结果在下文续记；此前所有r1/2ms/60ms/无线/池/credit配置保持原有对照。
+
+最终软件阶段（尚未新烧录）：
+
+- host-timed-restart-native-20261107-r5：280/280，pool-r3：281/281 ASan+UBSan；
+  含真实service STOP快照和两角色pending-START首帧回归。r4/pool-r2因新夹具误用句柄
+  位置初始化触发-Wconversion，保留失败；生产句柄契约未改，改为显式字段后通过。
+- timed-restart-native-tools-r5.log：116项通过，typed版本/依赖/工作前拒绝、v1/v2
+  区分、暂停资源/计数/RX epoch/源码选择/CRC见证及坏账反例；旧1秒明文验收函数未改。
+- node1/2 r2 SDK成功：两端283份C/H/CMake与最终两模型及冻结源码逐字节一致；
+  manifest分别522/522和521/521文件哈希匹配。实际event→session_stopped→
+  service_channel_stopped→native quiescent/capacity调用均在对应ELF FUNC内存在。
+- node1 signed d0765e38fe36ea253ffd01834d194d51ac7c18f439a1f493c999cd96fc47004d；
+  node2 a90f3baa4889578cd5fa5ef8523192eed913118ea5b39564048dc7481550c536。
+- 当前完整特性配置组件SRAM输入156396B/RW156368B，非SRAM code/RO218082/218220B。
+  所选OPEN2752B；event32B、endpoint poll128B、stopped getter48B、桥接0B、冷报告
+  144B+stream report128B，各自是函数入口/选定路径，不是全栈/全RAM或7KiB硬件门槛。
+  不与明文/单流的不同特性配置直接相减来声称优化或整体预算已验证。
+- 新语义v2独立解析实际endpoint C输出，两角色各两流的112000us真实模型源跨度、
+  第一流12消费、第二流8消费/4过期全部保持。source跨板时间、物理漂移/E2E仍未证明。
+
+源码/原失败/构建/固件/命令/静态审计/独立proof位于
+artifacts/ws63-audio/timed-restart-native-evidence-20261107-r1，提交后receipt标记源码版本。
+两端各3000ms的加密定时重启、正式callback/sink、角色交换和最终资源账接下来才做。
+本软件结果不关闭M0～M5、AUTO/正常参数更新、恢复/安全负面/SLE及1h/24h/循环验收。

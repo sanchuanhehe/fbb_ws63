@@ -683,6 +683,7 @@ def main():
     p.add_argument('--pcm-period-switch',action='store_true',help='with --pcm-reconfigure: experimental10/20/10ms normal configuration on one parent; not hardware acceptance')
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
+    p.add_argument('--pcm-timed-restart',action='store_true',help='version1: explicit secure service-timing restart with per-stream STOP observations; normal protocol, no recovery/reconfiguration support')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
@@ -694,6 +695,10 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_timed_restart and not (a.pcm_restart and a.pcm_service_timing and a.pcm_secure and
+        a.pcm_receive_budget and a.pcm_late_complete and a.pcm_source_budget and a.pcm_source_jobs and
+        a.pcm_duration_ms is not None):
+        p.error('--pcm-timed-restart requires restart, secure timed receive-budget/late/source jobs and explicit per-stream duration')
     if a.iob_parameters and not a.service_channel:p.error('--iob-parameters requires --service-channel')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
                            'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')
@@ -709,7 +714,7 @@ def main():
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
-        a.pcm_restart or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+        (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('--pcm-service-timing requires checked1440B/first-margin1, without fault/reuse/GPIO fixtures')
     if a.pcm_service_timing:
         try:service_duration_ms(dict(pcm_service_duration_version=1,pcm_duration_ms=a.pcm_duration_ms,
@@ -760,7 +765,7 @@ def main():
     if a.pcm_layout_capture and not a.pcm_secure:p.error('--pcm-layout-capture requires --pcm-secure')
     if a.pcm_secure and (a.parent_auth_after_pcm or a.initial_parent_interval_us==20000):
         p.error('--pcm-secure excludes post-PCM authentication and initial20ms parent')
-    if parent_auth and (not a.pcm_session or a.pcm_recovery or a.pcm_restart or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+    if parent_auth and (not a.pcm_session or a.pcm_recovery or (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('parent authentication requires single baseline PCM and excludes recovery/reconfiguration/fault fixtures')
     if a.pcm_period_switch and (not a.pcm_reconfigure or not a.pcm_session or a.pcm_20ms_experiment):
         p.error('--pcm-period-switch requires normal PCM reconfiguration and excludes fixed20ms')
@@ -779,7 +784,7 @@ def main():
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
             p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
-        if a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
+        if (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
             p.error('explicit duration excludes restart/stop/acquisition/fragment fixtures')
     if a.pcm_media_loss_node and (not a.pcm_recovery or a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe or (a.pcm_duration_ms is not None and a.pcm_duration_ms<3000)):
         p.error('media loss requires recovery and>=3000ms duration; excludes restart/stop/acquisition/fragment fixtures')
@@ -898,6 +903,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
+    env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
     env['WS63_AUDIO_PCM_RECONFIGURE']=str(int(a.pcm_reconfigure))
     env['WS63_AUDIO_PCM_PERIOD_SWITCH']=str(int(a.pcm_period_switch))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
@@ -1028,6 +1034,8 @@ def main():
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if (b'pcm_period_switch=1' in raw.read_bytes())!=a.pcm_period_switch:
         raise RuntimeError('PCM period-switch experiment marker mismatch')
+    if (b'CYCLE_NATIVE version=1' in raw.read_bytes())!=a.pcm_timed_restart:
+        raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if a.pcm_session:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
@@ -1349,7 +1357,8 @@ def main():
         'pcm_rx_state_audit':a.pcm_session,
         'pcm_rx_status_version':int(a.pcm_session),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
-        'pcm_cycle_time_version':1 if a.pcm_restart or a.pcm_reconfigure else 0,
+        'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
+        'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

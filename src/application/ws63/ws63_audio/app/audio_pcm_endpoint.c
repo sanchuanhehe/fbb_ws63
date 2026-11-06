@@ -229,17 +229,22 @@ typedef struct {
     PCM_CYCLE_CORE_FIELDS(PCM_CYCLE_DECLARE)
 #undef PCM_CYCLE_DECLARE
     uint64_t rejected[AUDIO_DELIVERY_REASON_COUNT];
-    uint8_t valid,frozen;
+    uint8_t valid,frozen,begun;
 } pcm_cycle_core;
 /* Bounded real STOP/START or CONFIGURE cycles, no core reinitialization or device reset.
- * All counters below are cumulative; timestamps/digests belong to one generation. */
+ * Legacy top-level counters remain cumulative; core/distribution snapshots
+ * below have their explicit per-stream scopes. */
 static struct {
-    uint32_t generation,parent,session,sample_count,submitted,received,consumed,tx_error,bad,duplicates,zero,skipped,rejected;
-    uint64_t origin,end,accepted,delivered,cancel_before,cancel_after;
+    uint32_t generation,parent,session,request_generation,sample_count,submitted,received,consumed,tx_error,bad,duplicates,zero,skipped,rejected;
+    uint64_t request_us,origin,end,accepted,delivered,cancel_before,cancel_after;
     uint64_t trace_start;
     uint32_t period_us;uint16_t bytes;
     pcm_source_run source_run;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
+#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+    ws63_stopped_stream_observation native_stop;
+    audio_result native_stop_result;
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     audio_delivery_distribution callback_deviation;
 #endif
@@ -258,7 +263,7 @@ static void cycle_core_begin(pcm_cycle_core *c)
     PCM_CYCLE_CORE_FIELDS(PCM_CYCLE_BASE)
 #undef PCM_CYCLE_BASE
     for(unsigned n=0;n<AUDIO_DELIVERY_REASON_COUNT;n++)c->rejected[n]=cycle_snapshot.rx_delivery_rejected[n];
-    c->valid=1;c->frozen=0;
+    c->valid=1;c->frozen=0;c->begun=1;
 }
 static void cycle_core_end(pcm_cycle_core *c)
 {
@@ -474,7 +479,11 @@ static void event_inner(void *u,const audio_event *e)
         cycles[completed_cycles].trace_start=endpoint.trace_start;
         cycles[completed_cycles].period_us=endpoint.format.interval_us;
         cycles[completed_cycles].bytes=endpoint.format.sdu_bytes;
-        cycle_core_begin(&cycles[completed_cycles].core);
+        /* READY/pending START may already own RX copies. The baseline was
+         * taken at accepted request, before any backend worker can run. */
+        if(!cycles[completed_cycles].core.begun ||
+           cycles[completed_cycles].request_generation!=endpoint.tx.generation)
+            cycles[completed_cycles].core.valid=0;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
         receive_budget_cycle_begin();
 #endif
@@ -491,6 +500,10 @@ static void event_inner(void *u,const audio_event *e)
         cycles[completed_cycles].end=uapi_tcxo_get_us();
         cycles[completed_cycles].source_run=endpoint.source_run;
         cycle_core_end(&cycles[completed_cycles].core);
+#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+        cycles[completed_cycles].native_stop_result=audio_service_session_pcm_stopped(endpoint.tx.generation,
+            &cycles[completed_cycles].native_stop);
+#endif
 #define SAVE_COUNT(x) cycles[completed_cycles].x=endpoint.x
         SAVE_COUNT(submitted);SAVE_COUNT(received);SAVE_COUNT(consumed);SAVE_COUNT(tx_error);
         SAVE_COUNT(bad);SAVE_COUNT(duplicates);SAVE_COUNT(zero);SAVE_COUNT(skipped);SAVE_COUNT(rejected);
@@ -858,26 +871,42 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 {
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
-    osal_printk("[%s] CYCLE_TIME version=1 index=%u parent=%u session=%u generation=%u start_us=%llu end_us=%llu period_us=%u bytes=%u valid=%u frozen=%u scope=accepted-START-to-completed-STOP-local irq=0\r\n",
+#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+    const ws63_stopped_stream_observation *n=&cycles[index].native_stop;
+    osal_printk("[%s] CYCLE_NATIVE version=1 index=%u parent=%u generation=%u result=%d native_epoch=%u rx_epoch=%u captured_us=%llu source_valid=%u source_counter=%llu source_observed_us=%llu source_after_us=%llu free=%u queued=%u inflight=%u done=%u paused=%u scope=paused-TX-archived-assembler-ISO-retained irq=0\r\n",
+        prefix,index,n->parent,n->generation,cycles[index].native_stop_result,n->native_epoch,n->rx_epoch,
+        (unsigned long long)n->captured_us,n->source_valid,(unsigned long long)n->source_counter,
+        (unsigned long long)n->source_observed_us,(unsigned long long)n->source_after_us,
+        n->capacity.free,n->capacity.queued,n->capacity.inflight,n->capacity.done,n->capacity.paused);
+    osal_printk("[%s] CYCLE_TRANSPORT version=1 index=%u generation=%u tx_attempts=%u tx_accepted=%u tx_rejected=%u rx_mapped_total=%u clock_errors_total=%u rx_accepted=%llu rx_delivered=%llu rx_expired=%llu rx_cancelled=%llu rx_epochs=%u scope=TX-stream-RX-parent-cumulative irq=0\r\n",
+        prefix,index,n->generation,n->tx_attempts,n->tx_accepted,n->tx_rejected,n->rx_mapped_total,n->clock_errors_total,
+        (unsigned long long)n->rx_accepted,(unsigned long long)n->rx_delivered,(unsigned long long)n->rx_expired,
+        (unsigned long long)n->rx_cancelled,n->rx_epochs);
+#define CYCLE_CAUSE_ARG(name) ,(unsigned long long)n->causes.name
+    osal_printk("[%s] CYCLE_PERIODIC version=1 index=%u generation=%u push_attempts=%llu push_accepted=%llu push_late=%llu push_full=%llu push_invalid=%llu push_duplicate=%llu push_stale=%llu push_clock=%llu push_other=%llu dispatches=%llu dispatch_valid=%llu dispatch_invalid=%llu dispatch_incomplete=%llu dispatch_late=%llu scope=parent-archived-causes irq=0\r\n",
+        prefix,index,n->generation AUDIO_PERIODIC_CAUSE_FIELDS(CYCLE_CAUSE_ARG));
+#undef CYCLE_CAUSE_ARG
+#endif
+    osal_printk("[%s] CYCLE_TIME version=2 index=%u parent=%u session=%u generation=%u request_us=%llu start_us=%llu end_us=%llu period_us=%u bytes=%u valid=%u frozen=%u scope=accepted-request-to-completed-STOP-local irq=0\r\n",
         prefix,index,cycles[index].parent,cycles[index].session,cycles[index].generation,
-        (unsigned long long)cycles[index].trace_start,(unsigned long long)cycles[index].end,
+        (unsigned long long)cycles[index].request_us,(unsigned long long)cycles[index].trace_start,(unsigned long long)cycles[index].end,
         cycles[index].period_us,cycles[index].bytes,c->valid,c->frozen);
-    osal_printk("[%s] CYCLE_SOURCE version=1 index=%u generation=%u generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u scope=actual-generation-completion-local irq=0\r\n",
+    osal_printk("[%s] CYCLE_SOURCE version=2 index=%u generation=%u generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u scope=actual-generation-completion-local irq=0\r\n",
         prefix,index,r->generation,r->generated,r->first_index,r->last_index,
         (unsigned long long)r->first_us,(unsigned long long)r->last_us,
         (unsigned long long)r->stop_observed_us,r->stop_kind,r->clock_errors);
-    osal_printk("[%s] CYCLE_RX version=1 index=%u generation=%u accepted=%llu delivered=%llu consumed=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu zero=%llu skipped=%llu returned=%llu return_invalid=%llu return_over_target=%llu scope=per-stream-core-delta irq=0\r\n",
+    osal_printk("[%s] CYCLE_RX version=2 index=%u generation=%u accepted=%llu delivered=%llu consumed=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu zero=%llu skipped=%llu returned=%llu return_invalid=%llu return_over_target=%llu scope=per-stream-core-delta irq=0\r\n",
         prefix,index,cycles[index].generation,(unsigned long long)c->rx_accepted,(unsigned long long)c->rx_delivered,
         (unsigned long long)c->consumed,(unsigned long long)c->rx_cancel_before,(unsigned long long)c->rx_cancel_after,
         (unsigned long long)c->rx_expire_before,(unsigned long long)c->rx_expire_after,
         (unsigned long long)c->zero_filled,(unsigned long long)c->consumer_skipped,
         (unsigned long long)c->consume_return_samples,(unsigned long long)c->consume_return_invalid,
         (unsigned long long)c->consume_return_over_target);
-    osal_printk("[%s] CYCLE_REJECT version=1 index=%u generation=%u unknown=%llu valid=%llu content_invalid=%llu incomplete=%llu host_late=%llu scope=public-validity-gate-not-RF-loss irq=0\r\n",
+    osal_printk("[%s] CYCLE_REJECT version=2 index=%u generation=%u unknown=%llu valid=%llu content_invalid=%llu incomplete=%llu host_late=%llu scope=public-validity-gate-not-RF-loss irq=0\r\n",
         prefix,index,cycles[index].generation,(unsigned long long)c->rejected[AUDIO_DELIVERY_UNKNOWN],
         (unsigned long long)c->rejected[AUDIO_DELIVERY_VALID],(unsigned long long)c->rejected[AUDIO_DELIVERY_CONTENT_INVALID],
         (unsigned long long)c->rejected[AUDIO_DELIVERY_INCOMPLETE],(unsigned long long)c->rejected[AUDIO_DELIVERY_HOST_LATE]);
-    osal_printk("[%s] CYCLE_LATE version=1 index=%u generation=%u accepted=%llu dispatched=%llu selected=%llu returned=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu scope=per-stream-owned-v3-retirement irq=0\r\n",
+    osal_printk("[%s] CYCLE_LATE version=2 index=%u generation=%u accepted=%llu dispatched=%llu selected=%llu returned=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu scope=per-stream-owned-v3-retirement irq=0\r\n",
         prefix,index,cycles[index].generation,(unsigned long long)c->late_complete_accepted,
         (unsigned long long)c->late_complete_dispatched,(unsigned long long)c->late_complete_sink_selected,
         (unsigned long long)c->late_complete_sink_returned,(unsigned long long)c->late_complete_cancel_before,
@@ -1427,7 +1456,16 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
     }
     audio_result r=audio_request(endpoint.context,op,op==AUDIO_CONFIGURE?&endpoint.format:NULL);
-    if(r==AUDIO_OK) { endpoint.pending=1;if(op==AUDIO_STOP)endpoint.phase=WAIT_STOP; }
+    if(r==AUDIO_OK) {
+        endpoint.pending=1;if(op==AUDIO_STOP)endpoint.phase=WAIT_STOP;
+#if WS63_AUDIO_PCM_MULTI_CYCLES
+        if(op==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT) {
+            cycle_core_begin(&cycles[completed_cycles].core);
+            cycles[completed_cycles].request_us=uapi_tcxo_get_us();
+            cycles[completed_cycles].request_generation=audio_backend_generation(endpoint.context);
+        }
+#endif
+    }
     else if(r!=AUDIO_E_BUSY)endpoint.fault=r;
     return 0;
 }

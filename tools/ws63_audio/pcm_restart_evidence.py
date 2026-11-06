@@ -22,7 +22,7 @@ _CYCLE_SCHEMAS={
         'per-stream-owned-v3-retirement')}
 
 
-def cycle_time_observation(data,expected_cycles,*,receive_budget=False):
+def cycle_time_observation(data,expected_cycles,*,receive_budget=False,semantics_version=1):
     """One endpoint lifetime/boot, never concatenate boots or opposite boards.
 
     Only completed safe STOP windows are frozen; an aborted/unrecorded stream
@@ -30,12 +30,17 @@ def cycle_time_observation(data,expected_cycles,*,receive_budget=False):
     its paired build contract. Raw cause counts may be nonzero on a consistent
     observation: they are retained failures, not air loss or protocol success.
     """
-    if type(expected_cycles) is not int or not 1<=expected_cycles<=3 or type(receive_budget) is not bool:
+    if (type(expected_cycles) is not int or not 1<=expected_cycles<=3 or type(receive_budget) is not bool or
+            type(semantics_version) is not int or semantics_version not in (1,2)):
         raise ValueError('explicit cycle count1..3 and typed receive-budget mode required')
+    schemas=dict(_CYCLE_SCHEMAS)
+    if semantics_version==2:
+        schemas['CYCLE_TIME']=('index parent session generation request_us start_us end_us period_us bytes valid frozen',
+            'accepted-request-to-completed-STOP-local')
     errors=[];records={};distributions=[]
-    for tag,(fields,scope) in _CYCLE_SCHEMAS.items():
+    for tag,(fields,scope) in schemas.items():
         rows=[]
-        pattern=(rb'\[AUDIOPCM\] '+tag.encode()+rb' version=1 '+
+        pattern=(rb'\[AUDIOPCM\] '+tag.encode()+b' version='+str(semantics_version).encode()+b' '+
             b' '.join(k.encode()+rb'=(\d+)' for k in fields.split())+
             rb' scope='+scope.encode()+rb' irq=0\r?\n')
         matches=list(re.finditer(pattern,data))
@@ -58,6 +63,8 @@ def cycle_time_observation(data,expected_cycles,*,receive_budget=False):
                 windows[index-1]['end_us']<=window['start_us'] and
                 windows[index-1]['parent']==window['parent'] and windows[index-1]['session']==window['session']):
             errors.append(f'cycle{index}: overlap/old generation/mixed endpoint')
+        if semantics_version==2 and not 0<window['request_us']<=window['start_us']:
+            errors.append(f'cycle{index}: missing/backwards accepted request observation')
         for tag,rows in records.items():
             matches=[r for r in rows if r['index']==index and r['generation']==identity]
             if len(matches)!=1:errors.append(f'{tag}: cycle{index} owner mismatch')
@@ -126,7 +133,7 @@ def cycle_time_observation(data,expected_cycles,*,receive_budget=False):
             errors.append(f'cycle{index}: fabricated empty APP extrema')
         if index<len(streams) and row['samples']>streams[index]['rx']['delivered']:
             errors.append(f'cycle{index}: more content-valid callbacks than formal dispatches')
-    return dict(version=1,scope='Per-stream local timing/owned-copy observations only; expected completed STOP windows',
+    return dict(version=semantics_version,scope='Per-stream local timing/owned-copy observations only; expected completed STOP windows',
         observation_pass=not errors,errors=errors,records=records,streams=streams,app_distributions=distributions,
         complete_local_app_observations=receive_budget and not errors and
             all(not r['invalid'] and not r['early'] and not r['saturated'] for r in distributions),
@@ -207,6 +214,102 @@ def restart_observation(data,node):
         'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, fragmented/multi-channel accounting, calibrated E2E, fault recovery or M5 acceptance'}
 
 
+def timed_restart_observation(data,node,pcm_format):
+    """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
+    Format is caller's paired build input, never inferred from UART payloads.
+    Legacy quality verdicts and original local cutoff misses stay unchanged.
+    """
+    from secure_pcm_evidence import _row,child_install_observation
+    expected=dict(sample_rate_hz=48000,interval_us=10000,sdu_bytes=1440,bits=24,channels=1,
+        signed_samples=1,little_endian=1)
+    if type(node) is not int or node not in (1,2) or not isinstance(pcm_format,dict) or any(
+        type(pcm_format.get(k)) is not int or pcm_format[k]!=v for k,v in expected.items()):
+        raise ValueError('explicit current secure1440B/10ms/LE24/mono format and node required')
+    timing=cycle_time_observation(data,2,receive_budget=True,semantics_version=2);errors=list(timing['errors'])
+    schemas={
+        'CYCLE_NATIVE':('index parent generation result native_epoch rx_epoch captured_us source_valid source_counter source_observed_us source_after_us free queued inflight done paused','paused-TX-archived-assembler-ISO-retained'),
+        'CYCLE_TRANSPORT':('index generation tx_attempts tx_accepted tx_rejected rx_mapped_total clock_errors_total rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs','TX-stream-RX-parent-cumulative'),
+        'CYCLE_PERIODIC':('index generation push_attempts push_accepted push_late push_full push_invalid push_duplicate push_stale push_clock push_other dispatches dispatch_valid dispatch_invalid dispatch_incomplete dispatch_late','parent-archived-causes')}
+    records={}
+    for tag,(fields,scope) in schemas.items():
+        lines=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]+\r?\n',data,re.M)
+        if len(lines)!=2 or len(lines)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' '):errors.append(tag+': count')
+        records[tag]=[]
+        for line in lines:
+            row=_row(line,tag,'version '+fields+' irq','PCM')
+            if not row or set(row)!=set(('version '+fields+' irq scope').split()) or row['version']!=1 or row['irq'] or row['scope']!=scope or any(
+                not 0<=row[k]<2**64 for k in ('version '+fields+' irq').split()):
+                errors.append(tag+': format/version/range');continue
+            records[tag].append(row)
+    deltas=[]
+    if all(len(records[k])==2 for k in schemas) and len(timing['records']['CYCLE_TIME'])==2:
+        for i,w in enumerate(timing['records']['CYCLE_TIME']):
+            n=records['CYCLE_NATIVE'][i];t=records['CYCLE_TRANSPORT'][i];c=records['CYCLE_PERIODIC'][i]
+            if not all(r['index']==i and r['generation']==w['generation'] for r in (n,t,c)):
+                errors.append(f'cycle{i}: wrong original stream')
+            if not (n['parent']==w['parent'] and n['result']==0 and n['source_valid']==1 and
+                n['native_epoch']>0 and n['rx_epoch']>0 and n['captured_us']>=w['end_us'] and
+                w['start_us']<=n['source_observed_us']<=n['captured_us'] and n['free']==2 and
+                n['paused']==1 and n['queued']==n['inflight']==n['done']==0):
+                errors.append(f'cycle{i}: unsafe or unavailable stopped snapshot')
+            if i and not (records['CYCLE_NATIVE'][0]['native_epoch']==n['native_epoch'] and
+                records['CYCLE_NATIVE'][0]['rx_epoch']<n['rx_epoch'] and
+                records['CYCLE_NATIVE'][0]['source_counter']<n['source_counter'] and
+                records['CYCLE_NATIVE'][0]['captured_us']<=w['start_us']):
+                errors.append('counter/epoch reuse, overlapping snapshot or replaced ISO')
+            if t['tx_attempts']!=t['tx_accepted']+t['tx_rejected']:
+                errors.append(f'cycle{i}: TX attempt partition')
+            for row,keys in ((t,'rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs rx_mapped_total clock_errors_total'),
+                    (c,' '.join(c.keys()-{'version','index','generation','irq','scope'}))):
+                prev=records['CYCLE_TRANSPORT' if row is t else 'CYCLE_PERIODIC'][i-1] if i else {}
+                if any(row[k]<prev.get(k,0) for k in keys.split()):errors.append(f'cycle{i}: cumulative rollback')
+            if c['push_attempts']!=sum(c['push_'+k] for k in ('accepted','late','full','invalid','duplicate','stale','clock','other')) or c['dispatches']!=sum(c['dispatch_'+k] for k in ('valid','invalid','incomplete','late')):
+                errors.append(f'cycle{i}: periodic cause partition')
+            previous=records['CYCLE_PERIODIC'][i-1] if i else {}
+            deltas.append({k:c[k]-previous.get(k,0) for k in c.keys()-{'version','index','generation','irq','scope'}})
+    legacy=restart_observation(data,node)
+    if len(legacy['cycles'])!=2:errors.append('legacy cumulative cycle record coverage')
+    for i,(old,w) in enumerate(zip(legacy['cycles'],timing['records']['CYCLE_TIME'])):
+        if old['generation']!=w['generation'] or old['end_us']!=w['end_us'] or not w['start_us']<=old['origin_us']<=w['end_us']:
+            errors.append(f'cycle{i}: contradictory cumulative time/identity')
+        if i<len(timing['streams']):
+            rx=timing['streams'][i]['rx'];previous=legacy['cycles'][i-1] if i else {}
+            if any(old[k]-previous.get(k,0)!=rx[k] for k in ('accepted','delivered','cancel_before','cancel_after')) or old['received']-previous.get('received',0)>rx['delivered'] or old['consumed']-previous.get('consumed',0)>rx['consumed']:
+                errors.append(f'cycle{i}: cumulative/per-stream public ledger mismatch')
+    wire={k:legacy['checks'][k] for k in ('wire_restarts','response_before_start','stop_responses','one_native_lifecycle')}
+    if not all(wire.values()):errors.append('normal wire START/STOP responses/lifecycle incomplete')
+    samples=re.findall(rb'^\[AUDIOPCM\] CYCLE_SAMPLE cycle=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?$',data,re.M)
+    witnesses=len(samples)==data.count(b'[AUDIOPCM] CYCLE_SAMPLE ')==8
+    windows=timing['records']['CYCLE_TIME']
+    for i,w in enumerate(windows):
+        chosen=[s for s in samples if int(s[0])==i];seen=[]
+        witnesses &= len(chosen)==4 and w['period_us']==10000 and w['bytes']==1440
+        for s in chosen:
+            _,g,seq,frame=map(int,s[:4]);capture=int(s[5]);base=(0x8002 if node==1 else 0x1001)+(g-windows[0]['generation'])*4
+            pcm=b''.join(((base+frame*480+j)&0xffffff).to_bytes(3,'little') for j in range(480))
+            witnesses &= g==w['generation'] and seq<65536 and w['start_us']<=capture<=w['end_us'] and int(s[4],16)==zlib.crc32(pcm)
+            seen.append(frame)
+        witnesses &= len(set(seen))==4
+    if not witnesses:errors.append('per-stream selected formal PCM content witnesses')
+    tx=_row(data,'TX_LEDGER','generation valid submitted programmed returned cancelled expired security collected queued inflight done irq','PCM')
+    retired=_row(data,'SERVICE_CHANNEL_RETIRED','generation fault owner_fault native tx rx associated queued inflight term_failed rx_used txpd buffers irq','CTRL')
+    if not (tx and retired and tx['valid']==1 and 0<tx['generation']==retired['generation']<2**32 and
+        all(0<=tx[k]<2**64 for k in ('submitted','programmed','returned','cancelled','expired','security','collected')) and
+        tx['submitted']==tx['collected']==tx['returned']+tx['cancelled']+tx['expired']+tx['security'] and
+        all(tx[k]==0 for k in ('queued','inflight','done','irq')) and
+        all(retired[k]==0 for k in ('fault','owner_fault','native','tx','rx','associated','queued','inflight','term_failed','rx_used','txpd','buffers','irq'))):
+        errors.append('final actual native retirement/resource ledger')
+    if tx and len(records['CYCLE_TRANSPORT'])==2 and tx['submitted']!=sum(t['tx_accepted'] for t in records['CYCLE_TRANSPORT']):
+        errors.append('per-stream accepted TX does not match final native total')
+    if tx and len(records['CYCLE_NATIVE'])==2 and tx['generation']!=records['CYCLE_NATIVE'][0]['parent']:
+        errors.append('final TX parent differs from STOP snapshots')
+    return dict(version=1,scope='two secure timed streams: normal-wire, original identity and owned-resource observations only',
+        observation_pass=not errors,errors=errors,timing=timing,records=records,periodic_deltas=deltas,
+        wire_checks=wire,selected_pcm_witnesses=bool(witnesses),legacy_1s_plaintext_pass=legacy['pass'],
+        legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
+        child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
+
+
 if __name__=='__main__':
     import argparse
     import json
@@ -215,7 +318,16 @@ if __name__=='__main__':
     parser.add_argument('uart',type=Path,help='one selected boot/endpoint lifetime, raw UART bytes')
     parser.add_argument('--expected-cycles',type=int,required=True,choices=(1,2,3),help='from the actual build contract')
     parser.add_argument('--receive-budget',action='store_true',help='require per-stream completion-budget APP/return witnesses')
+    parser.add_argument('--cycle-semantics',type=int,choices=(1,2),default=1,help='explicit from paired build; v2 includes pending-START admission')
+    parser.add_argument('--timed-native-build',type=Path,help='explicit v1 paired build manifest for secure1440B/native ledgers')
+    parser.add_argument('--node',type=int,choices=(1,2))
     args=parser.parse_args()
-    result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget)
+    if args.timed_native_build:
+        from pcm_profile import campaign_profile
+        build=json.loads(args.timed_native_build.read_text());campaign_profile({'a':build,'b':dict(build)})
+        if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
+            parser.error('timed-native requires version1, two cycles and explicit node')
+        result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'])
+    else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     print(json.dumps(result,indent=2,sort_keys=True))
     raise SystemExit(0 if result['observation_pass'] else 1)

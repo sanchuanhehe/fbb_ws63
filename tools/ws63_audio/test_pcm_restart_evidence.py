@@ -1,8 +1,9 @@
 """Synthetic counterexamples, never a hardware acceptance claim."""
+import re
 import struct
 import unittest
 import zlib
-from pcm_restart_evidence import restart_observation,cycle_time_observation,_CYCLE_SCHEMAS
+from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,_CYCLE_SCHEMAS
 
 
 def trace(node):
@@ -128,3 +129,55 @@ class CycleTimeEvidence(unittest.TestCase):
         for count in (True,0,4,'2'):
             with self.assertRaises(ValueError):cycle_time_observation(data,count)
         with self.assertRaises(ValueError):cycle_time_observation(data,2,receive_budget=1)
+
+
+def timed_trace(node):
+    data=trace(node)
+    data=re.sub(rb'^\[AUDIOPCM\] CYCLE(?:_SAMPLE)? [^\n]*\n',b'',data,flags=re.M)
+    lines=[]
+    for c in range(2):
+        start=1000000+c*1000000;g=c+1;n=12*g;consumed=12 if c==0 else 20
+        lines.append(f'[AUDIOPCM] CYCLE index={c} generation={g} origin_us={start+5000} end_us={start+170000} submitted={n} received={n} consumed={consumed} tx_error={n} bad=0 duplicate=0 zero=0 skipped={c*4} rejected=0 accepted={n} delivered={n} cancel_before=0 cancel_after=0 tx_used=0 rx_used=0 credits=2 samples=4 irq=0')
+        for f in range(4):
+            base=(0x8002 if node==1 else 0x1001)+c*4
+            pcm=b''.join(((base+f*480+j)&0xffffff).to_bytes(3,'little') for j in range(480))
+            lines.append(f'[AUDIOPCM] CYCLE_SAMPLE cycle={c} generation={g} seq={f} frame={f} crc={zlib.crc32(pcm):08x} capture_us={start+10000*f+5000} irq=0')
+        lines.extend([
+            f'[AUDIOPCM] CYCLE_NATIVE version=1 index={c} parent=7 generation={g} result=0 native_epoch=3 rx_epoch={g} captured_us={start+170000} source_valid=1 source_counter={100+c*100} source_observed_us={start+100} source_after_us={start+3000} free=2 queued=0 inflight=0 done=0 paused=1 scope=paused-TX-archived-assembler-ISO-retained irq=0',
+            f'[AUDIOPCM] CYCLE_TRANSPORT version=1 index={c} generation={g} tx_attempts=12 tx_accepted=12 tx_rejected=0 rx_mapped_total={n} clock_errors_total=0 rx_accepted={n} rx_delivered={n} rx_expired=0 rx_cancelled=0 rx_epochs={g} scope=TX-stream-RX-parent-cumulative irq=0',
+            f'[AUDIOPCM] CYCLE_PERIODIC version=1 index={c} generation={g} push_attempts={n} push_accepted={n} push_late=0 push_full=0 push_invalid=0 push_duplicate=0 push_stale=0 push_clock=0 push_other=0 dispatches={n} dispatch_valid={g*8} dispatch_invalid=0 dispatch_incomplete=0 dispatch_late={g*4} scope=parent-archived-causes irq=0'])
+    data=data.replace(b'SERVICE_CHANNEL_RETIRED generation=1',b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=7 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0')
+    timed=cycle_time_trace().replace(b'bytes=320',b'bytes=1440')
+    for tag in _CYCLE_SCHEMAS:timed=timed.replace(tag.encode()+b' version=1',tag.encode()+b' version=2')
+    timed=timed.replace(b'generation=1 start_us=',b'generation=1 request_us=999900 start_us=').replace(
+        b'generation=2 start_us=',b'generation=2 request_us=1999900 start_us=').replace(
+        b'scope=accepted-START-to-completed-STOP-local',b'scope=accepted-request-to-completed-STOP-local')
+    data+=timed
+    data+=('\n'.join(lines)+'\n[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=24 programmed=24 returned=24 cancelled=0 expired=0 security=0 collected=24 queued=0 inflight=0 done=0 irq=0\n').encode()
+    return data
+
+
+class TimedRestartEvidence(unittest.TestCase):
+    fmt=dict(sample_rate_hz=48000,interval_us=10000,sdu_bytes=1440,bits=24,channels=1,signed_samples=1,little_endian=1)
+    def test_distinct_air_unknown_formal_content_and_expiry(self):
+        for node in (1,2):
+            r=timed_restart_observation(timed_trace(node),node,self.fmt)
+            self.assertTrue(r['observation_pass'],r['errors'])
+            self.assertFalse(r['full_acceptance']);self.assertFalse(r['legacy_1s_plaintext_pass'])
+            self.assertEqual(r['periodic_deltas'][1]['dispatch_late'],4)
+            self.assertEqual(r['timing']['streams'][1]['rx']['expire_after'],4)
+    def test_wrong_generation_counter_capacity_retirement_and_witness(self):
+        data=timed_trace(1)
+        for old,new in ((b'native_epoch=3 rx_epoch=2',b'native_epoch=4 rx_epoch=2'),
+            (b'rx_epoch=2 captured',b'rx_epoch=1 captured'),(b'source_counter=200',b'source_counter=100'),
+            (b'result=0 native_epoch',b'result=-5 native_epoch'),(b'free=2 queued=0',b'free=1 queued=0'),
+            (b'paused=1',b'paused=0'),(b'collected=24',b'collected=23'),(b'txpd=0',b'txpd=1'),
+            (b'push_attempts=24',b'push_attempts=12'),(b'tx_accepted=12',b'tx_accepted=11'),
+            (b'seq=0 frame=0',b'seq=0 frame=1'),(b'source_valid=1',b'source_valid=0'),
+            (b'captured_us=2170000',b'captured_us=2169999')):
+            self.assertFalse(timed_restart_observation(data.replace(old,new),1,self.fmt)['observation_pass'],(old,new))
+        for line in data.splitlines(True):
+            if b'CYCLE_NATIVE ' in line or b'CYCLE_TRANSPORT ' in line or b'CYCLE_PERIODIC ' in line:
+                self.assertFalse(timed_restart_observation(data+line,1,self.fmt)['observation_pass'])
+                self.assertFalse(timed_restart_observation(data.replace(line,b''),1,self.fmt)['observation_pass'])
+        with self.assertRaises(ValueError):timed_restart_observation(data,1,dict(self.fmt,bits=16))

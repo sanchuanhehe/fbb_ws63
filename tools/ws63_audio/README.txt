@@ -3903,3 +3903,31 @@ metadata pcm_cycle_time_version is typed and paired; missing old versions stay0.
 No flash, reset, USB, firmware parameter writes or device mutation. Does not
 validate native TX retirement/credit, normal wire exchange, RF causes or E2E.
 See docs/ws63_audio/timed-restart.md (per-START/STOP schema and remaining gates).
+
+Secure timed STOP/START candidate (explicit version1; cycle semantics2)
+--------------------------------------------------------------------
+Build adds --pcm-restart --pcm-timed-restart to the existing explicit secure
+1440B/service-timing/receive-budget/v3/source-budget+jobs configuration, with
+--pcm-duration-ms 3000 (per stream). All prerequisite/fault-mode checks remain;
+this does not enable timed recovery or reconfiguration. Duration/capture budget
+counts both source windows, not their measured spans. Build does not touch USB.
+
+New cycle semantics2 takes the public counter baseline after accepted START
+request, before backend execution; covers valid ingress while START is pending.
+request_us is a task observation after request return/snapshot, not an exact
+API linearization clock. start_us keeps the completed START-event observation.
+Old semantics1 and legacy restart checks remain readable/unchanged. New paired
+builds advertise2; mixed/boolean versions reject. To read a new legacy snapshot:
+  python3 tools/ws63_audio/pcm_restart_evidence.py UART.bin --expected-cycles 2 --cycle-semantics 2
+For the secure timed candidate, use its ACTUAL paired build contract:
+  python3 tools/ws63_audio/pcm_restart_evidence.py UART.bin --expected-cycles 2 --node 1 --timed-native-build artifacts/ws63-audio/BUILD/manifest.json
+Use node2 for the other application role. Input must already be one selected
+post-reset boot; keep full raw/reset receipts separately. The tool checks
+original native/RX identities, TX pause/take, cumulative periodic causes, normal
+wire START/STOP replies, selected per-stream formal PCM witnesses and final
+retirement ledger. Child-key install observations remain a separate result,
+not proof of air cipher/MIC, secure reuse, calibrated E2E or M4/M5 acceptance.
+Nonzero Host late/expiry/UNKNOWN and the original1s plaintext verdict remain
+reported; observation_pass is only scoped consistency, full_acceptance false.
+No flash/reset, native writes, ISR application work or radio parameter changes.
+See timed-restart.md for the START-ingress negative and hardware limitations.

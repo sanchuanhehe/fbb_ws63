@@ -1,0 +1,19 @@
+#ifndef WS63_STREAM_OBSERVATION_H
+#define WS63_STREAM_OBSERVATION_H
+#include "ws63_audio_periodic.h"
+#include "ws63_native_tx.h"
+/* Value-only STOP boundary. TX is paused/taken, assembler epochs archived;
+ * native ISO/RX remains installed. This does NOT claim ISR/RF quiescence,
+ * native descriptor release, a calibrated clock or a successful air outcome.
+ * RX counters are parent-owner cumulative; TX counters belong to this stream. */
+typedef struct {
+    uint64_t captured_us,source_observed_us,source_after_us,source_counter;
+    uint32_t parent,generation,native_epoch,rx_epoch;
+    uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped_total,clock_errors_total;
+    uint64_t rx_accepted,rx_delivered,rx_expired,rx_cancelled;
+    audio_periodic_causes causes;
+    ws63_native_tx_capacity capacity;
+    uint32_t rx_epochs;
+    uint8_t source_valid;
+} ws63_stopped_stream_observation;
+#endif

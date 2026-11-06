@@ -197,3 +197,10 @@ Host/clock/timing_specified仍UNKNOWN，未授予AUTO。最新安全边界是同
 结果在timed-restart.md的“按START/STOP冻结时间与原因账v1”节。仍先完成逐流正常协议
 启停硬件接入，再按证据优化并走正常协商更新/业务选择；未证明的H/E、校准E2E、安全/
 恢复/SLE/长测及原M0～M5/已批准stereo5ms≤30ms目标不因观察一致而完成。
+
+2026-11-07 接续92241bbf：READY/pending START的有效RX可早于成功START event，
+首帧负例复现旧cycle基线漏账（accepted0/delivered1）。现周期观察v2从公开请求接受后、
+backend worker前取基线；新增request_us的本任务观察，原start_us/event与source reference
+语义不变。显式v1/v2解析及paired拒绝保留历史，未修改RX准入/丢弃/r1/缓存。新暂停TX/
+归档装配器快照仍保留ISO/native RX，不称整个Controller静止；正常协议两流与角色交换
+继续作为后续硬件证据，见timed-restart.md“START准入边界v2”。H/E、物理E2E与AUTO未知。

@@ -2464,3 +2464,14 @@ v1原因/v2完成起算/v3剩余预算及FROM_COMPLETION影子接入，复用而
 交换，再接正常更新/在途资源/代次及业务选择；r1/2ms/60ms/无线/队列/credit不改。
 详timed-restart.md后续节；M0～M5、AUTO/4MHz/stereo5ms/30ms继续ACTIVE，不能将
 有限样本最大值签成H/E界，也不能拿观察窗口替代真实源时长。
+
+2026-11-07 接续92241bbf：正常加密定时两流候选明确version1，要求既有secure1440B/
+receive-budget/v3/source jobs及显式每流3000ms；旧未适配重启/恢复/重配置仍拒绝。
+新增Host STOP只读快照：TX暂停/实际take完且free2、装配器归档，保留ISO/native RX，
+最终释放另对账。补查复现READY/pending START已接受RX、完成event才取基线的漏账；
+新周期语义v2在公开START请求接受后/worker前取基线，记录请求返回观察，不替换完成/
+源生成时刻。旧v1结果/0接受1交付负例保留，正式两角色回归1接受1交付1取消/0消费。
+280/281 ASan+UBSan、116工具和两SDK r2通过，283源快照相同，manifest522/521全匹配；
+本软件阶段尚未新烧录。下一步以正常协调器/SSAP验证两流、正式callback/sink、native
+计数/epoch不回退、两角色和最终资源释放，不把model完成或观察对账当安全/E2E/M5通过。
+详timed-restart.md及timed-restart-native-evidence-20261107-r1；goal完整ACTIVE。

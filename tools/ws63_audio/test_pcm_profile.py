@@ -15,6 +15,41 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_builder_missing_dependencies_stops_before_work(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for flags in (['--pcm-timed-restart'],['--pcm-session','--pcm-secure','--pcm-restart']):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                    patch('sys.argv',['build_audio','unused']+flags),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:build_audio.main()
+                self.assertEqual(error.exception.code,2)
+                self.assertEqual(list(Path(tmp).iterdir()),[])
+    def test_timed_restart_explicit_dependencies_budget_and_old_rejection(self):
+        from test_service_timing_evidence import selected_build
+        from pcm_profile import service_timing_policy
+        b=dict(selected_build(),pcm_timed_restart_version=1,pcm_restart_experiment=True,pcm_cycle_time_version=2,
+            pcm_source_budget_experiment=True,pcm_source_jobs_audit=True,pcm_wake_budget_audit=True,
+            pcm_r1_failures_audit=True,pcm_relay_budget_audit=True,pcm_rx_notification_audit=True,pcm_rx_task_dispatch_version=1,
+            pcm_receive_budget_version=1,pcm_delivery_semantics_version=1,pcm_playout_tracking_experiment=False,
+            pcm_due_service_experiment=True,pcm_due_service_stage='entry',pcm_due_priority_version=1,
+            pcm_channel_due_version=1,pcm_controller_clock_capture_version=2,pcm_controller_clock_provider_version=1,
+            pcm_tx_rejection_semantics_version=1,pcm_late_complete_version=1,pcm_late_response_us=3000,
+            pcm_late_clock_error_us=0,pcm_service_duration_version=1,pcm_duration_explicit=True,
+            pcm_service_timing_policy=service_timing_policy(True))
+        self.assertEqual(campaign_profile({'a':b,'b':dict(b)}),(10000,1440,False))
+        self.assertEqual(capture_budget_ms({'a':b,'b':dict(b)}),21000)
+        for key,value in (('pcm_timed_restart_version',True),('pcm_timed_restart_version',0),
+                ('pcm_restart_experiment',False),('pcm_cycle_time_version',0),('pcm_duration_explicit',False),
+                ('pcm_cycle_time_version',1),
+                ('pcm_late_complete_version',0),('pcm_secure_experiment',False),('pcm_receive_budget_version',0),
+                ('pcm_service_timing_experiment',False),('pcm_recovery_experiment',True),
+                ('pcm_reconfigure_experiment',True),('pcm_stop_test_node',1)):
+            with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,**{key:value})})
+        old=dict(b,pcm_timed_restart_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'a':old,'b':dict(old)})
+
     def test_typed_paired_scope_and_legacy_missing_versions(self):
         old=dict(pcm_session_audit=True,pcm_restart_experiment=True)
         new=dict(old,pcm_cycle_time_version=1)

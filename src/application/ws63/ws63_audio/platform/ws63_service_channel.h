@@ -31,6 +31,7 @@ typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors;
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
+#include "ws63_stream_observation.h"
 #endif
 #if defined(WS63_AUDIO_PCM_DUE_GUARD_TRACE) && (!defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_AUDIO_PCM_DUE_PRIORITY))
 #error Due guard trace requires owned R1 snapshots, Host stages and held-RX guards
@@ -254,4 +255,9 @@ audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_
 audio_result ws63_service_channel_submit_origin(ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t generated_us,uint64_t deadline_us);
 audio_result ws63_service_channel_next_delivery(ws63_service_channel *,uint32_t,uint64_t *);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+/* Owner task, after completed STOP and before next media bind/START. Same
+ * stream only; output unchanged on failure. No retirement/resume side effect. */
+audio_result ws63_service_channel_stopped(ws63_service_channel *,uint32_t,ws63_stopped_stream_observation *);
+#endif
 #endif

@@ -1565,6 +1565,10 @@ audio_result audio_service_session_pcm_bind_context(uint32_t generation,const au
 { return ws63_service_channel_media_context(&channel,generation,cb,context); }
 audio_result audio_service_session_pcm_collect_tx(uint32_t generation,uint16_t *collected)
 { return ws63_service_channel_collect_tx(&channel,generation,collected); }
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+audio_result audio_service_session_pcm_stopped(uint32_t generation,ws63_stopped_stream_observation *out)
+{ return ws63_service_channel_stopped(&channel,generation,out); }
+#endif
 audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_t *due)
 {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING

@@ -142,11 +142,21 @@ def campaign_profile(expected,peer_reset=False):
     if time_version[0] and not all(b.get('pcm_session_audit') is True for b in expected.values()):
         raise ValueError('source/consume observations require formal PCM session')
     cycle_time=[b.get('pcm_cycle_time_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in cycle_time) or len(set(cycle_time))!=1 or
+    if (any(type(v) is not int or v not in (0,1,2) for v in cycle_time) or len(set(cycle_time))!=1 or
         cycle_time[0] and not all(b.get('pcm_session_audit') is True and
             (b.get('pcm_restart_experiment') is True or b.get('pcm_reconfigure_experiment') is True)
             for b in expected.values())):
         raise ValueError('matching typed cycle-time observations require explicit public multi-stream fixtures')
+    timed_restart=[b.get('pcm_timed_restart_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in timed_restart) or len(set(timed_restart))!=1:
+        raise ValueError('matching typed timed-restart revisions required')
+    if timed_restart[0] and not all(b.get('pcm_restart_experiment') is True and
+        b.get('pcm_secure_experiment') is True and b.get('pcm_service_timing_experiment') is True and
+        b.get('pcm_source_budget_experiment') is True and b.get('pcm_source_jobs_audit') is True and
+        b.get('pcm_receive_budget_version')==1 and b.get('pcm_late_complete_version')==1 and
+        b.get('pcm_cycle_time_version')==2 and b.get('pcm_duration_explicit') is True and
+        b.get('pcm_delivery_semantics_version')==1 for b in expected.values()):
+        raise ValueError('timed restart requires explicit secure timing/late/source and cycle observations')
     delivery=[b.get('pcm_delivery_semantics_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in delivery) or len(set(delivery))!=1:
         raise ValueError('matching typed periodic delivery semantics revision required')
@@ -392,8 +402,9 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('1440B session requires matching explicit format/pool/PSK4M/fresh-pair builds')
     if any(type(v) is not bool for v in security) or security[0]!=security[1]:
         raise ValueError('matching explicit PCM security profiles required')
-    if security[0] and (profile[2] or peer_reset or any(b.get(k) for b in expected.values()
-            for k in ('parent_auth_after_pcm_experiment','pcm_recovery_experiment','pcm_restart_experiment',
+    if security[0] and (profile[2] or peer_reset or
+        not timed_restart[0] and any(b.get('pcm_restart_experiment') for b in expected.values()) or any(b.get(k) for b in expected.values()
+            for k in ('parent_auth_after_pcm_experiment','pcm_recovery_experiment',
                       'pcm_reconfigure_experiment','pcm_period_switch_experiment','pcm_stop_test_node',
                       'pcm_media_loss_node','pcm_fail_acquisition','hci_fragment_probe'))):
         raise ValueError('secure candidate supports one10ms session without unimplemented fault/reuse modes')
@@ -436,7 +447,7 @@ def capture_budget_ms(expected):
         raise ValueError('per-stream duration and explicit policy must match on both boards')
     switching=boards[0].get('pcm_period_switch_experiment',False)
     if switching and durations[0]%20:raise ValueError('period-switch duration must be divisible by20ms')
-    return durations[0]*(3 if switching else 2 if reconfigure else 1)+15000
+    return durations[0]*(3 if switching else 2 if reconfigure or boards[0].get('pcm_timed_restart_version')==1 else 1)+15000
 
 
 def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False,margin_mode=None,service_timing=False):

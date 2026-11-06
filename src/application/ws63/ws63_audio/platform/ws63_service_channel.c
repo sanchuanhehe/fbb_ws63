@@ -547,6 +547,41 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 #endif
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t generation,
+    ws63_stopped_stream_observation *out)
+{
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    if(!context(s) || s->busy || s->rx.busy || s->timing.busy)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation || generation!=s->timing.source_generation)return AUDIO_E_STALE;
+    if(!s->bound || !s->ready || !s->tx_open || s->fault || s->closing)return AUDIO_E_STATE;
+    if(s->working || s->receiving || s->transmitting || s->owner->streaming ||
+       s->owner->queued || s->owner->inflight || s->rx.initialized || s->rx_epoch_active || s->rx.stats.used)
+        return AUDIO_E_BUSY;
+    audio_result r=ws63_native_tx_quiescent(s->native.handle,s->generation);
+    if(r!=AUDIO_OK)return r;
+    ws63_native_tx_capacity capacity;
+    r=ws63_native_tx_capacity_get(s->native.handle,s->generation,&capacity);
+    if(r!=AUDIO_OK)return r;
+    if(capacity.generation!=s->generation || !capacity.paused || capacity.free!=WS63_TX_CREDITS ||
+       capacity.queued || capacity.inflight || capacity.done)return AUDIO_E_BUSY;
+    uint64_t captured=uapi_tcxo_get_us();if(!captured)return AUDIO_E_DATA;
+    memset(out,0,sizeof(*out));out->captured_us=captured;
+    out->parent=s->generation;out->generation=generation;out->native_epoch=s->native.epoch;out->rx_epoch=s->rx_epoch;
+    out->tx_attempts=s->timing.tx_attempts;out->tx_accepted=s->timing.tx_accepted;out->tx_rejected=s->timing.tx_rejected;
+    out->rx_mapped_total=s->timing.rx_mapped;out->clock_errors_total=s->timing.clock_errors;
+    out->source_valid=s->timing.origin_valid;
+    if(out->source_valid) {
+        out->source_observed_us=s->timing.origin.observed_us;out->source_after_us=s->timing.origin.choice.after_us;
+        out->source_counter=s->timing.origin.choice.counter;
+    }
+    out->capacity=capacity;
+    out->rx_accepted=s->rx_totals.accepted;out->rx_delivered=s->rx_totals.delivered;
+    out->rx_expired=s->rx_totals.expired;out->rx_cancelled=s->rx_totals.cancelled;
+    out->causes=s->rx_totals.causes;out->rx_epochs=s->rx_totals.epochs;
+    return AUDIO_OK;
+}
+#endif
 static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline,int known)
 {
