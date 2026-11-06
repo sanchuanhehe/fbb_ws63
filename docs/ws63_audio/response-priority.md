@@ -108,3 +108,15 @@ wrapper0B，局部入口不能机械相加或替代ROM/IRQ/上下文全峰值。
 独立软件证明`response-priority-software-proof-20261106-r2.json`，完整哈希/源快照/工具/
 模型与文档索引在`response-priority-evidence-20261106-r1/index.json`，本地commit回执另存。
 本软件阶段没有烧录、复位或新硬件验收；实际仍旧11/25 G301/T305正常静止。
+
+### 正式采集前的campaign字段接续修正
+
+54caec1a提交后、首轮正式capture/reset前发现：control_campaign的显式expected字典尚未
+转抄`pcm_response_priority_version`，会把已选择的实验元数据丢掉。固件/创建策略不受影响，
+但不能让运行记录按旧默认解释。只补转抄，不从UART推断、修改固件/旧记录或放宽判据。
+新增测试执行实际main的manifest→expected→admission路径，用合成镜像/manifest并在
+admission中止；未导入/创建Session、没有设备能力。旧源码RED显示字段None（而非0），
+修正后旧缺省/显式0/1均传递且214项工具GREEN。真实配对校验和运行期priority核验仍独立。
+本修正不需重构建固件或重复主机C模型；54caec1a所有C/H/镜像和OFF字节对照证据仍有效。
+原RED/GREEN和工具/文档冻结到response-priority-campaign-evidence-20261106-r1，回执另存。
+此时应用区烧录已完成，正式新campaign尚未运行；不得当硬件通过。

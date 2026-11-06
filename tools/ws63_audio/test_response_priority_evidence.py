@@ -1,6 +1,11 @@
 """Creation-time scheduling candidate; synthetic evidence is never RTOS timing."""
 from pathlib import Path
 import unittest
+import ast
+import argparse
+import json
+import hashlib
+import tempfile
 import subprocess
 import sys
 from unittest.mock import patch
@@ -26,6 +31,31 @@ def raw():
 
 
 class ResponsePriority(unittest.TestCase):
+    def test_actual_campaign_projection_retains_policy_before_any_device_use(self):
+        # Execute the actual main up to admission with synthetic build files.
+        # No import/construction of Session and no device-capable globals.
+        from pcm_profile import source_lead
+        tree=ast.parse(Path(__file__).with_name('control_campaign.py').read_text())
+        entry=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='main')
+        class AdmissionReached(Exception):pass
+        with tempfile.TemporaryDirectory() as folder:
+            builds=[Path(folder)/str(n) for n in (1,2)]
+            for version in (None,0,1):
+                for n,b in enumerate(builds,1):
+                    b.mkdir(exist_ok=True);image=b'candidate'+bytes([n]);(b/'ws63-audio-sign.bin').write_bytes(image)
+                    m=dict(profile(),control_node=n,files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
+                    if version is None:m.pop('pcm_response_priority_version')
+                    else:m['pcm_response_priority_version']=version
+                    (b/'manifest.json').write_text(json.dumps(m))
+                def observe(expected,**kwargs):
+                    self.assertEqual([b.get('pcm_response_priority_version') for b in expected.values()],[version or 0]*2)
+                    raise AdmissionReached()
+                ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
+                    fault_reset_request=lambda *args:(None,None),campaign_profile=observe)
+                exec(compile(ast.Module(body=[entry],type_ignores=[]),'<actual-control-campaign-main>','exec'),ns)
+                argv=['campaign','fixture','--node1-build',str(builds[0]),'--node2-build',str(builds[1])]
+                with patch.object(sys,'argv',argv),self.assertRaises(AdmissionReached):ns['main']()
+
     def test_cli_refuses_incomplete_scope_before_build(self):
         tool=Path(__file__).with_name('build_audio.py')
         r=subprocess.run([sys.executable,str(tool),'unused-response-policy-test','--pcm-response-priority'],capture_output=True,text=True)

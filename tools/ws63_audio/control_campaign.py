@@ -164,6 +164,7 @@ def main():
                       'pcm_crypto_identity_cache_version':m.get('pcm_crypto_identity_cache_version',0),
                       'pcm_due_guard_trace_version':m.get('pcm_due_guard_trace_version',0),
                       'pcm_control_due_version':m.get('pcm_control_due_version',0),
+                      'pcm_response_priority_version':m.get('pcm_response_priority_version',0),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),
                       'pcm_1440_pool_experiment':m.get('pcm_1440_pool_experiment',False),
                       'pcm_1440_session_experiment':m.get('pcm_1440_session_experiment',False),
