@@ -126,6 +126,27 @@ uint32_t audio_backend_generation(audio_context *ctx);
  * a silence deadline. Select the earliest source/playout absolute deadline;
  * do not postpone it on unrelated wakes. Not a remote time or calibration. */
 audio_result audio_backend_next_playout(audio_context *,uint32_t generation,uint64_t *due_us);
+/* Private read-only timing snapshot, NOT permission to deliver a late SDU.
+ * Serialized owner task outside poll/callback/ISR, current RX handle(id2) and
+ * exact accepted schedule epoch required. No established/rebuffered timeline
+ * returns BUSY: never fabricate arrival+buffer. The frame must be strictly
+ * before its absolute play target after the caller's DECLARED response and
+ * clock budgets; these values do not certify a physical bound or WCET.
+ * No reservation/lease; caller must recheck identities, time, state and pool
+ * capacity before publishing. Old push/poll/drop/callback semantics unchanged.
+ * Output must not alias ctx and is untouched on failure. Local monotonic
+ * timestamps only; clock checks use the last poll/accepted-RX floor and do
+ * not turn this read-only query into a new clock calibration/tracker. */
+#define AUDIO_PLAYOUT_WINDOW_VERSION 1u
+typedef struct {
+    uint64_t observed_us,play_us,admit_before_us,slack_us;
+    uint32_t generation,schedule_epoch,mapping_sequence,response_us,clock_error_us;
+    uint16_t sequence;
+    uint8_t version;
+} audio_playout_window;
+audio_result audio_backend_playout_window(audio_context *,audio_stream_handle,
+    uint32_t schedule_epoch,uint16_t sequence,uint32_t response_us,uint32_t clock_error_us,
+    audio_playout_window *);
 /* Bounded first rejection of each reason during this core's lifetime. These
  * value-only historical samples survive STOP/rearm like the cumulative stats;
  * generation identifies the original stream, not the current active one.

@@ -1519,3 +1519,11 @@ credit。hook max26..27us、冻结0..18us是有扰动有限观察，源job仍114
 最大5987us不能升格planner Host界。正常24006退休UNCONFIRMED、资源0credit2与27
 Host late/191native错误/514回调超本地2ms分别保留；完整原始/哈希及阶段结果见
 periodic-identity-cost.md与periodic-identity-hardware-evidence-20261106-r1。
+
+2026-11-06 shared playout budget软件候选：复用receive-clock/slack、不加载荷池或静态
+workspace。两SDK组件SRAM输入156261/RW156233B保持，代码RO206317/206455B各+50B。
+实际ELF service入口384→400B（+16），begin48B、slack0B、所选OPEN2736B保持。
+新task query/纯window无生产调用者，最终ELF已GC；node1 .su入口112/16B只作将来接入
+参考，不算实际调用峰。264/265模型与53工具/两SDK不是硬件水位；未烧录/复位，不能
+挪用上一轮3988/8192作为新策略峰。接入真实owner后仍测8KiB/≤7KiB工程门槛，未知ROM/
+IRQ/context/安全异常边界保持。见receive-budget-timeline.md和playout-window软件索引。

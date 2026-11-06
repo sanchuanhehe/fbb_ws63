@@ -2291,3 +2291,15 @@ Host最高3988/8192、overflow0；当前G305/T301正常静止。源job超旧3ms1
 不重建已有时隙计算器，不挪r1或单换2ms常量，有限max不签Host/物理clock proof。
 正常AUTO的0x25/26协商/在途资源/新旧时间轴/失败回退、最终stereo5ms/30ms、安全/
 恢复/SLE/长测及完整M0～M5均继续ACTIVE，不以本正常释放关闭goal。
+
+2026-11-06 接续0612a861：复用receive-clock统一严格剩余播放预算，service最早完成
+包络与首帧/重新预缓冲使用同一D>H+E判定；负区间不转无符号、两个32位预算不溢出。
+私有task查询按当前RX代次/accepted epoch和原序号cursor计算排他准入时刻，不改时间轴/
+资源/credit，首帧无轴/失步/重缓冲/STOP拒绝查询。旧迟到/LOST/v2门控及无线参数不变。
+50000独立128位对照、301模型交叉边界，264/265 ASan+UBSan、53工具及两SDK/270源
+一致通过；静态SRAM不变、service入口栈+16B，未知ROM/IRQ仍不签上界。查询无生产
+调用者被GC，不能称新策略已安装。本轮无烧录/复位，两板仍14f4be922 G305/T301静止。
+下一步显式隔离/版本化地接入完整迟派发的剩余播放预算，保留协议超差与旧策略对照，
+负面与正式两板验证后再接业务planner/正常更新；不以模型补Host/clock proof或AUTO。
+详情receive-budget-timeline.md及playout-window-evidence-20261106-r1；原M0～M5与stereo
+5ms/30ms、安全/恢复/SLE/长测仍ACTIVE。

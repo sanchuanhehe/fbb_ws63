@@ -13,6 +13,22 @@ typedef struct {
     int32_t fraction;
     uint8_t valid;
 } audio_receive_clock;
+/* Shared strict budget: work plus declared conversion uncertainty must fit
+ * BEFORE the absolute play target. Equality is exhausted. Zero inputs are an
+ * explicit ideal/local model, not proof. Output unchanged on rejection. */
+audio_result audio_receive_response_slack(uint64_t available_us,uint32_t response_us,
+    uint32_t clock_error_us,uint64_t *slack_us);
+typedef struct {
+    uint64_t play_us,admit_before_us,slack_us;
+} audio_receive_window;
+/* Project a frame onto the EXISTING sequence/cursor axis, even if sink_poll
+ * has not caught up yet. Never rebase from arrival or completion. Half-range
+ * ambiguous/old sequences refuse; checked arithmetic never wraps local time.
+ * Value-only model: no pool/credit reservation, generation or epoch authority.
+ * Caller binds those identities atomically. Output unchanged on failure. */
+audio_result audio_receive_clock_window(uint16_t next_sequence,uint64_t next_due_us,
+    uint16_t sequence,uint32_t period_us,uint64_t now_us,uint32_t response_us,
+    uint32_t clock_error_us,audio_receive_window *);
 /* Validate every v2 frame before acquiring public storage. Unknown metadata
  * never falls back to arrival+buffer. Outputs/state unchanged on failure. */
 audio_result audio_receive_clock_check(const audio_receive_clock *,const audio_rx_info *,uint64_t now_us);

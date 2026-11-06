@@ -140,8 +140,126 @@ static void completion_capture(void)
         assembled.slots[0].ready && !assembled.slots[0].completion_valid && assembled.causes.push_clock==1);
     assert(audio_periodic_stop(&assembled)==AUDIO_OK && assembled.stats.cancelled==1);
 }
+static uint64_t window_rng=UINT64_C(0x418ea79c20b16d35);
+static uint64_t window_random(void)
+{
+    window_rng=window_rng*UINT64_C(6364136223846793005)+UINT64_C(1442695040888963407);
+    return window_rng;
+}
+static void strict_window_model(void)
+{
+    audio_receive_window out,before;memset(&before,0x5a,sizeof(before));out=before;
+    uint64_t slack=7;
+    assert(audio_receive_response_slack(0,0,0,&slack)==AUDIO_E_TIMEOUT && slack==7);
+    assert(audio_receive_response_slack(200,100,100,&slack)==AUDIO_E_TIMEOUT && slack==7);
+    assert(audio_receive_response_slack(201,100,100,&slack)==AUDIO_OK && slack==1);
+    assert(audio_receive_response_slack(UINT64_C(8589934590),UINT32_MAX,UINT32_MAX,&slack)==AUDIO_E_TIMEOUT && slack==1);
+    assert(audio_receive_response_slack(UINT64_C(8589934591),UINT32_MAX,UINT32_MAX,&slack)==AUDIO_OK && slack==1);
+    assert(audio_receive_response_slack(3,0,0,NULL)==AUDIO_E_ARGUMENT);
+    assert(audio_receive_clock_window(65535,2000000,0,10000,2008000,1000,999,&out)==AUDIO_OK &&
+        out.play_us==2010000 && out.admit_before_us==2008001 && out.slack_us==1);
+    out=before;
+    assert(audio_receive_clock_window(65535,2000000,0,10000,2008001,1000,999,&out)==AUDIO_E_TIMEOUT &&
+        !memcmp(&out,&before,sizeof(out)));
+    assert(audio_receive_clock_window(0,2000000,0,10000,2000000,0,0,&out)==AUDIO_E_TIMEOUT);
+    assert(audio_receive_clock_window(0,2000000,0,10000,2000001,0,0,&out)==AUDIO_E_TIMEOUT);
+    assert(audio_receive_clock_window(1,2000000,0,10000,1900000,0,0,&out)==AUDIO_E_STALE);
+    assert(audio_receive_clock_window(0,2000000,32768,10000,1900000,0,0,&out)==AUDIO_E_STALE);
+    assert(audio_receive_clock_window(0,UINT64_MAX-999,1,1000,1,0,0,&out)==AUDIO_E_RESOURCE);
+    assert(audio_receive_clock_window(0,2000000,0,999,1,0,0,&out)==AUDIO_E_ARGUMENT);
+    assert(audio_receive_clock_window(0,2000000,0,100001,1,0,0,&out)==AUDIO_E_ARGUMENT);
+    assert(audio_receive_clock_window(0,2000000,0,10000,1,0,0,NULL)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&out,&before,sizeof(out)));
+    /* Independent128bit oracle, including64bit local-clock edges,32bit budget
+     * sum overflow and16bit sequence wrap. No production helper in oracle. */
+    unsigned successful=0;
+    for(unsigned n=0;n<50000;n++) {
+        uint16_t next=(uint16_t)window_random(),seq=(uint16_t)window_random();
+        uint64_t due=window_random(),now=window_random();
+        uint32_t period=(uint32_t)(window_random()%99001u)+1000u;
+        uint32_t response=(uint32_t)window_random(),error=(uint32_t)window_random();
+        if(n%4u==0){due=UINT64_MAX-(n%100u);now=due-100000;}
+        if(n%4u==1){seq=(uint16_t)(next+n%17u);now=due>100000?due-100000:0;}
+        if(n%4u==2){response=n%1000u;error=n%100u;}
+        uint16_t steps=(uint16_t)(seq-next);
+        __uint128_t target=(__uint128_t)due+(__uint128_t)steps*period;
+        __uint128_t reserved=(__uint128_t)response+error;
+        audio_result expected=steps>=32768u?AUDIO_E_STALE:
+            target>UINT64_MAX?AUDIO_E_RESOURCE:target<=now || target-now<=reserved?AUDIO_E_TIMEOUT:AUDIO_OK;
+        out=before;
+        assert(audio_receive_clock_window(next,due,seq,period,now,response,error,&out)==expected);
+        if(expected==AUDIO_OK) {
+            ++successful;assert(out.play_us==(uint64_t)target &&
+                out.admit_before_us==(uint64_t)(target-reserved) && out.slack_us==(uint64_t)(target-now-reserved));
+        } else assert(!memcmp(&out,&before,sizeof(out)));
+    }
+    assert(successful>1000);
+}
+static void query_reject(fixture *f,audio_stream_handle h,uint32_t epoch,uint16_t seq,audio_result expected)
+{
+    audio_playout_window out,before;memset(&before,0x5a,sizeof(before));out=before;
+    audio_context old=f->core;
+    assert(audio_backend_playout_window(&f->core,h,epoch,seq,1000,100,&out)==expected);
+    assert(!memcmp(&out,&before,sizeof(out)) && !memcmp(&old,&f->core,sizeof(old)));
+}
+static void window_in_callback(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{
+    query_reject(u,h,3,i->sequence,AUDIO_E_CONTEXT);received(u,h,p,i);
+}
+static void owned_window_query(void)
+{
+    fixture f;init(&f,2);f.core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+    f.core.callbacks.receive=window_in_callback;start(&f,10000);audio_stream_handle h=rx_handle(&f);
+    query_reject(&f,h,3,65534,AUDIO_E_BUSY); /* no invented initial arrival+buffer */
+    uint8_t pcm[320]={0};audio_rx_info first=frame_info(65534,1000000,1008000);f.time=1010000;
+    assert(audio_backend_receive(&f.core,h,pcm,&first)==AUDIO_OK);
+    audio_playout_window w;audio_context old=f.core;
+    assert(audio_backend_playout_window(&f.core,h,3,65534,1000,100,&w)==AUDIO_OK &&
+        w.version==AUDIO_PLAYOUT_WINDOW_VERSION && w.generation==h.generation && w.sequence==65534 &&
+        w.schedule_epoch==3 && w.mapping_sequence==8 && w.observed_us==1010000 && w.play_us==1060000 &&
+        w.admit_before_us==1058900 && w.slack_us==48900 && w.response_us==1000 && w.clock_error_us==100);
+    assert(!memcmp(&old,&f.core,sizeof(old)));
+    query_reject(&f,(audio_stream_handle){h.generation+1,2},3,65534,AUDIO_E_STALE);
+    query_reject(&f,(audio_stream_handle){h.generation,1},3,65534,AUDIO_E_STALE);
+    query_reject(&f,h,4,65534,AUDIO_E_STALE);
+    f.irq=1;query_reject(&f,h,3,65534,AUDIO_E_CONTEXT);f.irq=0;
+    f.core.backend.capabilities^=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+    query_reject(&f,h,3,65534,AUDIO_E_UNSUPPORTED);
+    f.core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+    uint64_t saved=f.time;f.time=f.core.poll_time-1;
+    query_reject(&f,h,3,65534,AUDIO_E_DATA);f.time=saved;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.received==1);
+    f.time=1058899;assert(audio_backend_playout_window(&f.core,h,3,65534,1000,100,&w)==AUDIO_OK && w.slack_us==1);
+    f.time=1058900;query_reject(&f,h,3,65534,AUDIO_E_TIMEOUT);
+    f.time=1060000;query_reject(&f,h,3,65534,AUDIO_E_TIMEOUT);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==1);
+    query_reject(&f,h,3,65534,AUDIO_E_STALE);
+    /* Catch-up has not yet moved the cursor; a future frame keeps its own
+     * absolute target. The overdue predecessor cannot borrow its interval. */
+    f.time=1075000;query_reject(&f,h,3,65535,AUDIO_E_TIMEOUT);
+    assert(audio_backend_playout_window(&f.core,h,3,0,1000,100,&w)==AUDIO_OK && w.play_us==1080000 && w.slack_us==3900);
+    assert(f.core.next_sequence==65535 && f.core.next_playout==1070000);
+    assert(audio_backend_radio(&f.core,h.generation,1)==AUDIO_OK);
+    query_reject(&f,h,3,0,AUDIO_E_BUSY);
+    assert(audio_backend_radio(&f.core,h.generation,0)==AUDIO_OK);
+    query_reject(&f,h,3,0,AUDIO_E_BUSY);
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    audio_rx_info fresh=frame_info(200,1090000,1098000);fresh.delivery.projection.schedule_epoch=4;f.time=1100000;
+    assert(audio_backend_receive(&f.core,h,pcm,&fresh)==AUDIO_OK);
+    query_reject(&f,h,4,200,AUDIO_E_BUSY); /* still rebuffering */
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    f.time=1150000;assert(audio_poll(&f.core)==AUDIO_OK);
+    query_reject(&f,h,3,201,AUDIO_E_STALE);
+    assert(audio_backend_playout_window(&f.core,h,4,201,1000,100,&w)==AUDIO_OK && w.play_us==1160000);
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);query_reject(&f,h,4,201,AUDIO_E_BUSY);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.rx_used && f.core.stats.credits==2);
+    op(&f,AUDIO_START,NULL);audio_stream_handle next=rx_handle(&f);
+    query_reject(&f,h,4,201,AUDIO_E_STALE);query_reject(&f,next,4,201,AUDIO_E_BUSY);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+}
 int main(void)
 {
     core_budget_axis();callback_return_budget();clock_boundaries_and_drift();completion_capture();
+    strict_window_model();owned_window_query();
     puts("Receive-budget absolute axis MODEL PASS; Host arrival is not clock drift or a new buffer origin");return 0;
 }

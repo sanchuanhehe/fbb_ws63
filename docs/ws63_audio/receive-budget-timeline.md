@@ -198,3 +198,99 @@ signed SHA256 `2c925938214417cf4e38ff3a122d117ec4cc9c6b9738cb479b066b4332223922`
 其源码/工具/模型/SDK、原失败行、栈审计和独立哈希索引保存在
 artifacts/ws63-audio/preconstruct-reference-evidence-20261105-r1；提交号另存commit-receipt。
 后续先补实际生成首末及sink返回后的全帧本机统计，再构建成对候选验证交换失败与正式PCM。
+
+## 2026-11-06：统一剩余播放预算，先保留原迟到策略
+
+接续`0612a86197d2af82c0e25d82cec6c70bd91024e5`。原v1原因分账、v2有效完整重组
+括号及绝对播放轴已实现，未重复建立时隙计算器。最近14f4be922两板证据见
+periodic-identity-cost.md：完整Host迟派发27、原生错误191和有效回调超本地2ms514
+是不同证据。24006安全退休/资源0credit2不代表质量或时延通过。
+
+### 同一公式用于service模型和本机时间轴
+
+新增内部`audio_receive_response_slack`：令可用时长D、声明的处理预算H和时钟转换
+误差预算E，只有`D > uint64(H)+E`才有正余量；相等也拒绝。两个uint32预算之和用
+64位计算，不因溢出变成更小预算。0只表示显式理想/本地模型输入，不产生WCET或
+物理校准证明，也不补齐planner的SERVICE/clock proof。
+
+- `audio_iob_service_measure`继续按同一会话绝对轴的最早completion相位包络判断。
+  `D = completion_phase_min + receive_buffer`可能为负，先拒绝非正值再转无符号；
+  使用同一公式扣除delivery_response和clock_error，保留原PLAYOUT拒绝和事务性输出。
+  这与原代数判据等价，不把receive_buffer再作为交付后的整份sink等待。
+- `audio_receive_clock_begin`的首帧/失步后重新预缓冲也复用严格零额外预算判定，
+  目标仍是complete-before+B，不是应用到达+B。原时钟/metadata/overflow检查和先验证
+  后发布保留；本次不更改此策略的任何接受边界。
+- 新纯函数`audio_receive_clock_window`将指定序号映射到已有cursor：
+  `play = next_due + uint16(sequence-next_sequence)*P`。旧/半圈歧义序号拒绝；乘加
+  检查64位溢出。即使sink还没追赶，也只查询该序号原有机会，不移动cursor。
+  准入的排他边界是`admit_before = play-H-E`，查询时刻必须严格早于它。
+
+### 任务所有者的只读查询及边界
+
+私有backend新增`audio_backend_playout_window(ctx, rx_handle, schedule_epoch,
+sequence, response_us, clock_error_us, out)`，输出独立`audio_playout_window` v1：
+observed/play/admit-before/slack、generation、schedule epoch、mapping sequence、
+序号和声明预算。它不是`audio_rx_info.delivery`新版本，旧v2/`reference_us`语义不变，
+没有新的线上参数或能力位。
+
+查询在同一core锁下核对当前RX句柄/会话代次、已接受schedule epoch、实际状态和时钟
+floor，再使用已有序号/播放cursor。任务外、poll/应用回调重入拒绝；STOP、失步、
+待同步事件或重新预缓冲期间不提供窗口；无已建立时间轴返回BUSY，不能凭查询制造
+首帧arrival+B。旧代次/epoch/已播放序号不能取得新会话窗口。时钟检查使用最后poll/
+已接受RX的floor；查询不记住前一次查询时钟，更不构成新的时钟跟踪或物理校准。
+
+输出失败不变，查询不申请/借用载荷、不改池、credit、状态或cursor，也不是资源租约。
+成功只表明该条件模型下的剩余时间，不能据此绕过push门槛、正式RX门控、PCM有效性、
+容量、security/父连接、accepted transaction或原native所有权检查。未来使用者必须在
+发布前重新核对完整协议身份/时间/资源，不能把快照当成跨回调持久授权。
+
+### 软件验证及实际安装范围
+
+新边界复用`test_receive_budget`和`test_iob_service`，未新增重复工具：
+
+- 50000组固定种子、独立128位oracle对照，覆盖16位序号回绕、半圈歧义、已过期限、
+  64位绝对时间溢出、两个32位预算求和和输出失败不变；另有明确边界前1us/恰好边界/
+  边界后1us、0与非法周期。它不模拟真实TCXO校准。
+- 301组service最早完成包络与绝对播放窗口交叉检查，包括负/零可用时长及恰好耗尽。
+- 实际core查询模型覆盖无anchor、错误handle/代次/epoch、ISR/正式回调重入、过期前驱
+  与未来帧、尚未追赶的sink、radio loss/restore与重新预缓冲、STOP/START的新旧事件，
+  核查context/池/credit完全不变及最终资源清空。既有慢回调/连续迟到/取消模型继续运行。
+- 最终普通池`playout-window-model-20261106-r2`264/264，大池`playout-window-pool-
+  20261106-r1`265/265，ASan+UBSan通过。早期model r1只差随后补充的header契约注释，
+  不作为最终270份C/H逐字节一致证据。工具日志`playout-window-tools-20261106-r1.log`
+  为53项通过；不是硬件/空口或新的安全负面验收。
+- 两节点`build-playout-window-node{1,2}-20261106-r1`SDK构建成功，清单509/502项SHA
+  全匹配，最终两模型/两SDK各270份C/H及host/component CMake与当前完全一致。
+  node1 signed SHA256为`ec639bb2fa28696c8ded0f9619b73e3ce80641d566a803f78f1a4f1298263460`，
+  node2为`cb8867536bcec8a89dcae9894a7604fd4011ffde6a7c57c4f84db2df58fe5731`。
+  两端实际ELF FUNC内`audio_iob_service_measure`调用共享slack，first-anchor检查由编译器
+  内联严格判定。尚无生产调用者的window query被GC，最终ELF不含这两个查询函数；
+  不把模型中的调用当真实固件已执行，更不能声称迟帧可用策略已安装。
+- 组件静态SRAM输入156261/RW156233B不变；非SRAM代码RO206317/206455B，较14f4
+  各+50B。实际service入口栈384→400B、begin48B保持、slack0B，所选OPEN2736B保持。
+  node1编译器报告未链接的query112B、纯window16B，只是入口报告，不是完整调用峰。
+  ROM/间接调用/IRQ/context/其它异常不在此界内；8KiB/≤7KiB仍需实际策略接入后测量。
+
+本里程碑**未烧录、未复位**。两板仍为14f4be922的G305/T301正常静止；旧两轮PHY用
+当前工具重放与原JSON一致。旧`push now>=target`拒绝、完整帧`now>=target+2000`输出
+LOST、v2拒绝HOST_LATE/超cutoff metadata、公开正式回调及绝对sink执行规则全部保持。
+没有把2ms改成另一常数、移动r1或准许过期帧挤占后续播放。
+
+下一步在此预算接口上设计**显式隔离**的完整迟派发策略：必须保留协议超差、完整状态
+及独立原因；超播放预算不得交付、不能在每帧到达后重置时间轴。先完成相应版本化、
+check→publish间钟推进/慢回调/资源满/新旧代次负面，再接真实owner调用和两板交替对照。
+Host/时钟可靠上界仍UNKNOWN，AUTO正常0x25/26协商、生效/回退及M0～M5全部未完成。
+
+复现（编译与只读审计，不访问设备）：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_WINDOW_MODEL --sanitize
+python3 tools/ws63_audio/test_host.py NEW_WINDOW_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit test_service_timing_evidence test_stack_audit
+python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_STACK
+```
+
+精确SDK argv/cwd、ELF/map/签名固件与SHA、.su、实际FUNC/call、全部中间模型/源快照、
+主机/工具输出及独立证明`playout-window-software-proof-20261106-r1.json`均在artifacts。
+统一索引`playout-window-evidence-20261106-r1/index.json`，提交号另见同目录commit-receipt；
+源码/测试/说明按本地小里程碑提交，原无关.gitignore和tools/iso_probe文件未混入。

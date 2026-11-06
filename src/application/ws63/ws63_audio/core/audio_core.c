@@ -759,6 +759,34 @@ audio_result audio_backend_next_playout(audio_context *c,uint32_t generation,uin
     unlock(c,k);return r;
 }
 
+audio_result audio_backend_playout_window(audio_context *c,audio_stream_handle stream,
+    uint32_t epoch,uint16_t sequence,uint32_t response,uint32_t error,audio_playout_window *out)
+{
+    if(!c || !out || !stream.generation || !epoch)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->polling)r=AUDIO_E_CONTEXT;
+    else if(stream.generation!=c->generation || stream.id!=2)r=AUDIO_E_STALE;
+    else if(!(c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT))r=AUDIO_E_UNSUPPORTED;
+    else if(c->backend_fault)r=AUDIO_E_STATE;
+    else if(c->state!=AUDIO_STREAMING || c->radio_lost || c->sync_notice_loss ||
+            c->sync_notice_restore || c->rebuffering || !c->have_playout || !c->receive_clock.valid)
+        r=AUDIO_E_BUSY;
+    else if(epoch!=c->receive_clock.schedule_epoch)r=AUDIO_E_STALE;
+    uint64_t observed=0;audio_receive_window window;
+    if(r==AUDIO_OK) {
+        observed=now(c);
+        if(!observed || observed<c->poll_time || observed<c->last_rx_us)r=AUDIO_E_DATA;
+        else r=audio_receive_clock_window(c->next_sequence,c->next_playout,sequence,
+            c->format.interval_us,observed,response,error,&window);
+    }
+    if(r==AUDIO_OK)*out=(audio_playout_window){.observed_us=observed,.play_us=window.play_us,
+        .admit_before_us=window.admit_before_us,.slack_us=window.slack_us,
+        .generation=c->generation,.schedule_epoch=epoch,.mapping_sequence=c->receive_clock.mapping_sequence,
+        .response_us=response,.clock_error_us=error,.sequence=sequence,.version=AUDIO_PLAYOUT_WINDOW_VERSION};
+    unlock(c,k);return r;
+}
+
 audio_result audio_backend_playout_sample(audio_context *c,unsigned reason,audio_playout_reject_sample *out)
 {
     if(!c || !out || reason>=AUDIO_PLAYOUT_REJECT_COUNT)return AUDIO_E_ARGUMENT;

@@ -1,5 +1,6 @@
 #include "audio_iob_service.h"
 #include "audio_iob_budget.h"
+#include "audio_receive_clock.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -94,6 +95,20 @@ static void completion_axis(void)
      * startup admission. A future frame cannot slide the whole absolute axis. */
     r.direction[0].receive_buffer_us=9950;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_PLAYOUT,0);
     r.direction[0].receive_buffer_us=9951;assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    /* The business/service envelope and actual cursor query share strict
+     * reserve semantics. Negative/zero relative intervals must not wrap and
+     * equality cannot be made feasible by rebasing the frame's play target. */
+    for(uint32_t buffer=9700;buffer<=10000;buffer++) {
+        r.direction[0].receive_buffer_us=buffer;audio_iob_service_error error;
+        audio_receive_window window;
+        audio_result result=audio_iob_service_measure(&r,&out,&error);
+        uint64_t play=UINT64_C(1008000)+buffer-9750u;
+        audio_result observed=audio_receive_clock_window(65535,play,65535,5000,1008000,100,100,&window);
+        assert(result==observed);
+        if(buffer<=9950)assert(result==AUDIO_E_TIMEOUT && error.reason==AUDIO_SERVICE_PLAYOUT && !error.direction);
+        else assert(result==AUDIO_OK && window.slack_us==buffer-9950u);
+    }
+    r.direction[0].receive_buffer_us=9951;
     r.direction[0].sink_delay_us=1;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);
     r.direction[0].sink_delay_us=0;r.direction[0].timing_specified=16;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);
     r=request(&w);r.direction[0].receive_buffer_us=1;reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0);

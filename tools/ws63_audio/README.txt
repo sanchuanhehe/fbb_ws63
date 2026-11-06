@@ -3714,3 +3714,16 @@ Response-priority scheduling experiment (default OFF):
   reset or change priority. build_audio.py builds only. Firmware deployment and
   control_campaign.py reset/experiment still use the separate documented tools.
   See docs/ws63_audio/response-priority.md for evidence and reproduction.
+
+Remaining-playback budget models (no device access)
+--------------------------------------------------
+test_host.py NEW_NAME --sanitize [--pool-1440] compiles the existing
+test_receive_budget/test_iob_service suites: strict reserve/equality, absolute
+sequence windows, generation/epoch/STOP/radio/rebuffer/reentry and unchanged
+ownership;50000 independent128bit vectors and301 service/cursor boundaries.
+Dependencies: Python3, CMake, clang/ASan/UBSan. Inputs are checked-in C/H and SDK
+headers; outputs/source/commands/tests.xml stay under ignored artifacts.
+The private audio_backend_playout_window snapshot has no production consumer
+yet and grants no lease or late-delivery permission. No new tool/CLI or paired
+firmware policy flag is introduced; existing drop rules and acceptance stand.
+See docs/ws63_audio/receive-budget-timeline.md for semantic and evidence scope.

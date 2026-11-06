@@ -1,5 +1,6 @@
 #include "audio_iob_service.h"
 #include "audio_iob_budget.h"
+#include "audio_receive_clock.h"
 #include <string.h>
 
 static audio_result reject(audio_iob_service_error *error,audio_iob_service_reason reason,
@@ -117,10 +118,15 @@ audio_result audio_iob_service_measure(const audio_iob_service_request *r,
             audio_iob_sdu_service f;frame(r,b,d,s,latest,&f);
             if(f.radio_end_us+p->host_bound_us+p->clock_error_us>f.delivery_us)
                 return reject(error,AUDIO_SERVICE_DELIVERY,d,s,AUDIO_E_TIMEOUT);
-            if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION &&
-               f.delivery_us+p->delivery_response_us+p->clock_error_us>=
-                   f.delivery_us+earliest+p->receive_buffer_us)
-                return reject(error,AUDIO_SERVICE_PLAYOUT,d,s,AUDIO_E_TIMEOUT);
+            if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION) {
+                /* Same strict response budget as the task-owned absolute
+                 * cursor query. earliest is relative to delivery, possibly
+                 * negative; never narrow a negative interval to uint64. */
+                int64_t available=earliest+p->receive_buffer_us;uint64_t slack=0;
+                if(available<=0 || audio_receive_response_slack((uint64_t)available,
+                   p->delivery_response_us,p->clock_error_us,&slack)!=AUDIO_OK)
+                    return reject(error,AUDIO_SERVICE_PLAYOUT,d,s,AUDIO_E_TIMEOUT);
+            }
             if(f.consume_us<f.ready_earliest_us || f.ready_to_consume_bound_us>p->deadline_us)
                 return reject(error,AUDIO_SERVICE_DEADLINE,d,s,AUDIO_E_TIMEOUT);
             if(f.ready_to_consume_bound_us>maximum[d])maximum[d]=f.ready_to_consume_bound_us;

@@ -1,5 +1,30 @@
 #include "audio_receive_clock.h"
 
+audio_result audio_receive_response_slack(uint64_t available,uint32_t response,
+    uint32_t error,uint64_t *slack)
+{
+    if(!slack)return AUDIO_E_ARGUMENT;
+    uint64_t reserved=(uint64_t)response+error;
+    if(available<=reserved)return AUDIO_E_TIMEOUT;
+    *slack=available-reserved;return AUDIO_OK;
+}
+audio_result audio_receive_clock_window(uint16_t next,uint64_t due,uint16_t seq,
+    uint32_t period,uint64_t now,uint32_t response,uint32_t error,audio_receive_window *out)
+{
+    if(!out || !due || period<1000u || period>100000u)return AUDIO_E_ARGUMENT;
+    uint16_t ahead=(uint16_t)(seq-next);
+    if(ahead>=32768u)return AUDIO_E_STALE;
+    uint64_t offset=(uint64_t)ahead*period;
+    if(offset>UINT64_MAX-due)return AUDIO_E_RESOURCE;
+    uint64_t target=due+offset,slack=0;
+    if(target<=now)return AUDIO_E_TIMEOUT;
+    audio_result r=audio_receive_response_slack(target-now,response,error,&slack);
+    if(r!=AUDIO_OK)return r;
+    *out=(audio_receive_window){.play_us=target,
+        .admit_before_us=target-((uint64_t)response+error),.slack_us=slack};
+    return AUDIO_OK;
+}
+
 audio_result audio_receive_clock_check(const audio_receive_clock *c,const audio_rx_info *info,uint64_t now)
 {
     if(!c || !info)return AUDIO_E_ARGUMENT;
@@ -24,7 +49,9 @@ audio_result audio_receive_clock_begin(audio_receive_clock *c,const audio_rx_inf
     const audio_rx_delivery *d=&info->delivery;
     if(d->complete_before_us>UINT64_MAX-d->receive_buffer_us)return AUDIO_E_RESOURCE;
     uint64_t target=d->complete_before_us+d->receive_buffer_us;
-    if(target<=now || target<d->projection.latest_us)return AUDIO_E_TIMEOUT;
+    uint64_t slack=0;
+    if(target<now || target<d->projection.latest_us ||
+       audio_receive_response_slack(target-now,0,0,&slack)!=AUDIO_OK)return AUDIO_E_TIMEOUT;
     if(target>UINT64_MAX-period)return AUDIO_E_RESOURCE;
     /* Infallible publication after every check, no large transactional copy. */
     c->protocol_to_play_us=target-d->projection.latest_us;c->last_target_us=d->projection.latest_us;
