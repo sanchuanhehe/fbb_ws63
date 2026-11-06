@@ -1442,3 +1442,10 @@ OPEN选定2736不变，live入口64、installed_identity叶函数16、旧identit
 不能机械相加成完整峰值，ROM/IRQ/context及全部安全异常路径仍不完整。257/258模型、
 218工具和四SDK/OFF字节等价是软件证据，新镜像尚未硬件测栈；8KiB/≤7KiB工程门槛
 保持，详crypto-identity-cache.md及软件索引。
+
+2026-11-06 0586faf5 cache候选两映射硬件：实际源各约60s，正常HOST_STACK peak依次
+3416/3416/3416/3780B，size8192、overflow0；正常阶段观测满足≤7KiB工程门槛，不是
+异常/安全负面/IRQ/ROM/context全峰值。静态152813/RW152785、OPEN所选2736分账。
+488个source job超旧3ms、max5618us仍不签Host时限；cache命中93953不等于耗时上界。
+所选正常轮资源0/credit2，复位前错误前缀保留但不算故障恢复完成；详cache文档硬件节
+及crypto-cache-hardware-evidence-20261106-r1，安全/恢复/SLE/长测保持未完成。

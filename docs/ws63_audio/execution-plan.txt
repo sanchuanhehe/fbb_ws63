@@ -1,3 +1,16 @@
+2026-11-06 0586faf5 cache候选两映射完成：实际约60s源、观察100.061/100.025s。
+93953个task/ISR live检查全命中，安装/清除各1/owner、miss/reject/live失败0；代码/ELF/
+模型和实际计数支持消除重复编码，不等同安全/空口成功。正式23885/消费23867、内容/
+重复/乱序/ISR回调错0、24007安全退休仍UNCONFIRMED、正常资源0/credit2。
+仍有完整Host late22、回调超本地目标369、原生错93/补零114、488个source job超旧3ms
+（max5618us）。两映射差异明显，较阶段版不能泛称质量改善，不晋升默认OFF。
+8个保留失败覆盖before-source/entry/after-source，仍需拆分内部检查与IRQ/调度等待。
+首轮G305 raw字节101的FAIL在reset808/boot1666前，原样保留；既有选择规则未改，
+选定启动均无控制异常；不据重启后资源归零算此前缀故障恢复通过。Host peak3780/8192
+非全路径界，无物理/LA/100或30ms验收。详crypto-identity-cache.md硬件节/硬件索引。
+当前G301/T305为cache候选且正常静止，继续可靠预算/planner正常更新回退、多SDU、
+安全恢复/普通SLE及长测；M0～M5/stereo5ms/30ms/AUTO继续ACTIVE。
+
 2026-11-06 接续44478622：默认OFF --pcm-crypto-identity-cache，冷构造仍独立校验/
 编码type1身份，绑定父代次/事务/ID的私有缓存；live保留实时auth/cipher/env/SED校验，
 失效/退休清除，非claim ID仍旧冷错误路径。实际旧ELF及四组task/ISR调用计数支持重复

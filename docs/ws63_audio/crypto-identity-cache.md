@@ -102,3 +102,94 @@ crypto-identity-cache-evidence-20261106-r1索引，receipt逐文件关联本地�
 当前仍为74bdd459 G301/T305且正常静止，尚未部署cache。后续两映射独立记录cache与旧
 live检查分区、正式PCM、迟交付、source job/消费、TX退休、credit和回收；没有命中率替代
 安全或无线成功。硬件负面、完整恢复/SLE/正常更新/AUTO/长测及M0～M5仍未完成。
+
+## 0586faf5 两板硬件结果：机制成立，整体预算仍未通过
+
+随后使用上述最终ON镜像，先G305/T301再G301/T305，四次应用烧录/reset exit0及signed
+哈希匹配。源码0586faf5111ce0b4f3d6c653dcc674a22c871e5f。原始目录为
+artifacts/ws63-audio/control-crypto-cache-{g305,g301}-20261106-r1及四个
+flash-crypto-cache-{g305,g301}-{23121301,23121305}-20261106-r1。
+保持原无线/源/r1/2ms、60ms缓存及100ms期限，没有增加队列或改TX结果。
+
+| 接收角色/板号 | 本板源实际跨度us | 正式RX | 数字消费 | 原生错误描述符 | 完整Host late | 补零 | 回调≥目标+2ms | source job>旧3ms / max us | Host peak B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 59990154 | 5992 | 5987 | 2 | 6 | 8 | 114 | 322 / 3479 | 3416 |
+| T301 | 60030304 | 5998 | 5994 | 2 | 0 | 2 | 41 | 0 / 2990 | 3416 |
+| G301 | 59990052 | 5942 | 5937 | 58 | 0 | 57 | 20 | 129 / 4003 | 3416 |
+| T305 | 60019426 | 5953 | 5949 | 31 | 16 | 47 | 194 | 37 / 5618 | 3780 |
+
+观察窗口100.060582/100.025199s，实际源跨度约60s，不能把观察时间计作连续PCM时间。
+正式23885帧（34394400B有效PCM）、数字消费23867帧（34368480B），差18为STOP后
+cancel_after（5/4/5/4），公开expire_before/after均0。正式应用内容错误计数、重复/乱序、
+原生/公开溢出和ISR应用回调错误0；补零114次不算成功收到。全会话有效RX/对端native
+提交分别99.800133%、99.966667%、98.983841%、99.216667%，包括启动/STOP尾部，
+不是稳态按期限交付率，不能将其中一项短测>99.9%当M5通过。
+
+每个parent/child生命周期cache installed=clears=1，四组hits分别23245/24043/23263/23402，
+合计93953；misses/rejected均0，和原task+ISR检查计数逐组相等。原任务检查45826次、
+ISR检查48127次，live_failures/首次错误/饱和0，parent/child保护均0xf00。结合模型及真实
+ELF快/冷分支证据，可以确认这些匹配调用使用缓存而没有重新编码；不能把hit解释成安全
+认证、成功发包、对端应用交付或测得的时间收益。当前候选尚未重新执行硬件错误密钥、
+rekey、MIC/异常恢复完整测试，旧结果与模型不替代它们。
+
+24007次native提交/装载/退休/Host收集全部对账且仍UNCONFIRMED；实际TERM ACK，
+所有队列/描述符/缓冲及公开池归零、credit2。所选正常轮无控制FAIL/异常，实际Host水位
+max3780/8192、overflow0，满足当前≤7KiB工程余量，不是所有IRQ/ROM/安全异常路径上界。
+静态152813B与任务栈/EM另账，OPEN选定2736保持；不能从新水位变化反推某个callee深度。
+
+### 原始失败前缀与正式启动选择
+
+首轮G305完整UART中保留一条service_channel_poll=-3，字节101；它早于本次记录的reset
+边界808和唯一正式PCM启动1666，属于复位前前缀。本轮初看完整日志时曾将其误认为新轮
+结束错误，随后按既有campaign_boot_epoch/child_epoch规则和哈希更正，没有修改判据或
+为通过而删除数据。所选启动中没有该错误，其余三组也无选定启动控制异常。
+crypto-cache-reset-prefix-20261106-r1.json及crypto-cache-selected-boots-20261106-r1.json
+保留raw/selected哈希、reset/boot边界和所有原始FAIL位置。此前缀是未受控的故障信息，
+不能凭随后重启后资源归零宣称它已完成安全异常回收或自动恢复；仍保留调查边界。
+
+原control-result仍为FAIL/analysis_supported=false（旧LE16聚合工具不覆盖LE24），没有
+改成通过。旧layered的unfragmented clean及formal_content_clean在G305/G301/T305仍为
+false（完整过期或装配器STOP取消），T301为true。独立crypto-cache-accounting验证
+accepted=valid+expired+STOP cancelled以及公开交付/消费分区，不将账相符改名为质量通过。
+
+### 对照与尚未解决的时间预算
+
+和74bdd459两组有限观测比较：
+
+| 项目 | 阶段对照 | 加cache候选 |
+|---|---:|---:|
+| 正式RX / 数字消费 | 23801 / 23783 | 23885 / 23867 |
+| 原生错误描述符 | 189 | 93 |
+| 完整Host late SDU | 9 | 22 |
+| 正式回调超本地目标 | 246 | 369 |
+| 补零 | 198 | 114 |
+| source job超旧3ms / max us | 561 / 5562 | 488 / 5618 |
+
+两种映射差异不能被合计掩盖：G305/T301原生错误109→4、Host late2→6；G301/T305
+原生错误80→89、Host late7→16。没有交替重复A/B及固定空口/时序条件，不能把一轮的
+原生错误减少或总有效帧增加直接归因于cache，亦不宣布整体性能改善。删除重复计算的
+机制有代码/实际调用证据，Host预算、可靠性及入场等待仍需独立修复。候选继续默认OFF。
+
+原周期判定相对本地执行目标min/max为0/2318、216/1928、17/1890、3/2646us；正式应用
+入口分别312/2711、521/2221、435/2346、384/2303us。369次正式回调超目标与22个完整
+迟判定SDU分别保留，不把Host问题推为空口丢失；93个描述符错误、114次补零也不可简单
+相加为同一个包数。source job最长5618us表明原3ms声明仍无效，不据有限最大值签planner
+的Host/WCET上界，也没有为开启AUTO而放宽业务拒绝条件。
+
+首4失败容量保留G305四个before-source、T305两个after-source及两个entry，共8个样本，
+其余14个未捕获，不外推分布。before-source边界至失败分别1495/229/1428/1489us，
+相对目标开始于598/1976/637/554us；仍有在窗口内开始、随后跨截止期的路径。T305两个
+entry分别开始已晚1807/1733us，后续242/285us跨门槛；两个after-source开始已晚1778/
+1965us，后续237/227us跨门槛。均包含抢占/IRQ/内部检查，既不能据此说所有检查只需
+约230us，也不能把1.49ms完全归因某个函数或TX。下一步在同一守卫路径拆分查询、
+控制/安全/radio/周期执行与中断/调度等待，继续业务预算及正常协商/更新，不移动r1救数。
+
+接收软件完整至数字消费判定观测约57.619～62.366ms，仍LOCAL/reference0、
+physical_bound_verified0；不是跨端生成至消费。未操作GPIO/分析仪，无校准E2E/100ms或
+批准30ms通过，无真实音频HAL验收。正常停止与cache擦除不替代异常回收、1000次启停、
+100次故障恢复、完整普通SLE及1h/24h长测，M0～M5保持ACTIVE。
+
+独立结果为crypto-cache-hardware-summary/frontier/accounting/comparison/selected-boots的
+20261106-r1.json及每轮phy/business-review/kernel-context/runtime-budget与四种接收时间
+分析。原始UART、命令、ELF/固件及哈希冻结在crypto-cache-hardware-evidence-20261106-r1，
+receipt关联本地文档提交。当前G301=node1/T305=node2为0586faf5候选，正常静止。
