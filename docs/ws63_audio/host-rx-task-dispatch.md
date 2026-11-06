@@ -154,3 +154,83 @@ host CMake和device component.cmake一致，四个旧PHY重放不变。OFF逐字
 前沿不变；code/RO201712/201834B，非全栈或全机RAM预算。软件源、RED、绿测、构建、
 哈希与重现命令冻结在 `rx-task-sync-evidence-20261106-r1`，receipt关联修正提交。
 新r2候选仍未烧录；旧r1也从未进行硬件PCM测试，不借用模型或旧切换观测结果为其验收。
+
+## 1fa5bd63 r2 两板硬件结果：保留为隔离候选
+
+上述“未烧录”为软件提交时的历史状态。此后仅烧录修正后的r2，源码
+`1fa5bd6392d8ff381d7bdd503cf74254a7481038`；先G305/T301，再G301/T305。
+四次烧录核对上述完整signed哈希；07bf的r1从未用于硬件PCM验收。
+仍为加密4MHz、1440B/10ms mono、60ms缓存/100ms期限、原2ms cutoff；没有schedule
+observer，没有修改A/R/FT/G/P、源/播放轴、无线槽或credit。
+
+原始目录均在 `artifacts/ws63-audio/`：
+
+- `control-rx-task-g305-20261106-r1`，观察100.022896s。
+- `control-rx-task-g301-20261106-r1`，观察100.060795s。
+- 四个 `flash-rx-task-{g305,g301}-{23121301,23121305}-20261106-r1`。
+- 两个 `build-rx-task-{node1,node2}-20261106-r2`。
+
+下表按接收板列出；源跨度为该板首次至末次实际生成完成，不能把观察窗口当持续PCM。
+各微秒最大值均为有限观测，包含抢占，不是物理误差界或未来WCET。
+
+| 接收角色/板号 | 本板源实际跨度us | 正式有效RX | 数字消费 | 原生RX错误描述符 | 完整SDU Host late | 补零 | 正式回调≥本地目标+2ms | source job>旧3ms / max us |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 59989948 | 5954 | 5949 | 43 | 3 | 46 | 80 | 395 / 5863 |
+| T301 | 60030208 | 5942 | 5938 | 58 | 0 | 58 | 27 | 0 / 2849 |
+| G301 | 59990114 | 5935 | 5930 | 52 | 12 | 64 | 80 | 433 / 6024 |
+| T305 | 60019193 | 5965 | 5961 | 20 | 15 | 35 | 238 | 0 / 2819 |
+
+正式有效23796帧、消费23778帧；差18为STOP后的cancel_after（5/4/5/4），
+expire_before/after均0。消费终点是数字内容校验，不是扬声器输出。
+内容、重复、乱序、公开/原生队列溢出及ISR应用回调错误均0。全会话正式有效RX除以
+对端实际native提交数分别99.1672%、99.0333%、98.8672%、99.4167%；包含建链/STOP尾部，
+不是稳态按期限有效交付率，不能证明99.9%验收已过。
+173个原生错误描述符、30个完整Host late SDU、203次补零及425次正式回调超目标
+属于不同层次，不能简单相加，亦不能把描述符错误全部命名为空口CRC错误。
+
+原周期判定相对本地目标min/max分别0/2105、232/1826、3/2070、6/2236us；正式应用
+入口分别327/2887、500/2126、407/2257、370/2301us。两套直方图保留，不能将周期
+判定按时等同正式应用入口按时。完整但迟判定的帧仍按旧策略输出LOST，没有移动目标。
+
+RX_TASK四组calls=runs=delivered分别5954/5942/5935/5965，与独立END/RX_PUBLIC一致；
+busy/state/stale/context/errors均0，core入口max1271/1105/1255/1743us。这里只证明新入口
+确实执行，不证明救回了本可丢失的帧。state0说明本轮未触发pending sync notice延期，
+LOSS/RESTORE先于PCM的新增守卫仅有前述RED/绿模型覆盖，不算硬件失步恢复通过。
+
+24007次native提交/装载/退休/Host收集对账，结果仍UNCONFIRMED，不改成空口成功。
+正常STOP/RELEASE、对端TERM ACK、各池/RX副本归零，credit回到2；不覆盖断链、超时、
+远端复位、1000次循环或异常保留资源。Host阶段记录覆盖phase0～6及8，四组均
+peak3400/8192、overflow0，包含流运行期有界延迟输出；不是安全/异常/ROM/IRQ完整界。
+组件静态152601B与共享Host栈分账，未新增PCM池。
+
+对照aa8两映射：正式RX23814→23796、消费23796→23778、完整Host late4→30、
+正式回调超目标587→425、source job超旧3ms从367→828；原生错误182→173、补零185→203。
+这是不同轮有限观测，未做交替重复和置信估计，不能因425减少便宣称整体改善。
+应用工作前移改变源任务路径：G305/G301各395/433次job超过旧预算，最长6024us。
+该指标夹住源计划due至所属Host返回，包括其他工作，不等于实际生成错过空口机会。
+本轮TX全获接受并退休，但旧3ms预算仍无效，不能给业务planner提供可靠上界。
+候选继续默认OFF且不晋升；原两轮控制验收FAIL/exit1原样保留。
+该控制工具对本候选LE24格式的旧聚合检查标记analysis_supported=false，不能把此退出码
+全部归因为无线/Host迟到；采用独立显式格式的回调/CRC/资源观察，同时保留未达预算事实。
+
+`rx-task-host-frontier-20261106-r1.json`保留11个失败样本（非全部30个）：10个在本次
+Host入场时尚早于目标约0.55～1.07ms，后续路径跨过cutoff；1个入场已晚1.793ms。
+普通work仍依次为held-RX checkpoint、native完整poll、第二checkpoint、TX completion、
+periodic poll。不能把当前工作段总长归因某个未测callee，亦未证明样本与某个source job
+为同一SDU。native RX队列high1，不据此先扩大队列或将批量槽数判为根因。
+接续按事务/SDU身份核查Host工作前沿及截止期仲裁，再实施有证据的调度调整；
+原生错误、协议迟派发和消费期限继续分别处理。
+
+接收侧软件完整至消费判定区间约57.612～62.019ms，至消费回调返回约57.878～62.307ms；
+不是跨端生成至播放。clock仍LOCAL/reference0/physical_bound_verified0，Controller副本
+可用不证明offset-only投影精确。本轮无逻辑分析仪测量，没有≤100ms或批准≤30ms物理
+时延验收，也不签发SERVICE/clock预算或开启AUTO。
+
+独立分析为 `rx-task-hardware-summary-20261106-r1.json`、
+`rx-task-hardware-crosschecks-20261106-r1.json`、`rx-task-host-frontier-20261106-r1.json`、
+`rx-task-session-accounting-20261106-r1.json`，及每轮phy、business-review、kernel-context、
+runtime-budget、runtime-time、receive-budget、periodic-causes、delivery-distribution输出。
+原始记录、分析命令、固件及模型父证据冻结在
+`rx-task-hardware-evidence-20261106-r1/index.json`，本地提交receipt逐文件核对。
+当前G301=node1/T305=node2安装r2，正常静止。M0～M5/stereo5ms/30ms/AUTO继续ACTIVE；
+可靠预算、正常更新/回退、多SDU、异常恢复、安全负例、完整SLE及1h/24h仍未完成。

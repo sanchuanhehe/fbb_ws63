@@ -1,3 +1,14 @@
+2026-11-06 1fa5bd63 r2任务RX派发两映射完成：各板实际源59.990～60.030s，观察
+100.023/100.061s。正式23796/消费23778、内容/重复/乱序/ISR回调错0；24007 TX安全
+退休UNCONFIRMED、正常TERM ACK及资源0/credit2。仍有完整Host late30、正式回调超
+本地2ms目标425、native错误173/补零203、source job超旧3ms共828（G301 max6024us）。
+相较aa8，回调超目标减少但Host late/源任务超预算增加；两轮原FAIL保留，不晋升默认OFF。
+pending同步通知state0未硬件触发，该守卫仍模型覆盖；Host阶段peak3400/8192、overflow0
+非全路径上界，无物理/LA/100或30ms验收。当前G301/T305安装r2正常静止，详
+host-rx-task-dispatch.md硬件节及rx-task-hardware证据索引。接续核对有身份的Host工作
+前沿及截止期仲裁，不把10条提前入Host的失败样本全归因timer，也不用有限max签预算；
+可靠planner/AUTO正常更新回退、多SDU/恢复安全SLE长测及M0～M5/stereo5ms/30ms ACTIVE。
+
 2026-11-06 07bf任务RX派发在烧录前补查发现loss/restore通知顺序缺口。新反例在旧入口
 失败并保留RED exit8；修正仅在任一sync notice待发时延期给正常完整poll，允许应用先
 收到LOSS并STOP，避免新PCM抢先。253/254 ASan+UBSan与179工具、两ON r2/两OFF r2
