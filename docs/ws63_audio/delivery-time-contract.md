@@ -233,3 +233,11 @@ Host poll、正常请求/负响应/成功结果消费、首次读到source/sink�
 闭环。已安装RX与公开STREAMING的门禁不能混用。原v2字段值、旧FAIL及2ms工程门槛均
 保留，下一阶段新增真正入口/分段时间语义，不挪用reference_us或移动r1。详timed-restart.md
 硬件节，跨端物理误差/E2E和AUTO预算未证明。
+
+2026-11-07 冷控制候选：旧CYCLE_TIME.start_us保留赋值位置和旧记录，不借它宣称入口。
+显式pcm_cold_control_version1新增event wrapper入口、原stack_checkpoint前后、原origin
+及inner返回时间点，并与同parent/代次的CYCLE_START core入队和固定控制journal发生时间
+关联。正常完成/phase0～5/STARTSTOP报文只复制，core DISCONNECTED+实际channel RELEASE
++timer静止才输出；phase6/故障/断链范围保留原义。不是线上协议重放或UART到达时刻。
+所有掉观察/饱和/坏时钟/重复/跨代次使证据无效，不改业务结果、r1/2ms或B60ms。详
+cold-control.md；尚不改变pending START的RX唤醒门禁，不签物理时钟/Host/WCET或E2E界。

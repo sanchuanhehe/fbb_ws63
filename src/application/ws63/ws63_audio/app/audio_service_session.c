@@ -2,6 +2,9 @@
 #include "ws63_pcm_layout.h"
 #endif
 #include "audio_ws63_profile.h"
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+#include "ws63_control_journal.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_parent_crypto.h"
 #endif
@@ -246,7 +249,7 @@ static uint16_t recovery_lcid;
 static struct {
     audio_ssap_response_token token;
     uint32_t epoch;
-    uint8_t active,error,value[6];
+    uint8_t active,error,opcode,value[6];
     uint16_t length;
 } deferred;
 /* Explicit passive application policy, scoped to this parent binding. A held
@@ -338,6 +341,15 @@ uint8_t audio_service_session_access(uint16_t handle)
     return owner.active && handle==owner.method?0:12;
 }
 static void bytes(const uint8_t *p,size_t n) { for(size_t i=0;i<n;i++)osal_printk("%02x",p[i]); }
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+static __attribute__((noinline)) int cold_wire(ws63_control_kind kind,uint16_t handle,uint32_t epoch,uint8_t opcode,uint8_t error,
+    const uint8_t *p,uint16_t n,const uint8_t *reply,uint16_t m)
+{
+    if(opcode!=AUDIO_AS_START && opcode!=AUDIO_AS_STOP)return 0;
+    (void)ws63_control_journal_wire(kind,owner.generation,channel.stream_generation,handle,epoch,opcode,error,p,n,reply,m);
+    return 1; /* observer failure never falls back to hot printing or changes protocol */
+}
+#endif
 uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
 {
     if(osal_in_interrupt())return 12;
@@ -354,7 +366,7 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         if(deferred.active)return 12;
         audio_ssap_response_token token;
         if(ws63_native_ssap_defer(peer.lcid,&token)!=AUDIO_OK)return 12;
-        memset(&deferred,0,sizeof(deferred));deferred.token=token;deferred.active=1;
+        memset(&deferred,0,sizeof(deferred));deferred.token=token;deferred.active=1;deferred.opcode=p[0];
         deferred.length=sizeof(deferred.value);uint32_t epoch=owner.operation_epoch;
         deferred.error=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,
             deferred.value,&deferred.length);
@@ -366,16 +378,30 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         }
         if(deferred.error)deferred.length=0;
         if(!deferred.error && p[0]==AUDIO_AS_RELEASE)peer.local_reads=0;
-        osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=",handle,deferred.epoch,deferred.error);
-        bytes(p,n);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+        if(!cold_wire(WS63_CONTROL_MEDIA_REQUEST,handle,deferred.epoch,p[0],deferred.error,p,n,NULL,0))
+#endif
+        {
+            osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=",handle,deferred.epoch,deferred.error);
+            bytes(p,n);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+        }
         *length=0;return 0; /* scratch ignored by the reserved SSAP response */
     }
 #endif
     uint8_t result=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
     if(!result && n && (p[0]==AUDIO_AS_CONFIGURE || p[0]==AUDIO_AS_RELEASE))peer.local_reads=0;
-    osal_printk("[AUDIOCTRL] PCM_CONFIG_SERVE handle=%u error=%u ap1=%u ap2=%u request=",handle,result,owner.ap[0].present,owner.ap[1].present);
-    bytes(p,n);osal_printk(" response=");if(!result)bytes(reply,*length);
-    osal_printk(" irq=%d\r\n",osal_in_interrupt());return result;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(p && n && (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP)) {
+        (void)ws63_control_journal_immediate(owner.generation,channel.stream_generation,handle,p[0],result,
+            owner.ap[0].present,owner.ap[1].present,p,n,reply,result?0:*length);
+    } else
+#endif
+    {
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_SERVE handle=%u error=%u ap1=%u ap2=%u request=",handle,result,owner.ap[0].present,owner.ap[1].present);
+        bytes(p,n);osal_printk(" response=");if(!result)bytes(reply,*length);
+        osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    }
+    return result;
 }
 void audio_service_session_complete(uint32_t generation,uint16_t handle,audio_result result,uint8_t error,const uint8_t *p,uint16_t n)
 {
@@ -1436,8 +1462,13 @@ audio_result audio_service_session_channel_poll(void)
         audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
             deferred.value,deferred.length);
         if(sent==AUDIO_OK) {
-            osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=",deferred.epoch,deferred.error);
-            bytes(deferred.value,deferred.length);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+            if(!cold_wire(WS63_CONTROL_MEDIA_REPLY,0,deferred.epoch,deferred.opcode,deferred.error,deferred.value,deferred.length,NULL,0))
+#endif
+            {
+                osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=",deferred.epoch,deferred.error);
+                bytes(deferred.value,deferred.length);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+            }
             deferred.active=0;
             follow.epoch=0;follow.waiting=0;
         } else {
@@ -1501,8 +1532,13 @@ static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
     uint8_t p[160],response[84];size_t n=0;uint16_t len=sizeof(response);
     audio_result r=channel_request(op,1,f,p,&n);if(r!=AUDIO_OK)return r;
     uint8_t error=audio_as_owner_method(&owner,owner.generation,owner.method,0,p,(uint16_t)n,response,&len);
-    osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",op,error);bytes(p,n);
-    osal_printk(" response=");if(!error)bytes(response,len);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(!cold_wire(WS63_CONTROL_LOCAL,owner.method,owner.operation_epoch,op,error,p,(uint16_t)n,response,error?0:len))
+#endif
+    {
+        osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",op,error);bytes(p,n);
+        osal_printk(" response=");if(!error)bytes(response,len);osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    }
     return !error && accepted(op,response,len)?AUDIO_OK:AUDIO_E_DATA;
 }
 static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
@@ -1517,8 +1553,14 @@ static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
     r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
     if(r!=AUDIO_OK)return r;
     remote_opcode=op;peer.pending=1;
-    osal_printk("[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=%u handle=%u value=",op,peer.peer_method);bytes(p,n);
-    osal_printk(" irq=%d\r\n",osal_in_interrupt());return AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(!cold_wire(WS63_CONTROL_REMOTE_CALL,peer.peer_method,0,op,0,p,(uint16_t)n,NULL,0))
+#endif
+    {
+        osal_printk("[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=%u handle=%u value=",op,peer.peer_method);bytes(p,n);
+        osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    }
+    return AUDIO_OK;
 }
 audio_result audio_service_session_configure(int local,const audio_pcm_format *f)
 {
@@ -1540,8 +1582,13 @@ audio_result audio_service_session_remote_result(void)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(peer.failed)return AUDIO_E_DATA;
     if(!peer.pending || !peer.done)return AUDIO_E_BUSY;
-    osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=",remote_opcode,peer.peer_method);bytes(peer.response,peer.length);
-    osal_printk(" irq=%d\r\n",osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(!cold_wire(WS63_CONTROL_REMOTE_REPLY,peer.peer_method,0,remote_opcode,0,peer.response,peer.length,NULL,0))
+#endif
+    {
+        osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=",remote_opcode,peer.peer_method);bytes(peer.response,peer.length);
+        osal_printk(" irq=%d\r\n",osal_in_interrupt());
+    }
     if(!accepted(remote_opcode,peer.response,peer.length)) {
         /* A structurally valid START cannot-execute response is a real negative
          * result, not transport corruption. A coordinator may issue a fresh

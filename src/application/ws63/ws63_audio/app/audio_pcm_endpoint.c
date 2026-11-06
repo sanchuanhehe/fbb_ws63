@@ -6,6 +6,9 @@
 #include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+#include "ws63_control_journal.h"
+#endif
 #include "ws63_platform.h"
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
@@ -106,6 +109,9 @@ typedef struct {
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
     unsigned node,phase,pending,reported,last_request;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    audio_result journal_result;
+#endif
     unsigned stop_requested,stop_submitted;
     uint64_t stop_due,stop_finished;
 #if WS63_AUDIO_PCM_RECONFIGURE
@@ -241,6 +247,9 @@ static struct {
     uint32_t period_us;uint16_t bytes;
     pcm_source_run source_run;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    struct { uint64_t entry_us,stack_before_us,stack_after_us,return_us;uint32_t generation; } handler;
+#endif
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
     ws63_stopped_stream_observation native_stop;
     audio_result native_stop_result;
@@ -411,9 +420,9 @@ static void bad_pcm_record(unsigned lane,unsigned reason,audio_stream_handle h,
         s->crc=crc32(p,length);
     }
 }
-static void event_inner(void *u,const audio_event *e)
+static void event_inner(const audio_event *e)
 {
-    (void)u;if(!callback_context())return;
+    if(!callback_context())return;
     if(e->type==AUDIO_EVENT_SYNC) {
         if(endpoint.phase!=STREAM || endpoint.trace_end || e->generation!=endpoint.trace_generation ||
            e->state!=AUDIO_STREAMING || endpoint.sync_count==UINT32_MAX) {
@@ -429,14 +438,26 @@ static void event_inner(void *u,const audio_event *e)
     }
     if(endpoint.trace_start && !endpoint.trace_end &&
        (e->type!=AUDIO_EVENT_COMPLETE || e->operation==AUDIO_STOP))endpoint.trace_end=uapi_tcxo_get_us();
-    osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
-        e->type,e->operation,e->result,e->state,e->sync,e->generation);
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(e->type==AUDIO_EVENT_COMPLETE)(void)ws63_control_journal_event(endpoint.parent_generation,e);
+    else
+#endif
+        osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
+            e->type,e->operation,e->result,e->state,e->sync,e->generation);
     if(e->type!=AUDIO_EVENT_COMPLETE) {
         (void)ws63_native_deadline_cancel();
         (void)ws63_host_stack_checkpoint(7,1);
         endpoint.fault=e->result?e->result:AUDIO_E_STATE;return;
     }
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(e->operation==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT)
+        cycles[completed_cycles].handler.stack_before_us=uapi_tcxo_get_us();
+#endif
     audio_result stack=ws63_host_stack_checkpoint((unsigned)e->operation,1);
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(e->operation==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT)
+        cycles[completed_cycles].handler.stack_after_us=uapi_tcxo_get_us();
+#endif
     if(stack!=AUDIO_OK) { endpoint.fault=stack;return; }
     endpoint.pending=0;
     switch(e->operation) {
@@ -744,7 +765,21 @@ static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint
 /* Keep recovery out of every application callback, including completion and
  * consume. The core also rejects rearm while its worker is dispatching. */
 static void event(void *u,const audio_event *e)
-{ ++endpoint.callback_depth;event_inner(u,e);--endpoint.callback_depth; }
+{
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    unsigned index=completed_cycles;
+    int start=e && e->type==AUDIO_EVENT_COMPLETE && e->operation==AUDIO_START &&
+        index<PCM_CYCLE_LIMIT && !osal_in_interrupt() && endpoint.have_owner && endpoint.owner==osal_get_current_tid();
+    if(start) {
+        cycles[index].handler.entry_us=uapi_tcxo_get_us();
+        cycles[index].handler.generation=e->generation;
+    }
+#endif
+    (void)u;++endpoint.callback_depth;event_inner(e);--endpoint.callback_depth;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(start)cycles[index].handler.return_us=uapi_tcxo_get_us();
+#endif
+}
 static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 { ++endpoint.callback_depth;received_inner(u,h,p,i);--endpoint.callback_depth; }
 static void sent(void *u,audio_stream_handle h,uint32_t t,audio_result r)
@@ -877,6 +912,13 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 {
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    osal_printk("[%s] CYCLE_START_HANDLER version=1 index=%u parent=%u generation=%u entry_us=%llu stack_before_us=%llu stack_after_us=%llu origin_us=%llu return_us=%llu scope=task-callback-entry-stack-origin-return irq=0\r\n",
+        prefix,index,cycles[index].parent,cycles[index].handler.generation,
+        (unsigned long long)cycles[index].handler.entry_us,(unsigned long long)cycles[index].handler.stack_before_us,
+        (unsigned long long)cycles[index].handler.stack_after_us,(unsigned long long)cycles[index].trace_start,
+        (unsigned long long)cycles[index].handler.return_us);
+#endif
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
     const ws63_stopped_stream_observation *n=&cycles[index].native_stop;
     const ws63_start_observation *a=&cycles[index].start;
@@ -1103,9 +1145,18 @@ static __attribute__((noinline)) void report_playout_samples(void)
     }
     osal_printk("[AUDIOPCM] PLAYOUT_SAMPLE_SCOPE capacity=8 stored=%u query_errors=%u scope=core-lifetime-first-per-reason irq=0\r\n",count,errors);
 }
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+__attribute__((noinline))
+#endif
 static void report(void)
 {
     if(endpoint.reported)return;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    if(!endpoint.fault && endpoint.journal_result==AUDIO_OK) {
+        audio_result quiet=ws63_control_journal_flush(endpoint.parent_generation);
+        if(quiet!=AUDIO_OK)return; /* never print the large success report while media is owned */
+    } else osal_printk("[AUDIOPCM] CONTROL_JOURNAL_UNAVAILABLE result=%d fault=%d irq=0\r\n",endpoint.journal_result,endpoint.fault);
+#endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     ws63_pcm_gpio_end(endpoint.fault);
 #endif
@@ -1219,6 +1270,9 @@ audio_result audio_pcm_endpoint_attach(uint32_t parent_generation)
 #endif
 #endif
         endpoint.parent_generation=parent_generation;
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+        endpoint.journal_result=ws63_control_journal_begin(endpoint.context,parent_generation,audio_backend_generation(endpoint.context));
+#endif
         osal_printk("[AUDIOPCM] ATTACH session=%u parent=%u core_generation=%u irq=0\r\n",
             endpoint.session,parent_generation,audio_backend_generation(endpoint.context));
     }
@@ -1270,7 +1324,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(endpoint.fault || endpoint.phase==DONE) {
         source_run_closed(endpoint.fault?4u:5u);
         audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
-        report();return endpoint.fault?endpoint.fault:1;
+        report();return endpoint.fault?endpoint.fault:(endpoint.reported?1:0);
     }
     if(endpoint.stop_requested && uapi_tcxo_get_us()>=endpoint.stop_due) {
         endpoint.fault=AUDIO_E_TIMEOUT;

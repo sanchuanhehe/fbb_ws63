@@ -15,6 +15,16 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_cold_control_requires_explicit_timed_fixture_before_output(self):
+        import subprocess
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[2]
+        name='cold-control-invalid-no-work'
+        self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
+        p=subprocess.run(['python3',str(root/'tools/ws63_audio/build_audio.py'),name,'--pcm-cold-control'],
+            cwd=root,capture_output=True,text=True)
+        self.assertNotEqual(p.returncode,0);self.assertIn('--pcm-cold-control requires explicit',p.stderr)
+        self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
     def test_builder_missing_dependencies_stops_before_work(self):
         import contextlib,io,tempfile
         from pathlib import Path
@@ -47,6 +57,10 @@ class CycleTimeProfile(unittest.TestCase):
             with self.assertRaises(ValueError):campaign_profile({'a':revised,'b':dict(revised,**{key:value})})
         invalid=dict(revised,pcm_start_commit_version=0)
         with self.assertRaises(ValueError):campaign_profile({'a':invalid,'b':dict(invalid)})
+        cold=dict(revised,pcm_cold_control_version=1)
+        self.assertEqual(campaign_profile({'a':cold,'b':dict(cold)}),(10000,1440,False))
+        for key,value in (('pcm_cold_control_version',True),('pcm_cold_control_version',0),('pcm_start_budget_version',0)):
+            with self.assertRaises(ValueError):campaign_profile({'a':cold,'b':dict(cold,**{key:value})})
         for key,value in (('pcm_timed_restart_version',True),('pcm_timed_restart_version',0),
                 ('pcm_restart_experiment',False),('pcm_cycle_time_version',0),('pcm_duration_explicit',False),
                 ('pcm_cycle_time_version',1),

@@ -15,8 +15,9 @@ from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
 
 
-def linked_receive_admission(assembly,build=None,priority=False,revision=1):
+def linked_receive_admission(assembly,build=None,priority=False,revision=1,cold_control=False):
     if type(revision) is not int or revision not in (1,2):raise ValueError('explicit admission link revision required')
+    if type(cold_control) is not bool:raise ValueError('explicit typed cold control link scope required')
     names=('bind_media','audio_service_session_pcm_bind_context','ws63_service_channel_media_context','media',
         'receive_admission','work','rx','rx_stop')+ (('due_owned',) if priority else ())
     if revision==2:names+=('audio_backend_stop_snapshot','report_totals','receive_admission_report')
@@ -30,7 +31,8 @@ def linked_receive_admission(assembly,build=None,priority=False,revision=1):
                 # MULTI_CYCLES has only one report owner, so GCC can inline
                 # totals/full into the cold report.part.N. Require a real,
                 # unique FUNC and its known endpoint caller, never a label.
-                found=[v['name'] for v in layout['functions'] if re.fullmatch(r'report\.part\.[0-9]+',v['name'])]
+                found=[v['name'] for v in layout['functions'] if re.fullmatch(r'report\.part\.[0-9]+',v['name']) or
+                    (cold_control and v['name']=='report')]
                 if len(found)==1:folded_report=found[0]
             if len(found)!=1:raise ValueError('one actual admission ELF FUNC required: '+n)
             resolved[n]=found[0]

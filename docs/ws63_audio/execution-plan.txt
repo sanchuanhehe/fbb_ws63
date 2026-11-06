@@ -2511,3 +2511,12 @@ default298/pool299 ASan+UBSan通过；冻结历史yield负例两角色均失败�
 parent/security/取消/代次及无轴迟帧策略，不靠常数挪r1或强行提前应用回调。后续接正常
 更新/在途代次和planner，原M0～M5/新业务目标保持ACTIVE。详timed-restart.md和
 start-commit-hardware-evidence-20261107-r1。当前G305/T301为b0e2966b，源与采集已终止。
+
+2026-11-07 接续05f7f832：新增显式cold-control候选，固定48条控制观察，按实际发生
+序号/时刻复制正常完成、STARTSTOP方法和phase0～5水位；保持原协议字节/安全/资源/
+r1/2ms/B60ms。只有core DISCONNECTED+真实channel RELEASE+原timer静止才冷输出。
+新CYCLE_START_HANDLER明确真正入口/栈检查/origin/返回，不重解释旧start_us或reference。
+过量观察/坏时钟/跨parent使观察无效，不能改业务成功。元数据和可读行必须独立对应，
+旧质量判据不放宽。r1原测试声明错误及SDK边界检查失败保留，源码模型/SDK/硬件分层
+报告，详cold-control.md与cold-control-evidence-20261107-r1。先完成同无线基线角色交换
+测量，再补pending START RX绝对唤醒/正常更新/在途代次/planner，M0～M5仍ACTIVE。

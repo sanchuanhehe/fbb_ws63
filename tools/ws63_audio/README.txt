@@ -3997,3 +3997,39 @@ safe deferred reporting with original event timestamps, not retiming r1.
 Current private first-RX deadline may precede that point. Original hardware
 FAIL and unknown physical clock/error/E2E remain in separate evidence. See
 start-commit-hardware-evidence-20261107-r1 and timed-restart.md for raw results.
+
+Cold control comparison: copied occurrences, not live UART or protocol replay
+----------------------------------------------------------------------------
+Build: append --pcm-cold-control ONLY to the explicit secure timed-restart
+configuration. Missing prerequisite rejects before build output. No flash/reset
+in build_audio.py. Paired pcm_cold_control_version1 requires START budget1;
+legacy missing0 remains the b0 hot-output comparison.
+
+ws63_control_journal stores48 task-owned value records, no PCM/keys/heap. It
+copies normal complete events, phase0..5 kernel snapshots and actual local/SSAP
+START/STOP bytes. Flush requires actual core DISCONNECTED, channel released and
+timer quiescent, once; it never executes protocol operations or frees resources.
+Fault/disconnect/steady scopes keep their original behavior. Overflow/invalid
+clock/foreign owner invalidates observation, not the original media outcome.
+
+New control_journal_evidence.py is a read-only decoder used by the existing
+pcm_restart_evidence.py --timed-native-build ... reader. Manifest selects1;
+new blocks without explicit selection reject. It checks contiguous occurrence
+metadata and exact canonical rows, bytes, ordinal/time/owner and final RELEASE,
+then correlates CYCLE_START_HANDLER entry/stack/origin/return with actual core
+completion. No two-device subtraction, physical error/WCET/E2E or quality pass.
+Input remains one selected post-reset boot plus its actual build manifest;
+keep original raw/reset offsets/control-result untouched.
+
+Host models: test_host.py NEW --sanitize [--pool-1440], six extra cold journal/
+stack/two-endpoint cases (304/305 at this stage). Dedicated frozen negative
+restores hot EVENT output; both endpoint roles must fail. No device access.
+Tool regression adds test_control_journal_evidence to the previous module list
+(122 tests at this stage). See docs/ws63_audio/cold-control.md for evidence,
+source boundaries, dependencies, saturation and untested hardware/recovery.
+Cold ELF layout validation additionally uses test_service_timing_evidence:
+  python3 -m unittest test_control_journal_evidence test_service_timing_evidence test_pcm_profile test_pcm_restart_evidence test_secure_pcm_evidence test_pcm_session_evidence test_rx_status_evidence test_pcm_stop_evidence
+This runs155 tests at this stage, host-only/no device access. Explicit cold scope
+can recognize one real report FUNC after totals are folded; original scope
+still requires its prior layout. Require the endpoint caller and real STOP
+snapshot call INSIDE the ELF function bounds; adjacent data cannot supply it.

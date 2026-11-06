@@ -34,6 +34,7 @@ static audio_result cancel_result,timer_quiet,transport_quiet,deadline_at_result
 static long task_id=15;
 static uint32_t attached_parent=1;
 static unsigned rearm_calls,reenter,report_count,retired_lines,reported_reject_rows;
+static unsigned event_lines;
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
 static unsigned long long reported_trace_origin;
@@ -77,7 +78,14 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,
 static unsigned irq,transmissions,held,locked,stream_prints,hold_control;
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
-{ assert(phase<10 && point<2 && !irq);++checkpoints[phase][point];return AUDIO_OK; }
+{
+    assert(phase<10 && point<2 && !irq);++checkpoints[phase][point];
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+    const ws63_control_stack s={phase,point,15,8192,3448,640,0};
+    (void)ws63_control_journal_stack(&s);
+#endif
+    return AUDIO_OK;
+}
 static uint8_t last_copy[AUDIO_MAX_SDU];
 int osal_in_interrupt(void) { return (int)irq; }
 int osal_printk(const char *f,...) {
@@ -100,6 +108,7 @@ int osal_printk(const char *f,...) {
     }
 #endif
     if(strstr(line,"[AUDIOPCM] END "))++report_count;
+    if(strstr(line,"[AUDIOPCM] EVENT "))++event_lines;
     if(strstr(line,"[AUDIOPCM] SOURCE_REJECT slot="))++reported_reject_rows;
     if(strstr(line,"[AUDIOPCM_RETIRED]"))++retired_lines;
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
@@ -144,7 +153,7 @@ audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_cr
 }
 static void init_for_parent(unsigned node,uint32_t parent)
 {
-    memset(&endpoint,0,sizeof(endpoint));clock_us=TEST_PCM_INITIAL_CLOCK_US;transmissions=held=irq=stream_prints=hold_control=0;
+    memset(&endpoint,0,sizeof(endpoint));clock_us=TEST_PCM_INITIAL_CLOCK_US;transmissions=held=irq=stream_prints=hold_control=event_lines=0;
     collect_requests=collect_stops=0;collect_error=AUDIO_OK;
     reported_trace_origin=0;
 #if WS63_AUDIO_PCM_RECONFIGURE

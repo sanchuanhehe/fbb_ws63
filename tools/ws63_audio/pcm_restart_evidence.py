@@ -214,7 +214,7 @@ def restart_observation(data,node):
         'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, fragmented/multi-channel accounting, calibrated E2E, fault recovery or M5 acceptance'}
 
 
-def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0):
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -232,6 +232,15 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0):
     if start_budget and not start_budget['observation_pass']:errors.append('coordinator START observations incomplete')
     if not start_budget_version and b'[AUDIOPCM] CYCLE_START ' in data:
         errors.append('START observation rows require explicit paired revision')
+    if type(cold_control_version) is not int or cold_control_version not in (0,1) or cold_control_version and start_budget_version!=1:
+        raise ValueError('explicit typed cold control revision requires START budget1')
+    cold=None
+    if cold_control_version:
+        from control_journal_evidence import control_journal_observation
+        cold=control_journal_observation(data,timing['records']['CYCLE_TIME'],start_budget['records'])
+        if not cold['observation_pass']:errors.append('cold control/handler occurrence evidence incomplete')
+    elif b'[AUDIOPCM] CONTROL_JOURNAL ' in data or b'[AUDIOPCM] CYCLE_START_HANDLER ' in data:
+        errors.append('cold control rows require explicit paired revision')
     if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
         errors.append('one selected PCM/control boot required')
     schemas={
@@ -326,6 +335,7 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0):
         legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
         endpoint=endpoint,
         start_budget=start_budget,
+        cold_control=cold,
         rx_balance=rx_balance,
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
 
@@ -479,7 +489,7 @@ if __name__=='__main__':
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
-            start_budget_version=build.get('pcm_start_budget_version',0))
+            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

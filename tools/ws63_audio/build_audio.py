@@ -421,7 +421,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -561,10 +561,31 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             'parent_reconfigure_prepare':('audio_service_session_parent_reconfigure','audio_service_session_parent_prepare'),
             'parent_prepare_next':('audio_service_session_parent_prepare','ws63_parent_update_next'),
         })
+    if cold_control:
+        edges.update({
+            'cold_scope_starts_at_owned_attach':('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
+            'cold_complete_copies_real_event':('event','ws63_control_journal_event'),
+            'cold_phase_copies_kernel_snapshot':('stack_snapshot','ws63_control_journal_stack'),
+            'cold_wire_copies_owned_bytes':('cold_wire','ws63_control_journal_wire'),
+            'cold_remote_result_uses_journal':('audio_service_session_remote_result','cold_wire'),
+            'cold_peer_method_uses_journal':('audio_service_session_method','cold_wire'),
+            'cold_peer_reply_uses_journal':('audio_service_session_channel_poll','cold_wire'),
+            'cold_report_requires_release':('report','ws63_control_journal_flush'),
+            'cold_flush_checks_core_state':('ws63_control_journal_flush','audio_get_state'),
+            'cold_flush_checks_native_release':('ws63_control_journal_flush','audio_service_session_channel_released'),
+            'cold_flush_checks_timer':('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
+            'cold_only_flush_renders':('ws63_control_journal_flush','render'),
+        })
     checks={}
     for label,(caller,callee) in edges.items():
-        found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
-        checks[label]=bool(found and '<'+callee+'>' in found.group(1))
+        # GCC already splits the baseline report into report.part.N. Accept
+        # only named source clones for these new edges, never arbitrary callers.
+        if label.startswith('cold_'):
+            bodies=re.findall(r'^[0-9a-f]+ <'+re.escape(caller)+r'(?:\.(?:constprop|isra|part)\.\d+)*>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+            checks[label]=any('<'+callee+'>' in body for body in bodies)
+        else:
+            found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+            checks[label]=bool(found and '<'+callee+'>' in found.group(1))
     wrapper=re.search(r'^[0-9a-f]+ <__wrap_create_thread>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
     checks['pcm_stack_8192']=bool(wrapper and re.search(r'lui\s+a3,0x2',wrapper.group(1)))
     if not all(checks.values()): raise RuntimeError('Public PCM call-site audit failed: '+repr(checks))
@@ -684,6 +705,7 @@ def main():
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--pcm-timed-restart',action='store_true',help='version1: explicit secure service-timing restart with per-stream STOP observations; normal protocol, no recovery/reconfiguration support')
+    p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
@@ -695,6 +717,7 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_cold_control and not a.pcm_timed_restart:p.error('--pcm-cold-control requires explicit --pcm-timed-restart')
     if a.pcm_timed_restart and not (a.pcm_restart and a.pcm_service_timing and a.pcm_secure and
         a.pcm_receive_budget and a.pcm_late_complete and a.pcm_source_budget and a.pcm_source_jobs and
         a.pcm_duration_ms is not None):
@@ -904,6 +927,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
+    env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
     env['WS63_AUDIO_PCM_RECONFIGURE']=str(int(a.pcm_reconfigure))
     env['WS63_AUDIO_PCM_PERIOD_SWITCH']=str(int(a.pcm_period_switch))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
@@ -1038,6 +1062,8 @@ def main():
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
+    if (b'CONTROL_JOURNAL version=1' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
+        raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
@@ -1187,9 +1213,9 @@ def main():
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
         from service_timing_evidence import linked_receive_admission
-        (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2),indent=2)+'\n')
+        (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1363,6 +1389,7 @@ def main():
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),
+        'pcm_cold_control_version':int(a.pcm_cold_control),
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

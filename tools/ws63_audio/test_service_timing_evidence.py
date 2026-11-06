@@ -197,6 +197,19 @@ class ServiceTiming(unittest.TestCase):
             result=linked_receive_admission(asm,Path('/no-device'),revision=2)
             self.assertEqual(result['quiet_report_layout']['function'],'report.part.10')
             self.assertTrue(all(result['checks'].values()));self.assertFalse(result['full_acceptance'])
+            # Explicit cold candidate retains a real standalone report FUNC.
+            # Old scope must not silently start accepting that different layout.
+            plain_asm=asm.replace('report.part.10','report')
+            plain_funcs=[dict(f,name='report') if f['name']=='report.part.10' else dict(f) for f in funcs]
+            with patch('kernel_context_evidence.image_layout',return_value=dict(functions=plain_funcs)):
+                with self.assertRaises(ValueError):linked_receive_admission(plain_asm,Path('/no-device'),revision=2)
+                r=linked_receive_admission(plain_asm,Path('/no-device'),revision=2,cold_control=True)
+                self.assertEqual(r['quiet_report_layout']['function'],'report')
+                for old,new in (('<report>','<other>'),('<audio_backend_stop_snapshot>','<other>')):
+                    with self.assertRaises(ValueError):linked_receive_admission(plain_asm.replace(old,new),Path('/no-device'),revision=2,cold_control=True)
+                address=next(f['address'] for f in plain_funcs if f['name']=='report')
+                bad=plain_asm.replace(f' {address:x}:',f' {address+0x50:x}:')
+                with self.assertRaises(ValueError):linked_receive_admission(bad,Path('/no-device'),revision=2,cold_control=True)
             for old,new in (('<report.part.10>','<other>'),('<audio_backend_stop_snapshot>','<other>')):
                 with self.assertRaises(ValueError):linked_receive_admission(asm.replace(old,new),Path('/no-device'),revision=2)
             # An adjacent text/data-looking call cannot supply a missing call
