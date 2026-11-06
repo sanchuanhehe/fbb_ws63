@@ -2206,3 +2206,13 @@ due-service.md与due-entry两份冻结证据。下一步完整IRQ/FIFO响应及�
 RED/GREEN主机证据见held-rx-reacquisition.md，未作硬件恢复验收。下一隔离小里程碑
 为due-guard-trace.md的6段同Host guard时间证据，保持2ms/播放/无线/credit策略。
 不得用观察改判或替代当前业务planner的UNKNOWN Host/物理时钟预算；测得最大值非上界。
+
+8781cb88 分段守卫已完成两有效G/T映射，各约60s源（100s是观察窗口）。
+23802正式RX、23784数字消费、内容/重复/乱序错误0，原生错误描述符183、完整Host迟派发14，
+248正式回调晚于本地target+2ms，仍未满足M5。9/14首4样本既有进入前超期，也有guard内
+control/radio/periodic跨截止；墙钟含IRQ，未确认callee CPU根因。旧3ms源预算2240次超出。
+TX24007全部安全退休/收取仍UNCONFIRMED、资源0credit2；正常停止不是故障恢复验收。
+先细查control批量/不可抢占及安全的阶段间held-RX检查，再重复交替对照；保持planner
+Host/时钟上界UNKNOWN，不能用有限最大值批准AUTO。16个消费样本只证明本地约60ms缓存，
+无校准E2E/LA结果。r1角色编排错误及派生输入错误均保留，不改判据；原始/哈希/复现
+见due-guard-trace.md及due-guard-hardware-evidence-20261106-r1。完整goal继续ACTIVE。

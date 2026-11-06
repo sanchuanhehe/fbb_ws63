@@ -1458,3 +1458,7 @@ begin/stamp/periodic按实际分支顺序，不能机械全相加；所选OPEN�
 stack-due-guard-node2-20261106-r1。新增guard helper路径与原guard调用并列；
 完整ROM/IRQ/异常峰值仍未知。软件259/260模型不替代新固件实际水位。
 详见due-guard-trace.md；烧录前尚未用本候选验证8KiB/≤7KiB工程门槛。
+
+8781cb88 两板有效各约60s源：G305/T301/G301/T305实际峰3416/3796/3416/3604B，
+8192B栈overflow0。正常路径≤7KiB工程门槛成立，不代表全异常/安全/ROM/IRQ峰值。
+首次角色编排错误轮未作有效角色验收；原始失败保留。详见due-guard-trace.md。
