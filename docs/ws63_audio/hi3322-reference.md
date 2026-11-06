@@ -1053,3 +1053,10 @@ TX安全退休分开。265/266模型和默认SDK只证明本机软件，真实ow
 重查只证明本机软件契约。266/267模型、231工具/四SDK不是Host WCET或物理clock界，
 也没有新的参考库硬件结论。下一步实际两板交替对照，未改变无线表/聚合/60ms基线；
 AUTO/正常更新/M0～M5继续未完成，详late-complete-policy.md及late-owner软件索引。
+
+800d2edf本机owner两映射OFF/ON交替实测：49完整迟帧保留并正式回调，原HOST_LATE不改；
+ON正式/消费23765/23746，OFF23778/23759，native波动与ON更高的源job超预算均保留，
+不能把Hi3322任务分离建议或本机保留内容当作传输/同步改善。TX48014安全退休仍
+UNCONFIRMED，资源0credit2；没有新增参考芯片硬件或完整播放算法结论。下一步按
+late-complete-policy.md补有界v3消费关联及本机Host代价证据，不套参考字段单位或用
+3ms/E0条件签业务planner。AUTO正常更新、安全/恢复/SLE/长测及M0～M5仍未完成。

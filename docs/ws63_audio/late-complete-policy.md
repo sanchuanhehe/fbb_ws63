@@ -234,3 +234,83 @@ v3 的逐序号消费见证。普通有效回调/消费总数与协议超差继�
 混版；新增交叉拒绝测试。232 项工具通过，首轮 ON 重放 frozen context/schedule/relay
 可对账，见 `.kernel-context-r1-version.json`。初次失败 JSON 保留；这只是工具语义接入，
 不是缩短 Host 等待或放宽 runtime budget，后者原失败仍在。未改固件或原始 UART。
+
+## 两板交替对照：策略可达，不构成性能通过
+
+软件 owner 提交 `800d2edfd433cedc880993bd9fca4c405197d2db`，离线修复分别为
+`6b2cf1ff`（scope 文本）与 `d8474932`（严格 R1 scope 版本）；后两项不改固件。
+实际顺序为 G305/T301 OFF→ON，再交换实际镜像为 G301/T305 ON→OFF。8 次应用烧录
+均 metadata reset_exit/flash_exit=0、无 timeout、包/签名哈希与所选 build 一致；没有
+Hub 操作、LA/GPIO 或音频外设测试。基线仍是隔离加密 1440B/10ms、60ms/100ms、原
+无线及 11/25，不把这组实验说成最终 stereo5ms/30ms 或320B基线的新验收。
+
+每行源跨度为实际首末 PCM 生成完成，不是观察时长；4 轮观察实际分别100.204、
+100.033、100.053、100.035秒。源无 submitted 拒绝或 skipped，首末跨度约59.989～
+60.030秒，source-until-close 精确值另留 summary。环境未作干扰/距离/频谱标定。
+
+|顺序/策略|接收端|源跨度us|正式有效RX|数字消费|补零|native错误|push准入迟|完整Host迟派发|保留并正式回调|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|1 OFF|G305|59989123|5946|5940|54|54|0|0|0|
+|1 OFF|T301|60029643|5901|5897|99|99|0|0|0|
+|2 ON|G305|59989910|5932|5927|68|64|4|2|2|
+|2 ON|T301|60029766|5892|5888|108|108|0|0|0|
+|3 ON|G301|59990293|5941|5935|58|55|3|7|7|
+|3 ON|T305|60019994|6000|5996|0|0|0|40|40|
+|4 OFF|G301|59989927|5945|5940|54|54|1|0|0|
+|4 OFF|T305|60020032|5986|5982|14|2|0|12|0|
+
+源跨度是该板本地发送源、RX 是该板接收方向，表中两列不应当作同一单向分母。按
+有效会话逐序号计算严格交付率仍须对应对端源边界，不能把观察100秒×100作为分母。
+各类 descriptor/准入/派发/补零的统计窗口也不完全相同，不机械相加解释每一帧。
+
+- ON 的49次 query 均 kept，公开 accepted/dispatched也均49；budget/unavailable/
+  errors、ingress_expired、refused_before均0。原 HOST_LATE 全部保留，无 push 门槛
+  放宽。两映射均实际触发，且正式应用逐帧校验没有内容/重复/乱序、ISR应用回调或
+  缓冲溢出错误。新版本单PDU/静止 ledger 两端均一致，旧 layered 在 kept 非零的
+  三端仍保持原失败，不将旧判据改造成通过。正常循环不覆盖未知 query/耗尽/STOP
+  竞争的硬件负面，这些本轮只有模型覆盖。
+- ON 总正式23765/消费23746，OFF23778/23759。不能据此归因策略优劣：native错误
+  随轮次明显变化，同一板换角色也有不同等待。本轮只证明保留内容可以进入正式
+  回调，不证明49帧逐序号实际消费；首4 RECEIVE_TIME 都是早期v2，没有晚期v3消费
+  样本。正式内容成功不等于协议目标按时、数字消费按时或端到端达标。
+- 回调超本地2ms按上述行依次37/37/168/54/167/347/48/248，分布完整保留，ON合计
+  736、OFF370。原source job声明3ms超次数：OFF1797/11/1751/60，ON5224/1/5500/90；
+  ON总10815、OFF3619，两映射G端均明显更多。job包含其边界内工作/抢占，不能直接
+  等同于接收H或纯CPU；仍是不能授予Host可靠上界、也不能称性能改善的观察。ON最大
+  job6361us、OFF6099us都只是有限max，不是WCET；预算不足不能靠扩大队列/缓存掩盖。
+- 实际消费本地 completion-before→consume-entry 范围总体57279～62606us，超60ms
+  目标的消费样本合计45488，计划消费迟到最大2017us。仅是本地软件完成括号与执行
+  偏差，不能直接当作标准源生成→对端消费时延；physical_bound_verified始终0。
+  未做外部LA校准，不能判100ms或30ms通过，也不改变reference_us的源生成定义。
+- 四轮 TX 共48014项提交/原生装载/安全返回/Host收集完全相等，全部UNCONFIRMED，
+  最终free=2、queue/inflight/done=0；正常终止有ACK或对端通知，公开RX残留及原生
+  txpd/buffer均0。正式47543=消费47505+STOP后取消38；无callback前/后过期，停止后没有
+  重复释放证据。正常4轮清理不替代1000次启停、故障恢复、安全负面或普通SLE回归。
+- 实际Host峰按表顺序4004/4004/3812/3432/3432/3812/3432/3604B，size8192、overflow0。
+  本候选正常阶段满足≤7KiB工程门槛；不是ROM/IRQ/context或异常/加密所有路径上界。
+  SRAM/代码预算仍见软件节，不能用实际栈峰与静态组件数相加声称全机已核算。
+
+原始运行分别为 `artifacts/ws63-audio/control-late-owner-{off,on}-g305-20261106-r1/`
+及 `control-late-owner-{on,off}-g301-20261106-r1/`，保留所有 reset 前前缀和原
+control-result FAIL。PHY按已记录reset偏移及唯一PCM boot选取，选后未见异常/FAIL；
+这不删改原总体判据。原 runtime-budget 四轮仍失败，初次类型/旧版本工具失败也留存。
+独立汇总=`late-owner-hardware-summary-20261106-r1.json`；每轮 `.analysis-commands.json`
+与 `.runtime-time-summary.json` 保存离线命令/退出码/输入SHA。G305首轮ON的原kernel
+失败JSON及修复后 `.kernel-context-r1-version.json` 均保留，不覆盖旧文件。
+
+复现使用各 build driver-command.json 生成新目录，再执行（会写应用及复位，须沿用
+已有设备授权；以下是本轮命令的重现模板，不冒称工具自动捕获的完整driver argv）：
+
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL artifacts/ws63-audio/BUILD artifacts/ws63-audio/NEW_FLASH --entry ws63-audio
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_RUN --node1-build artifacts/ws63-audio/G_BUILD --node2-build artifacts/ws63-audio/T_BUILD --client-serial G_SERIAL --seconds 100 --full-window
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/RUN
+python3 tools/ws63_audio/kernel_context_evidence.py artifacts/ws63-audio/RUN
+python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy artifacts/ws63-audio/RUN.phy.json
+```
+
+当前设备为**OFF G301/T305**、正常停止，ON默认仍关闭。统一硬件/工具/说明哈希索引
+`late-owner-hardware-evidence-20261106-r1/index.json`，提交号另存receipt。下一小里程碑
+优先补有界的v3序号→实际消费/超差见证，再定位ON下源job及Host派发代价；不得把
+3ms/E0条件签给业务planner。新旧时间轴/在途帧的0x25/26正常更新、物理时钟/LA误差、
+最终AUTO与stereo5ms/30ms、安全/恢复/SLE/长测和原M0～M5全部继续未完成。

@@ -1546,3 +1546,10 @@ poll128、late_window48、core ingress80、rx_poll64；不可机械相加或签�
 间接回调/ROM/IRQ/context未证明。266/267模型、231工具/四SDK不能借用旧水位，下一
 硬件候选重测8KiB/≤7KiB工程门槛。证据stack-late-owner-{on,off}-node{1,2}-20261106-r2
 及late-complete-policy.md；本软件freeze时未烧录/复位。
+
+800d2edf真实owner ON/OFF四轮正常硬件：按OFF G305/T301、ON G305/T301、ON G301/T305、
+OFF G301/T305顺序峰4004/4004/3812/3432/3432/3812/3432/3604B，size8192、overflow0。
+本候选正常阶段满足≤7KiB工程余量，非ROM/IRQ/context、安全异常/恢复上界。TX48014
+安全退休/收集相等、资源0credit2；静态组件/代码/任务栈/EM仍分账，未签全机预算。
+源job仍超3ms且ON次数较OFF更多，不以峰未越界当作调度及时。完整阶段/原始见
+late-complete-policy.md和late-owner硬件索引；当前默认OFF G301/T305静止。

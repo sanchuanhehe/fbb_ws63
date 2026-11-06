@@ -2323,3 +2323,15 @@ OFF签名/镜像/包与前阶段默认逐字节相等，ON实际ELF确认策略�
 接下来两映射OFF/ON交替短测；3ms/E0只是显式条件，不是Host/clock证明，不挪r1/2ms，
 不改原无线/60ms/100ms/11/25。正式有效内容、协议偏差、数字消费、native错误及TX
 退休/credit分账。详late-complete-policy.md，AUTO正常更新和M0～M5保持ACTIVE。
+
+2026-11-06 owner候选四轮两映射交替硬件完成：OFF G305→ON G305→ON G301→OFF G301，
+源实际约60s/板，观察各约100s。ON49完整Host迟帧全部到正式回调，协议超差保留；
+首4样本未捕获晚期v3，不能逐帧证明消费。ON正式23765/消费23746，OFF23778/23759，
+native错误/准入迟/派发迟/补零分别记录；ON源job超3ms次数明显更多，不声称优化。
+48014 TX安全退休/收集相等仍UNCONFIRMED；公开47543=消费47505+STOP取消38，正常
+资源0credit2，Host最大4004/8192无overflow，四轮原runtime-budget/总判据失败保留。
+owner软件800d2edf，工具scope6b2cf1ff及严格R1版本d8474932；原始及独立汇总/哈希见
+late-complete-policy.md与late-owner-hardware-evidence-20261106-r1。当前OFF G301/T305
+静止。后续有界v3序号消费见证及Host等待/新增代价调查，H/clock可靠界仍UNKNOWN；
+不把3ms/E0交给AUTO，正常更新/在途切换与安全/恢复/SLE/长测、最终业务目标和M0～M5
+保持ACTIVE。新策略关闭为默认，真实应用交付不等于协议按时或100/30ms时延通过。
