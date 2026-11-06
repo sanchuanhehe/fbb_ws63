@@ -254,3 +254,12 @@ admission/due/radio-review移至既有最终静止钩子。原2s/r1/2ms/B60ms、
 reference_us语义不变；只减少有证据的重复排队/阻塞，不签任意Host响应或物理误差界。
 保留v1两G超时，当前模型305/306通过，SDK/两角色硬件结果见cold-control.md后续证据。
 该补丁不等于修复pending START绝对RX唤醒，后者及正常更新/业务planner闭环继续待办。
+
+4c0ea0de v2两映射硬件已完成，四端正常RELEASE/资源观察一致，旧G端-8本轮未复现；
+两轮原control仍FAIL。2410 TX退休全UNCONFIRMED；2376正式=2340消费+36STOP取消，18
+补零、108 APP超条件本地2ms（其中T301两流50/44）保留。native队前18 UNKNOWN、Host
+STOP12、装配器STOP4分账；18异常描述符不能凭计数相等解释队前差额。6迟派发按旧v3
+保留，但不能据此把其余APP超差归因无线/Host某唯一环节。下一步按会话/序号关联
+完整SDU→公开派发→应用及pending START RX绝对唤醒；不改r1/2ms/60ms。软件完成→消费
+返回59.821～63.030ms是本机边界，非源到sink E2E；无新LA/物理误差界。详cold-control.md
+真机节及control-progress-hardware-evidence-20261107-r1（102/102）；原M0～M5保持ACTIVE。
