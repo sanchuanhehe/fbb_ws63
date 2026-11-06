@@ -210,7 +210,7 @@ static struct {
 } retired_reports;
 #endif
 
-uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_MS*(WS63_AUDIO_PCM_RECONFIGURE?PCM_CYCLE_LIMIT:1u); }
+uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_MS*(WS63_AUDIO_PCM_MULTI_CYCLES?PCM_CYCLE_LIMIT:1u); }
 
 #if WS63_AUDIO_PCM_MULTI_CYCLES
 /* Bounded real STOP/START or CONFIGURE cycles, no core reinitialization or device reset.

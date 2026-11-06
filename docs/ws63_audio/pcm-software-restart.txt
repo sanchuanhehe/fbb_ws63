@@ -225,3 +225,11 @@ Lifetime assembler evidence repair (successor candidate, hardware pending)
   evidence files. Both122 component sources match7efbda1d,all four flashes exit0.
   Reproduce using the prior commands with build-pcm-rx-lifetime-node{1,2}-20261101-r1
   and new output names. Preserve historical original/replay results unchanged.
+
+2026-11-07 接续0c3878f2：真实core/service/timed assembler/v3播放预算的两流组合模型已
+补齐，含65535→0、旧许可/完成/epoch、两类旧counter及安全退休前不归还credit；279/280
+ASan+UBSan通过。该模型仍用native/peer/clock边界夹具，不是协调器/SSAP/射频或加密通过。
+另修复endpoint_duration_ms普通restart遗漏第二源窗口，实际legacy两轮200个10ms源SDU
+应预算2秒，旧1秒回归失败保留；两份新明文320B SDK的helper/控制调用已核对。没有烧录，
+timed+restart/recovery builder门禁不变。新模型/审核差异、固件哈希、静态预算、证据及后续
+逐流记录/正常协调器接入见timed-restart.md；旧硬件结果和原M0～M5未完成边界不回填改写。

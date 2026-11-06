@@ -177,6 +177,36 @@ class ServiceTiming(unittest.TestCase):
         for name,calls in (('bind_media',[]),('due_owned',[]),('receive_admission',['audio_get_state','rx_stop']),
                            ('receive_admission',edges['receive_admission']+['ws63_native_tx_close'])):
             with self.assertRaises(ValueError):linked_receive_admission(assembly(dict(edges,**{name:calls})),priority=True)
+    def test_actual_folded_multicycle_report_keeps_endpoint_and_func_boundaries(self):
+        from unittest.mock import patch
+        edges={'bind_media':['audio_service_session_pcm_bind_context'],
+            'audio_service_session_pcm_bind_context':['ws63_service_channel_media_context'],
+            'ws63_service_channel_media_context':['media'],'media':['audio_backend_generation'],
+            'receive_admission':['audio_backend_stop_snapshot','rx_stop'],'rx_stop':['audio_periodic_stop'],
+            'work':['receive_admission'],'rx':['receive_admission'],'audio_backend_stop_snapshot':[],
+            'receive_admission_report':[],'report.part.10':['audio_backend_stop_snapshot'],
+            'pcm_endpoint_poll_owned':['report.part.10']}
+        funcs=[];lines=[]
+        for i,(name,targets) in enumerate(edges.items()):
+            start=0x1000+i*0x100;funcs.append(dict(name=name,address=start,size=0x40))
+            lines.append(f'{start:x} <{name}>:')
+            lines.extend(f' {start+j*4:x}: 000000ef jal ra,ff00 <{target}>' for j,target in enumerate(targets))
+            lines.append(f' {start+0x30:x}: 8082 ret\n')
+        asm='\n'.join(lines);layout=dict(functions=funcs)
+        with patch('kernel_context_evidence.image_layout',return_value=layout):
+            result=linked_receive_admission(asm,Path('/no-device'),revision=2)
+            self.assertEqual(result['quiet_report_layout']['function'],'report.part.10')
+            self.assertTrue(all(result['checks'].values()));self.assertFalse(result['full_acceptance'])
+            for old,new in (('<report.part.10>','<other>'),('<audio_backend_stop_snapshot>','<other>')):
+                with self.assertRaises(ValueError):linked_receive_admission(asm.replace(old,new),Path('/no-device'),revision=2)
+            # An adjacent text/data-looking call cannot supply a missing call
+            # inside the real sized report FUNC.
+            address=next(f['address'] for f in funcs if f['name']=='report.part.10')
+            bad=asm.replace(f' {address:x}:',f' {address+0x50:x}:')
+            with self.assertRaises(ValueError):linked_receive_admission(bad,Path('/no-device'),revision=2)
+            funcs.append(dict(name='report.part.11',address=0x8000,size=0x40))
+            with self.assertRaises(ValueError):linked_receive_admission(asm,Path('/no-device'),revision=2)
+
     def test_actual_run_and_callback_return_are_local_distinct_scopes(self):
         from service_timing_evidence import runtime_time_observation,main
         raw=(b'[AUDIOPCM] SOURCE_RUN version=1 parent=7 generation=9 generated=3 first_index=0 last_index=3 first_us=1000 last_us=31100 stop_observed_us=40000 stop_kind=1 clock_errors=0 irq=0\n'

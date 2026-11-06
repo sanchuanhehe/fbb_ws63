@@ -53,7 +53,10 @@ static void core_start(void)
         assert(audio_poll(&core)==AUDIO_OK);
     }
 }
-int main(void)
+#ifndef WS63_LATE_OWNER_TEST_MAIN
+#define WS63_LATE_OWNER_TEST_MAIN main
+#endif
+int WS63_LATE_OWNER_TEST_MAIN(void)
 {
     for(unsigned n=0;n<sizeof(expected);n++)expected[n]=(uint8_t)(n*17u+3u);
     for(uint8_t role=0;role<2;role++)for(unsigned mode=0;mode<3;mode++) {

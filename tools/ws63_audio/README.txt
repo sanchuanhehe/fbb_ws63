@@ -3866,3 +3866,16 @@ Inputs: existing ELF/bin, pinned ROM/config, bundled nm/objdump and Python3.
 Outputs: new artifacts/ws63-audio/NEW_NAME with commands, hashes, disassembly
 and result.json. It does not flash, reset or modify devices or vendor files.
 See docs/ws63_audio/deadline-rearm.md for the regression and remaining scope.
+
+Timed STOP/START submodule integration model
+-------------------------------------------
+test_host.py NEW --sanitize [--pool-1440] includes
+"timed_public_core_service_restart_generation_and_credit": actual core/service/
+periodic and receive-budget code executes two streams on the same modeled ISO,
+including sequence wrap, stale events/grants, STOP fences and credit retirement.
+Peer/coordinator/clock/native boundaries remain modeled. It does not unlock the
+still-incompatible service-timing+restart/recovery device fixture or certify RF.
+Inputs: repository C fixtures, existing CMake/clang/ASan/UBSan. Outputs: new
+artifacts model source snapshot, commands, logs, JUnit and result.json; no flash,
+reset or device access. docs/ws63_audio/timed-restart.md records reproduction,
+the legacy restart total-source-window budget fix and remaining integration.

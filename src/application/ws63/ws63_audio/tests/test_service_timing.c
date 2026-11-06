@@ -2,6 +2,7 @@
 #include "audio_ws63_profile.h"
 static ws63_native_tx_window saved_window;
 static audio_result group_result,publish_result;
+static uint64_t timing_model_group=5;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 static audio_result controller_result=AUDIO_E_BUSY;
 static unsigned controller_reads;
@@ -55,7 +56,7 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
 { assert(epoch);return ws63_native_iob_translate(w,p,t,out); }
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
 { assert(h==3 && g && !tx_paused);if(group_result!=AUDIO_OK)return group_result;
-  *out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK; }
+  *out=(ws63_native_tx_group_reference){timing_model_group,now-5000,80};return AUDIO_OK; }
 audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {

@@ -2434,3 +2434,21 @@ normal成功冒充该分支硬件通过。8/29现场的marker/kernel显示T305pu
 新分支受控硬件覆盖及Host/RX根因作为独立未完成项。原priorityA/B/A不盲重复，正常更新/
 AUTO、校准E2E、安全/恢复/SLE/长测与完整M0～M5继续ACTIVE。详情deadline-rearm.md，
 当前21314125 G305/node1、T301/node2正常停止；所有原始数据/证据在对应hardware-evidence。
+
+2026-11-07 接续0c3878f2：将实际core/service/timed assembler/v3剩余预算串成同一ISO的
+两角色两流模型，覆盖旧TX完成/RX epoch/许可、65535→0、两类旧counter拒绝、STOP留TX
+至安全退休后credit2、旧RX取消及新播放轴。最终279/280 ASan+UBSan通过，非协调器/SSAP/
+RF/密码学或硬件启停验收。另复现并修复endpoint_duration_ms只计重配置multi-cycle、
+漏计普通restart第二源窗口：两轮200个10ms模型SDU应预算2秒，旧helper1秒断言失败。
+现在用既有MULTI_CYCLES计总计划源窗口，不替代实际source span或放宽逐操作2秒期限。
+过程夹具编译/链接/已关闭窗口及投影范围误分类失败保留，与生产负例分开。SDK正在按
+已有明文320B/10ms两流入口构建，不部署。详timed-restart.md；timed+restart/recovery
+builder门禁尚未解除，下一步逐流证据/正常协调器接入及两板加密验证，M0～M5继续ACTIVE。
+
+2026-11-07 最终restart-duration node1/2 r2 SDK通过，明文320B/10ms两轮1秒；两端实际
+helper返回2000ms且控制流程调用，281份C/H/CMake与最终279/280模型一致。初次r1后审核
+假定report_totals独立FUNC而拒绝，保留驱动失败；审核仅在实际唯一report.part.N及端点
+调用/stop snapshot/原安全门控齐全时识别内联，108工具回归和新FUNC范围/歧义反例通过。
+此明文配置SRAM94905/RW94877B、所选OPEN2688B，非与1440加密候选可比的优化或完整峰值。
+本轮未新烧录/复位，设备保持21314125 G305/T301。timed+restart门禁仍在，M0～M5与
+完整goal ACTIVE；逐流源首末/时间/资源证据及正常协调器/两板加密接入按timed-restart.md继续。

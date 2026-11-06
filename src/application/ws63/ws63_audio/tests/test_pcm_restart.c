@@ -46,6 +46,7 @@ int main(void)
     fault_rearm_endpoint(1);fault_rearm_endpoint(2);
     for(unsigned node=1;node<=2;node++) {
         reset_restart(node);one_cycle(node,0);one_cycle(node,1);
+        assert(audio_pcm_endpoint_duration_ms()==cycles[1].submitted*10u); /* both100-SDU source windows */
         if(node==1)assert(audio_pcm_endpoint_poll()==0);
         else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !endpoint.fault);

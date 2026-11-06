@@ -23,14 +23,25 @@ def linked_receive_admission(assembly,build=None,priority=False,revision=1):
     variants=lambda n,v:re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop)\.\d+)?',v) is not None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
-        layout=image_layout(build);resolved={}
+        layout=image_layout(build);resolved={};folded_report=None
         for n in names:
             found=[v['name'] for v in layout['functions'] if variants(n,v['name'])]
+            if not found and n=='report_totals':
+                # MULTI_CYCLES has only one report owner, so GCC can inline
+                # totals/full into the cold report.part.N. Require a real,
+                # unique FUNC and its known endpoint caller, never a label.
+                found=[v['name'] for v in layout['functions'] if re.fullmatch(r'report\.part\.[0-9]+',v['name'])]
+                if len(found)==1:folded_report=found[0]
             if len(found)!=1:raise ValueError('one actual admission ELF FUNC required: '+n)
             resolved[n]=found[0]
+        if folded_report:
+            found=[v['name'] for v in layout['functions'] if variants('pcm_endpoint_poll_owned',v['name'])]
+            if len(found)!=1:raise ValueError('one actual folded report endpoint caller required')
+            resolved['pcm_endpoint_poll_owned']=found[0]
         selected=selected_functions(layout,assembly,tuple(resolved.values()))
         code={n:selected[v]['instructions'] for n,v in resolved.items()}
     else:
+        folded_report=None
         functions=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
         bodies={n:[v for label,v in functions if variants(n,label)] for n in names}
         if any(len(v)!=1 for v in bodies.values()):raise ValueError('missing/ambiguous admission function')
@@ -53,8 +64,12 @@ def linked_receive_admission(assembly,build=None,priority=False,revision=1):
     if revision==2:
         checks['quiet_reads_actual_core_stop']=bool(sites('report_totals','audio_backend_stop_snapshot'))
         checks['quiet_admission_uses_frozen_records']=not bool(sites('receive_admission_report','audio_backend_stop_snapshot'))
+    if folded_report:
+        checks['folded_quiet_has_endpoint_caller']=bool(sites('pcm_endpoint_poll_owned',folded_report))
     if not all(checks.values()):raise ValueError('receive admission call witness failed: '+repr(checks))
-    return dict(scope='selected ELF function call edges; not whole CFG/state/ROM proof, RF or PCM acceptance',checks=checks,full_acceptance=False)
+    result=dict(scope='selected ELF function call edges; not whole CFG/state/ROM proof, RF or PCM acceptance',checks=checks,full_acceptance=False)
+    if folded_report:result['quiet_report_layout']=dict(kind='folded',function=folded_report,caller=resolved['pcm_endpoint_poll_owned'])
+    return result
 
 
 def stop_acceptance_observation(data):
