@@ -122,6 +122,29 @@ static void actual_pipeline(void)
                 p.f.core.next_playout==1080000);
         }
         finish();
+        const audio_stats *s=&p.f.core.stats;
+        assert(s->late_complete_accepted==s->late_complete_dispatched+s->late_complete_cancel_before+s->late_complete_expire_before);
+        assert(s->late_complete_dispatched==s->late_complete_sink_selected+s->late_complete_cancel_after+s->late_complete_expire_after);
+        assert(s->late_complete_sink_returned==s->late_complete_sink_selected);
+        if(mode==4)assert(s->late_complete_expire_after==1 && !s->late_complete_sink_returned);
+    }
+}
+static void late_copy_retirement(void)
+{
+    uint8_t pcm[320]={0};
+    for(unsigned mode=0;mode<3;mode++) {
+        setup(1,1,327);assert(push(1,pcm,sizeof(pcm),1018000)==AUDIO_OK);
+        p.f.time=1020000;assert(audio_periodic_poll_timed(&p.rx)==AUDIO_OK && p.ingress_result==AUDIO_OK);
+        if(mode)assert(audio_poll(&p.f.core)==AUDIO_OK && p.f.core.stats.late_complete_dispatched==1);
+        if(mode==2) {
+            p.f.core.callbacks.consume=NULL;p.f.time=1070000;assert(audio_poll(&p.f.core)==AUDIO_OK);
+            assert(p.f.core.stats.late_complete_sink_selected==1 && !p.f.core.stats.late_complete_sink_returned);
+        }
+        finish();
+        assert(p.f.core.stats.late_complete_cancel_before==(mode==0?1u:0u));
+        assert(p.f.core.stats.late_complete_cancel_after==(mode==1?1u:0u));
+        assert(p.f.core.stats.late_complete_dispatched==p.f.core.stats.late_complete_sink_selected+
+            p.f.core.stats.late_complete_cancel_after+p.f.core.stats.late_complete_expire_after);
     }
 }
 static void refuse_noneligible(void)
@@ -227,6 +250,7 @@ static void changed_axis_is_not_inferred_air_loss(void)
 }
 int main(void)
 {
+    late_copy_retirement();
     /* A policy bit alone cannot enable content retention on an arrival clock. */
     init(&p.f,2);audio_backend backend=p.f.core.backend;audio_context virgin;
     memset(&virgin,0x5a,sizeof(virgin));backend.capabilities|=AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT;

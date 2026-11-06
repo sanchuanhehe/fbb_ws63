@@ -493,6 +493,11 @@ static struct {
     uint8_t consumed;
 } receive_budget_samples[4];
 static uint8_t receive_budget_used,receive_budget_reported;
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+/* Reuse four slots: first two ordinary and first two v3 callbacks. Never
+ * overwrite an outstanding identity just to capture a later frame. */
+static uint8_t receive_budget_ordinary,receive_budget_late;
+#endif
 static __attribute__((noinline)) void receive_budget_report(const char *prefix)
 {
     if(receive_budget_reported)return;
@@ -547,11 +552,19 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
          || d->version==AUDIO_RX_LATE_COMPLETE_VERSION
 #endif
         ));
-    if(!seen && receive_budget_used<4) {
+    int capture=!seen && receive_budget_used<4;
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    int late_sample=d->version==AUDIO_RX_LATE_COMPLETE_VERSION;
+    capture=capture && (late_sample?receive_budget_late<2:receive_budget_ordinary<2);
+#endif
+    if(capture) {
         unsigned i=receive_budget_used++;
         receive_budget_samples[i].delivery=info->delivery;receive_budget_samples[i].callback_us=callback_at;
         receive_budget_samples[i].parent=endpoint.parent_generation;receive_budget_samples[i].generation=h.generation;
         receive_budget_samples[i].sequence=info->sequence;receive_budget_samples[i].frame=frame;
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+        if(late_sample)++receive_budget_late;else ++receive_budget_ordinary;
+#endif
     }
 #endif
 #ifdef WS63_AUDIO_PCM_STOP_TEST
@@ -606,6 +619,7 @@ static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint
         ++endpoint.consumed;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
         if(valid)for(unsigned i=0;i<receive_budget_used;i++)if(!receive_budget_samples[i].consumed &&
+            receive_budget_samples[i].parent==endpoint.parent_generation &&
             receive_budget_samples[i].generation==endpoint.rx.generation && receive_budget_samples[i].sequence==seq &&
             receive_budget_samples[i].frame==frame) {
             receive_budget_samples[i].due_us=due;receive_budget_samples[i].consume_enter_us=consume_enter;
@@ -651,6 +665,7 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
     osal_printk("[AUDIOPCM] LATE_COMPLETE_POLICY version=1 response_us=%u clock_error_us=%u physical_bound_verified=0 metadata=3 irq=0\r\n",
         WS63_AUDIO_PCM_LATE_RESPONSE_US,WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US);
+    osal_printk("[AUDIOPCM] RECEIVE_TRACE_POLICY version=1 ordinary_capacity=2 late_capacity=2 capacity=4 irq=0\r\n");
 #endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
@@ -721,6 +736,10 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->late_complete_accepted,(unsigned long long)stats->late_complete_dispatched,
         (unsigned long long)stats->late_complete_expired,(unsigned long long)stats->late_complete_refused_before,
         (unsigned long long)stats->late_complete_budget_before);
+    osal_printk("[%s] LATE_COMPLETE_RETIRE version=1 selected=%llu returned=%llu cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu scope=core-owned-copy-retirement irq=0\r\n",prefix,
+        (unsigned long long)stats->late_complete_sink_selected,(unsigned long long)stats->late_complete_sink_returned,
+        (unsigned long long)stats->late_complete_cancel_before,(unsigned long long)stats->late_complete_cancel_after,
+        (unsigned long long)stats->late_complete_expire_before,(unsigned long long)stats->late_complete_expire_after);
 #endif
     osal_printk("[%s] RECEIVE_CACHE version=1 samples=%llu min_us=%llu max_us=%llu over_target=%llu consume_tardiness_max_us=%llu scope=software-completion-not-E2E irq=0\r\n",prefix,
         (unsigned long long)stats->receive_cache_samples,(unsigned long long)stats->receive_cache_min_us,

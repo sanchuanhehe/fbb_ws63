@@ -3763,3 +3763,19 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest test_late_complete_evidence
 covers typed pairing, campaign forwarding, ON/OFF parser boundaries, v3 windows,
 kind4, invalid-SDU retirement and pinned ELF callback binding. No device access.
 Details/commands/evidence/unknown bounds:docs/ws63_audio/late-complete-policy.md.
+
+Late retained-copy retirement / split time witnesses
+--------------------------------------------------
+New --pcm-late-complete builds also declare pcm_late_retirement_version=1;
+control_campaign requires a typed matching pair. No extra device flag or wire
+capability is advertised. Quiet LATE_COMPLETE_RETIRE partitions actual core
+copy exits; selected != actual consumer callback return != validated content
+or timely playout. RECEIVE_TRACE_POLICY reserves the existing four time slots
+as first2 ordinary / first2 v3 callbacks, with no per-frame printing. Parent,
+generation, frame and sequence must match an actual nonzero-fill consumer.
+phy_evidence reads these only when declared; old missing revision stays0.
+service_timing_evidence receive-budget --late-complete reports captured late
+consumption and actual-due minus grant-play differences without calling those
+physical drift, E2E latency or all-frame upper bounds. Inputs/read-only outputs
+and existing Python/SDK dependencies remain as above. audio_stats adds48B:
+recompile all owners/callers together; do not mix old binary layouts.

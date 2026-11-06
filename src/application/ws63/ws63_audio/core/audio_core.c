@@ -381,6 +381,10 @@ static void clear_receive(audio_context *c)
             ++c->stats.rx_cancelled;
             if(c->rx[i].state==1)++c->stats.rx_cancel_before;
             else ++c->stats.rx_cancel_after;
+            if(c->rx[i].info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION) {
+                if(c->rx[i].state==1)++c->stats.late_complete_cancel_before;
+                else ++c->stats.late_complete_cancel_after;
+            }
         }
         c->rx[i].state=0;
     }
@@ -628,6 +632,7 @@ static void rx_poll(audio_context *c)
         if(late_result!=AUDIO_OK)expired=1;
         if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++;
             if(late) {
+                ++c->stats.late_complete_expire_before;
                 ++c->stats.late_complete_refused_before;
                 if(late_result==AUDIO_E_TIMEOUT)++c->stats.late_complete_budget_before;
             }
@@ -698,11 +703,16 @@ static void sink_poll(audio_context *c)
         if (!s->state) { continue; }
         if (seq_delta(s->info.sequence,c->next_sequence)<0) {
             if(s->state==1)++c->stats.rx_expire_before;else ++c->stats.rx_expire_after;
+            if(s->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION) {
+                if(s->state==1)++c->stats.late_complete_expire_before;
+                else ++c->stats.late_complete_expire_after;
+            }
             s->state=0; c->stats.rx_used--; c->stats.rx_late++;
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
     if (selected && rx_past_deadline(selected,t)) {
         c->stats.rx_expire_after++;
+        if(selected->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)++c->stats.late_complete_expire_after;
         selected->state=0; c->stats.rx_used--; c->stats.rx_late++; c->stats.latency_over_deadline++;
         selected=NULL;
     }
@@ -710,6 +720,7 @@ static void sink_poll(audio_context *c)
     uint64_t due=c->next_playout; c->next_playout+=c->format.interval_us;
     if (selected) {
         c->stats.consumed++;
+        if(selected->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)++c->stats.late_complete_sink_selected;
         if(c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT) {
             uint64_t age=t-selected->info.delivery.complete_before_us;
             if(!c->stats.receive_cache_samples || age<c->stats.receive_cache_min_us)c->stats.receive_cache_min_us=age;
@@ -733,6 +744,8 @@ static void sink_poll(audio_context *c)
     uint64_t returned=observe_return?now(c):0;
     if (selected) {
         k=lock(c);
+        if(c->callbacks.consume && selected->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)
+            ++c->stats.late_complete_sink_returned;
         if(observe_return) {
             if(!c->callbacks.consume || enter<t || returned<enter || returned<selected->info.delivery.complete_after_us) {
                 ++c->stats.consume_return_invalid;

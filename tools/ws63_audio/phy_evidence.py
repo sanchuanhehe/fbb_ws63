@@ -197,7 +197,8 @@ def main():
                     stream=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation irq','PCM')
                     if type(late) is int and late==1 and stream and stream['parent']==child['generation'] and stream['irq']==0:
                         boards[serial]['late_complete']=dict(late_complete_observation(boot_data or b'',child['generation'],
-                            stream['generation'],b.get('pcm_late_response_us'),b.get('pcm_late_clock_error_us')),selection=selection)
+                            stream['generation'],b.get('pcm_late_response_us'),b.get('pcm_late_clock_error_us'),
+                            b.get('pcm_late_retirement_version',0)),selection=selection)
                     else:boards[serial]['late_complete']={'observation_pass':False,'error':'undeclared policy or missing owner','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):

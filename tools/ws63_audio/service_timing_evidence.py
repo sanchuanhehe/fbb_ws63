@@ -194,9 +194,10 @@ def periodic_cause_observation(data,parent,late_complete=False):
         records={tag:list(table.values()) for tag,table in tables.items()})
 
 
-def late_complete_observation(data,parent,generation,response_us,clock_error_us):
+def late_complete_observation(data,parent,generation,response_us,clock_error_us,retirement_version=0):
     """Quiescent single-PDU local accounting, NOT quality/timing acceptance."""
-    if (any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or
+    if (type(retirement_version) is not int or retirement_version not in (0,1) or
+        any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or
         type(response_us) is not int or not 1<=response_us<=100000 or
         type(clock_error_us) is not int or not 0<=clock_error_us<=100000):
         raise ValueError('explicit owners and declared late budgets required')
@@ -238,12 +239,28 @@ def late_complete_observation(data,parent,generation,response_us,clock_error_us)
         all(0<=public[k]<2**64 for k in public_fields.split()) and
         public['dispatched']<=public['accepted']<=kept and public['ingress_expired']<=kept-public['accepted'] and
         public['budget_before']<=public['refused_before']<=public['accepted']-public['dispatched'])
+    extra={}
+    if retirement_version or any(tag in data for tag in (b'LATE_COMPLETE_RETIRE ',b'RECEIVE_TRACE_POLICY ')):
+        columns='version selected returned cancel_before cancel_after expire_before expire_after irq'
+        retired=_row(data,'LATE_COMPLETE_RETIRE',columns,'PCM')
+        trace=_row(data,'RECEIVE_TRACE_POLICY','version ordinary_capacity late_capacity capacity irq','PCM')
+        checks['declared_retirement_and_trace']=bool(retirement_version==1 and trace and trace['version']==1 and
+            trace['ordinary_capacity']==trace['late_capacity']==2 and trace['capacity']==4 and trace['irq']==0)
+        checks['retained_copy_retirement']=bool(public and retired and retired['version']==1 and retired['irq']==0 and
+            retired.get('scope')=='core-owned-copy-retirement' and all(0<=retired[k]<2**64 for k in columns.split()) and
+            public['accepted']==public['dispatched']+retired['cancel_before']+retired['expire_before'] and
+            public['dispatched']==retired['selected']+retired['cancel_after']+retired['expire_after'] and
+            retired['returned']<=retired['selected'] and public['refused_before']<=retired['expire_before'] and rx and
+            retired['selected']<=rx['consumed'] and retired['cancel_before']<=rx['cancel_before'] and
+            retired['cancel_after']<=rx['cancel_after'] and retired['expire_before']<=rx['expire_before'] and
+            retired['expire_after']<=rx['expire_after'])
+        extra=dict(retirement_version=retirement_version,retirement=retired,trace_policy=trace)
     return dict(scope='Quiescent single-PDU local policy/assembly/copy/formal/sink accounting only; content, protocol deviation, actual consumption, native/TX and quality gates remain separate',
         version=1,parent=parent,generation=generation,declared_response_us=response_us,conditional_clock_error_us=clock_error_us,
         checks=checks,errors=errors,observation_pass=all(checks.values()) and not errors,causes=causes,policy=rows,public=public,
         rx=rx,end=end,counters=counters,private_valid=private_valid,private_unusable=private_unusable,
         query_exercised=counters['checked']>0,retained_formal_exercised=bool(public and public['dispatched']>0),
-        physical_bound_verified=False,full_acceptance=False)
+        physical_bound_verified=False,full_acceptance=False,**extra)
 
 
 def _normalized_constants(code):
@@ -357,13 +374,22 @@ def receive_budget_observation(data,parent,generation,period_us=10000,late_compl
                 r['dispatch_us']-r['target_us']>=2000 and r['dispatch_us']+w['response_us']+w['clock_error_us']<w['play_us']<2**64)
             if r:callback_budget_overruns.append(r['callback_us']+w['response_us']+w['clock_error_us']>=w['play_us'])
         checks['late_windows_bound']=bound
+        trace=_row(data,'RECEIVE_TRACE_POLICY','version ordinary_capacity late_capacity capacity irq','PCM')
+        if b'RECEIVE_TRACE_POLICY ' in data:
+            checks['bounded_split_trace']=bool(late_complete and trace and trace['version']==1 and trace['irq']==0 and
+                trace['ordinary_capacity']==trace['late_capacity']==2 and trace['capacity']==4 and
+                sum(r['metadata']==3 for r in rows)<=2 and sum(r['metadata']!=3 for r in rows)<=2)
     consumed=[r for r in rows if r['consumed']]
     result=dict(scope='Receiver-local software completion brackets, formal callback and matched digital validation only; no physical clock/E2E or RF acceptance',
         parent=parent,generation=generation,checks=checks,records=rows,budget=b,cache=cache,
         exercised=bool(consumed),observation_pass=bool(consumed) and all(checks.values()),full_acceptance=False,
         captured_cache_upper_us=[r['validated_us']-r['complete_before_us'] for r in consumed],
         captured_callback_queue_us=[r['callback_us']-r['dispatch_us'] for r in rows])
-    if late_complete or late_windows:result.update(late_windows=late_windows,captured_late_callback_budget_exhausted=callback_budget_overruns)
+    if late_complete or late_windows:
+        result.update(late_windows=late_windows,captured_late_callback_budget_exhausted=callback_budget_overruns,
+            captured_late_consumed=sum(r['metadata']==3 and r['consumed'] for r in rows),
+            captured_late_target_shift_us=[r['due_us']-w['play_us'] for w in late_windows for r in rows
+                if r['slot']==w['slot'] and r['consumed']])
     return result
 
 

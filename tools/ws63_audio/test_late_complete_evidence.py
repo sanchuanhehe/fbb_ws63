@@ -49,6 +49,11 @@ class LateComplete(unittest.TestCase):
             with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
         old=dict(b);[old.pop(k) for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us')]
         self.assertEqual(campaign_profile({'g':old,'t':dict(old)}),(10000,1440,False))
+        modern=dict(b,pcm_late_retirement_version=1)
+        self.assertEqual(campaign_profile({'g':modern,'t':dict(modern)}),(10000,1440,False))
+        for value in (0,True,None,2,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':modern,'t':dict(modern,pcm_late_retirement_version=value)})
+        with self.assertRaises(ValueError):campaign_profile({'g':dict(old,pcm_late_retirement_version=1),'t':dict(old,pcm_late_retirement_version=1)})
 
     def test_actual_campaign_forwards_policy_and_both_budgets_without_device_use(self):
         tree=ast.parse(Path(__file__).with_name('control_campaign.py').read_text())
@@ -59,15 +64,15 @@ class LateComplete(unittest.TestCase):
             for enabled in (False,True):
                 for node,b in enumerate(builds,1):
                     b.mkdir(exist_ok=True);image=b'candidate'+bytes([node]);(b/'ws63-audio-sign.bin').write_bytes(image)
-                    m=dict(profile(),control_node=node,files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
+                    m=dict(profile(),control_node=node,pcm_late_retirement_version=int(enabled),files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
                     if not enabled:
-                        for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us'):m.pop(k)
+                        for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version'):m.pop(k)
                     (b/'manifest.json').write_text(json.dumps(m))
                 def observe(expected,**kwargs):
                     self.assertEqual(campaign_profile(expected),(10000,1440,False))
                     for m in expected.values():
-                        self.assertEqual([m[k] for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us')],
-                            [1,1000,100] if enabled else [0,0,0])
+                        self.assertEqual([m[k] for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version')],
+                            [1,1000,100,1] if enabled else [0,0,0,0])
                     raise AdmissionReached()
                 ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
                     fault_reset_request=lambda *args:(None,None),campaign_profile=observe)
@@ -120,6 +125,23 @@ class LateComplete(unittest.TestCase):
              [(8,'ret',''),*c]]
         for x in bad:self.assertFalse(_bound_stack_callback(x,'init',0x23456),x)
 
+    def test_copy_retirement_requires_declared_revision_and_real_callback_return(self):
+        data=raw()+(
+            b'[AUDIOPCM] RECEIVE_TRACE_POLICY version=1 ordinary_capacity=2 late_capacity=2 capacity=4 irq=0\n'
+            b'[AUDIOPCM] LATE_COMPLETE_RETIRE version=1 selected=0 returned=0 cancel_before=0 cancel_after=1 expire_before=1 expire_after=0 scope=core-owned-copy-retirement irq=0\n')
+        self.assertFalse(late_complete_observation(data,7,9,1000,100)['observation_pass'])
+        r=late_complete_observation(data,7,9,1000,100,1)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['retirement']['returned'],0)
+        # A selected frame with no callback is NOT a returned consumer call.
+        selected=data.replace(b'LATE_COMPLETE_RETIRE version=1 selected=0 returned=0 cancel_before=0 cancel_after=1',
+            b'LATE_COMPLETE_RETIRE version=1 selected=1 returned=0 cancel_before=0 cancel_after=0')
+        self.assertTrue(late_complete_observation(selected,7,9,1000,100,1)['observation_pass'])
+        for before,after in [(b'returned=0',b'returned=2'),(b'cancel_after=1 expire_before=1',b'cancel_after=0 expire_before=1'),
+            (b'expire_before=1 expire_after=0',b'expire_before=0 expire_after=0'),(b'capacity=4',b'capacity=5'),
+            (b'ordinary_capacity=2',b'ordinary_capacity=3'),(b'scope=core-owned-copy-retirement',b'scope=success')]:
+            self.assertFalse(late_complete_observation(data.replace(before,after),7,9,1000,100,1)['observation_pass'])
+        with self.assertRaises(ValueError):late_complete_observation(data,7,9,1000,100,True)
+
     def test_v3_receive_samples_need_explicit_policy_and_same_slot_window(self):
         data=raw().splitlines(keepends=True)[0]+(
             b'[AUDIOPCM] RECEIVE_BUDGET version=1 anchors=1 invalid=0 expired=0 bracket_max_us=10 dispatch_wait_max_us=10040 observations=1 ignored=1 advance_us=0 delay_us=0 physical_bound_verified=0 irq=0\n'
@@ -131,6 +153,13 @@ class LateComplete(unittest.TestCase):
         r=receive_budget_observation(data,7,9,late_complete=True)
         self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
         self.assertEqual(r['captured_late_callback_budget_exhausted'],[False])
+        self.assertEqual(r['captured_late_consumed'],1)
+        self.assertEqual(r['captured_late_target_shift_us'],[0])
+        split=data+b'[AUDIOPCM] RECEIVE_TRACE_POLICY version=1 ordinary_capacity=2 late_capacity=2 capacity=4 irq=0\n'
+        self.assertTrue(receive_budget_observation(split,7,9,late_complete=True)['checks']['bounded_split_trace'])
+        shifted=receive_budget_observation(split.replace(b'due_us=61000',b'due_us=61010'),7,9,late_complete=True)
+        self.assertTrue(shifted['observation_pass']);self.assertEqual(shifted['captured_late_target_shift_us'],[10])
+        self.assertFalse(receive_budget_observation(split.replace(b'ordinary_capacity=2',b'ordinary_capacity=3'),7,9,late_complete=True)['observation_pass'])
         for a,b in [(b'RECEIVE_LATE_WINDOW version=1 slot=0',b'RECEIVE_LATE_WINDOW version=1 slot=1'),
                     (b'play_us=61000',b'play_us=12000'),(b'dispatch_us=11050',b'dispatch_us=10000'),
                     (b'LATE_COMPLETE_POLICY version=1',b'LATE_COMPLETE_POLICY version=2')]:

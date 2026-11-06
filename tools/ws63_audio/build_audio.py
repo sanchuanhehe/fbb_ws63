@@ -1301,6 +1301,7 @@ def main():
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
         'pcm_late_complete_version':1 if a.pcm_late_complete else 0,
+        'pcm_late_retirement_version':1 if a.pcm_late_complete else 0,
         'pcm_late_response_us':a.pcm_late_response_us if a.pcm_late_complete else 0,
         'pcm_late_clock_error_us':a.pcm_late_clock_error_us if a.pcm_late_complete else 0,
         'pcm_service_duration_version':1 if a.pcm_service_timing else 0,

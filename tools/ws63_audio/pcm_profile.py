@@ -183,6 +183,10 @@ def campaign_profile(expected,peer_reset=False):
                     b.get('pcm_r1_failures_audit') is True for b in expected.values())):
             raise ValueError('late-complete requires secure receive-budget/task/R1 and bounded explicit budgets')
     elif response[0] or error[0]:raise ValueError('late budgets present without enabled policy')
+    retirement=[b.get('pcm_late_retirement_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in retirement) or len(set(retirement))!=1 or
+        retirement[0] and late[0]!=1):
+        raise ValueError('matching typed late retirement requires the enabled paired late policy')
     distribution=[b.get('pcm_delivery_distribution_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in distribution) or len(set(distribution))!=1 or
         distribution[0] and receive[0]!=1):

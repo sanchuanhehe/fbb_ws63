@@ -1553,3 +1553,10 @@ OFF G301/T305顺序峰4004/4004/3812/3432/3432/3812/3432/3604B，size8192、over
 安全退休/收集相等、资源0credit2；静态组件/代码/任务栈/EM仍分账，未签全机预算。
 源job仍超3ms且ON次数较OFF更多，不以峰未越界当作调度及时。完整阶段/原始见
 late-complete-policy.md和late-owner硬件索引；当前默认OFF G301/T305静止。
+
+2026-11-06 v3副本退休/2+2样本候选：audio_stats增加6个u64，所有owner/caller一起重编译。
+map组件输入ON157055/RW157027、OFF157005/RW156977，较同模式上版+242/+240B（control48/
+platform48/endpoint146或144），没有新增帧队列。代码RO另账ON210057/210195、OFF207937/
+208075。所选OPEN2736B，clear_receive16、periodic poll128、late_window48、owner query112、
+core rx_poll64B；不是完整峰。267/268模型、233工具/四SDK不能借用上版4004B水位，本候选
+须实际8KiB/≤7KiB门槛重测，ROM/IRQ/安全异常未知；见late-complete-policy.md及软件索引。

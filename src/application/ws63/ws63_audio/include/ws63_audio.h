@@ -173,6 +173,11 @@ typedef struct {
      * formal callback. Neither proves protocol timing or digital consumption. */
     uint64_t late_complete_accepted,late_complete_dispatched;
     uint64_t late_complete_expired,late_complete_refused_before,late_complete_budget_before;
+    /* Owned v3 copy retirement. Selection is not a callback or content/timing
+     * guarantee; returned counts only a real consumer callback returning. */
+    uint64_t late_complete_sink_selected,late_complete_sink_returned;
+    uint64_t late_complete_cancel_before,late_complete_cancel_after;
+    uint64_t late_complete_expire_before,late_complete_expire_after;
     uint64_t receive_bracket_max_us,receive_dispatch_wait_max_us;
     uint64_t receive_clock_observations,receive_clock_ignored,receive_clock_advance_us,receive_clock_delay_us;
     uint64_t receive_cache_samples,receive_cache_min_us,receive_cache_max_us,receive_cache_over_target;

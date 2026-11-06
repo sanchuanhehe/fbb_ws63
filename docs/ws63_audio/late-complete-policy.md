@@ -314,3 +314,68 @@ python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/RUN --phy 
 优先补有界的v3序号→实际消费/超差见证，再定位ON下源job及Host派发代价；不得把
 3ms/E0条件签给业务planner。新旧时间轴/在途帧的0x25/26正常更新、物理时钟/LA误差、
 最终AUTO与stereo5ms/30ms、安全/恢复/SLE/长测和原M0～M5全部继续未完成。
+
+## 接续：迟帧副本退休与有界消费见证（软件候选）
+
+接续硬件结论 `175960e98c1abd93c3e014c4f445ba13ce3dd9ba`。上一轮49帧正式回调已被证明，
+但没有晚期逐序号消费样本。本候选不改变r1/2ms、准入、剩余预算判定、播放时间轴、
+无线参数或60ms/100ms；不把ON源任务超预算更多解释成已定位的单一根因。
+
+公开 core 在原固定 RX 槽的实际退出点新增6个64位子计数，不增帧池或指针：
+
+- `late_complete_sink_selected`：数字sink选中非缺失v3副本；单独不证明回调存在。
+- `late_complete_sink_returned`：实际consume回调已返回；没有回调则为0。它本身不证明
+  回调内容、播放按时或物理输出，仍需endpoint的逐帧内容校验/有界序号见证及独立时限。
+- `late_complete_cancel_before/after`：原clear_receive中按正式回调前后分别退休。
+- `late_complete_expire_before/after`：rx_poll或sink清理过期副本，保持原到期/补零策略。
+
+正常静止时须同时对账 `accepted=dispatched+cancel_before+expire_before`，以及
+`dispatched=selected+cancel_after+expire_after`，`returned<=selected`。原refused_before
+只统计原正式派发前的拒绝，保留语义；新expire_before覆盖全部副本过期出口，不能
+将其与RF错误或budget_before混为同一计数。live有在途槽时不能套静止等式。
+
+ON复用原4个RECEIVE_TIME槽，首2个普通、首2个v3正式回调各保留自己的身份；不覆盖
+尚待消费的旧样本。消费匹配增加parent约束，并沿用generation、frame、16位SDU序号；
+仅有效非补零实际consume回调才记consume_enter/validated/due。跨parent、代次、序号及
+补零不能冒认消费。样本保留原metadata/projection epoch及play grant快照，实际due另
+存。时钟跟踪可能改变后续轴，因此输出actual due与grant的差，不能把差直接叫时钟
+漂移或静默要求两个观察必定相等；快照仍不是资源租约。
+
+`audio_stats` C结构增加48B，整个组件及调用者必须一起重编译，不可混用旧布局。
+内部元数据和标准线上PCM不改。ON清单新增typed `pcm_late_retirement_version=1`，两端
+必须匹配并依赖已启用late policy；旧ON缺字段仍按0解释。campaign完整转发，PHY仅按
+声明验证新quiet `LATE_COMPLETE_RETIRE`及`RECEIVE_TRACE_POLICY`，拒绝未声明的新行。
+旧4轮PHY JSON在新工具下重放逐项一致，不把旧无退休证据重新解释成消费成功。
+
+新`test_late_endpoint_trace.c`使用真实core、正式endpoint校验和数字sink，复用既有
+native/time fixture；覆盖两应用角色、65535→0序号回绕、晚期采样、消费、任务失期清退、
+跨身份及补零。原late_complete pipeline模型增加取消前后、过期及无消费回调分区。
+这些是主机模型；尚不能计为新硬件、异常恢复或M0～M5验收。首轮因模型误写匿名类型
+名而编译失败、工具fixture误改通用取消计数而失败，原输出保留，修正的是测试。
+
+软件候选验证冻结：普通 `late-retire-model-20261106-r3`267/267、大池
+`late-retire-pool-20261106-r2`268/268，ASan+UBSan；`late-retire-tools-20261106-r3.log`
+233项通过。四份 `build-late-retire-{on,off}-node{1,2}-20261106-r1` SDK成功，清单
+575/508/574/507项SHA全部匹配；两最终模型及四SDK各274份C/H和两份CMake与当前一致。
+ON实际ELF沿用10项owner/current-axis链接检查，并核对新quiet marker实际存在；旧4轮
+PHY重放不变，见late-retire-historical-replay-20261106-r1.json。未将旧固件结果算作本候选。
+
+ON签名SHA256 node1=`0269f16a7b5d7a67ba643af49f1388e37c0e3189ead600a72dc0babb9285b6ea`，
+node2=`1e01a6eb38440f0dad801febc599948bcfe0e1c75727a9ff3683a95d39287507`；OFF分别
+`9c05868d7f4f0741df6b8fbf7ddfd6b7fd69a54256699c36a8c8e0bc69360b61`、
+`de0b41e2f4b7e75b3bea796204fabf6a57e6313debd2cbe9c7c773167ebac9b7`。精确构建argv/cwd
+在各driver-command.json。OFF因C结构/core计数布局改变，与上一固件不再逐字节相等；
+旧对照固件及证据全部保留，不把新编译等同旧硬件验收。
+
+组件SRAM输入ON157055/RW157027、OFF157005/RW156977B，较同模式上一候选分别+242/
+240B：control+48、platform+48、endpoint+146/+144（已有统计快照及两个采样quota字节）。
+代码RO ON210057/210195、OFF207937/208075B另账；不是厂商全栈/动态/任务栈/EM预算。
+所选OPEN仍2736B，clear_receive入口16B，periodic poll128、late_window48、owner query112、
+core rx_poll64B保持。它们不是完整峰值，需本候选硬件重测8KiB/≤7KiB工程余量。
+
+无设备操作复现：test_host.py NEW --sanitize；另加--pool-1440跑大池，现有工具unittest、
+stack_audit.py和verify_evidence.py沿用前节。final proof为
+`artifacts/ws63-audio/late-retire-software-proof-20261106-r1.json`，统一
+`late-retire-evidence-20261106-r1/index.json`及提交receipt保存所有中间失败和原始产物。
+本软件freeze未烧录或复位。后续两ON角色验证晚期样本实际消费，再返回OFF做正常控制；
+不挪r1、扩大缓存或承诺Host/clock可靠界，M0～M5及最终业务目标保持未完成。

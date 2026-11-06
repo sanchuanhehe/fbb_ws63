@@ -2335,3 +2335,11 @@ late-complete-policy.md与late-owner-hardware-evidence-20261106-r1。当前OFF G
 静止。后续有界v3序号消费见证及Host等待/新增代价调查，H/clock可靠界仍UNKNOWN；
 不把3ms/E0交给AUTO，正常更新/在途切换与安全/恢复/SLE/长测、最终业务目标和M0～M5
 保持ACTIVE。新策略关闭为默认，真实应用交付不等于协议按时或100/30ms时延通过。
+
+2026-11-06 接续175960e9，迟帧消费证据软件候选：原固定RX槽新增6类v3副本退出子计数，
+区分sink选中、实际回调返回、回调前后取消/过期；原4时间槽分为首2普通+首2晚期v3，
+实际非补零consume按parent/gen/frame/seq关联，拒绝跨身份。原周期/截止/无线/播放轴不改。
+267/268 ASan+UBSan、233工具与四SDK/274源一致通过；typed paired退休版本/quiet标记
+及离线分账不改旧4轮PHY结果。SRAM ON+242/OFF+240，所选OPEN2736B，非全栈预算。
+本软件候选未上板，下一步两映射ON逐序号消费见证及OFF回归；source job更多仍待分解，
+不签3ms/E0给planner。详late-complete-policy.md和late-retire软件索引，goal保持ACTIVE。
