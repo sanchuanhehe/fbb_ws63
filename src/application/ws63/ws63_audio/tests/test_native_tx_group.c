@@ -102,6 +102,22 @@ static void security_and_retirement_preserve_ownership(void)
 }
 static void immutable_collection_bounds(void)
 {
+    for(unsigned variant=0;variant<2;variant++) {
+        open_group();memset(ws63_test_em+512,0xa7,1024);
+        clocks(1000,1010,1020,3,0);
+        ws63_native_tx_window w={.counter=99,.after_us=variant?900u:1000u,
+            .through_us=variant?999u:2000u,.bounded=1};
+        unsigned before=programs;
+        assert(ws63_native_tx_submit_window(1,11,1,pcm,sizeof(pcm),21,900,50000,&w)==
+            (variant?AUDIO_E_TIMEOUT:AUDIO_E_BUSY));
+        assert(clock_cursor==1);clock_count=clock_cursor=0;
+        for(unsigned i=0;i<1024;i++)assert(ws63_test_em[512+i]==0xa7);
+        ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+        assert(s.free==2 && !s.submitted && !s.queued && !s.inflight && !s.completed &&
+            s.target_rejected==1 && programs==before);
+        /* Rejecting before copy creates no native credit/target debt. */
+        assert(ws63_native_tx_submit(1,11,1,pcm,sizeof(pcm),50000)==AUDIO_OK);retired_close();
+    }
     for(unsigned variant=0;variant<3;variant++) {
         open_group();clock_values[0]=1000;clock_values[1]=1010;clock_values[2]=1020;
         clock_count=3;clock_cursor=0;

@@ -415,3 +415,27 @@ G/T 6000/6005 次完整退休，bit13 装载及退休置位均0、桶溢出0；T
 固件哈希、原始日志、返回PC核查和独立重放见 `parent-parameter-abi.txt` 及
 `artifacts/ws63-audio/owned-hci-timer-hardware-evidence-20261102-r1/`。
 正式RX5999/6000、G补零1仍单独记录，不能由TX字段统计推断成功或失败原因。
+
+2026-11-07：已将late-retire正常G301 r2未下交的3项逐ticket核对：3732/5062是
+SERVICE_REJECT stage=CLOCK、raw/public=-7（STALE），对应同ticket Controller trace
+reason=REFERENCE，快照reference3833/5129、当前3834/5130。SERVICE_CLOCK_FAILURE全零
+是显式Controller provider没有旧Host latch事务，不是一次成功读钟或ROM超时证据。
+5924是PUBLISH/-8，目标5938，observed65793363、through65793776、finished65794260us。
+提交前还剩413us、返回时已越窗484us；finished-observed897us含该阶段全部工作，不能
+直接命名为纯memcpy或中断屏蔽耗时。1个窗口过期+2个clock stale与公开接受36013、
+原生36010差额对账。结果是尚未接受，既不是安全退休，也不是空口失败。
+
+一个局部缺口已修：native submit在复制之前已有copy_begin，但只在复制/暂态发布后
+检查bounded collection window。现于同一IRQ排他、未发布的FREE槽路径，用同一
+`copy_begin>after && copy_begin<=through`条件拒绝已知不合格窗口；BUSY/TIMEOUT原语义
+保持。后续复制/发布检查不删，不改变deadline、counter、窗口、SDU或队列容量。
+这可以避免已知无效的EM写入，不能证明5924当时入函数就已越窗，不能声称修复所有
+跨窗/失期，也没有把2次STALE重试或当成功。直接按当前时间重选可能换SDU周期，
+旧clock snapshot又不能跨父reference更新使用；完整异步重试必须先解决目标绑定。
+
+主机tx-flush-model-20261107-r3实际native queue模型包含新增开窗等号/关窗越界前拒绝：
+仅一次clock读取，EM sentinel全不变，free2/submitted0/queued0/inflight0/completed0，
+可继续同ticket FIFO而无target/credit债；旧复制中/发布后跨窗与合法提交回收测试仍通过。
+275项通过的工作区快照还包含未提交TX drain候选，不冒称仅本局部commit的全固件。
+本局部修复提交前未构建SDK/烧录，证据native-window-precopy-evidence-20261107-r1，
+只证明模型中的事务性拒绝；保持原失败、UNCONFIRMED、M0～M5及后续硬件门槛。

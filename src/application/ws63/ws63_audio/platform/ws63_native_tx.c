@@ -315,6 +315,13 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         else if(deadline<=copy_begin || deadline<=path.not_before) {
             reject_count(&path.stats.reject_expired_before_copy);r=AUDIO_E_TIMEOUT;
         }
+        /* No reason to touch a private EM block when this exact collection
+         * window is already ineligible. Keep the later checks: copying and
+         * publication can still cross either bound. Never retarget here. */
+        if(r==AUDIO_OK && window && window->bounded) {
+            if(copy_begin<=window->after_us)r=AUDIO_E_BUSY;
+            else if(copy_begin>window->through_us)r=AUDIO_E_TIMEOUT;
+        }
     }
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
