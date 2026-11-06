@@ -1,11 +1,13 @@
 #ifndef WS63_PLATFORM_H
 #define WS63_PLATFORM_H
 #include "ws63_audio_backend.h"
+#include "ws63_start_observation.h"
 /* Private bootstrap boundary. Invoke attach only after normal service/property
  * discovery and the single actual session binding. All polls on that Host task.
  * Application callbacks are emitted by audio_poll, never inside native RX. */
 audio_result audio_ws63_host_attach(uint8_t role,int initiator);
 audio_result audio_ws63_host_poll(void);
+audio_result audio_ws63_host_start_observe(uint32_t,ws63_start_observation *);
 /* Explicit passive application policy; default off. After a peer RELEASE,
  * follow performs public RELEASE/DISCOVER before permitting the successful
  * response. The endpoint must retain its parent and await fresh configuration.

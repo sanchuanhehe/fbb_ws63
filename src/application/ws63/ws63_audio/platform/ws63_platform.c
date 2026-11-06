@@ -127,6 +127,15 @@ audio_result audio_ws63_host_follow(int enable)
     (void)enable;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_ws63_host_start_observe(uint32_t generation,ws63_start_observation *out)
+{
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    return audio_session_backend_start_observe(&session,generation,out);
+#else
+    (void)generation;(void)out;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_ws63_host_peer_format(audio_pcm_format *out)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL

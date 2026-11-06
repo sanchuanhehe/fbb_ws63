@@ -1036,6 +1036,8 @@ def main():
         raise RuntimeError('PCM period-switch experiment marker mismatch')
     if (b'CYCLE_NATIVE version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
+    if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
+        raise RuntimeError('PCM coordinator START observation marker mismatch')
     if a.pcm_session:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
@@ -1359,6 +1361,8 @@ def main():
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
+        'pcm_start_commit_version':int(a.pcm_session),
+        'pcm_start_budget_version':int(a.pcm_timed_restart),
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

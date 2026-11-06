@@ -2491,3 +2491,11 @@ APP超条件local2ms40、原control FAIL保留。实际每源流首末2.979599�
 更新/在途代次/业务planner；timed异常恢复/取消、安全负面/普通SLE/1000启停/100恢复及
 长测仍未完成。详timed-restart.md硬件节、timed-restart-native-hardware-evidence索引；
 当前933 G305/node1、T301/node2，源/捕获正常终止，原M0～M5与stereo5ms/30ms goal ACTIVE。
+
+2026-11-07 接续cdc58b14：正常START消费成功结果后的无条件额外Host轮由实际owner重读
+和完整状态/代次/安全门禁替代；只在真实双向就绪时同轮完成。新增固定START阶段观察，
+冷输出CYCLE_START v1，明确不是空口到达、CPU上界或物理r1。两角色×9模型连同既有
+default298/pool299 ASan+UBSan通过；冻结历史yield负例两角色均失败，原r1夹具事件数
+错误及日志保留。新manifest的commit/budget版本类型和pair强制一致；旧933保持0，
+不重解释旧硬件FAIL。SDK和两板首帧预算仍单列证据，未测不能签H/E/提升AUTO。
+详timed-restart.md，完整M0～M5与新业务目标保持ACTIVE；无改r1/2ms/B60ms/PCM内容。

@@ -214,3 +214,12 @@ UNCONFIRMED，2380正式内容有效=2348有效sink返回+32回调后停止取�
 或宣称标准容差。正常协调器待完成START/RX/初始播放轴是接下来具体核查点，详
  timed-restart.md硬件节及resume-availability.json。物理clock/E2E/LA、正常更新/AUTO、
 异常恢复/安全/SLE和M0～M5长测仍未完成；当前933 G305/T301正常静止。
+
+2026-11-07 START预算接续：正常成功remote_result会实际提交source_start，旧协调器仍
+无条件留到下一Host轮；候选改为重新读取owner并完整复核parent/stream/fault/ready/
+associated/两方向/待处理操作/安全后同轮向core提交完成。只消除已识别额外等待，不把
+它当9～16ms硬件根因或保证。新增CYCLE_START v1分开公开API观察、backend请求、
+Host poll、正常请求/负响应/成功结果消费、首次读到source/sink就绪、core完成入队和
+应用START事件。所有点是任务观察，不是wire arrival或原生安装精确时刻；阶段poll gap
+含工作和调度，不是WCET。新版本、旧对照、模型负例及未验证硬件边界见timed-restart.md
+“START同轮提交与阶段预算”。r1、2ms、播放预算及无首帧轴的现有处置均未修改。

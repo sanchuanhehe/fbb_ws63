@@ -213,3 +213,29 @@ class TimedRestartEvidence(unittest.TestCase):
         bad=copy.deepcopy(boards);bad['2']['legacy_cycle_counts'][1]['received']=25
         self.assertFalse(timed_restart_pair(bad)['observation_pass'])
         with self.assertRaises(ValueError):timed_restart_pair({'1':boards['1'],'2':boards['1']})
+    def test_explicit_start_budget_separates_api_observation_from_wire(self):
+        data=timed_trace(1);rows=[]
+        for i in range(2):
+            base=1000000+i*1000000
+            fields=dict(version=1,index=i,parent=7,generation=i+1,token=4+i*2,result=0,valid=1,
+                complete=1,saturated=0,clock_errors=0,request_us=base-80,first_poll_us=base-70,
+                last_poll_us=base-20,request_first_us=base-60,request_last_us=base-60,reject_last_us=0,
+                response_us=base-10,sink_us=base-20,source_us=base-10,completed_us=base-5,
+                polls0=1,polls1=1,polls2=0,gap0_us=0,gap1_us=50,gap2_us=0,attempts=1,rejections=0)
+            rows.append(('[AUDIOPCM] CYCLE_START '+' '.join(f'{k}={v}' for k,v in fields.items())+
+                ' scope=coordinator-task-observations-not-wire-arrival irq=0\n').encode())
+        data+=b''.join(rows)
+        self.assertFalse(timed_restart_observation(data,1,self.fmt)['observation_pass'])
+        r=timed_restart_observation(data,1,self.fmt,start_budget_version=1)
+        self.assertTrue(r['observation_pass'],r['errors']);s=r['start_budget']
+        self.assertFalse(s['physical_bound_verified']);self.assertFalse(s['full_acceptance'])
+        self.assertEqual(s['metrics'][0]['response_to_completion_us'],5)
+        self.assertEqual(s['metrics'][0]['completion_to_public_start_observation_us'],5)
+        for bad in (data.replace(rows[0],b''),data+rows[0],data.replace(b'polls1=1',b'polls1=0'),
+                data.replace(b'complete=1',b'complete=0'),data.replace(b'saturated=0',b'saturated=1'),
+                data.replace(b'clock_errors=0 request_us=',b'clock_errors=1 request_us='),
+                data.replace(b'response_us=999990',b'response_us=1000001'),
+                data.replace(b'gap1_us=50',b'gap1_us=51'),data.replace(b'token=4',b'token=0'),
+                data.replace(b'CYCLE_START version=1 index=0 parent=7',b'CYCLE_START version=1 index=0 parent=8')):
+            self.assertFalse(timed_restart_observation(bad,1,self.fmt,start_budget_version=1)['observation_pass'])
+        with self.assertRaises(ValueError):timed_restart_observation(data,1,self.fmt,start_budget_version=True)

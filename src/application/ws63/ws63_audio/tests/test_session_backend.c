@@ -14,6 +14,10 @@ static uint64_t now=1000000;
 static unsigned depth,irq,aborts,local_calls[6],remote_calls[6],events,received,consumed,sent,stop_in_rx;
 static long tid=15;
 static uint8_t remote_op,reply_ready;
+/* Fresh service state may change while consuming a successful result. Used by
+ * the separate START-commit model; ordinary coordinator tests keep this zero. */
+static unsigned start_reply_mutation,bad_tcxo_once;
+static unsigned start_complete_events,sync_events;
 static audio_result reply_result,observe_result;
 static unsigned configuration_requests,native_submitted;
 static audio_result quiescent_result=AUDIO_E_BUSY;
@@ -50,7 +54,7 @@ unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
-uint64_t uapi_tcxo_get_us(void) { return now; }
+uint64_t uapi_tcxo_get_us(void) { if(bad_tcxo_once){bad_tcxo_once=0;return 0;}return now; }
 audio_result audio_service_session_observe(audio_session_observation *s)
 { if(observe_result)return observe_result;*s=observation;return AUDIO_OK; }
 void audio_service_session_abort(audio_result r) { assert(r<0);++aborts; }
@@ -106,7 +110,17 @@ audio_result audio_service_session_remote_result(void)
     assert(remote_op);
     if(!reply_ready)return AUDIO_E_BUSY;
     reply_ready=0;
-    if(remote_op==AUDIO_AS_START && !reply_result)observation.streaming|=1;
+    if(remote_op==AUDIO_AS_START && !reply_result) {
+        observation.streaming|=1;
+        switch(start_reply_mutation) {
+        case 1:++observation.generation;break;
+        case 2:++observation.stream_generation;break;
+        case 3:observation.fault=AUDIO_E_DATA;break;
+        case 4:observation.pending_opcode=AUDIO_AS_STOP;break;
+        case 5:observation.ready=0;break;
+        default:break;
+        }
+    }
     remote_op=0;return reply_result;
 }
 audio_result audio_service_session_pcm_submit(uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
@@ -130,7 +144,11 @@ audio_result audio_service_session_pcm_collect_tx(uint32_t gen,uint16_t *count)
     if(collect_ready){collect_ready=0;*count=1;media.sent(media.user,(audio_stream_handle){gen,1},collect_ticket,AUDIO_E_TX_UNCONFIRMED);}
     return AUDIO_OK;
 }
-static void event(void *u,const audio_event *e) { (void)u;assert(!irq && !depth && e);++events; }
+static void event(void *u,const audio_event *e) {
+    (void)u;assert(!irq && !depth && e);++events;
+    if(e->type==AUDIO_EVENT_COMPLETE && e->operation==AUDIO_START)++start_complete_events;
+    if(e->type==AUDIO_EVENT_SYNC)++sync_events;
+}
 static void rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     (void)u;assert(!irq && !depth && h.id==2 && h.generation==observation.stream_generation);
@@ -194,7 +212,7 @@ static void start(int reject)
         reply_ready=1;reply_result=AUDIO_E_STATE;poll();assert(audio_get_state(context)==AUDIO_READY && !aborts);
         poll();assert(remote_op==AUDIO_AS_START); /* fresh real request; no fabricated success */
     }
-    observation.streaming|=2;respond();poll();assert(audio_get_state(context)==AUDIO_STREAMING);
+    observation.streaming|=2;respond();assert(audio_get_state(context)==AUDIO_STREAMING);
 }
 static void quiet(void)
 {
@@ -254,7 +272,8 @@ int main(void)
     uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));
     audio_rx_info info={.sequence=100,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     media.receive(media.user,(audio_stream_handle){observation.stream_generation,2},pcm,&info);
-    memset(pcm,0,TEST_PCM_BYTES);assert(!received);respond();assert(!received);poll();assert(received==1);
+    memset(pcm,0,TEST_PCM_BYTES);assert(!received);respond();
+    assert(received==1 && audio_get_state(context)==AUDIO_STREAMING); /* same real result turn */
     audio_stream_handle txh,rxh;assert(audio_get_streams(context,&txh,&rxh)==AUDIO_OK);
     uint64_t origin=0,producer=0;
     tid=16;assert(audio_ws63_host_source_origin(txh.generation,&origin,&producer)==AUDIO_E_CONTEXT);tid=15;

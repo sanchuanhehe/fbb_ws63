@@ -244,6 +244,8 @@ static struct {
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
     ws63_stopped_stream_observation native_stop;
     audio_result native_stop_result;
+    ws63_start_observation start;
+    audio_result start_result;
 #endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     audio_delivery_distribution callback_deviation;
@@ -479,6 +481,10 @@ static void event_inner(void *u,const audio_event *e)
         cycles[completed_cycles].trace_start=endpoint.trace_start;
         cycles[completed_cycles].period_us=endpoint.format.interval_us;
         cycles[completed_cycles].bytes=endpoint.format.sdu_bytes;
+#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+        cycles[completed_cycles].start_result=audio_ws63_host_start_observe(endpoint.tx.generation,
+            &cycles[completed_cycles].start);
+#endif
         /* READY/pending START may already own RX copies. The baseline was
          * taken at accepted request, before any backend worker can run. */
         if(!cycles[completed_cycles].core.begun ||
@@ -873,6 +879,13 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
     const pcm_cycle_core *c=&cycles[index].core;
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
     const ws63_stopped_stream_observation *n=&cycles[index].native_stop;
+    const ws63_start_observation *a=&cycles[index].start;
+    osal_printk("[%s] CYCLE_START version=1 index=%u parent=%u generation=%u token=%u result=%d valid=%u complete=%u saturated=%u clock_errors=%u request_us=%llu first_poll_us=%llu last_poll_us=%llu request_first_us=%llu request_last_us=%llu reject_last_us=%llu response_us=%llu sink_us=%llu source_us=%llu completed_us=%llu polls0=%u polls1=%u polls2=%u gap0_us=%llu gap1_us=%llu gap2_us=%llu attempts=%u rejections=%u scope=coordinator-task-observations-not-wire-arrival irq=0\r\n",
+        prefix,index,a->parent,a->generation,a->token,cycles[index].start_result,a->valid,a->complete,a->saturated,a->clock_errors,
+        (unsigned long long)a->request_us,(unsigned long long)a->first_poll_us,(unsigned long long)a->last_poll_us,
+        (unsigned long long)a->request_first_us,(unsigned long long)a->request_last_us,(unsigned long long)a->reject_last_us,
+        (unsigned long long)a->response_us,(unsigned long long)a->sink_us,(unsigned long long)a->source_us,(unsigned long long)a->completed_us,
+        a->polls[0],a->polls[1],a->polls[2],(unsigned long long)a->gap_us[0],(unsigned long long)a->gap_us[1],(unsigned long long)a->gap_us[2],a->attempts,a->rejections);
     osal_printk("[%s] CYCLE_NATIVE version=1 index=%u parent=%u generation=%u result=%d native_epoch=%u rx_epoch=%u captured_us=%llu source_valid=%u source_counter=%llu source_observed_us=%llu source_after_us=%llu free=%u queued=%u inflight=%u done=%u paused=%u scope=paused-TX-archived-assembler-ISO-retained irq=0\r\n",
         prefix,index,n->parent,n->generation,cycles[index].native_stop_result,n->native_epoch,n->rx_epoch,
         (unsigned long long)n->captured_us,n->source_valid,(unsigned long long)n->source_counter,

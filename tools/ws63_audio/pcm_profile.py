@@ -148,6 +148,15 @@ def campaign_profile(expected,peer_reset=False):
             for b in expected.values())):
         raise ValueError('matching typed cycle-time observations require explicit public multi-stream fixtures')
     timed_restart=[b.get('pcm_timed_restart_version',0) for b in expected.values()]
+    for key in ('pcm_start_commit_version','pcm_start_budget_version'):
+        values=[b.get(key,0) for b in expected.values()]
+        if any(type(v) is not int or v not in (0,1) for v in values) or len(set(values))!=1:
+            raise ValueError('matching typed coordinator START revisions required')
+        if values[0] and not all(b.get('pcm_session_audit') is True for b in expected.values()):
+            raise ValueError('coordinator START requires public PCM session')
+    if any(b.get('pcm_start_budget_version',0) and (b.get('pcm_timed_restart_version')!=1 or
+            b.get('pcm_start_commit_version')!=1) for b in expected.values()):
+        raise ValueError('START budget requires explicit timed restart and verified commit revision')
     if any(type(v) is not int or v not in (0,1) for v in timed_restart) or len(set(timed_restart))!=1:
         raise ValueError('matching typed timed-restart revisions required')
     if timed_restart[0] and not all(b.get('pcm_restart_experiment') is True and

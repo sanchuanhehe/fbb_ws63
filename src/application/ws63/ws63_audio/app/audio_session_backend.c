@@ -11,6 +11,32 @@ extern uint64_t uapi_tcxo_get_us(void);
 
 static int retry(audio_result r)
 { return r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT || r==AUDIO_E_QUEUE_FULL; }
+static void start_count(ws63_start_observation *o,uint32_t *v)
+{ if(*v==UINT32_MAX)o->saturated=1;else ++*v; }
+static uint64_t start_clock(ws63_start_observation *o)
+{
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now<o->clock_us) {
+        o->valid=0;start_count(o,&o->clock_errors);
+    } else o->clock_us=now;
+    return now;
+}
+static void start_seen(audio_session_backend *b,const audio_session_observation *s,uint64_t now)
+{
+    ws63_start_observation *o=&b->start_observation;
+    if(s->stream_generation!=b->generation)return;
+    if((s->streaming&2u) && !o->sink_us)o->sink_us=now;
+    if((s->streaming&1u) && !o->source_us)o->source_us=now;
+}
+audio_result audio_session_backend_start_observe(const audio_session_backend *b,uint32_t generation,
+    ws63_start_observation *out)
+{
+    if(!b || !out || !generation)return AUDIO_E_ARGUMENT;
+    if(!b->attached || !b->context)return AUDIO_E_STATE;
+    if(generation!=b->start_observation.generation || generation!=audio_backend_generation(b->context) ||
+       b->parent_generation!=b->start_observation.parent)return AUDIO_E_STALE;
+    *out=b->start_observation;return AUDIO_OK;
+}
 static audio_result fault(audio_session_backend *b,audio_result r)
 {
     if(!b->fault)b->fault=r;
@@ -161,6 +187,11 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
     b->generation=gen;b->token=token;b->operation=op;b->requested_format=*format;
     b->step=0;b->active=1;b->released=0;b->reconfiguring=reconfiguring;
     b->phase_deadline=reconfiguring?t+2000000u:0;
+    if(op==AUDIO_START) {
+        b->start_observation=(ws63_start_observation){.parent=b->parent_generation,
+            .generation=gen,.token=token,.valid=1};
+        b->start_observation.request_us=start_clock(&b->start_observation);
+    }
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(op==AUDIO_CONFIGURE && !reconfiguring)b->phase_deadline=t+1000000u;
 #endif
@@ -187,6 +218,10 @@ static audio_result finish(audio_session_backend *b)
 {
     audio_result r=audio_backend_complete(b->context,b->generation,b->token,AUDIO_OK);
     if(r!=AUDIO_OK)return fault(b,r);
+    if(b->operation==AUDIO_START) {
+        b->start_observation.completed_us=start_clock(&b->start_observation);
+        b->start_observation.complete=1;
+    }
     b->active=0;if(b->operation==AUDIO_RELEASE)b->released=1;return AUDIO_OK;
 }
 audio_result audio_session_backend_follow(audio_session_backend *b,int enable)
@@ -298,18 +333,43 @@ static audio_result enable(audio_session_backend *b,const audio_session_observat
 }
 static audio_result start(audio_session_backend *b,const audio_session_observation *s)
 {
+    ws63_start_observation *o=&b->start_observation;
+    uint64_t now=start_clock(o);
+    unsigned step=b->step<2?b->step:2;
+    if(o->last_poll_us && now>=o->last_poll_us && now-o->last_poll_us>o->gap_us[step])
+        o->gap_us[step]=now-o->last_poll_us;
+    if(!o->first_poll_us)o->first_poll_us=now;
+    o->last_poll_us=now;start_count(o,&o->polls[step]);start_seen(b,s,now);
     audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
     if(!b->step) {
         r=audio_service_session_remote(AUDIO_AS_START);if(r!=AUDIO_OK)return r;
+        now=start_clock(o);if(!o->request_first_us)o->request_first_us=now;
+        o->request_last_us=now;start_count(o,&o->attempts);
         b->step=1;return AUDIO_E_BUSY;
     }
+    audio_session_observation committed;
     if(b->step==1) {
         r=audio_service_session_remote_result();
-        if(r==AUDIO_E_STATE) { ++b->start_rejections;b->step=0;return AUDIO_E_BUSY; }
+        if(r==AUDIO_E_STATE) {
+            o->reject_last_us=start_clock(o);start_count(o,&o->rejections);
+            ++b->start_rejections;b->step=0;return AUDIO_E_BUSY;
+        }
         if(r!=AUDIO_OK)return r;
-        b->step=2;return AUDIO_E_BUSY;
+        o->response_us=start_clock(o);b->step=2;
+        /* remote_result commits source_start. The observation at poll entry
+         * predates that side effect. Re-read the real owner, rather than force
+         * an otherwise unnecessary full Host turn or invent streaming bits. */
+        r=audio_service_session_observe(&committed);if(r!=AUDIO_OK)return r;
+        s=&committed;start_seen(b,s,start_clock(o));
     }
-    return s->ready && s->streaming==3?finish(b):AUDIO_E_BUSY;
+    if(s->generation!=b->parent_generation || s->stream_generation!=b->generation)return AUDIO_E_STALE;
+    if(s->fault)return s->fault;
+    if(!s->ready || s->associated!=3 || s->streaming!=3 || s->pending_opcode || s->follow_epoch)
+        return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SECURE
+    r=audio_service_session_security_ready(b->parent_generation);if(r!=AUDIO_OK)return r;
+#endif
+    return finish(b);
 }
 static audio_result stop(audio_session_backend *b,const audio_session_observation *s)
 {

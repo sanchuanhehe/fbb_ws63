@@ -40,6 +40,13 @@ class CycleTimeProfile(unittest.TestCase):
             pcm_service_timing_policy=service_timing_policy(True))
         self.assertEqual(campaign_profile({'a':b,'b':dict(b)}),(10000,1440,False))
         self.assertEqual(capture_budget_ms({'a':b,'b':dict(b)}),21000)
+        revised=dict(b,pcm_start_commit_version=1,pcm_start_budget_version=1)
+        self.assertEqual(campaign_profile({'a':revised,'b':dict(revised)}),(10000,1440,False))
+        for key,value in (('pcm_start_commit_version',0),('pcm_start_commit_version',True),
+                ('pcm_start_budget_version',0),('pcm_start_budget_version',True)):
+            with self.assertRaises(ValueError):campaign_profile({'a':revised,'b':dict(revised,**{key:value})})
+        invalid=dict(revised,pcm_start_commit_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'a':invalid,'b':dict(invalid)})
         for key,value in (('pcm_timed_restart_version',True),('pcm_timed_restart_version',0),
                 ('pcm_restart_experiment',False),('pcm_cycle_time_version',0),('pcm_duration_explicit',False),
                 ('pcm_cycle_time_version',1),

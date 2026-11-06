@@ -3957,3 +3957,29 @@ Reproduce this reporter/profile/ownership regression (118 tests at this stage):
   python3 -m unittest test_pcm_profile test_pcm_restart_evidence test_secure_pcm_evidence test_pcm_session_evidence test_rx_status_evidence test_pcm_stop_evidence
 All six modules are host-only; no USB access, flash or reset. Keep the explicit
 command alongside its log; a passing model does not override hardware FAIL.
+
+Normal START completion and bounded phase observation (version1)
+----------------------------------------------------------------
+Current coordinator consumes the normal successful result, re-observes actual
+owner state, and may enqueue completion in the SAME Host turn. It preserves
+parent/stream/fault/ready/association/both-directions/pending-operation/security
+gates. BUSY or a real cannot-execute response does not become success.
+No change to r1, delivery tolerance, PCM bytes, queues or playout budget.
+
+Explicit timed-restart builds additionally emit cold CYCLE_START version1 and
+pcm_start_budget_version=1; pcm_start_commit_version=1 identifies the new PCM
+coordinator. The existing timed-native-build reader selects this from the
+paired manifest. Old missing versions stay0; new rows need explicit version1.
+Metrics separate backend request, polls, request attempts/rejections, service
+result consumption, observed directional readiness, completion enqueue and
+public START event. Poll gaps include work and scheduling; result consumption
+includes source_start and is NOT wire arrival. Not physical clock bounds/E2E.
+
+Host model commands (no device access), default298/pool299 tests at this stage:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+New start_commit_role0/1 cases exercise ready, sink-wait, reject, clock, parent,
+stream, fault, stop and not-ready with real core/platform/coordinator and modeled
+service. Frozen negative restores only the historical yield; both ready cases
+must fail. Neither suite nor observation consistency is hardware acceptance.
+Reporter regression command in the preceding section now runs119 tests.
+See docs/ws63_audio/timed-restart.md for ABI/time semantics and evidence paths.

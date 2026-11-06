@@ -214,7 +214,7 @@ def restart_observation(data,node):
         'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, fragmented/multi-channel accounting, calibrated E2E, fault recovery or M5 acceptance'}
 
 
-def timed_restart_observation(data,node,pcm_format):
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -226,6 +226,12 @@ def timed_restart_observation(data,node,pcm_format):
         type(pcm_format.get(k)) is not int or pcm_format[k]!=v for k,v in expected.items()):
         raise ValueError('explicit current secure1440B/10ms/LE24/mono format and node required')
     timing=cycle_time_observation(data,2,receive_budget=True,semantics_version=2);errors=list(timing['errors'])
+    if type(start_budget_version) is not int or start_budget_version not in (0,1):
+        raise ValueError('explicit typed START budget revision required')
+    start_budget=start_budget_observation(data,timing['records']['CYCLE_TIME']) if start_budget_version else None
+    if start_budget and not start_budget['observation_pass']:errors.append('coordinator START observations incomplete')
+    if not start_budget_version and b'[AUDIOPCM] CYCLE_START ' in data:
+        errors.append('START observation rows require explicit paired revision')
     if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
         errors.append('one selected PCM/control boot required')
     schemas={
@@ -319,8 +325,43 @@ def timed_restart_observation(data,node,pcm_format):
         wire_checks=wire,selected_pcm_witnesses=bool(witnesses),legacy_1s_plaintext_pass=legacy['pass'],
         legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
         endpoint=endpoint,
+        start_budget=start_budget,
         rx_balance=rx_balance,
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
+
+
+def start_budget_observation(data,windows):
+    """Task observations around normal APIs; not wire/CPU/physical bounds."""
+    from secure_pcm_evidence import _row
+    fields=('version index parent generation token result valid complete saturated clock_errors '
+        'request_us first_poll_us last_poll_us request_first_us request_last_us reject_last_us response_us '
+        'sink_us source_us completed_us polls0 polls1 polls2 gap0_us gap1_us gap2_us attempts rejections irq')
+    lines=re.findall(rb'^\[AUDIOPCM\] CYCLE_START [^\r\n]+\r?\n',data,re.M)
+    rows=[];errors=[];metrics=[]
+    if not windows or len(lines)!=len(windows) or len(lines)!=data.count(b'[AUDIOPCM] CYCLE_START '):
+        errors.append('one original START observation per completed stream required')
+    for i,(line,w) in enumerate(zip(lines,windows)):
+        r=_row(line,'CYCLE_START',fields,'PCM')
+        if not r or set(r)!=set((fields+' scope').split()) or r['scope']!='coordinator-task-observations-not-wire-arrival':
+            errors.append('START row malformed');continue
+        rows.append(r)
+        if (any(type(r[k]) is not int or not 0<=r[k]<(2**64 if k.endswith('_us') else 2**32) for k in fields.split()) or
+                r['version']!=1 or r['index']!=i or r['parent']!=w['parent'] or r['generation']!=w['generation'] or
+                not r['token'] or r['result'] or r['valid']!=1 or r['complete']!=1 or
+                r['saturated'] or r['clock_errors'] or r['irq']):
+            errors.append('START row identity/validity/range')
+        if not (w['request_us']<=r['request_us']<=r['first_poll_us']<=r['request_first_us']<=r['request_last_us']<=r['response_us']<=r['completed_us']<=w['start_us'] and
+                r['first_poll_us']<=r['last_poll_us']<=r['completed_us'] and
+                r['first_poll_us']<=r['sink_us']<=r['completed_us'] and
+                r['first_poll_us']<=r['source_us']<=r['completed_us'] and r['polls0']>=r['attempts'] and r['polls1']>=r['attempts'] and
+                r['attempts']==r['rejections']+1 and all(r[f'gap{k}_us']<=r['last_poll_us']-r['first_poll_us'] for k in range(3)) and
+                (r['request_first_us']<=r['reject_last_us']<=r['request_last_us'] if r['rejections'] else r['reject_last_us']==0)):
+            errors.append('START clocks/phase/attempt relationship')
+        metrics.append(dict(index=i,generation=w['generation'],request_to_public_start_us=w['start_us']-r['request_us'],
+            request_to_first_poll_us=r['first_poll_us']-r['request_us'],response_to_completion_us=r['completed_us']-r['response_us'],
+            completion_to_public_start_observation_us=w['start_us']-r['completed_us'],attempts=r['attempts'],rejections=r['rejections']))
+    return dict(version=1,scope='coordinator task API observations; poll gaps include work and scheduling, not causal CPU/wire decomposition',
+        observation_pass=not errors,errors=errors,records=rows,metrics=metrics,physical_bound_verified=False,full_acceptance=False)
 
 
 def timed_restart_rx_balance(data,records,streams):
@@ -437,7 +478,8 @@ if __name__=='__main__':
         build=json.loads(args.timed_native_build.read_text());campaign_profile({'a':build,'b':dict(build)})
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
-        result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'])
+        result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
+            start_budget_version=build.get('pcm_start_budget_version',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

@@ -410,3 +410,65 @@ artifacts/ws63-audio/timed-restart-native-hardware-evidence-20261107-r1。
 复现命令见tools/ws63_audio/README.txt；r6日志和command.json明确模块清单，先前117项
 日志仍保留，不将工具模型通过写成硬件质量通过。
 当前G305/node1、T301/node2为933b907a r2，源与捕获正常结束，完整goal保持ACTIVE。
+
+## 2026-11-07 START 同轮提交与阶段预算 v1（软件候选）
+
+接续cdc58b14/933b907a，未重跑或覆盖上一轮两映射raw/FAIL。当前正常协调器有一处明确的
+额外Host等待：`audio_session_backend::start`消费成功remote_result、设step2后无条件BUSY，
+必须下一轮完整Host poll才读到source_start修改后的owner状态。初次s快照在消费响应前，
+不能直接复用，也不能自行把streaming置3。这是源码与模型可复现的等待，不是已测出的
+9.084/15.984ms全部原因；两条旧T端日志均另有真实START cannot-execute(0c)和重试。
+
+现在仅在成功remote_result（含实际source_start）后重新调用真实service observe。核对
+parent、stream generation、fault、ready、associated=3、streaming=3、无pending opcode/
+follow；安全构建再核正确已鉴权子链。满足才向实际core排入完成，core原token/代次与
+任务应用事件/RX阶段照旧；另一方向未就绪、STOP/释放正在排队或资源暂忙仍BUSY，负响应
+仍用新正常请求重试。没有伪造对端响应、提前发送PCM或调试器状态写入。
+
+新增固定大小value-only `ws63_start_observation`，只在START操作记录，不逐帧统计/打印，
+不申请堆、不新增任务/credit/队列。平台getter验证真实Host任务、精确parent/stream，
+错误不改输出。定时两流端点在实际START事件取值，媒体结束后每流输出CYCLE_START v1。
+观察者的坏时钟/饱和使证据无效，不改变正常协议结果；它不替代操作超时或安全检查。
+
+| 字段 | 实际边界、限制 |
+|---|---|
+| request_us | core worker调用backend_request接受START；不同于公开API返回后CYCLE_TIME.request_us |
+| first/last_poll_us，polls0/1/2 | start函数入口；0准备/发请求、1取响应、2等实际就绪 |
+| gap0/1/2_us | 进入相应阶段这次poll距上次start poll的最大间隔；含任务工作及调度，非CPU独占/WCET |
+| request_first/last_us，attempts | 正常remote请求API接受后；不是空口发送完成 |
+| reject_last_us，rejections | 消费真实cannot-execute结果后；保留重试，不能改成成功 |
+| response_us | remote_result成功返回，已经包括source_start；不是SSAP报文到达时刻 |
+| sink_us/source_us | 首次读到本代次owner对应streaming位；不是最初ISR、收包或精确安装瞬间 |
+| completed_us | 成功排入core完成之后；不同于CYCLE_TIME.start_us的应用START事件观察 |
+
+以上均本机TCXO任务观察，含读钟/抢占误差，不相减两板时钟；没有证明物理误差上界。
+`pcm_start_commit_version=1`标明新正常提交语义；只有显式timed-restart输出
+`pcm_start_budget_version=1`。paired工具检查类型、版本、依赖和两端一致；旧缺省0仍能
+复核933原结果。新CYCLE_START行必须配对显式版本，不能依UART自行宣称支持。新只读
+解析保留已有晚交付/UNKNOWN/资源与原质量FAIL，full_acceptance始终false。
+
+ASan+UBSan模型：host-start-commit-20261107-r2 298/298、pool-r2 299/299。
+新增两无线角色×9模式覆盖同轮正式RX/START事件、sink未就绪、真实负响应、observer单次
+坏时钟不使协议故障、消费结果过程中parent/stream/fault变化、pending STOP及not-ready；
+旧模型同时继续验证STOP/RELEASE、回调异步停止、旧事件、credit和安全状态。
+start-yield-negative-20261107-r1只在冻结副本恢复无条件BUSY，两个ready模型均按预期失败，
+证明旧额外等待能被新断言检出；非硬件延迟或根因证明。第一轮host/pool-r1各8个新模型
+失败是夹具误把首帧START完成+同步两事件仅算1，GDB核实r=OK、STREAMING、received=1、
+6事件对原4；已按类型核两事件。原失败源码/log保留，未修改旧产物或放宽协议质量门槛。
+
+正式工具测试119项，复现与输出见tools/ws63_audio/README.txt。SDK/ELF/内存及新硬件结果
+独立记录在start-commit-evidence-20261107-r1；没有完成的层次不能拿模型通过替代。
+下一步保持1440B10ms/原PHY、A/R/FT、r1+2ms、B60ms及原对照，用两板角色交换观察
+START各阶段与首次r1之间的实际可用预算。首帧无既有播放轴、长时间待响应、Host不可
+抢占前缀仍须定位；本改动不允许迟首帧凭空建轴，也不授权更改r1、容差或双算缓存。
+物理LA/E2E、正常参数更新/在途时间轴、AUTO、安全负面/SLE、异常恢复与长测仍未完成。
+
+本候选两个SDK构建完成，分别526/526、523/523文件哈希匹配，285份组件C/H/CMake与
+当前源码及主机冻结副本一致。signed固件SHA-256：node1
+89b9a06eda0c6aec4656f16a772a6fe88123b4962405b7cb0a531bec2a368311，node2
+e92a9c3108f60d1a9f58e901e001a6606d39dc49830ddd31f8dac5cb4d49f535。
+复用stack_audit核选定OPEN驻留2752B；coordinator poll入口144B、getter16B、平台getter16B、
+冷report_cycle_time176B，编译器.su与ELF入口对照留存。组件SRAM输入段156868B/RW156840B，
+较933增加472B（固定观察存储及布局），非SRAM代码/只读219462/219600B；不是整机RAM、
+动态峰值或含ROM/间接调用/上下文保存的最坏栈上界。软件阶段没有新设备烧录或实测栈水位；
+当前板仍是933的G305/T301。原2ms/60ms、无线参数、PCM标准载荷和旧失败均未改变。
