@@ -1038,7 +1038,7 @@ static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,
     if(generation!=s->stream_generation)return AUDIO_E_STALE;
     if(s->fault || s->closing)return s->fault?s->fault:AUDIO_E_BUSY;
     audio_result gated=receive_admission(s);if(gated!=AUDIO_OK)return gated;
-    if(!s->ready || !s->receiving || s->local_receive_closed || !s->media_enabled || !s->rx.timed ||
+    if(!s->ready || !s->receiving || s->local_receive_closed || !s->media_enabled || !s->rx.initialized || !s->rx.timed ||
        s->working || s->owner->queued || s->owner->inflight || !s->owner->active)
         return AUDIO_E_BUSY;
     if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return fail(s,AUDIO_E_STATE);
