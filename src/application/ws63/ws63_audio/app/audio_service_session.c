@@ -844,6 +844,18 @@ static __attribute__((noinline)) void r1_failure_report(void)
             (unsigned long long)g->phase_us[4],(unsigned long long)g->phase_us[5]);
 #endif
         const ws63_host_snapshot *h=&p->host;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+        const ws63_host_stage_history *history=&h->history;
+        osal_printk("[AUDIOPCM] R1_STAGE_HISTORY version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u post=%u history_post=%u enter_us=%llu captured_us=%llu seen=%u used=%u errors=%u irq=0\r\n",
+            i,p->parent,p->generation,p->epoch,p->ordinal,h->post,history->post,
+            (unsigned long long)h->host_enter_us,(unsigned long long)h->captured_us,
+            history->seen,history->used,history->errors);
+        for(unsigned j=0;j<history->used && j<WS63_HOST_HISTORY_POINTS;j++) {
+            const ws63_host_stage_point *point=&history->points[j];
+            osal_printk("[AUDIOPCM] R1_STAGE_POINT version=1 slot=%u i=%u stage=%u at_us=%llu mark=%u irq=0\r\n",
+                i,j,point->stage,(unsigned long long)point->at_us,point->mark);
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
         osal_printk("[AUDIOPCM] R1_HOST_STAGE version=1 slot=%u post=%u stage=%u begin_us=%llu marks=%u errors=%u irq=0\r\n",
             i,h->stage_post,h->stage,(unsigned long long)h->stage_begin_us,h->stage_marks,h->stage_errors);

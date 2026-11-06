@@ -3836,3 +3836,20 @@ linked_rx_status audits exact ELF phase/record and quiet report/getter edges;
 build_audio checks report presence for PCM versus non-PCM. Stdlib Python and the
 existing ELF tools only; test_rx_status_evidence has no device access. Repro,
 source/firmware hashes, original outcomes and limitations: native-rx-events.md.
+
+Exact-post Host marker history (default OFF)
+-------------------------------------------
+build_audio.py --pcm-host-history requires existing --pcm-host-stages,
+--pcm-source-jobs, --pcm-r1-failures and --pcm-post-phases owners. It retains the
+first32 existing clock samples per current callback, copying into the original
+four R1 failure slots. Typed paired pcm_host_history_version=1 is required.
+wake_budget_evidence.py RUN --phy EXISTING_PHY_JSON adds validated same-post
+intervals; IRQ/preemption/observer/caller tails remain included, not pure CPU.
+Truncation, invalid markers and non-running snapshots keep unknown coverage.
+Inputs: existing SDK/ELF/map/raw UART/campaign; Python3 and host CMake/clang.
+Outputs: new build/model/analysis directories under artifacts. No new clocks,
+PCM queues or timing-policy change; bounded copy cost is not zero overhead.
+Build/models/offline tools do not access devices. serial_flash DOES flash/reset;
+control_campaign DOES reset/run. Reproduction, costs and unfinished boundaries:
+docs/ws63_audio/host-post-history.md. Test: PYTHONPATH=tools/ws63_audio python3
+-m unittest test_host_history_evidence test_host_stage_evidence.

@@ -3,6 +3,9 @@
 #include "los_event.h"
 #include "ws63_response_policy.h"
 #include <stddef.h>
+#if defined(WS63_AUDIO_PCM_HOST_HISTORY) && (!defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_R1_FAILURES))
+#error "Host history requires existing source/Host-stage/R1 observation owners"
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
 #include "ws63_schedule_trace.h"
 #endif
@@ -36,6 +39,10 @@ static struct {
     uint64_t begin_us;
     uint32_t stage,post,marks,errors;
 } host_stage;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+static ws63_host_stage_history host_history;
+_Static_assert(sizeof(ws63_host_stage_point)==16,"Host history point RV32/host layout");
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 static ws63_submit_drain_stats submit_drain;
@@ -180,6 +187,10 @@ static __attribute__((noinline)) int source_host_enter(void)
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+    /* Only used points can escape; no per-post clearing of the array. */
+    host_history.post=source_jobs.post;host_history.used=host_history.seen=host_history.errors=0;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     source_jobs.generation_enter_us=source_jobs.submit_enter_us=0;source_jobs.generation_started=source_jobs.submit_called=0;
@@ -330,6 +341,25 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
 }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+/* Consume the marker's existing clock value, never read another clock. */
+static __attribute__((noinline)) void host_history_mark(unsigned stage,uint64_t now)
+{
+    if(host_history.seen==UINT32_MAX){host_history.errors=1;return;}
+    ++host_history.seen;
+    if(host_history.used<WS63_HOST_HISTORY_POINTS)
+        host_history.points[host_history.used++]=(ws63_host_stage_point){now,stage,host_stage.marks};
+}
+static __attribute__((noinline)) void host_history_copy(ws63_host_stage_history *out)
+{
+    out->post=out->used=out->seen=out->errors=0;
+    if(!source_jobs.running || host_history.post!=source_jobs.post)return;
+    out->post=host_history.post;out->seen=host_history.seen;
+    out->used=host_history.used>WS63_HOST_HISTORY_POINTS?WS63_HOST_HISTORY_POINTS:host_history.used;
+    out->errors=(host_history.errors || host_history.used>WS63_HOST_HISTORY_POINTS)?1u:0u;
+    for(unsigned i=0;i<out->used;i++)out->points[i]=host_history.points[i];
+}
+#endif
 __attribute__((noinline)) audio_result ws63_native_work_stage(unsigned stage)
 {
     unsigned key=osal_irq_lock();audio_result result=AUDIO_OK;
@@ -339,11 +369,19 @@ __attribute__((noinline)) audio_result ws63_native_work_stage(unsigned stage)
     else {
         uint64_t now=trace_clock();
         if(!now || now<source_jobs.entered_us || now<host_stage.begin_us)result=AUDIO_E_DATA;
-        else {host_stage.begin_us=now;host_stage.stage=stage;host_stage.post=source_jobs.post;++host_stage.marks;}
+        else {
+            host_stage.begin_us=now;host_stage.stage=stage;host_stage.post=source_jobs.post;++host_stage.marks;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+            host_history_mark(stage,now);
+#endif
+        }
     }
     if(result!=AUDIO_OK) {
         host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
         if(host_stage.errors!=UINT32_MAX)++host_stage.errors;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+        host_history.errors=1;
+#endif
     }
     osal_irq_restore(key);return result;
 }
@@ -354,7 +392,27 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
     if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     if(!out)return AUDIO_E_ARGUMENT;
     unsigned key=osal_irq_lock();uint64_t now=trace_clock();audio_result r=now?AUDIO_OK:AUDIO_E_DATA;
-    if(r==AUDIO_OK)*out=(ws63_host_snapshot){.captured_us=now,.enqueue_begin_us=timing.enqueue_begin,
+    if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+        /* No large compound temporary on the shared Host stack. Clear only
+         * the old prefix; the history publishes only its bounded prefix. */
+        memset(out,0,offsetof(ws63_host_snapshot,history));
+        out->captured_us=now;out->enqueue_begin_us=timing.enqueue_begin;out->enqueue_end_us=timing.enqueue_end;
+        out->host_enter_us=source_jobs.running?source_jobs.entered_us:0;out->previous_exit_us=source_jobs.previous_exit_us;
+        out->post=work.stats.posted;out->previous_post=source_jobs.previous_post;
+        out->running=source_jobs.running;out->pending=work.pending;out->dirty=!!work.dirty;
+        out->stage_begin_us=source_jobs.running?host_stage.begin_us:0;
+        out->stage=source_jobs.running?host_stage.stage:0;out->stage_post=source_jobs.running?host_stage.post:0;
+        out->stage_marks=host_stage.marks;out->stage_errors=host_stage.errors;
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        out->wait_begin_us=relay.post_wait_begin_us;out->wait_return_us=relay.post_wait_return_us;
+        out->wait_sequence=relay.post_wait_sequence;out->wait_result=relay.post_wait_result;
+        out->relay_tid=(uint32_t)work.producer_tid;out->relay_priority=LOS_TaskPriGet((uint32_t)work.producer_tid);
+        out->host_priority=LOS_TaskPriGet((uint32_t)work.host_tid);
+#endif
+        host_history_copy(&out->history);
+#else
+        *out=(ws63_host_snapshot){.captured_us=now,.enqueue_begin_us=timing.enqueue_begin,
         .enqueue_end_us=timing.enqueue_end,.host_enter_us=source_jobs.running?source_jobs.entered_us:0,
         .previous_exit_us=source_jobs.previous_exit_us,.post=work.stats.posted,
         .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,
@@ -374,7 +432,9 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
         .relay_tid=(uint32_t)work.producer_tid,.relay_priority=LOS_TaskPriGet((uint32_t)work.producer_tid),
         .host_priority=LOS_TaskPriGet((uint32_t)work.host_tid)
 #endif
-    };
+        };
+#endif
+    }
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     if(r==AUDIO_OK && source_jobs.running && source_jobs.marked && source_jobs.current.post==source_jobs.post) {
         out->source_kind=1;out->source=source_jobs.current;

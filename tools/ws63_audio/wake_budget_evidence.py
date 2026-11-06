@@ -991,6 +991,12 @@ def main():
                 boards[serial]['observation_pass'] &= host_stages['observation_pass']
             elif any(tag in data for tag in (b'[AUDIOPCM] HOST_STAGE_POLICY ',b'[AUDIOPCM] R1_HOST_STAGE ')):
                 raise ValueError('undeclared Host stage records')
+            if b.get('pcm_host_history_version',0)==1:
+                history=host_history_observation(data,child['generation'],stream['generation'])
+                boards[serial]['host_history']=history
+                boards[serial]['observation_pass'] &= history['observation_pass']
+            elif any(tag in data for tag in (b'[AUDIOPCM] HOST_HISTORY ',b'[AUDIOPCM] R1_STAGE_HISTORY ',b'[AUDIOPCM] R1_STAGE_POINT ')):
+                raise ValueError('undeclared Host history records')
             if b.get('pcm_post_phase_version',0)==1:
                 phase=post_phase_observation(data,child['generation'],stream['generation'])
                 boards[serial]['post_phases']=phase
@@ -1132,6 +1138,78 @@ def linked_host_stages(assembly,build):
     if not all(checks.values()):raise ValueError('Host stage selected ELF witness failed: '+repr(checks))
     return dict(scope='selected actual ELF FUNC boundaries/calls only; not whole CFG, ROM/IRQ/WCET, metadata ordering or PCM acceptance',
         selected=selected,checks=checks,full_acceptance=False)
+
+
+
+def host_history_observation(data,parent,stream,version=1):
+    """First32 existing markers per exact current Host post, not CPU spans."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed Host history version required')
+    present=any(t in data for t in (b'[AUDIOPCM] HOST_HISTORY ',b'[AUDIOPCM] R1_STAGE_HISTORY ',b'[AUDIOPCM] R1_STAGE_POINT '))
+    if not version:return dict(version=0,observation_pass=not present,markers_complete=False,full_acceptance=False)
+    failure=r1_failure_observation(data,parent,stream);policy=_row(data,'HOST_HISTORY','version points sites irq','PCM')
+    marker_policy=_row(data,'HOST_STAGE_POLICY','version sites irq','PCM')
+    checks=dict(policy=bool(policy and marker_policy and policy['version']==1 and policy['points']==32 and policy['sites'] in (22,24) and policy['irq']==0 and
+        (marker_policy['version'],marker_policy['sites']) in ((1,22),(2,24)) and marker_policy['sites']==policy['sites'] and marker_policy['irq']==0),
+        owned_r1=failure['observation_pass'],records=False)
+    samples=[];errors=[];headers=[];points=[]
+    try:
+        headers=rows(data,'R1_STAGE_HISTORY','version slot parent generation epoch ordinal post history_post enter_us captured_us seen used errors irq')
+        points=rows(data,'R1_STAGE_POINT','version slot i stage at_us mark irq')
+        stages=rows(data,'R1_HOST_STAGE','version slot post stage begin_us marks errors irq')
+        fs=failure['records'].get('failures',[]);hs=failure['records'].get('hosts',[])
+        if [h['slot'] for h in headers]!=list(range(len(fs))) or len(hs)!=len(fs) or len(stages)!=len(fs):raise ValueError('one ordered history per frozen failure required')
+        if any(p['slot']>=len(fs) for p in points):raise ValueError('unowned history point')
+        previous_post=previous_mark=0
+        for h,f,host,last in zip(headers,fs,hs,stages):
+            ps=[p for p in points if p['slot']==h['slot']]
+            if not (h['version']==1 and h['irq']==0 and h['parent']==parent and h['generation']==stream and
+                all(h[k]==f[k] for k in ('epoch','ordinal')) and h['post']==host['post'] and
+                h['enter_us']==host['host_enter_us'] and h['captured_us']==host['captured_us'] and
+                all(0<=h[k]<2**32 for k in ('slot','post','history_post','seen','used','errors')) and
+                h['errors'] in (0,1) and h['used']==min(32,h['seen']) and
+                [p['i'] for p in ps]==list(range(h['used']))):raise ValueError('invalid history owner/header/capacity')
+            known=host['result']==0 and host['running']==1 and h['history_post']==h['post'] and h['post']>0
+            if known:
+                if not all(p['version']==1 and p['irq']==0 and 1<=p['stage']<=policy['sites'] and
+                    0<p['mark']<2**32 and 0<h['enter_us']<=p['at_us']<=h['captured_us']<2**64 for p in ps):raise ValueError('invalid stage clock/range/context')
+                if any(a['at_us']>z['at_us'] or a['mark']+1!=z['mark'] for a,z in zip(ps,ps[1:])):raise ValueError('nonmonotonic or missing same-post marker')
+                if ps and not h['errors'] and not (ps[0]['mark']+h['seen']-1==last['marks'] and
+                    (h['used']<h['seen'] or (ps[-1]['stage'],ps[-1]['at_us'],ps[-1]['mark'])==(last['stage'],last['begin_us'],last['marks']))):raise ValueError('last marker disagrees with existing snapshot')
+                if ps and not h['errors'] and last['begin_us']<ps[-1]['at_us']:raise ValueError('latest stage precedes stored marker prefix')
+                if ps and h['post']>previous_post and ps[0]['mark']<=previous_mark:raise ValueError('history belongs to an earlier post')
+                if ps:previous_post=h['post'];previous_mark=max(previous_mark,ps[-1]['mark'])
+            elif h['history_post'] or ps or h['seen'] or h['errors']:raise ValueError('non-running snapshot reused an old history')
+            complete=bool(known and ps and not h['errors'] and h['used']==h['seen'] and ps[0]['stage']==1 and
+                h['enter_us']<=ps[0]['at_us']<=f['observed_us']<=h['captured_us'])
+            intervals=[]
+            if known and not h['errors'] and h['enter_us']<=f['observed_us']<=h['captured_us']:
+                for i,p in enumerate(ps):
+                    if p['at_us']>f['observed_us']:break
+                    end=ps[i+1]['at_us'] if i+1<len(ps) else f['observed_us'] if complete else p['at_us']
+                    end=min(end,f['observed_us'])
+                    if end>p['at_us']:intervals.append(dict(stage=p['stage'],name=HOST_STAGES[p['stage']],begin_us=p['at_us'],end_us=end,elapsed_us=end-p['at_us']))
+            span=f['observed_us']-h['enter_us'] if known and f['observed_us']>=h['enter_us'] else None
+            covered=sum(i['elapsed_us'] for i in intervals)
+            if span is not None and covered>span:raise ValueError('stage intervals exceed observed post span')
+            samples.append(dict(slot=h['slot'],post=h['post'],markers_complete=complete,points=ps,seen=h['seen'],truncated=h['seen']>h['used'],marker_error=bool(h['errors']),
+                host_entry_to_failure_us=span,covered_us=covered,unobserved_us=span-covered if span is not None else None,intervals=intervals,
+                classification='OBSERVED_MARKER_SPANS' if intervals else 'UNKNOWN',pure_cpu=False,root_cause_proven=False))
+        checks['records']=True
+    except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
+    return dict(version=1,scope='Existing clock samples at call sites on the same Host post; intervals include IRQ/preemption/observer and caller tails, not pure CPU/callee time or causal proof',
+        policy=policy,checks=checks,errors=errors,samples=samples,observation_pass=all(checks.values()) and not errors,
+        markers_complete=all(s['markers_complete'] for s in samples) if samples else False,exercised=bool(samples),full_acceptance=False,physical_bound_verified=False)
+
+
+def linked_host_history(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    names=('ws63_native_work_stage','ws63_native_work_snapshot','host_history_mark','host_history_copy','r1_failure_report')
+    layout=image_layout(build);selected=selected_functions(layout,assembly,names);code={n:v['instructions'] for n,v in selected.items()}
+    checks=dict(marker_reuses_sample=bool(_sites(code[names[0]],'host_history_mark')),
+        snapshot_copies_owned_history=bool(_sites(code[names[1]],'host_history_copy')),
+        helpers_no_clock=not any(_sites(code[n],c) for n in names[2:4] for c in ('trace_clock','uapi_tcxo_get_us','ws63_native_llcp_task_clock')))
+    if not all(checks.values()):raise ValueError('Host history actual ELF calls failed: '+repr(checks))
+    return dict(checks=checks,functions=selected,elf_sha256=layout['elf_sha256'],scope='Selected exact call edges; model verifies unchanged existing clock-read counts, no whole CFG/ROM/WCET proof',full_acceptance=False)
 
 
 if __name__=='__main__':raise SystemExit(main())

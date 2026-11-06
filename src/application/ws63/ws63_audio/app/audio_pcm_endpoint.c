@@ -670,6 +670,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #ifdef WS63_AUDIO_PCM_TX_ONLY_FLUSH
     osal_printk("[AUDIOPCM] TX_FLUSH_POLICY version=1 mode=tx-control-ready irq=0\r\n");
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+    osal_printk("[AUDIOPCM] HOST_HISTORY version=1 points=32 sites=%u irq=0\r\n",WS63_HOST_STAGE_LAST);
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
         format->sample_rate_hz,format->bits,format->channels,format->sdu_bytes,format->interval_us);

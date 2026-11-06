@@ -1952,3 +1952,16 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_rx_status PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME bounded_native_rx_signature_accounting COMMAND test_rx_status)
+
+add_executable(test_host_history tests/test_host_history.c platform/ws63_native_work.c)
+target_include_directories(test_host_history PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_host_history PRIVATE WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_RELAY_BUDGET=1 WS63_AUDIO_PCM_HOST_STAGES=1
+    WS63_AUDIO_PCM_CONTROL_DUE=1 WS63_AUDIO_PCM_HOST_HISTORY=1)
+target_compile_options(test_host_history PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_host_history PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_host_history PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_same_post_stage_history_model COMMAND test_host_history)

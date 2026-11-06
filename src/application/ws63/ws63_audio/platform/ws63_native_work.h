@@ -154,6 +154,14 @@ audio_result ws63_native_work_stage(unsigned stage);
 #define WS63_HOST_STAGE(stage) ((void)0)
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+enum { WS63_HOST_HISTORY_POINTS=32 };
+typedef struct { uint64_t at_us;uint32_t stage,mark; } ws63_host_stage_point;
+typedef struct {
+    uint32_t post,used,seen,errors;
+    ws63_host_stage_point points[WS63_HOST_HISTORY_POINTS];
+} ws63_host_stage_history;
+#endif
 typedef struct {
     uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;
     uint32_t post,previous_post,running,pending,dirty;
@@ -169,6 +177,9 @@ typedef struct {
     uint64_t wait_begin_us,wait_return_us;
     uint32_t wait_sequence,relay_tid,relay_priority,host_priority;
     audio_result wait_result;
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+    ws63_host_stage_history history; /* exact current post only, owned copy */
 #endif
 } ws63_host_snapshot;
 /* Atomic metadata on the known Host task, even outside our callback. running0

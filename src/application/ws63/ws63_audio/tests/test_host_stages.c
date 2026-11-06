@@ -53,7 +53,10 @@ static void stage_tick(void *user)
     }
     ++stage_round;
 }
-int main(void)
+#ifndef WS63_STAGE_TEST_MAIN
+#define WS63_STAGE_TEST_MAIN main
+#endif
+int WS63_STAGE_TEST_MAIN(void)
 {
     assert(legacy_work_main()==0);
     assert(ws63_native_work_stage(WS63_STAGE_ENTRY)==AUDIO_E_CONTEXT);

@@ -183,6 +183,11 @@ def campaign_profile(expected,peer_reset=False):
                     b.get('pcm_r1_failures_audit') is True for b in expected.values())):
             raise ValueError('late-complete requires secure receive-budget/task/R1 and bounded explicit budgets')
     elif response[0] or error[0]:raise ValueError('late budgets present without enabled policy')
+    history=[b.get('pcm_host_history_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in history) or len(set(history))!=1 or
+        history[0] and not all(b.get('pcm_host_stage_version',0) in (1,2) and b.get('pcm_r1_failures_audit') is True and
+            b.get('pcm_source_jobs_audit') is True and b.get('pcm_post_phase_version')==1 for b in expected.values())):
+        raise ValueError('matching typed Host history requires Host/source/R1/post-phase owners')
     rx_status=[b.get('pcm_rx_status_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in rx_status) or len(set(rx_status))!=1 or
         rx_status[0] and not all(b.get('pcm_session_audit') is True for b in expected.values())):

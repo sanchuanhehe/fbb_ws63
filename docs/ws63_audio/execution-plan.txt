@@ -2394,3 +2394,13 @@ IRQ，不作CPU界。下一步据此核对Host正在执行的调用链/重复工
 正常资源0credit2、Host峰3796/8192无overflow；无Host/clock可靠界、外部校准、AUTO或
 M0～M5通过。详情native-rx-events.md及rx-status-hardware-evidence-20261107-r1，当前
 502efc92 G301/T305、TX flush OFF正常静止，安全/恢复/SLE/长测和最终业务目标继续ACTIVE。
+
+2026-11-07 接续98e5f430：时间契约/原因分账/完成起算播放轴/v3剩余预算复用已有实现。
+T305 native0仍Host迟53，旧最后stage无法解释同post前段；新增默认OFF的前32既有marker
+历史，原4失败槽各拥有副本，精确post/epoch身份、截短/未知显式。无新读钟/PCM队列，
+复制有非零IRQ成本；不改r1/2ms/60ms/无线/credit。278/279 ASan+UBSan、189工具及四SDK
+验证，280份C/H/CMake一致；OFF签名/package等同502基线。ON SRAM+2640B/selected
+OPEN2752B，非完整峰值。先本地软件提交，再G301/T305及交换测量，结合timer/relay/
+内核区间定位实际工作/等待后优化，不先改优先级或门槛。详host-post-history.md及
+host-history-evidence-20261107-r1。Host/clock证明、planner正常初选/更新/在途切换及
+M0～M5、安全/恢复/SLE/长测/最终stereo5ms/30ms继续ACTIVE，未新宣称时延或支持能力。

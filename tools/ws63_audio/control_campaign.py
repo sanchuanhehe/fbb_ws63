@@ -170,6 +170,7 @@ def main():
                       'pcm_source_jobs_audit':m.get('pcm_source_jobs_audit',False),
                       'pcm_r1_failures_audit':m.get('pcm_r1_failures_audit',False),
                       'pcm_host_stage_version':m.get('pcm_host_stage_version',0),
+                      'pcm_host_history_version':m.get('pcm_host_history_version',0),
                       'pcm_relay_budget_audit':m.get('pcm_relay_budget_audit',False),
                       'pcm_kernel_context_version':m.get('pcm_kernel_context_version',0),
                       'pcm_schedule_trace_version':m.get('pcm_schedule_trace_version',0),
