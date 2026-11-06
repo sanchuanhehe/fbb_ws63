@@ -1,3 +1,14 @@
+2026-11-06 aa8b4267两种G/T板映射完成：两组内部checkpoints实际处理3157个有效周期
+交付，非救回数；原生24007安全退休UNCONFIRMED、资源0/credit2。正式23814/消费23796、
+内容/重复/乱序/ISR回调错0；Host late4都在T301，Host入场已晚1.70～1.84ms；正式回调
+超本地2ms仍587、原生RX错182/补零185、367个source job超旧3ms（T305 max5738us）。
+原两轮FAIL保留，源59.990～60.029s、观察约100.04s；阶段Host峰3972/8192非全路径界。
+当前G301=node1/T305=node2正常静止，默认OFF和ca1对照保留；详channel-delivery-checkpoints.md。
+下一步独立核对剩余4条EventRead/通知/原因bit、排队及入Host前等待：现relay关联均
+ordered_partition=false，不强归因纯调度延迟；并查source job预算。再可靠业务预算接回
+初选与正常更新/回退、多SDU/恢复安全SLE/长测。无物理校准/LA/≤100或30ms验收，
+M0～M5、stereo5ms/30ms/AUTO仍ACTIVE。
+
 2026-11-06 Host批处理检查点软件：默认OFF --pcm-channel-due，复用due_owned，在
 normal native poll前后各一次held-RX检查、第二次在TX completion之前；保留原生/父代次/
 terminal/security/sync守卫，回调STOP后同core fence关闭RX，TX/credit不动。r1/2ms/

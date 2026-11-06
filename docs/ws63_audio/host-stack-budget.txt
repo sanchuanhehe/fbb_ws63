@@ -1392,3 +1392,11 @@ overflow0。ISR成本/栈与ROM完整峰值未测，不能当完整≤7KiB证明
 peak3400/3620/3588/3588、overflow0，非IRQ/ROM/异常安全全峰值。548个source job超
 旧3ms，G301 max5727us且491次；callback max另记，不混作WCET或相减定位同一帧。
 保留10条晚帧区分Host入场早/晚于target，普通work的批处理前沿继续排查；详provider文档。
+
+2026-11-06 aa8b4267 Host批处理检查点：两ON SRAM输入152201/RW152173B，+80B计数元
+数据，非SRAM code/RO200695/200817B另账。OPEN选定路径2720B不变；checkpoint入口32B、
+共享due_owned48B。本地tail处保留SP未知，审计新路径selected_path_reservation=null，
+不能机械加入口当峰值。两映射Host阶段点21/19/21/19条、size8192，已报告峰值
+3400/3972/3400/3400B，overflow0；仅本轮配置/OPEN/START/稳态/STOP/RELEASE，异常/
+安全/ROM/IRQ/context全峰值未覆盖。367 source jobs超旧3ms，T305 max5738us，预算仍
+不能签为WCET。详channel-delivery-checkpoints.md及硬件索引，8KiB/≤7KiB门槛保持。
