@@ -817,9 +817,15 @@ static __attribute__((noinline)) void r1_failure_report(void)
         rr,relay.relay_tid,relay.host_tid,relay.relay_initial_priority,relay.host_initial_priority,
         relay.relay_priority,relay.host_priority,relay.waits,relay.clock_errors,relay.saturated);
 #endif
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    osal_printk("[AUDIOPCM] R1_FAILURE_SCOPE version=2 parent=%u generation=%u seen=%u admission_late=%u dispatch_late=%u incomplete=%u samples=%u omitted=%u saturated=%u invalid=%u epochs=%u epoch=%u native_epoch=%u epoch_seen=%u query_errors=%u epoch_query_errors=%u capacity=4 irq=0\r\n",
+        channel.generation,channel.stream_generation,t->seen,t->count[0],t->count[1],t->count[2],t->used,
+        t->omitted,t->saturated,t->invalid,t->epochs,t->epoch,channel.rx_epoch,t->epoch_seen,t->count[3],t->epoch_count[3]);
+#else
     osal_printk("[AUDIOPCM] R1_FAILURE_SCOPE version=1 parent=%u generation=%u seen=%u admission_late=%u dispatch_late=%u incomplete=%u samples=%u omitted=%u saturated=%u invalid=%u epochs=%u epoch=%u native_epoch=%u epoch_seen=%u capacity=4 irq=0\r\n",
         channel.generation,channel.stream_generation,t->seen,t->count[0],t->count[1],t->count[2],t->used,
         t->omitted,t->saturated,t->invalid,t->epochs,t->epoch,channel.rx_epoch,t->epoch_seen);
+#endif
     for(unsigned i=0;i<t->used && i<4;i++) {
         const ws63_r1_failure_sample *p=&t->sample[i];const audio_periodic_failure *f=&p->failure;
         osal_printk("[AUDIOPCM] R1_FAILURE_SAMPLE slot=%u parent=%u generation=%u epoch=%u ordinal=%u kind=%u group=%llu due_us=%llu deadline_us=%llu observed_us=%llu length=%u status=%u irq=0\r\n",
@@ -950,18 +956,39 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
 #endif /* WS63_AUDIO_PCM_SERVICE_TIMING */
 static __attribute__((noinline)) void periodic_causes_report(const audio_periodic_causes *p,int archived)
 {
-    osal_printk("[AUDIOPCM] PERIODIC_PUSH_CAUSES version=1 parent=%u stream=%u epoch=%u archived=%d attempts=%llu accepted=%llu late=%llu full=%llu invalid=%llu duplicate=%llu stale=%llu clock=%llu other=%llu irq=0\r\n",
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+#define PERIODIC_CAUSE_VERSION "2"
+#else
+#define PERIODIC_CAUSE_VERSION "1"
+#endif
+    osal_printk("[AUDIOPCM] PERIODIC_PUSH_CAUSES version=" PERIODIC_CAUSE_VERSION " parent=%u stream=%u epoch=%u archived=%d attempts=%llu accepted=%llu late=%llu full=%llu invalid=%llu duplicate=%llu stale=%llu clock=%llu other=%llu irq=0\r\n",
         channel.generation,channel.rx.stream.generation,channel.rx_epoch,archived,
         (unsigned long long)p->push_attempts,(unsigned long long)p->push_accepted,
         (unsigned long long)p->push_late,(unsigned long long)p->push_full,
         (unsigned long long)p->push_invalid,(unsigned long long)p->push_duplicate,
         (unsigned long long)p->push_stale,(unsigned long long)p->push_clock,(unsigned long long)p->push_other);
-    osal_printk("[AUDIOPCM] PERIODIC_DISPATCH_CAUSES version=1 parent=%u stream=%u epoch=%u archived=%d dispatches=%llu valid=%llu invalid=%llu incomplete=%llu host_late=%llu irq=0\r\n",
+    osal_printk("[AUDIOPCM] PERIODIC_DISPATCH_CAUSES version=" PERIODIC_CAUSE_VERSION " parent=%u stream=%u epoch=%u archived=%d dispatches=%llu valid=%llu invalid=%llu incomplete=%llu host_late=%llu irq=0\r\n",
         channel.generation,channel.rx.stream.generation,channel.rx_epoch,archived,
         (unsigned long long)p->dispatches,
         (unsigned long long)p->dispatch_valid,(unsigned long long)p->dispatch_invalid,
         (unsigned long long)p->dispatch_incomplete,(unsigned long long)p->dispatch_late);
+#undef PERIODIC_CAUSE_VERSION
 }
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+static __attribute__((noinline)) void late_policy_report(int archived)
+{
+    const ws63_late_policy_stats *p=&channel.rx_totals.late;
+    const audio_periodic_timing_stats *r=&channel.rx.timing;
+    osal_printk("[AUDIOPCM] PERIODIC_LATE_POLICY version=1 parent=%u stream=%u epoch=%u archived=%d checked=%llu kept=%llu budget=%llu unavailable=%llu errors=%llu response_us=%u clock_error_us=%u physical_bound_verified=0 irq=0\r\n",
+        channel.generation,channel.rx.stream.generation,channel.rx_epoch,archived,
+        (unsigned long long)(archived?p->checked:r->late_checked),
+        (unsigned long long)(archived?p->kept:r->late_kept),
+        (unsigned long long)(archived?p->budget:r->late_budget),
+        (unsigned long long)(archived?p->unavailable:r->late_unavailable),
+        (unsigned long long)(archived?p->errors:r->late_errors),
+        WS63_AUDIO_PCM_LATE_RESPONSE_US,WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US);
+}
+#endif
 
 static __attribute__((noinline)) void radio_review_wire(unsigned slot,const audio_iob_wire *wire)
 {
@@ -1245,6 +1272,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     const ws63_service_rx_totals *total=&channel.rx_totals;
     periodic_causes_report(&total->causes,1);
     if(channel.rx_epoch_active)periodic_causes_report(&channel.rx.causes,0);
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    late_policy_report(1);if(channel.rx_epoch_active)late_policy_report(0);
+#endif
     osal_printk("[AUDIOPCM] RX_PERIODIC_TOTAL epochs=%u active=%u accepted=%llu delivered=%llu duplicates=%llu stale=%llu invalid=%llu expired=%llu overflow=%llu cancelled=%llu high=%u used=%u irq=%d\r\n",
         total->epochs,channel.rx_epoch_active,(unsigned long long)total->accepted,
         (unsigned long long)total->delivered,(unsigned long long)total->duplicates,

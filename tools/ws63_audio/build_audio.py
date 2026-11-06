@@ -421,7 +421,7 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -544,7 +544,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),
             receive_budget_anchor=('audio_backend_receive','audio_receive_clock_begin'),
             protocol_projection_tracking=('audio_poll','audio_receive_clock_adjust'),
-            completion_capture_init=('receive_init','audio_periodic_init_budgeted'))
+            completion_capture_init=('receive_init','audio_periodic_init_late_budgeted' if late_complete else 'audio_periodic_init_budgeted'))
     if reconfigure:
         edges.update({
             'endpoint_enables_passive_follow':('audio_pcm_endpoint_attach','audio_ws63_host_follow'),
@@ -630,6 +630,9 @@ def main():
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
     p.add_argument('--pcm-receive-budget',action='store_true',help='isolated completion-based receive cache and absolute protocol-projection playout; no physical clock proof')
+    p.add_argument('--pcm-late-complete',action='store_true',help='default-OFF v3 complete-late content retention within the current absolute playout budget; not protocol/E2E success')
+    p.add_argument('--pcm-late-response-us',type=int,help='explicit receiver response reserve1..100000us; engineering declaration, not WCET')
+    p.add_argument('--pcm-late-clock-error-us',type=int,help='explicit conditional clock reserve0..100000us; zero is an unverified local model, not physical calibration')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
@@ -728,6 +731,14 @@ def main():
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_channel_due and not (a.pcm_due_priority and a.pcm_controller_clock_use):p.error('--pcm-channel-due requires --pcm-due-priority and --pcm-controller-clock-use')
     if a.pcm_rx_task_dispatch and not (a.pcm_channel_due and a.pcm_receive_budget):p.error('--pcm-rx-task-dispatch requires --pcm-channel-due and --pcm-receive-budget')
+    if a.pcm_late_complete:
+        if not (a.pcm_receive_budget and a.pcm_rx_task_dispatch and a.pcm_secure and a.pcm_r1_failures):
+            p.error('--pcm-late-complete requires secure receive-budget task dispatch and R1 evidence')
+        if (a.pcm_late_response_us is None or not 1<=a.pcm_late_response_us<=100000 or
+            a.pcm_late_clock_error_us is None or not 0<=a.pcm_late_clock_error_us<=100000):
+            p.error('--pcm-late-complete requires explicit bounded response and conditional clock budgets')
+    elif a.pcm_late_response_us is not None or a.pcm_late_clock_error_us is not None:
+        p.error('late budgets require --pcm-late-complete')
     if a.pcm_due_after_source and not a.pcm_due_priority:p.error('--pcm-due-after-source requires --pcm-due-priority')
     if a.pcm_due_before_source and not a.pcm_due_after_source:p.error('--pcm-due-before-source requires --pcm-due-after-source')
     if a.pcm_submit_drain and not a.pcm_due_before_source:p.error('--pcm-submit-drain requires --pcm-due-before-source')
@@ -870,6 +881,9 @@ def main():
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_PCM_RECEIVE_BUDGET']=str(int(a.pcm_receive_budget))
+    env['WS63_AUDIO_PCM_LATE_COMPLETE']=str(int(a.pcm_late_complete))
+    env['WS63_AUDIO_PCM_LATE_RESPONSE_US']=str(a.pcm_late_response_us if a.pcm_late_complete else 0)
+    env['WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US']=str(a.pcm_late_clock_error_us if a.pcm_late_complete else 0)
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
     env['WS63_AUDIO_PCM_RECOVERY']=str(int(a.pcm_recovery))
     env['WS63_AUDIO_PCM_MEDIA_LOSS_NODE']=str(a.pcm_media_loss_node or 0)
@@ -1088,7 +1102,11 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete),indent=2)+'\n')
+        if a.pcm_late_complete:
+            from service_timing_evidence import linked_late_complete
+            (out/'late-complete-link-audit.json').write_text(json.dumps(linked_late_complete(disassembly,out,
+                a.pcm_late_response_us,a.pcm_late_clock_error_us),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         if a.pcm_source_jobs:
@@ -1142,7 +1160,7 @@ def main():
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1282,6 +1300,9 @@ def main():
         'parent_auth_native_material':parent_auth,
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
+        'pcm_late_complete_version':1 if a.pcm_late_complete else 0,
+        'pcm_late_response_us':a.pcm_late_response_us if a.pcm_late_complete else 0,
+        'pcm_late_clock_error_us':a.pcm_late_clock_error_us if a.pcm_late_complete else 0,
         'pcm_service_duration_version':1 if a.pcm_service_timing else 0,
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,

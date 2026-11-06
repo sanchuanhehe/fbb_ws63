@@ -1538,3 +1538,11 @@ late_receive_window64、core ingress80、rx_poll64、check/window16B，所选OPE
 默认SDK未注册policy，late init/Host window query已GC；265/266模型与122工具不代替
 ON硬件水位，不能挪用旧3988/8192。详late-complete-policy.md及software索引，后续启用
 仍需实际8KiB/≤7KiB余量、分阶段水位和正常/异常资源对账；本轮未烧录或复位。
+
+2026-11-06 complete-late真实owner ON/OFF：四SDK实际ELF，所选OPEN均2736B。
+ON SRAM输入156813/RW156785，OFF156765/156737，新增archive/collector48B；不是全机
+内存。代码RO ON209351/209489、OFF207639/207777B。ON query入口112B，periodic
+poll128、late_window48、core ingress80、rx_poll64；不可机械相加或签全路径上界，
+间接回调/ROM/IRQ/context未证明。266/267模型、231工具/四SDK不能借用旧水位，下一
+硬件候选重测8KiB/≤7KiB工程门槛。证据stack-late-owner-{on,off}-node{1,2}-20261106-r2
+及late-complete-policy.md；本软件freeze时未烧录/复位。

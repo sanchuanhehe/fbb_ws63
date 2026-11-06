@@ -150,7 +150,7 @@ def receive_admission_observation(data,parent,revision=None):
         local_clock_witness=bool(valid and r['closures'] and r['clock_valid']),full_acceptance=False)
 
 
-def periodic_cause_observation(data,parent):
+def periodic_cause_observation(data,parent,late_complete=False):
     """Independent v1 local ledgers; never an air-loss or PCM acceptance gate.
 
     Archived totals span retired epochs. Their stream/epoch identify the report
@@ -158,7 +158,7 @@ def periodic_cause_observation(data,parent):
     Push outcomes count fragments; dispatch outcomes count SDUs. No addition of
     those two totals into a loss count is meaningful.
     """
-    if type(parent) is not int or not 0<parent<2**32:raise ValueError('explicit parent generation required')
+    if type(parent) is not int or not 0<parent<2**32 or type(late_complete) is not bool:raise ValueError('explicit parent generation/policy required')
     push='attempts accepted late full invalid duplicate stale clock other'
     dispatch='dispatches valid invalid incomplete host_late'
     tables={};errors=[];present=False
@@ -169,7 +169,7 @@ def periodic_cause_observation(data,parent):
         if not 1<=len(raw)<=2:errors.append(tag+': expected archived and optional active record')
         for line in raw:
             r=_row(line,tag,'version parent stream epoch archived irq '+fields,'PCM')
-            if not r or any(not 0<=r[k]<2**64 for k in fields.split()) or r['version']!=1 or r['irq']!=0 or \
+            if not r or any(not 0<=r[k]<2**64 for k in fields.split()) or r['version']!=(2 if late_complete else 1) or r['irq']!=0 or \
                r['parent']!=parent or not 0<=r['stream']<2**32 or not 0<=r['epoch']<2**32 or r['archived'] not in (0,1):
                 errors.append(tag+': malformed/version/owner/context');continue
             key=(r['stream'],r['epoch'],r['archived'])
@@ -187,16 +187,128 @@ def periodic_cause_observation(data,parent):
         if r['dispatches']!=sum(r[k] for k in dispatch.split() if k!='dispatches'):
             errors.append('SDU dispatch ledger mismatch')
     return dict(scope='Local fragment admission and SDU dispatch accounting only; not radio errors, physical timing, formal app delivery or playout acceptance',
-        present=present,version=1 if present else None,parent=parent,errors=errors,
+        present=present,version=(2 if late_complete else 1) if present else None,parent=parent,errors=errors,
         ledger_consistent=present and not errors,full_acceptance=False,
         fragments={k:sum(r[k] for r in p.values()) for k in push.split()},
         sdus={k:sum(r[k] for r in d.values()) for k in dispatch.split()},
         records={tag:list(table.values()) for tag,table in tables.items()})
 
 
-def receive_budget_observation(data,parent,generation,period_us=10000):
+def late_complete_observation(data,parent,generation,response_us,clock_error_us):
+    """Quiescent single-PDU local accounting, NOT quality/timing acceptance."""
+    if (any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or
+        type(response_us) is not int or not 1<=response_us<=100000 or
+        type(clock_error_us) is not int or not 0<=clock_error_us<=100000):
+        raise ValueError('explicit owners and declared late budgets required')
+    causes=periodic_cause_observation(data,parent,True);errors=list(causes['errors']);rows=[]
+    fields='version parent stream epoch archived checked kept budget unavailable errors response_us clock_error_us physical_bound_verified irq'
+    for line in re.findall(rb'^\[AUDIOPCM\] PERIODIC_LATE_POLICY [^\r\n]*\r?$',data,re.M):
+        r=_row(line,'PERIODIC_LATE_POLICY',fields,'PCM')
+        if not r or any(not 0<=v<2**64 for v in r.values()):errors.append('malformed late row');continue
+        rows.append(r)
+    marker=_row(data,'LATE_COMPLETE_POLICY','version response_us clock_error_us physical_bound_verified metadata irq','PCM')
+    public=_row(data,'LATE_COMPLETE_PUBLIC','version accepted dispatched ingress_expired refused_before budget_before irq','PCM')
+    rx=_row(data,'RX_PUBLIC','ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used irq','PCM')
+    total=_row(data,'RX_PERIODIC_TOTAL','active accepted delivered expired cancelled used irq','PCM')
+    periodic=_row(data,'RX_PERIODIC','fragments irq','PCM')
+    end=_row(data,'END','received consumed bad duplicate irq','PCM')
+    checks=dict(paired_policy_marker=bool(marker and marker['version']==1 and marker['response_us']==response_us and
+        marker['clock_error_us']==clock_error_us and marker['physical_bound_verified']==marker['irq']==0 and marker['metadata']==3 and
+        len(re.findall(rb'^\[AUDIOPCM\] LATE_COMPLETE_POLICY ',data,re.M))==1),cause_ledger=causes['ledger_consistent'])
+    keys=lambda table:{(r['stream'],r['epoch'],r['archived']) for r in table}
+    checks['quiescent_owned_rows']=bool(len(rows)==1 and keys(rows)==keys(causes['records']['PERIODIC_DISPATCH_CAUSES']) and
+        rows[0]['version']==1 and rows[0]['parent']==parent and rows[0]['stream']==generation and rows[0]['archived']==1 and
+        rows[0]['physical_bound_verified']==rows[0]['irq']==0 and rows[0]['response_us']==response_us and
+        rows[0]['clock_error_us']==clock_error_us and periodic and periodic['fragments']==1 and not periodic['irq'] and
+        total and total['active']==total['used']==total['irq']==0)
+    counters={k:sum(r[k] for r in rows) for k in ('checked','kept','budget','unavailable','errors')}
+    checks['query_partition']=all(r['checked']==sum(r[k] for k in ('kept','budget','unavailable','errors')) for r in rows)
+    d=causes['sdus'];kept=counters['kept'];private_valid=d['valid']+kept;private_unusable=d['invalid']+d['incomplete']+d['host_late']-kept
+    checks['assembly_partition']=bool(total and all(0<=v<2**64 for v in total.values()) and 0<=kept<=d['host_late'] and total['delivered']==private_valid and
+        total['expired']==d['incomplete']+d['host_late']-kept and
+        total['accepted']==total['delivered']+total['expired']+d['invalid']+total['cancelled'])
+    checks['public_copy_and_callback_partition']=bool(rx and end and all(0<=v<2**64 for v in list(rx.values())+list(end.values())) and rx['irq']==end['irq']==0 and
+        rx['ingress']==d['dispatches']==rx['accepted']+sum(rx[k] for k in ('reject_state','reject_stale','reject_invalid','reject_late','reject_duplicate','reject_full')) and
+        rx['accepted']<=private_valid and rx['reject_invalid']>=private_unusable>=0 and
+        rx['accepted']==rx['delivered']+rx['cancel_before']+rx['expire_before'] and
+        rx['delivered']==end['received']==rx['consumed']+rx['cancel_after']+rx['expire_after'] and rx['consumed']==end['consumed'] and not rx['used'])
+    checks['retained_public_subset']=bool(public and public['version']==1 and public['irq']==0 and all(0<=v<2**64 for v in public.values()) and
+        public['dispatched']<=public['accepted']<=kept and public['ingress_expired']<=kept-public['accepted'] and
+        public['budget_before']<=public['refused_before']<=public['accepted']-public['dispatched'])
+    return dict(scope='Quiescent single-PDU local policy/assembly/copy/formal/sink accounting only; content, protocol deviation, actual consumption, native/TX and quality gates remain separate',
+        version=1,parent=parent,generation=generation,declared_response_us=response_us,conditional_clock_error_us=clock_error_us,
+        checks=checks,errors=errors,observation_pass=all(checks.values()) and not errors,causes=causes,policy=rows,public=public,
+        rx=rx,end=end,counters=counters,private_valid=private_valid,private_unusable=private_unusable,
+        query_exercised=counters['checked']>0,retained_formal_exercised=bool(public and public['dispatched']>0),
+        physical_bound_verified=False,full_acceptance=False)
+
+
+def _normalized_constants(code):
+    result=[]
+    for address,op,arg in code:
+        match=re.fullmatch(r'(\w+),(0x[0-9a-f]+|\d+)',arg)
+        if op in ('li','l.li') and match:op,arg='li',match[1]+','+str(int(match[2],0))
+        elif op=='mv' and arg.endswith(',zero'):op,arg='li',arg.split(',')[0]+',0'
+        result.append((address,op,arg))
+    return result
+
+
+def _bound_stack_callback(code,callee,address,offset=4):
+    """Pinned RV32 aggregate ABI: callback is outgoing stack word4, no lease.
+    Require dominating live literal/store and stable stack through the call.
+    Unknown compiler/dataflow forms reject; not a general CFG/ABI proof.
+    """
+    from kernel_context_evidence import _sites,_reachable
+    code=_normalized_constants(code);calls=_sites(code,callee)
+    if len(calls)!=1 or not code:return False
+    call=calls[0];entry=code[0][0]
+    for store,op,arg in code:
+        m=re.fullmatch(r'(\w+),'+str(offset)+r'\(sp\)',arg)
+        if op!='sw' or not m:continue
+        reg=m[1]
+        if not _reachable(code,entry,store,set()) or not _reachable(code,store,call,set()) or _reachable(code,entry,call,{store}):continue
+        after=[(a,o,v) for a,o,v in code if a not in (store,call) and _reachable(code,store,a,{call}) and _reachable(code,a,call,set())]
+        if any(o in ('jal','jal16','jalr','call','push','pop','popret') or v.startswith('sp,') or
+               o in ('sw','sh','sb') and re.search(r','+str(offset)+r'\(sp\)$',v) for _,o,v in after):continue
+        for load,o,v in code:
+            if o!='li' or v!=reg+','+str(address):continue
+            if not _reachable(code,entry,load,set()) or not _reachable(code,load,store,set()) or _reachable(code,entry,store,{load}):continue
+            path=[(a,operation,args) for a,operation,args in code if a not in (load,store) and
+                _reachable(code,load,a,{store}) and _reachable(code,a,store,set())]
+            if not any(operation in ('jal','jal16','jalr','call') or
+                args.split(',')[0]==reg and operation not in ('sw','sh','sb') and not operation.startswith('b')
+                for _,operation,args in path):return True
+    return False
+
+
+def linked_late_complete(assembly,build,response_us,clock_error_us):
+    from kernel_context_evidence import image_layout,selected_functions,_constant_call_argument
+    if type(response_us) is not int or not 1<=response_us<=100000 or type(clock_error_us) is not int or not 0<=clock_error_us<=100000:
+        raise ValueError('explicit bounded late policy inputs required')
+    names=('receive_init','receive_late_window','audio_periodic_init_late_budgeted','audio_backend_playout_window',
+        'audio_receive_clock_window','audio_periodic_poll_timed','late_window','late_receive_window','audio_backend_receive','rx_poll')
+    layout=image_layout(build);f=selected_functions(layout,assembly,names)
+    def edge(a,b):
+        return any(op in ('jal','jal16','j','j16','call','tail') and re.search(r'\b'+format(f[b]['address'],'x')+r' <'+re.escape(b)+r'>',arg)
+            for _,op,arg in f[a]['instructions'])
+    checks={a+'->'+b:edge(a,b) for a,b in [('receive_init','audio_periodic_init_late_budgeted'),
+        ('receive_late_window','audio_backend_playout_window'),('audio_backend_playout_window','audio_receive_clock_window'),
+        ('audio_periodic_poll_timed','late_window'),('audio_backend_receive','late_receive_window'),
+        ('rx_poll','late_receive_window'),('late_receive_window','audio_receive_clock_window')]}
+    code=_normalized_constants(f['receive_late_window']['instructions'])
+    checks['declared_response_argument']=_constant_call_argument(code,'audio_backend_playout_window','a5',response_us)
+    checks['conditional_clock_argument']=_constant_call_argument(code,'audio_backend_playout_window','a6',clock_error_us)
+    checks['owned_callback_binding']=_bound_stack_callback(f['receive_init']['instructions'],
+        'audio_periodic_init_late_budgeted',f['receive_late_window']['address'])
+    if not all(checks.values()):raise ValueError('late owner ELF witness failed: '+repr(checks))
+    return dict(version=1,scope='Selected actual ELF FUNC calls and pinned argument/binding witnesses; no whole CFG, WCET, physical clock or hardware proof',
+        checks=checks,functions=f,elf_sha256=layout['elf_sha256'],response_us=response_us,conditional_clock_error_us=clock_error_us,
+        full_acceptance=False,physical_bound_verified=False)
+
+
+def receive_budget_observation(data,parent,generation,period_us=10000,late_complete=False):
     """Local completion->callback->digital-consume witnesses, not E2E proof."""
-    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or period_us not in (10000,20000):
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)) or period_us not in (10000,20000) or type(late_complete) is not bool:
         raise ValueError('explicit parent/stream identity and supported experiment period required')
     b=_row(data,'RECEIVE_BUDGET','version anchors invalid expired bracket_max_us dispatch_wait_max_us observations ignored advance_us delay_us physical_bound_verified irq','PCM')
     cache=_row(data,'RECEIVE_CACHE','version samples min_us max_us over_target consume_tardiness_max_us irq','PCM')
@@ -212,7 +324,7 @@ def receive_budget_observation(data,parent,generation,period_us=10000):
     identity=bool(well_formed and 0<len(rows)<=4 and len({r['slot'] for r in rows})==len(rows) and
         len({(r['generation'],r['seq']) for r in rows})==len(rows) and all(r['version']==1 and r['parent']==parent and
         r['generation']==generation and all(0<=r[k]<2**64 for k in fields.split()) and
-        0<=r['slot']<4 and 0<=r['seq']<65536 and r['metadata']==2 and
+        0<=r['slot']<4 and 0<=r['seq']<65536 and r['metadata'] in ((2,3) if late_complete else (2,)) and
         r['complete_valid']==r['projection']==1 and r['schedule_epoch']>0 and r['mapping']>0 and r['irq']==0 and
         0<r['buffer_us']<=100000 and r['consumed'] in (0,1) for r in rows))
     ordered=all(0<=r['complete_before_us']<=r['complete_after_us']<=r['dispatch_us']<=r['callback_us']<2**64 and
@@ -222,12 +334,34 @@ def receive_budget_observation(data,parent,generation,period_us=10000):
         'public_consumption_accounted':bool(cache and public and cache['version']==1 and cache['irq']==0 and
             cache['samples']==public['consumed'] and 0<=cache['over_target']<=cache['samples'] and
             (0<cache['min_us']<=cache['max_us'] if cache['samples'] else cache['min_us']==cache['max_us']==0))}
+    late_windows=[];callback_budget_overruns=[]
+    if late_complete or b'LATE_COMPLETE_POLICY ' in data or b'RECEIVE_LATE_WINDOW ' in data:
+        policy=_row(data,'LATE_COMPLETE_POLICY','version response_us clock_error_us physical_bound_verified metadata irq','PCM')
+        checks['declared_late_policy']=bool(late_complete and policy and policy['version']==1 and
+            1<=policy['response_us']<=100000 and 0<=policy['clock_error_us']<=100000 and
+            policy['physical_bound_verified']==policy['irq']==0 and policy['metadata']==3)
+        late_fields='version slot parent generation frame seq play_us response_us clock_error_us schedule_epoch mapping irq'
+        for line in re.findall(rb'^\[AUDIOPCM\] RECEIVE_LATE_WINDOW [^\r\n]*\r?$',data,re.M):
+            item=_row(line,'RECEIVE_LATE_WINDOW',late_fields,'PCM')
+            if item:late_windows.append(item)
+            else:checks['declared_late_policy']=False
+        expected={r['slot']:r for r in rows if r['metadata']==3}
+        bound=bool(policy and len(late_windows)==len(expected) and len({r['slot'] for r in late_windows})==len(late_windows))
+        for w in late_windows:
+            r=expected.get(w['slot']);bound &= bool(policy and r and w['version']==1 and w['irq']==0 and
+                all(0<=v<2**64 for v in w.values()) and all(w[k]==r[k] for k in ('parent','generation','frame','seq','schedule_epoch','mapping')) and
+                w['response_us']==policy['response_us'] and w['clock_error_us']==policy['clock_error_us'] and
+                r['dispatch_us']-r['target_us']>=2000 and r['dispatch_us']+w['response_us']+w['clock_error_us']<w['play_us']<2**64)
+            if r:callback_budget_overruns.append(r['callback_us']+w['response_us']+w['clock_error_us']>=w['play_us'])
+        checks['late_windows_bound']=bound
     consumed=[r for r in rows if r['consumed']]
-    return dict(scope='Receiver-local software completion brackets, formal callback and matched digital validation only; no physical clock/E2E or RF acceptance',
+    result=dict(scope='Receiver-local software completion brackets, formal callback and matched digital validation only; no physical clock/E2E or RF acceptance',
         parent=parent,generation=generation,checks=checks,records=rows,budget=b,cache=cache,
         exercised=bool(consumed),observation_pass=bool(consumed) and all(checks.values()),full_acceptance=False,
         captured_cache_upper_us=[r['validated_us']-r['complete_before_us'] for r in consumed],
         captured_callback_queue_us=[r['callback_us']-r['dispatch_us'] for r in rows])
+    if late_complete or late_windows:result.update(late_windows=late_windows,captured_late_callback_budget_exhausted=callback_budget_overruns)
+    return result
 
 
 def runtime_time_observation(data,parent,generation):
@@ -264,7 +398,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -288,7 +422,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete)):
         raise ValueError('explicit source budget/projection selections required')
     if clock_deadline and not clock_capture:raise ValueError('deadline audit requires owned capture path')
     if clock_capture:required.update(
@@ -305,6 +439,9 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
     if projected_context:required.update(owned_timed_push='rx audio_periodic_push_projected',
         owned_projected_core='audio_periodic_push_projected push_timed')
     if receive_budget:required['owned_timed_init']='receive_init audio_periodic_init_budgeted'
+    if late_complete:
+        if not receive_budget:raise ValueError('late owner requires receive budget')
+        required['owned_timed_init']='receive_init audio_periodic_init_late_budgeted'
     if source_budget:required.update(origin_source_budget='ws63_service_timing_origin plan_source_phase',
         opposite_rx_deadline='plan_source_phase audio_iob_collect_next_receive',
         actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',
@@ -615,15 +752,16 @@ def main(argv=None):
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
+    parser.add_argument("--late-complete",action="store_true",help="explicit v2 cause/v3 receive policy; not quality acceptance")
     args=parser.parse_args(argv)
     if args.mode in ("receive-budget","runtime-time","delivery-distribution") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
-        if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us)
+        if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
         elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)
         elif args.mode=="delivery-distribution":result=delivery_distribution_observation(raw,args.parent,args.generation)
-        else:result=periodic_cause_observation(raw,args.parent)
+        else:result=periodic_cause_observation(raw,args.parent,args.late_complete)
         result.update(input=str(args.uart.resolve()),input_sha256=hashlib.sha256(raw).hexdigest())
         ok=result.get("observation_pass",result.get("ledger_consistent",False))
         print(json.dumps(result,indent=2));return 0 if ok else 1

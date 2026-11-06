@@ -444,13 +444,17 @@ def r1_failure_observation(data,parent,stream):
         raise ValueError('explicit R1 failure owners required')
     sf='version parent generation seen admission_late dispatch_late incomplete samples omitted saturated invalid epochs epoch native_epoch epoch_seen capacity irq'
     scope=_row(data,'R1_FAILURE_SCOPE',sf,'PCM')
+    late=bool(scope and scope['version']==2)
+    if late:
+        sf+=' query_errors epoch_query_errors'
+        scope=_row(data,'R1_FAILURE_SCOPE',sf,'PCM')
     current=_row(data,'RX_R1_SCOPE','generation source_generation epoch late incomplete rejected_late irq','PCM')
     checks=dict(owned_balanced_scope=bool(scope and current and scope['parent']==current['generation']==parent and
         scope['generation']==current['source_generation']==stream and scope['epoch']<=scope['native_epoch']==current['epoch'] and
-        scope['version']==1 and scope['capacity']==4 and scope['irq']==scope['saturated']==scope['invalid']==current['irq']==0 and
-        0<scope['epochs'] and 0<scope['epoch'] and scope['seen']==sum(scope[k] for k in ('admission_late','dispatch_late','incomplete')) and
+        scope['version'] in (1,2) and scope['capacity']==4 and scope['irq']==scope['saturated']==scope['invalid']==current['irq']==0 and
+        0<scope['epochs'] and 0<scope['epoch'] and scope['seen']==sum(scope[k] for k in ('admission_late','dispatch_late','incomplete'))+(scope['query_errors'] if late else 0) and
         scope['samples']==min(4,scope['seen']) and scope['omitted']==scope['seen']-scope['samples'] and
-        scope['seen']>=scope['epoch_seen']==sum(current[k] for k in ('late','incomplete','rejected_late')) and
+        scope['seen']>=scope['epoch_seen']==sum(current[k] for k in ('late','incomplete','rejected_late'))+(scope['epoch_query_errors'] if late else 0) and
         all(0<=scope[k]<2**32 for k in sf.split())),
         owned_failure_records=False,atomic_snapshot_metadata=False,sampled_kinds_bounded=False)
     records={};samples=[];errors=[]
@@ -477,12 +481,12 @@ def r1_failure_observation(data,parent,stream):
         if not scope or any([r['slot'] for r in group]!=expected for group in (failures,hosts,timers)):
             raise ValueError('missing, duplicate or unordered failure/snapshot slots')
         checks['owned_failure_records']=(all(f['parent']==parent and f['generation']==stream and
-            0<f['epoch']<=scope['epoch'] and 0<=f['ordinal']<4 and f['kind'] in (1,2,3) and
-            f['irq']==0 and f['status']==2 and 0<=f['group']<2**64 and
+            0<f['epoch']<=scope['epoch'] and 0<=f['ordinal']<4 and f['kind'] in ((1,2,3,4) if late else (1,2,3)) and
+            f['irq']==0 and (f['status'] in (0,2) if late and f['kind']==2 else f['status']==0 if f['kind']==4 else f['status']==2) and 0<=f['group']<2**64 and
             0<f['due_us']<f['deadline_us']<2**64 and f['deadline_us']-f['due_us']==2000 and
             f['due_us']<=f['observed_us']<2**64 and
-            (0<=f['length']<=1440 if f['kind']==1 else f['length']==0) and
-            (f['observed_us']>=f['deadline_us'] if f['kind']==2 else True) for f in failures) and
+            (0<=f['length']<=1440 if f['kind'] in (1,4) or late and f['kind']==2 and f['status']==0 else f['length']==0) and
+            (f['observed_us']>=f['deadline_us'] if f['kind'] in (2,4) else True) for f in failures) and
             all((a['epoch'],a['ordinal'])<(b['epoch'],b['ordinal']) and a['observed_us']<=b['observed_us']
                 for a,b in zip(failures,failures[1:])))
         snapshot_ok=True
@@ -543,7 +547,8 @@ def r1_failure_observation(data,parent,stream):
         checks['atomic_snapshot_metadata']=bool(snapshot_ok)
         counts=Counter(f['kind'] for f in failures)
         checks['sampled_kinds_bounded']=all(counts[k]<=scope[name] for k,name in
-            ((1,'admission_late'),(2,'dispatch_late'),(3,'incomplete')))
+            (((1,'admission_late'),(2,'dispatch_late'),(3,'incomplete'),(4,'query_errors')) if late else
+             ((1,'admission_late'),(2,'dispatch_late'),(3,'incomplete'))))
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     integrity=all(checks.values()) and not errors
     return dict(scope='first4 actual timing failures over parent owner lifetime, snapshots AFTER failure/callback; latest unrelated timer is not its cause; no future bound',

@@ -171,6 +171,18 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit receive budget revisions required')
     if receive[0] and (delivery[0]!=1 or any(b.get('pcm_playout_tracking_experiment') is not False for b in expected.values())):
         raise ValueError('receive budget requires delivery metadata and excludes arrival tracking')
+    late=[b.get('pcm_late_complete_version',0) for b in expected.values()]
+    response=[b.get('pcm_late_response_us',0) for b in expected.values()]
+    error=[b.get('pcm_late_clock_error_us',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in late) or len(set(late))!=1 or
+        any(type(v) is not int for v in response+error) or len(set(response))!=1 or len(set(error))!=1):
+        raise ValueError('matching typed late-complete policy and budgets required')
+    if late[0]:
+        if not (receive[0]==1 and 1<=response[0]<=100000 and 0<=error[0]<=100000 and
+                all(b.get('pcm_secure_experiment') is True and b.get('pcm_rx_task_dispatch_version')==1 and
+                    b.get('pcm_r1_failures_audit') is True for b in expected.values())):
+            raise ValueError('late-complete requires secure receive-budget/task/R1 and bounded explicit budgets')
+    elif response[0] or error[0]:raise ValueError('late budgets present without enabled policy')
     distribution=[b.get('pcm_delivery_distribution_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in distribution) or len(set(distribution))!=1 or
         distribution[0] and receive[0]!=1):

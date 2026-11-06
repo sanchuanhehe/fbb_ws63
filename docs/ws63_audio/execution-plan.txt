@@ -2314,3 +2314,12 @@ STOP/phase变化不借后续机会。未知query错误保留资源及kind4超差
 偏差/分账工具接入后，才能生成ON候选并两板交替对照。当前默认SDK仍旧init、设备
 14f4be922 G305/T301静止；不能拿主机正式回调模型代替两板结果。详late-complete-
 policy.md及late-complete-evidence-20261106-r2，原M0～M5/最终业务目标保持ACTIVE。
+
+2026-11-06 接续cf8b1163：真实service owner只读query/cap、成对ON构建/H/E/campaign、
+quiet archive、v3/kind4工具接入。266/267 ASan+UBSan、231工具、四ON/OFF SDK通过；
+OFF签名/镜像/包与前阶段默认逐字节相等，ON实际ELF确认策略及当前轴重查，SRAM+48B、
+所选OPEN2736B。首轮STOP模型调度失败与旧PCM链接审计失败保留，后续严格修正未放宽
+门槛。软件证据late-owner-software-proof-20261106-r1及统一索引；设备尚未烧录本候选。
+接下来两映射OFF/ON交替短测；3ms/E0只是显式条件，不是Host/clock证明，不挪r1/2ms，
+不改原无线/60ms/100ms/11/25。正式有效内容、协议偏差、数字消费、native错误及TX
+退休/credit分账。详late-complete-policy.md，AUTO正常更新和M0～M5保持ACTIVE。

@@ -191,12 +191,22 @@ def main():
                                 stream['generation'],role,bytes.fromhex(wire),b.get('pcm_tx_rejection_semantics_version',0),
                                 b.get('pcm_clock_failure_capture_version',0),b.get('pcm_clock_deadline_policy_version',0),b.get('pcm_controller_clock_provider_version',0)),selection=selection)
                     else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
+                late=b.get('pcm_late_complete_version',0)
+                if late or any(tag in (boot_data or b'') for tag in (b'LATE_COMPLETE_POLICY ',b'PERIODIC_LATE_POLICY ',b'R1_FAILURE_SCOPE version=2')):
+                    from service_timing_evidence import late_complete_observation
+                    stream=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation irq','PCM')
+                    if type(late) is int and late==1 and stream and stream['parent']==child['generation'] and stream['irq']==0:
+                        boards[serial]['late_complete']=dict(late_complete_observation(boot_data or b'',child['generation'],
+                            stream['generation'],b.get('pcm_late_response_us'),b.get('pcm_late_clock_error_us')),selection=selection)
+                    else:boards[serial]['late_complete']={'observation_pass':False,'error':'undeclared policy or missing owner','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
     result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())
+    if any('late_complete' in b for b in boards.values()):
+        result['late_complete_pair_accounted']=all(b.get('late_complete',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_crypto_identity_cache_version',0)==1 for b in expected.values()):
         result['identity_cache_pair_observed']=all(b.get('identity_cache',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_counter_window_audit') is True for b in expected.values()):

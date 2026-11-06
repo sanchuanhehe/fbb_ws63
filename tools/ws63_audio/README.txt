@@ -3740,3 +3740,26 @@ the old receiver: production owner, paired flags and v3 quiet/evidence handling
 must be added before enabling this policy in hardware campaigns. Existing v2
 cause/clean/accounting tools must not be presented as new-policy acceptance.
 See docs/ws63_audio/late-complete-policy.md for boundaries and reproduction.
+
+Complete-late owner isolation (default OFF)
+build_audio.py --pcm-late-complete requires --pcm-secure --pcm-receive-budget
+--pcm-rx-task-dispatch --pcm-r1-failures and explicit --pcm-late-response-us H
+--pcm-late-clock-error-us E. H is1..100000, E0..100000; declared budgets are not
+WCET/calibrated clock bounds. Both manifests must match typed version/H/E;
+control_campaign forwards and checks them before touching devices. Build/test
+commands do not flash/reset. Actual deployment uses existing app-only
+iso_probe/serial_flash.py and control_campaign normal reset/device operations.
+
+service_timing_evidence.py receive-budget UART --parent P --generation G
+--late-complete and periodic-causes UART --parent P --late-complete select v3 /
+version2 cause semantics; no flag keeps old semantics. Read only, stdlib Python.
+phy_evidence.py RUN reads manifests and the selected PCM boot epoch, adds a
+separate late_complete local-policy ledger only for this mode. It never replaces
+original content/deadline/overall acceptance. Single-PDU quiescent accounting is
+not generic fragmentation, radio success or physical latency proof. Quiet logs
+and existing first4 samples are required; no per-frame output/payload changes.
+
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_late_complete_evidence
+covers typed pairing, campaign forwarding, ON/OFF parser boundaries, v3 windows,
+kind4, invalid-SDU retirement and pinned ELF callback binding. No device access.
+Details/commands/evidence/unknown bounds:docs/ws63_audio/late-complete-policy.md.

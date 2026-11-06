@@ -210,6 +210,28 @@ if("$ENV{WS63_AUDIO_PCM_RECEIVE_BUDGET}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_LATE_COMPLETE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_BUDGET}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_RX_TASK_DISPATCH}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_R1_FAILURES}" STREQUAL "1")
+        message(FATAL_ERROR "Late complete requires secure receive-budget task dispatch and R1 evidence")
+    endif()
+    if(NOT "$ENV{WS63_AUDIO_PCM_LATE_RESPONSE_US}" MATCHES "^[0-9]+$" OR
+       NOT "$ENV{WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US}" MATCHES "^[0-9]+$" OR
+       "$ENV{WS63_AUDIO_PCM_LATE_RESPONSE_US}" LESS 1 OR "$ENV{WS63_AUDIO_PCM_LATE_RESPONSE_US}" GREATER 100000 OR
+       "$ENV{WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US}" GREATER 100000)
+        message(FATAL_ERROR "Explicit late response/clock budgets required in bounded range")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                WS63_AUDIO_PCM_LATE_COMPLETE=1
+                WS63_AUDIO_PCM_LATE_RESPONSE_US=$ENV{WS63_AUDIO_PCM_LATE_RESPONSE_US}
+                WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US=$ENV{WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US})
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_PLAYOUT_TRACKING}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
         message(FATAL_ERROR "Playout tracking requires explicit PCM session")

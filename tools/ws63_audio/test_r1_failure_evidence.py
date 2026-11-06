@@ -32,6 +32,25 @@ def fixture(empty=False,extra=0):
 
 
 class R1Failures(unittest.TestCase):
+    def test_v2_retained_content_and_query_errors_still_are_cutoff_failures(self):
+        data=fixture().replace(b'R1_FAILURE_SCOPE version=1',b'R1_FAILURE_SCOPE version=2').replace(
+            b'capacity=4 irq=0',b'capacity=4 query_errors=0 epoch_query_errors=0 irq=0')
+        lines=data.splitlines(keepends=True)
+        for i,line in enumerate(lines):
+            if b'R1_FAILURE_SAMPLE slot=1 ' in line:lines[i]=line.replace(b'length=0 status=2',b'length=1440 status=0')
+        data=b''.join(lines);r=r1_failure_observation(data,7,19)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['no_recorded_timing_failure'])
+        self.assertEqual(r['records']['failures'][1]['status'],0);self.assertFalse(r['full_acceptance'])
+        unknown=data.replace(b'dispatch_late=1',b'dispatch_late=0').replace(b'epoch=1 late=1',b'epoch=1 late=0').replace(
+            b'query_errors=0 epoch_query_errors=0',b'query_errors=1 epoch_query_errors=1').replace(b'ordinal=1 kind=2',b'ordinal=1 kind=4')
+        u=r1_failure_observation(unknown,7,19);self.assertTrue(u['observation_pass'],u)
+        self.assertEqual(u['records']['failures'][1]['kind'],4);self.assertFalse(u['no_recorded_timing_failure'])
+        for bad in (unknown.replace(b'R1_FAILURE_SCOPE version=2',b'R1_FAILURE_SCOPE version=1'),
+                    unknown.replace(b'query_errors=1 epoch_query_errors=1',b'query_errors=2 epoch_query_errors=1'),
+                    unknown.replace(b'length=1440 status=0',b'length=1440 status=2'),
+                    unknown.replace(b' epoch_query_errors=1',b'')):
+            self.assertFalse(r1_failure_observation(bad,7,19)['observation_pass'])
+
     def test_public_stop_uses_actual_bracket_without_excluding_failed_frames(self):
         raw=fixture()+line('STOP_ACCEPT',version=1,generation=19,token=45,current_generation=21,state=0,active=0,
             before_us=112300,after_us=112300,clock_valid=1,scope='core-lifetime-last-stop',irq=0).encode()

@@ -1,4 +1,4 @@
-# 完整迟帧的剩余播放预算：组件实现，尚未在设备启用
+# 完整迟帧的剩余播放预算：组件及真实 owner 隔离接入
 
 2026-11-06，接续`59001776d1b8f3d696a0354d91311009ade98f15`。完整goal ACTIVE；
 M0～M5及已批准的stereo5ms/1440B/4MHz/AUTO/≤30ms目标均未取消。现有10ms/320B、
@@ -141,3 +141,72 @@ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws6
 统一哈希索引`late-complete-evidence-20261106-r2/index.json`，提交号另存commit-receipt。
 设备仍14f4be922 G305/T301正常静止；无新的LA/GPIO或音频外设操作。M0～M5、真实owner
 接入、角色交换效果、安全/恢复/SLE/长测及AUTO正常更新继续未完成。
+
+## 真实 owner 软件里程碑（接续 cf8b1163，硬件尚未开始）
+
+本节替代前文“接入前必需工作”的当前待办状态，不改写前阶段的实际结果。真实
+`ws63_service_channel.receive_init` 在显式 ON 构建中安装 `receive_late_window`，平台
+设置实验 cap。query 在任务上下文复核 media context、stream generation、native
+schedule epoch、owner 活动/队列/在途状态、LINK_READY、STOP、radio 与父连接存活；
+原外层安全检查及 session bridge 复制前的安全/STOP 检查仍保留。query 本身只读，
+不分配、不延长时间轴，也不将 snapshot 当资源租约。core 复制与正式回调前继续重查。
+
+`--pcm-late-complete` 默认关闭；两端必须共同声明。ON 强制 secure、receive-budget、
+RX task dispatch、R1 failures，以及显式 H/E；本次 SDK H=3000us、E=0 仅是条件性
+工程参数，**没有证明 3ms Host 上界，也没有证明物理 clock error=0**。现有源 job 已有
+超 3ms 记录，必须继续报告。r1/原 2ms cutoff、无线参数、60ms/100ms 和 11/25 优先级
+均不改。构建清单携带 typed version/H/E，campaign 完整转发并拒绝混搭/无效依赖。
+
+ON 的 cause/R1 collector 升为 version2，archive 保存 5 类 policy 计数，quiet 输出
+`PERIODIC_LATE_POLICY` 和 `LATE_COMPLETE_PUBLIC`，首 4 条复用已有 sample 槽输出 v3
+play window。没有新载荷队列或逐帧输出。`PERIODIC_* host_late` 仍保留每个原 cutoff
+违反；kept 是其中内容保留的子集，不会减少协议超差。kind4 是未知 query 错误且内容
+仍由装配器持有，不计派发。应用偏差统计接受显式 v3，`reference_us` 语义不变。
+
+离线工具按 manifest/唯一 boot marker 选择语义：旧 OFF cause version1 的结果保持；
+ON version2 才使用新 ledger。query 分区、private dispatch/invalid/expired/cancelled、
+public ingress/callback/sink 逐层对账；已退役 invalid SDU 也纳入账。账目可一致但内容、
+交付率或时限仍失败。原 layered/总验收不被新 ledger 覆盖，`full_acceptance=false`。
+捕获样本额外核对 play/H/E/epoch/序号及严格剩余预算；回调前抢占已耗尽的样本独立
+报告，不伪造 Host 上界。协议 target/cutoff/LOCAL offset projection 的未校准边界保留。
+
+验证与证据：
+
+- `late-owner-model-20261106-r3` 266/266、`late-owner-pool-20261106-r1` 267/267，
+  ASan+UBSan。新真实 owner 模型覆盖 G/T、保留/恰好预算耗尽/时钟 query 错误及正常
+  异步 STOP/资源退休。首轮 fixture 将 STOP 接受误当已下发而失败，修正模型调度后
+  通过，失败原日志保留；不是生产栈 STOP 修复或硬件故障结论。
+- `late-owner-tools-20261106-r4.log` 231 项通过，含 paired manifest、实际 campaign
+  转发、v3/kind4/invalid 退休、marker 的 PCM boot 归属及 ELF callback 绑定负面。
+  两轮旧 14f4be922 实际 PHY JSON 重放保持完全一致。
+- 四份 `build-late-owner-{on,off}-node{1,2}-20261106-r2` SDK 成功；对应
+  `stack-late-owner-{on,off}-node{1,2}-20261106-r2` 静态审计。各 final model/SDK 的
+  273 份 C/H 及两份 CMake 与本里程碑源码一致。精确 argv/cwd 留各 driver-command。
+  首份 ON r1 编译/打包后旧 PCM 审计仍要求旧 init 而退出 1；保留失败，不计成功 SDK。
+  分模式严格审计后旧/新 ELF 各只接受自己的 init，4 格对照见 audit-matrix-r1。
+- ON node1 signed SHA256 `c6e4d749d057a04ecd764ecfc9ad4c179ef852905cb366a2de446151d7922644`；
+  ON node2 `dc0b9315ba1d270111afcda86e64743d760dd61b04466bc421bcc8aa70967b2b`。
+  OFF 两节点 bin/sign/app.fwpkg 与前阶段默认 SDK 逐字节相等，签名哈希见前节。
+- ON 实际 ELF 的 10 项检查确认 owner→late init/只读 query→当前轴、core copy/formal
+  重查，及 H/E 参数和 owner callback 入栈绑定。OFF 不链接 owner query。SRAM 输入
+  ON 156813/RW156785B，OFF 156765/RW156737B：增加 48B（service session 的 policy
+  archive/collector），不是完整全栈/RAM；代码 RO ON 209351/209489B，OFF 207639/
+  207777B。selected OPEN 均 2736B；ON owner query 入口112B、periodic poll128B、
+  late_window48B、core ingress80B、rx_poll64B。不能机械相加为峰值；ROM、间接回调、
+  IRQ/context 未证明，实际 8KiB/≤7KiB 工程余量须本候选重新测量。
+
+无设备操作的复现：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_OWNER --sanitize
+python3 tools/ws63_audio/test_host.py NEW_OWNER_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_late_complete_evidence test_service_timing_evidence test_r1_failure_evidence test_response_priority_evidence test_control test_pcm_profile test_relay_budget_evidence test_due_guard_evidence test_kernel_context_evidence test_relay_schedule_evidence test_phy_evidence
+python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/BUILD/manifest.json
+```
+
+final proof=`artifacts/ws63-audio/late-owner-software-proof-20261106-r1.json`，统一源/原始
+输出/中间失败索引=`late-owner-evidence-20261106-r1/index.json`；提交号另存 receipt。
+下一阶段按 G305/T301 OFF→ON、交换 G301/T305 ON→OFF 实施有限两板交替对照，实际
+60 秒源与 100 秒观察分别记录。软件门槛通过不等于硬件通过；保留 native errors、
+cutoff/正式交付/消费迟到、TX UNCONFIRMED 与安全退休/credit 分账。最终业务 AUTO
+正常更新、物理时钟/LA、stereo5ms/30ms、安全/异常恢复/SLE/长测及 M0～M5 保持未完成。

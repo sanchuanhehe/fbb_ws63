@@ -38,8 +38,14 @@ static __attribute__((noinline)) void receive_failures(ws63_service_channel *s)
     }
     uint32_t delta=r->failures-t->epoch_seen;t->epoch_seen=r->failures;
     if(delta>UINT32_MAX-t->seen){t->seen=UINT32_MAX;t->saturated=1;}else t->seen+=delta;
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    const uint32_t counts[4]={r->rejected_late,r->late,r->incomplete,
+        r->late_errors>UINT32_MAX?UINT32_MAX:(uint32_t)r->late_errors};
+    if(r->late_errors>UINT32_MAX)t->saturated=1;
+#else
     const uint32_t counts[3]={r->rejected_late,r->late,r->incomplete};
-    for(unsigned i=0;i<3;i++) {
+#endif
+    for(unsigned i=0;i<WS63_R1_TYPES;i++) {
         if(counts[i]<t->epoch_count[i]){if(t->invalid!=UINT32_MAX)++t->invalid;else t->saturated=1;continue;}
         delta=counts[i]-t->epoch_count[i];t->epoch_count[i]=counts[i];
         if(delta>UINT32_MAX-t->count[i]){t->count[i]=UINT32_MAX;t->saturated=1;}else t->count[i]+=delta;
@@ -248,6 +254,13 @@ static audio_result rx_stop(ws63_service_channel *s)
 #define ACCUMULATE_CAUSE(k) s->rx_totals.causes.k+=s->rx.causes.k;
         AUDIO_PERIODIC_CAUSE_FIELDS(ACCUMULATE_CAUSE)
 #undef ACCUMULATE_CAUSE
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+        s->rx_totals.late.checked+=s->rx.timing.late_checked;
+        s->rx_totals.late.kept+=s->rx.timing.late_kept;
+        s->rx_totals.late.budget+=s->rx.timing.late_budget;
+        s->rx_totals.late.unavailable+=s->rx.timing.late_unavailable;
+        s->rx_totals.late.errors+=s->rx.timing.late_errors;
+#endif
         if(s->rx.stats.high_water>s->rx_totals.high_water)
             s->rx_totals.high_water=s->rx.stats.high_water;
         ++s->rx_totals.epochs;s->rx_epoch_active=0;
@@ -471,6 +484,9 @@ static __attribute__((noinline)) audio_result media(ws63_service_channel *s,uint
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(!generation || !cb || !cb->receive || !cb->sent)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    if(!core)return AUDIO_E_UNSUPPORTED; /* explicit policy needs the formal axis */
+#endif
     if(s->fault || s->closing)return AUDIO_E_STATE;
     if(s->working || s->receiving || s->transmitting)return AUDIO_E_BUSY;
     if(generation<=s->stream_generation)return AUDIO_E_STALE;
@@ -547,12 +563,44 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
         ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
 #endif
 }
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+static __attribute__((noinline)) audio_result receive_late_window(void *user,audio_stream_handle stream,
+    uint16_t sequence,const audio_delivery_projection *projection,audio_periodic_late_grant *out)
+{
+    ws63_service_channel *s=user;
+    if(!context(s) || !s->busy || !s->rx.busy)return AUDIO_E_CONTEXT;
+    if(!projection || !out || !s->media_context)return AUDIO_E_ARGUMENT;
+    if(stream.generation!=s->stream_generation || projection->schedule_epoch!=s->native.epoch)
+        return AUDIO_E_STALE;
+    if(s->fault || s->closing || !s->ready || !s->receiving || s->local_receive_closed || s->radio_lost ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested || !s->owner->active ||
+       s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return AUDIO_E_STATE;
+    /* Normal outer channel/security/radio gates remain in force. This query
+     * reserves nothing; the session bridge repeats security/STOP before copy. */
+    audio_playout_window window;
+    audio_result result=audio_backend_playout_window(s->media_context,stream,projection->schedule_epoch,sequence,
+        WS63_AUDIO_PCM_LATE_RESPONSE_US,WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US,&window);
+    if(result!=AUDIO_OK)return result;
+    if(window.version!=AUDIO_PLAYOUT_WINDOW_VERSION || window.generation!=stream.generation ||
+       window.schedule_epoch!=projection->schedule_epoch || window.sequence!=sequence ||
+       window.response_us!=WS63_AUDIO_PCM_LATE_RESPONSE_US ||
+       window.clock_error_us!=WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US)return AUDIO_E_DATA;
+    *out=(audio_periodic_late_grant){.observed_us=window.observed_us,.play_us=window.play_us,
+        .response_us=window.response_us,.clock_error_us=window.clock_error_us};return AUDIO_OK;
+}
+#endif
 static audio_result receive_init(ws63_service_channel *s,uint32_t generation)
 {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    audio_result r=audio_periodic_init_late_budgeted(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),
+        &s->callbacks,receive_clock,s,(uint32_t)s->owner->ap[1].qos.buffer_ms*1000u,receive_late_window,s);
+#else
     audio_result r=audio_periodic_init_budgeted(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),
         &s->callbacks,receive_clock,s,(uint32_t)s->owner->ap[1].qos.buffer_ms*1000u);
+#endif
 #else
     audio_result r=audio_periodic_init_timed(&s->rx,(audio_stream_handle){generation,2},rx_sdu(s),rx_pdu(s),&s->callbacks,receive_clock,s);
 #endif

@@ -1046,3 +1046,10 @@ HOST_LATE/原cutoff与正式内容有效性独立，未知query错误保存资�
 TX安全退休分开。265/266模型和默认SDK只证明本机软件，真实owner/成对语义/新分账
 尚待接入，无硬件改善结论。后续按late-complete-policy.md门槛实现并两板验证，不用
 参考静态分析或本模型给Host/物理时钟proof，M0～M5/AUTO/正常更新继续未完成。
+
+2026-11-06 complete-late真实owner软件接续：落实任务交付/分层期限，保留原协议cutoff
+与内容可用性分账；基于WS63本机既有绝对播放轴，不套用Hi3322/3372字段、时钟单位或
+未知播放算法。显式H/E、两端版本、owner代次/安全/STOP复核及query/copy/formal三处
+重查只证明本机软件契约。266/267模型、231工具/四SDK不是Host WCET或物理clock界，
+也没有新的参考库硬件结论。下一步实际两板交替对照，未改变无线表/聚合/60ms基线；
+AUTO/正常更新/M0～M5继续未完成，详late-complete-policy.md及late-owner软件索引。

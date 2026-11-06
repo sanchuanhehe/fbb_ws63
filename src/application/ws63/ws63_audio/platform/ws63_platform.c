@@ -79,6 +79,9 @@ audio_result audio_ws63_init_policy(const audio_callbacks *cb,audio_security_pol
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
         b.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
 #endif
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+        b.capabilities|=AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT;
+#endif
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
         b.capabilities|=AUDIO_BACKEND_PERIOD_SWITCH_EXPERIMENT;
 #endif

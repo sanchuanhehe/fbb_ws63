@@ -508,6 +508,14 @@ static __attribute__((noinline)) void receive_budget_report(const char *prefix)
             (unsigned long long)receive_budget_samples[i].due_us,(unsigned long long)receive_budget_samples[i].consume_enter_us,
             (unsigned long long)receive_budget_samples[i].validated_us,d->projection.kind,
             d->projection.schedule_epoch,d->projection.mapping_sequence);
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+        if(d->version==AUDIO_RX_LATE_COMPLETE_VERSION)
+            osal_printk("[%s] RECEIVE_LATE_WINDOW version=1 slot=%u parent=%u generation=%u frame=%u seq=%u play_us=%llu response_us=%u clock_error_us=%u schedule_epoch=%u mapping=%u irq=0\r\n",
+                prefix,i,receive_budget_samples[i].parent,receive_budget_samples[i].generation,
+                receive_budget_samples[i].frame,receive_budget_samples[i].sequence,
+                (unsigned long long)d->playout.play_us,d->playout.response_us,d->playout.clock_error_us,
+                d->projection.schedule_epoch,d->projection.mapping_sequence);
+#endif
     }
 }
 #endif
@@ -534,7 +542,11 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     const audio_rx_delivery *d=&info->delivery;
     audio_delivery_distribution_observe(&endpoint.callback_deviation,h.generation,info->sequence,
         d->target_us,d->deadline_us,callback_at,callback_at>=d->observed_us &&
-        (d->version==AUDIO_RX_DELIVERY_VERSION || d->version==AUDIO_RX_RECEIVE_BUDGET_VERSION));
+        (d->version==AUDIO_RX_DELIVERY_VERSION || d->version==AUDIO_RX_RECEIVE_BUDGET_VERSION
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+         || d->version==AUDIO_RX_LATE_COMPLETE_VERSION
+#endif
+        ));
     if(!seen && receive_budget_used<4) {
         unsigned i=receive_budget_used++;
         receive_budget_samples[i].delivery=info->delivery;receive_budget_samples[i].callback_us=callback_at;
@@ -636,6 +648,10 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
         AUDIO_POOL_PROFILE,AUDIO_TX_SLOTS,AUDIO_RX_SLOTS,AUDIO_PCM_CAP_PROFILE);
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u buffer_us=60000 duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    osal_printk("[AUDIOPCM] LATE_COMPLETE_POLICY version=1 response_us=%u clock_error_us=%u physical_bound_verified=0 metadata=3 irq=0\r\n",
+        WS63_AUDIO_PCM_LATE_RESPONSE_US,WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US);
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
         format->sample_rate_hz,format->bits,format->channels,format->sdu_bytes,format->interval_us);
@@ -700,6 +716,12 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
         (unsigned long long)stats->receive_dispatch_wait_max_us,(unsigned long long)stats->receive_clock_observations,
         (unsigned long long)stats->receive_clock_ignored,(unsigned long long)stats->receive_clock_advance_us,
         (unsigned long long)stats->receive_clock_delay_us);
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    osal_printk("[%s] LATE_COMPLETE_PUBLIC version=1 accepted=%llu dispatched=%llu ingress_expired=%llu refused_before=%llu budget_before=%llu scope=local-policy-not-protocol-success irq=0\r\n",prefix,
+        (unsigned long long)stats->late_complete_accepted,(unsigned long long)stats->late_complete_dispatched,
+        (unsigned long long)stats->late_complete_expired,(unsigned long long)stats->late_complete_refused_before,
+        (unsigned long long)stats->late_complete_budget_before);
+#endif
     osal_printk("[%s] RECEIVE_CACHE version=1 samples=%llu min_us=%llu max_us=%llu over_target=%llu consume_tardiness_max_us=%llu scope=software-completion-not-E2E irq=0\r\n",prefix,
         (unsigned long long)stats->receive_cache_samples,(unsigned long long)stats->receive_cache_min_us,
         (unsigned long long)stats->receive_cache_max_us,(unsigned long long)stats->receive_cache_over_target,

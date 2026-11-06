@@ -5,6 +5,21 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+#if !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) || !defined(WS63_AUDIO_PCM_R1_FAILURES)
+#error Late complete requires secure receive-budget task dispatch and R1 evidence
+#endif
+#if !defined(WS63_AUDIO_PCM_LATE_RESPONSE_US) || !defined(WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US)
+#error Late complete requires explicit declared response and conditional clock budgets
+#endif
+#if WS63_AUDIO_PCM_LATE_RESPONSE_US < 1 || WS63_AUDIO_PCM_LATE_RESPONSE_US > 100000 || WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US < 0 || WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US > 100000
+#error Late complete budget outside the bounded experimental range
+#endif
+typedef struct { uint64_t checked,kept,budget,unavailable,errors; } ws63_late_policy_stats;
+#define WS63_R1_TYPES 4u
+#else
+#define WS63_R1_TYPES 3u
+#endif
 #if defined(WS63_AUDIO_PCM_CHANNEL_DUE) && !defined(WS63_AUDIO_PCM_DUE_PRIORITY)
 #error Channel checkpoints require the guarded held-RX owner
 #endif
@@ -52,7 +67,7 @@ typedef struct {
 typedef struct {
     ws63_r1_failure_sample sample[4];
     uint32_t seen,omitted,saturated,invalid,epoch_seen;
-    uint32_t count[3],epoch_count[3],epochs,epoch;
+    uint32_t count[WS63_R1_TYPES],epoch_count[WS63_R1_TYPES],epochs,epoch;
     uint8_t used,cursor;
 } ws63_r1_failure_trace;
 #endif
@@ -74,6 +89,9 @@ const char *ws63_service_channel_open_profile(void);
 typedef struct {
     uint64_t accepted,delivered,duplicates,stale,invalid,expired,overflow,cancelled;
     audio_periodic_causes causes; /* retired epochs only; live epoch separate */
+#ifdef WS63_AUDIO_PCM_LATE_COMPLETE
+    ws63_late_policy_stats late;
+#endif
     uint32_t epochs;
     uint16_t high_water;
 } ws63_service_rx_totals;
