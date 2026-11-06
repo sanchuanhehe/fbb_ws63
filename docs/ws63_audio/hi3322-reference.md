@@ -1074,3 +1074,10 @@ a1fca2df本机v3副本退休/消费验证：50次实际consume返回与5个同�
 credit，也不在ISR调用FSM分配/互斥入队。276/277模型、241工具、四真实SDK已通过软件
 阶段；实际CPU/等待、正式交付和RF效果待两角色交替硬件。映射、精确入口、基线及
 证据见submission-wake-drain.md和tx-flush-evidence-20261107-r1；不是Hi3322硬件结论。
+
+2026-11-07 本机WS63 RX签名补证：502efc92两角色记录196个错误，8001/8008/a000分别
+125/65/6；数字为RXPD+2现有DONE+拒收mask，不是Hi3322命名后的CRC/MIC，也不是
+TXPD+0x08 bit13的TXPLD_FLUSH。本机process_rx_desc_isr有bit0提前释放和mask错误记录
+两个路径；Hi3322错误/完成分层只作设计参考，位号/单位不移植。正式交付/消费/TX资源
+继续分账；T305无native错误仍Host迟53，下一步仍需本机真实Host调用链证据。精确库/
+对象/调用偏移、原始分布与限制见native-rx-events.md和rx-status-hardware-evidence索引。

@@ -373,3 +373,10 @@ receive-origin/绝对播放轴；优先同身份有界分解relay等待、Host�
 `audio_iob_service`/business/lease已有预算，receive-budget shadow输入timing_specified=0、
 quote.proofs=0，仍拒UNKNOWN；本轮有限最大值不回填为保证值。只有Host/clock边界和
 正常协商/更新过渡得到验证，才能允许初选/切换，旧/新代次及在途资源规则仍须完成。
+
+2026-11-07 后续502efc92保持TX flush OFF，新增两角色原生错误签名观察，未改本页策略。
+原生196错误不是单一类型；T305 native0、正式6000仍有53次Host迟派发，是继续Host
+排障的独立样本。两条精确样本说明Host已在目标前执行、post中跨过r1，不能把所有迟到
+归为relay唤醒。Host→失败3980/3481us包含IRQ/抢占，不当CPU/WCET；另T301仍有约
+1.4ms的notify→wait观察。详native-rx-events.md及rx-status-host-frontier-20261107-r1.json，
+继续分解正常执行链/重复工作/定长PCM校验；不以统计完整、少缺帧或更大容差授予AUTO。

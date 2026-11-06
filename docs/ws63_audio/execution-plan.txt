@@ -2383,3 +2383,14 @@ first4样本解释；新增PCM会话私有8桶错误签名（DONE+原拒收mask�
 读钟/PCM复制/队列/准入变化。quiet task报告与typed paired版本，旧数据解释不改；
 饱和/spill不假装完整。277/278 ASan+UBSan、185工具通过软件阶段，尚待最终SDK及两板
 角色交换，不能借此宣称解决native错误或Host等待。详native-rx-events.md新增v1节。
+
+2026-11-07 502efc92的两角色60秒源/100秒观察完成：196个native错误签名完整分为
+8001:125/8008:65/a000:6，spill/saturated0。非bit0只在配置为305→301的接收路径，不能
+证明错误帧实际发射者或CRC/MIC/根因，RX bit13不解释TX flush。T305 native0/正式6000
+仍Host迟53；两样本Host post已在目标前运行，Host→首次失败3980/3481us，分区含抢占/
+IRQ，不作CPU界。下一步据此核对Host正在执行的调用链/重复工作/定长校验成本，同时
+保留relay等待支线，不先改优先级/r1/缓存。24007 TX安全退休/收集UNCONFIRMED，正式
+23802=23783消费+19STOP取消，130保留迟帧实际返回、5精确时间样本，旧超差/失败不改。
+正常资源0credit2、Host峰3796/8192无overflow；无Host/clock可靠界、外部校准、AUTO或
+M0～M5通过。详情native-rx-events.md及rx-status-hardware-evidence-20261107-r1，当前
+502efc92 G301/T305、TX flush OFF正常静止，安全/恢复/SLE/长测和最终业务目标继续ACTIVE。

@@ -403,3 +403,69 @@ ledger208B；不是全IRQ/ROM/格式化/上下文上界，不把静态预约机�
 完整重现argv/cwd在SDK driver-command.json及模型result.json，SDK使用原TX flush OFF
 的驱动参数、不增加无线能力。软件proof/失败中间输出/工具/索引在
 `artifacts/ws63-audio/rx-status-evidence-20261107-r1/`，提交回执另记录；软件提交时未部署。
+
+## 502efc92 两角色硬件：错误签名已完整观测，故障仍在
+
+源实现502efc928c48974ac1ee8c635fab27de6a971343，两份r2固件分别随G/T角色交换。
+顺序G305/T301→G301/T305，四次应用区flash/nRESET的image/package哈希和exit0均复核。
+仍为48kHz/LE24/mono 1440B/10ms、双向100 SDU/s、60ms/100ms、TX flush OFF、late
+H3000/E0、11-25；不是320B基线/stereo5ms/30ms重验。各观察100.039848/100.014156s，
+源首末实际生成完成span见表，不能把100秒当实际持续源。未操作外设或逻辑分析仪。
+
+| G / 接收板角色 | 实际源span s | 正式RX / 消费 / 补零 | native错误 / push迟尝试 / Host迟SDU | 签名桶及次数 | Host峰B |
+|---|---:|---|---|---|---:|
+| G305 / 305 G | 59.990817 | 5944 / 5939 / 56 | 55 / 1 / 1 | 8001:55 | 3432 |
+| G305 / 301 T | 60.029859 | 5899 / 5895 / 101 | 101 / 0 / 76 | 8001:51,8008:46,a000:4 | 3432 |
+| G301 / 301 G | 59.990277 | 5959 / 5953 / 40 | 40 / 1 / 0 | 8001:19,8008:19,a000:2 | 3796 |
+| G301 / 305 T | 60.018599 | 6000 / 5996 / 0 | 0 / 0 / 53 | 无错误桶 | 3540 |
+
+签名按十六进制表达（含已有DONE位、已去非mask位），不是完整RXPD status。四个拥有槽
+快照均跟同安装RX_PHASE计数相等，独立从原UART重解析桶：8001共125、8008共65、a000
+共6，总196；dictionary overflow/saturated/missing_done均0，最多3桶，当前分布完整。
+原factory错误记录保存mask3b7f，包含准入不检查的bit6；本统计按准入mask3b3f，不承诺
+该额外位的全量分布，原first4完整status仍保留。不能从完整“签名分布”推成所有硬件位
+或真实空口分布完整，也不能用安装全程descriptor分母当PCM期间的标准PER。
+
+只有**被配置为305→301的接收路径**出现非bit0签名，两个角色都如此。错误帧没有正式
+应用认证/内容证据，不能据此证明其实际发射者，更不能区分305发送侧、301接收侧、
+射频/供电/外部环境或其它机制。8001在原厂bit0提前释放分支，8008/a000走mask错误
+记录分支；实际硬件位名称仍UNKNOWN。RXPD+2 bit13不同于TXPD+0x08 bit13；同值
+8008也不同于SED窗口字段8008，均不得借用语义或据此解释TX UNCONFIRMED。
+
+T305是继续Host排障的独立样本：native errors0、正式6000、补零0，但Host迟派发53、
+APP超本地cutoff468；53帧保留到实际sink返回，协议超差不抹掉。这不是“无线没传通”。
+两条精确晚期样本frame2213/2630已进入同一Host post后才跨目标，Host→首次失败为
+3980/3481us，formal callback目标偏差2391/2402us。target→fire分别147/1342us；该
+post的enqueue→Host82/87us不证明本次timer唤醒延迟，fire→enqueue等有序分区UNKNOWN。
+T301另两条frame61/91的notify-return→wait-sample为1430/1359us，确有不同等待形态。
+这些跨度含抢占/IRQ/观测；不作纯CPU、某任务根因或可相加预算。下一步优先核对
+正在执行的Host调用链、重复工作及定长PCM校验成本，保留relay等待支线，不能先靠改
+优先级/容差/缓存或本地r1把失败消掉。现有source phase/Host3ms声明仍被overrun否定。
+
+两轮总24007公开接受=24007 native装载/安全退休/Host收集，均UNCONFIRMED，完成不是
+空口确认。原先STALE和窗口超时证据仍在；本轮没有不代表修复。正式23802=消费23783+
+STOP后取消19，expire_after0；补零197独立记录，不计成功。应用逐帧校验报告bad/duplicate
+为0，所列reorder/队列overflow/ISR应用回调为0，正常所有池/队列/在途占用归0、credit2。
+130个保留Host迟帧均到正式回调及实际消费返回，5个有固定2+2样本的精确owner/gen/
+frame/seq/target关联；不是全部130逐帧时序证据。协议Host迟130和APP超cutoff1553分账，
+原生196也不与它们相加推导空口丢包。独立CRC见证仍限既有工具的有界样本范围。
+
+原control-result两轮均FAIL/exit1，原runtime-budget均exit1；新分布/PHY/业务审计及
+kernel观察通过仅为各自scope。calibrated消费verified仍0、physical_bound_verified=false，
+没有新的跨端/LA时钟误差界，不能判100ms/30ms E2E或99.9%通过。新观测可能扰动执行，
+本轮不是观测开销A/B，也不声称比上轮性能改善。Host正常峰3796/8192B、overflow0，只
+说明所列正常阶段≤7KiB工程余量，不涵盖全部IRQ/ROM/安全异常/恢复上界。
+
+原始目录`artifacts/ws63-audio/control-rx-status-g{305,301}-20261107-r1`，同名前缀
+`.phy.json`、`.runtime-budget.json`、`.kernel-context.json`和`.selected-timing/`保留原
+结果及完整原因/分布。独立分账`rx-status-hardware-summary-20261107-r1.json`，原始桶
+重解析与flash核对在`rx-status-hardware-evidence-20261107-r1/proof.json`，Host精确样本
+投影在`rx-status-host-frontier-20261107-r1.json`。序列/所有命令/固件版本/哈希及原数据
+统一索引同证据目录，说明提交另见commit-receipt；源码/工具未在硬件后修改。
+当前设备502efc92 G301/T305、TX flush OFF，源与采集已正常结束。原M0～M5、安全负面/
+普通SLE全面回归/恢复/长测及最终stereo5ms/30ms/AUTO均保持未完成。
+
+计时口径补注：现有SOURCE_JOB v1的job是绝对source due→本post实际退出，callback是
+post进入→退出，均包含抢占和同post其它工作；SOURCE_POST_SCOPE才另分生成/提交/flush。
+不得把overrun直接命名为PCM生成CPU耗时，亦不能把各阶段不同帧的最大值相加当峰值。
+这些声明值仍不构成真实Host上界，需按同一帧/同post实测后再决定优化及planner输入。
