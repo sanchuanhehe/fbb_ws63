@@ -1,6 +1,9 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) && !defined(WS63_AUDIO_PCM_RELAY_BUDGET)
+#error "Response priority experiment requires actual owner priority observations"
+#endif
 #if defined(WS63_AUDIO_PCM_SOURCE_JOBS) && (!defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
 #error "Direct source job observation requires the isolated source/service budget"
 #endif

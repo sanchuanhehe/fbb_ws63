@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 from stack_audit import functions, sections, instructions, READELF
-from wake_budget_evidence import rows, _body, _sites, r1_failure_observation
+from wake_budget_evidence import rows, _body, _sites, _reachable, r1_failure_observation
 from secure_pcm_evidence import _row
 
 KERNEL_FUNCTIONS=('OsTaskEntry','LOS_CurTaskIDGet','LOS_TaskPriGet','OsSwtmrTask',
@@ -323,6 +323,58 @@ def relay_schedule_observation(data,layout,schedule):
         failure_exercised=bool(samples),physical_bound_verified=False,full_acceptance=False)
 
 
+def _constant_call_argument(code,callee,register,value):
+    """Selected actual FUNC CFG: a dominating LI and no intervening clobber.
+
+    Deliberately reject outlines, unknown dataflow and calls between load/use.
+    This witness is not a general RISC-V symbolic interpreter or timing proof.
+    """
+    calls=_sites(code,callee)
+    if len(calls)!=1 or not code or len({a for a,_,_ in code})!=len(code):return False
+    call=calls[0];entry=code[0][0]
+    for load,op,arg in code:
+        if op!='li' or arg!=register+','+str(value):continue
+        if not _reachable(code,entry,load,set()) or not _reachable(code,load,call,set()) or _reachable(code,entry,call,{load}):continue
+        path=[(a,o,v) for a,o,v in code if a not in (load,call) and
+            _reachable(code,load,a,{call}) and _reachable(code,a,call,set())]
+        if not any(o in ('jal','jal16','jalr','call') or
+            v.split(',')[0]==register and o not in ('sw','sh','sb') and not o.startswith('b')
+            for _,o,v in path):return True
+    return False
+
+
+def linked_response_priority(assembly,build,selected=False):
+    if type(selected) is not bool:raise ValueError('explicit response priority selection required')
+    layout=image_layout(build)
+    names=('audio_entry','__wrap_create_thread','ws63_native_work_configure','execute')
+    funcs=selected_functions(layout,assembly,names);code={n:v['instructions'] for n,v in funcs.items()}
+    h,r=(2,3) if selected else (11,25)
+    checks=dict(host_creation_argument=_constant_call_argument(code['__wrap_create_thread'],'sys_bt_thread_new','a4',h),
+        relay_creation_argument=_constant_call_argument(code['audio_entry'],'osal_kthread_set_priority','a1',r),
+        other_threads_use_original=len(_sites(code['__wrap_create_thread'],'create_thread'))==1,
+        work_does_not_change_priority=not any(re.search(r'<[^>]*(?:TaskPriSet|set_priority)[^>]*>',arg)
+            for n in ('execute','ws63_native_work_configure') for _,_,arg in code[n]))
+    if selected:
+        checks['runtime_priority_guard_read_sites']=all(len(_sites(code[n],'LOS_TaskPriGet'))==2 for n in ('execute','ws63_native_work_configure'))
+    if not all(checks.values()):raise ValueError('response priority selected FUNC witness failed: '+repr(checks))
+    return dict(version=1 if selected else 0,host_priority=h,relay_priority=r,checks=checks,selected=funcs,
+        scope='actual ELF FUNC bounds/selected argument CFG only; model tests mismatch rejection; no whole-kernel policy, WCET or PCM acceptance',full_acceptance=False)
+
+
+def response_priority_observation(data,version):
+    if type(version) is not int or version not in (0,1):raise ValueError('typed response priority revision required')
+    policy=_row(data,'RESPONSE_PRIORITY','version host relay irq','CTRL')
+    runtime=_row(data,'RELAY_SCOPE','result version relay_tid host_tid relay_initial_priority host_initial_priority relay_priority host_priority irq','PCM')
+    checks={'declared_policy':bool(policy and policy['version']==1 and policy['host']==2 and policy['relay']==3 and
+        policy['scope']=='creation-candidate' and policy['irq']==0) if version else b'RESPONSE_PRIORITY ' not in data}
+    if version:
+        checks['actual_priorities']=bool(runtime and runtime['result']==runtime['irq']==0 and runtime['version']==1 and
+            runtime['relay_tid']!=runtime['host_tid'] and runtime['relay_tid']>0 and runtime['host_tid']>0 and
+            runtime['relay_initial_priority']==runtime['relay_priority']==3 and runtime['host_initial_priority']==runtime['host_priority']==2)
+    return dict(version=version,policy=policy,runtime=runtime if version else None,checks=checks,
+        observation_pass=all(checks.values()),scope='creation experiment plus actual initial/final owner priorities; not continuous priorities, scheduler causality or response bound',full_acceptance=False)
+
+
 def main():
     from secure_pcm_evidence import campaign_child_epoch
     from pcm_profile import campaign_profile
@@ -337,6 +389,12 @@ def main():
             layout=image_layout(build);linked_kernel_context(build)
             data,provenance=campaign_child_epoch(a.run/(serial+'.uart.bin'),campaign,b['node']-1)
             boards[serial]=dict(kernel_context_observation(data,layout),provenance=provenance,elf_sha256=layout['elf_sha256'])
+            response=response_priority_observation(data,b.get('pcm_response_priority_version',0))
+            if not response['observation_pass']:raise ValueError('response priority declaration/runtime mismatch')
+            if b.get('pcm_response_priority_version',0):
+                linked_response_priority((build/'linked.asm').read_text(),build,True)
+                boards[serial]['response_priority']=response
+                boards[serial]['observation_pass'] &= response['observation_pass']
             if b.get('pcm_schedule_trace_version')==1:
                 linked_schedule_trace(build)
                 schedule=schedule_observation(data,layout)

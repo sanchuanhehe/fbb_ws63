@@ -279,6 +279,10 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in control) or len(set(control))!=1 or
         (host_stage[0]==2)!=(control[0]==1) or control[0] and (priority[0]!=1 or not all(b.get('pcm_secure_experiment') is True for b in expected.values()))):
         raise ValueError('matching typed control checkpoints require guarded entry and Host stages2')
+    response=[b.get('pcm_response_priority_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in response) or len(set(response))!=1 or
+        response[0] and (control[0]!=1 or schedule[0]!=1)):
+        raise ValueError('matching typed response priority requires control checkpoints and scheduler trace')
     after=[b.get('pcm_due_after_source_version',0) for b in expected.values()]
     channel_due=[b.get('pcm_channel_due_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in channel_due) or channel_due[0]!=channel_due[1] or

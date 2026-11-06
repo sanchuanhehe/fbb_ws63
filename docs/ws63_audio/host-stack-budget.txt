@@ -1488,3 +1488,10 @@ G305/T301/G301/T305=3416/3416/3476/3416B，size8192/overflow0，正常≤7KiB工
 freeze15/17/15/17us为有限有扰动观测，旧3ms源预算4338次超、max6169us不签Host上界。
 24007安全退休/资源0credit2与48完整Host late、97native错误、658回调超差分别保留。
 详relay-phase-trace.md及relay-schedule-hardware-evidence-20261106-r1索引。
+
+2026-11-06 response-priority默认OFF候选软件：仅隔离ON把目标Host/relay创建优先级设2/3，
+共享Host栈仍8192，原正常OFF11/25与7078b300镜像字节相同。组件SRAM输入156261/
+RW156233B不增加，非SRAM代码RO206403/206541B另账；所选OPEN2736B保持，execute入口
+32→48B、configure32B、audio_entry16B、wrapper0B，仍排除未知ROM/IRQ/context/异常峰。
+264/265模型及213工具、四SDK是软件证据；新ON实际水位尚未测，不能挪用旧3476/8192。
+不是用优先级代替栈修复或全Host时限保证；≤7KiB工程门槛不变，见response-priority.md。

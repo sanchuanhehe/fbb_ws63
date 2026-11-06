@@ -643,6 +643,7 @@ def main():
     p.add_argument('--pcm-post-phases',action='store_true',help='isolated same-post submit/flush boundaries and frozen failure correlation; extra bounded clock reads, no scheduling change')
     p.add_argument('--pcm-crypto-identity-cache',action='store_true',help='isolated constructor-validated identity cache; every live auth/cipher/native check remains, no key or result caching')
     p.add_argument('--pcm-control-due',action='store_true',help='isolated guarded held-RX checkpoints after LLCP and parent-auth phases; no deadline/rearm/source change')
+    p.add_argument('--pcm-response-priority',action='store_true',help='isolated creation-time Host2/relay3 response experiment; requires secure control checkpoints and scheduler trace; default remains11/25, no latency guarantee')
     p.add_argument('--pcm-due-guard-trace',action='store_true',help='isolated six owning-Host due-guard boundaries; no deadline or safety policy change')
     p.add_argument('--pcm-host-stages',action='store_true',help='isolated owning-Host phase at actual R1 failures; one clock per boundary, no scheduling/deadline change')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
@@ -713,6 +714,7 @@ def main():
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
     if a.pcm_crypto_identity_cache and not a.pcm_secure:p.error('--pcm-crypto-identity-cache requires --pcm-secure')
     if a.pcm_control_due and not (a.pcm_host_stages and a.pcm_due_priority and a.pcm_due_service_stage=='entry' and a.pcm_secure):p.error('--pcm-control-due requires secure PCM, Host stages and guarded entry held-RX')
+    if a.pcm_response_priority and not (a.pcm_control_due and a.pcm_schedule_trace):p.error('--pcm-response-priority requires control checkpoints and scheduler trace')
     if a.pcm_due_guard_trace and not (a.pcm_host_stages and a.pcm_r1_failures and a.pcm_due_priority):p.error('--pcm-due-guard-trace requires Host stages/R1/held-RX')
     if a.pcm_host_stages and not a.pcm_r1_failures:p.error('--pcm-host-stages requires --pcm-r1-failures')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
@@ -847,6 +849,7 @@ def main():
     env['WS63_AUDIO_PCM_HOST_STAGES']=str(int(a.pcm_host_stages))
     env['WS63_AUDIO_PCM_DUE_GUARD_TRACE']=str(int(a.pcm_due_guard_trace))
     env['WS63_AUDIO_PCM_CONTROL_DUE']=str(int(a.pcm_control_due))
+    env['WS63_AUDIO_PCM_RESPONSE_PRIORITY']=str(int(a.pcm_response_priority))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_KERNEL_CONTEXT']=str(int(a.pcm_kernel_context))
     env['WS63_AUDIO_PCM_SCHEDULE_TRACE']=str(int(a.pcm_schedule_trace))
@@ -949,6 +952,8 @@ def main():
         raise RuntimeError('linked identity cache policy mismatch')
     if (b'CONTROL_DUE version=' in raw.read_bytes())!=a.pcm_control_due:
         raise RuntimeError('control due image declaration mismatch')
+    if (b'RESPONSE_PRIORITY version=' in raw.read_bytes())!=a.pcm_response_priority:
+        raise RuntimeError('response priority image declaration mismatch')
     if (b'R1_DUE_GUARD version=' in raw.read_bytes())!=a.pcm_due_guard_trace:
         raise RuntimeError('due guard trace image declaration mismatch')
     if (b'R1_HOST_STAGE version=' in raw.read_bytes())!=a.pcm_host_stages:
@@ -1106,13 +1111,15 @@ def main():
             (out/'post-phase-link-audit.json').write_text(json.dumps(linked_post_phases(disassembly,out),indent=2)+'\n')
         if a.pcm_relay_budget:
             from relay_budget_evidence import linked_relay_budget
-            (out/'relay-budget-link-audit.json').write_text(json.dumps(linked_relay_budget(disassembly,a.pcm_kernel_context),indent=2)+'\n')
+            (out/'relay-budget-link-audit.json').write_text(json.dumps(linked_relay_budget(disassembly,a.pcm_kernel_context,a.pcm_response_priority),indent=2)+'\n')
         if a.pcm_kernel_context:
             from kernel_context_evidence import linked_kernel_context
             (out/'kernel-context-link-audit.json').write_text(json.dumps(linked_kernel_context(out),indent=2)+'\n')
         if a.pcm_schedule_trace:
             from kernel_context_evidence import linked_schedule_trace
             (out/'schedule-trace-link-audit.json').write_text(json.dumps(linked_schedule_trace(out),indent=2)+'\n')
+        from kernel_context_evidence import linked_response_priority
+        (out/'response-priority-link-audit.json').write_text(json.dumps(linked_response_priority(disassembly,out,a.pcm_response_priority),indent=2)+'\n')
         if a.pcm_due_service:
             from relay_budget_evidence import linked_due_service
             (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage,a.pcm_due_priority,out,after_source=a.pcm_due_after_source),indent=2)+'\n')
@@ -1235,6 +1242,7 @@ def main():
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,
         'pcm_control_due_version':1 if a.pcm_control_due else 0,
+        'pcm_response_priority_version':1 if a.pcm_response_priority else 0,
         'pcm_due_guard_trace_version':1 if a.pcm_due_guard_trace else 0,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_kernel_context_version':1 if a.pcm_kernel_context else 0,

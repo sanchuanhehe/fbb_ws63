@@ -2253,3 +2253,10 @@ Host/物理时钟可靠上界UNKNOWN，AUTO及正常生效、安全/SLE/恢复/�
 下一优化分开真实桥接响应与Host前序工作，保留所有安全/父连接/资源复核和正常STOP顺序；
 planner Host/物理clock仍UNKNOWN，不用有限最大值批准AUTO/新能力。详relay-phase-trace.md
 及relay-schedule-hardware-evidence-20261106-r1，stereo5ms/30ms与全部M0～M5继续ACTIVE。
+
+2026-11-06 接续60e4cfe4：按当前T301同timer等待证据，新增默认OFF的Host2/relay3创建
+实验，保持SWT0/BT1/其它task配置及正常11/25对照；未改变无线、r1、2ms、缓存、credit。
+配置前/执行时实际priority不符拒绝业务，旧owner/取消/停止与安全复核保留。264/265
+ASan+UBSan模型、213工具、四SDK/OFF byte-equal及两旧真实kernel/PCM重放通过，尚未
+部署。G301内部前序工作仍需单独处理；本候选不签Host/clock上界或AUTO，不提前支持
+stereo5ms/30ms。完整证据/实际ELF/静态分账见response-priority.md及软件索引，goal ACTIVE。

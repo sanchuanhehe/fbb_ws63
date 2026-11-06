@@ -2,10 +2,12 @@
 #include "soc_osal.h"
 #include "los_task.h"
 #include "tcxo.h"
+#include "ws63_response_policy.h"
 #include <string.h>
 /* Pinned libbg_common fsm.c -> libbt_host osdep.c ABI. Original create_thread
  * fixes schedule_loop at4096 bytes/priority11. Only this exact entry receives
- * the PCM budget; preserve original behavior for every other native caller. */
+ * the PCM stack budget and the default-OFF response-priority experiment;
+ * preserve original behavior for every other native caller. */
 typedef void (*host_entry)(void *);
 extern void schedule_loop(void *);
 extern uint32_t __real_create_thread(host_entry);
@@ -13,7 +15,7 @@ extern uint32_t sys_bt_thread_new(const char *,host_entry,void *,uint32_t,uint32
 uint32_t __wrap_create_thread(host_entry entry)
 {
     if(entry!=schedule_loop)return __real_create_thread(entry);
-    return sys_bt_thread_new("schedule_loop",entry,NULL,8192,11);
+    return sys_bt_thread_new("schedule_loop",entry,NULL,8192,WS63_AUDIO_HOST_PRIORITY);
 }
 static struct { uint64_t captured;uint32_t ordinal,tid,size,peak,current,overflow; } stream[8];
 static uint32_t stream_count,stream_saturated;

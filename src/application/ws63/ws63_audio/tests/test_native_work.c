@@ -19,8 +19,24 @@ void *g_gle_fsminst;
 typedef void (*callback)(void *,uint32_t,void *);
 static callback queued,cancelled;
 static void *queued_instance,*queued_arg;
+#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+static unsigned wrong_relay_priority,wrong_host_priority;
+#define TEST_RELAY_PRIORITY 3u
+#define TEST_HOST_PRIORITY 2u
+#else
+#define TEST_RELAY_PRIORITY 25u
+#define TEST_HOST_PRIORITY 11u
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
-uint16_t LOS_TaskPriGet(uint32_t id){assert(depth);return id==1?25u:id==7?11u:UINT16_MAX;}
+uint16_t LOS_TaskPriGet(uint32_t id)
+{
+    assert(depth);
+#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+    if(id==1 && wrong_relay_priority)return 25;
+    if(id==7 && wrong_host_priority)return 11;
+#endif
+    return id==1?TEST_RELAY_PRIORITY:id==7?TEST_HOST_PRIORITY:UINT16_MAX;
+}
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static uint64_t trace_now=10000;
@@ -125,7 +141,7 @@ static void source_tick(void *user)
     if(job_expect_partial)assert(!h.enqueue_end_us);
     else assert(h.enqueue_end_us>=h.enqueue_begin_us);
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
-    assert(h.relay_tid==1 && h.relay_priority==25 && h.host_priority==11);
+    assert(h.relay_tid==1 && h.relay_priority==TEST_RELAY_PRIORITY && h.host_priority==TEST_HOST_PRIORITY);
     if(h.wait_sequence)assert(h.wait_begin_us<=h.wait_return_us && h.wait_return_us<=h.enqueue_begin_us);
     else assert(!h.wait_begin_us && !h.wait_return_us);
 #endif
@@ -229,8 +245,8 @@ static void source_tests(void)
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     ws63_relay_stats relay_stats;
     tid=7;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_OK && relay_stats.relay_tid==1 &&
-        relay_stats.host_tid==7 && relay_stats.relay_initial_priority==25 && relay_stats.host_initial_priority==11 &&
-        relay_stats.relay_priority==25 && relay_stats.host_priority==11 && relay_stats.waits>0 && !relay_stats.clock_errors);
+        relay_stats.host_tid==7 && relay_stats.relay_initial_priority==TEST_RELAY_PRIORITY && relay_stats.host_initial_priority==TEST_HOST_PRIORITY &&
+        relay_stats.relay_priority==TEST_RELAY_PRIORITY && relay_stats.host_priority==TEST_HOST_PRIORITY && relay_stats.waits>0 && !relay_stats.clock_errors);
     irq=1;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_E_CONTEXT);irq=0;
     tid=1;assert(ws63_native_work_relay_read(&relay_stats)==AUDIO_E_CONTEXT);
     audio_result wait_result=ws63_native_work_wait();

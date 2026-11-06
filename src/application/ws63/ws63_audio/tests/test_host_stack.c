@@ -13,7 +13,14 @@ void schedule_loop(void *u) { (void)u; }
 static void other(void *u) { (void)u; }
 uint32_t __real_create_thread(host_entry e) { assert(e==other);++fallback;return 27; }
 uint32_t sys_bt_thread_new(const char *n,host_entry e,void *u,uint32_t stack,uint32_t priority)
-{ assert(!strcmp(n,"schedule_loop") && e==schedule_loop && !u && stack==8192 && priority==11);++created;return 15; }
+{
+#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+    assert(priority==2);
+#else
+    assert(priority==11);
+#endif
+    assert(!strcmp(n,"schedule_loop") && e==schedule_loop && !u && stack==8192);++created;return 15;
+}
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return 15; }
 uint32_t LOS_TaskInfoGet(uint32_t tid,TSK_INFO_S *i) { assert(tid==15);*i=snapshot;return result; }

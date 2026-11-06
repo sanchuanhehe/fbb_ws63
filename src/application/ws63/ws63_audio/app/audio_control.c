@@ -1058,6 +1058,9 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+    osal_printk("[AUDIOCTRL] RESPONSE_PRIORITY version=1 host=2 relay=3 scope=creation-candidate irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
 #ifdef WS63_AUDIO_PCM_SECURE
     osal_printk("[AUDIOCTRL] SECURITY_POLICY pcm_secure=1 scope=encrypted-PCM-candidate irq=0\r\n");

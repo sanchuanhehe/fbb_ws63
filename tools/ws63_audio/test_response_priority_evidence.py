@@ -1,0 +1,95 @@
+"""Creation-time scheduling candidate; synthetic evidence is never RTOS timing."""
+from pathlib import Path
+import unittest
+import subprocess
+import sys
+from unittest.mock import patch
+from kernel_context_evidence import _constant_call_argument,linked_response_priority,response_priority_observation
+from pcm_profile import campaign_profile,service_timing_policy
+from test_service_timing_evidence import selected_build
+from test_wake_budget_evidence import line
+
+
+def profile():
+    return dict(selected_build(),pcm_wake_budget_audit=True,pcm_source_budget_experiment=True,
+        pcm_service_timing_policy=service_timing_policy(True),pcm_source_jobs_audit=True,
+        pcm_r1_failures_audit=True,pcm_relay_budget_audit=True,pcm_rx_notification_audit=True,
+        pcm_due_service_experiment=True,pcm_due_service_stage='entry',pcm_host_stage_version=2,
+        pcm_due_priority_version=1,pcm_control_due_version=1,pcm_kernel_context_version=1,
+        pcm_schedule_trace_version=1,pcm_response_priority_version=1)
+
+
+def raw():
+    return (line('RESPONSE_PRIORITY',version=1,host=2,relay=3,scope='creation-candidate',irq=0).replace('[AUDIOPCM]','[AUDIOCTRL]')+
+        line('RELAY_SCOPE',result=0,version=1,relay_tid=14,host_tid=15,relay_initial_priority=3,
+            host_initial_priority=2,relay_priority=3,host_priority=2,irq=0)).encode()
+
+
+class ResponsePriority(unittest.TestCase):
+    def test_cli_refuses_incomplete_scope_before_build(self):
+        tool=Path(__file__).with_name('build_audio.py')
+        r=subprocess.run([sys.executable,str(tool),'unused-response-policy-test','--pcm-response-priority'],capture_output=True,text=True)
+        self.assertEqual(r.returncode,2)
+        self.assertIn('--pcm-response-priority requires control checkpoints and scheduler trace',r.stderr)
+
+    def test_typed_paired_scope_requires_real_existing_observers(self):
+        b=profile();self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        for value in (0,True,False,2,-1,None,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,pcm_response_priority_version=value)})
+        for change in ({'pcm_schedule_trace_version':0},{'pcm_control_due_version':0,'pcm_host_stage_version':1}):
+            bad=dict(b,**change)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':dict(bad)})
+        old=dict(b);old.pop('pcm_response_priority_version');self.assertEqual(campaign_profile({'g':old,'t':dict(old)}),(10000,1440,False))
+
+    def test_applied_priorities_not_just_policy_marker(self):
+        r=response_priority_observation(raw(),1);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        for a,b in ((b'host=2',b'host=11'),(b'relay_priority=3',b'relay_priority=25'),
+            (b'host_initial_priority=2',b'host_initial_priority=11'),(b'host_tid=15',b'host_tid=14'),
+            (b'irq=0',b'irq=1'),(b'version=1 host=',b'version=2 host=')):
+            self.assertFalse(response_priority_observation(raw().replace(a,b),1)['observation_pass'])
+        self.assertFalse(response_priority_observation(raw()+raw(),1)['observation_pass'])
+        self.assertFalse(response_priority_observation(b'',1)['observation_pass'])
+        self.assertTrue(response_priority_observation(b'',0)['observation_pass'])
+        self.assertFalse(response_priority_observation(raw(),0)['observation_pass'])
+        for v in (True,False,2,None,'1'):
+            with self.assertRaises(ValueError):response_priority_observation(raw(),v)
+
+    def test_policy_belongs_to_selected_unique_pcm_boot(self):
+        from pcm_session_evidence import pcm_boot_epoch
+        boot=b'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT fixture\n'
+        data,_=pcm_boot_epoch(b'old-prefix\n'+boot+raw())
+        self.assertTrue(response_priority_observation(data,1)['observation_pass'])
+        data,_=pcm_boot_epoch(raw()+boot)
+        self.assertFalse(response_priority_observation(data,1)['observation_pass'])
+
+    def test_argument_witness_requires_dominating_live_load_without_clobber(self):
+        c=[(10,'li','a1,3'),(12,'mv','a0,s0'),(14,'jal','ra,100 <set>'),(18,'ret','')]
+        self.assertTrue(_constant_call_argument(c,'set','a1',3))
+        bad=[[(8,'ret','')]+c,[(8,'bnez','a0,e <set>')]+c,
+            [c[0],(11,'li','a1,25'),*c[1:]], [c[0],(11,'jal','ra,200 <unknown>'),*c[1:]],
+            c+[(20,'jal','ra,100 <set>')]]
+        for x in bad:self.assertFalse(_constant_call_argument(x,'set','a1',3),x)
+
+    def test_actual_func_selection_and_negative_call_witnesses(self):
+        for enabled in (False,True):
+            h,r=(2,3) if enabled else (11,25)
+            funcs={'audio_entry':[(10,'li',f'a1,{r}'),(12,'jal','ra,100 <osal_kthread_set_priority>'),(16,'ret','')],
+                '__wrap_create_thread':[(20,'beq','a0,a5,1e <branch>'),(24,'j','200 <create_thread>'),
+                    (30,'li',f'a4,{h}'),(32,'j','300 <sys_bt_thread_new>')],
+                'ws63_native_work_configure':[],'execute':[]}
+            if enabled:
+                for n in ('ws63_native_work_configure','execute'):funcs[n]=[(40,'jal','ra,400 <LOS_TaskPriGet>'),(44,'jal','ra,400 <LOS_TaskPriGet>')]
+            def audit(c):
+                with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',
+                    return_value={n:dict(instructions=v) for n,v in c.items()}):return linked_response_priority('',Path('/unused'),enabled)
+            self.assertTrue(all(audit(funcs)['checks'].values()))
+            bad={n:list(v) for n,v in funcs.items()};bad['audio_entry'][0]=(10,'li','a1,31')
+            with self.assertRaises(ValueError):audit(bad)
+            bad={n:list(v) for n,v in funcs.items()};bad['execute'].append((50,'jal','ra,500 <LOS_TaskPriSet>'))
+            with self.assertRaises(ValueError):audit(bad)
+            if enabled:
+                bad={n:list(v) for n,v in funcs.items()};bad['execute'].pop()
+                with self.assertRaises(ValueError):audit(bad)
+
+
+if __name__=='__main__':unittest.main()

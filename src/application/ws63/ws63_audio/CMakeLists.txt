@@ -1868,3 +1868,23 @@ foreach(control_schedule plain observed)
     endif()
     add_test(NAME ${control_stage_test} COMMAND ${control_stage_target})
 endforeach()
+
+# Default-OFF scheduling experiment: reuse the full real Host lifetime model.
+add_executable(test_response_priority tests/test_response_priority.c platform/ws63_native_work.c)
+target_include_directories(test_response_priority PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_response_priority PRIVATE WS63_AUDIO_PCM_RESPONSE_PRIORITY=1
+    WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_RELAY_BUDGET=1 WS63_AUDIO_PCM_HOST_STAGES=1
+    WS63_AUDIO_PCM_CONTROL_DUE=1 WS63_AUDIO_PCM_SCHEDULE_TRACE=1 WS63_AUDIO_PCM_KERNEL_CONTEXT=1)
+target_compile_options(test_response_priority PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+add_executable(test_response_priority_stack tests/test_host_stack.c)
+target_include_directories(test_response_priority_stack PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_response_priority_stack PRIVATE WS63_AUDIO_PCM_RESPONSE_PRIORITY=1)
+target_compile_options(test_response_priority_stack PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+foreach(response_target IN ITEMS test_response_priority test_response_priority_stack)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${response_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${response_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME ${response_target} COMMAND ${response_target})
+endforeach()

@@ -5,6 +5,7 @@
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "los_task.h"
+#include "ws63_response_policy.h"
 #ifdef WS63_AUDIO_BOOT_GATE
 #include "ws63_boot_gate.h"
 #endif
@@ -109,7 +110,7 @@ static void audio_entry(void)
 #endif
     osal_kthread_lock();
     osal_task *task=osal_kthread_create(audio_task,NULL,"ws63_audio",0x1000);
-    if (task) { (void)osal_kthread_set_priority(task,25); osal_kfree(task); }
+    if (task) { (void)osal_kthread_set_priority(task,WS63_AUDIO_RELAY_PRIORITY); osal_kfree(task); }
     osal_kthread_unlock();
 }
 app_run(audio_entry);

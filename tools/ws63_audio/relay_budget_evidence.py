@@ -65,7 +65,7 @@ def submit_drain_observation(data):
         record=r,observation_pass=bool(valid and not r['saturated']),exercised=bool(valid and r['cleared'] and r['empty_wakes']),full_acceptance=False)
 
 
-def linked_relay_budget(assembly,kernel_context=False):
+def linked_relay_budget(assembly,kernel_context=False,response_priority=False):
     body=lambda name:_body(assembly,name)
     irq=body('expired');wait=body('ws63_native_work_wait')
     expected=5 if kernel_context else 3
@@ -80,7 +80,7 @@ def linked_relay_budget(assembly,kernel_context=False):
         actual_wait_bracket=len(wc)==2 and len(paths)==1,
         wait_clock_is_read_only=len(_sites(body('relay_clock'),'uapi_tcxo_get_us'))==1,
         snapshot_reads_actual_priorities=len(_sites(body('ws63_native_work_snapshot'),'LOS_TaskPriGet'))==2,
-        initial_priority_reads=all(len(_sites(body(n),'LOS_TaskPriGet'))==1 for n in ('execute','ws63_native_work_configure')),
+        initial_priority_reads=all(len(_sites(body(n),'LOS_TaskPriGet'))==(2 if response_priority else 1) for n in ('execute','ws63_native_work_configure')),
         quiet_report_reads_owner=bool(_sites(body('r1_failure_report'),'ws63_native_work_relay_read')),
         no_setter_alloc_or_logging=all(not any(op=='jalr' or re.search(
             r'<[^>]*(?:TaskPriSet|set_priority|alloc|printk|fsm_event)[^>]*>',arg)

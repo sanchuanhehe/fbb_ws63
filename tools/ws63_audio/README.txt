@@ -3689,3 +3689,19 @@ real Host/context/lifecycle tests, preserving a foreign/busy observer boundary.
 Build is read-only to devices; serial_flash/control_campaign remain separate
 explicit reset/program/run operations. See docs/ws63_audio/relay-phase-trace.md
 for exact paired build commands, observations and unverified boundaries.
+
+Response-priority scheduling experiment (default OFF):
+  build_audio.py --pcm-response-priority requires the existing secure control
+  checkpoints and scheduler trace. Only schedule_loop and the audio relay are
+  created at priorities2/3; default remains11/25. SWT0/BT1 and other task creation
+  parameters are untouched. The existing coalesced slot, ISR notification,
+  STOP/security checks, deadlines, buffers and credits are unchanged. Actual
+  owner priority mismatches reject work, rather than silently using the policy.
+  This is an experimental scheduler input, not an AUTO or latency guarantee.
+  kernel_context_evidence.py RUN reuses exact ELF FUNC/argument CFG checks and
+  initial/final RELAY_SCOPE priorities; synthetic counterexamples live in
+  test_response_priority_evidence.py. Tools require Python3 plus the pinned
+  SDK readelf for ELF checks. Outputs are JSON; these offline checks never flash,
+  reset or change priority. build_audio.py builds only. Firmware deployment and
+  control_campaign.py reset/experiment still use the separate documented tools.
+  See docs/ws63_audio/response-priority.md for evidence and reproduction.
