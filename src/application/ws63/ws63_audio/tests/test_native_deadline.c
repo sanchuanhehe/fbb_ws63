@@ -7,6 +7,8 @@ static unsigned depth,irq,creates,starts,stops,signals,running,fail_create,fail_
 static long tid=25;
 static uint64_t now=1000000;
 static uint32_t delay;
+static uint64_t stop_advance;
+static unsigned stop_clock_reset;
 static int native;
 static timer_callback_t callback;
 static uintptr_t argument;
@@ -40,11 +42,11 @@ unsigned uapi_timer_create(timer_index_t i,timer_handle_t *t)
 unsigned uapi_timer_start(timer_handle_t t,uint32_t n,timer_callback_t cb,uintptr_t data)
 { assert(!irq && depth && t==&native && !running && n>=50);++starts;if(fail_start)return 1;running=1;delay=n;callback=cb;argument=data;return 0; }
 unsigned uapi_timer_stop(timer_handle_t t)
-{ assert(!irq && depth && t==&native);++stops;if(fail_stop)return 1;running=0;return 0; }
+{ assert(!irq && depth && t==&native);++stops;if(fail_stop)return 1;running=0;now=stop_clock_reset?0:now+stop_advance;return 0; }
 void ws63_native_work_notify_deadline(void) { assert(irq && depth);++signals; }
 static void fire(void) { assert(running);running=0;irq=1;callback(argument);irq=0; }
 static void reset(void)
-{ memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000;
+{ memset(&deadline,0,sizeof(deadline));depth=irq=creates=starts=stops=signals=running=fail_create=fail_start=fail_stop=0;tid=25;now=1000000;stop_advance=0;stop_clock_reset=0;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 observations=0;
 #endif
@@ -119,6 +121,35 @@ int main(void)
         assert(ws63_native_deadline_cancel()==AUDIO_OK);
     }
     assert(creates==1 && starts==1000 && stops==1000 && !running && !signals);
+    /* Replacing an absolute arm must not add time spent stopping the old
+     * native arm to the new relative delay. No IRQ/app work is done here. */
+    reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;
+    assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    assert(ws63_native_deadline_at(1,1020000)==AUDIO_OK);
+    stop_advance=500;
+    assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK);
+    assert(now==1000500 && delay==9500 && now+delay==1010000);
+    /* Same target does not stop/restart, even when unrelated work wakes us. */
+    unsigned before_stops=stops,before_starts=starts;
+    assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && stops==before_stops && starts==before_starts);
+    /* Invalid far target leaves the existing valid arm intact. */
+    assert(ws63_native_deadline_at(1,now+1000001)==AUDIO_E_ARGUMENT && running &&
+        stops==before_stops && starts==before_starts);
+    /* Stop crosses the requested deadline: bounded overdue correction, never
+     * grant a new full relative interval or spin/arm zero. */
+    stop_advance=1000;
+    assert(ws63_native_deadline_at(1,1001000)==AUDIO_OK && now==1001500 && delay==50);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK);
+    /* A bad fresh clock after safe stop cannot publish another timer/token.
+     * The old callback is fenced; fixed lease storage is retained, fault sticky. */
+    reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;
+    assert(ws63_native_deadline_begin(1)==AUDIO_OK && ws63_native_deadline_at(1,1010000)==AUDIO_OK);
+    old=argument;cb=callback;before_starts=starts;stop_clock_reset=1;
+    assert(ws63_native_deadline_at(1,1020000)==AUDIO_E_DATA && starts==before_starts &&
+        !running && !deadline.stats.armed && !deadline.stats.active && deadline.fault);
+    irq=1;cb(old);irq=0;assert(!signals && deadline.stats.stale==1);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE);
+    reset();assert(ws63_native_deadline_init()==AUDIO_OK);tid=15;
     assert(ws63_native_deadline_begin(1001)==AUDIO_OK);deadline.token=UINT32_MAX;
     assert(ws63_native_deadline_at(1001,now+10000)==AUDIO_E_RESOURCE);
     puts("native deadline Host model PASS; no timer/PCM hardware acceptance");return 0;

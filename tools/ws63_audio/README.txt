@@ -3853,3 +3853,16 @@ Build/models/offline tools do not access devices. serial_flash DOES flash/reset;
 control_campaign DOES reset/run. Reproduction, costs and unfinished boundaries:
 docs/ws63_audio/host-post-history.md. Test: PYTHONPATH=tools/ws63_audio python3
 -m unittest test_host_history_evidence test_host_stage_evidence.
+
+Absolute deadline replacement audit
+----------------------------------
+audit_timer.py BUILD NEW_NAME --absolute-rearm reuses the pinned ROM and packed
+patch checks, then checks stop/refresh/start call sites inside the exact sized
+ws63_native_deadline_at FUNC. Adjacent data/functions cannot supply a missing
+sample; the old one-clock image is an expected negative. This is call-site
+order evidence, not complete CFG/dataflow, install accuracy, IRQ/Host WCET or
+hardware acceptance. State/ownership are tested by test_native_deadline.c.
+Inputs: existing ELF/bin, pinned ROM/config, bundled nm/objdump and Python3.
+Outputs: new artifacts/ws63-audio/NEW_NAME with commands, hashes, disassembly
+and result.json. It does not flash, reset or modify devices or vendor files.
+See docs/ws63_audio/deadline-rearm.md for the regression and remaining scope.

@@ -113,7 +113,19 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
                 deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;
                 osal_irq_restore(key);return AUDIO_E_RESOURCE;
             }
-            if(deadline.stats.armed)++deadline.stats.cancelled;
+            if(deadline.stats.armed) {
+                ++deadline.stats.cancelled;deadline.stats.armed=0;
+                /* wait was checked before changing a live arm. Stopping it
+                 * takes time too: retain the absolute target, not that stale
+                 * relative duration. Do not restart an unrelated same-due wake. */
+                uint64_t stopped=uapi_tcxo_get_us();
+                if(!stopped || stopped<now) {
+                    deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;
+                    osal_irq_restore(key);return AUDIO_E_DATA;
+                }
+                wait=due>stopped?due-stopped:0;
+                if(wait<50)wait=50;
+            }
             ++deadline.token;deadline.due=due;deadline.stats.armed=1;
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
             deadline.armed_us=now;

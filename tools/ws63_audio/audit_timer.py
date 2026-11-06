@@ -33,6 +33,31 @@ def patch_check(data, target):
 
 
 
+
+def absolute_deadline_edges(assembly, symbols):
+    """Selected real FUNC call sites, not all-path control/data flow or WCET.
+
+    Host models verify state/ownership; these sites reject an old one-sample
+    image and calls found only in adjacent data or another function.
+    """
+    name='ws63_native_deadline_at'
+    matches=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] '+name+r'$',symbols,re.M)
+    if len(matches)!=1:raise ValueError('missing/ambiguous absolute deadline FUNC')
+    start,size=(int(x,16) for x in matches[0])
+    code=[i for i in instructions(assembly) if start<=i[0]<start+size]
+    def sites(target):
+        return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and
+                re.search(r'<'+re.escape(target)+r'>$',arg)]
+    clock=sites('uapi_tcxo_get_us');stop=sites('uapi_timer_stop');install=sites('uapi_timer_start')
+    checks=dict(real_nonempty_func=bool(size and code),two_task_clock_sites=len(clock)==2,
+        stop_then_refresh_then_start=bool(len(clock)==2 and len(stop)==len(install)==1 and
+            clock[0]<stop[0]<clock[1]<install[0]))
+    if not all(checks.values()):raise ValueError('absolute rearm selected calls changed: '+repr(checks))
+    return dict(scope='Exact FUNC bounded call-site order only; no all-path CFG/dataflow, install/IRQ/CPU/physical bound or hardware acceptance',
+        address=hex(start),size=size,checks=checks,clock_sites=clock,stop_sites=stop,start_sites=install,
+        instructions=code,full_acceptance=False)
+
+
 def host_lifetime_edges(assembly, symbols):
     """Selected text-bound edges only; no claim of cancellation/ABA safety."""
     expected={
@@ -186,7 +211,7 @@ def sm_timer_edges(assembly, symbols, link_map):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);p.add_argument('--host-lifetime',action='store_true',help='also extract pinned common FSM and selected HCI timer edges, not a safety proof');p.add_argument('--owned-hci',action='store_true',help='audit selected owned HCI timer final link bindings');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('name');p.add_argument('--rom',type=Path,default=ROM);p.add_argument('--host-lifetime',action='store_true',help='also extract pinned common FSM and selected HCI timer edges, not a safety proof');p.add_argument('--owned-hci',action='store_true',help='audit selected owned HCI timer final link bindings');p.add_argument('--absolute-rearm',action='store_true',help='check selected final FUNC stop/refresh/start sites; models own semantics, no timing bound');a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(exist_ok=False)
     report={'scope':'static ROM/packed patch evidence, NOT timing/coexistence/hardware acceptance','repository':repository_state(),'commands':[],'inputs':{},'outputs':{}}
@@ -212,6 +237,9 @@ def main():
         run('btc-clock-rom.asm',[objdump,'-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000','--start-address=0x13648e','--stop-address=0x1364d6',a.rom])
         for name in ['timer_patch_init','hal_timer_v150_get_current_value_ram','timer_update_timers_time_patch']:
             run(name+'.asm',[objdump,'-d','--disassemble='+name,elf])
+        if a.absolute_rearm:
+            selected=run('deadline-at.asm',[objdump,'-d','--disassemble=ws63_native_deadline_at',elf])
+            report['absolute_rearm']=absolute_deadline_edges(selected,symbols)
         if a.host_lifetime or a.owned_hci:
             for lib,pin in ((COMMON_LIB,COMMON_PIN),(HOST_LIB,HOST_PIN)):
                 report['inputs'][str(lib)]=hashlib.sha256(lib.read_bytes()).hexdigest()

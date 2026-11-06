@@ -490,3 +490,10 @@ Next source-gap investigation boundary (static evidence, no timing verdict)
   playback delay or source-origin shift is justified by this static finding.
   Native RX rejection cause/status ABI, safe fault-to-new-generation transition,
   pending-RX hardware cancellation and automatic recovery stay open. Goal ACTIVE.
+
+2026-11-07 接续db35545a：绝对期限替换的独立模型负例与修复见deadline-rearm.md。
+先算wait再stop会将stop耗时叠加到新相对等待；新增500us注入在旧代码五编译路径失败。
+现在安全stop后fresh读钟重算同一due，原范围门控/same-due不重启/50us最小等待/失败引用
+保留不变。armed_us仍是原请求采样，不冒充安装完成；新增读钟和start/IRQ/Host成本未证明。
+278/279模型及55工具通过，尚无新硬件；本地偏移修复不能解释1413us timer迟到或全部
+长post/native RX问题，既有失败和完整goal继续ACTIVE。后续SDK/硬件证据另记，不回填旧结果。

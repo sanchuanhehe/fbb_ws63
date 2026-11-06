@@ -2416,3 +2416,10 @@ STOP取消18；内容/重复/乱序/overflow/ISR应用回调计数0，Host峰344
 源job超3ms仍多，Host/clock上界、LA/E2E、AUTO/正常更新/在途切换、安全/恢复/SLE/长测
 及M0～M5/最终stereo5ms/30ms继续ACTIVE。详host-post-history.md及host-history-hardware-
 evidence-20261107-r1。当前6f7ac2d6 G305/node1、T301/node2，源及正常捕获已结束。
+
+2026-11-07 接续db35545a：无实验/构建运行时复核ROM timer，发现替换arm先算wait再stop
+引入独立计时偏移。旧代码+500us停臂注入五模型路径失败，证据保留；修复仅安全stop后
+fresh TCXO重算同一绝对due，same-due/范围/50us/故障引用契约不变，armed_us语义不改。
+默认278/大池279 ASan+UBSan和55工具通过，SDK串行构建中，尚未部署。本缺陷不是
+1413us/长post/native错误的根因证明，不调优先级/r1/缓存、不签Host/clock上界给planner。
+详deadline-rearm.md；继续硬件分账与正常/异常生命周期、协商更新、AUTO及原M0～M5。

@@ -1,7 +1,7 @@
 """Counterexamples for packed timer remap evidence, no device access."""
 import struct
 import unittest
-from audit_timer import patch_check,host_lifetime_edges,owned_timer_edges,OWNED_EDGES,sm_timer_edges,SM_EDGES
+from audit_timer import absolute_deadline_edges,patch_check,host_lifetime_edges,owned_timer_edges,OWNED_EDGES,sm_timer_edges,SM_EDGES
 
 class TimerPatch(unittest.TestCase):
     def test_exact_target_and_missing_or_corrupt_remap(self):
@@ -15,6 +15,23 @@ class TimerPatch(unittest.TestCase):
             with self.assertRaises(ValueError):patch_check(bad,target)
         with self.assertRaises(ValueError):patch_check(data,target+2)
         with self.assertRaises(ValueError):patch_check(data[:0x500],target)
+
+class AbsoluteRearmEdges(unittest.TestCase):
+    def test_real_func_bounded_sites_and_old_image_rejection(self):
+        asm='\n'.join(f' {0x1000+i*4:x}: 000000ef jal ra,ff00 <{name}>' for i,name in enumerate(
+            ('uapi_tcxo_get_us','uapi_timer_stop','uapi_tcxo_get_us','uapi_timer_start')))
+        nm='00001000 00000010 T ws63_native_deadline_at'
+        result=absolute_deadline_edges(asm,nm)
+        self.assertTrue(all(result['checks'].values()));self.assertFalse(result['full_acceptance'])
+        self.assertEqual(result['clock_sites'],[0x1000,0x1008])
+        self.assertEqual(absolute_deadline_edges(asm+'\n 1100: 000000ef jal ra,ff00 <uapi_tcxo_get_us>',nm),result)
+        for bad in (asm.replace('1008:','1100:'),asm.replace('1008:','1002:'),
+                    asm.replace('<uapi_timer_stop>','<other>')):
+            with self.assertRaises(ValueError):absolute_deadline_edges(bad,nm)
+    def test_missing_duplicate_or_data_symbol_does_not_supply_function(self):
+        for nm in ('','00001000 00000010 D ws63_native_deadline_at',
+                   '00001000 00000010 T ws63_native_deadline_at\n00001100 00000010 T ws63_native_deadline_at'):
+            with self.assertRaises(ValueError):absolute_deadline_edges('',nm)
 
 class HostTimerEdges(unittest.TestCase):
     def test_same_object_bypass_and_text_boundaries(self):

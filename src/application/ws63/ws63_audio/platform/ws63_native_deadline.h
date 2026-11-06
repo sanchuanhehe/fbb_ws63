@@ -11,7 +11,9 @@
  * Never initializes/adapts/deinitializes shared hardware. Task-only init;
  * begin/at/cancel belong to one Host owner. IRQ only signals native_work.
  * Each arm has a non-reused token. Stop invalidates admission before stopping
- * the native timer; failed stop retains its storage and reports a fault. */
+ * the native timer; failed stop retains its storage and reports a fault.
+ * Replacement validates the target before stopping, then refreshes the relative
+ * wait after a successful stop. It does not certify native install/IRQ latency. */
 typedef struct {
     uint32_t arms,fired,cancelled,stale,errors,early;
     uint32_t allocated,active,armed,generation;
