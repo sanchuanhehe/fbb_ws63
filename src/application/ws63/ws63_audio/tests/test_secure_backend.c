@@ -47,7 +47,17 @@ int main(int argc,char **argv)
         observation.ready=0;observation.associated=0;observation.retired=1;
         respond();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !aborts);
     } else {
-        if(!strcmp(mode,"queued-rx"))media.receive(media.user,(audio_stream_handle){h.generation,2},pcm,&info);
+        if(!strcmp(mode,"queued-rx")) {
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+            /* A real nested-poll ingress must remain queued, so subsequent
+             * security loss can still suppress its formal task callback. */
+            context->polling=1;
+#endif
+            media.receive(media.user,(audio_stream_handle){h.generation,2},pcm,&info);
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+            context->polling=0;
+#endif
+        }
         security_result=AUDIO_E_SECURITY;
         if(!strcmp(mode,"transmit")) {
             /* Exercise a real borrowed TX slot. A direct call with a made-up

@@ -1,7 +1,7 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
 from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification,due_priority_observation,linked_channel_owned_start,due_after_source_observation
-from relay_budget_evidence import linked_before_source,due_before_source_observation,linked_channel_due,channel_due_observation
+from relay_budget_evidence import linked_before_source,due_before_source_observation,linked_channel_due,channel_due_observation,linked_rx_task_dispatch,rx_task_dispatch_observation
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -22,6 +22,42 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_task_rx_uses_actual_admission_session_and_core_worker(self):
+        def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        raw=fn('bridge_received',['audio_backend_receive','session_rx_task_dispatch'])
+        raw+=fn('session_rx_task_dispatch',['osal_in_interrupt','osal_get_current_tid','audio_get_state',
+            'audio_session_backend_poll','audio_backend_poll_rx'])
+        raw+=fn('audio_backend_poll_rx',['rx_poll'])+fn('rx_poll',[])+fn('audio_session_backend_poll',[])
+        self.assertTrue(all(linked_rx_task_dispatch(raw)['checks'].values()))
+        for old,new in (('800 <audio_backend_receive>','800 <missing>'),('800 <osal_in_interrupt>','800 <missing>'),
+            ('800 <osal_get_current_tid>','800 <missing>'),('800 <audio_session_backend_poll>','800 <missing>'),
+            ('800 <rx_poll>','800 <tx_poll>')):
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(raw.replace(old,new,1))
+        for target in ('tx_poll','sink_poll','control_poll','notify_submit','printk'):
+            wrong=raw.replace(fn('audio_backend_poll_rx',['rx_poll']),fn('audio_backend_poll_rx',['rx_poll',target]))
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(wrong)
+        # Merely retaining the normal session poll elsewhere is insufficient.
+        bypass=raw.replace(' 108: 00000000 jal ra,800 <audio_get_state>',
+            ' 108: 00000000 beqz a0,110 <session_rx_task_dispatch+0x10>')
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(bypass)
+
+    def test_task_rx_counts_are_core_lifetime_subset_not_tx_or_consume(self):
+        def sample(**kw):
+            d=dict(version=1,parent=7,generation=19,first_generation=18,last_generation=19,
+                calls=12,runs=10,delivered=9,busy=1,state=1,stale=0,context=0,errors=0,max_us=430,
+                scope='core-lifetime-task-owned-rx-only',irq=0);d.update(kw)
+            return line('RX_TASK_DISPATCH',**d).encode()
+        formal=line('RX_PUBLIC',delivered=11).encode();raw=sample()+formal
+        r=rx_task_dispatch_observation(raw,7,19);self.assertTrue(r['observation_pass'] and r['exercised']);self.assertFalse(r['full_acceptance'])
+        for change in ({'version':0},{'parent':8},{'generation':20},{'first_generation':0},{'last_generation':18},
+            {'calls':11},{'delivered':12},{'context':1},{'stale':1},{'errors':1},{'irq':1},
+            {'busy':-1},{'calls':2**64},{'max_us':2**64},{'scope':'air-success'}):
+            self.assertFalse(rx_task_dispatch_observation(sample(**change)+formal,7,19)['observation_pass'])
+        for bad in (b'',sample(),raw+sample(),raw+formal,raw.replace(b'calls=12',b'calls=12 calls=12')):
+            self.assertFalse(rx_task_dispatch_observation(bad,7,19)['observation_pass'])
+        empty=sample(calls=0,runs=0,delivered=0,busy=0,state=0,first_generation=0,last_generation=0,max_us=0)+formal
+        r=rx_task_dispatch_observation(empty,7,19);self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+
     def test_channel_checkpoint_edges_bracket_native_and_precede_tx(self):
         def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
         calls=['receive_admission','channel_due_checkpoint','ws63_native_channel_poll','channel_due_checkpoint','tx_completions']

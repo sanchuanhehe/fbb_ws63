@@ -1,6 +1,9 @@
 #include "audio_ws63_profile.h"
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+#include "soc_osal.h"
+#endif
 extern uint64_t uapi_tcxo_get_us(void);
 #ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
 #include "audio_media_loss_probe.h"
@@ -17,6 +20,18 @@ static audio_result fault(audio_session_backend *b,audio_result r)
     audio_service_session_abort(b->fault);
     (void)audio_backend_fault(b->context,b->fault);return b->fault;
 }
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+static __attribute__((noinline)) void session_rx_task_dispatch(audio_session_backend *b)
+{
+    if(osal_in_interrupt() || b->rx_task_owner!=osal_get_current_tid() || b->active ||
+       audio_get_state(b->context)!=AUDIO_STREAMING)return;
+    /* Only steady-state NORMAL poll: preserve parent/security and peer STOP.
+     * No active operation can install/submit while the service owns RX. */
+    if(audio_session_backend_poll(b)!=AUDIO_OK)return;
+    audio_result r=audio_backend_poll_rx(b->context,b->generation);
+    if(r!=AUDIO_OK && r!=AUDIO_E_BUSY && r!=AUDIO_E_CONTEXT)(void)fault(b,r);
+}
+#endif
 static void received(void *user,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     audio_session_backend *b=user;
@@ -38,6 +53,14 @@ static void received(void *user,audio_stream_handle h,const uint8_t *p,const aud
     /* Old generations were rejected above. Queue/late/invalid drops are
      * counted by the core; a wrong stream ID in this generation is a fault. */
     if(r==AUDIO_E_STALE)(void)fault(b,r);
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+    /* Only the steady-state branch of the NORMAL backend poll is eligible:
+     * no active control operation may install/submit while the service channel
+     * owns its RX callback. It rechecks the same parent/session/security and
+     * peer STOP before formal RX. A nested core poll simply leaves the copy
+     * for its existing RX phase; neither TX nor a sink is driven here. */
+    if(r==AUDIO_OK)session_rx_task_dispatch(b);
+#endif
 }
 static void sent(void *user,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
@@ -77,6 +100,9 @@ audio_result audio_session_backend_attach(audio_session_backend *b,audio_context
     r=audio_service_session_security_ready(s.generation);if(r!=AUDIO_OK)return r;
 #endif
     *b=(audio_session_backend){.context=ctx,.parent_generation=s.generation,.attached=1,.stale_ingress=b->stale_ingress,
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+        .rx_task_owner=osal_get_current_tid(),
+#endif
         .role=role,.initiator=(uint8_t)initiator};return AUDIO_OK;
 }
 audio_result audio_session_backend_rearm(audio_session_backend *b,uint32_t parent_generation)

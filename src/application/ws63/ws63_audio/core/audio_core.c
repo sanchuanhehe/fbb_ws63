@@ -578,7 +578,11 @@ static void playout_poll(audio_context *c)
     unlock(c,k);
 }
 
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+static __attribute__((noinline)) void rx_poll(audio_context *c)
+#else
 static void rx_poll(audio_context *c)
+#endif
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
         uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
@@ -601,6 +605,39 @@ static void rx_poll(audio_context *c)
         k=lock(c); s->state=2; c->stats.rx_delivered++; c->stats.rx_bytes+=s->info.length; unlock(c,k);
     }
 }
+
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+audio_result audio_backend_poll_rx(audio_context *c,uint32_t generation)
+{
+    if(!c || !generation)return AUDIO_E_ARGUMENT;
+    if(isr(c)) {
+        uintptr_t k=lock(c);++c->stats.rx_task_calls;++c->stats.rx_task_context;unlock(c,k);
+        return AUDIO_E_CONTEXT;
+    }
+    uintptr_t k=lock(c);++c->stats.rx_task_calls;
+    if(generation!=c->generation) {++c->stats.rx_task_stale;unlock(c,k);return AUDIO_E_STALE;}
+    if(c->polling) {++c->stats.rx_task_busy;unlock(c,k);return AUDIO_E_BUSY;}
+    if(c->state!=AUDIO_STREAMING || c->backend_fault || c->radio_lost) {
+        ++c->stats.rx_task_state;unlock(c,k);return AUDIO_E_BUSY;
+    }
+    uint64_t before=now(c),delivered=c->stats.rx_delivered;
+    if(!before || before<c->poll_time) {++c->stats.rx_task_errors;unlock(c,k);return AUDIO_E_DATA;}
+    c->polling=1;unlock(c,k);
+    rx_poll(c); /* Same owned slots, fresh per-slot clock and callback contract. */
+    k=lock(c);uint64_t after=now(c),count=c->stats.rx_delivered-delivered;
+    c->polling=0;
+    if(count>AUDIO_RX_SLOTS || generation!=c->generation) {
+        ++c->stats.rx_task_errors;unlock(c,k);return AUDIO_E_DATA;
+    }
+    c->stats.rx_task_delivered+=count; /* A later bad clock cannot undo callbacks. */
+    if(after<before) {++c->stats.rx_task_errors;unlock(c,k);return AUDIO_E_DATA;}
+    ++c->stats.rx_task_runs;
+    if(!c->stats.rx_task_first_generation)c->stats.rx_task_first_generation=generation;
+    c->stats.rx_task_last_generation=generation;
+    if(after-before>c->stats.rx_task_max_us)c->stats.rx_task_max_us=after-before;
+    unlock(c,k);return AUDIO_OK;
+}
+#endif
 
 static void sink_poll(audio_context *c)
 {

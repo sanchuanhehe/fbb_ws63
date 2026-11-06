@@ -491,6 +491,12 @@ def audit(build, out):
             'native_isr_original_rom':['gle_isr','__wrap_dts_gle_read_cur_clock','dts_gle_read_cur_clock'],
         }.items()}
         report['controller_clock_scope']=('TX/RX native clock provider; ' if clock_provider else 'diagnostic copies only; ')+ 'Host and ISR are separate stacks; ROM/IRQ/context and all other callees remain outside selected frontiers'
+    if 'audio_backend_poll_rx' in available:
+        report['rx_task_dispatch_paths']={name:path_evidence(rows,path) for name,path in {
+            'session_gate':['session_rx_task_dispatch','audio_session_backend_poll'],
+            'formal_rx':['session_rx_task_dispatch','audio_backend_poll_rx','rx_poll'],
+        }.items()}
+        report['rx_task_dispatch_scope']='Sequential session gate and RX worker frontiers, not their sum. Duplicate received symbols/outer native callback, indirect app, ROM/IRQ/context and whole stack remain outside these frontiers.'
     if 'source_host_enter' in available:
         # The callback, entry clock, return clock and quiet report are
         # sequential; never add their stacks into a fictitious peak. Native

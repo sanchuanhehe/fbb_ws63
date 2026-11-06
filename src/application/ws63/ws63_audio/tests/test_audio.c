@@ -20,7 +20,7 @@ typedef struct {
 } fixture;
 static uintptr_t take(void *u) { fixture *f=u; assert(!f->locked); f->locked=1; return 0; }
 static void give(void *u,uintptr_t k) { fixture *f=u; (void)k; assert(f->locked); f->locked=0; }
-static int irq(void *u) { return ((fixture *)u)->irq; }
+static int irq(void *u) { return !!((fixture *)u)->irq; }
 static const uint64_t *stop_clock_script;
 static unsigned stop_clock_index;
 static uint64_t clock_now(void *u)

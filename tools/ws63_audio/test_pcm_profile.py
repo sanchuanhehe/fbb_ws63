@@ -42,6 +42,14 @@ class ProfileTest(unittest.TestCase):
             pcm_due_service_experiment=True,pcm_due_service_stage='entry',pcm_due_priority_version=1,
             pcm_channel_due_version=1)
         self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        direct=dict(b,pcm_receive_budget_version=1,pcm_delivery_semantics_version=1,
+            pcm_delivery_distribution_version=1,pcm_playout_tracking_experiment=False,pcm_rx_task_dispatch_version=1)
+        self.assertEqual(campaign_profile({'g':direct,'t':dict(direct)}),(10000,1440,False))
+        for value in (0,True,False,2,-1,None,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':direct,'t':dict(direct,pcm_rx_task_dispatch_version=value)})
+        for change in ({'pcm_channel_due_version':0},{'pcm_receive_budget_version':0}):
+            bad=dict(direct,**change)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
         for v in (0,True,False,-1,2,'1',None):
             with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,pcm_channel_due_version=v)})
         for change in ({'pcm_due_priority_version':0},{'pcm_controller_clock_capture_version':1,'pcm_controller_clock_provider_version':0}):

@@ -268,6 +268,10 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in channel_due) or channel_due[0]!=channel_due[1] or
         channel_due[0] and (priority[0]!=1 or not all(b.get('pcm_controller_clock_provider_version',0)==1 for b in expected.values()))):
         raise ValueError('matching typed channel checkpoints require priority and native clock provider')
+    rx_task=[b.get('pcm_rx_task_dispatch_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in rx_task) or rx_task[0]!=rx_task[1] or
+        rx_task[0] and (channel_due[0]!=1 or receive[0]!=1)):
+        raise ValueError('matching typed task RX dispatch requires channel checkpoints and receive budget')
     if any(type(v) is not int or v not in (0,1) for v in after) or after[0]!=after[1] or after[0] and priority[0]!=1:
         raise ValueError('matching explicit after-source service requires held RX priority')
     before=[b.get('pcm_due_before_source_version',0) for b in expected.values()]

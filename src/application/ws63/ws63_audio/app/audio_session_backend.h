@@ -5,6 +5,9 @@
  * coordinator uses the actual service owner, never Controller addresses or
  * synthetic completion. The connection bootstrap supplies verified discovery. */
 typedef struct {
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+    long rx_task_owner; /* actual attach task; no ISR/foreign-task callbacks */
+#endif
     audio_context *context;
     uint32_t parent_generation,generation,token,epoch,start_rejections;
     audio_operation operation;

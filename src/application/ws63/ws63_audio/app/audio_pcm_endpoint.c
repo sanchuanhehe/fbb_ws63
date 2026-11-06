@@ -719,6 +719,15 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
             e->stop_submitted,e->submitted,state,e->fault);
     report_identity(e,prefix);
     report_bad_pcm(e,prefix);
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+    osal_printk("[%s] RX_TASK_DISPATCH version=1 parent=%u generation=%u first_generation=%u last_generation=%u calls=%llu runs=%llu delivered=%llu busy=%llu state=%llu stale=%llu context=%llu errors=%llu max_us=%llu scope=core-lifetime-task-owned-rx-only irq=0\r\n",prefix,
+        e->parent_generation,e->rx.generation,stats->rx_task_first_generation,stats->rx_task_last_generation,
+        (unsigned long long)stats->rx_task_calls,(unsigned long long)stats->rx_task_runs,
+        (unsigned long long)stats->rx_task_delivered,(unsigned long long)stats->rx_task_busy,
+        (unsigned long long)stats->rx_task_state,(unsigned long long)stats->rx_task_stale,
+        (unsigned long long)stats->rx_task_context,(unsigned long long)stats->rx_task_errors,
+        (unsigned long long)stats->rx_task_max_us);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
     osal_printk("[%s] DUE_BEFORE_SOURCE version=1 generation=%u checks=%u runs=%u busy=%u errors=%u max_us=%llu irq=0\r\n",

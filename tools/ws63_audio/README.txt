@@ -3556,6 +3556,20 @@ Before-source due service v1 (2026-11-06)
     python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
   Add test_relay_budget_evidence to the timing/profile model test group.
   See docs/ws63_audio/due-before-source.md for order, evidence and repro commands.
+Task-only public RX dispatch v1 (2026-11-06)
+  build_audio.py --pcm-rx-task-dispatch is default OFF; requires channel-due and
+  receive-budget. After normal copy/admission, only the registered Host task in
+  steady state reuses the session/security/STOP gate and the same core RX worker.
+  No TX/control/sink/notify work in the new entry; normal full poll remains.
+  pcm_rx_task_dispatch_version and RX_TASK_DISPATCH are strictly paired; counts
+  are a core-lifetime subset, not successful content/RF/consumption or WCET.
+  relay_budget_evidence audits the actual FUNC-bounded bridge (duplicate received
+  names resolved by call); wake_budget_evidence consumes RUN+PHY and emits JSON.
+  Dependencies: existing Python3/ELF tools, SDK; CMake/clang for host models.
+  Audits/models/build do not access devices. serial_flash/control_campaign do
+  flash/reset/run the authorized application partition. Inputs, outputs, repro
+  commands and unfinished limits: docs/ws63_audio/host-rx-task-dispatch.md.
+
 Host channel delivery checkpoints v1 (2026-11-06)
   build_audio.py --pcm-channel-due is default OFF and requires the existing
   entry/priority chain plus --pcm-controller-clock-use. It adds two bounded

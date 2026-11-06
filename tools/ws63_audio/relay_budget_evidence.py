@@ -265,6 +265,57 @@ def channel_due_observation(data,parent,stream):
         observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
 
 
+def linked_rx_task_dispatch(assembly,build=None):
+    names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        layout=image_layout(build);selected=selected_functions(layout,assembly,names)
+        # Endpoint and service bridge both have a static `received`. Select
+        # the exact ELF FUNC calling the new helper, never the other spelling
+        # or a data heading outside a real function boundary.
+        from stack_audit import instructions
+        code=instructions(assembly);matches=[]
+        for f in layout['functions']:
+            if f['name']!='received':continue
+            body=[i for i in code if f['address']<=i[0]<f['address']+f['size']]
+            if _sites(body,'session_rx_task_dispatch'):matches.append(dict(**f,instructions=body))
+        if len(matches)!=1:raise ValueError('one actual RX bridge caller required')
+        selected['bridge_received']=matches[0]
+        bodies={n:v['instructions'] for n,v in selected.items()}
+    else:selected=None;bodies={n:_body(assembly,n) for n in (*names,'bridge_received')}
+    bridge=bodies['bridge_received'];gate=bodies['session_rx_task_dispatch'];core=bodies['audio_backend_poll_rx']
+    admitted=_sites(bridge,'audio_backend_receive');dispatch=_sites(bridge,'session_rx_task_dispatch')
+    parent=_sites(gate,'audio_session_backend_poll');public=_sites(gate,'audio_backend_poll_rx')
+    checks=dict(bridge_admits_before_task_dispatch=bool(len(admitted)==len(dispatch)==1 and
+            _reachable(bridge,admitted[0],dispatch[0],set()) and not _reachable(bridge,bridge[0][0],dispatch[0],set(admitted))),
+        exact_task_identity_getters=bool(_sites(gate,'osal_in_interrupt') and _sites(gate,'osal_get_current_tid')),
+        same_session_gate_before_public_rx=bool(len(parent)==len(public)==1 and
+            _reachable(gate,parent[0],public[0],set()) and not _reachable(gate,gate[0][0],public[0],set(parent))),
+        same_core_rx_worker=bool(_sites(core,'rx_poll')),
+        no_tx_control_sink_or_source_entry=not any(re.search(
+            r'<[^>]*(?:tx_poll|sink_poll|playout_poll|control_poll|radio_poll|transmit|notify|source_pcm|alloc|printk)[^>]*>',arg)
+            for _,_,arg in core))
+    if not all(checks.values()):raise ValueError('task RX dispatch selected call/CFG witness failed: '+repr(checks))
+    return dict(scope='exact bridge ELF FUNC and selected call/CFG witnesses; C models cover steady/control guards. Backend locks/clocks and app callback are indirect, not WCET/full CFG/ROM proof',
+        checks=checks,selected=selected,full_acceptance=False)
+
+
+def rx_task_dispatch_observation(data,parent,stream):
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):raise ValueError('explicit parent/stream required')
+    fields='version parent generation first_generation last_generation calls runs delivered busy state stale context errors max_us irq'
+    r=_row(data,'RX_TASK_DISPATCH',fields,'PCM');formal=_row(data,'RX_PUBLIC','delivered','PCM')
+    counts=('calls','runs','delivered','busy','state','stale','context','errors','max_us')
+    valid=bool(r and formal and r['version']==1 and r['parent']==parent and r['generation']==stream and
+        r.get('scope')=='core-lifetime-task-owned-rx-only' and r['irq']==r['stale']==r['context']==r['errors']==0 and
+        all(0<=r[k]<2**64 for k in counts) and
+        r['calls']==sum(r[k] for k in ('runs','busy','state','stale','context','errors')) and
+        r['delivered']<=12*r['runs'] and r['delivered']<=formal['delivered'] and
+        (0<r['first_generation']<=r['last_generation']==stream if r['runs'] else
+            r['first_generation']==r['last_generation']==r['delivered']==r['max_us']==0))
+    return dict(scope='core-lifetime owner-task dispatch counts/max; admitted RX subset, not all ingress, radio result, saved time or calibrated E2E',
+        record=r,formal=formal,observation_pass=valid,exercised=bool(valid and r['delivered']),full_acceptance=False)
+
+
 def linked_channel_edge(assembly,target,build=None):
     """Keep the original secure start witness through ONE shared lifecycle.
 

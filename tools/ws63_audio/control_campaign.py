@@ -144,6 +144,7 @@ def main():
                       'pcm_due_service_stage':m.get('pcm_due_service_stage','tail' if m.get('pcm_due_service_experiment',False) else None),
                       'pcm_due_priority_version':m.get('pcm_due_priority_version',0),
                       'pcm_channel_due_version':m.get('pcm_channel_due_version',0),
+                      'pcm_rx_task_dispatch_version':m.get('pcm_rx_task_dispatch_version',0),
                       'pcm_due_after_source_version':m.get('pcm_due_after_source_version',0),
                       'radio_business_review_version':m.get('radio_business_review_version',0),
                       'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),

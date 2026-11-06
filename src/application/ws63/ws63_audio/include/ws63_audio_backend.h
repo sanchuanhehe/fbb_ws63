@@ -89,6 +89,15 @@ audio_result audio_submit_before(audio_context *,audio_stream_handle,const void 
     uint64_t generated_us,uint64_t deadline_us,uint32_t *ticket);
 audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle stream,
                                     const uint8_t *pcm, const audio_rx_info *info);
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+/* Registered backend owner TASK only, after the ordinary session/parent/radio/
+ * security/peer-STOP gate. Dispatch already admitted RX through the SAME formal
+ * callback and deadline checks. No control/TX/sink work. ISR refuses; a core
+ * poll/callback already in progress returns BUSY, leaving queued copies owned.
+ * Application callbacks may submit/accept async STOP; synchronous poll reentry
+ * remains forbidden. Normal full poll must still follow in the owning task. */
+audio_result audio_backend_poll_rx(audio_context *,uint32_t generation);
+#endif
 /* Latch a real asynchronous backend failure. Worker emits the fault; native
  * borrowed buffers remain retained until actual completion/quiescence. */
 audio_result audio_backend_fault(audio_context *ctx,audio_result reason);

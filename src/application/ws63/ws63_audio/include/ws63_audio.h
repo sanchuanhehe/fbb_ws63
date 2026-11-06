@@ -180,6 +180,13 @@ typedef struct {
     /* Owned copies retired before/after formal receive callback, respectively.
      * Cancellation is not delivery/consumption; expiry is not ingress rejection. */
     uint64_t rx_cancel_before,rx_cancel_after,rx_expire_before,rx_expire_after;
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+    /* Core-lifetime task-only dispatch observations, not radio or sink time.
+     * Calls partition into runs/busy/state/stale/context/errors. */
+    uint64_t rx_task_calls,rx_task_runs,rx_task_delivered,rx_task_busy,rx_task_state;
+    uint64_t rx_task_stale,rx_task_context,rx_task_errors,rx_task_max_us;
+    uint32_t rx_task_first_generation,rx_task_last_generation;
+#endif
     uint32_t tx_used, rx_used, tx_high_water, rx_high_water, credits;
 } audio_stats;
 

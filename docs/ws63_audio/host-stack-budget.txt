@@ -1400,3 +1400,11 @@ peak3400/3620/3588/3588、overflow0，非IRQ/ROM/异常安全全峰值。548个s
 3400/3972/3400/3400B，overflow0；仅本轮配置/OPEN/START/稳态/STOP/RELEASE，异常/
 安全/ROM/IRQ/context全峰值未覆盖。367 source jobs超旧3ms，T305 max5738us，预算仍
 不能签为WCET。详channel-delivery-checkpoints.md及硬件索引，8KiB/≤7KiB门槛保持。
+
+2026-11-06 RX任务派发软件：ON SRAM输入152601/RW152573B，较检查点版+400B，
+对象增量control80/platform80/endpoint240，含扩展stats/快照/私有owner布局；非新PCM池。
+非SRAM code/RO201702/201824B另账。OPEN所选2720不变；session gate16→backend poll80
+为96B前沿，gate16→core RX入口48→RX worker64为128B前沿，两者顺序执行不能相加。
+外层两个同名received、应用间接调用、native/ROM/IRQ/context仍排除，不是完整峰值。
+新应用回调现在嵌套在原周期任务栈内，必须实测水位及TX/停止影响；不能挪用旧3400/
+3972当新结果。软件尚未烧录，8KiB/≤7KiB工程门槛保持，详host-rx-task-dispatch.md。

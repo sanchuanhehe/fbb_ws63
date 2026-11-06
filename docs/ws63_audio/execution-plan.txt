@@ -1,3 +1,14 @@
+2026-11-06 RX任务派发软件候选：默认OFF --pcm-rx-task-dispatch，同注册Host任务在
+旧复制/准入后复用正常session/security/peer-STOP稳态检查，再调用同core RX worker；
+控制活跃/非STREAM、外任务/ISR和core重入保留队列等待正常poll。RX入口不推进控制/
+TX/sink，回调async STOP和借用TX/credit契约保持。r1/2ms/源/无线/播放均不改。
+253/254 ASan+UBSan、工具179、两ON+两OFF SDK通过；265份C/H与device component
+六快照相同，OFF逐字节等于aa8两镜像。SRAM+400B至152601，OPEN2720不变；新的
+session gate96/RX前沿128B顺序分账，不作全峰值。详host-rx-task-dispatch.md及软件索引。
+尚未烧录该候选，当前G305/T301为旧切换观测版且正常静止；接续正式两角色RX/偏差/
+消费/TX截止及资源/Host栈。可靠预算与正常AUTO更新回退、多SDU/恢复安全SLE长测仍待，
+M0～M5、stereo5ms/30ms/AUTO ACTIVE。
+
 2026-11-06 e791基线复用既有schedule observer，G305/T301源59.990/60.029s、观察100.032s。
 G正式5872/消费5867、Host late83，T5946/5942、late0；native错45/54、原FAIL保留，
 12004 TX安全退休UNCONFIRMED、资源0/credit2。四个冻结窗口多任务交错，含Host/BT和

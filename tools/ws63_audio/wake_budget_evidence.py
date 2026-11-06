@@ -1026,6 +1026,13 @@ def main():
                 boards[serial]['observation_pass'] &= channel_due['observation_pass']
             elif b'[AUDIOPCM] CHANNEL_DUE_SCOPE ' in data:
                 raise ValueError('undeclared channel checkpoint runtime record')
+            if b.get('pcm_rx_task_dispatch_version',0)==1:
+                from relay_budget_evidence import rx_task_dispatch_observation
+                rx_task=rx_task_dispatch_observation(data,child['generation'],stream['generation'])
+                boards[serial]['rx_task_dispatch']=rx_task
+                boards[serial]['observation_pass'] &= rx_task['observation_pass']
+            elif b'[AUDIOPCM] RX_TASK_DISPATCH ' in data:
+                raise ValueError('undeclared public RX task dispatch record')
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
