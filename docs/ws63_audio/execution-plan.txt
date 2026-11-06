@@ -2240,3 +2240,16 @@ Host/物理时钟可靠上界UNKNOWN，AUTO及正常生效、安全/SLE/恢复/�
 仍在IRQ restore前，TIMEOUT不证明通知丢失。named windows重叠不可相加，不是CPU/
 唤醒因果。262/263模型、251工具、2SDK及旧真实轨迹重放通过，尚未新硬件执行。
 配置/ABI/静态分账/复现见relay-phase-trace.md和relay-schedule-evidence-20261106-r1。
+
+2026-11-06 7078b300 schedule复用候选两映射实测：各约60s源、100.054/100.067s观察，
+正式23848/消费23830，内容/重复/乱序/公开溢出/ISR应用回调0；native错误描述符97、
+完整Host迟派发48、准入迟到尝试7、正式回调超本地2ms658、旧3ms源预算超4338保留。
+正常TERM/STOP/RELEASE及所列资源0credit2，24007原生安全退休仍UNCONFIRMED，Host峰
+3476/8192无overflow，不等于故障/时延/长测通过。原整体与runtime-budget false不改。
+13/55首失败调度窗口：T301同due fire→enqueue1460..1671us、relay选中29..38us，主要
+其余FRW/priority5/BT及IRQ/context；G301 Host已在timer前执行，p1到target+1884..2018us，
+不是仅relay等待。G305准入错缺同timer保留UNKNOWN，T305也有timer已晚1363us；不能只
+归SWT或盲调某一个优先级。hook max31us/capture17us有扰动，非CPU/WCET/无扰动基线。
+下一优化分开真实桥接响应与Host前序工作，保留所有安全/父连接/资源复核和正常STOP顺序；
+planner Host/物理clock仍UNKNOWN，不用有限最大值批准AUTO/新能力。详relay-phase-trace.md
+及relay-schedule-hardware-evidence-20261106-r1，stereo5ms/30ms与全部M0～M5继续ACTIVE。

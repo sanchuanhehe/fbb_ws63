@@ -1480,3 +1480,11 @@ SRAM输入156261/RW156233B（+2968B观测），code/RO206277/206415B另账；所
 hook80B、freeze80B、receive_failures80B、r1_report112B为入口保留，未知ROM/IRQ/上下文
 未计，不是全路径峰值。两SDK审计stack-relay-schedule-node{1,2}-20261106-r1；
 262/263模型不代替新组合实际水位，部署后仍独立核对8KiB/≤7KiB工程门槛。
+
+2026-11-06 7078b300 ring复用两映射真机：配置/OPEN/START/运行/STOP/RELEASE所见峰
+G305/T301/G301/T305=3416/3416/3476/3416B，size8192/overflow0，正常≤7KiB工程余量门槛
+成立；不是所有安全负面/异常/恢复/ROM/IRQ/context完整上界。组件SRAM156261/RW156233B、
+所选OPEN2736及hook80/freeze80/r1_report112B入口仍独立分账。hook max30/26/31/27us、
+freeze15/17/15/17us为有限有扰动观测，旧3ms源预算4338次超、max6169us不签Host上界。
+24007安全退休/资源0credit2与48完整Host late、97native错误、658回调超差分别保留。
+详relay-phase-trace.md及relay-schedule-hardware-evidence-20261106-r1索引。
