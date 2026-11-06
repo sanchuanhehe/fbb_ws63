@@ -362,6 +362,46 @@ def linked_response_priority(assembly,build,selected=False):
         scope='actual ELF FUNC bounds/selected argument CFG only; model tests mismatch rejection; no whole-kernel policy, WCET or PCM acceptance',full_acceptance=False)
 
 
+def late_sink_schedule_observation(data,relay):
+    """Join bounded late sink stamps to the SAME owner/target/SDU, never nearest.
+
+    relay is the already validated same-input frozen-ring observation. Missing
+    first-four coverage stays UNKNOWN; a matching invalid record is an error.
+    """
+    from service_timing_evidence import receive_budget_observation
+    scope=_row(data,'R1_FAILURE_SCOPE','parent generation irq','PCM')
+    samples=[];errors=[];receive={}
+    try:
+        if not scope or scope['irq'] or relay.get('observation_pass') is not True:
+            raise ValueError('validated owned relay/R1 input required')
+        receive=receive_budget_observation(data,scope['parent'],scope['generation'],late_complete=True)
+        if not receive['observation_pass']:raise ValueError('validated formal-to-sink timing input required')
+        failures=rows(data,'R1_FAILURE_SAMPLE','slot parent generation epoch ordinal kind group due_us deadline_us observed_us length status irq')
+        for frame in receive['records']:
+            if frame['metadata']!=3:continue
+            matches=[r for r in failures if r['parent']==frame['parent'] and r['generation']==frame['generation'] and
+                r['group']&65535==frame['seq'] and r['due_us']==frame['target_us']]
+            item=dict(frame=frame,association='NO_UNIQUE_FROZEN_SAMPLE')
+            if len(matches)==1:
+                failure=matches[0]
+                # Pinned public C enum AUDIO_RX_VALID=0; no reference-chip ABI.
+                if (failure['kind']!=2 or failure['status']!=0 or failure['length']<=0 or failure['irq'] or
+                    not failure['observed_us']<=frame['dispatch_us']):
+                    raise ValueError('matched failure is not a valid retained late frame')
+                windows=[v for v in relay['samples'] if v['slot']==failure['slot'] and v['group']==failure['group']]
+                if len(windows)==1:
+                    item.update(association='EXACT_TARGET_OWNER_AND_SEQUENCE',failure=failure,local_phase_windows=windows[0],
+                        first_failure_to_final_dispatch_us=frame['dispatch_us']-failure['observed_us'],
+                        formal_deviation_us=frame['callback_us']-frame['target_us'],
+                        actual_consume_tardiness_us=frame['consume_enter_us']-frame['due_us'] if frame['consumed'] else None)
+            samples.append(item)
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='Bounded exact owner/target/SDU local join; overlapping windows are not CPU/wake causality, WCET or physical E2E',
+        observation_pass=bool(receive.get('observation_pass')) and not errors,samples=samples,errors=errors,
+        captured=len(samples),joined=sum(s['association']=='EXACT_TARGET_OWNER_AND_SEQUENCE' for s in samples),
+        physical_bound_verified=False,full_acceptance=False)
+
+
 def response_priority_observation(data,version):
     if type(version) is not int or version not in (0,1):raise ValueError('typed response priority revision required')
     policy=_row(data,'RESPONSE_PRIORITY','version host relay irq','CTRL')
@@ -404,6 +444,10 @@ def main():
                 phases=relay_schedule_observation(data,layout,schedule)
                 boards[serial]['relay_schedule']=phases
                 boards[serial]['observation_pass'] &= phases['observation_pass']
+                if b.get('pcm_late_retirement_version',0)==1:
+                    joined=late_sink_schedule_observation(data,phases)
+                    boards[serial]['late_sink_schedule']=joined
+                    boards[serial]['observation_pass'] &= joined['observation_pass']
         result=dict(boards=boards,campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             observation_pass=all(v['observation_pass'] for v in boards.values()),full_acceptance=False)

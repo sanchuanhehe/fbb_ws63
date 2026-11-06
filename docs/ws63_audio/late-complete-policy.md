@@ -405,3 +405,92 @@ version1、每板receipt及原host process起止/所有UART偏移；严格child 
 缺失/重复/提前release/noisy marker、receipt/offset不符和fault hold保留。测试不操作设备。
 该工具里程碑提交后先用已烧录OFF跑正常控制，再以新ON固件重做G301/T305，分别记录
 新采集证据，不复用或覆盖r1结果。M0～M5及所有性能/物理时钟门槛不变。
+
+## 消费见证硬件阶段：50次返回、5个有界晚期样本，仍非总体通过
+
+固件源码提交 `a1fca2dfa042c2be25d4222bf2293f7f309acea3`；采集工具修复
+`06468b178e759b05e017ba8dfbe5eda5c3718eb8` 不改固件。正常证据为ON G305/T301 r1、
+OFF G301/T305 r1、ON G301/T305 r2；中间ON G301 r1因上述失败前缀被拒绝，**排除正常
+汇总**。观察分别100.038、100.049、100.047秒，实际源跨度另列，不能说连续PCM100秒。
+均为48kHz/LE24/mono/1440B/10ms隔离档、原无线与11/25、60ms/100ms、2ms cutoff。
+
+|运行/端点|实际源跨度us|正式RX|实际sink|补零|native错误|push迟到|Host迟派发|v3 sink返回|v3消费样本|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|ON G305 r1|59989781|5956|5951|44|41|4|1|1|1|
+|ON T301 r1|60029627|5921|5917|79|80|0|39|39|2|
+|OFF G301 r1|59988690|5940|5934|60|56|4|0|0|0|
+|OFF T305 r1|60028719|6000|5996|0|0|0|0|0|0|
+|ON G301 r2|59990658|5880|5875|120|117|1|10|10|2|
+|ON T305 r2|60040365|5999|5995|1|1|0|0|0|0|
+
+源跨度为该板本地发送源，RX为该板接收方向，不互作单向分母。descriptor/准入/消费
+窗口有边界差，不能将几列强行相加逐帧归因。50次kept/公开accepted/dispatched/sink
+selected/真实consume returned一致，取消/过期子计数均0；3条正常run的所有副本退休
+分区成立。正常ON T305未触发v3，仍缺其有效正常采集下的该分支见证；被拒绝r1中的
+20次仅保留为失败捕获诊断，不借它补足此边界。预算耗尽、未知query、慢消费/STOP
+竞争本轮仍只有模型覆盖，不以正常退出代替异常验收。
+
+5个v3样本由正式内容校验后的callback捕获，并在实际非补零consume中按parent、gen、
+frame、seq匹配；原metadata的epoch、mapping、grant及实际due分别保留：
+
+|端点/源frame/SDU seq|派发−本地target us|正式callback−target us|consume进入−实际due us|实际due−grant us|completion-before→validated us|
+|---|---:|---:|---:|---:|---:|
+|G305/5229/5243|2086|2423|377|0|58325|
+|T301/101/116|2285|2611|1611|−3|60529|
+|T301/252/267|2293|2603|1070|−1|60926|
+|G301/731/746|2285|2611|994|0|60598|
+|G301/2531/2546|2139|2452|1053|0|60631|
+
+这些消费有正的执行偏差，不能称严格按计划时刻执行。它们的本地差值不等于源生成
+到对端消费，physical_bound_verified仍0；没有LA/跨板校准或模拟音频测试。grant到due
+的−3/−1us单独呈现，不将其叫已测物理漂移，不按实际到达重新锚定，也不移动r1抹掉超差。
+固定有界样本不是50帧逐包时延分布/上界；50次真实回调返回是独立的全体子计数。
+
+3条正常run正式35696=消费35668+STOP后取消28。所有正式内容、重复、乱序、缓冲溢出、
+ISR应用回调错误均0；36010 TX原生装载/安全返回/Host收集相等，仍UNCONFIRMED；公开提交36013中另1过期、2失败在未下交前终结，最终free2、
+queue/inflight/done和公开/原生RX/txpd/buffer均0。8次flash metadata reset/flash exit0、
+无timeout，签名与选定build一致。Host峰按表顺序3604/3796/3604/3432/3432/3432B，
+size8192、overflow0，正常阶段满足≤7KiB工程门槛；并非ROM/IRQ/context/安全异常全路径界。
+
+原控制总判据及runtime-budget三条均失败；ON G301 r2的PHY总观察也保留exit1，原因是
+`r1_matches_rx_target`：identity/窗口首4为SDU15～18，正式R1派发首4为16～19；16～18
+的三个target完全相等，19没有窗口快照。它是**有界观察覆盖缺口**，不是已有证据证明
+19的时间错误或无线丢包，也不能只把“四条全匹配”门槛改成三条让本轮通过。后续应在
+未来固件复用槽按相同业务身份采样，不能扩成无界日志；当前旧结果保持。所有新v3副本
+与消费账、格式/正式CRC样本/资源观察各自报告，不覆盖该失败。
+
+源job超声明3ms次数按表顺序2888/0/2198/96/2734/444，正常ON同G301/T305映射仍高于
+OFF，不能宣称本候选优化了CPU。最大job按表6320/2839/6200/5342/6337/5997us都是有限
+观察，不签Host上界。本地completion-before→消费入口总体57110～62922us，计划消费
+迟到最大2604us，仍不是校准E2E。本轮未改A/R/FT/G/无线/SDU周期或播放期限，不签
+3ms/E0给业务planner，也没有完成0x25/26正常切换或M5交付率/时延。
+
+复用既有kernel/relay冻结窗，通过同parent/gen、16位SDU序号及**完全相同target**，将
+5个v3消费样本与R1失败槽关联，未按邻近脉冲或最近时间猜测。原始首个failure观察与
+query后的派发观察另记；窗可重叠，不求和冒充CPU或唤醒因果。T301/frame101的同一
+SDU有target→timer75us、timer→enqueue1689us、enqueue→Host112us、Host→首failure339us；
+notify-return→wait无完整同票据依据仍UNKNOWN。它支持继续核查relay/Host等待，不能
+据此直接认定关中断、WLAN或某优先级是唯一原因。ad-hoc join初版误写VALID=1而断言
+失败，已按本机头文件的VALID=0纠正，初版保留；未改原始输入或标准状态定义。
+
+原始 `control-late-retire-*` 及 `.selected-timing/` 保存完整UART、严格复位/唯一boot
+选择依据、原判据、命令/退出码和独立JSON；r1拒绝记录未覆盖。汇总为
+`late-retire-hardware-summary-20261106-r1.json`，同帧冻结关联为两ON正常run的
+`.late-frozen-join.json`。统一索引 `late-retire-hardware-evidence-20261106-r2/index.json`，
+提交号另存receipt。当前设备为**隔离ON G301/T305正常停止**：OFF回归后为重做采集再次
+部署了ON；软件构建默认仍OFF，旧对照固件/备份都保留。
+
+下一里程碑：先消除首4身份观察的错位，并审计timer/relay→Host的真实可接入路径，
+在本机ABI/任务与资源约束得到证据后减少重复等待；不重做时隙计算器，不靠扩大队列
+或单改2ms隐藏问题。Host/物理clock可靠界、业务自动初选/正常更新、最终stereo5ms/
+30ms、安全/异常恢复/普通SLE/长测及原M0～M5继续未完成，goal ACTIVE。
+
+上述同帧冻结关联已复用到正式`kernel_context_evidence.py`，仅在paired
+pcm_late_retirement_version=1时增加late_sink_schedule。它重新使用同输入的有效消费时间
+与relay/ring结果，以parent/gen/SDU低16位/exact target匹配；没有首4覆盖时明确UNKNOWN，
+不挑最近时间，匹配到错误status/kind或倒退时间则拒绝。`joined`与`captured`分别报告，
+不能把input可解释当成所有帧都有冻结窗。238项工具测试通过，两正常ON的新增
+`.kernel-context-joined.json`分别关联3/3、2/2样本，旧JSON及原PHY/runtime失败不覆盖。
+本项只读，无新固件、复位或设备操作，正式工具/测试/README随阶段结果纳入Git。
+
+独立冻结前的范围校验首先把公开提交36013误写成原生退休总数并断言失败，原脚本/失败说明留r1。复核TX_OUTCOME与TX_LEDGER后，原生为36010、公开另expired1/failed2，逐层总账成立；这3次不是空口未确认，也不是下交成功，触发路径尚待进一步核查。没有改固件或完成状态让其通过，最终证据索引为r2，r1不计成功冻结。

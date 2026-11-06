@@ -3792,3 +3792,14 @@ Fault-injection hold remains100ms. Campaign uses selected J-Link resets and
 exclusive UART access, but does not flash. Python3/pyserial/OpenOCD and the
 existing authorized pair are required. test_control adds no-device negative
 models; details and the retained failed capture are in late-complete-policy.md.
+
+Bounded late sink / frozen schedule association
+kernel_context_evidence.py RUN adds late_sink_schedule only for declared
+pcm_late_retirement_version=1. It reuses the validated same-input receive-time
+and relay/ring observations, matching parent, generation, SDU low16 and exact
+target; no nearest-time fallback. Missing first-four coverage stays UNKNOWN
+(joined may be smaller than captured); a matching invalid record rejects.
+Overlapping phase windows are not additive CPU/wake-causality/WCET/E2E bounds.
+Read only, stdlib Python plus existing ELF inspection tools; no flash/reset.
+test_kernel_context_evidence covers identity/target/status and invalid-input
+counterexamples. Source models are not hardware timing acceptance.

@@ -1060,3 +1060,10 @@ ON正式/消费23765/23746，OFF23778/23759，native波动与ON更高的源job�
 UNCONFIRMED，资源0credit2；没有新增参考芯片硬件或完整播放算法结论。下一步按
 late-complete-policy.md补有界v3消费关联及本机Host代价证据，不套参考字段单位或用
 3ms/E0条件签业务planner。AUTO正常更新、安全/恢复/SLE/长测及M0～M5仍未完成。
+
+a1fca2df本机v3副本退休/消费验证：50次实际consume返回与5个同身份晚期样本分开报告，
+仍保留原本地cutoff超差和未知物理clock界。参考库的任务分离/释放与通知分离原则没有
+被拿来证明本机播放算法或WCET。新的本机同SDU冻结窗显示timer→enqueue等等待，
+单窗仍非CPU/唤醒因果；ON源job超预算更多的反向证据保留，不移植参考优先级/字段。
+06468b17修未来采集复位边界而非标准线上语义；旧失败不重判。后续继续本机Host接入/
+同身份采样审计，AUTO/正常更新及M0～M5未完成，详late-complete-policy.md和硬件索引。

@@ -101,6 +101,29 @@ class KernelContext(unittest.TestCase):
         with self.assertRaises(ValueError):campaign_profile({'a':b,'b':b})
 
 
+class LateSinkJoin(unittest.TestCase):
+    def test_exact_identity_target_and_valid_status_not_nearest_time(self):
+        from kernel_context_evidence import late_sink_schedule_observation
+        data=(line('R1_FAILURE_SCOPE',parent=7,generation=19,irq=0)+
+            line('R1_FAILURE_SAMPLE',slot=0,parent=7,generation=19,epoch=2,ordinal=0,kind=2,group=65537,
+                due_us=10000,deadline_us=12000,observed_us=12010,length=1440,status=0,irq=0)).encode()
+        frame=dict(metadata=3,parent=7,generation=19,seq=1,target_us=10000,dispatch_us=12100,
+            callback_us=12500,consumed=1,consume_enter_us=61050,due_us=61000)
+        relay=dict(observation_pass=True,samples=[dict(slot=0,group=65537,phases={})])
+        with patch('service_timing_evidence.receive_budget_observation',return_value=dict(observation_pass=True,records=[frame])):
+            r=late_sink_schedule_observation(data,relay);self.assertTrue(r['observation_pass']);self.assertEqual(r['joined'],1)
+            self.assertEqual(r['samples'][0]['actual_consume_tardiness_us'],50);self.assertFalse(r['full_acceptance'])
+            for a,b in [(b'parent=7 generation=19 epoch=',b'parent=8 generation=19 epoch='),
+                        (b'due_us=10000',b'due_us=9999'),(b'group=65537',b'group=65538')]:
+                missing=late_sink_schedule_observation(data.replace(a,b),relay)
+                self.assertTrue(missing['observation_pass']);self.assertEqual(missing['joined'],0)
+            for a,b in [(b'status=0',b'status=2'),(b'kind=2',b'kind=3'),(b'observed_us=12010',b'observed_us=13000')]:
+                self.assertFalse(late_sink_schedule_observation(data.replace(a,b),relay)['observation_pass'])
+            self.assertFalse(late_sink_schedule_observation(data,dict(relay,observation_pass=False))['observation_pass'])
+        with patch('service_timing_evidence.receive_budget_observation',return_value=dict(observation_pass=False)):
+            self.assertFalse(late_sink_schedule_observation(data,relay)['observation_pass'])
+
+
 
 
 def schedule_fixture(clipped=False,empty=False):

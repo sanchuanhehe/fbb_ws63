@@ -1560,3 +1560,10 @@ platform48/endpoint146或144），没有新增帧队列。代码RO另账ON210057
 208075。所选OPEN2736B，clear_receive16、periodic poll128、late_window48、owner query112、
 core rx_poll64B；不是完整峰。267/268模型、233工具/四SDK不能借用上版4004B水位，本候选
 须实际8KiB/≤7KiB门槛重测，ROM/IRQ/安全异常未知；见late-complete-policy.md及软件索引。
+
+2026-11-06 a1fca2df实际正常ON G305/T301、OFF G301/T305、重做ON G301/T305：Host峰
+3604/3796/3604/3432/3432/3432B，size8192、overflow0。≤7KiB只覆盖本候选正常配置/
+OPEN/START/运行/STOP/RELEASE路径，异常/安全/ROM/IRQ/context仍未知。源job最大6337us
+是有限值，仍不签Host界。静态组件SRAM/代码/48B统计ABI见前节；没有新增载荷队列。
+正常36010 TX收集/退休相等；公开接受36013另1过期/2失败未下交、公开副本35696=消费35668+取消28、资源0credit2，不能把
+它们与静态内存或TX空口成功混算。见late-complete-policy.md及late-retire硬件索引。

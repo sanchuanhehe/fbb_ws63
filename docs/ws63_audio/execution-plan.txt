@@ -2343,3 +2343,15 @@ late-complete-policy.md与late-owner-hardware-evidence-20261106-r1。当前OFF G
 及离线分账不改旧4轮PHY结果。SRAM ON+242/OFF+240，所选OPEN2736B，非全栈预算。
 本软件候选未上板，下一步两映射ON逐序号消费见证及OFF回归；source job更多仍待分解，
 不签3ms/E0给planner。详late-complete-policy.md和late-retire软件索引，goal保持ACTIVE。
+
+2026-11-06 a1fca2df副本退休/2+2消费见证已上板：正常ON G305/T301及重做ON G301/T305
+共50个保留迟帧实际consume返回、5个按parent/gen/frame/seq关联的晚期样本；协议超本地
+cutoff仍在，实际播放目标差0/-3/-1us独立报告，未做跨端/LA校准。正常OFF也完成。
+中间ON G301 r1被前PCM的截断FAIL拒绝，保留并排除正常汇总；06468b17只修未来initial
+held-reset边界/receipt，不放宽失败判据，fault hold仍100ms。新正常3run正式35696=
+消费35668+STOP取消28，TX36010原生安全退休/收集相等仍UNCONFIRMED，公开接受36013中另1过期/2失败未下交，资源0credit2。
+正常Host峰3796/8192无overflow，非异常全界。G301 r2原PHY因首4身份15..18与R1组16..19
+覆盖错位仍exit1，三条重叠target相同；不能改门槛凑通过。source job超3ms仍多，未证明
+性能改善。当前隔离ON G301/T305正常静止，默认构建OFF。下一步同身份有界采样及timer/
+relay→Host接入审计，Host/clock proof、AUTO/正常更新与M0～M5保持ACTIVE。详情见
+late-complete-policy.md和late-retire-hardware-evidence-20261106-r2。
