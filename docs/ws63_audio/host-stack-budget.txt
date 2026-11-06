@@ -1387,3 +1387,8 @@ overflow0。ISR成本/栈与ROM完整峰值未测，不能当完整≤7KiB证明
 构造2880不变；实际新数据源路径TX取钟368/RX取钟528/RX投影512B，原生复制112B。
 旧task-clock路径仅用于origin/保护/诊断，不能用于估算新TX/RX。未知跳板/ROM/IRQ上下文
 继续保留，不机械累加Host和ISR或将有限max当上界；详controller-clock-provider.md。
+
+2026-11-06 ca1addcd provider硬件两映射：G305/T301/G301/T305阶段Host size8192、已报告
+peak3400/3620/3588/3588、overflow0，非IRQ/ROM/异常安全全峰值。548个source job超
+旧3ms，G301 max5727us且491次；callback max另记，不混作WCET或相减定位同一帧。
+保留10条晚帧区分Host入场早/晚于target，普通work的批处理前沿继续排查；详provider文档。

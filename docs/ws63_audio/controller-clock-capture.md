@@ -220,3 +220,8 @@ Host各阶段记录size8192、报告时已见peak3400、overflow0；不是所有
 默认OFF的capture2/provider1实现及软件边界见[controller-clock-provider.md](controller-clock-provider.md)。
 它才使TX/RX实际使用副本，明确拒绝旧Host latch fallback；本文件capture1/execute0
 的原始观测、失败与固件结果不改写，不能据接管软件测试追认上轮已救回SDU。
+
+ca1addcd接管版本已完成两板G/T交换：实际TX/RX投影使用副本、全查询可用且CLOCK/
+SELECT拒绝0；正式23780/消费23762，60个Host晚帧及548个超旧3ms job等仍在，原FAIL保留。
+这不是对本文件7b旁观结果的追认，旧6个票据没有跨会话救回证据。精确范围和下一Host
+批处理前沿见controller-clock-provider.md硬件节，当前G301/T305正常静止。

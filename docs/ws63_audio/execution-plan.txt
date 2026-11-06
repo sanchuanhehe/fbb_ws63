@@ -1,3 +1,15 @@
+2026-11-06 ca1addcd原生时钟接管两板交换完成：TX24006/RX23842查询全可用，保留
+实际choice/RX stamp与原生下交一致；CLOCK/SELECT等拒绝0，不再为数据投影请求Host
+读钟，初始origin/构造/2次诊断仍旧路径。正常原生24006安全退休UNCONFIRMED、资源0/
+credit2；正式23780/消费23762、内容/重复/乱序/ISR回调错0，但Host late60、正式回调超
+本地cutoff853、原生RX错158/补零218，原FAIL保留。548个job超旧3ms，G301 max5727us/
+491次，不能平均掩盖；源59.989～60.019s而观察约100s，Host已见峰≤3620/8192非完整界。
+当前G301/T305正常静止，详controller-clock-provider.md及硬件索引。保留晚帧显示7条
+Host入场早于target、3条已晚约1.75ms；普通work先native全poll/取TX完成，再periodic。
+下一步复用due_owned守卫，在批处理前/中核查目标已到的周期队列；独立查迟到入Host/
+timer/relay，不挪r1、不加队列、不用有限max签预算。再业务预算/AUTO正常更新回退、
+多SDU/恢复安全SLE长测；M0～M5、stereo5ms/30ms ACTIVE。
+
 2026-11-06 Controller clock接管软件候选：默认OFF --pcm-controller-clock-use，
 capture2/provider1；TX/RX投影只取准入的原生副本，失败不fallback，初始origin/构造和
 2次诊断仍旧入口。异步pair早于生成/Host的语义独立版本化，保留实际choice/RX身份的
