@@ -181,3 +181,9 @@ receive-budget-timeline.md、late-complete-policy.md。44422e06的TX source flus
 两角色对照见submission-wake-drain.md：区分native错误、Host准入/派发、APP偏差及数字
 消费，原2ms/r1/60ms不变，不以少丢弃改变原判据。保留有限结果/clock未知，无端到端
 校准、标准容差或AUTO保证的新声明，原M0～M5及新业务目标仍ACTIVE。
+
+2026-11-07 同post进一步接续见host-post-history.md：复用本时间合同/v2完成起算/v3预算，
+默认OFF的有界marker历史已完成两角色有限观察。唯一T305 seq746本地target→失败2008us
+分解为timer1413+bridge184+enqueue96+Host315；旧长post未重现，不据此优化或放宽2ms。
+原生RX318错、正式23683、consume23665/STOP18及TX24008安全退休UNCONFIRMED独立，
+原FAIL保留。Host/clock可靠界、外部E2E、AUTO及正常更新等仍未完成，goal继续ACTIVE。

@@ -2404,3 +2404,15 @@ OPEN2752B，非完整峰值。先本地软件提交，再G301/T305及交换测�
 内核区间定位实际工作/等待后优化，不先改优先级或门槛。详host-post-history.md及
 host-history-evidence-20261107-r1。Host/clock证明、planner正常初选/更新/在途切换及
 M0～M5、安全/恢复/SLE/长测/最终stereo5ms/30ms继续ACTIVE，未新宣称时延或支持能力。
+
+2026-11-07 6f7ac2d6 same-post候选两角色各约60秒源/100秒观察完成，正常资源0credit2，
+24008 native提交/装载/安全退休/收集均相等且UNCONFIRMED。正式23683=consume23665+
+STOP取消18；内容/重复/乱序/overflow/ISR应用回调计数0，Host峰3448/8192无overflow。
+318 native错误、1周期Host迟、245 APP超2ms及317补零分别报告，原control/runtime FAIL。
+唯一T305 seq746同post入口→失败315us(前缀未知23+entry-held-due292)，同due分解
+1413timer迟+184fire→enqueue+96enqueue→Host+315=2008us；v3正式且消费返回仍保留
+协议超差。其它三端未触发，不证明旧3.5～4ms长post已修复，不做性能因果/默认提升。
+本次T305也见8008/a000，旧单向分布只限当时两轮；硬件语义/坏帧实际发送者UNKNOWN。
+源job超3ms仍多，Host/clock上界、LA/E2E、AUTO/正常更新/在途切换、安全/恢复/SLE/长测
+及M0～M5/最终stereo5ms/30ms继续ACTIVE。详host-post-history.md及host-history-hardware-
+evidence-20261107-r1。当前6f7ac2d6 G305/node1、T301/node2，源及正常捕获已结束。

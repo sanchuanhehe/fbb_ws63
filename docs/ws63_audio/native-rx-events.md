@@ -469,3 +469,12 @@ kernel观察通过仅为各自scope。calibrated消费verified仍0、physical_bo
 post进入→退出，均包含抢占和同post其它工作；SOURCE_POST_SCOPE才另分生成/提交/flush。
 不得把overrun直接命名为PCM生成CPU耗时，亦不能把各阶段不同帧的最大值相加当峰值。
 这些声明值仍不构成真实Host上界，需按同一帧/同post实测后再决定优化及planner输入。
+
+2026-11-07 后续反例补充：6f7ac2d6 same-post observer两角色运行又记录318错误，签名
+8001:131/8008:175/a000:11/a006:1，全部已表示且无spill/saturation/missing-DONE。
+G301轮的T305也出现8008:84/a000:2，G305轮G305另有8008:6/a000:1。因此上文502efc92
+两轮中非bit0只见于配置305→301，**只描述当时有限结果**，不能推广为固定方向故障。
+本次没有把RX位名映射到TX flush、CRC/MIC或断言错误实际发射者；根因仍未知。
+本轮正式内容/Host迟到/消费/退休分别记录，不能用318错误强行解释317补零或全部差额。
+精确版本、角色、日志、逐端分布及原FAIL见host-post-history.md硬件节、
+artifacts/ws63-audio/host-history-hardware-summary-20261107-r1.json和对应hardware-evidence。

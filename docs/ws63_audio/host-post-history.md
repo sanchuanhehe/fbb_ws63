@@ -82,3 +82,71 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/host-hist
 分别核对正式有效PCM、协议偏差/原因、数字消费/补零、TX安全退休/credit/资源。观察窗口
 不作持续源时长。既有OFF只作历史上下文，不据单次前后变化宣称性能因果。
 无新LA/E2E误差界或安全/恢复/SLE/长测验收，goal保持ACTIVE。
+
+## 6f7ac2d6 两角色硬件观察
+
+软件提交后先G301/T305、再G305/T301，两对应用烧录/nRESET共4次均exit0，镜像及package
+哈希匹配以上ON r2清单；未独立回读Flash。每端源配置60s，完整观察100.014403/100.070645s。
+未改无线/PCM/r1/2ms/60ms策略或操作GPIO/音频外设，TX flush保持OFF。
+
+| 轮次/接收端 | 实际源首末跨度us | 正式有效RX | 实际消费 | 补零 | native错误 | Host迟派发 | late push | Host峰/8192B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| G301轮/301 | 59988860 | 5918 | 5913 | 82 | 81 | 0 | 0 | 3448 |
+| G301轮/305 | 60028892 | 5913 | 5909 | 87 | 87 | 1 | 0 | 3448 |
+| G305轮/305 | 59990055 | 5943 | 5938 | 57 | 58 | 0 | 0 | 3448 |
+| G305轮/301 | 60030389 | 5909 | 5905 | 91 | 92 | 0 | 0 | 3448 |
+
+源跨度是该本板真实生成完成首末之差，不是观察窗口，亦不独立证明其间完全连续。
+正式23683＝实际consume返回23665＋STOP后取消18，消费后过期0；内容bad、duplicate、
+reorder、队列overflow和ISR应用回调计数0。零填充317不计收到/成功消费。APP回调相对条件
+target超2ms总245，分别51/37/107/50；它与周期决策Host迟到1的边界不同，不能互相替代。
+
+公开TX24008＝native提交/装载/安全退休/Host取回24008，全部UNCONFIRMED，没有将其
+改称空口ACK成功。本轮无公开接受但未下交结果；不撤销旧CLOCK STALE等独立失败。
+正常STOP/RELEASE及TERM/ACK后，所列公开/原生TX/RX、在途/DONE、关联、TXPD/buffer
+和队列归零、credit2，阶段栈overflow0且峰3448；仅本轮正常路径，非异常/全栈上界。
+原两轮control及runtime-budget仍FAIL/exit1，观察器/账完整不能抵消原失败。
+
+### 唯一触发的同post期限现场
+
+T305，parent1/stream1/epoch1/ordinal0、group/seq746，Host post2668。协议本地target
+13826783us，cutoff13828783us，首次失败观察13828791us：相对target晚2008us。
+恰好同due的timer fire为13828196，enqueue13828380，Host入口13828476。
+四段1413＋184＋96＋315＝2008us，未把enqueue_end0伪装成已返回的排队时长。
+
+阶段历史完整且无截短/marker错。Host入口至首marker23us保留未知，stage1(entry held-due)
+至失败292us，合计315us；后者包括IRQ/抢占/观测，不是callee纯CPU。原生未到/Host派发
+在同一计数中仍独立。该帧通过v3剩余预算正式交付并实际consume返回，协议超差仍保留：
+完成区间13822736～13822779、最终派发13828862、正式callback13829413、播放计划
+13881849、sink入口13882799、校验后13883010us。计划→入口迟950us，不宣称精确播放；
+这些接收端时间不能与对端未校准TCXO直接相减成E2E。
+
+精确kernel join在target→fire的1413us中，pre-switch stamp所选Host tid15区间979us、
+bt tid6区间434us；并非纯任务CPU、IRQ关闭长度或timer根因证明。Host→failure的315us
+均选中Host，但仍包含IRQ/context/observer。failure→snapshot961us在首次失败之后，不能
+加到之前的2008us原因分解，也不能当新增history复制成本。copy完整硬件开销界仍未知。
+
+其它三端无R1失败，只是未触发。原502efc92的T305两条3.5～4ms同post前段本轮没有重现；
+新记录不能反推出它们已解决。source job超声明3ms仍1751/204/3780/201次，有限最大
+6304/5517/6101/6687us；job包括绝对due等待、其它Host工作和抢占，不是PCM计算时长。
+Host迟到减少与native/APP指标变化均未作交替因果性能结论，不提升默认策略或证明planner
+输入H/E有效。本轮不据低失败次数改优先级、r1、2ms、缓存或调度。
+
+### RX新证据与未完成项
+
+318个错误签名完整分为8001:131、8008:175、a000:11、a006:1，spill/saturated/missing-DONE0。
+其中T305也有8008/a000；因此前两轮“非bit0只在配置305→301”限当时观察，不能推广为
+固定物理链路/板卡故障。签名不是CRC/MIC/flush语义，a006的硬件含义仍UNKNOWN。
+RX错误描述符318、补零317、正式回调与STOP尾部的单位/窗口不同，不机械一对一归因。
+没有因此证明实际坏帧发送者，亦不将错误增加归因history或外部干扰。
+
+原始两目录control-host-history-g301-20261107-r1、control-host-history-g305-20261107-r1，
+同名phy/runtime-budget/kernel-context及selected-timing保留原raw、严格boot选择、旧判据。
+独立host-history-hardware-summary-20261107-r1.json和frontier列全量账、唯一失败及同序号
+消费见证；hardware-evidence的proof/index/verification/commit-receipt冻结源码、固件、命令
+和哈希。这里没有新外部LA测量/物理误差界，不能判100ms/30ms端到端指标通过。
+
+继续顺序：复用同post记录定位旧长区间的复现条件，结合timer实际服务/IRQ返回边界，
+查有证据的等待与重复排队；原生RX错误独立排障。随后软件启停/异常回收/自动恢复、
+正常协商更新与旧/新轴在途过渡，并回到业务初选。未取得可靠Host/clock界前继续保留
+UNKNOWN和具体拒绝，不制造SERVICE证明。M0～M5、安全/SLE/长测及最终业务目标仍ACTIVE。
