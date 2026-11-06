@@ -11,6 +11,10 @@
 static uint16_t test_sdu=320;
 static uint32_t test_period=10000;
 static uint64_t now=1000;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+static uint64_t guard_delay[4];
+static unsigned guard_clock_reads,guard_clock_fault,guard_fault_after_control;
+#endif
 static uint64_t parent_capture_delay,parent_reference_future,translated_us;
 static int project_parent_time,refresh_parent_time;
 static long tid=15;
@@ -58,12 +62,23 @@ audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,audio_
     return rx_clock_result;
 }
 audio_result ws63_native_iob_sync_status(uint16_t h,uint32_t g,ws63_iob_sync_status *out)
-{ assert(!irq && h==3 && out);*out=radio_status;out->generation=g;return AUDIO_OK; }
+{
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    now+=guard_delay[3];
+#endif
+    assert(!irq && h==3 && out);*out=radio_status;out->generation=g;return AUDIO_OK;
+}
 static int tx_paused,tx_inflight,tx_done;
 static ws63_native_tx_result test_returns[WS63_TX_CREDITS+1];
 static unsigned test_return_count,test_return_cursor;
 static unsigned tx_delivered;
-uint64_t uapi_tcxo_get_us(void) { return now; }
+uint64_t uapi_tcxo_get_us(void) {
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    ++guard_clock_reads;
+    if(guard_clock_fault){unsigned f=guard_clock_fault;guard_clock_fault=0;return f==1?0:now-1;}
+#endif
+    return now;
+}
 int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
 int ws63_native_llcp_parent_alive(uint16_t a,uint32_t g) { assert(a==0 && g);return parent_alive; }
@@ -84,7 +99,12 @@ void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out));
 #ifdef WS63_AUDIO_PCM_SECURE
 static audio_result secure_result;
 audio_result ws63_native_iob_secure(uint16_t h,uint32_t generation)
-{ assert(!irq && tid==15 && h==3 && generation);return secure_result; }
+{
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    now+=guard_delay[2];
+#endif
+    assert(h==3 && generation && !irq && tid==15);return secure_result;
+}
 #endif
 #ifndef WS63_TEST_PARAMETER_LLCP
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
@@ -131,9 +151,17 @@ static uint64_t completion_delay;
 static void (*ordinary_hook)(ws63_native_channel *);
 #endif
 audio_result ws63_native_iob_terminal(uint16_t handle,uint32_t generation,uint8_t *out)
-{ assert(handle==3 && generation);*out=test_terminal;return test_terminal_result; }
+{ assert(handle==3 && generation);
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    now+=guard_delay[1];
+#endif
+    *out=test_terminal;return test_terminal_result; }
 audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
-{ ++control_polls;return model_native_poll(c); }
+{ ++control_polls;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    now+=guard_delay[0];guard_clock_fault=guard_fault_after_control;guard_fault_after_control=0;
+#endif
+    return model_native_poll(c); }
 #endif
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
@@ -221,6 +249,9 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
     completion_delay=0;ordinary_hook=NULL;
 #endif
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    memset(guard_delay,0,sizeof(guard_delay));guard_clock_reads=guard_clock_fault=guard_fault_after_control=0;
 #endif
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};

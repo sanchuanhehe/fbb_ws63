@@ -2201,3 +2201,8 @@ due-service.md与due-entry两份冻结证据。下一步完整IRQ/FIFO响应及�
 静态ABI另存，未加kernel运行探针。再接真实业务query/capability/peer/security/resource
 一致快照与IOB正常更新，M0～M5、AUTO、stereo5ms/30ms均未完成。详radio-slot-budget.md
 及radio-resolve-hardware-evidence-20261105-r1。当前G305/T301正常静止。
+
+2026-11-06 接续：72d5e082独立修复held-RX在失步接收器未初始化时提前STATE，
+RED/GREEN主机证据见held-rx-reacquisition.md，未作硬件恢复验收。下一隔离小里程碑
+为due-guard-trace.md的6段同Host guard时间证据，保持2ms/播放/无线/credit策略。
+不得用观察改判或替代当前业务planner的UNKNOWN Host/物理时钟预算；测得最大值非上界。

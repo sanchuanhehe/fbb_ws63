@@ -3610,3 +3610,32 @@ actual identity entrypoints; target ELF also checks cold and live branches.
 Build/models/offline tools do not operate devices. serial_flash DOES flash/
 reset; control_campaign DOES reset/run. Commands, lifecycle and boundaries:
 docs/ws63_audio/crypto-identity-cache.md.
+
+Owning-Host due-guard timing (default OFF, version1)
+--------------------------------------------------
+build_audio.py --pcm-due-guard-trace requires --pcm-host-stages,
+--pcm-r1-failures and --pcm-due-priority (and their existing dependencies).
+It adds six TCXO boundaries only to an eligible, already-due held-RX guard:
+after initial admission/query; after native control; after terminal query;
+after security; after radio/parent gates; after periodic dispatch/callbacks.
+The first boundary reuses the existing clock; the other five add one bounded
+read each. IRQ/preemption, observer cost and callbacks remain in wall times.
+No tolerance, r1, wireless, PCM, playout, credit or security gate is changed.
+
+Quiet DUE_GUARD_SCOPE/R1_DUE_GUARD records retain at most the original first4
+R1 failures, not every invocation. No hot printing, allocation or extra queue.
+Clock/overflow errors remain visible. Missing, partial, older or differently
+bracketed failures remain UNKNOWN, never matched by nearest time. Metadata is
+strictly paired as pcm_due_guard_trace_version=1; undeclared rows are rejected.
+
+due_guard_evidence.py is reused by wake_budget_evidence.py RUN --phy PHY_JSON;
+it consumes existing selected-boot logs and emits separate guard observations.
+It does not change old R1 verdicts or confer RF/E2E/steady-state acceptance.
+Dependencies: Python3, existing build/analysis tools; SDK build requires vendor
+compiler. test_due_guard_evidence.py supplies malformed/clock/ownership counter-
+examples; test_due_guard_trace.c links the real service/assembler with modeled
+device boundaries and retains legacy safety/STOP cases. Run test_host.py NEW
+--sanitize and the corresponding Python unittest. All analysis/model commands
+only write local evidence; build_audio.py builds but never operates hardware.
+serial_flash.py/control_campaign.py are separate authorized device operations.
+See docs/ws63_audio/due-guard-trace.md and held-rx-reacquisition.md for limits.

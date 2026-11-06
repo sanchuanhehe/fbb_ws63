@@ -162,6 +162,7 @@ def main():
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_crypto_identity_cache_version':m.get('pcm_crypto_identity_cache_version',0),
+                      'pcm_due_guard_trace_version':m.get('pcm_due_guard_trace_version',0),
                       'pcm_psk4m_experiment':m.get('pcm_psk4m_experiment',False),
                       'pcm_1440_pool_experiment':m.get('pcm_1440_pool_experiment',False),
                       'pcm_1440_session_experiment':m.get('pcm_1440_session_experiment',False),

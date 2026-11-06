@@ -1808,6 +1808,20 @@ foreach(cache_case normal wrong_G wrong_T)
     add_test(NAME crypto_identity_${cache_case}_model COMMAND ${cache_target})
 endforeach()
 
+add_executable(test_due_guard_trace tests/test_due_guard_trace.c platform/ws63_service_channel.c platform/ws63_service_timing.c platform/ws63_radio_planner.c)
+target_include_directories(test_due_guard_trace PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_due_guard_trace PRIVATE ${pcm1440_definitions} WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_DUE_PRIORITY=1 WS63_AUDIO_PCM_CHANNEL_DUE=1
+    WS63_AUDIO_PCM_DUE_GUARD_TRACE=1 WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=1)
+target_link_libraries(test_due_guard_trace PRIVATE ws63_audio_service_timing_test_core)
+target_compile_options(test_due_guard_trace PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_due_guard_trace PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_due_guard_trace PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME service_due_guard_trace_model COMMAND test_due_guard_trace)
+
 # A stopped periodic receiver belongs to ordinary loss/reacquisition handling.
 # Combine previously separate R1/source and held-RX checkpoints in one model.
 add_executable(test_service_r1_channel_due tests/test_service_timing.c platform/ws63_service_channel.c platform/ws63_service_timing.c platform/ws63_radio_planner.c)

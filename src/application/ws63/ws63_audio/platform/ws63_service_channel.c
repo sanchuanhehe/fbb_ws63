@@ -54,6 +54,9 @@ static __attribute__((noinline)) void receive_failures(ws63_service_channel *s)
         /* Both snapshots share ONE IRQ-exclusion interval. The TCXO capture
          * occurs after the failure/callback; keep that observation gap. */
         unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+        if(s->due_guard.current.active)p->due_guard=s->due_guard.current;
+#endif
         p->timer_result=ws63_native_deadline_snapshot(&p->timer);
         p->host_result=ws63_native_work_snapshot(&p->host);
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
@@ -1029,46 +1032,92 @@ audio_result ws63_service_channel_poll(ws63_service_channel *s)
     s->busy=1;audio_result r=work(s);s->busy=0;return r;
 }
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+static __attribute__((noinline)) void due_guard_begin(ws63_due_guard_trace *t,uint64_t now)
+{
+    if(t->started==UINT32_MAX){t->saturated=1;return;}
+    ++t->started;
+    t->current=(ws63_due_guard_sample){.phase_us={now},.serial=t->started,.steps=1,.active=1};
+}
+static __attribute__((noinline)) void due_guard_stamp(ws63_due_guard_trace *t)
+{
+    ws63_due_guard_sample *p=&t->current;
+    if(!p->active || p->clock_error || !p->steps || p->steps>=6)return;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now<p->phase_us[p->steps-1]) {
+        p->clock_error=1;
+        if(t->clock_errors!=UINT32_MAX)++t->clock_errors;else t->saturated=1;
+        return; /* observer failure never changes a protocol result */
+    }
+    p->phase_us[p->steps++]=now;
+}
+#endif
 static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,uint32_t generation
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
     ,ws63_due_priority_stats *counts
 #endif
 )
 {
-    if(generation!=s->stream_generation)return AUDIO_E_STALE;
-    if(s->fault || s->closing)return s->fault?s->fault:AUDIO_E_BUSY;
-    audio_result gated=receive_admission(s);if(gated!=AUDIO_OK)return gated;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+#define DUE_RETURN(value) do { audio_result due_result=(value);s->due_guard.current.active=0;return due_result; } while(0)
+    s->due_guard.current.active=0;
+#else
+#define DUE_RETURN(value) return (value)
+#endif
+    if(generation!=s->stream_generation)DUE_RETURN(AUDIO_E_STALE);
+    if(s->fault || s->closing)DUE_RETURN(s->fault?s->fault:AUDIO_E_BUSY);
+    audio_result gated=receive_admission(s);if(gated!=AUDIO_OK)DUE_RETURN(gated);
     if(!s->ready || !s->receiving || s->local_receive_closed || !s->media_enabled || !s->rx.initialized || !s->rx.timed ||
        s->working || s->owner->queued || s->owner->inflight || !s->owner->active)
-        return AUDIO_E_BUSY;
-    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return fail(s,AUDIO_E_STATE);
+        DUE_RETURN(AUDIO_E_BUSY);
+    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))DUE_RETURN(fail(s,AUDIO_E_STATE));
     uint64_t due=0;audio_result r=audio_periodic_next_delivery(&s->rx,&due);
-    if(r!=AUDIO_OK)return r;
+    if(r!=AUDIO_OK)DUE_RETURN(r);
     uint64_t now=uapi_tcxo_get_us();
-    if(!now)return fail(s,AUDIO_E_DATA);
-    if(now<due)return AUDIO_E_BUSY;
+    if(!now)DUE_RETURN(fail(s,AUDIO_E_DATA));
+    if(now<due)DUE_RETURN(AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_begin(&s->due_guard,now);
+#endif
     r=ws63_native_channel_poll_control(&s->native);
-    if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fail(s,r);
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_stamp(&s->due_guard);
+#endif
+    if(r!=AUDIO_OK)DUE_RETURN(r==AUDIO_E_BUSY?r:fail(s,r));
     if(s->native.native_retired || s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested)
-        return AUDIO_E_BUSY;
+        DUE_RETURN(AUDIO_E_BUSY);
     uint8_t terminal=0;r=ws63_native_iob_terminal(s->native.handle,s->generation,&terminal);
-    if(r!=AUDIO_OK)return fail(s,r);
-    if(terminal)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_stamp(&s->due_guard);
+#endif
+    if(r!=AUDIO_OK)DUE_RETURN(fail(s,r));
+    if(terminal)DUE_RETURN(AUDIO_E_BUSY);
 #ifdef WS63_AUDIO_PCM_SECURE
     r=ws63_native_iob_secure(s->native.handle,s->generation);
-    if(r!=AUDIO_OK)return fail(s,r);
 #endif
-    r=radio_poll(s);if(r!=AUDIO_OK)return r;
-    if(s->radio_lost || !s->receiving || !s->rx.initialized)return AUDIO_E_BUSY;
-    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))return fail(s,AUDIO_E_STATE);
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_stamp(&s->due_guard);
+#endif
+#ifdef WS63_AUDIO_PCM_SECURE
+    if(r!=AUDIO_OK)DUE_RETURN(fail(s,r));
+#endif
+    r=radio_poll(s);if(r!=AUDIO_OK)DUE_RETURN(r);
+    if(s->radio_lost || !s->receiving || !s->rx.initialized)DUE_RETURN(AUDIO_E_BUSY);
+    if(!ws63_native_llcp_parent_alive(s->acb,s->generation))DUE_RETURN(fail(s,AUDIO_E_STATE));
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
 #define DUE_COUNT(field) counts->field
 #else
 #define DUE_COUNT(field) s->due_priority.field
 #endif
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_stamp(&s->due_guard);
+#endif
     ++DUE_COUNT(runs);
     uint32_t delivered=s->rx.stats.delivered,late=s->rx.timing.late,incomplete=s->rx.timing.incomplete;
     r=audio_periodic_poll_timed(&s->rx); /* actual current clock and unchanged deadline */
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    due_guard_stamp(&s->due_guard);
+#endif
     DUE_COUNT(delivered)+=s->rx.stats.delivered-delivered;
     DUE_COUNT(late)+=s->rx.timing.late-late;
     DUE_COUNT(incomplete)+=s->rx.timing.incomplete-incomplete;
@@ -1076,7 +1125,8 @@ static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     receive_failures(s);
 #endif
-    return r==AUDIO_OK?r:fail(s,r);
+    DUE_RETURN(r==AUDIO_OK?r:fail(s,r));
+#undef DUE_RETURN
 }
 audio_result ws63_service_channel_poll_due(ws63_service_channel *s,uint32_t generation)
 {

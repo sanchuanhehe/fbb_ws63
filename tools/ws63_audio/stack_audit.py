@@ -226,12 +226,18 @@ def due_service_paths(rows):
             label+'_terminal_guard':urgent+['ws63_native_iob_terminal'],
             label+'_native_control_frontier':urgent+['ws63_native_channel_poll_control'],
             label+'_public_poll_frontier':prefix+['audio_ws63_host_poll','audio_poll']}
+        for observer in ('due_guard_begin','due_guard_stamp'):
+            if observer in available:candidates[label+'_'+observer]=urgent+[observer]
         if label=='after_source':candidates.update(
             after_source_rearm=[root,'arm_stream_deadline','ws63_native_deadline_at'],
             after_source_cancel=[root,'ws63_native_deadline_cancel'])
         for name,path in candidates.items():
             if all(n in available for n in path):result[name]=path_evidence(rows,path)
     if 'channel_due_checkpoint' in available:
+        for observer in ('due_guard_begin','due_guard_stamp'):
+            if observer in available:
+                result['channel_checkpoint_'+observer]=path_evidence(rows,
+                    ['ws63_service_channel_poll','work','channel_due_checkpoint','due_owned',observer])
         prefix=['ws63_service_channel_poll','work','channel_due_checkpoint']
         for name,tail in {
             'delivery':['due_owned','audio_periodic_poll_timed'],

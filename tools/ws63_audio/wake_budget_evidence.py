@@ -971,6 +971,13 @@ def main():
                 failure=r1_failure_observation(data,child['generation'],stream['generation'])
                 boards[serial]['r1_failures']=failure
                 boards[serial]['observation_pass'] &= failure['observation_pass']
+            if b.get('pcm_due_guard_trace_version',0)==1:
+                from due_guard_evidence import due_guard_observation
+                guard=due_guard_observation(data,child['generation'],stream['generation'])
+                boards[serial]['due_guard']=guard
+                boards[serial]['observation_pass'] &= guard['observation_pass']
+            elif any(tag in data for tag in (b'[AUDIOPCM] DUE_GUARD_SCOPE ',b'[AUDIOPCM] R1_DUE_GUARD ')):
+                raise ValueError('undeclared due guard trace records')
             if b.get('pcm_host_stage_version',0)==1:
                 host_stages=host_stage_observation(data,child['generation'],stream['generation'])
                 boards[serial]['host_stages']=host_stages

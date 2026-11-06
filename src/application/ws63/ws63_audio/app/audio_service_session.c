@@ -799,6 +799,10 @@ static __attribute__((noinline)) void schedule_report(void)
 static __attribute__((noinline)) void r1_failure_report(void)
 {
     const ws63_r1_failure_trace *t=&channel.r1_failures;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    osal_printk("[AUDIOPCM] DUE_GUARD_SCOPE version=1 parent=%u generation=%u started=%u clock_errors=%u saturated=%u phases=6 scope=owned-held-rx-wall-boundaries irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.due_guard.started,channel.due_guard.clock_errors,channel.due_guard.saturated);
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     osal_printk("[AUDIOPCM] HOST_STAGE_POLICY version=1 sites=22 scope=current-owned-post-last-boundary irq=0\r\n");
 #endif
@@ -822,6 +826,13 @@ static __attribute__((noinline)) void r1_failure_report(void)
             f->projection.protocol_tick,f->projection.protocol_fine_us,
             (unsigned long long)f->projection.earliest_us,(unsigned long long)f->projection.latest_us,
             f->projection.mapping_sequence,f->projection.schedule_epoch);
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+        const ws63_due_guard_sample *g=&p->due_guard;
+        osal_printk("[AUDIOPCM] R1_DUE_GUARD version=1 slot=%u serial=%u steps=%u active=%u clock_error=%u p1=%llu p2=%llu p3=%llu p4=%llu p5=%llu p6=%llu irq=0\r\n",
+            i,g->serial,g->steps,g->active,g->clock_error,(unsigned long long)g->phase_us[0],
+            (unsigned long long)g->phase_us[1],(unsigned long long)g->phase_us[2],(unsigned long long)g->phase_us[3],
+            (unsigned long long)g->phase_us[4],(unsigned long long)g->phase_us[5]);
+#endif
         const ws63_host_snapshot *h=&p->host;
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
         osal_printk("[AUDIOPCM] R1_HOST_STAGE version=1 slot=%u post=%u stage=%u begin_us=%llu marks=%u errors=%u irq=0\r\n",

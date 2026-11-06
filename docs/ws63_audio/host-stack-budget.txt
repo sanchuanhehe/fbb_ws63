@@ -1449,3 +1449,12 @@ OPEN选定2736不变，live入口64、installed_identity叶函数16、旧identit
 488个source job超旧3ms、max5618us仍不签Host时限；cache命中93953不等于耗时上界。
 所选正常轮资源0/credit2，复位前错误前缀保留但不算故障恢复完成；详cache文档硬件节
 及crypto-cache-hardware-evidence-20261106-r1，安全/恢复/SLE/长测保持未完成。
+
+2026-11-06 due-guard-trace隔离观测（接续72d5e082）：真实FUNC入口
+due_owned64B、due_guard_begin32B、due_guard_stamp16B、receive_failures48B。
+begin/stamp/periodic按实际分支顺序，不能机械全相加；所选OPEN仍2736B，
+静态组件SRAM输入153149/RW153121B（+336B），code/RO203433/203561另账。
+最终两节点审计：artifacts/ws63-audio/stack-due-guard-node1-20261106-r3、
+stack-due-guard-node2-20261106-r1。新增guard helper路径与原guard调用并列；
+完整ROM/IRQ/异常峰值仍未知。软件259/260模型不替代新固件实际水位。
+详见due-guard-trace.md；烧录前尚未用本候选验证8KiB/≤7KiB工程门槛。

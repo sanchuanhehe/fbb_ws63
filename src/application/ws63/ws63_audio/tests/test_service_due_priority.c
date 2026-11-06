@@ -3,6 +3,9 @@
 #define main legacy_timing_main
 #include "test_service_timing.c"
 #undef main
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+#define main due_priority_main
+#endif
 #include "audio_internal.h"
 static ws63_service_channel channel;
 static audio_as_owner owner;
@@ -234,3 +237,7 @@ int main(void)
 #endif
     puts("Held RX before unrelated queue work: MODEL ONLY; guards/deadline/normal later drain preserved");return 0;
 }
+
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+#undef main
+#endif

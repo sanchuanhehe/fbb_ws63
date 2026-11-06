@@ -17,6 +17,21 @@ typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #endif
+#if defined(WS63_AUDIO_PCM_DUE_GUARD_TRACE) && (!defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_AUDIO_PCM_DUE_PRIORITY))
+#error Due guard trace requires owned R1 snapshots, Host stages and held-RX guards
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+/* One owning-Host invocation, six monotonic local TCXO boundaries. No PCM,
+ * pointers or clock conversion; frozen only while this invocation is active. */
+typedef struct {
+    uint64_t phase_us[6];
+    uint32_t serial,steps,active,clock_error;
+} ws63_due_guard_sample;
+typedef struct {
+    ws63_due_guard_sample current;
+    uint32_t started,clock_errors,saturated;
+} ws63_due_guard_trace;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 #include "ws63_native_work.h"
 #include "ws63_native_deadline.h"
@@ -26,6 +41,9 @@ typedef struct {
     ws63_deadline_snapshot timer;
     uint32_t parent,generation,epoch,ordinal;
     audio_result host_result,timer_result;
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    ws63_due_guard_sample due_guard;
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
     uint32_t schedule_handle;
     audio_result schedule_result;
@@ -107,6 +125,9 @@ typedef struct {
     /* Parent-owner lifetime, across safe RX epoch resets; raw first4 failures,
      * all subsequent failure counts. No payload/native references. */
     ws63_r1_failure_trace r1_failures;
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
+    ws63_due_guard_trace due_guard; /* parent-owner lifetime, not stream reset */
 #endif
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;
