@@ -166,4 +166,25 @@ def main():
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 
 
+
+def identity_cache_observation(data):
+    """Owner-lifetime memoization only: a hit is NOT security/air success."""
+    r=_row(data,'CRYPTO_IDENTITY_CACHE','version result generation epoch installed hits misses rejected clears irq')
+    c=_row(data,'CHILD_CRYPTO_RETIRED','result generation epoch installed retired task_checks isr_checks live_failures saturated irq')
+    checks=dict(single_records=bool(r and c),owner=False,bounded=False,partition=False,retirement=False)
+    if r and c:
+        checks['owner']=(r['version']==1 and r['result']==c['result']==r['irq']==c['irq']==0 and
+            0<r['generation']==c['generation']<2**32 and 0<r['epoch']==c['epoch']<2**32 and
+            r.get('scope')=='owner-lifetime-identity-not-security-or-air-result')
+        checks['bounded']=(all(0<=r[k]<2**32 for k in ('installed','hits','misses','rejected','clears')) and
+            all(0<=c[k]<2**32 for k in ('installed','retired','task_checks','isr_checks','live_failures')) and c['saturated']==0)
+        checks['partition']=(r['hits']+r['misses']+r['rejected']==c['task_checks']+c['isr_checks'])
+        # Failed partial installs may publish then erase the identity while the
+        # original installed counter stays zero. Do not turn this into success.
+        checks['retirement']=(c['installed']<=r['installed'] and c['retired']<=r['clears']<=r['installed'])
+    return dict(scope='quiet same-parent cache use/erasure ledger, not measured duration, successful security checks or PCM delivery',
+        records=dict(cache=r,live=c),checks=checks,observation_pass=all(checks.values()),
+        normal_hit_only=bool(all(checks.values()) and r['hits']>0 and r['misses']==r['rejected']==c['live_failures']==0),
+        full_acceptance=False,physical_bound_verified=False)
+
 if __name__=='__main__':raise SystemExit(main())

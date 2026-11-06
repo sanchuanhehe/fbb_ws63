@@ -1435,3 +1435,10 @@ HOST_STACK peak3416/3476/3416/3416，size8192、overflow0；阶段行含正常�
 静态组件152753/RW152725、OPEN所选2736仍独立，不能用硬件水位替代静态调用边核查。
 561个source job超旧3ms、max5562us，未签Host时限上界或AUTO预算。详阶段文档硬件节
 及host-stages-hardware-evidence-20261106-r1，资源0/credit2不覆盖异常恢复/1000轮/长测。
+
+2026-11-06 crypto identity cache软件候选：组件SRAM输入152813/RW152785B，较阶段版
++60B（private owner+40、quiet observation+20），code/RO202773/202901B另账。
+OPEN选定2736不变，live入口64、installed_identity叶函数16、旧identity32B分支分账；
+不能机械相加成完整峰值，ROM/IRQ/context及全部安全异常路径仍不完整。257/258模型、
+218工具和四SDK/OFF字节等价是软件证据，新镜像尚未硬件测栈；8KiB/≤7KiB工程门槛
+保持，详crypto-identity-cache.md及软件索引。

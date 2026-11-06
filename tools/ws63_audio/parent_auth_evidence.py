@@ -384,3 +384,52 @@ def linked_secure_pcm(disassembly,build=None):
     if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
     return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
             'checks':checks,'channel_paths':paths,'full_acceptance':False}
+
+
+def linked_identity_cache(assembly,build):
+    """Actual FUNC boundaries, preserving cold validation and live checks."""
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites,_reachable
+    names=('installed_identity','ws63_parent_crypto_iob_live','live_parent','identity','ws63_parent_crypto_install_iob','evt_task_comm_env_get')
+    layout=image_layout(build)
+    selected=selected_functions(layout,assembly,names);code={k:v['instructions'] for k,v in selected.items()}
+    import subprocess
+    from stack_audit import READELF
+    symbols=subprocess.check_output([str(READELF),'-sW',str(build/'ws63-audio.elf')],text=True)
+    env_edge=crypto_env_edge(assembly,layout,symbols,(build/'ws63-audio.map').read_text(),
+        code['ws63_parent_crypto_iob_live'],selected['evt_task_comm_env_get'])
+    leaf=code['installed_identity'];live=code['ws63_parent_crypto_iob_live']
+    fast=_sites(live,'installed_identity');cold=_sites(live,'identity')
+    checks=dict(cold_constructor_revalidates=bool(_sites(code['ws63_parent_crypto_install_iob'],'identity')),
+        cache_lookup_is_leaf=not any(o in ('jal','jalr','call','tail') for _,o,_ in leaf),
+        exact_fast_and_fallback_sites=len(fast)==len(cold)==1,
+        cache_branch_cannot_reenter_identity=bool(len(fast)==len(cold)==1 and not _reachable(live,fast[0],cold[0],set())),
+        live_parent_rechecked=bool(_sites(live,'live_parent')),
+        native_environment_rechecked=env_edge['pass_'],
+        native_type_rechecked=bool(_sites(live,'em_get_sed_type')),
+        task_authentication_rechecked=bool(_sites(code['live_parent'],'gle_sm_link_is_authenticated')),
+        task_encryption_rechecked=bool(_sites(code['live_parent'],'gle_sm_link_is_encrypted')))
+    if not all(checks.values()):raise ValueError('identity cache actual selected-call audit failed: '+repr(checks))
+    return dict(scope='actual selected ELF calls/control reachability, not all CFG/ROM/security or future WCET; SED/tuple semantics covered by separate models',
+        selected=selected,environment_edge=env_edge,checks=checks,full_acceptance=False)
+
+
+def crypto_env_edge(assembly,layout,symbols,map_text,live,target):
+    """One pinned 4B SDK ROM-callback veneer, bounds supplied by the map for a zero-size ELF FUNC."""
+    from wake_budget_evidence import _sites,_body
+    if _sites(live,'evt_task_comm_env_get'):
+        return dict(pass_=True,direct=True,scope='actual caller to selected getter FUNC')
+    name='__wrap_evt_task_comm_env_get';checks={}
+    syms=[p for line in symbols.splitlines() if len(p:=line.split())>=8 and p[7]==name]
+    matches=[s for s in layout['sections'] if len(syms)==1 and s['index']==syms[0][6] and
+        'AX' in s['flags'] and s['address']<=0x14cc88 and 0x14cc8c<=s['address']+s['size']]
+    checks['actual_executable_zero_size_FUNC_symbol']=bool(len(syms)==1 and syms[0][3]=='FUNC' and
+        int(syms[0][1],16)==0x14cc88 and int(syms[0][2])==0 and len(matches)==1)
+    checks['map_input_bounds4']=bool(re.search(r'^ \.evt_task_comm_env_get\.romcall\.text\n\s+0x0*14cc88\s+0x4\s+[^\n]*librom_callback\.a\(rom_callback\.S\.obj\)',map_text,re.M))
+    try:code=_body(assembly,name)
+    except ValueError:code=[]
+    checks['one_tail_to_selected_getter']=bool(len(code)==1 and code[0][0]==0x14cc88 and
+        code[0][1] in ('j','j16','tail') and re.fullmatch(format(target['address'],'x')+r' <evt_task_comm_env_get>',code[0][2]))
+    checks['caller_reaches_veneer']=bool(_sites(live,name))
+    return dict(pass_=all(checks.values()),direct=False,checks=checks,instructions=code,
+        scope='selected call to pinned zero-size FUNC/executable4B SDK veneer to real ELF getter FUNC; no arbitrary data-heading or ROM-dump inference')

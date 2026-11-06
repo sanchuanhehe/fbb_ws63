@@ -15,13 +15,14 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=128;
 static uint8_t child_env,child_lm,child_live,child_lm_live,hw_key[16],hw_iv[8];
 static unsigned hw_writes,hw_failure,authenticated=1,encrypted=1;
+static unsigned auth_queries,encryption_queries;
 static volatile uint16_t *reg(uint16_t h)
 { return (volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*h); }
 void *evt_task_comm_env_get(uint16_t h) { assert(h<8);return h==1 && child_live?&child_env:NULL; }
 void *lm_comm_get_desc_env(uint16_t h) { assert(h<8);return h==1 && child_lm_live?&child_lm:NULL; }
 uint8_t em_get_sed_type(uint16_t h) { return h==1?9:7; }
-unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==3);return authenticated; }
-unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==3);return encrypted; }
+unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==3);++auth_queries;return authenticated; }
+unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==3);++encryption_queries;return encrypted; }
 void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
 { assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);++hw_writes; }
 void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
@@ -84,7 +85,11 @@ static void secure(void)
         reg(1)[32]=0;
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
         ws63_parent_crypto_observation observed;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+        assert(sizeof(observed)<=84); /* extra bounded counters, no private mask */
+#else
         assert(sizeof(observed)<=64);
+#endif
         assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK);
         assert(observed.generation==9 && observed.acb==3 && observed.iob==1 && observed.epoch==1 && observed.id==id);
         assert(observed.attempted==2 && observed.installed==1 && observed.retired==0 && observed.role==role);

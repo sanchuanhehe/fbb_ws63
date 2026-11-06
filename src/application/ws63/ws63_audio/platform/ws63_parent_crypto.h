@@ -9,7 +9,21 @@ typedef struct {
     uint16_t acb,iob,parent_protection,child_protection;
     uint8_t role,counters_zero,saturated;
     audio_result install_result,first_live_failure;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    uint32_t cache_installs,cache_hits,cache_misses,cache_rejected,cache_clears;
+#endif
 } ws63_parent_crypto_observation;
+
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+/* Pure type1 identity, computed/revalidated by the cold constructor. No key
+ * or IV; private owner storage, never telemetry. Every lookup matches all
+ * inputs and every live check still reads native identities/cipher state. */
+typedef struct {
+    uint32_t generation,epoch,id,mask;
+    uint16_t acb;
+    uint8_t valid;
+} ws63_crypto_identity_cache;
+#endif
 
 /* Private platform workspace. Never include bytes in telemetry/snapshots.
  * Copies of actual native setter inputs, NOT the SDK long-term link key.
@@ -27,6 +41,9 @@ typedef struct {
     uint16_t iso_handle;
     uint8_t iso_active,claim_installed;
     void *iso_env;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    ws63_crypto_identity_cache identity_cache;
+#endif
     ws63_parent_crypto_observation observation;
 } ws63_parent_crypto;
 audio_result ws63_parent_crypto_bind(ws63_parent_crypto *,uint16_t,uint32_t);

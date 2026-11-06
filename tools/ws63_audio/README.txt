@@ -3596,3 +3596,17 @@ Inputs: SDK/FP105, existing ELF/map/raw UART/campaign and Python3; outputs: new
 build/analysis paths under artifacts. Build, models and offline analysis do not
 operate devices; serial_flash DOES flash/reset, control_campaign DOES reset/run.
 See docs/ws63_audio/host-failure-stages.md for commands, mappings and limitations.
+
+Constructor-validated crypto identity cache (default OFF)
+--------------------------------------------------------
+build_audio.py --pcm-crypto-identity-cache requires secure PCM. It memoizes
+only deterministic type1 syncword identity for one installed owner tuple;
+every auth/cipher/native/SED check remains live. No key/IV/result caching.
+Version1 pair declaration is required; phy_evidence.py RUN reads the quiet
+same-parent CRYPTO_IDENTITY_CACHE ledger, not a security or PCM success flag.
+Dependencies: existing Python3, SDK/FP105, raw campaign/ELF and host test tools.
+Outputs: fresh artifacts build/analysis paths; no overwrite. Host tests wrap
+actual identity entrypoints; target ELF also checks cold and live branches.
+Build/models/offline tools do not operate devices. serial_flash DOES flash/
+reset; control_campaign DOES reset/run. Commands, lifecycle and boundaries:
+docs/ws63_audio/crypto-identity-cache.md.

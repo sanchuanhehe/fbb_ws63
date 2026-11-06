@@ -180,6 +180,10 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching explicit IOB parameter owner requires service channels')
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    identity_cache=[b.get('pcm_crypto_identity_cache_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in identity_cache) or identity_cache[0]!=identity_cache[1] or
+        identity_cache[0] and not all(v is True for v in security)):
+        raise ValueError('matching typed crypto identity cache requires explicit secure PCM')
     gpio=[b.get('pcm_gpio_trace_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in gpio) or gpio[0]!=gpio[1]:
         raise ValueError('matching explicit GPIO trace fixtures required')

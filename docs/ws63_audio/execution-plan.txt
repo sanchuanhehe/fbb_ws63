@@ -1,3 +1,14 @@
+2026-11-06 接续44478622：默认OFF --pcm-crypto-identity-cache，冷构造仍独立校验/
+编码type1身份，绑定父代次/事务/ID的私有缓存；live保留实时auth/cipher/env/SED校验，
+失效/退休清除，非claim ID仍旧冷错误路径。实际旧ELF及四组task/ISR调用计数支持重复
+纯计算的优化，不预判迟到根因。257/258 ASan+UBSan、218工具及四SDK通过；267 C/H与
+host/device配置六快照相同，OFF逐字节等于74bdd459，六个旧PHY重放不变。
+静态SRAM152813(+60)、OPEN选定2736非全峰值；最终ELF缓存helper为无外调叶函数，
+保留构造编码/实时检查及受map界定的4B环境getter跳板。详crypto-identity-cache.md。
+尚未烧录；当前74 G301/T305正常静止，接续两映射正式PCM/阶段/预算/回收验证，不以
+cache命中当安全或交付成功。可靠Host预算/AUTO正常更新回退、多SDU、恢复安全SLE长测
+及原M0～M5/stereo5ms/30ms保持ACTIVE。
+
 2026-11-06 74bdd459 Host失败阶段两映射完成：实际源59.990～60.029s、观察100.019/
 100.041s，正式23801/消费23783，内容/重复/乱序/ISR回调错0，24007安全退休仍
 UNCONFIRMED，正常资源0/credit2。保留9个完整Host late、246次正式回调超本地2ms、

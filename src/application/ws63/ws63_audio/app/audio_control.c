@@ -587,6 +587,10 @@ static __attribute__((noinline)) void child_crypto_report(void)
         cr,co.generation,co.epoch,co.id,co.acb,co.iob,co.role,co.attempted,co.installed,co.retired,
         co.parent_protection,co.child_protection,co.counters_zero,co.install_result,co.task_checks,co.isr_checks,
         co.live_failures,co.first_live_failure,co.saturated);
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    osal_printk("[AUDIOCTRL] CRYPTO_IDENTITY_CACHE version=1 result=%d generation=%u epoch=%u installed=%u hits=%u misses=%u rejected=%u clears=%u scope=owner-lifetime-identity-not-security-or-air-result irq=0\r\n",
+        cr,co.generation,co.epoch,co.cache_installs,co.cache_hits,co.cache_misses,co.cache_rejected,co.cache_clears);
+#endif
 }
 static audio_result parent_auth_retired(void)
 {

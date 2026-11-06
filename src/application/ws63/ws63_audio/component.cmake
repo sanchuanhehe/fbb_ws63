@@ -267,6 +267,18 @@ if("$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
     endforeach()
 endif()
 
+# Isolated pure-identity memoization; live security/native checks stay active.
+if("$ENV{WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
+        message(FATAL_ERROR "Crypto identity cache requires secure PCM")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE=1)
+        endif()
+    endforeach()
+endif()
+
 # Diagnostic raw PCM capture: absent from every ordinary firmware entry.
 if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")

@@ -45,12 +45,31 @@ static volatile uint16_t *sed(uint16_t h)
     return (volatile uint16_t *)(EM_BASE+off);
 }
 
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+static void count(ws63_parent_crypto_observation *,uint32_t *);
+static void identity_clear(ws63_parent_crypto *p)
+{
+    if(p->identity_cache.valid)count(&p->observation,&p->observation.cache_clears);
+    p->identity_cache=(ws63_crypto_identity_cache){0};
+}
+static __attribute__((noinline)) audio_result installed_identity(const ws63_parent_crypto *p,
+    uint16_t acb,uint32_t generation,uint32_t epoch,uint32_t id,uint32_t *mask)
+{
+    const ws63_crypto_identity_cache *c=&p->identity_cache;
+    if(c->valid!=1 || c->generation!=generation || c->acb!=acb || c->epoch!=epoch || c->id!=id)
+        return AUDIO_E_SECURITY;
+    *mask=c->mask;return AUDIO_OK;
+}
+#endif
 static void erase(ws63_parent_crypto *p)
 {
     volatile uint8_t *k=p->session_key,*v=p->iv_basis;
     for(unsigned i=0;i<sizeof(p->session_key);i++)k[i]=0;
     for(unsigned i=0;i<sizeof(p->iv_basis);i++)v[i]=0;
     p->sealed=0;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    identity_clear(p);
+#endif
 }
 static void count(ws63_parent_crypto_observation *o,uint32_t *value)
 { if(*value==UINT32_MAX)o->saturated=1;else ++*value; }
@@ -159,6 +178,10 @@ int ws63_parent_crypto_cleared(const ws63_parent_crypto *p)
     unsigned k=osal_irq_lock(),bits=0;
     for(unsigned i=0;i<sizeof(p->session_key);i++)bits|=p->session_key[i];
     for(unsigned i=0;i<sizeof(p->iv_basis);i++)bits|=p->iv_basis[i];
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    bits|=p->identity_cache.valid|p->identity_cache.generation|p->identity_cache.epoch|
+        p->identity_cache.id|p->identity_cache.mask|p->identity_cache.acb;
+#endif
     int cleared=p->retired && !p->bound && !p->sealed && !p->iso_active && !bits;
     osal_irq_restore(k);return cleared;
 }
@@ -245,6 +268,14 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(r==AUDIO_OK) {
         /* Ownership precedes writes. Never reset a live counter on retries. */
         p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+        /* identity() above independently validates/encodes THIS installation.
+         * Publish only with the same protected ownership commit, before writes;
+         * a partial failure retains ownership but invalidate() erases cache. */
+        p->identity_cache=(ws63_crypto_identity_cache){.generation=gen,.epoch=epoch,.id=id,
+            .mask=mask,.acb=acb,.valid=1};
+        count(o,&o->cache_installs);
+#endif
         o->epoch=epoch;o->id=id;o->iob=iob;o->role=role;o->counters_zero=1;
         o->parent_protection=0xf00u; /* live_parent just verified these exact bits */
         uint8_t iv[8];
@@ -276,7 +307,21 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
 {
     unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
     volatile uint16_t *s=sed(iob);uint32_t mask=0;
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+    unsigned cache_class=3;
+    if(r==AUDIO_OK) {
+        if(id && id==p->claim_id) {
+            r=installed_identity(p,acb,gen,epoch,id,&mask);
+            if(r==AUDIO_OK)cache_class=1;
+        } else {
+            /* Preserve the legacy unsupported/invalid-ID error path. A foreign
+             * ID never receives the cached mask, even if otherwise well formed. */
+            r=identity(id,&mask);cache_class=2;
+        }
+    }
+#else
     if(r==AUDIO_OK)r=identity(id,&mask);
+#endif
     if(r==AUDIO_OK && (!p->iso_active || p->iso_handle!=iob || p->claim_epoch!=epoch ||
        p->claim_id!=id || !s || !p->iso_env || evt_task_comm_env_get(iob)!=p->iso_env ||
        em_get_sed_type(iob)!=9 || (s[2]&0xf00u)!=0xf00u ||
@@ -284,6 +329,9 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
     if(p && p->acb==acb && p->generation==gen) {
         ws63_parent_crypto_observation *o=&p->observation;
         count(o,osal_in_interrupt()?&o->isr_checks:&o->task_checks);
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+        count(o,cache_class==1?&o->cache_hits:cache_class==2?&o->cache_misses:&o->cache_rejected);
+#endif
         if(r!=AUDIO_OK) { count(o,&o->live_failures);if(!o->first_live_failure)o->first_live_failure=r; }
     }
     osal_irq_restore(k);return r;
@@ -294,7 +342,12 @@ audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t gen,uint32_t ep
     if(!p || p->acb!=acb || p->generation!=gen || p->claim_epoch!=epoch ||
        !p->iso_active || p->iso_handle!=iob)r=AUDIO_E_STALE;
     else if(evt_task_comm_env_get(iob) || lm_comm_get_desc_env(iob))r=AUDIO_E_BUSY;
-    else { p->iso_active=0;p->iso_env=NULL;count(&p->observation,&p->observation.retired); }
+    else {
+        p->iso_active=0;p->iso_env=NULL;count(&p->observation,&p->observation.retired);
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+        identity_clear(p);
+#endif
+    }
     osal_irq_restore(k);return r;
 }
 

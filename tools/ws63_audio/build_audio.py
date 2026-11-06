@@ -641,6 +641,7 @@ def main():
     p.add_argument('--pcm-source-budget',action='store_true',help='conditional service experiment: derive local source phase from collection/RX deadlines and declared Host job budget; no verified bound or AUTO claim')
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
     p.add_argument('--pcm-post-phases',action='store_true',help='isolated same-post submit/flush boundaries and frozen failure correlation; extra bounded clock reads, no scheduling change')
+    p.add_argument('--pcm-crypto-identity-cache',action='store_true',help='isolated constructor-validated identity cache; every live auth/cipher/native check remains, no key or result caching')
     p.add_argument('--pcm-host-stages',action='store_true',help='isolated owning-Host phase at actual R1 failures; one clock per boundary, no scheduling/deadline change')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
@@ -708,6 +709,7 @@ def main():
         except ValueError as error:p.error(str(error))
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
+    if a.pcm_crypto_identity_cache and not a.pcm_secure:p.error('--pcm-crypto-identity-cache requires --pcm-secure')
     if a.pcm_host_stages and not a.pcm_r1_failures:p.error('--pcm-host-stages requires --pcm-r1-failures')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
     if a.pcm_post_phases and not a.pcm_r1_failures:p.error('--pcm-post-phases requires --pcm-r1-failures')
@@ -822,6 +824,7 @@ def main():
     env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
     env['WS63_AUDIO_PARENT_FRESH_PAIR']=str(int(a.parent_fresh_pair))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
+    env['WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE']=str(int(a.pcm_crypto_identity_cache))
     env['WS63_AUDIO_PCM_PSK4M']=str(int(a.pcm_psk4m))
     env['WS63_AUDIO_PCM_1440_POOL']=str(int(a.pcm_1440_pool))
     env['WS63_AUDIO_PCM_1440_SESSION']=str(int(a.pcm_1440_session))
@@ -936,6 +939,8 @@ def main():
         raise RuntimeError('linked source phase budget selection mismatch')
     if (b'SOURCE_JOB_SCOPE result=' in raw.read_bytes())!=a.pcm_source_jobs:
         raise RuntimeError('linked actual source job observation mismatch')
+    if (b'CRYPTO_IDENTITY_CACHE version=' in raw.read_bytes())!=a.pcm_crypto_identity_cache:
+        raise RuntimeError('linked identity cache policy mismatch')
     if (b'R1_HOST_STAGE version=' in raw.read_bytes())!=a.pcm_host_stages:
         raise RuntimeError('linked Host stage witness mismatch')
     if (b'R1_FAILURE_SCOPE version=' in raw.read_bytes())!=a.pcm_r1_failures:
@@ -1157,6 +1162,9 @@ def main():
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure),indent=2)+'\n')
         (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly,out),indent=2)+'\n')
+        if a.pcm_crypto_identity_cache:
+            from parent_auth_evidence import linked_identity_cache
+            (out/'crypto-identity-cache-link-audit.json').write_text(json.dumps(linked_identity_cache(disassembly,out),indent=2)+'\n')
         if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
@@ -1229,6 +1237,7 @@ def main():
         'parent_auth_existing_key':parent_auth,
         'parent_fresh_pair_experiment':a.parent_fresh_pair,
         'pcm_secure_experiment':a.pcm_secure,
+        'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_1440_pool_experiment':a.pcm_1440_pool,
         'pcm_1440_session_experiment':a.pcm_1440_session,

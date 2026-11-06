@@ -137,6 +137,11 @@ def main():
                 if b.get('pcm_service_timing_experiment') is True:
                     boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role,b.get('pcm_source_budget_experiment',False),b.get('pcm_controller_clock_provider_version',0))
         boards[serial]['storage']=storage
+        if b.get('pcm_crypto_identity_cache_version',0)==1:
+            from secure_pcm_evidence import identity_cache_observation
+            boards[serial]['identity_cache']=identity_cache_observation(boot_data or b'')
+        elif b'[AUDIOCTRL] CRYPTO_IDENTITY_CACHE ' in (boot_data or b''):
+            raise ValueError('undeclared crypto identity cache record')
         if b.get('pcm_native_rx_flow_observation') is True and boot_data is not None:
             boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
         if b.get('pcm_native_rx_event_observation') is True and boot_data is not None:
@@ -192,6 +197,8 @@ def main():
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
     result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())
+    if all(b.get('pcm_crypto_identity_cache_version',0)==1 for b in expected.values()):
+        result['identity_cache_pair_observed']=all(b.get('identity_cache',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_counter_window_audit') is True for b in expected.values()):
         result['tx_counter_pair_observed']=all(b.get('native_tx_counter',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_origin_audit') is True for b in expected.values()):
@@ -245,7 +252,7 @@ def main():
                      result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) and
                      result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) and
                      result.get('service_timing_pair_observed',True) and result.get('wake_budget_pair_observed',True) and
-                     result.get('rejection_pair_observed',True) else 1)
+                     result.get('rejection_pair_observed',True) and result.get('identity_cache_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()
