@@ -210,3 +210,20 @@ final proof=`artifacts/ws63-audio/late-owner-software-proof-20261106-r1.json`，
 60 秒源与 100 秒观察分别记录。软件门槛通过不等于硬件通过；保留 native errors、
 cutoff/正式交付/消费迟到、TX UNCONFIRMED 与安全退休/credit 分账。最终业务 AUTO
 正常更新、物理时钟/LA、stereo5ms/30ms、安全/异常恢复/SLE/长测及 M0～M5 保持未完成。
+
+### 首轮 ON 原始输出暴露的离线类型错误
+
+软件提交 `800d2edfd433cedc880993bd9fca4c405197d2db` 后，同 G305/T301 的 OFF→ON 已
+各完成一次正常控制/正式 PCM 生命周期。ON G305 的 2 个完整迟帧进入正式回调，原
+HOST_LATE=2；T301 未触发。query 与 public ledger 均无预算/未知错误，资源正常退休。
+这些计数不能证明这 2 个特定帧已经实际消费；现有首 4 样本多为开流早期 v2，尚缺晚期
+v3 的逐序号消费见证。普通有效回调/消费总数与协议超差继续分开，尚不声称性能改善。
+
+第一次 PHY 离线分析在 `LATE_COMPLETE_PUBLIC scope=local-policy-not-protocol-success`
+上抛 TypeError：共享 `_row` 返回必需数字字段及额外文本，原代码错误地对所有 value
+做数值范围比较。fixture 当时漏了固件实际输出的 scope。这不是固件异常、内容错误或
+资源泄漏。修复为只验证明确数字列，并强制 scope 为原本的本地策略声明；fixture 补
+真实文本及缺失/错误 scope、负计数负面。231 工具复测通过，两端新 ledger 可对账，
+旧 layered 在 kept 非零时仍失败，不改成假通过。初次输出/traceback 复制保存在
+`control-late-owner-on-g305-20261106-r1.analysis-before-scope-fix/`；原 UART、campaign
+和 reset offsets 未修改。正式软件/硬件整体判据、runtime budget 的失败继续保留。

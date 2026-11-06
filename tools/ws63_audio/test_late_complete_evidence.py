@@ -29,7 +29,7 @@ def raw():
         b'[AUDIOPCM] PERIODIC_LATE_POLICY version=1 parent=7 stream=9 epoch=2 archived=1 checked=3 kept=2 budget=1 unavailable=0 errors=0 response_us=1000 clock_error_us=100 physical_bound_verified=0 irq=0\n'
         b'[AUDIOPCM] RX_PERIODIC fragments=1 irq=0\n'
         b'[AUDIOPCM] RX_PERIODIC_TOTAL active=0 accepted=9 delivered=7 expired=1 cancelled=1 used=0 irq=0\n'
-        b'[AUDIOPCM] LATE_COMPLETE_PUBLIC version=1 accepted=2 dispatched=1 ingress_expired=0 refused_before=1 budget_before=1 irq=0\n'
+        b'[AUDIOPCM] LATE_COMPLETE_PUBLIC version=1 accepted=2 dispatched=1 ingress_expired=0 refused_before=1 budget_before=1 scope=local-policy-not-protocol-success irq=0\n'
         b'[AUDIOPCM] RX_PUBLIC ingress=8 accepted=7 delivered=6 consumed=5 reject_state=0 reject_stale=0 reject_invalid=1 reject_late=0 reject_duplicate=0 reject_full=0 cancel_before=0 cancel_after=1 expire_before=1 expire_after=0 used=0 irq=0\n'
         b'[AUDIOPCM] END received=6 consumed=5 bad=0 duplicate=0 irq=0\n')
 
@@ -93,6 +93,9 @@ class LateComplete(unittest.TestCase):
                     (b'version=2 parent=',b'version=1 parent='),(b'parent=7',b'parent=8'),
                     (b'response_us=1000',b'response_us=1001'),(b'accepted=2 dispatched=1',b'accepted=1 dispatched=2'),
                     (b'budget_before=1',b'budget_before=2'),(b'active=0',b'active=1'),
+                    (b'scope=local-policy-not-protocol-success',b'scope=success'),
+                    (b'scope=local-policy-not-protocol-success ',b''),
+                    (b'accepted=2 dispatched=1',b'accepted=-1 dispatched=1'),
                     (b'delivered=7 expired=1',b'delivered=8 expired=0')]:
             self.assertFalse(late_complete_observation(raw().replace(a,b),7,9,1000,100)['observation_pass'],(a,b))
         self.assertFalse(late_complete_observation(raw()+raw(),7,9,1000,100)['observation_pass'])

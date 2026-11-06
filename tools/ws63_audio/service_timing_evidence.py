@@ -207,7 +207,8 @@ def late_complete_observation(data,parent,generation,response_us,clock_error_us)
         if not r or any(not 0<=v<2**64 for v in r.values()):errors.append('malformed late row');continue
         rows.append(r)
     marker=_row(data,'LATE_COMPLETE_POLICY','version response_us clock_error_us physical_bound_verified metadata irq','PCM')
-    public=_row(data,'LATE_COMPLETE_PUBLIC','version accepted dispatched ingress_expired refused_before budget_before irq','PCM')
+    public_fields='version accepted dispatched ingress_expired refused_before budget_before irq'
+    public=_row(data,'LATE_COMPLETE_PUBLIC',public_fields,'PCM')
     rx=_row(data,'RX_PUBLIC','ingress accepted delivered consumed reject_state reject_stale reject_invalid reject_late reject_duplicate reject_full cancel_before cancel_after expire_before expire_after used irq','PCM')
     total=_row(data,'RX_PERIODIC_TOTAL','active accepted delivered expired cancelled used irq','PCM')
     periodic=_row(data,'RX_PERIODIC','fragments irq','PCM')
@@ -232,7 +233,9 @@ def late_complete_observation(data,parent,generation,response_us,clock_error_us)
         rx['accepted']<=private_valid and rx['reject_invalid']>=private_unusable>=0 and
         rx['accepted']==rx['delivered']+rx['cancel_before']+rx['expire_before'] and
         rx['delivered']==end['received']==rx['consumed']+rx['cancel_after']+rx['expire_after'] and rx['consumed']==end['consumed'] and not rx['used'])
-    checks['retained_public_subset']=bool(public and public['version']==1 and public['irq']==0 and all(0<=v<2**64 for v in public.values()) and
+    checks['retained_public_subset']=bool(public and public['version']==1 and public['irq']==0 and
+        public.get('scope')=='local-policy-not-protocol-success' and
+        all(0<=public[k]<2**64 for k in public_fields.split()) and
         public['dispatched']<=public['accepted']<=kept and public['ingress_expired']<=kept-public['accepted'] and
         public['budget_before']<=public['refused_before']<=public['accepted']-public['dispatched'])
     return dict(scope='Quiescent single-PDU local policy/assembly/copy/formal/sink accounting only; content, protocol deviation, actual consumption, native/TX and quality gates remain separate',
