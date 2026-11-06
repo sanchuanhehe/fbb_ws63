@@ -301,6 +301,33 @@ def _bound_stack_callback(code,callee,address,offset=4):
     return False
 
 
+def tx_flush_observation(data,version):
+    if type(version) is not int or version not in (0,1):raise ValueError('typed TX flush revision required')
+    marker=_row(data,'TX_FLUSH_POLICY','version irq','PCM')
+    valid=bool(marker and marker['version']==1 and marker['irq']==0 and marker.get('mode')=='tx-control-ready') if version else b'TX_FLUSH_POLICY ' not in data
+    return dict(version=version,marker=marker,observation_pass=valid,
+        scope='Declared task TX/control drain with ready-work full-poll fallback only; not timings, no-rejection or hardware acceptance',full_acceptance=False)
+
+
+def linked_tx_flush(assembly,build,enabled):
+    from kernel_context_evidence import image_layout,selected_functions,_sites
+    if type(enabled) is not bool:raise ValueError('explicit TX flush mode required')
+    layout=image_layout(build);names=['audio_ws63_host_flush_submissions']
+    if enabled:names.append('audio_backend_poll_tx')
+    fs=selected_functions(layout,assembly,names);outer=fs['audio_ws63_host_flush_submissions']['instructions']
+    if enabled:
+        tx=fs['audio_backend_poll_tx']['instructions']
+        checks=dict(session_refresh=bool(_sites(outer,'audio_session_backend_poll')),tx_core=bool(_sites(outer,'audio_backend_poll_tx')),
+            ready_work_full_fallback=bool(_sites(outer,'audio_poll')),legacy_full_wrapper_absent=not _sites(outer,'audio_ws63_host_poll'),
+            real_tx_retirement=bool(_sites(tx,'tx_poll')),no_unconditional_rx_sink=not any(_sites(tx,n) for n in ('rx_poll','sink_poll','audio_poll')))
+    else:
+        checks=dict(legacy_full_wrapper=bool(_sites(outer,'audio_ws63_host_poll')),
+            no_specialized_entry=not _sites(outer,'audio_backend_poll_tx'))
+    if not all(checks.values()):raise ValueError('strict TX flush ELF mode failed: '+repr(checks))
+    return dict(version=1,enabled=enabled,checks=checks,functions=fs,elf_sha256=layout['elf_sha256'],
+        scope='Selected exact ELF calls only; source/models cover ready/control guards, not whole CFG/ROM/WCET',full_acceptance=False)
+
+
 def linked_late_complete(assembly,build,response_us,clock_error_us):
     from kernel_context_evidence import image_layout,selected_functions,_constant_call_argument
     if type(response_us) is not int or not 1<=response_us<=100000 or type(clock_error_us) is not int or not 0<=clock_error_us<=100000:

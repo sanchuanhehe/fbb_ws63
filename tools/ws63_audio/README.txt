@@ -3803,3 +3803,18 @@ Overlapping phase windows are not additive CPU/wake-causality/WCET/E2E bounds.
 Read only, stdlib Python plus existing ELF inspection tools; no flash/reset.
 test_kernel_context_evidence covers identity/target/status and invalid-input
 counterexamples. Source models are not hardware timing acceptance.
+
+Ready-aware TX source flush (default OFF)
+build_audio.py --pcm-tx-only-flush requires secure PCM session, source budget /
+jobs / post phases and task RX dispatch. Paired typed pcm_tx_flush_version is
+forwarded by control_campaign. This retains normal session/security polling,
+control/watchdog/TX ownership and ready RX/sink/sync fallback, with no retry,
+retarget, extra queue or period/cache change. build/test only write artifacts;
+existing serial_flash and control_campaign write app/reset the selected boards.
+
+service_timing_evidence.linked_tx_flush audits the actual ELF mode (ON versus
+legacy OFF); phy_evidence adds tx_flush only when declared or a stray marker
+exists. Marker matching is not CPU/timing/quality acceptance. Stdlib Python and
+existing ELF/SDK tools; test_tx_flush_evidence is offline. Details, source
+failure classification and repro artifacts:submission-wake-drain.md and
+ tx-outcome-contract.md under docs/ws63_audio.

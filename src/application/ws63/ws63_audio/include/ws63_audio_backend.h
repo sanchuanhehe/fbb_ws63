@@ -2,6 +2,12 @@
 #define WS63_AUDIO_BACKEND_H
 #include "ws63_audio.h"
 
+/* Task-owner submission drain after normal session/security polling. Applies
+ * pending control, TX expiry/completions and normal callbacks, but does not
+ * traverse RX or consume PCM. Caller must retain the normal full poll and
+ * absolute RX/sink wake path. No retry/retarget of backend rejection. */
+audio_result audio_backend_poll_tx(audio_context *,uint32_t generation);
+
 /* Private platform boundary; no native Controller structs cross this interface.
  * The backend MUST exclusively own the connection's SSAP dispatcher. These
  * capability bits describe VERIFIED adapter functions, not chip advertising. */

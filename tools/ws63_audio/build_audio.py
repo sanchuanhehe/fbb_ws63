@@ -631,6 +631,7 @@ def main():
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
     p.add_argument('--pcm-receive-budget',action='store_true',help='isolated completion-based receive cache and absolute protocol-projection playout; no physical clock proof')
     p.add_argument('--pcm-late-complete',action='store_true',help='default-OFF v3 complete-late content retention within the current absolute playout budget; not protocol/E2E success')
+    p.add_argument('--pcm-tx-only-flush',action='store_true',help='default-OFF task TX/control-only source drain, with normal session/security refresh; no rejection retry or RX/sink deadline change')
     p.add_argument('--pcm-late-response-us',type=int,help='explicit receiver response reserve1..100000us; engineering declaration, not WCET')
     p.add_argument('--pcm-late-clock-error-us',type=int,help='explicit conditional clock reserve0..100000us; zero is an unverified local model, not physical calibration')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
@@ -731,6 +732,8 @@ def main():
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_channel_due and not (a.pcm_due_priority and a.pcm_controller_clock_use):p.error('--pcm-channel-due requires --pcm-due-priority and --pcm-controller-clock-use')
     if a.pcm_rx_task_dispatch and not (a.pcm_channel_due and a.pcm_receive_budget):p.error('--pcm-rx-task-dispatch requires --pcm-channel-due and --pcm-receive-budget')
+    if a.pcm_tx_only_flush and not (a.pcm_session and a.pcm_source_jobs and a.pcm_source_budget and a.pcm_post_phases and a.pcm_rx_task_dispatch and a.pcm_secure):
+        p.error('--pcm-tx-only-flush requires secure session/source budget/jobs/post phases and task RX dispatch')
     if a.pcm_late_complete:
         if not (a.pcm_receive_budget and a.pcm_rx_task_dispatch and a.pcm_secure and a.pcm_r1_failures):
             p.error('--pcm-late-complete requires secure receive-budget task dispatch and R1 evidence')
@@ -882,6 +885,7 @@ def main():
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
     env['WS63_AUDIO_PCM_RECEIVE_BUDGET']=str(int(a.pcm_receive_budget))
     env['WS63_AUDIO_PCM_LATE_COMPLETE']=str(int(a.pcm_late_complete))
+    env['WS63_AUDIO_PCM_TX_ONLY_FLUSH']=str(int(a.pcm_tx_only_flush))
     env['WS63_AUDIO_PCM_LATE_RESPONSE_US']=str(a.pcm_late_response_us if a.pcm_late_complete else 0)
     env['WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US']=str(a.pcm_late_clock_error_us if a.pcm_late_complete else 0)
     env['WS63_AUDIO_STARTUP_POLICY']=a.startup_policy
@@ -1103,6 +1107,8 @@ def main():
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete),indent=2)+'\n')
+        from service_timing_evidence import linked_tx_flush
+        (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
             from service_timing_evidence import linked_late_complete
             (out/'late-complete-link-audit.json').write_text(json.dumps(linked_late_complete(disassembly,out,
@@ -1301,6 +1307,7 @@ def main():
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
         'pcm_late_complete_version':1 if a.pcm_late_complete else 0,
+        'pcm_tx_flush_version':1 if a.pcm_tx_only_flush else 0,
         'pcm_late_retirement_version':1 if a.pcm_late_complete else 0,
         'pcm_late_response_us':a.pcm_late_response_us if a.pcm_late_complete else 0,
         'pcm_late_clock_error_us':a.pcm_late_clock_error_us if a.pcm_late_complete else 0,

@@ -251,3 +251,62 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/submit-dr
 成空口丢失。随后补可靠响应/时钟及资源持有界、正常软件启停/异常回收，再接同一预算的
 业务自动初选、0x25/26正常更新/读回/回退和多SDU/重传机会。现在不重做时隙计算器，
 不以有限最大值或本地改变r1授予AUTO；全部M0～M5及stereo5ms/30ms仍ACTIVE。
+
+## 2026-11-07：source flush的空core遍历隔离候选
+
+接续82348b2f消费见证；原公开提交通知/dirty消重与所有历史判据不变。21545ba3已独立
+提交native窗口复制前拒绝，参见tx-outcome-contract.md；不是用重试救回原2次STALE。
+本机ELF/既有ABI已证实FSM入队含mutex与扩展分配，不能直接搬入deadline ISR。
+
+原source在同post生成并提交后，flush再次执行完整session/backend/core poll。候选新增
+私有任务API `audio_backend_poll_tx`：新鲜读钟、同一receive watchdog、pending control与
+原TX expiry/retirement/sent回调，保持polling重入保护和gen核对，不派发RX或消费PCM。
+不改变提交失败的“一次终结”契约，没有隐式retry、跨组、延后deadline或提前归还credit。
+
+平台仍先执行同一正常session poll，保留父链/peer STOP/安全复核。专用drain后，只有
+没有ready work才省去第二遍完整core遍历；pending操作、故障、同步notice、待正式交付
+RX、到期playout/rebuffer或推导同步状态将变化时，立即回到正常audio_poll。全poll与
+readiness共用推导状态，包含100ms缺流边界；source/完成回调跨播放目标的情况不延后。
+已有正常full poll、绝对RX/sink唤醒及后source检查均保留，不加相对delay、池或任务。
+
+`--pcm-tx-only-flush`默认OFF，需secure/session/source budget/jobs/post phases和task RX
+owner链。paired typed `pcm_tx_flush_version=1`由campaign转发/验证；新boot marker只表示
+本地执行策略，不是线上服务能力。精确ELF审计按ON/OFF严格选择：ON必须session refresh、
+专用core和ready full fallback，OFF必须旧full wrapper，不接受任意一种来凑链接通过。
+首次ON r1实际ELF已通过6项检查，但后续复核补齐了无RX时100ms状态变化，r1不作最终
+候选，不部署。所有中间产物保留，最终模型/镜像另记录。
+
+模型新增真实core的TX/control-only路径及复用真实platform/coordinator的source credit
+场景：pending STOP、secure失效、回调再提交、慢sent导致后续copy过期、stale/ISR/重入/
+时钟倒退、pending RX与到期sink fallback及缺流阈值。专用API自己不遍历RX/sink，平台
+有ready work时必须执行原回调/消费；固定池/资源等式不变。共享watchdog防止只改一处。
+初次测试误写control_poll参数、漏fixture tx_handle、以及工具漏导入_sites的失败原输出
+保留，均未算构建成功或更改原断言。主机/静态通过不等于新硬件、Host界或M0～M5。
+
+本轮ON/OFF对照仅开关TX flush策略，两组都包含21545ba3、v3迟帧策略H3000/E0和原
+1440B/10ms、60ms/100ms、无线/11-25；这里ON/OFF不是旧v3保留策略的开关。H/E仍是
+条件性工程值，未被证明为Host/物理clock界。软件与硬件结果分别记录，保留完整r1
+覆盖缺口、pre-native失败及原生RX错误；不把减小job值直接当因果、保证或AUTO资格。
+
+最终软件验证（冻结于`tx-flush-evidence-20261107-r1`）：默认池模型r5为276/276，1440池
+r3为277/277，ASan+UBSan（LSan因ptrace环境关闭）；工具r4为241/241。四SDK均r2，
+每份与两模型及工作区277份C/H/CMake逐字节一致；清单ON/OFF node1各578、node2各511
+文件哈希一致。四实际ELF的正确模式通过、反模式拒绝，旧a1 ON-late镜像按TX flush OFF
+通过。该审计只证所选精确调用边，非全部CFG、IRQ开销或WCET。中间r1及失败测试不删除。
+
+| TX flush / node | signed SHA256 |
+|---|---|
+| OFF / 1 | `768ca397856aec9219669779c605de3c0855e00ea86a8c7f606fe88654aa8bc6` |
+| OFF / 2 | `e938ea1cace6bf438a008ff0303cb9935fc140914acb449eaabf4c522e26713f` |
+| ON / 1 | `8b6aef25af7e37a5ee7d4494ac35d8414cc462b741d5133ea7affdfdfc899a1c` |
+| ON / 2 | `6a7b5b63773da1d9ee838d286490d3c79ccaf0ea636c39fb5093bee5515059a7` |
+
+复现命令见各`build-tx-flush-{on,off}-node{1,2}-20261107-r2/driver-command.json`；
+Host模型见各`tx-flush-model-20261107-r5/result.json`、`tx-flush-pool-20261107-r3/result.json`
+的原始command及tests.xml；strict ELF、源码/清单、map/栈汇总见索引proof.json和冻结脚本。
+主机276/277不是硬件周期数。软件提交号见同目录commit-receipt.json。
+
+下一阶段两映射交替OFF→ON、ON→OFF，每板源计划60秒、观察100秒，报告实际源起止。
+分别核对正式内容、native错误/Host准入和派发迟到/播放过期、source job各阶段、TX公开
+接受与native退休/credit以及启停回收，保留旧r1覆盖缺口和所有原总判据失败。不得将
+最大值下降直接写成最坏界、因果或AUTO资格；此处软件提交时尚未烧录四份候选。

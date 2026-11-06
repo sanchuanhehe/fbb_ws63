@@ -1567,3 +1567,12 @@ OPEN/START/运行/STOP/RELEASE路径，异常/安全/ROM/IRQ/context仍未知。
 是有限值，仍不签Host界。静态组件SRAM/代码/48B统计ABI见前节；没有新增载荷队列。
 正常36010 TX收集/退休相等；公开接受36013另1过期/2失败未下交、公开副本35696=消费35668+取消28、资源0credit2，不能把
 它们与静态内存或TX空口成功混算。见late-complete-policy.md及late-retire硬件索引。
+
+2026-11-07 TX source flush隔离软件候选：四build-tx-flush-{on,off}-node{1,2}-20261107-r2
+均完成，stack同名目录。组件SRAM输入157055/RW157027B，ON/OFF一致，没有新增池；
+代码/RO单独为OFF210111/210249、ON210672/210810B。所选OPEN仍2736B，非峰值界。
+flush入口ON48B/OFF16B，新增audio_backend_poll_tx32B，audio_poll96B，共享watchdog0B；
+调用/尾调/内联/先后阶段不能机械求和，ROM/间接/异常/IRQ/context仍未证明。本轮276/277
+ASan+UBSan、241工具和源码277份一致，不替代8KiB/≤7KiB两板实际分阶段水位。证据
+及签名/复现见submission-wake-drain.md和tx-flush-evidence-20261107-r1，软件提交时无新
+烧录/复位，设备仍a1 G301/T305静止。主机测试不能记为硬件内存或时延通过。

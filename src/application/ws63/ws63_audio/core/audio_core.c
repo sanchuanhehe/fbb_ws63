@@ -763,6 +763,13 @@ static void sink_poll(audio_context *c)
     }
 }
 
+/* Called with the core lock held at a fresh task-poll entry. */
+static void receive_watchdog(audio_context *c,uint64_t t)
+{
+    if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
+       t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
+}
+
 audio_result audio_poll(audio_context *c)
 {
     if (!c) { return AUDIO_E_ARGUMENT; }
@@ -775,8 +782,7 @@ audio_result audio_poll(audio_context *c)
      * STARVED at100ms remains recoverable;1s without accepted media requests
      * the existing fault/retirement path. Never return borrowed TX credits here.
      * An ISR may have admitted newer media after this poll captured its clock. */
-    if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
-       t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
+    receive_watchdog(c,t);
     c->poll_time=t; c->polling=1; unlock(c,k);
     /* Retire the due consumption first. An RX-driven wake may already be past
      * that cursor; rejecting its clock observation before advancing the cursor
@@ -786,13 +792,28 @@ audio_result audio_poll(audio_context *c)
     t=now(c); /* Includes time spent in all task callbacks above. */
     audio_sync_state previous=c->sync;
     if (c->state==AUDIO_STREAMING) {
-        c->sync = c->radio_lost?AUDIO_SYNC_LOST:c->rebuffering?AUDIO_SYNC_NONE:
-                  t>=c->last_rx_us && t-c->last_rx_us>=100000 ? AUDIO_SYNC_STARVED :
-                  c->have_playout ? AUDIO_SYNC_LOCKED : AUDIO_SYNC_NONE;
+        c->sync=audio_rx_sync_at(c,t);
     }
     int changed=c->sync!=previous; unlock(c,k);
     if (changed) { notify(c,AUDIO_EVENT_SYNC,AUDIO_START,AUDIO_OK); }
     k=lock(c); c->polling=0; unlock(c,k); return AUDIO_OK;
+}
+
+audio_result audio_backend_poll_tx(audio_context *c,uint32_t generation)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);
+    if(c->polling){unlock(c,k);return AUDIO_E_CONTEXT;}
+    if(generation!=c->generation){unlock(c,k);return AUDIO_E_STALE;}
+    uint64_t t=now(c);
+    if(t<c->poll_time){unlock(c,k);return AUDIO_E_ARGUMENT;}
+    /* Same fresh watchdog/control gate as the full poll. In particular a
+     * source flush must not bypass pending STOP, fault or the RX watchdog. */
+    receive_watchdog(c,t);
+    c->poll_time=t;c->polling=1;unlock(c,k);
+    control_poll(c);tx_poll(c);
+    k=lock(c);c->polling=0;unlock(c,k);return AUDIO_OK;
 }
 
 audio_result audio_backend_next_playout(audio_context *c,uint32_t generation,uint64_t *due)

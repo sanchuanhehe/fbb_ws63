@@ -219,6 +219,7 @@ def main():
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_receive_budget_version':m.get('pcm_receive_budget_version',0),
                       'pcm_late_complete_version':m.get('pcm_late_complete_version',0),
+                      'pcm_tx_flush_version':m.get('pcm_tx_flush_version',0),
                       'pcm_late_retirement_version':m.get('pcm_late_retirement_version',0),
                       'pcm_late_response_us':m.get('pcm_late_response_us',0),
                       'pcm_late_clock_error_us':m.get('pcm_late_clock_error_us',0),

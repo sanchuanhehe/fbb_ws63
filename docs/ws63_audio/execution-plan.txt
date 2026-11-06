@@ -2355,3 +2355,14 @@ held-reset边界/receipt，不放宽失败判据，fault hold仍100ms。新正�
 性能改善。当前隔离ON G301/T305正常静止，默认构建OFF。下一步同身份有界采样及timer/
 relay→Host接入审计，Host/clock proof、AUTO/正常更新与M0～M5保持ACTIVE。详情见
 late-complete-policy.md和late-retire-hardware-evidence-20261106-r2。
+
+2026-11-07 接续21545ba3：precopy窗口拒绝已本地提交；另将source同post flush的重复
+full core遍历拆为默认OFF的TX/control专用候选，有ready RX/sink/同步/控制时立即正常
+full fallback，共用100ms同步派生/1秒watchdog。正常session/security/peerSTOP保持；
+不重试STALE、不移动目标组、不变r1/2ms/无线/池/credit/60ms缓存。276/277 ASan+UBSan、
+241工具、四SDK及277份C/H/CMake一致，严格ON/OFF ELF反模式拒绝；组件SRAM相同，
+selected OPEN2736B但无全栈界。本软件里程碑未部署；下一步两映射OFF→ON/ON→OFF
+交替60秒源/100秒观察，正式应用/按时消费/Host迟到/native错误及TX退休分账。历史
+3个未到native的公开结果不伪装RF失败，原r1样本覆盖缺口不改验收器。源/固件/清单/
+完整复现和提交回执见tx-flush-evidence-20261107-r1及submission-wake-drain.md。AUTO/
+正常协商更新/物理时钟界与原M0～M5、stereo5ms/30ms仍ACTIVE；短测不作完成。

@@ -203,11 +203,17 @@ def main():
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):
                     if b.get(flag) is True:boards[serial][key]={'observation_pass':False,'error':'no owned child generation','full_acceptance':False}
+        flush=b.get('pcm_tx_flush_version',0)
+        if flush or b'TX_FLUSH_POLICY ' in (boot_data or b''):
+            from service_timing_evidence import tx_flush_observation
+            boards[serial]['tx_flush']=dict(tx_flush_observation(boot_data or b'',flush),selection=selection)
     result={'scope':__doc__,'boards':boards,'register_pair_pass':all(b['register_observation_pass'] for b in boards.values()),
             'full_acceptance':False,'campaign_sha256':hashlib.sha256(campaign.read_bytes()).hexdigest()}
     result['storage_pair_match']=all(b.get('storage',{}).get('observation_pass',False) for b in boards.values())
     if any('late_complete' in b for b in boards.values()):
         result['late_complete_pair_accounted']=all(b.get('late_complete',{}).get('observation_pass',False) for b in boards.values())
+    if any('tx_flush' in b for b in boards.values()):
+        result['tx_flush_pair_observed']=all(b.get('tx_flush',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_crypto_identity_cache_version',0)==1 for b in expected.values()):
         result['identity_cache_pair_observed']=all(b.get('identity_cache',{}).get('observation_pass',False) for b in boards.values())
     if all(b.get('pcm_tx_counter_window_audit') is True for b in expected.values()):
@@ -263,7 +269,8 @@ def main():
                      result.get('rx_identity_pair_observed',True) and result.get('rx_task_window_pair_observed',True) and
                      result.get('tx_acceptance_pair_observed',True) and result.get('tx_copy_pair_observed',True) and
                      result.get('service_timing_pair_observed',True) and result.get('wake_budget_pair_observed',True) and
-                     result.get('rejection_pair_observed',True) and result.get('identity_cache_pair_observed',True) else 1)
+                     result.get('rejection_pair_observed',True) and result.get('identity_cache_pair_observed',True) and
+                     result.get('tx_flush_pair_observed',True) else 1)
 
 
 if __name__=='__main__':main()

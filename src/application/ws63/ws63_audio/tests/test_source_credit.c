@@ -39,6 +39,30 @@ int main(int argc,char **argv)
     assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_OK && !c.checked &&
         c.before==2 && c.after==2 && !c.native_collected && !collect_calls);
     uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));memcpy(callback_pcm,pcm,sizeof(pcm));
+#ifdef WS63_AUDIO_PCM_TX_ONLY_FLUSH
+    if(!strcmp(mode,"sync")) {
+        assert(context->sync==AUDIO_SYNC_NONE && !context->have_playout);
+        now=context->last_rx_us+100000;uint32_t ticket;
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&ticket)==AUDIO_OK);
+        assert(audio_ws63_host_flush_submissions()==AUDIO_OK && context->sync==AUDIO_SYNC_STARVED);
+        media.sent(media.user,h,ticket,AUDIO_E_TX_UNCONFIRMED);poll();
+        assert(!context->stats.tx_used && context->stats.credits==2);return 0;
+    }
+    if(!strcmp(mode,"ready")) {
+        audio_rx_info info={.sequence=0,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+        media.receive(media.user,rh,pcm,&info);poll();assert(received==1 && !consumed);
+        now=context->next_playout;uint32_t a,b;
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&a)==AUDIO_OK);
+        assert(audio_ws63_host_flush_submissions()==AUDIO_OK && consumed==1 && received==1);
+        /* Pending formal RX is also eligible for the normal full-core pass,
+         * even before the next sink target. Never suppress its callback. */
+        ++info.sequence;media.receive(media.user,rh,pcm,&info);
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&b)==AUDIO_OK);
+        assert(audio_ws63_host_flush_submissions()==AUDIO_OK && received==2 && consumed==1);
+        media.sent(media.user,h,a,AUDIO_E_TX_UNCONFIRMED);media.sent(media.user,h,b,AUDIO_E_TX_UNCONFIRMED);poll();
+        assert(!context->stats.tx_used && context->stats.credits==2);return 0;
+    }
+#endif
     uint32_t first=0,second=0,third=99;
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&first)==AUDIO_OK);
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&second)==AUDIO_OK);

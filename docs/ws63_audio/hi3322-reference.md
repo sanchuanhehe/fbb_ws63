@@ -1067,3 +1067,10 @@ a1fca2df本机v3副本退休/消费验证：50次实际consume返回与5个同�
 单窗仍非CPU/唤醒因果；ON源job超预算更多的反向证据保留，不移植参考优先级/字段。
 06468b17修未来采集复位边界而非标准线上语义；旧失败不重判。后续继续本机Host接入/
 同身份采样审计，AUTO/正常更新及M0～M5未完成，详late-complete-policy.md和硬件索引。
+
+2026-11-07 持续供给参考落地：Hi3322完成消息/任务处理仅作分层参考，不证明WS63的
+完成唤醒时限或自动续发。当前本机source flush静态有第二遍完整core poll；TX/control
+专用候选保留正常session/security及ready RX/sink/同步full fallback，不改原生退休和
+credit，也不在ISR调用FSM分配/互斥入队。276/277模型、241工具、四真实SDK已通过软件
+阶段；实际CPU/等待、正式交付和RF效果待两角色交替硬件。映射、精确入口、基线及
+证据见submission-wake-drain.md和tx-flush-evidence-20261107-r1；不是Hi3322硬件结论。

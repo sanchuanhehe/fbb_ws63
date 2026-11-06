@@ -148,7 +148,38 @@ audio_result audio_ws63_host_flush_submissions(void)
     /* Reuse the session fault/peer-STOP checks and the core's ownership,
      * deadline and callback guards. No recursive drain loop: a callback may
      * enqueue another packet, which keeps the ordinary notification path. */
-    audio_result result=queued?audio_ws63_host_poll():AUDIO_OK;
+    audio_result result=AUDIO_OK;
+    if(queued) {
+#ifdef WS63_AUDIO_PCM_TX_ONLY_FLUSH
+        /* Preserve the same normal peer-STOP/security/session refresh before
+         * TX. Only the duplicate core RX/sink traversal is omitted. */
+        result=audio_session_backend_poll(&session);
+        audio_result worked=audio_backend_poll_tx(&instance,instance.generation);
+        if(worked!=AUDIO_OK)result=worked;
+        if(worked==AUDIO_OK) {
+            /* A source/completion callback may cross a playout target, admit
+             * RX or request STOP. Skip only an empty duplicate traversal. */
+            key=osal_irq_lock();
+            unsigned full=instance.pending || instance.backend_fault || instance.sync_notice_loss || instance.sync_notice_restore;
+            uint64_t floor=instance.poll_time,due=instance.have_playout?instance.next_playout:0;
+            if(instance.rebuffering && instance.rebuffer_ready && (!due || instance.rebuffer_due<due))due=instance.rebuffer_due;
+            for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)full|=instance.rx[i].state==1;
+            osal_irq_restore(key);
+            uint64_t now=uapi_tcxo_get_us();
+            if(!now || now<floor)result=AUDIO_E_DATA;
+            else {
+                key=osal_irq_lock();
+                full|=instance.state==AUDIO_STREAMING && audio_rx_sync_at(&instance,now)!=instance.sync;
+                osal_irq_restore(key);
+                if(full || (due && now>=due)) {
+                    worked=audio_poll(&instance);if(worked!=AUDIO_OK)result=worked;
+                }
+            }
+        }
+#else
+        result=audio_ws63_host_poll();
+#endif
+    }
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
     if(result==AUDIO_OK) {
         /* Keep the queued-state observation and wake acknowledgement atomic.

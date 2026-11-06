@@ -49,4 +49,12 @@ struct audio_context {
 /* Owned by the platform/static singleton or host-test fixture. Not public ABI. */
 audio_result audio_core_init(audio_context *ctx, const audio_backend *backend,
                               const audio_callbacks *callbacks);
+/* Shared derived state for the full poll and task-drain readiness query.
+ * Caller holds the core lock; this is not a clock calibration or event. */
+static inline audio_sync_state audio_rx_sync_at(const audio_context *c,uint64_t t)
+{
+    return c->radio_lost?AUDIO_SYNC_LOST:c->rebuffering?AUDIO_SYNC_NONE:
+        t>=c->last_rx_us && t-c->last_rx_us>=100000?AUDIO_SYNC_STARVED:
+        c->have_playout?AUDIO_SYNC_LOCKED:AUDIO_SYNC_NONE;
+}
 #endif

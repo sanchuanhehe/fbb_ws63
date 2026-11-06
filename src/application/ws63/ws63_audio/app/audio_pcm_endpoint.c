@@ -667,6 +667,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
         WS63_AUDIO_PCM_LATE_RESPONSE_US,WS63_AUDIO_PCM_LATE_CLOCK_ERROR_US);
     osal_printk("[AUDIOPCM] RECEIVE_TRACE_POLICY version=1 ordinary_capacity=2 late_capacity=2 capacity=4 irq=0\r\n");
 #endif
+#ifdef WS63_AUDIO_PCM_TX_ONLY_FLUSH
+    osal_printk("[AUDIOPCM] TX_FLUSH_POLICY version=1 mode=tx-control-ready irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
         format->sample_rate_hz,format->bits,format->channels,format->sdu_bytes,format->interval_us);
