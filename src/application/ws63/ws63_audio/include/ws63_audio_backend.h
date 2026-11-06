@@ -94,6 +94,8 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
  * security/peer-STOP gate. Dispatch already admitted RX through the SAME formal
  * callback and deadline checks. No control/TX/sink work. ISR refuses; a core
  * poll/callback already in progress returns BUSY, leaving queued copies owned.
+ * Pending loss/restore notifications also defer to full poll: the application
+ * may STOP in a sync event before any subsequent media callback.
  * Application callbacks may submit/accept async STOP; synchronous poll reentry
  * remains forbidden. Normal full poll must still follow in the owning task. */
 audio_result audio_backend_poll_rx(audio_context *,uint32_t generation);

@@ -121,3 +121,36 @@ python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy EXISTING_PHY_JSON
 TX接受/装载/退休/credit、Host水位及STOP账。继续原FAIL、完整帧Host late和底层RX错误
 分别归因，不以派发变早替代可靠性。有限max不能签业务SERVICE/clock证明或开启AUTO；
 可靠Host预算、正常参数更新/回退、多SDU、异常恢复、安全负例、完整SLE及1h/24h仍未完成。
+
+## 07bf8b01后补查：待发同步通知优先
+
+07bf8b01尚未烧录。在扩展审查中发现原模型漏了两个有实质影响的顺序边界：
+loss和restore都在完整poll之前到达，或loss已经报告但restore通知仍待处理。
+`audio_backend_radio()`会立即清理旧接收/更新lost/rebuffer标志，但应用同步通知由正常
+`radio_poll()`稍后发送。因此radio_lost已为0不代表所有状态通知都已交付；旧快速入口
+可能先调用新PCM接收回调，绕过应用在LOST事件里请求STOP的机会。
+
+`host-rx-task-sync-red-20261106-r1`保留对旧入口的新反例：只有core RX任务测试的新增
+断言失败，整体exit8，其他原检查保留。此为模型证明的覆盖缺口，不是硬件故障记录。
+修正后，sync_notice_loss/restore任一待发时返回BUSY并记入state延期，不派发、不丢弃
+已有槽、不在新入口发送状态事件；正常完整poll仍先处理控制/同步通知，再决定RX。
+应用在LOST中接受STOP会阻止该批后续PCM；单独restore也先通知应用再走原RX阶段。
+
+修正不改API/schema v1字段含义、radio参数、r1/2ms、buffer、credit或sink时间轴；
+state是延期计数，不能当无线丢包。失步与恢复的物理硬件验证仍未执行，未据两个模型
+宣布重同步通过。原r1镜像和软件验证保留，新候选需使用后续r2构建和独立哈希/源码receipt。
+
+修正后的 `host-rx-task-sync-20261106-r1` 253/253、sync-pool-r1 254/254 ASan+UBSan通过；
+工具179项通过。两ON r2、两OFF r2完成构建及最终链接检查；四SDK/两模型的265个C/H、
+host CMake和device component.cmake一致，四个旧PHY重放不变。OFF逐字节仍等于aa8对照。
+精确结果在 `rx-task-sync-software-proof-20261106-r1.json`。
+
+新ON r2 signed SHA256：
+
+- node1 `a4a414eebbdb56f2760d31b0963dd71cacc0328cd5dfd29157aad4604dbc655c`
+- node2 `e78d71d31710518697279613298d708ad9e46a57cbfba3c8d5fa79ea566a0177`
+
+两份stack-rx-task-node1/node2-r2：SRAM仍152601/RW152573B、OPEN2720，顺序gate96/RX128
+前沿不变；code/RO201712/201834B，非全栈或全机RAM预算。软件源、RED、绿测、构建、
+哈希与重现命令冻结在 `rx-task-sync-evidence-20261106-r1`，receipt关联修正提交。
+新r2候选仍未烧录；旧r1也从未进行硬件PCM测试，不借用模型或旧切换观测结果为其验收。

@@ -1408,3 +1408,8 @@ peak3400/3620/3588/3588、overflow0，非IRQ/ROM/异常安全全峰值。548个s
 外层两个同名received、应用间接调用、native/ROM/IRQ/context仍排除，不是完整峰值。
 新应用回调现在嵌套在原周期任务栈内，必须实测水位及TX/停止影响；不能挪用旧3400/
 3972当新结果。软件尚未烧录，8KiB/≤7KiB工程门槛保持，详host-rx-task-dispatch.md。
+
+2026-11-06 RX任务派发sync-notice修正r2：仅额外状态守卫，SRAM输入152601/RW152573、
+OPEN2720及顺序gate96/RX128前沿不变，code/RO201712/201834B。新候选尚未硬件测栈，
+不能挪用旧观测水位；外层回调/间接/ROM/IRQ/context仍未知。修正与RED/绿测详RX任务
+派发文档；8KiB/≤7KiB工程余量策略保持，未宣称全路径上界。

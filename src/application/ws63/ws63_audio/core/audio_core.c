@@ -617,7 +617,7 @@ audio_result audio_backend_poll_rx(audio_context *c,uint32_t generation)
     uintptr_t k=lock(c);++c->stats.rx_task_calls;
     if(generation!=c->generation) {++c->stats.rx_task_stale;unlock(c,k);return AUDIO_E_STALE;}
     if(c->polling) {++c->stats.rx_task_busy;unlock(c,k);return AUDIO_E_BUSY;}
-    if(c->state!=AUDIO_STREAMING || c->backend_fault || c->radio_lost) {
+    if(c->state!=AUDIO_STREAMING || c->backend_fault || c->radio_lost || c->sync_notice_loss || c->sync_notice_restore) {
         ++c->stats.rx_task_state;unlock(c,k);return AUDIO_E_BUSY;
     }
     uint64_t before=now(c),delivered=c->stats.rx_delivered;

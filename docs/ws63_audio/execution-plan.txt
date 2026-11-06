@@ -1,3 +1,12 @@
+2026-11-06 07bf任务RX派发在烧录前补查发现loss/restore通知顺序缺口。新反例在旧入口
+失败并保留RED exit8；修正仅在任一sync notice待发时延期给正常完整poll，允许应用先
+收到LOSS并STOP，避免新PCM抢先。253/254 ASan+UBSan与179工具、两ON r2/两OFF r2
+通过，265 C/H及host/device配置六份相同，OFF仍字节等于aa8。SRAM152601、OPEN2720、
+gate96/RX128前沿不变，均非完整界。详host-rx-task-dispatch.md修正节及sync软件索引。
+当前G305/T301仍旧切换观测版，r1/r2快派发均未烧录；先提交r2修正再做正式两映射
+回调/偏差/消费/TX截止/回收/水位。可靠预算/AUTO正常更新回退、多SDU/恢复安全SLE/
+长测及M0～M5/stereo5ms/30ms仍ACTIVE。
+
 2026-11-06 RX任务派发软件候选：默认OFF --pcm-rx-task-dispatch，同注册Host任务在
 旧复制/准入后复用正常session/security/peer-STOP稳态检查，再调用同core RX worker；
 控制活跃/非STREAM、外任务/ISR和core重入保留队列等待正常poll。RX入口不推进控制/

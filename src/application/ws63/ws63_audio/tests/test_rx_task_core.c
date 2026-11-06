@@ -55,5 +55,24 @@ int main(void)
         task.core.stats.rx_task_errors==1 && task.core.stats.rx_task_delivered==1 && !task.core.polling);
     stop_clock_script=NULL;
     assert(audio_poll(&task.core)==AUDIO_OK && task.received==1); /* no retry/double delivery */
+    /* Loss+restore can both arrive before the next full poll. The application
+     * must see the pending loss first and may STOP there, before any new RX. */
+    init(&task,2);start(&task,10000);h=rx_handle(&task);
+    assert(receive_frame(&task,0,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_backend_radio(&task.core,h.generation,1)==AUDIO_OK && !task.core.stats.rx_used);
+    assert(audio_backend_radio(&task.core,h.generation,0)==AUDIO_OK);
+    assert(receive_frame(&task,1,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);task.stop_in_sync=1;
+    assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_E_BUSY && !task.received && !task.sync_events);
+    assert(audio_poll(&task.core)==AUDIO_OK && !task.received && task.core.state==AUDIO_STOPPING && task.core.pending &&
+        task.sync_events==1 && task.sync_log[0]==AUDIO_SYNC_LOST);
+    /* Even when loss has already been reported, restore notification precedes
+     * new media. The RX-only entry must not itself run state-event callbacks. */
+    init(&task,2);start(&task,10000);h=rx_handle(&task);
+    assert(audio_backend_radio(&task.core,h.generation,1)==AUDIO_OK);
+    assert(audio_poll(&task.core)==AUDIO_OK && task.sync_events==1);
+    assert(audio_backend_radio(&task.core,h.generation,0)==AUDIO_OK);
+    assert(receive_frame(&task,1,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_E_BUSY && !task.received && task.sync_events==1);
+    assert(audio_poll(&task.core)==AUDIO_OK && task.received==1 && task.sync_log[1]==AUDIO_SYNC_NONE);
     puts("RX task-only public delivery: same core gates/borrow/STOP; no TX, sink or RF success inferred");return 0;
 }
