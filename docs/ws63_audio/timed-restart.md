@@ -472,3 +472,81 @@ e92a9c3108f60d1a9f58e901e001a6606d39dc49830ddd31f8dac5cb4d49f535。
 较933增加472B（固定观察存储及布局），非SRAM代码/只读219462/219600B；不是整机RAM、
 动态峰值或含ROM/间接调用/上下文保存的最坏栈上界。软件阶段没有新设备烧录或实测栈水位；
 当前板仍是933的G305/T301。原2ms/60ms、无线参数、PCM标准载荷和旧失败均未改变。
+
+## 2026-11-07 b0e2966b 两角色硬件 START 分段复核
+
+固件源码b0e2966bd2166effa0ef60291c8ed929c7cdeb0e，使用上节两个signed image。
+顺序G301/T305、G305/T301，每端两段显式3000ms源窗口，正常SSAP START/STOP、一次
+ISO OPEN/最终RELEASE；4MHz/MCS10、14/13槽、A8/R6/FT1、1440B/10ms mono LE24、
+B60ms、r1+2ms及v3 H3000/E0均未改。不是stereo5ms/30ms或普通320B能力验收。
+四个flash metadata与image/package均核对，reset后单boot由保留offset选择，未复位两流
+之间或调试器写入控制状态。两份原control-result均FAIL，独立观察/账一致不覆盖它。
+
+| 映射 | 方向 | 实际生成 | 正式有效回调 | 有效sink返回 |
+|---|---|---:|---:|---:|
+| G301/T305 | 301→305 | 600 | 597 | 589 |
+| G301/T305 | 305→301 | 603 | 591 | 581 |
+| G305/T301 | 305→301 | 600 | 590 | 582 |
+| G305/T301 | 301→305 | 603 | 590 | 580 |
+
+每源首末生成任务观察跨度：G301 2.990485/2.990385s，T305 3.020388/2.990306s；
+G305 2.990614/2.991047s，T301 3.018991/2.989890s。采集窗口60.018328/60.004972s，
+不是60秒持续PCM。总有效PCM3409920B，正式字节/源本机first→close观察时间
+140310～143500B/s，含流边缘且非PHY容量、持续速率或两个时钟相减。
+
+- 2406生成=2406 TX接受/装载/安全退休/Host取回=2406公开UNCONFIRMED；其他TX结果0。
+- 原生RX排队/交付/释放2388；队前计数差18仍UNKNOWN。异常描述符21条，完整签名
+  8001:12、8008:7、a000:2，不与18个缺SDU一一对应，不改名为CRC/MIC/flush。
+- 2388=12停止期Host拒收+2376装配尝试；2376=2374准入+2准入迟；
+  2374=2370派发+4装配停止取消；2370=2367原有效+3迟派发。
+  3迟派发中1已有播放轴并保留消费、2仍LOST。正式2368=2367+1。
+- 2368正式有效=2332数字sink返回+36正式回调后停止取消。zero18不计有效接收；
+  APP超条件local2ms32仍失败，公开过期及consume_return_invalid0。内容bad/duplicate0，
+  源跳过/公开提交拒绝0；32条CYCLE_SAMPLE独立CRC见证，不是2368份完整独立载荷抓取。
+- 每STOP native TX free2/paused1，保留同ISO与原native epoch、推进RX epoch与source
+  counter；最终公开池/native TXPD/缓冲均0、credit2、正常TERM/材料退休可对账。
+  Host phase峰四端均3448/8192、overflow0，仅本轮路径；无新LA/物理误差/E2E界。
+
+进入队列后的计数分账按现有单PDU边界闭合；队前差额、停止取消载荷没有逐SDU完整
+归因证据。本地软件重组完成→消费回调返回观察58162～62294us不是跨端生成→消费。
+不能因APP cutoff32少于上一轮40就宣称质量改善：无线错误/源数量/阶段相位不同，原
+FAIL及未通过99.9%保留；本轮不是重复交替受控A/B，更不是1h/24h或异常恢复。
+
+### START时序与时间字段的纠正
+
+8个CYCLE_START均精确parent/stream/token、正常操作、无观察clock error/saturation。
+6次正常成功result消费到core完成入队39～46us，polls2=0；两次G第二流仍在收到实际
+result后等待本地sink就绪16.266/16.424ms，polls2=1。前者核实已去除无条件额外Host轮，
+后者是保留真实双向就绪门禁；不能把等待一律抹掉。两T第二流仍各一次真实0c/重试。
+backend请求→首次start poll 9.806～11.704ms，尚须与正常control通知及整轮工作分账。
+
+**纠正旧start_us的名称解释，原值/版本/旧结果保留：** CYCLE_TIME.start_us/trace_start
+在event_inner的START分支、`endpoint.origin=uapi_tcxo_get_us()`才赋值，此前已输出EVENT
+并调用会输出HOST_STACK_PHASE的stack_checkpoint。它是事件函数中的端点origin观察，
+不是回调入口，也不是core刚完成时刻。8次core完成→该观察14.959～15.467ms，包含core
+事件派发、该回调前缀打印/栈检查及端点初始化；尚无独立入口/各段读钟，不把15ms全部
+归因某一个函数或当作wire/调度延迟。参考实际ELF链osal_printk→ConsoleVprintf→OsVprintf
+→UartPuts→uapi_uart_write；最后有hal间接前沿。对应本机uart.c轮询TX FIFO且忽略timeout，
+不是“printf天然无开销”的路径。没有外推所有运行条件下的阻塞上界。
+
+T305第二流首组334：core完成9780156、条件local target9783585、端点origin9795207、
+迟派发判定9795740us；core完成早于目标3429us，但origin已晚11622us、派发晚12155us。
+T301首组333相应早3808us、晚11232us、判定晚11753us。两者timer快照generation2 /
+active1/armed0、fire_generation1及上一流due；不能把旧fire history当当前帧已定时唤醒。
+下一组均是完整SDU准入晚4975/4572us；仍分别记录Host准入和派发原因，不叫空口丢包。
+以上只在接收端同一任务时钟计算，目标投影仍有未知物理误差；2ms是工程门槛。
+
+后续优先：给真正callback入口、栈快照及日志前后建立独立时间点，将控制/水位输出移到
+安全冷阶段并保留真实事件时间、顺序、版本和历史判据；然后完善pending START时只为
+已安装RX的绝对deadline唤醒，不能在未正常完成START前执行应用逻辑或发PCM、破坏
+父链/安全/取消/代次检查、用50us重臂死循环掩盖忙状态。`host_next_receive`目前公开
+STREAMING门禁与事件内deadline_begin的边界已静态记录；source ws63.config的100Hz
+不能替代活动kernel验证。再接正常更新/在途时间轴和business planner。H/E/WCET保持
+UNKNOWN，不将本轮max签保证或提高AUTO能力。
+
+原始raw、完整reset收据、timeline、正常线上事务、原FAIL、初步/最终独立分析、owned
+RX签名、START/失败/定时器关联、flash固件匹配和proof/index在
+artifacts/ws63-audio/start-commit-hardware-evidence-20261107-r1。软件证据沿用
+start-commit-evidence-20261107-r1；新设备当前G305/node1、T301/node2，均b0e2966b。
+源与采集正常结束。timed异常恢复/取消、安全负面/完整SLE、正常参数更新、物理LA/E2E、
+1000启停/每角色100恢复和1h/24h仍未完成，完整goal ACTIVE。

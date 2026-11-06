@@ -3983,3 +3983,17 @@ service. Frozen negative restores only the historical yield; both ready cases
 must fail. Neither suite nor observation consistency is hardware acceptance.
 Reporter regression command in the preceding section now runs119 tests.
 See docs/ws63_audio/timed-restart.md for ABI/time semantics and evidence paths.
+
+START observer boundary clarification from b0e2966b hardware
+----------------------------------------------------------
+CYCLE_TIME.start_us is endpoint.origin assigned INSIDE event_inner's START
+branch, after EVENT output and stack checkpoint output; it is NOT callback
+entry. Keep historical values/schema and the existing JSON metric name
+completion_to_public_start_observation_us: this interval includes core dispatch,
+callback prefix/reporting and setup. Do not label it solely wire, scheduler or
+printf delay. Two-role finite hardware observes14.959..15.467ms here; no WCET.
+The next implementation needs separate true entry/prefix measurements and
+safe deferred reporting with original event timestamps, not retiming r1.
+Current private first-RX deadline may precede that point. Original hardware
+FAIL and unknown physical clock/error/E2E remain in separate evidence. See
+start-commit-hardware-evidence-20261107-r1 and timed-restart.md for raw results.

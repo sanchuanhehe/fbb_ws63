@@ -2499,3 +2499,15 @@ default298/pool299 ASan+UBSan通过；冻结历史yield负例两角色均失败�
 错误及日志保留。新manifest的commit/budget版本类型和pair强制一致；旧933保持0，
 不重解释旧硬件FAIL。SDK和两板首帧预算仍单列证据，未测不能签H/E/提升AUTO。
 详timed-restart.md，完整M0～M5与新业务目标保持ACTIVE；无改r1/2ms/B60ms/PCM内容。
+
+2026-11-07 b0e2966b正常加密定时两流角色交换硬件完成，原control均FAIL：2406 TX安全
+退休/credit取回全UNCONFIRMED，2368正式有效=2332sink+36停止取消，zero18/APP超2ms32。
+队前差额18 UNKNOWN与native异常21（8001:12/8008:7/a000:2）分开。两段真实源跨度
+2.989890～3.020388s，不把60s采集当持续PCM；最终公开/native资源0、credit2，Host
+四端峰3448/8192但非全路径上界。6次result→core完成39～46us，另两G第二流等实际sink。
+更重要的时间语义纠正：旧start_us在EVENT/水位打印后才读钟，非入口，距core完成
+14.959～15.467ms。两T首帧core完成早于条件r1仍在此期间错过，优先补真正入口/输出
+开销观察并将热路径日志冷输出，然后补pending START下已安装RX的绝对唤醒；保留正常
+parent/security/取消/代次及无轴迟帧策略，不靠常数挪r1或强行提前应用回调。后续接正常
+更新/在途代次和planner，原M0～M5/新业务目标保持ACTIVE。详timed-restart.md和
+start-commit-hardware-evidence-20261107-r1。当前G305/T301为b0e2966b，源与采集已终止。

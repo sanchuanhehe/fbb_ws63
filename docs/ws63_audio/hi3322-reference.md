@@ -1089,3 +1089,11 @@ TXPD+0x08 bit13的TXPLD_FLUSH。本机process_rx_desc_isr有bit0提前释放和m
 START请求开始计数，覆盖pending START RX；首次Host可用性与稳态H仍分开，不能从静态
 复制入队行为推出时延。真实WS63结果/源码/固件/限制见timed-restart.md硬件节与相应
 hardware-evidence；Hi3322/3372静态表和算法仍只是参考，本轮没有它们的硬件验收。
+
+2026-11-07 b0e2966b的WS63实测进一步区分任务接口与时间边界：两映射中6次真实START
+result到core完成入队39～46us，另两次仍等实际sink；这不是Hi3322完成机制的硬件证明。
+旧endpoint的start_us在事件/水位输出后，较core完成晚约15ms，不能用其推定wire延迟
+或完整Host算法。实际WS63 ELF的osal_printk有ConsoleVprintf/UartPuts/UART同步路径，
+后续优先冷输出并明确真正callback入口、pending START的RX deadline所有权；不能因
+参考库也复制入队就签H/E或宣称端到端时延。两板2368正式回调、2332sink、2406安全退休
+UNCONFIRMED及原FAIL分别保留，详timed-restart.md与start-commit-hardware-evidence。

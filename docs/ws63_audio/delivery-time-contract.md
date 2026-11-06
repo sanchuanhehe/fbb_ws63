@@ -223,3 +223,13 @@ Host poll、正常请求/负响应/成功结果消费、首次读到source/sink�
 应用START事件。所有点是任务观察，不是wire arrival或原生安装精确时刻；阶段poll gap
 含工作和调度，不是WCET。新版本、旧对照、模型负例及未验证硬件边界见timed-restart.md
 “START同轮提交与阶段预算”。r1、2ms、播放预算及无首帧轴的现有处置均未修改。
+
+2026-11-07 b0e2966b两映射证据：6次result成功→core入队39～46us，另两次G第二流因
+本地sink未就绪继续等16.266/16.424ms；未绕开就绪检查。纠正CYCLE_TIME.start_us旧简称：
+它是event_inner START分支的endpoint.origin读钟，此前已EVENT输出及水位检查打印，
+不是回调入口。core入队→该点14.959～15.467ms不能全归为wire、调度或某个单函数。
+两T第二流core入队比首条件local r1早3429/3808us，origin晚11622/11232us、派发判定
+晚12155/11753us，仍LOST；此前observer输出/初始化及pending START绝对RX唤醒需优先
+闭环。已安装RX与公开STREAMING的门禁不能混用。原v2字段值、旧FAIL及2ms工程门槛均
+保留，下一阶段新增真正入口/分段时间语义，不挪用reference_us或移动r1。详timed-restart.md
+硬件节，跨端物理误差/E2E和AUTO预算未证明。
