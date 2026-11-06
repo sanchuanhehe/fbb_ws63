@@ -2529,3 +2529,11 @@ RELEASE -8；T305/T301完成。本地respond只入TX槽，下一正常SSAP poll�
 不等同源−入队20 UNKNOWN。四端peak3448，非最坏界。失败证据索引103/103，G305终止
 后RAM36条保留但无RELEASE完成，不能合成UART成功。详cold-control.md。M0～M5及新增
 低时延业务目标保持ACTIVE；pending START唤醒/正常更新/物理时延/安全SLE长测继续待办。
+
+接续b8fca0fa：cold-control-v2实施本地控制进度门禁与每Host轮一个记录；保留48槽并
+冻结原始记录，END重报损坏计数。媒体retired不等于SSAP已send，本地idle不等于RF/peer。
+大段retired detail改至既有最终媒体/security静止钩子；原2s期限、r1/2ms/B60ms/无线不改。
+主机r3默认305/pool306 ASan+UBSan、工具157通过；SDK失败r1内联/重复ledger、r2明确
+.isra.0 callee命名保留，新冷边审计核真实指令和定义地址。完成构建证据后提交候选并
+正常两角色两段回归，不以模型/局部journal一致覆盖原质量结果。然后继续pending START
+RX绝对唤醒、正常参数更新/在途旧事件和业务预算，原M0～M5/新低时延目标ACTIVE。

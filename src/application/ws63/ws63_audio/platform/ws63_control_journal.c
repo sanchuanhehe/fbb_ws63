@@ -4,7 +4,7 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
-extern int audio_service_session_channel_released(void);
+extern audio_result audio_service_session_report_ready(uint32_t);
 typedef struct {
     uint64_t captured;
     uint32_t generation;
@@ -23,8 +23,8 @@ static struct {
     audio_context *context;
     long owner;
     uint64_t begin_us,last_us;
-    uint32_t parent,generation,used,dropped,invalid,clock_errors;
-    uint8_t bound,busy,flushed,saturated;
+    uint32_t parent,generation,used,dropped,invalid,clock_errors,next;
+    uint8_t bound,busy,flushed,saturated,started;
     ws63_control_record records[WS63_CONTROL_JOURNAL_CAPACITY];
 } journal;
 static audio_result context(void)
@@ -51,7 +51,7 @@ audio_result ws63_control_journal_begin(audio_context *core,uint32_t parent,uint
 }
 static ws63_control_record *reserve(ws63_control_kind kind,uint32_t generation)
 {
-    if(journal.flushed){count(&journal.invalid);return NULL;}
+    if(journal.flushed || journal.started){count(&journal.invalid);return NULL;}
     if(journal.used==WS63_CONTROL_JOURNAL_CAPACITY){count(&journal.dropped);return NULL;}
     ws63_control_record *r=&journal.records[journal.used++];
     r->kind=kind;r->generation=generation;r->captured=uapi_tcxo_get_us();
@@ -145,20 +145,27 @@ audio_result ws63_control_journal_flush(uint32_t parent)
     audio_result c=context();if(c!=AUDIO_OK)return c;
     if(parent!=journal.parent)return AUDIO_E_STALE;
     if(journal.flushed)return AUDIO_OK;
-    if(audio_get_state(journal.context)!=AUDIO_DISCONNECTED || !audio_service_session_channel_released())return AUDIO_E_BUSY;
+    if(audio_get_state(journal.context)!=AUDIO_DISCONNECTED)return AUDIO_E_BUSY;
+    c=audio_service_session_report_ready(parent);if(c!=AUDIO_OK)return c;
     c=ws63_native_deadline_quiescent();if(c!=AUDIO_OK)return c;
     journal.busy=1;
-    osal_printk("[AUDIOPCM] CONTROL_JOURNAL version=1 parent=%u generation=%u begin_us=%llu records=%u capacity=%u record_bytes=%u dropped=%u invalid=%u clock_errors=%u saturated=%u gate=disconnected-channel-released-timer-quiescent scope=deferred-control-occurrence-order irq=0\r\n",
-        journal.parent,journal.generation,(unsigned long long)journal.begin_us,journal.used,
-        WS63_CONTROL_JOURNAL_CAPACITY,(unsigned)sizeof(ws63_control_record),journal.dropped,journal.invalid,journal.clock_errors,journal.saturated);
-    for(uint32_t i=0;i<journal.used;i++) {
+    if(!journal.started) {
+        journal.started=1;
+        osal_printk("[AUDIOPCM] CONTROL_JOURNAL version=2 parent=%u generation=%u begin_us=%llu records=%u capacity=%u record_bytes=%u dropped=%u invalid=%u clock_errors=%u saturated=%u batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent scope=deferred-control-occurrence-order irq=0\r\n",
+            journal.parent,journal.generation,(unsigned long long)journal.begin_us,journal.used,
+            WS63_CONTROL_JOURNAL_CAPACITY,(unsigned)sizeof(ws63_control_record),journal.dropped,journal.invalid,journal.clock_errors,journal.saturated);
+    } else if(journal.next<journal.used) {
+        uint32_t i=journal.next++;
         const ws63_control_record *r=&journal.records[i];
         int wire=r->kind>=WS63_CONTROL_LOCAL;
-        osal_printk("[AUDIOPCM] CONTROL_RECORD version=1 parent=%u seq=%u kind=%u generation=%u captured_us=%llu opcode=%u bytes=%u reply_bytes=%u irq=0\r\n",
+        osal_printk("[AUDIOPCM] CONTROL_RECORD version=2 parent=%u seq=%u kind=%u generation=%u captured_us=%llu opcode=%u bytes=%u reply_bytes=%u irq=0\r\n",
             journal.parent,i,r->kind,r->generation,(unsigned long long)r->captured,
             wire?r->data.wire.opcode:0,wire?r->data.wire.length:0,wire?r->data.wire.reply_length:0);
         render(r);
+    } else {
+        osal_printk("[AUDIOPCM] CONTROL_JOURNAL_END version=2 parent=%u records=%u dropped=%u invalid=%u clock_errors=%u saturated=%u irq=0\r\n",
+            journal.parent,journal.used,journal.dropped,journal.invalid,journal.clock_errors,journal.saturated);
+        journal.flushed=1;
     }
-    osal_printk("[AUDIOPCM] CONTROL_JOURNAL_END version=1 parent=%u records=%u irq=0\r\n",journal.parent,journal.used);
-    journal.flushed=1;journal.busy=0;return AUDIO_OK;
+    journal.busy=0;return journal.flushed?AUDIO_OK:AUDIO_E_BUSY;
 }

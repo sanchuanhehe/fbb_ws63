@@ -59,6 +59,11 @@ class CycleTimeProfile(unittest.TestCase):
         with self.assertRaises(ValueError):campaign_profile({'a':invalid,'b':dict(invalid)})
         cold=dict(revised,pcm_cold_control_version=1)
         self.assertEqual(campaign_profile({'a':cold,'b':dict(cold)}),(10000,1440,False))
+        current=dict(cold,pcm_cold_control_version=2)
+        self.assertEqual(campaign_profile({'a':current,'b':dict(current)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':current,'b':dict(cold)})
+        for v in (True,3,-1,'2'):
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(current,pcm_cold_control_version=v),'b':dict(current,pcm_cold_control_version=v)})
         for key,value in (('pcm_cold_control_version',True),('pcm_cold_control_version',0),('pcm_start_budget_version',0)):
             with self.assertRaises(ValueError):campaign_profile({'a':cold,'b':dict(cold,**{key:value})})
         for key,value in (('pcm_timed_restart_version',True),('pcm_timed_restart_version',0),

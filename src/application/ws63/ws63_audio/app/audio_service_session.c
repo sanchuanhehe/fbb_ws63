@@ -1396,6 +1396,33 @@ static __attribute__((noinline)) void receive_admission_report(void)
             (unsigned long long)p->stop_after_us,p->timed,p->ready,p->status,p->kind);
     }
 }
+/* Large observation groups run only after the original release response has
+ * had normal Host progress. Legacy builds retain their historical timing. */
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+__attribute__((noinline))
+#endif
+static void retired_detail_report(void)
+{
+    if(channel.media_enabled) {
+        ledger_report_once();
+        receive_admission_report();
+    }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    osal_printk("[AUDIOPCM] DUE_PRIORITY_SCOPE version=1 parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.due_priority.checks,channel.due_priority.runs,
+        channel.due_priority.deferred,channel.due_priority.delivered,channel.due_priority.late,
+        channel.due_priority.incomplete,channel.due_priority.errors);
+#endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    for(unsigned stage=0;stage<2;stage++) {
+        const ws63_due_priority_stats *c=&channel.channel_due[stage].counts;
+        osal_printk("[AUDIOPCM] CHANNEL_DUE_SCOPE version=1 stage=%u parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u max_us=%llu irq=0\r\n",
+        stage,channel.generation,channel.stream_generation,c->checks,c->runs,c->deferred,
+        c->delivered,c->late,c->incomplete,c->errors,channel.channel_due[stage].max_us);
+    }
+#endif
+    radio_review_report(); /* child/media retired; no per-frame printing */
+}
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;
@@ -1432,25 +1459,9 @@ audio_result audio_service_session_channel_poll(void)
             owner.generation,channel.fault,owner.channel_fault,channel.native.owned,channel.tx_open,
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
-        if(channel.media_enabled) {
-            ledger_report_once();
-            receive_admission_report();
-        }
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
-        osal_printk("[AUDIOPCM] DUE_PRIORITY_SCOPE version=1 parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u irq=0\r\n",
-            channel.generation,channel.stream_generation,channel.due_priority.checks,channel.due_priority.runs,
-            channel.due_priority.deferred,channel.due_priority.delivered,channel.due_priority.late,
-            channel.due_priority.incomplete,channel.due_priority.errors);
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+        retired_detail_report();
 #endif
-#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
-        for(unsigned stage=0;stage<2;stage++) {
-            const ws63_due_priority_stats *c=&channel.channel_due[stage].counts;
-            osal_printk("[AUDIOPCM] CHANNEL_DUE_SCOPE version=1 stage=%u parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u max_us=%llu irq=0\r\n",
-                stage,channel.generation,channel.stream_generation,c->checks,c->runs,c->deferred,
-                c->delivered,c->late,c->incomplete,c->errors,channel.channel_due[stage].max_us);
-        }
-#endif
-        radio_review_report(); /* child/media retired; no per-frame printing */
     }
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {
         follow.fault=AUDIO_E_TIMEOUT;peer.failed=1;
@@ -1498,6 +1509,25 @@ int audio_service_session_channel_retired(void)
 }
 int audio_service_session_channel_released(void)
 { return audio_service_session_channel_retired() && !owner.ap[0].present && !owner.ap[1].present; }
+
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+audio_result audio_service_session_report_ready(uint32_t generation)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
+       channel.native.polling || channel.rx.busy)return AUDIO_E_CONTEXT;
+    if(!generation || owner.generation!=generation || channel.generation!=generation)return AUDIO_E_STALE;
+    if(deferred.active || follow.epoch || follow.waiting || peer.pending || owner.dispatching ||
+       owner.queued || owner.inflight)return AUDIO_E_BUSY;
+    if(channel.fault || owner.channel_fault || channel.native.fault || follow.fault || peer.failed)
+        return AUDIO_E_STATE;
+    if(!owner.active && !channel.bound) {
+        audio_result r=audio_service_session_media_quiescent(generation);
+        return r==AUDIO_OK?ws63_native_ssap_quiescent(recovery_lcid,generation):r;
+    }
+    if(!audio_service_session_channel_released())return AUDIO_E_BUSY;
+    return ws63_native_ssap_local_idle(peer.lcid,generation);
+}
+#endif
 static audio_result channel_request(uint8_t op,int local,const audio_pcm_format *f,uint8_t p[160],size_t *length)
 {
     if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=2;*length=3;return AUDIO_OK; }
@@ -1776,6 +1806,9 @@ audio_result audio_service_session_rx_events_report(uint32_t generation)
     if(!timing_reports_released) {
         uint64_t entered=uapi_tcxo_get_us();timing_reports_released=1;
         raw_report_once();radio_report_if_quiet();ledger_report_once();
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+        retired_detail_report();
+#endif
         uint64_t completed=uapi_tcxo_get_us();
         osal_printk("[AUDIOPCM] LATE_REPORT_SCOPE generation=%u released=1 entered_us=%llu completed_us=%llu elapsed_us=%llu irq=0\r\n",
             generation,(unsigned long long)entered,(unsigned long long)completed,

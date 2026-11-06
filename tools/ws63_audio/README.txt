@@ -4033,3 +4033,19 @@ This runs155 tests at this stage, host-only/no device access. Explicit cold scop
 can recognize one real report FUNC after totals are folded; original scope
 still requires its prior layout. Require the endpoint caller and real STOP
 snapshot call INSIDE the ELF function bounds; adjacent data cannot supply it.
+
+Cold-control v2 (current --pcm-cold-control; v1 history retained):
+  Manifest now selects2, requires the same explicit timed restart/START budget1.
+  ws63_native_ssap_local_idle is a read-only local-queue/native-CS fence, not
+  DLI retirement/RF ACK/peer receipt. Ordinary Host poll sends deferred replies.
+  Journal emits at most one header / one metadata+value pair / END per call;
+  BUSY yields to ordinary control progress. Final END repeats error counters.
+  v2 decoder permits unrelated control BETWEEN atomic pairs; all old global
+  failure, content, local-cutoff and resource checks remain. No device access
+  in decoder/models. Builder compiles/packages only; control_campaign.py and
+  serial_flash.py retain their documented device/reset effects.
+  Test modules above now include v1/v2 separation, strict actual clone-call
+  evidence, malformed/partial pairs and interleaved normal control. Host model
+  adds cold_control_service_progress_fence (305 default/306 with1440B pool at this stage).
+  See docs/ws63_audio/cold-control.md for the two original RELEASE FAILs,
+  snapshots, source-only/native boundaries and outstanding hardware validation.

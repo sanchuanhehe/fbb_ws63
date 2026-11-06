@@ -3,8 +3,9 @@
 #define main retained_endpoint_model
 #include "test_pcm_endpoint.c"
 #undef main
-static int channel_released;
-int audio_service_session_channel_released(void){return channel_released;}
+static int channel_released,control_pending=1;
+audio_result audio_service_session_report_ready(uint32_t parent)
+{assert(parent==endpoint.parent_generation);return channel_released && !control_pending?AUDIO_OK:AUDIO_E_BUSY;}
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned node=(unsigned)(argv[1][0]-'0');assert(node==1 || node==2);
@@ -31,7 +32,15 @@ int main(int argc,char **argv)
     assert(audio_poll(&core)==AUDIO_OK && audio_get_state(&core)==AUDIO_DISCONNECTED);
     assert(audio_pcm_endpoint_poll()==0 && !endpoint.reported && !report_count); /* actual release fence */
     channel_released=1;
-    assert(audio_pcm_endpoint_poll()==1 && endpoint.reported && report_count==1 && !endpoint.fault && event_lines==8);
+    for(unsigned i=0;i<3;i++)assert(audio_pcm_endpoint_poll()==0 && !event_lines && !endpoint.reported);
+    control_pending=0;
+    unsigned loops=0;
+    while(!endpoint.reported) {
+        ++clock_us;assert(audio_poll(&core)==AUDIO_OK); /* ordinary owner, never recursion */
+        int result=audio_pcm_endpoint_poll();assert(result==0 || result==1);
+        assert(++loops<=WS63_CONTROL_JOURNAL_CAPACITY+2);
+    }
+    assert(loops>2 && report_count==1 && !endpoint.fault && event_lines==8);
     assert(audio_pcm_endpoint_poll()==1 && report_count==1);
     puts("Two-stream formal endpoint cold control model; no native wire/RF claim");return 0;
 }

@@ -407,6 +407,7 @@ int main(void)
     ingress(request,sizeof(request)); assert(!methods);
     assert(ws63_native_ssap_poll()==AUDIO_OK); assert(methods==1);
     assert(sent_length==sizeof(response) && !memcmp(sent,response,sizeof(response)));
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_OK);
     tid=8; assert(ws63_native_ssap_call(7,0x1234,0,NULL,0)==AUDIO_E_CONTEXT);
     assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT); tid=7;
     /* Pending copied RX is dropped during close, without late application calls. */
@@ -528,18 +529,30 @@ int main(void)
     bind_next();prior=delegates;ingress(event_pdu,sizeof(event_pdu));assert(delegates==prior+1);
     teardown();
     bind_next();defer_response=1;prior=sends;
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_OK);
+    assert(ws63_native_ssap_quiescent(7,generation)==AUDIO_E_BUSY); /* different contract */
+    assert(ws63_native_ssap_local_idle(7,generation+1)==AUDIO_E_STALE);
+    tid=8;assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_CONTEXT);tid=7;
+    in_irq=1;assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_CONTEXT);in_irq=0;
+    link_bytes[4]=1;assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY);link_bytes[4]=0;
+    link_bytes[8]=1;assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY);link_bytes[8]=0;
+    link_bytes[31]=1;assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY);link_bytes[31]=0;
     assert(ws63_native_ssap_defer(7,&response_token)==AUDIO_E_CONTEXT);
     ingress(request,sizeof(request));assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior);
     assert(response_token.generation==generation);
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY);
     uint8_t payload=0xa5;
     tid=8;assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_E_CONTEXT);tid=7;
     in_irq=1;assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_E_CONTEXT);in_irq=0;
     audio_ssap_response_token old=response_token;old.generation--;
     assert(ws63_native_ssap_respond(7,old,0,&payload,1)==AUDIO_E_STALE);
     assert(ws63_native_ssap_respond(7,response_token,0,&payload,1)==AUDIO_OK);payload=0;
-    alloc_fail=1;assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior);alloc_fail=0;
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY); /* respond only enqueued */
+    alloc_fail=1;assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior);
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_E_BUSY);alloc_fail=0;
     assert(ws63_native_ssap_poll()==AUDIO_OK && sends==prior+1);
     assert(sent_length==sizeof(response) && !memcmp(sent,response,sizeof(response)));
+    assert(ws63_native_ssap_local_idle(7,generation)==AUDIO_OK);
     assert(ws63_native_ssap_respond(7,response_token,0,NULL,0)==AUDIO_E_STALE);
     ingress(request,sizeof(request));assert(ws63_native_ssap_poll()==AUDIO_OK);
     old=response_token;connected=0;

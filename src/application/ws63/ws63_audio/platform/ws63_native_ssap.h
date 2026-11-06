@@ -57,6 +57,11 @@ audio_result ws63_native_ssap_detach(uint16_t lcid);
  * Requires no native TL or extension binding; active/new bindings are rejected.
  * Caller retains the LCID/generation identity; this does not detach anything. */
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation);
+/* Read-only LOCAL progress fence on a live exact-generation binding. No
+ * extension RX/TX/assembly/reserved response or native CS task/transaction.
+ * OK means handed to native transport, NOT DLI retirement/RF ACK/peer receipt.
+ * Never pumps callbacks, closes, detaches, resets timers or clears ownership. */
+audio_result ws63_native_ssap_local_idle(uint16_t lcid,uint32_t generation);
 void ws63_native_ssap_get_stats(ws63_native_ssap_stats *out);
 void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *borrowed_message);
 /* Native owned-envelope producer; not an application/test injection API. */

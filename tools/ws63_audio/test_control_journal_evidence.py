@@ -53,3 +53,37 @@ class ColdControlEvidence(unittest.TestCase):
         live=b'[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 sync=0 generation=1 irq=0\n'
         self.assertFalse(control_journal_observation(live+data,w,s)['observation_pass'])
         self.assertFalse(control_journal_observation(data,[],s)['observation_pass'])
+
+    def test_v2_bounded_pairs_preserve_interleaved_real_control(self):
+        data,w,s=fixture()
+        data=data.replace(b'CONTROL_JOURNAL version=1',b'CONTROL_JOURNAL version=2').replace(
+            b'CONTROL_RECORD version=1',b'CONTROL_RECORD version=2').replace(
+            b'CONTROL_JOURNAL_END version=1',b'CONTROL_JOURNAL_END version=2')
+        data=data.replace(b'gate=disconnected-channel-released-timer-quiescent',
+            b'batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent')
+        end=next(l for l in data.splitlines(True) if b'CONTROL_JOURNAL_END ' in l)
+        data=data.replace(end,end.replace(b' irq=0',b' dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0'))
+        inter=b'[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=5 handle=17 value=050201000200 irq=0\n'
+        data=data.replace(b'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq=1 ',
+            inter+b'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq=1 ')
+        self.assertTrue(control_journal_observation(data,w,s,version=2)['observation_pass'])
+        self.assertFalse(control_journal_observation(data,w,s)['observation_pass'])
+        for old,new in ((b'batch_records=1',b'batch_records=2'),
+                        (b'CONTROL_JOURNAL_END version=2',b'CONTROL_JOURNAL_END version=1'),
+                        (b'records=18 dropped=0 invalid=0',b'records=18 dropped=0 invalid=1')):
+            changed=data.replace(old,new)
+            self.assertNotEqual(changed,data)
+            self.assertFalse(control_journal_observation(changed,w,s,version=2)['observation_pass'])
+        line=next(l for l in data.splitlines(True) if b' EVENT ' in l)
+        self.assertFalse(control_journal_observation(data+line,w,s,version=2)['observation_pass'])
+        # A normal output between metadata and its copied value breaks atomicity.
+        bad=data.replace(line,inter+line,1)
+        self.assertFalse(control_journal_observation(bad,w,s,version=2)['observation_pass'])
+
+    def test_cold_link_witness_requires_defined_clone_and_real_instruction(self):
+        from build_audio import cold_control_call_witness
+        text='00001000 <owner.part.0>:\n 1000: 000000ef jal ra,2000 <idle.isra.0>\n\n00002000 <idle.isra.0>:\n 2000: 00008067 ret\n'
+        self.assertTrue(cold_control_call_witness(text,'owner','idle'))
+        for old,new in (('jal ra','jalr ra'),('jal ra,2000 <idle','jal ra,2004 <idle'),
+                        ('<idle.isra.0>:', '<unrelated>:'),('jal ra,2000 <idle.isra.0>','nop # 2000 <idle.isra.0>')):
+            self.assertFalse(cold_control_call_witness(text.replace(old,new),'owner','idle'))

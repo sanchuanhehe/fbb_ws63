@@ -36,6 +36,10 @@ int audio_service_session_needs_parent_close(void);
 int audio_service_session_channel_ready(void);
 int audio_service_session_channel_retired(void);
 int audio_service_session_channel_released(void);
+/* Same Host owner and parent, released APs/media plus local control queue idle.
+ * Also permits actual closed/detached old parent after full media retirement.
+ * Read only: NOT peer release acknowledgment or a substitute for quiescence. */
+audio_result audio_service_session_report_ready(uint32_t parent_generation);
 audio_result audio_service_session_local(uint8_t opcode);
 audio_result audio_service_session_remote(uint8_t opcode);
 /* Formal CONFIGURE uses the caller's copied format, not commissioning

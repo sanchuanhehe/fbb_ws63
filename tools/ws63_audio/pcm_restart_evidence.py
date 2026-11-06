@@ -232,12 +232,12 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
     if start_budget and not start_budget['observation_pass']:errors.append('coordinator START observations incomplete')
     if not start_budget_version and b'[AUDIOPCM] CYCLE_START ' in data:
         errors.append('START observation rows require explicit paired revision')
-    if type(cold_control_version) is not int or cold_control_version not in (0,1) or cold_control_version and start_budget_version!=1:
+    if type(cold_control_version) is not int or cold_control_version not in (0,1,2) or cold_control_version and start_budget_version!=1:
         raise ValueError('explicit typed cold control revision requires START budget1')
     cold=None
     if cold_control_version:
         from control_journal_evidence import control_journal_observation
-        cold=control_journal_observation(data,timing['records']['CYCLE_TIME'],start_budget['records'])
+        cold=control_journal_observation(data,timing['records']['CYCLE_TIME'],start_budget['records'],version=cold_control_version)
         if not cold['observation_pass']:errors.append('cold control/handler occurrence evidence incomplete')
     elif b'[AUDIOPCM] CONTROL_JOURNAL ' in data or b'[AUDIOPCM] CYCLE_START_HANDLER ' in data:
         errors.append('cold control rows require explicit paired revision')

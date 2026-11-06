@@ -21,23 +21,35 @@ PATTERNS=(
     rb'\[AUDIOCTRL\] PCM_CONFIG_SERVE handle=(\d+) error=(\d+) ap1=(\d+) ap2=(\d+) request=([0-9a-f]{0,12}) response=([0-9a-f]{0,12}) irq=0')
 
 
-def control_journal_observation(data,windows,starts):
+def control_journal_observation(data,windows,starts,*,version=1):
+    if type(version) is not int or version not in (1,2):raise ValueError("explicit cold control revision1/2 required")
     errors=[];records=[];metrics=[]
     hf='version parent generation begin_us records capacity record_bytes dropped invalid clock_errors saturated irq'
     h=_row(data,'CONTROL_JOURNAL',hf,'PCM')
-    end=_row(data,'CONTROL_JOURNAL_END','version parent records irq','PCM')
+    end_fields='version parent records irq'+(' dropped invalid clock_errors saturated' if version==2 else '')
+    end=_row(data,'CONTROL_JOURNAL_END',end_fields,'PCM')
     mf='version parent seq kind generation captured_us opcode bytes reply_bytes irq'
-    if not windows or not h or not end or set(h)!=set((hf+' gate scope').split()):
+    if not windows or not h or not end or set(h)!=set((hf+' gate scope'+(' batch_records' if version==2 else '')).split()):
         return dict(observation_pass=False,errors=['complete original journal/window required'],full_acceptance=False)
     if (any(not 0<=h[k]<(2**64 if k.endswith('_us') else 2**32) for k in hf.split()) or
-        h['version']!=1 or h['parent']!=windows[0]['parent'] or h['capacity']!=48 or h['record_bytes']!=48 or
+        h['version']!=version or h['parent']!=windows[0]['parent'] or h['capacity']!=48 or h['record_bytes']!=48 or
         not 0<h['records']<=48 or any(h[k] for k in ('dropped','invalid','clock_errors','saturated','irq')) or
-        h['gate']!='disconnected-channel-released-timer-quiescent' or h['scope']!='deferred-control-occurrence-order' or
-        set(end)!=set('version parent records irq'.split()) or end!={k:h[k] for k in ('version','parent','records','irq')}):
+        h['gate']!=('disconnected-channel-released-timer-quiescent' if version==1 else 'disconnected-media-released-control-local-idle-timer-quiescent') or
+        version==2 and h['batch_records']!=1 or h['scope']!='deferred-control-occurrence-order' or
+        set(end)!=set(end_fields.split()) or end!={k:h[k] for k in end_fields.split()}):
         errors.append('journal scope/range/overflow/incomplete retirement output')
     begin=data.find(b'[AUDIOPCM] CONTROL_JOURNAL ');finish=data.find(b'[AUDIOPCM] CONTROL_JOURNAL_END ')
     if finish<=begin:errors.append('journal block order')
     block=[l.rstrip(b'\r') for l in data[begin:finish].splitlines()[1:] if l.startswith(b'[AUDIO')]
+    if version==2:
+        # Only whole pairs are emitted per Host invocation. Unrelated control
+        # may progress BETWEEN pairs, never inside the atomic metadata/value.
+        pairs=[];pos=0
+        while pos<len(block):
+            if block[pos].startswith(b'[AUDIOPCM] CONTROL_RECORD '):
+                pairs.extend(block[pos:pos+2]);pos+=2
+            else:pos+=1
+        block=pairs
     if len(block)!=2*h['records'] or len(block)>96:errors.append('journal contiguous metadata/value coverage')
     if data.count(b'[AUDIOPCM] CONTROL_RECORD ')!=h['records']:
         errors.append('missing/duplicate/outside occurrence metadata')
@@ -48,7 +60,7 @@ def control_journal_observation(data,windows,starts):
         if not m or set(m)!=set(mf.split()) or not 0<=m['kind']<len(PATTERNS):
             errors.append('record metadata malformed');continue
         if (any(not 0<=m[k]<(2**64 if k.endswith('_us') else 2**32) for k in mf.split()) or
-            m['version']!=1 or m['parent']!=h['parent'] or m['seq']!=i or m['irq'] or
+            m['version']!=version or m['parent']!=h['parent'] or m['seq']!=i or m['irq'] or
             not 0<previous<=m['captured_us'] or m['generation']>h['generation'] or
             m['bytes']>6 or m['reply_bytes']>6 or (m['kind']<2 and (not m['generation'] or m['opcode'] or m['bytes'] or m['reply_bytes']))):
             errors.append('record original order/owner/time/range')
@@ -110,6 +122,6 @@ def control_journal_observation(data,windows,starts):
         metrics.append(dict(index=i,generation=w['generation'],core_complete_to_callback_entry_us=r['entry_us']-a['completed_us'],
             stack_snapshot_us=r['stack_after_us']-r['stack_before_us'],entry_to_origin_us=r['origin_us']-r['entry_us'],
             callback_total_observed_us=r['return_us']-r['entry_us']))
-    return dict(version=1,scope='copied task control occurrences and START callback phases; no UART arrival/physical clock/WCET/E2E guarantee',
+    return dict(version=version,scope='copied task control occurrences and START callback phases; no UART arrival/physical clock/WCET/E2E guarantee',
         observation_pass=not errors,errors=errors,header=h,records=records,handlers=handlers,metrics=metrics,
         physical_bound_verified=False,full_acceptance=False)

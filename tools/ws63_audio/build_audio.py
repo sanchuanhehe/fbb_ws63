@@ -421,6 +421,20 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
+def cold_control_call_witness(assembly,caller,callee):
+    """Actual direct/tail instruction to a defined named source clone only."""
+    from stack_audit import instructions
+    variant=lambda name:re.escape(name)+r'(?:\.(?:constprop|isra|part)\.\d+)*'
+    targets={int(a,16) for a in re.findall(r'^([0-9a-f]+) <'+variant(callee)+r'>:',assembly,re.M)}
+    bodies=re.findall(r'^[0-9a-f]+ <'+variant(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+    for body in bodies:
+        for _,op,arg in instructions(body):
+            if op not in ('jal','jal16','j','j16','call','tail'):continue
+            m=re.search(r'\b([0-9a-f]+) <'+variant(callee)+r'>$' ,arg)
+            if m and int(m[1],16) in targets:return True
+    return False
+
+
 def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
@@ -572,17 +586,20 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             'cold_peer_reply_uses_journal':('audio_service_session_channel_poll','cold_wire'),
             'cold_report_requires_release':('report','ws63_control_journal_flush'),
             'cold_flush_checks_core_state':('ws63_control_journal_flush','audio_get_state'),
-            'cold_flush_checks_native_release':('ws63_control_journal_flush','audio_service_session_channel_released'),
+            'cold_flush_checks_media_and_control':('ws63_control_journal_flush','audio_service_session_report_ready'),
+            'cold_report_checks_native_release':('audio_service_session_report_ready','audio_service_session_channel_released'),
+            'cold_report_checks_local_control':('audio_service_session_report_ready','ws63_native_ssap_local_idle'),
+            'cold_local_control_checks_native_task':('ws63_native_ssap_local_idle','native_idle'),
             'cold_flush_checks_timer':('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
             'cold_only_flush_renders':('ws63_control_journal_flush','render'),
+            'cold_terminal_only_details':('audio_service_session_rx_events_report','retired_detail_report'),
         })
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
         # only named source clones for these new edges, never arbitrary callers.
         if label.startswith('cold_'):
-            bodies=re.findall(r'^[0-9a-f]+ <'+re.escape(caller)+r'(?:\.(?:constprop|isra|part)\.\d+)*>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
-            checks[label]=any('<'+callee+'>' in body for body in bodies)
+            checks[label]=cold_control_call_witness(disassembly,caller,callee)
         else:
             found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
             checks[label]=bool(found and '<'+callee+'>' in found.group(1))
@@ -1062,7 +1079,7 @@ def main():
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
-    if (b'CONTROL_JOURNAL version=1' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
+    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
@@ -1389,7 +1406,7 @@ def main():
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),
-        'pcm_cold_control_version':int(a.pcm_cold_control),
+        'pcm_cold_control_version':2 if a.pcm_cold_control else 0,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

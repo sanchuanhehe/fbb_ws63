@@ -20,8 +20,10 @@ audio_result ws63_control_journal_wire(ws63_control_kind,uint32_t parent,uint32_
     const uint8_t *,uint16_t);
 audio_result ws63_control_journal_immediate(uint32_t,uint32_t,uint16_t,uint8_t,uint8_t,uint8_t,uint8_t,
     const uint8_t *,uint16_t,const uint8_t *,uint16_t);
-/* Actual same-task core DISCONNECTED, released channel and quiescent timer
+/* Actual same-task core DISCONNECTED, media/control-local-idle and quiescent timer
  * required. No callbacks, resets, cancellation, resource freeing or replay of
- * protocol operations. Emits tagged text observations once; values retained. */
+ * protocol operations. At most one header / one copied record / END per call;
+ * BUSY during progress lets the ordinary Host poll run before the next batch.
+ * Not a time bound on printk or RF acknowledgment. Values retained. */
 audio_result ws63_control_journal_flush(uint32_t parent);
 #endif

@@ -161,3 +161,64 @@ UART捕获timeline为空，没有物理输出时长证明，也不排除其他�
 不强制清队列。新输出版本显式区别v1，允许普通Host控制在记录间正常前进，旧失败和
 旧解析保留。然后复测两角色正式回调/启停，后续pending START RX唤醒/正常更新/planner/
 物理时延及原M0～M5继续未完成。
+
+## 接续修复：cold-control v2，本地控制进度与有界日志
+
+现有--pcm-cold-control构建入口现在选择manifest pcm_cold_control_version=2；v1固件、原始
+FAIL和解析保留，缺省0仍是历史热输出。不得把v2规则自动套到v1或只从文本推断版本。
+配对版本必须类型/数值相同且保留START budget1/timed-restart所有既有依赖。
+
+平台ws63_native_ssap_local_idle只读核对真实Host任务、LCID/generation/native指针、
+连接状态及上下文故障；逐项检查core本地/对端事务、TX/RX、保留响应、通知/三类重组、
+原生委托/FSM信封、CS事务/任务链/active位。respond被接受后仍BUSY，只有后续正常poll
+真正下交且本地状态空闲才OK；NO_CREDIT仍保留队列。OK不是DLI安全退休、RF确认或对端
+收到。原ws63_native_ssap_quiescent完整退役规则未放宽，仍拒绝活绑定。
+
+服务audio_service_session_report_ready按原parent、任务/工作/回调、AP/media释放、follow/
+保留响应/本地请求/fault以及该local-idle查询给出门禁。正常父连接已实际关闭时还要求
+旧媒体完整静止及SSAP真实detach。只检查，不递归poll、不提前回应、不取消对象、不改
+计时器或代次。原2s期限不变，失败仍失败。媒体退役小摘要继续即时；大段admission/due/
+radio-review移至既有最终media/security静止报告钩子，旧非cold构建输出时点保留。
+
+journal每次调用最多输出一个header、一个metadata+原始值行的完整配对或一个END；
+进度中返回BUSY，由正常Host轮次继续poll SSAP/LLCP/媒体与应用。48条容量不增，记录
+输出开始后冻结，不追加覆盖；重复/非法写入、饱和、坏时钟必须让观察失败。每个批次
+重新检查core DISCONNECTED、report_ready和原timer静止；不是单次授权后不再查。
+版本2的END重复完整损坏计数，防止输出中异常被早期header掩盖。一次有界记录仍可能
+同步等待UART，未宣称printk时间上界或清除了所有不可抢占工作。
+
+解析v2允许正常控制行出现在完整记录对之间；metadata和值中间插入其他AUDIO行、缺失/
+重复/乱序/跨版本/损坏计数/热EVENT混入仍失败。所有原全局FAIL/逐流/内容/协议超差及
+资源判据保留，局部journal一致不覆盖control结果。CYCLE_START_HANDLER/源origin/
+reference_us/标准PCM字节/r1/2ms/B60ms/无线和credit数均不变。
+
+新增测试单列真实native_ssap的defer→respond入槽→分配不足→正常poll下交、本地空闲与
+完整quiescent区别；服务门禁用真实服务源码及受控已释放状态检查任务/旧代次/跟随/
+响应/资源/fault/关闭父连接，非射频证明。已有journal/栈/两角色endpoint模型改为逐轮
+输出，控制待发时不得输出；冻结负例继续检出缺门禁。默认305、1440池306项ASan+UBSan
+通过（最终r3）；r2相同功能结果保留。SDK r1编译链接完成但helper内联产生重复ledger
+调用，使既有terminal顺序审计失败，未烧录；固定冷报告函数边界后r2只因callee实际
+GCC .isra.0克隆而失败，亦未烧录。新审计仅对cold边检查真实直接/尾跳指令、已定义目标
+地址及明确命名clone，不把注释/数据/未知间接跳转当见证；默认旧边不改。
+
+新版软件冻结、SDK和硬件结果在后续独立证据记录，尚未通过的M0～M5、AUTO预算/正常
+更新、pending START RX唤醒及物理时延均继续未完成。不得把本次本地控制调度修复当作
+r1容差、传输质量或30ms低时延已经解决。
+
+最终control-progress软件证据：host-control-progress[-pool]-20261107-r3分别305/306通过，
+工具control-progress-tools-r2.log为157通过。冻结no-fence-r2仅保留媒体释放检查、去掉
+本地control gate，实际在控制待发/零输出断言预期失败；r1较早在媒体释放检查失败，
+两者作用点分开保留。link-fixture-r1误将call和定义地址同时替换，反例未生效；改为仅
+错call地址后反例检出，保留原夹具/日志，不是硬件问题。
+
+正式SDK build-control-progress-node{1,2}-20261107-r3通过（前两失败SDK未烧录），每端
+116项PCM调用链和原延后报告/其他构建审计通过；signed SHA256分别为
+45261468430ed6da4610f30f06df4ac8cdd80b18adf9539f0dae989af23940c6、
+628139cb0983eb2eab8f6a73cb05c16b1e324920388a6a074436a45d35a885f4。
+选定OPEN仍2752B，新增report_ready32/local_idle16/retired_detail48B入口，journal flush64B。
+组件SRAM输入159316B、RW159288B（较v1+8B控制观察游标/状态对齐）；非SRAM代码/只读
+223397/223535B。不是整机RAM、完整调用链/ROM/中断上下文上界。
+
+可复现入口control-progress-evidence-20261107-r1，保存源码/命令、两端manifest/哈希、
+静态审计、原失败SDK和模型、负例、工具及完整性索引。该软件里程碑尚无新硬件通过，
+下一步用此提交做同参数双角色回归；原v1 RELEASE失败不撤销。

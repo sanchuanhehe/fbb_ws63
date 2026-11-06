@@ -6,14 +6,14 @@
 static long tid=15;static unsigned irq,prints,reenter;
 static uint64_t clock_us=1000;
 static audio_state state=AUDIO_DISCONNECTED;
-static int released;static audio_result quiet=AUDIO_E_BUSY;
+static int released;static audio_result quiet=AUDIO_E_BUSY,control_idle=AUDIO_E_BUSY;
 static audio_context *core=(audio_context *)(uintptr_t)1;
 int osal_in_interrupt(void){return (int)irq;}
 long osal_get_current_tid(void){return tid;}
 uint64_t uapi_tcxo_get_us(void){return clock_us;}
 audio_state audio_get_state(audio_context *c){assert(c==core);return state;}
 uint32_t audio_backend_generation(audio_context *c){assert(c==core);return 1;}
-int audio_service_session_channel_released(void){return released;}
+audio_result audio_service_session_report_ready(uint32_t parent){assert(parent==1);return released?control_idle:AUDIO_E_BUSY;}
 audio_result ws63_native_deadline_quiescent(void){return quiet;}
 int osal_printk(const char *s,...){(void)s;++prints;
     if(reenter){audio_event e={.type=AUDIO_EVENT_COMPLETE,.operation=AUDIO_START,.generation=1};
@@ -58,7 +58,16 @@ int main(int argc,char **argv)
     state=AUDIO_DISCONNECTED;released=0;assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints);
     released=1;quiet=AUDIO_E_BUSY;assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints);
     quiet=AUDIO_OK;assert(ws63_control_journal_flush(2)==AUDIO_E_STALE && !prints);
-    reenter=1;assert(ws63_control_journal_flush(1)==AUDIO_OK && prints && journal.flushed);reenter=0;
+    assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints); /* response not down */
+    control_idle=AUDIO_OK;reenter=1;
+    assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && prints==1 && journal.started && !journal.next);
+    unsigned held=prints;control_idle=AUDIO_E_BUSY;
+    assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && prints==held && !journal.next);
+    control_idle=AUDIO_OK;
+    for(unsigned i=0;i<journal.used;i++) {
+        assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && journal.next==i+1 && !journal.flushed);
+    }
+    assert(ws63_control_journal_flush(1)==AUDIO_OK && journal.flushed);reenter=0;
     unsigned count_before=prints;assert(ws63_control_journal_flush(1)==AUDIO_OK && prints==count_before);
     assert(ws63_control_journal_begin(core,1,1)==AUDIO_E_BUSY);
     assert(ws63_control_journal_begin(core,2,1)==AUDIO_OK && !journal.used);

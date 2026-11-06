@@ -159,6 +159,9 @@ audio_result ws63_native_ssap_watch_retire(const uint8_t peer[6],uint32_t genera
      * already completed. Fault evidence is retained until a later watch starts. */
     b->watching=0;b->link=NULL;return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+__attribute__((noinline))
+#endif
 static int native_idle(binding *b)
 {
     const uint8_t *p=b->link;
@@ -506,6 +509,24 @@ audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
         if(bindings[i].native_pending)return AUDIO_E_BUSY;
     }
     return cs_tl_find_by_lcid(1,lcid)?AUDIO_E_BUSY:AUDIO_OK;
+}
+audio_result ws63_native_ssap_local_idle(uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || polling || tm_context_fault)return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    binding *b=find(lcid);if(!b)return AUDIO_E_STATE;
+    if(!task(b))return AUDIO_E_CONTEXT;
+    if(b->core.generation!=generation)return AUDIO_E_STALE;
+    if(!same_link(b))return AUDIO_E_STALE;
+    const audio_ssap *s=&b->core;
+    if(b->ingress_error!=AUDIO_OK)return b->ingress_error;
+    if(!s->active || s->closing || s->faulted || s->transport_error!=AUDIO_OK ||
+       ((const uint8_t *)b->link)[30]!=2)return AUDIO_E_STATE;
+    if(b->deferred || b->detach_requested || b->count || b->native_pending ||
+       s->polling || s->invoking || s->pending || s->peer_pending || s->rx_count ||
+       s->tx_count || s->deferred_serial || s->notification.active || !native_idle(b))return AUDIO_E_BUSY;
+    for(unsigned i=0;i<3;i++)if(s->assembly[i].active)return AUDIO_E_BUSY;
+    return AUDIO_OK;
 }
 /* Read-only bounded control tracing is supplied only by an explicit fixture.
  * The buffer remains borrowed; never retain or mutate it. */

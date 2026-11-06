@@ -247,3 +247,10 @@ cold-control.md；尚不改变pending START的RX唤醒门禁，不签物理时�
 每Host轮有界冷输出，防止观察妨碍协议进度；不移动r1/2ms，不延长2s，不把RF结果或
 G故障清理改成正常成功。原FAIL、2411安全退休/2375正式/2339消费/36取消/20补零/62本地
 超差及103文件证据见cold-control.md末节。无新物理误差/E2E证明，完整goal ACTIVE。
+
+接续b8fca0fa，cold-control-v2把观察开销纳入正常Host进度：新本地SSAP空闲查询与完整
+退役分开；回应入槽仍BUSY，正常poll下交后才可按轮输出一个控制记录。retired大段
+admission/due/radio-review移至既有最终静止钩子。原2s/r1/2ms/B60ms、radio/credit及
+reference_us语义不变；只减少有证据的重复排队/阻塞，不签任意Host响应或物理误差界。
+保留v1两G超时，当前模型305/306通过，SDK/两角色硬件结果见cold-control.md后续证据。
+该补丁不等于修复pending START绝对RX唤醒，后者及正常更新/业务planner闭环继续待办。
