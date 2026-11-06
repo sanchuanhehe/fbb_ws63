@@ -3779,3 +3779,16 @@ consumption and actual-due minus grant-play differences without calling those
 physical drift, E2E latency or all-frame upper bounds. Inputs/read-only outputs
 and existing Python/SDK dependencies remain as above. audio_stats adds48B:
 recompile all owners/callers together; do not mix old binary layouts.
+
+Initial reset capture boundary (version1)
+control_campaign now holds initial nRESET3s and drains/retains UART while an
+assert marker is observed, before recording the new offset (>=0.5s observed
+hold and>=0.2s observed quiet). Release/duplicate/missing/noisy evidence fails
+closed; no automatic second reset. Logs, receipts and all pre-boundary bytes
+remain in artifacts. This is a host collection boundary, not a physical edge
+or USB latency bound. secure_pcm_evidence checks version1 receipts/reset logs;
+old version0 and all post-boundary failures keep their strict predicates.
+Fault-injection hold remains100ms. Campaign uses selected J-Link resets and
+exclusive UART access, but does not flash. Python3/pyserial/OpenOCD and the
+existing authorized pair are required. test_control adds no-device negative
+models; details and the retained failed capture are in late-complete-policy.md.

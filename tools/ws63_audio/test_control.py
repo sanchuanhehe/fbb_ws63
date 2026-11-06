@@ -1,10 +1,81 @@
 #!/usr/bin/env python3
 """Offline counterexamples: success flags alone cannot establish a control pass."""
 import json
+import ast
 from pathlib import Path
 import tempfile
 import unittest
 from analyze_control import analyze, iob_reject_payload, native_sed_map, parent_context_checks
+
+
+class ResetBoundary(unittest.TestCase):
+    def helpers(self):
+        tree=ast.parse(Path(__file__).with_name('control_campaign.py').read_text())
+        nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('reset_command','held_reset_boundary')]
+        ns={'time':__import__('time')};exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-reset-functions>','exec'),ns)
+        return ns
+
+    def test_drain_is_held_reset_boundary_not_process_launch_or_boot_search(self):
+        ns=self.helpers()
+        with tempfile.TemporaryDirectory() as folder:
+            log=Path(folder)/'reset.log';log.write_bytes(b'');now=[0.0];inserted=[False]
+            class Session:
+                data={'23121301':bytearray(),'23121305':bytearray()}
+                def collect(self,seconds):
+                    now[0]+=seconds;log.write_bytes(b'CAPTURE_RESET_ASSERTED\n')
+                    if now[0]>=0.25 and not inserted[0]:
+                        self.data['23121301'].extend(b'[AUDIOCTRL] FAIL old interrupted prefix\n');inserted[0]=True
+            session=Session();r=ns['held_reset_boundary'](session,'23121301',log,lambda:now[0])
+            self.assertGreaterEqual(r['held_observed_s'],0.5);self.assertGreaterEqual(r['quiet_observed_s'],0.2)
+            self.assertEqual(r['offset'],len(session.data['23121301']));self.assertGreater(r['offset'],0)
+            session.data['23121301'].extend(b'[AUDIOPCM] BOOT actual\n[AUDIOCTRL] FAIL real post-boundary\n')
+            self.assertIn(b'FAIL real',session.data['23121301'][r['offset']:])
+            self.assertIn(b'FAIL old',session.data['23121301'][:r['offset']])
+
+    def test_unverified_released_duplicate_and_noisy_boundaries_fail_closed(self):
+        ns=self.helpers()
+        for mode in ('absent','released','duplicate','noise'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as folder:
+                log=Path(folder)/'reset.log';log.write_bytes(b'');now=[0.0]
+                class Session:
+                    data={'23121301':bytearray()}
+                    def collect(self,seconds):
+                        now[0]+=seconds
+                        content={'absent':b'','released':b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n',
+                            'duplicate':b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_ASSERTED\n','noise':b'CAPTURE_RESET_ASSERTED\n'}[mode]
+                        log.write_bytes(content)
+                        if mode=='noise':self.data['23121301'].extend(b'pending old bytes')
+                with self.assertRaises(RuntimeError):ns['held_reset_boundary'](Session(),'23121301',log,lambda:now[0])
+
+    def test_fault_reset_keeps_existing_short_hold(self):
+        ns=self.helpers();hs=Path('/audited/openocd')
+        initial=ns['reset_command'](hs,'23121301',True);fault=ns['reset_command'](hs,'23121301')
+        self.assertIn('sleep 3000',initial[-1]);self.assertIn('CAPTURE_RESET_ASSERTED',initial[-1])
+        self.assertEqual(fault[-1],'init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown')
+        with self.assertRaises(ValueError):ns['reset_command'](hs,'foreign')
+
+    def test_replay_requires_new_boundary_receipt_and_preserves_real_failures(self):
+        from secure_pcm_evidence import campaign_child_epoch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);sn='23121301';uart=root/(sn+'.uart.bin');campaign=root/'campaign.json';log=root/(sn+'.reset.log')
+            prefix=b'[AUDIOCTRL] FAIL interrupted old instance\n'
+            boot=b'[AUDIOPCM] BOOT actual\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 actual\n'
+            uart.write_bytes(prefix+boot);log.write_bytes(b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n')
+            m={'expected_boards':{sn:{'node':1,'pcm_session_audit':True}},'reset_offsets':{sn:len(prefix)},
+                'reset_boundary_version':1,'reset_boundaries':{sn:{'version':1,'offset':len(prefix),'held_observed_s':0.52,
+                    'quiet_observed_s':0.22,'uart_offsets':{sn:len(prefix)}}},'reset_events':[{'serial':sn,'exit':0}]}
+            campaign.write_text(json.dumps(m));selected,_=campaign_child_epoch(uart,campaign,0);self.assertEqual(selected,boot)
+            uart.write_bytes(prefix+boot+b'[AUDIOCTRL] FAIL actual new instance\n')
+            with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
+            uart.write_bytes(prefix+boot)
+            for change in ('offset','marker','hold','version'):
+                bad=json.loads(json.dumps(m));log.write_bytes(b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n')
+                if change=='offset':bad['reset_offsets'][sn]=0
+                elif change=='marker':log.write_bytes(b'CAPTURE_RESET_RELEASED\n')
+                elif change=='hold':bad['reset_boundaries'][sn]['held_observed_s']=0.1
+                else:bad['reset_boundary_version']=True
+                campaign.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
 
 class ControlEvidence(unittest.TestCase):
     def test_fresh_pair_report_keeps_pcm_gate_and_requires_manifest(self):

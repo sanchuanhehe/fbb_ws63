@@ -91,6 +91,38 @@ def capture_stop_reason(data,preserve_interval):
     return None
 
 
+def reset_command(hs,serial,capture_boundary=False):
+    if serial not in ('23121301','23121305'):raise ValueError('authorized reset serial required')
+    body=('init; poll off; adapter assert srst; echo CAPTURE_RESET_ASSERTED; sleep 3000; '
+          'adapter deassert srst; echo CAPTURE_RESET_RELEASED; sleep 100; shutdown') if capture_boundary else (
+          'init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown')
+    return [str(hs/'openocd'),'-s',str(hs),'-f','jlink.cfg','-c',
+        f'adapter serial {serial}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; reset_config srst_only srst_nogate',
+        '-f','ws63.cfg','-c',body]
+
+
+def held_reset_boundary(session,serial,log,clock=time.monotonic):
+    """Record one host drain boundary while observed nRESET remains asserted.
+
+    No UART bytes are deleted and this is not a physical USB/edge error bound.
+    If assertion was not witnessed live, do not manufacture a reset offset.
+    """
+    started=clock();last_change=started;previous=len(session.data[serial]);asserted=None
+    while clock()-started<2.5:
+        session.collect(0.02);now=clock();raw=log.read_bytes()
+        if raw.count(b'CAPTURE_RESET_ASSERTED')>1 or b'CAPTURE_RESET_RELEASED' in raw:
+            raise RuntimeError('reset released/duplicated before verified UART drain boundary')
+        if b'CAPTURE_RESET_ASSERTED' not in raw:continue
+        if asserted is None:asserted=now;last_change=now
+        current=len(session.data[serial])
+        if current!=previous:previous=current;last_change=now
+        if now-asserted>=0.5 and now-last_change>=0.2:
+            return dict(version=1,offset=current,held_observed_s=now-asserted,quiet_observed_s=now-last_change,
+                uart_offsets={peer:len(value) for peer,value in session.data.items()},
+                scope='host UART drain while assertion marker observed and release not observed; not physical edge/USB latency bound')
+    raise RuntimeError('no verified held-reset UART drain boundary; preserve capture and do not restart')
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
@@ -250,7 +282,8 @@ def main():
     for name in ('parent_auth_evidence.py','pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
-              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],'requested_seconds_after_resets':a.seconds,
+              'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],
+              'reset_boundary_version':1,'reset_boundaries':{},'requested_seconds_after_resets':a.seconds,
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
@@ -262,10 +295,7 @@ def main():
     try:
         with Session(out) as session:
             for sn in order:
-                manifest['reset_offsets'][sn]=len(session.data[sn])
-                cmd=[str(hs/'openocd'),'-s',str(hs),'-f','jlink.cfg','-c',
-                    f'adapter serial {sn}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; reset_config srst_only srst_nogate',
-                    '-f','ws63.cfg','-c','init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown']
+                cmd=reset_command(hs,sn,True)
                 manifest['reset_commands'].append(cmd)
                 # Host process/collection boundaries only, not the physical
                 # nRESET edge or a cross-device clock calibration. Keep every
@@ -277,12 +307,18 @@ def main():
                 with (out/f'{sn}.reset.log').open('wb') as log:
                     proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
                     reset_event['pid']=proc.pid
+                    boundary=held_reset_boundary(session,sn,out/f'{sn}.reset.log')
+                    manifest['reset_boundaries'][sn]=boundary;manifest['reset_offsets'][sn]=boundary['offset']
                     until=time.monotonic()+15
                     while proc.poll() is None and time.monotonic()<until: session.collect(0.1)
                     if proc.poll() is None: raise RuntimeError(f'live reset process {proc.pid} exceeded observation deadline; do not start another reset')
                     reset_event.update(exit=proc.returncode,finished_s=time.monotonic()-session.started,
                         uart_after={peer:len(value) for peer,value in session.data.items()})
                     if proc.returncode: raise RuntimeError(f'{sn} reset failed')
+                    raw_log=(out/f'{sn}.reset.log').read_bytes()
+                    if (raw_log.count(b'CAPTURE_RESET_ASSERTED')!=1 or raw_log.count(b'CAPTURE_RESET_RELEASED')!=1 or
+                        raw_log.find(b'CAPTURE_RESET_ASSERTED')>=raw_log.find(b'CAPTURE_RESET_RELEASED')):
+                        raise RuntimeError('reset marker lifecycle incomplete; preserve capture')
                 print('reset',sn,flush=True)
             observation_started=time.monotonic()
             until=observation_started+a.seconds; printed={sn:0 for sn in order};streaming_at=None
@@ -299,8 +335,9 @@ def main():
                     if not both_streaming(current):streaming_at=None
                     elif streaming_at is None:streaming_at=time.monotonic()
                     if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=fault_delay/1000:
-                        # Reuse the already audited reset command for this peer.
-                        command=manifest['reset_commands'][order.index(fault_serial)]
+                        # Fault hold remains the historical100ms; the longer
+                        # initial capture/drain is not an injected outage.
+                        command=reset_command(hs,fault_serial)
                         manifest['fault_injection'].update(executed=True,command=command,
                             uart_offsets={sn:len(session.data[sn]) for sn in order},
                             control_epoch_offsets={sn:len(session.data[sn])-len(current[sn]) for sn in order})
@@ -327,7 +364,7 @@ def main():
     finally:
         if observation_started is not None:manifest['observed_seconds_after_resets']=time.monotonic()-observation_started
         (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    result=analyze(out); print(json.dumps(result,indent=2)); return 0 if result['pass'] else 1
+    result=analyze(out); print(json.dumps(result,indent=2)); return 0 if result['pass'] and 'error' not in manifest else 1
 
 
 if __name__=='__main__': raise SystemExit(main())

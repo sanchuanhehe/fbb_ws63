@@ -379,3 +379,29 @@ stack_audit.py和verify_evidence.py沿用前节。final proof为
 `late-retire-evidence-20261106-r1/index.json`及提交receipt保存所有中间失败和原始产物。
 本软件freeze未烧录或复位。后续两ON角色验证晚期样本实际消费，再返回OFF做正常控制；
 不挪r1、扩大缓存或承诺Host/clock可靠界，M0～M5及最终业务目标保持未完成。
+
+### 消费见证第二映射的失败采集与复位边界修复
+
+首轮新ON G305/T301已得到40个retained副本的真实sink返回（1/39），并捕获3个晚期v3
+消费样本；它们不是上一版49帧的补录。第二映射 `control-late-retire-on-g301-20261106-r1`
+被严格正常分析拒绝：301的reset_offset=0，raw偏移101含被复位截断的旧`[AUDIOCTRL]
+FAIL`，PCM BOOT在1108。选后有真实应用/退休日志，但不能据此豁免整段reset window，
+本轮保持“采集窗口含失败，正常成对验收未通过”。原数据及失败JSON完整保留。
+
+实际源码证实原offset记录在Popen前，OpenOCD初始化至assert前旧实例仍能输出；这与
+本片段一致，但不能据此把任意FAIL都叫旧实例。改进的是下一次采集的实际操作/证据：
+initial nRESET assert后echo一次，保持3秒；Host继续原样收集两端UART，观察assert至少
+0.5秒且目标UART至少静默0.2秒、尚未观察release，才记录新offset及边界receipt。若
+marker缺失/重复、先release、持续有字节或超2.5秒，停止本轮且不自动再复位。旧字节
+不删除；这不是物理USB传输延迟或nRESET边沿误差上界，后续窗口有FAIL仍原样失败。
+
+正常复位完成另核对assert/release唯一、有序和进程exit0。新manifest记录boundary
+version1、每板receipt及原host process起止/所有UART偏移；严格child replay要求新receipt
+和reset log一致。旧version0按原方式重放，不变更旧失败。故障注入保留历史100ms hold，
+不把initial长保持变成新的故障失联时长。campaign自身异常不能因独立analyzer的结果
+而返回0。此调整不是协议成功条件放宽，没有改固件、r1、PCM播放时间或本轮失败记录。
+
+`held-reset-tools-20261106-r3.log`237项通过；新增边界模型涵盖延迟旧字节、真实新FAIL、
+缺失/重复/提前release/noisy marker、receipt/offset不符和fault hold保留。测试不操作设备。
+该工具里程碑提交后先用已烧录OFF跑正常控制，再以新ON固件重做G301/T305，分别记录
+新采集证据，不复用或覆盖r1结果。M0～M5及所有性能/物理时钟门槛不变。

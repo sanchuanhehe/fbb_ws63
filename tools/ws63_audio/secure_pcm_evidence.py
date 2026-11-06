@@ -126,6 +126,21 @@ def campaign_boot_epoch(uart, campaign, role):
         raise ValueError('campaign PCM node/role mismatch')
     raw=uart.read_bytes();offset=manifest.get('reset_offsets',{}).get(serial)
     if type(offset) is not int or not 0<=offset<len(raw):raise ValueError('invalid reset offset')
+    revision=manifest.get('reset_boundary_version',0)
+    if type(revision) is not int or revision not in (0,1):raise ValueError('invalid reset boundary version')
+    if revision:
+        boundary=manifest.get('reset_boundaries',{}).get(serial,{})
+        events=[e for e in manifest.get('reset_events',[]) if e.get('serial')==serial]
+        try:log=(campaign.parent/(serial+'.reset.log')).read_bytes()
+        except OSError as error:raise ValueError('missing held-reset command log') from error
+        if (type(boundary.get('version')) is not int or boundary.get('version')!=1 or
+            type(boundary.get('offset')) is not int or boundary.get('offset')!=offset or
+            boundary.get('uart_offsets',{}).get(serial)!=offset or len(events)!=1 or events[0].get('exit')!=0 or
+            type(boundary.get('held_observed_s')) not in (int,float) or type(boundary.get('quiet_observed_s')) not in (int,float) or
+            not 0.5<=boundary['held_observed_s']<2.5 or not 0.2<=boundary['quiet_observed_s']<=boundary['held_observed_s'] or
+            log.count(b'CAPTURE_RESET_ASSERTED')!=1 or log.count(b'CAPTURE_RESET_RELEASED')!=1 or
+            log.find(b'CAPTURE_RESET_ASSERTED')>=log.find(b'CAPTURE_RESET_RELEASED')):
+            raise ValueError('unverified held-reset UART boundary')
     reset=raw[offset:];data,start=pcm_boot_epoch(reset)
     if start is None:raise ValueError('one PCM/control boot required after reset')
     marker=f'[AUDIOCTRL] BOOT ws63-audio-control-node-{role+1} '.encode()
