@@ -2423,3 +2423,14 @@ fresh TCXO重算同一绝对due，same-due/范围/50us/故障引用契约不变�
 默认278/大池279 ASan+UBSan和55工具通过，SDK串行构建中，尚未部署。本缺陷不是
 1413us/长post/native错误的根因证明，不调优先级/r1/缓存、不签Host/clock上界给planner。
 详deadline-rearm.md；继续硬件分账与正常/异常生命周期、协商更新、AUTO及原M0～M5。
+
+2026-11-07 21314125两角色normal回归：每端约60秒真实源跨度/100秒观察，正式23735=
+consume23717+STOP18，24007 TX安全退休/取回UNCONFIRMED，资源0credit2，Host峰4020/
+8192无overflow。262native错/27Host迟/2late push/469APP超cutoff/264补零独立，原FAIL。
+关键未覆盖：四端cancelled0，修复的旧arm替换分支本轮未触发，保持模型/ELF证据，不能
+normal成功冒充该分支硬件通过。8/29现场的marker/kernel显示T305public2511us仅Host
+选中204us/未知221us，properties2081us仅Host81us；G端另有较长Host选中区间，均非纯CPU。
+下一优先将timed交付/播放轴接入正常软件启停/异常代次过渡，现builder隔离restart/recovery；
+新分支受控硬件覆盖及Host/RX根因作为独立未完成项。原priorityA/B/A不盲重复，正常更新/
+AUTO、校准E2E、安全/恢复/SLE/长测与完整M0～M5继续ACTIVE。详情deadline-rearm.md，
+当前21314125 G305/node1、T301/node2正常停止；所有原始数据/证据在对应hardware-evidence。

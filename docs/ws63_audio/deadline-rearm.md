@@ -86,3 +86,75 @@ artifacts/ws63-audio/deadline-rearm-evidence-20261107-r1；原始数据不入Git
 复现新增审核：`python3 tools/ws63_audio/audit_timer.py BUILD NEW --absolute-rearm`，
 旧镜像预期拒绝，原不带该选项的历史审核不变。软件提交时设备仍6f7ac2d6 G305/T301
 正常静止，尚未新部署；后续硬件结果单独记录。
+
+## 21314125 两角色正常 PCM 回归及未覆盖分支
+
+依次G301/T305、G305/T301，四次应用区烧录/nRESET exit0，image/package哈希匹配软件
+清单，未独立回读Flash。原1440B/10ms加密候选、原r1/2ms/60ms、优先级及TX flush OFF
+不变；未测320B基线或stereo5ms，不扩大能力声明。完整观察100.036654/100.179776秒。
+
+| 轮次/接收端 | 本板源实际首末跨度us | 正式RX | sink返回 | 补零 | native错 | Host迟派发 | late push | APP超2ms | Host峰B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| G301/301 | 59989031 | 5928 | 5923 | 71 | 69 | 1 | 2 | 45 | 3828 |
+| G301/305 | 60018344 | 5944 | 5940 | 56 | 56 | 25 | 0 | 325 | 3620 |
+| G305/305 | 59989729 | 5926 | 5921 | 74 | 74 | 1 | 0 | 49 | 3448 |
+| G305/301 | 60029115 | 5937 | 5933 | 63 | 63 | 0 | 0 | 50 | 4020 |
+
+源配置60秒，上表为真实生成完成首末跨度，不是完整观察窗口，不能据此单独证明其间
+每一周期无间断。正式23735=实际consume返回23717+STOP取消18，过期后退出0。
+27个v3保留迟派发帧全部正式交付并consume返回；4个固定时间样本按owner/seq关联。
+协议超差不消失，补零264不算成功；native错误262和late push2仍分别计数，不推成同一
+无线丢包集合。APP超cutoff469与周期决策Host迟27的边界不同，原计数/判据全部保留。
+
+公开TX24007=native提交/装载/安全退休/Host取回，均UNCONFIRMED；本轮没有公开接受但
+未下交的退出，不抹去历史CLOCK STALE等问题。四端正式内容bad/重复/乱序/队列overflow/
+ISR应用回调计数0。TERM/ACK及正常STOP/RELEASE后公开/原生池、关联/在途/DONE、
+队列、TXPD/buffer均0、credit2。Host size8192/overflow0，最高4020B，仅当前正常路径。
+原control/runtime-budget仍FAIL/exit1，不能写成M0～M5或99.9%期限交付验收通过。
+
+### 定时器新分支没有在这些正常流中触发
+
+四端DEADLINE arms=fired分别12105/15110/12197/12375；**cancelled均0**，stale/errors/
+early均0，结束active/armed0。fixed boot lease仍allocated1是原设计，不当成会话泄漏。
+因此本轮**只验证新镜像的正常流未破坏所列行为，未执行stop→fresh-read→replace分支**。
+该分支仍只有旧负例/修复模型和实际ELF调用点证据；需要受控硬件替换或自然出现
+cancelled>0且身份匹配的后续记录。不得拿本轮normal PCM来冒充新分支硬件通过。
+
+fire相对本地due最大1535/1983/1544/1561us，未校准也非未来上界。与前轮的差别不是
+受控性能因果证据；仍无法解释旧timer/Host等待/native错误，不能签Host/clock proof给AUTO。
+本轮没有新LA波形、物理误差界、异常回收/自动恢复/安全负面/SLE/长测结果。
+
+### 同post历史与内核区间提供的新定位
+
+29次周期失败=27次完整Host迟派发+2次准入迟到，保留8个failure现场，T305另21次因原
+4槽容量遗漏（仍计总数）。8份marker完整，无截短/错误；不是全部29次详细现场。
+复用正式kernel `_selected_phase`，精确同owner/slot/epoch/ordinal/post，将原pre-switch
+记录投影至每个marker区间；不外推到ring以前，IRQ/context/observer成本仍包含。
+
+| 角色/失败组 | 较长marker区间/us | kernel覆盖 | Host15被选中us | BT6被选中us | 其他可见/未知us |
+|---|---:|---|---:|---:|---|
+| G301/4455，准入迟到 | channel-native-poll779 | FULL | 650 | 129 | 0 |
+| G301/5615，准入迟到 | channel-native-poll774 | FULL | 646 | 128 | 0 |
+| G301/5844 | public-core1742 | FULL | 1397 | 345 | 0 |
+| T305/2984 | public-core2511 | PARTIAL | 204 | 275 | FRW16:979、task18:717、task19:115、未知221 |
+| T305/3544 | properties2081 | FULL | 81 | 401 | SWT1:112、FRW16:1360、task19:127 |
+| G305/4736 | channel-periodic-poll1559 | FULL | 1237 | 322 | 0 |
+
+这区分同名Host调用跨度和被抢占区间，不是纯CPU或callee耗时。T305 post9572总入口→
+失败3544us、post11315为2680us；前者public跨度绝大部分可见时间不是Host被选中。
+G端保留了Host被选中较长的独立样本，仍包含IRQ；不能借此认定纯PCM校验计算根因。
+其余两个T305现场在entry-held-due分别313/320us，全部分区/未知前缀见frontier。
+
+RX错误签名完整：8001:103/8008:147/a000:11/a006:1，无spill/saturated/missing-DONE。
+位含义及实际坏帧发送者UNKNOWN，不能从这些签名推出CRC/MIC或TX flush。
+
+原始control-deadline-rearm-{g301,g305}-20261107-r1及同名phy/runtime/kernel/selected-timing
+全部保留。deadline-rearm-hardware-summary-20261107-r1.json、frontier与hardware-evidence
+冻结逐端账、输入哈希、命令/源码/固件及独立结果。一次临时projection脚本缺import路径的
+失败副本及真实stderr单独保存，补入口后复用正式工具；原raw/正式判据未修改。
+
+接续优先级：新替换分支保持“硬件未覆盖”，不阻塞协议主线。继续将已有timed交付/播放轴
+接入正常软件启停和异常代次过渡（当前builder仍隔离restart/recovery），确保旧在途资源
+与序号不污染新会话；再正常更新/业务初选。Host/radio错误继续独立定位。旧priority A/B/A
+已有有限证据，不盲重复/提升默认。原M0～M5、物理时延/恢复/安全/SLE/长测和最终业务
+目标继续ACTIVE，不以局部计时修复缩小交付范围。

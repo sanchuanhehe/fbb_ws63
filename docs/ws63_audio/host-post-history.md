@@ -150,3 +150,11 @@ RX错误描述符318、补零317、正式回调与STOP尾部的单位/窗口不�
 查有证据的等待与重复排队；原生RX错误独立排障。随后软件启停/异常回收/自动恢复、
 正常协商更新与旧/新轴在途过渡，并回到业务初选。未取得可靠Host/clock界前继续保留
 UNKNOWN和具体拒绝，不制造SERVICE证明。M0～M5、安全/SLE/长测及最终业务目标仍ACTIVE。
+
+2026-11-07 21314125后续：两角色正常运行新记录8个同post失败现场（总29、遗漏21仍计），
+实际marker/kernel交叉定位见deadline-rearm.md硬件节。T305 public-core2511us只有Host
+被选中204us、未知221us，其余可见任务区间；properties2081us中Host81us。G端另有
+public-core1742us/Host1397us及periodic1559us/Host1237us，不把不同形态合成纯callee成本。
+没有据此提升优先级、增宽2ms或宣称根因闭环。27保留迟帧正式且consume返回、4关联样本，
+262 native错误及原FAIL独立。新deadline替换分支cancelled0未触发；normal回归不冒充其
+硬件覆盖。原始日志和有界投影见deadline-rearm-frontier-20261107-r1.json及hardware-evidence。

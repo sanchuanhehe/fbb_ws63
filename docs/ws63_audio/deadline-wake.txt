@@ -497,3 +497,9 @@ Next source-gap investigation boundary (static evidence, no timing verdict)
 保留不变。armed_us仍是原请求采样，不冒充安装完成；新增读钟和start/IRQ/Host成本未证明。
 278/279模型及55工具通过，尚无新硬件；本地偏移修复不能解释1413us timer迟到或全部
 长post/native RX问题，既有失败和完整goal继续ACTIVE。后续SDK/硬件证据另记，不回填旧结果。
+
+2026-11-07 21314125两角色新镜像正常回归完成，但四端cancelled0，未触发替换旧arm分支；
+该修复仍为模型/实际ELF验证，不能称硬件新分支通过。Normal场景24007安全退休/credit2、
+正式23735=consume23717+STOP18，262 native错、27Host迟、2late push和原FAIL分别保留。
+timer late_max1535/1983/1544/1561us不作上界，未证明旧根因。完整日志/范围/同post交叉
+证据见deadline-rearm.md硬件节及对应hardware-evidence，M0～M5继续ACTIVE。
