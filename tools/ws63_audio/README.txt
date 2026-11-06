@@ -3112,17 +3112,25 @@ verified by synthetic UART alone. Details/commands/hashes:docs/ws63_audio/wake-s
 
 Pinned original/current radio math comparison
 --------------------------------------------
-audit_radio_math.py NEW compiles the exact8fde50e6 originals and current radio
-math into one ASan+UBSan executable using tests/radio_math_equivalence.c. It
-requires unchanged header ABI/shared periodic parser, runs100000 seeded vectors
-(500000 calls), and retains sources, aliases, commands, logs, outcomes and hashes
-in artifacts/ws63-audio/NEW. Requires Python3, Git and Clang; no device I/O/reset.
-Failure returns1 and remains archived. It compares defined fields/error contracts,
-not struct padding on success or clock/RF correctness.
-linked_math in the same module checks selected RV32 no64-divide and zero-rate
-branch witnesses; build_audio.py invokes it for conditional service candidates.
-Python negative tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit
-Full scope, hashes, commands and hardware boundary:docs/ws63_audio/radio-math-cost.md.
+audit_radio_math.py NEW independently compiles exact8fde50e6 and current radio/
+collection/periodic sources with THEIR OWN complete original/current header trees.
+Selected math type/prototype/constants/result declarations must match;199 compiled
+size/alignment/member checks must pass before cross-calls. Unrelated public APIs
+are explicitly outside this selected ABI claim. No shared current periodic parser
+is used by the reference. The ASan+UBSan harness runs100000 radio vectors/500000
+comparisons plus200000 periodic budget/identity vectors/400000 comparisons, using
+full39-bit counters and encoded width/wrap/failure-output boundaries. Sources,
+aliases, commands, outcomes and hashes stay in artifacts/ws63-audio/NEW.
+Requires Python3, Git and Clang; no device I/O/reset. Failure returns1, archived.
+linked_math retains RV32 radio/collection zero-rate witnesses. New
+linked_periodic_math uses exact ELF FUNC ranges and the required-PDU load/BN1
+branch to verify bypass of both64-bit helpers, full-width fallback arguments and
+u32 normalization by125. Unsupported compiler forms fail closed. build_audio.py
+invokes both for service-timing builds. These are instruction/CFG witnesses, not
+cycles, physical clock calibration, native multi-SDU support or M0-M5 acceptance.
+Python counterexamples: PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit
+Current update:docs/ws63_audio/periodic-identity-cost.md; original radio benchmark
+and its archived tools/results remain in docs/ws63_audio/radio-math-cost.md.
 
 Exact runtime budget reconciliation (offline)
 --------------------------------------------
@@ -3157,10 +3165,11 @@ I/O or reset. Existing serial_flash/control_campaign remain the explicit device
 steps. Offline phy_evidence and wake_budget_evidence validate the receipt by
 independent grid enumeration and exact source/token joins, retaining original
 FAIL/UNCONFIRMED. The latter separately flags observed jobs above the declaration.
-audit_radio_math.py allows only reviewed additive declarations and exact new-mode
-guard while compiling BOTH math instances with unchanged ORIGINAL headers; it
-still rejects unknown prefix/suffix/ABI changes. New phase APIs have separate
-tests, not covered by the old five-function equivalence claim.
+The historical audit_radio_math.py source-phase version allowed only pinned
+additions and compiled both instances with original headers. Its frozen artifacts
+remain reproducible. The current tool instead compiles independent header/source
+families and checks the selected ABI plus actual compiled layouts, as documented
+above. New phase APIs remain outside the original five-function comparison.
 Dependencies/commands/hashes/boundaries: docs/ws63_audio/source-phase-budget.md.
 
 Actual source/Host job budget (2026-11-05)

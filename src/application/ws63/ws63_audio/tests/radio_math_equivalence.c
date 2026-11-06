@@ -9,6 +9,11 @@ audio_result reference_radio_unproject(const audio_radio_reference *,uint32_t,ui
 audio_result reference_radio_task_project(const audio_radio_task_sample *,uint32_t,uint64_t,audio_radio_instant,const audio_radio_task_limits *,audio_radio_task_window *);
 audio_result reference_iob_collect_at(const audio_iob_wire *,unsigned,const audio_radio_task_sample *,uint32_t,uint64_t,const audio_radio_task_limits *,uint64_t,uint32_t,audio_iob_collect_window *);
 audio_result reference_iob_collect_select(const audio_iob_wire *,unsigned,const audio_radio_task_sample *,uint32_t,uint64_t,const audio_radio_task_limits *,uint64_t,uint32_t,audio_iob_collect_window *);
+audio_result reference_iob_periodic_measure(const audio_iob_wire *,unsigned,audio_iob_periodic_budget *);
+audio_result reference_iob_periodic_identify(const audio_iob_wire *,unsigned,uint64_t,uint64_t,uint8_t,audio_iob_periodic_identity *);
+static unsigned identity_successes,identity_single,identity_multiple;
+const uint64_t *math_abi(size_t *);
+const uint64_t *reference_math_abi(size_t *);
 static uint32_t random_state=0x63b8c539u;
 static unsigned successes[5],outcomes[5][15];
 static uint32_t random32(void)
@@ -28,8 +33,76 @@ static void collection(audio_result r,const audio_iob_collect_window *a,const au
     instant(AUDIO_OK,&a->group_start,&b->group_start);window(&a->group,&b->group);
     window(&a->opening,&b->opening);window(&a->next_opening,&b->next_opening);
 }
+static void identity_compare(const audio_iob_wire *w,unsigned first,uint64_t origin,uint64_t base,uint8_t ordinal)
+{
+    audio_iob_periodic_budget m,n;memset(&m,0xa5,sizeof(m));memset(&n,0xa5,sizeof(n));
+    audio_result a=reference_iob_periodic_measure(w,first,&m),b=audio_iob_periodic_measure(w,first,&n);
+    assert(a==b);
+    if(a==AUDIO_OK) {
+        assert(m.collection_span_us==n.collection_span_us && m.source_span_us==n.source_span_us &&
+            m.delivery_offset_us==n.delivery_offset_us && m.discard_span_us==n.discard_span_us &&
+            m.sdus_per_group==n.sdus_per_group && m.pdus_per_sdu==n.pdus_per_sdu && m.required_new_pdus==n.required_new_pdus);
+    } else {untouched(&m,sizeof(m));untouched(&n,sizeof(n));}
+    audio_iob_periodic_identity x,y;memset(&x,0xa5,sizeof(x));memset(&y,0xa5,sizeof(y));
+    a=reference_iob_periodic_identify(w,first,origin,base,ordinal,&x);
+    b=audio_iob_periodic_identify(w,first,origin,base,ordinal,&y);assert(a==b);
+    if(a!=AUDIO_OK){untouched(&x,sizeof(x));untouched(&y,sizeof(y));return;}
+    ++identity_successes;if(m.required_new_pdus==1)++identity_single;else ++identity_multiple;
+    assert(x.counter==y.counter && x.sdu==y.sdu && x.group==y.group &&
+        x.ordinal==y.ordinal && x.sdu_in_group==y.sdu_in_group && x.fragment==y.fragment);
+    instant(AUDIO_OK,&x.group_start,&y.group_start);instant(AUDIO_OK,&x.delivery,&y.delivery);
+}
+static void periodic_cases(void)
+{
+    const uint64_t maximum=(UINT64_C(1)<<39)-1u;
+    for(unsigned i=0;i<200000;i++) {
+        unsigned first=i&1u,count=1u+random32()%15u,fragments=1u+random32()%(15u/count);
+        uint32_t periods=65535u/count;if(periods>8388u)periods=8388u;
+        uint32_t period=(1u+random32()%periods)*125u;
+        uint32_t ceiling=4095u/fragments;if(ceiling>2047u)ceiling=2047u;
+        uint32_t pdu=1u+random32()%ceiling,sdu=(fragments-1u)*pdu+1u+random32()%pdu;
+        uint32_t bn=count*fragments,flush=1u+random32()%255u;
+        uint64_t origin=(((uint64_t)random32()<<7)|random32()%128u)&maximum;
+        uint64_t room=maximum-origin;
+        uint64_t group=(((uint64_t)random32()<<7)|random32()%128u)%(room/bn+1u);
+        uint64_t base=origin+group*bn;uint8_t ordinal=(uint8_t)(random32()%bn);
+        audio_iob_wire w={.instant=random32()&AUDIO_RADIO_MASK,.group_interval=period/125u*count,
+            .anchor_delay_us=random32()&0xffffffu,.reference_delay_us=random32()&0xffffffu};
+        switch(i%16u) {
+        case 0:origin=1;base=0;break;
+        case 1:base=maximum+1;break;
+        case 2:origin=maximum+1;break;
+        case 3:++bn;break;
+        case 4:w.instant=AUDIO_RADIO_MASK+1u;break;
+        case 5:ordinal=(uint8_t)bn;break;
+        case 6:period=0;break;
+        case 7:flush=256;break;
+        case 8:w.first_adaptation=w.second_adaptation=1;break;
+        case 9:first=2;break;
+        case 10:break; /* NULL wire below */
+        case 11:if(bn>1){base=maximum-bn+2u;origin=base;ordinal=0;}break;
+        case 12:origin=0;base=1;break;
+        case 13:w.group_interval=65535;period=546125;sdu=pdu=1;bn=15;flush=255;
+            origin=0;base=((maximum-(bn-1u))/bn)*bn;ordinal=14;w.anchor_delay_us=w.reference_delay_us=0xffffff;break;
+        case 14:w.group_interval=8191;period=8191u*125u;sdu=1440;pdu=1447;bn=1;flush=255;
+            origin=0;base=maximum;ordinal=0;w.instant=AUDIO_RADIO_MASK;break;
+        default:break;
+        }
+        w.first_period_us=w.second_period_us=period;w.first_sdu=w.second_sdu=sdu;
+        w.first_pdu=w.second_pdu=pdu;w.first_new_packets=w.second_new_packets=bn;
+        w.first_flush=w.second_flush=flush;
+        identity_compare(i%16u==10?NULL:&w,first,origin,base,ordinal);
+    }
+    assert(identity_successes>30000 && identity_single>10000 && identity_multiple>10000);
+    assert(reference_iob_periodic_identify(NULL,0,0,0,0,NULL)==audio_iob_periodic_identify(NULL,0,0,0,0,NULL));
+}
 int main(void)
 {
+    size_t abi_count,reference_count;
+    const uint64_t *abi=math_abi(&abi_count),*reference_abi=reference_math_abi(&reference_count);
+    /* Nine reviewed types,90 members (offset+size), size+alignment/type and
+     * result width. Changing this selected ABI needs an explicit review. */
+    assert(abi_count==reference_count && abi_count==199 && !memcmp(abi,reference_abi,abi_count*sizeof(*abi)));
     static const uint32_t rates[]={0,0,0,1,999999,1000000};
     static const uint32_t references[]={0,1,124,125,126,6000,6001,9999,10000,20001,999999,1000000,0xffffff};
     static const int32_t ticks[]={-8001,-8000,-7999,-1,0,1,7999,8000,8001};
@@ -97,6 +170,10 @@ int main(void)
         result(4,ra,rb);collection(ra,&c,&d);
     }
     for(unsigned f=0;f<5;f++)assert(successes[f]>500);
-    printf("{\"vectors\":100000,\"comparisons\":500000,\"seed\":1673053497,\"successes\":[%u,%u,%u,%u,%u],\"mismatches\":0,\"failure_outputs_unchanged\":true}\n",successes[0],successes[1],successes[2],successes[3],successes[4]);
+    periodic_cases();
+    printf("{\"vectors\":100000,\"comparisons\":500000,\"seed\":1673053497,\"successes\":[%u,%u,%u,%u,%u],"
+        "\"periodic_vectors\":200000,\"periodic_comparisons\":400000,\"identity_successes\":%u,\"identity_single\":%u,\"identity_multiple\":%u,"
+        "\"mismatches\":0,\"failure_outputs_unchanged\":true}\n",successes[0],successes[1],successes[2],successes[3],successes[4],
+        identity_successes,identity_single,identity_multiple);
     return 0;
 }

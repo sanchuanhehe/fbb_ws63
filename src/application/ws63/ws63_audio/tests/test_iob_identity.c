@@ -9,8 +9,31 @@ static void bad(const audio_iob_wire *w,unsigned first,uint64_t origin,uint64_t 
     assert(audio_iob_periodic_identify(w,first,origin,base,ordinal,&id)==want);
     assert(!memcmp(&id,&saved,sizeof(id)));
 }
+static void encoded_maxima(void)
+{
+    const uint64_t maximum=(UINT64_C(1)<<39)-1u;
+    for(unsigned first=0;first<2;first++)for(unsigned single=0;single<2;single++) {
+        uint32_t bn=single?1u:15u,group=single?8191u:65535u,period=group*125u/bn;
+        audio_iob_wire w={.instant=AUDIO_RADIO_MASK,.group_interval=group,
+            .first_sdu=1,.second_sdu=1,.first_pdu=1,.second_pdu=1,
+            .first_period_us=period,.second_period_us=period,.first_new_packets=bn,.second_new_packets=bn,
+            .first_flush=255,.second_flush=255,.anchor_delay_us=0xffffff,.reference_delay_us=0xffffff};
+        uint64_t groups[]={0,UINT32_MAX,UINT64_C(0x100000001),(maximum-(bn-1u))/bn};
+        for(unsigned n=0;n<sizeof(groups)/sizeof(groups[0]);n++) {
+            uint64_t g=groups[n],base=g*bn;
+            uint8_t ordinal=(uint8_t)(bn-1u);audio_iob_periodic_identity id;
+            if(base>maximum-ordinal)continue;
+            assert(audio_iob_periodic_identify(&w,first,0,base,ordinal,&id)==AUDIO_OK);
+            uint64_t start=w.instant+g*group;
+            uint64_t delay=UINT64_C(0xffffff)+UINT64_C(254)*group*125u+(uint64_t)ordinal*period;
+            assert(id.group==g && id.sdu==g*bn+ordinal && id.counter==base+ordinal &&
+                id.delivery.coarse==((start+delay/125u)&AUDIO_RADIO_MASK) && id.delivery.fine_us==delay%125u);
+        }
+    }
+}
 int main(void)
 {
+    encoded_maxima();
     unsigned count=0;
     for(unsigned n=1;n<=5;n++)for(unsigned fragments=1;fragments<=3;fragments++)
         for(unsigned direction=0;direction<2;direction++)for(unsigned ft=1;ft<=3;ft++) {

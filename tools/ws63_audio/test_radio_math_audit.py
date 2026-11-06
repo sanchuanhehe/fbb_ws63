@@ -1,20 +1,34 @@
 import unittest
-from audit_radio_math import linked_math,header_extension,ADDITIVE_HEADERS,ADDITIVE_GUARDS,ROOT,REFERENCE,COMPONENT
+from audit_radio_math import linked_math,linked_periodic_math,selected_abi,abi_source,ROOT,REFERENCE,COMPONENT
 
 
 class RadioMathAudit(unittest.TestCase):
-    def test_pinned_additions_never_allow_a_changed_existing_header(self):
-        import subprocess,hashlib
-        changes=dict(ADDITIVE_HEADERS,**{n:hashlib.sha256(b).hexdigest() for n,b in ADDITIVE_GUARDS.items()})
-        for name,expected in changes.items():
-            rel=COMPONENT+'/core/'+name
-            original=subprocess.check_output(['git','show',REFERENCE+':'+rel],cwd=ROOT)
-            current=(ROOT/rel).read_bytes()
-            self.assertIsNone(header_extension(name,original,original))
-            self.assertEqual(header_extension(name,original,current),expected)
-            for bad in (b' '+current,current.replace(b'#define ',b'#define BAD_',1),
-                        current.replace(b'#endif\n',b'#define MUTATE_OLD_ABI 1\n#endif\n'),current[:-1]):
-                with self.assertRaises(ValueError):header_extension(name,original,bad)
+    def test_selected_abi_is_exact_with_independent_header_families(self):
+        import subprocess
+        from pathlib import Path
+        names=subprocess.check_output(['git','ls-tree','-r','--name-only',REFERENCE,'--',COMPONENT+'/include',COMPONENT+'/core'],cwd=ROOT,text=True).splitlines()
+        original={n:subprocess.check_output(['git','show',REFERENCE+':'+n],cwd=ROOT,text=True) for n in names if n.endswith('.h')}
+        current={str(p.relative_to(ROOT)):p.read_text() for folder in ('include','core') for p in (ROOT/COMPONENT/folder).glob('*.h')}
+        contract=selected_abi(original,current)
+        generated=abi_source(contract)
+        self.assertEqual(generated.count('offsetof('),90)
+        self.assertEqual(generated.count('_Alignof('),9)
+        bad_contract=dict(contract,declarations=dict(contract['declarations']))
+        bad_contract['declarations']['audio_radio_instant']='uint32_t coarse[2]; uint16_t fine_us;'
+        with self.assertRaises(ValueError):abi_source(bad_contract)
+        # Unrelated public extensions are outside this selected math claim.
+        added=dict(current);public=COMPONENT+'/include/ws63_audio.h';added[public]+='\ntypedef struct { unsigned unrelated; } new_public_extension;\n'
+        self.assertEqual(selected_abi(original,current),selected_abi(original,added))
+        changes=[('core/audio_radio_time.h','uint32_t coarse;','uint64_t coarse;'),
+            ('core/audio_radio_time.h','0x3fffffff','0x1fffffff'),
+            ('core/audio_iob_collect.h','uint32_t setup_us','uint64_t setup_us'),
+            ('include/ws63_audio.h','AUDIO_E_ARGUMENT = -1','AUDIO_E_ARGUMENT = -2')]
+        for name,before,after in changes:
+            key=COMPONENT+'/'+name;self.assertIn(before,current[key]);bad=dict(current);bad[key]=bad[key].replace(before,after)
+            with self.assertRaises(ValueError):selected_abi(original,bad)
+        bad=dict(current);bad[public]+='\ntypedef struct { uint32_t coarse; uint16_t fine_us; } audio_radio_instant;\n'
+        with self.assertRaises(ValueError):selected_abi(original,bad)
+
     @staticmethod
     def assembly():return '''00000100 <audio_radio_unproject>:
  100: 00008067 ret
@@ -44,6 +58,30 @@ class RadioMathAudit(unittest.TestCase):
             ('mul a0,a0,a5','j 314 <audio_radio_task_project+0x14>')]:
             with self.assertRaises(ValueError):linked_math(raw.replace(old,new))
         with self.assertRaises(ValueError):linked_math(raw+raw)
+
+    def test_bn1_selected_cfg_and_full_width_fallback_arguments(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        code=[(100,'addi','a2,sp,12'),(104,'jal','ra,400 <audio_iob_periodic_measure>'),
+            (108,'lbu','s8,30(sp)'),(112,'beqi','s8,1,8c <fast>'),
+            (116,'mv','a2,s8'),(118,'li','a3,0'),(120,'mv','a1,s6'),(124,'jal16','500 <__wrap___umoddi3>'),
+            (128,'mv','a0,s5'),(130,'mv','a1,s6'),(132,'mv','a2,s8'),(134,'li','a3,0'),
+            (138,'jal16','600 <__wrap___udivdi3>'),(140,'li','s0,125'),
+            (144,'divu','a5,a3,s0'),(148,'remu','a3,a3,s0'),(152,'ret','')]
+        def audit(value):
+            functions={'audio_iob_periodic_identify':dict(instructions=value),
+                'receive_identity':dict(instructions=[(200,'jal','ra,64 <audio_iob_periodic_identify>')])}
+            with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',return_value=functions):
+                return linked_periodic_math('',Path('/unused'))
+        self.assertTrue(all(audit(code)['checks'].values()))
+        self.assertFalse(audit(code)['full_acceptance'])
+        replacements=[(108,'lbu','s8,31(sp)'),(112,'bnei','s8,1,8c <fast>'),
+            (112,'beqi','s8,1,7c <bad>'),(116,'mv','a2,s7'),(134,'li','a3,1'),(140,'li','s0,126')]
+        for replacement in replacements:
+            bad=[replacement if ins[0]==replacement[0] else ins for ins in code]
+            with self.assertRaises(ValueError):audit(bad)
+        for extra in ((110,'li','s8,2'),(142,'slli','s0,s0,1'),(146,'jal','ra,600 <__wrap___udivdi3>'),(98,'ret','')):
+            with self.assertRaises(ValueError):audit(sorted(code+[extra]))
 
 
 if __name__=='__main__':unittest.main()

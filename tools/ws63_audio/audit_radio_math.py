@@ -10,35 +10,72 @@ import shutil
 import subprocess
 from provenance import repository_state
 from stack_audit import instructions
+from wake_budget_evidence import _reachable, _sites
 
 ROOT=Path(__file__).resolve().parents[2]
 REFERENCE='8fde50e69743be492b0372abf59bd31152638780'
 COMPONENT='src/application/ws63/ws63_audio'
-ADDITIVE_HEADERS={
-    'audio_iob_budget.h':'fb50188b23729b865dce3638dd797077aef27af2b92d7c424a7920efccbbd0e3',
-    'audio_iob_collect.h':'994c6e0d4aa80b143bfc38733315ff8405067e3a3043e925a94e2fd53a5d580b'}
-ADDITIVE_GUARDS={'audio_ws63_profile.h':b'#if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)\n#error "Source budget placement requires the isolated conditional service timing path"\n#endif\n'}
+ABI_TYPES=('audio_radio_reference','audio_radio_instant','audio_radio_task_sample',
+    'audio_radio_task_limits','audio_radio_task_window','audio_iob_wire',
+    'audio_iob_periodic_budget','audio_iob_periodic_identity','audio_iob_collect_window')
+ABI_FUNCTIONS=('radio_project','radio_unproject','radio_task_project','iob_collect_at',
+    'iob_collect_select','iob_periodic_measure','iob_periodic_identify')
+ABI_CONSTANTS=('AUDIO_RADIO_MASK','AUDIO_RADIO_TICK_US','AUDIO_RADIO_REFERENCE_MAX_AGE_US',
+    'AUDIO_RADIO_PROJECTION_MAX_TICKS')
+ABI_RESULTS=('AUDIO_OK','AUDIO_E_ARGUMENT','AUDIO_E_UNSUPPORTED','AUDIO_E_DATA',
+    'AUDIO_E_STALE','AUDIO_E_BUSY','AUDIO_E_TIMEOUT','AUDIO_E_RESOURCE')
 
 
-def header_extension(name,original,current):
-    """Permit only pinned additions/new-mode guard; existing ABI stays exact.
+def selected_abi(original,current):
+    """Exact selected declarations/constants, not the unrelated public context.
 
-    Compile both instances with ORIGINAL headers. The two reviewed additions
-    contain new independent types/prototypes and an exact guard for the new
-    isolated mode, no replacement definitions or macros affecting an old
-    type/API. Unknown suffix/prefix changes fail.
+    Both source families compile with THEIR OWN complete header tree. This
+    selected contract is checked before cross-calling reference/current objects;
+    unrelated APIs are explicitly outside the equivalence claim. Unknown selected
+    fields/types/prototypes/enumerators/macros or duplicate definitions fail.
     """
-    if current==original:return None
-    guard=ADDITIVE_GUARDS.get(name)
-    if guard and current.count(guard)==1 and current.replace(guard,b'',1)==original:
-        return hashlib.sha256(guard).hexdigest()
-    end=b'#endif\n'
-    if not original.endswith(end) or not current.endswith(end):raise ValueError('header guard changed: '+name)
-    prefix=original[:-len(end)]
-    if not current.startswith(prefix):raise ValueError('reference/current header ABI changed: '+name)
-    suffix=current[len(prefix):-len(end)];sha=hashlib.sha256(suffix).hexdigest()
-    if ADDITIVE_HEADERS.get(name)!=sha:raise ValueError('unreviewed header addition: '+name)
-    return sha
+    def contract(headers):
+        text='\n'.join(headers.values())
+        text=re.sub(r'/\*.*?\*/|//[^\n]*',' ',text,flags=re.S)
+        def one(pattern,name):
+            matches=re.findall(pattern,text,re.S|re.M)
+            if len(matches)!=1:raise ValueError('one selected ABI declaration required: '+name)
+            return re.sub(r'\s+',' ',matches[0]).strip()
+        r={}
+        for name in ABI_TYPES:r[name]=one(r'typedef\s+struct\s*\{([^{}]*)\}\s*'+name+r'\s*;',name)
+        for short in ABI_FUNCTIONS:
+            name='audio_'+short;r[name]=one(r'audio_result\s+'+name+r'\s*(\([^;{}]*\))\s*;',name)
+        for name in ABI_CONSTANTS:r[name]=one(r'^#define[ \t]+'+name+r'[ \t]+([^\n]+)',name)
+        for name in ABI_RESULTS:r[name]=one(r'\b'+name+r'\s*=\s*([^,}\n]+)',name)
+        return r
+    before,after=contract(original),contract(current)
+    changed=[name for name in before if before[name]!=after[name]]
+    if changed:raise ValueError('selected reference/current math ABI changed: '+repr(changed))
+    return dict(scope='exact selected math type/prototype/result/macro declarations only; not whole public ABI',
+        declarations=before,sha256=hashlib.sha256(json.dumps(before,sort_keys=True).encode()).hexdigest())
+
+
+def abi_source(contract):
+    """Compile actual size/alignment/member offsets against BOTH header trees.
+
+    Selected declarations are simple scalar/nested-struct lists. Reject unknown
+    grammar rather than silently omitting a future pointer/array/bit-field.
+    The harness compares these arrays before making cross-family API calls.
+    """
+    values=[]
+    for name in ABI_TYPES:
+        values+=['sizeof('+name+')','_Alignof('+name+')']
+        for declaration in contract['declarations'][name].split(';'):
+            if not declaration.strip():continue
+            match=re.fullmatch(r'\s*\w+\s+(\w+(?:\s*,\s*\w+)*)\s*',declaration)
+            if not match:raise ValueError('unknown selected member declaration: '+name)
+            for member in re.split(r'\s*,\s*',match[1]):
+                values+=['offsetof('+name+','+member+')','sizeof((('+name+' *)0)->'+member+')']
+    values+=['sizeof(audio_result)']
+    return ('#include "audio_iob_collect.h"\n'
+        '_Static_assert(sizeof(audio_result)==sizeof(int32_t),"math result ABI");\n'
+        'const uint64_t *math_abi(size_t *n) { static const uint64_t v[]={'+','.join(values)+
+        '};*n=sizeof(v)/sizeof(v[0]);return v;}\n')
 
 
 def linked_math(assembly):
@@ -78,39 +115,98 @@ def linked_math(assembly):
         checks=checks,zero_rate_witness=zero[0],full_acceptance=False)
 
 
+def linked_periodic_math(assembly,build):
+    """Exact FUNC/BN1 branch witness, not a cycle/Host response bound."""
+    from kernel_context_evidence import image_layout,selected_functions
+    selected=selected_functions(image_layout(build),assembly,
+        ('audio_iob_periodic_identify','receive_identity'))
+    code=selected['audio_iob_periodic_identify']['instructions']
+    if not code or len({a for a,_,_ in code})!=len(code):raise ValueError('unique actual identity instructions required')
+    addresses={a:i for i,(a,_,_) in enumerate(code)};entry=code[0][0]
+    wide=[a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and
+        re.search(r'<(?:__wrap_)?__u(?:div|mod)di3>$',arg)]
+    def unchanged(begin,end,register):
+        return not any(arg.split(',')[0]==register and not op.startswith('b') and
+            op not in ('sw','sh','sb') for a,op,arg in code if a not in (begin,end) and
+            _reachable(code,begin,a,{end}) and _reachable(code,a,end,set()))
+    measures=_sites(code,'audio_iob_periodic_measure');branches=[]
+    for i,(at,op,arg) in enumerate(code[:-1]):
+        match=re.fullmatch(r'(\w+),1,([0-9a-f]+) <[^>]+>',arg)
+        if op!='beqi' or not match or len(measures)!=1:continue
+        register,target=match[1],int(match[2],16);fall=code[i+1][0]
+        # The audited budget is four u32s then three u8s: required_new_pdus+18.
+        pointers=[(a,int(m[1])) for a,p,x in code if p=='addi' and
+            (m:=re.fullmatch(r'a2,sp,(\d+)',x)) and a<measures[0]]
+        if len(pointers)!=1 or _reachable(code,entry,measures[0],{pointers[0][0]}) or not unchanged(pointers[0][0],measures[0],'a2'):continue
+        loads=[a for a,p,x in code if p=='lbu' and x==register+','+str(pointers[0][1]+18)+'(sp)' and
+            measures[0]<a<at and _reachable(code,entry,a,set())]
+        if len(loads)!=1 or target not in addresses or len(wide)!=2 or _reachable(code,entry,at,{loads[0]}) or not unchanged(loads[0],at,register):continue
+        if any(_reachable(code,entry,a,{at}) or _reachable(code,target,a,set()) or
+            not _reachable(code,fall,a,set()) or not unchanged(at,a,register) for a in wide):continue
+        arguments=True
+        for a in wide:
+            prefix=code[max(0,addresses[a]-4):addresses[a]]
+            moves=[j for j,(_,p,x) in enumerate(prefix) if (p,x)==('mv','a2,'+register)]
+            zeros=[j for j,(_,p,x) in enumerate(prefix) if (p,x)==('li','a3,0')]
+            if len(moves)!=1 or len(zeros)!=1 or any(p not in ('mv','li') for _,p,_ in prefix[min(moves+zeros):]):arguments=False
+            elif any(x.split(',')[0] in ('a2','a3') and j not in (moves[0],zeros[0]) for j,(_,_,x) in enumerate(prefix)):arguments=False
+        if arguments:branches.append(dict(branch=at,register=register,budget_argument=pointers[0][0],
+            required_pdus_load=loads[0],fast=target,wide_fallthrough=fall,wide_calls=wide))
+    normalize=[]
+    for load,p,arg in code:
+        m=re.fullmatch(r'(\w+),125',arg)
+        if p!='li' or not m:continue
+        reg=m[1];div=[a for a,o,x in code if o=='divu' and x.split(',')[-1]==reg]
+        rem=[a for a,o,x in code if o=='remu' and x.split(',')[-1]==reg]
+        if len(div)==len(rem)==1 and all(not _reachable(code,entry,a,{load}) and unchanged(load,a,reg) for a in div+rem):
+            normalize.append(dict(load=load,register=reg,divide=div[0],remainder=rem[0]))
+    checks=dict(actual_receive_calls_identity=len(_sites(selected['receive_identity']['instructions'],'audio_iob_periodic_identify'))==1,
+        bn1_bypasses_both_wide_calls=len(branches)==1,normalization_has_dominated_u32_divrem125=len(normalize)==1)
+    if not all(checks.values()):raise ValueError('periodic identity selected math witness failed: '+repr(checks))
+    return dict(scope='selected actual ELF FUNC/call/argument/branch instructions; sources and independent ABI/equivalence required; not full CFG, CPU/WCET or physical clock proof',
+        checks=checks,bn1=branches[0],normalize=normalize[0],selected=selected,full_acceptance=False)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('name');a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(parents=True,exist_ok=False)
-    source=ROOT/COMPONENT;commands=[];outputs=[];extensions={}
+    source=ROOT/COMPONENT;commands=[];outputs=[];headers={'reference':{},'current':{}}
+    prefix=COMPONENT+'/'
+    tracked=subprocess.check_output(['git','ls-tree','-r','--name-only',REFERENCE,'--',
+        COMPONENT+'/include',COMPONENT+'/core'],cwd=ROOT,text=True).splitlines()
+    for rel in tracked:
+        if not rel.endswith('.h'):continue
+        relative=rel[len(prefix):];blob=subprocess.check_output(['git','show',REFERENCE+':'+rel],cwd=ROOT)
+        target=out/'reference'/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(blob)
+        headers['reference'][relative]=blob.decode()
     for folder in ('include','core'):
         for header in (source/folder).glob('*.h'):
-            target=out/folder/header.name;target.parent.mkdir(exist_ok=True)
-            blob=subprocess.check_output(['git','show',REFERENCE+':'+str(header.relative_to(ROOT))],cwd=ROOT)
-            extension=header_extension(header.name,blob,header.read_bytes())
-            if extension:
-                extensions[str(header.relative_to(source))]=extension
-                current=out/'additive-headers'/folder/header.name;current.parent.mkdir(parents=True,exist_ok=True)
-                current.write_bytes(header.read_bytes())
-            target.write_bytes(blob)
+            relative=folder+'/'+header.name;target=out/'current'/relative
+            target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(header,target)
+            headers['current'][relative]=header.read_text()
+    abi=selected_abi(headers['reference'],headers['current'])
+    (out/'selected-abi.c').write_text(abi_source(abi))
     for name in ('audio_radio_time.c','audio_iob_collect.c','audio_iob_plan.c'):
         rel=COMPONENT+'/core/'+name;blob=subprocess.check_output(['git','show',REFERENCE+':'+rel],cwd=ROOT)
-        old=out/'reference'/name;old.parent.mkdir(exist_ok=True);old.write_bytes(blob)
-        shutil.copy2(source/'core'/name,out/'core'/name)
-    if (out/'core/audio_iob_plan.c').read_bytes()!=(out/'reference/audio_iob_plan.c').read_bytes():
-        raise ValueError('shared periodic parser changed; reference must be compiled separately')
+        (out/'reference/core'/name).write_bytes(blob);shutil.copy2(source/'core'/name,out/'current/core'/name)
     shutil.copy2(source/'tests/radio_math_equivalence.c',out/'harness.c')
     shutil.copy2(__file__,out/'audit_radio_math.py')
     base=['/usr/bin/clang','-std=c11','-O2','-g','-Wall','-Wextra','-Werror','-UNDEBUG',
-          '-ffunction-sections','-fdata-sections','-fsanitize=address,undefined','-fno-omit-frame-pointer',
-          '-I'+str(out/'include'),'-I'+str(out/'core')]
-    aliases=[f'-Daudio_{name}=reference_{name}' for name in ('radio_project','radio_unproject','radio_task_project','iob_collect_at','iob_collect_select')]
+          '-ffunction-sections','-fdata-sections','-fno-short-enums','-fsanitize=address,undefined','-fno-omit-frame-pointer']
+    aliases=[f'-Daudio_{name}=reference_{name}' for name in (*ABI_FUNCTIONS,'iob_plan_build')]
     objects=[]
-    for folder,names in [('reference',('audio_radio_time.c','audio_iob_collect.c')),('core',('audio_radio_time.c','audio_iob_collect.c','audio_iob_plan.c'))]:
-        for name in names:
-            obj=out/(folder+'-'+name+'.o');objects.append(str(obj))
-            commands.append(base+(aliases if folder=='reference' else [])+['-c',str(out/folder/name),'-o',str(obj)])
-    commands.append(base+[str(out/'harness.c'),*objects,'-Wl,--gc-sections','-o',str(out/'equivalence')])
+    for family in ('reference','current'):
+        include=['-I'+str(out/family/'include'),'-I'+str(out/family/'core')]
+        for name in ('audio_radio_time.c','audio_iob_collect.c','audio_iob_plan.c'):
+            obj=out/(family+'-'+name+'.o');objects.append(str(obj))
+            commands.append(base+include+(aliases if family=='reference' else [])+
+                ['-c',str(out/family/'core'/name),'-o',str(obj)])
+        obj=out/(family+'-selected-abi.o');objects.append(str(obj))
+        commands.append(base+include+(['-Dmath_abi=reference_math_abi'] if family=='reference' else [])+
+            ['-c',str(out/'selected-abi.c'),'-o',str(obj)])
+    commands.append(base+['-I'+str(out/'current/include'),'-I'+str(out/'current/core'),
+        str(out/'harness.c'),*objects,'-Wl,--gc-sections','-o',str(out/'equivalence')])
     commands.append([str(out/'equivalence')])
     env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0')
     passed=True
@@ -121,7 +217,7 @@ def main():
     comparison=json.loads((out/f'{len(commands)-1}.log').read_text()) if passed else None
     result={'scope':'original/current Host math equivalence only; NOT timing bound/clock calibration/RF or M0-M5 acceptance',
         'reference_commit':REFERENCE,'repository':repository_state(),'pass':passed,'comparison':comparison,'commands':outputs,
-        'reviewed_additive_headers':extensions,'compiled_headers':'unchanged ORIGINAL headers for both instances',
+        'selected_abi':abi,'compiled_headers':'separate complete ORIGINAL/CURRENT header trees; selected ABI checked before cross-calls',
         'files':{str(f.relative_to(out)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.rglob('*')) if f.is_file()}}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({'pass':passed,'comparison':comparison,'output':str(out)}))

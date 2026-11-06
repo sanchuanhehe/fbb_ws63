@@ -1087,7 +1087,7 @@ def main():
             (out/'controller-clock-link-audit.json').write_text(json.dumps(linked_controller_clock(out,a.pcm_controller_clock_use),indent=2)+'\n')
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
-        from audit_radio_math import linked_math
+        from audit_radio_math import linked_math,linked_periodic_math
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use),indent=2)+'\n')
         (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
@@ -1136,6 +1136,7 @@ def main():
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
+        (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out),indent=2)+'\n')
     if a.pcm_session:
         from relay_budget_evidence import linked_rx_notification
         from service_timing_evidence import linked_receive_admission
