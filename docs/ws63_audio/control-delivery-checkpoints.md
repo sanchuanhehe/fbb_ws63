@@ -119,3 +119,79 @@ owner检查及其stage marker之前的全部开销，不能当整个API或前缀
 静态小帧/有界池证明实时预算达标。源、工具、最终/失败构建、模型及OFF冻结于
 `artifacts/ws63-audio/control-due-evidence-20261106-r1/`，receipt关联本地commit。
 正常硬件尚未更新；烧录后另记两映射、实际BOOT、正式回调、资源和剩余失败。
+
+## e3a9ad80 两板验证：机制实际执行，整体预算仍失败
+
+有效轮为`control-phase-due-g305-20261106-r1`、`control-phase-due-g301-20261106-r1`。
+4次应用烧录/reset exit0，signed哈希与上表相符；preflight逐序号检查node/镜像回执，
+实际BOOT/child仍由原有工具独立核对。观察窗口100.033306/100.036574s不等于源持续
+时间；每端首/末实际生成时刻之差见表，全部仍同一1440B/10ms mono/60ms/100ms/2ms配置。
+
+| 角色 | 源实际跨度s | 正式RX | 数字消费 | 原生错误描述符 | 完整Host迟派发 | 补零 | 正式回调≥target+2ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 59.989835 | 5996 | 5991 | 0 | 3 | 3 | 59 |
+| T301 | 60.019672 | 5988 | 5984 | 0 | 12 | 12 | 169 |
+| G301 | 59.990247 | 5943 | 5938 | 54 | 1 | 55 | 19 |
+| T305 | 60.010005 | 5965 | 5961 | 27 | 8 | 35 | 98 |
+
+共23892次正式有效回调/34404480B、23874次实际数字消费/34378560B，差18为正常STOP
+的公开RX cancel_after5/4/5/4，expire_before/after及used0。全帧内容bad、重复、乱序、
+native/公开队列溢出、ISR应用回调均0。原layered clean/accounting四端均false，因原
+未分区clean等式不接受迟派发/装配STOP取消；没有修改它们的质量结论。独立分区证明
+在control-due-accounting-20261106-r1.json，不将“可对账”改称质量通过。
+
+整会话正式RX/对端实际native接受为99.883392%、99.800000%、99.016994%、99.416667%，
+含启停尾部，不是稳态/校准按期限交付。完整Host迟派发24、原生错误描述符81、补零105、
+正式回调晚于本地target+2ms共345；边界和单位不同，不互相顶替，不计为M5≥99.9%通过。
+24005个native TX接受/编程/退休/Host取完成对齐，全保留UNCONFIRMED；真实TERM/ACK及
+关闭后所有native/TX/RX/TXPD/buffer/公开池占用0，credit2。不把资源退休当空口成功。
+
+| 角色 | boundary0 checks/runs/max_us | boundary1 checks/runs/max_us |
+|---|---|---|
+| G305 | 19594/115/2879 | 19594/1452/2663 |
+| T301 | 20658/261/2160 | 20658/312/2144 |
+| G301 | 19425/322/2774 | 19425/1232/2343 |
+| T305 | 22930/130/2669 | 22930/363/3096 |
+
+新检查总checks165214、runs4187；busy/errors0。runs是执行guard/core路径，不是4187
+次正式有效帧成功，也不保证每次都在截止前。前缀BUSY不pump core的约束本轮未触发，
+仍只有模型；不称queued peer STOP/UPDATE负面硬件已验证。Host policy2/sites24真实
+出现，guard时钟/饱和错误0，R1总数/omitted均保留。静态及实际水位分账：实际峰
+3604/3416/3988/3416B，8192B栈overflow0，仅正常有限轮≤7KiB工程余量，不是所有异常/
+安全/IRQ路径上界。旧3ms源job声明仍超980/1/1327/17次，共2325，最大3344/3023/
+5898/5642us（计划源due→所属Host返回，含其它工作/IRQ，不等于同SDU实际空口失期）。
+
+24个完整迟派发保留12个首4快照、遗漏12个。12个均同post/活跃guard包围；p1已在
+target+1852～2156us，两个在p1已过期。保留样本的其它跨截止区间为security4、
+radio/parent2、native-control2、terminal1、periodic/callbacks1，均含抢占/观测开销。
+首12快照仍位于entry、before-source或channel检查，不能由“没有新stage23/24快照”
+外推所有4187次或未保留12个失败。R1原样继续LOST，不以新增检查覆盖旧判据。
+
+T301 group3435提供下一动作依据：exact同代次/同token的timer采样在target+25us，
+fire→enqueue_begin1601us、enqueue_begin→Host131us、Host→失败301us，最终target+2058us。
+这是同端TCXO的软件时刻分区，不证明共享event bit的哪次通知实际唤醒或IRQ/callee CPU
+根因。新增控制阶段检查无法补救Host尚未入队的前段等待；应复用已有schedule ring和
+kernel/relay证据，先区分桥接等待、实际被选任务和IRQ，不能先提高优先级或移动r1。
+源相位scope的max_generation548/150/564/689us、max_flush1279/1409/1468/1878us也都是
+各自有限墙钟最大值，不能将不同帧最大值相加，更不能因此直接判定PCM发生器是根因。
+
+相对上一8781cb88两个有限轮：正式RX23802→23892、消费23784→23874、原生错误183→81，
+但Host迟派发14→24、正式回调超差248→345、旧源job预算超出2240→2325。没有交替随机化、
+相位/RF环境控制，不宣称新检查改善总体实时性、消除旧1749us长区间或达到吞吐保证。
+保存逐角色正负变化的control-due-comparison-20261106-r1.json，候选继续隔离、默认OFF。
+
+16个所选软件完整重组包围→实际消费区间59.929～61.329ms，仍LOCAL/reference0/
+physical_bound_verified0、CONSUMPTION verified0/unverified23874。没有本轮外部GPIO/LA
+测量，不作生成→消费100ms/30ms E2E通过，不用“消费expired0”代替校准误差上界。
+
+原始prefix、reset/BOOT选择、所有控制/原判据结果完整保留：G301轮两板reset offset为
+7168/3392，正式PCM boot为8964/5170；选定epoch无FAIL/异常，未修改既有选择规则。
+这只是排除reset前非本轮字节，不是一轮受控异常恢复验收。两端最终为G301/T305同版
+候选，均正常停止/资源静止。首阶段 software/硬件结果分开，未执行1h/24h、1000启停、
+100次恢复、完整安全/SLE/正常UPDATE/AUTO、校准E2E或M0～M5整体验收。
+
+可重现输入、同版源码/固件哈希、原始UART、精确命令、phase/timing/资源独立分析在
+`control-due-hardware-summary-20261106-r1.json`、`control-due-totals-20261106-r1.json`、
+`control-due-frontier-20261106-r1.json`及每轮派生文件；完整冻结索引/commit receipt为
+`artifacts/ws63-audio/control-due-hardware-evidence-20261106-r1/`。planner继续保留Host/
+物理时钟可靠上界UNKNOWN，不把本轮5898/3096us最大值写成保证或授予AUTO。

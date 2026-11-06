@@ -2223,3 +2223,13 @@ IOB_ESTABLISH RX/cleanup不能拿来定义边界。前缀guard BUSY不pump core�
 控制应用peer STOP/configuration；不改源、rearm、2ms、无线、缓存或credit。
 新Host policy2/sites24与control_due1成对，OFF镜像逐字节等价8781cb88；261/262模型、
 233工具、4SDK及10旧PHY重放通过，尚无新硬件效果。Host/物理时钟上界仍UNKNOWN。
+
+e3a9ad80完成两映射有限硬件验证：新增检查165214 checks/4187 runs，busy/errors0；
+正式RX23892/实际消费23874，内容/重复/乱序/溢出/ISR应用回调0。Host迟派发24、native
+错误描述符81、正式回调超本地2ms345次，旧3ms源预算超2325次，仍未达M5。TX24005
+正常安全退休仍UNCONFIRMED，资源0credit2，峰3988/8192无overflow；未验证新BUSY负面。
+下一动作由T301 group3435同token时刻分区支持：timer在target+25us，fire→enqueue
+1601us、enqueue→Host131us；先复用schedule/relay/kernel证据区分桥接等待/被选任务/IRQ，
+不把共享event当同通知因果，不盲改优先级、缓存或r1。候选默认OFF，OFF仍字节等价旧版；
+Host/物理时钟可靠上界UNKNOWN，AUTO及正常生效、安全/SLE/恢复/长测不提前完成。
+细节/所有正负指标及原始哈希见control-delivery-checkpoints.md与硬件索引。

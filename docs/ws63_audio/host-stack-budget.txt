@@ -1469,3 +1469,8 @@ SRAM输入153293/RW153265B（+144B计数及retired副本），code/RO203833/2039
 新的control_phase路径已纳入原预算表；不是全ROM/异常/IRQ峰值证明。最终ELF/map及
 compiler对照：artifacts/ws63-audio/stack-control-due-node1-20261106-r2、node2同类r1。
 261/262主机模型不是硬件水位验收；部署后需独立记录8KiB/≤7KiB工程门槛。
+
+e3a9ad80两有效映射，各约60s源：G305/T301/G301/T305峰3604/3416/3988/3416B，
+8192栈overflow0。3988B只是这两轮正常路径峰，不是全部ROM/IRQ/异常/安全上界。
+原所选静态OPEN尾调用保留2736B、SRAM输入153293B保持独立账。详control-delivery-
+checkpoints.md与control-due-hardware-evidence-20261106-r1；无新任务/队列或credit扩容。
