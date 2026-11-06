@@ -116,3 +116,119 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest test_radio_math_audit test_pcm_p
 本软件阶段无烧录或复位；实际仍上轮11/25默认G301/T305且正常静止。
 后续按同参数两角色/重复对照区分native错误、Host准入/派发迟到、正式回调偏差及数字
 消费，验证正常停止和credit/资源。有限最大值不升格为planner Host/clock可靠上界。
+
+## 14f4be922两板硬件接续：数学成立，周期交付仍未闭环
+
+2026-11-06，软件提交`14f4be9221e98b114e8b15c490c02d47a7c5c331`。实际顺序为先
+G301/T305、再交换为G305/T301；两次均使用上述最终node1 r2/node2 r1签名镜像，
+flash receipt、manifest及镜像SHA逐项一致。采集前确认无其它WS63构建/采集，未中断
+其它实验。当前两板为G305/T301，已正常停止静止；未操作LA、GPIO或音频外设。
+
+| 运行/接收端 | 源实际生成跨度us | 正式有效RX | 数字消费 | 原生错误描述符 | 完整Host迟派发 | 补零 | 有效回调超本地2ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| G301 | 59990851 | 5945 | 5940 | 54 | 0 | 54 | 14 |
+| T305 | 60019435 | 5960 | 5956 | 31 | 9 | 40 | 200 |
+| G305 | 59990140 | 5947 | 5942 | 49 | 3 | 52 | 43 |
+| T301 | 60019529 | 5928 | 5924 | 57 | 15 | 72 | 257 |
+
+每轮源配置60000000us；完整观察分别100.037300/100.050825s，不是100s持续PCM。
+源直到本地关闭的跨度及首末生成见各`runtime-time-SERIAL.json`；node1提交6000，
+node2各6003。正式内容错误、重复、公开乱序/溢出及ISR应用回调均0，但这不是交付率
+或按时消费通过。按整个会话、含尾部停止的对端原生提交分母，四端原始正式比率为
+99.033816%、99.333333%、99.067133%、98.8%；不是已校准稳态期限交付率。
+
+两轮共23780正式有效帧/34243200B，数字消费23762帧/34217280B，18帧为正常STOP后
+取消。另有27完整Host迟派发、191原生错误描述符、218补零、514正式有效回调晚于
+本地target+2ms。原生错误不是已定位的RF CRC/MIC计数；Host迟派发不是空口丢失。
+本轮准入迟到/不完整/内容无效为0；装配器另有2个STOP取消槽，不能混入无线丢包。
+原有整体control、旧layered clean/accounting及runtime-budget失败全部保留，新增分账
+只解释所有权/原因，不修改验收器、PCM或r1。通用control聚合器仍不支持本LE24格式。
+
+### 协议偏差、播放与资源分别报告
+
+所有时间仍是本端TCXO、条件offset投影和接受wire对应目标；`reference_us`保持原义，
+capture2/provider1、LOCAL/physical_bound_verified=0不变。完整Host迟派发27次占用的是
+LOST分支；有效正式回调514次超本地2ms是另一层观察，不能把两者相加当不同丢失SDU。
+实际分布/最大值/桶保存在`delivery-distribution-SERIAL.json`和runtime报告，2ms不是
+标准统一容差。没有标记输出/外部校准，也没有证明100ms或新30ms端到端目标。
+
+播放仍使用重组完成起点的60ms预算、会话序号绝对轴，未变成实际到达+60ms。四端各
+anchor1、无预算invalid/expired；全部消费观察的completion-before→consume区间为
+57575..62479us，超过60ms目标的保守本地观察共22496次，实际计划消费迟到最大1978us。
+该上界只是本轮样本最大，含完成括号/调度观察误差，不是物理误差界或最坏保证。
+16个逐帧首样本的完成包围→consume入口区间为59.821..61.236ms，仅是子集，不能拿
+子集的较小最大值代替全部消费分布。正式回调排队/生成及提交等仍使用独立时间字段。
+未产生公开expire_before/after不等于每次都在计划播放时刻执行；消费23762不能改写为
+23762次严格按时消费。正常零填充不计成功接收或有效PCM消费。
+
+24006次原生提交全部programmed/returned/collected，各流free2、queued/inflight/done0；
+公开完成仍全部UNCONFIRMED，安全退休不等于空口确认或对端成功。正常TERM/对端ACK、
+STOP/RELEASE后所列native/tx/rx/associated/TXPD/buffer/公开池均0，credit2。四端实际
+Host峰3604/3988/3416/3604B，size8192、overflow0。这里只覆盖正常有限生命周期，不是
+异常/安全/重连/ROM/IRQ完整峰值或1000次启停验收。
+
+### 当前失败链与对照结论
+
+11/27完整迟派发保留了原有首4失败窗口，全部按同一R1 owner/post/token关联；不是全
+失败逐帧CPU追踪。`frontier`和`phase-summary`中named windows可能重叠，不能相加：
+
+- G305的3个窗口在timer前Host已执行，Host→failure2428/2602/2614us；被选Host墙钟
+  1813/2330/2273us，其余有BT/SWT/FRW，含IRQ/context。p1到target+1465/1835/1893us；
+  跨cutoff处分别在security或periodic区间，不证明这些函数自身是全部根因。
+- T301首4中timer自身晚82..1251us，fire→enqueue423/1498/1575/1486us；relay被选
+  仅37/27/27/33us，其余FRW、task18/19、BT/SWT等。Host开始后309..339us才判失败。
+  task18仍按原ELF规则UNKNOWN，不把ROM地址臆造成新函数定义或CPU因果。
+- T305的前三个样本Host已在timer之前运行，Host→failure3223/3140/2683us；第四个
+  timer+209us、fire→enqueue1484us、enqueue→Host112us、Host→failure360us。
+  第一类不能强行关联同通知等待，保留UNKNOWN。G301该轮无保留R1失败样本。
+
+hook最大26..27us、冻结0..18us，有扰动；旧声明3ms源job预算超1141次、样本最大
+5987us仍不满足可靠Host界。数学等价没有消除前序工作、全局任务等待或底层错误。
+
+同默认11/25旧数学G305/G301/返回G301的正式总数分别11950/11898/11992，Host late
+34/14/7、native错10/87/1；新数学G301/G305为11905/11875、Host late9/18、native错
+85/106。新源job超旧3ms次数814/327，不能只选这个较低计数宣布传输或时延改善。
+这些是不同时间的有限会话，未作严格随机/重复交替，不证明因果改善。保留优化的依据
+是900000数学等价、选定ABI和实际指令减少；本轮硬件只补真实内容/时间/资源证据。
+不调整默认优先级、2ms/4ms、A/R/FT/G/P、60ms缓存、队列、credit或能力声明。
+
+### 当前缺口与接续顺序
+
+1. 已完成的v1原因分账、v2完成括号/绝对播放轴和模型不重复重建；先保留当前失败归因，
+   按新窗口区分Host前序工作、timer/桥接等待和底层缺失。未知指令/物理误差保持UNKNOWN。
+2. 完整迟交付策略变更必须先给出同会话/序号的绝对播放剩余预算，覆盖r1/期限边界、慢
+   回调、连续迟到、回绕/新代次/取消及资源静止；显式新语义、旧策略对照和协议超差分账。
+   本轮没有实现或启用这种策略，不能只把2ms换4ms、移动本地r1或降低验收门槛。
+3. 再实施测量支持的任务等待/重复排队优化。有限最大值是观测，不作为Host/clock proof；
+   保留安全/父连接/资源复核、正常STOP次序及任务回调，不能直接ISR调用应用。
+4. 复用既有business/service/资源租约/planner，绑定同一业务、能力、安全、父相位和资源
+   epoch预算，贯穿选择/协商/安装/readback。真实AUTO正常0x25/26更新、生效点、新旧
+   时间轴和在途退休/失败回退尚未完成；模型表或0x23/24交换不算正常安装通过。
+
+原M0～M5、stereo5ms/≤30ms、安全负面、恢复、普通SLE、角色长测均未完成。当前正常
+停止不等于异常回收/远端复位恢复验收，未通过项继续ACTIVE。
+
+### 原始证据与复现
+
+原始运行分别为`artifacts/ws63-audio/control-periodic-identity-g301-20261106-r1/`和g305
+同名目录，包含完整UART、reset、campaign及原control-result。对应前缀`.preflight.json`
+绑定烧录回执；签名镜像SHA及软件源码/构建/ABI证明沿用本页前节，不覆盖历史失败。
+当前正式工具可只读重放（不会烧录、复位或修改设备）：
+
+```sh
+python3 tools/ws63_audio/phy_evidence.py artifacts/ws63-audio/control-periodic-identity-g305-20261106-r1
+python3 tools/ws63_audio/kernel_context_evidence.py artifacts/ws63-audio/control-periodic-identity-g305-20261106-r1
+python3 tools/ws63_audio/wake_budget_evidence.py artifacts/ws63-audio/control-periodic-identity-g305-20261106-r1 --phy artifacts/ws63-audio/control-periodic-identity-g305-20261106-r1.phy.json
+```
+
+g301同理。原始源码/正式工具均已入Git，独立time/receive-budget/causes/distribution的
+精确命令复用冻结的`ws63-distribution-time-analyze.py`。单轮汇总临时脚本和输出置于
+artifacts，不新增重复正式入口；首个comparison脚本误套return-summary字段的KeyError
+及当时脚本保留为`periodic-identity-comparison-input-error-20261106-r1.*`，修正为其实际
+schema后生成新比较JSON，原正式工具/原结果未修改。
+
+汇总分别为`periodic-identity-{hardware-summary,selected-boots,accounting,frontier,
+phase-summary,totals,comparison}-20261106-r1.json`，包括本地源时长、同身份分布、分层账
+及保留的原失败。所有工具快照、固件、原始日志/哈希、派生结果和这四份docs冻结于
+`periodic-identity-hardware-evidence-20261106-r1/index.json`，提交回执在同目录。
+本索引只证明完整性，不代表质量、互通或认证通过；软件与本硬件文档分别小里程碑提交。

@@ -1510,3 +1510,12 @@ A/B/A和response-priority-hardware-evidence-20261106-r1，当前已恢复默认1
 Host响应完整界。264/265模型、218工具、900000独立比较及199编译布局项、两最终SDK
 是软件证据，未部署/新实际水位未测。详periodic-identity-cost.md，8KiB/≤7KiB工程余量
 仍需实测；厂商/padding/动态/IRQ/任务栈/EM分账不变。
+
+2026-11-06 14f4be922数学候选两有效映射实际水位：按实际顺序G301/T305/G305/T301为
+3604/3988/3416/3604B，size8192、overflow0；配置/OPEN/START/运行/STOP/RELEASE正常
+有限阶段满足≤7KiB工程余量门槛。不是所有ROM/IRQ/context/安全异常/恢复栈上界。
+组件SRAM输入156261/RW156233B、所选OPEN2736/identity128B仍独立分账，无新增队列/
+credit。hook max26..27us、冻结0..18us是有扰动有限观察，源job仍1141次超旧3ms，
+最大5987us不能升格planner Host界。正常24006退休UNCONFIRMED、资源0credit2与27
+Host late/191native错误/514回调超本地2ms分别保留；完整原始/哈希及阶段结果见
+periodic-identity-cost.md与periodic-identity-hardware-evidence-20261106-r1。
