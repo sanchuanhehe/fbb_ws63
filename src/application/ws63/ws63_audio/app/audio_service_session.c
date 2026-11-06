@@ -799,6 +799,9 @@ static __attribute__((noinline)) void schedule_report(void)
 static __attribute__((noinline)) void r1_failure_report(void)
 {
     const ws63_r1_failure_trace *t=&channel.r1_failures;
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+    osal_printk("[AUDIOPCM] HOST_STAGE_POLICY version=1 sites=22 scope=current-owned-post-last-boundary irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     static ws63_relay_stats relay;
     audio_result rr=ws63_native_work_relay_read(&relay);
@@ -820,6 +823,10 @@ static __attribute__((noinline)) void r1_failure_report(void)
             (unsigned long long)f->projection.earliest_us,(unsigned long long)f->projection.latest_us,
             f->projection.mapping_sequence,f->projection.schedule_epoch);
         const ws63_host_snapshot *h=&p->host;
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+        osal_printk("[AUDIOPCM] R1_HOST_STAGE version=1 slot=%u post=%u stage=%u begin_us=%llu marks=%u errors=%u irq=0\r\n",
+            i,h->stage_post,h->stage,(unsigned long long)h->stage_begin_us,h->stage_marks,h->stage_errors);
+#endif
         osal_printk("[AUDIOPCM] R1_FAILURE_HOST slot=%u result=%d captured_us=%llu post=%u running=%u pending=%u dirty=%u enqueue_begin_us=%llu enqueue_end_us=%llu host_enter_us=%llu previous_post=%u previous_exit_us=%llu irq=0\r\n",
             i,p->host_result,(unsigned long long)h->captured_us,h->post,h->running,h->pending,h->dirty,
             (unsigned long long)h->enqueue_begin_us,(unsigned long long)h->enqueue_end_us,

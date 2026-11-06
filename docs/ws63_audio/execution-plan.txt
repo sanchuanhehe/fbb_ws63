@@ -1,3 +1,11 @@
+2026-11-06 接续66701717：默认OFF --pcm-host-stages，复用四个真实R1失败快照，
+记录同一注册Host/post最后阶段及TCXO边界，区分入口native RX与channel/周期检查。
+266 C/H及host/device CMake六快照一致，254/255 ASan+UBSan、170工具、两ON/两OFF SDK
+通过；OFF逐字节等于1fa r2。静态SRAM152753(+152)、OPEN选定2736非全峰值。
+详host-failure-stages.md及软件索引。尚未烧录；设备1fa G301/T305正常静止，接续
+两映射阶段/正式PCM/偏差/消费/源job及资源对账；不改r1/2ms、无线/源/播放或队列。
+可靠Host预算、planner/AUTO正常更新回退、安全恢复SLE及长测/M0～M5仍ACTIVE。
+
 2026-11-06 1fa5bd63 r2任务RX派发两映射完成：各板实际源59.990～60.030s，观察
 100.023/100.061s。正式23796/消费23778、内容/重复/乱序/ISR回调错0；24007 TX安全
 退休UNCONFIRMED、正常TERM ACK及资源0/credit2。仍有完整Host late30、正式回调超

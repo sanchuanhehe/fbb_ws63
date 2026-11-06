@@ -1422,3 +1422,9 @@ OPEN选定2720、顺序gate96/RX128及静态152601/RW152573B仍分账，不用34
 静态调用链。source job超旧3ms共828（G301 max6024us），不能因栈无越界就签Host时限
 预算。正常资源0/credit2、24007安全退休UNCONFIRMED，隔离候选默认OFF，详任务RX文档
 及rx-task-hardware-evidence-20261106-r1索引；安全/恢复/SLE/长测仍未完成。
+
+2026-11-06 Host失败阶段观测软件：组件SRAM输入152753/RW152725B，比1fa+152B，
+session四份快照+128、native work当前阶段+24；code/RO202314/202442B独立。
+OPEN选定2736B（原2720），marker32、control352、snapshot160、receive_failures48B。
+未证明全调用栈/ROM/IRQ/context或未来峰值；不能挪用旧硬件3400。254/255模型及170
+工具、四SDK/OFF字节等价通过是软件证据；新的8KiB/≤7KiB实际门槛待测，详阶段文档。

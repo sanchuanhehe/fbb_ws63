@@ -4,6 +4,7 @@
  * The absent-handle method test expects a real standard
  * invalid-handle response for an actually absent item, never fabricated success. */
 #include "audio_control.h"
+#include "ws63_native_work.h"
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "audio_pcm_endpoint.h"
 #include "ws63_platform.h"
@@ -11,7 +12,6 @@
 #include "ws63_native_iob.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_deadline.h"
-#include "ws63_native_work.h"
 #include "ws63_native_hci_rx.h"
 #include "ws63_native_hci_owner.h"
 #include "ws63_native_hci_timer.h"
@@ -1095,6 +1095,7 @@ void ws63_audio_control_init(void)
 void ws63_audio_control_poll(void *unused)
 {
     CONTROL_TIME(FIRST_POLL);
+    WS63_HOST_STAGE(WS63_STAGE_ENTRY);
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && WS63_AUDIO_PCM_DUE_ENTRY
     /* Only held timed RX is eligible. The normal channel/public backend still
      * checks parent, radio, security and STOP; do not call raw RX from ISR or
@@ -1104,14 +1105,17 @@ void ws63_audio_control_poll(void *unused)
         if(due_service!=AUDIO_OK){fail("pcm_due_entry",(unsigned)due_service);return;}
     }
 #endif
-    (void)unused; (void)ws63_native_ssap_poll(); (void)ws63_native_llcp_poll();
+    (void)unused;
+    WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
+    WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    WS63_HOST_STAGE(WS63_STAGE_PROPERTIES);
     audio_result connection_poll=audio_service_properties_connections_poll();
     if(connection_poll!=AUDIO_OK)property_connection_error=connection_poll;
 #endif
 #ifdef WS63_AUDIO_IOB_ESTABLISH
-    (void)ws63_native_iob_poll();
-    audio_iob_lifecycle_cleanup();
+    WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);(void)ws63_native_iob_poll();
+    WS63_HOST_STAGE(WS63_STAGE_CLEANUP);audio_iob_lifecycle_cleanup();
 #endif
     unsigned k=osal_irq_lock();
     unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
@@ -1121,12 +1125,14 @@ void ws63_audio_control_poll(void *unused)
     osal_irq_restore(k);
 #ifdef WS63_AUDIO_PCM_SECURE
     if(parent_auth.state==WS63_AUTH_CONFIRMED && stage>0 && stage<9 && connected) {
+        WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
         if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY)fail("pcm_parent_security",(unsigned)auth);
     }
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+    WS63_HOST_STAGE(WS63_STAGE_CHANNEL);
     audio_result channel_poll=audio_service_session_channel_poll();
     if(stage>0 && stage<9 && channel_poll!=AUDIO_OK && channel_poll!=AUDIO_E_BUSY)
         fail("service_channel_poll",(unsigned)channel_poll);
@@ -1142,6 +1148,7 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
     if(pcm_attached) {
+        WS63_HOST_STAGE(WS63_STAGE_PUBLIC);
         audio_result pcm_poll=audio_ws63_host_poll();
         fault_pool_observation(0);
         if(stage>0 && stage<9 && pcm_poll!=AUDIO_OK && pcm_poll!=AUDIO_E_BUSY &&
@@ -1150,6 +1157,7 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+    WS63_HOST_STAGE(WS63_STAGE_CONTROL);
     fail_prehost_parent_down(down,connected);
     if(stage==99 && down && !connected) {
         retire_failed_control(conn);
@@ -1450,9 +1458,11 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_DUE_BEFORE_SOURCE
         /* Host/core work may have crossed a held RX target. Service it before
          * producer credit queries, source generation or arming an overdue wake. */
+        WS63_HOST_STAGE(WS63_STAGE_BEFORE_SOURCE);
         audio_result before_source=audio_pcm_endpoint_service_before_source();
         if(before_source!=AUDIO_OK){fail("pcm_due_before_source",(unsigned)before_source);return;}
 #endif
+        WS63_HOST_STAGE(WS63_STAGE_SOURCE);
         pcm_clock_observe(t);
         int pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
@@ -1461,6 +1471,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_POST_PHASES
         (void)ws63_native_work_flush_begin();
 #endif
+        WS63_HOST_STAGE(WS63_STAGE_FLUSH);
         audio_result dispatch=audio_ws63_host_flush_submissions();
 #ifdef WS63_AUDIO_PCM_POST_PHASES
         (void)ws63_native_work_flush_end(dispatch);
@@ -1469,10 +1480,12 @@ void ws63_audio_control_poll(void *unused)
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && !WS63_AUDIO_PCM_DUE_ENTRY
+        WS63_HOST_STAGE(WS63_STAGE_DUE_TAIL);
         audio_result due_service=audio_pcm_endpoint_service_due();
         if(due_service!=AUDIO_OK){fail("pcm_due_service",(unsigned)due_service);return;}
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+        WS63_HOST_STAGE(WS63_STAGE_AFTER_SOURCE);
         audio_result after=audio_pcm_endpoint_service_after_source();
         if(after!=AUDIO_OK){fail("pcm_due_after_source",(unsigned)after);return;}
 #endif
@@ -1536,6 +1549,7 @@ void ws63_audio_control_poll(void *unused)
         stage=9;
 #ifdef WS63_AUDIO_PARENT_AUTH
     } else if(stage==11) {
+        WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_complete",(unsigned)auth);return; }
@@ -1554,6 +1568,7 @@ void ws63_audio_control_poll(void *unused)
     } else if(stage==12 || stage==13) {
         /* Do not count a borrowed read callback as verified protected traffic:
          * recheck exact live parent security before issuing AND accepting it. */
+        WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_traffic_state",(unsigned)auth);return; }

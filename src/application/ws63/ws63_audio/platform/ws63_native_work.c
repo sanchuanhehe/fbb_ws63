@@ -30,6 +30,12 @@ static struct {
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
 static EVENT_CB_S wake;
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+static struct {
+    uint64_t begin_us;
+    uint32_t stage,post,marks,errors;
+} host_stage;
+#endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 static ws63_submit_drain_stats submit_drain;
 static void drain_count(uint32_t *value)
@@ -171,6 +177,9 @@ static __attribute__((noinline)) int source_host_enter(void)
 {
     if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+    host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     source_jobs.generation_enter_us=source_jobs.submit_enter_us=0;source_jobs.generation_started=source_jobs.submit_called=0;
 #endif
@@ -319,6 +328,25 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
     osal_irq_restore(key);return r;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+__attribute__((noinline)) audio_result ws63_native_work_stage(unsigned stage)
+{
+    unsigned key=osal_irq_lock();audio_result result=AUDIO_OK;
+    if(!source_context()) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
+    if(stage<WS63_STAGE_ENTRY || stage>WS63_STAGE_PERIODIC)result=AUDIO_E_ARGUMENT;
+    else if(host_stage.marks==UINT32_MAX)result=AUDIO_E_RESOURCE;
+    else {
+        uint64_t now=trace_clock();
+        if(!now || now<source_jobs.entered_us || now<host_stage.begin_us)result=AUDIO_E_DATA;
+        else {host_stage.begin_us=now;host_stage.stage=stage;host_stage.post=source_jobs.post;++host_stage.marks;}
+    }
+    if(result!=AUDIO_OK) {
+        host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
+        if(host_stage.errors!=UINT32_MAX)++host_stage.errors;
+    }
+    osal_irq_restore(key);return result;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
 {
@@ -329,6 +357,11 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
         .enqueue_end_us=timing.enqueue_end,.host_enter_us=source_jobs.running?source_jobs.entered_us:0,
         .previous_exit_us=source_jobs.previous_exit_us,.post=work.stats.posted,
         .previous_post=source_jobs.previous_post,.running=source_jobs.running,.pending=work.pending,
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+        .stage_begin_us=source_jobs.running?host_stage.begin_us:0,
+        .stage=source_jobs.running?host_stage.stage:0,.stage_post=source_jobs.running?host_stage.post:0,
+        .stage_marks=host_stage.marks,.stage_errors=host_stage.errors,
+#endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
         .dirty=!!work.dirty /* preserve the existing boolean snapshot ABI */
 #else

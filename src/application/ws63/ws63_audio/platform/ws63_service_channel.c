@@ -2,6 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "ws63_service_channel.h"
+#include "ws63_native_work.h"
 #include "ws63_audio_backend.h"
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
 #include "ws63_schedule_trace.h"
@@ -781,6 +782,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         if(s->work.mask&1u) {
             s->transmitting=0;r=ws63_native_tx_pause(s->native.handle,s->generation);
             if(r!=AUDIO_OK)return fail(s,r);
+            WS63_HOST_STAGE(WS63_STAGE_TX_COMPLETION);
             r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
             r=ws63_native_tx_quiescent(s->native.handle,s->generation);
             if(r==AUDIO_E_BUSY)return r;
@@ -988,22 +990,29 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         return work_media(s);
     if(s->working && s->work.opcode==AUDIO_AS_OPEN)return work_open(s);
     if(s->ready) {
+        WS63_HOST_STAGE(WS63_STAGE_ADMISSION);
         audio_result r=receive_admission(s);if(r!=AUDIO_OK)return r;
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+        WS63_HOST_STAGE(WS63_STAGE_CHECK_BEFORE);
         r=channel_due_checkpoint(s,0);if(r!=AUDIO_OK)return r;
 #endif
+        WS63_HOST_STAGE(WS63_STAGE_NATIVE_CHANNEL);
         r=ws63_native_channel_poll(&s->native);
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
         if(s->native.native_retired || s->native.state==WS63_CHANNEL_CLOSED) {
             s->ready=0;s->closing=1;s->receiving=s->transmitting=0;return retire(s);
         }
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+        WS63_HOST_STAGE(WS63_STAGE_CHECK_AFTER);
         r=channel_due_checkpoint(s,1);if(r!=AUDIO_OK)return r;
 #endif
+        WS63_HOST_STAGE(WS63_STAGE_TX_COMPLETION);
         r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
         if(s->receiving && !s->local_receive_closed) {
+            WS63_HOST_STAGE(WS63_STAGE_RADIO);
             r=radio_poll(s);if(r!=AUDIO_OK)return r;
             if(!s->radio_lost) {
+                WS63_HOST_STAGE(WS63_STAGE_PERIODIC);
                 r=s->rx.timed?audio_periodic_poll_timed(&s->rx):audio_periodic_poll(&s->rx,now);
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
                 if(s->rx.timed)receive_failures(s);

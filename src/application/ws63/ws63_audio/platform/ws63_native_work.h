@@ -120,10 +120,34 @@ audio_result ws63_native_work_source_inputs(uint32_t parent,uint32_t generation,
     uint64_t generation_enter,uint64_t submit_enter,int called);
 #endif
 #endif
+#if defined(WS63_AUDIO_PCM_HOST_STAGES) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
+#error "Host stage witnesses require owned R1 snapshots"
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+/* Diagnostic call-site identities, NOT scheduler states or airtime results.
+ * Only the registered currently running Host may mark. One TCXO read, no
+ * notification, allocation or protocol decision; no parent/SDU inference. */
+enum {
+    WS63_STAGE_ENTRY=1,WS63_STAGE_SSAP,WS63_STAGE_LLCP,WS63_STAGE_PROPERTIES,
+    WS63_STAGE_ROOT_RX,WS63_STAGE_CLEANUP,WS63_STAGE_AUTH,WS63_STAGE_CHANNEL,
+    WS63_STAGE_PUBLIC,WS63_STAGE_CONTROL,WS63_STAGE_BEFORE_SOURCE,WS63_STAGE_SOURCE,
+    WS63_STAGE_FLUSH,WS63_STAGE_DUE_TAIL,WS63_STAGE_AFTER_SOURCE,
+    WS63_STAGE_ADMISSION,WS63_STAGE_CHECK_BEFORE,WS63_STAGE_NATIVE_CHANNEL,
+    WS63_STAGE_CHECK_AFTER,WS63_STAGE_TX_COMPLETION,WS63_STAGE_RADIO,WS63_STAGE_PERIODIC
+};
+audio_result ws63_native_work_stage(unsigned stage);
+#define WS63_HOST_STAGE(stage) ((void)ws63_native_work_stage(stage))
+#else
+#define WS63_HOST_STAGE(stage) ((void)0)
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 typedef struct {
     uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;
     uint32_t post,previous_post,running,pending,dirty;
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+    uint64_t stage_begin_us;
+    uint32_t stage,stage_post,stage_marks,stage_errors;
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     uint32_t source_kind; /* 0=unknown,1=current marked,2=exact previous returned post */
     ws63_source_job_sample source; /* never an arbitrary old source or a future post */

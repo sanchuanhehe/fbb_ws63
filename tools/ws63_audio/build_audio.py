@@ -641,6 +641,7 @@ def main():
     p.add_argument('--pcm-source-budget',action='store_true',help='conditional service experiment: derive local source phase from collection/RX deadlines and declared Host job budget; no verified bound or AUTO claim')
     p.add_argument('--pcm-source-jobs',action='store_true',help='observe every source attempt on its actual executing Host post; bounded diagnostics, no bound or admission proof')
     p.add_argument('--pcm-post-phases',action='store_true',help='isolated same-post submit/flush boundaries and frozen failure correlation; extra bounded clock reads, no scheduling change')
+    p.add_argument('--pcm-host-stages',action='store_true',help='isolated owning-Host phase at actual R1 failures; one clock per boundary, no scheduling/deadline change')
     p.add_argument('--pcm-r1-failures',action='store_true',help='bounded timing-failure metadata plus atomic timer/current-Host snapshots after the prefix; no relaxed RX deadline')
     p.add_argument('--pcm-relay-budget',action='store_true',help='measure notify/wait handoff and actual kernel priorities; requires R1 failure snapshots, no priority or deadline change')
     p.add_argument('--pcm-kernel-context',action='store_true',help='isolated pinned-kernel task/expiry-head snapshots at deadline IRQ; requires relay audit, no callback argument dereference')
@@ -707,6 +708,7 @@ def main():
         except ValueError as error:p.error(str(error))
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
+    if a.pcm_host_stages and not a.pcm_r1_failures:p.error('--pcm-host-stages requires --pcm-r1-failures')
     if a.pcm_r1_failures and not a.pcm_source_jobs:p.error('--pcm-r1-failures requires --pcm-source-jobs')
     if a.pcm_post_phases and not a.pcm_r1_failures:p.error('--pcm-post-phases requires --pcm-r1-failures')
     if a.pcm_relay_budget and not a.pcm_r1_failures:p.error('--pcm-relay-budget requires --pcm-r1-failures')
@@ -835,6 +837,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
+    env['WS63_AUDIO_PCM_HOST_STAGES']=str(int(a.pcm_host_stages))
     env['WS63_AUDIO_PCM_RELAY_BUDGET']=str(int(a.pcm_relay_budget))
     env['WS63_AUDIO_PCM_KERNEL_CONTEXT']=str(int(a.pcm_kernel_context))
     env['WS63_AUDIO_PCM_SCHEDULE_TRACE']=str(int(a.pcm_schedule_trace))
@@ -933,6 +936,8 @@ def main():
         raise RuntimeError('linked source phase budget selection mismatch')
     if (b'SOURCE_JOB_SCOPE result=' in raw.read_bytes())!=a.pcm_source_jobs:
         raise RuntimeError('linked actual source job observation mismatch')
+    if (b'R1_HOST_STAGE version=' in raw.read_bytes())!=a.pcm_host_stages:
+        raise RuntimeError('linked Host stage witness mismatch')
     if (b'R1_FAILURE_SCOPE version=' in raw.read_bytes())!=a.pcm_r1_failures:
         raise RuntimeError('linked R1 failure snapshots mismatch')
     if (b'RELAY_SCOPE result=' in raw.read_bytes())!=a.pcm_relay_budget:
@@ -1072,6 +1077,9 @@ def main():
         if a.pcm_r1_failures:
             from wake_budget_evidence import linked_r1_failures
             (out/'r1-failure-link-audit.json').write_text(json.dumps(linked_r1_failures(disassembly),indent=2)+'\n')
+        if a.pcm_host_stages:
+            from wake_budget_evidence import linked_host_stages
+            (out/'host-stage-link-audit.json').write_text(json.dumps(linked_host_stages(disassembly,out),indent=2)+'\n')
         if a.pcm_post_phases:
             from wake_budget_evidence import linked_post_phases
             (out/'post-phase-link-audit.json').write_text(json.dumps(linked_post_phases(disassembly,out),indent=2)+'\n')
@@ -1201,6 +1209,7 @@ def main():
         'pcm_source_jobs_audit':a.pcm_source_jobs,
         'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
+        'pcm_host_stage_version':1 if a.pcm_host_stages else 0,
         'pcm_relay_budget_audit':a.pcm_relay_budget,
         'pcm_kernel_context_version':1 if a.pcm_kernel_context else 0,
         'pcm_schedule_trace_version':1 if a.pcm_schedule_trace else 0,

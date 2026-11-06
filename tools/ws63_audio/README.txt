@@ -3583,3 +3583,16 @@ Host channel delivery checkpoints v1 (2026-11-06)
   serial_flash and control_campaign DO flash/reset/run the authorized devices.
   Repro commands, inputs/outputs and unfinished boundaries:
   docs/ws63_audio/channel-delivery-checkpoints.md.
+
+Owning Host stage at actual R1 failures (default OFF)
+----------------------------------------------------
+build_audio.py --pcm-host-stages requires --pcm-r1-failures and keeps the same
+four owned failure slots. One TCXO per phase boundary, current Host/post only;
+no new PCM queue, notification, priority, r1/cutoff or playout change. Version1
+must match in both manifests. wake_budget_evidence.py RUN --phy EXISTING_PHY_JSON
+reuses actual failure identities; missing/late phase stays UNKNOWN, not RF loss
+or callee CPU. No-failure policy alone is not exercised timing evidence.
+Inputs: SDK/FP105, existing ELF/map/raw UART/campaign and Python3; outputs: new
+build/analysis paths under artifacts. Build, models and offline analysis do not
+operate devices; serial_flash DOES flash/reset, control_campaign DOES reset/run.
+See docs/ws63_audio/host-failure-stages.md for commands, mappings and limitations.

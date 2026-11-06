@@ -971,6 +971,12 @@ def main():
                 failure=r1_failure_observation(data,child['generation'],stream['generation'])
                 boards[serial]['r1_failures']=failure
                 boards[serial]['observation_pass'] &= failure['observation_pass']
+            if b.get('pcm_host_stage_version',0)==1:
+                host_stages=host_stage_observation(data,child['generation'],stream['generation'])
+                boards[serial]['host_stages']=host_stages
+                boards[serial]['observation_pass'] &= host_stages['observation_pass']
+            elif any(tag in data for tag in (b'[AUDIOPCM] HOST_STAGE_POLICY ',b'[AUDIOPCM] R1_HOST_STAGE ')):
+                raise ValueError('undeclared Host stage records')
             if b.get('pcm_post_phase_version',0)==1:
                 phase=post_phase_observation(data,child['generation'],stream['generation'])
                 boards[serial]['post_phases']=phase
@@ -1041,6 +1047,70 @@ def main():
         result=dict(observation_pass=False,error=str(error),full_acceptance=False)
     print(json.dumps(result,indent=2))
     return 0 if result['observation_pass'] else 1
+
+
+HOST_STAGES={i+1:name for i,name in enumerate(('entry-held-due','ssap','llcp','properties','root-native-rx',
+    'iob-cleanup','parent-auth','channel','public-core','control-rest','before-source-held-due',
+    'source','source-flush','tail-held-due','after-source-held-due','channel-admission',
+    'channel-check-before','channel-native-poll','channel-check-after','channel-tx-completion',
+    'channel-radio-watch','channel-periodic-poll'))}
+
+
+def host_stage_observation(data,parent,stream):
+    """Last same-post call boundary, not a CPU partition or an SDU/TX join."""
+    failure=r1_failure_observation(data,parent,stream)
+    policy=_row(data,'HOST_STAGE_POLICY','version sites irq','PCM')
+    checks=dict(policy=bool(policy and policy['version']==1 and policy['sites']==22 and policy['irq']==0 and
+        policy.get('scope')=='current-owned-post-last-boundary'),owned_r1=failure['observation_pass'],records=False)
+    observations=[];errors=[];stages=[]
+    try:
+        stages=rows(data,'R1_HOST_STAGE','version slot post stage begin_us marks errors irq')
+        fs=failure['records'].get('failures',[]);hs=failure['records'].get('hosts',[])
+        if [s['slot'] for s in stages]!=list(range(len(fs))) or len(hs)!=len(fs):
+            raise ValueError('missing, duplicate or unordered Host stage slots')
+        for s,f,h in zip(stages,fs,hs):
+            if not (all(0<=s[k]<2**32 for k in ('version','slot','post','stage','marks','errors','irq')) and
+                s['version']==1 and s['irq']==s['errors']==0 and 0<=s['begin_us']<2**64 and
+                (s['stage'] in HOST_STAGES and h['result']==0 and h['running']==1 and
+                 s['post']==h['post'] and s['marks']>0 and
+                 0<h['host_enter_us']<=s['begin_us']<=h['captured_us'] or
+                 s['stage']==s['post']==s['begin_us']==0)):
+                raise ValueError('invalid Host stage identity/clock/context')
+            known=bool(s['stage'] and s['begin_us']<=f['observed_us'])
+            observations.append(dict(slot=s['slot'],post=h['post'],stage=s['stage'],
+                classification=HOST_STAGES[s['stage']] if known else 'UNKNOWN',
+                reason='same-post boundary precedes failure observation' if known else
+                    'boundary unavailable or sampled after failure; do not label a different stage',
+                stage_begin_us=s['begin_us'],failure_us=f['observed_us'],
+                boundary_to_failure_us=f['observed_us']-s['begin_us'] if known else None,
+                host_entry_to_boundary_us=s['begin_us']-h['host_enter_us'] if s['stage'] else None,
+                pure_cpu=False,root_cause_proven=False,same_frame_tx_association_proven=False))
+        assigned=[s for s in stages if s['stage']]
+        if (any(a['marks']>b['marks'] for a,b in zip(stages,stages[1:])) or
+            any(a['post']>b['post'] for a,b in zip(assigned,assigned[1:]))):
+            raise ValueError('Host stage lifetime identity moved backwards')
+        checks['records']=True
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(scope='first4 frozen failures, last registered Host boundary on same post; includes preemption, no callee-only CPU, RF, E2E or future bound',
+        policy=policy,records=stages,samples=observations,checks=checks,errors=errors,
+        observation_pass=all(checks.values()) and not errors,exercised=bool(observations),
+        full_acceptance=False,physical_bound_verified=False)
+
+
+def linked_host_stages(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    names=('ws63_native_work_stage','ws63_native_work_snapshot','ws63_audio_control_poll')
+    selected=selected_functions(image_layout(build),assembly,names)
+    code={n:selected[n]['instructions'] for n in names}
+    marker=code[names[0]]
+    checks=dict(owner_marker_in_actual_control=bool(_sites(code[names[2]],names[0])),
+        marker_clock=bool(_sites(marker,'trace_clock') or _sites(marker,'uapi_tcxo_get_us')),
+        marker_no_named_protocol_or_callback=not any(op=='jalr' or re.search(
+            r'<[^>]*(?:alloc|printk|notify|EventWrite|TaskPriSet|fsm_event|audio_backend|audio_poll)[^>]*>',arg)
+            for _,op,arg in marker))
+    if not all(checks.values()):raise ValueError('Host stage selected ELF witness failed: '+repr(checks))
+    return dict(scope='selected actual ELF FUNC boundaries/calls only; not whole CFG, ROM/IRQ/WCET, metadata ordering or PCM acceptance',
+        selected=selected,checks=checks,full_acceptance=False)
 
 
 if __name__=='__main__':raise SystemExit(main())
