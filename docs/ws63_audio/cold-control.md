@@ -109,3 +109,55 @@ stack16/wire64/flush64、冷report144/render32B，ROM/间接调用和上下文�
 组件SRAM输入159308B、RW159280B，较b0增加2440B；非SRAM代码/只读222819/222957B。
 不把这些数混为整机RAM、动态资源峰值或完整栈界。软件阶段尚未新烧录，板仍b0 G305/T301；
 新硬件及水位/正式callback、原判据结果将在独立hardware证据中记录，完整goal ACTIVE。
+
+## 66069291 真机：热输出减少，但 RELEASE 回归失败
+
+上述“尚未烧录”只指软件阶段。随后使用r3两端镜像、实际66069291源码，在
+control-cold-control-g301-20261107-r1、control-cold-control-g305-20261107-r1执行角色交换；
+每端两次配置3000ms源窗口，窗口之间没有复位/调试器注入；每轮60s是捕获窗口。
+两轮原control均FAIL：两个G端RELEASE超时-8/FAULTED，两个T端本地释放正常。
+因此两板软件启停/正常释放整体**不通过**，不能只报告T端journal解析成功。
+
+| 观察（两轮合计） | 实际结果 |
+|---|---|
+| native接受/装载/安全退休/Host取回 | 2411，各账相等，全部TX UNCONFIRMED |
+| 内容正确正式应用回调 | 2375；零内容错误、零重复；非99.9%验收 |
+| 实际数字sink返回 / 回调后STOP取消 | 2339 / 36，合计2375；无回调后播放过期 |
+| 补零 / 应用超过条件本地r1+2ms | 20 / 62，分别保留，不改成功判据 |
+| native异常描述符 | 20条（8001:13、8008:5、a000:2），非逐SDU空口丢包结论 |
+| native已入队总数 | 2391；源−队列20仍UNKNOWN，与20异常记录数相等也不证明因果 |
+| 真实每源首末跨度 | 2.989991～3.029113s，不是持续60s或长测 |
+| Host实测峰值 | 四端3448/8192，overflow0；不是全路径上界 |
+
+实际源范围另以proof逐方向为准：最短2989991us，最长3029113us。最终公开TX/RX/native
+RX/TXPD/缓冲占用0、credit2；G故障清理仍需与正常RELEASE分开。原生安装/密钥退休
+检查G端因故障状态不通过，不能把资源为0改称M4正常清理。无新LA、跨端物理误差界或E2E。
+两个T端完整journal分别34条，丢观察/坏钟/非法0；实测START入口→origin189～538us，详
+独立观察。两个G端故障后未输出journal，不能重排或合成UART补齐证据。
+
+结束全部采集后只对G305作一次halt/cache-sync/AP1读取/resume取证，读取ELF实际journal
+地址0x00a22608、2360B，SHA256 a444983b57b1988e5bea1cb516793705b4c26e458adb0d0990bd1dcb6c0b5be4。
+结合该ELF DWARF的32位指针/短枚举布局解出36条、flushed=0，末条phase5/point0，
+没有RELEASE完成；解码结果不是正式回调或正常journal成功。取证无复位/烧录，位于性能
+测量窗口之外；OpenOCD已发resume，未另证恢复健康，不声称运行状态完全未受影响。
+首轮G301没有保留RAM，明确未采到。随后设备仍660r3 G305/node1、T301/node2。
+
+可复现入口：cold-control-hardware-evidence-20261107-r1/proof.json、index.json及verification.json
+（103/103完整性匹配），链接原始campaign/flash/selected UART、独立解码、两角色原FAIL及
+cold-control-fault-journal-305-20261107-r1；其中driver保存命令和原始输出，软件镜像哈希
+沿用上节。独立分析不把失败观察改成通过，physical_bound_verified/full_acceptance均false。
+
+### 新缺口与下一小里程碑
+
+本机core/audio_ssap.c的respond仅修改保留TX槽，真正send在下一次正常audio_ssap_poll。
+实际audio_service_session_channel_poll在退役时先输出ledger/radio大报告，后respond；
+同轮公开RELEASE完成后endpoint又一次性输出整个journal。媒体已释放门禁未包括本地
+SSAP待发送响应，允许观察输出阻塞必要控制进度。两G缺RELEASE响应且超时与此一致；
+UART捕获timeline为空，没有物理输出时长证明，也不排除其他并发原因。
+
+下一补丁增加独立的**本地控制队列空闲**查询（不是RF确认，也不替代full quiescent），
+等待真实respond被正常Host poll下交；把媒体退役大报告移到该门禁后，将journal分成
+每Host轮一个有界记录。保留正常poll/2s超时、真实资源与任务/parent门禁，不递归泵栈、
+不强制清队列。新输出版本显式区别v1，允许普通Host控制在记录间正常前进，旧失败和
+旧解析保留。然后复测两角色正式回调/启停，后续pending START RX唤醒/正常更新/planner/
+物理时延及原M0～M5继续未完成。

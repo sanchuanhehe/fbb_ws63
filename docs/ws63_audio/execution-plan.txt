@@ -2520,3 +2520,12 @@ r1/2ms/B60ms。只有core DISCONNECTED+真实channel RELEASE+原timer静止才�
 旧质量判据不放宽。r1原测试声明错误及SDK边界检查失败保留，源码模型/SDK/硬件分层
 报告，详cold-control.md与cold-control-evidence-20261107-r1。先完成同无线基线角色交换
 测量，再补pending START RX绝对唤醒/正常更新/在途代次/planner，M0～M5仍ACTIVE。
+
+2026-11-07 66069291两角色cold-control-v1已实际执行，原control两轮FAIL：G301/G305
+RELEASE -8；T305/T301完成。本地respond只入TX槽，下一正常SSAP poll才send；channel
+退役大报告与一次性journal可先占Host。先补local-control-idle只读门禁及逐轮记录输出，
+不改2s/r1/PCM/无线/credit、不递归poll；然后重新两角色启停/正式PCM。2411 TX安全退休
+全UNCONFIRMED，2375正式=2339sink+36取消，20补零/62应用超条件2ms分列；20异常描述符
+不等同源−入队20 UNKNOWN。四端peak3448，非最坏界。失败证据索引103/103，G305终止
+后RAM36条保留但无RELEASE完成，不能合成UART成功。详cold-control.md。M0～M5及新增
+低时延业务目标保持ACTIVE；pending START唤醒/正常更新/物理时延/安全SLE长测继续待办。
