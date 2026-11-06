@@ -1428,3 +1428,10 @@ session四份快照+128、native work当前阶段+24；code/RO202314/202442B独�
 OPEN选定2736B（原2720），marker32、control352、snapshot160、receive_failures48B。
 未证明全调用栈/ROM/IRQ/context或未来峰值；不能挪用旧硬件3400。254/255模型及170
 工具、四SDK/OFF字节等价通过是软件证据；新的8KiB/≤7KiB实际门槛待测，详阶段文档。
+
+2026-11-06 74bdd459阶段观测硬件：G305/T301、G301/T305各实际约60s源，四组正常
+HOST_STACK peak3416/3476/3416/3416，size8192、overflow0；阶段行含正常运行期。
+观测max3476满足≤7KiB工程余量，不是异常/安全负例/ROM/IRQ/context全路径上界。
+静态组件152753/RW152725、OPEN所选2736仍独立，不能用硬件水位替代静态调用边核查。
+561个source job超旧3ms、max5562us，未签Host时限上界或AUTO预算。详阶段文档硬件节
+及host-stages-hardware-evidence-20261106-r1，资源0/credit2不覆盖异常恢复/1000轮/长测。

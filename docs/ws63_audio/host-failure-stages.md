@@ -103,3 +103,74 @@ host-stages-evidence-20261106-r1/index.json，receipt关联选择性本地提交
 此软件里程碑尚未烧录；设备仍1fa r2 G301/T305正常静止。后续只用最终ON两镜像做
 独立两映射，分账正式PCM、阶段身份/目标偏差、消费、TX安全退休、credit和回收。
 新观测有额外读钟/任务占用，不能凭一轮结果宣称修复或仅据阶段名改优先级。
+
+## 74bdd459 两板硬件阶段结果
+
+上述尚未烧录是软件提交时的历史状态。随后仅烧录上述最终两份ON固件，四次均有
+reset/flash exit0及image_sha256相符；G305/T301后交换为G301/T305。源码
+74bdd459bb1af2f5c201c8175de93b122b4778e0，线上参数、PCM和旧失败门槛不变。
+原始目录 `artifacts/ws63-audio/control-host-stages-{g305,g301}-20261106-r1`；
+四个 `flash-host-stages-{g305,g301}-{23121301,23121305}-20261106-r1` 保留操作记录。
+
+| 接收角色/板号 | 本板实际源跨度us | 正式RX | 数字消费 | 原生错误描述符 | 完整Host late | 补零 | 应用回调≥目标+2ms | source job>旧3ms / max us | Host peak B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 59990079 | 5951 | 5946 | 47 | 2 | 49 | 93 | 193 / 3479 | 3416 |
+| T301 | 60029389 | 5938 | 5934 | 62 | 0 | 62 | 6 | 20 / 3195 | 3476 |
+| G301 | 59990411 | 5947 | 5942 | 52 | 0 | 52 | 44 | 348 / 5562 | 3416 |
+| T305 | 60019271 | 5965 | 5961 | 28 | 7 | 35 | 103 | 0 / 2737 | 3416 |
+
+实际源约60s，观察窗口分别100.018512/100.040518s。正式23801帧/消费23783帧，
+差18是STOP后的cancel_after（5/4/5/4），公开expire_before/after0；补零198次。
+正式回调内容错误计数、重复/乱序/溢出、ISR应用回调错误为0；不把补零算接收成功。
+全会话正式RX/对端native提交分别99.117255%、98.966667%、99.067133%、99.416667%，
+含建链/STOP尾部，不是稳态按期限交付率，不授予99.9%通过。
+24007次提交/装载/退休/收集对账，仍UNCONFIRMED；正常TERM ACK、全部资源归零、credit2。
+各Host水位overflow0，阶段记录含正常流运行，观察最大3476/8192满足当前工程余量，
+并不覆盖异常、安全负例、ROM/IRQ/context或全路径峰值。未操作GPIO/逻辑分析仪。
+
+周期判定相对本地执行目标min/max分别0/2148、0/1822、3/1971、80/2184us；
+正式应用入口分别299/2592、353/2105、312/2279、327/2433us。仍有9个完整Host late、
+246次正式回调超目标、189个原生错误描述符、561个source job超旧3ms（max5562us）。
+各单位分开报告，不把Host late推为空口错误，不把描述符全命名为CRC错误。
+相较无本观测的1fa r2，各项计数有所变化；标记增加读钟/任务占用和相位扰动，且只各一轮，
+没有交替重复控制，不能把9或246减少解释为已修复。新开关仍默认OFF，旧两轮FAIL保留。
+旧control聚合工具仍不支持LE24，另保留其analysis_supported=false；独立观察不改该结论。
+
+旧layered的unfragmented clean判据在G305/G301/T305为false：分别有2个过期+1个装配器
+STOP取消、1个STOP取消、7个过期，T301为true。formal_content_clean也保留原值，不改旧
+验收器。独立host-stages-accounting证明accepted=valid+expired+STOP cancelled、公开
+ingress=valid+expired及正式回调/消费取消分区；这证明账相符，不将其命名为质量达标。
+
+### 调查方向被实际阶段证据收窄
+
+原9个完整迟判定中保留6个样本：G305两个均stage11（before-source held due），
+T305前四个均stage1（entry held due）；其余3个因首4容量限制未捕获，不外推阶段分布。
+所有保留样本都有正确同post/时间归属，marks单调、errors0，均在公开STOP接受之前。
+G301/T301没有阶段失败样本，不代表所有边界已获硬件误差界。
+
+| 接收板/group | 阶段 | 阶段开始−本地目标us | 阶段开始至失败us | 失败−目标us |
+|---|---|---:|---:|---:|
+| G305/229 | before-source | 660 | 1391 | 2051 |
+| G305/445 | before-source | 1617 | 531 | 2148 |
+| T305/572 | entry | 1764 | 268 | 2032 |
+| T305/1025 | entry | 1843 | 266 | 2109 |
+| T305/1246 | entry | 1786 | 263 | 2049 |
+| T305/1346 | entry | 1859 | 263 | 2122 |
+
+G305本次Host入场分别早于目标712/578us，正常前缀1372/2195us后到before-source，
+该服务又用1391/531us才观察失败。T305标记发生于Host入场13～21us后，其入口due服务
+开始已晚1.764～1.859ms，余下263～268us检查/执行跨过门槛。不能将二者统一说成
+“入Host已迟到”，也不能说所有失败由普通channel poll或source TX造成。
+这些wall区间仍包含IRQ/抢占/内层检查及实际交付，未得到完整callee分区或调度唤醒因果。
+下一步对同一due_owned路径细分查询、native control/安全/radio及周期执行，结合实际
+等待上下文核对；不直接删除安全检查、改优先级、增大容差或移动r1。
+
+接收软件完整至数字消费判定区间约57.574～61.823ms，仍LOCAL/reference0，
+physical_bound_verified0；不是跨端生成至消费，没有≤100ms/≤30ms物理时延通过。
+stage证据不给业务planner签Host/WCET上界，正常参数更新/回退、AUTO、多SDU、异常恢复、
+安全负例、完整SLE、1h/24h和原M0～M5仍未完成。
+
+独立结果：host-stages-hardware-summary、host-stages-frontier、host-stages-accounting
+的20261106-r1.json及每轮phy/business-review/kernel-context/runtime-budget、四种接收时间
+分析；完整命令及原始UART/固件在host-stages-hardware-evidence-20261106-r1索引。
+本轮结束G301=node1/T305=node2，正常静止，后续实验沿用授权。

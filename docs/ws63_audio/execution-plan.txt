@@ -1,3 +1,14 @@
+2026-11-06 74bdd459 Host失败阶段两映射完成：实际源59.990～60.029s、观察100.019/
+100.041s，正式23801/消费23783，内容/重复/乱序/ISR回调错0，24007安全退休仍
+UNCONFIRMED，正常资源0/credit2。保留9个完整Host late、246次正式回调超本地2ms、
+原生错误189/补零198、561个source job超旧3ms（max5562us）。6个保留失败中G305两条
+在before-source due路径跨cutoff；T305四条入场due开始已晚1.76～1.86ms，后续263～268us
+跨cutoff，3条遗漏不外推。不能统一归因“Host入场晚”、source或单个callee，含抢占。
+Host观测max3476/8192、overflow0非全界；无校准/LA/100或30ms验收。详
+host-failure-stages.md硬件节及硬件索引。当前G301/T305为阶段观测版且正常静止，
+默认OFF；接续细分同due_owned查询/控制/安全/radio/periodic及真实等待，不删安全检查/
+挪r1/增容差。可靠预算、planner/AUTO正常更新回退、多SDU/恢复安全SLE长测及M0～M5 ACTIVE。
+
 2026-11-06 接续66701717：默认OFF --pcm-host-stages，复用四个真实R1失败快照，
 记录同一注册Host/post最后阶段及TCXO边界，区分入口native RX与channel/周期检查。
 266 C/H及host/device CMake六快照一致，254/255 ASan+UBSan、170工具、两ON/两OFF SDK
