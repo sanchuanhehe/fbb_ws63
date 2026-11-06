@@ -59,6 +59,14 @@ class KernelContext(unittest.TestCase):
         raw,_=fixture();raw=b'\n'.join(v for v in raw.splitlines() if b'R1_KERNEL_CONTEXT ' not in v)+b'\n'
         self.assertFalse(kernel_context_observation(raw,layout)['observation_pass'])
 
+    def test_r1_version_two_requires_explicit_paired_late_mode(self):
+        raw,layout=fixture(True)
+        modern=raw.replace(b'version=1 parent=',b'version=2 parent=')
+        self.assertFalse(kernel_context_observation(modern,layout)['observation_pass'])
+        self.assertTrue(kernel_context_observation(modern,layout,True)['observation_pass'])
+        self.assertFalse(kernel_context_observation(raw,layout,True)['observation_pass'])
+        self.assertFalse(kernel_context_observation(modern,layout,1)['observation_pass'])
+
     def test_no_neighboring_timer_or_wrong_pool_attribution(self):
         raw,layout=fixture()
         changes=[(b'flags=31',b'flags=30'),(b'fire_token=10 flags=',b'fire_token=11 flags='),

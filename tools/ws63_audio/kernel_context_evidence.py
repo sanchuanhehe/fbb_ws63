@@ -128,15 +128,16 @@ def symbolize(layout,address):
         scope='address/symbol only; no runtime duration or cause inferred')
 
 
-def kernel_context_observation(data,layout):
+def kernel_context_observation(data,layout,late_complete=False):
     result=[];errors=[];checks={}
     try:
+        if type(late_complete) is not bool:raise ValueError('explicit late policy mode required')
         fields='version slot generation fire_token flags tid priority entry state head tail free cb handler interval expiry in_process timer_id begin_us end_us irq'
         records=rows(data,'R1_KERNEL_CONTEXT',fields)
         scope=_row(data,'R1_FAILURE_SCOPE','version parent generation samples capacity saturated invalid irq','PCM')
         timers=rows(data,'R1_FAILURE_TIMER','slot result generation token active armed fault due_us armed_us fire_generation fire_token fire_due_us fire_us irq')
         relay=rows(data,'R1_RELAY_TIMER','slot generation token fire_token fire_tid fire_priority fire_irq notify_begin_us notify_return_us irq')
-        checks['exact_frozen_record_set']=bool(scope and scope['version']==1 and scope['capacity']==4 and
+        checks['exact_frozen_record_set']=bool(scope and scope['version']==(2 if late_complete else 1) and scope['capacity']==4 and
             scope['saturated']==scope['invalid']==scope['irq']==0 and 0<=scope['samples']<=4 and
             len(records)==len(timers)==len(relay)==scope['samples'] and [v['slot'] for v in records]==list(range(len(records))))
         if not checks['exact_frozen_record_set']:raise ValueError('missing/duplicate context or timer records')
@@ -388,7 +389,7 @@ def main():
                 raise ValueError('firmware identity mismatch')
             layout=image_layout(build);linked_kernel_context(build)
             data,provenance=campaign_child_epoch(a.run/(serial+'.uart.bin'),campaign,b['node']-1)
-            boards[serial]=dict(kernel_context_observation(data,layout),provenance=provenance,elf_sha256=layout['elf_sha256'])
+            boards[serial]=dict(kernel_context_observation(data,layout,b.get('pcm_late_complete_version',0)==1),provenance=provenance,elf_sha256=layout['elf_sha256'])
             response=response_priority_observation(data,b.get('pcm_response_priority_version',0))
             if not response['observation_pass']:raise ValueError('response priority declaration/runtime mismatch')
             if b.get('pcm_response_priority_version',0):

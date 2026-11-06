@@ -227,3 +227,10 @@ v3 的逐序号消费见证。普通有效回调/消费总数与协议超差继�
 旧 layered 在 kept 非零时仍失败，不改成假通过。初次输出/traceback 复制保存在
 `control-late-owner-on-g305-20261106-r1.analysis-before-scope-fix/`；原 UART、campaign
 和 reset offsets 未修改。正式软件/硬件整体判据、runtime budget 的失败继续保留。
+
+离线 kernel context CLI 的旧 version1 R1 scope 检查也不认识 ON 的 version2，导致首轮
+两端报 missing/duplicate context。现在只按 campaign 已严格校验的 paired late revision
+选择预期 scope（OFF1/ON2），所有 owner/counter/timer/ring 检查继续走原验证，不接受任意
+混版；新增交叉拒绝测试。232 项工具通过，首轮 ON 重放 frozen context/schedule/relay
+可对账，见 `.kernel-context-r1-version.json`。初次失败 JSON 保留；这只是工具语义接入，
+不是缩短 Host 等待或放宽 runtime budget，后者原失败仍在。未改固件或原始 UART。
