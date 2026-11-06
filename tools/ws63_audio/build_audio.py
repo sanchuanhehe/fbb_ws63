@@ -1349,6 +1349,7 @@ def main():
         'pcm_rx_state_audit':a.pcm_session,
         'pcm_rx_status_version':int(a.pcm_session),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
+        'pcm_cycle_time_version':1 if a.pcm_restart or a.pcm_reconfigure else 0,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

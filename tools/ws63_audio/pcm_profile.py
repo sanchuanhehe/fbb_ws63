@@ -141,6 +141,12 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching typed source/consume time observation revisions required')
     if time_version[0] and not all(b.get('pcm_session_audit') is True for b in expected.values()):
         raise ValueError('source/consume observations require formal PCM session')
+    cycle_time=[b.get('pcm_cycle_time_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in cycle_time) or len(set(cycle_time))!=1 or
+        cycle_time[0] and not all(b.get('pcm_session_audit') is True and
+            (b.get('pcm_restart_experiment') is True or b.get('pcm_reconfigure_experiment') is True)
+            for b in expected.values())):
+        raise ValueError('matching typed cycle-time observations require explicit public multi-stream fixtures')
     delivery=[b.get('pcm_delivery_semantics_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in delivery) or len(set(delivery))!=1:
         raise ValueError('matching typed periodic delivery semantics revision required')

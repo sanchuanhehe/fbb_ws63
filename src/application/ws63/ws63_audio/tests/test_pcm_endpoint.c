@@ -84,6 +84,9 @@ int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
     int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (unsigned)n<sizeof(line));
+#ifdef TEST_PCM_LOG_OBSERVATIONS
+    fputs(line,stdout); /* host fixture only; retained versioned counterexample input */
+#endif
     if(strstr(line,"[AUDIOPCM] TRACE ")) {
         unsigned generation;
         assert(sscanf(line,"[AUDIOPCM] TRACE generation=%u origin_us=%llu",&generation,&reported_trace_origin)==2);

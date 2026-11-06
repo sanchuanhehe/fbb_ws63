@@ -130,3 +130,117 @@ ELF/固件/预算及哈希另在阶段proof列出。设备仍21314125 G305/T301�
 完整旧失败、源码、模型、SDK/ELF/map/固件、工具及独立proof/哈希校验在
 artifacts/ws63-audio/timed-restart-integration-evidence-20261107-r1；commit-receipt记录
 最终源码提交。原始数据不入Git。下一小里程碑按上文1～4接续，完整goal保持ACTIVE。
+
+## 2026-11-07 接续：按 START/STOP 冻结时间与原因账 v1
+
+本次重新核对 HEAD f5cc295a、未提交修改和全局进程；没有 WS63 构建或实验在运行。
+保留原有 .gitignore 与 tools/iso_probe 的无关修改。10002 §6.5.3.2.2/图21及30003表6
+复用已核实页面和完整抽取，再核对两个原 PDF/全文 SHA256，均与时间合同中的版本一致。
+证据为 artifacts/ws63-audio/cycle-time-standards-r1.json，不重复建立时隙计算器。
+
+最新源码已具备时间合同 v1、完成区间 v2、绝对接收播放轴和 v3 剩余预算；
+review_business 的 receive-budget 分支也已使用 FROM_COMPLETION，不再把完整缓存重复
+赋给交付后 sink_delay，timing_specified 仍为0/UNKNOWN。不能按旧文档将这些列为未实现，
+也不能把声明的 H/E 或有限最大样本升级为可执行 AUTO 证明。
+
+目前真正缺口及接续顺序：
+
+1. 先保存多流时间/失败原因的原始身份。本阶段完成该软件观察接入；构建门禁保留。
+2. 接入正常协调器的加密定时 STOP/START，逐流核对源、回调、消费、原生退休、credit，
+   然后两板交换角色。已有子链路模型不替代正常 SSAP 请求/响应或硬件验收。
+3. 根据可关联的任务等待/不可抢占/重复排队证据优化；不先换2ms、移动r1或加大缓存。
+4. 同一预算继续贯穿业务选择、协商、安装与观测；正常更新需明确旧/新时间轴、在途帧、
+   代次、失败回退和资源静止。安全、普通 SLE、恢复及长测保持原门槛和未完成状态。
+
+### 记录契约与实现
+
+实现位于 app/audio_pcm_endpoint.c。已有 CYCLE 的累计语义、SOURCE_RUN 的末流语义、
+APP_RX_DEVIATION 的 endpoint-lifetime 语义全部保持；新增记录不重标这些旧记录。
+只有已有 MULTI_CYCLES 构建产生下面的 v1 记录，均在最终静止报告中输出，不逐帧打印。
+
+| 记录 | 身份、单位和边界 |
+|---|---|
+| CYCLE_TIME | 原 START 的 parent/session/stream generation、格式、观察 START 至完成 STOP。本地TCXO；不是源持续时间、native epoch或精确协议r1 |
+| CYCLE_SOURCE | 将原 source_run 在 STOP 保存到所属流；生成返回后实际首末、索引、首次源关闭观察及原因。零生成不虚构跨度，不用观察窗口或配置时长代替 |
+| CYCLE_RX | 在已接受 START 读取计数基线，完成 STOP 用既有静态 scratch 求差；accepted/delivered、消费、取消、过期、补零/跳过和消费返回各自分账。不会将 core lifetime max 相减来制造每流最大值 |
+| CYCLE_REJECT | 同一期间公开有效性门控的尝试数，保留UNKNOWN/内容无效/不完整/Host迟派发。不是空口失包计数，不能与周期装配器的SDU/片段数直接相加 |
+| CYCLE_LATE | 每流v3拥有副本的接受、正式派发、sink选择/返回、取消及过期。保留HOST_LATE超差，资源退休不等于消费成功 |
+| CYCLE_APP_DEVIATION | 每流内容校验有效的正式任务回调入口相对本地target分布，保留原generation；epoch=0明确不是native/assembler epoch。原累计分布仍继续记录 |
+
+valid=0表示计数发生倒退/观察不可用，不做无符号回绕；frozen只表示 STOP 后公开核心 READY、
+公开池0、credit2，不声明 native TXPD 已释放、原生静止或整条生命周期已完成。
+START/STOP 的新计数读取使用原有 static cycle_snapshot；不在共享 Host 栈放另一份完整
+stats。没有新 PCM 池、堆、时钟读取或应用调用，固定元数据与额外计数/复制仍有非零成本。
+每回调额外更新一个有界分布，不把它的有限最大值称为上界。
+
+同一四条 RECEIVE_TIME 样本改为按计划流数预留，不能由第一流用尽或覆盖仍待消费的身份。
+两流v3模式各预留一条普通和一条迟帧；未出现的类别保持缺测，不偷用后流份额。三流份额
+为2/1/1，后两流没有额外迟帧份额；单流原2普通+2迟帧策略不变。每条实际消费关联仍使用
+parent+generation+sequence+frame，补零和过期不标成成功消费。四条只作见证，不代表全量。
+
+构建记录 pcm_cycle_time_version=1，两端 campaign 显式同版/同多流边界才接受，旧缺字段
+视0；0/1混合、bool冒充版本、无正式多流配置均拒绝。这没有解除service-timing+restart/
+recovery现有门禁，也没有增加无线能力或改变线上PCM、A/R/FT/G/P、2ms/60ms策略。
+
+独立只读入口复用 tools/ws63_audio/pcm_restart_evidence.py：
+
+```sh
+python3 tools/ws63_audio/pcm_restart_evidence.py SELECTED_BOOT.uart.bin --expected-cycles 2 --receive-budget
+```
+
+输入必须是单次选定启动/endpoint lifetime，期望流数取自实际构建。observation_pass只表示
+完整记录/原代次/公开副本账和局部分布一致；非零迟到、过期、补零依然逐项保留，
+full_acceptance/physical_bound_verified永远false。原restart_observation及总验收器不放宽。
+该工具不核实RF丢失位置、TX native账/credit、完整内容、正常线上协商或物理E2E；这些仍需
+原独立验收与正式回调/外部同序号测量。两端未校准TCXO不能直接相减。
+
+### 新主机边界与过程失败
+
+新增 test_pcm_cycle_time 运行实际 core/endpoint，两角色各两流，每流12次内容有效正式
+回调，序号65535→0。实际源首末跨度均112000us，不把配置1秒或170ms STOP窗口当源跨度。
+正常第一流12次sink返回；第二流刻意停止任务轮询后仅8次返回、4次过期/跳过，v3四帧
+中3帧过期，保留未消费标记及绝对轴。第二流4种公开无效原因各1次，第一流保持0；
+旧句柄拒绝、旧快照冻结、样本份额和计数倒退显式覆盖。
+
+过程记录不覆盖：r1新夹具reason窄化缺显式uint8_t导致编译失败；r2错误期待一次170ms
+轮询仍消费全部帧，修正为正常/故意饥饿两组；r3给非零length传NULL先被参数门控拒绝，
+应提供合法缓冲才能测试有效性门控。这些是新测试错误，不是三项生产根因。
+工具r1错误要求所有记录一致换parent也应失败；应测试单处错代次，不能固定合法板号。
+直接运行ASan二进制的初次独立导出未禁用LSan，ptrace限制使进程非零；旧stdout虽可解析
+也不计进程通过。r2导出使用与正式host驱动相同的detect_leaks=0，并保留命令/exit/stderr。
+最终模型、工具、SDK、内存及哈希结果见本节后续证据记录；均不冒充硬件结果。
+
+最终软件证据：
+
+- host-cycle-time-20261107-r4 默认280/280、host-cycle-time-pool-20261107-r1 大池281/281，
+  ASan+UBSan通过（LSan按已有ptrace限制关闭）。新增测试之外的r1边界、播放期限、
+  失步/新流、旧事件、停止取消、credit和资源模型继续通过；不是本轮硬件复测。
+- cycle-time-tools-r3.log：112项相关工具测试通过；覆盖新记录缺失/重复/版本/范围、
+  错身份/未冻结/坏账/假源时长/分布重标、typed成对配置；原legacy验收函数源码完全相同。
+  原HOST_LATE、播放过期和UNKNOWN非零可以与观察对账一致共存，不转成质量通过。
+- 独立导出cycle-time-model-node{1,2}-r2.uart.bin及JSON，从实际C模型打印解析每流信息；
+  两角色各有第一流12回调/12消费，第二流12回调/8消费/4过期，不隐藏故意失败。
+  每流12次实际源生成，首末112000us；这不是无线持续100 SDU/s或配置1秒的硬件结果。
+- build-cycle-time-node{1,2}-20261107-r1成功，分别489/489、488/488 manifest文件匹配；
+  最终两模型及两SDK各282份C/H/CMake与冻结源码逐字节一致。固件仅使用已开放的
+  明文320B/10ms、两轮各1秒restart入口，未将未开放的timed+restart组合偷偷编入。
+  node1 signed SHA256 fa27dc1c6f5090d4cb77ac6f6060c61f9f8820d92f46c30e9cab7ac4ddf27f3c；
+  node2 ce3e4f3dd19d60fde2d0b2db409874ac4181bba515f48bd273c00c7c3a534e3a。
+- 此相同CLI特性配置相对f5的restart-duration基线，组件SRAM输入95465B/RW95437B，
+  增加560B静态观察元数据；非SRAM代码/RO158989/159121B，各增加3333B。
+  timed receive+restart额外每流分布的真实设备内存/执行成本尚未由本SDK测得，不能
+  将560B套用到未来组合。仍非全机RAM/动态峰值/Controller EM/完整Host栈预算。
+- 实际ELF所选OPEN预约仍2688B，event入口32B、endpoint poll112B、audio_get_stats16B；
+  quiet report.part.10为144B并真实调用report_cycle_time.constprop.15（96B）。
+  这些是函数入口/所选路径静态证据，不包含全部间接调用、ROM、IRQ/context或printf，
+  不能当完整峰值或8KiB/7KiB硬件门槛通过。本轮没有新设备栈水位。
+
+完整命令、源快照、标准哈希复核、原始模型/工具/SDK日志、固件、stack审计及独立proof：
+artifacts/ws63-audio/cycle-time-evidence-20261107-r1。index/verification与提交后的
+commit-receipt记录来源；正式源码/工具/本说明入Git，原始数据保留在artifacts。
+SDK完整argv/cwd另见两个build目录的driver-command.json，复现需使用新输出名。
+
+本轮没有烧录、复位、逻辑分析仪或ES8311操作。硬件保持21314125 G305/node1、T301/node2
+静止。下一里程碑先完善原生侧逐流快照/正常协调器接入，再按正常协议执行两端加密
+定时启停和交换角色；该项、参数正常更新/自动初选切换、Host/clock可靠界、外部E2E、
+安全负面/异常恢复/SLE及1h/24h、1000启停/100恢复全部仍未完成，goal保持ACTIVE。

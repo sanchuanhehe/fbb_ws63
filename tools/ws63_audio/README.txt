@@ -3879,3 +3879,27 @@ Inputs: repository C fixtures, existing CMake/clang/ASan/UBSan. Outputs: new
 artifacts model source snapshot, commands, logs, JUnit and result.json; no flash,
 reset or device access. docs/ws63_audio/timed-restart.md records reproduction,
 the legacy restart total-source-window budget fix and remaining integration.
+
+Per-stream timing/source/retirement observation (schema1)
+--------------------------------------------------------
+No new radio calculator or device fixture. Actual core/endpoint host coverage:
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+includes pcm_per_stream_time_and_retirement_scope (two roles/two streams;
+normal consumption versus deliberate starvation, rollover, stale handles,
+original generation, sample shares and explicit counter rollback).
+
+Read-only independent ledger on ONE selected boot/endpoint lifetime:
+  python3 tools/ws63_audio/pcm_restart_evidence.py UART.bin --expected-cycles 2 --receive-budget
+Dependencies: Python3 standard library and existing sibling evidence modules.
+Input: raw selected UART bytes, expected count from actual paired build contract;
+omit --receive-budget for legacy plaintext cycles without completion metadata.
+Output: JSON stdout, exit0 means observation consistency ONLY. Nonzero late,
+expiry, zero fill and UNKNOWN causes remain failures in their original quality
+criteria; full_acceptance and physical_bound_verified remain false. The legacy
+restart_observation/content/wire and overall acceptance functions are unchanged.
+Missing, duplicated, unversioned, mixed-owner, unfrozen and corrupt ledgers fail
+closed. A zero-source stream has no invented actual source duration. New build
+metadata pcm_cycle_time_version is typed and paired; missing old versions stay0.
+No flash, reset, USB, firmware parameter writes or device mutation. Does not
+validate native TX retirement/credit, normal wire exchange, RF causes or E2E.
+See docs/ws63_audio/timed-restart.md (per-START/STOP schema and remaining gates).

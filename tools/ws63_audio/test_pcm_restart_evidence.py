@@ -2,7 +2,7 @@
 import struct
 import unittest
 import zlib
-from pcm_restart_evidence import restart_observation
+from pcm_restart_evidence import restart_observation,cycle_time_observation,_CYCLE_SCHEMAS
 
 
 def trace(node):
@@ -59,3 +59,72 @@ class RestartEvidence(unittest.TestCase):
         reply=b'SERVICE_REMOTE_REPLY opcode=3 handle=33 value=03010200 irq=0\n'
         moved=data.replace(reply,b'',1);moved=reply+moved
         self.assertFalse(restart_observation(moved,1)['pass'])
+
+
+def cycle_time_trace():
+    lines=[]
+    for index in range(2):
+        generation=index+1;start=1000000+index*1000000
+        values={
+            'CYCLE_TIME':dict(index=index,parent=7,session=1,generation=generation,start_us=start,
+                end_us=start+170000,period_us=10000,bytes=320,valid=1,frozen=1),
+            'CYCLE_SOURCE':dict(index=index,generation=generation,generated=12,first_index=0,last_index=11,
+                first_us=start+5000,last_us=start+117000,stop_observed_us=start+170000,stop_kind=5,clock_errors=0),
+            'CYCLE_RX':dict(index=index,generation=generation,accepted=12,delivered=12,consumed=12-index*4,
+                expire_after=index*4,skipped=index*4,returned=12-index*4),
+            'CYCLE_REJECT':dict(index=index,generation=generation,unknown=index,content_invalid=index,incomplete=index,host_late=index),
+            'CYCLE_LATE':dict(index=index,generation=generation,accepted=4,dispatched=4,selected=4-index*3,
+                returned=4-index*3,expire_after=index*3)}
+        for tag,(fields,scope) in _CYCLE_SCHEMAS.items():
+            lines.append('[AUDIOPCM] '+tag+' version=1 '+' '.join(f'{k}={values[tag].get(k,0)}' for k in fields.split())+
+                ' scope='+scope+' irq=0')
+        lines.append(f'[AUDIOPCM] CYCLE_APP_DEVIATION version=1 parent=7 generation={generation} epoch=0 '
+            f'first_generation={generation} last_generation={generation} samples=12 invalid=0 early=0 cutoff=12 saturated=0 '
+            f'min_us=2000 max_us=4000 b0=0 b1=0 b2=0 b3=0 b4=0 b5=8 b6=4 b7=0 max_generation={generation} '
+            'max_sequence=2 max_target_us=1088000 max_observed_us=1092000 '
+            'scope=per-stream-content-valid-callback-local-target physical_bound_verified=0 irq=0')
+    return ('\n'.join(lines)+'\n').encode()
+
+
+class CycleTimeEvidence(unittest.TestCase):
+    def test_failures_and_actual_span_are_not_erased_by_consistent_ledger(self):
+        result=cycle_time_observation(cycle_time_trace(),2,receive_budget=True)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertFalse(result['full_acceptance']);self.assertFalse(result['physical_bound_verified'])
+        self.assertEqual(result['streams'][1]['actual_source_span_us'],112000)
+        self.assertEqual(result['streams'][1]['rx']['expire_after'],4)
+        self.assertEqual(result['streams'][1]['rejected']['host_late'],1)
+        self.assertEqual(result['app_distributions'][1]['cutoff'],12)
+    def test_missing_duplicate_malformed_and_wrong_versions(self):
+        data=cycle_time_trace()
+        for line in data.splitlines(True):
+            self.assertFalse(cycle_time_observation(data.replace(line,b'',1),2,receive_budget=True)['observation_pass'])
+            self.assertFalse(cycle_time_observation(data+line,2,receive_budget=True)['observation_pass'])
+        for old,new in ((b'version=1',b'version=2'),(b'irq=0',b'irq=1'),
+                (b'parent=7 session=1 generation=2',b'parent=8 session=1 generation=2'),
+                (b'frozen=1',b'frozen=0'),(b'valid=1 frozen',b'valid=0 frozen'),
+                (b'first_us=1005000',b'first_us=999999'),(b'stop_observed_us=1170000',b'stop_observed_us=1170001'),
+                (b'first_index=0',b'first_index=1'),(b'clock_errors=0',b'clock_errors=1'),
+                (b'first_generation=2',b'first_generation=1'),(b'epoch=0',b'epoch=1'),
+                (b'max_generation=2',b'max_generation=1'),(b'physical_bound_verified=0',b'physical_bound_verified=1'),
+                (b'b5=8',b'b5=9'),(b'max_us=4000',b'max_us=4001'),
+                (b'min_us=2000',b'min_us=1999'),
+                (b'accepted=12',b'accepted=24'),(b'expire_after=4',b'expire_after=0'),
+                (b'returned=8',b'returned=12'),(b'consumed=8',b'consumed=9'),
+                (b'generated=12',b'generated=13'),(b'generated=12',b'generated=18446744073709551616'),
+                (b'start_us=2000000',b'start_us=1100000')):
+            self.assertNotEqual(data,data.replace(old,new),old)
+            self.assertFalse(cycle_time_observation(data.replace(old,new),2,receive_budget=True)['observation_pass'],(old,new))
+        self.assertFalse(cycle_time_observation(data,1,receive_budget=True)['observation_pass'])
+        self.assertFalse(cycle_time_observation(data,2)['observation_pass'])
+    def test_empty_source_has_no_invented_duration_and_inputs_are_typed(self):
+        data=cycle_time_trace()
+        for old,new in ((b'generated=12',b'generated=0'),(b'first_index=0 last_index=11',b'first_index=0 last_index=0'),
+                (b'first_us=1005000 last_us=1117000',b'first_us=0 last_us=0'),
+                (b'first_us=2005000 last_us=2117000',b'first_us=0 last_us=0')):data=data.replace(old,new)
+        result=cycle_time_observation(data,2,receive_budget=True)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertIsNone(result['streams'][0]['actual_source_span_us'])
+        for count in (True,0,4,'2'):
+            with self.assertRaises(ValueError):cycle_time_observation(data,count)
+        with self.assertRaises(ValueError):cycle_time_observation(data,2,receive_budget=1)

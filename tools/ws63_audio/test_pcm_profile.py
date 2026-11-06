@@ -14,6 +14,22 @@ from test_pcm_session_evidence import trace
 from test_parent_update_evidence import capture
 
 
+class CycleTimeProfile(unittest.TestCase):
+    def test_typed_paired_scope_and_legacy_missing_versions(self):
+        old=dict(pcm_session_audit=True,pcm_restart_experiment=True)
+        new=dict(old,pcm_cycle_time_version=1)
+        self.assertEqual(campaign_profile({'a':old,'b':dict(old)}),(10000,320,False))
+        self.assertEqual(campaign_profile({'a':new,'b':dict(new)}),(10000,320,False))
+        for change in ({'pcm_cycle_time_version':0},{'pcm_cycle_time_version':True},
+                {'pcm_cycle_time_version':2},{'pcm_cycle_time_version':None},
+                {'pcm_restart_experiment':False},{'pcm_session_audit':False}):
+            with self.assertRaises(ValueError):campaign_profile({'a':new,'b':dict(new,**change)})
+        # Schema1 does not enable the existing unsupported timing combination.
+        with self.assertRaises(ValueError):
+            b=dict(new,pcm_service_timing_experiment=True)
+            campaign_profile({'a':b,'b':dict(b)})
+
+
 def samples20(raw,node,deferred=False):
     def convert(m):
         seq,frame=int(m[1]),int(m[2]);frame%=1024

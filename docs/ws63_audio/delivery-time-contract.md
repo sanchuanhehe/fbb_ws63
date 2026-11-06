@@ -187,3 +187,13 @@ receive-budget-timeline.md、late-complete-policy.md。44422e06的TX source flus
 分解为timer1413+bridge184+enqueue96+Host315；旧长post未重现，不据此优化或放宽2ms。
 原生RX318错、正式23683、consume23665/STOP18及TX24008安全退休UNCONFIRMED独立，
 原FAIL保留。Host/clock可靠界、外部E2E、AUTO及正常更新等仍未完成，goal继续ACTIVE。
+
+2026-11-07 当前请求的复核/接续：本合同、v2完成起算播放轴与v3剩余预算已经实现，
+不重新建立模型或以另一常数替换2ms。radio业务影子的FROM_COMPLETION接入已存在，
+Host/clock/timing_specified仍UNKNOWN，未授予AUTO。最新安全边界是同ISO多次START：
+新小里程碑按原parent/session/generation冻结CYCLE_TIME/SOURCE/RX/REJECT/LATE和
+每流APP偏差，区分末流、累计与每流差值，原4条时间见证按流预留。原LOST/迟帧策略、
+绝对sink轴、reference_us源生成语义及旧验收全部保持。完整契约、实测源跨度与模型/SDK
+结果在timed-restart.md的“按START/STOP冻结时间与原因账v1”节。仍先完成逐流正常协议
+启停硬件接入，再按证据优化并走正常协商更新/业务选择；未证明的H/E、校准E2E、安全/
+恢复/SLE/长测及原M0～M5/已批准stereo5ms≤30ms目标不因观察一致而完成。
