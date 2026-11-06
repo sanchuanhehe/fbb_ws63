@@ -2303,3 +2303,14 @@ Host最高3988/8192、overflow0；当前G305/T301正常静止。源job超旧3ms1
 负面与正式两板验证后再接业务planner/正常更新；不以模型补Host/clock proof或AUTO。
 详情receive-budget-timeline.md及playout-window-evidence-20261106-r1；原M0～M5与stereo
 5ms/30ms、安全/恢复/SLE/长测仍ACTIVE。
+
+2026-11-06 接续59001776，v3组件策略已实现：只保留门槛前已完整有效的迟派发SDU，
+HOST_LATE/target/cutoff及条件projection不改，原push准入/incomplete/坏帧逻辑保留。
+query后fresh钟、public copy及formal callback前按当前序号轴重查；无轴/预算尽/队满/
+STOP/phase变化不借后续机会。未知query错误保留资源及kind4超差，停止后模型对账。
+265/266 ASan+UBSan、122工具、两默认SDK/272源一致；SRAM输入+504B，poll入口128B，
+稀有query点128+48=176B不代表峰值下降，ROM/IRQ/间接query仍未知。本轮无烧录/复位。
+下一步必须真实owner query/late cap、成对构建/campaign语义、archive/quiet/kind4及v3
+偏差/分账工具接入后，才能生成ON候选并两板交替对照。当前默认SDK仍旧init、设备
+14f4be922 G305/T301静止；不能拿主机正式回调模型代替两板结果。详late-complete-
+policy.md及late-complete-evidence-20261106-r2，原M0～M5/最终业务目标保持ACTIVE。

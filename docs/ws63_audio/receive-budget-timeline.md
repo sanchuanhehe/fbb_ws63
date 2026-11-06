@@ -294,3 +294,10 @@ python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/BUILD artifacts/ws6
 主机/工具输出及独立证明`playout-window-software-proof-20261106-r1.json`均在artifacts。
 统一索引`playout-window-evidence-20261106-r1/index.json`，提交号另见同目录commit-receipt；
 源码/测试/说明按本地小里程碑提交，原无关.gitignore和tools/iso_probe文件未混入。
+
+2026-11-06 接续59001776：组件v3完整迟派发策略及真实periodic→core→正式callback→
+sink的主机模型已实现，独立playout字段保留HOST_LATE/原cutoff，复制及正式回调前
+均按当前轴重查。过期/队满/停止/旧phase不放行，未知query错误保留槽和kind4超差。
+265/266 ASan+UBSan、122工具及两节点默认SDK成功，尚未注册WS63 owner或成对构建/
+观测版本。不能把模型或默认SDK称作已启用新策略；旧设备/旧判据不变。具体语义、
+栈/SRAM增量、固件SHA和下一接入条件见late-complete-policy.md，完整goal仍ACTIVE。

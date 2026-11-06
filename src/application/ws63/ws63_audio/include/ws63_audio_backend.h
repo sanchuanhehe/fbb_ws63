@@ -21,7 +21,10 @@ enum {
     AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT = 256u,
     /* Absolute receive-budget timeline, conditional radio projection only.
      * Mutually exclusive with arrival-based phase tracking. */
-    AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT = 512u
+    AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT = 512u,
+    /* Explicit v3 local content-retention policy, requires RECEIVE_BUDGET.
+     * No RF/timing capability; absence rejects v3, preserving old semantics. */
+    AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT = 1024u
 };
 
 typedef struct {
@@ -89,6 +92,10 @@ audio_result audio_submit_before(audio_context *,audio_stream_handle,const void 
     uint64_t generated_us,uint64_t deadline_us,uint32_t *ticket);
 audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle stream,
                                     const uint8_t *pcm, const audio_rx_info *info);
+/* v3 is an explicit exception to ISR ingress: task-only, outside a core poll,
+ * and requires both receive-budget and late-complete capability policies.
+ * Current sequence/epoch/remaining response budget are checked again before
+ * formal RX; a copied retained-late SDU is not guaranteed to reach a callback. */
 #ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
 /* Registered backend owner TASK only, after the ordinary session/parent/radio/
  * security/peer-STOP gate. Dispatch already admitted RX through the SAME formal

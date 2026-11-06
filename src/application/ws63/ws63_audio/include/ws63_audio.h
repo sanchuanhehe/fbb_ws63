@@ -65,6 +65,9 @@ typedef enum {
 } audio_delivery_reason;
 #define AUDIO_RX_DELIVERY_VERSION 1u
 #define AUDIO_RX_RECEIVE_BUDGET_VERSION 2u
+/* Explicit local retained-complete experiment. Content validity and protocol
+ * timeliness are independent: reason stays HOST_LATE, old cutoff unchanged. */
+#define AUDIO_RX_LATE_COMPLETE_VERSION 3u
 enum { AUDIO_DELIVERY_NO_PROJECTION=0,AUDIO_DELIVERY_CONDITIONAL_PROJECTION=1 };
 typedef struct {
     /* kind0 unavailable; kind1 offset-only conditional projection, NEVER a
@@ -82,11 +85,15 @@ typedef struct {
     uint64_t target_us,deadline_us,observed_us;
     audio_delivery_projection projection;
     uint8_t version,reason,assembly_status;
-    /* v2 only: last-fragment append/validation is bracketed by real local
+    /* v2/v3: last-fragment append/validation is bracketed by real local
      * clock reads. This is software SDU completion, not RF arrival. */
     uint8_t completion_valid;
     uint64_t complete_before_us,complete_after_us;
     uint32_t receive_buffer_us;
+    /* v3 only, same receiver monotonic domain. The CURRENT absolute sequence
+     * target must still equal play_us at ingress/dispatch. Declared response
+     * and clock budgets are not WCET/calibration. No arrival-based extension. */
+    struct { uint64_t play_us;uint32_t response_us,clock_error_us; } playout;
 } audio_rx_delivery;
 typedef enum { AUDIO_SYNC_NONE, AUDIO_SYNC_LOCKED, AUDIO_SYNC_STARVED, AUDIO_SYNC_LOST } audio_sync_state;
 typedef enum { AUDIO_EVENT_COMPLETE, AUDIO_EVENT_FAILED, AUDIO_EVENT_SYNC, AUDIO_EVENT_FAULT } audio_event_type;
@@ -162,6 +169,10 @@ typedef struct {
      * They are NOT formal valid application delivery or air-loss counts. */
     uint64_t rx_delivery_rejected[AUDIO_DELIVERY_REASON_COUNT];
     uint64_t receive_budget_anchors,receive_budget_invalid,receive_budget_expired;
+    /* v3 local policy observations; accepted is an owned copy, dispatched a
+     * formal callback. Neither proves protocol timing or digital consumption. */
+    uint64_t late_complete_accepted,late_complete_dispatched;
+    uint64_t late_complete_expired,late_complete_refused_before,late_complete_budget_before;
     uint64_t receive_bracket_max_us,receive_dispatch_wait_max_us;
     uint64_t receive_clock_observations,receive_clock_ignored,receive_clock_advance_us,receive_clock_delay_us;
     uint64_t receive_cache_samples,receive_cache_min_us,receive_cache_max_us,receive_cache_over_target;

@@ -1527,3 +1527,14 @@ workspace。两SDK组件SRAM输入156261/RW156233B保持，代码RO206317/206455
 参考，不算实际调用峰。264/265模型与53工具/两SDK不是硬件水位；未烧录/复位，不能
 挪用上一轮3988/8192作为新策略峰。接入真实owner后仍测8KiB/≤7KiB工程门槛，未知ROM/
 IRQ/context/安全异常边界保持。见receive-budget-timeline.md和playout-window软件索引。
+
+2026-11-06 v3 complete-late组件实现/默认SDK：SRAM输入156765/RW156737B，较59001776
+增加504B（control40/endpoint184/service_session48/platform232），仅对象输入段增量，
+不是整机预算；代码RO207639/207777B另账。新内部metadata增加16B/条、计数40B，未加
+载荷池。r1 poll内联入口160B，拆出复用scratch后最终128B、late_window48B，常用入口
+少32B但query调用点保留176B，比内联160多16，不能称整体峰下降。deliver240、
+late_receive_window64、core ingress80、rx_poll64、check/window16B，所选OPEN2736B。
+这些是实际ELF选定入口/调用点；间接query/回调/ROM/IRQ/context及安全恢复未知。
+默认SDK未注册policy，late init/Host window query已GC；265/266模型与122工具不代替
+ON硬件水位，不能挪用旧3988/8192。详late-complete-policy.md及software索引，后续启用
+仍需实际8KiB/≤7KiB余量、分阶段水位和正常/异常资源对账；本轮未烧录或复位。

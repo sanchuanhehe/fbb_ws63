@@ -29,10 +29,13 @@ typedef struct {
 audio_result audio_receive_clock_window(uint16_t next_sequence,uint64_t next_due_us,
     uint16_t sequence,uint32_t period_us,uint64_t now_us,uint32_t response_us,
     uint32_t clock_error_us,audio_receive_window *);
-/* Validate every v2 frame before acquiring public storage. Unknown metadata
+/* Validate v2/v3 before acquiring public storage. v3 requires an established
+ * clock and still needs the core's capability/current sequence-axis recheck.
+ * Unknown metadata
  * never falls back to arrival+buffer. Outputs/state unchanged on failure. */
 audio_result audio_receive_clock_check(const audio_receive_clock *,const audio_rx_info *,uint64_t now_us);
-/* First frame/rebuffer only. Target=completion BEFORE + accepted receive
+/* First frame/rebuffer only, v2; v3 cannot start or rebase an axis.
+ * Target=completion BEFORE + accepted receive
  * budget, so bracket/preemption uncertainty cannot grant extra waiting.
  * Refuse exhausted budget; do not rebase it to the admission clock. */
 audio_result audio_receive_clock_begin(audio_receive_clock *,const audio_rx_info *,uint32_t period_us,

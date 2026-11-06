@@ -29,6 +29,9 @@ typedef struct {
  * malformed API arguments. Exactly one push outcome per attempt; exactly one
  * dispatch outcome per callback. Units differ: fragments vs SDUs. Never sum a
  * rejected last fragment and its incomplete SDU as two lost SDUs. */
+/* With explicit late retention, dispatch_late still classifies the ORIGINAL
+ * cutoff violation; late_kept separately counts content retained. It must not
+ * be added to dispatch_valid or erase late/protocol deviation observations. */
 #define AUDIO_PERIODIC_CAUSE_FIELDS(X) \
     X(push_attempts) X(push_accepted) X(push_late) X(push_full) X(push_invalid) \
     X(push_duplicate) X(push_stale) X(push_clock) X(push_other) \
@@ -42,7 +45,20 @@ typedef struct {
  * Returns an actual observation, not a fabricated zero on failure. Clock
  * calibration and mapping a negotiated radio target are the caller's job. */
 typedef audio_result (*audio_periodic_clock)(void *,uint64_t *);
-enum { AUDIO_PERIODIC_LATE_PUSH=1,AUDIO_PERIODIC_LATE_DISPATCH=2,AUDIO_PERIODIC_INCOMPLETE=3 };
+typedef struct {
+    uint64_t observed_us,play_us;
+    uint32_t response_us,clock_error_us;
+} audio_periodic_late_grant;
+/* Task-only read-only policy query. No application/PCM callback or reservation.
+ * Called only for an already complete VALID held SDU beyond its old cutoff.
+ * BUSY/STATE/STALE/UNSUPPORTED/CONTEXT retain old LOST, TIMEOUT reports exhausted
+ * budget; other errors retain storage and propagate to the owning session.
+ * Query must bind the supplied stream/sequence/exact projection to its current
+ * accepted absolute playback axis. A grant is rechecked with a fresh clock. */
+typedef audio_result (*audio_periodic_late_check)(void *,audio_stream_handle,uint16_t,
+    const audio_delivery_projection *,audio_periodic_late_grant *);
+enum { AUDIO_PERIODIC_LATE_PUSH=1,AUDIO_PERIODIC_LATE_DISPATCH=2,AUDIO_PERIODIC_INCOMPLETE=3,
+    AUDIO_PERIODIC_LATE_QUERY_ERROR=4 };
 typedef struct {
     uint64_t group,delivery,deadline,observed;
     audio_delivery_projection projection;
@@ -56,7 +72,11 @@ typedef struct {
     struct { uint64_t group,delivery,deadline,observed;uint16_t length;uint8_t status; } sample[4];
     uint8_t samples;
     /* First four REAL timing failures anywhere in this assembler epoch,
-     * independently of the successful-dispatch prefix. Metadata only; push
+     * independently of the successful-dispatch prefix. status/length describe
+     * the actual decision, including VALID retained-late under explicit v3.
+     * LATE_QUERY_ERROR records held content, NOT any delivery decision; its
+     * known cutoff violation survives even when the query's cause is unknown.
+     * Metadata only; push
      * still never calls an application. No timer/platform assumptions. */
     audio_periodic_failure failure[4];
     uint32_t failures,failure_overflow,failure_saturated;
@@ -64,6 +84,10 @@ typedef struct {
     /* All timed dispatch decisions in this assembler epoch, including LOST
      * and INVALID. It is not an application callback distribution. */
     audio_delivery_distribution dispatch_deviation;
+    /* Only explicit policy attempts; partition checked=kept+budget+unavailable
+     * +errors at a quiescent boundary. kept is private assembly delivery,
+     * never formal application/consumption or on-time protocol success. */
+    uint64_t late_checked,late_kept,late_budget,late_unavailable,late_errors;
 } audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;
@@ -76,6 +100,8 @@ typedef struct {
     uint64_t last_observation;
     uint8_t timed,have_observation;
     uint32_t receive_buffer_us; /* nonzero selects explicit v2 completion capture */
+    audio_periodic_late_check late_check;
+    void *late_user;
     audio_periodic_stats stats;
     audio_periodic_causes causes;
     audio_periodic_timing_stats timing;
@@ -100,6 +126,13 @@ audio_result audio_periodic_init_timed(audio_periodic_rx *,audio_stream_handle,
  * Clock failure retains copies; owner must fault/stop, never fabricate time. */
 audio_result audio_periodic_init_budgeted(audio_periodic_rx *,audio_stream_handle,
     uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *,uint32_t buffer_us);
+/* Explicit alternative, same slots and push threshold. Retains only valid
+ * complete late SDUs with a current absolute play window; v3 metadata preserves
+ * HOST_LATE and original target/cutoff. No late initial/rebuffer anchor is
+ * manufactured. Legacy init_budgeted remains v2 with unchanged drop rules. */
+audio_result audio_periodic_init_late_budgeted(audio_periodic_rx *,audio_stream_handle,
+    uint16_t max_sdu,uint16_t max_pdu,const audio_callbacks *,audio_periodic_clock,void *,uint32_t buffer_us,
+    audio_periodic_late_check,void *late_user);
 audio_result audio_periodic_push_timed(audio_periodic_rx *,uint32_t generation,
     uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us);
 /* Same drop/ownership rules, with an immutable conditional projection attached

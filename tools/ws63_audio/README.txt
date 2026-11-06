@@ -3727,3 +3727,16 @@ The private audio_backend_playout_window snapshot has no production consumer
 yet and grants no lease or late-delivery permission. No new tool/CLI or paired
 firmware policy flag is introduced; existing drop rules and acceptance stand.
 See docs/ws63_audio/receive-budget-timeline.md for semantic and evidence scope.
+
+Explicit complete-late component models (not installed on devices)
+----------------------------------------------------------------
+The same test_host.py command also runs test_late_complete: real periodic/core/
+formal-RX/digital-sink code with modeled task clocks. Covers old-LOST comparison,
+query-to-copy/dispatch races, slow callback, pool full, STOP, bad metadata, and
+UNKNOWN query/clock errors retaining resources and cutoff evidence. v2 fixtures
+are shared via tests/receive_budget_fixture.h. Dependencies/outputs are the same
+as above; no flashing/reset/hardware acceptance. The default SDK still registers
+the old receiver: production owner, paired flags and v3 quiet/evidence handling
+must be added before enabling this policy in hardware campaigns. Existing v2
+cause/clean/accounting tools must not be presented as new-policy acceptance.
+See docs/ws63_audio/late-complete-policy.md for boundaries and reproduction.

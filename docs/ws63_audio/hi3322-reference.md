@@ -1039,3 +1039,10 @@ UNCONFIRMED、资源0credit2。首4调度窗同时保留Host已执行与timer/�
 调用者，旧迟帧策略仍保留。本轮无硬件实验，不称改善时延或默认可交付超cutoff帧。
 后续按receive-budget-timeline.md显式接入策略并保留协议超差；Host/物理clock可靠界及
 AUTO/正常更新和M0～M5保持未完成。
+
+2026-11-06 v3完整迟派发组件策略：沿用Hi3322参考的分层/任务交付原则，但依据WS63
+本机已完整帧与绝对播放预算判定，不移植参考库时钟单位、偏移或未知播放算法。
+HOST_LATE/原cutoff与正式内容有效性独立，未知query错误保存资源与超差，credit仍与
+TX安全退休分开。265/266模型和默认SDK只证明本机软件，真实owner/成对语义/新分账
+尚待接入，无硬件改善结论。后续按late-complete-policy.md门槛实现并两板验证，不用
+参考静态分析或本模型给Host/物理时钟proof，M0～M5/AUTO/正常更新继续未完成。

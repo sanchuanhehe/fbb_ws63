@@ -29,22 +29,32 @@ audio_result audio_receive_clock_check(const audio_receive_clock *c,const audio_
 {
     if(!c || !info)return AUDIO_E_ARGUMENT;
     const audio_rx_delivery *d=&info->delivery;const audio_delivery_projection *p=&d->projection;
-    if(info->status!=AUDIO_RX_VALID || d->version!=AUDIO_RX_RECEIVE_BUDGET_VERSION ||
-       d->reason!=AUDIO_DELIVERY_VALID || d->assembly_status!=AUDIO_RX_VALID || d->completion_valid!=1 ||
+    int late=d->version==AUDIO_RX_LATE_COMPLETE_VERSION;
+    if(info->status!=AUDIO_RX_VALID || (!late && d->version!=AUDIO_RX_RECEIVE_BUDGET_VERSION) ||
+       d->reason!=(late?AUDIO_DELIVERY_HOST_LATE:AUDIO_DELIVERY_VALID) ||
+       d->assembly_status!=AUDIO_RX_VALID || d->completion_valid!=1 ||
        !d->receive_buffer_us || d->receive_buffer_us>100000u ||
        d->complete_before_us>d->complete_after_us || d->complete_after_us>d->observed_us ||
-       d->observed_us>now || d->target_us>d->observed_us || d->observed_us>=d->deadline_us ||
+       d->observed_us>now || d->target_us>d->observed_us || d->deadline_us<=d->target_us ||
+       (late?d->observed_us<d->deadline_us:d->observed_us>=d->deadline_us) ||
        p->kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION || p->earliest_us>p->latest_us ||
        p->latest_us!=d->target_us || p->protocol_tick>UINT32_C(0x3fffffff) ||
        p->protocol_fine_us>=125u || !p->mapping_sequence || !p->schedule_epoch)return AUDIO_E_DATA;
     if(c->valid && (c->buffer_us!=d->receive_buffer_us || c->schedule_epoch!=p->schedule_epoch))
         return AUDIO_E_DATA; /* requires normal stop/new session or radio fence */
+    if(late) {
+        if(!c->valid)return AUDIO_E_DATA; /* no late first/rebuffer anchor */
+        uint64_t slack=0;
+        if(d->playout.play_us<=now || audio_receive_response_slack(d->playout.play_us-now,
+           d->playout.response_us,d->playout.clock_error_us,&slack)!=AUDIO_OK)return AUDIO_E_TIMEOUT;
+    }
     return AUDIO_OK;
 }
 audio_result audio_receive_clock_begin(audio_receive_clock *c,const audio_rx_info *info,uint32_t period,
     uint64_t now,uint64_t *due)
 {
     if(!due || period<1000u || period>100000u)return AUDIO_E_ARGUMENT;
+    if(info && info->delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)return AUDIO_E_STATE;
     audio_result r=audio_receive_clock_check(c,info,now);if(r!=AUDIO_OK)return r;
     const audio_rx_delivery *d=&info->delivery;
     if(d->complete_before_us>UINT64_MAX-d->receive_buffer_us)return AUDIO_E_RESOURCE;

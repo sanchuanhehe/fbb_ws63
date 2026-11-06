@@ -1,4 +1,5 @@
 #include "ws63_audio_periodic.h"
+#include "audio_receive_clock.h"
 #include <string.h>
 static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
     uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status,
@@ -21,7 +22,7 @@ static void remember(audio_periodic_rx *r,uint64_t group)
     } else if(r->highest-group<64)r->completed|=UINT64_C(1)<<(r->highest-group);
 }
 static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status status,uint16_t length,
-    audio_delivery_reason reason,uint64_t observed)
+    audio_delivery_reason reason,uint64_t observed,const audio_periodic_late_grant *grant)
 {
     audio_rx_info info={.sequence=(uint16_t)s->group,.length=length,.status=status,
         .time_quality=AUDIO_TIME_LOCAL};
@@ -36,6 +37,12 @@ static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status 
         info.delivery.complete_before_us=s->complete_before_us;
         info.delivery.complete_after_us=s->complete_after_us;
     }
+    if(grant) {
+        info.delivery.version=AUDIO_RX_LATE_COMPLETE_VERSION;
+        info.delivery.playout.play_us=grant->play_us;
+        info.delivery.playout.response_us=grant->response_us;
+        info.delivery.playout.clock_error_us=grant->clock_error_us;
+    }
     remember(r,s->group);s->active=0;--r->stats.used;
     if(status==AUDIO_RX_VALID)++r->stats.delivered;
     /* busy stays set, including while storage is borrowed by the callback. */
@@ -44,7 +51,7 @@ static void deliver(audio_periodic_rx *r,audio_periodic_slot *s,audio_rx_status 
 static void expire(audio_periodic_rx *r,uint64_t now)
 {
     for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && now>=r->slots[n].deadline) {
-        ++r->stats.expired;deliver(r,&r->slots[n],AUDIO_RX_LOST,0,AUDIO_DELIVERY_UNKNOWN,now);
+        ++r->stats.expired;deliver(r,&r->slots[n],AUDIO_RX_LOST,0,AUDIO_DELIVERY_UNKNOWN,now,NULL);
     }
 }
 /* Shared assembly/duplicate/padding semantics. This helper never releases
@@ -120,7 +127,7 @@ audio_result audio_periodic_push(audio_periodic_rx *r,uint32_t generation,
     if(result==AUDIO_OK) {
         if(!(slot->mask&(1u<<fragment)) && deadline<slot->deadline)slot->deadline=deadline;
         result=append(r,slot,fragment,pdu,length);
-        if(slot->ready)deliver(r,slot,(audio_rx_status)slot->status,slot->total,AUDIO_DELIVERY_UNKNOWN,now);
+        if(slot->ready)deliver(r,slot,(audio_rx_status)slot->status,slot->total,AUDIO_DELIVERY_UNKNOWN,now,NULL);
     }
     r->busy=0;return result;
 }
@@ -157,6 +164,15 @@ audio_result audio_periodic_init_budgeted(audio_periodic_rx *r,audio_stream_hand
     if(result==AUDIO_OK)r->receive_buffer_us=buffer;
     return result;
 }
+audio_result audio_periodic_init_late_budgeted(audio_periodic_rx *r,audio_stream_handle stream,
+    uint16_t maximum,uint16_t pdu,const audio_callbacks *cb,audio_periodic_clock clock,void *user,uint32_t buffer,
+    audio_periodic_late_check check,void *late_user)
+{
+    if(!check)return AUDIO_E_ARGUMENT;
+    audio_result result=audio_periodic_init_budgeted(r,stream,maximum,pdu,cb,clock,user,buffer);
+    if(result==AUDIO_OK){r->late_check=check;r->late_user=late_user;}
+    return result;
+}
 /* busy is held by every caller, including across the reader and user callback. */
 static audio_result observe(audio_periodic_rx *r,uint64_t *now)
 {
@@ -166,6 +182,39 @@ static audio_result observe(audio_periodic_rx *r,uint64_t *now)
         ++r->timing.clock_backwards;return AUDIO_E_DATA;
     }
     r->last_observation=value;r->have_observation=1;*now=value;return AUDIO_OK;
+}
+static __attribute__((noinline)) audio_result late_window(audio_periodic_rx *r,const audio_periodic_slot *slot,uint64_t decision,
+    audio_periodic_late_grant *grant,int *keep)
+{
+    ++r->timing.late_checked;*keep=0;
+    if(!slot->completion_valid || !r->receive_buffer_us ||
+       slot->projection.kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION) {
+        ++r->timing.late_unavailable;return AUDIO_OK;
+    }
+    /* Caller-owned scratch, never published unless keep becomes1. There is
+     * no need for a second transactional copy on the shared Host stack. */
+    memset(grant,0,sizeof(*grant));
+    audio_result result=r->late_check(r->late_user,r->stream,(uint16_t)slot->group,&slot->projection,grant);
+    if(result==AUDIO_E_TIMEOUT){++r->timing.late_budget;return AUDIO_OK;}
+    if(result==AUDIO_E_BUSY || result==AUDIO_E_STATE || result==AUDIO_E_STALE ||
+       result==AUDIO_E_UNSUPPORTED || result==AUDIO_E_CONTEXT) {
+        ++r->timing.late_unavailable;return AUDIO_OK;
+    }
+    if(result!=AUDIO_OK){++r->timing.late_errors;return result;}
+    uint64_t checked=0;result=observe(r,&checked);
+    if(result!=AUDIO_OK){++r->timing.late_errors;return result;}
+    if(grant->observed_us<decision || checked<grant->observed_us) {
+        ++r->timing.late_errors;return AUDIO_E_DATA;
+    }
+    uint64_t slack=0;
+    if(grant->play_us<=checked || audio_receive_response_slack(grant->play_us-checked,
+       grant->response_us,grant->clock_error_us,&slack)!=AUDIO_OK) {
+        ++r->timing.late_budget;return AUDIO_OK;
+    }
+    /* Preserve the first cutoff miss in failure[], but publish the final
+     * decision observation so query/preemption cost cannot disappear. */
+    grant->observed_us=checked;
+    *keep=1;++r->timing.late_kept;return AUDIO_OK;
 }
 static int same_projection(const audio_delivery_projection *a,const audio_delivery_projection *b)
 {
@@ -282,26 +331,39 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
              (r->slots[n].delivery==slot->delivery && r->slots[n].group<slot->group)))slot=&r->slots[n];
         if(!slot)break;
         audio_rx_status status=(audio_rx_status)slot->status;uint16_t length=slot->total;
+        audio_periodic_late_grant grant;int keep=0;
         audio_delivery_reason reason=status==AUDIO_RX_VALID?AUDIO_DELIVERY_VALID:AUDIO_DELIVERY_CONTENT_INVALID;
         if(!slot->ready){
             reason=AUDIO_DELIVERY_INCOMPLETE;++r->causes.dispatch_incomplete;
             ++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
             timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST,&slot->projection);
         } else if(now>=slot->deadline){
+            if(status==AUDIO_RX_VALID && r->late_check) {
+                result=late_window(r,slot,now,&grant,&keep);
+                if(result!=AUDIO_OK) {
+                    /* No dispatch happened, but the known cutoff miss must
+                     * survive an UNKNOWN policy/clock error. Keep storage. */
+                    timing_failure(r,AUDIO_PERIODIC_LATE_QUERY_ERROR,slot->group,slot->delivery,
+                        slot->deadline,now,length,(uint8_t)status,&slot->projection);
+                    break;
+                }
+            }
             reason=AUDIO_DELIVERY_HOST_LATE;++r->causes.dispatch_late;
-            ++r->timing.late;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
-            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST,&slot->projection);
+            ++r->timing.late;
+            if(!keep){++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
+            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,length,(uint8_t)status,&slot->projection);
         } else if(status==AUDIO_RX_VALID)++r->causes.dispatch_valid;
         else ++r->causes.dispatch_invalid;
+        uint64_t dispatched=keep?grant.observed_us:now;
         if(r->timing.samples<4) {
             unsigned i=r->timing.samples++;
             r->timing.sample[i].group=slot->group;r->timing.sample[i].delivery=slot->delivery;
-            r->timing.sample[i].deadline=slot->deadline;r->timing.sample[i].observed=now;
+            r->timing.sample[i].deadline=slot->deadline;r->timing.sample[i].observed=dispatched;
             r->timing.sample[i].length=length;r->timing.sample[i].status=(uint8_t)status;
         }
         audio_delivery_distribution_observe(&r->timing.dispatch_deviation,r->stream.generation,
-            (uint16_t)slot->group,slot->delivery,slot->deadline,now,1);
-        ++r->timing.dispatches;++r->causes.dispatches;deliver(r,slot,status,length,reason,now);
+            (uint16_t)slot->group,slot->delivery,slot->deadline,dispatched,1);
+        ++r->timing.dispatches;++r->causes.dispatches;deliver(r,slot,status,length,reason,dispatched,keep?&grant:NULL);
     }
     r->busy=0;return result;
 }

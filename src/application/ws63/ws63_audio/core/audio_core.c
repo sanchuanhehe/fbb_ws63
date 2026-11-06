@@ -23,6 +23,8 @@ audio_result audio_core_init(audio_context *c, const audio_backend *b, const aud
      * not a way to escape a failed stop; its native references may still live. */
     if((b->capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT) &&
        (b->capabilities&AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT))return AUDIO_E_UNSUPPORTED;
+    if((b->capabilities&AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT) &&
+       !(b->capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT))return AUDIO_E_UNSUPPORTED;
     memset(c, 0, sizeof(*c));
     c->backend = *b; c->callbacks = *cb; c->generation = 1;
     c->format = audio_pcm_default_format(); c->stats.credits = b->tx_credits;
@@ -191,6 +193,21 @@ audio_result audio_backend_tx_done(audio_context *c, uint32_t gen, uint32_t tick
     c->stats.stale_events++; unlock(c,k); return AUDIO_E_STALE;
 }
 
+/* Current owned sequence axis, not a reusable grant or arrival-based rebase.
+ * Used under the core lock both before copying and before formal dispatch. */
+static audio_result late_receive_window(const audio_context *c,const audio_rx_info *info,uint64_t t)
+{
+    if(!(c->backend.capabilities&AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT) ||
+       !c->have_playout || !c->receive_clock.valid || c->rebuffering ||
+       c->sync_notice_loss || c->sync_notice_restore)return AUDIO_E_STATE;
+    if(info->delivery.projection.schedule_epoch!=c->receive_clock.schedule_epoch)return AUDIO_E_STALE;
+    audio_receive_window window;
+    audio_result r=audio_receive_clock_window(c->next_sequence,c->next_playout,info->sequence,
+        c->format.interval_us,t,info->delivery.playout.response_us,info->delivery.playout.clock_error_us,&window);
+    if(r==AUDIO_OK && window.play_us!=info->delivery.playout.play_us)return AUDIO_E_DATA;
+    return r;
+}
+
 audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
                                     const uint8_t *pcm, const audio_rx_info *info)
 {
@@ -221,6 +238,12 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         ++c->stats.rx_delivery_rejected[reason];
         c->stats.rx_invalid++;c->stats.rx_reject_invalid++; unlock(c,k); return AUDIO_E_DATA;
     }
+    int late=info->delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION;
+    if(late && (!(c->backend.capabilities&AUDIO_BACKEND_LATE_COMPLETE_EXPERIMENT) || isr(c) || c->polling)) {
+        ++c->stats.rx_invalid;++c->stats.rx_reject_invalid;
+        audio_result rejected=(isr(c) || c->polling)?AUDIO_E_CONTEXT:AUDIO_E_UNSUPPORTED;
+        unlock(c,k);return rejected;
+    }
     if (info->time_quality == AUDIO_TIME_CALIBRATED &&
         (info->reference_us > t || t-info->reference_us >= 100000 || info->time_error_us >= 100000)) {
         c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
@@ -243,10 +266,12 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     uint64_t budget_due=0;
     if(budgeted) {
         audio_result r=audio_receive_clock_check(&c->receive_clock,info,t);
+        if(r==AUDIO_OK && late)r=late_receive_window(c,info,t);
         int anchor=!c->have_playout || (c->rebuffering && !c->rebuffer_ready);
         if(r==AUDIO_OK && anchor)r=audio_receive_clock_begin(&c->receive_clock,info,c->format.interval_us,t,&budget_due);
         if(r!=AUDIO_OK) {
-            if(r==AUDIO_E_TIMEOUT){++c->stats.receive_budget_expired;++c->stats.rx_late;++c->stats.rx_reject_late;}
+            if(r==AUDIO_E_TIMEOUT){++c->stats.receive_budget_expired;++c->stats.rx_late;++c->stats.rx_reject_late;
+                if(late)++c->stats.late_complete_expired;}
             else {++c->stats.receive_budget_invalid;++c->stats.rx_invalid;++c->stats.rx_reject_invalid;
                 ++c->stats.rx_delivery_rejected[AUDIO_DELIVERY_UNKNOWN];}
             unlock(c,k);return r;
@@ -262,6 +287,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         if (s->state) { continue; }
         s->info = *info; s->arrival_us = t; memcpy(s->data,pcm,info->length); s->state = 1;
         c->stats.rx_used++; c->stats.rx_accepted++;
+        if(late)++c->stats.late_complete_accepted;
         if (c->stats.rx_used > c->stats.rx_high_water) { c->stats.rx_high_water = c->stats.rx_used; }
         if (c->have_highest && seq_delta(info->sequence,c->highest_sequence)<0) { c->stats.rx_reordered++; }
         if (!c->have_highest || seq_delta(info->sequence,c->highest_sequence)>0) {
@@ -597,12 +623,22 @@ static void rx_poll(audio_context *c)
            (uint64_t)delta<(t-c->next_playout)/c->format.interval_us)expired=1;
         if (rx_past_deadline(s,t) ||
             (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000)) { expired=1; }
-        if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++; unlock(c,k); continue; }
+        int late=s->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION;
+        audio_result late_result=late?late_receive_window(c,&s->info,t):AUDIO_OK;
+        if(late_result!=AUDIO_OK)expired=1;
+        if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++;
+            if(late) {
+                ++c->stats.late_complete_refused_before;
+                if(late_result==AUDIO_E_TIMEOUT)++c->stats.late_complete_budget_before;
+            }
+            unlock(c,k); continue; }
         audio_stream_handle h = {c->generation,2};
         /* The slot remains occupied through the callback; ingress cannot reuse. */
         unlock(c,k);
         if (c->callbacks.receive) { c->callbacks.receive(c->callbacks.user,h,s->data,&s->info); }
-        k=lock(c); s->state=2; c->stats.rx_delivered++; c->stats.rx_bytes+=s->info.length; unlock(c,k);
+        k=lock(c); s->state=2; c->stats.rx_delivered++; c->stats.rx_bytes+=s->info.length;
+        if(late)++c->stats.late_complete_dispatched;
+        unlock(c,k);
     }
 }
 
