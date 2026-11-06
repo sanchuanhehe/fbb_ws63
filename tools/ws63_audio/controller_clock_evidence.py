@@ -15,7 +15,8 @@ NAMES=('gle_isr','__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observe
        'ws63_service_timing_project','ws63_service_timing_origin')
 
 
-def audit_selected(selected):
+def audit_selected(selected,provider=False):
+    if type(provider) is not bool:raise ValueError('explicit provider selection required')
     def body(n):return selected[n]['instructions']
     def sites(n,target):
         return [a for a,o,v in body(n) if o in ('jal','jal16','call','j','j16','tail') and
@@ -53,18 +54,23 @@ def audit_selected(selected):
         tx_still_uses_old_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock_observed')),
         rx_still_uses_old_clock=bool(sites('ws63_service_timing_project','ws63_native_llcp_task_clock')),
         origin_still_uses_old_clock=bool(sites('ws63_service_timing_origin','ws63_native_llcp_task_clock')))
+    if provider:
+        del checks['tx_still_uses_old_clock'];del checks['rx_still_uses_old_clock']
+        for n in ('ws63_service_timing_submit','ws63_service_timing_project','controller_observe'):
+            checks[n+'_no_direct_host_latch_or_fallback']=not any(o=='jalr' or re.search(
+                r'<[^>]*(?:task_clock|clock_latch|clock_continue|dts_gle_read)[^>]*>',v) for _,o,v in body(n))
     for name in ('ws63_native_llcp_clock_observed','ws63_native_llcp_controller_clock'):
         checks[name+'_no_direct_radio_alloc_callback_log']=not any(o=='jalr' or re.search(
             r'<[^>]*(?:dts_gle_read|clock_latch|printk|alloc|notify|callback)[^>]*>',v) for _,o,v in body(name))
     if not all(checks.values()):raise ValueError('native clock copy ABI witness failed: '+repr(checks))
-    return dict(version=1,scope='selected exact ELF FUNC call sites and literal only; not complete CFG/ROM/IRQ WCET proof',
-        expected_return_pc=expected,rom_clock=ROM_CLOCK,checks=checks,execute=False,full_acceptance=False)
+    return dict(version=2 if provider else 1,scope='selected exact ELF FUNC call sites and literal only; not complete CFG/ROM/IRQ WCET proof',
+        expected_return_pc=expected,rom_clock=ROM_CLOCK,checks=checks,execute=provider,full_acceptance=False)
 
 
-def linked_controller_clock(build):
+def linked_controller_clock(build,provider=False):
     layout=image_layout(build)
     selected=selected_functions(layout,(build/'linked.asm').read_text(),NAMES)
-    result=audit_selected(selected)
+    result=audit_selected(selected,provider)
     return dict(**result,elf_sha256=layout['elf_sha256'],selected=selected)
 
 
@@ -74,6 +80,7 @@ POINT=('version kind slot parent generation ticket result reason valid now_us be
        'current_reference local seen stored invalid irq')
 REFERENCE=('version kind slot parent generation ticket remote fine reference_generation sequence event local remote_tick '
            'local_fine interval observed_us role irq')
+STAMP=POINT.replace('ticket','token')
 
 
 def _records(data,label,fields):
@@ -84,7 +91,27 @@ def _records(data,label,fields):
     return parsed
 
 
-def observation(data):
+def stamp_match(s,c,r,parent,stream,token,kind):
+    """Explicit provider-v1 witness; c/r retain the actual copied pair/reference.
+    Async pair may predate PCM or Host arrival; NOW must still be fresh and
+    exact-current-reference. This is not a physical clock error proof.
+    """
+    try:
+        return bool(s and all(type(s.get(k)) is int for k in STAMP.split()) and
+            s['version']==1 and s['kind']==kind and s['parent']==parent and s['generation']==stream and
+            s['token']==token and s['result']==s['reason']==s['irq']==0 and s['valid']==1 and
+            0<s['sequence']<=s['stored'] and s['seen']==s['stored']+s['invalid'] and
+            s['reference']==s['current_reference']==r['sequence'] and r['owner']==parent and
+            s['before_us']==c['before_us'] and s['after_us']==c['after_us'] and s['local']==c['local_tick'] and
+            0<s['before_us']<=s['after_us']<=s['now_us']<2**64 and s['after_us']-s['before_us']<=1000 and
+            s['now_us']-s['after_us']<=15000 and 0<r['observed_us']<=s['before_us'] and
+            s['now_us']-r['observed_us']<=100000 and s['local']<=MASK and
+            all(0<=s[k]<2**32 for k in STAMP.split() if k not in ('result','now_us','before_us','after_us')))
+    except (KeyError,TypeError):return False
+
+
+def observation(data,revision=1):
+    if type(revision) is not int or revision not in (1,2):raise ValueError('explicit Controller capture revision1/2 required')
     errors=[];scopes=[];points=[];references=[]
     try:
         scopes=_records(data,'CONTROLLER_CLOCK_SCOPE',SCOPE)
@@ -97,7 +124,7 @@ def observation(data):
             return all(type(x) is int and (-(1<<31)<=x<(1<<31) if k=='result' else
                 0<=x<(1<<64) if k.endswith('_us') else 0<=x<(1<<32)) for k,x in v.items())
         for s in scopes:
-            if (not ranges(s) or s['version']!=1 or not s['parent'] or s['irq'] or s['execute'] or s['bound_verified'] or
+            if (not ranges(s) or s['version']!=revision or not s['parent'] or s['irq'] or s['execute']!=int(revision==2) or s['bound_verified'] or
                 s['capacity']!=4 or s['samples']!=min(4,s['calls']) or
                 s['calls']!=sum(s[k] for k in ('usable','empty','reference','age','pair','project','admission')) or
                 s['age_limit_us']!=15000 or s['span_limit_us']!=1000 or
@@ -122,6 +149,11 @@ def observation(data):
                     p['now_us']-p['after_us']>15000 or not p['sequence'] or not p['reference'] or
                     p['reference']!=p['current_reference'] or p['local']>MASK):
                     raise ValueError('invalid copied pair/reference/age')
+                if revision==2:
+                    scope=scopes[1 if p['kind']==1 else 0]
+                    if (not scope['usable'] or p['now_us']-p['after_us']>scope['max_age_us'] or
+                        p['after_us']-p['before_us']>scope['max_span_us']):
+                        raise ValueError('point exceeds provider aggregate observation')
                 valid_ids.add(key)
         ref_ids=[]
         for r in references:
@@ -140,18 +172,20 @@ def observation(data):
             if divmod(projected,125)!=(r['remote'],r['fine']):raise ValueError('offset projection mismatch')
         if len(ref_ids)!=len(set(ref_ids)) or set(ref_ids)!=valid_ids:raise ValueError('missing/extra copied reference')
     except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
-    return dict(version=1,scope='bounded paired metadata and aggregate Host copy availability; not used for PCM/r1 decisions',
+    return dict(version=revision,scope=('bounded paired metadata and aggregate Host copy availability; not used for PCM/r1 decisions' if revision==1 else
+        'bounded metadata and aggregate Host copy availability; explicit revision2 uses it for TX/RX projection, not physical calibration'),
         scopes=scopes,points=points,references=references,errors=errors,observation_pass=not errors,
-        execute=False,physical_bound_verified=False,full_acceptance=False)
+        execute=revision==2,physical_bound_verified=False,full_acceptance=False)
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('--build',action='store_true')
+    p.add_argument('--provider',action='store_true',help='explicit capture2/provider1 execution, excludes legacy observation interpretation')
     p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     if a.output.exists():p.error('new output path required')
-    if a.build:result=linked_controller_clock(a.input)
-    elif a.input.is_dir():result={q.name:observation(q.read_bytes()) for q in sorted(a.input.glob('*.uart.bin'))}
-    else:result=observation(a.input.read_bytes())
+    if a.build:result=linked_controller_clock(a.input,a.provider)
+    elif a.input.is_dir():result={q.name:observation(q.read_bytes(),2 if a.provider else 1) for q in sorted(a.input.glob('*.uart.bin'))}
+    else:result=observation(a.input.read_bytes(),2 if a.provider else 1)
     a.output.write_text(json.dumps(result,indent=2)+'\n')
     if a.build:passed=True
     elif a.input.is_dir():passed=bool(result) and all(v['observation_pass'] for v in result.values())

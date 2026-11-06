@@ -587,6 +587,18 @@ static __attribute__((noinline)) void raw_report_once(void)
         reported_raw=1;tx_raw_report();
     }
 }
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+/* Same private stamp for retained TX choice and RX identity, kept by value.
+ * token=TX ticket or RX OPEN epoch, distinguished by kind/tag. Not an SDU clock. */
+static __attribute__((noinline)) void controller_stamp(const char *tag,unsigned slot,unsigned kind,
+    uint32_t parent,uint32_t generation,uint32_t token,const ws63_controller_clock_trace *t,audio_result result)
+{
+    osal_printk("[AUDIOPCM] %s version=1 kind=%u slot=%u parent=%u generation=%u token=%u result=%d reason=%u valid=%u now_us=%llu before_us=%llu after_us=%llu sequence=%u reference=%u current_reference=%u local=%u seen=%u stored=%u invalid=%u irq=0\r\n",
+        tag,kind,slot,parent,generation,token,result,t->reason,t->valid,
+        (unsigned long long)t->now_us,(unsigned long long)t->before_us,(unsigned long long)t->after_us,
+        t->sequence,t->reference_sequence,t->current_reference,t->local_tick,t->seen,t->stored,t->invalid);
+}
+#endif
 static __attribute__((noinline)) void rx_identity_report(void)
 {
     const ws63_rx_identity_observation *o=&channel.rx_identity;
@@ -595,6 +607,9 @@ static __attribute__((noinline)) void rx_identity_report(void)
         o->sed_match,o->phase_in_group,o->used,o->saturated);
     for(unsigned i=0;i<o->used;i++) {
         const ws63_rx_identity_sample *p=&o->sample[i];const audio_iob_periodic_identity *id=&p->identity;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+        controller_stamp("RX_CONTROLLER_CLOCK",i,1,p->generation,p->source_generation,p->epoch,&p->controller,p->controller_result);
+#endif
         osal_printk("[AUDIOPCM] RX_IDENTITY slot=%u generation=%u source_generation=%u epoch=%u base=%llu counter=%llu group=%llu sdu=%llu ordinal=%u position=%u fragment=%u group_start=%u delivery=%u delivery_fine=%u native_event=%u sed_group=%u control=%u bytes=%u irq=0\r\n",
             i,p->generation,p->source_generation,p->epoch,(unsigned long long)p->base,
             (unsigned long long)id->counter,(unsigned long long)id->group,(unsigned long long)id->sdu,
@@ -892,6 +907,10 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
 }
 static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigned kind,const ws63_service_timing_sample *p)
 {
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+    if(!kind)controller_stamp("SERVICE_T_CONTROLLER",slot,0,p->clock.reference.generation,
+        p->stream_generation,p->ticket,&p->controller,p->controller_result);
+#endif
     const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
     const audio_iob_collect_window *w=&p->choice;
     osal_printk("[AUDIOPCM] SERVICE_T_CAPTURE slot=%u kind=%u generation=%u source_generation=%u ticket=%u current=%llu counter=%llu observed_us=%llu before_us=%llu after_us=%llu local=%u remote=%u fine=%u irq=0\r\n",
@@ -1041,7 +1060,7 @@ static __attribute__((noinline)) void controller_clock_report(const ws63_service
 {
     for(unsigned kind=0;kind<2;kind++) {
         const uint32_t *r=t->controller_reason[kind];
-        osal_printk("[AUDIOPCM] CONTROLLER_CLOCK_SCOPE version=1 kind=%u parent=%u generation=%u calls=%u usable=%u empty=%u reference=%u age=%u pair=%u project=%u admission=%u samples=%u capacity=4 max_age_us=%llu max_span_us=%llu age_limit_us=15000 span_limit_us=1000 execute=0 bound_verified=0 irq=0\r\n",
+        osal_printk("[AUDIOPCM] CONTROLLER_CLOCK_SCOPE version=" WS63_CONTROLLER_CLOCK_TEXT " kind=%u parent=%u generation=%u calls=%u usable=%u empty=%u reference=%u age=%u pair=%u project=%u admission=%u samples=%u capacity=4 max_age_us=%llu max_span_us=%llu age_limit_us=15000 span_limit_us=1000 execute=" WS63_CONTROLLER_CLOCK_EXECUTE " bound_verified=0 irq=0\r\n",
             kind,channel.generation,t->source_generation,t->controller_calls[kind],r[0],r[1],r[2],r[3],r[4],r[5],r[6],t->controller_used[kind],
             (unsigned long long)t->controller_max_age[kind],(unsigned long long)t->controller_max_span[kind]);
         for(unsigned slot=0;slot<t->controller_used[kind];slot++)controller_clock_point(kind,slot,&t->controller_sample[kind][slot]);

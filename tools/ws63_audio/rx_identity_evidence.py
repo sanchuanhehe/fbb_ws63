@@ -131,13 +131,14 @@ def rx_identity_observation(data, generation, epoch, role, wire):
         uninterpreted=['SED76 semantic meaning', 'future clock error/rate bound'], full_acceptance=False)
 
 
-def rx_task_window_observation(data,generation,epoch,role,wire):
+def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0):
     """Conditional offset-only TCXO windows for accepted G delivery targets.
 
     Each sample has a fresh, actually captured reference and TCXO bracket.
     This independently verifies arithmetic and ownership, never the unknown
     oscillator/association bounds or actual execution of the delivery target.
     """
+    if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
     identity=rx_identity_observation(data,generation,epoch,role,wire)
     fields={
         'RX_TASK_CAPTURE':'slot generation epoch result before_us after_us local_tick remote remote_fine irq',
@@ -153,13 +154,25 @@ def rx_task_window_observation(data,generation,epoch,role,wire):
         checks['four_unique_records'] &= (len(rows)==data.count(b'[AUDIOPCM] '+tag.encode()+b' ')==4 and
             all(r is not None for r in rows) and [r['slot'] for r in rows]==list(range(4)))
         records[tag]=rows
+    if clock_provider:
+        from controller_clock_evidence import _records,STAMP,stamp_match,observation
+        try:stamps=_records(data,'RX_CONTROLLER_CLOCK',STAMP)
+        except ValueError:stamps=[]
+        records['RX_CONTROLLER_CLOCK']=stamps
+        checks['four_owned_controller_stamps']=len(stamps)==4 and [s['slot'] for s in stamps]==list(range(4))
+        controller=observation(data,2)
+        checks['controller_query_scope']=bool(controller['observation_pass'] and
+            controller['scopes'][1]['parent']==generation and controller['scopes'][1]['usable']>=len(stamps))
+        sm={s['slot']:s for s in stamps}
     if checks['owned_identity'] and checks['four_unique_records']:
         owned=projection=model=windows=True
         for c,r,w,i in zip(*(records[k] for k in fields),identity['records']['RX_IDENTITY']):
             owned &= (all(x['generation']==generation and x['epoch']==epoch and x['irq']==0 for x in (c,r,w)) and
                 c['result']==w['result']==0 and r['owner']==generation and r['role']==role and
                 0<r['sequence']<2**32 and 0<=r['event']<65536 and 0<r['interval']<65536 and
-                0<w['host_us']<=c['before_us']<=c['after_us']<2**64 and c['after_us']-c['before_us']<=1000 and
+                0<c['before_us']<=c['after_us']<2**64 and c['after_us']-c['before_us']<=1000 and
+                (stamp_match(sm.get(c['slot']),c,r,generation,i['source_generation'],epoch,1) and
+                 0<w['host_us']<=sm[c['slot']]['now_us'] if clock_provider else 0<w['host_us']<=c['before_us']) and
                 0<r['observed_us']<=c['before_us'] and c['after_us']-r['observed_us']<=100000)
             model &= (w['horizon_us']==1000000 and w['rate_ppm']==w['association_us']==w['bound_verified']==0 and
                 w['read_us']==1 and w.get('model')=='offset-only')
@@ -176,6 +189,8 @@ def rx_task_window_observation(data,generation,epoch,role,wire):
                 projection=windows=False;samples.append(dict(slot=w['slot'],error=str(error)))
         checks.update(fresh_capture_ownership=owned,exact_radio_projection=projection,
             explicit_conditional_model=model,exact_target_window=windows)
-    return dict(scope='four owned accepted-G-target to TCXO conditional windows; NOT verified physical error bounds, A/R execution, calibrated latency or AUTO',
+    result=dict(scope='four owned accepted-G-target to TCXO conditional windows; NOT verified physical error bounds, A/R execution, calibrated latency or AUTO',
         observation_pass=all(checks.values()),checks=checks,records=records,samples=samples,
         physical_bound_verified=False,full_acceptance=False)
+    if clock_provider:result['controller_clock_provider_version']=clock_provider
+    return result

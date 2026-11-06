@@ -1,3 +1,13 @@
+2026-11-06 Controller clock接管软件候选：默认OFF --pcm-controller-clock-use，
+capture2/provider1；TX/RX投影只取准入的原生副本，失败不fallback，初始origin/构造和
+2次诊断仍旧入口。异步pair早于生成/Host的语义独立版本化，保留实际choice/RX身份的
+来源stamp；旧判据、r1/2ms、源轴/播放/credit均不改。242/243 ASan/UBSan、工具141、
+两ON和两USE-OFF观测SDK通过，OFF签名逐字节等于7b观测固件，263份C/H同源；旧4轮
+PHY及CC观测重放不变。SRAM152121B(+576元数据)，OPEN2720/构造2880不变，非全栈界。
+未烧录，设备仍7b G301/T305正常静止；详controller-clock-provider.md。接续正式两角色
+下交/回调/消费/偏差及资源，不把副本可用当PCM通过。再源/组相位/Host等待/RX、可靠
+预算/AUTO正常更新回退、多SDU/恢复安全SLE长测；M0～M5、stereo5ms/30ms ACTIVE。
+
 2026-11-06 7b6049de原生clock副本观测两角色完成：TX24008/RX23891查询均可用，
 成功查询max age TX6064/RX1687us、span14us，非所有ISR或物理界。T301旧CLOCK_SAMPLE6，
 前4同票据副本可用但未接管、未救回；SELECT0不关闭历史组/相位问题。正式23841/消费

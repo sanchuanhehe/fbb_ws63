@@ -22,6 +22,10 @@ typedef struct {
     audio_iob_collect_window choice;
     uint64_t observed_us,current_counter;
     uint32_t ticket,stream_generation;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+    ws63_controller_clock_trace controller;
+    audio_result controller_result;
+#endif
 } ws63_service_timing_sample;
 enum { WS63_REJECT_GROUP=0,WS63_REJECT_CLOCK=1,WS63_REJECT_SELECT=2,WS63_REJECT_PUBLISH=3 };
 enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE,

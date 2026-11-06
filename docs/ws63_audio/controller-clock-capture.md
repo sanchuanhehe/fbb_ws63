@@ -214,3 +214,9 @@ Host各阶段记录size8192、报告时已见peak3400、overflow0；不是所有
 建链/构造保护及诊断原路径；异步before/after在该新版本中显式解释，旧解析器判据不变。
 不移动源/r1，不凭本轮max给业务planner签发已验证时延预算；随后继续源/组身份、Host
 等待和原生RX独立问题及正常协议更新/回退。此处仅建立了值得进入下一候选的硬件覆盖证据。
+
+## 独立接管版本
+
+默认OFF的capture2/provider1实现及软件边界见[controller-clock-provider.md](controller-clock-provider.md)。
+它才使TX/RX实际使用副本，明确拒绝旧Host latch fallback；本文件capture1/execute0
+的原始观测、失败与固件结果不改写，不能据接管软件测试追认上轮已救回SDU。

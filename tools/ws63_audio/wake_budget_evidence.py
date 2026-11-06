@@ -552,7 +552,7 @@ def r1_failure_observation(data,parent,stream):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False):
+def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0):
     """Join exact source tickets and deadline tokens on ONE serialized Host.
 
     Separate from the historical observer/verdict. Intersections are LOCAL
@@ -561,7 +561,7 @@ def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_bud
     """
     from service_timing_evidence import service_timing_observation
     from tx_acceptance_evidence import acceptance_observation
-    service=service_timing_observation(data,generation,stream,epoch,role,wire,source_budget)
+    service=service_timing_observation(data,generation,stream,epoch,role,wire,source_budget,clock_provider)
     wake=wake_observation(data,stream)
     acceptance=acceptance_observation(data,generation,stream,1440)
     checks=dict(wake_integrity=wake['observation_pass'],acceptance_integrity=acceptance['observation_pass'],
@@ -815,10 +815,12 @@ def clock_failure_observation(data,generation,stream,rejections,revision):
         exercised=any(s['captured'] for s in samples),full_acceptance=False)
 
 
-def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0,clock_policy=0):
+def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0,clock_policy=0,clock_provider=0):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
     if type(revision) is not int or revision not in (0,1):raise ValueError('explicit TX rejection semantics revision required')
+    if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit Controller clock provider revision0/1 required')
+    if clock_provider and (revision!=1 or clock_policy):raise ValueError('Controller provider requires rejection1 and no continuation policy')
     if type(capture_revision) is not int or capture_revision not in (0,1,2,3):raise ValueError('explicit clock capture revision required')
     if capture_revision and revision!=1:raise ValueError('clock capture requires TX rejection semantics1')
     if type(clock_policy) is not int or clock_policy not in (0,1,2) or (clock_policy,capture_revision) not in ((0,0),(0,1),(1,2),(2,3)):raise ValueError('declared clock policy/capture pair mismatch')
@@ -897,6 +899,24 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
     policy=clock_policy_observation(data,generation,stream,policy_scope,clock_policy)
     checks['clock_policy_consistent']=policy['observation_pass']
     if clock_policy:records['clock_policy']=policy
+    if clock_provider:
+        from controller_clock_evidence import observation,stamp_match
+        controller=observation(data,2);consistent=controller['observation_pass']
+        cm={v['slot']:v for v in records.get('captures',[])};rm={v['slot']:v for v in records.get('references',[])}
+        points={v['slot']:v for v in controller['points'] if v['kind']==2}
+        consistent &= set(points)=={v['slot'] for v in records.get('rejections',[]) if v['stage']>=1}
+        for v in records.get('rejections',[]):
+            if v['stage']==0:continue
+            p=points.get(v['slot'])
+            consistent &= bool(p and p['parent']==generation and p['generation']==stream and p['ticket']==v['ticket'] and p['now_us']<=v['observed_us'])
+            if not p:continue
+            if v['stage']==1:consistent &= p['result']==v['raw_result'] and p['valid']==0
+            else:
+                c=cm.get(v['slot']);r=rm.get(v['slot'])
+                consistent &= bool(c and r and stamp_match(dict(p,token=p['ticket'],kind=0),
+                    dict(c,local_tick=c['local']),r,generation,stream,v['ticket'],0))
+        checks['controller_provider_failures_accounted']=bool(consistent)
+        records['controller_clock_provider']=controller
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
         semantics_revision=revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)
@@ -928,7 +948,7 @@ def main():
             if not stream or stream['parent']!=child['generation'] or stream['irq']:
                 raise ValueError('missing exact native/source owner')
             boards[serial]=dict(runtime_budget_observation(data,child['generation'],stream['generation'],
-                child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False)),provenance=provenance)
+                child['epoch'],role,bytes.fromhex(observed['wire']),b.get('pcm_source_budget_experiment',False),b.get('pcm_controller_clock_provider_version',0)),provenance=provenance)
             if b.get('pcm_stop_admission_version',0) in (1,2):
                 from service_timing_evidence import receive_admission_observation
                 admission=receive_admission_observation(data,child['generation'],revision=b['pcm_stop_admission_version'])

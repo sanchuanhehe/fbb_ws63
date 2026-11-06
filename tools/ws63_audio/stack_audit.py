@@ -293,7 +293,7 @@ def clock_path(rows,path):
     return result
 
 
-def service_timing_paths(rows,source_budget=False):
+def service_timing_paths(rows,source_budget=False,clock_provider=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
         'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -317,6 +317,11 @@ def service_timing_paths(rows,source_budget=False):
             'audio_radio_task_project','audio_radio_unproject'],
         source_phase_periodic=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',
             'audio_iob_periodic_measure'])
+    if clock_provider:
+        paths['tx_collection_capture']=['ws63_service_channel_submit_origin','ws63_service_timing_submit',
+            'controller_observe','ws63_native_llcp_controller_clock']
+        paths['rx_timed_capture']=['rx','receive_identity','ws63_service_timing_project',
+            'controller_observe','ws63_native_llcp_controller_clock']
     return {name:path_evidence(rows,clock_path(rows,path)) for name,path in paths.items()}
 
 
@@ -449,6 +454,10 @@ def audit(build, out):
             'reference_projection':base+['audio_radio_unproject'],
             'publication_latch_frontier':['native_start_admit','ws63_native_clock_latch'],
         }.items()}
+    provider_rows=[r for r in rows if r['name'] in ('ws63_service_timing_submit','ws63_service_timing_project')]
+    clock_provider=len(provider_rows)==2 and all(
+        any(e['symbol']=='controller_observe' for e in r['edges']) and
+        not any(e['symbol'].startswith('ws63_native_llcp_task_clock') for e in r['edges']) for r in provider_rows)
     if 'receive_identity' in available:
         # Both arithmetic and clock conversion execute below the same RX
         # callback, but sequentially. Unknown native/indirect dispatch remains
@@ -458,11 +467,11 @@ def audit(build, out):
             'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
             'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
             'deferred_report':['radio_report_if_quiet','rx_identity_report'],
-            'rx_task_capture':['rx','receive_identity']+timing+['ws63_native_llcp_task_clock','ws63_native_clock_latch'],
+            'rx_task_capture':['rx','receive_identity']+timing+(['controller_observe','ws63_native_llcp_controller_clock'] if clock_provider else ['ws63_native_llcp_task_clock','ws63_native_clock_latch']),
             'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
     if 'ws63_service_timing_project' in available:
-        report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available)
+        report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider)
     if 'ws63_native_llcp_controller_clock' in available:
         report['controller_clock_paths']={name:path_evidence(rows,path) for name,path in {
             'tx_observation':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -472,7 +481,7 @@ def audit(build, out):
             'native_isr_copy':['gle_isr','__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observed'],
             'native_isr_original_rom':['gle_isr','__wrap_dts_gle_read_cur_clock','dts_gle_read_cur_clock'],
         }.items()}
-        report['controller_clock_scope']='diagnostic copies only; Host and ISR are separate stacks; ROM/IRQ/context and all other callees remain outside selected frontiers'
+        report['controller_clock_scope']=('TX/RX native clock provider; ' if clock_provider else 'diagnostic copies only; ')+ 'Host and ISR are separate stacks; ROM/IRQ/context and all other callees remain outside selected frontiers'
     if 'source_host_enter' in available:
         # The callback, entry clock, return clock and quiet report are
         # sequential; never add their stacks into a fictitious peak. Native

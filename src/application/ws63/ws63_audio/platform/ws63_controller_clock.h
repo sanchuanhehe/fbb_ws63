@@ -2,6 +2,13 @@
 #define WS63_CONTROLLER_CLOCK_H
 #include "audio_radio_time.h"
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+#define WS63_CONTROLLER_CLOCK_TEXT "2"
+#define WS63_CONTROLLER_CLOCK_EXECUTE "1"
+#else
+#define WS63_CONTROLLER_CLOCK_TEXT "1"
+#define WS63_CONTROLLER_CLOCK_EXECUTE "0"
+#endif
 /* Pinned native gle_isr's one existing clock call. Final-ELF audit must verify
  * the return offset, ROM callee and wrapper. No other caller supplies samples. */
 #define WS63_CONTROLLER_CLOCK_RETURN_OFFSET 24u
@@ -26,5 +33,8 @@ void ws63_native_llcp_clock_observed(uint32_t,uint64_t,uint64_t);
 audio_result ws63_native_llcp_controller_clock(uint16_t,uint32_t,
     audio_radio_task_sample *,ws63_controller_clock_trace *);
 uint32_t __wrap_dts_gle_read_cur_clock(void);
+#endif
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) && !defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE)
+#error "Controller clock provider requires the pinned capture and owned metadata"
 #endif
 #endif

@@ -135,7 +135,7 @@ def main():
                     'pcm1440':pcm1440_observation(boot_data,role,format_contract(b)),
                     'layered_pcm':layered_pcm_observation(boot_data,role)}
                 if b.get('pcm_service_timing_experiment') is True:
-                    boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role,b.get('pcm_source_budget_experiment',False))
+                    boards[serial]['failed_capture']['service_timing']=failed_service_timing_observation(boot_data,role,b.get('pcm_source_budget_experiment',False),b.get('pcm_controller_clock_provider_version',0))
         boards[serial]['storage']=storage
         if b.get('pcm_native_rx_flow_observation') is True and boot_data is not None:
             boards[serial]['native_rx_flow']=dict(native_rx_flow_observation(boot_data),selection=selection)
@@ -160,7 +160,7 @@ def main():
                 if b.get('pcm_rx_task_window_audit') is True:
                     wire=boards[serial].get('wire')
                     if wire:
-                        boards[serial]['rx_task_window']=dict(rx_task_window_observation(boot_data or b'',child['generation'],child['epoch'],role,bytes.fromhex(wire)),selection=selection)
+                        boards[serial]['rx_task_window']=dict(rx_task_window_observation(boot_data or b'',child['generation'],child['epoch'],role,bytes.fromhex(wire),b.get('pcm_controller_clock_provider_version',0)),selection=selection)
                     else:boards[serial]['rx_task_window']={'observation_pass':False,'error':'no owned accepted wire','full_acceptance':False}
                 if b.get('pcm_source_credit_audit') is True:
                     scope=_row(boot_data or b'','TX_STARTUP_SCOPE','parent generation count irq','PCM')
@@ -179,12 +179,12 @@ def main():
                     wire=boards[serial].get('wire')
                     if stream and stream['parent']==child['generation'] and stream['irq']==0 and wire:
                         boards[serial]['service_timing']=dict(service_timing_observation(boot_data or b'',
-                            child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire),b.get('pcm_source_budget_experiment',False)),selection=selection)
+                            child['generation'],stream['generation'],child['epoch'],role,bytes.fromhex(wire),b.get('pcm_source_budget_experiment',False),b.get('pcm_controller_clock_provider_version',0)),selection=selection)
                         if b.get('pcm_wake_budget_audit') is True:
                             boards[serial]['wake_budget']=dict(wake_observation(boot_data or b'',stream['generation']),selection=selection)
                             boards[serial]['service_rejections']=dict(rejection_observation(boot_data or b'',child['generation'],
                                 stream['generation'],role,bytes.fromhex(wire),b.get('pcm_tx_rejection_semantics_version',0),
-                                b.get('pcm_clock_failure_capture_version',0),b.get('pcm_clock_deadline_policy_version',0)),selection=selection)
+                                b.get('pcm_clock_failure_capture_version',0),b.get('pcm_clock_deadline_policy_version',0),b.get('pcm_controller_clock_provider_version',0)),selection=selection)
                     else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
             else:
                 for flag,key in (('pcm_tx_counter_window_audit','native_tx_counter'),('pcm_tx_origin_audit','native_tx_origin'),('pcm_source_credit_audit','source_credit'),('pcm_radio_task_clock_audit','radio_task_clock'),('pcm_rx_identity_audit','rx_identity'),('pcm_rx_task_window_audit','rx_task_window')):

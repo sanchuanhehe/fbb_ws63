@@ -162,6 +162,9 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         p->task_result=p->window_result=timed;
         p->task_clock=s->timing.clock;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+        p->controller=s->timing.controller.trace;p->controller_result=s->timing.controller.result;
+#endif
         if(timed==AUDIO_OK)p->task_window=s->timing.projected;
 #else
         const audio_radio_task_limits limits={1000000u,0,0,1};

@@ -1381,3 +1381,9 @@ Host与ISR相加或当TCXO/厂商分发/异常/上下文完整上界。新缓存
 2026-11-06 7b6049de原生clock副本硬件两映射：四端阶段Host size8192、已报告peak3400、
 overflow0。ISR成本/栈与ROM完整峰值未测，不能当完整≤7KiB证明。223个source job超
 旧3ms，callback另有4455us有限max，仍无可用WCET上界；详controller-clock-capture.md。
+
+2026-11-06 Controller clock provider v1软件：两ON静态SRAM输入152121/RW152093B，
+比7b观测增加576B保留样本来源元数据，非SRAM code/RO200154/200276B。OPEN2720/
+构造2880不变；实际新数据源路径TX取钟368/RX取钟528/RX投影512B，原生复制112B。
+旧task-clock路径仅用于origin/保护/诊断，不能用于估算新TX/RX。未知跳板/ROM/IRQ上下文
+继续保留，不机械累加Host和ISR或将有限max当上界；详controller-clock-provider.md。

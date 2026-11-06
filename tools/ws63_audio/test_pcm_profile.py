@@ -32,6 +32,18 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_controller_provider_requires_capture2_and_rejection1(self):
+        from test_wake_budget_evidence import selected_build
+        b=dict(selected_build(),pcm_tx_rejection_semantics_version=1,pcm_controller_clock_capture_version=2,
+            pcm_controller_clock_provider_version=1)
+        self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        for change in ({'pcm_controller_clock_capture_version':1},{'pcm_controller_clock_provider_version':0},
+            {'pcm_controller_clock_provider_version':True},{'pcm_controller_clock_provider_version':2},
+            {'pcm_controller_clock_provider_version':None},{'pcm_tx_rejection_semantics_version':0}):
+            bad=dict(b,**change)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+        with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,pcm_controller_clock_capture_version=1,pcm_controller_clock_provider_version=0)})
+
     def test_controller_clock_capture_requires_paired_typed_diagnostic_scope(self):
         from test_wake_budget_evidence import selected_build
         old=selected_build();new=dict(old,pcm_controller_clock_capture_version=1)

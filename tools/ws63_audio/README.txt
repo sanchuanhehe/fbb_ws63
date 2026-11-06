@@ -1,3 +1,23 @@
+Controller native-clock TX/RX provider (default OFF, capture2/provider1)
+--------------------------------------------------------------------
+build_audio.py --pcm-controller-clock-use requires --pcm-controller-clock-capture.
+Use only the admitted native pair for TX/RX projections; a cache miss, changed
+reference or stale age fails without Host-latch fallback. Origin/constructor
+and the two diagnostic control samples retain their old boundaries. The wire,
+r1,2ms grace, sink, payload/pools/credit and AUTO proofs remain unchanged.
+CONTROLLER_CLOCK_SCOPE version2 execute1 means clock use ONLY, not AUTO or
+physical-bound verification. New retained SERVICE_T_CONTROLLER/RX_CONTROLLER_CLOCK
+stamps link the actual async pair to each choice/RX identity. Old checks remain
+strict for legacy task brackets; new provider interpretation requires matching
+manifest versions and exact owner/reference/query stamps. No implicit fallback.
+controller_clock_evidence.py BUILD --build --provider --output NEW.json audits
+actual selected call sites; RUN --provider --output NEW.json validates metadata.
+Existing phy_evidence/wake_budget_evidence read the explicit provider revision.
+Python3/FP105, model/SDK/serial dependencies are unchanged. Offline tools/models
+DO NOT operate devices; serial_flash DOES flash/reset, control_campaign DOES
+reset/run/capture. Do not overwrite evidence outputs. Details and limits:
+docs/ws63_audio/controller-clock-provider.md.
+
 Controller native-clock paired observation (default OFF, capture1, execute=0)
 -------------------------------------------------------------------------
 build_audio.py --pcm-controller-clock-capture requires service-timing and

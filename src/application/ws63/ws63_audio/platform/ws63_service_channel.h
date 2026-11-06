@@ -68,6 +68,10 @@ typedef struct {
     audio_radio_task_window task_window;
     uint64_t host_observed_us;
     audio_result task_result,window_result;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+    ws63_controller_clock_trace controller;
+    audio_result controller_result;
+#endif
 } ws63_rx_identity_sample;
 typedef struct {
     /* Native-owner lifetime; sample retains its OWN OPEN and stream identity.

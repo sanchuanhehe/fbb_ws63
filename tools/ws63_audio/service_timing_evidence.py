@@ -264,7 +264,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -288,7 +288,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if type(source_budget) is not bool or type(projected_context) is not bool or type(receive_budget) is not bool or type(clock_capture) is not bool or type(clock_deadline) is not bool:
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider)):
         raise ValueError('explicit source budget/projection selections required')
     if clock_deadline and not clock_capture:raise ValueError('deadline audit requires owned capture path')
     if clock_capture:required.update(
@@ -309,6 +309,10 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         opposite_rx_deadline='plan_source_phase audio_iob_collect_next_receive',
         actual_phase_solver='plan_source_phase audio_iob_source_phase_measure',
         same_capture_projection='audio_iob_collect_next_receive audio_radio_task_project')
+    if clock_provider:required.update(actual_clock='ws63_service_timing_submit controller_observe',
+        rx_actual_clock='ws63_service_timing_project controller_observe',
+        native_clock_copy='controller_observe ws63_native_llcp_controller_clock',
+        retained_origin_clock='ws63_service_timing_origin ws63_native_llcp_task_clock')
     checks={k:edge(*v.split()) for k,v in required.items()}
     rom_edges={}
     if clock_deadline:
@@ -386,7 +390,7 @@ def _rows(data,tag):
     return rows
 
 
-def failed_service_timing_observation(data,role,source_budget=False):
+def failed_service_timing_observation(data,role,source_budget=False,clock_provider=0):
     """Retain partial witnesses in a failed boot; never authorize normal life."""
     ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role irq','CTRL')
     stream=_row(data,'TX_STARTUP_SCOPE','parent generation count irq','PCM')
@@ -395,19 +399,20 @@ def failed_service_timing_observation(data,role,source_budget=False):
     if not ready or not stream or not wire or type(role) is not int or role not in (0,1) or \
         ready['role']!=role or ready['generation']!=stream['parent'] or ready['irq']!=0 or stream['irq']!=0:
         return dict(observation_pass=False,error='no unique owned failed-epoch service transaction',full_acceptance=False)
-    result=service_timing_observation(data,ready['generation'],stream['generation'],ready['epoch'],role,bytes.fromhex(wire[1].decode()),source_budget)
+    result=service_timing_observation(data,ready['generation'],stream['generation'],ready['epoch'],role,bytes.fromhex(wire[1].decode()),source_budget,clock_provider)
     result.update(scope='FAILED reset epoch partial diagnostics; '+result['scope'],normal_lifetime_accepted=False)
     return result
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
         raise ValueError('explicit normal native/stream/OPEN owners, role and accepted IND required')
+    if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
     a=acceptance_observation(data,generation,stream,1440)
     counter=native_tx_counter_observation(data,1,generation,stream)
-    rx=rx_task_window_observation(data,generation,epoch,role,wire)
+    rx=rx_task_window_observation(data,generation,epoch,role,wire,clock_provider)
     s=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation version anchor_us reference_us phase_us setup_us grace_us attempts accepted rejected rx_mapped clock_errors origins origin_valid samples bound_verified irq','PCM')
     r1=_row(data,'RX_R1_SCOPE','generation source_generation epoch held dispatches late incomplete rejected_late clock_errors backwards samples irq','PCM')
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
@@ -424,10 +429,16 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         'r1_matches_rx_target':False,'formal_callback_after_host_dispatch':False}
     phase_budget=None
     if source_budget:checks['source_phase_budget']=False
+    if clock_provider:checks['owned_controller_choices']=False
     records={};samples=[];errors=[]
     try:
         records={tag:_rows(data,tag) for tag in FIELDS}
         maps={tag:{(r['kind'],r['slot']):r for r in records[tag]} for tag in ('SERVICE_T_CAPTURE','SERVICE_T_REFERENCE','SERVICE_T_WINDOW')}
+        if clock_provider:
+            from controller_clock_evidence import _records,STAMP,stamp_match
+            stamps=_records(data,'SERVICE_T_CONTROLLER',STAMP);records['SERVICE_T_CONTROLLER']=stamps
+            checks['owned_controller_choices']=len(stamps)==4 and [s['slot'] for s in stamps]==list(range(4))
+            sm={s['slot']:s for s in stamps}
         keys={(1,0)}|{(0,i) for i in range(4)}
         checks['five_unique_clock_points']=all(len(records[t])==5 and set(m)==keys for t,m in maps.items())
         collect={r['ticket']:r for r in records['TX_COLLECT']}
@@ -450,6 +461,11 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                     w['earliest_us']==point['earliest_us'] and w['latest_us']==point['latest_us'] and
                     w['after_us']==opening and w['through_us']==through and 0<opening<through)
                 if key[0]==0:
+                    if clock_provider:
+                        stamp=sm.get(key[1])
+                        checks['owned_controller_choices'] &= bool(stamp_match(stamp,
+                            dict(c,local_tick=c['local']),r,generation,stream,c['ticket'],0) and
+                            stamp['now_us']<=c['observed_us'])
                     t=collect.get(c['ticket']);accepted=accepts.get(c['ticket']);native=startup.get(c['ticket'])
                     publication &= bool(t and accepted and native and t['generation']==generation and t['source_generation']==stream and
                         t['slot']==c['slot'] and t['targeted']==t['valid']==1 and t['irq']==0 and

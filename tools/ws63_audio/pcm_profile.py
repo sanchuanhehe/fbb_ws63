@@ -159,9 +159,13 @@ def campaign_profile(expected,peer_reset=False):
         (clock_policy[0],capture[0]) not in ((0,0),(0,1),(1,2),(2,3))):
         raise ValueError('clock policy/capture pair requires0/legacy,1/2 or2/3')
     controller=[b.get('pcm_controller_clock_capture_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in controller) or len(set(controller))!=1 or
+    provider=[b.get('pcm_controller_clock_provider_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1,2) for v in controller) or len(set(controller))!=1 or
         controller[0] and (clock_policy[0] or not all(b.get('pcm_service_timing_experiment') is True for b in expected.values()))):
         raise ValueError('matching typed Controller clock observations require service timing and exclude continuation')
+    if (any(type(v) is not int or v not in (0,1) for v in provider) or len(set(provider))!=1 or
+        (controller[0],provider[0]) not in ((0,0),(1,0),(2,1)) or provider[0] and tx_reason[0]!=1):
+        raise ValueError('Controller capture/provider revisions require0/0,1/0 or2/1')
     receive=[b.get('pcm_receive_budget_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in receive) or len(set(receive))!=1:
         raise ValueError('matching explicit receive budget revisions required')

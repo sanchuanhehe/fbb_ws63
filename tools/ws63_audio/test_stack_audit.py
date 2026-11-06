@@ -5,6 +5,25 @@ from stack_audit import adjustment, analyze_function, functions, instructions, m
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_provider_clock_frontiers_follow_the_actual_copy_calls(self):
+        names=['ws63_service_channel_submit_origin','ws63_service_timing_submit','controller_observe',
+            'ws63_native_llcp_controller_clock','rx','receive_identity','ws63_service_timing_project']
+        frames=dict(zip(names,(80,160,32,96,128,240,32)))
+        addresses={n:0x100+i*0x100 for i,n in enumerate(names)}
+        links={names[0]:names[1],names[1]:names[2],names[2]:names[3],names[4]:names[5],names[5]:names[6],names[6]:names[2]}
+        rows=[]
+        for n in names:
+            a=addresses[n];code=[(a,'push',f'{{ra}},-{frames[n]}')]
+            if n in links:code.append((a+2,'jal',f'ra,{addresses[links[n]]:x} <{links[n]}>'))
+            code.append((a+6,'popret',f'{{ra}},{frames[n]}'))
+            rows.append(analyze_function(dict(name=n,address=a,size=32),code,set(addresses.values())))
+        p=service_timing_paths(rows,False,True)
+        self.assertEqual(p['tx_collection_capture']['selected_path_reservation'],368)
+        self.assertEqual(p['rx_timed_capture']['selected_path_reservation'],528)
+        self.assertTrue(p['tx_collection_capture']['all_edges_present'])
+        broken=[dict(r,edges=[]) if r['name']==names[2] else r for r in rows]
+        self.assertFalse(service_timing_paths(broken,False,True)['tx_collection_capture']['all_edges_present'])
+
     def test_leaf_epilogue_does_not_cancel_entry_reservation(self):
         leaf=analyze_function(dict(name='leaf',address=0x100,size=16),
             [(0x100,'push','{ra},-16'),(0x102,'addi','sp,sp,-32'),(0x106,'lw','a0,0(a1)'),
