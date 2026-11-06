@@ -248,6 +248,81 @@ def schedule_observation(data,layout):
         errors=errors,failure_exercised=bool(samples),physical_bound_verified=False,full_acceptance=False)
 
 
+def _selected_phase(events,until,begin,end,layout):
+    """Only validated pre-switch records; no extrapolation before the ring."""
+    if not 0<begin<=end<=until:return dict(association='UNKNOWN',reason='unordered/unavailable local bracket',intervals=[])
+    intervals=[]
+    for i,event in enumerate(events):
+        next_stamp=events[i+1]['observed_us'] if i+1<len(events) else until
+        lo=max(begin,event['observed_us']);hi=min(end,next_stamp)
+        if hi>lo:
+            intervals.append(dict(begin_us=lo,end_us=hi,between_stamps_us=hi-lo,
+                selected_tid=event['new'],selected_priority=event['new_priority'],
+                selected_entry=symbolize(layout,event['new_entry']) if event['flags']&2 else None))
+    measured=sum(v['between_stamps_us'] for v in intervals)
+    if measured>end-begin:raise ValueError('overlapping selected intervals')
+    missing=end-begin-measured
+    return dict(association='FULL' if not missing else 'PARTIAL' if measured else 'UNKNOWN',
+        reason='pre-switch selection includes IRQ/context/observer cost; never pure CPU or wake cause',
+        begin_us=begin,end_us=end,elapsed_us=end-begin,covered_us=measured,unobserved_us=missing,intervals=intervals)
+
+
+def relay_schedule_observation(data,layout,schedule):
+    """Join validated local phase brackets to the SAME frozen failure ring.
+
+    Named windows overlap; do not sum them into a latency budget. A wait-return
+    stamp is inside wait() before IRQ restore, not its actual caller return.
+    """
+    from relay_budget_evidence import relay_budget_observation
+    scope=_row(data,'R1_FAILURE_SCOPE','version parent generation samples irq','PCM')
+    checks=dict(schedule=schedule.get('observation_pass') is True,owners=False,records=False)
+    samples=[];errors=[]
+    try:
+        if not scope:raise ValueError('owned R1 scope required')
+        failure=r1_failure_observation(data,scope['parent'],scope['generation'])
+        relay=relay_budget_observation(data,scope['parent'],scope['generation'])
+        checks['owners']=failure['observation_pass'] and relay['observation_pass']
+        if not checks['owners'] or not checks['schedule']:raise ValueError('unverified R1/relay/schedule input')
+        fs=failure['records']['failures'];hs=failure['records']['hosts'];ts=failure['records']['timers']
+        rh=relay['records']['hosts'];rt=relay['records']['timers'];ss=schedule['samples']
+        frozen=rows(data,'SCHEDULE_FROZEN','handle parent generation epoch ordinal installation seen count active due_us observed_us begin_us end_us irq')
+        if not len(fs)==len(hs)==len(ts)==len(rh)==len(rt)==len(ss)==len(frozen)==scope['samples']:
+            raise ValueError('phase/ring set mismatch')
+        for f,h,t,w,n,sw,fr in zip(fs,hs,ts,rh,rt,ss,frozen):
+            if not (f['slot']==h['slot']==t['slot']==w['slot']==n['slot']==sw['slot'] and
+                sw['group']==f['group'] and fr['handle']==sw['handle'] and
+                all(fr[k]==f[k] for k in ('parent','generation','epoch','ordinal')) and
+                h['post']==w['post'] and fr['due_us']==f['due_us'] and fr['observed_us']==f['observed_us']):
+                raise ValueError('wrong phase/ring owner or post')
+            exact=bool(t['result']==0 and t['generation']==t['fire_generation']==f['generation']==n['generation'] and
+                t['token']==t['fire_token']==n['token']==n['fire_token'] and t['token']>0 and
+                t['due_us']==t['fire_due_us']==f['due_us'] and t['fire_us']>=f['due_us'])
+            running=h['result']==0 and h['running']==1 and h['post']>0
+            def partition(begin,end,qualified):
+                return _selected_phase(sw['records'],fr['begin_us'],begin,end,layout) if qualified else dict(
+                    association='UNKNOWN',reason='no exact timer/current post or ordered wait bracket; no nearest-time substitution',intervals=[])
+            queued=running and 0<h['enqueue_begin_us']<=h['host_enter_us']<=f['observed_us']
+            waited=queued and w['wait_sequence']>0 and 0<w['wait_begin_us']<=w['wait_return_us']<=h['enqueue_begin_us']
+            notify=exact and 0<t['fire_us']<=n['notify_begin_us']<=n['notify_return_us']<=f['observed_us']
+            same_wait=waited and notify and w['wait_begin_us']<=t['fire_us']<=n['notify_return_us']<=w['wait_return_us']
+            windows=dict(
+                target_to_fire=partition(f['due_us'],t['fire_us'],exact),
+                fire_to_enqueue=partition(t['fire_us'],h['enqueue_begin_us'],exact and queued),
+                fire_to_notify_return=partition(t['fire_us'],n['notify_return_us'],notify),
+                notify_return_to_wait_sample=partition(n['notify_return_us'],w['wait_return_us'],same_wait),
+                wait_sample_to_enqueue=partition(w['wait_return_us'],h['enqueue_begin_us'],waited),
+                enqueue_to_host=partition(h['enqueue_begin_us'],h['host_enter_us'],queued),
+                host_to_failure=partition(h['host_enter_us'],f['observed_us'],running))
+            samples.append(dict(slot=f['slot'],group=f['group'],post=h['post'],exact_due_firing=exact,
+                wait_result=w['wait_result'],wait_sequence=w['wait_sequence'],phases=windows,
+                overlapping_windows_not_additive=True,wake_causality_proven=False,pure_cpu=False))
+        checks['records']=True
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(version=1,scope='same frozen ring/local TCXO phase intersections, including IRQ/context/observer cost; wait stamp precedes actual API return',
+        checks=checks,samples=samples,errors=errors,observation_pass=all(checks.values()) and not errors,
+        failure_exercised=bool(samples),physical_bound_verified=False,full_acceptance=False)
+
+
 def main():
     from secure_pcm_evidence import campaign_child_epoch
     from pcm_profile import campaign_profile
@@ -267,6 +342,9 @@ def main():
                 schedule=schedule_observation(data,layout)
                 boards[serial]['schedule']=schedule
                 boards[serial]['observation_pass'] &= schedule['observation_pass']
+                phases=relay_schedule_observation(data,layout,schedule)
+                boards[serial]['relay_schedule']=phases
+                boards[serial]['observation_pass'] &= phases['observation_pass']
         result=dict(boards=boards,campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             observation_pass=all(v['observation_pass'] for v in boards.values()),full_acceptance=False)

@@ -2233,3 +2233,10 @@ e3a9ad80完成两映射有限硬件验证：新增检查165214 checks/4187 runs�
 不把共享event当同通知因果，不盲改优先级、缓存或r1。候选默认OFF，OFF仍字节等价旧版；
 Host/物理时钟可靠上界UNKNOWN，AUTO及正常生效、安全/SLE/恢复/长测不提前完成。
 细节/所有正负指标及原始哈希见control-delivery-checkpoints.md与硬件索引。
+
+2026-11-06 接续46429425：复用既有16项schedule ring到当前60s/control_due1候选，
+不重建观测器、不重烧旧3s固件、不改优先级/无线/r1/2ms/缓存。离线kernel工具按同一
+冻结R1 owner/post/token将采样窗裁切到被选task区间，保留PARTIAL/UNKNOWN，wait采样
+仍在IRQ restore前，TIMEOUT不证明通知丢失。named windows重叠不可相加，不是CPU/
+唤醒因果。262/263模型、251工具、2SDK及旧真实轨迹重放通过，尚未新硬件执行。
+配置/ABI/静态分账/复现见relay-phase-trace.md和relay-schedule-evidence-20261106-r1。

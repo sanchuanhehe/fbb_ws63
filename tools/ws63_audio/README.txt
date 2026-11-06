@@ -3665,3 +3665,27 @@ Models use real endpoint/core and modeled session/device timing; they do not
 prove RF or deadlines. Builds/analysis do not operate devices. Authorized
 serial_flash/control_campaign remain the separate reset/program/run steps.
 See docs/ws63_audio/control-delivery-checkpoints.md for basis and evidence.
+
+Relay phase intersections in the existing scheduler trace (analysis v1)
+--------------------------------------------------------------------
+Reuse --pcm-schedule-trace on the control-checkpoint candidate; no new kernel
+hook, priority, PCM/radio parameter or ISR application logic. The existing
+kernel_context_evidence.py RUN command now adds relay_schedule only when the
+paired schedule version is declared. It joins exact R1 owner/post/timer and
+same frozen ring; computes named local TCXO brackets for target/fire, fire/
+notify, notify/wait sample, wait sample/enqueue, enqueue/Host, Host/failure.
+Windows overlap and MUST NOT be summed. Wait return is the clock INSIDE wait()
+before IRQ restore, not actual caller return. Timeout does not prove lost
+notification; same event bit does not identify the wake cause. Selected-task
+intervals include IRQ/context/observer cost, never pure task/callback CPU.
+Wrong/other timer or unordered bracket stays UNKNOWN. A clipped16-event prefix
+reports missing microseconds, never zero delay or a filled-in task identity.
+
+No new command or devices: offline inputs are selected-boot UART, campaign and
+exact ELF; JSON is stdout. test_relay_schedule_evidence.py covers full/clipped,
+other timer, already enqueued, timeout, wrong owner/post and empty failure set.
+The combined native_control_stage_with_busy_schedule_observer model reuses
+real Host/context/lifecycle tests, preserving a foreign/busy observer boundary.
+Build is read-only to devices; serial_flash/control_campaign remain separate
+explicit reset/program/run operations. See docs/ws63_audio/relay-phase-trace.md
+for exact paired build commands, observations and unverified boundaries.

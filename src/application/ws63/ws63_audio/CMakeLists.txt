@@ -1844,14 +1844,27 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME held_receiver_loss_reacquisition_with_r1_observer COMMAND test_service_r1_channel_due)
 
-add_executable(test_control_host_stages tests/test_host_stages.c platform/ws63_native_work.c)
-target_include_directories(test_control_host_stages PRIVATE include platform tests/native_stubs)
-target_compile_definitions(test_control_host_stages PRIVATE WS63_AUDIO_PCM_SERVICE_TIMING=1
-    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_R1_FAILURES=1
-    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_RELAY_BUDGET=1 WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_CONTROL_DUE=1)
-target_compile_options(test_control_host_stages PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
-if(AUDIO_SANITIZERS)
-    target_compile_options(test_control_host_stages PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_control_host_stages PRIVATE -fsanitize=address,undefined)
-endif()
-add_test(NAME native_control_stage_ownership_model COMMAND test_control_host_stages)
+# Same real Host/legacy owner tests, including failure to acquire the optional
+# scheduler hook with all current control-stage/source observations enabled.
+foreach(control_schedule plain observed)
+    set(control_stage_target test_control_host_stages)
+    set(control_stage_test native_control_stage_ownership_model)
+    if(control_schedule STREQUAL observed)
+        set(control_stage_target test_control_schedule_stages)
+        set(control_stage_test native_control_stage_with_busy_schedule_observer)
+    endif()
+    add_executable(${control_stage_target} tests/test_host_stages.c platform/ws63_native_work.c)
+    target_include_directories(${control_stage_target} PRIVATE include platform tests/native_stubs)
+    target_compile_definitions(${control_stage_target} PRIVATE WS63_AUDIO_PCM_SERVICE_TIMING=1
+        WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_R1_FAILURES=1
+        WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_RELAY_BUDGET=1 WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_CONTROL_DUE=1)
+    if(control_schedule STREQUAL observed)
+        target_compile_definitions(${control_stage_target} PRIVATE WS63_AUDIO_PCM_SCHEDULE_TRACE=1 WS63_AUDIO_PCM_KERNEL_CONTEXT=1)
+    endif()
+    target_compile_options(${control_stage_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${control_stage_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${control_stage_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME ${control_stage_test} COMMAND ${control_stage_target})
+endforeach()
