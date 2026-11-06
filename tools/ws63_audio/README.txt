@@ -3818,3 +3818,21 @@ exists. Marker matching is not CPU/timing/quality acceptance. Stdlib Python and
 existing ELF/SDK tools; test_tx_flush_evidence is offline. Details, source
 failure classification and repro artifacts:submission-wake-drain.md and
  tx-outcome-contract.md under docs/ws63_audio.
+
+Native RX error signatures (PCM session schema v1)
+New PCM session builds declare pcm_rx_status_version=1 and BOOT rx_status=1.
+No new flash/reset entry: existing build_audio / serial_flash / control_campaign
+apply. Counter lives in two native slots, counts only owned scheduled descriptors,
+retains 8 DONE+native-mask signatures and explicit spill/saturation, not PCM/RF PER.
+No new ISR clock, payload copy, queue, allocator or application callback. The quiet
+retirement report writes RX_STATUS / RX_STATUS_BIN, at most 9 lines per install.
+
+pcm_session_evidence.rx_status_observation is offline and reused by phy_evidence;
+inputs are selected single-child boot bytes plus declared revision/owned native
+handle/parent generation. Output separates observation_consistent from complete
+signature coverage and unnamed per-bit lower bounds. No CRC/MIC meanings, trusted
+error timestamps, calibrated latency or hardware acceptance are inferred.
+linked_rx_status audits exact ELF phase/record and quiet report/getter edges;
+build_audio checks report presence for PCM versus non-PCM. Stdlib Python and the
+existing ELF tools only; test_rx_status_evidence has no device access. Repro,
+source/firmware hashes, original outcomes and limitations: native-rx-events.md.

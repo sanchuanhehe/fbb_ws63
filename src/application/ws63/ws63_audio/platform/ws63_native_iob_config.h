@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_IOB_CONFIG_H
 #define WS63_NATIVE_IOB_CONFIG_H
+#include "ws63_rx_status.h"
 #include "ws63_audio.h"
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
@@ -174,6 +175,11 @@ typedef struct {
     uint16_t event,scheduled_event,status,fine,remote_fine,window,rx_fine_raw;
 } ws63_iob_rx_phase;
 enum { WS63_IOB_RX_ERROR_SAMPLES=4 };
+/* PCM-session-only scalar evidence, retained until this slot's next installation.
+ * index is a signature bin; a NULL bin requests the header only. Never changes
+ * descriptor acceptance, releases or timestamp trust. No ISR getter. */
+audio_result ws63_native_iob_rx_status_read(uint16_t handle,uint32_t generation,
+    ws63_rx_status_summary *,unsigned index,ws63_rx_status_bin *);
 /* First four errored descriptors, independent of periodic sampling; raw RX
  * timestamps remain untrusted. Same owner/generation/retirement contract. */
 audio_result ws63_native_iob_rx_error_read(uint16_t handle,uint32_t generation,

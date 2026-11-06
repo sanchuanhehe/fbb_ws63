@@ -852,3 +852,64 @@ def native_layout_observation(data,node):
     valid=valid and seen==expected and all(int(chunk[1]) in seen for chunk in chunks)
     return {'scope':'native-buffer capture only; offset candidates never alter formal PCM acceptance',
             'complete':valid,'records':records,'full_acceptance':False}
+
+
+def linked_rx_status(assembly,build):
+    """Selected exact call edges; not complete CFG/IRQ cost or RF semantics."""
+    from kernel_context_evidence import image_layout,selected_functions,_sites
+    layout=image_layout(build)
+    names=('ws63_native_iob_rx_phase_record','ws63_rx_status_record','tx_ledger_report',
+           'rx_status_report','ws63_native_iob_rx_status_read')
+    fs=selected_functions(layout,assembly,names)
+    edges=(('ws63_native_iob_rx_phase_record','ws63_rx_status_record'),
+           ('tx_ledger_report','rx_status_report'),('rx_status_report','ws63_native_iob_rx_status_read'))
+    checks={a+'->'+b:bool(_sites(fs[a]['instructions'],b)) for a,b in edges}
+    if not all(checks.values()):raise ValueError('missing RX status observation call edge: '+repr(checks))
+    return dict(version=1,checks=checks,functions=fs,elf_sha256=layout['elf_sha256'],
+        scope='Selected exact call edges only; no complete CFG/IRQ cost, descriptor meaning, RF or application acceptance',full_acceptance=False)
+
+
+def rx_status_observation(data,version,generation=None,handle=None):
+    """Native masked error-signature distribution; names/causality UNKNOWN."""
+    from secure_pcm_evidence import _row
+    if type(version) is not int or version not in (0,1):raise ValueError('typed RX status revision required')
+    present=b'[AUDIOPCM] RX_STATUS' in data or b'rx_status=' in data
+    if not version:return dict(version=0,observation_consistent=not present,distribution_complete=False,
+        full_acceptance=False,scope='Legacy absence only; no error distribution')
+    if type(generation) is not int or not 0<generation<2**32 or type(handle) is not int or not 0<=handle<65536:
+        return dict(version=version,observation_consistent=False,distribution_complete=False,
+            error='owned child generation/handle required',full_acceptance=False)
+    fields='version result handle generation descriptors errors missing_done bins overflow saturated mask done irq'
+    h=_row(data,'RX_STATUS',fields,'PCM')
+    phase=_row(data,'RX_PHASE','result generation descriptors errors missing_done saturated irq','PCM')
+    names=('i','signature','count','irq');bins=[]
+    for match in re.finditer(rb'\[AUDIOPCM\] RX_STATUS_BIN ([^\r\n]+)\r?\n',data):
+        raw=match[1].split();keys=[v.split(b'=')[0] for v in raw]
+        if len(keys)!=len(set(keys)):continue
+        d=dict(v.split(b'=',1) for v in raw if b'=' in v)
+        if all(k.encode() in d and re.fullmatch(rb'\d+',d[k.encode()]) for k in names):
+            bins.append({k:int(d[k.encode()]) for k in names})
+    checks=dict(one_boot=len(re.findall(rb'\[AUDIOPCM\] BOOT [^\r\n]*\brx_status=1(?: |\r?\n)',data))==1 and data.count(b'rx_status=')==1,
+        header=bool(h),complete_rows=len(bins)==data.count(b'[AUDIOPCM] RX_STATUS_BIN '),
+        owner=False,native_phase=False,accounting=False,signatures=False)
+    known_missing=0;bits={str(i):0 for i in range(14) if 0x3b3f&(1<<i)}
+    if h:
+        checks['owner']=h['version']==1 and h['result']==h['irq']==0 and h['generation']==generation and h['handle']==handle
+        checks['native_phase']=bool(phase and phase['result']==phase['irq']==0 and phase['generation']==generation and
+            all(phase[k]==h[k] for k in ('descriptors','errors','missing_done','saturated')))
+        checks['signatures']=(h['mask']==0x3b3f and h['done']==0x8000 and h['saturated'] in (0,1) and
+            0<=h['bins']<=8 and len(bins)==h['bins'] and len({v['signature'] for v in bins})==len(bins) and
+            all(v['i']==i and 0<v['count']<2**32 and v['irq']==0 and 0<=v['signature']<=0xffff and
+                not v['signature']&~0xbb3f and v['signature']!=0x8000 for i,v in enumerate(bins)))
+        for v in bins:
+            if not v['signature']&0x8000:known_missing+=v['count']
+            for bit in bits:
+                if v['signature']&(1<<int(bit)):bits[bit]+=v['count']
+        checks['accounting']=(0<=h['missing_done']<=h['errors']<=h['descriptors']<2**32 and
+            0<=h['overflow']<=h['errors'] and sum(v['count'] for v in bins)+h['overflow']==h['errors'] and
+            (not h['overflow'] or h['bins']==8) and known_missing<=h['missing_done']<=known_missing+h['overflow'])
+    consistent=all(checks.values())
+    return dict(version=version,scope='Owned scheduled descriptor signatures only; not named CRC/MIC, RF loss, trustworthy error timestamps, formal PCM or root cause',
+        checks=checks,header=h,bins=bins,error_bits_lower_bound=bits,
+        observation_consistent=consistent,distribution_complete=bool(consistent and not h['overflow'] and not h['saturated']),
+        full_acceptance=False)

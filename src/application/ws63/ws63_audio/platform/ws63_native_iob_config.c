@@ -67,6 +67,9 @@ static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
 static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16],error_rows[WS63_IOB_RX_ERROR_SAMPLES]; } rx_phase[2];
+#ifdef WS63_AUDIO_PCM_SESSION
+static ws63_rx_status rx_status[2];
+#endif
 static struct { uint32_t high;uint16_t low;uint8_t step,kind; } counter_step[2];
 static binding *pending;
 static uint16_t *pending_handle;
@@ -281,6 +284,9 @@ void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
     unsigned k=osal_irq_lock();binding *b=owned(env);
     if(b && b->config.follow_parent && b->have_schedule) {
         unsigned i=(unsigned)(b-slots);ws63_iob_rx_phase_stats *h=&rx_phase[i].stats;
+#ifdef WS63_AUDIO_PCM_SESSION
+        ws63_rx_status_record(&rx_status[i],status);
+#endif
         if(h->descriptors!=UINT32_MAX) {
             uint32_t ordinal=++h->descriptors;
             h->event_step=((const uint8_t *)env)[49];
@@ -335,6 +341,24 @@ audio_result ws63_native_iob_rx_error_read(uint16_t handle,uint32_t generation,
         break;
     }
     osal_irq_restore(k);return result;
+}
+audio_result ws63_native_iob_rx_status_read(uint16_t handle,uint32_t generation,
+    ws63_rx_status_summary *out,unsigned index,ws63_rx_status_bin *bin)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_SESSION
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+                              rx_status[i].summary.generation==generation) {
+        if(bin && index>=rx_status[i].summary.used)r=AUDIO_E_ARGUMENT;
+        else {*out=rx_status[i].summary;if(bin)*bin=rx_status[i].bins[index];r=AUDIO_OK;}
+        break;
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)handle;(void)index;(void)bin;return AUDIO_E_UNSUPPORTED;
+#endif
 }
 static void write_map(volatile uint16_t *s,const uint8_t map[10])
 {
@@ -948,6 +972,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
     memset(&sync_watch[b-slots],0,sizeof(sync_watch[0]));
     memset(&rx_phase[b-slots],0,sizeof(rx_phase[0]));rx_phase[b-slots].stats.generation=c->generation;
+#ifdef WS63_AUDIO_PCM_SESSION
+    memset(&rx_status[b-slots],0,sizeof(rx_status[0]));rx_status[b-slots].summary.generation=c->generation;
+#endif
     rx_phase[b-slots].stats.group_ticks=c->group_ticks;
     b->map_status.generation=c->generation;
     uint16_t handle=UINT16_MAX;

@@ -333,3 +333,73 @@ skipped606/overflow12/invalid_post0；采样跨度最大G303/T297us，样本不�
 后续只读复核更正：已有RX_PUBLIC和layered_pcm工具已将两种V7映射的6/2差额对账为
 cancel_after（expire_after=0），无需新增实现；此前未核对该行而将聚合差额留作未知过于保守。
 取消仍不计成功消费，逐帧身份/空口错误及完整时延/交付率边界仍未闭环，详见后续文档纠正节。
+
+## 2026-11-07 原生错误签名分布 v1（软件候选）
+
+接续391c03e9，当前goal ACTIVE。上一轮4个60秒源/100秒观察中native RX错误合计417，
+已有RX_NATIVE.error_or只是OR，RX_ERROR_ROW仅每板最早4条。样本已有0x8081、0x8088、
+0xa086等不同组合；不能由4条推算全部错误分布，亦不能把native错误都叫CRC/MIC或RF丢包。
+
+重新核对本机libbgtp SHA017a773c…6ddc7f，`ar p ... evt_task_gle_iob.c.obj`的SHA为
+`4413bd86cd9c39787c6ba05368730e9093ae1fbb49d9307f616e7ea28f9fef6a`，与已保留对象逐字节
+相同。process_rx_desc_isr +0x5c装0x3b7f、+0x62 AND、+0x64 AND -65，得到0x3b3f；
++0x68转原error_record/release，bit0在+0x1c已有提前路径。新统计只沿用适配器已有
+DONE0x8000/mask0x3b3f门控，不修改该门控、不由命名证明任何新硬件位含义。精确命令、
+哈希和范围在artifacts/ws63-audio/rx-status-abi-20261107-r1.json及native-gate同前缀txt。
+
+`platform/ws63_rx_status.h`为纯私有、有界计数器：只有PCM_SESSION在现有owned、
+follow_parent、have_schedule的phase入口调用。有效描述符只累加descriptor；错误按
+`status & (0x8000|0x3b3f)`分桶，最多8个固定桶，错误时最多8次查找。签名保留bit15和
+拒收mask，**不是完整原始status**，其它位被有意排除；原first4完整status继续保留。
+不同桶互斥，位统计非互斥；没有表内条目的错误累加overflow，指字典未表示的描述符
+数量，**不是RX队列溢出、SDU丢失数或不同签名数**。字典满后已知签名仍计入原桶。
+U32饱和显式标记，后续不继续回绕；坏内部used也拒越界遍历。无读钟、PCM复制、分配、
+回调、寄存器写或新的无线/播放/Host策略，不把这种有界观测称为零开销/WCET证明。
+
+每个native拥有槽92B，两个共184B；不扩现有phase_stats/public音频结构或PCM池。
+只有下一次该槽安装时清零（即使父代次相同），STOP/deinit后保留；不能把一个handle/
+父代次当跨多次安装的唯一身份。getter任务上下文返回28B头+单个8B桶，不借出内部指针，
+拒IRQ/参数/旧代次/越界；无PCM会话时UNSUPPORTED且不写输出。报告在既有quiet退休
+TX ledger位置，最多1头+8桶，stack局部仅这些标量，不在ISR或逐帧打印。
+本版离线解释严格限定到已选择boot的**一个已验证child安装**，多次重启/复用不可自动
+合并为同一个分布；后续多安装测量必须带独立安装身份。数据/回调代次隔离并未因此放宽。
+
+新会话BOOT rx_status=1、manifest/campaign成对typed `pcm_rx_status_version=1`，不是
+线上PCM/服务能力或硬件错误分类版本。旧缺省0仍按旧观察，0出现新标记拒绝。builder
+核对实际镜像报告字符串及实际ELF phase→record、quiet ledger→report→getter指定边；
+这不是完整CFG、完整IRQ栈或已经运行。普通构建不分配184B，仅会话编译启用。
+
+正式工具复用pcm_session_evidence的rx_status_observation/linked_rx_status；phy_evidence
+按新版本独立报告，旧输入不添加新字段。检查唯一boot/头、task/子连接handle及父代次、
+phase相同口径、桶数/唯一签名/拒收mask/完整行、counts+overflow=errors及missing_done。
+字典溢出或饱和时分布不完整，独立报告distribution_complete=false；已表示位数只是
+下界。即使完整也没有CRC/MIC名称、错误RX时间戳信任或标准PER/正式交付率的推论。
+分母是本次安装的scheduled descriptor（含获取/停止边界），不是PCM源实际运行窗口。
+
+主机最终模型rx-status-model-20261107-r3为277/277，1440池r2为278/278，ASan+UBSan；
+LSan仍因环境限制关闭。真实native_config模型检查两槽隔离、未schedule不计、IRQ/
+参数/越界拒绝、STOP/deinit保留、下一次安装清零及旧代次拒绝；纯计数器检查已知/混合/
+缺DONE、忽略非mask位、8桶满后spill、仍累加已知桶和U32饱和。185项相关工具通过，
+含损坏/重复/缺行、错handle/gen/mask、错误声明、不同版本拒绝及实际campaign字段转发。
+初次模型r1/r2因session fixture缺新getter的link失败保留，后续补的是模拟边界，未放宽
+真实native计数断言。工具/静态/构建都不能写成硬件已验证，签名含义仍UNKNOWN。
+
+候选沿用TX flush OFF及上一轮全部1440B/10ms/60ms/100ms/late H3000-E0/11-25配置。
+下一步精确构建/源码/哈希/内存审计后本地提交，再两角色60秒源/100秒观察；先取得真实
+分布并分账Host/native/播放，原始错误与判据保持。不根据本次字典直接改变无线参数或
+给业务planner授予proof；原M0～M5及stereo5ms/30ms、安全/恢复/SLE/长测保持未完成。
+
+最终软件构建：node1/node2 `build-rx-status-node{1,2}-20261107-r2`，各清单515文件哈希
+核对通过，与最终两模型及当前279份C/H/CMake完全一致。r2将同一个实际链接/报告存在性
+检查覆盖到所有PCM session入口；本候选与r1的ELF/sign/app包均逐字节相同，未改变PCM。
+实际ELF三条指定调用边通过，不以text外数据或相邻函数充当调用。签名SHA256：
+node1 `2f694132417aaec3ec327d8f8d275e101c0b60429c7555474df891d6dfc1e6bf`；
+node2 `e648b6da0e4ae0234e9df106ce2d173946836c86b8db7fee940bf2d6eaae165c`。
+
+map组件SRAM输入157239/RW157211B，较上一轮同OFF各+184B；代码/RO另账210840/210978B。
+所选OPEN2736B不变，phase入口48B与前版同，record0B、getter32B、quiet report128B、
+ledger208B；不是全IRQ/ROM/格式化/上下文上界，不把静态预约机械求和称为峰值。无新任务
+或payload池，后续真机仍需8KiB/≤7KiB工程门槛、正常/异常回收及扰动分账。
+完整重现argv/cwd在SDK driver-command.json及模型result.json，SDK使用原TX flush OFF
+的驱动参数、不增加无线能力。软件proof/失败中间输出/工具/索引在
+`artifacts/ws63-audio/rx-status-evidence-20261107-r1/`，提交回执另记录；软件提交时未部署。

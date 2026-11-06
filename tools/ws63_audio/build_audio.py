@@ -960,6 +960,8 @@ def main():
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
         raise RuntimeError('linked PCM layout capture policy mismatch')
+    if (b'RX_STATUS version=1 result=' in raw.read_bytes())!=a.pcm_session:
+        raise RuntimeError('linked PCM native RX signature report mismatch')
     if (b'SERVICE_TIMING_SCOPE generation=' in raw.read_bytes())!=a.pcm_service_timing:
         raise RuntimeError('linked complete-SDU service timing policy mismatch')
     if (b'SOURCE_PHASE_BUDGET generation=' in raw.read_bytes())!=a.pcm_source_budget:
@@ -1069,6 +1071,9 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_session:
+        from pcm_session_evidence import linked_rx_status
+        (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
     (out/'linked.asm').write_text(disassembly)
     if a.pcm_session:
         pool=1440 if a.pcm_1440_pool else 640
@@ -1333,6 +1338,7 @@ def main():
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_period_switch_experiment':a.pcm_period_switch,
         'pcm_rx_state_audit':a.pcm_session,
+        'pcm_rx_status_version':int(a.pcm_session),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,

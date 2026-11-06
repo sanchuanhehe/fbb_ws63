@@ -1174,6 +1174,21 @@ static __attribute__((noinline)) void service_timing_report(void)
 #endif
 }
 #endif
+/* Called only by the existing quiet, retired ledger report. Scalar stack
+ * workspace; the full fixed dictionary remains owned by the native slot. */
+static __attribute__((noinline)) void rx_status_report(void)
+{
+    ws63_rx_status_summary h={0};ws63_rx_status_bin bin={0};
+    audio_result r=ws63_native_iob_rx_status_read(channel.native.handle,channel.generation,&h,0,NULL);
+    osal_printk("[AUDIOPCM] RX_STATUS version=1 result=%d handle=%u generation=%u descriptors=%u errors=%u missing_done=%u bins=%u overflow=%u saturated=%u mask=%u done=%u irq=%d\r\n",
+        r,channel.native.handle,h.generation,h.descriptors,h.errors,h.missing_done,h.used,h.overflow,h.saturated,(unsigned)WS63_RX_STATUS_MASK,(unsigned)WS63_RX_STATUS_DONE,osal_in_interrupt());
+    for(unsigned i=0;r==AUDIO_OK && i<h.used;i++) {
+        r=ws63_native_iob_rx_status_read(channel.native.handle,channel.generation,&h,i,&bin);
+        if(r!=AUDIO_OK)break;
+        osal_printk("[AUDIOPCM] RX_STATUS_BIN i=%u signature=%u count=%u irq=%d\r\n",
+            i,bin.signature,bin.count,osal_in_interrupt());
+    }
+}
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
@@ -1318,6 +1333,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
             row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
     }
+    rx_status_report();
 }
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
 audio_result audio_service_session_channel_poll_due(uint32_t generation)

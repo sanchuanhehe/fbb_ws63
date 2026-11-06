@@ -65,15 +65,15 @@ class LateComplete(unittest.TestCase):
                 for node,b in enumerate(builds,1):
                     b.mkdir(exist_ok=True);image=b'candidate'+bytes([node]);(b/'ws63-audio-sign.bin').write_bytes(image)
                     m=dict(profile(),control_node=node,pcm_late_retirement_version=int(enabled),pcm_tx_flush_version=int(enabled),
-                        pcm_post_phase_version=1,files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
+                        pcm_post_phase_version=1,pcm_rx_status_version=int(enabled),files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
                     if not enabled:
-                        for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version','pcm_tx_flush_version'):m.pop(k)
+                        for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version','pcm_tx_flush_version','pcm_rx_status_version'):m.pop(k)
                     (b/'manifest.json').write_text(json.dumps(m))
                 def observe(expected,**kwargs):
                     self.assertEqual(campaign_profile(expected),(10000,1440,False))
                     for m in expected.values():
-                        self.assertEqual([m[k] for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version','pcm_tx_flush_version')],
-                            [1,1000,100,1,1] if enabled else [0,0,0,0,0])
+                        self.assertEqual([m[k] for k in ('pcm_late_complete_version','pcm_late_response_us','pcm_late_clock_error_us','pcm_late_retirement_version','pcm_tx_flush_version','pcm_rx_status_version')],
+                            [1,1000,100,1,1,1] if enabled else [0,0,0,0,0,0])
                     raise AdmissionReached()
                 ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
                     fault_reset_request=lambda *args:(None,None),campaign_profile=observe)

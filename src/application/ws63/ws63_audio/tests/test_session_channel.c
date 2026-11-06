@@ -101,6 +101,12 @@ audio_result audio_service_properties_check_ap(uint8_t c,uint16_t cn,uint8_t a,c
 audio_result ws63_native_ssap_call(uint16_t l,uint16_t h,int command,const uint8_t *p,uint16_t n)
 { assert(l==4 && h==33 && !command && n<=sizeof(transport));memcpy(transport,p,n);transport_length=n;++transport_calls;return AUDIO_OK; }
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out));out->used=(uint16_t)native_rx_used; }
+audio_result ws63_native_iob_rx_status_read(uint16_t h,uint32_t g,
+    ws63_rx_status_summary *out,unsigned index,ws63_rx_status_bin *bin)
+{
+    assert(!irq && tid==15 && h==3 && g && !index && !bin);
+    *out=(ws63_rx_status_summary){.generation=g};return phase_result;
+}
 audio_result ws63_native_iob_rx_error_read(uint16_t h,uint32_t g,
     ws63_iob_rx_phase_stats *out,unsigned index,ws63_iob_rx_phase *row)
 {

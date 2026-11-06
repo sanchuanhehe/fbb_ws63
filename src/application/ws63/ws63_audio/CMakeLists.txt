@@ -1943,3 +1943,12 @@ foreach(response_target IN ITEMS test_response_priority test_response_priority_s
     endif()
     add_test(NAME ${response_target} COMMAND ${response_target})
 endforeach()
+
+add_executable(test_rx_status tests/test_rx_status.c)
+target_include_directories(test_rx_status PRIVATE platform)
+target_compile_options(test_rx_status PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_rx_status PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_rx_status PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME bounded_native_rx_signature_accounting COMMAND test_rx_status)

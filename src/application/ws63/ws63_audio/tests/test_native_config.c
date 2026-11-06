@@ -355,6 +355,32 @@ static void acquisition(void)
     }
     sync_result=0;
 }
+static void check_rx_status(uint16_t task,uint32_t generation,uint32_t descriptors,uint32_t errors,uint32_t missing)
+{
+    ws63_rx_status_summary h;ws63_rx_status_bin bin;memset(&h,0xa5,sizeof(h));
+    ws63_rx_status_summary before=h;
+    in_irq=1;assert(ws63_native_iob_rx_status_read(task,generation,&h,0,NULL)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(!memcmp(&before,&h,sizeof(h)));
+    assert(ws63_native_iob_rx_status_read(task,0,&h,0,NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_iob_rx_status_read(task,generation,NULL,0,NULL)==AUDIO_E_ARGUMENT);
+#ifdef WS63_AUDIO_PCM_SESSION
+    assert(ws63_native_iob_rx_status_read(task,generation,&h,0,NULL)==AUDIO_OK);
+    assert(h.generation==generation && h.descriptors==descriptors && h.errors==errors &&
+        h.missing_done==missing && !h.overflow && !h.saturated);
+    uint32_t sum=0;
+    for(unsigned i=0;i<h.used;i++) {
+        assert(ws63_native_iob_rx_status_read(task,generation,&h,i,&bin)==AUDIO_OK);
+        assert(bin.count && !bin.reserved && bin.signature!=0x8000);sum+=bin.count;
+    }
+    assert(sum==errors);before=h;memset(&bin,0xa5,sizeof(bin));ws63_rx_status_bin saved=bin;
+    assert(ws63_native_iob_rx_status_read(task,generation,&h,h.used,&bin)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&h,&before,sizeof(h)) && !memcmp(&bin,&saved,sizeof(bin)));
+#else
+    (void)descriptors;(void)errors;(void)missing;(void)bin;
+    assert(ws63_native_iob_rx_status_read(task,generation,&h,0,NULL)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(&before,&h,sizeof(h)));
+#endif
+}
 static void rx_phase_observation(void)
 {
     reset();requested.map_valid=1;requested.follow_parent=1;requested.parent_acb=0;
@@ -364,6 +390,7 @@ static void rx_phase_observation(void)
     uint16_t task=build.handle;uint8_t *e=environments[task],info[12]={0};
     ws63_native_iob_rx_phase_record(e,0,0x8081,1000,999); /* no schedule yet */
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.descriptors);
+    check_rx_status(task,9,0,0,0);
     wr32(info,1000);wr16(info+10,20);expected_begin=999;expected_fine=20;
     selected.remote_begin=(audio_radio_instant){777,30};selected.reference_sequence=123;
     selected.reference_age_us=456;map_result=AUDIO_OK;in_irq=1;
@@ -375,6 +402,7 @@ static void rx_phase_observation(void)
     in_irq=0;
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,&row)==AUDIO_OK);
     assert(h.descriptors==416 && h.errors==247 && h.bit0==247 && !h.missing_done && !h.saturated);
+    check_rx_status(task,9,416,247,0);
     assert(h.first_error_ordinal==170 && h.first_error_event==169 && h.last_error_ordinal==416 && h.last_error_event==415);
     assert(h.samples==16 && row.ordinal==1 && row.local_tick==1000 && row.fine==20 &&
         row.remote_tick==777 && row.remote_fine==30 && row.reference_sequence==123 && row.reference_age_us==456);
@@ -391,8 +419,10 @@ static void rx_phase_observation(void)
     assert(ws63_native_iob_rx_phase_read(task,10,&h,0,&row)==AUDIO_E_STATE);
     stop(task);ws63_native_iob_rx_phase_record(e,500,0x8081,0,0);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.descriptors==416);
+    check_rx_status(task,9,416,247,0);
     reset(); /* Retired evidence survives deinit, like the existing map report. */
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.descriptors==416);
+    check_rx_status(task,9,416,247,0);
     assert(ws63_native_iob_rx_error_read(task,9,&h,3,&row)==AUDIO_OK && row.ordinal==173 && h.error_samples==4);
     next_id=task;requested.generation=10;
     assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
@@ -400,6 +430,10 @@ static void rx_phase_observation(void)
     assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.descriptors && !h.samples);
     assert(ws63_native_iob_rx_error_read(task,9,&h,0,NULL)==AUDIO_E_STATE);
     assert(ws63_native_iob_rx_error_read(task,10,&h,0,NULL)==AUDIO_OK && !h.error_samples);
+    check_rx_status(task,10,0,0,0);
+#ifdef WS63_AUDIO_PCM_SESSION
+    ws63_rx_status_summary old;assert(ws63_native_iob_rx_status_read(task,9,&old,0,NULL)==AUDIO_E_STATE);
+#endif
     assert(ws63_native_iob_rx_error_read(task,10,&h,0,&row)==AUDIO_E_ARGUMENT);
     stop(task);reset();
 }
@@ -436,6 +470,7 @@ static void late_error_observation(void)
         h.errors==1 && h.missing_done==1 && row.ordinal==429 && row.event==428 && !row.status && row.rx_fine_raw==1023);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,15,&row)==AUDIO_OK && row.ordinal==384);
     assert(ws63_native_iob_rx_error_read(other.handle,9,&h,0,NULL)==AUDIO_OK && !h.error_samples && !h.errors);
+    check_rx_status(task,9,430,1,1);check_rx_status(other.handle,9,0,0,0);
     stop(other.handle);stop(task);reset();
 }
 static void start_failure_observation(void)

@@ -183,6 +183,10 @@ def campaign_profile(expected,peer_reset=False):
                     b.get('pcm_r1_failures_audit') is True for b in expected.values())):
             raise ValueError('late-complete requires secure receive-budget/task/R1 and bounded explicit budgets')
     elif response[0] or error[0]:raise ValueError('late budgets present without enabled policy')
+    rx_status=[b.get('pcm_rx_status_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in rx_status) or len(set(rx_status))!=1 or
+        rx_status[0] and not all(b.get('pcm_session_audit') is True for b in expected.values())):
+        raise ValueError('matching typed RX status evidence version required')
     tx_flush=[b.get('pcm_tx_flush_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in tx_flush) or len(set(tx_flush))!=1 or
         tx_flush[0] and not all(b.get('pcm_secure_experiment') is True and b.get('pcm_source_jobs_audit') is True and

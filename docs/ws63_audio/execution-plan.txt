@@ -2377,3 +2377,9 @@ selected OPEN2736B但无全栈界。本软件里程碑未部署；下一步两�
 不可抢占及reference竞态、独立native错误；再验证正常协商更新/在途代次并回业务选择。
 详submission-wake-drain.md及tx-flush-hardware-evidence-20261107-r1，当前OFF G305/T301
 静止，原M0～M5与stereo5ms/30ms、安全/恢复/SLE/长测继续ACTIVE。
+
+2026-11-07 接续391c03e9：先补原生错误分布的实际缺口。417个native错误不能用OR及
+first4样本解释；新增PCM会话私有8桶错误签名（DONE+原拒收mask）、两槽184B、无新
+读钟/PCM复制/队列/准入变化。quiet task报告与typed paired版本，旧数据解释不改；
+饱和/spill不假装完整。277/278 ASan+UBSan、185工具通过软件阶段，尚待最终SDK及两板
+角色交换，不能借此宣称解决native错误或Host等待。详native-rx-events.md新增v1节。

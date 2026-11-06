@@ -1584,3 +1584,10 @@ ASan+UBSan、241工具和源码277份一致，不替代8KiB/≤7KiB两板实际�
 47,537消费+37STOP取消，池归零/free2。源仍超3ms、T迟派发ON增加，不能按栈余量
 反推调度保证。原始阶段水位、精确固件/源码/资源及独立索引见submission-wake-drain.md
 和tx-flush-hardware-evidence-20261107-r1；默认OFF，goal ACTIVE。
+
+2026-11-07 原生RX错误签名软件候选（非新硬件）：build-rx-status-node{1,2}-20261107-r2，
+组件SRAM输入157239/RW157211B（两槽+184），代码/RO210840/210978B，selected OPEN2736B。
+phase48B和旧版相同，record0B、getter32B、quiet标量report128B、ledger208B；报告调用
+链/printf/ROM/IRQ/context不能按这些入口机械当峰值。计数器不加读钟、payload/队列/堆，
+无PCM会话不分配该数组。277/278 ASan+UBSan、185工具/两最终SDK/279源一致不是硬件
+或全栈保证，下一轮重测8KiB/≤7KiB。详native-rx-events.md及rx-status-evidence索引。

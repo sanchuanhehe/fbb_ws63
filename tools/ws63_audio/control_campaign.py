@@ -245,6 +245,7 @@ def main():
                       'pcm_reconfigure_experiment':m.get('pcm_reconfigure_experiment',False),
                       'pcm_period_switch_experiment':m.get('pcm_period_switch_experiment',False),
                       'pcm_rx_state_audit':m.get('pcm_rx_state_audit',False),
+                      'pcm_rx_status_version':m.get('pcm_rx_status_version',0),
                       'pcm_recovery_experiment':m.get('pcm_recovery_experiment',False),
                       'pcm_stop_test_node':m.get('pcm_stop_test_node'),
                       'pcm_media_loss_node':m.get('pcm_media_loss_node'),
