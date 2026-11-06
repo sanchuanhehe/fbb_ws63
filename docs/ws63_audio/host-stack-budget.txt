@@ -1495,3 +1495,11 @@ RW156233B不增加，非SRAM代码RO206403/206541B另账；所选OPEN2736B保持
 32→48B、configure32B、audio_entry16B、wrapper0B，仍排除未知ROM/IRQ/context/异常峰。
 264/265模型及213工具、四SDK是软件证据；新ON实际水位尚未测，不能挪用旧3476/8192。
 不是用优先级代替栈修复或全Host时限保证；≤7KiB工程门槛不变，见response-priority.md。
+
+2026-11-06 54caec1a隔离2/3两映射与恢复11/25实测：ON G305/T301/G301/T305正常阶段
+峰3604/3988/3416/3988B，返回OFF G301/T305峰3416/3604B，size8192/overflow0。
+仅正常有限阶段满足≤7KiB工程余量，不是IRQ/ROM/context/安全异常/恢复完整上界。
+ON静态156261/RW156233及OPEN2736、execute48（OFF32）分账不变；ON source job超旧
+3ms3583次max6070us，返回OFF1894次max6016us，不给planner保证。ON原生错误115/
+Host late12与返回OFF1/7独立保留，正常资源0credit2不算质量通过。详response-priority.md
+A/B/A和response-priority-hardware-evidence-20261106-r1，当前已恢复默认11/25静止。

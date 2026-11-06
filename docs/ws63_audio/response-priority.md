@@ -120,3 +120,103 @@ admission中止；未导入/创建Session、没有设备能力。旧源码RED显
 本修正不需重构建固件或重复主机C模型；54caec1a所有C/H/镜像和OFF字节对照证据仍有效。
 原RED/GREEN和工具/文档冻结到response-priority-campaign-evidence-20261106-r1，回执另存。
 此时应用区烧录已完成，正式新campaign尚未运行；不得当硬件通过。
+
+## 54caec1a 两映射有限硬件实验
+
+固件为上文两ON r2，采集工具为67a4a777。四份应用区烧录回执exit0/哈希匹配，
+实际唯一PCM/control BOOT、manifest response1及任务初始/末尾priority2/3独立匹配。
+两映射各观察100.047/100.062秒；以下是本端实际生成首末跨度，不算100秒持续PCM。
+
+| 接收端/角色 | 本端源跨度us | 正式有效RX/对端原生提交 | 数字消费 | native错误描述符 | 完整Host迟派发 | 补零 | 正式回调超本地2ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| G305 | 59989693 | 5942/6004 | 5937 | 48 | 10 | 58 | 77 |
+| T301 | 60029851 | 5939/6000 | 5935 | 61 | 0 | 61 | 49 |
+| G301 | 59989704 | 5992/6004 | 5987 | 6 | 2 | 8 | 40 |
+| T305 | 60029971 | 6000/6000 | 5996 | 0 | 0 | 0 | 22 |
+
+正式23873帧/34377120B，数字有效消费23855帧/34351200B，差18帧有公开STOP后取消账。
+正式内容错误/重复/乱序/公开溢出/ISR应用回调0。原生错误115、完整Host迟派发12、
+补零127、有效回调超本地门槛188分别保留；单位/覆盖/重叠不同，不能相加为无线丢包。
+整会话正式RX比例98.967355%、98.983333%、99.800133%、100.000000%，含停止尾部，
+不是稳态含校准误差的按期限交付率，仍不满足M5。原control聚合LE24覆盖FAIL、原
+layered clean/accounting false以及runtime-budget中旧due_priority未exercised的false
+均未改；独立有界分区账仅确认有效/迟派发/STOP取消/消费可以对账。
+
+相对前序7078b300有限11/25两轮，Host迟派发48→12、回调超差658→188；native错误
+97→115，正式23848→23873。第一映射T301迟派发33→0，但native错误5→61、正式RX
+5962→5939；交换后G301/T305这一轮则更好。这些不是重复随机控制实验，环境、相位及
+观测扰动未隔离，不把总数的好/坏变化归因为priority，不据其中一个方向/平均值批准默认。
+
+真实源job超旧3ms共3583次；四端max6070/2895/6043/3282us，不能签Host响应上界。
+所列资源/native/TX/RX/TXPD/buffers/公开池均0、credit2，24008原生提交全部装载/安全
+退休/Host collected，公开结果仍UNCONFIRMED；安全退休不等于空口或对端应用成功。
+正常阶段Host峰3604/3988/3416/3988B，size8192/overflow0，仅本轮正常路径满足工程
+余量，非所有ROM/IRQ/context/异常安全/恢复峰值。没有强制清零资源或复位后冒充释放。
+
+周期相对本地target范围203..2226/337..1912/5..2060/117..1968us，正式回调内容验证后
+观察530..2405/1278..2199/358..2249/414..2244us；完整分布保留在各delivery JSON。
+全部physical_bound_verified0/LOCAL/reference0，不是精确物理r1、端到端100ms/30ms或
+ES8311模拟测量。补零不算成功；首4消费包围与全帧消费返回另外保存，不跨端直接相减。
+
+### 调度证据与下一优化边界
+
+四端hook安装/卸载各1，最终active/installed0，无invalid/clock/reentry/saturated/lost；
+calls152927/185752/153840/173788，max_hook29/24/30/27us、max_capture18/0/18/0us。
+6/12失败保留有界调度窗口（G3054/10、G3012/2），两T端本轮未有R1失败，不伪造“最长
+等待=0”或未来保证。hook本身扰动与IRQ/上下文仍包含在被选task墙钟中。
+
+G305四条失败均Host已在timer前执行；target→fire1673..1783us、Host→失败2287..2523us，
+其中Host2选中1796..1954us、BT1选中491..569us，fire→enqueue顺序不成立保持UNKNOWN。
+G301 group4936无精确同due，target→fire保持UNKNOWN；Host→失败3950us，Host2为2981、
+BT1为969us。group5037是真实timer晚1452us、fire→enqueue223us、enqueue→Host84us、
+Host→失败286us。它们说明高于FRW仍不能消除本Host工作/BT/IRQ与定时器迟到；不是
+Host/BT纯CPU或某callee根因，不能通过再提高优先级或移动本地r1消除失败账。
+
+本实验保持默认OFF，下一步恢复同G301/T305的11/25字节对照回测，再分别处理Host前序
+工作与控制器/高优先级任务服务预算。必须保留parent/security/STOP/资源有效性检查；
+不能因T端迟到减少牺牲native交付、对端控制或普通SLE。planner仍UNKNOWN，不让有限
+最大值/零失败轮变成可靠Host/clock界。AUTO正常更新、安全/SLE/恢复和长测继续未完成。
+
+原始两轮为control-response-priority-{g305,g301}-20261106-r1；preflight、四份flash回执、
+唯一BOOT选择、各phy/kernel/runtime/time/receive/causes/distribution JSON均保留。
+response-priority-{hardware-summary,accounting,totals,frontier,phase-summary,selected-boots}-20261106-r1.json
+明确固件源54caec1a，campaign源码67a4a777。正式工具复用relay-phase-trace.md命令，
+内含实际priority核查，不需要新设备工具。最终硬件证据及恢复对照将一同冻结/提交。
+
+## 恢复11/25同映射回测：保持默认OFF
+
+六份烧录回执均exit0。最后两块为`build-response-default-node{1,2}-20261106-r2`，signed
+与7078b300字节相同，分别装于G301/T305；实际RELAY_SCOPE初始/末尾Host11、relay25，
+manifest response0且实际选中boot无新策略声明。最后源均正常停止/TERM/RELEASE，设备
+保持11/25，不把2/3实验列为默认或已支持能力。没有额外复位来伪装资源回收。
+
+`control-response-return-g301-20261106-r1`观察100秒（精确值见campaign），源实际首末
+跨度59990205/60029443us；G301/T305分别正式5996/5996、消费5991/5992、native错误1/0、
+完整Host迟派发3/4、补零4/4、有效回调超本地2ms66/197。正式内容错误/重复/乱序/公开
+溢出/ISR应用回调0，完整分区账一致；12004原生提交安全退休/Host收取仍UNCONFIRMED，
+资源0credit2。Host峰3416/3604B（8192，overflow0）；源job超旧3ms为1888/6次、max6016/
+5033us，不签响应上界。正常停止不等于异常恢复/安全或普通SLE回归，原总FAIL保留。
+
+同G301/T305映射的先后对照如下，非随机交替控制或同批帧比较：
+
+| 阶段 | 两向正式有效RX | 数字有效消费 | native错误描述符 | 完整Host迟派发 | 有效回调超本地2ms |
+|---|---:|---:|---:|---:|---:|
+| 旧A：11/25（7078b300） | 11898 | 11889 | 87 | 14 | 161 |
+| B：2/3 | 11992 | 11983 | 6 | 2 | 62 |
+| 返回A：11/25，同字节镜像 | 11992 | 11983 | 1 | 7 | 263 |
+
+B和返回A正式RX合计相同，迟到与native分账不同；旧A与返回A相同代码却差异明显。
+不能据B比旧A好宣称优先级提升改善总体交付，也不能据第一映射native增加就认定必由
+高优先级饿死某任务。无线干扰、相位、IRQ/Controller任务服务和观测扰动尚未隔离，
+计数单位不同、也不是同一帧集合。T301原等待问题仍需重复11/25/2/3同映射交替，
+目前不足以选择默认策略，更不足以赋予planner服务上界或正常运行中AUTO优先级切换。
+
+真实下一步是针对已见Host内前序工作/底层任务响应建立可证伪的优化，而非继续盲提
+优先级。只改r1、门槛、缓存或验收器不能闭环。协议/资源安全门控保留；普通SLE、
+故障恢复、安全负面、校准E2E、stereo5ms/30ms及M0～M5长测仍未完成。
+
+独立回测账为`response-priority-return-summary-20261106-r1.json`，A/B/A选定集合为
+`response-priority-comparison-20261106-r1.json`，保留输入SHA、每端原始数据、每次实际
+源时长和旧负面结果。ON两映射、返回OFF、四ON/两OFF烧录、独立分析、工具及文档统一
+冻结于`artifacts/ws63-audio/response-priority-hardware-evidence-20261106-r1/index.json`，
+本阶段本地commit回执另存。硬件阶段无生产C或工具算法更改。

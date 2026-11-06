@@ -2260,3 +2260,12 @@ planner Host/物理clock仍UNKNOWN，不用有限最大值批准AUTO/新能力�
 ASan+UBSan模型、213工具、四SDK/OFF byte-equal及两旧真实kernel/PCM重放通过，尚未
 部署。G301内部前序工作仍需单独处理；本候选不签Host/clock上界或AUTO，不提前支持
 stereo5ms/30ms。完整证据/实际ELF/静态分账见response-priority.md及软件索引，goal ACTIVE。
+
+2026-11-06 54caec1a硬件2/3两映射：正式23873/消费23855、内容/重复/乱序错误0，Host
+late12/native错115/回调超本地2ms188仍FAIL；24008安全退休UNCONFIRMED、资源0credit2。
+随后恢复11/25同字节镜像G301/T305：正式5996/5996、消费5991/5992、Host late3/4、
+native错1/0，正常资源0credit2，六端最大栈3988/8192。相同G301/T305的A旧/B/A返回
+正式11898/11992/11992，native87/6/1、Host late14/2/7；同字节A变化也大，不批准默认
+优先级或因果改善。当前11/25已静止；原判据/物理clock UNKNOWN不变，下一步分别查
+Host前序工作/Controller任务响应，不以单纯改排名代替协议预算闭环。详response-priority.md
+和硬件索引，AUTO/正常更新、安全/SLE/恢复/低时延及M0～M5长测继续ACTIVE。
