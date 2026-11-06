@@ -224,6 +224,47 @@ def linked_due_priority(assembly,build=None):
         checks=checks,selected=selected,zero_budget_sites=zero,full_acceptance=False)
 
 
+def linked_channel_due(assembly,build=None):
+    names=('work','channel_due_checkpoint')
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        selected=selected_functions(image_layout(build),assembly,names)
+        body={n:v['instructions'] for n,v in selected.items()}
+    else:selected=None;body={n:_body(assembly,n) for n in names}
+    work=body['work'];checkpoints,outlines=logical_tail_sites(work,'channel_due_checkpoint')
+    batch=_sites(work,'ws63_native_channel_poll');tx=_sites(work,'tx_completions')
+    ordered=bool(len(checkpoints)==2 and len(batch)==len(tx)==1 and
+        _reachable(work,checkpoints[0],batch[0],set(checkpoints[1:])) and
+        _reachable(work,batch[0],checkpoints[1],set(tx)) and
+        _reachable(work,checkpoints[1],tx[0],set(batch)) and
+        not _reachable(work,work[0][0],batch[0],{checkpoints[0]}) and
+        not _reachable(work,batch[0],tx[0],{checkpoints[1]}))
+    owned=body['channel_due_checkpoint']
+    checks=dict(checkpoints_bracket_normal_batch_before_tx=ordered,
+        same_guarded_worker=bool(_sites(owned,'due_owned')),
+        callback_stop_fence=bool(_sites(owned,'receive_admission')),
+        no_indirect_tx_drain_source_or_print=not any(o=='jalr' or re.search(
+            r'<[^>]*(?:tx_completions|ws63_native_tx_|ws63_native_iob_poll|alloc|printk|audio_submit|source_pcm)[^>]*>',v)
+            for _,o,v in owned))
+    if not all(checks.values()):raise ValueError('channel checkpoint call/CFG witness failed: '+repr(checks))
+    return dict(scope='selected ELF function/call/CFG witnesses only; guards covered by held-RX audit and models, not WCET/ROM/hardware acceptance',
+        checks=checks,selected=selected,checkpoint_sites=checkpoints,local_tail_outlines=outlines,
+        batch_sites=batch,tx_sites=tx,full_acceptance=False)
+
+
+def channel_due_observation(data,parent,stream):
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):raise ValueError('explicit parent/stream required')
+    found=rows(data,'CHANNEL_DUE_SCOPE','version stage parent generation checks runs deferred delivered late incomplete errors max_us irq')
+    valid=bool(len(found)==2 and sorted(r['stage'] for r in found)==[0,1])
+    for r in found:
+        valid &= bool(r['version']==1 and r['parent']==parent and r['generation']==stream and r['irq']==r['errors']==0 and
+            all(0<=r[k]<2**32 for k in ('checks','runs','deferred','delivered','late','incomplete')) and
+            r['checks']==r['runs']+r['deferred'] and 0<r['checks'] and
+            r['delivered']+r['late']+r['incomplete']<=12*r['runs'] and 0<=r['max_us']<2**64)
+    return dict(scope='two separate Host-owned held-RX checkpoint counters; not RF outcome, saved latency or future response bound',
+        observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
+
+
 def linked_channel_edge(assembly,target,build=None):
     """Keep the original secure start witness through ONE shared lifecycle.
 

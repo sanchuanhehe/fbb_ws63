@@ -648,6 +648,7 @@ def main():
     p.add_argument('--pcm-due-service',action='store_true',help='one bounded normal-channel RX due pass; requires relay audit, defaults to retained tail comparison')
     p.add_argument('--pcm-due-service-stage',choices=('tail','entry'),help='with --pcm-due-service: process held due RX at Host entry before bulk control polls, or retained tail comparison')
     p.add_argument('--pcm-due-priority',action='store_true',help='entry candidate: same native lifecycle, zero new-RX drain, then held due RX before ordinary work')
+    p.add_argument('--pcm-channel-due',action='store_true',help='isolated guarded held-RX checkpoints before/after normal native batch; unchanged delivery/playout deadlines')
     p.add_argument('--pcm-due-after-source',action='store_true',help='isolated held-priority candidate: a second bounded due pass after source/flush, then refresh the absolute wake; no source retry or relaxed deadline')
     p.add_argument('--pcm-due-before-source',action='store_true',help='isolated bounded due pass after regular Host work and before producer/control-clock work; same guarded worker, no rearm or source retry')
     p.add_argument('--pcm-submit-drain',action='store_true',help='isolated submission wake consumption after atomic empty-queue check; notified relay skips stale event bits, preserves periodic fallback and other reasons')
@@ -714,6 +715,7 @@ def main():
     if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
     if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
+    if a.pcm_channel_due and not (a.pcm_due_priority and a.pcm_controller_clock_use):p.error('--pcm-channel-due requires --pcm-due-priority and --pcm-controller-clock-use')
     if a.pcm_due_after_source and not a.pcm_due_priority:p.error('--pcm-due-after-source requires --pcm-due-priority')
     if a.pcm_due_before_source and not a.pcm_due_after_source:p.error('--pcm-due-before-source requires --pcm-due-after-source')
     if a.pcm_submit_drain and not a.pcm_due_before_source:p.error('--pcm-submit-drain requires --pcm-due-before-source')
@@ -837,6 +839,7 @@ def main():
     env['WS63_AUDIO_PCM_DUE_SERVICE']=str(int(a.pcm_due_service))
     env['WS63_AUDIO_PCM_DUE_SERVICE_STAGE']=a.pcm_due_service_stage or ''
     env['WS63_AUDIO_PCM_DUE_PRIORITY']=str(int(a.pcm_due_priority))
+    env['WS63_AUDIO_PCM_CHANNEL_DUE']=str(int(a.pcm_channel_due))
     env['WS63_AUDIO_PCM_DUE_AFTER_SOURCE']=str(int(a.pcm_due_after_source))
     env['WS63_AUDIO_PCM_DUE_BEFORE_SOURCE']=str(int(a.pcm_due_before_source))
     env['WS63_AUDIO_PCM_SUBMIT_DRAIN']=str(int(a.pcm_submit_drain))
@@ -935,6 +938,8 @@ def main():
         raise RuntimeError('linked due service selection mismatch')
     if (b'DUE_PRIORITY_SCOPE version=' in raw.read_bytes())!=a.pcm_due_priority:
         raise RuntimeError('linked held RX priority selection mismatch')
+    if (b'CHANNEL_DUE_SCOPE version=' in raw.read_bytes())!=a.pcm_channel_due:
+        raise RuntimeError('linked channel checkpoint selection mismatch')
     if (b'IOB_PARAMETERS_SCOPE version=' in raw.read_bytes())!=a.iob_parameters:
         raise RuntimeError('linked IOB parameter owner selection mismatch')
     if (b'DUE_AFTER_SOURCE version=' in raw.read_bytes())!=a.pcm_due_after_source:
@@ -1080,6 +1085,9 @@ def main():
         if a.pcm_due_before_source:
             from relay_budget_evidence import linked_before_source
             (out/'before-source-link-audit.json').write_text(json.dumps(linked_before_source(disassembly,out),indent=2)+'\n')
+        if a.pcm_channel_due:
+            from relay_budget_evidence import linked_channel_due
+            (out/'channel-due-link-audit.json').write_text(json.dumps(linked_channel_due(disassembly,out),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -1191,6 +1199,7 @@ def main():
         'pcm_due_service_experiment':a.pcm_due_service,
         'pcm_due_service_stage':a.pcm_due_service_stage,
         'pcm_due_priority_version':1 if a.pcm_due_priority else 0,
+        'pcm_channel_due_version':1 if a.pcm_channel_due else 0,
         'pcm_due_after_source_version':1 if a.pcm_due_after_source else 0,
         'pcm_due_before_source_version':1 if a.pcm_due_before_source else 0,
         'pcm_submit_drain_version':1 if a.pcm_submit_drain else 0,

@@ -264,6 +264,10 @@ def campaign_profile(expected,peer_reset=False):
     if any(type(v) is not int or v not in (0,1) for v in priority) or priority[0]!=priority[1] or priority[0] and due_stages[0]!='entry':
         raise ValueError('matching explicit held RX priority requires entry due service')
     after=[b.get('pcm_due_after_source_version',0) for b in expected.values()]
+    channel_due=[b.get('pcm_channel_due_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in channel_due) or channel_due[0]!=channel_due[1] or
+        channel_due[0] and (priority[0]!=1 or not all(b.get('pcm_controller_clock_provider_version',0)==1 for b in expected.values()))):
+        raise ValueError('matching typed channel checkpoints require priority and native clock provider')
     if any(type(v) is not int or v not in (0,1) for v in after) or after[0]!=after[1] or after[0] and priority[0]!=1:
         raise ValueError('matching explicit after-source service requires held RX priority')
     before=[b.get('pcm_due_before_source_version',0) for b in expected.values()]

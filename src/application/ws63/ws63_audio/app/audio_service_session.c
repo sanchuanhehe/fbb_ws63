@@ -1336,6 +1336,14 @@ audio_result audio_service_session_channel_poll(void)
             channel.due_priority.deferred,channel.due_priority.delivered,channel.due_priority.late,
             channel.due_priority.incomplete,channel.due_priority.errors);
 #endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+        for(unsigned stage=0;stage<2;stage++) {
+            const ws63_due_priority_stats *c=&channel.channel_due[stage].counts;
+            osal_printk("[AUDIOPCM] CHANNEL_DUE_SCOPE version=1 stage=%u parent=%u generation=%u checks=%u runs=%u deferred=%u delivered=%u late=%u incomplete=%u errors=%u max_us=%llu irq=0\r\n",
+                stage,channel.generation,channel.stream_generation,c->checks,c->runs,c->deferred,
+                c->delivered,c->late,c->incomplete,c->errors,channel.channel_due[stage].max_us);
+        }
+#endif
         radio_review_report(); /* child/media retired; no per-frame printing */
     }
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {

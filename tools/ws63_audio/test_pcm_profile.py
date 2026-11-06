@@ -32,6 +32,22 @@ def high_pcm_build():
 
 
 class ProfileTest(unittest.TestCase):
+    def test_channel_checkpoints_require_paired_priority_provider(self):
+        from test_wake_budget_evidence import selected_build
+        from pcm_profile import service_timing_policy
+        b=dict(selected_build(),pcm_tx_rejection_semantics_version=1,pcm_controller_clock_capture_version=2,
+            pcm_controller_clock_provider_version=1,pcm_rx_notification_audit=True,
+            pcm_relay_budget_audit=True,pcm_r1_failures_audit=True,pcm_source_jobs_audit=True,
+            pcm_source_budget_experiment=True,pcm_wake_budget_audit=True,pcm_service_timing_policy=service_timing_policy(True),
+            pcm_due_service_experiment=True,pcm_due_service_stage='entry',pcm_due_priority_version=1,
+            pcm_channel_due_version=1)
+        self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        for v in (0,True,False,-1,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,pcm_channel_due_version=v)})
+        for change in ({'pcm_due_priority_version':0},{'pcm_controller_clock_capture_version':1,'pcm_controller_clock_provider_version':0}):
+            bad=dict(b,**change)
+            with self.assertRaises(ValueError):campaign_profile({'g':bad,'t':bad})
+
     def test_controller_provider_requires_capture2_and_rejection1(self):
         from test_wake_budget_evidence import selected_build
         b=dict(selected_build(),pcm_tx_rejection_semantics_version=1,pcm_controller_clock_capture_version=2,

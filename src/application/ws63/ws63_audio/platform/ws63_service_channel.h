@@ -5,6 +5,12 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#if defined(WS63_AUDIO_PCM_CHANNEL_DUE) && !defined(WS63_AUDIO_PCM_DUE_PRIORITY)
+#error Channel checkpoints require the guarded held-RX owner
+#endif
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors; } ws63_due_priority_stats;
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
 #include "audio_iob_labels.h"
 #endif
@@ -166,7 +172,12 @@ typedef struct {
     uint8_t media_enabled,receiving,transmitting;
     audio_result fault;
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
-    struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors; } due_priority;
+    ws63_due_priority_stats due_priority;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    /* Same serialized Host owner, no independent resource/payload ownership.
+     * Separate from external due passes so old counter joins stay meaningful. */
+    struct { ws63_due_priority_stats counts;uint64_t max_us; } channel_due[2];
+#endif
 #endif
 } ws63_service_channel;
 audio_result ws63_service_channel_bind(ws63_service_channel *,audio_as_owner *,uint16_t acb,

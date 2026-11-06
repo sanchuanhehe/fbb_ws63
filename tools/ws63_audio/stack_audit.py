@@ -231,6 +231,15 @@ def due_service_paths(rows):
             after_source_cancel=[root,'ws63_native_deadline_cancel'])
         for name,path in candidates.items():
             if all(n in available for n in path):result[name]=path_evidence(rows,path)
+    if 'channel_due_checkpoint' in available:
+        prefix=['ws63_service_channel_poll','work','channel_due_checkpoint']
+        for name,tail in {
+            'delivery':['due_owned','audio_periodic_poll_timed'],
+            'control':['due_owned','ws63_native_channel_poll_control'],
+            'terminal':['due_owned','ws63_native_iob_terminal'],
+            'security':['due_owned','ws63_native_iob_secure'],
+            'callback_stop_fence':['receive_admission'],
+        }.items():result['channel_checkpoint_'+name]=path_evidence(rows,prefix+tail)
     return result
 
 

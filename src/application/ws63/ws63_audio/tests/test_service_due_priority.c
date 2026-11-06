@@ -9,6 +9,10 @@ static audio_as_owner owner;
 static uint8_t pcm[1440];
 static audio_rx_status status_seen;
 static unsigned callback_count;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+static uint64_t callback_us,callback_delay;
+static uint8_t callback_stop;
+#endif
 static void held(void);
 static audio_result read_now(void *,uint64_t *);
 static audio_context formal;
@@ -118,6 +122,10 @@ static void arrived(void *user,audio_stream_handle h,const uint8_t *p,const audi
     assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_CONTEXT);
     assert(!info->length || (info->length==sizeof(pcm) && !memcmp(p,pcm,sizeof(pcm))));
     ++callback_count;status_seen=info->status;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    callback_us=now;now+=callback_delay;
+    if(callback_stop)assert(audio_request(&formal,AUDIO_STOP,NULL)==AUDIO_OK);
+#endif
 }
 static void held(void)
 {
@@ -130,14 +138,75 @@ static void held(void)
     assert(audio_periodic_push_timed(&channel.rx,1,1,pcm,sizeof(pcm),now+2000,now+4000)==AUDIO_OK);
     channel.rx_epoch_active=1;
     callback_count=0;ordinary_delay=5000;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    callback_us=callback_delay=0;callback_stop=0;
+#endif
 }
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+static void lose_parent(ws63_native_channel *c) { (void)c;parent_alive=0; }
+static void lose_security(ws63_native_channel *c) { (void)c;secure_result=AUDIO_E_SECURITY; }
+static void channel_checkpoints(void)
+{
+    /* Target equality is eligible to dispatch, not an RX admission change.
+     * The exact hard deadline remains LOST; future targets do not move. */
+    static const uint64_t at[]={1999,2000,2001,3999,4000};
+    for(unsigned i=0;i<sizeof(at)/sizeof(at[0]);i++) {
+        held();now+=at[i];ordinary_delay=0;
+        assert(ws63_service_channel_poll(&channel)==AUDIO_OK);
+        assert(callback_count==(at[i]<2000?0u:1u));
+        if(callback_count)assert(status_seen==(at[i]<4000?AUDIO_RX_VALID:AUDIO_RX_LOST));
+        assert(channel.due_priority.checks==0); /* external accounting unchanged */
+    }
+    /* Target crossed by ordinary RX processing; dispatch before unrelated TX
+     * completion collection, even though that modeled collection is slow. */
+    held();now+=1999;ordinary_delay=2;completion_delay=5000;
+    channel.tx_open=1;tx_live=1;tx_inflight=1;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_VALID);
+    assert(callback_us==1002001 && now==1007001 && channel.channel_due[0].counts.deferred==1 &&
+        channel.channel_due[1].counts.delivered==1 && tx_inflight==1 && !tx_done && !channel.due_priority.checks);
+    held();now+=1999;ordinary_delay=2001;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && status_seen==AUDIO_RX_LOST &&
+        channel.channel_due[1].counts.late==1 && callback_us==1004000);
+    /* Missing fragments keep their own cause; no synthetic content recovery. */
+    held();assert(audio_periodic_stop(&channel.rx)==AUDIO_OK);
+    assert(audio_periodic_init_timed(&channel.rx,(audio_stream_handle){1,2},1440,720,
+        &channel.callbacks,read_now,NULL)==AUDIO_OK);
+    assert(audio_periodic_push_timed(&channel.rx,1,1,pcm,720,now+2000,now+4000)==AUDIO_OK);
+    now+=2000;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && status_seen==AUDIO_RX_LOST &&
+        channel.channel_due[0].counts.incomplete==1 && !channel.channel_due[0].counts.late);
+    /* A slow callback cannot shift the next frame's target/deadline. */
+    held();assert(audio_periodic_push_timed(&channel.rx,1,2,pcm,sizeof(pcm),now+3000,now+5000)==AUDIO_OK);
+    now+=2000;ordinary_delay=0;callback_delay=4000;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==2 && status_seen==AUDIO_RX_LOST &&
+        channel.rx.timing.late==1 && channel.rx.stats.used==0);
+    /* Accepted application STOP during the callback closes RX before the full
+     * native batch, leaving borrowed TX and its credit with the original owner. */
+    held();formal_owner();
+    assert(audio_periodic_push_timed(&channel.rx,1,2,pcm,sizeof(pcm),now+10000,now+12000)==AUDIO_OK);
+    callback_stop=1;now+=2000;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_VALID &&
+        channel.local_receive_closed && channel.rx.stats.cancelled==1 && !channel.rx.stats.used &&
+        formal.state==AUDIO_STOPPING && formal.tx[0].state==2 && formal.stats.credits==1);
+    held();now+=1999;ordinary_delay=2;ordinary_hook=lose_parent;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_E_STATE && !callback_count && channel.closing);
+    held();now+=1999;ordinary_delay=2;ordinary_hook=lose_security;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_E_SECURITY && !callback_count && channel.closing);
+    held();channel.channel_due[0].counts.delivered=UINT32_MAX;
+    assert(ws63_service_channel_poll(&channel)==AUDIO_E_RESOURCE && !callback_count && !ordinary_polls);
+}
+#endif
 int main(void)
 {
     assert(legacy_timing_main()==0); /* keep full normal setup/stop/sync model */
     formal_fence();
     cancel_time_boundaries();
     held();now+=2000;
-    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_LOST);
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && callback_count==1 &&
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+        status_seen==AUDIO_RX_VALID && channel.channel_due[0].counts.delivered==1);
+#else
+        status_seen==AUDIO_RX_LOST);
+#endif
     held();now+=1999;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
     now++;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_OK && callback_count==1 && status_seen==AUDIO_RX_VALID);
     assert(!ordinary_polls && control_polls==1 && now==1002000 && channel.due_priority.delivered==1);
@@ -160,5 +229,8 @@ int main(void)
     tid=14;assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_CONTEXT);tid=15;
     channel.due_priority.delivered=UINT32_MAX;
     assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_RESOURCE && !callback_count);
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    channel_checkpoints();
+#endif
     puts("Held RX before unrelated queue work: MODEL ONLY; guards/deadline/normal later drain preserved");return 0;
 }

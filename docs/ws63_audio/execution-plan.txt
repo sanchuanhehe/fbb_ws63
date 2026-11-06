@@ -1,3 +1,13 @@
+2026-11-06 Host批处理检查点软件：默认OFF --pcm-channel-due，复用due_owned，在
+normal native poll前后各一次held-RX检查、第二次在TX completion之前；保留原生/父代次/
+terminal/security/sync守卫，回调STOP后同core fence关闭RX，TX/credit不动。r1/2ms/
+源相位/无线/播放不改。243/244 ASan+UBSan、工具165、两ON+两OFF SDK，OFF两镜像
+逐字节等于ca1addcd，263份C/H同源；SRAM+80B，OPEN2720不变，新路径尾跳SP未知不当
+完整界。详channel-delivery-checkpoints.md及软件索引；尚未烧录，设备仍ca1 G301/T305
+正常静止。接续两G/T板映射真实60s源/100s观察，分账正式内容/消费/偏差/迟到与资源，
+保留原FAIL；再定位入Host前timer/relay和source job超旧3ms，可靠业务预算及正常更新/
+回退、多SDU/恢复安全SLE/长测。M0～M5、stereo5ms/30ms/AUTO仍ACTIVE。
+
 2026-11-06 ca1addcd原生时钟接管两板交换完成：TX24006/RX23842查询全可用，保留
 实际choice/RX stamp与原生下交一致；CLOCK/SELECT等拒绝0，不再为数据投影请求Host
 读钟，初始origin/构造/2次诊断仍旧路径。正常原生24006安全退休UNCONFIRMED、资源0/

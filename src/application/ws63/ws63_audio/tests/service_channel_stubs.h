@@ -126,6 +126,10 @@ static uint64_t ordinary_delay;
 static unsigned ordinary_polls,control_polls;
 static uint8_t test_terminal;
 static audio_result test_terminal_result;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+static uint64_t completion_delay;
+static void (*ordinary_hook)(ws63_native_channel *);
+#endif
 audio_result ws63_native_iob_terminal(uint16_t handle,uint32_t generation,uint8_t *out)
 { assert(handle==3 && generation);*out=test_terminal;return test_terminal_result; }
 audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
@@ -135,6 +139,9 @@ audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
     ++ordinary_polls;now+=ordinary_delay;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    if(ordinary_hook)ordinary_hook(c);
+#endif
 #endif
     return model_native_poll(c);
 }
@@ -158,6 +165,9 @@ audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t g,ws63_native_tx_ca
 audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *out)
 {
     assert(h==3 && g && out);
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    now+=completion_delay;
+#endif
     if(test_return_count){*out=test_returns[test_return_cursor++];--test_return_count;return AUDIO_OK;}
     if(!tx_done)return AUDIO_E_BUSY;
     *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.result=AUDIO_E_TIMEOUT};
@@ -208,6 +218,9 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
     ordinary_delay=0;ordinary_polls=control_polls=0;test_terminal=0;test_terminal_result=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_CHANNEL_DUE
+    completion_delay=0;ordinary_hook=NULL;
+#endif
 #endif
     radio_status=(ws63_iob_sync_status){0};
     parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};

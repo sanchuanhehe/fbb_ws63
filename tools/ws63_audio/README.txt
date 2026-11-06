@@ -3556,3 +3556,16 @@ Before-source due service v1 (2026-11-06)
     python3 tools/ws63_audio/wake_budget_evidence.py RUN --phy RUN.phy.json
   Add test_relay_budget_evidence to the timing/profile model test group.
   See docs/ws63_audio/due-before-source.md for order, evidence and repro commands.
+Host channel delivery checkpoints v1 (2026-11-06)
+  build_audio.py --pcm-channel-due is default OFF and requires the existing
+  entry/priority chain plus --pcm-controller-clock-use. It adds two bounded
+  SAME-owner held-RX checks around normal native polling, before TX collection.
+  No change to wire/r1/2ms/playout/credit. Typed paired pcm_channel_due_version
+  and two separate quiet CHANNEL_DUE_SCOPE rows keep legacy due counters intact.
+  relay_budget_evidence.linked_channel_due checks actual ELF FUNC/call/CFG order;
+  wake_budget_evidence reads RUN and its PHY JSON and emits offline observations.
+  Dependencies: existing Python3/ELF tools and SDK; host models use CMake/clang.
+  These audits/tests do not flash/reset devices. build_audio builds only;
+  serial_flash and control_campaign DO flash/reset/run the authorized devices.
+  Repro commands, inputs/outputs and unfinished boundaries:
+  docs/ws63_audio/channel-delivery-checkpoints.md.

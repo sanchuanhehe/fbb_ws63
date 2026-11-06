@@ -1,7 +1,7 @@
 """Exact diagnostic handoff partitions; missing causality remains unknown."""
 import unittest
 from relay_budget_evidence import relay_budget_observation,linked_relay_budget,_irq_clock_sites,linked_due_service,due_service_observation,linked_rx_notification,due_priority_observation,linked_channel_owned_start,due_after_source_observation
-from relay_budget_evidence import linked_before_source,due_before_source_observation
+from relay_budget_evidence import linked_before_source,due_before_source_observation,linked_channel_due,channel_due_observation
 from test_r1_failure_evidence import fixture as failures
 from test_wake_budget_evidence import line
 from test_service_timing_evidence import selected_build
@@ -22,6 +22,46 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_channel_checkpoint_edges_bracket_native_and_precede_tx(self):
+        def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        calls=['receive_admission','channel_due_checkpoint','ws63_native_channel_poll','channel_due_checkpoint','tx_completions']
+        helper=['due_owned','receive_admission']
+        raw=fn('work',calls)+fn('channel_due_checkpoint',helper)
+        self.assertTrue(all(linked_channel_due(raw)['checks'].values()))
+        for wrong in (calls[:1]+calls[2:],calls[:3]+calls[4:],
+            calls[:2]+[calls[4],calls[2],calls[3]],calls[:2]+calls[2:]+['channel_due_checkpoint']):
+            with self.assertRaises(ValueError):linked_channel_due(fn('work',wrong)+fn('channel_due_checkpoint',helper))
+        for wrong in (['due_owned'],['receive_admission'],helper+['ws63_native_tx_take'],helper+['printk']):
+            with self.assertRaises(ValueError):linked_channel_due(fn('work',calls)+fn('channel_due_checkpoint',wrong))
+        # A branch bypassing the first checkpoint invalidates dominance.
+        branch=raw.replace(' 100: 00000000 jal ra,800 <receive_admission>',
+            ' 100: 00000000 beq a0,a1,108 <work+0x8>')
+        with self.assertRaises(ValueError):linked_channel_due(branch)
+        # Exact GCC local register-setup/tail outline, called twice. Reuse the
+        # existing strict recognizer; side effects/branches cannot masquerade
+        # as two independent guarded calls.
+        outlined=raw.replace('800 <channel_due_checkpoint>','180 <work+0x80>').replace(
+            ' 1f0: 8082 ret\n\n',' 17c: 8082 ret\n 180: 8522 mv a0,s0\n 182: a001 j 800 <channel_due_checkpoint>\n\n',1)
+        self.assertEqual(len(linked_channel_due(outlined)['local_tail_outlines']),2)
+        for op in ('sw a0,0(s0)','mv sp,s0','jal ra,800 <mutate>','beqz a0,182 <work+0x82>'):
+            with self.assertRaises(ValueError):linked_channel_due(outlined.replace('mv a0,s0',op,1))
+
+    def test_channel_checkpoint_counters_are_separate_typed_and_bounded(self):
+        def sample(stage,**kw):
+            fields=dict(version=1,stage=stage,parent=7,generation=19,checks=10,runs=3,deferred=7,
+                delivered=2,late=1,incomplete=0,errors=0,max_us=300,irq=0);fields.update(kw)
+            return line('CHANNEL_DUE_SCOPE',**fields).encode()
+        a,b=sample(0),sample(1)
+        good=channel_due_observation(a+b,7,19)
+        self.assertTrue(good['observation_pass'] and good['exercised']);self.assertFalse(good['full_acceptance'])
+        for wrong in (b'',a,a+a,a+b+b,sample(2)+b,sample(0,parent=8)+b,sample(0,generation=20)+b,
+            sample(0,errors=1)+b,sample(0,irq=1)+b,sample(0,runs=4)+b,sample(0,checks=2**32)+b,
+            sample(0,delivered=36)+b,sample(0,max_us=-1)+b,sample(0,max_us=2**64)+b,
+            sample(0,version=2)+b):
+            self.assertFalse(channel_due_observation(wrong,7,19)['observation_pass'])
+        for bad in (a.replace(b'checks=10',b'checks=10 checks=10')+b,a.replace(b'checks=10',b'checks=false')+b):
+            with self.assertRaises(ValueError):channel_due_observation(bad,7,19)
+
     @staticmethod
     def common_due_links(after=True):
         def fn(n,calls):

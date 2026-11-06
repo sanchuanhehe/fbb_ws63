@@ -1019,6 +1019,13 @@ def main():
                 receive=rx_notification_checks(data)
                 boards[serial]['rx_notification']=receive
                 boards[serial]['observation_pass'] &= receive['observation_pass']
+            if b.get('pcm_channel_due_version',0)==1:
+                from relay_budget_evidence import channel_due_observation
+                channel_due=channel_due_observation(data,child['generation'],stream['generation'])
+                boards[serial]['channel_due']=channel_due
+                boards[serial]['observation_pass'] &= channel_due['observation_pass']
+            elif b'[AUDIOPCM] CHANNEL_DUE_SCOPE ' in data:
+                raise ValueError('undeclared channel checkpoint runtime record')
         result=dict(scope='offline bounded runtime budget integrity; not original PCM/control verdict or full goal acceptance',
             campaign_sha256=campaign_hash,phy_sha256=hashlib.sha256(a.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
