@@ -1,3 +1,13 @@
+2026-11-06 e791基线复用既有schedule observer，G305/T301源59.990/60.029s、观察100.032s。
+G正式5872/消费5867、Host late83，T5946/5942、late0；native错45/54、原FAIL保留，
+12004 TX安全退休UNCONFIRMED、资源0/credit2。四个冻结窗口多任务交错，含Host/BT和
+部分SWT/FRW/TCPIP、一个117us缺前缀；不据单点改优先级或宣称纯任务耗时，observer
+本身有可见成本，默认OFF。核对最终EventRead timeout=0x02001c01，结果选定后先恢复
+中断再回调用者；外围notify与timeout记录重叠不证明丢事件/唤醒因果，tick时长未证。
+详relay-event-boundary.md。设备G305/T301已正常静止；并行RX任务派发候选未在该镜像。
+继续同公开池/回调/STOP安全门控减少后续轮询等待，可靠预算/业务初选/正常更新回退、
+恢复安全SLE长测及M0～M5/stereo5ms/30ms/AUTO仍ACTIVE。
+
 2026-11-06 aa8b4267两种G/T板映射完成：两组内部checkpoints实际处理3157个有效周期
 交付，非救回数；原生24007安全退休UNCONFIRMED、资源0/credit2。正式23814/消费23796、
 内容/重复/乱序/ISR回调错0；Host late4都在T301，Host入场已晚1.70～1.84ms；正式回调
