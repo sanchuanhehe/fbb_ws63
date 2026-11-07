@@ -2,7 +2,19 @@
 #include "service_channel_stubs.h"
 #include "audio_ws63_profile.h"
 #include "../app/audio_parameter_exercise.h"
-int osal_printk(const char *format,...) { (void)format;return 0; }
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+static uint64_t packet_print_delay,scope_print_delay;
+#endif
+int osal_printk(const char *format,...)
+{
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+    if(strstr(format,"IOB_PARAMETER_PACKET generation="))now+=packet_print_delay;
+    if(strstr(format,"IOB_PARAMETERS_SCOPE version="))now+=scope_print_delay;
+#else
+    (void)format;
+#endif
+    return 0;
+}
 static uint16_t parameter_opcode;
 static audio_iob_wire parameter_packet;
 static int parameter_pending;
@@ -356,6 +368,52 @@ static void exercise_retry(void)
     s.parent_update_pending=0;method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
     release_channel(&s,&o);
 }
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+static void timing(void)
+{
+    static ws63_service_channel s;audio_as_owner o;packet_print_delay=7000;scope_print_delay=8000;
+    ready_channel(&s,&o,0,100);
+    ws63_parameter_timing *t=&s.parameter_timing;
+    assert(t->bucket[0][0].calls==2 && t->bucket[0][0].valid==2 && t->bucket[0][0].minimum_us==7000 &&
+        t->bucket[0][0].total_us==14000 && t->bucket[0][0].maximum.after_us-t->bucket[0][0].maximum.before_us==7000);
+    assert(t->bucket[1][0].calls==1 && t->bucket[1][0].total_us==8000 && t->bucket[2][0].calls==2);
+    warm_stream(&s,&o,1);uint32_t seq;audio_iob_wire proposal=s.native.wire;proposal.tag=4;
+    uint64_t requested=now;
+    assert(ws63_service_channel_parameters_request(&s,100,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+    parent_capture_delay=300;
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending);
+    audio_iob_wire rsp=convert(0x23,0x24,&parameter_packet);
+    assert(ws63_service_channel_event(&s,100,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+    ack_parameter(&s);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+    ws63_parameter_result receipt;
+    assert(ws63_service_channel_parameters_take(&s,100,seq,&receipt)==AUDIO_OK && receipt.accepted && receipt.result==AUDIO_OK);
+    assert(s.parameters.deadline_us==requested+2000000u); /* Observer cannot extend it. */
+    assert(t->bucket[0][1].calls==2 && t->bucket[0][1].total_us==14000 && t->bucket[1][1].total_us==8000);
+    assert(t->bucket[2][1].calls==2 && t->bucket[2][1].valid==2 && t->bucket[2][1].total_us==600 &&
+        t->bucket[2][1].maximum.after_us-t->bucket[2][1].maximum.before_us==300);
+    assert(t->bucket[0][1].maximum.stream==1 && t->bucket[0][1].maximum.sequence==seq &&
+        t->bucket[0][1].maximum.tag==4 && t->bucket[0][1].maximum.media==3);
+    assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_E_BUSY && !t->reported);
+    parent_capture_delay=0;method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);release_channel(&s,&o);
+    irq=1;assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_E_CONTEXT && !t->reported);irq=0;
+    assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_OK && t->reported);
+    assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_OK);
+    /* Bad measurements/saturation affect only evidence, not protocol state. */
+    ws63_parameter_timing isolated={0};ws63_parameter_time_sample sample={.before_us=100,.media=3};
+    ws63_parameter_timing_record(&isolated,0,&sample,90,AUDIO_E_TIMEOUT);
+    assert(isolated.bucket[0][1].invalid==1 && !isolated.bucket[0][1].valid);
+    sample.before_us=0;ws63_parameter_timing_record(&isolated,0,&sample,100,AUDIO_OK);
+    assert(isolated.bucket[0][1].invalid==2 && !isolated.bucket[0][1].valid);
+    ws63_parameter_timing_record(&isolated,6,&sample,100,AUDIO_OK);assert(isolated.invalid_stage==1);
+    sample.before_us=100;isolated.bucket[0][1].calls=UINT32_MAX;
+    ws63_parameter_timing_record(&isolated,0,&sample,110,AUDIO_OK);
+    assert(isolated.bucket[0][1].calls==UINT32_MAX && isolated.bucket[0][1].saturated);
+    isolated.bucket[1][1].total_us=UINT64_MAX;
+    ws63_parameter_timing_record(&isolated,1,&sample,110,AUDIO_OK);
+    assert(isolated.bucket[1][1].saturated && isolated.bucket[1][1].invalid==1 && !isolated.bucket[1][1].valid);
+    assert(!s.fault && receipt.accepted); /* Observations never synthesize errors. */
+}
+#endif
 int main(int argc,char **argv)
 {
     if(argc==1){success();interrupted();deadline_during_validation();}
@@ -367,6 +425,9 @@ int main(int argc,char **argv)
     else if(!strcmp(argv[1],"exercise"))exercise();
     else if(!strcmp(argv[1],"exercise-stop"))exercise_stop();
     else if(!strcmp(argv[1],"exercise-retry"))exercise_retry();
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+    else if(!strcmp(argv[1],"timing"))timing();
+#endif
     else assert(0 && "unknown test");
     puts("Service parameter ownership: PASS (host model only)");return 0;
 }

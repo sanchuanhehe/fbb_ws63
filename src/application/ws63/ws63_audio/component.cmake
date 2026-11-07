@@ -2,6 +2,7 @@
 set(WS63_AUDIO_DIR ${CMAKE_CURRENT_LIST_DIR})
 list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/app/audio_parameter_exercise.c
+    ${WS63_AUDIO_DIR}/platform/ws63_parameter_timing.c
     ${WS63_AUDIO_DIR}/core/audio_core.c
     ${WS63_AUDIO_DIR}/core/audio_distribution.c
     ${WS63_AUDIO_DIR}/core/audio_business.c
@@ -748,6 +749,16 @@ if("$ENV{WS63_AUDIO_PCM_1440_WIDE_EVENT}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_1440_WIDE_EVENT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_IOB_PARAMETER_TIMING}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_IOB_RUNTIME_EXERCISE}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
+        message(FATAL_ERROR "Parameter timing requires runtime exercise and retired cold reports")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_PARAMETER_TIMING=1)
         endif()
     endforeach()
 endif()

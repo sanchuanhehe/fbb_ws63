@@ -31,3 +31,8 @@ control_campaign单独执行。详docs/ws63_audio/core-idle-scan.md及iob-parame
 中，等实际收发活动并延后500ms，每段流定义一个新标签，两段后停止；不改变当前
 无线/PCM几何、不执行0x25/26，也不是AUTO。它的新构建与硬件结果须单独核对，不能
 借用上述fa候选或旧OPEN-only结果。依赖、运行方式及设备操作边界与上文相同。
+
+`parameter_timing`只在runtime_labels上增加默认关闭的有界计时。六组固定记录分别
+观察packet编码/打印、终态scope打印、完整validate，区分无媒体和TX或RX活动阶段，
+在已退休报告入口输出。保持原2s事务、2ms本地门槛、B60ms和全部无线/PCM参数；
+不是日志抑制或性能优化。计时的有效性和仪器开销须独立报告，有限max不能当上界。

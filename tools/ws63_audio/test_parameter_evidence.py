@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation
 from pcm_profile import expected_wire
 
 
@@ -141,6 +141,49 @@ class RuntimeParameters(unittest.TestCase):
             self.assertFalse(runtime_exercise_observation(g, bad)['observation_pass'])
         req, rsp = packets(0)
         self.assertFalse(runtime_exercise_observation(trace(0, req, rsp), trace(1, req, rsp))['observation_pass'])
+
+
+def timing_trace(role=0):
+    parent = 91 if role == 0 else 72
+    lines = [f'[AUDIOCTRL] IOB_PARAMETER_TIMING version=1 generation={parent} role={role} buckets=6 invalid_stage=0 scope=wall-includes-preemption-not-WCET irq=0']
+    for stage in range(3):
+        for phase in range(2):
+            calls = (2 if stage != 1 else 1)*(2 if phase else 1)
+            duration = (stage+1)*100
+            op = 35 if stage == 0 else 0
+            origin = (2 if role == 0 else 3) if phase else 1
+            lines.append(f'[AUDIOCTRL] IOB_PARAMETER_TIMING_ROW version=1 generation={parent} role={role} stage={stage} phase={phase} calls={calls} valid={calls} invalid=0 saturated=0 min_us={duration} total_us={duration*calls} max_us={duration} before_us=1000 after_us={1000+duration} epoch=4 stream={phase} sequence={phase+1} tag={phase} opcode={op} origin={origin} media={3*phase} result=0 irq=0')
+    return ('\r\n'.join(lines)+'\r\n').encode()
+
+
+class ParameterTiming(unittest.TestCase):
+    def test_independent_stage_phase_counts_and_outcome(self):
+        for role in (0, 1):
+            data = timing_trace(role)
+            result = parameter_timing_observation(data, role)
+            self.assertTrue(result['observation_pass'], result)
+            self.assertEqual(len(result['rows']), 6)
+            self.assertEqual([r['max_us'] for r in result['rows']], [100,100,200,200,300,300])
+            self.assertFalse(result['full_acceptance'])
+            # A slow BUSY validation is a valid observation, not a fabricated
+            # successful call. Protocol outcomes remain separate.
+            self.assertTrue(parameter_timing_observation(data.replace(b'result=0',b'result=-5'),role)['observation_pass'])
+
+    def test_unknown_or_invalid_observations_cannot_supply_a_bound(self):
+        data = timing_trace()
+        for bad in (data.replace(b'calls=2',b'calls=3',1),data.replace(b'saturated=0',b'saturated=1'),
+                    data.replace(b'invalid=0',b'invalid=1'),data.replace(b'after_us=1100',b'after_us=999'),
+                    data.replace(b'total_us=200',b'total_us=199',1),data.replace(b'media=3',b'media=0'),
+                    data.replace(b'origin=2',b'origin=0'),data.replace(b'irq=0',b'irq=1'),
+                    data.replace(b'version=1',b'version=2'),data.replace(b'buckets=6',b'buckets=5')):
+            self.assertFalse(parameter_timing_observation(bad,0)['observation_pass'])
+
+    def test_no_repeated_missing_or_unreported_stage(self):
+        data = timing_trace();lines = data.splitlines()
+        for bad in (data+data,b'\n'.join(lines[:-1])+b'\n',data.replace(b'stage=2',b'stage=3'),
+                    data.replace(b'phase=1',b'phase=0'),data+b'[AUDIOCTRL] IOB_PARAMETER_TIMING_UNAVAILABLE version=1\n'):
+            self.assertFalse(parameter_timing_observation(bad,0)['observation_pass'])
+        self.assertFalse(parameter_timing_observation(data,True)['observation_pass'])
 
 
 if __name__ == '__main__':

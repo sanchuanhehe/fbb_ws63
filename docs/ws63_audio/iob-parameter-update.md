@@ -481,3 +481,61 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parameter
 
 标签运行期交互观察通过和PCM质量失败并存；完整goal及原M0～M5/AUTO/低时延目标
 继续ACTIVE，不能用新的参数成功替换业务交付、消费、恢复、安全、SLE和长测要求。
+
+## 2026-11-07 参数处理墙钟分项计时：软件里程碑
+
+接续19374543，先核对git及全局进程：原21项无关改动保留，无运行中构建/烧录/捕获。
+为核查18.147ms LLCP跨度，新增默认OFF `--iob-parameter-timing`，要求真实runtime
+exercise及cold-control退休报告；使用Git内parameter_timing构建variant。不改变日志
+开关、协议语义、无线参数、PCM、r1、本地2ms、B60ms或credit。
+
+| stage | 实际包围入口 | 包含/不包含 |
+|---|---|---|
+| 0 | `parameter_packet`计时开始到编码及头/逐字节hex/换行输出结束 | 真实编码和同步打印；不包含此前LLCP解码/队列等待，未打印的容量上限或编码失败不计此桶 |
+| 1 | `parameter_progress`终态scope输出前后 | 原有scope格式化/打印；不等同于完整事务 |
+| 2 | callback `parameter_validate`→原完整`parameter_validate_body`→返回 | 原全部父窗口/同步/安全/完整plan/新鲜度/期限复核；没有删除或缓存这些必要检查 |
+
+每项分无TX/RX（phase0）和本地任一TX/RX启用（phase1），固定六桶。每桶只存
+calls/valid/invalid/saturated、min/sum及一条max现场（本地before/after、ISO epoch、
+stream、sequence、tag、opcode、origin、media mask、实际result），不是所有调用历史
+或分布。固定值状态归同一个Host/父所有者，未新增任务、堆、PCM队列或ISR应用逻辑。
+打印路径仍原样执行，坏观测钟/计数饱和只让证据失效，不改被测操作返回结果或延期。
+
+元数据在已有`retired_detail_report`静止边界一次输出；safe unbind后仍可报告保留值，
+不能在仍有media/native/control引用时报告。样本包括抢占/IRQ和读钟开销，既非纯CPU
+也非WCET/可靠Host响应界。有限min/max不得直接填入planner证明位；计时自身开销和
+同源码ON/OFF硬件对照尚未量化，当前只确认操作/内存有界，不能声称零扰动。
+
+- r2默认369/369、1440B池370/370 ASan+UBSan通过；新增已知packet7000us、scope8000us、
+  full validate300us注入，idle/live分别计数，deadline原值、实际成功、STOP/quiet及
+  解绑契约不变。另覆时钟0/倒退、饱和、sum溢出、报告静止/任务上下文及启用计时时的
+  OPEN、exercise、STOP、超时、拒绝。r1较少364项通过，原记录保留。
+- 91项相关工具测试通过。新typed timing1配对并依赖cold报告1/2；缺失阶段/错角色/
+  计数关系/区间/饱和/未知版本均不能给有效观察。BUSY或失败的validate仍是实际被测
+  结果，不得通过观察器伪造为成功。默认OPEN/runtime观察器判据保持。
+- 工具r1出现新测试方法内引用旧局部b的NameError；修正旧断言归属，不删除断言或
+  失败输出。与固件/硬件失败分开保存。
+
+四SDK按OFF1/OFF2/ON1/ON2串行完成，逐端300份C/H/CMake与两个r2模型和当前源码一致。
+OFF的bin、sign及app.fwpkg两端均与2283baef对应固件逐字节相同；新默认关闭路径
+无镜像变化，不仅比较请求参数或主机返回值。ON签名SHA256：
+
+- node1：bb4fa8d52361de2f9d50b38292fcc949c72b730069f6b7fdea517983267877a9。
+- node2：264c6928985bbd4daae54f8b94565019cf2fac6f6cc6a048d5fb25fe9e03e7c8。
+
+ON组件SRAM输入162996/RW162968B（各+440），代码/RO234155/234293B（各+1522）；
+OFF各账不变，不是全机/动态/EM占用。单函数入口：packet144、progress112、validate
+wrapper64/body112、record48、report128B；所选原OPEN路径仍2752B，回调/ROM/IRQ和
+上下文未知部分不由此变成峰值上界。两端各八条实际ELF边核对begin/record三处调用、
+wrapper→原body及退休detail→report；不把源码函数名存在当实际链接证明。
+
+软件证据`artifacts/ws63-audio/parameter-timing-evidence-20261107-r2/`3394/3394，含
+不可变工具副本、模型/四SDK/命令/ELF/map/静态报告。初版freeze把controller-overlay
+归档整体SHA差异误当代码不一致而停止，r1失败脚本/说明保留。r2逐一检查245个ar记录
+（含符号索引/字符串表）：载荷及非date头字节全同，只有九个头时间戳变化；原归档
+未规范化、未重写，原SHA均保存。OFF三个最终镜像仍逐字节一致，不以元数据解释
+掩盖实际代码差异。
+
+此时尚未新烧录。下一两物理角色映射采集实际分项时长、源窗口、原质量及资源；
+只有测得具体等待来源后再选择优化，不先扩大缓存/队列或移动r1。实际0x25/26及
+时间轴/nonce/资源过渡、可靠业务planner预算、安全恢复SLE长测与M0～M5仍未完成。

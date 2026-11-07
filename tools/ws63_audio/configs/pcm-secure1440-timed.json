@@ -73,6 +73,11 @@
     "runtime_labels": [
       "--iob-parameters",
       "--iob-runtime-exercise"
+    ],
+    "parameter_timing": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing"
     ]
   },
   "device_operations": false

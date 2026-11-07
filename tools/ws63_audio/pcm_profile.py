@@ -275,6 +275,11 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in runtime_exercise) or len(set(runtime_exercise))!=1 or
         runtime_exercise[0] and (runtime_parameters[0]!=1 or not all(b.get('pcm_session_audit') is True for b in expected.values()))):
         raise ValueError('matching typed runtime label exercise requires owner and PCM session')
+    parameter_timing=[b.get('iob_parameter_timing_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in parameter_timing) or len(set(parameter_timing))!=1 or
+        parameter_timing[0] and (runtime_exercise[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and
+            b['pcm_cold_control_version'] in (1,2) for b in expected.values()))):
+        raise ValueError('matching typed parameter timing requires runtime exercise and cold reports')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
         guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and

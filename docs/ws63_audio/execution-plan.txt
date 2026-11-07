@@ -2729,3 +2729,13 @@ packet/scope printk及完整预检，不能将墙钟全当打印/纯CPU因果。
 优化实测控制等待、交替对照，不改r1/期限/缓存；再正常0x25/26/时间轴及planner。
 87工具、硬件248/248及软件2259/2259，详iob-parameter-update.md，当前G301/T305静止。
 M0～M5、安全恢复SLE长测及业务AUTO/低时延目标ACTIVE，非标签交互成功即工程成功。
+
+接续19374543，默认OFF parameter-timing1包围packet编码/打印、scope输出、原完整
+validate，idle/live六桶仅min/sum和一条max及身份，坏观测/饱和不改协议结果。在旧
+退休detail输出，不新增任务/堆/PCM队列，不改r1/2ms/B60ms/无线/原2s事务。模型
+369/370 ASan+UBSan、91工具、四SDK/300源一致、ON两端各八实际ELF边。OFF bin/sign/
+fwpkg逐字节等于2283，ON SRAM162996/RW162968、+440B、代码/RO各+1522，原选定
+OPEN2752非全界。工具r1 NameError及freeze r1全ar SHA误断保留；r2确认245记录载荷/
+非date头相同，仅九头时间戳变化，未改原归档。软件索引parameter-timing-evidence
+20261107-r2 3394/3394。尚未新硬件或优化，下一两映射测原打印/完整预检实际墙钟，
+保留原FAIL和播放过期，先确定Host等待来源，再正常0x25/26/planner；M0～M5 ACTIVE。

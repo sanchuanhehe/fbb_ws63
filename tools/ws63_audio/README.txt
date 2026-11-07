@@ -3467,6 +3467,25 @@ IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   request-to-receipt intervals include Host/protocol waiting, not air-only RTT.
   The analyzer is read-only; build/reset/flash effects remain as described above.
 
+  --iob-parameter-timing (defaultOFF) requires runtime exercise and cold-control
+  reporting. Variant parameter_timing adds only this observer to runtime_labels.
+  Stage0 encloses actual packet encoding+header/hex/newline printing, stage1
+  encloses terminal scope printing, stage2 encloses the full original validation.
+  Six fixed buckets distinguish no local media from TX-or-RX enabled. They keep
+  calls/valid/invalid/saturation, min/sum and one owned maximum interval each;
+  this is neither all-call history nor a distribution/WCET/Host-response bound.
+  Max samples retain ISO epoch, stream, procedure sequence, tag, opcode, origin,
+  media mask and actual result. Clock errors invalidate only observation; the
+  underlying request/result/deadline/ownership path remains authoritative.
+  Timing records print once at the existing retired-detail hook, without new
+  tasks, PCM queues, heap allocations or ISR application logic. The measured
+  interval includes preemption, IRQ and timer-read overhead. No logging policy,
+  cache, credit, radio timing or deadline changes occur in this selection.
+  Explicit offline validation (six buckets plus existing runtime/source checks):
+  python3 tools/ws63_audio/parameter_evidence.py G_SELECTED T_SELECTED --runtime-exercise --parameter-timing
+  Invalid clocks, missing stages, saturation or inconsistent totals fail the
+  observation; a BUSY/failed validation result remains a measured real result.
+
 Periodic delivery causes and time semantics (v1)
   Existing --pcm-service-timing builds now carry
   pcm_delivery_semantics_version=1; mixed paired revisions fail before capture.

@@ -1624,3 +1624,10 @@ STOP/RELEASE的实测余量，非安全异常/ROM/IRQ/context全界。额外168B
 任务/PCM池。资源2373nativeTX安全退休UNCONFIRMED、另11公开TX先过期；正式回调后
 26帧播放过期、Host LLCP墙钟最高18147us，不能用栈余量反推时间预算满足。证据
 parameter-exercise-hardware-evidence-20261107-r1 248/248及iob-parameter-update.md。
+
+2026-11-07 参数墙钟观察软件（前序19374543）：ON状态+440B，组件SRAM162996/
+RW162968B；OFF内存及bin/sign/package均与2283逐字节相同。packet144/progress112/
+validate wrapper64/body112/record48/report128B为单函数入口；原selected OPEN2752B
+不包含所有间接labels回调/ROM/IRQ/context，不能当总峰值。Host8KiB不变，尚无新
+硬件水位或观察开销上界。369/370模型、91工具、四SDK及软件3394/3394索引见
+ iob-parameter-update.md。坏计时只使证据无效，不可把observed max当WCET/Host承诺。

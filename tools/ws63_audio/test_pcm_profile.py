@@ -61,6 +61,15 @@ class CycleTimeProfile(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':cold,'b':dict(cold)}),(10000,1440,False))
         current=dict(cold,pcm_cold_control_version=2)
         self.assertEqual(campaign_profile({'a':current,'b':dict(current)}),(10000,1440,False))
+        for base in (cold,current):
+            timed=dict(base,service_channel_audit=True,iob_parameter_exchange_version=1,
+                iob_parameter_runtime_owner_version=1,iob_parameter_runtime_exercise_version=1,iob_parameter_timing_version=1)
+            self.assertEqual(campaign_profile({'a':timed,'b':dict(timed)}),(10000,1440,False))
+            for bad in (0,False,True,-1,2,None,'1'):
+                with self.assertRaises(ValueError):campaign_profile({'a':timed,'b':dict(timed,iob_parameter_timing_version=bad)})
+            for key in ('iob_parameter_runtime_exercise_version','pcm_cold_control_version'):
+                wrong=dict(timed,**{key:0})
+                with self.assertRaises(ValueError):campaign_profile({'a':wrong,'b':dict(wrong)})
         with self.assertRaises(ValueError):campaign_profile({'a':current,'b':dict(cold)})
         from pcm_profile import coordinator_revisions
         copied=coordinator_revisions(dict(current,pcm_pending_start_rx_version=1))
@@ -271,6 +280,17 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(error.exception.code,2)
             self.assertEqual(list(Path(tmp).iterdir()),[])
         with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,service_channel_audit=False)})
+
+    def test_parameter_timing_requires_retired_reports_before_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                patch('sys.argv',['build_audio','unused','--iob-parameter-timing']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:build_audio.main()
+            self.assertEqual(error.exception.code,2)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
 
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):
         b=high_pcm_build();c=dict(b,pcm_radio_task_clock_audit=True)

@@ -369,9 +369,21 @@ static audio_result fail(ws63_service_channel *s,audio_result r)
 }
 #ifdef WS63_AUDIO_IOB_PARAMETERS
 enum { PARAMETER_NONE,PARAMETER_OPEN,PARAMETER_LOCAL,PARAMETER_PEER };
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+static ws63_parameter_time_sample parameter_time_begin(const ws63_service_channel *s,uint16_t opcode)
+{
+    return (ws63_parameter_time_sample){.before_us=uapi_tcxo_get_us(),.epoch=s->parameters.epoch,
+        .stream=s->stream_generation,.sequence=s->parameters.sequence,.opcode=opcode,
+        .tag=s->parameters.tag,.origin=s->parameter_origin,
+        .media=(uint8_t)((s->transmitting?1u:0u)|(s->receiving?2u:0u))};
+}
+#endif
 static void parameter_packet(ws63_service_channel *s,const char *side,uint16_t op,const audio_iob_wire *w)
 {
     if(s->parameter_records>=8)return;
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+    ws63_parameter_time_sample sample=parameter_time_begin(s,op);
+#endif
     uint8_t bytes[52];size_t n=0;
     if(op!=3 && audio_iob_wire_encode(op,w,bytes,sizeof(bytes),&n)!=AUDIO_OK)return;
     ++s->parameter_records;
@@ -379,6 +391,9 @@ static void parameter_packet(ws63_service_channel *s,const char *side,uint16_t o
         s->generation,s->parameters.epoch,side,op,(unsigned)n);
     for(size_t i=0;i<n;i++)osal_printk("%02x",bytes[i]);
     osal_printk("\r\n");
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+    ws63_parameter_timing_record(&s->parameter_timing,WS63_PARAMETER_PACKET_TIME,&sample,uapi_tcxo_get_us(),AUDIO_OK);
+#endif
 }
 static audio_result parameter_send(void *user,uint16_t op,const audio_iob_wire *w)
 {
@@ -396,7 +411,11 @@ static audio_result parameter_quiet(void *user)
     ws63_service_channel *s=user;
     return ws63_native_llcp_tx_quiescent(s->acb,s->generation);
 }
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+static __attribute__((noinline)) audio_result parameter_validate_body(void *user,const audio_iob_wire *w)
+#else
 static __attribute__((noinline)) audio_result parameter_validate(void *user,const audio_iob_wire *w)
+#endif
 {
     ws63_service_channel *s=user;const audio_iob_wire *old=&s->native.wire;
     if(!context(s) || s->closing || s->fault || s->native.state!=WS63_CHANNEL_LINK_READY ||
@@ -435,6 +454,37 @@ static __attribute__((noinline)) audio_result parameter_validate(void *user,cons
     if(!now || now<s->parameters.last_us)return AUDIO_E_DATA;
     return now>=s->parameters.deadline_us?AUDIO_E_TIMEOUT:AUDIO_OK;
 }
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+static __attribute__((noinline)) audio_result parameter_validate(void *user,const audio_iob_wire *w)
+{
+    ws63_service_channel *s=user;ws63_parameter_time_sample sample=parameter_time_begin(s,0);
+    audio_result r=parameter_validate_body(user,w);
+    ws63_parameter_timing_record(&s->parameter_timing,WS63_PARAMETER_VALIDATE_TIME,&sample,uapi_tcxo_get_us(),r);
+    return r;
+}
+audio_result ws63_service_channel_parameter_timing_report(ws63_service_channel *s)
+{
+    if(!s || osal_in_interrupt() || s->task!=osal_get_current_tid() || s->busy)return AUDIO_E_CONTEXT;
+    if(!s->generation)return AUDIO_E_STATE;
+    if(s->parameters.active || s->native.owned || s->tx_open || s->rx.initialized || s->working ||
+       s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    ws63_parameter_timing *t=&s->parameter_timing;
+    if(t->reported)return AUDIO_OK;
+    t->reported=1;
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TIMING version=1 generation=%u role=%u buckets=6 invalid_stage=%u scope=wall-includes-preemption-not-WCET irq=0\r\n",
+        s->generation,s->role,t->invalid_stage);
+    for(unsigned stage=0;stage<WS63_PARAMETER_TIME_STAGES;stage++)for(unsigned phase=0;phase<2;phase++) {
+        const ws63_parameter_time_bucket *b=&t->bucket[stage][phase];const ws63_parameter_time_sample *m=&b->maximum;
+        osal_printk("[AUDIOCTRL] IOB_PARAMETER_TIMING_ROW version=1 generation=%u role=%u stage=%u phase=%u calls=%u valid=%u invalid=%u saturated=%u min_us=%llu total_us=%llu max_us=%llu before_us=%llu after_us=%llu epoch=%u stream=%u sequence=%u tag=%u opcode=%u origin=%u media=%u result=%d irq=0\r\n",
+            s->generation,s->role,stage,phase,b->calls,b->valid,b->invalid,b->saturated,
+            (unsigned long long)b->minimum_us,(unsigned long long)b->total_us,
+            (unsigned long long)(b->valid?m->after_us-m->before_us:0),
+            (unsigned long long)m->before_us,(unsigned long long)m->after_us,m->epoch,m->stream,
+            m->sequence,m->tag,m->opcode,m->origin,m->media,m->result);
+    }
+    return AUDIO_OK;
+}
+#endif
 /* One control progression per normal Host pass. Core take is consumed here,
  * independently of OPEN/media work and of the local result reader. A passive
  * peer transaction therefore never waits for an application to drain a queue. */
@@ -452,9 +502,15 @@ static audio_result parameter_progress(ws63_service_channel *s,int ready)
     r=audio_iob_labels_take(m,s->generation,&sequence,&result);if(r!=AUDIO_OK)return fail(s,r);
     if(s->parameter_reports<8) {
         ++s->parameter_reports;
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+        ws63_parameter_time_sample sample=parameter_time_begin(s,0);
+#endif
         osal_printk("[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation=%u epoch=%u role=%u sequence=%u tag=%u result=%d accepted=%u requests=%u responses=%u acks=%u cancelled=%u timeouts=%u parent_close=%u origin=%u iso_update=0 irq=0\r\n",
             s->generation,m->epoch,s->role,sequence,m->tag,result,result==AUDIO_OK && m->labels[m->tag].valid,
             m->stats.requests,m->stats.responses,m->stats.acks,m->stats.cancelled,m->stats.timeouts,m->needs_parent_close,s->parameter_origin);
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+        ws63_parameter_timing_record(&s->parameter_timing,WS63_PARAMETER_SCOPE_TIME,&sample,uapi_tcxo_get_us(),result);
+#endif
     }
     uint8_t origin=s->parameter_origin;s->parameter_origin=PARAMETER_NONE;
     if(origin==PARAMETER_LOCAL) {

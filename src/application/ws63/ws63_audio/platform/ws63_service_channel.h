@@ -35,6 +35,12 @@ typedef struct {
     uint8_t tag,accepted;
 } ws63_parameter_result;
 #endif
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+#ifndef WS63_AUDIO_IOB_PARAMETERS
+#error Parameter timing requires the owning label service
+#endif
+#include "ws63_parameter_timing.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #include "ws63_stream_observation.h"
@@ -188,6 +194,9 @@ typedef struct {
     uint32_t parameter_requested_epoch,parameter_completed_epoch;
     ws63_parameter_result parameter_result; /* one locally requested receipt */
     uint8_t parameter_records,parameter_reports,parameter_origin,parameter_result_pending;
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+    ws63_parameter_timing parameter_timing;
+#endif
 #endif
     /* Owner-task snapshot immediately before native close resets its counters.
      * Valid only after close succeeds; not a second resource owner. */
@@ -253,6 +262,11 @@ audio_result ws63_service_channel_parameters_request(ws63_service_channel *,uint
     uint32_t epoch,const audio_iob_wire *,uint32_t *sequence);
 audio_result ws63_service_channel_parameters_take(ws63_service_channel *,uint32_t generation,
     uint32_t sequence,ws63_parameter_result *);
+#ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
+/* Task-only value report after media/control references retire; still usable
+ * after safe unbind. Does not erase results or change protocol ownership. */
+audio_result ws63_service_channel_parameter_timing_report(ws63_service_channel *);
+#endif
 #endif
 /* Private backend bridge, not a second public audio API. Install only with no
  * active media/work. Stream generation is supplied by the public audio engine;

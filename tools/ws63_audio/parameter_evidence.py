@@ -200,12 +200,64 @@ def runtime_source_observation(runtime, timing):
     return result
 
 
+def parameter_timing_observation(data, role):
+    """Six bounded maxima/totals; measured walls are not pure CPU or WCET."""
+    result = dict(scope='packet encoding/printing, scope printing, full validation walls; include preemption/IRQ',
+                  observation_pass=False, rows=[], full_acceptance=False)
+    try:
+        if type(role) is not int or role not in (0, 1):
+            raise ValueError('explicit G0/T1 role required')
+        h = _row(data, 'IOB_PARAMETER_TIMING', 'version generation role buckets invalid_stage irq', 'CTRL')
+        if (h is None or h['version'] != 1 or h['generation'] <= 0 or h['role'] != role or h['buckets'] != 6 or
+                h['invalid_stage'] or h['irq'] or h.get('scope') != 'wall-includes-preemption-not-WCET' or
+                b'IOB_PARAMETER_TIMING_UNAVAILABLE ' in data):
+            raise ValueError('missing/invalid timing header or report fence')
+        fields = ('version generation role stage phase calls valid invalid saturated min_us total_us max_us before_us after_us '
+                  'epoch stream sequence tag opcode origin media result irq')
+        seen = set()
+        for m in re.finditer(rb'^\[AUDIOCTRL\] IOB_PARAMETER_TIMING_ROW [^\r\n]+\r?$', data, re.M):
+            r = _row(m[0]+b'\n', 'IOB_PARAMETER_TIMING_ROW', fields, 'CTRL')
+            if r is None:
+                raise ValueError('malformed timing bucket')
+            result['rows'].append(r)
+            key = r['stage'], r['phase']
+            if (key in seen or r['stage'] not in (0, 1, 2) or r['phase'] not in (0, 1) or
+                    r['version'] != 1 or r['generation'] != h['generation'] or r['role'] != role or r['irq']):
+                raise ValueError('wrong/duplicate timing identity')
+            seen.add(key)
+            if (r['calls'] != r['valid']+r['invalid'] or r['invalid'] or r['saturated'] or
+                    any(r[k] < 0 for k in fields.split() if k != 'result')):
+                raise ValueError('invalid/saturated timing evidence')
+            if r['valid']:
+                if (not 0 < r['before_us'] <= r['after_us'] or r['after_us']-r['before_us'] != r['max_us'] or
+                        not r['min_us'] <= r['max_us'] or not r['min_us']*r['valid'] <= r['total_us'] <= r['max_us']*r['valid'] or
+                        not r['epoch'] or not r['sequence'] or r['tag'] > 15 or r['origin'] not in (1, 2, 3) or
+                        r['media'] not in (0, 1, 2, 3) or bool(r['media']) != bool(r['phase']) or
+                        (r['stage'] == 0 and r['opcode'] not in (3, 35, 36)) or (r['stage'] != 0 and r['opcode'])):
+                    raise ValueError('invalid maximum interval, counters or owned metadata')
+            elif any(r[k] for k in ('min_us','max_us','total_us','before_us','after_us','epoch','stream','sequence','tag','opcode','origin','media','result')):
+                raise ValueError('empty bucket has fabricated sample')
+        if seen != {(s, p) for s in range(3) for p in range(2)} or data.count(b'[AUDIOCTRL] IOB_PARAMETER_TIMING_ROW ') != 6:
+            raise ValueError('complete six timing buckets required')
+        rows = { (r['stage'], r['phase']): r for r in result['rows'] }
+        if any(rows[(stage, phase)]['valid'] != count for stage, phase, count in ((0,0,2),(0,1,4),(1,0,1),(1,1,2))) or any(
+                rows[(2, phase)]['valid'] < count for phase, count in ((0,2),(1,4))):
+            raise ValueError('expected OPEN plus two runtime procedures not measured')
+        result.update(observation_pass=True, generation=h['generation'], role=role)
+    except (ValueError, TypeError, KeyError) as error:
+        result['error'] = str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)
     p.add_argument('t_selected', type=Path)
     p.add_argument('--runtime-exercise', action='store_true', help='explicit v1 OPEN plus two runtime-label exercise observer')
+    p.add_argument('--parameter-timing', action='store_true', help='also require version1 six-bucket retired timing observations')
     a = p.parse_args()
+    if a.parameter_timing and not a.runtime_exercise:
+        p.error('--parameter-timing requires --runtime-exercise')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
     if a.runtime_exercise:
@@ -213,6 +265,10 @@ def main():
         timing = cycle_time_observation(g, 2, receive_budget=True, semantics_version=2)
         result['source_windows'] = runtime_source_observation(result, timing)
         result['observation_pass'] &= result['source_windows']['observation_pass']
+    if a.parameter_timing:
+        result['parameter_timing'] = {side: parameter_timing_observation(data, role)
+                                      for side, data, role in (('g', g, 0), ('t', t, 1))}
+        result['observation_pass'] &= all(v['observation_pass'] for v in result['parameter_timing'].values())
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}
     print(json.dumps(result, indent=2))
