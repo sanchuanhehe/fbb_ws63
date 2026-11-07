@@ -307,3 +307,11 @@ receive_inner入口观察，在两个same-parent/gen/seq见证中确认其分别
 回调返回77/70us；仅是选中软件顺序，不提供物理/E2E界。详start-completion-hold.md
 末节及pending-tail-repeat-evidence-20261107-r2/public-start-witnesses.json。原r1/2ms/
 B60ms/标准PCM和源reference未改，goal继续ACTIVE。
+
+671ba437 AUTH区间两映射补充：t0..t7是同一父owner的局部软件观察点，t1/t6在原
+OSAL IRQ排除区间内，t0/t7包围lock/restore；t7在观察整理之前，绝非函数实际返回。
+本轮内部max163～183µs、外部max796～1598µs是有限观察，不是纯CPU或可靠Host上界；
+未保存outer峰完整记录，也没有与保留失败post的严格匹配，不给109次APP超条件2ms
+或5次完整Host迟派发统一归因AUTH。2373有效正式/2337sink/36STOP取消/20补零与原
+FAIL分别保留；资源安全退休2410及credit2不等于RF或对端交付。58.305～66.176ms软件
+前沿至消费返回不是源生成至sink E2E；无校准/LA界。详auth-execution-budget.md真机节。

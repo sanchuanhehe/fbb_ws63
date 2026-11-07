@@ -2632,3 +2632,15 @@ guards/queues/observe/seal，区间不等于纯CPU/完整函数或WCET。真实�
 编译器outline/原直接边拒绝保留，现按显式wrapper真实边与4B veneer/ELF/map核实。
 SRAM增加528B，OPEN2752B非峰值，Host8KiB不变。详auth-execution-budget.md；新硬件
 尚未测试，下一两映射正常PCM（无25ms hold）再据证据优化，不把实测最大当H上界。
+
+671ba437两映射正常有限源硬件已结束：各端两窗口首末生成2.989670～3.029155s，非
+连续60s。7746次AUTH观测有效，phase8-confirmed7633；四端内部max183/163/174/163µs、
+外部max1598/796/862/811µs。outer峰完整记录未留、严格同失败post连接无命中，不能
+把旧1838µs全归关中断或声明AUTH已排除；同源码off/on观察开销仍未测，不签H上界。
+2410TX安全退休全UNCONFIRMED/credit2，2373正式=2337sink+36STOP取消，20补零、109次
+APP超条件2ms；5个完整Host迟派发分别保留。队前21 UNKNOWN与23异常描述符分账。
+两轮原control FAIL、四端正常RELEASE/资源0；Host峰3812/8192非全界。本机软件前沿
+至消费返回58.305～66.176ms非E2E、消费目标迟到max3651µs，无LA/物理界。
+证据auth-budget-hardware-evidence-20261107-r1（114/114），详auth-execution-budget.md。
+下一细分真实失败post等待/派发，保持安全锁/原r1/2ms/B60ms，正常更新及planner可靠
+预算、恢复安全SLE长测继续；M0～M5/stereo5ms/30ms/AUTO ACTIVE。
