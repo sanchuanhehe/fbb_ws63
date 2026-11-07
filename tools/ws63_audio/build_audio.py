@@ -687,6 +687,7 @@ def main():
     p.add_argument('--iob-runtime-exercise',action='store_true',help='default-OFF two-stream G runtime label request/take during PCM; current geometry only, not ISO update/AUTO')
     p.add_argument('--iob-retired-trace',action='store_true',help='default-OFF fixed raw parameter/terminal trace, printed only after cold retirement; requires parameters and cold-control')
     p.add_argument('--iob-parameter-timing',action='store_true',help='default-OFF bounded packet/scope/validation wall timing; requires runtime exercise and cold-control retirement reporting')
+    p.add_argument('--iob-diagnostic-phase-ms',type=int,choices=(250,500,750),help='isolated active runtime request delay after warm-up, normal OPEN unchanged; default500, explicit policy evidence retired')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
@@ -773,6 +774,7 @@ def main():
     if a.pcm_receive_cache_ms is not None and not (a.pcm_timed_restart and a.pcm_receive_budget and a.iob_retired_trace and not a.pcm_playout_tracking):p.error('--pcm-receive-cache-ms requires timed restart, receive budget, retired trace and excludes arrival tracking')
     if a.iob_retired_trace and not (a.iob_parameters and a.pcm_cold_control):p.error('--iob-retired-trace requires --iob-parameters and --pcm-cold-control')
     if a.iob_parameter_timing and not (a.iob_runtime_exercise and a.pcm_cold_control):p.error('--iob-parameter-timing requires --iob-runtime-exercise and --pcm-cold-control')
+    if a.iob_diagnostic_phase_ms is not None and not (a.iob_runtime_exercise and a.iob_parameter_timing and a.iob_retired_trace and a.pcm_timed_restart):p.error('--iob-diagnostic-phase-ms requires timed runtime exercise, timing and retired trace')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
                            'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')
     if a.pcm_1440_pool and not a.pcm_psk4m:p.error('--pcm-1440-pool requires explicit --pcm-psk4m')
@@ -972,6 +974,7 @@ def main():
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
     env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
     env['WS63_AUDIO_IOB_PARAMETER_TIMING']=str(int(a.iob_parameter_timing))
+    env['WS63_AUDIO_IOB_PARAMETER_PHASE_MS']=str(a.iob_diagnostic_phase_ms or 0)
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
     env['WS63_AUDIO_PCM_PLAYOUT_TRACKING']=str(int(a.pcm_playout_tracking))
@@ -1097,6 +1100,8 @@ def main():
         raise RuntimeError('linked runtime IOB parameter owner revision mismatch')
     if (b'IOB_PARAMETER_EXERCISE version=1 ' in raw.read_bytes())!=a.iob_runtime_exercise:
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
+    if (b'IOB_PARAMETER_PHASE version=1 ' in raw.read_bytes())!=(a.iob_diagnostic_phase_ms is not None):
+        raise RuntimeError('linked diagnostic phase policy declaration mismatch')
     if (b'RECEIVE_CACHE_PROFILE version=1 ' in raw.read_bytes())!=(a.pcm_receive_cache_ms is not None):
         raise RuntimeError('linked receive cache profile declaration mismatch')
     if a.pcm_receive_cache_ms is not None and f'buffer_us={a.pcm_receive_cache_ms*1000} duration_us=%llu'.encode() not in raw.read_bytes():
@@ -1384,6 +1389,8 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
+        'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,
+        'iob_diagnostic_phase_ms':a.iob_diagnostic_phase_ms or 500,
         'iob_parameter_trace_version':1 if a.iob_retired_trace else 0,
         'pcm_retired_render_version':1 if a.iob_retired_trace else 0,
         'pcm_receive_cache_profile_version':1 if a.pcm_receive_cache_ms is not None else 0,

@@ -30,10 +30,14 @@ audio_result audio_parameter_exercise_poll(audio_parameter_exercise *x,ws63_serv
     if(!x->armed) {
         if(!streaming || x->used==2 || s->stream_generation==x->stream || s->tx_startup_count<4 || s->rx.stats.delivered<4)return AUDIO_OK;
         if(s->stream_generation<x->stream)return AUDIO_E_STALE;
-        if(now>UINT64_MAX-1500000u)return AUDIO_E_DATA;
+        if(now>UINT64_MAX-AUDIO_PARAMETER_EXERCISE_DELAY_US-1000000u)return AUDIO_E_DATA;
         x->stream=s->stream_generation;x->armed=1;
         x->records[x->used++]=(audio_parameter_exercise_record){.parent=s->generation,.epoch=s->native.epoch,
-            .stream=x->stream,.eligible_us=now+500000u,.result=AUDIO_E_BUSY};
+            .stream=x->stream,.eligible_us=now+AUDIO_PARAMETER_EXERCISE_DELAY_US,
+#ifdef WS63_AUDIO_IOB_PARAMETER_PHASE_MS
+            .armed_us=now,
+#endif
+            .result=AUDIO_E_BUSY};
     }
     audio_parameter_exercise_record *r=&x->records[x->used-1u];
     if(!streaming || r->parent!=s->generation || r->epoch!=s->native.epoch || r->stream!=s->stream_generation)
@@ -59,6 +63,12 @@ audio_result audio_parameter_exercise_report(audio_parameter_exercise *x,const w
     if(s->parameters.active || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated ||
        s->working || s->owner->queued || s->owner->inflight || x->pending || x->armed)return AUDIO_E_BUSY;
     x->reported=1;
+#ifdef WS63_AUDIO_IOB_PARAMETER_PHASE_MS
+    /* Configuration evidence only, at the existing quiescent task exit.
+     * Actual accepted request/eligibility/finish times remain per-record below. */
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_PHASE version=1 generation=%u role=%u delay_us=%u records=%u irq=0\r\n",
+        s->generation,s->role,(unsigned)AUDIO_PARAMETER_EXERCISE_DELAY_US,x->used);
+#endif
     osal_printk("[AUDIOCTRL] IOB_PARAMETER_EXERCISE version=1 generation=%u role=%u records=%u fault=%d iso_update=0 irq=0\r\n",
         s->generation,s->role,x->used,x->fault);
     for(unsigned i=0;i<x->used;i++) {
@@ -67,6 +77,10 @@ audio_result audio_parameter_exercise_report(audio_parameter_exercise *x,const w
             r->parent,r->epoch,r->stream,r->sequence,r->tag,r->startup_returns,(unsigned long long)r->periodic_delivered,
             (unsigned long long)r->eligible_us,(unsigned long long)r->requested_us,(unsigned long long)r->deadline_us,
             (unsigned long long)r->finished_us,r->result,r->accepted,r->finished);
+#ifdef WS63_AUDIO_IOB_PARAMETER_PHASE_MS
+        osal_printk("[AUDIOCTRL] IOB_PARAMETER_PHASE_ROW version=1 generation=%u epoch=%u stream=%u sequence=%u armed_us=%llu irq=0\r\n",
+            r->parent,r->epoch,r->stream,r->sequence,(unsigned long long)r->armed_us);
+#endif
     }
     return AUDIO_OK;
 }

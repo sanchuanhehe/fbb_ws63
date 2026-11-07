@@ -10,6 +10,17 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
+def diagnostic_phase_policy(build):
+    revision=build.get('iob_diagnostic_phase_version',0);ms=build.get('iob_diagnostic_phase_ms',500)
+    if (type(revision) is not int or revision not in (0,1) or type(ms) is not int or ms not in (250,500,750) or
+            not revision and ms!=500):raise ValueError('typed diagnostic phase policy required; historical default500ms')
+    if revision and ('iob_diagnostic_phase_ms' not in build or any(type(build.get(k)) is not int or build[k]!=1 for k in
+        ('iob_parameter_runtime_exercise_version','iob_parameter_timing_version','iob_parameter_trace_version',
+         'pcm_retired_render_version','pcm_timed_restart_version'))):
+        raise ValueError('diagnostic phase requires timed runtime exercise, timing and retired rendering')
+    return dict(version=revision,delay_ms=ms,delay_us=ms*1000)
+
+
 def receive_cache_policy(build):
     if not isinstance(build,dict):raise ValueError('build object required')
     revision=build.get('pcm_receive_cache_profile_version',0)
@@ -306,6 +317,8 @@ def campaign_profile(expected,peer_reset=False):
         parameter_timing[0] and (runtime_exercise[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and
             b['pcm_cold_control_version'] in (1,2) for b in expected.values()))):
         raise ValueError('matching typed parameter timing requires runtime exercise and cold reports')
+    phase=[diagnostic_phase_policy(b) for b in expected.values()]
+    if len(phase)!=2 or phase[0]!=phase[1]:raise ValueError('matching diagnostic phase policies required')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
         guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and

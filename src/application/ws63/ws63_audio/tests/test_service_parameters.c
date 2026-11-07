@@ -315,10 +315,15 @@ static void exercise(void)
     assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK && !x.used);
     for(uint32_t stream=1;stream<=3;stream++) {
         warm_stream(&s,&o,stream);
+        uint64_t armed=now;
         assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK);
         if(stream<=2) {
             assert(x.used==stream && x.armed && !x.pending);
             audio_parameter_exercise_record *r=&x.records[stream-1u];
+            assert(r->eligible_us==armed+AUDIO_PARAMETER_EXERCISE_DELAY_US);
+#ifdef WS63_AUDIO_IOB_PARAMETER_PHASE_MS
+            assert(r->armed_us==armed);
+#endif
             now=r->eligible_us-1u;assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK && !s.parameters.active);
             ++now;assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK && x.pending && !parameter_pending);
             assert(r->sequence==stream+1u && r->tag==stream && r->startup_returns==4 && r->periodic_delivered==4);
@@ -378,6 +383,27 @@ static void exercise_retry(void)
     assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_E_TIMEOUT && !x.pending && !x.armed && !s.parameters.active);
     assert(x.records[0].eligible_us==eligibility && !x.records[0].sequence && !x.records[0].accepted);
     s.parent_update_pending=0;method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+    release_channel(&s,&o);
+}
+static void exercise_phase_overflow(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,101);warm_stream(&s,&o,1);
+    audio_parameter_exercise x={0};uint64_t saved=now;
+    now=UINT64_MAX-AUDIO_PARAMETER_EXERCISE_DELAY_US-1000000u+1u;
+    assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_E_DATA && !x.used && !x.armed && !s.parameters.active);
+    /* Only the local rejected exercise clock changed; no channel request or
+     * shared native timer was called. Discard it before restoring the fixture. */
+    now=saved;method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);release_channel(&s,&o);
+}
+static void exercise_phase_cancel(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,102);warm_stream(&s,&o,1);
+    audio_parameter_exercise x={0};assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK && x.armed);
+    uint64_t eligible=x.records[0].eligible_us;
+    method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+    assert(audio_parameter_exercise_poll(&x,&s,now)==AUDIO_OK && !x.armed && !x.pending);
+    assert(x.records[0].finished && x.records[0].result==AUDIO_E_CANCELLED &&
+        x.records[0].eligible_us==eligible && !x.records[0].sequence && !s.parameters.active);
     release_channel(&s,&o);
 }
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
@@ -481,6 +507,8 @@ int main(int argc,char **argv)
     else if(!strcmp(argv[1],"exercise"))exercise();
     else if(!strcmp(argv[1],"exercise-stop"))exercise_stop();
     else if(!strcmp(argv[1],"exercise-retry"))exercise_retry();
+    else if(!strcmp(argv[1],"exercise-phase-overflow"))exercise_phase_overflow();
+    else if(!strcmp(argv[1],"exercise-phase-cancel"))exercise_phase_cancel();
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     else if(!strcmp(argv[1],"timing"))timing();
 #endif

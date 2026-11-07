@@ -94,7 +94,49 @@ def runtime_traces():
     return g, t
 
 
+def phase_traces(ms):
+    g,t=runtime_traces()
+    g+=f'[AUDIOCTRL] IOB_PARAMETER_PHASE version=1 generation=91 role=0 delay_us={ms*1000} records=2 irq=0\n'.encode()
+    t+=f'[AUDIOCTRL] IOB_PARAMETER_PHASE version=1 generation=72 role=1 delay_us={ms*1000} records=0 irq=0\n'.encode()
+    for i in (1,2):
+        arm=i*1000000-100-ms*1000
+        g+=f'[AUDIOCTRL] IOB_PARAMETER_PHASE_ROW version=1 generation=91 epoch=4 stream={i} sequence={i+1} armed_us={arm} irq=0\n'.encode()
+    return g,t
+
+
 class RuntimeParameters(unittest.TestCase):
+    def test_explicit_phase_requires_actual_arm_delay_and_both_policies(self):
+        for ms in (250,500,750):
+            g,t=phase_traces(ms)
+            x=runtime_exercise_observation(g,t,ms)
+            self.assertTrue(x['observation_pass'],x)
+            self.assertEqual(x['diagnostic_phase']['delay_ms'],ms)
+            self.assertFalse(runtime_exercise_observation(g,t)['observation_pass'])
+            for bad in (g.replace(b'armed_us=',b'wrong_arm='),g.replace(b'epoch=4 stream=1 sequence=2 armed',b'epoch=11 stream=1 sequence=2 armed'),
+                        g.replace(b'role=0 delay_us=',b'role=1 delay_us='),g.replace(b'records=2 irq=0',b'records=1 irq=0')):
+                self.assertFalse(runtime_exercise_observation(bad,t,ms)['observation_pass'])
+            self.assertFalse(runtime_exercise_observation(g,t,750 if ms!=750 else 250)['observation_pass'])
+        g,t=runtime_traces()
+        for bad in (True,0,1000,'500'):
+            self.assertFalse(runtime_exercise_observation(g,t,bad)['observation_pass'])
+        self.assertFalse(runtime_exercise_observation(g,t,500)['observation_pass'])
+
+    def test_explicit_arm_must_belong_to_actual_local_source(self):
+        g,t=phase_traces(500);runtime=runtime_exercise_observation(g,t,500)
+        timing=dict(version=2,observation_pass=True,records=dict(CYCLE_TIME=[],CYCLE_SOURCE=[]))
+        for i in (1,2):
+            req=i*1000000
+            timing['records']['CYCLE_TIME'].append(dict(parent=91,generation=i,request_us=req-600000,
+                start_us=req-590000,end_us=req+200000))
+            timing['records']['CYCLE_SOURCE'].append(dict(generation=i,generated=66,first_us=req-550000,
+                last_us=req+100000,stop_observed_us=req+150000))
+        self.assertTrue(runtime_source_observation(runtime,timing)['observation_pass'])
+        bad=copy.deepcopy(timing)
+        bad['records']['CYCLE_SOURCE'][0]['first_us']=runtime['diagnostic_phase']['arms'][0]['armed_us']+1
+        result=runtime_source_observation(runtime,bad)
+        self.assertFalse(result['observation_pass'])
+        self.assertIn('actual diagnostic arm',result['error'])
+
     def test_same_generation_actual_source_window_join(self):
         g, t = runtime_traces();runtime = runtime_exercise_observation(g, t)
         timing = dict(version=2, observation_pass=True, records=dict(CYCLE_TIME=[], CYCLE_SOURCE=[]))

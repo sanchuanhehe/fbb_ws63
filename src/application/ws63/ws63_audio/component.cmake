@@ -796,6 +796,20 @@ if("$ENV{WS63_AUDIO_IOB_RUNTIME_EXERCISE}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS}" STREQUAL "" AND NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS}" STREQUAL "0")
+    if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS}" MATCHES "^(250|500|750)$" OR
+       NOT "$ENV{WS63_AUDIO_IOB_RUNTIME_EXERCISE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_IOB_RETIRED_TRACE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_TIMING}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TIMED_RESTART}" STREQUAL "1")
+        message(FATAL_ERROR "Diagnostic phase requires timed runtime exercise, retired trace and timing")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_PARAMETER_PHASE_MS=$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS})
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1")
         message(FATAL_ERROR "IOB parameter exchange requires the owning formal service channel")

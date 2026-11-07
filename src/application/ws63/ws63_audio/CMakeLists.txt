@@ -2004,6 +2004,23 @@ foreach(scenario peer requester exercise exercise-stop exercise-retry stop timeo
 endforeach()
 add_test(NAME parameter_retired_trace_capacity_does_not_gate_protocol COMMAND test_service_retired_trace trace-overflow)
 
+foreach(phase_ms 250 500 750)
+    set(phase_target test_parameter_phase_${phase_ms})
+    add_executable(${phase_target} tests/test_service_parameters.c platform/ws63_service_channel.c
+        platform/ws63_radio_planner.c app/audio_parameter_exercise.c)
+    target_compile_definitions(${phase_target} PRIVATE WS63_AUDIO_IOB_PARAMETERS=1 WS63_AUDIO_IOB_PARAMETER_PHASE_MS=${phase_ms})
+    target_include_directories(${phase_target} PRIVATE core platform tests/native_stubs)
+    target_link_libraries(${phase_target} PRIVATE ws63_audio_core)
+    target_compile_options(${phase_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${phase_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${phase_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    foreach(scenario exercise exercise-stop exercise-retry exercise-phase-overflow exercise-phase-cancel)
+        add_test(NAME parameter_phase_${phase_ms}_${scenario} COMMAND ${phase_target} ${scenario})
+    endforeach()
+endforeach()
+
 add_executable(test_host_stages tests/test_host_stages.c platform/ws63_native_work.c)
 target_include_directories(test_host_stages PRIVATE include platform tests/native_stubs)
 target_compile_definitions(test_host_stages PRIVATE WS63_AUDIO_PCM_SERVICE_TIMING=1

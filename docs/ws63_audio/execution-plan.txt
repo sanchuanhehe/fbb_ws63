@@ -2820,3 +2820,13 @@ delivery门槛，等待/投影原因仍UNKNOWN。旧53错误/51UNKNOWN、36样�
 三C源等于7a，原16份UART SHA匹配，新增只读关联复用owner2/CYCLE_NATIVE，120工具通过、
 审计71/71。详admission-phase-root-cause.md。下一默认关闭250/500/750诊断延时与有界
 同帧入队/取出/投影观测；不改门槛、不猜错误位，不长期阻塞20梯度/安全恢复/SLE/AUTO。
+
+2026-11-07 N1 diagnostic phase selector (base5245458c; not hardware/root cause pass)
+- Explicit250/500/750ms after warm-up; normal OPEN/radio/cache/r1/local2ms/credit unchanged.
+- Default OFF binaries/signatures/packages byte-identical oldcache60; explicit+16B SRAM,
+  no new media task/queue; actualarm captured without another clock read, retired task output.
+- ASan/UBSan402/403; relatedtools124; eightSDK+stack exit0; source303 matches.
+- Evidence diagnostic-phase-software-evidence-20261107-r1 index5556, validation4;
+  exact hashes/limits/matrix in admission-phase-root-cause.md.
+- Next safe-boundary phase alternation/roles then coordinate20ms; enqueue-chain and actual
+  error channel remain unimplemented/unknown. Full FAIL and M0-M5 remain active.

@@ -91,3 +91,51 @@ artifacts/ws63-audio/admission-phase-audit-20261107-r1；index71/71为完整性�
 
 相关工具组合120项本轮通过（仅主机/只读工具），原始日志artifacts/ws63-audio/admission-phase-tools-r3.log，
 SHA256 2c915dd794f5a5ac823f500bde183be239714a5424e3b79ff169ebbfa513952e。
+
+
+## N1：隔离诊断事务相位的软件入口（2026-11-07，接续5245458c）
+
+已实现--iob-diagnostic-phase-ms250/500/750，正式配置phase250/phase500/phase750
+复用cache60完整参数。该值是四个TX安全退休、四个periodic交付后到诊断请求可尝试
+的等待，不是SDU/ISO事件周期、源首帧偏移或空口发送时刻。BUSY重试不重新武装；
+运行事务的原2s期限、资格窗口、OPEN/被动处理和停止取消保持。未实现“关闭主动请求”
+模式，不把T被动响应混称全被动对照。
+
+明确未更改audio_periodic.c、ws63_service_channel.c、r1投影、准入规则/本地2ms截止、
+PCM、无线时隙、缓存、队列或credit。默认未选该开关仍500ms，bin/sign/fwpkg在两端
+分别与已留存cache60逐字节相同。显式选择包括500ms时均记录武装时间（复用poll已有
+now，无新增时钟读取），只在现有资源静止后的任务输出头和两条G端arm记录；T端
+配置头及0条arm。固定两条私有记录共增加16B静态SRAM；未增加媒体池、任务或ISR打印。
+正常协议路径和观测失败分开，不用缺失记录冒充成功。
+
+parameter_evidence的--diagnostic-phase-ms要求选择/两端配置一致，严格匹配本地父会话、
+native epoch、流、事务序号，验证arm→eligible的实际差值；在实际源窗口内关联arm、
+request/finish，不比较两板未校准时钟。历史无标记模式保持；显式标记未选对应观察
+模式时拒绝通过。build/campaign manifest携带typed版本和延时，混合配置拒绝。
+
+验证范围：ASan/UBSan主机模型640B池402/402、1440B池403/403；新增15场景覆盖三个
+延时的精确准入边界、BUSY、停止、取消和溢出。相关工具124/124（其中参数25项），
+另16对旧60/40及60/30UART只读重放兼容。八次SDK/栈审计均结束exit0；303份C/H/CMake
+输入在八构建、两模型及当前源码间一致。两类主机模型、静态审计与SDK构建不等于
+250/750硬件验证，更不证明等待原因。完整再现命令在各manifest/result.json和封存
+build driver；CLI/config用法见tools/ws63_audio/README.txt及configs/README.md。
+
+证据：artifacts/ws63-audio/diagnostic-phase-software-evidence-20261107-r1/index.json
+5556/5556；validation-index.json4/4附最后源窗口边界回归，完整性不等于工程验收。
+构建名build-diagnostic-phase-{0,250,500,750}-node{1,2}-20261107-r1；0为默认OFF。
+显式配置SRAM164436B/RW164408B，较旧cache60+16B；代码/只读（非SRAM）node1/node2
+235744/235882B，各+264B。poll/report入口帧仍64/80B，选定OPEN路径2736B；ROM/间接
+调用/IRQ/上下文和其他路径完整峰值仍未知，不能称完整栈安全证明。
+
+| 诊断延时ms | node1签名固件SHA-256 | node2签名固件SHA-256 |
+| --- | --- | --- |
+| 默认500 | 725848dde25667cc579d91fead761adb2004a0d06c648f6e06c8736af0cbd7f7 | 82c1cf0e730e1d1f047f39d4c233155c7055cbdf7784fbb1b53e995081d60f6e |
+| 250 | f882be74c066bbc4d2ccd7ea1670bab2e93ef2d0bf2128c8dfdf8dc66011557c | 6952d969df96acff6cb88c3947513e2a1c5274c5a6032e6f6978b7b9b2e35709 |
+| 500 | 3e911a667f409edf0a506c4ae832086fec61748863f79355d912985465575cab | c8dcc5256f336a4f1daece4ad5ef548a315ce4a16e55eb6a842c48f17dd1c0bf |
+| 750 | e0dfb821e31f8e5ee15a435e6cee50aad659c38578f843bb967efc692611c155 | b9513f215b133be1708e3495aec1022b6c284a83621d3e9c5dd4a6aff6ae6eda |
+
+后续隔离对照保持cache60：先按250/500/750及反序重复、交换物理G/T，不与20ms梯度
+同时改变因素。每轮正式回调、资源静止和真实诊断记录核查后才进行下一轮；原总FAIL
+不更改。每段约3s源与60s观察窗继续分列。新同帧原生入队区间/Host取出记录尚未实现，
+错误当组实际信道仍未知；相位移动即使成立也只能加强关联。20ms、恢复、安全、SLE、
+业务AUTO和正常更新继续待做，M0～M5及低时延目标不变，goal仍ACTIVE。

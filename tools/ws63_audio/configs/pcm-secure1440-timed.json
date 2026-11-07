@@ -108,6 +108,36 @@
       "--iob-retired-trace",
       "--pcm-receive-cache-ms",
       "30"
+    ],
+    "phase250": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "250"
+    ],
+    "phase500": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "500"
+    ],
+    "phase750": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "750"
     ]
   },
   "device_operations": false

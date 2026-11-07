@@ -116,7 +116,7 @@ def open_exchange_observation(g_data, t_data):
     return result
 
 
-def runtime_exercise_observation(g_data, t_data):
+def runtime_exercise_observation(g_data, t_data, diagnostic_phase_ms=None):
     """Explicit two-stream exercise v1, not a general update/PCM verifier."""
     result = dict(scope='selected OPEN plus two same-geometry runtime label procedures; not ISO update/AUTO/PCM acceptance',
                   full_acceptance=False, observation_pass=False)
@@ -163,7 +163,34 @@ def runtime_exercise_observation(g_data, t_data):
                               sequence=gs['sequence'], canonical=canonical))
         if records[1]['requested_us'] <= records[0]['finished_us']:
             raise ValueError('runtime procedures overlap or clocks regress')
+        phase=None
+        if diagnostic_phase_ms is None:
+            if any(b'] IOB_PARAMETER_PHASE' in d for d in (g_data,t_data)):
+                raise ValueError('diagnostic phase observations require an explicit matching selection')
+        else:
+            if type(diagnostic_phase_ms) is not int or diagnostic_phase_ms not in (250,500,750):
+                raise ValueError('explicit diagnostic phase250/500/750ms required')
+            arms=[]
+            for role,data in enumerate((g_data,t_data)):
+                h=_row(data,'IOB_PARAMETER_PHASE','version generation role delay_us records irq','CTRL')
+                if (h is None or h['version']!=1 or h['generation']!=headers[role]['generation'] or
+                        h['role']!=role or h['delay_us']!=diagnostic_phase_ms*1000 or h['records']!=(0 if role else 2) or h['irq']):
+                    raise ValueError('diagnostic phase header differs from selected policy')
+                rows=[]
+                for m in re.finditer(rb'^\[AUDIOCTRL\] IOB_PARAMETER_PHASE_ROW [^\r\n]+\r?$',data,re.M):
+                    a=_row(m[0]+b'\n','IOB_PARAMETER_PHASE_ROW','version generation epoch stream sequence armed_us irq','CTRL')
+                    if a is None:raise ValueError('malformed diagnostic arm record')
+                    rows.append(a)
+                if len(rows)!=(0 if role else 2) or len(rows)!=data.count(b'] IOB_PARAMETER_PHASE_ROW '):
+                    raise ValueError('diagnostic arm record coverage differs')
+                for a,r in zip(rows,records):
+                    if (a['version']!=1 or a['irq'] or any(a[k]!=r[k] for k in ('generation','epoch','stream','sequence')) or
+                            not 0<a['armed_us']<r['eligible_us'] or r['eligible_us']-a['armed_us']!=diagnostic_phase_ms*1000):
+                        raise ValueError('actual arm-to-eligibility delay/owner differs')
+                if not role:arms=rows
+            phase=dict(version=1,delay_ms=diagnostic_phase_ms,arms=arms)
         result.update(observation_pass=True, procedures=pairs, runtime_receipts=records)
+        if phase:result['diagnostic_phase']=phase
     except (ValueError, TypeError, KeyError) as error:
         result['error'] = str(error)
     return result
@@ -191,6 +218,10 @@ def runtime_source_observation(runtime, timing):
                     s['generated'] < 4 or not 0 < w['request_us'] <= w['start_us'] <= s['first_us'] <= r['eligible_us'] <=
                     r['requested_us'] < r['finished_us'] <= s['last_us'] <= s['stop_observed_us'] <= w['end_us']):
                 raise ValueError('runtime transaction outside its actual source generation/window')
+            if 'diagnostic_phase' in runtime:
+                arms=[a for a in runtime['diagnostic_phase']['arms'] if a['stream']==r['stream'] and a['sequence']==r['sequence']]
+                if len(arms)!=1 or not s['first_us']<=arms[0]['armed_us']<r['eligible_us']:
+                    raise ValueError('actual diagnostic arm is outside its local source stream')
             joins.append(dict(stream=r['stream'], sequence=r['sequence'], tag=r['tag'], source_first_us=s['first_us'],
                               requested_us=r['requested_us'], finished_us=r['finished_us'], source_last_us=s['last_us'],
                               local_request_to_receipt_us=r['finished_us']-r['requested_us']))
@@ -449,6 +480,7 @@ def main():
     p.add_argument('--parameter-timing', action='store_true', help='also require version1 six-bucket retired timing observations')
     p.add_argument('--retired-trace', action='store_true', help='require finite raw-copy trace v1, fail on missing/overflow; timing stages then mean copy, not printing')
     p.add_argument('--retired-render',action='store_true',help='require whole-line retired rendering v1, keep legacy fragmented trace as explicit default')
+    p.add_argument('--diagnostic-phase-ms',type=int,choices=(250,500,750),help='explicit expected diagnostic arm-to-eligibility delay; require matching retired evidence')
     p.add_argument('--admission-phase',action='store_true',help='also associate sampled admission failures with local source/control times; no cause inference')
     p.add_argument('--g-build',type=Path,help='paired G build directory for admission-phase observation')
     p.add_argument('--t-build',type=Path,help='paired T build directory for admission-phase observation')
@@ -461,8 +493,9 @@ def main():
         p.error('--retired-trace requires --runtime-exercise')
     if a.admission_phase and not (a.parameter_timing and a.retired_trace and a.g_build and a.t_build):
         p.error('--admission-phase requires timing, retired trace and both build directories')
+    if a.diagnostic_phase_ms is not None and not a.runtime_exercise:p.error('--diagnostic-phase-ms requires --runtime-exercise')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
-    result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
+    result = runtime_exercise_observation(g,t,a.diagnostic_phase_ms) if a.runtime_exercise else open_exchange_observation(g,t)
     if not a.retired_trace and any(b'] IOB_PARAMETER_TRACE ' in data for data in (g,t)):
         result.update(observation_pass=False,error='deferred output requires explicit --retired-trace observation; raw-only success is insufficient')
     if a.runtime_exercise:
@@ -484,6 +517,10 @@ def main():
         result['phase_build_inputs']={}
         for side,data,node,path in (('g',g,1,a.g_build),('t',t,2,a.t_build)):
             m=json.loads((path/'manifest.json').read_text())
+            from pcm_profile import diagnostic_phase_policy
+            policy=diagnostic_phase_policy(m)
+            if (policy['delay_ms'] if policy['version'] else None)!=a.diagnostic_phase_ms:
+                raise ValueError('explicit diagnostic phase selection differs from paired build')
             result['phase_build_inputs'][str(path/'manifest.json')]=hashlib.sha256((path/'manifest.json').read_bytes()).hexdigest()
             cycle=timed_restart_observation(data,node,m['pcm_format'],start_budget_version=m['pcm_start_budget_version'],
                 cold_control_version=m['pcm_cold_control_version'],pending_start_version=m['pcm_pending_start_rx_version'])

@@ -59,3 +59,13 @@ and no E2E acceptance.20ms is modeled but not yet supplied
 as a campaign variant. Independent checks
 use `receive_cache_evidence.py` with selected UARTs and both build manifests;
 building/offline checks do not touch devices, flash/campaign commands do.
+
+`phase250`/`phase500`/`phase750` extend `cache60` only with
+`--iob-diagnostic-phase-ms`. These are diagnostic active-request delays after
+four TX returns/four periodic deliveries; they do not change OPEN, radio,
+receive buffer, r1,2ms, pools or credits. Default flag absence retains the old
+500ms schedule without the new phase record. Each explicit build reports
+actual arm, eligibility, accepted request and finish at retirement, not air
+time. Normal T remains the passive responder; this is not an all-passive mode.
+Build/offline tools do not access devices; flashing/campaign commands do.
+Current phase models are separate from hardware and timing acceptance.

@@ -4302,3 +4302,26 @@ Admission/control phase association (read-only, not a cause/latency verdict)
   No device access, payload changes, gate relaxation or acceptance promotion.
   See docs/ws63_audio/admission-phase-root-cause.md; dependency/tests as for the
   existing parameter observer, plus test_parameter_evidence.AdmissionPhase.
+
+Diagnostic request phase v1 (default-OFF explicit policy, not ISO timing)
+  build_audio.py --iob-diagnostic-phase-ms {250,500,750} requires the existing
+  timed runtime exercise, parameter timing and retired trace. Config variants
+  phase250/phase500/phase750 keep cache60/PCM/radio/2ms/pools/credits unchanged.
+  Only the active G diagnostic request delay changes. T still processes normal
+  passive requests; absence of active G requests is not yet a supplied mode.
+  Fixed two-record owner stores actual armed_us; original eligibility/request/
+  deadline/finish records remain. Report only at the existing retired task
+  exit. No live printk, new task, queue, PCM copy or application ISR callback.
+  Missing flag keeps historical500ms and omits extra policy/arm rows. Paired
+  manifests must match typed version/value; UART text cannot choose the policy.
+
+  For explicit images select the expected phase (two arguments below)
+  to the existing independent parameter command:
+  python3 tools/ws63_audio/parameter_evidence.py G_SELECTED_UART T_SELECTED_UART \
+    --runtime-exercise --parameter-timing --retired-trace --retired-render \
+    --diagnostic-phase-ms 250 --admission-phase --g-build G_BUILD --t-build T_BUILD
+  Use500/750 for their builds; omit --diagnostic-phase-ms for historical images.
+  Actual armed-to-eligibility must equal the selected value; incorrect/missing
+  headers/arms, stream owners or paired policies fail. Request acceptance is
+  not air time, nearby copied records are not proof of cause. Same read-only
+  dependencies and device-operation boundary as the existing parameter tool.

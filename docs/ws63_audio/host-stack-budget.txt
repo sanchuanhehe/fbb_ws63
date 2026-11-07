@@ -1677,3 +1677,11 @@ receive入口80B、配置入口368B含未知间接check，selected OPEN2736B、H
 3432～3604B，仍只覆盖所采正常两流和释放。公开RX水位6/3不等于固定池分配RAM改变，
 组件SRAM164420/RW164392B不变；30 RO较60各-6B。硬件630/630、软件1339/1339与303
 Git输入匹配；ROM/IRQ/异常/退休formatter等完整峰值未证明，见receive-cache-gradient。
+
+2026-11-07 isolated diagnostic-phase selector (base5245458c): eightSDK audits terminal.
+DefaultOFF two nodes retain oldcache60 triple-image bytes and all memory tallies.
+Explicit250/500/750: component SRAM164436B/RW164408B (+16B, two private armed_us);
+non-SRAM code/readonly235744/235882B (+264 each). poll64/report80 unchanged,
+selectedOPEN2736 unchanged; unknown ROM/indirect/context/IRQ/other paths not a bound.
+Static audit/build/model only; no new hardware peak claim. Exact builds/hash records:
+diagnostic-phase-software-evidence-20261107-r1 (index5556,validation4).
