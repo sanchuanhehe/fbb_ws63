@@ -2673,3 +2673,13 @@ configs/README及iob-parameter-update.md。真实service运行期反例同时证
 标签重放模型本身通过，不等于service运行期完整。保留RED exit8，后续必须补独立
 过程/期限/完成/STOP安全取消及正常0x25/26，不以拒绝所有运行期请求替代完整协议。
 此次只有PC构建/只读库对象复核和主机反例，无新标签硬件成功；M0～M5/AUTO仍ACTIVE。
+
+fa351dcf两角色ON/OFF/ON六轮已全部终止并正常释放，原control均FAIL。7236TX安全
+退休全UNCONFIRMED/credit2；7140正式=7031sink+109STOP取消，196APP超条件2ms、48补零。
+native队列7191=36门控+3准入迟到+12装配器STOP取消+7140正式；队前45UNKNOWN与45异常
+描述符另列，不建RF因果。初版freeze遗漏push_late的断言失败保留，r2补完整分类，
+不改质量判据。G301 ON1/OFF/ON2的APP超差22/13/98、完整迟派发1/0/8；G305为19/20/24，
+无一致时限优势，默认继续OFF。实际源首末2.989331～3.039382s，非60s；Host峰3556/8192
+非全界，本机前沿→消费返回57.999～63.664ms非E2E。证据337/337见core-idle-scan.md。
+当前G305/T301为ON候选正常静止。下一直接修运行期labels owner/期限及正常更新/时间轴，
+保留失败、H/E UNKNOWN、安全SLE恢复长测与完整M0～M5/AUTO目标。
