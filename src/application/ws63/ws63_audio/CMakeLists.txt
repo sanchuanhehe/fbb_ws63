@@ -1976,6 +1976,23 @@ foreach(scenario exercise stop timeout reject)
     add_test(NAME parameter_wall_timing_${scenario} COMMAND test_service_parameter_timing ${scenario})
 endforeach()
 
+add_executable(test_service_retired_trace tests/test_service_parameters.c platform/ws63_service_channel.c
+    platform/ws63_radio_planner.c app/audio_parameter_exercise.c platform/ws63_parameter_timing.c)
+target_compile_definitions(test_service_retired_trace PRIVATE WS63_AUDIO_IOB_PARAMETERS=1 WS63_AUDIO_IOB_PARAMETER_TIMING=1 WS63_AUDIO_IOB_RETIRED_TRACE=1)
+target_include_directories(test_service_retired_trace PRIVATE core platform tests/native_stubs)
+target_link_libraries(test_service_retired_trace PRIVATE ws63_audio_core)
+target_compile_options(test_service_retired_trace PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_service_retired_trace PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_service_retired_trace PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME parameter_retired_trace_does_not_change_protocol COMMAND test_service_retired_trace timing)
+add_test(NAME parameter_retired_trace_open_contract COMMAND test_service_retired_trace)
+foreach(scenario peer requester exercise exercise-stop exercise-retry stop timeout reject)
+    add_test(NAME parameter_retired_trace_${scenario} COMMAND test_service_retired_trace ${scenario})
+endforeach()
+add_test(NAME parameter_retired_trace_capacity_does_not_gate_protocol COMMAND test_service_retired_trace trace-overflow)
+
 add_executable(test_host_stages tests/test_host_stages.c platform/ws63_native_work.c)
 target_include_directories(test_host_stages PRIVATE include platform tests/native_stubs)
 target_compile_definitions(test_host_stages PRIVATE WS63_AUDIO_PCM_SERVICE_TIMING=1

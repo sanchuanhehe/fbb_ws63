@@ -1637,3 +1637,9 @@ validate wrapper64/body112/record48/report128B为单函数入口；原selected O
 间接回调/ROM/IRQ全界。无新增任务或扩栈。退休打印可能走现有formatter堆扩展，
 不计作固定记录池内存，也未测其动态峰；console路径与hardware263/263索引见
 host-post-history.md。待补固定报文记录须另计静态账，不与PCM缓存缩减混算。
+
+2026-11-07 776c37b0后退休参数输出软件：16条值记录+计数共1424B静态（编译期上限
+断言及实际map增量一致），非PCM池/堆/任务栈。retired组件SRAM164420/RW164392，
+各较live+1424；代码/RO各+1165不混计RAM。packet144、progress80、trace_next80、
+report64、bind96为单函数入口，selected OPEN2736非完整CFG峰值。Host8KiB/越界
+检测未改。models380/381 ASan+UBSan、98工具、四SDK；无新硬件水位或全路径上界。

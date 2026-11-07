@@ -67,6 +67,10 @@ class CycleTimeProfile(unittest.TestCase):
             self.assertEqual(campaign_profile({'a':timed,'b':dict(timed)}),(10000,1440,False))
             for bad in (0,False,True,-1,2,None,'1'):
                 with self.assertRaises(ValueError):campaign_profile({'a':timed,'b':dict(timed,iob_parameter_timing_version=bad)})
+            retired=dict(timed,iob_parameter_trace_version=1)
+            self.assertEqual(campaign_profile({'a':retired,'b':dict(retired)}),(10000,1440,False))
+            for bad in (0,True,2,'1',None):
+                with self.assertRaises(ValueError):campaign_profile({'a':retired,'b':dict(retired,iob_parameter_trace_version=bad)})
             for key in ('iob_parameter_runtime_exercise_version','pcm_cold_control_version'):
                 wrong=dict(timed,**{key:0})
                 with self.assertRaises(ValueError):campaign_profile({'a':wrong,'b':dict(wrong)})
@@ -288,6 +292,17 @@ class ProfileTest(unittest.TestCase):
         import build_audio
         with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
                 patch('sys.argv',['build_audio','unused','--iob-parameter-timing']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:build_audio.main()
+            self.assertEqual(error.exception.code,2)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_retired_trace_dependencies_fail_before_build_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                patch('sys.argv',['build_audio','unused','--iob-retired-trace']),contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as error:build_audio.main()
             self.assertEqual(error.exception.code,2)
             self.assertEqual(list(Path(tmp).iterdir()),[])

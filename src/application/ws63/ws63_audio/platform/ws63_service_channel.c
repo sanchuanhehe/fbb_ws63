@@ -369,6 +369,58 @@ static audio_result fail(ws63_service_channel *s,audio_result r)
 }
 #ifdef WS63_AUDIO_IOB_PARAMETERS
 enum { PARAMETER_NONE,PARAMETER_OPEN,PARAMETER_LOCAL,PARAMETER_PEER };
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+static void parameter_trace_drop(ws63_service_channel *s,int invalid)
+{
+    uint32_t *n=invalid?&s->parameter_trace.invalid:&s->parameter_trace.overflow;
+    if(*n==UINT32_MAX)s->parameter_trace.saturated=1;else ++*n;
+}
+static ws63_parameter_trace_record *parameter_trace_next(ws63_service_channel *s,uint8_t kind)
+{
+    ws63_parameter_trace *t=&s->parameter_trace;
+    if(t->reported || t->used>=16) { parameter_trace_drop(s,0);return NULL; }
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || (t->used && now<t->record[t->used-1u].captured_us)) {
+        parameter_trace_drop(s,1);return NULL;
+    }
+    ws63_parameter_trace_record *r=&t->record[t->used++];
+    *r=(ws63_parameter_trace_record){.captured_us=now,.epoch=s->parameters.epoch,
+        .stream=s->stream_generation,.sequence=s->parameters.sequence,.kind=kind,
+        .tag=s->parameters.tag,.origin=s->parameter_origin,
+        .media=(uint8_t)((s->transmitting?1u:0u)|(s->receiving?2u:0u))};
+    return r;
+}
+audio_result ws63_service_channel_parameter_trace_report(ws63_service_channel *s)
+{
+    if(!s || osal_in_interrupt() || s->task!=osal_get_current_tid() || s->busy)return AUDIO_E_CONTEXT;
+    if(!s->generation)return AUDIO_E_STATE;
+    if(s->parameters.active || s->native.owned || s->tx_open || s->rx.initialized || s->working ||
+       s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    ws63_parameter_trace *t=&s->parameter_trace;
+    if(t->reported)return AUDIO_OK;
+    t->reported=1;
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE version=1 generation=%u role=%u records=%u overflow=%u invalid=%u saturated=%u retired=1 irq=0\r\n",
+        s->generation,s->role,t->used,t->overflow,t->invalid,t->saturated);
+    for(unsigned i=0;i<t->used;i++) {
+        const ws63_parameter_trace_record *r=&t->record[i];
+        osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE_ROW version=1 generation=%u ordinal=%u captured_us=%llu epoch=%u stream=%u sequence=%u kind=%u tag=%u origin=%u media=%u result=%d irq=0\r\n",
+            s->generation,i,(unsigned long long)r->captured_us,r->epoch,r->stream,r->sequence,
+            r->kind,r->tag,r->origin,r->media,r->result);
+        if(!r->kind) {
+            osal_printk("[AUDIOCTRL] IOB_PARAMETER_PACKET generation=%u epoch=%u side=%s opcode=%u length=%u irq=0 bytes=",
+                s->generation,r->epoch,r->side?"rx":"tx",r->opcode,r->length);
+            for(unsigned j=0;j<r->length;j++)osal_printk("%02x",r->value.bytes[j]);
+            osal_printk("\r\n");
+        } else {
+            const uint32_t *c=r->value.counts;
+            osal_printk("[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation=%u epoch=%u role=%u sequence=%u tag=%u result=%d accepted=%u requests=%u responses=%u acks=%u cancelled=%u timeouts=%u parent_close=%u origin=%u iso_update=0 irq=0\r\n",
+                s->generation,r->epoch,s->role,r->sequence,r->tag,r->result,r->accepted,
+                c[0],c[1],c[2],c[3],c[4],r->parent_close,r->origin);
+        }
+    }
+    return AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
 static ws63_parameter_time_sample parameter_time_begin(const ws63_service_channel *s,uint16_t opcode)
 {
@@ -380,17 +432,35 @@ static ws63_parameter_time_sample parameter_time_begin(const ws63_service_channe
 #endif
 static void parameter_packet(ws63_service_channel *s,const char *side,uint16_t op,const audio_iob_wire *w)
 {
-    if(s->parameter_records>=8)return;
+    if(s->parameter_records>=8) {
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+        parameter_trace_drop(s,0);
+#endif
+        return;
+    }
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     ws63_parameter_time_sample sample=parameter_time_begin(s,op);
 #endif
     uint8_t bytes[52];size_t n=0;
-    if(op!=3 && audio_iob_wire_encode(op,w,bytes,sizeof(bytes),&n)!=AUDIO_OK)return;
+    if(op!=3 && audio_iob_wire_encode(op,w,bytes,sizeof(bytes),&n)!=AUDIO_OK) {
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+        parameter_trace_drop(s,1);
+#endif
+        return;
+    }
     ++s->parameter_records;
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    ws63_parameter_trace_record *record=parameter_trace_next(s,0);
+    if(record) {
+        record->opcode=op;record->side=(uint8_t)(side[0]=='r');record->length=(uint8_t)n;
+        memcpy(record->value.bytes,bytes,n);
+    }
+#else
     osal_printk("[AUDIOCTRL] IOB_PARAMETER_PACKET generation=%u epoch=%u side=%s opcode=%u length=%u irq=0 bytes=",
         s->generation,s->parameters.epoch,side,op,(unsigned)n);
     for(size_t i=0;i<n;i++)osal_printk("%02x",bytes[i]);
     osal_printk("\r\n");
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     ws63_parameter_timing_record(&s->parameter_timing,WS63_PARAMETER_PACKET_TIME,&sample,uapi_tcxo_get_us(),AUDIO_OK);
 #endif
@@ -471,7 +541,11 @@ audio_result ws63_service_channel_parameter_timing_report(ws63_service_channel *
     ws63_parameter_timing *t=&s->parameter_timing;
     if(t->reported)return AUDIO_OK;
     t->reported=1;
-    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TIMING version=1 generation=%u role=%u buckets=6 invalid_stage=%u scope=wall-includes-preemption-not-WCET irq=0\r\n",
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TIMING version=1 generation=%u role=%u buckets=6 invalid_stage=%u scope=wall-includes-preemption-not-WCET"
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+        " output=retired"
+#endif
+        " irq=0\r\n",
         s->generation,s->role,t->invalid_stage);
     for(unsigned stage=0;stage<WS63_PARAMETER_TIME_STAGES;stage++)for(unsigned phase=0;phase<2;phase++) {
         const ws63_parameter_time_bucket *b=&t->bucket[stage][phase];const ws63_parameter_time_sample *m=&b->maximum;
@@ -505,13 +579,28 @@ static audio_result parameter_progress(ws63_service_channel *s,int ready)
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
         ws63_parameter_time_sample sample=parameter_time_begin(s,0);
 #endif
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+        ws63_parameter_trace_record *record=parameter_trace_next(s,1);
+        if(record) {
+            record->sequence=sequence;record->result=result;
+            record->accepted=(uint8_t)(result==AUDIO_OK && m->labels[m->tag].valid);
+            record->parent_close=m->needs_parent_close;
+            record->value.counts[0]=m->stats.requests;record->value.counts[1]=m->stats.responses;
+            record->value.counts[2]=m->stats.acks;record->value.counts[3]=m->stats.cancelled;
+            record->value.counts[4]=m->stats.timeouts;
+        }
+#else
         osal_printk("[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation=%u epoch=%u role=%u sequence=%u tag=%u result=%d accepted=%u requests=%u responses=%u acks=%u cancelled=%u timeouts=%u parent_close=%u origin=%u iso_update=0 irq=0\r\n",
             s->generation,m->epoch,s->role,sequence,m->tag,result,result==AUDIO_OK && m->labels[m->tag].valid,
             m->stats.requests,m->stats.responses,m->stats.acks,m->stats.cancelled,m->stats.timeouts,m->needs_parent_close,s->parameter_origin);
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
         ws63_parameter_timing_record(&s->parameter_timing,WS63_PARAMETER_SCOPE_TIME,&sample,uapi_tcxo_get_us(),result);
 #endif
     }
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    else parameter_trace_drop(s,0);
+#endif
     uint8_t origin=s->parameter_origin;s->parameter_origin=PARAMETER_NONE;
     if(origin==PARAMETER_LOCAL) {
         s->parameter_result=(ws63_parameter_result){.generation=s->generation,.epoch=m->epoch,

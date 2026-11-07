@@ -184,6 +184,7 @@ def main():
                       'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),
                       'iob_parameter_runtime_owner_version':m.get('iob_parameter_runtime_owner_version',0),
                       'iob_parameter_runtime_exercise_version':m.get('iob_parameter_runtime_exercise_version',0),
+                      'iob_parameter_trace_version':m.get('iob_parameter_trace_version',0),
                       'iob_parameter_timing_version':m.get('iob_parameter_timing_version',0),
                       'native_reference_precheck_version':m.get('native_reference_precheck_version',0),
                       'pcm_delivery_semantics_version':m.get('pcm_delivery_semantics_version',0),

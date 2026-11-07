@@ -36,3 +36,12 @@ control_campaign单独执行。详docs/ws63_audio/core-idle-scan.md及iob-parame
 观察packet编码/打印、终态scope打印、完整validate，区分无媒体和TX或RX活动阶段，
 在已退休报告入口输出。保持原2s事务、2ms本地门槛、B60ms和全部无线/PCM参数；
 不是日志抑制或性能优化。计时的有效性和仪器开销须独立报告，有限max不能当上界。
+
+`retired_trace` adds `--iob-retired-trace` to `parameter_timing`: identical
+finite PCM/radio/cache/thresholds, control bytes and terminal results copied
+into bounded parent storage and printed at the existing retirement hook.
+Default remains off. Offline `parameter_evidence.py` requires
+`--runtime-exercise --parameter-timing --retired-trace` for this variant;
+record overflow or policy mismatch invalidates observation. This config does
+not itself touch devices; flash/campaign commands do. Hardware comparison and
+cache gradients remain separate experiments, not a declared low-latency mode.

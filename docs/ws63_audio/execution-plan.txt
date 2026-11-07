@@ -2746,3 +2746,10 @@ OPEN2752非全界。工具r1 NameError及freeze r1全ar SHA误断保留；r2确�
 固定记录、既有退休输出、溢出观察失败；保持60ms同配置，重复交替角色验证。其后
 40/30/20ms梯度统一播放轴/协议/planner，不改2ms/r1，不把20ms缓存当E2E；已批准
 低时延目标和M0～M5/安全恢复/SLE/长测仍ACTIVE，10ms缓存与5ms周期仍未验证。
+
+776c37b0后：默认OFF退休参数输出已实现并完成380/381 ASan+UBSan主机模型、98工具、
+四串行SDK。16条真实值快照1424B，活动packet/progress实际ELF无printk，完整预检、
+2s事务、2ms本地门槛、60ms缓存与wire保持。live镜像三件均字节等于旧8d9b。正式
+工具记录typed policy及捕获丢失失败，阶段1计时明确copy/print差异。先提交软件，
+下一两映射同配置live/retired/live/retired有限源对照；硬件尚未通过，不提前启动缓存
+梯度或宣称业务AUTO/0x25/26/物理时间界完成。M0～M5及新版低时延目标保持ACTIVE。

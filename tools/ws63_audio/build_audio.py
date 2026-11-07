@@ -685,6 +685,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--iob-parameters',action='store_true',help='with --service-channel: OPEN and independently owned runtime label exchange; no native update/AUTO claim')
     p.add_argument('--iob-runtime-exercise',action='store_true',help='default-OFF two-stream G runtime label request/take during PCM; current geometry only, not ISO update/AUTO')
+    p.add_argument('--iob-retired-trace',action='store_true',help='default-OFF fixed raw parameter/terminal trace, printed only after cold retirement; requires parameters and cold-control')
     p.add_argument('--iob-parameter-timing',action='store_true',help='default-OFF bounded packet/scope/validation wall timing; requires runtime exercise and cold-control retirement reporting')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
@@ -768,6 +769,7 @@ def main():
         p.error('--pcm-timed-restart requires restart, secure timed receive-budget/late/source jobs and explicit per-stream duration')
     if a.iob_parameters and not a.service_channel:p.error('--iob-parameters requires --service-channel')
     if a.iob_runtime_exercise and not (a.iob_parameters and a.pcm_session):p.error('--iob-runtime-exercise requires --iob-parameters and --pcm-session')
+    if a.iob_retired_trace and not (a.iob_parameters and a.pcm_cold_control):p.error('--iob-retired-trace requires --iob-parameters and --pcm-cold-control')
     if a.iob_parameter_timing and not (a.iob_runtime_exercise and a.pcm_cold_control):p.error('--iob-parameter-timing requires --iob-runtime-exercise and --pcm-cold-control')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
                            'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')
@@ -965,6 +967,7 @@ def main():
     env['WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE']=str(int(a.pcm_controller_clock_use))
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
+    env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
     env['WS63_AUDIO_IOB_PARAMETER_TIMING']=str(int(a.iob_parameter_timing))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
     env['WS63_AUDIO_PCM_SESSION']=str(int(a.pcm_session))
@@ -1091,6 +1094,8 @@ def main():
         raise RuntimeError('linked runtime IOB parameter owner revision mismatch')
     if (b'IOB_PARAMETER_EXERCISE version=1 ' in raw.read_bytes())!=a.iob_runtime_exercise:
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
+    if (b'IOB_PARAMETER_TRACE version=1 ' in raw.read_bytes())!=a.iob_retired_trace:
+        raise RuntimeError('linked retired parameter trace policy mismatch')
     if (b'IOB_PARAMETER_TIMING version=1 ' in raw.read_bytes())!=a.iob_parameter_timing:
         raise RuntimeError('linked parameter wall timing selection mismatch')
     if (b'DUE_AFTER_SOURCE version=' in raw.read_bytes())!=a.pcm_due_after_source:
@@ -1370,6 +1375,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
+        'iob_parameter_trace_version':1 if a.iob_retired_trace else 0,
         'iob_parameter_timing_version':1 if a.iob_parameter_timing else 0,
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,

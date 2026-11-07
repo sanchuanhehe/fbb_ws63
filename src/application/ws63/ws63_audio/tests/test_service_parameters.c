@@ -5,8 +5,15 @@
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
 static uint64_t packet_print_delay,scope_print_delay;
 #endif
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+static unsigned packet_prints,scope_prints;
+#endif
 int osal_printk(const char *format,...)
 {
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    if(strstr(format,"IOB_PARAMETER_PACKET generation="))++packet_prints;
+    if(strstr(format,"IOB_PARAMETERS_SCOPE version="))++scope_prints;
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     if(strstr(format,"IOB_PARAMETER_PACKET generation="))now+=packet_print_delay;
     if(strstr(format,"IOB_PARAMETERS_SCOPE version="))now+=scope_print_delay;
@@ -372,32 +379,56 @@ static void exercise_retry(void)
 static void timing(void)
 {
     static ws63_service_channel s;audio_as_owner o;packet_print_delay=7000;scope_print_delay=8000;
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    const uint64_t packet_cost=0,scope_cost=0;
+#else
+    const uint64_t packet_cost=7000,scope_cost=8000;
+#endif
     ready_channel(&s,&o,0,100);
     ws63_parameter_timing *t=&s.parameter_timing;
-    assert(t->bucket[0][0].calls==2 && t->bucket[0][0].valid==2 && t->bucket[0][0].minimum_us==7000 &&
-        t->bucket[0][0].total_us==14000 && t->bucket[0][0].maximum.after_us-t->bucket[0][0].maximum.before_us==7000);
-    assert(t->bucket[1][0].calls==1 && t->bucket[1][0].total_us==8000 && t->bucket[2][0].calls==2);
+    assert(t->bucket[0][0].calls==2 && t->bucket[0][0].valid==2 && t->bucket[0][0].minimum_us==packet_cost &&
+        t->bucket[0][0].total_us==2*packet_cost && t->bucket[0][0].maximum.after_us-t->bucket[0][0].maximum.before_us==packet_cost);
+    assert(t->bucket[1][0].calls==1 && t->bucket[1][0].total_us==scope_cost && t->bucket[2][0].calls==2);
     warm_stream(&s,&o,1);uint32_t seq;audio_iob_wire proposal=s.native.wire;proposal.tag=4;
     uint64_t requested=now;
     assert(ws63_service_channel_parameters_request(&s,100,s.native.epoch,&proposal,&seq)==AUDIO_OK);
     parent_capture_delay=300;
     assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending);
     audio_iob_wire rsp=convert(0x23,0x24,&parameter_packet);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    uint8_t expected[52];size_t length=0;
+    assert(audio_iob_wire_encode(0x24,&rsp,expected,sizeof(expected),&length)==AUDIO_OK && length==52);
+#endif
     assert(ws63_service_channel_event(&s,100,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    memset(&rsp,0,sizeof(rsp)); /* Report must not borrow the event argument. */
+    assert(s.parameter_trace.used==5 && !memcmp(s.parameter_trace.record[4].value.bytes,expected,52));
+#endif
     ack_parameter(&s);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
     ws63_parameter_result receipt;
     assert(ws63_service_channel_parameters_take(&s,100,seq,&receipt)==AUDIO_OK && receipt.accepted && receipt.result==AUDIO_OK);
     assert(s.parameters.deadline_us==requested+2000000u); /* Observer cannot extend it. */
-    assert(t->bucket[0][1].calls==2 && t->bucket[0][1].total_us==14000 && t->bucket[1][1].total_us==8000);
+    assert(t->bucket[0][1].calls==2 && t->bucket[0][1].total_us==2*packet_cost && t->bucket[1][1].total_us==scope_cost);
     assert(t->bucket[2][1].calls==2 && t->bucket[2][1].valid==2 && t->bucket[2][1].total_us==600 &&
         t->bucket[2][1].maximum.after_us-t->bucket[2][1].maximum.before_us==300);
     assert(t->bucket[0][1].maximum.stream==1 && t->bucket[0][1].maximum.sequence==seq &&
         t->bucket[0][1].maximum.tag==4 && t->bucket[0][1].maximum.media==3);
     assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_E_BUSY && !t->reported);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    assert(!packet_prints && !scope_prints && s.parameter_trace.used==6);
+    assert(ws63_service_channel_parameter_trace_report(&s)==AUDIO_E_BUSY && !s.parameter_trace.reported);
+#endif
     parent_capture_delay=0;method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);release_channel(&s,&o);
     irq=1;assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_E_CONTEXT && !t->reported);irq=0;
     assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_OK && t->reported);
     assert(ws63_service_channel_parameter_timing_report(&s)==AUDIO_OK);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    irq=1;assert(ws63_service_channel_parameter_trace_report(&s)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(ws63_service_channel_parameter_trace_report(&s)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_service_channel_parameter_trace_report(&s)==AUDIO_OK);
+    assert(packet_prints==4 && scope_prints==2 && s.parameter_trace.reported);
+    assert(ws63_service_channel_parameter_trace_report(&s)==AUDIO_OK && packet_prints==4 && scope_prints==2);
+#endif
     /* Bad measurements/saturation affect only evidence, not protocol state. */
     ws63_parameter_timing isolated={0};ws63_parameter_time_sample sample={.before_us=100,.media=3};
     ws63_parameter_timing_record(&isolated,0,&sample,90,AUDIO_E_TIMEOUT);
@@ -414,6 +445,26 @@ static void timing(void)
     assert(!s.fault && receipt.accepted); /* Observations never synthesize errors. */
 }
 #endif
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+static void trace_overflow(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,101);warm_stream(&s,&o,1);
+    /* Exhaust observation storage, independently of all native/media pools. */
+    s.parameter_trace.used=16;
+    uint32_t seq;audio_iob_wire proposal=s.native.wire;proposal.tag=4;
+    uint64_t requested=now;
+    assert(ws63_service_channel_parameters_request(&s,101,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending);
+    audio_iob_wire rsp=convert(0x23,0x24,&parameter_packet);
+    assert(ws63_service_channel_event(&s,101,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+    ack_parameter(&s);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+    ws63_parameter_result receipt;
+    assert(ws63_service_channel_parameters_take(&s,101,seq,&receipt)==AUDIO_OK && receipt.accepted);
+    assert(s.parameter_trace.overflow==3 && s.parameter_trace.used==16 && !s.fault);
+    assert(s.parameters.deadline_us==requested+2000000u && !packet_prints && !scope_prints);
+    method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);release_channel(&s,&o);
+}
+#endif
 int main(int argc,char **argv)
 {
     if(argc==1){success();interrupted();deadline_during_validation();}
@@ -427,6 +478,9 @@ int main(int argc,char **argv)
     else if(!strcmp(argv[1],"exercise-retry"))exercise_retry();
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     else if(!strcmp(argv[1],"timing"))timing();
+#endif
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    else if(!strcmp(argv[1],"trace-overflow"))trace_overflow();
 #endif
     else assert(0 && "unknown test");
     puts("Service parameter ownership: PASS (host model only)");return 0;

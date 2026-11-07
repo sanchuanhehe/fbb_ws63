@@ -200,18 +200,22 @@ def runtime_source_observation(runtime, timing):
     return result
 
 
-def parameter_timing_observation(data, role):
+def parameter_timing_observation(data, role, trace_version=0):
     """Six bounded maxima/totals; measured walls are not pure CPU or WCET."""
     result = dict(scope='packet encoding/printing, scope printing, full validation walls; include preemption/IRQ',
                   observation_pass=False, rows=[], full_acceptance=False)
     try:
-        if type(role) is not int or role not in (0, 1):
+        if type(role) is not int or role not in (0, 1) or type(trace_version) is not int or trace_version not in (0,1):
             raise ValueError('explicit G0/T1 role required')
         h = _row(data, 'IOB_PARAMETER_TIMING', 'version generation role buckets invalid_stage irq', 'CTRL')
         if (h is None or h['version'] != 1 or h['generation'] <= 0 or h['role'] != role or h['buckets'] != 6 or
                 h['invalid_stage'] or h['irq'] or h.get('scope') != 'wall-includes-preemption-not-WCET' or
                 b'IOB_PARAMETER_TIMING_UNAVAILABLE ' in data):
             raise ValueError('missing/invalid timing header or report fence')
+        if h.get('output','live') != ('retired' if trace_version else 'live'):
+            raise ValueError('timing output policy differs; encode/copy must not be labelled encode/print')
+        result['scope'] = ('packet encode/copy, scope copy, full validation walls; output retired; include preemption/IRQ'
+                           if trace_version else result['scope'])
         fields = ('version generation role stage phase calls valid invalid saturated min_us total_us max_us before_us after_us '
                   'epoch stream sequence tag opcode origin media result irq')
         seen = set()
@@ -246,6 +250,56 @@ def parameter_timing_observation(data, role):
         result.update(observation_pass=True, generation=h['generation'], role=role)
     except (ValueError, TypeError, KeyError) as error:
         result['error'] = str(error)
+    return result
+
+
+def parameter_trace_observation(data, role):
+    """Strict finite fixture: copied OPEN plus two runtime transactions.
+
+    Raw packet and scope readers remain unchanged. This verifies the deferred
+    value-record identity/order and no loss, not PCM or ISO-update acceptance.
+    """
+    result=dict(observation_pass=False, rows=[], full_acceptance=False)
+    try:
+        h=_row(data,'IOB_PARAMETER_TRACE','version generation role records overflow invalid saturated retired irq','CTRL')
+        if (type(role) is not int or role not in (0,1) or h is None or h['version']!=1 or h['generation']<=0 or
+                h['role']!=role or h['records']!=9 or h['retired']!=1 or
+                any(h[k] for k in ('overflow','invalid','saturated','irq')) or
+                b'IOB_PARAMETER_TRACE_UNAVAILABLE ' in data):
+            raise ValueError('complete retired trace without overflow/invalid/saturation required')
+        lines=data.splitlines();header=next(i for i,line in enumerate(lines) if b'] IOB_PARAMETER_TRACE ' in line)
+        if not any(b'] SERVICE_CHANNEL_RETIRED ' in line for line in lines[:header]):
+            raise ValueError('trace precedes native retirement evidence')
+        fields='version generation ordinal captured_us epoch stream sequence kind tag origin media result irq'
+        stamp=0;epoch=None
+        for i in range(9):
+            r=_row(lines[header+1+2*i]+b'\n','IOB_PARAMETER_TRACE_ROW',fields,'CTRL')
+            transaction,part=divmod(i,3)
+            if (r is None or r['version']!=1 or r['generation']!=h['generation'] or r['ordinal']!=i or
+                    r['captured_us']<stamp or not r['captured_us'] or r['sequence']!=transaction+1 or
+                    r['tag']!=transaction or r['stream']!=transaction or r['kind']!=int(part==2) or
+                    r['origin']!=(1 if not transaction else (2 if not role else 3)) or r['result'] or r['irq'] or
+                    (not r['media'] if transaction else r['media']) or r['media'] not in (0,1,2,3) or not r['epoch']):
+                raise ValueError('invalid captured record owner/order/time')
+            if epoch is not None and epoch!=r['epoch']:raise ValueError('unexpected native lifecycle replacement')
+            epoch=r['epoch'];stamp=r['captured_us'];payload=lines[header+2+2*i]
+            if part<2:
+                q=_row(payload+b'\n','IOB_PARAMETER_PACKET','generation epoch opcode length irq','CTRL')
+                raw=re.search(rb' bytes=([0-9a-f]{104})$',payload)
+                if (q is None or q['generation']!=h['generation'] or q['epoch']!=epoch or q['opcode']!=35+part or
+                        q['length']!=52 or q['irq'] or q['side']!=('tx' if (part==0)==(role==0) else 'rx') or
+                        raw is None or decode_parameters(q['opcode'],raw[1].decode())['tag']!=transaction):
+                    raise ValueError('raw packet not adjacent to its captured identity')
+            else:
+                q=_row(payload+b'\n','IOB_PARAMETERS_SCOPE','generation epoch sequence tag origin result','CTRL')
+                if q is None or any(q[k]!=r[k] for k in ('generation','epoch','sequence','tag','origin','result')):
+                    raise ValueError('terminal result not adjacent to its captured identity')
+            result['rows'].append(r)
+        if data.count(b'[AUDIOCTRL] IOB_PARAMETER_TRACE_ROW ')!=9:
+            raise ValueError('duplicate/unframed copied trace rows')
+        result.update(observation_pass=True,generation=h['generation'],role=role,output_policy='retired')
+    except (ValueError,TypeError,KeyError,IndexError,StopIteration) as error:
+        result['error']=str(error)
     return result
 
 
@@ -321,20 +375,28 @@ def main():
     p.add_argument('t_selected', type=Path)
     p.add_argument('--runtime-exercise', action='store_true', help='explicit v1 OPEN plus two runtime-label exercise observer')
     p.add_argument('--parameter-timing', action='store_true', help='also require version1 six-bucket retired timing observations')
+    p.add_argument('--retired-trace', action='store_true', help='require finite raw-copy trace v1, fail on missing/overflow; timing stages then mean copy, not printing')
     a = p.parse_args()
     if a.parameter_timing and not a.runtime_exercise:
         p.error('--parameter-timing requires --runtime-exercise')
+    if a.retired_trace and not a.runtime_exercise:
+        p.error('--retired-trace requires --runtime-exercise')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
+    if not a.retired_trace and any(b'] IOB_PARAMETER_TRACE ' in data for data in (g,t)):
+        result.update(observation_pass=False,error='deferred output requires explicit --retired-trace observation; raw-only success is insufficient')
     if a.runtime_exercise:
         from pcm_restart_evidence import cycle_time_observation
         timing = cycle_time_observation(g, 2, receive_budget=True, semantics_version=2)
         result['source_windows'] = runtime_source_observation(result, timing)
         result['observation_pass'] &= result['source_windows']['observation_pass']
     if a.parameter_timing:
-        result['parameter_timing'] = {side: parameter_timing_observation(data, role)
+        result['parameter_timing'] = {side: parameter_timing_observation(data, role, int(a.retired_trace))
                                       for side, data, role in (('g', g, 0), ('t', t, 1))}
         result['observation_pass'] &= all(v['observation_pass'] for v in result['parameter_timing'].values())
+    if a.retired_trace:
+        result['retired_trace']={side:parameter_trace_observation(data,role) for side,data,role in (('g',g,0),('t',t,1))}
+        result['observation_pass'] &= all(v['observation_pass'] for v in result['retired_trace'].values())
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}
     print(json.dumps(result, indent=2))

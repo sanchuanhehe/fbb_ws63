@@ -1432,6 +1432,11 @@ static void retired_detail_report(void)
     }
 #endif
     radio_review_report(); /* child/media retired; no per-frame printing */
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    audio_result trace=ws63_service_channel_parameter_trace_report(&channel);
+    if(trace!=AUDIO_OK)osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE_UNAVAILABLE version=1 generation=%u result=%d irq=0\r\n",
+        channel.generation,trace);
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     audio_result timing=ws63_service_channel_parameter_timing_report(&channel);
     if(timing!=AUDIO_OK)osal_printk("[AUDIOCTRL] IOB_PARAMETER_TIMING_UNAVAILABLE version=1 generation=%u result=%d irq=0\r\n",

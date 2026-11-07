@@ -41,6 +41,27 @@ typedef struct {
 #endif
 #include "ws63_parameter_timing.h"
 #endif
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+#ifndef WS63_AUDIO_IOB_PARAMETERS
+#error Retired trace requires the owning label service
+#endif
+/* Serialized Host owner, parent lifetime. Value copies only, no Controller,
+ * wire or PCM buffer pointers. Observation overflow never gates protocol. */
+typedef struct {
+    uint64_t captured_us;
+    uint32_t epoch,stream,sequence;
+    audio_result result;
+    uint16_t opcode;
+    uint8_t kind,side,tag,origin,media,length,accepted,parent_close;
+    union { uint8_t bytes[52];uint32_t counts[6]; } value;
+} ws63_parameter_trace_record;
+typedef struct {
+    ws63_parameter_trace_record record[16];
+    uint32_t overflow,invalid,saturated;
+    uint8_t used,reported;
+} ws63_parameter_trace;
+_Static_assert(sizeof(ws63_parameter_trace)<=1424,"bounded control observation storage");
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
 #include "ws63_stream_observation.h"
@@ -194,6 +215,9 @@ typedef struct {
     uint32_t parameter_requested_epoch,parameter_completed_epoch;
     ws63_parameter_result parameter_result; /* one locally requested receipt */
     uint8_t parameter_records,parameter_reports,parameter_origin,parameter_result_pending;
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    ws63_parameter_trace parameter_trace;
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
     ws63_parameter_timing parameter_timing;
 #endif
@@ -262,6 +286,10 @@ audio_result ws63_service_channel_parameters_request(ws63_service_channel *,uint
     uint32_t epoch,const audio_iob_wire *,uint32_t *sequence);
 audio_result ws63_service_channel_parameters_take(ws63_service_channel *,uint32_t generation,
     uint32_t sequence,ws63_parameter_result *);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+/* Task-only after control/media references retire; never clears ownership. */
+audio_result ws63_service_channel_parameter_trace_report(ws63_service_channel *);
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
 /* Task-only value report after media/control references retire; still usable
  * after safe unbind. Does not erase results or change protocol ownership. */

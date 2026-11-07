@@ -4221,3 +4221,27 @@ Bounded idle-slot scan comparison (default OFF)
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_core_scan_evidence
   See docs/ws63_audio/core-idle-scan.md for key/borrow/STOP/interruption models,
   exact commands, OFF comparisons and the unverified hardware boundaries.
+
+  --iob-retired-trace (default OFF) requires --iob-parameters and
+  --pcm-cold-control. It copies actual current encoded control bytes and
+  terminal counters into16 parent-owned value records (at most8 packets and
+  8 scopes), bounded to1424B total; no PCM pool/credit/cache changes or task.
+  Active capture has no printk/allocation/borrowed buffer. Old synchronous
+  output remains the explicit control build. After media/control retirement,
+  the existing retired detail hook prints the copied bytes/results in capture
+  order, plus TRACE/ROW identities and overflow/invalid/saturation counters.
+  No record can change protocol results or extend a transaction deadline.
+  More traffic than retained capacity is an observation failure, not media
+  backpressure. This finite trace is not a continuous UART/DMA logger.
+  The existing formatter may allocate transiently while rendering retired
+  long lines; heap peak and output duration are not bounded by capture cost.
+  config pcm-secure1440-timed.json variant retired_trace enables the same wall
+  meter as parameter_timing, with output=retired: stage0 is encode/copy and
+  stage1 scope copy, not printing; stage2 remains the full live validation.
+  Offline (selected, single-boot UART inputs; no devices modified):
+  python3 tools/ws63_audio/parameter_evidence.py G_SELECTED T_SELECTED \
+    --runtime-exercise --parameter-timing --retired-trace
+  Missing rows, loss, stale identities, early reporting or policy mismatch
+  cannot pass this observation. Original PCM/latency/resource acceptance stays
+  separate and unchanged. Build dependencies and flash/reset caveats above
+  apply. Compare at60ms before testing40/30/20ms; no new buffer capability.

@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation
 from pcm_profile import expected_wire
 
 
@@ -228,6 +228,47 @@ class FailureEpochJoin(unittest.TestCase):
         self.assertTrue(result['observation_pass'])
         self.assertFalse(result['exercised'])
         self.assertEqual(result['matches'],[])
+
+
+def retired_trace(role):
+    data=runtime_traces()[role];parent=91 if role==0 else 72;epoch=4 if role==0 else 9
+    payload=[line for line in data.splitlines() if b'] IOB_PARAMETER_PACKET ' in line or b'] IOB_PARAMETERS_SCOPE ' in line]
+    lines=[b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation='+str(parent).encode(),
+        f'[AUDIOCTRL] IOB_PARAMETER_TRACE version=1 generation={parent} role={role} records=9 overflow=0 invalid=0 saturated=0 retired=1 irq=0'.encode()]
+    for i,line in enumerate(payload):
+        transaction,part=divmod(i,3);origin=1 if not transaction else (2 if not role else 3)
+        lines.append((f'[AUDIOCTRL] IOB_PARAMETER_TRACE_ROW version=1 generation={parent} ordinal={i} captured_us={1000+i} '
+            f'epoch={epoch} stream={transaction} sequence={transaction+1} kind={int(part==2)} tag={transaction} '
+            f'origin={origin} media={3 if transaction else 0} result=0 irq=0').encode());lines.append(line)
+    return b'\n'.join(lines)+b'\n'
+
+
+class RetiredTrace(unittest.TestCase):
+    def test_copied_identity_and_original_raw_exchange_remain_separate(self):
+        for role in (0,1):
+            data=retired_trace(role);result=parameter_trace_observation(data,role)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertEqual(len(result['rows']),9);self.assertFalse(result['full_acceptance'])
+        self.assertTrue(runtime_exercise_observation(*[retired_trace(i)+b'\n'+b'\n'.join(
+            line for line in runtime_traces()[i].splitlines() if b'] IOB_PARAMETER_RUNTIME ' in line or
+            b'] IOB_PARAMETER_EXERCISE ' in line)+b'\n' for i in (0,1)])['observation_pass'])
+
+    def test_missing_overflow_reorder_stale_or_early_output_is_not_evidence(self):
+        data=retired_trace(0);lines=data.splitlines()
+        bads=[data.replace(b'overflow=0',b'overflow=1'),data.replace(b'invalid=0',b'invalid=1'),
+            data.replace(b'saturated=0',b'saturated=1'),data.replace(b'ordinal=1',b'ordinal=0'),
+            data.replace(b'captured_us=1002',b'captured_us=999'),data.replace(b'epoch=4 stream=2',b'epoch=5 stream=2'),
+            data.replace(b'stream=2',b'stream=1'),data.replace(b'records=9',b'records=8'),
+            b'\n'.join(lines[1:])+b'\n',b'\n'.join(lines[:4]+lines[6:])+b'\n',
+            data+b'[AUDIOCTRL] IOB_PARAMETER_TRACE_UNAVAILABLE version=1\n']
+        for bad in bads:self.assertFalse(parameter_trace_observation(bad,0)['observation_pass'])
+
+    def test_timing_must_explicitly_distinguish_copy_from_print(self):
+        data=timing_trace().replace(b' scope=wall-includes-preemption-not-WCET',b' output=retired scope=wall-includes-preemption-not-WCET')
+        self.assertFalse(parameter_timing_observation(data,0)['observation_pass'])
+        result=parameter_timing_observation(data,0,1)
+        self.assertTrue(result['observation_pass'],result);self.assertIn('copy',result['scope'])
+        self.assertFalse(parameter_timing_observation(timing_trace(),0,1)['observation_pass'])
 
 
 if __name__ == '__main__':

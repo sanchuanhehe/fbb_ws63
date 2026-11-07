@@ -78,6 +78,12 @@
       "--iob-parameters",
       "--iob-runtime-exercise",
       "--iob-parameter-timing"
+    ],
+    "retired_trace": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace"
     ]
   },
   "device_operations": false

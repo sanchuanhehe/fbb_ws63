@@ -547,3 +547,45 @@ packet11.916～17.172ms、scope15.656～16.384ms、完整validate0.472～1.487ms
 不修改旧证据。hardware-evidence-r2 263/263，软件3394/3394，14项相关工具通过。
 后续按用户要求先固定记录/退休输出、同60ms配置交替对照，再40/30/20ms梯度；
 尚未修改输出或缓存，不把只读分析、有限源或静态UART分支当优化完成。
+
+### 退休输出候选（2026-11-07，前序776c37b0）
+
+新增默认关闭`--iob-retired-trace`，依赖parameter owner及cold-control。每个Host父会话
+持有16条value记录（8packet+8scope既有上限，最多1424B）；记录当次编码后的52B或
+拒绝空报文、TCXO、native epoch、stream、sequence、tag、方向/来源、媒体开关及结果。
+scope保存当次接受状态、计数及parent-close，不借用随后可变的labels/事件/Controller
+指针；不是媒体队列。活动期此两处没有printk或堆申请，完整验证仍实时执行，原2s
+事务未移动。存储满/时间无效/计数饱和独立记观测问题，不中止媒体、不改变协议返回。
+
+原同步输出仍为OFF对照。ON只从既有retired_detail_report入口打印快照，私有report
+再次检查同一任务、非ISR、非busy、parameters/native/TX/RX/owner队列全部静止；
+安全unbind后可读且只报一次。渲染仍可同步等待/临时申请formatter缓冲，但在退休后，
+不宣称实现异步UART/DMA。记录归父会话，有限夹具每父OPEN+两个runtime共9条；
+超过容量或覆盖到新父会话而未取得证据不能算观察通过，不以日志反压延缓自动恢复。
+后续连续在线观测需单独所有权/完成/取消方案。
+
+计时header的`output=retired`明确stage0=encode/copy、stage1=scope copy；stage2仍完整
+validate。工具必须显式`--runtime-exercise --parameter-timing --retired-trace`，验证9条
+捕获身份/序号/时刻/原始报文相邻记录、退休先行及零溢出；不能仅凭旧raw reader通过
+就忽略丢记录，或把copy时长标作print时长。原报文逐字节跨端匹配、PCM/时延/资源
+判据均保持。常规固件及历史同步输出证据不覆盖。
+
+主机r2默认380/380、1440池381/381（ASan+UBSan），包括深拷贝后修改原事件、活动期
+零packet/scope打印、实际返回及deadline不变、任务/静止/安全unbind/重复报告，以及
+记录满不影响实际标签完成；peer/requester/STOP/超时/拒绝/exercise取消均覆盖。
+98相关工具通过（额外错误版本/溢出/错序/旧epoch/早输出不能通过）。这些不是硬件
+结果。原r1模型376/376亦保留；增加peer/requester等覆盖后未删旧测试。
+构建及两板同配置重复交替结果待单独记录；先保持60ms，不同时做缓存梯度。
+
+四SDK串行终止：live两端bin/sign/fwpkg与8d9b候选逐字节相同；两种策略逐端300份
+C/H/CMake与默认/1440池r2模型和工作区一致。retired签名SHA256：
+node1 2c5b23f052daa8fb82058bbea8d233fc46f7a3c34204f92823135fb6f2502e38；
+node2 6272b754f42f148f5256d6155ca102700ec5442f328189f8be8f3ebad4b65a6e。
+实际ELF packet/progress没有osal_printk边；退休detail→trace_report及report→printk
+边存在。不是仅凭宏/字符串认定移除输出。retired组件SRAM164420/RW164392B，较
+live各+1424B，代码/RO两端各+1165B。单函数入口packet144/progress80/trace_next80/
+report64/bind96B，选定OPEN2736B；未构造栈上完整trace副本。Host栈仍8KiB，间接/
+ROM/IRQ/context未覆盖，不能当完整峰值界。原同步组件162996/RW162968B。
+软件证据retired-trace-software-evidence-20261107-r1，冻结模型、四SDK、命令、原工具
+和静态审计；具体数量见verification.json。本提交仍无新硬件结果/缓存改变。后续
+同配置live/retired/live/retired、两物理G/T映射；保留每轮原FAIL、时长及独立账。
