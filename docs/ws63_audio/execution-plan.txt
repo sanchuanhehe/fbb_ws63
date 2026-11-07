@@ -2753,3 +2753,10 @@ OPEN2752非全界。工具r1 NameError及freeze r1全ar SHA误断保留；r2确�
 工具记录typed policy及捕获丢失失败，阶段1计时明确copy/print差异。先提交软件，
 下一两映射同配置live/retired/live/retired有限源对照；硬件尚未通过，不提前启动缓存
 梯度或宣称业务AUTO/0x25/26/物理时间界完成。M0～M5及新版低时延目标保持ACTIVE。
+
+输出小里程碑之后的缓存一致性审计已落在receive-cache-gradient.md：profile/SSAP编解码
+及推荐、periodic、business/lease、budgeted首锚/重缓冲/绝对轴、旧arrival路径、溢出
+边界及BOOT/工具一起核对。公开audio_qos类型不等于已接通动态配置接口。当前尚未
+改缓存或开始梯度；先结束同配置两映射交替，再处理退休文本XO插入的完整性边界。
+最新4MHz/48k24双声道、5ms1440B候选、<=30ms目标/20ms优化继续，不降级为本轮
+48k24单声道1440B10ms60ms控制；旧320/640仍保留，未宣称新增5ms/10ms缓存能力。
