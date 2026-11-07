@@ -602,3 +602,11 @@ ws63_service_channel:media提交stream_generation，START只是使能。原合�
 另保留临时analyze-r1脚本argv重命名失误（把--parameter-timing写成--retired-trace），
 只影响首轮离线命令，正式观察器正确拒绝；r2修正显式参数，未修改固件/原始采集。
 依据、脚本与原错误结果在retired-trace-analysis-driver-failure-20261107-r1。
+
+84b538ae退休输出候选硬件已执行两映射各live/retired/live/retired，共8轮（7完整、
+1退休文本被XO日志插入而保持失败），详host-post-history.md末节。活动packet墙钟
+从11.920～17.118ms变为encode/copy66～1006us，scope完整证据19～25us；完整预检
+未删、2ms/B60/无线/credit未改。不是纯CPU/Host上界或所有迟到解决。正式/按门槛/
+sink、STOP/过期/UNKNOWN及1Host invalid另账，原质量均FAIL，无E2E/安全负面/恢复/
+SLE套件/长测结论。hardware r2索引633/633、software3074/3074；四构建300源码与
+Git84归档一致。默认仍OFF，不能把标签/输出候选当真实0x25/26或业务AUTO完成。

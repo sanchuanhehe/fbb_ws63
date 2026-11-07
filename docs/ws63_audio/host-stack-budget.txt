@@ -1643,3 +1643,8 @@ host-post-history.md。待补固定报文记录须另计静态账，不与PCM缓
 各较live+1424；代码/RO各+1165不混计RAM。packet144、progress80、trace_next80、
 report64、bind96为单函数入口，selected OPEN2736非完整CFG峰值。Host8KiB/越界
 检测未改。models380/381 ASan+UBSan、98工具、四SDK；无新硬件水位或全路径上界。
+
+84b538ae输出策略两角色交替8轮已结束：16端正常阶段水位size8192/overflow0，live峰
+3448～3492，retired3432～4004B。正常OPEN/有限源/两次启停/RELEASE的被测余量，
+仍非异常/安全负面/ROM/IRQ全路径峰值。1轮旧cold文本交错保持观察失败，其可读水位
+不使整轮转通过。静态1424B增量、代码及存储池账不变；硬件633/633见host-post-history。

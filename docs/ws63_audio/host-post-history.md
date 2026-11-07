@@ -293,3 +293,79 @@ console-path-evidence.json冻结四份源及11条实际ELF边；summary列逐方
 30/20ms缓存梯度，统一初始/重获同步/绝对播放轴/planner/协议预算，不只改一个常数。
 10ms缓存、5ms周期仍候选。20ms接收缓存不等于20ms E2E，旧60/100不覆盖已批准的
 低时延目标。保留本地2ms、截止丢弃、完整预检和UNKNOWN，不增加PCM队列或移动r1。
+
+## 活动参数输出迁移的两角色重复对照（2026-11-07）
+
+固件源码84b538ae，分析修正c1afb822，方案审计db07dfb0。四份SDK输入各300个C/H/
+CMake与Git84b538ae归档逐文件一致；构建时基点776c37b0的dirty清单与哈希仍保留，
+不靠后来干净HEAD替代来源。签名哈希、命令及源码见软件索引和iob-parameter-update。
+两物理映射各live/retired/live/retired，共8次60s观察；每端每轮两个有限源，源首末差
+2.988499～3.039374s。不是连续480s或连续PCM长测。保持48k LE24 mono1440B/10ms、
+PSK4M/MCS10、B60ms、A8ms/R6ms、原2ms本地门槛、2s控制期限和所有池/credit。
+wire group80/event27、方向max_time14/13，除标准tag外本轮几何一致；未安装0x25/26。
+
+7轮完整原始观察通过，原控制质量判据8轮均FAIL。G305退休r2因XO温补文本插入旧
+CONTROL_JOURNAL seq24，40条源记录/dropped0却只能严格解析39条，仍列INCOMPLETE；
+未删行拼接、修复raw或改判。两个自动暂停都在完整capture结束，未在活动源中复位：
+首次为OPEN已绑定stream1的观察器错误（已依据源码修正），第二次为真实证据出口交错。
+复用已完成轮次，另验安全/媒体/控制资源静止后才接续未执行映射。所有旧状态和失败
+输出保留，不能把事后复核或资源静止当原失败观察通过。
+
+| 独立证据组 | 轮次 | 生成 | 正式内容回调 | 满足本地交付门槛 | 有效sink消费 | STOP后取消 | 正式后播放过期 | 补零 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| live完整 | 4 | 4765 | 4632 | 4244 | 4504 | 73 | 55 | 157 |
+| retired完整 | 3 | 3612 | 3546 | 3361 | 3491 | 55 | 0 | 42 |
+| retired不完整，仅描述性计数 | 1 | 1205 | 1178 | 1060 | 1160 | 18 | 0 | 19 |
+
+完整两组正式回调率97.2088%/98.1728%，本地门槛率89.0661%/93.0509%；均未达99.9%。
+样本数/角色权重不同，有STOP边界和非同一连续无线环境，不以这些比率宣称统计因果
+或稳态保证。无内容/重复错误只是这些有限回调的结果，不能补齐缺失回调/播放/长测。
+retired完整正式有效字节5,106,240、sink有效字节5,027,040；live为6,670,080/6,485,760。
+失败轮1,696,320/1,670,400另列，不隐去也不并作完整验收。
+
+活动期独立函数计时（min～max，均含IRQ/抢占/等待/观测）：
+
+- live：packet32次11920～17118us；scope16次15270～16384us；完整validate32次473～1569us。
+- retired完整：packet encode/copy24次66～1006us；scope copy12次19～25us；完整validate
+  24次462～1569us。INCOMPLETE轮独立计时8/4/8次仍齐，分别68～149、20～27、474～623us，
+  不能据计时齐备将其整轮观察改为通过。
+- G本地request→take8个/策略：live76338～87093us，retired24843～32427us，均在同源
+  实际运行窗内。不是空口RTT或E2E，不相减两板时钟。没有改变完整预检或原2s期限。
+
+这证明指定活动输出迁移后被测长等待缩短；不是全机所有输出消失、纯CPU成本、
+Host H/WCET或时钟E的上界。XO首4s/后2s查询及实际任务/IRQ/输出成本仍需另测，
+不能删除温补寄存器更新来改善PCM。退休文本每条有界完整渲染/Console串行化应先
+补测，保留温补和错误输出；不是通过扩大PCM队列/缓存或移动r1来掩盖失败。
+
+分账（完整组/失败轮分别可在summary中逐端对账）：live原生TX4737全退休UNCONFIRMED，
+另28公开过期；retired完整3605退休、5公开过期、2公开失败（尚无逐包原因），失败轮
+1203退休、2公开过期。全描述性9582生成=9545原生安全退休+35公开过期+2公开失败。
+credit各恢复2、native/队列/在途/完成、TXPD/缓冲/安全等终态0，不等于空口成功。
+
+9461原生RX入队=48Host STOP+1Host invalid+41Host准入晚+15装配STOP+9356正式；其中
+1 invalid在最后retired G301端，具体原因UNKNOWN，不命名为内容/CRC/MIC/时钟错误。
+89完整帧Host迟派发经v3保留，超差仍计；APP共691超本地2ms，补零218不计成功。
+TX→RX队差84 UNKNOWN与86错误描述符另账，不一一对应。临时聚合脚本先漏公开failed，
+后漏Host invalid而断言停止；已依据原全分项账修正，失败脚本和输出保留，未改原计数
+或判据。这些是离线聚合错误，不能当固件新错误或通过删断言掩盖资源不平。
+
+完整live本地完整前沿→consume58.054～69.940ms，retired完整58.147～64.274ms，后者
+consume计划迟到最大3787us，非全部按时消费；失败轮58.337～64.429ms另列。缓存超
+60ms的返回4418/3396/1141次与绝对播放过期55/0/0是不同量，不能互换。没有新LA/
+校准或物理E2E界，不能判30ms/20ms/原100ms跨端指标。正常阶段栈峰live3448～3492，
+retired3432～4004B（8192，overflow0）；非异常/安全负面/ROM/IRQ全路径界。
+
+证据artifacts/ws63-audio/retired-trace-hardware-evidence-20261107-r2/index.json 633/633，
+软件retired-trace-software-evidence-20261107-r1/index.json 3074/3074；均为文件完整性，
+不等同验收。r1部分freeze及失败说明保留，r2含8轮原UART/镜像来源/烧录及复位metadata/
+严格boot选择/独立复核、旧脚本失败和XO源码快照。工具在tools/ws63_audio及冻结副本，
+复现离线命令：python3 tools/ws63_audio/verify_evidence.py index <上述index.json>；
+参数原始事务用parameter_evidence.py G_SELECTED T_SELECTED --runtime-exercise
+--parameter-timing，retired另加--retired-trace。镜像构建/烧录命令在每轮driver-command/
+state及config的parameter_timing、retired_trace变体，不为验证完整性重复操作硬件。
+
+当前设备G301/node1、T305/node2，最后retired候选正常结束，无构建/实验子进程。
+下一先处理退休证据文本交错和实际其它活动输出，再按receive-cache-gradient.md统一
+参数及边界测试，做60对照→40/30/20ms梯度；10ms缓存/5ms周期仍候选。之后继续真实
+协议更新/业务初选、异常回收/自动恢复、安全/SLE及长测。所有未验项目继续ACTIVE，
+不以日志优化或正式PCM部分传通标记整个goal完成。

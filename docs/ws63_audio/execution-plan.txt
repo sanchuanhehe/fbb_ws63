@@ -2760,3 +2760,13 @@ OPEN2752非全界。工具r1 NameError及freeze r1全ar SHA误断保留；r2确�
 改缓存或开始梯度；先结束同配置两映射交替，再处理退休文本XO插入的完整性边界。
 最新4MHz/48k24双声道、5ms1440B候选、<=30ms目标/20ms优化继续，不降级为本轮
 48k24单声道1440B10ms60ms控制；旧320/640仍保留，未宣称新增5ms/10ms缓存能力。
+
+84b538ae两映射各live/retired/live/retired已终止：7完整观察、1旧cold文本被XO插入
+保持失败，8原质量判据仍FAIL。packet被测长等待移除（完整retired66～1006us，scope
+19～25us，完整预检最高1569us），非H上界/全机无输出。完整retired3612生成/3546正式/
+3361本地门槛/3491sink，185超差/42补零/55STOP取消/0正式后过期；失败轮另列。
+所有9545nativeTX安全退休UNCONFIRMED、35公开过期/2公开失败，资源credit2/终态0；
+1Host invalid具体原因UNKNOWN，不能归空口。hardware633/633、软件3074/3074，原
+日志/脚本错误及freeze r1保留。详host-post-history.md、receive-cache-gradient.md。
+未改缓存，下一先退休文本完整性/其它活动输出，再统一配置/时间轴/模型并按60→40/
+30/20梯度；之后继续正常0x25/26/AUTO、恢复安全/SLE长测，M0～M5及新版目标ACTIVE。
