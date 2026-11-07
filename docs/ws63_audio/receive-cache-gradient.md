@@ -74,3 +74,23 @@ CH24=305/GPIO08、CH25=301/GPIO08、已确认共地的记录，使用同会话/�
 交错日志反推活动期迟到原因，也不能声称组件两处优化已消除全机活动输出。后续先
 测实际活动期路径；若处理其日志，只调整观测出口，保留温补计算、寄存器更新及
 定时器行为，不靠关闭温补来改善 PCM。
+
+整行渲染软件接续（前序1c32e6ed）：`--iob-retired-trace` 新构建增加独立的
+`pcm_retired_render_version=1`，trace捕获仍v1。六类旧cold控制报文及退休参数报文
+先用有界hex文本（13/105B）渲染，每条值只一次printk；媒体捕获/预检/期限/队列与
+XO代码未改。render0历史镜像保持可复核，混合构建拒绝。新独立命令增加
+`--retired-render`；完整非CTRL厂商行可在记录之间出现，被插入值内部的行不拼接，
+仍失败。旧G305退休r2坏行已只读重放，保持原观察失败。
+
+软件验证383/384 ASan+UBSan、104工具、四串行SDK；live两端bin/sign/fwpkg与原同步
+对照逐字节同。whole两端组件SRAM164420/RW164392B，与上一退休候选相同，代码/RO
+各+15B；render48B、trace_report176B为单函数入口，Host8KiB及原selected OPEN2736B
+不变，非完整ROM/IRQ/异常峰值。候选签名node1
+09ad14d6a04027c77f60e37ffa173d291c12b60231b0896a5b480b5842c4d93e，node2
+b574821e9fb2e7e2388ec90a26c8532cfefec61b87fa8220cec35f21b20d4c0a。
+软件索引retired-render-software-evidence-20261107-r1，原工具/源/命令/ELF审计冻结。
+
+实际候选ELF的g_uart_support_mutex三字节均010101，源码normal UART在OS运行且非ISR
+时取task mutex；仍未采运行时句柄、HSO分支或XO回调实际上下文，不能因此宣称全局
+输出原子性。主机只证明本组件调用边界、内容和容量防护；新硬件结果待独立记录。
+无新缓存、无线模式、端到端界或M0～M5通过结论。

@@ -4,6 +4,9 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+#include "ws63_trace_hex.h"
+#endif
 extern audio_result audio_service_session_report_ready(uint32_t);
 typedef struct {
     uint64_t captured;
@@ -104,8 +107,10 @@ audio_result ws63_control_journal_immediate(uint32_t parent,uint32_t generation,
     }
     return r;
 }
+#ifndef WS63_AUDIO_IOB_RETIRED_TRACE
 static void bytes(const uint8_t *p,uint16_t n)
 { for(uint16_t i=0;i<n;i++)osal_printk("%02x",p[i]); }
+#endif
 static __attribute__((noinline)) void render(const ws63_control_record *r)
 {
     if(r->kind==WS63_CONTROL_EVENT) {
@@ -118,6 +123,34 @@ static __attribute__((noinline)) void render(const ws63_control_record *r)
         osal_printk("[AUDIOPCM] HOST_STACK_PHASE phase=%u point=%u tid=%u size=%u peak=%u current=%u overflow=%u irq=0\r\n",
             s->phase,s->point,s->tid,s->size,s->peak,s->current,s->overflow);return;
     }
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    char value[13],reply[13];
+    if(!ws63_trace_hex(value,sizeof(value),r->data.wire.value,r->data.wire.length) ||
+       !ws63_trace_hex(reply,sizeof(reply),r->data.wire.reply,r->data.wire.reply_length)) {
+        count(&journal.invalid);return; /* Evidence failure, never repaired text. */
+    }
+    switch(r->kind) {
+    case WS63_CONTROL_LOCAL:
+        osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=%s response=%s irq=0\r\n",
+            r->data.wire.opcode,r->data.wire.error,value,reply);break;
+    case WS63_CONTROL_REMOTE_CALL:
+        osal_printk("[AUDIOCTRL] SERVICE_REMOTE_CALL opcode=%u handle=%u value=%s irq=0\r\n",
+            r->data.wire.opcode,r->data.wire.handle,value);break;
+    case WS63_CONTROL_REMOTE_REPLY:
+        osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=%s irq=0\r\n",
+            r->data.wire.opcode,r->data.wire.handle,value);break;
+    case WS63_CONTROL_MEDIA_REQUEST:
+        osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=%u epoch=%u error=%u value=%s irq=0\r\n",
+            r->data.wire.handle,r->data.wire.epoch,r->data.wire.error,value);break;
+    case WS63_CONTROL_MEDIA_REPLY:
+        osal_printk("[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=%u error=%u value=%s irq=0\r\n",
+            r->data.wire.epoch,r->data.wire.error,value);break;
+    case WS63_CONTROL_IMMEDIATE:
+        osal_printk("[AUDIOCTRL] PCM_CONFIG_SERVE handle=%u error=%u ap1=%u ap2=%u request=%s response=%s irq=0\r\n",
+            r->data.wire.handle,r->data.wire.error,r->data.wire.ap1,r->data.wire.ap2,value,reply);break;
+    default:count(&journal.invalid);break;
+    }
+#else
     switch(r->kind) {
     case WS63_CONTROL_LOCAL:
         osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",r->data.wire.opcode,r->data.wire.error);break;
@@ -139,6 +172,7 @@ static __attribute__((noinline)) void render(const ws63_control_record *r)
         osal_printk(" response=");bytes(r->data.wire.reply,r->data.wire.reply_length);
     }
     osal_printk(" irq=0\r\n");
+#endif
 }
 audio_result ws63_control_journal_flush(uint32_t parent)
 {

@@ -1648,3 +1648,10 @@ report64、bind96为单函数入口，selected OPEN2736非完整CFG峰值。Host
 3448～3492，retired3432～4004B。正常OPEN/有限源/两次启停/RELEASE的被测余量，
 仍非异常/安全负面/ROM/IRQ全路径峰值。1轮旧cold文本交错保持观察失败，其可读水位
 不使整轮转通过。静态1424B增量、代码及存储池账不变；硬件633/633见host-post-history。
+
+1c32e6ed后退休整行render软件：不增静态队列/任务/PCM池，组件SRAM164420/RW164392
+与旧retired相同，代码/RO各+15B。control render入口48（旧32），trace report176
+（旧64），增加13/105B有界文本局部；原selected OPEN2736及Host8192不变。这是
+退休日志路径增量，不是全调用峰值。383/384 ASan+UBSan、104工具、四SDK，301个
+C/H/CMake匹配模型/工作区。尚无新候选硬件水位；UART开关010101不证明实际IRQ/HSO
+串行化。软件索引retired-render-software-evidence-20261107-r1，详receive-cache-gradient。

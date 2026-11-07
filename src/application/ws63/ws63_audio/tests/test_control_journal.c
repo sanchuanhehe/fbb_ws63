@@ -2,12 +2,16 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdarg.h>
 #include "../platform/ws63_control_journal.c"
 static long tid=15;static unsigned irq,prints,reenter;
 static uint64_t clock_us=1000;
 static audio_state state=AUDIO_DISCONNECTED;
 static int released;static audio_result quiet=AUDIO_E_BUSY,control_idle=AUDIO_E_BUSY;
 static audio_context *core=(audio_context *)(uintptr_t)1;
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+static char last_line[512];
+#endif
 int osal_in_interrupt(void){return (int)irq;}
 long osal_get_current_tid(void){return tid;}
 uint64_t uapi_tcxo_get_us(void){return clock_us;}
@@ -16,9 +20,45 @@ uint32_t audio_backend_generation(audio_context *c){assert(c==core);return 1;}
 audio_result audio_service_session_report_ready(uint32_t parent){assert(parent==1);return released?control_idle:AUDIO_E_BUSY;}
 audio_result ws63_native_deadline_quiescent(void){return quiet;}
 int osal_printk(const char *s,...){(void)s;++prints;
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    va_list args;va_start(args,s);int n=vsnprintf(last_line,sizeof(last_line),s,args);va_end(args);
+    assert(n>1 && (size_t)n<sizeof(last_line) && last_line[n-2]=='\r' && last_line[n-1]=='\n');
+    /* A competing whole vendor line AFTER each call cannot split a value.
+     * This model proves our call boundaries, not the hardware UART lock. */
+    if(!strstr(s,"CONTROL_JOURNAL version="))assert(n<256);
+#endif
     if(reenter){audio_event e={.type=AUDIO_EVENT_COMPLETE,.operation=AUDIO_START,.generation=1};
         assert(ws63_control_journal_event(1,&e)==AUDIO_E_CONTEXT);}
     return 0;}
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+static void whole_line_values(void)
+{
+    static const uint8_t data[]={0,1,0x80,0xff,0x24,3};
+    static const char *tags[]={"SERVICE_LOCAL ","SERVICE_REMOTE_CALL ","SERVICE_REMOTE_REPLY ",
+        "SERVICE_MEDIA_REQUEST ","SERVICE_MEDIA_REPLY ","PCM_CONFIG_SERVE "};
+    for(unsigned kind=WS63_CONTROL_LOCAL;kind<=WS63_CONTROL_IMMEDIATE;kind++) {
+        ws63_control_record r={.kind=(ws63_control_kind)kind};
+        r.data.wire.epoch=UINT32_MAX;r.data.wire.handle=UINT16_MAX;r.data.wire.error=255;
+        r.data.wire.opcode=3;r.data.wire.length=6;memcpy(r.data.wire.value,data,6);
+        if(kind==WS63_CONTROL_LOCAL || kind==WS63_CONTROL_IMMEDIATE) {
+            r.data.wire.reply_length=6;memcpy(r.data.wire.reply,data,6);
+        }
+        unsigned before=prints;render(&r);assert(prints==before+1);
+        assert(strstr(last_line,tags[kind-WS63_CONTROL_LOCAL]) && strstr(last_line,"000180ff2403"));
+        if(kind==WS63_CONTROL_MEDIA_REPLY)assert(!strcmp(last_line,
+            "[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=4294967295 error=255 value=000180ff2403 irq=0\r\n"));
+        if(r.data.wire.reply_length)assert(strstr(last_line,"response=000180ff2403"));
+    }
+    char text[15];memset(text,'z',sizeof(text));
+    assert(ws63_trace_hex(text+1,13,data,6) && text[0]=='z' && text[14]=='z' && !strcmp(text+1,"000180ff2403"));
+    memset(text,'z',sizeof(text));
+    assert(!ws63_trace_hex(text,12,data,6) && text[0]=='z');
+    assert(!ws63_trace_hex(text,sizeof(text),data,SIZE_MAX) && text[0]=='z');
+    assert(!ws63_trace_hex(text,0,data,0) && text[0]=='z');
+    assert(ws63_trace_hex(text,1,NULL,0) && !text[0]);
+    assert(!ws63_trace_hex(NULL,1,NULL,0) && !ws63_trace_hex(text,2,NULL,1));
+}
+#endif
 int main(int argc,char **argv)
 {
     assert(argc==2);assert(!prints);
@@ -72,5 +112,8 @@ int main(int argc,char **argv)
     assert(ws63_control_journal_begin(core,1,1)==AUDIO_E_BUSY);
     assert(ws63_control_journal_begin(core,2,1)==AUDIO_OK && !journal.used);
     assert(ws63_control_journal_event(1,&e)==AUDIO_E_STALE && !journal.used && journal.invalid==1);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+    whole_line_values();
+#endif
     puts("Bounded copied control observation model, not wire/timing/hardware acceptance");return 0;
 }

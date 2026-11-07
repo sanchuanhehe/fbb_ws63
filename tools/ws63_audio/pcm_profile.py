@@ -280,6 +280,10 @@ def campaign_profile(expected,peer_reset=False):
         parameter_trace[0] and (parameters[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and
             b['pcm_cold_control_version'] in (1,2) for b in expected.values()))):
         raise ValueError('matching typed retired parameter trace requires label owner and cold reports')
+    retired_render=[b.get('pcm_retired_render_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in retired_render) or len(set(retired_render))!=1 or
+        retired_render[0] and parameter_trace[0]!=1):
+        raise ValueError('matching typed retired render policy requires copied retired trace')
     parameter_timing=[b.get('iob_parameter_timing_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in parameter_timing) or len(set(parameter_timing))!=1 or
         parameter_timing[0] and (runtime_exercise[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and

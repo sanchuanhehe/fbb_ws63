@@ -41,7 +41,8 @@ control_campaign单独执行。详docs/ws63_audio/core-idle-scan.md及iob-parame
 finite PCM/radio/cache/thresholds, control bytes and terminal results copied
 into bounded parent storage and printed at the existing retirement hook.
 Default remains off. Offline `parameter_evidence.py` requires
-`--runtime-exercise --parameter-timing --retired-trace` for this variant;
+`--runtime-exercise --parameter-timing --retired-trace --retired-render` for new
+`pcm_retired_render_version=1` builds (legacy render0 omits the last flag);
 record overflow or policy mismatch invalidates observation. This config does
 not itself touch devices; flash/campaign commands do. Hardware comparison and
 cache gradients remain separate experiments, not a declared low-latency mode.

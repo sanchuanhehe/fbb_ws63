@@ -20,6 +20,9 @@ const char *ws63_service_channel_open_profile(void)
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+#include "ws63_trace_hex.h"
+#endif
 static uint64_t clock_us(void *u) { (void)u;return uapi_tcxo_get_us(); }
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 static audio_result receive_clock(void *u,uint64_t *out)
@@ -399,7 +402,7 @@ audio_result ws63_service_channel_parameter_trace_report(ws63_service_channel *s
     ws63_parameter_trace *t=&s->parameter_trace;
     if(t->reported)return AUDIO_OK;
     t->reported=1;
-    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE version=1 generation=%u role=%u records=%u overflow=%u invalid=%u saturated=%u retired=1 irq=0\r\n",
+    osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE version=1 generation=%u role=%u records=%u overflow=%u invalid=%u saturated=%u retired=1 render=whole-line irq=0\r\n",
         s->generation,s->role,t->used,t->overflow,t->invalid,t->saturated);
     for(unsigned i=0;i<t->used;i++) {
         const ws63_parameter_trace_record *r=&t->record[i];
@@ -407,10 +410,10 @@ audio_result ws63_service_channel_parameter_trace_report(ws63_service_channel *s
             s->generation,i,(unsigned long long)r->captured_us,r->epoch,r->stream,r->sequence,
             r->kind,r->tag,r->origin,r->media,r->result);
         if(!r->kind) {
-            osal_printk("[AUDIOCTRL] IOB_PARAMETER_PACKET generation=%u epoch=%u side=%s opcode=%u length=%u irq=0 bytes=",
-                s->generation,r->epoch,r->side?"rx":"tx",r->opcode,r->length);
-            for(unsigned j=0;j<r->length;j++)osal_printk("%02x",r->value.bytes[j]);
-            osal_printk("\r\n");
+            char text[105];
+            if(!ws63_trace_hex(text,sizeof(text),r->value.bytes,r->length))return AUDIO_E_DATA;
+            osal_printk("[AUDIOCTRL] IOB_PARAMETER_PACKET generation=%u epoch=%u side=%s opcode=%u length=%u irq=0 bytes=%s\r\n",
+                s->generation,r->epoch,r->side?"rx":"tx",r->opcode,r->length,text);
         } else {
             const uint32_t *c=r->value.counts;
             osal_printk("[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation=%u epoch=%u role=%u sequence=%u tag=%u result=%d accepted=%u requests=%u responses=%u acks=%u cancelled=%u timeouts=%u parent_close=%u origin=%u iso_update=0 irq=0\r\n",

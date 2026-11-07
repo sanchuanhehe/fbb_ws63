@@ -27,7 +27,28 @@ def fixture():
     return (h+''.join(records)+end+''.join(handlers)).encode(),windows,starts
 
 
+def fixture_v2():
+    data,w,s=fixture()
+    for tag in (b'CONTROL_JOURNAL ',b'CONTROL_RECORD ',b'CONTROL_JOURNAL_END '):
+        data=data.replace(tag+b'version=1',tag+b'version=2')
+    data=data.replace(b'gate=disconnected-channel-released-timer-quiescent',
+        b'batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent')
+    end=next(l for l in data.splitlines(True) if b'CONTROL_JOURNAL_END ' in l)
+    data=data.replace(end,end.replace(b' irq=0',b' dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0'))
+    return data,w,s
+
+
 class ColdControlEvidence(unittest.TestCase):
+    def test_complete_vendor_lines_do_not_repair_split_owned_values(self):
+        data,w,s=fixture_v2()
+        vendor=b'xo update temp:3,diff:0,xo:0x3083c\n'
+        complete=b''.join(line+vendor for line in data.splitlines(True))
+        self.assertTrue(control_journal_observation(complete,w,s,version=2)['observation_pass'])
+        broken=data.replace(b'value=03010200',b'value='+vendor+b'03010200',1)
+        result=control_journal_observation(broken,w,s,version=2)
+        self.assertFalse(result['observation_pass'])
+        self.assertIn('record does not match copied canonical type',result['errors'])
+
     def test_original_occurrences_and_local_handler_metrics_not_quality(self):
         data,w,s=fixture();r=control_journal_observation(data,w,s)
         self.assertTrue(r['observation_pass'],r['errors'])
@@ -55,14 +76,7 @@ class ColdControlEvidence(unittest.TestCase):
         self.assertFalse(control_journal_observation(data,[],s)['observation_pass'])
 
     def test_v2_bounded_pairs_preserve_interleaved_real_control(self):
-        data,w,s=fixture()
-        data=data.replace(b'CONTROL_JOURNAL version=1',b'CONTROL_JOURNAL version=2').replace(
-            b'CONTROL_RECORD version=1',b'CONTROL_RECORD version=2').replace(
-            b'CONTROL_JOURNAL_END version=1',b'CONTROL_JOURNAL_END version=2')
-        data=data.replace(b'gate=disconnected-channel-released-timer-quiescent',
-            b'batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent')
-        end=next(l for l in data.splitlines(True) if b'CONTROL_JOURNAL_END ' in l)
-        data=data.replace(end,end.replace(b' irq=0',b' dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0'))
+        data,w,s=fixture_v2()
         inter=b'[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=5 handle=17 value=050201000200 irq=0\n'
         data=data.replace(b'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq=1 ',
             inter+b'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq=1 ')

@@ -69,6 +69,11 @@ class CycleTimeProfile(unittest.TestCase):
                 with self.assertRaises(ValueError):campaign_profile({'a':timed,'b':dict(timed,iob_parameter_timing_version=bad)})
             retired=dict(timed,iob_parameter_trace_version=1)
             self.assertEqual(campaign_profile({'a':retired,'b':dict(retired)}),(10000,1440,False))
+            rendered=dict(retired,pcm_retired_render_version=1)
+            self.assertEqual(campaign_profile({'a':rendered,'b':dict(rendered)}),(10000,1440,False))
+            for bad in (0,True,2,'1',None):
+                with self.assertRaises(ValueError):campaign_profile({'a':rendered,'b':dict(rendered,pcm_retired_render_version=bad)})
+            with self.assertRaises(ValueError):campaign_profile({'a':dict(timed,pcm_retired_render_version=1),'b':dict(timed,pcm_retired_render_version=1)})
             for bad in (0,True,2,'1',None):
                 with self.assertRaises(ValueError):campaign_profile({'a':retired,'b':dict(retired,iob_parameter_trace_version=bad)})
             for key in ('iob_parameter_runtime_exercise_version','pcm_cold_control_version'):

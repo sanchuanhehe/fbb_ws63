@@ -2,6 +2,7 @@
 #include "service_channel_stubs.h"
 #include "audio_ws63_profile.h"
 #include "../app/audio_parameter_exercise.h"
+#include <stdarg.h>
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
 static uint64_t packet_print_delay,scope_print_delay;
 #endif
@@ -11,7 +12,11 @@ static unsigned packet_prints,scope_prints;
 int osal_printk(const char *format,...)
 {
 #ifdef WS63_AUDIO_IOB_RETIRED_TRACE
-    if(strstr(format,"IOB_PARAMETER_PACKET generation="))++packet_prints;
+    if(strstr(format,"IOB_PARAMETER_PACKET generation=")) {
+        char text[256];va_list args;va_start(args,format);int n=vsnprintf(text,sizeof(text),format,args);va_end(args);
+        assert(n>1 && (size_t)n<sizeof(text) && text[n-2]=='\r' && text[n-1]=='\n');
+        ++packet_prints;
+    }
     if(strstr(format,"IOB_PARAMETERS_SCOPE version="))++scope_prints;
 #endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING

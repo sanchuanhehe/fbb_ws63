@@ -4240,8 +4240,22 @@ Bounded idle-slot scan comparison (default OFF)
   stage1 scope copy, not printing; stage2 remains the full live validation.
   Offline (selected, single-boot UART inputs; no devices modified):
   python3 tools/ws63_audio/parameter_evidence.py G_SELECTED T_SELECTED \
-    --runtime-exercise --parameter-timing --retired-trace
+    --runtime-exercise --parameter-timing --retired-trace --retired-render
   Missing rows, loss, stale identities, early reporting or policy mismatch
   cannot pass this observation. Original PCM/latency/resource acceptance stays
   separate and unchanged. Build dependencies and flash/reset caveats above
   apply. Compare at60ms before testing40/30/20ms; no new buffer capability.
+
+  Retired rendering v1 is now selected by --iob-retired-trace and declared as
+  pcm_retired_render_version=1 in paired manifests. It renders each packet/
+  control value with one printk call using fixed13/105-byte hex text buffers.
+  Capture schema remains trace1. Legacy trace images have missing/zero render
+  revision and no render header; omit --retired-render only for those images.
+  New images require --retired-render in the independent reader. Mixed build
+  revisions fail pairing. Complete non-CTRL vendor lines between copied rows
+  may coexist; a split/malformed owned line still fails without repair.
+  This reduces fragments at the existing cold exit, not synchronous UART wait,
+  and does not certify global atomic output or IRQ/HSO serialization. Existing
+  UART/thermal compensation/error paths, media capture, pool sizes, deadlines
+  and the60ms control profile are unchanged. Some other long retired lines
+  still use the existing formatter extension; no global heap/output bound.

@@ -253,7 +253,7 @@ def parameter_timing_observation(data, role, trace_version=0):
     return result
 
 
-def parameter_trace_observation(data, role):
+def parameter_trace_observation(data, role, render_version=0):
     """Strict finite fixture: copied OPEN plus two runtime transactions.
 
     Raw packet and scope readers remain unchanged. This verifies the deferred
@@ -267,7 +267,12 @@ def parameter_trace_observation(data, role):
                 any(h[k] for k in ('overflow','invalid','saturated','irq')) or
                 b'IOB_PARAMETER_TRACE_UNAVAILABLE ' in data):
             raise ValueError('complete retired trace without overflow/invalid/saturation required')
-        lines=data.splitlines();header=next(i for i,line in enumerate(lines) if b'] IOB_PARAMETER_TRACE ' in line)
+        if type(render_version) is not int or render_version not in (0,1) or h.get('render')!=('whole-line' if render_version else None):
+            raise ValueError('explicit retired rendering revision required')
+        # Ignore complete unrelated non-CTRL lines only. Never repair a line
+        # split by another writer or remove a malformed owned record.
+        lines=[line for line in data.splitlines() if line.startswith(b'[AUDIOCTRL]')]
+        header=next(i for i,line in enumerate(lines) if b'] IOB_PARAMETER_TRACE ' in line)
         retired=_row(b'\n'.join(lines[:header])+b'\n','SERVICE_CHANNEL_RETIRED','generation','CTRL')
         if retired is None or retired['generation']!=h['generation']:
             raise ValueError('trace lacks prior retirement of the same parent')
@@ -377,9 +382,12 @@ def main():
     p.add_argument('--runtime-exercise', action='store_true', help='explicit v1 OPEN plus two runtime-label exercise observer')
     p.add_argument('--parameter-timing', action='store_true', help='also require version1 six-bucket retired timing observations')
     p.add_argument('--retired-trace', action='store_true', help='require finite raw-copy trace v1, fail on missing/overflow; timing stages then mean copy, not printing')
+    p.add_argument('--retired-render',action='store_true',help='require whole-line retired rendering v1, keep legacy fragmented trace as explicit default')
     a = p.parse_args()
     if a.parameter_timing and not a.runtime_exercise:
         p.error('--parameter-timing requires --runtime-exercise')
+    if a.retired_render and not a.retired_trace:
+        p.error('--retired-render requires --retired-trace')
     if a.retired_trace and not a.runtime_exercise:
         p.error('--retired-trace requires --runtime-exercise')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
@@ -396,7 +404,7 @@ def main():
                                       for side, data, role in (('g', g, 0), ('t', t, 1))}
         result['observation_pass'] &= all(v['observation_pass'] for v in result['parameter_timing'].values())
     if a.retired_trace:
-        result['retired_trace']={side:parameter_trace_observation(data,role) for side,data,role in (('g',g,0),('t',t,1))}
+        result['retired_trace']={side:parameter_trace_observation(data,role,int(a.retired_render)) for side,data,role in (('g',g,0),('t',t,1))}
         result['observation_pass'] &= all(v['observation_pass'] for v in result['retired_trace'].values())
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}

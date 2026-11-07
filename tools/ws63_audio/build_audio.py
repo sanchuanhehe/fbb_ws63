@@ -1094,6 +1094,8 @@ def main():
         raise RuntimeError('linked runtime IOB parameter owner revision mismatch')
     if (b'IOB_PARAMETER_EXERCISE version=1 ' in raw.read_bytes())!=a.iob_runtime_exercise:
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
+    if (b'retired=1 render=whole-line irq=0' in raw.read_bytes())!=a.iob_retired_trace:
+        raise RuntimeError('linked retired text render policy mismatch')
     if (b'IOB_PARAMETER_TRACE version=1 ' in raw.read_bytes())!=a.iob_retired_trace:
         raise RuntimeError('linked retired parameter trace policy mismatch')
     if (b'IOB_PARAMETER_TIMING version=1 ' in raw.read_bytes())!=a.iob_parameter_timing:
@@ -1376,6 +1378,7 @@ def main():
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'iob_parameter_trace_version':1 if a.iob_retired_trace else 0,
+        'pcm_retired_render_version':1 if a.iob_retired_trace else 0,
         'iob_parameter_timing_version':1 if a.iob_parameter_timing else 0,
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,

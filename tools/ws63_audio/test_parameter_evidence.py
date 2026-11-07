@@ -244,6 +244,20 @@ def retired_trace(role):
 
 
 class RetiredTrace(unittest.TestCase):
+    def test_render_revision_and_complete_vendor_lines_between_records(self):
+        for role in (0,1):
+            data=retired_trace(role).replace(b'retired=1',b'retired=1 render=whole-line')
+            interrupted=b'\n'.join(part for line in data.splitlines() for part in (line,b'xo update temp:3,diff:0,xo:0x3083c'))+b'\n'
+            self.assertTrue(parameter_trace_observation(interrupted,role,1)['observation_pass'])
+            self.assertFalse(parameter_trace_observation(data,role)['observation_pass'])
+            self.assertFalse(parameter_trace_observation(retired_trace(role),role,1)['observation_pass'])
+            # Whole unrelated rows may coexist; an owned value split inside
+            # the bytes remains corrupt, even if its fragments look repairable.
+            broken=data.replace(b'bytes=',b'bytes=xo update temp:3\n',1)
+            self.assertFalse(parameter_trace_observation(broken,role,1)['observation_pass'])
+            for revision in (True,2,None):
+                self.assertFalse(parameter_trace_observation(data,role,revision)['observation_pass'])
+
     def test_copied_identity_and_original_raw_exchange_remain_separate(self):
         for role in (0,1):
             data=retired_trace(role);result=parameter_trace_observation(data,role)
