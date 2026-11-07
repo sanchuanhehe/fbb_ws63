@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from pcm_profile import campaign_profile,source_lead
+from pcm_profile import campaign_profile,source_lead,coordinator_revisions
 from test_response_priority_evidence import profile as base_profile
 from service_timing_evidence import late_complete_observation,periodic_cause_observation,receive_budget_observation,_bound_stack_callback
 
@@ -76,7 +76,7 @@ class LateComplete(unittest.TestCase):
                             [1,1000,100,1,1,1,1] if enabled else [0,0,0,0,0,0,0])
                     raise AdmissionReached()
                 ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
-                    fault_reset_request=lambda *args:(None,None),campaign_profile=observe)
+                    fault_reset_request=lambda *args:(None,None),campaign_profile=observe,coordinator_revisions=coordinator_revisions)
                 exec(compile(ast.Module(body=[entry],type_ignores=[]),'<actual-campaign-main>','exec'),ns)
                 with patch.object(sys,'argv',['campaign','fixture','--node1-build',str(builds[0]),'--node2-build',str(builds[1])]),self.assertRaises(AdmissionReached):ns['main']()
 

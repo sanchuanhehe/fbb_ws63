@@ -50,6 +50,19 @@ int main(int argc,char **argv)
     }
     assert(audio_pcm_endpoint_poll()==0 && deadline_active && deadline_gen==core.generation && deadline_due==held_due);
     assert(cycles[1].pending_rx.arm_requests==1 && !endpoint.received);
+    if(!strcmp(argv[2],"tail-empty")) {
+        held_rx=0;
+        assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && !deadline_active && !endpoint.received &&
+            !core_calls && !channel_calls && !endpoint.submitted);return 0;
+    }
+    if(!strcmp(argv[2],"tail-stale")) {
+        query_result=AUDIO_E_STALE;
+        assert(audio_pcm_endpoint_service_after_source()==AUDIO_E_STALE && endpoint.fault==AUDIO_E_STALE &&
+            deadline_active && !endpoint.received && !core_calls && !endpoint.submitted);return 0;
+    }
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && deadline_active &&
+        deadline_gen==core.generation && deadline_due==held_due && cycles[1].pending_rx.arm_requests==2 &&
+        !endpoint.received && !core_calls && !channel_calls && !endpoint.submitted);
     clock_us=held_due;
     if(!strcmp(argv[2],"error")) {
         channel_result=AUDIO_E_SECURITY;
@@ -62,6 +75,7 @@ int main(int argc,char **argv)
         assert(cycles[1].pending_rx.guard_busy==1 && endpoint.due.maximum_us==125);blocked=0;
     }
     assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !core_calls && !endpoint.received && core.stats.rx_used==1 && core.pending && !endpoint.due.errors);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && !deadline_active && !endpoint.received && !core_calls);
     assert(audio_pcm_endpoint_poll()==0 && !deadline_active); /* no held native RX, no old repeated due */
     assert(audio_backend_complete(&core,core.generation,core.token,AUDIO_OK)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && core.state==AUDIO_STREAMING && endpoint.received==1 && !endpoint.fault);

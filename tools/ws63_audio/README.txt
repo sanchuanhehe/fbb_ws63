@@ -4091,3 +4091,15 @@ Controlled START completion hold (explicit pressure fixture, not normal capabili
   observation_pass != early_rx_covered != quality acceptance. No hardware/E2E
   claim follows from models. See docs/ws63_audio/start-completion-hold.md for
   baseline counter scope, firing/sequence witnesses, commands and artifact index.
+
+Pending RX tail ownership follow-up:
+  Explicit pending2 builds with --pcm-due-after-source retain the same fresh
+  pending target through that tail. An empty/ineligible target still cancels;
+  streaming source rearm is unchanged. Build audit requires the actual tail->
+  arm_pending_start_receive edge only when that hook is selected. No new flag,
+  capability, pool, wire parameter, r1 shift or device operation is added.
+  Host endpoint models now compile and call the actual after-source hook.
+  DUE_AFTER_SOURCE.rearms counts streaming-source actions; pending arm requests
+  remain in CYCLE_PENDING_RX (accepted requests, not timer IRQ/reprogram count).
+  See start-completion-hold.md and pending-tail-evidence-20261107-r1 for frozen
+  old-policy/ELF rejection, test-fixture failure and current software evidence.

@@ -164,3 +164,33 @@ Host已在目标前223us运行，不能称为整段Host入队等待；AUTH点间
 当前b902 G305/node1、T301/node2正常释放，源/捕获终止。M0～M5/低时延、安全/SLE/
 更新planner/异常恢复及长测仍未完成。UART输出完整性、归档history工具边界另留待办；
 先修实测覆盖所需的尾钩子，再继续稳态Host预算和正常参数切换。
+
+
+## pending after-source保留绝对RX目标（软件）
+
+接续752a0abe。service_after_source在START+pending+无STOP/故障时调用原
+arm_pending_start_receive，fresh核对准确generation及held target；同代次ensure和
+同due的native_at原本幂等，不重置token或顺延deadline。查询为空/未就绪仍取消，
+STALE/安全/时钟等错误保留；普通STREAM源重设和source-alignment流程不变。尾钩子
+只增加原pending查询/arm的次数，不新增队列、源帧、public poll或应用回调。
+`DUE_AFTER_SOURCE.rearms`仍只计普通STREAM源重设，新增pending请求由原
+`CYCLE_PENDING_RX.arm_requests`计数（API接受，不等于硬件重编程）；不重解释旧数据。
+
+pending endpoint模型现在同时编译真实DUE_AFTER_SOURCE：设置future held target后
+经过尾钩子仍保持同一绝对目标；取走后取消；尾部STALE保留错误与原timer所有权，不
+强清资源；ZERO额外Host poll/源帧/正式回调，真实完成后才交付。默认333/333、大池
+334/334 ASan+UBSan通过。恢复旧尾钩子策略两node均预期abort -6；新ELF审计在旧b902
+两镜像均仅拒绝pending_tail_preserves_absolute_target，全部其他所选边仍匹配。
+
+扩大工具回归初次199项有1个ERROR：旧late-complete AST夹具未绑定实际main新用到的
+coordinator_revisions，NameError在任何设备操作前发生。只补真实helper到夹具namespace，
+未修改生产capture/验收规则；源码原版及r1失败保留，r2 199/199通过。双SDK通过，新增
+实际尾钩子调用边使PCM link130/131项全通过，OPEN选定2752B、SRAM输入159724B不变，
+仍非完整峰值/整机RAM。signed SHA256：node1
+85aca8677341f165edba7f06783057d67b9df4e2f502c6a374b22dcb57857e2c，node2
+6238fa4c6bdfd9c815fc0fef2513f190c2beec5cc090984d0c3751a18dfb6712。
+
+证据pending-tail-evidence-20261107-r1，完整模型/工具失败和负例、精确SDK命令、ELF/
+map/源快照与审计均保留。此软件阶段无新硬件结果；下一步仍用同25ms压力、两角色
+实际arm/firing/入池/完成后序号见证，未覆盖仍false。原BUSY故障和日志插入记录保留，
+稳态AUTH墙钟跨度/APP迟到、正常参数更新/业务planner及全部M0～M5目标继续未完成。

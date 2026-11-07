@@ -2601,3 +2601,8 @@ G301冷journal第17行被xo日志插入，独立观察保持FAIL/完整pair null
 STOP取消35、补零14、APP超差9，2397TX全UNCONFIRMED。early arm10/due7但held accepted0/
 无当前timer firing，覆盖未通过。实际after_source会取消pending arm，冻结两node复现；
 下一修尾钩子保留同一绝对target。详start-completion-hold.md；goal ACTIVE。
+
+接续752a0abe：after_source按fresh pending查询保留同代次原绝对RX target，不再因
+未STREAMING直接取消；空target/STOP/故障仍取消，STREAM源重设不变。模型333/334、
+旧策略两node反例、旧ELF准确缺边拒绝及新SDK130/131 link通过，工具199通过（初次
+AST夹具NameError及修正保留）。详start-completion-hold.md；新硬件覆盖尚待验证。

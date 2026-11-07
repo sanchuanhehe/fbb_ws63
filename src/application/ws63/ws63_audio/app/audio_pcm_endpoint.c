@@ -1745,6 +1745,14 @@ audio_result audio_pcm_endpoint_service_after_source(void)
     if(r!=AUDIO_OK && !endpoint.fault){++endpoint.after_due.errors;endpoint.fault=r;}
     if(r==AUDIO_OK) {
         endpoint.busy=1;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+        if(endpoint.phase==START && endpoint.pending && !endpoint.stop_requested && !endpoint.fault) {
+            /* The regular endpoint poll may have just armed early RX. Keep
+             * the SAME fresh owned target through this tail; STREAMING is not
+             * required for the pending lease. Empty/ineligible still cancels. */
+            r=arm_pending_start_receive();
+        } else
+#endif
         if(endpoint.phase!=STREAM || endpoint.stop_requested ||
            audio_get_state(endpoint.context)!=AUDIO_STREAMING) {
             r=ws63_native_deadline_cancel();if(r==AUDIO_OK)++endpoint.after_cancels;
