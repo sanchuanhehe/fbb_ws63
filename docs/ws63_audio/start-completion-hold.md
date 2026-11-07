@@ -275,3 +275,9 @@ reset-only复现argv、旧flash回执/镜像哈希引用、原始UART、完整�
 样本冒充最坏界；维护日志插入及归档history工具边界。再以同一预算接正常0x25/26
 更新/旧新在途轴和业务planner，继续安全/普通SLE/恢复/启停/角色长测。
 完整M0～M5/已批准4MHz AUTO及低时延目标仍ACTIVE，不能以局部覆盖或重试收尾。
+
+接续8c61a517的复核：原ENABLE STALE日志已定位为publication stage2/REFERENCE，
+ref123→124，同instant coarse53112/fine120→121，构造前通过、clock/lead未执行；
+crypto_consumed1/scheduled0，禁止同身份重试正确。1us变化机制仍UNKNOWN，不放宽
+精确guard。证据auth-guard-review-20261107-r1（14/14）；接下来测AUTH IRQ包围区间
+与原子调用阶段，详auth-execution-budget.md，完整goal仍ACTIVE。
