@@ -4289,3 +4289,16 @@ Receive-cache profile v1 (isolated experiment, not a supported latency mode)
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_receive_cache_evidence \
     test_pcm_profile test_service_config_evidence
   Core/SSAP/periodic/absolute-axis boundary models also run via test_host.py.
+
+Admission/control phase association (read-only, not a cause/latency verdict)
+  Extend the existing parameter command with --admission-phase --g-build G_BUILD
+  --t-build T_BUILD, together with --runtime-exercise --parameter-timing
+  --retired-trace --retired-render. Inputs: selected single-boot UARTs plus
+  paired manifests. Output: local source/request/copy-to-admission intervals,
+  same-post LLCP walls, exact CYCLE_NATIVE native/RX epoch mapping and explicit
+  sample coverage. Missing admission samples fail the extra observation; no
+  sample/nearby control copy never excludes a cause. T never subtracts remote
+  G timestamps. The current logs do not provide per-frame native enqueue time.
+  No device access, payload changes, gate relaxation or acceptance promotion.
+  See docs/ws63_audio/admission-phase-root-cause.md; dependency/tests as for the
+  existing parameter observer, plus test_parameter_evidence.AdmissionPhase.

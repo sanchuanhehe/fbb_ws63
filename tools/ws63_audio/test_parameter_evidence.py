@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation, admission_phase_observation
 from pcm_profile import expected_wire
 
 
@@ -187,7 +187,8 @@ class ParameterTiming(unittest.TestCase):
 
 
 class FailureEpochJoin(unittest.TestCase):
-    def fixture(self):
+    @staticmethod
+    def fixture():
         # Retained native lifecycle, two RX epochs: equal numeric epochs are
         # deliberately absent so the original accidental join cannot pass.
         timing = dict(observation_pass=True, generation=91, rows=[dict(phase=1,valid=2,
@@ -228,6 +229,66 @@ class FailureEpochJoin(unittest.TestCase):
         self.assertTrue(result['observation_pass'])
         self.assertFalse(result['exercised'])
         self.assertEqual(result['matches'],[])
+
+
+class AdmissionPhase(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        timing,failure,cycle=FailureEpochJoin.fixture()
+        failure['local_budget_parts'][0]['slot']=0
+        failure['local_budget_parts'][0]['intervals'][0]['name']='llcp'
+        failure['failure']=dict(record=dict(admission_late=1),records=dict(
+            failures=[dict(slot=0,kind=1,parent=91,generation=1,epoch=11,group=9,due_us=1150,observed_us=1250,deadline_us=3150)],
+            hosts=[dict(slot=0,result=0,running=1,host_enter_us=1050,post=7)]))
+        sources=[];receipts=[]
+        for i,w in enumerate(cycle['timing']['records']['CYCLE_TIME'],1):
+            w['start_us']=i*1000+20
+            sources.append(dict(generation=i,generated=30,first_us=i*1000+40,last_us=i*1000+800,stop_observed_us=i*1000+850))
+            receipts.append(dict(generation=91,stream=i,sequence=i+1,tag=i,eligible_us=i*1000+100,
+                requested_us=i*1000+120,finished_us=i*1000+150))
+        cycle['timing']['records']['CYCLE_SOURCE']=sources
+        trace=dict(observation_pass=True,generation=91,role=0,rows=[dict(generation=91,epoch=4,stream=1,
+            origin=2,captured_us=1130,kind=1,sequence=2,tag=1)])
+        runtime=dict(observation_pass=True,runtime_receipts=receipts)
+        return timing,failure,cycle,trace,runtime
+
+    def test_local_early_host_late_admission_with_remaining_cutoff_is_association(self):
+        x=admission_phase_observation(*self.fixture())
+        self.assertTrue(x['observation_pass'],x)
+        self.assertFalse(x['causation_proven']);self.assertFalse(x['native_enqueue_time_available'])
+        r=x['rows'][0]
+        self.assertEqual((r['native_epoch'],r['rx_epoch']),(4,11))
+        self.assertEqual((r['host_enter_lead_us'],r['admission_late_us'],r['cutoff_slack_us']),(100,100,1900))
+        self.assertEqual((r['local_source_to_decision_us'],r['copy_to_decision_us'],r['local_request_after_source_us']),(210,120,80))
+        self.assertEqual(r['llcp_stage_walls_us'],[300]);self.assertEqual(r['cause'],'UNKNOWN')
+
+    def test_aliased_epochs_bad_post_or_unowned_trace_fail_closed(self):
+        for kind in range(5):
+            t,f,c,v,r=self.fixture()
+            if kind==0:f['failure']['records']['failures'][0]['epoch']=4
+            elif kind==1:f['failure']['records']['hosts'][0]['post']=8
+            elif kind==2:v['rows'][0]['epoch']=11
+            elif kind==3:c['timing']['records']['CYCLE_SOURCE'][0]['first_us']=1260
+            else:f['owner_semantics_version']=1
+            self.assertFalse(admission_phase_observation(t,f,c,v,r)['observation_pass'],kind)
+
+    def test_partial_samples_never_mean_complete_observation(self):
+        t,f,c,v,r=self.fixture();f['failure']['record']['admission_late']=2
+        x=admission_phase_observation(t,f,c,v,r)
+        self.assertFalse(x['observation_pass']);self.assertTrue(x['metadata_consistent'])
+        self.assertFalse(x['complete_admission_samples'])
+
+    def test_no_nearby_copy_does_not_exclude_control_or_invent_time(self):
+        t,f,c,v,r=self.fixture();v['rows'][0]['captured_us']=1260
+        x=admission_phase_observation(t,f,c,v,r)
+        self.assertTrue(x['observation_pass']);self.assertIsNone(x['rows'][0]['copy_to_decision_us'])
+        self.assertFalse(x['causation_proven'])
+
+    def test_passive_T_never_subtracts_remote_request_clock(self):
+        t,f,c,v,r=self.fixture();v['role']=1;v['rows'][0]['origin']=3
+        self.assertFalse(admission_phase_observation(t,f,c,v,r)['observation_pass'])
+        x=admission_phase_observation(t,f,c,v)
+        self.assertTrue(x['observation_pass']);self.assertIsNone(x['rows'][0]['local_request_after_source_us'])
 
 
 def retired_trace(role):

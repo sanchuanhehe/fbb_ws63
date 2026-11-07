@@ -375,6 +375,72 @@ def parameter_failure_joins(timing, failure_review, cycle_observation):
     return result
 
 
+def admission_phase_observation(timing, failure_review, cycle, trace, runtime=None):
+    """Same-board association only; neither enqueue time nor causation inferred.
+
+    Reuse the validated native/RX archive join. A nearby copied control record
+    is not the control request's air time. Source is this board's local source,
+    not the generation clock of the received peer SDU.
+    """
+    result=dict(scope='sampled admission decisions versus same-board source/control copies; no RF/CPU/root-cause or physical-r1 claim',
+        observation_pass=False,rows=[],full_acceptance=False,causation_proven=False,
+        native_enqueue_time_available=False)
+    try:
+        joined=parameter_failure_joins(timing,failure_review,cycle)
+        if not joined['observation_pass'] or trace.get('observation_pass') is not True:
+            raise ValueError('validated owner2 failure/native mapping and copied trace required')
+        parent=failure_review['parent'];role=trace['role']
+        if trace['generation']!=parent or type(role) is not int or role not in (0,1):
+            raise ValueError('same local parent/role required')
+        if role==0:
+            source_join=runtime_source_observation(runtime or {},cycle['timing'])
+            if not source_join['observation_pass']:raise ValueError('local G runtime receipts/source windows required')
+        elif runtime is not None:
+            raise ValueError('do not subtract remote G request clocks from T observations')
+        windows={w['generation']:w for w in cycle['timing']['records']['CYCLE_TIME']}
+        sources={s['generation']:s for s in cycle['timing']['records']['CYCLE_SOURCE']}
+        native={n['generation']:n for n in cycle['records']['CYCLE_NATIVE']}
+        receipts={r['stream']:r for r in runtime['runtime_receipts']} if role==0 else {}
+        for r in trace['rows']:
+            if r['origin']==1:continue
+            n=native[r['stream']];w=windows[r['stream']]
+            if r['generation']!=parent or r['epoch']!=n['native_epoch'] or not w['request_us']<=r['captured_us']<=w['end_us']:
+                raise ValueError('copied runtime record is outside its native/stream owner')
+        failures=failure_review['failure']['records']['failures'];hosts=failure_review['failure']['records']['hosts']
+        if len(failures)!=len(hosts):raise ValueError('failure/snapshot coverage differs')
+        for f,h in zip(failures,hosts):
+            if f['kind']!=1:continue
+            n=native[f['generation']];w=windows[f['generation']];s=sources[f['generation']]
+            if (f['parent']!=parent or f['epoch']!=n['rx_epoch'] or f['slot']!=h['slot'] or h['result'] or
+                    h['running']!=1 or not s['first_us']<=h['host_enter_us']<=f['observed_us']<=w['end_us'] or
+                    not f['due_us']<=f['observed_us'] or f['deadline_us']-f['due_us']!=2000):
+                raise ValueError('admission owner, native/RX epoch or local window mismatch')
+            copies=[r for r in trace['rows'] if r['generation']==parent and r['stream']==f['generation'] and
+                r['epoch']==n['native_epoch'] and r['origin']==(2 if role==0 else 3) and
+                s['first_us']<=r['captured_us']<=f['observed_us']]
+            nearest=max(copies,key=lambda r:r['captured_us']) if copies else None
+            parts=[p for p in failure_review['local_budget_parts'] if p['slot']==f['slot'] and p['post']==h['post']]
+            if len(parts)!=1:raise ValueError('exact same-post stage observation required')
+            receipt=receipts.get(f['generation'])
+            result['rows'].append(dict(parent=parent,stream=f['generation'],native_epoch=n['native_epoch'],rx_epoch=f['epoch'],
+                slot=f['slot'],group=f['group'],post=h['post'],source_first_us=s['first_us'],
+                target_us=f['due_us'],decision_us=f['observed_us'],cutoff_us=f['deadline_us'],
+                host_enter_lead_us=f['due_us']-h['host_enter_us'],admission_late_us=f['observed_us']-f['due_us'],
+                cutoff_slack_us=f['deadline_us']-f['observed_us'],local_source_to_decision_us=f['observed_us']-s['first_us'],
+                local_request_after_source_us=receipt['requested_us']-s['first_us'] if receipt else None,
+                last_local_control_copy=nearest,
+                copy_to_decision_us=f['observed_us']-nearest['captured_us'] if nearest else None,
+                llcp_stage_walls_us=[p['end_us']-p['begin_us'] for p in parts[0]['intervals'] if p['name']=='llcp'],
+                reason='HOST_ADMISSION_AT_OR_AFTER_CONDITIONAL_TARGET',cause='UNKNOWN'))
+        total=failure_review['failure']['record']['admission_late']
+        complete=len(result['rows'])==total
+        result.update(observation_pass=complete,metadata_consistent=True,admission_total=total,
+            admission_samples=len(result['rows']),complete_admission_samples=complete,exercised=bool(result['rows']))
+        if not complete:result['error']='admission samples do not cover all recorded admission decisions'
+    except (ValueError,TypeError,KeyError) as error:result['error']=str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)
@@ -383,6 +449,9 @@ def main():
     p.add_argument('--parameter-timing', action='store_true', help='also require version1 six-bucket retired timing observations')
     p.add_argument('--retired-trace', action='store_true', help='require finite raw-copy trace v1, fail on missing/overflow; timing stages then mean copy, not printing')
     p.add_argument('--retired-render',action='store_true',help='require whole-line retired rendering v1, keep legacy fragmented trace as explicit default')
+    p.add_argument('--admission-phase',action='store_true',help='also associate sampled admission failures with local source/control times; no cause inference')
+    p.add_argument('--g-build',type=Path,help='paired G build directory for admission-phase observation')
+    p.add_argument('--t-build',type=Path,help='paired T build directory for admission-phase observation')
     a = p.parse_args()
     if a.parameter_timing and not a.runtime_exercise:
         p.error('--parameter-timing requires --runtime-exercise')
@@ -390,6 +459,8 @@ def main():
         p.error('--retired-render requires --retired-trace')
     if a.retired_trace and not a.runtime_exercise:
         p.error('--retired-trace requires --runtime-exercise')
+    if a.admission_phase and not (a.parameter_timing and a.retired_trace and a.g_build and a.t_build):
+        p.error('--admission-phase requires timing, retired trace and both build directories')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
     if not a.retired_trace and any(b'] IOB_PARAMETER_TRACE ' in data for data in (g,t)):
@@ -406,6 +477,25 @@ def main():
     if a.retired_trace:
         result['retired_trace']={side:parameter_trace_observation(data,role,int(a.retired_render)) for side,data,role in (('g',g,0),('t',t,1))}
         result['observation_pass'] &= all(v['observation_pass'] for v in result['retired_trace'].values())
+    if a.admission_phase:
+        from pcm_restart_evidence import timed_restart_observation
+        from host_failure_evidence import review
+        result['admission_phase']={}
+        result['phase_build_inputs']={}
+        for side,data,node,path in (('g',g,1,a.g_build),('t',t,2,a.t_build)):
+            m=json.loads((path/'manifest.json').read_text())
+            result['phase_build_inputs'][str(path/'manifest.json')]=hashlib.sha256((path/'manifest.json').read_bytes()).hexdigest()
+            cycle=timed_restart_observation(data,node,m['pcm_format'],start_budget_version=m['pcm_start_budget_version'],
+                cold_control_version=m['pcm_cold_control_version'],pending_start_version=m['pcm_pending_start_rx_version'])
+            parent=result['retired_trace'][side].get('generation')
+            try:
+                failures=review(data,m,parent)
+                observed=admission_phase_observation(result['parameter_timing'][side],failures,cycle,
+                    result['retired_trace'][side],result if side=='g' else None)
+            except (ValueError,KeyError,TypeError) as error:
+                observed=dict(observation_pass=False,error=str(error),full_acceptance=False)
+            result['admission_phase'][side]=observed
+            result['observation_pass'] &= observed['observation_pass']
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}
     print(json.dumps(result, indent=2))
