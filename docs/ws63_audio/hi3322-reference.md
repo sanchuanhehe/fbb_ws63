@@ -1097,3 +1097,14 @@ result到core完成入队39～46us，另两次仍等实际sink；这不是Hi3322
 后续优先冷输出并明确真正callback入口、pending START的RX deadline所有权；不能因
 参考库也复制入队就签H/E或宣称端到端时延。两板2368正式回调、2332sink、2406安全退休
 UNCONFIRMED及原FAIL分别保留，详timed-restart.md与start-commit-hardware-evidence。
+
+
+2026-11-08，持续参考追加（接续23c62438；不改变Hi3322静态证据等级）：
+
+| Hi3322证据 | WS63设计选择 | 实现位置 | 实际验证/未知 |
+| --- | --- | --- | --- |
+| 完成/credit归还、ISO释放与disconnect报告各有路径，不能相互代替 | 更新提交、控制ACK、异步arm、生效回读、旧引用退休及current发布分层；错误retained不能重试/强清 | core/audio_iob_update_owner.[ch] | 408/409主机模型；本机原生后端与两板0x25/26仍缺 |
+| 音乐/通话参数表与帧长/周期分开，静态表不证明运行效果 | 复用既有planner/labels/update_prepare；约定生效不改PCM帧长或r1掩盖迟到 | 同上及audio_iob_update.c | 没有更新能力声明、MCS/周期/时延硬件结论 |
+
+未把Hi3322完成位、计时单位、内部偏移或静态成功路径直接套到WS63。当前本机
+set_param空返回与update_sed初始化写入来自pinned WS63实际对象，详iob-update-owner.md。

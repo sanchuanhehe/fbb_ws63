@@ -12,6 +12,54 @@ from prepare_overlay import LIB, PIN, ROOT, TOOL, HOST_LIB, HOST_PIN
 from provenance import repository_state
 
 
+def update_reference_contract(stub,table,relocations,init,update,start):
+    """Pinned local instruction/data witnesses; not an install ABI or fence."""
+    entries=[event for event,_ in struct.iter_unpack('<II',table)] if len(table)==24 else []
+    checks={
+        'set_param_only_returns_zero':stub==bytes.fromhex('01458280'),
+        'preproc_events':entries==[0xe0000,0xe0001,0xb0003],
+        'set_param_dispatch':bool(re.search(r'^0*14\s+R_RISCV_32\s+evt_task_gle_iob_set_param$',relocations,re.M)),
+        'init_calls_update_sed':'R_RISCV_CALL\tevt_task_gle_iob_update_sed' in init,
+        'update_uses_sed_stride196':bool(re.search(r'\bmuliadd\s+s0,a5,s0,196\b',update)),
+        'update_zero_source':bool(re.search(r'^\s*2e:\s+[0-9a-f]+\s+li\s+a1,0\s*$',update,re.M)),
+        'update_raw_sed26_clear':bool(re.search(r'^\s*74:\s+[0-9a-f]+\s+sh\s+a1,26\(s0\)\s*$',update,re.M)),
+        'update_raw_sed36_clear':bool(re.search(r'^\s*96:\s+[0-9a-f]+\s+sh\s+a1,36\(s0\)\s*$',update,re.M)),
+        'start_env150_write':bool(re.search(r'^\s*2c:\s+[0-9a-f]+\s+sh\s+a4,150\(a0\)\s*$',start,re.M)),
+        'start_env164_write':bool(re.search(r'^\s*58:\s+[0-9a-f]+\s+sh\s+a5,164\(s1\)\s*$',start,re.M))}
+    if not all(checks.values()):raise ValueError('pinned update reference changed: '+repr(checks))
+    return checks
+
+
+def update_reference(out):
+    """Two archive members; no ROM/device access or repeated broad extraction."""
+    out.mkdir(parents=True,exist_ok=False);commands=[]
+    def run(tool,*argv):
+        command=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,argv)];commands.append(command)
+        return subprocess.check_output(command)
+    objects={}
+    for name in ('evt_task_gle_iob.c.obj','evt_task_gle_iob_fsm_tbl.c.obj'):
+        path=out/name;path.write_bytes(run('ar','p',LIB,name));objects[name]=path
+    iob=objects['evt_task_gle_iob.c.obj'];fsm=objects['evt_task_gle_iob_fsm_tbl.c.obj']
+    funcs={}
+    for name in ('set_param','init_sed','update_sed','start_cbk'):
+        symbol='evt_task_gle_iob_'+name;value=run('objdump','-dr','--section=.text.'+symbol,iob)
+        (out/(symbol+'.asm')).write_bytes(value);funcs[name]=value.decode()
+    raw=out/'set-param.bin';run('objcopy','-O','binary','--only-section=.text.evt_task_gle_iob_set_param',iob,raw)
+    table=out/'preproc-table.bin';run('objcopy','-O','binary','--only-section=.rodata.g_evt_task_gle_iob_pre_proc_fsm_act_tbl',fsm,table)
+    rel=run('objdump','-r','--section=.rodata.g_evt_task_gle_iob_pre_proc_fsm_act_tbl',fsm).decode();(out/'preproc-relocations.txt').write_text(rel)
+    checks=update_reference_contract(raw.read_bytes(),table.read_bytes(),rel,funcs['init_sed'],funcs['update_sed'],funcs['start_cbk'])
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    result=dict(scope='pinned WS63 update stub and destructive initializer witnesses; not live update/ordinal/security proof',
+        repository=repository_state(),commands=commands,inputs={str(LIB):PIN},checks=checks,
+        interpretation=dict(set_param='four bytes return0, dispatched by native0xb0003; no install/completion',
+            update_sed='called by init; raw SED26/36 cleared, full live safety not established',
+            start_cbk='16bit env150 and env164 stores; not a proven expanded old-group ordinal'),
+        unknown=['atomic effective-event barrier','real expanded schedule ordinal','old/new PDU and nonce continuity','old resource/callback retirement','post-install readback'],
+        native_update_ready=False,full_acceptance=False,
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()})
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
+
 def tx_copy_witnesses(acb,rom,veneer,copy):
     """Version-specific instruction witnesses, not arbitrary ABI inference."""
     checks={
@@ -114,10 +162,13 @@ def main():
     parser.add_argument('--clock-only', action='store_true', help='retain only pinned coarse/fine ROM clock functions and symbols; requires --rom, no device access')
     parser.add_argument('--tx-copy-only',action='store_true',help='one original ACB EM-write path and actual ROM/ELF memcpy chain; requires --rom and --layout-elf')
     parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
+    parser.add_argument('--update-only',action='store_true',help='two pinned update/dispatch members and raw initializer/counter witnesses; no device or live install claim')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
     if args.acb_object and not args.tx_copy_only:parser.error('--acb-object requires --tx-copy-only')
+    if args.update_only and (args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.acb_object):
+        parser.error('--update-only excludes other extraction modes')
     if args.tx_copy_only and (not args.rom or not args.layout_elf or args.clock_only or args.high_rate):
         parser.error('--tx-copy-only requires --rom/--layout-elf and excludes other modes')
     if args.clock_only:
@@ -129,6 +180,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.update_only:
+        update_reference(out);return
     if args.tx_copy_only:
         tx_copy_reference(args,out);return
     out.mkdir(parents=True, exist_ok=False)

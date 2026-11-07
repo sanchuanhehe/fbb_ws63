@@ -1,0 +1,112 @@
+# 0x25/0x26更新事务所有者：软件层，原生端尚未接入
+
+2026-11-07开始，2026-11-08终态复核；接续23c62438。补零实验八轮已终止后继续协议
+主线，没有覆盖它们的FAIL、31条缺行或原观测门槛。设备当前停在已完成的普通SLE
+空ISO回归（G23121301/T23121305），未烧录本更新代码。
+
+当前新增core/audio_iob_update_owner.[ch]，**没有生产调用者、更新构建开关或公开成功
+接口**。原生安装器、LLCP生产者token和事件生效回读还没有实现；不能把本主机模型
+称为两板0x25/26、AUTO或M0～M5通过。当前service仍没有可执行的运行更新路径。
+
+## 已复核的标准与实际边界
+
+复用iob-parameter-update.md所列本机T/XS10002 V2.2.0 §7.2.19.3、图93/94及
+§7.3.2.40/.41的提取与原PDF证据；0x25是T发出的3B请求，0x26是G发出的9B指示。
+0x26参考旧参数最后一组起点，加当前slot单位的offset才是新起点。继续复用
+已有audio_iob_update_prepare、参数归一化、immutable labels、完整planner；不新建
+时隙计算器、不将wrapped distance整除当作真实扩展ordinal。
+
+新增audit_iob_abi.py --update-only，先校验本机libbgtp.a SHA256
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f，只取两个实际对象：
+- evt_task_gle_iob.c.obj的set_param四字节01458280：li a0,0；ret。FSM preproc表第三项
+  事件0xb0003，relocation+0x14指向该函数。函数本身没有安装或完成逻辑，返回0不算成功。
+- init_sed+0xc8调用update_sed；后者+0x2e置a1=0，在+0x74/+0x96分别清raw SED26/36。
+  这些是直接store证据，不在此命名未知字段，更不把整段初始化作为安全运行切换。
+- start_cbk+0x2c写env150、+0x58写env164；是原16bit事件相关字段，不是已证明的
+  扩展旧事件组ordinal、标准SDU序号或nonce连续性接口。
+
+实际提取在artifacts/ws63-audio/abi-iob-update-owner-20261107-r1，含原对象、精确
+section、raw table、relocation、工具源码/命令和SHA。所有未知安装边界明确列出，
+native_update_ready=false。预编译库不是停止实现的理由；这些结果用于选择源码接入
+位置，而不是调用空函数或套用Hi3322内部偏移。
+
+## 事务契约
+
+绑定真正已接受的ESTABLISH及原labels父代次/ISO epoch，单Host所有者持有状态。
+当前准备模型只支持slot4=125us；不会据此声明其它slot或全部合法模式已支持。
+
+1. G可主动请求应用已接受标签；T可发0x25，请求后等待G的0x26。标签必须在本ISO
+   epoch通过真实REQ/RSP/ACK/quiet提交；不把pending、旧epoch或未知标签当可应用。
+2. 每过程固定绝对<=2s期限。重试、重复请求/指示不续期；没有credit/暂忙可等待，
+   已知永久错误保留。choose/resolve从真实调度所有者提供扩展ordinal，只有pure preview。
+3. G预检后发0x26，T可直接接受合法主动0x26；单独的提交接受、控制ACK、arm接受、
+   实际生效回读和资源退休分开。G须等自身IND ACK；T自身REQ若已发送也须先等其ACK。
+4. send带本地procedure token；ACK/reject必须来自原TX生产者保存的同一token。
+   RX线上报文不带该token，传入0；禁止在晚事件派发时直接读当前sequence冒充归属。
+   同父/ISO/opcode但属于上一过程的ACK/reject不能推进新事务。原生LLCP目前没有该
+   token生产接口，实际适配必须补齐后才可启用，不能只在service投递时补当前值。
+5. 完整预检后重新读真实Host时钟；send/arm后端还须在最后原生发布边界复核实际
+   deadline/instant/父状态/资源。不能使用进入poll时的旧now签字；模型覆盖预检墙钟
+   跨deadline而禁止send/arm。没有修改r1、本地2ms、播放缓存或现有2s超时。
+6. arm OK仅为异步接管，retained=1；错误也可能retained=1，此时不得重试安装或清零。
+   取消须请求后端停止、等待控制quiet及更新定时器/旧资源/回调fence，不强制释放。
+   指示已经发布/收到后的模糊失败隔离owner并要求父清理。明确peer拒绝、尚未指示或
+   arm的T请求可按真实control quiet安全失败；不把每个拒绝都伪装成应用成功。
+7. readback必须是原生实际生效后的规范56B参数及parent/ISO/old-new revision、旧
+   ordinal、生效tick、crypto epoch和两方向单调identity。逐字节/逐身份核对，拒绝旧
+   revision、错wire、错时刻、安全epoch变化或counter回退。成功切换的identity下界
+   保留到下一切换，第二次不能拿旧回读重新开始。单调模型并不证明本机nonce完整ABI。
+8. 回读和旧引用真正退休后才发布新current/revision。若实际回读已确认，但退休前
+   超时：结果仍失败、applied=1、committed_revision仍旧值、需要父清理，不谎报回滚。
+   applied=0只是“未得到有效回读”，不能作为硬件完全没改动的证明。take仅消费一次。
+
+对G已收到REQ但后续预检永久失败，当前只保留本地失败/清理结果；服务层向对端的
+正常拒绝/碰撞响应尚未接入，也不能声称对端已获知拒绝。on_event未接受的未知标签
+或忙冲突同样要由下一阶段单一协议所有者处理。此边界必须在开放生产接口前补齐。
+
+没有堆分配、应用回调、ISR逻辑或PCM缓存；大工作对象归owner，busy拒绝回调重入。
+多连接必须各自拥有实例，不能把该存储变成全局scratch。旧新PCM时间轴、在途SDU、
+计数与nonce实际连续性必须由后续原生arm/readback/retired实现，当前没有虚构默认后端。
+
+## 验证范围
+
+最新host-iob-update-owner-20261107-r3为408/408，大池对应409/409，ASan/UBSan。
+新用例复用真正labels codec/事务与update_prepare，后端是明确model：G主动、T请求、
+IND早于REQ ACK、重复不续期、错误代次/方向、未知/冲突标签、控制拒绝、无credit、
+取消、资源退休等待、错误后仍retained、缺失ACK、延迟回读、十类错误回读、期限边界、
+30bit/full-wrap扩展ordinal、连续切换identity下界及旧过程ACK/reject均覆盖。
+模型不提供本机调度/安全/时延证明。18项相关ABI/clock/TX-copy工具测试通过，3组是
+新增update witness检测正反例；真实两对象提取另存，不把synthetic detector测试当ABI。
+前r1/r2模型和SDK保留，只r3模型/r2SDK是最终带producer-token契约的源码。
+
+两端build-iob-update-owner-node{1,2}-20261107-r2交叉构建exit0，每份311个C/H/CMake
+输入与最新模型/本次源码逐一匹配。新函数全部被GC，raw/sign/app.fwpkg分别与原
+818efe3c空ISO镜像逐字节相同；没有新运行期instance/RAM或硬件更新结果，未重复刷相同
+镜像。签名SHA仍为node1 5b0e146008ef97603e8625321ac261ae4b17db0d973477677a024b13083df1e4，
+node2 d74aaf29be2d2c90ad03da4c40cc1c4c10f3597fee926aeb6035c0a59b9c3358。
+构建base23c62438带修改，不能仅用base代替保留source hashes。node1编译器.su给出
+bind96、request48、on_event80、poll96、take32B；node2增量没有新.su，标缺失不当0。
+这些不是嵌套调用/ROM/IRQ峰值，也不作为未来真实后端8KiB栈余量证明。
+
+完整源码/工具、模型、构建、ABI和校验留在
+artifacts/ws63-audio/iob-update-owner-software-evidence-20261108-r1/index.json。
+索引只在所有生产者退出后建立，不收录仍写入的自身输出日志。具体文件数与复核见
+同目录verification.json。主机、交叉编译、静态ABI、硬件结果分账。
+
+## 复现及下一接入点
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_OWNER_HOST --sanitize
+python3 tools/ws63_audio/test_host.py NEW_OWNER_POOL --sanitize --pool-1440
+python3 tools/ws63_audio/audit_iob_abi.py NEW_UPDATE_ABI --update-only
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/iob-update-owner-software-evidence-20261108-r1/index.json
+```
+SDK用各driver-command.json的实际argv换新目录串行重现（sle-control.json/iso_lifecycle）。
+这些命令不烧录/复位/访问设备；Python3、Clang/CMake、SDK与已装交叉工具链为依赖。
+正式工具说明见tools/ws63_audio/README.txt。所有原FAIL和旧基线保持。
+
+下一直接补native LLCP TX token生产/消费fence；再从已审计event_start/调度边界实现
+旧组ordinal、原子arm、实际readback和回调退休，接回service及business planner同一
+预算，完成正常约定生效。不能收到0x26就调用init_sed或重新发0x22替代更新。两板真
+切换、PCM在途与时间轴、反向切换、STOP/断链/超时、安全和回退尚未验证。原M0～M5、
+低时延/业务AUTO、安全恢复与长测目标继续ACTIVE；本软件层不是这些目标的完成替代。

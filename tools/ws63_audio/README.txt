@@ -4459,3 +4459,23 @@ Per-zero decision/custody observer (default OFF, metadata only)
   not a proven wrap era or cause. No cross-board clock subtraction, original
   verdict edit, M0-M5 PASS or automatic causal closure. Tests:
   test_zero_trace_evidence, test_pcm_profile and test_zero_trace/service C models.
+
+
+Standard IOB update-owner software and pinned native reference
+  python3 tools/ws63_audio/test_host.py NEW_OWNER --sanitize
+  python3 tools/ws63_audio/test_host.py NEW_OWNER_POOL --sanitize --pool-1440
+  python3 tools/ws63_audio/audit_iob_abi.py NEW_UPDATE_ABI --update-only
+  Core audio_iob_update_owner requires explicit real choose/resolve/validate,
+  send+producer token, clock, asynchronous arm/retained, post-apply readback,
+  cancel and retirement callbacks. No default successful implementation or
+  production flag exists. Accepted label/control ACK is not radio application.
+  test_iob_update_owner uses real label/wire logic with modeled native backend;
+  it does not prove hardware switching, nonce ABI, latency or PCM delivery.
+  --update-only extracts only two hash-pinned libbgtp members, exact stub/table/
+  relocation and selected init/update/start sections; raw field writes are not
+  named security meanings. Outputs object/assembly/data/checks/SHA/commands in
+  a new artifacts directory. Unknown native application boundaries stay listed.
+  These commands need Python3, Clang/CMake and installed SDK/compiler utilities;
+  no device access, flashing or reset. SDK recipe remains sle-control.json
+  iso_lifecycle; unreferenced ownerGC does not enable0x25/26. See
+  docs/ws63_audio/iob-update-owner.md for source/ABI/tests and remaining work.

@@ -610,3 +610,15 @@ ws63_service_channel:media提交stream_generation，START只是使能。原合�
 sink、STOP/过期/UNKNOWN及1Host invalid另账，原质量均FAIL，无E2E/安全负面/恢复/
 SLE套件/长测结论。hardware r2索引633/633、software3074/3074；四构建300源码与
 Git84归档一致。默认仍OFF，不能把标签/输出候选当真实0x25/26或业务AUTO完成。
+
+
+## 2026-11-08 更新事务所有者（尚无原生安装后端）
+
+接续23c62438及隔离SLE四格证据，新增audio_iob_update_owner，复用已有labels和
+update_prepare。G主动IND/T请求REQ、ACK/本地producer token、异步arm/readback、
+实际回读与退休后提交current、取消/retained失败和连续identity下界已有主机模型。
+详细契约、证据及未完成项见[iob-update-owner.md](iob-update-owner.md)。
+没有service生产调用者/新成功开关；实际LLCP token、原生生效/回读/时间轴还未接入。
+当前set_param经原始对象验证为li0/ret，update_sed有初始化清raw字段，不能调用后
+报告更新成功。两个SDK镜像被GC后与旧空ISO逐字节一致，未重复烧录；408/409模型、
+交叉编译、静态证据与真实两板更新验收严格分开。完整goal保持ACTIVE。

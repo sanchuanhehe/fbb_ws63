@@ -2985,3 +2985,17 @@ noPCMclaim. EarlierSSAP/G305 originalFAIL plus separateparserreplayPASS retained
 Fourisolatedcontrol matrix covered, not fullSLE/coexistence/security/recovery.
 Evidence133/133 terminal integrity; ordinary-sle-regression.md. Resume real
 0x25/26 owner/application boundaries, not another observer tuning loop.
+
+2026-11-08 update-owner software milestone: core0x25/26 G-IND/T-REQ state owner
+reuses acceptedlabels/update_prepare. Local producer-token ACK/reject fencing,
+absolute2s +freshclock at publication, retained-on-arm-error cancellation,
+actualreadback/old-resource retirement before current revision commit, monotonic
+identityfloor across successive updates. No defaultsuccessfulbackend/production
+callers/flag; realLLCPproducer token, atomicnativearm/ordinal/readback andPCM
+old/newtimeline still missing. Native0xb0003 set_param is4-byte li0/ret; raw
+initializer clearsSED26/36, no proven liveinstall ABI. Source311matches latest
+408/409ASan models andtwoSDKs; unreferencedownerGC, tripleimages byte-equalold
+emptyISO, no newflash/hardwareupdate orRAMpeakclaim. iob-update-owner.md and
+software-evidence-20261108-r1. NextnativeTXtoken +eventboundary application,
+not anotherdiagnostic observerloop. FullM0-M5/AUTO/latency/security/recovery/
+coexistence/longtests remainACTIVE, earlierPCM/zero coverageFAIL unchanged.
