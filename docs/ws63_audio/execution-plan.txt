@@ -2797,3 +2797,9 @@ r1/2ms/A8/R6。详receive-cache-gradient.md。独立工具查真实SSAP而非只
 源首末2.990130～3.029183s，非60s持续。硬件632/632、软件4300/4300，303源等于Git。
 详receive-cache-gradient.md。当前G301/T305显式40静止，下一30再20隔离梯度，保留60。
 正常更新/AUTO、低时延物理界、恢复安全/SLE和M0～M5长测仍ACTIVE，未宣称通用40能力。
+
+接续88d1ef61，30ms正式config与两个SDK/stack构建完成，无C实现改动。303项输入与
+既有含30ms的387/388 ASan+UBSan模型及Git同，模型本轮复用非重跑；115工具重跑通过。
+软件cache30-software-evidence-20261107-r1 1339/1339，SRAM/selected OPEN不增，RO各-6。
+下一复用原60固件，与新30两物理映射60/30/60/30对照；尚无30新硬件结论，20稍后。
+不改无线/r1/2ms/池，不把本地完整前沿→消费当E2E，正常更新/AUTO与M0～M5仍ACTIVE。

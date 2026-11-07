@@ -236,3 +236,29 @@ PDU1447、A8000/R6000等。142B双AP CONFIGURE仅偏移56和126的缓存60→40�
 故障先定位。10ms缓存/5ms周期与最终双声道仍待后续；不扩大池/credit、移动r1/2ms
 或本地目标来让计数通过。正常0x25/26及业务AUTO/运行更新、持续PCM、恢复/安全、
 普通SLE、物理E2E及M0～M5长测仍未完成，当前goal保持ACTIVE。
+
+## 接续88d1ef61：30ms构建与复用证据
+
+先核对工作区及进程：仅既有.gitignore与20个iso_probe未跟踪文件，没有其他构建/
+实验占用。复用上一阶段已静止40ms结果，新增正式config的cache30入口；不改C实现、
+无线、r1/2ms、A8/R6、队列/credit及播放时钟策略。20ms仍只保留既有模型和CLI选择，
+未加入本轮硬件序列；最终5ms/双声道/物理低时延目标不降级为本轮10ms单声道。
+
+build-cache-gradient-b30-node{1,2}-20261107-r1及对应stack审计均成功。303项C/H/CMake
+与Git88d1ef61、当前工作区和host-cache-profile[-pool]-20261107-r2逐项同；已有
+387/388 ASan+UBSan模型包含30ms专用边界测试，本轮复用该结果、没有重新执行模型。
+工具组合115项本轮重新通过。两端组件SRAM164420/RW164392B、selected OPEN2736B与
+显式60相同；代码/RO235474/235612B，各较60少6B，不能混算成缓存池RAM节省。Host
+8KiB不变；静态审计仍有间接/ROM/IRQ边界，不把selected路径当总峰值。
+
+30ms签名node1 bcfbacfb8d7b0e97ecf4fc3bee57996bf0f918d54ead9d64d9e1a916dcca0fe9，
+node2 f926f843505442178fa776002e9e7caaf3141518b696c4135a8412fa2f44e9ec。
+软件索引artifacts/ws63-audio/cache30-software-evidence-20261107-r1/index.json 1339/1339，
+包含两新manifest/ELF、原始命令与日志、栈审计、正式工具/config快照及被复用模型和
+60/40镜像的证据引用；旧软件4300索引已重新验证。复核仍用verify_evidence.py index；
+构建参数在cache30-builds-r1.json，配置与设备动作边界见tools/ws63_audio/configs/README.md。
+
+下一两物理映射分别60→30→60→30；60复用原签名镜像、无需重新构建，30走正常
+SSAP配置。此时尚无30ms新硬件结果，不以构建或已有模型判成功。继续独立记录
+Host准入/派发迟到、正式回调超差、播放过期/补零、STOP取消及UNKNOWN；自适应信道
+图保持正常运行并记录，不据轮间波动宣称空口可靠性改善。未完成项仍ACTIVE。
