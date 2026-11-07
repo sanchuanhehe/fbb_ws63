@@ -3432,6 +3432,20 @@ IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   serial_flash/control_campaign DO modify/reset devices as documented above.
   See docs/ws63_audio/iob-parameter-update.md for evidence and untested limits.
 
+  Offline OPEN packet comparison (not runtime or ISO-update certification):
+  python3 tools/ws63_audio/parameter_evidence.py G_SELECTED_UART T_SELECTED_UART
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_parameter_evidence
+  Inputs must each contain one already selected reset/boot, from the existing
+  pcm_boot_epoch flow. The reader reuses business_review_evidence.decode_wire
+  with a local zero-instant/tag-to-slot4 decoding copy; device bytes are never
+  changed. It compares exact52B opposite-endpoint REQ/RSP bytes, actual counts,
+  receiver-relative order, local generation/epoch and scope2 acceptance/ACK
+  counters. It rejects malformed/missing records, origin other than OPEN1,
+  mismatched bytes/counts/directions, and emits bounded JSON plus input hashes
+  to stdout. It does not observe physical ACK/quiet independently, prove PCM,
+  measure cross-board time or alter control-result.json. No hardware access,
+  flashing or reset; dependencies Python3 and the existing local evidence tools.
+
 Periodic delivery causes and time semantics (v1)
   Existing --pcm-service-timing builds now carry
   pcm_delivery_semantics_version=1; mixed paired revisions fail before capture.

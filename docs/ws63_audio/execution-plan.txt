@@ -2694,3 +2694,15 @@ scope2与旧镜像配对前分开，不改变无线/PCM/r1/2ms/B60ms。模型360
 2170/2170，详iob-parameter-update.md；私有G API当前无生产调用被GC，不能称AUTO/
 运行切换或真实线上已通过。下一正常两板最小标签交互、运行期G驱动与0x25/26约定
 生效/时间轴/可靠planner预算，安全恢复SLE长测与完整M0～M5保持未完成。
+
+bbe85b0d两板最小OPEN标签交换已完成，两映射各一条REQ/RSP52B逐字节匹配、actual
+14/13及1/1/flush1/1和方向归一化一致，scope2 ACK1后accepted1；非运行期G/AUTO或
+外部ACK抓包。各端两次有限源2.989897～3.039383s，合计2417生成/2384正式/2346sink/
+38STOP取消，55超本地2ms、17补零、bad/dup报告0；2400入队=12HostSTOP+4装配器STOP+
+2384正式，队前17UNKNOWN与17异常描述符不建RF因果。2417TX安全退休全UNCONFIRMED/
+credit2，四端正常RELEASE/资源0，峰3448/8192非全界。本机前沿→消费58.418～63.626ms
+非E2E，最大消费迟到3033us；无LA/物理界。原control FAIL直接aggregate_format_coverage，
+独立质量亦不足验收，不改判据。只读parameter工具与82测试、硬件247/247，详
+ iob-parameter-update.md。软件索引r1原指向活README导致后续2169/2170，保留差异；r2
+从bbe精确Git blob冻结工具2176/2176，固件/模型未变。当前G301/T305正常静止，接续
+运行期G请求/正常0x25/26/时间轴及可靠planner预算；安全恢复SLE长测与M0～M5 ACTIVE。

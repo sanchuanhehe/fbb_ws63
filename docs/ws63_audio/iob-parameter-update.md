@@ -278,3 +278,72 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/labels-ru
 
 SDK依照Git内configs/README，选择labels并为两个节点换新输出名，串行构建；实际argv
 在每个driver-command.json。以上只操作本机构建/证据，不烧录或复位。
+
+### 证据索引冻结方式纠正
+
+软件提交bbe85b0d时r1确为2170/2170；但其临时freeze脚本把117个工具输入指向
+工作区，未全部复制为不可变快照。后续增加只读报文工具的README后，原r1重验变为
+2169/2170，唯一差异README；`post-readme-integrity.json`保留，不删除或重写原索引。
+已从bbe85b0d的精确Git blob恢复这117个当时工具，逐个比对原SHA再复制到
+`labels-runtime-evidence-20261107-r2/software-commit-tools/`。其他固件/模型/日志未改，
+r2为2176/2176，新增项记录原索引、收据、差异与纠正脚本。后续引用r2完整性入口；
+这只是冻结方式纠正，不是重做实验或把原失败改绿。硬件索引同样保存工具副本。
+
+## 2026-11-07 bbe85b0d 最小OPEN标签交互：两板交换角色
+
+确认无构建/实验后，沿用已授权应用分区烧录和nRESET，分别执行G305/T301、G301/T305。
+使用上述两端原候选镜像，`--iob-parameters`开启、core-scan OFF、START hold OFF；
+48kHz LE24 mono、1440B/10ms、双向加密PSK4M/MCS10、A8ms/R6ms/FT1、B60ms及条件2ms
+不变。`control-labels-open-g{305,301}-20261107-r1`各完整采集约60s，但每端只有两段
+名义3s源；八个first-to-last实际源跨度2.989897～3.039383s，不能写成持续60s PCM。
+
+两个映射各一条真实OPEN参数事务：G TX的52B REQ与T RX逐字节相同，T TX的52B RSP
+与G RX逐字节相同。独立工具复用原标准字段reader，在本地解码副本插入零instant并
+用slot4替换tag位置，保留/检查原tag和保留位；不修改线上数据。REQ/RSP实际计数和
+接收者方向归一化一致：tag0、first/second max_time14/13，new_packets1/1、flush1/1；
+A8000us/R6000us、SDU1440B及周期10000us等字段亦相同。双方scope2记录各自真实
+TX_ACK计数1后accepted1、parent_close0；静止门控来自已审计owner路径，这不是外部
+空口ACK/quiet抓包。这里只验证OPEN内事务，未发生运行期G请求或参数安装切换。
+
+| 物理G（另一板T） | 产生 | 正式有效回调 | 数字消费 | 超条件2ms | 补零 | 原生错误描述符 |
+|---|---:|---:|---:|---:|---:|---:|
+| 23121305 | 1207 | 1185 | 1166 | 40 | 14 | 14 |
+| 23121301 | 1210 | 1199 | 1180 | 15 | 3 | 3 |
+
+合计2417产生，2384正式交付（3,432,960B），2346实际消费（3,378,240B）；
+正式2384=2346消费+38公开STOP取消，无公开到消费后过期。按本地条件2ms前交付2329，
+55超差仍保留；坏内容/重复交付报告0，完整独立payload只留既有首4样本，非全量外部
+PCM捕获。17补零不计成功。总正式/产生及按本地门槛交付均不足99.9%，不能完成验收。
+2400原生入队=12 Host STOP门控+4装配器STOP取消+2384正式；队前17为UNKNOWN。
+17错误描述符单独统计，数目相同不构成逐SDU空口因果证据。不得称所有缺失由RF导致。
+
+四端TX提交/装载/退休/收集均对账，合计2417、全UNCONFIRMED，free2、queued/inflight/
+done0；四端正常RELEASE，原生/TX/RX/association/TXPD/buffer均归零，TERM发送/ACK和
+对端接收分别保留。Host阶段水位各3448/8192B、overflow0，非异常/安全/ROM/IRQ全界。
+本机软件完整前沿至消费返回58.418～63.626ms、消费目标迟到最大3033us；不是源生成
+到消费的物理端到端时延。没有新LA/GPIO测量、跨端钟校准、I²S/真实音频、异常恢复、
+错误密钥、完整普通SLE、1000次循环或长测。设备最终G301/T305，正常退休后静止。
+
+原`control-result.json`两轮均FAIL。直接false项是`aggregate_format_coverage`（实验
+格式并未代表完整格式覆盖）；独立上述交付/时限缺口另列，不把两种失败原因混写，
+也不移除原总门槛。新的parameter工具仅出独立观察，不能修改总报告或算PCM成功。
+
+正式只读工具`tools/ws63_audio/parameter_evidence.py`与测试入Git，82项相关工具测试
+通过；覆盖缺包、错字节/计数/方向、保留位、512/16/256实际边界、错scope/序号、
+ACK计数缺失、ISR/未知版本和本观察器不支持的运行期origin。没有放宽原分析器。
+原始固件/烧录元数据、完整UART、所选boot、独立对账/字段结果及重现驱动保存在
+`labels-open-hardware-evidence-20261107-r1`，247/247完整性匹配。软件来源bbe85b0d，
+固件SHA见上文；新的工具说明/硬件结论另以本地小里程碑提交，不混入原无关文件。
+
+```sh
+python3 tools/ws63_audio/parameter_evidence.py \
+  artifacts/ws63-audio/control-labels-open-g301-20261107-r1/independent-r1/23121301.selected.uart.bin \
+  artifacts/ws63-audio/control-labels-open-g301-20261107-r1/independent-r1/23121305.selected.uart.bin
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/labels-runtime-evidence-20261107-r2/index.json
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/labels-open-hardware-evidence-20261107-r1/index.json
+```
+
+以上均只读，无设备动作。重现硬件的原argv位于hardware sequence及各metadata；
+serial_flash会烧录应用并nRESET，control_campaign会nRESET/捕获，须在下一安全边界执行。
+下一直接接入有界运行期G请求/回执消费，继续正常0x25/26和新旧时间轴/资源/安全计数
+生效边界；可靠Host/时钟预算和业务planner、协议交付/消费质量、M0～M5保持未完成。

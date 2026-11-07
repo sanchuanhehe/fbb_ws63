@@ -1605,3 +1605,9 @@ stack-labels-runtime-node{1,2}-20261107-r1按实际ELF审计，选定OPEN预约2
 validate112/send32/event64B为单函数预约；间接backend、ROM、IRQ/上下文未完全覆盖。
 组件SRAM输入162388/RW162360B，较旧标签候选+16B，非全机/动态/EM。Host8KiB不变；
 本阶段没有新硬件水位，不把主机模型或选定调用边当所有路径7KiB门槛已通过。
+
+2026-11-07 bbe85b0d实际最小标签OPEN两映射：四端正常阶段HOST_STACK_PHASE记录
+峰均3448/8192B，overflow0；仅本轮正常建链/PCM/STOP/RELEASE的余量，不覆盖运行
+标签请求/失败、安全异常、ROM/IRQ/context或WCET。无新增任务/扩栈。原UART与相位
+记录见labels-open-hardware-evidence-20261107-r1及iob-parameter-update.md；原PCM
+交付/消费迟到和总体FAIL仍保留，不因栈余量或参数标签接受宣称工程通过。
