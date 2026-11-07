@@ -2568,3 +2568,13 @@ pending-v2修复v1实际STALE：先核native sink已安装再核严格current ge
 模型313/314、工具158、四个旧策略负例及两SDK/123项link通过，原v1两映射FAIL/派生
 错误排除完整保留。软件pending-start-transition-evidence-20261107-r1；先新真机角色
 交换及早期arm覆盖，再继续稳态APP超差/Host等待和正常更新/planner，完整goal ACTIVE。
+
+71bd509c两角色v2回归已结束：四端正常第二START/STOP/RELEASE及资源观察一致，v1
+STALE未复现，原control仍FAIL。2410TX安全退休全UNCONFIRMED，2385正式=2349sink+36
+STOP取消，9补零/21APP超条件2ms。native入队2401=12STOP门控+4装配STOP+2385，队前9
+UNKNOWN、9masked错误不证明因果。pending查询368 BUSY/arm0/due0；empty是多种未就绪
+聚合，不是空队列采样。早期arm/guard BUSY硬件仍未覆盖，下一步隔离真实完成延后场景
+验证实际held RX及完成前无应用回调；原2s/r1/缓存/队列不改，然后继续稳态Host等待/
+正常0x25/26/在途代次/planner。源首末2.990234～3.029260s，60s仅采集；Host峰3620，
+本机complete_before前沿→消费返回59.923～63.239ms非E2E。证据108/108，当前G305/T301为71bd509c正常
+静止。M0～M5/AUTO/低时延、安全SLE/恢复/长测继续ACTIVE。

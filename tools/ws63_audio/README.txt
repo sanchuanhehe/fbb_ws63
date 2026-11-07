@@ -4071,3 +4071,7 @@ core dispatch but reaches the common elapsed epilogue. Original v1 two-role
 hardware failures remain in pending-start-rx.md; neither version relaxes RF,
 content, local cutoff, playout or M0-M5 criteria. Tests include a real second
 START pre-bind query and frozen old bind-order / busy-clock counterexamples.
+CYCLE_PENDING_RX.empty in v1/v2 counts BUSY returns, including not-yet-bound or
+not-installed states and missing held targets; it is NOT a native queue-empty
+sample counter. v2 normal hardware queries368/arms0 do not cover early-arm or
+pending guard-BUSY timing. Preserve this boundary when consuming observations.

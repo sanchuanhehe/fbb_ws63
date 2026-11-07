@@ -147,3 +147,49 @@ OPEN选定2752B、组件SRAM输入159412/RW159384B、非SRAM代码RO224608/22474
 相同规模；不因此宣布任何完整栈/内存或时延上界。软件冻结
 pending-start-transition-evidence-20261107-r1包含负例、模型r5、新构建与v1失败引用。
 本软件阶段尚未新烧录；下一步仍必须两映射实际第二START/STOP/释放及早期arm覆盖验证。
+
+## 71bd509c v2真机：过渡修复通过，早期arm尚未覆盖
+
+两映射control-pending-start-g301-20261107-r2、control-pending-start-g305-20261107-r2均已
+完成。四端正常第二START/STOP/最终RELEASE、完整journal/逐流/资源独立观察一致，未
+复现v1的接受→bind STALE。每端仍两段配置3000ms，源首末2.990234～3.029260s；
+60.174/60.194s仅采集窗口。镜像为上述r2 SHA；同1440B/10ms mono、4MHzMCS10、A8/R6/
+FT1、14/13槽、2ms本地门槛及B60ms，未改变标准PCM或无线协商参数。
+
+| 方向（两流合计） | 实际生成 | 正式有效 | sink返回 | 回调后STOP取消 | 补零 | APP超条件2ms |
+|---|---:|---:|---:|---:|---:|---:|
+| T305→G301 | 604 | 596 | 586 | 10 | 0 | 9 |
+| G301→T305 | 600 | 600 | 592 | 8 | 0 | 3 |
+| T301→G305 | 606 | 595 | 585 | 10 | 3 | 6 |
+| G305→T301 | 600 | 594 | 586 | 8 | 6 | 3 |
+| 合计 | 2410 | 2385 | 2349 | 36 | 9 | 21 |
+
+TX接受/装载/安全退休/取回2410相等，全部UNCONFIRMED。2410源＝2401 native入队＋9
+队前UNKNOWN；2401＝Host STOP门控12＋装配器STOP取消4＋正式2385；2385＝sink2349＋
+回调后STOP取消36，过期0。9条masked异常（8001:6/8008:3）、9差额及9补零数相等，
+仍无逐帧因果证明。仅1个装配器迟派发沿用原v3保留，正式APP超差21仍保留，不能把
+余项归为无线。内容/重复0、最终公开/native RX/TXPD/缓冲0、credit2。两轮原control
+仍FAIL；全源有限观察正式比约98.96%，非稳态99.9%、长测或安全/SLE验收。
+
+**早期arm硬件未覆盖：**8条CYCLE_PENDING_RX version2，queries合计368，eligible/
+arm_requests/due_passes/guard_busy/errors全部0。此版本的`empty`字段实际是API返回BUSY
+的聚合（接受但backend未派发、未bind/未安装、状态不符或无held target等），不是逐次
+采到native/装配器队列空的计数。不能从368次BUSY断言没有早期帧或定位了哪个门禁。
+本轮只证明正常查询/二次START过渡不再误报STALE，不能将零arm当早期timer路径通过。
+同代次租约、guard BUSY计时及START前仅入池的分支目前仍以模型/静态证据为限。
+
+四端Host peak3448/3448/3448/3620，overflow0。8次真实START core完成→入口77～404us、
+入口→origin196～217us、栈快照119～143us，总回调227～246us；是本机有限样本，非H/
+WCET。完整重组前沿观测complete_before_us→消费回调返回59.923～63.239ms、最大tardiness2345us，不是
+源生成→sink E2E，也不能把2349全部称为在计划播放时刻前完成。无新GPIO/LA/物理校准。
+
+证据pending-start-hardware-evidence-20261107-r2/proof.json、index/verification，108/108
+完整性匹配，包含真实flash/manifest回执、原始UART、逐流独立校验及v1失败引用。本次
+配对expected_boards实际携带START/cold/pending2版本；没有重写旧capture。两板当前
+71bd509c G305/node1、T301/node2，源/采集已终止，正常释放。
+
+下一步先用明确隔离的受控Host完成延后场景，保持真实协议就绪/原2s期限/正常取消，
+验证有held RX时的pending arm和“完成前无正式回调”，按负面/压力结果单独报告；不
+用移动r1、增加缓存或伪造成功来制造覆盖。随后继续稳态APP/Host入口墙钟等待的序号
+关联，正常0x25/26更新/新旧在途时间轴及业务planner预算。M0～M5、AUTO/低时延新目标、
+失步/远端复位/安全负面/普通SLE/1000启停/100恢复及长测仍未完成。

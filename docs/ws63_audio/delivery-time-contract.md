@@ -280,3 +280,10 @@ pending-v2软件修正安装前BUSY/安装后严格代次，不泛化接受旧�
 继续elapsed共同收尾但不pump core。真实二次START接受→bind模型与四个恢复旧策略的
 反例闭环，313/314及158工具、两SDK通过；v1硬件FAIL保留，新真机仍需验证，详
 pending-start-rx.md末节。原r1/2ms/60ms与M0～M5目标不变，稳态超差/物理时间仍未解决。
+
+71bd509c v2两映射实际二次START/STOP/RELEASE及资源观察一致，原v1 STALE未复现；原
+control仍FAIL。2410TX全UNCONFIRMED，2385正式=2349sink+36STOP取消，9补零/21APP超2ms；
+队前9UNKNOWN与9masked异常不能凭数相等建立因果。pending查询368次BUSY、arm/due0，
+此empty字段是未就绪/无target等BUSY聚合，非队列空采样，早期arm硬件未覆盖。下一步
+受控真实完成延后覆盖，再正常更新/planner；本机complete_before前沿→消费返回59.923～63.239ms非E2E。
+证据108/108，详pending-start-rx.md真机节。无新LA/物理界，完整goal ACTIVE。
