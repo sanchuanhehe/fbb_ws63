@@ -2920,3 +2920,19 @@ parked, automaticreconnectnot_started; normaldualstreamobserverFAIL retained, no
 Failure59/59frozen before any laterreset. Separatelast-control sequence performs only
 unattempted8thOFF/G301 after faultreview; never overwrites/retriesfailedON. Candidate
 remainsdefaultOFF. Do not relax reference/crypto guards or mix this failure into RF loss.
+
+N3 complete ATTEMPT record:8=7normalfinitePCM+1pre-mediaOPENfail, not8successfulruns.
+Originaldriver7/exit1 retained; separatelastOFF/G301 completedexit0 after fault59freeze.
+Evidence613/613, source447218f8/304inputs. OFF4normal:gen4816/formal4757/cutoff4593/
+sink4685/zero25/STOPafter72; ON3normal+1OPENfail:gen3616/formal3555/cutoff3442/sink3500/
+zero37/STOPafter55. Bad/dup/reorder/overflow/playexpiry0. Not balancedquality denominators
+or RFcausation. NativeTX4809/3612 allUNCONFIRMED, publicexpired6/4 +OFFfailed1 unknown;
+RX4792/3580, HostSTOP26/19, invalid1/0, pushlate2/1, assemblerSTOP6/5, dispatchlatekept12/6.
+Error49/UNKNOWN49 separate,25samples/3eventcandidates actualchannelunknown. Source2.988116..
+3.039101s;60s onlycapture. Resource0/publiccredit2; normalHostpeak<=3604/8192, nofullbound.
+Localcomplete->consume57.115..66.390/57.512..65.679ms NOT E2E. ONremainingpushlate Host
+enteredtarget+10us, publication->take4467..4470us, entry->take116us, tail1193us wall.
+Decision:keepRXentrydefaultOFF, no rootcause/qualityclosure. LastdeviceOFF/G301/T305 quiet.
+Close this bounded experiment branch; resume normalprotocol/AUTO,SLE,security,recovery
+and sustainedPCM rather than indefinite constant/priority/queue experiments. OPENguard
+stale ref/fine separately tracked, no unsafe tolerance/cryptoidentity reuse. FullgoalACTIVE.
