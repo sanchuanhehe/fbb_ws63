@@ -2606,3 +2606,8 @@ STOP取消35、补零14、APP超差9，2397TX全UNCONFIRMED。early arm10/due7�
 未STREAMING直接取消；空target/STOP/故障仍取消，STREAM源重设不变。模型333/334、
 旧策略两node反例、旧ELF准确缺边拒绝及新SDK130/131 link通过，工具199通过（初次
 AST夹具NameError及修正保留）。详start-completion-hold.md；新硬件覆盖尚待验证。
+
+422cf60f首轮已结束：G301/T305正常两流释放，T305第二START实际接受3帧/完成前回调0、
+新代次timer firing及完成后同seq见证，单流联合覆盖通过；第一流未覆盖。G305/T301
+ENABLE op2 STALE、无START/arm，根因UNKNOWN，完整两映射统计null/原control FAIL。
+证据105/105，详start-completion-hold.md；保留失败后仅同镜像正常复位重试交换映射。

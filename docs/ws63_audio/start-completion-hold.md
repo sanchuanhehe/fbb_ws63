@@ -194,3 +194,35 @@ coordinator_revisions，NameError在任何设备操作前发生。只补真实he
 map/源快照与审计均保留。此软件阶段无新硬件结果；下一步仍用同25ms压力、两角色
 实际arm/firing/入池/完成后序号见证，未覆盖仍false。原BUSY故障和日志插入记录保留，
 稳态AUTH墙钟跨度/APP迟到、正常参数更新/业务planner及全部M0～M5目标继续未完成。
+
+
+## 422cf60f 首轮：实际早期链路局部覆盖与ENABLE失败
+
+两映射control-pending-tail-g{301,305}-20261107-r1均已终止。G301/T305两端完整独立观察
+一致，正常第二START/STOP/RELEASE、资源0/credit2；T305第二START实际before/after
+accepted299→302、delivered299→299、queued seq325，新timer generation/fire_generation
+均2，fire target9715197/fire9715246（该单个本机执行目标晚49us）。START实际完成
+9717265，同gen2 seq325正式采样9717883且内容正确；seq326/327也在完成后正式交付。
+该流满足既定联合覆盖条件，未提前应用回调。第一流未出现held RX，仍未覆盖；
+整个node的early_rx_covered因要求两流均覆盖而保持false，不改判据。
+
+紧凑timer保存最后firing，seq325保存首个queued帧，两者不是同一个SDU目标的因果
+证明。本结果只证明同次START内当前代次timer通路与入池/完成后正式交付分别运行，
+不是逐帧IRQ触发、RF成功、协议物理r1精度或E2E延迟。原APP超差仍记录。
+
+第一映射部分统计：实际源1199、正式1183＝sink1165＋STOP取消18，补零8、APP超
+条件2ms11、内容/重复0；1199TX接受/装载/退休/取回一致且全UNCONFIRMED。源首末
+2.969804～3.000177s，60s为采集。不是正常稳态交付率或M5通过。
+
+G305/T301交换映射却在ENABLE（op2）失败：T301 service_channel_poll -7/STale，
+未出现SERVICE_CHANNEL_READY/START，二端source submitted0、timer arm/fired0。
+T301最终native_fault=-7/native_retired0，native/TXPD/缓冲/队列0；加密child安装记录
+不等于原生媒体完整ready。G305随父链退出fault -3。确切STALE返回边界尚UNKNOWN，
+不把它归为尾钩子、空口丢包或已解决的旧故障，也不绕过父连接/时间复核。
+完整两映射配对统计保持null，原control均FAIL。不能用第一映射覆盖失败。
+
+证据pending-tail-hardware-evidence-20261107-r1/index105/105，含原始UART、复位/烧录/
+镜像清单、逐流/成对独立结果和首版临时冻结脚本失败。首版错误地要求故障前未完整
+ready的RX状态观察也必须一致，AssertionError原样保留；修正仅允许记录其false原值，
+不改正式解析器、不把失败变成功。下一次同镜像/参数仅正常复位重试交换映射，结果
+与本次分开；即使成功也不消除本次ENABLE失败或取得稳定性结论。所有goal仍ACTIVE。
