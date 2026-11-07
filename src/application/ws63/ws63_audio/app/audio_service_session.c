@@ -32,6 +32,13 @@ static audio_as_owner owner;
 #endif
 #include "tcxo.h"
 static ws63_service_channel channel;
+#ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
+#if !defined(WS63_AUDIO_IOB_PARAMETERS) || !defined(WS63_AUDIO_PCM_SESSION)
+#error Runtime parameter exercise requires the actual label owner and PCM session
+#endif
+#include "audio_parameter_exercise.h"
+static audio_parameter_exercise parameter_exercise;
+#endif
 static long session_task;
 #ifdef WS63_AUDIO_PCM_SESSION
 #include "ws63_parent_update.h"
@@ -567,6 +574,9 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
+        memset(&parameter_exercise,0,sizeof(parameter_exercise));
+#endif
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=remote_opcode=0;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         timing_reports_released=0;
@@ -1428,6 +1438,14 @@ audio_result audio_service_session_channel_poll(void)
     if(!channel.bound)return AUDIO_OK;
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     audio_result r=ws63_service_channel_poll(&channel);
+#ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
+    audio_result exercise=audio_parameter_exercise_poll(&parameter_exercise,&channel,uapi_tcxo_get_us());
+    if(r==AUDIO_OK && exercise!=AUDIO_OK)r=exercise;
+    if(channel.native.native_retired) {
+        exercise=audio_parameter_exercise_report(&parameter_exercise,&channel);
+        if(r==AUDIO_OK && exercise!=AUDIO_OK && exercise!=AUDIO_E_BUSY)r=exercise;
+    }
+#endif
     /* Parent generation outlives a successfully released/reopened IOB. Follow
      * the actual native channel epoch, not each START/STOP operation epoch. */
     if(channel.native.epoch && channel.native.epoch!=report_channel_epoch) {

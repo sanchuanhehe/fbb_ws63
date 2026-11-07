@@ -1611,3 +1611,9 @@ validate112/send32/event64B为单函数预约；间接backend、ROM、IRQ/上下
 标签请求/失败、安全异常、ROM/IRQ/context或WCET。无新增任务/扩栈。原UART与相位
 记录见labels-open-hardware-evidence-20261107-r1及iob-parameter-update.md；原PCM
 交付/消费迟到和总体FAIL仍保留，不因栈余量或参数标签接受宣称工程通过。
+
+2026-11-07 runtime-label exercise1软件（前序58b1239b）：两个stack-parameter-exercise
+node审计所选OPEN仍2752B，exercise poll64/report80、private request/take各32、
+session poll272B为单函数入口。组件SRAM162556/RW162528B、较bbe+168B，Host8KiB不变。
+六实际ELF边确认新增真实caller；不构成ROM/IRQ/异常/全CFG峰值或时间界。尚无该
+候选硬件水位，需下一有限源角色交换核查；软件索引2259/2259见iob-parameter-update.md。

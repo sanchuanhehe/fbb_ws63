@@ -46,7 +46,7 @@ def decode_parameters(opcode, hexadecimal):
     return dict(value, tag=tag)
 
 
-def _open_trace(data, role):
+def _trace(data, role, runtime=False):
     packets = []
     scopes = []
     marker = rb'\[AUDIOCTRL\] IOB_PARAMETER_PACKET '
@@ -66,13 +66,14 @@ def _open_trace(data, role):
         row = _row(m[0]+b'\n', 'IOB_PARAMETERS_SCOPE', fields, 'CTRL')
         if row is None or row['version'] != 2 or row['role'] != role or row['irq'] or row['iso_update']:
             raise ValueError('invalid scope revision/identity')
-        if row['origin'] != 1:
+        if row['origin'] not in ((1, 2 if role == 0 else 3) if runtime else (1,)):
             raise ValueError('OPEN-only observer cannot certify runtime procedures')
         if (not row['generation'] or not row['epoch'] or not row['sequence'] or not 0 <= row['tag'] < 16 or
                 row['result'] or row['accepted'] != 1 or row['parent_close'] or row['cancelled'] or row['timeouts'] or
                 row['requests'] < row['sequence'] or row['responses'] < row['sequence'] or row['acks'] < row['sequence']):
             raise ValueError('OPEN label not successfully completed')
-        rows = [p for p in packets if p['generation'] == row['generation'] and p['epoch'] == row['epoch']]
+        rows = [p for p in packets if p['generation'] == row['generation'] and p['epoch'] == row['epoch'] and
+                (not runtime or p['canonical']['tag'] == row['tag'])]
         expected = {(0x23, 'tx' if role == 0 else 'rx'), (0x24, 'rx' if role == 0 else 'tx')}
         if (len(rows) != 2 or {(p['opcode'], p['side']) for p in rows} != expected or
                 any(p['offset'] >= m.start() or p['canonical']['tag'] != row['tag'] for p in rows) or
@@ -84,6 +85,10 @@ def _open_trace(data, role):
     if len(packets) != 2*len(scopes) or len({s['tag'] for s in scopes}) != len(scopes):
         raise ValueError('unscoped packets or ambiguous reused OPEN tags')
     return scopes
+
+
+def _open_trace(data, role):
+    return _trace(data, role)
 
 
 def open_exchange_observation(g_data, t_data):
@@ -111,13 +116,67 @@ def open_exchange_observation(g_data, t_data):
     return result
 
 
+def runtime_exercise_observation(g_data, t_data):
+    """Explicit two-stream exercise v1, not a general update/PCM verifier."""
+    result = dict(scope='selected OPEN plus two same-geometry runtime label procedures; not ISO update/AUTO/PCM acceptance',
+                  full_acceptance=False, observation_pass=False)
+    try:
+        g, t = _trace(g_data, 0, True), _trace(t_data, 1, True)
+        headers = [_row(d, 'IOB_PARAMETER_EXERCISE', 'version generation role records fault iso_update irq', 'CTRL')
+                   for d in (g_data, t_data)]
+        if any(h is None or h['version'] != 1 or h['role'] != role or h['records'] != (0 if role else 2) or
+               h['fault'] or h['irq'] or h['iso_update'] for role, h in enumerate(headers)):
+            raise ValueError('missing/malformed/failed exercise reports')
+        if (len(g) != 3 or len(t) != 3 or [s['origin'] for s in g] != [1, 2, 2] or
+                [s['origin'] for s in t] != [1, 3, 3] or [s['sequence'] for s in g] != [1, 2, 3] or
+                [s['sequence'] for s in t] != [1, 2, 3]):
+            raise ValueError('OPEN and two sequential runtime completions required')
+        fields = ('version generation epoch stream sequence tag startup_returns periodic_delivered eligible_us '
+                  'requested_us deadline_us finished_us result accepted finished iso_update irq')
+        records = []
+        for match in re.finditer(rb'^\[AUDIOCTRL\] IOB_PARAMETER_RUNTIME [^\r\n]+\r?$', g_data, re.M):
+            row = _row(match[0]+b'\n', 'IOB_PARAMETER_RUNTIME', fields, 'CTRL')
+            if row is None:
+                raise ValueError('malformed runtime receipt')
+            records.append(row)
+        if len(records) != 2 or g_data.count(b'[AUDIOCTRL] IOB_PARAMETER_RUNTIME ') != 2 or b'[AUDIOCTRL] IOB_PARAMETER_RUNTIME ' in t_data:
+            raise ValueError('two G receipts and passive T required')
+        pairs = []
+        for i, (gs, ts) in enumerate(zip(g, t)):
+            gp, tp = {p['opcode']: p for p in gs['packets']}, {p['opcode']: p for p in ts['packets']}
+            if (gs['tag'] != ts['tag'] or any(gp[op]['payload'] != tp[op]['payload'] for op in (35, 36)) or
+                    gs['generation'] != headers[0]['generation'] or ts['generation'] != headers[1]['generation'] or
+                    gs['epoch'] != g[0]['epoch'] or ts['epoch'] != t[0]['epoch']):
+                raise ValueError('parent/ISO epoch or opposite-endpoint packet mismatch')
+            canonical = gp[35]['canonical']
+            if {k: v for k, v in canonical.items() if k != 'tag'} != {k: v for k, v in g[0]['packets'][0]['canonical'].items() if k != 'tag'}:
+                raise ValueError('exercise must retain actual radio/PCM geometry')
+            if i:
+                r = records[i-1]
+                if (r['version'] != 1 or r['generation'] != gs['generation'] or r['epoch'] != gs['epoch'] or
+                        r['stream'] != i or r['sequence'] != gs['sequence'] or r['tag'] != gs['tag'] or
+                        r['startup_returns'] < 4 or r['periodic_delivered'] < 4 or r['result'] or r['accepted'] != 1 or
+                        r['finished'] != 1 or r['iso_update'] or r['irq'] or not 0 < r['eligible_us'] <= r['requested_us'] < r['finished_us'] < r['deadline_us'] or
+                        r['deadline_us']-r['requested_us'] != 2000000):
+                    raise ValueError('runtime receipt identity/activity/deadline failure')
+            pairs.append(dict(tag=gs['tag'], g_epoch=gs['epoch'], t_epoch=ts['epoch'],
+                              sequence=gs['sequence'], canonical=canonical))
+        if records[1]['requested_us'] <= records[0]['finished_us']:
+            raise ValueError('runtime procedures overlap or clocks regress')
+        result.update(observation_pass=True, procedures=pairs, runtime_receipts=records)
+    except (ValueError, TypeError, KeyError) as error:
+        result['error'] = str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)
     p.add_argument('t_selected', type=Path)
+    p.add_argument('--runtime-exercise', action='store_true', help='explicit v1 OPEN plus two runtime-label exercise observer')
     a = p.parse_args()
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
-    result = open_exchange_observation(g, t)
+    result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}
     print(json.dumps(result, indent=2))

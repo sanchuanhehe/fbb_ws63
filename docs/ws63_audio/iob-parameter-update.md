@@ -347,3 +347,50 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/labels-op
 serial_flash会烧录应用并nRESET，control_campaign会nRESET/捕获，须在下一安全边界执行。
 下一直接接入有界运行期G请求/回执消费，继续正常0x25/26和新旧时间轴/资源/安全计数
 生效边界；可靠Host/时钟预算和业务planner、协议交付/消费质量、M0～M5保持未完成。
+
+## 2026-11-07 接入隔离的运行期G请求与真实回执消费
+
+接续58b1239b，开始前核对原21项无关改动及全局进程，构建/烧录/捕获均静止。
+新增默认OFF的`--iob-runtime-exercise`，同时要求`--iob-parameters --pcm-session`；
+Git内配置variant为runtime_labels。新`app/audio_parameter_exercise.[ch]`与正式服务
+所有者分离，在同一Host的真实`audio_service_session_channel_poll`之后执行，不建立
+第二套LLCP、任务或PCM池。它是两段有限源的正常协议实验入口，尚非业务AUTO调用者。
+
+G在当前流实际transmitting/receiving、源/宿stream generation一致，且已至少4次原生
+TX安全返回和4次周期RX交付后记绝对基准，延后500ms。此为诊断收集相位，非协议
+交付容差/延迟保证；周期RX计数也不能替代正式应用验收。每流申请一次新不可变tag，
+最多2次/父；只复制当前已接受几何，不改变A/R/FT/G、PCM、r1/2ms/B60ms或nonce。
+等待请求准入最多1s，BUSY不重置原绝对基准；接受后的独立原2s期限继续由labels owner
+管理。`requested_us`直接取实际request begin的本地时刻，不用外围poll时刻代替。
+
+G实际调用正式private request/take，回执只在匹配响应、ACK、最终预检及native quiet
+后可取。pending期间即使STOP/父断开/故障也继续正常channel_poll与take，不主动归还
+借用资源；取消记录accepted0。T不发测试请求，只推进正式被动服务。全部结果由
+父拥有的固定两条值记录保留，仅媒体/控制资源实际退休后输出一次EXERCISE/RUNTIME，
+不逐帧打印、不在ISR运行应用逻辑。新typed exercise version1配对，不与旧0混用。
+
+真实service/native边界主机模型：r2默认363/363、1440B池364/364 ASan+UBSan通过。
+新增exercise三组覆盖两流新tag/一个第三流不再请求，响应等待期间真实模型提交/返回
+与周期回调继续，STOP已发布控制保持pending至quiet，报告不可早于退休，时钟/IRQ、
+准入BUSY及原1s资格期限。模型使用既有原生边界桩及非定时周期RX，不代表真实无线、
+同步算法或完整session hook硬件效果。r1模型363通过，r2进一步将开始观测取自实际
+事务时刻；两版保留。相关工具86项通过，含默认OPEN-only观察器仍拒绝运行期origin，
+显式runtime-exercise模式必须取得OPEN+两流请求/回执、双端字节/actual-count/方向、
+不变几何、代次、活动与原2s期限；缺失、错误、延长期限或仅OPEN均不能通过。
+
+两SDK串行构建完成，逐端298份C/H/CMake与两个r2模型及当前源码相同；六条实际ELF
+边确认session→exercise poll/report、exercise→真实request/take、request→labels request、
+progress→labels take。private G入口现在确实保留并被候选调用，不再只存在于源码。
+这不能替代实际两板运行期完成，也不证明新标签安装为无线配置。
+
+- node1 signed SHA256：14ed6e84dd3c14a00faa81d29e892cc53fa0aa0a0a5acef5d3b909b43327608c。
+- node2 signed SHA256：0bcff7eb41ac0d27eef1da21d22e7e14e58982728d4035c1c06e3847b538ff80。
+- 组件SRAM输入162556/RW162528B，比bbe候选+168B；代码/RO232633/232771B，各+1855B。
+  单函数exercise poll64/report80、request/take各32、session poll272B，所选OPEN仍2752B。
+  共享Host8KiB不变；这些是静态选定入口/路径，不是动态/全机/EM或间接ROM/IRQ峰值。
+
+软件索引`parameter-exercise-evidence-20261107-r1`2259/2259，保存源码、两SDK、模型、
+日志、实际argv和工具副本；不再索引活工作区工具。依赖和无设备操作的构建/测试命令
+沿用前文及configs/README。下一在安全提交后两物理G/T映射执行有限PCM内真实运行期
+交互，分别保留回调交付、迟到/补零、控制/数据退休及原FAIL；之后继续0x25/26、新旧
+时间轴与资源安全生效。此软件里程碑未新增硬件通过，M0～M5/AUTO保持未完成。

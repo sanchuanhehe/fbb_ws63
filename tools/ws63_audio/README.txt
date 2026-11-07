@@ -3446,6 +3446,23 @@ IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   measure cross-board time or alter control-result.json. No hardware access,
   flashing or reset; dependencies Python3 and the existing local evidence tools.
 
+  --iob-runtime-exercise additionally requires --iob-parameters and --pcm-session.
+  It uses the same Host owner, waits for4 native TX returns and4 periodic RX
+  deliveries, then500ms, and requests one new same-geometry tag per stream,
+  at most2/parent. Eligibility retries stop after1s; the actual accepted request
+  owns its separate original2s deadline. STOP/retirement is not bypassed. It
+  neither changes radio parameters nor installs0x25/26. Fixed value records
+  IOB_PARAMETER_EXERCISE/RUNTIME print once after real retirement, no PCM dumps.
+  Use configs variant runtime_labels for both nodes; paired typed exercise1
+  and runtime-owner1 are required. Host tests include exercise PCM continuation,
+  STOP with control borrowed, clock/context and non-extending BUSY eligibility.
+  Explicit offline observation (the default OPEN-only mode remains strict):
+  python3 tools/ws63_audio/parameter_evidence.py G_SELECTED T_SELECTED --runtime-exercise
+  This mode requires one OPEN plus two matching live-flow runtime transactions,
+  G receipts, passive T, unchanged geometry and original deadlines. Activity
+  counters are local software evidence, not RF ACK or source-to-sink timing.
+  The analyzer is read-only; build/reset/flash effects remain as described above.
+
 Periodic delivery causes and time semantics (v1)
   Existing --pcm-service-timing builds now carry
   pcm_delivery_semantics_version=1; mixed paired revisions fail before capture.

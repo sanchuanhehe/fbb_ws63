@@ -1,7 +1,7 @@
 # 可复现的隔离构建参数
 
 `pcm-secure1440-timed.json`复用公开`build_audio.py`，集中保存已构建的共同参数及
-baseline/core_scan/labels三个独立选择。它是实验配置，不是支持能力声明；包括48kHz、
+baseline/core_scan/labels及新增runtime_labels独立选择。它是实验配置，不是支持能力声明；包括48kHz、
 LE24单声道1440B/10ms、60ms接收缓存、两次名义3000ms源及本地观测。声明H3000/E0不
 等于已证明的Host/物理时钟上界。原320B/10ms和640B/20ms仍按工程主线保留。
 
@@ -26,3 +26,8 @@ PY
 配置本身只保存参数；上述命令仅构建并输出artifacts内的源码快照、ELF/map/bin/
 签名包/清单，不烧录、不复位、不改变设备。设备操作仍由已有serial_flash及
 control_campaign单独执行。详docs/ws63_audio/core-idle-scan.md及iob-parameter-update.md。
+
+`runtime_labels`在labels之上加`--iob-runtime-exercise`，默认关闭。在当前同一Host任务
+中，等实际收发活动并延后500ms，每段流定义一个新标签，两段后停止；不改变当前
+无线/PCM几何、不执行0x25/26，也不是AUTO。它的新构建与硬件结果须单独核对，不能
+借用上述fa候选或旧OPEN-only结果。依赖、运行方式及设备操作边界与上文相同。

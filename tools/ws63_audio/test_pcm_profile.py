@@ -251,6 +251,25 @@ class ProfileTest(unittest.TestCase):
                 campaign_profile({'g':b,'t':dict(b,iob_parameter_runtime_owner_version=bad)})
         no_labels=dict(b,iob_parameter_exchange_version=0)
         with self.assertRaises(ValueError):campaign_profile({'g':no_labels,'t':dict(no_labels)})
+
+    def test_runtime_exercise_requires_paired_typed_formal_session(self):
+        b=dict(high_pcm_build(),service_channel_audit=True,iob_parameter_exchange_version=1,
+               iob_parameter_runtime_owner_version=1,iob_parameter_runtime_exercise_version=1)
+        self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),(10000,1440,False))
+        for bad in (0,False,True,-1,2,None,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,iob_parameter_runtime_exercise_version=bad)})
+        for key in ('pcm_session_audit','iob_parameter_runtime_owner_version'):
+            other=dict(b,**{key:False if key=='pcm_session_audit' else 0})
+            with self.assertRaises(ValueError):campaign_profile({'g':other,'t':dict(other)})
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                patch('sys.argv',['build_audio','unused','--iob-runtime-exercise']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:build_audio.main()
+            self.assertEqual(error.exception.code,2)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
         with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,service_channel_audit=False)})
 
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):

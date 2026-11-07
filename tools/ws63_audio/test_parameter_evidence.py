@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation
 from pcm_profile import expected_wire
 
 
@@ -23,14 +23,14 @@ def packets(tag=3):
     return req, rsp
 
 
-def trace(role, req, rsp, *, generation=None, epoch=None):
+def trace(role, req, rsp, *, generation=None, epoch=None, sequence=1, origin=1):
     g = generation or (91 if role == 0 else 72)
     e = epoch or (4 if role == 0 else 9)
     lines = []
     for op, data in ((35, req), (36, rsp)):
         side = 'tx' if (op == 35) == (role == 0) else 'rx'
         lines.append(f'[AUDIOCTRL] IOB_PARAMETER_PACKET generation={g} epoch={e} side={side} opcode={op} length=52 irq=0 bytes={data.hex()}')
-    lines.append(f'[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation={g} epoch={e} role={role} sequence=1 tag=3 result=0 accepted=1 requests=1 responses=1 acks=1 cancelled=0 timeouts=0 parent_close=0 origin=1 iso_update=0 irq=0')
+    lines.append(f'[AUDIOCTRL] IOB_PARAMETERS_SCOPE version=2 generation={g} epoch={e} role={role} sequence={sequence} tag={req[17]&15} result=0 accepted=1 requests={sequence} responses={sequence} acks={sequence} cancelled=0 timeouts=0 parent_close=0 origin={origin} iso_update=0 irq=0')
     return ('\r\n'.join(lines)+'\r\n').encode()
 
 
@@ -76,6 +76,53 @@ class Parameters(unittest.TestCase):
         other = copy.deepcopy(result);other['procedures'][0]['canonical']['first_sdu'] = 1
         self.assertEqual(result['procedures'][0]['canonical']['first_sdu'], 320)
         self.assertFalse(result['full_acceptance'])
+
+
+def runtime_traces():
+    g = t = b''
+    for i in range(3):
+        req, rsp = packets(i)
+        g += trace(0, req, rsp, sequence=i+1, origin=1 if not i else 2)
+        t += trace(1, req, rsp, sequence=i+1, origin=1 if not i else 3)
+    for i in (1, 2):
+        requested = i*1000000
+        g += (f'[AUDIOCTRL] IOB_PARAMETER_RUNTIME version=1 generation=91 epoch=4 stream={i} sequence={i+1} tag={i} '
+              f'startup_returns=4 periodic_delivered=4 eligible_us={requested-100} requested_us={requested} '
+              f'deadline_us={requested+2000000} finished_us={requested+20000} result=0 accepted=1 finished=1 iso_update=0 irq=0\r\n').encode()
+    g += b'[AUDIOCTRL] IOB_PARAMETER_EXERCISE version=1 generation=91 role=0 records=2 fault=0 iso_update=0 irq=0\r\n'
+    t += b'[AUDIOCTRL] IOB_PARAMETER_EXERCISE version=1 generation=72 role=1 records=0 fault=0 iso_update=0 irq=0\r\n'
+    return g, t
+
+
+class RuntimeParameters(unittest.TestCase):
+    def test_explicit_mode_and_two_owner_receipts(self):
+        g, t = runtime_traces()
+        self.assertFalse(open_exchange_observation(g, t)['observation_pass'])
+        result = runtime_exercise_observation(g, t)
+        self.assertTrue(result['observation_pass'], result)
+        self.assertEqual([p['tag'] for p in result['procedures']], [0, 1, 2])
+        self.assertFalse(result['full_acceptance'])
+
+    def test_no_acceptance_without_activity_safe_receipt_and_original_deadline(self):
+        g, t = runtime_traces()
+        for bad in (g.replace(b'startup_returns=4', b'startup_returns=0'),
+                    g.replace(b'periodic_delivered=4', b'periodic_delivered=0'),
+                    g.replace(b'finished=1', b'finished=0'), g.replace(b'result=0', b'result=-8'),
+                    g.replace(b'deadline_us=3000000', b'deadline_us=3000001'),
+                    g.replace(b'finished_us=1020000', b'finished_us=3000000'),
+                    g.replace(b'stream=2', b'stream=1'), g.replace(b'records=2', b'records=1'),
+                    g.replace(b'parent_close=0', b'parent_close=1')):
+            self.assertFalse(runtime_exercise_observation(bad, t)['observation_pass'])
+
+    def test_wrong_parent_and_epoch_or_missing_second_procedure(self):
+        g, t = runtime_traces()
+        for bad in (t.replace(b'generation=72', b'generation=73', 1),
+                    t.replace(b'epoch=9', b'epoch=8', 1),
+                    t.replace(b'origin=3', b'origin=2'), t.replace(b'acks=3', b'acks=2'),
+                    t.replace(b'records=0', b'records=2')):
+            self.assertFalse(runtime_exercise_observation(g, bad)['observation_pass'])
+        req, rsp = packets(0)
+        self.assertFalse(runtime_exercise_observation(trace(0, req, rsp), trace(1, req, rsp))['observation_pass'])
 
 
 if __name__ == '__main__':

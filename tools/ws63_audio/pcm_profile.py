@@ -271,6 +271,10 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in runtime_parameters) or len(set(runtime_parameters))!=1 or
         runtime_parameters[0] and parameters[0]!=1):
         raise ValueError('matching typed runtime IOB owners require label exchange')
+    runtime_exercise=[b.get('iob_parameter_runtime_exercise_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in runtime_exercise) or len(set(runtime_exercise))!=1 or
+        runtime_exercise[0] and (runtime_parameters[0]!=1 or not all(b.get('pcm_session_audit') is True for b in expected.values()))):
+        raise ValueError('matching typed runtime label exercise requires owner and PCM session')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
         guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and

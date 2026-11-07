@@ -2706,3 +2706,12 @@ credit2，四端正常RELEASE/资源0，峰3448/8192非全界。本机前沿→�
  iob-parameter-update.md。软件索引r1原指向活README导致后续2169/2170，保留差异；r2
 从bbe精确Git blob冻结工具2176/2176，固件/模型未变。当前G301/T305正常静止，接续
 运行期G请求/正常0x25/26/时间轴及可靠planner预算；安全恢复SLE长测与M0～M5 ACTIVE。
+
+接续58b1239b，默认OFF runtime-label exercise1接到真实session Host poll：G等4次
+TX安全返回+4次周期RX及绝对500ms，每流一次最多两次/父，准入BUSY的1s资格期限
+和正式2s事务期限分别保持。通过真正request/take，T只被动推进；pending STOP继续
+等quiet，退休后仅两条值记录。不同tag保持原无线/PCM几何，非0x25/26或业务AUTO。
+模型363/364 ASan+UBSan、86工具、两SDK/298源一致、六实际ELF边；入口真正被候选
+引用，原OPEN-only观察器判据保持。SRAM162556/RW162528、+168B，OPEN2752B非全峰值。
+证据parameter-exercise-evidence-20261107-r1 2259/2259，含不可变工具快照。下一两映射
+正式PCM期间runtime交互、回收及原质量分账；本软件阶段未烧录，M0～M5继续ACTIVE。
