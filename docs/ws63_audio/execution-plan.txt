@@ -2595,3 +2595,9 @@ partial-index；完整两流统计null。下一修复pending due仅搬RX，原�
 START完成留在后续正常Host轮。其他错误/guard计时/期限不变，未把BUSY统一改成功。
 真实backend BUSY桩的默认329/大池330模型及两个恢复旧策略负例通过；SDK/硬件另验，
 详start-completion-hold.md修复候选，完整goal继续ACTIVE。
+
+b9027f68压力两映射完成：未复现early-due BUSY故障，四端RELEASE事件/资源0存在；
+G301冷journal第17行被xo日志插入，独立观察保持FAIL/完整pair null。正式2359、sink2324、
+STOP取消35、补零14、APP超差9，2397TX全UNCONFIRMED。early arm10/due7但held accepted0/
+无当前timer firing，覆盖未通过。实际after_source会取消pending arm，冻结两node复现；
+下一修尾钩子保留同一绝对target。详start-completion-hold.md；goal ACTIVE。

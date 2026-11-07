@@ -124,3 +124,43 @@ OK。pending due应仅留下已拥有的RX、零正式回调、零额外Host pol
 软件证据pending-copy-evidence-20261107-r1，主机host-pending-copy[-pool]-20261107-r1，
 SDK build-pending-copy-node{1,2}-20261107-r1。SDK和新硬件结果分别核实后记录；构建
 使用原25ms held-node2/0ms companion，所有r1/期限/安全/PCM/无线/缓存参数不变。
+
+
+## b9027f68 压力真机：BUSY修复，timer覆盖仍未通过
+
+control-pending-copy-g{301,305}-20261107-r1两映射已终止。四端实际两次START/STOP及最终
+RELEASE事件、fault0/正常wire及最终native/TXPD/缓冲/队列0、credit2均存在，未复现
+早期due把pending BUSY判故障。但G301的cold journal第17条canonical线上被
+`xo update temp:3,diff:0,xo:0x3083c`插入，解析保持FAIL；其余三端独立观察一致。
+不能据端点fault0把完整观察改通过；该轮完整配对统计仍null，原control两轮仍FAIL。
+
+可独立读取的数据面部分合计：正式内容2359＝sink2324＋回调后STOP取消35，补零14、
+APP超条件2ms9、内容/重复0；TX接受/装载/安全退休/取回2397相等，全UNCONFIRMED。
+每端配置两段3000ms，实际记录的源首末2.969254～2.999365s，60s仅采集。Host峰
+3448/3448/3620/3448，非最坏界；不由这些压力样本推断正常性能或物理E2E。
+
+held T305第二流arm6/due3；held T301两流arm1/3、due1/3，均errors0。可是四个held
+窗口accepted增量均0，没有完成前入池及随后同sequence的正式回调见证；timer快照
+为尚无timer/尚无firing或旧generation1，不构成当前generation2的firing。早期覆盖
+仍为false，不能仅凭arm/due>0宣告成功。
+
+源码和冻结模型补查发现另一个确定缺口：正常endpoint poll已经为pending START设置
+绝对RX target，随后同一Host轮的service_after_source因phase!=STREAM取消该timer。
+该候选确实启用了after-source，而旧pending endpoint模型未编译/调用此尾钩子。
+新增冻结模型在future target后调用真实尾钩子，两node均检出arm被取消（预期abort -6）。
+这是可复现的软件路径；尚无每次硬件cancel调用栈，不能把全部迟到都归因于此。
+下一修复在尾钩子按同一fresh pending查询/当前代次保留或重设原绝对target；无target、
+STOP、故障仍取消，不改变普通STREAM源重设、r1/2ms、原期限或队列/credit。
+
+证据pending-copy-hardware-evidence-20261107-r1原index103/103，followup-index另保存
+尾钩子负例和正常71bd基线的同SDU复核。基线G301 generation1/seq52/target3635376：
+Host enter3635153，AUTH marker3635342→CONTROL_AUTH3637180跨1838us；同目标timer
+fire3637100（晚1724us），private决策3637451（晚2075us），正式回调3637844（晚2468us）。
+Host已在目标前223us运行，不能称为整段Host入队等待；AUTH点间包含IRQ/抢占/观察，
+非鉴权纯CPU成本。其余20个APP超差缺同样完整关联，根因仍UNKNOWN。
+既有host_history总观察器还会将归档gen1 history与当前scope gen2硬比，保持其FAIL，
+本次仅按同boot/parent/gen/epoch/ordinal/target核对原单记录，未修改正式工具使之通过。
+
+当前b902 G305/node1、T301/node2正常释放，源/捕获终止。M0～M5/低时延、安全/SLE/
+更新planner/异常恢复及长测仍未完成。UART输出完整性、归档history工具边界另留待办；
+先修实测覆盖所需的尾钩子，再继续稳态Host预算和正常参数切换。
