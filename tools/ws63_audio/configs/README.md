@@ -47,7 +47,7 @@ record overflow or policy mismatch invalidates observation. This config does
 not itself touch devices; flash/campaign commands do. Hardware comparison and
 cache gradients remain separate experiments, not a declared low-latency mode.
 
-`cache60`/`cache40`/`cache30` add an explicit receive-cache profile to `retired_trace`.
+`cache60`/`cache40`/`cache30`/`cache20` add an explicit receive-cache profile to `retired_trace`.
 They retain the same PCM/radio/2ms/pools and exercise normal SSAP configuration.
 The value is shared by configuration, receiver budget and playout, not a runtime
 switch API. `cache60` is the explicit parameterized control; missing flag remains
@@ -55,8 +55,8 @@ historical60ms. `cache40` has finite alternating role-exchange observations,
 not declared low-latency support or M5 acceptance. `cache30` continues the same
 controlled gradient after those observations; eight finite role-exchange
 trials are recorded in receive-cache-gradient.md, with original quality FAIL
-and no E2E acceptance.20ms is modeled but not yet supplied
-as a campaign variant. Independent checks
+and no E2E acceptance. `cache20` continues this controlled gradient, without
+changing the radio or diagnostic timing; no20ms hardware result yet. Independent checks
 use `receive_cache_evidence.py` with selected UARTs and both build manifests;
 building/offline checks do not touch devices, flash/campaign commands do.
 
@@ -78,3 +78,9 @@ arguments and paired manifests. Its publication interval starts after the
 checked copy/layout capture, not at RF arrival. Invalid/missing samples fail
 observation and do not change media decisions. Compare observer OFF/ON at a
 safe boundary before drawing timing conclusions; hardware is not yet verified.
+
+
+`phase750-rx-chain` uses the same observer as `phase500-rx-chain`, with the
+already defined750ms diagnostic arm delay. It is intended for a same-phase
+observerOFF/ON check after the ongoing phase matrix, not a new radio profile.
+Configuration specialization does not rerun or promote inherited host models.

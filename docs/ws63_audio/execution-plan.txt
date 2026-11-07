@@ -2842,3 +2842,9 @@ N2 same-entry RX admission trace (basef36f8c75, software only)
   OPEN2736; incomplete ROM/IRQ/indirect bounds, no ON hardware timing/stack claim.
 - Current12phase trials continue frozenN1; next safe boundary finite observerOFF/ON and20ms,
   not long prerequisite. All original quality FAIL/low-latency/M0-M5 remain unfinished.
+
+Next safe-boundary candidates, base313c3aab: cache20(two nodes, onlycache60->20),
+phase750-rx-chain(two nodes, only observer on at existing750ms). FourSDK/stack exit0,
+303C inputs inherit404/405sanitized models, not rerun; software index2534/2534.
+No new flash/20ms/observerON hardware claim. CurrentN1phase matrix proceeds unchanged.
+Next boundedOFF/ON and60/20 alternation/roles; coreM0-M5/AUTO/security/recovery/SLE remain.

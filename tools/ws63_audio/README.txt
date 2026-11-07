@@ -4353,3 +4353,12 @@ Same-entry RX admission trace v1 (isolated, default OFF)
   normal build/serial_flash/control_campaign retain their documented actions.
   Hardware observer ON/OFF comparison and actual per-frame RF/error channel
   are pending; this does not certify a root cause, lower latency or M0-M5.
+
+Prepared cache20 / phase750-rx-chain specializations
+  The shared configs/pcm-secure1440-timed.json now supplies both variants using
+  the existing build_audio entry point. cache20 differs from cache60 only in
+  receive-cache selection; phase750-rx-chain adds the same observer to phase750.
+  Four SDK/static audits and identical303C inputs inherit404/405 host models.
+  These are isolated candidates: no new hardware/20ms E2E or supported-mode
+  claim. Reproduce with the command in configs/README.md; build is device-free,
+  serial_flash and control_campaign retain their explicit device effects.

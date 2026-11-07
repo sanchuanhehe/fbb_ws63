@@ -313,3 +313,26 @@ verify_evidence.py index，重现参数在configs、cache30-builds-r1.json和硬
 边界协调用户新增固定相位准入丢弃/同事件组底层错误支线，先复核并安排有区分度
 对照，不擅改r1/2ms或把它设为新的长期前置。正常0x25/26/业务AUTO、持续PCM、物理
 低时延、安全恢复/SLE及M0～M5长测继续ACTIVE，原40与60失败全部保留。
+
+
+后续候选准备（源码313c3aab，软件而非硬件）：新增正式cache20配置，复用cache60仅改
+构建缓存20ms；新增phase750-rx-chain，复用phase750仅加默认关闭的同帧观测。四次SDK
+和静态审计均exit0，303份C/H/CMake与Git313及既有404/405 ASan+UBSan模型相同，
+模型此次复用而非重跑。配置参数与实际构建argv逐项一致；不是20ms能力声明、正常
+运行期切换或真实线上20ms验收。固定12PCM槽/原credit和时隙/2ms未变。
+
+cache20组件SRAM164420/RW164392B等于旧cache60，代码/只读非SRAM235470/235608B，各
+少10B；phase750观测ON的SRAM165012/RW164984、代码/RO236766/236904B与500观测ON相同。
+四候选选定OPEN2736B，仍非ROM/间接/IRQ/上下文完整峰值。证据
+artifacts/ws63-audio/next-cache-phase-software-evidence-20261107-r1/index.json2534/2534；
+原命令、ELF/审计、继承模型和配置快照在该索引。签名固件SHA-256：
+
+| 候选 | node1 | node2 |
+| --- | --- | --- |
+| cache20 | ac5e358b8b126651713b647f76da4158e0dfeb244c02d513409a9057b2a80113 | 0fc41967e7bedbaac8e8ec1a09a4e7a345dbc63631e20d526dd7652923b9b4fc |
+| phase750-rx-chain | 773083f48f9b4a075525dbc234401e4546106d639baac111ab6dfb90109a7689 | 6f2cb646b0a8fdd5b2b3ac51427ff1c20d00d1d91712b489260b2601cdc7f310 |
+
+当前固定60ms相位矩阵继续使用f36固件；上述候选未烧录，不覆盖进行中的波形或日志。
+在静止边界安排有限同相位观测OFF/ON与60/20交替、角色交换，分别改变单因素，不能
+将底层字段审计变成梯度长期前置，也不把20ms缓存等同20ms端到端。旧60/40/30、
+320B和r40等对照、原失败及新版最终低时延/M0～M5目标不变。
