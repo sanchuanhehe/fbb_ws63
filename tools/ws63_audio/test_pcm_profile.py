@@ -62,6 +62,16 @@ class CycleTimeProfile(unittest.TestCase):
         current=dict(cold,pcm_cold_control_version=2)
         self.assertEqual(campaign_profile({'a':current,'b':dict(current)}),(10000,1440,False))
         with self.assertRaises(ValueError):campaign_profile({'a':current,'b':dict(cold)})
+        from pcm_profile import coordinator_revisions
+        copied=coordinator_revisions(dict(current,pcm_pending_start_rx_version=1))
+        self.assertEqual(copied['pcm_cold_control_version'],2)
+        self.assertEqual(copied['pcm_pending_start_rx_version'],1)
+        self.assertIs(coordinator_revisions({'pcm_pending_start_rx_version':True})['pcm_pending_start_rx_version'],True)
+        pending=dict(current,pcm_pending_start_rx_version=1,pcm_due_priority_version=1,pcm_channel_due_version=1,pcm_due_service_stage='entry')
+        self.assertEqual(campaign_profile({'a':pending,'b':dict(pending)}),(10000,1440,False))
+        for key,value in (('pcm_pending_start_rx_version',0),('pcm_pending_start_rx_version',True),('pcm_cold_control_version',1),('pcm_due_service_stage','tail')):
+            with self.assertRaises(ValueError):campaign_profile({'a':pending,'b':dict(pending,**{key:value})})
+
         for v in (True,3,-1,'2'):
             with self.assertRaises(ValueError):campaign_profile({'a':dict(current,pcm_cold_control_version=v),'b':dict(current,pcm_cold_control_version=v)})
         for key,value in (('pcm_cold_control_version',True),('pcm_cold_control_version',0),('pcm_start_budget_version',0)):

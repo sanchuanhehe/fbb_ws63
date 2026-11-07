@@ -214,7 +214,34 @@ def restart_observation(data,node):
         'scope':'two initial 1s plaintext streams via public callbacks without reset; cumulative STOP snapshots, not full wire/air outcome, fragmented/multi-channel accounting, calibrated E2E, fault recovery or M5 acceptance'}
 
 
-def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0):
+def pending_start_rx_observation(data,windows,starts,revision):
+    """Task wake observations only, not START/RF or formal quality acceptance."""
+    from secure_pcm_evidence import _row
+    if type(revision) is not int or revision not in (0,1):raise ValueError('typed pending START RX revision required')
+    tag=b'[AUDIOPCM] CYCLE_PENDING_RX '
+    if not revision:return dict(version=0,observation_pass=tag not in data,full_acceptance=False)
+    fields='version index parent generation queries eligible empty arm_requests due_passes guard_busy errors first_arm_return_us first_due_us irq'
+    lines=[l+b'\n' for l in data.splitlines() if l.startswith(tag)];rows=[];errors=[]
+    if len(lines)!=len(windows) or len(starts)!=len(windows) or not windows:errors.append('pending RX stream coverage')
+    for i,(l,w,a) in enumerate(zip(lines,windows,starts)):
+        r=_row(l,'CYCLE_PENDING_RX',fields,'PCM')
+        if not r or set(r)!=set((fields+' scope').split()):errors.append('pending RX format');continue
+        rows.append(r)
+        if (any(not 0<=r[k]<(2**64 if k.endswith('_us') else 2**32) for k in fields.split()) or
+            r['version']!=1 or r['index']!=i or r['parent']!=w['parent'] or r['generation']!=w['generation'] or
+            r['errors'] or r['irq'] or r['queries']!=r['eligible']+r['empty'] or
+            not r['eligible']>=r['arm_requests'] or not r['eligible']>=r['due_passes']>=r['guard_busy'] or
+            r['scope']!='accepted-START-native-RX-wake-not-completion'):
+            errors.append('pending RX owner/range/accounting')
+        if r['arm_requests']:
+            if not (w['request_us']<=r['first_arm_return_us']<=a['completed_us'] and r['first_due_us']>0):
+                errors.append('pending RX arm is not within accepted START')
+        elif r['first_arm_return_us'] or r['first_due_us']:errors.append('pending RX absent-arm timestamps')
+    return dict(version=revision,observation_pass=not errors,errors=errors,records=rows,
+        scope='bounded accepted START task wake requests; not timer/RF/peer/app success or physical time bound',full_acceptance=False)
+
+
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -241,6 +268,10 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         if not cold['observation_pass']:errors.append('cold control/handler occurrence evidence incomplete')
     elif b'[AUDIOPCM] CONTROL_JOURNAL ' in data or b'[AUDIOPCM] CYCLE_START_HANDLER ' in data:
         errors.append('cold control rows require explicit paired revision')
+    if pending_start_version and cold_control_version!=2:raise ValueError('pending START RX requires explicit cold2')
+    pending_rx=pending_start_rx_observation(data,timing['records']['CYCLE_TIME'],
+        start_budget['records'] if start_budget else [],pending_start_version)
+    if not pending_rx['observation_pass']:errors.append('pending START RX observations incomplete')
     if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
         errors.append('one selected PCM/control boot required')
     schemas={
@@ -335,7 +366,7 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
         endpoint=endpoint,
         start_budget=start_budget,
-        cold_control=cold,
+        cold_control=cold,pending_start_rx=pending_rx,
         rx_balance=rx_balance,
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
 
@@ -489,7 +520,7 @@ if __name__=='__main__':
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
-            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0))
+            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

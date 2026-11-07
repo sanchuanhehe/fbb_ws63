@@ -90,6 +90,18 @@ audio_result ws63_native_deadline_begin(uint32_t generation)
     }
     osal_irq_restore(key);return r;
 }
+audio_result ws63_native_deadline_ensure(uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_BUSY;
+    if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.timer || deadline.fault)r=AUDIO_E_RESOURCE;
+    else if(deadline.stats.active)r=deadline.stats.generation==generation?AUDIO_OK:AUDIO_E_STALE;
+    else if(deadline.stats.armed)r=AUDIO_E_STATE;
+    osal_irq_restore(key);
+    return r==AUDIO_E_BUSY?ws63_native_deadline_begin(generation):r;
+}
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

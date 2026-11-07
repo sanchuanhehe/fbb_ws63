@@ -34,6 +34,12 @@ typedef struct {
 audio_result audio_ws63_host_collect_retired(uint32_t,audio_source_credit_observation *);
 audio_result audio_ws63_host_source_origin(uint32_t stream_generation,uint64_t *origin_us,uint64_t *producer_us);
 audio_result audio_ws63_host_next_receive(uint32_t stream_generation,uint64_t *due_us);
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+/* Read-only owner-task query for an accepted public START whose native sink is
+ * installed. Returns its ACTUAL new generation, never the old endpoint handle.
+ * BUSY/error leaves outputs untouched. Does not complete START or dispatch RX. */
+audio_result audio_ws63_host_pending_start_receive(uint32_t *generation,uint64_t *due_us);
+#endif
 /* Host owner only; no reconnect/forced release. Old parent transports, media
  * and public callback ownership must all be quiescent. Then a new parent and
  * normal discovery/configuration are still required. */

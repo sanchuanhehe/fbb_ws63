@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import campaign_profile,source_lead,capture_budget_ms
+from pcm_profile import campaign_profile,source_lead,capture_budget_ms,coordinator_revisions
 import hashlib
 import json
 import re
@@ -264,7 +264,7 @@ def main():
                       'channel_owner_audit':m.get('channel_owner_audit',False),
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
-                      'identity_scope':'expected installed image; not device readback'}
+                      **coordinator_revisions(m),'identity_scope':'expected installed image; not device readback'}
     try:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
     try:minimum_capture=capture_budget_ms(expected)

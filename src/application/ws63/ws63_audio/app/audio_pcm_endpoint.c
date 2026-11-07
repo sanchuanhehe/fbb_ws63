@@ -237,6 +237,12 @@ typedef struct {
     uint64_t rejected[AUDIO_DELIVERY_REASON_COUNT];
     uint8_t valid,frozen,begun;
 } pcm_cycle_core;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+typedef struct {
+    uint32_t generation,queries,eligible,empty,arm_requests,due_passes,guard_busy,errors;
+    uint64_t first_arm_return_us,first_due_us;
+} pcm_pending_rx;
+#endif
 /* Bounded real STOP/START or CONFIGURE cycles, no core reinitialization or device reset.
  * Legacy top-level counters remain cumulative; core/distribution snapshots
  * below have their explicit per-stream scopes. */
@@ -247,6 +253,9 @@ static struct {
     uint32_t period_us;uint16_t bytes;
     pcm_source_run source_run;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    pcm_pending_rx pending_rx;
+#endif
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     struct { uint64_t entry_us,stack_before_us,stack_after_us,return_us;uint32_t generation; } handler;
 #endif
@@ -306,6 +315,37 @@ static uint32_t offset(unsigned node)
 #endif
     return base;
 }
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+static __attribute__((noinline)) audio_result pending_start_receive(uint32_t *generation,uint64_t *due)
+{
+    if(endpoint.phase!=START || !endpoint.pending || endpoint.fault || endpoint.stop_requested ||
+       completed_cycles>=PCM_CYCLE_LIMIT)return AUDIO_E_BUSY;
+    pcm_pending_rx *s=&cycles[completed_cycles].pending_rx;
+    if(s->queries==UINT32_MAX || s->eligible==UINT32_MAX || s->empty==UINT32_MAX)return AUDIO_E_RESOURCE;
+    ++s->queries;audio_result r=audio_ws63_host_pending_start_receive(generation,due);
+    if(r==AUDIO_OK) {
+        if(*generation!=s->generation)return AUDIO_E_STALE;
+        ++s->eligible;
+    } else if(r==AUDIO_E_BUSY)++s->empty;
+    return r;
+}
+static __attribute__((noinline)) audio_result arm_pending_start_receive(void)
+{
+    uint32_t generation=0;uint64_t due=0;
+    audio_result r=pending_start_receive(&generation,&due);
+    if(r==AUDIO_E_BUSY)return ws63_native_deadline_cancel();
+    if(r!=AUDIO_OK)return r;
+    pcm_pending_rx *s=&cycles[completed_cycles].pending_rx;
+    if(s->arm_requests==UINT32_MAX)return AUDIO_E_RESOURCE;
+    r=ws63_native_deadline_ensure(generation);
+    if(r==AUDIO_OK)r=ws63_native_deadline_at(generation,due);
+    if(r==AUDIO_OK) {
+        ++s->arm_requests;
+        if(!s->first_arm_return_us){s->first_arm_return_us=uapi_tcxo_get_us();s->first_due_us=due;}
+    } else ++s->errors;
+    return r;
+}
+#endif
 static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due)
 {
     if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
@@ -480,7 +520,11 @@ static void event_inner(const audio_event *e)
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         if(!endpoint.fault)endpoint.fault=ws63_pcm_gpio_start(endpoint.node,endpoint.session,endpoint.parent_generation,endpoint.tx.generation);
 #endif
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+        if(!endpoint.fault)endpoint.fault=ws63_native_deadline_ensure(endpoint.tx.generation);
+#else
         if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
+#endif
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
@@ -968,6 +1012,13 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         (unsigned long long)c->late_complete_cancel_after,(unsigned long long)c->late_complete_expire_before,
         (unsigned long long)c->late_complete_expire_after);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    const pcm_pending_rx *pending=&cycles[index].pending_rx;
+    osal_printk("[%s] CYCLE_PENDING_RX version=1 index=%u parent=%u generation=%u queries=%u eligible=%u empty=%u arm_requests=%u due_passes=%u guard_busy=%u errors=%u first_arm_return_us=%llu first_due_us=%llu scope=accepted-START-native-RX-wake-not-completion irq=0\r\n",
+        prefix,index,cycles[index].parent,pending->generation,pending->queries,pending->eligible,pending->empty,
+        pending->arm_requests,pending->due_passes,pending->guard_busy,pending->errors,
+        (unsigned long long)pending->first_arm_return_us,(unsigned long long)pending->first_due_us);
+#endif
     audio_distribution_report(prefix,"CYCLE_APP_DEVIATION","per-stream-content-valid-callback-local-target",
         cycles[index].parent,cycles[index].generation,0,&cycles[index].callback_deviation);
 #endif
@@ -1332,7 +1383,15 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
         return endpoint.fault; /* retain core/native objects until real retirement */
     }
-    if(endpoint.pending)return 0;
+    if(endpoint.pending) {
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+        if(endpoint.phase==START) {
+            audio_result r=arm_pending_start_receive();
+            if(r!=AUDIO_OK){endpoint.fault=r;return r;}
+        }
+#endif
+        return 0;
+    }
     audio_operation op=AUDIO_DISCOVER;
     switch(endpoint.phase) {
     case DISCOVER:op=AUDIO_DISCOVER;break;
@@ -1530,6 +1589,9 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             cycle_core_begin(&cycles[completed_cycles].core);
             cycles[completed_cycles].request_us=uapi_tcxo_get_us();
             cycles[completed_cycles].request_generation=audio_backend_generation(endpoint.context);
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+            cycles[completed_cycles].pending_rx=(pcm_pending_rx){.generation=cycles[completed_cycles].request_generation};
+#endif
         }
 #endif
     }
@@ -1549,13 +1611,26 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 {
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
-    if(endpoint.phase!=STREAM || endpoint.fault || endpoint.stop_requested ||
-       audio_get_state(endpoint.context)!=AUDIO_STREAMING)return AUDIO_OK;
+    if(endpoint.fault || endpoint.stop_requested)return AUDIO_OK;
+    uint32_t generation=endpoint.tx.generation;
+    uint64_t due=0;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    int starting=endpoint.phase!=STREAM || audio_get_state(endpoint.context)!=AUDIO_STREAMING;
+    if(starting) {
+        r=pending_start_receive(&generation,&due);
+        if(r==AUDIO_E_BUSY)return AUDIO_OK;
+        if(r!=AUDIO_OK)return r;
+    }
+#else
+    if(endpoint.phase!=STREAM || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return AUDIO_OK;
+#endif
     if(stats->checks==UINT32_MAX)return AUDIO_E_RESOURCE;
     ++stats->checks;
-    uint64_t due=0,now=uapi_tcxo_get_us();
-    if(!now)return AUDIO_E_DATA;
-    r=audio_ws63_host_next_receive(endpoint.tx.generation,&due);
+    uint64_t now=uapi_tcxo_get_us();if(!now)return AUDIO_E_DATA;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    if(!starting)
+#endif
+        r=audio_ws63_host_next_receive(generation,&due);
     if(r==AUDIO_E_BUSY)return AUDIO_OK;
 #if WS63_AUDIO_PCM_DUE_ENTRY
     /* The normal receive query is preemptable. Keep its cost in `now`, but
@@ -1574,8 +1649,15 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
      * Retain the full normal channel
      * checks (parent, sync, STOP/RELEASE, retirement), not a raw RX bypass. */
     endpoint.busy=1;++stats->runs;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    if(starting) {
+        pcm_pending_rx *s=&cycles[completed_cycles].pending_rx;
+        if(s->due_passes==UINT32_MAX){endpoint.busy=0;return AUDIO_E_RESOURCE;}
+        ++s->due_passes;
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
-    r=audio_service_session_channel_poll_due(endpoint.tx.generation);
+    r=audio_service_session_channel_poll_due(generation);
 #else
     r=audio_service_session_channel_poll();
 #endif
@@ -1584,6 +1666,13 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 #endif
     if(r==AUDIO_E_BUSY) {
         ++stats->busy;r=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+        if(starting) {
+            pcm_pending_rx *s=&cycles[completed_cycles].pending_rx;
+            if(s->guard_busy==UINT32_MAX){endpoint.busy=0;return AUDIO_E_RESOURCE;}
+            ++s->guard_busy;endpoint.busy=0;return AUDIO_OK; /* normal control must apply first */
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROL_DUE
         /* Unlike the usual after-control passes, a mid-control pass may
          * precede applying a queued peer STOP/configuration. BUSY is not

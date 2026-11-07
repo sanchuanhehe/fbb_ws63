@@ -263,3 +263,9 @@ STOP12、装配器STOP4分账；18异常描述符不能凭计数相等解释队�
 完整SDU→公开派发→应用及pending START RX绝对唤醒；不改r1/2ms/60ms。软件完成→消费
 返回59.821～63.030ms是本机边界，非源到sink E2E；无新LA/物理误差界。详cold-control.md
 真机节及control-progress-hardware-evidence-20261107-r1（102/102）；原M0～M5保持ACTIVE。
+
+接续4aedc460，pending-start-rx.md记录启动门禁矛盾与隔离候选：公开READY+pending START
+可以收副本，但原绝对RX唤醒只认STREAMING，旧endpoint handle在第二START尚未更新。
+新版本只按实际新generation唤醒既有held RX，保留原guard/正常完成再正式callback。
+不移动r1、不改2ms/B60ms或wire；不自动解释T30194次/累计108次稳态APP超差。新增
+平台/endpoint/native timer模型313/314与工具158通过，SDK/真机证据单列，完整goal ACTIVE。

@@ -227,6 +227,33 @@ audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
     (void)generation;(void)due;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+audio_result audio_ws63_host_pending_start_receive(uint32_t *generation,uint64_t *due)
+{
+    if(!generation || !due)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(instance.polling){osal_irq_restore(key);return AUDIO_E_CONTEXT;}
+    int eligible=instance.state==AUDIO_READY && instance.pending &&
+        instance.operation==AUDIO_START && !instance.backend_fault && !instance.radio_lost &&
+        !instance.sync_notice_loss && !instance.sync_notice_restore && session.attached &&
+        !session.released && !session.fault && session.active && session.operation==AUDIO_START;
+    uint32_t current=instance.generation;
+    int same=session.generation==current;
+    osal_irq_restore(key);
+    if(!eligible)return AUDIO_E_BUSY;
+    if(!same)return AUDIO_E_STALE;
+    audio_session_observation observed;audio_result r=audio_service_session_observe(&observed);
+    if(r!=AUDIO_OK)return r;
+    if(observed.generation!=session.parent_generation || observed.stream_generation!=current)return AUDIO_E_STALE;
+    if(observed.fault)return observed.fault;
+    if(!observed.ready || observed.retired || observed.associated!=3 || !(observed.streaming&2u) ||
+       (observed.pending_opcode && observed.pending_opcode!=AUDIO_AS_START))return AUDIO_E_BUSY;
+    uint64_t target=0;r=audio_service_session_pcm_next_delivery(current,&target);
+    if(r==AUDIO_OK){*generation=current;*due=target;}
+    return r;
+}
+#endif
 audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_credit_observation *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;

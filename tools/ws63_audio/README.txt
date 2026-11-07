@@ -4049,3 +4049,18 @@ Cold-control v2 (current --pcm-cold-control; v1 history retained):
   adds cold_control_service_progress_fence (305 default/306 with1440B pool at this stage).
   See docs/ws63_audio/cold-control.md for the two original RELEASE FAILs,
   snapshots, source-only/native boundaries and outstanding hardware validation.
+
+Pending START RX wake candidate
+-------------------------------
+Append --pcm-pending-start-rx only to cold-control2/timed-restart with guarded
+entry/channel due. Builder compiles/packages; no device/reset operation.
+Manifest pcm_pending_start_rx_version1 explicitly selects this policy; absence0
+keeps the previous candidate. Same radio/PCM/r1/cutoff/playout/pools/credits.
+Actual pending START generation owns the timer; no app RX before completion.
+CYCLE_PENDING_RX arm_requests are accepted calls, not native arms or RF events.
+coordinator_revisions copies exact build values into capture paired inputs;
+older capture metadata remains unchanged, never infer a revision from UART.
+pcm_restart_evidence.py --timed-native-build selects the new read-only decoder,
+requires complete counters and real request/completion times; original quality
+and failures remain. See docs/ws63_audio/pending-start-rx.md for contracts,
+modeled boundaries, retained fixture failures and unverified hardware cases.

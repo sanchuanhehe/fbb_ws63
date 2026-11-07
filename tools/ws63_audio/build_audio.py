@@ -435,7 +435,7 @@ def cold_control_call_witness(assembly,caller,callee):
     return False
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -594,11 +594,20 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             'cold_only_flush_renders':('ws63_control_journal_flush','render'),
             'cold_terminal_only_details':('audio_service_session_rx_events_report','retired_detail_report'),
         })
+    if pending_start:
+        edges.update({
+            'pending_query_requires_real_queue':('audio_ws63_host_pending_start_receive','audio_service_session_pcm_next_delivery'),
+            'pending_query_checks_owner':('audio_ws63_host_pending_start_receive','audio_service_session_observe'),
+            'pending_endpoint_uses_actual_generation':('pending_start_receive','audio_ws63_host_pending_start_receive'),
+            'pending_endpoint_arms_absolute_target':('arm_pending_start_receive','ws63_native_deadline_at'),
+            'pending_endpoint_leases_exact_generation':('arm_pending_start_receive','ws63_native_deadline_ensure'),
+            'pending_complete_preserves_lease':('event','ws63_native_deadline_ensure'),
+            'pending_lease_uses_original_begin':('ws63_native_deadline_ensure','ws63_native_deadline_begin')})
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
         # only named source clones for these new edges, never arbitrary callers.
-        if label.startswith('cold_'):
+        if label.startswith(('cold_','pending_')):
             checks[label]=cold_control_call_witness(disassembly,caller,callee)
         else:
             found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -722,6 +731,7 @@ def main():
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--pcm-timed-restart',action='store_true',help='version1: explicit secure service-timing restart with per-stream STOP observations; normal protocol, no recovery/reconfiguration support')
+    p.add_argument('--pcm-pending-start-rx',action='store_true',help='isolated exact-generation held-RX wake during accepted START; application callbacks still require normal completion')
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
@@ -776,6 +786,7 @@ def main():
     if a.pcm_due_service and not a.pcm_relay_budget:p.error('--pcm-due-service requires --pcm-relay-budget')
     if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
     if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
+    if a.pcm_pending_start_rx and not (a.pcm_cold_control and a.pcm_due_priority and a.pcm_due_service_stage=='entry' and a.pcm_channel_due):p.error('--pcm-pending-start-rx requires cold timed restart and guarded entry/channel RX due paths')
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_channel_due and not (a.pcm_due_priority and a.pcm_controller_clock_use):p.error('--pcm-channel-due requires --pcm-due-priority and --pcm-controller-clock-use')
     if a.pcm_rx_task_dispatch and not (a.pcm_channel_due and a.pcm_receive_budget):p.error('--pcm-rx-task-dispatch requires --pcm-channel-due and --pcm-receive-budget')
@@ -945,6 +956,7 @@ def main():
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
     env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
+    env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
     env['WS63_AUDIO_PCM_RECONFIGURE']=str(int(a.pcm_reconfigure))
     env['WS63_AUDIO_PCM_PERIOD_SWITCH']=str(int(a.pcm_period_switch))
     env['WS63_AUDIO_PCM_DURATION_MS']=str(a.pcm_duration_ms or 0)
@@ -1079,6 +1091,7 @@ def main():
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
+    if (b'CYCLE_PENDING_RX version=1' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
     if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session:
@@ -1232,7 +1245,7 @@ def main():
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control),indent=2)+'\n')
+        (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1407,6 +1420,7 @@ def main():
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),
         'pcm_cold_control_version':2 if a.pcm_cold_control else 0,
+        'pcm_pending_start_rx_version':int(a.pcm_pending_start_rx),
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

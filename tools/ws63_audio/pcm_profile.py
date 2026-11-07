@@ -9,6 +9,11 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
                        for n in (1,2,3)})
 
 
+COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version')
+def coordinator_revisions(manifest):
+    """Copy exact typed build values to capture inputs; never infer from UART."""
+    return {key:manifest.get(key,0) for key in COORDINATOR_REVISIONS}
+
 def service_timing_policy(source_budget=False):
     if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
     p=dict(version=2 if source_budget else 1,anchor_us=8000,reference_us=6000,
@@ -148,7 +153,7 @@ def campaign_profile(expected,peer_reset=False):
             for b in expected.values())):
         raise ValueError('matching typed cycle-time observations require explicit public multi-stream fixtures')
     timed_restart=[b.get('pcm_timed_restart_version',0) for b in expected.values()]
-    for key in ('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version'):
+    for key in COORDINATOR_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
         if any(type(v) is not int or v not in ((0,1,2) if key=='pcm_cold_control_version' else (0,1)) for v in values) or len(set(values))!=1:
             raise ValueError('matching typed coordinator START revisions required')
@@ -157,6 +162,10 @@ def campaign_profile(expected,peer_reset=False):
     if any(b.get('pcm_start_budget_version',0) and (b.get('pcm_timed_restart_version')!=1 or
             b.get('pcm_start_commit_version')!=1) for b in expected.values()):
         raise ValueError('START budget requires explicit timed restart and verified commit revision')
+    if any(b.get('pcm_pending_start_rx_version',0) and (b.get('pcm_cold_control_version')!=2 or
+            b.get('pcm_timed_restart_version')!=1 or b.get('pcm_due_priority_version')!=1 or
+            b.get('pcm_channel_due_version')!=1 or b.get('pcm_due_service_stage')!='entry') for b in expected.values()):
+        raise ValueError('pending START RX requires explicit cold2/timed/guarded entry-channel revisions')
     if any(b.get('pcm_cold_control_version',0) and (b.get('pcm_timed_restart_version')!=1 or
             b.get('pcm_start_budget_version')!=1) for b in expected.values()):
         raise ValueError('cold control requires explicit timed restart and START budget observations')

@@ -2547,3 +2547,11 @@ RX绝对唤醒、正常参数更新/在途旧事件和业务预算，原M0～M5/
 证据索引102/102，当前G305/T301为4c0ea0de正常静止。下一步关联T30150/44次APP超差的
 具体边界及pending START绝对RX唤醒，再正常更新/在途过渡/planner共同预算。M0～M5/
 新增低时延业务目标、异常恢复/安全负面/SLE/1000启停/100恢复/长测仍未完成。
+
+接续4aedc460：隔离pending START RX绝对唤醒（版本1），实际READY+接受START及原生sink
+安装后按真实新generation查询held target/设置原timer，同代次ensure保留arm，实际START
+完成才应用回调；guard BUSY不抢跑core，空held槽取消早期arm。r1/2ms/无线/PCM/B60ms及
+队列/credit不变。修正campaign未传START/cold版本的输入遗漏，旧元数据/FAIL不改。
+模型313/314及工具158通过，冻结旧策略两个角色负例检出；SDK/硬件仍单列。详
+pending-start-rx.md；稳态APP超差、Host墙钟等待根因/正常更新/在途代次/planner物理预算、
+安全SLE/恢复/长测及整个M0～M5/已批准低时延业务目标继续ACTIVE。

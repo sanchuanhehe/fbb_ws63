@@ -58,9 +58,17 @@ int main(void)
     assert(ws63_native_deadline_init()==AUDIO_OK && creates==2);
     assert(ws63_native_deadline_quiescent()==AUDIO_OK);
     tid=15;assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    assert(ws63_native_deadline_ensure(1)==AUDIO_OK);
+    assert(ws63_native_deadline_begin(1)==AUDIO_E_BUSY); /* old strict contract */
+    assert(ws63_native_deadline_ensure(2)==AUDIO_E_STALE);
+    tid=16;assert(ws63_native_deadline_ensure(1)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_deadline_ensure(1)==AUDIO_E_CONTEXT);irq=0;
     assert(ws63_native_deadline_quiescent()==AUDIO_E_BUSY);
     assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && delay==10000);
     uintptr_t old=argument;timer_callback_t cb=callback;
+    unsigned starts_before=starts,stops_before=stops;uint32_t token_before=deadline.token;
+    assert(ws63_native_deadline_ensure(1)==AUDIO_OK && starts==starts_before && stops==stops_before &&
+        deadline.stats.armed && deadline.token==token_before && deadline.due==1010000);
     now+=100;assert(ws63_native_deadline_at(1,1010000)==AUDIO_OK && starts==1);
     assert(ws63_native_deadline_at(2,1011000)==AUDIO_E_STALE);
     assert(ws63_native_deadline_at(1,1011000)==AUDIO_OK && stops==1 && delay==10900);

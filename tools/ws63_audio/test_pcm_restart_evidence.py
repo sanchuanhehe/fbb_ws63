@@ -239,3 +239,20 @@ class TimedRestartEvidence(unittest.TestCase):
                 data.replace(b'CYCLE_START version=1 index=0 parent=7',b'CYCLE_START version=1 index=0 parent=8')):
             self.assertFalse(timed_restart_observation(bad,1,self.fmt,start_budget_version=1)['observation_pass'])
         with self.assertRaises(ValueError):timed_restart_observation(data,1,self.fmt,start_budget_version=True)
+
+
+class PendingStartRxEvidence(unittest.TestCase):
+    def test_exact_versions_counts_and_real_start_window(self):
+        from pcm_restart_evidence import pending_start_rx_observation
+        windows=[dict(index=i,parent=7,generation=i+1,request_us=10000+i*100000) for i in range(2)]
+        starts=[dict(completed_us=w['request_us']+5000) for w in windows]
+        data=''.join(f"[AUDIOPCM] CYCLE_PENDING_RX version=1 index={i} parent=7 generation={i+1} queries=8 eligible=5 empty=3 arm_requests=2 due_passes=3 guard_busy=1 errors=0 first_arm_return_us={w['request_us']+1000} first_due_us={w['request_us']+3000} scope=accepted-START-native-RX-wake-not-completion irq=0\n" for i,w in enumerate(windows)).encode()
+        r=pending_start_rx_observation(data,windows,starts,1)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(pending_start_rx_observation(data,windows,starts,0)['observation_pass'])
+        for old,new in ((b'eligible=5',b'eligible=6'),(b'guard_busy=1',b'guard_busy=4'),(b'generation=1',b'generation=2'),
+                        (b'errors=0',b'errors=1'),(b'first_arm_return_us=11000',b'first_arm_return_us=16000')):
+            self.assertFalse(pending_start_rx_observation(data.replace(old,new),windows,starts,1)['observation_pass'])
+        self.assertFalse(pending_start_rx_observation(data+data.splitlines(True)[0],windows,starts,1)['observation_pass'])
+        for v in (True,2,'1'):
+            with self.assertRaises(ValueError):pending_start_rx_observation(data,windows,starts,v)

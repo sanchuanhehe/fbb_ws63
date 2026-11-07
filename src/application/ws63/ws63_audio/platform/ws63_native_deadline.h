@@ -21,6 +21,10 @@ typedef struct {
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
 audio_result ws63_native_deadline_begin(uint32_t generation);
+/* Same task/exact active generation is an idempotent read, preserving its arm.
+ * Otherwise begin only an idle healthy lease. Never cancels/rebinds another
+ * generation or hides a sticky failure. Used by the pending START candidate. */
+audio_result ws63_native_deadline_ensure(uint32_t generation);
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
 audio_result ws63_native_deadline_cancel(void);
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
