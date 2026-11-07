@@ -14,7 +14,8 @@ def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed zero trace version required')
     if v and (rx_admission_policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=1 for k in
-            ('pcm_timed_restart_version','pcm_receive_budget_version','pcm_cold_control_version'))):
+            ('pcm_timed_restart_version','pcm_receive_budget_version')) or
+            type(build.get('pcm_cold_control_version')) is not int or build['pcm_cold_control_version'] not in (1,2)):
         raise ValueError('zero trace requires timed owned RX, receive budget and retired reporting')
     return v
 

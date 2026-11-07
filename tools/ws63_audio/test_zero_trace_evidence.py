@@ -45,6 +45,10 @@ class ZeroEvidence(unittest.TestCase):
         a=x['zeros'][0]['attribution'];self.assertEqual(a['reason'],'HOST_TIMED_ADMISSION_REJECTED')
         self.assertTrue(a['proven_local_mechanism']);self.assertFalse(a['air_loss_proven']);self.assertFalse(a['content_validated'])
 
+    def test_current_cold2_retired_report_is_supported(self):
+        case=fixture();case[0]["pcm_cold_control_version"]=2
+        x=self.observe(case);self.assertTrue(x["observation_pass"],x)
+
     def test_counts_or_nearby_wrong_frame_do_not_replace_exact_witness(self):
         for key,value in (('parent',92),('generation',12),('epoch',4),('group',8),('due_us',951),('kind',2)):
             case=fixture();case[-1][0][key]=value

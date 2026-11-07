@@ -105,3 +105,12 @@ build-zero-trace-{zero60-off,zero60,zero20}-node{1,2}-20261107-r2。签名SHA-25
 正常OPEN及500ms诊断保持。每轮必须核对正式回调、逐零覆盖、STOP和全层资源后再
 继续；失败留存，不能只因计数对上而换成PASS。首段3s是实际源运行目标、60s是观察
 窗；不计为持续1h/24h或可靠E2E。没有硬件结果之前，本文件仅记录软件里程碑。
+
+## 硬件前置检查纠正
+
+595c775c首轮两板zero60烧录exit0，尚未打开采集/复位入口即被工具版本校验拒绝。
+zero_trace_policy错误只接受cold_control_version=1，当前builder明确发出2，现有
+receive_cache及timed_restart解析已支持1/2。修正为精确整数1/2，并继续拒绝bool、
+字符串、0/3；不改固件、准入、缓存或credit。这是工具兼容遗漏，不是PCM硬件FAIL。
+原zero-trace-hardware-sequence-20261107-r1.json、driver及flash日志保留。续测复用
+首轮已安装的相同哈希zero60镜像，采用新采集名，不重复烧录掩盖原失败。

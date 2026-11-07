@@ -357,8 +357,12 @@ class ProfileTest(unittest.TestCase):
             pcm_1440_session_experiment=True,pcm_service_timing_experiment=True,pcm_timed_restart_version=1,
             pcm_receive_budget_version=1,pcm_cold_control_version=1)
         self.assertEqual(zero_trace_policy(b),1);self.assertEqual(zero_trace_policy({}),0)
+        # Current builder emits cold-report revision2; revision1 remains replayable.
+        self.assertEqual(zero_trace_policy(dict(b,pcm_cold_control_version=2)),1)
         for k,v in (('pcm_zero_trace_version',True),('pcm_zero_trace_version',2),
-                    ('pcm_rx_admission_trace_version',0),('pcm_receive_budget_version',True),('pcm_cold_control_version',0)):
+                    ('pcm_rx_admission_trace_version',0),('pcm_receive_budget_version',True),
+                    ('pcm_cold_control_version',0),('pcm_cold_control_version',True),
+                    ('pcm_cold_control_version',3),('pcm_cold_control_version','2')):
             with self.assertRaises(ValueError):zero_trace_policy(dict(b,**{k:v}))
 
     def test_rx_entry_missing_dependencies_rejected_before_output(self):
