@@ -2555,3 +2555,10 @@ RX绝对唤醒、正常参数更新/在途旧事件和业务预算，原M0～M5/
 模型313/314及工具158通过，冻结旧策略两个角色负例检出；SDK/硬件仍单列。详
 pending-start-rx.md；稳态APP超差、Host墙钟等待根因/正常更新/在途代次/planner物理预算、
 安全SLE/恢复/长测及整个M0～M5/已批准低时延业务目标继续ACTIVE。
+
+80bc1110两映射已完成且FAIL：第一STOP后第二START受正常“接受→bind_media”间隙影响，
+未安装旧流先被判断STALE，四端均pcm_due_before_source -7，最终fault -3/-9退休资源0，
+不算正常RELEASE。下一优先修正未安装BUSY/安装后严格generation，并用真实二次START
+窗口复现；pending guard BUSY还须继续共用elapsed epilogue，不能漏量。原v1及派生
+错误-1200（空pair误当source0）保留并排除；更正第一流1206TX/1192正式/1174sink/18取消/
+6补零，完整两流统计null。证据100/100；本轮未给pending arm或质量通过。M0～M5 ACTIVE。

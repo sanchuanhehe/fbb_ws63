@@ -269,3 +269,9 @@ STOP12、装配器STOP4分账；18异常描述符不能凭计数相等解释队�
 新版本只按实际新generation唤醒既有held RX，保留原guard/正常完成再正式callback。
 不移动r1、不改2ms/B60ms或wire；不自动解释T30194次/累计108次稳态APP超差。新增
 平台/endpoint/native timer模型313/314与工具158通过，SDK/真机证据单列，完整goal ACTIVE。
+
+80bc1110 pending-v1两映射硬件FAIL：四端第二START在正式bind前把旧停用流代次当STALE。
+第一流1206TX退休全UNCONFIRMED/1192正式/1174消费，18取消/6补零，不是完整两流通过。
+最终故障退休资源0但保留fault -3/-9；无正常RELEASE。下一修正未安装BUSY/安装后严格
+代次，模型覆盖实际接受→bind窗口；同时补pending BUSY的共用elapsed观察收尾，不改r1。
+失败证据100/100，最初-1200派生差额因不完整pair错误聚合明确排除，详pending-start-rx.md。

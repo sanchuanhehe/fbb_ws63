@@ -87,3 +87,39 @@ ensure32B；ROM/IRQ/未知间接调用仍非完整栈界。组件SRAM输入15941
 增加96B固定两流计数），非SRAM代码/只读224608/224746B，不能混作整机RAM或动态峰值。
 软件冻结pending-start-evidence-20261107-r1含构建、模型r1～r4、原夹具失败、两个旧策略
 预期失败、工具/CLI拒绝及完整性索引；本软件提交尚无新硬件结论。
+
+## 80bc1110 v1真机失败与下一修复
+
+两映射control-pending-start-g301-20261107-r1、control-pending-start-g305-20261107-r1
+均已实际完成捕获；四端第一流完成STOP，第二START在pcm_due_before_source返回
+0xfffffff9（STALE），随后END fault=-3。两轮原control及四端两流观察全部FAIL，没有
+正常RELEASE成功，也没有真机证明pending arm有效。已输出的第一流记录四端均
+queries34/eligible0/arm_requests0；第二流没有完成，不能用缺失记录当零查询或通过。
+
+实际完成的第一流总生成/接受/装载/退休/取回1206，全TX UNCONFIRMED；正式内容正确
+1192、sink1174、STOP取消18、补零6，内容/重复0。每源首末2.990458～3.020070s，
+60s仍仅是采集。四端最终SERVICE_CHANNEL_FAULT_RETIRED保留fault=-3/native_fault=-9，
+native_retired1、所有媒体/native RX/TXPD/缓冲/队列占用0，credit2；最初FAULT_POOLS
+仍保留txpd2/buffer2，不能拿这一个早期快照冒称最终泄漏或正常RELEASE成功。
+安全live_failures1发生于父连接退出，保留原记录，不声称安全负面测试已通过。
+Host实测峰3448/3636/3448/3448，overflow0，仅此故障路径观察，非完整栈界。
+
+源代码定位：backend::request先设置active START/new generation，下一正常poll的
+start()才调用bind_media。STOP完成后service仍是已停止的旧generation/streaming0。
+v1查询把stream_generation不等于current的检查放在native sink安装检查之前，误将
+这个正常短窗口作为STALE。新endpoint的两个角色模型已模拟新句柄，但平台模型只测
+第一次START，未覆盖真实第二START的“接受→bind”间隙。这是候选自身的可复现错误，
+不是据此证明RAM耗尽、射频故障或需要移动r1。
+
+下一补丁：先检查同parent和真实安装状态，未安装返回BUSY且输出不变；已经安装后
+仍强制当前generation完全相同，未来/旧流均不可被arm。用真实coordinator/core完成
+STOP后立即接受START、在下一bind前查询来复现，保留old-v1负例。另核出pending guard
+BUSY的early return漏过共用elapsed/max epilogue：回调抑制正确，时间观测范围不完整。
+改为禁止pump core但继续共用收尾，模型注入125us BUSY检查不能漏计；不是增加容差。
+下一版本显式区分v1，原源码/固件/FAIL保留。当前设备80bc G305/T301，源/采集已终止。
+
+证据pending-start-failure-evidence-20261107-r1/proof.json及index/verification，100/100
+完整性匹配。最初复用“完整两流”汇总脚本，在pair directions为空时误当source0，
+pending-start-hardware-evidence-20261107-r1/proof.json出现-1200差额；该派生计数明确
+排除，不是实测。原输出/索引保留，修正报告从实际第一流CYCLE_SOURCE及端点分别取数，
+paired_two_cycle_statistics=null，不将不完整两流改成通过。原始UART/元数据不变。
