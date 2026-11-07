@@ -4449,6 +4449,12 @@ Per-zero decision/custody observer (default OFF, metadata only)
   local planned/decision/consume times/cache state, exact Host/native/formal/
   late witnesses, peer TX intended-window candidates and unknowns. Separate
   STOP cancellation/outcome ledgers remain in the reused cycle reports.
+  Retired cold-report revisions1/2 are supported as exact integers; current
+  builder emits2. Zero counts come from the real cycle timing records.
+  Legacy four-slot R1/entry context coverage can still fail even when every
+  new zero row is present: retain that FAIL and the raw push result, and leave
+  any mechanism without its exact witness UNKNOWN. The observer completeness
+  result never upgrades protocol/media quality or causal completeness.
   Missing history is not RF loss. Low16 peer-counter matches are candidates,
   not a proven wrap era or cause. No cross-board clock subtraction, original
   verdict edit, M0-M5 PASS or automatic causal closure. Tests:

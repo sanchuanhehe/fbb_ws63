@@ -2956,3 +2956,20 @@ Models407/408,142tools, sixSDK/static audits,308matchinginputs, software7148/714
 OFF images equal old500RXobserver, ON staticSRAM+9488B/OPEN2736 unchanged; peak/WCET/
 observer disturbance unverified. Next60/20role-swapped repeated hardware, preserve
 originalFAIL and STOP separate. Details zero-fill-attribution.md. FullgoalACTIVE.
+
+Per-zero hardware milestone: eight60/20 cache runs, both physicalmaps, reverse
+repeats ended.220zero decisions/189saved/31explicitoverflow, allmissinggeneration2
+on301 (20r2=14,60r2=17); coverageFAIL, no invented seq/time. Saved18exactHost
+admission mechanisms,106no-native-witness+65native-present/public-unavailable
+UNKNOWN;7peer-window candidates,75candidate-unavailable due pairedoverflow.
+LegacyR1context incomplete5runs remainsFAIL. Original8controlFAIL preserved.
+60/20 generated4823/4818 formal4692/4664 consumed4620/4652 zero99/121,
+STOPafter72/12; nativegap33/42 UNKNOWN, rawerrors33/42 not pairedcauses.
+16normal lifecycle/credit/resource ledgers close; Hostpeak3432..4004/8192,
+no fullpeak or calibratedE2E claim. Sources2.988160..3.039522s,60s onlycapture.
+Hardware evidence677/677 integrity, not quality; zero-fill-attribution.md and
+artifactper-zero.csv carry all actual rows/unknowns.118latestPython integration
+passes, source308matches committedimplementation595c775c. Boundary: capacity
+and observer disturbance not solved, do not enlarge PCM queue/credit/cache or
+waivefailures. Boundedobserver work does not replace protocol/AUTO/security/
+recovery/fullSLE/longtest work. Fullgoal remainsACTIVE.

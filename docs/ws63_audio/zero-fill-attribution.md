@@ -125,3 +125,110 @@ zero-independent.json和control-result FAIL均保留。19次补零均有完整�
 测试记录纠正：70d4657d提交说明误写10项通过；cycle-shape-tests-r1实际为9通过、
 1项旧overflow测试仍使用错误嵌套而报KeyError。补齐该测试引用后r2为10/10，原
 失败日志保留。真实首轮UART重放在r1即通过，不受该stub错误影响；不改写已有提交。
+
+## 两板60/20ms、角色交换硬件结果：覆盖仍FAIL
+
+八轮全部实际结束，两种物理G/T映射各按60→20、20→60交替重复。每端每轮为两段
+实际源2.988160～3.039522s（64位TCXO本地实测），60s只是采集窗口。当前为既有
+48kHz/LE24/单声道1440B/10ms隔离候选；不是原16kHz基线或目标立体声5ms通过。
+phase500、RXentryOFF、无线配置、r1条件投影、本地2ms门槛、PCM池及credit均保持。
+SSAP实际配置两个AP只在offset56/126将缓存60改20，原生参数canonical逐轮相同。
+
+| G序号 | 缓存ms | 重复 | 补零决策seen | 保存逐帧记录 | 溢出缺行 |
+| --- | --- | --- | --- | --- | --- |
+| 23121305 | 60 | 1 | 19 | 19 | 0 |
+| 23121305 | 20 | 1 | 34 | 34 | 0 |
+| 23121305 | 20 | 2 | 13 | 13 | 0 |
+| 23121305 | 60 | 2 | 13 | 13 | 0 |
+| 23121301 | 60 | 1 | 17 | 17 | 0 |
+| 23121301 | 20 | 1 | 18 | 18 | 0 |
+| 23121301 | 20 | 2 | 56 | 42 | 14 |
+| 23121301 | 60 | 2 | 50 | 33 | 17 |
+
+合计220次，189条有序号/计划/决策/实际sink入口与返回/缓存/匹配链，31条溢出。
+两次溢出均在23121301：20ms重复2的generation2缺14条；60ms重复2的generation2
+缺17条。只知道缺口代次及数量，没有其序号和消费时刻，不能补造或逐次结案。
+ZERO_SCOPE seen=records+overflow和各代次CYCLE_RX均能对账。6轮配对完整、合计14个端点
+逐零覆盖完整，两端scope.invalid/saturated、TXjournal溢出均0；整体覆盖仍FAIL。
+
+189条已保存记录的严格机制分类为18条精确Host准入拒收、106条无匹配native见证、
+65条native已入队/取得但public副本不可用而缺完整原R1决策见证。后两类继续UNKNOWN，
+不能叫空口丢包。65条保留真实push结果和时间，而不根据计数补全缺失上下文。
+旧四槽R1/entry链有5轮覆盖不完整，其FAIL与omitted原值保留，未伪造成通过。
+有7条可列对端TX预期窗口失败候选，均不证明独占原因或真实RF发送；两次溢出轮的
+配对观察失败，工具没有给75条已保存记录配对候选，明确为UNAVAILABLE而非“无候选”。
+未看到formal/late后到事件不证明之后永远未到：history是16槽/1s窗，覆盖和回绕边界
+继续按原契约保留。STOP取消不算无线缺失，补零不算有效消费。
+
+一个可复核实例：control-zero-attribution-b60-g305-20261107-r1，23121305、parent1/
+generation2/seq381；native ISO epoch1与RX epoch2由CYCLE_NATIVE映射。发布区间
+7040022～7040024us，Host取出7044065us；条件交付target7044491us，原R1 LATE_PUSH
+决策7044916us、截止7046491us，真实push返回-8。public无匹配副本；计划消费
+7101394us，补零决策7101808～7101854us，sink调用7101870～7101978us。这是同板
+本地机制链，不是跨端时延；帧未通过正式内容回调，不能据native记录声明有效交付。
+
+### PCM、停止和资源分账
+
+| 四轮合计 | 60ms | 20ms |
+| --- | --- | --- |
+| 源生成 | 4823 | 4818 |
+| 正式内容正确回调 | 4692 | 4664 |
+| 原本地交付条件内的正式回调 | 4430 | 4264 |
+| 内容正确数字消费 | 4620 | 4652 |
+| 补零 | 99 | 121 |
+| 正式回调后STOP取消 | 72 | 12 |
+| 正式回调后播放过期 | 0 | 0 |
+| public TX过期/其他失败 | 7/2 | 20/1 |
+| native TX至RX入队UNKNOWN计数缺口 | 33 | 42 |
+| Host准入迟到总数 | 55 | 56 |
+| Host迟派发但保留交付 | 10 | 40 |
+| native错误描述符 | 33 | 42 |
+
+这些层不能机械相加为逐零原因，也不能因为错误描述符数量恰好等于UNKNOWN就配帧。
+原始状态位不命名CRC/MIC/flush。正式内容错误、重复交付、公开重排/池溢出均0。
+16端点native submitted=returned=collected，free2、queued/inflight/done0；公开池
+TX/RX used0、credit2，最终native/关联/队列/TXPD/buffer/owner fault0。TX仍保留
+UNCONFIRMED语义，资源退休不是空口成功。8个control-result原始FAIL均保留。
+
+实际Host栈峰值3432～4004/8192B、越界标志0；只是这些路径的有限测量，不是异常/
+安全/ROM/IRQ完整上界。已记录补零决策相对计划迟16～3152us，decision_after至sink
+入口最大23us、sink回调墙钟最大556us；包含抢占/IRQ，不是纯CPU/WCET或误差保证。
+本地完整帧→消费60ms组56.972～64.564ms、20ms组17.823～26.460ms；这不是源生成→
+消费端到端时延。没有新增逻辑分析仪测量/两板物理时钟误差界，不判E2E或100/30ms
+目标通过。观测自身对Host时序的扰动没有OFF交替对照，本轮不能归因缓存或观测开销。
+
+### 证据、复现与未完成项
+
+artifacts/ws63-audio/zero-trace-hardware-evidence-20261107-r1/：
+- summary.json保存所有189条完整链、每端scope/缺失代次、方向账、wire单因素和失败边界；
+- per-zero.csv逐条导出序号、计划/决策/sink时刻、匹配缓存、native/Host/formal/late及候选；
+- index.json/verification.json为677/677文件完整性验证，不是实验质量PASS。
+每轮control-zero-attribution-b{60,20}-g{305,301}-20261107-r{1,2}/independent-r1
+保留selected UART、SHA、failure-review、零/参数/缓存/生命周期独立结果。原raw UART、
+reset、flash、构建和所有原FAIL不变；r1预检失败、两次解析修复、失败测试及续测日志
+也归档。临时波次编排/分析脚本随artifact冻结，正式组件/配置/观察工具已在Git。
+
+C/H/CMake每份308输入匹配595c775c实现及c336ad5a组件树。构建manifest的base426d0a4b
+带工作区修改，不能仅用base标识固件；必须用保留source SHA与签名镜像哈希。四个
+ON固件签名哈希见上表，未重建或改动其媒体策略。工具修复bb359592、70d4657d及
+测试描述纠正c336ad5a；最新相关配置/零/参数/缓存/启停Python集成118/118通过。
+
+复现一轮（变量均指上述已冻结路径，烧录/复位仅在已授权两设备安全边界执行）：
+```sh
+python3 tools/ws63_audio/build_audio.py --help
+# configs/README.md给出pcm-secure1440-timed.json zero60/zero20构建入口。
+# 用serial_flash.py分别安装相应node1/node2镜像，保留metadata和SHA后运行：
+python3 tools/ws63_audio/control_campaign.py UNIQUE_NAME --node1-build G_BUILD --node2-build T_BUILD --client-serial G_SERIAL --seconds 60 --full-window
+python3 tools/ws63_audio/zero_trace_evidence.py G_SELECTED T_SELECTED --g-build G_BUILD --t-build T_BUILD > NEW_ZERO_REPORT.json
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/zero-trace-hardware-evidence-20261107-r1/index.json
+```
+SELECTED为按campaign.reset_offsets选出的单boot PCM UART，不直接拼接重启前后数据。
+无需重新烧录即可重放已保存UART；溢出轮zero工具应exit1，不能为了使命令成功改判据。
+
+本轮确认固定容量溢出确实不阻塞媒体并明确失败，但没有完成全部220次的逐帧覆盖或
+全因果归因。31缺行、171条已保存UNKNOWN、7条仅候选和75条候选不可用分别保留；候选字段
+与机制分类交叉，不能相加。
+后续若要完整覆盖，须单独预算元数据容量、索引/复制开销及非阻塞出口，并重新对照；
+不能增加PCM池、credit/播放缓存或放宽门槛掩盖。此观测支线不成为协议主线长期前置。
+持续PCM、安全/软件恢复/普通SLE完整回归、正常AUTO更新及M0～M5长测、校准时延
+仍未完成，goal保持ACTIVE，不以本次记录或计数闭合关闭。
