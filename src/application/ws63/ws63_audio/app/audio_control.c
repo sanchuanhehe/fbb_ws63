@@ -592,12 +592,45 @@ static __attribute__((noinline)) void child_crypto_report(void)
         cr,co.generation,co.epoch,co.cache_installs,co.cache_hits,co.cache_misses,co.cache_rejected,co.cache_clears);
 #endif
 }
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+static __attribute__((noinline)) audio_result auth_budget_poll(void)
+{
+    WS63_HOST_STAGE(WS63_STAGE_AUTH);
+    (void)ws63_parent_auth_budget_phase(&parent_auth,stage);
+    return ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+}
+static __attribute__((noinline)) void auth_budget_report(void)
+{
+    /* Cold owner workspace, never a full statistics object on the Host stack. */
+    static ws63_auth_budget snapshot;
+    audio_result r=ws63_parent_auth_budget_read(&parent_auth,&snapshot);
+    if(r!=AUDIO_OK) {
+        osal_printk("[AUDIOCTRL] AUTH_BUDGET_UNAVAILABLE version=1 parent=%u result=%d irq=0\r\n",parent_auth.generation,r);
+        return;
+    }
+    const ws63_auth_budget *b=&snapshot;
+    osal_printk("[AUDIOCTRL] AUTH_BUDGET version=1 parent=%u attempts=%u valid=%u invalid=%u reentered=%u confirmed=%u waiting=%u other=%u media_valid=%u saturated=%u inner_max_us=%llu outer_max_us=%llu outer_call=%u b0=%u b1=%u b2=%u b3=%u b4=%u b5=%u b6=%u b7=%u full_call_clock_reads=8 scope=parent-lifetime-phase8-confirmed-observed-IRQ-intervals irq=0\r\n",
+        parent_auth.generation,b->attempts,b->valid,b->invalid,b->reentered,b->confirmed,b->waiting,b->other,
+        b->media_valid,b->saturated,(unsigned long long)b->inner_max_us,(unsigned long long)b->outer_max_us,b->outer_serial,
+        b->bins[0],b->bins[1],b->bins[2],b->bins[3],b->bins[4],b->bins[5],b->bins[6],b->bins[7]);
+    for(unsigned kind=0;kind<2;kind++) {
+        const ws63_auth_budget_record *v=kind?&b->maximum:&b->last;
+        osal_printk("[AUDIOCTRL] AUTH_BUDGET_SAMPLE version=1 parent=%u kind=%u call=%u phase=%u before=%u after=%u result=%d mask=%u invalid=%u t0=%llu t1=%llu t2=%llu t3=%llu t4=%llu t5=%llu t6=%llu t7=%llu scope=selected-local-call-sites-not-pure-CPU irq=0\r\n",
+            parent_auth.generation,kind,v->call,v->phase,v->before,v->after,v->result,v->mask,v->invalid,
+            (unsigned long long)v->t[0],(unsigned long long)v->t[1],(unsigned long long)v->t[2],(unsigned long long)v->t[3],
+            (unsigned long long)v->t[4],(unsigned long long)v->t[5],(unsigned long long)v->t[6],(unsigned long long)v->t[7]);
+    }
+}
+#endif
 static audio_result parent_auth_retired(void)
 {
     if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
     audio_result r=ws63_parent_auth_retire(&parent_auth);
     if(r==AUDIO_OK && !parent_auth_reported) {
         parent_auth_reported=1;
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+        auth_budget_report();
+#endif
         child_crypto_report();
         static ws63_native_sm_timer_stats st;ws63_native_sm_timer_get_stats(&st);
         osal_printk("[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=%u created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u freed=%u owner=%ld scope=owned-SM-timers-not-full-generation irq=0\r\n",
@@ -1138,8 +1171,12 @@ void ws63_audio_control_poll(void *unused)
     osal_irq_restore(k);
 #ifdef WS63_AUDIO_PCM_SECURE
     if(parent_auth.state==WS63_AUTH_CONFIRMED && stage>0 && stage<9 && connected) {
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+        audio_result auth=auth_budget_poll();
+#else
         WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+#endif
         if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY)fail("pcm_parent_security",(unsigned)auth);
     }
 #endif
@@ -1568,8 +1605,12 @@ void ws63_audio_control_poll(void *unused)
         stage=9;
 #ifdef WS63_AUDIO_PARENT_AUTH
     } else if(stage==11) {
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+        audio_result auth=auth_budget_poll();
+#else
         WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+#endif
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_complete",(unsigned)auth);return; }
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_READY generation=%u acb=%u algorithm=%u key_seen=%u iv_seen=%u sealed=%u scope=native-input-not-ISO irq=0\r\n",
@@ -1587,8 +1628,12 @@ void ws63_audio_control_poll(void *unused)
     } else if(stage==12 || stage==13) {
         /* Do not count a borrowed read callback as verified protected traffic:
          * recheck exact live parent security before issuing AND accepting it. */
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+        audio_result auth=auth_budget_poll();
+#else
         WS63_HOST_STAGE(WS63_STAGE_AUTH);
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+#endif
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_traffic_state",(unsigned)auth);return; }
         audio_result read=stage==12?audio_service_properties_recheck_begin(client_id,conn,generation,0x101a,uapi_tcxo_get_us()):

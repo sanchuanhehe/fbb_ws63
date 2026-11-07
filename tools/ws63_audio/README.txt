@@ -4103,3 +4103,21 @@ Pending RX tail ownership follow-up:
   remain in CYCLE_PENDING_RX (accepted requests, not timer IRQ/reprogram count).
   See start-completion-hold.md and pending-tail-evidence-20261107-r1 for frozen
   old-policy/ELF rejection, test-fixture failure and current software evidence.
+
+AUTH execution budget (isolated observer, not a timing/safety capability):
+  Add --pcm-auth-budget to an existing --pcm-secure build_audio command. It
+  preserves normal AUTH/r1/deadline/PCM/queue policy; no START hold is required.
+  Uses existing Python/SDK/toolchain dependencies; build/model/analysis do not
+  flash or reset. Existing serial_flash/control_campaign remain the explicit
+  device-changing tools. Paired manifests must match pcm_auth_budget_version.
+  Reports two cold selected records and parent-lifetime confirmed-phase8 bins;
+  phase8 also includes setup/cleanup. Eight new clock reads and observer effects
+  are not certified WCET. t7 is after restore, BEFORE accounting, not function
+  return. Max outer may belong to a different recorded call than max interior.
+  Read-only analysis, using one selected boot from existing epoch tooling:
+    python3 tools/ws63_audio/auth_budget_evidence.py SELECTED_UART --build BUILD --parent N
+  Outputs JSON consistency, selected stage intervals and timing_complete;
+  none is PCM/RF/E2E/full acceptance. No device writes. Invalid observations stay
+  unavailable. Formal tests: PYTHONPATH=tools/ws63_audio python3 -m unittest
+  test_auth_budget_evidence test_parent_auth_evidence test_crypto_identity_evidence
+  test_control_due_evidence. Evidence and limits: docs/ws63_audio/auth-execution-budget.md.

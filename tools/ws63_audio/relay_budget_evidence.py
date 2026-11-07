@@ -525,13 +525,14 @@ def control_due_observation(data,stream):
         records=found,errors=errors,observation_pass=not errors,exercised=any(r['runs'] for r in found),full_acceptance=False)
 
 
-def linked_control_due(assembly,build):
+def linked_control_due(assembly,build,auth_budget=False):
+    if type(auth_budget) is not bool:raise ValueError('typed AUTH budget link selection required')
     from kernel_context_evidence import image_layout,selected_functions
-    names=('ws63_audio_control_poll','audio_pcm_endpoint_service_control','endpoint_due_pass')
+    names=('ws63_audio_control_poll','audio_pcm_endpoint_service_control','endpoint_due_pass')+ (('auth_budget_poll',) if auth_budget else ())
     selected=selected_functions(image_layout(build),assembly,names)
     c={n:selected[n]['instructions'] for n in names};worker=c['ws63_audio_control_poll']
     points,outlined=logical_tail_sites(worker,'audio_pcm_endpoint_service_control')
-    llcp=_sites(worker,'ws63_native_llcp_poll');auth,auth_outlined=logical_tail_sites(worker,'ws63_parent_auth_poll')
+    llcp=_sites(worker,'ws63_native_llcp_poll');auth,auth_outlined=logical_tail_sites(worker,'auth_budget_poll' if auth_budget else 'ws63_parent_auth_poll')
     prefix_auth=[a for a in auth if len(points)==2 and _reachable(worker,a,points[1],set(points[:1]))]
     # All sources retain their actual per-call guards. This checks selected
     # boundary reachability, not complete state/data flow or a timing bound.
@@ -545,6 +546,8 @@ def linked_control_due(assembly,build):
         guarded_session_and_core=bool(_sites(c[names[2]],'audio_service_session_channel_poll_due') and _sites(c[names[2]],'audio_ws63_host_poll')),
         wrapper_no_source_or_rearm=not any(re.search(r'<[^>]*(?:generate|source_mark|deadline_at|deadline_cancel|arm_stream_deadline|transmit|alloc|printk|notify)[^>]*>',a)
             for _,_,a in c[names[1]]))
+    if auth_budget:
+        checks['observed_auth_calls_original']=bool(_sites(c['auth_budget_poll'],'ws63_parent_auth_poll') and _sites(c['auth_budget_poll'],'ws63_parent_auth_budget_phase') and _sites(c['auth_budget_poll'],'uapi_tcxo_get_us'))
     if not all(checks.values()):raise ValueError('control due link witness failed: '+repr(checks))
     return dict(scope='selected actual FUNC/CFG call edges, not complete state/data flow, ROM/IRQ/WCET or RF proof',checks=checks,
         points=points,arguments=arguments,parent_auth=prefix_auth,parent_auth_outlines=auth_outlined,outlines=outlined,full_acceptance=False)

@@ -155,7 +155,8 @@ def linked_security_queue(nm, disassembly):
             'checks': checks, 'full_acceptance': False}
 
 
-def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False):
+def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False, auth_budget=False):
+    if type(auth_budget) is not bool:raise ValueError('typed AUTH budget link selection required')
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),
         'host_requests_pairing': ('ws63_audio_control_poll', 'ws63_parent_auth_begin'),
@@ -170,6 +171,10 @@ def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=Fa
         'retired_native_record': ('ws63_parent_auth_retire', 'gle_dm_secu_link_find_by_handle'),
         'retired_notifications': ('parent_auth_queues', 'ws63_native_connection_quiescent'),
     }
+    if auth_budget:
+        edges['host_waits_completion']=('ws63_audio_control_poll','auth_budget_poll')
+        edges['observer_preserves_actual_auth']=('auth_budget_poll','ws63_parent_auth_poll')
+        edges['observer_labels_only_phase']=('auth_budget_poll','ws63_parent_auth_budget_phase')
     if before_media:
         edges['host_arms_identity']=('ws63_audio_control_poll','ws63_parent_auth_arm_before_media')
         edges.update({
@@ -414,22 +419,28 @@ def linked_identity_cache(assembly,build):
         selected=selected,environment_edge=env_edge,checks=checks,full_acceptance=False)
 
 
-def crypto_env_edge(assembly,layout,symbols,map_text,live,target):
-    """One pinned 4B SDK ROM-callback veneer, bounds supplied by the map for a zero-size ELF FUNC."""
+def rom_callback_edge(assembly,layout,symbols,map_text,live,target,callee,veneer,address):
+    """Pinned4B executable zero-size FUNC veneer, bounded by its actual map input."""
     from wake_budget_evidence import _sites,_body
-    if _sites(live,'evt_task_comm_env_get'):
+    if _sites(live,callee):
         return dict(pass_=True,direct=True,scope='actual caller to selected getter FUNC')
-    name='__wrap_evt_task_comm_env_get';checks={}
+    name=veneer;checks={}
     syms=[p for line in symbols.splitlines() if len(p:=line.split())>=8 and p[7]==name]
     matches=[s for s in layout['sections'] if len(syms)==1 and s['index']==syms[0][6] and
-        'AX' in s['flags'] and s['address']<=0x14cc88 and 0x14cc8c<=s['address']+s['size']]
+        'AX' in s['flags'] and s['address']<=address and (address+4)<=s['address']+s['size']]
     checks['actual_executable_zero_size_FUNC_symbol']=bool(len(syms)==1 and syms[0][3]=='FUNC' and
-        int(syms[0][1],16)==0x14cc88 and int(syms[0][2])==0 and len(matches)==1)
-    checks['map_input_bounds4']=bool(re.search(r'^ \.evt_task_comm_env_get\.romcall\.text\n\s+0x0*14cc88\s+0x4\s+[^\n]*librom_callback\.a\(rom_callback\.S\.obj\)',map_text,re.M))
+        int(syms[0][1],16)==address and int(syms[0][2])==0 and len(matches)==1)
+    checks['map_input_bounds4']=bool(re.search(r'^ \.'+re.escape(callee)+r'\.romcall\.text\n\s+0x0*'+format(address,'x')+r'\s+0x4\s+[^\n]*librom_callback\.a\(rom_callback\.S\.obj\)',map_text,re.M))
     try:code=_body(assembly,name)
     except ValueError:code=[]
-    checks['one_tail_to_selected_getter']=bool(len(code)==1 and code[0][0]==0x14cc88 and
-        code[0][1] in ('j','j16','tail') and re.fullmatch(format(target['address'],'x')+r' <evt_task_comm_env_get>',code[0][2]))
+    checks['one_tail_to_selected_getter']=bool(len(code)==1 and code[0][0]==address and
+        code[0][1] in ('j','j16','tail') and re.fullmatch(format(target['address'],'x')+r' <'+re.escape(callee)+r'>',code[0][2]))
     checks['caller_reaches_veneer']=bool(_sites(live,name))
     return dict(pass_=all(checks.values()),direct=False,checks=checks,instructions=code,
         scope='selected call to pinned zero-size FUNC/executable4B SDK veneer to real ELF getter FUNC; no arbitrary data-heading or ROM-dump inference')
+
+
+def crypto_env_edge(assembly,layout,symbols,map_text,live,target):
+    """Existing pinned getter ABI, through the shared strict veneer checker."""
+    return rom_callback_edge(assembly,layout,symbols,map_text,live,target,
+        'evt_task_comm_env_get','__wrap_evt_task_comm_env_get',0x14cc88)

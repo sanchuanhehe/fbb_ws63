@@ -213,6 +213,26 @@ class AuthEvidence(unittest.TestCase):
                          (b'elapsed_us=1000 ', b'elapsed_us=1000junk ')):
             self.assertFalse(observe_parent_auth(GOOD.replace(old, new), 1)['pass'])
 
+    def test_observer_selection_preserves_the_actual_parent_auth_call(self):
+        edges=[('ws63_audio_control_poll','ws63_parent_auth_arm'),('ws63_audio_control_poll','ws63_parent_auth_begin'),
+            ('ws63_audio_control_poll','auth_budget_poll'),('ws63_parent_auth_begin','sle_pair_remote_device'),
+            ('authenticated','ws63_parent_auth_notify'),('paired','ws63_parent_auth_pair_notify'),
+            ('ws63_parent_auth_begin','audio_service_session_media_quiescent'),('parent_auth_observe','ws63_native_llcp_parent'),
+            ('parent_auth_observe','gle_sm_link_is_authenticated'),('parent_auth_observe','gle_sm_link_is_encrypted'),
+            ('ws63_parent_auth_retire','gle_dm_secu_link_find_by_handle'),('parent_auth_queues','ws63_native_connection_quiescent'),
+            ('auth_budget_poll','ws63_parent_auth_poll'),('auth_budget_poll','ws63_parent_auth_budget_phase')]
+        callers={}
+        for caller,callee in edges:callers.setdefault(caller,[]).append(callee)
+        def asm(changes=None):
+            table={k:list(v) for k,v in callers.items()}
+            if changes:table.update(changes)
+            return ''.join(f'{4096+i*128:08x} <{caller}>:\n'+''.join(f'  {4096+i*128+j*4:x}: 000000ef jal ra,8000 <{callee}>\n' for j,callee in enumerate(callees))+'\n' for i,(caller,callees) in enumerate(table.items()))
+        self.assertTrue(all(linked_auth(asm(),auth_budget=True)['checks'].values()))
+        for code,mode in ((asm(),False),(asm({'auth_budget_poll':['ws63_parent_auth_budget_phase']}),True),
+                          (asm({'auth_budget_poll':['ws63_parent_auth_poll']}),True)):
+            with self.assertRaises(RuntimeError):linked_auth(code,auth_budget=mode)
+        with self.assertRaises(ValueError):linked_auth(asm(),auth_budget=1)
+
     def test_missing_link_edges_rejected(self):
         with self.assertRaises(RuntimeError): linked_auth('00001000 <ws63_parent_auth_begin>:\n ret\n')
 

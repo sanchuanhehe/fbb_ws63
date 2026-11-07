@@ -7,6 +7,9 @@
 #include "audio_service_session.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+#include "tcxo.h"
+#endif
 
 /* Pinned libbth_gle: find_by_handle follows security-record+88 -> Host+18,
  * the SAME native ACB verified by the LLCP binding, not the SDK conn_id.
@@ -18,6 +21,68 @@ extern void *gle_dm_secu_link_find_by_handle(uint16_t);
 
 static int context(const ws63_parent_auth *a)
 { return a && !osal_in_interrupt() && a->task==osal_get_current_tid(); }
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+static __attribute__((noinline)) void auth_budget_stamp(ws63_auth_budget_record *s,unsigned n)
+{
+    if(!s)return;
+    s->t[n]=uapi_tcxo_get_us();s->mask|=(uint8_t)(1u<<n);
+}
+static __attribute__((noinline)) ws63_auth_budget_record *auth_budget_begin(ws63_parent_auth *a)
+{
+    ws63_auth_budget *b=&a->budget;
+    if(b->attempts==UINT32_MAX){b->saturated=1;return NULL;}
+    ++b->attempts;
+    if(b->active){++b->reentered;return NULL;}
+    b->active=1;memset(&b->last,0,sizeof(b->last));b->last.call=b->attempts;b->last.phase=b->phase;
+    auth_budget_stamp(&b->last,0);return &b->last;
+}
+static __attribute__((noinline)) void auth_budget_end(ws63_parent_auth *a,ws63_auth_budget_record *s)
+{
+    if(!s)return;
+    auth_budget_stamp(s,7);
+    ws63_auth_budget *b=&a->budget;uint64_t previous=0;
+    if((s->mask&0xc7u)!=0xc7u)s->invalid|=16u;
+    for(unsigned i=0;i<8;i++)if(s->mask&(1u<<i)) {
+        if(!s->t[i])s->invalid|=1u;
+        if(previous>s->t[i])s->invalid|=2u;
+        previous=s->t[i];
+    }
+    if(s->t[0]<b->last_return_us)s->invalid|=4u;
+    if(s->call!=b->attempts)s->invalid|=8u;
+    if(s->before==WS63_AUTH_CONFIRMED)++b->confirmed;
+    else if(s->before==WS63_AUTH_WAITING)++b->waiting;
+    else ++b->other;
+    if(s->invalid)++b->invalid;
+    else {
+        ++b->valid;
+        if(s->phase==8 && s->before==WS63_AUTH_CONFIRMED) {
+            ++b->media_valid;
+            uint64_t inner=s->t[6]-s->t[1],outer=s->t[7]-s->t[0];
+            unsigned bin=inner<100?0:inner<250?1:inner<500?2:inner<1000?3:
+                inner<2000?4:inner<4000?5:inner<8000?6:7;
+            ++b->bins[bin];
+            if(!b->maximum.call || inner>b->inner_max_us){b->inner_max_us=inner;b->maximum=*s;}
+            if(!b->outer_serial || outer>b->outer_max_us){b->outer_max_us=outer;b->outer_serial=s->call;}
+        }
+    }
+    if(s->t[7]>b->last_return_us)b->last_return_us=s->t[7];
+    b->active=0;
+}
+audio_result ws63_parent_auth_budget_phase(ws63_parent_auth *a,unsigned phase)
+{
+    if(!context(a))return AUDIO_E_CONTEXT;
+    if(phase>99)return AUDIO_E_ARGUMENT;
+    if(a->budget.active)return AUDIO_E_BUSY;
+    a->budget.phase=phase;return AUDIO_OK;
+}
+audio_result ws63_parent_auth_budget_read(const ws63_parent_auth *a,ws63_auth_budget *out)
+{
+    if(!a || !out)return AUDIO_E_ARGUMENT;
+    if(!context(a))return AUDIO_E_CONTEXT;
+    if(a->budget.active)return AUDIO_E_BUSY;
+    *out=a->budget;return AUDIO_OK;
+}
+#endif
 static audio_result fail(ws63_parent_auth *a,audio_result r)
 {
     if(!a->fault)a->fault=r;
@@ -139,7 +204,16 @@ void ws63_parent_auth_pair_notify(ws63_parent_auth *a,uint16_t conn,const sle_ad
 audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
 {
     if(!context(a))return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+    ws63_auth_budget_record *sample=auth_budget_begin(a);
+#define AUTH_STAMP(n) auth_budget_stamp(sample,n)
+#else
+#define AUTH_STAMP(n) ((void)0)
+#endif
     unsigned k=osal_irq_lock();audio_result r=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+    AUTH_STAMP(1);if(sample)sample->before=(uint8_t)a->state;
+#endif
     if(a->state==WS63_AUTH_FAILED)r=a->fault;
     else if(a->state!=WS63_AUTH_WAITING && a->state!=WS63_AUTH_CONFIRMED)r=AUDIO_E_STATE;
     else if(a->issuing)r=AUDIO_E_BUSY;
@@ -149,13 +223,15 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
     else if(!ws63_native_llcp_parent_alive(a->acb,a->generation))r=fail(a,AUDIO_E_STATE);
     else if(a->state==WS63_AUTH_WAITING && now>=a->deadline_us)r=fail(a,AUDIO_E_TIMEOUT);
     else if((a->auth_seen || a->initial_authenticated) && a->pair_seen) {
+        AUTH_STAMP(2);
         r=parent_auth_queues(a->acb);
-        if(r==AUDIO_OK)r=parent_auth_observe(a);
+        AUTH_STAMP(3);
+        if(r==AUDIO_OK){r=parent_auth_observe(a);AUTH_STAMP(4);}
         if(r==AUDIO_OK && (!a->authenticated || !a->encrypted || (a->protection&0x0300u)!=0x0300u)) {
             if(a->state==WS63_AUTH_CONFIRMED)r=fail(a,AUDIO_E_SECURITY);
             else r=AUDIO_E_BUSY;
         }
-        if(r==AUDIO_OK)r=ws63_parent_crypto_seal(&a->material);
+        if(r==AUDIO_OK){r=ws63_parent_crypto_seal(&a->material);AUTH_STAMP(5);}
         if(r==AUDIO_OK) {
             if(!a->completed_us)a->completed_us=now;
             a->state=WS63_AUTH_CONFIRMED;
@@ -164,7 +240,18 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
         /* Unrelated queued work is BUSY, not evidence of security loss. */
     }
     if(now>=a->last_us)a->last_us=now;
-    osal_irq_restore(k);return r;
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+    if(sample) {
+        if(!(sample->mask&4u))AUTH_STAMP(2);
+        sample->after=(uint8_t)a->state;sample->result=r;AUTH_STAMP(6);
+    }
+#endif
+    osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_AUTH_BUDGET
+    auth_budget_end(a,sample);
+#endif
+#undef AUTH_STAMP
+    return r;
 }
 audio_result ws63_parent_auth_cancel(ws63_parent_auth *a)
 {

@@ -72,6 +72,26 @@ class ControlDueEvidence(unittest.TestCase):
             bad={n:list(v) for n,v in code.items()};bad[name]=mutate(bad[name])
             with self.assertRaises(ValueError):audit(bad)
 
+    def test_observed_auth_wrapper_requires_actual_original_flow(self):
+        code={'ws63_audio_control_poll':[(10,'jal','ra,100 <ws63_native_llcp_poll>'),
+            (18,'li','a0,0'),(20,'jal','ra,200 <audio_pcm_endpoint_service_control>'),
+            (30,'jal','ra,700 <auth_budget_poll>'),(38,'li','a0,1'),
+            (40,'jal','ra,200 <audio_pcm_endpoint_service_control>'),(50,'ret','')],
+            'audio_pcm_endpoint_service_control':[(200,'jal','ra,400 <endpoint_due_pass>')],
+            'endpoint_due_pass':[(400,'jal','ra,500 <audio_service_session_channel_poll_due>'),(410,'jal','ra,600 <audio_ws63_host_poll>')],
+            'auth_budget_poll':[(700,'jal','ra,800 <ws63_parent_auth_budget_phase>'),
+                (710,'jal','ra,810 <uapi_tcxo_get_us>'),(720,'j','820 <ws63_parent_auth_poll>')]}
+        def audit(c,enabled=True):
+            with patch('kernel_context_evidence.image_layout',return_value={}),patch(
+                'kernel_context_evidence.selected_functions',return_value={n:dict(instructions=v) for n,v in c.items()}):
+                return linked_control_due('',None,auth_budget=enabled)
+        self.assertTrue(all(audit(code)['checks'].values()))
+        for drop in (700,710,720):
+            bad={n:list(v) for n,v in code.items()};bad['auth_budget_poll']=[v for v in bad['auth_budget_poll'] if v[0]!=drop]
+            with self.assertRaises(ValueError):audit(bad)
+        with self.assertRaises(ValueError):audit(code,False)
+        with self.assertRaises(ValueError):linked_control_due('',None,auth_budget=1)
+
     def test_shared_auth_tail_is_joined_at_caller_not_tail_address(self):
         code={'ws63_audio_control_poll':[(10,'jal','ra,100 <ws63_native_llcp_poll>'),
             (18,'li','a0,0'),(20,'jal','ra,200 <audio_pcm_endpoint_service_control>'),(30,'jal','ra,64 <ws63_audio_control_poll+0x50>'),

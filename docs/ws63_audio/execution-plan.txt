@@ -2625,3 +2625,10 @@ ref123→124，同instant coarse53112/fine120→121，构造前通过、clock/le
 crypto_consumed1/scheduled0，禁止同身份重试正确。1us变化机制仍UNKNOWN，不放宽
 精确guard。证据auth-guard-review-20261107-r1（14/14）；接下来测AUTH IRQ包围区间
 与原子调用阶段，详auth-execution-budget.md，完整goal仍ACTIVE。
+
+AUTH_BUDGET version1隔离观测：每父owner last/max两条固定记录，t0..t7包围原IRQ API和
+guards/queues/observe/seal，区间不等于纯CPU/完整函数或WCET。真实安全结果/控制顺序不改，
+坏观察钟不转业务失败。模型342/343、工具230、两SDK r3及17专项审计通过；r1/r2真实
+编译器outline/原直接边拒绝保留，现按显式wrapper真实边与4B veneer/ELF/map核实。
+SRAM增加528B，OPEN2752B非峰值，Host8KiB不变。详auth-execution-budget.md；新硬件
+尚未测试，下一两映射正常PCM（无25ms hold）再据证据优化，不把实测最大当H上界。

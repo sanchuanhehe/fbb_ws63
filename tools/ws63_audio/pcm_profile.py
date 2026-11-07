@@ -9,7 +9,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
                        for n in (1,2,3)})
 
 
-COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version')
+COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version')
 def coordinator_revisions(manifest):
     """Copy exact typed build values to capture inputs; never infer from UART."""
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS},
@@ -163,6 +163,8 @@ def campaign_profile(expected,peer_reset=False):
     if any(b.get('pcm_start_budget_version',0) and (b.get('pcm_timed_restart_version')!=1 or
             b.get('pcm_start_commit_version')!=1) for b in expected.values()):
         raise ValueError('START budget requires explicit timed restart and verified commit revision')
+    if any(b.get('pcm_auth_budget_version',0) and not (b.get('pcm_secure_experiment') is True) for b in expected.values()):
+        raise ValueError('AUTH budget requires the real secure PCM path')
     held=list(expected.values())
     if not any(b.get('pcm_start_hold_version',0) for b in held) and any(b.get('pcm_start_hold_node') is not None or b.get('pcm_start_hold_us',0)!=0 or b.get('pcm_start_hold_effective_us',0)!=0 for b in held):
         raise ValueError('hold settings require explicit revision')
