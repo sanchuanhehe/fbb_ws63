@@ -200,3 +200,81 @@ abi-secure-rx-layout-20261103-r1/evt_task_gle_iob.c.obj，对象SHA256为
 构建、命令、source/ELF/map/固件、当前库对象匹配、运行期反例及参数配方核对将冻结于
 labels-current-evidence-20261107-r1，提交收据关联本说明/配置版本。硬件core-scan实验
 仍按原ON/OFF/ON顺序完成；未将新标签候选混入对照。完整goal和M0～M5继续ACTIVE。
+
+## 2026-11-07 运行期标签事务接续：独立期限、推进及结果所有者
+
+接续622a0d80，开始前确认六轮实验均终止，未打断构建/设备；原21项无关改动保留。
+上述runtime RED及旧OPEN-only镜像不删除。本阶段修复真实service集成，不重建
+时隙计算器，也不改变r1、条件2ms、60ms缓存、播放时间轴、PCM或无线参数。
+
+| 过程 | 接受/推进及期限 | 终态和所有权 |
+|---|---|---|
+| OPEN标签门控 | 原work的绝对2s期限；`parameter_gate`调用同一progress | 匹配响应、ACK、native quiet及最终预检后才完成OPEN |
+| G运行期定义 | `ws63_service_channel_parameters_request`校验parent generation/current ISO epoch；接受时固定now+2s，正常ready poll在PCM处理后推进 | take按parent+procedure sequence取一次有值结果；单个未读本地回执阻止新本地请求，不增加队列 |
+| T运行期REQ/相同标签重放 | event接受时固定新now+2s；active重复不延长；正常ready poll驱动真实RSP | core take由service自动消费，不依赖应用读结果；不能以poll OK代替响应、ACK及quiet |
+| STOP/RELEASE/abort/父断开 | 先禁止新事务；取消已接受过程；原始deadline不被新媒体work覆盖 | 未发布可安全取消；已发布保留引用直到native quiet，按既有保守策略要求父清理。STOP此时可能失败，不能先报告成功 |
+
+`parameter_send/validate`均改用当前labels owner的绝对期限；不再用最近的媒体work期限。
+验证仍复核同步、安全、父连接、完整plan和时间，没有移除建链前必要检查。G提交接口
+只接受请求，不直接发送、不在调用者栈里建plan；同一Host任务、busy防重入、无堆/新任务/
+新PCM池。回执含generation、ISO epoch、procedure sequence、tag、result及本过程accepted；
+accepted同时要求result OK，历史标签仍valid不能把本轮取消说成成功。回执无native指针，
+需保留时复制，解绑前调用者应先取走所需结果。失败/拒绝的逐类原因仍沿用audio_result。
+
+未发布失败或安全拒绝不必破坏健康PCM。发布后的超时/取消/未知状态保持fail-closed，
+不能靠清配置归还仍借用的控制资源。迟到ACK/RSP不创建新过程；新父代次不能消费旧结果。
+REQ/RSP和实际计数/方向线上编码v1不变；新增manifest
+`iob_parameter_runtime_owner_version=1`，缺字段的旧镜像为0，混合配对在捕获前拒绝。
+`IOB_PARAMETERS_SCOPE version=2`增加origin（1 OPEN、2本地G、3对端T）并将终态和包
+输出分别限制为每父8条，其他过程由固定统计计数；这不是逐帧日志或完整分布。
+拒绝通知也允许无参数载荷，保留reason-only/UNKNOWN入口；它仍不是成功完成。
+
+主机模型`host-labels-runtime-20261107-r2`360/360、大池对应361/361，ASan+UBSan通过。
+新增五组真实service/native-boundary模型：OPEN内期限及旧反例；期限过后T重放/自动排空；
+G异步请求/单回执/错代次/错sequence/重入；无credit至恰好期限和已发布超时；正式分向START
+后的未发布/已发布STOP；T拒绝与无载荷G拒绝。验证响应、ACK和quiet分别不足以伪造终态，
+仅安全退休后可解绑，ISO epoch/wire未被标签接受改写。未宣称模型有无线、加密或真实时间。
+工具78项通过，包含旧profile兼容、新旧runtime revision混用及非整数类型拒绝。
+
+首轮r1保留：357/360，三个新夹具失败（独立T使用了前序G残留报文，及不合法的双端点
+START）。只修正夹具为独立合法提案和正式分向START，旧断言/失败输出保留，不放宽
+协议质量判据。最初fa版本的runtime RED仍保留，不用这次夹具问题掩盖原集成缺陷。
+
+两端SDK和选定静态调用/栈/内存证据在本阶段独立记录；现阶段没有新标签烧录或硬件
+成功。私有G request/take目前是后续正常更新管理者的接入边界，尚未接AUTO策略调用。
+0x25/0x26、约定生效、在途媒体/nonce/时间轴过渡及安装readback仍未完成，不能因
+标签运行期主机模型通过就宣称正常更新、AUTO或M0～M5通过。
+
+### 本阶段构建及独立完整性记录
+
+`build-labels-runtime-node{1,2}-20261107-r1`两SDK串行完成；逐端296份C/H/CMake与
+两个r2模型快照及当前源码相同。签名应用SHA256：
+
+- node1：9a99cda4cc1fde50f1205d31ee66fa25c4ab0a191f046f44a305d94a0392225f。
+- node2：489467c33e389bb0395226b3997cbe8fe687cbb926361101c6c58793d5b4273d。
+
+两端组件SRAM输入162388B/RW162360B，较旧OPEN-only标签候选各+16B，非全机RAM或
+动态/Controller EM；代码/RO230778/230916B，各+518B。共享Host栈仍8KiB；所选OPEN
+路径预约仍2752B，入口机械相加2784B不能覆盖尾调用归还，也不是完整峰值。
+本阶段progress80B/gate32B/validate112B/send32B/event64B为各单函数入口预约。
+七条实际ELF边分别确认正常work、retire、gate→progress，progress→labels poll/take，
+send/quiet→native send/quiescent；间接backend、ROM、IRQ和上下文边界未覆盖为上界。
+
+私有G request/take因尚无正式planner调用者，当前最终ELF被GC；不能用源接口存在或
+主机测试当作当前镜像会自动发起运行期交互。正常ready的被动T推进和OPEN门控实际保留。
+下一步先用当前最小0x23/24控制交互核对两端线上字段、ACK及资源静止，再以独立隔离
+配置接入运行期G请求及结果消费，随后才是0x25/26安装、业务AUTO与时间轴过渡。
+
+源码、r1失败、r2模型、工具日志、两SDK的命令/ELF/map/固件及静态报告冻结于
+`artifacts/ws63-audio/labels-runtime-evidence-20261107-r1/`，2170/2170清单匹配。
+此数字仅表明索引内文件完整性，不是硬件或完整验收。复现仍使用现有工具：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_profile test_control
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/labels-runtime-evidence-20261107-r1/index.json
+```
+
+SDK依照Git内configs/README，选择labels并为两个节点换新输出名，串行构建；实际argv
+在每个driver-command.json。以上只操作本机构建/证据，不烧录或复位。

@@ -1,12 +1,21 @@
 #define WS63_TEST_PARAMETER_LLCP 1
 #include "service_channel_stubs.h"
+#include "audio_ws63_profile.h"
 int osal_printk(const char *format,...) { (void)format;return 0; }
 static uint16_t parameter_opcode;
 static audio_iob_wire parameter_packet;
 static int parameter_pending;
+static ws63_service_channel *reentry_owner;
 audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *w)
 {
     assert(!a && !irq && tid==15);
+    if(reentry_owner) {
+        uint32_t seq=0;ws63_parameter_result receipt;
+        assert(ws63_service_channel_parameters_request(reentry_owner,reentry_owner->generation,
+            reentry_owner->native.epoch,w,&seq)==AUDIO_E_CONTEXT && !seq);
+        assert(ws63_service_channel_parameters_take(reentry_owner,reentry_owner->generation,1,&receipt)==AUDIO_E_CONTEXT);
+        assert(ws63_service_channel_event(reentry_owner,reentry_owner->generation,WS63_LLCP_TX_ACK,op,NULL,AUDIO_OK)==AUDIO_E_CONTEXT);
+    }
     if(send_result)return send_result;
     ++sends;if(op==AUDIO_IOB_ESTABLISH)sent=*w;
     if(op!=AUDIO_IOB_ESTABLISH) {assert(!parameter_pending && (op==0x23 || op==0x24));parameter_pending=1;parameter_packet=*w;parameter_opcode=op;}
@@ -29,7 +38,13 @@ static void start_open(ws63_service_channel *s,audio_as_owner *o,uint8_t role,ui
 {
     parameter_pending=0;observed=retired=0;setup(s,o,role,gen);radio_status.active=1;
     method(o,2,0);
-    if(role)assert(ws63_service_channel_event(s,gen,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+    if(role) {
+        /* Independent T fixture; do not borrow a previous G test's packet. */
+        uint32_t instant=parent.reference.remote_tick+WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*
+            parent.reference.interval_ticks+AUDIO_WS63_INSTANT_PHASE_TICKS;
+        assert(audio_ws63_pcm_proposal(o->ap,0,0x123456,instant,&sent)==AUDIO_OK);
+        assert(ws63_service_channel_event(s,gen,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+    }
     assert(ws63_service_channel_poll(s)==AUDIO_E_BUSY);
     if(!role)assert(ws63_service_channel_event(s,gen,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
     observed=1;assert(ws63_service_channel_poll(s)==AUDIO_E_BUSY && !s->ready && !s->tx_open);
@@ -87,5 +102,178 @@ static void deadline_during_validation(void)
     parent_capture_delay=0;parent_alive=0;retired=1;(void)ws63_service_channel_poll(&s);
     assert(!s.parameters.active && ws63_service_channel_unbind(&s)==AUDIO_OK);
 }
-int main(void)
-{ success();interrupted();deadline_during_validation();puts("Service OPEN waits for actual parameter exchange/retirement: PASS (host only)");return 0; }
+static audio_iob_wire request_raw(const audio_iob_wire *wire,uint8_t tag)
+{
+    audio_iob_wire req=*wire;uint8_t bytes[52];size_t n=0;req.tag=tag;
+    assert(audio_iob_parameters_encode(0x23,&req,bytes,sizeof(bytes),&n)==AUDIO_OK);
+    assert(audio_iob_wire_decode(0x23,bytes,n,&req)==AUDIO_OK);return req;
+}
+static void ack_parameter(ws63_service_channel *s)
+{
+    parameter_pending=0;
+    assert(ws63_service_channel_event(s,s->generation,WS63_LLCP_TX_ACK,parameter_opcode,NULL,AUDIO_OK)==AUDIO_OK);
+}
+static void ready_channel(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_t gen)
+{
+    now=1000;start_open(s,o,role,gen);
+    if(role) {
+        audio_iob_wire req=request_raw(&s->native.wire,3);
+        assert(ws63_service_channel_event(s,gen,WS63_LLCP_RX,0x23,&req,AUDIO_OK)==AUDIO_OK);
+        assert(ws63_service_channel_poll(s)==AUDIO_E_BUSY && parameter_opcode==0x24);
+    } else {
+        audio_iob_wire rsp=convert(0x23,0x24,&parameter_packet);
+        assert(ws63_service_channel_event(s,gen,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+    }
+    ack_parameter(s);
+    assert(ws63_service_channel_poll(s)==AUDIO_OK && s->ready && !s->parameters.active && !s->parameters.finished);
+}
+static void release_channel(ws63_service_channel *s,audio_as_owner *o)
+{
+    method(o,5,0);assert(ws63_service_channel_poll(s)==AUDIO_E_BUSY);
+    retired=1;assert(ws63_service_channel_poll(s)==AUDIO_OK);
+    assert(ws63_service_channel_unbind(s)==AUDIO_OK);
+}
+static void runtime_peer(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,1,91);
+    audio_iob_wire req=request_raw(&s.native.wire,3);
+    /* Exact RED reproducer, then a second procedure AFTER the OPEN deadline. */
+    for(unsigned i=0;i<2;i++) {
+        if(i)now=s.deadline_us+1u;
+        uint64_t began=now;unsigned before=sends;
+        assert(ws63_service_channel_event(&s,91,WS63_LLCP_RX,0x23,&req,AUDIO_OK)==AUDIO_OK && s.parameters.active);
+        uint64_t deadline=s.parameters.deadline_us;
+        assert(deadline==began+2000000u);
+        ++now;
+        assert(ws63_service_channel_event(&s,91,WS63_LLCP_RX,0x23,&req,AUDIO_OK)==AUDIO_OK && s.parameters.deadline_us==deadline);
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending && sends==before+1u);
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.active && sends==before+1u);
+        ack_parameter(&s);
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.parameters.active && !s.parameters.finished && s.ready);
+        assert(!s.parameter_result_pending); /* Passive result cannot block next REQ. */
+    }
+    assert(s.parameters.stats.completed==3 && s.parameters.stats.duplicates==2);
+    release_channel(&s,&o);
+}
+static void runtime_requester(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,92);
+    now=s.deadline_us+100u;audio_iob_wire proposal=s.native.wire;proposal.tag=4;
+    uint32_t seq=0;uint32_t epoch=s.native.epoch;uint64_t began=now;
+    assert(ws63_service_channel_parameters_request(&s,91,epoch,&proposal,&seq)==AUDIO_E_STALE && !seq);
+    assert(ws63_service_channel_parameters_request(&s,92,epoch+1u,&proposal,&seq)==AUDIO_E_STALE && !seq);
+    irq=1;assert(ws63_service_channel_parameters_request(&s,92,epoch,&proposal,&seq)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_service_channel_parameters_request(&s,92,epoch,&proposal,&seq)==AUDIO_OK && seq==2);
+    assert(!parameter_pending && s.parameters.deadline_us==began+2000000u && s.deadline_us<began);
+    ws63_parameter_result receipt={.sequence=999};
+    assert(ws63_service_channel_parameters_take(&s,92,seq,&receipt)==AUDIO_E_BUSY && receipt.sequence==999);
+    reentry_owner=&s;assert(ws63_service_channel_poll(&s)==AUDIO_OK);reentry_owner=NULL;
+    assert(parameter_pending && parameter_opcode==0x23);
+    audio_iob_wire rsp=convert(0x23,0x24,&parameter_packet);
+    /* ACK alone and response alone do not replace quiet. */
+    assert(ws63_service_channel_event(&s,92,WS63_LLCP_TX_ACK,0x23,NULL,AUDIO_OK)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.active);
+    assert(ws63_service_channel_event(&s,92,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.active && !s.parameters.labels[4].valid);
+    parameter_pending=0;
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameter_result_pending && !s.parameters.active);
+    assert(s.native.epoch==epoch && s.native.wire.tag==0); /* No ISO installation. */
+    uint32_t untouched=777;
+    proposal.tag=5;
+    assert(ws63_service_channel_parameters_request(&s,92,epoch,&proposal,&untouched)==AUDIO_E_BUSY && untouched==777);
+    assert(ws63_service_channel_parameters_take(&s,92,seq+1u,&receipt)==AUDIO_E_STALE && receipt.sequence==999);
+    assert(ws63_service_channel_parameters_take(&s,92,seq,&receipt)==AUDIO_OK && receipt.sequence==seq &&
+        receipt.generation==92 && receipt.epoch==epoch && receipt.tag==4 && receipt.accepted && receipt.result==AUDIO_OK);
+    assert(ws63_service_channel_parameters_take(&s,92,seq,&receipt)==AUDIO_E_BUSY);
+    /* Late old response is ignored, and does not create another receipt. */
+    assert(ws63_service_channel_event(&s,92,WS63_LLCP_RX,0x24,&rsp,AUDIO_OK)==AUDIO_OK);
+    assert(!s.parameters.active && !s.parameter_result_pending && !s.fault);
+    release_channel(&s,&o);
+}
+static void runtime_timeout(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,93);
+    now=s.deadline_us+1u;audio_iob_wire proposal=s.native.wire;proposal.tag=4;uint32_t seq;
+    assert(ws63_service_channel_parameters_request(&s,93,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+    uint64_t deadline=s.parameters.deadline_us;send_result=AUDIO_E_NO_CREDIT;
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.parameters.sent && s.parameters.deadline_us==deadline);
+    now=deadline-1u;assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.active);
+    now=deadline;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.parameters.active && s.ready);
+    ws63_parameter_result receipt;
+    assert(ws63_service_channel_parameters_take(&s,93,seq,&receipt)==AUDIO_OK && receipt.result==AUDIO_E_TIMEOUT && !receipt.accepted);
+    assert(!s.needs_parent_close && !s.parameters.poisoned);send_result=AUDIO_OK;
+    proposal.tag=5;
+    assert(ws63_service_channel_parameters_request(&s,93,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.sent);
+    now=s.parameters.deadline_us;
+    assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && s.closing && s.needs_parent_close && s.parameters.active);
+    assert(ws63_service_channel_parameters_take(&s,93,seq,&receipt)==AUDIO_E_BUSY);
+    parent_alive=0;retired=1;(void)ws63_service_channel_poll(&s);
+    assert(s.parameters.active && ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
+    parameter_pending=0;(void)ws63_service_channel_poll(&s);
+    assert(ws63_service_channel_parameters_take(&s,93,seq,&receipt)==AUDIO_OK && receipt.result==AUDIO_E_TIMEOUT && !receipt.accepted);
+    assert(!s.parameters.active && ws63_service_channel_unbind(&s)==AUDIO_OK);
+}
+static void runtime_stop(void)
+{
+    for(unsigned publish=0;publish<2;publish++) {
+        static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,0,94);
+        assert(ws63_service_channel_media(&s,1,&(audio_callbacks){.receive=receive,.sent=sent_pcm})==AUDIO_OK);
+        uint8_t start[3]={3,1,2},answer[6];uint16_t length=sizeof(answer);
+        assert(!audio_as_owner_method(&o,94,17,0,start,3,answer,&length));
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && o.streaming==2);
+        assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK && o.streaming==3);
+        audio_iob_wire proposal=s.native.wire;proposal.tag=4;uint32_t seq;
+        assert(ws63_service_channel_parameters_request(&s,94,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+        if(publish)assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending);
+        method(&o,4,0);
+        (void)ws63_service_channel_poll(&s);
+        ws63_parameter_result receipt;
+        if(publish) {
+            assert(s.parameters.active && s.needs_parent_close && o.inflight && !s.ready);
+            assert(ws63_service_channel_parameters_take(&s,94,seq,&receipt)==AUDIO_E_BUSY);
+            parent_alive=0;retired=1;(void)ws63_service_channel_poll(&s);
+            assert(s.parameters.active && o.inflight);
+            parameter_pending=0;(void)ws63_service_channel_poll(&s);
+            assert(!s.parameters.active && !o.inflight && o.completed_result==AUDIO_E_CANCELLED);
+            assert(ws63_service_channel_parameters_take(&s,94,seq,&receipt)==AUDIO_OK && receipt.result==AUDIO_E_CANCELLED);
+            assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+        } else {
+            assert(!s.parameters.active && !s.needs_parent_close && !o.inflight && o.completed_result==AUDIO_OK);
+            assert(ws63_service_channel_parameters_take(&s,94,seq,&receipt)==AUDIO_OK && receipt.result==AUDIO_E_CANCELLED && !receipt.accepted);
+            release_channel(&s,&o);
+        }
+    }
+}
+static void runtime_reject(void)
+{
+    static ws63_service_channel s;audio_as_owner o;ready_channel(&s,&o,1,95);
+    now=s.deadline_us+1u;audio_iob_wire proposal=s.native.wire;proposal.tag=4;++proposal.first_sdu;
+    audio_iob_wire req=request_raw(&proposal,4);
+    assert(ws63_service_channel_event(&s,95,WS63_LLCP_RX,0x23,&req,AUDIO_OK)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_opcode==3 && parameter_pending && !s.parameters.labels[4].valid);
+    ack_parameter(&s);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.parameters.active && !s.fault && !s.needs_parent_close);
+    release_channel(&s,&o);
+    ready_channel(&s,&o,0,96);proposal=s.native.wire;proposal.tag=4;uint32_t seq;
+    assert(ws63_service_channel_parameters_request(&s,96,s.native.epoch,&proposal,&seq)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending);
+    assert(ws63_service_channel_event(&s,96,WS63_LLCP_PEER_REJECT,0x23,NULL,AUDIO_OK)==AUDIO_OK);
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameters.active);
+    parameter_pending=0;
+    assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.parameter_result_pending && !s.parameters.labels[4].valid);
+    ws63_parameter_result receipt;
+    assert(ws63_service_channel_parameters_take(&s,96,seq,&receipt)==AUDIO_OK && receipt.result==AUDIO_E_UNSUPPORTED && !receipt.accepted);
+    release_channel(&s,&o);
+}
+int main(int argc,char **argv)
+{
+    if(argc==1){success();interrupted();deadline_during_validation();}
+    else if(!strcmp(argv[1],"peer"))runtime_peer();
+    else if(!strcmp(argv[1],"requester"))runtime_requester();
+    else if(!strcmp(argv[1],"timeout"))runtime_timeout();
+    else if(!strcmp(argv[1],"stop"))runtime_stop();
+    else if(!strcmp(argv[1],"reject"))runtime_reject();
+    else assert(0 && "unknown test");
+    puts("Service parameter ownership: PASS (host model only)");return 0;
+}

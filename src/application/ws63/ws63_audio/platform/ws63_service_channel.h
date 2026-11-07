@@ -28,6 +28,12 @@ typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors;
 #endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
 #include "audio_iob_labels.h"
+/* Private Host result, not ISO installation or an application PCM event. */
+typedef struct {
+    uint32_t generation,epoch,sequence;
+    audio_result result;
+    uint8_t tag,accepted;
+} ws63_parameter_result;
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_service_timing.h"
@@ -180,7 +186,8 @@ typedef struct {
     ws63_native_iob_start_plan parameter_plan;
     audio_iob_wire parameter_trial;
     uint32_t parameter_requested_epoch,parameter_completed_epoch;
-    uint8_t parameter_records;
+    ws63_parameter_result parameter_result; /* one locally requested receipt */
+    uint8_t parameter_records,parameter_reports,parameter_origin,parameter_result_pending;
 #endif
     /* Owner-task snapshot immediately before native close resets its counters.
      * Valid only after close succeeds; not a second resource owner. */
@@ -234,6 +241,19 @@ audio_result ws63_service_channel_poll_due(ws63_service_channel *,uint32_t gener
 #endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
 audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);
+#ifdef WS63_AUDIO_IOB_PARAMETERS
+/* Serialized Host-only G requester; canonical actual counts, current ISO epoch.
+ * OK accepts one asynchronous label definition. No send/install occurs here.
+ * Each accepted procedure owns a fresh absolute 2s deadline; retries never
+ * extend it. Normal channel_poll drives it alongside PCM. Take its one receipt
+ * before another local request; passive T requests do not need a result reader.
+ * STOP/RELEASE cancels; published control remains owned until native quiet and
+ * can require parent teardown. Same immutable tag policy as audio_iob_labels. */
+audio_result ws63_service_channel_parameters_request(ws63_service_channel *,uint32_t generation,
+    uint32_t epoch,const audio_iob_wire *,uint32_t *sequence);
+audio_result ws63_service_channel_parameters_take(ws63_service_channel *,uint32_t generation,
+    uint32_t sequence,ws63_parameter_result *);
+#endif
 /* Private backend bridge, not a second public audio API. Install only with no
  * active media/work. Stream generation is supplied by the public audio engine;
  * change it after full STOP before restarting. Callback PCM is borrowed only

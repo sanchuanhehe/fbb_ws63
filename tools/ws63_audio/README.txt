@@ -3410,13 +3410,18 @@ Task-switch timelines for response budgeting (isolated v1)
   Tool reading is offline and does not flash/reset; device commands remain
   serial_flash/control_campaign. See docs/ws63_audio/schedule-response-trace.md.
 
-IOB parameter labels (isolated control exchange, v1)
+IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   Add --iob-parameters to an existing --service-channel build. Default is OFF.
   Build with build_audio.py NEW using the retained driver-command.json argv;
   build both nodes SERIALly. Inputs: current accepted PCM/wire/parent and real
   LLCP RX/ACK. Output: firmware/manifest under artifacts and bounded control-only
   IOB_PARAMETER_PACKET/IOB_PARAMETERS_SCOPE records. Paired campaigns require
-  matching revision1. This prepares immutable parameter labels, NOT 0x25/0x26
+  matching typed exchange/runtime-owner revisions (old missing runtime revision
+  remains0 and cannot mix with1). Runtime peer requests own fresh2s deadlines;
+  normal Host poll advances them after PCM. The private G request/take interface
+  retains one local terminal receipt, with no new task/heap/PCM queue. Passive
+  T completion requires no application result drain. Scope/packet printing is
+  bounded to8 records of each kind per parent. This prepares immutable labels, NOT 0x25/0x26
   update installation, business AUTO, radio airtime success or PCM delivery.
   Cancellation retains control ownership until native quiescence; at most16
   newly defined tags per parent. Dependencies: existing Python3/SDK/compiler;

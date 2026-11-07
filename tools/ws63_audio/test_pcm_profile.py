@@ -239,6 +239,18 @@ class ProfileTest(unittest.TestCase):
         for bad in (False,True,-1,2,None,'1'):
             with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,iob_parameter_exchange_version=bad)})
         with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,iob_parameter_exchange_version=0)})
+
+    def test_runtime_parameter_revision_preserves_old_and_rejects_mixed(self):
+        b=dict(high_pcm_build(),service_channel_audit=True,iob_parameter_exchange_version=1)
+        old=campaign_profile({'g':b,'t':dict(b)})
+        self.assertEqual(old,(10000,1440,False))
+        b['iob_parameter_runtime_owner_version']=1
+        self.assertEqual(campaign_profile({'g':b,'t':dict(b)}),old)
+        for bad in (0,False,True,-1,2,None,'1'):
+            with self.assertRaises(ValueError):
+                campaign_profile({'g':b,'t':dict(b,iob_parameter_runtime_owner_version=bad)})
+        no_labels=dict(b,iob_parameter_exchange_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'g':no_labels,'t':dict(no_labels)})
         with self.assertRaises(ValueError):campaign_profile({'g':b,'t':dict(b,service_channel_audit=False)})
 
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):

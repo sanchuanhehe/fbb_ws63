@@ -267,6 +267,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(parameters)!=2 or any(type(v) is not int or v not in (0,1) for v in parameters) or parameters[0]!=parameters[1] or
         parameters[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit IOB parameter owner requires service channels')
+    runtime_parameters=[b.get('iob_parameter_runtime_owner_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in runtime_parameters) or len(set(runtime_parameters))!=1 or
+        runtime_parameters[0] and parameters[0]!=1):
+        raise ValueError('matching typed runtime IOB owners require label exchange')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
         guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and

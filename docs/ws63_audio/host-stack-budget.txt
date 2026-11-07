@@ -1598,3 +1598,10 @@ phase48B和旧版相同，record0B、getter32B、quiet标量report128B、ledger2
 及credit2、所有占用0和23802正式=23783消费+19STOP取消另账；184B固定字典保留计数
 不等于资源泄漏。无full机器RAM/动态峰值保证。数据/精确源固件与复现见native-rx-events.md
 和rx-status-hardware-evidence-20261107-r1，原总/runtime判据FAIL，goal ACTIVE。
+
+2026-11-07 运行期labels owner（前序622a0d80，详iob-parameter-update.md）：两端
+stack-labels-runtime-node{1,2}-20261107-r1按实际ELF审计，选定OPEN预约2752B不变；
+入口简单合计2784B包含已尾归还的预约，不能直接当同时驻留峰值。progress80/gate32/
+validate112/send32/event64B为单函数预约；间接backend、ROM、IRQ/上下文未完全覆盖。
+组件SRAM输入162388/RW162360B，较旧标签候选+16B，非全机/动态/EM。Host8KiB不变；
+本阶段没有新硬件水位，不把主机模型或选定调用边当所有路径7KiB门槛已通过。

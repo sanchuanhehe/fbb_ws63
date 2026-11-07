@@ -65,13 +65,13 @@ audio_result audio_iob_labels_event(audio_iob_labels *m,uint32_t gen,audio_iob_l
         if(!m->active || !m->sent || m->acked || op!=m->tx_opcode)return AUDIO_E_STALE;
         m->acked=1;++m->stats.acks;return AUDIO_OK;
     }
-    if(!raw)return AUDIO_E_ARGUMENT;
     audio_result r=clock_valid(m,now);if(r!=AUDIO_OK)return r;
     if(event==AUDIO_LABEL_REJECT) {
         if(m->role || !m->active || !m->sent || op!=AUDIO_IOB_PARAMETERS_REQ)return AUDIO_E_STALE;
         m->received=1;m->negative=1;m->result=AUDIO_E_UNSUPPORTED;++m->stats.rejections;return AUDIO_OK;
     }
     if(event!=AUDIO_LABEL_RX)return AUDIO_E_ARGUMENT;
+    if(!raw)return AUDIO_E_ARGUMENT;
     uint8_t bytes[AUDIO_IOB_PARAMETER_BYTES];
     if(m->role && op==AUDIO_IOB_PARAMETERS_REQ) {
         r=canonical(m,op,raw,bytes);if(r!=AUDIO_OK)return r;

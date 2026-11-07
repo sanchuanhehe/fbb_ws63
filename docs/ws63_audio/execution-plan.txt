@@ -2683,3 +2683,14 @@ native队列7191=36门控+3准入迟到+12装配器STOP取消+7140正式；队�
 非全界，本机前沿→消费返回57.999～63.664ms非E2E。证据337/337见core-idle-scan.md。
 当前G305/T301为ON候选正常静止。下一直接修运行期labels owner/期限及正常更新/时间轴，
 保留失败、H/E UNKNOWN、安全SLE恢复长测与完整M0～M5/AUTO目标。
+
+接续622a0d80，运行期labels软件所有者已补齐：OPEN保持原work绝对2s；T在OPEN后
+的新REQ/重放与G私有request各拥有新now+2s期限，重复/credit BUSY不延期。normal ready
+在PCM之后推进，独立本地单回执、被动自动消费；ACK/匹配RSP/quiet分别必需。STOP先
+取消，已发布控制需父清理并等待安全退休，不能清状态假报成功。新版runtime-owner1/
+scope2与旧镜像配对前分开，不改变无线/PCM/r1/2ms/B60ms。模型360/361 ASan+UBSan、
+工具78、两SDK及七条实际ELF边通过；原RED和首轮夹具失败保留。SRAM162388/RW162360，
+较旧标签候选+16B，OPEN选定2752B非全界。证据labels-runtime-evidence-20261107-r1
+2170/2170，详iob-parameter-update.md；私有G API当前无生产调用被GC，不能称AUTO/
+运行切换或真实线上已通过。下一正常两板最小标签交互、运行期G驱动与0x25/26约定
+生效/时间轴/可靠planner预算，安全恢复SLE长测与完整M0～M5保持未完成。

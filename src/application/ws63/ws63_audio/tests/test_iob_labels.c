@@ -80,8 +80,7 @@ static void negative(void)
     assert(audio_iob_labels_event(&t,1,AUDIO_LABEL_RX,0x23,&dg.packet,102,2000)==AUDIO_OK);
     dt.validation=AUDIO_E_UNSUPPORTED;
     assert(audio_iob_labels_poll(&t,103,1)==AUDIO_E_BUSY && dt.opcode==3);
-    audio_iob_wire reason={.reason=14};
-    assert(audio_iob_labels_event(&g,1,AUDIO_LABEL_REJECT,0x23,&reason,104,2000)==AUDIO_OK);
+    assert(audio_iob_labels_event(&g,1,AUDIO_LABEL_REJECT,0x23,NULL,104,2000)==AUDIO_OK);
     assert(audio_iob_labels_poll(&g,105,1)==AUDIO_E_BUSY);
     ack(&g,&dg,106);ack(&t,&dt,107);
     assert(audio_iob_labels_poll(&g,108,1)==AUDIO_OK && audio_iob_labels_poll(&t,108,1)==AUDIO_OK);
