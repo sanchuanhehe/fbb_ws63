@@ -2897,3 +2897,10 @@ Model405/406 and143tools pass; fourSDK/static audits,304matchinginputs; OFF imag
 identical N2observer750. ON SRAM+24B, OPEN2736 unchanged, no complete peak/WCET claim.
 Software3179/3179; next fixed-observerOFF/ON execution comparison. Mainprotocol/SLE/
 safety/recovery/AUTO/longtests remain unfinished; no latency/rootcause closure.
+
+Native-error pair joining is now a read-only option of existinghost_failure_evidence.py,
+not another device/capture script. Validate local CYCLE_NATIVE/child identity, exactnormal
+wire/map and rawsample-to-maskedhistogram counts before equal-eventcandidates; no physical
+simultaneity/channel/per-SDU claim.98tooltests incl6newjoin groups;32retainedpairs replay,
+153/153index, reproduces prior11/13/7/3candidates. No newdevice result/verdict relaxation.
+RX-entry8trial campaign continues unchanged on frozen447218f8images; no C/SDK input edit.

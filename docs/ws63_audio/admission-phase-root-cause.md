@@ -380,3 +380,27 @@ node2 3890b9865d0996182e8a50bf89d360bb5832a498964644be203b4ba21d8c5798。
 当前仅软件候选，尚不声称准入/交付/时延改进。下一步固定观测ON并仅切换入口OFF/ON，
 交替重复和交换物理角色，仍分别报告正式有效/截止/消费、Host准入/派发、底层错误/
 UNKNOWN、STOP/补零及资源；可靠E2E、普通SLE、安全/恢复、AUTO/正常更新和长测仍待做。
+
+## 正式只读工具：双端原生错误身份核查
+
+将临时批次汇总中可复用的逻辑纳入既有host_failure_evidence.py，原单板review行为
+保持；可选--peer-uart/--peer-build，主输入必须G/node1，peer必须T/node2。先核对
+各端完整timed lifecycle/child install、CYCLE_NATIVE的父连接/native ISO epoch和
+实际handle，再核对RX_STATUS完整分布及RX_ERROR前四条。RXepoch和nativeepoch分别
+处理，不要求两端本地代次相同；原始status与status&0xbb3f签名分开，采样签名计数
+不能超过完整分布。两端完整READY wire和map必须相同，方列同event编号候选。
+
+输出明确event回绕/别名未排除、物理同时未证明、逐SDU对应未证明、实际错误信道
+为空。READY map不是错误当组信道；空交集不排除共同原因。UNKNOWN继续由独立SDU
+账目统计，不由描述符或采样条数推导。此工具只读，不烧录/复位，不改原FAIL；具体
+依赖/输入输出/命令见tools/ws63_audio/README.txt。输入清单完整性和来源真实性仍
+另核，不以JSON校验通过代替来源认证。
+
+98项相关工具通过，新增6个pair-join测试组覆盖本地异代次、错native/RX别名、父连接、
+不完整上游、角色/typed版本、重复boot、坏/不等wire/map、样本超分布及空交集/零错误。
+新join测试的上游解析结果为模型；另对32对/64份原始selected UART实际只读重放：
+60/40八轮53错误/36样本/11候选，60/30八轮60/43/13，N1十二轮53/41/7，N2四轮12/12/3，
+均复现既有数目而非新增硬件结果。未修改设备、固件、日志或旧判据。
+证据artifacts/ws63-audio/native-error-pair-replay-20261107-r1/index.json153/153，包含
+逐对JSON/命令、原输入SHA、manifest引用、工具/测试快照及再现driver。实际错误当组
+信道、双向反馈依赖及缺失SDU逐帧对应仍未知，不阻塞入口对照或后续普通SLE/协议工作。

@@ -5,10 +5,16 @@ original owner-v1 reports are retained alongside explicit owner-v2 analysis.
 No flashing, reset, device access, clock conversion or verdict relaxation.
 """
 import argparse
+from collections import Counter, defaultdict
+import hashlib
 import json
+import re
 from pathlib import Path
 from secure_pcm_evidence import _row
 from wake_budget_evidence import r1_failure_observation, host_stage_observation, host_history_observation
+from pcm_restart_evidence import timed_restart_observation
+from pcm_session_evidence import rx_error_observation, rx_status_observation
+from business_review_evidence import decode_wire
 
 
 def _budget_parts(failure,history):
@@ -64,15 +70,83 @@ def review(data,manifest,parent):
         full_acceptance=False,physical_bound_verified=False)
 
 
+def native_error_pair_review(g_data,g_manifest,t_data,t_manifest):
+    """Validate local owners before finding bounded event-counter candidates.
+
+    CYCLE_NATIVE pins ISO epoch; RX epoch and the peer's local epoch may differ.
+    No equality of local epochs, raw RX timestamps, or adjacent SDUs is assumed.
+    """
+    result=dict(observation_pass=False,full_acceptance=False,physical_simultaneity_proven=False,
+        per_sdu_correspondence_proven=False,actual_error_channel=None,
+        scope='bounded native error pair metadata; event equality is a candidate, not RF cause, simultaneous failure or SDU loss')
+    try:
+        boards={};wires={};samples={}
+        for side,data,m,node in (('g',g_data,g_manifest,1),('t',t_data,t_manifest,2)):
+            if (type(m.get('control_node')) is not int or m['control_node']!=node or
+                    type(m.get('pcm_rx_status_version')) is not int or m['pcm_rx_status_version']!=1):
+                raise ValueError('explicit G/node1 T/node2 and RX status version1 required')
+            if data.count(b'[AUDIOCTRL] BOOT ')!=1 or data.count(b'[AUDIOPCM] BOOT ')!=1:
+                raise ValueError('one selected PCM/control boot required')
+            cycle=timed_restart_observation(data,node,m['pcm_format'],
+                start_budget_version=m.get('pcm_start_budget_version',0),
+                cold_control_version=m.get('pcm_cold_control_version',0),
+                pending_start_version=m.get('pcm_pending_start_rx_version',0))
+            if not cycle['observation_pass'] or not cycle['child_install']['observation_pass']:
+                raise ValueError('complete timed lifecycle and child installation required')
+            child=cycle['child_install']['records']['child'];archives=cycle['records']['CYCLE_NATIVE']
+            if (not archives or any(n['parent']!=child['generation'] or n['native_epoch']!=child['epoch']
+                    for n in archives)):
+                raise ValueError('local parent and native ISO epoch archive mismatch')
+            epoch=child['epoch'];handle=child['iob']
+            status=rx_status_observation(data,1,epoch,handle);errors=rx_error_observation(data)
+            if (not status['distribution_complete'] or not errors['pass'] or
+                    errors['headers'][0]['generation']!=epoch or
+                    errors['headers'][0]['seen']!=status['header']['errors']):
+                raise ValueError('complete owned status/error metadata required')
+            wire=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=([0-9a-f]{20})\r?$',data,re.M)
+            if len(wire)!=data.count(b'[AUDIOCTRL] SERVICE_CHANNEL_READY ') or len(wire)!=1:
+                raise ValueError('unique complete normal READY wire/map required')
+            wires[side]=wire[0];counts=Counter(r['status']&0xbb3f for r in errors['rows'])
+            bins={r['signature']:r['count'] for r in status['bins']}
+            if any(count>bins.get(signature,0) for signature,count in counts.items()):
+                raise ValueError('bounded raw samples exceed full signature distribution')
+            samples[side]=errors['rows'];boards[side]=dict(parent=child['generation'],native_epoch=epoch,
+                handle=handle,local_rx_epochs=[n['rx_epoch'] for n in archives],
+                input_sha256=hashlib.sha256(data).hexdigest(),status=status,error_samples=errors)
+        if wires['g']!=wires['t']:raise ValueError('same accepted normal wire and channel map required')
+        identity=decode_wire(wires['g'][0].decode());groups={}
+        for side in ('g','t'):
+            groups[side]=defaultdict(list)
+            for row in samples[side]:groups[side][row['event']].append(row)
+        candidates=[dict(event=event,g_rows=groups['g'][event],t_rows=groups['t'][event],
+                        actual_error_channel=None,physical_simultaneity_proven=False,
+                        event_wrap_ambiguity_excluded=False)
+                    for event in sorted(groups['g'].keys()&groups['t'].keys())]
+        result.update(observation_pass=True,boards=boards,event_candidates=candidates,
+            normal_wire_identity={k:identity[k] for k in ('set_id','group_id','instant','group_interval','event_interval','events')},
+            ready_channel_map=wires['g'][1].decode(),
+            bounded_sample_count=sum(map(len,samples.values())),
+            total_error_descriptors=sum(b['status']['header']['errors'] for b in boards.values()))
+    except (ValueError,KeyError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('uart',type=Path);p.add_argument('--build',type=Path,required=True);p.add_argument('--parent',type=int,required=True)
+    p.add_argument('--peer-uart',type=Path,help='optional selected T UART for bounded native error candidates; primary must be G')
+    p.add_argument('--peer-build',type=Path,help='paired T build, requires --peer-uart')
     a=p.parse_args()
+    if bool(a.peer_uart)!=bool(a.peer_build):p.error('--peer-uart and --peer-build must be paired')
     try:
         data=a.uart.read_bytes()
         if data.count(b'[AUDIOPCM] BOOT ')!=1 or data.count(b'[AUDIOCTRL] BOOT ')!=1:
             raise ValueError('input must contain exactly one already selected endpoint boot')
         result=review(data,json.loads((a.build/'manifest.json').read_text()),a.parent)
+        if a.peer_uart:
+            pair=native_error_pair_review(data,json.loads((a.build/'manifest.json').read_text()),
+                a.peer_uart.read_bytes(),json.loads((a.peer_build/'manifest.json').read_text()))
+            result['native_error_pair']=pair;result['observation_pass'] &= pair['observation_pass']
     except (OSError,ValueError,TypeError,KeyError) as e:
         result=dict(observation_pass=False,error=str(e),full_acceptance=False)
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1

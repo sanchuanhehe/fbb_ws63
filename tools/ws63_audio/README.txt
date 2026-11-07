@@ -4398,3 +4398,24 @@ Bounded Host-entry native RX admission candidate (default OFF)
   tools: test_parameter_evidence.RxEntry and test_pcm_profile.
   This is an isolated ordering candidate, not an r1/tolerance policy change,
   standard capability, root-cause closure or M0-M5 hardware acceptance.
+
+Paired native-error metadata (read-only extension of Host failure review)
+  python3 tools/ws63_audio/host_failure_evidence.py G_SELECTED --build G_BUILD \
+    --parent G_PARENT --peer-uart T_SELECTED --peer-build T_BUILD
+  Inputs must be one already selected control/PCM boot per side, G/node1 and
+  T/node2 with explicit RX status1. Existing timed lifecycle, child install,
+  CYCLE_NATIVE and full status/error parsers establish each LOCAL parent,
+  native ISO epoch and handle. RX epochs may differ from ISO and each other.
+  Require identical full normal READY wire/map; bounded raw status samples
+  must fit the complete masked histogram. No new interpretation of status bits.
+  Output adds native_error_pair with owned histograms, first-four samples and
+  equal-event candidates. A candidate does not exclude counter wrap/alias,
+  prove physical simultaneity, identify the actual error-group channel or
+  establish per-SDU/RF cause. READY map is not actual error-channel capture.
+  Empty intersection does not exclude a common cause. Keep UNKNOWN from
+  independent SDU custody ledgers; descriptor count is not lost-frame count.
+  Standard library/Python3; no flashing, reset, device access or verdict change.
+  Tests: test_host_failure_evidence (upstream parser inputs modeled), existing
+  parser suites and separate retained32pair real-UART replay. Manifests name
+  supplied inputs; file integrity/provenance is separately verified by the
+  existing verify_evidence tool. This is metadata observation, not acceptance.
