@@ -2943,3 +2943,16 @@ fields were absent from oldregex. Strict paired-shape repair,42tools, separate
 sameUART replayPASS changes only2timeoutchecks, originalFAIL untouched. Nofirmware
 change/fullSLE claim. Remaining3SLE configurations unexecuted; new userzero-fill
 per-frame custody request takes next safe-boundary priority, no live experiment.
+
+User per-zero request implemented as defaultOFF observation, software phase:
+old20ms8UART SHA match, counts30=7expired+20nativecountergap+3Hostlate; STOPafter9.
+Still no historical per-zero identities. Newcore decision32rows +16metadata
+history +8TX-ticket slots/32failure rows; no PCM pool/credit/threshold change.
+Task-retired ZERO_* records carry generation/seq/plan/decision/actualsink/cache,
+native/Host/formal/late chain and explicit TXwindow/nativeacceptance separation.
+Missing history/window remainsUNKNOWN; low16 peer match onlycandidate, notRFcause.
+Normalflush only; earlyfaults lack complete evidence, recovery combinations excluded.
+Models407/408,142tools, sixSDK/static audits,308matchinginputs, software7148/7148.
+OFF images equal old500RXobserver, ON staticSRAM+9488B/OPEN2736 unchanged; peak/WCET/
+observer disturbance unverified. Next60/20role-swapped repeated hardware, preserve
+originalFAIL and STOP separate. Details zero-fill-attribution.md. FullgoalACTIVE.

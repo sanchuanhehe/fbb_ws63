@@ -2,6 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "ws63_service_channel.h"
+#include "audio_zero_trace.h"
 #include "ws63_native_work.h"
 #include "ws63_audio_backend.h"
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
@@ -251,6 +252,15 @@ static void rx(const ws63_native_rx *r,void *user)
 #endif
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u,&projection);
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    audio_zero_evidence zero={.generation=s->stream_generation,.sequence=(uint16_t)identity.counter,
+        .counter=identity.counter,.native_epoch=s->native.epoch,.rx_epoch=r->stream_epoch,
+        .enqueue_before_us=r->enqueue_before_us,.enqueue_after_us=r->enqueue_after_us,
+        .dequeued_us=r->dequeued_us,.target_us=due,.host_us=uapi_tcxo_get_us(),
+        .push_result=result,.push_seen=1,.native_valid=(uint8_t)(r->metadata_valid &&
+            r->enqueue_before_us && r->enqueue_after_us>=r->enqueue_before_us && r->dequeued_us>=r->enqueue_after_us)};
+    audio_zero_native(s->media_context,&zero);
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     if(clock_errors!=s->rx.timing.clock_errors || backwards!=s->rx.timing.clock_backwards) {
         ++s->rx_push_failed;(void)fail(s,result);return;
@@ -824,8 +834,18 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
     if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(!known)return AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    s->timing.zero_last.generation=0;
+    audio_result result=ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
+        s->role?0u:1u,generation,ticket,p,n,generated,deadline);
+    if(s->timing.zero_last.generation==generation && s->timing.zero_last.ticket==ticket)
+        audio_zero_tx_window(s->media_context,generation,ticket,s->timing.zero_last.counter,
+            s->timing.zero_last.flags,s->timing.zero_last.stage,result);
+    return result;
+#else
     return ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
         s->role?0u:1u,generation,ticket,p,n,generated,deadline);
+#endif
 #else
     return known?ws63_native_tx_submit_origin(s->native.handle,s->generation,ticket,p,n,generation,generated,deadline):
         ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);

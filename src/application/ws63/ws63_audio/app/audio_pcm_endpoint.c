@@ -2,6 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "audio_pcm_endpoint.h"
+#include "audio_zero_trace.h"
 #include "audio_distribution_report.h"
 #include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
@@ -695,6 +696,9 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     if(!seen)ws63_pcm_gpio_received(h.generation,frame,info->sequence,callback_at);
 #endif
     ++endpoint.received;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    audio_zero_formal(endpoint.context,h.generation,info->sequence,callback_at);
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     const audio_rx_delivery *d=&info->delivery;
     audio_delivery_distribution_observe(&endpoint.callback_deviation,h.generation,info->sequence,
@@ -775,6 +779,9 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
 static void sent_inner(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
     (void)u;(void)ticket;if(!callback_context())return;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    audio_zero_tx_sent(endpoint.context,h.generation,ticket,result);
+#endif
     if(h.id!=endpoint.tx.id || h.generation!=endpoint.tx.generation)++endpoint.bad;
     if(result==AUDIO_OK)++endpoint.sent;else ++endpoint.tx_error;
 }
@@ -1263,6 +1270,45 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     if(endpoint.phase!=DONE || !endpoint.reported || endpoint.fault)return AUDIO_E_STATE;
     r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    /* Core owns storage. Read one row at a time only after actual media quiet;
+     * no full-journal temporary on the shared Host stack. */
+    static unsigned zero_reported;
+    if(!zero_reported) {
+        static audio_zero_scope scope;static audio_zero_record row;
+        r=audio_zero_read(endpoint.context,0,NULL,&scope);if(r!=AUDIO_OK)return r;
+        osal_printk("[AUDIOPCM] ZERO_SCOPE version=1 parent=%u seen=%u records=%u overflow=%u invalid=%u saturated=%u history_overwrites=%u capacity=32 history_capacity=16 match_window_us=1000000 retired=1 irq=0\r\n",
+            endpoint.parent_generation,scope.seen,scope.used,scope.overflow,scope.invalid,scope.saturated,scope.history_overwrites);
+        for(unsigned i=0;i<scope.used;i++) {
+            r=audio_zero_read(endpoint.context,i,&row,NULL);if(r!=AUDIO_OK)return r;
+            osal_printk("[AUDIOPCM] ZERO_ROW version=1 parent=%u slot=%u generation=%u seq=%u planned_us=%llu decision_before_us=%llu decision_after_us=%llu enter_us=%llu return_us=%llu callback=%u clock_valid=%u match_state=%u used_before=%u used_after=%u radio_lost=%u rebuffering=%u skipped=%llu irq=0\r\n",
+                endpoint.parent_generation,i,row.generation,row.sequence,(unsigned long long)row.planned_us,
+                (unsigned long long)row.decision_before_us,(unsigned long long)row.decision_after_us,
+                (unsigned long long)row.consume_enter_us,(unsigned long long)row.consume_return_us,
+                row.callback,row.clock_valid,row.matching_state,row.used_before,row.used_after,row.radio_lost,row.rebuffering,
+                (unsigned long long)row.skipped);
+            const audio_zero_evidence *e=&row.evidence;
+            osal_printk("[AUDIOPCM] ZERO_CHAIN version=1 parent=%u slot=%u generation=%u seq=%u native_valid=%u push_seen=%u counter=%llu native_epoch=%u rx_epoch=%u enqueue_before_us=%llu enqueue_after_us=%llu dequeued_us=%llu target_us=%llu host_us=%llu push_result=%d formal_seen=%u formal_us=%llu late_seen=%u late_us=%llu irq=0\r\n",
+                endpoint.parent_generation,i,row.generation,row.sequence,e->native_valid,e->push_seen,
+                (unsigned long long)e->counter,e->native_epoch,e->rx_epoch,(unsigned long long)e->enqueue_before_us,
+                (unsigned long long)e->enqueue_after_us,(unsigned long long)e->dequeued_us,(unsigned long long)e->target_us,
+                (unsigned long long)e->host_us,e->push_result,e->formal_seen,(unsigned long long)e->formal_us,
+                e->late_seen,(unsigned long long)e->late_us);
+        }
+        osal_printk("[AUDIOPCM] ZERO_TX_SCOPE version=1 parent=%u seen=%u records=%u overflow=%u capacity=32 retired=1 irq=0\r\n",
+            endpoint.parent_generation,scope.tx_seen,scope.tx_used,scope.tx_overflow);
+        static audio_zero_tx tx;
+        for(unsigned i=0;i<scope.tx_used;i++) {
+            r=audio_zero_tx_read(endpoint.context,i,&tx);if(r!=AUDIO_OK)return r;
+            osal_printk("[AUDIOPCM] ZERO_TX version=1 parent=%u slot=%u generation=%u ticket=%u source_index=%u result=%d scheduled_us=%llu generated_us=%llu deadline_us=%llu completed_us=%llu window_valid=%u counter=%llu stage=%u native_called=%u native_accepted=%u irq=0\r\n",
+                endpoint.parent_generation,i,tx.generation,tx.ticket,tx.source_index,tx.result,
+                (unsigned long long)tx.scheduled_us,(unsigned long long)tx.generated_us,
+                (unsigned long long)tx.deadline_us,(unsigned long long)tx.completed_us,tx.window_valid,
+                (unsigned long long)tx.window_counter,tx.stage,tx.native_called,tx.native_accepted);
+        }
+        zero_reported=1;
+    }
+#endif
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
     endpoint.busy=1;
     for(unsigned i=0;i<retired_reports.used;i++) {
@@ -1556,6 +1602,9 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         ws63_pcm_gpio_submitted(endpoint.tx.generation,index,ticket,r,submit_before,uapi_tcxo_get_us());
 #endif
         if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+            audio_zero_tx_source(endpoint.context,endpoint.tx.generation,ticket,index,scheduled,generate_done,scheduled+100000u);
+#endif
             ++endpoint.submitted;
             if(endpoint.source_sample_count<4) {
                 unsigned slot=endpoint.source_sample_count++;

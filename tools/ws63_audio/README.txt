@@ -4429,3 +4429,27 @@ Existing Host-post context in admission-chain output
   coalescing means the current post cannot be attributed to that RX record.
   These are wall-order facts, not pureCPU, continuous task residency, wake
   latency or receive-signal causation. Old reports/verdicts remain unchanged.
+
+Per-zero decision/custody observer (default OFF, metadata only)
+  build_audio.py --pcm-zero-trace requires timed same-entry RX/receive-budget/
+  cold-control reporting. configs/pcm-secure1440-timed.json zero60-off/zero60/
+  zero20 keep real PCM/radio/thresholds/pools/credit fixed; only observer/cache
+  are explicit factors. Use the JSON build example in configs/README.md.
+  Firmware:32zero rows,16rolling metadata histories,8TX-ticket metadata slots,
+  32TX-failure rows. These are not PCM queues. Full/invalid observations remain
+  explicit and fail evidence coverage; never block media for a full journal.
+  Only normal media/deadline retirement prints ZERO_* in the Host task. No
+  new ISR prints/application callbacks. Early faults lacking this normal
+  flush remain incomplete evidence. See docs/ws63_audio/zero-fill-attribution.md.
+  python3 tools/ws63_audio/zero_trace_evidence.py G_SELECTED T_SELECTED \
+    --g-build G_BUILD --t-build T_BUILD > NEW_REPORT.json
+  Python3/standard library; reads selected UART and paired manifests, writes
+  stdout JSON, no device access/reset/flash. Existing flash/campaign commands
+  retain their documented device effects. Report lists every zero's identity,
+  local planned/decision/consume times/cache state, exact Host/native/formal/
+  late witnesses, peer TX intended-window candidates and unknowns. Separate
+  STOP cancellation/outcome ledgers remain in the reused cycle reports.
+  Missing history is not RF loss. Low16 peer-counter matches are candidates,
+  not a proven wrap era or cause. No cross-board clock subtraction, original
+  verdict edit, M0-M5 PASS or automatic causal closure. Tests:
+  test_zero_trace_evidence, test_pcm_profile and test_zero_trace/service C models.

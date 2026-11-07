@@ -1,5 +1,6 @@
 #ifndef AUDIO_INTERNAL_H
 #define AUDIO_INTERNAL_H
+#include "audio_zero_trace.h"
 #include "ws63_audio_backend.h"
 #include "audio_playout_clock.h"
 #include "audio_receive_clock.h"
@@ -19,6 +20,9 @@ typedef struct {
 } audio_rx_slot;
 
 struct audio_context {
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    audio_zero_trace zero_trace;
+#endif
     audio_backend backend;
     audio_callbacks callbacks;
     audio_pcm_format format, pending_format;

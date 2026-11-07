@@ -55,6 +55,9 @@ typedef struct {
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    struct { uint64_t counter;uint32_t generation,ticket;unsigned stage,flags; } zero_last;
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     ws63_service_controller_clock controller;
     ws63_service_controller_clock controller_sample[2][4];

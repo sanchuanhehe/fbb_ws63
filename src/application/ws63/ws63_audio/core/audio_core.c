@@ -270,6 +270,9 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         c->stats.rx_late++;c->stats.rx_reject_late++;unlock(c,k);return AUDIO_E_TIMEOUT;
     }
     if (c->have_playout && !c->rebuffering && seq_delta(info->sequence, c->next_sequence) < 0) {
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+        audio_zero_late_locked(c,h.generation,info->sequence,t);
+#endif
         c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
@@ -763,6 +766,11 @@ static void sink_poll(audio_context *c)
     c->next_sequence = (uint16_t)(c->next_sequence + missed);
     c->next_playout += missed*c->format.interval_us;
     audio_rx_slot *selected = NULL;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    unsigned zero_index=UINT_MAX,zero_match=0,zero_used=c->stats.rx_used;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(c->rx[i].state && c->rx[i].info.sequence==c->next_sequence)
+        zero_match=c->rx[i].state;
+#endif
     for (size_t i=0; !c->radio_lost && !c->rebuffering && i<AUDIO_RX_SLOTS; ++i) {
         audio_rx_slot *s=&c->rx[i];
         if (!s->state) { continue; }
@@ -776,6 +784,9 @@ static void sink_poll(audio_context *c)
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
     if (selected && rx_past_deadline(selected,t)) {
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+        zero_match=3; /* matching copy was present but consumption expired */
+#endif
         c->stats.rx_expire_after++;
         if(selected->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)++c->stats.late_complete_expire_after;
         selected->state=0; c->stats.rx_used--; c->stats.rx_late++; c->stats.latency_over_deadline++;
@@ -801,12 +812,27 @@ static void sink_poll(audio_context *c)
             c->stats.latency_verified++;
             if (upper>c->stats.latency_upper_max_us) { c->stats.latency_upper_max_us=upper; }
         } else { c->stats.latency_unverified++; }
-    } else { c->stats.zero_filled++; }
+    } else {
+        c->stats.zero_filled++;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+        zero_index=audio_zero_decision_locked(c,t,missed,zero_match,zero_used);
+#endif
+    }
     int observe_return=selected && (c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT);
     unlock(c,k);
     uint64_t enter=observe_return?now(c):0;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    uint64_t zero_enter=zero_index!=UINT_MAX?now(c):0;
+#endif
     if (c->callbacks.consume) { c->callbacks.consume(c->callbacks.user,selected?selected->data:silence,size,seq,due,!selected); }
     uint64_t returned=observe_return?now(c):0;
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    if(zero_index!=UINT_MAX) {
+        uint64_t zero_return=now(c);k=lock(c);
+        audio_zero_return_locked(c,zero_index,zero_enter,zero_return,c->callbacks.consume!=NULL);
+        unlock(c,k);
+    }
+#endif
     if (selected) {
         k=lock(c);
         if(c->callbacks.consume && selected->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION)

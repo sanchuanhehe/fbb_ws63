@@ -180,6 +180,41 @@
       "750",
       "--pcm-rx-admission-trace",
       "--pcm-rx-entry"
+    ],
+    "zero60-off": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "500",
+      "--pcm-rx-admission-trace"
+    ],
+    "zero60": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "500",
+      "--pcm-rx-admission-trace",
+      "--pcm-zero-trace"
+    ],
+    "zero20": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "20",
+      "--iob-diagnostic-phase-ms",
+      "500",
+      "--pcm-rx-admission-trace",
+      "--pcm-zero-trace"
     ]
   },
   "device_operations": false

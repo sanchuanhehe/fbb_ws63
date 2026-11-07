@@ -183,6 +183,10 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             if(flags&4u){p->target=s->choice.counter;p->after_us=s->choice.after_us;p->through_us=s->choice.through_us;}
         }
     }
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    s->zero_last.generation=stream;s->zero_last.ticket=ticket;
+    s->zero_last.flags=flags;s->zero_last.stage=stage;s->zero_last.counter=(flags&4u)?s->choice.counter:0;
+#endif
     s->busy=0;return r;
 }
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,

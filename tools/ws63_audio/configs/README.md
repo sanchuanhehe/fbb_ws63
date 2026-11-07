@@ -117,3 +117,11 @@ Generate build arguments with the JSON-loading Python example above, replacing
 Capture/flash commands retain their documented reset/write effects. Offline
 verification does not operate devices. Both endpoints must have the same typed
 execution policy; ON requires retired `RX_ENTRY_SCOPE` and exact owner/counters.
+
+`zero60-off` is the existing explicit500ms/RX-chain60ms configuration.
+`zero60` adds only default-OFF `--pcm-zero-trace`; `zero20` then changes only
+`--pcm-receive-cache-ms` to20. RX-entry ordering remains OFF. These are isolated
+metadata/cache experiments, not declared new capabilities or acceptance.
+Use the JSON build example above with the variant name. Existing authorized
+flash/capture tools modify/reset devices; build and `zero_trace_evidence.py`
+are device-free. See tools README for per-zero inputs, outputs and limits.
