@@ -2644,3 +2644,14 @@ APP超条件2ms；5个完整Host迟派发分别保留。队前21 UNKNOWN与23异
 证据auth-budget-hardware-evidence-20261107-r1（114/114），详auth-execution-budget.md。
 下一细分真实失败post等待/派发，保持安全锁/原r1/2ms/B60ms，正常更新及planner可靠
 预算、恢复安全SLE长测继续；M0～M5/stereo5ms/30ms/AUTO ACTIVE。
+
+接续86fcfbc4，只读修正历史失败的分析归属：默认owner-v1/API/CLI/质量判据保持，
+新host_failure_evidence显式owner-v2用完整两流冻结STOP回执核查每条parent/gen/epoch/
+ordinal/post及时间窗口，不将旧gen1重标gen2。239工具测试、18旧默认输出等价及2个
+恢复错误归属的负例通过；没有新C改动/构建/烧录。五条完整Host迟派发现场可解释：
+G301两条早入Host约2.1ms，跨target后public-core1337/1366us及后续工作再晚18/40us；
+T305两条入场已晚1504/1518us；G305一条SSAP marker1946us跨target。均含抢占，非纯CPU。
+初版AUTH空join有前置校验未执行，本版合法现场10对比较匹配0，未排除其他调用。
+旧FAIL/109APP超2ms/20补零/UNCONFIRMED及未校准E2E保留；详host-post-history.md纠正节。
+后续按拓扑处理单轮控制/公开poll工作和入场等待，保留STOP/完成/资源顺序及正常
+0x25/26/planner可靠预算工作；M0～M5/AUTO/30ms继续ACTIVE。

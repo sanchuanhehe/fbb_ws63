@@ -433,7 +433,24 @@ def _one_host_owner(matching,kind):
     return matching[0] if matching else None
 
 
-def r1_failure_observation(data,parent,stream):
+def _retained_failure_windows(data,parent,stream,expected_cycles):
+    """Require completed, disjoint owner receipts; numeric age is not proof.
+
+    These are local lifecycle windows, not RX source clocks or RF success.
+    The existing cycle verifier also checks copy retirement and APP counts.
+    """
+    from pcm_restart_evidence import cycle_time_observation
+    timing=cycle_time_observation(data,expected_cycles,receive_budget=True,semantics_version=2)
+    if not timing['observation_pass']:
+        raise ValueError('retained stream receipts: '+repr(timing['errors']))
+    windows=timing['records']['CYCLE_TIME']
+    if windows[-1]['generation']!=stream or any(w['parent']!=parent for w in windows):
+        raise ValueError('retained stream receipts do not belong to current parent/stream')
+    return dict(windows={w['generation']:w for w in windows},
+        sources={s['generation']:s for s in timing['records']['CYCLE_SOURCE']})
+
+
+def r1_failure_observation(data,parent,stream,*,owner_revision=1,expected_cycles=None):
     """Frozen task snapshots AFTER actual failure; not assumed causal wakes.
 
     An unrelated/latest timer firing stays raw. Derive timer/bridge/Host splits
@@ -442,6 +459,10 @@ def r1_failure_observation(data,parent,stream):
     """
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):
         raise ValueError('explicit R1 failure owners required')
+    if (type(owner_revision) is not int or owner_revision not in (1,2) or
+        (owner_revision==1 and expected_cycles is not None) or
+        (owner_revision==2 and (type(expected_cycles) is not int or not 1<=expected_cycles<=3))):
+        raise ValueError('typed owner revision; retained revision2 requires expected completed cycles1..3')
     sf='version parent generation seen admission_late dispatch_late incomplete samples omitted saturated invalid epochs epoch native_epoch epoch_seen capacity irq'
     scope=_row(data,'R1_FAILURE_SCOPE',sf,'PCM')
     late=bool(scope and scope['version']==2)
@@ -457,7 +478,11 @@ def r1_failure_observation(data,parent,stream):
         scope['seen']>=scope['epoch_seen']==sum(current[k] for k in ('late','incomplete','rejected_late'))+(scope['epoch_query_errors'] if late else 0) and
         all(0<=scope[k]<2**32 for k in sf.split())),
         owned_failure_records=False,atomic_snapshot_metadata=False,sampled_kinds_bounded=False)
-    records={};samples=[];errors=[]
+    records={};samples=[];errors=[];retained=None
+    if owner_revision==2:
+        try:retained=_retained_failure_windows(data,parent,stream,expected_cycles)
+        except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
+        checks['retained_stream_windows']=retained is not None
     # Reuse the versioned source-time parser. This is local lifecycle context,
     # not the RX SDU's source clock or proof that protocol STOP was accepted.
     from service_timing_evidence import runtime_time_observation
@@ -480,7 +505,8 @@ def r1_failure_observation(data,parent,stream):
         expected=list(range(scope['samples'])) if scope else []
         if not scope or any([r['slot'] for r in group]!=expected for group in (failures,hosts,timers)):
             raise ValueError('missing, duplicate or unordered failure/snapshot slots')
-        checks['owned_failure_records']=(all(f['parent']==parent and f['generation']==stream and
+        checks['owned_failure_records']=(all(f['parent']==parent and
+            (f['generation']==stream if owner_revision==1 else retained is not None and f['generation'] in retained['windows']) and
             0<f['epoch']<=scope['epoch'] and 0<=f['ordinal']<4 and f['kind'] in ((1,2,3,4) if late else (1,2,3)) and
             f['irq']==0 and (f['status'] in (0,2) if late and f['kind']==2 else f['status']==0 if f['kind']==4 else f['status']==2) and 0<=f['group']<2**64 and
             0<f['due_us']<f['deadline_us']<2**64 and f['deadline_us']-f['due_us']==2000 and
@@ -489,6 +515,15 @@ def r1_failure_observation(data,parent,stream):
             (f['observed_us']>=f['deadline_us'] if f['kind'] in (2,4) else True) for f in failures) and
             all((a['epoch'],a['ordinal'])<(b['epoch'],b['ordinal']) and a['observed_us']<=b['observed_us']
                 for a,b in zip(failures,failures[1:])))
+        if owner_revision==2:
+            epoch_owners={}
+            for f,h in zip(failures,hosts):
+                w=retained['windows'].get(f['generation']) if retained else None
+                if (not w or h['result'] or not w['request_us']<=f['observed_us']<=h['captured_us']<=w['end_us'] or
+                    f['epoch']==scope['epoch'] and f['generation']!=stream or
+                    f['epoch'] in epoch_owners and epoch_owners[f['epoch']]!=f['generation']):
+                    checks['retained_stream_windows']=False
+                epoch_owners[f['epoch']]=f['generation']
         snapshot_ok=True
         for f,h,t in zip(failures,hosts,timers):
             valid_host=h['result']==0;valid_timer=t['result']==0
@@ -515,7 +550,7 @@ def r1_failure_observation(data,parent,stream):
             else:
                 snapshot_ok &= t['result'] in (-12,-13) and all(t[k]==0 for k in tf.split() if k not in ('slot','result'))
             running=valid_host and h['running']==1
-            exact=(valid_timer and t['fire_generation']==stream and t['fire_due_us']==f['due_us'] and
+            exact=(valid_timer and t['fire_generation']==(f['generation'] if owner_revision==2 else stream) and t['fire_due_us']==f['due_us'] and
                 0<t['fire_us']<=f['observed_us'])
             prehost=bool(exact and running and t['fire_us']<=h['host_enter_us'])
             bridge=bool(prehost and t['fire_us']<=h['enqueue_begin_us'])
@@ -532,8 +567,11 @@ def r1_failure_observation(data,parent,stream):
                 enqueue_return_observed=bool(h['enqueue_end_us']) if valid_host else None,
                 host_to_failure_us=f['observed_us']-h['host_enter_us'] if running else None,
                 previous_post_carryover_us=max(0,h['previous_exit_us']-f['due_us']) if valid_host else None))
-            close=source['stop_observed_us'] if source_known and source['stop_kind'] else None
-            phase=('UNKNOWN' if not source_known else 'BEFORE_FIRST_GENERATION' if f['observed_us']<source['first_us'] else
+            own_source=(retained['sources'].get(f['generation']) if retained else None) if owner_revision==2 else source
+            own_known=bool(own_source and own_source['generated'] and own_source['first_us']>0 and
+                not own_source['clock_errors']) if owner_revision==2 else source_known
+            close=own_source['stop_observed_us'] if own_known and own_source['stop_kind'] else None
+            phase=('UNKNOWN' if not own_known else 'BEFORE_FIRST_GENERATION' if f['observed_us']<own_source['first_us'] else
                 'CLOSE_NOT_OBSERVED' if close is None else 'BEFORE_LOCAL_CLOSE' if f['observed_us']<close else
                 'AT_LOCAL_CLOSE' if f['observed_us']==close else 'AFTER_LOCAL_CLOSE')
             samples[-1]['local_source_context']=dict(version=1,phase=phase,
@@ -551,10 +589,17 @@ def r1_failure_observation(data,parent,stream):
              ((1,'admission_late'),(2,'dispatch_late'),(3,'incomplete'))))
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     integrity=all(checks.values()) and not errors
-    return dict(scope='first4 actual timing failures over parent owner lifetime, snapshots AFTER failure/callback; latest unrelated timer is not its cause; no future bound',
+    result=dict(scope='first4 actual timing failures over parent owner lifetime, snapshots AFTER failure/callback; latest unrelated timer is not its cause; no future bound',
         observation_pass=integrity,checks=checks,record=scope,records=records,samples=samples,errors=errors,local_source_context=source_context,
         failure_exercised=bool(scope and scope['seen']>0),no_recorded_timing_failure=bool(integrity and scope['seen']==0),
         physical_bound_verified=False,full_acceptance=False)
+    if owner_revision==2:
+        result['owner_semantics_version']=2
+        result['retained_windows']=list(retained['windows'].values()) if retained else []
+        for f,s in zip(records.get('failures',[]),samples):
+            s.update(parent=f['parent'],generation=f['generation'],ordinal=f['ordinal'])
+            s['local_source_context'].update(version=2,generation=f['generation'])
+    return result
 
 
 def runtime_budget_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0):
@@ -1083,9 +1128,9 @@ HOST_STAGES={i+1:name for i,name in enumerate(('entry-held-due','ssap','llcp','p
     'channel-radio-watch','channel-periodic-poll','control-after-llcp','control-after-auth'))}
 
 
-def host_stage_observation(data,parent,stream):
+def host_stage_observation(data,parent,stream,*,owner_revision=1,expected_cycles=None):
     """Last same-post call boundary, not a CPU partition or an SDU/TX join."""
-    failure=r1_failure_observation(data,parent,stream)
+    failure=r1_failure_observation(data,parent,stream,owner_revision=owner_revision,expected_cycles=expected_cycles)
     policy=_row(data,'HOST_STAGE_POLICY','version sites irq','PCM')
     checks=dict(policy=bool(policy and (policy['version'],policy['sites']) in ((1,22),(2,24)) and policy['irq']==0 and
         policy.get('scope')=='current-owned-post-last-boundary'),owned_r1=failure['observation_pass'],records=False)
@@ -1141,12 +1186,12 @@ def linked_host_stages(assembly,build):
 
 
 
-def host_history_observation(data,parent,stream,version=1):
+def host_history_observation(data,parent,stream,version=1,*,owner_revision=1,expected_cycles=None):
     """First32 existing markers per exact current Host post, not CPU spans."""
     if type(version) is not int or version not in (0,1):raise ValueError('typed Host history version required')
     present=any(t in data for t in (b'[AUDIOPCM] HOST_HISTORY ',b'[AUDIOPCM] R1_STAGE_HISTORY ',b'[AUDIOPCM] R1_STAGE_POINT '))
     if not version:return dict(version=0,observation_pass=not present,markers_complete=False,full_acceptance=False)
-    failure=r1_failure_observation(data,parent,stream);policy=_row(data,'HOST_HISTORY','version points sites irq','PCM')
+    failure=r1_failure_observation(data,parent,stream,owner_revision=owner_revision,expected_cycles=expected_cycles);policy=_row(data,'HOST_HISTORY','version points sites irq','PCM')
     marker_policy=_row(data,'HOST_STAGE_POLICY','version sites irq','PCM')
     checks=dict(policy=bool(policy and marker_policy and policy['version']==1 and policy['points']==32 and policy['sites'] in (22,24) and policy['irq']==0 and
         (marker_policy['version'],marker_policy['sites']) in ((1,22),(2,24)) and marker_policy['sites']==policy['sites'] and marker_policy['irq']==0),
@@ -1162,7 +1207,8 @@ def host_history_observation(data,parent,stream,version=1):
         previous_post=previous_mark=0
         for h,f,host,last in zip(headers,fs,hs,stages):
             ps=[p for p in points if p['slot']==h['slot']]
-            if not (h['version']==1 and h['irq']==0 and h['parent']==parent and h['generation']==stream and
+            if not (h['version']==1 and h['irq']==0 and h['parent']==parent and
+                h['generation']==(f['generation'] if owner_revision==2 else stream) and
                 all(h[k]==f[k] for k in ('epoch','ordinal')) and h['post']==host['post'] and
                 h['enter_us']==host['host_enter_us'] and h['captured_us']==host['captured_us'] and
                 all(0<=h[k]<2**32 for k in ('slot','post','history_post','seen','used','errors')) and
@@ -1194,6 +1240,7 @@ def host_history_observation(data,parent,stream,version=1):
             samples.append(dict(slot=h['slot'],post=h['post'],markers_complete=complete,points=ps,seen=h['seen'],truncated=h['seen']>h['used'],marker_error=bool(h['errors']),
                 host_entry_to_failure_us=span,covered_us=covered,unobserved_us=span-covered if span is not None else None,intervals=intervals,
                 classification='OBSERVED_MARKER_SPANS' if intervals else 'UNKNOWN',pure_cpu=False,root_cause_proven=False))
+            if owner_revision==2:samples[-1].update(parent=f['parent'],generation=f['generation'],epoch=f['epoch'],ordinal=f['ordinal'])
         checks['records']=True
     except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
     return dict(version=1,scope='Existing clock samples at call sites on the same Host post; intervals include IRQ/preemption/observer and caller tails, not pure CPU/callee time or causal proof',

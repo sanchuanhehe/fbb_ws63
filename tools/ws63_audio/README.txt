@@ -3854,6 +3854,27 @@ control_campaign DOES reset/run. Reproduction, costs and unfinished boundaries:
 docs/ws63_audio/host-post-history.md. Test: PYTHONPATH=tools/ws63_audio python3
 -m unittest test_host_history_evidence test_host_stage_evidence.
 
+Retained-stream failure review (read-only analysis owner revision2)
+  host_failure_evidence.py SELECTED_UART --build BUILD --parent P
+  Input: exactly one already selected endpoint boot, plus the matching build
+  manifest (timed-restart1/cycle-time2/receive-budget1/host-history1/R1 enabled).
+  Dependencies: Python3 and existing local evidence modules. Output: JSON to
+  stdout with both original owner-v1 results and an explicit owner-v2 review.
+  No flash, reset, device access or input-file writes. Select the boot with the
+  existing campaign/epoch tools first; the review is not firmware provenance.
+  Revision2 requires both completed STOP windows and copy-retirement receipts,
+  exact parent/stream/epoch/ordinal/post identity and observed/capture bounds.
+  Missing/aborted windows remain unverified; older numeric generation alone is
+  insufficient. Timer and local source context use each failure's own stream.
+  Marker intervals are partitioned before target/target-to-cutoff/after cutoff;
+  unknown prefixes and truncated tails stay UNKNOWN. They include preemption,
+  IRQ and observer effects, not pure CPU or a verified planner H/clock bound.
+  Original wake_budget CLI/default APIs and control/PHY quality gates remain
+  unchanged. Observation integrity is never successful PCM/E2E/M0-M5 acceptance.
+  Test: PYTHONPATH=tools/ws63_audio python3 -m unittest
+    test_retained_failure_evidence test_r1_failure_evidence test_host_history_evidence
+  Evidence, correction and commands: docs/ws63_audio/host-post-history.md.
+
 Absolute deadline replacement audit
 ----------------------------------
 audit_timer.py BUILD NEW_NAME --absolute-rearm reuses the pinned ROM and packed

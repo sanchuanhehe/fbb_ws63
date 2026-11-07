@@ -5,6 +5,99 @@
 receive-budget-timeline.md及late-complete-policy.md；不重复建立时间合同、播放轴或时隙计算器。
 原10ms/320B、60ms/100ms、r40/16B/宽窗口及当前隔离候选继续保留。
 
+## 86fcfbc4之后：保留失败记录的流代次校验纠正
+
+上一轮AUTH候选固件仍为671ba437，未新编译、烧录、复位或改变正在执行的协议。
+复核了当前capture均已终止后，只读分析现有两轮日志，发现分析器把父连接生命周期
+内的R1历史都要求为最终stream generation。源码`receive_failures()`及冷报告明确保存
+每条原parent/generation/assembler epoch/ordinal；STOP/第二START没有重标旧记录。
+因此G301/T305首轮的generation1失败在最终scope generation2下被旧校验拒绝，不能
+据此称为缺少硬件历史、观测零失败，或把它们当成第二流失败。固件保存逻辑无需改动。
+
+新增显式**分析归属版本2**，与固件HOST_HISTORY version1/R1_SCOPE version2区分：
+
+- 既有`r1_failure_observation`、Host阶段及历史API默认仍用owner_revision1，旧CLI及
+  原control/PHY质量判据不变。新只读`host_failure_evidence.py`同时保留完整旧结果与
+  owner_revision2结果，不能用新完整性覆盖旧FAIL或称为质量通过。
+- v2必须提供预期完成的周期数，并复用`cycle_time_observation`核查所有CYCLE_TIME2、
+  SOURCE/RX/REJECT/LATE及APP分布。当前正式入口只接真实timed-restart1/两流、
+  receive-budget1/history1配置。父/会话一致、窗口不重叠、最新流匹配，缺任一回执
+  即保持不可验证；不以数值小于当前代次就认定历史合法。
+- 每个失败必须属于某个确切冻结流，从请求接受观察到完成STOP之间包含其observed及
+  Host capture；epoch不能同时属于两个流，当前epoch不能重标为旧流。历史header再与
+  该失败的generation/epoch/ordinal及同post精确绑定。取消/失败而没有完整窗口的轮次
+  不在此入口覆盖范围，继续保留未完成状态，不猜测归属或恢复成功。
+- timer只与失败自身的generation/due匹配，不能拿最终流timer解释旧失败。局部source
+  context也使用该流CYCLE_SOURCE，而非最后一流SOURCE_RUN；它仍是同板TX上下文，
+  不是该RX帧源时钟，也不从交付失败分母剔除任何帧。
+- 新预算分区只在上述校验通过后构造。逐段分为target之前、target至本地cutoff及
+  cutoff之后；缺前缀/截短尾部为UNKNOWN，不能给未知区间贴callee标签。分区和恰等于
+  边界的算术不改变准入、晚帧保留、LOST或播放策略，不生成物理误差/WCET证明。
+
+3个既有默认API×6个场景共18个输出与86fcfbc4逐字段/JSON一致，原main的AST相同。
+239项工具测试通过，包括9个新增保留代次、缺回执/错父/重叠/跨STOP/错epoch/错历史/
+timer代次/本地源context/未知区间/单boot只读CLI反例；两项恢复“只认最终流”的独立
+负例均按预期exit1。此前238项是尚未加预算分区用例的中间轮，日志原样保留。
+本轮不跑未受修改影响的C模型/SDK，不把上轮342/343模型通过归为本轮新硬件证据。
+
+### 原五条完整Host迟派发的准确范围
+
+原始输入仍为`control-auth-budget-g301/g305-20261107-r1/independent-r1/`选定boot；
+源码671ba437、固件哈希/源窗口/正常资源账见auth-execution-budget.md。下表的时间均为
+同板TCXO墙钟，target是offset-only投影的本地执行目标，cutoff=target+2000µs；二者
+不冒充精确物理r1或标准统一容差。gen指失败流代次，不是最终scope标签。
+
+| 组/接收板 | gen/post/group | Host入口−target µs | Host→判定 µs | 判定−cutoff µs | 精确timer可用 |
+|---|---|---:|---:|---:|---|
+| G301/T305：G301 | 1/894/261 | -2117 | 4157 | 40 | 否 |
+| G301/T305：G301 | 1/1011/301 | -2100 | 4118 | 18 | 否 |
+| G301/T305：T305 | 1/901/150 | 1504 | 720 | 224 | 是 |
+| G301/T305：T305 | 1/1198/250 | 1518 | 742 | 260 | 是 |
+| G305/T301：G305 | 2/1155/350 | -93 | 2295 | 202 | 是，已在Host中触发 |
+
+五条history均完整，入口未知前缀分别9/19/31/23/14µs，未借用其他post或最近timer。
+G301两条在channel-periodic-poll区间跨target，之后public-core区间1366/1337µs、
+control-rest105/100µs，再before-source-held-due209/227µs才判定，最后40/18µs超本地
+cutoff。前面的parent-auth区间1052/943µs发生在target前，不能因其较长便忽略整个
+同post后续工作，也不能据marker把它全部叫安全纯CPU或关中断。
+
+T305两条入Host时仅余496/482µs，入口未知31/23µs及entry-held-due689/719µs后判定。
+同due timer迟到613/1273µs、fire至Host891/245µs；前者fire→enqueue772µs，后者133µs，
+enqueue→Host119/112µs。enqueue_end均未返回，不能再加一个虚构的返回后等待，timer/
+relay/IRQ各段也不能与Host处理重复计时。G301的最新timer不属于这两条due，保持UNKNOWN。
+G305的SSAP marker区间1946µs，其中1901µs位于target之后；LLCP56µs和control-after-llcp
+245µs后判定。已有Host在目标前执行，不能把该timer的fire→Host写成负延迟。
+
+这些都是含IRQ/抢占/observer及调用者尾部的区间，**不是单个callee CPU、唯一根因或
+未来响应上界**。完整帧迟判定5仍为失败；109次正式回调超本地目标、原生错23、队前
+差额21、补零20独立保留，不能用这五条解释全部差额。零失败端只是该失败路径未触发。
+
+AUTH联合复核亦修正说明：前一index中的空join在G301/T305实际是旧归属校验拒绝后
+未执行，不是通过前置校验的零匹配。新版本用合法五条现场与每端last/max-interior
+记录逐一比较，共10对、匹配0；仍不能排除其他未选中AUTH调用或抢占。旧文件/结论
+收据保持原样，新分析与纠正另存，未改写旧日志或质量结果。
+
+### 下一实施边界及复现
+
+先依据不同拓扑处理：同post批工作跨target、入Host前剩余预算不足、SSAP区间跨target
+分别需要响应预算和取消/STOP安全门禁。不能仅再次添检查点、移动r1或增大容差；如果
+拆分公共poll或控制批量，必须保留配置/START完成、回调异步STOP、资源/credit顺序，
+再做模型和真实重复交替验证。正常0x25/26及业务planner仍需同一可靠预算和新旧在途
+时间轴，没有借此开放AUTO或把有限max升为支持能力。
+
+```sh
+python3 tools/ws63_audio/host_failure_evidence.py \
+  artifacts/ws63-audio/control-auth-budget-g301-20261107-r1/independent-r1/23121301.selected.uart.bin \
+  --build artifacts/ws63-audio/build-auth-budget-node1-20261107-r3 --parent 1
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_retained_failure_evidence test_r1_failure_evidence test_host_history_evidence
+```
+
+依赖Python3及既有本地解析模块；仅读一个选定boot和构建manifest，无设备、烧录、复位
+或文件修改。原始/中间/最终重放在retained-failure-review-20261107-r1/r2，旧输出等价
+及负例在retained-failure-regression-20261107-r1；完整哈希及复现脚本冻结于
+retained-failure-evidence-20261107-r1。新工具提交号见其commit-receipt，源固件仍671ba437。
+没有新增硬件测量、LA/跨端校准、普通SLE/安全负例/故障恢复/长测验收，完整goal ACTIVE。
+
 ## 当前缺口与实施顺序
 
 1. 时间语义和原因分账已有v1/v2/v3实现。协议r1、投影区间、本地target和target+2ms
