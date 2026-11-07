@@ -2878,3 +2878,14 @@ Localcomplete->consume58.238..63.993 /17.943..25.399ms, not E2E/low-latency acce
 Actualsource2.990079..3.039478s;60s only capture. ActualSSAP deltaoffset56/126, canonunchanged.
 Evidence632/632,303inputs matcha3; next bounded N2observerOFF/ON, then normal SLE recipes
 and protocol/update work; fullgoalM0-M5/AUTO/security/recovery/longtests remain ACTIVE.
+
+N2 observer hardware completed on4c5dc435, after cache20 quiet boundary: four750ms/cache60
+OFF/ON trials, two physicalG/T maps, original4FAIL retained. FourON admission records all
+published before conditionaltarget, queuehold3947..4892us; one before diagnosticrequest,
+another far from controlcopy. N1 association retained, not exclusivecause. Do not attribute
+allwait to HostCPU/print/LLCP or change r1/2ms. Error12/UNKNOWN12 separate,3sameeventcandidates,
+actualerrorchannelunknown. Source2.988331..3.019563s, not60sPCM. Formal2378/2379, cutoff2322/2303,
+sink2342/2342, STOPafter36/37, zero13/11; resource0/credit2, allTXUNCONFIRMED. Hardware395/395,
+controlsoftware1211/1211; full records and limitations in admission-phase-root-cause.md.
+Next isolated bounded Host-entry RX admission candidate, then ordinarySLE/protocolwork;
+originalM0-M5 and currentlowlatency/AUTO milestones remain ACTIVE.
