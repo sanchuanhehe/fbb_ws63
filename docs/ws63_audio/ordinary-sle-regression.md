@@ -52,3 +52,24 @@ ssap node1/2为r1，空ISO node1/2为r2；r1首次空ISO的工具误拒原样保
 依赖/输入输出/示例见configs/README.md，构建不操作设备；serial_flash改应用并复位，
 control_campaign复位/采集，沿用两设备授权。尚未烧录本配置，待当前PCM实验安全
 边界执行，不能宣称普通SLE完整通过，也不阻塞N2/缓存/正常更新和M0～M5主线。
+
+## 首轮硬件及超时记录格式修复（2026-11-07）
+
+前序实验全部terminal后，复用冻结818efe3c的ssap两构建，G305/T301运行45s观察。
+正常连接、发现、属性、配置、方法/事件、未知句柄拒绝、IOB拒绝及清理均完成；原
+总结果FAIL，仅两端initial_parent_timeout_observed失败。脚本在该轮结束后退出1，
+未继续复位。原UART和结果保留，不把此FAIL改写。
+
+实测PARENT sample1/2均timeout_native=500，与请求5000ms/10一致；新版记录含
+protection=0 map_pending=0，而parent_timeout.py正则仍只接受旧字段序列，导致完整
+记录检查失败。修复只接受旧格式或完整成对的新字段，拒绝缺字段、非法map_pending、
+越界protection和任意额外后缀；保留每boot、每generation两采样、实际native timeout
+相等及错误记录完整性要求，不跳过验收项。analyze_control已有reset_offsets裁剪
+保持；不将pre-reset启动或最后一个boot替代完整选定捕获。
+
+42项相关工具通过；相同原UART独立重放PASS，只有两个timeout检查由false变true，
+原control-result仍FAIL，无固件/C/无线或门槛修改。新PASS仅为该次SSAP控制流程，
+不是完整普通SLE、PCM共存、定时器实际超时、恢复、安全或M0～M5验收。
+artifacts/ws63-audio/sle-timeout-parser-evidence-20261107-r1/index.json保存原始失败、
+新独立重放、工具/测试、实际烧录哈希与命令；后续其余物理角色/空ISO须单独执行。
+用户新增补零逐帧归因优先接续，原四轮20ms的30=7+20+3仍仅计数闭合，未逐帧结案。

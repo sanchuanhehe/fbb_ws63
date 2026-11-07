@@ -2936,3 +2936,10 @@ Decision:keepRXentrydefaultOFF, no rootcause/qualityclosure. LastdeviceOFF/G301/
 Close this bounded experiment branch; resume normalprotocol/AUTO,SLE,security,recovery
 and sustainedPCM rather than indefinite constant/priority/queue experiments. OPENguard
 stale ref/fine separately tracked, no unsafe tolerance/cryptoidentity reuse. FullgoalACTIVE.
+
+SLE firstssap/G305 hardware completed; originalFAIL only timeout-parser recordshape.
+Actual two native samples500 equal requested5000ms; currentprotection/map_pending
+fields were absent from oldregex. Strict paired-shape repair,42tools, separate
+sameUART replayPASS changes only2timeoutchecks, originalFAIL untouched. Nofirmware
+change/fullSLE claim. Remaining3SLE configurations unexecuted; new userzero-fill
+per-frame custody request takes next safe-boundary priority, no live experiment.

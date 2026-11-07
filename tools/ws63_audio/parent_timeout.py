@@ -37,6 +37,7 @@ def timeout_observation(raw, value):
     parent = (rb'\[AUDIOCTRL\] PARENT sample=([12]) acb=\d+ generation=(\d+) role=[01] seq=\d+ '
               rb'interval=\d+ duration88=\d+ duration92=\d+ timeout_native=(\d+) addr_type=\d+ '
               rb'peer=[0-9a-f]{12} wire_map=[0-9a-f]{20} sed_map=[0-9a-f]{20} '
+              rb'(?:protection=(\d+) map_pending=([01]) )?'
               rb'revalidated=1 prior_result=-?\d+ irq=0\r?\n')
     result = {'scope':'requested profile and sampled native timeout only; not timer/recovery acceptance',
               'requested_ms':value, 'epochs':[], 'pass':bool(epochs)}
@@ -44,7 +45,7 @@ def timeout_observation(raw, value):
         profiles = re.findall(requested, epoch)
         rows = re.findall(parent, epoch)
         groups = {}
-        for sample, generation, timeout in rows:
+        for sample, generation, timeout, protection, pending in rows:
             groups.setdefault(int(generation), []).append((int(sample), int(timeout)))
         checks = {
             'requested_profile':profiles == [(str(value).encode(), str(value // 10).encode())]
@@ -52,6 +53,7 @@ def timeout_observation(raw, value):
             'complete_records':bool(rows) and len(rows) == epoch.count(b'[AUDIOCTRL] PARENT '),
             'sampled_native_value':bool(groups) and all(g > 0 and sorted(v) == [(1,value//10),(2,value//10)]
                                                        for g,v in groups.items()),
+            'security_field_shape':all(not protection or 0<=int(protection)<=65535 for _,_,_,protection,_ in rows),
         }
         result['epochs'].append({'checks':checks,'generations':groups})
         result['pass'] = result['pass'] and all(checks.values())

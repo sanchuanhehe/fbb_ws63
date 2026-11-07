@@ -64,5 +64,16 @@ class ParentTimeout(unittest.TestCase):
         self.assertTrue(timeout_observation(more,2000)['pass'])
         self.assertFalse(timeout_observation(more.replace(b'generation=2',b'generation=1'),2000)['pass'])
 
+    def test_current_parent_security_fields_are_paired_not_arbitrary_suffixes(self):
+        for protection in (0,3840,65535):
+            current=epoch(5000).replace(b'revalidated=1',f'protection={protection} map_pending=0 revalidated=1'.encode())
+            self.assertTrue(timeout_observation(current,5000)['pass'])
+        for suffix in (b'protection=0 ',b'map_pending=0 ',b'protection=65536 map_pending=0 ',
+                       b'protection=0 map_pending=2 ',b'protection=0 map_pending=0 extra=1 '):
+            self.assertFalse(timeout_observation(epoch(5000).replace(b'revalidated=1',suffix+b'revalidated=1'),5000)['pass'])
+        current=epoch(5000).replace(b'revalidated=1',b'protection=0 map_pending=0 revalidated=1')
+        self.assertFalse(timeout_observation(current.replace(b'timeout_native=500',b'timeout_native=200'),5000)['pass'])
+        self.assertFalse(timeout_observation(current+current[:current.find(b'[AUDIOCTRL] PARENT sample=')],5000)['pass'])
+
 
 if __name__=='__main__':unittest.main()
