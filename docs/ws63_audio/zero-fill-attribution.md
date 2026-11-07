@@ -202,7 +202,7 @@ UNCONFIRMED语义，资源退休不是空口成功。8个control-result原始FAI
 artifacts/ws63-audio/zero-trace-hardware-evidence-20261107-r1/：
 - summary.json保存所有189条完整链、每端scope/缺失代次、方向账、wire单因素和失败边界；
 - per-zero.csv逐条导出序号、计划/决策/sink时刻、匹配缓存、native/Host/formal/late及候选；
-- index.json/verification.json为677/677文件完整性验证，不是实验质量PASS。
+- index-terminal.json/verification-terminal.json为681/681终态文件完整性验证，不是实验质量PASS。
 每轮control-zero-attribution-b{60,20}-g{305,301}-20261107-r{1,2}/independent-r1
 保留selected UART、SHA、failure-review、零/参数/缓存/生命周期独立结果。原raw UART、
 reset、flash、构建和所有原FAIL不变；r1预检失败、两次解析修复、失败测试及续测日志
@@ -220,7 +220,7 @@ python3 tools/ws63_audio/build_audio.py --help
 # 用serial_flash.py分别安装相应node1/node2镜像，保留metadata和SHA后运行：
 python3 tools/ws63_audio/control_campaign.py UNIQUE_NAME --node1-build G_BUILD --node2-build T_BUILD --client-serial G_SERIAL --seconds 60 --full-window
 python3 tools/ws63_audio/zero_trace_evidence.py G_SELECTED T_SELECTED --g-build G_BUILD --t-build T_BUILD > NEW_ZERO_REPORT.json
-python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/zero-trace-hardware-evidence-20261107-r1/index.json
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/zero-trace-hardware-evidence-20261107-r1/index-terminal.json
 ```
 SELECTED为按campaign.reset_offsets选出的单boot PCM UART，不直接拼接重启前后数据。
 无需重新烧录即可重放已保存UART；溢出轮zero工具应exit1，不能为了使命令成功改判据。
@@ -232,3 +232,9 @@ SELECTED为按campaign.reset_offsets选出的单boot PCM UART，不直接拼接�
 不能增加PCM池、credit/播放缓存或放宽门槛掩盖。此观测支线不成为协议主线长期前置。
 持续PCM、安全/软件恢复/普通SLE完整回归、正常AUTO更新及M0～M5长测、校准时延
 仍未完成，goal保持ACTIVE，不以本次记录或计数闭合关闭。
+
+封存纠正：r1初次索引把仍写入的自身zero-trace-hardware-freeze-r1.log按空日志哈希收录。
+producer结束后复核为676/677，仅此日志变化，UART/固件/结果未变。旧index、verification、
+最终日志及失败复核均保留；待producer退出后生成index-terminal.json，只修正该日志
+哈希并加入原索引/校验/失败记录/说明，终态681/681通过。新终态索引不覆盖原失败，
+也不将哈希通过解释为硬件质量或逐帧覆盖通过。复现应使用上面的终态索引。

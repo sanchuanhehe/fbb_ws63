@@ -2967,9 +2967,14 @@ LegacyR1context incomplete5runs remainsFAIL. Original8controlFAIL preserved.
 STOPafter72/12; nativegap33/42 UNKNOWN, rawerrors33/42 not pairedcauses.
 16normal lifecycle/credit/resource ledgers close; Hostpeak3432..4004/8192,
 no fullpeak or calibratedE2E claim. Sources2.988160..3.039522s,60s onlycapture.
-Hardware evidence677/677 integrity, not quality; zero-fill-attribution.md and
+Hardware evidence terminal681/681 integrity, not quality; zero-fill-attribution.md and
 artifactper-zero.csv carry all actual rows/unknowns.118latestPython integration
 passes, source308matches committedimplementation595c775c. Boundary: capacity
 and observer disturbance not solved, do not enlarge PCM queue/credit/cache or
 waivefailures. Boundedobserver work does not replace protocol/AUTO/security/
 recovery/fullSLE/longtest work. Fullgoal remainsACTIVE.
+
+Archive correction after785ab860: old r1 index included its still-open producer
+log as empty; terminal recheck676/677 failed only that log. RawUART/firmware/
+results unchanged, oldindex andfailure retained. index-terminal.json seals
+closed log plus old index/check/note,681/681. No protocol/coverage waiver.
