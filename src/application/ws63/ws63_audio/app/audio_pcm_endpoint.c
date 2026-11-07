@@ -862,6 +862,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
     osal_printk("[AUDIOPCM] HOST_HISTORY version=1 points=32 sites=%u irq=0\r\n",WS63_HOST_STAGE_LAST);
 #endif
+#ifdef WS63_AUDIO_PCM_CORE_SCAN
+    osal_printk("[AUDIOPCM] CORE_SCAN version=1 quantum=4 tx_slots=%u rx_slots=%u scope=bounded-slot-state-only irq=0\r\n",AUDIO_TX_SLOTS,AUDIO_RX_SLOTS);
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
         format->sample_rate_hz,format->bits,format->channels,format->sdu_bytes,format->interval_us);

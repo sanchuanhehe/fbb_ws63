@@ -4142,3 +4142,21 @@ AUTH execution budget (isolated observer, not a timing/safety capability):
   unavailable. Formal tests: PYTHONPATH=tools/ws63_audio python3 -m unittest
   test_auth_budget_evidence test_parent_auth_evidence test_crypto_identity_evidence
   test_control_due_evidence. Evidence and limits: docs/ws63_audio/auth-execution-budget.md.
+
+Bounded idle-slot scan comparison (default OFF)
+  build_audio.py --pcm-core-scan requires secure PCM, task RX and Host history.
+  Paired pcm_core_scan_version=1; boot CORE_SCAN marker declares quantum4 and
+  the unchanged8 TX/12 RX pool sizes. No capability/PHY/period/cutoff changes.
+  TX states1/3 and RX state1 enter original per-slot code with its original
+  lock key; skip at most4 inactive states before restoring between groups.
+  Backend/application callbacks remain outside the lock. Selected work can
+  extend the interval beyond the state scan; quantum is not a time guarantee.
+  core_scan_evidence.observation is read-only selection metadata only; linked
+  checks actual FUNC/clone edges, finite cursor/group/pool branches and the
+  pinned lock primitives. Neither is PCM quality/IRQ-WCET/E2E acceptance.
+  Dependencies: existing Python3/CMake/Clang/SDK; use normal test_host/build and
+  stack tools. They write artifacts, never flash or reset. Only existing
+  serial_flash/control_campaign operate boards under the standing authority.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_core_scan_evidence
+  See docs/ws63_audio/core-idle-scan.md for key/borrow/STOP/interruption models,
+  exact commands, OFF comparisons and the unverified hardware boundaries.

@@ -2655,3 +2655,12 @@ T305两条入场已晚1504/1518us；G305一条SSAP marker1946us跨target。均�
 旧FAIL/109APP超2ms/20补零/UNCONFIRMED及未校准E2E保留；详host-post-history.md纠正节。
 后续按拓扑处理单轮控制/公开poll工作和入场等待，保留STOP/完成/资源顺序及正常
 0x25/26/planner可靠预算工作；M0～M5/AUTO/30ms继续ACTIVE。
+
+接续037b9587，默认OFF core-scan候选减少重复空槽锁边界：每次最多4状态读，遇到待
+处理TX1/3或RX1携原key进入旧逐槽逻辑，原后端/应用回调无锁；不重排control/RX/sink，
+不动r1/2ms/B60ms/无线/queue/credit。模型355/356、工具243、旧实现恢复负例exit8，
+四SDK r2通过，296份C/H/CMake同源，OFF两端bin/sign/package字节等于671ba437。
+ON6项选定loop/primitive实际ELF审计通过；SRAM仍160252/RW160224B，代码/RO各+403B，
+OPEN2752、helper16B非全峰值。详core-idle-scan.md及软件索引；尚未烧录ON，下一按
+两角色ON/OFF/ON独立比较正常资源/正式PCM/迟到/原生错和IRQ相关影响，不以操作次数
+代替µs或H/WCET。正常更新/planner、安全恢复SLE/长测及原M0～M5继续ACTIVE。

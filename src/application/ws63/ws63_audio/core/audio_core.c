@@ -523,10 +523,44 @@ static void control_poll(audio_context *c)
     unlock(c,k);notify(c,type,op,r);
 }
 
+#ifdef WS63_AUDIO_PCM_CORE_SCAN
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(offsetof(audio_context,backend)==0 && offsetof(audio_backend,lock)==12 &&
+    offsetof(audio_backend,unlock)==16,"RV32 core scan primitive layout");
+#endif
+/* Only bounded slot-state reads share an exclusion interval. Return with the
+ * original lock held for the normal per-slot work; no clock, payload copy or
+ * callback runs in this scan. Restore between groups even if all slots idle. */
+static __attribute__((noinline)) size_t core_scan_tx(audio_context *c,size_t at,uintptr_t *key)
+{
+    while(at<AUDIO_TX_SLOTS) {
+        *key=lock(c);
+        for(unsigned n=0;n<4u && at<AUDIO_TX_SLOTS;++n,++at)
+            if(c->tx[at].state==1 || c->tx[at].state==3)return at;
+        unlock(c,*key);
+    }
+    return AUDIO_TX_SLOTS; /* No lock is held. */
+}
+static __attribute__((noinline)) size_t core_scan_rx(audio_context *c,size_t at,uintptr_t *key)
+{
+    while(at<AUDIO_RX_SLOTS) {
+        *key=lock(c);
+        for(unsigned n=0;n<4u && at<AUDIO_RX_SLOTS;++n,++at)
+            if(c->rx[at].state==1)return at;
+        unlock(c,*key);
+    }
+    return AUDIO_RX_SLOTS;
+}
+#endif
+
 static void tx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+#ifdef WS63_AUDIO_PCM_CORE_SCAN
+        uintptr_t k=0;i=core_scan_tx(c,i,&k);if(i==AUDIO_TX_SLOTS)break;
+#else
         uintptr_t k = lock(c);
+#endif
         audio_tx_slot *s = &c->tx[i];
         if (s->state == 1) {
             /* Earlier completion callbacks may have taken arbitrary task time.
@@ -632,7 +666,12 @@ static void rx_poll(audio_context *c)
 #endif
 {
     for (size_t i=0; i<AUDIO_RX_SLOTS; ++i) {
+#ifdef WS63_AUDIO_PCM_CORE_SCAN
+        uintptr_t k=0;i=core_scan_rx(c,i,&k);if(i==AUDIO_RX_SLOTS)break;
+        audio_rx_slot *s=&c->rx[i];
+#else
         uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
+#endif
         if (c->backend_fault || c->radio_lost || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
         uint64_t t=now(c);
         int delta=seq_delta(s->info.sequence,c->next_sequence);

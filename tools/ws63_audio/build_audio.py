@@ -743,6 +743,7 @@ def main():
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--pcm-timed-restart',action='store_true',help='version1: explicit secure service-timing restart with per-stream STOP observations; normal protocol, no recovery/reconfiguration support')
     p.add_argument('--pcm-auth-budget',action='store_true',help='secure PCM only: bounded AUTH IRQ envelope/stage observations, no safety or deadline changes')
+    p.add_argument('--pcm-core-scan',action='store_true',help='isolated comparison: scan up to4 idle slot states per lock; original per-slot work and callback fences remain')
     p.add_argument('--pcm-start-hold-node',type=int,choices=(1,2),help='controlled test: defer real START completion on one application node after verified protocol readiness')
     p.add_argument('--pcm-start-hold-us',type=int,help='controlled completion hold1..50000us; default25000, requires --pcm-start-hold-node')
     p.add_argument('--pcm-pending-start-rx',action='store_true',help='isolated exact-generation held-RX wake during accepted START; application callbacks still require normal completion')
@@ -801,6 +802,7 @@ def main():
     if a.pcm_due_service_stage is not None and not a.pcm_due_service:p.error('--pcm-due-service-stage requires --pcm-due-service')
     if a.pcm_due_service and a.pcm_due_service_stage is None:a.pcm_due_service_stage='tail'
     if a.pcm_auth_budget and not a.pcm_secure:p.error('--pcm-auth-budget requires --pcm-secure')
+    if a.pcm_core_scan and not (a.pcm_secure and a.pcm_rx_task_dispatch and a.pcm_host_history):p.error('--pcm-core-scan requires secure task RX and Host history')
     if a.pcm_start_hold_us is not None and not a.pcm_start_hold_node:p.error('--pcm-start-hold-us requires --pcm-start-hold-node')
     if a.pcm_start_hold_node and not a.pcm_pending_start_rx:p.error('--pcm-start-hold-node requires --pcm-pending-start-rx')
     if a.pcm_start_hold_us is not None and not 1<=a.pcm_start_hold_us<=50000:p.error('--pcm-start-hold-us must be1..50000')
@@ -975,6 +977,7 @@ def main():
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
     env['WS63_AUDIO_PCM_AUTH_BUDGET']=str(int(a.pcm_auth_budget))
+    env['WS63_AUDIO_PCM_CORE_SCAN']=str(int(a.pcm_core_scan))
     env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
     env['WS63_AUDIO_PCM_START_HOLD']=str(int(bool(a.pcm_start_hold_node)))
@@ -1114,6 +1117,7 @@ def main():
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
     if (b'AUTH_BUDGET version=1' in raw.read_bytes())!=a.pcm_auth_budget:raise RuntimeError('AUTH budget marker mismatch')
+    if (b'CORE_SCAN version=1' in raw.read_bytes())!=a.pcm_core_scan:raise RuntimeError('Core scan marker mismatch')
     if (b'CYCLE_START_HOLD version=1' in raw.read_bytes())!=bool(a.pcm_start_hold_node):raise RuntimeError('START completion hold marker mismatch')
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
     if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
@@ -1315,6 +1319,9 @@ def main():
         if a.pcm_auth_budget:
             from auth_budget_evidence import linked as linked_auth_budget
             (out/'auth-budget-link-audit.json').write_text(json.dumps(linked_auth_budget(disassembly,out),indent=2)+'\n')
+        if a.pcm_core_scan:
+            from core_scan_evidence import linked as linked_core_scan
+            (out/'core-scan-link-audit.json').write_text(json.dumps(linked_core_scan(disassembly,out),indent=2)+'\n')
         (out/'private-iso-install-link-audit.json').write_text(json.dumps(linked_iso_install(disassembly,out),indent=2)+'\n')
         if a.pcm_crypto_identity_cache:
             from parent_auth_evidence import linked_identity_cache
@@ -1447,6 +1454,7 @@ def main():
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),
         'pcm_auth_budget_version':1 if a.pcm_auth_budget else 0,
+        'pcm_core_scan_version':1 if a.pcm_core_scan else 0,
         'pcm_cold_control_version':2 if a.pcm_cold_control else 0,
         'pcm_pending_start_rx_version':2 if a.pcm_pending_start_rx else 0,
         'pcm_start_hold_version':1 if a.pcm_start_hold_node else 0,
