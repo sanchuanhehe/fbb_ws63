@@ -197,3 +197,9 @@ WCET。完整重组前沿观测complete_before_us→消费回调返回59.923～6
 隔离早期RX覆盖接续：实际协议ready后仅node2延后本地START完成25000us，原期限/正常
 检查/r1/2ms/B60ms不变。显式hold1、before/after计数及同代次timer/正式sequence见证
 分别判一致和已覆盖，不伪报正常质量通过。实现/软件证据详start-completion-hold.md。
+
+6eeb1c7b受控完成延后两映射已结束且FAIL：held端pcm_due_entry -4是正常pending START
+BUSY被早期due误当故障，冻结旧模型两node复现；不是STATE或无线失败。四端最终故障
+退休资源0/credit2，不等于正常RELEASE。详start-completion-hold.md及103项原硬件索引/
+partial-index；完整两流统计null。下一修复pending due仅搬RX，原正常poll推进完成，
+保留其他错误和原期限。未完成goal/旧质量失败不变。

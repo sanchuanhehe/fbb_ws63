@@ -56,7 +56,7 @@ pending arm/due均>0、当前租约和fire代次一致、token有效、firing位
 
 正式源码/测试在`src/application/ws63/ws63_audio/`，构建/配对/独立解析复用
 `tools/ws63_audio/{build_audio,pcm_profile,pcm_restart_evidence}.py`；不访问硬件的模型
-通过`host_tests.py`生成不可变source副本执行。硬件仍使用原serial_flash/control_campaign。
+通过`test_host.py`生成不可变source副本执行。硬件仍使用原serial_flash/control_campaign。
 正式命令、源快照、镜像/map/ELF、原始输出及SHA见
 `artifacts/ws63-audio/start-hold-evidence-20261107-r1/{proof,index,verification}.json`。
 
@@ -75,3 +75,32 @@ pending arm/due均>0、当前租约和fire代次一致、token有效、firing位
 原控制/资源及压力失败均保留；硬件覆盖结果另追加，不能由上述模型或哈希匹配替代。
 正常0x25/26更新、新旧在途时间轴、持续供给/Host排队、planner共同预算、自动恢复、
 安全负面、普通SLE、1000启停、100恢复、角色长测和物理时延均仍未完成。
+
+
+## 6eeb1c7b 两角色压力真机失败（保留）
+
+control-start-hold-g{301,305}-20261107-r1均终止，原control/四端两流观察均FAIL。
+G301映射在第一START失败；G305映射先完成一流，在第二START失败。held节点均报
+`pcm_due_entry code=0xfffffffc`：实际枚举是BUSY(-4)，不是STATE(-3)。之前即时状态
+描述曾称状态错误，现以源码枚举和原日志更正。对端因父链退出报service_channel_event。
+没有正常最终RELEASE，也没有完整两流覆盖，不把缺失CYCLE行补零或记通过。
+
+根因已可在冻结6eeb源码模型复现：endpoint_due_pass成功处理原生/装配器后调用
+正常audio_ws63_host_poll；后者虽完成了原audio_poll，backend仍合法pending START
+因而返回BUSY。endpoint把这个等待结果作为错误上报。原endpoint桩只返回audio_poll
+的OK；START-hold模型又在service边界以上注入，漏掉该两层组合。新冻结负例仅让
+Host桩返回真实pending BUSY，两node均被旧“due返回OK”断言检出，预期abort -6。
+这不说明无线/加密故障或需要移动r1。下一修复只让pending due负责RX复制，实际
+START推进/完成留给后续原正常Host poll；不能将全部BUSY/其他错误统一改成功。
+
+四端部分END实际提交5/0/305/300，正式0/0/295/298，sink0/0/290/294，补零0/0/1/1。
+这不是完整配对统计，配置3000ms不是失败源实际时长；两轮60s仅采集。原TX账总接受/
+取回610，装载/安全退休608，另2排队取消；608结果全UNCONFIRMED，不等同RF ACK。
+四端最终FAULT_RETIRED均native_retired1、native/RX/TXPD/缓冲/队列0，credit2；该故障
+退休不是正常RELEASE成功。最初FAULT_POOLS仍保留在途2项，不能代替最终快照。
+
+证据start-hold-hardware-evidence-20261107-r1原index103/103；partial-index补充原故障
+退休、END、TX账和两个BUSY负例，完整配对统计明确null。首版临时补充脚本误读不存在
+的completed字段导致KeyError，脚本/日志保留，改为实际tx_queued/inflight/done字段；
+未改设备数据或正式验收器。无早期arm/timer/完成后序号覆盖通过结论。设备当前6eeb
+G305/node1、T301/node2，源/捕获已终止并故障退休。M0～M5/低时延目标均仍ACTIVE。

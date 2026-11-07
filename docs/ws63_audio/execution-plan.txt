@@ -2584,3 +2584,9 @@ UNKNOWN、9masked错误不证明因果。pending查询368 BUSY/arm0/due0；empty
 早期RX要求实际arm/due/同代次firing及完成后同sequence正式见证，尚无新硬件结果。
 详start-completion-hold.md；先验证该分支，再继续稳态Host等待/正常更新/planner，
 所有旧FAIL与原M0～M5/低时延目标保留ACTIVE。
+
+6eeb1c7b受控完成延后两映射已结束且FAIL：held端pcm_due_entry -4是正常pending START
+BUSY被早期due误当故障，冻结旧模型两node复现；不是STATE或无线失败。四端最终故障
+退休资源0/credit2，不等于正常RELEASE。详start-completion-hold.md及103项原硬件索引/
+partial-index；完整两流统计null。下一修复pending due仅搬RX，原正常poll推进完成，
+保留其他错误和原期限。未完成goal/旧质量失败不变。

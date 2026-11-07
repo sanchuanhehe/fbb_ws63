@@ -291,3 +291,9 @@ control仍FAIL。2410TX全UNCONFIRMED，2385正式=2349sink+36STOP取消，9补�
 受控START完成延后夹具详start-completion-hold.md：在真实ready/security后延后单端本地
 完成25ms，测试pending入池/timer/完成前无应用回调；不重定义reference/r1或延长原
 2s期限。计数before始于backend接受，timer为最后firing快照；覆盖与正常质量分开。
+
+6eeb1c7b受控完成延后两映射已结束且FAIL：held端pcm_due_entry -4是正常pending START
+BUSY被早期due误当故障，冻结旧模型两node复现；不是STATE或无线失败。四端最终故障
+退休资源0/credit2，不等于正常RELEASE。详start-completion-hold.md及103项原硬件索引/
+partial-index；完整两流统计null。下一修复pending due仅搬RX，原正常poll推进完成，
+保留其他错误和原期限。未完成goal/旧质量失败不变。
