@@ -2867,3 +2867,14 @@ code presence with activePCM; retain media gates/runtime noPCM checks and PCM po
 requirements, record linked flag separately. FailedISO node1 raw/sign equal corrected
 image; old failure preserved, no C or firmware change. Software2722/2722; hashes/commands
 in ordinary-sle-regression.md. Hardware/fullordinarySLE/security/recovery still untested.
+
+60/20hardware matrix completed as a scoped finite observation, sourcea3d4d3ad:
+8runs two physicalG/T maps60/20/60/20, normal controls/retirement complete, all originalFAIL.
+60/20 formal4771/4754, beforecutoff4689/4648, sink4699/4745, cutoffmiss82/106, zero20/30;
+STOPafter72/9 and0playexpiry, content/dup/reorder/overflow0. More20sink != betterwireless.
+NativeTX4819/4809 allUNCONFIRMED+publicexpired4/7; UNKNOWN13/20 separate rawerrors13/20.
+Hostpushlate3/3 anddispatchlate5/6 separately; credit2/resources0; Hostpeak3432/8192.
+Localcomplete->consume58.238..63.993 /17.943..25.399ms, not E2E/low-latency acceptance.
+Actualsource2.990079..3.039478s;60s only capture. ActualSSAP deltaoffset56/126, canonunchanged.
+Evidence632/632,303inputs matcha3; next bounded N2observerOFF/ON, then normal SLE recipes
+and protocol/update work; fullgoalM0-M5/AUTO/security/recovery/longtests remain ACTIVE.
