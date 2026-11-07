@@ -104,3 +104,23 @@ START推进/完成留给后续原正常Host poll；不能将全部BUSY/其他错
 的completed字段导致KeyError，脚本/日志保留，改为实际tx_queued/inflight/done字段；
 未改设备数据或正式验收器。无早期arm/timer/完成后序号覆盖通过结论。设备当前6eeb
 G305/node1、T301/node2，源/捕获已终止并故障退休。M0～M5/低时延目标均仍ACTIVE。
+
+
+## pending due只搬RX的修复候选（软件）
+
+接续ed97013a。endpoint_due_pass在已验证的pending START分支令core_allowed=0，原
+channel poll_due的parent/security/radio/terminal/STOP检查、有界装配和公开池复制不变。
+该次due不再额外调用audio_ws63_host_poll，正常控制轮继续实际START/原操作期限；
+STREAMING分支仍使用原public poll。guard BUSY照旧保留共同elapsed收尾，其他错误
+照旧传播，不把未知BUSY改成功。保持pending2/hold1计数及解析语义，source commit区分
+此bug修复与原失败；不重解释旧失败或将其缺失行补齐。
+
+真实endpoint/core模型的Host桩现在返回“backend仍pending时BUSY”，不再只返回core
+OK。pending due应仅留下已拥有的RX、零正式回调、零额外Host poll；后续正常真实完成
+才交付同新代次。两node安全错误仍返回SECURITY并保持零RX/回调。原guard125us计时、
+旧代次/取消/原deadline及hold模型继续覆盖。最终默认329/329、大池330/330 ASan+UBSan
+通过；恢复旧public-pump策略的两个冻结负例均预期abort -6。不是硬件或射频成功。
+
+软件证据pending-copy-evidence-20261107-r1，主机host-pending-copy[-pool]-20261107-r1，
+SDK build-pending-copy-node{1,2}-20261107-r1。SDK和新硬件结果分别核实后记录；构建
+使用原25ms held-node2/0ms companion，所有r1/期限/安全/PCM/无线/缓存参数不变。

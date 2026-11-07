@@ -203,3 +203,8 @@ BUSY被早期due误当故障，冻结旧模型两node复现；不是STATE或无�
 退休资源0/credit2，不等于正常RELEASE。详start-completion-hold.md及103项原硬件索引/
 partial-index；完整两流统计null。下一修复pending due仅搬RX，原正常poll推进完成，
 保留其他错误和原期限。未完成goal/旧质量失败不变。
+
+接续ed97013a：pending due只执行原channel RX搬运，不额外pump public core；真正
+START完成留在后续正常Host轮。其他错误/guard计时/期限不变，未把BUSY统一改成功。
+真实backend BUSY桩的默认329/大池330模型及两个恢复旧策略负例通过；SDK/硬件另验，
+详start-completion-hold.md修复候选，完整goal继续ACTIVE。

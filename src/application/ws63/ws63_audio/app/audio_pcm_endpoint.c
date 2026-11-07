@@ -1671,7 +1671,12 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 #else
     r=audio_service_session_channel_poll();
 #endif
-#if defined(WS63_AUDIO_PCM_CONTROL_DUE) || defined(WS63_AUDIO_PCM_PENDING_START_RX)
+#ifdef WS63_AUDIO_PCM_PENDING_START_RX
+    /* Early due work only moves owned RX. The ordinary Host turn owns START
+     * progress/completion; its legitimate pending BUSY is not a media fault.
+     * Do not pump the public core here or normalize unrelated BUSY/errors. */
+    int core_allowed=!starting;
+#elif defined(WS63_AUDIO_PCM_CONTROL_DUE)
     int core_allowed=1;
 #endif
     if(r==AUDIO_E_BUSY) {

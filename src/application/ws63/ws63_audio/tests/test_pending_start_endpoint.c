@@ -6,6 +6,7 @@ static uint64_t held_due;
 static int held_rx,blocked;
 static unsigned channel_calls,core_calls;
 static audio_result query_result=AUDIO_OK;
+static audio_result channel_result=AUDIO_OK;
 audio_result ws63_native_deadline_ensure(uint32_t gen)
 {if(deadline_active)return gen==deadline_gen?AUDIO_OK:AUDIO_E_STALE;return ws63_native_deadline_begin(gen);}
 audio_result audio_ws63_host_pending_start_receive(uint32_t *gen,uint64_t *due)
@@ -19,6 +20,7 @@ audio_result audio_ws63_host_next_receive(uint32_t gen,uint64_t *due)
 audio_result audio_service_session_channel_poll_due(uint32_t gen)
 {
     assert(endpoint.busy && !irq && gen==core.generation);++channel_calls;
+    if(channel_result!=AUDIO_OK)return channel_result;
     if(blocked){clock_us+=125;return AUDIO_E_BUSY;}
     uint8_t pcm[AUDIO_MAX_SDU];uint16_t n=core.format.sdu_bytes;
     assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-endpoint.node)+(core.generation-endpoint.tx.generation)*4u,pcm,n)==AUDIO_OK);
@@ -27,7 +29,12 @@ audio_result audio_service_session_channel_poll_due(uint32_t gen)
     held_rx=0;return AUDIO_OK;
 }
 audio_result audio_ws63_host_poll(void)
-{assert(endpoint.busy && !irq);++core_calls;return audio_poll(&core);}
+{
+    assert(endpoint.busy && !irq);++core_calls;
+    audio_result r=audio_poll(&core);
+    /* Actual platform returns backend BUSY even when the core poll was OK. */
+    return r==AUDIO_OK && core.pending?AUDIO_E_BUSY:r;
+}
 int main(int argc,char **argv)
 {
     assert(argc==3);unsigned node=(unsigned)(argv[1][0]-'0');assert(node==1 || node==2);init(node);
@@ -44,11 +51,17 @@ int main(int argc,char **argv)
     assert(audio_pcm_endpoint_poll()==0 && deadline_active && deadline_gen==core.generation && deadline_due==held_due);
     assert(cycles[1].pending_rx.arm_requests==1 && !endpoint.received);
     clock_us=held_due;
+    if(!strcmp(argv[2],"error")) {
+        channel_result=AUDIO_E_SECURITY;
+        assert(audio_pcm_endpoint_service_due()==AUDIO_E_SECURITY && channel_calls==1 && !core_calls &&
+            !endpoint.received && !core.stats.rx_used && endpoint.due.errors==1 && endpoint.fault==AUDIO_E_SECURITY);
+        return 0;
+    }
     if(!strcmp(argv[2],"guard")) {
         blocked=1;assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1 && !core_calls && !endpoint.received);
         assert(cycles[1].pending_rx.guard_busy==1 && endpoint.due.maximum_us==125);blocked=0;
     }
-    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && core_calls==1 && !endpoint.received && core.stats.rx_used==1 && core.pending);
+    assert(audio_pcm_endpoint_service_due()==AUDIO_OK && !core_calls && !endpoint.received && core.stats.rx_used==1 && core.pending && !endpoint.due.errors);
     assert(audio_pcm_endpoint_poll()==0 && !deadline_active); /* no held native RX, no old repeated due */
     assert(audio_backend_complete(&core,core.generation,core.token,AUDIO_OK)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && core.state==AUDIO_STREAMING && endpoint.received==1 && !endpoint.fault);
