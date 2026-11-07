@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation
 from pcm_profile import expected_wire
 
 
@@ -95,6 +95,24 @@ def runtime_traces():
 
 
 class RuntimeParameters(unittest.TestCase):
+    def test_same_generation_actual_source_window_join(self):
+        g, t = runtime_traces();runtime = runtime_exercise_observation(g, t)
+        timing = dict(version=2, observation_pass=True, records=dict(CYCLE_TIME=[], CYCLE_SOURCE=[]))
+        for i in (1, 2):
+            start = i*1000000
+            timing['records']['CYCLE_TIME'].append(dict(parent=91, generation=i, request_us=start-2000,
+                start_us=start-1000, end_us=start+500000))
+            timing['records']['CYCLE_SOURCE'].append(dict(generation=i, generated=30, first_us=start-500,
+                last_us=start+300000, stop_observed_us=start+400000))
+        self.assertTrue(runtime_source_observation(runtime, timing)['observation_pass'])
+        for group, key, value in (('CYCLE_TIME','parent',92), ('CYCLE_SOURCE','generation',2),
+                ('CYCLE_SOURCE','last_us',1000001), ('CYCLE_SOURCE','first_us',1000001),
+                ('CYCLE_TIME','end_us',True)):
+            bad=copy.deepcopy(timing);bad['records'][group][0][key]=value
+            self.assertFalse(runtime_source_observation(runtime, bad)['observation_pass'])
+        bad=copy.deepcopy(timing);bad['observation_pass']=False
+        self.assertFalse(runtime_source_observation(runtime,bad)['observation_pass'])
+
     def test_explicit_mode_and_two_owner_receipts(self):
         g, t = runtime_traces()
         self.assertFalse(open_exchange_observation(g, t)['observation_pass'])

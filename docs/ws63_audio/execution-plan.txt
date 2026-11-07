@@ -2715,3 +2715,17 @@ TX安全返回+4次周期RX及绝对500ms，每流一次最多两次/父，准�
 引用，原OPEN-only观察器判据保持。SRAM162556/RW162528、+168B，OPEN2752B非全峰值。
 证据parameter-exercise-evidence-20261107-r1 2259/2259，含不可变工具快照。下一两映射
 正式PCM期间runtime交互、回收及原质量分账；本软件阶段未烧录，M0～M5继续ACTIVE。
+
+2283baef两映射真实runtime labels：每种OPEN tag0+两流tag1/2逐字节REQ/RSP匹配，
+实际G request/take完成；本域源窗口关联及原2s期限通过，76.110～83.033ms为本地
+请求→回执、非空口RTT/E2E。两次60s观察各端两段实际2.989905～3.039374s源；合计
+2384生成=2373nativeTX安全退休UNCONFIRMED+11公开TX先过期；2308正式=2246sink+
+36STOP取消+26播放过期，167超条件2ms/87补零，bad/dup报告0。2344RX队=13HostSTOP+
+20Host准入迟到+3装配器STOP+2308正式，nativeTX→队差29UNKNOWN与29错误描述符另账。
+21完整Host迟派发被v3保留仍超差。四端credit2/资源0/正常TERM，峰最大3812/8192，
+非全界；本机前沿→消费58.455～69.917ms，迟到最大9612us，无物理E2E。原总FAIL及
+独立质量失败保留。Host现场LLCP最大18147us，G部分失败与同域参数区间相交；有活
+packet/scope printk及完整预检，不能将墙钟全当打印/纯CPU因果。下一先分项计时并
+优化实测控制等待、交替对照，不改r1/期限/缓存；再正常0x25/26/时间轴及planner。
+87工具、硬件248/248及软件2259/2259，详iob-parameter-update.md，当前G301/T305静止。
+M0～M5、安全恢复SLE长测及业务AUTO/低时延目标ACTIVE，非标签交互成功即工程成功。

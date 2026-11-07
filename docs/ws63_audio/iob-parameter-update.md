@@ -394,3 +394,90 @@ progress→labels take。private G入口现在确实保留并被候选调用，�
 沿用前文及configs/README。下一在安全提交后两物理G/T映射执行有限PCM内真实运行期
 交互，分别保留回调交付、迟到/补零、控制/数据退休及原FAIL；之后继续0x25/26、新旧
 时间轴与资源安全生效。此软件里程碑未新增硬件通过，M0～M5/AUTO保持未完成。
+
+## 2026-11-07 2283baef 运行期标签两板结果与Host预算缺口
+
+上述候选经应用分区烧录/nRESET，依次G305/T301、G301/T305，两轮均终止并正常退休。
+每种映射实际发生OPEN tag0及两段PCM中的新tag1/tag2，三组REQ/RSP在两端逐字节相同，
+actual-count和接收者方向一致；current geometry除tag不变，各自真实响应/ACK/quiet后
+scope2接受。G每段take消费一次准确sequence回执，T只被动推进；ISO epoch仍1，
+不是0x25/26或已安装新无线参数。新private G入口已在实际镜像运行，不再只是模型。
+
+新的只读source-window观察复用已验证的cycle-time2，不改变设备或原分析器：按G
+parent/stream连接实际生成first/last、请求接受和回执消费。四次均完整落在对应源
+窗口，原2s事务期限未延长。不同板的TCXO没有直接相减：
+
+| 物理G | stream/sequence/tag | 本地请求接受→回执消费 |
+|---|---|---:|
+| 23121305 | 1/2/1 | 83.033ms |
+| 23121305 | 2/3/2 | 77.722ms |
+| 23121301 | 1/2/1 | 76.110ms |
+| 23121301 | 2/3/2 | 81.383ms |
+
+这些区间包含Host、协议等待、最终预检及回执消费，不是纯空口RTT、应用数据完成或
+源到sink时延。活动门槛中的TX是安全资源返回，不是空口确认。新CLI在缺少/错代次/
+越界源窗口时失败；默认OPEN-only观察器仍拒绝本运行期记录。87项相关工具测试通过。
+
+格式和无线仍为隔离1440B/10ms、48kHz/LE24 mono、双向加密PSK4M/MCS10、A8/R6/FT1、
+B60ms、条件2ms，core-scan/START hold OFF。每轮观察约60s，各端只有两段名义3s源，
+实际first-to-last2.989905～3.039374s，不是连续60s。以下质量结果明显未达到验收：
+
+| 物理G | 产生 | 正式有效回调 | 数字消费 | 超条件2ms | 补零 | 回调后播放过期 |
+|---|---:|---:|---:|---:|---:|---:|
+| 23121305 | 1191 | 1139 | 1108 | 63 | 57 | 13 |
+| 23121301 | 1193 | 1169 | 1138 | 104 | 30 | 13 |
+
+合计2384产生，2308正式（3,323,520B）=2246消费（3,234,240B）+36 STOP取消+26
+回调后过期；只在本地条件2ms前交付2141，167超差保留，87补零不计成功。正式交付
+约96.812%，本地门槛前约89.807%，均不能替代99.9%要求。坏内容/重复交付报告0，
+独立payload仍为既有有限样本，不宣称全量外部PCM捕获。
+
+资源/原因严格分账：2384=2373原生接受/装载/安全退休/收集（全UNCONFIRMED）+11
+公开TX期限到期、未下交；不是2373空口成功。原生接受→RX入队差29为UNKNOWN，
+29异常RX描述符另列，数量相同不能证明逐SDU因果。2344 RX入队=13 Host STOP门控+
+20 Host准入迟到+3装配器STOP取消+2308正式。另21完整帧Host迟派发由现有v3保留，
+仍记超差，不被改叫及时交付。接收内容正确不能掩盖167应用超差或26播放过期。
+
+四端最终free2，TX queued/inflight/done0，native/TX/RX/association/TXPD/buffer全0，
+正常TERM发送/ACK或对端终止分别记录。水位G305/T301为3448/3812B，G301/T305为
+3620/3448B，size8192、overflow0；仅本轮正常路径余量，不是异常/ROM/IRQ全界。
+软件完整前沿→消费返回58.455～69.917ms，消费目标迟到最大9612us，非校准E2E。
+没有新LA/GPIO/I²S、错误密钥/异常恢复、完整普通SLE、1000次循环或长测。
+原control-result两轮均FAIL，直接false为aggregate_format_coverage；上述独立质量
+不足另列，原判据、旧失败不改。当前设备G301/T305，正常退休后静止。
+
+### 本轮改变的下一步：测清运行期控制对Host预算的影响
+
+保留的owner-v2失败样本已有具体线索。G305 post327在sequence2区间，两个目标
+3905604/3915604us，进入Host分别晚8988us/早1012us，同轮LLCP阶段墙钟2880us；
+post1206在sequence3区间，两目标7055550/7065550us，同轮LLCP2949us。
+G301 post315亦在自己的sequence2区间，LLCP2761us。以上关联均只用本板TCXO。
+T301 post669的LLCP墙钟18147us、T305 post660为18132us；它们没有G请求的同域
+时间戳，不能与另一板的控制区间直接相减或强行关联。
+
+`parameter_packet()`仍在Host LLCP/event或send路径执行52次hex printk及头尾格式化，
+`parameter_progress()`也在终态打印scope；完整validate每过程前后仍执行。这些都是
+实际同步调用，但阶段墙钟包含抢占/IRQ/其他工作，尚不能把18ms全归因printf或plan，
+也不能拿单轮较差结果证明因果或最坏上界。当前不能把此候选提升为低时延默认能力。
+
+下一先分项保留packet格式化、scope输出、完整validate的有界本地耗时，在静止后
+输出；再按证据减少运行期格式化/重复排队，复用有界观测设施，不增大PCM池/credit/
+缓存，不删除必要安全/父窗口/时间复核。对照必须区分原始包记录、重建配置及缺失
+观测；不能因减少日志而伪称仍有相同的原始报文证据。保持原期限和原FAIL，复测两
+映射PCM、过期与资源，再继续0x25/26的约定生效、在途帧/nonce和新旧时间轴过渡。
+
+软件来源2283baef，固件哈希见上一节；原UART/烧录元数据、所选boot、独立字段及
+source-window核对、完整Host失败现场、源跨度和资源对账在
+`artifacts/ws63-audio/parameter-exercise-hardware-evidence-20261107-r1/`，248/248完整性。
+此索引复制了所用工具，软件2259/2259索引仍匹配，不指向活工具文件。复现实际硬件
+argv在hardware-sequence/metadata；烧录/复位影响同前。只读独立观察命令：
+
+```sh
+python3 tools/ws63_audio/parameter_evidence.py \
+  artifacts/ws63-audio/control-parameter-exercise-g301-20261107-r1/independent-r1/23121301.selected.uart.bin \
+  artifacts/ws63-audio/control-parameter-exercise-g301-20261107-r1/independent-r1/23121305.selected.uart.bin --runtime-exercise
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/parameter-exercise-hardware-evidence-20261107-r1/index.json
+```
+
+标签运行期交互观察通过和PCM质量失败并存；完整goal及原M0～M5/AUTO/低时延目标
+继续ACTIVE，不能用新的参数成功替换业务交付、消费、恢复、安全、SLE和长测要求。

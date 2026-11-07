@@ -169,6 +169,37 @@ def runtime_exercise_observation(g_data, t_data):
     return result
 
 
+def runtime_source_observation(runtime, timing):
+    """Join already validated local cycle windows; never compare board clocks."""
+    result = dict(scope='G local TCXO request/receipt inside the same actual source window; not RF RTT or E2E',
+                  observation_pass=False, full_acceptance=False)
+    try:
+        if runtime.get('observation_pass') is not True or timing.get('observation_pass') is not True or timing.get('version') != 2:
+            raise ValueError('successful runtime and validated cycle-time2 observations required')
+        records = timing['records']
+        windows, sources = records['CYCLE_TIME'], records['CYCLE_SOURCE']
+        receipts = runtime['runtime_receipts']
+        if len(windows) != len(sources) or len(windows) != len(receipts) or len(windows) != 2:
+            raise ValueError('exactly two owned cycle windows required')
+        joins = []
+        for w, s, r in zip(windows, sources, receipts):
+            values = [w[k] for k in ('parent', 'generation', 'request_us', 'start_us', 'end_us')]+[
+                s[k] for k in ('generation', 'generated', 'first_us', 'last_us', 'stop_observed_us')]
+            if any(type(v) is not int for v in values):
+                raise ValueError('typed source window fields required')
+            if (w['parent'] != r['generation'] or w['generation'] != r['stream'] or s['generation'] != r['stream'] or
+                    s['generated'] < 4 or not 0 < w['request_us'] <= w['start_us'] <= s['first_us'] <= r['eligible_us'] <=
+                    r['requested_us'] < r['finished_us'] <= s['last_us'] <= s['stop_observed_us'] <= w['end_us']):
+                raise ValueError('runtime transaction outside its actual source generation/window')
+            joins.append(dict(stream=r['stream'], sequence=r['sequence'], tag=r['tag'], source_first_us=s['first_us'],
+                              requested_us=r['requested_us'], finished_us=r['finished_us'], source_last_us=s['last_us'],
+                              local_request_to_receipt_us=r['finished_us']-r['requested_us']))
+        result.update(observation_pass=True, joins=joins)
+    except (ValueError, TypeError, KeyError) as error:
+        result['error'] = str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)
@@ -177,6 +208,11 @@ def main():
     a = p.parse_args()
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = (runtime_exercise_observation if a.runtime_exercise else open_exchange_observation)(g, t)
+    if a.runtime_exercise:
+        from pcm_restart_evidence import cycle_time_observation
+        timing = cycle_time_observation(g, 2, receive_budget=True, semantics_version=2)
+        result['source_windows'] = runtime_source_observation(result, timing)
+        result['observation_pass'] &= result['source_windows']['observation_pass']
     result['inputs'] = {str(a.g_selected): hashlib.sha256(g).hexdigest(),
                         str(a.t_selected): hashlib.sha256(t).hexdigest()}
     print(json.dumps(result, indent=2))

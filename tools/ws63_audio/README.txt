@@ -3461,6 +3461,10 @@ IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   This mode requires one OPEN plus two matching live-flow runtime transactions,
   G receipts, passive T, unchanged geometry and original deadlines. Activity
   counters are local software evidence, not RF ACK or source-to-sink timing.
+  The CLI also requires the existing validated cycle-time2 records and joins
+  each G receipt to that stream's actual first/last source times. Missing or
+  mismatched windows fail; this compares only one local TCXO domain. Reported
+  request-to-receipt intervals include Host/protocol waiting, not air-only RTT.
   The analyzer is read-only; build/reset/flash effects remain as described above.
 
 Periodic delivery causes and time semantics (v1)

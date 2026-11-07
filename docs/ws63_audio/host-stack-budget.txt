@@ -1617,3 +1617,10 @@ node审计所选OPEN仍2752B，exercise poll64/report80、private request/take�
 session poll272B为单函数入口。组件SRAM162556/RW162528B、较bbe+168B，Host8KiB不变。
 六实际ELF边确认新增真实caller；不构成ROM/IRQ/异常/全CFG峰值或时间界。尚无该
 候选硬件水位，需下一有限源角色交换核查；软件索引2259/2259见iob-parameter-update.md。
+
+2026-11-07 2283baef真实runtime-label双向有限PCM：G305/T301阶段峰3448/3812B，
+G301/T305为3620/3448B，均size8192/overflow0；正常OPEN/两次START/runtime控制/
+STOP/RELEASE的实测余量，非安全异常/ROM/IRQ/context全界。额外168B静态记录未新增
+任务/PCM池。资源2373nativeTX安全退休UNCONFIRMED、另11公开TX先过期；正式回调后
+26帧播放过期、Host LLCP墙钟最高18147us，不能用栈余量反推时间预算满足。证据
+parameter-exercise-hardware-evidence-20261107-r1 248/248及iob-parameter-update.md。
