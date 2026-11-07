@@ -94,3 +94,33 @@ b574821e9fb2e7e2388ec90a26c8532cfefec61b87fa8220cec35f21b20d4c0a。
 时取task mutex；仍未采运行时句柄、HSO分支或XO回调实际上下文，不能因此宣称全局
 输出原子性。主机只证明本组件调用边界、内容和容量防护；新硬件结果待独立记录。
 无新缓存、无线模式、端到端界或M0～M5通过结论。
+
+整行渲染两映射硬件接续（固件8900cfb2）已结束：两端两次正常START/STOP、最终
+RELEASE；两轮原始控制/参数/计时/资源观察均完整。首轮G305的XO行确实落在旧cold
+记录块内，仍为完整独立行；两轮共8条XO更新行均未拆值，cold记录40/34等完整。
+只证明本轮有限样本，不证明全局串行化。旧坏行重放仍失败，未修复旧raw或改判据。
+
+两轮合计2413生成、2381正式内容回调、2221满足本地交付门槛、2344有效sink消费；
+37正式后STOP取消、0正式后播放过期、16补零，内容/重复错误0。160正式回调超过本地
+2ms，仍记超差；整体质量未达标。2410nativeTX全安全退休UNCONFIRMED，另3公开过期；
+2397原生RX入队=12Host STOP+4装配STOP+2381正式（Host准入晚0），9完整Host迟派发
+通过v3保留仍超差。TX→RX队差13 UNKNOWN、13错误描述符分别报告，数值相同不证明
+一一对应或CRC/MIC原因。credit2/终态资源0，原质量判据两轮均FAIL。
+
+每个源首末差2.990442～3.039238s，60s是观察窗。活动packet encode/copy16调用
+67～1099us、scope copy8调用14～28us、完整validate16调用507～1008us；不是纯CPU
+或H/WCET界，也非新输出方式带来无线改善的因果证明。本地完整前沿→consume返回
+57.408～64.419ms，最大计划迟到4007us，不能当跨端E2E。无新LA/时钟物理误差界。
+被测正常阶段Host水位3432～3444/8192，overflow0；不据此补全退休日志/IRQ/异常栈界。
+
+硬件索引retired-render-hardware-evidence-20261107-r1/index.json 254/254，软件索引
+retired-render-software-evidence-20261107-r1/index.json 3145/3145（文件完整性，非验收）。
+301个候选C/H/CMake逐项等于Git8900cfb2。原始UART/严格boot选择、独立工具、状态及
+烧录/复位命令已冻结。只读复核：python3 tools/ws63_audio/verify_evidence.py index
+<上述index>；参数独立命令按README加入--retired-render。
+
+当前新候选G301/node1、T305/node2，资源已静止。下一小里程碑直接实施缓存一致性
+代码和边界模型，先60默认对照、再40ms实验入口，经正常SSAP配置，不立即扩展全部
+缓存/周期能力；随后30/20ms梯度。XO活动期时刻/其它Host排队原因继续作为独立支线，
+不把未测的日志归因设成新的梯度前置阻塞，也不移动r1/2ms或清除UNKNOWN。新版低延迟
+目标、正常协议更新/业务AUTO、恢复安全/SLE及M0～M5长测仍ACTIVE。

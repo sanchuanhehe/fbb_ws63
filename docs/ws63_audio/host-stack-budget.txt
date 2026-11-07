@@ -1655,3 +1655,8 @@ report64、bind96为单函数入口，selected OPEN2736非完整CFG峰值。Host
 退休日志路径增量，不是全调用峰值。383/384 ASan+UBSan、104工具、四SDK，301个
 C/H/CMake匹配模型/工作区。尚无新候选硬件水位；UART开关010101不证明实际IRQ/HSO
 串行化。软件索引retired-render-software-evidence-20261107-r1，详receive-cache-gradient。
+
+8900cfb2整行出口两映射有限硬件正常阶段峰3432～3444B，size8192/overflow0；仅已采
+阶段，不作为新退休render/IRQ/异常的全峰值。新report176/render48为静态单函数入口，
+不能用阶段峰补齐未观测路径。无新任务/池或扩栈。hardware254/254、software3145/3145，
+详receive-cache-gradient.md；质量未达标、物理E2E/安全恢复/SLE长测仍未完成。

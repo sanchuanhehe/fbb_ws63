@@ -2770,3 +2770,13 @@ OPEN2752非全界。工具r1 NameError及freeze r1全ar SHA误断保留；r2确�
 日志/脚本错误及freeze r1保留。详host-post-history.md、receive-cache-gradient.md。
 未改缓存，下一先退休文本完整性/其它活动输出，再统一配置/时间轴/模型并按60→40/
 30/20梯度；之后继续正常0x25/26/AUTO、恢复安全/SLE长测，M0～M5及新版目标ACTIVE。
+
+8900cfb2已补退休整行出口，383/384 ASan+UBSan、104工具、四SDK、两物理映射有限
+验证完成。原同步镜像逐字节不变；retired状态内存不增、RO各+15；新typed render1
+不混render0。两轮证据完整（实际XO完整行穿过cold块），旧坏行重放仍FAIL。2413生成/
+2381正式/2221本地门槛/2344sink、160超差/16补零/37STOP取消，原质量两轮FAIL；
+TX2410安全退休UNCONFIRMED+3公开过期、资源credit2/终态0。硬件254/254、软件3145/3145。
+详情receive-cache-gradient.md。日志修复及同60配置对照已取得阶段证据，下一直接实现
+缓存一致性及边界模型、60默认→40ms入口，再30/20ms梯度；不增加日志支线前置阻塞。
+XO实际活动时刻、Host其它等待独立追踪；不把未知归空口或改r1/2ms。M0～M5及新版
+4MHz/双声道/<=30ms目标、真实更新/AUTO、恢复安全/SLE/长测继续ACTIVE。
