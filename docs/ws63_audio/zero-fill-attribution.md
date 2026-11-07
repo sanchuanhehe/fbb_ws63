@@ -121,3 +121,7 @@ receive_cache及timed_restart解析已支持1/2。修正为精确整数1/2，并
 zero-independent.json和control-result FAIL均保留。19次补零均有完整记录且无溢出，
 其中1次有精确Host准入拒收证据；其余18次仍无独占原因证明。两次可匹配对端失败
 窗口只作为候选，不当作空口缺失；未改门槛/载荷或固件让结果通过。
+
+测试记录纠正：70d4657d提交说明误写10项通过；cycle-shape-tests-r1实际为9通过、
+1项旧overflow测试仍使用错误嵌套而报KeyError。补齐该测试引用后r2为10/10，原
+失败日志保留。真实首轮UART重放在r1即通过，不受该stub错误影响；不改写已有提交。

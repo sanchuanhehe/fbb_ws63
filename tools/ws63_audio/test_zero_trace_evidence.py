@@ -71,7 +71,7 @@ class ZeroEvidence(unittest.TestCase):
             q=dict(z,**{key:v});self.assertEqual(classify(q,e,f)['reason'],reason)
 
     def test_scope_overflow_reports_incomplete_without_discarding_rows(self):
-        case=fixture();case[3]['records']['CYCLE_RX'][0]['zero']=2
+        case=fixture();case[3]['timing']['records']['CYCLE_RX'][0]['zero']=2
         data=raw(case[1],case[2]).replace(b'seen=1 records=1 overflow=0',b'seen=2 records=1 overflow=1')
         r=self.observe(case,data);self.assertFalse(r['observation_pass']);self.assertEqual(len(r['zeros']),1)
 
