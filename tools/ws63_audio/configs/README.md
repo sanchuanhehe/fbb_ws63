@@ -53,8 +53,9 @@ The value is shared by configuration, receiver budget and playout, not a runtime
 switch API. `cache60` is the explicit parameterized control; missing flag remains
 historical60ms. `cache40` has finite alternating role-exchange observations,
 not declared low-latency support or M5 acceptance. `cache30` continues the same
-controlled gradient after those observations; its hardware results remain
-unverified until independently recorded.20ms is modeled but not yet supplied
+controlled gradient after those observations; eight finite role-exchange
+trials are recorded in receive-cache-gradient.md, with original quality FAIL
+and no E2E acceptance.20ms is modeled but not yet supplied
 as a campaign variant. Independent checks
 use `receive_cache_evidence.py` with selected UARTs and both build manifests;
 building/offline checks do not touch devices, flash/campaign commands do.

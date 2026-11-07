@@ -4266,7 +4266,8 @@ Receive-cache profile v1 (isolated experiment, not a supported latency mode)
   and rebuffer playout, legacy local follower and BOOT. Default flag absence
   retains60ms. Requires timed restart, receive budget and retired trace; excludes
   arrival tracking. Only cache60/cache40/cache30 config variants are currently supplied;
-  30/20 have host models but no hardware claim. No queue/credit/radio/r1/2ms
+  30ms now has finite alternating role-exchange observations, not acceptance;
+  20ms has host models only. No queue/credit/radio/r1/2ms
   changes, no runtime cache-switch API. Recheck actual runtime resources normally.
   Paired captures require the same typed profile revision/value. Experimental
   ingress rejects a first-frame cache value inconsistent with the profile.

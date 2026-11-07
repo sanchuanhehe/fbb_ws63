@@ -1672,3 +1672,8 @@ receive入口80B、配置入口368B含未知间接check，selected OPEN2736B、H
 非1000轮、异常、安全负面或退休formatter/ROM/IRQ/context全路径上界。静态SRAM/
 代码账沿软件六SDK不变；不能从缓存时长减少推断固定PCM池RAM减少。硬件索引632/632、
 软件4300/4300及source303项与Git7a407759一致，详receive-cache-gradient.md。
+
+9821381b的60/30两物理映射八轮：逐条正常HOST_STACK_PHASE size8192/overflow0，峰
+3432～3604B，仍只覆盖所采正常两流和释放。公开RX水位6/3不等于固定池分配RAM改变，
+组件SRAM164420/RW164392B不变；30 RO较60各-6B。硬件630/630、软件1339/1339与303
+Git输入匹配；ROM/IRQ/异常/退休formatter等完整峰值未证明，见receive-cache-gradient。
