@@ -1666,3 +1666,9 @@ ELF，组件SRAM164420/RW164392B均不变，RO explicit较default各+145B，不�
 receive入口80B、配置入口368B含未知间接check，selected OPEN2736B、Host8192B不变。
 303项源与最终387/388 ASan+UBSan模型一致，115工具、软件索引4300/4300。
 尚无新硬件水位；不从单函数或旧正常样本推导全ROM/IRQ/异常/加密负面上界。
+
+7a407759缓存60/40两映射八轮硬件：逐条HOST_STACK_PHASE size8192/overflow0，正常阶段
+峰3432～3604B，满足当前<=7168B余量门槛。每端两有限源/STOP/START及最终RELEASE，
+非1000轮、异常、安全负面或退休formatter/ROM/IRQ/context全路径上界。静态SRAM/
+代码账沿软件六SDK不变；不能从缓存时长减少推断固定PCM池RAM减少。硬件索引632/632、
+软件4300/4300及source303项与Git7a407759一致，详receive-cache-gradient.md。
