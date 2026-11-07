@@ -1,0 +1,77 @@
+# 真实 START 完成通知延后：隔离覆盖实验
+
+接续180f0575/71bd509c。完整PCM goal保持ACTIVE；本页不是M0～M5验收通过。
+正常pending2两角色回归已恢复第二START/STOP/RELEASE，但368次pending查询全部BUSY，
+arm/due为0，尚未覆盖早期RX唤醒。原control FAIL、21次APP超条件2ms和9次补零仍保留，
+详[pending START记录](pending-start-rx.md)。本实验不代替稳态排障、正常参数更新及业务planner。
+
+## 契约与实现
+
+显式构建参数`--pcm-start-hold-node 2 --pcm-start-hold-us 25000`，依赖pending2、cold2、
+timed-restart、guarded entry/channel due及R1观测。两个镜像都声明
+`pcm_start_hold_version=1`、同一held-node/duration；node2实际25000us，node1实际0。
+未选择时为0，不自动加入能力声明。CLI在创建输出目录前拒绝缺依赖或非1～50000us。
+
+`audio_session_backend.c::start()`先经过原真实响应、parent/generation、native ready、
+关联3、双向streaming、无冲突pending及security检查，再进入`start_hold_gate()`。首次
+核实就绪后设置一次绝对until；失去就绪时不能完成，恢复后不重置until，每轮原检查
+仍重新执行。到until才走原finish→audio_backend_complete；不制造响应，不修改线上
+START，不提前改变公开READY，不忙等、不复位、不移动r1或延长原2s操作期限。
+原期限到达、parent变化、取消/故障或坏时钟仍为失败，可能被底层引用的资源不强清。
+
+core新增只读`audio_backend_start_snapshot()`：原锁下检查READY、准确START/token/
+generation、未完成、无故障/失步，复制原操作deadline、累计accepted/delivered及最多
+12槽中的首个queued sequence。错误不改输出，不交付PCM。backend请求真正被派发时
+取before，完成调用前取after；两者差覆盖**backend接受该START至完成前**，不等于公开
+API返回至完成，也不能把所有增量都归于首次ready之后的25ms。RX仍使用原固定池，
+借用及任务回调契约不变，READY pending期间不得应用派发。
+
+`ws63_native_deadline_fire_read()`只在真实Host任务/非ISR读取原锁保护的紧凑历史：
+租约generation、最后fire的generation/token/due/time。不读完整relay/kernel统计，
+不重编timer、不提供成功替代值。它是最后一次firing快照，不是所有IRQ的完整日志。
+pending arm请求数也不等于硬件重编次数；不足证据应标未覆盖。
+
+`CYCLE_START_HOLD version1`随原安全STOP/RELEASE后的冷记录输出，包含原parent、
+stream generation、token、ready/until/deadline、polls、before/after计数、首个queued
+sequence及紧凑timer结果。没有逐帧打印；失败而未到完整STOP的缺失行不能补造通过。
+原`CYCLE_START`/`reference_us`/协议时间语义不变。scope名称指ready到完成的gate，
+上述before/after计数基准仍明确是backend接受。所有时间为本机TCXO观察，非物理界。
+
+## 独立验证判据
+
+解析器分别返回`observation_pass`与`early_rx_covered`，不覆盖原control质量判据。
+一致性要求完整预期两流、准确版本/parent/代次/token、真实响应≤ready≤until≤完成
+<原deadline、until-ready等于实际配置、during-START delivered增量0。companion实际
+0且无hold polls。held节点两流都必须额外具有：accepted增量>0、queued sequence、
+pending arm/due均>0、当前租约和fire代次一致、token有效、firing位于ready→完成之间，
+以及完成后同代次同sequence的正式`CYCLE_SAMPLE`见证，才算本实验早期RX覆盖。
+缺timer/见证或没有早到帧只记未覆盖，不把未覆盖当正常PCM验收成功。
+
+记录一致不代表内容/交付率/按时消费通过。held节点启动晚25ms会故意施压/造成APP迟到，
+不得拿它与正常基线混作性能优化；继续逐项列正式内容、协议偏差、sink/补零、TX安全
+退休/credit和最终资源。原2ms、B60ms、A/R/FT、PHY、载荷/队列及credit数量不变。
+既有低时延目标不被本压力夹具取代。无新的LA、时钟校准或E2E上界结论。
+
+## 软件证据与复现
+
+正式源码/测试在`src/application/ws63/ws63_audio/`，构建/配对/独立解析复用
+`tools/ws63_audio/{build_audio,pcm_profile,pcm_restart_evidence}.py`；不访问硬件的模型
+通过`host_tests.py`生成不可变source副本执行。硬件仍使用原serial_flash/control_campaign。
+正式命令、源快照、镜像/map/ELF、原始输出及SHA见
+`artifacts/ws63-audio/start-hold-evidence-20261107-r1/{proof,index,verification}.json`。
+
+- 最终host-start-hold-20261107-r3：327/327；pool对应r3：328/328，ASan+UBSan。
+  两无线角色覆盖READY pending入池、65535/0/1序号、正常到期、第二START代次、暂失就绪、
+  parent变化、原期限超时、backend取消故障及坏时钟。timer/service边界为模型。
+- r1夹具误选R1宏而未启用source-jobs依赖导致编译失败，完整保留；r2的325项通过是
+  中间版本，不能代替包含deadline/第二START用例的最终r3。未放宽生产依赖。
+- 冻结原即刻完成策略两个角色均被新BUSY断言检出（预期abort -6），不是硬件结果。
+- 正式工具159项通过；缺依赖CLI被拒绝且不创建构建目录。
+- 两SDK通过，实际hold相关调用边node1六项/node2七项；所有原PCM审计保留。
+  选定OPEN2752B（不含未知间接/ROM/上下文完整界）；组件SRAM输入159724B，比71bd
+  增加312B固定观测，非整机RAM。具体函数帧和代码/只读分账见stack-start-hold-node{1,2}。
+
+软件提交时尚未新硬件验收。后续按两角色映射各两段3000ms实际源记录，60s只为捕获窗，
+原控制/资源及压力失败均保留；硬件覆盖结果另追加，不能由上述模型或哈希匹配替代。
+正常0x25/26更新、新旧在途时间轴、持续供给/Host排队、planner共同预算、自动恢复、
+安全负面、普通SLE、1000启停、100恢复、角色长测和物理时延均仍未完成。

@@ -287,3 +287,7 @@ control仍FAIL。2410TX全UNCONFIRMED，2385正式=2349sink+36STOP取消，9补�
 此empty字段是未就绪/无target等BUSY聚合，非队列空采样，早期arm硬件未覆盖。下一步
 受控真实完成延后覆盖，再正常更新/planner；本机complete_before前沿→消费返回59.923～63.239ms非E2E。
 证据108/108，详pending-start-rx.md真机节。无新LA/物理界，完整goal ACTIVE。
+
+受控START完成延后夹具详start-completion-hold.md：在真实ready/security后延后单端本地
+完成25ms，测试pending入池/timer/完成前无应用回调；不重定义reference/r1或延长原
+2s期限。计数before始于backend接受，timer为最后firing快照；覆盖与正常质量分开。

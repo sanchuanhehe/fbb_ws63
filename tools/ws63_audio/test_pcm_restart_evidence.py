@@ -258,3 +258,24 @@ class PendingStartRxEvidence(unittest.TestCase):
         self.assertFalse(pending_start_rx_observation(data,windows,starts,2)['observation_pass'])
         for v in (True,3,'1'):
             with self.assertRaises(ValueError):pending_start_rx_observation(data,windows,starts,v)
+
+
+class StartHoldEvidence(unittest.TestCase):
+    def test_controlled_hold_requires_real_no_callback_interval_and_owned_fire(self):
+        from pcm_restart_evidence import start_hold_observation
+        w=[dict(index=0,parent=1,generation=2,request_us=1000)]
+        a=[dict(token=9,response_us=2000,completed_us=30000)]
+        pending=dict(records=[dict(arm_requests=2,due_passes=2)])
+        row=b'[AUDIOPCM] CYCLE_START_HOLD version=1 index=0 parent=1 generation=2 token=9 effective_us=25000 ready_us=3000 until_us=28000 deadline_us=2001000 polls=5 accepted_before=10 accepted_after=13 delivered_before=8 delivered_after=8 have_pending=1 first_sequence=65535 timer_result=0 timer_generation=2 fire_generation=2 fire_token=77 fire_due_us=20000 fire_us=20100 scope=verified-ready-to-real-completion-task-observations irq=0\n'
+        sample=b'[AUDIOPCM] CYCLE_SAMPLE cycle=0 generation=2 seq=65535 frame=0 crc=12345678 capture_us=31000 irq=0\n'
+        data=row+sample;r=start_hold_observation(data,2,w,a,pending,1,2,25000)
+        self.assertTrue(r['observation_pass']);self.assertTrue(r['early_rx_covered']);self.assertFalse(r['full_acceptance'])
+        for old,new in ((b'delivered_after=8',b'delivered_after=9'),(b'until_us=28000',b'until_us=29000'),
+                        (b'token=9',b'token=10'),(b'deadline_us=2001000',b'deadline_us=29000')):
+            self.assertFalse(start_hold_observation(data.replace(old,new),2,w,a,pending,1,2,25000)['observation_pass'])
+        for changed in (data.replace(b'fire_generation=2',b'fire_generation=1'),data.replace(sample,b''),data.replace(b'timer_result=0',b'timer_result=-3')):
+            result=start_hold_observation(changed,2,w,a,pending,1,2,25000)
+            self.assertTrue(result['observation_pass']);self.assertFalse(result['early_rx_covered'])
+        self.assertFalse(start_hold_observation(data,2,w,a,pending,0,None,0)['observation_pass'])
+        for value in (True,2,'1'):
+            with self.assertRaises(ValueError):start_hold_observation(data,2,w,a,pending,value,2,25000)

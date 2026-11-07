@@ -193,3 +193,7 @@ WCET。完整重组前沿观测complete_before_us→消费回调返回59.923～6
 用移动r1、增加缓存或伪造成功来制造覆盖。随后继续稳态APP/Host入口墙钟等待的序号
 关联，正常0x25/26更新/新旧在途时间轴及业务planner预算。M0～M5、AUTO/低时延新目标、
 失步/远端复位/安全负面/普通SLE/1000启停/100恢复及长测仍未完成。
+
+隔离早期RX覆盖接续：实际协议ready后仅node2延后本地START完成25000us，原期限/正常
+检查/r1/2ms/B60ms不变。显式hold1、before/after计数及同代次timer/正式sequence见证
+分别判一致和已覆盖，不伪报正常质量通过。实现/软件证据详start-completion-hold.md。

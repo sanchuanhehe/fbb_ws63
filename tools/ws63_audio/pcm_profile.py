@@ -9,10 +9,11 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
                        for n in (1,2,3)})
 
 
-COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version')
+COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version')
 def coordinator_revisions(manifest):
     """Copy exact typed build values to capture inputs; never infer from UART."""
-    return {key:manifest.get(key,0) for key in COORDINATOR_REVISIONS}
+    return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS},
+        **{key:manifest.get(key,default) for key,default in (('pcm_start_hold_node',None),('pcm_start_hold_us',0),('pcm_start_hold_effective_us',0))}}
 
 def service_timing_policy(source_budget=False):
     if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
@@ -162,6 +163,21 @@ def campaign_profile(expected,peer_reset=False):
     if any(b.get('pcm_start_budget_version',0) and (b.get('pcm_timed_restart_version')!=1 or
             b.get('pcm_start_commit_version')!=1) for b in expected.values()):
         raise ValueError('START budget requires explicit timed restart and verified commit revision')
+    held=list(expected.values())
+    if not any(b.get('pcm_start_hold_version',0) for b in held) and any(b.get('pcm_start_hold_node') is not None or b.get('pcm_start_hold_us',0)!=0 or b.get('pcm_start_hold_effective_us',0)!=0 for b in held):
+        raise ValueError('hold settings require explicit revision')
+    if any(b.get('pcm_start_hold_version',0) for b in held):
+        node=held[0].get('pcm_start_hold_node');duration=held[0].get('pcm_start_hold_us')
+        if type(node) is not int or node not in (1,2) or type(duration) is not int or not 1<=duration<=50000:
+            raise ValueError('explicit bounded START hold node/duration required')
+        for b in held:
+            own=b.get('control_node',b.get('node'))
+            if (b.get('pcm_pending_start_rx_version')!=2 or b.get('pcm_start_hold_node')!=node or
+                b.get('pcm_start_hold_us')!=duration or type(b.get('pcm_start_hold_us')) is not int or
+                type(own) is not int or own not in (1,2) or
+                type(b.get('pcm_start_hold_effective_us')) is not int or
+                b['pcm_start_hold_effective_us']!=(duration if own==node else 0)):
+                raise ValueError('matching hold fixture and exact effective application node required')
     if any(b.get('pcm_pending_start_rx_version',0) and (b.get('pcm_cold_control_version')!=2 or
             b.get('pcm_timed_restart_version')!=1 or b.get('pcm_due_priority_version')!=1 or
             b.get('pcm_channel_due_version')!=1 or b.get('pcm_due_service_stage')!='entry') for b in expected.values()):

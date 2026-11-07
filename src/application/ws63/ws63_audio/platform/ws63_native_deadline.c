@@ -170,6 +170,17 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out)
     if(out) { unsigned key=osal_irq_lock();*out=deadline.stats;osal_irq_restore(key); }
 }
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
+audio_result ws63_native_deadline_fire_read(ws63_deadline_fire *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.timer)r=AUDIO_E_RESOURCE;
+    if(r==AUDIO_OK)*out=(ws63_deadline_fire){.fire_due_us=deadline.fire_due_us,.fire_us=deadline.fire_us,
+        .generation=deadline.stats.generation,.fire_generation=deadline.fire_generation,.fire_token=deadline.fire_token};
+    osal_irq_restore(key);return r;
+}
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

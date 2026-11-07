@@ -101,6 +101,23 @@ audio_result audio_backend_stop_snapshot(audio_context *c,audio_stop_observation
         .clock_valid=(uint8_t)(c->last_stop.before_us>0 && c->last_stop.after_us>=c->last_stop.before_us)};
     unlock(c,k);return AUDIO_OK;
 }
+audio_result audio_backend_start_snapshot(audio_context *c,uint32_t generation,uint32_t token,audio_start_snapshot *out)
+{
+    if(!c || !out || !generation || !token)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->generation!=generation || c->token!=token)r=AUDIO_E_STALE;
+    else if(c->state!=AUDIO_READY || !c->pending || c->operation!=AUDIO_START || c->completed ||
+        c->backend_fault || c->radio_lost || c->sync_notice_loss || c->sync_notice_restore)r=AUDIO_E_STATE;
+    if(r==AUDIO_OK) {
+        audio_start_snapshot value={.accepted=c->stats.rx_accepted,.delivered=c->stats.rx_delivered,.deadline_us=c->operation_deadline};
+        for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(c->rx[i].state==1) {
+            value.first_sequence=c->rx[i].info.sequence;value.have_queued=1;break;
+        }
+        *out=value;
+    }
+    unlock(c,k);return r;
+}
 void audio_get_stats(audio_context *c, audio_stats *s)
 {
     if (!c || !s) { return; }

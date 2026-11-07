@@ -4075,3 +4075,19 @@ CYCLE_PENDING_RX.empty in v1/v2 counts BUSY returns, including not-yet-bound or
 not-installed states and missing held targets; it is NOT a native queue-empty
 sample counter. v2 normal hardware queries368/arms0 do not cover early-arm or
 pending guard-BUSY timing. Preserve this boundary when consuming observations.
+
+Controlled START completion hold (explicit pressure fixture, not normal capability):
+  Add --pcm-start-hold-node 2 --pcm-start-hold-us 25000 to BOTH paired build_audio
+  commands for the existing pending2/cold2/timed-restart/guarded-R1 configuration.
+  Requires existing SDK/toolchain/Python dependencies; reuses build_audio outputs
+  (frozen source, manifest, ELF/map/signed image and link audits). Build/model/
+  pcm_restart_evidence commands do not flash, reset or modify a device. Existing
+  serial_flash/control_campaign DO flash/reset boards under their documented
+  contracts. node2 effective25ms, node1 effective0; paired manifests must agree.
+  After real protocol/security readiness only local START completion is delayed;
+  original deadline, PCM, r1/2ms, buffers, radio and credits are unchanged.
+  Analyze using pcm_restart_evidence --timed-native-build <actual-build>; version
+  and hold settings come from that manifest. CYCLE_START_HOLD rows are cold output.
+  observation_pass != early_rx_covered != quality acceptance. No hardware/E2E
+  claim follows from models. See docs/ws63_audio/start-completion-hold.md for
+  baseline counter scope, firing/sequence witnesses, commands and artifact index.

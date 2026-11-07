@@ -89,6 +89,11 @@ int main(void)
         snapshot.kernel.priority==11 && snapshot.kernel.begin_us==now && snapshot.kernel.end_us==now);
 #endif
 #endif
+    ws63_deadline_fire compact,saved_compact;
+    assert(ws63_native_deadline_fire_read(&compact)==AUDIO_OK && compact.fire_token==snapshot.fire_token && compact.fire_us==snapshot.fire_us);
+    saved_compact=compact;tid=9;assert(ws63_native_deadline_fire_read(&compact)==AUDIO_E_CONTEXT && !memcmp(&compact,&saved_compact,sizeof(compact)));tid=15;
+    irq=1;assert(ws63_native_deadline_fire_read(&compact)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_deadline_fire_read(NULL)==AUDIO_E_ARGUMENT);
     tid=9;assert(ws63_native_deadline_snapshot(&snapshot)==AUDIO_E_CONTEXT);tid=15;
     assert(!memcmp(&snapshot,&saved,sizeof(snapshot)));
     assert(ws63_native_deadline_snapshot(NULL)==AUDIO_E_ARGUMENT);

@@ -30,6 +30,15 @@ audio_result ws63_native_deadline_cancel(void);
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
+#if defined(WS63_AUDIO_PCM_R1_FAILURES) || defined(WS63_AUDIO_PCM_START_HOLD)
+/* Small task-owned timer-history projection. Avoids copying kernel/relay trace
+ * structures onto control paths. A history match is not a latency guarantee. */
+typedef struct {
+    uint64_t fire_due_us,fire_us;
+    uint32_t generation,fire_generation,fire_token;
+} ws63_deadline_fire;
+audio_result ws63_native_deadline_fire_read(ws63_deadline_fire *);
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 typedef struct {
     uint64_t due_us,armed_us,fire_due_us,fire_us;

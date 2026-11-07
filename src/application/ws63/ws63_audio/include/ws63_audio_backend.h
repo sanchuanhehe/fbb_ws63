@@ -75,6 +75,15 @@ typedef struct {
     uint8_t active,clock_valid;
 } audio_stop_observation;
 audio_result audio_backend_stop_snapshot(audio_context *,audio_stop_observation *);
+/* Read-only bounded exact pending START state. Counters are core lifetime;
+ * caller records a same-generation baseline. No PCM/pointer borrowing, clock,
+ * callback or completion. Outputs unchanged on wrong token/state/context. */
+typedef struct {
+    uint64_t accepted,delivered,deadline_us;
+    uint16_t first_sequence;
+    uint8_t have_queued;
+} audio_start_snapshot;
+audio_result audio_backend_start_snapshot(audio_context *,uint32_t generation,uint32_t token,audio_start_snapshot *);
 
 /* Ingress may run in ISR; copies bounded metadata/PCM under backend lock.
  * An overflow is explicit. The backend retains its own RX descriptor ownership. */

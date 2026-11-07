@@ -241,7 +241,50 @@ def pending_start_rx_observation(data,windows,starts,revision):
         scope='bounded accepted START task wake requests; not timer/RF/peer/app success or physical time bound',full_acceptance=False)
 
 
-def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0):
+def start_hold_observation(data,node,windows,starts,pending,revision,held_node,duration):
+    """Controlled START completion hold; coverage != normal media acceptance."""
+    from secure_pcm_evidence import _row
+    if type(revision) is not int or revision not in (0,1):raise ValueError('typed START hold revision required')
+    tag=b'[AUDIOPCM] CYCLE_START_HOLD '
+    if not revision:return dict(version=0,observation_pass=tag not in data,early_rx_covered=False,full_acceptance=False)
+    if type(held_node) is not int or held_node not in (1,2) or type(duration) is not int or not 1<=duration<=50000:
+        raise ValueError('explicit hold node/duration required')
+    fields='version index parent generation token effective_us ready_us until_us deadline_us polls accepted_before accepted_after delivered_before delivered_after have_pending first_sequence timer_result timer_generation fire_generation fire_token fire_due_us fire_us irq'
+    lines=[l+b'\n' for l in data.splitlines() if l.startswith(tag)];records=[];errors=[];coverage=[]
+    pp=pending.get('records',[]) if isinstance(pending,dict) else []
+    if not windows or len(lines)!=len(windows) or len(starts)!=len(windows) or len(pp)!=len(windows):errors.append('hold stream coverage')
+    samples=re.findall(rb'^\[AUDIOPCM\] CYCLE_SAMPLE cycle=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?$',data,re.M)
+    for i,(line,w,a) in enumerate(zip(lines,windows,starts)):
+        r=_row(line,'CYCLE_START_HOLD',fields,'PCM')
+        if not r or set(r)!=set((fields+' scope').split()):errors.append('hold format');continue
+        records.append(r);effective=duration if node==held_node else 0
+        if (any(not 0<=r[k]<(2**64 if k.endswith('_us') or k.endswith('_before') or k.endswith('_after') else 2**32) for k in fields.split() if k!='timer_result') or
+            not -(2**31)<=r['timer_result']<2**31 or r['version']!=1 or r['index']!=i or
+            r['parent']!=w['parent'] or r['generation']!=w['generation'] or r['token']!=a['token'] or
+            r['effective_us']!=effective or r['irq'] or r['have_pending'] not in (0,1) or r['first_sequence']>=65536 or
+            r['scope']!='verified-ready-to-real-completion-task-observations' or
+            not a['response_us']<=r['ready_us']<=r['until_us']<=a['completed_us']<r['deadline_us'] or
+            r['until_us']-r['ready_us']!=effective or
+            r['accepted_after']<r['accepted_before'] or r['delivered_after']!=r['delivered_before'] or
+            (effective and not r['polls']) or (not effective and r['polls'])):
+            errors.append('hold owner/readiness/deadline/callback counters')
+        rx=r['accepted_after']-r['accepted_before']
+        witness=any(int(z[0])==i and int(z[1])==r['generation'] and int(z[2])==r['first_sequence'] and
+            int(z[5])>=a['completed_us'] for z in samples)
+        wake=i<len(pp) and pp[i]['arm_requests']>0 and pp[i]['due_passes']>0
+        fire=(r['timer_result']==0 and r['timer_generation']==r['fire_generation']==r['generation'] and
+            r['fire_token']>0 and 0<r['fire_due_us']<=r['fire_us'] and r['ready_us']<=r['fire_us']<=a['completed_us'])
+        coverage.append(dict(index=i,generation=r['generation'],accepted_during_backend_START=rx,
+            app_callbacks_before_completion=r['delivered_after']-r['delivered_before'],formal_sequence_witness=witness,
+            pending_arm_and_due=bool(wake),owned_timer_fire=bool(fire),
+            early_rx_covered=bool(effective and rx>0 and r['have_pending'] and wake and fire and witness)))
+    return dict(version=1,node=node,held_node=held_node,duration_us=duration,observation_pass=not errors,
+        errors=errors,records=records,coverage=coverage,
+        early_rx_covered=bool(node==held_node and len(coverage)==len(windows) and coverage and all(z['early_rx_covered'] for z in coverage)),
+        scope='controlled task completion delay after real protocol readiness; no original quality/RF/physical timing pass',full_acceptance=False)
+
+
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -272,6 +315,10 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
     pending_rx=pending_start_rx_observation(data,timing['records']['CYCLE_TIME'],
         start_budget['records'] if start_budget else [],pending_start_version)
     if not pending_rx['observation_pass']:errors.append('pending START RX observations incomplete')
+    if start_hold_version and pending_start_version!=2:raise ValueError('START hold requires explicit pending2')
+    hold=start_hold_observation(data,node,timing['records']['CYCLE_TIME'],start_budget['records'] if start_budget else [],
+        pending_rx,start_hold_version,start_hold_node,start_hold_us)
+    if not hold['observation_pass']:errors.append('controlled START hold observations incomplete')
     if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
         errors.append('one selected PCM/control boot required')
     schemas={
@@ -366,7 +413,7 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         legacy_cycle_counts=legacy['cycles'],tx_ledger=tx,final_retired=retired,
         endpoint=endpoint,
         start_budget=start_budget,
-        cold_control=cold,pending_start_rx=pending_rx,
+        cold_control=cold,pending_start_rx=pending_rx,start_hold=hold,
         rx_balance=rx_balance,
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
 
@@ -520,7 +567,7 @@ if __name__=='__main__':
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
-            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0))
+            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0),start_hold_version=build.get('pcm_start_hold_version',0),start_hold_node=build.get('pcm_start_hold_node'),start_hold_us=build.get('pcm_start_hold_us',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

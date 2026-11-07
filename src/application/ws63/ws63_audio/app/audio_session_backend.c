@@ -1,6 +1,9 @@
 #include "audio_ws63_profile.h"
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
+#ifdef WS63_AUDIO_PCM_START_HOLD
+#include "ws63_native_deadline.h"
+#endif
 #ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
 #include "soc_osal.h"
 #endif
@@ -191,6 +194,16 @@ audio_result audio_session_backend_request(void *user,audio_operation op,uint32_
         b->start_observation=(ws63_start_observation){.parent=b->parent_generation,
             .generation=gen,.token=token,.valid=1};
         b->start_observation.request_us=start_clock(&b->start_observation);
+#ifdef WS63_AUDIO_PCM_START_HOLD
+        audio_start_snapshot snapshot;
+        audio_result observed=audio_backend_start_snapshot(b->context,gen,token,&snapshot);
+        if(observed!=AUDIO_OK)return fault(b,observed);
+        ws63_start_hold_observation *hold=&b->start_observation.hold;
+        hold->effective_us=WS63_AUDIO_PCM_START_HOLD_US;hold->deadline_us=snapshot.deadline_us;
+        hold->accepted_before=hold->accepted_after=snapshot.accepted;
+        hold->delivered_before=hold->delivered_after=snapshot.delivered;
+        hold->timer_result=AUDIO_E_UNSUPPORTED;
+#endif
     }
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(op==AUDIO_CONFIGURE && !reconfiguring)b->phase_deadline=t+1000000u;
@@ -214,6 +227,9 @@ audio_result audio_session_backend_transmit(void *u,uint32_t gen,uint32_t ticket
 audio_result audio_session_backend_transmit_origin(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint64_t generated,uint64_t deadline)
 { return transmit(u,gen,ticket,p,n,generated,deadline,1); }
+#ifdef WS63_AUDIO_PCM_START_HOLD
+__attribute__((noinline))
+#endif
 static audio_result finish(audio_session_backend *b)
 {
     audio_result r=audio_backend_complete(b->context,b->generation,b->token,AUDIO_OK);
@@ -331,6 +347,46 @@ static audio_result enable(audio_session_backend *b,const audio_session_observat
     }
     return s->ready && s->associated==3?finish(b):AUDIO_E_BUSY;
 }
+#ifdef WS63_AUDIO_PCM_START_HOLD
+/* Called only AFTER the ordinary real readiness/security checks. Absolute
+ * first-ready gate; never extends the public deadline or replays a response. */
+static __attribute__((noinline)) audio_result start_hold_gate(audio_session_backend *b)
+{
+    ws63_start_observation *o=&b->start_observation;
+    ws63_start_hold_observation *h=&o->hold;
+    uint64_t now=start_clock(o);
+    if(!now || !o->valid || o->clock_errors)return AUDIO_E_DATA;
+    if(!h->ready_us) {
+        if(now>UINT64_MAX-h->effective_us)return AUDIO_E_RESOURCE;
+        h->ready_us=now;h->until_us=now+h->effective_us;
+    }
+    audio_start_snapshot snapshot;
+    audio_result r=audio_backend_start_snapshot(b->context,b->generation,b->token,&snapshot);
+    if(r!=AUDIO_OK)return r;
+    if(snapshot.deadline_us!=h->deadline_us)return AUDIO_E_STALE;
+    if(now>=snapshot.deadline_us)return AUDIO_E_TIMEOUT;
+    h->accepted_after=snapshot.accepted;h->delivered_after=snapshot.delivered;
+    if(snapshot.have_queued && !h->have_pending) {
+        h->have_pending=1;h->first_pending_sequence=snapshot.first_sequence;
+    }
+    if(now<h->until_us) {
+        if(h->polls==UINT32_MAX)return AUDIO_E_RESOURCE;
+        ++h->polls;return AUDIO_E_BUSY;
+    }
+    if(h->effective_us) {
+        ws63_deadline_fire timer;
+        h->timer_result=ws63_native_deadline_fire_read(&timer);
+        if(h->timer_result==AUDIO_OK) {
+            h->timer_generation=timer.generation;h->fire_generation=timer.fire_generation;
+            h->fire_token=timer.fire_token;h->fire_due_us=timer.fire_due_us;h->fire_us=timer.fire_us;
+        }
+    }
+    return AUDIO_OK;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_START_HOLD
+__attribute__((noinline))
+#endif
 static audio_result start(audio_session_backend *b,const audio_session_observation *s)
 {
     ws63_start_observation *o=&b->start_observation;
@@ -368,6 +424,9 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
         return AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_SECURE
     r=audio_service_session_security_ready(b->parent_generation);if(r!=AUDIO_OK)return r;
+#endif
+#ifdef WS63_AUDIO_PCM_START_HOLD
+    r=start_hold_gate(b);if(r!=AUDIO_OK)return r;
 #endif
     return finish(b);
 }

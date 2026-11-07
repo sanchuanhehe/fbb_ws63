@@ -972,6 +972,16 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         (unsigned long long)a->request_first_us,(unsigned long long)a->request_last_us,(unsigned long long)a->reject_last_us,
         (unsigned long long)a->response_us,(unsigned long long)a->sink_us,(unsigned long long)a->source_us,(unsigned long long)a->completed_us,
         a->polls[0],a->polls[1],a->polls[2],(unsigned long long)a->gap_us[0],(unsigned long long)a->gap_us[1],(unsigned long long)a->gap_us[2],a->attempts,a->rejections);
+#ifdef WS63_AUDIO_PCM_START_HOLD
+    const ws63_start_hold_observation *h=&a->hold;
+    osal_printk("[%s] CYCLE_START_HOLD version=1 index=%u parent=%u generation=%u token=%u effective_us=%u ready_us=%llu until_us=%llu deadline_us=%llu polls=%u accepted_before=%llu accepted_after=%llu delivered_before=%llu delivered_after=%llu have_pending=%u first_sequence=%u timer_result=%d timer_generation=%u fire_generation=%u fire_token=%u fire_due_us=%llu fire_us=%llu scope=verified-ready-to-real-completion-task-observations irq=0\r\n",
+        prefix,index,a->parent,a->generation,a->token,h->effective_us,
+        (unsigned long long)h->ready_us,(unsigned long long)h->until_us,(unsigned long long)h->deadline_us,h->polls,
+        (unsigned long long)h->accepted_before,(unsigned long long)h->accepted_after,
+        (unsigned long long)h->delivered_before,(unsigned long long)h->delivered_after,
+        h->have_pending,h->first_pending_sequence,h->timer_result,h->timer_generation,h->fire_generation,h->fire_token,
+        (unsigned long long)h->fire_due_us,(unsigned long long)h->fire_us);
+#endif
     osal_printk("[%s] CYCLE_NATIVE version=1 index=%u parent=%u generation=%u result=%d native_epoch=%u rx_epoch=%u captured_us=%llu source_valid=%u source_counter=%llu source_observed_us=%llu source_after_us=%llu free=%u queued=%u inflight=%u done=%u paused=%u scope=paused-TX-archived-assembler-ISO-retained irq=0\r\n",
         prefix,index,n->parent,n->generation,cycles[index].native_stop_result,n->native_epoch,n->rx_epoch,
         (unsigned long long)n->captured_us,n->source_valid,(unsigned long long)n->source_counter,
