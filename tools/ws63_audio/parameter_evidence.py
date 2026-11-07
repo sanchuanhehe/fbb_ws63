@@ -268,8 +268,9 @@ def parameter_trace_observation(data, role):
                 b'IOB_PARAMETER_TRACE_UNAVAILABLE ' in data):
             raise ValueError('complete retired trace without overflow/invalid/saturation required')
         lines=data.splitlines();header=next(i for i,line in enumerate(lines) if b'] IOB_PARAMETER_TRACE ' in line)
-        if not any(b'] SERVICE_CHANNEL_RETIRED ' in line for line in lines[:header]):
-            raise ValueError('trace precedes native retirement evidence')
+        retired=_row(b'\n'.join(lines[:header])+b'\n','SERVICE_CHANNEL_RETIRED','generation','CTRL')
+        if retired is None or retired['generation']!=h['generation']:
+            raise ValueError('trace lacks prior retirement of the same parent')
         fields='version generation ordinal captured_us epoch stream sequence kind tag origin media result irq'
         stamp=0;epoch=None
         for i in range(9):
@@ -277,7 +278,7 @@ def parameter_trace_observation(data, role):
             transaction,part=divmod(i,3)
             if (r is None or r['version']!=1 or r['generation']!=h['generation'] or r['ordinal']!=i or
                     r['captured_us']<stamp or not r['captured_us'] or r['sequence']!=transaction+1 or
-                    r['tag']!=transaction or r['stream']!=transaction or r['kind']!=int(part==2) or
+                    r['tag']!=transaction or r['stream']!=max(1,transaction) or r['kind']!=int(part==2) or
                     r['origin']!=(1 if not transaction else (2 if not role else 3)) or r['result'] or r['irq'] or
                     (not r['media'] if transaction else r['media']) or r['media'] not in (0,1,2,3) or not r['epoch']):
                 raise ValueError('invalid captured record owner/order/time')

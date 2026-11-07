@@ -238,7 +238,7 @@ def retired_trace(role):
     for i,line in enumerate(payload):
         transaction,part=divmod(i,3);origin=1 if not transaction else (2 if not role else 3)
         lines.append((f'[AUDIOCTRL] IOB_PARAMETER_TRACE_ROW version=1 generation={parent} ordinal={i} captured_us={1000+i} '
-            f'epoch={epoch} stream={transaction} sequence={transaction+1} kind={int(part==2)} tag={transaction} '
+            f'epoch={epoch} stream={max(1,transaction)} sequence={transaction+1} kind={int(part==2)} tag={transaction} '
             f'origin={origin} media={3 if transaction else 0} result=0 irq=0').encode());lines.append(line)
     return b'\n'.join(lines)+b'\n'
 
@@ -259,6 +259,8 @@ class RetiredTrace(unittest.TestCase):
             data.replace(b'saturated=0',b'saturated=1'),data.replace(b'ordinal=1',b'ordinal=0'),
             data.replace(b'captured_us=1002',b'captured_us=999'),data.replace(b'epoch=4 stream=2',b'epoch=5 stream=2'),
             data.replace(b'stream=2',b'stream=1'),data.replace(b'records=9',b'records=8'),
+            data.replace(b'stream=1 sequence=1',b'stream=0 sequence=1'),
+            data.replace(b'SERVICE_CHANNEL_RETIRED generation=91',b'SERVICE_CHANNEL_RETIRED generation=92'),
             b'\n'.join(lines[1:])+b'\n',b'\n'.join(lines[:4]+lines[6:])+b'\n',
             data+b'[AUDIOCTRL] IOB_PARAMETER_TRACE_UNAVAILABLE version=1\n']
         for bad in bads:self.assertFalse(parameter_trace_observation(bad,0)['observation_pass'])

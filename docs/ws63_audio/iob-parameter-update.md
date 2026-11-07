@@ -589,3 +589,16 @@ ROM/IRQ/context未覆盖，不能当完整峰值界。原同步组件162996/RW16
 软件证据retired-trace-software-evidence-20261107-r1，冻结模型、四SDK、命令、原工具
 和静态审计；具体数量见verification.json。本提交仍无新硬件结果/缓存改变。后续
 同配置live/retired/live/retired、两物理G/T映射；保留每轮原FAIL、时长及独立账。
+
+首轮硬件后的观察器纠正（固件84b538ae未改）：OPEN记录stream是已经绑定的1，
+media=0；不是未绑定0。真实链audio_session_backend:bind_media→配置/OPEN，
+ws63_service_channel:media提交stream_generation，START只是使能。原合成trace错误地
+假定OPEN=0，导致新观察器在两端完整9条、overflow/invalid/saturated0且正常退休时
+拒绝；自动序列已在该完整轮结束后停住，没有继续复位。保留原r1状态false和UART。
+修正有限夹具严格要求OPEN/首流=1、第二流=2，另加强退休证据必须同parent；0、错父、
+错误旧流仍拒绝。不放宽PCM、时限、内容、资源或原总FAIL。98工具测试通过，已完成
+两轮仅只读重验，不重烧/重测；新独立结果在各run/independent-r2。
+
+另保留临时analyze-r1脚本argv重命名失误（把--parameter-timing写成--retired-trace），
+只影响首轮离线命令，正式观察器正确拒绝；r2修正显式参数，未修改固件/原始采集。
+依据、脚本与原错误结果在retired-trace-analysis-driver-failure-20261107-r1。
