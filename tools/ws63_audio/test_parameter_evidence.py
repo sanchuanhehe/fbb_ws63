@@ -424,6 +424,20 @@ class AdmissionChain(unittest.TestCase):
         c['child_install']['observation_pass']=False
         self.assertFalse(rx_admission_chain_observation(data,t,f,c)['observation_pass'])
 
+    def test_existing_host_post_context_is_signed_not_a_receive_wake_claim(self):
+        data,t,f,c=self.fixture();host=f['failure']['records']['hosts'][0]
+        host.update(previous_post=7,previous_exit_us=1090,enqueue_begin_us=1095,enqueue_end_us=0,host_enter_us=1098)
+        r=rx_admission_chain_observation(data,t,f,c);self.assertTrue(r['observation_pass'],r)
+        q=r['rows'][0]['host_post_context']
+        self.assertEqual((q['publication_to_host_enter_us'],q['host_enter_to_take_us'],
+            q['publication_to_previous_host_exit_us'],q['post_enqueue_to_host_enter_us']),(18,2,10,3))
+        self.assertEqual(q['enqueue_end_us'],0);self.assertFalse(q['post_submission_attributable_to_this_rx'])
+        host.update(previous_exit_us=1000,host_enter_us=1050,enqueue_begin_us=0)
+        q=rx_admission_chain_observation(data,t,f,c)['rows'][0]['host_post_context']
+        self.assertEqual(q['publication_to_host_enter_us'],-30)
+        self.assertEqual(q['publication_to_previous_host_exit_us'],-80)
+        self.assertIsNone(q['post_enqueue_to_host_enter_us'])
+
     def test_invalid_clock_and_omission_stay_unknown(self):
         data,t,f,c=self.fixture(enqueue_before_us=0,time_valid=0)
         data=data.replace(b' invalid=0 ',b' invalid=1 ')

@@ -546,6 +546,16 @@ def rx_admission_chain_observation(data, timing, failure_review, cycle):
                     'PUBLICATION_AT_OR_AFTER_CONDITIONAL_TARGET' if values[0]>=f['due_us'] else 'PUBLICATION_STRADDLES_TARGET'),
                 queue_wait_min_us=values[2]-values[1] if valid else None,
                 queue_wait_max_us=values[2]-values[0] if valid else None,
+                host_post_context=dict(post=host['post'],previous_post=host.get('previous_post'),
+                    enqueue_begin_us=host.get('enqueue_begin_us'),enqueue_end_us=host.get('enqueue_end_us'),
+                    previous_exit_us=host.get('previous_exit_us'),host_enter_us=host['host_enter_us'],
+                    publication_to_host_enter_us=host['host_enter_us']-values[1] if valid else None,
+                    host_enter_to_take_us=values[2]-host['host_enter_us'] if valid else None,
+                    publication_to_previous_host_exit_us=(host['previous_exit_us']-values[1]
+                        if valid and host.get('previous_exit_us',0)>0 else None),
+                    post_enqueue_to_host_enter_us=(host['host_enter_us']-host['enqueue_begin_us']
+                        if valid and 0<host.get('enqueue_begin_us',0)<=host['host_enter_us'] else None),
+                    post_submission_attributable_to_this_rx=False),
                 take_to_preproject_us=values[3]-values[2] if valid else None,
                 projection_wall_us=values[4]-values[3] if valid else None,
                 projection_to_decision_us=values[5]-values[4] if valid else None))

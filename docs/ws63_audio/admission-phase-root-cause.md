@@ -404,3 +404,28 @@ UNKNOWN、STOP/补零及资源；可靠E2E、普通SLE、安全/恢复、AUTO/�
 证据artifacts/ws63-audio/native-error-pair-replay-20261107-r1/index.json153/153，包含
 逐对JSON/命令、原输入SHA、manifest引用、工具/测试快照及再现driver。实际错误当组
 信道、双向反馈依赖及缺失SDU逐帧对应仍未知，不阻塞入口对照或后续普通SLE/协议工作。
+
+## 已有Host post时间拆分：不增加固件观测
+
+复用与同一slot已匹配的R1_HOST及owner2检查，在rx_chain输出增加host_post_context。
+保存原post/previous_post、enqueue begin/end、previous_exit与entry，并提供带符号的
+发布→入口、发布→上次退出、入口→取出区间。当前样本enqueue_end=0原样保留，不
+把它当完成时刻；通知合并使当前post无法归属于某一条RX，明确attributable=false。
+Host已先进入再被RX中断时可出现负值，不把符号截成0或改变媒体判据。
+
+| N2 G/事件 | 发布后至本次入口us | 入口至取出us | 发布后至上次Host退出us | 本post提交begin至入口us |
+| --- | ---: | ---: | ---: | ---: |
+| 305/62 | 3364 | 652 | 2329 | 808 |
+| 305/152 | 3316 | 631 | 2270 | 800 |
+| 301/95 | 3802 | 1087 | 3504 | 85 |
+| 301/409 | 3454 | 584 | 3159 | 95 |
+
+这些表明当前入口顺序只占发布→取出的部分；上一个Host调用在发布后仍未退出，但
+不是证明它持续运行/独占CPU，也不能从最后退出倒推出中断发生时其具体stage。
+提交begin不是提交结束，begin→入口不是本帧被唤醒的完整延迟。保留IRQ、抢占、
+合并通知及先前调用内部工作未知项；不能把所有等待统一归因打印、LLCP、relay或CPU。
+
+仅修改只读观察器，无固件/C/时隙/门槛变化；99项相关工具通过，新增正负区间与
+未知completion测试。四对N2 UART重新计算均通过，原有395索引和旧JSON未改；新结果
+artifacts/ws63-audio/rx-post-context-evidence-20261107-r1/index.json25/25。当前入口
+隔离实验继续使用冻结447218f8固件，不因此重启或换包；实际效果待完整矩阵报告。

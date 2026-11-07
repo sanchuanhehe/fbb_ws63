@@ -2904,3 +2904,10 @@ wire/map and rawsample-to-maskedhistogram counts before equal-eventcandidates; n
 simultaneity/channel/per-SDU claim.98tooltests incl6newjoin groups;32retainedpairs replay,
 153/153index, reproduces prior11/13/7/3candidates. No newdevice result/verdict relaxation.
 RX-entry8trial campaign continues unchanged on frozen447218f8images; no C/SDK input edit.
+
+Read-only post-context extension (no firmware edit): exactslot R1_HOST adds signed
+publication->entry/previousexit and entry->take intervals. N2four:3316..3802us before
+currententry,584..1087us afterentry; priorHostexit2270..3504us afterpublication.
+No continuousCPU/wake/postattribution claim; raw enqueue_end0 remains unknown.
+99tools pass, fourpair replay25/25, original395index unchanged. Active447218f8
+RX-entry matrix unaffected; retain unknown priorstage/IRQ/preemption/coalescing.

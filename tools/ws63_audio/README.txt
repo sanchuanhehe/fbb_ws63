@@ -4419,3 +4419,13 @@ Paired native-error metadata (read-only extension of Host failure review)
   parser suites and separate retained32pair real-UART replay. Manifests name
   supplied inputs; file integrity/provenance is separately verified by the
   existing verify_evidence tool. This is metadata observation, not acceptance.
+
+Existing Host-post context in admission-chain output
+  parameter_evidence.py --rx-admission-trace also exposes the matched R1_HOST
+  post/previous-post, submission begin/end, previous exit and current entry.
+  Signed publication-to-entry/previous-exit and entry-to-take intervals reuse
+  existing local timestamps; no firmware, ISR or marker overhead is added.
+  Zero/missing enqueue completion remains raw zero/unknown. Notification
+  coalescing means the current post cannot be attributed to that RX record.
+  These are wall-order facts, not pureCPU, continuous task residency, wake
+  latency or receive-signal causation. Old reports/verdicts remain unchanged.
