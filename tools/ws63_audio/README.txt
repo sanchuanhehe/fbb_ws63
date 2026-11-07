@@ -4376,3 +4376,25 @@ Normal SLE control / empty ISO regression recipes
   Offline tools/build do not operate boards; serial_flash changes application/
   resets and control_campaign resets/captures. These are scoped regressions, not
   full ordinary SLE, security, recovery, PCM or M0-M5 acceptance.
+
+Bounded Host-entry native RX admission candidate (default OFF)
+  build_audio.py --pcm-rx-entry requires --pcm-rx-admission-trace, timed restart,
+  control-due and Host stages. configs/pcm-secure1440-timed.json variant rx_entry
+  extends phase750-rx-chain only with this flag. It admits at most one native
+  queue record after existing held-due handling, before bulk SSAP/LLCP/auth;
+  normal full polling still follows. Existing parent/security/time/STOP guards,
+  r1/2ms, media pools/credit/cache/radio are retained. No new task/PCM queue.
+  Typed pcm_rx_entry_version is distinct from observer selection. Retired
+  RX_ENTRY_SCOPE counts calls/gates/errors, not SDUs or a scheduling guarantee.
+  parameter_evidence.py adds --rx-entry to the explicit phase/rx-chain command;
+  requires paired manifests and strict retired owner/counters. No flags are
+  inferred from a favorable result. Negative/mixed/unsolicited evidence fails.
+  Inputs: frozen builds/manifests and selected same-boot G/T UART. Outputs:
+  build ELF/map/images/link witness/manifest, read-only JSON evidence. Builds
+  and offline observers do not access devices. serial_flash modifies the
+  application and resets; control_campaign resets/captures under existing
+  explicit authorization. Dependencies remain SDK/compiler, Python3, J-Link/
+  OpenOCD and pyserial for device operations. Test model: test_rx_entry.c;
+  tools: test_parameter_evidence.RxEntry and test_pcm_profile.
+  This is an isolated ordering candidate, not an r1/tolerance policy change,
+  standard capability, root-cause closure or M0-M5 hardware acceptance.

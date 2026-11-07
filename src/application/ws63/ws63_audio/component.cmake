@@ -810,6 +810,19 @@ if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS}" STREQUAL "" AND NOT "$ENV{WS63_
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_RX_ENTRY}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_CONTROL_DUE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_HOST_STAGES}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TIMED_RESTART}" STREQUAL "1")
+        message(FATAL_ERROR "RX entry experiment requires timed observed control checkpoints")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_ENTRY=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR

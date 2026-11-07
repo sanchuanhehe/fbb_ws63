@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation, admission_phase_observation, rx_admission_chain_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation, admission_phase_observation, rx_admission_chain_observation, rx_entry_observation
 from pcm_profile import expected_wire
 
 
@@ -446,6 +446,25 @@ class AdmissionChain(unittest.TestCase):
         data=data.splitlines()[0].replace(b'admission_late=1 captured=1',b'admission_late=0 captured=0')+b'\n'
         x=rx_admission_chain_observation(data,t,f,c)
         self.assertTrue(x['observation_pass'],x);self.assertFalse(x['exercised']);self.assertFalse(x['causation_proven'])
+
+
+
+class RxEntry(unittest.TestCase):
+    def test_calls_are_not_sdu_counts_or_quality(self):
+        raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
+        x=rx_entry_observation(raw,91,1)
+        self.assertTrue(x['observation_pass']);self.assertTrue(x['selected']);self.assertFalse(x['full_acceptance'])
+        for old,new in ((b'parent=91',b'parent=92'),(b'checks=2000',b'checks=1999'),(b'errors=0',b'errors=1'),
+                (b'runs=1800',b'runs=0'),(b'saturated=0',b'saturated=1'),(b'max_records=1',b'max_records=2'),
+                (b'stage=5',b'stage=2'),(b'irq=0',b'irq=1')):
+            self.assertFalse(rx_entry_observation(raw.replace(old,new),91,1)['observation_pass'])
+        self.assertFalse(rx_entry_observation(raw+raw,91,1)['observation_pass'])
+        self.assertFalse(rx_entry_observation(raw,91,0)['observation_pass'])
+
+    def test_unselected_and_missing_or_untyped_policy(self):
+        self.assertTrue(rx_entry_observation(b'',91,0)['observation_pass'])
+        self.assertFalse(rx_entry_observation(b'',91,1)['observation_pass'])
+        for rev in (True,'1',None,2):self.assertFalse(rx_entry_observation(b'',91,rev)['observation_pass'])
 
 if __name__ == '__main__':
     unittest.main()

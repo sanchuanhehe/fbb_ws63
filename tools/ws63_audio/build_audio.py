@@ -704,6 +704,7 @@ def main():
     p.add_argument('--iob-runtime-exercise',action='store_true',help='default-OFF two-stream G runtime label request/take during PCM; current geometry only, not ISO update/AUTO')
     p.add_argument('--iob-retired-trace',action='store_true',help='default-OFF fixed raw parameter/terminal trace, printed only after cold retirement; requires parameters and cold-control')
     p.add_argument('--iob-parameter-timing',action='store_true',help='default-OFF bounded packet/scope/validation wall timing; requires runtime exercise and cold-control retirement reporting')
+    p.add_argument('--pcm-rx-entry',action='store_true',help='default-OFF bounded raw RX admission at owning Host entry before bulk control; requires same-entry evidence, preserves targets and guards')
     p.add_argument('--pcm-rx-admission-trace',action='store_true',help='default-OFF same-entry enqueue/dequeue/time-projection witnesses in bounded admission failure records; not RF timestamps')
     p.add_argument('--iob-diagnostic-phase-ms',type=int,choices=(250,500,750),help='isolated active runtime request delay after warm-up, normal OPEN unchanged; default500, explicit policy evidence retired')
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
@@ -792,6 +793,7 @@ def main():
     if a.pcm_receive_cache_ms is not None and not (a.pcm_timed_restart and a.pcm_receive_budget and a.iob_retired_trace and not a.pcm_playout_tracking):p.error('--pcm-receive-cache-ms requires timed restart, receive budget, retired trace and excludes arrival tracking')
     if a.iob_retired_trace and not (a.iob_parameters and a.pcm_cold_control):p.error('--iob-retired-trace requires --iob-parameters and --pcm-cold-control')
     if a.iob_parameter_timing and not (a.iob_runtime_exercise and a.pcm_cold_control):p.error('--iob-parameter-timing requires --iob-runtime-exercise and --pcm-cold-control')
+    if a.pcm_rx_entry and not (a.pcm_rx_admission_trace and a.pcm_control_due and a.pcm_host_stages and a.pcm_timed_restart):p.error('--pcm-rx-entry requires timed same-entry trace, control checkpoints and Host stages')
     if a.pcm_rx_admission_trace and not (a.pcm_1440_session and a.pcm_service_timing and a.pcm_r1_failures and a.pcm_timed_restart):p.error('--pcm-rx-admission-trace requires timed high-SDU service timing and R1 records')
     if a.iob_diagnostic_phase_ms is not None and not (a.iob_runtime_exercise and a.iob_parameter_timing and a.iob_retired_trace and a.pcm_timed_restart):p.error('--iob-diagnostic-phase-ms requires timed runtime exercise, timing and retired trace')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
@@ -993,6 +995,7 @@ def main():
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
     env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
     env['WS63_AUDIO_IOB_PARAMETER_TIMING']=str(int(a.iob_parameter_timing))
+    env['WS63_AUDIO_PCM_RX_ENTRY']=str(int(a.pcm_rx_entry))
     env['WS63_AUDIO_PCM_RX_ADMISSION_TRACE']=str(int(a.pcm_rx_admission_trace))
     env['WS63_AUDIO_IOB_PARAMETER_PHASE_MS']=str(a.iob_diagnostic_phase_ms or 0)
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
@@ -1119,6 +1122,8 @@ def main():
         raise RuntimeError('linked runtime IOB parameter owner revision mismatch')
     if (b'IOB_PARAMETER_EXERCISE version=1 ' in raw.read_bytes())!=a.iob_runtime_exercise:
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
+    if (b'RX_ENTRY_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_entry:
+        raise RuntimeError('linked bounded RX entry selection mismatch')
     if (b'R1_RX_CHAIN_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_admission_trace:
         raise RuntimeError('linked RX admission trace selection mismatch')
     if (b'IOB_PARAMETER_PHASE version=1 ' in raw.read_bytes())!=(a.iob_diagnostic_phase_ms is not None):
@@ -1222,6 +1227,13 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_rx_entry:
+        edges=(('ws63_audio_control_poll','audio_service_session_channel_poll_rx_entry'),
+               ('audio_service_session_channel_poll_rx_entry','ws63_service_channel_poll_rx_entry'),
+               ('ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget'))
+        checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
+        if not all(checks.values()):raise RuntimeError('RX entry native admission edge missing: '+str(checks))
+        (out/'rx-entry-link-audit.json').write_text(json.dumps(dict(scope='actual edges plus retained source call-site order; runtime/physical budget not proven',checks=checks),indent=2)+'\n')
     if a.pcm_session:
         from pcm_session_evidence import linked_rx_status
         (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
@@ -1410,6 +1422,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
+        'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,
         'iob_diagnostic_phase_ms':a.iob_diagnostic_phase_ms or 500,

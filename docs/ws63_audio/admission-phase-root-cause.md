@@ -337,3 +337,46 @@ argv（ON附--rx-admission-trace）；只读重放不烧录/复位。误差/覆�
 全部归因于入口顺序，也不扩大队列、credit或缓存。该候选独立OFF/ON验证，不能以
 它阻塞正常SLE、协议更新、安全/恢复及长期M0～M5工作。全被动对照、实际错误信道、
 UNKNOWN逐SDU链和可靠E2E测量仍未完成，goal保持ACTIVE。
+
+## N3软件：默认关闭的有界Host入口准入候选
+
+依据N2中Host入口后仍有631～652us到取出、后续投影跨目标的具体样本，新增独立
+--pcm-rx-entry；不是假定整个4ms都可消除。保持原held-due在先，然后仅在附着PCM且
+stage8时，经正式session/platform封装调用原ws63_native_iob_poll_budget(1)，再继续
+原SSAP、LLCP、auth、channel和全部正常poll。原生队列最多取一条，不新增PCM队列、
+任务、池或credit，不改优先级、r1/2ms、无线或60ms缓存。
+
+入口检查Host所属上下文/非ISR及busy，要求ready、media、receiving、timed、owner
+active、无queued/inflight操作、parent update、关闭/fault/工作或native stop。
+再走既有receive_admission公开异步STOP栅栏；原native callback_gate检查父连接/
+child/安全/流代次，真实service RX继续radio/身份/epoch/描述符/时间/容量复核。
+入口仅把有界原生记录交给既有assembler，正式PCM应用回调仍由原任务交付，不在ISR
+或入口直接执行；收到STOP/取消和错误仍经原生命周期，不强清仍被引用的资源。
+
+固定计数checks/runs/gated/errors/saturated20B（布局实际SRAM增加24B），只在原退休
+出口打印RX_ENTRY_SCOPE。计数溢出不阻塞媒体，但独立观察拒绝通过；runs是poll调用数，
+不是接收帧数。复用stage5原native RX身份，不增加stage编号；Host-stage v2只描述
+身份集合，新的执行顺序由独立typed pcm_rx_entry_version、源码、ELF调用边及实际
+历史共同解释，不能仅凭stage版本证明顺序。原held-due及后续控制复核不删除。
+
+模型640/1440池ASan/UBSan405/405、406/406；真实service RX/assembler验证两角色：
+同帧先准入再经历4500us建模控制工作仍按原＋2ms交付，保留旧顺序则同门槛拒收。
+覆盖queued操作、父更新、本地关闭、busy/ISR/外任务、native错误与计数饱和；底层
+队列/IRQ耗时为模型，不将4500us当真实CPU或硬件结果。既有STOP/资源模型继续通过。
+143项相关工具通过，检查typed依赖、混用/漏记录、owner和计数异常；不改原FAIL判据。
+
+四次SDK及静态栈审计完成exit0；304份C/H/CMake在四构建、两模型和此候选源码一致。
+OFF两端bin/sign/fwpkg与N2观测ON750ms逐字节相同。ON组件SRAM165036B、RW165008B，
+比OFF各增加24B；代码/只读非SRAMnode1/2为237253/237381B（增加487/477B）。原control
+入口352B、nativepoll80B，新增platform入口32B、session封装尾调用0B；选定OPEN2736B。
+ROM/间接回调/IRQ/上下文完整峰值仍未知，不机械相加入口帧。ELF三条实际调用/尾调用
+边均存在，但不将这些边当完整CFG支配或墙钟保证。
+
+软件证据artifacts/ws63-audio/rx-entry-software-evidence-20261107-r1/index.json3179/3179；
+源码、模型、manifest、ELF/map、静态审计、工具与完整命令均保留。构建
+build-rx-entry-{phase750-rx-chain,rx_entry}-node{1,2}-20261107-r1。
+ON签名SHA-256：node1 0bae9f740fab8bea1fed242fe807e255ede46666133e22fef2cae9713aa062ba；
+node2 3890b9865d0996182e8a50bf89d360bb5832a498964644be203b4ba21d8c5798。
+当前仅软件候选，尚不声称准入/交付/时延改进。下一步固定观测ON并仅切换入口OFF/ON，
+交替重复和交换物理角色，仍分别报告正式有效/截止/消费、Host准入/派发、底层错误/
+UNKNOWN、STOP/补零及资源；可靠E2E、普通SLE、安全/恢复、AUTO/正常更新和长测仍待做。

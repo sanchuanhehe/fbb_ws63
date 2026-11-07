@@ -341,6 +341,26 @@ class ProfileTest(unittest.TestCase):
                 self.assertEqual(error.exception.code,2)
                 self.assertEqual(list(Path(tmp).iterdir()),[])
 
+    def test_rx_entry_policy_requires_exact_typed_task_evidence(self):
+        from pcm_profile import rx_entry_policy
+        b=dict(pcm_rx_entry_version=1,pcm_rx_admission_trace_version=1,pcm_control_due_version=1,
+            pcm_host_stage_version=2,pcm_timed_restart_version=1,pcm_r1_failures_audit=True,
+            pcm_1440_session_experiment=True,pcm_service_timing_experiment=True)
+        self.assertEqual(rx_entry_policy(b),1);self.assertEqual(rx_entry_policy({}),0)
+        for key,value in (('pcm_rx_entry_version',True),('pcm_rx_entry_version',2),('pcm_rx_admission_trace_version',0),
+                ('pcm_control_due_version',True),('pcm_host_stage_version',1),('pcm_timed_restart_version',True)):
+            with self.assertRaises(ValueError):rx_entry_policy(dict(b,**{key:value}))
+
+    def test_rx_entry_missing_dependencies_rejected_before_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                patch('sys.argv',['build_audio','unused','--pcm-rx-entry']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:build_audio.main()
+            self.assertEqual(error.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
     def test_rx_admission_policy_is_typed_and_checks_real_manifest_dependencies(self):
         from pcm_profile import rx_admission_policy
         self.assertEqual(rx_admission_policy({}),0)

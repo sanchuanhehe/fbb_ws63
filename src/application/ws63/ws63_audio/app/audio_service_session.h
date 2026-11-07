@@ -29,6 +29,9 @@ audio_result audio_service_session_pcm_stopped(uint32_t,ws63_stopped_stream_obse
 audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role);
 audio_result audio_service_session_channel_event(uint32_t,ws63_llcp_event,uint16_t,const audio_iob_wire *,audio_result);
 audio_result audio_service_session_channel_poll(void);
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+audio_result audio_service_session_channel_poll_rx_entry(void);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
 audio_result audio_service_session_channel_poll_due(uint32_t generation);
 #endif

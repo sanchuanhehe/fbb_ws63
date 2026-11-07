@@ -168,6 +168,18 @@
       "--iob-diagnostic-phase-ms",
       "750",
       "--pcm-rx-admission-trace"
+    ],
+    "rx_entry": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60",
+      "--iob-diagnostic-phase-ms",
+      "750",
+      "--pcm-rx-admission-trace",
+      "--pcm-rx-entry"
     ]
   },
   "device_operations": false

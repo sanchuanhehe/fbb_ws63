@@ -472,6 +472,23 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
     return result
 
 
+def rx_entry_observation(data, parent, revision):
+    result=dict(observation_pass=False,full_acceptance=False,scope='retired Host entry calls, not SDUs, CPU/WCET or quality acceptance')
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('explicit RX entry revision required')
+        if not revision:
+            if b'] RX_ENTRY_SCOPE ' in data:raise ValueError('unselected RX entry scope present')
+            return dict(result,observation_pass=True,selected=False)
+        h=_row(data,'RX_ENTRY_SCOPE','version parent checks runs gated errors saturated max_records stage irq','PCM')
+        if (h is None or h['version']!=1 or h['parent']!=parent or not 0<h['runs']<=h['checks']<2**32 or
+                h['gated']<0 or h['checks']!=h['runs']+h['gated'] or h['errors'] or h['saturated'] or
+                h['max_records']!=1 or h['stage']!=5 or h['irq']):
+            raise ValueError('complete bounded RX entry owner/counters required')
+        result.update(observation_pass=True,selected=True,record=h)
+    except (ValueError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def rx_admission_chain_observation(data, timing, failure_review, cycle):
     """Bounded same-entry publication/take/projection witnesses, local TCXO.
 
@@ -550,6 +567,7 @@ def main():
     p.add_argument('--retired-render',action='store_true',help='require whole-line retired rendering v1, keep legacy fragmented trace as explicit default')
     p.add_argument('--diagnostic-phase-ms',type=int,choices=(250,500,750),help='explicit expected diagnostic arm-to-eligibility delay; require matching retired evidence')
     p.add_argument('--admission-phase',action='store_true',help='also associate sampled admission failures with local source/control times; no cause inference')
+    p.add_argument('--rx-entry',action='store_true',help='require explicit bounded Host-entry RX execution policy/counters with same-entry evidence')
     p.add_argument('--rx-admission-trace',action='store_true',help='require explicit bounded same-entry RX queue/admission witnesses; requires --admission-phase and matching builds')
     p.add_argument('--g-build',type=Path,help='paired G build directory for admission-phase observation')
     p.add_argument('--t-build',type=Path,help='paired T build directory for admission-phase observation')
@@ -564,6 +582,7 @@ def main():
         p.error('--admission-phase requires timing, retired trace and both build directories')
     if a.diagnostic_phase_ms is not None and not a.runtime_exercise:p.error('--diagnostic-phase-ms requires --runtime-exercise')
     if a.rx_admission_trace and not a.admission_phase:p.error('--rx-admission-trace requires --admission-phase')
+    if a.rx_entry and not a.rx_admission_trace:p.error('--rx-entry requires --rx-admission-trace')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = runtime_exercise_observation(g,t,a.diagnostic_phase_ms) if a.runtime_exercise else open_exchange_observation(g,t)
     if not a.retired_trace and any(b'] IOB_PARAMETER_TRACE ' in data for data in (g,t)):
@@ -587,8 +606,9 @@ def main():
         result['phase_build_inputs']={}
         for side,data,node,path in (('g',g,1,a.g_build),('t',t,2,a.t_build)):
             m=json.loads((path/'manifest.json').read_text())
-            from pcm_profile import diagnostic_phase_policy,rx_admission_policy
+            from pcm_profile import diagnostic_phase_policy,rx_admission_policy,rx_entry_policy
             policy=diagnostic_phase_policy(m)
+            if rx_entry_policy(m)!=int(a.rx_entry):raise ValueError('explicit RX entry policy differs from paired build')
             if rx_admission_policy(m)!=int(a.rx_admission_trace):raise ValueError('explicit RX admission trace selection differs from paired build')
             if (policy['delay_ms'] if policy['version'] else None)!=a.diagnostic_phase_ms:
                 raise ValueError('explicit diagnostic phase selection differs from paired build')
@@ -600,6 +620,8 @@ def main():
                 failures=review(data,m,parent)
                 observed=admission_phase_observation(result['parameter_timing'][side],failures,cycle,
                     result['retired_trace'][side],result if side=='g' else None)
+                observed['rx_entry']=rx_entry_observation(data,parent,int(a.rx_entry))
+                observed['observation_pass'] &= observed['rx_entry']['observation_pass']
                 if a.rx_admission_trace:
                     observed['rx_chain']=rx_admission_chain_observation(data,result['parameter_timing'][side],failures,cycle)
                     observed['observation_pass'] &= observed['rx_chain']['observation_pass']

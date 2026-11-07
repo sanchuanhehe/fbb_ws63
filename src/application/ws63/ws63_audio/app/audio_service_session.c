@@ -1430,6 +1430,11 @@ __attribute__((noinline))
 #endif
 static void retired_detail_report(void)
 {
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+    osal_printk("[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=%u checks=%u runs=%u gated=%u errors=%u saturated=%u max_records=1 stage=5 irq=0\r\n",
+        channel.generation,channel.rx_entry.checks,channel.rx_entry.runs,channel.rx_entry.gated,
+        channel.rx_entry.errors,channel.rx_entry.saturated);
+#endif
     if(channel.media_enabled) {
         ledger_report_once();
         receive_admission_report();
@@ -1460,6 +1465,10 @@ static void retired_detail_report(void)
         channel.generation,timing);
 #endif
 }
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+__attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_entry(void)
+{ return channel.bound?ws63_service_channel_poll_rx_entry(&channel):AUDIO_OK; }
+#endif
 audio_result audio_service_session_channel_poll(void)
 {
     if(!channel.bound)return AUDIO_OK;

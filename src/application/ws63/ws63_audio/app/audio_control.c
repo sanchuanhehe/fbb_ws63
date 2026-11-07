@@ -1146,6 +1146,15 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
     (void)unused;
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+    if(pcm_attached && stage==8) {
+        /* Existing stage5 identity is native queue RX, now before bulk SSAP.
+         * This is an opt-in ordering change, not a new r1 or tolerance. */
+        WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
+        audio_result received=audio_service_session_channel_poll_rx_entry();
+        if(received!=AUDIO_OK){fail("pcm_rx_entry",(unsigned)received);return;}
+    }
+#endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
     WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_PCM_CONTROL_DUE

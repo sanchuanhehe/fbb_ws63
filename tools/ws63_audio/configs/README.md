@@ -96,3 +96,24 @@ and current SDK; output is retained manifests/ELF/images and control results.
 Building does not touch devices; serial_flash overwrites the application and
 resets, control_campaign resets/captures. These scoped regressions do not cover
 all ordinary SLE services, security, audio coexistence, recovery or long runs.
+
+`rx_entry` extends `phase750-rx-chain` only with `--pcm-rx-entry`. It moves one
+bounded native RX admission opportunity to the owning Host entry, after held
+periodic work and before bulk control. Normal full polling and all guards still
+follow. It keeps the observer ON, 750ms diagnostic delay, 60ms cache, radio,
+r1/local2ms, queues and credit fixed. This is a default-OFF execution candidate,
+not a declared supported mode or late-frame acceptance rule.
+
+```sh
+python3 tools/ws63_audio/control_campaign.py --help
+python3 tools/ws63_audio/parameter_evidence.py G_SELECTED T_SELECTED \
+  --runtime-exercise --parameter-timing --retired-trace --retired-render \
+  --diagnostic-phase-ms 750 --admission-phase --rx-admission-trace --rx-entry \
+  --g-build G_BUILD --t-build T_BUILD
+```
+
+Generate build arguments with the JSON-loading Python example above, replacing
+`labels` with `rx_entry`; `build_audio.py` is device-free.
+Capture/flash commands retain their documented reset/write effects. Offline
+verification does not operate devices. Both endpoints must have the same typed
+execution policy; ON requires retired `RX_ENTRY_SCOPE` and exact owner/counters.

@@ -2889,3 +2889,11 @@ sink2342/2342, STOPafter36/37, zero13/11; resource0/credit2, allTXUNCONFIRMED. H
 controlsoftware1211/1211; full records and limitations in admission-phase-root-cause.md.
 Next isolated bounded Host-entry RX admission candidate, then ordinarySLE/protocolwork;
 originalM0-M5 and currentlowlatency/AUTO milestones remain ACTIVE.
+
+N3 software candidate: --pcm-rx-entry (defaultOFF) processes at most one native RX
+record after held-due and before bulk SSAP/LLCP/auth, then retains normal fullpoll.
+Preserves owner/security/radio/STOP/time guards, target/2ms/pools/credit/cache/radio.
+Model405/406 and143tools pass; fourSDK/static audits,304matchinginputs; OFF images
+identical N2observer750. ON SRAM+24B, OPEN2736 unchanged, no complete peak/WCET claim.
+Software3179/3179; next fixed-observerOFF/ON execution comparison. Mainprotocol/SLE/
+safety/recovery/AUTO/longtests remain unfinished; no latency/rootcause closure.

@@ -5,6 +5,9 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#error RX entry admission requires the timed task-owned receiver
+#endif
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
 #error RX admission trace requires bounded R1 failure ownership
 #endif
@@ -195,6 +198,10 @@ typedef struct {
      * all subsequent failure counts. No payload/native references. */
     ws63_r1_failure_trace r1_failures;
 #endif
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+    /* Parent-lifetime execution counts, not SDUs or successful reception. */
+    struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     ws63_due_guard_trace due_guard; /* parent-owner lifetime, not stream reset */
 #endif
@@ -282,6 +289,13 @@ audio_result ws63_service_channel_bind(ws63_service_channel *,audio_as_owner *,u
 audio_result ws63_service_channel_event(ws63_service_channel *,uint32_t,ws63_llcp_event,
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_channel_poll(ws63_service_channel *);
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+/* Owning Host task only, before bulk control work. At most one native queue
+ * record; the existing callback repeats parent/security/radio/epoch/STOP checks
+ * and only admits to the timed assembler. No timer/target/queue-size change.
+ * Normal channel/control/public polling MUST follow in the same Host pass. */
+audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
 /* Held timed RX only, serialized owner. Uses the SAME native lifecycle with
  * zero new-RX drain, then validates terminal/security/sync and normal periodic

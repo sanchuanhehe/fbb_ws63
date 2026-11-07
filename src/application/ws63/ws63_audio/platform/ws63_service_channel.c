@@ -1375,6 +1375,31 @@ audio_result ws63_service_channel_poll(ws63_service_channel *s)
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     s->busy=1;audio_result r=work(s);s->busy=0;return r;
 }
+#ifdef WS63_AUDIO_PCM_RX_ENTRY
+static void rx_entry_count(ws63_service_channel *s,uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else s->rx_entry.saturated=1; }
+__attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *s)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    rx_entry_count(s,&s->rx_entry.checks);
+    if(!s->ready || !s->media_enabled || !s->receiving || !s->rx.initialized || !s->rx.timed ||
+       s->fault || s->closing || s->working || s->local_receive_closed || s->parent_update_pending ||
+       !s->owner->active || s->owner->queued || s->owner->inflight ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested) {
+        rx_entry_count(s,&s->rx_entry.gated);return AUDIO_OK;
+    }
+    s->busy=1;
+    audio_result r=receive_admission(s); /* public async STOP fence, unchanged */
+    if(r==AUDIO_OK && !s->local_receive_closed) {
+        rx_entry_count(s,&s->rx_entry.runs);
+        r=ws63_native_iob_poll_budget(1); /* existing ownership/reentry/cascade path */
+    } else rx_entry_count(s,&s->rx_entry.gated);
+    if(r==AUDIO_OK && s->fault)r=s->fault;
+    s->busy=0;
+    if(r!=AUDIO_OK)rx_entry_count(s,&s->rx_entry.errors);
+    return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
 static __attribute__((noinline)) void due_guard_begin(ws63_due_guard_trace *t,uint64_t now)

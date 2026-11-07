@@ -185,6 +185,7 @@ def main():
                       'iob_parameter_runtime_owner_version':m.get('iob_parameter_runtime_owner_version',0),
                       'iob_parameter_runtime_exercise_version':m.get('iob_parameter_runtime_exercise_version',0),
                       'iob_diagnostic_phase_version':m.get('iob_diagnostic_phase_version',0),
+                      'pcm_rx_entry_version':m.get('pcm_rx_entry_version',0),
                       'pcm_rx_admission_trace_version':m.get('pcm_rx_admission_trace_version',0),
                       'iob_diagnostic_phase_ms':m.get('iob_diagnostic_phase_ms',500),
                       'iob_parameter_trace_version':m.get('iob_parameter_trace_version',0),
