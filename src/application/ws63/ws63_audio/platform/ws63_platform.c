@@ -245,10 +245,15 @@ audio_result audio_ws63_host_pending_start_receive(uint32_t *generation,uint64_t
     if(!same)return AUDIO_E_STALE;
     audio_session_observation observed;audio_result r=audio_service_session_observe(&observed);
     if(r!=AUDIO_OK)return r;
-    if(observed.generation!=session.parent_generation || observed.stream_generation!=current)return AUDIO_E_STALE;
+    if(observed.generation!=session.parent_generation)return AUDIO_E_STALE;
     if(observed.fault)return observed.fault;
+    /* START request acceptance precedes the next normal bind_media poll.
+     * A stopped, not-yet-installed sink can still carry the old generation:
+     * this is BUSY, never permission to arm that old stream. Once installed,
+     * exact current generation remains mandatory (including future rejects). */
     if(!observed.ready || observed.retired || observed.associated!=3 || !(observed.streaming&2u) ||
        (observed.pending_opcode && observed.pending_opcode!=AUDIO_AS_START))return AUDIO_E_BUSY;
+    if(observed.stream_generation!=current)return AUDIO_E_STALE;
     uint64_t target=0;r=audio_service_session_pcm_next_delivery(current,&target);
     if(r==AUDIO_OK){*generation=current;*due=target;}
     return r;

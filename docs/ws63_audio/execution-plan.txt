@@ -2562,3 +2562,9 @@ pending-start-rx.md；稳态APP超差、Host墙钟等待根因/正常更新/在�
 窗口复现；pending guard BUSY还须继续共用elapsed epilogue，不能漏量。原v1及派生
 错误-1200（空pair误当source0）保留并排除；更正第一流1206TX/1192正式/1174sink/18取消/
 6补零，完整两流统计null。证据100/100；本轮未给pending arm或质量通过。M0～M5 ACTIVE。
+
+pending-v2修复v1实际STALE：先核native sink已安装再核严格current generation，真实
+二次START接受→bind前BUSY，无旧流arm。BUSY守卫不pump core但保留共用elapsed收尾。
+模型313/314、工具158、四个旧策略负例及两SDK/123项link通过，原v1两映射FAIL/派生
+错误排除完整保留。软件pending-start-transition-evidence-20261107-r1；先新真机角色
+交换及早期arm覆盖，再继续稳态APP超差/Host等待和正常更新/planner，完整goal ACTIVE。

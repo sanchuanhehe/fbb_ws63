@@ -31,5 +31,16 @@ int main(int argc,char **argv)
     assert(audio_ws63_host_pending_start_receive(&gen,&due)==AUDIO_E_BUSY && gen==999 && due==888);
     held_result=AUDIO_OK;respond();assert(received==callbacks+1 && !context->pending && audio_get_state(context)==AUDIO_STREAMING);
     assert(audio_ws63_host_pending_start_receive(&gen,&due)==AUDIO_E_BUSY);
+    uint32_t previous=context->generation;
+    request(AUDIO_STOP);finish_stop();
+    assert(audio_get_state(context)==AUDIO_READY && context->generation==previous+1 && observation.stream_generation==previous);
+    request(AUDIO_START); /* backend accepted, normal bind_media poll has NOT run */
+    assert(context->pending && observation.stream_generation==previous && !observation.streaming);
+    gen=999;due=888;
+    assert(audio_ws63_host_pending_start_receive(&gen,&due)==AUDIO_E_BUSY && gen==999 && due==888);
+    poll(); /* actual next normal coordinator poll binds this generation */
+    observation.streaming=2;held_due=now+1000;
+    assert(audio_ws63_host_pending_start_receive(&gen,&due)==AUDIO_OK && gen==previous+1);
+    respond();assert(audio_get_state(context)==AUDIO_STREAMING);
     puts("Actual pending START coordinator/core query model; no RF claim");return 0;
 }

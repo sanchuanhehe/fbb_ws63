@@ -254,5 +254,7 @@ class PendingStartRxEvidence(unittest.TestCase):
                         (b'errors=0',b'errors=1'),(b'first_arm_return_us=11000',b'first_arm_return_us=16000')):
             self.assertFalse(pending_start_rx_observation(data.replace(old,new),windows,starts,1)['observation_pass'])
         self.assertFalse(pending_start_rx_observation(data+data.splitlines(True)[0],windows,starts,1)['observation_pass'])
-        for v in (True,2,'1'):
+        self.assertTrue(pending_start_rx_observation(data.replace(b'CYCLE_PENDING_RX version=1',b'CYCLE_PENDING_RX version=2'),windows,starts,2)['observation_pass'])
+        self.assertFalse(pending_start_rx_observation(data,windows,starts,2)['observation_pass'])
+        for v in (True,3,'1'):
             with self.assertRaises(ValueError):pending_start_rx_observation(data,windows,starts,v)

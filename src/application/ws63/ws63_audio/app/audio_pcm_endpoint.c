@@ -1014,7 +1014,7 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
     const pcm_pending_rx *pending=&cycles[index].pending_rx;
-    osal_printk("[%s] CYCLE_PENDING_RX version=1 index=%u parent=%u generation=%u queries=%u eligible=%u empty=%u arm_requests=%u due_passes=%u guard_busy=%u errors=%u first_arm_return_us=%llu first_due_us=%llu scope=accepted-START-native-RX-wake-not-completion irq=0\r\n",
+    osal_printk("[%s] CYCLE_PENDING_RX version=2 index=%u parent=%u generation=%u queries=%u eligible=%u empty=%u arm_requests=%u due_passes=%u guard_busy=%u errors=%u first_arm_return_us=%llu first_due_us=%llu scope=accepted-START-native-RX-wake-not-completion irq=0\r\n",
         prefix,index,cycles[index].parent,pending->generation,pending->queries,pending->eligible,pending->empty,
         pending->arm_requests,pending->due_passes,pending->guard_busy,pending->errors,
         (unsigned long long)pending->first_arm_return_us,(unsigned long long)pending->first_due_us);
@@ -1661,7 +1661,7 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 #else
     r=audio_service_session_channel_poll();
 #endif
-#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+#if defined(WS63_AUDIO_PCM_CONTROL_DUE) || defined(WS63_AUDIO_PCM_PENDING_START_RX)
     int core_allowed=1;
 #endif
     if(r==AUDIO_E_BUSY) {
@@ -1670,7 +1670,7 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
         if(starting) {
             pcm_pending_rx *s=&cycles[completed_cycles].pending_rx;
             if(s->guard_busy==UINT32_MAX){endpoint.busy=0;return AUDIO_E_RESOURCE;}
-            ++s->guard_busy;endpoint.busy=0;return AUDIO_OK; /* normal control must apply first */
+            ++s->guard_busy;core_allowed=0; /* normal control first; retain common wall-time epilogue */
         }
 #endif
 #ifdef WS63_AUDIO_PCM_CONTROL_DUE
@@ -1680,7 +1680,7 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
         if(stats==&endpoint.control_due[0] || stats==&endpoint.control_due[1])core_allowed=0;
 #endif
     }
-#ifdef WS63_AUDIO_PCM_CONTROL_DUE
+#if defined(WS63_AUDIO_PCM_CONTROL_DUE) || defined(WS63_AUDIO_PCM_PENDING_START_RX)
     if(r==AUDIO_OK && core_allowed)r=audio_ws63_host_poll();
 #else
     if(r==AUDIO_OK)r=audio_ws63_host_poll();

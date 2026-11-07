@@ -155,7 +155,7 @@ def campaign_profile(expected,peer_reset=False):
     timed_restart=[b.get('pcm_timed_restart_version',0) for b in expected.values()]
     for key in COORDINATOR_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        if any(type(v) is not int or v not in ((0,1,2) if key=='pcm_cold_control_version' else (0,1)) for v in values) or len(set(values))!=1:
+        if any(type(v) is not int or v not in ((0,1,2) if key in ('pcm_cold_control_version','pcm_pending_start_rx_version') else (0,1)) for v in values) or len(set(values))!=1:
             raise ValueError('matching typed coordinator START revisions required')
         if values[0] and not all(b.get('pcm_session_audit') is True for b in expected.values()):
             raise ValueError('coordinator START requires public PCM session')

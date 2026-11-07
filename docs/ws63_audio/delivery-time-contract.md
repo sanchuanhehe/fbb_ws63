@@ -275,3 +275,8 @@ STOP12、装配器STOP4分账；18异常描述符不能凭计数相等解释队�
 最终故障退休资源0但保留fault -3/-9；无正常RELEASE。下一修正未安装BUSY/安装后严格
 代次，模型覆盖实际接受→bind窗口；同时补pending BUSY的共用elapsed观察收尾，不改r1。
 失败证据100/100，最初-1200派生差额因不完整pair错误聚合明确排除，详pending-start-rx.md。
+
+pending-v2软件修正安装前BUSY/安装后严格代次，不泛化接受旧事件；pending guard BUSY
+继续elapsed共同收尾但不pump core。真实二次START接受→bind模型与四个恢复旧策略的
+反例闭环，313/314及158工具、两SDK通过；v1硬件FAIL保留，新真机仍需验证，详
+pending-start-rx.md末节。原r1/2ms/60ms与M0～M5目标不变，稳态超差/物理时间仍未解决。

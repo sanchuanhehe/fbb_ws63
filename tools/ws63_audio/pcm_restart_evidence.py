@@ -217,7 +217,7 @@ def restart_observation(data,node):
 def pending_start_rx_observation(data,windows,starts,revision):
     """Task wake observations only, not START/RF or formal quality acceptance."""
     from secure_pcm_evidence import _row
-    if type(revision) is not int or revision not in (0,1):raise ValueError('typed pending START RX revision required')
+    if type(revision) is not int or revision not in (0,1,2):raise ValueError('typed pending START RX revision required')
     tag=b'[AUDIOPCM] CYCLE_PENDING_RX '
     if not revision:return dict(version=0,observation_pass=tag not in data,full_acceptance=False)
     fields='version index parent generation queries eligible empty arm_requests due_passes guard_busy errors first_arm_return_us first_due_us irq'
@@ -228,7 +228,7 @@ def pending_start_rx_observation(data,windows,starts,revision):
         if not r or set(r)!=set((fields+' scope').split()):errors.append('pending RX format');continue
         rows.append(r)
         if (any(not 0<=r[k]<(2**64 if k.endswith('_us') else 2**32) for k in fields.split()) or
-            r['version']!=1 or r['index']!=i or r['parent']!=w['parent'] or r['generation']!=w['generation'] or
+            r['version']!=revision or r['index']!=i or r['parent']!=w['parent'] or r['generation']!=w['generation'] or
             r['errors'] or r['irq'] or r['queries']!=r['eligible']+r['empty'] or
             not r['eligible']>=r['arm_requests'] or not r['eligible']>=r['due_passes']>=r['guard_busy'] or
             r['scope']!='accepted-START-native-RX-wake-not-completion'):

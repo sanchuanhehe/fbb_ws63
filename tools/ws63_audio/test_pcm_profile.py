@@ -69,6 +69,9 @@ class CycleTimeProfile(unittest.TestCase):
         self.assertIs(coordinator_revisions({'pcm_pending_start_rx_version':True})['pcm_pending_start_rx_version'],True)
         pending=dict(current,pcm_pending_start_rx_version=1,pcm_due_priority_version=1,pcm_channel_due_version=1,pcm_due_service_stage='entry')
         self.assertEqual(campaign_profile({'a':pending,'b':dict(pending)}),(10000,1440,False))
+        current_pending=dict(pending,pcm_pending_start_rx_version=2)
+        self.assertEqual(campaign_profile({'a':current_pending,'b':dict(current_pending)}),(10000,1440,False))
+        with self.assertRaises(ValueError):campaign_profile({'a':pending,'b':current_pending})
         for key,value in (('pcm_pending_start_rx_version',0),('pcm_pending_start_rx_version',True),('pcm_cold_control_version',1),('pcm_due_service_stage','tail')):
             with self.assertRaises(ValueError):campaign_profile({'a':pending,'b':dict(pending,**{key:value})})
 

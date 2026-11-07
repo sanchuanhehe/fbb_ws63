@@ -1091,7 +1091,7 @@ def main():
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
-    if (b'CYCLE_PENDING_RX version=1' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
+    if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
     if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session:
@@ -1420,7 +1420,7 @@ def main():
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),
         'pcm_cold_control_version':2 if a.pcm_cold_control else 0,
-        'pcm_pending_start_rx_version':int(a.pcm_pending_start_rx),
+        'pcm_pending_start_rx_version':2 if a.pcm_pending_start_rx else 0,
         'pcm_stop_test_node':a.pcm_stop_node,
         'pcm_media_loss_node':a.pcm_media_loss_node,
         'pcm_fail_acquisition':{'node':a.pcm_fail_node,'after':a.pcm_fail_after} if a.pcm_fail_node else None,

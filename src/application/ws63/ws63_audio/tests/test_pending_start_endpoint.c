@@ -19,7 +19,7 @@ audio_result audio_ws63_host_next_receive(uint32_t gen,uint64_t *due)
 audio_result audio_service_session_channel_poll_due(uint32_t gen)
 {
     assert(endpoint.busy && !irq && gen==core.generation);++channel_calls;
-    if(blocked)return AUDIO_E_BUSY;
+    if(blocked){clock_us+=125;return AUDIO_E_BUSY;}
     uint8_t pcm[AUDIO_MAX_SDU];uint16_t n=core.format.sdu_bytes;
     assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-endpoint.node)+(core.generation-endpoint.tx.generation)*4u,pcm,n)==AUDIO_OK);
     audio_rx_info info={.sequence=65535,.length=n,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
@@ -46,7 +46,7 @@ int main(int argc,char **argv)
     clock_us=held_due;
     if(!strcmp(argv[2],"guard")) {
         blocked=1;assert(audio_pcm_endpoint_service_due()==AUDIO_OK && channel_calls==1 && !core_calls && !endpoint.received);
-        assert(cycles[1].pending_rx.guard_busy==1);blocked=0;
+        assert(cycles[1].pending_rx.guard_busy==1 && endpoint.due.maximum_us==125);blocked=0;
     }
     assert(audio_pcm_endpoint_service_due()==AUDIO_OK && core_calls==1 && !endpoint.received && core.stats.rx_used==1 && core.pending);
     assert(audio_pcm_endpoint_poll()==0 && !deadline_active); /* no held native RX, no old repeated due */

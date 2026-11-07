@@ -123,3 +123,27 @@ BUSY的early return漏过共用elapsed/max epilogue：回调抑制正确，时�
 pending-start-hardware-evidence-20261107-r1/proof.json出现-1200差额；该派生计数明确
 排除，不是实测。原输出/索引保留，修正报告从实际第一流CYCLE_SOURCE及端点分别取数，
 paired_two_cycle_statistics=null，不将不完整两流改成通过。原始UART/元数据不变。
+
+## v2过渡窗口修复（软件阶段）
+
+当前--pcm-pending-start-rx产生pcm_pending_start_rx_version=2/CYCLE_PENDING_RX version2，
+解析仍保留v1，明确拒绝成对1/2混合。先核同parent/故障，再核真实sink安装与控制状态；
+未安装时BUSY且不改输出，安装后stream_generation仍必须与公开current完全相同。
+没有将所有STALE改为BUSY，也不允许旧/未来的已安装流取得新timer租约。
+
+平台模型现在真正完成一次STOP，再接受新START，**尚未运行下一bind_media poll**时
+直接查询：旧停用代次/streaming0只能BUSY；下一普通poll绑定、sink真实就绪后才可取得
+新generation/target。旧已安装未来代次、parent/任务/ISR/重入检查保留。pending guard
+BUSY改为禁用core pump但继续共同elapsed/max收尾；注入125us的模型必须计入maximum，
+同时保持零应用回调。旧v1的这一分支未被完整计时，旧结果不重解释。
+
+默认313/大池314 ASan+UBSan、工具158通过；冻结bind-order旧顺序负例在两个无线角色
+均复现新二次START断言失败，busy-clock旧early-return负例在两个端点均检出漏计125us。
+这些4个预期失败是模型反证，不是已修复真机或物理Host界。正式SDK
+build-pending-start-node{1,2}-20261107-r2通过，123项PCM link及全部原构建审计通过；
+signed SHA256分别198eaba9219bc1629994c17e6ad6cb15fb6b40ae4d89f03b41a18091895f9dea、
+9197dfcda72fbd1d874f22b984b8d097bbaf5e80ffdb6e14b809b97ff2ce9a05。
+OPEN选定2752B、组件SRAM输入159412/RW159384B、非SRAM代码RO224608/224746B，与v1
+相同规模；不因此宣布任何完整栈/内存或时延上界。软件冻结
+pending-start-transition-evidence-20261107-r1包含负例、模型r5、新构建与v1失败引用。
+本软件阶段尚未新烧录；下一步仍必须两映射实际第二START/STOP/释放及早期arm覆盖验证。

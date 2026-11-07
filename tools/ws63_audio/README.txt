@@ -4064,3 +4064,10 @@ pcm_restart_evidence.py --timed-native-build selects the new read-only decoder,
 requires complete counters and real request/completion times; original quality
 and failures remain. See docs/ws63_audio/pending-start-rx.md for contracts,
 modeled boundaries, retained fixture failures and unverified hardware cases.
+Current pending-start flag selects version2; explicit version1 remains readable.
+v2 waits BUSY for the normal accepted-request -> next bind_media transition,
+then still requires exact installed generation. Pending guard BUSY suppresses
+core dispatch but reaches the common elapsed epilogue. Original v1 two-role
+hardware failures remain in pending-start-rx.md; neither version relaxes RF,
+content, local cutoff, playout or M0-M5 criteria. Tests include a real second
+START pre-bind query and frozen old bind-order / busy-clock counterexamples.
