@@ -2978,3 +2978,10 @@ Archive correction after785ab860: old r1 index included its still-open producer
 log as empty; terminal recheck676/677 failed only that log. RawUART/firmware/
 results unchanged, oldindex andfailure retained. index-terminal.json seals
 closed log plus old index/check/note,681/681. No protocol/coverage waiver.
+
+OrdinarySLE remaining3 frozen818efe3c runs terminalPASS: emptyISO/G305,
+SSAP/G301, emptyISO/G301.45s capture each; allselected checks/normalroles true,
+noPCMclaim. EarlierSSAP/G305 originalFAIL plus separateparserreplayPASS retained.
+Fourisolatedcontrol matrix covered, not fullSLE/coexistence/security/recovery.
+Evidence133/133 terminal integrity; ordinary-sle-regression.md. Resume real
+0x25/26 owner/application boundaries, not another observer tuning loop.

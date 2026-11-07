@@ -73,3 +73,23 @@ protection=0 map_pending=0，而parent_timeout.py正则仍只接受旧字段序�
 artifacts/ws63-audio/sle-timeout-parser-evidence-20261107-r1/index.json保存原始失败、
 新独立重放、工具/测试、实际烧录哈希与命令；后续其余物理角色/空ISO须单独执行。
 用户新增补零逐帧归因优先接续，原四轮20ms的30=7+20+3仍仅计数闭合，未逐帧结案。
+
+## 剩余硬件配置完成（2026-11-07）
+
+在补零八轮实验全部terminal后，复用原818efe3c冻结镜像，没有新SDK/C源码行为变更：
+- iso_lifecycle，G23121305/T23121301；
+- ssap，G23121301/T23121305；
+- iso_lifecycle，G23121301/T23121305。
+
+三轮均45s完整观察，实际control-result PASS、各端全部checks为true，正常相反G/T角色。
+加此前ssap/G305原UART的独立重放，四格隔离控制矩阵已有证据；原首轮FAIL仍保留，
+不是四份原始结果全PASS。配套服务发现/属性/方法/事件/拒绝及两种角色空ISO正常
+OPEN/RELEASE/parent cleanup仅按各变体实际启用项判定；没有PCM/AUDIOPCM活动，
+没有将空ISO当作SDU交付。没有本轮校准时延或PCM期间/同boot音频后SLE复用结果。
+
+artifacts/ws63-audio/sle-control-hardware-evidence-20261107-r1/index.json终态133/133
+完整性通过，保存三轮原UART、reset/campaign/control-result、实际应用烧录SHA、原
+失败/独立重放索引和冻结构建引用。工具driver均在退出后封存，索引不包括自己的
+仍写入输出日志。复现仍用Git内sle-control.json、build_audio/serial_flash/control_campaign，
+按上文矩阵选node1/2并使用新目录。烧录和nRESET沿用两设备授权，未触及其他设备。
+完整普通SLE、PCM共存、安全/恢复与M5长测仍未完成；本表仅关闭此前未执行三格。
