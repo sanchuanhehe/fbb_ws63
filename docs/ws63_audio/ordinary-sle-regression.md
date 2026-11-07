@@ -1,0 +1,54 @@
+# 普通SLE控制与空ISO生命周期回归
+
+2026-11-07，接续a3d4d3ad；先核对Git及已确认live的cache20实验handle，未中断硬件。
+该工作是M0/M1及M5普通SLE回归的一部分，不是完整普通SLE、安全、恢复或长测验收。
+
+## 隔离配置
+
+新增Git内tools/ws63_audio/configs/sle-control.json，复用build_audio.py与
+control_campaign.py。ssap使用正常发现、属性、配置、方法和事件事务，不建立ISO；
+iso_lifecycle在同样参数上增加service-channel，正常协商空ISO的OPEN/RELEASE。
+无PCM发生器、正式SDU交付或消费；不能把空帧就绪当PCM。两个节点、两物理角色须
+后续真机核查，保留未知句柄实际拒绝及真实清理，不改运行期判据。
+
+## 实际修复：链接报告代码不等于启用PCM
+
+原iso_lifecycle node1已完成SDK链接，却在build_audio.py的RX_STATUS字符串检查处
+被拒：它要求报告代码是否存在精确等于pcm_session选项。当前共用service owner的
+retired_detail_report→media_enabled分支保留tx_ledger_report→rx_status_report的
+链接边；非PCM空ISO也可能保留函数和字符串。raw_report_once、radio_report_if_quiet
+及退休明细均以实际media_enabled/退休状态门控；本夹具未绑定媒体，PCM端点标记
+ws63-audio-pcm-session-1也不存在。因此代码存在不能被当成活动PCM选择。
+
+新增rx_status_image_contract，未改固件C源码或普通analyze_control运行期检查：
+- PCM选择仍要求service owner及实际RX report存在，PCM端点及原调用链检查保持；
+- shared service owner允许仅链接报告；manifest新增native_rx_status_report_linked
+  记录代码事实，pcm_rx_status_version仍严格由PCM选择决定，不授予观察能力；
+- 没有service owner时多出的报告仍拒绝；非PCM实际UART中出现AUDIOPCM记录仍被
+  既有analyze_control拒绝，version0也仍拒绝未声明的RX_STATUS记录。
+
+这修正构建选择与链接可达性混淆，不是放宽PCM/无线/时延验收。原失败日志、SDK
+raw/sign/ELF/map、源快照保留。修正后iso node1的raw和signed固件与原失败逐字节相同；
+只纠正构建工具结果，没有改旧失败或为了通过检查改变设备行为。
+
+## 软件验证与边界
+
+102项相关工具通过（含3项新增image contract/旧version0负例），四个有效SDK结束：
+ssap node1/2为r1，空ISO node1/2为r2；r1首次空ISO的工具误拒原样保存。
+每构建303份C/H/CMake与当前源码及已留存404/405 ASan/UBSan源快照相同；模型复用
+非本轮重跑，宏选择见manifest，不把模型等同空ISO真机行为。没有本轮新的RAM动态
+峰值或Host栈峰值；PCM专用选定OPEN审计未用于SSAP-only GC镜像，不把缺失当0。
+
+构建名build-sle-control-{ssap,iso_lifecycle}-node{1,2}-20261107-r{1,2}，具体变体/版本
+与再现argv见各manifest.driver_command/driver-command.json。签名SHA-256：
+
+| 模式 | node1 | node2 |
+| --- | --- | --- |
+| ssap | 550927f68d9e2b72e18d610405c178adb3792d44d55861178ad96134d582a90c | 45aaa02a1a408db1101c1b4b0b43ed20b2b960b219410b364321ce733f108160 |
+| iso_lifecycle | 5b0e146008ef97603e8625321ac261ae4b17db0d973477677a024b13083df1e4 | d74aaf29be2d2c90ad03da4c40cc1c4c10f3597fee926aeb6035c0a59b9c3358 |
+
+原始证据artifacts/ws63-audio/sle-control-software-evidence-20261107-r1/index.json2722/2722，
+含工具、配置、四有效构建、前失败、模型引用、输入哈希和命令；完整性非硬件验收。
+依赖/输入输出/示例见configs/README.md，构建不操作设备；serial_flash改应用并复位，
+control_campaign复位/采集，沿用两设备授权。尚未烧录本配置，待当前PCM实验安全
+边界执行，不能宣称普通SLE完整通过，也不阻塞N2/缓存/正常更新和M0～M5主线。

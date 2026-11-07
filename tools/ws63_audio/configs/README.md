@@ -84,3 +84,15 @@ safe boundary before drawing timing conclusions; hardware is not yet verified.
 already defined750ms diagnostic arm delay. It is intended for a same-phase
 observerOFF/ON check after the ongoing phase matrix, not a new radio profile.
 Configuration specialization does not rerun or promote inherited host models.
+
+`sle-control.json` is a separate normal SLE/SSAP regression recipe. `ssap`
+checks discovery/properties/configuration/method/event transactions without
+creating an ISO link or generating PCM. `iso_lifecycle` additionally exercises
+normal configured OPEN/RELEASE on an empty native ISO link, without PCM.
+Neither fixture reports an absent channel as opened or an empty frame as PCM.
+Use the same Python build example with this JSON, a selected variant and node1/2;
+standard `control_campaign.py` captures the installed pair. Input is this recipe
+and current SDK; output is retained manifests/ELF/images and control results.
+Building does not touch devices; serial_flash overwrites the application and
+resets, control_campaign resets/captures. These scoped regressions do not cover
+all ordinary SLE services, security, audio coexistence, recovery or long runs.

@@ -4362,3 +4362,17 @@ Prepared cache20 / phase750-rx-chain specializations
   These are isolated candidates: no new hardware/20ms E2E or supported-mode
   claim. Reproduce with the command in configs/README.md; build is device-free,
   serial_flash and control_campaign retain their explicit device effects.
+
+Normal SLE control / empty ISO regression recipes
+  configs/sle-control.json uses the existing build/capture tools. ssap exercises
+  normal discovery/properties/configuration/method/event traffic without ISO;
+  iso_lifecycle adds actual empty ISO OPEN/RELEASE, without PCM. See the recipe
+  README for dependencies/commands/inputs/outputs/device effects, and docs/
+  ws63_audio/ordinary-sle-regression.md for frozen failures and build evidence.
+  A shared owner can keep native RX report code linked while media is inactive.
+  build_audio.rx_status_image_contract records code linkage independently of
+  pcm_rx_status_version. Selected PCM still requires its report and endpoint;
+  unselected runtime diagnostics still fail the existing offline evidence gates.
+  Offline tools/build do not operate boards; serial_flash changes application/
+  resets and control_campaign resets/captures. These are scoped regressions, not
+  full ordinary SLE, security, recovery, PCM or M0-M5 acceptance.

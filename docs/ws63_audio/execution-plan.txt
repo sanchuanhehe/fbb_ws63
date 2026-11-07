@@ -2859,3 +2859,11 @@ stronger control association, no native-entry witness/cause proof. Formal14290/s
 Hardware878/878,303inputs matchf36; full reports/hashes/drivers in admission-phase doc.
 Next60/20: new same-source60 controls byte-equal old7a tripleimages, twoSDK/stack exit0,
 software1209/1209. Do not block gradient on rawbit/rootcause research; goal remains ACTIVE.
+
+2026-11-07 normal control regression software, basea3d4d3ad, no device interruption:
+Add separate SSAP-only and emptyISO lifecycle recipes;4SDKs valid,303C inputs inherit
+404/405models (not rerun).102tools pass. Fix post-link tool that equated shared RXreport
+code presence with activePCM; retain media gates/runtime noPCM checks and PCM positive
+requirements, record linked flag separately. FailedISO node1 raw/sign equal corrected
+image; old failure preserved, no C or firmware change. Software2722/2722; hashes/commands
+in ordinary-sle-regression.md. Hardware/fullordinarySLE/security/recovery still untested.

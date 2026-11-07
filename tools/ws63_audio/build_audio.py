@@ -667,6 +667,23 @@ def media_loss_link_audit(disassembly):
             'receive_function':rx[0][:2],'fault_function':faults[0][:2]}
 
 
+def rx_status_image_contract(image, *, pcm_session, service_channel):
+    """Common report code can survive GC without an active PCM endpoint.
+
+    Empty ISO uses the shared service owner, whose retired media branch keeps
+    the report reachable in the image. Runtime media_enabled still gates it.
+    A linked string grants no PCM observation; selected PCM must retain it.
+    """
+    if not isinstance(image,bytes) or type(pcm_session) is not bool or type(service_channel) is not bool:
+        raise ValueError('image bytes and explicit boolean selections required')
+    linked=b'RX_STATUS version=1 result=' in image
+    if pcm_session and (not service_channel or not linked):
+        raise ValueError('selected PCM requires the service owner and native RX report')
+    if linked and not service_channel:
+        raise ValueError('native RX report outside the shared service owner')
+    return dict(report_linked=linked,pcm_observation_version=int(pcm_session))
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--repair-probe',action='store_true',help='diagnostic r40-derived native RX test, NOT formal PCM')
@@ -1065,8 +1082,7 @@ def main():
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
         raise RuntimeError('linked PCM layout capture policy mismatch')
-    if (b'RX_STATUS version=1 result=' in raw.read_bytes())!=a.pcm_session:
-        raise RuntimeError('linked PCM native RX signature report mismatch')
+    rx_status_image=rx_status_image_contract(raw.read_bytes(),pcm_session=a.pcm_session,service_channel=a.service_channel)
     if (b'HOST_HISTORY version=1 points=' in raw.read_bytes())!=a.pcm_host_history:
         raise RuntimeError('linked Host history declaration mismatch')
     if (b'SERVICE_TIMING_SCOPE generation=' in raw.read_bytes())!=a.pcm_service_timing:
@@ -1493,7 +1509,8 @@ def main():
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_period_switch_experiment':a.pcm_period_switch,
         'pcm_rx_state_audit':a.pcm_session,
-        'pcm_rx_status_version':int(a.pcm_session),
+        'pcm_rx_status_version':rx_status_image['pcm_observation_version'],
+        'native_rx_status_report_linked':int(rx_status_image['report_linked']),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
         'pcm_timed_restart_version':int(a.pcm_timed_restart),

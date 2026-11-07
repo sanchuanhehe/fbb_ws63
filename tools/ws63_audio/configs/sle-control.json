@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "scope": "Normal SLE/SSAP control regression and optional empty ISO lifecycle; no PCM, security, recovery or full SLE acceptance",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config"
+  ],
+  "variants": {
+    "ssap": [],
+    "iso_lifecycle": [
+      "--service-channel"
+    ]
+  },
+  "device_operations": false
+}

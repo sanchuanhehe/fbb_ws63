@@ -68,4 +68,29 @@ class RxStatus(unittest.TestCase):
                 with self.assertRaises(ValueError):linked_rx_status('',Path('/no-device'))
                 fs[name]['instructions']=old
 
+class RxStatusImage(unittest.TestCase):
+    def test_empty_iso_shared_code_does_not_authorize_pcm_observation(self):
+        from build_audio import rx_status_image_contract
+        image=b'ordinary ISO owner\0RX_STATUS version=1 result=%d\0'
+        r=rx_status_image_contract(image,pcm_session=False,service_channel=True)
+        self.assertTrue(r['report_linked']);self.assertEqual(r['pcm_observation_version'],0)
+        # The existing offline evidence gate still rejects unsolicited runtime
+        # PCM diagnostics when the manifest declares no PCM observation.
+        self.assertFalse(rx_status_observation(fixture(),r['pcm_observation_version'])['observation_consistent'])
+
+    def test_selected_pcm_still_requires_real_report_and_service_owner(self):
+        from build_audio import rx_status_image_contract
+        image=b'RX_STATUS version=1 result=%d'
+        for raw,pcm,service in ((b'',True,True),(image,True,False),(image,False,False)):
+            with self.assertRaises(ValueError):rx_status_image_contract(raw,pcm_session=pcm,service_channel=service)
+        self.assertEqual(rx_status_image_contract(image,pcm_session=True,service_channel=True)['pcm_observation_version'],1)
+
+    def test_unselected_gc_and_nonboolean_contracts(self):
+        from build_audio import rx_status_image_contract
+        for owner in (False,True):
+            self.assertEqual(rx_status_image_contract(b'',pcm_session=False,service_channel=owner),
+                dict(report_linked=False,pcm_observation_version=0))
+        for pcm,owner in ((0,True),(False,1),(None,False)):
+            with self.assertRaises(ValueError):rx_status_image_contract(b'',pcm_session=pcm,service_channel=owner)
+
 if __name__=='__main__':unittest.main()
