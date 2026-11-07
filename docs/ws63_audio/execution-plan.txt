@@ -2830,3 +2830,15 @@ delivery门槛，等待/投影原因仍UNKNOWN。旧53错误/51UNKNOWN、36样�
   exact hashes/limits/matrix in admission-phase-root-cause.md.
 - Next safe-boundary phase alternation/roles then coordinate20ms; enqueue-chain and actual
   error channel remain unimplemented/unknown. Full FAIL and M0-M5 remain active.
+
+N2 same-entry RX admission trace (basef36f8c75, software only)
+- DefaultOFF; after checked copy/layout, bracket actual queue publication, reuse take clock,
+  retain preprojection/projected/decision and exact failure identity in existing4slots.
+- +576B fixed metadata, no extra media queue/credit/heap/task; invalid/omitted evidence cannot
+  gate protocol. FirstIRQ/RF and no-entry UNKNOWN remain unknown. Output after retirement.
+- ASan/UBSan404/405; tools130;4SDK/stack terminal,303inputs match; OFF images identicalN1phase500.
+  Evidence rx-admission-software-evidence-20261107-r1 index5079 includes all failed models.
+- ON SRAM165012/RW164984, codeRO236766/236904; Hostpoll80/rx176/descriptor128/retiredreport128,
+  OPEN2736; incomplete ROM/IRQ/indirect bounds, no ON hardware timing/stack claim.
+- Current12phase trials continue frozenN1; next safe boundary finite observerOFF/ON and20ms,
+  not long prerequisite. All original quality FAIL/low-latency/M0-M5 remain unfinished.

@@ -226,6 +226,45 @@ int main(void)
         assert(s.rx.timing.samples==1 && s.rx.timing.sample[0].group==5 && s.rx.timing.sample[0].observed==due);
         assert(ws63_service_channel_next_delivery(&s,1,&due)==AUDIO_E_BUSY);
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        /* Cross the unchanged admission boundary during the clock-provider
+         * model. Exact target is rejected, even with2ms dispatch slack. Keep
+         * the queue entry's own parent/RX epoch and the original decision. */
+        for(unsigned n=6;n<11;n++) {
+            ++now;input.native_base=n;input.native_event=(uint16_t)n;
+            input.group_counter=(uint16_t)n;input.air_control=0;
+            input.enqueue_before_us=now-100;input.enqueue_after_us=now-90;input.dequeued_us=now-80;
+            if(n==8)input.enqueue_before_us=0; /* invalid observation cannot change media policy */
+            uint64_t preproject=now;
+            group=(s.native.wire.instant+n*80u)&AUDIO_RADIO_MASK;
+            capture(owner.generation,role,(group+32u)&AUDIO_RADIO_MASK);
+            rx_project_delay=4000u+(n-6u)*100u;
+            native_rx(&input,native_user);rx_project_delay=0;
+            assert(!s.rx.stats.used && delivered==before+1 && s.rx_push_failed==n-5u);
+            if(n<10) {
+                const ws63_r1_failure_sample *f=&s.r1_failures.sample[n-6u];
+                const ws63_rx_admission_sample *c=&f->rx_chain;
+                assert(f->failure.kind==AUDIO_PERIODIC_LATE_PUSH && f->failure.group==n &&
+                    f->failure.delivery==preproject+4000 && f->failure.observed==now &&
+                    f->failure.deadline==preproject+6000 && c->present && c->time_valid==(n!=8));
+                assert(c->native_parent==owner.generation && c->native_rx_epoch==rx_epoch &&
+                    c->native_base==n && c->event==n && c->sed_group==n && c->handle==3 &&
+                    c->preproject_us==preproject && c->projected_us==now &&
+                    c->enqueue_before_us==input.enqueue_before_us && c->dequeued_us==preproject-80);
+            }
+        }
+        assert(s.r1_failures.seen==5 && s.r1_failures.used==4 && s.r1_failures.omitted==1 &&
+            s.r1_failures.count[0]==5 && !s.r1_failures.invalid && !s.r1_failures.count[1]);
+        radio_status=(ws63_iob_sync_status){.active=1,.losses=1,.lost=1};
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.radio_lost && !s.rx.initialized);
+        radio_status.recovered=1;radio_status.lost=0;
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && !s.radio_lost && s.rx.initialized);
+        for(unsigned n=0;n<4;n++)assert(s.r1_failures.sample[n].rx_chain.native_rx_epoch==input.stream_epoch);
+        uint32_t stale=s.stale_media_rx;
+        native_rx(&input,native_user);
+        assert(s.stale_media_rx==stale+1 && delivered==before+1 && s.r1_failures.used==4);
+        input.stream_epoch=rx_epoch;
+#else
         /* Exhaust the successful-dispatch prefix before any failure. Every
          * subsequent late SDU retains its actual epoch/group and Host/timer
          * snapshots; after4 rows totals/omission must still advance. */
@@ -265,6 +304,7 @@ int main(void)
         assert(s.stale_media_rx==stale+1 && delivered==delivered_before);
         input.stream_epoch=rx_epoch; /* subsequent clock-failure probe is NEW */
         before=delivered-1u;
+#endif
 #endif
         /* Clock failure cannot become immediate delivery. */
         input.native_base=6;input.native_event=6;rx_task_result=AUDIO_E_STALE;

@@ -4325,3 +4325,31 @@ Diagnostic request phase v1 (default-OFF explicit policy, not ISO timing)
   headers/arms, stream owners or paired policies fail. Request acceptance is
   not air time, nearby copied records are not proof of cause. Same read-only
   dependencies and device-operation boundary as the existing parameter tool.
+
+Same-entry RX admission trace v1 (isolated, default OFF)
+  build_audio.py --pcm-rx-admission-trace requires timed high-SDU session,
+  service timing and bounded R1 failure records. phase500-rx-chain extends
+  phase500 only with this observation. It does not move r1/2ms or alter media,
+  cache, queue count, credit, ownership or callback context. Three TCXO reads
+  are added per valid native RX entry: two around publication after checked
+  copy/layout capture, one before periodic admission after time projection.
+  Host dequeue reuses its existing clock read. ISR output/application work
+  remain absent. Native publication bounds are not first IRQ or RF arrival.
+  Fixed queue metadata and the existing four R1 failure slots retain values
+  only. Newly captured LATE_PUSH records alone get that push's exact identity;
+  later dispatch failures cannot borrow another entry. Raw bad clock values
+  are retained, never used to accept/drop media. Retirement scope reports
+  omitted/invalid samples; no record space blocks the protocol.
+
+  Add --rx-admission-trace to the explicit phase independent command above.
+  Both build manifests must declare the matching typed observation revision.
+  parameter_evidence.py reuses owner2/CYCLE_NATIVE and verified child handles;
+  output partitions queue wait, take-to-preprojection, projection wall and
+  decision tail in the same board's TCXO domain. Missing/invalid coverage
+  fails this observation; zero failures do not exclude a cause. Conditional
+  target relation is not physical r1, RF success, CPU time or cause proof.
+  Tests: test_parameter_evidence.AdmissionChain, test_pcm_profile, test_host.py
+  NEW --sanitize (also --pool-1440). Offline tools never access devices;
+  normal build/serial_flash/control_campaign retain their documented actions.
+  Hardware observer ON/OFF comparison and actual per-frame RF/error channel
+  are pending; this does not certify a root cause, lower latency or M0-M5.

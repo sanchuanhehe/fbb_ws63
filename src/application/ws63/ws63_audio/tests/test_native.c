@@ -39,7 +39,13 @@ int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
     memcpy(dst,src,n);return 0;
 }
 static uint64_t test_clock=1000;
-uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
+uint64_t uapi_tcxo_get_us(void) {
+    assert(nesting);
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    if(in_irq && !callbacks && test_clock==1001){++test_clock;return 0;} /* only enqueue-before is invalid */
+#endif
+    return test_clock++;
+}
 static uint8_t trace_cursor;
 static unsigned trace_action,trace_native_calls[3];
 static unsigned trace_outer_index;
@@ -143,6 +149,11 @@ static void callback(const ws63_native_rx *r,void *u)
 {
     (void)u; assert(!in_irq && !nesting && r->generation==11 && r->handle==3);
     assert(r->length==length && !memcmp(r->payload,expected,length));
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    if(!callbacks)assert(!r->enqueue_before_us && r->enqueue_after_us>0 && r->dequeued_us>=r->enqueue_after_us);
+    else assert(r->enqueue_before_us>0 && r->enqueue_before_us<=r->enqueue_after_us &&
+        r->enqueue_after_us<=r->dequeued_us);
+#endif
     if(callbacks==0)assert(r->stream_epoch==1); /* queued before barrier2 */
     else if(callbacks<14)assert(r->stream_epoch==2);
     assert(ws63_native_iob_rx_epoch(3,11,100)==AUDIO_E_BUSY);

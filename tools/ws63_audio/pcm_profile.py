@@ -10,6 +10,16 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
+def rx_admission_policy(build):
+    version=build.get('pcm_rx_admission_trace_version',0)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed RX admission trace version required')
+    if version and (build.get('pcm_r1_failures_audit') is not True or build.get('pcm_1440_session_experiment') is not True or
+            build.get('pcm_service_timing_experiment') is not True or type(build.get('pcm_timed_restart_version')) is not int or
+            build['pcm_timed_restart_version']!=1):
+        raise ValueError('RX admission trace requires timed high-SDU session, service timing and R1 evidence')
+    return version
+
+
 def diagnostic_phase_policy(build):
     revision=build.get('iob_diagnostic_phase_version',0);ms=build.get('iob_diagnostic_phase_ms',500)
     if (type(revision) is not int or revision not in (0,1) or type(ms) is not int or ms not in (250,500,750) or
@@ -319,6 +329,8 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching typed parameter timing requires runtime exercise and cold reports')
     phase=[diagnostic_phase_policy(b) for b in expected.values()]
     if len(phase)!=2 or phase[0]!=phase[1]:raise ValueError('matching diagnostic phase policies required')
+    chain=[rx_admission_policy(b) for b in expected.values()]
+    if len(chain)!=2 or chain[0]!=chain[1]:raise ValueError('matching RX admission trace policies required')
     guard=[b.get('pcm_due_guard_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in guard) or len(set(guard))!=1 or
         guard[0] and not all(b.get('pcm_host_stage_version') in (1,2) and b.get('pcm_r1_failures_audit') is True and

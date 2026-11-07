@@ -1685,3 +1685,12 @@ non-SRAM code/readonly235744/235882B (+264 each). poll64/report80 unchanged,
 selectedOPEN2736 unchanged; unknown ROM/indirect/context/IRQ/other paths not a bound.
 Static audit/build/model only; no new hardware peak claim. Exact builds/hash records:
 diagnostic-phase-software-evidence-20261107-r1 (index5556,validation4).
+
+N2 RX admission observer, basef36f8c75:4SDK audits, no new hardware stack claim.
+OFF byte-identical N1phase500. ON adds576B static metadata (native12x24+failure4x72),
+component SRAM165012/RW164984B, non-SRAM codeRO236766/236904B (+1022 each).
+receive_descriptor128/receive_failures80/r1_failure_report128 unchanged; nativepoll64->80,
+rx128->176. OPEN selected2736 unchanged. Actual call/ROM/IRQ/context/indirect paths still
+not fully bounded. rawbadclock cannot gate media; counts bounded != wallWCET proof.
+Models404/405 andSDKs separated from hardware. Evidence rx-admission-software-evidence-
+20261107-r1 index5079; failed model assembly/input attempts retained before finalr4 pass.

@@ -2,6 +2,9 @@
 #define WS63_NATIVE_IOB_H
 #include <stdint.h>
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+#error RX admission trace requires the high-SDU private queue ABI
+#endif
 
 /* Version-pinned Controller integration API, not an application API. A bind
  * must come from successful normal ISO negotiation, with its parent ACB and
@@ -14,6 +17,13 @@ typedef struct {
     uint16_t handle, length, status, fine;
     uint16_t native_event,group_counter,air_control;
     uint8_t metadata_valid;
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    /* Private diagnostic ABI. Local TCXO interval bracketing publication of
+     * this owned queue entry, after checked copy/layout capture; not RF time.
+     * Dequeue is sampled under the existing lock before lending to Host RX.
+     * Zero/backwards observations remain raw and never gate media delivery. */
+    uint64_t enqueue_before_us,enqueue_after_us,dequeued_us;
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     /* Private component ABI, uniform for the explicit high-SDU image. Keep
      * the owned destination word-aligned for the native checked EM copy. */

@@ -810,6 +810,18 @@ if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETER_PHASE_MS}" STREQUAL "" AND NOT "$ENV{WS63_
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_R1_FAILURES}" STREQUAL "1")
+        message(FATAL_ERROR "RX admission trace requires timed high-SDU session and bounded R1 records")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1")
         message(FATAL_ERROR "IOB parameter exchange requires the owning formal service channel")

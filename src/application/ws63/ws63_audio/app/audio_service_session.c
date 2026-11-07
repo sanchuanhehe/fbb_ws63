@@ -862,6 +862,14 @@ static __attribute__((noinline)) void r1_failure_report(void)
         channel.generation,channel.stream_generation,t->seen,t->count[0],t->count[1],t->count[2],t->used,
         t->omitted,t->saturated,t->invalid,t->epochs,t->epoch,channel.rx_epoch,t->epoch_seen);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    unsigned chain_captured=0,chain_invalid=0;
+    for(unsigned i=0;i<t->used && i<4;i++)if(t->sample[i].rx_chain.present) {
+        ++chain_captured;if(!t->sample[i].rx_chain.time_valid)++chain_invalid;
+    }
+    osal_printk("[AUDIOPCM] R1_RX_CHAIN_SCOPE version=1 parent=%u admission_late=%u captured=%u omitted=%u invalid=%u capacity=4 irq=0\r\n",
+        channel.generation,t->count[0],chain_captured,t->count[0]>=chain_captured?t->count[0]-chain_captured:0,chain_invalid);
+#endif
     for(unsigned i=0;i<t->used && i<4;i++) {
         const ws63_r1_failure_sample *p=&t->sample[i];const audio_periodic_failure *f=&p->failure;
         osal_printk("[AUDIOPCM] R1_FAILURE_SAMPLE slot=%u parent=%u generation=%u epoch=%u ordinal=%u kind=%u group=%llu due_us=%llu deadline_us=%llu observed_us=%llu length=%u status=%u irq=0\r\n",
@@ -872,6 +880,15 @@ static __attribute__((noinline)) void r1_failure_report(void)
             f->projection.protocol_tick,f->projection.protocol_fine_us,
             (unsigned long long)f->projection.earliest_us,(unsigned long long)f->projection.latest_us,
             f->projection.mapping_sequence,f->projection.schedule_epoch);
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        if(p->rx_chain.present) {
+            const ws63_rx_admission_sample *c=&p->rx_chain;
+            osal_printk("[AUDIOPCM] R1_RX_CHAIN version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u native_parent=%u native_rx_epoch=%u handle=%u event=%u sed_group=%u air_control=%u native_base=%llu enqueue_before_us=%llu enqueue_after_us=%llu dequeued_us=%llu preproject_us=%llu projected_us=%llu time_valid=%u irq=0\r\n",
+                i,p->parent,p->generation,p->epoch,p->ordinal,c->native_parent,c->native_rx_epoch,c->handle,c->event,c->sed_group,c->air_control,
+                (unsigned long long)c->native_base,(unsigned long long)c->enqueue_before_us,(unsigned long long)c->enqueue_after_us,
+                (unsigned long long)c->dequeued_us,(unsigned long long)c->preproject_us,(unsigned long long)c->projected_us,c->time_valid);
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
         const ws63_due_guard_sample *g=&p->due_guard;
         osal_printk("[AUDIOPCM] R1_DUE_GUARD version=1 slot=%u serial=%u steps=%u active=%u clock_error=%u p1=%llu p2=%llu p3=%llu p4=%llu p5=%llu p6=%llu irq=0\r\n",

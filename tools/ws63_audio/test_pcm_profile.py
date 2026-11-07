@@ -77,6 +77,10 @@ class CycleTimeProfile(unittest.TestCase):
                 for key,value in (('iob_diagnostic_phase_version',0),('iob_diagnostic_phase_version',True),
                         ('iob_diagnostic_phase_ms',1000),('iob_diagnostic_phase_ms',True),('iob_parameter_runtime_exercise_version',0)):
                     with self.assertRaises(ValueError):campaign_profile({'a':phase,'b':dict(phase,**{key:value})})
+                observed=dict(phase,pcm_rx_admission_trace_version=1,pcm_1440_session_experiment=True,pcm_service_timing_experiment=True)
+                self.assertEqual(campaign_profile({'a':observed,'b':dict(observed)}),(10000,1440,False))
+                for revision in (0,True,2):
+                    with self.assertRaises(ValueError):campaign_profile({'a':observed,'b':dict(observed,pcm_rx_admission_trace_version=revision)})
                 wrong=dict(phase,iob_diagnostic_phase_ms=750 if ms!=750 else 250)
                 with self.assertRaises(ValueError):campaign_profile({'a':phase,'b':wrong})
             cache=dict(rendered,pcm_receive_cache_profile_version=1,pcm_receive_cache_ms=40)
@@ -337,6 +341,17 @@ class ProfileTest(unittest.TestCase):
                 self.assertEqual(error.exception.code,2)
                 self.assertEqual(list(Path(tmp).iterdir()),[])
 
+    def test_rx_admission_policy_is_typed_and_checks_real_manifest_dependencies(self):
+        from pcm_profile import rx_admission_policy
+        self.assertEqual(rx_admission_policy({}),0)
+        b=dict(pcm_rx_admission_trace_version=1,pcm_r1_failures_audit=True,
+            pcm_1440_session_experiment=True,pcm_service_timing_experiment=True,pcm_timed_restart_version=1)
+        self.assertEqual(rx_admission_policy(b),1)
+        for key,value in (('pcm_rx_admission_trace_version',True),('pcm_rx_admission_trace_version',2),
+                ('pcm_r1_failures_audit',1),('pcm_1440_session_experiment',1),
+                ('pcm_service_timing_experiment',False),('pcm_timed_restart_version',True)):
+            with self.assertRaises(ValueError):rx_admission_policy(dict(b,**{key:value}))
+
     def test_diagnostic_phase_dependencies_fail_before_build_output(self):
         import contextlib,io,tempfile
         from pathlib import Path
@@ -347,6 +362,16 @@ class ProfileTest(unittest.TestCase):
                     patch('sys.argv',['build_audio','unused','--iob-diagnostic-phase-ms',ms]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:build_audio.main()
                 self.assertEqual(error.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_rx_admission_build_requires_real_timed_owner_before_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                patch('sys.argv',['build_audio','unused','--pcm-rx-admission-trace']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:build_audio.main()
+            self.assertEqual(error.exception.code,2);self.assertEqual(list(Path(tmp).iterdir()),[])
 
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):
         b=high_pcm_build();c=dict(b,pcm_radio_task_clock_audit=True)

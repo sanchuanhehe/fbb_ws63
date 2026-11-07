@@ -69,3 +69,12 @@ actual arm, eligibility, accepted request and finish at retirement, not air
 time. Normal T remains the passive responder; this is not an all-passive mode.
 Build/offline tools do not access devices; flashing/campaign commands do.
 Current phase models are separate from hardware and timing acceptance.
+
+`phase500-rx-chain` keeps all `phase500` protocol/media values and adds only
+`--pcm-rx-admission-trace`. This private default-OFF diagnostic changes fixed
+metadata and bounded local TCXO work, not the PCM or controller queue counts.
+Use `parameter_evidence.py --rx-admission-trace` with the explicit phase500
+arguments and paired manifests. Its publication interval starts after the
+checked copy/layout capture, not at RF arrival. Invalid/missing samples fail
+observation and do not change media decisions. Compare observer OFF/ON at a
+safe boundary before drawing timing conclusions; hardware is not yet verified.

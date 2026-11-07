@@ -76,6 +76,28 @@ static __attribute__((noinline)) void receive_failures(ws63_service_channel *s)
     }
     t->omitted=t->seen>=t->used?t->seen-t->used:0;
 }
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+static void receive_chain(ws63_service_channel *s,const ws63_native_rx *r,
+    const audio_iob_periodic_identity *id,unsigned begin,uint64_t preproject,uint64_t projected)
+{
+    /* Associate ONLY newly captured failures from this exact push. A later
+     * poll/dispatch cannot attach another queue entry to an earlier failure.
+     * Missing capacity remains in the existing lifetime omission counters. */
+    for(unsigned i=begin;i<s->r1_failures.used;i++) {
+        ws63_r1_failure_sample *p=&s->r1_failures.sample[i];
+        if(p->failure.kind!=AUDIO_PERIODIC_LATE_PUSH || p->failure.group!=id->group ||
+           p->parent!=r->generation || p->generation!=s->stream_generation || p->epoch!=r->stream_epoch)continue;
+        p->rx_chain=(ws63_rx_admission_sample){.enqueue_before_us=r->enqueue_before_us,
+            .enqueue_after_us=r->enqueue_after_us,.dequeued_us=r->dequeued_us,
+            .preproject_us=preproject,.projected_us=projected,.native_base=r->native_base,
+            .native_parent=r->generation,.native_rx_epoch=r->stream_epoch,.handle=r->handle,
+            .event=r->native_event,.sed_group=r->group_counter,.air_control=r->air_control,.present=1,
+            .time_valid=(uint8_t)(r->enqueue_before_us>0 && r->enqueue_before_us<=r->enqueue_after_us &&
+                r->enqueue_after_us<=r->dequeued_us && r->dequeued_us<=preproject &&
+                preproject<=projected && projected<=p->failure.observed)};
+    }
+}
+#endif
 #endif
 static audio_result receive_init(ws63_service_channel *s,uint32_t generation);
 static int context(const ws63_service_channel *s)
@@ -223,6 +245,10 @@ static void rx(const ws63_native_rx *r,void *user)
         .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
         .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
     uint32_t clock_errors=s->rx.timing.clock_errors,backwards=s->rx.timing.clock_backwards;
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    unsigned chain_begin=s->r1_failures.used;
+    uint64_t projected_us=uapi_tcxo_get_us();
+#endif
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u,&projection);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
@@ -234,6 +260,9 @@ static void rx(const ws63_native_rx *r,void *user)
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     receive_failures(s);
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    receive_chain(s,r,&identity,chain_begin,now,projected_us);
+#endif
 #endif
 #else
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,

@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation, admission_phase_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins, parameter_trace_observation, admission_phase_observation, rx_admission_chain_observation
 from pcm_profile import expected_wire
 
 
@@ -389,6 +389,63 @@ class RetiredTrace(unittest.TestCase):
         self.assertTrue(result['observation_pass'],result);self.assertIn('copy',result['scope'])
         self.assertFalse(parameter_timing_observation(timing_trace(),0,1)['observation_pass'])
 
+
+
+
+class AdmissionChain(unittest.TestCase):
+    @staticmethod
+    def fixture(**changes):
+        timing,failure,cycle,trace,runtime=AdmissionPhase.fixture()
+        failure['failure']['records']['failures'][0]['ordinal']=0
+        cycle['child_install']=dict(observation_pass=True,records=dict(child=dict(generation=91,epoch=4,iob=3)))
+        fields=dict(version=1,slot=0,parent=91,generation=1,epoch=11,ordinal=0,native_parent=91,
+            native_rx_epoch=11,handle=3,event=9,sed_group=9,air_control=0,native_base=9,
+            enqueue_before_us=1070,enqueue_after_us=1080,dequeued_us=1100,preproject_us=1110,projected_us=1230,
+            time_valid=1,irq=0)
+        fields.update(changes)
+        header=b'[AUDIOPCM] R1_RX_CHAIN_SCOPE version=1 parent=91 admission_late=1 captured=1 omitted=0 invalid=0 capacity=4 irq=0\n'
+        line=('[AUDIOPCM] R1_RX_CHAIN '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n').encode()
+        return header+line,timing,failure,cycle
+
+    def test_same_entry_local_wall_partition_is_not_cause_or_rf(self):
+        x=rx_admission_chain_observation(*self.fixture())
+        self.assertTrue(x['observation_pass'],x);r=x['rows'][0]
+        self.assertEqual((r['native_epoch'],r['queue_wait_min_us'],r['queue_wait_max_us']),(4,20,30))
+        self.assertEqual((r['take_to_preproject_us'],r['projection_wall_us'],r['projection_to_decision_us']),(10,120,20))
+        self.assertEqual(r['queue_relation'],'PUBLISHED_BEFORE_CONDITIONAL_TARGET')
+        self.assertFalse(x['causation_proven']);self.assertFalse(x['full_acceptance'])
+
+    def test_wrong_owner_epoch_identity_and_duplicate_fail_closed(self):
+        for change in (dict(native_rx_epoch=4),dict(epoch=4),dict(native_parent=92),dict(generation=2),dict(handle=4),
+                dict(ordinal=1),dict(irq=1),dict(time_valid=0)):
+            self.assertFalse(rx_admission_chain_observation(*self.fixture(**change))['observation_pass'],change)
+        data,t,f,c=self.fixture();line=data.splitlines()[-1]+b'\n'
+        self.assertFalse(rx_admission_chain_observation(data+line,t,f,c)['observation_pass'])
+        c['child_install']['observation_pass']=False
+        self.assertFalse(rx_admission_chain_observation(data,t,f,c)['observation_pass'])
+
+    def test_invalid_clock_and_omission_stay_unknown(self):
+        data,t,f,c=self.fixture(enqueue_before_us=0,time_valid=0)
+        data=data.replace(b' invalid=0 ',b' invalid=1 ')
+        x=rx_admission_chain_observation(data,t,f,c)
+        self.assertFalse(x['observation_pass']);self.assertTrue(x['metadata_consistent'])
+        self.assertEqual(x['rows'][0]['queue_relation'],'UNKNOWN_CLOCK')
+        self.assertIsNone(x['rows'][0]['queue_wait_min_us'])
+        data,t,f,c=self.fixture();data=data.splitlines()[0].replace(b'captured=1 omitted=0',b'captured=0 omitted=1')+b'\n'
+        x=rx_admission_chain_observation(data,t,f,c)
+        self.assertFalse(x['observation_pass']);self.assertTrue(x['metadata_consistent'])
+        self.assertFalse(x['exercised'])
+
+    def test_target_straddle_and_no_admission_do_not_exclude_factors(self):
+        data,t,f,c=self.fixture(enqueue_before_us=1140,enqueue_after_us=1160,dequeued_us=1170,preproject_us=1180)
+        x=rx_admission_chain_observation(data,t,f,c)
+        self.assertTrue(x['observation_pass'],x)
+        self.assertEqual(x['rows'][0]['queue_relation'],'PUBLICATION_STRADDLES_TARGET')
+        data,t,f,c=self.fixture();f['failure']['record']['admission_late']=0
+        f['failure']['records']['failures']=[];f['failure']['records']['hosts']=[];f['local_budget_parts']=[]
+        data=data.splitlines()[0].replace(b'admission_late=1 captured=1',b'admission_late=0 captured=0')+b'\n'
+        x=rx_admission_chain_observation(data,t,f,c)
+        self.assertTrue(x['observation_pass'],x);self.assertFalse(x['exercised']);self.assertFalse(x['causation_proven'])
 
 if __name__ == '__main__':
     unittest.main()

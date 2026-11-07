@@ -472,6 +472,74 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
     return result
 
 
+def rx_admission_chain_observation(data, timing, failure_review, cycle):
+    """Bounded same-entry publication/take/projection witnesses, local TCXO.
+
+    Queue publication is an interval after the checked copy, not native RX or
+    RF arrival. Missing/invalid observations cannot establish an earlier stage
+    or change a media verdict. Event/SED words retain their raw meanings.
+    """
+    result=dict(observation_pass=False,rows=[],full_acceptance=False,causation_proven=False,
+        scope='same-entry queue publication through failed Host admission; local wall time, no RF/CPU/physical-r1 guarantee')
+    try:
+        joined=parameter_failure_joins(timing,failure_review,cycle)
+        if not joined['observation_pass']:raise ValueError('validated owner2/native-to-RX archive required')
+        parent=failure_review['parent'];h=_row(data,'R1_RX_CHAIN_SCOPE',
+            'version parent admission_late captured omitted invalid capacity irq','PCM')
+        total=failure_review['failure']['record']['admission_late']
+        if (h is None or h['version']!=1 or h['parent']!=parent or h['admission_late']!=total or
+                h['capacity']!=4 or not 0<=h['captured']<=min(4,total) or h['omitted']!=total-h['captured'] or
+                not 0<=h['invalid']<=h['captured'] or h['irq']):
+            raise ValueError('bounded admission-chain scope/counts differ')
+        fields=('version slot parent generation epoch ordinal native_parent native_rx_epoch handle event sed_group air_control '
+                'native_base enqueue_before_us enqueue_after_us dequeued_us preproject_us projected_us time_valid irq')
+        raw=[]
+        for m in re.finditer(rb'^\[AUDIOPCM\] R1_RX_CHAIN [^\r\n]+\r?$',data,re.M):
+            c=_row(m[0]+b'\n','R1_RX_CHAIN',fields,'PCM')
+            if c is None:raise ValueError('malformed admission-chain record')
+            raw.append(c)
+        if len(raw)!=h['captured'] or len(raw)!=data.count(b'] R1_RX_CHAIN '):
+            raise ValueError('missing/duplicate/unframed admission-chain records')
+        failures={f['slot']:f for f in failure_review['failure']['records']['failures']}
+        hosts={v['slot']:v for v in failure_review['failure']['records']['hosts']}
+        archives={n['generation']:n for n in cycle['records']['CYCLE_NATIVE']}
+        child=cycle['child_install']['records']['child']
+        if cycle['child_install']['observation_pass'] is not True or child['generation']!=parent:
+            raise ValueError('verified child installation owner required')
+        seen=set();invalid=0
+        for c in raw:
+            f=failures.get(c['slot']);n=archives.get(c['generation'])
+            host=hosts.get(c['slot'])
+            if (f is None or n is None or c['slot'] in seen or c['version']!=1 or c['irq'] or
+                    host is None or host['result'] or host['running']!=1 or
+                    f['kind']!=1 or any(c[k]!=f[k] for k in ('parent','generation','epoch','ordinal')) or
+                    c['parent']!=c['native_parent'] or c['parent']!=parent or c['native_rx_epoch']!=f['epoch'] or
+                    c['epoch']!=n['rx_epoch'] or child['epoch']!=n['native_epoch'] or c['handle']!=child['iob'] or
+                    any(not 0<=c[k]<=65535 for k in ('event','sed_group','air_control')) or not 0<=c['native_base']<2**64):
+                raise ValueError('admission-chain owner/slot/native-RX mapping differs')
+            seen.add(c['slot'])
+            values=[c[k] for k in ('enqueue_before_us','enqueue_after_us','dequeued_us','preproject_us','projected_us')]+[f['observed_us']]
+            valid=(0<values[0] and all(0<=v<2**64 for v in values) and values==sorted(values) and
+                host['host_enter_us']<=values[2])
+            if c['time_valid']!=int(valid):raise ValueError('admission-chain clock validity differs from raw values')
+            invalid+=int(not valid)
+            result['rows'].append(dict(record=c,group=f['group'],native_epoch=n['native_epoch'],
+                target_us=f['due_us'],decision_us=f['observed_us'],cutoff_us=f['deadline_us'],
+                queue_relation=('UNKNOWN_CLOCK' if not valid else 'PUBLISHED_BEFORE_CONDITIONAL_TARGET' if values[1]<f['due_us'] else
+                    'PUBLICATION_AT_OR_AFTER_CONDITIONAL_TARGET' if values[0]>=f['due_us'] else 'PUBLICATION_STRADDLES_TARGET'),
+                queue_wait_min_us=values[2]-values[1] if valid else None,
+                queue_wait_max_us=values[2]-values[0] if valid else None,
+                take_to_preproject_us=values[3]-values[2] if valid else None,
+                projection_wall_us=values[4]-values[3] if valid else None,
+                projection_to_decision_us=values[5]-values[4] if valid else None))
+        if invalid!=h['invalid']:raise ValueError('admission-chain invalid count differs')
+        result.update(record=h,metadata_consistent=True,exercised=bool(raw),
+            observation_pass=not (h['omitted'] or invalid))
+        if not result['observation_pass']:result['error']='admission-chain missing coverage or invalid clock; cause remains UNKNOWN'
+    except (ValueError,TypeError,KeyError) as error:result['error']=str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)
@@ -482,6 +550,7 @@ def main():
     p.add_argument('--retired-render',action='store_true',help='require whole-line retired rendering v1, keep legacy fragmented trace as explicit default')
     p.add_argument('--diagnostic-phase-ms',type=int,choices=(250,500,750),help='explicit expected diagnostic arm-to-eligibility delay; require matching retired evidence')
     p.add_argument('--admission-phase',action='store_true',help='also associate sampled admission failures with local source/control times; no cause inference')
+    p.add_argument('--rx-admission-trace',action='store_true',help='require explicit bounded same-entry RX queue/admission witnesses; requires --admission-phase and matching builds')
     p.add_argument('--g-build',type=Path,help='paired G build directory for admission-phase observation')
     p.add_argument('--t-build',type=Path,help='paired T build directory for admission-phase observation')
     a = p.parse_args()
@@ -494,6 +563,7 @@ def main():
     if a.admission_phase and not (a.parameter_timing and a.retired_trace and a.g_build and a.t_build):
         p.error('--admission-phase requires timing, retired trace and both build directories')
     if a.diagnostic_phase_ms is not None and not a.runtime_exercise:p.error('--diagnostic-phase-ms requires --runtime-exercise')
+    if a.rx_admission_trace and not a.admission_phase:p.error('--rx-admission-trace requires --admission-phase')
     g, t = a.g_selected.read_bytes(), a.t_selected.read_bytes()
     result = runtime_exercise_observation(g,t,a.diagnostic_phase_ms) if a.runtime_exercise else open_exchange_observation(g,t)
     if not a.retired_trace and any(b'] IOB_PARAMETER_TRACE ' in data for data in (g,t)):
@@ -517,8 +587,9 @@ def main():
         result['phase_build_inputs']={}
         for side,data,node,path in (('g',g,1,a.g_build),('t',t,2,a.t_build)):
             m=json.loads((path/'manifest.json').read_text())
-            from pcm_profile import diagnostic_phase_policy
+            from pcm_profile import diagnostic_phase_policy,rx_admission_policy
             policy=diagnostic_phase_policy(m)
+            if rx_admission_policy(m)!=int(a.rx_admission_trace):raise ValueError('explicit RX admission trace selection differs from paired build')
             if (policy['delay_ms'] if policy['version'] else None)!=a.diagnostic_phase_ms:
                 raise ValueError('explicit diagnostic phase selection differs from paired build')
             result['phase_build_inputs'][str(path/'manifest.json')]=hashlib.sha256((path/'manifest.json').read_bytes()).hexdigest()
@@ -529,6 +600,9 @@ def main():
                 failures=review(data,m,parent)
                 observed=admission_phase_observation(result['parameter_timing'][side],failures,cycle,
                     result['retired_trace'][side],result if side=='g' else None)
+                if a.rx_admission_trace:
+                    observed['rx_chain']=rx_admission_chain_observation(data,result['parameter_timing'][side],failures,cycle)
+                    observed['observation_pass'] &= observed['rx_chain']['observation_pass']
             except (ValueError,KeyError,TypeError) as error:
                 observed=dict(observation_pass=False,error=str(error),full_acceptance=False)
             result['admission_phase'][side]=observed

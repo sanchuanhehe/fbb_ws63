@@ -5,6 +5,9 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
+#error RX admission trace requires bounded R1 failure ownership
+#endif
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
 #if !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) || !defined(WS63_AUDIO_PCM_R1_FAILURES)
 #error Late complete requires secure receive-budget task dispatch and R1 evidence
@@ -84,12 +87,26 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 #include "ws63_native_work.h"
 #include "ws63_native_deadline.h"
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+#if !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_1440_SESSION)
+#error RX admission trace requires timed high-SDU private ABI
+#endif
+typedef struct {
+    uint64_t enqueue_before_us,enqueue_after_us,dequeued_us,preproject_us,projected_us,native_base;
+    uint32_t native_parent,native_rx_epoch;
+    uint16_t handle,event,sed_group,air_control;
+    uint8_t present,time_valid;
+} ws63_rx_admission_sample;
+#endif
 typedef struct {
     audio_periodic_failure failure;
     ws63_host_snapshot host;
     ws63_deadline_snapshot timer;
     uint32_t parent,generation,epoch,ordinal;
     audio_result host_result,timer_result;
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    ws63_rx_admission_sample rx_chain;
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     ws63_due_guard_sample due_guard;
 #endif

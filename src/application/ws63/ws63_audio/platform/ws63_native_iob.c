@@ -539,7 +539,14 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         if(available>g_em_comm_rx_buff_size)available=g_em_comm_rx_buff_size;
         ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m,data,available);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        record->dequeued_us=0;
+        record->enqueue_before_us=uapi_tcxo_get_us();
+#endif
         head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        record->enqueue_after_us=uapi_tcxo_get_us();
+#endif
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
         published=1;
     }
@@ -629,13 +636,16 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
     for (unsigned n=0;n<maximum;n++) {
         k=osal_irq_lock();
         if (!stats.used) { osal_irq_restore(k); break; }
-        const ws63_native_rx *r=&queue[tail];binding *b=find(r->handle);
+        ws63_native_rx *r=&queue[tail];binding *b=find(r->handle);
         /* This is callback admission. Retirement may race an already admitted
          * callback; polling pins the copied record until return. Stop must wait
          * for unbind/quiescence, not treat retire() as synchronous completion. */
 #ifdef WS63_AUDIO_PCM_1440_SESSION
         unsigned gate=callback_gate(b,r);int deliver=gate==WS63_RX_GATE_ADMIT;
         uint64_t at=uapi_tcxo_get_us();flow_count(&rx_flow.dequeued);
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        r->dequeued_us=at;
+#endif
         flow_stamp(&rx_flow.first_dequeue_us,&rx_flow.last_dequeue_us,at);
         rx_flow.last_gate=(uint8_t)gate;
         if(deliver) {
