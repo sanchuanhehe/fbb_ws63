@@ -11,16 +11,25 @@ def tlv(kind, value):
     return bytes((kind, len(value))) + value
 
 
-def codec(period_us=10000):
-    fields = ((1, b'\x02'), (2, b'\x01'), (3, b'\x01'+bytes(8)),
-              (4, b'\x01'), (5, b'\x01'), (6, dimensions(period_us).to_bytes(2, 'little')), (7, b'\0'))
+def codec(period_us=10000, pcm_format=None):
+    rate,depth,size=2,1,dimensions(period_us)
+    if pcm_format is not None:
+        f=pcm_format
+        if (f['sample_rate_hz'] not in (16000,48000) or f['bits'] not in (16,24) or f['channels']!=1 or
+            f['interval_us']!=period_us or f['signed_samples']!=1 or f['little_endian']!=1 or
+            f['sdu_bytes']*1000000!=f['sample_rate_hz']*period_us*(f['bits']//8)):
+            raise ValueError('selected mono PCM format required')
+        rate=2 if f['sample_rate_hz']==16000 else 7;depth=f['bits']//8-1;size=f['sdu_bytes']
+    fields = ((1, bytes((rate,))), (2, bytes((depth,))), (3, b'\x01'+bytes(8)),
+              (4, b'\x01'), (5, b'\x01'), (6, size.to_bytes(2, 'little')), (7, b'\0'))
     parameters = b''.join(tlv(k, v) for k, v in fields)
     return bytes(5) + bytes((len(parameters),)) + parameters
 
 
-def qos(period_us=10000):
+def qos(period_us=10000, buffer_ms=60, maximum_sdu=None):
     return (bytes((0, 2, 1, 1, 0)) + period_us.to_bytes(3, 'little') +
-            dimensions(period_us).to_bytes(2, 'little') + b'\0' + (20).to_bytes(2, 'little') + (60).to_bytes(2, 'little'))
+            (dimensions(period_us) if maximum_sdu is None else maximum_sdu).to_bytes(2, 'little') +
+            b'\0' + (20).to_bytes(2, 'little') + buffer_ms.to_bytes(2, 'little'))
 
 
 def metadata(media):

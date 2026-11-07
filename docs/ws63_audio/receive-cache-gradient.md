@@ -124,3 +124,54 @@ retired-render-software-evidence-20261107-r1/index.json 3145/3145（文件完整
 缓存/周期能力；随后30/20ms梯度。XO活动期时刻/其它Host排队原因继续作为独立支线，
 不把未测的日志归因设成新的梯度前置阻塞，也不移动r1/2ms或清除UNKNOWN。新版低延迟
 目标、正常协议更新/业务AUTO、恢复安全/SLE及M0～M5长测仍ACTIVE。
+
+## 接续30b21190：统一缓存构建档的软件里程碑
+
+2026-11-07，活动输出优化和同60ms对照完成后接续缓存工作。新增
+`core/audio_receive_cache_profile.h`，默认60ms；隔离构建档允许60/40/30/20ms。
+SSAP推荐/编码/完整及分步配置拒绝、WS63 profile、旧非budgeted首次/重缓冲及溢出
+预检、旧arrival follower使用同一值。实际channel的periodic/business继续读已接受
+AP QoS，不用BOOT替代线上参数。receive-budget构建禁止旧arrival follower；显式档
+首个接收元数据也须匹配，不允许先锚错误缓存。budgeted绝对轴不再叠加完整缓存。
+
+构建入口`build_audio.py --pcm-receive-cache-ms {60,40,30,20}`需要既有timed restart、
+receive budget、cold control及retired trace隔离链。manifest新增typed profile1/MS；
+BOOT的声明来源为build-profile，并非已接受SSAP。正常本地/对端CONFIGURE仍通过原
+服务，错误缓存在配置阶段拒绝并保持回滚。不是公开运行期缓存修改API，也不是业务
+AUTO/真实0x25/26切换完成。配置中只增加cache60/cache40正式对照入口，30/20尚无
+硬件通过声明；10ms缓存与5ms周期仍待验证。
+
+独立工具`receive_cache_evidence.py G_SELECTED_UART T_SELECTED_UART G_MANIFEST
+T_MANIFEST`严格解码实际双AP CONFIGURE、响应、native ready前的接受顺序、两端
+原始报文一致性，并核对BOOT和两个stream代次的有界RECEIVE_TIME样本。它只证明
+选定配置及样本一致，不证明每帧时延或整体质量；1440B旧aggregate仍明确不支持、
+总pass保持false，不因新增局部观察而转通过。旧60ms两角色原日志只读重放通过。
+
+最终主机快照host-cache-profile-20261107-r2 / host-cache-profile-pool-20261107-r2
+分别387/388项ASan+UBSan通过；新增四档测试覆盖实际编码字节、错误配置拒绝/回滚、
+native提案不变、首次/重缓冲绝对轴、慢回调、16bit回绕、停止/新会话/旧事件、
+首锚不一致、迟帧剩余预算、r1前/等于/后准入、完整帧迟派发及UINT64溢出。工具组合
+115项通过。均非无线或时钟物理上界验证。
+
+六串行SDK构建：build-cache-profile-{default,cache60,cache40}-node{1,2}-20261107-r1；
+各303项C/H/CMake与最终模型及工作区逐项相同。default两端bin/sign/fwpkg等于上一
+whole-line候选；explicit60/40两端组件SRAM164420/RW164392B不变，代码/RO各较默认
++145B（总235480/235618B），不是总系统RAM。公开/原生池、credit、r1/2ms、A8/R6及
+radio预算未变。Host仍8KiB，selected OPEN2736B；receive入口80B、配置入口368B，
+配置检查仍有未知间接回调，不把这些数当ROM/IRQ/context/异常全路径峰值。
+
+签名哈希：cache60 node1 725848dde25667cc579d91fead761adb2004a0d06c648f6e06c8736af0cbd7f7，
+node2 82c1cf0e730e1d1f047f39d4c233155c7055cbdf7784fbb1b53e995081d60f6e；cache40 node1
+23b53ff2e6095c1a5cb4c3bab5867339ce13f85b7bc849a55f830e8c5c6d45db，node2
+b97312cdaabf411f9bfcc4406b2be0ca167ceeca8f5cb37fbd95fe2890685139。
+软件索引artifacts/ws63-audio/cache-profile-software-evidence-20261107-r1/index.json
+4300/4300（完整性，非验收）。内含原构建参数、源码、模型、ELF/栈审计和正式工具
+快照；源基线30b21190+本次待提交变更。只读复核：
+`python3 tools/ws63_audio/verify_evidence.py index <index.json>`；构建与模型命令在
+cache-profile-builds-r1.json和各result.json，工具复现命令见tools/ws63_audio/README.txt。
+
+下一在资源静止边界执行两物理角色各60/40/60/40交替，保持1440B/10ms单声道、
+4MHz、安全、A/R、2ms及有界池不变。每轮只有两次约3s源运行，60s仅观察窗。
+分别记录正式交付/超差、Host等待、有效sink/过期/补零、STOP取消/UNKNOWN与TX安全
+退休/credit。首次硬件结果尚未产生；不把40ms缓存写成40ms E2E，更不代替新版
+双声道5ms/<=30ms目标、真实更新/AUTO、安全恢复/SLE和M0～M5长测。

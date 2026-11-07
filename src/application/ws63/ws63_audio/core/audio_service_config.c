@@ -1,4 +1,5 @@
 #include "audio_service_config.h"
+#include "audio_receive_cache_profile.h"
 #include <string.h>
 
 typedef struct { const uint8_t *p[4];size_t n[4];unsigned mask; } items;
@@ -68,7 +69,7 @@ static audio_as_outcome metadata(const uint8_t *p,size_t n)
 static audio_as_sle_qos recommended(const audio_pcm_format *f)
 {
     return (audio_as_sle_qos){.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,
-        .transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1};
+        .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
 }
 audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *f,const audio_as_sle_qos *q,
     uint8_t media,uint8_t *out,size_t cap,size_t *length)
@@ -76,7 +77,7 @@ audio_result audio_as_encode_pcm_configuration(const audio_pcm_format *f,const a
     if(!f || !q || !media || !out || !length)return AUDIO_E_ARGUMENT;
     audio_result r=audio_pcm_validate(f);if(r!=AUDIO_OK)return r;
     if(q->interval_us!=f->interval_us || q->maximum_sdu!=f->sdu_bytes ||
-       q->adaptation || q->retransmissions || q->transport_ms!=20 || q->buffer_ms!=60)
+       q->adaptation || q->retransmissions || q->transport_ms!=20 || q->buffer_ms!=AUDIO_RECEIVE_CACHE_MS)
         return AUDIO_E_UNSUPPORTED;
     uint8_t wire[67]={1,0,0,0,0,0,30};size_t used;
     r=audio_pcm_encode_config(f,wire+7,30,&used);if(r!=AUDIO_OK)return r;
@@ -129,7 +130,7 @@ audio_result audio_as_plan_configure_checked(const audio_as_configuration *curre
             r=audio_as_decode_qos_item(b,parts.n[2],&q,&used);
             if(r!=AUDIO_OK || used!=parts.n[2] || q.interval_us!=candidate.format.interval_us ||
                q.maximum_sdu!=candidate.format.sdu_bytes || q.adaptation || q.retransmissions ||
-               q.transport_ms!=20 || q.buffer_ms!=60)o=failure(7,b[1]?1:b[2]!=2?2:3);
+               q.transport_ms!=20 || q.buffer_ms!=AUDIO_RECEIVE_CACHE_MS)o=failure(7,b[1]?1:b[2]!=2?2:3);
             else { candidate.qos=q;memcpy(candidate.qos_bytes,b,16);candidate.present=7; }
         }
         if(!o.code && candidate.present==AUDIO_AS_CONFIGURED && check) {

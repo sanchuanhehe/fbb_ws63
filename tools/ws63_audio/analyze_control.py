@@ -97,15 +97,27 @@ def analyze(out, *, result_path=None):
         # not run it on24bit frames, silently skip its gates, or lose the report
         # to an exception. The separately scoped observer has its own evidence.
         campaign_profile(manifest['expected_boards'])
+        cache_inputs={}
         for serial,b in manifest['expected_boards'].items():
             uart=out/(serial+'.uart.bin')
             boards[serial]={'node':b['node'],'pcm_format':format_contract(b),
                 'checks':{'aggregate_format_coverage':False},'pass':False,
                 'uart_sha256':hashlib.sha256(uart.read_bytes()).hexdigest() if uart.exists() else None}
+            if b.get('pcm_receive_cache_profile_version',0):
+                from receive_cache_evidence import observation as cache_observation
+                selected_raw,_=pcm_boot_epoch((uart.read_bytes() if uart.exists() else b'')[manifest.get('reset_offsets',{}).get(serial,0):])
+                selected_raw=selected_raw or b''
+                cache=cache_observation(selected_raw,b)
+                boards[serial]['receive_cache_observation']=cache
+                boards[serial]['checks']['pcm_receive_cache_consistency']=cache['observation_pass']
+                cache_inputs[b['node']]=(selected_raw,b)
         result={'scope':'1440B candidate capture retained; legacy16bit aggregate coverage is NOT implemented',
             'pass':False,'analysis_supported':False,'full_acceptance':False,'boards':boards,
             'public_pcm_pair_matches':None,'candidate_observer':'tools/ws63_audio/phy_evidence.py',
             'reason':'Use separate explicit-format callback/CRC/resource observations; these do not satisfy aggregate M0-M5 acceptance.'}
+        if set(cache_inputs)=={1,2}:
+            from receive_cache_evidence import pair as cache_pair
+            result['receive_cache_pair_observation']=cache_pair(cache_inputs[1][0],cache_inputs[2][0],cache_inputs[1][1],cache_inputs[2][1])
         destination=out/'control-result.json' if result_path is None else Path(result_path)
         destination.write_text(json.dumps(result,indent=2)+'\n');return result
     for sn,expected in manifest['expected_boards'].items():
@@ -318,6 +330,11 @@ def analyze(out, *, result_path=None):
             checks['period_switch_manifest']=bool(expected.get('pcm_period_switch_experiment'))==(b'pcm_period_switch=1' in data) and bool(expected.get('pcm_reconfigure_experiment'))
             checks['pcm_period_switch_acceptance_supported']=False
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if expected.get('pcm_receive_cache_profile_version',0) or isinstance(pcm_raw,bytes) and b'] RECEIVE_CACHE_PROFILE ' in pcm_raw:
+            from receive_cache_evidence import observation as cache_observation
+            cache=cache_observation(pcm_raw or b'',expected)
+            boards[sn]['receive_cache_observation']=cache
+            checks['pcm_receive_cache_consistency']=cache['observation_pass']
         if expected.get('initial_parent_interval_us') is not None and pcm_session and not expected.get('pcm_period_switch_experiment'):
             boards[sn]['parent_update_observation']=update_observation(raw,expected['initial_parent_interval_us'],native_role,period_us)
         if expected.get('pcm_period_switch_experiment'):

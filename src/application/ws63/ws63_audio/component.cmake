@@ -315,6 +315,20 @@ if("$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if(NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_CACHE_MS}" STREQUAL "" AND NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_CACHE_MS}" STREQUAL "0")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_CACHE_MS}" MATCHES "^(60|40|30|20)$" OR
+       NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_BUDGET}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_IOB_RETIRED_TRACE}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_PLAYOUT_TRACKING}" STREQUAL "1")
+        message(FATAL_ERROR "Receive cache profile requires isolated receive budget/cold/retired trace and no arrival follower")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RECEIVE_CACHE_MS=$ENV{WS63_AUDIO_PCM_RECEIVE_CACHE_MS})
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_PLAYOUT_TRACKING}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
         message(FATAL_ERROR "Playout tracking requires explicit PCM session")

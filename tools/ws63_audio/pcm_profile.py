@@ -10,6 +10,20 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
+def receive_cache_policy(build):
+    if not isinstance(build,dict):raise ValueError('build object required')
+    revision=build.get('pcm_receive_cache_profile_version',0)
+    ms=build.get('pcm_receive_cache_ms',60)
+    if (type(revision) is not int or revision not in (0,1) or type(ms) is not int or ms not in (60,40,30,20) or
+            not revision and ms!=60):
+        raise ValueError('explicit typed cache profile required; historical default is60ms')
+    if revision and ('pcm_receive_cache_ms' not in build or build.get('pcm_1440_session_experiment') is not True or
+            type(build.get('pcm_cold_control_version')) is not int or build['pcm_cold_control_version'] not in (1,2) or
+            any(type(build.get(k)) is not int or build[k]!=1 for k in
+            ('pcm_receive_budget_version','pcm_retired_render_version','pcm_timed_restart_version','iob_parameter_trace_version'))):
+        raise ValueError('cache experiment requires receive budget, retired rendering and timed restart')
+    return dict(version=revision,buffer_ms=ms,buffer_us=ms*1000)
+
 def coordinator_revisions(manifest):
     """Copy exact typed build values to capture inputs; never infer from UART."""
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS},
@@ -284,6 +298,9 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in retired_render) or len(set(retired_render))!=1 or
         retired_render[0] and parameter_trace[0]!=1):
         raise ValueError('matching typed retired render policy requires copied retired trace')
+    cache=[receive_cache_policy(b) for b in expected.values()]
+    if len(cache)!=2 or cache[0]!=cache[1]:
+        raise ValueError('matching explicit receive-cache profile requires timed budget and retired rendering')
     parameter_timing=[b.get('iob_parameter_timing_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in parameter_timing) or len(set(parameter_timing))!=1 or
         parameter_timing[0] and (runtime_exercise[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and

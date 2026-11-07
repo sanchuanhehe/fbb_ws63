@@ -71,6 +71,11 @@ class CycleTimeProfile(unittest.TestCase):
             self.assertEqual(campaign_profile({'a':retired,'b':dict(retired)}),(10000,1440,False))
             rendered=dict(retired,pcm_retired_render_version=1)
             self.assertEqual(campaign_profile({'a':rendered,'b':dict(rendered)}),(10000,1440,False))
+            cache=dict(rendered,pcm_receive_cache_profile_version=1,pcm_receive_cache_ms=40)
+            self.assertEqual(campaign_profile({'a':cache,'b':dict(cache)}),(10000,1440,False))
+            for key,value in (('pcm_receive_cache_ms',60),('pcm_receive_cache_ms',True),('pcm_receive_cache_ms',10),
+                    ('pcm_receive_cache_profile_version',0),('pcm_receive_cache_profile_version',True)):
+                with self.assertRaises(ValueError):campaign_profile({'a':cache,'b':dict(cache,**{key:value})})
             for bad in (0,True,2,'1',None):
                 with self.assertRaises(ValueError):campaign_profile({'a':rendered,'b':dict(rendered,pcm_retired_render_version=bad)})
             with self.assertRaises(ValueError):campaign_profile({'a':dict(timed,pcm_retired_render_version=1),'b':dict(timed,pcm_retired_render_version=1)})
@@ -311,6 +316,18 @@ class ProfileTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as error:build_audio.main()
             self.assertEqual(error.exception.code,2)
             self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_cache_profile_dependencies_fail_before_build_output(self):
+        import contextlib,io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        for ms in ('40','10'):
+            with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)), \
+                    patch('sys.argv',['build_audio','unused','--pcm-receive-cache-ms',ms]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:build_audio.main()
+                self.assertEqual(error.exception.code,2)
+                self.assertEqual(list(Path(tmp).iterdir()),[])
 
     def test_radio_task_clock_observation_flag_is_paired_and_requires_pcm(self):
         b=high_pcm_build();c=dict(b,pcm_radio_task_clock_audit=True)

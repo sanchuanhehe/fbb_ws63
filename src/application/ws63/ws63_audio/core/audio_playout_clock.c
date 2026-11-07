@@ -1,4 +1,5 @@
 #include "audio_playout_clock.h"
+#include "audio_receive_cache_profile.h"
 
 static audio_result ignored(audio_playout_reject_reason *out,audio_playout_reject_reason reason)
 { if(out)*out=reason;return AUDIO_E_STALE; }
@@ -11,7 +12,7 @@ audio_result audio_playout_adjust(audio_playout_clock *c,uint16_t seq,
     if(!c || !due || !shift || (period!=10000 && period!=20000))return AUDIO_E_ARGUMENT;
     if(reason)*reason=AUDIO_PLAYOUT_REJECT_COUNT;
     *shift=0;
-    if(now<arrival || now-arrival>period || arrival>UINT64_MAX-60000u)return ignored(reason,AUDIO_PLAYOUT_AGE);
+    if(now<arrival || now-arrival>period || arrival>UINT64_MAX-AUDIO_RECEIVE_CACHE_US)return ignored(reason,AUDIO_PLAYOUT_AGE);
     if(!c->valid) {
         *c=(audio_playout_clock){.arrival_us=arrival,.sequence=seq,.valid=1};return AUDIO_OK;
     }
@@ -27,7 +28,7 @@ audio_result audio_playout_adjust(audio_playout_clock *c,uint16_t seq,
     if(spacing_error>period/2u+expected/100u)return ignored(reason,AUDIO_PLAYOUT_SPACING);
     uint16_t ahead=(uint16_t)(seq-next_seq);
     if(ahead>32 || *due<=now || *due>UINT64_MAX-(uint64_t)ahead*period)return ignored(reason,AUDIO_PLAYOUT_CURSOR);
-    uint64_t prediction=*due+(uint64_t)ahead*period,target=arrival+60000u;
+    uint64_t prediction=*due+(uint64_t)ahead*period,target=arrival+AUDIO_RECEIVE_CACHE_US;
     uint64_t magnitude=target>prediction?target-prediction:prediction-target;
     if(magnitude>period/2u)return ignored(reason,AUDIO_PLAYOUT_PHASE);
     int32_t error=(int32_t)magnitude;if(target<prediction)error=-error;

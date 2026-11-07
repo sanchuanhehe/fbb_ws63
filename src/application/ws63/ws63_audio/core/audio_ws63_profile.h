@@ -3,6 +3,7 @@
 #include "audio_service_config.h"
 #include "audio_iob_wire.h"
 #include "audio_iob_plan.h"
+#include "audio_receive_cache_profile.h"
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
@@ -112,7 +113,7 @@ enum {
 #endif
     AUDIO_WS63_PCM_PERIOD_US=10000,
     AUDIO_WS63_PCM_PDU_BYTES=AUDIO_WS63_PCM_BYTES+7,
-    AUDIO_WS63_TRANSPORT_MS=20, AUDIO_WS63_BUFFER_MS=60,
+    AUDIO_WS63_TRANSPORT_MS=20, AUDIO_WS63_BUFFER_MS=AUDIO_RECEIVE_CACHE_MS,
     AUDIO_WS63_SLOT_US=125, AUDIO_WS63_GAP_US=125,
     AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
     AUDIO_WS63_INSTANT_PHASE_TICKS=20

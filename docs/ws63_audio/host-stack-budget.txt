@@ -1660,3 +1660,9 @@ C/H/CMake匹配模型/工作区。尚无新候选硬件水位；UART开关010101
 阶段，不作为新退休render/IRQ/异常的全峰值。新report176/render48为静态单函数入口，
 不能用阶段峰补齐未观测路径。无新任务/池或扩栈。hardware254/254、software3145/3145，
 详receive-cache-gradient.md；质量未达标、物理E2E/安全恢复/SLE长测仍未完成。
+
+2026-11-07统一缓存软件档（接续30b21190）：default/explicit60/40各node1/2六实际
+ELF，组件SRAM164420/RW164392B均不变，RO explicit较default各+145B，不计作RAM。
+receive入口80B、配置入口368B含未知间接check，selected OPEN2736B、Host8192B不变。
+303项源与最终387/388 ASan+UBSan模型一致，115工具、软件索引4300/4300。
+尚无新硬件水位；不从单函数或旧正常样本推导全ROM/IRQ/异常/加密负面上界。

@@ -1,4 +1,5 @@
 #include "audio_internal.h"
+#include "audio_receive_cache_profile.h"
 #include <limits.h>
 #include <string.h>
 
@@ -265,7 +266,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         (info->reference_us > t || t-info->reference_us >= 100000 || info->time_error_us >= 100000)) {
         c->stats.rx_late++;c->stats.rx_reject_late++; unlock(c,k); return AUDIO_E_TIMEOUT;
     }
-    if(t>UINT64_MAX-60000u-c->format.interval_us) {
+    if(t>UINT64_MAX-AUDIO_RECEIVE_CACHE_US-c->format.interval_us) {
         c->stats.rx_late++;c->stats.rx_reject_late++;unlock(c,k);return AUDIO_E_TIMEOUT;
     }
     if (c->have_playout && !c->rebuffering && seq_delta(info->sequence, c->next_sequence) < 0) {
@@ -282,6 +283,14 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
     int budgeted=(c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT)!=0;
     uint64_t budget_due=0;
     if(budgeted) {
+#ifdef WS63_AUDIO_PCM_RECEIVE_CACHE_MS
+        /* This isolated profile has one accepted QoS per build. Reject an
+         * inconsistent first anchor, not just later changes to a valid axis. */
+        if(info->delivery.receive_buffer_us!=AUDIO_RECEIVE_CACHE_US) {
+            ++c->stats.receive_budget_invalid;++c->stats.rx_invalid;++c->stats.rx_reject_invalid;
+            ++c->stats.rx_delivery_rejected[AUDIO_DELIVERY_UNKNOWN];unlock(c,k);return AUDIO_E_DATA;
+        }
+#endif
         audio_result r=audio_receive_clock_check(&c->receive_clock,info,t);
         if(r==AUDIO_OK && late)r=late_receive_window(c,info,t);
         int anchor=!c->have_playout || (c->rebuffering && !c->rebuffer_ready);
@@ -318,7 +327,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         c->have_highest = 1; c->last_rx_us = t;
         if(c->rebuffering && !c->rebuffer_ready) {
             c->rebuffer_ready=1;c->rebuffer_sequence=info->sequence;
-            c->rebuffer_due=budgeted?budget_due:(info->time_quality==AUDIO_TIME_CALIBRATED?info->reference_us:t)+60000;
+            c->rebuffer_due=budgeted?budget_due:(info->time_quality==AUDIO_TIME_CALIBRATED?info->reference_us:t)+AUDIO_RECEIVE_CACHE_US;
             if(c->have_playout && !budgeted) {
                 /* Keep the digital sink's absolute cadence through silence
                  * and rebuffering; round up by less than one interval. */
@@ -331,7 +340,7 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         }
         if (!c->have_playout) {
             c->have_playout = 1; c->next_sequence = info->sequence;
-            c->next_playout = budgeted?budget_due:(info->time_quality == AUDIO_TIME_CALIBRATED ? info->reference_us : t) + 60000;
+            c->next_playout = budgeted?budget_due:(info->time_quality == AUDIO_TIME_CALIBRATED ? info->reference_us : t) + AUDIO_RECEIVE_CACHE_US;
         }
         break;
     }

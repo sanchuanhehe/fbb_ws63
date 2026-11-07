@@ -46,3 +46,12 @@ Default remains off. Offline `parameter_evidence.py` requires
 record overflow or policy mismatch invalidates observation. This config does
 not itself touch devices; flash/campaign commands do. Hardware comparison and
 cache gradients remain separate experiments, not a declared low-latency mode.
+
+`cache60`/`cache40` add an explicit receive-cache profile to `retired_trace`.
+They retain the same PCM/radio/2ms/pools and exercise normal SSAP configuration.
+The value is shared by configuration, receiver budget and playout, not a runtime
+switch API. `cache60` is the explicit parameterized control; missing flag remains
+historical60ms. `cache40` is a candidate, not declared low-latency support.30/20
+are modeled but not yet added as hardware campaign variants. Independent checks
+use `receive_cache_evidence.py` with selected UARTs and both build manifests;
+building/offline checks do not touch devices, flash/campaign commands do.

@@ -4259,3 +4259,32 @@ Bounded idle-slot scan comparison (default OFF)
   UART/thermal compensation/error paths, media capture, pool sizes, deadlines
   and the60ms control profile are unchanged. Some other long retired lines
   still use the existing formatter extension; no global heap/output bound.
+
+Receive-cache profile v1 (isolated experiment, not a supported latency mode)
+  --pcm-receive-cache-ms {60,40,30,20} selects one common profile for standard
+  SSAP configuration/recommendation/validation, native adapter checks, initial
+  and rebuffer playout, legacy local follower and BOOT. Default flag absence
+  retains60ms. Requires timed restart, receive budget and retired trace; excludes
+  arrival tracking. Only cache60/cache40 config variants are currently supplied;
+  30/20 have host models but no hardware claim. No queue/credit/radio/r1/2ms
+  changes, no runtime cache-switch API. Recheck actual runtime resources normally.
+  Paired captures require the same typed profile revision/value. Experimental
+  ingress rejects a first-frame cache value inconsistent with the profile.
+  Build both nodes serially with build_audio.py and the retained config args;
+  it records profile/revision and verifies actual linked BOOT/cache marker.
+  Building has no device access; serial_flash/control_campaign do flash/reset.
+  The40ms value is a receive budget, not a40ms E2E claim or a new clock bound.
+
+  Independent read-only configuration/cache observation (Python3, local tools):
+  python3 tools/ws63_audio/receive_cache_evidence.py G_SELECTED_UART \
+    T_SELECTED_UART G_BUILD/manifest.json T_BUILD/manifest.json
+  Inputs are already selected unique boot captures in node1/node2 order. Output
+  JSON includes hashes, full standard two-AP CONFIGURE bytes, peer send/serve
+  matching, BOOT/profile and both stream generations' bounded RECEIVE_TIME
+  witnesses. Exact format/QoS is decoded independently of the C packer. Missing,
+  wrong or mismatched records fail; old aggregate16bit acceptance stays FAIL for
+  1440B candidates even if this narrowly scoped observation passes. It is not
+  an all-frame, deadline, security, recovery, physical-clock or E2E acceptance.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_receive_cache_evidence \
+    test_pcm_profile test_service_config_evidence
+  Core/SSAP/periodic/absolute-axis boundary models also run via test_host.py.

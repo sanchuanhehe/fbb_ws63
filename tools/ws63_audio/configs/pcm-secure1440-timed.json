@@ -84,6 +84,22 @@
       "--iob-runtime-exercise",
       "--iob-parameter-timing",
       "--iob-retired-trace"
+    ],
+    "cache60": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "60"
+    ],
+    "cache40": [
+      "--iob-parameters",
+      "--iob-runtime-exercise",
+      "--iob-parameter-timing",
+      "--iob-retired-trace",
+      "--pcm-receive-cache-ms",
+      "40"
     ]
   },
   "device_operations": false

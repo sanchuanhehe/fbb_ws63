@@ -690,6 +690,7 @@ def main():
     p.add_argument('--pcm-20ms-experiment',action='store_true',help='explicit unvalidated640B/20ms radio candidate; retains320B row, requires PCM session')
     p.add_argument('--pcm-source-5ms-lead',action='store_true',help='explicit20ms only: prepare source5ms before predicted producer; default half-period remains')
     p.add_argument('--pcm-playout-tracking',action='store_true',help='explicit receiver-local bounded phase follower experiment; not calibrated E2E or new radio capability')
+    p.add_argument('--pcm-receive-cache-ms',type=int,choices=(60,40,30,20),help='isolated unvalidated cache profile through normal SSAP; requires timed restart, receive budget and retired trace; default60 unchanged')
     p.add_argument('--pcm-receive-budget',action='store_true',help='isolated completion-based receive cache and absolute protocol-projection playout; no physical clock proof')
     p.add_argument('--pcm-late-complete',action='store_true',help='default-OFF v3 complete-late content retention within the current absolute playout budget; not protocol/E2E success')
     p.add_argument('--pcm-tx-only-flush',action='store_true',help='default-OFF task TX/control-only source drain, with normal session/security refresh; no rejection retry or RX/sink deadline change')
@@ -769,6 +770,7 @@ def main():
         p.error('--pcm-timed-restart requires restart, secure timed receive-budget/late/source jobs and explicit per-stream duration')
     if a.iob_parameters and not a.service_channel:p.error('--iob-parameters requires --service-channel')
     if a.iob_runtime_exercise and not (a.iob_parameters and a.pcm_session):p.error('--iob-runtime-exercise requires --iob-parameters and --pcm-session')
+    if a.pcm_receive_cache_ms is not None and not (a.pcm_timed_restart and a.pcm_receive_budget and a.iob_retired_trace and not a.pcm_playout_tracking):p.error('--pcm-receive-cache-ms requires timed restart, receive budget, retired trace and excludes arrival tracking')
     if a.iob_retired_trace and not (a.iob_parameters and a.pcm_cold_control):p.error('--iob-retired-trace requires --iob-parameters and --pcm-cold-control')
     if a.iob_parameter_timing and not (a.iob_runtime_exercise and a.pcm_cold_control):p.error('--iob-parameter-timing requires --iob-runtime-exercise and --pcm-cold-control')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
@@ -967,6 +969,7 @@ def main():
     env['WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE']=str(int(a.pcm_controller_clock_use))
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
+    env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
     env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
     env['WS63_AUDIO_IOB_PARAMETER_TIMING']=str(int(a.iob_parameter_timing))
     env['WS63_AUDIO_PCM_WRONG_KEY_ROLE']='' if a.pcm_wrong_key_role is None else str(a.pcm_wrong_key_role)
@@ -1094,6 +1097,10 @@ def main():
         raise RuntimeError('linked runtime IOB parameter owner revision mismatch')
     if (b'IOB_PARAMETER_EXERCISE version=1 ' in raw.read_bytes())!=a.iob_runtime_exercise:
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
+    if (b'RECEIVE_CACHE_PROFILE version=1 ' in raw.read_bytes())!=(a.pcm_receive_cache_ms is not None):
+        raise RuntimeError('linked receive cache profile declaration mismatch')
+    if a.pcm_receive_cache_ms is not None and f'buffer_us={a.pcm_receive_cache_ms*1000} duration_us=%llu'.encode() not in raw.read_bytes():
+        raise RuntimeError('linked actual receive buffer differs from declared cache profile')
     if (b'retired=1 render=whole-line irq=0' in raw.read_bytes())!=a.iob_retired_trace:
         raise RuntimeError('linked retired text render policy mismatch')
     if (b'IOB_PARAMETER_TRACE version=1 ' in raw.read_bytes())!=a.iob_retired_trace:
@@ -1379,6 +1386,8 @@ def main():
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'iob_parameter_trace_version':1 if a.iob_retired_trace else 0,
         'pcm_retired_render_version':1 if a.iob_retired_trace else 0,
+        'pcm_receive_cache_profile_version':1 if a.pcm_receive_cache_ms is not None else 0,
+        'pcm_receive_cache_ms':a.pcm_receive_cache_ms or 60,
         'iob_parameter_timing_version':1 if a.iob_parameter_timing else 0,
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
