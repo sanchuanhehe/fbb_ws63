@@ -219,3 +219,11 @@ STOP取消35、补零14、APP超差9，2397TX全UNCONFIRMED。early arm10/due7�
 未STREAMING直接取消；空target/STOP/故障仍取消，STREAM源重设不变。模型333/334、
 旧策略两node反例、旧ELF准确缺边拒绝及新SDK130/131 link通过，工具199通过（初次
 AST夹具NameError及修正保留）。详start-completion-hold.md；新硬件覆盖尚待验证。
+
+422cf60f同镜像G305/T301 reset-only重试r2正常释放/独立账一致，原ENABLE STALE失败及
+质量FAIL保留。T301第一流实际入池2/发布前回调0，新代次firing+完成后同seq；与首轮
+T305第二流合为两板各一流见证，整node两流覆盖仍false。1201源/1185正式/1167sink/
+18STOP取消/8补零/26APP超条件2ms，1201TX全UNCONFIRMED；非连续60s或E2E。backend
+完成发布和正式START回调已分开，两个选中RX入口晚于START回调返回77/70us。证据
+repeat index70/70+局部时间补充4/4，详start-completion-hold.md；下一细分ENABLE STALE
+返回点及AUTH IRQ排除区间，再正常更新/planner，完整goal ACTIVE。

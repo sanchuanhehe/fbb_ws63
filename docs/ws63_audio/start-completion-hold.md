@@ -201,7 +201,7 @@ map/源快照与审计均保留。此软件阶段无新硬件结果；下一步�
 两映射control-pending-tail-g{301,305}-20261107-r1均已终止。G301/T305两端完整独立观察
 一致，正常第二START/STOP/RELEASE、资源0/credit2；T305第二START实际before/after
 accepted299→302、delivered299→299、queued seq325，新timer generation/fire_generation
-均2，fire target9715197/fire9715246（该单个本机执行目标晚49us）。START实际完成
+均2，fire target9715197/fire9715246（该单个本机执行目标晚49us）。backend完成发布观察
 9717265，同gen2 seq325正式采样9717883且内容正确；seq326/327也在完成后正式交付。
 该流满足既定联合覆盖条件，未提前应用回调。第一流未出现held RX，仍未覆盖；
 整个node的early_rx_covered因要求两流均覆盖而保持false，不改判据。
@@ -214,7 +214,7 @@ accepted299→302、delivered299→299、queued seq325，新timer generation/fir
 条件2ms11、内容/重复0；1199TX接受/装载/退休/取回一致且全UNCONFIRMED。源首末
 2.969804～3.000177s，60s为采集。不是正常稳态交付率或M5通过。
 
-G305/T301交换映射却在ENABLE（op2）失败：T301 service_channel_poll -7/STale，
+G305/T301交换映射却在ENABLE（op2）失败：T301 service_channel_poll -7/STALE，
 未出现SERVICE_CHANNEL_READY/START，二端source submitted0、timer arm/fired0。
 T301最终native_fault=-7/native_retired0，native/TXPD/缓冲/队列0；加密child安装记录
 不等于原生媒体完整ready。G305随父链退出fault -3。确切STALE返回边界尚UNKNOWN，
@@ -226,3 +226,52 @@ T301最终native_fault=-7/native_retired0，native/TXPD/缓冲/队列0；加密c
 ready的RX状态观察也必须一致，AssertionError原样保留；修正仅允许记录其false原值，
 不改正式解析器、不把失败变成功。下一次同镜像/参数仅正常复位重试交换映射，结果
 与本次分开；即使成功也不消除本次ENABLE失败或取得稳定性结论。所有goal仍ACTIVE。
+
+
+## 同镜像复位重试：保留原失败，补齐另一块板的局部见证
+
+control-pending-tail-g305-20261107-r2仅对已核对同一422cf60f镜像执行正常nRESET，未
+重新烧录、改参数或调整r1。两端完整独立观察和正常第二START/STOP/RELEASE、资源账
+均一致，未复现上一轮ENABLE STALE；该失败仍保留且根因UNKNOWN，不能据一次重试
+声称可靠建立/自动恢复已通过。原control质量仍FAIL，第三方/安全负面/SLE/长测未执行。
+
+T301第一START：accepted0→2、delivered0→0、queued seq11；timer generation/fire均1，
+due6519625/fire6519836。本地hold ready6491397，until6516397，backend完成发布观察
+6521431，即配置25ms门槛后又过5034us才观察到发布；绝不是精确25ms完成或Host界。
+随后正式START callback entry6521504/return6521722，receive_inner入口6521792、同seq11
+正式摘要6522048。该流联合覆盖通过，第二流无held RX/新代次firing，保持未覆盖。
+受控延后只选择应用node2，在这些映射中均为无线T；设备交换不能替代无线G早期通路
+或应用client/server全排列的硬件覆盖。结合首轮T305第二START，两个J-Link各有一条
+真实早期通路见证；没有一个held节点在
+本轮的两流都满足覆盖，因此整个node early_rx_covered仍false，不修改旧判据。
+
+本轮单独统计（不与失败映射混合平均）：源1201，正式1185＝sink1167＋回调后STOP
+取消18，补零8、APP超条件2ms26、内容/重复0。1193 native入队＝6 Host STOP门控＋
+2装配STOP取消＋1185正式。队前差额8仍UNKNOWN；8条8001 masked异常数相等不证明
+逐帧因果。1201TX接受/装载/安全退休/取回一致，全部UNCONFIRMED，最终池0/credit2。
+每端两段配置3000ms，实际源首末2.980023～3.009740s；60s仍仅采集窗。Host峰3448/3448。
+本机complete_before→消费回调返回59.731～62.940ms、最大返回tardiness2292us；不是
+源生成→sink E2E，也不能把1167全称按时消费。无新GPIO/LA或物理时钟误差校准。
+
+**时间语义纠正/收窄：**旧CYCLE_START.completed_us在finish()成功调用
+`audio_backend_complete`后取样，是backend完成的发布观察；此时公开状态仍须由随后
+control_poll提交并执行正式START成功回调。它不是公开状态提交的精确时刻，更不是
+无线响应时刻。旧hold解析中的before-completion计数截至backend发布前，不能仅靠
+该时间比较声称已经核实公开START回调顺序；原始v1日志/判据/结果不改写。
+
+本次另以既有CYCLE_START_HANDLER及RECEIVE_TIME字段核对两个选中见证，语义版本1
+的补充分析保存在public-start-witnesses.json：T305 gen2/seq325的正式START回调返回
+9717555，RX入口观察9717632（之后77us）；T301 gen1/seq11返回6521722，RX入口观察
+6521792（之后70us），摘要又在RX入口之后。两者都是同boot/parent/gen/seq的局部
+本机软件顺序，并结合真实core模型的“START成功事件→rx_poll”约束；不是逐帧全量
+入口覆盖、物理误差界或IRQ因果证明。reference_us仍为原源生成映射，不挪作这些时刻。
+
+证据pending-tail-repeat-evidence-20261107-r2/index70/70、public-start-index4/4；包含
+reset-only复现argv、旧flash回执/镜像哈希引用、原始UART、完整独立账和原r1失败索引。
+当前设备422cf60f G305/node1、T301/node2正常静止，所有本轮源/采集均已结束。
+
+接续顺序：先为ENABLE STALE的具体返回点/父时间与原生安装阶段补有界故障证据；
+同步细分AUTH真实IRQ排除区间和各native调用的墙钟成本，不删安全复核或用1838us短测
+样本冒充最坏界；维护日志插入及归档history工具边界。再以同一预算接正常0x25/26
+更新/旧新在途轴和业务planner，继续安全/普通SLE/恢复/启停/角色长测。
+完整M0～M5/已批准4MHz AUTO及低时延目标仍ACTIVE，不能以局部覆盖或重试收尾。

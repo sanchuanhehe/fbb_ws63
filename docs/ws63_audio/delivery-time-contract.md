@@ -297,3 +297,13 @@ BUSY被早期due误当故障，冻结旧模型两node复现；不是STATE或无�
 退休资源0/credit2，不等于正常RELEASE。详start-completion-hold.md及103项原硬件索引/
 partial-index；完整两流统计null。下一修复pending due仅搬RX，原正常poll推进完成，
 保留其他错误和原期限。未完成goal/旧质量失败不变。
+
+
+START控制时刻补充（422cf60f，观测解释版本1，不改原日志）：CYCLE_START.completed_us
+是backend audio_backend_complete发布后取样；公开状态提交与正式START事件在随后
+control_poll发生，CYCLE_START_HANDLER提供其真实任务入口/返回。不能把前者直接
+称为公开完成或将v1 before-completion计数延伸至后者。复用RECEIVE_TIME的实际
+receive_inner入口观察，在两个same-parent/gen/seq见证中确认其分别晚于正式START
+回调返回77/70us；仅是选中软件顺序，不提供物理/E2E界。详start-completion-hold.md
+末节及pending-tail-repeat-evidence-20261107-r2/public-start-witnesses.json。原r1/2ms/
+B60ms/标准PCM和源reference未改，goal继续ACTIVE。
