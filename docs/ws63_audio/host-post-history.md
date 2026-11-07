@@ -251,3 +251,45 @@ public-core1742us/Host1397us及periodic1559us/Host1237us，不把不同形态合
 没有据此提升优先级、增宽2ms或宣称根因闭环。27保留迟帧正式且consume返回、4关联样本，
 262 native错误及原FAIL独立。新deadline替换分支cancelled0未触发；normal回归不冒充其
 硬件覆盖。原始日志和有界投影见deadline-rearm-frontier-20261107-r1.json及hardware-evidence。
+
+2026-11-07 参数输出墙钟分解（源码8d9b162889c89cc0d8307d8624be9b2f47ffa58e）
+
+两个物理角色映射、每端两个约3s有限PCM源，原60ms缓存/2ms本地门槛不变。
+活动期packet编码+打印16调用11916～17172us，scope打印8调用15656～16384us，
+完整预检16调用472～1487us。包含IRQ、抢占、等待及观察成本，不是纯CPU/WCET，
+也未作计时开关交替对照。当前packet仍头+52次hex+换行共54次osal_printk。
+实际ELF/本机源链osal_printk→ConsoleVprintf→OsVprintf→UartPuts，后者可走HSO或
+uapi_uart_write；UART实现忽略timeout、锁后轮询FIFO至写完，配置锁可无限等待。
+未单独采运行期HSO分支，不据此声称全部17ms关中断或全部迟到由打印造成。
+OsVprintf有256B局部缓冲及堆扩展；265～274B退休计时行可能临时分配，记录器自身
+固定内存无堆。暂不改全局UART/OSAL，优先把活动流输出移到既有安全退休入口。
+
+epoch纠正：timing.epoch是native ISO，R1.epoch是RX。初版分析直接相等，漏掉第二
+stream；r2经已验证CYCLE_NATIVE和CYCLE_TIME连接各自身份。T301 stream1 packet
+17172us包含于同post675 llcp18287us；T305 stream2 packet17096us包含于post1561
+llcp18188us，native1/RX2。只说明时间相交，不是独占根因；无匹配不排除原因。
+三项新增回归覆盖不同epoch、旧stream档案、错误所有者/窗/生命周期及无相交。
+14项parameter工具测试通过，旧91工具/369和370模型/四SDK保持原证据，不混称新测。
+
+两轮合计2382生成、2289正式内容回调、2092满足本地交付门槛、2226有效sink，内容/
+重复错误0但总体仍FAIL。正式后36 STOP取消、27播放过期；197超本地2ms、105补零。
+2324原生入队=12Host STOP+19Host准入晚+4装配STOP+2289正式；17完整帧Host迟派发
+保留仍超差。2369nativeTX全安全退休UNCONFIRMED，另13公开TX过期；TX→RX队差45
+UNKNOWN和47错误描述符另账。不能将生成→消费差156全部归为空口丢失。四端正常
+TERM/资源0/credit2，实测栈峰3508/3492/3828/3448B（8192，overflow0），非全路径界。
+本地完整前沿→consume57.535～69.801ms，迟到最大9914us，不是跨端E2E。
+源首末差2.990246～3.029329s，60s只是观察窗；未做LA/时钟物理界/I2S/安全负面/
+异常恢复/SLE套件/长测。原control失败与独立质量失败均保留。
+
+证据artifacts/ws63-audio/parameter-timing-hardware-evidence-20261107-r2/index.json
+263/263；旧r1 255/255及其漏关联结果保留，r2没有重跑硬件或改raw/质量计数。
+console-path-evidence.json冻结四份源及11条实际ELF边；summary列逐方向、时长、
+签名固件哈希、账本及join。软件parameter-timing-evidence-20261107-r2 3394/3394。
+复现只读：python3 tools/ws63_audio/verify_evidence.py index <上述index.json>；
+原烧录/复位命令与驱动在冻结目录，不为复核重复操作设备。
+
+接续顺序：固定容量复制真实报文字节及终态，不保存借用指针；退休输出，溢出只使
+观察无效不阻塞媒体/改变协议结果。先同配置重复交替角色交换验证，再60对照→40/
+30/20ms缓存梯度，统一初始/重获同步/绝对播放轴/planner/协议预算，不只改一个常数。
+10ms缓存、5ms周期仍候选。20ms接收缓存不等于20ms E2E，旧60/100不覆盖已批准的
+低时延目标。保留本地2ms、截止丢弃、完整预检和UNKNOWN，不增加PCM队列或移动r1。

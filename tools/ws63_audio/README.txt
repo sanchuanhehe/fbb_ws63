@@ -3477,8 +3477,10 @@ IOB parameter labels (wire exchange v1, runtime owner v1 / scope record v2)
   Max samples retain ISO epoch, stream, procedure sequence, tag, opcode, origin,
   media mask and actual result. Clock errors invalidate only observation; the
   underlying request/result/deadline/ownership path remains authoritative.
-  Timing records print once at the existing retired-detail hook, without new
-  tasks, PCM queues, heap allocations or ISR application logic. The measured
+  Recording uses fixed storage without tasks, PCM queues, heap allocation or
+  ISR application logic. Rendering occurs once at the existing retired-detail
+  hook; the linked vendor formatter may transiently allocate for lines over its
+  256B stack buffer, outside active media. The measured
   interval includes preemption, IRQ and timer-read overhead. No logging policy,
   cache, credit, radio timing or deadline changes occur in this selection.
   Explicit offline validation (six buckets plus existing runtime/source checks):

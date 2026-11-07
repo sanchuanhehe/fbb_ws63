@@ -249,6 +249,72 @@ def parameter_timing_observation(data, role):
     return result
 
 
+def parameter_failure_joins(timing, failure_review, cycle_observation):
+    """Explicit epoch-domain join for the retained-ISO two-stream fixture.
+
+    Timing epoch is native ISO; R1 failure epoch is RX. Only the validated
+    CYCLE_NATIVE archive connects them. Empty joins never exclude a cause.
+    This does not support unobserved in-stream ISO replacement/updates.
+    """
+    result = dict(scope='owned local wall maximum inside a retained failure stage, via native/RX epoch mapping',
+                  observation_pass=False, exercised=False, matches=[], full_acceptance=False)
+    try:
+        if (timing.get('observation_pass') is not True or failure_review.get('observation_pass') is not True or
+                failure_review.get('owner_semantics_version') != 2 or cycle_observation.get('observation_pass') is not True or
+                cycle_observation.get('wire_checks', {}).get('one_native_lifecycle') is not True):
+            raise ValueError('validated timing, owner2 failure review and one retained native lifecycle required')
+        parent = timing['generation']
+        if failure_review['parent'] != parent:
+            raise ValueError('different parent owners')
+        cycles = cycle_observation['timing']
+        if cycles.get('observation_pass') is not True or cycles.get('version') != 2:
+            raise ValueError('validated cycle-time2 owner windows required')
+        native, windows = {}, {}
+        for n in cycle_observation['records']['CYCLE_NATIVE']:
+            key = n['parent'], n['generation']
+            if (key in native or key[0] != parent or any(type(n[k]) is not int or n[k] <= 0 for k in
+                    ('parent','generation','native_epoch','rx_epoch')) or n['result']):
+                raise ValueError('ambiguous/invalid native-to-RX archive')
+            native[key] = n
+        for w in cycles['records']['CYCLE_TIME']:
+            key = w['parent'], w['generation']
+            if key in windows or key[0] != parent:
+                raise ValueError('ambiguous cycle owner')
+            windows[key] = w
+        if (len(native) != 2 or set(native) != set(windows) or
+                len({n['native_epoch'] for n in native.values()}) != 1):
+            raise ValueError('exact retained-ISO two-stream mapping required')
+        for f in failure_review['local_budget_parts']:
+            n = native.get((f['parent'], f['generation']))
+            if n is None or f['epoch'] != n['rx_epoch']:
+                raise ValueError('R1 RX epoch not owned by archived stream')
+        assessed = 0
+        for sample in timing['rows']:
+            if not sample['phase'] or not sample['valid']:
+                continue
+            key = parent, sample['stream']
+            n, w = native.get(key), windows.get(key)
+            if (n is None or sample['epoch'] != n['native_epoch'] or
+                    not w['request_us'] <= sample['before_us'] <= sample['after_us'] <= w['end_us']):
+                raise ValueError('timing native epoch/time not owned by archived stream')
+            assessed += 1
+            for f in failure_review['local_budget_parts']:
+                if f['parent'] != parent or f['generation'] != sample['stream']:
+                    continue
+                for stage in f['intervals']:
+                    if stage['begin_us'] <= sample['before_us'] and sample['after_us'] <= stage['end_us']:
+                        result['matches'].append(dict(parent=parent, stream=sample['stream'], native_epoch=n['native_epoch'],
+                            rx_epoch=n['rx_epoch'], sequence=sample['sequence'], tag=sample['tag'], function_stage=sample['stage'],
+                            maximum_us=sample['max_us'], before_us=sample['before_us'], after_us=sample['after_us'],
+                            post=f['post'], group=f['group'], host_stage=stage['name'],
+                            host_stage_wall_us=stage['end_us']-stage['begin_us'], target_us=f['target_us'],cutoff_us=f['cutoff_us'],
+                            pure_CPU=False,exclusive_root_cause=False))
+        result.update(observation_pass=True, assessed_live_maxima=assessed, exercised=bool(result['matches']))
+    except (ValueError, TypeError, KeyError) as error:
+        result['error'] = str(error)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('g_selected', type=Path)

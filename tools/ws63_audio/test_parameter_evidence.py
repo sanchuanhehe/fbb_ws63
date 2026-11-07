@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation
+from parameter_evidence import decode_parameters, open_exchange_observation, runtime_exercise_observation, runtime_source_observation, parameter_timing_observation, parameter_failure_joins
 from pcm_profile import expected_wire
 
 
@@ -184,6 +184,50 @@ class ParameterTiming(unittest.TestCase):
                     data.replace(b'phase=1',b'phase=0'),data+b'[AUDIOCTRL] IOB_PARAMETER_TIMING_UNAVAILABLE version=1\n'):
             self.assertFalse(parameter_timing_observation(bad,0)['observation_pass'])
         self.assertFalse(parameter_timing_observation(data,True)['observation_pass'])
+
+
+class FailureEpochJoin(unittest.TestCase):
+    def fixture(self):
+        # Retained native lifecycle, two RX epochs: equal numeric epochs are
+        # deliberately absent so the original accidental join cannot pass.
+        timing = dict(observation_pass=True, generation=91, rows=[dict(phase=1,valid=2,
+            stream=1,epoch=4,before_us=1100,after_us=1200,sequence=2,tag=1,stage=0,max_us=100)])
+        failure = dict(observation_pass=True,owner_semantics_version=2,parent=91,current_stream=2,
+            local_budget_parts=[dict(parent=91,generation=1,epoch=11,post=7,group=9,
+                target_us=1150,cutoff_us=3150,intervals=[dict(name='LLCP',begin_us=1000,end_us=1300)])])
+        cycle = dict(observation_pass=True,wire_checks=dict(one_native_lifecycle=True),
+            records=dict(CYCLE_NATIVE=[dict(parent=91,generation=i,native_epoch=4,rx_epoch=10+i,result=0) for i in (1,2)]),
+            timing=dict(observation_pass=True,version=2,records=dict(CYCLE_TIME=[
+                dict(parent=91,generation=i,request_us=1000*i,end_us=1000*i+900) for i in (1,2)])))
+        return timing,failure,cycle
+
+    def test_retained_old_stream_joins_distinct_epoch_domains(self):
+        result=parameter_failure_joins(*self.fixture())
+        self.assertTrue(result['observation_pass'],result)
+        self.assertTrue(result['exercised'])
+        self.assertEqual((result['matches'][0]['native_epoch'],result['matches'][0]['rx_epoch']),(4,11))
+        self.assertFalse(result['full_acceptance'])
+        self.assertFalse(result['matches'][0]['exclusive_root_cause'])
+
+    def test_ambiguous_owners_or_unvalidated_windows_fail_closed(self):
+        for kind in range(8):
+            t,f,c=self.fixture()
+            if kind==0:f['parent']=92
+            elif kind==1:f['local_budget_parts'][0]['epoch']=4
+            elif kind==2:t['rows'][0]['epoch']=11
+            elif kind==3:c['records']['CYCLE_NATIVE'].append(copy.deepcopy(c['records']['CYCLE_NATIVE'][0]))
+            elif kind==4:c['timing']['records']['CYCLE_TIME'][0]['end_us']=1199
+            elif kind==5:c['wire_checks']['one_native_lifecycle']=False
+            elif kind==6:c['timing']['observation_pass']=False
+            else:c['records']['CYCLE_NATIVE'][1]['native_epoch']=5
+            self.assertFalse(parameter_failure_joins(t,f,c)['observation_pass'],kind)
+
+    def test_no_overlap_is_not_exclusion_of_a_cause(self):
+        t,f,c=self.fixture();f['local_budget_parts'][0]['intervals'][0]['begin_us']=1150
+        result=parameter_failure_joins(t,f,c)
+        self.assertTrue(result['observation_pass'])
+        self.assertFalse(result['exercised'])
+        self.assertEqual(result['matches'],[])
 
 
 if __name__ == '__main__':

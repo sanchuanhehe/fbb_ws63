@@ -1631,3 +1631,9 @@ validate wrapper64/body112/record48/report128B为单函数入口；原selected O
 不包含所有间接labels回调/ROM/IRQ/context，不能当总峰值。Host8KiB不变，尚无新
 硬件水位或观察开销上界。369/370模型、91工具、四SDK及软件3394/3394索引见
  iob-parameter-update.md。坏计时只使证据无效，不可把observed max当WCET/Host承诺。
+
+2026-11-07 8d9b1628参数计时候选两映射正常OPEN/两有限源/STOP/RELEASE，四端
+实际峰3508/3492/3828/3448B，size8192/overflow0。只限被测阶段，非异常/加密负面/
+间接回调/ROM/IRQ全界。无新增任务或扩栈。退休打印可能走现有formatter堆扩展，
+不计作固定记录池内存，也未测其动态峰；console路径与hardware263/263索引见
+host-post-history.md。待补固定报文记录须另计静态账，不与PCM缓存缩减混算。
