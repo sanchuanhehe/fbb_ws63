@@ -2999,3 +2999,17 @@ emptyISO, no newflash/hardwareupdate orRAMpeakclaim. iob-update-owner.md and
 software-evidence-20261108-r1. NextnativeTXtoken +eventboundary application,
 not anotherdiagnostic observerloop. FullM0-M5/AUTO/latency/security/recovery/
 coexistence/longtests remainACTIVE, earlierPCM/zero coverageFAIL unchanged.
+
+2026-11-08 nativeLLCP token/OPEN software: publication stamps gen/scope/procedure/
+serial, exclusive adapter lease distinctfromnativeACK; per-callback snapshot and
+RX-enqueue rejectcandidate (not strong wirecorrelation). Owned send rechecks
+actual Hostdeadline after allocation, frees only unpublishedmsg on failure;
+no SDU/radio-success implication. ProductionG OPEN/T OPENreject uselease, exact
+ACK stamp, normalHost release before construction; unbind/cancel/parent-LM fences.
+409/410 ASan models +107tools; sixSDKs andfour selectedstackaudits exit0. Newtest
+r2 linkfailure retained, r3 fixes hostCMake planner dependency only;311otherSDK
+C/H/componentinputs identical. NativeACK guard actualELFedge, no extraPCMprint/
+credit/poolcount change. Metadata280B for2comparedobjects; staticpath2688B not
+wholepeak. llcp-tx-identity.md / software-evidence-20261108-r1. Next frozenhardware
+SLE/emptyISO plus320PCM roles; native update backend/strongreject adaptation,
+AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.

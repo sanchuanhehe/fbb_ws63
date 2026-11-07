@@ -110,3 +110,9 @@ SDK用各driver-command.json的实际argv换新目录串行重现（sle-control.
 预算，完成正常约定生效。不能收到0x26就调用init_sed或重新发0x22替代更新。两板真
 切换、PCM在途与时间轴、反向切换、STOP/断链/超时、安全和回退尚未验证。原M0～M5、
 低时延/业务AUTO、安全恢复与长测目标继续ACTIVE；本软件层不是这些目标的完成替代。
+
+
+2026-11-08原生token接续：ws63_native_llcp新增publication-owned token/租约及callback
+快照，正常OPEN已接入，详llcp-tx-identity.md。peer reject只有RX时的候选关联，不能
+冒充本owner的精确REJECT token；实际更新的拒绝适配和原子生效后端仍未完成。软件
+模型/构建不当作两板0x25/26或业务AUTO。旧失败与整体goal ACTIVE保持。

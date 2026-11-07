@@ -4479,3 +4479,24 @@ Standard IOB update-owner software and pinned native reference
   no device access, flashing or reset. SDK recipe remains sle-control.json
   iso_lifecycle; unreferenced ownerGC does not enable0x25/26. See
   docs/ws63_audio/iob-update-owner.md for source/ABI/tests and remaining work.
+
+
+Native LLCP TX identity and OPEN control ownership
+  ws63_native_llcp_send_owned/reject_owned capture generation/scope/procedure/
+  serial only at actual native FSM publication. Deadline checks gate Host
+  publication, not radio completion. release_owned is separate from TXquiet.
+  delivery is a callback-only copied snapshot; a peer reject/unknown is at most
+  an RX-enqueue candidate, never an invented exact on-wire transaction token.
+  Production OPEN uses the lease and ACK stamp, with no standard payload,
+  media queue/credit count or active PCM log changes. Failed unpublished
+  allocation is returned by the native message-free function. Parent/LM and
+  callback/queue fences remain distinct from ISO/resource/SM retirement.
+  python3 tools/ws63_audio/test_host.py NEW_LLCP_TOKEN --sanitize
+  python3 tools/ws63_audio/test_host.py NEW_LLCP_POOL --sanitize --pool-1440
+  Existing sle-control.json and build_audio/control_campaign reproduce normal
+  role tests. native_llcp_tx_identity_version=1 is a typed paired transport
+  revision independent of PCM START flags, not UPDATE support. Actual build
+  ELF audit requires llcp_event->delivery. See docs/ws63_audio/llcp-tx-identity.md.
+  Tests cover real bridge + modeled devices and real service + stubbed native
+  boundary separately. Dependencies/input/output/device effects remain those
+  of existing build/test/capture/verify tools; no new script or device endpoint.

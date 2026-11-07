@@ -273,6 +273,8 @@ typedef struct {
     uint8_t role,bound,io_registered,busy,working,sent,received,acked;
     uint8_t tx_open,ready,closing,needs_parent_close;
     uint8_t reject_pending,reject_sent,reject_acked;
+    ws63_llcp_tx_token open_control;
+    uint8_t open_control_held;
     uint8_t media_enabled,receiving,transmitting;
     audio_result fault;
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY

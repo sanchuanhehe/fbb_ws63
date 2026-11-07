@@ -951,6 +951,14 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
     osal_printk("[AUDIOCTRL] LLCP_EVENT generation=%u event=%u opcode=%u result=%d irq=%d\r\n",gen,event,opcode,result,osal_in_interrupt());
     if(gen!=generation || osal_in_interrupt()) { fail("llcp_context",event);return; }
     if(event==WS63_LLCP_FAULT && result==AUDIO_E_STATE && stage>=9) return;
+    if(event==WS63_LLCP_TX_ACK) {
+        ws63_llcp_delivery delivery;
+        audio_result identity=ws63_native_llcp_delivery(native_acb,gen,&delivery);
+        if(identity!=AUDIO_OK || delivery.opcode!=opcode || delivery.token.generation!=gen ||
+           !delivery.token.serial || delivery.association!=WS63_LLCP_ASSOC_NATIVE_ACK) {
+            fail("llcp_ack_identity",(unsigned)(identity==AUDIO_OK?AUDIO_E_DATA:identity));return;
+        }
+    }
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
     audio_result r=audio_service_session_channel_event(gen,event,opcode,value,result);
     if(r!=AUDIO_OK)fail("service_channel_event",(unsigned)r);

@@ -23,6 +23,11 @@ static unsigned sends,opens,closes,tx_opens,tx_closes,delivered,rejects;
 static audio_result send_result,tx_result,reject_result;
 static ws63_iob_parent parent;
 static audio_iob_wire sent;
+static ws63_llcp_tx_token model_control_token;
+static uint32_t model_control_serial;
+static uint16_t model_control_opcode;
+static unsigned model_control_held,model_control_acked,model_delivery_mismatch;
+static audio_result model_release_result;
 static ws63_native_rx_callback native_rx;
 static void *native_user;
 static uint32_t rx_epoch,tx_ticket;
@@ -117,6 +122,41 @@ audio_result ws63_native_llcp_send(uint16_t a,uint16_t op,const audio_iob_wire *
 { assert(!a && op==AUDIO_IOB_ESTABLISH);if(send_result)return send_result;++sends;sent=*w;return AUDIO_OK; }
 audio_result ws63_native_llcp_reject(uint16_t a,uint16_t op,uint8_t reason)
 { assert(!a && op==AUDIO_IOB_ESTABLISH && reason==14);if(reject_result)return reject_result;++rejects;return AUDIO_OK; }
+#endif
+audio_result ws63_native_llcp_send_owned(uint16_t acb,uint32_t gen,uint32_t scope,uint32_t procedure,
+    uint16_t opcode,const audio_iob_wire *w,uint64_t deadline,ws63_llcp_tx_token *out)
+{
+    assert(!model_control_held && gen && scope && procedure && deadline>now);
+    audio_result r=ws63_native_llcp_send(acb,opcode,w);if(r!=AUDIO_OK)return r;
+    *out=model_control_token=(ws63_llcp_tx_token){gen,scope,procedure,++model_control_serial};
+    model_control_opcode=opcode;model_control_held=1;model_control_acked=0;return AUDIO_OK;
+}
+audio_result ws63_native_llcp_reject_owned(uint16_t acb,uint32_t gen,uint32_t scope,uint32_t procedure,
+    uint16_t opcode,uint8_t reason,uint64_t deadline,ws63_llcp_tx_token *out)
+{
+    assert(!model_control_held && gen && scope && procedure && deadline>now);
+    audio_result r=ws63_native_llcp_reject(acb,opcode,reason);if(r!=AUDIO_OK)return r;
+    *out=model_control_token=(ws63_llcp_tx_token){gen,scope,procedure,++model_control_serial};
+    model_control_opcode=3;model_control_held=1;model_control_acked=0;return AUDIO_OK;
+}
+audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_token *token)
+{
+    assert(!acb && !irq && tid==15 && token);
+    if(model_release_result)return model_release_result;
+    if(!model_control_held || memcmp(token,&model_control_token,sizeof(*token)))return AUDIO_E_STALE;
+    if(parent_alive && !model_control_acked)return AUDIO_E_BUSY;
+    model_control_held=0;return AUDIO_OK;
+}
+audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t gen,ws63_llcp_delivery *out)
+{
+    assert(!acb && !irq && tid==15 && model_control_held && gen==model_control_token.generation);
+    *out=(ws63_llcp_delivery){.token=model_control_token,.opcode=model_control_opcode,
+        .association=WS63_LLCP_ASSOC_NATIVE_ACK,.owned=1};
+    out->token.serial+=model_delivery_mismatch;model_control_acked=1;return AUDIO_OK;
+}
+#ifndef WS63_TEST_CUSTOM_LLCP_QUIESCENT
+audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t gen)
+{ assert(!acb && gen && !irq && tid==15);return parent_alive?AUDIO_E_BUSY:AUDIO_OK; }
 #endif
 audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,ws63_native_iob_start_plan *out)
 {
@@ -241,6 +281,8 @@ static void sent_pcm(void *u,audio_stream_handle h,uint32_t ticket,audio_result 
 static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_t gen)
 {
     memset(s,0,sizeof(*s));memset(o,0,sizeof(*o));observed=retired=tx_live=0;parent_alive=1;
+    model_control_token=(ws63_llcp_tx_token){0};model_control_serial=model_control_held=model_control_acked=model_delivery_mismatch=0;
+    model_release_result=AUDIO_OK;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;

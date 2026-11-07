@@ -1108,3 +1108,9 @@ UNCONFIRMED及原FAIL分别保留，详timed-restart.md与start-commit-hardware-
 
 未把Hi3322完成位、计时单位、内部偏移或静态成功路径直接套到WS63。当前本机
 set_param空返回与update_sed初始化写入来自pinned WS63实际对象，详iob-update-owner.md。
+
+
+2026-11-08 WS63本机接续：nativeLLCP token在原FSM publication保存，ACK派发复制原值，
+控制租约释放与TX quiescent分开；不把Hi3322 HCI completed-packet语义套给WS63控制
+报文或IOB SDU。peer拒绝因标准报文无本地事务号只记候选，保持未知。实现/主机409/410
+模型/实际ELF调用边见llcp-tx-identity.md；两板0x25/26/原生安装/安全连续性仍未证明。

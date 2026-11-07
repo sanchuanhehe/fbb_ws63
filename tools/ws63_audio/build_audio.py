@@ -21,7 +21,7 @@ from rx_event_evidence import linked_rx_events,linked_rx_copy
 from pcm_profile import EVENT_PROFILES,service_timing_policy,service_duration_ms
 
 
-def audit_host_link(nm, disassembly):
+def audit_host_link(nm, disassembly,control=False):
     """Check final call sites too: strong symbol presence alone is insufficient."""
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -43,6 +43,7 @@ def audit_host_link(nm, disassembly):
         'info_request_validated':'<__wrap_ssaps_exchange_info_req_handle>' in body('ssap_recv_data_ind_cbk'),
         'info_response_validated':'<__wrap_ssapc_exchange_info_rsp_handle>' in body('ssap_recv_data_ind_cbk'),
     }
+    if control:checks['llcp_callback_checks_native_ack_identity']='<ws63_native_llcp_delivery>' in body('llcp_event')
     def address(name):
         return next(l.split()[0] for l in nm.splitlines() if l.endswith(' '+name))
     fsm_post='__wrap_fsm_event_func_external' if ' __wrap_fsm_event_func_external' in nm else 'fsm_event_func_external'
@@ -1375,7 +1376,7 @@ def main():
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if not a.repair_probe:
-        (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly),indent=2)+'\n')
+        (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
@@ -1434,6 +1435,7 @@ def main():
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'pcm_zero_trace_version':int(a.pcm_zero_trace),
+        'native_llcp_tx_identity_version':int(bool(a.control_node)),
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

@@ -15,6 +15,15 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_native_control_identity_is_not_a_pcm_start_feature(self):
+        from pcm_profile import coordinator_revisions
+        old=dict(pcm_session_audit=False)
+        new=dict(old,native_llcp_tx_identity_version=1)
+        self.assertEqual(campaign_profile({'a':new,'b':dict(new)}),(10000,320,False))
+        self.assertEqual(coordinator_revisions(new)['native_llcp_tx_identity_version'],1)
+        for bad in (True,False,2,'1',None,0):
+            with self.assertRaises(ValueError):campaign_profile({'a':new,'b':dict(new,native_llcp_tx_identity_version=bad)})
+
     def test_cold_control_requires_explicit_timed_fixture_before_output(self):
         import subprocess
         from pathlib import Path

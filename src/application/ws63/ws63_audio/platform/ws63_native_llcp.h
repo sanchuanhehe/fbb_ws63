@@ -20,13 +20,40 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     ws63_llcp_callback callback,void *user,uint16_t *acb,uint8_t *role);
 audio_result ws63_native_llcp_send(uint16_t acb,uint16_t opcode,const audio_iob_wire *value);
 audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request_opcode,uint8_t reason);
+/* Local sideband only; never appended to standard LLCP bytes. serial is
+ * assigned only on actual native publication. Legacy sends have scope/procedure0.
+ * Owned sends retain an exclusive lease until release, independently of ACK.
+ * scope/procedure must advance lexicographically on this parent; failed sends
+ * do not consume them. scope is the caller's real ISO incarnation, not a tag. */
+typedef struct { uint32_t generation,scope,procedure,serial; } ws63_llcp_tx_token;
+enum { WS63_LLCP_ASSOC_NONE,WS63_LLCP_ASSOC_NATIVE_ACK,WS63_LLCP_ASSOC_REJECT_CANDIDATE };
+typedef struct {
+    ws63_llcp_tx_token token;
+    uint16_t opcode;
+    uint8_t association,owned;
+} ws63_llcp_delivery;
+audio_result ws63_native_llcp_send_owned(uint16_t acb,uint32_t generation,uint32_t scope,
+    uint32_t procedure,uint16_t opcode,const audio_iob_wire *,uint64_t deadline_us,ws63_llcp_tx_token *);
+audio_result ws63_native_llcp_reject_owned(uint16_t acb,uint32_t generation,uint32_t scope,
+    uint32_t procedure,uint16_t request_opcode,uint8_t reason,uint64_t deadline_us,ws63_llcp_tx_token *);
+/* Same owning task, outside callback. Requires no pending/undelivered ACK,
+ * queued ingress or current callback; dead parent also needs event/LM absence.
+ * Only releases this control lease, NOT ISO resources, timers or media. */
+audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_token *);
+/* Borrowed callback occurrence snapshot copied to caller. Only inside that
+ * binding's callback. ACK token comes from publication/actual ACK, never the
+ * current application sequence. Reject candidate was copied at native RX
+ * enqueue: opcode-only wire cannot prove cross-procedure response identity.
+ * Missing/weak candidate must not be turned into an exact reject token. */
+audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t generation,ws63_llcp_delivery *);
 /* Close cancels queued ingress, prevents new submissions; BUSY until outstanding
  * native TX ACK or parent destruction. No forced release of Controller-owned TX.
  * Reentrant close is asynchronous: BUSY while poll callback is active. */
 audio_result ws63_native_llcp_close(uint16_t acb);
 /* Owning task, same live binding/generation. No pending or unconsumed control
  * TX ACK; dead bindings additionally require native event AND LM absence.
- * Does not prove response acceptance, ISO retirement or parent disconnection. */
+ * Does not release an owned lease or prove response acceptance, ISO retirement
+ * or parent disconnection. */
 audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation);
 audio_result ws63_native_llcp_poll(void);
 void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
