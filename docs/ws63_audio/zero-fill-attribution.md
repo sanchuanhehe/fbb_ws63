@@ -114,3 +114,10 @@ receive_cache及timed_restart解析已支持1/2。修正为精确整数1/2，并
 字符串、0/3；不改固件、准入、缓存或credit。这是工具兼容遗漏，不是PCM硬件FAIL。
 原zero-trace-hardware-sequence-20261107-r1.json、driver及flash日志保留。续测复用
 首轮已安装的相同哈希zero60镜像，采用新采集名，不重复烧录掩盖原失败。
+
+首轮60ms完整采集已结束，正常lifecycle/参数/缓存和资源观察均完整。独立zero工具
+原FAIL为CYCLE_RX读取错误层级；真实契约在timing.records，测试stub误放records。
+修正读取位置和stub，补错误层级反例；同一UART另存zero-independent-r2.json，原
+zero-independent.json和control-result FAIL均保留。19次补零均有完整记录且无溢出，
+其中1次有精确Host准入拒收证据；其余18次仍无独占原因证明。两次可匹配对端失败
+窗口只作为候选，不当作空口缺失；未改门槛/载荷或固件让结果通过。

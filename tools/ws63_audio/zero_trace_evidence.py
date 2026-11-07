@@ -69,7 +69,7 @@ def board(data,m):
         child=cycle['child_install']['records']['child']
         if child['generation']!=parent or any(a['parent']!=parent or a['native_epoch']!=child['epoch'] for a in archive.values()):
             raise ValueError('local native epoch/child installation mismatch')
-        counts={r['generation']:r['zero'] for r in cycle['records']['CYCLE_RX']}
+        counts={r['generation']:r['zero'] for r in cycle['timing']['records']['CYCLE_RX']}
         failure=review(data,m,parent)
         if not failure['observation_pass']:raise ValueError('owned R1 review required')
         h=_row(data,'ZERO_SCOPE','version parent seen records overflow invalid saturated history_overwrites capacity history_capacity match_window_us retired irq','PCM')

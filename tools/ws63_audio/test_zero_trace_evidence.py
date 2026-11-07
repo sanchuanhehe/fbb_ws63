@@ -17,9 +17,9 @@ def fixture():
         native_epoch=4,rx_epoch=3,enqueue_before_us=800,enqueue_after_us=801,dequeued_us=900,
         target_us=950,host_us=960,push_result=-8,formal_seen=0,formal_us=0,late_seen=0,late_us=0,irq=0)
     cycle=dict(observation_pass=True,child_install=dict(observation_pass=True,records=dict(child=dict(generation=91,epoch=4,iob=3))),
-        timing=dict(records=dict(CYCLE_TIME=[dict(parent=91,generation=11),dict(parent=91,generation=12)])),
-        records=dict(CYCLE_NATIVE=[dict(parent=91,generation=11,native_epoch=4,rx_epoch=3),dict(parent=91,generation=12,native_epoch=4,rx_epoch=5)],
-            CYCLE_RX=[dict(generation=11,zero=1),dict(generation=12,zero=0)]))
+        timing=dict(records=dict(CYCLE_TIME=[dict(parent=91,generation=11),dict(parent=91,generation=12)],
+            CYCLE_RX=[dict(generation=11,zero=1),dict(generation=12,zero=0)])),
+        records=dict(CYCLE_NATIVE=[dict(parent=91,generation=11,native_epoch=4,rx_epoch=3),dict(parent=91,generation=12,native_epoch=4,rx_epoch=5)]))
     failures=[dict(parent=91,kind=1,generation=11,epoch=3,group=7,due_us=950,observed_us=955)]
     return m,z,e,cycle,failures
 
@@ -48,6 +48,10 @@ class ZeroEvidence(unittest.TestCase):
     def test_current_cold2_retired_report_is_supported(self):
         case=fixture();case[0]["pcm_cold_control_version"]=2
         x=self.observe(case);self.assertTrue(x["observation_pass"],x)
+
+    def test_native_records_do_not_substitute_for_cycle_timing_zero_counts(self):
+        case=fixture();case[3]['records']['CYCLE_RX']=case[3]['timing']['records'].pop('CYCLE_RX')
+        self.assertFalse(self.observe(case)['observation_pass'])
 
     def test_counts_or_nearby_wrong_frame_do_not_replace_exact_witness(self):
         for key,value in (('parent',92),('generation',12),('epoch',4),('group',8),('due_us',951),('kind',2)):
