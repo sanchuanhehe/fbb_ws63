@@ -2911,3 +2911,12 @@ currententry,584..1087us afterentry; priorHostexit2270..3504us afterpublication.
 No continuousCPU/wake/postattribution claim; raw enqueue_end0 remains unknown.
 99tools pass, fourpair replay25/25, original395index unchanged. Active447218f8
 RX-entry matrix unaffected; retain unknown priorstage/IRQ/preemption/coalescing.
+
+N3trial7 (entryON,G301/T305) failedOPEN beforePCM; original8trialdriver stoppedexit1.
+T305 preconstructOKref123 fine45 -> publicationguard ref124 fine44 (samecoarse52481),
+STALE-7 stage2 unpublished; cryptoidentityalreadyconsumed, no unsafe retry. G parentlost.
+Bothentryruns0, PCMsubmitted/received/nativeRX0. Faultresourceledger0/publiccredit2,
+parked, automaticreconnectnot_started; normaldualstreamobserverFAIL retained, notnormalPASS.
+Failure59/59frozen before any laterreset. Separatelast-control sequence performs only
+unattempted8thOFF/G301 after faultreview; never overwrites/retriesfailedON. Candidate
+remainsdefaultOFF. Do not relax reference/crypto guards or mix this failure into RF loss.

@@ -429,3 +429,36 @@ Host已先进入再被RX中断时可出现负值，不把符号截成0或改变�
 未知completion测试。四对N2 UART重新计算均通过，原有395索引和旧JSON未改；新结果
 artifacts/ws63-audio/rx-post-context-evidence-20261107-r1/index.json25/25。当前入口
 隔离实验继续使用冻结447218f8固件，不因此重启或换包；实际效果待完整矩阵报告。
+
+## N3第七轮：OPEN发布前STALE，保留失败并停止矩阵
+
+447218f8冻结候选按OFF/ON及反序、两物理G/T计划八轮。前六轮正常完成；第七轮
+control-rx-entry-e1-g301-20261107-r2（入口ON，G301/T305）未启动PCM。原脚本已在60s
+采集结束后退出1，不执行第八轮；正常双流观察器失败及其原始AssertionError均保留，
+不能把缺少双流记录解释成零丢包或把故障退休代替正常通过。
+
+同板直接证据：T305的OPEN_PREFLIGHT result0；PRECONSTRUCT_REFERENCE result0，
+expected/current reference123、投影coarse52481/fine45。随后PUBLICATION_GUARD stage2
+在published0时发现current_ref124，projected coarse仍52481而fine44，返回STALE(-7)，
+final_reason4。CHANNEL_BUILD安装1、scheduled0、retained_at_return0、crypto_consumed1。
+本机guard要求投影完全一致，且该key/IV identity已消费，原native_channel拒绝本地
+同身份重装并进入父连接关闭；本轮未删除或放宽该保护。不是空口缺帧、Host准入丢弃
+或2ms门槛问题。G301随后收到父链断开event3/result-3，native START记录security-9；
+只比较各板本地事件顺序，不相减未校准的两板时钟确定精确先后。
+
+两端RX_ENTRY_SCOPE runs0，checks/gated分别G34、T30；错误/饱和0。原生RX描述符0、
+公开submitted/received0，证明本轮没有执行早期原生poll或PCM数据；但不能据此完全
+排除新增门控调用/代码布局的时序扰动，也不能把1us变化未经验证容忍掉后称修复。
+
+两端SERVICE_CHANNEL_FAULT_RETIRED记录native/TX/RX/associated/queued/inflight/
+rx_used/TXPD/buffers/tx_queued/tx_inflight/tx_done均0，parent_alive0、owner_fault0；
+REARM_RETIRED公开池0、credit2、state=parked。T native_retired0表示未拥有已调度ISO，
+不是强行改成成功；其TX_LEDGER valid0/free0是未初始化，不能称两个原生credit已收回。
+G native_retired1。正常Host栈采样3224/8192、overflow0；不推广成完整异常峰值上界。
+自动重连记录reconnect=not_started，仍是未完成项，不能以复位恢复替代自动恢复验收。
+
+先封存失败artifacts/ws63-audio/rx-entry-open-failure-20261107-r1/index.json59/59，
+含原UART/selected、烧录哈希、原驱动退出与状态、失败观察器输出及独立故障账目。
+原固件和门槛不改。确认日志故障退休后另用独立last-control sequence只执行尚未运行
+的第八个OFF/G301对照，不重试覆盖第七轮。该延续结果与主矩阵分账后再汇总，当前
+尚未完成；入口ON不提升为基线，M0～M5/自动恢复/安全/普通SLE/长测保持未完成。
