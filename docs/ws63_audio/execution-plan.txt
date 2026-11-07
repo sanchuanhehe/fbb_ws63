@@ -2664,3 +2664,12 @@ ON6项选定loop/primitive实际ELF审计通过；SRAM仍160252/RW160224B，代�
 OPEN2752、helper16B非全峰值。详core-idle-scan.md及软件索引；尚未烧录ON，下一按
 两角色ON/OFF/ON独立比较正常资源/正式PCM/迟到/原生错和IRQ相关影响，不以操作次数
 代替µs或H/WCET。正常更新/planner、安全恢复SLE/长测及原M0～M5继续ACTIVE。
+
+当前fa基线的标签候选两SDK已串行准备：只比OFF增加--iob-parameters，未烧录/混入
+正在运行的core-scan比较。296份C/H/CMake同源；SRAM162372/RW162344、+2120B在session，
+OPEN2752非峰值。公共JSON参数配方与六个实际argv核对一致，入Git重现；详
+configs/README及iob-parameter-update.md。真实service运行期反例同时证明：OPEN后
+收到REQ虽进入active，normal ready poll不推进/不响应，且期限沿用旧work字段。旧core
+标签重放模型本身通过，不等于service运行期完整。保留RED exit8，后续必须补独立
+过程/期限/完成/STOP安全取消及正常0x25/26，不以拒绝所有运行期请求替代完整协议。
+此次只有PC构建/只读库对象复核和主机反例，无新标签硬件成功；M0～M5/AUTO仍ACTIVE。

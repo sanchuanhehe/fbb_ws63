@@ -141,3 +141,62 @@ credit、60ms缓存或2ms交付门槛。参数接受不等于ISO更新，更不�
 此里程碑只有软件/构建/静态证据，没有新的硬件、交付率、时延、安全、恢复或SLE结论。
 在其安全提交边界接续“周期交付、Host调度与播放预算”首个时间合同/原因分类里程碑，
 保留现有丢弃策略；随后再独立处理播放时间轴、实测调度优化及planner正常更新。
+
+## 2026-11-07 复用当前PCM基线准备标签候选，并保留运行期反例
+
+源码内容fa351dcf，core-scan交替实验继续运行，未修改其镜像、工具或设备操作序列。
+两个`build-labels-current-node{1,2}-20261107-r1`在PC上串行构建完成，只在对应
+core-scan OFF r2的完整参数后增加`--iob-parameters`；CORE_SCAN仍0，其他格式/无线/
+安全/时间/观测设置相同。此处没有新烧录、标签空口成功或ISO更新结论。
+
+- node1 signed SHA256：028c31e63fa06d61de3693d5df546e5a1982d4f088ae0c20bfd9c8f50f9ee28e。
+- node2 signed SHA256：81d24c6c49f124209685641db71938812746e93f4f507bd60b62537fe83123f4。
+- 组件SRAM输入162372B/RW162344B，较当前OFF增加2120B，map对象差额全部归入
+  audio_service_session，包含标签状态及preview工作区；无新PCM池/任务。代码/RO为
+  230260/230398B，较各自OFF增加3831B。不是全机内存、动态峰值或Controller EM。
+- 所选OPEN2752B，labels request112/event128/poll96B等单函数预约分别记录；不机械
+  相加为峰值。后端间接、厂商分发、ROM/IRQ仍未知，需后续实际8KiB栈阶段水位。
+- 两SDK296份C/H/CMake与fa351dcf、当前355/356模型快照相同，复用其中已有
+  iob_label_control_ownership/service_open_parameter_exchange模型；未重新运行同一模型，
+  也不将其解释为本机安全/无线通过。实际最小事务还须核对两端52B REQ/RSP、actual
+  计数和receiver_order、各自真实TX_ACK/quiet后accepted，以及OPEN完成的先后关系。
+
+已将公共构建参数与baseline/core_scan/labels三个独立选择保存到Git内
+`tools/ws63_audio/configs/pcm-secure1440-timed.json`及同目录README。与六个真实SDK
+构建argv逐项相等；这些构建早于该配置文件，不能声称当时已从文件读取。配置仅用于
+重现隔离候选，不声明1440B/10ms或任意组合为正式支持，不替代原320B/10ms、640B/20ms。
+
+### 实际查到的运行期所有者缺口
+
+源码`ws63_service_channel_event()`会把0x23/24送入唯一labels owner；但正常
+`audio_iob_labels_poll()`只在OPEN的`parameter_gate()`和retire中被调用。OPEN成功后
+的ready/START/STOP路径没有独立的参数过程推进，而收到新REQ仍可能令parameters.active1。
+此外入口提供的deadline来自共享work.deadline_us，而非新运行期过程自己的期限：
+旧期限过期会使新过程错误失败，旧期限尚在时则可能接受后长期不响应。
+
+`labels-runtime-red-20261107-r1`使用当前真实service源码、既有native stubs、ASan+UBSan：
+先跑全部旧parameter模型并完成T角色正常OPEN/REQ/RSP/ACK；再在同一有效期限内送入
+完全相同tag/内容的REQ。事件返回OK且owner active1，正常poll仍ready/OK，却没有新RSP。
+要求“已接受的peer过程有响应和所有者推进”的反例按预期CTest exit8失败。它是主机
+服务集成反例，不是已发生的无线故障，也不是原core labels模块不支持重复（其自身
+exchange模型能完成重复重放）。原测试、源快照及失败输出均保存，未放宽判据。
+
+所以本次准备的镜像只用于已有OPEN内最小标签事务，不代表运行期参数面完整。后续
+修复需要真正独立的有界参数过程、原始绝对期限、结果/ACK/quiet分离及代次隔离，
+正常work推进已接受的运行期请求；STOP/关闭先禁止新过程并取消，已发布资源仍等安全
+退休。不能仅拒绝所有运行期请求便宣称协议面完成，也不能把poll返回OK当标签完成。
+修复后加入正式集成反例及连续PCM期间标签交互，再接0x25/26与生效边界。
+
+### 原生更新不能由函数名推断
+
+复用既有ABI提取并核对当前libbgtp.a SHA256仍为
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f；当前ar对象逐字节等于
+abi-secure-rx-layout-20261103-r1/evt_task_gle_iob.c.obj，对象SHA256为
+4413bd86cd9c39787c6ba05368730e9093ae1fbb49d9307f616e7ea28f9fef6a。
+该对象中update_sed由init_sed+0xc8调用，正文写默认SED字段/清部分字段并调用config_map；
+此前PHY/map wrappers已另有审计。这没有证明运行中完整的参数、时间轴、nonce/计数及
+在途资源原子切换ABI，不能直接在收到0x26时调用初始化路径代替真实更新。
+
+构建、命令、source/ELF/map/固件、当前库对象匹配、运行期反例及参数配方核对将冻结于
+labels-current-evidence-20261107-r1，提交收据关联本说明/配置版本。硬件core-scan实验
+仍按原ON/OFF/ON顺序完成；未将新标签候选混入对照。完整goal和M0～M5继续ACTIVE。

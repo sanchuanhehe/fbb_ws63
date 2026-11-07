@@ -1,0 +1,28 @@
+# 可复现的隔离构建参数
+
+`pcm-secure1440-timed.json`复用公开`build_audio.py`，集中保存已构建的共同参数及
+baseline/core_scan/labels三个独立选择。它是实验配置，不是支持能力声明；包括48kHz、
+LE24单声道1440B/10ms、60ms接收缓存、两次名义3000ms源及本地观测。声明H3000/E0不
+等于已证明的Host/物理时钟上界。原320B/10ms和640B/20ms仍按工程主线保留。
+
+依赖Python3和现有SDK/交叉工具链。在仓库根目录运行，换用未使用的输出名和节点：
+
+```sh
+python3 - <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+p = json.loads(Path('tools/ws63_audio/configs/pcm-secure1440-timed.json').read_text())
+subprocess.run([sys.executable, 'tools/ws63_audio/build_audio.py',
+                'NEW_LABELS_NODE1', '--control-node', '1',
+                *p['arguments'], *p['variants']['labels']], check=True)
+PY
+```
+
+节点2将名称及`--control-node`改为2；两个SDK串行构建。`baseline`不附加新功能，
+`core_scan`只启用默认关闭的空槽候选，`labels`只启用0x23/0x24参数标签交互，
+两者分别验证，不把任意组合视为已测试。该参数清单已与fa351dcf下六个实际构建的
+完整参数逐项比对；这些既有构建先于配置文件，不能声称当时已从该文件读取。
+
+配置本身只保存参数；上述命令仅构建并输出artifacts内的源码快照、ELF/map/bin/
+签名包/清单，不烧录、不复位、不改变设备。设备操作仍由已有serial_flash及
+control_campaign单独执行。详docs/ws63_audio/core-idle-scan.md及iob-parameter-update.md。
