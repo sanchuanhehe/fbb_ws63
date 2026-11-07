@@ -336,3 +336,14 @@ artifacts/ws63-audio/next-cache-phase-software-evidence-20261107-r1/index.json25
 在静止边界安排有限同相位观测OFF/ON与60/20交替、角色交换，分别改变单因素，不能
 将底层字段审计变成梯度长期前置，也不把20ms缓存等同20ms端到端。旧60/40/30、
 320B和r40等对照、原失败及新版最终低时延/M0～M5目标不变。
+
+
+60/20同源码对照补证（8cf07b9f）：另构建cache60两端，303C/H/CMake与cache20、Git8cf
+及既有404/405模型一致（模型复用），三类镜像均与旧7a/cache60逐字节同，签名仍
+725848dde25667cc579d91fead761adb2004a0d06c648f6e06c8736af0cbd7f7／
+82c1cf0e730e1d1f047f39d4c233155c7055cbdf7784fbb1b53e995081d60f6e。
+两SDK/静态审计exit0，SRAM164420/RW164392、代码RO235480/235618、OPEN2736均同旧对照。
+证据cache20-control-software-evidence-20261107-r1/index.json1209/1209，包含实际命令、
+源码/ELF/审计及与旧镜像哈希对照。新的60/20梯度可复用同源码控制构建，不把N2
+元数据或诊断相位混作缓存因素。12轮phase实验已正常结束，结果见admission-phase-
+root-cause.md；20ms硬件尚待启动，N2与底层位审计不作为梯度长期前置。

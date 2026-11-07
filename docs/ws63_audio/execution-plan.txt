@@ -2848,3 +2848,14 @@ phase750-rx-chain(two nodes, only observer on at existing750ms). FourSDK/stack e
 303C inputs inherit404/405sanitized models, not rerun; software index2534/2534.
 No new flash/20ms/observerON hardware claim. CurrentN1phase matrix proceeds unchanged.
 Next boundedOFF/ON and60/20 alternation/roles; coreM0-M5/AUTO/security/recovery/SLE remain.
+
+N1 hardware matrix COMPLETE as a bounded observation, fullquality still FAIL:
+12runs forward/reverse250/500/750, exchanged physicalG/T; actualsources2.988702-3.039522s,
+60s only capture. 9admission drops allG move to333-394/573-604/802-843ms local-source phase;
+stronger control association, no native-entry witness/cause proof. Formal14290/sink14072,
+761cutoff misses/73zero/218STOPafter/0playexpiry; content/dup0. NativeTX14445UNCONFIRMED
++15publicexpired, credit2/resources0. Unknown50 separate error53, raw masks not named;
+41samples/7same-event candidates, actualchannel unknown; stack3432-4004/8192 not fullbound.
+Hardware878/878,303inputs matchf36; full reports/hashes/drivers in admission-phase doc.
+Next60/20: new same-source60 controls byte-equal old7a tripleimages, twoSDK/stack exit0,
+software1209/1209. Do not block gradient on rawbit/rootcause research; goal remains ACTIVE.
