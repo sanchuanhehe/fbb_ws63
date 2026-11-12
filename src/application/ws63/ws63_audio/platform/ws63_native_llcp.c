@@ -750,6 +750,28 @@ audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,ui
     osal_irq_restore(k);return r;
 }
 
+audio_result ws63_native_llcp_map_retained(uint16_t acb,uint32_t generation,uint32_t revision,
+    ws63_native_map_snapshot *out,audio_map_transition *transition)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !out || (revision && !transition))return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else if(!b->map.revision)r=AUDIO_E_BUSY;
+    else if(!revision)*out=b->map;
+    else {
+        const ws63_native_map_snapshot *m=NULL;const audio_map_transition *t=NULL;
+        for(unsigned i=0;i<b->recent_count;i++)if(b->recent[i].revision==revision)m=&b->recent[i];
+        for(unsigned i=0;i<b->timeline.count;i++)if(b->timeline.entries[i].revision==revision)t=&b->timeline.entries[i];
+        if(!m || !t)r=AUDIO_E_STALE;
+        else if(m->instant!=t->instant || memcmp(m->old_map,t->old_map,10) || memcmp(m->new_map,t->new_map,10))r=AUDIO_E_DATA;
+        else {*out=*m;*transition=*t;}
+    }
+    osal_irq_restore(k);return r;
+}
+
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
 {
     /* Borrowed EM buffer: original RX owner frees its descriptor. Never free

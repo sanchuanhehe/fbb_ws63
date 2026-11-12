@@ -1,6 +1,6 @@
 """Synthetic first8/readback counterexamples; never hardware map validation."""
 import unittest
-from channel_map_evidence import board,pair
+from channel_map_evidence import board,pair,fault_board
 from test_service_channel_evidence import trace
 
 MAP='ffffffffffffffffff0f'
@@ -29,7 +29,58 @@ def evidence(node=1,plan=MAP,live=MAP,revision=2,effective=48000):
 
 def obs(raw):return board(raw,dict(service_channel_audit=True,service_channel_live_map_version=1))
 
+def rejected():
+    """Modeled quiet rejection, not a live first event or an OPEN success."""
+    ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
+    raw='[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED generation=1 epoch=1 fault=-7 native_fault=-7 owner_fault=-7 state=6 native_retired=1 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 rx_used=0 txpd=0 buffers=0 tx_queued=0 tx_inflight=0 tx_done=0 parent_alive=0 irq=0\n'
+    raw+=f'[AUDIOCTRL] CHANNEL_MAP_FAULT {ident} fault=-7 state=6 retired=1 owned=0 phase_result=0 phase_parent=1 starts=0 cancels=0 counter_fault=0 stage=11 error=-7 valid=1 scheduled=0 event=0 local=48821 fine=20 expected=48820 irq=0\n'
+    raw+=f'[AUDIOCTRL] FIRST_MAP_REJECT {ident} observed=1 revision=2 effective=48000 remote=48820 remote_fine=20 ref=3 age=200 selection_only=1 selected={OTHER} irq=0\n'
+    raw+=f'[AUDIOCTRL] CHANNEL_MAP_SCOPE {ident} result=0 events=0 switches=0 fault=-7 startup=0 capacity=8 changes=0 kept=0 change_capacity=8 overflow=0 invalid=0 saturated=0 irq=0\n'
+    raw+=f'[AUDIOCTRL] PLAN_MAP {ident} anchor=48820 group=80 reservation=5750 map={MAP} wire={WIRE} irq=0\n'
+    raw+=f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=1 revision=1 effective=47000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'
+    raw+=f'[AUDIOCTRL] CHANNEL_PARENT_MAP_SCOPE {ident} result=0 latest=2 count=2 truncated=0 irq=0\n'
+    raw+=parent_line(1,1,47000)+parent_line(1,2,48000)
+    return raw.encode()
+
+BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
+
 class Evidence(unittest.TestCase):
+    def test_quiet_fence_diagnostics_never_become_first_live_success(self):
+        raw=rejected();f=fault_board(raw,BINDING)
+        self.assertTrue(f['fault_evidence_complete'],f['checks'])
+        self.assertTrue(f['safe_rejection_observed'] and f['first_map_change_proven'])
+        self.assertFalse(f['full_acceptance'])
+        a=board(raw,BINDING);self.assertFalse(a['observation_complete'])
+        self.assertTrue(a['fault_evidence']['first_map_change_proven'])
+        p=pair(a,board(raw,BINDING));self.assertFalse(p['observation_pass'])
+        self.assertIsNone(p['first_event_live_map_match'])
+        self.assertFalse(fault_board(raw,{})['fault_evidence_complete'])
+
+    def test_fault_scope_retirement_generation_and_bounded_failure(self):
+        good=rejected()
+        for old,new in ((b'parent_alive=0',b'parent_alive=1'),(b'txpd=0',b'txpd=1'),
+            (b'phase_parent=1',b'phase_parent=2'),(b'phase_result=0',b'phase_result=-3'),
+            (b'native_retired=1',b'native_retired=0'),(b'overflow=0',b'overflow=1'),
+            (b'truncated=0',b'truncated=1'),(b'settled=1',b'settled=0'),(b'fault=-7',b'fault=0')):
+            f=fault_board(good.replace(old,new,1),BINDING)
+            self.assertFalse(f['fault_evidence_complete'],(old,f))
+        self.assertFalse(fault_board(good+good,BINDING)['fault_evidence_complete'])
+        missing=good.replace(b'[AUDIOCTRL] FIRST_MAP_REJECT ',b'[AUDIOCTRL] MISSING_MAP_REJECT ')
+        self.assertFalse(fault_board(missing,BINDING)['fault_evidence_complete'])
+        malformed=good.replace(b'observed=1',b'observed=?')
+        self.assertFalse(fault_board(malformed,BINDING)['fault_evidence_complete'])
+
+    def test_reject_not_every_stale_fault_is_a_map_change(self):
+        for old,new in ((b'stage=11',b'stage=1'),(b'starts=0',b'starts=1'),
+            (b'scheduled=0',b'scheduled=1'),(b'observed=1',b'observed=0'),
+            (b'local=48821',b'local=48822'),(b'expected=48820',b'expected=48819')):
+            f=fault_board(rejected().replace(old,new,1),BINDING)
+            self.assertFalse(f['safe_rejection_observed'],old)
+        unchanged=rejected().replace(OTHER.encode(),MAP.encode())
+        f=fault_board(unchanged,BINDING)
+        self.assertTrue(f['safe_rejection_observed']);self.assertFalse(f['first_map_change_proven'])
+        self.assertIn('UNKNOWN',f['classification'])
+
     def test_binding_is_declared_and_matches_actual_first_event(self):
         raw=evidence();ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
         line=f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=2 revision=2 effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'.encode()

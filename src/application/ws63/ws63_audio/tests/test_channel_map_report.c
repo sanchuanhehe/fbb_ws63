@@ -5,14 +5,19 @@
 #include <stdio.h>
 #include <string.h>
 static char output[32768];static size_t used;static int in_irq;static long tid=15;
+static unsigned historical_reads,live_reads;
 int osal_in_interrupt(void){return in_irq;}
 long osal_get_current_tid(void){return tid;}
 audio_result ws63_native_llcp_map_snapshot(uint16_t a,uint32_t g,ws63_native_map_snapshot *m)
-{assert(a==0 && g==9);*m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};return AUDIO_OK;}
+{assert(a==0 && g==9);++live_reads;*m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};return AUDIO_OK;}
 audio_result ws63_native_llcp_map_revision(uint16_t a,uint32_t g,uint32_t rev,ws63_native_map_snapshot *m)
 {assert(rev==1);return ws63_native_llcp_map_snapshot(a,g,m);}
 audio_result ws63_native_llcp_map_transition(uint16_t a,uint32_t g,uint32_t rev,audio_map_transition *t)
 {assert(a==0 && g==9 && rev==1);*t=(audio_map_transition){.revision=1,.instant=900,.approved=1,.settled=1};return AUDIO_OK;}
+audio_result ws63_native_llcp_map_retained(uint16_t a,uint32_t g,uint32_t rev,ws63_native_map_snapshot *m,audio_map_transition *t)
+{assert(!in_irq && tid==15 && a==0 && g==9 && rev<=1);++historical_reads;
+ *m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};
+ if(rev){assert(t);*t=(audio_map_transition){.revision=1,.instant=900,.approved=1,.settled=1};}return AUDIO_OK;}
 int osal_printk(const char *fmt,...)
 {
     assert(!in_irq && tid==15);va_list a;va_start(a,fmt);
@@ -51,5 +56,21 @@ int main(void)
     assert(strstr(output,"local=1000 local_fine=145 begin=999 begin_fine=20") && strstr(output,"selected=03000000000000000000 live=03000000000000000000 irq=0"));
     used=0;output[0]=0;c.build.map_installation=2;
     assert(audio_channel_map_report(&c)==AUDIO_E_STALE && !strstr(output,"FIRST_EVENT_MAP "));
+    used=0;output[0]=0;c.build.map_installation=3;c.state=WS63_CHANNEL_FAULTED;c.fault=AUDIO_E_STALE;
+    ws63_iob_rx_phase_stats p={.generation=9,.start_fault={.stage=WS63_START_FIRST_MAP,
+        .error=AUDIO_E_STALE,.local=1000,.fine=20,.expected=999,.info_valid=1,
+        .first_map_observed_valid=1,.first_map_observed={.revision=2,.instant=950,.remote_begin={999,20}}}};
+    p.start_fault.first_map_observed.sed_map[0]=6;
+    assert(audio_channel_map_report(&c)==AUDIO_E_BUSY && !used);
+    in_irq=1;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_CONTEXT && !used);in_irq=0;
+    tid=99;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_CONTEXT && !used);tid=15;
+    c.owned=1;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_BUSY && !used);c.owned=0;
+    c.native_retired=0;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_BUSY && !used);c.native_retired=1;
+    p.generation=8;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_STALE && !used);p.generation=9;
+    unsigned live_before=live_reads;
+    assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK && historical_reads==2 && live_reads==live_before);
+    assert(strstr(output,"CHANNEL_MAP_FAULT version=1 parent=9 child=7 role=0 handle=1 installation=3 fault=-7"));
+    assert(strstr(output,"FIRST_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=1 revision=2 effective=950"));
+    assert(strstr(output,"selection_only=1 selected=06000000000000000000") && !strstr(output,"SERVICE_CHANNEL_RETIRED "));
     puts("Retired channel map report ownership and actual row serialization: PASS (modeled native getters)");return 0;
 }

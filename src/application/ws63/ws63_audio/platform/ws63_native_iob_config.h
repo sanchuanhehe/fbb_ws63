@@ -174,6 +174,10 @@ typedef struct {
     uint32_t local,expected,previous_local,track_tick;
     uint16_t event,fine,previous_event,previous_fine,track_event,track_fine;
     uint8_t role,have_schedule,step,info_valid;
+    /* Selection at a rejected FIRST_MAP fence, NOT an installed/live SED map.
+     * Copied once under the existing IRQ lock; no fresh lookup or clock read. */
+    uint8_t first_map_observed_valid;
+    ws63_event_map first_map_observed;
 } ws63_iob_start_fault;
 typedef struct {
     uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;

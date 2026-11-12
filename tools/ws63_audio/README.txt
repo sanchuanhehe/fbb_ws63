@@ -4537,3 +4537,16 @@ First-event map binding (same channel-map tools)
   native protocol-map converter, so a T late record before set_map finishes
   cannot authorize installation. Reference-retry counters exclude known map
   barrier rejections. No 500ms/1s settling delay or fixed/all-channel map is used.
+
+Quiet first-map rejection evidence (same channel-map tools)
+  CHANNEL_MAP_FAULT/FIRST_MAP_REJECT are emitted only by the existing serialized
+  media-quiescent fault outlet, after actual resource retirement. The rejected
+  selection is NOT installed/live SED evidence. The retained parent-history API
+  reads metadata only before explicit LLCP close; it never admits a new event.
+  Existing channel_map_evidence.py adds fault_evidence diagnostics, while the
+  original control and successful first/live-map gates remain unchanged. A
+  safely rejected OPEN remains FAIL, with missing first-event evidence UNKNOWN.
+  No new tool/dependency/device operation. Reuse test_host, sle-control.json,
+  build_audio and existing authorized serial_flash/control_campaign. Models/
+  offline tools never operate devices; flash/reset behavior stays explicit.
+  Inputs/outputs, commands and actual scope: docs/ws63_audio/map-fault-retirement.md.

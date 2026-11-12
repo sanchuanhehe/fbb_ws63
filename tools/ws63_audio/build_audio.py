@@ -395,8 +395,12 @@ def audit_service_channel_link(disassembly):
         'configuration_uses_radio_profile':('configure_admit','audio_ws63_pcm_configuration'),
         'open_uses_radio_profile':('admit','audio_ws63_pcm_pair'),
         'peer_uses_radio_profile':('work_open','audio_ws63_pcm_peer_supported'),
-        'retired_map_report_uses_native_status':('audio_channel_map_report','ws63_native_iob_map_status'),
+        'normal_map_report_uses_shared_rows':('audio_channel_map_report','map_report'),
+        'retired_map_report_uses_native_status':('map_report','ws63_native_iob_map_status'),
         'retired_map_report_uses_bounded_rows':('channel_map_row','ws63_native_iob_map_trace_read'),
+        'fault_report_after_media_quiescent':('audio_service_session_media_quiescent','audio_channel_map_fault_report'),
+        'fault_map_report_uses_shared_rows':('audio_channel_map_fault_report','map_report'),
+        'historical_map_report_uses_retained_metadata':('parent_maps','ws63_native_llcp_map_retained'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)

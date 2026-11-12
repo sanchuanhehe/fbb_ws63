@@ -914,12 +914,36 @@ int main(void)
     irq=1;event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STATE);irq=0;
     ws63_iob_parent parent;
     assert(ws63_native_llcp_parent(1,1,&parent)==AUDIO_E_STATE);
+    /* Historical getter must work without dereferencing the destroyed native
+     * objects; it grants no selection/admission rights. Exact outputs and
+     * task/generation gates survive until explicit binding close only. */
+    ws63_native_map_snapshot retained,retained_canary;audio_map_transition historical,historical_canary;
+    memset(&retained_canary,0xa5,sizeof(retained_canary));memset(&historical_canary,0xa5,sizeof(historical_canary));
+    unsigned reads_before=radio_reads;hide_native_peer=1;
+    assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_OK && retained.revision==6);
+    assert(ws63_native_llcp_map_retained(1,1,5,&retained,&historical)==AUDIO_OK && historical.revision==5 &&
+        historical.instant==retained.instant && !memcmp(retained.new_map,historical.new_map,10));
+    retained=retained_canary;historical=historical_canary;
+    /* Prior injected non-monotonic revision6 has no trustworthy timeline
+     * entry. The latest snapshot exists, but it cannot invent that entry. */
+    assert(ws63_native_llcp_map_retained(1,1,6,&retained,&historical)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_map_retained(1,1,1,&retained,&historical)==AUDIO_E_STALE);
+    assert(!memcmp(&retained,&retained_canary,sizeof(retained)) && !memcmp(&historical,&historical_canary,sizeof(historical)));
+    assert(ws63_native_llcp_map_retained(1,2,0,&retained,NULL)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_map_retained(1,1,6,&retained,NULL)==AUDIO_E_ARGUMENT);
+    irq=1;assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_E_CONTEXT);tid=15;
+    assert(radio_reads==reads_before && !memcmp(&retained,&retained_canary,sizeof(retained)));
+    hide_native_peer=0;
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
+    assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_E_STATE);
     assert(ws63_native_llcp_quiescent(1,1)==AUDIO_OK);
     present[0]=1;host[0][1]=0;uint16_t h;uint8_t role;
     assert(ws63_native_llcp_quiescent(1,1)==AUDIO_E_BUSY); /* closed binding alone insufficient */
     assert(ws63_native_llcp_bind_peer(peer[0],1,cb,NULL,&h,&role)==AUDIO_E_STALE);
     bind(0,3);bind(1,4);
+    assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_map_retained(1,3,0,&retained,NULL)==AUDIO_E_BUSY);
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     assert(ws63_native_llcp_controller_clock(2,2,&cc,&cc_trace)==AUDIO_E_STALE);
     assert(ws63_native_llcp_controller_clock(2,4,&cc,&cc_trace)==AUDIO_E_BUSY && cc_trace.reason==WS63_CC_EMPTY &&

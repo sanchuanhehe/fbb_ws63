@@ -1831,6 +1831,15 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
         const ws63_native_iob_build *b=&channel.native.build;
         osal_printk("[AUDIOCTRL] CHANNEL_BUILD_RETIRED generation=%u epoch=%u native_status=%d admission=%d installed=%u scheduled=%u retained_at_return=%u crypto_consumed=%u irq=0\r\n",
             generation,channel.native.epoch,b->native_status,b->admission,b->installed,b->scheduler_called,b->retained,b->crypto_consumed);
+        if(channel.native.native_retired && b->map_installation) {
+            /* Same quiet outlet, before LLCP close can discard its retained
+             * history. Never relabel FAULTED as a normal channel retirement. */
+            memset(&phase,0,sizeof(phase));
+            audio_result pr=ws63_native_iob_rx_phase_read(channel.native.handle,generation,&phase,0,NULL);
+            audio_result mr=audio_channel_map_fault_report(&channel.native,pr,&phase);
+            if(mr!=AUDIO_OK)osal_printk("[AUDIOCTRL] CHANNEL_MAP_FAULT_UNAVAILABLE version=1 parent=%u child=%u result=%d irq=0\r\n",
+                generation,channel.native.epoch,mr);
+        }
 #ifdef WS63_AUDIO_PCM_PSK4M
         phy_report_once();
 #endif

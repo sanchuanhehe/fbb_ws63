@@ -1217,6 +1217,12 @@ void ws63_audio_control_poll(void *unused)
         if(!reported_down) { reported_down=1;(void)ws63_host_stack_checkpoint(8,0); }
 #endif
         audio_service_session_close();
+#if defined(WS63_AUDIO_SERVICE_CHANNEL) && !defined(WS63_AUDIO_PCM_SESSION)
+        /* Empty-ISO uses the same real media retirement evidence as PCM.
+         * Read-only and retryable while BUSY; no detach/rearm, reset, new
+         * generation or successful verdict follows from this observation. */
+        if(stage==99 && !connected)(void)audio_service_session_media_quiescent(generation);
+#endif
     }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION

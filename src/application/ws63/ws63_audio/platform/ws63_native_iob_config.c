@@ -738,7 +738,11 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 if(start.coarse!=first->local_begin.coarse || start.fine_us!=first->local_begin.fine_us ||
                    first->span_us!=(uint32_t)b->config.reservation_ticks*125u+250u)r=AUDIO_E_STALE;
                 else r=ws63_native_llcp_first_map_check(b->config.parent_acb,b->config.generation,first,&map);
-                if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_FIRST_MAP,r,first->local_begin.coarse);
+                if(r!=AUDIO_OK) {
+                    ws63_iob_start_fault *f=&rx_phase[b-slots].stats.start_fault;
+                    if(!f->stage) {f->first_map_observed=map;f->first_map_observed_valid=1;}
+                    start_fault_record(b,info,WS63_START_FIRST_MAP,r,first->local_begin.coarse);
+                }
             }
             volatile uint16_t *s=sed(b->handle);
             if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) {

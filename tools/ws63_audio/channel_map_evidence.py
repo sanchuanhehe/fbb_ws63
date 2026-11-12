@@ -15,6 +15,9 @@ BIND='version parent child role handle installation valid bound_parent acb head 
 PARENT_HEADER='version parent child role handle installation result latest count truncated'.split()
 PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
 IDENTITY='parent child role handle installation'.split()
+FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
+REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
+RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
 
@@ -42,6 +45,61 @@ def _inside(row,instant):
     return start<0<start+row['span']
 
 
+def fault_board(data,expected):
+    """Quiet failure diagnostics only. Never supplies missing first-live proof."""
+    fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
+    rs,rok=_rows(data,'FIRST_MAP_REJECT',REJECT,(('selected',20),))
+    present=bool(fs or rs or b'[AUDIOCTRL] CHANNEL_MAP_FAULT ' in data or b'[AUDIOCTRL] FIRST_MAP_REJECT ' in data)
+    result=dict(present=present,checks={},fault_evidence_complete=False,safe_rejection_observed=False,
+        first_map_change_proven=False,classification='no quiet fault evidence',full_acceptance=False)
+    if not present:return result
+    bs,bok=_rows(data,'FIRST_MAP_BIND',BIND,(('map',20),))
+    ps,pok=_rows(data,'PLAN_MAP',PLAN,(('map',20),('wire',112)))
+    hs,hok=_rows(data,'CHANNEL_MAP_SCOPE',HEADER)
+    ph,phok=_rows(data,'CHANNEL_PARENT_MAP_SCOPE',PARENT_HEADER)
+    pr,prok=_rows(data,'PARENT_MAP_TRANSITION',PARENT_ROW,(('old',20),('new',20)))
+    retired,retok=_rows(data,'SERVICE_CHANNEL_FAULT_RETIRED',RETIRED_FAULT)
+    checks=result['checks']
+    checks['exact_shapes']=bool(fok and rok and bok and pok and hok and phok and prok and retok and
+        len(fs)==len(rs)==len(bs)==len(ps)==len(hs)==len(ph)==len(retired)==1 and
+        b'CHANNEL_MAP_FAULT_UNAVAILABLE ' not in data)
+    result.update(fault=fs[0] if len(fs)==1 else None,rejected_selection=rs[0] if len(rs)==1 else None)
+    if not checks['exact_shapes']:
+        result['classification']='FAIL/UNKNOWN: incomplete quiet fault evidence';return result
+    f,r,b,p,h,history,ret=fs[0],rs[0],bs[0],ps[0],hs[0],ph[0],retired[0]
+    checks['declared_binding']=(type(expected.get('service_channel_map_binding_version')) is int and
+        expected['service_channel_map_binding_version']==1 and expected.get('service_channel_audit') is True and
+        expected.get('service_channel_live_map_version')==1)
+    checks['same_owner']=(f['parent']>0 and f['child']>0 and f['installation']>0 and f['role'] in (0,1) and
+        all(x['version']==1 and all(x[k]==f[k] for k in IDENTITY) for x in [r,b,p,h,history]+pr) and
+        ret['generation']==f['parent']==b['bound_parent']==f['phase_parent'] and ret['epoch']==f['child'])
+    checks['media_retired_task_only']=(ret['_at']<f['_at'] and ret['irq']==f['irq']==0 and
+        ret['state']==f['state']==6 and ret['native_retired']==f['retired']==1 and
+        ret['fault']==f['fault']<0 and ret['native_fault']==f['error']<0 and
+        all(ret[k]==0 for k in 'native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive'.split()) and f['owned']==0)
+    checks['bounded_records']=(h['result']==h['overflow']==h['invalid']==h['saturated']==0 and
+        0<=h['startup']<=8 and 0<=h['kept']==h['changes']<=8 and f['phase_result']==0)
+    checks['retained_parent_history']=(history['result']==history['truncated']==0 and
+        0<history['count']==history['latest']==len(pr)<=4 and
+        [e['revision'] for e in pr]==list(range(1,history['latest']+1)) and
+        all(e['result']==e['failed']==0 and e['approved']==e['settled']==1 for e in pr) and
+        all(a['new']==z['old'] and _delta(z['effective'],a['effective'])>0 for a,z in zip(pr,pr[1:])))
+    checks['original_binding_preserved']=(b['valid']==1 and 0<b['revision']<=b['head'] and
+        b['map']==p['map'] and b['span']==p['reservation']+250 and b['ref']>0 and 0<=b['age']<=100000)
+    result['fault_evidence_complete']=all(checks.values())
+    safe=bool(result['fault_evidence_complete'] and f['stage']==11 and f['error']==-7 and f['valid']==1 and
+        f['scheduled']==f['starts']==f['cancels']==f['counter_fault']==h['events']==h['startup']==0 and
+        h['fault']==-7 and not data.count(b'[AUDIOCTRL] FIRST_EVENT_MAP ') and r['observed']==r['selection_only']==1 and
+        (f['local']-1)&MASK==b['begin']==f['expected'] and f['fine']%125==b['begin_fine'] and
+        0<=r['remote']<=MASK and 0<=r['remote_fine']<125 and r['ref']>0 and 0<=r['age']<=100000)
+    result['safe_rejection_observed']=safe
+    result['first_map_change_proven']=bool(safe and r['revision']>b['head'] and r['selected']!=b['map'] and
+        any(e['revision']==r['revision'] and e['effective']==r['effective'] for e in pr))
+    result['classification']=('first-event selection changed after accepted binding; native program was not entered' if result['first_map_change_proven'] else
+        'quiet fault recorded; root cause still UNKNOWN')
+    return result
+
+
 def board(data,expected):
     hs,hvalid=_rows(data,'CHANNEL_MAP_SCOPE',HEADER)
     plans,pvalid=_rows(data,'PLAN_MAP',PLAN,(('map',20),('wire',112)))
@@ -56,14 +114,16 @@ def board(data,expected):
     binding=expected.get('service_channel_map_binding_version',0)
     first=groups['FIRST_EVENT_MAP'];startup=first+groups['STARTUP_EVENT_MAP'];current=groups['CURRENT_MAP']
     before=groups['BEFORE_TRANSITION_MAP'];changes=groups['TRANSITION_MAP']
-    checks={'declared_observer':type(expected.get('service_channel_live_map_version')) is int and expected['service_channel_live_map_version']==1 and expected.get('service_channel_audit') is True,
+    failure=fault_board(data,expected)
+    checks={'no_fault_retirement':not failure['present'],
+            'declared_observer':type(expected.get('service_channel_live_map_version')) is int and expected['service_channel_live_map_version']==1 and expected.get('service_channel_audit') is True,
             'exact_record_shapes':bool(parse_ok and len(hs)==len(plans)==len(first)==len(current)==len(ph)==1 and
                 not data.count(b'CHANNEL_MAP_UNAVAILABLE ')),
             'bounded_complete_records':False,'same_installation':False,'native_readback':False,
             'event_order':False,'plan_matches_original_ready':False,'retired_task_output':False,
             'changes_accounted':False,'reservation_identity':False,'parent_history_complete_at_retirement':False,'first_map_binding':False}
     result={'checks':checks,'scope':'software-selected and actual event SED readback; not RF/PCM, calibrated time or full timeline proof',
-            'header':hs[0] if len(hs)==1 else None,'plan':plans[0] if len(plans)==1 else None,
+            'fault_evidence':failure,'header':hs[0] if len(hs)==1 else None,'plan':plans[0] if len(plans)==1 else None,
             'first':first[0] if len(first)==1 else None,'startup':startup,'current':current[0] if len(current)==1 else None,
             'before_changes':before,'changes':changes,'binding':bound[0] if len(bound)==1 else None,'parent_history_scope':ph[0] if len(ph)==1 else None,'parent_transitions':pr,'map_transition_overlap':None,'observation_complete':False}
     if not checks['exact_record_shapes']:

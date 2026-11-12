@@ -36,6 +36,13 @@ audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,
  * settled from a nonzero historical late/ACK counter. */
 audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,
     uint32_t revision,audio_map_transition *out);
+/* Task-only historical evidence, retained until the explicit LLCP close.
+ * revision0 reads the latest snapshot; nonzero also requires its exact timeline
+ * entry. Does NOT look up live native/Host objects, select a map or authorize
+ * installation. Safe after parent destruction; owner/generation still apply.
+ * Outputs remain untouched on failure. Never use this as an admission API. */
+audio_result ws63_native_llcp_map_retained(uint16_t acb,uint32_t generation,
+    uint32_t revision,ws63_native_map_snapshot *,audio_map_transition *);
 typedef struct {
     audio_radio_instant remote_begin;
     uint32_t revision,instant,reference_sequence;

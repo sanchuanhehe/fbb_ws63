@@ -394,7 +394,15 @@ static void first_event_fence(void)
         in_irq=1;int result=evt_task_gle_iob_start_cbk(&h,info);in_irq=0;
         ws63_iob_map_status status;ws63_iob_rx_phase_stats stats;
         assert(ws63_native_iob_map_status(h,9,&status)==AUDIO_OK && ws63_native_iob_rx_phase_read(h,9,&stats,0,NULL)==AUDIO_OK);
-        if(bad)assert(result==-1 && !event_starts && !status.events && status.fault && stats.start_fault.stage==WS63_START_FIRST_MAP);
+        if(bad) {
+            assert(result==-1 && !event_starts && !status.events && status.fault && stats.start_fault.stage==WS63_START_FIRST_MAP);
+            assert(stats.start_fault.first_map_observed_valid &&
+                !memcmp(&stats.start_fault.first_map_observed,&selected,sizeof(selected)));
+            ws63_iob_start_fault before=stats.start_fault;selected.revision=99;
+            in_irq=1;assert(evt_task_gle_iob_start_cbk(&h,info)==-1);in_irq=0;
+            assert(ws63_native_iob_rx_phase_read(h,9,&stats,0,NULL)==AUDIO_OK &&
+                !memcmp(&before,&stats.start_fault,sizeof(before))); /* first reject is immutable */
+        }
         else {
             assert(!result && event_starts==1 && status.events==1 && first_checks==1);
             /* Once started, real future updates use the existing per-event

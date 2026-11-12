@@ -14,6 +14,7 @@ int osal_printk(const char *,...);
 /* Report serialization/native rows have their own real implementation test. */
 audio_result audio_channel_map_report(const ws63_native_channel *c)
 { assert(c==&channel.native && !irq && tid==15);return AUDIO_OK; }
+static unsigned fault_map_reports;
 static unsigned transport_calls,source_phase_calls;
 static unsigned radio_reports,radio_delivery_reports,phase_reads,ledger_reports,error_reports;
 static unsigned parent_request_reports,parent_applied_reports;
@@ -21,6 +22,10 @@ static unsigned fault_retirement_reports,native_rx_used;
 static audio_result phase_result=AUDIO_E_STATE;
 static char last_radio[256];
 static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
+audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_result r,const ws63_iob_rx_phase_stats *p)
+{ assert(c==&channel.native && !irq && tid==15 && !parent_alive && !owner.active && !channel.bound);
+  assert(!native_rx_used && !retained_tx_stats.reserved_txpd && !retained_tx_stats.reserved_buffers);
+  assert(r==phase_result && p==&phase);++fault_map_reports;return r; }
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t g)
 { assert(lcid==4 && g && !irq && tid==15);return ssap_quiet; }
 audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t g)
@@ -717,7 +722,9 @@ int main(void)
     /* Channel flags alone cannot authorize rearm if native resources remain.
      * A real fault keeps its state/error after resources finally retire. */
     channel.native.state=WS63_CHANNEL_FAULTED;
+    channel.native.native_retired=1;channel.native.build.map_installation=99;
     unsigned fault_before=fault_retirement_reports;
+    unsigned fault_maps_before=fault_map_reports;
 #define RETAINED(field) do { field=1;assert(audio_service_session_media_quiescent(1)==AUDIO_E_BUSY); \
     assert(fault_retirement_reports==fault_before);field=0; } while(0)
     RETAINED(native_rx_used);RETAINED(retained_tx_stats.reserved_txpd);
@@ -728,8 +735,10 @@ int main(void)
     assert(fault_retirement_reports==fault_before);
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK);
     assert(fault_retirement_reports==fault_before+1 && channel.native.state==WS63_CHANNEL_FAULTED);
+    assert(fault_map_reports==fault_maps_before+1);
     assert(channel.fault==AUDIO_E_TIMEOUT && !audio_service_session_channel_retired());
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK && fault_retirement_reports==fault_before+1);
+    assert(fault_map_reports==fault_maps_before+1);
     parent_alive=1;
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
     assert(audio_service_session_security_quiescent(1)==AUDIO_OK);

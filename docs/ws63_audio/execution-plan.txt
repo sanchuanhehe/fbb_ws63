@@ -3050,3 +3050,14 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   originalFAIL, not a successful OPEN. No further reset/PCM. One trial/role,
   not10; next normal fault retirement evidence and protocol re-establishment
   must make safe rejection recover availability. FullM0-M5 remainsACTIVE.
+
+2026-11-13 next map milestone, base5226a2d4 (progress, goalACTIVE):
+  Faulted first-map rejection needs a formal quiet outlet before protocol
+  re-establishment. EmptyISO previously only closed the session; its map report
+  required normalCLOSED and live-parent metadata. Add immutable rejected
+  selection, retained metadata reader (no admission), shared media-quiescent
+  outlet and separate failure diagnostics. No cache/r1/2ms/credit/airtime change.
+  No normal OPEN/first live success is inferred from safe rejection or debug
+  snapshots. Validate software/build and fault output before more hardware.
+  Normal recovery, 10+10 map matrix and320B PCM remain due. See
+  map-fault-retirement.md for precise source/observable boundaries.
