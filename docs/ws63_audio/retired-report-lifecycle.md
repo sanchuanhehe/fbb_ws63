@@ -224,7 +224,7 @@ inflight/DONE和RX used0；结果仍UNCONFIRMED，没有凭对端回调改TX成�
 LA/E2E误差校准。打印重报告本机墙钟分别2139527/2148991us，不计为RELEASE延迟。
 
 原总结果的失败项均保留：pcm_tx_success，以及旧pcm_ordering/deferred_trace/
-rx_ownership/source_policy中“完整报告须位于PCM_CONFIG_CLOSE之前”的顺序判据。
+rx_ownership的输出顺序、source_policy的计划与实际生成时刻判据。
 v2现在故意在实际close/控制退休后输出，仍保存实际capture时间；这解释诊断布局
 不一致，不是删除协议检查或宣布原结果通过。后续应按显式版本独立核对新的
 输出顺序，保留旧判据值，不能改UART/移动行造顺序。当前完整PCM总验收仍FAIL。
@@ -251,3 +251,21 @@ map/OPEN证据。无新普通SLE/安全/恢复/AUTO/长测通过，完整goal继
 硬件证据正式索引为r2，重新核验119/119。r1冻结器误把尚在写入的自身stdout
 纳入索引，打印FROZEN后该项SHA变化；保留r1及freeze-attempt-r1的独立失败，
 r2排除活动stdout后重建并再次校验。未修改任何UART、固件、control或硬件结果。
+
+### 补充复核：不能把SOURCE_POLICY失败一并归为日志布局
+
+在2fa777b2空ISO矩阵等待期间，只读复核cf3f071f G301/T305的各子检查，保存
+post-parent-output-layout-review-r1.json。deferred_trace仅emission_order失败，
+其capture_bounds/bounded_records均通过；Host栈样本在真实RELEASE后、bulk前由
+原最终栈出口输出，因此旧“stack必须在END之后”的条件失败。rx_ownership仅
+ordering失败，其native/service/periodic/public分账和quiescent均通过。
+
+SOURCE_POLICY不同：selected_phase/完整性均通过，first_source失败是旧工具要求
+actual generated_us==planned origin_us。原始G第一帧生成完成比计划晚824us，T晚
+701us；提交前又分别8/10us。实际生成时刻不能改为计划时刻，不能因此平移时间轴
+或称已证明准时/E2E。此前把这项也概括为pre-close日志布局不准确，现明确纠正；
+旧FAIL和原JSON/UART均不改。
+
+后续工具适配必须由构建显式时间/报告版本选择，分别保留原条件、实际生成偏差
+和新契约；先核查捕获与播放期限，不简单清除错误使验收通过。当前没有改工具
+或固件行为，也不影响正在运行的空ISO矩阵及其原判据。
