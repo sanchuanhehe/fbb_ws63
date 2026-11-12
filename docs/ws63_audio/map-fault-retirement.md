@@ -92,3 +92,58 @@ media_quiescent80B、retained getter48B。额外打印只发生媒体静止之�
 
 软件证据封存在 artifacts/ws63-audio/map-fault-software-evidence-20261113-r1/index.json。
 本节软件阶段没有硬件结果；硬件必须使用已核对镜像并独立保留原控制FAIL/PASS。
+
+## eecbba7d 两角色正式硬件故障证据
+
+使用以上R2镜像，先G305/T301，再G301/T305，各一轮45s完整空ISO采集。
+两轮 control_campaign 正常完成但其exit=1表示原控制FAIL；独立map观察exit=1。
+编排进程exit0仅表示编排结束，不能当成硬件通过。本阶段没有PCM、debugger
+halt/读写/函数调用、额外复位重跑、缓存或无线参数变化。烧录/复位metadata均0，
+镜像SHA匹配，两轮原FAIL均保留。
+
+control-map-fault-g305-20261113-r1：两端接受head/revision1、effective37680、
+SED ffffffffc3ffffefff0f。首事件时两端均选到revision2/effective45680、
+ffffffedc7ffffffff0f，stage11/STALEx、starts0、event0。两端全部 quiet fault
+结构/身份/资源/有界历史检查通过，first_map_change_proven=true；不是首次live map
+成功，因为两端都被禁止进入native program。原configured plan匹配不改变FAIL。
+
+control-map-fault-g301-20261113-r1：出现有区分度的不对称接受身份：
+
+| 对象 | 构造时接受 | 首事件处理 | 正式故障 |
+| --- | --- | --- | --- |
+| G301 | head/rev2，effective46880，fcffff0700ffffffff0f | counter0～2三次native program、选择/实际SED及LM回读一致 | 父链清退后stage1/STATE，event3，starts3 |
+| T305 | head/rev1，effective38880，feffff0300ff3fffff0f | event0选到rev2/effective46880，stage11拒绝，starts0 | STALE；已记录的选择与G301实际图相同，但未安装为T首事件 |
+
+同一56B wire并未使两个本地接受身份一致。这里直接证明一端开始、另一端被屏障
+拒绝的启动竞态；**不能**称为两端已实际使用不同live map，也不能用G单端三次
+回读或T的新选择补造双端首事件成功。完整首8、正常READY/RELEASE和矩阵均未通过。
+G侧后续STATE是明确记录的另一阶段，不能把它改写成stage11或解释旧T DATA根因。
+
+四个板端均在真实父断开后输出 SERVICE_CHANNEL_FAULT_RETIRED，native/TX/RX/
+关联/队列、native RX、TXPD、buffer、TX queued/inflight/DONE全部0；旧fault/state
+保持。新fault_evidence完整，但 full_acceptance=false。它只完成媒体静止观测，
+不替代完整Host/HCI/SM控制队列退休、堆泄漏/全层资源、正常协议重新建链或RF/PCM验收。
+
+独立二次核查复用analyze_control.native_sed_map：每个接受SED图和三个拒绝选择
+都与相应保留protocol map精确转换相同；不是凭revision数值推断跨端一致。原UART
+SHA、每端接受/拒绝/实际event、全部transition及转换核查在
+artifacts/ws63-audio/map-fault-hardware-summary-r1.json。临时summary的首轮错误
+假设capture exit0已作为summary-r1.log保留；实际FAIL exit1核对后输出r2.log，没有
+重跑硬件、修改原control-result或放宽功能判据。
+
+硬件归档：artifacts/ws63-audio/map-fault-hardware-evidence-20261113-r1/index.json。
+软件提交eecbba7d；本阶段结果的文档提交另行记录。正常重建和每角色10轮仍未完成，
+320B/10ms PCM继续等待；没有把这两次故障诊断当作新增通过项。
+
+## 下一步已收敛的接入问题
+
+本地屏障按预期工作，尚未解决建链可用性。源码直接证据：work_open 在原生构造
+前调用open_control_release；现有0x22租约是transport/ACK身份所有权，不是父map
+procedure到child首事件的共同事务屏障。两端构造时刻不同会分别接受不同head，
+新图到达后T正确拒绝，却不能由此自动获得一轮新的成功OPEN。
+
+下一实施需继续核查本机G map producer及其正常FSM排队/取消/唤醒边界，并完成
+真实旧资源退休后的正常协议重建（复用已有250ms/1s/4s恢复策略）。不能为避免
+此竞态固定等待、禁用分类、吞掉map请求、覆盖已接受plan、清零owner fault或复用
+已消耗crypto identity。是否可用正常procedure仲裁由本机ABI/模型/硬件继续验证，
+不能将本节观察写成仲裁实现已经完成。旧失败和M0～M5所有门槛保持。

@@ -3061,3 +3061,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   snapshots. Validate software/build and fault output before more hardware.
   Normal recovery, 10+10 map matrix and320B PCM remain due. See
   map-fault-retirement.md for precise source/observable boundaries.
+  eecbba7d software committed;410/411 models,213 tools,two R2 SDKs315 inputs,
+  selectedOPEN2816B,software integrity17290/17290. Two new emptyISO45s probes
+  both originalFAIL, with allfour formal quiet fault records complete. G305
+  role: both boundhead1 thenreject rev2 beforeprogram. G301role: Gboundhead2
+  programmed3 verified-map events while Tboundhead1 rejectedevent0 afterrev2;
+  G laterSTATE on parent teardown. No paired first live success or first8.
+  No debugger supplementation, no PCM or timing/radio changes. work_open
+  releases transport lease before native construction; next inspect true map
+  procedure arbitration and normal post-retirement rebuild, preserving all
+  faults and original wire. 10+10 matrix and fullgoal remain incomplete.
