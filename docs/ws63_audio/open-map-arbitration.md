@@ -301,3 +301,28 @@ node2 8f094204ce98fe48bdf06372b625b6dab57e63c6aa17578a9d876d05a898d5c4。
 软件归档open-map-initial-software-evidence-20261113-r1；此刻尚无本版硬件结果，
 优先复测G305/T301。无真实MAP转变时仍不授予无时序的初始图；该能力边界不能
 通过固定all-map或等待一段时间后假定settled绕过。20轮和PCM继续未完成。
+
+### 127b3e5f G305/T301：选图已一致，publication clock超时
+
+control-open-map-initial-g305-20261113-r1为45s空ISO，原控制/独立观察FAIL，未覆盖
+首live，也未开始下一复位或矩阵。正式CHANNEL_BUILD_RETIRED显示：G安装/调度1、
+native_retired1；T admission TIMEOUT(-8)、installed1/scheduled0/retained0/crypto0，
+native_retired0。两端最终媒体/队列/TXPD/buffer账为0，不将其写成正常生命周期通过。
+因此前面的“安装前”简略说法应细化为：T配置安装后、scheduler publication之前。
+
+采集进程确认终态后，复用既有一次性halt/cache同步/AP1组件SRAM导出/resume工具，
+不复位、不烧录、不调用固件函数。两板均exit0且恢复running；原日志、布局、原始
+SRAM、ELF/GDB离线解码在open-map-initial-postmortem-g305-20261113-r1。
+这是故障诊断，不能替代正式首live/回调成功。
+
+诊断两端接受head/revision1、effective54640、SED ffff7f0000fe3f80ff0f，G真实
+queued/pre/effective/ACK均1、T late1且approved/settled、timeline fault/truncated0。
+因此本轮不是已证首事件map分歧；也不能据此证明首事件实际一致。T precheck成功，
+publication checks1/stage3(CLOCK)/reason0/published0、admissionTIMEOUT；G两次guard
+complete、scheduled1，尚无原生首事件时父链被T故障清退。G hold没有新延期请求。
+
+源码stage3仅有ws63_native_clock_latch可返回该TIMEOUT，其有限256次轮询耗尽后
+原native资源已释放且未schedule。没有原始latch寄存器采样，不能进一步断言硬件
+busy原因或耗时。该独立失败不应被称为map安装/读回故障，也不通过改变slot/lead
+或固定等待处理。下一步核对该安全退休后的可重试边界及原deadline；消费过crypto
+identity、已schedule或可能保留引用时禁止本地重装。原FAIL继续保留，M0～M5未完成。

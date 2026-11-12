@@ -3128,3 +3128,9 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
  410/411 ASan+UBSan,179 tools,SDK r2 bothnodes315 inputs match;OPEN2816B,
   SRAM unchanged. First model fixture failure retained/corrected without
   relaxing valid-map rules. Hardware pending, prioritizefailedG305/T301.
+  127b3e5f G305/T301 stillFAIL,45s full capture. Formal T installed1/scheduled0,
+  TIMEOUT/retained0/crypto0; G scheduled1 then parentdown. Postterminal SRAM
+  diagnosis (not live acceptance) shows both bindhead1/effective54640/sameSED,
+  GmapACK and Tsettledlate; T publication stage3 CLOCK timeout. No firstlive.
+  No20matrix/PCM. Keep this independent clock-latch failure; inspect safe
+  unscheduled/noncrypto retry within original deadline, not media/radio tuning.
