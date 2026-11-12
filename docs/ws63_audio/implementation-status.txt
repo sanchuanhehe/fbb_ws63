@@ -1,3 +1,37 @@
+当前核对入口（2026-11-13，完整goal ACTIVE）
+==========================================
+本段是当前检查点；下方日期化记录作为历史证据保留，不能把其中旧的“尚未实现”
+或旧测试数量当作今天的完整状态。全范围/优先级仍见execution-plan.txt及
+ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新版低时延/AUTO目标。
+
+当前运行源码候选2fa777b2，观察器事务身份修正ec0fed3b（无固件改变）。
+- 初始父map：10826351核对了分类相同不会产生自然transition。2fa777b2已补正常
+  MAP准备：原FSM/分类/构造/0x13/ACK/effective流程，未固定图或编造timeline。
+  G305/T301、G301/T305各一轮空ISO原控制/实际首8图/资源退休通过，分别107/106
+  events/端。首轮G305原新增观察FAIL保留；ec0只读重判用实际父revision1刷新
+  身份，允许首media合法选择revision2。不是第二次硬件执行。
+- 两角色交替10+10矩阵正在进行，完整结果尚未封存。实时文件initial-map-refresh-
+  matrix-20261113-r1.json不能仅凭存在或当前几行PASS当矩阵完成。矩阵严格失败
+  即停，完成前不放行本版320B/10ms PCM。详initial-parent-map-contract.md。
+- 软件：411/412 ASan+UBSan，131工具（包含观察修正新增反例），29旧对象一致；
+  空ISO/普通SSAP/320PCM六SDK通过，315项组件输入同源。PCM组件静态SRAM+213B，
+  selected OPEN2816B不变，不是完整RAM/任务栈/动态峰值保证。普通SSAP仅新SDK
+  已就绪，尚无本版硬件或“完整普通SLE”通过。
+- 正式PCM前一候选cf3f071f的G301/T305有598有效回调/591消费/7 STOP取消，内容/
+  重复0；首事件live map和两端RELEASE通过。G305在初始图门禁失败、PCM0，均保留
+  原FAIL。当前2fa还没执行PCM，不能用旧回调或空ISO替代新固件验收。报告已拆成
+  capture/emission，bulk在parent实际退休后输出；旧pre-close布局检查仍须明确
+  版本核对，详retired-report-lifecycle.md。
+- TX始终分开提交接受、安全退休/credit、空口结果和对端正式交付。底层不可确知
+  仍UNCONFIRMED；不能把它称为无线失败，也不能当成功。见tx-outcome-contract.md。
+- 仍须继续Host迟到/周期交付/绝对播放/补零逐帧归因、native RX错误、正常native
+  0x25/0x26实际安装及AUTO切换、恢复/异常回收、安全、普通SLE、角色长测和原M5
+  指标。本版没有1h/24h、1000次软件启停、100次/角色恢复或已校准端到端时延通过。
+  60ms缓存是对照，不代替新版10～20ms/5ms等待验证目标；第三方互通未计完成。
+
+以下为保留的日期化记录；它们不自动适用于当前候选。
+----------------------------------------------------
+
 Fault RX follow-up2026-11-01:45610d330 fixes retained copied RX on FAULTED/timeout
 and blocks post-fault callback work while keeping native TX borrows.33 host groups
 and both builds pass. Actual peer reset observes all owned pools clear at2002/5002ms,
