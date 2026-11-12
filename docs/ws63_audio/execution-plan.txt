@@ -3102,3 +3102,9 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Software410/411 models,223 tools,two SDK315 inputs match;selectedOPEN2816B,
   component SRAM+96B. Hardware pending; prioritizeG301/T305 real caller reason.
   No root-complete/PCM/matrix claim; originalFAIL and fullgoal remainACTIVE.
+  5f08ae6b G301/T305 real entry: both originalFAIL/starts0,formal retirement.
+  Gcalls1/held1/nonIRQ/other_owner1/first_reason2,Host owner15/native caller6,
+  existing/identity0,MAP queuedduringhold1. This proves Host-owner filtering
+  rejected the actual native callback. Do not hardcode task6; next distinguish
+  Controller callback provenance from Host API ownership, preserving native
+  frame/parent/role/peer/generation and all map fences. No PCM/matrix yet.

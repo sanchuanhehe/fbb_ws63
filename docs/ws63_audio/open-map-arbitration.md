@@ -188,3 +188,23 @@ build_audio、stack_audit、channel_map_evidence和sle-control.json。正式工�
 入Git，输出/固件/日志在artifacts，临时编排在/tmp并保留归档副本。此软件阶段
 尚无本版硬件证据；提交后优先重测G301/T305读取真实入口，未通过前不扩展矩阵
 或PCM，也不删除owner/identity检查。完整M0～M5及所有未验证项目保持ACTIVE。
+
+### 5f08ae6b真实入口判别结果
+
+control-open-map-entry-g301-20261113-r1（45s空ISO，R1两镜像）原控制/首live观察
+继续FAIL，原始结果不改。G的正式退休记录给出calls=held_calls=1、irq_calls0、
+other_owner1、existing/unavailable0、first_reason=reason2、owner_tid15、
+caller_tid=first_held_tid6、map_queued_held1。raw parent_table3306528、LM18字段74
+仅为本机原始值，未据此宣称通用FSM状态编号。
+
+这直接证明一次真实非IRQnative入口在held期间被Host owner谓词排除，随后MAP
+仍正常排入；并非静态wrapper未链接的证据。父map推进到revision2/effective46640，
+两端stage11、starts0，最终正式媒体资源退休。T无G producer hold，入口计数0，
+Host owner同为15。没有debugger补证或重复复位。
+
+两任务号只解释该次本机执行，不能硬编码6或把它当跨版本Controller线程ABI。
+下一修复把Host API owner约束与native Controller回调分开：仍要求非IRQ、精确
+native消息event/destination、live parent env/LM/generation/peer/role及原hold身份，
+Host发布/释放/读取仍保留owner检查。当前只是确认了应修正的谓词，还未完成
+修复后的硬件验证、native save/restore、矩阵或PCM。证据目录
+artifacts/ws63-audio/open-map-entry-hardware-evidence-20261113-r1。
