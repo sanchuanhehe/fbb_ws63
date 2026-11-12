@@ -3147,3 +3147,8 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Software410/411 ASan+UBSan,181 tools,twoSDK r2/315 equal inputs;OPEN2816B,
   componentSRAM+48B. Earlier link/fixture failures retained. Hardware pending:
   priorityG305/T301,thenrolemapmatrix; no320PCM/M0-M5 acceptance. Seeopen-clock-retry.md.
+  ba794e00 firstG305/T301 thenG301/T305 both original+live-mapPASS/normal
+  retirement. G305 actual deferred1/restores1. All4 clock retry counts0:
+  new retry branch NOT hardware exercised, oldCLOCK FAIL retained. Archive
+  open-clock-retry-hardware-evidence-20261113-r1. Continue SAME candidate
+  strict alternating roles to10each,stop on anyFAIL; noPCM/goalcomplete yet.

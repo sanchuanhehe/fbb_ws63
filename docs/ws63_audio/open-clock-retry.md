@@ -88,3 +88,18 @@ evidence-20261113-r1。临时编排放/tmp并保存到证据，正式工具/测�
 此软件阶段尚无新候选硬件结果。必须看到真实重试记录、两角色首live及正常退休，
 再交替10+10；所有失败保留，不能重复跑到一次成功便关闭。完成map门槛后才跑最新
 320B/10ms双向正式PCM，继续安全/恢复/SLE和长测，不用48k/1440B压力替代基线。
+
+## ba794e00首轮两角色硬件
+
+control-open-clock-retry-g305-20261113-r1、g301-r1按此顺序各完整45s空ISO采集，
+原control及独立map观察均PASS；两板正常STOP/RELEASE、媒体/TXPD/buffer/RX资源归零。
+G305/T301各107事件、首8/effective/live相同，运行中counter8/effective48800切图，
+G真实deferred1/restores1、held期间MAP排入0；本版再次验证原生保存/恢复分支。
+G301/T305同样首8/运行期切换/退休一致，原始事件数及完整表在独立输出中。
+
+四端OPEN_CLOCK_RETRY均count0，本轮没有触发新的CLOCK退休重试分支。因此这里只能
+报告本版两角色正常路径和map证据通过，不能把此前CLOCK失败因果归为已修复，也
+不能把两轮当作20轮稳定性/PCM验收。旧127b3e5f的CLOCK FAIL和所有早期失败不改。
+精确固件SHA同上，raw UART/flash/campaign/观察器输出与命令冻结到
+open-clock-retry-hardware-evidence-20261113-r1。接续以相同候选交替到各10轮；
+任何FAIL停止在该轮，保留完整窗口，不自动挑选成功样本。全goal仍ACTIVE。
