@@ -3042,3 +3042,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   subsequent events; no retroactive RF success. See first-event-map-binding.md.
   Four-entry truncated timeline is currently a strict OPEN reject boundary;
   never call it general hardware limitation or long same-parent reuse support.
+  b6c2d2e4 commits first-map binding: final R7 models410/411,137 tools,R4 SDKs
+  and315 input hashes pass, selected OPEN2816B. Hardware new G301/T305 original
+  and binding observerPASS (106 events/side, same counter78 runtime switch).
+  New G305/T301 bothSTALEx; postmortem shows acceptedhead1 -> head2 before
+  first event, stage11 rejection,counter_starts0; native later retired. Keep
+  originalFAIL, not a successful OPEN. No further reset/PCM. One trial/role,
+  not10; next normal fault retirement evidence and protocol re-establishment
+  must make safe rejection recover availability. FullM0-M5 remainsACTIVE.
